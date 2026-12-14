@@ -62,6 +62,7 @@ const MOCK_GAPS = {
   comet: "step 0 is a goto and the key arrives only through the Copy click's window.prompt (click.capturePrompt, read by the background's native-prompt guard); the mock has no guard and no prompt (the native lab's copy case covers it)",
   gnews: "no readKey prefix, so the scan is strict (only the mint's fresh dialog, a new row or an element that was masked before the reveal); the mock's dialog already exists before the mint and shows no masked element",
   twelvedata: "readKey.existing reads the one input its selector names, which already held the key before the Reveal click; the mock builds no such input with a value (engine.test.js covers existing)",
+  maptiler: "readKey.existing reads the one key link its selector names (the keys table's first cell), present before the harmless nav click; the mock builds no such table (engine10_test.ts checks the recipe, engine.test.js covers existing)",
   appwrite: "the mint's CSS selector list holds Playwright's :has-text (invalid CSS, so no match) and its text equals step 0's button; the mock has no dialog to prefer, so the text fallback finds step 0's button",
   orcarouter: "step 1's text starts with '+ ' and its later steps repeat 'Create key' inside a dialog; the mock has no dialog to prefer, so the text match misses or lands on the wrong button",
   render: "steps 3 and 4 use Playwright's :has-text and button[role=switch] inside a dialog (the mock builds one element per selector and can't evaluate :has-text)",

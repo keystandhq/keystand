@@ -474,3 +474,66 @@ Deno.test({
     }
   },
 });
+
+Deno.test({
+  name: "helper: a drive session masks the site's own short key shape (maptiler, 20 base62) in every answer",
+  sanitizeOps: false,
+  sanitizeResources: false,
+  fn: async () => {
+    const t = await boot();
+    // fakes in maptiler's shape (patterns/maptiler.json: 20 base62), under the generic 24-character scan
+    const FAKE = "fake0".repeat(4);
+    const OTHER = "Fake1".repeat(4);
+    const EPOCH = "abcdefghij0123456789"; // key-shaped on purpose: an epoch is never masked
+    try {
+      t.setAnswer((j) => {
+        if (j.cmd === "snapshot") {
+          return {
+            data: {
+              status: "ok",
+              url: "https://cloud.maptiler.com/account/keys/",
+              epoch: EPOCH,
+              text: `- row:\n  - cell "${FAKE}":\n    - link "${FAKE}" [ref=e1]`,
+              refs: { e1: { role: "link", name: FAKE, selectors: [[`text/${FAKE}`]] } },
+            },
+          };
+        }
+        if (j.cmd === "look") {
+          return {
+            data: { status: "ok", url: "https://cloud.maptiler.com/account/keys/", text: `Key ${FAKE} Default` },
+          };
+        }
+        if (j.cmd === "rows") {
+          return { data: [{ display: null, text: `${FAKE} Default key`, ids: [`href=/k/${OTHER}`] }] };
+        }
+        if (j.cmd === "click") return { error: `nothing at ${FAKE}`, errorInfo: { kind: "step-failed" } };
+        return { data: {} };
+      });
+      let r = await t.asCli("POST", "/session/start", { site: "maptiler" });
+      assertEquals(r.status, 200, JSON.stringify(r.body));
+      for (const cmd of ["snapshot", "look", "rows"]) {
+        r = await t.asCli("POST", `/drive/${cmd}`, {});
+        const out = JSON.stringify(r.body);
+        assertEquals(r.status, 200, out);
+        assert(!out.includes(FAKE) && !out.includes(OTHER), `${cmd}: ${out}`);
+        assert(out.includes("[KEY-LIKE … 20 chars]"), `${cmd}: ${out}`);
+      }
+      // the page is told the shape too (snapshot and look mask in the page, so a recorded selector carries no key)
+      const sent = t.jobs.filter((j) => j.cmd === "snapshot" || j.cmd === "look").map((j) => j.args.maskRegex);
+      assertEquals(sent.length, 2);
+      assert(sent.every((x) => typeof x === "string" && new RegExp(`^(?:${x})$`).test(FAKE)), JSON.stringify(sent));
+      r = await t.asCli("POST", "/drive/snapshot", {});
+      assertEquals(r.body.epoch, EPOCH);
+      // errors too
+      r = await t.asCli("POST", "/drive/click", { ref: "e1", epoch: EPOCH });
+      assert(!JSON.stringify(r.body).includes(FAKE), JSON.stringify(r.body));
+      // another site's session gets no such mask (no generic rule for 20-character tokens)
+      r = await t.asCli("POST", "/session/start", { site: "mockdash", session: "other" });
+      assertEquals(r.status, 200, JSON.stringify(r.body));
+      r = await t.asCli("POST", "/drive/look", { session: "other" });
+      assert(JSON.stringify(r.body).includes(FAKE), JSON.stringify(r.body));
+    } finally {
+      await t.stop();
+    }
+  },
+});

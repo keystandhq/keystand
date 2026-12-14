@@ -3130,7 +3130,7 @@ async function handleNextJob(job, trace = null) {
       await chrome.scripting.executeScript({ target: { tabId: t.id }, world: "ISOLATED", func: domSettled, args: [{ quiet: 400, minAge: 2000, max: 2500 }] }).catch(() => null);
       for (let i = 0; i < 6; i++) {
         if (i) { await sleep(700); await waitLoaded(t.id).catch(() => {}); }
-        [res] = await chrome.scripting.executeScript({ target: { tabId: t.id }, world: "ISOLATED", func: snapshotPage, args: [{ showValues: show }] });
+        [res] = await chrome.scripting.executeScript({ target: { tabId: t.id }, world: "ISOLATED", func: snapshotPage, args: [{ showValues: show, ...(typeof a.maskRegex === "string" && a.maskRegex ? { maskRegex: a.maskRegex } : {}) }] });
         if (res && res.error) throw new Error(String(res.error.message || res.error));
         if (res && res.result && Object.keys(res.result.refs || {}).length) break;
       }
@@ -3141,7 +3141,7 @@ async function handleNextJob(job, trace = null) {
       const { t, st } = await sessionTab(a);
       const gate = await loginGate(t, st, a);
       if (gate && gate.refuse) return { data: gate.refuse };
-      return { data: { status: "ok", ...(await inPage(t.id, describePage)), hidden: await hiddenProbe(t.id), ...(gate ? { signin: signinView(gate) } : {}), ...(await tabBlock(t.id, workOwner(a))) } };
+      return { data: { status: "ok", ...(await inPage(t.id, describePage, typeof a.maskRegex === "string" && a.maskRegex ? { maskRegex: a.maskRegex } : null)), hidden: await hiddenProbe(t.id), ...(gate ? { signin: signinView(gate) } : {}), ...(await tabBlock(t.id, workOwner(a))) } };
     }
     case "clear": { // forget in-page run state (baseline keys, pre-mint snapshots): for recovering a
       // hand-driven page where doStep scans after the mint swallowed the new key into "already seen"

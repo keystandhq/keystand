@@ -253,7 +253,8 @@ keystand revoke <id> --yes                           # DELETE /user/tokens/{id},
   other stores get a note with the id. Ask for narrow tokens with `--perm` as before.
 - **Account ids aren't masked.** Snapshots and `look` mask key-like strings, but a 32-hex id right after
   `dash.cloudflare.com/` in a URL, and an id labelled "Account ID" on dash.cloudflare.com, are left as they are
-  (public identifiers). Everything else key-like is masked as before.
+  (public identifiers). Everything else key-like is masked as before, and so is any token shaped exactly like the
+  session site's own keys (its `patterns/<site>.json`), however short.
 - **Perms.** Aliases `<resource>:read|edit` (`:write` is the same as `:edit`): `account`, `analytics`,
   `cache:purge`, `d1`, `dns`, `kv`, `pages`, `queues`, `r2`, `r2-objects`, `ssl`, `workers`, `workers-routes`,
   `workers-ai`, `zone`, `zone-settings`, ... or the exact Cloudflare name (`"Workers R2 Storage Write"`), or

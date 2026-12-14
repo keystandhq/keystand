@@ -3,6 +3,7 @@
 import { assert, assertEquals } from "./_assert.ts";
 import { snapshotPage } from "../../src/extension/snapshot.ts";
 import { noKeys } from "../../src/helper/phase3.ts";
+import { maskDeep, siteKeyMasker } from "../../src/core/patterns.ts";
 
 type N = Record<string, any>;
 function h(tag: string, attrs: Record<string, string | boolean> = {}, ...kids: (N | string)[]): N {
@@ -204,6 +205,39 @@ Deno.test('a Cloudflare account id labelled "Account ID" on dash.cloudflare.com 
     noKeys(`https://dash.cloudflare.com/${ACCT}x/ and https://dash.cloudflare.com/${KEY}`),
     "https://dash.cloudflare.com/[KEY-LIKE … 33 chars]/ and https://dash.cloudflare.com/[KEY-LIKE sk-… 48 chars]",
   );
+});
+
+Deno.test("maskRegex: a token in the session site's own key shape is masked however short (refs and text)", () => {
+  const FAKE = "fake0".repeat(4); // maptiler's shape (20 base62), under the generic 24
+  const page = h(
+    "body",
+    {},
+    h("table", {}, h("tr", {}, h("td", {}, h("a", { href: "/k" }, FAKE)), h("td", {}, "Default key"))),
+    h("p", {}, `inline ${FAKE}. and ${FAKE}x is longer`),
+  );
+  const plain = snap(page);
+  assert(plain.text.includes(FAKE), "no maskRegex: no extra masking (no generic 20-character rule)");
+  const s = snap(page, { maskRegex: "[A-Za-z0-9]{20}" });
+  assert(!JSON.stringify(s.refs).includes(`"${FAKE}`) && !s.text.includes(` ${FAKE}.`), s.text);
+  assert(s.text.includes('link "[KEY-LIKE … 20 chars]"'), s.text);
+  assert(s.text.includes(`${FAKE}x`), "a longer token is not cut into a key");
+  assertEquals(snap(page, { maskRegex: "([" }).text, plain.text); // a broken regex is ignored
+});
+
+Deno.test("siteKeyMasker / maskDeep: whole tokens of the site's shape only; epoch kept; none without a regex", () => {
+  const FAKE = "fake0".repeat(4);
+  const m = siteKeyMasker("[A-Za-z0-9]{20}")!;
+  assertEquals(m(`key ${FAKE} here`), "key [KEY-LIKE … 20 chars] here");
+  assertEquals(m(`${FAKE}0 and x-${FAKE}`), `${FAKE}0 and x-${FAKE}`); // part of a longer key-character run
+  assertEquals(m(`/keys/${FAKE}/`), "/keys/[KEY-LIKE … 20 chars]/");
+  assertEquals(siteKeyMasker(null), null);
+  assertEquals(siteKeyMasker("(["), null);
+  assertEquals(maskDeep({ epoch: FAKE, a: [FAKE], b: { c: FAKE } }, m), {
+    epoch: FAKE,
+    a: ["[KEY-LIKE … 20 chars]"],
+    b: { c: "[KEY-LIKE … 20 chars]" },
+  });
+  assertEquals(maskDeep({ a: FAKE }, null), { a: FAKE });
 });
 
 // ---- controls the snapshot used to miss (learning runs 2026-12-08: Jina, Zilliz, Weaviate, Ideogram) ----

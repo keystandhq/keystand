@@ -44,6 +44,40 @@ export function maskKeyLike(s: string, cfDash: boolean = s.includes("dash.cloudf
   );
 }
 
+/** The masker for one site's own key shapes (its patterns/<site>.json regexes, `keyRegexFor`): any token that fully
+ * matches one is masked however short it is (MapTiler's 20 base62 characters are under the generic 24). A token is
+ * bounded by characters that are not key characters, so a longer run is never cut into a "key". `src` is the
+ * full-match regex source; a missing or broken one gives null (nothing extra masked). Same rule, self-contained, in
+ * src/extension/snapshot.ts (opts.maskRegex) and extension/engine.js (describePage). */
+export function siteKeyMasker(src: string | null | undefined): ((s: string) => string) | null {
+  if (typeof src !== "string" || !src || src.length > 1200) return null;
+  let re: RegExp;
+  try {
+    re = new RegExp(`(?<![A-Za-z0-9_\\-])(?:${src})(?![A-Za-z0-9_\\-])`, "g");
+  } catch {
+    return null;
+  }
+  return (s: string) =>
+    String(s).replace(
+      re,
+      (k: string) => (k ? `[KEY-LIKE ${(k.match(/^[A-Za-z]+[_\-]/) || [""])[0]}… ${k.length} chars]` : k),
+    );
+}
+
+/** Deep copy with every string passed through `mask` (a site masker). `epoch` (a snapshot's ref epoch, never a key)
+ * is kept so refs still work. */
+export function maskDeep<T>(x: T, mask: ((s: string) => string) | null): T {
+  if (!mask) return x;
+  if (typeof x === "string") return mask(x) as T;
+  if (Array.isArray(x)) return x.map((v) => maskDeep(v, mask)) as T;
+  if (x && typeof x === "object") {
+    const o: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(x as Record<string, unknown>)) o[k] = k === "epoch" ? v : maskDeep(v, mask);
+    return o as T;
+  }
+  return x;
+}
+
 export const EMAIL_RE = new RegExp(`[\\p{L}\\p{N}_.+-]+@[\\p{L}\\p{N}_-]+(?:\\.[\\p{L}\\p{N}_-]+)+`, "u");
 export const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 export const UUID_RE_G = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;

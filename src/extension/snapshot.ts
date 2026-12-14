@@ -20,6 +20,7 @@ export interface SnapshotOpts {
   showValues?: string[]; // input values Keystand typed from a template this session; all others are [hidden]
   storeAs?: string; // global name for the element map (default __keystandSnap; replay's locator uses its own)
   host?: string; // the page's host (default location.hostname; tests)
+  maskRegex?: string; // the session site's own key regex (full match): such a token is masked however short
 }
 
 export interface SnapshotRef {
@@ -53,14 +54,26 @@ export function snapshotPage(opts?: SnapshotOpts): Snapshot {
   const HEX32 = /^[0-9a-f]{32}$/;
   const LABEL_BEFORE = /account id[^\w\n]{0,4}$/i;
   let labelled = false; // the text emitted just before was an "Account ID" label
+  // the session site's own key shape (src/core/patterns.ts siteKeyMasker): a whole token matching it is masked
+  let SITE_RE: RegExp | null = null;
+  if (typeof o.maskRegex === "string" && o.maskRegex && o.maskRegex.length <= 1200) {
+    try {
+      SITE_RE = new RegExp(`(?<![A-Za-z0-9_\\-])(?:${o.maskRegex})(?![A-Za-z0-9_\\-])`, "g");
+    } catch (_) {
+      SITE_RE = null;
+    }
+  }
   const mask = (s: string) => {
     const t = String(s || "");
-    return t.replace(KEY_RE, (k: string, off: number) => {
+    const m = t.replace(KEY_RE, (k: string, off: number) => {
       const keep = HEX32.test(k) &&
         (t.slice(Math.max(0, off - 20), off) === "dash.cloudflare.com/" ||
           (cfDash && (LABEL_BEFORE.test(t.slice(Math.max(0, off - 40), off)) || (labelled && off === 0))));
       return keep ? k : `[KEY-LIKE ${(k.match(/^[A-Za-z]+[_\-]/) || [""])[0]}… ${k.length} chars]`;
     });
+    return SITE_RE
+      ? m.replace(SITE_RE, (k: string) => `[KEY-LIKE ${(k.match(/^[A-Za-z]+[_\-]/) || [""])[0]}… ${k.length} chars]`)
+      : m;
   };
   const squash = (s: string) => String(s || "").replace(/\s+/g, " ").trim();
   const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + "…" : s);

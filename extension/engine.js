@@ -1210,18 +1210,24 @@ function clearRunState() {
 }
 
 // Describes what's on screen, with key-like strings masked so a key never reaches the agent.
-function describePage() {
+// opts.maskRegex: the session site's own key regex (full match; src/core/patterns.ts siteKeyMasker): a whole token
+// matching it is masked too, however short (MapTiler's 20 characters are under the generic 24).
+function describePage(opts) {
   const KEY_RE = /(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/g;
+  let SITE_RE = null;
+  const mr = opts && typeof opts.maskRegex === "string" && opts.maskRegex.length <= 1200 ? opts.maskRegex : "";
+  if (mr) { try { SITE_RE = new RegExp(`(?<![A-Za-z0-9_\\-])(?:${mr})(?![A-Za-z0-9_\\-])`, "g"); } catch (_) { SITE_RE = null; } }
   // A Cloudflare account id is public (src/core/patterns.ts publicCfAccountId): kept right after
   // dash.cloudflare.com/, and on dash.cloudflare.com when labelled "Account ID"; every other key-like string is masked.
   const cfDash = location.hostname === "dash.cloudflare.com";
   const mask = (s) => {
     const t = String(s || "");
-    return t.replace(KEY_RE, (k, off) => {
+    const m = t.replace(KEY_RE, (k, off) => {
       const keep = /^[0-9a-f]{32}$/.test(k) && (t.slice(Math.max(0, off - 20), off) === "dash.cloudflare.com/" ||
         (cfDash && /account id[^\w\n]{0,4}\n?[ \t]*$/i.test(t.slice(Math.max(0, off - 40), off))));
       return keep ? k : `[KEY-LIKE ${(k.match(/^[A-Za-z]+[_\-]/) || [""])[0]}… ${k.length} chars]`;
     });
+    return SITE_RE ? m.replace(SITE_RE, (k) => `[KEY-LIKE ${(k.match(/^[A-Za-z]+[_\-]/) || [""])[0]}… ${k.length} chars]`) : m;
   };
   const visible = (el) => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
   const label = (el) => (el.innerText || el.value || el.getAttribute("aria-label") || el.title || "").replace(/\s+/g, " ").trim().slice(0, 80);

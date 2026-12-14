@@ -3996,7 +3996,7 @@
       ],
       "blockers": [],
       "humanSteps": [
-        "Keystand signs in with Google and creates the key, but capturing it still needs the human to paste it (the create form's submit does not register in job runs)"
+        "One key per account; Keystand never creates it: with no key yet, the human creates one on the keys page (New key), then get reads it (live read pending)"
       ],
       "checked": [
         {

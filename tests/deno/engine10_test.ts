@@ -108,3 +108,24 @@ Deno.test("engine 10: comet and twelvedata use it, lint clean in v1 and v2, with
   assert(comet.loginPatterns.includes("/site/"), "the keys page sends a signed-out visitor to /site/");
   assertEquals(td.steps.find((s: any) => s.action === "readKey").existing, true);
 });
+
+Deno.test("engine 10: maptiler reads the account's one key (existing + selector) after a click that creates nothing", async () => {
+  const r = await readJson(`${ROOT}/recipes/maptiler.json`);
+  assertEquals(lintV1(r, "maptiler")[0], []);
+  assertEquals(lintV2(await readJson(`${ROOT}/recipes/v2/maptiler.json`), "maptiler", { registry: REG })[0], []);
+  assertEquals(recipeMinEngine(r), 10);
+  assert(!("revoke" in r), "one key per account: revoking is the human's");
+  assert(!("check" in r), "no automatic check: the API takes the key only in the URL (validity unknown)");
+  const mints = r.steps.filter((s: any) => s.mints === true);
+  assertEquals(mints.length, 1);
+  assertEquals(mints[0].action, "click");
+  // the mint click is harmless: no create/new/generate/regenerate/roll/reset wording, no form fill anywhere
+  assert(!/creat|\bnew\b|generat|\broll|reset|rotat/i.test(JSON.stringify([mints[0].text, mints[0].selector])));
+  assert(!r.steps.some((s: any) => s.action === "fill"), "nothing is typed: no key is named or created");
+  const rk = r.steps[r.steps.length - 1];
+  assertEquals(rk.action, "readKey");
+  assertEquals(rk.existing, true);
+  assertEquals(rk.selector, "table tr td:first-child a");
+  assertEquals(r.startUrl, "https://cloud.maptiler.com/account/keys/");
+  assertEquals(r.keysPage, r.startUrl);
+});

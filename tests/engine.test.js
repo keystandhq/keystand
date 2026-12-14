@@ -491,6 +491,17 @@ test("describePage: a labelled Cloudflare account id on dash.cloudflare.com stay
   assert.ok(!d.text.includes(A1), d.text);
 });
 
+test("describePage: opts.maskRegex masks a token in the session site's own short key shape", () => {
+  const FAKE = "fake0".repeat(4); // maptiler's shape (20 base62), under the generic 24
+  mini.install(["body", ["div", ["a", { href: "/k" }, FAKE]], ["div", `Default key ${FAKE}`]]);
+  globalThis.location = new URL("https://cloud.maptiler.com/account/keys/");
+  assert.ok(engine.describePage().text.includes(FAKE), "no maskRegex: no generic 20-character rule");
+  const d = engine.describePage({ maskRegex: "[A-Za-z0-9]{20}" });
+  assert.ok(!JSON.stringify(d).includes(FAKE), JSON.stringify(d));
+  assert.ok(d.text.includes("[KEY-LIKE … 20 chars]"), d.text);
+  assert.ok(engine.describePage({ maskRegex: "([" }).text.includes(FAKE), "a broken regex is ignored");
+});
+
 test("openDialogs: counts visible modals and popconfirms, not consent banners", () => {
   mini.install(["body",
     ["div", { role: "dialog" }, "Delete this key?", ["button", "OK"]],

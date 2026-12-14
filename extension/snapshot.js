@@ -13,14 +13,25 @@ function snapshotPage(opts) {
   const HEX32 = /^[0-9a-f]{32}$/;
   const LABEL_BEFORE = /account id[^\w\n]{0,4}$/i;
   let labelled = false;
+  let SITE_RE = null;
+  if (typeof o.maskRegex === "string" && o.maskRegex && o.maskRegex.length <= 1200) {
+    try {
+      SITE_RE = new RegExp(`(?<![A-Za-z0-9_\\-])(?:${o.maskRegex})(?![A-Za-z0-9_\\-])`, "g");
+    } catch (_) {
+      SITE_RE = null;
+    }
+  }
   const mask = (s) => {
     const t = String(s || "");
-    return t.replace(KEY_RE, (k, off) => {
+    const m = t.replace(KEY_RE, (k, off) => {
       const keep = HEX32.test(k) && (t.slice(Math.max(0, off - 20), off) === "dash.cloudflare.com/" || cfDash && (LABEL_BEFORE.test(t.slice(Math.max(0, off - 40), off)) || labelled && off === 0));
       return keep ? k : `[KEY-LIKE ${(k.match(/^[A-Za-z]+[_\-]/) || [
         ""
       ])[0]}\u2026 ${k.length} chars]`;
     });
+    return SITE_RE ? m.replace(SITE_RE, (k) => `[KEY-LIKE ${(k.match(/^[A-Za-z]+[_\-]/) || [
+      ""
+    ])[0]}\u2026 ${k.length} chars]`) : m;
   };
   const squash = (s) => String(s || "").replace(/\s+/g, " ").trim();
   const clip = (s, n) => s.length > n ? s.slice(0, n - 1) + "\u2026" : s;

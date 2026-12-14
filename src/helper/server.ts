@@ -17,7 +17,7 @@
 import * as fs from "../core/fs.ts";
 import { join } from "../core/path.ts";
 import { dumps } from "../core/pyjson.ts";
-import { pyMatch, SITE_RE } from "../core/patterns.ts";
+import { maskDeep, pyMatch, SITE_RE, siteKeyMasker } from "../core/patterns.ts";
 import { ENGINE, listRecipes, type Places, resolveRecipe } from "../core/resolve.ts";
 import { mintGateMessage, mintLikeClick } from "../core/mintgate.ts";
 import { jobMinEngine } from "./sitekeys.ts";
@@ -113,6 +113,9 @@ export interface Session {
   mintAt?: number; // when this session's approved `click <ref> --mint` ran (readkey needs it; one key per mint)
   mintApproval?: string | null; // the mint_approval mode that approved that click without a person ("trusted")
   signinEvents?: Obj[];
+  /** The site's own key regex (patterns/<site>.json via keyRegexFor): every string of agent-facing drive and learn
+   * output that fully matches it is masked, however short (core/patterns.ts siteKeyMasker). Null: none known. */
+  keyMask?: string | null;
 }
 
 interface Job {
@@ -525,6 +528,7 @@ export class Helper {
       label: label ?? `keystand-${site}-${today}`,
       typed: [],
       expires: Date.now() + SESSION_SECONDS * 1000,
+      keyMask: await p4.keyRegexFor(this, site, null).catch(() => null),
     };
     if (added.length && s.domains.length > added.length) s.addedDomains = added;
     this.sessions.set(s.id, s);
@@ -935,7 +939,7 @@ export class Helper {
       if (path === "/learn") {
         const s = this.session(url.searchParams.get("id"));
         return s?.learn
-          ? json(200, p3.learnView(s))
+          ? json(200, maskDeep(p3.learnView(s), siteKeyMasker(s.keyMask)))
           : json(404, { error: "no learn session (keystand learn start <site>)" });
       }
       return json(404, { error: "not found" });
@@ -1085,7 +1089,7 @@ export class Helper {
     const dm = path.match(
       /^\/drive\/(open|snapshot|look|click|fill|rows|info|clear|rowclick|openlink|readkey|tabs|closetabs|tidytabs|signin|tab)$/,
     );
-    if (dm) return json(...(await this.driveRoute(dm[1], b)));
+    if (dm) return json(...(await this.siteMasked(b, () => this.driveRoute(dm[1], b))));
     if (path === "/reload") return json(...(await drive.reloadRoute(this, b)));
     const P3: Record<string, (h: Helper, b: Obj) => Promise<[number, Obj]>> = {
       "/learn/start": p3.learnStart,
@@ -1098,7 +1102,7 @@ export class Helper {
       "/revoke": p3.revokeRoute,
       "/webmcp/mint": p3.webmcpMint,
     };
-    if (P3[path]) return json(...(await P3[path](this, b)));
+    if (P3[path]) return json(...(await this.siteMasked(b, () => P3[path](this, b))));
     if (path === "/p4/get" || path === "/p4/checkvalue") {
       // refused before anything runs: no reuse check, no key sent to the site's check, no pending row, no job
       const site = typeof b.site === "string" ? b.site : "";
@@ -1131,6 +1135,15 @@ export class Helper {
       ...(s.profile && this.staleNote(s.profile) ? { warning: this.staleNote(s.profile) } : {}),
       expiresIn: Math.round((s.expires - Date.now()) / 1000),
     };
+  }
+
+  /** The last guard on a session's drive/learn answer: strings that fully match the session site's own key shape are
+   * masked (a key under the generic 24-character scan, like MapTiler's 20). The session is looked up after the route
+   * ran (learn start makes it). */
+  async siteMasked(b: Obj, run: () => Promise<[number, Obj]>): Promise<[number, Obj]> {
+    const [st, out] = await run();
+    const s = this.session(b?.session);
+    return [st, maskDeep(out, siteKeyMasker(s?.keyMask))];
   }
 
   // ---------- drive (session-bound) ----------
@@ -1218,6 +1231,9 @@ export class Helper {
       if (typeof b.ref !== "string" || !/^e\d{1,5}$/.test(b.ref)) return tup(400, { error: "ref must look like e12" });
       const no = await drive.mintClickPre(this, s, b, args);
       if (no) return no;
+    }
+    if ((cmd === "snapshot" || cmd === "look") && s.keyMask) {
+      args.maskRegex = s.keyMask; // masked in the page too, so a recorded selector never carries a key
     }
     if (cmd === "snapshot") {
       args.showValues = [...s.typed];
