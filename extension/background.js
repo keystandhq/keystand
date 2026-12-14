@@ -3349,6 +3349,8 @@ async function handleNextJob(job, trace = null) {
               landed = (s.domains || []).some((d) => host === d || host.endsWith("." + d));
             }
             if (!landed) return { data: { status: "stopped", route: "magic-link", events: log, ...(await tabBlock(t.id, sid)) } };
+            const landedPath = await inSignIn(t.id, null, () => String(location.pathname || "").slice(0, 60)).catch(() => "");
+            if (landedPath) log.push({ event: "signin", route: "magic-link", outcome: "stopped", reason: "landed " + landedPath });
             await waitLoaded(t.id);
             ok = await trySignIn(t.id, recipe, a.policy, log, only); // act on the post-link page (onboarding and such)
           }
