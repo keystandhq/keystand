@@ -421,8 +421,12 @@ export function gmailSearchRows(_arg: null): {
 
 /** IN-PAGE (Gmail tab): open the n-th search row (the conversation) and say so. Self-contained. */
 export function gmailOpenRow(n: number | null): boolean {
-  const rows = Array.from(document.querySelectorAll("tr.zA")) as HTMLElement[];
-  const tr = rows[Math.max(0, Math.min(rows.length - 1, Number(n) || 0))];
+  // classic Gmail rows are tr.zA; the refreshed UI renders div[role=link] rows - both carry the
+  // sender chip (span[email]), which filters out random role=link controls.
+  const all = Array.from(document.querySelectorAll("tr.zA, div[role=link]")).filter((r) =>
+    (r as HTMLElement).querySelector("span[email]")
+  ) as HTMLElement[];
+  const tr = all[Math.max(0, Math.min(all.length - 1, Number(n) || 0))];
   if (!tr) return false;
   const t = (tr.querySelector("div[role=link], .xS") || tr) as HTMLElement;
   t.click();

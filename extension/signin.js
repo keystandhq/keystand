@@ -200,9 +200,13 @@ function signInMagicPick(links, domains) {
     let u;
     try { u = new URL(l.href); } catch (_) { continue; }
     const text = String(l.text || "").slice(0, 200);
-    if (!(LINKY.test(u.pathname) || LINKY.test(text)) || BAD.test(u.pathname) || BAD.test(text)) continue;
     const h = u.hostname.toLowerCase();
     let onDomain = (domains || []).some((d) => h === d || h.endsWith("." + d));
+    // on-domain image CTAs carry no text and an engagement-tracker path (betterstack's /ahoy/...):
+    // the domain gate is the real safety, BAD still rejects footer links, and empty-text on-domain
+    // links are the email's action button
+    const emptyTextCta = !text.trim() && onDomain;
+    if (!(LINKY.test(u.pathname) || LINKY.test(text) || emptyTextCta) || BAD.test(u.pathname) || BAD.test(text)) continue;
     let href = u.href;
     if (!onDomain) {
       // the visible href may be the ESP's click tracker; the destination is what the domain gate means
@@ -259,11 +263,25 @@ function signInGmailNewest() {
 // IN-PAGE (the Gmail tab, the conversation open, ISOLATED world): the links of the newest open message only
 // (the last expanded body), as {href, text}. Never posted or logged: background.js keeps at most the one it opens.
 function signInGmailLinks() {
-  const bodies = [...document.querySelectorAll("div.a3s")];
-  const last = bodies[bodies.length - 1];
-  if (!last) return null;
-  return [...last.querySelectorAll("a[href]")].slice(0, 200)
+  // Gmail renders the message body either inline (div.a3s) or inside a same-origin iframe (HTML
+  // mail is sandboxed there). Walk div.a3s and iframes in DOM order and keep the LAST body that
+  // carries a link: the newest open message, whether it renders inline or in the frame.
+  let last = null;
+  for (const el of document.querySelectorAll("div.a3s, iframe")) {
+    if (el.tagName === "IFRAME") {
+      try {
+        const b = el.contentDocument && el.contentDocument.body;
+        if (b && b.querySelector("a[href]")) last = b;
+      } catch (_) { /* cross-origin frame: never ours */ }
+    } else {
+      last = el;
+    }
+  }
+  if (!last) return { none: true, a3s: document.querySelectorAll("div.a3s").length, iframes: document.querySelectorAll("iframe").length };
+  const links = [...last.querySelectorAll("a[href]")].slice(0, 200)
     .map((a) => ({ href: String(a.href || a.getAttribute("href") || ""), text: String(a.textContent || "").replace(/\s+/g, " ").trim().slice(0, 200) }));
+  if (!links.length) return { none: true, a3s: document.querySelectorAll("div.a3s").length, iframes: document.querySelectorAll("iframe").length };
+  return links;
 }
 
 // ---------------- emailed-code sender discovery (docs/agent-sign-in.md "Finding the code's sender") ----------------

@@ -665,18 +665,32 @@ async function signInMagicLinkFetch(emailCode, domains) {
       if (!(await onGmail())) return { reason: "gmail-signed-out" };
       top = await inSignIn(tab.id, null, signInGmailNewest).catch(() => null);
       if (top && top.rows) break;
+      // Gmail signed out: put the sign-in page in front of the human instead of failing silently.
+      // The machinery may open Gmail (it must, to read the verification email); the generic drive
+      // never may (docs/agent-sign-in.md, sensitive tabs rule).
+      if (top && top.signedIn === false) {
+        try {
+          await chrome.windows.update(tab.windowId, { focused: true, state: "normal" });
+          await chrome.tabs.update(tab.id, { active: true });
+        } catch (_) {}
+        return { reason: "gmail-signed-out" };
+      }
     }
     if (top && !top.rows && top.signedIn === false) return { reason: "gmail-signed-out" };
     const why = signInMagicMessage(top, cfg);
     if (why) return { reason: why };
     await inPage(tab.id, KR6.gmailOpenRow, 0).catch(() => {});
     let links = null;
-    for (let i = 0; i < 6 && !links; i++) {
+    let dbg = null;
+    for (let i = 0; i < 6 && !(links && links.length); i++) {
       await sleep(900);
       if (!(await onGmail())) return { reason: "gmail-signed-out" };
-      links = await inSignIn(tab.id, null, signInGmailLinks).catch(() => null);
+      const r = await inSignIn(tab.id, null, signInGmailLinks).catch(() => null);
+      if (r && r.length) links = r; else if (r && r.none) dbg = r; // counts only (no content)
     }
-    return signInMagicPick(links || [], domains);
+    if (!(links && links.length)) return { reason: "no-link", ...(dbg ? { dbg } : {}) };
+    return signInMagicPick(links, domains);
+
   } finally {
     chrome.tabs.remove(tab.id).catch(() => {});
   }
@@ -3313,9 +3327,9 @@ async function handleNextJob(job, trace = null) {
         // need-link: signInPage checked policy magic_links and this session's named sender (--email-from); the
         // emailed sign-in link is read from the profile's own Gmail and opened in this session's tab - the same
         // flow the get job's runSignin uses (docs/agent-sign-in.md, drive edition)
+        let m = null;
         if (!ok && armedMagic) {
           // the email takes a few seconds to land: poll like the job's runSignin loop
-          let m = null;
           for (let i = 0; i < 6 && !(m && m.url); i++) {
             if (i) await sleep(5000);
             m = await signInMagicLinkFetch(s.signIn.emailCode, s.domains).catch(() => ({ reason: "page-error" }));

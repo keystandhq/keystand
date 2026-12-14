@@ -721,8 +721,8 @@ var KR6 = (() => {
     };
   }
   function gmailOpenRow(n) {
-    const rows = Array.from(document.querySelectorAll("tr.zA"));
-    const tr = rows[Math.max(0, Math.min(rows.length - 1, Number(n) || 0))];
+    const all = Array.from(document.querySelectorAll("tr.zA, div[role=link]")).filter((r) => r.querySelector("span[email]"));
+    const tr = all[Math.max(0, Math.min(all.length - 1, Number(n) || 0))];
     if (!tr) return false;
     const t = tr.querySelector("div[role=link], .xS") || tr;
     t.click();

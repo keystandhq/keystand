@@ -37,6 +37,7 @@ export function signinResult(d: unknown, s: { site: string; domains: string[] })
   const out: Obj = { status, route: SIGNIN_DRIVE_ROUTES.includes(x.route) ? x.route : "auto", events };
   if (sender) out.sender = sender;
   if (status === "ok" && !events.length) out.note = "not on a sign-in page: nothing to do";
+  if (typeof x.note === "string" && x.note) out.note = x.note; // the extension's own note (e.g. Gmail reader counts)
   if (x.tab && typeof x.tab === "object") out.tab = x.tab; // already tabBlock()-validated (fixed fields only)
   const held = Array.isArray(x.events) && x.events.some((e: unknown) => (e as Obj)?.event === "send-held");
   if (held) out.held = "send not pressed again: a CAPTCHA came up after this site's last send-code press";
@@ -55,6 +56,8 @@ export function signinResult(d: unknown, s: { site: string; domains: string[] })
       "on keystand settings set sso_popups on at a terminal (pop-ups allowed for the site for that one press), then " +
       "keystand signin again, then keystand snapshot"
     : "the human finishes signing in (or changes a setting at a terminal: keystand settings), then keystand snapshot";
+  const gmailOut = events.some((e) => /gmail-signed-out/.test(String(e)));
+  if (gmailOut) out.next = "Gmail is signed out in this browser: the Gmail tab is open in front of you - sign in as the profile's account, then keystand signin again (it won't press send again)";
   return out;
 }
 
