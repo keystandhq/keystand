@@ -498,7 +498,7 @@
     "reveals": [
       { "file": "src/cli/lifecycle.ts", "match": "return [s.revealStr(), {", "why": "copy/import: value read from a store, in memory, to deliver to another store" },
       { "file": "src/cli/lifecycle.ts", "match": "hint: keyHint(secret.revealStr()", "why": "the masked local hint" },
-      { "file": "src/cli/phase4.ts", "match": "checkKey(recipe, s.revealStr())", "why": "key check (provider API)" },
+      { "file": "src/cli/phase4.ts", "match": "checkKeyUnlessBlocked(c.places, e.site, recipe, s.revealStr())", "why": "key check (provider API; none for a blocked site)" },
       { "file": "src/cli/pick.ts", "match": "(await fl.readKey(e.id))?.revealStr()", "why": "does a row's mask fit this key (in memory)" },
       { "file": "src/helper/apimint/cloudflare.ts", "match": "digest(\"SHA-256\", value.reveal()", "why": "hash only" },
       { "file": "src/helper/apimint/cloudflare.ts", "match": "\"Bearer \" + this.#t.revealStr()", "why": "the user's Cloudflare token to api.cloudflare.com" },

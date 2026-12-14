@@ -183,6 +183,35 @@ regenerate the tap formula and stage npm from the signed folder (steps 9 and 10)
   these are `chrome.runtime` calls, and the extension still fetches nothing but the helper.
 - Nothing ever downloads or runs an update by itself; the human runs the shown command.
 
+## Emergency block
+
+The signed block list ([recipes.md](recipes.md#the-block-list)) switches off a site, one recipe or a domain on every
+installed copy without a binary release or a Chrome Web Store review. It is signed with the feed key, inside the feed.
+
+1. **Write it down where every later build sees it.** Add the entry to `release/blocklist.json` (a JSON array; create
+   it with `[]` the first time and keep it tracked forever):
+   `{"site": "groq", "reason": "unsafe-recipe", "since": "2026-12-14"}`. One recipe only: add
+   `"recipe": "sha256:…"` (its `hash` in the current feed). A domain across sites: `{"site": "*", "domain":
+   "evil.example", …}`. Reasons are fixed words (`unsafe-recipe`, `broken-recipe`, `compromised`, `site-request`,
+   `legal`, `other`); there is no free text. For a one-off build, `deno task feed --block groq:unsafe-recipe`
+   (repeatable; reason default `other`, since = today UTC) adds to the file's list, but the next build without the
+   flag and without the file entry ships no field, which keeps the block on installed copies yet never reaches a
+   fresh install: commit the file entry.
+2. **Build, sign, publish** as usual (`deno task feed --commit <keystand-recipes sha>`, copy `dist/v1/recipes.json` +
+   `.sig` to the feed host). The build leaves the blocked recipe out of the bundle (`skipped: … (blocked)`), prints
+   the block list it signed, and refuses a bundle that would ship a recipe its own list blocks.
+3. **How fast:** every running helper pulls the feed hourly (and after a failed job at most every 5 minutes), so
+   within about an hour of the files being served; `keystand feed pull` now. From then on the helper refuses that
+   site's `get`, its jobs and its key checks (kind `blocked`), and `keystand feed blocklist` shows the entry. Older
+   CLIs and extensions are covered because the helper enforces it; a helper older than this feature ignores the
+   field, but still loses the recipe because the new bundle leaves it out (unless its extension's bundled snapshot or
+   a dev checkout still has it). A machine whose helper isn't running gets it on the next start.
+4. **Lifting it:** remove the entry (an empty list is `[]`, never a deleted file: a bundle without the field keeps
+   the old list in force), rebuild, republish. There is no local override for users.
+
+The feed key signs this, as it signs recipes: whoever holds it can block and unblock. A separate offline key for
+blocks (as the release key is for binaries) was considered and not done; see SECURITY.md.
+
 ## The release key
 
 One Ed25519 key, `keystand-release-1`, separate from the feed key, signs every release's `SHA256SUMS`. Its public

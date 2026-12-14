@@ -92,7 +92,9 @@ labels, perms, Cloudflare, `init`/`up`, `where`, `rotate`).
 - **Feed trust:** pinned `TRUSTED_KEYS` (the `{"UNSET": ""}` placeholder disables the feed); anti-rollback on
   `version`; only `canary|minted|lifecycle` recipes ship, notes stripped. **The extension never fetches the feed or
   any recipe** (Chrome Web Store remote-code rule): it has the verified snapshot in its package (`bundled.js`) and the
-  recipe each helper job carries; only the helper pulls the feed.
+  recipe each helper job carries; only the helper pulls the feed. No expiry (by decision). The feed's signed
+  `blocklist` (`src/core/blocklist.ts`, fixed reason codes) is the kill-switch: the helper refuses blocked sites'
+  gets, jobs and key checks (kind `blocked`); a feed without the field never lifts a block; no local override.
 - **Release trust:** `SHA256SUMS` is signed (SSHSIG + raw Ed25519) by a release key separate from the feed key,
   pinned in `tools/release_sign.ts` and `site/install.sh`, which refuses an unsigned release. The release key is
   used offline by the maintainer only, never a GitHub secret; CI attests build provenance. Users' side: SECURITY.md
