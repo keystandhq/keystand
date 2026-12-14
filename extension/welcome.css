@@ -123,7 +123,7 @@ button {
 button.primary { background: var(--ks-blue); color: var(--ks-on-blue); }
 button.primary:hover { filter: brightness(1.06); }
 button.copy {
-  flex: none; font-size: 13px; padding: 7px 12px;
+  flex: none; display: inline-grid; place-items: center; width: 32px; height: 32px; padding: 0;
   background: var(--ks-blue-tint); color: var(--ks-blue-text);
   border-radius: var(--ks-radius-sm);
 }
@@ -151,3 +151,7 @@ a { color: var(--ks-blue-text); }
 #ask > button.primary { margin-top: 16px; }
 @media (max-width: 560px) { .cols { grid-template-columns: 1fr; } }
 .lead { margin: 0 0 4px; color: var(--ks-ink); font-size: 15px; line-height: 24px; }
+.copy svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; grid-area: 1 / 1; }
+.copy .i-check { display: none; color: var(--ks-ok); }
+.copy.copied .i-copy { display: none; }
+.copy.copied .i-check { display: block; }

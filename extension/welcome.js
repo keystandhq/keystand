@@ -16,8 +16,9 @@ for (const b of document.querySelectorAll("button.copy")) {
     const text = $(b.dataset.copy).textContent.trim();
     try {
       await navigator.clipboard.writeText(text);
-      b.textContent = "Copied";
-      setTimeout(() => { b.textContent = "Copy"; }, 1500);
+      b.classList.add("copied");
+      b.setAttribute("aria-label", "Copied");
+      setTimeout(() => { b.classList.remove("copied"); b.setAttribute("aria-label", "Copy"); }, 1500);
     } catch (_) { /* clipboard refused: the text is on the page */ }
   });
 }
