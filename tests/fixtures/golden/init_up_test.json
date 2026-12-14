@@ -760,9 +760,7 @@
     "doppler": {
      "p/dev/OPENAI_API_KEY": "<A>"
     },
-    "dopplerMeta": [
-     "p/dev/KEYSTAND_META__OPENAI_API_KEY"
-    ],
+    "dopplerMeta": [],
     "op": [],
     "env": "OPENAI_API_KEY=<A>\nGROQ_API_KEY=<B>\nPORT=3000\n",
     "ledger": [
@@ -794,10 +792,7 @@
      "p/dev/OPENAI_API_KEY": "<A>",
      "p/dev/GROQ_API_KEY": "<B>"
     },
-    "dopplerMeta": [
-     "p/dev/KEYSTAND_META__GROQ_API_KEY",
-     "p/dev/KEYSTAND_META__OPENAI_API_KEY"
-    ],
+    "dopplerMeta": [],
     "op": [],
     "env": "PORT=3000\n",
     "ledger": [
@@ -840,9 +835,7 @@
     "doppler": {
      "p/dev/OPENAI_API_KEY": "<A>"
     },
-    "dopplerMeta": [
-     "p/dev/KEYSTAND_META__OPENAI_API_KEY"
-    ],
+    "dopplerMeta": [],
     "op": [],
     "env": "GROQ_API_KEY=<B>\nPORT=3000\n",
     "ledger": [
@@ -873,9 +866,7 @@
     "doppler": {
      "p/dev/OPENAI_API_KEY": "<A>"
     },
-    "dopplerMeta": [
-     "p/dev/KEYSTAND_META__OPENAI_API_KEY"
-    ],
+    "dopplerMeta": [],
     "op": [],
     "env": "OPENAI_API_KEY=<A>\nGROQ_API_KEY=<B>\nPORT=3000\n",
     "ledger": [

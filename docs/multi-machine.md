@@ -101,7 +101,7 @@ Store, Chrome sync installs it on every computer of that profile.
 | `infisical` | `secretMetadata` |
 | `aws-sm` | tags (`keystand:*`, values ≤ 256 chars) |
 | `gcp-sm` | labels (lowercase, ≤ 63 chars: ids, dates and states only; no history) |
-| `doppler` | a companion secret `KEYSTAND_META__<VAR>` with the JSON facts (no value) |
+| `doppler` | nothing; like the write-only stores, its pointers stay in the ledger of the machine that delivered |
 | `gh-secret`, `vercel`, `wrangler`, `fly`, other write-only | nothing; their pointers stay in the ledger of the machine that delivered, which updates them on rotate and revoke. `list` marks keys held only there as single-machine |
 | `env`, `keychain`, `secret-tool` | unchanged; local to one machine |
 

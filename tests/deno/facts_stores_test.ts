@@ -1,5 +1,5 @@
 // Key facts in every store that carries them:
-// op, bw, pass, vault, infisical, aws-sm, gcp-sm, doppler, against the fake CLIs (tests/fakes/) and the
+// op, bw, pass, vault, infisical, aws-sm, gcp-sm, against the fake CLIs (tests/fakes/) and the
 // in-process fake REST servers. Fake keys only; no real vault, no real HOME.
 // deno-lint-ignore-file no-explicit-any
 import { assert, assertEquals } from "./_assert.ts";
@@ -84,7 +84,7 @@ function assertClean(obj: unknown) {
   }
 }
 
-const FACT_STORES = ["op", "bw", "pass", "vault", "infisical", "aws-sm", "gcp-sm", "doppler"];
+const FACT_STORES = ["op", "bw", "pass", "vault", "infisical", "aws-sm", "gcp-sm"];
 // name: [opts, env]
 const SPECS: Record<string, [Record<string, any>, Record<string, string>]> = {
   "op": [{ vault: "Keyrack" }, { OP_SERVICE_ACCOUNT_TOKEN: "ops_fake" }],
@@ -221,9 +221,9 @@ for (const name of FACT_STORES) {
   }
 }
 
-Deno.test("facts: only op, bw, pass, vault, infisical, aws-sm, gcp-sm and doppler carry them", () => {
+Deno.test("facts: only op, bw, pass, vault, infisical, aws-sm, and gcp-sm carry them", () => {
   for (const [name, cls] of Object.entries(STORES)) {
     assertEquals((cls as any).carriesFacts(), FACT_STORES.includes(name), name);
-    assertEquals((cls as any).canFindAll(), FACT_STORES.includes(name) && name !== "doppler", name);
+    assertEquals((cls as any).canFindAll(), FACT_STORES.includes(name), name);
   }
 });

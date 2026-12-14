@@ -185,8 +185,8 @@ fakeTest("doppler: status checks the project and config are reachable; reads are
   const ok = canned((a) =>
     a[0] === "me"
       ? [0, "{}", ""]
-      : a.includes("KEYSTAND_META__PROBE")
-      ? [1, "", "Doppler Error: Could not find requested secret: KEYSTAND_META__PROBE\n"]
+      : a.includes("KEYSTAND_PROBE")
+      ? [1, "", "Doppler Error: Could not find requested secret: KEYSTAND_PROBE\n"]
       : [0, VALUE + "\n", ""]
   );
   const s2 = make("doppler", { project: "app", config: "dev" }, { env: {}, home: f.home, runner: ok.run });
@@ -198,7 +198,7 @@ fakeTest("doppler: status checks the project and config are reachable; reads are
     at: "",
   });
   assertEquals(v.revealStr(), VALUE);
-  const get = ok.calls.filter((c) => c[1] === "get" && !c.includes("KEYSTAND_META__PROBE"));
+  const get = ok.calls.filter((c) => c[1] === "get" && !c.includes("KEYSTAND_PROBE"));
   assert(get.length === 1 && get[0].includes("--raw"), "a read is raw (no ${REF} expansion)");
 });
 

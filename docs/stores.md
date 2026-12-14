@@ -111,7 +111,7 @@ retried); `read_facts(ptr)` returns raw fields; `find_all()` lists every Keystan
 | `infisical` | `secretMetadata` | in the create; rewrites PATCH without `secretValue` | none |
 | `aws-sm` | tags, `tag-resource --tags <JSON>` / `untag-resource --tag-keys` | after the create | 256 chars of letters, digits, spaces, `_ . : / = + - @`; no history; `delivered` space-separated |
 | `gcp-sm` | labels, `secrets update --update-labels / --remove-labels` | after the create | ids, dates, states only (`site_key_id`, `created`, `expires`, `state`, `source`, `minting`, `updated`), lowercase `[a-z0-9_-]` ≤ 63, times as `20261206t100200z` |
-| `doppler` | companion secret `KEYSTAND_META__<VAR>` holding the facts as JSON (no value), `secrets set` on stdin | after the create; only while `<VAR>` still holds this key; deleted with it | `<VAR>` ≤ 49 chars; can't be listed (`find_all`) |
+| `doppler` | none (Doppler has no tags and Keystand writes nothing but the value: the ledger is the only record of where the key came from) | | |
 | `env`, `keychain`, `secret-tool`, `wincred`, write-only stores | none (local to one machine / can't be read back) | | |
 
 Facts go only to the stores the user chose for that key (its pointers). The minting marker is a per-site item
