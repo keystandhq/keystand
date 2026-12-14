@@ -1438,6 +1438,16 @@
       "evidence": [
         "https://cloud.maptiler.com/account/keys/"
       ]
+    },
+    "tomorrowio": {
+      "domains": [
+        "tomorrow.io",
+        "app.tomorrow.io",
+        "api.tomorrow.io"
+      ],
+      "evidence": [
+        "https://app.tomorrow.io/development/keys"
+      ]
     }
   }
 }

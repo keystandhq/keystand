@@ -107,6 +107,7 @@ export const CHECK_HOSTS: readonly string[] = [
   "openrouter.ai",
   "proxy.webshare.io",
   "sentry.io",
+  "api.tomorrow.io",
 ];
 // DO_NOT_TRACK: read only to turn anonymous telemetry off (docs/telemetry.md)
 const ENV = "--allow-env=HOME,USER,LOGNAME,LANG,LC_ALL,TMPDIR,PATH,NO_COLOR,DO_NOT_TRACK,KEYSTAND_*,KEYRACK_*,KEYGAL_*";
