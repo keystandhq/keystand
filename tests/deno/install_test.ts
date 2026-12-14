@@ -417,6 +417,7 @@ Deno.test("install.sh: no sudo, and the only download host is github.com over HT
     "KEYSTAND_INSTALL_TEST_BASE",
     "KEYSTAND_INSTALL_TEST_SPKI",
     "KEYSTAND_INSTALL_TEST_SSH_KEY",
+    "KEYSTAND_NO_START",
     "KEYSTAND_VERSION",
   ]);
 });

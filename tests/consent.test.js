@@ -202,11 +202,13 @@ test("welcome.js and background.js agree on the consent version; the setup page 
   assert.strictEqual(ver("welcome.js", "CONSENT_VERSION"), ver("background.js", "CONSENT_VERSION"));
   assert.ok(!/gmailConsent|GMAIL_CONSENT/.test(fs.readFileSync(path.join(EXT, "popup.js"), "utf8")), "no separate Gmail switch");
   const html = fs.readFileSync(path.join(EXT, "welcome.html"), "utf8");
-  for (const s of ["Install the CLI", "install.sh", "paste this to your agent", "Allow automation", "I agree",
+  for (const s of ["Install and start Keystand", "install.sh", "give this to your agent", "Allow automation", "Allow automation",
     "Automation includes signing in, signing up, and reading email codes to sign up.", "never a password",
     "Keys go safely into your chosen vault.", "Nothing is sent back except the CLI's anonymous usage counts.",
     "Everything can be switched off from the CLI.", 'href="terms.html"', 'href="privacy.html"', "Pair this browser",
     "Action needed", "keystand pair"]) assert.ok(html.includes(s), s);
   // the affirmative action is a real button, before the pairing step
   assert.ok(html.indexOf('id="agree"') < html.indexOf("Pair this browser"));
+  // the disclosure comes before the button that agrees to it
+  assert.ok(html.indexOf("Everything can be switched off from the CLI.") < html.indexOf('id="agree"'));
 });

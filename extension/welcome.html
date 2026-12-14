@@ -20,20 +20,25 @@
       </header>
 
       <h1>Set up Keystand</h1>
+      <p class="sub">When your AI agent needs an API key, Keystand gets it from the browser you're already logged in to and writes it to your project's .env (or your vault). The agent never sees the key.</p>
 
       <ol class="steps">
         <li class="step" id="step-install">
           <span class="num" aria-hidden="true">1</span>
           <div class="body">
-            <h2>Install the CLI</h2>
-            <div
-              class="cmd"><code id="install-cmd">curl -fsSL https://keystand.dev/install.sh | sh</code><button class="copy" type="button" data-copy="install-cmd">Copy</button></div>
-            <p class="label">Then start it:</p>
-            <div
-              class="cmd"><code id="serve-cmd">cd ~ &amp;&amp; keystand-helper serve</code><button class="copy" type="button" data-copy="serve-cmd">Copy</button></div>
-            <p class="label">Or paste this to your agent:</p>
-            <div
-              class="cmd agent"><span id="agent-text">Install Keystand: run curl -fsSL https://keystand.dev/install.sh | sh, then start its helper in the background from my home folder with cd ~ &amp;&amp; keystand-helper serve, then run keystand doctor.</span><button class="copy" type="button" data-copy="agent-text">Copy</button></div>
+            <h2>Install and start Keystand</h2>
+            <div class="cols">
+              <div class="col">
+                <p class="label">Do it yourself. Paste this in a terminal:</p>
+                <div
+                  class="cmd"><code id="install-cmd">curl -fsSL https://keystand.dev/install.sh | sh</code><button class="copy" type="button" data-copy="install-cmd">Copy</button></div>
+              </div>
+              <div class="col">
+                <p class="label">Or give this to your agent:</p>
+                <div
+                  class="cmd agent"><span id="agent-text">Install Keystand: run curl -fsSL https://keystand.dev/install.sh | sh (it also starts Keystand), then run keystand doctor.</span><button class="copy" type="button" data-copy="agent-text">Copy</button></div>
+              </div>
+            </div>
             <p class="state ok" id="install-ok" hidden>Keystand is running on this computer.</p>
           </div>
         </li>
@@ -43,7 +48,7 @@
           <div class="body">
             <h2>Allow automation</h2>
             <div id="ask">
-              <button id="agree" class="primary" type="button">I agree</button>
+              <p class="lead">Keystand will sign in, sign up and read sign-up email codes on the sites you ask it for. It never reads or stores a password.</p>
               <ul class="fine">
                 <li>Automation includes signing in, signing up, and reading email codes to sign up.</li>
                 <li>It reads only the pages a key you asked for needs, never a password. Keys go safely into your chosen vault.</li>
@@ -52,7 +57,8 @@
                 <li>Everything can be switched off from the CLI.</li>
               </ul>
               <p
-                class="links"><a href="terms.html" target="_blank" rel="noopener">Terms</a> · <a href="privacy.html" target="_blank" rel="noopener">Privacy</a></p>
+                class="links">Read the <a href="terms.html" target="_blank" rel="noopener">Terms</a> and <a href="privacy.html" target="_blank" rel="noopener">Privacy</a> first.</p>
+              <button id="agree" class="primary" type="button">Allow automation</button>
             </div>
             <p class="state ok" id="agreed" hidden>Agreed.</p>
           </div>

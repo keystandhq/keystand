@@ -118,13 +118,33 @@ main() {
       say "  export PATH=\"$dir:\$PATH\""
       ;;
   esac
+  # Start it now, in the background, from the home folder (it refuses to start anywhere else), so nobody has to.
+  # KEYSTAND_NO_START=1 skips this. It stops when you log out or restart; the line printed below starts it again.
+  running=
+  if [ -z "${KEYSTAND_INSTALL_TEST:-}" ] && [ -z "${KEYSTAND_NO_START:-}" ] && [ -n "${HOME:-}" ]; then
+    if pgrep -f "keystand-helper serve" > /dev/null 2>&1; then
+      running=1
+    else
+      mkdir -p "$HOME/.keystand" 2> /dev/null
+      (cd "$HOME" && nohup "$dir/keystand-helper" serve < /dev/null > "$HOME/.keystand/helper.log" 2>&1 &)
+      sleep 2
+      pgrep -f "keystand-helper serve" > /dev/null 2>&1 && running=1
+    fi
+  fi
+  say ""
+  if [ -n "$running" ]; then
+    say "Keystand is running on this computer."
+  else
+    say "Start it from your home folder: cd ~ && $helper serve"
+  fi
   say ""
   say "Next:"
-  say "  1. $cmd setup   (once: pair the extension, approvals, your coding agent)"
+  say "  1. Install the Keystand Chrome extension: https://keystand.dev/docs/#install"
+  say "  2. Pair it with the code the extension shows: $cmd pair <code>"
+  say "  3. $cmd setup   (once: approvals, your coding agent)"
   say "     $cmd doctor"
-  say "  2. Install the Keystand Chrome extension: https://keystand.dev/docs/#install"
-  say "  3. Start the helper from your home folder: cd ~ && $helper serve"
-  say "  4. Pair it with the code the extension shows: $cmd pair <code>"
+  [ -n "$running" ] && say "After a restart, start it again: cd ~ && $helper serve"
+  return 0
 }
 
 need() {
