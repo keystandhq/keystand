@@ -32,9 +32,9 @@ const e2 = (r: any) => lintV2(v1ToV2(r), "example")[0].filter((x: string) => !/r
 const both = (r: unknown) => [e1(r), e2(r)];
 const has = (errs: string[], s: string) => errs.some((x) => x.includes(s));
 
-Deno.test("engine 10: ENGINE is 11 (10 + short keys, tests/deno/short_key_test.ts) here and in the extension", async () => {
-  assertEquals(SERVED, 11);
-  assert(/^const ENGINE = 11;/m.test(await Deno.readTextFile(`${ROOT}/extension/background.js`)));
+Deno.test("engine 10: ENGINE is 12 (10 + short keys + page revoke, tests/deno/short_key_test.ts, page_revoke_test.ts) here and in the extension", async () => {
+  assertEquals(SERVED, 12);
+  assert(/^const ENGINE = 12;/m.test(await Deno.readTextFile(`${ROOT}/extension/background.js`)));
 });
 
 Deno.test("engine 10: capturePrompt only on the mints click; existing needs a selector or capturePrompt", () => {
@@ -113,8 +113,9 @@ Deno.test("engine 10: maptiler reads the account's one key (existing + selector)
   const r = await readJson(`${ROOT}/recipes/maptiler.json`);
   assertEquals(lintV1(r, "maptiler")[0], []);
   assertEquals(lintV2(await readJson(`${ROOT}/recipes/v2/maptiler.json`), "maptiler", { registry: REG })[0], []);
-  assertEquals(recipeMinEngine(r), 10);
-  assert(!("revoke" in r), "one key per account: revoking is the human's");
+  assertEquals(recipeMinEngine(r), 12, "readKey.existing is 10; revoke.mode page and oneKey/create are 12");
+  assertEquals(r.revoke.mode, "page", "the key's row has a Revoke link to a confirm page (engine 12)");
+  assertEquals(r.oneKey, true);
   assert(!("check" in r), "no automatic check: the API takes the key only in the URL (validity unknown)");
   const mints = r.steps.filter((s: any) => s.mints === true);
   assertEquals(mints.length, 1);

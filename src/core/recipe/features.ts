@@ -31,6 +31,8 @@ export interface FeatureRow {
 
 /** The engine that reads a key shorter than the generic shape when the job's keyRegex is strict (see the last row). */
 export const SHORT_KEY_ENGINE = 11;
+/** The engine that runs a revoke whose row control is a link to a confirm page (revoke.mode "page"). */
+export const PAGE_REVOKE_ENGINE = 12;
 
 /** ENGINE_FEATURES in keystand-py: which engine a v1 recipe needs. Behavior-identical to the old feed.ts table. */
 export const ENGINE_FEATURES: FeatureRow[] = [
@@ -178,6 +180,25 @@ export const ENGINE_FEATURES: FeatureRow[] = [
     name: "short keys (strict keyRegex)",
     paths: [],
     test: () => false,
+  },
+  {
+    // Engine 12: revoke.mode "page": the row's control is a link to a page with one confirm button. Engine 11 would
+    // look for a row BUTTON, ignore the mode, and fail (or click the wrong control); confirmPageText is read only there.
+    engine: PAGE_REVOKE_ENGINE,
+    name: "revoke.mode page",
+    paths: ["revoke.mode", "revoke.confirmPageText"],
+    test: (r) =>
+      revoke(r).mode !== undefined && revoke(r).mode !== null || revoke(r).confirmPageText !== undefined &&
+        revoke(r).confirmPageText !== null,
+  },
+  {
+    // Engine 12 (helper-side data, gated so the stamp stays honest): a one-key site that rotates by revoking first, then
+    // creating (recipe.oneKey + recipe.create). Its revoke is always page mode or an older mode; the create flow's steps
+    // are ordinary, but only an engine that also records a one-key row (existing run) lets the rotation pin the old key.
+    engine: PAGE_REVOKE_ENGINE,
+    name: "oneKey / create",
+    paths: ["oneKey", "create"],
+    test: (r) => "oneKey" in r || "create" in r,
   },
 ];
 

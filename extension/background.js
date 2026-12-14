@@ -23,7 +23,10 @@ const NEXT = "http://127.0.0.1:8798"; // the helper (keystand serve): paired, ha
 // and readKey.existing (a site's one existing key, read from one element; engine.js readKey).
 // 11: short keys (under the generic 24+ shape, MapTiler's 20) when the job's keyRegex is strict (KRI.shortKeyRegexMin):
 // readKey scans whole tokens of that shape (step.shortKeyMin) and KRI.keyProblem accepts them.
-const ENGINE = 11;
+// 12: revoke.mode "page" (a row's own link opens a page with one confirm button: engine.js listKeyRows click.pageLink,
+// revokePage) and the site key id in a row link's path (hrefId); the site's own key shape is masked in the rows
+// listKeyRows returns (keyRe, bound per tab by bindKeyRe); a one-key site's row is recorded for a readKey.existing run.
+const ENGINE = 12;
 // Both header spellings are sent for one release so old helpers (X-Keyrack*) and new ones (X-Keystand*) both accept us.
 const HDR = { "X-Keystand": "1", "X-Keyrack": "1", "Content-Type": "application/json" };
 const DEFAULT_LOGIN = ["/login", "/signin", "/sign-in", "/signup", "/sign-up", "/auth", "accounts.google.com"];
@@ -1191,8 +1194,15 @@ async function waitIfReauth(tabId, recipe, where) {
   if (where && await isLoginPage(tabId, recipe)) throw new RunError("needs-login", "Got sent to a login page mid-flow", where);
 }
 
+// The site's own key regex a job tab runs with (the helper's keyRegexFor; engine 12): listKeyRows masks a whole token of
+// that shape in the rows it returns, so a key shown in plain text under the generic 24+ shape never leaves the page.
+const tabKeyRe = new Map();
+function bindKeyRe(tabId, re) {
+  if (typeof re === "string" && re && re.length <= 1200) tabKeyRe.set(tabId, re); else tabKeyRe.delete(tabId);
+}
 async function inPage(tabId, func, arg) {
   refuseIfStuck(tabId); // a run a native prompt stopped never acts in its tab again
+  if (func === listKeyRows && tabKeyRe.has(tabId)) arg = { ...(arg || {}), keyRe: tabKeyRe.get(tabId) };
   const [res] = await chrome.scripting.executeScript({ target: { tabId }, world: "MAIN", func, args: [arg ?? null] });
   if (res && res.error) throw new Error(String(res.error.message || res.error));
   return res && res.result;
@@ -1532,6 +1542,7 @@ async function runRecipeV1(site, recipe, opts, onMint) {
   const tab = await chrome.tabs.create({ url: recipe.startUrl, active: true });
   if (opts.guard) await opts.guard.on(tab.id); // native prompts (docs/native-prompts.md)
   await trackJobTab(tab.id);
+  bindKeyRe(tab.id, opts.keyRegex);
   // Mint reveals render on SPA timers, and Chrome throttles timers in unfocused windows: a reveal that
   // never renders reads as "no key appeared" even though the key was minted (Anthropic, Deepgram).
   await chrome.windows.update(tab.windowId, { focused: true }).catch(() => {});
@@ -1668,7 +1679,7 @@ async function runRecipeV1(site, recipe, opts, onMint) {
   if (!found) throw new RunError("bad-recipe", "Recipe has no readKey step");
   // "After" picture: the row that wasn't there before (on the same page) is the key we just made.
   const after = await afterRows(tab.id, befores, mintPage);
-  const newRows = after ? newRowsOf(after.prev, after.rows) : [];
+  const newRows = after ? (existingKeyRun(recipe) ? existingRowOf(after.rows) : newRowsOf(after.prev, after.rows)) : [];
   // The page the new row was seen on (a keys list under per-account ids, /<org>/<project>/api/keys): the helper
   // keeps it with the row (on the recipe's domains, no query) so a revoke opens the same list.
   const listUrl = after ? await chrome.tabs.get(tab.id).then((x) => x.url).catch(() => null) : null;
@@ -1820,6 +1831,7 @@ async function runRecipeV2(site, recipe, opts, onMint) {
   const tab = await chrome.tabs.create({ url: recipe.startUrl, active: true });
   if (opts.guard) await opts.guard.on(tab.id); // native prompts (docs/native-prompts.md)
   await trackJobTab(tab.id);
+  bindKeyRe(tab.id, opts.keyRegex);
   // See runRecipeV1: a throttled (unfocused) window stalls the mint reveal's SPA timers.
   await chrome.windows.update(tab.windowId, { focused: true }).catch(() => {});
   const tr = opts.trace || null;
@@ -1966,7 +1978,7 @@ async function runRecipeV2(site, recipe, opts, onMint) {
   if (!found) throw new RunError("bad-recipe", "Recipe has no keystand.readKey step");
   // "After" picture: the row that wasn't there before (on the same page) is the key we just made.
   const after = await afterRows(tab.id, befores, mintPage);
-  const newRows = after ? newRowsOf(after.prev, after.rows) : [];
+  const newRows = after ? (existingKeyRun(recipe) ? existingRowOf(after.rows) : newRowsOf(after.prev, after.rows)) : [];
   // The page the new row was seen on (a keys list under per-account ids, /<org>/<project>/api/keys): the helper
   // keeps it with the row (on the recipe's domains, no query) so a revoke opens the same list.
   const listUrl = after ? await chrome.tabs.get(tab.id).then((x) => x.url).catch(() => null) : null;
@@ -2153,6 +2165,16 @@ function newRowsOf(prev, cur) {
     || (y.textIds || []).some((t) => (x.textIds || []).includes(t));
   return cur.filter((y) => !prev.some((x) => same(x, y)));
 }
+
+// readKey.existing (engine 10): the run read a key that was already there, so no row is new. When the page lists exactly one
+// row (a one-key site), that row is the key's own (the key came out of an element of the keys list): the helper records it
+// as that key's row (siteRecord, by the site's key id) so a revoke can find it later. More or fewer rows: none.
+function existingKeyRun(recipe) {
+  const st = (recipe && Array.isArray(recipe.steps)) ? recipe.steps : [];
+  return st.some((s) => s && ((s.action === "readKey" && s.existing === true) ||
+    (s.type === "customStep" && /readKey$/.test(String(s.name || "")) && s.parameters && s.parameters.existing === true)));
+}
+function existingRowOf(rows) { return Array.isArray(rows) && rows.length === 1 ? rows : []; }
 
 // The page a key list was seen on: origin and path (and a "#/route" for hash-routed apps), no query, no trailing
 // slash. A "before" list counts only for the same page as the "after" list (a multi-page flow: an overview page's
@@ -2451,6 +2473,7 @@ async function handleJob(job, opt = {}) {
         // Its own tab: never a drive session's work tab (another agent could navigate it mid-revoke).
         t = await chrome.tabs.create({ url: a.url, active: true });
         jobTabs.add(t.id);
+        bindKeyRe(t.id, a.keyRegex);
         // Native prompts (docs/native-prompts.md): a native confirm is accepted only when it names a.nativeConfirm;
         // anything else is Cancelled and stops the revoke (never retried).
         g = await guardTab(t.id);
@@ -2473,13 +2496,60 @@ async function handleJob(job, opt = {}) {
         tracePage(tr, "keys-page");
         if (tr) tr.steps++;
         const dialogsBefore = await inPage(t.id, openDialogs).catch(() => 0);
-        const r = await inPage(t.id, listKeyRows, { click: { ...ident, text: a.rowButton, selector: a.rowButtonSelector, autoConfirm: a.nativeConfirm, menu: !!a.menuItem,
+        // revoke.mode "page" (engine 12): the row's control is a link to a page with one confirm button. The row is found
+        // by exactly the same rules; instead of a click, its own href comes back, and the page behind it is checked
+        // (revokePage) before its one button is pressed. Never constructed, never retried.
+        const pageMode = a.mode === "page";
+        const confirmText = a.confirmButton || a.confirm;
+        if (pageMode && (!confirmText || a.menuItem || a.nativeConfirm)) throw new RunError("revoke-refused", "Refused to revoke: a page-mode revoke needs a confirmButton and no menu or native confirm", where);
+        const r = await inPage(t.id, listKeyRows, { click: { ...ident, text: a.rowButton, selector: a.rowButtonSelector, autoConfirm: a.nativeConfirm, menu: !!a.menuItem, pageLink: pageMode,
           expectDisplay: a.expectDisplay || null, expectRowText: a.expectRowText || null, name: a.name || null } });
         if (!r || !r.clicked) throw new RunError("revoke-refused", `Refused to revoke: ${(r && r.reason) || "page error"}`, where);
         const dialogs = [...(r.dialogs || [])];
+        const sameList = (u) => { try { const x = new URL(u), y = new URL(a.url); return x.origin === y.origin && x.pathname.replace(/\/+$/, "") === y.pathname.replace(/\/+$/, ""); } catch (_) { return false; } };
+        if (pageMode) {
+          if (!r.pageLink || !onDomain(r.pageLink, a.domains)) throw new RunError("revoke-refused", "Refused to revoke: the row's link is off the recipe's domains", where);
+          leavingTab(t.id);
+          await chrome.tabs.update(t.id, { url: r.pageLink });
+          await sleep(400);
+          await waitLoaded(t.id);
+          await onSite();
+          if (await inPage(t.id, looksLikeLogin).catch(() => false)) throw new RunError("needs-login", "Got sent to a login page mid-flow", where);
+          if (tr) tr.steps++;
+          const arg = { text: confirmText, pageText: a.confirmPageText || null, name: a.name || null, rowName: r.rowName || null, display: r.display || null,
+            others: Array.isArray(r.others) ? r.others : [], siteKeyId: ident.siteKeyId || null, keyRe: typeof a.keyRegex === "string" ? a.keyRegex : null };
+          let pressed = false, lastWhy = null;
+          for (const t0 = Date.now(); Date.now() - t0 < 8000 && !pressed;) {
+            await onSite();
+            // one call that may click: a thrown error or a lost answer after it (the page navigated) is uncertain, never repeated
+            let res = await inPage(t.id, revokePage, arg).catch(() => ({ lost: true }));
+            if (!res) res = { lost: true }; // the page went away mid-call (the press submitted a form): uncertain, never repeated
+            if (res && res.refuse) throw new RunError("revoke-refused", `Refused to revoke: ${res.why}`, where);
+            if (res && res.lost) { confirmUncertain = "The confirm page answered nothing after the press"; pressed = true; break; }
+            if (res && res.needTrusted) { await onSite(); await trustedClick(t.id, res.needTrusted); pressed = true; break; }
+            if (res && res.ok && res.clicked) { pressed = true; break; }
+            lastWhy = res && res.why ? String(res.why) : "the page answered nothing";
+            await sleep(500);
+          }
+          if (!pressed) {
+            console.debug("keystand: revoke page detail (human-only)", maskKeys(JSON.stringify({ lastWhy })));
+            throw new RunError("step-failed", `Couldn't find the "${[].concat(confirmText)[0]}" confirmation on the revoke page`, where);
+          }
+          if (tr) { tr.steps++; tracePage(tr, "revoke-dialog"); }
+          // the press submits; let the site's own redirect finish, then go back to the list: the only place that shows the row gone
+          for (const t0 = Date.now(); Date.now() - t0 < 8000;) { const u = await tabUrl(); if (u && u !== r.pageLink) break; await sleep(400); }
+          await waitLoaded(t.id).catch(() => {});
+          await sleep(800);
+          await onSite();
+          leavingTab(t.id);
+          await chrome.tabs.update(t.id, { url: a.url });
+          await sleep(400);
+          await waitLoaded(t.id).catch(() => {});
+          await sleep(1200);
+          await onSite();
+        }
         await sleep(800);
-        const confirmText = a.confirmButton || a.confirm;
-        for (const [kind, text, what] of [["menu", a.menuItem, "menu item"], ["confirm", confirmText, "confirmation"]]) {
+        for (const [kind, text, what] of pageMode ? [] : [["menu", a.menuItem, "menu item"], ["confirm", confirmText, "confirmation"]]) {
           if (!text) continue;
           let c = null, last = null;
           for (const t0 = Date.now(); Date.now() - t0 < 8000;) {
@@ -2533,6 +2603,8 @@ async function handleJob(job, opt = {}) {
         // site sent us to, has no rows either and must never read as "revoked" (the stores would be cleaned next).
         const goneCheck = () => retry(async () => {
           if (!onDomain(await tabUrl(), a.domains) || await inPage(t.id, looksLikeLogin).catch(() => true)) return null;
+          // page mode: only the keys list itself proves a row gone (the confirm page, a result page or an error page has no rows either)
+          if (pageMode && !sameList(await tabUrl())) return null;
           const rows = await inPage(t.id, listKeyRows);
           if (!Array.isArray(rows)) return null;
           const still = rows.filter(ours);
@@ -2560,6 +2632,7 @@ async function handleJob(job, opt = {}) {
         if (g) await g.release();
         if (t) {
           nativeDialogTabs.delete(t.id);
+          tabKeyRe.delete(t.id);
           jobTabs.delete(t.id);
           if (dbgAttached.has(t.id)) { await chrome.debugger.detach({ tabId: t.id }).catch(() => {}); dbgAttached.delete(t.id); }
         }
@@ -2773,7 +2846,7 @@ function watchTabs() {
       if (t && t.windowId === windowId) noteTab(id, work.has(tabId) ? "other-session" : "switched-away");
     }
   });
-  on(T.onRemoved, async (tabId) => { if ((await workTabIds()).has(tabId)) noteTab(tabId, "closed"); });
+  on(T.onRemoved, async (tabId) => { tabKeyRe.delete(tabId); if ((await workTabIds()).has(tabId)) noteTab(tabId, "closed"); });
   // a sign-in popup (window.open) from a run tab whose provider press trySignIn is watching
   on(T.onCreated, (tab) => {
     const w = tab && tab.openerTabId != null ? popupWatch.get(tab.openerTabId) : null;
@@ -3645,7 +3718,10 @@ async function handleNextJob(job, trace = null) {
       if (await isLoginPage(t.id, recipe)) return { data: { status: "needs-login" } };
       const ds = await domainState(t.id, recipe);
       if (ds !== "ok") return { data: { status: ds === "login" ? "needs-login" : "off" } };
-      const rows = await stableRows(t.id, 10000);
+      // the site's own key shape is masked in the rows (engine 12; only this read, the work tab keeps no binding after)
+      bindKeyRe(t.id, a.keyRegex);
+      let rows = null;
+      try { rows = await stableRows(t.id, 10000); } finally { tabKeyRe.delete(t.id); }
       const account = await readAccount(t.id, recipe).catch(() => null);
       return { data: { status: "ok", complete: Array.isArray(rows), rows: rows || [], account } };
     }

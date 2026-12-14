@@ -96,6 +96,8 @@ keystand where --repo [path] [--json]  # every key name the repo needs/has -> st
 keystand where --backfill              # fingerprints for older ledger rows (values read in memory)
 keystand rotate <id|label> [--dry-run] [--grace 3d] [--include-unconfirmed] [--redeploy] [--repo P] [--json]
 keystand rotate --expiring 14d | --finish | --resume [id]   # keystand.rotate/1; exit 0/2/3/1 (id: unique id/prefix/label)
+                                     # a one-key site (recipe oneKey, e.g. maptiler): the old key is revoked on the site FIRST
+                                     # (stores untouched), then created again; no grace period; a failed create is never retried
 keystand list [--json] [--perm p] [--scope k=v] [--label glob] | import [--label] [--perm] [--scope]
                                      # ledger (destinations, pending, expiry, last check, perms); import = Keychain + ledger (Keychain off: the chosen stores that can read it back, else exit 2)
 keystand list --check                  # check every key first (through the helper), then list

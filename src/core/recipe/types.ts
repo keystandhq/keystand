@@ -21,6 +21,19 @@ export interface Revoke {
   menuItem?: Label | null;
   confirmButton?: Label | null;
   nativeConfirm?: string | null;
+  /** engine 12: "page" = the row's own link opens a page with one confirm button (confirmButton), no menu or dialog */
+  mode?: "page";
+  /** engine 12: anchored regex a short block of the confirm page must match in full (mode page) */
+  confirmPageText?: string;
+  note?: string;
+}
+
+/** engine 12: how a one-key site's key is made for a rotation (the old one is revoked first) */
+export interface Create {
+  url: string;
+  nameSelector?: string;
+  submit: Label;
+  keySelector?: string;
   note?: string;
 }
 
@@ -42,6 +55,9 @@ export interface RecipeMeta {
   expiry?: { days: number; note?: string };
   check?: Check;
   revoke?: Revoke | null;
+  /** engine 12: one active key per account; rotate revokes the old key, then creates the new one (create) */
+  oneKey?: true;
+  create?: Create;
   account?: { page?: string; url?: string; field?: string; note?: string } | null;
   learnedBy: "agent" | "human" | "maintainer";
   learnedAt?: string;

@@ -230,7 +230,8 @@ function install(tree, { url = "https://app.example.com/keys" } = {}) {
   for (const k of Object.keys(globalThis).filter((k) => k.startsWith("__ks") || k.startsWith("__keystand") || k.startsWith("__keyrack"))) delete globalThis[k];
   globalThis.document = document;
   globalThis.window = globalThis;
-  globalThis.location = { href: url };
+  const u = (() => { try { return new URL(url); } catch (_) { return null; } })();
+  globalThis.location = { href: url, ...(u ? { origin: u.origin, hostname: u.hostname, pathname: u.pathname } : {}) };
   // Event classes the engine constructs (node has Event but no MouseEvent/PointerEvent/KeyboardEvent)
   class MiniEvent { constructor(type, o = {}) { Object.assign(this, o); this.type = type; this.bubbles = !!o.bubbles; } }
   for (const k of ["MouseEvent", "PointerEvent", "KeyboardEvent"]) if (typeof globalThis[k] !== "function") globalThis[k] = MiniEvent;

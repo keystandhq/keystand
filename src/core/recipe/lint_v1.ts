@@ -86,6 +86,8 @@ export const TOP_KEYS = new Set([
   "signIn",
   "kind",
   "apiSteps",
+  "oneKey",
+  "create",
 ]);
 // docs/agent-sign-in.md: how an agent may sign in (no password routes)
 export const SIGNIN_KEYS = new Set(["sso", "emailCode", "note"]);
@@ -140,8 +142,12 @@ export const REVOKE_KEYS = new Set([
   "confirmButton",
   "confirmType",
   "nativeConfirm",
+  "mode",
+  "confirmPageText",
   "note",
 ]);
+/** `create` (engine 12): how a one-key site's key is made for a rotation (revoke first, then create). */
+export const CREATE_KEYS = new Set(["url", "nameSelector", "submit", "keySelector", "note"]);
 export const ACCOUNT_KEYS = new Set(["page", "url", "field", "note"]);
 export const VERIFIED_KEYS = new Set(["level", "at", "notes"]);
 
@@ -830,12 +836,61 @@ export function lintTail(c: Ctx): void {
       if (rv.nativeConfirm !== undefined && rv.nativeConfirm !== null && !isStr(rv.nativeConfirm)) {
         E.push("revoke.nativeConfirm: must be a string or null");
       }
+      // engine 12: the row's own link opens a page with one confirm button
+      if (rv.mode !== undefined && rv.mode !== null) {
+        if (rv.mode !== "page") E.push('revoke.mode: only "page" (or leave it out)');
+        else {
+          if (!truthy(rv.confirmButton)) {
+            E.push("revoke.mode page: needs a confirmButton (the one button on the confirm page)");
+          }
+          for (const k of ["menuItem", "nativeConfirm", "confirmType", "rowButtonSelector"]) {
+            if (rv[k] !== undefined && rv[k] !== null) {
+              E.push(`revoke.mode page: no ${k} (the row's link is the control)`);
+            }
+          }
+        }
+      }
+      if (rv.confirmPageText !== undefined && rv.confirmPageText !== null) {
+        const prob = regexProblem(rv.confirmPageText);
+        if (prob) E.push(`revoke.confirmPageText: ${prob}`);
+        else if (rv.mode !== "page") E.push("revoke.confirmPageText: only with mode page");
+      }
       for (const k of ["rowButton", "menuItem", "confirmButton", "nativeConfirm"]) {
         for (const alt of labelAlts(rv[k])) {
           for (const m of findAll(PLACEHOLDER_RE_G, alt)) W.push(`revoke.${k}: unsupported placeholder ${m[0]}`);
         }
       }
     }
+  }
+  // engine 12: a one-key site rotates by revoking first, then creating (docs/recipes.md "one-key sites")
+  if ("oneKey" in r && r.oneKey !== true) E.push("oneKey: must be true (or leave it out)");
+  const cr = r.create;
+  if (cr !== undefined && cr !== null) {
+    if (!isObj(cr)) E.push("create: must be an object");
+    else {
+      for (const k of sortedDiff(cr, CREATE_KEYS)) E.push(`create: unknown field '${k}'`);
+      needUrl(c, "create.url", cr.url);
+      const prob = labelProblem(cr.submit);
+      if (!truthy(cr.submit) || prob) E.push(`create.submit: ${prob || "required (the button that creates the key)"}`);
+      for (const k of ["nameSelector", "keySelector"]) {
+        if (cr[k] !== undefined && cr[k] !== null) {
+          const sp = rowSelectorProblem(cr[k]);
+          if (sp) E.push(`create.${k}: ${sp}`);
+        }
+      }
+      wordRules(c, [
+        ...labelAlts(cr.submit).map((t): [string, string] => ["create.submit", t]),
+        ...["nameSelector", "keySelector"].filter((k) => isStr(cr[k])).map((
+          k,
+        ): [string, string] => [`create.${k}`, cr[k]]),
+      ], (w) => w.endsWith("Selector"));
+    }
+  }
+  if (r.oneKey === true) {
+    if (!isObj(cr)) E.push("oneKey: needs a create block (how the key is made after the old one is revoked)");
+    if (!isObj(rv)) E.push("oneKey: needs a revoke block (the old key is revoked first)");
+  } else if (isObj(cr)) {
+    E.push("create: only with oneKey: true");
   }
   const acc = r.account;
   if (acc !== undefined && acc !== null) {

@@ -90,9 +90,10 @@ labels, perms, Cloudflare, `init`/`up`, `where`, `rotate`).
   recipes` puts it in `recipes/` (a clone; the test tiers and recipe-reading tasks do it first). Edit recipes inside
   `recipes/`, commit and push there, then `deno task recipes update` (lists sites added/removed/changed) and commit
   the lock. Never let recipes float: `recipes_lock_test` fails, naming the state, until `recipes/` is the locked commit.
-- **ENGINE** is 11 in `extension/background.js` and `src/core/resolve.ts`. Bump both when the engine learns a field
+- **ENGINE** is 12 in `extension/background.js` and `src/core/resolve.ts`. Bump both when the engine learns a field
   an older engine would get wrong, and add a row to `ENGINE_FEATURES` (`src/core/feed.ts`). The helper refuses jobs
-  an extension is too old for.
+  an extension is too old for. 12: `revoke.mode: "page"` (the row's own link opens a page with one confirm button;
+  [recipes](docs/recipes.md#one-key-sites-and-page-revokes)) and `oneKey`/`create` (rotate revokes first, then creates).
 - **Feed trust:** pinned `TRUSTED_KEYS` (the `{"UNSET": ""}` placeholder disables the feed); anti-rollback on
   `version`; only `canary|minted|lifecycle` recipes ship, notes stripped. **The extension never fetches the feed or
   any recipe** (Chrome Web Store remote-code rule): it has the verified snapshot in its package (`bundled.js`) and the
@@ -226,7 +227,16 @@ labels, perms, Cloudflare, `init`/`up`, `where`, `rotate`).
 - A revoke is never retried: refusals are final, an unacknowledged revoke job is failed (not requeued), a timed-out
   one is withdrawn, and only one revoke runs at a time, in its own tab.
 - The row is verified gone afterwards (empty-state rows like "No tokens yet" are not rows).
-- `revoke`: the website first (stop if it fails), then every store pointer, recovery store last.
+- `revoke.mode: "page"` (engine 12; a row link that opens a confirm page): the row is found by exactly the rules above;
+  nothing is clicked in it. The link is that ROW's own `href` (never built; https, on the recipe's domains), opened in
+  the revoke's own tab; the page must say what `confirmPageText` expects, its address must carry the site key id (or it
+  must show our name or masked display), never another row's name or mask or several keys; exactly one confirm
+  button (not a link, not in the nav) inside one form is pressed once (a lost answer after the press is uncertain, never
+  repeated); the row must then be gone from the keys list itself (an empty page elsewhere proves nothing).
+- `revoke`: the website first (stop if it fails), then every store pointer, recovery store last. A one-key site
+  (`oneKey`) `rotate`s the other way round: pending ledger row, the site row only (every store copy stays), then the
+  new key through `create`, its check, its delivery, and only then the old key's copies are cleared. A failed revoke
+  makes no key; a failed create is never retried.
 
 ### Helper and jobs
 - Bind to localhost only and require the `X-Keystand` header (old `X-Keyrack`/`X-KeyGal` accepted). Reject web

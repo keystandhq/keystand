@@ -11,6 +11,8 @@ import { minEngineFor, stripFreeText } from "../core/feed.ts";
 import { siteLabel } from "../core/labels.ts";
 import { needsRowConfirm, viaOf } from "../core/facts.ts";
 import { isStep } from "../core/recipe/names.ts";
+import { stepV1ToV2 } from "../core/recipe/convert.ts";
+import { FORMAT_V2 } from "../core/recipe/types.ts";
 import { urlOn } from "../core/pyurl.ts";
 import { recipeDomains } from "./check.ts";
 
@@ -529,4 +531,51 @@ export function ownerFromWhoami(account: string | null, knownLogins: string[]): 
   if (knownLogins.includes(account)) return { owner: "yours", evidence: ["whoami"] };
   if (knownLogins.length) return { owner: "external", evidence: ["whoami"] };
   return { owner: "unknown", evidence: ["whoami"] };
+}
+
+// ---------------------------------------------------------------- one-key sites (engine 12)
+/** True when the recipe's readKey takes the site's one EXISTING key (readKey.existing, engine 10; v1 or v2). */
+export function readsExisting(recipe: any): boolean {
+  for (const s of Array.isArray(recipe?.steps) ? recipe.steps : []) {
+    if (!isObj(s)) continue;
+    if (s.action === "readKey" && s.existing === true) return true;
+    if (isStep(s, "readKey") && isObj(s.parameters) && s.parameters.existing === true) return true;
+  }
+  return false;
+}
+
+/** [recipe for a create run, problem]: the recipe of a one-key site (oneKey + create) with its `steps` replaced by the
+ * create flow: go to the create page, type the new key's name ({label}), press the one create button (the mint click),
+ * read the key that appeared. Same format as the recipe (a v2 recipe gets v2 steps). Only for a rotation (get --new). */
+export function createRecipe(recipe: any): [Obj | null, string | null] {
+  const c = recipe?.create;
+  if (recipe?.oneKey !== true || !isObj(c) || typeof c.url !== "string" || !c.submit) {
+    return [null, "this recipe has no create flow (oneKey + create)"];
+  }
+  const steps: Obj[] = [{ action: "goto", url: c.url }];
+  if (typeof c.nameSelector === "string" && c.nameSelector) {
+    steps.push({ action: "fill", selector: c.nameSelector, value: "{label}" });
+  }
+  steps.push({ action: "click", text: c.submit, mints: true });
+  steps.push({
+    action: "readKey",
+    prefix: null,
+    ...(typeof c.keySelector === "string" && c.keySelector ? { selector: c.keySelector } : {}),
+  });
+  const v2 = recipe.format === FORMAT_V2;
+  return [{ ...recipe, steps: v2 ? steps.map(stepV1ToV2) : steps }, null];
+}
+
+/** A deep copy of rows (or any JSON) with every occurrence of the key's text taken out of every string: the rows a run
+ * reports are masked in the page by the site's key shape, and this is the second lock (the key itself is known here). */
+export function scrubKey<T>(x: T, key: string | null): T {
+  if (!key || key.length < 8) return x;
+  if (typeof x === "string") return (x.includes(key) ? x.split(key).join("[KEY]") : x) as T;
+  if (Array.isArray(x)) return x.map((v) => scrubKey(v, key)) as T;
+  if (x && typeof x === "object") {
+    const o: Obj = {};
+    for (const [k, v] of Object.entries(x as Obj)) o[k] = scrubKey(v, key);
+    return o as T;
+  }
+  return x;
 }

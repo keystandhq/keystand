@@ -80,7 +80,7 @@ Deno.test("engine 8: minEngine 8 in TS and Python (v1, v2 jobs); nothing else in
     // engine-10 fields (click.capturePrompt, readKey.existing: comet, twelvedata)
     const ten = ['"capturePrompt"', '"existing"'].some((k) => JSON.stringify(rr).includes(k));
     const me = recipeMinEngine(rr);
-    assert(me < 8 || (me === 9 && nine) || (me === 10 && ten), f.name);
+    assert(me < 8 || (me === 9 && nine) || (me === 10 && ten) || (me === 12 && f.name === "maptiler.json"), f.name);
   }
 });
 

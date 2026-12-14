@@ -30,17 +30,20 @@ import { SHORT_KEY_ENGINE } from "../core/recipe/features.ts";
 import { Secret, StoreError } from "./stores/base.ts";
 import { checkHostBaked, checkJobRecipe, checkKey } from "./check.ts";
 import {
+  createRecipe,
   type Driver,
   jobMinEngine,
   keyFlags,
   listUrlOf,
   pairIdRow,
   pairSepOf,
+  readsExisting,
   recipePrefix,
   recipeValidUntil,
   revokeGate,
   revokeJobArgs,
   revokeTrusted,
+  scrubKey,
   siteRecord,
   textIdFor,
   validateKey,
@@ -271,6 +274,14 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }): Promise<Res> {
   const [rendered, missing] = renderScope(recipe, b.scope && typeof b.scope === "object" ? b.scope : {});
   if (missing.length) return [400, { error: scopeMissingError(site, missing) }];
   recipe = rendered;
+  // engine 12: a rotation of a one-key site (`rotate`: the old key is already revoked) makes the key through the recipe's
+  // create flow. Only with a new key (--new), never as a way to reuse or adopt.
+  if (b.create === true) {
+    if (!b.new) return [400, { error: "create is only for a new key" }];
+    const [cr, why] = createRecipe(recipe);
+    if (!cr) return [400, { error: why }];
+    recipe = cr;
+  }
   // The Cloudflare token creator goes only to the recovery store (Keychain / secret-tool), never to .env or another
   // store, whoever asked for it (cloudflare setup, get --label keystand-token-creator, up, finish by hand).
   const creatorRun = isCreatorRequest(site, b.label);
@@ -509,7 +520,14 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }): Promise<Res> {
     const key = typeof seen.key === "string" ? seen.key : null;
     if (key && res.key_id) {
       const vu = recipeValidUntil(recipe);
-      const news = (Array.isArray(seen.newRows) ? seen.newRows : []).filter((x: any) => x && typeof x === "object");
+      // the rows are masked in the page by the site's own key shape (engine 12); the key itself comes out here too, so
+      // a key a site shows in plain text in its row (MapTiler) never reaches the ledger as row text
+      const news = scrubKey(
+        (Array.isArray(seen.newRows) ? seen.newRows : []).filter((x: any) => x && typeof x === "object"),
+        key,
+      );
+      // a one-key site's existing key (readKey.existing): the page's one row is its own, pinned by the site's key id
+      const existingPin = !!seen.sawBefore && readsExisting(recipe) && news.length === 1 && !!siteId(news[0]);
       let newRows = news.filter((x: Obj) => x.display && maskFits(x.display, key));
       let rowMatch: string | null = null;
       if (!newRows.length) {
@@ -557,10 +575,17 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }): Promise<Res> {
           // the list the new row was on (per-account ids in its path): a revoke opens it (listUrlOf validates)
           const lu = listUrlOf(seen.listUrl, recipe, key);
           if (lu) e.siteRecord.listUrl = lu;
+        } else if (existingPin) {
+          // The key was already there (readKey.existing), not made by a diff: the page's one row, read from, is its own.
+          // Pinned by the site's own key id and graded STRONG (never certain: nothing was watched being created).
+          e.siteRecord = siteRecord(news[0], "existing-key", "strong", { rows: null, key });
+          e.row = { grade: "STRONG", evidence: ["only-row"] };
+          const lu = listUrlOf(seen.listUrl, recipe, key);
+          if (lu) e.siteRecord.listUrl = lu;
         }
         if (typeof seen.account === "string" && seen.account) e.ownerAccountId ??= seen.account;
       });
-      res.siteRecord = pinned;
+      res.siteRecord = pinned || existingPin;
       // docs/agent-sign-in.md: sign-in, terms and consent events go in the key's history
       for (const [kind, det] of signinHistory(seen.signin, site, recipe.domains ?? [])) {
         await fl.addEvent(res.key_id, kind, det);
@@ -629,7 +654,13 @@ export async function revokeWith(
     // never for a discovered row (Keystand never held its value, so it can't have rotated it)
     const finishOk = b.finish === true && e.status === "retiring" && rot.state === "retiring" && valueKnownOf(e) &&
       (!Number.isFinite(due) || Date.now() >= due) && ["yours", "team", undefined].includes(e.owner);
-    let gate = finishOk
+    // `rotate` of a one-key site (engine 12): the rotation itself (started with the consent rotate asked for, its row
+    // already marked "replacing" in the ledger) revokes the old key ON THE SITE first, leaving every store copy alone
+    // (the old key stays in the recovery store until the new one is delivered). Only that: no store is touched here.
+    const replaceOk = b.replace === true && b.siteOnly === true && e.status === "retiring" &&
+      rot.state === "replacing" &&
+      rot.oneKey === true && valueKnownOf(e) && ["yours", "team", undefined].includes(e.owner);
+    let gate = finishOk || replaceOk
       ? { allow: true, status: "ok" as const, reason: null, need: null, message: "rotation finish" }
       : revokeGate(e, { ...ctx, approved: approvedClick && driver === "agent" }); // only a popup click approves
     const flags = keyFlags(e);
@@ -704,7 +735,7 @@ export async function revokeWith(
     if (bySetting) { // docs/settings.md: an approval a setting gave goes in the key's history and the output
       await fl.addEvent(e.id, "revoke approved by setting", `(${bySetting})`).catch(() => {});
     }
-    const out = await revokeOnSite(h, fl, e, typeof b.cwd === "string" ? b.cwd : null, flags, blast);
+    const out = await revokeOnSite(h, fl, e, typeof b.cwd === "string" ? b.cwd : null, flags, blast, replaceOk);
     if (bySetting) out[1].approval = `revoke approved by setting (${bySetting})`;
     return out;
   } finally {
@@ -727,9 +758,10 @@ export async function revokeOnSite(
   cwd: string | null,
   flags: Obj = keyFlags(e),
   blast: Obj = {},
+  siteOnly = false,
 ): Promise<Res> {
   const tr: { v: unknown } = { v: null };
-  return withTrace(await revokeOnSiteRun(h, fl, e, cwd, flags, blast, tr), tr.v);
+  return withTrace(await revokeOnSiteRun(h, fl, e, cwd, flags, blast, tr, siteOnly), tr.v);
 }
 
 async function revokeOnSiteRun(
@@ -740,6 +772,7 @@ async function revokeOnSiteRun(
   flags: Obj,
   blast: Obj,
   tr: { v: unknown },
+  siteOnly = false,
 ): Promise<Res> {
   const [recipe, meta] = await resolveRecipe(e.site, { ...h.o.places, warn: () => {} });
   const sr = e.siteRecord ?? {};
@@ -758,7 +791,9 @@ async function revokeOnSiteRun(
   want = rt.target;
   const eerr = h.engineError(want, need!);
   if (eerr) return [409, { error: eerr }];
-  const r = await h.dispatch("revoke", { ...rargs, recipeMeta: meta }, {
+  // the site's own key shape: masked in the rows the revoke tab reads (engine 12), never in what comes back
+  const keyRegex = await keyRegexFor(h, e.site, recipe).catch(() => null);
+  const r = await h.dispatch("revoke", { ...rargs, ...(keyRegex ? { keyRegex } : {}), recipeMeta: meta }, {
     profile: want,
     site: e.site,
     minEngine: need!,
@@ -806,6 +841,17 @@ async function revokeOnSiteRun(
     }];
   }
   await h.learnSite(e.site, h.runProfile(want), e.account, "signed-in", "mint");
+  if (siteOnly) {
+    // a one-key rotation's first step: the row is gone on the site; every store copy stays (the old key is kept in the
+    // recovery store until the new one is delivered; rotate cleans up after)
+    return [200, {
+      ...result("ok", { action: "revoked-on-site", site: e.site, entry: e, delivered: [], pending: [] }),
+      reason: null,
+      display: d.display ?? null,
+      key: flags,
+      blast,
+    }];
+  }
   const proj = cwd ? await Project.at(fl.cfg, { start: cwd }) : new Project();
   const [deleted, pending] = await fl.cleanup(e.id, proj);
   const res = result(pending.length ? "partial" : "ok", {
@@ -842,7 +888,12 @@ export async function matchRoute(h: Helper, b: Obj): Promise<Res> {
     }
     const rt = await h.route(null, e.site, null);
     if (rt.error) return [409, { error: rt.error, kind: rt.kind, profiles: rt.candidates }];
-    const r = await h.dispatch("keyrows", { url: listUrl ?? recipe.keysPage, recipe }, {
+    const keyRegex = await keyRegexFor(h, e.site, recipe).catch(() => null);
+    const r = await h.dispatch("keyrows", {
+      url: listUrl ?? recipe.keysPage,
+      recipe,
+      ...(keyRegex ? { keyRegex } : {}),
+    }, {
       profile: rt.target,
       site: e.site,
       seconds: 120,
@@ -851,7 +902,7 @@ export async function matchRoute(h: Helper, b: Obj): Promise<Res> {
     if (r.data?.status !== "ok") {
       return [409, { error: `the keys page didn't load (${r.data?.status ?? "?"}); sign in` }];
     }
-    const rows: Obj[] = r.data.rows ?? [];
+    const rows: Obj[] = scrubKey(r.data.rows ?? [], key);
     const prefix = recipePrefix(recipe);
     let known = e.siteRecord?.siteKeyId ?? null;
     let row: Obj | null = null, how: [string, string] = ["", ""], rowMatch: string | null = null;
@@ -953,7 +1004,12 @@ export async function keyRowsRoute(h: Helper, b: Obj): Promise<Res> {
   const rt = await h.route(typeof b.profile === "string" ? b.profile : null, site, b.account ?? null);
   if (rt.error) return [409, { error: rt.error, kind: rt.kind, profiles: rt.candidates }];
   if (!rt.target && !h.connected().length) return [409, { error: "no paired Keystand extension is connected" }];
-  const r = await h.dispatch("keyrows", { url: recipe.keysPage, recipe }, { profile: rt.target, site, seconds: 120 });
+  const keyRegex = await keyRegexFor(h, site, recipe).catch(() => null);
+  const r = await h.dispatch("keyrows", { url: recipe.keysPage, recipe, ...(keyRegex ? { keyRegex } : {}) }, {
+    profile: rt.target,
+    site,
+    seconds: 120,
+  });
   if (r.error) return [502, { error: r.error, errorInfo: r.errorInfo ?? null }];
   return [200, { ok: true, site, profile: rt.target, data: r.data ?? {}, prefix: recipePrefix(recipe) }];
 }

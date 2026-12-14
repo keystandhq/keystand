@@ -269,6 +269,21 @@ document.getElementById("otp").addEventListener("submit", function () {
       state.minted++;
       return { json: { id: row.id, key: k, display: row.display, name } };
     }
+    // revoke.via "page": GET shows the confirm page (revoke.pageShows "other": it names another key; pageNoButton: no
+    // Revoke button), POST deletes the row and goes back to the list (revoke.keepRow: the site ignores the post)
+    const pg = p.match(/^\/keys\/(kid_[0-9a-f]+)\/revoke$/);
+    if (pg && signedIn) {
+      const row = state.keys.find((k) => k.id === pg[1]);
+      if (method === "POST") {
+        state.posts = (state.posts || 0) + 1;
+        if (!d.revoke.keepRow) { state.deleted.push(pg[1]); state.keys = state.keys.filter((k) => k.id !== pg[1]); }
+        return { redirect: "/keys" };
+      }
+      if (!row) return { status: 404, body: "not found" };
+      const named = d.revoke.pageShows === "other" ? "production-backend" : row.name;
+      return layout("Revoke key · Keylab", P, `<main><h1>Revoke key</h1><p>Are you sure you want to revoke this key?</p><p><strong>${named}</strong></p>
+<form method="post" action="/keys/${row.id}/revoke"><button type="button" data-lab="page-cancel" onclick="history.back()">Cancel</button>${d.revoke.pageNoButton ? "" : `<button type="submit" data-lab="page-confirm:${row.id}">Revoke</button>`}</form></main>`);
+    }
     const del = p.match(/^\/api\/keys\/(kid_[0-9a-f]+)$/);
     if (del && method === "DELETE") {
       state.deleted.push(del[1]);
@@ -304,6 +319,9 @@ function renderRows() {
         ? kitTrigger(r)
         : D.revoke.via === "menu"
         ? h("button", { "data-lab": "row-menu:" + r.id, "aria-haspopup": "menu", "aria-expanded": "false", "aria-label": "Actions for " + r.name, onpointerdown: function (e) { openRowMenu(e.currentTarget, r); } }, "⋯")
+        : D.revoke.via === "page"
+        // revoke.mode "page" (MapTiler): a LINK in the row to a page with one confirm button
+        ? h("a", { "data-lab": "row-revoke:" + r.id, href: (D.revoke.linkTo || "") + "/keys/" + r.id + "/revoke" }, "Revoke")
         : h("button", { "data-lab": D.noRowIds ? "row-delete" : "row-delete:" + r.id, onclick: function () { openConfirm(r); } }, "Delete");
       // rowStyle "text" (Cartesia): no id attribute and no masked key; the row shows the site's own id as text
       var textRow = D.rowStyle === "text";
@@ -516,7 +534,9 @@ function recipe(d, o = {}) {
     loginPatterns: ["/login", "/signup", "accounts.google.com"],
     signIn: { sso: ["google", "github", "microsoft"] },
     steps,
-    revoke: { rowButton: d.revoke.via === "menu" ? (d.revoke.menuKit ? "Actions" : "Actions for") : "Delete", menuItem: d.revoke.via === "menu" ? (d.revoke.menuKit ? (d.revoke.itemLabel || "Delete") : "Revoke key") : null, confirmButton: "Delete key", ...(d.revoke.confirmType ? { confirmType: d.revoke.confirmType } : {}) },
+    revoke: d.revoke.via === "page"
+      ? { mode: "page", rowButton: "Revoke", confirmButton: "Revoke", confirmPageText: "Are you sure you want to revoke this key\\??" }
+      : { rowButton: d.revoke.via === "menu" ? (d.revoke.menuKit ? "Actions" : "Actions for") : "Delete", menuItem: d.revoke.via === "menu" ? (d.revoke.menuKit ? (d.revoke.itemLabel || "Delete") : "Revoke key") : null, confirmButton: "Delete key", ...(d.revoke.confirmType ? { confirmType: d.revoke.confirmType } : {}) },
   };
 }
 

@@ -133,6 +133,7 @@ export async function requestGet(c: Ctx, fl: Flow, site: string, o: Obj, quiet: 
     cwd: o.cwd ?? Deno.cwd(),
     fwd_env: forwardedEnv(fl),
     ...(o.reuseOnly ? { reuse_only: true } : {}),
+    ...(o.create ? { create: true } : {}), // engine 12: a one-key site's rotation makes the key through the recipe's create flow
     ...(o.perms?.length ? { perms: [...o.perms] } : {}),
     ...(o.scope && Object.keys(o.scope).length ? { scope: { ...o.scope } } : {}),
     ...(o.label != null ? { label: o.label } : {}),
@@ -939,7 +940,7 @@ function rotator(c: Ctx, fl: Flow, f: Flags, recipes: Obj): Rotator {
   const driver = driverOf(f);
   return new Rotator(fl, {
     recipes,
-    mint: async (old, label) => {
+    mint: async (old, label, mo) => {
       let lbl = label;
       try {
         if (lbl) labels.check(lbl);
@@ -975,7 +976,34 @@ function rotator(c: Ctx, fl: Flow, f: Flags, recipes: Obj): Rotator {
         scope: s,
         label: lbl,
         profile: profile(f) ?? old.profile ?? null,
+        ...(mo?.create ? { create: true } : {}),
       }, true);
+    },
+    revokeSite: async (e) => {
+      // a one-key site's rotation (engine 12): the old key's row on the site only; the helper checks the ledger row is
+      // this rotation's ("retiring", state "replacing") and leaves every store copy alone
+      try {
+        const [st, r] = await call(c.home, "POST", "/p4/revoke", {
+          id: e.id,
+          cwd: Deno.cwd(),
+          yes: true,
+          driver,
+          replace: true,
+          siteOnly: true,
+          approve: false,
+        }, 300_000);
+        noteTrace(r);
+        if (st === 200 && r && ["ok", "partial"].includes(r.status)) return r;
+        return result(r?.status === "needs_human" ? "needs_human" : "error", {
+          site: e.site,
+          entry: e,
+          error: String(r?.error ?? st),
+          human: r?.human ?? null,
+        });
+      } catch (x) {
+        if (!(x instanceof HelperDown)) throw x;
+        return result("error", { site: e.site, entry: e, error: "the helper isn't running (keystand serve)" });
+      }
     },
     check: async (e) => {
       if (e.apiMinted === "cloudflare") {
@@ -1106,6 +1134,9 @@ export function emitRotate(c: Ctx, res: Obj, asJson: boolean): number {
   return res.exit;
 }
 
+/** rotation states `rotate --resume` looks at (a one-key rotation adds replacing / creating / create-failed) */
+const ROTATION_OPEN = ["minting", "writing", "replacing", "creating", "create-failed"];
+
 const rank = (code: number) => ({ 0: 0, 2: 1, 3: 2, 1: 3 } as Record<number, number>)[code] ?? 3;
 
 export async function cmdRotate(c: Ctx, pos: string[], f: Flags, m: Multi): Promise<number> {
@@ -1128,7 +1159,7 @@ export async function cmdRotate(c: Ctx, pos: string[], f: Flags, m: Multi): Prom
     const target = pos[0] ?? null;
     if ((f["--finish"] || f["--resume"]) && target) {
       const pool = entries.filter((x) =>
-        f["--finish"] ? x.status === "retiring" : ["minting", "writing"].includes(x.rotation?.state)
+        f["--finish"] ? x.status === "retiring" : ROTATION_OPEN.includes(x.rotation?.state)
       );
       let [e, prob, hits] = where.resolve(pool, target);
       if (!e && hits.length <= 1) e = { id: "-" };
@@ -1148,9 +1179,7 @@ export async function cmdRotate(c: Ctx, pos: string[], f: Flags, m: Multi): Prom
     }
     if (f["--finish"]) return emitRotate(c, await rt.finish(only), asJson);
     if (f["--resume"]) {
-      const rows = entries.filter((e) =>
-        ["minting", "writing"].includes(e.rotation?.state) && (!only || e.id === only)
-      );
+      const rows = entries.filter((e) => ROTATION_OPEN.includes(e.rotation?.state) && (!only || e.id === only));
       if (!rows.length) {
         return emitRotate(
           c,

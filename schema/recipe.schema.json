@@ -327,6 +327,19 @@
             },
             "note": {
               "type": "string"
+            },
+            "mode": {
+              "type": "string",
+              "enum": [
+                "page"
+              ],
+              "description": "How the revoke is made: absent = a row button (and a menu or dialog); page = the row's own link opens a page with one confirm button (engine 12)"
+            },
+            "confirmPageText": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "description": "Anchored regex (textRe rules): a short block of the revoke page must match it in full (mode page, engine 12)"
             }
           }
         },
@@ -389,6 +402,19 @@
             },
             "note": {
               "type": "string"
+            },
+            "mode": {
+              "type": "string",
+              "enum": [
+                "page"
+              ],
+              "description": "How the revoke is made: absent = a row button (and a menu or dialog); page = the row's own link opens a page with one confirm button (engine 12)"
+            },
+            "confirmPageText": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "description": "Anchored regex (textRe rules): a short block of the revoke page must match it in full (mode page, engine 12)"
             }
           },
           "required": [
@@ -559,6 +585,43 @@
           }
         }
       }
+    },
+    "oneKey": {
+      "type": "boolean",
+      "description": "The site allows one active key per account: rotate revokes first, then creates (needs create and revoke; engine 12)"
+    },
+    "create": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "url",
+        "submit"
+      ],
+      "properties": {
+        "url": {
+          "$ref": "#/$defs/https"
+        },
+        "nameSelector": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "The new key's name field; filled with {label}"
+        },
+        "submit": {
+          "$ref": "#/$defs/label",
+          "description": "The button that creates the key (the one mint click)"
+        },
+        "keySelector": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Where the new key shows after the create (readKey selector)"
+        },
+        "note": {
+          "type": "string"
+        }
+      },
+      "description": "How a one-key site's key is created for a rotation (engine 12)"
     }
   },
   "$defs": {

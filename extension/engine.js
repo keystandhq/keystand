@@ -1337,6 +1337,14 @@ async function listKeyRows(opts) {
   const MASK_RE = /[•*·●]{3,}\s*(?:key\s+)?ending\s+in\s*[A-Za-z0-9_\-]{3,8}|[A-Za-z0-9_\-]{2,}(?:[•*·●]{3,}[A-Za-z0-9_\-]{0,8}|(?:\.{3,}|…)[A-Za-z0-9_\-]{2,8})|(?:[•*·●]{3,}|\.{3,}|…)[A-Za-z0-9_\-]{3,8}/gi;
   const KEY_RE = /(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/g;
   const masks = (s) => (String(s || "").match(MASK_RE) || []).map((m) => m.replace(/\s*(?:key\s+)?ending\s+in\s*/i, ""));
+  // opts.keyRe: the site's own key regex (full match; src/core/patterns.ts siteKeyMasker): a whole token of that shape
+  // is replaced by [KEY] in every text this function returns (MapTiler shows its 20-character key in plain text in
+  // the row, under the generic 24+ rule). Ids that are UUIDs have hyphens inside, so they are never cut.
+  let SITE_RE = null;
+  const kr = opts && typeof opts.keyRe === "string" && opts.keyRe.length <= 1200 ? opts.keyRe : "";
+  if (kr) { try { SITE_RE = new RegExp(`(?<![A-Za-z0-9_\\-])(?:${kr})(?![A-Za-z0-9_\\-])`, "g"); } catch (_) { SITE_RE = null; } }
+  const siteMask = (s) => (SITE_RE ? String(s).replace(SITE_RE, "[KEY]") : String(s));
+  const siteKeyed = (s) => SITE_RE !== null && siteMask(s) !== String(s);
   const visible = (el) => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
   // Hover-gated row controls (replicate's token rows conjure a delete icon on hover): React delegates
   // mouseover at the root, so synthetic over/move events fire its onMouseEnter and render the controls
@@ -1406,24 +1414,34 @@ async function listKeyRows(opts) {
     });
     const rk = reactKey(row) || (hit && reactKey(hit));
     if (rk) ids.add(`reactKey=${rk}`);
+    // A UUID in one of the row's own link paths (MapTiler: /account/keys/<uuid>/revoke) is the site's key id, though the
+    // whole attribute value isn't id-shaped. Added after every other id (the first usable one still wins), kept apart
+    // so the 12-id cap below never drops it; path segments only, never a query or fragment.
+    const hrefIds = new Set();
+    for (const an of row.querySelectorAll("a[href]")) {
+      let u = null;
+      try { u = new URL(an.getAttribute("href"), location.href); } catch (_) { continue; }
+      if (u.origin !== location.origin) continue;
+      for (const seg of u.pathname.split("/")) if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(seg)) hrefIds.add(`hrefId=${seg}`);
+    }
     rows.push({
       el: row,
       display: hit ? masks(hit.innerText)[0] : null,
-      text: row.innerText.replace(KEY_RE, (k) => (/^[a-z0-9]+(?:[-\/][a-z0-9]+){2,}$/.test(k) ? k : "[KEY]")).replace(/\s+/g, " ").trim().slice(0, 240),
+      text: siteMask(row.innerText.replace(KEY_RE, (k) => (/^[a-z0-9]+(?:[-\/][a-z0-9]+){2,}$/.test(k) ? k : "[KEY]"))).replace(/\s+/g, " ").trim().slice(0, 240),
       // Internal IDs that look like UUIDs are kept (they're anchors, not secrets).
       // Anything else key-like is replaced by a description of its shape.
-      ids: [...ids].map((x) => x.replace(KEY_RE, (k) =>
+      ids: [...[...ids].slice(0, Math.max(0, 12 - hrefIds.size)), ...hrefIds].map((x) => siteMask(x.replace(KEY_RE, (k) =>
         /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(k) ? k
-          : `[KEY-LIKE ${k.length} chars, starts ${k.slice(0, 4)}…]`)).slice(0, 12),
+          : `[KEY-LIKE ${k.length} chars, starts ${k.slice(0, 4)}…]`))),
       // Row buttons with no visible label (icon-only controls, Anthropic/Voyage): their aria-label / title,
       // masked like everything else. This is what a recipe's revoke.rowButton has to match.
       buttons: [...row.querySelectorAll("button, [role=button], [aria-controls]")].filter(visible).slice(0, 8).map((b) =>
-        String(b.getAttribute("aria-label") || b.title || b.innerText || "").replace(KEY_RE, (k) => `[KEY-LIKE ${k.length} chars]`)
+        siteMask(String(b.getAttribute("aria-label") || b.title || b.innerText || "").replace(KEY_RE, (k) => `[KEY-LIKE ${k.length} chars]`))
           .replace(/\s+/g, " ").trim().slice(0, 60)).filter((s) => s),
       // Controls present in the row but not visible (hover-gated rows). Tells a failed revoke whether a
       // hover pass (synthetic pointerover) can conjure the control or it simply doesn't exist unhovered.
       hiddenButtons: [...row.querySelectorAll("button, [role=button], [aria-controls], a, [onclick]")].filter((b) => !visible(b)).slice(0, 8).map((b) =>
-        String(b.getAttribute("aria-label") || b.title || b.innerText || "").replace(KEY_RE, (k) => `[KEY-LIKE ${k.length} chars]`)
+        siteMask(String(b.getAttribute("aria-label") || b.title || b.innerText || "").replace(KEY_RE, (k) => `[KEY-LIKE ${k.length} chars]`))
           .replace(/\s+/g, " ").trim().slice(0, 60)).filter((s) => s),
     });
   }
@@ -1497,7 +1515,7 @@ async function listKeyRows(opts) {
       for (const n of el.querySelectorAll("*")) {
         if (n.children.length || n.closest("button, [role=button], a")) continue;
         const t = (n.textContent || "").replace(/\s+/g, " ").trim();
-        if (t.length >= 2 && t.length <= 80 && !masks(t).length && !(t.match(KEY_RE) || []).length && /[A-Za-z]/.test(t)) return t;
+        if (t.length >= 2 && t.length <= 80 && !masks(t).length && !(t.match(KEY_RE) || []).length && !siteKeyed(t) && /[A-Za-z]/.test(t)) return t;
       }
       return null;
     };
@@ -1574,6 +1592,19 @@ async function listKeyRows(opts) {
       btn = tier[0] || null;
     }
     if (!btn) return { clicked: false, reason: "no matching button in that row" };
+    if (want.pageLink) {
+      // revoke.mode "page" (engine 12): the row's control is a link to a page with one confirm button. Nothing is
+      // clicked here: the link's OWN href (never one we build) goes back to the caller, which checks the recipe's
+      // domains (background.js: onDomain), opens it and runs revokePage there. https only, no credentials, no fragment
+      // (the path is what names the key), and the control must be an <a> of that one row.
+      if (!btn.matches("a[href]") || !row.el.contains(btn)) return { clicked: false, reason: "the row's control is not a link" };
+      let u = null;
+      try { u = new URL(btn.getAttribute("href"), location.href); } catch (_) { u = null; }
+      if (!u || u.protocol !== "https:" || u.username || u.password) return { clicked: false, reason: "the row's link isn't a plain https address" };
+      return { clicked: true, pageLink: u.origin + u.pathname + u.search, by, display: row.display, rowText: by === "rowText" ? want.rowText : null,
+        rowId: idOf(row) || null, rowName: leafName(row.el),
+        others: rows.filter((r) => r !== row).map((r) => ({ display: r.display, name: leafName(r.el) })) };
+    }
     // Context for revokeStep: our row, its name and display, every other row's name/display, the dialogs and
     // menus already open (so the confirmation this click opens is told apart from anything stale).
     // (the menu containers UI kits draw: kept the same as revokeStep's MENU_SEL)
@@ -1849,6 +1880,123 @@ async function revokeStep(a) { try { // self-contained wrapper (no module refs i
   } catch (e) { return { ok: false, why: "threw-in-page: " + (e && e.message ? e.message : String(e)) }; }
 }
 
+// revoke.mode "page" (engine 12): the confirm page a row's own link opened (listKeyRows click.pageLink). ONE attempt per
+// call; the caller never calls it again after a call that clicked. a = { text (the confirm button's label or labels),
+// pageText? (anchored regex: some short block of the page must match it in full), name?, rowName?, display?, others?,
+// siteKeyId? (the address must carry it), keyRe? (the site's key regex), autoConfirm? }.
+// Order: what the page is (pageText), whose key it is (the address carries the site key id, or the page shows our
+// name or masked display; never another row's), the ONE confirm button, then one click. Returns
+//   { ok: true, clicked: true } | { ok: false, refuse: true, why } (nothing was clicked, never retry) |
+//   { ok: false, why } (nothing was clicked: the page isn't ready yet) | { ok: false, needTrusted: {x, y} }.
+// Self-contained (serialised into the page); never returns page text, only fixed reasons.
+async function revokePage(a) { try {
+  const visible = (el) => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
+  const norm = (x) => (x || "").replace(/\s+/g, " ").trim().toLowerCase();
+  const MASK_RE = /[•*·●]{3,}\s*(?:key\s+)?ending\s+in\s*[A-Za-z0-9_\-]{3,8}|[A-Za-z0-9_\-]{2,}(?:[•*·●]{3,}[A-Za-z0-9_\-]{0,8}|(?:\.{3,}|…)[A-Za-z0-9_\-]{2,8})|(?:[•*·●]{3,}|\.{3,}|…)[A-Za-z0-9_\-]{3,8}/gi;
+  const KEY_RE = /(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/g;
+  const masks = (x) => (String(x || "").match(MASK_RE) || []).map((m) => m.replace(/\s*(?:key\s+)?ending\s+in\s*/i, ""));
+  const CONSENT_TXT = /cookie|consent|privacy (preferences|choices)|tracking technologies/i;
+  const settle = (ms) => new Promise((r) => setTimeout(r, ms));
+  let SITE_RE = null;
+  if (typeof a.keyRe === "string" && a.keyRe && a.keyRe.length <= 1200) {
+    try { SITE_RE = new RegExp(`(?<![A-Za-z0-9_\\-])(?:${a.keyRe})(?![A-Za-z0-9_\\-])`, "g"); } catch (_) { SITE_RE = null; }
+  }
+  const refuse = (why) => ({ ok: false, refuse: true, why });
+  const alts = (Array.isArray(a.text) ? a.text : [a.text]).map(norm).filter(Boolean);
+  if (!alts.length) return refuse("no confirm label");
+  const body = document.body;
+  if (!body) return { ok: false, why: "the page has no body yet" };
+  const text = String(body.innerText || "");
+  if (!text.trim()) return { ok: false, why: "the page is still empty" };
+  const has = (hay, needle) => { // whole-token, case-sensitive
+    if (!needle) return false;
+    for (let i = hay.indexOf(needle); i >= 0; i = hay.indexOf(needle, i + 1)) {
+      const b = hay[i - 1] || " ", c = hay[i + needle.length] || " ";
+      if (!/[A-Za-z0-9_\-]/.test(b) && !/[A-Za-z0-9_\-]/.test(c)) return true;
+    }
+    return false;
+  };
+  // 1. what the page is: some short visible block says what the recipe expects, in full (anchored, like textRe)
+  if (a.pageText) {
+    let re = null;
+    try { re = new RegExp(`^(?:${a.pageText})$`, "i"); } catch (_) { return refuse("bad confirmPageText"); }
+    const hit = [...body.querySelectorAll("*")].slice(0, 3000).some((el) => {
+      if (!visible(el)) return false;
+      const t = String(el.innerText || "").replace(/\s+/g, " ").trim();
+      return t.length > 0 && t.length <= 300 && re.test(t);
+    });
+    if (!hit) return { ok: false, why: "the page doesn't say what the recipe expects yet" };
+  }
+  // 2. whose key it is. The address must carry the site key id when that is the row identity; else the page must show
+  // our name or our masked display. Another row's name or mask, or several different keys, refuse.
+  const ourNames = [a.name, a.rowName].filter((n) => typeof n === "string" && n);
+  const tail = (m) => String(m || "").replace(/^.*[•*·●.…]/, "");
+  const shownMasks = masks(text);
+  const oursMask = (m) => !!a.display && (m === a.display || (tail(m).length >= 3 && tail(m) === tail(a.display)));
+  if (a.siteKeyId && !String(location.href).includes(String(a.siteKeyId))) return refuse("the confirm page isn't this key's (its address lacks the key id)");
+  const posId = !!a.siteKeyId;
+  const posName = ourNames.some((n) => has(text, n));
+  const posDisplay = shownMasks.some(oursMask);
+  if (!posId && !posName && !posDisplay) return refuse("the confirm page doesn't show our key");
+  for (const o of a.others || []) {
+    const otherName = o && o.name && !ourNames.some((n) => n === o.name || has(n, o.name)) && has(text, o.name);
+    const otherMask = o && o.display && o.display !== a.display && shownMasks.some((m) => m === o.display || (tail(m).length >= 3 && tail(m) === tail(o.display) && !oursMask(m)));
+    if (otherName || otherMask) return refuse("the confirm page names another key");
+  }
+  const strange = shownMasks.filter((m) => !oursMask(m));
+  const longKeys = new Set((text.match(KEY_RE) || []).filter((k) => !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(k)));
+  const siteKeys = new Set(SITE_RE ? (text.match(SITE_RE) || []) : []);
+  if (!posName && !posDisplay && strange.length) return refuse("the confirm page shows a key that isn't ours");
+  if (siteKeys.size > 1 || longKeys.size > 1) return refuse("the confirm page shows more than one key");
+  // 3. the ONE confirm control: a button (never a link), not in the page's header/nav/footer, not in a cookie banner
+  const cands = [...body.querySelectorAll("button, input[type=submit], input[type=button], [role=button]")].filter((b) => {
+    if (!visible(b) || b.closest("nav, header, footer, [role=navigation], [role=banner]")) return false;
+    const box = b.closest("[role=dialog], [role=alertdialog], dialog");
+    return !(box && CONSENT_TXT.test(box.innerText || ""));
+  });
+  const lab = (b) => norm(b.innerText || b.value || b.getAttribute("aria-label") || b.title);
+  let t = cands.filter((b) => alts.includes(lab(b)));
+  if (!t.length) t = cands.filter((b) => alts.some((x) => lab(b).includes(x)));
+  t = t.filter((b) => !t.some((o) => o !== b && o.contains(b)));
+  if (t.length > 1) return refuse(`${t.length} confirm buttons match`);
+  if (!t.length) {
+    const mk = (x) => String(x || "").replace(/[A-Za-z0-9_\-]{16,}/g, (k) => k.slice(0, 4) + "…");
+    return { ok: false, why: `confirm button not found; the page has: ${cands.slice(0, 6).map((b) => `"${mk(lab(b)) || "(unlabeled)"}"`).join(", ") || "no buttons"}` };
+  }
+  const btn = t[0];
+  if (btn.disabled || btn.hasAttribute("disabled") || btn.getAttribute("aria-disabled") === "true") return { ok: false, why: "confirm button disabled" };
+  // the button belongs to ONE form or dialog; a second form on the page that also holds a matching button is ambiguity
+  const scope = btn.closest("form, [role=dialog], [role=alertdialog], dialog");
+  if (scope) {
+    const more = [...body.querySelectorAll("form, [role=dialog], [role=alertdialog], dialog")].filter((f) => f !== scope && visible(f) && !f.contains(scope) && !scope.contains(f)
+      && [...f.querySelectorAll("button, input[type=submit], [role=button]")].some((b) => visible(b) && alts.includes(lab(b))));
+    if (more.length) return refuse("more than one form has that button");
+  }
+  // 4. one click, judged by its effect; the next gesture only when nothing at all happened (never a second submit)
+  const before = { url: location.href, text: text.replace(/\s+/g, ""), seen: (window.__ksDialogs || []).length };
+  if (a.autoConfirm != null) window.__ksAutoConfirm = a.autoConfirm;
+  const effected = () => !btn.isConnected || !visible(btn) || location.href !== before.url
+    || String(document.body ? document.body.innerText : "").replace(/\s+/g, "") !== before.text || (window.__ksDialogs || []).length > before.seen;
+  const o = { bubbles: true, cancelable: true, composed: true, view: window, button: 0, buttons: 1 };
+  const P = typeof PointerEvent === "function" ? PointerEvent : MouseEvent;
+  const p = { pointerId: 1, pointerType: "mouse", isPrimary: true };
+  const at = (() => { try { const r = btn.getBoundingClientRect(); return { clientX: Math.round(r.left + r.width / 2), clientY: Math.round(r.top + r.height / 2) }; } catch (_) { return {}; } })();
+  btn.click();
+  await settle(500);
+  if (effected()) return { ok: true, clicked: true };
+  btn.dispatchEvent(new P("pointermove", { ...o, ...at, ...p, buttons: 0 }));
+  btn.dispatchEvent(new P("pointerdown", { ...o, ...at, ...p }));
+  btn.dispatchEvent(new MouseEvent("mousedown", { ...o, ...at }));
+  btn.dispatchEvent(new P("pointerup", { ...o, ...at, ...p, buttons: 0 }));
+  btn.dispatchEvent(new MouseEvent("mouseup", { ...o, ...at, buttons: 0 }));
+  await settle(500);
+  if (effected()) return { ok: true, clicked: true };
+  const c2 = (() => { try { const r = btn.getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; } catch (_) { return null; } })();
+  window.__ksAutoConfirm = null;
+  return c2 ? { ok: false, needTrusted: c2, why: "found the button but no synthetic gesture had an effect" } : { ok: true, clicked: true };
+  } catch (e) { return { ok: false, why: "threw-in-page: " + (e && e.message ? e.message : String(e)) }; }
+}
+
 // How many dialogs/confirm popovers are open and visible (modal, alertdialog, Ant Design popconfirm).
 // Revoke uses it to notice a confirmation that the recipe doesn't know how to answer.
 function openDialogs() {
@@ -1905,6 +2053,6 @@ function cfAccountsFrom(raw) {
 
 if (typeof module !== "undefined" && module.exports) {
   module.exports = { KEY_SOURCE, keyRegExp, validateKey, clickUntil, looksLikeLogin, domSettled, pageFingerprint, hasSelector, reauthHit,
-    doStep, checkPerms, readKey, markPreMint, revealKey, describePage, listKeyRows, revokeStep, openDialogs, openPopups, findLink,
+    doStep, checkPerms, readKey, markPreMint, revealKey, describePage, listKeyRows, revokeStep, revokePage, openDialogs, openPopups, findLink,
     cfAccountLinks, cfAccountsFrom };
 }

@@ -47,9 +47,12 @@ export function ts(s: unknown): number | null {
 type Ready = (store: string, opts: Record<string, any>) => Promise<[boolean, string, string | null]>;
 
 export interface RotatorInit {
-  mint: (old: any, label: string | null) => Promise<any>;
+  /** `o.create`: the key is made through the recipe's create flow (a one-key site: the old key is already revoked) */
+  mint: (old: any, label: string | null, o?: { create?: boolean }) => Promise<any>;
   check: (e: any) => Promise<boolean | null>;
   revoke: (e: any) => Promise<any>;
+  /** a one-key site's first step: revoke the old key ON THE SITE only; every store copy stays */
+  revokeSite?: (e: any) => Promise<any>;
   lastUsed?: (e: any) => Promise<number | null>;
   recipes?: Record<string, any>;
   clock?: () => number;
@@ -63,6 +66,7 @@ export class Rotator {
   mint: RotatorInit["mint"];
   check: RotatorInit["check"];
   revoke: RotatorInit["revoke"];
+  revokeSite: RotatorInit["revokeSite"];
   lastUsed: NonNullable<RotatorInit["lastUsed"]>;
   ready: Ready;
   recipes: Record<string, any>;
@@ -72,6 +76,7 @@ export class Rotator {
     this.mint = o.mint;
     this.check = o.check;
     this.revoke = o.revoke;
+    this.revokeSite = o.revokeSite;
     this.lastUsed = o.lastUsed ?? (() => Promise.resolve(null));
     this.ready = o.ready ?? ((s, op) => this.storeReady(s, op));
     this.recipes = o.recipes ?? {};
@@ -319,9 +324,23 @@ export class Rotator {
         notes,
       });
     }
+    const oneKey = this.recipes[old.site]?.oneKey === true;
     if (o.dryRun) {
-      return this.result("ok", { old, plan: publicPlan, action: "dry-run", notes: this.planNotes(plan, inc) });
+      return this.result("ok", {
+        old,
+        plan: publicPlan,
+        action: "dry-run",
+        notes: [
+          ...(oneKey
+            ? [
+              `${old.site} allows one key per account: the old key is revoked on the site first, then the new one is made`,
+            ]
+            : []),
+          ...this.planNotes(plan, inc),
+        ],
+      });
     }
+    if (oneKey) return await this.rotateInPlace(old, o, plan, writes, publicPlan);
     const rid = crypto.randomUUID().replaceAll("-", "").slice(0, 8);
     const started = iso(this.clock());
     const storedTargets = writes.map(({ where: _w, ...t }) => t);
@@ -378,6 +397,124 @@ export class Rotator {
     if (ok === false) return await this.abortNew(old, nw, publicPlan, "the new key failed the site's check");
     await this.setRot(old.id, { state: "writing", newId: nid });
     await this.fl.refreshFacts(old.id, { event: "rotated", detail: facts.detail("->", nid) }); // old key: rotating
+    return await this.write(old.id, publicPlan, {
+      redeploy: !!o.redeploy,
+      cwd: o.repo ?? null,
+      notes: ok ? [] : ["the site has no check endpoint: the new key wasn't tested"],
+    });
+  }
+
+  /** A one-key site (recipe.oneKey: the site allows one active key per account): the new key can't be made while the old
+   * one exists, so the order is: (1) the pending ledger row (the old key is "retiring", rotation.state "replacing"),
+   * (2) revoke the old key ON THE SITE only (every store copy stays: the old key stays in the recovery store until the
+   * new one is delivered), (3) make the new key through the recipe's create flow, (4) check it and deliver it to the
+   * same places (write), (5) only then clear the old key's copies. A revoke that fails stops here: no key is made. A
+   * create that fails after the revoke is reported and never retried (the row stays in the ledger as it is; `--resume`
+   * only picks up a key that was made); a new key that fails its check is kept and reported, nothing more is done. */
+  async rotateInPlace(
+    old: any,
+    o: { repo?: string | null; redeploy?: boolean },
+    plan: any,
+    writes: any[],
+    publicPlan: any,
+  ) {
+    if (!this.revokeSite) {
+      return this.result("error", {
+        old,
+        plan: publicPlan,
+        error: "this build can't revoke a one-key site's key on the site",
+      });
+    }
+    const rid = crypto.randomUUID().replaceAll("-", "").slice(0, 8);
+    const storedTargets = writes.map(({ where: _w, ...t }) => t);
+    const unconf = plan.unconfirmed.map((t: any) => ({ store: t.store, name: t.name, certainty: t.certainty }));
+    const manual = plan.manual.map((m: any) => ({
+      kind: m.kind,
+      ...(m.var && valid("var", m.var) ? { var: m.var } : {}),
+    }));
+    const unwritable = plan.unwritable.filter((t: any) => t.certainty !== "gone").map((t: any) => ({
+      store: t.store,
+      name: t.name,
+      why: t.why ?? null,
+    }));
+    // 1. the pending row, before anything happens on the site
+    await this.update(old.id, (x) => {
+      x.status = "retiring";
+      x.rotation = {
+        id: rid,
+        state: "replacing",
+        oneKey: true,
+        startedAt: iso(this.clock()),
+        targets: storedTargets,
+        unconfirmed: unconf,
+        manual,
+        unwritable,
+        graceSeconds: 0,
+        graceSet: true,
+      };
+    });
+    // 2. the old key, on the site only. A failure here changes nothing: the old key is active again, no key is made.
+    let rv: any;
+    try {
+      rv = await this.revokeSite(old);
+    } catch (x) {
+      rv = { status: "error", error: (x as Error)?.message ?? String(x) };
+    }
+    if (!["ok", "partial"].includes(rv?.status)) {
+      await this.restore(old.id, "the old key couldn't be revoked on the site");
+      return this.result(rv?.status === "needs_human" ? "needs_human" : "error", {
+        old,
+        plan: publicPlan,
+        human: rv?.human ?? null,
+        error: rv?.error || "the old key couldn't be revoked on the site; no new key was made, nothing changed",
+      });
+    }
+    await this.setRot(old.id, { state: "creating", siteRevokedAt: iso(this.clock()) });
+    // 3. the new key, through the create flow (never retried here)
+    let res: any;
+    try {
+      res = await this.mint(old, old.label ?? null, { create: true });
+    } catch (x) {
+      res = { status: "error", error: (x as Error)?.message ?? String(x) };
+    }
+    const nid = res?.key_id;
+    if (!nid || !["ok", "partial"].includes(res?.status) || nid === old.id) {
+      await this.setRot(old.id, { state: "create-failed", failedAt: iso(this.clock()) });
+      return this.result(res?.status === "needs_human" ? "needs_human" : "error", {
+        old: await this.get(old.id),
+        plan: publicPlan,
+        human: res?.human ?? human(
+          `The old ${old.site} key is revoked on the site, but making the new one failed. Nothing was retried. ` +
+            `Create a key on ${old.site} by hand, then add it: keystand add ${old.site}`,
+          `keystand add ${old.site}`,
+        ),
+        error: res?.error || "the old key was revoked on the site, but no new key was made",
+        notes: [
+          "the old key's copies are still in your stores (it no longer works); the new key was NOT retried",
+          `the ledger row ${old.id} stays "retiring" until a new key is delivered`,
+        ],
+      });
+    }
+    // 4. check it, then deliver it to the same places
+    const nw = await this.adoptNew(old, nid);
+    let ok: boolean | null = null;
+    try {
+      ok = await this.check(nw);
+    } catch {
+      ok = null;
+    }
+    if (ok === false) {
+      await this.setRot(old.id, { state: "create-failed", failedAt: iso(this.clock()), newId: nid });
+      return this.result("error", {
+        old: await this.get(old.id),
+        new: nw,
+        plan: publicPlan,
+        error: "the new key failed the site's check; the old key is revoked, nothing more was done",
+        notes: [`the new key ${nw.id} is kept in the recovery store; the old key's copies are still where they were`],
+      });
+    }
+    await this.setRot(old.id, { state: "writing", newId: nid });
+    await this.fl.refreshFacts(old.id, { event: "rotated", detail: facts.detail("->", nid) });
     return await this.write(old.id, publicPlan, {
       redeploy: !!o.redeploy,
       cwd: o.repo ?? null,
@@ -577,6 +714,27 @@ export class Rotator {
         human: human(`${failed[0].store}: ${failed[0].fix || failed[0].error}`, `keystand rotate --resume ${oid}`),
       });
     }
+    if (rot.oneKey === true) {
+      // a one-key site: the old key is already revoked on the site and the new one is in every place the old one was;
+      // only now are the old key's own copies cleared (its recovery-store item last; a store copy that now holds the
+      // new key is left alone by cleanup's hash rule)
+      const proj = o.cwd ? await Project.at(this.fl.cfg, { start: o.cwd }).catch(() => new Project()) : new Project();
+      const [, pending] = await this.fl.cleanup(oid, proj);
+      await this.setRot(oid, { state: "finished", finishedAt: now(), writtenAt: iso(this.clock()) });
+      old = await this.get(oid);
+      const hum = pending.length
+        ? human(`${pending[0].store}: ${pending[0].fix || pending[0].message}`, "keystand sync")
+        : null;
+      return this.result(pending.length ? "partial" : "ok", {
+        old,
+        new: nw,
+        plan,
+        done,
+        after,
+        notes: [...notes, `old key ${oid} was revoked on the site; ${nw.id} replaced it everywhere it was`],
+        human: hum,
+      });
+    }
     const grace = Number.isFinite(rot.graceSeconds) ? rot.graceSeconds * 1000 : DEFAULT_GRACE;
     const until = iso(this.clock() + grace);
     await this.setRot(oid, { state: "retiring", graceUntil: until, writtenAt: iso(this.clock()) });
@@ -628,6 +786,39 @@ export class Rotator {
     }
     if (st === "writing") {
       return await this.write(old.id, null, { redeploy: o.redeploy, cwd: o.cwd ?? null, notes: ["resumed"] });
+    }
+    if (rot.oneKey === true && ["replacing", "creating", "create-failed"].includes(st)) {
+      // A one-key rotation stopped after (or while) the old key was revoked on the site. Never a second revoke, never an
+      // automatic mint: a key that was made since (the ledger has exactly one) is picked up and delivered; else a human
+      // makes the key, or says it was not revoked.
+      const later = st === "replacing"
+        ? []
+        : (await this.fl.ledger.load()).filter((x) =>
+          x.site === old.site && x.status === "active" && x.id !== old.id &&
+          (x.createdAt || "") >= (rot.startedAt || "~")
+        );
+      if (later.length === 1) {
+        const nw = await this.adoptNew(old, later[0].id);
+        await this.setRot(old.id, { state: "writing", newId: nw.id });
+        return await this.write(old.id, null, {
+          redeploy: o.redeploy,
+          cwd: o.cwd ?? null,
+          notes: ["resumed after a one-key rotation stopped (the new key was found in the ledger)"],
+        });
+      }
+      return this.result("needs_human", {
+        old,
+        action: "refused",
+        human: human(
+          st === "replacing"
+            ? `a one-key rotation of ${old.id} stopped before it was known whether ${old.site} revoked the old key. ` +
+              `Look at ${old.site}'s keys page: if the old key is gone, make a new one by hand and run keystand add ${old.site}; ` +
+              `if it is still there, the old key still works`
+            : `the old ${old.site} key is revoked on the site, but no new key was stored. Nothing is retried ` +
+              `automatically: make a key on ${old.site} by hand, then run keystand add ${old.site}`,
+          `keystand add ${old.site}`,
+        ),
+      });
     }
     return this.result("ok", {
       old,

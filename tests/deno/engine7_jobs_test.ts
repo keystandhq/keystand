@@ -116,10 +116,10 @@ function confirmVariants(r: Obj): Obj[] {
   return out;
 }
 
-Deno.test("engine 8: resolve.ts serves engine-11 recipes (ENGINE 11, as in extension/background.js)", async () => {
-  assertEquals(ENGINE, 11);
+Deno.test("engine 8: resolve.ts serves engine-12 recipes (ENGINE 12, as in extension/background.js)", async () => {
+  assertEquals(ENGINE, 12);
   const js = await Deno.readTextFile(`${ROOT}/extension/background.js`);
-  assert(/^const ENGINE = 11\b/m.test(js), "background.js ENGINE");
+  assert(/^const ENGINE = 12\b/m.test(js), "background.js ENGINE");
   assert(ENGINE7.length >= 8, `engine-7 recipes in the repo: ${ENGINE7}`);
 });
 
@@ -348,7 +348,7 @@ fakeTest("engine 7: revokeOnSite queues revokeJobArgs' job (+ recipeMeta) for ev
           continue;
         }
         assertEquals(sent.length, 1);
-        const { recipeMeta, ...rest } = sent[0].args;
+        const { recipeMeta, keyRegex: _kr, ...rest } = sent[0].args;
         assertEquals(sent[0].cmd, "revoke");
         assertEquals(rest, args, `${cases[i].recipe.site} #${i}`);
         assertEquals(recipeMeta?.source, "dev");

@@ -106,13 +106,24 @@ Deno.test("short keys: maptiler's catalog regex reaches the get job, which needs
   assertEquals(shortKeyRegexMin(rx), 20, `patterns/maptiler.json: ${rx}`);
   assertEquals(keyProblem(KEY, { regex: rx }), null);
   assertEquals(await shortKeyRegexFor(h, "maptiler", recipe), rx);
-  assertEquals(recipeMinEngine(recipe), 10, "the recipe alone: readKey.existing");
-  assertEquals(jobNeed(recipe, rx), 11, "the job: short keys");
-  assertEquals(jobNeed(recipe, null), 10);
+  assertEquals(
+    recipeMinEngine(recipe),
+    12,
+    "the recipe alone: readKey.existing is 10, revoke.mode page / oneKey are 12",
+  );
+  assertEquals(jobNeed(recipe, rx), 12, "the job: short keys (11) under the recipe's own 12");
+  assertEquals(jobNeed(recipe, null), 12);
+  const bare = structuredClone(recipe); // the same recipe without its engine-12 sections: the engine-10 / short-key gates
+  delete bare.revoke;
+  delete bare.oneKey;
+  delete bare.create;
+  assertEquals(recipeMinEngine(bare), 10);
+  assertEquals(jobNeed(bare, rx), 11);
+  assertEquals(jobNeed(bare, null), 10);
   // a strict regex that also allows long keys (Fireworks: fw_ + 20-40): no gate (an older engine reads the usual keys)
   const fw = JSON.parse(await Deno.readTextFile(`${ROOT}/recipes/fireworks.json`).catch(() => "null"));
   if (fw) assertEquals(jobNeed(fw, await keyRegexFor(h, "fireworks", fw)), recipeMinEngine(fw));
-  assertEquals(jobNeed(recipe, "[A-Za-z0-9]{20,40}"), 10);
+  assertEquals(jobNeed(bare, "[A-Za-z0-9]{20,40}"), 10);
   // a site whose catalog regex is long: no gate, no short regex for the CLI paste paths
   const groq = JSON.parse(await Deno.readTextFile(`${ROOT}/recipes/groq.json`).catch(() => "null"));
   if (groq) {
@@ -122,10 +133,10 @@ Deno.test("short keys: maptiler's catalog regex reaches the get job, which needs
   }
 });
 
-Deno.test("short keys: ENGINE 11 here and in the extension; the feature row is a job gate", async () => {
-  assertEquals(ENGINE, 11);
+Deno.test("short keys: ENGINE 12 here and in the extension (short keys are 11); the feature row is a job gate", async () => {
+  assertEquals(ENGINE, 12);
   assertEquals(SHORT_KEY_ENGINE, 11);
-  assert(/^const ENGINE = 11;/m.test(await Deno.readTextFile(`${ROOT}/extension/background.js`)));
+  assert(/^const ENGINE = 12;/m.test(await Deno.readTextFile(`${ROOT}/extension/background.js`)));
   const row = ENGINE_FEATURES.find((r) => r.engine === SHORT_KEY_ENGINE)!;
   assert(row && !row.test({} as any), "no recipe field turns it on");
   // the extension bundle has the same rule (KRI)

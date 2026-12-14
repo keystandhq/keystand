@@ -92,8 +92,14 @@ Run it:
 
 ```
 cd tests/e2e && npm run setup      # once: npm install + Playwright's Chromium (~100 MB, ~/Library/Caches/ms-playwright)
-deno task e2e                      # or: cd tests/e2e && npm test [signin|dashboard|fuzz]
+deno task e2e                      # or: cd tests/e2e && npm test [signin|dashboard|fuzz|pagerevoke]
 ```
+
+`pagerevoke.lab.js` is the confirm-page revoke (engine 12, `revoke.mode: "page"`): the fixture's `dash.revoke.via: "page"`
+draws a Revoke link in each row that opens a page with one confirm button (`pageShows: "other"`, `pageNoButton`,
+`keepRow` make the page name another key, drop the button, or ignore the post). The node tests
+`tests/page_revoke.test.js` (the in-page functions and the real revoke job against `minidom.js`) and
+`tests/deno/page_revoke_test.ts`, `tests/deno/rotate_onekey_test.ts` (helper, ledger and the one-key rotate order) need no browser.
 
 - Without Playwright, its Chromium or `openssl`, it prints `click lab skipped: …` and exits 0.
 - Browsers: Playwright's Chromium always; Google Chrome and Microsoft Edge too when installed (branded builds 137+
