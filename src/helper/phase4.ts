@@ -26,7 +26,7 @@ import { CONFIRM_TYPE_RE, renderRowText } from "../core/recipe/lint_v1.ts";
 import { human, result } from "../core/result.ts";
 import { Flow, MintFailed, Project } from "./flow.ts";
 import { Secret, StoreError } from "./stores/base.ts";
-import { checkHostBaked, checkKey, checkUrlOnDomains, preExpandForExtension } from "./check.ts";
+import { checkHostBaked, checkJobRecipe, checkKey } from "./check.ts";
 import {
   type Driver,
   jobMinEngine,
@@ -99,12 +99,13 @@ export async function checkWith(h: Helper, recipe: any, key: string, site: strin
   if (checkHostBaked(recipe.check.url)) return await checkKey(recipe, key, h.o.fetchFn);
   const rt = await h.route(null, site);
   if (!rt.target && !h.connected().length) return null;
-  const [pre, preWhy] = preExpandForExtension(recipe, key); // {b64(...)} templates need env: the extension has none
+  // {b64(...)} templates need env (the extension has none); never hand a key to a check off the recipe's own domains
+  // (as the domain ceiling caps them); the job's domains are the one host the check calls
+  const [pre, preWhy] = checkJobRecipe(recipe, key);
   if (!pre) {
     h.log(preWhy!);
     return null;
   }
-  if (!checkUrlOnDomains(pre)) return null; // never hand a key to a check off the recipe's own domains
   const r = await h.dispatch("check", { recipe: pre, key }, { profile: rt.target, site, seconds: 30 });
   return r.error ? null : r.data?.valid ?? null;
 }
@@ -299,6 +300,7 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }): Promise<Res> {
     // delivers into (only created when the run failed at or after the mint click)
     const manualToken = newToken();
     const mintAt = mintStepIndex(recipe);
+    let mintApprovedBy: string | null = null; // the setting that approved this get's mint without a person
     const mint = async (lbl: string | null) => {
       // engine 8: a recipe with permsAllowed ticks these checkboxes (get --perm, else its default perms); computed
       // here, after fl.get has checked the requested perms
@@ -308,32 +310,48 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }): Promise<Res> {
       h.inflightMint++;
       let r: Obj;
       try {
-        if (recipe.kind === "api" && Array.isArray(recipe.apiSteps)) {
-          // kind: "api" - no browser: the helper itself runs the recipe's declarative http steps (agent-auth
-          // signups like polar.sh). The same mint approval as a browser mint gates this (popup/terminal/trusted),
-          // and the pending row is already written; failures after a POST keep it for keystand sync.
-          const ok = await gatedApprove(h, {
-            kind: "api-mint",
-            site,
-            title: `Create a ${site} key through the site's API (recipe kind: api)`,
-            detail: `The helper signs up / creates a key at ${
-              String((recipe.apiSteps as Obj[])[0]?.url ?? "").slice(0, 80)
-            } and delivers it to your stores; the agent never sees it.`,
-          }, {
+        const isApi = recipe.kind === "api" && Array.isArray(recipe.apiSteps);
+        // A new key is about to be made (reuse and adopt found none; they never get here): mint_approval decides who
+        // approves it (popup / terminal / trusted), for a browser mint and a kind: "api" one alike. The pending row is
+        // already written; a refusal clicks nothing, so fl.get drops it.
+        const ok = await gatedApprove(
+          h,
+          isApi
+            ? {
+              kind: "api-mint",
+              site,
+              title: `Create a ${site} key through the site's API (recipe kind: api)`,
+              detail: `The helper signs up / creates a key at ${
+                String((recipe.apiSteps as Obj[])[0]?.url ?? "").slice(0, 80)
+              } and delivers it to your stores; the agent never sees it.`,
+            }
+            : {
+              kind: "get-mint",
+              site,
+              title: `Create a new ${site} key in Chrome`,
+              detail: `Keystand found no usable ${site} key for this project, so it opens ${site} in Chrome, creates ` +
+                `one and delivers it to your stores; the agent never sees it.`,
+            },
+          {
             setting: "mint_approval",
             trusted: (m) => m === "trusted",
             profile: target,
             cwd,
             hostile: false,
             terminalYes: b.terminal_yes === true,
-          });
-          if (!ok.ok) {
-            throw new MintFailed(403, {
-              error: `mint not approved: ${ok.why}`,
-              approved: false,
-              ...(ok.terminal ? { kind: "needs-terminal" } : {}),
-            }, false);
-          }
+          },
+        );
+        if (!ok.ok) {
+          throw new MintFailed(403, {
+            error: `mint not approved: ${ok.why}`,
+            approved: false,
+            ...(ok.terminal ? { kind: "needs-terminal" } : {}),
+          }, false);
+        }
+        if (ok.by) mintApprovedBy = ok.by;
+        if (isApi) {
+          // kind: "api" - no browser: the helper itself runs the recipe's declarative http steps (agent-auth
+          // signups like polar.sh); failures after a POST keep the pending row for keystand sync.
           r = await apiMint(recipe, lbl, h.o.fetchFn ?? fetch);
         } else {
           r = await h.dispatch("get", {
@@ -520,6 +538,9 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }): Promise<Res> {
       for (const [kind, det] of signinHistory(seen.signin, site, recipe.domains ?? [])) {
         await fl.addEvent(res.key_id, kind, det);
       }
+    }
+    if (mintApprovedBy && res.key_id) { // docs/settings.md: the setting that approved the new key, in its history
+      await fl.addEvent(res.key_id, "mint approved by setting", `(${mintApprovedBy})`).catch(() => {});
     }
     for (const k of Object.keys(seen)) delete seen[k];
     if (creatorRun) res.notes = [...(res.notes ?? []), CREATOR_ONLY_NOTE];

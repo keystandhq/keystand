@@ -12,8 +12,10 @@ import { startHelper } from "../../src/helper/server.ts";
 import { closeFlow, flowFor, getRoute, matchRoute, revokeOnSite, revokeRoute } from "../../src/helper/phase4.ts";
 import { checkKey } from "../../src/helper/check.ts";
 import { Secret } from "../../src/helper/stores/base.ts";
+import { ceilingForTests } from "../../src/core/ceiling.ts";
 
 allowTestRoots();
+ceilingForTests("mockdash", ["mockdash.dev"]); // the made-up fixture site gets checks as a registry site would
 type Obj = Record<string, any>;
 const A = "alice@example.com", B = "bob@example.com";
 const KEY = "mk_" + "fake0".repeat(8) + "9z";
@@ -71,6 +73,10 @@ async function helper(
   const sent: { cmd: string; args: Obj; o: Obj }[] = [];
   (h as any).dispatch = (cmd: string, args: Obj, oo: Obj = {}) => {
     sent.push({ cmd, args: structuredClone(args), o: oo });
+    // a new key's approval (mint_approval popup): Approve, unless the test answers it itself
+    if (cmd === "approve" && reply(cmd, args, oo)?.data?.approved === undefined) {
+      return Promise.resolve({ data: { approved: true } });
+    }
     return Promise.resolve(reply(cmd, args, oo));
   };
   const proj = `${home}/proj`;
@@ -362,15 +368,15 @@ Deno.test("check: a check.url off the recipe's domains (literal or after env exp
   assertEquals(calls, []);
   assertEquals(await checkKey(RECIPE, KEY, spy), true); // on the domains: sent
   assertEquals(calls, ["https://api.mockdash.dev/v1/me"]);
-  // an on-domain template is fetched as expanded (the URL whose host was checked), never the raw ${VAR} text
+  // an env var off the check allowlist (src/core/ceiling.ts CHECK_ENV_ALLOW) is never read, even on the domains
   Deno.env.set("KEYSTAND_CARRY_PATH", "v2");
   try {
     const onTmpl = { ...RECIPE, check: { url: "https://api.mockdash.dev/${KEYSTAND_CARRY_PATH}/me" } };
-    assertEquals(await checkKey(onTmpl, KEY, spy), true);
+    assertEquals(await checkKey(onTmpl, KEY, spy), null);
   } finally {
     Deno.env.delete("KEYSTAND_CARRY_PATH");
   }
-  assertEquals(calls, ["https://api.mockdash.dev/v1/me", "https://api.mockdash.dev/v2/me"]);
+  assertEquals(calls, ["https://api.mockdash.dev/v1/me"]);
 });
 
 // ---------------- check (test_cli_stores.py CheckTest) ----------------
@@ -431,6 +437,59 @@ fakeTest(
       );
     } finally {
       await t.h.stop();
+    }
+  },
+);
+
+// ---------------- mint_approval on a browser get (docs/settings.md): asked before a NEW key, never on reuse ----------
+fakeTest("get: a browser mint asks first (mint_approval popup); denied makes nothing; reuse never asks", async (f) => {
+  let answer = false;
+  const t = await helper(f.home, (cmd) => cmd === "approve" ? { data: { approved: answer } } : minted()(cmd));
+  try {
+    const [code, body] = await t.get();
+    assertEquals([code, body.approved], [403, false], JSON.stringify(body));
+    assert(String(body.error).startsWith("mint not approved"), body.error);
+    assertEquals(t.sent.map((s) => s.cmd), ["approve"], "asked, and no browser get job");
+    assertEquals(t.sent[0].args.kind, "get-mint");
+    assert((await t.ledger()).every((e) => e.status !== "active"), "nothing recorded as minted");
+    answer = true;
+    t.sent.length = 0;
+    const [c2, b2] = await t.get();
+    assertEquals([c2, b2.result.action], [200, "minted"], JSON.stringify(b2));
+    assertEquals(t.sent.map((s) => s.cmd).slice(0, 2), ["approve", "get"], "approved, then the get job");
+    t.sent.length = 0;
+    const [c3, b3] = await t.get();
+    assertEquals([c3, b3.result.action], [200, "reused"], JSON.stringify(b3));
+    assert(!t.sent.some((s) => s.cmd === "approve" || s.cmd === "get"), "reuse asks nothing");
+  } finally {
+    await t.h.stop();
+  }
+});
+
+fakeTest(
+  "get: mint_approval trusted mints without asking (in the key's history); terminal needs a person",
+  async (f) => {
+    const t = await helper(f.home, minted(), { config: { version: 1, policy: { mint_approval: "trusted" } } });
+    try {
+      const [code, body] = await t.get();
+      assertEquals([code, body.result.action], [200, "minted"], JSON.stringify(body));
+      assert(!t.sent.some((s) => s.cmd === "approve"), "no question");
+      const e = (await t.ledger()).find((x) => x.status === "active")!;
+      assert(JSON.stringify(e).includes("mint approved by setting"), JSON.stringify(e));
+    } finally {
+      await t.h.stop();
+    }
+    const f2 = `${f.home}/t2`;
+    await Deno.mkdir(f2);
+    const u = await helper(f2, minted(), { config: { version: 1, policy: { mint_approval: "terminal" } } });
+    try {
+      const [code, body] = await u.get();
+      assertEquals([code, body.kind, body.approved], [403, "needs-terminal", false], JSON.stringify(body));
+      assertEquals(u.sent.map((s) => s.cmd), [], "nothing asked in the popup, no browser job");
+      const [c2, b2] = await u.get({ terminal_yes: true });
+      assertEquals([c2, b2.result.action], [200, "minted"], JSON.stringify(b2));
+    } finally {
+      await u.h.stop();
     }
   },
 );

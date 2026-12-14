@@ -1,9 +1,11 @@
 // `check`: is a key still valid? The recipe's free check endpoint (check_key in keystand-py), called by
 // the helper when its host is baked into the binary (CHECK_HOSTS, src/permissions.ts), else by the extension
-// (a `check` job: it has host access to the recipe's own domains). Never to a host outside the recipe's domains;
-// no redirects; the key goes only into the request.
-import { urlOn } from "../core/pyurl.ts";
-import { CHECK_HOSTS } from "../permissions.ts";
+// (a `check` job: it has host access to the recipe's own domains). Never to a host outside the recipe's domains as
+// the domain ceiling caps them (src/core/ceiling.ts: the baked registry's domains for the site; a site the registry
+// doesn't list gets no check at all); no redirects; the key goes only into the request. Env refs: only CHECK_ENV_ALLOW.
+import { urlOn, urlsplit } from "../core/pyurl.ts";
+import { CHECK_ENV_ALLOW, checkUrlAllowed, ENV_REF } from "../core/ceiling.ts";
+import { CHECK_HOSTS, STORE_AUTH_ENV } from "../permissions.ts";
 import { checkHeadersProblems, type Obj } from "../core/recipe/lint_v1.ts";
 
 export function recipeDomains(r: Obj): string[] {
@@ -22,9 +24,12 @@ export function checkHostBaked(url: string, hosts: readonly string[] = CHECK_HOS
 }
 
 const B64_TPL = /\{b64\((.*?)\)\}/g;
-// ${any_name} is always an env ref; a bare $REF only when UPPER_CASE (a literal "$select" in a URL must
-// stay a literal; check.url expands the same refs as check.value).
-const ENV_REF = /\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Z_][A-Z0-9_]*)/g;
+// ENV_REF (src/core/ceiling.ts): ${any_name} is always an env ref; a bare $REF only when UPPER_CASE (a literal
+// "$select" in a URL must stay a literal; check.url expands the same refs as check.value).
+
+/** May a check template read this env var? Only the harmless names on CHECK_ENV_ALLOW, and never a store's auth
+ * variable (the helper's process may hold those: PHASE4_HELPER's --allow-env). */
+export const checkEnvAllowed = (name: string): boolean => CHECK_ENV_ALLOW.has(name) && !STORE_AUTH_ENV.includes(name);
 
 export type EnvGet = (name: string) => string | undefined;
 
@@ -43,8 +48,13 @@ const b64Utf8 = (s: string): string => btoa(String.fromCharCode(...new TextEncod
  * Bare $REF is UPPER_CASE only; ${any_name} always a ref. */
 export function expandEnvVars(text: string, env: EnvGet, what: string): [string, null] | [null, string] {
   const missing = new Set<string>();
+  const refused = new Set<string>();
   const out = text.replace(ENV_REF, (_whole, braced: string, bare: string) => {
     const name = braced || bare;
+    if (!checkEnvAllowed(name)) { // never read: not even to see whether it is set
+      refused.add(name);
+      return "";
+    }
     const v = env(name);
     if (!v) {
       missing.add(name);
@@ -52,6 +62,10 @@ export function expandEnvVars(text: string, env: EnvGet, what: string): [string,
     }
     return v;
   });
+  if (refused.size) {
+    const names = [...refused].map((n) => `$${n}`).join(", ");
+    return [null, `${what} names the env var(s) ${names}, which a check may not read`];
+  }
   if (missing.size) {
     const names = [...missing].map((n) => `$${n}`).join(", ");
     return [null, `${what} needs the env var(s) ${names} (unset or empty)`];
@@ -105,11 +119,27 @@ export function preExpandForExtension(
   return [{ ...recipe, check: { ...chk, url, value } }, null];
 }
 
-/** Is the (already expanded) check.url on the recipe's own domains? The helper asks this before a key goes into a
- * `check` job for the extension, as checkKey does before its own request: an env ref in the URL may have moved the
- * host, and a dev-tier recipe isn't linted. */
-export function checkUrlOnDomains(recipe: Obj | null | undefined): boolean {
-  return !!recipe?.check && urlOn(String(recipe.check.url ?? ""), recipeDomains(recipe));
+/** Is the (already expanded) check.url on the recipe's own domains, as the domain ceiling caps them? The helper asks
+ * this before a key goes into a `check` job for the extension, as checkKey does before its own request: an env ref in
+ * the URL may have moved the host, and a dev-tier recipe isn't linted. `rawUrl`: check.url before expansion (a tenant
+ * template such as https://$ATLASSIAN_SITE.atlassian.net/ names the person's own tenant host). */
+export function checkUrlOnDomains(recipe: Obj | null | undefined, rawUrl?: string): boolean {
+  if (!recipe?.check) return false;
+  const url = String(recipe.check.url ?? "");
+  return checkUrlAllowed(recipe, rawUrl ?? url, url);
+}
+
+/** The recipe a `check` job carries to the extension, or [null, why]: templates expanded here (preExpandForExtension),
+ * the URL checked against the ceiling, and `domains` narrowed to the one host the check calls, so the extension's own
+ * domain test (checkInExtension) can't be wider than the helper's. */
+export function checkJobRecipe(recipe: Obj, key: string, env: EnvGet = denoEnvGet): [Obj, null] | [null, string] {
+  const [pre, why] = preExpandForExtension(recipe, key, env);
+  if (!pre) return [null, why!];
+  if (!checkUrlOnDomains(pre, String(recipe?.check?.url ?? ""))) {
+    return [null, "the recipe's check.url is not on the recipe's own domains"];
+  }
+  const host = urlsplit(String(pre.check.url)).hostname ?? "";
+  return [{ ...pre, domains: [host] }, null];
 }
 
 /** check.headers as sent: only when they pass the lint rule (literal, allowlisted names); else none at all. */
@@ -138,17 +168,27 @@ export async function probeCheck(
   prefix: string | null,
   fetchFn: typeof fetch = fetch,
 ): Promise<"rejects" | "public" | "unclear"> {
-  const v = await checkKey(recipe, bogusKey(prefix), fetchFn).catch(() => null);
+  // a made-up key, never a stored one: a site the registry doesn't list may be probed on its recipe's own domains
+  const v = await checkKey(recipe, bogusKey(prefix), fetchFn, true).catch(() => null);
   return v === true ? "public" : v === false ? "rejects" : "unclear";
 }
 
-/** true / false (401/403) / null (no check, unsafe, or no clear answer). */
-export async function checkKey(recipe: Obj | null, key: string, fetchFn: typeof fetch = fetch): Promise<Verdict> {
+/** true / false (401/403) / null (no check, unsafe, or no clear answer). `madeUpKey` (probeCheck only): the key is a
+ * bogusKey, so an unlisted site's own declared domains are enough. */
+export async function checkKey(
+  recipe: Obj | null,
+  key: string,
+  fetchFn: typeof fetch = fetch,
+  madeUpKey = false,
+): Promise<Verdict> {
   const chk = recipe?.check;
   if (!chk) return null;
-  const [url] = expandEnvVars(String(chk.url ?? ""), denoEnvGet, "check.url");
-  if (url === null || !urlOn(url, recipeDomains(recipe!))) {
-    return null; // never send a key to a host outside the recipe's own domains (checked post-expansion)
+  const rawUrl = String(chk.url ?? "");
+  const [url] = expandEnvVars(rawUrl, denoEnvGet, "check.url");
+  const ok = url !== null &&
+    (checkUrlAllowed(recipe, rawUrl, url) || (madeUpKey && urlOn(url, recipeDomains(recipe!))));
+  if (!ok) {
+    return null; // never send a key off the recipe's domains as the ceiling caps them (checked post-expansion)
   }
   const method = chk.method ?? "GET";
   if (method !== "GET" && method !== "POST") return null;

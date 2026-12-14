@@ -33,7 +33,7 @@ import { v1ToV2, v2ToV1 } from "../core/recipe/convert.ts";
 import type { Registry } from "../core/recipe/lint_v2.ts";
 import type { Obj } from "../core/recipe/lint_v1.ts";
 import { NEXT_PORT } from "../permissions.ts";
-import { checkHostBaked, checkKey, checkUrlOnDomains, preExpandForExtension, type Verdict } from "./check.ts";
+import { checkHostBaked, checkJobRecipe, checkKey, type Verdict } from "./check.ts";
 import { readRecovery } from "./recovery.ts";
 import { pullFeed, type PullResult } from "./feedpull.ts";
 import { renderScope, scopeMissingError } from "../core/scope.ts";
@@ -1407,11 +1407,11 @@ export class Helper {
   async verdictFor(recipe: Obj, key: string, site: string): Promise<[Verdict, string | null]> {
     if (checkHostBaked(recipe.check.url)) return [await checkKey(recipe, key, this.o.fetchFn), null];
     const rt = await this.route(null, site);
-    const [pre, preWhy] = preExpandForExtension(recipe, key); // {b64(...)} templates need env: the extension has none
+    // {b64(...)} templates need env (the extension has none); a check.url off the recipe's domains (as the domain
+    // ceiling caps them) refuses: the key never leaves the helper
+    const [pre, preWhy] = checkJobRecipe(recipe, key);
     const r = !pre
       ? { error: preWhy! }
-      : !checkUrlOnDomains(pre)
-      ? { error: "the recipe's check.url is not on the recipe's own domains" } // the key never leaves the helper
       : rt.target || this.connected().length
       ? await this.dispatch("check", { recipe: pre, key }, { profile: rt.target, site, seconds: 30 })
       : { error: "no paired extension to run this check" };

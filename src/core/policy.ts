@@ -125,7 +125,8 @@ export const HELP: Record<Name, string> = {
   magic_links: "open the one sign-in link a site emailed to this profile's own Gmail (only from the recipe's sender, " +
     "only to the recipe's own domains), in the run's tab",
   sso_providers: "which 'Sign in with ...' providers Keystand may use",
-  mint_approval: "create a key (drive click --mint, learn mint, webmcp mint): popup = a click on Approve in the " +
+  mint_approval:
+    "create a key (get when it makes a new one, drive click --mint, learn mint, webmcp mint): popup = a click on Approve in the " +
     "Keystand popup; terminal = you type yes where the command runs; trusted = no question (recorded " +
     "in the key's history)",
   revoke_approval: "revoke or rotate a key on its site: popup = a click in the Keystand popup; trusted_own = " +

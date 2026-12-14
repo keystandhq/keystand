@@ -170,6 +170,7 @@
     },
     "check": {
       "type": "object",
+      "description": "A free validity endpoint on the recipe's domains (capped by the baked registry at run time). $VAR / ${VAR} in url, value, body or headers may name only ATLASSIAN_SITE or ATLASSIAN_EMAIL (lint rejects any other; docs/recipes.md 'The domain ceiling')",
       "additionalProperties": false,
       "required": [
         "url"

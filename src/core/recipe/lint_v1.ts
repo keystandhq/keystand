@@ -21,6 +21,7 @@ import {
   UUID_RE_G,
 } from "../patterns.ts";
 import { urlOn } from "../pyurl.ts";
+import { CHECK_ENV_ALLOW, checkUrlTemplateOk, disallowedEnvRefs } from "../ceiling.ts";
 import { pyRepr, pyTuple } from "../pyrepr.ts";
 import { codePointCompare } from "../pyjson.ts";
 import { checkPerms, PermsError } from "../perms.ts";
@@ -754,7 +755,21 @@ export function lintTail(c: Ctx): void {
     if (!isObj(chk)) E.push("check: must be an object");
     else {
       for (const k of sortedDiff(chk, CHECK_KEYS)) E.push(`check: unknown field '${k}'`);
-      needUrl(c, "check.url", chk.url);
+      if (!isStr(chk.url) || !checkUrlTemplateOk(chk.url, c.doms)) needUrl(c, "check.url", chk.url);
+      // env refs: only the harmless names on CHECK_ENV_ALLOW (src/core/ceiling.ts), never a store's auth variable
+      const envIn: [string, unknown][] = [["check.url", chk.url], ["check.value", chk.value], ["check.body", chk.body]];
+      if (isObj(chk.headers)) {
+        for (const [n, v] of Object.entries(chk.headers)) envIn.push([`check.headers.${n}`, v]);
+      }
+      for (const [where, v] of envIn) {
+        const bad = isStr(v) ? disallowedEnvRefs(v) : [];
+        if (bad.length) {
+          E.push(
+            `${where.slice(0, 80)}: env var ${bad.map((n) => "$" + n).join(", ")} isn't allowed ` +
+              `(a check may name only ${[...CHECK_ENV_ALLOW].map((n) => "$" + n).join(", ")})`,
+          );
+        }
+      }
       if (
         !pyStr("value" in chk ? chk.value : "Bearer {key}").includes("{key}") &&
         !pyStr(chk.body ?? "").includes("{key}")

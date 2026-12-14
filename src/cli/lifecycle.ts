@@ -242,7 +242,8 @@ export function siteLabelOf(row: Obj): string | null {
   t = t.replace(/\[KEY-LIKE[^\]]*\]/g, " ").replace(/\s+/g, " ").trim();
   const first = t.split(/ (?=Created|Last|Never|Expires|Copy|Delete|Revoke|Edit)/)[0] ?? "";
   const s = first.slice(0, 80).trim();
-  return s && valid("label", s.replace(/ /g, "-").slice(0, 120)) ? s : s || null;
+  // page text that isn't label-shaped never reaches the ledger (it would be unvalidated page text)
+  return s && valid("label", s.replace(/ /g, "-").slice(0, 120)) ? s : null;
 }
 
 async function knownLogins(home: string, site: string): Promise<string[]> {

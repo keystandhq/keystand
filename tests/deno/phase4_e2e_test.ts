@@ -11,8 +11,10 @@ import { allowTestRoots, ROOT, writeFakeWrappers } from "./_helpers.ts";
 import { startHelper } from "../../src/helper/server.ts";
 import { v1ToV2 } from "../../src/core/recipe/convert.ts";
 import { lintV2 } from "../../src/core/recipe/lint_v2.ts";
+import { ceilingForTests } from "../../src/core/ceiling.ts";
 
 allowTestRoots();
+ceilingForTests("mockdash", ["mockdash.dev"]); // the made-up fixture site gets checks as a registry site would
 type Obj = Record<string, any>;
 const REG = JSON.parse(await Deno.readTextFile(`${ROOT}/sites/registry.json`));
 REG.sites.mockdash = { domains: ["mockdash.dev"], reviewed: "2026-12-05", evidence: ["tests/mockdash.js"] };

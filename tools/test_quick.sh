@@ -6,6 +6,8 @@
 #   tools/test_quick.sh tests/deno/rotate_test.ts         ... plus the slow files you touched
 cd "$(dirname "$0")/.." || exit 1
 . tools/_tmpguard.sh
+# dev mode (the fetched recipes/ as the dev tier) is explicit: never inferred from a checkout (docs/recipes.md)
+export KEYSTAND_DEV=1
 # the recipe library comes from keystand-recipes at the locked commit (tools/recipes.ts): fetch it if missing
 deno task -q recipes || exit 1
 deno_extra=""

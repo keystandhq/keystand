@@ -346,7 +346,9 @@ Deno.test("recipes: `recipe list --json`, `recipe list` and `recipe show` match 
 async function tsCliEnv(args: string[], home: string, dev: string): Promise<string> {
   const o = await new Deno.Command(Deno.execPath(), {
     args: ["run", "-A", "--quiet", `${ROOT}/src/cli/main.ts`, ...args],
-    env: { HOME: home, KEYGAL_DEV: dev },
+    // a clean env: the test tiers set KEYSTAND_DEV=1, which would outrank the old name under test
+    env: { HOME: home, PATH: Deno.env.get("PATH") ?? "", TMPDIR: Deno.env.get("TMPDIR") ?? "/tmp", KEYGAL_DEV: dev },
+    clearEnv: true,
     stdout: "piped",
     stderr: "null",
   }).output();

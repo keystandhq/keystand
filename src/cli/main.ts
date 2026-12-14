@@ -27,6 +27,7 @@ import * as perms from "../core/perms.ts";
 import { STORES as STORE_TABLE } from "../core/config.ts";
 import { PERMISSIONS, PERMISSIONS_WHY, PROFILE, VERSION } from "../generated/build_info.ts";
 import { NOTICES } from "../generated/notices.ts";
+import { REGISTRY_DOMAINS } from "../generated/sites.ts";
 import { SKILL_MD } from "../generated/skill.ts";
 import * as next from "./next.ts";
 import * as p4 from "./phase4.ts";
@@ -185,20 +186,20 @@ async function isCheckout(dir: string | null): Promise<boolean> {
     await fs.exists(join(dir, "sites", "registry.json"));
 }
 
-/** KEYSTAND_DEV=1/0 forces dev mode; unset, it is on when running from a git checkout (like the Python build). */
+/** Dev mode (the checkout's fetched recipes/ as the "dev" tier) only with an explicit KEYSTAND_DEV=1: never just
+ * because the command runs from, or the binary sits in, a git checkout (a cloned repo in the working folder could
+ * otherwise shadow the signed recipes). The working folder counts as the checkout only in dev mode. */
 async function world(): Promise<World> {
   const base = userHome();
   for (const d of DIRS) fs.allow(join(base, d)); // ~/.keystand, and the old ~/.keyrack and ~/.keygal
   fs.allow(Deno.cwd());
   const home = await dataHome(base, err);
+  const dv = env("DEV");
+  const dev = dv !== undefined && !["", "0", "false", "no", "off"].includes(dv.trim().toLowerCase());
   let repo: string | null = null;
   if (await isCheckout(SRC_ROOT)) repo = SRC_ROOT;
-  else if (await isCheckout(Deno.cwd())) repo = Deno.cwd();
+  else if (dev && await isCheckout(Deno.cwd())) repo = Deno.cwd();
   else if (await isCheckout(EXEC_ROOT)) repo = EXEC_ROOT;
-  const dv = env("DEV");
-  const dev = dv !== undefined
-    ? !["", "0", "false", "no", "off"].includes(dv.trim().toLowerCase())
-    : !!repo && await fs.exists(join(repo, ".git"));
   return {
     home,
     repo,
@@ -213,12 +214,16 @@ async function world(): Promise<World> {
   };
 }
 
+/** The checkout's sites/registry.json, else the registry baked into this binary (the same data, compiled). */
 async function registry(w: World): Promise<Registry | null> {
-  if (!w.repo) return null;
+  const baked: Registry = {
+    sites: Object.fromEntries(Object.entries(REGISTRY_DOMAINS).map(([s, d]) => [s, { domains: [...d] }])),
+  };
+  if (!w.repo) return baked;
   try {
     return JSON.parse(await fs.readText(join(w.repo, "sites", "registry.json")));
   } catch {
-    return null;
+    return baked;
   }
 }
 

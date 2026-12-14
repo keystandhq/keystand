@@ -17,7 +17,7 @@ Code: `src/core/policy.ts` (values and rules), `src/cli/settings.ts` (the comman
 | `email_codes` | off, on | on | reading a sign-in code from this profile's own Gmail |
 | `magic_links` | off, on | off | opening the one sign-in link a site emailed to this profile's own Gmail |
 | `sso_providers` | a list of google, github, microsoft | all three | which "Sign in with ..." buttons may be clicked |
-| `mint_approval` | `popup`, `terminal`, `trusted` | `popup` | creating a key: `keystand click <ref> --mint`, `learn mint`, `webmcp mint` |
+| `mint_approval` | `popup`, `terminal`, `trusted` | `popup` | creating a key: `keystand get` when it has to make a new one (never for reuse or adopt), `keystand click <ref> --mint`, `learn mint`, `webmcp mint` |
 | `revoke_approval` | `popup`, `trusted_own`, `trusted` | `popup` | an agent revoking a key, and rotating / replacing / linking / owning a key Keystand didn't make |
 | `delete_click_approval` | `popup`, `trusted` | `popup` | a drive `rowclick` on a delete/revoke-like button |
 | `recipe_review` | `popup`, `trusted` | `popup` | saving a learned or healed recipe the injection check flags for review |

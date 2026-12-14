@@ -785,8 +785,8 @@ Deno.test("expandEnvVars: check.url refs, UPPER_CASE-only bare form, missing env
   );
   assertEquals(expandEnvVars("https://${site}.atlassian.net/", () => undefined, "check.url"), [
     null,
-    "check.url needs the env var(s) $site (unset or empty)",
-  ], "braced any-case is a ref");
+    "check.url names the env var(s) $site, which a check may not read",
+  ], "braced any-case is a ref (and off the allowlist: never read)");
   assertEquals(expandEnvVars("https://$ATLASSIAN_SITE.atlassian.net/", () => undefined, "check.url"), [
     null,
     "check.url needs the env var(s) $ATLASSIAN_SITE (unset or empty)",
