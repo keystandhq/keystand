@@ -41,7 +41,7 @@ function fail(msg: string): never {
   throw new Error(msg);
 }
 
-async function runLifecycle(store: string, h: How = {}) {
+async function runLifecycle(store: string, h: How = {}, readCapable = true) {
   const value = fakeValue();
   const args = [store, JSON.stringify(h.opts ?? {})];
   const [cmd, argv] = h.container
@@ -62,11 +62,17 @@ async function runLifecycle(store: string, h: How = {}) {
   if ((out + err).includes(value)) fail("the key value reached the child's output");
   const steps = out.split("\n").filter((l) => l.startsWith("{")).map((l) => JSON.parse(l));
   if (!steps.length) fail(`no steps; stderr: ${err.slice(-800)}`);
+  console.log(`  ${store}: ` + steps.map((s) => `${s.step}=${s.ok ? "ok" : "FAIL"}`).join(" "));
   const bad = steps.filter((s) => !s.ok);
   if (bad.length) fail(`failed steps: ${JSON.stringify(bad)}\nstderr: ${err.slice(-800)}`);
   if (o.code !== 0) fail(err.slice(-800));
   const names = new Set(steps.map((s) => s.step));
-  for (const n of ["status", "store", "delete", "argv_clean", "home_clean"]) if (!names.has(n)) fail(`no ${n} step`);
+  const need = ["status", "store", "delete", "argv_clean", "env_clean", "home_clean"];
+  // read-capable stores also run rotation (new key in, old cleared) and the foreign-item checks
+  if (readCapable) {
+    need.push("rotate_new_cleared", "rotate_old_value_gone", "foreign_other_id_left_alone", "foreign_item_left_alone");
+  }
+  for (const n of need) if (!names.has(n)) fail(`no ${n} step`);
 }
 
 const envWithout = (...prefixes: string[]) =>
@@ -127,5 +133,5 @@ live("latchkey", async () => {
   if (!((await which("latchkey")) && has("LATCHKEY_DIRECTORY") && has("LATCHKEY_ENCRYPTION_KEY"))) {
     return skip("latchkey + a throwaway LATCHKEY_DIRECTORY/LATCHKEY_ENCRYPTION_KEY not set up");
   }
-  await runLifecycle("latchkey", { opts: { service: "openrouter" } }); // must be a built-in service
+  await runLifecycle("latchkey", { opts: { service: "openrouter" } }, false); // must be a built-in service; write-only
 });
