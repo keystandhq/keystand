@@ -120,6 +120,9 @@ Deno.test("release sign: install.sh and SECURITY.md pin exactly RELEASE_KEYS; SE
   assert(sh.includes(`\nRELEASE_SPKI="${f.spkiB64}"\n`), "install.sh RELEASE_SPKI");
   assertEquals(f.spkiB64, spkiB64(f.publicB64));
   for (const fp of [f.fingerprint, f.sshFingerprint]) assert(sh.includes(fp), `install.sh names ${fp}`);
+  const ps = await Deno.readTextFile(`${ROOT}/site/install.ps1`);
+  assert(ps.includes(`\n  $ReleaseSshKey = '${f.sshPublicKey}'\n`), "install.ps1 $ReleaseSshKey");
+  for (const fp of [f.fingerprint, f.sshFingerprint]) assert(ps.includes(fp), `install.ps1 names ${fp}`);
   const sec = await Deno.readTextFile(`${ROOT}/SECURITY.md`);
   assert(sec.includes("## Verifying Keystand"));
   for (const x of [f.fingerprint, f.sshFingerprint, f.allowedSigners, f.publicB64]) {

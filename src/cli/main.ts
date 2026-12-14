@@ -46,6 +46,7 @@ import { helpJson, index, lookup, renderHelp } from "./help.ts";
 import { cmdAdd } from "./add.ts";
 import { cmdSetup } from "./setup.ts";
 import * as port from "./port.ts";
+import { cmdAutostart } from "./autostart.ts";
 import * as T from "../core/telemetry.ts";
 import { cmdTelemetry, projectPolicy } from "./telemetry.ts";
 import { cmdUpdate } from "./update.ts";
@@ -517,6 +518,7 @@ usage:
   keystand up [--dry-run] [--json] [--new] [--account A]   (get every key .keystand.json lists)
   keystand copy <id|label|VAR|--all> --from S --to T [--migrate] [--include-untracked] [--site S] [--yes] [--json]
   keystand doctor [--json]            helper, extension, config, stores, ledger
+  keystand autostart on|off|status [--json] [--helper PATH]   start the helper when you sign in (LaunchAgent, systemd user unit, or a Windows Scheduled Task)
   keystand update [--json]            newer CLI or extension released? the update command for this install (runs nothing)
   keystand settings [--json] [--profile EMAIL] | settings set <name> <value> [--profile EMAIL] | settings set --all trusted-defaults | settings unset <name> --profile EMAIL|--all-profiles   sign-in and approval settings (mint_approval, revoke_approval, ...), globally or per Chrome profile (only you can loosen one)
   keystand profiles [--json] | profiles scan [site...] [--json] | profiles set <site> <profile> | profiles unset <site> [profile]
@@ -682,6 +684,8 @@ async function dispatch(argv: string[]): Promise<number> {
         return await pf.cmdProfiles(c, rest1, a.flags);
       case "doctor":
         return await pf.cmdDoctor(c, a.flags);
+      case "autostart":
+        return await cmdAutostart(c, rest1, a.flags);
       case "update":
         return await cmdUpdate(c, a.flags);
       case "discover":

@@ -36,4 +36,150 @@ The audit of `src/`, `tools/`, `extension/` and `site/` before this work. Line n
 
 Not changed on purpose: the extension itself (no OS-specific code), the recipes, the helper's HTTP surface.
 
-(Phases 1 to 5 sections follow as the work lands.)
+## How it works on Windows
+
+**Install.** In PowerShell: `irm https://keystand.dev/install.ps1 | iex` (source: `site/install.ps1`).
+
+It downloads `keystand-<version>-windows-x64.zip` from the GitHub release, refuses unless `SHA256SUMS` carries a valid
+signature by the pinned Keystand release key (checked with the `ssh-keygen -Y verify` that ships with Windows' optional
+OpenSSH Client, 8.1 or later; no verifier, no install, never a skip), checks the zip's SHA-256, and installs
+`keystand.exe` and `keystand-helper.exe` into `%LOCALAPPDATA%\Keystand\bin`. It adds that folder to your **user** PATH
+(never the machine PATH), then starts the helper hidden from your home folder. No administrator rights, no http, only
+`github.com` (GitHub redirects release files to its own download hosts) and `keystand.dev` for the page links.
+`KEYSTAND_VERSION`, `KEYSTAND_INSTALL_DIR` and `KEYSTAND_NO_START=1` work as in `install.sh`. Windows 10 1809 ships
+OpenSSH 7.7, which has no `-Y verify`: turn on a newer OpenSSH Client (Windows 10 1909 and later have 8.1), or verify by
+hand ([SECURITY.md](../SECURITY.md#verifying-keystand)).
+
+**Data and paths.** `%USERPROFILE%\.keystand` (the same `~/.keystand`). Paths are handled with `/` inside Keystand; `\`, drive
+letters, UNC and the `\\?\` prefix are accepted ([src/core/path.ts](../src/core/path.ts)). The ledger refuses path-like
+text in all of those forms. The helper must start in your home folder, compared case-insensitively.
+
+**Files private to you.** There is no chmod. Keystand's 0600/0700 calls become
+`icacls <path> /inheritance:r /grant:r <you>:F` (folders: `(OI)(CI)F`), run from `%SystemRoot%\System32` by the store
+runner's hook. If `icacls` can't run, the file stays where Windows put it: inside `%USERPROFILE%`, whose default ACL
+already excludes other users. `keystand doctor` does not yet inspect ACLs (see the test plan).
+
+**The recovery store** is the **Windows Credential Manager** (`wincred`), through Windows PowerShell 5.1: a Generic
+credential `keystand/<site>:<id>`, comment `keystand:<id>` (the marker and the ledger id; `delete` checks it), persisted
+for this user and this machine. The key goes to PowerShell on **stdin only**; the script (a fixed text plus validated
+names, passed as `-EncodedCommand`) holds no secret. It is read back in base64 on stdout, in memory. Same rules as the
+other recovery stores: a failed delivery parks the key there with a `temp` pointer, `sync` deletes that copy, and with
+no usable recovery store Keystand refuses to mint. Limit: 2560 bytes (the Credential Manager's).
+
+**Programs Keystand runs** go through the same runner as on macOS and Linux (no shell, absolute path, env built from
+scratch, timeout kills the whole tree with `taskkill /T /F`). A name is resolved through `%PATHEXT%`, `.exe` before
+`.cmd`. A `.cmd` shim (npm-installed `bw`, `vercel`, ...) runs through `cmd.exe`, so it only receives plain argument
+characters. `powershell`, `icacls`, `taskkill`, `schtasks`, `reg` are started by absolute path under `%SystemRoot%`.
+The Windows binaries are compiled with `windowsFlags()` ([src/permissions.ts](../src/permissions.ts)): no `security`,
+`secret-tool`, `pbcopy`, `xclip`; those four System32 tools plus the store CLIs, each by name, `.exe` and `.cmd`; the
+env names a console program needs. `deno task release build --targets windows-x64` bakes it.
+
+**Clipboard** (`keystand add --from-clipboard`): PowerShell `Get-Clipboard -Raw`, cleared with `Set-Clipboard -Value $null`.
+
+**Start at sign-in:** `keystand autostart on|off|status` (all three OSes). Windows: a per-user Scheduled Task
+`Keystand Helper` at logon (limited rights, your account) that starts the helper hidden through PowerShell; when your
+account can't create a task, your own `HKCU\...\Run` entry. macOS: `~/Library/LaunchAgents/dev.keystand.helper.plist`.
+Linux: `~/.config/systemd/user/keystand-helper.service`. `off` removes exactly that. `keystand setup` asks once
+(default yes) and remembers the answer in `~/.keystand/setup.json`.
+
+**The setup page** (`extension/welcome.html`) shows `curl ... | sh` on macOS and Linux and `irm ... | iex` on Windows.
+
+## Supported
+
+Windows 10 1809 or later and Windows 11, x64; Windows PowerShell 5.1 or later (built in); Chrome. Not supported:
+ARM64 Windows (the x64 build may run under emulation; the installer refuses), Windows 7/8, 32-bit, Constrained Language
+Mode (blocks the Credential Manager script: `keystand doctor` reports the recovery store as not ready), building
+Keystand from source on Windows (the release is cross-compiled on macOS or Linux).
+
+## Unverified
+
+Nothing in this document has been run on Windows. Specifically, no one has checked that:
+
+1. `install.ps1` runs: every cmdlet and .NET call in it (redirect handling with `HttpWebRequest`, `Start-Process
+   -RedirectStandardInput`, `ZipFile.ExtractToDirectory`, the HKCU PATH write and the change broadcast), and that the
+   installed `ssh-keygen -Y verify` accepts the release signature.
+2. The compiled `keystand.exe` and `keystand-helper.exe` start and use the baked permissions: in particular how Deno
+   matches `--allow-run` names on Windows (the flags list `name`, `name.exe`, `name.cmd`), and whether `--allow-env`
+   needs the names added in `WINDOWS_ENV`.
+3. The PowerShell Credential Manager script: `Add-Type` of the P/Invoke wrapper, the `[ref]` out parameters, reading
+   standard input with `[Console]::OpenStandardInput()` under `-EncodedCommand`, the exit codes, that the value round-trips
+   byte for byte.
+4. `icacls` makes `~/.keystand` files private as intended and nothing Keystand needs is locked out (a folder with
+   inheritance removed gets only your grant).
+5. `Deno.realPath` output on Windows (a `\\?\` prefix is handled, never seen), `Deno.stat().mode` being null, symlink
+   creation (needs Developer Mode or elevation; only the old `~/.keyrack` migration uses it and a failure is a warning).
+6. Taskkill ends a timed-out store CLI and its children; a `.cmd` shim runs with the checked arguments.
+7. The Scheduled Task (`/SC ONLOGON` without administrator rights; its 261-character `/TR` limit; the brief PowerShell
+   window at logon) and the `reg add` fallback with the quoted command; that the helper started this way sees
+   `%USERPROFILE%` as its working folder.
+8. The Chrome extension's pairing and every recipe on Windows: the extension is OS-neutral, but nothing was run.
+9. Antivirus or SmartScreen reactions to an unsigned `keystand.exe` (the binaries are not Authenticode-signed).
+10. `keystand setup`'s autostart question, the LaunchAgent and the systemd unit on their OS (the files and command lines are
+    tested; the login itself is not).
+
+## Known limits
+
+- The binaries are **not Authenticode-signed**: SmartScreen may warn. The release signature (Ed25519, checked by the
+  installer) is the integrity check.
+- `keystand doctor` doesn't inspect ACLs or tell whether the Scheduled Task ran.
+- The Credential Manager holds 2560 bytes per value, and shows the credential to the signed-in user in the Control Panel
+  (as every Windows credential), unlike a password manager's vault.
+- `keystand-helper` has a console subsystem: the Scheduled Task and the Run key start it through a short-lived hidden
+  PowerShell window; a flash at sign-in is possible.
+- `keystand learn`, the click lab and every maintainer tool are macOS/Linux-first and untested here.
+
+## Manual test plan
+
+For a human with a Windows 10 or 11 x64 machine (a fresh user account is best) and Chrome. Report each step as pass or fail with the
+text shown. Don't use a key you care about for step 8.
+
+1. **Install.** In PowerShell (not as administrator): `irm https://keystand.dev/install.ps1 | iex`. Expect: the signature and
+   checksum lines, "Installed ...", "Keystand is running on this computer." Check `Get-Command keystand` in a *new* window,
+   `keystand --version`, `keystand doctor` (the helper line is ok; the recovery store line says `wincred` ready). Check the
+   machine PATH is untouched: `[Environment]::GetEnvironmentVariable('Path','Machine')` has no Keystand entry. Also try a
+   machine without a new enough OpenSSH (or temporarily rename `ssh-keygen.exe`): it must refuse and say why.
+2. **Permissions.** `icacls $env:USERPROFILE\.keystand` and `icacls $env:USERPROFILE\.keystand\keystand.db` list only your
+   account (no `Everyone`, no `Users`). `Get-Content $env:USERPROFILE\.keystand\helper.log` has no key.
+3. **Start at sign-in.** `keystand autostart on`; `keystand autostart status` says `on (Scheduled Task)` (or the Run key);
+   `schtasks /Query /TN "Keystand Helper"`. Sign out and in: `Get-Process keystand-helper` shows it running, and
+   `keystand doctor` is happy without you starting anything. `keystand autostart off`: the task (and `reg query
+   HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v KeystandHelper`) are gone.
+4. **Pair.** Install the extension (Load unpacked, or the store build), click "I agree", open the popup, run
+   `keystand pair <code>`. `keystand pair list` shows the profile.
+5. **Recovery store.** `keystand stores` lists `wincred` ready. Open Control Panel > Credential Manager > Windows
+   Credentials: no Keystand entry yet.
+6. **A MapTiler-style get, end to end.** In a project folder with a `.gitignore`: `keystand get maptiler --dry-run`, then
+   `keystand get maptiler` (a site you are logged in to, with `mint_approval popup`: approve in the popup). Expect
+   `MAPTILER_KEY` written to `.env`, the key never printed, a ledger row (`keystand list`), and, if you pass
+   `--to env,wincred`, a `keystand/maptiler:<id>` credential in the Credential Manager.
+7. **Reuse and read back.** `keystand get maptiler` again: it reuses the key (no new key made). `keystand check maptiler` says
+   valid.
+8. **Revoke.** `keystand revoke <id>` (popup approval): the key is gone from the site's keys page, from `.env`, and the
+   Credential Manager entry is deleted; `keystand list` shows it revoked.
+9. **Failure path.** Make delivery to `.env` fail (a read-only `.env`) with `--to env`: the key must land in the Credential
+   Manager as a `temp` copy, `keystand get` exits 3, and `keystand sync` after fixing the file delivers it and removes the
+   temporary credential.
+10. **Clipboard.** Copy a made-up string, `keystand add <site> --from-clipboard --dry-run`: reads it, never prints it.
+11. **Uninstall.** `keystand autostart off`; stop the helper (`Stop-Process -Name keystand-helper`); delete
+    `%LOCALAPPDATA%\Keystand`; remove that folder from your user PATH (Settings > System > About > Advanced system settings >
+    Environment Variables); optionally delete `%USERPROFILE%\.keystand`. Check no `keystand/...` credential is left.
+
+To update, run the same install command again: `irm https://keystand.dev/install.ps1 | iex` (it stops the running helper, replaces the files and starts it again).
+
+## Decisions about the project rules
+
+The rules in [CLAUDE.md](../CLAUDE.md) were kept. Where Windows forced a reading:
+
+- **"runner.ts is the only subprocess path for stores."** `icacls` and `taskkill` are not stores; they are started by
+  `runner.ts` too (its ACL hook and its kill), because `src/core/fs.ts` may not spawn and the core test forbids other
+  modules from spawning. `keystand autostart` uses the runner. `dryrun.ts` and `recovery.ts` keep their own short
+  probes, as before, and gained the wincred read through the same script.
+- **"No `KEYSTAND_*` env var selects a store."** Unchanged. The installer's `KEYSTAND_INSTALL_DIR`, `KEYSTAND_VERSION`
+  and `KEYSTAND_NO_START` mirror `install.sh` and only affect the install.
+- **0600/0700.** On Windows "private" means an ACL with only your account, applied with icacls where possible and
+  otherwise left to the profile folder's default ACL. Documented, and listed as unverified.
+- **"The Keychain is always the safety net."** `wincred` is the recovery store on Windows, with the same `temp` pointer
+  and `sync` behaviour; the fingerprint salt (not a key) stays in its 0600 file there.
+- **The signed release.** The installer verifies with `ssh-keygen -Y verify` only (no `openssl` fallback on Windows), and refuses
+  without it.
+

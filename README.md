@@ -16,7 +16,9 @@ Your job: stay logged in to the sites you use, and decide in `keystand settings`
 
 1. **Install the command.** Releases are not published yet. From a checkout of this repo, with
    [Deno](https://deno.com) 2: `deno task compile` puts `keystand` and `keystand-helper` in `dist/`.
-   ([docs/release.md](docs/release.md) covers the installer, npm and Homebrew for later.)
+   ([docs/release.md](docs/release.md) covers the installer, npm and Homebrew for later.) On Windows 10/11 x64 the
+   release installer will be `irm https://keystand.dev/install.ps1 | iex` in PowerShell; it has not been run on Windows
+   yet: see [docs/windows.md](docs/windows.md).
 2. **Add the Chrome extension and pair it.** In Chrome, open `chrome://extensions`, turn on Developer mode, choose
    **Load unpacked** and pick the `extension/` folder. Then run `keystand setup` once: it starts the helper, pairs
    the extension and asks what agents may do ([docs/setup.md](docs/setup.md)).

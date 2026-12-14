@@ -154,9 +154,15 @@ async function build(out: string, targets: string[]) {
     await Deno.writeTextFile(
       `${stage}/${base}/README.txt`,
       `Keystand ${VERSION} (${t})\n\n` +
-        "Put keystand and keystand-helper on your PATH, then run `keystand doctor`.\n" +
-        "Install the Chrome extension, start the helper from your home folder (cd ~ && keystand-helper serve)\n" +
-        "and pair it: keystand pair <code>. Docs: https://keystand.dev/docs/\n",
+        (TARGETS[t].os === "win32"
+          ? "Easier: irm https://keystand.dev/install.ps1 | iex   (PowerShell; it also checks the release signature).\n" +
+            "By hand: put keystand.exe and keystand-helper.exe in a folder on your PATH, then run `keystand doctor`.\n" +
+            "Install the Chrome extension, start the helper from your home folder (cd ~; keystand-helper serve)\n" +
+            "and pair it: keystand pair <code>. Start it at sign-in: keystand autostart on.\n" +
+            "Docs: https://keystand.dev/docs/ (Windows: docs/windows.md)\n"
+          : "Put keystand and keystand-helper on your PATH, then run `keystand doctor`.\n" +
+            "Install the Chrome extension, start the helper from your home folder (cd ~ && keystand-helper serve)\n" +
+            "and pair it: keystand pair <code>. Docs: https://keystand.dev/docs/\n"),
     );
     for (const e of await walk(`${stage}/${base}`)) {
       if (!e.isDir) await Deno.chmod(`${stage}/${base}/${e.rel}`, /^keystand/.test(e.rel) ? 0o755 : 0o644);
@@ -233,6 +239,7 @@ async function printPins(keys: Record<string, string>) {
     console.log(`ssh fingerprint  ${f.sshFingerprint}   (what ssh-keygen -Y verify prints)`);
     console.log(`install.sh       RELEASE_SSH_KEY="${f.sshPublicKey}"`);
     console.log(`install.sh       RELEASE_SPKI="${f.spkiB64}"`);
+    console.log(`install.ps1      $ReleaseSshKey = '${f.sshPublicKey}'`);
     console.log(`allowed_signers  ${f.allowedSigners}`);
   }
 }

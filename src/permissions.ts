@@ -301,8 +301,8 @@ const POSIX_ONLY_RUN = [...AUTOSTART_CLIS, "security", "secret-tool", ...CLIPBOA
  * icacls (restrict ~/.keystand files to you), taskkill (end a timed-out child's tree), schtasks (the login item). Each is
  * started by its absolute path under %SystemRoot%, never found through PATH (src/core/platform.ts system32()). */
 export const WINDOWS_RUN = ["powershell", "icacls", "taskkill"];
-/** Only the CLI sets up the login item. */
-export const WINDOWS_CLI_RUN = ["schtasks"];
+/** Only the CLI sets up the login item (a Scheduled Task, or the per-user Run key through reg). */
+export const WINDOWS_CLI_RUN = ["schtasks", "reg"];
 export const WINDOWS_ENV = [
   "USERPROFILE",
   "HOMEDRIVE",

@@ -64,6 +64,7 @@ What each file and folder holds. CLAUDE.md has the short map.
 - `docs/recipe-system-plan.md`: the plan this recipe system was built from.
 - `docs/tabs.md`: tab management for drive and learn: one work tab per session, the tab sensors (the `tab` block, `keystand session status`, the `tab-*` error kinds), the focus policy and the settled visibility check. Click lab: `tests/e2e/scenarios/tabs.lab.js` (a browser that backgrounds hidden tabs).
 
+- `site/install.ps1` (served as keystand.dev/install.ps1: the Windows installer; static test in `tests/deno/install_test.ts`), `src/core/platform.ts` (the one place that knows the OS: home folder, path-like rules, PATHEXT, icacls and taskkill arguments, System32 tools), `src/helper/stores/wincred.ts` (the Windows recovery store), `src/cli/autostart.ts` (`keystand autostart`), `tests/deno/{windows,wincred,autostart}_test.ts`, and [windows.md](windows.md).
 - `site/install.sh` (served as keystand.dev/install.sh), `packages/npm/keystand/` (the npm launcher; platform packages are staged by `tools/release.ts npm`), `packaging/homebrew/keystand.rb` (formula template), `packaging/macos/entitlements.plist` (hardened-runtime signing). See [release.md](release.md).
 - `briefs/*.json`: per-site docs facts (key types, perms, expiry, env vars, check, revoke); `schema/brief.v1.schema.json`.
 - `patterns/*.json`: the key pattern catalog (prefixes, lengths, regexes per key type); seed copy in

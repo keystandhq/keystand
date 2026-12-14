@@ -146,6 +146,7 @@ keystand get cloudflare [--preset wrangler | --perm p,...] [--scope account=,zon
                                      # account lacks are skipped and named in notes); 90 days; also writes
                                      # CLOUDFLARE_ACCOUNT_ID (public) next to CLOUDFLARE_API_TOKEN in the .env
 keystand reload                        # reload the extension after code changes (the helper asks it)
+keystand autostart on|off|status       # start the helper at sign-in (LaunchAgent, systemd user unit, Windows Scheduled Task); setup asks once
 # drive mode (an agent learns a site; inside `session start <site>`, by snapshot refs):
 keystand info | open <url> | snapshot | look | rows | click <ref> [--mint] | fill <ref> <value>
                                      # a plain click on a create-key control ("Create API Key", "+ New" on a keys

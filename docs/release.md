@@ -11,7 +11,7 @@ plus the Chrome extension.
 | File | Made by | Used by |
 |---|---|---|
 | `keystand-<v>-<target>.tar.gz` (`darwin-arm64`, `darwin-x64`, `linux-x64`, `linux-arm64`) | `tools/release.ts build` | install.sh, Homebrew, npm staging, manual download |
-| `keystand-<v>-windows-x64.zip` | same | npm (`@keystand/win32-x64`), manual download. **Untested at run time** (see Risks) |
+| `keystand-<v>-windows-x64.zip` | same | `site/install.ps1`, npm (`@keystand/win32-x64`), manual download. **Untested at run time** until the manual plan in [windows.md](windows.md#manual-test-plan) has been run on a real machine |
 | `keystand-extension-<v>.zip` | same (extension/ minus dotfiles, `.ts`, `.md`, maps) | the Chrome Web Store upload |
 | `SHA256SUMS` (`sha256sum` format, every archive and the extension zip) | `tools/release.ts sums` | install.sh (fail closed), Homebrew formula, npm staging |
 | `SHA256SUMS.sig` (OpenSSH SSHSIG, namespace `keystand-release`) and `SHA256SUMS.ed25519` (raw Ed25519) | `tools/release.ts sign`, **by the maintainer, offline** (below) | install.sh (fail closed: no valid signature by the pinned key, no install), `release formula`/`npm`, people verifying by hand (SECURITY.md) |
@@ -216,7 +216,7 @@ blocks (as the release key is for binaries) was considered and not done; see SEC
 
 One Ed25519 key, `keystand-release-1`, separate from the feed key, signs every release's `SHA256SUMS`. Its public
 half is pinned in `tools/release_sign.ts` (`RELEASE_KEYS`) and, in the two forms the stock tools read, in
-`site/install.sh` (`RELEASE_SSH_KEY`, `RELEASE_SPKI`); `deno task release pins` prints every form and
+`site/install.sh` (`RELEASE_SSH_KEY`, `RELEASE_SPKI`) and `site/install.ps1` (`$ReleaseSshKey`); `deno task release pins` prints every form and
 `tests/deno/release_sign_test.ts` fails if the three places or SECURITY.md disagree.
 
 - **Where the private half lives:** `~/.keystand/release-signing.private.json` (0600) on the maintainer's machine,
@@ -271,8 +271,11 @@ anti-rollback, not from the host, so a second host is transport only.
 - **The key is on one laptop.** Whoever holds `release-signing.private.json` can sign a release that install.sh
   accepts, and losing it means re-pinning (a new install.sh; old saved copies of the script then refuse new
   releases). Keep a copy offline (password manager), never in a repo or a GitHub secret.
-- **Windows** is cross-compiled and smoke-tested only for `--version`/`permissions` in CI. The fs guard, stores and
-  helper have never run there; consider leaving `@keystand/win32-x64` and the zip out of the launch.
+- **Windows** is cross-compiled and smoke-tested only for `--version`/`permissions` in CI. The code now handles Windows paths,
+  ACLs, the Credential Manager recovery store, `site/install.ps1` (`irm https://keystand.dev/install.ps1 | iex`) and
+  `keystand autostart`, but none of it has run on Windows: [windows.md](windows.md) lists what is unverified and a numbered test
+  plan for a human on real hardware. Until it passes, consider leaving `@keystand/win32-x64` and the zip out of the launch. The
+  Windows binaries are also not Authenticode-signed (SmartScreen may warn).
 - **macOS signing** needs the JIT entitlements in `packaging/macos/entitlements.plist`: a hardened-runtime signature
   without them makes V8 die at start ("Failed to reserve virtual memory for CodeRange"; checked locally with an
   ad-hoc signature). Notarization itself is untested until the Apple account exists.

@@ -71,7 +71,8 @@ data it wrote still reads. Details: [docs/repo-layout.md](docs/repo-layout.md), 
 | `tools/`, `tests/`, `.github/` | signing, canary, PII check, `release.ts`, `recipes.ts`; test suites; release, site deploy, issue forms |
 | `site/install.sh`, `packages/npm/`, `packaging/` | release channels: curl installer, npm launcher, Homebrew formula, macOS entitlements ([release](docs/release.md)) |
 
-Details: [repo-layout](docs/repo-layout.md) (every file), [cli](docs/cli.md) (every command, profiles),
+Windows 10/11 x64 is supported in code but unverified on hardware: [windows](docs/windows.md) (what was POSIX-only,
+`src/core/platform.ts`, the manual test plan). Details: [repo-layout](docs/repo-layout.md) (every file), [cli](docs/cli.md) (every command, profiles),
 [settings](docs/settings.md) (every approval, defaults, hard limits),
 [recipes](docs/recipes.md) (format, engine, feed, teaching a site), [stores](docs/stores.md) (stores, config,
 labels, perms, Cloudflare, `init`/`up`, `where`, `rotate`).
@@ -145,7 +146,7 @@ labels, perms, Cloudflare, `init`/`up`, `where`, `rotate`).
 - Built-in store adapters only: **no webhook/http/exec/script store and no plugin loading, ever.** Only the global
   `~/.keystand/config.json` may define stores, endpoints, binaries or env forwarding; `.keystand.json` may only choose
   among enabled stores. **No `KEYSTAND_*` env var selects or redirects a store.**
-- The Keychain (secret-tool on Linux; the "recovery store") is one of every project's stores by default; the user
+- The Keychain (secret-tool on Linux, the Credential Manager `wincred` on Windows; the "recovery store") is one of every project's stores by default; the user
   can turn it off (`"keychain": false` in the global config, or for one project in `.keystand.json`). It is always
   the safety net: if a mint's delivery to every chosen store that can read a key back fails, the key goes to the
   Keychain temporarily (pointer `temp`), the row keeps its `pending` deliveries, and `sync` deletes that copy (our
