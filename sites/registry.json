@@ -1428,6 +1428,16 @@
       "evidence": [
         "https://www.visualcrossing.com/sign-up/"
       ]
+    },
+    "maptiler": {
+      "domains": [
+        "maptiler.com",
+        "cloud.maptiler.com",
+        "api.maptiler.com"
+      ],
+      "evidence": [
+        "https://cloud.maptiler.com/account/keys/"
+      ]
     }
   }
 }

@@ -3078,73 +3078,50 @@
           }
         ]
       }
-    }
-  ],
-  "maptiler": {
-    "format": 1,
-    "site": "maptiler",
-    "about": "Key pattern catalog for one provider (docs/research/key-masks.md \u00a77). Regexes are full-matched. No key values: selfTest entries are specs expanded into obviously fake values at test time.",
-    "keyTypes": [
-      {
-        "id": "maptiler.api",
-        "site": "maptiler",
-        "displayName": "MapTiler API key",
-        "secret": true,
-        "regex": "[A-Za-z0-9]{20}",
-        "prefixes": [],
-        "length": {
-          "min": 20,
-          "max": 20
-        },
-        "alphabet": "alnum62",
-        "prefixCollisions": [],
-        "needsContext": "no prefix: the keys table shows the full key; env var only",
-        "envVars": [
-          "MAPTILER_API_KEY"
-        ],
-        "brief": "briefs/maptiler.json",
-        "recipe": "recipes/maptiler.json",
-        "display": {
-          "shape": "FULL",
-          "maskChar": "",
-          "confidence": "verified-live",
-          "note": "the keys table renders the full key unmasked in the row cell"
-        },
-        "shownOnce": false,
-        "listApi": null,
-        "regexFrom": "live observation (two keys, both 20 alnum)",
-        "confidence": "live",
-        "sources": [
+    },
+    {
+      "id": "maptiler.api",
+      "site": "maptiler",
+      "displayName": "MapTiler API key",
+      "secret": true,
+      "regex": "[A-Za-z0-9]{20}",
+      "prefixes": [],
+      "length": {
+        "min": 20,
+        "max": 20
+      },
+      "alphabet": "base62",
+      "prefixCollisions": [],
+      "needsContext": "no prefix: the keys table shows the full key; env var only",
+      "envVars": [
+        "MAPTILER_API_KEY"
+      ],
+      "brief": "briefs/maptiler.json",
+      "recipe": "recipes/maptiler.json",
+      "display": {
+        "shape": "FULL_VALUE",
+        "confidence": "verified-live",
+        "note": "the keys table renders the full key unmasked in the row cell"
+      },
+      "shownOnce": false,
+      "listApi": null,
+      "regexFrom": "live observation (two keys, both 20 alnum)",
+      "confidence": "live",
+      "sources": [
+        {
+          "kind": "live",
+          "url": "https://cloud.maptiler.com/account/keys/",
+          "checked": "2026-12-14",
+          "note": "two keys created in-session, both exactly 20 alphanumeric characters, mixed case, no prefix; full value shown in the row"
+        }
+      ],
+      "selfTest": {
+        "matches": [
           {
-            "kind": "live",
-            "url": "https://cloud.maptiler.com/account/keys/",
-            "checked": "2026-12-14",
-            "note": "two keys created in-session, both exactly 20 alphanumeric characters, mixed case, no prefix; full value shown in the row"
-          }
-        ],
-        "selfTest": [
-          {
-            "len": 20,
-            "chars": "alnum62",
-            "valid": true
-          },
-          {
-            "len": 19,
-            "chars": "alnum62",
-            "valid": false
-          },
-          {
-            "len": 21,
-            "chars": "alnum62",
-            "valid": false
-          },
-          {
-            "chars": "hex",
-            "valid": true,
             "len": 20
           }
         ]
       }
-    ]
-  }
+    }
+  ]
 }

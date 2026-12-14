@@ -378,7 +378,7 @@
         {
           "by": "live-run",
           "date": "2026-12-10",
-          "result": "Signed in with Google SSO. Cloud console -> API keys shows: 'API access isn\u2019t active yet. Add a payment method to start running requests and claim $5 in free credits.' Skipped per payment rule."
+          "result": "Signed in with Google SSO. Cloud console -> API keys shows: 'API access isn’t active yet. Add a payment method to start running requests and claim $5 in free credits.' Skipped per payment rule."
         }
       ]
     },
@@ -1265,7 +1265,7 @@
         {
           "by": "live-run",
           "date": "2026-12-10",
-          "result": "Signed in with Google SSO. Settings -> API keys shows 'Create key' [disabled]: 'API requests only run on purchased credits. Free credits can\u2019t be used with the API.' Skipped per payment rule."
+          "result": "Signed in with Google SSO. Settings -> API keys shows 'Create key' [disabled]: 'API requests only run on purchased credits. Free credits can’t be used with the API.' Skipped per payment rule."
         }
       ]
     },
@@ -3248,7 +3248,7 @@
         {
           "by": "live-run",
           "date": "2026-12-11",
-          "result": "Site states: 'Email ve tek kullan\u0131ml\u0131k do\u011frulama koduyla kay\u0131t olun' (register with email + one-time code)."
+          "result": "Site states: 'Email ve tek kullanımlık doğrulama koduyla kayıt olun' (register with email + one-time code)."
         }
       ]
     },
@@ -3884,7 +3884,7 @@
         "password"
       ],
       "blockers": [
-        "consent-scope"
+        "manual-review"
       ],
       "humanSteps": [
         "GitHub OAuth requests scopes beyond basic identity"
@@ -3901,16 +3901,14 @@
       "endToEnd": "no",
       "signIn": [
         "github",
-        "gitlab",
         "email-code"
       ],
       "signUp": [
         "github",
-        "gitlab",
         "email-code"
       ],
       "blockers": [
-        "consent-scope"
+        "manual-review"
       ],
       "humanSteps": [
         "GitHub OAuth consent beyond basic identity (consent-unknown)"
@@ -3932,9 +3930,7 @@
       "signUp": [
         "password"
       ],
-      "blockers": [
-        "password-only"
-      ],
+      "blockers": [],
       "humanSteps": [
         "Auth0 email-identifier flow lands on a password form for new accounts"
       ],
@@ -3978,9 +3974,7 @@
       "signUp": [
         "password"
       ],
-      "blockers": [
-        "password-only"
-      ],
+      "blockers": [],
       "humanSteps": [
         "Email+password only (no SSO)"
       ],
@@ -3989,6 +3983,26 @@
           "by": "live-run",
           "date": "2026-12-14",
           "result": "Sign-in and sign-up are email+password; skipped per password rule."
+        }
+      ]
+    },
+    "maptiler": {
+      "endToEnd": "no",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Keystand signs in with Google and creates the key, but capturing it still needs the human to paste it (the create form's submit does not register in job runs)"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-14",
+          "result": "Google SSO sign-in worked and a key was created and shown in the keys table; automatic capture not yet working."
         }
       ]
     }

@@ -57,7 +57,10 @@ export function signinResult(d: unknown, s: { site: string; domains: string[] })
       "keystand signin again, then keystand snapshot"
     : "the human finishes signing in (or changes a setting at a terminal: keystand settings), then keystand snapshot";
   const gmailOut = events.some((e) => /gmail-signed-out/.test(String(e)));
-  if (gmailOut) out.next = "Gmail is signed out in this browser: the Gmail tab is open in front of you - sign in as the profile's account, then keystand signin again (it won't press send again)";
+  if (gmailOut) {
+    out.next =
+      "Gmail is signed out in this browser: the Gmail tab is open in front of you - sign in as the profile's account, then keystand signin again (it won't press send again)";
+  }
   return out;
 }
 

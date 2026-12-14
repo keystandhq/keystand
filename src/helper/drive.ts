@@ -209,7 +209,7 @@ export async function mintClickPre(h: Helper, s: Session, b: Obj, args: Obj): Pr
     prefix: typeof b.prefix === "string" ? b.prefix : "",
     // the site's exact key shape (patterns/<site>.json): drive readkey needs it for keys under the
     // generic scan minimum (e.g. maptiler's 20 chars)
-    keyRegex: typeof b.keyRegex === "string" && b.keyRegex.length <= 200 ? b.keyRegex : "",
+    ...(typeof b.keyRegex === "string" && b.keyRegex && b.keyRegex.length <= 200 ? { keyRegex: b.keyRegex } : {}),
   };
   s.mintApproval = ok.by ?? null; // readkey records "mint approved by setting (trusted)" in the key's history
   return null;
