@@ -1373,6 +1373,61 @@
       "evidence": [
         "https://app.gladia.io/signin"
       ]
+    },
+    "honeybadger": {
+      "domains": [
+        "honeybadger.io",
+        "www.honeybadger.io",
+        "app.honeybadger.io"
+      ],
+      "reviewed": "2026-12-14",
+      "evidence": [
+        "https://app.honeybadger.io/users/sign_in"
+      ]
+    },
+    "stadiamaps": {
+      "domains": [
+        "api.stadiamaps.com",
+        "client.stadiamaps.com",
+        "stadiamaps.com"
+      ],
+      "reviewed": "2026-12-14",
+      "evidence": [
+        "https://client.stadiamaps.com/login/"
+      ]
+    },
+    "revai": {
+      "domains": [
+        "api.rev.ai",
+        "rev.ai",
+        "www.rev.ai",
+        "auth.rev.ai"
+      ],
+      "reviewed": "2026-12-14",
+      "evidence": [
+        "https://auth.rev.ai/login"
+      ]
+    },
+    "emailoctopus": {
+      "domains": [
+        "emailoctopus.com",
+        "dashboard.emailoctopus.com",
+        "api.emailoctopus.com"
+      ],
+      "reviewed": "2026-12-14",
+      "evidence": [
+        "https://dashboard.emailoctopus.com/account/sign-up"
+      ]
+    },
+    "visualcrossing": {
+      "domains": [
+        "visualcrossing.com",
+        "www.visualcrossing.com"
+      ],
+      "reviewed": "2026-12-14",
+      "evidence": [
+        "https://www.visualcrossing.com/sign-up/"
+      ]
     }
   }
 }

@@ -378,7 +378,7 @@
         {
           "by": "live-run",
           "date": "2026-12-10",
-          "result": "Signed in with Google SSO. Cloud console -> API keys shows: 'API access isn’t active yet. Add a payment method to start running requests and claim $5 in free credits.' Skipped per payment rule."
+          "result": "Signed in with Google SSO. Cloud console -> API keys shows: 'API access isn\u2019t active yet. Add a payment method to start running requests and claim $5 in free credits.' Skipped per payment rule."
         }
       ]
     },
@@ -1265,7 +1265,7 @@
         {
           "by": "live-run",
           "date": "2026-12-10",
-          "result": "Signed in with Google SSO. Settings -> API keys shows 'Create key' [disabled]: 'API requests only run on purchased credits. Free credits can’t be used with the API.' Skipped per payment rule."
+          "result": "Signed in with Google SSO. Settings -> API keys shows 'Create key' [disabled]: 'API requests only run on purchased credits. Free credits can\u2019t be used with the API.' Skipped per payment rule."
         }
       ]
     },
@@ -3248,7 +3248,7 @@
         {
           "by": "live-run",
           "date": "2026-12-11",
-          "result": "Site states: 'Email ve tek kullanımlık doğrulama koduyla kayıt olun' (register with email + one-time code)."
+          "result": "Site states: 'Email ve tek kullan\u0131ml\u0131k do\u011frulama koduyla kay\u0131t olun' (register with email + one-time code)."
         }
       ]
     },
@@ -3870,6 +3870,125 @@
           "by": "live-run",
           "date": "2026-12-12",
           "result": "GitHub OAuth consent stopped (consent-unknown) per basic_only policy."
+        }
+      ]
+    },
+    "honeybadger": {
+      "endToEnd": "no",
+      "signIn": [
+        "github",
+        "password"
+      ],
+      "signUp": [
+        "github",
+        "password"
+      ],
+      "blockers": [
+        "consent-scope"
+      ],
+      "humanSteps": [
+        "GitHub OAuth requests scopes beyond basic identity"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-14",
+          "result": "GitHub OAuth consent stopped (consent-not-basic)."
+        }
+      ]
+    },
+    "stadiamaps": {
+      "endToEnd": "no",
+      "signIn": [
+        "github",
+        "gitlab",
+        "email-code"
+      ],
+      "signUp": [
+        "github",
+        "gitlab",
+        "email-code"
+      ],
+      "blockers": [
+        "consent-scope"
+      ],
+      "humanSteps": [
+        "GitHub OAuth consent beyond basic identity (consent-unknown)"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-14",
+          "result": "GitHub OAuth consent stopped (consent-unknown)."
+        }
+      ]
+    },
+    "revai": {
+      "endToEnd": "no",
+      "signIn": [
+        "email-code",
+        "password"
+      ],
+      "signUp": [
+        "password"
+      ],
+      "blockers": [
+        "password-only"
+      ],
+      "humanSteps": [
+        "Auth0 email-identifier flow lands on a password form for new accounts"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-14",
+          "result": "Email -> Next -> password field (no SSO); stopped on the password guard."
+        }
+      ]
+    },
+    "emailoctopus": {
+      "endToEnd": "no",
+      "signIn": [
+        "google",
+        "password"
+      ],
+      "signUp": [
+        "google",
+        "password"
+      ],
+      "blockers": [
+        "manual-review"
+      ],
+      "humanSteps": [
+        "The setup onboarding requires a Website URL; the drive guard refuses typing domain names"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-14",
+          "result": "Google SSO signup ok; onboarding's Website field cannot be typed by the agent (anti-exfil guard). Human completes setup once."
+        }
+      ]
+    },
+    "visualcrossing": {
+      "endToEnd": "no",
+      "signIn": [
+        "password"
+      ],
+      "signUp": [
+        "password"
+      ],
+      "blockers": [
+        "password-only"
+      ],
+      "humanSteps": [
+        "Email+password only (no SSO)"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-14",
+          "result": "Sign-in and sign-up are email+password; skipped per password rule."
         }
       ]
     }
