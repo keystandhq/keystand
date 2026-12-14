@@ -99,7 +99,7 @@ export const PRESETS: Record<string, Partial<Policy>> = {
     email_codes: true,
     magic_links: true,
     mint_approval: "trusted",
-    revoke_approval: "trusted_own",
+    revoke_approval: "trusted",
     delete_click_approval: "trusted",
     trusted_clicks: "chooser",
     sso_popups: "on",

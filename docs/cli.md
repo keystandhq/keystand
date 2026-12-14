@@ -72,7 +72,7 @@ keystand settings set <name> <value> [--profile EMAIL]   # sign_in, sign_up, acc
                                      # revoke_approval popup|trusted_own|trusted; delete_click_approval, recipe_review
                                      # popup|trusted; consent basic_only|any. --profile: that Chrome profile only
 keystand settings set --all trusted-defaults [--profile EMAIL]   # sign-in/up, terms, codes, links on; mint trusted,
-                                     # revoke trusted_own, delete clicks trusted: one yes (not consent any)
+                                     # revoke trusted, delete clicks trusted: one yes (not consent any)
 keystand settings unset <name> --profile EMAIL | --all-profiles   # drop a profile's own value (follows global again)
 keystand settings set anonymous_telemetry off   # no anonymous usage events from this machine (per machine; on again:
                                      # you at a terminal). Also KEYSTAND_TELEMETRY=0 or DO_NOT_TRACK=1 (docs/telemetry.md)
