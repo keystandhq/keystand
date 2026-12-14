@@ -1,5 +1,10 @@
 {
   "repo": "indraneelk/keystand-recipes",
+<<<<<<< HEAD
   "commit": "f48c6af6e724629a91acb1c67bfe484153b7d1dd",
   "tree": "d18f5920d03b5256bc293b0f997fa42b002c6cd5"
+=======
+  "commit": "45b647aa1bb54cd461b307a7257449c50b476237",
+  "tree": "e2c91761f626d3b60f0bcdb8d0fe523cdb6a1b62"
+>>>>>>> 449f3c5 (recipes lock: tomorrowio (minted))
 }
