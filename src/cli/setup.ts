@@ -489,6 +489,7 @@ export async function cmdSetup(c: Ctx, rest: string[], flags: Flags, io: SetupIO
       join(c.home, SETUP_FILE),
       JSON.stringify(
         {
+          ...(await setupRecord(c.home) ?? {}), // keep what else lives here (the first-run tour state)
           schema: SETUP_SCHEMA,
           at: io.now().toISOString(),
           version: VERSION,

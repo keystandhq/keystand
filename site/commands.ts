@@ -355,6 +355,30 @@ export const REF: Record<string, Ref> = {
     related: ["init", "settings", "doctor"],
     humanOnly: "An agent's run only reports; the changes need you at a terminal.",
   },
+  tour: {
+    group: "init",
+    summary:
+      "First run: get your first key, then use it once so you see what it was for. Deepgram says a line out loud, or WeatherAPI tells you the weather where you are.",
+    about:
+      "Keystand picks for you: a tour whose site already has a key (instant), else the first of Deepgram and WeatherAPI that your Chrome profile can use, and says why. The key comes from `keystand get`, so your approvals apply, and with no account on the site it stops and tells you the one thing to do (it never signs up unless `sign_up` is on). Then Keystand itself makes one call with the key, sent only in a request header, never printed. Deepgram's audio is saved under `~/.keystand/tour` and the Keystand setup page in Chrome shows a Play button. WeatherAPI finds you by your IP address; if it can't, give a city. A failed demo call is one plain line that says your key was delivered. An agent (`--json`, or no terminal) gets the steps to follow.",
+    flags: [
+      ["deepgram|weather", "Which tour. Left out, Keystand chooses and says why."],
+      ["--city NAME", "Weather for this city instead of finding you by IP address."],
+      ["--reset", "Start the tour over."],
+      J,
+    ],
+    examples: [["keystand tour"], ["keystand tour weather --city Chicago"], [
+      "keystand tour --json",
+      "for an agent: the steps to follow",
+    ]],
+    exit: [
+      ["0", "Done: the key is delivered and the demo worked."],
+      ["2", "A person has to do something first (sign in to the site, approve the key). The text says what."],
+      ["3", "The key is delivered but the demo call failed (free-tier limit, a site problem). The text says why."],
+      ["1", "Error."],
+    ],
+    related: ["get", "setup", "plan"],
+  },
   init: {
     group: "init",
     summary:

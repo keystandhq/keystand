@@ -52,6 +52,7 @@ import { deny } from "../core/policy.ts";
 import { saveBrowser } from "../core/telemetry.ts";
 import { cleanTrace } from "../core/telemetry_schema.ts";
 import { VERSION } from "../generated/build_info.ts";
+import { AUDIO_FILE, AUDIO_MAX, looksLikeMp3, readTour, TOUR_DIR } from "../core/tour.ts";
 import { cleanEngine, cleanExtVersion } from "../core/update.ts";
 import { localVersionReport } from "./versions.ts";
 import { activeBlocklist, blockedBody, type BlockEntry, matchBlock } from "../core/blocklist.ts";
@@ -423,6 +424,33 @@ export class Helper {
    * effective policy of the profile that runs it (an unknown puller gets the strictest). */
   private policyStarts = new Map<string, string | null>();
   private touched = new Map<string, number>();
+  /** The first-run tour's result, for the setup page (docs/cli.md): the CLI hands it over; nothing here is a secret.
+   * The audio is one mp3 of one sentence (size-capped); the weather line is plain text. */
+  private tourAudio: Uint8Array | null = null;
+  private tourResult: { kind: "weather" | "audio"; line?: string } | null = null;
+  private keysSeen: [number, number] = [0, 0]; // [active keys, when counted]
+  /** Active keys in the ledger (a count only), at most every 3 seconds. */
+  private async activeKeys(): Promise<number> {
+    if (Date.now() - this.keysSeen[1] < 3000) return this.keysSeen[0];
+    let n = 0;
+    try {
+      const lg = ledgerFor(this.o.home);
+      n = (await lg.load()).filter((e: Obj) => e?.status === "active").length;
+      (lg as any).close?.();
+    } catch { /* an unreadable ledger counts as none */ }
+    this.keysSeen = [n, Date.now()];
+    return n;
+  }
+  /** The tour's mp3: memory, else the file the CLI saved (checked again: size and mp3 header). */
+  private async tourAudioBytes(): Promise<Uint8Array | null> {
+    if (this.tourAudio) return this.tourAudio;
+    try {
+      const b = await fs.readBytes(join(this.o.home, TOUR_DIR, AUDIO_FILE));
+      return b.length <= AUDIO_MAX && looksLikeMp3(b) ? b : null;
+    } catch {
+      return null;
+    }
+  }
 
   /** Read-modify-write sites.json; `fn(doc)` returns true if it changed anything. Never throws: learning must not
    * fail a run (Python sites_update). */
@@ -825,7 +853,18 @@ export class Helper {
       if (path === "/ext/settings") {
         const pol = await jobPolicy(this.o.home, null, who, true);
         const mine = (await readConsents(this.o.home)).filter((r) => r.profile === who);
-        return json(200, { autonomy: autonomyOf(pol), consent: mine[mine.length - 1] ?? null });
+        const tour = await readTour(this.o.home);
+        return json(200, {
+          autonomy: autonomyOf(pol),
+          consent: mine[mine.length - 1] ?? null,
+          tour, // {state, stage, site, at}: the same record `keystand tour` keeps in setup.json
+          keys: await this.activeKeys(),
+          tourResult: this.tourResult
+            ? { ...this.tourResult, audio: this.tourResult.kind === "audio" && !!(await this.tourAudioBytes()) }
+            : tour.state === "done" && tour.site === "deepgram" && (await this.tourAudioBytes())
+            ? { kind: "audio", audio: true }
+            : null,
+        });
       }
       const row = consentRow(who, await body());
       if (typeof row === "string") return json(400, { error: row });
@@ -841,6 +880,18 @@ export class Helper {
       if (!who) return json(403, { error: "the paired Keystand extension only" });
       const ext = { version: cleanExtVersion(hdr(req, "-Version")), engine: cleanEngine(hdr(req, "-Engine")) };
       return json(200, await localVersionReport(this.o.places, ext, { trusted: this.o.trusted }));
+    }
+    // ---- the tour's audio for the setup page: the paired extension's own page only (extension origin + pairing) ----
+    if (path === "/ext/tour/audio" && req.method === "GET") {
+      const who = (req.headers.get("Origin") ?? "").startsWith("chrome-extension://")
+        ? await this.isExtension(req)
+        : null;
+      if (!who) return json(403, { error: "the paired Keystand extension only" });
+      const b = await this.tourAudioBytes();
+      if (!b) return json(404, { error: "no tour audio yet: keystand tour deepgram" });
+      let bin = "";
+      for (let i = 0; i < b.length; i += 8192) bin += String.fromCharCode(...b.subarray(i, i + 8192));
+      return json(200, { type: "audio/mpeg", audio: btoa(bin) });
     }
     // ---- everything else: the CLI (or the paired extension for recipe reads) ----
     const cli = await this.isCli(req);
@@ -1031,6 +1082,33 @@ export class Helper {
       }
       case "/request":
         return await this.request(b);
+      case "/tour/audio": { // the tour's mp3 (CLI only): JSON {type: "audio/mpeg", audio: base64}, mp3 only, capped
+        if (b.type !== "audio/mpeg") return json(415, { error: "the tour takes audio/mpeg (mp3) only" });
+        if (typeof b.audio !== "string" || !/^[A-Za-z0-9+/]+={0,2}$/.test(b.audio)) {
+          return json(400, { error: "audio must be base64" });
+        }
+        if (b.audio.length > Math.ceil(AUDIO_MAX / 3) * 4) return json(413, { error: `audio over ${AUDIO_MAX} bytes` });
+        const bytes = Uint8Array.from(atob(b.audio), (ch) => ch.charCodeAt(0));
+        if (bytes.length > AUDIO_MAX) return json(413, { error: `audio over ${AUDIO_MAX} bytes` });
+        if (!looksLikeMp3(bytes)) return json(415, { error: "that isn't an mp3" });
+        this.tourAudio = bytes;
+        this.tourResult = { kind: "audio" };
+        return json(200, { ok: true, bytes: bytes.length });
+      }
+      case "/tour/result": { // the weather line, or {kind: "none"} (tour --reset)
+        if (b.kind === "none") {
+          this.tourAudio = null;
+          this.tourResult = null;
+          return json(200, { ok: true });
+        }
+        if (b.kind !== "weather" || typeof b.line !== "string" || !b.line.trim()) {
+          return json(400, { error: "kind weather with a line, or none" });
+        }
+        // deno-lint-ignore no-control-regex
+        const line = b.line.replace(/[\u0000-\u001f\u007f\s]+/g, " ").trim().slice(0, 300);
+        this.tourResult = { kind: "weather", line };
+        return json(200, { ok: true });
+      }
       case "/debug/screenshot": {
         if (b.confirm !== "human") {
           return json(400, { error: "human-only: run `keystand debug screenshot` in a terminal" });

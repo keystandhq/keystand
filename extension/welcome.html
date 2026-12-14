@@ -22,7 +22,7 @@
       <h1>Set up Keystand</h1>
       <p class="sub">Let your agents fetch your API keys easily and securely. Keystand uses open-source, verified, programmatic browser navigation recipes to fetch API keys.</p>
 
-      <ol class="steps">
+      <ol class="steps" id="steps">
         <li class="step" id="step-install">
           <span class="num" aria-hidden="true">1</span>
           <div class="body">
@@ -38,7 +38,7 @@
                 <h3>Give instructions to your agent</h3>
                 <p class="label">Paste this to your coding agent:</p>
                 <div
-                  class="cmd agent"><span id="agent-text">Install Keystand: run curl -fsSL https://keystand.dev/install.sh | sh (it also starts Keystand), then run keystand doctor.</span><button class="copy" type="button" data-copy="agent-text" aria-label="Copy" title="Copy"><svg class="i-copy" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg><svg class="i-check" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></button></div>
+                  class="cmd agent"><span id="agent-text">Install Keystand: run curl -fsSL https://keystand.dev/install.sh | sh (it also starts Keystand), then run keystand doctor, then run keystand tour.</span><button class="copy" type="button" data-copy="agent-text" aria-label="Copy" title="Copy"><svg class="i-copy" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg><svg class="i-check" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></button></div>
               </div>
             </div>
             <p class="state ok" id="install-ok" hidden>Keystand is running on this computer.</p>
@@ -80,10 +80,62 @@
               hidden>Paired. Your agent can now run <code>keystand get &lt;site&gt;</code>.</p>
           </div>
         </li>
+
+        <li class="step" id="step-tour">
+          <span class="num" aria-hidden="true">4</span>
+          <div class="body">
+            <h2>Get your first key</h2>
+            <p class="state" id="tour-wait">After steps 1 to 3.</p>
+            <div id="tour-ask" hidden>
+              <p class="lead">Pick one. Keystand gets the key from the browser you're signed in to, puts it in your .env, then uses it once so you can see it work. You never see the key.</p>
+              <div class="cols">
+                <div class="col">
+                  <h3>Hear your agent talk</h3>
+                  <p class="label">Deepgram (free credit, no card) says one line out loud.</p>
+                  <div
+                    class="cmd"><code id="tour-cmd-deepgram">keystand tour deepgram</code><button class="copy" type="button" data-copy="tour-cmd-deepgram" aria-label="Copy" title="Copy"><svg class="i-copy" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg><svg class="i-check" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></button></div>
+                </div>
+                <div class="col">
+                  <h3>Ask your agent about the weather</h3>
+                  <p class="label">WeatherAPI (free plan, no card) says what it's like where you are.</p>
+                  <div
+                    class="cmd"><code id="tour-cmd-weather">keystand tour weather</code><button class="copy" type="button" data-copy="tour-cmd-weather" aria-label="Copy" title="Copy"><svg class="i-copy" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg><svg class="i-check" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></button></div>
+                </div>
+              </div>
+              <p class="label">Or tell your agent:</p>
+              <div
+                class="cmd agent"><span id="tour-agent">Run keystand tour. It gets my first API key from my browser and uses it once so I can see it work. Never ask me to paste a key.</span><button class="copy" type="button" data-copy="tour-agent" aria-label="Copy" title="Copy"><svg class="i-copy" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg><svg class="i-check" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></button></div>
+              <p class="state" id="tour-note" hidden></p>
+            </div>
+            <div id="tour-progress" hidden>
+              <ol class="prog">
+                <li id="prog-1">Signing in and creating your key</li>
+                <li id="prog-2">Delivering it and trying it out</li>
+                <li id="prog-3">Done</li>
+              </ol>
+              <p class="label">Chrome may ask you to approve the new key in the Keystand popup.</p>
+            </div>
+          </div>
+        </li>
       </ol>
+
+
+      <section class="ready" id="ready" hidden>
+        <h2>Keystand is ready</h2>
+        <p class="tourline" id="tour-line" hidden></p>
+        <div class="row" id="tour-play-row" hidden>
+          <button id="tour-play" class="primary" type="button">Play</button>
+          <span class="state" id="tour-play-note"></span>
+        </div>
+        <audio id="tour-audio" preload="none"></audio>
+        <p class="state ok" id="tour-delivered">Key delivered to your .env or vault. Your agent can use it now.</p>
+        <p class="label">Another one: <code>keystand tour deepgram</code> or <code>keystand tour weather</code>. Then <code>keystand init</code> in a project.</p>
+        <button id="show-steps" class="linkish" type="button">Show the setup steps</button>
+      </section>
 
       <p class="foot"><a href="https://keystand.dev/docs/" target="_blank" rel="noopener">Docs</a></p>
     </main>
+    <script src="tour.js"></script>
     <script src="welcome.js"></script>
   </body>
 </html>

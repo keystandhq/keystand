@@ -422,7 +422,12 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
         nextServer: look.next === true, paired, nextPairCode: np && !paired ? np.code : null,
         human: look.human, error: look.error, runs: look.runs, stopping: look.stop,
         autonomy: consent && paired && look.next ? await nextAutonomy() : null,
+        tour: consent && paired && look.next ? cleanTour(await nextSettings()) : null,
         update: await updateStatus(consent && paired && look.next) });
+    }
+    if (msg.type === "tour-audio") {
+      if (sender.tab || (sender.id && sender.id !== chrome.runtime.id)) return reply({ ok: false }); // our own pages only
+      return reply(await tourAudio());
     }
     if (msg.type === "ext-update") {
       if (sender.tab || (sender.id && sender.id !== chrome.runtime.id)) return reply({ ok: false }); // the popup only
@@ -3791,15 +3796,45 @@ async function recordConsent(auth) {
   } catch (_) { return false; }
 }
 // The popup's read-only autonomy line: "full" | "ask" | "custom" from the helper (the CLI's settings), or null.
-async function nextAutonomy() {
+async function nextSettings() {
   const token = await get("nextToken");
   if (!token) return null;
   try {
     const r = await fetch(`${NEXT}/ext/settings`, { headers: { ...HDR, "X-Keystand-Token": token, "X-Keyrack-Token": token } });
-    if (!r.ok) return null;
-    const a = (await r.json()).autonomy;
-    return ["full", "ask", "custom"].includes(a) ? a : null;
+    return r.ok ? await r.json() : null;
   } catch (_) { return null; }
+}
+async function nextAutonomy() {
+  const a = ((await nextSettings()) || {}).autonomy;
+  return ["full", "ask", "custom"].includes(a) ? a : null;
+}
+// The first-run tour (docs/cli.md) as the setup page and the popup show it: the helper's record of it (state, stage, site;
+// no secrets), how many active keys Keystand tracks, and what the tour produced (a weather line, or that audio is ready).
+// Reads only; the CLI makes the key and the demo call.
+const TOUR_STATES = ["not-started", "in-progress", "done"];
+function cleanTour(s) {
+  const t = s && s.tour && typeof s.tour === "object" ? s.tour : null;
+  if (!t || !TOUR_STATES.includes(t.state)) return null;
+  const r = s.tourResult && typeof s.tourResult === "object" ? s.tourResult : null;
+  const keys = Number.isInteger(s.keys) && s.keys >= 0 ? s.keys : 0;
+  return {
+    state: t.state, stage: typeof t.stage === "string" ? t.stage.slice(0, 20) : null,
+    site: t.site === "deepgram" || t.site === "weatherapi" ? t.site : null, keys,
+    firstTime: t.state !== "done" && keys === 0,
+    result: r && r.kind === "weather" && typeof r.line === "string" ? { kind: "weather", line: r.line.slice(0, 300) }
+      : r && r.kind === "audio" && r.audio === true ? { kind: "audio" } : null,
+  };
+}
+// The tour's mp3 for the setup page's Play button: one GET to the helper (extension origin + pairing), base64 back.
+async function tourAudio() {
+  const token = await get("nextToken");
+  if (!token) return { ok: false };
+  try {
+    const r = await fetch(`${NEXT}/ext/tour/audio`, { headers: { ...HDR, "X-Keystand-Token": token, "X-Keyrack-Token": token } });
+    if (!r.ok) return { ok: false };
+    const j = await r.json();
+    return j && j.type === "audio/mpeg" && typeof j.audio === "string" ? { ok: true, audio: j.audio } : { ok: false };
+  } catch (_) { return { ok: false }; }
 }
 
 // ---------- updates (extension/update.js has the card and the fact) ----------

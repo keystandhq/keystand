@@ -4,6 +4,7 @@
 // helper job, pairs nothing, handles no key and drives no page until consent.version is CONSENT_VERSION. Once
 // paired, background.js also sends that record to the helper (~/.keystand/consents.json). Steps 1 and 3 update
 // live from the background's status (only after consent: before it the helper isn't even looked for).
+// Step 4 is the first-run tour (extension/tour.js; docs/cli.md): get a first key and use it once.
 // Rendered outside the extension (screenshots, file serves) it stays a static page.
 const $ = (id) => document.getElementById(id);
 const ext = typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.id ? chrome : null;
@@ -32,7 +33,7 @@ function platformOf() {
   const i = installFor(platform, ua);
   $("install-cmd").textContent = i.cmd;
   $("install-label").textContent = `Paste this in ${i.where}:`;
-  $("agent-text").textContent = `Install Keystand: ${i.where === "PowerShell" ? "in PowerShell " : ""}run ${i.cmd} (it also starts Keystand), then run keystand doctor.`;
+  $("agent-text").textContent = `Install Keystand: ${i.where === "PowerShell" ? "in PowerShell " : ""}run ${i.cmd} (it also starts Keystand), then run keystand doctor, then run keystand tour.`;
 }
 
 for (const b of document.querySelectorAll("button.copy")) {
@@ -66,7 +67,57 @@ function show(s) {
   $("pair-wait").hidden = paired || !$("pair-ask").hidden;
   $("pair-wait").textContent = !agreed ? "After steps 1 and 2." : "Waiting for Keystand to start (step 1).";
   if (s && s.nextPairCode) $("pair-cmd").textContent = `keystand pair ${s.nextPairCode}`;
+  showTour(s, paired);
 }
+
+// Step 4 (extension/tour.js has the view logic): the first key and one thing it does. The CLI does the work; this shows
+// the helper's record of it. Never a key: the result is a weather line, or an mp3 the helper holds for the Play button.
+let tourShowSteps = false;
+let tourAudioUrl = null;
+function showTour(s, paired) {
+  const v = tourView(s);
+  const done = v.phase === "done";
+  $("step-tour").classList.toggle("done", done);
+  $("tour-wait").hidden = v.phase !== "wait";
+  $("tour-wait").textContent = paired ? "Loading…" : "After steps 1 to 3.";
+  $("tour-ask").hidden = v.phase !== "choose";
+  $("tour-progress").hidden = v.phase !== "progress";
+  $("tour-note").hidden = !v.note;
+  $("tour-note").textContent = v.note;
+  v.steps.forEach((st, i) => {
+    $(`prog-${i + 1}`).classList.toggle("active", st === "active");
+    $(`prog-${i + 1}`).classList.toggle("done", st === "done");
+  });
+  // once the tour is done the setup collapses to one small panel (the steps stay one click away)
+  $("ready").hidden = !done;
+  $("steps").hidden = done && !tourShowSteps;
+  if (!done) return;
+  const r = v.result;
+  $("tour-line").hidden = !(r && r.kind === "weather");
+  if (r && r.kind === "weather") $("tour-line").textContent = r.line;
+  $("tour-play-row").hidden = !(r && r.kind === "audio");
+}
+
+async function playTour() {
+  if (!ext) return;
+  $("tour-play").disabled = true;
+  $("tour-play-note").textContent = "Loading…";
+  try {
+    if (!tourAudioUrl) {
+      const r = await ext.runtime.sendMessage({ type: "tour-audio" });
+      if (!r || !r.ok) throw new Error("none");
+      tourAudioUrl = URL.createObjectURL(new Blob([tourBytes(r.audio)], { type: "audio/mpeg" }));
+      $("tour-audio").src = tourAudioUrl;
+    }
+    await $("tour-audio").play(); // a click is the user gesture Chrome needs
+    $("tour-play-note").textContent = "";
+  } catch (_) {
+    $("tour-play-note").textContent = "Couldn't play it here. Run keystand tour deepgram again; it also saves the file under ~/.keystand/tour.";
+  }
+  $("tour-play").disabled = false;
+}
+$("tour-play").addEventListener("click", playTour);
+$("show-steps").addEventListener("click", () => { tourShowSteps = true; $("steps").hidden = false; });
 
 async function refresh() {
   if (!ext) return;

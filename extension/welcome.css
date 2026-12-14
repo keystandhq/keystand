@@ -164,3 +164,19 @@ a { color: var(--ks-blue-text); }
 #ask .fine strong { color: var(--ks-ink); font-weight: 600; }
 #ask .links { margin: 14px 0 0; color: var(--ks-text); font-size: 14px; line-height: 22px; }
 @media (max-width: 560px) { #ask .fine li { grid-template-columns: 1fr; } }
+
+/* Step 4: the first-run tour, and the small "ready" panel it collapses to */
+.prog { margin: 0 0 8px; padding: 0; list-style: none; display: grid; gap: 6px; }
+.prog li { color: var(--ks-muted); font-size: 14px; padding-left: 22px; position: relative; }
+.prog li::before { content: "○"; position: absolute; left: 0; }
+.prog li.active { color: var(--ks-ink); font-weight: 600; }
+.prog li.active::before { content: "●"; color: var(--ks-blue); }
+.prog li.done { color: var(--ks-ok); }
+.prog li.done::before { content: "✓"; }
+#tour-ask .cols { margin-bottom: 12px; }
+.ready { margin-top: 12px; background: var(--ks-surface-1); border: 1px solid var(--ks-line); border-radius: var(--ks-radius-lg); padding: 18px 20px; }
+.ready h2 { margin: 0 0 8px; font: 600 17px/24px var(--ks-font); color: var(--ks-ink); }
+.ready .row { display: flex; align-items: center; gap: 12px; margin: 8px 0; }
+.tourline { margin: 4px 0 8px; font-size: 17px; line-height: 26px; color: var(--ks-ink); }
+button.linkish { background: none; border: 0; padding: 0; color: var(--ks-blue-text); font: 500 13px/20px var(--ks-font); text-decoration: underline; }
+[hidden] { display: none !important; }
