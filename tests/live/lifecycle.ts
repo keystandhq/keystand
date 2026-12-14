@@ -95,7 +95,9 @@ async function lifecycle(store: string, opts: Record<string, any>, value: Uint8A
   };
   await Deno.writeTextFile(`${home}/config.json`, JSON.stringify(data));
   const cfg = await Config.load(home);
-  const f = forms(value);
+  // the rotation scenarios store two more fake keys; every one is watched in argv, env, ps and the home dir
+  const [valB, valC] = await Promise.all([derived(value, "B"), derived(value, "C")]);
+  const f = [...forms(value), ...forms(valB), ...forms(valC)];
   const audit = audited(f);
   const flow = new Flow(home, { cfg, ledger: new Ledger(`${home}/ledger.json`), runner: audit.run });
   const secret = new Secret(value);
@@ -108,8 +110,11 @@ async function lifecycle(store: string, opts: Record<string, any>, value: Uint8A
       run.step("status", false, String(e));
     }
     if (!run.failed) {
-      if (cls.caps.read) await readWrite(run, flow, cfg, home, store, secret, audit.run);
-      else await writeOnly(run, flow, store, secret);
+      if (cls.caps.read) {
+        await readWrite(run, flow, cfg, home, store, secret, audit.run);
+        await rotation(run, flow, store, new Secret(valB), new Secret(valC));
+        await foreignSafety(run, flow, store, new Secret(valB), new Secret(valC));
+      } else await writeOnly(run, flow, store, secret);
     }
   } finally {
     await sampler.stop();
@@ -134,6 +139,13 @@ async function lifecycle(store: string, opts: Record<string, any>, value: Uint8A
   }
   return run;
 }
+
+/** Another fake key (kgtest_FAKE_ + 40 hex) derived from the first, so the parent's own value never changes. */
+async function derived(value: Uint8Array, tag: string): Promise<Uint8Array> {
+  const d = new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array([...value, ...enc.encode(tag)])));
+  return enc.encode("kgtest_FAKE_" + [...d.slice(0, 20)].map((x) => x.toString(16).padStart(2, "0")).join(""));
+}
+const enc = new TextEncoder();
 
 const cls_caps = (store: string) => STORES[store].caps;
 
@@ -220,6 +232,223 @@ async function readWrite(
     run.step("delete_again", again === "absent", again);
   } catch (x) {
     run.step("delete_again", false, String(x));
+  }
+}
+
+/** `keystand rotate`'s store step: the new key is delivered to the same place the old one was in (recordNew with the
+ * same var), then the old key's copies are cleared (cleanup). Passes when the new value reads back, the old value is
+ * gone from the store (not readable at the old pointer, or the pointer now holds the NEW value because the store
+ * updates in place), and a site search shows exactly the new key. */
+async function rotation(run: Run, flow: Flow, store: string, oldKey: Secret, newKey: Secret) {
+  try {
+    const pl = await flow.plan(SITE, store);
+    const ro = await flow.recordNew(SITE, oldKey, pl, new Project(), VAR, { source: "live-test" });
+    const oid: string = ro.key_id;
+    if (!run.step("rotate_old_placed", ro.status === "ok" && oid, pick(ro, ["status", "delivered", "pending"]))) return;
+    const oe = (await flow.ledger.get(oid))!;
+    const optr = oe.pointers.find((p: any) => p.store === store);
+    const rn = await flow.recordNew(SITE, newKey, pl, new Project(), VAR, { source: "live-test" });
+    const nid: string = rn.key_id;
+    if (
+      !run.step(
+        "rotate_new_placed",
+        rn.status === "ok" && nid && nid !== oid,
+        pick(rn, ["status", "delivered", "pending"]),
+      )
+    ) return;
+    const nptr = (await flow.ledger.get(nid))!.pointers.find((p: any) => p.store === store);
+    const inPlace = nptr.loc === optr.loc;
+    const [deleted, pending] = await flow.cleanup(oid);
+    run.step(
+      "rotate_old_cleared",
+      !pending.length && deleted.length === 1 && ["deleted", "superseded"].includes(deleted[0].result),
+      { inPlace, deleted, pending },
+    );
+    const got = await flow.readKey(nid);
+    run.step(
+      "rotate_new_reads_back",
+      got !== null && got.equals(newKey),
+      got?.equals(newKey) ? "value matches" : "mismatch or unreadable",
+    );
+    const s = flow.openStore(store, null, nptr.scope);
+    let oldGone = true, why = inPlace ? "item updated in place" : "old item deleted";
+    try {
+      if ((await s.read(optr)).equals(oldKey)) {
+        oldGone = false;
+        why = "the OLD value is still readable at the old pointer";
+      }
+    } catch (x) {
+      if (!(x instanceof StoreError && x.kind === "not_found")) {
+        oldGone = false;
+        why = String(x);
+      }
+    }
+    run.step("rotate_old_value_gone", oldGone, why);
+    if (cls_caps(store).find) {
+      const found = (await s.find(new Query(SITE))).map((p) => p.key_id);
+      run.step(
+        "rotate_find_only_new",
+        found.includes(nid) && !found.includes(oid),
+        `${found.length} Keystand item(s) for ${SITE}`,
+      );
+    }
+    const [d2, p2] = await flow.cleanup(nid);
+    run.step("rotate_new_cleared", !p2.length && d2.length === 1 && d2[0].result === "deleted", {
+      deleted: d2,
+      pending: p2,
+    });
+  } catch (x) {
+    run.step("rotate", false, String(x));
+  }
+}
+
+/** What a user's own item (no Keystand marker, same place, or a look-alike name) must survive: a delete for a key
+ * that doesn't own the item refuses or reports absent and leaves it. Planted with the store's own tool, never through
+ * Keystand's writers. */
+async function foreignSafety(run: Run, flow: Flow, store: string, mine: Secret, other: Secret) {
+  const FOREIGN = "foreign-item-" + crypto.randomUUID().replaceAll("-", "");
+  try {
+    const pl = await flow.plan(SITE, store);
+    const r = await flow.recordNew(SITE, mine, pl, new Project(), VAR, { source: "live-test" });
+    const kid: string = r.key_id;
+    if (!run.step("foreign_setup", r.status === "ok" && kid, pick(r, ["status", "pending"]))) return;
+    const e = (await flow.ledger.get(kid))!;
+    const ptr = e.pointers.find((p: any) => p.store === store);
+    const s = flow.openStore(store, null, ptr.scope) as any;
+    const stillOurs = async () => {
+      try {
+        return (await s.read(ptr)).equals(mine);
+      } catch {
+        return false;
+      }
+    };
+    // 1. our item, but the delete is for a different ledger id: left alone
+    const otherEntry = { ...e, id: "0".repeat(12), sha256: await other.sha256() };
+    let res = "";
+    try {
+      res = await s.delete(ptr, flow.ctx(otherEntry));
+    } catch (x) {
+      res = x instanceof StoreError ? x.kind : String(x);
+    }
+    const intact = await stillOurs();
+    run.step(
+      "foreign_other_id_left_alone",
+      res !== "deleted" && intact,
+      `delete for another id -> ${res}; item ${intact ? "still ours" : "CHANGED"}`,
+    );
+    // 2. a user's own item (no marker) in the place the pointer names, or a look-alike for secret-tool
+    const planted = await plantForeign(store, s, ptr, FOREIGN);
+    if (!run.step("foreign_planted", planted.ok, planted.how)) return;
+    res = "";
+    try {
+      res = await s.delete(ptr, flow.ctx(e));
+    } catch (x) {
+      res = x instanceof StoreError ? x.kind : String(x);
+    }
+    const kept = await planted.survives();
+    run.step(
+      "foreign_item_left_alone",
+      kept && (planted.lookAlike ? res === "deleted" : res !== "deleted"),
+      `delete -> ${res}; foreign item ${kept ? "intact" : "GONE OR CHANGED"} (${planted.how})`,
+    );
+    await planted.clean();
+    if (planted.lookAlike) { // ours is gone now: deleting again says absent
+      let again = "";
+      try {
+        again = await s.delete(ptr, flow.ctx(e));
+      } catch (x) {
+        again = String(x);
+      }
+      run.step("foreign_delete_again_absent", again === "absent", again);
+    }
+  } catch (x) {
+    run.step("foreign", false, String(x));
+  }
+}
+
+interface Planted {
+  ok: boolean;
+  how: string;
+  lookAlike: boolean;
+  survives: () => Promise<boolean>;
+  clean: () => Promise<void>;
+}
+
+async function plantForeign(store: string, s: any, ptr: any, value: string): Promise<Planted> {
+  const none = async () => {};
+  const mk = (how: string, survives: () => Promise<boolean>, clean = none, lookAlike = false): Planted => ({
+    ok: true,
+    how,
+    lookAlike,
+    survives,
+    clean,
+  });
+  const readIs = async () => {
+    try {
+      return (await s.read(ptr)).revealStr() === value;
+    } catch {
+      return false;
+    }
+  };
+  switch (store) {
+    case "pass":
+      await s.cli(["insert", "-m", "-f", "--", ptr.loc], { stdin: new Secret(enc.encode(value + "\nuser: me\n")) });
+      return mk("pass entry rewritten without the marker", readIs);
+    case "vault": {
+      const i = ptr.loc.indexOf("/"), mount = ptr.loc.slice(0, i), rest = ptr.loc.slice(i + 1);
+      await s.call("DELETE", `${mount}/metadata/${rest}`);
+      await s.call("POST", `${mount}/data/${rest}`, enc.encode(JSON.stringify({ data: { value } })), []);
+      return mk("KV secret re-created without custom_metadata", readIs);
+    }
+    case "aws-sm": {
+      await s.cli([
+        "secretsmanager",
+        "delete-secret",
+        "--secret-id",
+        ptr.loc,
+        "--force-delete-without-recovery",
+        ...s.common(),
+      ]);
+      await s.cli(["secretsmanager", "create-secret", "--name", ptr.loc, "--secret-string", value, ...s.common()]);
+      return mk("secret re-created without tags", readIs);
+    }
+    case "bw": {
+      const it = await s.getItem(ptr.loc);
+      it.fields = [];
+      it.login.password = value;
+      await s.cli(["edit", "item", ptr.loc, "--nointeraction"], {
+        stdin: new Secret(enc.encode(btoa(JSON.stringify(it)))),
+      });
+      return mk("item edited: custom fields removed", readIs);
+    }
+    case "infisical": {
+      const [q, variable] = s.parse(ptr);
+      const body = enc.encode(JSON.stringify({ ...q, secretValue: value, secretMetadata: [], type: "shared" }));
+      await s.call("PATCH", `/api/v4/secrets/${variable}`, body, null, []);
+      return mk("secret rewritten with empty metadata", readIs);
+    }
+    case "secret-tool": {
+      const attrs = ["service", "other-app", "account", ptr.loc];
+      await s.cli(["store", "--label=foreign", ...attrs], { stdin: new Secret(enc.encode(value)) });
+      const there = async () => {
+        const r = await s.cli(["lookup", ...attrs], { ok: [0, 1] });
+        return r.rc === 0 && dec.decode(r.out).trim() === value;
+      };
+      return mk(
+        "look-alike item under another service",
+        there,
+        async () => void await s.cli(["clear", ...attrs], { ok: [0, 1] }),
+        true,
+      );
+    }
+    default:
+      return {
+        ok: false,
+        how: `no foreign-item planter for ${store}`,
+        lookAlike: false,
+        survives: async () => false,
+        clean: none,
+      };
   }
 }
 
