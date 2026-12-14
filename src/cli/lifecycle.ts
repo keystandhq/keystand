@@ -30,6 +30,7 @@ import { Rotator } from "../helper/rotate.ts";
 import { checkManualKey } from "../learn/hooks.ts";
 import { call, type Ctx, HelperDown, loadBrief, UsageError } from "./next.ts";
 import { driverOf, envValue } from "./phase4.ts";
+import { agentText } from "../core/injection.ts";
 
 type Obj = Record<string, any>;
 type Flags = Record<string, string | true>;
@@ -465,7 +466,7 @@ export async function cmdDiscover(c: Ctx, pos: string[], f: Flags): Promise<numb
       rows = (d.rows ?? []).map((x: Obj) => ({
         display: typeof x.display === "string" ? x.display : null,
         siteKeyId: siteId(x),
-        siteLabel: siteLabelOf(x),
+        siteLabel: agentText(siteLabelOf(x), 80) || null, // row text from the page: one clean line, never an instruction
       }));
     }
     const logins = await knownLogins(c.home, site);

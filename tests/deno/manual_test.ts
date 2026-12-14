@@ -85,7 +85,15 @@ async function setup(
   const code = String(100000 + Math.floor(Math.random() * 899999));
   await post(
     "/pair/request",
-    { code, token, profile: "me@example.com", engine: Number(engine), version: "0.2.0" },
+    // the puller's profile is its pairing's (the helper ignores a /next header naming another): a late puller pairs
+    // in the profile it pulls as
+    {
+      code,
+      token,
+      profile: late ? (late.profile ?? "unknown") : "me@example.com",
+      engine: Number(engine),
+      version: "0.2.0",
+    },
     EXT,
   );
   assertEquals((await post("/pair/confirm", { code }, { "X-Keyrack-Token": cliTok })).status, 200);

@@ -8,6 +8,7 @@ import { dumps } from "./pyjson.ts";
 import * as perms from "./perms.ts";
 import { glob } from "./labels.ts";
 import * as facts from "./facts.ts";
+import { agentText } from "./injection.ts";
 
 export type Entry = Record<string, any>;
 
@@ -261,7 +262,7 @@ export function listText(entries: Entry[], filtered: boolean, today?: Date, vaul
     const exp = expiryNote(e, today)[0];
     const val = e.validity;
     let name = e.label || "(no label)";
-    if (e.siteLabel && e.siteLabel !== e.label) name += ` (on site: ${e.siteLabel})`;
+    if (e.siteLabel && e.siteLabel !== e.label) name += ` (on site: ${agentText(e.siteLabel, 80)})`; // page text
     const chrome = e.profile && e.profile !== e.account ? `  [chrome: ${e.profile}]` : "";
     out.push(
       `${e.id}  ${ljust(name, 28)} ${ljust(e.site ?? "?", 10)} ${ljust(e.status ?? "?", 8)} ${

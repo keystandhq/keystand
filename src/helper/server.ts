@@ -38,6 +38,7 @@ import { readRecovery } from "./recovery.ts";
 import { pullFeed, type PullResult } from "./feedpull.ts";
 import { renderScope, scopeMissingError } from "../core/scope.ts";
 import { sanitizePage } from "../learn/hooks.ts";
+import { agentDeep, agentText } from "../core/injection.ts";
 import type { LearnState, RefInfo } from "../learn/learn.ts";
 import * as p3 from "./phase3.ts";
 import * as p4 from "./phase4.ts";
@@ -106,7 +107,7 @@ export interface Session {
   typed: string[]; // values Keystand typed from a template in this session (snapshot showValues)
   expires: number;
   learn?: LearnState; // Phase 3: a learning session records every successful action as a v2 step
-  snap?: { epoch: string | null; url: string | null; refs: Record<string, RefInfo> }; // the last snapshot's refs
+  snap?: { epoch: string | null; url: string | null; refs: Record<string, RefInfo>; signin?: boolean }; // last snapshot's refs
   hostile?: string | null; // prompt-injection §5.2: hidden text addressed the agent (sticky); mint/finish need the popup
   mintAt?: number; // when this session's approved `click <ref> --mint` ran (readkey needs it; one key per mint)
   mintApproval?: string | null; // the mint_approval mode that approved that click without a person ("trusted")
@@ -354,6 +355,7 @@ export class Helper {
     clearTimeout(timer);
     this.waiting.delete(id);
     this.unacked.delete(id);
+    this.owners.delete(id);
     this.policyStarts.delete(id);
     const i = this.jobs.items.findIndex((j) => j.id === id);
     if (i >= 0) this.jobs.items.splice(i, 1);
@@ -544,6 +546,41 @@ export class Helper {
   private isExtension(req: Request): Promise<string | null> {
     return this.profileOfToken(hdr(req, "-Token") ?? "");
   }
+  /** The pairing record the request's token proves (null: not paired). */
+  private async pairingOf(req: Request) {
+    const t = hdr(req, "-Token") ?? "";
+    if (!/^[0-9a-f]{64}$/.test(t)) return null;
+    const h = await sha256(t);
+    return this.paired.find((x) => x.hash === h) ?? null;
+  }
+  /** job id -> the pairing (token hash) it was handed to: only that extension may ack it or send its result */
+  private owners = new Map<string, string>();
+  private mismatchSeen = new Set<string>();
+  /**
+   * The Chrome profile a /next poll speaks for: the one its pairing was made in, never just what the poll's
+   * X-Keystand-Profile header says (one paired extension must not pull another profile's jobs). A pairing made while
+   * Chrome had no signed-in profile ("unknown") takes the first profile its extension then names, once, if no other
+   * pairing has it (saved); after that a different header is ignored (logged once): pair again to change it.
+   */
+  private async pollProfile(rec: { hash: string; profile: string }, said: string): Promise<string> {
+    if (rec.profile === said) return said;
+    const free = said !== "unknown" && said.length <= 200 && !this.paired.some((p) => p !== rec && p.profile === said);
+    if (rec.profile === "unknown" && free) {
+      rec.profile = said;
+      await this.savePairings().catch(() => {});
+      this.log(`the extension paired without a Chrome profile now runs in ${said}; its pairing says so from now on`);
+      return said;
+    }
+    const k = `${rec.hash}\u0000${said}`;
+    if (!this.mismatchSeen.has(k)) {
+      this.mismatchSeen.add(k);
+      this.log(
+        `an extension paired in ${rec.profile} says it is ${said.slice(0, 80)}: it gets ${rec.profile}'s jobs ` +
+          "only (to move it, pair it again: keystand pair)",
+      );
+    }
+    return rec.profile;
+  }
 
   /** The keepalive socket (GET /ws, upgrade). It carries NO jobs, results or secrets: only a hello with the pairing
    * token and then pings, so Chrome (116+) sees traffic and does not stop the extension's service worker after 30 s
@@ -670,13 +707,14 @@ export class Helper {
     }
     // ---- the paired extension ----
     if (path === "/next" || path === "/ack" || path === "/result") {
-      const who = await this.isExtension(req);
-      if (!who) {
+      const rec = await this.pairingOf(req);
+      if (!rec) {
         await req.body?.cancel();
         return json(401, { error: "not paired: the extension shows a code; run `keystand pair <code>`" });
       }
       if (path === "/next" && req.method === "GET") {
-        const prof = hdr(req, "-Profile") || "unknown";
+        // the profile comes from the pairing (the header only names it, see pollProfile)
+        const prof = await this.pollProfile(rec, hdr(req, "-Profile") || "unknown");
         const eng = Number(hdr(req, "-Engine") || 1) || 1;
         this.workers.set(prof, Date.now());
         this.engines.set(prof, eng);
@@ -696,9 +734,17 @@ export class Helper {
         }
         this.doing.set(prof, { cmd: job.cmd, site: job.site ?? null, since: Date.now() });
         this.unacked.set(job.id, [job, Date.now()]);
+        this.owners.set(job.id, rec.hash);
         return json(200, job);
       }
       const b = await body();
+      // a job is acked and answered only by the extension it was handed to (another pairing can't end, fake or
+      // withdraw someone else's job)
+      if (
+        req.method === "POST" && (path === "/ack" || path === "/result") && this.owners.get(String(b.id)) !== rec.hash
+      ) {
+        return json(403, { error: "not a job this extension was given" });
+      }
       if (path === "/ack") {
         this.unacked.delete(String(b.id));
         // a late ack (after the requeue): this extension has the job and runs it, so the requeued copy must not be
@@ -712,6 +758,7 @@ export class Helper {
       }
       if (path === "/result") {
         this.unacked.delete(String(b.id));
+        this.owners.delete(String(b.id));
         this.waiting.get(String(b.id))?.(b);
         return json(200, { ok: true });
       }
@@ -987,15 +1034,17 @@ export class Helper {
           },
           { profile: target.target, seconds: 60 },
         );
-        if (r.error) return json(r.timeout ? 504 : 502, { error: r.error, kind: r.errorInfo?.kind ?? null });
+        if (r.error) {
+          return json(r.timeout ? 504 : 502, { error: agentText(r.error, 300), kind: r.errorInfo?.kind ?? null });
+        }
         const d = r.data ?? {};
-        return json(200, {
-          schema: "keystand.gmail-code/1",
-          found: d.code != null,
-          code: d.code ?? null,
-          from: d.from ?? null,
-          ...(typeof d.text === "string" ? { text: d.text } : {}),
-        });
+        // only the code and the sender's address: never the message's text (an older extension sent a snippet; it is
+        // dropped here), and a code / address of the expected shape only (mail text is untrusted)
+        const code = typeof d.code === "string" && /^[A-Za-z0-9-]{3,12}$/.test(d.code) ? d.code : null;
+        const from = typeof d.from === "string" && /^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,190}$/.test(d.from)
+          ? d.from
+          : null;
+        return json(200, { schema: "keystand.gmail-code/1", found: code != null, code, from });
       }
     }
     const dm = path.match(
@@ -1051,7 +1100,7 @@ export class Helper {
       if (rt.error) return tup(409, { error: rt.error, kind: rt.kind, profiles: rt.candidates });
       if (!rt.target) return tup(409, { error: "no paired Keystand extension is connected" });
       const r = await this.dispatch("info", {}, { profile: rt.target, seconds: 20 });
-      return r.error ? tup(502, { error: r.error }) : tup(200, r.data ?? {});
+      return r.error ? tup(502, { error: agentText(r.error, 400) }) : tup(200, agentDeep(r.data ?? {}));
     }
     const s = this.session(b.session);
     if (!s) return tup(409, { error: "no drive session: run `keystand session start <site>` first" });
@@ -1121,6 +1170,9 @@ export class Helper {
       const no = await drive.driveExtraPre(this, s, cmd, b, args);
       if (no) return no;
     }
+    // prompt-injection §5.4, every drive action (learning or not): refused before acting, and before a mint asks
+    const pre = signinFill ? null : p3.learnPrecheck(this, s, cmd, b, args);
+    if (pre) return pre;
     if (cmd === "click" && b.mint === true) {
       if (typeof b.ref !== "string" || !/^e\d{1,5}$/.test(b.ref)) return tup(400, { error: "ref must look like e12" });
       const no = await drive.mintClickPre(this, s, b, args);
@@ -1130,8 +1182,6 @@ export class Helper {
       args.showValues = [...s.typed];
       if (p3.WEBMCP()) args.webmcp = true; // report the site's own "create key" tools (KEYSTAND_WEBMCP=1)
     }
-    const pre = signinFill ? null : p3.learnPrecheck(this, s, cmd, b, args); // prompt-injection §5.4: refused before acting
-    if (pre) return pre;
     // the sign-in policy for this profile and project, computed when the extension pulls the job (as for a get job);
     // the placeholder is deny: a job pulled without the recompute gets no sign-in
     args.policy = deny();
@@ -1167,21 +1217,27 @@ export class Helper {
     if (cmd === "readkey") {
       if (r.error) {
         delete r.key;
-        return tup(r.timeout ? 504 : 502, { error: r.error, kind: r.errorInfo?.kind ?? null });
+        return tup(r.timeout ? 504 : 502, { error: agentText(r.error, 400), kind: r.errorInfo?.kind ?? null });
       }
       return await drive.deliverReadKey(this, s, b, r);
     }
     if (r.error) {
-      const kind = r.errorInfo?.kind ?? null;
+      const k0 = r.errorInfo?.kind;
+      const kind: string = typeof k0 === "string" && /^[a-z][a-z0-9-]{0,39}$/.test(k0)
+        ? k0
+        : k0 == null
+        ? ""
+        : "unknown";
       return tup(
         r.timeout
           ? 504
-          : kind === "learn-refused" || kind === "signin-refused"
+          : kind === "learn-refused" || kind === "signin-refused" || kind === "drive-refused"
           ? 403
           : kind === "needs-mint" || kind === "stale-extension" || TAB_KINDS.includes(kind)
           ? 409
           : 502,
-        { error: r.error, kind },
+        // run errors reach the agent as one clean line (page words in an error are data, never an instruction)
+        { error: agentText(r.error, 400), kind: kind || null },
       );
     }
     if (r.data?.status === "off") {
@@ -1224,7 +1280,7 @@ export class Helper {
     const data: Obj = paged ? sanitizePage(r.data ?? {}, cmd) : r.data ?? {};
     if (cmd === "snapshot" || cmd === "look") p3.notePage(s, data);
     if (cmd === "snapshot" && data.status === "ok") {
-      s.snap = { epoch: data.epoch ?? null, url: data.url ?? null, refs: data.refs ?? {} };
+      s.snap = { epoch: data.epoch ?? null, url: data.url ?? null, refs: data.refs ?? {}, signin: !!data.signin };
     }
     if (["open", "click", "fill"].includes(cmd) && data.status === "ok" && s.learn) {
       // sign-in isn't part of a recipe: the engine signs in at run time (docs/agent-sign-in.md)
@@ -1237,7 +1293,9 @@ export class Helper {
     delete data.field;
     delete data.target; // what the extension saw on the element: for recording only
     if (args.mint && s.mintApproval) data.approval = `mint approved by setting (${s.mintApproval})`;
-    return tup(200, paged || drive.EXTRA_DRIVE.includes(cmd) ? p3.noKeys(data) : data);
+    // not paged (rows, tabs, clear...): every string one clean line, URLs cleaned, no instruction to an agent
+    const out: Obj = paged ? data : agentDeep(data);
+    return tup(200, paged || drive.EXTRA_DRIVE.includes(cmd) ? p3.noKeys(out) : out);
   }
 
   // ---------- canary / probe ----------

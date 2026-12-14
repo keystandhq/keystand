@@ -822,6 +822,15 @@ function readKey(step) {
     }
     return s;
   };
+  // A sign-in password field is never read (CLAUDE.md: a password is never typed, read or stored): a password-type
+  // input Chrome filled (:autofill) or that asks for a password (autocomplete current-/new-password). A key shown in
+  // a password-type display (readonly, autocomplete off) is still read below.
+  const credential = (el) => {
+    if (String(el.type || "").toLowerCase() !== "password") return false;
+    if (/password/i.test(String(el.getAttribute("autocomplete") || ""))) return true;
+    for (const sel of [":autofill", ":-webkit-autofill"]) { try { if (el.matches(sel)) return true; } catch (_) {} }
+    return false;
+  };
   const collect = (root) => {
     const out = [];
     const add = (s) => {
@@ -831,6 +840,7 @@ function readKey(step) {
     };
     for (const el of deepAll(root)) {
       if (/^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/.test(el.tagName)) continue;
+      if (el.tagName === "INPUT" && credential(el)) continue;
       // read INPUT/TEXTAREA values including disabled, readonly and password-type inputs:
       // API keys shown once in a disabled textbox (Qdrant) or a readonly display (Upstash) are
       // still the secret, and a password-type input in a "key created" dialog is the key too.
@@ -990,6 +1000,8 @@ function markPreMint(a) {
   window.__ksMaskedEls = null;
   window.__ksRevealCopy = false;
   window.__ksClipMark = (window.__keystandClip || []).length;
+  // from here (the create click) a page's copy stays out of the OS clipboard for 3 minutes (clipboard-hook.js)
+  try { if (typeof window.__ksClipHold === "function") window.__ksClipHold(180000); } catch (_) {}
   const all = [];
   // Prefix-anchored scan alongside KEY_RE: a token with no digit anywhere (HF fine-grained) is
   // invisible to KEY_RE's digit lookahead, and a baseline that misses it can't mark it "seen".
@@ -1004,7 +1016,14 @@ function markPreMint(a) {
     if (PFX_SCAN) for (const m of t.match(PFX_SCAN) || []) all.push(m);
   };
   add(document.body.innerText);
+  const credential = (el) => { // a sign-in password field: never read (as readKey)
+    if (String(el.type || "").toLowerCase() !== "password") return false;
+    if (/password/i.test(String(el.getAttribute("autocomplete") || ""))) return true;
+    for (const sel of [":autofill", ":-webkit-autofill"]) { try { if (el.matches(sel)) return true; } catch (_) {} }
+    return false;
+  };
   for (const el of els) {
+    if (el.tagName === "INPUT" && credential(el)) continue;
     if (/^(INPUT|TEXTAREA)$/.test(el.tagName)) add(el.value);
     for (const at of el.attributes || []) if (at.value && at.value.length >= 20) add(at.value);
     let own = "";

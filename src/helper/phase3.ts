@@ -305,7 +305,7 @@ const refused = (why: string): Res => [403, { error: why, kind: "learn-refused" 
  * BEFORE acting. A refusal is 403 {kind: "learn-refused"}; nothing is clicked, typed or recorded.
  */
 export function learnPrecheck(h: Helper, s: Session, cmd: string, b: Obj, args: Obj): Res | null {
-  if (!s.learn) return null;
+  if (!s.learn) return drivePrecheck(h, s, cmd, b, args);
   const ctx = {
     site: s.site,
     index: s.learn.steps.length,
@@ -329,6 +329,49 @@ export function learnPrecheck(h: Helper, s: Session, cmd: string, b: Obj, args: 
     : { type: "change", value: String(b.value ?? "") };
   const v = stepVerdict(step, { ...ctx, ref });
   return v.block ? refused(`${cmd} ${b.ref} refused: ${v.block}`) : null;
+}
+
+/** A delete/revoke-like control is clicked only through `rowclick`, which pins the key row and asks the human. */
+export const ROWCLICK_HINT = "a delete/revoke button in a key row is clicked with `keystand rowclick <site key id> " +
+  "<button text>` (exactly one row, and the human approves it)";
+
+/**
+ * The same step check outside learning (docs/research/prompt-injection.md §5.4, every drive action): `open` passes
+ * the goto check (https, the session's domains, no sensitive host, no members/billing/webhooks... page), and `click`
+ * (`--mint` too) / `fill` the check on the snapshot ref, BEFORE anything is clicked or a human is asked; the extension
+ * checks the element itself again (args.refInfo). Destructive wording points to `rowclick`. Skipped on a sign-in page
+ * (the last snapshot was one): the sign-in gate (loginTargetProblem) decides there. A refusal is 403
+ * {kind: "drive-refused"}; nothing is clicked or typed.
+ */
+export function drivePrecheck(h: Helper, s: Session, cmd: string, b: Obj, args: Obj): Res | null {
+  if (!["open", "click", "fill"].includes(cmd)) return null;
+  const ctx = {
+    site: s.site,
+    index: 0,
+    domains: s.domains,
+    phase: "drive" as const,
+    registryDomains: registryDomains(h),
+  };
+  const no = (why: string, destructive = false): Res => [403, {
+    error: `${why}${destructive ? `; ${ROWCLICK_HINT}` : ""}`,
+    kind: "drive-refused",
+  }];
+  if (cmd === "open") {
+    const v = stepVerdict({ type: "navigate", url: String(b.url ?? "") }, ctx);
+    return v.block ? no(`open refused: ${v.block}`) : null;
+  }
+  if (s.snap?.signin) return null;
+  const ref: RefInfo | undefined = s.snap?.refs?.[String(b.ref)];
+  args.refInfo = { role: ref?.role ?? null, name: ref?.name ?? null };
+  if (!ref) return null; // the extension checks the element itself
+  const role = String(ref.role ?? "").toLowerCase();
+  const step = cmd === "click"
+    ? (b.mint === true ? { type: "customStep", name: "keystand.mint", parameters: {} } : { type: "click" })
+    : role === "combobox" || role === "listbox"
+    ? { type: "customStep", name: "keystand.select", parameters: { option: String(b.value ?? "") } }
+    : { type: "change", value: String(b.value ?? "") };
+  const v = stepVerdict(step, { ...ctx, ref });
+  return v.block ? no(`${cmd} ${b.ref} refused: ${v.block}`, /destructive/.test(v.block)) : null;
 }
 
 /** After a snapshot / look: a page whose hidden text addressed the agent makes the session hostile (sticky). */
