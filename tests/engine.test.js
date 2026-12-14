@@ -292,6 +292,49 @@ test("readKey.existing (engine 10): a site's one key, already on the page, read 
   assert.strictEqual(engine.readKey({ action: "readKey", prefix: null, selector: "#k", existing: true }), null, "two candidates");
 });
 
+test("readKey short keys (engine 11): a strict keyRegex lets a whole 20-character token through, nothing else", () => {
+  // MapTiler: the account's one key, 20 base62 characters, in plain text in the keys table's one row link. Under the
+  // generic 24+ shape: only background's shortKeyMin (KRI.shortKeyRegexMin of the job's keyRegex) lets it be scanned.
+  const KEY = "fAke0".repeat(4), OTHER = "fAke1".repeat(4), RX = "(?:[A-Za-z0-9]{20})";
+  const LONG = "fAke2".repeat(8); // a 40-character token: never two 20-character windows of it
+  const page = (cells) => mini.install(["body", ["table", ["tbody", ["tr", ...cells]]], ["p", "API keys"]]);
+  const rk = (o) => engine.readKey({ action: "readKey", prefix: null, selector: "td a", existing: true, ...o });
+  page([["td", ["a", { href: "/account/keys/x/" }, KEY]], ["td", "Default key"]]);
+  const base = engine.markPreMint({ prefix: "" });
+  assert.strictEqual(rk({ baseline: base }), null, "no regex: under the generic shape, nothing");
+  // (a keyRegex without shortKeyMin scans as before; background's KRI.keyProblem then refuses the short candidate
+  // unless the regex is strict: tests/deno/short_key_test.ts)
+  assert.strictEqual(rk({ baseline: base, keyRegex: RX, shortKeyMin: 20 }), KEY, "strict regex + shortKeyMin: the one key");
+  assert.strictEqual(rk({ baseline: base, keyRegex: "(?:[a-z]{20})", shortKeyMin: 20 }), null, "must fit the regex");
+  // a second fitting token in the one element: nothing (exactly one key-shaped candidate)
+  page([["td", ["a", KEY, " ", OTHER]]]);
+  assert.strictEqual(rk({ keyRegex: RX, shortKeyMin: 20 }), null, "two candidates");
+  // windows of a longer token, or a key glued to other key characters, are not tokens
+  page([["td", ["a", LONG]]]);
+  assert.strictEqual(rk({ keyRegex: RX, shortKeyMin: 20 }), null, "a 40-character token holds no 20-character key");
+  page([["td", ["a", "x-" + KEY]]]);
+  assert.strictEqual(rk({ keyRegex: RX, shortKeyMin: 20 }), null, "glued to a token prefix");
+  page([["td", ["a", `Your key: ${KEY}.`]]]);
+  assert.strictEqual(rk({ keyRegex: RX, shortKeyMin: 20 }), KEY, "a sentence's full stop ends the token");
+  // two elements match the selector: nothing
+  page([["td", ["a", KEY]], ["td", ["a", OTHER]]]);
+  assert.strictEqual(rk({ keyRegex: RX, shortKeyMin: 20 }), null, "two elements match");
+  // a plain readKey (not existing) still needs the key to be new: the baseline hides the one already there
+  // (markPreMint scans the strict regex too, so the before-mint picture holds the short key)
+  page([["td", ["a", KEY]]]);
+  assert.ok(!engine.markPreMint({ prefix: "" }).includes(KEY), "the generic picture misses a 20-character key");
+  const b2 = engine.markPreMint({ prefix: "", keyRegex: RX, shortKeyMin: 20 });
+  assert.ok(b2.includes(KEY), "the picture with the strict regex has it");
+  assert.strictEqual(engine.readKey({ action: "readKey", prefix: null, selector: "td a", baseline: b2, pageBaseline: false, keyRegex: RX, shortKeyMin: 20 }), null);
+  // a new short key in a new row after the mint is read (it was not in the picture)
+  page([["td", ["a", KEY]], ["td", ["a", { id: "new" }, OTHER]]]);
+  assert.strictEqual(engine.readKey({ action: "readKey", prefix: null, selector: "#new", baseline: b2, pageBaseline: false, keyRegex: RX, shortKeyMin: 20 }), OTHER);
+  // paste box: validateKey takes a short key only when the caller vouched for it (KRI.shortKeyFits)
+  assert.strictEqual(engine.validateKey(KEY, "").ok, false);
+  assert.deepStrictEqual(engine.validateKey(KEY, "", true), { ok: true, key: KEY });
+  assert.strictEqual(engine.validateKey(KEY + " " + KEY, "", true).ok, false);
+});
+
 test("readKey: a captured prompt (click.capturePrompt) is read like the clipboard: after the mint unless existing", () => {
   const KEY = "kslab" + "fake0".repeat(5) + "9";
   mini.install(["body", ["input", { type: "text", value: KEY }], ["button", { id: "copy" }, "Copy"]]);

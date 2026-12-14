@@ -21,7 +21,9 @@ const NEXT = "http://127.0.0.1:8798"; // the helper (keystand serve): paired, ha
 // 9: readKey.reveal (row scope), revoke.nativeConfirm through CDP, check.bodyType/headers.
 // 10: click.capturePrompt (the mint click's window.prompt text on the recipe's domains is the key; armPromptCapture)
 // and readKey.existing (a site's one existing key, read from one element; engine.js readKey).
-const ENGINE = 10;
+// 11: short keys (under the generic 24+ shape, MapTiler's 20) when the job's keyRegex is strict (KRI.shortKeyRegexMin):
+// readKey scans whole tokens of that shape (step.shortKeyMin) and KRI.keyProblem accepts them.
+const ENGINE = 11;
 // Both header spellings are sent for one release so old helpers (X-Keyrack*) and new ones (X-Keystand*) both accept us.
 const HDR = { "X-Keystand": "1", "X-Keyrack": "1", "Content-Type": "application/json" };
 const DEFAULT_LOGIN = ["/login", "/signin", "/sign-in", "/signup", "/sign-up", "/auth", "accounts.google.com"];
@@ -473,12 +475,14 @@ async function manualItems() {
   if (Object.keys(fresh).length !== Object.keys(items).length) await set("manual", fresh);
   return fresh;
 }
-async function saveManual(site, recipe, token, kind) {
+async function saveManual(site, recipe, token, kind, keyRegex) {
   const items = await manualItems();
   const read = recipe && KR6.isV2Recipe(recipe) ? KR6.readOpV2(recipe) : ((recipe && recipe.steps) || []).find((s) => s.action === "readKey") || {};
   const url = (recipe && (recipe.keysPage || recipe.startUrl)) || null;
-  // kind "add": `keystand add <site> --browser` asked for this box (no run failed); else a run stopped after the mint
-  items[site] = { site, token, url: url && onDomain(url, recipeDomains(recipe)) ? url : null, prefix: read.prefix || "", at: Date.now(), ...(kind === "add" ? { kind } : {}) };
+  // kind "add": `keystand add <site> --browser` asked for this box (no run failed); else a run stopped after the mint.
+  // keyRegex: the job's, kept only when strict (KRI.shortKeyRegexMin), so the paste box takes a short key (MapTiler).
+  const shortRe = typeof keyRegex === "string" && KRI.shortKeyRegexMin(keyRegex) ? keyRegex : null;
+  items[site] = { site, token, url: url && onDomain(url, recipeDomains(recipe)) ? url : null, prefix: read.prefix || "", at: Date.now(), ...(kind === "add" ? { kind } : {}), ...(shortRe ? { keyRegex: shortRe } : {}) };
   await set("manual", items);
   paint();
 }
@@ -492,7 +496,7 @@ async function dropManual(site) {
 async function submitManual(site, key) {
   const item = (await manualItems())[site];
   if (!item) return { ok: false, error: "Nothing to finish for this site (it may have expired)." };
-  const v = validateKey(key, item.prefix);
+  const v = validateKey(key, item.prefix, item.keyRegex && KRI.shortKeyFits(String(key || "").trim(), item.keyRegex));
   if (!v.ok) return { ok: false, error: `That doesn't look right: ${v.why}.` };
   // The paste goes to keystand (8798) with the job's single-use token and the pairing token.
   if (!item.token) return { ok: false, error: `This box has no keystand job behind it: run \`keystand add ${site} --browser\` to put the key in. Nothing was saved.` };
@@ -1580,7 +1584,7 @@ async function runRecipeV1(site, recipe, opts, onMint) {
         tracePage(tr, "keys-page");
         // The "before" picture for readKey (every key-like string now on the page; kept here so a reload can't
         // lose it) and for the no-effect check.
-        preMint = await inPage(tab.id, markPreMint, { prefix: read.prefix || "" }).catch(() => null);
+        preMint = await inPage(tab.id, markPreMint, { prefix: read.prefix || "", keyRegex: opts.keyRegex || null, shortKeyMin: KRI.shortKeyRegexMin(opts.keyRegex) || 0 }).catch(() => null);
         fp0 = await inPage(tab.id, pageFingerprint).catch(() => null);
         onMint();
       }
@@ -1649,7 +1653,7 @@ async function runRecipeV1(site, recipe, opts, onMint) {
         if (!rv) throw new RunError("reveal-failed", `Couldn't click the reveal control in the new key's ${rowScope ? "row" : "dialog"}${lastRv && lastRv.why ? `: ${lastRv.why}` : ""}`, where);
         await sleep(600);
       }
-      const rk = { ...step, from: fromResponse ? "response" : "dom", nonce, baseline: preMint || [], keyRegex: opts.keyRegex || null, rowScope, prompted: takePromptCapture(tab.id) };
+      const rk = { ...step, from: fromResponse ? "response" : "dom", nonce, baseline: preMint || [], keyRegex: opts.keyRegex || null, shortKeyMin: KRI.shortKeyRegexMin(opts.keyRegex) || 0, rowScope, prompted: takePromptCapture(tab.id) };
       delete rk.reveal;
       const key = await retry(() => inPage(tab.id, readKey, rk), 15000);
       if (fromResponse) await inPage(tab.id, armNetHook, { nonce, disarm: true }).catch(() => {});
@@ -1890,7 +1894,7 @@ async function runRecipeV2(site, recipe, opts, onMint) {
       }
       if (i === mintAt) {
         tracePage(tr, "keys-page");
-        preMint = await inPage(tab.id, markPreMint, { prefix: read.prefix || "" }).catch(() => null); // as runRecipe
+        preMint = await inPage(tab.id, markPreMint, { prefix: read.prefix || "", keyRegex: opts.keyRegex || null, shortKeyMin: KRI.shortKeyRegexMin(opts.keyRegex) || 0 }).catch(() => null); // as runRecipe
         onMint();
       }
       if (op.kind === "act" && typeof op.value === "string" && op.value.includes("{code}")) {
@@ -1946,7 +1950,7 @@ async function runRecipeV2(site, recipe, opts, onMint) {
         if (!rv) throw new RunError("reveal-failed", `Couldn't click the reveal control in the new key's ${rowScope ? "row" : "dialog"}${lastRv && lastRv.why ? `: ${lastRv.why}` : ""}`, where);
         await sleep(600);
       }
-      const key = await retry(() => inPage(tab.id, readKey, { action: "readKey", prefix: op.prefix, selector: op.selector, from: fromResponse ? "response" : "dom", nonce, baseline: preMint || [], keyRegex: opts.keyRegex || null, rowScope, existing: op.existing === true, prompted: takePromptCapture(tab.id) }), 15000);
+      const key = await retry(() => inPage(tab.id, readKey, { action: "readKey", prefix: op.prefix, selector: op.selector, from: fromResponse ? "response" : "dom", nonce, baseline: preMint || [], keyRegex: opts.keyRegex || null, shortKeyMin: KRI.shortKeyRegexMin(opts.keyRegex) || 0, rowScope, existing: op.existing === true, prompted: takePromptCapture(tab.id) }), 15000);
       if (fromResponse) await inPage(tab.id, armNetHook, { nonce, disarm: true }).catch(() => {});
       if (!key) {
         throw await noKeyError(tab.id, where);
@@ -2416,7 +2420,7 @@ async function handleJob(job, opt = {}) {
         return { key, account, profile: await profileEmail(), newRows, sawBefore, rowDisplays, ...(listUrl ? { listUrl } : {}), signin, envVar: recipe && recipe.envVar };
       } catch (e) {
         // At or after the mint click a key may exist: offer "finish by hand" in the popup.
-        if (a.manual && a.manual.token && pastMint(recipe, errorInfo(e))) await saveManual(job.site || a.site, recipe, a.manual.token);
+        if (a.manual && a.manual.token && pastMint(recipe, errorInfo(e))) await saveManual(job.site || a.site, recipe, a.manual.token, undefined, a.keyRegex);
         throw e;
       }
     }
@@ -2630,7 +2634,7 @@ async function handleJob(job, opt = {}) {
       // The human pastes the key there; it goes popup -> background -> POST /manual with this job's single-use token,
       // never through the CLI or the agent. Nothing is read from any page.
       if (!opt.next || !a.manual || typeof a.manual.token !== "string" || !a.manual.token) throw new Error("manual needs a token from keystand");
-      await saveManual(job.site || a.site, a.recipe || null, a.manual.token, "add");
+      await saveManual(job.site || a.site, a.recipe || null, a.manual.token, "add", a.keyRegex);
       let opened = false;
       try { await chrome.action.openPopup(); opened = true; } catch (_) { /* no focused window: the badge says KEY */ }
       return { data: { opened } };
@@ -3251,7 +3255,7 @@ async function handleNextJob(job, trace = null) {
         // kept for readkey, so later drive clicks (a "Show key" button) can't swallow the new key into "already seen"
         const mint = job.cmd === "click" && a.mint ? a.mint : null;
         if (mint) {
-          const baseline = (await inPage(t.id, markPreMint, { prefix: String(mint.prefix || "") }).catch(() => null)) || [];
+          const baseline = (await inPage(t.id, markPreMint, { prefix: String(mint.prefix || ""), keyRegex: mint.keyRegex || null, shortKeyMin: KRI.shortKeyRegexMin(mint.keyRegex) || 0 }).catch(() => null)) || [];
           nextMints.set(a.session.site, { baseline, at: Date.now(), tabId: t.id });
           runState.pastMint++;
         } else if (job.cmd === "click") {
@@ -3368,7 +3372,7 @@ async function handleNextJob(job, trace = null) {
       if (st === "login") return { data: LOGIN_WAIT };
       const m = nextMints.get(a.session.site);
       if (!m || Date.now() - m.at > 30 * 60 * 1000) throw new RunError("no-mint", "readkey: no create click to compare with (click <ref> --mint first)");
-      const step = { action: "readKey", prefix: a.prefix || "", selector: null, baseline: m.baseline, pageBaseline: false, ...(a.keyRegex ? { keyRegex: a.keyRegex } : {}) };
+      const step = { action: "readKey", prefix: a.prefix || "", selector: null, baseline: m.baseline, pageBaseline: false, ...(a.keyRegex ? { keyRegex: a.keyRegex, shortKeyMin: KRI.shortKeyRegexMin(a.keyRegex) || 0 } : {}) };
       const shown = await ensureShown(t.id); // a key dialog that fades in needs the page drawn (docs/tabs.md §3)
       let key;
       try {
@@ -3506,7 +3510,7 @@ async function handleNextJob(job, trace = null) {
         // the "before" picture, right before the click (as `click --mint`): every key-like string on the page, the
         // dialogs already open and every element, so readKey takes only a key that appeared after this click and the
         // dialog the click opened (or the dialog it sits in: mints) is where it looks
-        const baseline = (await inPage(t.id, markPreMint, { prefix: String(a.prefix || "") }).catch(() => null)) || [];
+        const baseline = (await inPage(t.id, markPreMint, { prefix: String(a.prefix || ""), keyRegex: a.keyRegex || null, shortKeyMin: KRI.shortKeyRegexMin(a.keyRegex) || 0 }).catch(() => null)) || [];
         runState.pastMint++;
         try {
           const r = await inPage(t.id, doStep, { action: "click", selector: `[data-keystand-t="${mark}"]`, mints: true }).catch((e) => ({ ok: false, why: String(e && e.message || e) }));

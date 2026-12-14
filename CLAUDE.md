@@ -90,7 +90,7 @@ labels, perms, Cloudflare, `init`/`up`, `where`, `rotate`).
   recipes` puts it in `recipes/` (a clone; the test tiers and recipe-reading tasks do it first). Edit recipes inside
   `recipes/`, commit and push there, then `deno task recipes update` (lists sites added/removed/changed) and commit
   the lock. Never let recipes float: `recipes_lock_test` fails, naming the state, until `recipes/` is the locked commit.
-- **ENGINE** is 10 in `extension/background.js` and `src/core/resolve.ts`. Bump both when the engine learns a field
+- **ENGINE** is 11 in `extension/background.js` and `src/core/resolve.ts`. Bump both when the engine learns a field
   an older engine would get wrong, and add a row to `ENGINE_FEATURES` (`src/core/feed.ts`). The helper refuses jobs
   an extension is too old for.
 - **Feed trust:** pinned `TRUSTED_KEYS` (the `{"UNSET": ""}` placeholder disables the feed); anti-rollback on

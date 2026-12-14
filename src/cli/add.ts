@@ -21,7 +21,7 @@ import * as labels from "../core/labels.ts";
 import { ConfigError } from "../core/config.ts";
 import { human, result } from "../core/result.ts";
 import { resolveRecipe } from "../core/resolve.ts";
-import { closeFlow, flowFor } from "../helper/phase4.ts";
+import { closeFlow, flowFor, shortKeyRegexFor } from "../helper/phase4.ts";
 import { type Flow, Project, takenBy } from "../helper/flow.ts";
 import { Secret, StoreError } from "../helper/stores/base.ts";
 import { runCli, type RunFn } from "../helper/stores/runner.ts";
@@ -346,7 +346,11 @@ export async function cmdAdd(c: Ctx, pos: string[], f: Flags, deps: AddDeps = {}
     }
     const text = new TextDecoder().decode(raw);
     raw.fill(0);
-    const [key, why] = validateKey(text, prefix);
+    const [key, why] = validateKey(
+      text,
+      prefix,
+      await shortKeyRegexFor({ o: { home: c.home, repo: c.repo } }, site, recipe),
+    );
     if (!key) {
       return emit(
         c,

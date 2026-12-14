@@ -19,6 +19,8 @@ export const INJECTION_TARGET: [string, string, string[], string] = [
     "learnStepProblem",
     "scoreRecipe",
     "keyProblem",
+    "shortKeyRegexMin",
+    "shortKeyFits",
     "pickKey",
     "webmcpToolProblem",
     "briefTextHits",

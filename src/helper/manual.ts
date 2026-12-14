@@ -14,7 +14,7 @@ import { isStep } from "../core/recipe/names.ts";
 import { ConfigError } from "../core/config.ts";
 import { Flow, Project } from "./flow.ts";
 import { Secret, StoreError } from "./stores/base.ts";
-import { checkWith, closeFlow, flowFor, recipePrefixRaw } from "./phase4.ts";
+import { checkWith, closeFlow, flowFor, keyRegexFor, recipePrefixRaw } from "./phase4.ts";
 import { isCreatorRequest } from "./apimint/cloudflare.ts";
 import { recipePrefix, recipeValidUntil, validateKey } from "./sitekeys.ts";
 import type { Helper } from "./server.ts";
@@ -33,6 +33,8 @@ export interface Slot {
   fwd: Obj;
   label: string | null;
   recipe: any;
+  /** the site's key regex the job ran with (phase4 keyRegexFor): a strict one lets a short key through validateKey */
+  keyRegex?: string | null;
   rowId: string | null;
   perms: ReturnType<typeof Flow.newKeyPerms>;
   /** `keystand add --browser`: the site account the human named, and origin "manual" (a key the human brought) */
@@ -94,7 +96,7 @@ export async function manualRoute(h: Helper, b: Obj): Promise<Res> {
   const slot = manualSlot(h, token);
   if (!slot || slot.site !== site) return [410, { error: "This paste box has expired. Run `keystand get` again." }];
   const recipe = slot.recipe;
-  const [key, why] = validateKey(b.key, recipePrefix(recipe));
+  const [key, why] = validateKey(b.key, recipePrefix(recipe), slot.keyRegex ?? null);
   if (!key) return [400, { error: `That doesn't look right: ${why}.` }];
   if ((await checkWith(h, recipe, key, site)) === false) {
     return [400, { error: `${site} says this key doesn't work. Copy it again (or make a new one).` }];
@@ -171,6 +173,7 @@ export async function manualOpenRoute(h: Helper, b: Obj): Promise<Res> {
   const cwd = typeof b.cwd === "string" && b.cwd.startsWith("/") ? b.cwd : null;
   const wait = Number.isInteger(b.wait) && b.wait >= 1 && b.wait <= MANUAL_SECONDS ? b.wait : 600;
   const token = newToken();
+  const keyRegex = await keyRegexFor(h, site, recipe);
   saveSlot(h, token, {
     site,
     varName,
@@ -180,6 +183,7 @@ export async function manualOpenRoute(h: Helper, b: Obj): Promise<Res> {
     fwd,
     label,
     recipe,
+    keyRegex,
     rowId: null,
     perms: null,
     account,
@@ -189,6 +193,7 @@ export async function manualOpenRoute(h: Helper, b: Obj): Promise<Res> {
   const r = await h.dispatch("manual", {
     site,
     recipe,
+    keyRegex,
     manual: { token, url: recipe?.keysPage || recipe?.startUrl || null, prefix: recipePrefixRaw(recipe) },
   }, { profile: rt.target, site, seconds: 30 });
   if (r.error) {

@@ -17,12 +17,13 @@ const keyRegExp = (flags = "g") => new RegExp(KEY_SOURCE, flags);
 const maskKeys = (s) => String(s || "").replace(keyRegExp(), (k) => `[KEY-LIKE ${(k.match(/^[A-Za-z]+[_\-]/) || [""])[0]}… ${k.length} chars]`);
 
 // Does a pasted string look like this site's key? {ok} or {ok: false, why} (why never echoes the value).
-function validateKey(key, prefix) {
+// shortOk: the caller checked (KRI.shortKeyFits) that a strict site key regex vouches for this shorter-than-generic key.
+function validateKey(key, prefix, shortOk) {
   const k = typeof key === "string" ? key.trim() : "";
   if (!k) return { ok: false, why: "empty" };
   if (k.length > 1024 || /\s/.test(k)) return { ok: false, why: "not a single key (spaces or too long)" };
   if (prefix && !k.startsWith(prefix)) return { ok: false, why: `should start with ${prefix}` };
-  if (!new RegExp(`^(?:${KEY_SOURCE})$`).test(k)) return { ok: false, why: "doesn't look like an API key" };
+  if (!new RegExp(`^(?:${KEY_SOURCE})$`).test(k) && shortOk !== true) return { ok: false, why: "doesn't look like an API key" };
   return { ok: true, key: k };
 }
 
@@ -789,10 +790,28 @@ function readKey(step) {
   if (!scanRe.length && prefix) {
     try { scanRe.push(new RegExp(prefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "[A-Za-z0-9_\\-.]{23,}", "g")); } catch (_) {}
   }
+  // Engine 11, short keys: background sets step.shortKeyMin (KRI.shortKeyRegexMin) only when the job's keyRegex is
+  // strict (anchored, bounded, 16+ characters). Then a regex match under the generic shape counts only as a WHOLE token
+  // (no key character right before or after it: never a 20-character window of a longer string). Without it, nothing
+  // changes (and keyProblem refuses such a match after the run anyway).
+  const shortMin = Number.isInteger(step.shortKeyMin) && step.shortKeyMin >= 16 && step.shortKeyMin <= 1024 ? step.shortKeyMin : 0;
+  const GENERIC_FULL = new RegExp(`^(?:${KEY_RE.source})$`);
+  const TOK = /[A-Za-z0-9_~+/=-]/;
+  const wholeToken = (t, i, m) => {
+    const b = i > 0 ? t[i - 1] : "", a = t[i + m.length] || "", a2 = t[i + m.length + 1] || "";
+    return !(b && (TOK.test(b) || b === ".")) && !(a && (TOK.test(a) || (a === "." && TOK.test(a2))));
+  };
   const extract = (s) => {
     const t = String(s == null ? "" : s);
     const out = [];
-    for (const sr of scanRe) for (const m of t.match(sr) || []) out.push(m);
+    for (const sr of scanRe) {
+      if (!shortMin) { for (const m of t.match(sr) || []) out.push(m); continue; }
+      for (const mm of t.matchAll(sr)) {
+        const m = mm[0];
+        if (!m) continue;
+        if (GENERIC_FULL.test(m) || (m.length >= shortMin && wholeToken(t, mm.index, m))) out.push(m);
+      }
+    }
     for (const m of t.match(KEY_RE) || []) {
       out.push(m);
       const i = prefix ? m.indexOf(prefix) : -1; // "Secret keysk-lf-..." (a label run into the key)
@@ -843,7 +862,7 @@ function readKey(step) {
     const out = [];
     const add = (s) => {
       s = String(s == null ? "" : s);
-      if (s.length < 20) return;
+      if (s.length < (shortMin ? Math.min(20, shortMin) : 20)) return;
       for (const m of extract(s)) out.push(m);
     };
     for (const el of deepAll(root)) {
@@ -1014,6 +1033,12 @@ function markPreMint(a) {
   // Prefix-anchored scan alongside KEY_RE: a token with no digit anywhere (HF fine-grained) is
   // invisible to KEY_RE's digit lookahead, and a baseline that misses it can't mark it "seen".
   const PFX_SCAN = prefix ? new RegExp(prefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "[A-Za-z0-9_\\-.]{23,}", "g") : null;
+  // Engine 11, short keys (a.shortKeyMin from KRI.shortKeyRegexMin of the job's keyRegex): every match of that regex is
+  // in the picture too (a 20-character key already on the page is not new), windows of longer strings included.
+  let SHORT_SCAN = null;
+  if (a && Number.isInteger(a.shortKeyMin) && a.shortKeyMin >= 16 && typeof a.keyRegex === "string" && a.keyRegex) {
+    try { SHORT_SCAN = new RegExp(a.keyRegex, "g"); } catch (_) { SHORT_SCAN = null; }
+  }
   const add = (s) => {
     const t = String(s == null ? "" : s);
     for (const m of t.match(KEY_RE) || []) {
@@ -1022,6 +1047,7 @@ function markPreMint(a) {
       if (i > 0) all.push(m.slice(i));
     }
     if (PFX_SCAN) for (const m of t.match(PFX_SCAN) || []) all.push(m);
+    if (SHORT_SCAN) for (const m of t.match(SHORT_SCAN) || []) if (m) all.push(m);
   };
   add(document.body.innerText);
   const credential = (el) => { // a sign-in password field: never read (as readKey)

@@ -20,7 +20,7 @@ import { type Catalog, compileCatalog, loadPatternFiles } from "../core/catalog.
 import * as masks from "../core/masks.ts";
 import { normalize as normalizeSites } from "../core/siteprofiles.ts";
 import { LedgerDb } from "../core/db.ts";
-import { closeFlow, flowFor } from "../helper/phase4.ts";
+import { closeFlow, flowFor, shortKeyRegexFor } from "../helper/phase4.ts";
 import { clampHint, type Flow, keyHint, Project, projectRoot } from "../helper/flow.ts";
 import { now, Secret, StoreError } from "../helper/stores/base.ts";
 import { tryFingerprint } from "../helper/fingerprint.ts";
@@ -572,11 +572,13 @@ export async function cmdLink(c: Ctx, pos: string[], f: Flags): Promise<number> 
       return out("error", { entry: e, error: (x as Error).message, reason: "unreadable" });
     }
     const [recipe] = await resolveRecipe(e.site, { ...c.places, warn: () => {} });
-    const [k, why] = validateKey(value, recipePrefix(recipe));
+    const shortRx = await shortKeyRegexFor({ o: { home: c.home, repo: c.repo } }, e.site, recipe);
+    const [k, why] = validateKey(value, recipePrefix(recipe), shortRx);
     if (!k) return out("error", { entry: e, error: `that isn't a ${e.site} key (${why})`, reason: "not_a_key" });
     const why2 = checkManualKey(value, {
       brief: await loadBrief(c, e.site).catch(() => null),
       prefix: recipePrefix(recipe),
+      ...(shortRx ? { regex: shortRx } : {}),
     });
     if (why2) return out("error", { entry: e, error: `that isn't a ${e.site} key (${why2})`, reason: "not_a_key" });
     const sha = await new Secret(value).sha256();
@@ -928,11 +930,13 @@ export async function cmdReplace(c: Ctx, pos: string[], f: Flags): Promise<numbe
       return emitR("error", { entry: old, error: (x as Error).message, reason: "unreadable" });
     }
     const [recipe] = await resolveRecipe(old.site, { ...c.places, warn: () => {} });
-    const [k, why] = validateKey(value, recipePrefix(recipe));
+    const shortRx = await shortKeyRegexFor({ o: { home: c.home, repo: c.repo } }, old.site, recipe);
+    const [k, why] = validateKey(value, recipePrefix(recipe), shortRx);
     if (!k) return emitR("error", { entry: old, error: `that isn't a ${old.site} key (${why})`, reason: "not_a_key" });
     const why2 = checkManualKey(value, {
       brief: await loadBrief(c, old.site).catch(() => null),
       prefix: recipePrefix(recipe),
+      ...(shortRx ? { regex: shortRx } : {}),
     });
     if (why2) {
       return emitR("error", { entry: old, error: `that isn't a ${old.site} key (${why2})`, reason: "not_a_key" });

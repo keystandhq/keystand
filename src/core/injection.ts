@@ -1116,12 +1116,146 @@ export interface KeyOpts {
 
 const KEY_FULL = new RegExp(`^(?:${KEY_SOURCE})$`);
 
+// ---- short keys (MapTiler: 20 base62 characters, under the generic 24+ shape)
+/** The characters a short key may consist of: one token, no whitespace, no other punctuation. */
+export const SHORT_KEY_TOKEN = /^[A-Za-z0-9_.~+/=-]{1,1024}$/;
+/** The shortest key a site's own regex may vouch for (below this the generic rule alone decides). */
+export const SHORT_KEY_MIN = 16;
+const TOKEN_CH = /^[A-Za-z0-9_.~+/=-]$/;
+
+/** The regex without one optional ^ at the start and $ at the end (it is always applied as `^(?:core)$`). */
+function regexCore(regex: string): string {
+  let src = regex;
+  if (src.startsWith("^")) src = src.slice(1);
+  if (src.endsWith("$") && !src.endsWith("\\$")) src = src.slice(0, -1);
+  return src;
+}
+
+/**
+ * The minimum length of the keys a site's key regex describes, when that regex is strict enough to vouch for a key
+ * shorter than the generic 24+ shape; else null. Strict means: it parses in a small grammar (literals and escapes of
+ * token characters, \d, \w, non-negated character classes of token characters, (?:…) / (…) groups, `|`, and the
+ * bounded quantifiers {n}, {n,m} and ?; an optional ^ and $ around the whole), every alternative has a bounded length
+ * of at least SHORT_KEY_MIN and at most 1024, and it compiles. `.`, `*`, `+`, `{n,}`, \s, \W, negated classes,
+ * lookarounds and backreferences make it permissive (it could accept page text), so null. The regex is always used
+ * fully anchored (`^(?:regex)$`). Pure; bundled into the extension (KRI.shortKeyRegexMin).
+ */
+export function shortKeyRegexMin(regex: unknown): number | null {
+  return strictKeyRegexBounds(regex)?.[0] ?? null;
+}
+
+/** [min, max] length of the keys a strict key regex describes (shortKeyRegexMin's rules), else null. */
+export function strictKeyRegexBounds(regex: unknown): [number, number] | null {
+  if (!isStr(regex) || !regex || regex.length > 300) return null;
+  const src = regexCore(regex);
+  let i = 0;
+  const fail = (): never => {
+    throw new Error("permissive");
+  };
+  const num = (): number => {
+    const m = src.slice(i).match(/^\d{1,4}/);
+    if (!m) return fail();
+    i += m[0].length;
+    return parseInt(m[0], 10);
+  };
+  // a character class body: ranges inside a-z, A-Z or 0-9, token characters, \d \w and escaped token characters
+  const cls = (): void => {
+    if (src[i] === "^") fail();
+    let n = 0;
+    while (i < src.length && src[i] !== "]") {
+      let c = src[i++];
+      if (c === "\\") {
+        const e = src[i++];
+        if (e === "d" || e === "w") {
+          n++;
+          continue;
+        }
+        if (!e || !TOKEN_CH.test(e) || /[A-Za-z0-9]/.test(e)) fail();
+        c = e;
+      } else if (!TOKEN_CH.test(c)) fail();
+      if (src[i] === "-" && src[i + 1] !== undefined && src[i + 1] !== "]") {
+        const d = src[i + 1];
+        i += 2;
+        const same = [/[a-z]/, /[A-Z]/, /[0-9]/].some((g) => g.test(c) && g.test(d));
+        if (!same || d < c) fail();
+      }
+      n++;
+    }
+    if (src[i] !== "]" || n === 0) fail();
+    i++;
+  };
+  const alt = (depth: number): [number, number] => {
+    if (depth > 4) fail();
+    let lo = Infinity, hi = 0;
+    for (;;) {
+      let sLo = 0, sHi = 0;
+      while (i < src.length && src[i] !== "|" && src[i] !== ")") {
+        let aLo = 1, aHi = 1;
+        const c = src[i++];
+        if (c === "(") {
+          if (src.startsWith("?:", i)) i += 2;
+          else if (src[i] === "?") fail(); // lookarounds, named groups
+          [aLo, aHi] = alt(depth + 1);
+          if (src[i++] !== ")") fail();
+        } else if (c === "[") cls();
+        else if (c === "\\") {
+          const e = src[i++];
+          if (!(e === "d" || e === "w" || (e && TOKEN_CH.test(e) && !/[A-Za-z0-9]/.test(e)))) fail();
+        } else if (!TOKEN_CH.test(c) || c === "." || c === "+") fail();
+        // one bounded quantifier at most
+        if (src[i] === "{") {
+          i++;
+          const n = num();
+          let m = n;
+          if (src[i] === ",") {
+            i++;
+            m = num(); // {n,} (unbounded) fails here
+          }
+          if (src[i++] !== "}" || m < n) fail();
+          aLo *= n;
+          aHi *= m;
+        } else if (src[i] === "?") {
+          i++;
+          aLo = 0;
+        }
+        if (src[i] === "*" || src[i] === "+" || src[i] === "?" || src[i] === "{") fail();
+        sLo += aLo;
+        sHi += aHi;
+      }
+      lo = Math.min(lo, sLo);
+      hi = Math.max(hi, sHi);
+      if (src[i] !== "|") return [lo, hi];
+      i++;
+    }
+  };
+  try {
+    const [lo, hi] = alt(0);
+    if (i !== src.length) return null;
+    if (!(lo >= SHORT_KEY_MIN && hi <= 1024)) return null;
+    new RegExp(`^(?:${src})$`);
+    return [lo, hi];
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A candidate under the generic key shape that a site's strict key regex vouches for (shortKeyRegexMin): one token of
+ * [A-Za-z0-9_.~+/=-], at most 1024 characters, matching the regex in full, and not a plain word (a digit, or upper-
+ * and lower-case letters past the first character: "Internationalization" fits [A-Za-z]{20} but is no key).
+ */
+export function shortKeyFits(k: string, regex: unknown): boolean {
+  if (shortKeyRegexMin(regex) === null || !SHORT_KEY_TOKEN.test(k)) return false;
+  if (!new RegExp(`^(?:${regexCore(regex as string)})$`).test(k)) return false;
+  return /\d/.test(k) || (/[a-z]/.test(k) && /[A-Z]/.test(k.slice(1)));
+}
+
 /** Why a candidate is not the new key, or null. Never echoes the candidate. */
 export function keyProblem(candidate: unknown, o: KeyOpts = {}): string | null {
   const k = isStr(candidate) ? candidate.trim() : "";
   if (!k) return "empty";
   if (k.length > (o.maxLength ?? 1024) || /\s/.test(k)) return "not a single key";
-  if (!KEY_FULL.test(k)) {
+  if (!KEY_FULL.test(k) && !shortKeyFits(k, o.regex)) {
     // An `id:secret` key (fal): exactly two key-shaped halves joined by one colon, and only when the brief's key format
     // describes such a pair (its regex has a colon, compiles, and matches the WHOLE candidate). Page text in general
     // ("note: something", a URL, "a:b:c") never passes: each half alone must already look like a key.

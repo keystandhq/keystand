@@ -25,7 +25,8 @@ import { maskFits, matchRows, siteId, squash } from "../core/rows.ts";
 import { CONFIRM_TYPE_RE, renderRowText } from "../core/recipe/lint_v1.ts";
 import { human, result } from "../core/result.ts";
 import { Flow, MintFailed, Project } from "./flow.ts";
-import { agentText } from "../core/injection.ts";
+import { agentText, shortKeyRegexMin, strictKeyRegexBounds } from "../core/injection.ts";
+import { SHORT_KEY_ENGINE } from "../core/recipe/features.ts";
 import { Secret, StoreError } from "./stores/base.ts";
 import { checkHostBaked, checkJobRecipe, checkKey } from "./check.ts";
 import {
@@ -145,8 +146,10 @@ function failureHints(site: string, errorInfo: Obj | null): string[] {
 /** key_regex_for in keystand-py: the full-match key regex from the pattern catalog (the checkout's
  * patterns/<site>.json: secret key types at "docs" confidence or better, consistent with the recipe's prefix), so
  * readKey only takes a string shaped like this site's key. Else the site brief's keyFormat regex (keystand's
- * own source); null when neither knows. */
-export async function keyRegexFor(h: Helper, site: string, recipe: any): Promise<string | null> {
+ * own source); null when neither knows. A strict one (injection.ts shortKeyRegexMin) also lets a key under the generic
+ * 24+ shape through (MapTiler's 20 characters): such a job needs SHORT_KEY_ENGINE (jobNeed). `h`: the helper, or the
+ * CLI's { o: { home, repo } }. */
+export async function keyRegexFor(h: KeyRegexSrc, site: string, recipe: any): Promise<string | null> {
   if (h.o.repo && pyMatch(SITE_RE, site)) {
     let d: any = null;
     try {
@@ -191,12 +194,33 @@ export function recipePrefixRaw(recipe: any): string | null {
   return "";
 }
 
-async function briefKeyRegex(h: Helper, site: string): Promise<string | null> {
+async function briefKeyRegex(h: KeyRegexSrc, site: string): Promise<string | null> {
   return keyRegexOf(await briefOf(h, site));
 }
 
+/** Where keyRegexFor looks: the data dir (briefs) and the checkout (patterns, briefs). */
+export type KeyRegexSrc = { o: { home: string; repo: string | null } };
+
+/** The engine a job needs: the recipe's (jobMinEngine), and SHORT_KEY_ENGINE when its strict key regex describes only
+ * keys under the generic 24+ shape (MapTiler: an older engine refuses every such key after the run, wasting it). A
+ * regex that also allows longer keys (Fireworks' fw_ + 20-40) keeps the recipe's engine: an older engine reads its
+ * usual keys fine and refuses only a short one, safely. */
+export function jobNeed(recipe: any, keyRegex: string | null): number {
+  const need = jobMinEngine(recipe);
+  const b = strictKeyRegexBounds(keyRegex);
+  return b !== null && b[1] < 24 ? Math.max(need, SHORT_KEY_ENGINE) : need;
+}
+
+/** keyRegexFor, only when it vouches for keys under the generic 24+ shape (strict, minimum under 24), else null: what
+ * the CLI's paste paths (add, link/replace) hand validateKey and checkManualKey, so nothing changes for other sites. */
+export async function shortKeyRegexFor(h: KeyRegexSrc, site: string, recipe: any): Promise<string | null> {
+  const rx = await keyRegexFor(h, site, recipe).catch(() => null);
+  const m = shortKeyRegexMin(rx);
+  return m !== null && m < 24 ? rx : null;
+}
+
 /** The site's brief (~/.keystand/briefs first, then the checkout's briefs/), or null. */
-async function briefOf(h: Helper, site: string): Promise<Obj | null> {
+async function briefOf(h: KeyRegexSrc, site: string): Promise<Obj | null> {
   if (!pyMatch(SITE_RE, site)) return null;
   for (const dir of [join(h.o.home, "briefs"), ...(h.o.repo ? [join(h.o.repo, "briefs")] : [])]) {
     try {
@@ -292,10 +316,10 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }): Promise<Res> {
       return [400, { error: "bad key id (4-12 hex characters)" }];
     }
     if (pickLabel !== null) label = pickLabel;
-    const need = jobMinEngine(recipe);
+    const keyRegex = await keyRegexFor(h, site, recipe);
+    const need = jobNeed(recipe, keyRegex);
     const eerr = h.engineError(target, need);
     if (eerr) return [409, { error: eerr }];
-    const keyRegex = await keyRegexFor(h, site, recipe);
     const seen: Obj = {};
     // finish by hand: a single-use token the extension keeps with its paste box; the slot below is what POST /manual
     // delivers into (only created when the run failed at or after the mint click)
@@ -399,6 +423,7 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }): Promise<Res> {
             fwd,
             label: lbl,
             recipe,
+            keyRegex,
             rowId: null,
             perms: Flow.newKeyPerms(
               recipe,
@@ -938,7 +963,7 @@ export async function checkValueRoute(h: Helper, b: Obj): Promise<Res> {
   const site = String(b.site ?? "");
   if (!pyMatch(SITE_RE, site)) return [400, { error: "bad site name" }];
   const [recipe] = await resolveRecipe(site, { ...h.o.places, warn: () => {} });
-  const [k, why] = validateKey(b.key, "");
+  const [k, why] = validateKey(b.key, "", await keyRegexFor(h, site, recipe));
   if (!k) return [400, { error: `not a key: ${why}` }];
   return [200, { valid: await checkWith(h, recipe, k, site) }];
 }
@@ -1085,16 +1110,17 @@ export async function learnTestFull(
 ): Promise<Obj> {
   const label = `keystand-learntest-${new Date().toISOString().slice(0, 10).replaceAll("-", "")}`;
   const out: Obj = { schema: "keystand.learntest/2", site, label, create: null, check: null, revoke: null };
+  const keyRegex = await keyRegexFor(h, site, recipe);
   h.inflightMint++;
   let r: Obj;
   try {
     r = await h.dispatch(
       "get",
-      { site, recipe, recipeMeta: meta, label, keyRegex: await keyRegexFor(h, site, recipe) },
+      { site, recipe, recipeMeta: meta, label, keyRegex },
       {
         profile,
         site,
-        minEngine: jobMinEngine(recipe),
+        minEngine: jobNeed(recipe, keyRegex),
         seconds: 360,
       },
     );
@@ -1108,7 +1134,7 @@ export async function learnTestFull(
   }
   let key: string | null = r.key;
   r.key = null;
-  const [k, why] = validateKey(key, recipePrefix(recipe));
+  const [k, why] = validateKey(key, recipePrefix(recipe), keyRegex);
   out.create = { status: k ? "ok" : "error", keyLength: key.length, prefixOk: !!k, ...(why ? { why } : {}) };
   out.check = { valid: k ? await checkWith(h, recipe, key, site) : null };
   const news = (Array.isArray(r.newRows) ? r.newRows : []).filter((x: any) => x && typeof x === "object");

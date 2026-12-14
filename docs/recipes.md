@@ -78,6 +78,23 @@ the signed feed and the bundled snapshot.
     not create, regenerate, roll or reset (`Generate new API key` would replace the user's key). The step stays
     `mints: true`, so a failure after it is finish-by-hand, never retried. No new row is pinned, so the ledger row
     stays low confidence and an engine revoke is refused; such recipes have no `revoke` block.
+  - Short keys (engine 11; MapTiler's 20 base62 characters): "key-shaped" means the generic shape (24+ key
+    characters with a letter and a digit) everywhere: the in-page scan, `keyProblem`, `validateKey` and the paste
+    box. A key under it counts only when the job's key regex (`patterns/<site>.json`, else the brief's
+    `keyFormat.regex`; no recipe field) is strict, as `shortKeyRegexMin` (`src/core/injection.ts`, bundled as KRI)
+    decides: it parses in a small grammar (token-character literals and escapes, `\d`, `\w`, non-negated classes of
+    token characters, groups, `|`, and only the bounded quantifiers `{n}`, `{n,m}`, `?`; an optional `^`/`$` around
+    the whole) with every alternative between 16 and 1024 characters long. `.`, `*`, `+`, `{n,}`, `\s`, `\W`, negated
+    classes and lookarounds make it permissive, and then nothing changes. The candidate must then be one token of
+    `[A-Za-z0-9_.~+/=-]` (≤ 1024), match the regex anchored (`^(?:regex)$`) in full, and not be a plain word (it has a
+    digit, or upper- and lower-case letters past its first character). In the page the regex scan keeps only whole
+    tokens (never a 20-character window of a longer string). Everything else still applies: prefix, the before-mint
+    baseline (except `existing`), the one-element selector and the exactly-one-candidate rule. The helper gates a job on
+    engine 11 when its strict regex describes only keys under 24 characters (`jobNeed`, `SHORT_KEY_ENGINE` in
+    `src/core/recipe/features.ts`): an engine-10 extension would refuse every such key after the run. A regex that
+    also allows long keys (Fireworks' `fw_` + 20-40) keeps the recipe's engine. The in-page "before" picture
+    (`markPreMint`) scans the strict regex too, so a short key already on the page is never taken as new. The regex reaches the job only when the helper sees `patterns/` (a checkout) or a
+    brief with the regex.
   - readKey only takes a key that appeared after the mint (background keeps a "before" list from just before the mint click, so a reload can't lose it), with the recipe's prefix (required when the recipe has one; a prefixless `prefix: null` recipe takes a key only from the mint dialog or new row with exactly one candidate) and, for `get`, the pattern catalog's regex (`patterns/<site>.json`, secret types at docs confidence). A mint click that changes nothing (same URL, nodes, text, dialogs, request count) stops with `mint-no-effect`.
   - The row pinned at creation (`siteRecord` diff-at-creation, certain; 2026-12-08): before the mint the run keeps,
     per page (origin + path), the latest key list it saw there, never rows inside an open dialog; at the mint step it
@@ -116,7 +133,8 @@ Helper-started jobs (`get`, `canary`, `revoke`) carry the resolved recipe and `r
 
 ## ENGINE
 
-- An integer in `extension/background.js` and `ENGINE` in `src/core/resolve.ts`: both at **10** (the helper serves engine-10 recipes; job payloads: `tests/deno/engine7_jobs_test.ts`). 10:
+- An integer in `extension/background.js` and `ENGINE` in `src/core/resolve.ts`: both at **11** (the helper serves engine-11 recipes; job payloads: `tests/deno/engine7_jobs_test.ts`). 11: short
+  keys under a strict job `keyRegex` (a job gate, not a recipe field: `jobNeed`; see "Short keys" above). 10:
   `click.capturePrompt` and `readKey.existing` (`tests/deno/engine10_test.ts`; an engine-9 extension would cancel the
   prompt and stop, or hide the existing key behind the baseline). 9: `readKey.reveal` (dialog or row-scoped; an engine-8 extension silently drops it). 8: `permsAllowed` and the `checkPerms` step (the get job carries `perms`). 7: `revoke.confirmType` and revokes scoped to what the row button opened (`revokeStep`). 5: the `probe` job. 6: recipe format v2 replayed natively (`extension/replay.js`), snapshot refs, and the paired keystand helper on 8798 (see [repo-layout.md](repo-layout.md)). 2: domain guard, `revoke.menuItem`/`confirmButton`, `check.method`/`body`. 3: `readKey.from: "response"`, label lists/`textRe`, `pick`, `expect`, `select`, `{date+N}`. 4: `revoke.rowButtonSelector`, `revoke.rowText`, and revoke jobs that find the row by masked display or rowText (no site key ID). `loginCookie`, `reauthPatterns` and `expiry` are ignored by older engines without harm, so they aren't gated. Bump both when the engine learns a new action or field that an older engine would get wrong, and add a row to `ENGINE_FEATURES` in `src/core/feed.ts`.
 - The bundler stamps each recipe's `minEngine`. The extension sends `X-Keystand-Engine` on `/next`; the helper refuses (409, "update the Keystand extension") jobs needing a newer engine, and `JobBox` filters by engine on top of the profile routing.

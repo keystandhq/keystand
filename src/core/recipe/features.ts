@@ -29,6 +29,9 @@ export interface FeatureRow {
   test: (r: Obj) => boolean;
 }
 
+/** The engine that reads a key shorter than the generic shape when the job's keyRegex is strict (see the last row). */
+export const SHORT_KEY_ENGINE = 11;
+
 /** ENGINE_FEATURES in keystand-py: which engine a v1 recipe needs. Behavior-identical to the old feed.ts table. */
 export const ENGINE_FEATURES: FeatureRow[] = [
   {
@@ -165,6 +168,16 @@ export const ENGINE_FEATURES: FeatureRow[] = [
     name: "readKey.existing",
     paths: ["steps[].readKey.existing", "steps[].existing"],
     test: (r) => steps(r).some((s) => "existing" in s || (isObj(s.parameters) && "existing" in s.parameters)),
+  },
+  {
+    // Engine 11: a key shorter than the generic 24+ shape (MapTiler: 20 base62) is read and accepted when the job's
+    // keyRegex (the site's patterns/<site>.json regex, or its brief's) is strict: anchored, bounded, 16+ characters
+    // (injection.ts shortKeyRegexMin). Engine 10 refuses such a key after the run ("not key-shaped"). Not a recipe
+    // field: the helper gates the JOB on it (phase4 jobNeed), so this row never matches a recipe on its own.
+    engine: SHORT_KEY_ENGINE,
+    name: "short keys (strict keyRegex)",
+    paths: [],
+    test: () => false,
   },
 ];
 

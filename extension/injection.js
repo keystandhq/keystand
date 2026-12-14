@@ -1163,11 +1163,129 @@ var KRI = (() => {
     };
   }
   var KEY_FULL = new RegExp(`^(?:${KEY_SOURCE})$`);
+  var SHORT_KEY_TOKEN = /^[A-Za-z0-9_.~+/=-]{1,1024}$/;
+  var SHORT_KEY_MIN = 16;
+  var TOKEN_CH = /^[A-Za-z0-9_.~+/=-]$/;
+  function regexCore(regex) {
+    let src = regex;
+    if (src.startsWith("^")) src = src.slice(1);
+    if (src.endsWith("$") && !src.endsWith("\\$")) src = src.slice(0, -1);
+    return src;
+  }
+  function shortKeyRegexMin(regex) {
+    return strictKeyRegexBounds(regex)?.[0] ?? null;
+  }
+  function strictKeyRegexBounds(regex) {
+    if (!isStr(regex) || !regex || regex.length > 300) return null;
+    const src = regexCore(regex);
+    let i = 0;
+    const fail = () => {
+      throw new Error("permissive");
+    };
+    const num = () => {
+      const m = src.slice(i).match(/^\d{1,4}/);
+      if (!m) return fail();
+      i += m[0].length;
+      return parseInt(m[0], 10);
+    };
+    const cls = () => {
+      if (src[i] === "^") fail();
+      let n = 0;
+      while (i < src.length && src[i] !== "]") {
+        let c = src[i++];
+        if (c === "\\") {
+          const e = src[i++];
+          if (e === "d" || e === "w") {
+            n++;
+            continue;
+          }
+          if (!e || !TOKEN_CH.test(e) || /[A-Za-z0-9]/.test(e)) fail();
+          c = e;
+        } else if (!TOKEN_CH.test(c)) fail();
+        if (src[i] === "-" && src[i + 1] !== void 0 && src[i + 1] !== "]") {
+          const d = src[i + 1];
+          i += 2;
+          const same = [
+            /[a-z]/,
+            /[A-Z]/,
+            /[0-9]/
+          ].some((g) => g.test(c) && g.test(d));
+          if (!same || d < c) fail();
+        }
+        n++;
+      }
+      if (src[i] !== "]" || n === 0) fail();
+      i++;
+    };
+    const alt = (depth) => {
+      if (depth > 4) fail();
+      let lo = Infinity, hi = 0;
+      for (; ; ) {
+        let sLo = 0, sHi = 0;
+        while (i < src.length && src[i] !== "|" && src[i] !== ")") {
+          let aLo = 1, aHi = 1;
+          const c = src[i++];
+          if (c === "(") {
+            if (src.startsWith("?:", i)) i += 2;
+            else if (src[i] === "?") fail();
+            [aLo, aHi] = alt(depth + 1);
+            if (src[i++] !== ")") fail();
+          } else if (c === "[") cls();
+          else if (c === "\\") {
+            const e = src[i++];
+            if (!(e === "d" || e === "w" || e && TOKEN_CH.test(e) && !/[A-Za-z0-9]/.test(e))) fail();
+          } else if (!TOKEN_CH.test(c) || c === "." || c === "+") fail();
+          if (src[i] === "{") {
+            i++;
+            const n = num();
+            let m = n;
+            if (src[i] === ",") {
+              i++;
+              m = num();
+            }
+            if (src[i++] !== "}" || m < n) fail();
+            aLo *= n;
+            aHi *= m;
+          } else if (src[i] === "?") {
+            i++;
+            aLo = 0;
+          }
+          if (src[i] === "*" || src[i] === "+" || src[i] === "?" || src[i] === "{") fail();
+          sLo += aLo;
+          sHi += aHi;
+        }
+        lo = Math.min(lo, sLo);
+        hi = Math.max(hi, sHi);
+        if (src[i] !== "|") return [
+          lo,
+          hi
+        ];
+        i++;
+      }
+    };
+    try {
+      const [lo, hi] = alt(0);
+      if (i !== src.length) return null;
+      if (!(lo >= SHORT_KEY_MIN && hi <= 1024)) return null;
+      new RegExp(`^(?:${src})$`);
+      return [
+        lo,
+        hi
+      ];
+    } catch {
+      return null;
+    }
+  }
+  function shortKeyFits(k, regex) {
+    if (shortKeyRegexMin(regex) === null || !SHORT_KEY_TOKEN.test(k)) return false;
+    if (!new RegExp(`^(?:${regexCore(regex)})$`).test(k)) return false;
+    return /\d/.test(k) || /[a-z]/.test(k) && /[A-Z]/.test(k.slice(1));
+  }
   function keyProblem(candidate, o = {}) {
     const k = isStr(candidate) ? candidate.trim() : "";
     if (!k) return "empty";
     if (k.length > (o.maxLength ?? 1024) || /\s/.test(k)) return "not a single key";
-    if (!KEY_FULL.test(k)) {
+    if (!KEY_FULL.test(k) && !shortKeyFits(k, o.regex)) {
       const halves = k.split(":");
       if (!(halves.length === 2 && halves.every((h) => KEY_FULL.test(h)))) return "not key-shaped";
       let pair = null;
@@ -1516,7 +1634,7 @@ var KRI = (() => {
       truncated
     };
   }
-  return { UNTRUSTED_NOTICE, stripInvisible, canon, instructionHits, classifyText, envelope, sanitizeSnapshot, learnStepProblem, scoreRecipe, keyProblem, pickKey, webmcpToolProblem, briefTextHits, hiddenTextProbe };
+  return { UNTRUSTED_NOTICE, stripInvisible, canon, instructionHits, classifyText, envelope, sanitizeSnapshot, learnStepProblem, scoreRecipe, keyProblem, shortKeyRegexMin, shortKeyFits, pickKey, webmcpToolProblem, briefTextHits, hiddenTextProbe };
 })();
 
 if (typeof module !== "undefined") {

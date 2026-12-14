@@ -4,6 +4,7 @@
 // who-am-I check, and the rotate start gate (§3.1). Pure except whoami (one fetch, to the recipe's own domains).
 // deno-lint-ignore-file no-explicit-any
 import { KEY_RE, pyFull } from "../core/patterns.ts";
+import { shortKeyFits } from "../core/injection.ts";
 import { maskFits, siteId, squash, structuralId } from "../core/rows.ts";
 import { CONFIRM_TYPE_RE, isObj, renderRowText } from "../core/recipe/lint_v1.ts";
 import { minEngineFor, stripFreeText } from "../core/feed.ts";
@@ -25,13 +26,19 @@ export function recipePrefix(recipe: any): string {
   return "";
 }
 
-/** [key, null] when a pasted/minted string looks like this site's key, else [null, reason] (never the value). */
-export function validateKey(key: unknown, prefix = ""): [string | null, string | null] {
+/** [key, null] when a pasted/minted string looks like this site's key, else [null, reason] (never the value).
+ * `keyRegex`: the site's own key regex (phase4 keyRegexFor); a strict one (injection.ts shortKeyRegexMin) lets a key
+ * under the generic 24+ shape through when it matches that regex in full (MapTiler's 20 characters). */
+export function validateKey(
+  key: unknown,
+  prefix = "",
+  keyRegex: string | null = null,
+): [string | null, string | null] {
   const k = typeof key === "string" ? key.trim() : "";
   if (!k) return [null, "empty"];
   if (k.length > 1024 || /\s/.test(k)) return [null, "not a single key (spaces or too long)"];
   if (prefix && !k.startsWith(prefix)) return [null, `should start with ${prefix}`];
-  if (!pyFull(KEY_RE, k)) return [null, "doesn't look like an API key"];
+  if (!pyFull(KEY_RE, k) && !shortKeyFits(k, keyRegex)) return [null, "doesn't look like an API key"];
   return [k, null];
 }
 

@@ -446,3 +446,76 @@ Deno.test({
     }
   },
 });
+
+// Short keys (engine 11): a prefixless site whose brief gives a strict 20-character regex. The get job carries that
+// regex and needs engine 11; the finish-by-hand slot keeps it, so the paste takes a 20-character key (and nothing a
+// permissive regex or the generic shape would refuse).
+const SHORT_KEY = "fAke0".repeat(4);
+const V1_SHORT: Obj = {
+  ...V1,
+  steps: [V1.steps[0], V1.steps[1], V1.steps[2], { action: "readKey", prefix: null }],
+};
+delete V1_SHORT.check;
+delete V1_SHORT.revoke;
+const SHORT_BRIEF = { site: "mockdash", keyFormat: { value: { regex: "^[A-Za-z0-9]{20}$" } } };
+const shortSetup = async (regex: string, engine: number) => {
+  const t = await setup(3, null, null, { recipe: structuredClone(V1_SHORT), engine });
+  await Deno.mkdir(`${t.kr}/briefs`, { recursive: true });
+  await Deno.writeTextFile(
+    `${t.kr}/briefs/mockdash.json`,
+    JSON.stringify({ ...SHORT_BRIEF, keyFormat: { value: { regex } } }),
+  );
+  return t;
+};
+
+Deno.test({
+  name: "engine 11: a short key's strict regex rides in the get job (engine 11) and the paste box takes the key",
+  sanitizeResources: false,
+  sanitizeOps: false,
+  fn: async () => {
+    const t = await shortSetup(SHORT_BRIEF.keyFormat.value.regex, 11);
+    try {
+      const g = await t.get();
+      assertEquals(g.body.result.action, "manual", g.text);
+      assertEquals(t.jobs[0].args.keyRegex, SHORT_BRIEF.keyFormat.value.regex);
+      const tok = t.jobs[0].args.manual.token as string;
+      for (const bad of [SHORT_KEY + " x", "Internationalization", SHORT_KEY.slice(1), SHORT_KEY + "Z"]) {
+        const r = await t.manual({ site: "mockdash", token: tok, key: bad });
+        assertEquals(r.status, 400, r.text);
+        assert(r.body.error.startsWith("That doesn't look right"), r.text);
+      }
+      const ok = await t.manual({ site: "mockdash", token: tok, key: SHORT_KEY });
+      assertEquals(ok.status, 200, ok.text);
+      assert(!ok.text.includes(SHORT_KEY), "the response never holds the key");
+      assert((await Deno.readTextFile(`${t.proj}/.env`)).includes(`MOCKDASH_API_KEY=${SHORT_KEY}`));
+      assert(!(await Deno.readTextFile(`${t.kr}/ledger.json`)).includes(SHORT_KEY), "ledger holds the key");
+    } finally {
+      await t.close();
+    }
+  },
+});
+
+Deno.test({
+  name: "engine 11: without a strict regex the short paste is refused; an engine-10 extension gets no job",
+  sanitizeResources: false,
+  sanitizeOps: false,
+  fn: async () => {
+    const t = await shortSetup("^[A-Za-z0-9]+$", 11);
+    try {
+      const g = await t.get();
+      assertEquals(g.body.result.action, "manual", g.text);
+      const r = await t.manual({ site: "mockdash", token: t.jobs[0].args.manual.token, key: SHORT_KEY });
+      assertEquals(r.status, 400, r.text);
+    } finally {
+      await t.close();
+    }
+    const t10 = await shortSetup(SHORT_BRIEF.keyFormat.value.regex, 10);
+    try {
+      const g = await t10.get();
+      assert(/engine 11/.test(g.text), g.text);
+      assertEquals(t10.jobs.length, 0, "no job for an extension that would refuse the key");
+    } finally {
+      await t10.close();
+    }
+  },
+});
