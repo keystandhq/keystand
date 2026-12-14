@@ -446,7 +446,7 @@ async function plantForeign(store: string, s: any, ptr: any, value: string): Pro
         ok: false,
         how: `no foreign-item planter for ${store}`,
         lookAlike: false,
-        survives: async () => false,
+        survives: () => Promise.resolve(false),
         clean: none,
       };
   }
