@@ -27,7 +27,7 @@ export interface StepCtx {
   site: string;
   index: number; // where the step goes in the recipe
   domains: string[];
-  phase: "learn" | "heal";
+  phase: "learn" | "heal" | "drive";
   /** the snapshot ref the step acts on (role + accessible name) */
   ref?: { role?: string | null; name?: string | null } | null;
   /** what the extension saw on the element (refTarget: visibility, type, placeholder, name, id, autocomplete...) */
@@ -317,6 +317,10 @@ export function sanitizePage<T extends Obj>(d: T, kind = "snapshot"): T {
   if (out.webmcp && typeof out.webmcp === "object") {
     out.webmcp = webmcpVet(out.webmcp, hostOf(String(out.url ?? "")), inj.webmcpToolProblem);
   }
+  // one-line page strings (structural, before the hook): no control characters, capped, no instruction to an agent;
+  // a URL keeps its path/query/fragment only while they are short and say nothing to an agent
+  if (typeof out.title === "string") out.title = inj.agentText(out.title, 200);
+  if (typeof out.url === "string") out.url = inj.agentUrl(out.url);
   for (const k of ["text", "title", "url", "message"]) {
     if (typeof out[k] === "string") out[k] = hooks.pageText(out[k], `${kind}.${k}`);
   }
@@ -324,7 +328,10 @@ export function sanitizePage<T extends Obj>(d: T, kind = "snapshot"): T {
     const refs: Obj = {};
     for (const [id, r] of Object.entries(out.refs as Obj)) {
       refs[id] = r && typeof r === "object"
-        ? { ...r, name: typeof r.name === "string" ? hooks.pageText(r.name, `${kind}.ref`) : r.name }
+        ? {
+          ...r,
+          name: typeof r.name === "string" ? hooks.pageText(inj.agentText(r.name, 160), `${kind}.ref`) : r.name,
+        }
         : r;
     }
     out.refs = refs;

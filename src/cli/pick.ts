@@ -23,6 +23,7 @@ import { now } from "../helper/stores/base.ts";
 import { call, type Ctx, HelperDown, UsageError } from "./next.ts";
 import { driverOf } from "./phase4.ts";
 import { siteLabelOf } from "./lifecycle.ts";
+import { agentText } from "../core/injection.ts";
 
 type Obj = Record<string, any>;
 type Flags = Record<string, string | true>;
@@ -276,7 +277,7 @@ async function fetchRows(c: Ctx, e: Obj, f: Flags): Promise<Obj> {
   const rows: Row[] = (d.rows ?? []).map((x: Obj) => ({
     display: typeof x.display === "string" ? x.display : null,
     siteKeyId: siteId(x),
-    siteLabel: siteLabelOf(x),
+    siteLabel: agentText(siteLabelOf(x), 80) || null, // row text from the page: one clean line
     text: typeof x.text === "string" ? x.text : null,
   }));
   return { rows, complete: d.complete !== false };

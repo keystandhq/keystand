@@ -13,6 +13,19 @@
     const m = key.match(/^([A-Za-z]+[_\-](?:[A-Za-z]+[_\-])?)/);
     return m ? m[1] : "";
   };
+  // While a Keystand run is past its create click on this tab (engine.js markPreMint calls __ksClipHold, at most 3
+  // minutes), a page's copy is remembered here but NOT forwarded to the operating system's clipboard: a key a "Copy"
+  // button writes must not sit in the OS clipboard (clipboard managers, other apps, the next paste), and a page can't
+  // use Keystand's clicks to plant text there. The hold is a closure: a page script can only start it (or let it
+  // lapse), never read what was held. Outside a run, copies go through as usual.
+  let holdUntil = 0;
+  const held = () => Date.now() < holdUntil;
+  try {
+    Object.defineProperty(window, "__ksClipHold", {
+      value: (ms) => { holdUntil = Date.now() + Math.max(0, Math.min(Number(ms) || 0, 180000)); return true; },
+      writable: false, configurable: false, enumerable: false,
+    });
+  } catch (_) {}
   const remember = (text) => {
     if (typeof text !== "string" || !text) return;
     window.__keystandClip.push(text);
@@ -28,6 +41,7 @@
     if (orig) {
       navigator.clipboard.writeText = function (text) {
         remember(text);
+        if (held()) return Promise.resolve(); // remembered for readKey only (above)
         return orig.call(navigator.clipboard, text);
       };
     }
@@ -48,6 +62,7 @@
             } catch (_) {}
           }
         } catch (_) {}
+        if (held()) return Promise.resolve();
         return origWrite.call(navigator.clipboard, items);
       };
     }
@@ -72,8 +87,10 @@
     if (window.__ksAutoConfirm !== undefined && window.__ksAutoConfirm !== null) return;
     return origAlert.call(window, msg);
   };
-  document.addEventListener("copy", () => {
+  document.addEventListener("copy", (ev) => {
     const sel = String(document.getSelection() || "");
     if (sel) remember(sel);
+    // held: the selection's copy (execCommand("copy") of a hidden textarea) writes nothing to the OS clipboard
+    if (held()) { try { ev.preventDefault(); ev.stopImmediatePropagation(); } catch (_) {} }
   }, true);
 })();

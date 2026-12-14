@@ -227,13 +227,16 @@ labels, perms, Cloudflare, `init`/`up`, `where`, `rotate`).
 ### Helper and jobs
 - Bind to localhost only and require the `X-Keystand` header (old `X-Keyrack`/`X-KeyGal` accepted). Reject web
   origins (only `chrome-extension://` or no Origin). `/request` is CLI-only. The helper also needs pairing.
+  A `/next` poll speaks for its pairing's profile (not its header); `/ack` and `/result` only from the extension the
+  job was handed to.
 - Jobs must be acked within 5 seconds or the helper requeues them (revoke excepted, above).
 - Drive tabs: `--session ID` gives each agent its own work tab; get/revoke jobs run in their own tabs, which a drive
   session never adopts; a command resolves its tab by session id, never "the active tab", and only `open` makes one.
   Nothing is clicked, typed or read while the page is hidden: the tab is made active in its window first (the window
   focused only if still hidden) and the human's tab given back after ([docs/tabs.md](docs/tabs.md)); a visibility
-  refusal comes only after animations settled. A drive `click` on a delete/revoke-like label must match exactly one
-  element (use `rowclick`). Drive clicks also match `data-identifier`/`data-email`/aria-labels (account choosers).
+  refusal comes only after animations settled. A drive `click` on a delete/revoke-like label is refused (403
+  `drive-refused`; use `rowclick`, which pins exactly one row): every drive open/click/fill passes `learnStepProblem`,
+  learning or not. Drive clicks also match `data-identifier`/`data-email`/aria-labels (account choosers).
 - Check requests send `User-Agent: keystand/0.2`; a 403 with an HTML/CDN challenge body is `unknown`, not
   unauthorised. `invalid` needs two unauthorised answers 10+ minutes apart.
 

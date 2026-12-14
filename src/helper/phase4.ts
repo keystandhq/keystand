@@ -25,6 +25,7 @@ import { maskFits, matchRows, siteId, squash } from "../core/rows.ts";
 import { CONFIRM_TYPE_RE, renderRowText } from "../core/recipe/lint_v1.ts";
 import { human, result } from "../core/result.ts";
 import { Flow, MintFailed, Project } from "./flow.ts";
+import { agentText } from "../core/injection.ts";
 import { Secret, StoreError } from "./stores/base.ts";
 import { checkHostBaked, checkKey, checkUrlOnDomains, preExpandForExtension } from "./check.ts";
 import {
@@ -389,7 +390,8 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }): Promise<Res> {
           });
         }
         throw new MintFailed(502, {
-          error: r.error,
+          // one clean line: a run error carries a fixed kind, step and action; page words in it are data at most
+          error: agentText(r.error, 400),
           errorInfo: r.errorInfo ?? null,
           recipeMeta: meta,
           hints: failureHints(site, r.errorInfo ?? null),

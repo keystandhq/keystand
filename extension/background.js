@@ -1635,11 +1635,7 @@ async function runRecipeV1(site, recipe, opts, onMint) {
       const key = await retry(() => inPage(tab.id, readKey, rk), 15000);
       if (fromResponse) await inPage(tab.id, armNetHook, { nonce, disarm: true }).catch(() => {});
       if (!key) {
-        // Diagnose the miss: what does the tab actually show after the mint? (all masked — describePage)
-        const now = await chrome.tabs.get(tab.id).catch(() => null);
-        const page = await inPage(tab.id, describePage).catch((e) => ({ pageErr: String(e) }));
-        const dbg = await inPage(tab.id, () => window.__ksDbg || null).catch(() => null);
-        throw new RunError("no-key", `Flow ran but no key appeared. Tab was on ${now ? now.url : "?"} — page showed: ${JSON.stringify(page).slice(0, 700)} | last readKey attempt saw: ${JSON.stringify(dbg)}`, where);
+        throw await noKeyError(tab.id, where);
       }
       found = key;
       tracePage(tr, "key-revealed");
@@ -1677,6 +1673,19 @@ async function inIsolated(tabId, func, arg) {
   if (res && res.error) throw new Error(String(res.error.message || res.error));
   return res && res.result;
 }
+// readKey found nothing after the mint: the error that reaches the agent is a fixed sentence and the tab's host only
+// (CLAUDE.md: run errors carry a fixed kind, step index and action, never page text). What the page showed (masked by
+// describePage) goes to this service worker's own console for a human debugging in chrome://extensions, never into
+// the error, a job result or the helper. Nothing the page sets (window globals) is read.
+async function noKeyError(tabId, where) {
+  const now = await chrome.tabs.get(tabId).catch(() => null);
+  const host = (now && KR6.hostOf(now.url)) || null;
+  try {
+    const page = await inPage(tabId, describePage);
+    console.debug("Keystand (local only): no key appeared; the page showed (masked):", page);
+  } catch (_) { /* the tab is gone */ }
+  return new RunError("no-key", `Flow ran but no key appeared after the create click${host ? ` (the tab was on ${host})` : ""}`, where);
+}
 const newMark = () => "k" + crypto.randomUUID().replace(/-/g, "").slice(0, 16);
 
 async function actV2(tabId, op, label, extra = {}) {
@@ -1696,6 +1705,14 @@ async function actV2(tabId, op, label, extra = {}) {
 // Reads the profile's own inbox for the newest matching message. want "code" -> returns the extracted
 // code; want "link" -> opens the confirmation link (https, only on the hosts the recipe allows) in the
 // run's own tab and returns it. Either way it never types anything and never returns a message body.
+// The Gmail tab's in-page reads run in the extension's ISOLATED world: the same DOM, but none of the page's own
+// script globals (a wrapped prototype or a planted function can't see or change what Keystand reads there).
+async function inGmail(tabId, func, arg) {
+  const [res] = await chrome.scripting.executeScript({ target: { tabId }, world: "ISOLATED", func, args: [arg ?? null] });
+  if (res && res.error) throw new Error(String(res.error.message || res.error));
+  return res && res.result;
+}
+
 async function gmailFetch(op, where = {}, intoTab = null) {
   await needConsent();
   const url = KR6.gmailSearchUrl({ from: op.from, sinceMinutes: op.since, u: op.u });
@@ -1710,7 +1727,7 @@ async function gmailFetch(op, where = {}, intoTab = null) {
       if (/accounts\.google\.(com|co\.[a-z]{2})/.test(t.url || "")) {
         throw new RunError("needs-login", `This Chrome profile isn't signed in to Gmail${op.u ? ` (account ${op.u})` : ""}: sign in once, by hand`, where);
       }
-      res = await inPage(tab.id, KR6.gmailSearchRows).catch(() => null);
+      res = await inGmail(tab.id, KR6.gmailSearchRows).catch(() => null);
       if (res && res.rows && res.rows.length) break;
     }
     if (res && res.signedIn === false) {
@@ -1718,7 +1735,8 @@ async function gmailFetch(op, where = {}, intoTab = null) {
     }
     const rows = (res && res.rows) || [];
     const from = String(op.from || "").toLowerCase();
-    const seen = res ? `${rows.length} row(s) in the search${res.probe ? ` [${res.probe}]` : ""}` : "the search page never produced a row list";
+    // counts only: the search page's title and text never go into an error (it names the account and the mail)
+    const seen = res ? `${rows.length} row(s) in the search` : "the search page never produced a row list";
     if (!rows.length) {
       throw new RunError("no-email", `No message in the inbox${op.from ? ` from "${op.from}"` : ""} in the last ${op.since || 15} min (${seen})`, where);
     }
@@ -1730,11 +1748,11 @@ async function gmailFetch(op, where = {}, intoTab = null) {
     const row = rows[pick];
     if (op.want === "link") { // confirmation link: open the conversation, choose from the real hrefs
       const hosts = Array.isArray(op.hosts) && op.hosts.length ? op.hosts : null;
-      await inPage(tab.id, KR6.gmailOpenRow, pick >= 0 ? pick : 0).catch(() => {});
+      await inGmail(tab.id, KR6.gmailOpenRow, pick >= 0 ? pick : 0).catch(() => {});
       let hrefs = null;
       for (let i = 0; i < 6 && !hrefs; i++) {
         await sleep(900);
-        const ls = await inPage(tab.id, KR6.gmailLinks).catch(() => null);
+        const ls = await inGmail(tab.id, KR6.gmailLinks).catch(() => null);
         if (ls && ls.length) hrefs = ls;
       }
       const link = KR6.pickGmailLink(hrefs || [], hosts);
@@ -1747,26 +1765,26 @@ async function gmailFetch(op, where = {}, intoTab = null) {
       await chrome.tabs.update(intoTab, { url: link, active: true });
       await sleep(300);
       await waitLoaded(intoTab);
-      return { link, from: row.email || null, text: row.text.slice(0, 160) };
+      return { link, from: row.email || null };
     }
     let code = KR6.extractGmailCode(row.text);
     if (!code) { // not in the list preview: open THAT conversation and read its newest message's body
       // The body text stays in this function: only the extracted code leaves it (never logged, never returned).
-      await inPage(tab.id, KR6.gmailOpenRow, pick).catch(() => {});
+      await inGmail(tab.id, KR6.gmailOpenRow, pick).catch(() => {});
       let expanded = false;
       for (let i = 0; i < 10 && !code; i++) {
         await sleep(900);
         const t = await chrome.tabs.get(tab.id).catch(() => null);
         if (!t || !/^https:\/\/mail\.google\.com\//.test(t.url || "")) break; // left Gmail: read nothing more
-        const body = await inPage(tab.id, KR6.gmailBodyText).catch(() => null);
+        const body = await inGmail(tab.id, KR6.gmailBodyText).catch(() => null);
         if (body) { code = KR6.extractGmailCode(body); continue; } // no code yet: it may still be loading
         // The row click didn't open it: the same conversation by its thread id (no click at all).
-        if (i === 2 && row.thread) await inPage(tab.id, KR6.gmailOpenThread, row.thread).catch(() => {});
+        if (i === 2 && row.thread) await inGmail(tab.id, KR6.gmailOpenThread, row.thread).catch(() => {});
         // Open, but its newest message is collapsed: expand that one message, once.
-        if (i >= 3 && !expanded) expanded = !!(await inPage(tab.id, KR6.gmailExpandNewest).catch(() => false));
+        if (i >= 3 && !expanded) expanded = !!(await inGmail(tab.id, KR6.gmailExpandNewest).catch(() => false));
       }
     }
-    return { code: code || null, from: row.email || null, text: row.text.slice(0, 160) };
+    return { code: code || null, from: row.email || null };
   } finally {
     chrome.tabs.remove(tab.id).catch(() => {});
     if (intoTab != null && op.want !== "link") chrome.tabs.update(intoTab, { active: true }).catch(() => {});
@@ -1912,11 +1930,7 @@ async function runRecipeV2(site, recipe, opts, onMint) {
       const key = await retry(() => inPage(tab.id, readKey, { action: "readKey", prefix: op.prefix, selector: op.selector, from: fromResponse ? "response" : "dom", nonce, baseline: preMint || [], keyRegex: opts.keyRegex || null, rowScope, existing: op.existing === true, prompted: takePromptCapture(tab.id) }), 15000);
       if (fromResponse) await inPage(tab.id, armNetHook, { nonce, disarm: true }).catch(() => {});
       if (!key) {
-        // Diagnose the miss: what does the tab actually show after the mint? (all masked — describePage)
-        const now = await chrome.tabs.get(tab.id).catch(() => null);
-        const page = await inPage(tab.id, describePage).catch((e) => ({ pageErr: String(e) }));
-        const dbg = await inPage(tab.id, () => window.__ksDbg || null).catch(() => null);
-        throw new RunError("no-key", `Flow ran but no key appeared. Tab was on ${now ? now.url : "?"} — page showed: ${JSON.stringify(page).slice(0, 700)} | last readKey attempt saw: ${JSON.stringify(dbg)}`, where);
+        throw await noKeyError(tab.id, where);
       }
       // §5.7: the candidate must be key-shaped, carry the recipe's prefix and match the brief's format (opts.keyRegex)
       const bad = KRI.keyProblem(key, { prefix: op.prefix || null, regex: opts.keyRegex || null });
@@ -3149,6 +3163,18 @@ async function handleNextJob(job, trace = null) {
         // a target at opacity 0 / visibility hidden: let the page settle (fade-ins), hover it, read its :hover rules; a
         // decoy stays hidden (docs/tabs.md §4). For every click and fill, learning or not.
         if (tg.visible === false) tg = await revealIfHidden(t.id, a, mark, tg);
+        // §5.4, every drive click and fill (learning or not; on a sign-in page the sign-in gate decides, below): no
+        // destructive/risky click (a key row's delete button is `rowclick`, which pins the row and asks the human), no
+        // fill into an email/URL/webhook/member field, nothing a human can't see; refused BEFORE acting
+        if (!signinFill && (a.learn || !gate)) {
+          const purpose = job.cmd === "click" ? (a.mint && !a.learn ? "mint" : "click") : tg.type === "select" ? "select" : "fill";
+          const v = KRI.learnStepProblem(purpose, learnElement(a.learn || a.refInfo, tg), { value: job.cmd === "fill" ? String(a.raw) : undefined, domains: a.session.domains });
+          if (v.block) {
+            inPage(t.id, KR6.clearMark, mark).catch(() => {});
+            const rowclick = !a.learn && /destructive/.test(v.block) ? "; a delete/revoke button in a key row is clicked with `keystand rowclick <site key id> <button text>`" : "";
+            throw new RunError(a.learn ? "learn-refused" : "drive-refused", `${job.cmd} ${a.ref} refused: ${v.block}${rowclick}`);
+          }
+        }
         // Before clicking, if this click may open a native JS dialog (confirm/alert), attach so the dialog is seen
         // and answered (docs/native-prompts.md): Cancel, unless the drive command's nativeConfirm (else the recipe's
         // revoke.nativeConfirm) is text that the confirm's message contains. "OK" alone no longer accepts anything.
@@ -3194,16 +3220,6 @@ async function handleNextJob(job, trace = null) {
           }
         } else if (signinFill) {
           throw new RunError("fill-refused", `fill refused: ${a.raw} is only for a sign-in page`);
-        }
-        if (a.learn && !signinFill) {
-          // learning (§5.4): no destructive/risky click, no fill into an email/URL/webhook/member field, nothing a human
-          // can't see; refused BEFORE acting
-          const purpose = job.cmd === "click" ? "click" : tg.type === "select" ? "select" : "fill";
-          const v = KRI.learnStepProblem(purpose, learnElement(a.learn, tg), { value: job.cmd === "fill" ? String(a.raw) : undefined, domains: a.session.domains });
-          if (v.block) {
-            inPage(t.id, KR6.clearMark, mark).catch(() => {});
-            throw new RunError("learn-refused", `${job.cmd} ${a.ref} refused: ${v.block}`);
-          }
         }
         // a --mint click marks the dialog it sits in (mints): a key the same dialog then shows (masked until its eye
         // button is pressed, Hyperbolic) is read there by readkey
