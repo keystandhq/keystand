@@ -73,10 +73,11 @@ Certifications (all true): we do not sell or transfer user data to third parties
 not use or transfer user data for purposes unrelated to the single purpose; we do not use or transfer user data to
 determine creditworthiness or for lending.
 
-**Limited Use statement** (also in `legal/privacy.md` §5): The use of information received from Google APIs and from the
+**Limited Use statement** (also in `legal/privacy.md` §6): The use of information received from Google APIs and from the
 user's browser adheres to the Chrome Web Store User Data Policy, including the Limited Use requirements. Keystand uses
-it only to get, deliver, rotate or revoke the user's API keys and to sign the user in to do so; it does not transfer it
-to us or anyone else, use it for advertising, or sell it, and no human reads it.
+it only to get, deliver, check, rotate or revoke the user's API keys and to sign the user in to do so; it passes it only
+to the Keystand helper on the user's own computer and, as masked snapshots, to the AI agent the user runs; it does not
+transfer it to us, use it for advertising, or sell it, and no human at Keystand reads it.
 
 **In-extension disclosure and consent:** on install (and whenever the consent version changes) `welcome.html` opens: the
 setup page, three steps (install and start, allow automation, pair). Step 2 is the one consent: the disclosure in full,
