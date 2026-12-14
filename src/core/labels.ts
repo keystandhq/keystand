@@ -61,6 +61,7 @@ export function glob<T extends { label?: string | null }>(entries: T[], pattern:
 
 // ---------- picking one key (G13: kgstores/labels.py resolve_id + kgstores/where.py resolve) ----------
 const reprStr = (s: unknown) => pyRepr(s);
+const PENDING_ID_RE = /^pending-[0-9a-f]{8}$/;
 type Hit<T> = [T | null, string | null, T[]];
 
 /** [entry, null, hits] for an exact id or a unique prefix (4-12 hex chars); else [null, problem, hits]. */
@@ -81,6 +82,11 @@ export function resolve<T extends { id?: unknown; label?: unknown; status?: unkn
   entries: T[],
   ref: unknown,
 ): Hit<T> {
+  // a pending row (an interrupted mint) has an id like pending-1a2b3c4d: only the whole id names it
+  if (typeof ref === "string" && PENDING_ID_RE.test(ref)) {
+    const row = entries.filter((x) => x && typeof x === "object" && x.id === ref);
+    if (row.length === 1) return [row[0], null, row];
+  }
   if (typeof ref === "string" && ID_REF_RE.test(ref)) {
     const r = resolveId(entries, ref);
     if (r[0] || r[2].length > 1) return r;

@@ -329,3 +329,14 @@ Deno.test("list --label: the label right after the id; globs; the site's own nam
   r = await cli("list", "--label", "stag*");
   assert(r.stdout.includes("staging (on site: keyrack-app-2026-12-01)"), r.stdout);
 });
+
+Deno.test("resolve: an exact pending id names a pending row, even when two rows share a label", () => {
+  const rows = [
+    { id: "pending-1a2b3c4d", label: "creator", status: "pending" },
+    { id: "pending-5e6f7a8b", label: "creator", status: "pending" },
+    { id: "cba10c09061f", label: "creator", status: "active" },
+  ];
+  assertEquals(L.resolve(rows, "pending-1a2b3c4d")[0]?.id, "pending-1a2b3c4d");
+  assertEquals(L.resolve(rows, "pending-1a2b")[0], null); // only the whole id
+  assertEquals(L.resolve(rows, "creator")[0]?.id, "cba10c09061f"); // a label still prefers the live key
+});
