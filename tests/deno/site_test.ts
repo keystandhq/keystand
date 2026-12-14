@@ -44,12 +44,16 @@ Deno.test("site builds, and no page carries an email or a key-shaped string", ()
       await read(out, "install.sh"),
       await Deno.readTextFile(new URL("../../site/install.sh", import.meta.url)),
     );
+    assertEquals(
+      await read(out, "install.ps1"),
+      await Deno.readTextFile(new URL("../../site/install.ps1", import.meta.url)),
+    );
     // The release signing key's PUBLIC half is pinned in install.sh on purpose (tools/release_sign.ts); only its exact
     // pinned forms are allowed, nothing else key-shaped.
     const pins = await Promise.all(Object.entries(RELEASE_KEYS).map(([id, pub]) => keyForms(id, pub)));
     for (const rel of files) {
       let text = await read(out, rel);
-      if (rel === "install.sh") {
+      if (rel === "install.sh" || rel === "install.ps1") {
         for (const p of pins) {
           for (const f of [p.sshPublicKey, p.spkiB64, p.sshFingerprint]) text = text.replaceAll(f, "PIN");
         }

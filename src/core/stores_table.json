@@ -4,6 +4,7 @@
   "env",
   "keychain",
   "secret-tool",
+  "wincred",
   "op",
   "bw",
   "doppler",
@@ -96,6 +97,23 @@
     "DISPLAY"
    ],
    "binary": "secret-tool",
+   "consumes": ""
+  },
+  "wincred": {
+   "title": "Windows Credential Manager",
+   "caps": {
+    "read": true,
+    "find": false,
+    "delete": true,
+    "write_only": false,
+    "scoped_to_project": false,
+    "recovery": true,
+    "detect_only": false
+   },
+   "experimental": false,
+   "options": {},
+   "auth_env": [],
+   "binary": "powershell",
    "consumes": ""
   },
   "op": {

@@ -230,7 +230,11 @@ export function viaOf(e: Entry | null | undefined): string | null {
   const s: string = typeof x.source === "string" ? x.source : "";
   if (s.startsWith("adopted:")) {
     const n = s.slice("adopted:".length);
-    return ["keychain", "secret-tool"].includes(n) ? "keychain" : STORE_NAME_RE.test(n) ? `vault:${n}` : null;
+    return ["keychain", "secret-tool", "wincred"].includes(n)
+      ? "keychain"
+      : STORE_NAME_RE.test(n)
+      ? `vault:${n}`
+      : null;
   }
   return Object.hasOwn(VIA_MAP, s) ? VIA_MAP[s] : null;
 }

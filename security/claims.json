@@ -422,7 +422,7 @@
       { "host": "api.netlify.com", "contacted": true, "by": ["cli", "helper"], "sends": "your Netlify token, and the secret value when a deploy context is chosen (Netlify store)", "files": ["src/helper/stores/netlify.ts"], "why": "Netlify REST API (API): the env var with a context, in the HTTPS body", "claim": "key-destinations" },
       { "host": "indraneelk.github.io", "contacted": true, "by": ["helper"], "sends": "a plain GET for recipes.json and .sig (no key, no id)", "files": ["src/core/feed.ts"], "why": "FEED_URL, the signed recipe feed", "claim": "feed-signed" },
       { "host": "github.com", "contacted": false, "files": ["src/cli/port.ts", "src/generated/notices.ts", "src/helper/stores/detect.ts", "src/helper/stores/env_file.ts", "src/helper/stores/latchkey.ts", "extension/background.js", "extension/scrub.js"], "why": "links (issue forms the user opens, docs, notices) and HOOK_EXCLUDE github.com/login" },
-      { "host": "keystand.dev", "contacted": false, "files": ["src/cli/setup.ts", "extension/popup.js", "extension/welcome.html", "src/core/update.ts", "extension/update.js"], "why": "docs links and the install command shown to the user (update.ts/update.js: the fixed curl-installer update line, text only)" },
+      { "host": "keystand.dev", "contacted": false, "files": ["src/cli/setup.ts", "extension/popup.js", "extension/welcome.html", "extension/welcome.js", "src/core/update.ts", "extension/update.js"], "why": "docs links and the install command shown to the user (update.ts/update.js: the fixed curl-installer and PowerShell-installer update lines, text only; welcome.js picks which one-liner the setup page shows)" },
       { "host": "host", "contacted": false, "files": ["src/core/config.ts", "src/core/recipe/lint_v1.ts"], "why": "placeholder text in messages (https://host/...)" },
       { "host": "www.w3.org", "contacted": false, "files": ["extension/popup.html", "extension/welcome.html"], "why": "SVG xmlns" },
       { "host": "v8.dev", "contacted": false, "files": ["src/generated/notices.ts"], "why": "third-party license notice text" },
@@ -536,7 +536,7 @@
     "subprocesses": [
       { "file": "src/cli/dryrun.ts", "match": "new Deno.Command(bin, { args, clearEnv: true", "why": "get --dry-run: Keychain readiness (no secret)", "claim": "subprocess-rules" },
       { "file": "src/helper/recovery.ts", "match": "new Deno.Command(bin, {", "why": "Keychain / secret-tool read for a check (no secret in argv, output in memory)", "claim": "subprocess-rules" },
-      { "file": "src/helper/stores/runner.ts", "match": "new Deno.Command(exe, {", "why": "the one store runner", "claim": "subprocess-rules" }
+      { "file": "src/helper/stores/runner.ts", "match": "new Deno.Command(exe, {", "count": 3, "why": "the one store runner (3 sites: the run itself; on Windows taskkill /T /F for a timed-out child, and icacls to make a file private to its owner, both started by absolute path under %SystemRoot%, no secret, no stdin)", "claim": "subprocess-rules" }
     ],
     "dynamicBanned": [
       { "file": "src/core/mintgate.ts", "match": "/^(#|javascript:)/i.test(href)", "why": "detects javascript: links on a page (to skip them)" },
@@ -552,7 +552,9 @@
     "atob": [
       { "file": "src/cli/next.ts", "match": "atob(m[1])", "why": "decodes the PNG of a debug screenshot to write it to a file (data)" },
       { "file": "src/core/feed.ts", "match": "const bin = atob(s);", "why": "base64 of the pinned key and signature (data)" },
-      { "file": "extension/bundled.js", "match": "Uint8Array.from(atob(s)", "why": "base64 of the pinned key and signature (data)" }
+      { "file": "extension/bundled.js", "match": "Uint8Array.from(atob(s)", "why": "base64 of the pinned key and signature (data)" },
+      { "file": "src/helper/recovery.ts", "match": "Uint8Array.from(atob(b64)", "why": "base64 of a key the Windows Credential Manager script printed, to compare in memory (data)" },
+      { "file": "src/helper/stores/wincred.ts", "match": "const bin = atob(b64);", "why": "base64 of the value the Credential Manager script printed (data); and the UTF-16 command the script is sent as is encoded with btoa, never decoded" }
     ],
     "longLines": ["src/generated/build_info.ts", "src/generated/notices.ts", "src/generated/sites.ts", "src/generated/skill.ts"],
     "netFixed": ["127.0.0.1:8798", "indraneelk.github.io", "api.cloudflare.com", "app.infisical.com", "eu.infisical.com", "api.render.com", "api.netlify.com", "127.0.0.1:8200", "telemetry.keystand.dev"],
@@ -580,7 +582,7 @@
       "phase4-cli": [
         "--allow-env=HOME,USER,LOGNAME,LANG,LC_ALL,TMPDIR,PATH,NO_COLOR,DO_NOT_TRACK,KEYSTAND_*,KEYRACK_*,KEYGAL_*,AWS_ACCESS_KEY_ID,AWS_CONFIG_FILE,AWS_DEFAULT_REGION,AWS_PROFILE,AWS_REGION,AWS_SECRET_ACCESS_KEY,AWS_SESSION_TOKEN,AWS_SHARED_CREDENTIALS_FILE,AZURE_CONFIG_DIR,BAO_ADDR,BAO_TOKEN,BITWARDENCLI_APPDATA_DIR,BW_SESSION,CLOUDFLARE_ACCOUNT_ID,CLOUDFLARE_API_TOKEN,CLOUDSDK_ACTIVE_CONFIG_NAME,CLOUDSDK_CONFIG,CLOUDSDK_CORE_PROJECT,DBUS_SESSION_BUS_ADDRESS,DISPLAY,DOPPLER_CONFIG_DIR,DOPPLER_TOKEN,FIREBASE_TOKEN,FLY_ACCESS_TOKEN,FLY_API_TOKEN,GH_CONFIG_DIR,GH_HOST,GH_TOKEN,GNUPGHOME,GOOGLE_APPLICATION_CREDENTIALS,GPG_AGENT_INFO,INFISICAL_TOKEN,INFISICAL_UNIVERSAL_AUTH_ACCESS_TOKEN,LATCHKEY_DIRECTORY,LATCHKEY_ENCRYPTION_KEY,NETLIFY_AUTH_TOKEN,NETLIFY_SITE_ID,NODE_EXTRA_CA_CERTS,OP_ACCOUNT,OP_BIOMETRIC_UNLOCK_ENABLED,OP_CONFIG_DIR,OP_SERVICE_ACCOUNT_TOKEN,PASSWORD_STORE_DIR,PASSWORD_STORE_GPG_OPTS,RAILWAY_API_TOKEN,RAILWAY_TOKEN,RENDER_API_KEY,SUPABASE_ACCESS_TOKEN,VAULT_ADDR,VAULT_NAMESPACE,VAULT_TOKEN,VERCEL_ORG_ID,VERCEL_PROJECT_ID,VERCEL_TOKEN,XDG_CONFIG_HOME,XDG_RUNTIME_DIR,WAYLAND_DISPLAY",
         "--allow-read",
-        "--allow-run=security,secret-tool,op,bw,pass,gh,vercel,fly,flyctl,wrangler,doppler,infisical,vault,bao,aws,gcloud,az,supabase,firebase,railway,netlify,node,git,pbpaste,pbcopy,wl-paste,wl-copy,xclip,xsel",
+        "--allow-run=security,secret-tool,op,bw,pass,gh,vercel,fly,flyctl,wrangler,doppler,infisical,vault,bao,aws,gcloud,az,supabase,firebase,railway,netlify,node,git,pbpaste,pbcopy,wl-paste,wl-copy,xclip,xsel,launchctl,systemctl",
         "--allow-sys=hostname",
         "--allow-write",
         "--no-prompt"

@@ -9,6 +9,7 @@
 // - a pointer is a small object with no secret and no file path.
 //
 // The one difference from Python: every method that may run a CLI or call a REST API is async.
+import { isAbsolute } from "../../core/path.ts";
 import { InvalidIdent, valid, validate } from "../../core/idents.ts";
 import * as permsMod from "../../core/perms.ts";
 import type { Result, RunFn } from "./runner.ts";
@@ -391,7 +392,7 @@ export class Store {
       exe?: string;
     } = {},
   ): Promise<Result> {
-    if (o.exe !== undefined && !o.exe.startsWith("/")) {
+    if (o.exe !== undefined && !isAbsolute(o.exe)) {
       throw new StoreError(`${this.name}: the program must be an absolute path`, { kind: "error" });
     }
     const timeout = o.timeout || this.timeout; // Python: `timeout or self.timeout`

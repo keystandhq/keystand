@@ -7,7 +7,7 @@
 // deno-lint-ignore-file no-explicit-any
 import * as fs from "../core/fs.ts";
 import { apiMint } from "./apimint.ts";
-import { join } from "../core/path.ts";
+import { isAbsolute, join } from "../core/path.ts";
 import { keyRegexOf } from "../learn/hooks.ts";
 import { pyMatch, SITE_RE } from "../core/patterns.ts";
 import { resolveRecipe } from "../core/resolve.ts";
@@ -294,7 +294,7 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }): Promise<Res> {
   if (!envvarOk(varName)) return [400, { error: `variable name ${varName} isn't allowed; pass --var NAME` }];
   const fwd: Obj = {};
   for (const [k, v] of Object.entries(b.fwd_env ?? {})) if (typeof v === "string") fwd[k] = v;
-  const cwd = typeof b.cwd === "string" && b.cwd.startsWith("/") ? b.cwd : null;
+  const cwd = typeof b.cwd === "string" && isAbsolute(b.cwd) ? b.cwd : null;
   let fl: Flow;
   try {
     fl = await flowFor(h.o.home, { forwarded: fwd, fetchFn: h.o.fetchFn });
@@ -687,7 +687,7 @@ export async function revokeWith(
         setting: "revoke_approval",
         trusted: (m) => revokeTrusted(e, m),
         profile: revokeProfile(h, e),
-        cwd: typeof b.cwd === "string" && b.cwd.startsWith("/") ? b.cwd : null,
+        cwd: typeof b.cwd === "string" && isAbsolute(b.cwd) ? b.cwd : null,
       });
       if (ok.ok) {
         gate = revokeGate(e, { ...ctx, approved: true });
@@ -1043,7 +1043,7 @@ export async function approveRoute(h: Helper, b: Obj): Promise<Res> {
       setting: "revoke_approval",
       trusted: (m) => m === "trusted",
       profile: revokeProfile(h, e),
-      cwd: typeof b.cwd === "string" && b.cwd.startsWith("/") ? b.cwd : null, // a project may tighten it
+      cwd: typeof b.cwd === "string" && isAbsolute(b.cwd) ? b.cwd : null, // a project may tighten it
     });
     if (ok.ok && ok.by) {
       await fl.addEvent(e.id, "revoke approved by setting", `(${ok.by}) ${action}`).catch(() => {});

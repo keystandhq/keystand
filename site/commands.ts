@@ -1193,6 +1193,24 @@ export const REF: Record<string, Ref> = {
     exit: [["0", "Nothing failed (warnings may remain)."], ["1", "Something failed."]],
     related: ["stores", "sync", "serve"],
   },
+  autostart: {
+    group: "doctor",
+    summary:
+      "Start the Keystand helper when you sign in to this computer, so the extension finds it without a terminal. `on` sets it up, `off` removes exactly what `on` made, `status` says which.",
+    about:
+      "macOS: a LaunchAgent in `~/Library/LaunchAgents`. Linux: a systemd user unit in `~/.config/systemd/user` (needs a user session). Windows: a per-user Scheduled Task at logon, or, when your account can't create one, your own Run entry in the registry. It writes only under your own folders and never needs an administrator. `keystand setup` asks once and the default is yes.",
+    flags: [
+      ["on|off|status", "Turn it on, turn it off, or show whether it is on (the default)."],
+      [
+        "--helper PATH",
+        "The keystand-helper to start. Default: the one next to this `keystand`, else the one on your PATH.",
+      ],
+      J,
+    ],
+    examples: [["keystand autostart on"], ["keystand autostart status --json", "keystand.autostart/1"]],
+    exit: [["0", "Done."], ["1", "It could not be set up; the text says why."]],
+    related: ["serve", "setup", "doctor"],
+  },
   update: {
     group: "doctor",
     summary:

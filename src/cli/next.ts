@@ -2,7 +2,8 @@
 // check, recipe test (canary, v1 or v2), get --dry-run, and site briefs (brief lint|show, info <site>).
 // The CLI reaches the helper only on 127.0.0.1:8798 with the per-install CLI token (~/.keystand/next/cli.token).
 import * as fs from "../core/fs.ts";
-import { join, resolve, stem } from "../core/path.ts";
+import { join, resolve, stem, withinFor } from "../core/path.ts";
+import { homeDir, isWindows } from "../core/platform.ts";
 import { env, schemaIs } from "../core/compat.ts";
 import { dumps } from "../core/pyjson.ts";
 import * as perms from "../core/perms.ts";
@@ -111,10 +112,18 @@ function report(c: Ctx, st: number, data: any, asJson: boolean, text: (d: any) =
 }
 
 // ---------- serve ----------
+/** Same folder: equal after normalising (and, on Windows, ignoring case and `\` versus `/`). */
+export function sameFolder(a: string, b: string, win: boolean = isWindows): boolean {
+  return win ? withinFor(a, b, true) && withinFor(b, a, true) : a === b;
+}
+
 export async function cmdServe(c: Ctx, flags: Record<string, string | true>): Promise<number> {
   const { startHelper } = await import("../helper/server.ts");
   const prof: string = PROFILE;
-  const compiled = import.meta.url.includes("/deno-compile-"); // from source the build profile doesn't apply
+  // from source the build profile doesn't apply. A compiled binary is recognised by its embedded module URL or, in case
+  // Windows spells that differently (unverified), by its own file name: keystand(.exe) or keystand-helper(.exe), never deno
+  const compiled = import.meta.url.includes("/deno-compile-") ||
+    /(^|[\\/])keystand(-helper)?(\.exe)?$/i.test(Deno.execPath());
   if (compiled && (prof === "phase2-cli" || prof === "phase4-cli" || prof === "phase1")) {
     c.err(
       "keystand: this binary has no network permission to serve; run keystand-helper serve (or from source: deno task serve)",
@@ -123,10 +132,10 @@ export async function cmdServe(c: Ctx, flags: Record<string, string | true>): Pr
   }
   if (compiled && (prof === "phase2-helper" || prof === "phase4-helper")) {
     // baked write permission is `.keystand,.keyrack,.keygal` relative to the start folder: it must be $HOME (plan §11 risk 1)
-    const home = Deno.env.get("HOME") ?? "";
+    const home = homeDir() ?? ""; // $HOME; %USERPROFILE% on Windows
     fs.allow(home);
     fs.allow(Deno.cwd());
-    if (!home || (await fs.realPath(Deno.cwd())) !== (await fs.realPath(home))) {
+    if (!home || !sameFolder(await fs.realPath(Deno.cwd()), await fs.realPath(home))) {
       c.err(
         `keystand-helper: start me in your home folder (cd ~), so .keystand is ~/.keystand (now in ${Deno.cwd()})`,
       );

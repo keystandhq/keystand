@@ -73,13 +73,14 @@ export const isNewer = (latest: unknown, current: unknown): boolean => cmpVersio
 
 // ------------------------------------------------------------------ install channel and the fixed commands
 
-export type Channel = "brew" | "npm" | "curl" | "checkout" | "source";
+export type Channel = "brew" | "npm" | "curl" | "powershell" | "checkout" | "source";
 
 /** The one command per channel. Fixed strings in the package: nothing from the feed or the helper's caller. */
 export const UPDATE_COMMANDS: Record<Channel, string> = {
   brew: "brew upgrade keystand",
   npm: "npm install -g keystand",
   curl: "curl -fsSL https://keystand.dev/install.sh | sh",
+  powershell: "irm https://keystand.dev/install.ps1 | iex",
   checkout: "git pull && deno task compile",
   source: "git pull",
 };
@@ -91,7 +92,7 @@ export const RESTART_NOTE =
 /** How this binary was installed, from its executable path (and that path with symlinks resolved, when known).
  * `deno` running the sources (a git checkout) -> source; Homebrew's Cellar/prefix -> brew; inside node_modules (the npm
  * launcher's platform package) -> npm; <checkout>/dist/keystand (deno task compile) -> checkout; else the curl
- * installer (~/.local/bin, or wherever KEYSTAND_INSTALL_DIR put it). */
+ * installer (~/.local/bin, or wherever KEYSTAND_INSTALL_DIR put it); a Windows .exe -> the PowerShell installer. */
 export function installChannel(execPath: string, realPath?: string | null): Channel {
   const paths = [execPath, realPath ?? ""].filter(Boolean).map((p) => p.replaceAll("\\", "/"));
   const base = (p: string) => p.slice(p.lastIndexOf("/") + 1);
@@ -99,6 +100,8 @@ export function installChannel(execPath: string, realPath?: string | null): Chan
   if (paths.some((p) => /\/Cellar\/|\/homebrew\/|\/\.?linuxbrew\//.test(p))) return "brew";
   if (paths.some((p) => p.includes("/node_modules/"))) return "npm";
   if (paths.some((p) => /\/dist\/keystand(-helper)?(\.exe)?$/.test(p))) return "checkout";
+  // Windows: the PowerShell installer (%LOCALAPPDATA%\Keystand\bin) or the zip put somewhere by hand
+  if (paths.some((p) => /\.exe$/i.test(p))) return "powershell";
   return "curl";
 }
 

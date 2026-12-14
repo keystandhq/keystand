@@ -12,7 +12,9 @@ import { agentText } from "./injection.ts";
 
 export type Entry = Record<string, any>;
 
-export const PATHLIKE = /(^|[\s"'=])(\/Users\/|\/home\/|\/private\/|\/tmp\/|\/var\/|[A-Za-z]:\\\\|~\/)/;
+// Also Windows: C:/ (a drive with forward slashes), \\server (UNC) and ~\ (in the JSON text a backslash is doubled).
+export const PATHLIKE =
+  /(^|[\s"'=])(\/Users\/|\/home\/|\/private\/|\/tmp\/|\/var\/|[A-Za-z]:\\\\|[A-Za-z]:\/|\\\\\\\\|~\/|~\\\\)/;
 
 export class LedgerError extends Error {}
 

@@ -127,7 +127,8 @@ page and "Start Keystand" in its popup. To test:
 
 1. Install the extension and click "I agree" in step 2 of the setup page that opens.
 2. In a terminal (macOS or Linux):  curl -fsSL https://keystand.dev/install.sh | sh
-   (Windows: npm install -g keystand)
+   In PowerShell (Windows):  irm https://keystand.dev/install.ps1 | iex
+   (the setup page shows the one for your computer)
 3. Start the helper:  cd ~ && keystand-helper serve      (leave it running)
 4. The setup page (step 3) and the Keystand icon show a 6-digit code. In a second terminal:  keystand pair <code>
 5. Sign in to https://huggingface.co in this Chrome profile (a free account works).

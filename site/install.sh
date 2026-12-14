@@ -13,7 +13,7 @@
 #                               is downloaded; the host is always https://github.com)
 #   KEYSTAND_INSTALL_DIR=DIR    install into DIR instead of ~/.local/bin
 #
-# Windows: use `npm install -g keystand`, or the windows-x64 zip on the release page.
+# Windows: use PowerShell: irm https://keystand.dev/install.ps1 | iex  (site/install.ps1)
 set -eu
 
 REPO="indraneelk/keystand"
@@ -157,7 +157,7 @@ detect_target() {
   case "$os" in
     Darwin) os=darwin ;;
     Linux) os=linux ;;
-    MINGW* | MSYS* | CYGWIN*) die "on Windows use 'npm install -g keystand' or the windows-x64 zip from https://github.com/$REPO/releases" ;;
+    MINGW* | MSYS* | CYGWIN*) die "on Windows use PowerShell: irm https://keystand.dev/install.ps1 | iex" ;;
     *) die "no Keystand build for $os" ;;
   esac
   case "$arch" in

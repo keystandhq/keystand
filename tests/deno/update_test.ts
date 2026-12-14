@@ -90,10 +90,14 @@ Deno.test("install channel: from the executable path; one fixed command each", (
   assertEquals(installChannel("/usr/local/bin/keystand"), "curl", "KEYSTAND_INSTALL_DIR=/usr/local/bin, no Cellar");
   assertEquals(installChannel("/Users/me/src/keystand/dist/keystand"), "checkout");
   assertEquals(installChannel("/Users/me/.deno/bin/deno"), "source");
+  assertEquals(installChannel("C:\\Users\\me\\AppData\\Local\\Keystand\\bin\\keystand.exe"), "powershell");
+  assertEquals(installChannel("C:\\Users\\me\\src\\keystand\\dist\\keystand.exe"), "checkout");
+  assertEquals(installChannel("C:\\Users\\me\\scoop\\deno.exe"), "source");
   assertEquals(UPDATE_COMMANDS, {
     brew: "brew upgrade keystand",
     npm: "npm install -g keystand",
     curl: "curl -fsSL https://keystand.dev/install.sh | sh",
+    powershell: "irm https://keystand.dev/install.ps1 | iex",
     checkout: "git pull && deno task compile",
     source: "git pull",
   });
@@ -101,6 +105,7 @@ Deno.test("install channel: from the executable path; one fixed command each", (
   const pj = JSON.parse(Deno.readTextFileSync(`${ROOT}/packages/npm/keystand/package.json`));
   assertEquals(UPDATE_COMMANDS.npm, `npm install -g ${pj.name}`);
   assert(Deno.readTextFileSync(`${ROOT}/docs/release.md`).includes(UPDATE_COMMANDS.curl));
+  assert(Deno.readTextFileSync(`${ROOT}/docs/windows.md`).includes(UPDATE_COMMANDS.powershell));
   // the extension shows only these (extension/update.js UPDATE_COMMANDS_KNOWN)
   const js = Deno.readTextFileSync(`${ROOT}/extension/update.js`);
   for (const c of Object.values(UPDATE_COMMANDS)) assert(js.includes(JSON.stringify(c)), c);

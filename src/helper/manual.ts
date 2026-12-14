@@ -5,6 +5,7 @@
 // recipe's `check`) and delivered through Flow.recordNew, which replaces the pending ledger row. Nothing here ever
 // returns, logs or stores the key. Extension origin + paired token only (server.ts enforces both).
 // deno-lint-ignore-file no-explicit-any
+import { isAbsolute } from "../core/path.ts";
 import { pyMatch, SITE_RE } from "../core/patterns.ts";
 import { InvalidIdent, valid } from "../core/idents.ts";
 import * as labels from "../core/labels.ts";
@@ -147,7 +148,7 @@ export async function manualRoute(h: Helper, b: Obj): Promise<Res> {
 export async function manualOpenRoute(h: Helper, b: Obj): Promise<Res> {
   const site = String(b.site ?? "");
   if (!pyMatch(SITE_RE, site)) return [400, { error: "bad site name" }];
-  const env = typeof b.env === "string" && b.env.startsWith("/") ? b.env : "";
+  const env = typeof b.env === "string" && isAbsolute(b.env) ? b.env : "";
   if (!env) return [400, { error: "--env is required" }];
   const account = b.account ?? null;
   if (account !== null && !(typeof account === "string" && valid("account", account))) {
@@ -170,7 +171,7 @@ export async function manualOpenRoute(h: Helper, b: Obj): Promise<Res> {
   if (!valid("var", varName)) return [400, { error: `variable name ${varName} isn't allowed; pass --var NAME` }];
   const fwd: Obj = {};
   for (const [k, v] of Object.entries(b.fwd_env ?? {})) if (typeof v === "string") fwd[k] = v;
-  const cwd = typeof b.cwd === "string" && b.cwd.startsWith("/") ? b.cwd : null;
+  const cwd = typeof b.cwd === "string" && isAbsolute(b.cwd) ? b.cwd : null;
   const wait = Number.isInteger(b.wait) && b.wait >= 1 && b.wait <= MANUAL_SECONDS ? b.wait : 600;
   const token = newToken();
   const keyRegex = await keyRegexFor(h, site, recipe);

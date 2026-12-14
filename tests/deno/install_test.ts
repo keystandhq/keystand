@@ -446,3 +446,114 @@ Deno.test("release: SHA256SUMS parsing, the Homebrew formula and the npm platfor
   assertEquals(wrapper.scripts, undefined, "no install scripts in the npm wrapper");
   assertEquals(Object.keys(wrapper.bin).sort(), ["keystand", "keystand-helper"]);
 });
+
+// ---------------------------------------------------------------------------------------------------------------
+// site/install.ps1 (Windows). It can't run here (no PowerShell), so these are static checks of the text the user's
+// PowerShell will run: where it connects, what it may change, what it reads, and that verification comes first.
+const PS1 = `${ROOT}/site/install.ps1`;
+const codeLines = (t: string) => t.split("\n").filter((l) => !l.trim().startsWith("#"));
+
+Deno.test("install.ps1: ASCII only, no http, only github.com and keystand.dev, https everywhere", async () => {
+  const t = await Deno.readTextFile(PS1);
+  assert(
+    [...t].every((ch) => ch.charCodeAt(0) < 128),
+    "non-ASCII byte (Windows PowerShell 5.1 reads a download in the console code page)",
+  );
+  assert(!/http:\/\//i.test(t), "an http:// URL");
+  assert(!/\bftp:\/\//i.test(t));
+  const hosts = new Set([...t.matchAll(/https:\/\/([^\/\s"'`$)?#]+)/g)].map((m) => m[1]));
+  for (const h of hosts) assert(["github.com", "keystand.dev"].includes(h), `host ${h}`);
+  assert(hosts.has("github.com"));
+  for (
+    const bad of ["-SkipCertificateCheck", "ServerCertificateValidationCallback", "SecurityProtocolType]::Ssl", "Tls11"]
+  ) assert(!t.includes(bad), bad);
+  assert(t.includes("SecurityProtocolType]::Tls12"));
+});
+
+Deno.test("install.ps1: no administrator rights, no machine-wide change, no execution-policy change", async () => {
+  const code = codeLines(await Deno.readTextFile(PS1)).join("\n");
+  for (
+    const bad of [
+      "RunAs",
+      "-Verb",
+      "Set-ExecutionPolicy",
+      "HKLM",
+      "'Machine'",
+      '"Machine"',
+      "EnvironmentVariableTarget]::Machine",
+      "Invoke-Expression",
+      "iex ",
+      "Set-MpPreference",
+      "Add-MpPreference",
+      "New-Service",
+      "sc.exe",
+      "schtasks",
+      "Program Files",
+      "ProgramData",
+      "Unblock-File",
+    ]
+  ) assert(!code.includes(bad), `install.ps1 must not contain ${bad}`);
+  assert(code.includes("[Microsoft.Win32.Registry]::CurrentUser"), "the user's PATH (HKCU) only");
+  assert(code.includes("'Environment'") && code.includes("'User'"));
+});
+
+Deno.test("install.ps1: reads only documented environment variables", async () => {
+  const t = await Deno.readTextFile(PS1);
+  const used = new Set([...t.matchAll(/\$env:([A-Za-z_0-9]+)/g)].map((m) => m[1]));
+  const system = [
+    "USERPROFILE",
+    "LOCALAPPDATA",
+    "SystemRoot",
+    "PROCESSOR_ARCHITECTURE",
+    "PROCESSOR_ARCHITEW6432",
+    "OS",
+    "Path",
+  ];
+  const documented = ["KEYSTAND_VERSION", "KEYSTAND_INSTALL_DIR", "KEYSTAND_NO_START"];
+  for (const v of used) assert(system.includes(v) || documented.includes(v), `undocumented $env:${v}`);
+  const header = t.split("\n").slice(0, 25).join("\n");
+  for (const v of documented) assert(header.includes(v), `${v} is documented in the header`);
+  assert(!/KEYSTAND_INSTALL_TEST/.test(t), "no test back door in the Windows installer");
+});
+
+Deno.test("install.ps1: pins the same release key as install.sh, verifies before it downloads the zip or installs", async () => {
+  const t = await Deno.readTextFile(PS1), sh = await Deno.readTextFile(SCRIPT);
+  const pinSh = sh.match(/^RELEASE_SSH_KEY="(ssh-ed25519 [A-Za-z0-9+/]+)"$/m)?.[1];
+  const pinPs = t.match(/\$ReleaseSshKey = '(ssh-ed25519 [A-Za-z0-9+/]+)'/)?.[1];
+  assert(pinSh && pinPs, "both pin a key");
+  assertEquals(pinPs, pinSh);
+  const at = (s: string) => t.indexOf(s);
+  assert(
+    at("'-Y', 'verify'") > 0 && at("'-n', 'keystand-release'") > 0,
+    "ssh-keygen -Y verify, namespace keystand-release",
+  );
+  assert(at("did not verify") > at("'-Y', 'verify'"), "a failed verification stops the install");
+  assert(
+    at("has no signature") > 0 && at("needs ssh-keygen") > 0,
+    "a missing signature or ssh-keygen refuses, never skips",
+  );
+  // order: verify, then fetch the archive, then compare its hash, then extract, then copy into place, then PATH, then start
+  const order = [
+    "Signature OK",
+    "Get-Release $archive $false",
+    "Get-FileHash",
+    "ExtractToDirectory",
+    "Move-Item",
+    "SetValue('Path'",
+    "Start-Process -FilePath (Join-Path $dir 'keystand-helper.exe')",
+  ];
+  let last = -1;
+  for (const s of order) {
+    const i = at(s);
+    assert(i > last, `${s} out of order or missing`);
+    last = i;
+  }
+  assert(
+    t.includes("-WorkingDirectory $env:USERPROFILE") && t.includes("-WindowStyle Hidden"),
+    "helper starts hidden in the home folder",
+  );
+});
+
+Deno.test("install.ps1: the site build serves it", async () => {
+  assert((await Deno.readTextFile(`${ROOT}/site/build.ts`)).includes('put("install.ps1"'));
+});

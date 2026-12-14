@@ -9,7 +9,7 @@
 // deno-lint-ignore-file no-explicit-any
 import { env } from "../core/compat.ts";
 import * as fs from "../core/fs.ts";
-import { join } from "../core/path.ts";
+import { isAbsolute, join } from "../core/path.ts";
 import { keyRe, maskKeyLike, pyMatch, SITE_RE } from "../core/patterns.ts";
 import { resolveRecipe } from "../core/resolve.ts";
 import { lintBrief } from "../core/brief.ts";
@@ -184,7 +184,7 @@ export async function gatedApprove(
   return await approve(h, a, o.profile ?? null);
 }
 
-const cwdOf = (b: Obj): string | null => (typeof b.cwd === "string" && b.cwd.startsWith("/") ? b.cwd : null);
+const cwdOf = (b: Obj): string | null => (typeof b.cwd === "string" && isAbsolute(b.cwd) ? b.cwd : null);
 
 /** The Chrome profile a session's job runs in: the one the session started in (it never re-routes), else the
  * request's --profile. An approval's setting is computed for this profile, never for whichever one the routing would

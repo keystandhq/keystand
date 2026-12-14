@@ -148,6 +148,7 @@ export const STORES = [
   "env",
   "keychain",
   "secret-tool",
+  "wincred",
   "op",
   "bw",
   "doppler",

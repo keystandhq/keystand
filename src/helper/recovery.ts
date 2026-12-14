@@ -3,6 +3,8 @@
 // full store port in Phase 4. Same rules as kgstores/runner.py: no shell, env built from scratch, no secret in
 // argv, output never logged. Tests put fake `security`/`secret-tool` first on PATH (tests/fakes/fakecli.py).
 import type { Entry } from "../core/ledger.ts";
+import { baseEnvNames, powershellPath } from "../core/platform.ts";
+import { psArgs } from "./stores/wincred.ts";
 
 // keystand: written now; keyrack, keygal: items written before the renames (read only). The Keychain service and the
 // secret-tool attribute spelling (service=<s>, <s>_id, <s>_site, managed_by=<s>) are the same word.
@@ -11,7 +13,7 @@ const NOT_FOUND = 44; // security(1): "The specified item could not be found in 
 
 function childEnv(): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const k of ["PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "TMPDIR"]) {
+  for (const k of baseEnvNames()) {
     const v = Deno.env.get(k);
     if (v !== undefined) out[k] = v;
   }
@@ -63,6 +65,22 @@ export async function readRecovery(e: Entry): Promise<[string | null, string | n
         const v = r.out.replace(/\n$/, "");
         if (v) return [v, null];
       }
+    } else if (p.store === "wincred") {
+      const ps = powershellPath();
+      if (!ps) return [null, "Windows PowerShell not found"];
+      const r = await run(ps, psArgs("read", acct), 30000);
+      if (!r) return [null, "Windows PowerShell not found"];
+      if (r.code === NOT_FOUND) continue;
+      if (r.code !== 0) return [null, "wincred: read failed"];
+      // the script prints the comment (our marker and this key's id), a line break and the value in base64
+      const nl = r.out.indexOf("\n");
+      const comment = (nl < 0 ? r.out : r.out.slice(0, nl)).trim();
+      const b64 = (nl < 0 ? "" : r.out.slice(nl + 1)).trim();
+      if (!SERVICES.some((n) => comment === `${n}:${acct.split(":")[1]}`) || !/^[A-Za-z0-9+/]+={0,2}$/.test(b64)) {
+        continue;
+      }
+      const v = new TextDecoder().decode(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)));
+      if (v) return [v, null];
     } else if (p.store === "secret-tool") {
       const [site, kid] = acct.split(":");
       // the attributes the secret-tool store writes (src/helper/stores/secret_tool.ts), in every spelling

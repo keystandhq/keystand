@@ -15,6 +15,7 @@
 // the variable name, the hint and where it went; never the value.
 // deno-lint-ignore-file no-explicit-any
 import { resolve } from "../core/path.ts";
+import { powershellPath } from "../core/platform.ts";
 import { pyMatch, SITE_RE } from "../core/patterns.ts";
 import { InvalidIdent, valid } from "../core/idents.ts";
 import * as labels from "../core/labels.ts";
@@ -158,6 +159,11 @@ const DISPLAY_ENV = ["DISPLAY", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR"];
 /** The clipboard tools, in the order tried: [read argv, clear argv, clear stdin]. */
 export function clipboardTools(platform: string): Array<{ read: string[]; clear: string[]; clearIn: boolean }> {
   if (platform === "darwin") return [{ read: ["pbpaste"], clear: ["pbcopy"], clearIn: true }];
+  if (platform === "windows") { // Windows PowerShell 5.1 by its absolute path (never found through PATH)
+    const ps = powershellPath() ?? "powershell";
+    const base = [ps, "-NoLogo", "-NoProfile", "-NonInteractive", "-Command"];
+    return [{ read: [...base, "Get-Clipboard -Raw"], clear: [...base, "Set-Clipboard -Value $null"], clearIn: false }];
+  }
   return [
     { read: ["wl-paste", "--no-newline"], clear: ["wl-copy", "--clear"], clearIn: false },
     {
@@ -175,7 +181,11 @@ export async function readClipboard(
   run: RunFn,
   platform: string,
 ): Promise<[Uint8Array, { clear: string[]; clearIn: boolean }] | [null, string]> {
-  let why = platform === "darwin" ? "pbpaste not found" : "no clipboard tool found (wl-paste, xclip or xsel)";
+  let why = platform === "darwin"
+    ? "pbpaste not found"
+    : platform === "windows"
+    ? "Windows PowerShell not found"
+    : "no clipboard tool found (wl-paste, xclip or xsel)";
   for (const t of clipboardTools(platform)) {
     let r;
     try {

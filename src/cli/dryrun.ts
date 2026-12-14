@@ -4,6 +4,8 @@
 // differences are in tests/deno/DIFFERENCES.md (D10-D12).
 import * as fs from "../core/fs.ts";
 import { dirname, join, resolve } from "../core/path.ts";
+import { baseEnvNames, powershellPath } from "../core/platform.ts";
+import { psArgs } from "../helper/stores/wincred.ts";
 import { type Places, resolveRecipe } from "../core/resolve.ts";
 import { minEngineFor } from "../core/feed.ts";
 import { isV2 } from "../core/recipe/types.ts";
@@ -109,7 +111,7 @@ export async function dryRecipe(site: string, places: Places, today?: Date): Pro
 // ---------- store readiness (the recovery stores and env; the rest arrive in Phase 4) ----------
 async function run(bin: string, args: string[], ms = 5000): Promise<{ code: number; err: string; out: string } | null> {
   const env: Record<string, string> = {};
-  for (const k of ["PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "TMPDIR"]) {
+  for (const k of baseEnvNames()) {
     const v = Deno.env.get(k);
     if (v !== undefined) env[k] = v;
   }
@@ -152,6 +154,7 @@ function errorKind(code: number, text: string): string {
 }
 
 const KEYCHAIN_LOGIN = "unlock your login keychain (security unlock-keychain)";
+const WINCRED_LOGIN = "sign in to Windows as the user that runs Keystand";
 const SECRET_TOOL_LOGIN = "unlock your keyring (log in to the desktop session)";
 
 export async function storeStatus(name: string, opts: Obj): Promise<StoreStatus> {
@@ -187,6 +190,30 @@ export async function storeStatus(name: string, opts: Obj): Promise<StoreStatus>
       detail: `service "${typeof opts.service === "string" ? opts.service : "keystand"}"`,
       fix: null,
     };
+  }
+  if (name === "wincred") {
+    const ps = powershellPath();
+    const r = ps ? await run(ps, psArgs("probe", "probe:000000000000"), 30000) : null;
+    if (!r) {
+      return {
+        installed: false,
+        ready: false,
+        detail: "Windows PowerShell not found",
+        fix: "Windows only (Windows PowerShell 5.1, built in to Windows 10 and 11)",
+      };
+    }
+    if (r.code === -9) {
+      return { installed: true, ready: false, detail: "wincred: timed out after 30s", fix: WINCRED_LOGIN };
+    }
+    if (r.code !== 0 && r.code !== 44) {
+      return {
+        installed: true,
+        ready: false,
+        detail: "wincred: the Credential Manager isn't reachable",
+        fix: WINCRED_LOGIN,
+      };
+    }
+    return { installed: true, ready: true, detail: "Credential Manager reachable", fix: null };
   }
   if (name === "secret-tool") {
     const r = await run("secret-tool", ["lookup", "service", "keystand-probe", "account", "none"]);

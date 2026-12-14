@@ -16,7 +16,8 @@
 //
 // Each fixed place is fs.allow()ed just before it is read (src/core/fs.ts guards every read).
 import * as fs from "../core/fs.ts";
-import { join, resolve } from "../core/path.ts";
+import { join, resolve, within } from "../core/path.ts";
+import { homeDir, isWindows } from "../core/platform.ts";
 import * as fp from "./fingerprint.ts";
 import type { RunFn } from "./stores/runner.ts";
 import { runCli } from "./stores/runner.ts";
@@ -141,6 +142,19 @@ export const DENY = [
   "~/.keygal",
   "~/.password-store",
   "~/.local/share/keyrings",
+  // Windows: browsers' profiles, mail, saved credentials and DPAPI master keys (src/core/platform.ts)
+  "~/AppData/Local/Google",
+  "~/AppData/Local/Microsoft/Edge",
+  "~/AppData/Local/BraveSoftware",
+  "~/AppData/Local/Chromium",
+  "~/AppData/Local/Mozilla",
+  "~/AppData/Roaming/Mozilla",
+  "~/AppData/Roaming/Thunderbird",
+  "~/AppData/Local/Microsoft/Credentials",
+  "~/AppData/Roaming/Microsoft/Credentials",
+  "~/AppData/Roaming/Microsoft/Protect",
+  "~/AppData/Local/Microsoft/Windows/INetCookies",
+  "~/AppData/Local/Packages",
 ];
 const KEYCH = "A-Za-z0-9_\\-.";
 const STOP = new Set(" \t\r\n\"'`,;()[]{}<>|\\");
@@ -175,16 +189,12 @@ export interface Report {
 }
 
 function envHome(): string | null {
-  try {
-    return Deno.env.get("HOME") ?? null;
-  } catch {
-    return null;
-  }
+  return homeDir(); // $HOME; %USERPROFILE% on Windows
 }
 
 /** os.path.expanduser (the process's HOME) + abspath. */
 export function expand(p: string, home: string | null = envHome()): string {
-  if (home && (p === "~" || p.startsWith("~/"))) p = home + p.slice(1);
+  if (home && (p === "~" || p.startsWith("~/") || (isWindows && p.startsWith("~\\")))) p = home + p.slice(1);
   return resolve(p);
 }
 
@@ -209,7 +219,7 @@ export function denied(path: string, homes: (string | null)[] = []): boolean {
     if (!h) continue;
     for (const d of DENY) {
       const x = expand(d, h);
-      if (p === x || p.startsWith(x + "/")) return true;
+      if (within(p, x)) return true;
     }
   }
   return false;

@@ -11,6 +11,30 @@ const ext = typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.id
 const CONSENT_VERSION = "automation-2"; // keep in step with background.js
 const TERMS_VERSION = "2026-12-07"; // legal/terms.md "Version:"
 
+// Step 1 shows the one-liner for this computer: macOS and Linux (sh) or Windows (PowerShell). The page above it
+// (welcome.html) carries the macOS/Linux text, so a page that never runs this script is still right for most people.
+const INSTALL = {
+  sh: { cmd: "curl -fsSL https://keystand.dev/install.sh | sh", where: "a terminal" },
+  ps: { cmd: "irm https://keystand.dev/install.ps1 | iex", where: "PowerShell" },
+};
+function installFor(platform, ua) {
+  // "Win32" / "Windows"; never match "Darwin" (it contains "win")
+  return /^win/i.test(platform || "") || (!platform && /Windows NT/.test(ua || "")) ? INSTALL.ps : INSTALL.sh;
+}
+function platformOf() {
+  try {
+    const nav = typeof navigator !== "undefined" ? navigator : {};
+    return [(nav.userAgentData && nav.userAgentData.platform) || nav.platform || "", nav.userAgent || ""];
+  } catch (_) { return ["", ""]; }
+}
+{
+  const [platform, ua] = platformOf();
+  const i = installFor(platform, ua);
+  $("install-cmd").textContent = i.cmd;
+  $("install-label").textContent = `Paste this in ${i.where}:`;
+  $("agent-text").textContent = `Install Keystand: ${i.where === "PowerShell" ? "in PowerShell " : ""}run ${i.cmd} (it also starts Keystand), then run keystand doctor.`;
+}
+
 for (const b of document.querySelectorAll("button.copy")) {
   b.addEventListener("click", async () => {
     const text = $(b.dataset.copy).textContent.trim();

@@ -435,7 +435,8 @@ for (const name of Object.keys(SPECS)) {
 // ---------------- registry ----------------
 /** Tested store by store in stores_list_test.ts instead (env:import / Netlify's API; latchkey through node + runCli),
  * with the same never-in-argv-or-env checks. */
-const LIST_TESTED = new Set(["latchkey", "netlify"]);
+// wincred: Windows only; its command construction and logic are tested in wincred_test.ts with a fake PowerShell.
+const LIST_TESTED = new Set(["latchkey", "netlify", "wincred"]);
 
 Deno.test("registry: every storing store has a contract spec", () => {
   const storing = Object.entries(STORES).filter(([n, c]) => !c.caps.detect_only && !LIST_TESTED.has(n)).map(([n]) => n);

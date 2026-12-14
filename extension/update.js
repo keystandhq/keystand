@@ -10,6 +10,7 @@ const UPDATE_COMMANDS_KNOWN = [
   "brew upgrade keystand",
   "npm install -g keystand",
   "curl -fsSL https://keystand.dev/install.sh | sh",
+  "irm https://keystand.dev/install.ps1 | iex",
   "git pull && deno task compile",
   "git pull",
 ];

@@ -20,6 +20,7 @@ import { VERSION } from "../generated/build_info.ts";
 import { call as helperCall, type Ctx, HelperDown } from "./next.ts";
 import { cmdSettings, type Term } from "./settings.ts";
 import { projectPolicy } from "./telemetry.ts";
+import { type AutostartApi, realAutostart } from "./autostart.ts";
 
 // deno-lint-ignore no-explicit-any
 type Obj = Record<string, any>;
@@ -38,6 +39,8 @@ export interface SetupIO {
   which: (name: string) => Promise<string | null>;
   call: (method: string, path: string, body?: unknown, timeoutMs?: number) => Promise<[number, Obj]>;
   now: () => Date;
+  /** start the helper at sign-in (src/cli/autostart.ts); absent in tests that don't exercise it */
+  autostart?: AutostartApi | null;
 }
 
 function realIO(c: Ctx): SetupIO {
@@ -52,6 +55,7 @@ function realIO(c: Ctx): SetupIO {
     which: (n) => resolveBin(n),
     call: (m, p, b, t) => helperCall(c.home, m, p, b, t),
     now: () => new Date(),
+    autostart: realAutostart(),
   };
 }
 
@@ -374,6 +378,27 @@ export async function cmdSetup(c: Ctx, rest: string[], flags: Flags, io: SetupIO
     }
     for (const p of s.paired) c.out(`   paired: ${p.profile}` + (s.profiles.includes(p.profile) ? " (connected)" : ""));
   } else if (!tty) c.out("   Then pair the extension: keystand pair <the code its popup shows>");
+  // start at sign-in: asked once (the answer is kept in setup.json), the default is yes
+  let autostartChoice: string | undefined = (await setupRecord(c.home))?.autostart;
+  if (io.autostart) {
+    const now = await io.autostart.status();
+    if (now === "on") autostartChoice = "on";
+    else if (!tty) c.out("   Start the helper when you sign in: keystand autostart on");
+    else if (autostartChoice !== "declined" && autostartChoice !== "on") {
+      const a = ask("   Start the helper when you sign in to this computer? [Y/n]:").toLowerCase();
+      if (a === "n" || a === "no") {
+        autostartChoice = "declined";
+        c.out("   Not set up. Later: keystand autostart on");
+      } else {
+        try {
+          c.out(`   Done (${await io.autostart.on()}). Remove it any time: keystand autostart off`);
+          autostartChoice = "on";
+        } catch (e) {
+          c.out(`   Couldn't set it up (${(e as Error).message}). Try later: keystand autostart on`);
+        }
+      }
+    }
+  }
 
   // 2. approvals
   H(2, "What agents may do without asking");
@@ -462,7 +487,16 @@ export async function cmdSetup(c: Ctx, rest: string[], flags: Flags, io: SetupIO
     await fs.mkdirp(c.home, 0o700);
     await fs.writeAtomic0600(
       join(c.home, SETUP_FILE),
-      JSON.stringify({ schema: SETUP_SCHEMA, at: io.now().toISOString(), version: VERSION }, null, 2) + "\n",
+      JSON.stringify(
+        {
+          schema: SETUP_SCHEMA,
+          at: io.now().toISOString(),
+          version: VERSION,
+          ...(autostartChoice ? { autostart: autostartChoice } : {}),
+        },
+        null,
+        2,
+      ) + "\n",
     );
     return 0;
   }

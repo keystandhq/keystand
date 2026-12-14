@@ -37,6 +37,17 @@ export const ENV_DENY_EXACT = new Set([
   "EDITOR",
   "VISUAL",
   "PAGER",
+  // Windows: where a program looks for itself and its files (names are case-insensitive there)
+  "USERPROFILE",
+  "APPDATA",
+  "LOCALAPPDATA",
+  "PATHEXT",
+  "COMSPEC",
+  "SYSTEMROOT",
+  "WINDIR",
+  "TEMP",
+  "TMP",
+  "USERNAME",
 ]);
 export const ENV_DENY_PREFIX = [
   "LD_",

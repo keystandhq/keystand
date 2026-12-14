@@ -350,6 +350,15 @@ Deno.test("the CHECK's GLOB patterns agree with PATHLIKE on dumps() text", () =>
       "/varx/",
       "/USERS/a",
       "{}",
+      // Windows: drive with forward slashes, UNC (four backslashes in dumps() text), ~\ (two)
+      "C:/Users/a",
+      '"d:/x',
+      "ab:/x",
+      "\\\\\\\\server\\\\share",
+      '"\\\\\\\\server',
+      "x\\\\\\\\server",
+      "~\\\\x",
+      "a~\\\\x",
     ];
     for (const s of samples) {
       const got = db.prepare(`SELECT ${pathlikeSql("?1")} AS p`).get(s) as Obj;

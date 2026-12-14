@@ -14,6 +14,7 @@
 //   legal/terms.md          the /terms/ page (same source as the extension's copy)
 //   legal/privacy.md        the /privacy/ page (same source as the extension's copy)
 //   site/install.sh         served as /install.sh (docs/release.md)
+//   site/install.ps1        served as /install.ps1 (Windows; docs/windows.md)
 // A site gets a page only when it has site/data/<site>.json (the human-reviewed gate).
 //
 // Rules (site/STYLE.md): a key page keeps the question people search for ("How to get an X API key"), answers it
@@ -1345,6 +1346,8 @@ export async function build(out = OUT): Promise<string[]> {
   await put("robots.txt", `User-agent: *\nAllow: /\n\nSitemap: ${SITE_URL}/sitemap.xml\n`);
   // curl -fsSL https://keystand.dev/install.sh | sh  (the release installer; tests/deno/install_test.ts)
   await put("install.sh", await Deno.readTextFile(`${ROOT}site/install.sh`));
+  // irm https://keystand.dev/install.ps1 | iex  (the Windows installer; docs/windows.md)
+  await put("install.ps1", await Deno.readTextFile(`${ROOT}site/install.ps1`));
   const lastmod = (p: Page) => [facts(p).checked, p.recipe?.verified?.at].filter(Boolean).sort().at(-1);
   const newest = pages.map(lastmod).filter(Boolean).sort().at(-1);
   await put(

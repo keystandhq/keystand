@@ -24,6 +24,7 @@ import * as secret_tool from "./secret_tool.ts";
 import * as supabase from "./supabase.ts";
 import * as vault from "./vault.ts";
 import * as vercel from "./vercel.ts";
+import * as wincred from "./wincred.ts";
 import * as wrangler from "./wrangler.ts";
 
 export type StoreClass = typeof Store & (new (opts?: Record<string, any> | null, init?: StoreInit) => Store);
@@ -34,6 +35,7 @@ for (
     env_file,
     keychain,
     secret_tool,
+    wincred,
     op,
     bw,
     doppler,
