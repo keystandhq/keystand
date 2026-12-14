@@ -43,6 +43,10 @@ keystand perms <key_id|site> [--set p1,p2] [--add p] [--rm p] [--scope k=v] [--u
 keystand setup [--json]               # once per machine: helper + pairing, approvals, telemetry, and
                                      # Bash(keystand:*) in Claude Code's permissions.allow after a TTY yes
                                      # (--json / no terminal: report + snippet, writes nothing; docs/setup.md)
+keystand tour [deepgram|weather] [--city NAME] [--json] [--reset]
+                                     # first run: get a first key, then use it once (docs below). Deepgram says one
+                                     # line (audio saved under ~/.keystand/tour, Play button on the setup page);
+                                     # WeatherAPI gives the weather where you are. --json / no terminal: the steps
 keystand init [path] [--yes] [--json]  # scan a repo or app folder -> keys needed, vault, run command; writes .keystand.json on y/--yes
              [--store S] [--wiring runner|env] [--apply-wiring]
                                      # also: how secrets are stored/read now, a recommended store with reasons, the
@@ -193,6 +197,29 @@ keystand ledger …                      # the SQLite ledger: status and its syn
 keystand telemetry show [--json] | telemetry status [--json]   # the anonymous usage events queued here
 keystand licenses | permissions | --version
 ```
+
+## The first-run tour
+
+`keystand tour` takes a new user from install to a first key and a result they can see or hear. It picks for you:
+a tour whose site already has a Keystand key (instant), else the first of Deepgram (hear it) and WeatherAPI (ask it
+the weather) that this Chrome profile can use, and says why. The key comes from `keystand get` as always, so every
+approval applies (`mint_approval`, and `sign_up` stays off: with no account on the site it returns `needs_human` with
+the exact sentence for the user). Then the CLI itself makes one call with the key, read through the same store path
+`keystand check` uses and sent only in a request header (Deepgram `Authorization: Token`, WeatherAPI `key`), never
+printed or put in a URL, argv or env.
+
+- **Deepgram**: text-to-speech says "Welcome to Keystand. Autofetch hundreds of API keys in a fast and secure way."
+  The mp3 is saved to `~/.keystand/tour/welcome.mp3` (not a secret) and handed to the helper, so the Keystand setup
+  page in Chrome shows a Play button (autoplay needs a click). Without the extension, open the saved file.
+- **WeatherAPI**: `current.json` with `q=auto:ip` (WeatherAPI finds you by IP; no location permission). One line:
+  "It's 11°C and cloudy in Chicago." No usable location: `keystand tour weather --city NAME`.
+- A failed demo call (401, 402, 429, 5xx, timeout) is one plain line that says the key was delivered; a free-tier
+  limit is said to be one. Exit 3 (`partial`): key delivered, demo failed.
+- **State** is `tour` in `~/.keystand/setup.json` (`state` not-started|in-progress|done, `stage`, `site`, `at`; other
+  fields are kept). It turns `done` after the first successful demo; `--reset` starts over. The helper shows it, with
+  the number of active keys, to the setup page and popup. First time = not done and no active key.
+- **Agents**: `keystand tour --json` (or no terminal) prints `keystand.tour/1` with `steps` to follow
+  (`[{id, say, run, expect}]`); `keystand tour <site> --json` runs the tour and returns `line` or `audio.path`.
 
 ## Several Chrome profiles
 

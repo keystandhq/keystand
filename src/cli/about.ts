@@ -12,7 +12,7 @@ export const START_HERE = [
 ];
 
 const COMMANDS: Record<string, string[]> = {
-  "start here": ["about", "skill-md", "plan", "doctor"],
+  "start here": ["about", "skill-md", "plan", "doctor", "tour"],
   "get a key": ["get <site>", "get <site> --dry-run", "up", "add <site> --browser"],
   "track and clean up": ["list", "check", "rotate <id> --dry-run", "revoke <id> --dry-run", "sync"],
   "see what a site can do": ["info <site>", "sites --json", "plan --all --json"],

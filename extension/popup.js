@@ -177,6 +177,12 @@ function renderNow(s) {
   views.update = views.ready; // ready, and the update card below says what is new
   fill($("now"), (views[st] || views.ready)());
   renderUpdate(s.update, st);
+  // One line while the first-run tour (extension/tour.js, docs/tour.md) isn't done: the setup page has the two choices.
+  const tv = tourView(s);
+  $("tour").hidden = !tv.banner || !["ready", "update"].includes(st);
+  if (!$("tour").hidden) {
+    fill($("tour"), "First key: run ", h("code", {}, "keystand tour"), " (or ", h("a", { href: "#", onclick: (e) => { e.preventDefault(); setupPage(); } }, "pick one here"), ").");
+  }
   const a = AUTONOMY[s.autonomy];
   $("autonomy").hidden = !a;
   if (a) fill($("autonomy"), `${a} · change with `, h("code", {}, "keystand settings"));

@@ -92,7 +92,7 @@
     {
       "id": "key-destinations",
       "title": "Where a key goes",
-      "statement": "A new key goes only to the stores you chose (a .env file, the Keychain, or your vault), to the issuing site's own API to check it, and between the extension and the helper on your computer; if every chosen store fails, Keystand tries to keep it in the Keychain until keystand sync delivers it and deletes that copy.",
+      "statement": "A new key goes only to the stores you chose (a .env file, the Keychain, or your vault), to the issuing site's own API to check it (or, once, for the demo call of `keystand tour`), and between the extension and the helper on your computer; if every chosen store fails, Keystand tries to keep it in the Keychain until keystand sync delivers it and deletes that copy.",
       "scope": ["cli", "helper", "extension"],
       "verify": {
         "read": [
@@ -418,6 +418,8 @@
       { "host": "api.cloudflare.com", "contacted": true, "by": ["cli", "helper"], "sends": "your Cloudflare API token and token-management requests (keystand cloudflare / apiSteps)", "files": ["src/helper/apimint/cloudflare.ts"], "why": "Cloudflare API-minted tokens", "claim": "net-cli-helper" },
       { "host": "dash.cloudflare.com", "contacted": true, "by": ["browser-tab", "extension"], "sends": "opens the dashboard tab to read public account ids (on the recipe's domains)", "files": ["src/helper/apimint/cloudflare.ts", "extension/background.js"], "why": "Cloudflare account id lookup and a link", "claim": "recipes-on-domain" },
       { "host": "api.render.com", "contacted": true, "by": ["cli", "helper"], "sends": "your Render API key and the secret value (Render store)", "files": ["src/helper/stores/render.ts"], "why": "Render env-var store", "claim": "key-destinations" },
+      { "host": "api.deepgram.com", "contacted": true, "by": ["cli"], "sends": "the key in an Authorization header and one fixed sentence, once, for the first-run tour (keystand tour deepgram); Deepgram speaks it", "files": ["src/core/tour.ts"], "why": "DEEPGRAM_URL: the tour's text-to-speech demo (the CLI's own call, not the browser's; the host is in the baked allow-net)", "claim": "key-destinations" },
+      { "host": "api.weatherapi.com", "contacted": true, "by": ["cli"], "sends": "the key in the `key` header and q=auto:ip (or a city you named), once, for the first-run tour (keystand tour weather)", "files": ["src/core/tour.ts"], "why": "WEATHER_URL: the tour's current-weather demo (the CLI's own call; the host is in the baked allow-net)", "claim": "key-destinations" },
       { "host": "app.infisical.com", "contacted": true, "by": ["cli", "helper"], "sends": "your Infisical token and the secret value (Infisical store)", "files": ["src/helper/stores/infisical.ts"], "why": "INFISICAL_DEFAULT, Infisical Cloud US (EU, eu.infisical.com, is chosen in the config; both are in STORE_REST_HOSTS)", "claim": "key-destinations" },
       { "host": "api.netlify.com", "contacted": true, "by": ["cli", "helper"], "sends": "your Netlify token, and the secret value when a deploy context is chosen (Netlify store)", "files": ["src/helper/stores/netlify.ts"], "why": "Netlify REST API (API): the env var with a context, in the HTTPS body", "claim": "key-destinations" },
       { "host": "indraneelk.github.io", "contacted": true, "by": ["helper"], "sends": "a plain GET for recipes.json and .sig (no key, no id)", "files": ["src/core/feed.ts"], "why": "FEED_URL, the signed recipe feed", "claim": "feed-signed" },
@@ -456,6 +458,9 @@
     ],
     "networkCalls": [
       { "file": "src/cli/next.ts", "match": "fetch(`http://127.0.0.1:${port()}${path}`", "why": "CLI -> local helper", "to": "127.0.0.1:8798", "claim": "net-cli-helper" },
+      { "file": "src/core/tour.ts", "match": "r = await fetchFn(DEEPGRAM_URL, {", "why": "the first-run tour: one text-to-speech call with the key in a header (the fetch is injected so tests use a fake)", "to": "api.deepgram.com", "claim": "key-destinations" },
+      { "file": "src/core/tour.ts", "match": "r = await fetchFn(url, {", "why": "the first-run tour: one current-weather call with the key in the `key` header (the place, never the key, is in the URL)", "to": "api.weatherapi.com", "claim": "key-destinations" },
+      { "file": "extension/background.js", "match": "fetch(`${NEXT}/ext/tour/audio`", "why": "the setup page's Play button: the tour's mp3 from the paired helper (pairing token, extension origin); no key is involved", "to": "127.0.0.1:8798", "claim": "net-extension" },
       { "file": "src/core/telemetry.ts", "match": "fetch(S.ENDPOINT", "why": "the daily anonymous batch (checked against the net permission first)", "to": "telemetry.keystand.dev", "claim": "telemetry-anonymous" },
       { "file": "src/helper/apimint/cloudflare.ts", "match": "await fetchFn(url, {", "why": "Cloudflare API calls with the user's token", "to": "api.cloudflare.com", "claim": "net-cli-helper" },
       { "file": "src/helper/apimint/cloudflare.ts", "match": "fetch(...a)", "why": "default fetchFn", "to": "api.cloudflare.com", "claim": "net-cli-helper" },
@@ -496,6 +501,7 @@
       { "file": "src/learn/learn.ts", "match": "`https://${host}${path}${search}${hash}`", "why": "keysPageFrom: rebuilds a recipe's keys-page URL from an https page URL on the recipe's own domains (no port or credentials; only a short ?a=b and #id kept); a URL with a key-like string, email, UUID or long number is dropped (no request here)" }
     ],
     "reveals": [
+      { "file": "src/cli/tour.ts", "match": "return s ? s.revealStr() : null;", "why": "the first-run tour: the key goes only into one request header of the demo call (never printed, logged, or put in a URL, argv or env)" },
       { "file": "src/cli/lifecycle.ts", "match": "return [s.revealStr(), {", "why": "copy/import: value read from a store, in memory, to deliver to another store" },
       { "file": "src/cli/lifecycle.ts", "match": "hint: keyHint(secret.revealStr()", "why": "the masked local hint" },
       { "file": "src/cli/phase4.ts", "match": "checkKeyUnlessBlocked(c.places, e.site, recipe, s.revealStr())", "why": "key check (provider API; none for a blocked site)" },
@@ -550,6 +556,8 @@
       { "file": "src/helper/stores/latchkey.ts", "match": "'const lk = await import(pathToFileURL(join(dir, \"index.js\")).href);',", "why": "a line of the fixed Node program the Latchkey store runs in a child process (EMBED): loads the installed latchkey package, after checking its package.json name; nothing is imported into Keystand" }
     ],
     "atob": [
+      { "file": "src/helper/server.ts", "match": "Uint8Array.from(atob(b.audio)", "why": "the tour's mp3 from the CLI (base64, size-capped, checked to be an mp3), kept as data and played by the setup page (data)" },
+      { "file": "extension/tour.js", "match": "const bin = atob(String(b64 || \"\"));", "why": "the tour's mp3 from the helper (base64) to bytes for an audio Blob (data)" },
       { "file": "src/cli/next.ts", "match": "atob(m[1])", "why": "decodes the PNG of a debug screenshot to write it to a file (data)" },
       { "file": "src/core/feed.ts", "match": "const bin = atob(s);", "why": "base64 of the pinned key and signature (data)" },
       { "file": "extension/bundled.js", "match": "Uint8Array.from(atob(s)", "why": "base64 of the pinned key and signature (data)" },

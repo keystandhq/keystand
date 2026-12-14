@@ -79,7 +79,7 @@ it only to get, deliver, rotate or revoke the user's API keys and to sign the us
 to us or anyone else, use it for advertising, or sell it, and no human reads it.
 
 **In-extension disclosure and consent:** on install (and whenever the consent version changes) `welcome.html` opens: the
-setup page, three steps (install and start, allow automation, pair). Step 2 is the one consent: the disclosure in full,
+setup page, four steps (install and start, allow automation, pair, get your first key). Step 2 is the one consent: the disclosure in full,
 then the **Allow automation** button under it:
 
 > Automation includes signing in, signing up, and reading email codes to sign up.
@@ -88,6 +88,15 @@ then the **Allow automation** button under it:
 > While a key run is going, Chrome shows "Keystand started debugging this browser". Keystand uses it to answer pop-up dialogs so a run never hangs.
 > Everything can be switched off from the CLI.
 > By allowing automation you agree to the Terms of Service and the Privacy Policy (links to keystand.dev/terms/ and keystand.dev/privacy/; the bundled `terms.html` and `privacy.html` stay in the package as offline copies)
+
+**Step 4, the first-run tour** (`welcome.html`, `tour.js`; after pairing only): two cards, "Hear your agent talk"
+(`keystand tour deepgram`) and "Ask your agent about the weather" (`keystand tour weather`), each with a copy button,
+plus a line to give the agent. It shows the helper's live record of the tour (signing in, delivering, done) and, when
+done, collapses to a small "Keystand is ready" panel with the result: a weather line, or a Play button for the one
+mp3 the helper holds (the setup page asks the background for it; the background makes one GET to the helper on
+127.0.0.1 with the pairing token, extension origin only; the page plays it in an `<audio>` element from a `blob:` URL).
+The extension makes no other request and runs no code the helper sends: the key and the demo call stay in the CLI, and
+nothing on the page is a key. The popup shows a one-line banner while the tour isn't done.
 
 Until it is clicked the extension takes no job, doesn't pair with (or even look for) the helper, handles no key, opens
 no page and never opens Gmail (`consented()` in `background.js`; `CONSENT_VERSION` `automation-2`). `automation-2` (2026-12-12) added the debugger-bar line; the earlier versions (`automation-1`, and the split
@@ -131,6 +140,7 @@ page and "Start Keystand" in its popup. To test:
    (the setup page shows the one for your computer)
 3. Start the helper:  cd ~ && keystand-helper serve      (leave it running)
 4. The setup page (step 3) and the Keystand icon show a 6-digit code. In a second terminal:  keystand pair <code>
+   (After pairing, step 4 of the setup page offers a first-key tour; a reviewer can skip it.)
 5. Sign in to https://huggingface.co in this Chrome profile (a free account works).
 6. In a project folder:  keystand get huggingface
    Keystand opens Hugging Face's Access Tokens page, creates a token, and saves it to .env in that folder.
