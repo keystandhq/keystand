@@ -10,6 +10,7 @@ import { cmdAdd, type KeyIn, readHidden } from "../../src/cli/add.ts";
 import { byHand, withByHand } from "../../src/cli/phase4.ts";
 import { result } from "../../src/core/result.ts";
 import { CHECK_HOSTS, CLIPBOARD_CLIS, PHASE4_CLI, PHASE4_HELPER } from "../../src/permissions.ts";
+import { ceilingForTests } from "../../src/core/ceiling.ts";
 
 allowTestRoots();
 type Obj = Record<string, any>;
@@ -292,6 +293,7 @@ Deno.test({
       domains: ["mockdash.dev", host.split(".").slice(-2).join(".")],
       check: { url: `https://${host}/v1/me`, header: "Authorization", value: "Bearer {key}" },
     };
+    ceilingForTests("mockdash", recipe.domains); // the made-up site gets checks as a registry site would
     const r = await rig(recipe);
     const seen: string[] = [];
     const fetchFn = ((u: string, init: Obj) => {

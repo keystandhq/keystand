@@ -97,7 +97,49 @@ export function urlOn(url: unknown, domains: unknown): boolean {
   }
   if (w.protocol !== "https:" || w.username || w.password || w.port || w.hostname.toLowerCase() !== h) return false;
   const ds = Array.isArray(domains) ? domains : [];
-  return ds.some((d) => typeof d === "string" && (h === d || h.endsWith("." + d)));
+  return ds.some((d) => typeof d === "string" && hostUnder(h, d));
+}
+
+/** Roots where anyone can get a subdomain (customer sites, user-deployed apps, hosted clusters): a domain entry that
+ * is one of these (or under one) matches only that exact host, never its subdomains. Kept in step with MULTI_TENANT
+ * in extension/background.js (tests/deno/ceiling_test.ts compares them). */
+export const MULTI_TENANT: readonly string[] = [
+  "atlassian.net", // <customer>.atlassian.net
+  "fal.run", // user-deployed apps
+  "railway.app", // <app>.up.railway.app runs anyone's code
+  "weaviate.cloud", // customer clusters
+  "amazonaws.com",
+  "appspot.com",
+  "azurewebsites.net",
+  "cloudfront.net",
+  "deno.dev",
+  "firebaseapp.com",
+  "fly.dev",
+  "herokuapp.com",
+  "hf.space",
+  "modal.run",
+  "netlify.app",
+  "ngrok-free.app",
+  "ngrok.io",
+  "onrender.com",
+  "pages.dev",
+  "repl.co",
+  "replit.app",
+  "supabase.co",
+  "vercel.app",
+  "web.app",
+  "workers.dev",
+];
+
+/** Is `d` a multi-tenant root, or a host under one? */
+export function isMultiTenant(d: string): boolean {
+  const x = d.toLowerCase();
+  return MULTI_TENANT.some((m) => x === m || x.endsWith("." + m));
+}
+
+/** Host `h` is `d` itself, or under `d` when `d` isn't (under) a multi-tenant root. */
+export function hostUnder(h: string, d: string): boolean {
+  return h === d || (h.endsWith("." + d) && !isMultiTenant(d));
 }
 
 /** keystand-py base_domain: the registrable-ish domain (two labels, three for co.uk-style). */

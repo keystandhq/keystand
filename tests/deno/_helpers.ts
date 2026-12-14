@@ -58,7 +58,13 @@ async function run(
   const p = new Deno.Command(cmd, {
     args,
     cwd,
-    env: { ...cleanEnv(home), ...extraEnv },
+    // dev mode is explicit now (KEYSTAND_DEV=1): the CLI under test serves the checkout's recipes, as a run from a
+    // checkout used to by itself, unless the test chose a *_DEV value of its own
+    env: {
+      ...cleanEnv(home),
+      ...(Object.keys(extraEnv).some((k) => /^(KEYSTAND|KEYRACK|KEYGAL)_DEV$/.test(k)) ? {} : { KEYSTAND_DEV: "1" }),
+      ...extraEnv,
+    },
     clearEnv: true,
     stdin: stdin === undefined ? "null" : "piped",
     stdout: "piped",

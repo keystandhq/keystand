@@ -124,7 +124,9 @@ Deno.test({
   sanitizeOps: false,
   fn: async () => {
     const t = await setup((job) =>
-      job.cmd === "get" ? { key: CF_KEY, account: "me@example.com", profile: "me@example.com" } : { data: {} }
+      job.cmd === "get" ? { key: CF_KEY, account: "me@example.com", profile: "me@example.com" } : job.cmd === "approve" // the new key's approval (mint_approval popup): Approve
+        ? { data: { approved: true } }
+        : { data: {} }
     );
     try {
       const g = await t.post("/p4/get", {

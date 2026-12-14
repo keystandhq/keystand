@@ -7,8 +7,10 @@ import { assert, assertEquals } from "./_assert.ts";
 import { allowTestRoots, fakeTools, ROOT } from "./_helpers.ts";
 import { startHelper } from "../../src/helper/server.ts";
 import { APPROVAL_DEFAULTS } from "../../src/core/policy.ts"; // every job also carries the approval settings
+import { ceilingForTests } from "../../src/core/ceiling.ts";
 
 allowTestRoots();
+ceilingForTests("mockdash", ["mockdash.dev"]); // the made-up fixture site gets checks as a registry site would
 type Obj = Record<string, any>;
 const REG = JSON.parse(await Deno.readTextFile(`${ROOT}/sites/registry.json`));
 REG.sites.mockdash = { domains: ["mockdash.dev"], reviewed: "2026-12-05", evidence: ["tests/mockdash.js"] };
@@ -114,7 +116,7 @@ async function setup(
         continue;
       }
       const job = await n.json();
-      jobs.push(job);
+      if (job.cmd !== "approve") jobs.push(job); // the new key's approval comes first (answered below)
       await (await fetch(`${base}/ack`, { method: "POST", headers: hdr, body: JSON.stringify({ id: job.id }) })).body
         ?.cancel();
       let res: Obj;
@@ -122,6 +124,7 @@ async function setup(
         res = { error: "the page changed", errorInfo: { kind: "step-failed", step: failStep, action: "readKey" } };
       } else if (job.cmd === "check") res = { data: { valid: !String(job.args?.key).includes("dead") } };
       else if (job.cmd === "manual") res = { data: { opened: true } }; // add --browser: the popup's paste box
+      else if (job.cmd === "approve") res = { data: { approved: true } }; // the new key's approval: Approve
       else res = { error: "unexpected " + job.cmd };
       await (await fetch(`${base}/result`, {
         method: "POST",
@@ -366,6 +369,21 @@ for (
         },
       }, { profile: who });
       try {
+        // the new key's approval (mint_approval popup) needs a connected extension, and this one connects late:
+        // stand in for its popup's Approve click, then let the real get job wait for the late puller
+        // deno-lint-ignore no-explicit-any
+        const hh = t.h as any;
+        const [connected, dispatch, route] = [hh.connected.bind(hh), hh.dispatch.bind(hh), hh.route.bind(hh)];
+        let routes = 0; // the get's own routing (1st) stays unrouted; the approval's (2nd on) sees the stand-in
+        hh.route = (...a: unknown[]) => {
+          if (++routes === 2) hh.connected = () => ["late@example.com"];
+          return route(...a);
+        };
+        hh.dispatch = (cmd: string, args: Obj, o: Obj) => {
+          if (cmd !== "approve") return dispatch(cmd, args, o);
+          [hh.connected, hh.route] = [connected, route];
+          return Promise.resolve({ data: { approved: true } });
+        };
         const g = t.get();
         // deno-lint-ignore no-explicit-any
         const box = (t.h as any).jobs.items as Obj[];

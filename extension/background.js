@@ -131,11 +131,16 @@ function recipeDomains(recipe) {
   if (recipe && recipe.domains && recipe.domains.length) return recipe.domains;
   try { return [baseDomain(new URL(recipe.startUrl).hostname)]; } catch (_) { return []; }
 }
+// Roots where anyone can get a subdomain: a domain entry that is (under) one of these matches only that exact host.
+// Kept in step with MULTI_TENANT in src/core/pyurl.ts (tests/deno/ceiling_test.ts compares them).
+const MULTI_TENANT = ["atlassian.net", "fal.run", "railway.app", "weaviate.cloud", "amazonaws.com", "appspot.com", "azurewebsites.net", "cloudfront.net", "deno.dev", "firebaseapp.com", "fly.dev", "herokuapp.com", "hf.space", "modal.run", "netlify.app", "ngrok-free.app", "ngrok.io", "onrender.com", "pages.dev", "repl.co", "replit.app", "supabase.co", "vercel.app", "web.app", "workers.dev"];
+const multiTenant = (d) => MULTI_TENANT.some((m) => d === m || d.endsWith("." + m));
 function onDomain(url, domains) {
   try {
     const u = new URL(url);
     const h = u.hostname.toLowerCase();
-    return u.protocol === "https:" && !u.username && !u.password && !u.port && domains.some((d) => h === d || h.endsWith("." + d));
+    return u.protocol === "https:" && !u.username && !u.password && !u.port &&
+      domains.some((d) => typeof d === "string" && (h === d || (h.endsWith("." + d) && !multiTenant(d))));
   } catch (_) { return false; }
 }
 
@@ -3034,9 +3039,11 @@ function checkExtraHeaders(chk) {
 }
 async function checkInExtension(recipe, key) {
   // A recipe whose check host isn't baked into the helper: the extension (host access to the recipe's own
-  // domains) calls it. The key is never sent back.
+  // domains) calls it. The key is never sent back. Only the domains the job names (the helper narrows them to the one
+  // host its domain ceiling allowed), never the start page's domain as a fallback.
   const chk = recipe && recipe.check;
-  if (!chk || !onDomain(chk.url, recipeDomains(recipe))) return { valid: null, why: "no check on the recipe's domains" };
+  const doms = Array.isArray(recipe && recipe.domains) ? recipe.domains : [];
+  if (!chk || !doms.length || !onDomain(chk.url, doms)) return { valid: null, why: "no check on the recipe's domains" };
   const method = chk.method || "GET";
   if (!["GET", "POST"].includes(method)) return { valid: null, why: "unsupported method" };
   const headers = { ...checkExtraHeaders(chk), [chk.header || "Authorization"]: String(chk.value || "Bearer {key}").replace("{key}", key) };

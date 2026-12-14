@@ -155,12 +155,41 @@ export async function requestGet(c: Ctx, fl: Flow, site: string, o: Obj, quiet: 
     });
   }
   r = r ?? {};
+  // mint_approval terminal: the helper made no key and asked for a person at a terminal. At a real TTY (never with
+  // --json) ask here and send the same request once more with terminal_yes (as `click --mint` does).
+  if (
+    st === 403 && r.kind === "needs-terminal" && !quiet && Deno.stdin.isTerminal() && Deno.stdout.isTerminal()
+  ) {
+    const ans = prompt(`mint_approval is terminal: create a new ${site} key now? Type yes:`);
+    if ((ans ?? "").trim() === "yes") {
+      try {
+        [st, r] = await call(c.home, "POST", "/p4/get", { ...body, terminal_yes: true }, 400_000);
+      } catch (x) {
+        if (!(x instanceof HelperDown)) throw x;
+        [st, r] = [503, { error: "the helper stopped answering" }];
+      }
+      r = r ?? {};
+    }
+  }
   noteTrace(r);
   if (st === 200 && r.result) return r.result;
   T.note({ kind: r.errorInfo?.kind ?? r.kind ?? (st === 504 ? "timeout" : null) });
   let res: Obj = result("error", { site, error: String(r.error ?? st) });
   if (st === 409 || st === 504) {
     res = result("needs_human", { site, human: human(String(r.error ?? st), `keystand get ${site}`) });
+  }
+  if (st === 403 && r.approved === false) { // a new key waits for the human (mint_approval); nothing was made
+    res = result("needs_human", {
+      site,
+      human: human(
+        r.kind === "needs-terminal"
+          ? `mint_approval is terminal: run \`keystand get ${site}\` yourself at a terminal and type yes`
+          : `Approve the new ${site} key in the Keystand popup (Chrome toolbar) when asked, then run the same ` +
+            `command again (or let agents make keys: keystand settings set mint_approval trusted)`,
+        `keystand get ${site}`,
+      ),
+    });
+    res.error = String(r.error ?? st);
   }
   if (st === 409 && r.profiles) res.profiles = r.profiles;
   if (r.kind === "blocked") Object.assign(res, { reason: "blocked", blocked: r.blocked ?? null }); // signed block list

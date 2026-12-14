@@ -78,10 +78,14 @@ labels, perms, Cloudflare, `init`/`up`, `where`, `rotate`).
 
 ## Core concepts (short)
 
-- **Recipe resolution:** user (`~/.keystand/recipes`, always wins) → dev (the checkout's fetched `recipes/`, on when
-  run from a git checkout; `KEYSTAND_DEV`; not fetched = no dev recipes) → official (newer of the verified feed cache
-  and the bundled snapshot). Helper jobs carry the resolved recipe; **never fall back to another recipe mid-run** (it
-  could mint twice).
+- **Recipe resolution:** user (`~/.keystand/recipes`, always wins) → dev (the checkout's fetched `recipes/`, only
+  with an explicit `KEYSTAND_DEV=1`, never just because it runs from a checkout; `deno task serve` and the test tiers
+  set it; not fetched = no dev recipes) → official (newer of the verified feed cache and the bundled snapshot). Helper
+  jobs carry the resolved recipe; **never fall back to another recipe mid-run** (it could mint twice).
+- **Domain ceiling** (`src/core/ceiling.ts`): every resolved recipe, whatever its source, keeps only the declared
+  domains under the baked registry's domains for its site (`src/generated/sites.ts`, from `sites/registry.json`;
+  multi-tenant roots such as `atlassian.net` match only themselves). A site the registry doesn't list keeps its own
+  domains but gets no automatic key check. Check templates may name only the env vars on `CHECK_ENV_ALLOW`.
 - **Recipes live in `indraneelk/keystand-recipes`**, not here. `recipes.lock.json` pins the commit; `deno task
   recipes` puts it in `recipes/` (a clone; the test tiers and recipe-reading tasks do it first). Edit recipes inside
   `recipes/`, commit and push there, then `deno task recipes update` (lists sites added/removed/changed) and commit

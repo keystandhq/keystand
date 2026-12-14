@@ -1,8 +1,11 @@
 // Where recipes come from (recipe_candidates/resolve_recipe/list_recipes in keystand-py):
 //   1. user:     ~/.keystand/recipes/<site>.json (always wins; must pass lint)
-//   2. dev:      the repo's recipes/, only in dev mode
+//   2. dev:      the repo's recipes/, only in dev mode (KEYSTAND_DEV=1)
 //   3. official: the newer of the verified feed cache and the verified bundled snapshot (feed disabled while
 //                TRUSTED_KEYS holds the placeholder, exactly as in the Python build)
+// Every candidate, whatever its source, runs capped by the domain ceiling (src/core/ceiling.ts): its domains are the
+// declared ones under the baked registry's domains for the site, and `site` is the name it was resolved under.
+import { clampRecipe } from "./ceiling.ts";
 import * as fs from "./fs.ts";
 import { join, stem } from "./path.ts";
 import { recipeHash } from "./pyjson.ts";
@@ -102,7 +105,7 @@ export async function recipeCandidates(site: string, p: Places): Promise<[Obj, M
       continue;
     }
     if (source === "user" && !(await userRecipeOk(f, r, warn))) continue;
-    out.push([r, {
+    out.push([clampRecipe(site, r), {
       source,
       version: null,
       hash: await recipeHash(r),
@@ -112,7 +115,7 @@ export async function recipeCandidates(site: string, p: Places): Promise<[Obj, M
   for (const [source, b] of await officialBundles(p)) {
     const e = b.recipes[site];
     if (e && (e.minEngine ?? 1) <= ENGINE) {
-      out.push([e.recipe, { source, version: b.version, hash: e.hash, level: e.verified ?? null }]);
+      out.push([clampRecipe(site, e.recipe), { source, version: b.version, hash: e.hash, level: e.verified ?? null }]);
     }
   }
   return out;

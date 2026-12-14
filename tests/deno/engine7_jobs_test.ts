@@ -317,6 +317,8 @@ async function capturingHelper(home: string, reply: (cmd: string, args: Obj) => 
   h.workers.set(PROFILE, Date.now());
   (h as any).dispatch = (cmd: string, args: Obj, o: Obj = {}) => {
     sent.push({ cmd, args: structuredClone(args), o });
+    // a new key's approval (mint_approval popup): Approve, unless the test answers it itself
+    if (cmd === "approve" && !reply(cmd, args)?.data) return Promise.resolve({ data: { approved: true } });
     return Promise.resolve(reply(cmd, args));
   };
   return { h, kr, sent, PROFILE };

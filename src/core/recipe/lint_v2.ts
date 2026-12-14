@@ -34,6 +34,7 @@ import {
 import { inPreferredOrder, parseAlt } from "./selectors.ts";
 import { DATE_PLUS_RE_G, findAll, HOST_RE, PLACEHOLDER_RE } from "../patterns.ts";
 import { codePointCompare } from "../pyjson.ts";
+import { hostUnder } from "../pyurl.ts";
 import { FORMAT_V2, isV2 } from "./types.ts";
 import { EXTRAS, extrasKey, extrasOf, isFormatV2, isStep, OLD_EXTRAS, stepName } from "./names.ts";
 
@@ -99,7 +100,7 @@ export function registryRules(c: Ctx, reg: Registry | null | undefined, tier: Ti
     return;
   }
   for (const d of c.doms) {
-    if (!entry.domains.some((o) => d === o || d.endsWith("." + o))) {
+    if (!entry.domains.some((o) => hostUnder(d, o))) { // a multi-tenant root covers only itself (pyurl.ts)
       c.E.push(
         `domains: '${d}' is not an official domain of ${site} (sites/registry.json lists ${entry.domains.join(", ")})`,
       );
