@@ -127,6 +127,7 @@ Deno.test("engine 10: maptiler reads the account's one key (existing + selector)
   assertEquals(rk.action, "readKey");
   assertEquals(rk.existing, true);
   assertEquals(rk.selector, "table tr td:first-child a");
-  assertEquals(r.startUrl, "https://cloud.maptiler.com/account/keys/");
-  assertEquals(r.keysPage, r.startUrl);
+  // starts on the account home so the "API keys" nav click really navigates (live: a click that changes nothing fails)
+  assertEquals(r.startUrl, "https://cloud.maptiler.com/account/");
+  assertEquals(r.keysPage, "https://cloud.maptiler.com/account/keys/");
 });
