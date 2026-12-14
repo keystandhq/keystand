@@ -1448,6 +1448,20 @@
       "evidence": [
         "https://app.tomorrow.io/development/keys"
       ]
+    },
+    "newrelic": {
+      "domains": [
+        "newrelic.com",
+        "one.newrelic.com",
+        "api.newrelic.com",
+        "login.newrelic.com",
+        "id.onenewrelic.com",
+        "newrelicb2c.b2clogin.com"
+      ],
+      "evidence": [
+        "https://one.newrelic.com/api-keys",
+        "https://docs.newrelic.com/docs/apis/intro-apis/new-relic-api-keys/"
+      ]
     }
   }
 }

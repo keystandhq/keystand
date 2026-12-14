@@ -4023,6 +4023,24 @@
           "result": "Google SSO sign-in; keystand get read the account's single key from the keys page row's masked input (input[name=api-key]) and the recipe check (GET /v4/timelines) verified it live."
         }
       ]
+    },
+    "newrelic": {
+      "endToEnd": "yes",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-14",
+          "result": "Google SSO signup (newrelic.com/signup -> newrelicb2c.b2clogin.com details page, display name prefilled); User key NRAK- minted live and read from the shown-once banner; NerdGraph check 401-on-bogus / 200 live."
+        }
+      ]
     }
   }
 }
