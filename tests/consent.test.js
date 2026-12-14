@@ -202,7 +202,7 @@ test("welcome.js and background.js agree on the consent version; the setup page 
   assert.strictEqual(ver("welcome.js", "CONSENT_VERSION"), ver("background.js", "CONSENT_VERSION"));
   assert.ok(!/gmailConsent|GMAIL_CONSENT/.test(fs.readFileSync(path.join(EXT, "popup.js"), "utf8")), "no separate Gmail switch");
   const html = fs.readFileSync(path.join(EXT, "welcome.html"), "utf8");
-  for (const s of ["Install and start Keystand", "install.sh", "give this to your agent", "Allow automation", "Allow automation",
+  for (const s of ["Install and start Keystand", "install.sh", "Do it yourself", "Give instructions to your agent", "Allow automation", "Allow automation",
     "Automation includes signing in, signing up, and reading email codes to sign up.", "never a password",
     "Keys go safely into your chosen vault.", "Nothing is sent back except the CLI's anonymous usage counts.",
     "Everything can be switched off from the CLI.", 'href="terms.html"', 'href="privacy.html"', "Pair this browser",

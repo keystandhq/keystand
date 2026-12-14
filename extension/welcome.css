@@ -144,9 +144,10 @@ a { color: var(--ks-blue-text); }
 
 /* Step 1: the manual route on the left, the agent route on the right; one column when narrow */
 .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-.col { min-width: 0; display: grid; gap: 8px; align-content: start; }
+.col { min-width: 0; display: grid; gap: 8px; align-content: start; background: var(--ks-surface-0); border: 1px solid var(--ks-line-strong); border-radius: var(--ks-radius-md); padding: 14px 16px 16px; }
+.col h3 { margin: 0; font: 700 15px/22px var(--ks-font); color: var(--ks-ink); }
 .col .label { margin: 0; }
-.cols .cmd { align-items: flex-start; }
+.cols .cmd { align-items: flex-start; background: var(--ks-surface-1); }
 .fine + .links { margin-top: 12px; }
 #ask > button.primary { margin-top: 16px; }
 @media (max-width: 560px) { .cols { grid-template-columns: 1fr; } }
@@ -155,3 +156,4 @@ a { color: var(--ks-blue-text); }
 .copy .i-check { display: none; color: var(--ks-ok); }
 .copy.copied .i-copy { display: none; }
 .copy.copied .i-check { display: block; }
+.cols { margin-top: 14px; }
