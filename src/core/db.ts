@@ -48,7 +48,19 @@ export function exportable(e: Entry): boolean {
 // ---------- path-like text: the CHECK constraints mirror PATHLIKE exactly ----------
 // PATHLIKE = (start | whitespace | " | ' | =) then /Users/ /home/ /private/ /tmp/ /var/ X:\\ ~/ , tested on the
 // Python-style dumps() text (ensure_ascii: the only raw whitespace left is a space; a backslash is doubled).
-const PATH_HEADS = ["/Users/", "/home/", "/private/", "/tmp/", "/var/", "[A-Za-z]:\\\\", "~/"];
+// (Windows: X:/ with forward slashes, \\server UNC = four backslashes in the text, ~\ = two)
+const PATH_HEADS = [
+  "/Users/",
+  "/home/",
+  "/private/",
+  "/tmp/",
+  "/var/",
+  "[A-Za-z]:\\\\",
+  "[A-Za-z]:/",
+  "\\\\\\\\",
+  "~/",
+  "~\\\\",
+];
 
 function sqlStr(s: string): string {
   return "'" + s.replaceAll("'", "''") + "'";

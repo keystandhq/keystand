@@ -8,6 +8,7 @@ import { allowTestRoots, tempHome, writeFakeWrappers } from "./_helpers.ts";
 export const FAKE_TOOLS = [
   "security",
   "secret-tool",
+  "powershell", // the wincred store (Windows); its tests use their own fake runner (wincred_test.ts)
   "op",
   "bw",
   "pass",

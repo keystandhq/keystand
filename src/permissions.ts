@@ -139,6 +139,9 @@ export const STORE_CLIS = [
 /** `keystand add --from-clipboard` (the CLI only, never the helper): read the clipboard once, then offer to clear it.
  * DISPLAY / WAYLAND_DISPLAY let the Linux tools find the session's clipboard. */
 export const CLIPBOARD_CLIS = ["pbpaste", "pbcopy", "wl-paste", "wl-copy", "xclip", "xsel"];
+/** `keystand autostart` (the CLI only): the login item's own tool. macOS LaunchAgent, Linux systemd --user; on
+ * Windows the Scheduled Task tool is in WINDOWS_RUN. */
+export const AUTOSTART_CLIS = ["launchctl", "systemctl"];
 const CLIPBOARD_ENV = ["WAYLAND_DISPLAY"]; // DISPLAY and XDG_RUNTIME_DIR are already in STORE_AUTH_ENV
 
 /** Phase 2 CLI (`keystand`, run in a project): talks to its helper on 127.0.0.1:8798; runs `security` /
@@ -256,7 +259,7 @@ export const PHASE4_CLI: Profile = {
     "--allow-read",
     "--allow-write",
     `--allow-net=${[...NET4, TELEMETRY_HOST].join(",")}`,
-    `--allow-run=${[...STORE_CLIS, ...CLIPBOARD_CLIS].join(",")}`,
+    `--allow-run=${[...STORE_CLIS, ...CLIPBOARD_CLIS, ...AUTOSTART_CLIS].join(",")}`,
     `${ENV4},${CLIPBOARD_ENV.join(",")}`,
     "--allow-sys=hostname",
   ],
@@ -287,3 +290,54 @@ export const PROFILES: Record<string, Profile> = {
   "phase4-cli": PHASE4_CLI,
   "phase4-helper": PHASE4_HELPER,
 };
+
+// ---------------------------------------------------------------- Windows (docs/windows.md)
+// The flags above are what macOS and Linux binaries get. The windows-x64 binaries get `windowsFlags(...)`: the POSIX-only
+// tools are dropped, the Windows ones added, every program also by its .exe and .cmd name (Windows resolves a bare name
+// by PATHEXT; how Deno matches --allow-run names there is unverified on hardware), and the environment variables a
+// Windows console program needs. Everything else (read, write, net, sys) is the same.
+const POSIX_ONLY_RUN = [...AUTOSTART_CLIS, "security", "secret-tool", ...CLIPBOARD_CLIS];
+/** System32 tools Keystand runs on Windows: PowerShell 5.1 (the wincred recovery store, the clipboard, nothing else),
+ * icacls (restrict ~/.keystand files to you), taskkill (end a timed-out child's tree), schtasks (the login item). Each is
+ * started by its absolute path under %SystemRoot%, never found through PATH (src/core/platform.ts system32()). */
+export const WINDOWS_RUN = ["powershell", "icacls", "taskkill"];
+/** Only the CLI sets up the login item. */
+export const WINDOWS_CLI_RUN = ["schtasks"];
+export const WINDOWS_ENV = [
+  "USERPROFILE",
+  "HOMEDRIVE",
+  "HOMEPATH",
+  "APPDATA",
+  "LOCALAPPDATA",
+  "ProgramData",
+  "ProgramFiles",
+  "ProgramFiles(x86)",
+  "PATHEXT",
+  "COMSPEC",
+  "SystemRoot",
+  "windir",
+  "TEMP",
+  "TMP",
+  "USERNAME",
+  "USERDOMAIN",
+];
+export function windowsFlags(flags: string[], cli = false): string[] {
+  return flags.map((f) => {
+    if (f.startsWith("--allow-run=")) {
+      const names = f.slice("--allow-run=".length).split(",").filter((n) => !POSIX_ONLY_RUN.includes(n));
+      const all = [...names, ...WINDOWS_RUN, ...(cli ? WINDOWS_CLI_RUN : [])].flatMap((
+        n,
+      ) => [n, `${n}.exe`, `${n}.cmd`]);
+      return "--allow-run=" + [...new Set(all)].join(",");
+    }
+    if (f.startsWith("--allow-env=")) {
+      const have = f.slice("--allow-env=".length).split(",");
+      return "--allow-env=" + [...new Set([...have, ...WINDOWS_ENV])].join(",");
+    }
+    return f;
+  });
+}
+/** The flags to compile `profile` with for `os` ("windows", else the macOS/Linux set). */
+export function flagsFor(p: Profile, os?: string): string[] {
+  return os === "windows" ? windowsFlags(p.flags, p.name.endsWith("-cli")) : p.flags;
+}

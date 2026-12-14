@@ -6,11 +6,22 @@
 // - a timeout kills the child (SIGKILL);
 // - output is captured, never forwarded, and every message derived from it is redacted.
 import * as fs from "../../core/fs.ts";
-import { join } from "../../core/path.ts";
+import { isAbsolute, join } from "../../core/path.ts";
+import {
+  baseEnvNames,
+  exeCandidates,
+  isBatchFile,
+  isWindows,
+  pathDelimiter,
+  system32,
+  taskkillArgs,
+} from "../../core/platform.ts";
 import { resolverRef, Secret, setDefaultRunner, StoreError } from "./base.ts";
 
-export const BASE_ENV = ["PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "TMPDIR"];
-const DEFPATH = "/bin:/usr/bin";
+export const BASE_ENV = baseEnvNames();
+const DEFPATH = isWindows
+  ? `${Deno.env.get("SystemRoot") ?? "C:\\Windows"}\\System32;${Deno.env.get("SystemRoot") ?? "C:\\Windows"}`
+  : "/bin:/usr/bin";
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 
@@ -100,14 +111,27 @@ export function redact(text: string | Uint8Array, secrets: SecretLike[] = []): s
 
 /** Absolute path of a binary: the config's pin if given, else a PATH lookup now. */
 export async function resolveBin(name: string, pinned: string | null = null): Promise<string | null> {
-  if (pinned) return (pinned.startsWith("/") && (await fs.isExecutableFile(pinned))) ? pinned : null;
-  if (name.includes("/")) return (await fs.isExecutableFile(name)) ? name : null;
-  for (const dir of (Deno.env.get("PATH") ?? DEFPATH).split(":")) {
+  // Windows: an executable is name.exe/.com/.cmd/.bat (PATHEXT), tried per folder, .exe first
+  if (pinned) return isAbsolute(pinned) ? await firstExecutable([pinned]) : null;
+  if (name.includes("/") || (isWindows && name.includes("\\"))) return await firstExecutable([name]);
+  for (const dir of (Deno.env.get("PATH") ?? DEFPATH).split(pathDelimiter())) {
     if (!dir) continue;
-    const p = join(dir, name);
+    const hit = await firstExecutable(exeCandidates(name).map((n) => join(dir, n)));
+    if (hit) return hit;
+  }
+  return null;
+}
+async function firstExecutable(paths: string[]): Promise<string | null> {
+  for (const p of paths.flatMap((x) => isWindows && !/\.(exe|com|cmd|bat)$/i.test(x) ? exeCandidates(x) : [x])) {
     if (await fs.isExecutableFile(p)) return p;
   }
   return null;
+}
+
+/** A .cmd/.bat runs through cmd.exe, which re-parses its command line: only plain argument characters go to one
+ * (the store adapters already allowlist every identifier; this is the second check). */
+export function batchArgsSafe(args: string[]): boolean {
+  return args.every((a) => /^[A-Za-z0-9_.:/\\=@,+ -]*$/.test(a) && !a.includes(".."));
 }
 resolverRef.fn = resolveBin;
 
@@ -132,7 +156,47 @@ export interface RunOpts {
 }
 export type RunFn = (argv: string[], o?: RunOpts) => Promise<Result>;
 
-const basename = (p: string) => p.slice(p.lastIndexOf("/") + 1);
+const basename = (p: string) => p.slice(Math.max(p.lastIndexOf("/"), p.lastIndexOf("\\")) + 1);
+
+/** End a child and everything it started: SIGKILL on POSIX, `taskkill /T /F /PID` (from %SystemRoot%) on Windows. */
+async function killTree(child: Deno.ChildProcess): Promise<void> {
+  if (isWindows) {
+    const exe = system32("taskkill.exe");
+    if (exe) {
+      try {
+        await new Deno.Command(exe, {
+          args: taskkillArgs(child.pid),
+          clearEnv: true,
+          env: {},
+          stdin: "null",
+          stdout: "null",
+          stderr: "null",
+        }).output();
+        return;
+      } catch { /* fall through to a plain kill */ }
+    }
+  }
+  try {
+    child.kill("SIGKILL");
+  } catch { /* already gone */ }
+}
+
+// src/core/fs.ts may not spawn a process; on Windows it asks this to run icacls (restrict a file to its owner).
+fs.setAclRunner(async (exe, args) => {
+  try {
+    const r = await new Deno.Command(exe, {
+      args,
+      clearEnv: true,
+      env: { SystemRoot: Deno.env.get("SystemRoot") ?? "" },
+      stdin: "null",
+      stdout: "null",
+      stderr: "null",
+    }).output();
+    return r.success;
+  } catch {
+    return false;
+  }
+});
 
 /** Run argv[0] (resolved) with argv[1:]. Throws StoreError(unavailable) when the binary is missing and
  * StoreError(refused) when a secret would reach argv or env. */
@@ -153,6 +217,11 @@ export const runCli: RunFn = async (argv, o = {}) => {
   }
   const exe = await resolveBin(argv[0], o.binary ?? null);
   if (!exe) throw new StoreError(`${basename(argv[0])} not found`, { kind: "unavailable" });
+  if (isWindows && isBatchFile(exe) && !batchArgsSafe(argv.slice(1))) {
+    throw new StoreError(`${basename(argv[0])}: refusing odd characters in arguments for a .cmd shim`, {
+      kind: "refused",
+    });
+  }
   const data = o.stdin instanceof Secret ? o.stdin.reveal() : o.stdin ?? null;
   let child: Deno.ChildProcess;
   try {
@@ -171,9 +240,7 @@ export const runCli: RunFn = async (argv, o = {}) => {
   let timedOut = false;
   const timer = setTimeout(() => {
     timedOut = true;
-    try {
-      child.kill("SIGKILL");
-    } catch { /* already gone */ }
+    void killTree(child);
   }, (o.timeout ?? 20) * 1000);
   try {
     if (data !== null) {

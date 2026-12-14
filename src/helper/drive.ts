@@ -27,7 +27,7 @@ import { closeFlow, flowFor } from "./phase4.ts";
 import { CREATOR_ONLY_NOTE, CREATOR_VAR, isCreatorRequest } from "./apimint/cloudflare.ts";
 import type { Helper, Session } from "./server.ts";
 import * as fs from "../core/fs.ts";
-import { join } from "../core/path.ts";
+import { isAbsolute, join } from "../core/path.ts";
 import { loginOnlyHost, sensitiveHost } from "../core/sensitive.ts";
 
 type Res = [number, Obj];
@@ -140,7 +140,7 @@ export async function driveExtraPre(h: Helper, s: Session, cmd: string, b: Obj, 
         setting: "delete_click_approval",
         trusted: (m) => m === "trusted",
         profile: sessionProfile(s, b),
-        cwd: typeof b.cwd === "string" && b.cwd.startsWith("/") ? b.cwd : null,
+        cwd: typeof b.cwd === "string" && isAbsolute(b.cwd) ? b.cwd : null,
         hostile: !!s.hostile,
       });
       if (!ok.ok) return [403, { error: `rowclick not approved: ${ok.why}`, approved: false }];
@@ -194,7 +194,7 @@ export async function mintClickPre(h: Helper, s: Session, b: Obj, args: Obj): Pr
     setting: "mint_approval",
     trusted: (m) => m === "trusted",
     profile: sessionProfile(s, b),
-    cwd: typeof b.cwd === "string" && b.cwd.startsWith("/") ? b.cwd : null,
+    cwd: typeof b.cwd === "string" && isAbsolute(b.cwd) ? b.cwd : null,
     hostile: !!s.hostile,
     terminalYes: b.terminal_yes === true,
   });
@@ -230,7 +230,7 @@ export async function deliverReadKey(h: Helper, s: Session, b: Obj, r: Obj): Pro
     ? b.var
     : recipe?.envVar || `${site.toUpperCase().replaceAll("-", "_")}_API_KEY`;
   if (!valid("var", varName)) return [400, { error: `variable name ${varName} isn't allowed; pass --var NAME` }];
-  const env = typeof b.env === "string" && b.env.startsWith("/") ? b.env : null;
+  const env = typeof b.env === "string" && isAbsolute(b.env) ? b.env : null;
   const fwd: Obj = {};
   for (const [k, v] of Object.entries(b.fwd_env ?? {})) if (typeof v === "string") fwd[k] = v;
   let fl;

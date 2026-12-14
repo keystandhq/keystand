@@ -15,7 +15,7 @@
 // (what each Chrome profile is signed in to) is learned here: a poll, a probe, a canary, a mint, a revoke. `check`
 // writes validity to the ledger under its flock.
 import * as fs from "../core/fs.ts";
-import { join } from "../core/path.ts";
+import { isAbsolute, join } from "../core/path.ts";
 import { dumps } from "../core/pyjson.ts";
 import { maskDeep, pyMatch, SITE_RE, siteKeyMasker } from "../core/patterns.ts";
 import { ENGINE, listRecipes, type Places, resolveRecipe } from "../core/resolve.ts";
@@ -1001,7 +1001,7 @@ export class Helper {
           (lg0 as any).close?.();
           const [e, prob, hits] = labels.resolve(all, b.id);
           if (!e && !hits.length && pyMatch(SITE_RE, b.id)) { // a site this ledger has no key for, but a vault does
-            this.checkCwd = typeof b.cwd === "string" && b.cwd.startsWith("/") ? b.cwd : null;
+            this.checkCwd = typeof b.cwd === "string" && isAbsolute(b.cwd) ? b.cwd : null;
             try {
               const vrows = await this.checkVaultRows(b.id);
               if (vrows.length) return json(200, { schema: "keystand.check/1", checks: vrows });
@@ -1020,7 +1020,7 @@ export class Helper {
           }
           only = String(e.id);
         }
-        this.checkCwd = typeof b.cwd === "string" && b.cwd.startsWith("/") ? b.cwd : null;
+        this.checkCwd = typeof b.cwd === "string" && isAbsolute(b.cwd) ? b.cwd : null;
         try {
           const checks = await this.check(only);
           if (!only) checks.push(...await this.checkVaultRows());
@@ -1051,7 +1051,7 @@ export class Helper {
         // for the profile whose Gmail would be read (unknown: the strictest), tightened by the project
         const pol = await jobPolicy(
           this.o.home,
-          typeof b.cwd === "string" && b.cwd.startsWith("/") ? b.cwd : null,
+          typeof b.cwd === "string" && isAbsolute(b.cwd) ? b.cwd : null,
           target.target ?? null,
           true,
         );
@@ -1265,7 +1265,7 @@ export class Helper {
           : cmd === "open" || cmd === "openlink" || cmd === "readkey" || signinFill
           ? 60
           : 30,
-        policyStart: typeof b.cwd === "string" && b.cwd.startsWith("/") ? b.cwd : null,
+        policyStart: typeof b.cwd === "string" && isAbsolute(b.cwd) ? b.cwd : null,
       });
     } finally {
       if (args.mint) this.inflightMint--;

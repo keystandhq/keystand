@@ -10,7 +10,7 @@
 import * as fs from "../../core/fs.ts";
 import { FsDenied } from "../../core/fs.ts";
 import { userHome } from "../../core/compat.ts";
-import { basename, dirname, join, normalize, within } from "../../core/path.ts";
+import { basename, dirname, isAbsolute, join, normalize, within } from "../../core/path.ts";
 import {
   Caps,
   type HeldRow,
@@ -32,7 +32,7 @@ export const ENV_NAME = /^(\.env[A-Za-z0-9_.-]{0,60}|[A-Za-z0-9_.-]{1,60}\.env)$
 /** The one honest line about .env, wherever a user or an agent learns about stores (`keystand stores`, `init`, the
  * docs, the skill): a plaintext file in the project is readable by any agent with file access. */
 export const ENV_WARNING = ".env: supported, but any agent that can read files can read it. Prefer a vault.";
-export const FORBIDDEN_DIRS = [".ssh", ".aws", ".gnupg", ".keystand", ".keyrack", ".keygal", ".config"]; // .keyrack, .keygal: pre-rename
+export const FORBIDDEN_DIRS = [".ssh", ".aws", ".gnupg", ".keystand", ".keyrack", ".keygal", ".config", "AppData"]; // .keyrack, .keygal: pre-rename
 
 const reEsc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const lineRe = (v: string) => new RegExp(`^\\s*(export\\s+)?${reEsc(v)}\\s*=`);
@@ -98,7 +98,7 @@ async function guarded<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 export async function checkEnvPath(path: string): Promise<string> {
-  if (!path.startsWith("/")) throw new StoreError("env file path must be absolute", { kind: "invalid" });
+  if (!isAbsolute(path)) throw new StoreError("env file path must be absolute", { kind: "invalid" });
   const name = basename(path);
   if (!ENV_NAME.test(name)) throw new StoreError("env file must be named .env* or *.env", { kind: "invalid" });
   return await guarded(async () => {

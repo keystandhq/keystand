@@ -8,6 +8,7 @@
 //   schemas:   keystand.x/N is written; keyrack.x/N and keygal.x/N are accepted wherever one is read
 import * as fs from "./fs.ts";
 import { join } from "./path.ts";
+import { homeDir } from "./platform.ts";
 
 export const NAME = "keystand";
 export const OLD_NAMES = ["keyrack", "keygal"] as const;
@@ -42,8 +43,8 @@ export function env(name: string, dflt?: string, get: EnvGet = denoEnv): string 
 }
 
 export function userHome(get: EnvGet = denoEnv): string {
-  const h = get("HOME");
-  if (!h) throw new Error("keystand: HOME is not set");
+  const h = homeDir(get); // $HOME; on Windows %USERPROFILE% first (src/core/platform.ts)
+  if (!h) throw new Error(`keystand: ${Deno.build.os === "windows" ? "USERPROFILE" : "HOME"} is not set`);
   return h;
 }
 

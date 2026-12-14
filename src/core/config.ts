@@ -2,7 +2,8 @@
 // only file that may define stores, endpoints, binaries or env forwarding; a project .keystand.json may only
 // choose among enabled stores. Old key names (sinks, sink_options) still load. No KEYSTAND_* (or older KEYRACK_*) env var is read.
 import * as fs from "./fs.ts";
-import { join } from "./path.ts";
+import { isAbsolute, join } from "./path.ts";
+import { homeDir, isWindows } from "./platform.ts";
 import { pyRepr } from "./pyrepr.ts";
 import { codePointCompare, dumps } from "./pyjson.ts";
 import { InvalidIdent, valid, validate } from "./idents.ts";
@@ -83,6 +84,7 @@ export function normalize<T>(d: T, where = "config"): T {
 export function platformRecovery(os: string = Deno.build.os): string | null {
   if (os === "darwin") return "keychain";
   if (os === "linux") return "secret-tool";
+  if (os === "windows") return "wincred";
   return null;
 }
 
@@ -119,14 +121,16 @@ function checkOpt(store: StoreInfo, key: string, value: unknown, where: string):
   }
 }
 
-const isAbs = (p: string) => p.startsWith("/");
-const expandUser = (p: string, home: string) => p === "~" ? home : p.startsWith("~/") ? home + p.slice(1) : p;
+const isAbs = (p: string) => isAbsolute(p);
+const expandUser = (p: string, home: string) =>
+  p === "~" ? home : p.startsWith("~/") || (isWindows && p.startsWith("~\\")) ? home + p.slice(1) : p;
+const stripSlash = (p: string) => p.replace(isWindows ? /[\\/]+$/ : /\/+$/, "");
 
 export class Config {
   data: Obj;
   readonly path: string;
 
-  constructor(readonly home: string, data: Obj, readonly userHome: string = Deno.env.get("HOME") ?? "/") {
+  constructor(readonly home: string, data: Obj, readonly userHome: string = homeDir() ?? "/") {
     this.path = join(home, "config.json");
     this.data = normalize(data, "config.json");
     this.check();
@@ -192,12 +196,12 @@ export class Config {
           !Array.isArray(v) || v.length > 50 ||
           !v.every((x) =>
             typeof x === "string" && x.length > 0 && x.length < 512 && !x.includes("\x00") &&
-            (x.startsWith("~/") || isAbs(x))
+            (x.startsWith("~/") || (isWindows && x.startsWith("~\\")) || isAbs(x))
           )
         ) throw new ConfigError(`where.${k} must be a list of absolute or ~/ paths`);
         if (
           k === "paths" &&
-          v.some((x: string) => ["/", this.userHome].includes(expandUser(x, this.userHome).replace(/\/+$/, "") || "/"))
+          v.some((x: string) => ["/", this.userHome].includes(stripSlash(expandUser(x, this.userHome)) || "/"))
         ) {
           throw new ConfigError("where.paths can't be / or your whole home folder");
         }

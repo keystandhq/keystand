@@ -3,7 +3,8 @@
 // The compiled binary can't bake "~/.keystand" as a permission (Deno doesn't expand ~ or $HOME at runtime;
 // docs/keystand-v2-plan.md §0), so this guard is what keeps reads narrow. tests/deno/fs_guard_test.ts fails if
 // any other module calls Deno's file APIs.
-import { dirname, resolve, within } from "./path.ts";
+import { dirname, isAbsolute, resolve, within } from "./path.ts";
+import { aclUser, icaclsArgs, isWindows, system32, toNative } from "./platform.ts";
 
 const roots = new Set<string>();
 
@@ -20,6 +21,33 @@ export function allowed(): string[] {
 
 export function resetForTests(): void {
   roots.clear();
+}
+
+// chmod 0600/0700 on POSIX. On Windows there is no chmod: a path asked to be private (no group/other bits) is
+// restricted to the current user with icacls (the runner registers how to spawn it; src/core/fs.ts may not spawn),
+// anything else is left alone. Best effort: under %USERPROFILE% the default ACL already excludes other users.
+type AclRunner = (exe: string, args: string[]) => Promise<boolean>;
+let aclRunner: AclRunner | null = null;
+export function setAclRunner(f: AclRunner | null): void {
+  aclRunner = f;
+}
+/** Test hook: act as Windows for `secure` (the ACL commands are captured instead of run). */
+let forceWin: boolean | null = null;
+export function setWindowsForTests(v: boolean | null): void {
+  forceWin = v;
+}
+async function secure(path: string, mode: number): Promise<void> {
+  if (!(forceWin ?? isWindows)) return await Deno.chmod(path, mode);
+  if ((mode & 0o077) !== 0 || !aclRunner) return;
+  const exe = system32("icacls.exe"), user = aclUser();
+  if (!exe || !user) return;
+  let isDir = false;
+  try {
+    isDir = (await Deno.stat(path)).isDirectory;
+  } catch {
+    /* gone: nothing to restrict */ return;
+  }
+  await aclRunner(exe, icaclsArgs(toNative(path, true), user, isDir)).catch(() => false);
 }
 
 function guard(path: string): string {
@@ -88,7 +116,7 @@ export async function list(dir: string, suffix = ""): Promise<string[]> {
 export async function mkdirp(dir: string, mode?: number): Promise<void> {
   const d = guard(dir);
   await Deno.mkdir(d, { recursive: true, ...(mode ? { mode } : {}) });
-  if (mode) await Deno.chmod(d, mode);
+  if (mode) await secure(d, mode);
 }
 
 /** Atomic write, 0600 from creation (tmp file + fsync + rename), like the Python _write_0600. */
@@ -103,7 +131,7 @@ export async function writeAtomic0600(path: string, text: string): Promise<void>
   } finally {
     f.close();
   }
-  await Deno.chmod(tmp, 0o600);
+  await secure(tmp, 0o600);
   await Deno.rename(tmp, p);
 }
 
@@ -131,7 +159,7 @@ export async function writeBytes(path: string, data: Uint8Array): Promise<void> 
 }
 
 export async function chmod(path: string, mode: number): Promise<void> {
-  await Deno.chmod(guard(path), mode);
+  await secure(guard(path), mode);
 }
 
 /** Exclusive lock on `<path>` (flock, the same lock Python's fcntl.flock takes), released by the callback's end. */
@@ -157,7 +185,7 @@ export async function rename(from: string, to: string): Promise<void> {
  * guarded and the target must resolve inside an allowed root too. Deno needs full read and write permission. */
 export async function symlink(target: string, path: string): Promise<void> {
   const p = guard(path);
-  guard(target.startsWith("/") ? target : `${dirname(p)}/${target}`);
+  guard(isAbsolute(target) ? target : `${dirname(p)}/${target}`);
   await Deno.symlink(target, p);
 }
 
@@ -249,9 +277,9 @@ export async function remove(path: string): Promise<boolean> {
 export async function tempFile0600(dir: string, data: Uint8Array, prefix = "s-"): Promise<string> {
   const d = guard(dir);
   await Deno.mkdir(d, { recursive: true, mode: 0o700 });
-  await Deno.chmod(d, 0o700);
+  await secure(d, 0o700);
   const path = guard(await Deno.makeTempFile({ dir: d, prefix }));
-  await Deno.chmod(path, 0o600);
+  await secure(path, 0o600);
   const f = await Deno.open(path, { write: true, truncate: true });
   try {
     let off = 0;
@@ -276,7 +304,7 @@ export async function writeAtomic0600Bytes(path: string, data: Uint8Array): Prom
   } finally {
     f.close();
   }
-  await Deno.chmod(tmp, 0o600);
+  await secure(tmp, 0o600);
   await Deno.rename(tmp, p);
 }
 
@@ -310,9 +338,11 @@ export async function sqlitePath(path: string): Promise<string> {
 /** shutil.which / os.access(X_OK) for the store runner: a stat of an absolute path, nothing read. Unguarded on
  * purpose (binaries live on PATH, outside Keystand's folders); returns only true/false. */
 export async function isExecutableFile(path: string): Promise<boolean> {
-  if (!path.startsWith("/")) return false;
+  if (!isAbsolute(path)) return false;
   try {
     const s = await Deno.stat(path);
+    // Windows has no mode bits: a file with an executable extension (the caller adds PATHEXT ones) is executable
+    if (isWindows) return s.isFile && /\.(exe|com|cmd|bat)$/i.test(path);
     return s.isFile && s.mode !== null && (s.mode & 0o111) !== 0;
   } catch {
     return false;
@@ -332,7 +362,7 @@ export async function createExclusive0600(path: string, text: string): Promise<v
   } finally {
     f.close();
   }
-  await Deno.chmod(p, 0o600);
+  await secure(p, 0o600);
 }
 
 /** os.listdir with the reason it failed: entries (sorted, symlinks classified by their target), or
