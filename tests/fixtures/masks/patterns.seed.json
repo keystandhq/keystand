@@ -267,7 +267,7 @@
       "recipe": "recipes/atlassian.json",
       "display": {
         "shape": "HEAD_TAIL",
-        "maskChar": "…",
+        "maskChar": "\u2026",
         "note": "first and last few chars; counts from the gitleaks rule, unverified live",
         "confidence": "docs"
       },
@@ -582,13 +582,13 @@
         "shape": "HEAD_TAIL",
         "head": 8,
         "tail": 4,
-        "maskChar": "…",
+        "maskChar": "\u2026",
         "note": "first and last few chars",
         "confidence": "live"
       },
       "shownOnce": true,
       "listApi": null,
-      "regexFrom": "Live mint 2026-12-05 (lifecycle): dashboard keys carry the cohere_ prefix (cohere_O…a12B read from screen); payload body remains the documented 40 alphanumerics. The bare [A-Za-z0-9]{40} type stays for older bare keys.",
+      "regexFrom": "Live mint 2026-12-05 (lifecycle): dashboard keys carry the cohere_ prefix (cohere_O\u2026a12B read from screen); payload body remains the documented 40 alphanumerics. The bare [A-Za-z0-9]{40} type stays for older bare keys.",
       "confidence": "live",
       "sources": [
         "https://docs.cohere.com/reference/about"
@@ -1129,7 +1129,7 @@
       "recipe": "recipes/huggingface.json",
       "display": {
         "shape": "HEAD_TAIL",
-        "maskChar": "…",
+        "maskChar": "\u2026",
         "note": "first and last few chars; live rows show hf_...wxYz style masks",
         "confidence": "live"
       },
@@ -1406,7 +1406,7 @@
         "shape": "HEAD_TAIL",
         "head": 7,
         "tail": 4,
-        "maskChar": "…",
+        "maskChar": "\u2026",
         "note": "first and last few chars",
         "confidence": "live"
       },
@@ -1996,7 +1996,7 @@
       },
       "shownOnce": true,
       "listApi": null,
-      "regexFrom": "live mint 2026-12-06 (reveal page showed a 40-char token, r8_ + 37 alnum; the list page masks as r8_XXX****************… to the end, no tail shown)",
+      "regexFrom": "live mint 2026-12-06 (reveal page showed a 40-char token, r8_ + 37 alnum; the list page masks as r8_XXX****************\u2026 to the end, no tail shown)",
       "confidence": "live",
       "sources": [
         "https://replicate.com/docs/topics/security/api-tokens"
@@ -2033,8 +2033,8 @@
       "display": {
         "shape": "PREFIX_HEAD",
         "head": 8,
-        "maskChar": "…",
-        "note": "Token column 're_XXXXXXXX…' from memory",
+        "maskChar": "\u2026",
+        "note": "Token column 're_XXXXXXXX\u2026' from memory",
         "confidence": "unverified"
       },
       "shownOnce": true,
@@ -2463,8 +2463,8 @@
       "display": {
         "shape": "PREFIX_HEAD",
         "head": 5,
-        "maskChar": "•",
-        "example": "sb_secret_Fk7Qz••••••••",
+        "maskChar": "\u2022",
+        "example": "sb_secret_Fk7Qz\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022",
         "confidence": "unverified"
       },
       "shownOnce": false,
@@ -2599,7 +2599,7 @@
         "shape": "HEAD_TAIL",
         "head": 11,
         "tail": 4,
-        "maskChar": "…",
+        "maskChar": "\u2026",
         "note": "first and last few chars",
         "confidence": "live"
       },
@@ -3070,7 +3070,7 @@
         "recipes/cursor.json (agent-verified: minted)",
         "https://docs.grok.com/build/agents-window/api"
       ],
-      "notes": "The docs illustrate crsr_ followed by 64 characters; that format was not seen live — the dashboard's Cursor key type mints grok_ keys (102 chars). Key rows display 'grok_...<last4>' and carry an internal id 'cursor-fine-grained:<32 chars>' in the row key. The Grok API key type (separate, prepaid, payment-method required) may use another format; not cataloged.",
+      "notes": "The docs illustrate crsr_ followed by 64 characters; that format was not seen live \u2014 the dashboard's Cursor key type mints grok_ keys (102 chars). Key rows display 'grok_...<last4>' and carry an internal id 'cursor-fine-grained:<32 chars>' in the row key. The Grok API key type (separate, prepaid, payment-method required) may use another format; not cataloged.",
       "selfTest": {
         "matches": [
           {
@@ -3079,5 +3079,72 @@
         ]
       }
     }
-  ]
+  ],
+  "maptiler": {
+    "format": 1,
+    "site": "maptiler",
+    "about": "Key pattern catalog for one provider (docs/research/key-masks.md \u00a77). Regexes are full-matched. No key values: selfTest entries are specs expanded into obviously fake values at test time.",
+    "keyTypes": [
+      {
+        "id": "maptiler.api",
+        "site": "maptiler",
+        "displayName": "MapTiler API key",
+        "secret": true,
+        "regex": "[A-Za-z0-9]{20}",
+        "prefixes": [],
+        "length": {
+          "min": 20,
+          "max": 20
+        },
+        "alphabet": "alnum62",
+        "prefixCollisions": [],
+        "needsContext": "no prefix: the keys table shows the full key; env var only",
+        "envVars": [
+          "MAPTILER_API_KEY"
+        ],
+        "brief": "briefs/maptiler.json",
+        "recipe": "recipes/maptiler.json",
+        "display": {
+          "shape": "FULL",
+          "maskChar": "",
+          "confidence": "verified-live",
+          "note": "the keys table renders the full key unmasked in the row cell"
+        },
+        "shownOnce": false,
+        "listApi": null,
+        "regexFrom": "live observation (two keys, both 20 alnum)",
+        "confidence": "live",
+        "sources": [
+          {
+            "kind": "live",
+            "url": "https://cloud.maptiler.com/account/keys/",
+            "checked": "2026-12-14",
+            "note": "two keys created in-session, both exactly 20 alphanumeric characters, mixed case, no prefix; full value shown in the row"
+          }
+        ],
+        "selfTest": [
+          {
+            "len": 20,
+            "chars": "alnum62",
+            "valid": true
+          },
+          {
+            "len": 19,
+            "chars": "alnum62",
+            "valid": false
+          },
+          {
+            "len": 21,
+            "chars": "alnum62",
+            "valid": false
+          },
+          {
+            "chars": "hex",
+            "valid": true,
+            "len": 20
+          }
+        ]
+      }
+    ]
+  }
 }
