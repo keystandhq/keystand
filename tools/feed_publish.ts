@@ -13,13 +13,19 @@
 //       KEYSTAND_FEED_SIGNING_KEY value tools/sign_bundle.ts takes, so CI and this tool can share a key.
 //
 //   deno task feed [--out dist] [--version 202612051030] [--commit sha] [--include-drafts]
-//       [--key-file ~/.keystand/feed-signing.private.json]
+//       [--key-file ~/.keystand/feed-signing.private.json] [--block site[:reason]]... [--blocklist FILE]
 //       Build, sign, self-verify (src/core/feed.ts verifyBundle: signature + every recipe hash) and
 //       write <out>/v1/recipes.json(.sig). The signing key is --key-file, else KEYSTAND_FEED_SIGNING_KEY (then
 //       KEYRACK_/KEYGAL_) ("keyId:<seed>[,...]", one signature each: rotation signs with old and new), else
 //       ~/.keystand/feed-signing.private.json. --version pins the feed version (default: now, UTC) and --commit the
 //       commit recorded in it (default "unknown"); CI passes both (the HEAD commit and its time) for a reproducible
 //       build.
+//       The signed block list (src/core/blocklist.ts, the kill-switch; runbook in docs/release.md): the tracked
+//       release/blocklist.json (a JSON array of {site, recipe?, domain?, reason, since}; --blocklist FILE instead)
+//       plus each --block site[:reason] (reason default "other", since = today, UTC). When either is given the bundle
+//       carries `blocklist` (an empty array lifts every block); with neither it carries none and installed helpers
+//       keep the list they have. A recipe the list blocks is left out of the bundle, and the build refuses a bundle
+//       that would ship a recipe its own list blocks.
 import * as fs from "../src/core/fs.ts";
 import { basename, dirname, join, resolve } from "../src/core/path.ts";
 import {
@@ -36,6 +42,14 @@ import { ENGINE } from "../src/core/resolve.ts";
 import { lintFiles } from "../src/core/recipe/lint_files.ts";
 import { dumps, recipeHash, sha256Hex } from "../src/core/pyjson.ts";
 import { parseRelease, type Release } from "../src/core/update.ts";
+import {
+  BLOCK_REASONS,
+  type BlockEntry,
+  matchBlock,
+  parseBlockEntry,
+  parseBlocklist,
+  selfBlocked,
+} from "../src/core/blocklist.ts";
 
 export const ROOT = new URL("..", import.meta.url).pathname.replace(/\/$/, "");
 export const DEFAULT_KEY_ID = "keystand-main-1";
@@ -178,6 +192,10 @@ export interface BuildOpts {
   includeDrafts?: boolean;
   /** release/latest.json (the released versions, docs/release.md); default: beside recipesDir. Absent: no block. */
   releaseFile?: string;
+  /** release/blocklist.json (the signed block list's source); default: beside recipesDir. Absent: no list. */
+  blocklistFile?: string;
+  /** --block site[:reason], added to the file's list. */
+  blocks?: string[];
 }
 
 export interface Built {
@@ -202,6 +220,12 @@ export async function buildBundle(o: BuildOpts = {}): Promise<Built> {
   const generatedAt = `${ts.slice(0, 4)}-${ts.slice(4, 6)}-${ts.slice(6, 8)}T${ts.slice(8, 10)}:${
     ts.slice(10, 12)
   }:00Z`;
+  const blocklist = await readBlocklist(
+    o.blocklistFile ?? join(dirname(resolve(dir)), "release", "blocklist.json"),
+    o.blocks ?? [],
+    generatedAt.slice(0, 10),
+    !o.blocklistFile,
+  );
   const recipes: Record<string, Obj> = {};
   const shipped: string[] = [], skipped: string[] = [];
   for (const f of files) {
@@ -212,6 +236,10 @@ export async function buildBundle(o: BuildOpts = {}): Promise<Built> {
       continue;
     }
     const clean = stripFreeText(r) as Obj;
+    if (blocklist && await matchBlock(blocklist, { site: clean.site, recipe: clean })) {
+      skipped.push(`${basename(f)} (blocked)`);
+      continue;
+    }
     const minEngine = publishGate(clean, ENGINE); // refuses a recipe the current extension cannot run
     recipes[clean.site] = {
       hash: await recipeHash(clean),
@@ -232,7 +260,10 @@ export async function buildBundle(o: BuildOpts = {}): Promise<Built> {
     minEngine: FEED_MIN_ENGINE,
     recipes,
     ...(release ? { release } : {}),
+    ...(blocklist ? { blocklist } : {}),
   };
+  const self = await selfBlocked(bundle);
+  if (self.length) throw new FeedError(`the bundle would ship recipes its own block list blocks: ${self.join(", ")}`);
   // the feed bytes: json.dumps(bundle, sort_keys=True, indent=1, ensure_ascii=False)+"\n"
   const bytes = enc.encode(dumps(bundle, { sortKeys: true, indent: 1, ensureAscii: false }) + "\n");
   return { bytes, bundle, shipped, skipped };
@@ -266,6 +297,50 @@ export async function readRelease(path: string, outsideOk = false): Promise<Rele
   return r;
 }
 
+/** The bundle's `blocklist`: the file's entries (absent file: none) plus each --block site[:reason]; null when there
+ * is neither (the bundle then carries no field). Any invalid entry fails the build loudly. */
+export async function readBlocklist(
+  path: string,
+  blocks: string[],
+  today: string,
+  outsideOk = false,
+): Promise<BlockEntry[] | null> {
+  let base: BlockEntry[] | null = null;
+  let present = false;
+  try {
+    present = await fs.exists(path);
+  } catch (e) {
+    if (!(outsideOk && e instanceof fs.FsDenied)) throw e;
+  }
+  if (present) {
+    let j: unknown;
+    try {
+      j = JSON.parse(await fs.readText(path));
+    } catch {
+      throw new FeedError(`${basename(path)} is not JSON`);
+    }
+    base = parseBlocklist(j);
+    if (!base) {
+      throw new FeedError(
+        `${basename(path)} is not a valid block list (an array of {site, recipe?, domain?, reason, since}; reasons: ${
+          Object.keys(BLOCK_REASONS).join(", ")
+        })`,
+      );
+    }
+  }
+  if (!blocks.length) return base;
+  const out = [...(base ?? [])];
+  for (const b of blocks) {
+    const [site, reason = "other", ...extra] = b.split(":");
+    const e = extra.length ? null : parseBlockEntry({ site, reason, since: today });
+    if (!e) {
+      throw new FeedError(`--block ${b}: want site[:reason], reasons: ${Object.keys(BLOCK_REASONS).join(", ")}`);
+    }
+    if (!out.some((x) => x.site === e.site && !x.recipe && !x.domain)) out.push(e);
+  }
+  return out;
+}
+
 function nowVersion(): number {
   const d = new Date(), p = (n: number) => String(n).padStart(2, "0");
   return Number(
@@ -295,6 +370,7 @@ export interface Published {
   count: number;
   skipped: string[];
   keyIds: string[];
+  blocked: string[] | null; // the signed block list's entries (site[:recipe|@domain]), null when the bundle has none
 }
 
 /** Build + sign + self-verify (the real verifier: signature and every recipe hash) + write <out>/v1/recipes.json(.sig). */
@@ -312,6 +388,11 @@ export async function publish(o: BuildOpts & { out?: string; keyFile?: string } 
     count: built.shipped.length,
     skipped: built.skipped,
     keyIds: Object.keys(pubs),
+    blocked: Array.isArray(built.bundle.blocklist)
+      ? (built.bundle.blocklist as BlockEntry[]).map((e) =>
+        e.site + (e.recipe ? `:${e.recipe.slice(7, 19)}` : "") + (e.domain ? `@${e.domain}` : "") + ` (${e.reason})`
+      )
+      : null,
   };
 }
 
@@ -330,6 +411,7 @@ if (import.meta.main) {
   if (kg) fs.allow(kg);
   const keyFile = flag("key-file");
   if (keyFile) fs.allow(dirname(resolve(keyFile)));
+  if (flag("blocklist")) fs.allow(dirname(resolve(flag("blocklist")!)));
   try {
     if (has("keygen")) {
       const keyId = flag("key-id") ?? DEFAULT_KEY_ID;
@@ -359,12 +441,19 @@ if (import.meta.main) {
         commit: flag("commit"),
         includeDrafts: has("include-drafts"),
         keyFile,
+        blocks: args.flatMap((a, i) => a === "--block" && args[i + 1] ? [args[i + 1]] : []),
+        ...(flag("blocklist") ? { blocklistFile: resolve(flag("blocklist")!) } : {}),
       });
       console.log(`signed feed: ${r.bundlePath} (+ .sig)`);
       console.log(
         `  version ${r.version}, ${r.count} recipes (skipped ${r.skipped.length}: ${r.skipped.join(", ") || "none"})`,
       );
       console.log(`  key(s): ${r.keyIds.join(", ")}`);
+      if (r.blocked !== null) {
+        console.log(
+          `  block list: ${r.blocked.length} entr(ies): ${r.blocked.join(", ") || "none (lifts every block)"}`,
+        );
+      }
       console.log("  self-verified with src/core/feed.ts verifyBundle");
     }
   } catch (e) {

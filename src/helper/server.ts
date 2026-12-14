@@ -53,6 +53,7 @@ import { cleanTrace } from "../core/telemetry_schema.ts";
 import { VERSION } from "../generated/build_info.ts";
 import { cleanEngine, cleanExtVersion } from "../core/update.ts";
 import { localVersionReport } from "./versions.ts";
+import { activeBlocklist, blockedBody, type BlockEntry, matchBlock } from "../core/blocklist.ts";
 
 /** Header names, newest first: X-Keystand<suffix>, else the Keyrack-era X-Keyrack<suffix>, else the KeyGal-era
  * X-KeyGal<suffix> (an extension or CLI from before the rename). The first one present wins. */
@@ -301,6 +302,31 @@ export class Helper {
     return null;
   }
 
+  /** The block-list entry that switches off this site / the job's recipe / its url, or null. Fast when the list is
+   * empty (no recipe is resolved then). */
+  async blockedFor(site: string | null | undefined, args: Obj = {}): Promise<BlockEntry | null> {
+    const list = await activeBlocklist(this.o.places, this.o.trusted);
+    if (!list.entries.length) return null;
+    let hash: string | null = null;
+    let resolved: Obj | null = null;
+    const hosts: string[] = [];
+    if (typeof site === "string" && pyMatch(SITE_RE, site)) {
+      const [r, m] = await resolveRecipe(site, { ...this.o.places, warn: () => {} });
+      resolved = r;
+      hash = m?.hash ?? null;
+    }
+    for (const u of [args.url, args.startUrl]) {
+      try {
+        if (typeof u === "string") hosts.push(new URL(u).hostname.toLowerCase());
+      } catch { /* not a url */ }
+    }
+    // the resolved recipe (by its hash) and the recipe the job carries (it may be a rendered or a learned one)
+    return await matchBlock(list.entries, { site, recipe: resolved, hash, hosts }) ??
+      (args.recipe && typeof args.recipe === "object"
+        ? await matchBlock(list.entries, { site, recipe: args.recipe, hosts })
+        : null);
+  }
+
   private requeue() {
     const now = Date.now();
     for (const [id, [job, t]] of this.unacked) {
@@ -329,6 +355,13 @@ export class Helper {
     o: { profile?: string | null; site?: string; minEngine?: number; seconds?: number; policyStart?: string | null } =
       {},
   ) {
+    // the signed block list (src/core/blocklist.ts): a blocked site, recipe or domain gets no job at all, whatever
+    // asked for it (get, revoke, check, learn, drive); the extension never sees it
+    const blk = await this.blockedFor(o.site ?? (typeof args.site === "string" ? args.site : null), args);
+    if (blk) {
+      this.log(`job ${cmd} refused: blocked (${blk.reason})`);
+      return { ...blockedBody(o.site ?? args.site, blk), errorInfo: { kind: "blocked", step: null, action: cmd } };
+    }
     const id = randomHex(16);
     // a get job's sign-in policy is recomputed for the profile that pulls it (GET /next)
     if (o.policyStart !== undefined) this.policyStarts.set(id, o.policyStart);
@@ -780,6 +813,8 @@ export class Helper {
         const engine = Number(url.searchParams.get("engine") || ENGINE_NEXT);
         const [r] = await resolveRecipe(site, places);
         if (!r) return json(404, { error: "no recipe" });
+        const blk = await this.blockedFor(site); // a popup run: no recipe for a blocked site (the extension stops)
+        if (blk) return json(403, blockedBody(site, blk));
         let served: unknown = r;
         if (isV2(r) && engine < ENGINE_NEXT) {
           const v1 = v2ToV1(r);
@@ -1015,6 +1050,12 @@ export class Helper {
       "/webmcp/mint": p3.webmcpMint,
     };
     if (P3[path]) return json(...(await P3[path](this, b)));
+    if (path === "/p4/get" || path === "/p4/checkvalue") {
+      // refused before anything runs: no reuse check, no key sent to the site's check, no pending row, no job
+      const site = typeof b.site === "string" ? b.site : "";
+      const blk = pyMatch(SITE_RE, site) ? await this.blockedFor(site) : null;
+      if (blk) return json(403, blockedBody(site, blk));
+    }
     if (p4.P4_ROUTES[path]) return json(...(await p4.P4_ROUTES[path](this, b)));
     return json(404, { error: "not found" });
   }
@@ -1405,6 +1446,8 @@ export class Helper {
 
   /** One check verdict for a value: the helper's own fetch for a baked host, else the extension. */
   async verdictFor(recipe: Obj, key: string, site: string): Promise<[Verdict, string | null]> {
+    const blk = await this.blockedFor(site, { recipe });
+    if (blk) return [null, `not checked: ${site} is blocked (${blk.reason})`]; // the key is never sent
     if (checkHostBaked(recipe.check.url)) return [await checkKey(recipe, key, this.o.fetchFn), null];
     const rt = await this.route(null, site);
     const [pre, preWhy] = preExpandForExtension(recipe, key); // {b64(...)} templates need env: the extension has none

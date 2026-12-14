@@ -174,6 +174,7 @@ keystand recipe convert [files] [--out DIR] [--check] | recipe import <recording
 keystand recipe show <site> | recipe list [--json]
 keystand brief lint [files] [--json] | brief show <site> | info <site> [--json]   # per-site docs facts
 keystand feed pull                     # fetch + verify the signed feed now
+keystand feed blocklist [--json]       # the signed block list in force here (read-only; docs/recipes.md "The block list")
 # agents and integrations
 keystand mcp                           # the MCP server on stdio (claude mcp add keystand -- keystand mcp)
 keystand webmcp mint <tool>            # a site's own WebMCP create-key tool (KEYSTAND_WEBMCP=1; approval)

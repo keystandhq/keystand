@@ -48,6 +48,8 @@ async function resolveRecipe(site) {
     try {
       const r = await fetch(`${NEXT}/recipes/${encodeURIComponent(site)}?engine=${ENGINE}`, { headers: { ...HDR, "X-Keystand-Token": token, "X-Keyrack-Token": token } });
       if (r.ok) return { recipe: await r.json(), meta: { source: "helper" } };
+      // the helper's signed block list switched this site off: no run, not even from the bundled snapshot
+      if (r.status === 403 && ((await r.json().catch(() => ({}))) || {}).kind === "blocked") return null;
     } catch (_) {}
   }
   return officialRecipe(site, { bundled: await bundledFeed(), engine: ENGINE });

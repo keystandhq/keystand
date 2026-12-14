@@ -126,7 +126,9 @@ Helper-started jobs (`get`, `canary`, `revoke`) carry the resolved recipe and `r
   command is a fixed string chosen by how the binary was installed.
 - Only `canary|minted|lifecycle` recipes ship, with `note`, `docs`, `verified.notes` stripped. `keystand recipe bundle` is deterministic per commit (version = HEAD commit time).
 - **Pinned keys:** `TRUSTED_KEYS` in `src/core/feed.ts` and `extension/bundled.js`. They hold the placeholder `{"UNSET": ""}` until the maintainer generates the real key; with the placeholder the feed (and any snapshot) is **disabled** and only user/dev recipes run. Rotation: add the new key, release, CI signs with both, later drop the old. Compromise: release without that key.
-- Anti-rollback: the last good `version` is stored (`~/.keystand/feed/state.json`) and lower versions are refused. No expiry yet (known freeze-attack gap).
+- Anti-rollback: the last good `version` is stored (`~/.keystand/feed/state.json`) and lower versions are refused. No
+  expiry, by decision: re-signing is not automated, so an expiry would break every install the day nobody re-signed.
+  A mirror can therefore withhold newer feeds (freeze), including a newer block list; it cannot forge or roll back one.
 - Only the helper pulls the feed: hourly, and after a failed job at most every 5 minutes. The extension never does (1.0.0 removed its own hourly refresh and its `github.io` host; an update deletes its old `feed` / `feedLastVersion` storage). The release ships the latest verified bundle inside the extension zip as `recipes.json` + `.sig` (`bundled.js` verifies it against the same pinned keys; the Python helper reads the same file as its bundled fallback). Planned: a per-site lookup on a miss and a failure re-check that reports the failing step ([recipe-lookup.md](recipe-lookup.md)).
 - Publishing (not set up: the old `publish.yml` was removed because the feed never existed): `deno task feed` lints the
   fetched `recipes/`, bundles, signs with `KEYSTAND_FEED_SIGNING_KEY`, verifies against the pinned keys (Deno WebCrypto
@@ -135,6 +137,39 @@ Helper-started jobs (`get`, `canary`, `revoke`) carry the resolved recipe and `r
   repo, so the signed bundle would go to a `gh-pages` branch there (Pages is not enabled yet; private repos need a paid
   plan for Pages). Where the publish workflow lives (here, run on a lock update, or in keystand-recipes on push) is an
   open decision.
+
+### The block list
+
+The feed's kill-switch (`src/core/blocklist.ts`). An optional `blocklist` array inside the signed bundle switches off
+a bad service, a bad recipe or a domain without a new binary or a Chrome Web Store review:
+
+- Entries: `{site, recipe?, domain?, reason, since}`. `site` is a site name, or `*` with a `domain` (any recipe on
+  that domain or a subdomain). `recipe` is one recipe's feed hash (`sha256:…`): only that recipe is blocked and a fixed
+  one can ship. Every field an entry names must match. `reason` is a fixed word, shown with a fixed sentence, never
+  free text: `unsafe-recipe`, `broken-recipe`, `compromised`, `site-request`, `legal`, `other`. `since` is YYYY-MM-DD.
+  At most 500 entries; one invalid entry invalidates the whole field (it is then treated as absent).
+- Trust: the same Ed25519 signature and anti-rollback as the recipes; nothing else is read. The list in force is the
+  one in the newest verified bundle that carries a valid field (the feed cache, the copy the helper keeps beside it in
+  `~/.keystand/feed/blocklist-bundle.json(.sig)`, or the bundled snapshot), re-verified on every read. A tampered,
+  unsigned, rolled-back or unreachable feed changes nothing; a newer feed **without** the field (or with a malformed
+  one) keeps the previous list; only a newer bundle with an explicit list replaces it (`[]` lifts every block).
+- Effects, enforced by the helper (and by the CLI for the checks it runs itself), so they work with an old CLI and an
+  old extension: `get` and `checkvalue` are refused before anything runs (no reuse check, no pending row, no job);
+  no job for that site, recipe or domain is handed to the extension (`get`, revoke, check, learn, drive: kind
+  `blocked`, the reason code, never page text); `keystand check`, `add`, `link`, `replace` and `rotate` send no key to
+  the blocked site's check endpoint (validity unknown); the popup gets no recipe from the helper for it.
+  `keystand get` prints one line (`keystand: failed: <site> is switched off by a signed Keystand block (<reason>: …)`,
+  exit 1; `--json`: `status: error`, `reason: blocked`, `blocked: {site, reason, since}`).
+- What it does not cover: the extension never fetches the feed (Chrome Web Store rule), so a popup run started with
+  no helper running, or from a recipe the user taught in that browser, isn't blocked; keys already in stores stay
+  there and still work (a block never deletes anything; revoking on a blocked site waits for the block to lift).
+  User recipes for a blocked site are blocked too.
+- `keystand feed blocklist [--json]` shows the list in force. There is no local command to lift or ignore a block:
+  a block is the maintainer's signed statement that running that recipe may harm the user, and a local switch is the
+  first thing a prompt-injected agent would flip. A human who disagrees can still add a key by hand (`keystand add`).
+- Building it: `release/blocklist.json` and `deno task feed --block site[:reason]` (runbook:
+  [release.md](release.md#emergency-block)). The build leaves blocked recipes out and refuses a bundle that would
+  ship a recipe its own list blocks.
 
 ## Contributions (no backend)
 

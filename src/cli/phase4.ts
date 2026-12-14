@@ -21,7 +21,7 @@ import { closeFlow, flowFor } from "../helper/phase4.ts";
 import { type Flow, Project, projectRoot, setOn, storeEnv } from "../helper/flow.ts";
 import { Secret, StoreError, StoreStatus } from "../helper/stores/base.ts";
 import { STORES } from "../helper/stores/registry.ts";
-import { checkKey } from "../helper/check.ts";
+import { checkKeyUnlessBlocked } from "../helper/blockguard.ts";
 import { confirmRowText, parseDuration, Rotator } from "../helper/rotate.ts";
 import * as facts from "../core/facts.ts";
 import * as multi from "../helper/multi.ts";
@@ -163,6 +163,7 @@ export async function requestGet(c: Ctx, fl: Flow, site: string, o: Obj, quiet: 
     res = result("needs_human", { site, human: human(String(r.error ?? st), `keystand get ${site}`) });
   }
   if (st === 409 && r.profiles) res.profiles = r.profiles;
+  if (r.kind === "blocked") Object.assign(res, { reason: "blocked", blocked: r.blocked ?? null }); // signed block list
   res.hints = r.hints ?? [];
   if (!quiet) { for (const h of res.hints) c.err(`keystand: ${h}`); }
   return res;
@@ -955,7 +956,7 @@ function rotator(c: Ctx, fl: Flow, f: Flags, recipes: Obj): Rotator {
       const recipe = recipes[e.site] ?? (await resolveRecipe(e.site, { ...c.places, warn: () => {} }))[0];
       if (!recipe?.check) return null;
       const s = await fl.readKey(e.id);
-      return s ? await checkKey(recipe, s.revealStr()) : null;
+      return s ? await checkKeyUnlessBlocked(c.places, e.site, recipe, s.revealStr()) : null;
     },
     revoke: async (e) => {
       if (e.apiMinted === "cloudflare") {

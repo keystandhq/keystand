@@ -6,6 +6,7 @@ import * as fs from "../core/fs.ts";
 import { join } from "../core/path.ts";
 import { FEED_URL, FeedError, trustedKeys, verifyBundle, versionOk } from "../core/feed.ts";
 import { env } from "../core/compat.ts";
+import { BLOCK_CACHE, parseBlocklist } from "../core/blocklist.ts";
 
 export interface PullResult {
   ok: boolean;
@@ -93,6 +94,13 @@ export async function pullFeed(
   const dec = new TextDecoder();
   await fs.writeAtomic0600(join(feedDir, "recipes.json"), dec.decode(data));
   await fs.writeAtomic0600(join(feedDir, "recipes.json.sig"), dec.decode(sig));
+  // the signed block list in force (src/core/blocklist.ts): a bundle that carries a valid `blocklist` (an empty one
+  // included) is also kept as the block cache, so a later bundle without the field never lifts a block; verified
+  // again on every read, like recipes.json
+  if (parseBlocklist(b.blocklist) !== null) {
+    await fs.writeAtomic0600(join(feedDir, BLOCK_CACHE), dec.decode(data));
+    await fs.writeAtomic0600(join(feedDir, BLOCK_CACHE + ".sig"), dec.decode(sig));
+  }
   await fs.writeAtomic0600(
     join(feedDir, "state.json"),
     JSON.stringify({

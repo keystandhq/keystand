@@ -48,6 +48,7 @@ import * as port from "./port.ts";
 import * as T from "../core/telemetry.ts";
 import { cmdTelemetry, projectPolicy } from "./telemetry.ts";
 import { cmdUpdate } from "./update.ts";
+import { cmdFeedBlocklist } from "./blocklist.ts";
 
 // ---------- tiny argv parser ----------
 interface Args {
@@ -484,7 +485,7 @@ usage:
   keystand check [<id>] [--json]      validity via each recipe's check endpoint
   keystand recipe test <site> [--v2] [--json]   replay up to (not including) the mint click
   keystand match <id> [--pick] | resolve <id> | forget <id|label> [--yes] [--revoked-by-hand] [--json]
-  keystand feed pull | debug screenshot <file.png> (human only) | reload (the extension, after code changes)
+  keystand feed pull | feed blocklist [--json] | debug screenshot <file.png> (human only) | reload (the extension, after code changes)
   keystand recipes | sites [test <site>|--all] | recipe test --all
   keystand recipe rm <site> | recipe submit <site> | recipe pull [--snapshot DIR]
   keystand recipe bundle [--out dist] [--include-drafts] [--version YYYYMMDDHHMM] [--commit SHA]
@@ -690,6 +691,7 @@ async function dispatch(argv: string[]): Promise<number> {
         return await lc.cmdIdentify(c, rest1, a.flags);
       case "feed":
         if (sub === "pull") return await next.cmdFeedPull(c, a.flags);
+        if (sub === "blocklist") return await cmdFeedBlocklist(c, a.flags); // read-only: no local override
         break;
       case "debug":
         if (sub === "screenshot") return await next.cmdDebugScreenshot(c, a.pos.slice(2));

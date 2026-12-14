@@ -25,7 +25,8 @@ import { closeFlow, flowFor } from "../helper/phase4.ts";
 import { type Flow, Project, takenBy } from "../helper/flow.ts";
 import { Secret, StoreError } from "../helper/stores/base.ts";
 import { runCli, type RunFn } from "../helper/stores/runner.ts";
-import { checkHostBaked, checkKey } from "../helper/check.ts";
+import { checkHostBaked } from "../helper/check.ts";
+import { checkKeyUnlessBlocked } from "../helper/blockguard.ts";
 import { recipePrefix, recipeValidUntil, validateKey } from "../helper/sitekeys.ts";
 import { call, type Ctx, HelperDown, UsageError } from "./next.ts";
 import { emit, forwardedEnv } from "./phase4.ts";
@@ -362,8 +363,9 @@ export async function cmdAdd(c: Ctx, pos: string[], f: Flags, deps: AddDeps = {}
     // is baked into the binary, else through the helper (the extension runs it); unknown when neither can
     let valid_: boolean | null = null;
     if (recipe?.check) {
-      if (checkHostBaked(String(recipe.check.url ?? ""))) valid_ = await checkKey(recipe, key, deps.fetchFn);
-      else {
+      if (checkHostBaked(String(recipe.check.url ?? ""))) {
+        valid_ = await checkKeyUnlessBlocked(c.places, site, recipe, key, deps.fetchFn);
+      } else {
         try {
           const [st, r] = await call(c.home, "POST", "/p4/checkvalue", { site, key }, 60_000);
           valid_ = st === 200 ? r?.valid ?? null : null;

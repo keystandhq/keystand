@@ -24,7 +24,7 @@ import { closeFlow, flowFor } from "../helper/phase4.ts";
 import { clampHint, type Flow, keyHint, Project, projectRoot } from "../helper/flow.ts";
 import { now, Secret, StoreError } from "../helper/stores/base.ts";
 import { tryFingerprint } from "../helper/fingerprint.ts";
-import { checkKey } from "../helper/check.ts";
+import { checkKeyUnlessBlocked } from "../helper/blockguard.ts";
 import { keyFlags, ownerFromWhoami, recipePrefix, validateKey, whoami } from "../helper/sitekeys.ts";
 import { Rotator } from "../helper/rotate.ts";
 import { checkManualKey } from "../learn/hooks.ts";
@@ -654,7 +654,7 @@ export async function cmdLink(c: Ctx, pos: string[], f: Flags): Promise<number> 
       const [st, r] = await call(c.home, "POST", "/p4/checkvalue", { site: e.site, key: value }, 60_000);
       validity = st === 200 ? r?.valid ?? null : null;
     } catch {
-      validity = recipe?.check ? await checkKey(recipe, value) : null;
+      validity = recipe?.check ? await checkKeyUnlessBlocked(c.places, e.site, recipe, value) : null;
     }
     if (validity === false) {
       return out("error", {
@@ -940,7 +940,7 @@ export async function cmdReplace(c: Ctx, pos: string[], f: Flags): Promise<numbe
     if (sha === old.sha256) {
       return emitR("error", { entry: old, error: "that is the same value as the old key", reason: "same_value" });
     }
-    if (recipe?.check && (await checkKey(recipe, value)) === false) {
+    if (recipe?.check && (await checkKeyUnlessBlocked(c.places, old.site, recipe, value)) === false) {
       return emitR("error", {
         entry: old,
         error: `the new value doesn't work on ${old.site}; nothing was changed`,
