@@ -79,15 +79,15 @@ it only to get, deliver, rotate or revoke the user's API keys and to sign the us
 to us or anyone else, use it for advertising, or sell it, and no human reads it.
 
 **In-extension disclosure and consent:** on install (and whenever the consent version changes) `welcome.html` opens: the
-setup page, three steps (install the CLI, allow automation, pair). Step 2 is the one consent: an **I agree** button with
-the disclosure right under it, in full:
+setup page, three steps (install and start, allow automation, pair). Step 2 is the one consent: the disclosure in full,
+then the **Allow automation** button under it:
 
 > Automation includes signing in, signing up, and reading email codes to sign up.
 > It reads only the pages a key you asked for needs, never a password. Keys go safely into your chosen vault.
 > Nothing is sent back except the CLI's anonymous usage counts.
 > While a key run is going, Chrome shows "Keystand started debugging this browser". Keystand uses it to answer pop-up dialogs so a run never hangs.
 > Everything can be switched off from the CLI.
-> Terms · Privacy (links to the bundled `terms.html` and `privacy.html`)
+> By allowing automation you agree to the Terms of Service and the Privacy Policy (links to keystand.dev/terms/ and keystand.dev/privacy/; the bundled `terms.html` and `privacy.html` stay in the package as offline copies)
 
 Until it is clicked the extension takes no job, doesn't pair with (or even look for) the helper, handles no key, opens
 no page and never opens Gmail (`consented()` in `background.js`; `CONSENT_VERSION` `automation-2`). `automation-2` (2026-12-12) added the debugger-bar line; the earlier versions (`automation-1`, and the split
