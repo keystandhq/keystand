@@ -222,7 +222,7 @@ export async function cmdDriveExtra(c: Ctx, cmd: string, pos: string[], f: Flags
   if (cmd === "closetabs" && pos[0]) b.hosts = pos[0].split(",").map((h) => h.trim()).filter(Boolean);
   let fl = null;
   if (cmd === "readkey") {
-    for (const k of ["--prefix", "--var", "--to", "--label"]) if (str(f, k)) b[k.slice(2)] = str(f, k);
+    for (const k of ["--prefix", "--var", "--to", "--label", "--key-regex"]) if (str(f, k)) b[k.slice(2)] = str(f, k);
     b.env = resolve(str(f, "--env") ?? ".env");
     try {
       fl = await flowFor(c.home, { cwd: Deno.cwd() });

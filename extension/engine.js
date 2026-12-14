@@ -608,6 +608,14 @@ function doStep(step) {
     setter.call(el, value); // works with React-controlled inputs
     el.dispatchEvent(new Event("input", { bubbles: true }));
     el.dispatchEvent(new Event("change", { bubbles: true }));
+    // Angular-style forms keep their own state from typing events; a value set alone can leave the
+    // control "empty" internally and the submit then no-ops on a required field. execCommand's
+    // insertText runs the browser's full input pipeline (maptiler's create form).
+    try {
+      el.focus();
+      if (el.select) el.select();
+      document.execCommand("insertText", false, value);
+    } catch (_) { /* deprecated or unavailable: the native path above already ran */ }
   }
   return { ok: true };
 }
