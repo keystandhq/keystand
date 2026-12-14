@@ -157,3 +157,10 @@ a { color: var(--ks-blue-text); }
 .copy.copied .i-copy { display: none; }
 .copy.copied .i-check { display: block; }
 .cols { margin-top: 14px; }
+
+/* Step 2: the disclosure as a readable list, label on the left */
+#ask .fine { gap: 0; margin: 12px 0 0; color: var(--ks-text); font-size: 14px; line-height: 22px; border-top: 1px solid var(--ks-line); }
+#ask .fine li { display: grid; grid-template-columns: 11.5rem 1fr; gap: 4px 16px; padding: 10px 0; border-bottom: 1px solid var(--ks-line); }
+#ask .fine strong { color: var(--ks-ink); font-weight: 600; }
+#ask .links { margin: 14px 0 0; color: var(--ks-text); font-size: 14px; line-height: 22px; }
+@media (max-width: 560px) { #ask .fine li { grid-template-columns: 1fr; } }
