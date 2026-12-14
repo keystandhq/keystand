@@ -100,7 +100,8 @@ Nothing in this document has been run on Windows. Specifically, no one has check
    installed `ssh-keygen -Y verify` accepts the release signature.
 2. The compiled `keystand.exe` and `keystand-helper.exe` start and use the baked permissions: in particular how Deno
    matches `--allow-run` names on Windows (the flags list `name`, `name.exe`, `name.cmd`), and whether `--allow-env`
-   needs the names added in `WINDOWS_ENV`.
+   needs the names added in `WINDOWS_ENV`; and that `cmdServe` recognises the compiled helper (it checks the embedded module URL and, as
+   a second test written for Windows, the executable's file name), so the "start me in your home folder" rule applies.
 3. The PowerShell Credential Manager script: `Add-Type` of the P/Invoke wrapper, the `[ref]` out parameters, reading
    standard input with `[Console]::OpenStandardInput()` under `-EncodedCommand`, the exit codes, that the value round-trips
    byte for byte.

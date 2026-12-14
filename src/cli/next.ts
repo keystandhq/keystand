@@ -120,7 +120,10 @@ export function sameFolder(a: string, b: string, win: boolean = isWindows): bool
 export async function cmdServe(c: Ctx, flags: Record<string, string | true>): Promise<number> {
   const { startHelper } = await import("../helper/server.ts");
   const prof: string = PROFILE;
-  const compiled = import.meta.url.includes("/deno-compile-"); // from source the build profile doesn't apply
+  // from source the build profile doesn't apply. A compiled binary is recognised by its embedded module URL or, in case
+  // Windows spells that differently (unverified), by its own file name: keystand(.exe) or keystand-helper(.exe), never deno
+  const compiled = import.meta.url.includes("/deno-compile-") ||
+    /(^|[\\/])keystand(-helper)?(\.exe)?$/i.test(Deno.execPath());
   if (compiled && (prof === "phase2-cli" || prof === "phase4-cli" || prof === "phase1")) {
     c.err(
       "keystand: this binary has no network permission to serve; run keystand-helper serve (or from source: deno task serve)",
