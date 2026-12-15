@@ -230,6 +230,7 @@ export function listJson(entries: Entry[], today?: Date): Entry {
       expiringSoon: expiryNote(e, today)[1] && e.status === "active",
       ...permsFields(e),
       ...Object.fromEntries(ORIGIN_FIELDS.filter((k) => e[k]).map((k) => [k, e[k]])),
+      ...(e.profile ? { profile: e.profile } : {}), // the Chrome profile that made the key
       ...(tagsOf(e).length ? { tags: tagsOf(e), displayTags: tagsOf(e).map(humanTag) } : {}),
     })),
   };

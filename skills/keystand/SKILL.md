@@ -75,7 +75,7 @@ Older names are still read: `~/.keyrack`, `.keyrack.json`, `KEYRACK_*`, `keyrack
 | 1 | error | Report `error`; if a `report` link is present, offer it to the user. |
 
 ## Choosing a key (several keys for one site)
-1. `keystand list --json` (or `keystand list --label 'ci-*' --json`): each key's `id`, `label`, `site`, `account`, `perms`, `scope`.
+1. `keystand list --json` (or `keystand list --label 'ci-*' --json`): each key's `id`, `label`, `site`, `account`, `profile` (the Chrome profile that made it, when known), `perms`, `scope`. With several profiles, pick by `profile`: `keystand get <site> --profile EMAIL` only reuses that profile's key.
 2. Pick it: `keystand get <site> --label <label> --json` or `keystand get <site> --id <id> --json`.
 3. Or describe it: `keystand get <site> --perm ... --scope ... --json`.
 - If more than one live key matches, `get`/`up` exit 2 with `action: "ambiguous"` and `candidates`
