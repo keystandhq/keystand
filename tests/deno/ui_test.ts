@@ -2,7 +2,7 @@
 // commands, and nothing changes for pipes, --json, agents or TERM=dumb. Fake data only; temp HOME.
 import { assert, AssertionError } from "./_assert.ts";
 import { allowTestRoots, deadPort, ROOT, tempHome, tsCli } from "./_helpers.ts";
-import { emit, emitGet } from "../../src/cli/phase4.ts";
+import { emit, emitGet, wantsEnvNotice } from "../../src/cli/phase4.ts";
 import type { Ctx } from "../../src/cli/next.ts";
 import * as screens from "../../src/cli/screens.ts";
 import { cols, command, type Ui, uiFor, wrap } from "../../src/cli/ui.ts";
@@ -255,4 +255,19 @@ Deno.test("ui: a piped run prints the plain text (bare keystand, help, list, doc
   assert(doctor.stdout.startsWith("Keystand doctor\n  "));
   for (const r of [bare, list, doctor]) assert(!(r.stdout + r.stderr).includes("\x1b["));
   await Deno.remove(home, { recursive: true });
+});
+
+Deno.test("get: the .env notice is for a key that went only to .env (and the recovery store), never a vault", () => {
+  const ok = (stores: string[], status = "ok") => ({
+    status,
+    key_id: "abc123",
+    delivered: stores.map((store) => ({ store, to: store })),
+  });
+  assert(wantsEnvNotice(ok(["keychain", "env"]), "keychain"));
+  assert(wantsEnvNotice(ok(["env"]), "wincred"));
+  assert(wantsEnvNotice(ok(["wincred", "env"], "partial"), "wincred"));
+  assert(!wantsEnvNotice(ok(["keychain", "env", "doppler"]), "keychain"), "a vault was chosen");
+  assert(!wantsEnvNotice(ok(["keychain", "op"]), "keychain"), "no .env");
+  assert(!wantsEnvNotice(ok(["env"], "needs_human"), "keychain"));
+  assert(!wantsEnvNotice({ status: "ok", delivered: [{ store: "env" }] }, "keychain"), "no key");
 });
