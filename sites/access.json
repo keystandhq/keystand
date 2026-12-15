@@ -608,20 +608,23 @@
     "daytona": {
       "endToEnd": "yes",
       "signIn": [
-        "google",
-        "github"
+        "google"
       ],
       "signUp": [
-        "google",
-        "github"
+        "google"
       ],
       "blockers": [],
       "humanSteps": [],
       "checked": [
         {
+          "by": "live-run",
+          "date": "2026-12-15",
+          "result": "Google SSO on auth.daytona.io, basic consent; key minted, read and revoked via the row menu"
+        },
+        {
           "by": "public-page",
-          "date": "2026-12-08",
-          "result": "auth.daytona.io: Google, GitHub, Continue with email; not run live yet"
+          "date": "2026-12-15",
+          "result": "sign-in page offers Continue with Google, GitHub and email"
         }
       ]
     },

@@ -1539,6 +1539,19 @@
       "evidence": [
         "https://betterstack.com/settings/global-api-tokens"
       ]
+    },
+    "daytona": {
+      "domains": [
+        "daytona.io",
+        "app.daytona.io",
+        "api.daytona.io",
+        "auth.daytona.io",
+        "www.daytona.io"
+      ],
+      "reviewed": "2026-12-15",
+      "evidence": [
+        "https://app.daytona.io/dashboard/keys"
+      ]
     }
   }
 }
