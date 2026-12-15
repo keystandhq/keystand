@@ -9,7 +9,7 @@
 // the page's own scripts can't patch what it calls) and must stay self-contained: it is serialised into the page.
 
 const SIGNIN_PROVIDERS = ["google", "github", "microsoft"];
-const SIGNIN_ROUTES = ["sso", "chooser", "consent", "email-code", "magic-link", "autofill", "terms", "none"];
+const SIGNIN_ROUTES = ["sso", "chooser", "consent", "email-code", "magic-link", "autofill", "terms", "onboarding", "none"];
 // Which payment signal stopped a run (fixed codes, never page text), so a false stop can be traced.
 const PAY_SIGNALS = ["card-field", "stripe-frame", "braintree-frame", "paypal-frame", "path", "heading"];
 const SIGNIN_REASONS = [
@@ -946,6 +946,14 @@ function signInPage(arg) {
       press(accept[0]);
       return { route: "consent", outcome: "clicked", provider: a.provider, broad: !!why };
     }
+    // The account's display name, from the chooser row of the profile's own email (the line that isn't the email or a
+    // status like "Signed out"): kept by the background for this run only, to fill a site's first-time name fields.
+    const chooserName = (row) => {
+      const lines = String(row.innerText || "").split("\n").map(norm).filter(Boolean)
+        .filter((t) => !new RegExp(EMAIL.source).test(t) && !/^(signed out|signed in|use another account|remove|switch account)$/i.test(t));
+      const n = lines.find((t) => /^[\p{L}][\p{L}\p{M}' .-]{0,58}$/u.test(t) && t.split(" ").length <= 5);
+      return n || null;
+    };
     // The account chooser: only the entry whose email is exactly the Chrome profile's.
     const profile = lower(a.profile);
     if (!profile) return stop("chooser", "no-profile");
@@ -982,7 +990,7 @@ function signInPage(arg) {
       return tr;
     }
     press(target);
-    return { route: "chooser", outcome: "clicked", provider: a.provider, consent: shareItems.length > 0, broad: broadShare };
+    return { route: "chooser", outcome: "clicked", provider: a.provider, consent: shareItems.length > 0, broad: broadShare, name: chooserName(roots[0]) };
   }
 
   // ---- the site's own pages ----
@@ -1020,6 +1028,47 @@ function signInPage(arg) {
     if (sub.length !== 1) return stop("autofill", "no-submit");
     click(sub[0]);
     return { route: "autofill", outcome: "clicked" };
+  }
+  // A site's first-time questions right after a sign-up this run ("Let's get to know you better": Cohere's
+  // /welcome/about-you, 2026-12-15). Only on a page that asks about you, only with sign_up
+  // (an account that hasn't finished them): fill empty name fields with the provider account's display name (from its chooser, a.name) when known;
+  // never tick a box (marketing consent), never pick a choice; Skip when offered, else the one Continue/Next. Any
+  // other required field (role, company, phone, use case) is the human's.
+  const ABOUT = /\b(get to know you|tell us (a bit |a little )?about (you|yourself)|about you|welcome to|let's get (you )?(started|set up)|set up your (profile|account)|complete your profile|what should we call you)\b/;
+  const aboutUrl = /(^|\/)(welcome|onboarding|getting-started|about-you|profile-setup)(\/|$)/.test(path);
+  // (a page with a terms box is the terms route's; one with neither a name field nor a Skip button isn't this)
+  const nameField = vis("input").some((el) => /\b(first|last|given|family|full)?[ _-]?name\b|firstname|lastname|surname/i.test([el.name, el.id, el.placeholder, el.getAttribute("aria-label")].join(" ")));
+  const skipBtn = vis("button, [role=button], a[href]").some((b) => /^(skip|skip for now|skip this step|not now|maybe later)$/i.test(label(b)));
+  if (a.where === "site" && (aboutUrl || heads.some((h) => ABOUT.test(h))) && !vis('input[type="password"]').length
+    && (nameField || skipBtn) && !boxes.some((el) => TERMS.test(labelOf(el)))) {
+    if (!pol.sign_up) return stop("onboarding", "policy");
+    if ((tried.onboard || 0) >= 4) return stop("onboarding", "too-many-steps");
+    const fieldText = (el) => lower([el.name, el.id, el.placeholder, el.getAttribute("aria-label"), el.getAttribute("autocomplete"),
+      (el.id && all(`label[for="${el.id.replace(/"/g, "")}"]`)[0]?.innerText) || ""].join(" "));
+    const isReq = (el) => el.hasAttribute("required") || el.getAttribute("aria-required") === "true";
+    const fields = vis("input, select, textarea").filter((el) => !["hidden", "checkbox", "radio", "submit", "button"].includes(el.type) && !cookieBanner(el));
+    const nameKind = (el) => { const t = fieldText(el); return /\b(first|given)\b|firstname|first_name/.test(t) ? "first" : /\b(last|family|sur)\b|lastname|last_name|surname/.test(t) ? "last" : /\b(full ?name|your name|name)\b|^name$/.test(t) ? "full" : null; };
+    const other = fields.filter((el) => !nameKind(el) && !norm(el.value) && isReq(el));
+    if (other.length || vis("input[type=radio][required], input[type=checkbox][required]").some((el) => !cookieBanner(el))) return stop("onboarding", "signup-form");
+    // the account's display name (its chooser row), else one made from the profile email's prefix ("jane.doe@…" ->
+    // "Jane Doe"): letters only, at most two words, each capitalised
+    const fromEmail = (e) => String(e || "").split("@")[0].split(/[^\p{L}]+/u).filter((w) => w.length > 1).slice(0, 2)
+      .map((w) => w[0].toUpperCase() + w.slice(1).toLowerCase());
+    const parts = a.name ? norm(a.name).split(" ") : fromEmail(a.profile);
+    let filled = 0;
+    for (const el of fields) {
+      const k = nameKind(el);
+      if (!k || norm(el.value)) continue;
+      const v = k === "first" ? parts[0] : k === "last" ? parts.slice(1).join(" ") : parts.join(" ");
+      if (v) { setValue(el, v); filled++; } else if (isReq(el)) return stop("onboarding", "signup-form");
+    }
+    const btns = vis("button, input[type=submit], [role=button], a[href]").filter((b) => !chrome_(b) && !cookieBanner(b) && !disabled(b));
+    const skip = btns.filter((b) => /^(skip|skip for now|skip this step|not now|maybe later|do (it|this) later|i'll do (it|this) later)$/i.test(label(b)));
+    const next = btns.filter((b) => b.tagName !== "A" && /^(continue|next|get started|done|finish|save|submit|let's go|start)$/i.test(label(b)));
+    const go = skip.length === 1 ? skip[0] : next.length === 1 ? next[0] : null;
+    if (!go) return stop("onboarding", "no-submit");
+    click(go);
+    return { route: "onboarding", outcome: "clicked", filled };
   }
   // Changed terms on an existing account: sign_in + accept_terms. Only terms boxes are ticked, never marketing ones.
   if (termsUpdate) {

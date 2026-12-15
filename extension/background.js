@@ -607,6 +607,11 @@ async function isLoginPage(tabId, recipe, onboarding = true) {
   return !!(p && p.termsGate);
 }
 
+// The provider account's display name seen on its chooser during a run, by the run's tab: memory only, dropped when
+// the tab closes; used only to fill a site's first-time name fields (signInPage "onboarding").
+const runAccountName = new Map();
+if (typeof chrome !== "undefined" && chrome.tabs && chrome.tabs.onRemoved) chrome.tabs.onRemoved.addListener((id) => runAccountName.delete(id));
+
 // A human is needed (log in, or confirm the password again): show the tab, badge, wait.
 async function waitForHuman(tabId, badge, done, kind, message) {
   look.human = String(badge || "YOU");
@@ -923,7 +928,8 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
   const cfg = (recipe && recipe.signIn) || {};
   const providers = signInProviders(recipe, pol);
   const profile = await profileEmail();
-  const tried = { sso: false, signupLink: false, settle: 0, autofill: false, email: false, code: false, link: false, terms: 0, provUrl: null, provSame: 0 };
+  let accountName = runAccountName.get(tabId) || null;
+  const tried = { sso: false, signupLink: false, settle: 0, onboard: 0, autofill: false, email: false, code: false, link: false, terms: 0, provUrl: null, provSame: 0 };
   let code = null, signup = false, route = null, sentAt = 0; // sentAt: when this run pressed the site's send-code button
   // the run's trace (traced jobs only: extension/trace.js): route, stop reason, page kinds, mail time
   const tr = traceAt(tabId);
@@ -1046,7 +1052,7 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
     // The site's pop-ups, for this one step (policy sso_popups): a provider press may open its window.
     const allowed = watching && ssoOk && !tried.sso && providers.length ? await allowSitePopups(t.url, domains, pol).catch(() => null) : null;
     if (allowed && allowed.rule) ownRule = allowed.rule;
-    const r = await inSignIn(cur, { where, provider, profile, providers, listed, domains, signup, code, tried: { ...tried }, only: only === "popup" ? "sso" : only,
+    const r = await inSignIn(cur, { where, provider, profile, providers, listed, domains, signup, code, name: accountName, tried: { ...tried }, only: only === "popup" ? "sso" : only,
       emailCode: !!(cfg.emailCode && cfg.emailCode.from), discover: pol.email_codes === true, trustedAt: onChooser,
       policy: { sign_in: pol.sign_in, sign_up: pol.sign_up, accept_terms: pol.accept_terms, email_codes: pol.email_codes,
         magic_links: pol.magic_links, consent: pol.consent } }).catch(() => null);
@@ -1154,6 +1160,12 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
       continue;
     }
     if (r.route === "sso") { tried.sso = true; signup = true; }
+    // the provider account's display name from its chooser row: memory only, this run only, for first-time name fields
+    if (r.route === "chooser" && typeof r.name === "string") { accountName = r.name.slice(0, 60); runAccountName.set(tabId, accountName); }
+    if (r.route === "onboarding" && r.outcome === "clicked") {
+      tried.onboard = (tried.onboard || 0) + 1;
+      if (!log.some((e) => e.event === "signin" && e.route === "onboarding")) log.push(signInEvent("signin", { route: "onboarding", outcome: "ok" }));
+    }
     // The site said this provider account has no account yet and we followed its sign-up link: the sign-up page's own
     // provider button may be pressed once more (a sign-up, policy sign_up checked in signInPage).
     if (r.route === "signup-link" && r.outcome === "clicked") { tried.signupLink = true; tried.sso = false; signup = true; }

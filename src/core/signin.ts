@@ -5,7 +5,7 @@
 import { DETAIL_RE } from "./facts.ts";
 
 export const PROVIDERS = ["google", "github", "microsoft"];
-export const ROUTES = ["sso", "chooser", "consent", "email-code", "magic-link", "autofill", "terms", "none"];
+export const ROUTES = ["sso", "chooser", "consent", "email-code", "magic-link", "autofill", "terms", "onboarding", "none"];
 export const REASONS = [
   "policy",
   "captcha",
