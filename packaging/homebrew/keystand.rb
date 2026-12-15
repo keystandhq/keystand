@@ -39,7 +39,7 @@ class Keystand < Formula
       Next:
         keystand doctor
         Install the Keystand Chrome extension: https://keystand.dev/docs/#install
-        Start the helper from your home folder: cd ~ && keystand-helper serve
+        Start it (now and at every login): keystand start
         Pair it with the code the extension shows: keystand pair <code>
     EOS
   end

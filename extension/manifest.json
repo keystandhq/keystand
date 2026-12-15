@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Keystand",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Gets API keys from websites you're signed in to, for your local Keystand helper. Keys go safely into your chosen vault.",
   "minimum_chrome_version": "137",
   "permissions": [

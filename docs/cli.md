@@ -9,7 +9,8 @@ When a person runs `keystand`, `help`, `list`, `doctor`, `get`, `profiles` or `s
 ## Commands
 
 ```
-keystand serve                         # run the helper (keep running)
+keystand start | stop                  # run Keystand in the background, now and at every login; or stop it
+keystand serve                         # from a checkout: the same, in this terminal
 keystand get <site> [--new] [--env .env] [--var NAME] [--to env,op:vault=Work] [--json] [--perm p1,p2] [--scope k=v]
                                      # reuse (ledger pointers) -> adopt (Keystand items in read-capable stores) -> mint
                                      # --perm/--scope: only keys recorded with them (src/core/perms.ts); a recipe

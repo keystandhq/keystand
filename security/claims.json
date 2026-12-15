@@ -53,7 +53,7 @@
         "grep": ["fetch\\(|XMLHttpRequest|WebSocket|sendBeacon in extension/"],
         "tests": [
           "tests/background.test.js: checkInExtension: a check.url off the recipe's domains (or http) never sends the key; on them it does",
-          "tests/consent.test.js: manifest: Keystand 1.0.0, no always-on content scripts, no feed host"
+          "tests/consent.test.js: manifest: Keystand 1.0.1, no always-on content scripts, no feed host"
         ],
         "audit": ["network"]
       },

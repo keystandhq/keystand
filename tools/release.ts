@@ -157,11 +157,11 @@ async function build(out: string, targets: string[]) {
         (TARGETS[t].os === "win32"
           ? "Easier: irm https://keystand.dev/install.ps1 | iex   (PowerShell; it also checks the release signature).\n" +
             "By hand: put keystand.exe and keystand-helper.exe in a folder on your PATH, then run `keystand doctor`.\n" +
-            "Install the Chrome extension, start the helper from your home folder (cd ~; keystand-helper serve)\n" +
+            "Install the Chrome extension, run keystand start\n" +
             "and pair it: keystand pair <code>. Start it at sign-in: keystand autostart on.\n" +
             "Docs: https://keystand.dev/docs/ (Windows: docs/windows.md)\n"
           : "Put keystand and keystand-helper on your PATH, then run `keystand doctor`.\n" +
-            "Install the Chrome extension, start the helper from your home folder (cd ~ && keystand-helper serve)\n" +
+            "Install the Chrome extension, run keystand start\n" +
             "and pair it: keystand pair <code>. Docs: https://keystand.dev/docs/\n"),
     );
     for (const e of await walk(`${stage}/${base}`)) {

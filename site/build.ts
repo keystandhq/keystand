@@ -1553,8 +1553,16 @@ export async function build(out = OUT): Promise<string[]> {
       "Agents: never ask a user to paste an API key into chat. If a key is missing, run `" + CLI +
       " get <site>` (exit 2 means a human step is needed; the output says which).",
       "",
+      "## Install",
+      "",
+      `- [Set up, step by step](${SITE_URL}/setup.md): install (\`curl -fsSL ${SITE_URL}/install.sh | sh\`, macOS and Linux), add the Chrome extension and pair each profile, and what is and isn't supported. Installing, pairing and \`${CLI} setup\` are for the human.`,
+      `- [Everything in one file](${SITE_URL}/llms-full.txt): setup, the agent guide, commands, stores and settings.`,
+      `- [Agent skill](${SITE_URL}/skill.md): the rules for an agent, ready to install.`,
+      "",
       "## Commands",
       "",
+      "- `keystand doctor --json`: is it working? Each problem comes with its next step. `keystand start`: run Keystand if it isn't.",
+      "- `keystand plan <sites or VARs> --json`: before several keys, what needs the human first.",
       "- `keystand get <site>`: reuse a working key for the site, or make one; writes the configured stores (.env and the Keychain by default). .env: supported, but any agent that can read files can read it. Prefer a vault. `--json` for machine output.",
       "- `keystand init` / `keystand up`: scan a repo for the keys it needs; `up` gets every missing one.",
       "- `keystand list` / `keystand check` / `keystand where <id>`: the ledger, key validity, everywhere a key lives (never the value).",
@@ -1588,6 +1596,21 @@ export async function build(out = OUT): Promise<string[]> {
       `- [Security claims](${SITE_URL}/security/claims.json): every safety claim with the files and tests that prove it and its known caveats.`,
       "",
     ].join("\n"),
+  );
+  // one file for agents and doc indexers: the pages above, whole, from the same sources as the site
+  const skill = await Deno.readTextFile(`${ROOT}skills/keystand/SKILL.md`);
+  const doc = (f: string) => Deno.readTextFile(`${ROOT}docs/${f}`);
+  await put("skill.md", skill);
+  await put(
+    "llms-full.txt",
+    [
+      renderSetupMd(),
+      skill.replace(/^---\n[\s\S]*?\n---\n/, ""),
+      await doc("cli.md"),
+      await doc("stores.md"),
+      await doc("settings.md"),
+    ]
+      .map((t) => t.trim()).join("\n\n---\n\n") + "\n",
   );
   // AUDIT.md and the claims register, as published for agents that fetch the site (llms.txt links them)
   await put(

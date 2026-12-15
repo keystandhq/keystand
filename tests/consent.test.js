@@ -24,7 +24,7 @@ function load(seed = {}) {
       setIcon: async (o) => { calls.push(["icon", o.path[16]]); }, setTitle: (o) => calls.push(["title", o.title]) },
     alarms: { create: () => {}, onAlarm: { addListener: () => {} } },
     debugger: { calls: [], onEvent: { addListener: () => {} }, onDetach: { addListener: () => {} }, attach(...a) { this.calls.push(["attach", ...a]); return Promise.resolve(); }, detach(...a) { this.calls.push(["detach", ...a]); return Promise.resolve(); }, sendCommand(...a) { this.calls.push(["sendCommand", ...a]); return Promise.resolve({}); } }, // background.js registers CDP listeners at load
-    runtime: { onStartup: { addListener: () => {} }, onInstalled: { addListener: () => {} }, onMessage: { addListener: () => {} }, getManifest: () => ({ version: "1.0.0" }), id: "fakeid" },
+    runtime: { onStartup: { addListener: () => {} }, onInstalled: { addListener: () => {} }, onMessage: { addListener: () => {} }, getManifest: () => ({ version: "1.0.1" }), id: "fakeid" },
     identity: { getProfileUserInfo: async () => ({ email: "" }) },
     tabs: {
       get: async () => tab, create: async (o) => { calls.push(["create", o.url]); return tab; },
@@ -52,10 +52,10 @@ function load(seed = {}) {
 const AGREED = { consent: { version: "automation-2", at: "2026-12-07T10:00:00.000Z", termsVersion: "2026-12-07" } };
 const recipe = { site: "example", domains: ["example.com"], startUrl: "https://app.example.com/keys", steps: [{ action: "readKey" }] };
 
-test("manifest: Keystand 1.0.0, no always-on content scripts, no feed host", () => {
+test("manifest: Keystand 1.0.1, no always-on content scripts, no feed host", () => {
   const m = JSON.parse(fs.readFileSync(path.join(EXT, "manifest.json"), "utf8"));
   assert.strictEqual(m.name, "Keystand");
-  assert.strictEqual(m.version, "1.0.0");
+  assert.strictEqual(m.version, "1.0.1");
   assert.strictEqual(m.content_scripts, undefined);
   assert.deepStrictEqual(m.host_permissions, ["<all_urls>"]);
   assert.ok(m.permissions.includes("debugger"), "debugger can't be optional in Chrome");

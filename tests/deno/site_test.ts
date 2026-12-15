@@ -94,6 +94,11 @@ Deno.test("the free-tier hub lists every site, has a markdown twin, and home and
     const llms = await read(out, "llms.txt");
     assert(llms.includes("/free-ai-api-keys.md"), "free twin in llms.txt");
     assert(llms.includes("## Commands") && llms.includes("/docs/"), "commands and docs in llms.txt");
+    assert(
+      llms.includes("/setup.md") && llms.includes("/llms-full.txt") && llms.includes("keystand start"),
+      "setup for agents",
+    );
+    assert((await read(out, "llms-full.txt")).includes("keystand get"), "the one-file docs");
     assert((await read(out, "sitemap.xml")).includes("/free-ai-api-keys/"), "free hub in the sitemap");
   }));
 
