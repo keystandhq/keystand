@@ -138,3 +138,10 @@ The reaper (`reapTabs`) runs on the existing 30 s `poll` alarm; the budget (`enf
 opened. Tests: `tests/tabhygiene.test.js` (extension, fake Chrome with a real tab list, 16 tests) and
 `tests/deno/session_end_tab_test.ts` (helper). Agents should still end every session: `keystand session end` (and
 `closetabs` for stray tabs on the site while working).
+
+## A failed run's tab
+
+Closed at once when there is nothing for the human to do in it (a step that couldn't run, a bad recipe, a page that
+never loaded), before the create click and with no sign-in along the way. Otherwise it stays up to 10 minutes: sign-in,
+a browser prompt, anything at or after the create click (the key may be on screen only once). A refused or failed revoke
+keeps its tab too.

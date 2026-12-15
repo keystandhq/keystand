@@ -1514,6 +1514,12 @@ async function applyPerms(tabId, recipe, scope, requested, where, mintAt) {
     `Couldn't set the permission checkboxes (step ${where.step}: ${(r && r.why) || "no answer"}); stopped before the create click`, where);
 }
 
+// Failures that leave the human nothing to do in the run's tab: it is closed at once. Every other failure keeps it
+// (sign-in, a prompt, anything at or after the create click, where the key may be on screen only once), and so does
+// any run that went through a sign-in, since the site may now be asking the human something (onboarding questions).
+const NOTHING_TO_DO = new Set(["step-failed", "bad-recipe", "page-timeout", "expect-missing", "fill-refused"]);
+function closesFailedTab(kind, mintSeen, signedIn) { return !mintSeen && !signedIn && NOTHING_TO_DO.has(kind); }
+
 async function runRecipe(site, opts = {}) {
   const recipe = opts.recipe || await getRecipe(site);
   if (!recipe) throw new RunError("no-recipe", `No recipe for "${site}". Open the site and use Learn in the Keystand popup.`);
@@ -1523,19 +1529,25 @@ async function runRecipe(site, opts = {}) {
   let mintSeen = false;
   // The run's tab is guarded against native prompts (runRecipeV1/V2 call opts.guard.on(tabId) right after making
   // it): a prompt Keystand can't safely answer, or a tab that stops answering, ends the run with "native-prompt".
-  const box = { g: null, rej: null };
+  const box = { g: null, rej: null, tabId: null, done: false };
   const stopped = new Promise((_, rej) => { box.rej = rej; });
   stopped.catch(() => {});
-  opts.guard = { on: async (tabId) => { box.g = await guardTab(tabId); box.g.failed.catch((e) => box.rej(e)); } };
+  opts.guard = { on: async (tabId) => { box.tabId = tabId; box.g = await guardTab(tabId); box.g.failed.catch((e) => box.rej(e)); } };
   try {
     const onMint = () => { if (!mintSeen) { mintSeen = true; runState.pastMint++; } };
     return await Promise.race([KR6.isV2Recipe(recipe) ? runRecipeV2(site, recipe, opts, onMint) : runRecipeV1(site, recipe, opts, onMint), stopped]);
   } catch (e) {
     // stopped at or after the create click: a key may exist, so it is "finish by hand", never retried
     if (e && e.kind === "native-prompt" && e.step == null && mintSeen) e.step = mintIndex(recipe);
+    box.done = closesFailedTab(e && e.kind, mintSeen, !!(opts.signinLog && opts.signinLog.length));
     throw e;
   } finally {
     if (box.g) await box.g.release();
+    if (box.done && box.tabId != null) {
+      jobTabs.delete(box.tabId);
+      leavingTab(box.tabId);
+      await chrome.tabs.remove(box.tabId).catch(() => {});
+    }
     runState.active--;
     if (mintSeen) runState.pastMint--;
   }

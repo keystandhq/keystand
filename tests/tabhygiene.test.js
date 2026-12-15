@@ -173,6 +173,14 @@ test("reaper: a work tab with no recorded age gets its clock started, not closed
   assert.ok(typeof b.store["workAt:x"] === "number");
 });
 
+test("a failed run keeps its tab only when there is something for the human to do in it", () => {
+  const closes = load([]).fn("closesFailedTab");
+  assert.strictEqual(closes("step-failed", false, false), true, "a button that isn't there: nothing to do");
+  assert.strictEqual(closes("step-failed", true, false), false, "at or past the create click the key may be on screen");
+  assert.strictEqual(closes("step-failed", false, true), false, "after a sign-in the site may be asking something");
+  for (const kind of ["needs-login", "native-prompt", "no-key", undefined]) assert.strictEqual(closes(kind, false, false), false, String(kind));
+});
+
 test("reaper: failed-run tabs are kept for the human, then closed after 10 minutes", async () => {
   const b = load([{ id: 30 }, { id: 31 }]);
   const now = Date.now();
