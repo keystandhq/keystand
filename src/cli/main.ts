@@ -162,7 +162,10 @@ const err = (s: string) => console.error(s);
 const SRC_ROOT = (() => {
   try {
     const u = new URL("../..", import.meta.url);
-    return u.protocol === "file:" ? u.pathname.replace(/\/$/, "") : null;
+    // file:///C:/x on Windows has the pathname /C:/x: drop the slash before a drive letter.
+    return u.protocol === "file:"
+      ? decodeURIComponent(u.pathname).replace(/^\/([A-Za-z]:)/, "$1").replace(/\/$/, "")
+      : null;
   } catch {
     return null;
   }

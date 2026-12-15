@@ -123,6 +123,8 @@ keystand match <id> --pick [--json]    # a human at a terminal picks the row (st
                                      # the row with the vault's site key id; needed once per key adopted
                                      # from a vault before rotate/revoke (else needs_human, reason confirm_row)
 keystand revoke <id> --yes [--json]    # row-scoped revoke on the site; only at certain/strong confidence; keystand.result/1
+                                     # delivered[].result per copy: deleted|absent|superseded|left_alone (another value
+                                     # there now: nothing deleted, pointer dropped, `why`); AWS copies note the recovery window
 # several machines (docs/multi-machine.md; both builds):
 keystand adopt --from <store> [--json]        # ledger rows from a vault's key facts (keystand.adopt/1): no row identity,
                                             # via vault:<store>, history + an adopted event; each item's id checked against its value

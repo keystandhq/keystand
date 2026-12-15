@@ -56,8 +56,8 @@ export class InfisicalStore extends Store {
     path: ["item", ["global", "project"]],
   };
   static override installHint = "set stores.infisical.project_id/environment and INFISICAL_TOKEN (machine identity)";
-  static override loginHint =
-    "export INFISICAL_TOKEN (a machine-identity access token) and list it in stores.infisical.forward_env";
+  static override loginHint = "Keystand doesn't use a plain `infisical login`: export INFISICAL_TOKEN (the access " +
+    "token of a machine identity with write access on the environment) and list it in stores.infisical.forward_env";
   static override listBy = "value" as const; // pointer read / find
   static override after = "restart" as const;
   static override afterNote = "`infisical run` picks it up on the next start";
@@ -126,8 +126,16 @@ export class InfisicalStore extends Store {
     return or(d, {});
   }
 
+  /** The honest not-ready text: Keystand doesn't use a plain `infisical login` (a user session has the user's full
+   * reach and is short-lived); it needs a machine identity scoped to write in one environment. */
+  needIdentity(): string {
+    const env = this.opt("environment") || "the environment";
+    return `Keystand doesn't use a plain \`infisical login\`; it needs a machine identity with write access on ${env}: ` +
+      "export its access token as INFISICAL_TOKEN and list it in stores.infisical.forward_env";
+  }
+
   override async status(): Promise<StoreStatus> {
-    if (!this.token()) return new StoreStatus(true, false, "no token", this.cls.loginHint);
+    if (!this.token()) return new StoreStatus(true, false, "no machine-identity token", this.needIdentity());
     try {
       await this.call("GET", "/api/v4/secrets", null, { ...this.scope(), viewSecretValue: "false" });
     } catch (e) {
@@ -141,7 +149,12 @@ export class InfisicalStore extends Store {
           `create the folder ${sc.secretPath} in Infisical, or change stores.infisical.path`,
         );
       }
-      return new StoreStatus(true, false, e.message, e.fix || this.cls.loginHint);
+      return new StoreStatus(
+        true,
+        false,
+        e.message,
+        e.kind === "denied" ? this.needIdentity() : e.fix || this.cls.loginHint,
+      );
     }
     return new StoreStatus(true, true, `token ok; ${this.opt("environment")}`);
   }
@@ -255,7 +268,7 @@ export class InfisicalStore extends Store {
       throw e;
     }
     const m = InfisicalStore.metaOf(s);
-    if (!isMarker(m.managed_by) || fieldOf((n) => m[n], "id") !== ctx.key_id) return "absent"; // the name now holds something else
+    if (!isMarker(m.managed_by) || fieldOf((n) => m[n], "id") !== ctx.key_id) return "left_alone"; // holds something else now
     const d = await this.call("DELETE", `/api/v4/secrets/${variable}`, { ...q, type: "shared" });
     if (isObj(d) && "approval" in d && !("secret" in d)) { // secret protection: the delete is only requested
       throw new StoreError("infisical: the delete needs approval in Infisical first", { kind: "conflict" });

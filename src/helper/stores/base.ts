@@ -449,6 +449,12 @@ export class Store {
     return Promise.resolve(null);
   }
 
+  /** When folderScope found no link: a note for the result saying which options were used instead (null: nothing to
+   * say). `pinned` are the options .keystand.json or --to chose. */
+  unlinkedNote(_pinned: Set<string>): string | null {
+    return null;
+  }
+
   async which(): Promise<string | null> {
     return this.binary ? await resolverRef.fn(this.binary, this.opts._bin ?? null) : null;
   }
@@ -470,10 +476,16 @@ export class Store {
   read(_ptr: Pointer, _ctx?: KeyCtx | null): Promise<Secret> {
     return Promise.reject(new NotSupported());
   }
-  /** "deleted" | "absent" (latchkey returns a sentence instead: it can't prove the item is Keystand's).
-   * Only deletes an item that carries the Keystand marker and ctx.key_id. */
+  /** "deleted" | "absent" (nothing there) | "left_alone" (the name now holds another value, or an item without our
+   * marker and id: not ours to delete; the ledger forgets the pointer and nothing is deleted). Latchkey returns a
+   * sentence instead: it can't prove the item is Keystand's. Only deletes an item that carries the Keystand marker and
+   * ctx.key_id (or, where a store has no marker, whose value still hashes to ctx.sha256). */
   delete(_ptr: Pointer, _ctx: KeyCtx | null): Promise<string> {
     return Promise.reject(new NotSupported());
+  }
+  /** After a delete: what the human should know (AWS: the recovery window). Shown in revoke's output. */
+  deletedNote(): string | null {
+    return null;
   }
   meta(_ptr: Pointer): Promise<string | null> {
     return Promise.resolve(null);

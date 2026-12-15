@@ -96,7 +96,7 @@ export class FirebaseStore extends Store {
     const [project, variable] = this.parse(ptr);
     const cur = await this.access(project, variable);
     if (cur === null) return "absent";
-    if (ctx && (await cur.sha256()) !== ctx.sha256) return "absent"; // holds another value now: not ours to delete
+    if (ctx && (await cur.sha256()) !== ctx.sha256) return "left_alone"; // holds another value now: not ours to delete
     await this.cli(["functions:secrets:destroy", variable, "--force", ...this.target(project)]);
     return "deleted";
   }

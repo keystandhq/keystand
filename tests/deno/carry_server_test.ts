@@ -11,6 +11,7 @@ import { allowTestRoots, ROOT } from "./_helpers.ts";
 import { startHelper } from "../../src/helper/server.ts";
 import { closeFlow, flowFor, getRoute, matchRoute, revokeOnSite, revokeRoute } from "../../src/helper/phase4.ts";
 import { checkKey } from "../../src/helper/check.ts";
+import { emit } from "../../src/cli/phase4.ts";
 import { Secret } from "../../src/helper/stores/base.ts";
 import { ceilingForTests } from "../../src/core/ceiling.ts";
 
@@ -261,11 +262,11 @@ async function seeded(f: { home: string }, reply: (cmd: string, args: Obj) => Ob
   }
 }
 
-async function revokeIt(t: Awaited<ReturnType<typeof helper>>, id: string) {
+async function revokeIt(t: Awaited<ReturnType<typeof helper>>, id: string, cwd: string | null = null) {
   const fl = await flowFor(t.kr);
   try {
     const e = (await fl.ledger.load()).find((x) => x.id === id)!;
-    return await revokeOnSite(t.h, fl, e, null);
+    return await revokeOnSite(t.h, fl, e, cwd);
   } finally {
     closeFlow(fl);
   }
@@ -288,6 +289,54 @@ fakeTest(
     }
   },
 );
+
+fakeTest("revoke --json: each copy says deleted, absent or left_alone; left_alone deletes nothing", async (f) => {
+  const reply = (cmd: string, a: Obj) =>
+    cmd === "revoke"
+      ? { data: { revoked: true, display: a.display ?? a.expectDisplay } }
+      : cmd === "get"
+      ? { key: KEY, account: "me@mockdash.example", profile: A }
+      : { data: { valid: true } };
+  const t = await helper(f.home, reply, {
+    config: { version: 1, stores: { doppler: { project: "app", config: "dev_me" } } },
+  });
+  try {
+    const g = (await t.get({ to: "env,doppler" }))[1].result;
+    assertEquals([g.status, g.action], ["ok", "minted"], JSON.stringify(g));
+    assertEquals(g.delivered.map((d: Obj) => d.store).sort(), ["doppler", "env", "keychain"]);
+    assert(g.notes.some((n: string) => n.includes("no `doppler setup` link")), JSON.stringify(g.notes));
+    // a teammate set another value under the same Doppler name; the .env line was removed by hand
+    const dfile = `${f.state}/doppler.json`;
+    const dop = JSON.parse(await Deno.readTextFile(dfile));
+    dop["app/dev_me/MOCKDASH_API_KEY"] = "someone-elses-value";
+    await Deno.writeTextFile(dfile, JSON.stringify(dop));
+    await Deno.writeTextFile(`${t.proj}/.env`, "PORT=3000\n");
+    const fl = await flowFor(t.kr);
+    try {
+      await fl.ledger.update(g.key_id, (e) => {
+        e.siteRecord = { display: "mk_f...9z", confidence: "certain", rowBy: "display" };
+      });
+    } finally {
+      closeFlow(fl);
+    }
+    const [code, body] = await revokeIt(t, g.key_id, t.proj);
+    assertEquals([code, body.status, body.action], [200, "ok", "revoked"], JSON.stringify(body));
+    const how = Object.fromEntries(body.delivered.map((d: Obj) => [d.store, d.result]));
+    assertEquals(how, { env: "absent", doppler: "left_alone", keychain: "deleted" });
+    assert(body.delivered.find((d: Obj) => d.store === "doppler").why, JSON.stringify(body.delivered));
+    assertEquals(body.pending, []);
+    assertEquals(JSON.parse(await Deno.readTextFile(dfile))["app/dev_me/MOCKDASH_API_KEY"], "someone-elses-value");
+    const e = (await t.ledger()).find((x) => x.id === g.key_id)!;
+    assertEquals([e.status, e.pointers], ["revoked", []]);
+    // the text output never shows left_alone as a ✓
+    const said: string[] = [];
+    emit({ out: (s: string) => said.push(s), err: (s: string) => said.push(s) } as any, body, false);
+    const line = said.find((s) => s.includes("Doppler"))!;
+    assert(line.includes("left alone") && !line.includes("✓"), line);
+  } finally {
+    await t.h.stop();
+  }
+});
 
 fakeTest("revoke: a row not proven gone, or an unhandled confirm, deletes nothing and keeps the key", async (f) => {
   for (

@@ -107,7 +107,7 @@ export class SupabaseStore extends Store {
     const row = (await this.rows(ref)).find((r) => r.name === variable);
     if (!row) return "absent";
     const upd = parseTs(get(row, "updated_at")), ours = parseTs(ptr.at);
-    if (upd !== null && ours !== null && upd > ours + 2 * 60_000) return "absent"; // changed after Keystand wrote it
+    if (upd !== null && ours !== null && upd > ours + 2 * 60_000) return "left_alone"; // changed after Keystand wrote it
     await this.cli(["secrets", "unset", variable, "--yes", ...this.target(ref)]);
     return "deleted";
   }

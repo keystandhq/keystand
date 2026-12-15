@@ -1,7 +1,9 @@
 // Shared test helpers: repo paths, temp HOMEs (never the real ~/.keyrack), CLI runners, the fake store CLIs.
 import * as fs from "../../src/core/fs.ts";
 
-export const ROOT = new URL("../..", import.meta.url).pathname.replace(/\/$/, "");
+export const ROOT = decodeURIComponent(new URL("../..", import.meta.url).pathname)
+  .replace(/^\/([A-Za-z]:)/, "$1") // file:///C:/x on Windows
+  .replace(/\/$/, "");
 export const FIX = `${ROOT}/tests/fixtures`;
 
 /** Let src/core/fs.ts touch the repo and the temp folder (tests run with broad Deno permissions). */

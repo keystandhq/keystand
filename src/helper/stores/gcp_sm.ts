@@ -55,7 +55,9 @@ export class GcpSmStore extends Store {
   static override docs = "https://docs.cloud.google.com/sdk/gcloud/reference/secrets/create";
   static override options: Record<string, OptionSpec> = { project: ["name", ["global", "project", "inline"]] };
   static override installHint = "install the Google Cloud SDK (gcloud)";
-  static override loginHint = "run `gcloud auth login`";
+  // gcloud uses its own login; client libraries in an app use Application Default Credentials, a separate login
+  static override loginHint = "run `gcloud auth login` (Keystand uses gcloud's own login; " +
+    "`gcloud auth application-default login` is a separate login, the one your app's Google client libraries read)";
   static override timeout = 30.0;
   static override listBy = "value" as const; // pointer read / find
   static override after = "restart" as const;
@@ -118,7 +120,9 @@ export class GcpSmStore extends Store {
       return `gcloud services enable secretmanager.googleapis.com --project ${this.opt("project") ?? "<project>"}`;
     }
     if (kind === "denied") {
-      return "grant roles/secretmanager.admin (create, add versions, read, delete) on the project";
+      return "grant your gcloud account, on the project, a custom role with secretmanager.secrets.create, .get, " +
+        ".list, .update, .delete, secretmanager.versions.add and .access (the one predefined role with all of them " +
+        "is roles/secretmanager.admin; for reading only, roles/secretmanager.secretAccessor is enough)";
     }
     return super.fixFor(kind);
   }

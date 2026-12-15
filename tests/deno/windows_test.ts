@@ -5,6 +5,7 @@ import { ROOT, tempHome } from "./_helpers.ts";
 import { dirnameFor, isAbsoluteFor, joinFor, normalizeFor, resolveFor, withinFor } from "../../src/core/path.ts";
 import {
   aclUser,
+  aclUsers,
   baseEnvNames,
   chromeUserDataDirs,
   dataDir,
@@ -148,6 +149,10 @@ Deno.test("icacls: the command that restricts a path to the current user", () =>
   assertEquals(aclUser(env({ USERNAME: "me" })), "me");
   assertEquals(aclUser(env({ USERNAME: 'me"; calc' })), null);
   assertEquals(aclUser(env({})), null);
+  // Over SSH a local account sees USERDOMAIN=WORKGROUP, which names no account: the bare name is tried next.
+  assertEquals(aclUsers(env({ USERNAME: "me", USERDOMAIN: "WORKGROUP" })), ["WORKGROUP\\me", "me"]);
+  assertEquals(aclUsers(env({ USERNAME: "me" })), ["me"]);
+  assertEquals(aclUsers(env({ USERNAME: 'me"; calc', USERDOMAIN: "PC" })), []);
   assertEquals(icaclsArgs("C:\\Users\\me\\.keystand\\config.json", "PC\\me", false), [
     "C:\\Users\\me\\.keystand\\config.json",
     "/inheritance:r",
@@ -194,6 +199,29 @@ Deno.test("fs: with Windows acted out, a private file asks for icacls and nothin
     else Deno.env.set("SystemRoot", savedRoot);
     if (savedUser === undefined) Deno.env.delete("USERNAME");
     else Deno.env.set("USERNAME", savedUser);
+  }
+});
+
+Deno.test("fs: when icacls can't resolve DOMAIN\\user, the bare user name is granted instead", async () => {
+  const h = await tempHome();
+  const seen: string[] = [];
+  const saved = ["SystemRoot", "USERNAME", "USERDOMAIN"].map((k) => [k, Deno.env.get(k)] as const);
+  Deno.env.set("SystemRoot", "C:\\Windows");
+  Deno.env.set("USERNAME", "tester");
+  Deno.env.set("USERDOMAIN", "WORKGROUP");
+  fs.setWindowsForTests(true);
+  fs.setAclRunner((_exe, args) => {
+    seen.push(args[3]);
+    return Promise.resolve(!args[3].startsWith("WORKGROUP\\")); // icacls: "No mapping between account names..."
+  });
+  try {
+    fs.allow(h);
+    await fs.writeAtomic0600(`${h}/secret.json`, "{}");
+    assertEquals(seen.slice(0, 2), ["WORKGROUP\\tester:F", "tester:F"]);
+  } finally {
+    fs.setWindowsForTests(null);
+    fs.setAclRunner(null);
+    for (const [k, v] of saved) v === undefined ? Deno.env.delete(k) : Deno.env.set(k, v);
   }
 });
 
