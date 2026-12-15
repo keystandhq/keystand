@@ -23,6 +23,23 @@ Manager API enabled), through gcloud's own login (Google Cloud SDK 594.0.0). Eve
 the foreign item is a secret re-created with the same id and no labels, which delete leaves alone. About 2.5 minutes
 (one gcloud process per call). Nothing is left in the project afterwards.
 
+**2026-12-15: OneCLI live.** OneCLI 3.15.0 against the human's real account, in a throwaway vault (`keystand-live-test`,
+never their own vault), signed in with their own `onecli login`. Every step passed: status, ready-for (host and header
+from the recipe's check), store, find, store again, delete, gone, a foreign service for the same host that blocks the
+name (`name_taken`, the store refuses) and that delete leaves alone, and no leak. The fake key only ever went to a
+service for a host under the reserved `.example` TLD. 9 seconds; the vault has 0 services afterwards.
+
+**2026-12-15: authsome live.** authsome 0.7.2 in a test install the human claimed once (`~/.keystand-live/authsome`,
+daemon on port 7991; never `~/.authsome` or the 7998 daemon). Every step passed: status, ready-for, store (through the
+temporary `.env` that `onboard` reads), find (the scan's `match`), store again, delete without the value (left alone),
+delete, gone, delete again, a foreign key the user swapped in (name taken, store refused, left alone), and no leak. What
+the run taught the adapter: every command waits until the install is claimed in a browser (`status` now says "authsome
+isn't claimed yet" within 8 seconds instead of hanging); a stopped daemon is `not_ready` with `authsome daemon start`;
+authsome checks a key's shape per provider (OpenAI keys must start with `sk-`, so the test's fakes carry that prefix).
+And one trap for the setup: with no `master.key` file, authsome keeps its vault's master key in the login Keychain under
+`authsome`, shared by every install; the test install keeps it in its own `server/master.key` so it works without the
+Keychain. About 30 seconds.
+
 ## Matrix
 
 pass = ran and passed, n/a = the store can't do it, not run = see below.
@@ -39,6 +56,8 @@ pass = ran and passed, n/a = the store can't do it, not run = see below.
 | latchkey               | latchkey 3.30.1, throwaway store dir and encryption key                                       | pass    | n/a (write-only) | not run         | pass (clears the test's own item) | n/a (no marker) | pass    |
 | gcp-sm (2026-12-15)    | Google Cloud SDK 594.0.0, real account: throwaway project                                     | pass    | pass             | pass            | pass                              | pass            | pass    |
 | doppler (2026-12-15)   | Doppler CLI 3.77.1, real account: throwaway project, 30-minute scoped token                   | pass    | pass             | pass (in place) | pass                              | pass            | pass    |
+| onecli (2026-12-15)    | OneCLI 3.15.0, real account: throwaway vault                                                  | pass    | n/a (write-only) | not run         | pass                              | pass            | pass    |
+| authsome (2026-12-15)  | authsome 0.7.2, claimed test install on its own port                                          | pass    | n/a (write-only) | not run         | pass                              | pass            | pass    |
 | keychain, env, wincred | not part of the live harness (covered by unit tests; the real Keychain is never touched here) | not run | not run          | not run         | not run                           | not run         | not run |
 
 Columns, exactly what the run checks (`tests/live/lifecycle.ts`, steps named in the output):

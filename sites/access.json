@@ -1970,6 +1970,24 @@
         }
       ]
     },
+    "postman": {
+      "endToEnd": "yes",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-15",
+          "result": "Google SSO sign-in; key minted through the dashboard, check valid"
+        }
+      ]
+    },
     "posthog": {
       "endToEnd": "yes",
       "signIn": [

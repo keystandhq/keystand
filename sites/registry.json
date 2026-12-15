@@ -612,6 +612,33 @@
         "https://deepinfra.com/docs/api"
       ]
     },
+    "honeycomb": {
+      "domains": [
+        "honeycomb.io",
+        "ui.honeycomb.io",
+        "api.honeycomb.io"
+      ],
+      "reviewed": "2026-12-15",
+      "evidence": [
+        "https://docs.honeycomb.io/configure/environments/manage-api-keys/",
+        "recipes/honeycomb.json (maintainer-verified: minted)"
+      ]
+    },
+    "postman": {
+      "domains": [
+        "postman.co",
+        "go.postman.co",
+        "identity.getpostman.com",
+        "api.getpostman.com",
+        "getpostman.com",
+        "postman.com"
+      ],
+      "reviewed": "2026-12-15",
+      "evidence": [
+        "https://learning.postman.com/docs/developer/postman-api/authentication/",
+        "recipes/postman.json (maintainer-verified: minted)"
+      ]
+    },
     "npm": {
       "domains": [
         "www.npmjs.com",
@@ -1315,7 +1342,9 @@
     "xata": {
       "domains": [
         "xata.io",
-        "console.xata.io"
+        "console.xata.io",
+        "api.xata.tech",
+        "xata.tech"
       ],
       "evidence": [
         "https://xata.io/docs",

@@ -18,8 +18,15 @@
 #     human's ~/.onecli (the sign-in) and nothing else of theirs. Services are keystand-kgtest-<id> and kgtest-foreign,
 #     for a host under the reserved .example TLD, deleted by the test.
 # And one local tool with no account:
-#   authsome: a throwaway AUTHSOME_HOME in the scratch dir and its own daemon on a random port (never the user's
-#     authsome or its daemon on 7998); the daemon is stopped on exit.
+#   authsome: every authsome command waits until the install is claimed in a browser, so the test uses a test install
+#     the human claimed once: KEYSTAND_LIVE_AUTHSOME_HOME (default ~/.keystand-live/authsome) on port 7991, never
+#     ~/.authsome or its 7998 daemon. One-time setup, in an empty folder so onboard imports no real key:
+#       mkdir -p ~/.keystand-live/authsome/empty && cd ~/.keystand-live/authsome/empty && env -i HOME=$HOME PATH=$PATH \
+#         AUTHSOME_HOME=$HOME/.keystand-live/authsome AUTHSOME_PORT=7991 AUTHSOME_BASE_URL=http://127.0.0.1:7991 \
+#         sh -c 'authsome daemon start; sleep 20; authsome onboard'      (open the link, register, press Claim)
+#     With no master.key file authsome puts its master key in the login Keychain (service "authsome"), shared by
+#     every install; move it into the test install's server/master.key (and ui_session_secret.key) so the test works
+#     with the scratch HOME. The daemon is stopped on exit.
 # Needs Docker for pass/secret-tool/aws/bw/infisical, and deno (the tests and the Vaultwarden signup are Deno).
 #
 # Safety: everything lives in a 0700 scratch dir; HOME points there (vault token, aws/bw/latchkey
@@ -45,6 +52,9 @@ LINUX_IMAGE="keystand-live-linux-deno"
 cleanup() {
   if [ -n "${AUTHSOME_HOME:-}" ] && command -v authsome >/dev/null; then
     authsome daemon stop >/dev/null 2>&1 && echo "live: throwaway authsome daemon stopped"
+  fi
+  if want authsome && [ -z "${AUTHSOME_HAD_REAL_HOME:-}" ] && [ -e "$REAL_HOME/.authsome" ]; then
+    echo "live: WARNING: $REAL_HOME/.authsome appeared during this run (it should all go to the scratch dir)"
   fi
   if [ -n "${DOPPLER_SLUG:-}" ]; then
     HOME="$REAL_HOME" env -u DOPPLER_TOKEN doppler configs tokens revoke --slug "$DOPPLER_SLUG" -p "$DOPPLER_PROJ" -c dev >/dev/null 2>&1 \
@@ -186,8 +196,18 @@ fi
 # ---- authsome: a throwaway home and daemon port (the user's ~/.authsome and its 7998 daemon are never used) ----
 if want authsome; then
   if command -v authsome >/dev/null; then
-    mkdir -p -m 700 "$S/authsome"
-    export AUTHSOME_HOME="$S/authsome" AUTHSOME_BASE_URL="http://127.0.0.1:$(port)"
+    # authsome waits for a human's claim before any command works, so the test uses a test install the human
+    # claimed once (KEYSTAND_LIVE_AUTHSOME_HOME, default ~/.keystand-live/authsome on port 7991), never ~/.authsome
+    AUTHSOME_HAD_REAL_HOME=""; [ -e "$REAL_HOME/.authsome" ] && AUTHSOME_HAD_REAL_HOME=1
+    ah="${KEYSTAND_LIVE_AUTHSOME_HOME:-$REAL_HOME/.keystand-live/authsome}"; p="${KEYSTAND_LIVE_AUTHSOME_PORT:-7991}"
+    export AUTHSOME_HOME="$ah" AUTHSOME_PORT="$p" AUTHSOME_BASE_URL="http://127.0.0.1:$p"
+    # the first start sets up a database and keys and can outlast authsome's own wait: start, then wait for /health
+    authsome daemon start >/dev/null 2>&1
+    if ! wait_for "curl -sf http://127.0.0.1:$p/health" 30; then
+      skip authsome "its daemon didn't come up on 127.0.0.1:$p"; unset AUTHSOME_BASE_URL
+    elif ! (cd "$S" && perl -e 'alarm 10; exec @ARGV' authsome whoami </dev/null 2>/dev/null | grep -q '"registered"'); then
+      skip authsome "the test install at $ah isn't claimed (docs/testing.md: claim it once)"; unset AUTHSOME_BASE_URL
+    fi
   else skip authsome "no authsome (uv tool install authsome)"; fi
 fi
 

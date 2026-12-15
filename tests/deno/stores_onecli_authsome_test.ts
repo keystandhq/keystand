@@ -183,6 +183,27 @@ fakeTest("authsome: store imports through a temporary .env that is gone afterwar
   assert((await f.calls("authsome")).every((c) => c.stdin === ""), "nothing on stdin");
 });
 
+fakeTest("authsome: a stopped daemon is not ready, with the one command to run", async (f) => {
+  const s = authsome(f);
+  const up = await s.status();
+  assert(up.ready && up.detail.includes("daemon running"), up.detail);
+  await f.scenario({ authsome: { mode: "down" } });
+  const st = await s.status();
+  assert(!st.ready && st.fix?.includes("authsome daemon start"), JSON.stringify(st));
+  const e = await caught(async () => s.store(await ctx(), new Secret(KEY)));
+  assert(e instanceof StoreError && e.kind === "not_ready" && e.fix?.includes("authsome daemon start"), String(e));
+  assert(!e.message.includes(KEY));
+  await runDirEmpty(f);
+});
+
+fakeTest("authsome: an unclaimed install is not ready, quickly, with the claim to do", async (f) => {
+  await f.scenario({ authsome: { mode: "unclaimed" } });
+  const t0 = Date.now();
+  const st = await authsome(f).status();
+  assert(!st.ready && st.detail.includes("claimed") && st.fix?.includes("authsome onboard"), JSON.stringify(st));
+  assert(Date.now() - t0 < 20_000);
+});
+
 fakeTest("authsome: the temporary folder is removed when authsome fails", async (f) => {
   await f.scenario({ authsome: { mode: "error" } });
   const e = await caught(async () => authsome(f).store(await ctx(), new Secret(KEY)));

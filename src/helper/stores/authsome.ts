@@ -43,6 +43,10 @@ export interface ScanRow {
 /** authsome holds some key for the provider (the scan compares it with the value in the folder's .env). */
 const HOLDS = new Set(["env_and_authsome_different", "env_and_authsome_match"]);
 
+const CLAIM_FIX = "run `authsome onboard` in a terminal once and open the claim link it prints";
+
+const DAEMON_FIX = "run `authsome daemon start` (the first start can take a minute), then try again";
+
 export class AuthsomeStore extends Store {
   static override storeName = "authsome";
   static override title = "authsome";
@@ -61,13 +65,47 @@ export class AuthsomeStore extends Store {
 
   override async status(): Promise<StoreStatus> {
     if (!(await this.which())) return this.notInstalled();
+    // every authsome command talks to its local daemon; `daemon status` answers {"running": bool} (authsome 0.7.2)
+    let j: any = null;
     try {
-      await this.cli(["--version"], { timeout: 15 });
+      j = (await this.cli(["daemon", "status"], { timeout: 15 })).json();
     } catch (e) {
       if (!(e instanceof StoreError)) throw e;
       return new StoreStatus(true, false, `installed; ${e.kind}`, this.cls.installHint);
     }
-    return new StoreStatus(true, true, "installed; keys go in through a temporary .env that `authsome onboard` reads");
+    if (!isObj(j) || j.running !== true) {
+      return new StoreStatus(true, false, "authsome's local daemon isn't running", DAEMON_FIX);
+    }
+    // an unclaimed install makes every command wait for a human's claim: `whoami` hangs too, so a short timeout
+    // or anything but "registered" means not claimed (authsome 0.7.2 prints registration_status)
+    let who: any = null;
+    try {
+      who = (await this.cli(["whoami"], { timeout: 8 })).json();
+    } catch (e) {
+      if (!(e instanceof StoreError)) throw e;
+      if (e.kind !== "timeout") return new StoreStatus(true, false, `installed; ${e.kind}`, this.cls.installHint);
+    }
+    if (!isObj(who) || who.registration_status !== "registered") {
+      return new StoreStatus(true, false, "authsome isn't claimed yet", CLAIM_FIX);
+    }
+    return new StoreStatus(
+      true,
+      true,
+      "daemon running; keys go in through a temporary .env that `authsome onboard` reads",
+    );
+  }
+
+  /** A daemon that is down, or still starting (its first start sets up a database and keys and can outlast
+   * authsome's own wait), is not_ready with the one command to run, never a bare error. */
+  override errorKind(r: Result) {
+    const t = r.text() + r.errText();
+    if (/DaemonUnavailable|All connection attempts failed/i.test(t)) return "not_ready" as const;
+    return super.errorKind(r);
+  }
+
+  override fixFor(kind: string): string | null {
+    if (kind === "not_ready") return DAEMON_FIX;
+    return super.fixFor(kind);
   }
 
   /** authsome prints {"error", "message"} JSON on failure: show that message (first line, redacted). */

@@ -116,7 +116,10 @@ async function lifecycle(store: string, opts: Record<string, any>, value: Uint8A
         await rotation(run, flow, store, new Secret(valB), new Secret(valC));
         await foreignSafety(run, flow, store, new Secret(valB), new Secret(valC));
       } else if (store === "onecli" || store === "authsome") {
-        await agentStore(run, flow, store, secret, new Secret(valB));
+        // authsome checks a provider key's shape (OpenAI: sk- and 20+ characters): an sk- form of the same fakes, which
+        // still contain the whole kgtest_FAKE_ value the leak checks watch for
+        const sk = (v: Uint8Array) => store === "authsome" ? new Uint8Array([...enc.encode("sk-"), ...v]) : v;
+        await agentStore(run, flow, store, new Secret(sk(value)), new Secret(sk(valB)));
       } else await writeOnly(run, flow, store, secret);
     }
   } finally {
