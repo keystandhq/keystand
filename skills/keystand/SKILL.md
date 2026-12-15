@@ -60,7 +60,7 @@ Call `keystand` on its own, not chained (`&&`, `;`), piped or inside `$(...)`: C
 
 **First run (the tour).** For a new user, `keystand tour --json` returns the steps to follow: get a first key, then Keystand itself uses it once (Deepgram says a line aloud and the setup page in Chrome shows a Play button, or WeatherAPI gives the weather where they are). Run the `run` command of each step, tell the user the result, and never ask for or show a key. `needs_human` carries the exact sentence to tell them (Keystand won't sign up for them unless `sign_up` is on). Exit 3 means the key is delivered but the demo call failed (relay `message`). `keystand tour weather --city NAME` if it couldn't find their location; `keystand tour --reset` to start again.
 
-Run `keystand start` if Keystand isn't running (`keystand doctor` says); it then also starts at login. The Chrome extension must be paired once (`keystand pair <code from the popup>`).
+Run `keystand start` if Keystand isn't running (`keystand doctor` says); it then also starts at login. The Chrome extension must be paired once (`keystand pair <code>`, the 6-digit code the Keystand setup page or popup shows).
 
 Older names are still read: `~/.keyrack`, `.keyrack.json`, `KEYRACK_*`, `keyrack.*` schema names (Keystand was called Keyrack, and before that KeyGal).
 

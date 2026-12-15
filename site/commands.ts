@@ -1194,7 +1194,10 @@ export const REF: Record<string, Ref> = {
       "The command reference in your terminal: what a command is for, its arguments and flags, examples, exit codes and related commands. It is read from the same source as these web pages, so the two always match.",
     flags: [
       ["<command>", "The command to explain (`keystand help get`). `keystand get --help` shows the same."],
-      ["--all", "One line for every command."],
+      [
+        "--all",
+        "Every usage line, including the ones for working on Keystand itself (running it from a checkout, recipe and feed maintenance), then one line for every command. Plain `keystand help` leaves those out and leads with `keystand get <site>`.",
+      ],
       J,
     ],
     examples: [["keystand help plan"], ["keystand help --all"]],
@@ -1246,8 +1249,11 @@ export const REF: Record<string, Ref> = {
   pair: {
     group: "doctor",
     summary:
-      "Pair the Chrome extension with this helper: the popup shows a 6-digit code and you confirm it here. Once per Chrome profile.",
-    subs: [["pair <code>", "Confirm the code the popup shows."], ["pair list", "Paired and waiting extensions."], [
+      "Pair the Chrome extension with this helper: the Keystand setup page (or the Keystand popup) shows a 6-digit code and you confirm it here. Once per Chrome profile.",
+    subs: [["pair <code>", "Confirm the code the setup page (or the popup) shows."], [
+      "pair list",
+      "Paired and waiting extensions.",
+    ], [
       "pair revoke <profile|--all>",
       "Remove a pairing.",
     ]],

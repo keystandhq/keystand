@@ -467,7 +467,8 @@ export async function buildPlan(inputs: string[], d: PlanData): Promise<Obj> {
     } else if (!live.length) {
       items.set("pair", {
         id: "pair",
-        text: "Open Chrome with the Keystand extension and pair it: keystand pair <code from the popup>",
+        text:
+          "Open Chrome with the Keystand extension and pair it: keystand pair <the 6-digit code on the setup page or in the popup>",
         blocking: true,
         order: 0,
         sites: minting.map((x) => x.site!),

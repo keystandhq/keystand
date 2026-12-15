@@ -1,6 +1,8 @@
 # Keystand CLI reference
 
-The command list of Keystand (`keystand`; `keystand --help` prints the usage). `--to` takes a store's own name or its product name: `--to 1password` is `op`, `--to bitwarden` is `bw`. `--to onecli:vault=V` and `--to authsome` deliver to OneCLI's gateway and to authsome (write-only, experimental: list them in the global config first; [stores](stores.md)). The Python build (`keystand-py`) was removed on 2026-12-08; its Gmail API commands (`gmail`, D27) were not carried over (`gmail-code` reads emailed codes through the extension), nor its unscoped legacy drive (any tab, CSS selectors, agent `screenshot`): the drive surface is session-bound and works by snapshot refs.
+The command list of Keystand (`keystand`; `keystand --help` prints the usage, led by `keystand get <site>`; the lines
+for working on Keystand itself, such as `serve` from a checkout, recipe and feed maintenance and the `gmail` note, show
+only with `keystand help --all`, which also lists every command). `--to` takes a store's own name or its product name: `--to 1password` is `op`, `--to bitwarden` is `bw`. `--to onecli:vault=V` and `--to authsome` deliver to OneCLI's gateway and to authsome (write-only, experimental: list them in the global config first; [stores](stores.md)). The Python build (`keystand-py`) was removed on 2026-12-08; its Gmail API commands (`gmail`, D27) were not carried over (`gmail-code` reads emailed codes through the extension), nor its unscoped legacy drive (any tab, CSS selectors, agent `screenshot`): the drive surface is session-bound and works by snapshot refs.
 
 ## At a terminal
 
@@ -200,7 +202,8 @@ keystand rowclick <siteKeyId> "<text>" [--confirm text|NONE] [--name KEYNAME]   
                                      # key's name, in that one row and no other
 keystand openlink "<text>" | tabs | closetabs [hosts] | tidytabs | clear   # the session's domains only
 keystand save <site> [--var V]         # write your own recipe from the learn session (= learn finish)
-keystand pair <code> | pair list | pair revoke <profile|--all>   # pair the extension with this helper
+keystand pair <code> | pair list | pair revoke <profile|--all>   # pair the extension with this helper: <code> is
+                                     # the 6-digit code the Keystand setup page (or the Keystand popup) shows
 keystand signin [--route sso|email|autofill|auto] [--email-from S]   # sign in on the session tab (policy-gated)
 keystand gmail-code [--from S] [--since MIN] [--u N] [--profile P]   # the newest emailed verification code (read-only)
 keystand debug screenshot <file.png>   # human only: a PNG of the session tab, keys covered
