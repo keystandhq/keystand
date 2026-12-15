@@ -673,6 +673,10 @@ function signInPage(arg) {
   // the account (Novita's ...oauth_signup, in the path or the query).
   const query = (() => { try { return new URL(url).search.toLowerCase(); } catch (_) { return ""; } })();
   const signupUrl = /(^|[\/_-])(sign-?up|register|join)([\/_-]|$)/.test(path) || /[?&=_-](oauth[_-]?)?sign-?up([&_-]|$)/.test(query);
+  // A new account's first-time page (background.js SETUP_PATH): with a terms box it is the sign-up's last step, the
+  // account half made by an earlier run whose provider press this run didn't repeat (Anthropic's /onboarding: full
+  // name + "I am at least 18 ... agree to the Terms", Windows run 2026-12-15).
+  const setupUrl = /(^|\/)(onboarding|welcome|getting-started|about-you|profile-setup|survey|registration)(\/|$)/.test(path);
   const signupPage = heads.some((h) => /\b(sign ?up|create (an |your )?account|register|get started|join)\b/.test(h)) || signupUrl;
   const ssoOf = (b) => {
     for (const p of SSO_ALL) {
@@ -1059,6 +1063,20 @@ function signInPage(arg) {
     click(go[0]);
     return { route: "onboarding", outcome: "clicked", filled: 0 };
   }
+  // A first-time splash that asks nothing (no field, no box, no choice): its one start button (Google AI Studio's
+  // /app/onboarding "Welcome to Google AI Studio ... Get started", Windows run 2026-12-15). It tells the site nothing;
+  // the pages after it (terms, questions) meet their own rules. With sign_in (the account exists) or sign_up.
+  if (a.where === "site" && aboutUrl && !termsUpdate
+    && !vis("input, select, textarea, [role=radio], [role=checkbox], [role=combobox], [role=option]").some((el) => el.type !== "hidden" && !cookieBanner(el))) {
+    const starts = vis("button, [role=button], a[href]").filter((b) => !chrome_(b) && !cookieBanner(b) && !disabled(b)
+      && /^(get started|start|continue|next|let's go|go to (the )?(dashboard|app|studio))\b[^a-z]*$/i.test(label(b)));
+    if (starts.length === 1) {
+      if (!(pol.sign_in || pol.sign_up)) return stop("onboarding", "policy");
+      if ((tried.onboard || 0) >= 4) return stop("onboarding", "too-many-steps");
+      click(starts[0]);
+      return { route: "onboarding", outcome: "clicked", filled: 0 };
+    }
+  }
   if (a.where === "site" && (aboutUrl || heads.some((h) => ABOUT.test(h))) && !vis('input[type="password"]').length
     && (nameField || skipBtn) && !boxes.some((el) => TERMS.test(labelOf(el))) && !termsUpdate) {
     if (!pol.sign_up) return stop("onboarding", "policy");
@@ -1240,11 +1258,27 @@ function signInPage(arg) {
   if (termsBoxes.length) {
     // a sign-up this run started, or a page whose URL says it is the sign-up step (where a provider's OAuth sends a
     // new account); sign_up + accept_terms still decide below
-    if (!a.signup && !signupUrl) return stop("terms", "terms-not-signup");
+    // (a first-time address counts only when its form also asks the new account's name: account creation, not a bare
+    // terms wall, which stays the human's unless this run signed up)
+    const nameAsked = setupUrl && vis("input", termsBoxes[0].closest("form") || document.body).some((el) => ["text", ""].includes(el.type || "") && !norm(el.value)
+      && /\b(full ?name|your name|first ?name|last ?name|name)\b/.test(lower([el.name, el.id, el.placeholder, el.getAttribute("aria-label"), el.id && (all(`label[for="${el.id.replace(/"/g, "")}"]`)[0] || {}).innerText].filter(Boolean).join(" "))));
+    if (!a.signup && !signupUrl && !nameAsked) return stop("terms", "terms-not-signup");
     if (!(pol.sign_up && pol.accept_terms)) return stop("terms", "policy");
     const form = termsBoxes[0].closest("form") || document.body;
     // A sign-up form that wants a password is a password account: never ours to create, and never read the field.
     if (form.querySelector("input[type=password]")) return stop("terms", "signup-form");
+    // Its empty name fields: the provider account's display name (a.name), else one made from the profile email's
+    // prefix, exactly as the first-time questions do. Nothing else is typed: any other required field stops below.
+    {
+      const ft = (el) => lower([el.name, el.id, el.placeholder, el.getAttribute("aria-label"), (el.id && all(`label[for="${el.id.replace(/"/g, "")}"]`)[0] || {}).innerText, el.closest("label") && el.closest("label").innerText].filter(Boolean).join(" "));
+      const kindOf = (el) => { const t = ft(el); return /\b(first|given)\b|firstname|first_name/.test(t) ? "first" : /\b(last|family|sur)\b|lastname|last_name|surname/.test(t) ? "last" : /\b(full ?name|your name|name)\b|^name$/.test(t) ? "full" : null; };
+      const words = a.name ? norm(a.name).split(" ") : String(a.profile || "").split("@")[0].split(/[^\p{L}]+/u).filter((x) => x.length > 1).slice(0, 2).map((x) => x[0].toUpperCase() + x.slice(1).toLowerCase());
+      for (const el of vis("input", form).filter((el) => ["text", ""].includes(el.type || "") && !norm(el.value))) {
+        const k = kindOf(el);
+        const v = k === "first" ? words[0] : k === "last" ? words.slice(1).join(" ") : k === "full" ? words.join(" ") : "";
+        if (v) setValue(el, v);
+      }
+    }
     const needed = vis("input, select, textarea", form).filter((el) => !["hidden", "checkbox", "radio", "submit", "button", "password"].includes(el.type)
       && (el.hasAttribute("required") || el.getAttribute("aria-required") === "true") && !norm(el.value));
     if (needed.length) return stop("terms", "signup-form");

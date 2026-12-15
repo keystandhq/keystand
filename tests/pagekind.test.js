@@ -129,3 +129,40 @@ test("first-time pages by a path segment anywhere; look-alikes are not", () => {
   for (const u of ["https://app.example.com/keys", "https://app.example.com/welcome-back", "https://docs.example.com/onboarding-guide",
     "https://app.example.com/keys?next=/onboarding", "not a url"]) assert.ok(!setup(u), u);
 });
+
+test("urlKind agrees with every labelled address from real runs (tests/fixtures/page-kinds.json)", () => {
+  const w = harness(() => ({}));
+  const kind = w.fn("urlKind");
+  const { pages } = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", "page-kinds.json"), "utf8"));
+  const wrong = pages.filter(([u, want]) => kind(u) !== want).map(([u, want]) => `${u}: want ${want}, got ${kind(u)}`);
+  assert.deepStrictEqual(wrong, []);
+  assert.ok(pages.length >= 75);
+});
+
+// recipes that start on their sign-in page on purpose (the old login patterns read it as one too)
+const START_AT_LOGIN = ["comet https://www.comet.com/login?from=llm"];
+test("no recipe's own start or keys page reads as anything but the app (no false sign-in or setup pages)", (t) => {
+  const dir = path.join(__dirname, "..", "recipes");
+  if (!fs.existsSync(dir)) return t.skip("recipes/ not fetched (deno task recipes)");
+  const w = harness(() => ({}));
+  const kind = w.fn("urlKind");
+  const wrong = [];
+  for (const f of fs.readdirSync(dir).filter((x) => x.endsWith(".json"))) {
+    const r = JSON.parse(fs.readFileSync(path.join(dir, f), "utf8"));
+    for (const u of [r.startUrl, r.keysPage]) if (typeof u === "string" && /^https:/.test(u) && kind(u, r) !== "app" && !START_AT_LOGIN.includes(`${r.site} ${u}`)) wrong.push(`${f}: ${u} -> ${kind(u, r)}`);
+  }
+  assert.deepStrictEqual(wrong, []);
+});
+
+test("a late sign-in page re-runs the steps only before anything acted: never after a step acted, at/after a key, or past the mint", async () => {
+  const w = harness(() => ({ route: "none", outcome: "stopped", reason: "no-route" }));
+  const late = w.fn("lateSignIn");
+  const st = () => ({ late: false, acted: false });
+  w.run.url = LOGIN;
+  assert.strictEqual(await late(7, RECIPE, {}, null, { late: false, acted: true }, 0, 3, false), false, "a step already acted");
+  assert.strictEqual(await late(7, RECIPE, {}, null, { late: true, acted: false }, 0, 3, false), false, "only once");
+  assert.strictEqual(await late(7, RECIPE, {}, null, st(), 0, 3, true), false, "a key already read");
+  assert.strictEqual(await late(7, RECIPE, {}, null, st(), 4, 3, false), false, "past the mint");
+  w.run.url = "https://app.example.com/keys";
+  assert.strictEqual(await late(7, RECIPE, {}, null, st(), 0, 3, false), false, "not a sign-in page: the old failure stands");
+});

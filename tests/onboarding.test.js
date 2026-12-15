@@ -99,3 +99,45 @@ test("an organization step the site filled: its one Create is pressed; an empty 
   r = look(org("Jane's Org"), { ...VOY, policy: { ...POL, sign_up: false } }, "https://dashboard.voyage.test/create-default-org");
   assert.deepStrictEqual([r.res.reason, r.clicks], ["policy", []]);
 });
+
+// Anthropic's /onboarding after an earlier run's Google sign-up (Windows run, 2026-12-15): "Start building with Claude",
+// an empty full-name field, one "I am at least 18 ... agree to the Commercial Terms" box, Continue. This run pressed no
+// provider button (the Google session was already there): the first-time page with a terms box is the sign-up's last step.
+const ANT = { domains: ["claude.test"] };
+const antPage = (...extra) => ["body", ["main", ["h1", "Start building with Claude"],
+  ["form", ["label", { for: "nm" }, "What's your full name?"], ["input", { type: "text", id: "nm", placeholder: "Claude Shannon" }],
+    ["label", ["input", { type: "checkbox", id: "tos" }], "I am at least 18 years old, agree to Anthropic's ", ["a", { href: "/legal/commercial-terms" }, "Commercial Terms"], " and acknowledge their Privacy Policy"],
+    ...extra, ["button", { id: "go", type: "submit" }, "Continue"]]]];
+test("a first-time page with a terms box: the name filled, the terms box ticked, Continue pressed (no provider press this run)", () => {
+  const { res, clicks, doc } = look(antPage(), ANT, "https://platform.claude.test/onboarding");
+  assert.strictEqual(res.route, "terms", JSON.stringify(res));
+  assert.strictEqual(doc.querySelector("#nm").value, "Jane Doe");
+  assert.strictEqual(doc.querySelector("#tos").checked, true);
+  assert.ok(clicks.includes("go"));
+});
+test("the same page: sign_up or accept_terms off stops; another required field stops; off a first-time address it isn't a sign-up", () => {
+  for (const off of [{ sign_up: false }, { accept_terms: false }]) {
+    const r = look(antPage(), { ...ANT, policy: { ...POL, ...off } }, "https://platform.claude.test/onboarding");
+    assert.deepStrictEqual([r.res.reason, r.clicks.includes("go")], ["policy", false]);
+  }
+  const r2 = look(antPage(["input", { type: "tel", id: "ph", name: "phone", required: "" }]), ANT, "https://platform.claude.test/onboarding");
+  assert.deepStrictEqual([r2.res.reason, r2.clicks.includes("go")], ["phone", false], "a phone number is always the human's");
+  const r4 = look(antPage(["input", { type: "text", id: "co", name: "company", required: "" }]), ANT, "https://platform.claude.test/onboarding");
+  assert.deepStrictEqual([r4.res.reason, r4.clicks.includes("go")], ["signup-form", false]);
+  const r3 = look(antPage(), ANT, "https://platform.claude.test/settings");
+  assert.deepStrictEqual([r3.res.reason, r3.clicks.includes("go")], ["terms-not-signup", false]);
+});
+
+// Google AI Studio's /app/onboarding (Windows run, 2026-12-15): a splash that asks nothing, one "Get started".
+test("a first-time splash that asks nothing: its one start button is pressed; a page with a choice or two starts is not", () => {
+  const splash = (...extra) => ["body", ["main", ["h1", "Welcome to Google AI Studio"], ["p", "The fastest way to build with Gemini."], ["button", { id: "go" }, "Get started →"], ...extra]];
+  const U = "https://aistudio.google.test/app/onboarding";
+  let r = look(splash(), { domains: ["google.test"] }, U);
+  assert.deepStrictEqual([r.res.route, r.clicks], ["onboarding", ["go"]]);
+  r = look(splash(["input", { type: "radio", name: "use", id: "r1" }]), { domains: ["google.test"] }, U);
+  assert.ok(!r.clicks.includes("go"), "a choice is the human's");
+  r = look(splash(["button", { id: "go2" }, "Continue"]), { domains: ["google.test"] }, U);
+  assert.ok(!r.clicks.includes("go") && !r.clicks.includes("go2"), "two start buttons: neither");
+  r = look(splash(), { domains: ["google.test"] }, "https://aistudio.google.test/app/api-keys");
+  assert.ok(!r.clicks.includes("go"), "not a first-time address");
+});
