@@ -696,6 +696,8 @@ const waitForHumanLogin = (tabId, recipe, policy = null, log = null) => {
     // a page with no sign-in controls at all (no password, email or provider button) is asking something else: a new
     // account's question (Anthropic's /create "How will you use the Claude API? Individual / Organization", which the
     // recipe's loginPatterns list), not a sign-in
+    // (never on a provider's page: Google's "Sign in to <site>" confirm has no email box either; Cartesia, 2026-12-15)
+    if (urlKind(url, recipe) === "provider") return `${recipe.site}'s sign-in stopped on the provider's page (Google, GitHub or Microsoft) in the open Chrome tab: finish it there, then run the same command again`;
     const noSignIn = (await inPage(tabId, signInSignals).catch(() => true)) === false;
     if (ONBOARDING.some((p) => path.startsWith(p)) || setupPage(url) || noSignIn) return `${recipe.site} is asking sign-up questions in the open Chrome tab: answer them, then run the same command again`;
     return `waited 4 minutes for a sign-in to ${recipe.site} in the open Chrome tab: sign in there, then run the same command again`;
