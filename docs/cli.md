@@ -94,7 +94,9 @@ keystand update [--json]               # this CLI and each connected extension a
                                      # restart-the-helper reminder. Downloads and runs nothing; exit 0.
                                      # --json: keystand.result/1 + `versions` (keystand.versions/1)
 keystand settings [--json] [--profile EMAIL]   # every setting (sign-in and approvals): effective value and where each
-                                     # came from (default / global / profile / project); no --profile: global + each profile's own
+                                     # came from (default / global / profile / project); no --profile: global + each profile's own.
+                                     # Text: plain words by group ("Create accounts  no"), the raw name, value and
+                                     # source dimmed beside (docs/settings.md); --json unchanged
 keystand settings set <name> <value> [--profile EMAIL]   # sign_in, sign_up, accept_terms, email_codes, magic_links on|off;
                                      # sso_providers google,github|none; mint_approval popup|terminal|trusted;
                                      # revoke_approval popup|trusted_own|trusted; delete_click_approval, recipe_review

@@ -217,6 +217,51 @@ export const PLAIN: Record<string, readonly [string, string, string]> = {
   "anonymous_telemetry=on": ["Privacy", "Send anonymous usage counts", "once a day; see what: keystand telemetry show"],
 };
 
+/** `keystand settings` (text): every setting as [group, what it lets Keystand do], in plain words like PLAIN's.
+ * A test checks every NAME has one. */
+export const LABELS: Record<Name, readonly [string, string]> = {
+  sign_in: ["Signing in and up", "Sign in for you"],
+  sign_up: ["Signing in and up", "Create accounts"],
+  accept_terms: ["Signing in and up", "Accept terms"],
+  email_codes: ["Signing in and up", "Read emailed codes"],
+  magic_links: ["Signing in and up", "Open emailed sign-in links"],
+  sso_providers: ["Signing in and up", "Sign-in buttons it may use"],
+  consent: ["Signing in and up", "Accept broader access"],
+  trusted_clicks: ["Signing in and up", "Pick your account"],
+  sso_popups: ["Signing in and up", "Allow a sign-in pop-up"],
+  mint_approval: ["Keys", "Create new keys"],
+  revoke_approval: ["Keys", "Revoke or rotate keys"],
+  delete_click_approval: ["Keys", "Press delete in a key row"],
+  recipe_review: ["Recipes", "Save flagged recipes"],
+  anonymous_telemetry: ["Privacy", "Send anonymous usage counts"],
+};
+
+const VALUE_WORDS: Record<string, string> = {
+  "mint_approval=popup": "asks you in the popup",
+  "mint_approval=terminal": "asks you in the terminal",
+  "mint_approval=trusted": "without asking",
+  "revoke_approval=popup": "asks you in the popup",
+  "revoke_approval=trusted_own": "without asking, its own keys",
+  "revoke_approval=trusted": "without asking, any key",
+  "delete_click_approval=popup": "asks you in the popup",
+  "delete_click_approval=trusted": "without asking",
+  "recipe_review=popup": "asks you in the popup",
+  "recipe_review=trusted": "without asking",
+  "consent=basic_only": "no: name and email only",
+  "consent=any": "yes",
+  "trusted_clicks=delete_only": "no: you click",
+  "trusted_clicks=chooser": "yes, your exact email only",
+  "sso_popups=off": "no",
+  "sso_popups=on": "yes, for that one press",
+};
+
+/** A setting's value in plain words (`keystand settings` text): yes/no, the providers, or what the mode means. */
+export function plainValue(name: Name, value: Value): string {
+  if (name === "sso_providers") return (value as string[]).join(", ") || "none";
+  if (typeof value === "boolean") return value ? "yes" : "no";
+  return VALUE_WORDS[`${name}=${value}`] ?? String(value);
+}
+
 /** [group, label, detail] for one loosened setting (PLAIN, else a generic line). */
 export function plain(name: Name, value: Value): readonly [string, string, string] {
   if (name === "sso_providers") {

@@ -7,6 +7,8 @@
 // key, never an email (PROFILE_EMAIL, LOGIN), key ids like 3f9a2c1d.
 
 /** Exit codes shared by every command that prints a `keystand.result/1`. */
+import { ENUMS, isEnum, isMachine, NAMES } from "../src/core/policy.ts";
+
 export const RESULT_EXIT: [string, string][] = [
   ["0", "Done."],
   ["2", "A person has to do something first (sign in, unlock a vault, confirm, choose). The text says what."],
@@ -36,6 +38,20 @@ export interface Ref {
 }
 
 const J: [string, string] = ["--json", "Print machine-readable JSON instead of text."];
+
+/** `help settings` <name>: every setting, from the names list itself (src/core/policy.ts NAMES), with its values. */
+export function settingNames(): string {
+  const one = (n: string) =>
+    n === "sso_providers"
+      ? "`sso_providers` (google,github,microsoft, any of them, or none)"
+      : isEnum(n)
+      ? `\`${n}\` (${ENUMS[n].join("|")})`
+      : isMachine(n)
+      ? `\`${n}\` (on|off; per machine, no \`--profile\`; see [telemetry](/docs/telemetry/))`
+      : `\`${n}\` (on|off)`;
+  const all = NAMES.map(one);
+  return `${all.slice(0, -1).join(", ")} or ${all.at(-1)}.`;
+}
 const PROFILE: [string, string] = [
   "--profile EMAIL",
   "Use the Chrome profile signed in to Chrome as EMAIL. Only needed when Keystand runs in more than one profile.",
@@ -511,7 +527,7 @@ export const REF: Record<string, Ref> = {
     flags: [
       [
         "<name>",
-        "`sign_in`, `sign_up`, `accept_terms`, `email_codes`, `magic_links`, `sso_providers`, `mint_approval`, `revoke_approval`, `delete_click_approval` (popup|trusted), `recipe_review` (popup|trusted), `consent` (basic_only|any) or `anonymous_telemetry` (on|off; per machine, no `--profile`; see [telemetry](/docs/telemetry/)).",
+        settingNames(),
       ],
       ["--all trusted-defaults", "With `set`: several settings in one go, one `yes`."],
       ["--profile EMAIL", "That Chrome profile only (it must be one Keystand has seen: `keystand profiles`)."],
