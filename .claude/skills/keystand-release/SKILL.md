@@ -31,7 +31,7 @@ and wait for a yes. A yes to one step is not a yes to the next.**
 | 3 | Build every target | `deno task release build` (~3 min) | you |
 | 4 | Sign and verify (key: `~/.keystand/release-signing.private.json`, never on GitHub) | `deno task release sign && deno task release verify` | you |
 | 5 | GitHub release, tag `v<version>` | `gh release create v<version> dist/release/* --generate-notes` | you, after a yes |
-| 6 | Website | `deno task deploy:site` (`--dry-run` first) | you, after a yes |
+| 6 | Website | `doppler run -p keystand -c dev --only-secrets CLOUDFLARE_API_TOKEN,CLOUDFLARE_ACCOUNT_ID -- deno task deploy:site` (`--dry-run` first) | you, after a yes |
 | 7 | npm: stage, then publish platform packages first, `keystand` last | `deno task release npm`, then `npm publish` in each `dist/release/npm/<pkg>` | **the maintainer** (2FA one-time code) |
 | 8 | Recipe feed | the command `ship` prints (`deno task feed …`, commit `v1/` to keystand-recipes' gh-pages) | you, after a yes |
 | 9 | Tell installed copies | `deno task release latest`, commit, then the feed again | you, after a yes, only once the GitHub release (5), the website (6) and npm (7) are all live |
@@ -52,5 +52,7 @@ Website-only change (no version bump): just step 6, then `ship`.
 - Signing a `SHA256SUMS` you edited or rebuilt by hand. Sign only what `release build` (or `release sums`) wrote.
 - A `-suffix` version: GitHub's "latest" skips prereleases, so `install.sh` finds nothing.
 - Treating `ship`'s `?` lines as done: those need a person to look.
+- Deploying with this machine's plain `wrangler login`: it is the MoovMyWay Cloudflare account, which doesn't own
+  keystand-site. The Keystand account's token is in Doppler (`keystand/dev`, the step 6 command). Never print it.
 
 Details, the key, and the first-launch steps: docs/release.md.

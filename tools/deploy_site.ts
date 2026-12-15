@@ -43,6 +43,22 @@ if (!ref || ref.startsWith("--")) {
   Deno.exit(2);
 }
 
+// Before building: can this machine's wrangler deploy to keystand-site? Its login (or CLOUDFLARE_API_TOKEN +
+// CLOUDFLARE_ACCOUNT_ID in the environment) must be the Cloudflare account that owns the project, which may not be
+// the account `wrangler login` was last used for.
+if (!dryRun) {
+  const list = await run("wrangler", ["pages", "project", "list"], "/", true).catch(() => "");
+  if (!new RegExp(`\\b${PROJECT}\\b`).test(list)) {
+    console.error(
+      `deploy:site: this wrangler can't see the Pages project ${PROJECT}. Either \`wrangler login\` with the ` +
+        `Cloudflare account that owns keystand.dev, or run with CLOUDFLARE_API_TOKEN (Cloudflare Pages: Edit) and ` +
+        `CLOUDFLARE_ACCOUNT_ID for that account: \`doppler run -p keystand -c dev --only-secrets ` +
+        `CLOUDFLARE_API_TOKEN,CLOUDFLARE_ACCOUNT_ID -- deno task deploy:site\` (the keystand-wrangler token).`,
+    );
+    Deno.exit(1);
+  }
+}
+
 await run("git", ["fetch", "-q", "origin"]);
 const sha = (await run("git", ["rev-parse", "--verify", `${ref}^{commit}`], ROOT, true)).trim();
 const subject = (await run("git", ["log", "-1", "--format=%s", sha])).trim();

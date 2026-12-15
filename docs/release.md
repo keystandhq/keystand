@@ -275,7 +275,9 @@ GitHub Actions is off on keystandhq/keystand, so `site.yml` doesn't run; the sit
 machine. `deno task deploy:site` fetches origin, builds `origin/main` (or `--ref REF`) in a temporary clean worktree
 (never the working folder, so uncommitted or unpushed work can't go live), runs the site and install tests, runs
 `deno task site`, deploys with `wrangler pages deploy` (wrangler's own login) to `keystand-site`, branch `main`, then
-checks that keystand.dev serves that build. `--dry-run` stops before the deploy. The whole release, step by step:
+checks that keystand.dev serves that build. `--dry-run` stops before the deploy. Cloudflare access: the Keystand account's
+`keystand-wrangler` token in Doppler, `doppler run -p keystand -c dev --only-secrets
+CLOUDFLARE_API_TOKEN,CLOUDFLARE_ACCOUNT_ID -- deno task deploy:site` (this machine's `wrangler login` is another account). The whole release, step by step:
 `.claude/skills/keystand-release/SKILL.md`.
 
 ## Is everything lined up? `deno task ship`
