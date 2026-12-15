@@ -89,6 +89,11 @@ export function autonomyOf(p: P.Policy): "full" | "ask" | "custom" {
 export const TERMINAL_PROFILE = "terminal";
 export const TERMINAL_VERSION = "terminal-1";
 
+/** Whether anything refuses to run without the terminal consent (`pair playwright`, a Playwright `get`, setup's exit
+ * code). OFF for now (2026-12-16): the command and the setup step still exist and record a yes, but nothing is blocked
+ * on it. Turn it on here, in code, after the extension and Playwright paths are ready for it. Never an env var. */
+export const TERMINAL_CONSENT_REQUIRED = false;
+
 export async function terminalConsent(home: string): Promise<ConsentRow | null> {
   const rows = (await readConsents(home)).filter((r) =>
     r.profile === TERMINAL_PROFILE && r.version === TERMINAL_VERSION

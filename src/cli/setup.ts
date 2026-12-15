@@ -19,7 +19,7 @@ import { resolveBin } from "../helper/stores/runner.ts";
 import { VERSION } from "../generated/build_info.ts";
 import { call as helperCall, type Ctx, HelperDown } from "./next.ts";
 import { cmdSettings, type Term } from "./settings.ts";
-import { terminalConsent } from "../helper/consent.ts";
+import { TERMINAL_CONSENT_REQUIRED, terminalConsent } from "../helper/consent.ts";
 import { askConsent } from "./consent.ts";
 import { projectPolicy } from "./telemetry.ts";
 import { type AutostartApi, realAutostart } from "./autostart.ts";
@@ -319,7 +319,7 @@ export async function cmdSetup(c: Ctx, rest: string[], flags: Flags, io: SetupIO
   const asJson = !!flags["--json"];
   const tty = !asJson && io.term.stdinTty() && io.term.stdoutTty();
   const st = await gather(c, io);
-  const left = st.helper !== "running" || !st.paired.length || !st.consent ||
+  const left = st.helper !== "running" || !st.paired.length || (TERMINAL_CONSENT_REQUIRED && !st.consent) ||
     (st.claude.detected && !st.claude.allowed);
   if (asJson) {
     c.out(JSON.stringify(
