@@ -190,10 +190,34 @@ fakeTest("get: a sign-in page marks the profile signed out; nothing is recorded 
   });
   try {
     const [code, body] = await t.get();
-    assert(code !== 200 && body.hints[0].includes("sign in to mockdash"), JSON.stringify(body));
+    // a person's step (exit 2) with the sentence filled in, never an error with human null (the Windows run, run1)
+    assertEquals(code, 200, JSON.stringify(body));
+    const r = body.result;
+    assertEquals([r.status, r.exit, r.action, r.human.then], [
+      "needs_human",
+      2,
+      "needs-login",
+      "keystand get mockdash",
+    ]);
+    assert(r.human.action.startsWith("Sign in to mockdash in Chrome"), r.human.action);
+    assert(r.human.action.includes("(Keystand stopped: Sign in first)"), r.human.action);
     const s = await t.sitesJson();
     assertEquals([s.sites.mockdash[0].state, s.sites.mockdash[0].account], ["signed-out", null]);
     assert((await t.ledger()).every((e) => e.status !== "active"));
+  } finally {
+    await t.h.stop();
+  }
+});
+
+fakeTest("get: the extension's own sign-in sentence is the human step as it is", async (f) => {
+  const msg = "waited 4 minutes for a sign-in to mockdash in the open Chrome tab: sign in there, then run the same " +
+    "command again";
+  const t = await helper(f.home, () => ({ error: msg, errorInfo: { kind: "needs-login", step: null } }));
+  try {
+    const [code, body] = await t.get();
+    assertEquals([code, body.result.status, body.result.exit], [200, "needs_human", 2], JSON.stringify(body));
+    assertEquals(body.result.human.action, "W" + msg.slice(1) + ".");
+    assert(!JSON.stringify(body).includes("heal"), "no heal hint for a sign-in");
   } finally {
     await t.h.stop();
   }

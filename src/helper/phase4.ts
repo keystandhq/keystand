@@ -146,6 +146,17 @@ export function nativePromptHuman(site: string, errorInfo: Obj | null): string {
     `command again.`;
 }
 
+/** The human step for a run that stopped on a sign-in (errorInfo kind needs-login): the extension's own sentence when it
+ * already says what to do (a 4-minute wait for a sign-in, a site's sign-up questions, a sign-up the site refused),
+ * else the plain "sign in, then run it again" with the reason after it. Never page text: the extension's messages are
+ * its own fixed sentences with the site's name in them. */
+export function loginHuman(site: string, error: unknown): string {
+  const m = String(error ?? "").trim().replace(/\.$/, "");
+  if (/then run the same command again|by hand$/.test(m)) return m.charAt(0).toUpperCase() + m.slice(1) + ".";
+  return `Sign in to ${site} in Chrome (in the tab Keystand opened), then run the same command again` +
+    (m ? ` (Keystand stopped: ${m}).` : ".");
+}
+
 function failureHints(site: string, errorInfo: Obj | null): string[] {
   const k = errorInfo?.kind;
   if (k === "needs-login") return [`sign in to ${site} in Chrome, then run the same command again`];
@@ -324,10 +335,7 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }): Promise<Res> {
     b.to = rec;
   }
   try {
-    const envDir = env.slice(0, env.lastIndexOf("/"));
-    const project = (envDir.slice(envDir.lastIndexOf("/") + 1).toLowerCase().replace(/[^a-z0-9-]/g, "-")
-      .replace(/^-+|-+$/g, "")) || "project";
-    let label = `keystand-${project}-${new Date().toISOString().slice(0, 10)}`.slice(0, 120);
+    let label = labels.defaultLabel(site, env.slice(0, env.lastIndexOf("/")));
     const pickLabel = b.label != null ? b.label : null;
     const pickId = b.key_id != null ? b.key_id : null;
     if (pickLabel !== null && !labels.shapeOk(pickLabel)) {
@@ -463,7 +471,7 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }): Promise<Res> {
           recipeMeta: meta,
           hints: failureHints(site, r.errorInfo ?? null),
           ...(after ? { manual: true } : {}),
-        }, r.errorInfo?.kind !== "needs-login" && r.errorInfo?.kind !== "off-domain");
+        }, mayHaveMinted(r.errorInfo ?? null, mintAt));
       }
       Object.assign(seen, r);
       await h.learnSite(site, r.profile || h.runProfile(target), r.account, "signed-in", "mint");
@@ -515,6 +523,16 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }): Promise<Res> {
           });
           r.error = x.body.error ?? null;
           return [200, { ok: false, result: r, errorInfo: x.body.errorInfo ?? null, recipeMeta: meta }];
+        }
+        if (x.body?.errorInfo?.kind === "needs-login") { // the human's: a sign-in Keystand couldn't finish (nothing made)
+          const r = result("needs_human", {
+            action: "needs-login",
+            site,
+            variable: varName,
+            human: human(loginHuman(site, x.body.error), `keystand get ${site}`),
+          });
+          r.error = x.body.error ?? null;
+          return [200, { ok: false, result: r, errorInfo: x.body.errorInfo, recipeMeta: meta }];
         }
         if (x.body?.errorInfo?.kind === "native-prompt") { // the human's: a browser prompt the guard won't answer
           const r = result("needs_human", {
@@ -827,6 +845,11 @@ async function revokeOnSiteRun(
           site: e.site,
           error: r.error,
           notes: failureHints(e.site, r.errorInfo ?? null),
+          human: r.errorInfo?.kind === "needs-login"
+            ? human(loginHuman(e.site, r.error), `keystand revoke ${e.id} --yes`)
+            : r.errorInfo?.kind === "native-prompt"
+            ? human(nativePromptHuman(e.site, r.errorInfo), `keystand revoke ${e.id} --yes`)
+            : null,
         },
       ),
       reason: r.errorInfo?.kind === "needs-login"
@@ -1258,3 +1281,11 @@ export const P4_ROUTES: Record<string, (h: Helper, b: Obj) => Promise<Res>> = {
   "/p4/manual-open": manualOpenRoute,
 };
 export const _forTests = { join };
+
+/** Whether a failed run may have made a key (its pending row stays an "interrupted mint" for `doctor`): not a sign-in
+ * or off-domain stop, and not a step the run reported before the create step (the extension's own pastMint rule). An
+ * error with no step (a timeout) may have, so it stays flagged. */
+export function mayHaveMinted(info: { kind?: unknown; step?: unknown } | null, mintAt: number): boolean {
+  if (info?.kind === "needs-login" || info?.kind === "off-domain") return false;
+  return !(Number.isInteger(info?.step) && mintAt >= 0 && (info!.step as number) < mintAt);
+}

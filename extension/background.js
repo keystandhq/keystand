@@ -1675,7 +1675,7 @@ async function runRecipeV1(site, recipe, opts, onMint) {
         r = await press();
       }
       if (!r && found) break; // tidy-up click failed; we still have the key
-      if (!r) throw new RunError("step-failed", `Couldn't ${step.action} "${[].concat(step.text || step.selector || step.textRe)[0]}" (step ${i}). The site may have changed; re-learn it.`, where);
+      if (!r) throw await stepFailed(tab.id, recipe, i, mintAt, `${step.action} "${[].concat(step.text || step.selector || step.textRe)[0]}"`, where);
       await sleep(700);
       await waitLoaded(tab.id);
       t = await chrome.tabs.get(tab.id);
@@ -1985,7 +1985,7 @@ async function runRecipeV2(site, recipe, opts, onMint) {
         r = await press();
       }
       if (!r && found) break;
-      if (!r) throw new RunError("step-failed", `Couldn't ${op.action} "${op.label}" (step ${i}). The site may have changed; re-learn it.`, where);
+      if (!r) throw await stepFailed(tab.id, recipe, i, mintAt, `${op.action} "${op.label}"`, where);
       await sleep(700);
       await waitLoaded(tab.id);
       const t = await chrome.tabs.get(tab.id);
@@ -2319,6 +2319,17 @@ function rowPinKind(rows, all, key) {
 // ({uncertain}: the page threw, navigated or froze after the click) is final: the key may exist, so the run stops
 // there (past the mint: finish by hand) instead of clicking again. null (the v2 locator found nothing yet, before
 // any click) is looked for again.
+// A recipe step found nothing to act on (nothing was clicked: doStep and mintClickOnce answer null only then). At or
+// before the create click, a page that shows sign-in controls and no Sign out is a sign-in the human finishes, not a
+// changed site (no "re-learn it", no heal): kind needs-login, without the step, so the helper never reads it as a run
+// that got past the create click. Anything else is step-failed, as before.
+async function stepFailed(tabId, recipe, i, mintAt, what, where) {
+  if ((mintAt < 0 || i <= mintAt) && await inPage(tabId, signInSignals).catch(() => false)) {
+    return new RunError("needs-login", `Not signed in to ${recipe.site}: its page shows sign-in buttons where step ${i} (${what}) should be, or Keystand didn't recognise its sign-in page. Sign in to ${recipe.site} in the open Chrome tab, then run the same command again`, { action: where.action });
+  }
+  return new RunError("step-failed", `Couldn't ${what} (step ${i}). The site may have changed; re-learn it.`, where);
+}
+
 async function mintClickOnce(fn, where, timeout = 10000) {
   const t0 = Date.now();
   while (Date.now() - t0 < timeout) {

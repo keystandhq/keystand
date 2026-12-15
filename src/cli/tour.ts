@@ -6,7 +6,7 @@
 // path `check` uses, goes only into a request header and is never printed, logged or put in a URL, argv or env.
 // With --json, or when stdin isn't a terminal (an agent), `keystand tour` alone prints a keystand.tour/1 plan whose
 // `steps` the agent follows; `keystand tour <site>` runs it. State: ~/.keystand/setup.json `tour`.
-import { join } from "../core/path.ts";
+import { join, resolve } from "../core/path.ts";
 import { dumps } from "../core/pyjson.ts";
 import * as fs from "../core/fs.ts";
 import * as P from "../core/policy.ts";
@@ -28,6 +28,8 @@ import {
   writeTour,
 } from "../core/tour.ts";
 import { closeFlow, flowFor } from "../helper/phase4.ts";
+import { Project } from "../helper/flow.ts";
+import { STORES } from "../helper/stores/registry.ts";
 import { buildPlan, gather } from "./plan.ts";
 import { call as helperCall, type Ctx, HelperDown, UsageError } from "./next.ts";
 import { requestGet } from "./phase4.ts";
@@ -63,10 +65,19 @@ export interface TourIO {
   get: (site: TourSite, quiet: boolean) => Promise<Obj>;
   /** the key value for a ledger id, or null when no store gives it back. Used only as a request header. */
   readKey: (id: string) => Promise<string | null>;
+  /** where a ledger key is ({store, to, path?}; path: this folder's .env, when the key's .env copy is that one) */
+  places?: (id: string) => Promise<Place[]>;
   fetch: typeof fetch;
   /** the helper; null when it isn't running (the tour still works, the setup page just won't show it) */
   helper: (method: string, path: string, body?: unknown) => Promise<[number, Obj] | null>;
   now: () => Date;
+}
+
+/** One place a key was delivered to: a get result's `delivered` row, or a ledger pointer described the same way. */
+export interface Place {
+  store?: string;
+  to?: string;
+  path?: string;
 }
 
 /** `profile`: the Chrome profile to use (--profile); null lets the pins and the helper decide, as `get` does. */
@@ -112,6 +123,28 @@ export function realIO(c: Ctx, profile: string | null = null): TourIO {
       try {
         const s = await fl.readKey(id);
         return s ? s.revealStr() : null;
+      } finally {
+        closeFlow(fl);
+      }
+    },
+    places: async (id) => {
+      const fl = await flowFor(c.home, { cwd: Deno.cwd(), places: c.places });
+      try {
+        const e = await fl.ledger.get(id);
+        if (!e || e.id !== id) return [];
+        const envFile = resolve(".env");
+        let pid: string | null = null;
+        try {
+          pid = (await Project.at(fl.cfg, { envFile })).id;
+        } catch {
+          pid = null;
+        }
+        // deno-lint-ignore no-explicit-any
+        return (e.pointers ?? []).map((p: any): Place => ({
+          store: p.store,
+          to: fl.describe(p),
+          ...(p.store === "env" && pid && String(p.loc ?? "").startsWith(`env:${pid}:`) ? { path: envFile } : {}),
+        }));
       } finally {
         closeFlow(fl);
       }
@@ -178,40 +211,50 @@ export function choose(cands: Assess[], asked: TourSite | null): Pick {
 }
 
 // ---------------------------------------------------------------- the plan an agent follows
+/** What an agent does with a needs_human: relay, wait, run `then` once. Never a loop. */
+export const NEEDS_HUMAN_ONCE =
+  "Exit 2 (needs_human): tell the user human.action in plain words, wait until they say it's done, then run " +
+  "human.then once. If that is exit 2 again, tell the user and stop; don't retry in a loop.";
+
+/** The agent's plan: one command (`keystand tour <site> --json` gets the key if needed and runs the demo), then one
+ * sentence to tell the user, which that command returns (`tell_user`: where the key is, with the full .env path). */
 export function planSteps(site: TourSite, instant: boolean, city: string | null): Obj[] {
   const n = LABEL[site];
   const demo = site === "deepgram"
-    ? "have Deepgram say the welcome line, save the audio and hand it to the Keystand setup page"
-    : "ask WeatherAPI what it's like where the user is";
+    ? "has Deepgram say the welcome line, saves the audio and hands it to the Keystand setup page"
+    : "asks WeatherAPI what it's like where the user is";
   const run = `keystand tour ${CMD[site]}${city ? ` --city ${JSON.stringify(city)}` : ""} --json`;
-  const steps: Obj[] = [];
-  if (!instant) {
-    steps.push({
-      id: "get-key",
-      say:
-        `Get the ${n} key. Keystand signs in with the browser the user is already logged in to; the key is never shown to you.`,
-      run: `keystand get ${site} --json`,
-      expect:
-        "status ok (exit 0). Exit 2 means a person has to act: tell the user the human.action sentence, then run it again.",
-    });
-  }
-  steps.push({
-    id: "demo",
-    say:
-      `Run the tour: Keystand makes the key if needed, then uses it to ${demo}. The call is made by Keystand, not by you.`,
-    run,
-    expect: site === "deepgram"
-      ? "status ok (exit 0) and audio.path. Exit 3: the key is delivered but the demo call failed; relay `message`."
-      : "status ok (exit 0) and line. Exit 3: the key is delivered but the call failed; relay `message`. Exit 2 with city_needed: ask the user for their city and run it with --city.",
-  });
-  steps.push({
-    id: "tell-user",
-    say: site === "deepgram"
-      ? "Tell the user: their Deepgram key is in their .env (you never saw it) and the welcome line is ready. Press Play on the Keystand setup page in Chrome, or open the saved file."
-      : "Tell the user the weather line exactly as returned, and that the key is in their .env for you to use (you never saw it).",
-    expect: "the user has heard or read the result",
-  });
-  return steps;
+  const key = instant
+    ? `uses the ${n} key Keystand already has`
+    : `gets a ${n} key from the Chrome the user is signed in to (it may take a minute or two)`;
+  return [
+    {
+      id: "tour",
+      say: `Run the tour: Keystand ${key}, then ${demo}. Keystand makes the call; the key is never shown to you.`,
+      run,
+      expect: "Exit 0: status ok; go on with tell_user. " + NEEDS_HUMAN_ONCE +
+        (site === "deepgram"
+          ? " Exit 3: the key is delivered but the demo call failed; relay `message`."
+          : " Exit 3: the key is delivered but the call failed; relay `message` (with city_needed: ask the user for " +
+            "their city and run it once more with --city)."),
+    },
+    {
+      id: "tell-user",
+      say: "Tell the user the tour result's `tell_user` sentence as it is (where their key is and what to do next).",
+      expect: "the user has heard or read the result",
+    },
+  ];
+}
+
+/** Where the key is, in words: the .env with its full path when there is one, then the other places by name. */
+export function whereText(places: Place[]): string {
+  const title = (p: Place) => (p.store && STORES[p.store]?.title) || p.store || p.to || "a store";
+  const env = places.find((p) => p.store === "env");
+  const parts: string[] = [];
+  if (env) parts.push(env.path ? `the .env file at ${env.path}` : "the project's .env file");
+  for (const p of places) if (p !== env) parts.push(title(p));
+  if (!parts.length) return "Keystand's stores";
+  return parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
 }
 
 // ---------------------------------------------------------------- the command
@@ -295,10 +338,12 @@ export async function cmdTour(c: Ctx, pos: string[], flags: Flags, over?: TourIO
   // 2. the key
   await writeTour(c.home, { state: "in-progress", stage: "getting-key", site }, io.now());
   let keyId: string | null = a.instant?.id ?? null;
-  let delivered = "";
+  let places: Place[] = [];
   let partial = false;
-  if (keyId) say(`1. Your ${n} key is already here (Keystand never shows it). Using it.`);
-  else {
+  if (keyId) {
+    say(`1. Your ${n} key is already here (Keystand never shows it). Using it.`);
+    places = await (io.places?.(keyId) ?? Promise.resolve([])).catch(() => []); // where it is, from the ledger
+  } else {
     say(
       `1. Getting your ${n} key from the browser you're signed in to. This can take a minute; Keystand asks you first if your settings say so.`,
     );
@@ -326,9 +371,17 @@ export async function cmdTour(c: Ctx, pos: string[], flags: Flags, over?: TourIO
     }
     keyId = String(res.key_id);
     partial = res.status === "partial";
-    delivered = String((res.delivered ?? [])[0]?.to ?? (res.delivered ?? [])[0]?.store ?? "");
-    say(`   Key ${res.action === "reused" ? "found" : "made"}${delivered ? ` and delivered to ${delivered}` : ""}.`);
+    places = (res.delivered ?? []).filter((d: unknown) => d && typeof d === "object");
+    say(
+      `   Key ${res.action === "reused" ? "found" : "made"}${
+        places.length ? ` and saved in ${whereText(places)}` : ""
+      }.`,
+    );
   }
+  const envPlace = places.find((p) => p.store === "env");
+  const first = envPlace ?? places[0];
+  const delivered = first ? `${first.to ?? first.store ?? ""}${first.path ? ` at ${first.path}` : ""}` : "";
+  const where = whereText(places);
 
   // 3. the demo, made by Keystand itself
   await writeTour(c.home, { state: "in-progress", stage: "demo", site }, io.now());
@@ -338,7 +391,14 @@ export async function cmdTour(c: Ctx, pos: string[], flags: Flags, over?: TourIO
     }.`,
   );
   const key = await io.readKey(keyId).catch(() => null);
-  const base: Obj = { schema: TOUR_SCHEMA, site, why: pick.why, key_id: keyId, delivered_to: delivered || null };
+  const base: Obj = {
+    schema: TOUR_SCHEMA,
+    site,
+    why: pick.why,
+    instant: a.instant !== null, // the same meaning as in the plan: a key Keystand already had, no get
+    key_id: keyId,
+    delivered_to: delivered || null,
+  };
   let fail: Failure | null = null;
   let line: string | null = null;
   let audioPath: string | null = null;
@@ -399,20 +459,24 @@ export async function cmdTour(c: Ctx, pos: string[], flags: Flags, over?: TourIO
       message: msg,
       failure: { kind: fail.kind, status: fail.status },
       ...(noCity ? { city_needed: true } : {}),
-      steps: planSteps(site, a.instant !== null, cityName).map((s) => ({
-        ...s,
-        status: s.id === "get-key" ? "done" : s.id === "demo" ? "failed" : "skipped",
-      })),
+      steps: [],
       exit: 3,
     };
     return finish(c, asJson, r, [`   ${msg}`]);
   }
 
   await writeTour(c.home, { state: "done", stage: "done", site }, io.now());
+  const tell = `Your ${n} key is in ${where} (your agent never saw it). ` +
+    (line
+      ? `WeatherAPI says: ${line}`
+      : `Deepgram's welcome line is ready: press Play on the Keystand setup page in Chrome` +
+        (audioPath ? `, or open ${audioPath}.` : "."));
   const r: Obj = {
     ...base,
     status: partial ? "partial" : "ok",
-    steps: planSteps(site, a.instant !== null, cityName).map((s) => ({ ...s, status: "done" })),
+    tell_user: tell,
+    // what's left for the agent: tell the user (the run itself is done; it isn't listed back)
+    steps: [{ id: "tell-user", say: `Tell the user: ${tell}`, expect: "the user has heard or read the result" }],
     exit: partial ? 3 : 0,
   };
   const text: string[] = [];
@@ -428,7 +492,7 @@ export async function cmdTour(c: Ctx, pos: string[], flags: Flags, over?: TourIO
     text.push(`   Deepgram said: "${TOUR_LINE}"`);
     text.push(`   Saved to ${audioPath}. Press Play on the Keystand setup page in Chrome, or open that file.`);
   }
-  text.push(`   Done. Your ${n} key is delivered${delivered ? ` to ${delivered}` : ""} and your agent can use it now.`);
+  text.push(`   Done. Your ${n} key is in ${where}, and your agent can use it now.`);
   if (partial) text.push("   Some stores are still pending: keystand sync retries them.");
   text.push("   Next: in a project, keystand init; before more keys, keystand plan <site>.");
   return finish(c, asJson, r, text);

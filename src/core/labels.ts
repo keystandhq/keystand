@@ -22,6 +22,16 @@ export function check(label: unknown): string {
   return label;
 }
 
+/** The name a new key gets when none was asked for: keystand-<site>-<folder>-<date>, so two keys made the same day in
+ * one folder (Deepgram and OpenRouter on the Windows run were both keystand-proj-2026-12-15) differ by site. The folder
+ * is the .env's, lowercased to letters, digits and dashes, at most 24 characters ("project" when nothing is left). */
+export function defaultLabel(site: string, envDir: string, day: Date = new Date()): string {
+  const folder = (envDir.replace(/[\\/]+$/, "").split(/[\\/]/).pop() ?? "").toLowerCase().replace(/[^a-z0-9-]/g, "-")
+    .replace(/-+/g, "-").replace(/^-+|-+$/g, "").slice(0, 24).replace(/-+$/, "") || "project";
+  const s = site.toLowerCase().replace(/[^a-z0-9-]/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "site";
+  return `keystand-${s}-${folder}-${day.toISOString().slice(0, 10)}`.slice(0, 120);
+}
+
 export const shapeOk = (label: unknown) => typeof label === "string" && valid("label", label);
 export const isLive = (e: any) => !!e && typeof e === "object" && LIVE.includes(e.status);
 export const siteLabel = (e: any) => e.siteLabel || e.label;

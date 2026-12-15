@@ -459,10 +459,12 @@ Deno.test("perms CLI: ambiguity names both keys; show says 'not checked with the
   assertEquals((await rows()).find((k: any) => k.id === "cccccccccccc").perms, ["zone:dns:edit"]);
 });
 
-Deno.test("list: perms shown, filtered by --perm/--scope; unknown is 'perms ?'; a bad filter is an error", async () => {
+Deno.test("list: perms shown, filtered by --perm/--scope; unknown is 'perms: not recorded'; a bad filter is an error", async () => {
   const { cli } = await cliHome();
   let r = await cli("list");
-  for (const w of ["[r2:read bucket=media]", "[admin]", "[perms ?]"]) assert(r.stdout.includes(w), `${w}: ${r.stdout}`);
+  for (const w of ["[perms: r2:read bucket=media]", "[perms: admin]", "[perms: not recorded]"]) {
+    assert(r.stdout.includes(w), `${w}: ${r.stdout}`);
+  }
   r = await cli("list", "--json", "--perm", "r2:read", "--scope", "bucket=media");
   const keys = JSON.parse(r.stdout).keys;
   assertEquals(keys.map((k: any) => k.id), ["aaaaaaaaaaaa"]);

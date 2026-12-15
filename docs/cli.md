@@ -22,6 +22,17 @@ keystand get <site> [--new] [--env .env] [--var NAME] [--to env,op:vault=Work] [
                                      # mint with action store_not_ready (store, reason, nothing_created, safe_to_rerun)
                                      # or name_taken (a Doppler/Infisical/.env name holds a value Keystand didn't
                                      # make: left alone; choose another --var, delete it there, or keystand import)
+                                     # A run that stopped on a sign-in (the 4-minute wait, a site's sign-up questions,
+                                     # or a step before the create click that found sign-in buttons instead) is exit 2
+                                     # with action needs-login and human.action filled in; never "re-learn it" / heal
+                                     # --json: hint is null (the masked display is in the text output and the
+                                     # ledger only); the recovery store's copy is under backup[], not read_with[];
+                                     # delivered[].write is written | already (already: kept for older readers); the
+                                     # env row carries path (the .env's absolute path; output only, never the ledger).
+                                     # While it waits on Chrome, one line on stderr every 30 s (also with --json).
+                                     # A failure carries byHand / "add it by hand" only when Keystand can't make the
+                                     # key (a broken or blocked recipe, no recipe), never on a safe_to_rerun failure.
+                                     # A new key's default label: keystand-<site>-<folder>-<date>
 keystand get <site> --label NAME | --id ID   # pick a key by name (none -> mint with that name) / by id (never mints)
 keystand plan <site|VAR>... [--file list.txt] [--profile EMAIL] [--json]
                                      # before a batch of gets: READY (reuse / sign in with ... and make one),
@@ -132,6 +143,8 @@ keystand rotate --expiring 14d | --finish | --resume [id]   # keystand.rotate/1;
                                      # (stores untouched), then created again; no grace period; a failed create is never retried
 keystand list [--json] [--perm p] [--scope k=v] [--label glob] | import [--label] [--perm] [--scope]
                                      # ledger (destinations, pending, expiry, last check, perms); import = Keychain + ledger (Keychain off: the chosen stores that can read it back, else exit 2)
+                                     # text line: [perms: ...] ("not recorded" when unknown) and one history line
+                                     # ("signed in with Google; approved by your settings"); --json: hint is null
 keystand list --check                  # check every key first (through the helper), then list
 keystand list [--local]                # also keys known only from vault facts ("read from 1Password"; --json: fromVaults)
 keystand list --tag sign_in            # tags are read from the key's history and source, never stored: sign_in, sso,
@@ -249,8 +262,12 @@ printed or put in a URL, argv or env.
 - **State** is `tour` in `~/.keystand/setup.json` (`state` not-started|in-progress|done, `stage`, `site`, `at`; other
   fields are kept). It turns `done` after the first successful demo; `--reset` starts over. The helper shows it, with
   the number of active keys, to the setup page and popup. First time = not done and no active key.
-- **Agents**: `keystand tour --json` (or no terminal) prints `keystand.tour/1` with `steps` to follow
-  (`[{id, say, run, expect}]`); `keystand tour <site> --json` runs the tour and returns `line` or `audio.path`.
+- **Agents**: `keystand tour --json` (or no terminal) prints `keystand.tour/1` with two `steps`
+  (`[{id, say, run?, expect}]`): `tour` runs `keystand tour <site> --json` (it gets the key itself; exit 2: relay
+  `human.action`, wait for the user, run `human.then` once, never in a loop), then `tell-user`. `keystand tour <site>
+  --json` returns `instant` (a key Keystand already had; the same meaning in both outputs), `delivered_to` (also on
+  the instant path, from the ledger, with the .env's absolute path), `tell_user` (the sentence for the user: where the
+  key is, with that path) and `line` or `audio.path`; its `steps` hold only what is left (tell the user).
 
 ## Several Chrome profiles
 

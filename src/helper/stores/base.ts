@@ -203,11 +203,11 @@ export function statusReason(st: StoreStatus): StatusReason {
   if (!st.installed) return "not_installed";
   const d = st.detail.toLowerCase();
   if (d.includes("locked")) return "locked";
+  if (/didn't answer|timed out|timeout/.test(d)) return "timeout"; // before the sign-in words a fix line may carry
   if (/not (signed|logged) in|no token|signed out|session expired|no accounts|log ?in|sign ?in/.test(d)) {
     return "signed_out";
   }
   if (/denied|forbidden|permission|unauthori[sz]ed|403/.test(d)) return "denied";
-  if (/didn't answer|timed out|timeout/.test(d)) return "timeout";
   if (/no (project|config|vault|folder|such|region|app|site)|not set|set stores\.|isn't set|missing/.test(d)) {
     return "not_configured";
   }

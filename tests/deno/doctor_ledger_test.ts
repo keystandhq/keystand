@@ -44,3 +44,11 @@ Deno.test("doctor: several interrupted mints say <id> in the command, not a gues
   assert(w[2]!.endsWith("keystand forget <id>"), String(w[2]));
   assertEquals(ledgerLines([], NOW)[0][1], "ledger: 0 keys, 0 pending deliveries/deletions");
 });
+
+Deno.test("helper: a run that failed before the create step did not make a key; at or after it, or unknown, may have", async () => {
+  const { mayHaveMinted } = await import("../../src/helper/phase4.ts");
+  if (mayHaveMinted({ kind: "step-failed", step: 0 }, 2)) throw new Error("step 0 < mint 2");
+  if (!mayHaveMinted({ kind: "step-failed", step: 2 }, 2)) throw new Error("at the mint step");
+  if (!mayHaveMinted({ kind: "timeout" }, 2)) throw new Error("no step: unknown");
+  if (mayHaveMinted({ kind: "needs-login" }, 2)) throw new Error("sign-in stop");
+});

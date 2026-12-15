@@ -58,7 +58,7 @@ keystand setup --json                   # where this machine stands (the user ru
 ```
 Call `keystand` on its own, not chained (`&&`, `;`), piped or inside `$(...)`: Claude Code lets an allowed `keystand` run without a prompt only then. If the user is asked before every keystand command, suggest they run `keystand setup` once in their own terminal (it can't be run for them).
 
-**First run (the tour).** For a new user, `keystand tour --json` returns the steps to follow: get a first key, then Keystand itself uses it once (Deepgram says a line aloud and the setup page in Chrome shows a Play button, or WeatherAPI gives the weather where they are). Run the `run` command of each step, tell the user the result, and never ask for or show a key. `needs_human` carries the exact sentence to tell them (Keystand won't sign up for them unless `sign_up` is on). Exit 3 means the key is delivered but the demo call failed (relay `message`). `keystand tour weather --city NAME` if it couldn't find their location; `keystand tour --reset` to start again.
+**First run (the tour).** For a new user, `keystand tour --json` returns two steps: run `keystand tour <site> --json` (it gets a first key itself, then Keystand uses it once: Deepgram says a line aloud and the setup page in Chrome shows a Play button, or WeatherAPI gives the weather where they are), then tell the user the result's `tell_user` sentence (where the key is, with the full .env path). Never ask for or show a key. Exit 2 (`needs_human`) carries the exact sentence to tell them (Keystand won't sign up for them unless `sign_up` is on): relay it, wait until they say it's done, then run `human.then` once, not in a loop. Exit 3 means the key is delivered but the demo call failed (relay `message`). `keystand tour weather --city NAME` if it couldn't find their location; `keystand tour --reset` to start again.
 
 Run `keystand start` if Keystand isn't running (`keystand doctor` says); it then also starts at login. The Chrome extension must be paired once (`keystand pair <code>`, the 6-digit code the Keystand setup page or popup shows).
 
@@ -66,12 +66,15 @@ Older names are still read: `~/.keyrack`, `.keyrack.json`, `KEYRACK_*`, `keyrack
 
 ## Results (`--json`, schema `keystand.result/1`)
 `{status, action, site, key_id, label, hint, var, delivered[], pending[], human, error, exit, perms, scope}`, plus
-`candidates[]` when the request was ambiguous, and `read_with[]` when a key was delivered. Never contains the key.
+`candidates[]` when the request was ambiguous, and `read_with[]` (and `backup[]`) when a key was delivered. Never
+contains the key; `hint` is always null for you (`--json`). Each `delivered[]` row has `write`: `written` or `already`
+(that store held it already), and the `.env` row has `path`, the file's full path. A get that waits on Chrome prints
+"still working on the <site> key in Chrome (…)" on stderr every 30 s: it isn't hung; let it finish.
 
 | exit | status | what to do |
 |---|---|---|
 | 0 | ok | The key is in `var` (e.g. in `.env`). Use it through the environment. |
-| 2 | needs_human | Tell the user `human.action` (log in to the site in Chrome, unlock a password manager, or **finish by hand in the Keystand popup**: they paste the key there, not to you; or `keystand add <site>` in their own terminal). Then run `human.then`. |
+| 2 | needs_human | Tell the user `human.action` (log in to the site in Chrome, unlock a password manager, or **finish by hand in the Keystand popup**: they paste the key there, not to you; or `keystand add <site>` in their own terminal). Wait until they say it's done, then run `human.then` once. `action: "needs-login"`: the run stopped on a sign-in it couldn't finish (nothing was made). |
 | 3 | partial | The key works but some stores are pending; tell the user, `keystand sync` retries. |
 | 1 | error | Report `error`; if a `report` link is present, offer it to the user. |
 
@@ -79,8 +82,12 @@ Older names are still read: `~/.keyrack`, `.keyrack.json`, `KEYRACK_*`, `keyrack
   `runner` (start the app with `command`, e.g. `doppler run --project P --config C -- npm run dev`; for OneCLI
   `onecli exec --vault V -- …` and authsome `authsome run -- …`, which add the key to the app's calls: the env var
   itself stays unset, so don't look for it), `deploy` (the deployed app, after a redeploy) or `none` (`app_reads: false`: "Keystand cannot make your app read this").
+  The recovery store's copy (Keychain, Windows Credential Manager, Secret Service) is Keystand's own safety net and is
+  listed under `backup[]`, not here; it shows in `read_with` only when it is the only place the key went.
   **If no row has `app_reads: true`, stop and tell the user** the key is stored but their app won't see it (relay
   the row's `note`); don't write code to fetch it from the vault and don't run vault read commands.
+  An `env_file` row's `how` says how this kind of project loads `.env` (Node's `--env-file`, python-dotenv, or the
+  framework itself); don't install a dotenv CLI to load it.
 - `action: "store_not_ready"` (exit 2): `store` isn't ready (`reason`: a fixed code such as `signed_out`, `locked`,
   `not_configured`, `not_installed`). `nothing_created: true` means no key was made; relay `human.action`, wait for
   the user, then run `human.then` once (`safe_to_rerun`). Don't retry in a loop.
@@ -198,8 +205,9 @@ or change a setting the checklist names unless the user asks; settings are their
 
 ## Typical flow
 1. `keystand get openrouter --json` in the project folder.
-2. If exit 0: run your code (`python app.py` with `.env` loaded by the app, or `dotenv run -- ...`).
-3. If exit 2: relay `human.action` to the user, wait for them, then re-run the same command.
+2. If exit 0: run your code with `.env` loaded the way `read_with`'s `how` says (the framework, `node --env-file=.env`,
+   or python-dotenv in the code).
+3. If exit 2: relay `human.action` to the user, wait for them, then run `human.then` once.
 
 ## MCP tools (`claude mcp add keystand -- keystand mcp`)
 The same operations as tools, named `keystand_*`: `keystand_plan`, `keystand_get`, `keystand_list`, `keystand_check`, `keystand_where`,

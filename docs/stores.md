@@ -52,7 +52,9 @@ file wins.
   `not_installed`, `signed_out`, `locked`, `not_configured`, `denied`, `timeout`, `unreachable`, `no_safety_net`,
   `not_ready`; `STATUS_REASONS` in `src/helper/stores/base.ts`), `human.then` (the command to rerun), `nothing_created`
   and `safe_to_rerun` (both true at every preflight: nothing is minted before it). When a key already exists but its
-  store is locked, the same fields come with `key_exists: true`.
+  store is locked, the same fields come with `key_exists: true`. A `timeout` (the store is there but answered too
+  slowly, e.g. Windows Credential Manager compiling its wrapper) says "<store> didn't answer within N s; nothing was made,
+  so try again (if it keeps happening: keystand doctor)", never the store's sign-in or unlock hint.
 - `revoke`: the website first (unchanged, stop if it fails), then delete every pointer, recovery store last. Only items
   carrying the Keystand marker and the matching ledger id are deleted; a `.env` line only if its value still hashes to
   the ledger's sha256; a write-only deploy secret only if no newer Keystand key took the name (and, for GitHub,

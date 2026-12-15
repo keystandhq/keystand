@@ -14,7 +14,7 @@ import { pyRepr } from "../core/pyrepr.ts";
 import { pyMatch, SITE_RE } from "../core/patterns.ts";
 import { ConfigError } from "../core/config.ts";
 import { InvalidIdent } from "../core/idents.ts";
-import { human, result } from "../core/result.ts";
+import { forAgent, human, result } from "../core/result.ts";
 import { exportJson, importJson, ledgerStatus } from "../core/db.ts";
 import { resolveRecipe } from "../core/resolve.ts";
 import { closeFlow, flowFor } from "../helper/phase4.ts";
@@ -68,7 +68,7 @@ export function noteTrace(r: unknown): void {
 export function emit(c: Ctx, res: Obj, asJson: boolean): number {
   T.noteResult(res);
   if (asJson) {
-    c.out(dumps(res, { indent: 2 }));
+    c.out(dumps(forAgent(res), { indent: 2 }));
     return res.exit;
   }
   plainOut(c, res);
@@ -111,7 +111,10 @@ function plainOut(c: Ctx, res: Obj) {
       c.out(`keystand:   - ${d.to || d.store} (left alone: ${d.why || "not this key's copy"})`);
       continue;
     }
-    c.out(`keystand:   ✓ ${d.to || d.store}` + (d.result ? ` (${d.result})` : "") + (d.note ? `: ${d.note}` : ""));
+    c.out(
+      `keystand:   ✓ ${d.to || d.store}` + (d.path ? ` at ${d.path}` : "") + (d.result ? ` (${d.result})` : "") +
+        (d.note ? `: ${d.note}` : ""),
+    );
   }
   const rw: Obj[] = res.read_with ?? []; // how the app reads it (src/helper/readwith.ts)
   for (const r of rw) {
@@ -164,6 +167,33 @@ export function forwardedEnv(fl: Flow): Obj {
 const profile = (f: Flags) => str(f, "--profile") ?? env("PROFILE") ?? null;
 
 // ---------------------------------------------------------------- get
+/** How often a get still waiting on the helper says so on stderr (tests shorten it). */
+export const progress = { everyMs: 30_000 };
+
+/** "1 min 30 s" */
+export function elapsedText(ms: number): string {
+  const s = Math.round(ms / 1000), m = Math.floor(s / 60);
+  return m ? `${m} min${s % 60 ? ` ${s % 60} s` : ""}` : `${s} s`;
+}
+
+/** Run `fn` (a helper call that can take minutes: a sign-in, a site's questions) and, every `progress.everyMs` while it
+ * runs, say one honest line on stderr: still waiting, for how long, and what usually holds it up. Also with --json
+ * (stdout stays the one JSON document): an agent's harness and a person both see it isn't hung. */
+export async function withProgress<T>(c: Ctx, site: string, fn: () => Promise<T>): Promise<T> {
+  const t0 = Date.now();
+  const id = setInterval(() => {
+    c.err(
+      `keystand: still working on the ${site} key in Chrome (${elapsedText(Date.now() - t0)}); a sign-in or the ` +
+        "site's own questions in the open Chrome tab can hold it up",
+    );
+  }, progress.everyMs);
+  try {
+    return await fn();
+  } finally {
+    clearInterval(id);
+  }
+}
+
 export async function requestGet(c: Ctx, fl: Flow, site: string, o: Obj, quiet: boolean): Promise<Obj> {
   const body: Obj = {
     site,
@@ -184,7 +214,7 @@ export async function requestGet(c: Ctx, fl: Flow, site: string, o: Obj, quiet: 
   };
   let st: number, r: any;
   try {
-    [st, r] = await call(c.home, "POST", "/p4/get", body, 400_000);
+    [st, r] = await withProgress(c, site, () => call(c.home, "POST", "/p4/get", body, 400_000));
   } catch (x) {
     if (!(x instanceof HelperDown)) throw x;
     T.note({ kind: "helper-down" });
@@ -205,7 +235,11 @@ export async function requestGet(c: Ctx, fl: Flow, site: string, o: Obj, quiet: 
     const ans = prompt(`mint_approval is terminal: create a new ${site} key now? Type yes:`);
     if ((ans ?? "").trim() === "yes") {
       try {
-        [st, r] = await call(c.home, "POST", "/p4/get", { ...body, terminal_yes: true }, 400_000);
+        [st, r] = await withProgress(
+          c,
+          site,
+          () => call(c.home, "POST", "/p4/get", { ...body, terminal_yes: true }, 400_000),
+        );
       } catch (x) {
         if (!(x instanceof HelperDown)) throw x;
         [st, r] = [503, { error: "the helper stopped answering" }];
@@ -214,7 +248,7 @@ export async function requestGet(c: Ctx, fl: Flow, site: string, o: Obj, quiet: 
     }
   }
   noteTrace(r);
-  if (st === 200 && r.result) return r.result;
+  if (st === 200 && r.result) return withEnvPath(r.result, body.env);
   T.note({ kind: r.errorInfo?.kind ?? r.kind ?? (st === 504 ? "timeout" : null) });
   let res: Obj = result("error", { site, error: String(r.error ?? st) });
   if (st === 409 || st === 504) {
@@ -235,6 +269,13 @@ export async function requestGet(c: Ctx, fl: Flow, site: string, o: Obj, quiet: 
   }
   if (st === 409 && r.profiles) res.profiles = r.profiles;
   if (r.kind === "blocked") Object.assign(res, { reason: "blocked", blocked: r.blocked ?? null }); // signed block list
+  // adding the key by hand is the way out only when Keystand can't make it: the recipe is known broken (a step it
+  // couldn't do, a create click with no key, the signed block list) or there is no recipe. A sign-in, a store that
+  // timed out, an approval or a choice is fixed and rerun instead (the Windows run offered pasting for all of them).
+  if (
+    BROKEN_KINDS.has(String(r.errorInfo?.kind ?? "")) || r.kind === "blocked" ||
+    (st === 404 && /^no recipe/.test(String(r.error ?? "")))
+  ) byHandFits.add(res);
   res.hints = r.hints ?? [];
   if (!quiet) {
     for (const h of res.hints) {
@@ -242,6 +283,13 @@ export async function requestGet(c: Ctx, fl: Flow, site: string, o: Obj, quiet: 
       else c.err(`keystand: ${h}`);
     }
   }
+  return res;
+}
+
+/** The .env delivery's absolute path, in this command's output only (the ledger keeps a project id, never a path):
+ * "your key is in its .env" says which .env. */
+export function withEnvPath(res: Obj, envFile: string): Obj {
+  for (const d of res?.delivered ?? []) if (d && d.store === "env" && !d.path) d.path = envFile;
   return res;
 }
 
@@ -355,16 +403,36 @@ async function envNoticeOnce(home: string, res: Obj, recovery: string | null): P
   res.notes = [...(res.notes ?? []), ENV_NOTICE];
 }
 
-/** A get that failed (needs_human or error, not a choice between candidates) names both ways for the human to add the
- * key themselves: the popup paste box (safest) or `keystand add` in their own terminal. The finish-by-hand result
- * (action "manual") already says both. */
+/** Run error kinds (extension RunError) that say the recipe can't make this key now, whatever the person does in Chrome
+ * (a step or reveal it couldn't do, a create click that changed nothing or answered nothing, a key that didn't fit). */
+export const BROKEN_KINDS = new Set([
+  "step-failed",
+  "expect-missing",
+  "bad-recipe",
+  "no-recipe",
+  "mint-no-effect",
+  "no-key",
+  "reveal-failed",
+  "key-rejected",
+  "key-refused",
+  "page-timeout",
+]);
+/** get results (from requestGet) where adding the key by hand is the way out (see requestGet). */
+const byHandFits = new WeakSet<Obj>();
+
+/** A get that failed because Keystand can't make the key (a broken or blocked recipe, no recipe: `fits`) names both ways
+ * for the human to add the key themselves: the popup paste box (safest) or `keystand add` in their own terminal. Not on
+ * failures a rerun fixes (a sign-in, a store that timed out, an approval: safe_to_rerun), nor a choice between
+ * candidates. The finish-by-hand result (action "manual", a run that stopped at or after the create click) already
+ * says both. */
 export const byHand = (site: string) =>
   `If Keystand can't get it, the human adds the key themselves: paste it in the Keystand popup (safest; ` +
   `\`keystand add ${site} --browser\` opens the paste box), or run \`keystand add ${site}\` in their own terminal. ` +
   "Never paste a key into an AI chat.";
 
-export function withByHand(res: Obj, site: string): Obj {
+export function withByHand(res: Obj, site: string, fits = byHandFits.has(res)): Obj {
   if (!["needs_human", "error"].includes(res.status) || res.candidates?.length || res.action === "manual") return res;
+  if (!fits || res.safe_to_rerun) return res;
   res.byHand = { popup: `keystand add ${site} --browser`, terminal: `keystand add ${site}` };
   res.notes = [
     ...(res.notes ?? []),

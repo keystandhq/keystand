@@ -2077,8 +2077,25 @@ function cfAccountsFrom(raw) {
   return [...out].map(([id, name]) => ({ id, name }));
 }
 
+// Weaker than looksLikeLogin, for one question only: a recipe step at or before the create click found nothing to act
+// on (Groq's signed-out /keys, 2026-12-15, before the engine knew that screen). Does the page look signed out: a
+// visible Log in / Sign in / Sign up control or a "Continue with <provider>" button, and no Sign out control? Then the
+// run stops as a sign-in (the human's step), not "the site changed; re-learn it". Never decides a login page by itself.
+function signInSignals() {
+  const visible = (el) => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
+  const norm = (s) => String(s || "").replace(/\s+/g, " ").trim();
+  const label = (b) => norm(b.getAttribute("aria-label") || b.innerText || b.value || b.title);
+  const ctrls = [...document.querySelectorAll("button, a, [role=button], input[type=submit]")].filter(visible);
+  if (ctrls.some((b) => /^(sign ?out|log ?out|logout|signout)\b/i.test(label(b)))) return false;
+  return ctrls.some((b) => {
+    const t = label(b);
+    return /^(log ?in|sign ?in|login|signin|sign ?up|create (an |your )?account)$/i.test(t) ||
+      /^(continue|sign ?in|log ?in|sign ?up) (with|using|via) (google|github|gitlab|microsoft|apple|email|sso)\b/i.test(t);
+  });
+}
+
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { KEY_SOURCE, keyRegExp, validateKey, clickUntil, looksLikeLogin, domSettled, pageFingerprint, hasSelector, reauthHit,
+  module.exports = { KEY_SOURCE, keyRegExp, validateKey, clickUntil, looksLikeLogin, signInSignals, domSettled, pageFingerprint, hasSelector, reauthHit,
     doStep, checkPerms, readKey, markPreMint, revealKey, describePage, listKeyRows, revokeStep, revokePage, openDialogs, openPopups, findLink,
     cfAccountLinks, cfAccountsFrom };
 }
