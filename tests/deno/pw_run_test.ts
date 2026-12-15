@@ -283,3 +283,42 @@ Deno.test({
     });
   },
 });
+
+// ---- a key the page only hands over through its Copy button (Hyperbolic): never in the DOM ----
+Deno.test({
+  name:
+    "playwright run: a key that is only written to the clipboard is taken from the copy",
+  ignore: !HAVE,
+  async fn() {
+    const recipe = JSON.parse(await Deno.readTextFile(`${ROOT}/recipes/v2/hyperbolic.json`));
+    const plan = planRecipe(recipe);
+    const html = `<!doctype html><title>Keys</title><body><button>Create API Key</button>
+<div id=dlg role=dialog style="display:none"><input placeholder="e.g. CI deploys"><button id=mk>Create Key</button></div>
+<div id=done style="display:none"><p>Copy it now, it is shown once.</p><button id=cp>Copy to clipboard</button><button>Key Saved</button></div>
+<script>
+const KEY='sk_live_'+'Zq9XvB3nT7mLpR2sKd8Wc4Yh';
+document.querySelector('button').onclick=()=>{dlg.style.display='block'};
+mk.onclick=()=>{dlg.style.display='none';done.style.display='block'};
+cp.onclick=()=>{navigator.clipboard.writeText(KEY)};
+</script>`;
+    const dir = await Deno.makeTempDir({ prefix: "keystand-pw-" });
+    const s = await launchFresh(dir);
+    try {
+      // deno-lint-ignore no-explicit-any
+      const ctx = (s.page as any).context();
+      await ctx.route(
+        "https://app.hyperbolic.ai/**",
+        // deno-lint-ignore no-explicit-any
+        (r: any) => r.fulfill({ status: 200, contentType: "text/html", body: html }),
+      );
+      const made = await runPlan(s.page, plan, { mode: "mint", approveMint: () => Promise.resolve(true) });
+      assertEquals(made.status, "minted", made.error);
+      assertEquals(made.keyLength, 32);
+      assert(!JSON.stringify(made).includes("Zq9XvB3n"), "the key must not appear in the result");
+      assert(made.takeKey()?.startsWith("sk_live_"));
+    } finally {
+      await s.close();
+      await Deno.remove(dir, { recursive: true }).catch(() => {});
+    }
+  },
+});

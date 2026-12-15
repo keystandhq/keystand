@@ -47,7 +47,7 @@ export interface PwPage {
   locator(sel: string): PwLocator;
   getByRole(role: string, o: { name: string; exact?: boolean }): PwLocator;
   getByText(t: string | RegExp, o?: { exact?: boolean }): PwLocator;
-  evaluate<T>(fn: () => T): Promise<T>;
+  evaluate<T, A = undefined>(fn: (arg: A) => T, arg?: A): Promise<T>;
   waitForTimeout(ms: number): Promise<void>;
   keyboard: { down(k: string): Promise<void>; up(k: string): Promise<void> };
   mouse: { wheel(x: number, y: number): Promise<void> };
@@ -143,6 +143,46 @@ async function find(
   return null;
 }
 
+/** A site that hands its key over through a "Copy" button never shows it as text. Like the Keystand extension's
+ * clipboard-hook.js: remember what the page writes to the clipboard (under a name only this run knows) and do NOT pass
+ * it on to the operating system's clipboard, where a clipboard manager or the next paste would see it. */
+async function hookClipboard(page: PwPage, nonce: string): Promise<void> {
+  await page.evaluate((n: string) => {
+    const w = window as unknown as Record<string, unknown>;
+    if (w[n]) return;
+    const store: string[] = [];
+    Object.defineProperty(w, n, { value: store, enumerable: false });
+    const keep = (t: unknown) => {
+      if (typeof t === "string" && t.length > 0 && t.length < 4000) store.push(t);
+    };
+    const cb = navigator.clipboard as unknown as { writeText?: (t: string) => Promise<void> } | undefined;
+    if (cb && typeof cb.writeText === "function") {
+      cb.writeText = (t: string) => {
+        keep(t);
+        return Promise.resolve();
+      };
+    }
+    // the older route: select the text, then document.execCommand("copy")
+    document.addEventListener("copy", () => {
+      const a = document.activeElement as HTMLInputElement | null;
+      keep(String(globalThis.getSelection?.() ?? ""));
+      if (a && typeof a.value === "string" && a.selectionStart !== a.selectionEnd) {
+        keep(a.value.slice(a.selectionStart ?? 0, a.selectionEnd ?? 0));
+      }
+    }, true);
+  }, nonce);
+}
+
+async function copied(page: PwPage, nonce: string, prefix: string | null): Promise<string[]> {
+  const texts = await page.evaluate((n: string) => {
+    const v = (window as unknown as Record<string, unknown>)[n];
+    return Array.isArray(v) ? (v as string[]).slice() : [];
+  }, nonce).catch(() => [] as string[]);
+  const out: string[] = [];
+  for (const t of texts) for (const m of t.match(KEYISH) ?? []) if (!prefix || m.startsWith(prefix)) out.push(m);
+  return out;
+}
+
 async function candidates(page: PwPage, prefix: string | null): Promise<Set<string>> {
   const chunks = await page.evaluate(() => {
     const out: string[] = [];
@@ -210,6 +250,8 @@ export async function runPlan(page: PwPage, plan: PwPlan, o: RunOpts = {}): Prom
   let before = null as Set<string> | null;
   let minted = false;
   let code = null as string | null; // the emailed code, for {code} in a later fill
+  const clipNonce = "__ks" +
+    Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, "0")).join("");
   const seenBodies: string[] = []; // response bodies kept for readKey from a network response (urlPrefix)
   let onResp: ((r: PwResponse) => void) | null = null;
   let cur = -1;
@@ -336,6 +378,7 @@ export async function runPlan(page: PwPage, plan: PwPlan, o: RunOpts = {}): Prom
           };
           page.on("response", onResp);
         }
+        if (rk && rk.from !== "response") await hookClipboard(page, clipNonce).catch(() => {});
         await el.click({ timeout: 5000 });
         minted = true;
         return ok("clicked once, never retried");
@@ -358,7 +401,11 @@ export async function runPlan(page: PwPage, plan: PwPlan, o: RunOpts = {}): Prom
           let found: string[];
           if (s.from === "response") found = fromBodies(seenBodies, s.prefix).filter((k) => !before!.has(k));
           else if (s.locs.length) found = await fromElement(page, s.locs, s.prefix, before!);
-          else found = [...(await candidates(page, s.prefix))].filter((k) => !before!.has(k));
+          else {
+            found = [...(await candidates(page, s.prefix)), ...(await copied(page, clipNonce, s.prefix))].filter((k) =>
+              !before!.has(k)
+            );
+          }
           const uniq = [...new Set(found)];
           if (uniq.length === 1) key = uniq[0];
           else if (uniq.length > 1) {
