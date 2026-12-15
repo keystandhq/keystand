@@ -4131,6 +4131,52 @@
           "result": "ona.com announces 'Ona joins OpenAI' (stories/ona-joins-openai)."
         }
       ]
+    },
+    "deno-deploy": {
+      "endToEnd": "no",
+      "signIn": [
+        "google",
+        "github"
+      ],
+      "signUp": [
+        "google",
+        "github"
+      ],
+      "blockers": [
+        "captcha"
+      ],
+      "humanSteps": [
+        "A CAPTCHA appears on the login; Keystand never solves one, so the human signs in once and Keystand continues from the signed-in session"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-15",
+          "result": "Reported from the 2026-12-14/15 collection run: CAPTCHA on login, stopped."
+        }
+      ]
+    },
+    "northflank": {
+      "endToEnd": "no",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [
+        "manual-review"
+      ],
+      "humanSteps": [
+        "Google consent asks for more than basic identity (blocked while settings consent is basic_only); the human accepts it once or sets consent to any"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-15",
+          "result": "Reported from the 2026-12-14/15 collection run: Google consent beyond basic identity, stopped."
+        }
+      ]
     }
   }
 }

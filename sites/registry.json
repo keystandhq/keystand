@@ -1504,6 +1504,28 @@
       "evidence": [
         "https://ona.com"
       ]
+    },
+    "deno-deploy": {
+      "domains": [
+        "deno.com",
+        "console.deno.com",
+        "dash.deno.com"
+      ],
+      "reviewed": "2026-12-15",
+      "evidence": [
+        "https://console.deno.com"
+      ]
+    },
+    "northflank": {
+      "domains": [
+        "northflank.com",
+        "app.northflank.com",
+        "api.northflank.com"
+      ],
+      "reviewed": "2026-12-15",
+      "evidence": [
+        "https://app.northflank.com"
+      ]
     }
   }
 }
