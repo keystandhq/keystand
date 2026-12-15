@@ -307,10 +307,12 @@ export class Helper {
     return v;
   }
 
-  /** Tell a profile's extension something over its keepalive socket (abort, reload). False when there is no open socket. */
+  /** Tell a profile's extension something over its keepalive socket (abort, reload). False when there is no open socket, or
+   * when the extension has not shown it understands control messages (an older one would ignore them in silence, and the
+   * caller would think it was delivered): the caller then falls back to a job, or says it could not. */
   sendToExtension(profile: string, msg: Obj): boolean {
     const sock = this.socketOf.get(profile);
-    if (!sock || sock.readyState !== 1) return false;
+    if (!sock || sock.readyState !== 1 || !this.pulses.get(profile)?.controllable) return false;
     try {
       sock.send(JSON.stringify(msg));
       return true;

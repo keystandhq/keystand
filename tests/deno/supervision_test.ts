@@ -26,6 +26,7 @@ const only = { sanitizeOps: false, sanitizeResources: false };
 const NOW = 1_000_000_000_000;
 const doing = (since: number, budgetMs = 10_000) => ({ id: "j1", cmd: "revoke", site: "maptiler", since, budgetMs });
 const pulse = (at: number, job: boolean) => ({
+  controllable: true,
   at,
   job: job ? { id: "j1", cmd: "revoke", site: "maptiler", at: NOW } : null,
   loopMs: 0,
@@ -82,6 +83,11 @@ Deno.test("extView: the pulse stands alone when there is no note (a helper resta
     job: { id: "j3", cmd: "revoke", site: "x", at: NOW - 10 * 60_000 },
   }, undefined);
   assertEquals(stuckSolo.state, "stuck", "an unknown wait: stuck after the minimum");
+});
+
+Deno.test("an older extension's pulse (no loop timer) is not controllable, so abort and reload fall back instead of vanishing", () => {
+  assertEquals(parsePulse('{"t":"ka"}', NOW)!.controllable, false);
+  assertEquals(parsePulse('{"t":"ka","j":null,"lp":0}', NOW)!.controllable, true);
 });
 
 Deno.test("parsePulse: the extension's ka, validated and bounded; anything else is null", () => {
@@ -198,6 +204,8 @@ async function boot() {
     assert(msgs.some((m) => m.t === "ready"), "the socket was accepted");
   };
   await openSocket();
+  ws!.send(JSON.stringify({ t: "ka", j: null, lp: 0 })); // a current extension pulses as soon as the helper says "ready"
+  await sleep(100);
   return {
     h,
     cli,
@@ -400,6 +408,41 @@ Deno.test({
       const [code, body] = await reloadRoute(t.h, { profile: PROFILE });
       assertEquals([code, body.reloading, body.via], [200, true, "socket"]);
       assert(await t.waitMsg((m) => m.t === "reload"), "the extension was told to reload");
+    } finally {
+      await t.stop();
+    }
+  },
+});
+
+Deno.test({
+  name:
+    "with an older extension (its pulse has no loop timer) reload falls back to a job instead of vanishing into the socket",
+  ...only,
+  fn: async () => {
+    const t = await boot();
+    try {
+      t.send({ t: "ka" }); // what an older extension sends: no job field, no loop timer
+      await sleep(150);
+      assertEquals(t.h.sendToExtension(PROFILE, { t: "reload" }), false, "not controllable: nothing is sent");
+      const p = reloadRoute(t.h, { profile: PROFILE });
+      let job = null;
+      for (let i = 0; i < 5 && !job; i++) job = await t.poll();
+      assert(job, "the reload went out as a job");
+      assertEquals(job.cmd, "reload");
+      const res = await fetch(`${t.base}/result`, {
+        method: "POST",
+        headers: {
+          "X-Keystand": "1",
+          "X-Keystand-Token": "ab".repeat(32),
+          Origin: EXT,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ id: job.id, data: { reloading: true } }),
+      });
+      await res.body?.cancel();
+      const [code, body] = await p;
+      assertEquals([code, body.reloading, body.via], [200, true, undefined]);
+      assert(!t.msgs.some((m) => m.t === "reload"), "nothing went over the socket");
     } finally {
       await t.stop();
     }

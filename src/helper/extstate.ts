@@ -27,6 +27,7 @@ export interface Pulse {
   at: number; // when the helper received it
   job: { id: string; cmd: string; site: string | null; at: number } | null; // what the extension says it is running
   loopMs: number; // ms since the extension's job loop last turned
+  controllable: boolean; // the extension understands abort and reload: its pulse carries the loop timer (an older one's does not)
 }
 
 export type ExtState = "offline" | "idle" | "busy" | "stuck";
@@ -105,7 +106,12 @@ export function parsePulse(data: string, now: number): Pulse | null {
       at: typeof j.at === "number" ? j.at : now,
     };
   }
-  return { at: now, job, loopMs: typeof m.lp === "number" && m.lp >= 0 ? m.lp : 0 };
+  return {
+    at: now,
+    job,
+    loopMs: typeof m.lp === "number" && m.lp >= 0 ? m.lp : 0,
+    controllable: typeof m.lp === "number",
+  };
 }
 
 /** Escalation record for a stuck profile. */
