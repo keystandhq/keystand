@@ -19,6 +19,7 @@ import { call, type Ctx, HelperDown } from "./next.ts";
 import { storeStatuses } from "./phase4.ts";
 import { STORES } from "../helper/stores/registry.ts";
 import { userHome } from "../core/compat.ts";
+import { isWindows } from "../core/platform.ts";
 import { claudeFiles } from "./setup.ts";
 import { doctorUpdateLine } from "./update.ts";
 import { localVersionReport } from "../helper/versions.ts";
@@ -383,7 +384,8 @@ export async function cmdDoctor(c: Ctx, f: Flags): Promise<number> {
     fl = await flowFor(c.home, { cwd: Deno.cwd() });
     const cfg = fl.cfg;
     const exists = await fs.exists(cfg.path);
-    const m = exists ? (await fs.stat(cfg.path))?.mode : null;
+    // Windows has no file modes (Deno reports a made-up 0o666 there); privacy is the folder's ACL (docs/windows.md).
+    const m = exists && !isWindows ? (await fs.stat(cfg.path))?.mode : null;
     const mode = m == null ? null : `0o${(m & 0o777).toString(8)}`;
     const good = mode === null || mode === "0o600";
     lines.push([

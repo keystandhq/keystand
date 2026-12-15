@@ -4,7 +4,7 @@
 // docs/keystand-v2-plan.md §0), so this guard is what keeps reads narrow. tests/deno/fs_guard_test.ts fails if
 // any other module calls Deno's file APIs.
 import { dirname, isAbsolute, resolve, within } from "./path.ts";
-import { aclUser, icaclsArgs, isWindows, system32, toNative } from "./platform.ts";
+import { aclUsers, icaclsArgs, isWindows, system32, toNative } from "./platform.ts";
 
 const roots = new Set<string>();
 
@@ -39,15 +39,17 @@ export function setWindowsForTests(v: boolean | null): void {
 async function secure(path: string, mode: number): Promise<void> {
   if (!(forceWin ?? isWindows)) return await Deno.chmod(path, mode);
   if ((mode & 0o077) !== 0 || !aclRunner) return;
-  const exe = system32("icacls.exe"), user = aclUser();
-  if (!exe || !user) return;
+  const exe = system32("icacls.exe"), users = aclUsers();
+  if (!exe || !users.length) return;
   let isDir = false;
   try {
     isDir = (await Deno.stat(path)).isDirectory;
   } catch {
     /* gone: nothing to restrict */ return;
   }
-  await aclRunner(exe, icaclsArgs(toNative(path, true), user, isDir)).catch(() => false);
+  for (const user of users) {
+    if (await aclRunner(exe, icaclsArgs(toNative(path, true), user, isDir)).catch(() => false)) return;
+  }
 }
 
 function guard(path: string): string {

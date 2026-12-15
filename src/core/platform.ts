@@ -105,11 +105,18 @@ export function powershellPath(get: EnvGet = denoEnv): string | null {
 
 /** The user name icacls grants: DOMAIN\user, from %USERDOMAIN%\%USERNAME%. null when it isn't a plain name. */
 export function aclUser(get: EnvGet = denoEnv): string | null {
+  return aclUsers(get)[0] ?? null;
+}
+
+/** The names to try, in order: DOMAIN\user, then the bare user name. A process started over SSH sees
+ * USERDOMAIN=WORKGROUP for a local account, which names no account ("No mapping between account names and security
+ * IDs"); the bare name resolves to the local account first. Only plain names. */
+export function aclUsers(get: EnvGet = denoEnv): string[] {
   const u = get("USERNAME");
-  if (!u) return null;
+  if (!u) return [];
   const d = get("USERDOMAIN");
-  const full = d ? `${d}\\${u}` : u;
-  return /^[\w .@\\-]{1,120}$/.test(full) && !full.includes("..") ? full : null;
+  const ok = (n: string) => /^[\w .@\\-]{1,120}$/.test(n) && !n.includes("..");
+  return [...new Set([d ? `${d}\\${u}` : u, u])].filter(ok);
 }
 
 /** The icacls arguments that leave `path` readable and writable only by `user` (no inherited entries). A folder

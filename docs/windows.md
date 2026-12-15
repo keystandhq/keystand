@@ -1,9 +1,8 @@
 # Keystand on Windows
 
 Target: **Windows 10 1809 or later and Windows 11, x64**, Windows PowerShell 5.1 or later, Chrome (or another Chromium
-browser the extension supports). Nothing in this document has been run on Windows yet. Every claim below is either
-"built so that it must work" (by reading the platform's documentation) or listed under [Unverified](#unverified). The
-test plan at the end is for a human on a real machine.
+browser the extension supports). First run on real Windows on 2026-12-15 ([Verified](#verified-on-windows)); what that
+run did not cover is listed under [Unverified](#unverified). The test plan at the end is for a human on a real machine.
 
 ## What was POSIX-only
 
@@ -91,9 +90,35 @@ ARM64 Windows (the x64 build may run under emulation; the installer refuses), Wi
 Mode (blocks the Credential Manager script: `keystand doctor` reports the recovery store as not ready), building
 Keystand from source on Windows (the release is cross-compiled on macOS or Linux).
 
+## Verified on Windows
+
+2026-12-15, Windows Server 2022 (21H2, x64) on a Google Compute Engine VM, Windows PowerShell 5.1, the v1.0.0 code
+cross-compiled with `deno task release build --targets windows-x64`, Chrome 159 and Edge:
+
+- `install.ps1` against a local copy of a signed release: the signature checked with Windows' own `ssh-keygen -Y verify`
+  (OpenSSH for Windows 9.5), the zip's SHA-256, both `.exe` installed into `%LOCALAPPDATA%\Keystand\bin`, the user PATH
+  updated and the machine PATH untouched.
+- `keystand.exe` and `keystand-helper.exe` start, `--version`, `--help`, `permissions` (the Windows flag set is baked).
+- `keystand autostart on|status`: the `Keystand Helper` Scheduled Task is created and starts the helper in the desktop
+  session from the home folder; `doctor` sees it on 127.0.0.1:8798.
+- The Credential Manager (`wincred`) in the desktop session: probe, write a fake value from stdin, read it back byte for
+  byte with its marker, delete, read again (not found). Over SSH (a network logon) it answers Windows error 1312 (no
+  logon session): Keystand now says so plainly. The helper, which does the deliveries, runs in the desktop session.
+- `~/.keystand` stays private to the user (SYSTEM, Administrators and the user only, inherited from the profile). Found
+  and fixed: a process started over SSH sees `USERDOMAIN=WORKGROUP`, so the `icacls` grant named no account and silently
+  failed; the bare user name is now tried next.
+- The extension in Edge (loaded unpacked): the setup page shows the PowerShell one-liner, Allow automation,
+  `keystand
+  pair <code>`, then a drive session (`session start`, `open`, `look`) through the extension in its own tab.
+- Fixed on the way: `doctor` no longer asks for `chmod 600` on Windows (Deno reports a made-up 0o666 mode there), and
+  the Credential Manager script no longer writes PowerShell progress records (CLIXML) into its error text.
+- The Deno test suite does not run on Windows: about 60% of the tests assume POSIX (shell-script fakes for the store
+  CLIs, `HOME` instead of `USERPROFILE`, the macOS Keychain fake, `git`, `cp`). The product checks above are the Windows
+  evidence; the suite runs on macOS and Linux.
+
 ## Unverified
 
-Nothing in this document has been run on Windows. Specifically, no one has checked that:
+Not covered by the 2026-12-15 run (numbers 2, 3, 7 and 8 were checked in part; see above):
 
 1. `install.ps1` runs: every cmdlet and .NET call in it (redirect handling with `HttpWebRequest`, `Start-Process
    -RedirectStandardInput`, `ZipFile.ExtractToDirectory`, the HKCU PATH write and the change broadcast), and that the
