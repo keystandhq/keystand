@@ -1614,6 +1614,17 @@
       "evidence": [
         "https://developers.llamaindex.ai/python/cloud/general/api_key/"
       ]
+    },
+    "hyperbrowser": {
+      "domains": [
+        "hyperbrowser.ai",
+        "app.hyperbrowser.ai",
+        "api.hyperbrowser.ai"
+      ],
+      "reviewed": "2026-12-15",
+      "evidence": [
+        "https://docs.hyperbrowser.ai/"
+      ]
     }
   }
 }
