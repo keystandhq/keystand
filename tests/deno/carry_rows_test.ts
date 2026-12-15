@@ -28,6 +28,10 @@ const COHERE = ["a12B", "cd3E"].map((tail, i) => ({
 Deno.test("rows: component, source-file and test attributes are never a site key ID; a real row key is", () => {
   for (const r of COHERE) assertEquals(siteId(r), null);
   assertEquals(siteId({ ids: ["data-sentry-component=TableRow"] }), null);
+  // a list index inside a React key is a row position, not the site's id (Daytona: reactKey=0_value)
+  assertEquals(siteId({ ids: ["data-slot=button", "reactKey=0_value"] }), null);
+  assertEquals(siteId({ ids: ["reactKey=12_row"] }), null);
+  assertEquals(siteId({ ids: ["reactKey=key_8f3a21c9"] }), "key_8f3a21c9");
   assertEquals(siteId({ ids: ["reactKey=TableRow"] }), null);
   assertEquals(siteId({ ids: ["data-state=closed", "aria-expanded=false"] }), null);
   assertEquals(siteId({ ids: ["data-row-key=rowfake01"] }), "rowfake01");

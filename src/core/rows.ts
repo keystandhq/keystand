@@ -51,6 +51,8 @@ export function siteId(row: Row): string | null {
     let v = i.includes("=") ? i.slice(i.indexOf("=") + 1) : i;
     if (i.startsWith("reactKey=") && v.includes(":")) v = v.slice(v.lastIndexOf(":") + 1);
     // digits alone aren't an id (indexes, counts), except a 6+ digit React row key: a database id (Webshare)
+    // a list index in a React key ("0_value", "3_row") is a row position, never the site's id for the key
+    if (/^\d{1,3}[_:.-]/.test(v)) continue;
     if (SITE_ID_VALUE.test(v) && (!/^\p{Nd}+$/u.test(v) || i.startsWith("reactKey=")) && !structuralId(v)) {
       return v;
     }
