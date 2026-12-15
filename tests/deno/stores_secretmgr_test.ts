@@ -125,8 +125,8 @@ fakeTest("infisical: only a name that is taken becomes an update; any other 400 
     const s = make("infisical", { project_id: "proj-1", environment: "dev", domain: rest.url }, { env, home: f.home });
     const ctx = await ctxFor();
     await s.store(ctx, new Secret(VALUE));
-    await s.store(ctx, new Secret(VALUE)); // taken: PATCH
-    assertEquals(rest.requests.map((r) => r.method), ["POST", "POST", "PATCH"]);
+    await s.store(ctx, new Secret(VALUE)); // taken by this same key (marker and id): PATCH
+    assertEquals(rest.requests.map((r) => r.method), ["POST", "POST", "GET", "PATCH"]);
     rest.mode = "badname";
     rest.requests.length = 0;
     const e = await caught(async () => await s.store(ctx, new Secret(VALUE)));
@@ -354,20 +354,19 @@ fakeTest(
 // ---------------- honest status messages (UX review, 2026-12-15) ----------------
 
 fakeTest(
-  "doppler: a service token is not ready before any write; the scope and a shared config are named",
+  "doppler: a service token is a warning, not a block; the scope and a shared config are named",
   async (f) => {
     const r = canned((a) =>
       a[0] === "me"
         ? [0, "{}", ""]
-        : a.includes("KEYSTAND_PROBE")
-        ? [1, "", "Doppler Error: Could not find requested secret: KEYSTAND_PROBE\n"]
+        : a.includes("get")
+        ? [1, "", "Doppler Error: Could not find requested secret: " + a[a.indexOf("get") + 1] + "\n"]
         : [0, "", ""]
     );
     const env = { DOPPLER_TOKEN: "dp.st.dev.FAKEFAKEFAKE" };
     const st = await make("doppler", { project: "app", config: "dev" }, { env, home: f.home, runner: r.run }).status();
-    assert(!st.ready && st.detail.includes("service token") && st.fix?.includes("doppler login"), JSON.stringify(st));
+    assert(st.ready && st.detail.includes("service token") && st.detail.includes("keystand sync"), JSON.stringify(st));
     assert(!JSON.stringify(st).includes("FAKEFAKE"), "the token is never shown");
-    assertEquals(r.calls.length, 0, "nothing asked of Doppler with a read-only token");
     const ok = await make("doppler", { project: "app", config: "dev" }, { env: {}, home: f.home, runner: r.run })
       .status();
     assert(ok.ready && ok.detail.includes("app/dev") && ok.detail.includes("root config"), ok.detail);

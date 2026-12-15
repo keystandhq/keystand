@@ -103,7 +103,7 @@ both("flow: reuse skips (and marks) a key that fails the check", async (w0) => {
 
 both("flow: other .env lines kept, written atomically at 0600", async (w0) => {
   const w = fw(w0);
-  await Deno.writeTextFile(w.env, "OTHER=1\n# comment\nEXAMPLE_API_KEY=old\n");
+  await Deno.writeTextFile(w.env, "OTHER=1\n# comment\nEXAMPLE_API_KEY=\n"); // an empty placeholder line is replaced
   await Deno.chmod(w.env, 0o644);
   await get(w);
   assertEquals(await Deno.readTextFile(w.env), `OTHER=1\n# comment\nEXAMPLE_API_KEY=${KEY}\n`);

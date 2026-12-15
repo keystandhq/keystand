@@ -6,6 +6,8 @@
 //   the value is written; otherwise Keystand refuses.
 // - The pointer names the project by id (salted hash of its root) and the variable, never a path.
 // - Revoke removes the line only if its value still hashes to the ledger's sha256.
+// - A line for the variable that holds someone else's value (not the key being written, not a ledger copy, not an
+//   empty or placeholder value) is left alone: the write is refused, and before a mint get stops with name_taken.
 // Every file touch goes through src/core/fs.ts, so the caller allows the project root (fs.allow) first.
 import * as fs from "../../core/fs.ts";
 import { FsDenied } from "../../core/fs.ts";
@@ -15,6 +17,7 @@ import {
   Caps,
   type HeldRow,
   type KeyCtx,
+  type Owner,
   type Pointer,
   pointer,
   Secret,
@@ -155,6 +158,20 @@ async function writeAtomic(path: string, lines: string[]): Promise<void> {
   await fs.writeAtomic0600(path, lines.join("\n") + (lines.length ? "\n" : ""));
 }
 
+/** An empty or obviously placeholder value (copied from a .env.example): nobody's key, so it may be replaced. */
+export function placeholder(v: string): boolean {
+  const s = stripVal(v).trim();
+  return !s || /^<.*>$/.test(s) || /^\.{3}$|^x{4,}$|^(changeme|todo|tbd|none|null|placeholder)$/i.test(s) ||
+    /^(your|my)[-_ ]|replace[-_ ]?me|_here$|-here$/i.test(s);
+}
+
+/** The value VAR has in the file now (the last line for it), or null when there is none. */
+export async function currentValue(path: string, variable: string): Promise<string | null> {
+  const re = lineRe(variable);
+  for (const l of (await readLines(path)).reverse()) if (re.test(l)) return valueOf(l);
+  return null;
+}
+
 /** Set VAR in the file, keeping every other line. Atomic, 0600 from creation. */
 export async function writeEnv(path: string, v_: string, secret: Secret): Promise<void> {
   const variable = validate("var", v_)!;
@@ -237,11 +254,38 @@ export class EnvStore extends Store {
       throw new StoreError("env: no project here (run from the project folder or pass --env)", { kind: "unreachable" });
     }
     const path = await checkEnvPath(ctx.env_file);
+    const loc = `env:${ctx.project_id}:${ctx.var}`;
+    const cur = await guarded(() => currentValue(path, ctx.var));
+    if (
+      cur !== null && !placeholder(cur) &&
+      !(await Store.replaceable(new Secret(cur), ctx, ctx.owners.filter((o) => o.loc === loc)))
+    ) {
+      throw new StoreError(`env: ${basename(path)} already has ${ctx.var}, and it isn't a Keystand key; left alone`, {
+        kind: "refused",
+        fix: `use another --var, remove the line yourself, or record it with keystand import`,
+      });
+    }
     const note = await guarded(() => ensureGitignored(path));
     await guarded(() => writeEnv(path, ctx.var, secret));
     const p = pointer(this.name, `env:${ctx.project_id}:${ctx.var}`, await this.scope(ctx, path));
     if (note) p._note = note; // not persisted (the flow drops keys starting with _)
     return p;
+  }
+
+  override async nameTaken(variable: string, owners: Owner[], envFile: string | null = null): Promise<string | null> {
+    if (!envFile) return null;
+    let path: string, cur: string | null;
+    try {
+      path = await checkEnvPath(envFile);
+      cur = await guarded(() => currentValue(path, variable));
+    } catch (e) {
+      if (e instanceof StoreError) return null; // store() reports it
+      throw e;
+    }
+    if (cur === null || placeholder(cur)) return null;
+    const h = await sha(cur);
+    if (owners.some((o) => String(o.loc).endsWith(`:${variable}`) && o.sha256 === h)) return null;
+    return `${basename(path)} ${variable}`;
   }
 
   private async locate(ptr: Pointer, ctx: KeyCtx | null | undefined): Promise<string | null> {

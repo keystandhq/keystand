@@ -12,7 +12,7 @@ import { frozenAll } from "./_frozen.ts";
 import { FAKE_TOOLS, writeWrapper } from "./_fakes.ts";
 import { lines, unifiedDiff } from "../../src/core/difflib.ts";
 import { mergeAdditive } from "../../src/helper/projectplan.ts";
-import { dropEnvWarning } from "./_diff4kit.ts";
+import { dropEnvWarning, dropOpVault } from "./_diff4kit.ts";
 
 allowTestRoots();
 const assertStringIncludes = (s: string, sub: string) => assert(s.includes(sub), `"${sub}" not in:\n${s}`);
@@ -138,10 +138,15 @@ async function side(b: Box, sc: Sc) {
 
 // the helper's name in the human texts (D10: "keystand serve" vs the Python build's "keystand-py serve")
 const norm = (s: string) =>
-  oldWords(dropEnvWarning(s)) // the .env caution line (D38)
+  oldWords(dropOpVault(dropEnvWarning(s))) // the .env caution line (D38), the 1Password vault proposal (D41)
     // `get --dry-run` counts a new key's lifetime from today; the goldens were frozen on another day
     .replace(/"validUntilIfMintedToday": "\d{4}-\d{2}-\d{2}"/g, '"validUntilIfMintedToday": "<date>"')
     .replace(/^keystand: first time on this machine\?.*\n/m, "") // keystand init's setup hint (D36)
+    // op's sign-in hint no longer sends desktop users to config (D42)
+    .replaceAll(
+      "unlock 1Password (Touch ID or the desktop app), then rerun",
+      "unlock 1Password (or set OP_SERVICE_ACCOUNT_TOKEN and list it in stores.op.forward_env)",
+    )
     .replaceAll("Start the keystand helper", "Start the Keyrack helper")
     .replaceAll("open with the extension paired)", "open with the extension)")
     .replaceAll("keystand serve", "keyrack serve")

@@ -45,7 +45,11 @@ async function setup(project: Record<string, unknown> | null, link: string) {
     JSON.stringify({ version: 1, stores: { doppler: { project: "app-test", config: "dev" } }, keychain: false }),
   );
   if (project) await Deno.writeTextFile(`${proj}/.keystand.json`, JSON.stringify({ version: 1, ...project }));
-  const r = canned((a) => a[0] === "configure" ? [0, link + "\n", ""] : [0, "", ""]);
+  const r = canned((a) =>
+    a[0] === "configure" ? [0, link + "\n", ""] : a[0] === "secrets" && a[1] === "get" // nothing at that name yet (store() looks before it writes)
+      ? [1, "", "Doppler Error: Could not find requested secret: EXAMPLE_API_KEY\n"]
+      : [0, "", ""]
+  );
   const fl = new Flow(kr, {
     cfg: await Config.load(kr),
     ledger: new Ledger(`${kr}/ledger.json`),

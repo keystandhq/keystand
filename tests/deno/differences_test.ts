@@ -392,6 +392,14 @@ Deno.test("D38: `stores` (text and --json) carries the .env caution on the env s
   assert((await tsCli(["stores"], h)).stdout.includes(ENV_WARNING), "the text table prints it");
 });
 
+Deno.test("D41: the fixture kits drop init's 1Password vault proposal (JSON and text)", async () => {
+  const { dropOpVault } = await import("./_diff4kit.ts");
+  const json = '{\n  "onboard": {},\n  "op_vault": {\n    "found": [\n      "Dev"\n    ]\n  },\n  "write": {}\n}';
+  assertEquals(dropOpVault(json), '{\n  "onboard": {},\n  "write": {}\n}');
+  const text = "app.\n\n1Password: this repo's op:// references use vault Dev; x\n  save: y\n\nHow this folder";
+  assertEquals(dropOpVault(text), "app.\n\nHow this folder");
+});
+
 Deno.test("D39: an explicit port, even :0, is never on a recipe's domains (lint and urlOn)", () => {
   const r = {
     site: "x",

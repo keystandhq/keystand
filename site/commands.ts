@@ -401,6 +401,10 @@ export const REF: Record<string, Ref> = {
         "--apply-wiring",
         "Apply the run-script changes shown in the diff (only when the store is ready). Application code is never edited.",
       ],
+      [
+        "--op-vault V",
+        "Save new 1Password keys in vault V (written to `.keystand.json`). Init proposes the vault your `op://` references name but never picks it: everyone with access to that vault can see the keys.",
+      ],
       J,
     ],
     examples: [["keystand init"], ["keystand init apps/web --store doppler --yes"], [

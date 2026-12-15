@@ -480,6 +480,11 @@ function doppler() {
     save("doppler", d);
     out(0);
   }
+  if (is("secrets", "--only-names")) { // names only, as the real CLI prints them with --json: {"NAME": {}, ...}
+    const names: Record<string, unknown> = {};
+    for (const key of Object.keys(d)) if (key.startsWith(`${p}/${c}/`)) names[key.slice(`${p}/${c}/`.length)] = {};
+    out(0, JSON.stringify(names));
+  }
   const k = ARGS.length > 2 ? `${p}/${c}/${ARGS[2]}` : "";
   if (is("secrets", "get") || is("secrets", "delete")) {
     if (!(k in d)) out(1, "", `Doppler Error: Could not find requested secret: ${ARGS[2]}\n`);

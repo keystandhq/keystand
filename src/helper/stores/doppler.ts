@@ -3,6 +3,7 @@
 //   doppler secrets get NAME --plain --raw -p P -c C                ("Could not find requested secret")
 //   doppler secrets delete NAME --yes --silent -p P -c C
 //   doppler me --json
+//   doppler secrets --only-names --json -p P -c C                  ({"NAME": {}, ...}; names only, no values)
 // Doppler has no tags: the secret is named after the env var, and Keystand only deletes it when the stored value
 // still hashes to the ledger's sha256. The ledger is the only record of where a key came from: nothing but the
 // value is written to Doppler (no companion secret), so a Doppler key is held by this machine's ledger alone.
@@ -12,6 +13,7 @@ import {
   Caps,
   type KeyCtx,
   type OptionSpec,
+  type Owner,
   type Pointer,
   pointer,
   Secret,
@@ -109,15 +111,6 @@ export class DopplerStore extends Store {
 
   override async status(): Promise<StoreStatus> {
     if (!(await this.which())) return this.notInstalled();
-    if (this.serviceToken()) {
-      return new StoreStatus(
-        true,
-        false,
-        "this Doppler token is a service token, which is read-only unless it was made with write access " +
-          "(Keystand can't check which)",
-        "Keystand needs `doppler login` or a token with write access (a personal token) in DOPPLER_TOKEN",
-      );
-    }
     try {
       // an invalid DOPPLER_TOKEN answers `{"error":"Invalid Auth token"}` with exit 0 (Doppler 3.77)
       const me = (await this.cli(["me", "--json"], { timeout: 10 })).json();
@@ -146,11 +139,19 @@ export class DopplerStore extends Store {
         return new StoreStatus(true, false, e.message, e.fix || "check stores.doppler.project and .config");
       }
     }
-    const warn = configWarning(this.opt("config")!);
+    // A service token may be read-only, and only a write tells: warn, don't block. If the write after a mint fails, the
+    // key waits in the recovery store as `pending` and `keystand sync` delivers it once the token can write.
+    const warns = [
+      configWarning(this.opt("config")!),
+      this.serviceToken()
+        ? "DOPPLER_TOKEN is a service token, which is read-only unless it was made with write access " +
+          "(Keystand can't check which); if the write fails, run `doppler login` or use a personal token, then `keystand sync`"
+        : null,
+    ].filter(Boolean);
     return new StoreStatus(
       true,
       true,
-      `logged in; ${this.opt("project")}/${this.opt("config")}` + (warn ? ` (${warn})` : ""),
+      `logged in; ${this.opt("project")}/${this.opt("config")}` + (warns.length ? ` (${warns.join("; ")})` : ""),
     );
   }
 
@@ -169,13 +170,56 @@ export class DopplerStore extends Store {
     return super.fixFor(kind);
   }
 
+  private locOf(a: string[], variable: string): string {
+    return `doppler:${a[1]}/${a[3]}/${variable}`;
+  }
+
+  /** The value at `variable` in this project/config, or null when there is none. */
+  private async current(a: string[], variable: string): Promise<Secret | null> {
+    try {
+      const r = await this.cli(["secrets", "get", variable, "--plain", "--raw", ...a]);
+      return new Secret(rstripBytes(r.out, "\n"));
+    } catch (e) {
+      if (e instanceof StoreError && e.kind === "not_found") return null;
+      throw e;
+    }
+  }
+
+  // Names only first (`secrets --only-names`); a value is read only when the ledger holds a copy at that very name, to
+  // compare its hash. Check-then-write leaves a short window (another writer between this and `secrets set`);
+  // store() checks again just before it writes.
+  override async nameTaken(variable: string, owners: Owner[]): Promise<string | null> {
+    const a = this.scopeArgs();
+    const d = (await this.cli(["secrets", "--only-names", "--json", ...a], { timeout: 15 })).json();
+    const names = Array.isArray(d) ? d : d && typeof d === "object" ? Object.keys(d) : [];
+    if (!names.includes(variable)) return null;
+    const mine = owners.filter((o) => o.loc === this.locOf(a, variable));
+    if (mine.length) {
+      const cur = await this.current(a, variable);
+      if (cur === null) return null;
+      const h = await cur.sha256();
+      if (mine.some((o) => o.sha256 === h)) return null;
+    }
+    return `Doppler ${a[1]}/${a[3]} ${variable}`;
+  }
+
   override async store(ctx: KeyCtx, secret: Secret): Promise<Pointer> {
     const a = this.scopeArgs();
+    // never replace someone else's value: only the key itself or a ledger copy at this very name
+    const cur = await this.current(a, ctx.var);
+    if (
+      cur !== null && !(await Store.replaceable(cur, ctx, ctx.owners.filter((o) => o.loc === this.locOf(a, ctx.var))))
+    ) {
+      throw new StoreError(`doppler: ${a[1]}/${a[3]} already has ${ctx.var}, and it isn't a Keystand key; left alone`, {
+        kind: "refused",
+        fix: `use another --var, delete ${ctx.var} in Doppler yourself, or record it with keystand import`,
+      });
+    }
     await this.cli(["secrets", "set", ctx.var, "--silent", "--no-interactive", ...a], {
       stdin: secret,
       secrets: [secret],
     });
-    const p = pointer(this.name, `doppler:${a[1]}/${a[3]}/${ctx.var}`, { project: a[1], config: a[3] });
+    const p = pointer(this.name, this.locOf(a, ctx.var), { project: a[1], config: a[3] });
     // Flow.plan: the folder's link was used, or no link was found; plus a shared or live config's warning
     const notes = [this.opts._note, configWarning(a[3])].filter((n) => typeof n === "string" && n);
     if (notes.length) p._note = notes.join(". ");

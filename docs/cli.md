@@ -15,6 +15,11 @@ keystand get <site> [--new] [--env .env] [--var NAME] [--to env,op:vault=Work] [
                                      # reuse (ledger pointers) -> adopt (Keystand items in read-capable stores) -> mint
                                      # --perm/--scope: only keys recorded with them (src/core/perms.ts); a recipe
                                      # with permsAllowed (godaddy) ticks exactly those boxes on a new key (engine 8)
+                                     # result: read_with[] (how the app reads each store: env_file | runner command |
+                                     # deploy | none = "Keystand cannot make your app read this"); exit 2 before any
+                                     # mint with action store_not_ready (store, reason, nothing_created, safe_to_rerun)
+                                     # or name_taken (a Doppler/Infisical/.env name holds a value Keystand didn't
+                                     # make: left alone; choose another --var, delete it there, or keystand import)
 keystand get <site> --label NAME | --id ID   # pick a key by name (none -> mint with that name) / by id (never mints)
 keystand plan <site|VAR>... [--file list.txt] [--profile EMAIL] [--json]
                                      # before a batch of gets: READY (reuse / sign in with ... and make one),
@@ -53,18 +58,23 @@ keystand tour [deepgram|weather] [--city NAME] [--profile EMAIL] [--json] [--res
                                      # line (audio saved under ~/.keystand/tour, Play button on the setup page);
                                      # WeatherAPI gives the weather where you are. --json / no terminal: the steps
 keystand init [path] [--yes] [--json]  # scan a repo or app folder -> keys needed, vault, run command; writes .keystand.json on y/--yes
-             [--store S] [--wiring runner|env] [--apply-wiring]
+             [--store S] [--wiring runner|env] [--apply-wiring] [--op-vault V]
                                      # also: how secrets are stored/read now, a recommended store with reasons, the
                                      # run-script diff for the vault's runner (applied only with --apply-wiring or a
                                      # TTY yes, and only when the store is ready), and whether every name the code
                                      # reads is provided (docs/onboarding-init.md). No path: the nearest folder with a
-                                     # .keystand.json or app manifest, up to the git root (monorepo apps)
+                                     # .keystand.json or app manifest, up to the git root (monorepo apps).
+                                     # op:// references naming a vault: proposed as stores.op.vault (JSON op_vault:
+                                     # found, proposed, sentence, choices), written only with --op-vault V (or a TTY
+                                     # yes); several vaults: listed, none picked; a pending choice exits 2
 keystand copy <id|label|VAR|--all> --from S --to T [--migrate] [--include-untracked] [--site S] [--yes] [--json]
                                      # copy keys between stores through their adapters (keystand.copy/1); a plan
                                      # (exit 2) unless confirmed; --migrate removes the source only after the target
                                      # is verified and only a copy provably Keystand's; untracked .env keys need a TTY
                                      # yes or --include-untracked --yes and are recorded as imported
 keystand up [--dry-run] [--json] [--new]   # get every site in .keystand.json: reuse pass, one readiness gate, then mints
+                                     # (results carry read_with[]: how the app reads each store; a store that isn't
+                                     # ready -> action store_not_ready with store, reason, nothing_created)
 keystand stores [--json]                # every store: installed / ready / mode, one next action per line
 keystand doctor [--json]               # helper, extension, config, Keychain, stores, pending work
                                      # (+ one warning when a newer CLI is released, with the update command)
