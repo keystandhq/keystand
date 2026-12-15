@@ -313,8 +313,10 @@ export function rowSelectorProblem(sel: unknown): string | null {
 
 export function rowTextProblem(t: unknown): string | null {
   if (!isStr(t) || !(plen(t) > 0 && plen(t) <= 120)) return "a string of 1-120 characters";
-  if (t.split("{label}").length - 1 !== 1 || findAll(ROWTEXT_LAST_RE_G, t).length !== 1) {
-    return 'must contain {label} once and one {lastN} (N 3-8), e.g. "{label}({last3})"';
+  // {label} once, and at most one {lastN}: a site that shows only a key's name (no mask) is found by that name,
+  // which Keystand chose and which exactly one row must show (the revoke refuses on zero or several rows).
+  if (t.split("{label}").length - 1 !== 1 || findAll(ROWTEXT_LAST_RE_G, t).length > 1) {
+    return 'must contain {label} once and at most one {lastN} (N 3-8), e.g. "{label}({last3})" or "{label}"';
   }
   const rest = sub(ROWTEXT_LAST_RE_G, t.replace("{label}", ""));
   if (PLACEHOLDER_RE.test(rest)) return "only {label} and {lastN} are supported";
@@ -324,8 +326,9 @@ export function rowTextProblem(t: unknown): string | null {
 
 export function renderRowText(tpl: unknown, label: string, key: string): string | null {
   if (!(isStr(tpl) && label && key) || rowTextProblem(tpl)) return null;
-  const n = Number((tpl as string).match(/\{last([3-8])\}/)![1]);
-  return (tpl as string).replace("{label}", label).replace(ROWTEXT_LAST_RE_G, key.trim().slice(-n));
+  const m = (tpl as string).match(/\{last([3-8])\}/);
+  const out = (tpl as string).replace("{label}", label);
+  return m ? out.replace(ROWTEXT_LAST_RE_G, key.trim().slice(-Number(m[1]))) : out;
 }
 
 // ---------- lint ----------
