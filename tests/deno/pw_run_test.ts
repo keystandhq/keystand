@@ -297,7 +297,7 @@ Deno.test({
 <script>
 const KEY='sk_live_'+'Zq9XvB3nT7mLpR2sKd8Wc4Yh';
 document.querySelector('button').onclick=()=>{dlg.style.display='block'};
-mk.onclick=()=>{dlg.style.display='none';done.style.display='block'};
+mk.onclick=()=>{dlg.style.display='none';setTimeout(()=>{done.style.display='block'},1200)};
 cp.onclick=()=>{navigator.clipboard.writeText(KEY)};
 </script>`;
     const dir = await Deno.makeTempDir({ prefix: "keystand-pw-" });

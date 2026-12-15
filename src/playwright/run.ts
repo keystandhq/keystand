@@ -390,6 +390,8 @@ export async function runPlan(page: PwPage, plan: PwPlan, o: RunOpts = {}): Prom
             ? page.locator(s.reveal.selector)
             : page.getByText(s.reveal.text ?? "", { exact: false });
           const el = rv.first();
+          // the dialog that holds it appears a moment after the create click: wait for it, don't test once
+          for (let w = 0; w < 24 && !(await el.isVisible().catch(() => false)); w++) await page.waitForTimeout(250);
           if (await el.isVisible().catch(() => false)) {
             await refuseDestructive(el, i);
             await el.click({ timeout: 5000 });
