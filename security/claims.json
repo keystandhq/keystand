@@ -502,6 +502,7 @@
       { "file": "src/learn/learn.ts", "match": "`https://${host}${path}${search}${hash}`", "why": "keysPageFrom: rebuilds a recipe's keys-page URL from an https page URL on the recipe's own domains (no port or credentials; only a short ?a=b and #id kept); a URL with a key-like string, email, UUID or long number is dropped (no request here)" }
     ],
     "reveals": [
+      { "file": "src/cli/browser.ts", "match": "return sec ? new TextDecoder().decode(sec.reveal()) : null;", "why": "pair playwright: the Playwright Extension token typed at a hidden prompt, in memory only, checked for shape and handed to the vault on stdin (never printed, logged, or put in argv, a file or env)" },
       { "file": "src/cli/tour.ts", "match": "return s ? s.revealStr() : null;", "why": "the first-run tour: the key goes only into one request header of the demo call (never printed, logged, or put in a URL, argv or env)" },
       { "file": "src/cli/lifecycle.ts", "match": "return [s.revealStr(), {", "why": "copy/import: value read from a store, in memory, to deliver to another store" },
       { "file": "src/cli/lifecycle.ts", "match": "hint: keyHint(secret.revealStr()", "why": "the masked local hint" },
@@ -541,6 +542,7 @@
     "argvSecretOk": [],
     "logging": [],
     "subprocesses": [
+      { "file": "src/helper/pwvault.ts", "match": "const p = new Deno.Command(cmd, {", "why": "pair playwright / the Playwright runner: security, secret-tool or doppler for the extension token; the token goes in on stdin (hex for the Keychain), never in argv, and comes back in memory", "claim": "subprocess-rules" },
       { "file": "src/cli/dryrun.ts", "match": "new Deno.Command(bin, { args, clearEnv: true", "why": "get --dry-run: Keychain readiness (no secret)", "claim": "subprocess-rules" },
       { "file": "src/helper/recovery.ts", "match": "new Deno.Command(bin, {", "why": "Keychain / secret-tool read for a check (no secret in argv, output in memory)", "claim": "subprocess-rules" },
       { "file": "src/helper/stores/runner.ts", "match": "new Deno.Command(exe, {", "count": 3, "why": "the one store runner (3 sites: the run itself; on Windows taskkill /T /F for a timed-out child, and icacls to make a file private to its owner, both started by absolute path under %SystemRoot%, no secret, no stdin)", "claim": "subprocess-rules" }

@@ -2,6 +2,7 @@
 // check, recipe test (canary, v1 or v2), get --dry-run, and site briefs (brief lint|show, info <site>).
 // The CLI reaches the helper only on 127.0.0.1:8798 with the per-install CLI token (~/.keystand/next/cli.token).
 import * as fs from "../core/fs.ts";
+import { cmdPairPlaywright, pairListPlaywright, revokePlaywright } from "./browser.ts";
 import { join, resolve, stem, withinFor } from "../core/path.ts";
 import { homeDir, isWindows } from "../core/platform.ts";
 import { env, schemaIs } from "../core/compat.ts";
@@ -157,13 +158,19 @@ export async function cmdServe(c: Ctx, flags: Record<string, string | true>): Pr
 export async function cmdPair(c: Ctx, pos: string[], flags: Record<string, string | true>): Promise<number> {
   const sub = pos[0];
   const asJson = !!flags["--json"];
+  if (sub === "playwright") return await cmdPairPlaywright(c, flags);
   if (sub === "list" || sub === undefined) {
     const r = await req(c, "GET", "/pair/list");
     if (!r) return 1;
+    const pw = await pairListPlaywright(c);
+    if (pw.json) r[1] = { ...r[1], playwright: pw.json };
     return report(c, r[0], r[1], asJson, (d) => [
       ...(d.paired.length
         ? d.paired.map((p: Obj) => `paired   ${p.profile}  engine ${p.engine}  extension ${p.version}  since ${p.at}`)
+        : pw.lines.length
+        ? []
         : ["(no paired extension)"]),
+      ...pw.lines,
       ...d.pending.map((p: Obj) =>
         `waiting  ${p.profile}  engine ${p.engine}: confirm with keystand pair <code shown in its popup>`
       ),
@@ -171,7 +178,13 @@ export async function cmdPair(c: Ctx, pos: string[], flags: Record<string, strin
   }
   if (sub === "revoke") {
     const who = pos[1];
-    if (!who) throw new UsageError("pair revoke <profile|--all>");
+    if (!who && !flags["--all"]) throw new UsageError("pair revoke <profile|playwright|--all>");
+    if (who === "playwright") {
+      const n = await revokePlaywright(c);
+      c.out(n ? "removed the Playwright pairing (its token is out of the Keychain)" : "no Playwright pairing");
+      return 0;
+    }
+    if (who === "--all" || flags["--all"]) await revokePlaywright(c);
     const r = await req(
       c,
       "POST",
@@ -182,7 +195,9 @@ export async function cmdPair(c: Ctx, pos: string[], flags: Record<string, strin
     return report(c, r[0], r[1], asJson, (d) => [`removed ${d.removed} pairing(s)`]);
   }
   if (!/^\d{6}$/.test(sub)) {
-    c.err("keystand: pair <6-digit code from the Keystand popup> | pair list | pair revoke <profile>");
+    c.err(
+      "keystand: pair <6-digit code from the Keystand popup> | pair playwright | pair list | pair revoke <profile|playwright>",
+    );
     return 2;
   }
   const r = await req(c, "POST", "/pair/confirm", { code: sub });

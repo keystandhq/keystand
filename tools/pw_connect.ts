@@ -2,6 +2,7 @@
 // Extension. playwright-core is loaded only when a command needs it (npm:playwright-core, or the module named by
 // KEYSTAND_PW_CORE for a local copy), so nothing else in Keystand depends on it.
 import type { PwPage } from "../src/playwright/run.ts";
+import { findPwToken, realPwIO } from "../src/cli/browser.ts";
 
 // the pinned npm version (joined, so the pii check does not read name@version as an email address)
 const CORE = ["npm:playwright-core", "1.66.0"].join("@");
@@ -33,13 +34,13 @@ export async function launchFresh(profileDir: string, o: { headless?: boolean } 
  * The user's own Chrome profile through the Playwright Extension (installed from the Chrome Web Store). Without a token
  * the extension's connect page asks the user to click Connect; with the token (the extension shows it) it connects
  * silently, so the token is a secret: it lets a local program drive the signed-in Chrome. It is read from the argument
- * or KEYSTAND_PW_EXTENSION_TOKEN, never printed or written.
+ * or the vault (PLAYWRIGHT_MCP_EXTENSION_TOKEN in the environment, the Keychain item `keystand pair playwright` made, Doppler), never printed or written.
  */
 export async function connectExtension(
   o: { profileDirectory?: string; token?: string; timeoutMs?: number } = {},
 ): Promise<Session> {
   const core = await loadCore();
-  const token = o.token ?? Deno.env.get("KEYSTAND_PW_EXTENSION_TOKEN") ?? (await keychainToken());
+  const token = o.token ?? (await findPwToken(o.profileDirectory ?? "Default", realPwIO()))?.token; // the vault: environment, Keychain, Doppler
   const headers: Record<string, string> = { "x-playwright-extension-client-name": "keystand" };
   if (token) headers["x-playwright-extension-token"] = token;
   const browser = await core.chromium.connectOverCDP(`extension://chrome/${o.profileDirectory ?? "Default"}`, {
@@ -55,43 +56,4 @@ export async function connectExtension(
       await browser.close().catch(() => {});
     },
   };
-}
-
-const KC_SERVICE = "keystand-pw-extension-token";
-
-/** The extension token from the macOS Keychain (stored by tools/pw_pair.ts); null if none or not on macOS. */
-export async function keychainToken(): Promise<string | null> {
-  try {
-    const out = await new Deno.Command("security", {
-      args: ["find-generic-password", "-s", KC_SERVICE, "-a", Deno.env.get("USER") ?? "keystand", "-w"],
-      stdout: "piped",
-      stderr: "null",
-    }).output();
-    return out.success ? new TextDecoder().decode(out.stdout).trim() || null : null;
-  } catch {
-    return null;
-  }
-}
-
-/** Stores the token without putting it on a command line (security -i reads its commands from stdin). */
-export async function saveKeychainToken(token: string): Promise<boolean> {
-  if (/["'\\\s]/.test(token)) return false;
-  const p = new Deno.Command("security", { args: ["-i"], stdin: "piped", stdout: "null", stderr: "null" }).spawn();
-  const w = p.stdin.getWriter();
-  await w.write(
-    new TextEncoder().encode(
-      `add-generic-password -U -a ${Deno.env.get("USER") ?? "keystand"} -s ${KC_SERVICE} -w ${token}\n`,
-    ),
-  );
-  await w.close();
-  return (await p.status).success;
-}
-
-export async function forgetKeychainToken(): Promise<boolean> {
-  const out = await new Deno.Command("security", {
-    args: ["delete-generic-password", "-s", KC_SERVICE, "-a", Deno.env.get("USER") ?? "keystand"],
-    stdout: "null",
-    stderr: "null",
-  }).output();
-  return out.success;
 }

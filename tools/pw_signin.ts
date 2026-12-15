@@ -16,8 +16,10 @@ export interface SigninFns {
 }
 
 /** The extension's sign-in functions, from its source file. */
-export async function loadSigninFns(extensionDir: string): Promise<SigninFns> {
-  const src = await Deno.readTextFile(`${extensionDir}/signin.js`);
+export async function loadSigninFns(extensionDir: string | URL): Promise<SigninFns> {
+  const src = await Deno.readTextFile(
+    typeof extensionDir === "string" ? `${extensionDir}/signin.js` : new URL("signin.js", extensionDir),
+  );
   return new Function(
     `${src}\nreturn { signInPage, signInWhere, signInProvider, signInPasskeyPage, signInGmailRows };`,
   )() as SigninFns;

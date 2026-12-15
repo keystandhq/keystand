@@ -4,7 +4,7 @@
 import { type RevokeResult, runRevoke } from "../src/playwright/revoke.ts";
 import { connectExtension, launchFresh } from "./pw_connect.ts";
 
-const ROOT = new URL("../", import.meta.url).pathname;
+const ROOT = new URL("../", import.meta.url);
 const a = Deno.args;
 const flag = (n: string) => {
   const i = a.indexOf(n);
@@ -16,7 +16,7 @@ if (!site || !label) {
   console.error("usage: pw_revoke.ts <site> --label L [--fresh|--extension] [--yes]");
   Deno.exit(2);
 }
-const recipe = JSON.parse(await Deno.readTextFile(`${ROOT}recipes/${site}.json`));
+const recipe = JSON.parse(await Deno.readTextFile(new URL(`recipes/${site}.json`, ROOT)));
 const rt: string | undefined = recipe.revoke?.rowText;
 if (!recipe.revoke || !recipe.keysPage) {
   console.error(`${site}: the recipe has no revoke`);

@@ -5,7 +5,7 @@ import { planRecipe } from "../../src/playwright/plan.ts";
 import { runPlan } from "../../src/playwright/run.ts";
 import { launchFresh } from "../../tools/pw_connect.ts";
 
-const HAVE = !!Deno.env.get("KEYSTAND_PW_CORE");
+const HAVE = !!(Deno.env.get("KEYSTAND_PW_CORE") || Deno.env.get("KEYSTAND_PW_LIVE"));
 
 const HTML = `<!doctype html><title>Keys</title><body><h1>API Keys</h1>
 <button id=open>Create API Key</button>
@@ -41,11 +41,11 @@ Deno.test({
       assertEquals(canary.log.map((l) => l.op), ["click", "fill", "click", "click", "mint"]);
       assertEquals(await s.page.evaluate(() => document.getElementById("out")!.innerHTML), ""); // nothing was created
 
-      const denied = await runPlan(s.page, plan, { mode: "mint", approveMint: async () => false });
+      const denied = await runPlan(s.page, plan, { mode: "mint", approveMint: () => Promise.resolve(false) });
       assertEquals(denied.status, "error");
       assert(/not approved/.test(denied.error!));
 
-      const made = await runPlan(s.page, plan, { mode: "mint", approveMint: async () => true });
+      const made = await runPlan(s.page, plan, { mode: "mint", approveMint: () => Promise.resolve(true) });
       assertEquals(made.status, "minted");
       assertEquals(made.keyLength, 36);
       assert(!JSON.stringify(made).includes("A1b2C3d4E5f6G7h8"), "the key must not appear in the result");

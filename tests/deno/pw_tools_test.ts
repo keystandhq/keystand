@@ -5,7 +5,7 @@ import { codeFromRows } from "../../tools/pw_gmail.ts";
 import { getKey } from "../../tools/pw_get.ts";
 import { launchFresh } from "../../tools/pw_connect.ts";
 
-const HAVE = !!Deno.env.get("KEYSTAND_PW_CORE");
+const HAVE = !!(Deno.env.get("KEYSTAND_PW_CORE") || Deno.env.get("KEYSTAND_PW_LIVE"));
 const fake = (status: number) =>
   ((_u: unknown, _i: unknown) => Promise.resolve(new Response(null, { status }))) as unknown as typeof fetch;
 

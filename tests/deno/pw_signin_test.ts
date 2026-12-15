@@ -5,7 +5,7 @@ import { ROOT } from "./_helpers.ts";
 import { launchFresh } from "../../tools/pw_connect.ts";
 import { loadSigninFns, signInSSO } from "../../tools/pw_signin.ts";
 
-const HAVE = !!Deno.env.get("KEYSTAND_PW_CORE");
+const HAVE = !!(Deno.env.get("KEYSTAND_PW_CORE") || Deno.env.get("KEYSTAND_PW_LIVE"));
 const plan = {
   domains: ["demo.test"],
   startUrl: "https://demo.test/keys",

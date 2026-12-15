@@ -9,7 +9,7 @@ import { loadSigninFns, signInSSO } from "./pw_signin.ts";
 import { checkKey, type CheckVerdict } from "./pw_check.ts";
 import { emailCodeReader } from "./pw_gmail.ts";
 
-const ROOT = new URL("../", import.meta.url).pathname;
+const ROOT = new URL("../", import.meta.url); // a URL, so it is right on Windows too
 
 export interface GetOpts {
   site: string;
@@ -53,14 +53,14 @@ export async function deliverViaKeystand(
 }
 
 export async function getKey(o: GetOpts): Promise<GetResult> {
-  const recipe = JSON.parse(await Deno.readTextFile(`${ROOT}recipes/v2/${o.site}.json`));
+  const recipe = JSON.parse(await Deno.readTextFile(new URL(`recipes/v2/${o.site}.json`, ROOT)));
   const plan = planRecipe(recipe);
   const label = o.label ?? `ks-test-${o.site}`;
   const own = !o.session;
   const dir = o.mode === "fresh" && own ? await Deno.makeTempDir({ prefix: "keystand-pw-" }) : null;
   const s = o.session ?? (o.mode === "fresh" ? await launchFresh(dir!) : await connectExtension());
   try {
-    const fns = await loadSigninFns(`${ROOT}extension`);
+    const fns = await loadSigninFns(new URL("extension/", ROOT));
     const emailCode = plan.steps.some((x) => x.op === "gmailCode") && o.profileEmail
       ? emailCodeReader(
         // deno-lint-ignore no-explicit-any

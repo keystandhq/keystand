@@ -20,7 +20,7 @@ import { lintV2 } from "../core/recipe/lint_v2.ts";
 import { roundTrips, v1ToV2 } from "../core/recipe/convert.ts";
 import { planRecipe, toScript } from "../playwright/plan.ts";
 import { importChrome } from "../core/recipe/chrome.ts";
-import { isV2 } from "../core/recipe/types.ts";
+import { isV2, type RecipeV2 } from "../core/recipe/types.ts";
 import { ENGINE, listRecipes, type Places, resolveRecipe } from "../core/resolve.ts";
 import { feedEnabled } from "../core/feed.ts";
 import * as ledger from "../core/ledger.ts";
@@ -370,7 +370,7 @@ async function cmdPlaywright(a: Args, w: World): Promise<number> {
     return 1;
   }
   const v2 = isV2(r) ? r : v1ToV2(r);
-  const plan = planRecipe(v2);
+  const plan = planRecipe(v2 as unknown as RecipeV2);
   if (a.flags["--json"]) out(JSON.stringify(plan, null, 2));
   else {
     out(toScript(plan).trimEnd());
@@ -504,7 +504,7 @@ const HELP = `keystand ${VERSION} (engine ${ENGINE})
 ${START_HERE.join("\n")}
 usage:
   keystand serve                      the helper on 127.0.0.1:8798
-  keystand pair <code> | pair list | pair revoke <profile|--all>
+  keystand pair <code> | pair playwright [--profile Default] [--stdin] [--use] | pair list | pair revoke <profile|playwright|--all>
   keystand session start <site> [--label L] [--domains a.com,b.com] [--profile EMAIL] | session [status] | session end   [--session NAME]
   keystand open <url> | snapshot | look | click <ref> [--mint] | fill <ref> <value> | rows | info   (in a session)
   keystand signin [--route sso|email|autofill|auto] [--email-from S]   sign in on the session tab (policy-gated; keystand settings)

@@ -1222,12 +1222,27 @@ export const REF: Record<string, Ref> = {
     group: "doctor",
     summary:
       "Pair the Chrome extension with this helper: the popup shows a 6-digit code and you confirm it here. Once per Chrome profile.",
-    subs: [["pair <code>", "Confirm the code the popup shows."], ["pair list", "Paired and waiting extensions."], [
-      "pair revoke <profile|--all>",
-      "Remove a pairing.",
-    ]],
-    flags: [["<code>", "The 6-digit code."], ["--all", "With `revoke`: every pairing."], J],
-    examples: [["keystand pair 123456"], ["keystand pair list"]],
+    subs: [
+      ["pair <code>", "Confirm the code the popup shows."],
+      [
+        "pair playwright",
+        "Pair the Playwright Extension instead: use its token from the vault (environment, Keychain, Doppler) or ask for it with nothing shown, and keep it in the Keychain.",
+      ],
+      ["pair list", "Paired and waiting extensions."],
+      ["pair revoke <profile|playwright|--all>", "Remove a pairing."],
+    ],
+    flags: [
+      ["<code>", "The 6-digit code."],
+      ["--profile P", "With `playwright`: the Chrome profile folder (Default, Profile 1...)."],
+      ["--stdin", "With `playwright`: read the token from a pipe."],
+      [
+        "--use",
+        "With `playwright`: make Playwright the default browser (otherwise both, the Keystand extension first).",
+      ],
+      ["--all", "With `revoke`: every pairing."],
+      J,
+    ],
+    examples: [["keystand pair 123456"], ["keystand pair playwright"], ["keystand pair list"]],
     related: ["serve", "profiles", "doctor"],
   },
   doctor: {

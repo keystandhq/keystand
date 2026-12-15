@@ -359,7 +359,7 @@ export function cmdGmail(c: Ctx): number {
 
 // ---------- cloudflare setup ----------
 /** A line from the terminal without echo (stdin when it isn't one). Never printed, never logged. */
-async function readHidden(promptText: string): Promise<Secret | null> {
+export async function readHidden(promptText: string): Promise<Secret | null> {
   const buf: number[] = [];
   const one = new Uint8Array(1);
   const tty = Deno.stdin.isTerminal();

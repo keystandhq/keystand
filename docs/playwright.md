@@ -38,10 +38,8 @@ of its own, but each step is one Playwright call, so the mapping is direct:
 - `tools/` (not in the compiled CLI: they load playwright-core and the extension's own sign-in routine):
   - `pw_connect.ts`: `launchFresh(dir)` (a signed-out Chrome profile) and `connectExtension()` (the Playwright
     Extension, `extension://chrome/<profile>`, playwright-core 1.66 or later). The token that skips the extension's
-    connect click comes from `KEYSTAND_PW_EXTENSION_TOKEN` or the Keychain; it lets a local program drive the signed-in
-    Chrome, so it is a secret.
-  - `pw_pair.ts`: asks for that token at a prompt that shows nothing and stores it in the Keychain (`--status`,
-    `--forget`). Run it yourself, never through an agent.
+    connect click comes from the vault (`PLAYWRIGHT_MCP_EXTENSION_TOKEN` in the environment, the Keychain, Doppler) and
+    is paired with `keystand pair playwright`; it lets a local program drive the signed-in Chrome, so it is a secret.
   - `pw_signin.ts`: Google, GitHub or Microsoft sign-in with the extension's own `signInPage` (extension/signin.js)
     doing the looking and deciding: the profile's own account, basic-identity consent only, stops on a passkey, CAPTCHA,
     password or off-domain page.
@@ -55,7 +53,8 @@ of its own, but each step is one Playwright call, so the mapping is direct:
 ## Tested
 
 `tests/deno/pw_plan_test.ts` (all recipes map), `pw_run_test.ts`, `pw_signin_test.ts`, `pw_tools_test.ts`: stand-in
-pages through real Chrome (set `KEYSTAND_PW_CORE` set to a playwright-core 1.66 module; otherwise the live ones are skipped).
+pages through real Chrome (set `KEYSTAND_PW_LIVE=1` (or `KEYSTAND_PW_CORE` naming a playwright-core 1.66 module);
+otherwise the live ones are skipped).
 
 ## Not done yet
 
