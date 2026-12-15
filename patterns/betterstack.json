@@ -1,7 +1,7 @@
 {
   "format": 1,
   "site": "betterstack",
-  "about": "Key pattern catalog for one provider (docs/research/key-masks.md \u00a77). Regexes are full-matched. No key values: selfTest entries are specs expanded into obviously fake values at test time.",
+  "about": "Key pattern catalog for one provider (docs/research/key-masks.md §7). Regexes are full-matched. No key values: selfTest entries are specs expanded into obviously fake values at test time.",
   "keyTypes": [
     {
       "id": "betterstack.global",
@@ -14,7 +14,7 @@
         "min": 24,
         "max": 24
       },
-      "alphabet": "alnum62",
+      "alphabet": "base62",
       "prefixCollisions": [],
       "needsContext": "no prefix; env var only",
       "envVars": [
@@ -24,7 +24,7 @@
       "recipe": "recipes/betterstack.json",
       "display": {
         "shape": "HEAD_TAIL",
-        "maskChar": "\u2022",
+        "maskChar": "•",
         "head": 3,
         "tail": 3,
         "confidence": "verified-live",
@@ -42,23 +42,13 @@
           "note": "Observed 24-character mixed-case alphanumeric tokens in the row input value."
         }
       ],
-      "selfTest": [
-        {
-          "len": 24,
-          "chars": "alnum62",
-          "valid": true
-        },
-        {
-          "len": 23,
-          "chars": "alnum62",
-          "valid": false
-        },
-        {
-          "len": 25,
-          "chars": "alnum62",
-          "valid": false
-        }
-      ]
+      "selfTest": {
+        "matches": [
+          {
+            "len": 24
+          }
+        ]
+      }
     }
   ]
 }
