@@ -159,6 +159,25 @@ test("a step that finds nothing on a signed-out page is needs-login, not a chang
   assert.match(e.message, /re-learn it/);
 });
 
+// Cohere and Tavily send a NEW account to sign-up questions after the start page (Windows run, 2026-12-15): a step
+// that can't run there is the human's questions, said plainly, never "re-learn it".
+test("a step that fails on the site's sign-up questions page says to answer them", async () => {
+  const recipe = { site: "cohere", domains: ["cohere.com"] };
+  const where = { step: 0, action: "click" };
+  const fail = (bg, i) => vm.runInContext("stepFailed", bg.ctx)(7, recipe, i, 2, 'click "New Trial Key"', { ...where, step: i });
+  for (const u of ["https://dashboard.cohere.com/welcome/about-you", "https://dashboard.cohere.com/onboarding/intent"]) {
+    const e = await fail(load({ tabUrl: u, script: { signInSignals: false } }), 0);
+    assert.strictEqual(e.kind, "needs-login", u);
+    assert.match(e.message, /^cohere is asking sign-up questions in the open Chrome tab/);
+    assert.doesNotMatch(e.message, /re-learn/);
+  }
+  // another site's welcome page proves nothing; nor does one after the create click
+  let e = await fail(load({ tabUrl: "https://other.example/welcome", script: { signInSignals: false } }), 0);
+  assert.strictEqual(e.kind, "step-failed");
+  e = await fail(load({ tabUrl: "https://dashboard.cohere.com/welcome/about-you", script: { signInSignals: false } }), 3);
+  assert.strictEqual(e.kind, "step-failed");
+});
+
 test("no screenshot command from keystand; the debug screenshot masks keys and is refused after a mint click", async () => {
   const b = load();
   await assert.rejects(run(b, { cmd: "screenshot", args: {} }), /Unknown command screenshot/);

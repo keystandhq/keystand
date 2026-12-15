@@ -1193,11 +1193,26 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
   }
 }
 
+// A signed-out SPA redirects to its login page some seconds after load (Exa's dashboard to auth.exa.ai took longer than
+// the 1.2 s wait, so step 0 ran on the dashboard; 2026-12-15): wait, at most `max` ms, until the address has stayed the
+// same for 1.5 s.
+async function settleUrl(tabId, max = 5000) {
+  const t0 = Date.now();
+  let last = await chrome.tabs.get(tabId).then((t) => t.url).catch(() => "");
+  let since = Date.now();
+  while (Date.now() - t0 < max && Date.now() - since < 1500) {
+    await sleep(300);
+    const u = await chrome.tabs.get(tabId).then((t) => t.url).catch(() => last);
+    if (u !== last) { last = u; since = Date.now(); await waitLoaded(tabId).catch(() => {}); }
+  }
+}
+
 // Before the run's first step (nothing made yet): while the start page is a sign-in page, sign in (or wait for the
 // human) and open the start page again. A second pass covers a site whose sign-in lands on another sign-in (a console
 // subdomain asking again) or on an onboarding page the start page still redirects to; before, the steps then ran on
 // that page and failed. At most two passes; after that the steps run (and stop) as before.
 async function signInBeforeSteps(tabId, recipe, opts, tr) {
+  await settleUrl(tabId);
   for (let pass = 0; pass < 2 && await isLoginPage(tabId, recipe); pass++) {
     tracePage(tr, "login");
     await signInOrWait(tabId, recipe, opts);
@@ -2324,6 +2339,17 @@ function rowPinKind(rows, all, key) {
 // changed site (no "re-learn it", no heal): kind needs-login, without the step, so the helper never reads it as a run
 // that got past the create click. Anything else is step-failed, as before.
 async function stepFailed(tabId, recipe, i, mintAt, what, where) {
+  // A new account sent to the site's sign-up questions (Cohere /welcome/about-you, Tavily /onboarding/intent) after
+  // the start page: the step isn't there because the questions come first. Their questions (role, use case) are the
+  // human's; say so instead of "re-learn it" (found on Windows with fresh accounts, 2026-12-15).
+  if (mintAt < 0 || i <= mintAt) {
+    const url = await chrome.tabs.get(tabId).then((t) => t.url || "").catch(() => "");
+    let path = "";
+    try { path = new URL(url).pathname.toLowerCase(); } catch (_) {}
+    if (onDomain(url, recipeDomains(recipe)) && /(^|\/)(welcome|onboarding|getting-started|about-you|profile-setup|survey|registration)(\/|$)/.test(path)) {
+      return new RunError("needs-login", `${recipe.site} is asking sign-up questions in the open Chrome tab (a new account): answer them, then run the same command again`, { action: where.action });
+    }
+  }
   if ((mintAt < 0 || i <= mintAt) && await inPage(tabId, signInSignals).catch(() => false)) {
     return new RunError("needs-login", `Not signed in to ${recipe.site}: its page shows sign-in buttons where step ${i} (${what}) should be, or Keystand didn't recognise its sign-in page. Sign in to ${recipe.site} in the open Chrome tab, then run the same command again`, { action: where.action });
   }
