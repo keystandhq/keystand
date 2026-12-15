@@ -75,6 +75,9 @@ export async function profilesReport(c: Ctx, live: Obj[] | null): Promise<Obj> {
       lastPoll: x.lastPoll ?? null,
       engine: x.engine ?? null,
       doing: d ? { cmd: d.cmd ?? null, site: d.site ?? null } : null,
+      // the helper's view (idle | busy | stuck, from the poll and the pulse): only when it reports one, so the JSON a
+      // helper that is down or older gives is unchanged
+      ...(x.state ? { state: x.state, busyFor: x.busyFor ?? null, pulseAge: x.pulseAge ?? null } : {}),
       firstSeen: k.firstSeen ?? null,
       lastSeen: k.lastSeen ?? null,
     });
@@ -109,12 +112,6 @@ function printSiteTable(c: Ctx, rows: Obj[], drop: "site" | "profile" | null = n
   }
 }
 
-function profileState(x: Obj): string {
-  const d = x.doing;
-  if (!x.connected) return "not connected";
-  return d ? "busy: " + `${d.cmd} ${d.site || ""}`.trim() : `idle (polled ${x.lastPoll}s ago)`;
-}
-
 /** One line per profile: what it is, whether it is here, how many sites it is signed in to, and which are pinned to it. */
 function printProfiles(c: Ctx, profs: Obj[], rows: Obj[]) {
   const names = profs.map((x) => String(x.profile));
@@ -124,13 +121,30 @@ function printProfiles(c: Ctx, profs: Obj[], rows: Obj[]) {
     const signed = mine.filter((r) => r.state === "signed-in").length;
     const pinned = mine.filter((r) => r.source === "manual").map((r) => String(r.site));
     c.out(
-      `${String(x.profile).padEnd(width)}  ${profileState(x).padEnd(20)}  ${String(signed).padStart(3)} site${
+      `${String(x.profile).padEnd(width)}  ${profileStateText(x).padEnd(20)}  ${String(signed).padStart(3)} site${
         signed === 1 ? " " : "s"
       } signed in` +
         (pinned.length ? `  pinned: ${pinned.join(", ")}` : "") +
+        (x.state === "stuck" ? "  keystand unstick" : "") +
         (x.engine && x.engine < ENGINE ? `  old extension (engine ${x.engine}): keystand reload` : ""),
     );
   }
+}
+
+const ageText = (
+  secs: number | null,
+) => (secs == null ? "?" : secs < 120 ? `${secs} s` : `${Math.round(secs / 60)} min`);
+
+/** The state column of `keystand profiles` for one profile's entry (idle, busy with how long, STUCK, not connected). */
+export function profileStateText(x: Obj): string {
+  const d = x.doing;
+  const job = d ? `${d.cmd} ${d.site || ""}`.trim() : "";
+  if (!x.connected) return "not connected";
+  if (x.state === "stuck") {
+    return `STUCK: ${job} (${ageText(x.busyFor)})`;
+  }
+  if (x.state === "busy" || d) return `busy: ${job}${x.busyFor != null ? ` (${ageText(x.busyFor)})` : ""}`;
+  return `idle (polled ${x.lastPoll}s ago)`;
 }
 
 export async function cmdProfiles(c: Ctx, pos: string[], f: Flags): Promise<number> {

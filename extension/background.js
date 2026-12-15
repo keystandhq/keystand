@@ -237,7 +237,7 @@ async function asRun(site, fn) {
     if (kind !== "stopped") look.error = { kind, site: site ? String(site).slice(0, 64) : null, at: Date.now(), ...(kind === "native-prompt" ? { prompt: errorInfo(e).prompt } : {}) };
     throw e;
   } finally {
-    look.runs--;
+    look.runs = Math.max(0, look.runs - 1); // an abandoned run's late finally must not go below zero
     if (!look.runs) look.stop = false;
     paint();
     if (!look.runs && look.wantReload) setTimeout(maybeReload, 1000); // after a popup run's answer reached the popup
@@ -1208,7 +1208,7 @@ function bindKeyRe(tabId, re) {
 async function inPage(tabId, func, arg) {
   refuseIfStuck(tabId); // a run a native prompt stopped never acts in its tab again
   if (func === listKeyRows && tabKeyRe.has(tabId)) arg = { ...(arg || {}), keyRe: tabKeyRe.get(tabId) };
-  const [res] = await chrome.scripting.executeScript({ target: { tabId }, world: "MAIN", func, args: [arg ?? null] });
+  const [res] = await withDeadline(chrome.scripting.executeScript({ target: { tabId }, world: "MAIN", func, args: [arg ?? null] }), INPAGE_MS, "the page");
   if (res && res.error) throw new Error(String(res.error.message || res.error));
   return res && res.result;
 }
@@ -1223,16 +1223,16 @@ async function trustedClick(tabId, at) {
   refuseIfStuck(tabId);
   try {
     if (!dbgAttached.has(tabId)) {
-      await chrome.debugger.attach({ tabId }, "1.3");
+      await withDeadline(chrome.debugger.attach({ tabId }, "1.3"), DEBUGGER_MS, "the browser debugger");
       dbgAttached.add(tabId);
     }
     // Enable Page domain so javascriptDialogOpening events are delivered to our onEvent listener
     await chrome.debugger.sendCommand({ tabId }, "Page.enable", {}).catch(() => {});
-    await chrome.debugger.sendCommand({ tabId }, "Input.dispatchMouseEvent", { type: "mouseMoved", x: at.x, y: at.y, buttons: 0, pointerType: "mouse" });
+    await dbgSend(tabId, "Input.dispatchMouseEvent", { type: "mouseMoved", x: at.x, y: at.y, buttons: 0, pointerType: "mouse" });
     await sleep(60);
-    await chrome.debugger.sendCommand({ tabId }, "Input.dispatchMouseEvent", { type: "mousePressed", x: at.x, y: at.y, button: "left", buttons: 1, clickCount: 1, pointerType: "mouse" });
+    await dbgSend(tabId, "Input.dispatchMouseEvent", { type: "mousePressed", x: at.x, y: at.y, button: "left", buttons: 1, clickCount: 1, pointerType: "mouse" });
     await sleep(60);
-    await chrome.debugger.sendCommand({ tabId }, "Input.dispatchMouseEvent", { type: "mouseReleased", x: at.x, y: at.y, button: "left", buttons: 0, clickCount: 1, pointerType: "mouse" });
+    await dbgSend(tabId, "Input.dispatchMouseEvent", { type: "mouseReleased", x: at.x, y: at.y, button: "left", buttons: 0, clickCount: 1, pointerType: "mouse" });
   } catch (e) {
     if (!guards.has(tabId)) dbgAttached.delete(tabId); // a guard keeps its own attachment
   }
@@ -2321,6 +2321,7 @@ const WATCHED_GRACE_MS = 60 * 60e3;
 const workAtKey = (sid) => `workAt:${sid || ""}`;
 const touchWork = (sid) => chrome.storage.local.set({ [workAtKey(sid)]: Date.now() }).catch(() => {});
 async function trackJobTab(tabId) { // a get/mint run's tab: if the run fails the tab stays, until the reaper takes it
+  claimTab(tabId);
   try {
     const l = (await get("tabLedger")) || {};
     l[String(tabId)] = { at: Date.now() };
@@ -2471,13 +2472,15 @@ async function handleJob(job, opt = {}) {
       await needConsent();
       await hookSites(domainOrigins(recipeDomains({ domains: a.domains, startUrl: a.url })));
       if (revokeBusy) throw new RunError("revoke-busy", "Another revoke is running in this browser; this one was not started", where);
-      revokeBusy = true;
+      const revokeToken = {}; // the flag is owned: an abandoned revoke's late finally must not free a newer revoke's flag
+      revokeBusy = revokeToken;
       let t = null, g = null;
       let confirmUncertain = null;
       try {
         // Its own tab: never a drive session's work tab (another agent could navigate it mid-revoke).
         t = await chrome.tabs.create({ url: a.url, active: true });
         jobTabs.add(t.id);
+        await trackJobTab(t.id); // ledger + this job's tab list: a failed or abandoned revoke's tab is reaped like any run's
         bindKeyRe(t.id, a.keyRegex);
         // Native prompts (docs/native-prompts.md): a native confirm is accepted only when it names a.nativeConfirm;
         // anything else is Cancelled and stops the revoke (never retried).
@@ -2633,7 +2636,7 @@ async function handleJob(job, opt = {}) {
         return { data: { revoked: !!gone, by: r.by, display: r.display, rowText: r.rowText, confirmLost: !!confirmUncertain } };
         })());
       } finally {
-        revokeBusy = false;
+        if (revokeBusy === revokeToken) revokeBusy = false;
         if (g) await g.release();
         if (t) {
           nativeDialogTabs.delete(t.id);
@@ -2731,6 +2734,91 @@ async function nextUp() {
 // The jobs that are a key run on a site (toolbar "working", the popup's Stop); drive commands are too quick to show.
 const RUN_CMDS = new Set(["get", "revoke", "canary", "learn-mint", "webmcp-mint"]);
 const asJob = (job, fn) => (RUN_CMDS.has(job.cmd) ? asRun(job.site || (job.args && job.args.site), fn) : fn());
+
+// ---------- Job supervision (docs/job-supervision.md) ----------
+// The poll loop runs ONE job at a time, inside the loop. A job that never ends (a page call Chrome never answers, e.g.
+// an executeScript whose page navigated mid-call) would silence the whole extension: no polling, no reload, and the
+// helper showing "busy" forever (2026-12-15: a MapTiler revoke held it for 35 minutes). So every job runs under a
+// supervisor: whichever ends first, the job or an abort. An abort comes from
+//   1. the helper, over the keepalive socket, the moment its caller stops waiting or it sees the job is stuck, and
+//   2. this backstop deadline: the helper's own wait for the job plus a grace (a helper too old to send its wait gets
+//      a generous fixed backstop per command).
+// An aborted run is abandoned the way a native-prompt run is: its tabs go into stuckTabs (nothing more runs there),
+// the debugger is detached and the run counters reset. Its tabs stay open (they are the human's evidence; the tab
+// hygiene rules reap them), and the loop goes straight back to polling.
+const JOB_GRACE_MS = 60e3;
+const JOB_BACKSTOP_MS = { get: 12 * 60e3, revoke: 6 * 60e3, signin: 8 * 60e3, "learn-mint": 6 * 60e3, "webmcp-mint": 6 * 60e3 };
+const JOB_BACKSTOP_DEFAULT_MS = 4 * 60e3;
+let currentJob = null; // the job being run: { id, cmd, site, at, tabs, aborted, abort(kind, why) }
+let lastLoopAt = Date.now(); // the poll loop's last turn: part of the pulse, proof the loop itself is alive
+const claimTab = (tabId) => { if (currentJob) currentJob.tabs.add(tabId); }; // a tab this job opened
+
+function abandonJob(ctl) {
+  for (const id of ctl.tabs) { stuckTabs.add(id); jobTabs.delete(id); }
+  for (const id of [...dbgAttached]) {
+    dbgAttached.delete(id);
+    try { chrome.debugger.detach({ tabId: id }).catch(() => {}); } catch (_) { /* gone with its tab */ }
+  }
+  revokeBusy = false;
+  look.runs = 0; look.stop = false; runState.active = 0; runState.pastMint = 0;
+  paint();
+}
+function superviseJob(job, work) {
+  const base = Number(job.deadlineMs) > 0 ? Number(job.deadlineMs) : (JOB_BACKSTOP_MS[job.cmd] || JOB_BACKSTOP_DEFAULT_MS);
+  const budget = base + JOB_GRACE_MS;
+  const ctl = { id: String(job.id), cmd: String(job.cmd), site: (job.site || (job.args && job.args.site) || null), at: Date.now(), tabs: new Set(), aborted: null };
+  let timer;
+  const failed = new Promise((_, reject) => {
+    ctl.abort = (kind, why) => {
+      if (ctl.aborted) return false;
+      ctl.aborted = { kind, why };
+      abandonJob(ctl);
+      reject(new RunError(kind, why, { action: ctl.cmd }));
+      return true;
+    };
+    timer = setTimeout(() => ctl.abort("job-timeout",
+      `${ctl.cmd} gave up after ${Math.round(budget / 1000)} s without finishing; if it already acted on the site, check there`), budget);
+  });
+  currentJob = ctl;
+  pulseNow();
+  const run = work();
+  run.catch(() => {}); // a late answer from an abandoned job is dropped, never an unhandled rejection
+  return Promise.race([run, failed]).finally(() => {
+    clearTimeout(timer);
+    if (currentJob === ctl) currentJob = null;
+    lastLoopAt = Date.now();
+    pulseNow();
+  });
+}
+function abortCurrentJob(id, kind, why) { // id null = whatever is running
+  if (!currentJob || (id && currentJob.id !== id)) return false;
+  return currentJob.abort(kind, why);
+}
+
+// The pulse (docs/job-supervision.md): what the keepalive socket reports, so the helper knows the truth instead of
+// guessing from silence: the job being run (id, command, site, start) or null, and how long since the loop last turned.
+const pulseState = () => ({ t: "ka", j: currentJob ? { id: currentJob.id, c: currentJob.cmd.slice(0, 24), s: String(currentJob.site || "").slice(0, 40), at: currentJob.at } : null, lp: Math.max(0, Date.now() - lastLoopAt) });
+function pulseNow() { try { if (kaSocket && kaSocket.readyState === 1) kaSocket.send(JSON.stringify(pulseState())); } catch (_) { /* best effort */ } }
+// What the helper may say on the socket besides its pings: abort one job, reload the extension. Neither carries work or
+// secrets, and both only take capability away. They run in the service worker's own event loop, so they land even when
+// the job loop is stuck. Every helper message is answered with the pulse.
+function onKeepaliveMessage(ev) {
+  let m = null;
+  try { m = JSON.parse(String(ev.data)); } catch (_) { /* a ping is JSON too; anything else is ignored */ }
+  if (m && m.t === "abort") abortCurrentJob(typeof m.job === "string" ? m.job : null, "job-aborted", String(m.why || "the helper cancelled it").slice(0, 160));
+  else if (m && m.t === "reload") setTimeout(() => chrome.runtime.reload(), 300);
+  pulseNow();
+}
+// A call to Chrome that can hang (a page script, the debugger) gets a deadline, so a hang is an ordinary error INSIDE the
+// job (its finally blocks run) instead of a wait forever. Generous: these calls normally answer in well under a second.
+const INPAGE_MS = 90e3, DEBUGGER_MS = 30e3;
+const NEXT_POLL_FETCH_MS = 60e3, NEXT_ANSWER_FETCH_MS = 15e3; // the helper's long-poll waits pollSeconds (25 by default)
+function withDeadline(p, ms, what) {
+  let t;
+  return Promise.race([p, new Promise((_, rej) => { t = setTimeout(() => rej(new RunError("page-timeout", `${what} did not answer within ${Math.round(ms / 1000)} s`)), ms); })])
+    .finally(() => clearTimeout(t));
+}
+const dbgSend = (tabId, method, params) => withDeadline(chrome.debugger.sendCommand({ tabId }, method, params), DEBUGGER_MS, "the browser debugger");
 
 const doneJobs = new Set();
 const reloadedTabs = new Set(); // job ids this SW has started (per SW lifetime): the helper's 5s requeue monitor can
@@ -3907,20 +3995,20 @@ if (chrome.runtime.onUpdateAvailable) {
 // Keepalive socket to the helper (GET /ws, 127.0.0.1 only). Chrome 116+ does not stop a service worker that has sent
 // or received a WebSocket message in the last 30 s; without it the worker is stopped after 30 s idle and the helper
 // sees no extension until the next alarm. The socket carries NO jobs, results or keys: its first message is our
-// pairing token, after that only the helper's pings and our "ka" replies. Jobs stay on /next, /ack and /result.
+// pairing token, after that our pulse (what the job loop is doing, see pulseState) and the helper's pings and two
+// control messages (abort a job, reload), see onKeepaliveMessage. Jobs stay on /next, /ack and /result.
 let kaSocket = null, kaTimer = null;
 function ensureKeepalive(token) {
   if (kaSocket && kaSocket.readyState <= 1) return; // connecting or open
   try {
     const ws = new WebSocket(`${NEXT.replace(/^http/, "ws")}/ws`);
     kaSocket = ws;
-    const ping = () => { try { if (ws.readyState === 1) ws.send('{"t":"ka"}'); } catch (_) {} };
     ws.onopen = () => {
       try { ws.send(JSON.stringify({ t: "hello", token })); } catch (_) {}
       clearInterval(kaTimer);
-      kaTimer = setInterval(ping, 20000);
+      kaTimer = setInterval(pulseNow, 20000);
     };
-    ws.onmessage = ping; // the helper's ping (or "ready"): receiving also resets Chrome's idle timer
+    ws.onmessage = onKeepaliveMessage; // the helper's ping, "ready" or a control message: receiving also resets Chrome's idle timer
     const gone = () => { if (kaSocket === ws) { kaSocket = null; clearInterval(kaTimer); } };
     ws.onclose = gone;
     ws.onerror = gone;
@@ -3933,6 +4021,7 @@ async function pollNextLoop() {
   pollingNext = true;
   try {
     for (;;) {
+      lastLoopAt = Date.now();
       if (!(await consented())) { await consentBadge(); break; } // no pairing and no jobs before the person agreed
       const token = await get("nextToken");
       if (!token) {
@@ -3948,7 +4037,7 @@ async function pollNextLoop() {
       let job;
       try {
         const me = await profileEmail();
-        const r = await fetch(`${NEXT}/next`, { headers: { ...auth, "X-Keystand-Profile": me || "unknown", "X-Keyrack-Profile": me || "unknown", "X-Keystand-Engine": String(ENGINE), "X-Keyrack-Engine": String(ENGINE), "X-Keystand-Version": extVersion(), "X-Keyrack-Version": extVersion() } });
+        const r = await fetch(`${NEXT}/next`, { headers: { ...auth, "X-Keystand-Profile": me || "unknown", "X-Keyrack-Profile": me || "unknown", "X-Keystand-Engine": String(ENGINE), "X-Keyrack-Engine": String(ENGINE), "X-Keystand-Version": extVersion(), "X-Keyrack-Version": extVersion() }, signal: AbortSignal.timeout(NEXT_POLL_FETCH_MS) });
         if (r.status === 204) continue;
         if (look.next !== true) { look.next = true; paint(); }
         if (r.status === 401) {
@@ -3969,7 +4058,7 @@ async function pollNextLoop() {
         if (r.status !== 200) { await sleep(5000); continue; }
         job = await r.json();
         if (stopping) break;
-        await fetch(`${NEXT}/ack`, { method: "POST", headers: auth, body: JSON.stringify({ id: job.id }) });
+        await fetch(`${NEXT}/ack`, { method: "POST", headers: auth, body: JSON.stringify({ id: job.id }), signal: AbortSignal.timeout(NEXT_ANSWER_FETCH_MS) });
         if (doneJobs.has(job.id)) continue; // requeue race: a job re-delivered after the 5s monitor raced its ack must not run twice
         doneJobs.add(job.id);
         if (doneJobs.size > 200) doneJobs.clear(); // per-SW-lifetime memory; ids are unique per job
@@ -3986,11 +4075,11 @@ async function pollNextLoop() {
       // milliseconds and counts only; the helper and the CLI check every value again
       const trace = ["get", "revoke", "signin"].includes(job.cmd) ? traceNew() : null;
       look.jobs++; // no self-restart (Update now) while any helper job is being handled
-      try { body = { id: job.id, ...(await asJob(job, () => handleNextJob(job, trace))) }; }
+      try { body = { id: job.id, ...(await superviseJob(job, () => asJob(job, () => handleNextJob(job, trace)))) }; }
       catch (e) { body = { id: job.id, error: String(e.message || e), errorInfo: errorInfo(e) }; }
       finally { look.jobs--; }
       if (trace) body.trace = traceOut(trace);
-      await fetch(`${NEXT}/result`, { method: "POST", headers: auth, body: JSON.stringify(body) }).catch(() => {});
+      await fetch(`${NEXT}/result`, { method: "POST", headers: auth, body: JSON.stringify(body), signal: AbortSignal.timeout(NEXT_ANSWER_FETCH_MS) }).catch(() => {});
       if (look.wantReload) await maybeReload(); // "Update now" waited for this job (its result is sent first)
     }
   } finally {

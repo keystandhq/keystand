@@ -105,6 +105,9 @@ export const KINDS = [
   "refused",
   "reveal-failed",
   "revoke-busy",
+  "job-timeout", // the extension gave up on a job that never finished (docs/job-supervision.md)
+  "job-aborted", // the helper cancelled a job over the keepalive socket
+  "page-timeout", // a page or debugger call did not answer in time
   "revoke-refused",
   "rowclick-refused",
   "save-refused",

@@ -286,6 +286,18 @@ export async function reloadRoute(h: Helper, b: Obj): Promise<Res> {
   const rt = await h.route(typeof b.profile === "string" ? b.profile : null, null);
   if (rt.error) return [409, { error: rt.error, kind: rt.kind, profiles: rt.candidates }];
   if (!rt.target) return [409, { error: "no paired Keystand extension is connected" }];
+  // over the keepalive socket when there is one: it reaches the extension even while its job loop is busy or stuck
+  // (a reload sent as a job waits behind that job). Without a socket, as a job like any other.
+  if (h.sendToExtension(rt.target, { t: "reload" })) return [200, { reloading: true, via: "socket" }];
   const r = await h.dispatch("reload", {}, { profile: rt.target, seconds: 20 });
   return r.error ? [r.timeout ? 504 : 502, { error: r.error }] : [200, noKeys(r.data ?? { reloading: true })];
+}
+
+/** POST /extension/unstick: cancel a stuck or running job in the profile's extension; reload it if it stays busy. */
+export async function unstickRoute(h: Helper, b: Obj): Promise<Res> {
+  const rt = await h.route(typeof b.profile === "string" ? b.profile : null, null);
+  if (rt.error) return [409, { error: rt.error, kind: rt.kind, profiles: rt.candidates }];
+  if (!rt.target) return [409, { error: "no paired Keystand extension is connected" }];
+  const r = await h.unstick(rt.target);
+  return [r.action === "failed" ? 502 : 200, r];
 }

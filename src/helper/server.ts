@@ -47,6 +47,7 @@ import { autonomyOf, consentRow, readConsents, recordConsent } from "./consent.t
 import * as facts from "../core/facts.ts";
 import * as multi from "./multi.ts";
 import * as drive from "./drive.ts";
+import * as ext from "./extstate.ts";
 import { loginAnswer, SENDER_RE, SIGNIN_DRIVE_ROUTES, SIGNIN_FILLS, signInOf, signinResult } from "./signindrive.ts";
 import { deny } from "../core/policy.ts";
 import { saveBrowser } from "../core/telemetry.ts";
@@ -126,6 +127,7 @@ interface Job {
   profile?: string | null;
   minEngine: number;
   args: Obj;
+  deadlineMs?: number; // how long the helper waits for the answer: the extension's watchdog is this plus a grace
 }
 
 interface Pending {
@@ -198,7 +200,10 @@ export class Helper {
   readonly workers = new Map<string, number>(); // profile -> last poll (ms)
   readonly engines = new Map<string, number>();
   readonly versions = new Map<string, string>();
-  readonly doing = new Map<string, { cmd: string; site: string | null; since: number }>();
+  readonly doing = new Map<string, ext.Doing>(); // profile -> the job handed out and not yet heard back from
+  readonly pulses = new Map<string, ext.Pulse>(); // profile -> the extension's last pulse on the keepalive socket
+  private socketOf = new Map<string, WebSocket>(); // profile -> its open keepalive socket
+  private escalations = new Map<string, ext.Escalation>(); // profile -> where a stuck job's recovery stands
   readonly waiting = new Map<string, (b: Obj) => void>();
   readonly unacked = new Map<string, [Job, number]>();
   readonly sessions = new Map<string, Session>();
@@ -243,6 +248,7 @@ export class Helper {
         }));
     });
     this.timers.push(setInterval(() => this.requeue(), 1000));
+    this.timers.push(setInterval(() => this.superviseExtensions(), 5000));
     if (this.o.feedEverySeconds !== null) {
       const pull = async () => {
         this.lastFeed = await pullFeed(this.o.places.feedDir, { fetchFn: this.o.fetchFn, trusted: this.o.trusted });
@@ -290,8 +296,74 @@ export class Helper {
 
   // ---------- jobs ----------
   connected(): string[] {
-    const now = Date.now();
-    return [...this.workers].filter(([p, t]) => now - t < 40000 || this.doing.has(p)).map(([p]) => p).sort();
+    const profiles = new Set([...this.workers.keys(), ...this.pulses.keys()]);
+    return [...profiles].filter((p) => this.view(p).state !== "offline").sort();
+  }
+
+  /** One profile's extension state from the facts (docs/job-supervision.md); forgets a note the facts overrule. */
+  view(profile: string, now = Date.now()): ext.ExtView {
+    const v = ext.extView(now, this.workers.get(profile), this.pulses.get(profile), this.doing.get(profile));
+    if (v.clearDoing) this.doing.delete(profile);
+    return v;
+  }
+
+  /** Tell a profile's extension something over its keepalive socket (abort, reload). False when there is no open socket. */
+  sendToExtension(profile: string, msg: Obj): boolean {
+    const sock = this.socketOf.get(profile);
+    if (!sock || sock.readyState !== 1) return false;
+    try {
+      sock.send(JSON.stringify(msg));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Every few seconds: a job stuck past every deadline is aborted, then (30 s later) the extension is reloaded, then the
+   * human is told. Nothing here waits on the extension's job loop: the socket reaches the service worker directly. */
+  private superviseExtensions() {
+    for (const p of new Set([...this.workers.keys(), ...this.pulses.keys(), ...this.escalations.keys()])) {
+      const v = this.view(p);
+      const { esc, step } = ext.escalate(this.escalations.get(p), v.state, Date.now());
+      if (esc) this.escalations.set(p, esc);
+      else this.escalations.delete(p);
+      if (step === "abort" && v.job) {
+        const sent = this.sendToExtension(p, { t: "abort", job: v.job.id, why: "the job ran past every deadline" });
+        this.log(
+          `${p}: ${v.job.cmd} ${v.job.site ?? ""} stuck for ${v.busyFor} s; abort ${
+            sent ? "sent" : "NOT sent (no socket)"
+          }`,
+        );
+      } else if (step === "reload") {
+        const sent = this.sendToExtension(p, { t: "reload" });
+        this.log(`${p}: the abort did not free the extension; reload ${sent ? "sent" : "NOT sent (no socket)"}`);
+      } else if (step === "give-up") {
+        this.log(`${p}: still stuck after a reload: restart Chrome (or keystand unstick)`);
+      }
+    }
+  }
+
+  /** `keystand unstick`: cancel the profile's stuck or running job; if the extension stays busy, reload it. */
+  async unstick(profile: string): Promise<Obj> {
+    const wait = async (ms: number) => {
+      const end = Date.now() + ms;
+      while (Date.now() < end) {
+        if (this.view(profile).state === "idle") return true;
+        await new Promise((r) => setTimeout(r, 250));
+      }
+      return this.view(profile).state === "idle";
+    };
+    const v = this.view(profile);
+    if (v.state === "idle" || v.state === "offline") return { profile, was: v.state, action: "none" };
+    if (v.job && this.sendToExtension(profile, { t: "abort", job: v.job.id, why: "cancelled with keystand unstick" })) {
+      if (await wait(8_000)) return { profile, was: v.state, job: v.job.cmd, action: "aborted" };
+    }
+    if (this.sendToExtension(profile, { t: "reload" })) {
+      await new Promise((r) => setTimeout(r, 2_000));
+      if (await wait(25_000)) return { profile, was: v.state, job: v.job?.cmd ?? null, action: "reloaded" };
+      return { profile, was: v.state, action: "failed", hint: "the extension did not come back: restart Chrome" };
+    }
+    return { profile, was: v.state, action: "failed", hint: "no keepalive socket to the extension: restart Chrome" };
   }
 
   /** engine_error in keystand-py: refuse a job the extension that would run it is too old for (null = fine;
@@ -377,6 +449,7 @@ export class Helper {
       profile: o.profile ?? null,
       minEngine: Math.max(ENGINE_NEXT, o.minEngine ?? 0),
       args,
+      deadlineMs: (o.seconds ?? this.o.jobSeconds) * 1000,
     };
     const done = new Promise<Obj>((res) => this.waiting.set(id, res));
     this.jobs.put(job);
@@ -390,6 +463,19 @@ export class Helper {
     });
     const r = await Promise.race([done, timeout]);
     clearTimeout(timer);
+    if (r.timeout) {
+      // nobody is waiting for this answer any more: if an extension is running the job, tell it to stop (a job that was
+      // never handed out is simply withdrawn below)
+      for (const [p, d] of this.doing) {
+        if (d.id === id) {
+          this.sendToExtension(p, {
+            t: "abort",
+            job: id,
+            why: "the caller stopped waiting; the site may have processed it",
+          });
+        }
+      }
+    }
     this.waiting.delete(id);
     this.unacked.delete(id);
     this.owners.delete(id);
@@ -675,7 +761,11 @@ export class Helper {
     const hello = setTimeout(() => shut(1008, "no hello"), 5000);
     socket.onmessage = async (ev) => {
       if (typeof ev.data !== "string" || ev.data.length > 512) return shut(1009, "bad message");
-      if (ping !== undefined) return; // authenticated: pongs and keepalives need no answer
+      if (ping !== undefined) { // authenticated: the extension's pulse says what its job loop is doing
+        const pulse = who ? ext.parsePulse(ev.data, Date.now()) : null;
+        if (pulse) this.pulses.set(who, pulse);
+        return;
+      }
       let m: Obj = {};
       try {
         m = JSON.parse(ev.data);
@@ -685,6 +775,7 @@ export class Helper {
       }
       token = m.token;
       who = (await this.profileOfToken(m.token)) ?? "?";
+      this.socketOf.set(who, socket);
       this.log(`keepalive socket open (${who}), ${this.sockets.size} open`);
       clearTimeout(hello);
       socket.send('{"t":"ready"}');
@@ -697,6 +788,10 @@ export class Helper {
     };
     socket.onclose = () => {
       if (who) this.log(`keepalive socket closed (${who})`);
+      if (who && this.socketOf.get(who) === socket) {
+        this.socketOf.delete(who);
+        this.pulses.delete(who); // no socket, no pulse: the profile ages out unless it still polls
+      }
       clearTimeout(hello);
       if (ping !== undefined) clearInterval(ping);
       this.sockets.delete(socket);
@@ -797,7 +892,13 @@ export class Helper {
           const policy = await jobPolicy(this.o.home, this.policyStarts.get(job.id) ?? null, prof, true);
           job = { ...job, args: { ...job.args, policy } };
         }
-        this.doing.set(prof, { cmd: job.cmd, site: job.site ?? null, since: Date.now() });
+        this.doing.set(prof, {
+          id: job.id,
+          cmd: job.cmd,
+          site: job.site ?? null,
+          since: Date.now(),
+          budgetMs: job.deadlineMs ?? 0,
+        });
         this.unacked.set(job.id, [job, Date.now()]);
         this.owners.set(job.id, rec.hash);
         return json(200, job);
@@ -824,6 +925,7 @@ export class Helper {
       if (path === "/result") {
         this.unacked.delete(String(b.id));
         this.owners.delete(String(b.id));
+        for (const [p, d] of this.doing) if (d.id === String(b.id)) this.doing.delete(p); // answered: not busy any more
         this.waiting.get(String(b.id))?.(b);
         return json(200, { ok: true });
       }
@@ -942,13 +1044,19 @@ export class Helper {
       if (path === "/profiles") {
         return json(
           200,
-          this.connected().map((p) => ({
-            profile: p,
-            lastPoll: Math.round((Date.now() - (this.workers.get(p) ?? 0)) / 1000),
-            doing: this.doing.get(p) ?? null,
-            engine: this.engines.get(p) ?? null,
-            version: this.versions.get(p) ?? null,
-          })),
+          this.connected().map((p) => {
+            const v = this.view(p); // the poll and the pulse reconciled (a job named even when only the pulse knows it)
+            return {
+              profile: p,
+              lastPoll: Math.round((Date.now() - (this.workers.get(p) ?? 0)) / 1000),
+              doing: v.job,
+              state: v.state, // idle | busy | stuck
+              busyFor: v.busyFor,
+              pulseAge: v.pulseAge,
+              engine: this.engines.get(p) ?? null,
+              version: this.versions.get(p) ?? null,
+            };
+          }),
         );
       }
       if (path === "/pair/list") {
@@ -1169,6 +1277,7 @@ export class Helper {
     );
     if (dm) return json(...(await this.siteMasked(b, () => this.driveRoute(dm[1], b))));
     if (path === "/reload") return json(...(await drive.reloadRoute(this, b)));
+    if (path === "/extension/unstick") return json(...(await drive.unstickRoute(this, b)));
     const P3: Record<string, (h: Helper, b: Obj) => Promise<[number, Obj]>> = {
       "/learn/start": p3.learnStart,
       "/learn/mint": p3.learnMint,

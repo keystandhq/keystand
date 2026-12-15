@@ -308,6 +308,35 @@ export async function cmdReload(c: Ctx, f: Flags): Promise<number> {
   return 0;
 }
 
+/** `keystand unstick`: cancel the job the extension is stuck on (or running); if it stays busy, reload the extension. */
+export async function cmdUnstick(c: Ctx, f: Flags): Promise<number> {
+  const prof = str(f, "--profile") ?? env("PROFILE") ?? null;
+  let st: number, d: any;
+  try {
+    [st, d] = await call(c.home, "POST", "/extension/unstick", prof ? { profile: prof } : {}, 60_000);
+  } catch (x) {
+    if (!(x instanceof HelperDown)) throw x;
+    c.err("keystand: the helper isn't running. Start it: keystand serve");
+    return 1;
+  }
+  if (f["--json"]) {
+    c.out(dumps(d, { indent: 2 }));
+    return st >= 400 ? 1 : 0;
+  }
+  if (st >= 400 && !d?.action) {
+    c.err(`keystand: ${d?.error ?? `helper said ${st}`}`);
+    return 1;
+  }
+  const what: Record<string, string> = {
+    none: "nothing to do: the extension is idle (or not connected)",
+    aborted: `cancelled the stuck ${d?.job ?? "job"}; the extension is free again`,
+    reloaded: `the cancel did not free it, so the extension was reloaded; it is back and idle`,
+    failed: `could not free it: ${d?.hint ?? "restart Chrome"}`,
+  };
+  c.out(`${d?.profile ?? ""}: ${what[d?.action] ?? dumps(d)}`.trim());
+  return d?.action === "failed" ? 1 : 0;
+}
+
 // ---------- gmail (D27) ----------
 /** keystand-py `gmail connect|check|status|disconnect` was a Gmail API client (your own Google OAuth client, a
  * refresh token in the Keychain). keystand doesn't port it: the extension's `gmailCode` route reads the newest
