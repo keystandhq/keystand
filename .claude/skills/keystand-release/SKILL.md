@@ -35,7 +35,8 @@ and wait for a yes. A yes to one step is not a yes to the next.**
 | 7 | npm: platform packages first, `keystand` last | `deno task publish:npm --dry-run`, then `deno task publish:npm` (downloads and verifies the signed release, publishes what is missing; npm opens a page for a **passkey tap per package**) | you run it, **the maintainer taps** |
 | 8 | Recipe feed | `deno task deploy:feed --dry-run`, then `deno task deploy:feed` (signs keystand-recipes **main**, pushes gh-pages, checks the live feed) | you, after a yes |
 | 9 | Tell installed copies | `deno task release latest`, commit, then the feed again | you, after a yes, only once the GitHub release (5), the website (6) and npm (7) are all live |
-| 10 | Homebrew tap, Chrome Web Store, Context7 | `deno task release formula`; dashboards | **the maintainer** |
+| 10 | Homebrew tap | `deno task release formula` in the signed `dist/release`, copy `keystand.rb` (drop its 3 comment lines) to `Formula/keystand.rb` in `keystandhq/homebrew-tap`, push; `deno task ship` checks it | you |
+| 10b | Chrome Web Store, Context7 | dashboards | **the maintainer** |
 | 11 | Check | `deno task ship` until no ✗ | you |
 
 Step 9 never goes before the GitHub release, the website and npm are all live: it tells every installed copy to

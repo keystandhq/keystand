@@ -64,3 +64,13 @@ left for the human (helper down, nothing paired, Claude Code without the rule), 
 
 `keystand doctor` shows a Claude Code line when `~/.claude` exists: `ok` when the user, project or project-local
 settings allow keystand, else `warn` with `keystand setup (step 4)`.
+
+## Installing with Homebrew
+
+```sh
+brew install keystandhq/tap/keystand
+keystand start
+```
+
+The formula installs the same signed release archives as `install.sh`. Recent Homebrew versions ask you to trust a
+third-party tap the first time; if yours says so, run the `brew trust` command it prints for `keystandhq/tap`.
