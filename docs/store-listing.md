@@ -132,14 +132,14 @@ Privacy Policy (bundled) gives the details: what is read, the profile email, the
 ## Test instructions (the "Test instructions" field)
 
 ```
-Keystand's extension works with a command-line helper on the same computer; on its own it only shows its setup
+Keystand's extension works with the Keystand command-line tool on the same computer; on its own it only shows its setup
 page and "Start Keystand" in its popup. To test:
 
 1. Install the extension and click "I agree" in step 2 of the setup page that opens.
 2. In a terminal (macOS or Linux):  curl -fsSL https://keystand.dev/install.sh | sh
    In PowerShell (Windows):  irm https://keystand.dev/install.ps1 | iex
    (the setup page shows the one for your computer)
-3. Start the helper:  cd ~ && keystand-helper serve      (leave it running)
+3. Start Keystand:  keystand start      (it keeps running, and starts again at every login)
 4. The setup page (step 3) and the Keystand icon show a 6-digit code. In a second terminal:  keystand pair <code>
    (After pairing, step 4 of the setup page offers a first-key tour; a reviewer can skip it.)
 5. Sign in to https://huggingface.co in this Chrome profile (a free account works).
@@ -157,31 +157,44 @@ amber (needs you: sign in, approve), ERR. Docs: https://keystand.dev/docs/
 
 **Name:** Keystand
 
-**Summary (132 characters max):** Gets API keys from websites you're signed in to, for your local Keystand helper. Keys go
-safely into your chosen vault.
+**Summary (132 characters max; the store takes it from the manifest's `description`, so change it there):** Fetches API keys from the sites you use, signing in or up for you, via open-source recipes. Keys go to your vault, never to agents.
 
 **Description:**
 
-> Keystand gets API keys for you and your AI agents, from the dashboards you're already signed in to, in one command.
+> Getting an API key is the one chore every project starts with, and it's the one your AI agent can't do for you.
+> Open the site. Sign in. Find the page. Click through the menus. Copy the key. Paste it somewhere safe. Then do it
+> again for the next service. Keystand does all of that, in one command, in the Chrome you already use.
 >
-> Run `keystand get openai` (or let your agent run it): Keystand opens the site's API keys page in your own Chrome,
-> creates a key, and saves it where your project reads it: a `.env` file, your keychain, or a vault such as 1Password,
-> Doppler or Bitwarden. Your agent never sees the key, only the variable name.
+> Run `keystand get openai`, or let your agent run it. Keystand opens that site's API keys page in your own browser,
+> creates the key, and saves it where your project reads it: a `.env` file, your keychain, or a vault such as
+> 1Password, Doppler or Bitwarden. Your agent only ever sees the variable name. It never sees the key.
 >
-> Keystand remembers every key it made, so it can reuse it, rotate it, and revoke it on the site when you're done.
+> Keystand works with the free, open-source Keystand app on your computer (install it first: keystand.dev). Without
+> the app, this extension does nothing.
 >
-> How it works
-> - This extension works with the free, open-source `keystand` command-line helper on your computer (install:
->   keystand.dev). Without the helper it does nothing.
-> - It acts only on the site you asked for (the domains in that site's recipe), its sign-in pages, and Google, GitHub or
->   Microsoft sign-in if you allow it. It never types or reads a password. CAPTCHAs, phone codes, passkeys and payments
->   stay yours.
-> - Keys go safely into your chosen vault, through the helper on 127.0.0.1. The extension sends nothing to
->   Keystand's authors: no account, no analytics. (The separate `keystand` command-line tool sends anonymous usage
->   events, including fixed words for the kinds of page a job went through and how long it took; off with one command.)
-> - Reading emailed sign-in codes from Gmail is part of the automation you agree to; turn it off any time with
->   `keystand settings set email_codes off`.
-> - Recipes (how to reach each site's key page) ship inside the extension; updates come only through your helper.
+> WHAT IT DOES
+> - Gets keys for close to 100 sites today, and the list grows as people teach it new ones.
+> - Signs in for you when you allow it: Google, GitHub or Microsoft sign-in, a code sent to your email, or a
+>   password Chrome has already saved. Signing up for a new account is off until you turn it on.
+> - Remembers every key it made: which site, which account, which row on the site's key page. It reuses a working key,
+>   rotates one before it expires, and revokes it on the site itself when you're done, so nothing is left lying around.
+> - Asks before it does anything you haven't allowed. You decide what agents may do without asking, in one settings
+>   command.
+>
+> OPEN, AND ON YOUR SIDE
+> - Every site is a recipe: a small, readable file that says which page to open and what to click. No hidden code.
+>   Recipes are open source (github.com/keystandhq/keystand-recipes), signed by us, and run only on the site's own
+>   domains. The extension never downloads or runs code from anywhere.
+> - It never types or reads a password. CAPTCHAs, phone codes, passkeys and payments always stay with you.
+> - Keys travel only from the site through Keystand on your own computer (127.0.0.1) into the vault you chose. The
+>   extension sends nothing to Keystand's authors: no account, no analytics. (The separate `keystand` command-line
+>   tool sends anonymous usage events, including fixed words for the kinds of page a job went through and how long
+>   it took; off with one command.)
+> - Reading emailed sign-in codes from Gmail is part of the automation you agree to when you set it up. Turn it off
+>   any time with `keystand settings set email_codes off`.
+>
+> We built Keystand because agents are getting good at everything except getting started. We'd like that to be one
+> tap.
 >
 > Open source: github.com/keystandhq/keystand · Privacy: keystand.dev/privacy/
 
