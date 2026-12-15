@@ -473,7 +473,7 @@ export const REF: Record<string, Ref> = {
     group: "init",
     summary:
       "Every store Keystand can write to: installed, ready, read-write or write-only, and one next step per line.",
-    flags: [J],
+    flags: [["--all", "At a terminal: describe the stores that aren't installed too."], J],
     examples: [["keystand stores"]],
     related: ["doctor", "init", "copy"],
   },

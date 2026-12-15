@@ -2,6 +2,10 @@
 
 The command list of Keystand (`keystand`; `keystand --help` prints the usage). `--to` takes a store's own name or its product name: `--to 1password` is `op`, `--to bitwarden` is `bw`. The Python build (`keystand-py`) was removed on 2026-12-08; its Gmail API commands (`gmail`, D27) were not carried over (`gmail-code` reads emailed codes through the extension), nor its unscoped legacy drive (any tab, CSS selectors, agent `screenshot`): the drive surface is session-bound and works by snapshot refs.
 
+## At a terminal
+
+When a person runs `keystand`, `help`, `list`, `doctor`, `get`, `profiles` or `stores` at a terminal, the answer is laid out to fit its width: what happened, what it means and what to type next. A pipe, a file, `--json` or `TERM=dumb` gets the plain text instead (the format to script against is `--json`); `NO_COLOR` turns the colors off. Each stream is decided on its own (`src/cli/ui.ts`, `screens.ts`).
+
 ## Commands
 
 ```

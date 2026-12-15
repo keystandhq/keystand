@@ -16,6 +16,8 @@ import { ENGINE_NEXT as ENGINE } from "../helper/server.ts";
 import { closeFlow, flowFor } from "../helper/phase4.ts";
 import { readConsents } from "../helper/consent.ts";
 import { call, type Ctx, HelperDown } from "./next.ts";
+import * as screens from "./screens.ts";
+import { wrap } from "./ui.ts";
 import { storeStatuses } from "./phase4.ts";
 import { STORES } from "../helper/stores/registry.ts";
 import { userHome } from "../core/compat.ts";
@@ -97,6 +99,7 @@ export async function profilesReport(c: Ctx, live: Obj[] | null): Promise<Obj> {
 /** A table of per-site rows. `drop` leaves out the column the view is already about. */
 function printSiteTable(c: Ctx, rows: Obj[], drop: "site" | "profile" | null = null) {
   if (!rows.length) return;
+  if (c.ui) return screens.siteTable(c.ui, rows, drop).forEach((l) => c.out(l));
   const cols = ([["site", "SITE"], ["profile", "PROFILE"], ["account", "SITE ACCOUNT"], ["state", "STATE"]] as const)
     .filter(([k]) => k !== drop);
   const w: Obj = {};
@@ -114,6 +117,7 @@ function printSiteTable(c: Ctx, rows: Obj[], drop: "site" | "profile" | null = n
 
 /** One line per profile: what it is, whether it is here, how many sites it is signed in to, and which are pinned to it. */
 function printProfiles(c: Ctx, profs: Obj[], rows: Obj[]) {
+  if (c.ui) return screens.profiles(c.ui, profs, rows, ENGINE, profileStateText).forEach((l) => c.out(l));
   const names = profs.map((x) => String(x.profile));
   const width = Math.max(0, ...names.map((n) => n.length));
   for (const x of profs) {
@@ -169,25 +173,34 @@ export async function cmdProfiles(c: Ctx, pos: string[], f: Flags): Promise<numb
     c.out(dumps({ ...rep, profiles: profs, sites: rows }, { indent: 2 }));
     return 0;
   }
-  if (live === null) c.out("(helper isn't running: keystand serve; showing what was saved)");
-  else if (!live.length) c.out("(no Keystand connected)");
+  // at a terminal these notes wrap to it
+  const say = (s: string) => {
+    if (!c.ui) return c.out(s);
+    if (s.startsWith("\n")) c.out();
+    wrap(c.ui, s).forEach((l) => c.out(l));
+  };
+  if (live === null) say("(helper isn't running: keystand serve; showing what was saved)");
+  else if (!live.length) say("(no Keystand connected)");
   if (pick) {
     printProfiles(c, rep.profiles.filter((x: Obj) => x.profile === pick), rows);
     if (rows.length) {
       c.out();
       printSiteTable(c, rows, "profile");
-    } else c.out(`\n(nothing recorded${site ? ` for ${site}` : ""} in this profile: keystand profiles scan)`);
+    } else say(`\n(nothing recorded${site ? ` for ${site}` : ""} in this profile: keystand profiles scan)`);
     return 0;
   }
   if (site) {
     if (rows.length) printSiteTable(c, rows, "site");
-    else c.out(`(nothing recorded for ${site}: keystand profiles scan ${site})`);
+    else say(`(nothing recorded for ${site}: keystand profiles scan ${site})`);
     return 0;
   }
   printProfiles(c, rep.profiles, rep.sites);
   if (rep.sites.length) {
-    c.out("\nOne profile's sites: keystand profiles <email>. One site across profiles: keystand profiles --site NAME.");
-  } else if (rep.profiles.length) c.out("\n(no site logins recorded yet: keystand profiles scan)");
+    const b = c.ui ? "`" : ""; // at a terminal the backticks keep each command on one line
+    say(
+      `\nOne profile's sites: ${b}keystand profiles <email>${b}. One site across profiles: ${b}keystand profiles --site NAME${b}.`,
+    );
+  } else if (rep.profiles.length) say("\n(no site logins recorded yet: keystand profiles scan)");
   return 0;
 }
 
@@ -446,6 +459,8 @@ export async function cmdDoctor(c: Ctx, f: Flags): Promise<number> {
     c.out(dumps({ schema: "keystand.doctor/1", checks: lines.map(([l, t, n]) => ({ level: l, text: t, next: n })) }, {
       indent: 2,
     }));
+  } else if (c.ui) {
+    for (const l of screens.doctor(c.ui, lines)) c.out(l);
   } else {
     c.out("Keystand doctor");
     for (const [l, t, n] of lines) c.out(`  ${l.padEnd(5)} ${t}` + (n ? `  -> ${n}` : ""));

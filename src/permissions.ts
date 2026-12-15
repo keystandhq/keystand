@@ -17,7 +17,7 @@ export const PHASE1: Profile = {
     "--no-prompt",
     "--allow-read", // unscoped: Deno can't bake $HOME; every read goes through src/core/fs.ts's allowlist
     "--allow-write=.", // the current folder only, resolved when the binary starts
-    "--allow-env=HOME,NO_COLOR,KEYSTAND_*,KEYRACK_*,KEYGAL_*",
+    "--allow-env=HOME,NO_COLOR,TERM,KEYSTAND_*,KEYRACK_*,KEYGAL_*",
   ],
 };
 
@@ -115,7 +115,8 @@ export const CHECK_HOSTS: readonly string[] = [
   "api.smith.langchain.com",
 ];
 // DO_NOT_TRACK: read only to turn anonymous telemetry off (docs/telemetry.md)
-const ENV = "--allow-env=HOME,USER,LOGNAME,LANG,LC_ALL,TMPDIR,PATH,NO_COLOR,DO_NOT_TRACK,KEYSTAND_*,KEYRACK_*,KEYGAL_*";
+const ENV =
+  "--allow-env=HOME,USER,LOGNAME,LANG,LC_ALL,TMPDIR,PATH,NO_COLOR,TERM,DO_NOT_TRACK,KEYSTAND_*,KEYRACK_*,KEYGAL_*";
 export const API_MINT_HOSTS = ["api.cloudflare.com"];
 export const STORE_CLIS = [
   "security",

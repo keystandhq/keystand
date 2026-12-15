@@ -16,6 +16,7 @@ import * as T from "../core/telemetry.ts";
 import { PROFILE } from "../generated/build_info.ts";
 import { dryGetReport } from "./dryrun.ts";
 import { forAgent, untrusted, UNTRUSTED_NOTICE } from "../learn/hooks.ts";
+import type { Ui } from "./ui.ts";
 
 export interface Ctx {
   home: string;
@@ -24,6 +25,9 @@ export interface Ctx {
   registry: Registry | null;
   out: (s?: string) => void;
   err: (s: string) => void;
+  /** set when stdout / stderr is a terminal a person reads (src/cli/ui.ts); unset: the plain text */
+  ui?: Ui | null;
+  uiErr?: Ui | null;
 }
 
 export class HelperDown extends Error {}
