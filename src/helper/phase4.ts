@@ -10,7 +10,7 @@ import { apiMint } from "./apimint.ts";
 import { isAbsolute, join } from "../core/path.ts";
 import { keyRegexOf } from "../learn/hooks.ts";
 import { pyMatch, SITE_RE } from "../core/patterns.ts";
-import { resolveRecipe } from "../core/resolve.ts";
+import { type Places, resolveRecipe } from "../core/resolve.ts";
 import { isStep } from "../core/recipe/names.ts";
 import { allowedOf } from "../core/perms.ts";
 import { Config, ConfigError } from "../core/config.ts";
@@ -62,11 +62,21 @@ type Res = [number, Obj];
 
 export async function flowFor(
   home: string,
-  o: { forwarded?: Obj; fetchFn?: typeof fetch; cwd?: string | null } = {},
+  o: { forwarded?: Obj; fetchFn?: typeof fetch; cwd?: string | null; places?: Places | null } = {},
 ): Promise<Flow> {
   const cfg = await Config.load(home);
   await migrateLedger(home);
-  const fl = new Flow(home, { cfg, ledger: ledgerFor(home), forwarded: o.forwarded ?? {}, fetchFn: o.fetchFn });
+  // where a store that needs the site's API host (OneCLI) finds the recipe: the caller's places, else the user's
+  // recipes and the verified feed under this home (what a released binary resolves from)
+  const places: Places = o.places ??
+    { userRecipes: join(home, "recipes"), devRecipes: null, feedDir: join(home, "feed"), bundled: null };
+  const fl = new Flow(home, {
+    cfg,
+    ledger: ledgerFor(home),
+    forwarded: o.forwarded ?? {},
+    fetchFn: o.fetchFn,
+    recipeFor: async (site) => (await resolveRecipe(site, { ...places, warn: () => {} }))[0],
+  });
   if (o.cwd) {
     try {
       fl.here = await Project.at(cfg, { start: o.cwd });
@@ -297,7 +307,7 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }): Promise<Res> {
   const cwd = typeof b.cwd === "string" && isAbsolute(b.cwd) ? b.cwd : null;
   let fl: Flow;
   try {
-    fl = await flowFor(h.o.home, { forwarded: fwd, fetchFn: h.o.fetchFn });
+    fl = await flowFor(h.o.home, { forwarded: fwd, fetchFn: h.o.fetchFn, places: h.o.places });
   } catch (x) {
     if (x instanceof ConfigError) return [400, { error: `~/.keystand/config.json: ${x.message}` }];
     throw x;
@@ -620,7 +630,11 @@ export async function revokeWith(
   // Never trust a client-claimed "human": every caller of this route is treated as an agent (a claim of
   // "unattended" only restricts more). Human-only consent is a click in the Keystand popup (approve(), below).
   const driver: Driver = b.driver === "unattended" ? "unattended" : "agent";
-  const fl = await flowFor(h.o.home, { fetchFn: h.o.fetchFn, cwd: typeof b.cwd === "string" ? b.cwd : null });
+  const fl = await flowFor(h.o.home, {
+    places: h.o.places,
+    fetchFn: h.o.fetchFn,
+    cwd: typeof b.cwd === "string" ? b.cwd : null,
+  });
   try {
     const entries = await fl.ledger.load();
     const [e, prob, hits] = labels.resolve(entries, String(b.id ?? "-"));
@@ -870,7 +884,7 @@ async function revokeOnSiteRun(
 
 // ---------------------------------------------------------------- match
 export async function matchRoute(h: Helper, b: Obj): Promise<Res> {
-  const fl = await flowFor(h.o.home, { fetchFn: h.o.fetchFn });
+  const fl = await flowFor(h.o.home, { places: h.o.places, fetchFn: h.o.fetchFn });
   try {
     if (typeof b.cwd === "string") fl.here = await Project.at(fl.cfg, { start: b.cwd }).catch(() => null);
     const [e, why, hits] = labels.resolveId(await fl.ledger.load(), String(b.id ?? "-"));
@@ -1027,7 +1041,7 @@ export async function checkValueRoute(h: Helper, b: Obj): Promise<Res> {
 
 /** A popup approval for one key and action (rotate of a key Keystand didn't make; lifecycle decision 2). */
 export async function approveRoute(h: Helper, b: Obj): Promise<Res> {
-  const fl = await flowFor(h.o.home, { fetchFn: h.o.fetchFn });
+  const fl = await flowFor(h.o.home, { places: h.o.places, fetchFn: h.o.fetchFn });
   try {
     const [e] = labels.resolve(await fl.ledger.load(), String(b.id ?? "-"));
     if (!e) return [404, { approved: false, error: "no such key" }];
@@ -1114,7 +1128,7 @@ export async function trackLearnKey(
 ): Promise<Obj> {
   let fl: Flow;
   try {
-    fl = await flowFor(h.o.home, { fetchFn: h.o.fetchFn });
+    fl = await flowFor(h.o.home, { places: h.o.places, fetchFn: h.o.fetchFn });
   } catch (x) {
     if (x instanceof ConfigError) return { status: "error", error: `~/.keystand/config.json: ${x.message}` };
     throw x;

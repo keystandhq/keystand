@@ -287,7 +287,7 @@ async function fetchRows(c: Ctx, e: Obj, f: Flags): Promise<Obj> {
 export async function cmdMatchPick(c: Ctx, pos: string[], f: Flags): Promise<number> {
   if (!pos[0]) throw new UsageError("match <id> --pick");
   const out = emitter(c, "keystand.match/1", !!f["--json"]);
-  const fl = await flowFor(c.home, { cwd: Deno.cwd() });
+  const fl = await flowFor(c.home, { cwd: Deno.cwd(), places: c.places });
   try {
     const entries = await fl.ledger.load();
     const [e, prob, hits] = labels.resolve(entries, pos[0]);
@@ -438,7 +438,7 @@ export async function cmdMatchPick(c: Ctx, pos: string[], f: Flags): Promise<num
 export async function cmdResolve(c: Ctx, pos: string[], f: Flags): Promise<number> {
   if (!pos[0]) throw new UsageError("resolve <id>");
   const out = emitter(c, "keystand.resolve/1", !!f["--json"]);
-  const fl = await flowFor(c.home, { cwd: Deno.cwd() });
+  const fl = await flowFor(c.home, { cwd: Deno.cwd(), places: c.places });
   try {
     const entries = await fl.ledger.load();
     const [e, prob, hits] = labels.resolve(entries, pos[0]);
@@ -687,7 +687,7 @@ async function doForget(
 export async function cmdForget(c: Ctx, pos: string[], f: Flags): Promise<number> {
   if (!pos[0]) throw new UsageError("forget <id|label> [--yes] [--revoked-by-hand] [--json]");
   const out = emitter(c, "keystand.forget/1", !!f["--json"]);
-  const fl = await flowFor(c.home, { cwd: Deno.cwd() });
+  const fl = await flowFor(c.home, { cwd: Deno.cwd(), places: c.places });
   try {
     const [e, prob, hits] = labels.resolve(await fl.ledger.load(), pos[0]);
     if (!e) {

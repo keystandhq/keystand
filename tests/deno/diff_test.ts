@@ -265,6 +265,10 @@ Deno.test("config: delivery plans and errors match the Python build (incl. sinks
       ) throw e;
       r = { error: (e as Error).message };
     }
+    if (c.to === "authsome") { // D43: authsome is a write-only store now (experimental: listed in the config first)
+      assert(/^authsome is experimental/.test(r.error ?? ""), JSON.stringify(r));
+      return;
+    }
     assertEquals(r, py[i], JSON.stringify(c));
   });
 });

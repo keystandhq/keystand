@@ -1,6 +1,6 @@
 # Keystand CLI reference
 
-The command list of Keystand (`keystand`; `keystand --help` prints the usage). `--to` takes a store's own name or its product name: `--to 1password` is `op`, `--to bitwarden` is `bw`. The Python build (`keystand-py`) was removed on 2026-12-08; its Gmail API commands (`gmail`, D27) were not carried over (`gmail-code` reads emailed codes through the extension), nor its unscoped legacy drive (any tab, CSS selectors, agent `screenshot`): the drive surface is session-bound and works by snapshot refs.
+The command list of Keystand (`keystand`; `keystand --help` prints the usage). `--to` takes a store's own name or its product name: `--to 1password` is `op`, `--to bitwarden` is `bw`. `--to onecli:vault=V` and `--to authsome` deliver to OneCLI's gateway and to authsome (write-only, experimental: list them in the global config first; [stores](stores.md)). The Python build (`keystand-py`) was removed on 2026-12-08; its Gmail API commands (`gmail`, D27) were not carried over (`gmail-code` reads emailed codes through the extension), nor its unscoped legacy drive (any tab, CSS selectors, agent `screenshot`): the drive surface is session-bound and works by snapshot refs.
 
 ## At a terminal
 

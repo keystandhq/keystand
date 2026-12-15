@@ -235,7 +235,7 @@ export async function deliverReadKey(h: Helper, s: Session, b: Obj, r: Obj): Pro
   for (const [k, v] of Object.entries(b.fwd_env ?? {})) if (typeof v === "string") fwd[k] = v;
   let fl;
   try {
-    fl = await flowFor(h.o.home, { forwarded: fwd, fetchFn: h.o.fetchFn });
+    fl = await flowFor(h.o.home, { forwarded: fwd, fetchFn: h.o.fetchFn, places: h.o.places });
   } catch (x) {
     if (x instanceof ConfigError) return [400, { error: `~/.keystand/config.json: ${x.message}` }];
     throw x;

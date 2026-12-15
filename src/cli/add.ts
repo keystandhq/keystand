@@ -305,7 +305,7 @@ export async function cmdAdd(c: Ctx, pos: string[], f: Flags, deps: AddDeps = {}
 
   let fl: Flow;
   try {
-    fl = await flowFor(c.home, { cwd: Deno.cwd(), fetchFn: deps.fetchFn });
+    fl = await flowFor(c.home, { cwd: Deno.cwd(), fetchFn: deps.fetchFn, places: c.places });
   } catch (x) {
     if (x instanceof ConfigError) {
       return emit(c, result("error", { action: "add", site, error: `~/.keystand/config.json: ${x.message}` }), asJson);
@@ -470,7 +470,7 @@ async function addBrowser(
   }
   let fwd: Obj = {};
   try {
-    const fl = await flowFor(c.home, { cwd: Deno.cwd() });
+    const fl = await flowFor(c.home, { cwd: Deno.cwd(), places: c.places });
     try {
       fwd = forwardedEnv(fl);
     } finally {

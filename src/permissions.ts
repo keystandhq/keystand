@@ -141,6 +141,8 @@ export const STORE_CLIS = [
   "railway",
   "netlify",
   "node", // latchkey: runs latchkey's exported runCli with the key on stdin (src/helper/stores/latchkey.ts)
+  "onecli",
+  "authsome",
   "git",
 ];
 /** `keystand add --from-clipboard` (the CLI only, never the helper): read the clipboard once, then offer to clear it.
@@ -186,6 +188,8 @@ export const PHASE2_HELPER: Profile = {
 
 /** Every store's auth variables (src/core/stores_table.json): a child CLI may get them, never anything else. */
 export const STORE_AUTH_ENV: readonly string[] = [
+  "AUTHSOME_BASE_URL",
+  "AUTHSOME_HOME",
   "AWS_ACCESS_KEY_ID",
   "AWS_CONFIG_FILE",
   "AWS_DEFAULT_REGION",
@@ -224,6 +228,8 @@ export const STORE_AUTH_ENV: readonly string[] = [
   "NETLIFY_AUTH_TOKEN",
   "NETLIFY_SITE_ID",
   "NODE_EXTRA_CA_CERTS",
+  "ONECLI_API_HOST",
+  "ONECLI_API_KEY",
   "OP_ACCOUNT",
   "OP_BIOMETRIC_UNLOCK_ENABLED",
   "OP_CONFIG_DIR",

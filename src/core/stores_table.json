@@ -828,38 +828,53 @@
    "consumes": "Latchkey keeps credentials in its own store and injects them: `latchkey curl ...`"
   },
   "authsome": {
-   "title": "authsome (detect only)",
+   "title": "authsome",
    "caps": {
     "read": false,
     "find": false,
-    "delete": false,
-    "write_only": false,
+    "delete": true,
+    "write_only": true,
     "scoped_to_project": false,
     "recovery": false,
-    "detect_only": true
+    "detect_only": false
    },
-   "experimental": false,
+   "experimental": true,
    "options": {},
-   "auth_env": [],
+   "auth_env": [
+    "AUTHSOME_HOME",
+    "AUTHSOME_BASE_URL"
+   ],
    "binary": "authsome",
-   "consumes": "authsome reads keys from .env on `authsome onboard`: deliver with --to env, then run `authsome onboard`"
+   "consumes": "authsome adds the key to the app's calls: `authsome run -- cmd`"
   },
   "onecli": {
-   "title": "OneCLI (detect only)",
+   "title": "OneCLI",
    "caps": {
     "read": false,
     "find": false,
-    "delete": false,
-    "write_only": false,
+    "delete": true,
+    "write_only": true,
     "scoped_to_project": false,
     "recovery": false,
-    "detect_only": true
+    "detect_only": false
    },
-   "experimental": false,
-   "options": {},
-   "auth_env": [],
+   "experimental": true,
+   "options": {
+    "vault": [
+     "vault",
+     [
+      "global",
+      "inline",
+      "project"
+     ]
+    ]
+   },
+   "auth_env": [
+    "ONECLI_API_KEY",
+    "ONECLI_API_HOST"
+   ],
    "binary": "onecli",
-   "consumes": "OneCLI holds keys in its own vault (dashboard or `onecli vaults items add`); agents use `onecli exec -- cmd`"
+   "consumes": "OneCLI's gateway adds the key to calls to the site's API host: `onecli exec --vault V -- cmd` (agents) or `onecli run --vault V -- cmd` (a person)"
   }
  }
 }

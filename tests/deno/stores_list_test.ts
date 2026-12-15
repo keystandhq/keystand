@@ -372,12 +372,15 @@ Deno.test("latchkey: EMBED finds the package beside the binary and passes the he
   }
 });
 
-fakeTest("detect-only stores: status probes, store refuses with how they get keys", async (f) => {
-  for (const name of ["authsome", "onecli"]) {
-    const s = mk(f, name, {});
-    assert((await s.status()).ready, name);
-    const e = await caught(async () => s.store(await ctx(), new Secret(KEY)));
-    assert(e instanceof StoreError && e.kind === "unsupported" && e.message.startsWith(`${name}: `), String(e));
-  }
-  assertEquals((await f.calls()).map((c) => c.argv), [["--version"], ["status"]]);
+fakeTest("onecli and authsome: status probes (store, delete: stores_onecli_authsome_test.ts)", async (f) => {
+  assert((await mk(f, "authsome", {}).status()).ready, "authsome");
+  assert((await mk(f, "onecli", { vault: "Agents" }).status()).ready, "onecli");
+  assertEquals((await f.calls()).map((c) => c.argv), [["--version"], ["whoami", "--json"], [
+    "vaults",
+    "services",
+    "list",
+    "--vault",
+    "Agents",
+    "--json",
+  ]]);
 });

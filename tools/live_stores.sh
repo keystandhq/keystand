@@ -14,6 +14,12 @@
 #     config (written to the 0700 scratch dir, never printed) and to revoke it on exit; the test sees only that token.
 #   gcp: KEYSTAND_LIVE_GCP_PROJECT=<a throwaway project id> with Secret Manager enabled, and `gcloud auth login` done.
 #     gcloud's own config (~/.config/gcloud) is passed through CLOUDSDK_CONFIG; secrets are keystand-kgtest-* only.
+#   onecli: KEYSTAND_LIVE_ONECLI_VAULT=<a throwaway vault> after `onecli login`; the scratch HOME gets a link to the
+#     human's ~/.onecli (the sign-in) and nothing else of theirs. Services are keystand-kgtest-<id> and kgtest-foreign,
+#     for a host under the reserved .example TLD, deleted by the test.
+# And one local tool with no account:
+#   authsome: a throwaway AUTHSOME_HOME in the scratch dir and its own daemon on a random port (never the user's
+#     authsome or its daemon on 7998); the daemon is stopped on exit.
 # Needs Docker for pass/secret-tool/aws/bw/infisical, and deno (the tests and the Vaultwarden signup are Deno).
 #
 # Safety: everything lives in a 0700 scratch dir; HOME points there (vault token, aws/bw/latchkey
@@ -22,7 +28,7 @@
 # dev servers and the scratch dir are removed on exit, even on failure.
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-ALL="pass secret-tool vault openbao aws bw infisical latchkey doppler gcp"
+ALL="pass secret-tool vault openbao aws bw infisical latchkey doppler gcp onecli authsome"
 WANT=" ${*:-$ALL} "
 want() { [[ "$WANT" == *" $1 "* ]]; }
 
@@ -31,12 +37,15 @@ export DOCKER_CONFIG="${DOCKER_CONFIG:-$HOME/.docker}"   # keep Docker's context
 REAL_HOME="$HOME"   # used only for the Doppler token mint/revoke and the gcloud config below
 S="$(mktemp -d "${TMPDIR:-/tmp}/kg-live.XXXXXX")"; chmod 700 "$S"
 mkdir -p "$S/home"; export HOME="$S/home"
-for v in $(env | grep -oE '^(AWS_|VAULT_|BAO_|BW_|BITWARDENCLI_|INFISICAL_|LATCHKEY_|PASSWORD_STORE_|GNUPGHOME|OP_|DOPPLER_|CLOUDSDK_)[A-Z_]*' ); do unset "$v"; done
+for v in $(env | grep -oE '^(AWS_|VAULT_|BAO_|BW_|BITWARDENCLI_|INFISICAL_|LATCHKEY_|PASSWORD_STORE_|GNUPGHOME|OP_|DOPPLER_|CLOUDSDK_|ONECLI_|AUTHSOME_)[A-Z_]*' ); do unset "$v"; done
 export KEYSTAND_LIVE=1
 PIDS=(); CTRS=(); NET=""
 LINUX_IMAGE="keystand-live-linux-deno"
 
 cleanup() {
+  if [ -n "${AUTHSOME_HOME:-}" ] && command -v authsome >/dev/null; then
+    authsome daemon stop >/dev/null 2>&1 && echo "live: throwaway authsome daemon stopped"
+  fi
   if [ -n "${DOPPLER_SLUG:-}" ]; then
     HOME="$REAL_HOME" env -u DOPPLER_TOKEN doppler configs tokens revoke --slug "$DOPPLER_SLUG" -p "$DOPPLER_PROJ" -c dev >/dev/null 2>&1 \
       && echo "live: Doppler test token revoked" || echo "live: Doppler test token NOT revoked (it expires in 30 minutes)"
@@ -164,8 +173,27 @@ if want gcp; then
   else skip gcp "set KEYSTAND_LIVE_GCP_PROJECT to a throwaway project with Secret Manager, after gcloud auth login"; fi
 fi
 
+# ---- OneCLI: a throwaway vault in the human's account, through their own `onecli login` ----
+if want onecli; then
+  if [ -n "${KEYSTAND_LIVE_ONECLI_VAULT:-}" ] && command -v onecli >/dev/null; then
+    # onecli reads its sign-in from ~/.onecli: a link in the scratch HOME to the human's, nothing else of theirs
+    [ -d "$REAL_HOME/.onecli" ] && ln -s "$REAL_HOME/.onecli" "$HOME/.onecli"
+    if onecli whoami --json >/dev/null 2>&1; then export KEYSTAND_LIVE_ONECLI_VAULT
+    else skip onecli "onecli whoami failed (run onecli login)"; unset KEYSTAND_LIVE_ONECLI_VAULT; fi
+  else skip onecli "set KEYSTAND_LIVE_ONECLI_VAULT to a throwaway vault, after onecli login"; fi
+fi
+
+# ---- authsome: a throwaway home and daemon port (the user's ~/.authsome and its 7998 daemon are never used) ----
+if want authsome; then
+  if command -v authsome >/dev/null; then
+    mkdir -p -m 700 "$S/authsome"
+    export AUTHSOME_HOME="$S/authsome" AUTHSOME_BASE_URL="http://127.0.0.1:$(port)"
+  else skip authsome "no authsome (uv tool install authsome)"; fi
+fi
+
 tname() { case "$1" in pass) echo pass;; secret-tool) echo secret_tool_linux;; vault) echo vault;;
   openbao) echo openbao;; aws) echo aws_sm;; bw) echo bw;; infisical) echo infisical;;
-  latchkey) echo latchkey;; doppler) echo doppler;; gcp) echo gcp_sm;; esac; }   # bash 3.2 (macOS): no associative arrays
+  latchkey) echo latchkey;; doppler) echo doppler;; gcp) echo gcp_sm;; onecli) echo onecli;;
+  authsome) echo authsome;; esac; }   # bash 3.2 (macOS): no associative arrays
 F=""; for n in $WANT; do t="$(tname "$n")"; [ -n "$t" ] && F="$F|$t"; done
 deno test --no-prompt -A --filter "/^(${F#|})$/" "$ROOT/tests/live/live_stores_test.ts"

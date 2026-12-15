@@ -33,6 +33,7 @@ import {
   type Pointer,
   Query,
   reasonOfKind,
+  type RecipeFn,
   Secret,
   type StatusReason,
   statusReason,
@@ -188,6 +189,8 @@ export interface FlowInit {
   runner?: any;
   registry?: Record<string, typeof Store>;
   fetchFn?: typeof fetch;
+  /** the resolved recipe for a site, for stores that address the site's API host (OneCLI) */
+  recipeFor?: RecipeFn | null;
 }
 
 export class Flow {
@@ -207,6 +210,8 @@ export class Flow {
   wantProfile: string | null = null;
   /** The project the caller runs in (its .env pointers are readable only from there). */
   here: Project | null = null;
+  /** The resolved recipe for a site (src/core/resolve.ts), handed to stores that need the site's API host. */
+  recipeFor: RecipeFn | null = null;
 
   constructor(home: string, o: FlowInit) {
     this.home = home;
@@ -218,6 +223,7 @@ export class Flow {
     this.runner = o.runner;
     this.registry = o.registry ?? STORES;
     this.fetchFn = o.fetchFn;
+    this.recipeFor = o.recipeFor ?? null;
     this.machine = typeof (this.cfg as any).machineLabel === "function"
       ? this.cfg.machineLabel()
       : facts.machineLabel();
@@ -238,7 +244,7 @@ export class Flow {
     }
     for (const [k, v] of Object.entries(opts ?? {})) if (!k.startsWith("_allow")) o[k] = v;
     if (cls.runsInProject && !o._root && this.here?.root) o._root = this.here.root;
-    return new cls(o, { env, runner: this.runner, home: this.home, fetchFn: this.fetchFn });
+    return new cls(o, { env, runner: this.runner, home: this.home, fetchFn: this.fetchFn, recipeFor: this.recipeFor });
   }
 
   ctx(
@@ -994,8 +1000,12 @@ export class Flow {
         );
       }
     }
+    if (o.site && o.varName) {
+      const why = await this.notReadyFor(pl.targets, o.site, o.varName);
+      if (why) return block(why[0], "not_configured", `${why[0]}: ${why[1]}`);
+    }
     if (o.varName) {
-      const taken = await this.namesTaken(pl.targets, o.varName, o.proj ?? null);
+      const taken = await this.namesTaken(pl.targets, o.varName, o.proj ?? null, o.site ?? null);
       if (taken) {
         const [store, where] = taken;
         const b = block(
@@ -1016,16 +1026,42 @@ export class Flow {
 
   /** [store, where] of the first name-addressed target where `varName` holds someone else's value, else null. A store
    * that can't be asked doesn't block here: its own store() refuses a foreign value again just before writing. */
-  async namesTaken(targets: Target[], varName: string, proj: Project | null): Promise<[string, string] | null> {
+  async namesTaken(
+    targets: Target[],
+    varName: string,
+    proj: Project | null,
+    site: string | null = null,
+  ): Promise<[string, string] | null> {
     for (const [name, opts] of targets) {
       let where: string | null;
       try {
-        where = await this.openStore(name, opts).nameTaken(varName, await this.ownersIn(name), proj?.envFile ?? null);
+        where = await this.openStore(name, opts).nameTaken(
+          varName,
+          await this.ownersIn(name),
+          proj?.envFile ?? null,
+          site,
+        );
       } catch (x) {
         if (x instanceof StoreError || x instanceof InvalidIdent) continue;
         throw x;
       }
       if (where) return [name, where];
+    }
+    return null;
+  }
+
+  /** [store, why] of the first target that can't take this site's key under this env var (Store.readyFor: OneCLI
+   * needs the site's API host, authsome a provider reading the var), else null. Before a mint, so nothing is made. */
+  async notReadyFor(targets: Target[], site: string, varName: string): Promise<[string, string] | null> {
+    for (const [name, opts] of targets) {
+      let why: string | null;
+      try {
+        why = await this.openStore(name, opts).readyFor(site, varName);
+      } catch (x) {
+        if (x instanceof StoreError || x instanceof InvalidIdent) why = msg(x);
+        else throw x;
+      }
+      if (why) return [name, why];
     }
     return null;
   }
@@ -1605,7 +1641,9 @@ export class Flow {
   async deleteOne(e: Entry, p: Pointer, proj: Project): Promise<string> {
     if (!(p?.store in this.registry)) throw new StoreError("unknown store in pointer", { kind: "invalid" });
     if (await this.superseded(e, p)) return "superseded";
-    return await this.openStore(p.store, null, p.scope ?? null).delete(p, this.ctx(e, proj));
+    // a store that can tell its copy only by the value (authsome) gets it from the ledger's own readable copies
+    const value = this.registry[p.store].deleteNeedsValue ? (await this.readAny(e))[0] : null;
+    return await this.openStore(p.store, null, p.scope ?? null).delete(p, this.ctx(e, proj), value);
   }
 
   /** Delete every copy of a revoked key, recovery store last. Returns [deleted, pending]. */

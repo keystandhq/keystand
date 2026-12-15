@@ -100,7 +100,7 @@ export function realIO(c: Ctx, profile: string | null = null): TourIO {
       };
     },
     get: async (site, quiet) => {
-      const fl = await flowFor(c.home, { cwd: Deno.cwd() });
+      const fl = await flowFor(c.home, { cwd: Deno.cwd(), places: c.places });
       try {
         return await requestGet(c, fl, site, { env: ".env", profile }, quiet);
       } finally {
@@ -108,7 +108,7 @@ export function realIO(c: Ctx, profile: string | null = null): TourIO {
       }
     },
     readKey: async (id) => {
-      const fl = await flowFor(c.home, { cwd: Deno.cwd() });
+      const fl = await flowFor(c.home, { cwd: Deno.cwd(), places: c.places });
       try {
         const s = await fl.readKey(id);
         return s ? s.revealStr() : null;

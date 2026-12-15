@@ -142,7 +142,7 @@ function plainErr(c: Ctx, res: Obj) {
 }
 
 async function withFlow<T>(c: Ctx, fn: (fl: Flow) => Promise<T>): Promise<T> {
-  const fl = await flowFor(c.home, { cwd: Deno.cwd() });
+  const fl = await flowFor(c.home, { cwd: Deno.cwd(), places: c.places });
   try {
     return await fn(fl);
   } finally {
@@ -273,7 +273,7 @@ export async function cmdGet(c: Ctx, pos: string[], f: Flags, m: Multi): Promise
   }
   let fl: Flow;
   try {
-    fl = await flowFor(c.home, { cwd: Deno.cwd() });
+    fl = await flowFor(c.home, { cwd: Deno.cwd(), places: c.places });
   } catch (x) {
     if (x instanceof ConfigError) {
       return emitGet(c, result("error", { site, error: `~/.keystand/config.json: ${x.message}` }), asJson);
@@ -530,7 +530,7 @@ export async function cmdSync(c: Ctx, pos: string[], f: Flags): Promise<number> 
   const asJson = !!f["--json"];
   let fl: Flow;
   try {
-    fl = await flowFor(c.home, { cwd: Deno.cwd() });
+    fl = await flowFor(c.home, { cwd: Deno.cwd(), places: c.places });
   } catch (x) {
     if (x instanceof ConfigError) {
       return emit(c, result("error", { error: `~/.keystand/config.json: ${x.message}` }), asJson);
@@ -840,7 +840,7 @@ export async function storeStatuses(fl: Flow, names?: string[]): Promise<[any, S
 export async function cmdStores(c: Ctx, f: Flags): Promise<number> {
   let fl: Flow;
   try {
-    fl = await flowFor(c.home, { cwd: Deno.cwd() });
+    fl = await flowFor(c.home, { cwd: Deno.cwd(), places: c.places });
   } catch (x) {
     if (x instanceof ConfigError) {
       c.err(`keystand: ~/.keystand/config.json: ${x.message}`);
@@ -1214,7 +1214,7 @@ export async function cmdRotate(c: Ctx, pos: string[], f: Flags, m: Multi): Prom
   const asJson = !!f["--json"];
   let fl: Flow, grace: number | null = null;
   try {
-    fl = await flowFor(c.home, { cwd: Deno.cwd() });
+    fl = await flowFor(c.home, { cwd: Deno.cwd(), places: c.places });
     if (typeof f["--grace"] === "string") grace = parseDuration(f["--grace"]);
   } catch (x) {
     if (x instanceof ConfigError || x instanceof Error) {
@@ -1422,7 +1422,7 @@ export async function cmdAdopt(c: Ctx, pos: string[], f: Flags): Promise<number>
   }
   let fl: Flow;
   try {
-    fl = await flowFor(c.home, { cwd: Deno.cwd() });
+    fl = await flowFor(c.home, { cwd: Deno.cwd(), places: c.places });
   } catch (x) {
     if (x instanceof ConfigError) {
       c.err(`keystand: ~/.keystand/config.json: ${x.message}`);

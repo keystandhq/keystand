@@ -107,6 +107,25 @@ export async function readWith(
         command: r.command.replace("infisical run", "infisical run" + pid + path),
         how: r.how,
       });
+    } else if (store === "onecli") {
+      // the gateway adds the key to the app's calls to the site's API host; the env var itself is not set
+      const vault = typeof sc.vault === "string" ? ` --vault ${JSON.stringify(sc.vault)}` : "";
+      out.push({
+        store,
+        kind: "runner",
+        app_reads: true,
+        command: `onecli exec${vault} -- ${cmd}`,
+        how: `OneCLI's gateway adds the key to the app's calls to ${sc.host ?? "the site's API host"} ` +
+          "(the app never holds it; a person starting an agent uses `onecli run` instead)",
+      });
+    } else if (store === "authsome") {
+      out.push({
+        store,
+        kind: "runner",
+        app_reads: true,
+        command: `authsome run -- ${cmd}`,
+        how: "authsome adds the key to the app's calls (the app never holds it)",
+      });
     } else if (store === "op") {
       const tpl = p ? await opTemplate(root, varName, String(p.loc)) : null;
       if (tpl) {
