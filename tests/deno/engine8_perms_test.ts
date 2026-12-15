@@ -82,7 +82,11 @@ Deno.test("engine 8: minEngine 8 in TS and Python (v1, v2 jobs); nothing else in
     // engine-13 field (step.optional: a new account's setup steps; axiom)
     const thirteen = JSON.stringify(rr).includes('"optional"');
     const me = recipeMinEngine(rr);
-    assert(me < 8 || (me === 9 && nine) || (me === 10 && ten) || (me === 12 && f.name === "maptiler.json") || (me === 13 && thirteen), f.name);
+    assert(
+      me < 8 || (me === 9 && nine) || (me === 10 && ten) || (me === 12 && f.name === "maptiler.json") ||
+        (me === 13 && thirteen),
+      f.name,
+    );
   }
 });
 

@@ -148,7 +148,13 @@ export function stepV2ToV1(st: Obj): Obj | null {
     case "keystand.fill": {
       const sel = onlyCss(p.selectors);
       return sel
-        ? { action: "fill", selector: sel, value: p.value, ...(p.optional !== undefined ? { optional: p.optional } : {}), ...(p.note !== undefined ? { note: p.note } : {}) }
+        ? {
+          action: "fill",
+          selector: sel,
+          value: p.value,
+          ...(p.optional !== undefined ? { optional: p.optional } : {}),
+          ...(p.note !== undefined ? { note: p.note } : {}),
+        }
         : null;
     }
     case "keystand.select": {
