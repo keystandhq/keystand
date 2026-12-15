@@ -442,6 +442,8 @@ pre.code code{white-space:pre}
 .hero h1 span:first-child{font-weight:500;color:var(--ks-ink)}
 .hero h1 span+span{color:var(--ks-blue-text);font-weight:800}
 .hero-sub{font-size:18px;line-height:1.55;color:var(--ks-muted);max-width:56ch;margin:18px 0 24px}
+.hero-sub a{color:inherit;text-decoration:underline;text-decoration-color:var(--ks-line-strong);text-underline-offset:3px}
+.hero-sub a:hover{color:var(--ks-blue);text-decoration-color:currentColor}
 .hero-cta{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 /* the hero animation (build.ts HERO_ART): copy left, the o>> mark right; stacked on narrow screens. The box keeps
    its aspect ratio, so nothing shifts while it loads. Colours are the design tokens, so light and dark both work. */
@@ -510,6 +512,10 @@ pre.code code{white-space:pre}
 .prop-video video,.prop-video img{display:block;width:100%;height:100%;object-fit:cover}
 .prop-video figcaption{position:absolute;left:10px;bottom:10px;font:var(--ks-text-label);text-transform:uppercase;letter-spacing:.08em;color:var(--ks-code-text);background:rgba(15,27,61,.75);border-radius:var(--ks-radius-pill);padding:4px 10px}
 .prop .prop-cap{grid-area:cap;margin:0;max-width:30em;font-size:13.5px;line-height:1.5;color:var(--ks-muted)}
+.prop-links{display:block;margin-top:14px;font-size:15px;font-weight:600}
+.prop-links a{color:var(--ks-blue);text-decoration:none}
+.prop-links a:hover{text-decoration:underline}
+.btn-2 svg{flex:none}
 .prop-len{display:inline-block;margin:0 8px 0 0;font:600 12px var(--ks-mono);color:var(--ks-ink);background:var(--ks-surface-0);border:1px solid var(--ks-line);border-radius:var(--ks-radius-pill);padding:1px 8px;vertical-align:1px}
 .prop-len::before{content:"\\25B6\\FE0E ";font-size:9px}
 :root{--hdr:84px}

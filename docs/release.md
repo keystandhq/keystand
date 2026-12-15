@@ -269,6 +269,15 @@ custom domain, with no release. Trust comes from the Ed25519 signature under the
 - **Names:** `keystand` on npm, the `@keystand` scope and the tap name are unchecked.
 - **Chrome Web Store review**: `debugger` and `<all_urls>` will get a close look; the listing must explain both.
 
+## Deploying the site from this machine: `deno task deploy:site`
+
+GitHub Actions is off on keystandhq/keystand, so `site.yml` doesn't run; the site is deployed from the maintainer's
+machine. `deno task deploy:site` fetches origin, builds `origin/main` (or `--ref REF`) in a temporary clean worktree
+(never the working folder, so uncommitted or unpushed work can't go live), runs the site and install tests, runs
+`deno task site`, deploys with `wrangler pages deploy` (wrangler's own login) to `keystand-site`, branch `main`, then
+checks that keystand.dev serves that build. `--dry-run` stops before the deploy. The whole release, step by step:
+`.claude/skills/keystand-release/SKILL.md`.
+
 ## Is everything lined up? `deno task ship`
 
 Read-only. It checks the version in every file, git (clean and pushed), the GitHub release (every archive and the signed

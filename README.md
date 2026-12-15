@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://keystand.dev"><img src="https://img.shields.io/badge/keystand.dev-2f5bea?style=flat-square" alt="keystand.dev"></a>
-  <a href="https://keystand.dev/get/"><img src="https://img.shields.io/badge/APIs-75-2f5bea?style=flat-square" alt="75 APIs"></a>
+  <a href="https://keystand.dev/get/"><img src="https://img.shields.io/badge/API%20keys-100%2B-2f5bea?style=flat-square" alt="100+ API keys"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/licence-Apache--2.0-1f2328?style=flat-square" alt="Apache-2.0"></a>
   <a href="AUDIT.md"><img src="https://img.shields.io/badge/audit-deno%20task%20audit-1f2328?style=flat-square" alt="Audit it yourself"></a>
 </p>
@@ -48,9 +48,9 @@ prints the evidence.</p>
 </tr>
 </table>
 
-## 75 APIs, one command each
+## 100+ API keys, one command each
 
-<a href="https://keystand.dev/get/"><img src="docs/img/readme-apis.png" alt="Airtable, Anthropic, Deepgram, GitHub, OpenAI, Stripe, Vercel and 68 more" width="100%"></a>
+<a href="https://keystand.dev/get/"><img src="docs/img/readme-apis.png" alt="Airtable, Anthropic, Deepgram, GitHub, OpenAI, Stripe, Vercel and many more" width="100%"></a>
 
 <p align="center"><sub>Hunting a free tier? <a href="https://keystand.dev/free-ai-api-keys/">Free API keys, compared</a>.</sub></p>
 
