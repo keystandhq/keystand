@@ -571,9 +571,10 @@
         "stability.ai",
         "platform.stability.ai",
         "api.stability.ai",
-        "auth.stability.ai"
+        "auth.stability.ai",
+        "generous-milk-49.authkit.app"
       ],
-      "reviewed": "2026-12-08",
+      "reviewed": "2026-12-15",
       "evidence": [
         "https://platform.stability.ai/account/keys"
       ]

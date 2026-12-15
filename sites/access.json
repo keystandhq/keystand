@@ -378,7 +378,7 @@
         {
           "by": "live-run",
           "date": "2026-12-10",
-          "result": "Signed in with Google SSO. Cloud console -> API keys shows: 'API access isn\u2019t active yet. Add a payment method to start running requests and claim $5 in free credits.' Skipped per payment rule."
+          "result": "Signed in with Google SSO. Cloud console -> API keys shows: 'API access isn’t active yet. Add a payment method to start running requests and claim $5 in free credits.' Skipped per payment rule."
         }
       ]
     },
@@ -1265,7 +1265,7 @@
         {
           "by": "live-run",
           "date": "2026-12-10",
-          "result": "Signed in with Google SSO. Settings -> API keys shows 'Create key' [disabled]: 'API requests only run on purchased credits. Free credits can\u2019t be used with the API.' Skipped per payment rule."
+          "result": "Signed in with Google SSO. Settings -> API keys shows 'Create key' [disabled]: 'API requests only run on purchased credits. Free credits can’t be used with the API.' Skipped per payment rule."
         }
       ]
     },
@@ -2485,6 +2485,11 @@
           "by": "public-page",
           "date": "2026-12-08",
           "result": "auth host: Google, Continue with email"
+        },
+        {
+          "by": "live-run",
+          "date": "2026-12-15",
+          "result": "Google SSO on AuthKit tenant, basic consent; key minted and check valid; no revoke (rows show a mask only)"
         }
       ]
     },
@@ -3246,7 +3251,7 @@
         {
           "by": "live-run",
           "date": "2026-12-11",
-          "result": "Site states: 'Email ve tek kullan\u0131ml\u0131k do\u011frulama koduyla kay\u0131t olun' (register with email + one-time code)."
+          "result": "Site states: 'Email ve tek kullanımlık doğrulama koduyla kayıt olun' (register with email + one-time code)."
         }
       ]
     },

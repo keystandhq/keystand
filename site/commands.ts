@@ -1260,6 +1260,18 @@ export const REF: Record<string, Ref> = {
     examples: [["keystand reload"]],
     related: ["pair", "doctor"],
   },
+  unstick: {
+    group: "doctor",
+    summary:
+      "Free a Chrome profile whose extension is stuck on a job: abort the job, and reload the extension if that is not enough. A job that is only busy is left alone unless you pass --now.",
+    flags: [
+      ["--now", "Cancel the running job even if it is not stuck."],
+      ["--profile EMAIL", "The Chrome profile to free (default: the only connected one)."],
+      J,
+    ],
+    examples: [["keystand unstick"], ["keystand unstick --now"]],
+    related: ["reload", "profiles", "doctor"],
+  },
   licenses: {
     group: "doctor",
     summary: "The third-party notices built into the binary.",
