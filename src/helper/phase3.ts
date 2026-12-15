@@ -135,7 +135,11 @@ export async function approvalPolicy(
   profile: string | null,
   site: string | null,
   cwd: string | null = null,
+  pw = false,
 ): Promise<Policy> {
+  // Playwright drives the paired Chrome itself: no extension profile is routed, so the settings in force (the global
+  // policy and the project's) decide; there is no profile to look a per-profile override up by
+  if (pw) return await jobPolicy(h.o.home, cwd, null, false);
   const rt = await h.route(profile, site);
   if (rt.error) return denyPolicy();
   return await jobPolicy(h.o.home, cwd, rt.target ?? null, true);
@@ -164,9 +168,11 @@ export async function gatedApprove(
     cwd?: string | null;
     hostile?: boolean;
     terminalYes?: boolean;
+    /** the browser is Playwright (no extension profile to route by) */
+    pw?: boolean;
   },
 ): Promise<Gated> {
-  const pol = await approvalPolicy(h, o.profile ?? null, a.site, o.cwd ?? null);
+  const pol = await approvalPolicy(h, o.profile ?? null, a.site, o.cwd ?? null, o.pw === true);
   const mode = pol[o.setting];
   const what = o.setting.replace(/_approval$/, "").replaceAll("_", " ");
   if (!o.hostile && o.trusted(mode)) {

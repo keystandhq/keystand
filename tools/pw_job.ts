@@ -32,6 +32,25 @@ async function pairedProfile(): Promise<string | undefined> {
   }
 }
 
+/** The Google account the paired Chrome profile is signed in to, from Chrome's own profile list (Local State); the
+ * sign-in routine uses it to pick that exact account row, so it is needed for a site that signs in by Google. */
+export async function pairedProfileEmail(chromeDir?: string, profile?: string): Promise<string | undefined> {
+  try {
+    const home = Deno.env.get("KEYSTAND_HOME") ?? `${Deno.env.get("HOME") ?? ""}/.keystand`;
+    const b = JSON.parse(await Deno.readTextFile(`${home}/browser.json`))?.playwright ?? {};
+    const prof = profile ?? b.profile;
+    const dir = chromeDir ?? (typeof b.chromeDir === "string" && b.chromeDir ? b.chromeDir : null) ??
+      (Deno.build.os === "darwin" ? `${Deno.env.get("HOME")}/Library/Application Support/Google/Chrome` : null) ??
+      null;
+    if (!dir || typeof prof !== "string") return undefined;
+    const st = JSON.parse(await Deno.readTextFile(`${dir}/Local State`));
+    const email = st?.profile?.info_cache?.[prof]?.user_name;
+    return typeof email === "string" && /^[^@\s]{1,64}@[^@\s]{1,255}$/.test(email) ? email : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 const out = (o: Record<string, unknown>) => console.log(JSON.stringify(o));
 
 /** RunResult / GetResult status -> the error kinds the helper already routes on (needs-login, step-failed, no-key...). */
@@ -76,6 +95,7 @@ async function runRevoke(raw: Record<string, unknown>): Promise<void> {
     Deno.exit(1);
   }
   let s;
+  let code = 1;
   try {
     s = await connectExtension({
       userDataDir: typeof raw.chromeDir === "string" ? raw.chromeDir : undefined,
@@ -85,19 +105,23 @@ async function runRevoke(raw: Record<string, unknown>): Promise<void> {
     const r = await revokeRow(s.page as any, engine, args);
     if ("error" in r) {
       out(r);
-      Deno.exit(1);
+      code = 1;
+      return;
     }
     out({ ok: true, data: r });
-    Deno.exit(0);
+    code = 0;
+    return;
   } catch (e) {
     const m = String((e as Error)?.message ?? e).replace(/\s+/g, " ").slice(0, 160);
     out({
       error: `the Playwright revoke failed: ${m}`,
       errorInfo: { kind: "step-failed", step: null, action: "revoke" },
     });
-    Deno.exit(1);
+    code = 1;
+    return;
   } finally {
-    await s?.close().catch(() => {});
+    await s?.close().catch(() => {}); // Deno.exit skips a finally: exit only after the tab is closed
+    Deno.exit(code);
   }
 }
 
@@ -113,6 +137,7 @@ async function runRows(raw: Record<string, unknown>): Promise<void> {
     Deno.exit(2);
   }
   let s;
+  let code = 1;
   try {
     s = await connectExtension({
       userDataDir: typeof raw.chromeDir === "string" ? raw.chromeDir : undefined,
@@ -140,16 +165,19 @@ async function runRows(raw: Record<string, unknown>): Promise<void> {
     } else {
       out({ ok: true, data: { status: "ok", complete: !!rows, rows: rows ?? [] } });
     }
-    Deno.exit(0);
+    code = 0;
+    return;
   } catch (e) {
     const m = String((e as Error)?.message ?? e).replace(/\s+/g, " ").slice(0, 160);
     out({
       error: `the Playwright rows read failed: ${m}`,
       errorInfo: { kind: "step-failed", step: null, action: "rows" },
     });
-    Deno.exit(1);
+    code = 1;
+    return;
   } finally {
-    await s?.close().catch(() => {});
+    await s?.close().catch(() => {}); // Deno.exit skips a finally: exit only after the tab is closed
+    Deno.exit(code);
   }
 }
 
@@ -174,7 +202,7 @@ if (import.meta.main) {
       site: job.site,
       label: job.label,
       mode: "extension",
-      profileEmail: job.profileEmail,
+      profileEmail: job.profileEmail ?? (await pairedProfileEmail(job.chromeDir)),
       chromeDir: job.chromeDir,
       profileDirectory: job.profileDirectory ?? (await pairedProfile()),
       perms: job.perms?.length ? job.perms : undefined,

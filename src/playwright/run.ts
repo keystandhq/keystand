@@ -23,6 +23,7 @@ export interface PwLocator {
   first(): PwLocator;
   or(other: PwLocator): PwLocator;
   isVisible(): Promise<boolean>;
+  boundingBox?(): Promise<{ width: number; height: number } | null>;
   click(o?: { timeout?: number }): Promise<void>;
   dblclick(o?: { timeout?: number }): Promise<void>;
   hover(o?: { timeout?: number }): Promise<void>;
@@ -120,6 +121,17 @@ export function locator(page: PwPage, l: Loc, scopes: Record<string, string> = {
   }
 }
 
+/** A control's label that the page hides at this window width (`sr-only`: a 1 px clipped span inside the button) is not
+ * what a person presses: the button, link or menu item around it is (Daytona's "Create API Key" at a narrow width). */
+async function pressable(el: PwLocator): Promise<PwLocator> {
+  const box = await el.boundingBox?.().catch(() => null);
+  if (!box || (box.width > 3 && box.height > 3)) return el;
+  const up = el.locator(
+    "xpath=ancestor::*[self::button or self::a or @role='button' or @role='menuitem' or @role='tab'][1]",
+  );
+  return (await up.count().catch(() => 0)) === 1 ? up : el;
+}
+
 /** The first alternative that shows a visible element (after textRe / pick). */
 async function find(
   page: PwPage,
@@ -140,7 +152,8 @@ async function find(
         vis.push(el);
       }
       if (vis.length) {
-        return o.pick === "last" ? vis[vis.length - 1] : typeof o.pick === "number" ? vis[o.pick] ?? null : vis[0];
+        const hit = o.pick === "last" ? vis[vis.length - 1] : typeof o.pick === "number" ? vis[o.pick] ?? null : vis[0];
+        return hit ? await pressable(hit) : null;
       }
     }
     await page.waitForTimeout(250);

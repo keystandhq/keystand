@@ -240,3 +240,38 @@ Deno.test("pwRows: `keystand match` reads the keys list through the runner, in t
   });
   assertEquals([bad.data, bad.errorInfo.kind], [undefined, "step-failed"]);
 });
+
+Deno.test("pairedProfileEmail: the paired profile's Google account comes from Chrome's own profile list, nothing else", async () => {
+  const { pairedProfileEmail } = await import("../../tools/pw_job.ts");
+  const home = await Deno.makeTempDir({ prefix: "keystand-pwemail-" });
+  const chrome = await Deno.makeTempDir({ prefix: "keystand-pwchrome-" });
+  const old = Deno.env.get("KEYSTAND_HOME");
+  Deno.env.set("KEYSTAND_HOME", home);
+  try {
+    await Deno.writeTextFile(
+      `${home}/browser.json`,
+      JSON.stringify({ backend: "playwright", playwright: { profile: "Profile 7", chromeDir: chrome } }),
+    );
+    await Deno.writeTextFile(
+      `${chrome}/Local State`,
+      JSON.stringify({
+        profile: {
+          info_cache: {
+            "Profile 7": { user_name: "someone@example.com" },
+            "Profile 8": { user_name: "other@example.com" },
+          },
+        },
+      }),
+    );
+    assertEquals(await pairedProfileEmail(), "someone@example.com");
+    assertEquals(await pairedProfileEmail(undefined, "Profile 8"), "other@example.com");
+    assertEquals(await pairedProfileEmail(undefined, "Profile 99"), undefined);
+    await Deno.writeTextFile(`${chrome}/Local State`, "not json");
+    assertEquals(await pairedProfileEmail(), undefined); // a broken file never blocks a get
+  } finally {
+    if (old === undefined) Deno.env.delete("KEYSTAND_HOME");
+    else Deno.env.set("KEYSTAND_HOME", old);
+    await Deno.remove(home, { recursive: true }).catch(() => {});
+    await Deno.remove(chrome, { recursive: true }).catch(() => {});
+  }
+});

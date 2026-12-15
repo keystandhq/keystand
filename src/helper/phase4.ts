@@ -430,6 +430,7 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }): Promise<Res> {
             profile: target,
             cwd,
             hostile: false,
+            pw: pwBrowser,
             terminalYes: b.terminal_yes === true,
           },
         );
