@@ -10,7 +10,7 @@ plus the Chrome extension.
 
 | File | Made by | Used by |
 |---|---|---|
-| `keystand-<v>-<target>.tar.gz` (`darwin-arm64`, `darwin-x64`, `linux-x64`, `linux-arm64`) | `tools/release.ts build` | install.sh, Homebrew, npm staging, manual download |
+| `keystand-<v>-<target>.tar.gz` (`darwin-arm64`, `darwin-x64`, `linux-x64`, `linux-arm64`) | `tools/release.ts build` | install.sh, Homebrew, npm staging, manual download. Each archive (the Windows zip too) also holds `extension/`, the same files as the extension zip, until the Web Store listing is live: install.sh puts it in `~/.local/share/keystand/extension`, install.ps1 in `%LOCALAPPDATA%\Keystand\extension`, Homebrew in `$(brew --prefix)/share/keystand/extension`, and each prints that folder with the three clicks (chrome://extensions, Developer mode, Load unpacked). It is covered by `SHA256SUMS` and the signature like the rest of the archive. Once the store listing is live, drop it (`copyExtension` in `build`) and point step 1 at the store |
 | `keystand-<v>-windows-x64.zip` | same | `site/install.ps1`, npm (`@keystand/win32-x64`), manual download. **Untested at run time** until the manual plan in [windows.md](windows.md#manual-test-plan) has been run on a real machine |
 | `keystand-extension-<v>.zip` | same (extension/ minus dotfiles, `.ts`, `.md`, maps) | the Chrome Web Store upload |
 | `SHA256SUMS` (`sha256sum` format, every archive and the extension zip) | `tools/release.ts sums` | install.sh (fail closed), Homebrew formula, npm staging |

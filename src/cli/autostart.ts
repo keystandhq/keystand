@@ -9,7 +9,7 @@
 // runner (no shell, env from scratch). Windows and the real login are unverified on hardware (docs/windows.md).
 import * as fs from "../core/fs.ts";
 import { dirname, join } from "../core/path.ts";
-import { exeName, homeDir, isWindows, powershellPath, system32 } from "../core/platform.ts";
+import { exeName, homeDir, isWindows, powershellPath, showPath, system32 } from "../core/platform.ts";
 import { resolveBin, runCli } from "../helper/stores/runner.ts";
 import { StoreError } from "../helper/stores/base.ts";
 import { answers, type Ctx } from "./next.ts";
@@ -95,6 +95,21 @@ export function windowsLaunch(helper: string, powershell: string): string {
   // short forms on purpose: schtasks /TR holds 261 characters (-nop -noni -w -c are PowerShell's own abbreviations)
   return `"${powershell}" -nop -noni -w hidden -c ` +
     `"Start-Process '${helper}' serve -WorkingDirectory $env:USERPROFILE -WindowStyle Hidden"`;
+}
+
+/** Start the helper now on Windows, the same way the login item does (a logon task or Run entry only runs at the next
+ * sign-in; launchd and systemd start theirs when loaded). The argv for the store runner: no shell, no secret. */
+export function windowsStartNow(helper: string, powershell: string): string[] {
+  if (!safeHelperPath(helper)) throw new Error("keystand: unexpected helper path");
+  return [
+    powershell,
+    "-nop",
+    "-noni",
+    "-w",
+    "hidden",
+    "-c",
+    `Start-Process '${helper}' serve -WorkingDirectory $env:USERPROFILE -WindowStyle Hidden`,
+  ];
 }
 
 export function schtasksCreate(launch: string): string[] {
@@ -302,6 +317,8 @@ export async function cmdAutostart(c: Ctx, pos: string[], flags: Flags): Promise
 export interface AutostartApi {
   status(): Promise<"on" | "off">;
   on(): Promise<string>;
+  /** Windows only: start it now (its login item waits for the next sign-in). */
+  startNow?(): Promise<void>;
 }
 export function realAutostart(): AutostartApi | null {
   const os = osOf(), home = homeDir();
@@ -309,15 +326,32 @@ export function realAutostart(): AutostartApi | null {
   return {
     status: async () => (await status(realDeps(null, home, os))).state,
     on: async () => await enable(realDeps(await findHelper(undefined), home, os)),
+    ...(os === "windows"
+      ? {
+        startNow: async () => {
+          const d = realDeps(await findHelper(undefined), home, os);
+          if (!d.helper || !d.powershell) throw new Error("couldn't find keystand-helper or PowerShell");
+          if ((await d.run(windowsStartNow(d.helper, d.powershell))) !== 0) {
+            throw new Error("PowerShell didn't start it");
+          }
+        },
+      }
+      : {}),
   };
 }
 
 /** `keystand start` / `keystand stop`: the words people use. Start = run now and at every login. */
-export async function cmdStart(c: Ctx, api = realAutostart(), up = () => answers(c, 20)): Promise<number> {
+export async function cmdStart(
+  c: Ctx,
+  api = realAutostart(),
+  up = () => answers(c, 20),
+  alive = () => answers(c, 1),
+): Promise<number> {
   try {
     if (!api) throw new Error("this system has no login service Keystand knows");
     await api.on();
-    if (!await up()) throw new Error("it didn't answer; see ~/.keystand/helper.log");
+    if (api.startNow && !await alive()) await api.startNow();
+    if (!await up()) throw new Error(`it didn't answer; see ${showPath("~/.keystand/helper.log")}`);
   } catch (e) {
     c.err(`keystand: couldn't start in the background: ${(e as Error).message}`);
     c.err("keystand: you can run it in a terminal instead: cd ~ && keystand-helper serve");

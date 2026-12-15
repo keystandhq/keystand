@@ -32,15 +32,20 @@ class Keystand < Formula
   def install
     bin.install "keystand", "keystand-helper"
     prefix.install "LICENSE", "THIRD_PARTY_NOTICES"
+    # the unpacked Chrome extension, for "Load unpacked" until the Web Store listing is live (older archives: none)
+    pkgshare.install "extension" if File.exist?("extension/manifest.json")
   end
 
   def caveats
     <<~EOS
+      Start it (now and at every login): keystand start
       Next:
-        keystand doctor
-        Install the Keystand Chrome extension: https://keystand.dev/docs/#install
-        Start it (now and at every login): keystand start
-        Pair it with the code the extension shows: keystand pair <code>
+        1. Add the extension to Chrome: open chrome://extensions, turn on Developer mode (top right),
+           click Load unpacked and pick this folder: #{opt_pkgshare}/extension
+        2. On the Keystand setup page that opens, click Allow automation.
+        3. Pair: keystand pair <code>   (the code is on the setup page)
+        4. Your first key: keystand tour
+        Stuck? keystand doctor
     EOS
   end
 

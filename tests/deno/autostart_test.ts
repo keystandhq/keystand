@@ -18,6 +18,7 @@ import {
   TR_MAX,
   unitPath,
   windowsLaunch,
+  windowsStartNow,
 } from "../../src/cli/autostart.ts";
 
 const HOME = "/Users/me";
@@ -203,4 +204,34 @@ Deno.test("autostart: keystand start succeeds only when it answers, and the logi
   assert(p.split(":").includes("/opt/homebrew/bin") && p.split(":").includes("/opt/tools/bin"), p);
   assert(!/relative|tmp|\.\.|\$/.test(p), p);
   assert(launchAgentPlist("/Users/x/.local/bin/keystand-helper", "/Users/x").includes("<key>PATH</key>"));
+});
+
+Deno.test("keystand start on Windows: registers the login item, then starts the helper now unless it already answers", async () => {
+  const said: string[] = [];
+  const c = { out: (t: string) => said.push(t), err: (t: string) => said.push(t) } as unknown as Parameters<
+    typeof cmdStart
+  >[0];
+  let started = 0;
+  const api = {
+    status: () => Promise.resolve("off" as const),
+    on: () => Promise.resolve("Scheduled Task"),
+    startNow: () => {
+      started++;
+      return Promise.resolve();
+    },
+  };
+  assertEquals(await cmdStart(c, api, () => Promise.resolve(true), () => Promise.resolve(false)), 0);
+  assertEquals(started, 1);
+  assertEquals(await cmdStart(c, api, () => Promise.resolve(true), () => Promise.resolve(true)), 0);
+  assertEquals(started, 1, "already running: not started twice");
+  const argv = windowsStartNow(WIN_HELPER, PS);
+  assertEquals(argv.slice(0, 6), [PS, "-nop", "-noni", "-w", "hidden", "-c"]);
+  assertEquals(argv[6], `Start-Process '${WIN_HELPER}' serve -WorkingDirectory $env:USERPROFILE -WindowStyle Hidden`);
+  let threw = false;
+  try {
+    windowsStartNow("C:\\x\\keystand-helper.exe'; calc; '", PS);
+  } catch {
+    threw = true;
+  }
+  assert(threw, "only a plain helper path");
 });
