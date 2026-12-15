@@ -24,6 +24,16 @@
     "source": "draft",
     "fetchedAt": "2026-12-08"
   },
+  "snippet": {
+    "value": {
+      "lang": "python",
+      "label": "Send one chat message",
+      "code": "import os\nfrom openai import OpenAI\n\nclient = OpenAI(\n    api_key=os.environ[\"MOONSHOT_API_KEY\"],\n    base_url=\"https://api.moonshot.ai/v1\",\n)\ncompletion = client.chat.completions.create(\n    model=\"kimi-k3.1-pro\",\n    messages=[{\"role\": \"user\", \"content\": \"Hello\"}],\n)\nprint(completion.choices[0].message.content)"
+    },
+    "source": "https://platform.kimi.ai/docs/api/chat",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
+  },
   "pricing": {
     "value": {
       "freeTier": false,

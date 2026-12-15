@@ -25,6 +25,16 @@
     "source": "draft",
     "fetchedAt": "2026-12-09"
   },
+  "snippet": {
+    "value": {
+      "lang": "python",
+      "label": "Ask a model a question",
+      "code": "from together import Together\n\nclient = Together()  # reads TOGETHER_API_KEY from the environment\nresponse = client.chat.completions.create(\n    model=\"MiniMaxAI/MiniMax-M3.1-Flash\",\n    messages=[{\"role\": \"user\", \"content\": \"Say hello\"}],\n)\nprint(response.choices[0].message.content)"
+    },
+    "source": "https://docs.together.ai/docs/quickstart",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
+  },
   "pricing": {
     "value": {
       "freeTier": null,

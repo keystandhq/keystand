@@ -25,6 +25,16 @@
     "source": "draft",
     "fetchedAt": "2026-12-08"
   },
+  "snippet": {
+    "value": {
+      "lang": "bash",
+      "label": "Test the key",
+      "code": "curl https://api.deepgram.com/v1/auth/token \\\n  -H \"Authorization: Token $DEEPGRAM_API_KEY\""
+    },
+    "source": "https://developers.deepgram.com/docs/authenticating",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
+  },
   "pricing": {
     "value": {
       "freeTier": true,

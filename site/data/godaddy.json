@@ -24,6 +24,16 @@
     "source": "draft",
     "fetchedAt": "2026-12-09"
   },
+  "snippet": {
+    "value": {
+      "lang": "bash",
+      "label": "Check a domain",
+      "code": "curl -s \"https://api.godaddy.com/v3/domains/check-availability?domain=your-idea.com\" \\\n  -H \"Authorization: Bearer $GODADDY_API_TOKEN\""
+    },
+    "source": "https://developer.godaddy.com/getstarted",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
+  },
   "pricing": {
     "value": {
       "freeTier": null,

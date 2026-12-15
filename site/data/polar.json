@@ -25,6 +25,16 @@
     "source": "draft",
     "fetchedAt": "2026-12-08"
   },
+  "snippet": {
+    "value": {
+      "lang": "python",
+      "label": "List your organizations",
+      "code": "import os\nfrom polar.v2026_10 import Polar\n\npolar = Polar(os.environ[\"POLAR_TOKEN\"])\n\nfor item in polar.organizations.iter_list(page=1, limit=10):\n    print(item)"
+    },
+    "source": "https://polar.sh/docs/api-reference/organizations/list",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
+  },
   "pricing": {
     "value": {
       "freeTier": true,

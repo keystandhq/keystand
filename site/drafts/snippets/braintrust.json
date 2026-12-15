@@ -1,0 +1,14 @@
+{
+  "site": "braintrust",
+  "snippet": {
+    "value": {
+      "lang": "bash",
+      "label": "List your projects",
+      "code": "curl https://api.braintrust.dev/v1/project \\\n  -H \"Authorization: Bearer $BRAINTRUST_API_KEY\""
+    },
+    "source": "https://docs.braintrust.dev/reference/api",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
+  },
+  "errors": null
+}

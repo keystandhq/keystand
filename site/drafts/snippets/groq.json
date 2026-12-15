@@ -1,0 +1,14 @@
+{
+  "site": "groq",
+  "snippet": {
+    "value": {
+      "lang": "python",
+      "label": "Ask a model one question (the SDK reads GROQ_API_KEY by itself)",
+      "code": "import os\nfrom groq import Groq\n\nclient = Groq(api_key=os.getenv(\"GROQ_API_KEY\"))\nresponse = client.chat.completions.create(\n    model=\"llama-3.3-70b-versatile\",\n    messages=[{\"role\": \"user\", \"content\": \"Explain why fast language models matter.\"}],\n)\nprint(response.choices[0].message.content)"
+    },
+    "source": "https://console.groq.com/docs/quickstart",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
+  },
+  "errors": null
+}

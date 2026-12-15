@@ -180,7 +180,7 @@ Deno.test("homepage: the HERO_LINES headline, bold not italic, three value props
   withSite(async (out) => {
     const home = await read(out, "index.html");
     assert(home.includes("<span>Stop copy-pasting API keys.</span><span>Let your agents fetch them.</span>"));
-    assert(home.includes("<title>Keystand: Stop copy-pasting API keys. Let your agents fetch them.</title>"));
+    assert(home.includes("<title>Keystand: API keys for AI agents, fetched from your browser</title>"));
     for (
       const h of [
         "Don&#39;t let API keys be your bottleneck.",
@@ -691,15 +691,20 @@ Deno.test("social preview: every page carries og:image and a large twitter card;
   withSite(async (out, files) => {
     const pages = files.filter((f) => f.endsWith(".html"));
     assert(pages.length > 50);
-    const need = [
-      '<meta property="og:image" content="https://keystand.dev/og-image.png">',
-      '<meta property="og:image:width" content="1200">',
-      '<meta property="og:image:height" content="630">',
-      '<meta name="twitter:card" content="summary_large_image">',
-      '<meta name="twitter:image" content="https://keystand.dev/og-image.png">',
-    ];
     for (const rel of pages) {
       const html = await read(out, rel);
+      // a site's own page has its own card (tools/og_images.ts) when one exists; every other page the shared one
+      const own = /^get\/([a-z0-9-]+)\/index\.html$/.exec(rel)?.[1];
+      const card = own && await Deno.stat(`${out}/og/${own}.png`).then(() => true, () => false)
+        ? `og/${own}.png`
+        : "og-image.png";
+      const need = [
+        `<meta property="og:image" content="https://keystand.dev/${card}">`,
+        '<meta property="og:image:width" content="1200">',
+        '<meta property="og:image:height" content="630">',
+        '<meta name="twitter:card" content="summary_large_image">',
+        `<meta name="twitter:image" content="https://keystand.dev/${card}">`,
+      ];
       for (const t of need) assert(html.includes(t), `${rel} lacks ${t}`);
       assert(/<meta property="og:image:alt" content="[^"]{10,}">/.test(html), `og:image:alt in ${rel}`);
     }
@@ -708,4 +713,11 @@ Deno.test("social preview: every page carries og:image and a large twitter card;
     const v = new DataView(png.buffer, png.byteOffset);
     assertEquals([v.getUint32(16), v.getUint32(20)], [1200, 630]);
     assert(png.length < 300_000, `og-image.png is ${png.length} bytes`);
+    for await (const e of Deno.readDir(`${out}/og`)) {
+      const f = `og/${e.name}`;
+      const c = await Deno.readFile(`${out}/${f}`);
+      const dv = new DataView(c.buffer, c.byteOffset);
+      assertEquals([dv.getUint32(16), dv.getUint32(20)], [1200, 630], f);
+      assert(c.length < 300_000, `${f} is ${c.length} bytes`);
+    }
   }));

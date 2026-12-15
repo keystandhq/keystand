@@ -24,6 +24,16 @@
     "source": "draft",
     "fetchedAt": "2026-12-08"
   },
+  "snippet": {
+    "value": {
+      "lang": "bash",
+      "label": "List available models",
+      "code": "curl https://api.hyperbolic.ai/inference/v1/models \\\n  -H \"Authorization: Bearer $HYPERBOLIC_API_KEY\""
+    },
+    "source": "https://www.hyperbolic.ai/docs/inference/overview",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
+  },
   "pricing": {
     "value": {
       "freeTier": false,

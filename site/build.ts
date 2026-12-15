@@ -52,6 +52,8 @@ type Fact<T = any> = { value: T; source?: string; fetchedAt?: string; confidence
 /** The homepage headline: two lines, both bold, the second in brand blue. A one-line change. */
 export const HERO_LINES = ["Stop copy-pasting API keys.", "Let your agents fetch them."] as const;
 const HERO = HERO_LINES.join(" ");
+/** The homepage <title>: the brand plus what people search for (the headline stays the H1). */
+export const HOME_TITLE = "Keystand: API keys for AI agents, fetched from your browser";
 /** The one-liner (messaging, final). */
 const HERO_SUB =
   "Keystand is an open-source CLI and browser extension that lets your agents securely fetch your API keys, straight into your vault.";
@@ -592,9 +594,13 @@ function renderPage(p: Page, all: Page[]): string {
       "@type": "TechArticle",
       headline: h1,
       description: desc,
+      inLanguage: "en",
       dateModified: modified,
+      ...(exists(`${STATIC}/og/${p.site}.png`) ? { image: `${SITE_URL}/og/${p.site}.png` } : {}),
       about: { "@type": "SoftwareApplication", name: `${short(p)} API`, applicationCategory: cat },
+      author: { "@type": "Organization", name: BRAND, url: SITE_URL },
       publisher: { "@type": "Organization", name: BRAND, url: SITE_URL },
+      isPartOf: { "@type": "WebSite", name: BRAND, url: SITE_URL },
       mainEntityOfPage: url,
     },
     {
@@ -668,9 +674,18 @@ function renderPage(p: Page, all: Page[]): string {
 </div>`;
 
   const ideas = ((d.ideas?.value ?? []) as string[]).slice(0, 3);
+  const sn = d.snippet?.value as { lang?: string; code?: string; label?: string } | undefined;
+  const snippet = sn?.code
+    ? `<p class="label">${esc(sn.label ?? "Call the API")} · ${esc(sn.lang ?? "code")}${
+      d.snippet?.source ? ` · <a href="${esc(d.snippet.source)}">docs</a>` : ""
+    }</p><pre class="code"><code>${esc(sn.code)}</code></pre>`
+    : "";
   const use = `<section id="use">
   <h2>Use the ${esc(short(p))} API</h2>
-  <p>${f.env ? `Your code reads the key from <code>${esc(f.env)}</code>. ` : ""}Some things to build:</p>
+  <p>${f.env ? `Your code reads the key from <code>${esc(f.env)}</code>. ` : ""}${
+    snippet ? "A minimal call:" : "Some things to build:"
+  }</p>
+  ${snippet}
   ${d.story?.by && background(p).length ? `<p class="byline">${esc(d.story.by)}, maker of ${BRAND}</p>` : ""}
   ${ideas.length ? `<div class="uses">${ideas.map((s) => `<div>${inline(s)}</div>`).join("")}</div>` : ""}
 </section>`;
@@ -810,6 +825,9 @@ function renderPage(p: Page, all: Page[]): string {
     nav: "sites",
     alternate: `${SITE_URL}/get/${p.site}.md`,
     noindex: !live(p),
+    ...(exists(`${STATIC}/og/${p.site}.png`)
+      ? { image: `${SITE_URL}/og/${p.site}.png`, imageAlt: `${h1}: pricing, limits and the one command that gets it` }
+      : {}),
   });
 }
 
@@ -928,6 +946,19 @@ function renderMd(p: Page, all: Page[]): string {
       short(p)
     }. \`${CLI} revoke <id> --yes\` deletes it on the site and every stored copy; \`${CLI} list\` shows the id.`,
   ];
+  const sn = d.snippet?.value as { lang?: string; code?: string; label?: string } | undefined;
+  if (sn?.code) {
+    out.push(
+      "",
+      `## Use the ${short(p)} API`,
+      "",
+      `${sn.label ?? "A minimal call"} (the key comes from the environment):`,
+      "",
+      "```" + (sn.lang ?? ""),
+      sn.code,
+      "```",
+    );
+  }
   const errs = (d.errors?.value ?? []) as Obj[];
   if (errs.length) {
     out.push("", "## Errors without a key", "");
@@ -1045,14 +1076,14 @@ ${
 <section class="home-dir" id="sites"><div class="wrap">
   <h2>${pages.length} APIs, one command each</h2>
   <p class="search-status" data-search-status role="status" aria-live="polite"></p>
-  <div class="chips">${listed.map(chip).join("")}<a class="more" data-search-more href="/get/">${
+  <div class="chips">${listed.map(chip).join("\n")}\n<a class="more" data-search-more href="/get/">${
     more > 0 ? `+${more} more` : "All sites"
   } →</a></div>
   <p class="links-line">Hunting a free tier? <a href="/free-ai-api-keys/">Free API keys, compared</a>.</p>
 </div></section>`;
   return layout({
-    title: `${BRAND}: ${HERO}`,
-    desc: `${HERO} ${META_SUB}`,
+    title: HOME_TITLE,
+    desc: `Get API keys for AI agents from your own browser. ${META_SUB} Open source.`,
     url: `${SITE_URL}/`,
     body,
     nav: "home",
@@ -1103,12 +1134,27 @@ function renderFreeHtml(pages: Page[]): string {
   const desc =
     `${freeN} of the ${total} sites we have checked have a free tier; ${cardBit}. The env var for each, and one command that gets the key.`;
   const cell = (v: boolean | null) => (v === true ? "yes" : v === false ? "no" : "not checked");
+  const links = (ps: Page[]) => ps.map((p) => `<a href="/get/${p.site}/">${esc(short(p))}</a>`).join(", ");
+  const noCard = rows.filter((p) => facts(p).pricing.freeTier === true && facts(p).pricing.cardRequired !== true);
+  const withCard = rows.filter((p) => facts(p).pricing.freeTier === true && facts(p).pricing.cardRequired === true);
+  const noFree = rows.filter((p) => facts(p).pricing.freeTier === false);
+  const unchecked = rows.filter((p) => facts(p).pricing.freeTier === null);
+  const groups = [
+    noCard.length &&
+    `<h2 id="no-card">Free API keys with no card needed (${noCard.length})</h2><p>${links(noCard)}.</p>`,
+    withCard.length &&
+    `<h2 id="card-first">Free tier, but a card first (${withCard.length})</h2><p>${links(withCard)}.</p>`,
+    noFree.length && `<h2 id="paid-only">No free tier (${noFree.length})</h2><p>${links(noFree)}.</p>`,
+    unchecked.length && `<h2 id="not-checked">Not checked yet (${unchecked.length})</h2><p>${links(unchecked)}.</p>`,
+  ].filter(Boolean).join("\n  ");
   const body = `<div class="wrap">
   <nav class="crumbs" aria-label="Breadcrumb"><a href="/get/">${SECTION}</a><span aria-hidden="true">›</span>Free tiers</nav>
   <header class="page-head">
     <h1>Free API keys, compared</h1>
     <p class="lede">${freeN} of the ${total} sites below have a free tier; ${cardBit}. Each row links to that site's page: what the API does, pricing, limits and the one command that gets the key.</p>
   </header>
+  ${groups}
+  <h2 id="table">All ${total} sites in one table</h2>
   <div class="table-wrap"><table><thead><tr><th>Site</th><th>Free tier</th><th>Card needed</th><th>Paid from</th><th>Env var</th><th>Pricing read</th></tr></thead><tbody>${
     rows.map((p) => {
       const f = facts(p);
@@ -1348,18 +1394,39 @@ export async function build(out = OUT): Promise<string[]> {
   await put("install.sh", await Deno.readTextFile(`${ROOT}site/install.sh`));
   // irm https://keystand.dev/install.ps1 | iex  (the Windows installer; docs/windows.md)
   await put("install.ps1", await Deno.readTextFile(`${ROOT}site/install.ps1`));
+  // when the source of a page last changed, from git (absent outside a checkout or without --allow-run=git: no lastmod)
+  const gitDate = async (...paths: string[]): Promise<string | null> => {
+    try {
+      const o = await new Deno.Command("git", {
+        args: ["log", "-1", "--date=short", "--format=%cd", "--", ...paths],
+        cwd: ROOT,
+        clearEnv: true, // an inherited LD_LIBRARY_PATH needs broader --allow-run; git log needs no environment
+        env: {},
+        stdout: "piped",
+        stderr: "null",
+      }).output();
+      const d = new TextDecoder().decode(o.stdout).trim();
+      return /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : null;
+    } catch {
+      return null;
+    }
+  };
+  const lm = (d: string | null | undefined) => (d ? `<lastmod>${d}</lastmod>` : "");
+  const docsDate = await gitDate("docs", "src/cli", "skills");
+  const termsDate = await gitDate("legal/terms.md");
+  const privacyDate = await gitDate("legal/privacy.md");
   const lastmod = (p: Page) => [facts(p).checked, p.recipe?.verified?.at].filter(Boolean).sort().at(-1);
   const newest = pages.map(lastmod).filter(Boolean).sort().at(-1);
   await put(
     "sitemap.xml",
     `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n` +
       [
-        `  <url><loc>${SITE_URL}/</loc></url>`,
-        `  <url><loc>${SITE_URL}/get/</loc></url>`,
+        `  <url><loc>${SITE_URL}/</loc>${lm(newest)}</url>`,
+        `  <url><loc>${SITE_URL}/get/</loc>${lm(newest)}</url>`,
         `  <url><loc>${SITE_URL}/free-ai-api-keys/</loc><lastmod>${newest}</lastmod></url>`,
-        ...docsUrls(pages.length).map((u) => `  <url><loc>${SITE_URL}${u}</loc></url>`),
-        `  <url><loc>${SITE_URL}/terms/</loc></url>`,
-        `  <url><loc>${SITE_URL}/privacy/</loc></url>`,
+        ...docsUrls(pages.length).map((u) => `  <url><loc>${SITE_URL}${u}</loc>${lm(docsDate)}</url>`),
+        `  <url><loc>${SITE_URL}/terms/</loc>${lm(termsDate)}</url>`,
+        `  <url><loc>${SITE_URL}/privacy/</loc>${lm(privacyDate)}</url>`,
         ...cats.flatMap(([c, ps]) =>
           ps.length >= 2
             ? [

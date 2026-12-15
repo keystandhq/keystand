@@ -25,6 +25,16 @@
     "source": "draft",
     "fetchedAt": "2026-12-08"
   },
+  "snippet": {
+    "value": {
+      "lang": "bash",
+      "label": "List your projects",
+      "code": "curl -X GET 'https://api.vercel.com/v10/projects' \\\n  -H \"Authorization: Bearer $VERCEL_TOKEN\""
+    },
+    "source": "https://vercel.com/docs/rest-api/projects/retrieve-a-list-of-projects",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
+  },
   "pricing": {
     "value": {
       "freeTier": true,

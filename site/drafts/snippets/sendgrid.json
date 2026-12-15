@@ -1,0 +1,6 @@
+{
+  "site": "sendgrid",
+  "snippet": null,
+  "errors": null,
+  "why": "no recipe env var; name is the docs example"
+}

@@ -1,0 +1,14 @@
+{
+  "site": "anthropic",
+  "snippet": {
+    "value": {
+      "lang": "bash",
+      "label": "List models",
+      "code": "curl https://api.anthropic.com/v1/models \\\n    -H 'anthropic-version: 2026-10-21' \\\n    -H \"Authorization: Bearer $ANTHROPIC_API_KEY\""
+    },
+    "source": "https://platform.claude.com/docs/en/api/models-list",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
+  },
+  "errors": null
+}

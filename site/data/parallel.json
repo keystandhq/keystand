@@ -25,6 +25,16 @@
     "source": "draft",
     "fetchedAt": "2026-12-09"
   },
+  "snippet": {
+    "value": {
+      "lang": "python",
+      "label": "Run one search",
+      "code": "from parallel import Parallel\n\nclient = Parallel()  # reads PARALLEL_API_KEY from env\n\nsearch = client.search(\n    objective=\"Find recent benchmarks and cost comparisons between major vector databases.\",\n    search_queries=[\"vector database cost comparison\"],\n)\n\nfor result in search.results:\n    print(f\"{result.title}: {result.url}\")"
+    },
+    "source": "https://docs.parallel.ai/",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
+  },
   "pricing": {
     "value": {
       "freeTier": true,

@@ -29,6 +29,16 @@
     "source": "draft",
     "fetchedAt": "2026-12-09"
   },
+  "snippet": {
+    "value": {
+      "lang": "bash",
+      "label": "Send one request",
+      "code": "curl https://openrouter.ai/api/v1/responses \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer $OPENROUTER_API_KEY\" \\\n  -d '{\"model\": \"openai/gpt-5.2\", \"input\": \"Hello!\"}'"
+    },
+    "source": "https://openrouter.ai/docs/api-reference/authentication",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
+  },
   "pricing": {
     "value": {
       "freeTier": true,
@@ -80,5 +90,22 @@
     "title": "OpenRouter API key: free tier, pricing and how to get one",
     "description": "Get an OpenRouter API key with a free tier on select models, or pay as you go. Keystand runs one command to create your key and save it to your app.",
     "h1": "OpenRouter API key"
+  },
+  "errors": {
+    "value": [
+      {
+        "when": "missing",
+        "sdk": "HTTP 401",
+        "text": "No API key in the Authorization header"
+      },
+      {
+        "when": "invalid",
+        "sdk": "HTTP 401",
+        "text": "Invalid API key"
+      }
+    ],
+    "source": "https://openrouter.ai/docs/api-reference/authentication",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
   }
 }

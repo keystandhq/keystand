@@ -25,6 +25,16 @@
     "source": "draft",
     "fetchedAt": "2026-12-08"
   },
+  "snippet": {
+    "value": {
+      "lang": "bash",
+      "label": "List your projects",
+      "code": "curl --request GET \\\n  --header \"PRIVATE-TOKEN: $GITLAB_API_KEY\" \\\n  --url \"https://gitlab.com/api/v4/projects\""
+    },
+    "source": "https://docs.gitlab.com/api/rest/authentication/",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
+  },
   "pricing": {
     "value": {
       "freeTier": true,
@@ -75,5 +85,17 @@
     "sentry",
     "linear"
   ],
-  "review": "approved"
+  "review": "approved",
+  "errors": {
+    "value": [
+      {
+        "when": "invalid",
+        "sdk": "HTTP 401",
+        "text": "{\n  \"message\": \"401 Unauthorized\"\n}"
+      }
+    ],
+    "source": "https://docs.gitlab.com/api/rest/authentication/",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
+  }
 }

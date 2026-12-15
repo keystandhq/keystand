@@ -26,6 +26,16 @@
     "source": "draft",
     "fetchedAt": "2026-12-08"
   },
+  "snippet": {
+    "value": {
+      "lang": "bash",
+      "label": "Who am I",
+      "code": "curl https://api.cursor.com/v1/me \\\n  -H \"Authorization: Bearer $CURSOR_API_KEY\""
+    },
+    "source": "https://docs.grok.com/build/agents-window/api",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
+  },
   "pricing": {
     "value": {
       "freeTier": null,

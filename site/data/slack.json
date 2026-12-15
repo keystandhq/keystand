@@ -66,5 +66,22 @@
     "title": "Slack API key: free tier, pricing and how to get one",
     "description": "Slack API key is free for up to ten apps. Paid plans start at $7.25 per user/month. Run one command to get your key: keystand get slack.",
     "h1": "Slack API key"
+  },
+  "errors": {
+    "value": [
+      {
+        "when": "missing",
+        "sdk": "Web API",
+        "text": "{\"ok\": false, \"error\": \"not_authed\"}"
+      },
+      {
+        "when": "invalid",
+        "sdk": "Web API",
+        "text": "{\"ok\": false, \"error\": \"invalid_auth\"}"
+      }
+    ],
+    "source": "https://docs.slack.dev/reference/methods/auth.test",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
   }
 }

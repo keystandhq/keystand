@@ -24,6 +24,16 @@
     "source": "draft",
     "fetchedAt": "2026-12-08"
   },
+  "snippet": {
+    "value": {
+      "lang": "bash",
+      "label": "Get your account",
+      "code": "curl -H \"Authorization: Bearer $APIFY_API_TOKEN\" https://api.apify.com/v2/users/me"
+    },
+    "source": "https://docs.apify.com/api/v2/users-me-get",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
+  },
   "pricing": {
     "value": {
       "freeTier": true,
@@ -73,5 +83,17 @@
     "spider",
     "webshare"
   ],
-  "review": "approved"
+  "review": "approved",
+  "errors": {
+    "value": [
+      {
+        "when": "missing",
+        "sdk": "HTTP 401 token-not-provided",
+        "text": "Authentication token was not provided"
+      }
+    ],
+    "source": "https://docs.apify.com/api/v2",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
+  }
 }

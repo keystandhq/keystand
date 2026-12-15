@@ -75,5 +75,17 @@
     "title": "PostHog API key: free tier, pricing and how to get one",
     "description": "PostHog has a free tier with no credit card required, then pay-as-you-go. Get your PostHog API key in one command: run keystand get posthog.",
     "h1": "PostHog API key"
+  },
+  "errors": {
+    "value": [
+      {
+        "when": "invalid",
+        "sdk": "HTTP 401",
+        "text": "{\"type\": \"authentication_error\", \"code\": \"invalid_personal_api_key\", \"detail\": \"Invalid Personal API key.\"}"
+      }
+    ],
+    "source": "https://posthog.com/docs/api",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
   }
 }

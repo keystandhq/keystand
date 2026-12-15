@@ -1,0 +1,6 @@
+{
+  "site": "mailgun",
+  "snippet": null,
+  "errors": null,
+  "why": "Auth (HTTP Basic, user api) and GET /v4/domains were on fetched pages, but no page I could fetch gave the base URL (api.mailgun.net / EU) or a curl example."
+}

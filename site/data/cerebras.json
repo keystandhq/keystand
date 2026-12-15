@@ -25,6 +25,16 @@
     "source": "draft",
     "fetchedAt": "2026-12-08"
   },
+  "snippet": {
+    "value": {
+      "lang": "bash",
+      "label": "List models",
+      "code": "curl https://api.cerebras.ai/v1/models \\\n  -H \"Authorization: Bearer $CEREBRAS_API_KEY\""
+    },
+    "source": "https://inference-docs.cerebras.ai/api-reference/models",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
+  },
   "pricing": {
     "value": {
       "freeTier": true,

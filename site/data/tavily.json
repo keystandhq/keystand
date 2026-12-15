@@ -25,6 +25,16 @@
     "source": "draft",
     "fetchedAt": "2026-12-09"
   },
+  "snippet": {
+    "value": {
+      "lang": "bash",
+      "label": "Check your usage",
+      "code": "curl https://api.tavily.com/usage \\\n  -H \"Authorization: Bearer $TAVILY_API_KEY\""
+    },
+    "source": "https://docs.tavily.com/documentation/api-reference/endpoint/usage",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
+  },
   "pricing": {
     "value": {
       "freeTier": true,
@@ -74,5 +84,17 @@
     "title": "Tavily API key: free tier, pricing and how to get one",
     "description": "Tavily gives you 1,000 free credits a month, then costs $0.008 per credit. Set up your Tavily API key in one command with keystand get tavily.",
     "h1": "Tavily API key"
+  },
+  "errors": {
+    "value": [
+      {
+        "when": "missing",
+        "sdk": "HTTP 401",
+        "text": "{\"detail\":{\"error\":\"Unauthorized: missing or invalid API key.\"}}"
+      }
+    ],
+    "source": "https://docs.tavily.com/documentation/api-reference/endpoint/usage",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
   }
 }

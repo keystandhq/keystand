@@ -25,6 +25,16 @@
     "source": "draft",
     "fetchedAt": "2026-12-08"
   },
+  "snippet": {
+    "value": {
+      "lang": "javascript",
+      "label": "List your recent runs",
+      "code": "import { configure, runs } from \"@trigger.dev/sdk\";\n\nconfigure({ accessToken: process.env.TRIGGER_API_KEY });\n\nconst completed = await runs.list({ limit: 10, status: [\"COMPLETED\"] });\nconsole.log(completed);"
+    },
+    "source": "https://trigger.dev/docs/management/overview",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
+  },
   "pricing": {
     "value": {
       "freeTier": true,

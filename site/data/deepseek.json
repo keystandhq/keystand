@@ -27,6 +27,16 @@
     "source": "draft",
     "fetchedAt": "2026-12-09"
   },
+  "snippet": {
+    "value": {
+      "lang": "bash",
+      "label": "List models",
+      "code": "curl https://api.deepseek.com/models \\\n  -H \"Authorization: Bearer ${DEEPSEEK_API_KEY}\""
+    },
+    "source": "https://api-docs.deepseek.com/",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
+  },
   "pricing": {
     "value": {
       "freeTier": false,

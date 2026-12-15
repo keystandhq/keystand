@@ -25,6 +25,16 @@
     "source": "draft",
     "fetchedAt": "2026-12-09"
   },
+  "snippet": {
+    "value": {
+      "lang": "bash",
+      "label": "List your bases",
+      "code": "curl \"https://api.airtable.com/v0/meta/bases\" \\\n  -H \"Authorization: Bearer $AIRTABLE_API_KEY\""
+    },
+    "source": "https://airtable.com/developers/web/api/list-bases",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
+  },
   "pricing": {
     "value": {
       "freeTier": true,

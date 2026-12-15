@@ -67,6 +67,9 @@ export interface LayoutOpts {
   ld?: Obj[];
   alternate?: string;
   noindex?: boolean;
+  /** A page-specific social card (absolute URL, 1200x630); the shared card when absent. */
+  image?: string;
+  imageAlt?: string;
   /** Which top-nav item is current. */
   nav?: "sites" | "docs" | "agents" | "home";
   /** How many sites the header search covers ("Search 41 API keys…"). */
@@ -85,29 +88,26 @@ export function layout(o: LayoutOpts): string {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(o.title)}</title>
 <meta name="description" content="${esc(o.desc)}">
-<link rel="canonical" href="${esc(o.url)}">
-${o.noindex ? '<meta name="robots" content="noindex">' : ""}
+${o.noindex ? '<meta name="robots" content="noindex">' : `<link rel="canonical" href="${esc(o.url)}">`}
 ${o.alternate ? `<link rel="alternate" type="text/markdown" href="${esc(o.alternate)}">` : ""}
 <meta property="og:type" content="article">
 <meta property="og:title" content="${esc(o.title)}">
 <meta property="og:description" content="${esc(o.desc)}">
 <meta property="og:url" content="${esc(o.url)}">
 <meta property="og:site_name" content="${BRAND}">
-<meta property="og:image" content="${OG_IMAGE}">
+<meta property="og:image" content="${esc(o.image ?? OG_IMAGE)}">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="${OG_ALT}">
+<meta property="og:image:alt" content="${esc(o.imageAlt ?? OG_ALT)}">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:image" content="${OG_IMAGE}">
+<meta name="twitter:image" content="${esc(o.image ?? OG_IMAGE)}">
 <link rel="icon" href="/favicon.ico" sizes="48x48">
 <link rel="icon" type="image/svg+xml" href="/keystand-mark.svg">
 <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff">
 <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0b1020">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;600&display=swap">
+<link rel="preload" href="/fonts/hanken-grotesk-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/style.css?v=${ASSET_V.css}">
 ${
     (o.ld ?? []).map((x) => `<script type="application/ld+json">${JSON.stringify(x).replace(/</g, "\\u003c")}</script>`)
@@ -123,15 +123,24 @@ ${
     o.sites ?? SITE_COUNT.n
   } API keys…" aria-label="Search API key pages by name, category or alias" autocomplete="off"><kbd aria-hidden="true">/</kbd></label>
   </form>
-  <nav class="nav-links" aria-label="Main"><a href="/get/"${cur("sites")}>${SECTION}</a><a href="/docs/"${
-    cur("docs")
-  }>Docs</a><a href="/docs/agents/"${cur("agents")}>For agents</a><a href="${GITHUB_URL}">GitHub</a></nav>
+  <nav class="nav-links" aria-label="Main">
+    <a href="/get/"${cur("sites")}>${SECTION}</a>
+    <a href="/docs/"${cur("docs")}>Docs</a>
+    <a href="/docs/agents/"${cur("agents")}>For agents</a>
+    <a href="${GITHUB_URL}">GitHub</a>
+  </nav>
   <a class="btn btn-sm" href="${INSTALL_PATH}">Add to Chrome</a>
 </div></header>
 <main id="main">${o.body}</main>
 <footer class="foot"><div class="wrap foot-in">
   <span>© ${BRAND} · open source (Apache 2.0)</span>
-  <a href="/terms/">Terms</a><a href="/privacy/">Privacy</a><a href="/docs/">Docs</a><a href="/docs/security/">Security</a><a href="/free-ai-api-keys/">Free tiers</a><a href="/llms.txt">llms.txt</a><a href="${GITHUB_URL}">GitHub</a>
+  <a href="/terms/">Terms</a>
+  <a href="/privacy/">Privacy</a>
+  <a href="/docs/">Docs</a>
+  <a href="/docs/security/">Security</a>
+  <a href="/free-ai-api-keys/">Free tiers</a>
+  <a href="/llms.txt">llms.txt</a>
+  <a href="${GITHUB_URL}">GitHub</a>
 </div></footer>
 <script src="/site.js?v=${ASSET_V.js}" defer></script>
 </body>
@@ -840,7 +849,13 @@ th{font:var(--ks-text-label);text-transform:uppercase;letter-spacing:.08em;color
 @media(prefers-reduced-motion:reduce){.nf-key,.search-status.none::before,.spark,.cmd.typing code{animation:none}.site-card,.site-card .tile{transition:none}.site-card:hover,.site-card:hover .tile{transform:none}.cmd-out.in .ok{animation:none}.rv,.vs-v.rv,.vs-t.rv{opacity:1;transform:none}.cmd-out{transition:none}.does.run .track li.now .mk,.qa details[open]>*:not(summary){animation:none}.does.run .track li.now{animation:none}.rel{scroll-behavior:auto}}
 `;
 
-export const CSS = `${TOKENS.trim()}\n${RULES.trim()}\n`;
+// Self-hosted (SIL Open Font License 1.1): Hanken Grotesk is one variable file for weights 400 to 800; IBM Plex Mono
+// has the two weights the site uses. Latin only: other scripts fall back to the system fonts. No request leaves the site.
+const FONTS =
+  `@font-face{font-family:"Hanken Grotesk";font-style:normal;font-weight:400 800;font-display:swap;src:url(/fonts/hanken-grotesk-latin.woff2) format("woff2")}
+@font-face{font-family:"IBM Plex Mono";font-style:normal;font-weight:400;font-display:swap;src:url(/fonts/ibm-plex-mono-400-latin.woff2) format("woff2")}
+@font-face{font-family:"IBM Plex Mono";font-style:normal;font-weight:600;font-display:swap;src:url(/fonts/ibm-plex-mono-600-latin.woff2) format("woff2")}`;
+export const CSS = `${FONTS}\n${TOKENS.trim()}\n${RULES.trim()}\n`;
 
 /** Content hashes for the asset URLs (`/style.css?v=...`). The assets are cached for 4 hours by URL, so without a new
  * URL on every change a visitor gets the new HTML with the old CSS and JS (a phone kept the old header for hours). */

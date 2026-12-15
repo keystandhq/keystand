@@ -1,0 +1,14 @@
+{
+  "site": "doppler",
+  "snippet": {
+    "value": {
+      "lang": "bash",
+      "label": "Who am I",
+      "code": "curl https://api.doppler.com/v3/me \\\n  -H \"Authorization: Bearer $DOPPLER_TOKEN\""
+    },
+    "source": "https://docs.doppler.com/reference/api",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
+  },
+  "errors": null
+}

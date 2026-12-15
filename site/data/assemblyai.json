@@ -24,6 +24,16 @@
     "source": "draft",
     "fetchedAt": "2026-12-08"
   },
+  "snippet": {
+    "value": {
+      "lang": "bash",
+      "label": "List your transcripts",
+      "code": "curl -s \"https://api.assemblyai.com/v2/transcript?limit=5&status=completed\" \\\n  -H \"authorization: $ASSEMBLYAI_API_KEY\""
+    },
+    "source": "https://www.assemblyai.com/docs/api-reference/transcripts/list",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
+  },
   "pricing": {
     "value": {
       "freeTier": true,
@@ -74,5 +84,17 @@
     "title": "AssemblyAI API key: free tier, pricing and how to get one",
     "description": "Get an AssemblyAI API key with up to 185 free transcription hours. Paid usage starts at $0.15 /hr. Keystand gets and saves your key in one command.",
     "h1": "AssemblyAI API key"
+  },
+  "errors": {
+    "value": [
+      {
+        "when": "invalid",
+        "sdk": "HTTP 401",
+        "text": "{\"error\": \"Authentication error, API token missing/invalid\"}"
+      }
+    ],
+    "source": "https://www.assemblyai.com/docs/api-reference/transcripts/list",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
   }
 }

@@ -25,6 +25,16 @@
     "source": "draft",
     "fetchedAt": "2026-12-09"
   },
+  "snippet": {
+    "value": {
+      "lang": "bash",
+      "label": "List toolkits",
+      "code": "curl -X GET \"https://backend.composio.dev/api/v3.1/toolkits\" \\\n  -H \"x-api-key: $COMPOSIO_API_KEY\""
+    },
+    "source": "https://docs.composio.dev/reference/api-reference/toolkits/getToolkits",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
+  },
   "pricing": {
     "value": {
       "freeTier": true,

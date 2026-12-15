@@ -1,0 +1,22 @@
+{
+  "site": "slack",
+  "snippet": null,
+  "errors": {
+    "value": [
+      {
+        "when": "missing",
+        "sdk": "Web API",
+        "text": "{\"ok\": false, \"error\": \"not_authed\"}"
+      },
+      {
+        "when": "invalid",
+        "sdk": "Web API",
+        "text": "{\"ok\": false, \"error\": \"invalid_auth\"}"
+      }
+    ],
+    "source": "https://docs.slack.dev/reference/methods/auth.test",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
+  },
+  "why": "no recipe env var; name is the docs example"
+}

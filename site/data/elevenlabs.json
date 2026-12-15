@@ -24,6 +24,16 @@
     "source": "draft",
     "fetchedAt": "2026-12-08"
   },
+  "snippet": {
+    "value": {
+      "lang": "bash",
+      "label": "List models",
+      "code": "curl \"https://api.elevenlabs.io/v1/models\" \\\n  -H \"xi-api-key: $ELEVENLABS_API_KEY\""
+    },
+    "source": "https://elevenlabs.io/docs/api-reference/authentication",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
+  },
   "pricing": {
     "value": {
       "freeTier": true,

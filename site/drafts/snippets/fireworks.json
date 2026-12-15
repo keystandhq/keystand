@@ -1,0 +1,14 @@
+{
+  "site": "fireworks",
+  "snippet": {
+    "value": {
+      "lang": "bash",
+      "label": "Say hello",
+      "code": "curl https://api.fireworks.ai/inference/v1/chat/completions \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer $FIREWORKS_API_KEY\" \\\n  -d '{\"model\": \"accounts/fireworks/models/glm-5p3-flash\", \"messages\": [{\"role\": \"user\", \"content\": \"Say hello in Spanish\"}]}'"
+    },
+    "source": "https://docs.fireworks.ai/getting-started/quickstart",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
+  },
+  "errors": null
+}

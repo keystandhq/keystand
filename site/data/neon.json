@@ -24,6 +24,16 @@
     "source": "draft",
     "fetchedAt": "2026-12-08"
   },
+  "snippet": {
+    "value": {
+      "lang": "bash",
+      "label": "List your projects",
+      "code": "curl https://console.neon.tech/api/v2/projects \\\n  -H \"Authorization: Bearer $NEON_API_KEY\""
+    },
+    "source": "https://neon.com/docs/reference/api-reference",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
+  },
   "pricing": {
     "value": {
       "freeTier": true,

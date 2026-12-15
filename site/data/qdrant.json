@@ -24,6 +24,16 @@
     "source": "draft",
     "fetchedAt": "2026-12-09"
   },
+  "snippet": {
+    "value": {
+      "lang": "bash",
+      "label": "List collections",
+      "code": "curl -X GET \\\n  \"$QDRANT_URL/collections\" \\\n  --header \"api-key: $QDRANT_API_KEY\""
+    },
+    "source": "https://qdrant.tech/documentation/quickstart-cloud/",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
+  },
   "pricing": {
     "value": {
       "freeTier": null,

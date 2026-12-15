@@ -1,0 +1,6 @@
+{
+  "site": "stripe",
+  "snippet": null,
+  "errors": null,
+  "why": "env var not delivered by a recipe"
+}

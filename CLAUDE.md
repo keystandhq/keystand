@@ -363,6 +363,11 @@ A first-party recipe is published by committing it in the `recipes/` clone (keys
   the styles from `design/tokens.css`; `/terms/` comes from `legal/terms.md`.
 - Key pages: the how-to question is answered with at most 6 one-line manual steps, then always the Keystand command;
   no HowTo schema; no key formats anywhere on the site (both tested).
+- Each key page may carry a `snippet` (one official, source-cited call that reads the recipe's own env var; at most 14
+  lines, no key-shaped text) and `errors`; draft them into `site/drafts/snippets/`, then `deno run -A
+  tools/snippets_merge.ts [--apply]` validates and merges. `tools/og_images.ts` (macOS) makes the per-site social card
+  `site/static/og/<site>.png`. Fonts are self-hosted (`site/static/fonts/`); `site/static/_headers` sets the security
+  headers, CSP and caching on Cloudflare Pages. The sitemap's `lastmod` comes from git (`--allow-run=git`).
 - `review: "pending"` = built but noindex and unlisted until a human approves.
 - Voice and hard rules: `site/STYLE.md`.
 

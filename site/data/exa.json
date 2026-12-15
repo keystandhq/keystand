@@ -25,6 +25,16 @@
     "source": "draft",
     "fetchedAt": "2026-12-09"
   },
+  "snippet": {
+    "value": {
+      "lang": "bash",
+      "label": "Run a search",
+      "code": "curl -s -X POST \"https://api.exa.ai/search\" \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer $EXA_API_KEY\" \\\n  -d '{\"query\": \"recent techniques for improving retrieval in RAG systems\", \"type\": \"auto\"}'"
+    },
+    "source": "https://docs.exa.ai/reference/getting-started",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
+  },
   "pricing": {
     "value": {
       "freeTier": true,

@@ -26,6 +26,16 @@
     "source": "draft",
     "fetchedAt": "2026-12-09"
   },
+  "snippet": {
+    "value": {
+      "lang": "python",
+      "label": "Who am I (the library reads HF_TOKEN automatically)",
+      "code": "from huggingface_hub import whoami\n\nprint(whoami())"
+    },
+    "source": "https://huggingface.co/docs/huggingface_hub/quick-start",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
+  },
   "pricing": {
     "value": {
       "freeTier": null,

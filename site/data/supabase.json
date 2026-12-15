@@ -25,6 +25,16 @@
     "source": "draft",
     "fetchedAt": "2026-12-08"
   },
+  "snippet": {
+    "value": {
+      "lang": "bash",
+      "label": "List your projects",
+      "code": "curl https://api.supabase.com/v1/projects \\\n  -H \"Authorization: Bearer $SUPABASE_ACCESS_TOKEN\""
+    },
+    "source": "https://supabase.com/docs/reference/api/introduction",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
+  },
   "pricing": {
     "value": {
       "freeTier": true,

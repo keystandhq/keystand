@@ -25,6 +25,16 @@
     "source": "draft",
     "fetchedAt": "2026-12-08"
   },
+  "snippet": {
+    "value": {
+      "lang": "bash",
+      "label": "Ask one question",
+      "code": "curl https://api.perplexity.ai/v1/agent \\\n  -H \"Authorization: Bearer $PERPLEXITY_API_KEY\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"effort\": \"fast\", \"input\": \"What are the latest developments in AI agents?\"}'"
+    },
+    "source": "https://docs.perplexity.ai/api-reference/chat-completions-post",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
+  },
   "pricing": {
     "value": {
       "freeTier": false,

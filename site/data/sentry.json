@@ -25,6 +25,16 @@
     "source": "draft",
     "fetchedAt": "2026-12-08"
   },
+  "snippet": {
+    "value": {
+      "lang": "bash",
+      "label": "List your organizations",
+      "code": "curl -H \"Authorization: Bearer $SENTRY_AUTH_TOKEN\" \\\n  https://sentry.io/api/0/organizations/"
+    },
+    "source": "https://docs.sentry.io/api/auth.md",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
+  },
   "pricing": {
     "value": {
       "freeTier": true,
