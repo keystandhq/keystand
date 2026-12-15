@@ -6,6 +6,9 @@
 // Playwright Extension, mints, and hands the key back on stdout once. It is not an agent surface: only the helper runs it,
 // and the key is never printed anywhere else (stderr carries one redacted line at most).
 import { getKey } from "./pw_get.ts";
+import { connectExtension } from "./pw_connect.ts";
+import { type RevokeArgs, revokeRow } from "../src/playwright/revoke_row.ts";
+import { loadEngineSource } from "../src/playwright/rows.ts";
 
 interface Job {
   site: string;
@@ -56,10 +59,54 @@ export function errorFor(
   };
 }
 
+/** One row-scoped revoke (src/playwright/revoke_row.ts): the extension's own page rules, through the paired Chrome. */
+async function runRevoke(raw: Record<string, unknown>): Promise<void> {
+  const args = raw.args as RevokeArgs | undefined;
+  if (!args || typeof args.url !== "string") {
+    out({ error: "bad job: no revoke arguments", errorInfo: { kind: "bad-job", step: null, action: "revoke" } });
+    Deno.exit(2);
+  }
+  const engine = await loadEngineSource();
+  if (!engine) {
+    out({
+      error: "the runner's checkout has no extension/engine.js",
+      errorInfo: { kind: "step-failed", step: null, action: "revoke" },
+    });
+    Deno.exit(1);
+  }
+  let s;
+  try {
+    s = await connectExtension({
+      userDataDir: typeof raw.chromeDir === "string" ? raw.chromeDir : undefined,
+      profileDirectory: await pairedProfile(),
+    });
+    // deno-lint-ignore no-explicit-any
+    const r = await revokeRow(s.page as any, engine, args);
+    if ("error" in r) {
+      out(r);
+      Deno.exit(1);
+    }
+    out({ ok: true, data: r });
+    Deno.exit(0);
+  } catch (e) {
+    const m = String((e as Error)?.message ?? e).replace(/\s+/g, " ").slice(0, 160);
+    out({
+      error: `the Playwright revoke failed: ${m}`,
+      errorInfo: { kind: "step-failed", step: null, action: "revoke" },
+    });
+    Deno.exit(1);
+  } finally {
+    await s?.close().catch(() => {});
+  }
+}
+
 if (import.meta.main) {
   let job: Job;
+  let raw: Record<string, unknown> = {};
   try {
-    job = JSON.parse(new TextDecoder().decode(await new Response(Deno.stdin.readable).arrayBuffer()));
+    raw = JSON.parse(new TextDecoder().decode(await new Response(Deno.stdin.readable).arrayBuffer()));
+    if (raw.cmd === "revoke") await runRevoke(raw);
+    job = raw as unknown as Job;
     if (!/^[a-z0-9][a-z0-9-]{0,40}$/.test(job.site) || !/^[A-Za-z0-9._-]{1,128}$/.test(job.label)) {
       throw new Error("bad site or label");
     }

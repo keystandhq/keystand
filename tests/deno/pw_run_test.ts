@@ -328,3 +328,58 @@ cp.onclick=()=>{navigator.clipboard.writeText(KEY)};
     }
   },
 });
+
+// ---- the helper's revoke (revokeRow: the extension's page rules through Playwright) ----
+import { revokeRow } from "../../src/playwright/revoke_row.ts";
+import { loadEngineSource } from "../../src/playwright/rows.ts";
+
+// the masked-key column is `display:none` below a width (Groq's `hidden lg:table-cell`): the row shows only its name
+const GROQ_LIKE = (rows: string[][]) =>
+  `<!doctype html><title>keys</title><style>.lg{display:none}</style><table><thead><tr><th>Name</th><th class=lg>Key</th><th></th></tr></thead><tbody id=tb></tbody></table>
+<div id=dlg role=dialog style="display:none"><p>Revoke API Key</p><button id=cf>Revoke Key</button></div>
+<script>
+ const rows=${JSON.stringify(rows)}; let cur=null; const tb=document.getElementById('tb');
+ const draw=()=>{tb.innerHTML=''; rows.forEach((r)=>{const tr=document.createElement('tr'); tr.innerHTML='<td>'+r[0]+'</td><td class=lg>'+r[1]+'</td><td><button data-testid="delete-button">Revoke API Key</button></td>'; tr.querySelector('button').onclick=()=>{cur=r; dlg.style.display='block'}; tb.appendChild(tr)})};
+ draw(); cf.onclick=()=>{rows.splice(rows.indexOf(cur),1); dlg.style.display='none'; draw()};
+</script>`;
+
+Deno.test({
+  name:
+    "playwright revoke (helper job): a hidden masked-key column still pins the row; a different display refuses; the row is proved gone",
+  ignore: !HAVE,
+  async fn() {
+    const engine = await loadEngineSource();
+    const base = {
+      url: "https://demo.test/keys",
+      domains: ["demo.test"],
+      rowButtonSelector: '[data-testid="delete-button"]',
+      confirmButton: "Revoke Key",
+      name: "ks-test-a",
+    };
+    await withPage(
+      "demo.test",
+      { "/**": GROQ_LIKE([["ks-test-a", "gsk_...wxyz"], ["other-key", "gsk_...abcd"]]) },
+      async (page) => {
+        // an expected display that is not the row's: nothing clicked
+        const no = await revokeRow(page, engine!, { ...base, display: "gsk_...wxyz", expectDisplay: "gsk_...nope" });
+        assertEquals("error" in no && no.errorInfo.kind, "revoke-refused");
+        assertEquals(await page.evaluate(() => document.querySelectorAll("tbody tr").length), 2);
+        // a display no row shows: nothing clicked
+        const none = await revokeRow(page, engine!, { ...base, display: "gsk_...zzzz" });
+        assertEquals("error" in none && none.errorInfo.kind, "revoke-refused");
+        // the right display: revoked, and only our row went
+        const ok = await revokeRow(page, engine!, { ...base, display: "gsk_...wxyz", expectDisplay: "gsk_...wxyz" });
+        assertEquals("revoked" in ok && ok.revoked, true, JSON.stringify(ok));
+        assertEquals(
+          await page.evaluate(() =>
+            [...document.querySelectorAll("tbody tr td:first-child")].map((e) => e.textContent)
+          ),
+          ["other-key"],
+        );
+      },
+    );
+    // off the recipe's domains: refused before anything loads
+    const off = await revokeRow({} as never, engine!, { ...base, url: "https://example.com/keys", display: "x" });
+    assertEquals("error" in off && off.errorInfo.kind, "off-domain");
+  },
+});

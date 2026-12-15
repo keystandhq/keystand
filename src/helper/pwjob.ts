@@ -92,29 +92,25 @@ export const realSpawn: Spawn = async (cmd, args, o) => {
   };
 };
 
-/** The result of one Playwright get, shaped like the Keystand extension's: {key, check?} or {error, errorInfo}. */
-export async function pwMint(
+/** Starts the runner with one payload on stdin; its one JSON line back, or the failure result to return as is. */
+async function pwRun(
   home: string,
-  job: PwJob,
-  o: { seconds?: number; spawn?: Spawn; env?: (n: string) => string | undefined } = {},
-): Promise<Obj> {
+  payload: Obj,
+  o: { seconds?: number; spawn?: Spawn; env?: (n: string) => string | undefined },
+  ms: number,
+): Promise<{ d: Obj } | { fail: Obj }> {
   const cfg = await readBrowser(home);
   const pw = cfg.playwright;
   if (!pw?.runner) {
-    return fail(
-      "the browser is Playwright but no runner is recorded: run `keystand pair playwright --runner <keystand checkout>` " +
-        "(a checkout with Deno), or `keystand pair <code>` to use the Keystand extension again",
-      "no-runner",
-    );
+    return {
+      fail: fail(
+        "the browser is Playwright but no runner is recorded: run `keystand pair playwright --runner <keystand checkout>` " +
+          "(a checkout with Deno), or `keystand pair <code>` to use the Keystand extension again",
+        "no-runner",
+      ),
+    };
   }
-  const stdin = JSON.stringify({
-    site: job.site,
-    label: job.label,
-    ...(job.perms?.length ? { perms: job.perms } : {}),
-    ...(job.scopes && Object.keys(job.scopes).length ? { scopes: job.scopes } : {}),
-    ...(job.profileEmail ? { profileEmail: job.profileEmail } : {}),
-    ...(pw.chromeDir ? { chromeDir: pw.chromeDir } : {}),
-  });
+  const stdin = JSON.stringify({ ...payload, ...(pw.chromeDir ? { chromeDir: pw.chromeDir } : {}) });
   const r = await (o.spawn ?? realSpawn)(
     pw.runner.deno,
     ["run", "-A", "--no-prompt", "tools/pw_job.ts"],
@@ -131,14 +127,16 @@ export async function pwMint(
         }),
       ),
       stdin,
-      ms: (o.seconds ?? 360) * 1000,
+      ms,
     },
   );
   if (r.timedOut) {
     return {
-      timeout: true,
-      error: "Playwright did not finish in time",
-      errorInfo: { kind: "page-timeout", step: null, action: null },
+      fail: {
+        timeout: true,
+        error: "Playwright did not finish in time",
+        errorInfo: { kind: "page-timeout", step: null, action: null },
+      },
     };
   }
   const line = r.out.split("\n").map((x) => x.trim()).filter(Boolean).pop() ?? "";
@@ -148,8 +146,69 @@ export async function pwMint(
   } catch { /* not JSON */ }
   if (!d || typeof d !== "object") {
     const why = r.err.replace(/\s+/g, " ").slice(0, 160);
-    return fail(`the Playwright runner gave no answer (exit ${r.code}${why ? `: ${why}` : ""})`, "step-failed");
+    return {
+      fail: fail(`the Playwright runner gave no answer (exit ${r.code}${why ? `: ${why}` : ""})`, "step-failed"),
+    };
   }
+  return { d };
+}
+
+const errorOf = (d: Obj): Obj => ({
+  error: typeof d.error === "string" ? d.error.slice(0, 240) : "the Playwright run failed",
+  errorInfo: d.errorInfo && typeof d.errorInfo === "object"
+    ? {
+      kind: String(d.errorInfo.kind ?? "step-failed"),
+      step: d.errorInfo.step ?? null,
+      action: d.errorInfo.action ?? null,
+    }
+    : { kind: "step-failed", step: null, action: null },
+});
+
+/** One row-scoped revoke through Playwright, shaped like the extension's: {data:{revoked,display,rowText}} or
+ * {error, errorInfo}. `args` is revokeJobArgs' (row identity, expectations, buttons, domains), nothing of a key. */
+export async function pwRevoke(
+  home: string,
+  args: Obj,
+  o: { seconds?: number; spawn?: Spawn; env?: (n: string) => string | undefined } = {},
+): Promise<Obj> {
+  const x = await pwRun(home, { cmd: "revoke", args }, o, (o.seconds ?? 180) * 1000);
+  if ("fail" in x) return x.fail;
+  const d = x.d;
+  if (d.ok === true && d.data && typeof d.data === "object") {
+    const t = d.data as Obj;
+    return {
+      data: {
+        revoked: t.revoked === true,
+        display: typeof t.display === "string" ? t.display : null,
+        rowText: typeof t.rowText === "string" ? t.rowText : null,
+        ...(typeof t.by === "string" ? { by: t.by } : {}),
+        confirmLost: t.confirmLost === true,
+      },
+    };
+  }
+  return errorOf(d);
+}
+
+/** The result of one Playwright get, shaped like the Keystand extension's: {key, check?} or {error, errorInfo}. */
+export async function pwMint(
+  home: string,
+  job: PwJob,
+  o: { seconds?: number; spawn?: Spawn; env?: (n: string) => string | undefined } = {},
+): Promise<Obj> {
+  const x = await pwRun(
+    home,
+    {
+      site: job.site,
+      label: job.label,
+      ...(job.perms?.length ? { perms: job.perms } : {}),
+      ...(job.scopes && Object.keys(job.scopes).length ? { scopes: job.scopes } : {}),
+      ...(job.profileEmail ? { profileEmail: job.profileEmail } : {}),
+    },
+    o,
+    (o.seconds ?? 360) * 1000,
+  );
+  if ("fail" in x) return x.fail;
+  const d = x.d;
   if (d.ok === true && typeof d.key === "string") {
     // the row the new key has on the site's keys page (masked display, ids the site shows): what the extension reports
     // too, so the ledger pins the row and a revoke can find it
@@ -173,14 +232,5 @@ export async function pwMint(
         : {}),
     };
   }
-  return {
-    error: typeof d.error === "string" ? d.error.slice(0, 240) : "the Playwright run failed",
-    errorInfo: d.errorInfo && typeof d.errorInfo === "object"
-      ? {
-        kind: String(d.errorInfo.kind ?? "step-failed"),
-        step: d.errorInfo.step ?? null,
-        action: d.errorInfo.action ?? null,
-      }
-      : { kind: "step-failed", step: null, action: null },
-  };
+  return errorOf(d);
 }

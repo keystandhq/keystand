@@ -3,7 +3,7 @@
 import { assert, assertEquals } from "./_assert.ts";
 import { type BrowserConfig, pickBackend, readBrowser, setBackend } from "../../src/cli/browser.ts";
 import { checkProject, ConfigError } from "../../src/core/config.ts";
-import { childEnv, pwMint, type Spawn } from "../../src/helper/pwjob.ts";
+import { childEnv, pwMint, pwRevoke, type Spawn } from "../../src/helper/pwjob.ts";
 import { errorFor } from "../../tools/pw_job.ts";
 import * as fs from "../../src/core/fs.ts";
 
@@ -192,4 +192,29 @@ Deno.test('a helper get reads the project\'s .keystand.json "browser" in the fol
     await Deno.remove(home, { recursive: true }).catch(() => {});
     await Deno.remove(proj, { recursive: true }).catch(() => {});
   }
+});
+
+Deno.test("pwRevoke: the job goes in on stdin as a revoke, the answer is the extension's shape, a failure keeps its kind", async () => {
+  const home = await homeWith();
+  const seen: { stdin?: string } = {};
+  const args = { url: "https://example.com/keys", display: "sk_...wxyz", domains: ["example.com"], name: "ks-test-a" };
+  const ok = await pwRevoke(home, args, {
+    spawn: spawnWith(JSON.stringify({ ok: true, data: { revoked: true, display: "sk_...wxyz", rowText: null } }), seen),
+  });
+  assertEquals(ok.data, { revoked: true, display: "sk_...wxyz", rowText: null, confirmLost: false });
+  const job = JSON.parse(seen.stdin!);
+  assertEquals(job.cmd, "revoke");
+  assertEquals(job.args, args);
+  assertEquals(job.chromeDir, "C:\\chrome-data");
+  const refused = await pwRevoke(home, args, {
+    spawn: spawnWith(
+      JSON.stringify({
+        error: "Refused to revoke: 2 rows match",
+        errorInfo: { kind: "revoke-refused", step: null, action: "revoke" },
+      }),
+    ),
+  });
+  assertEquals([refused.data, refused.errorInfo.kind], [undefined, "revoke-refused"]);
+  const none = await pwRevoke(await homeWith(false), args, { spawn: () => Promise.reject(new Error("never")) });
+  assertEquals(none.errorInfo.kind, "no-runner");
 });

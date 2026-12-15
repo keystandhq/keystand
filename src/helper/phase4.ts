@@ -16,7 +16,7 @@ import { isStep } from "../core/recipe/names.ts";
 import { allowedOf } from "../core/perms.ts";
 import { Config, ConfigError, loadProject } from "../core/config.ts";
 import { pickBackend, readBrowser } from "../cli/browser.ts";
-import { pwMint } from "./pwjob.ts";
+import { pwMint, pwRevoke } from "./pwjob.ts";
 import { JSON_FILE, ledgerFor } from "../core/db.ts";
 import { migrateV1 } from "../core/ledger.ts";
 import { make as makeStore } from "./stores/registry.ts";
@@ -878,20 +878,23 @@ async function revokeOnSiteRun(
       key: flags,
     }];
   }
+  // the paired browser decides (docs/browser-backend.md): Playwright revokes through its own runner, same job, same rules
+  const pwBrowser = await browserIsPlaywright(h.o.home, cwd && isAbsolute(cwd) ? cwd : null);
   let want = revokeProfile(h, e);
-  const rt = await h.route(want, e.site, null);
-  if (rt.error) return [409, { error: rt.error, kind: rt.kind, profiles: rt.candidates }];
-  want = rt.target;
-  const eerr = h.engineError(want, need!);
-  if (eerr) return [409, { error: eerr }];
+  if (!pwBrowser) {
+    const rt = await h.route(want, e.site, null);
+    if (rt.error) return [409, { error: rt.error, kind: rt.kind, profiles: rt.candidates }];
+    want = rt.target;
+    const eerr = h.engineError(want, need!);
+    if (eerr) return [409, { error: eerr }];
+  }
   // the site's own key shape: masked in the rows the revoke tab reads (engine 12), never in what comes back
   const keyRegex = await keyRegexFor(h, e.site, recipe).catch(() => null);
-  const r = await h.dispatch("revoke", { ...rargs, ...(keyRegex ? { keyRegex } : {}), recipeMeta: meta }, {
-    profile: want,
-    site: e.site,
-    minEngine: need!,
-    seconds: 120,
-  });
+  const r = pwBrowser ? await pwRevoke(h.o.home, rargs!, { seconds: 180 }) : await h.dispatch(
+    "revoke",
+    { ...rargs, ...(keyRegex ? { keyRegex } : {}), recipeMeta: meta },
+    { profile: want, site: e.site, minEngine: need!, seconds: 120 },
+  );
   tr.v = r.trace ?? null;
   if (r.error) {
     return [200, {
@@ -938,7 +941,7 @@ async function revokeOnSiteRun(
       key: flags,
     }];
   }
-  await h.learnSite(e.site, h.runProfile(want), e.account, "signed-in", "mint");
+  if (!pwBrowser) await h.learnSite(e.site, h.runProfile(want), e.account, "signed-in", "mint");
   if (siteOnly) {
     // a one-key rotation's first step: the row is gone on the site; every store copy stays (the old key is kept in the
     // recovery store until the new one is delivered; rotate cleans up after)

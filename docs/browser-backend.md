@@ -17,9 +17,13 @@ following the pairing (next section).
   `keystand pair playwright --runner <checkout> [--chrome-dir <Chrome's user-data
   folder, if not the standard one>]`
   records both (a human does this at a terminal).
-- **Not yet:** the ledger row is not pinned to its row on the site (the extension's before/after row diff has no
-  Playwright twin), so `revoke` of such a key needs `keystand match`, or a Playwright revoke for sites whose row shows
-  the key's name; user recipes (`~/.keystand/recipes`) are not read (the runner reads the checkout's `recipes/v2`).
+- **Revoke follows the pairing too** (`pwRevoke` -> `tools/pw_job.ts` with `cmd: "revoke"` -> `src/playwright/revoke_row.ts`).
+  The helper builds the same job as for the extension (`revokeJobArgs`) and the runner applies the extension's own page
+  rules: `listKeyRows({click})` pins exactly one row by the ledger's identity (site key id, masked display, row text, text
+  id) and checks `expectDisplay` and the key's name before it clicks, `revokeStep` presses the menu item and confirm inside
+  what that click opened, and the row must be absent from a fresh load. A masked-key column that a narrow window hides
+  (Groq) still counts as the row's display. Not built: `revoke.mode: "page"` (refused with a clear reason).
+- **Not yet:** user recipes (`~/.keystand/recipes`) are not read (the runner reads the checkout's `recipes/v2`).
 
 ## The choice
 
