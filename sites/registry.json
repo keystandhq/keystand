@@ -1575,6 +1575,17 @@
       "evidence": [
         "https://console.agentmail.to/dashboard/api-keys"
       ]
+    },
+    "honeycomb": {
+      "domains": [
+        "honeycomb.io",
+        "ui.honeycomb.io",
+        "api.honeycomb.io"
+      ],
+      "reviewed": "2026-12-15",
+      "evidence": [
+        "https://docs.honeycomb.io/configure/environments/manage-api-keys"
+      ]
     }
   }
 }

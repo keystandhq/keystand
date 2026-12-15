@@ -1178,9 +1178,14 @@
       "humanSteps": [],
       "checked": [
         {
-          "by": "public-page",
-          "date": "2026-12-08",
-          "result": "login and signup: Log in / Sign up with Google, email field; not run live yet"
+          "by": "live-run",
+          "date": "2026-12-15",
+          "result": "Google SSO, basic consent; ingest key minted through the recipe and the full key read; check valid; no auto revoke"
+        },
+        {
+          "by": "docs",
+          "date": "2026-12-15",
+          "result": "docs: the key is the Key ID and secret joined, sent in X-Honeycomb-Team"
         }
       ]
     },
