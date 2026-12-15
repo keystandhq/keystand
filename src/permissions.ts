@@ -37,6 +37,8 @@ export const CHECK_HOSTS: readonly string[] = [
   "uptime.betterstack.com",
   "api.stability.ai",
   "app.daytona.io",
+  "api.xata.tech",
+  "tokenharbor.ai",
   "api.getpostman.com",
   "api.honeycomb.io",
   "api.convex.dev",
