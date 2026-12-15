@@ -1552,6 +1552,18 @@
       "evidence": [
         "https://app.daytona.io/dashboard/keys"
       ]
+    },
+    "convex": {
+      "domains": [
+        "convex.dev",
+        "dashboard.convex.dev",
+        "auth.convex.dev",
+        "api.convex.dev"
+      ],
+      "reviewed": "2026-12-15",
+      "evidence": [
+        "https://dashboard.convex.dev/team/settings/access-tokens"
+      ]
     }
   }
 }

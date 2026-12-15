@@ -563,20 +563,23 @@
     "convex": {
       "endToEnd": "yes",
       "signIn": [
-        "google",
-        "github"
+        "google"
       ],
       "signUp": [
-        "google",
-        "github"
+        "google"
       ],
       "blockers": [],
       "humanSteps": [],
       "checked": [
         {
+          "by": "live-run",
+          "date": "2026-12-15",
+          "result": "Google SSO on auth.convex.dev, basic consent, one-time Terms checkbox accepted; team token minted with 30 day expiry"
+        },
+        {
           "by": "public-page",
-          "date": "2026-12-08",
-          "result": "auth.convex.dev: Google, GitHub, Continue with email; not run live yet"
+          "date": "2026-12-15",
+          "result": "sign-in offers Continue with Google, GitHub and email"
         }
       ]
     },
