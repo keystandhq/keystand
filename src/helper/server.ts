@@ -345,8 +345,9 @@ export class Helper {
     }
   }
 
-  /** `keystand unstick`: cancel the profile's stuck or running job; if the extension stays busy, reload it. */
-  async unstick(profile: string): Promise<Obj> {
+  /** `keystand unstick`: cancel the profile's STUCK job (past every deadline); if the extension stays busy, reload it.
+   * A job that is merely busy is left alone unless `force` (a healthy job is someone's work in progress). */
+  async unstick(profile: string, force = false): Promise<Obj> {
     const wait = async (ms: number) => {
       const end = Date.now() + ms;
       while (Date.now() < end) {
@@ -357,6 +358,9 @@ export class Helper {
     };
     const v = this.view(profile);
     if (v.state === "idle" || v.state === "offline") return { profile, was: v.state, action: "none" };
+    if (v.state === "busy" && !force) {
+      return { profile, was: "busy", job: v.job?.cmd ?? null, busyFor: v.busyFor, action: "busy" };
+    }
     if (v.job && this.sendToExtension(profile, { t: "abort", job: v.job.id, why: "cancelled with keystand unstick" })) {
       if (await wait(8_000)) return { profile, was: v.state, job: v.job.cmd, action: "aborted" };
     }

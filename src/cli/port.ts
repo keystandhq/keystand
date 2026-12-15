@@ -313,7 +313,10 @@ export async function cmdUnstick(c: Ctx, f: Flags): Promise<number> {
   const prof = str(f, "--profile") ?? env("PROFILE") ?? null;
   let st: number, d: any;
   try {
-    [st, d] = await call(c.home, "POST", "/extension/unstick", prof ? { profile: prof } : {}, 60_000);
+    [st, d] = await call(c.home, "POST", "/extension/unstick", {
+      ...(prof ? { profile: prof } : {}),
+      ...(f["--now"] ? { force: true } : {}),
+    }, 60_000);
   } catch (x) {
     if (!(x instanceof HelperDown)) throw x;
     c.err("keystand: the helper isn't running. Start it: keystand serve");
@@ -329,6 +332,9 @@ export async function cmdUnstick(c: Ctx, f: Flags): Promise<number> {
   }
   const what: Record<string, string> = {
     none: "nothing to do: the extension is idle (or not connected)",
+    busy: `the extension is busy, not stuck (${d?.job ?? "a job"}, ${
+      d?.busyFor ?? "?"
+    } s): it is someone's work in progress. keystand unstick --now cancels it anyway`,
     aborted: `cancelled the stuck ${d?.job ?? "job"}; the extension is free again`,
     reloaded: `the cancel did not free it, so the extension was reloaded; it is back and idle`,
     failed: `could not free it: ${d?.hint ?? "restart Chrome"}`,

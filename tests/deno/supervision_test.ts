@@ -361,7 +361,7 @@ Deno.test({
       for (let i = 0; i < 5 && !job; i++) job = await t.poll();
       assert(job);
       t.send({ t: "ka", j: { id: job.id, c: "check", s: "", at: Date.now() }, lp: 0 });
-      const u = t.h.unstick(PROFILE);
+      const u = t.h.unstick(PROFILE, true); // --now: it is only busy, not stuck
       const abort = await t.waitMsg((m) => m.t === "abort");
       assert(abort && abort.job === job.id);
       t.send({ t: "ka", j: null, lp: 0 }); // the extension obeyed
@@ -369,6 +369,46 @@ Deno.test({
       assertEquals([r.action, r.job], ["aborted", "check"]);
       t.h.jobs.items.length = 0;
       p.catch(() => {});
+    } finally {
+      await t.stop();
+    }
+  },
+});
+
+Deno.test({
+  name:
+    "keystand unstick leaves a merely busy job alone (someone's work in progress); a stuck one it frees without --now",
+  ...only,
+  fn: async () => {
+    const t = await boot();
+    try {
+      const p = t.h.dispatch("check", {}, { profile: PROFILE, seconds: 30 });
+      let job = null;
+      for (let i = 0; i < 5 && !job; i++) job = await t.poll();
+      assert(job);
+      t.send({ t: "ka", j: { id: job.id, c: "check", s: "", at: Date.now() }, lp: 0 });
+      await sleep(100);
+      const r = await t.h.unstick(PROFILE);
+      assertEquals([r.action, r.job], ["busy", "check"]);
+      assert(!t.msgs.some((m) => m.t === "abort"), "nothing was cancelled");
+      t.h.jobs.items.length = 0;
+      p.catch(() => {});
+      // the same call frees a stuck one: handed out 10 minutes ago with a 10 s wait
+      t.h.doing.set(PROFILE, {
+        id: "stuck2",
+        cmd: "revoke",
+        site: "maptiler",
+        since: Date.now() - 10 * 60_000,
+        budgetMs: 10_000,
+      });
+      t.send({ t: "ka", j: { id: "stuck2", c: "revoke", s: "maptiler", at: Date.now() - 10 * 60_000 }, lp: 600_000 });
+      await sleep(100);
+      assertEquals(t.h.view(PROFILE).state, "stuck");
+      const u = t.h.unstick(PROFILE);
+      const abort = await t.waitMsg((m) => m.t === "abort" && m.job === "stuck2");
+      assert(abort, "a stuck job is cancelled without --now");
+      t.send({ t: "ka", j: null, lp: 0 });
+      assertEquals((await u).action, "aborted");
     } finally {
       await t.stop();
     }
@@ -387,7 +427,7 @@ Deno.test({
       for (let i = 0; i < 5 && !job; i++) job = await t.poll();
       assert(job);
       await t.closeSocket();
-      const r = await t.h.unstick(PROFILE);
+      const r = await t.h.unstick(PROFILE, true);
       assertEquals(r.action, "failed");
       assert(String(r.hint).includes("restart Chrome"));
       p.catch(() => {});

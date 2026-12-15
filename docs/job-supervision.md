@@ -85,8 +85,9 @@ capability away. They are used by:
   there at once. Nobody wants that answer any more. A job never handed out is simply withdrawn, as before.
 - **supervision** (every 5 s): a `stuck` job gets an abort; 30 s later, if still stuck, a reload; 90 s after that, a line
   in the log saying to restart Chrome. Freed at any point, the record is forgotten.
-- **`keystand unstick`**: abort the profile's job now; if it does not go idle in 8 s, reload; wait up to 25 s for it to come
-  back. `keystand reload` also goes over the socket now (it used to queue behind the stuck job), and falls back to a job
+- **`keystand unstick`**: frees a profile whose job is **stuck**: abort it; if the profile does not go idle in 8 s, reload;
+  wait up to 25 s for it to come back. A job that is merely busy is someone's work in progress, so it is left alone and
+  the command says so; `--now` cancels it anyway. `keystand reload` also goes over the socket now (it used to queue behind the stuck job), and falls back to a job
   only when there is no socket.
 
 ### What the human sees

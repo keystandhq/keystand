@@ -495,7 +495,7 @@ usage:
   keystand recipe test <site> [--v2] [--json]   replay up to (not including) the mint click
   keystand match <id> [--pick] | resolve <id> | forget <id|label> [--yes] [--revoked-by-hand] [--json]
   keystand feed pull | feed blocklist [--json] | debug screenshot <file.png> (human only) | reload (the extension, after code changes)
-  keystand unstick [--profile EMAIL]   cancel a job the extension is stuck on (reloads it if that is not enough); keystand profiles shows STUCK
+  keystand unstick [--now] [--profile EMAIL]   free an extension stuck on a job (reloads it if needed); --now also cancels a job that is only busy
   keystand recipes | sites [test <site>|--all] | recipe test --all
   keystand recipe rm <site> | recipe submit <site> | recipe pull [--snapshot DIR]
   keystand recipe bundle [--out dist] [--include-drafts] [--version YYYYMMDDHHMM] [--commit SHA]
