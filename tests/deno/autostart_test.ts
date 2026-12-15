@@ -27,6 +27,7 @@ const PS = "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe";
 
 function deps(os: Deps["os"], over: Partial<Deps> = {}) {
   const files = new Map<string, string>();
+  const bytes = new Map<string, Uint8Array>();
   const calls: string[][] = [];
   const codes = new Map<string, number>(); // "<tool> <first args>" -> exit code
   const d: Deps = {
@@ -46,9 +47,15 @@ function deps(os: Deps["os"], over: Partial<Deps> = {}) {
     },
     removeFile: (p) => Promise.resolve(files.delete(p)),
     fileExists: (p) => Promise.resolve(files.has(p)),
+    writeBytes: (p, data) => {
+      bytes.set(p, data);
+      files.set(p, "(bytes)");
+      return Promise.resolve();
+    },
+    user: os === "windows" ? "DESKTOP-1\\me" : null,
     ...over,
   };
-  return { d, files, calls, codes };
+  return { d, files, calls, codes, bytes };
 }
 
 Deno.test("autostart macOS: a LaunchAgent that runs the helper from the home folder, loaded and unloaded by launchctl", async () => {
@@ -91,16 +98,31 @@ Deno.test("autostart Linux: no user systemd is a clear refusal, not a half setup
   await assertRejects(() => enable(d), "systemd isn't running for your user");
 });
 
-Deno.test("autostart Windows: a per-user logon task whose command starts the helper hidden from the home folder", async () => {
-  const { d, calls } = deps("windows");
+Deno.test("autostart Windows: a logon task from XML that starts the helper itself from the home folder, no PowerShell", async () => {
+  const { d, calls, files, bytes } = deps("windows");
   assertEquals(await enable(d), "Scheduled Task");
   const create = calls.find((c) => c[0].endsWith("schtasks.exe"))!;
-  assertEquals(create.slice(1, 9), ["/Create", "/TN", TASK, "/SC", "ONLOGON", "/RL", "LIMITED", "/F"]);
-  assertEquals(create[9], "/TR");
-  const tr = create[10];
-  assert(tr.length <= TR_MAX);
-  assert(tr.startsWith(`"${PS}" -nop -noni -w hidden -c `));
-  assert(tr.includes(`Start-Process '${WIN_HELPER}' serve -WorkingDirectory $env:USERPROFILE -WindowStyle Hidden`));
+  assertEquals(create.slice(1, 4), ["/Create", "/TN", TASK]);
+  assertEquals(create[4], "/XML");
+  const xmlPath = create[5];
+  assert(/^C:\\Users\\me[\\/]\.keystand[\\/]run[\\/]autostart-[0-9a-f-]{36}\.xml$/.test(xmlPath), xmlPath);
+  assertEquals(create[6], "/F");
+  assert(!files.has(xmlPath), "the XML file is removed after schtasks read it");
+  const raw = bytes.get(xmlPath)!;
+  assertEquals([raw[0], raw[1]], [0xff, 0xfe], "UTF-16LE with a BOM (schtasks refuses UTF-8)");
+  const xml = new TextDecoder("utf-16le").decode(raw.slice(2));
+  assert(
+    xml.includes(
+      `<Command>${WIN_HELPER}</Command><Arguments>serve</Arguments><WorkingDirectory>C:\\Users\\me</WorkingDirectory>`,
+    ),
+  );
+  assert(xml.includes("<UserId>DESKTOP-1\\me</UserId>") && xml.includes("<RunLevel>LeastPrivilege</RunLevel>"));
+  assert(xml.includes("<LogonType>InteractiveToken</LogonType>"));
+  assert(
+    !/powershell|hidden|-c |cmd\.exe|wscript/i.test(xml),
+    "nothing but the helper itself (Defender flagged the PowerShell launcher)",
+  );
+  assert(!calls.flat().some((a) => /powershell/i.test(a)), "no PowerShell anywhere in enabling it");
   assert(
     !create.includes("/RU") && !create.includes("SYSTEM") && !create.includes("HIGHEST"),
     "your own account, limited",
@@ -108,7 +130,15 @@ Deno.test("autostart Windows: a per-user logon task whose command starts the hel
   assert(!calls.some((c) => c[0].toLowerCase().includes("sudo") || c.includes("runas")));
 });
 
-Deno.test("autostart Windows: when the task can't be created, the per-user Run key is used; never both", async () => {
+Deno.test("autostart Windows: the task with your logon named fails -> without it; both fail -> the per-user Run key; never both", async () => {
+  const once = deps("windows");
+  let n = 0;
+  once.d.run = (argv) => {
+    once.calls.push(argv);
+    return Promise.resolve(argv.includes("/Create") && n++ === 0 ? 1 : 0);
+  };
+  assertEquals(await enable(once.d), "Scheduled Task");
+  assertEquals(once.calls.filter((c) => c.includes("/Create")).length, 2, "tried again without the user");
   const { d, calls, codes } = deps("windows");
   codes.set("/Create", 1);
   assertEquals(await enable(d), "Run key (HKCU)");

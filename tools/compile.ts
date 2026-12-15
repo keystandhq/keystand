@@ -104,10 +104,14 @@ export async function compileOne(
   await Deno.mkdir(`${ROOT}dist`, { recursive: true });
   const out = opts.out ?? `${ROOT}dist/${OUT[profile]}`;
   const target = opts.target ? ["--target", opts.target] : [];
+  // The Windows helper is a windowless program: its login task starts it directly (src/cli/autostart.ts windowsTaskXml),
+  // with no PowerShell launcher to hide a console (that launcher is what Defender flagged as a trojan, 2026-12-15).
+  const windowless = targetOs === "windows" && profile.endsWith("-helper") ? ["--no-terminal"] : [];
   const args = [
     "compile",
     "--quiet",
     ...target,
+    ...windowless,
     ...flagsFor(PROFILES[profile], targetOs),
     "--output",
     out,

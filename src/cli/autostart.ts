@@ -88,7 +88,44 @@ WantedBy=default.target
 `;
 }
 
-/** The command the Windows login item runs: PowerShell starts the helper hidden from the home folder (a console program
+const xmlText = (v: string) =>
+  v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+/** The Windows login item (since 2026-12-15): a Scheduled Task defined in XML that starts the helper itself, from the
+ * home folder, at your logon, as you, with least privilege. No PowerShell and no hidden window in between: the old
+ * "powershell -w hidden -c Start-Process" launcher in a logon task is what Microsoft Defender flags as
+ * Trojan:Win32/Commando.B!ml (found on a Windows 11 VM; every `keystand start` was blocked). The helper itself is a
+ * windowless program on Windows (compiled with --no-terminal), so it shows no console. `user` (DOMAIN\name) limits the
+ * trigger to your own logon; without it Windows registers the task for whoever creates it. */
+export function windowsTaskXml(helper: string, home: string, user: string | null): string {
+  if (!safeHelperPath(helper)) throw new Error("keystand: unexpected helper path");
+  const who = user ? `<UserId>${xmlText(user)}</UserId>` : "";
+  return `<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo><Description>Keystand helper: the local server the Keystand browser extension talks to</Description></RegistrationInfo>
+  <Triggers><LogonTrigger><Enabled>true</Enabled>${who}</LogonTrigger></Triggers>
+  <Principals><Principal id="Author">${who}<LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>
+  <Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><ExecutionTimeLimit>PT0S</ExecutionTimeLimit><Enabled>true</Enabled></Settings>
+  <Actions Context="Author"><Exec><Command>${xmlText(helper)}</Command><Arguments>serve</Arguments><WorkingDirectory>${
+    xmlText(home)
+  }</WorkingDirectory></Exec></Actions>
+</Task>
+`;
+}
+/** schtasks reads a task XML only as UTF-16 (a UTF-8 file: "unable to switch the encoding"): little-endian with a BOM. */
+export function utf16le(text: string): Uint8Array {
+  const out = new Uint8Array(2 + text.length * 2);
+  out[0] = 0xff;
+  out[1] = 0xfe;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    out[2 + i * 2] = c & 0xff;
+    out[3 + i * 2] = c >> 8;
+  }
+  return out;
+}
+
+/** The Run-key fallback's command (a standard user who may not create a logon task): PowerShell starts the helper hidden from the home folder (a console program
  * started by the task would otherwise show a window and start in System32, where the helper refuses to run). */
 export function windowsLaunch(helper: string, powershell: string): string {
   if (!safeHelperPath(helper)) throw new Error("keystand: unexpected helper path");
@@ -116,6 +153,8 @@ export function schtasksCreate(launch: string): string[] {
   if (launch.length > TR_MAX) throw new Error("keystand: the install path is too long for a Scheduled Task");
   return ["/Create", "/TN", TASK, "/SC", "ONLOGON", "/RL", "LIMITED", "/F", "/TR", launch];
 }
+export const schtasksCreateXml = (xmlPath: string): string[] => ["/Create", "/TN", TASK, "/XML", xmlPath, "/F"];
+export const schtasksRun = (): string[] => ["/Run", "/TN", TASK];
 export const schtasksDelete = (): string[] => ["/Delete", "/TN", TASK, "/F"];
 export const schtasksQuery = (): string[] => ["/Query", "/TN", TASK];
 export const regAdd = (
@@ -136,6 +175,9 @@ export interface Deps {
   run: (argv: string[]) => Promise<number>; // exit code; -1 when the program isn't there
   writeFile: (path: string, text: string) => Promise<void>;
   removeFile: (path: string) => Promise<boolean>;
+  writeBytes?: (path: string, data: Uint8Array) => Promise<void>;
+  /** DOMAIN\name of the person running keystand (Windows), for the logon trigger; null when unknown */
+  user?: string | null;
   fileExists: (path: string) => Promise<boolean>;
   xdgConfig?: string;
   userPath?: string;
@@ -166,8 +208,25 @@ export async function enable(d: Deps): Promise<string> {
   }
   const ps = d.powershell, st = d.sys32?.("schtasks.exe"), reg = d.sys32?.("reg.exe");
   if (!ps || !st || !reg) throw new Error("couldn't find the Windows system tools (SystemRoot unset?)");
+  // the task from XML (the helper itself, no PowerShell): with your logon named, else for whoever registers it
+  if (d.writeBytes) {
+    const xmlPath = join(d.home, ".keystand", "run", `autostart-${crypto.randomUUID()}.xml`);
+    for (const user of [...new Set([d.user ?? null, null])]) {
+      await d.writeBytes(xmlPath, utf16le(windowsTaskXml(d.helper, d.home, user)));
+      let rc: number;
+      try {
+        rc = await d.run([st, ...schtasksCreateXml(xmlPath)]);
+      } finally {
+        await d.removeFile(xmlPath);
+      }
+      if (rc === 0) {
+        await d.run([reg, ...regDelete()]); // never both
+        return "Scheduled Task";
+      }
+    }
+  }
   const launch = windowsLaunch(d.helper, ps);
-  if (launch.length <= TR_MAX && (await d.run([st, ...schtasksCreate(launch)])) === 0) {
+  if (!d.writeBytes && launch.length <= TR_MAX && (await d.run([st, ...schtasksCreate(launch)])) === 0) {
     await d.run([reg, ...regDelete()]); // never both
     return "Scheduled Task";
   }
@@ -265,6 +324,15 @@ function realDeps(helper: string | null, home: string, os: AutostartOs): Deps {
       allow(p);
       return await fs.remove(p);
     },
+    writeBytes: async (p, data) => {
+      allow(p);
+      await fs.mkdirp(dirname(p));
+      await fs.writeBytes(p, data);
+    },
+    user: (() => {
+      const dom = Deno.env.get("USERDOMAIN"), name = Deno.env.get("USERNAME");
+      return dom && name && /^[\w .-]{1,64}$/.test(dom) && /^[\w .$-]{1,64}$/.test(name) ? `${dom}\\${name}` : null;
+    })(),
     fileExists: async (p) => {
       allow(p);
       return await fs.exists(p);
@@ -330,6 +398,11 @@ export function realAutostart(): AutostartApi | null {
       ? {
         startNow: async () => {
           const d = realDeps(await findHelper(undefined), home, os);
+          // the login task, run now: the same plain start as at logon (no PowerShell)
+          const st = d.sys32?.("schtasks.exe");
+          if (st && (await d.run([st, ...schtasksQuery()])) === 0 && (await d.run([st, ...schtasksRun()])) === 0) {
+            return;
+          }
           if (!d.helper || !d.powershell) throw new Error("couldn't find keystand-helper or PowerShell");
           if ((await d.run(windowsStartNow(d.helper, d.powershell))) !== 0) {
             throw new Error("PowerShell didn't start it");

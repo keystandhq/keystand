@@ -89,11 +89,16 @@ env names a console program needs. `deno task release build --targets windows-x6
 **Clipboard** (`keystand add --from-clipboard`): PowerShell `Get-Clipboard -Raw`, cleared with `Set-Clipboard -Value $null`.
 
 **Start at sign-in:** `keystand autostart on|off|status` (all three OSes). Windows: a per-user Scheduled Task
-`Keystand Helper` at logon (limited rights, your account) that starts the helper hidden through PowerShell; when your
-account can't create a task, your own `HKCU\...\Run` entry. macOS: `~/Library/LaunchAgents/dev.keystand.helper.plist`.
+`Keystand Helper` at logon (limited rights, your account), defined in XML (`schtasks /Create /XML`, a UTF-16 file in
+`~/.keystand/run/` deleted right after) so that it starts `keystand-helper.exe serve` itself with your home folder as its
+working folder: no PowerShell in between, and the helper is built windowless (`deno compile --no-terminal`), so no
+console shows. (Until 2026-12-15 the task ran `powershell -w hidden -c Start-Process ...`; Microsoft Defender flagged
+that launcher as `Trojan:Win32/Commando.B!ml` and blocked every `keystand start`, found on a Windows 11 VM.) When your
+account can't create a task, your own `HKCU\...\Run` entry, which still needs the PowerShell launcher to set the
+working folder. macOS: `~/Library/LaunchAgents/dev.keystand.helper.plist`.
 Linux: `~/.config/systemd/user/keystand-helper.service`. `off` removes exactly that. `keystand start` is `autostart
-on` plus "running now": on Windows, where a logon task only runs at the next sign-in, it also starts the helper hidden
-through PowerShell when it isn't answering yet (macOS and Linux start theirs when loaded). The installers run
+on` plus "running now": on Windows, where a logon task only runs at the next sign-in, it runs that task now
+(`schtasks /Run`) when the helper isn't answering yet (macOS and Linux start theirs when loaded). The installers run
 `keystand start`. `keystand setup` asks once
 (default yes) and remembers the answer in `~/.keystand/setup.json`.
 
