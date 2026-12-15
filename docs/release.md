@@ -15,7 +15,7 @@ plus the Chrome extension.
 | `keystand-extension-<v>.zip` | same (extension/ minus dotfiles, `.ts`, `.md`, maps) | the Chrome Web Store upload |
 | `SHA256SUMS` (`sha256sum` format, every archive and the extension zip) | `tools/release.ts sums` | install.sh (fail closed), Homebrew formula, npm staging |
 | `SHA256SUMS.sig` (OpenSSH SSHSIG, namespace `keystand-release`) and `SHA256SUMS.ed25519` (raw Ed25519) | `tools/release.ts sign`, **by the maintainer, offline** (below) | install.sh (fail closed: no valid signature by the pinned key, no install), `release formula`/`npm`, people verifying by hand (SECURITY.md) |
-| Build provenance attestations (every archive, the extension zip, `SHA256SUMS`) | `actions/attest-build-provenance` in `release.yml` `package`, tag pushes only | `gh attestation verify <file> --repo indraneelk/keystand` |
+| Build provenance attestations (every archive, the extension zip, `SHA256SUMS`) | `actions/attest-build-provenance` in `release.yml` `package`, tag pushes only | `gh attestation verify <file> --repo keystandhq/keystand` |
 | `keystand.rb` | `tools/release.ts formula` from `packaging/homebrew/keystand.rb` | copy into the tap |
 | npm packages (staged in `dist/release/npm/`, not attached) | `tools/release.ts npm` | `npm publish` by a human |
 
@@ -79,7 +79,7 @@ Cross-compiling needs network once per target (Deno downloads its `denort` runti
   https://developers.cloudflare.com/pages/functions/advanced-mode/.
 - **`.github/workflows/ci.yml`** (added): `npm pack --dry-run` of the wrapper, and a `workflows` job running
   actionlint and shellcheck on `site/install.sh`. `tests/deno/install_test.ts` runs in every Deno test run.
-- **Recipes** are not in this repo: they live in `indraneelk/keystand-recipes` and `recipes.lock.json` pins the commit
+- **Recipes** are not in this repo: they live in `keystandhq/keystand-recipes` and `recipes.lock.json` pins the commit
   ([recipes.md](recipes.md#where-recipes-live)). Only the `test` job and `site.yml` need them; `build` and the
   binaries don't read `recipes/` (the binaries get official recipes from the signed feed and the extension zip's
   verified snapshot), so a release build never depends on a developer's sibling clone, and GitHub's source tarball
@@ -98,17 +98,17 @@ Cross-compiling needs network once per target (Deno downloads its `denort` runti
 | `NPM_TOKEN` (granular, publish-only, `@keystand/*` + `keystand`) | only when publishing from CI is added later; first publishes are by hand | | |
 | Chrome Web Store developer account | chrome.google.com/webstore/devconsole | the extension listing | USD 5 once |
 | Privacy policy URL, permission justifications (`debugger`, `<all_urls>`, `identity.email`, `scripting`) | CWS listing form | CWS review | |
-| `indraneelk/homebrew-tap` (public repo) | GitHub | `brew install indraneelk/tap/keystand` | free |
+| `keystandhq/homebrew-tap` (public repo) | GitHub | `brew install keystandhq/tap/keystand` | free |
 | `CLOUDFLARE_API_TOKEN` (only "Account > Cloudflare Pages > Edit"), `CLOUDFLARE_ACCOUNT_ID` | repo secrets (or the `site` environment) | `site.yml` | free |
 | Repository variable `KEYSTAND_SERVE_FEED=true` (optional) | repo variables | the feed mirror below | |
-| `KEYSTAND_RECIPES_TOKEN` (fine-grained, read-only Contents on `indraneelk/keystand-recipes`) | repo secrets (and the `site` environment's, or repo-level) | `release.yml` `test`, `site.yml`: fetching the locked recipes while keystand-recipes is private | free |
-| `KEYSTAND_REPO_TOKEN` (fine-grained, read-only Contents on `indraneelk/keystand`) | keystand-recipes repo secrets | its `check.yml` (this repo's linter) while this repo is private; skipped without it | free |
+| `KEYSTAND_RECIPES_TOKEN` (fine-grained, read-only Contents on `keystandhq/keystand-recipes`) | repo secrets (and the `site` environment's, or repo-level) | `release.yml` `test`, `site.yml`: fetching the locked recipes while keystand-recipes is private | free |
+| `KEYSTAND_REPO_TOKEN` (fine-grained, read-only Contents on `keystandhq/keystand`) | keystand-recipes repo secrets | its `check.yml` (this repo's linter) while this repo is private; skipped without it | free |
 | Later: `KEYSTAND_FEED_SIGNING_KEY` and a push credential for the feed | wherever feed publishing ends up | recipe feed | |
 
 ## First release, in order
 
-1. **Decide where releases live.** `indraneelk/keystand` is private today. Either make it public (then nothing
-   changes), or create a public `indraneelk/keystand-releases` and change `REPO` in `site/install.sh`, the URLs in
+1. **Decide where releases live.** `keystandhq/keystand` is private today. Either make it public (then nothing
+   changes), or create a public `keystandhq/keystand-releases` and change `REPO` in `site/install.sh`, the URLs in
    `packaging/homebrew/keystand.rb`, the npm `repository` fields, and the `release` job (`GH_REPO` plus a token
    with `contents: write` on that repo).
 2. **Pick the version** in `deno.json` (e.g. `2.0.0` or `0.9.0`). Avoid a `-suffix` for the launch: GitHub's
@@ -127,8 +127,8 @@ Cross-compiling needs network once per target (Deno downloads its `denort` runti
    ```sh
    rm -rf dist/release && gh release download v<version> --dir dist/release
    for f in dist/release/*.tar.gz dist/release/*.zip dist/release/SHA256SUMS; do
-     gh attestation verify "$f" --repo indraneelk/keystand --source-ref refs/tags/v<version> \
-       --signer-workflow indraneelk/keystand/.github/workflows/release.yml || break
+     gh attestation verify "$f" --repo keystandhq/keystand --source-ref refs/tags/v<version> \
+       --signer-workflow keystandhq/keystand/.github/workflows/release.yml || break
    done
    deno task release sign      # ~/.keystand/release-signing.private.json -> SHA256SUMS.sig + SHA256SUMS.ed25519
    deno task release verify    # both signatures under the pinned key, every checksum
@@ -139,10 +139,10 @@ Cross-compiling needs network once per target (Deno downloads its `denort` runti
 8. **Review the draft** (assets: 5 archives, extension zip, `SHA256SUMS`, `SHA256SUMS.sig`, `SHA256SUMS.ed25519`,
    `keystand.rb`; notes), then **Publish release**. From now `curl -fsSL https://keystand.dev/install.sh | sh`
    works (without the two signature files it refuses to install).
-9. **Homebrew:** create `indraneelk/homebrew-tap`; in the signed `dist/release/` of step 7 run
+9. **Homebrew:** create `keystandhq/homebrew-tap`; in the signed `dist/release/` of step 7 run
    `deno task release formula` (it checks the signature first; the draft's `keystand.rb` was staged unchecked), copy
    `dist/release/keystand.rb` to `Formula/keystand.rb`, push, then
-   `brew install indraneelk/tap/keystand && brew test keystand`.
+   `brew install keystandhq/tap/keystand && brew test keystand`.
 10. **npm** (by hand, 2FA): in the signed `dist/release/` of step 7 run `deno task release npm` (signature, then
     every checksum), and publish the **platform packages first**, the wrapper last:
     `for p in darwin-arm64 darwin-x64 linux-x64 linux-arm64 win32-x64; do (cd dist/release/npm/$p && npm publish --access public); done`

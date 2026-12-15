@@ -5,9 +5,9 @@
   "homepage": "https://keystand.dev",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/indraneelk/keystand.git"
+    "url": "git+https://github.com/keystandhq/keystand.git"
   },
-  "bugs": "https://github.com/indraneelk/keystand/issues",
+  "bugs": "https://github.com/keystandhq/keystand/issues",
   "license": "Apache-2.0",
   "keywords": ["api-keys", "secrets", "agents", "mcp", "cli"],
   "bin": {

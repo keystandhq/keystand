@@ -146,4 +146,4 @@ the run details, `0003_anonymous.sql`, which removed the per-command id and the 
 
 ## Questions
 
-Open an issue at github.com/indraneelk/keystand. The privacy policy is at [legal/privacy.md](../legal/privacy.md).
+Open an issue at github.com/keystandhq/keystand. The privacy policy is at [legal/privacy.md](../legal/privacy.md).

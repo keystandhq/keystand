@@ -1,4 +1,4 @@
-// recipes/ is fetched from indraneelk/keystand-recipes at the commit recipes.lock.json pins (tools/recipes.ts,
+// recipes/ is fetched from keystandhq/keystand-recipes at the commit recipes.lock.json pins (tools/recipes.ts,
 // `deno task recipes`). The first test is the guard every other recipe-reading test relies on: it fails, naming the
 // state, when recipes/ was edited or moved off the lock. The rest drive the tool against throwaway git repos.
 import { assert, assertEquals } from "./_assert.ts";

@@ -221,5 +221,5 @@ affects what the extension reads or sends, we intend to have the extension ask y
 
 ## 12. Contact
 
-Questions about privacy: open an issue at github.com/indraneelk/keystand. For a request you'd rather not make in
+Questions about privacy: open an issue at github.com/keystandhq/keystand. For a request you'd rather not make in
 public: [PRIVATE CONTACT TO BE ADDED].

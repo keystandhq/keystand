@@ -145,7 +145,7 @@ rights its licence gives you.
 ## 10. Security reports
 
 No software is perfectly secure. If you find a vulnerability, please report it privately through GitHub's
-vulnerability reporting on github.com/indraneelk/keystand instead of disclosing it publicly. Reporting it doesn't
+vulnerability reporting on github.com/keystandhq/keystand instead of disclosing it publicly. Reporting it doesn't
 create any obligation on us, and doesn't change sections 6 to 8.
 
 ## 11. Privacy
@@ -181,4 +181,4 @@ in your stores until you revoke them, so revoke the ones you no longer need firs
   been chosen yet. Until they are, these terms pick no law and no court.] Before starting any formal claim, please
   raise the problem with us on GitHub so we can try to settle it informally.
 
-Contact: github.com/indraneelk/keystand (issues for questions, private vulnerability reporting for security).
+Contact: github.com/keystandhq/keystand (issues for questions, private vulnerability reporting for security).

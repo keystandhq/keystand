@@ -263,7 +263,7 @@ export function platformPackage(target: string, version: string) {
     version,
     description: `The Keystand binaries for ${t.os}-${t.cpu}. Install the keystand package, not this one.`,
     homepage: "https://keystand.dev",
-    repository: { type: "git", url: "git+https://github.com/indraneelk/keystand.git" },
+    repository: { type: "git", url: "git+https://github.com/keystandhq/keystand.git" },
     license: "Apache-2.0",
     os: [t.os],
     cpu: [t.cpu],

@@ -1,4 +1,4 @@
-# Homebrew formula template for the future indraneelk/homebrew-tap repo (Formula/keystand.rb).
+# Homebrew formula template for the future keystandhq/homebrew-tap repo (Formula/keystand.rb).
 # `deno task release formula` fills the version and sha256 placeholders from the release's SHA256SUMS and writes
 # dist/release/keystand.rb (the release workflow attaches it); copy that file into the tap. See docs/release.md.
 class Keystand < Formula
@@ -9,22 +9,22 @@ class Keystand < Formula
 
   on_macos do
     on_arm do
-      url "https://github.com/indraneelk/keystand/releases/download/v@@VERSION@@/keystand-@@VERSION@@-darwin-arm64.tar.gz"
+      url "https://github.com/keystandhq/keystand/releases/download/v@@VERSION@@/keystand-@@VERSION@@-darwin-arm64.tar.gz"
       sha256 "@@SHA256_DARWIN_ARM64@@"
     end
     on_intel do
-      url "https://github.com/indraneelk/keystand/releases/download/v@@VERSION@@/keystand-@@VERSION@@-darwin-x64.tar.gz"
+      url "https://github.com/keystandhq/keystand/releases/download/v@@VERSION@@/keystand-@@VERSION@@-darwin-x64.tar.gz"
       sha256 "@@SHA256_DARWIN_X64@@"
     end
   end
 
   on_linux do
     on_arm do
-      url "https://github.com/indraneelk/keystand/releases/download/v@@VERSION@@/keystand-@@VERSION@@-linux-arm64.tar.gz"
+      url "https://github.com/keystandhq/keystand/releases/download/v@@VERSION@@/keystand-@@VERSION@@-linux-arm64.tar.gz"
       sha256 "@@SHA256_LINUX_ARM64@@"
     end
     on_intel do
-      url "https://github.com/indraneelk/keystand/releases/download/v@@VERSION@@/keystand-@@VERSION@@-linux-x64.tar.gz"
+      url "https://github.com/keystandhq/keystand/releases/download/v@@VERSION@@/keystand-@@VERSION@@-linux-x64.tar.gz"
       sha256 "@@SHA256_LINUX_X64@@"
     end
   end

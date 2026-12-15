@@ -20,7 +20,7 @@ import { call, cmdRecipeTest, type Ctx, HelperDown, loginLines, UsageError } fro
 type Flags = Record<string, string | true>;
 const str = (f: Flags, k: string) => (typeof f[k] === "string" ? f[k] as string : null);
 
-export const ISSUES_REPO = "indraneelk/keystand"; // where share/report/request issues go (keystand-py ISSUES_REPO)
+export const ISSUES_REPO = "keystandhq/keystand"; // where share/report/request issues go (keystand-py ISSUES_REPO)
 
 /** Python urllib.parse.quote_plus(s, safe=""): only A-Z a-z 0-9 _ . - ~ stay, space -> '+'. */
 export function quotePlus(s: string): string {

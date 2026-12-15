@@ -1387,7 +1387,7 @@ export async function build(out = OUT): Promise<string[]> {
   // AUDIT.md and the claims register, as published for agents that fetch the site (llms.txt links them)
   await put(
     "llms-audit.txt",
-    `# Auditing Keystand\n\n> Source: https://github.com/indraneelk/keystand (AUDIT.md at the root). Clone it and audit ` +
+    `# Auditing Keystand\n\n> Source: https://github.com/keystandhq/keystand (AUDIT.md at the root). Clone it and audit ` +
       `the code you will run; this copy is for finding the instructions.\n\n` +
       (await Deno.readTextFile(`${ROOT}AUDIT.md`)).replace(/^# Auditing Keystand\n\n/, ""),
   );

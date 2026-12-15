@@ -18,7 +18,7 @@ Keyrack is now Keystand. An existing install keeps working, and every old name i
 - **Other stores** (1Password, Bitwarden, AWS, GCP, Azure, Vault, pass, Infisical): new items carry Keystand markers, tags and names; older items with `keyrack` or `keygal` markers are still found, adopted and deleted (an item is ours if it carries any of them plus the matching id).
 - **1Password vault:** with no `stores.op.vault` set, new items go to a vault named `Keystand` if it exists, else to an existing `Keyrack` or `KeyGal` vault. `op` can't create vaults: with none of them, 1Password shows as not ready ("create a vault named Keystand, or set stores.op.vault"). Bitwarden creates its `Keystand` folder itself.
 - **Restart running helpers after upgrading** (`keystand serve`): a helper started before the upgrade keeps its open SQLite handle on the old `keyrack.db` after the rename, and its old code writes the old names.
-- **Feed:** `https://recipes.keystand.dev/v1/recipes.json` (override `KEYSTAND_FEED_URL`; the maintainer has to create or rename the Pages repo; signing keys are unchanged). Issues go to `indraneelk/keystand`. Nightly canary: `com.keystand.canary`. Check requests send `User-Agent: keystand/0.2`.
+- **Feed:** `https://recipes.keystand.dev/v1/recipes.json` (override `KEYSTAND_FEED_URL`; the maintainer has to create or rename the Pages repo; signing keys are unchanged). Issues go to `keystandhq/keystand`. Nightly canary: `com.keystand.canary`. Check requests send `User-Agent: keystand/0.2`.
 
 ## Renamed from KeyGal (2026-12-05)
 

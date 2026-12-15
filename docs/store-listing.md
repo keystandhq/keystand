@@ -183,6 +183,6 @@ safely into your chosen vault.
 >   `keystand settings set email_codes off`.
 > - Recipes (how to reach each site's key page) ship inside the extension; updates come only through your helper.
 >
-> Open source: github.com/indraneelk/keystand · Privacy: keystand.dev/privacy/
+> Open source: github.com/keystandhq/keystand · Privacy: keystand.dev/privacy/
 
 **Category:** Developer Tools. **Language:** English.

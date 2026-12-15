@@ -6,7 +6,7 @@ Keystand drives a logged-in browser and handles API keys, so security reports ar
 
 Please report privately. Do not open a public issue or pull request for a security problem.
 
-1. Use GitHub private vulnerability reporting: go to the **Security** tab of this repository and choose **Report a vulnerability** (https://github.com/indraneelk/keystand/security/advisories/new).
+1. Use GitHub private vulnerability reporting: go to the **Security** tab of this repository and choose **Report a vulnerability** (https://github.com/keystandhq/keystand/security/advisories/new).
 2. Include what you found, the steps to reproduce, the affected version or commit, and the impact you expect.
 3. Never include real API keys, tokens or personal data in a report. If you captured one by accident, revoke it first.
 
@@ -54,7 +54,7 @@ macOS or Linux, OpenSSH 8.1 or later (every macOS since 10.15). Set the version 
 
 ```sh
 v=2.0.0 t=darwin-arm64     # darwin-x64, linux-x64, linux-arm64
-base=https://github.com/indraneelk/keystand/releases/download/v$v
+base=https://github.com/keystandhq/keystand/releases/download/v$v
 curl -fLO "$base/SHA256SUMS" -O "$base/SHA256SUMS.sig" -O "$base/keystand-$v-$t.tar.gz"
 echo 'keystand-release namespaces="keystand-release" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIN9031sJ4Uh/YFAnk6u4xsjV8Cs6RdpXoOHfuwUb+V0Y' > keystand_signers
 ssh-keygen -Y verify -f keystand_signers -I keystand-release -n keystand-release -s SHA256SUMS.sig < SHA256SUMS
@@ -74,8 +74,8 @@ openssl pkeyutl -verify -pubin -inkey keystand-release.pem -rawin -in SHA256SUMS
 With the GitHub CLI (`gh`, logged in):
 
 ```sh
-gh attestation verify "keystand-$v-$t.tar.gz" --repo indraneelk/keystand \
-  --source-ref "refs/tags/v$v" --signer-workflow indraneelk/keystand/.github/workflows/release.yml
+gh attestation verify "keystand-$v-$t.tar.gz" --repo keystandhq/keystand \
+  --source-ref "refs/tags/v$v" --signer-workflow keystandhq/keystand/.github/workflows/release.yml
 ```
 
 It checks a Sigstore-signed SLSA provenance statement: the file's SHA-256, the repository, the workflow and the tag it ran on. It works for every archive, the extension zip and `SHA256SUMS`. It proves which workflow built the file, not that the code is good; the signature above is the maintainer's approval of the release.
@@ -96,7 +96,7 @@ The host is only transport: a mirror (or an attacker in the middle) can withhold
 ### Build from source and compare
 
 ```sh
-git clone https://github.com/indraneelk/keystand && cd keystand && git checkout v$v
+git clone https://github.com/keystandhq/keystand && cd keystand && git checkout v$v
 deno task release build --targets "$t"           # dist/release/, the same command release.yml runs
 shasum -a 256 dist/release/keystand-$v-$t.tar.gz
 ```

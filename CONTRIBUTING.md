@@ -3,7 +3,7 @@
 Keystand recipes run inside people's logged-in browsers, so the shared library is
 **first-party only**: contributions arrive as issues (leads); the maintainer
 re-verifies each one in their own account, commits it to
-[keystand-recipes](https://github.com/indraneelk/keystand-recipes) (where the recipes live), and the feed is signed.
+[keystand-recipes](https://github.com/keystandhq/keystand-recipes) (where the recipes live), and the feed is signed.
 **Nothing submitted is signed as-is.**
 
 ## Ways to help
@@ -36,5 +36,5 @@ issue, recipe, test, commit message or PR.
 ## Licences
 
 Code: Apache-2.0 ([LICENSE](LICENSE)). Recipes: CC-BY-4.0, in their own repo,
-[indraneelk/keystand-recipes](https://github.com/indraneelk/keystand-recipes) ([LICENSE](https://github.com/indraneelk/keystand-recipes/blob/main/LICENSE)).
+[keystandhq/keystand-recipes](https://github.com/keystandhq/keystand-recipes) ([LICENSE](https://github.com/keystandhq/keystand-recipes/blob/main/LICENSE)).
 By contributing you agree your contribution is licensed the same way.

@@ -42,7 +42,7 @@ agent ──`keystand get <site>`──▶ helper (127.0.0.1:8798, paired) ◀�
    stores: .env (0600, gitignored) by default, or 1Password, Bitwarden, Doppler, Vault, cloud secret managers,
    deploy secrets… chosen by config or --to. The key is never printed.
 
-indraneelk/keystand-recipes (git) ──`deno task recipes`──▶ recipes/ here (a clone at the commit recipes.lock.json
+keystandhq/keystand-recipes (git) ──`deno task recipes`──▶ recipes/ here (a clone at the commit recipes.lock.json
         │                                                    pins; dev/CI only: tests, lint, site, feed bundle)
         └─ lint → bundle → sign (Ed25519)──▶ recipes.keystand.dev/v1/recipes.json(.sig)
                                               ▲ pulled hourly and verified by the helper only; the extension
@@ -64,7 +64,7 @@ data it wrote still reads. Details: [docs/repo-layout.md](docs/repo-layout.md), 
 |---|---|
 | `src/` | `core/` (shared logic), `helper/` (the 8798 helper, stores, flow, rotate, where), `cli/`, `mcp/`, `learn/`, `extension/` (TS built into `extension/*.js`) |
 | `extension/` | Chrome MV3: `background.js` (jobs, replay, drive, trusted clicks), `engine.js` (in-page functions), `net-hook.js`, `clipboard-hook.js`, `recorder.js`, `popup.*`, `welcome.*` (setup page: install, the one consent, pair), `bundled.js`, `scrub.js`, `probe.js`, `update.js` (update card), generated `replay.js`/`snapshot.js`; store listing and permission justifications: [docs/store-listing.md](docs/store-listing.md) |
-| `recipes/` (+ `recipes/v2/` generated), `recipes.lock.json` | first-party library, CC-BY-4.0: **not tracked here**. It lives in `indraneelk/keystand-recipes`; `deno task recipes` (`tools/recipes.ts`) makes `recipes/` a clone at the locked commit ([recipes](docs/recipes.md#where-recipes-live)) |
+| `recipes/` (+ `recipes/v2/` generated), `recipes.lock.json` | first-party library, CC-BY-4.0: **not tracked here**. It lives in `keystandhq/keystand-recipes`; `deno task recipes` (`tools/recipes.ts`) makes `recipes/` a clone at the locked commit ([recipes](docs/recipes.md#where-recipes-live)) |
 | `briefs/`, `patterns/`, `sites/registry.json` | per-site docs facts, key pattern catalog, domain registry |
 | `site/` | the public website generator |
 | `skills/keystand/SKILL.md` | the agent skill (`keystand skill-md`) |
@@ -87,7 +87,7 @@ labels, perms, Cloudflare, `init`/`up`, `where`, `rotate`).
   domains under the baked registry's domains for its site (`src/generated/sites.ts`, from `sites/registry.json`;
   multi-tenant roots such as `atlassian.net` match only themselves). A site the registry doesn't list keeps its own
   domains but gets no automatic key check. Check templates may name only the env vars on `CHECK_ENV_ALLOW`.
-- **Recipes live in `indraneelk/keystand-recipes`**, not here. `recipes.lock.json` pins the commit; `deno task
+- **Recipes live in `keystandhq/keystand-recipes`**, not here. `recipes.lock.json` pins the commit; `deno task
   recipes` puts it in `recipes/` (a clone; the test tiers and recipe-reading tasks do it first). Edit recipes inside
   `recipes/`, commit and push there, then `deno task recipes update` (lists sites added/removed/changed) and commit
   the lock. Never let recipes float: `recipes_lock_test` fails, naming the state, until `recipes/` is the locked commit.
@@ -379,7 +379,7 @@ A first-party recipe is published by committing it in the `recipes/` clone (keys
 - In-page functions (`doStep`, `readKey`, `listKeyRows`, `describePage`, `pageAccount`) must be self-contained;
   they are serialised into the page.
 - Paths are relative to the script, never a hardcoded checkout folder.
-- Commit with descriptive messages; `origin` is github.com/indraneelk/keystand. Issues go to `indraneelk/keystand`.
+- Commit with descriptive messages; `origin` is github.com/keystandhq/keystand. Issues go to `keystandhq/keystand`.
 
 ## Renamed (compat)
 

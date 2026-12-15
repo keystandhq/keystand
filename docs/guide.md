@@ -48,11 +48,11 @@ stores: [stores.md](stores.md); recipes: [recipes.md](recipes.md).
 - `extension/bundled.js`: verifies the recipe snapshot shipped in the extension (it never fetches the feed; the helper does). `extension/scrub.js`: the share scrubber.
 - `src/`: the `keystand` CLI and its 127.0.0.1:8798 helper (Deno/TypeScript, zero dependencies; compiled into `keystand` and `keystand-helper`).
 - `recipes/*.json`: the first-party recipe library (CC-BY-4.0), kept in
-  [indraneelk/keystand-recipes](https://github.com/indraneelk/keystand-recipes) and published as a signed feed; a
+  [keystandhq/keystand-recipes](https://github.com/keystandhq/keystand-recipes) and published as a signed feed; a
   checkout gets it with `deno task recipes` ([recipes.md](recipes.md#where-recipes-live)).
 - `tools/`: signing, verification, schema/PII checks and the nightly canary. `tests/`: unit tests and `tests/recordings/` (sanitized page/response replays).
 - `telemetry/worker/`: the receiver for the `keystand` CLI's anonymous usage events (command, site, outcome, kinds of page seen, timings; no keys, accounts, URLs, IP or ID; on by default, off with `keystand settings set anonymous_telemetry off` or `DO_NOT_TRACK=1`; the extension sends nothing): [docs/telemetry.md](telemetry.md).
-- `skills/keystand/SKILL.md`: the agent skill (`keystand skill-md` prints it; `npx skills add indraneelk/keystand` will find it).
+- `skills/keystand/SKILL.md`: the agent skill (`keystand skill-md` prints it; `npx skills add keystandhq/keystand` will find it).
 
 ## Where keys go (stores)
 

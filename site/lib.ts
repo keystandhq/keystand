@@ -9,7 +9,7 @@ export const BRAND = "Keystand";
 export const OG_IMAGE = `${SITE_URL}/og-image.png`;
 export const OG_ALT = "Keystand: Stop copy-pasting API keys. Let your agents fetch them.";
 export const CLI = "keystand";
-export const GITHUB_URL = "https://github.com/indraneelk/keystand";
+export const GITHUB_URL = "https://github.com/keystandhq/keystand";
 export const INSTALL_PATH = "/docs/#install";
 export const INSTALL_URL = `${SITE_URL}${INSTALL_PATH}`;
 

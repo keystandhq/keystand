@@ -255,7 +255,7 @@ Deno.test("compat: sites.json in the keyrack.sites/1 or keygal.sites/1 schema is
     [RESULT_SCHEMA, ROTATE_SCHEMA, WHERE_SCHEMA, SITES_SCHEMA],
     ["keystand.result/1", "keystand.rotate/1", "keystand.where/2", "keystand.sites/1"],
   );
-  assertEquals(ISSUES_REPO, "indraneelk/keystand");
+  assertEquals(ISSUES_REPO, "keystandhq/keystand");
 });
 
 Deno.test("compat: the helper reads X-Keystand*, then X-Keyrack*, then X-KeyGal* (profile and engine too)", () => {

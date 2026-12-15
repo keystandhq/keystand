@@ -3,7 +3,7 @@
 #   irm https://keystand.dev/install.ps1 | iex
 #
 # Windows 10 1809 or later / Windows 11, x64, PowerShell 5.1 or later. Downloads the windows-x64 zip from the latest
-# GitHub release of indraneelk/keystand (or the one KEYSTAND_VERSION names), checks the release's SHA256SUMS against
+# GitHub release of keystandhq/keystand (or the one KEYSTAND_VERSION names), checks the release's SHA256SUMS against
 # the Keystand release key pinned below (an Ed25519 signature, checked with ssh-keygen -Y verify; no usable
 # ssh-keygen, no install), checks the zip's SHA-256 against SHA256SUMS (no match, no install), and puts keystand.exe
 # and keystand-helper.exe into %LOCALAPPDATA%\Keystand\bin. It adds that folder to YOUR user PATH (never the machine
@@ -21,7 +21,7 @@ function Install-Keystand {
   $ErrorActionPreference = 'Stop'
   Set-StrictMode -Version 2
 
-  $Repo = 'indraneelk/keystand'
+  $Repo = 'keystandhq/keystand'
   # The release signing key keystand-release-1 (tools/release_sign.ts RELEASE_KEYS; `deno task release pins` prints
   # this form; tests/deno/install_test.ts keeps it equal to site/install.sh). Fingerprint
   # sha256:651b:34ee:eabf:d6d6:3583:423b:c700:70e7, OpenSSH SHA256:DNPc+b9nSfBCeIa7uZ7KmQD3l4PQzfLK942FaAraLw0.

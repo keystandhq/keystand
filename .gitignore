@@ -37,5 +37,5 @@ __pycache__/
 *.pyc
 .deno_cache/
 
-# the recipe library: fetched from indraneelk/keystand-recipes at the commit recipes.lock.json pins (deno task recipes)
+# the recipe library: fetched from keystandhq/keystand-recipes at the commit recipes.lock.json pins (deno task recipes)
 /recipes/

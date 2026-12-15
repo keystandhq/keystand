@@ -4,7 +4,7 @@ The rules every recipe follows, how the helper and the extension pick one, the E
 
 ## Where recipes live
 
-The first-party library is its own git repo, [indraneelk/keystand-recipes](https://github.com/indraneelk/keystand-recipes)
+The first-party library is its own git repo, [keystandhq/keystand-recipes](https://github.com/keystandhq/keystand-recipes)
 (`<site>.json`, generated `v2/<site>.json`, `LICENSE` CC-BY-4.0, at the repo root). This repo does not track it:
 `recipes.lock.json` pins the keystand-recipes commit (and its git tree) the code here is built and tested against, and
 `deno task recipes` (`tools/recipes.ts`) makes `recipes/` a git clone of keystand-recipes checked out at exactly that
@@ -223,7 +223,7 @@ a bad service, a bad recipe or a domain without a new binary or a Chrome Web Sto
 
 - **Share** (popup) / `keystand recipe submit`: scrubbed JSON (known fields only, masked emails/keys/ids) → user reviews → prefilled `recipe-submission.yml` issue (clipboard fallback above ~7 KB).
 - **Report broken** (popup after a failed official run) / the link a failed `keystand get` prints: `broken-recipe.yml` with site, hash, version, source, step, action, error kind, extension version, ENGINE, Chrome major. Never page URLs, buttons, emails or keys.
-- **Request a site**: `request-site.yml`. Issues go to `ISSUES_REPO` (`indraneelk/keystand`, in `src/cli/port.ts` and `extension/scrub.js`); it must be public for other users. They still go to this repo, not keystand-recipes, although the recipes live there: moving them means the issue forms move too and installed extensions keep opening the old URL until they update, so it is left as a decision for going public.
+- **Request a site**: `request-site.yml`. Issues go to `ISSUES_REPO` (`keystandhq/keystand`, in `src/cli/port.ts` and `extension/scrub.js`); it must be public for other users. They still go to this repo, not keystand-recipes, although the recipes live there: moving them means the issue forms move too and installed extensions keep opening the old URL until they update, so it is left as a decision for going public.
 - Nightly canary (`tools/canary.sh` -> `tools/canary.ts`, launchd 03:00; `keystand recipe test` through the helper on 8798) files/closes `[canary] <site>` issues with `gh` and notifies on needs-login.
 
 

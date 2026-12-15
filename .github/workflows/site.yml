@@ -6,7 +6,7 @@ name: site
 # Secrets (repo or the `site` environment; without both the site is built and tested but not deployed):
 #   CLOUDFLARE_API_TOKEN    an API token with only "Account > Cloudflare Pages > Edit"
 #   CLOUDFLARE_ACCOUNT_ID   the account that owns the keystand-site project
-#   KEYSTAND_RECIPES_TOKEN  read-only "Contents" on indraneelk/keystand-recipes (needed while that repo is private;
+#   KEYSTAND_RECIPES_TOKEN  read-only "Contents" on keystandhq/keystand-recipes (needed while that repo is private;
 #                           without it the recipes cannot be fetched and the build fails)
 #
 # Optional feed mirror (docs/release.md, "Serving the feed from Cloudflare"): with the repository variable
@@ -53,7 +53,7 @@ jobs:
         with:
           node-version: "22"
 
-      # The key pages read each recipe's verified level: the recipes live in indraneelk/keystand-recipes, at the
+      # The key pages read each recipe's verified level: the recipes live in keystandhq/keystand-recipes, at the
       # commit recipes.lock.json pins (tools/recipes.ts).
       - name: Which keystand-recipes commit (recipes.lock.json)
         id: recipes
@@ -63,11 +63,11 @@ jobs:
           commit="$(jq -r .commit recipes.lock.json)"
           echo "$commit" | grep -Eq '^[0-9a-f]{40}$' || { echo "::error::recipes.lock.json has no commit"; exit 1; }
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
-          [ -n "$TOKEN" ] || echo "::warning::KEYSTAND_RECIPES_TOKEN is not set: fetching indraneelk/keystand-recipes works without it only once that repo is public"
+          [ -n "$TOKEN" ] || echo "::warning::KEYSTAND_RECIPES_TOKEN is not set: fetching keystandhq/keystand-recipes works without it only once that repo is public"
       - name: Fetch the locked recipes into recipes/
         uses: actions/checkout@v4
         with:
-          repository: indraneelk/keystand-recipes
+          repository: keystandhq/keystand-recipes
           ref: ${{ steps.recipes.outputs.commit }}
           token: ${{ secrets.KEYSTAND_RECIPES_TOKEN || github.token }}
           path: recipes

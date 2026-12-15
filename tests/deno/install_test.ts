@@ -351,7 +351,7 @@ Deno.test(
         });
         assertEquals(r.code, 1);
         const log = await Deno.readTextFile(`${home}/curl.log`);
-        assert(log.includes(`https://github.com/indraneelk/keystand/releases/download/v${VERSION}/SHA256SUMS`), log);
+        assert(log.includes(`https://github.com/keystandhq/keystand/releases/download/v${VERSION}/SHA256SUMS`), log);
         assert(log.includes("--proto =https") && log.includes("--proto-redir =https"), log);
         assert(!log.includes("file://"), log);
       }
@@ -361,7 +361,7 @@ Deno.test(
       assertEquals(l.code, 1);
       assert(
         (await Deno.readTextFile(`${home}/curl.log`)).includes(
-          "https://github.com/indraneelk/keystand/releases/latest",
+          "https://github.com/keystandhq/keystand/releases/latest",
         ),
       );
     } finally {

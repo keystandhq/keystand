@@ -30,7 +30,7 @@ What each file and folder holds. CLAUDE.md has the short map.
   - `probe.js`: pure decisions for the profile scan (`classifyProbe`, `matchesLogin`, `sensitiveHost`); `background.js` does the tab/cookie work in `probeSite`. Engine 5.
   - `recipes.json(.sig)` (optional, not committed yet): a verified feed snapshot for releases (`keystand recipe pull --snapshot extension/`). Missing is fine.
 - `recipes/` (not tracked, gitignored): the first-party library, a clone of
-  [indraneelk/keystand-recipes](https://github.com/indraneelk/keystand-recipes) at the commit `recipes.lock.json` pins,
+  [keystandhq/keystand-recipes](https://github.com/keystandhq/keystand-recipes) at the commit `recipes.lock.json` pins,
   made by `deno task recipes` (`tools/recipes.ts`; [recipes.md](recipes.md#where-recipes-live)). `recipes/*.json`
   (CC-BY-4.0, `recipes/LICENSE`). Format in [recipes.md](recipes.md); `schema/recipe.schema.json` is a reference, `keystand recipe lint` is authoritative.
 - `README.md`: the short front page for people. `docs/guide.md` (using Keystand day to day), `docs/upgrading.md` (the

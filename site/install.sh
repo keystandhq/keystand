@@ -3,7 +3,7 @@
 #
 #   curl -fsSL https://keystand.dev/install.sh | sh
 #
-# Downloads the archive for this OS and CPU from the latest GitHub release of indraneelk/keystand (or the one
+# Downloads the archive for this OS and CPU from the latest GitHub release of keystandhq/keystand (or the one
 # KEYSTAND_VERSION names), checks the release's SHA256SUMS against the Keystand release key pinned below (an Ed25519
 # signature: `ssh-keygen -Y verify`, else `openssl pkeyutl -verify`; neither works, no install), checks the archive's
 # SHA-256 against SHA256SUMS (no match, no install), and puts keystand and keystand-helper into ~/.local/bin. It
@@ -16,7 +16,7 @@
 # Windows: use PowerShell: irm https://keystand.dev/install.ps1 | iex  (site/install.ps1)
 set -eu
 
-REPO="indraneelk/keystand"
+REPO="keystandhq/keystand"
 # The release signing key keystand-release-1 (tools/release_sign.ts RELEASE_KEYS; `deno task release pins` prints
 # these two forms; tests/deno/release_sign_test.ts keeps them equal). Fingerprint
 # sha256:651b:34ee:eabf:d6d6:3583:423b:c700:70e7, OpenSSH SHA256:DNPc+b9nSfBCeIa7uZ7KmQD3l4PQzfLK942FaAraLw0.

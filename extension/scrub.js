@@ -3,7 +3,7 @@
 // anywhere until the user submits the issue themselves. Loaded by popup.html; Node tests
 // load it with require().
 
-const ISSUES_REPO = "indraneelk/keystand"; // keep in step with ISSUES_REPO in src/cli/port.ts
+const ISSUES_REPO = "keystandhq/keystand"; // keep in step with ISSUES_REPO in src/cli/port.ts
 const SHARE_URL_LIMIT = 7000; // longer prefilled links get cut off; fall back to the clipboard
 
 const SCRUB_EMAIL_RE = /[A-Za-z0-9_.+-]+@[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)+/g;

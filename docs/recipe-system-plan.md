@@ -76,7 +76,7 @@ Keys: extension and helper pin `TRUSTED_KEYS = {keyId: base64 raw public key}`; 
 11. **Docs:** CLAUDE.md and README.
 
 ## E. Manual maintainer steps
-1. Create public `indraneelk/keystand-recipes` with Pages (manual; after the 2026-12-06 rename the feed URL points there: if a `keyrack-recipes` or `keygal-recipes` repo already exists, rename it. GitHub Pages does not redirect a renamed repo's Pages URL, so publish once after renaming).
+1. Create public `keystandhq/keystand-recipes` with Pages (manual; after the 2026-12-06 rename the feed URL points there: if a `keyrack-recipes` or `keygal-recipes` repo already exists, rename it. GitHub Pages does not redirect a renamed repo's Pages URL, so publish once after renaming).
 2. `tools/sign_bundle.py keygen` offline; seed to password manager and `KEYSTAND_FEED_SIGNING_KEY` (env `publish`, required reviewer); paste public key into `TRUSTED_KEYS`.
 3. Deploy key for `keystand-recipes` as a secret in `keystand` (`publish.yml` also accepts the pre-rename secret names `KEYRACK_FEED_SIGNING_KEY` / `KEYRACK_RECIPES_DEPLOY_KEY` and `KEYGAL_FEED_SIGNING_KEY` / `KEYGAL_RECIPES_DEPLOY_KEY`).
 4. Before going public: rewrite/squash history (`a0ae8a8`, `354cb30`), decide author email.

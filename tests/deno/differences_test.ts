@@ -75,7 +75,7 @@ Deno.test("D10: the dry-run asks keystand's helper (8798) and says to start it",
     Deno.execPath(),
     ["run", "-A", "--quiet", `${ROOT}/src/cli/main.ts`, "get", "groq", "--dry-run"],
     { HOME: h, PATH: Deno.env.get("PATH") ?? "", KEYRACK_NEXT_PORT: String(deadPort()), KEYSTAND_DEV: "1" },
-    ROOT,
+    h, // not the checkout: a maintainer's own .keystand.json there would be read
   );
   const rep = JSON.parse(r.stdout);
   assertEquals(rep.profiles.helper, "not running");

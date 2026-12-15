@@ -1,4 +1,4 @@
-// `deno task recipes`: get the recipe library from its own git repo (indraneelk/keystand-recipes) into recipes/.
+// `deno task recipes`: get the recipe library from its own git repo (keystandhq/keystand-recipes) into recipes/.
 //
 // The recipes are not tracked here. recipes.lock.json pins the exact keystand-recipes commit (and its git tree) this
 // repo is built and tested against, and recipes/ is a git clone of keystand-recipes checked out at that commit. The
@@ -21,7 +21,7 @@
 // and push there, then run `deno task recipes update` here (docs/recipes.md "Where recipes live").
 
 export const ROOT = new URL("..", import.meta.url).pathname.replace(/\/$/, "");
-const DEFAULT_REPO = "indraneelk/keystand-recipes";
+const DEFAULT_REPO = "keystandhq/keystand-recipes";
 
 export interface Lock {
   repo: string; // owner/name on GitHub

@@ -4,7 +4,7 @@
 // status, step index, action; never page URLs, accounts or keys.
 //
 // Needs: `keystand serve` (the helper on 8798, paired with Chrome's Keystand), `gh auth login`.
-// Env: KEYSTAND_CANARY_REPO (default indraneelk/keystand), KEYSTAND_CANARY_DRY=1 (print gh calls only),
+// Env: KEYSTAND_CANARY_REPO (default keystandhq/keystand), KEYSTAND_CANARY_DRY=1 (print gh calls only),
 //      KEYSTAND_CANARY_JSON=<file> (use saved rows instead of running: [{site, status, failedAt?, reason?, steps}]),
 //      KEYSTAND_BIN (the keystand binary; default: this checkout's src/cli/main.ts through deno).
 //      KEYRACK_CANARY_* / KEYGAL_CANARY_*: the names from before the renames, still honoured (in that order).
@@ -173,7 +173,7 @@ async function notify(title: string, msg: string, dry: boolean) {
 }
 
 if (import.meta.main) {
-  const repo = env("REPO") || "indraneelk/keystand", dry = env("DRY") === "1", saved = env("JSON");
+  const repo = env("REPO") || "keystandhq/keystand", dry = env("DRY") === "1", saved = env("JSON");
   let rows: Row[] | null = null;
   try {
     rows = saved ? JSON.parse(await Deno.readTextFile(saved)) : await runAll();

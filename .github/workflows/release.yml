@@ -18,8 +18,8 @@ name: release
 #   APPLE_TEAM_ID                the 10-character team id
 #   APPLE_APP_PASSWORD           an app-specific password for that Apple ID (notarytool)
 #
-# Needed while indraneelk/keystand-recipes is private (the test job fetches the recipe commit recipes.lock.json pins):
-#   KEYSTAND_RECIPES_TOKEN       a fine-grained token with read-only "Contents" on indraneelk/keystand-recipes
+# Needed while keystandhq/keystand-recipes is private (the test job fetches the recipe commit recipes.lock.json pins):
+#   KEYSTAND_RECIPES_TOKEN       a fine-grained token with read-only "Contents" on keystandhq/keystand-recipes
 on:
   push:
     tags: ["v*"]
@@ -47,7 +47,7 @@ jobs:
         with:
           deno-version: ${{ env.DENO_VERSION }}
 
-      # The recipes live in indraneelk/keystand-recipes; the tests run against the commit recipes.lock.json pins
+      # The recipes live in keystandhq/keystand-recipes; the tests run against the commit recipes.lock.json pins
       # (tools/recipes.ts). While that repo is private this needs KEYSTAND_RECIPES_TOKEN (read-only Contents on it).
       - name: Which keystand-recipes commit (recipes.lock.json)
         id: recipes
@@ -57,11 +57,11 @@ jobs:
           commit="$(jq -r .commit recipes.lock.json)"
           echo "$commit" | grep -Eq '^[0-9a-f]{40}$' || { echo "::error::recipes.lock.json has no commit"; exit 1; }
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
-          [ -n "$TOKEN" ] || echo "::warning::KEYSTAND_RECIPES_TOKEN is not set: fetching indraneelk/keystand-recipes works without it only once that repo is public"
+          [ -n "$TOKEN" ] || echo "::warning::KEYSTAND_RECIPES_TOKEN is not set: fetching keystandhq/keystand-recipes works without it only once that repo is public"
       - name: Fetch the locked recipes into recipes/
         uses: actions/checkout@v4
         with:
-          repository: indraneelk/keystand-recipes
+          repository: keystandhq/keystand-recipes
           ref: ${{ steps.recipes.outputs.commit }}
           token: ${{ secrets.KEYSTAND_RECIPES_TOKEN || github.token }}
           path: recipes
@@ -236,7 +236,7 @@ jobs:
           deno task release formula --unsigned
           deno task release npm --unsigned
 
-      - name: Build provenance attestation (gh attestation verify <file> --repo indraneelk/keystand)
+      - name: Build provenance attestation (gh attestation verify <file> --repo keystandhq/keystand)
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:

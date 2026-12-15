@@ -106,7 +106,7 @@ agent ── keystand get <site> ──▶ helper (your machine) ◀── Chrom
 ```
 
 A **recipe** is a small data file listing the clicks to create a key on one site. Recipes live in
-[indraneelk/keystand-recipes](https://github.com/indraneelk/keystand-recipes): the maintainer tests each one in their
+[keystandhq/keystand-recipes](https://github.com/keystandhq/keystand-recipes): the maintainer tests each one in their
 own account, then they're signed and published as a feed Keystand checks before using them. Recipes you teach it
 yourself (`keystand learn`) stay on your computer and always win.
 
@@ -140,4 +140,4 @@ problem, see [SECURITY.md](SECURITY.md) too.
 ## Licence
 
 The code is under the Apache-2.0 licence ([LICENSE](LICENSE)). The recipes are under CC-BY-4.0, in
-[indraneelk/keystand-recipes](https://github.com/indraneelk/keystand-recipes).
+[keystandhq/keystand-recipes](https://github.com/keystandhq/keystand-recipes).
