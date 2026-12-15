@@ -375,7 +375,7 @@ Deno.test("latchkey: EMBED finds the package beside the binary and passes the he
 fakeTest("onecli and authsome: status probes (store, delete: stores_onecli_authsome_test.ts)", async (f) => {
   assert((await mk(f, "authsome", {}).status()).ready, "authsome");
   assert((await mk(f, "onecli", { vault: "Agents" }).status()).ready, "onecli");
-  assertEquals((await f.calls()).map((c) => c.argv), [["--version"], ["whoami", "--json"], [
+  assertEquals((await f.calls()).map((c) => c.argv), [["daemon", "status"], ["whoami"], ["whoami", "--json"], [
     "vaults",
     "services",
     "list",

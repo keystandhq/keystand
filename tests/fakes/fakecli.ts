@@ -138,6 +138,15 @@ async function scenario() {
   const sc = (JSON.parse(Deno.readTextFileSync(p)) || {})[TOOL];
   if (!sc || (sc.match && !ARGS.join(" ").includes(sc.match))) return;
   const mode = sc.mode;
+  if (TOOL === "authsome" && mode === "unclaimed") { // authsome 0.7.2 before its claim: all but `daemon` wait for it
+    if (eq(ARGS, ["daemon", "status"])) out(0, JSON.stringify({ v: 1, running: true }) + "\n");
+    Deno.stdout.writeSync(new TextEncoder().encode("Waiting for agent to be claimed...\n"));
+    await new Promise((r) => setTimeout(r, 60_000));
+  }
+  if (TOOL === "authsome" && mode === "down") { // authsome 0.7.2 with its daemon stopped
+    if (eq(ARGS, ["daemon", "status"])) out(0, JSON.stringify({ v: 1, running: false }) + "\n");
+    out(1, JSON.stringify({ v: 1, error: "DaemonUnavailableError", message: "All connection attempts failed" }) + "\n");
+  }
   if (mode === "timeout") await new Promise((r) => setTimeout(r, 60_000));
   if (mode === "leak") { // a misbehaving tool that echoes what it was given into its error output
     out(1, STDIN_TEXT, "error: bad value " + STDIN_TEXT + " " + ARGS.join(" ") + "\n");
@@ -931,7 +940,14 @@ function onecli() {
   d.vaults ??= { Agents: [] };
   const vault = flag("--vault");
   const err = (rc: number, code: string, message: string) => out(rc, "", JSON.stringify({ error: { code, message } }));
-  const row = (x: any) => ({ id: x.id, vault_id: x.vault, kind: "api_key", name: x.name, hosts: [x.host], state: "ok" });
+  const row = (x: any) => ({
+    id: x.id,
+    vault_id: x.vault,
+    kind: "api_key",
+    name: x.name,
+    hosts: [x.host],
+    state: "ok",
+  });
   if (is("whoami")) out(0, { email: "user@example.com" });
   if (is("vaults", "services", "list")) {
     if (!vault || !(vault in d.vaults)) err(3, "NOT_FOUND", "vault not found");
@@ -977,6 +993,11 @@ function authsome() {
     github: { env_var: null, key: null }, // an OAuth provider: no env mapping
   };
   if (is("--version")) out(0, "authsome, version 0.7.2\n");
+  // authsome 0.7.2: {"v": 1, "running": bool, ...} (scenario mode "down": a stopped daemon)
+  if (is("daemon", "status")) out(0, JSON.stringify({ v: 1, running: true }) + "\n");
+  if (is("whoami")) {
+    out(0, JSON.stringify({ v: 1, authsome_version: "0.7.2", registration_status: "registered" }) + "\n");
+  }
   if (is("onboard")) {
     const cwd = Deno.cwd();
     const scanned: Record<string, string> = {};
@@ -1030,7 +1051,6 @@ function authsome() {
   }
   out(1, "", "fake authsome: unsupported\n");
 }
-
 
 const EMU: Record<string, () => unknown> = {
   supabase,
