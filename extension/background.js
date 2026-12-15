@@ -2541,8 +2541,15 @@ async function handleJob(job, opt = {}) {
           let pressed = false, lastWhy = null;
           for (const t0 = Date.now(); Date.now() - t0 < 8000 && !pressed;) {
             await onSite();
-            // one call that may click: a thrown error or a lost answer after it (the page navigated) is uncertain, never repeated
-            let res = await inPage(t.id, revokePage, arg).catch(() => ({ lost: true }));
+            // one call that may click: a thrown error or a lost answer after it (the page navigated) is uncertain, never repeated.
+            // Race against a 5s real-time timer (not sleep(), which unit tests clamp to 25ms): in Chrome MV3, when an
+            // async executeScript func submits a traditional <form> mid-call (MapTiler's revoke page), Chrome can tear
+            // down the page without resolving executeScript.
+            let lostTimer;
+            let res = await Promise.race([
+              inPage(t.id, revokePage, arg).catch(() => ({ lost: true })),
+              new Promise((r) => { lostTimer = setTimeout(() => r({ lost: true }), 5000); }),
+            ]).finally(() => clearTimeout(lostTimer));
             if (!res) res = { lost: true }; // the page went away mid-call (the press submitted a form): uncertain, never repeated
             if (res && res.refuse) throw new RunError("revoke-refused", `Refused to revoke: ${res.why}`, where);
             if (res && res.lost) { confirmUncertain = "The confirm page answered nothing after the press"; pressed = true; break; }

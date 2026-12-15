@@ -373,8 +373,13 @@ function mockDashboard(v1, key) {
   steps.forEach((st, j) => {
     if (j > mintAt && (readAt < 0 || j < readAt) && els[j]) lastAfterMint = j;
   });
-  const showKey = () =>
-    dlg.append(mini.build(["div", ["p", "Save this key, it is shown once"], ["code", { id: "newkey" }, key]]));
+  const pageMint = !dlg.children.length;
+  if (pageMint) dlg.setAttribute("hidden", "");
+  const showKey = () => {
+    const spec = ["div", ["p", "Save this key, it is shown once"], ["code", { id: "newkey" }, key]];
+    if (pageMint) pageEl.append(mini.build(["div", { role: "dialog" }, spec]));
+    else dlg.append(mini.build(spec));
+  };
   steps.forEach((st, i) => {
     const el = els[i];
     if (!el) return;

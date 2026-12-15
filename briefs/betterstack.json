@@ -1,0 +1,69 @@
+{
+  "format": "keystand.brief/1",
+  "site": "betterstack",
+  "name": "Better Stack",
+  "updated": "2026-12-15",
+  "domains": {
+    "value": {
+      "official": [
+        "betterstack.com",
+        "incidents.betterstack.com",
+        "uptime.betterstack.com",
+        "telemetry.betterstack.com"
+      ]
+    },
+    "source": "https://betterstack.com/settings/global-api-tokens",
+    "fetchedAt": "2026-12-15",
+    "confidence": "observed",
+    "run": {
+      "date": "2026-12-15"
+    }
+  },
+  "dashboard": {
+    "value": {
+      "keysPage": "https://betterstack.com/settings/global-api-tokens",
+      "loginUrl": "https://betterstack.com/users/sign-in"
+    },
+    "source": "https://betterstack.com/settings/global-api-tokens",
+    "fetchedAt": "2026-12-15",
+    "confidence": "observed",
+    "run": {
+      "date": "2026-12-15"
+    },
+    "note": "Settings -> API tokens -> Global tokens -> fill Token name -> Create -> row Copy button."
+  },
+  "keyFormat": {
+    "value": {
+      "note": "24-character mixed-case alphanumeric Global API token (no prefix), masked as 3 head + 8 bullets + 3 tail in UI."
+    },
+    "source": "https://betterstack.com/settings/global-api-tokens",
+    "fetchedAt": "2026-12-15",
+    "confidence": "observed",
+    "run": {
+      "date": "2026-12-15"
+    }
+  },
+  "envVars": {
+    "value": {
+      "primary": "BETTERSTACK_API_TOKEN"
+    },
+    "source": "https://betterstack.com/docs/uptime/api/getting-started-with-uptime-api/",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
+  },
+  "check": {
+    "value": {
+      "url": "https://uptime.betterstack.com/api/v2/monitors",
+      "method": "GET",
+      "header": "Authorization",
+      "value": "Bearer {key}"
+    },
+    "source": "https://betterstack.com/docs/uptime/api/getting-started-with-uptime-api/",
+    "fetchedAt": "2026-12-15",
+    "confidence": "verified",
+    "run": {
+      "date": "2026-12-15"
+    },
+    "note": "GET /api/v2/monitors with Bearer token; 200 on valid, 401 on bogus."
+  }
+}

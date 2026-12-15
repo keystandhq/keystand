@@ -378,7 +378,7 @@
         {
           "by": "live-run",
           "date": "2026-12-10",
-          "result": "Signed in with Google SSO. Cloud console -> API keys shows: 'API access isn’t active yet. Add a payment method to start running requests and claim $5 in free credits.' Skipped per payment rule."
+          "result": "Signed in with Google SSO. Cloud console -> API keys shows: 'API access isn\u2019t active yet. Add a payment method to start running requests and claim $5 in free credits.' Skipped per payment rule."
         }
       ]
     },
@@ -1265,7 +1265,7 @@
         {
           "by": "live-run",
           "date": "2026-12-10",
-          "result": "Signed in with Google SSO. Settings -> API keys shows 'Create key' [disabled]: 'API requests only run on purchased credits. Free credits can’t be used with the API.' Skipped per payment rule."
+          "result": "Signed in with Google SSO. Settings -> API keys shows 'Create key' [disabled]: 'API requests only run on purchased credits. Free credits can\u2019t be used with the API.' Skipped per payment rule."
         }
       ]
     },
@@ -3246,7 +3246,7 @@
         {
           "by": "live-run",
           "date": "2026-12-11",
-          "result": "Site states: 'Email ve tek kullanımlık doğrulama koduyla kayıt olun' (register with email + one-time code)."
+          "result": "Site states: 'Email ve tek kullan\u0131ml\u0131k do\u011frulama koduyla kay\u0131t olun' (register with email + one-time code)."
         }
       ]
     },
@@ -3802,28 +3802,23 @@
       ]
     },
     "betterstack": {
-      "endToEnd": "no",
+      "endToEnd": "yes",
       "signIn": [
         "magic-link",
         "password"
       ],
       "signUp": [
-        "magic-link",
-        "password"
+        "magic-link"
       ],
-      "blockers": [
-        "manual-review"
-      ],
-      "humanSteps": [
-        "Sign-in is email + magic link (no SSO); magic_links policy is on but the flow needs the recipe's sender, ad-hoc drive is fragile"
-      ],
+      "blockers": [],
       "checked": [
         {
           "by": "live-run",
-          "date": "2026-12-12",
-          "result": "Email + 'Send me a magic link' only; skipped for now (retryable with a magic-link recipe)."
+          "date": "2026-12-15",
+          "result": "Full live lifecycle proven: magic-link sign-up (authorization.betterstack.com, Ahoy ?url= unwrapped), global API token minted & captured via row Copy, check valid (HTTP 200 on uptime.betterstack.com/api/v2/monitors), revoked via ellipsis dropdown + native confirm and verified gone."
         }
-      ]
+      ],
+      "humanSteps": []
     },
     "searchapi": {
       "endToEnd": "no",
@@ -3985,24 +3980,26 @@
       ]
     },
     "maptiler": {
-      "endToEnd": "no",
+      "endToEnd": "yes",
       "signIn": [
-        "google"
+        "google",
+        "github",
+        "password"
       ],
       "signUp": [
-        "google"
+        "google",
+        "github",
+        "password"
       ],
       "blockers": [],
-      "humanSteps": [
-        "One key per account; Keystand never creates it: with no key yet, the human creates one on the keys page (New key), then get reads it (live read pending)"
-      ],
       "checked": [
         {
           "by": "live-run",
-          "date": "2026-12-14",
-          "result": "Google SSO sign-in worked and a key was created and shown in the keys table; automatic capture not yet working."
+          "date": "2026-12-15",
+          "result": "Full live lifecycle proven on engine 12: Google SSO, readKey.existing captured 20-char key (HTTP 200 on api.maptiler.com vs 403 bogus), revoke.mode='page' revoked on site (HTTP 403) and deleted Keychain + .env."
         }
-      ]
+      ],
+      "humanSteps": []
     },
     "tomorrowio": {
       "endToEnd": "yes",

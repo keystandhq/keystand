@@ -192,7 +192,7 @@ function trackedDest(u, domains) {
 }
 
 function signInMagicPick(links, domains) {
-  const LINKY = /(magic|sign[-_ ]?in|log[-_ ]?in|login|verif|confirm|auth|callback|passwordless|one[-_ ]?time|otp|token)/i;
+  const LINKY = /(magic|sign[-_ ]?in|sign[-_ ]?up|signup|log[-_ ]?in|login|verif|confirm|auth|callback|passwordless|one[-_ ]?time|otp|token|activate|create[-_ ]?account|continue to)/i;
   const BAD = /(unsub|preferences?|privacy|terms|help|support|reset|\bpassword\b|report|abuse|feedback|survey)/i;
   const seen = [];
   for (const l of (Array.isArray(links) ? links : []).slice(0, 200)) {
@@ -202,17 +202,17 @@ function signInMagicPick(links, domains) {
     const text = String(l.text || "").slice(0, 200);
     const h = u.hostname.toLowerCase();
     let onDomain = (domains || []).some((d) => h === d || h.endsWith("." + d));
-    // on-domain image CTAs carry no text and an engagement-tracker path (betterstack's /ahoy/...):
-    // the domain gate is the real safety, BAD still rejects footer links, and empty-text on-domain
-    // links are the email's action button
-    const emptyTextCta = !text.trim() && onDomain;
-    if (!(LINKY.test(u.pathname) || LINKY.test(text) || emptyTextCta) || BAD.test(u.pathname) || BAD.test(text)) continue;
     let href = u.href;
-    if (!onDomain) {
-      // the visible href may be the ESP's click tracker; the destination is what the domain gate means
-      const d = trackedDest(u, domains);
-      if (d) { href = d.href; onDomain = true; }
+    let checkPath = u.pathname;
+    // Unwrap both off-domain ESP click-trackers and on-domain click-trackers (e.g. Rails Ahoy
+    // /ahoy/messages/<id>/click?url=...) so LINKY/BAD inspect the real destination path.
+    const d = trackedDest(u, domains);
+    if (d) {
+      href = d.href;
+      onDomain = true;
+      try { checkPath = new URL(d.href).pathname; } catch (_) {}
     }
+    if (!(LINKY.test(checkPath) || LINKY.test(u.pathname) || LINKY.test(text)) || BAD.test(checkPath) || BAD.test(u.pathname) || BAD.test(text)) continue;
     const kind = u.protocol === "http:" ? "link-not-https"
       : (u.protocol !== "https:" || u.username || u.password || u.port || !onDomain) ? "link-off-domain" : "ok";
     seen.push({ kind, href, tracked: kind === "link-off-domain" });

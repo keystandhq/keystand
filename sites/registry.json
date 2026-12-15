@@ -1526,6 +1526,18 @@
       "evidence": [
         "https://app.northflank.com"
       ]
+    },
+    "betterstack": {
+      "domains": [
+        "betterstack.com",
+        "incidents.betterstack.com",
+        "uptime.betterstack.com",
+        "telemetry.betterstack.com"
+      ],
+      "reviewed": "2026-12-15",
+      "evidence": [
+        "https://betterstack.com/settings/global-api-tokens"
+      ]
     }
   }
 }

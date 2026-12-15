@@ -988,6 +988,14 @@ function readKey(step) {
     const mk = Array.isArray(window.__ksMaskedEls) ? window.__ksMaskedEls.filter((el) => el && el.isConnected) : [];
     return mk.length ? pick(mk.flatMap(collect)) : null;
   };
+  // When revealKey clicked a Copy button (window.__ksRevealCopy), check the clipboard capture
+  // first: a row's DOM may hold multiple key-like ids (AMBIGUOUS, which done() turns into null)
+  // while the Copy button put the exact single secret into window.__keystandClip.
+  if (window.__ksRevealCopy) {
+    const clip = (window.__keystandClip || []).slice(window.__ksClipMark || 0);
+    const k = pick(clip.flatMap(extract));
+    if (k && k !== AMBIGUOUS) return done(k);
+  }
   const order = step.rowScope ? [fromRow, fromDialog, fromUnmasked] : [fromDialog, fromRow, fromUnmasked];
   for (const f of order) {
     const k = f();
