@@ -71,3 +71,31 @@ test("an ordinary app page is not a questionnaire", () => {
   const { res } = look(["body", ["main", ["h1", "API keys"], ["button", { id: "new" }, "New key"]]], {}, "https://dashboard.cohere.test/api-keys");
   assert.notStrictEqual(res.route, "onboarding");
 });
+
+// Voyage after a Google sign-up (Windows run, 2026-12-15): /accept-tos says "By clicking below, you agree to the Terms
+// of Service" over one Agree button, then /create-default-org with the organization name the site filled in.
+const VOY = { domains: ["voyage.test"] };
+test("a click-to-agree terms page: the one Agree is pressed (accept_terms), recorded with its terms link", () => {
+  const page = ["body", ["main", ["h1", "Tell us about you"], ["input", { type: "text", name: "fullName", value: "Jane Doe" }],
+    ["p", "By clicking below, you agree to the ", ["a", { href: "/tos" }, "Terms of Service"], " and Privacy Policy."],
+    ["button", { id: "agree" }, "Agree"]]];
+  let r = look(page, VOY, "https://dashboard.voyage.test/accept-tos");
+  assert.strictEqual(r.res.route, "terms");
+  assert.deepStrictEqual(r.clicks, ["agree"]);
+  r = look(page, { ...VOY, policy: { ...POL, accept_terms: false } }, "https://dashboard.voyage.test/accept-tos");
+  assert.deepStrictEqual([r.res.reason, r.clicks], ["policy", []]);
+  // the sentence alone, on another address, is not this route
+  r = look(page, VOY, "https://dashboard.voyage.test/home");
+  assert.notStrictEqual(r.res && r.res.route, "terms");
+});
+
+test("an organization step the site filled: its one Create is pressed; an empty name stops", () => {
+  const org = (value) => ["body", ["main", ["h1", "Create a new organization as an admin"],
+    ["input", { type: "text", name: "orgName", required: "", ...(value ? { value } : {}) }], ["button", { id: "create" }, "Create"]]];
+  let r = look(org("Jane's Org"), VOY, "https://dashboard.voyage.test/create-default-org");
+  assert.deepStrictEqual([r.res, r.clicks], [{ route: "onboarding", outcome: "clicked", filled: 0 }, ["create"]]);
+  r = look(org(null), VOY, "https://dashboard.voyage.test/create-default-org");
+  assert.deepStrictEqual([r.res.reason, r.clicks], ["signup-form", []]);
+  r = look(org("Jane's Org"), { ...VOY, policy: { ...POL, sign_up: false } }, "https://dashboard.voyage.test/create-default-org");
+  assert.deepStrictEqual([r.res.reason, r.clicks], ["policy", []]);
+});

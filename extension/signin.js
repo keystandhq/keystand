@@ -684,7 +684,11 @@ function signInPage(arg) {
   // An existing account asked to accept changed terms: a heading says so (never body or footer text alone), there is
   // exactly one accept button, and the page is not a sign-in form.
   const TERMS_CHANGED = /\b(updated|new|changes? to|we('ve| have) (updated|changed))\b.{0,40}\b(terms|privacy (policy|notice))\b|\b(terms( of (service|use))?|privacy (policy|notice))\b.{0,30}\b(updated|changed)\b/;
-  const termsChanged = a.where === "site" && heads.some((h) => TERMS_CHANGED.test(h));
+  // Or a click-to-agree terms step (Voyage's /accept-tos after a Google sign-up, 2026-12-15): an accept-terms address and
+  // the page's own "by clicking ..., you agree to the Terms" sentence; the same one-button, no-empty-field rules below.
+  const clickAgree = /(^|\/)accept[-_]?(tos|terms)(\/|$)/.test(path)
+    && /\bby (clicking|continuing|pressing)\b[^.]{0,60}\byou agree to\b[^.]{0,40}\b(terms|privacy)\b/.test(bodyText);
+  const termsChanged = a.where === "site" && (heads.some((h) => TERMS_CHANGED.test(h)) || clickAgree);
   const acceptTerms = termsChanged ? vis("button, input[type=submit], [role=button]").filter((b) => !chrome_(b) && !cookieBanner(b)
     && /^(accept|agree|i (agree|accept)|(accept|agree) (and|&) continue|accept (the )?((new|updated) )?terms|continue)$/i.test(label(b))) : [];
   const termsUpdate = acceptTerms.length === 1 && !vis('input[type=password], input[type=email]').length && !vis(ctrlSel).some(ssoOf);
@@ -1039,8 +1043,24 @@ function signInPage(arg) {
   // (a page with a terms box is the terms route's; one with neither a name field nor a Skip button isn't this)
   const nameField = vis("input").some((el) => /\b(first|last|given|family|full)?[ _-]?name\b|firstname|lastname|surname/i.test([el.name, el.id, el.placeholder, el.getAttribute("aria-label")].join(" ")));
   const skipBtn = vis("button, [role=button], a[href]").some((b) => /^(skip|skip for now|skip this step|not now|maybe later)$/i.test(label(b)));
+  // A new account's organization step whose fields the SITE already filled (Voyage /create-default-org names the
+  // organization itself; 2026-12-15): press its one Create/Continue. Never typed in: an empty required field stops.
+  const orgPage = /(^|\/)(create-(default-)?org(anization)?|organizations?\/(new|create))(\/|$)/.test(path)
+    || heads.some((h) => /^create (a new |your )?(organization|org|workspace)\b/.test(h));
+  if (a.where === "site" && orgPage && !vis('input[type="password"]').length) {
+    if (!pol.sign_up) return stop("onboarding", "policy");
+    if ((tried.onboard || 0) >= 4) return stop("onboarding", "too-many-steps");
+    const req = vis("input, select, textarea").filter((el) => !["hidden", "submit", "button"].includes(el.type)
+      && (el.hasAttribute("required") || el.getAttribute("aria-required") === "true"));
+    if (!req.length || req.some((el) => ["checkbox", "radio"].includes(el.type) ? el.checked !== true : !norm(el.value))) return stop("onboarding", "signup-form");
+    const go = vis("button, input[type=submit]").filter((b) => !chrome_(b) && !cookieBanner(b) && !disabled(b)
+      && /^(create|create organization|create workspace|continue|next|get started|done)$/i.test(label(b)));
+    if (go.length !== 1) return stop("onboarding", "no-submit");
+    click(go[0]);
+    return { route: "onboarding", outcome: "clicked", filled: 0 };
+  }
   if (a.where === "site" && (aboutUrl || heads.some((h) => ABOUT.test(h))) && !vis('input[type="password"]').length
-    && (nameField || skipBtn) && !boxes.some((el) => TERMS.test(labelOf(el)))) {
+    && (nameField || skipBtn) && !boxes.some((el) => TERMS.test(labelOf(el))) && !termsUpdate) {
     if (!pol.sign_up) return stop("onboarding", "policy");
     if ((tried.onboard || 0) >= 4) return stop("onboarding", "too-many-steps");
     const fieldText = (el) => lower([el.name, el.id, el.placeholder, el.getAttribute("aria-label"), el.getAttribute("autocomplete"),
