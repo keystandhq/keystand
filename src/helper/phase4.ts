@@ -5,6 +5,7 @@
 // the CLI process, as in the Python build. Routes are dispatched from src/helper/server.ts; each returns
 // [HTTP status, body]. No body ever carries a key value.
 // deno-lint-ignore-file no-explicit-any
+import { terminalConsent } from "./consent.ts";
 import * as fs from "../core/fs.ts";
 import { apiMint } from "./apimint.ts";
 import { isAbsolute, join } from "../core/path.ts";
@@ -308,6 +309,12 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }): Promise<Res> {
   // the browser the last pairing chose (or this project's .keystand.json says): Playwright runs the browser step itself and
   // needs no paired Keystand extension
   const pwBrowser = await browserIsPlaywright(h.o.home, typeof b.cwd === "string" && isAbsolute(b.cwd) ? b.cwd : null);
+  if (pwBrowser && !(await terminalConsent(h.o.home))) {
+    return [409, {
+      error: "Playwright needs your consent first: run `keystand consent` in a terminal (the agent can't give it)",
+      kind: "consent",
+    }];
+  }
   let rt = await h.route(typeof b.profile === "string" ? b.profile : null, site, wantAccount ?? null);
   if (rt.error && pwBrowser) rt = { target: null } as typeof rt;
   if (rt.error) return [409, { error: rt.error, kind: rt.kind, profiles: rt.candidates }];

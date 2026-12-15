@@ -68,7 +68,8 @@ keystand add <site> --browser [--profile EMAIL] [--wait SEC]
 keystand label <id|prefix> NEW [--json]  # rename in the ledger (keystand.label/1); unique per site+account among live keys
 keystand perms <key_id|site> [--set p1,p2] [--add p] [--rm p] [--scope k=v] [--unscope k] [--json]
                                      # show/record a key's perms and scope (not checked with the site)
-keystand setup [--json]               # once per machine: helper + pairing, approvals, telemetry, and
+keystand consent [withdraw] [--json]  # allow Keystand to automate Chrome (a typed yes at a terminal; the Playwright way needs it)
+keystand setup [--json]               # once per machine: helper + pairing, consent, approvals, telemetry, and
                                      # Bash(keystand:*) in Claude Code's permissions.allow after a TTY yes
                                      # (--json / no terminal: report + snippet, writes nothing; docs/setup.md)
 keystand tour [deepgram|weather] [--city NAME] [--profile EMAIL] [--json] [--reset]

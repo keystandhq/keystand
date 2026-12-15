@@ -1,3 +1,4 @@
+import { recordTerminalConsent } from "../../src/helper/consent.ts";
 import { assert, assertEquals } from "./_assert.ts";
 import { parsePwToken } from "../../src/core/pwtoken.ts";
 import {
@@ -54,11 +55,12 @@ function fakeIO(
   };
   return { io, kc, asked };
 }
-async function ctx() {
+async function ctx(consented = true) {
   const home = await Deno.makeTempDir({ prefix: "keystand-pwpair-" });
   fs.allow(home);
   const out: string[] = [], err: string[] = [];
   const c = { home, out: (s = "") => out.push(s), err: (s: string) => err.push(s) } as unknown as Ctx;
+  if (consented) await recordTerminalConsent(home, "2026-12-14"); // the terminal consent (keystand consent) comes first
   return { c, home, out, err, text: () => out.join("\n") + "\n" + err.join("\n") };
 }
 
