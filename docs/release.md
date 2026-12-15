@@ -174,7 +174,7 @@ regenerate the tap formula and stage npm from the signed folder (steps 9 and 10)
   `release.cli` and prints one fixed command for how it was installed, picked from the executable's path: Homebrew
   (`/Cellar/`, `/homebrew/`, linuxbrew) `brew upgrade keystand`; npm (`/node_modules/`) `npm install -g keystand`;
   `<checkout>/dist/keystand` `git pull && deno task compile`; `deno run` from a checkout `git pull`; anything else
-  (the install script) `keystand update --install`, which downloads that release from GitHub, verifies it exactly like
+  (the install script) `keystand update` itself, which downloads that release from GitHub, verifies it exactly like
   install.sh (src/core/self_update.ts, the pinned key in src/core/release_verify.ts), swaps in both binaries and the
   unpacked extension, restarts the helper when it runs at login and reloads the extension. Otherwise: restart the
   running helper (it keeps the old code until restarted).
@@ -184,8 +184,8 @@ regenerate the tap formula and stage npm from the signed folder (steps 9 and 10)
   (`runtime.reload()`) only when no run, helper job, approval or learn session is going. A developer copy (no
   `update_url` in the manifest) is told `git pull`, then `keystand reload`. No new permission and no new host:
   these are `chrome.runtime` calls, and the extension still fetches nothing but the helper.
-- Nothing ever downloads or runs an update by itself: the human runs the shown command (`keystand update --install`
-  only when they type it).
+- Nothing ever downloads or runs an update by itself: the human runs the shown command (`keystand update` only when
+  they type it).
 
 ## Emergency block
 

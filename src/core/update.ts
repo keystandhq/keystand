@@ -4,7 +4,7 @@
 // anti-rollback; every string in it is validated here (digits and dots, short) before it is compared or shown.
 // Nothing from the feed ever becomes a command: the update command is one of the fixed strings below, chosen by how
 // this binary was installed. Keystand never downloads or runs an update on its own; the human runs the shown command
-// (for the install script's installs that is `keystand update --install`, src/core/self_update.ts).
+// (for the install script's installs that is `keystand update` itself, src/core/self_update.ts).
 import { isObj } from "./recipe/lint_v1.ts";
 
 /** The released versions the feed announces, already validated. */
@@ -80,7 +80,7 @@ export type Channel = "brew" | "npm" | "curl" | "powershell" | "checkout" | "sou
 export const UPDATE_COMMANDS: Record<Channel, string> = {
   brew: "brew upgrade keystand",
   npm: "npm install -g keystand",
-  curl: "keystand update --install",
+  curl: "keystand update",
   powershell: "irm https://keystand.dev/install.ps1 | iex",
   checkout: "git pull && deno task compile",
   source: "git pull",

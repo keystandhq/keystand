@@ -1,6 +1,6 @@
 // The release signature check over a release's SHA256SUMS (Ed25519, WebCrypto, no dependencies): the pinned
 // release keys and the two verifiers. Shared by the release tool (tools/release_sign.ts re-exports all of it, and
-// signs) and by `keystand update --install` (src/core/self_update.ts), so there is one list of pinned keys.
+// signs) and by `keystand update` (src/core/self_update.ts), so there is one list of pinned keys.
 // site/install.sh and install.ps1 pin the same key in their own forms (tests/deno/release_sign_test.ts).
 import { b64decodeStrict, ed25519Verify, FeedError } from "./feed.ts";
 

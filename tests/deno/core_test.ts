@@ -119,7 +119,7 @@ const NET_OK = [
   "/src/cli/next.ts",
   "/src/cli/dryrun.ts",
   "/src/core/telemetry.ts", // the one anonymous-telemetry POST (docs/telemetry.md; its host is baked, CLI only)
-  "/src/core/self_update.ts", // keystand update --install: GETs one signed release from GitHub (CLI only)
+  "/src/core/self_update.ts", // keystand update: GETs one signed release from GitHub (CLI only)
 ];
 
 Deno.test("only src/core/fs.ts touches the file system; only the helper and its client spawn or connect", async () => {

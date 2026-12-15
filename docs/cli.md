@@ -100,19 +100,19 @@ keystand doctor [--json]               # helper, extension, config, Keychain, st
                                      # pending row older than 10 minutes: the run may have made a key) is one
                                      # warning naming each site, date and row id, with `keystand forget <id>` for
                                      # a row whose keys page shows no stray key; a younger one is "being made now"
-keystand update [--install] [--json]   # this CLI and each connected extension against the latest released versions
-                                     # (the signed feed's `release` block; the helper's GET /version), the one
-                                     # command that updates this install (brew upgrade keystand | npm install -g
-                                     # keystand | keystand update --install | git pull [&& deno task compile]) and
-                                     # the restart-the-helper reminder. Without --install it downloads and runs
-                                     # nothing; exit 0.
-                                     # --install (install-script installs only): download the release the signed
+keystand update [--check] [--json]     # update Keystand. Install-script installs (~/.local/bin): when the signed
+                                     # feed names a newer release, download the release the signed
                                      # feed names from github.com/keystandhq/keystand, verify it like install.sh
                                      # (both SHA256SUMS signatures by the pinned release key, then the archive's
                                      # SHA-256; any failure changes nothing, exit 1), swap in keystand,
                                      # keystand-helper and ~/.local/share/keystand/extension, restart the helper
                                      # when it runs at login, ask the extension to reload. src/core/self_update.ts
-                                     # --json: keystand.result/1 + `versions` (keystand.versions/1)
+                                     # Homebrew, npm or a checkout: prints its command (brew upgrade keystand |
+                                     # npm install -g keystand | git pull [&& deno task compile]); exit 0.
+                                     # --check: the report only (this CLI and each connected extension against the
+                                     # latest released versions; downloads and changes nothing). --install: the
+                                     # 1.0.2 spelling, same as the plain command.
+                                     # --json: report only: keystand.result/1 + `versions` (keystand.versions/1)
 keystand settings [--json] [--profile EMAIL]   # every setting (sign-in and approvals): effective value and where each
                                      # came from (default / global / profile / project); no --profile: global + each profile's own.
                                      # Text: plain words by group ("Create accounts  no"), the raw name, value and
