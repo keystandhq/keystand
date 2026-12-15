@@ -7,7 +7,8 @@
 // and the key is never printed anywhere else (stderr carries one redacted line at most).
 import { getKey } from "./pw_get.ts";
 import { connectExtension } from "./pw_connect.ts";
-import { type RevokeArgs, revokeRow } from "../src/playwright/revoke_row.ts";
+import { callEngine, type RevokeArgs, revokeRow } from "../src/playwright/revoke_row.ts";
+import { urlOn } from "../src/core/pyurl.ts";
 import { loadEngineSource } from "../src/playwright/rows.ts";
 
 interface Job {
@@ -100,12 +101,65 @@ async function runRevoke(raw: Record<string, unknown>): Promise<void> {
   }
 }
 
+/** The site's own key list as the page shows it (what `keystand match` reads): masked displays, ids and row text, no key.
+ * Nothing is clicked. The same answer the extension's `keyrows` job gives: {data:{status, rows}}. */
+async function runRows(raw: Record<string, unknown>): Promise<void> {
+  const url = typeof raw.url === "string" ? raw.url : "";
+  const domains = Array.isArray(raw.domains) ? raw.domains.filter((d): d is string => typeof d === "string") : [];
+  const keyRe = typeof raw.keyRe === "string" && raw.keyRe.length <= 1200 ? raw.keyRe : undefined;
+  const engine = await loadEngineSource();
+  if (!url || !domains.length || !urlOn(url, domains) || !engine) {
+    out({ error: "bad rows job", errorInfo: { kind: "bad-job", step: null, action: "rows" } });
+    Deno.exit(2);
+  }
+  let s;
+  try {
+    s = await connectExtension({
+      userDataDir: typeof raw.chromeDir === "string" ? raw.chromeDir : undefined,
+      profileDirectory: await pairedProfile(),
+    });
+    const page = s.page;
+    await page.goto(url, { waitUntil: "domcontentloaded", timeout: 30000 });
+    // deno-lint-ignore no-explicit-any
+    const call = (o: unknown) => callEngine<any>(page as any, engine, "listKeyRows", o).catch(() => null);
+    let rows: unknown[] | null = null;
+    for (let i = 0, last = -1; i < 40; i++) {
+      await page.waitForTimeout(500);
+      const r = await call({ pageOnly: true, ...(keyRe ? { keyRe } : {}) });
+      const n = Array.isArray(r) ? r.length : -1;
+      if (n > 0 && n === last) {
+        rows = r;
+        break;
+      }
+      last = n;
+    }
+    if (!urlOn(page.url(), domains)) {
+      out({ ok: true, data: { status: "off" } });
+    } else if (await callEngine<boolean>(page as never, engine, "looksLikeLogin", null).catch(() => false)) {
+      out({ ok: true, data: { status: "needs-login" } });
+    } else {
+      out({ ok: true, data: { status: "ok", complete: !!rows, rows: rows ?? [] } });
+    }
+    Deno.exit(0);
+  } catch (e) {
+    const m = String((e as Error)?.message ?? e).replace(/\s+/g, " ").slice(0, 160);
+    out({
+      error: `the Playwright rows read failed: ${m}`,
+      errorInfo: { kind: "step-failed", step: null, action: "rows" },
+    });
+    Deno.exit(1);
+  } finally {
+    await s?.close().catch(() => {});
+  }
+}
+
 if (import.meta.main) {
   let job: Job;
   let raw: Record<string, unknown> = {};
   try {
     raw = JSON.parse(new TextDecoder().decode(await new Response(Deno.stdin.readable).arrayBuffer()));
     if (raw.cmd === "revoke") await runRevoke(raw);
+    if (raw.cmd === "rows") await runRows(raw);
     job = raw as unknown as Job;
     if (!/^[a-z0-9][a-z0-9-]{0,40}$/.test(job.site) || !/^[A-Za-z0-9._-]{1,128}$/.test(job.label)) {
       throw new Error("bad site or label");

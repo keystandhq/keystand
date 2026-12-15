@@ -16,7 +16,7 @@ import { isStep } from "../core/recipe/names.ts";
 import { allowedOf } from "../core/perms.ts";
 import { Config, ConfigError, loadProject } from "../core/config.ts";
 import { pickBackend, readBrowser } from "../cli/browser.ts";
-import { pwMint, pwRevoke } from "./pwjob.ts";
+import { pwMint, pwRevoke, pwRows } from "./pwjob.ts";
 import { JSON_FILE, ledgerFor } from "../core/db.ts";
 import { migrateV1 } from "../core/ledger.ts";
 import { make as makeStore } from "./stores/registry.ts";
@@ -989,18 +989,29 @@ export async function matchRoute(h: Helper, b: Obj): Promise<Res> {
     }
     // the profile that made the key, while it is connected (as revoke does): with several Chrome profiles signed in
     // to the site, routing by site alone could read another profile's keys page and find none of ours
-    const rt = await h.route(revokeProfile(h, e), e.site, null);
-    if (rt.error) return [409, { error: rt.error, kind: rt.kind, profiles: rt.candidates }];
+    // the paired browser decides (docs/browser-backend.md): with Playwright the list is read through its own runner
+    const pwBrowser = await browserIsPlaywright(
+      h.o.home,
+      typeof b.cwd === "string" && isAbsolute(b.cwd) ? b.cwd : null,
+    );
+    const rt = pwBrowser ? { target: null, error: null } as const : await h.route(revokeProfile(h, e), e.site, null);
+    if (rt.error) return [409, { error: rt.error, kind: (rt as any).kind, profiles: (rt as any).candidates }];
     const keyRegex = await keyRegexFor(h, e.site, recipe).catch(() => null);
-    const r = await h.dispatch("keyrows", {
-      url: listUrl ?? recipe.keysPage,
-      recipe,
-      ...(keyRegex ? { keyRegex } : {}),
-    }, {
-      profile: rt.target,
-      site: e.site,
-      seconds: 120,
-    });
+    const r = pwBrowser
+      ? await pwRows(h.o.home, {
+        url: listUrl ?? recipe.keysPage,
+        domains: Array.isArray(recipe.domains) ? recipe.domains : [],
+        ...(keyRegex ? { keyRe: keyRegex } : {}),
+      }, { seconds: 120 })
+      : await h.dispatch("keyrows", {
+        url: listUrl ?? recipe.keysPage,
+        recipe,
+        ...(keyRegex ? { keyRegex } : {}),
+      }, {
+        profile: rt.target,
+        site: e.site,
+        seconds: 120,
+      });
     if (r.error) return [502, { error: r.error }];
     if (r.data?.status !== "ok") {
       return [409, { error: `the keys page didn't load (${r.data?.status ?? "?"}); sign in` }];

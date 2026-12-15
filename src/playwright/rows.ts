@@ -144,11 +144,11 @@ export async function pinRows(
   const sameList = nowPage === mintPage || nowPage.startsWith(mintPage + "/") || mintPage.startsWith(nowPage + "/");
   let rows = sameList ? await rowsAfter(page, engine, before, 8000) : null;
   if (!rows && keysPage && onDomain(keysPage) && listPageOf(keysPage) === mintPage) {
-    // back on the page the "before" was taken on (the key is already in hand; nothing is clicked)
-    if (listPageOf(page.url()) !== mintPage) {
-      await page.goto(keysPage, { waitUntil: "domcontentloaded" }).catch(() => {});
-      await page.waitForTimeout(800);
-    }
+    // back on the page the "before" was taken on, loaded afresh: a list behind the created-key dialog may not redraw
+    // until that closes (Exa), and a site that ends elsewhere has no "before" there (the key is already in hand;
+    // nothing is clicked)
+    await page.goto(keysPage, { waitUntil: "domcontentloaded" }).catch(() => {});
+    await page.waitForTimeout(800);
     if (onDomain(page.url())) rows = await rowsAfter(page, engine, before, 15000);
   }
   if (!rows) return null;

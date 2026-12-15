@@ -3,7 +3,7 @@
 import { assert, assertEquals } from "./_assert.ts";
 import { type BrowserConfig, pickBackend, readBrowser, setBackend } from "../../src/cli/browser.ts";
 import { checkProject, ConfigError } from "../../src/core/config.ts";
-import { childEnv, pwMint, pwRevoke, type Spawn } from "../../src/helper/pwjob.ts";
+import { childEnv, pwMint, pwRevoke, pwRows, type Spawn } from "../../src/helper/pwjob.ts";
 import { errorFor } from "../../tools/pw_job.ts";
 import * as fs from "../../src/core/fs.ts";
 
@@ -217,4 +217,26 @@ Deno.test("pwRevoke: the job goes in on stdin as a revoke, the answer is the ext
   assertEquals([refused.data, refused.errorInfo.kind], [undefined, "revoke-refused"]);
   const none = await pwRevoke(await homeWith(false), args, { spawn: () => Promise.reject(new Error("never")) });
   assertEquals(none.errorInfo.kind, "no-runner");
+});
+
+Deno.test("pwRows: `keystand match` reads the keys list through the runner, in the extension's keyrows shape", async () => {
+  const home = await homeWith();
+  const seen: { stdin?: string } = {};
+  const args = { url: "https://example.com/keys", domains: ["example.com"] };
+  const rows = [{ display: "abc123******", text: "ks-test-a abc123 ******", ids: [] }];
+  const ok = await pwRows(home, args, {
+    spawn: spawnWith(JSON.stringify({ ok: true, data: { status: "ok", complete: true, rows } }), seen),
+  });
+  assertEquals(ok.data, { status: "ok", complete: true, rows });
+  const job = JSON.parse(seen.stdin!);
+  assertEquals([job.cmd, job.url, job.domains], ["rows", args.url, args.domains]);
+  const bad = await pwRows(home, args, {
+    spawn: spawnWith(
+      JSON.stringify({
+        error: "the Playwright rows read failed",
+        errorInfo: { kind: "step-failed", step: null, action: "rows" },
+      }),
+    ),
+  });
+  assertEquals([bad.data, bad.errorInfo.kind], [undefined, "step-failed"]);
 });

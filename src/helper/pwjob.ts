@@ -189,6 +189,20 @@ export async function pwRevoke(
   return errorOf(d);
 }
 
+/** The site's key list through Playwright, shaped like the extension's `keyrows` answer: {data:{status, rows}} or
+ * {error, errorInfo}. Nothing is clicked; rows hold masked displays and ids the site shows, never a key. */
+export async function pwRows(
+  home: string,
+  args: { url: string; domains: string[]; keyRe?: string },
+  o: { seconds?: number; spawn?: Spawn; env?: (n: string) => string | undefined } = {},
+): Promise<Obj> {
+  const x = await pwRun(home, { cmd: "rows", ...args }, o, (o.seconds ?? 120) * 1000);
+  if ("fail" in x) return x.fail;
+  const d = x.d;
+  if (d.ok === true && d.data && typeof d.data === "object") return { data: d.data };
+  return errorOf(d);
+}
+
 /** The result of one Playwright get, shaped like the Keystand extension's: {key, check?} or {error, errorInfo}. */
 export async function pwMint(
   home: string,
