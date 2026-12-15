@@ -225,7 +225,9 @@ export async function deliverReadKey(h: Helper, s: Session, b: Obj, r: Obj): Pro
   // agree (a revoke checks that the confirm dialog names our key; a drive-made key with no label never passed it)
   const label = typeof b.label === "string" && b.label
     ? b.label
-    : typeof s.label === "string" && s.label ? s.label : null;
+    : typeof s.label === "string" && s.label
+    ? s.label
+    : null;
   const creator = isCreatorRequest(site, typeof b.label === "string" && b.label ? b.label : null);
   const [recipe] = await resolveRecipe(site, { ...h.o.places, warn: () => {} });
   const varName = creator
