@@ -15,7 +15,7 @@
         {
           "by": "live-run",
           "date": "2026-12-15",
-          "result": "Google SSO, basic consent; key minted through the recipe with 30 day expiry; no auto revoke (rows show only the key head)"
+          "result": "Google SSO, basic consent; key minted through the recipe with 30 day expiry, then revoked by name through the row's Delete key button"
         },
         {
           "by": "public-page",

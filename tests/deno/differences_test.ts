@@ -412,3 +412,13 @@ Deno.test("D40: engine-9 fields gate at 9 (nativeConfirm, bodyType, check.header
   assertEquals(recipeMinEngine({ ...base, check: { url: "https://x.com/v1/x", bodyType: "form" } }), 9);
   assertEquals(recipeMinEngine({ ...base, check: { url: "https://x.com/v1/x", headers: { "X-Thing": "1" } } }), 9);
 });
+
+Deno.test("D41: revoke.rowText may be {label} alone (the name is the only thing the page shows)", async () => {
+  const { rowTextProblem, renderRowText } = await import("../../src/core/recipe/lint_v1.ts");
+  assertEquals(rowTextProblem("{label}"), null);
+  assertEquals(rowTextProblem("{label} {last4}"), null);
+  assert(rowTextProblem("{last4}") !== null);
+  assert(rowTextProblem("{label} {last3} {last4}") !== null);
+  assertEquals(renderRowText("{label}", "ks-test-x", "sk-abcdef123456"), "ks-test-x");
+  assertEquals(renderRowText("{label} {last4}", "ks-test-x", "sk-abcdef123456"), "ks-test-x 3456");
+});
