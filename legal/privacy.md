@@ -1,6 +1,6 @@
 # Keystand Privacy Policy
 
-Version: 2026-12-14
+Version: 2026-12-15
 
 This policy covers Keystand: the command-line tool and helper, the Chrome extension, the signed recipe feed, the
 anonymous usage receiver and the website at keystand.dev (together, "Keystand"). Keystand is made by an individual
@@ -18,8 +18,10 @@ anything you let act for you, including AI agents.
   URLs, IP address or any id), at most once a day. It is on by default; turn it off with
   `keystand settings set anonymous_telemetry off`, `KEYSTAND_TELEMETRY=0` or `DO_NOT_TRACK=1`. See section 4.
 - The Chrome extension and the helper send us no analytics or telemetry.
-- The website (keystand.dev) is hosted by Cloudflare and uses Cloudflare Web Analytics, which counts page views
-  without cookies. Its fonts come from Google Fonts. The website itself sets no cookies.
+- **Website analytics: the website only, no cookies.** keystand.dev counts page views with Cloudflare Web Analytics,
+  which sets no cookies, stores nothing in your browser and doesn't follow you across sites. It runs only on the
+  website: the command-line tool, the helper and the Chrome extension carry none of it. The website itself sets no
+  cookies, and its fonts are served from keystand.dev itself.
 - We don't sell or rent data, and we don't use it for advertising.
 
 ## 1. What stays on your computer
@@ -107,7 +109,7 @@ to check.
 | Cloudflare tokens (only if you use `keystand cloudflare`) | Cloudflare's API | Your Cloudflare token and the token requests, as with any use of that API |
 | The recipe feed (about hourly, by the helper only; the extension never fetches it) | GitHub Pages, where the signed recipes are hosted | Your IP address and a `keystand` user agent, as for any download. The feed also tells `keystand update` and the extension's update card which version is newest; nothing else is fetched for that |
 | Installing and updating | Whichever you use: keystand.dev, GitHub Releases, npm, Homebrew, the Chrome Web Store | Your IP address and the usual download details, under that service's own policy |
-| The website | Cloudflare, which hosts keystand.dev, and Google Fonts | Your IP address and browser details, in Cloudflare's security and delivery logs and in Google's font requests; page-view counts in Cloudflare Web Analytics (no cookies) |
+| The website only | Cloudflare, which hosts keystand.dev | Your IP address and browser details, in Cloudflare's security and delivery logs; page-view counts in Cloudflare Web Analytics (no cookies, nothing stored in your browser) |
 | Anonymous usage events (the `keystand` CLI only, at most once a day, unless you turned them off) | Our receiver at telemetry.keystand.dev, run on Cloudflare | The events in section 4, your IP address (used by Cloudflare to deliver and rate-limit the request; our receiver doesn't read or store it) and a `keystand` user agent |
 | Your AI agent | The company that runs your agent, if it runs in the cloud | Masked snapshots and command results (section 2); never sent by Keystand itself |
 
@@ -207,8 +209,8 @@ command-line tool's anonymous usage events, used only to make Keystand work bett
 
 ## 9. How long we keep things
 
-Anonymous usage events: 180 days. GitHub issues: on GitHub until they are deleted. Cloudflare and Google keep their
-own logs under their own policies. Everything on your computer: until you delete it.
+Anonymous usage events: 180 days. GitHub issues: on GitHub until they are deleted. Cloudflare keeps its own logs under
+its own policies. Everything on your computer: until you delete it.
 
 ## 10. Children
 
