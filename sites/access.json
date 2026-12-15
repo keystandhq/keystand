@@ -4212,6 +4212,24 @@
           "result": "Google SSO, basic consent; key minted through the recipe, check valid; no auto revoke (rows show only the key head)"
         }
       ]
+    },
+    "llamacloud": {
+      "endToEnd": "yes",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-15",
+          "result": "Google SSO, basic consent; key minted through the recipe (30 days), check valid; no auto revoke (the keys page address holds an organization id)"
+        }
+      ]
     }
   }
 }

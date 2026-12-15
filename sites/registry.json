@@ -1602,6 +1602,18 @@
       "evidence": [
         "https://learning.postman.com/docs/developer/postman-api/authentication/"
       ]
+    },
+    "llamacloud": {
+      "domains": [
+        "llamaindex.ai",
+        "cloud.llamaindex.ai",
+        "api.cloud.llamaindex.ai",
+        "login.llamaindex.ai"
+      ],
+      "reviewed": "2026-12-15",
+      "evidence": [
+        "https://developers.llamaindex.ai/python/cloud/general/api_key/"
+      ]
     }
   }
 }
