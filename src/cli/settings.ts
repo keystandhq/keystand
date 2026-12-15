@@ -14,6 +14,7 @@ import { projectRoot } from "../helper/flow.ts";
 import * as P from "../core/policy.ts";
 import { dropQueue } from "../core/telemetry.ts";
 import type { Ctx } from "./next.ts";
+import { detect, paint, type Ui } from "./ui.ts";
 
 // deno-lint-ignore no-explicit-any
 type Obj = Record<string, any>;
@@ -67,6 +68,56 @@ export async function knownProfiles(home: string): Promise<string[]> {
 const shown = (name: string, v: P.Value) =>
   P.isEnum(name) ? String(v) : name === "sso_providers" ? (v as string[]).join(", ") || "none" : v ? "on" : "off";
 const whoText = (w: string | null) => w ? `Chrome profile ${w}` : "every Chrome profile without its own value";
+
+/** The yes-confirmation for loosened settings, grouped and numbered in plain words (P.plain), said once for whom,
+ * then what stays the human's whatever they choose. `ui` null (not a terminal): the same text, no color. */
+export function confirmLines(
+  items: { name: P.Name; value: P.Value; who: (string | null)[] }[],
+  ui: Ui | null,
+): string[] {
+  const b = (t: string) => ui ? paint(ui, t, "bold") : t, dim = (t: string) => ui ? paint(ui, t, "dim") : t;
+  const width = ui?.width ?? 100;
+  const whoKey = (who: (string | null)[]) => who.map(whoShort).join(", ");
+  const byWho = new Map<string, typeof items>();
+  for (const it of items) byWho.set(whoKey(it.who), [...(byWho.get(whoKey(it.who)) ?? []), it]);
+  const L: string[] = [];
+  const total = items.length;
+  L.push("");
+  L.push(b(total === 1 ? "You're allowing agents to do this:" : `You're allowing agents to do these ${total} things:`));
+  let n = 0;
+  const labelW = Math.min(36, Math.max(...items.map((it) => P.plain(it.name, it.value)[1].length)));
+  for (const [who, its] of byWho) {
+    if (byWho.size > 1 || who !== whoShort(null)) L.push(dim(`  for ${who}`));
+    const groups = new Map<string, typeof its>();
+    for (const it of its) {
+      const g = P.plain(it.name, it.value)[0];
+      groups.set(g, [...(groups.get(g) ?? []), it]);
+    }
+    for (const [g, gs] of groups) {
+      L.push("");
+      L.push("  " + b(g));
+      for (const it of gs) {
+        const [, label, detail] = P.plain(it.name, it.value);
+        n++;
+        const head = `  ${String(n).padStart(total > 9 ? 3 : 2)}  ${label.padEnd(labelW)}  `;
+        if (head.length + detail.length <= width) L.push(head + dim(detail));
+        else {
+          L.push(head.trimEnd());
+          L.push(" ".repeat(total > 9 ? 7 : 6) + dim(detail));
+        }
+      }
+    }
+  }
+  L.push("");
+  L.push("  Always yours, whatever you allow: CAPTCHAs, passwords, payment, and seeing a key.");
+  if ([...byWho.keys()].includes(whoShort(null))) {
+    L.push(dim("  Applies to every Chrome profile; a profile with its own setting keeps it."));
+  }
+  L.push(dim(`  Change any of them back later: ${CLI} settings`));
+  L.push("");
+  return L;
+}
+const whoShort = (w: string | null) => w ? `Chrome profile ${w}` : "every Chrome profile";
 
 async function show(c: Ctx, asJson: boolean, profile: string | null) {
   const proj = (await loadProject(await projectRoot(Deno.cwd()))).policy;
@@ -175,12 +226,13 @@ async function change(c: Ctx, term: Term, ch: Change): Promise<number> {
       return 2;
     }
     const pa = P.checkProfiles(after.profilePolicy);
-    for (const [n, who] of loose) {
+    const items = loose.map(([n, who]) => {
       const w = who[0];
-      const nextV = P.effective(after.policy, undefined, w ? pa[w] : undefined)[0][n];
-      c.out(`For ${who.map(whoText).join(", ")}: ` + P.describe(n, nextV));
-    }
-    if ((term.ask(`Type yes to allow ${loose.length === 1 ? "it" : "all of these"}:`) ?? "").trim() !== "yes") {
+      return { name: n, value: P.effective(after.policy, undefined, w ? pa[w] : undefined)[0][n], who };
+    });
+    for (const l of confirmLines(items, detect("stdout"))) c.out(l);
+    const q = items.length === 1 ? "Type yes to allow it:" : `Type yes to allow these ${items.length}:`;
+    if ((term.ask(q) ?? "").trim() !== "yes") {
       c.out("Not changed.");
       return 1;
     }

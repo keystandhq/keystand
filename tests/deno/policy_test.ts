@@ -108,7 +108,7 @@ Deno.test("sso_popups: default off, only a human at a TTY turns it on, per profi
   assertEquals(await cmdSettings(c, ["set", "sso_popups", "on"], {}, term(false, "yes")), 2);
   assertEquals(await cmdSettings(c, ["set", "sso_popups", "on"], { "--json": true }, term(true, "yes")), 2);
   assertEquals(await cmdSettings(c, ["set", "sso_popups", "on"], {}, term(true, "yes")), 0);
-  assert(outs.some((o) => o.includes("pop-ups")), "the prompt says what it allows");
+  assert(outs.some((o) => o.includes("sign-in pop-up")), "the prompt says what it allows");
   assertEquals(await pol(home), { sso_popups: "on" });
   assertEquals(P.effective({ sso_popups: "on" }, { sso_popups: "off" })[0].sso_popups, "off");
   assertEquals(P.effective(null, { sso_popups: "on" })[0].sso_popups, "off", "a project can't turn it on");
@@ -130,7 +130,7 @@ Deno.test("sso_popups: default off, only a human at a TTY turns it on, per profi
 Deno.test("settings set: at a TTY, loosening needs exactly 'yes'", async () => {
   const { c, home, outs } = await ctx();
   assertEquals(await cmdSettings(c, ["set", "sign_up", "on"], {}, term(true, "y")), 1);
-  assert(outs.some((o) => o.includes("create an account")), "the prompt says what it allows");
+  assert(outs.some((o) => o.includes("Create accounts")), "the prompt says what it allows");
   assertEquals(await cmdSettings(c, ["set", "sign_up", "on"], {}, term(true, "yes")), 0);
   assertEquals(await pol(home), { sign_up: true });
 });
@@ -404,7 +404,8 @@ Deno.test("settings set: approval modes loosen only at a TTY with yes; tightenin
   assertEquals(await cmdSettings(c, ["set", "mint_approval", "trusted"], { "--json": true }, term(true, "yes")), 2);
   assertEquals(await cmdSettings(c, ["set", "mint_approval", "trusted"], {}, term(true, "no")), 1);
   assertEquals(await cmdSettings(c, ["set", "mint_approval", "trusted"], {}, term(true, "yes")), 0);
-  assert(outs.some((o) => o.includes("create keys without asking")), "the prompt says what it allows");
+  assert(outs.some((o) => o.includes("Create new keys")), "the prompt says what it allows");
+  assert(outs.some((o) => o.includes("Keys, without asking you")), "grouped under a plain heading");
   assertEquals(await pol(home), { mint_approval: "trusted" });
   assertEquals(await cmdSettings(c, ["set", "mint_approval", "popup"], {}, term(false)), 0, "tightening anywhere");
   assertEquals(await cmdSettings(c, ["set", "consent", "everything"], {}, term(true, "yes")), 1);
@@ -573,4 +574,26 @@ Deno.test("trusted-defaults covers every BOOLS/ENUMS setting or lists it as excl
     );
   }
   for (const name of Object.keys(preset)) assert(!P.PRESET_EXCLUDED.includes(name), `${name} is both`);
+});
+
+Deno.test("settings: the yes-confirmation is a numbered list in plain words, said once for whom", async () => {
+  const { confirmLines } = await import("../../src/cli/settings.ts");
+  const items = Object.entries(P.PRESETS["trusted-defaults"]).map(([name, value]) => ({
+    name: name as P.Name,
+    value: value as P.Value,
+    who: [null] as (string | null)[],
+  }));
+  const L = confirmLines(items, null);
+  const text = L.join("\n");
+  assert(text.includes(`these ${items.length} things`), text);
+  for (let i = 1; i <= items.length; i++) assert(L.some((l) => l.trimStart().startsWith(`${i}  `)), `item ${i}`);
+  assert(!/without its own value/.test(text.replace("a profile with its own setting keeps it", "")), "no repeats");
+  assertEquals(text.split("every Chrome profile").length - 1, 1, "whom it applies to, once");
+  assert(text.includes("CAPTCHAs, passwords, payment, and seeing a key"), "what stays the human's");
+  assert(L.every((l) => l.length <= 100), "every line fits 100 columns");
+  for (const [name, value] of Object.entries(P.PRESETS["trusted-defaults"])) {
+    assert(P.plain(name as P.Name, value as P.Value)[0] !== "Other", `${name} has plain words`);
+  }
+  const one = confirmLines([{ name: "mint_approval", value: "trusted", who: ["me@example.com"] }], null).join("\n");
+  assert(one.includes("for Chrome profile me@example.com") && one.includes("do this:"), one);
 });

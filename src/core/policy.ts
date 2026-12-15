@@ -165,6 +165,68 @@ export const VALUE_HELP: Record<string, string> = {
   "sso_popups=on": "for one sign-in press, Chrome allows pop-ups from the site's own address (never a provider, mail " +
     "or bank site); your own pop-up setting comes back right after",
 };
+/** What the yes-confirmation shows for a loosened setting, in plain words: [group, label, detail]. Keyed
+ * `name=value` (booleans as `name=on`). One short line each; the detail says the limit that still applies. */
+export const PLAIN: Record<string, readonly [string, string, string]> = {
+  "sign_in=on": [
+    "Signing in and up",
+    "Sign in for you",
+    "with Google, GitHub or Microsoft, or a password Chrome saved",
+  ],
+  "sign_up=on": ["Signing in and up", "Create accounts", "when a site you asked for has none yet"],
+  "accept_terms=on": ["Signing in and up", "Accept terms", "and basic name/email consent; noted in the key's history"],
+  "consent=any": ["Signing in and up", "Accept broader access", "on sign-up consent screens, beyond name and email"],
+  "email_codes=on": ["Signing in and up", "Read emailed codes", "from this profile's own Gmail, nothing else there"],
+  "magic_links=on": [
+    "Signing in and up",
+    "Open emailed sign-in links",
+    "only from the site's own sender, to its own site",
+  ],
+  "trusted_clicks=chooser": [
+    "Signing in and up",
+    "Pick your account",
+    "in Google, GitHub or Microsoft's chooser; exact email only",
+  ],
+  "sso_popups=on": [
+    "Signing in and up",
+    "Allow a sign-in pop-up",
+    "for that one press; your Chrome setting comes back",
+  ],
+  "mint_approval=trusted": ["Keys, without asking you", "Create new keys", "each one noted in the key's history"],
+  "mint_approval=terminal": ["Keys", "Create keys after a yes here", "in the terminal, instead of the popup"],
+  "revoke_approval=trusted_own": [
+    "Keys, without asking you",
+    "Revoke or rotate its own keys",
+    "keys Keystand made; the exact row is still checked",
+  ],
+  "revoke_approval=trusted": [
+    "Keys, without asking you",
+    "Revoke or rotate any key",
+    "even ones you made; the exact row is still checked",
+  ],
+  "delete_click_approval=trusted": [
+    "Keys, without asking you",
+    "Press delete in a key row",
+    "only in the one row the agent pinned",
+  ],
+  "recipe_review=trusted": [
+    "Recipes",
+    "Save flagged recipes",
+    "without review; never after hidden instructions to an AI",
+  ],
+  "anonymous_telemetry=on": ["Privacy", "Send anonymous usage counts", "once a day; see what: keystand telemetry show"],
+};
+
+/** [group, label, detail] for one loosened setting (PLAIN, else a generic line). */
+export function plain(name: Name, value: Value): readonly [string, string, string] {
+  if (name === "sso_providers") {
+    return ["Signing in and up", "Use these sign-in buttons", (value as string[]).join(", ") || "none"];
+  }
+  const key = `${name}=${typeof value === "boolean" ? (value ? "on" : "off") : value}`;
+  return PLAIN[key] ??
+    ["Other", `${name} = ${typeof value === "boolean" ? (value ? "on" : "off") : value}`, HELP[name]];
+}
+
 export const SCHEMA = "keystand.settings/1";
 export const PROFILE_MAX = 200;
 export const EMAIL_RE = /^[^\s@]{1,100}@[^\s@]{1,99}$/;
