@@ -1330,22 +1330,24 @@
       ]
     },
     "koyeb": {
-      "endToEnd": "yes",
+      "endToEnd": "no",
       "signIn": [
-        "google",
-        "github"
+        "google"
       ],
       "signUp": [
-        "google",
-        "github"
+        "google"
       ],
-      "blockers": [],
-      "humanSteps": [],
+      "blockers": [
+        "manual-review"
+      ],
+      "humanSteps": [
+        "Post-Mistral-rebrand console (app.koyeb.com) has no API-tokens UI anymore; REST API requires an existing Bearer token"
+      ],
       "checked": [
         {
-          "by": "public-page",
-          "date": "2026-12-08",
-          "result": "signin.koyeb.com: Google, GitHub, Continue with email; Turnstile on sign-up; not run live yet"
+          "by": "live-run",
+          "date": "2026-12-14",
+          "result": "Google SSO + first-run wizard (org, Myself, Founder, Search engine, AI agents, Skip) all proven via label clicks; post-Mistral console shows only announcement banner with no API-tokens UI."
         }
       ]
     },
@@ -1379,22 +1381,18 @@
     "langsmith": {
       "endToEnd": "yes",
       "signIn": [
-        "google",
-        "github",
-        "password"
+        "google"
       ],
       "signUp": [
-        "google",
-        "github",
-        "password"
+        "google"
       ],
       "blockers": [],
       "humanSteps": [],
       "checked": [
         {
-          "by": "public-page",
-          "date": "2026-12-08",
-          "result": "smith.langchain.com: Google, GitHub, email + password (a confirmation link completes email sign-up); not run live yet"
+          "by": "live-run",
+          "date": "2026-12-15",
+          "result": "Google SSO + full keystand get langsmith live-proven: clicks button[aria-label='Create API key'] (innerText 'API Key', expect input[name='description']), fills description, clicks Create API Key, reads lsv2_pt_ key, delivers to Keychain + .env, and check returns valid (200) against api.smith.langchain.com."
         }
       ]
     },
@@ -4039,6 +4037,28 @@
           "by": "live-run",
           "date": "2026-12-14",
           "result": "Google SSO signup (newrelic.com/signup -> newrelicb2c.b2clogin.com details page, display name prefilled); User key NRAK- minted live and read from the shown-once banner; NerdGraph check 401-on-bogus / 200 live."
+        }
+      ]
+    },
+    "ipinfo": {
+      "endToEnd": "no",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [
+        "manual-review"
+      ],
+      "humanSteps": [
+        "IPinfo's token is 14 lowercase hex chars (below Keystand's SHORT_KEY_MIN=16 security floor); paste via keystand add ipinfo --browser until/unless short-key floor is lowered"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-14",
+          "result": "Google SSO worked via ipinfo.io/login; dashboard/token shows a 14-hex token in the clear (api.ipinfo.io/lite/8.8.8.8 rejects bogus Bearer with 403), blocked only by SHORT_KEY_MIN=16."
         }
       ]
     }

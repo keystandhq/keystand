@@ -109,6 +109,7 @@ export const CHECK_HOSTS: readonly string[] = [
   "sentry.io",
   "api.tomorrow.io",
   "api.newrelic.com",
+  "api.smith.langchain.com",
 ];
 // DO_NOT_TRACK: read only to turn anonymous telemetry off (docs/telemetry.md)
 const ENV = "--allow-env=HOME,USER,LOGNAME,LANG,LC_ALL,TMPDIR,PATH,NO_COLOR,DO_NOT_TRACK,KEYSTAND_*,KEYRACK_*,KEYGAL_*";

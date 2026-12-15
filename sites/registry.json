@@ -1462,6 +1462,17 @@
         "https://one.newrelic.com/api-keys",
         "https://docs.newrelic.com/docs/apis/intro-apis/new-relic-api-keys/"
       ]
+    },
+    "langsmith": {
+      "domains": [
+        "langchain.com",
+        "smith.langchain.com",
+        "api.smith.langchain.com"
+      ],
+      "evidence": [
+        "https://smith.langchain.com/settings/apikeys",
+        "https://docs.smith.langchain.com/"
+      ]
     }
   }
 }
