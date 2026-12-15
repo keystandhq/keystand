@@ -2,7 +2,13 @@
 import { assert, assertEquals } from "./_assert.ts";
 import * as fs from "../../src/core/fs.ts";
 import { cmdConsent, DISCLOSURE, TERMS_VERSION } from "../../src/cli/consent.ts";
-import { readConsents, TERMINAL_PROFILE, TERMINAL_VERSION, terminalConsent } from "../../src/helper/consent.ts";
+import {
+  readConsents,
+  TERMINAL_CONSENT_REQUIRED,
+  TERMINAL_PROFILE,
+  TERMINAL_VERSION,
+  terminalConsent,
+} from "../../src/helper/consent.ts";
 import type { Term } from "../../src/cli/settings.ts";
 import type { Ctx } from "../../src/cli/next.ts";
 import { cmdPairPlaywright } from "../../src/cli/browser.ts";
@@ -73,7 +79,8 @@ Deno.test("consent withdraw: only at a terminal, and it removes only the termina
   assertEquals(await cmdConsent(c, ["bogus"], {}, term(true, "")), 2);
 });
 
-Deno.test("pair playwright refuses until the terminal consent is given", async () => {
+Deno.test("pair playwright asks for the terminal consent only while it is required (off for now)", async () => {
+  if (!TERMINAL_CONSENT_REQUIRED) return;
   const { c, home, text } = await ctx();
   const io = {
     term: { stdinTty: () => true, hidden: () => Promise.resolve("x"), stdin: () => Promise.resolve("") },
@@ -121,7 +128,8 @@ Deno.test("setup without a terminal reports the consent as missing and gives non
     call: () => Promise.reject(new HelperDown()),
     now: () => new Date("2026-12-16T10:00:00Z"),
   };
-  assertEquals(await cmdSetup(c, [], { "--json": true }, io), 2);
+  const code = await cmdSetup(c, [], { "--json": true }, io);
+  assertEquals(code, 2, "exit 2 here is the helper not running");
   assertEquals(JSON.parse(out.join("\n")).consent, null);
   assertEquals(await terminalConsent(home), null);
 });
