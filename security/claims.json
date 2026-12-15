@@ -429,6 +429,7 @@
       { "host": "keystand.dev", "contacted": false, "files": ["src/cli/setup.ts", "src/cli/update.ts", "extension/popup.js", "extension/welcome.html", "extension/welcome.js", "src/core/update.ts", "extension/update.js"], "why": "docs links and the install command shown to the user (update.ts/update.js: the fixed curl-installer and PowerShell-installer update lines, text only; welcome.js picks which one-liner the setup page shows)" },
       { "host": "host", "contacted": false, "files": ["src/core/config.ts", "src/core/recipe/lint_v1.ts"], "why": "placeholder text in messages (https://host/...)" },
       { "host": "www.w3.org", "contacted": false, "files": ["extension/popup.html", "extension/welcome.html"], "why": "SVG xmlns" },
+      { "host": "schemas.microsoft.com", "contacted": false, "files": ["src/cli/autostart.ts"], "why": "the Windows Scheduled Task XML namespace (xmlns), text only" },
       { "host": "v8.dev", "contacted": false, "files": ["src/generated/notices.ts"], "why": "third-party license notice text" },
       { "host": "simpleicons.org", "contacted": false, "files": ["src/generated/notices.ts"], "why": "third-party license notice text (Simple Icons, the website's vendored company icons)" },
       { "host": "creativecommons.org", "contacted": false, "files": ["src/generated/notices.ts"], "why": "third-party license notice text (the CC0 licence link for Simple Icons)" },

@@ -6,8 +6,12 @@ import { v1ToV2, v2ToV1 } from "../../src/core/recipe/convert.ts";
 import { minEngineFor } from "../../src/core/recipe/features.ts";
 
 const base = (steps: unknown[]) => ({
-  site: "example", domains: ["example.com"], envVar: "EXAMPLE_API_KEY", startUrl: "https://example.com/keys",
-  keysPage: "https://example.com/keys", steps,
+  site: "example",
+  domains: ["example.com"],
+  envVar: "EXAMPLE_API_KEY",
+  startUrl: "https://example.com/keys",
+  keysPage: "https://example.com/keys",
+  steps,
 });
 const SETUP = [
   { action: "fill", selector: "input[name='orgName']", value: "Keystand", optional: true },
