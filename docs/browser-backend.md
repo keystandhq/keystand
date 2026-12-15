@@ -1,0 +1,92 @@
+# Choosing how Keystand drives Chrome: the Keystand extension or Playwright
+
+Design, 2026-12-15. Nothing here is built yet except the Playwright runner itself (docs/playwright.md).
+
+## The choice
+
+Today `keystand setup` step 1 pairs the Keystand extension. Two ways to drive Chrome should be one question there, asked
+once per machine and changeable later:
+
+|                            | Keystand extension (default)                                 | Playwright Extension                                                                                              |
+| -------------------------- | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
+| What runs the recipe       | Keystand's own extension (`extension/`)                      | Keystand's Playwright runner, through the Playwright Extension in your own Chrome                                 |
+| What you install           | Keystand extension (unpacked or Web Store)                   | The Playwright Extension (Chrome Web Store), which other tools already use                                        |
+| What the connection can do | Only act on a recipe's own domains; no page access otherwise | Whatever the Playwright token allows: the whole signed-in Chrome. Keystand's runner keeps the recipe rules itself |
+| Pairing                    | a 6-digit code the popup shows                               | the extension's token, pasted once                                                                                |
+
+The first stays the default: it is narrower, so choosing the second is a **loosening** and, like every loosening, needs
+you at a terminal (never an agent).
+
+## `keystand setup`, step 1
+
+```
+1. Chrome
+   How should Keystand work in Chrome?
+     [1] Keystand extension           (recommended: it can only act on the sites in recipes)
+     [2] Playwright Extension         (drives your own Chrome through Playwright; the token it gives can control every tab)
+     [3] Both                         (you pick per command with --browser keystand|playwright)
+   Choose [1]:
+```
+
+Choosing 2 or 3 continues:
+
+```
+Playwright Extension: checking Chrome profile "Default"... not found.
+Install it: https://chromewebstore.google.com/detail/playwright-extension/mmlmfjhmonkocbjadbfplnigmagldckm
+Press Enter when it is installed (s to skip):
+Open the extension, copy its token, paste it here (nothing shows):
+Connecting... connected (3 tabs). The token is in your Keychain; Keystand never prints it.
+Browser: playwright (Chrome profile Default).  Change it any time: keystand pair playwright | keystand settings set browser keystand
+```
+
+The same step is `keystand pair playwright [--profile Default]` for people who skip setup, the alternative to
+`keystand pair <code>`:
+
+```
+keystand pair playwright           pair the Playwright Extension (token prompt, connection test, Keychain)
+keystand pair list                 both kinds: "keystand  Default  engine 12" / "playwright  Default  token stored"
+keystand pair revoke playwright    forget the token (the extension can also regenerate it)
+```
+
+## The setting
+
+`browser` (global, per profile with `--profile`): `keystand` (default), `playwright`, `both`. Loosening it needs a
+terminal like the other settings. `keystand get/revoke/recipe test` read it; `--browser keystand|playwright` overrides
+it for one command when `both`. `keystand doctor` reports it and whether the chosen side is reachable.
+
+## How a Playwright run reaches the rest of Keystand
+
+The least risky design keeps everything that decides and records inside the helper, and swaps only who executes a job:
+
+1. `keystand get <site>` asks the helper for a job as today (recipe, approvals, settings, engine gating, ledger row).
+2. With `browser = playwright` the helper hands the job to **`keystand-pw`**, a separate program with its own, wider
+   permissions (it starts Chrome or connects to it and loads playwright-core). The compiled `keystand` keeps its narrow
+   permissions and never imports Playwright.
+3. `keystand-pw` pairs with the helper once (`keystand pair playwright` also creates the runner's own token, stored in
+   the Keychain) and then polls `/next` and posts `/result` exactly as the extension does, so a mint is recorded as a
+   mint, the key goes to the stores through the helper, and mint and revoke approvals, `consent`, `sign_in`/`sign_up`
+   settings and the telemetry rules all apply unchanged.
+4. The runner enforces the recipe rules itself (domain guard, destructive clicks refused, one new key, the key never
+   printed). The Playwright token is read by `keystand-pw` only, from the Keychain.
+
+Helper changes this needs: a runner pairing kind (a bearer token instead of the extension's origin check), the runner
+shown in `profiles` and `pair list`, and `connected()`/`dispatch()` treating a paired runner like an extension. Those
+touch the helper's authentication, so they need their own review.
+
+## Security notes
+
+- The Playwright token is as strong as a logged-in browser. It is asked for at a prompt that shows nothing, kept in the
+  Keychain, never on a command line, in `.env`, in a log or in an agent's view. `pair revoke playwright` and
+  regenerating it in the extension both cut it off.
+- Only one client can hold the Playwright Extension at a time. `keystand-pw` waits or fails with a clear line when
+  another tool (a Playwright MCP session) has it.
+- Choosing the Playwright side never weakens the recipe rules: the runner refuses what the extension refuses, and the
+  helper still decides approvals.
+
+## Order of work
+
+1. `keystand pair playwright` and the `browser` setting (CLI only: token to Keychain, a connection test by
+   `keystand-pw doctor`).
+2. `keystand-pw` as a program: `doctor`, `canary <site>`, then `run` (the job loop).
+3. The helper's runner pairing and dispatch (reviewed separately).
+4. `keystand setup` step 1 and `doctor`, with tests for each branch (no terminal, skip, token wrong, extension missing).
