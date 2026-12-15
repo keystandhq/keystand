@@ -409,6 +409,16 @@ test("listKeyRows: one key on the page stays inside its table row (ElevenLabs)",
   assert.deepStrictEqual(rows.map((r) => r.display), ["\u2022\u2022\u2022\u2022\u2022\u2022123a"]);
 });
 
+test("listKeyRows: a masked-key column hidden by a narrow window is still the row's display (Groq)", async () => {
+  // `hidden lg:table-cell`: below 1024px the Secret Key cell is not drawn, so the row showed only its name and the
+  // revoke had no identity to pin. The hidden cell's one mask is the same display a wide window shows.
+  mini.install(["body", ["table", ["tbody",
+    ["tr", ["td", "keystand-groq-test"], ["td", { hidden: "" }, "gsk_...wxyz"], ["td", ["button", { "aria-label": "Revoke" }, ""]]],
+    ["tr", ["td", "other-key"], ["td", { hidden: "" }, "gsk_...abcd"], ["td", { hidden: "" }, "gsk_...efgh"], ["td", ["button", { "aria-label": "Revoke" }, ""]]]]]]);
+  const rows = await engine.listKeyRows();
+  assert.deepStrictEqual(rows.map((r) => r.display), ["gsk_...wxyz", null]); // two hidden masks: never a guess
+});
+
 test("listKeyRows: a Radix row menu trigger gets pointer events, not just click() (ElevenLabs)", async () => {
   mini.install(["body", ["table", ["tbody", ["tr", ["td", "keyrack-test"], ["td", "\u2022\u2022\u2022\u2022\u2022\u2022123a"],
     ["td", ["button", { "aria-label": "Open menu", "aria-haspopup": "menu", "aria-expanded": "false" }, ""]]]]]]);

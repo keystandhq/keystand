@@ -1432,6 +1432,18 @@ async function listKeyRows(opts) {
       visible(el) && !el.querySelector("th, [role=columnheader]") && (el.innerText || "").trim() && !emptyRow(el) && !inDialog(el));
     for (const el of cands) if (!cands.some((o) => o !== el && el.contains(o))) found.push([el, null]);
   }
+  // A responsive table can hide its masked-key column below a window width (Groq: `hidden lg:table-cell`, under 1024px):
+  // the cell is still the site's own display of the key, only not drawn. When the row shows no mask, the row's one
+  // hidden cell that holds exactly one mask is its display (the same display a wide window shows). Never from more
+  // than one, never a cell that is shown.
+  const hiddenMask = (row) => {
+    const ms = new Set();
+    for (const c of row.querySelectorAll("td, th, [role=cell], [role=gridcell]")) {
+      if (visible(c) || c.querySelector("th, [role=columnheader]")) continue;
+      for (const m of masks(c.textContent)) ms.add(m);
+    }
+    return ms.size === 1 ? [...ms][0] : null;
+  };
   const rows = [];
   if (found.length) {
     for (const [row] of found) hoverRow(row); // conjure hover-gated controls on every row at once
@@ -1458,7 +1470,7 @@ async function listKeyRows(opts) {
     }
     rows.push({
       el: row,
-      display: hit ? masks(hit.innerText)[0] : null,
+      display: hit ? masks(hit.innerText)[0] : hiddenMask(row),
       text: siteMask(row.innerText.replace(KEY_RE, (k) => (/^[a-z0-9]+(?:[-\/][a-z0-9]+){2,}$/.test(k) ? k : "[KEY]"))).replace(/\s+/g, " ").trim().slice(0, 240),
       // Internal IDs that look like UUIDs are kept (they're anchors, not secrets).
       // Anything else key-like is replaced by a description of its shape.
