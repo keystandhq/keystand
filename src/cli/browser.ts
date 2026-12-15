@@ -114,6 +114,15 @@ const ABS_DIR_RE = /^([A-Za-z]:[\\/]|\/)[^\0<>|?*"]{1,300}$/;
 const CHROME_DIR_RE = ABS_DIR_RE;
 type Flags = Record<string, string | true>;
 
+/** Only whether a file is there (the checkout is outside Keystand's folders, so the folder guard would refuse it). */
+async function isFile(path: string): Promise<boolean> {
+  try {
+    return (await Deno.stat(path)).isFile;
+  } catch {
+    return false;
+  }
+}
+
 /** keystand pair playwright [--profile Default] [--stdin] [--use] [--json] */
 export async function cmdPairPlaywright(c: Ctx, flags: Flags, io: PwIO = realPwIO()): Promise<number> {
   const asJson = !!flags["--json"];
@@ -127,7 +136,7 @@ export async function cmdPairPlaywright(c: Ctx, flags: Flags, io: PwIO = realPwI
   if (typeof flags["--runner"] === "string") {
     const dir = flags["--runner"].replace(/[\\/]+$/, "");
     const deno = await resolveBin("deno");
-    if (!ABS_DIR_RE.test(dir) || !(await fs.exists(join(dir, "tools", "pw_job.ts")))) {
+    if (!ABS_DIR_RE.test(dir) || !(await isFile(join(dir, "tools", "pw_job.ts")))) {
       c.err("keystand: --runner is the full path of a Keystand checkout (it has tools/pw_job.ts)");
       return 2;
     }
