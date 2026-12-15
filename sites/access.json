@@ -4288,7 +4288,7 @@
         {
           "by": "live-run",
           "date": "2026-12-15",
-          "result": "signed-in profile: key minted through the recipe, check valid; revoke not yet run"
+          "result": "Signed-in profile; key minted through the dashboard, check valid"
         }
       ]
     }

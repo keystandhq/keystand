@@ -29,6 +29,7 @@ export const HELPER_NEXT = `127.0.0.1:${NEXT_PORT}`;
  * recipe whose check host isn't here is checked by the extension (a `check` job), never by the helper. */
 export const CHECK_HOSTS: readonly string[] = [
   "api.spider.cloud",
+  "context7.com",
   "api.bfl.ai",
   "asr.api.speechmatics.com",
   "api.cartesia.ai",
@@ -46,7 +47,6 @@ export const CHECK_HOSTS: readonly string[] = [
   "api.cerebras.ai",
   "api.clerk.com",
   "api.hyperbrowser.ai",
-  "context7.com",
   "api.cloud.llamaindex.ai",
   "api.cloudflare.com",
   "api.cohere.com",

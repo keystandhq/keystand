@@ -941,16 +941,6 @@
         "recipes/llamacloud.json (maintainer-verified: minted)"
       ]
     },
-    "context7": {
-      "domains": [
-        "context7.com"
-      ],
-      "reviewed": "2026-12-15",
-      "evidence": [
-        "https://context7.com/docs/api-guide",
-        "recipes/context7.json (maintainer-verified: minted)"
-      ]
-    },
     "lmnt": {
       "domains": [
         "api.lmnt.com",
@@ -1646,6 +1636,16 @@
       "reviewed": "2026-12-15",
       "evidence": [
         "https://console.agentmail.to/dashboard/api-keys"
+      ]
+    },
+    "context7": {
+      "domains": [
+        "context7.com"
+      ],
+      "reviewed": "2026-12-15",
+      "evidence": [
+        "https://context7.com/docs/api-guide",
+        "recipes/context7.json (maintainer-verified: minted)"
       ]
     }
   }
