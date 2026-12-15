@@ -1473,6 +1473,37 @@
         "https://smith.langchain.com/settings/apikeys",
         "https://docs.smith.langchain.com/"
       ]
+    },
+    "finnhub": {
+      "domains": [
+        "finnhub.io"
+      ],
+      "reviewed": "2026-12-15",
+      "evidence": [
+        "https://finnhub.io/register"
+      ]
+    },
+    "abstractapi": {
+      "domains": [
+        "abstractapi.com",
+        "app.abstractapi.com"
+      ],
+      "reviewed": "2026-12-15",
+      "evidence": [
+        "https://app.abstractapi.com/users/signup"
+      ]
+    },
+    "gitpod": {
+      "domains": [
+        "gitpod.io",
+        "app.gitpod.io",
+        "ona.com",
+        "app.ona.com"
+      ],
+      "reviewed": "2026-12-15",
+      "evidence": [
+        "https://ona.com"
+      ]
     }
   }
 }

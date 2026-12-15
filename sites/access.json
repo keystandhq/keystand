@@ -378,7 +378,7 @@
         {
           "by": "live-run",
           "date": "2026-12-10",
-          "result": "Signed in with Google SSO. Cloud console -> API keys shows: 'API access isn\u2019t active yet. Add a payment method to start running requests and claim $5 in free credits.' Skipped per payment rule."
+          "result": "Signed in with Google SSO. Cloud console -> API keys shows: 'API access isn’t active yet. Add a payment method to start running requests and claim $5 in free credits.' Skipped per payment rule."
         }
       ]
     },
@@ -1265,7 +1265,7 @@
         {
           "by": "live-run",
           "date": "2026-12-10",
-          "result": "Signed in with Google SSO. Settings -> API keys shows 'Create key' [disabled]: 'API requests only run on purchased credits. Free credits can\u2019t be used with the API.' Skipped per payment rule."
+          "result": "Signed in with Google SSO. Settings -> API keys shows 'Create key' [disabled]: 'API requests only run on purchased credits. Free credits can’t be used with the API.' Skipped per payment rule."
         }
       ]
     },
@@ -3246,7 +3246,7 @@
         {
           "by": "live-run",
           "date": "2026-12-11",
-          "result": "Site states: 'Email ve tek kullan\u0131ml\u0131k do\u011frulama koduyla kay\u0131t olun' (register with email + one-time code)."
+          "result": "Site states: 'Email ve tek kullanımlık doğrulama koduyla kayıt olun' (register with email + one-time code)."
         }
       ]
     },
@@ -4059,6 +4059,76 @@
           "by": "live-run",
           "date": "2026-12-14",
           "result": "Google SSO worked via ipinfo.io/login; dashboard/token shows a 14-hex token in the clear (api.ipinfo.io/lite/8.8.8.8 rejects bogus Bearer with 403), blocked only by SHORT_KEY_MIN=16."
+        }
+      ]
+    },
+    "finnhub": {
+      "endToEnd": "no",
+      "signIn": [
+        "password"
+      ],
+      "signUp": [
+        "password"
+      ],
+      "blockers": [
+        "manual-review"
+      ],
+      "humanSteps": [
+        "Only Name/Email/Password in a live run, no provider button; the human types the password. One check only, so manual-review until docs and a second check confirm it"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-15",
+          "result": "finnhub.io/register (Name, Email, Password) and /login (Email, Password) show no provider sign-in; stopped before any password."
+        }
+      ]
+    },
+    "abstractapi": {
+      "endToEnd": "no",
+      "signIn": [
+        "password"
+      ],
+      "signUp": [
+        "password"
+      ],
+      "blockers": [
+        "manual-review"
+      ],
+      "humanSteps": [
+        "Email, then 'Create a password' in a live run, no provider button; the human sets the password. One check only, so manual-review until docs and a second check confirm it"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-15",
+          "result": "app.abstractapi.com/users/signup: Email -> Continue -> 'Create a password' form; stopped before any password."
+        }
+      ]
+    },
+    "gitpod": {
+      "endToEnd": "no",
+      "signIn": [
+        "google",
+        "github"
+      ],
+      "signUp": [],
+      "blockers": [
+        "signups-closed"
+      ],
+      "humanSteps": [
+        "Gitpod is now Ona, part of OpenAI, and new signups are closed; existing accounts can still sign in"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-15",
+          "result": "gitpod.io/login -> Ona; Continue with Google leads to 'Ona is now part of OpenAI. New signups are closed.'"
+        },
+        {
+          "by": "public-page",
+          "date": "2026-12-15",
+          "result": "ona.com announces 'Ona joins OpenAI' (stories/ona-joins-openai)."
         }
       ]
     }
