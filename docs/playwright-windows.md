@@ -17,6 +17,7 @@ command. Status and design: [playwright.md](playwright.md), [browser-backend.md]
 ```powershell
 git clone https://github.com/keystandhq/keystand.git
 cd keystand
+deno task recipes          # fetches the recipe library (recipes/) at the commit this repo pins
 # the token: paste the line the extension copied into the environment of THIS shell (do not echo it, do not commit it)
 $env:PLAYWRIGHT_MCP_EXTENSION_TOKEN = Read-Host -MaskInput "token line"   # or just the 43 characters
 # run the tests that start Chrome (playwright-core is downloaded by Deno on first use)
