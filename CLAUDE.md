@@ -346,6 +346,12 @@ first on PATH)
   check the effect independently: the site's API (200/401), `rows`, the ledger file and the Keychain
   (`security find-generic-password -s keystand`).
 
+**Dev test log** (`src/core/devlog.ts`): on a maintainer's machine where `~/.keystand/devlog.jsonl` exists, every
+command that names a site or store appends one line to it (`keystand.devlog/1`: outcome, failure kind and step, ledger
+id, time; never a key, account or page text), and `tools/live_stores.sh` adds one line per store. Keystand never sends
+it anywhere. After testing against a real site or store, upload it as `CLAUDE.local.md` says; a test nothing logged
+(a click-through by hand) is added there too.
+
 **Teaching a site:** `keystand learn` ([docs/recipes.md](docs/recipes.md#teaching-a-new-site)). **Stop before the final
 create click unless the human approved a key on that account** (or `mint_approval` is `trusted`). Site-specific lessons go in the recipe's `note`.
 A first-party recipe is published by committing it in the `recipes/` clone (keystand-recipes) and locking it here
