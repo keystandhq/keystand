@@ -830,7 +830,9 @@ export class Rotator {
     if (st === "minting") {
       const later = (await this.fl.ledger.load()).filter((x) =>
         x.site === old.site && x.status === "active" && x.id !== old.id &&
-        (x.createdAt || "") >= (rot.startedAt || "~") && (x.label === old.label || x.rotatedFrom === old.id)
+        (x.createdAt || "") >= (rot.startedAt || "~") &&
+        (x.label === old.label || x.rotatedFrom === old.id ||
+          (old.label && String(x.label).startsWith(`${old.label}-r`)))
       );
       if (later.length === 1) {
         const nw = await this.adoptNew(old, later[0].id);

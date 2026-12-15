@@ -174,14 +174,18 @@ regenerate the tap formula and stage npm from the signed folder (steps 9 and 10)
   `release.cli` and prints one fixed command for how it was installed, picked from the executable's path: Homebrew
   (`/Cellar/`, `/homebrew/`, linuxbrew) `brew upgrade keystand`; npm (`/node_modules/`) `npm install -g keystand`;
   `<checkout>/dist/keystand` `git pull && deno task compile`; `deno run` from a checkout `git pull`; anything else
-  the curl installer line above. Then: restart the running helper (it keeps the old code until restarted).
+  (the install script) `keystand update --install`, which downloads that release from GitHub, verifies it exactly like
+  install.sh (src/core/self_update.ts, the pinned key in src/core/release_verify.ts), swaps in both binaries and the
+  unpacked extension, restarts the helper when it runs at login and reloads the extension. Otherwise: restart the
+  running helper (it keeps the old code until restarted).
 - **Extension:** the helper answers the paired extension's `GET /ext/version` (its own version and engine, the feed's
   latest versions, the CLI command); Chrome's `runtime.onUpdateAvailable` reports a store copy it already
   downloaded. The popup's "Update now" calls `runtime.requestUpdateCheck()` and restarts the extension
   (`runtime.reload()`) only when no run, helper job, approval or learn session is going. A developer copy (no
   `update_url` in the manifest) is told `git pull`, then `keystand reload`. No new permission and no new host:
   these are `chrome.runtime` calls, and the extension still fetches nothing but the helper.
-- Nothing ever downloads or runs an update by itself; the human runs the shown command.
+- Nothing ever downloads or runs an update by itself: the human runs the shown command (`keystand update --install`
+  only when they type it).
 
 ## Emergency block
 
@@ -291,3 +295,15 @@ the Homebrew tap). Run it after each step of a release. It publishes nothing and
 ## Publishing the recipe feed
 
 `deno task deploy:feed [--dry-run]` builds the signed feed from the tip of the `main` branch of keystandhq/keystand-recipes (never a side branch), with this repo's origin/main as the tooling, in a temp folder. It refuses any recipe that fails lint, self-verifies the signature and every hash, lists what was added, removed and changed against the live feed, pushes `v1/` to the `gh-pages` branch, then checks recipes.keystand.dev serves the same bytes. The signing key is read from `~/.keystand/feed-signing.private.json`. Run it from this machine, by a person or an agent, after the maintainer says yes.
+
+## Publishing to npm
+
+`deno task publish:npm [--dry-run] [--no-wait]` publishes the release's five npm packages from this machine, with no
+token. It works in a temporary clean worktree of origin/main: it downloads the signed GitHub release `v<version>`,
+verifies the signature and every checksum, stages the packages (`deno task release npm`), skips any already on npm,
+and publishes the rest (platform packages first, `keystand` last). The account has two-factor on writes, so npm answers
+each publish with a login link; npm only follows that in a terminal, so the command runs `npm publish` in a
+pseudo-terminal (`script`) and presses ENTER for it. npm opens the link in your default browser (it prints it too) and
+waits while you tap your passkey, then continues. Expect one tap per package. New packages can take up to about 20
+minutes to show on the registry; the command waits for each (`--no-wait` to leave). It needs one `npm login` on the
+machine (a session, never a token). Do not use bypass-2FA tokens for this: npm is retiring them (January 2027).

@@ -1100,12 +1100,21 @@ function rotator(c: Ctx, fl: Flow, f: Flags, recipes: Obj): Rotator {
   return new Rotator(fl, {
     recipes,
     mint: async (old, label, mo) => {
-      let lbl = label;
-      try {
-        if (lbl) labels.check(lbl);
-      } catch {
-        lbl = null;
+      // The new key gets its own, short name on the site: some sites (npm) refuse a second key with the same name, and
+      // a recipe that finds a row by name needs exactly one row to show it. It must pass labels.check, which refuses
+      // 24+ characters mixing letters and digits (as the old key's automatic label does), so it is built short:
+      // keystand-<site>-r<time>. The rotation puts the old key's label back on the ledger row (adoptNew keeps this
+      // name as siteLabel, which the revoke finds the row by).
+      const t = Math.floor(Date.now() / 1000).toString(36);
+      let lbl: string | null = null;
+      for (const base of [`keystand-${old.site}-r${t}`, `ks-${String(old.site).slice(0, 10)}-r${t}`]) {
+        try {
+          labels.check(base);
+          lbl = base;
+          break;
+        } catch { /* too long or key-like: try the shorter */ }
       }
+      void label;
       const [p, s] = perms.known(old) ? perms.of(old) : [[], {}];
       if (old.apiMinted === "cloudflare") {
         const cf = await loadCloudflare();
