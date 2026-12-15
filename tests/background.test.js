@@ -135,6 +135,30 @@ test("step-failed says why in a fixed word, never page text", () => {
   assert.strictEqual(k(null), "page-error");
 });
 
+// Groq's signed-out /keys (Windows run, 2026-12-15) said "Couldn't click ... The site may have changed; re-learn it" and
+// the helper suggested heal. A step at or before the create click that finds nothing on a page with sign-in controls is
+// a sign-in (needs-login, no step: the helper never reads it as past the mint); anything else stays step-failed.
+test("a step that finds nothing on a signed-out page is needs-login, not a changed site", async () => {
+  const recipe = { site: "groq" };
+  const where = { step: 0, action: "click" };
+  let b = load({ script: { signInSignals: true } });
+  const fail = (bg, i, mintAt) => vm.runInContext("stepFailed", bg.ctx)(7, recipe, i, mintAt, 'click "Create API Key"', { ...where, step: i });
+  let e = await fail(b, 0, 2);
+  assert.strictEqual(e.kind, "needs-login");
+  assert.strictEqual(e.step, null, "no step: nothing was clicked, never past the mint");
+  assert.match(e.message, /^Not signed in to groq: .*then run the same command again$/);
+  assert.doesNotMatch(e.message, /re-learn/);
+  e = await fail(b, 2, 2);
+  assert.strictEqual(e.kind, "needs-login", "the create click itself found nothing: nothing was clicked");
+  e = await fail(b, 3, 2);
+  assert.strictEqual(e.kind, "step-failed", "after the create click it's never a sign-in guess");
+  b = load({ script: { signInSignals: false } });
+  e = await fail(b, 0, 2);
+  assert.strictEqual(e.kind, "step-failed");
+  assert.strictEqual(e.step, 0);
+  assert.match(e.message, /re-learn it/);
+});
+
 test("no screenshot command from keystand; the debug screenshot masks keys and is refused after a mint click", async () => {
   const b = load();
   await assert.rejects(run(b, { cmd: "screenshot", args: {} }), /Unknown command screenshot/);

@@ -10,6 +10,7 @@ import { assert, assertEquals } from "./_assert.ts";
 import { caught, FakeRest, infisicalHandler } from "./_fakes.ts";
 import { both, flowOf, sha256, type World, writeCfg } from "./_flowkit.ts";
 import { Config } from "../../src/core/config.ts";
+import { Ledger } from "../../src/core/ledger.ts";
 import { Flow } from "../../src/helper/flow.ts";
 import { KeyCtx, Secret, STATUS_REASONS, statusReason, StoreError, StoreStatus } from "../../src/helper/stores/base.ts";
 import { make, STORES } from "../../src/helper/stores/registry.ts";
@@ -335,11 +336,40 @@ Deno.test("store_not_ready: every status reason is one of the fixed codes", () =
     [new StoreStatus(true, false, "logged in; no project/config set"), "not_configured"],
     [new StoreStatus(true, false, "permission denied"), "denied"],
     [new StoreStatus(true, false, "1Password didn't answer"), "timeout"],
+    [new StoreStatus(true, false, "timed out; sign in to Windows?"), "timeout"],
     [new StoreStatus(true, false, "something odd"), "not_ready"],
     [new StoreStatus(true, false, "whatever", null, "locked"), "locked"],
   ];
   for (const [st, want] of cases) assertEquals(statusReason(st), want, st.detail);
   for (const [st] of cases) assert((STATUS_REASONS as readonly string[]).includes(statusReason(st)));
+});
+
+// A recovery store that timed out (the Windows run, 2026-12-15: Credential Manager took over 30 s) is there and
+// signed in: the human step says it didn't answer and to try again, never "unavailable" or the store's sign-in hint.
+Deno.test("store_not_ready: a timeout says the store didn't answer, never its sign-in hint", async () => {
+  const home = await Deno.makeTempDir();
+  try {
+    const W = STORES.wincred as any;
+    class Slow extends W {
+      status() {
+        return Promise.resolve(new StoreStatus(true, false, "wincred: timed out after 30s", W.loginHint));
+      }
+    }
+    const cfg = await Config.load(home);
+    const ledger = new Ledger(`${home}/ledger.json`);
+    const fl = new Flow(home, { ledger, cfg, env: {}, registry: { ...STORES, wincred: Slow as any } });
+    const [[name, , fix, reason]] = await fl.notReady([["wincred", {}]]);
+    assertEquals([name, reason], ["wincred", "timeout"]);
+    assert(fix!.startsWith("Windows Credential Manager didn't answer within 30 s"), fix!);
+    assert(fix!.includes("try again") && fix!.includes("keystand doctor"), fix!);
+    const b = await fl.preflightBlock({ targets: [["wincred", {}]], recovery: "wincred" } as any, { then: "keystand get x" });
+    const text = b!.human.action;
+    assertEquals([b!.fields.reason, b!.fields.safe_to_rerun], ["timeout", true]);
+    for (const bad of ["unavailable", "sign in to Windows", "Keychain"]) assert(!text.includes(bad), text);
+    assert(text.includes("didn't answer within 30 s"), text);
+  } finally {
+    await Deno.remove(home, { recursive: true });
+  }
 });
 
 // ---------------------------------------------------------------- init: coverage and the recommendation

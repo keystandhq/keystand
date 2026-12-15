@@ -3,7 +3,7 @@
 const test = require("node:test");
 const assert = require("node:assert");
 const mini = require("./minidom.js");
-const { looksLikeLogin } = require("../extension/engine.js");
+const { looksLikeLogin, signInSignals } = require("../extension/engine.js");
 const S = require("../extension/signin.js");
 
 const URL_ = "https://console.example.com/";
@@ -43,4 +43,15 @@ test("a sign-in screen drawn in an app page (several provider buttons and Log In
   assert.strictEqual(looks(screen()), true);
   assert.strictEqual(looks(["body", nav, ["main", ["h1", "Integrations"], ["button", "Continue with GitHub"]]]), false, "one provider button on an app page");
   assert.strictEqual(looks(screen(["button", "Sign out"])), false, "signed in");
+});
+
+// The weaker check a failed step asks (extension/background.js stepFailed): sign-in controls and no Sign out.
+test("sign-in signals: a Log in link or a provider button with no Sign out", () => {
+  const sig = (tree) => { mini.install(tree, { url: "https://console.example.com/keys" }); return signInSignals(); };
+  assert.strictEqual(sig(["body", ["a", { href: "/login" }, "Log In"]]), true);
+  assert.strictEqual(sig(["body", ["button", "Continue with Google"]]), true);
+  assert.strictEqual(sig(["body", ["button", "Sign up"]]), true);
+  assert.strictEqual(sig(["body", ["a", { href: "/login" }, "Log In"], ["button", "Sign out"]]), false, "signed in");
+  assert.strictEqual(sig(["body", ["h1", "API Keys"], ["button", "Create API Key"]]), false);
+  assert.strictEqual(sig(["body", ["p", "Log in to see more"], ["button", "Connect GitHub"]]), false, "words in text aren't controls");
 });

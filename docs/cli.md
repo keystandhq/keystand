@@ -20,6 +20,9 @@ keystand get <site> [--new] [--env .env] [--var NAME] [--to env,op:vault=Work] [
                                      # mint with action store_not_ready (store, reason, nothing_created, safe_to_rerun)
                                      # or name_taken (a Doppler/Infisical/.env name holds a value Keystand didn't
                                      # make: left alone; choose another --var, delete it there, or keystand import)
+                                     # A run that stopped on a sign-in (the 4-minute wait, a site's sign-up questions,
+                                     # or a step before the create click that found sign-in buttons instead) is exit 2
+                                     # with action needs-login and human.action filled in; never "re-learn it" / heal
 keystand get <site> --label NAME | --id ID   # pick a key by name (none -> mint with that name) / by id (never mints)
 keystand plan <site|VAR>... [--file list.txt] [--profile EMAIL] [--json]
                                      # before a batch of gets: READY (reuse / sign in with ... and make one),

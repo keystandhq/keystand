@@ -146,6 +146,17 @@ export function nativePromptHuman(site: string, errorInfo: Obj | null): string {
     `command again.`;
 }
 
+/** The human step for a run that stopped on a sign-in (errorInfo kind needs-login): the extension's own sentence when it
+ * already says what to do (a 4-minute wait for a sign-in, a site's sign-up questions, a sign-up the site refused),
+ * else the plain "sign in, then run it again" with the reason after it. Never page text: the extension's messages are
+ * its own fixed sentences with the site's name in them. */
+export function loginHuman(site: string, error: unknown): string {
+  const m = String(error ?? "").trim().replace(/\.$/, "");
+  if (/then run the same command again|by hand$/.test(m)) return m.charAt(0).toUpperCase() + m.slice(1) + ".";
+  return `Sign in to ${site} in Chrome (in the tab Keystand opened), then run the same command again` +
+    (m ? ` (Keystand stopped: ${m}).` : ".");
+}
+
 function failureHints(site: string, errorInfo: Obj | null): string[] {
   const k = errorInfo?.kind;
   if (k === "needs-login") return [`sign in to ${site} in Chrome, then run the same command again`];
@@ -516,6 +527,16 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }): Promise<Res> {
           r.error = x.body.error ?? null;
           return [200, { ok: false, result: r, errorInfo: x.body.errorInfo ?? null, recipeMeta: meta }];
         }
+        if (x.body?.errorInfo?.kind === "needs-login") { // the human's: a sign-in Keystand couldn't finish (nothing made)
+          const r = result("needs_human", {
+            action: "needs-login",
+            site,
+            variable: varName,
+            human: human(loginHuman(site, x.body.error), `keystand get ${site}`),
+          });
+          r.error = x.body.error ?? null;
+          return [200, { ok: false, result: r, errorInfo: x.body.errorInfo, recipeMeta: meta }];
+        }
         if (x.body?.errorInfo?.kind === "native-prompt") { // the human's: a browser prompt the guard won't answer
           const r = result("needs_human", {
             action: "native-prompt",
@@ -827,6 +848,11 @@ async function revokeOnSiteRun(
           site: e.site,
           error: r.error,
           notes: failureHints(e.site, r.errorInfo ?? null),
+          human: r.errorInfo?.kind === "needs-login"
+            ? human(loginHuman(e.site, r.error), `keystand revoke ${e.id} --yes`)
+            : r.errorInfo?.kind === "native-prompt"
+            ? human(nativePromptHuman(e.site, r.errorInfo), `keystand revoke ${e.id} --yes`)
+            : null,
         },
       ),
       reason: r.errorInfo?.kind === "needs-login"
