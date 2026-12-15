@@ -66,3 +66,14 @@ Deno.test("playwright plan: a frame or shadow chain is reported, not guessed", (
   const p = planRecipe(r);
   assertEquals(p.unsupported.length, 1);
 });
+
+Deno.test("playwright plan: a click marked optional (engine 13, first-time setup) keeps its flag, so the runner can skip it", async () => {
+  const [, base] = (await v2s()).find(([f]) => f === "groq.json")!;
+  const r = JSON.parse(JSON.stringify(base)) as RecipeV2;
+  // deno-lint-ignore no-explicit-any
+  (r as any).steps.unshift({ type: "click", selectors: [["text/Skip"]], keystand: { optional: true } });
+  const p = planRecipe(r);
+  const first = p.steps.find((s) => s.op === "click");
+  assert(first && first.op === "click" && first.optional === true);
+  assert(!p.steps.slice(1).some((s) => s.op === "click" && s.optional), "only the marked step is optional");
+});

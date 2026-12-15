@@ -14,6 +14,18 @@ interface Job {
   scopes?: Record<string, string>;
   profileEmail?: string;
   chromeDir?: string;
+  profileDirectory?: string;
+}
+
+/** The Chrome profile folder `keystand pair playwright` recorded in ~/.keystand/browser.json (the helper does not pass it). */
+async function pairedProfile(): Promise<string | undefined> {
+  try {
+    const home = Deno.env.get("KEYSTAND_HOME") ?? `${Deno.env.get("HOME") ?? ""}/.keystand`;
+    const p = JSON.parse(await Deno.readTextFile(`${home}/browser.json`))?.playwright?.profile;
+    return typeof p === "string" && /^[A-Za-z0-9 ._-]{1,64}$/.test(p) ? p : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 const out = (o: Record<string, unknown>) => console.log(JSON.stringify(o));
@@ -63,6 +75,7 @@ if (import.meta.main) {
       mode: "extension",
       profileEmail: job.profileEmail,
       chromeDir: job.chromeDir,
+      profileDirectory: job.profileDirectory ?? (await pairedProfile()),
       perms: job.perms?.length ? job.perms : undefined,
       scopes: job.scopes && Object.keys(job.scopes).length ? job.scopes : undefined,
       mint: true,

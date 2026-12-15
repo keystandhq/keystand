@@ -323,7 +323,12 @@ export async function runPlan(page: PwPage, plan: PwPlan, o: RunOpts = {}): Prom
         return ok();
       case "click": {
         for (let attempt = 0; attempt < (s.expect ? 3 : 1); attempt++) {
-          const el = await find(page, s.locs, { ...pickOf(s), timeoutMs, scopes });
+          const el = await find(page, s.locs, {
+            ...pickOf(s),
+            timeoutMs: s.optional ? Math.min(timeoutMs, 2500) : timeoutMs,
+            scopes,
+          });
+          if (!el && s.optional) return ok(); // not there on this account: nothing to skip
           if (!el) throw new Error(`step ${i}: click target not found`);
           await refuseDestructive(el, i);
           await (s.dbl ? el.dblclick({ timeout: 5000 }) : el.click({ timeout: 5000 }));

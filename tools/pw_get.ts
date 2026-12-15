@@ -18,6 +18,8 @@ export interface GetOpts {
   profileEmail?: string;
   /** Chrome's own user-data folder when it is not the standard one (the pairing records it) */
   chromeDir?: string;
+  /** the Chrome profile folder ("Profile 17") whose Playwright Extension to use (default: the folder `keystand pair playwright` recorded, else Default) */
+  profileDirectory?: string;
   perms?: string[];
   /** values for {scope:name} placeholders (the site's organization, project) */
   scopes?: Record<string, string>;
@@ -65,7 +67,9 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
   const own = !o.session;
   const dir = o.mode === "fresh" && own ? await Deno.makeTempDir({ prefix: "keystand-pw-" }) : null;
   const s = o.session ??
-    (o.mode === "fresh" ? await launchFresh(dir!) : await connectExtension({ userDataDir: o.chromeDir }));
+    (o.mode === "fresh"
+      ? await launchFresh(dir!)
+      : await connectExtension({ userDataDir: o.chromeDir, profileDirectory: o.profileDirectory }));
   try {
     const fns = await loadSigninFns(new URL("extension/", ROOT));
     const emailCode = plan.steps.some((x) => x.op === "gmailCode") && o.profileEmail

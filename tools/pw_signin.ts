@@ -76,6 +76,7 @@ export async function signInSSO(
     provSame: 0,
   };
   let cur = page;
+  let nativeTried = false;
   let route: string | undefined;
   for (let n = 0; n < 12; n++) {
     await cur.waitForTimeout(n ? 1500 : 300);
@@ -108,13 +109,34 @@ export async function signInSSO(
       policy,
     };
     // deno-lint-ignore no-explicit-any
-    const r: any = await (cur as any).evaluate(`(${fns.signInPage.toString()})(${JSON.stringify(arg)})`).catch(() =>
-      null
-    );
+    // a page that is navigating (the provider redirect) rejects the script: look again a few times before giving up
+    let r: any = null;
+    for (let k = 0; k < 4 && !r; k++) {
+      if (k) await cur.waitForTimeout(1500);
+      r = await (cur as any).evaluate(`(${fns.signInPage.toString()})(${JSON.stringify(arg)})`).catch(() => null);
+    }
     if (!r) return { ok: false, reason: "page-error", steps };
     steps.push(
       `${where}${provider ? ":" + provider : ""} -> ${r.route}/${r.outcome}${r.reason ? " (" + r.reason + ")" : ""}`,
     );
+    if (r.outcome === "stopped" && r.reason === "sso-no-effect" && where === "site" && !nativeTried) {
+      // The site ignored the in-page press (it wants a real click). One real click, only when exactly ONE button on the
+      // site's own sign-in page is named for a provider we may use ("Continue with Google"); nothing else is clicked.
+      nativeTried = true;
+      // deno-lint-ignore no-explicit-any
+      const loc = (cur as any).getByRole("button", { name: new RegExp(`\\b(${providers.join("|")})\\b`, "i") });
+      if ((await loc.count().catch(() => 0)) === 1) {
+        await loc.first().click({ timeout: 5000 }).catch(() => {});
+        steps.push(`${where} -> sso/native-click`);
+        tried.sso = true;
+        await cur.waitForTimeout(2500);
+        const pop = page.context().pages().find((p) =>
+          p !== page && !p.isClosed() && fns.signInWhere(p.url(), plan.domains) === "provider"
+        );
+        if (pop) cur = pop;
+        continue;
+      }
+    }
     if (r.outcome === "stopped") return { ok: false, route: r.route, reason: r.reason ?? "stopped", steps };
     if (r.outcome === "need-code" || r.outcome === "need-link") {
       return { ok: false, route: r.route, reason: r.outcome, steps };

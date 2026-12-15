@@ -20,9 +20,9 @@ export interface Pickable {
 
 export type PwStep =
   | { op: "goto"; url: string }
-  | { op: "click"; locs: Loc[]; expect?: string; dbl?: boolean } & Pickable
+  | { op: "click"; locs: Loc[]; expect?: string; dbl?: boolean; optional?: boolean } & Pickable
   | { op: "hover"; locs: Loc[] }
-  | { op: "fill"; locs: Loc[]; value: string }
+  | { op: "fill"; locs: Loc[]; value: string; optional?: boolean }
   | { op: "press"; key: string; down: boolean }
   | { op: "scroll"; locs: Loc[]; x: number; y: number }
   | { op: "waitFor"; locs: Loc[]; visible: boolean }
@@ -109,6 +109,7 @@ export function planRecipe(r: RecipeV2): PwPlan {
           locs,
           ...(x.expect ? { expect: x.expect } : {}),
           ...(s.type === "doubleClick" ? { dbl: true } : {}),
+          ...(x.optional ? { optional: true } : {}), // a first-time setup step: skipped when its control is not there (engine 13)
           ...pk,
         });
       }
