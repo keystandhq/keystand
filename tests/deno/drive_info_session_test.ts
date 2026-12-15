@@ -7,7 +7,7 @@ import { cmdDrive } from "../../src/cli/next.ts";
 // deno-lint-ignore no-explicit-any
 type Obj = Record<string, any>;
 
-async function fakeHelper(sessions: Record<string, Obj>) {
+function fakeHelper(sessions: Record<string, Obj>) {
   const seen: { path: string; body: Obj | null }[] = [];
   const srv = Deno.serve({ hostname: "127.0.0.1", port: 0, onListen: () => {} }, async (req) => {
     const u = new URL(req.url);
@@ -47,7 +47,7 @@ function ctx() {
 }
 
 Deno.test("info --session uses the session's Chrome profile; --profile wins; an unknown session is an error", async () => {
-  const h = await fakeHelper({ s1: { session: "s1", site: "groq", profile: "work@example.com" } });
+  const h = fakeHelper({ s1: { session: "s1", site: "groq", profile: "work@example.com" } });
   const old = Deno.env.get("KEYSTAND_NEXT_PORT");
   Deno.env.set("KEYSTAND_NEXT_PORT", String(h.port));
   try {
