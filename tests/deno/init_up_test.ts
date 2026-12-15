@@ -11,7 +11,7 @@ import { allowTestRoots, deadPort, ROOT, tempHome, tsCli } from "./_helpers.ts";
 import { frozenAll } from "./_frozen.ts";
 import { FAKE_TOOLS, writeWrapper } from "./_fakes.ts";
 import { lines, unifiedDiff } from "../../src/core/difflib.ts";
-import { mergeAdditive } from "../../src/helper/projectplan.ts";
+import { envHow, mergeAdditive } from "../../src/helper/projectplan.ts";
 import { dropEnvWarning, dropOpVault } from "./_diff4kit.ts";
 
 allowTestRoots();
@@ -136,9 +136,20 @@ async function side(b: Box, sc: Sc) {
   };
 }
 
+// How to load .env (2026-12-15): real commands per project kind (envHow) instead of the Python build's
+// `dotenv run -- <cmd>`; both read as one placeholder, raw and inside JSON strings.
+const ENV_HOWS = [null, "node", "deno", "python", "ruby", "go"].map((k) => envHow(".env", k as any));
+const OLD_ENV_HOW =
+  /load \.env into the environment first \(e\.g\. `dotenv run -- [^`]*`\), unless your framework already does/g;
+function envHowWords(s: string): string {
+  let t = s.replace(OLD_ENV_HOW, "<env how>");
+  for (const h of ENV_HOWS) t = t.replaceAll(JSON.stringify(h).slice(1, -1), "<env how>").replaceAll(h, "<env how>");
+  return t;
+}
+
 // the helper's name in the human texts (D10: "keystand serve" vs the Python build's "keystand-py serve")
 const norm = (s: string) =>
-  oldWords(dropOpVault(dropEnvWarning(s))) // the .env caution line (D38), the 1Password vault proposal (D41)
+  oldWords(dropOpVault(dropEnvWarning(envHowWords(s)))) // the .env caution line (D38), the 1Password vault proposal (D41)
     // `get --dry-run` counts a new key's lifetime from today; the goldens were frozen on another day
     .replace(/"validUntilIfMintedToday": "\d{4}-\d{2}-\d{2}"/g, '"validUntilIfMintedToday": "<date>"')
     .replace(/^keystand: first time on this machine\?.*\n/m, "") // keystand init's setup hint (D36)

@@ -335,10 +335,7 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }): Promise<Res> {
     b.to = rec;
   }
   try {
-    const envDir = env.slice(0, env.lastIndexOf("/"));
-    const project = (envDir.slice(envDir.lastIndexOf("/") + 1).toLowerCase().replace(/[^a-z0-9-]/g, "-")
-      .replace(/^-+|-+$/g, "")) || "project";
-    let label = `keystand-${project}-${new Date().toISOString().slice(0, 10)}`.slice(0, 120);
+    let label = labels.defaultLabel(site, env.slice(0, env.lastIndexOf("/")));
     const pickLabel = b.label != null ? b.label : null;
     const pickId = b.key_id != null ? b.key_id : null;
     if (pickLabel !== null && !labels.shapeOk(pickLabel)) {

@@ -248,7 +248,10 @@ both("read_with: .env says env_file, Doppler gives its runner command with the s
   assertEquals([by.env.kind, by.env.app_reads, by.env.file], ["env_file", true, ".env"]);
   assertEquals(by.doppler.kind, "runner");
   assertEquals(by.doppler.command, "doppler run --project p --config dev -- npm run dev");
-  assertEquals([by.keychain.kind, by.keychain.app_reads], ["none", false]);
+  // the Keychain copy is Keystand's safety net: under backup, not read_with (an agent reads read_with for the app)
+  assertEquals(by.keychain, undefined);
+  assertEquals(r.backup.map((x: any) => x.store), ["keychain"]);
+  assert(r.backup[0].note.includes("safety net"), r.backup[0].note);
   assertEquals(r.exit, 0);
 }, { git: true });
 
@@ -362,7 +365,9 @@ Deno.test("store_not_ready: a timeout says the store didn't answer, never its si
     assertEquals([name, reason], ["wincred", "timeout"]);
     assert(fix!.startsWith("Windows Credential Manager didn't answer within 30 s"), fix!);
     assert(fix!.includes("try again") && fix!.includes("keystand doctor"), fix!);
-    const b = await fl.preflightBlock({ targets: [["wincred", {}]], recovery: "wincred" } as any, { then: "keystand get x" });
+    const b = await fl.preflightBlock({ targets: [["wincred", {}]], recovery: "wincred" } as any, {
+      then: "keystand get x",
+    });
     const text = b!.human.action;
     assertEquals([b!.fields.reason, b!.fields.safe_to_rerun], ["timeout", true]);
     for (const bad of ["unavailable", "sign in to Windows", "Keychain"]) assert(!text.includes(bad), text);

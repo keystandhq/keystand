@@ -86,13 +86,46 @@ export async function startCommand(root: string): Promise<StartCommand> {
   return out;
 }
 
-/** How the app receives the keys Keystand placed: {command, how}. */
+/** What kind of project a folder is, for the .env advice: the first marker file found, or null. */
+export type ProjectKind = "node" | "deno" | "python" | "ruby" | "go";
+export async function projectKind(root: string): Promise<ProjectKind | null> {
+  const marks: Array<[ProjectKind, string[]]> = [
+    ["node", ["package.json"]],
+    ["deno", ["deno.json", "deno.jsonc"]],
+    ["python", ["pyproject.toml", "requirements.txt", "Pipfile", "setup.py"]],
+    ["ruby", ["Gemfile"]],
+    ["go", ["go.mod"]],
+  ];
+  for (const [kind, files] of marks) {
+    for (const f of files) if (await isFile(join(root, f))) return kind;
+  }
+  return null;
+}
+
+/** How an app of this kind loads a .env it doesn't load by itself: real commands only (no `dotenv run`, which needs
+ * a CLI most machines don't have). */
+export function envHow(envFile: string, kind: ProjectKind | null): string {
+  const node =
+    `Node.js 20.6+: \`node --env-file=${envFile} <your entry file>\`, or \`import "dotenv/config"\` with the ` +
+    "dotenv package";
+  const py = "Python: `from dotenv import load_dotenv; load_dotenv()` with python-dotenv";
+  if (kind === "node") return `load ${envFile} before the app reads its environment. ${node}`;
+  if (kind === "deno") return `load ${envFile} with \`deno run --env-file=${envFile} ...\``;
+  if (kind === "python") return `load ${envFile} in code. ${py}`;
+  if (kind === "ruby") return `load ${envFile} in code with the dotenv gem (\`require "dotenv/load"\`)`;
+  if (kind === "go") return `load ${envFile} in code (for example with github.com/joho/godotenv)`;
+  return `many frameworks load ${envFile} themselves (Next.js, Vite, Nuxt, Astro, Django with django-environ); ` +
+    `otherwise load it before the app reads its environment. ${node}; ${py}`;
+}
+
+/** How the app receives the keys Keystand placed: {command, how}. `kind`: the project's kind, for the .env advice. */
 export function runCommand(
   stores: Iterable<string>,
   start: StartCommand | null | undefined,
   envFile = ".env",
   opFile: string | null = null,
   infisicalEnv: string | null = null,
+  kind: ProjectKind | null = null,
 ): { command: string; how: string } {
   const cmd = start?.cmd || "<your start command>";
   const s = new Set(stores);
@@ -111,11 +144,7 @@ export function runCommand(
   if (s.has("env")) {
     const le = start?.loads_env;
     if (le) return { command: cmd, how: `${le} loads ${envFile} for you` };
-    return {
-      command: cmd,
-      how:
-        `load ${envFile} into the environment first (e.g. \`dotenv run -- ${cmd}\`), unless your framework already does`,
-    };
+    return { command: cmd, how: envHow(envFile, kind) };
   }
   return { command: cmd, how: "the keys are in your deploy targets' secrets" };
 }

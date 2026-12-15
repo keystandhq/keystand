@@ -205,6 +205,17 @@ Deno.test("ledger: tags come from the key's own history and source, never the si
   assertEquals(ledger.humanTag("accept_terms"), "terms accepted");
   assertEquals(ledger.humanTag("sso_google"), "google sso");
   assertEquals(ledger.humanTag("some_tag"), "some tag");
+  // the text list says the sign-in once (the Windows run: "signed in, provider sign-in, google sso")
+  assertEquals(
+    ledger.historyText(ledger.tagsOf(e2)),
+    "signed in with Google; terms accepted; approved by your settings",
+  );
+  assertEquals(ledger.historyText(["email_code", "sign_in"]), "signed in with an email code");
+  assertEquals(ledger.historyText(["autonomous", "pinned"]), "api-created; pinned");
+  assertEquals(
+    ledger.historyText(["broad_consent", "sso", "sign_in"]),
+    "signed in with a provider; broad consent accepted",
+  );
 
   const all = [e1, e2, e3, e4];
   const ids = (tag: string) => ledger.filterEntries(all, { tag }).map((e) => e.id);

@@ -237,7 +237,7 @@ export function list(ui: Ui, entries: Obj[], filtered: boolean, vault: VaultView
       const made = e.createdAt ? `; made ${String(e.createdAt).slice(0, 10)}` : ""; // the full time: --json
       sub((where ? `saved in ${where}` : "not saved anywhere") + made, ["dim"]);
       if (perms.known(e)) sub(`perms: ${perms.describe(e)}`, ["dim"]);
-      const tags = ledger.tagsOf(e).map(ledger.humanTag).join(", ");
+      const tags = ledger.historyText(ledger.tagsOf(e));
       if (tags) sub(tags, ["dim"]);
       const origin = ledger.originOf(e, vault?.titles ?? {});
       if (origin) sub(origin, ["dim"]);
@@ -326,7 +326,9 @@ export function getOut(ui: Ui, res: Obj, byHandDrawn = true): string[] {
       L.push("", "  Saved to");
       for (const d of res.delivered) {
         L.push(
-          ...wrap(ui, `${d.to || d.store}${d.result ? ` (${d.result})` : ""}`, { first: `    ${mark(ui, "ok")} ` }),
+          ...wrap(ui, `${d.to || d.store}${d.path ? ` at ${d.path}` : ""}${d.result ? ` (${d.result})` : ""}`, {
+            first: `    ${mark(ui, "ok")} `,
+          }),
         );
       }
     }

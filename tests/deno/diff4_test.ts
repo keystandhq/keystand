@@ -104,17 +104,13 @@ Deno.test("diff4: get <site> --json with no helper: needs_human", async () => {
     { args: ["get", "groq", "--json", "--label", "a", "--id", "abcd"] },
   ];
   const r = await both(steps);
-  // D34: keystand's failed get (step 0: no helper) also names the by-hand routes (byHand + one note); everything
-  // else is identical. Bad arguments (steps 1, 2) are not a failure to get the key: no by-hand routes.
-  for (const run of r.ts.runs.slice(1)) assert(!run.stdout.includes("byHand"), run.stdout);
+  // D34 (narrowed 2026-12-15): adding the key by hand is offered only when Keystand can't make it (a broken or blocked
+  // recipe, no recipe). Keystand not running is fixed by starting it, so no by-hand routes: the rest is identical,
+  // but for the later hint to `keystand plan <site>` (in no frozen golden).
+  for (const run of r.ts.runs) assert(!run.stdout.includes("byHand"), run.stdout);
   for (const run of r.ts.runs.slice(0, 1)) {
     const j = JSON.parse(run.stdout);
-    assert(/^(keystand|keyrack) add groq$/.test(j.byHand?.terminal), run.stdout);
-    // the by-hand note, then the hint to `keystand plan <site>` (a later addition, in no frozen golden)
-    assert(/add groq --browser/.test(j.notes.at(-2)), run.stdout);
-    assert(/^Next time, `keystand plan groq`/.test(j.notes.at(-1)), run.stdout);
-    delete j.byHand;
-    j.notes = j.notes.slice(0, -2);
+    if (j.notes.length && /^Next time, `keystand plan groq`/.test(j.notes.at(-1))) j.notes = j.notes.slice(0, -1);
     run.stdout = JSON.stringify(j);
   }
   compare(steps, r);

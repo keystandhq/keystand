@@ -193,7 +193,12 @@ fakeTest("get: a sign-in page marks the profile signed out; nothing is recorded 
     // a person's step (exit 2) with the sentence filled in, never an error with human null (the Windows run, run1)
     assertEquals(code, 200, JSON.stringify(body));
     const r = body.result;
-    assertEquals([r.status, r.exit, r.action, r.human.then], ["needs_human", 2, "needs-login", "keystand get mockdash"]);
+    assertEquals([r.status, r.exit, r.action, r.human.then], [
+      "needs_human",
+      2,
+      "needs-login",
+      "keystand get mockdash",
+    ]);
     assert(r.human.action.startsWith("Sign in to mockdash in Chrome"), r.human.action);
     assert(r.human.action.includes("(Keystand stopped: Sign in first)"), r.human.action);
     const s = await t.sitesJson();

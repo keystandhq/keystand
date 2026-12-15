@@ -338,6 +338,11 @@ export function normText(s: string, w: World): string {
     .replace(/\[(?:expires in \d+d|EXPIRED)\]/g, "[<expiry>]")
     .replace(/\bexpires in \d+d \(/g, "expires in <n>d (") // the expiring list's countdown (the date stays)
     .replaceAll(w.base, "<base>")
+    // the list's perms bracket says what it is since 2026-12-15 ("[perms: ...]", "not recorded" for "perms ?")
+    .replace(
+      /(-> \S+ {2})\[(?!perms: )([^\]]*)\]/g,
+      (_m, a, p) => `${a}[perms: ${p === "perms ?" ? "not recorded" : p}]`,
+    )
     // clearer vault and cloud wording (2026-12-15), put back to the frozen words
     .replaceAll("unlocked; your personal vault, folder", "unlocked; folder")
     .replaceAll("no machine-identity token", "no token")
@@ -482,6 +487,16 @@ export async function tsOnly(
   return { w, ts: await side(w, steps, files, o.tsHelper, o.seed) };
 }
 
+/** --json output carries `hint: null` for agents since 2026-12-15 (src/core/result.ts forAgent, list --json): the
+ * frozen answers' masked hints are put to null too. The text output and the ledger still compare them. */
+export function noHints(x: any): any {
+  if (Array.isArray(x)) return x.map(noHints);
+  if (x && typeof x === "object") {
+    return Object.fromEntries(Object.entries(x).map(([k, v]) => [k, k === "hint" ? null : noHints(v)]));
+  }
+  return x;
+}
+
 export function view(r: Run, kind: "json" | "text", w: World, ids: Map<string, string>): Obj {
   if (kind === "json") {
     let j: any;
@@ -490,7 +505,7 @@ export function view(r: Run, kind: "json" | "text", w: World, ids: Map<string, s
     } catch {
       return { code: r.code, stdout: normText(r.stdout, w), stderr: normText(r.stderr, w) };
     }
-    return { code: r.code, json: norm(j, w, ids) };
+    return { code: r.code, json: norm(noHints(j), w, ids) };
   }
   return { code: r.code, stdout: norm(r.stdout, w, ids), stderr: norm(r.stderr, w, ids) };
 }

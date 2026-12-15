@@ -5,7 +5,7 @@
 // `gcloud secrets versions access`): only run commands that hand the key to the app, and identifiers.
 // deno-lint-ignore-file no-explicit-any
 import { basename, join } from "../core/path.ts";
-import { runCommand, type StartCommand, startCommand } from "./projectplan.ts";
+import { type ProjectKind, projectKind, runCommand, type StartCommand, startCommand } from "./projectplan.ts";
 import { isFile, readSmall } from "./projectscan.ts";
 import type { Pointer, Store } from "./stores/base.ts";
 
@@ -64,12 +64,14 @@ export async function readWith(
   registry: Record<string, typeof Store>,
 ): Promise<ReadWith[]> {
   let start: StartCommand | null = null;
+  let kind: ProjectKind | null = null;
   if (root) {
     try {
       start = await startCommand(root);
     } catch {
       start = null;
     }
+    kind = await projectKind(root).catch(() => null);
   }
   const cmd = start?.cmd || "<your start command>";
   const out: ReadWith[] = [];
@@ -84,7 +86,7 @@ export async function readWith(
     const title = cls?.title ?? store;
     if (store === "env") {
       const file = envFile ? basename(envFile) : typeof sc.file === "string" ? sc.file : ".env";
-      const r = runCommand(["env"], start, file);
+      const r = runCommand(["env"], start, file, null, null, kind);
       out.push({ store, kind: "env_file", app_reads: true, file, command: r.command, how: r.how });
     } else if (store === "doppler") {
       const r = runCommand(["doppler"], start);
@@ -163,7 +165,8 @@ export async function readWith(
         store,
         kind: "none",
         app_reads: false,
-        note: `${CANNOT}: the ${title} copy is Keystand's own safety net, not something your app loads.`,
+        note: `${CANNOT}: the ${title} copy is Keystand's own safety net (for when another copy is lost), not ` +
+          "something your app loads.",
       });
     } else {
       out.push({
@@ -177,6 +180,19 @@ export async function readWith(
     }
   }
   return out;
+}
+
+/** The recovery store's row (Keychain / Credential Manager / Secret Service) is Keystand's own safety net, never what an
+ * app loads, so get and up put it under `backup` ({store, note}), not `read_with`: an agent reading read_with sees
+ * only places an app could read. When it is the only place delivered, read_with keeps it (the honest "none" row, so
+ * "no row has app_reads: true" still holds). */
+export function splitBackup(
+  rows: ReadWith[],
+): { read_with: ReadWith[]; backup: Array<{ store: string; note: string }> } {
+  const app = rows.filter((r) => !RECOVERY.has(r.store));
+  if (!app.length) return { read_with: rows, backup: [] };
+  const backup = rows.filter((r) => RECOVERY.has(r.store)).map((r) => ({ store: r.store, note: r.note ?? "" }));
+  return { read_with: app, backup };
 }
 
 /** Whether any delivered place reaches the app (the SKILL rule: none does -> stop and tell the user). */

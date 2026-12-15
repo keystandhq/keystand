@@ -42,7 +42,7 @@ import {
 } from "./stores/base.ts";
 import { STORES } from "./stores/registry.ts";
 import { tryFingerprint } from "./fingerprint.ts";
-import { readWith } from "./readwith.ts";
+import { readWith, splitBackup } from "./readwith.ts";
 
 /** The recovery store in the user's words: macOS Keychain, the Windows Credential Manager, the Linux Secret Service. */
 const recoveryWord = (name?: string | null) =>
@@ -535,7 +535,8 @@ export class Flow {
             for (const q of x_.pointers ?? []) if (q.store === held.store && q.loc === held.loc) delete q.temp;
           });
         }
-        delivered.push({ store: name, to: this.describe(held), already: true });
+        // write: "already" (this store held the key: nothing rewritten) | "written"; `already` kept for older readers
+        delivered.push({ store: name, to: this.describe(held), write: "already", already: true });
         continue;
       }
       let p: Pointer;
@@ -578,7 +579,7 @@ export class Flow {
         x_.pointers = [...(x_.pointers ?? []).filter((q: Pointer) => !(q.store === p.store && q.loc === p.loc)), p];
         x_.pending = (x_.pending ?? []).filter((q: any) => !(q?.op === "store" && q?.store === name));
       });
-      delivered.push({ store: name, to: this.describe(p) });
+      delivered.push({ store: name, to: this.describe(p), write: "written" });
     }
     const isNew = delivered.some((d) => !d.already);
     if (planned !== null && (factsMode === "always" || isNew)) {
@@ -624,7 +625,7 @@ export class Flow {
       r = result("partial", { action, site, entry: e, variable: varName, delivered, pending, human: h, notes });
     } else r = result("ok", { action, site, entry: e, variable: varName, delivered, notes });
     // how the app reads what was delivered (src/helper/readwith.ts); exit codes don't change
-    r.read_with = await readWith(
+    const rows = await readWith(
       delivered,
       e.pointers ?? [],
       varName,
@@ -632,6 +633,9 @@ export class Flow {
       proj?.envFile ?? null,
       this.registry,
     );
+    const { read_with, backup } = splitBackup(rows); // the recovery store's copy isn't a place the app reads
+    r.read_with = read_with;
+    if (backup.length) r.backup = backup;
     return r;
   }
 
@@ -1484,7 +1488,10 @@ export class Flow {
       });
     }
     const res = await this.outcome("minted", site, e2, varName, delivered, pending, notes, proj);
-    if ((o.source ?? "extension") === "import") delete res.read_with; // get / up / rotate only
+    if ((o.source ?? "extension") === "import") { // get / up / rotate only
+      delete res.read_with;
+      delete res.backup;
+    }
     return res;
   }
 

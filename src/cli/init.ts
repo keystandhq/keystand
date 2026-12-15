@@ -10,7 +10,7 @@ import { env, projectFile, userHome } from "../core/compat.ts";
 import { dumps } from "../core/pyjson.ts";
 import { checkProject, Config, ConfigError, loadProject, normalize, plan as deliveryPlan } from "../core/config.ts";
 import { InvalidIdent, valid } from "../core/idents.ts";
-import { human, result } from "../core/result.ts";
+import { forAgent, human, result } from "../core/result.ts";
 import { listRecipes, resolveRecipe } from "../core/resolve.ts";
 import { type Flow, Project, projectRoot, storeEnv } from "../helper/flow.ts";
 import { closeFlow, flowFor } from "../helper/phase4.ts";
@@ -243,7 +243,14 @@ async function projectRun(root: string, proj: Obj, cfg: Config, names: string[])
   if (tpl && !(await envHasOp(join(root, tpl)))) tpl = null;
   const infEnv = ((proj.store_options ?? {}).infisical ?? {}).environment || cfg.storeOpts("infisical").environment ||
     null;
-  return pp.runCommand(names, await pp.startCommand(root), proj.env_file || ".env", tpl, infEnv);
+  return pp.runCommand(
+    names,
+    await pp.startCommand(root),
+    proj.env_file || ".env",
+    tpl,
+    infEnv,
+    await pp.projectKind(root),
+  );
 }
 
 const pp_isFile = isFile;
@@ -762,7 +769,7 @@ export async function cmdUp(c: Ctx, f: Flags): Promise<number> {
     const st = new Set(out.map((r) => r.status));
     const code = st.has("error") ? 1 : st.has("needs_human") ? 2 : st.has("partial") ? 3 : 0;
     if (asJson) {
-      c.out(dumps(out, { indent: 2 }));
+      c.out(dumps(out.map(forAgent), { indent: 2 }));
       c.err(`keystand: run your app: ${run.command}`);
       return code;
     }
