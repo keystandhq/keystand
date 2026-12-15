@@ -386,12 +386,26 @@ export async function runPlan(page: PwPage, plan: PwPlan, o: RunOpts = {}): Prom
       case "readKey": {
         if (!minted || !before) throw new Error(`step ${i}: readKey before the create click`);
         if (s.reveal) {
-          const rv = s.reveal.selector
-            ? page.locator(s.reveal.selector)
-            : page.getByText(s.reveal.text ?? "", { exact: false });
-          const el = rv.first();
+          // an icon button is named only by its aria-label or title: look for the words there too
+          const q = (s.reveal.text ?? "").replace(/["\\]/g, "");
+          const opts: PwLocator[] = s.reveal.selector ? [page.locator(s.reveal.selector).first()] : [
+            page.getByText(q, { exact: false }).first(),
+            page.locator(`[aria-label*="${q}" i], [title*="${q}" i]`).first(),
+          ];
+          let el = opts[0];
           // the dialog that holds it appears a moment after the create click: wait for it, don't test once
-          for (let w = 0; w < 24 && !(await el.isVisible().catch(() => false)); w++) await page.waitForTimeout(250);
+          for (let w = 0; w < 24; w++) {
+            let seen = false;
+            for (const o of opts) {
+              if (await o.isVisible().catch(() => false)) {
+                el = o;
+                seen = true;
+                break;
+              }
+            }
+            if (seen) break;
+            await page.waitForTimeout(250);
+          }
           if (await el.isVisible().catch(() => false)) {
             await refuseDestructive(el, i);
             await el.click({ timeout: 5000 });

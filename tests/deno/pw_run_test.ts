@@ -293,7 +293,7 @@ Deno.test({
     const plan = planRecipe(recipe);
     const html = `<!doctype html><title>Keys</title><body><button>Create API Key</button>
 <div id=dlg role=dialog style="display:none"><input placeholder="e.g. CI deploys"><button id=mk>Create Key</button></div>
-<div id=done style="display:none"><p>Copy it now, it is shown once.</p><button id=cp>Copy to clipboard</button><button>Key Saved</button></div>
+<div id=done style="display:none"><p>Copy it now, it is shown once.</p><button id=cp aria-label="Copy to clipboard">&#x2398;</button><button>Key Saved</button></div>
 <script>
 const KEY='sk_live_'+'Zq9XvB3nT7mLpR2sKd8Wc4Yh';
 document.querySelector('button').onclick=()=>{dlg.style.display='block'};
