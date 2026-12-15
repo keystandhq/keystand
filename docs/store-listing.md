@@ -85,7 +85,7 @@ then the **Allow automation** button under it:
 
 > Automation includes signing in, signing up, and reading email codes to sign up.
 > It reads only the pages a key you asked for needs, never a password. Keys go safely into your chosen vault.
-> Nothing is sent back except the CLI's anonymous usage counts.
+> Your keys never come to us. Only anonymous usage counts from the command-line tool, which you can turn off.
 > While a key run is going, Chrome shows "Keystand started debugging this browser". Keystand uses it to answer pop-up dialogs so a run never hangs.
 > Everything can be switched off from the CLI.
 > By allowing automation you agree to the Terms of Service and the Privacy Policy (links to keystand.dev/terms/ and keystand.dev/privacy/; the bundled `terms.html` and `privacy.html` stay in the package as offline copies)

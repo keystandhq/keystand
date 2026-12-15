@@ -204,7 +204,7 @@ test("welcome.js and background.js agree on the consent version; the setup page 
   const html = fs.readFileSync(path.join(EXT, "welcome.html"), "utf8");
   for (const s of ["Install and start Keystand", "install.sh", "Do it yourself", "Give instructions to your agent", "Allow automation", "Allow automation",
     "Automation includes signing in, signing up, and reading email codes to sign up.", "never a password",
-    "Keys go safely into your chosen vault.", "Nothing is sent back except the CLI's anonymous usage counts.",
+    "Keys go safely into your chosen vault.", "Your keys never come to us. Only anonymous usage counts from the command-line tool, which you can turn off.",
     "Everything can be switched off from the CLI.", 'href="https://keystand.dev/terms/"', 'href="https://keystand.dev/privacy/"', "Pair this browser",
     "Action needed", "keystand pair"]) assert.ok(html.includes(s), s);
   // the affirmative action is a real button, before the pairing step
