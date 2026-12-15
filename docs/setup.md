@@ -3,18 +3,21 @@
 Status: built (`src/cli/setup.ts`, tests `tests/deno/setup_test.ts`).
 
 Once per machine: `keystand setup`. Then, per project: `keystand init` ([onboarding-init.md](onboarding-init.md)), and
-`keystand plan <sites>` before a batch of keys. Five short steps; Enter skips any of them.
+`keystand plan <sites>` before a batch of keys. Six short steps; Enter skips any of them.
 
 1. **Chrome extension and helper.** Is the helper running (if not: `keystand start`, or `deno task
    serve` from a checkout; the CLI can't start it, its binary may not run other programs)? Is an extension paired? If
    not, it asks for the 6-digit code the Keystand popup shows and pairs it (`POST /pair/confirm`, like `keystand pair
    <code>`). It lists the paired Chrome profiles and which are connected.
-2. **Approvals.** The current values (`mint_approval`, `revoke_approval`, `sign_in`, `sign_up`, `accept_terms`) and the
+2. **Allow automation.** The same agreement the extension asks for on its setup page, given here by typing `yes` after
+   the text is shown (`keystand consent` does the same alone; `keystand consent withdraw` takes it back). The Playwright
+   way has no setup page and will not pair or run until it is given. One line goes in `~/.keystand/consents.json`.
+3. **Approvals.** The current values (`mint_approval`, `revoke_approval`, `sign_in`, `sign_up`, `accept_terms`) and the
    choice: keep the safe defaults, or `t` for `trusted-defaults`, which runs `keystand settings set --all
    trusted-defaults` with its own description and its own "Type yes" ([settings.md](settings.md)).
-3. **Anonymous telemetry.** On by default, stated plainly; `off` turns it off (`settings set anonymous_telemetry off`;
+4. **Anonymous telemetry.** On by default, stated plainly; `off` turns it off (`settings set anonymous_telemetry off`;
    [telemetry.md](telemetry.md)).
-4. **Your coding agent.** Claude Code is detected when `~/.claude/` exists or `claude` is on `PATH`. It asks before
+5. **Your coding agent.** Claude Code is detected when `~/.claude/` exists or `claude` is on `PATH`. It asks before
    every shell command, so setup offers to allow Keystand's commands, and only those:
    - `u`: `~/.claude/settings.json` (every project), `p`: `<git top>/.claude/settings.json` (this repo only), Enter:
      skip. Then "Type yes to add ..." at a real terminal.
@@ -27,7 +30,7 @@ Once per machine: `keystand setup`. Then, per project: `keystand init` ([onboard
      <https://cursor.com/docs/agent/tools/terminal>), Codex CLI (a `prefix_rule` in `~/.codex/rules/`,
      <https://developers.openai.com/codex/rules>), Gemini CLI (a policy rule with `commandPrefix "keystand"`,
      <https://geminicli.com/docs/reference/policy-engine>).
-5. **Next:** `keystand init` in each project, then `keystand plan <site>...`.
+6. **Next:** `keystand init` in each project, then `keystand plan <site>...`.
 
 ## Why allowing `keystand` in Claude Code is safe
 
@@ -63,7 +66,7 @@ left for the human (helper down, nothing paired, Claude Code without the rule), 
 - Through `settings`: `~/.keystand/config.json`, only after settings' own yes (or a tightening such as telemetry off).
 
 `keystand doctor` shows a Claude Code line when `~/.claude` exists: `ok` when the user, project or project-local
-settings allow keystand, else `warn` with `keystand setup (step 4)`.
+settings allow keystand, else `warn` with `keystand setup (step 5)`.
 
 ## Installing with Homebrew
 

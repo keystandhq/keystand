@@ -11,6 +11,8 @@ import type { Ctx } from "./next.ts";
 import { readHidden } from "./port.ts";
 import { realVault } from "../helper/pwvault.ts";
 import { resolveBin } from "../helper/stores/runner.ts";
+import { terminalConsent } from "../helper/consent.ts";
+import { CONSENT_FIRST } from "./consent.ts";
 
 export const BROWSER_FILE = "browser.json";
 export type Backend = "keystand" | "playwright" | "both";
@@ -151,6 +153,11 @@ export async function cmdPairPlaywright(c: Ctx, flags: Flags, io: PwIO = realPwI
     return 2;
   }
   const say = (o: Record<string, unknown>, text: string) => (asJson ? c.out(JSON.stringify(o, null, 2)) : c.out(text));
+  // The Playwright way has no setup page to click on: the consent to automation is given in a terminal first
+  if (!(await terminalConsent(c.home))) {
+    say({ paired: false, consent: false, human: CONSENT_FIRST }, `keystand: ${CONSENT_FIRST}, then pair again`);
+    return 2;
+  }
   const useStdin = !!flags["--stdin"];
   // People only, like `keystand add`: an agent has no terminal and no token to give
   if (!io.term.stdinTty() && !useStdin) {

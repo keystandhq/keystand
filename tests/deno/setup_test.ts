@@ -365,7 +365,7 @@ Deno.test("doctor: a Claude Code line only with ~/.claude: warn without our rule
   assertEquals(await line(), {
     level: "warn",
     text: "Claude Code asks before every keystand command",
-    next: "keystand setup (step 4)",
+    next: "keystand setup (step 5)",
   });
   await Deno.mkdir(`${proj}/.claude`);
   await Deno.writeTextFile(`${proj}/.claude/settings.local.json`, JSON.stringify({ permissions: { allow: [RULE] } }));

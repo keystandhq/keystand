@@ -1,5 +1,5 @@
 // `keystand setup [--json]`: the one-time first run on a machine (docs/setup.md). Then `keystand init` per project.
-// Five short steps, each skippable: 1. helper + extension (running? paired? which Chrome profiles), 2. approvals
+// Six short steps, each skippable: 1. helper + extension (running? paired? which Chrome profiles), 2. approvals
 // (keep the safe defaults or the trusted-defaults preset, through `settings set --all` and its own TTY yes),
 // 3. anonymous telemetry (on by default, `off` turns it off), 4. coding-agent permissions (Claude Code: add exactly
 // Bash(keystand:*) to permissions.allow, user or project scope, only after a human types yes at a real terminal;
@@ -19,6 +19,8 @@ import { resolveBin } from "../helper/stores/runner.ts";
 import { VERSION } from "../generated/build_info.ts";
 import { call as helperCall, type Ctx, HelperDown } from "./next.ts";
 import { cmdSettings, type Term } from "./settings.ts";
+import { terminalConsent } from "../helper/consent.ts";
+import { askConsent } from "./consent.ts";
 import { projectPolicy } from "./telemetry.ts";
 import { type AutostartApi, realAutostart } from "./autostart.ts";
 
@@ -231,6 +233,7 @@ export const OTHER_AGENTS: [string, string][] = [
 const PRESET = "trusted-defaults";
 
 interface State {
+  consent: Awaited<ReturnType<typeof terminalConsent>>;
   helper: "running" | "not running";
   paired: Obj[];
   pending: Obj[];
@@ -271,6 +274,7 @@ async function gather(c: Ctx, io: SetupIO): Promise<State> {
   const rules = [RULE];
   const files = detected ? await claudeFiles(io.home, io.cwd) : [];
   return {
+    consent: await terminalConsent(c.home),
     helper,
     paired,
     pending,
@@ -315,12 +319,14 @@ export async function cmdSetup(c: Ctx, rest: string[], flags: Flags, io: SetupIO
   const asJson = !!flags["--json"];
   const tty = !asJson && io.term.stdinTty() && io.term.stdoutTty();
   const st = await gather(c, io);
-  const left = st.helper !== "running" || !st.paired.length || (st.claude.detected && !st.claude.allowed);
+  const left = st.helper !== "running" || !st.paired.length || !st.consent ||
+    (st.claude.detected && !st.claude.allowed);
   if (asJson) {
     c.out(JSON.stringify(
       {
         schema: SETUP_SCHEMA,
         ran: (await setupRecord(c.home))?.at ?? null,
+        consent: st.consent ? { version: st.consent.version, agreedAt: st.consent.agreedAt } : null,
         helper: st.helper,
         paired: st.paired.map((p) => p.profile),
         profiles: st.profiles,
@@ -400,8 +406,17 @@ export async function cmdSetup(c: Ctx, rest: string[], flags: Flags, io: SetupIO
     }
   }
 
-  // 2. approvals
-  H(2, "What agents may do without asking");
+  // 2. consent: the same agreement the extension's setup page asks for; the Playwright way has no page, so it is given here
+  H(2, "Allow automation");
+  s = { ...s, consent: await terminalConsent(c.home) };
+  if (s.consent) c.out(`   Allowed on ${s.consent.agreedAt.slice(0, 10)}. Take it back: keystand consent withdraw`);
+  else if (tty) {
+    c.out("   The Keystand extension asks on its own setup page. The Playwright way has no page, so you give it here.");
+    await askConsent(c, io.term, () => io.now().getTime(), "   ");
+  } else c.out("   Not given yet. At a terminal: keystand consent");
+
+  // 3. approvals
+  H(3, "What agents may do without asking");
   c.out(`   now: ${approvalsLine(s.settings)}`);
   if (s.preset) c.out(`   ${PRESET} is already on. Change one: keystand settings set <name> <value>`);
   else {
@@ -414,8 +429,8 @@ export async function cmdSetup(c: Ctx, rest: string[], flags: Flags, io: SetupIO
     } else if (!tty) c.out(`   You can switch later: keystand settings set --all ${PRESET}`);
   }
 
-  // 3. telemetry
-  H(3, "Anonymous telemetry");
+  // 4. telemetry
+  H(4, "Anonymous telemetry");
   if (s.telemetry.on) {
     c.out(
       "   On: once a day, the command, site and outcome (no keys, accounts, IP or ID). See it: keystand telemetry show",
@@ -425,8 +440,8 @@ export async function cmdSetup(c: Ctx, rest: string[], flags: Flags, io: SetupIO
     } else if (!tty) c.out("   Off: keystand settings set anonymous_telemetry off");
   } else c.out(`   Off (${s.telemetry.why}).`);
 
-  // 4. coding agents
-  H(4, "Your coding agent");
+  // 5. coding agents
+  H(5, "Your coding agent");
   const cl = s.claude;
   if (!cl.detected) c.out("   Claude Code: not found here.");
   else if (cl.allowed) {
@@ -480,7 +495,7 @@ export async function cmdSetup(c: Ctx, rest: string[], flags: Flags, io: SetupIO
   for (const [n, t] of OTHER_AGENTS) c.out(`     ${n}: ${t}`);
 
   // 5. next
-  H(5, "Next");
+  H(6, "Next");
   c.out("   In each project: keystand init");
   c.out("   Then, before getting keys: keystand plan <site> [<site>...]");
   if (tty) {

@@ -26,7 +26,7 @@ export interface Term {
   stdoutTty: () => boolean;
   ask: (q: string) => string | null;
 }
-const realTerm: Term = {
+export const realTerm: Term = {
   stdinTty: () => Deno.stdin.isTerminal(),
   stdoutTty: () => Deno.stdout.isTerminal(),
   ask: (q) => prompt(q),

@@ -82,3 +82,39 @@ export function autonomyOf(p: P.Policy): "full" | "ask" | "custom" {
   if (full) return "full";
   return p.mint_approval === "trusted" ? "custom" : "ask";
 }
+
+/** The consent a person gives in a terminal (`keystand consent`, `keystand setup`): one row, profile "terminal", for the
+ * version of the text printed there. It is the consent the Playwright way of driving Chrome needs (that way has no
+ * setup page to click on). The extension's own page keeps its own rows. */
+export const TERMINAL_PROFILE = "terminal";
+export const TERMINAL_VERSION = "terminal-1";
+
+export async function terminalConsent(home: string): Promise<ConsentRow | null> {
+  const rows = (await readConsents(home)).filter((r) =>
+    r.profile === TERMINAL_PROFILE && r.version === TERMINAL_VERSION
+  );
+  return rows[rows.length - 1] ?? null;
+}
+
+export async function recordTerminalConsent(home: string, termsVersion: string, now = Date.now()): Promise<ConsentRow> {
+  const row = consentRow(TERMINAL_PROFILE, {
+    version: TERMINAL_VERSION,
+    at: new Date(now).toISOString(),
+    termsVersion,
+  }, now);
+  if (typeof row === "string") throw new Error(`terminal consent: ${row}`);
+  await recordConsent(home, row);
+  return row;
+}
+
+/** Take the terminal consent back. true when there was one. */
+export async function withdrawTerminalConsent(home: string): Promise<boolean> {
+  const all = await readConsents(home);
+  const keep = all.filter((r) => !(r.profile === TERMINAL_PROFILE && r.version === TERMINAL_VERSION));
+  if (keep.length === all.length) return false;
+  await fs.writeAtomic0600(
+    join(home, CONSENTS_FILE),
+    JSON.stringify({ schema: CONSENTS_SCHEMA, consents: keep }, null, 2) + "\n",
+  );
+  return true;
+}

@@ -48,6 +48,8 @@ import * as screens from "./screens.ts";
 import { detect } from "./ui.ts";
 import { cmdAdd } from "./add.ts";
 import { cmdSetup } from "./setup.ts";
+import { cmdConsent } from "./consent.ts";
+import { realTerm } from "./settings.ts";
 import { cmdTour } from "./tour.ts";
 import * as port from "./port.ts";
 import { cmdAutostart, cmdStart, cmdStop } from "./autostart.ts";
@@ -552,6 +554,7 @@ usage:
   keystand list [--check] [--json] [--perm p] [--scope k=v] [--label glob] [--tag t] [--local]   (+ keys known only from vault facts)
   keystand adopt --from <store> [--json]   track the keys a vault holds, from their key facts (no row identity)
   keystand facts export <file> | facts import <file> [--json]   key facts + history between machines (no values)
+  keystand consent [withdraw] [--json]  allow Keystand to automate Chrome (a human at a terminal; Playwright needs it)
   keystand setup [--json]             once per machine: helper + extension, approvals, telemetry, let your coding agent run keystand (a human at a terminal)
   keystand tour [deepgram|weather] [--city NAME] [--profile EMAIL] [--json] [--reset]   first run: get a first key and use it once (Deepgram says a line, WeatherAPI gives the weather); an agent gets the steps
   keystand init [path] [--yes] [--json] [--store S] [--wiring runner|env] [--apply-wiring] [--op-vault V]   (a repo or app folder)
@@ -754,6 +757,8 @@ async function dispatch(argv: string[]): Promise<number> {
         return await p4.cmdFacts(c, rest1, a.flags);
       case "setup":
         return await cmdSetup(c, rest1, a.flags);
+      case "consent":
+        return await cmdConsent(c, rest1, a.flags, realTerm);
       case "tour":
         return await cmdTour(c, rest1, a.flags);
       case "init":
