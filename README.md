@@ -1,75 +1,141 @@
-# Keystand
+<p align="center">
+  <a href="https://keystand.dev"><img src="site/static/og-image.png" width="720" alt="Keystand: stop copy-pasting API keys. Let your agents fetch them."></a>
+</p>
 
-**Get your keys in one tap.**
+<p align="center">
+  <a href="https://keystand.dev"><img src="https://img.shields.io/badge/keystand.dev-2f5bea?style=flat-square" alt="keystand.dev"></a>
+  <a href="https://keystand.dev/get/"><img src="https://img.shields.io/badge/APIs-75-2f5bea?style=flat-square" alt="75 APIs"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/licence-Apache--2.0-1f2328?style=flat-square" alt="Apache-2.0"></a>
+  <a href="AUDIT.md"><img src="https://img.shields.io/badge/audit-deno%20task%20audit-1f2328?style=flat-square" alt="Audit it yourself"></a>
+</p>
 
-AI agents get stuck on API keys. Keystand gets a key from your already-logged-in browser in one command, puts it
-where your app reads it, and the agent never sees the value.
+<p align="center">
+  <b>Get your keys in one tap.</b><br>
+  Keystand gets an API key from your already-logged-in browser, puts it where your app reads it,<br>
+  and the agent never sees the value.
+</p>
 
-- **Try anything.** An agent can try many APIs without you doing the sign-up chores for each one.
-- **Track and clean up.** Keystand remembers every key it made (which site, which account, which row on the site's
-  key page). It reuses keys that still work, rotates them, and deletes them on the site itself when you are done.
-- **A page per site.** [keystand.dev](https://keystand.dev) lists the sites Keystand supports.
+```console
+$ keystand get anthropic --to 1password
+  ok  ANTHROPIC_API_KEY saved to 1Password (vault Dev)
+```
 
-Your job: stay logged in to the sites you use, and decide in `keystand settings` what agents may do without asking.
+## What it does
+
+<table>
+<tr>
+<td width="33%" valign="top">
+<a href="https://keystand.dev/video/overnight-agent.mp4"><img src="site/static/video/overnight-agent.jpg" alt="Watch: an agent asked to test 10 APIs overnight"></a>
+<p><b>🔑 Fetch</b><br>
+Don't let API keys be your bottleneck. Keystand signs in, creates the key and stores it in your vault, so your
+agents can try hundreds of APIs, even when you're away.</p>
+<p><a href="https://keystand.dev/video/overnight-agent.mp4">▶ 0:32 · an agent tests 10 APIs overnight</a></p>
+</td>
+<td width="33%" valign="top">
+<a href="https://keystand.dev/video/every-key-accounted.mp4"><img src="site/static/video/every-key-accounted.jpg" alt="Watch: 63 keys expired, all rotated"></a>
+<p><b>🔁 Manage</b><br>
+One list of every key: where it came from, where it lives, when it expires. Rotate or revoke in one command,
+on the site itself.</p>
+<p><a href="https://keystand.dev/video/every-key-accounted.mp4">▶ 0:45 · 63 expired keys, the right one each time</a></p>
+</td>
+<td width="33%" valign="top">
+<a href="https://keystand.dev/video/never-see-a-key.mp4"><img src="site/static/video/never-see-a-key.jpg" alt="Watch: the agent runs the Keystand security check"></a>
+<p><b>🔍 Trust</b><br>
+Open source, and recipes are plain data you can read. Ask your agent to check it: <code>deno task audit</code>
+prints the evidence.</p>
+<p><a href="https://keystand.dev/video/never-see-a-key.mp4">▶ 0:24 · "is this malware?" 32 checks pass</a></p>
+</td>
+</tr>
+</table>
+
+## 75 APIs, one command each
+
+<a href="https://keystand.dev/get/"><img src="docs/img/readme-apis.png" alt="Airtable, Anthropic, Deepgram, GitHub, OpenAI, Stripe, Vercel and 68 more" width="100%"></a>
+
+<p align="center"><sub>Hunting a free tier? <a href="https://keystand.dev/free-ai-api-keys/">Free API keys, compared</a>.</sub></p>
 
 ## Quick start
 
-1. **Install the command.** Releases are not published yet. From a checkout of this repo, with
-   [Deno](https://deno.com) 2: `deno task compile` puts `keystand` and `keystand-helper` in `dist/`.
-   ([docs/release.md](docs/release.md) covers the installer, npm and Homebrew for later.) On Windows 10/11 x64 the
-   release installer will be `irm https://keystand.dev/install.ps1 | iex` in PowerShell; it has not been run on Windows
-   yet: see [docs/windows.md](docs/windows.md).
-2. **Add the Chrome extension and pair it.** In Chrome, open `chrome://extensions`, turn on Developer mode, choose
-   **Load unpacked** and pick the `extension/` folder. Then run `keystand setup` once: it starts the helper, pairs
-   the extension and asks what agents may do ([docs/setup.md](docs/setup.md)).
-3. **Get a key.** In your project: `keystand get groq`. The key goes to the project's `.env` file (and your
-   Keychain), and Keystand prints only the name, `GROQ_API_KEY`, and where it went. `keystand init` sets up a whole project.
+**1. Install the command.** Releases are not published yet. From a checkout of this repo, with
+[Deno](https://deno.com) 2:
+
+```sh
+deno task compile        # puts keystand and keystand-helper in dist/
+```
+
+> Installer, npm and Homebrew for later: [docs/release.md](docs/release.md). On Windows 10/11 x64 the release
+> installer will be `irm https://keystand.dev/install.ps1 | iex`; it has not been run on Windows yet
+> ([docs/windows.md](docs/windows.md)).
+
+**2. Add the Chrome extension and pair it.** Open `chrome://extensions`, turn on Developer mode, choose
+**Load unpacked** and pick the `extension/` folder. Then, once:
+
+```sh
+keystand setup           # starts the helper, pairs the extension, asks what agents may do
+```
+
+**3. Get a key.** In your project:
+
+```sh
+keystand get groq        # GROQ_API_KEY goes to .env (and your Keychain)
+```
+
+Keystand prints the name and where the key went, never the value. `keystand init` sets up a whole project, and
+`keystand tour` walks you through your first key: Deepgram reads you a welcome line out loud.
 
 ## What it does, and what it never does
 
-Keystand will:
+| ✅ Keystand will | 🚫 Keystand never |
+| --- | --- |
+| open the site's key page in **your** browser, press the buttons a recipe lists, and read the new key | shows a key to the agent |
+| save it where you choose: `.env`, Keychain, 1Password, Bitwarden, Doppler, Vault, cloud secret managers, deploy secrets ([stores](docs/stores.md)) | types, reads or stores a password |
+| remember every key it made, reuse keys that still work, rotate them, and delete them on the site when you're done | solves or gets around a CAPTCHA |
+| sign in or sign up for you, only when [your settings](docs/settings.md) allow it | enters payment details or accepts a paid plan |
+| | clicks or types anywhere but the recipe's own site and its sign-in pages |
 
-- open the site's key page in your own browser, press the buttons a recipe lists, and read the new key;
-- save the key where you choose: `.env`, the Keychain, 1Password, Bitwarden, Doppler, Vault, cloud secret managers,
-  deploy secrets and more ([docs/stores.md](docs/stores.md));
-- sign in or sign up for you only when your settings allow it ([docs/settings.md](docs/settings.md)).
+Phone codes, passkeys and authenticator codes stay with you too. Your job: stay logged in to the sites you use, and
+decide in `keystand settings` what agents may do without asking.
 
-Keystand never:
+## How it works
 
-- shows a key to the agent. It prints the variable name and where the key went, never the value;
-- types, reads or stores a password;
-- solves or gets around a CAPTCHA;
-- enters payment details or accepts a paid plan;
-- clicks or types on a website other than the recipe's own site and its sign-in pages.
+```
+agent ── keystand get <site> ──▶ helper (your machine) ◀── Chrome extension (your logged-in browser)
+                                    │
+                                    ├─ ledger: which key, which site, which account (never the value)
+                                    └─ delivers to your stores: .env, Keychain, 1Password, Doppler, ...
+```
 
-Phone codes, passkeys and authenticator codes stay with you too.
+A **recipe** is a small data file listing the clicks to create a key on one site. Recipes live in
+[indraneelk/keystand-recipes](https://github.com/indraneelk/keystand-recipes): the maintainer tests each one in their
+own account, then they're signed and published as a feed Keystand checks before using them. Recipes you teach it
+yourself (`keystand learn`) stay on your computer and always win.
 
-## Where recipes come from
+## Don't take our word for it
 
-A recipe is a small data file that lists the clicks to create a key on one site. The recipes live in their own
-repo, [indraneelk/keystand-recipes](https://github.com/indraneelk/keystand-recipes). The maintainer tests each one
-in their own account, then they are signed and published as a feed that Keystand checks before it uses them.
-Recipes you teach Keystand yourself (`keystand learn`) stay on your computer and always win.
+[AUDIT.md](AUDIT.md) tells you (or your AI agent) what to check, and `deno task audit` prints the evidence. To check
+that a download really came from us, see "Verifying Keystand" in [SECURITY.md](SECURITY.md). To report a security
+problem, see [SECURITY.md](SECURITY.md) too.
 
 ## Documentation
 
-- [Using Keystand](docs/guide.md): privacy, where keys go, permissions, profiles, rotating, the ledger, revoking.
-- [Commands](docs/cli.md): every command and flag.
-- [Settings](docs/settings.md): what agents may do without asking.
-- [Stores](docs/stores.md): where keys can go.
-- [Recipes](docs/recipes.md): the format, the signed feed, teaching a new site.
-- [Telemetry](docs/telemetry.md): the anonymous usage data and how to turn it off.
-- [Upgrading from Keyrack or KeyGal](docs/upgrading.md), [early notes](docs/history.md),
-  [roadmap](docs/roadmap.md).
+| | |
+| --- | --- |
+| 📘 [Using Keystand](docs/guide.md) | privacy, where keys go, permissions, profiles, rotating, the ledger, revoking |
+| ⌨️ [Commands](docs/cli.md) | every command and flag |
+| ⚙️ [Settings](docs/settings.md) | what agents may do without asking |
+| 🗄️ [Stores](docs/stores.md) | where keys can go |
+| 📜 [Recipes](docs/recipes.md) | the format, the signed feed, teaching a new site |
+| 📊 [Telemetry](docs/telemetry.md) | the anonymous usage data and how to turn it off |
+
+<details>
+<summary><b>More: upgrading, history, roadmap, contributing</b></summary>
+
+- [Upgrading from Keyrack or KeyGal](docs/upgrading.md), [early notes](docs/history.md), [roadmap](docs/roadmap.md).
 - Working on Keystand: [CONTRIBUTING.md](CONTRIBUTING.md), [docs/repo-layout.md](docs/repo-layout.md),
   [docs/testing.md](docs/testing.md). Run `tools/test_quick.sh` while you work and `tools/test_full.sh` before you
   push; both fetch the recipes for you (`deno task recipes`).
 
-## Checking Keystand
-
-Don't take our word for it. [AUDIT.md](AUDIT.md) tells you (or your AI agent) what to check, and `deno task audit`
-prints the evidence. To check that a download really came from us, see "Verifying Keystand" in
-[SECURITY.md](SECURITY.md). To report a security problem, see [SECURITY.md](SECURITY.md) too.
+</details>
 
 ## Licence
 
