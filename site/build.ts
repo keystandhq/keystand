@@ -1120,27 +1120,59 @@ function statsBanner(): string {
   }</div></div>`;
 }
 
-/** /setup/: the steps, then what is and isn't supported. */
-const SETUP_STEPS: { h: string; p: string; cmd?: string; href?: [string, string] }[] = [
-  { h: "Install Keystand", p: "On macOS or Linux:", cmd: `curl -fsSL ${SITE_URL}/install.sh | sh` },
+/** /setup/: the steps, grouped by how often you do them, then what is and isn't supported. */
+type Step = { h: string; p: string; cmd?: string; href?: [string, string] };
+export const SETUP_GROUPS: { title: string; note: string; steps: Step[] }[] = [
   {
-    h: "Add the Chrome extension",
-    p: "It is not in the Chrome Web Store yet. Download keystand-extension from the latest release, unzip it, open chrome://extensions, turn on Developer mode and choose Load unpacked.",
-    href: ["Latest release", `${GITHUB_URL}/releases/latest`],
+    title: "Once on your computer",
+    note: "macOS or Linux.",
+    steps: [
+      {
+        h: "Install Keystand",
+        p: "This installs the command and starts its small helper, which runs on your computer only.",
+        cmd: `curl -fsSL ${SITE_URL}/install.sh | sh`,
+      },
+    ],
   },
   {
-    h: "Pair your browser",
-    p: "Allow automation on the page the extension opens. It shows a code; give it to Keystand:",
-    cmd: `${CLI} pair <code>`,
+    title: "For each Chrome profile",
+    note:
+      "Follow these in every Chrome profile your agents should use, so they can fetch keys from the sites it is signed in to.",
+    steps: [
+      {
+        h: "Add the extension",
+        p: "It is not in the Chrome Web Store yet. Download keystand-extension from the latest release and unzip it. Open chrome://extensions, turn on Developer mode and choose Load unpacked.",
+        href: ["Latest release", `${GITHUB_URL}/releases/latest`],
+      },
+      {
+        h: "Allow automation and pair",
+        p: "The extension opens a page. Allow automation there, and it shows a code. Give the code to Keystand:",
+        cmd: `${CLI} pair <code>`,
+      },
+    ],
   },
   {
-    h: "Choose your settings",
-    p: "What agents may do without asking you, and which coding agent you use:",
-    cmd: `${CLI} setup`,
+    title: "Then, once",
+    note: "Your choices, and a first key to see it work.",
+    steps: [
+      {
+        h: "Choose your settings",
+        p: "What agents may do without asking you, and which coding agent you use:",
+        cmd: `${CLI} setup`,
+      },
+      { h: "Get a first key", p: "A short tour gets a free key and uses it once:", cmd: `${CLI} tour` },
+    ],
   },
-  { h: "Get a first key", p: "A short tour gets a free key and uses it once:", cmd: `${CLI} tour` },
-  { h: "Set up a project", p: "In your project's folder, to pick where its keys go:", cmd: `${CLI} init` },
+  {
+    title: "In each project",
+    note: "Pick where that project's keys go.",
+    steps: [{ h: "Set up the folder", p: "Run this inside the project:", cmd: `${CLI} init` }],
+  },
 ];
+/** What has to be true when an agent asks for a key, weeks later. */
+const ANYTIME = "To let agents fetch at any time, keep Chrome open on the paired profile. " +
+  "After a restart or log out, start the helper again:";
+const ANYTIME_CMD = "cd ~ && keystand-helper serve";
 const NOT_SUPPORTED: [string, string][] = [
   ["Windows", "The code is there but has not been tested on a real machine, so there is no download yet."],
   ["Other browsers", "Edge, Brave and Arc are untested. Firefox and Safari are not supported."],
@@ -1154,12 +1186,17 @@ const NOT_SUPPORTED: [string, string][] = [
 ];
 
 function renderSetup(): string {
-  const steps = SETUP_STEPS.map((x) =>
-    `<li><h3>${esc(x.h)}</h3><p>${esc(x.p)}</p>${x.cmd ? codeLine(x.cmd) : ""}${
+  let n = 0;
+  const step = (x: Step) =>
+    `<li value="${++n}" data-n="${n}"><h3>${esc(x.h)}</h3><p>${esc(x.p)}</p>${x.cmd ? codeLine(x.cmd) : ""}${
       x.href ? `<p><a href="${x.href[1]}">${esc(x.href[0])} →</a></p>` : ""
-    }</li>`
-  )
-    .join("");
+    }</li>`;
+  const groups =
+    SETUP_GROUPS.map((g) =>
+      `<h2>${esc(g.title)}</h2><p class="setup-when">${esc(g.note)}</p><ol class="setup-steps">${
+        g.steps.map(step).join("")
+      }</ol>`
+    ).join("") + `<div class="setup-anytime"><p>${esc(ANYTIME)}</p>${codeLine(ANYTIME_CMD)}</div>`;
   const not = NOT_SUPPORTED.map(([h, p]) => `<div><dt>${esc(h)}</dt><dd>${esc(p)}</dd></div>`).join("");
   return layout({
     title: `Set up ${BRAND}, and what it supports`,
@@ -1167,7 +1204,7 @@ function renderSetup(): string {
       `Install ${BRAND}, pair your browser and get a first API key. Which vaults and browsers work, and what stays with you.`,
     url: `${SITE_URL}/setup/`,
     nav: "setup",
-    body: `<div class="wrap setup"><h1>Set up ${BRAND}</h1><ol class="setup-steps">${steps}</ol></div>
+    body: `<div class="wrap setup"><h1>Set up ${BRAND}</h1>${groups}</div>
 ${worksWith()}
 <div class="wrap setup"><p class="setup-note">1Password, Google Secret Manager, Azure Key Vault and most deploy targets follow the vendor's documented commands, but we have not yet run them against a real account. Tell us if one misbehaves.</p>
 <h2>Not supported, or left to you</h2><dl class="setup-not">${not}</dl></div>`,
@@ -1175,7 +1212,11 @@ ${worksWith()}
 }
 
 function renderSetupMd(): string {
-  const steps = SETUP_STEPS.map((x, i) => `${i + 1}. **${x.h}.** ${x.p}${x.cmd ? ` \`${x.cmd}\`` : ""}`).join("\n");
+  let n = 0;
+  const steps = SETUP_GROUPS.map((g) =>
+    `## ${g.title}\n\n${g.note}\n\n` +
+    g.steps.map((x) => `${++n}. **${x.h}.** ${x.p}${x.cmd ? ` \`${x.cmd}\`` : ""}`).join("\n")
+  ).join("\n\n") + `\n\n${ANYTIME} \`${ANYTIME_CMD}\``;
   const works = WORKS_WITH.map((g) =>
     `- ${g.title}: ${g.items.map((i) => i.name + (i.x ? " (experimental)" : "")).join(", ")}`
   ).join("\n");
