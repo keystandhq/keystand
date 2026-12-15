@@ -4,7 +4,7 @@
 // differences are in tests/deno/DIFFERENCES.md (D10-D12).
 import * as fs from "../core/fs.ts";
 import { dirname, join, resolve } from "../core/path.ts";
-import { baseEnvNames, powershellPath } from "../core/platform.ts";
+import { baseEnvNames, ownerOnly, powershellPath } from "../core/platform.ts";
 import { psArgs } from "../helper/stores/wincred.ts";
 import { type Places, resolveRecipe } from "../core/resolve.ts";
 import { minEngineFor } from "../core/feed.ts";
@@ -162,7 +162,7 @@ export async function storeStatus(name: string, opts: Obj): Promise<StoreStatus>
     return {
       installed: true,
       ready: true,
-      detail: "plaintext file in the project (gitignored, 0600); agents can read it",
+      detail: `plaintext file in the project (gitignored, ${ownerOnly()}); agents can read it`,
       fix: null,
     };
   }

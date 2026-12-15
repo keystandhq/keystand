@@ -18,10 +18,15 @@ const INSTALL = {
   sh: { cmd: "curl -fsSL https://keystand.dev/install.sh | sh", where: "a terminal" },
   ps: { cmd: "irm https://keystand.dev/install.ps1 | iex", where: "PowerShell" },
 };
-function installFor(platform, ua) {
+function isWindows(platform, ua) {
   // "Win32" / "Windows"; never match "Darwin" (it contains "win")
-  return /^win/i.test(platform || "") || (!platform && /Windows NT/.test(ua || "")) ? INSTALL.ps : INSTALL.sh;
+  return /^win/i.test(platform || "") || (!platform && /Windows NT/.test(ua || ""));
 }
+function installFor(platform, ua) {
+  return isWindows(platform, ua) ? INSTALL.ps : INSTALL.sh;
+}
+// The tour's audio folder as a person on this computer writes it (src/core/platform.ts showPath, the same rule).
+let tourDir = "~/.keystand/tour";
 function platformOf() {
   try {
     const nav = typeof navigator !== "undefined" ? navigator : {};
@@ -33,7 +38,17 @@ function platformOf() {
   const i = installFor(platform, ua);
   $("install-cmd").textContent = i.cmd;
   $("install-label").textContent = `Paste this in ${i.where}:`;
-  $("agent-text").textContent = `Install Keystand: ${i.where === "PowerShell" ? "in PowerShell " : ""}run ${i.cmd} (it also starts Keystand), then run keystand doctor, then run keystand tour.`;
+  $("agent-text").textContent = agentPrompt(i);
+  if (isWindows(platform, ua)) tourDir = "%USERPROFILE%\\.keystand\\tour";
+}
+
+// The prompt a person pastes to their coding agent: the same four steps as the installers print (extension, Allow
+// automation, pair, tour), with the two only the human can do named as asks, and settings left to the human.
+function agentPrompt(i) {
+  return `Install Keystand: ${i.where === "PowerShell" ? "in PowerShell " : ""}run ${i.cmd} (it also starts Keystand). ` +
+    "Then ask me to click Allow automation on the Keystand setup page in Chrome and to read you the pair code it shows; " +
+    "run keystand pair with that code. Then run keystand tour. If it says I need an account or a setting, tell me " +
+    "that step; only I can change settings.";
 }
 
 for (const b of document.querySelectorAll("button.copy")) {
@@ -112,7 +127,7 @@ async function playTour() {
     await $("tour-audio").play(); // a click is the user gesture Chrome needs
     $("tour-play-note").textContent = "";
   } catch (_) {
-    $("tour-play-note").textContent = "Couldn't play it here. Run keystand tour deepgram again; it also saves the file under ~/.keystand/tour.";
+    $("tour-play-note").textContent = `Couldn't play it here. Run keystand tour deepgram again; it also saves the file under ${tourDir}.`;
   }
   $("tour-play").disabled = false;
 }

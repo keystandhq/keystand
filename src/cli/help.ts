@@ -3,6 +3,7 @@
 // terminal and the website cannot drift apart. `keystand help` alone is the usage list; `about` is the short start.
 import { dumps } from "../core/pyjson.ts";
 import { REF, type Ref } from "../../site/commands.ts";
+import { forPeople } from "../core/platform.ts";
 
 const plain = (s: string) =>
   s.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/\*\*([^*]+)\*\*/g, "$1").replace(/`/g, "");
@@ -48,7 +49,7 @@ export function renderHelp(cmd: string, r: Ref): string {
   }
   if (r.exit?.length) L.push("", "Exit codes:", ...table(r.exit));
   if (r.related.length) L.push("", `See also: ${r.related.map((x) => `keystand help ${x}`).join(", ")}`);
-  return L.join("\n");
+  return forPeople(L.join("\n")); // Windows: %USERPROFILE%\.keystand\..., "owner-only" for 0600
 }
 
 export function helpJson(cmd: string, r: Ref): string {

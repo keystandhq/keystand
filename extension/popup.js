@@ -159,7 +159,7 @@ function renderNow(s) {
       line("Not installed yet? ", h("a", { href: "#", onclick: (e) => { e.preventDefault(); setupPage(); } }, "Open setup"))],
     pair: () => [title("Pair this browser", "Action needed"), line("Run in a terminal:"),
       s.nextPairCode ? cmdRow(`keystand pair ${s.nextPairCode}`) : line("Making a code…"),
-      line("Only pair if you just started keystand yourself.")],
+      line("Only run this if you installed Keystand on this computer yourself.")],
     ready: () => [title("Ready"), line("Your agent can run ", h("code", {}, "keystand get <site>"), ".")],
     working: () => [title("Getting a key"), line("Keystand is working in a tab of this browser."), stop],
     you: () => [title("Needs you", "Action needed"),

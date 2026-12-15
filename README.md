@@ -65,7 +65,9 @@ deno task compile        # puts keystand and keystand-helper in dist/
 
 > Installer, npm and Homebrew for later: [docs/release.md](docs/release.md). On Windows 10/11 x64 the release
 > installer will be `irm https://keystand.dev/install.ps1 | iex`; it has not been run on Windows yet
-> ([docs/windows.md](docs/windows.md)).
+> ([docs/windows.md](docs/windows.md)). The installers also unpack the extension and print its folder for step 2,
+> then the same four steps as the setup page: Load unpacked, Allow automation, `keystand pair <code>`,
+> `keystand tour`.
 
 **2. Add the Chrome extension and pair it.** Open `chrome://extensions`, turn on Developer mode, choose
 **Load unpacked** and pick the `extension/` folder. Then, once:

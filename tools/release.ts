@@ -4,7 +4,9 @@
 //       Cross-compile keystand + keystand-helper for every target (deno compile --target, the profiles' baked
 //       permissions from src/permissions.ts, exactly as tools/compile.ts), pack each target as
 //       keystand-<version>-<target>.tar.gz (.zip for Windows), the extension as keystand-extension-<version>.zip
-//       (the Chrome Web Store upload), and write SHA256SUMS.
+//       (the Chrome Web Store upload), and write SHA256SUMS. Each archive also carries the unpacked extension in
+//       extension/ (the same files as the store zip) until the store listing is live: the installers put it in a
+//       fixed folder and print it for "Load unpacked" (site/install.sh, site/install.ps1; docs/release.md).
 //   deno task release sums [--out dist/release]      rewrite SHA256SUMS (after macOS signing re-packs archives);
 //                                                    drops a stale SHA256SUMS.sig/.ed25519
 //   deno task release sign [--out dist/release] [--key-file F]
@@ -135,10 +137,22 @@ export function parseSums(text: string): Map<string, string> {
   return m;
 }
 
+/** Copy the files of `src` (an extension folder) that `extensionKeep` accepts into `dest`. Returns their paths. */
+export async function copyExtension(src: string, dest: string): Promise<string[]> {
+  const files = (await walk(src)).filter((e) => !e.isDir && extensionKeep(e.rel)).map((e) => e.rel);
+  for (const rel of files) {
+    await Deno.mkdir(`${dest}/${rel}`.replace(/\/[^/]+$/, ""), { recursive: true });
+    await Deno.copyFile(`${src}/${rel}`, `${dest}/${rel}`);
+  }
+  return files;
+}
+
 async function build(out: string, targets: string[]) {
   await Deno.remove(out, { recursive: true }).catch(() => {});
   const stage = `${out}/stage`;
   await Deno.mkdir(stage, { recursive: true });
+  // The Chrome Web Store upload's files (a copy, so the checkout's mtimes stay as they are)
+  await run("cp", ["-R", `${ROOT}extension`, `${stage}/extension`]);
   // one fixed time for every embedded source file and archived file: reproducible bytes (tools/archive.ts)
   const mtime = await sourceDateEpoch(ROOT);
   for (const profile of PROFILES) {
@@ -151,19 +165,8 @@ async function build(out: string, targets: string[]) {
   for (const t of targets) {
     const base = archiveBase(VERSION, t);
     for (const f of ["LICENSE", "THIRD_PARTY_NOTICES"]) await Deno.copyFile(`${ROOT}${f}`, `${stage}/${base}/${f}`);
-    await Deno.writeTextFile(
-      `${stage}/${base}/README.txt`,
-      `Keystand ${VERSION} (${t})\n\n` +
-        (TARGETS[t].os === "win32"
-          ? "Easier: irm https://keystand.dev/install.ps1 | iex   (PowerShell; it also checks the release signature).\n" +
-            "By hand: put keystand.exe and keystand-helper.exe in a folder on your PATH, then run `keystand doctor`.\n" +
-            "Install the Chrome extension, run keystand start\n" +
-            "and pair it: keystand pair <code>. Start it at sign-in: keystand autostart on.\n" +
-            "Docs: https://keystand.dev/docs/ (Windows: docs/windows.md)\n"
-          : "Put keystand and keystand-helper on your PATH, then run `keystand doctor`.\n" +
-            "Install the Chrome extension, run keystand start\n" +
-            "and pair it: keystand pair <code>. Docs: https://keystand.dev/docs/\n"),
-    );
+    await copyExtension(`${stage}/extension`, `${stage}/${base}/extension`);
+    await Deno.writeTextFile(`${stage}/${base}/README.txt`, archiveReadme(VERSION, t));
     for (const e of await walk(`${stage}/${base}`)) {
       if (!e.isDir) await Deno.chmod(`${stage}/${base}/${e.rel}`, /^keystand/.test(e.rel) ? 0o755 : 0o644);
     }
@@ -171,12 +174,28 @@ async function build(out: string, targets: string[]) {
       await zipSorted(stage, `${out}/${base}.zip`, mtime, (rel) => rel.startsWith(`${base}/`));
     } else await tarGz(stage, base, `${out}/${base}.tar.gz`, mtime);
   }
-  // The Chrome Web Store upload: the extension folder's contents at the zip root (a copy, so the checkout's
-  // mtimes stay as they are).
-  await run("cp", ["-R", `${ROOT}extension`, `${stage}/extension`]);
+  // The Chrome Web Store upload: the extension folder's contents at the zip root.
   await zipSorted(`${stage}/extension`, `${out}/${extensionZip(VERSION)}`, mtime, extensionKeep);
   await Deno.remove(stage, { recursive: true });
   console.log(await writeSums(out));
+}
+
+/** The README.txt in each archive: the same four steps the installers and the setup page print. */
+export function archiveReadme(version: string, target: string): string {
+  const win = TARGETS[target].os === "win32";
+  return `Keystand ${version} (${target})\n\n` +
+    (win
+      ? "Easier: irm https://keystand.dev/install.ps1 | iex   (PowerShell; it also checks the release signature).\n" +
+        "By hand: put keystand.exe and keystand-helper.exe in a folder on your PATH, then run: keystand start\n"
+      : "Easier: curl -fsSL https://keystand.dev/install.sh | sh   (it also checks the release signature).\n" +
+        "By hand: put keystand and keystand-helper on your PATH, then run: keystand start\n") +
+    "\nThen:\n" +
+    "  1. Add the extension to Chrome: open chrome://extensions, turn on Developer mode (top right),\n" +
+    "     click Load unpacked and pick the extension folder next to this file.\n" +
+    "  2. On the Keystand setup page that opens, click Allow automation.\n" +
+    "  3. Pair: keystand pair <code>   (the code is on the setup page)\n" +
+    "  4. Your first key: keystand tour\n" +
+    `\nDocs: https://keystand.dev/docs/${win ? " (Windows: docs/windows.md)" : ""}\n`;
 }
 
 /** Fill packaging/homebrew/keystand.rb's placeholders from SHA256SUMS. */

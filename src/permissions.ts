@@ -96,6 +96,7 @@ export const CHECK_HOSTS: readonly string[] = [
   "api.pinecone.io",
   "api.replicate.com",
   "api.resend.com",
+  "registry.npmjs.org",
   "api.supabase.com",
   "api.tavily.com",
   "api.together.ai",

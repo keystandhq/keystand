@@ -42,12 +42,25 @@ Not changed on purpose: the extension itself (no OS-specific code), the recipes,
 It downloads `keystand-<version>-windows-x64.zip` from the GitHub release, refuses unless `SHA256SUMS` carries a valid
 signature by the pinned Keystand release key (checked with the `ssh-keygen -Y verify` that ships with Windows' optional
 OpenSSH Client, 8.1 or later; no verifier, no install, never a skip), checks the zip's SHA-256, and installs
-`keystand.exe` and `keystand-helper.exe` into `%LOCALAPPDATA%\Keystand\bin`. It adds that folder to your **user** PATH
-(never the machine PATH), then starts the helper hidden from your home folder. No administrator rights, no http, only
-`github.com` (GitHub redirects release files to its own download hosts) and `keystand.dev` for the page links.
-`KEYSTAND_VERSION`, `KEYSTAND_INSTALL_DIR` and `KEYSTAND_NO_START=1` work as in `install.sh`. Windows 10 1809 ships
+`keystand.exe` and `keystand-helper.exe` into `%LOCALAPPDATA%\Keystand\bin` and the unpacked Chrome extension into
+`%LOCALAPPDATA%\Keystand\extension` (until the Web Store listing is live). It adds the bin folder to your **user** PATH
+(never the machine PATH), then runs `keystand start`, the same command a person types: it registers the start-at-sign-in
+item (below) and starts the helper now, hidden, from your home folder (if that fails, the installer starts it hidden for
+this session and says so). "Keystand is running" means the helper it just installed (matched by its path); a helper
+from another folder is named with its process id and left alone. It then prints the four steps (also on the setup
+page and in the zip's README.txt): Load unpacked with that folder, Allow automation, `keystand pair <code>`,
+`keystand tour`, and opens `chrome://extensions`. A failure ends with a terminating error (exit code 1 as a script),
+so an agent running it sees the failure. No administrator rights, no http, only `github.com` (GitHub redirects release
+files to its own download hosts) and `keystand.dev` for the page links. Settings use PowerShell syntax, in the same
+window: `$env:KEYSTAND_VERSION='2.0.0'; irm https://keystand.dev/install.ps1 | iex` (also `KEYSTAND_INSTALL_DIR`,
+`KEYSTAND_NO_START='1'`). Windows 10 1809 ships
 OpenSSH 7.7, which has no `-Y verify`: turn on a newer OpenSSH Client (Windows 10 1909 and later have 8.1), or verify by
 hand ([SECURITY.md](../SECURITY.md#verifying-keystand)).
+
+**Words and paths for people.** Help text and doctor lines go through `forPeople`/`showPath`/`ownerOnly`
+(`src/core/platform.ts`): on Windows `~/.keystand/tour` reads `%USERPROFILE%\.keystand\tour`, home-folder paths get
+`%USERPROFILE%` and backslashes, and "0600" reads "owner-only". Not yet everywhere: the tour's saved-audio path
+(`src/cli/tour.ts`) still prints the internal `/` form.
 
 **Data and paths.** `%USERPROFILE%\.keystand` (the same `~/.keystand`). Paths are handled with `/` inside Keystand; `\`, drive
 letters, UNC and the `\\?\` prefix are accepted ([src/core/path.ts](../src/core/path.ts)). The ledger refuses path-like
@@ -78,7 +91,10 @@ env names a console program needs. `deno task release build --targets windows-x6
 **Start at sign-in:** `keystand autostart on|off|status` (all three OSes). Windows: a per-user Scheduled Task
 `Keystand Helper` at logon (limited rights, your account) that starts the helper hidden through PowerShell; when your
 account can't create a task, your own `HKCU\...\Run` entry. macOS: `~/Library/LaunchAgents/dev.keystand.helper.plist`.
-Linux: `~/.config/systemd/user/keystand-helper.service`. `off` removes exactly that. `keystand setup` asks once
+Linux: `~/.config/systemd/user/keystand-helper.service`. `off` removes exactly that. `keystand start` is `autostart
+on` plus "running now": on Windows, where a logon task only runs at the next sign-in, it also starts the helper hidden
+through PowerShell when it isn't answering yet (macOS and Linux start theirs when loaded). The installers run
+`keystand start`. `keystand setup` asks once
 (default yes) and remembers the answer in `~/.keystand/setup.json`.
 
 **The setup page** (`extension/welcome.html`) shows `curl ... | sh` on macOS and Linux and `irm ... | iex` on Windows.
@@ -160,7 +176,10 @@ For a human with a Windows 10 or 11 x64 machine (a fresh user account is best) a
 text shown. Don't use a key you care about for step 8.
 
 1. **Install.** In PowerShell (not as administrator): `irm https://keystand.dev/install.ps1 | iex`. Expect: the signature and
-   checksum lines, "Installed ...", "Keystand is running on this computer." Check `Get-Command keystand` in a *new* window,
+   checksum lines, "Installed ...", "Chrome extension (unpacked): ...\Keystand\extension", "Keystand is running, and
+   starts again when you sign in.", the four next steps, and a `chrome://extensions` tab. Run it once more with another
+   install's helper running (or `$env:KEYSTAND_INSTALL_DIR` elsewhere): it names that helper instead of saying running.
+   Break it (e.g. `$env:KEYSTAND_VERSION='0.0.0'`): red text, then a terminating error (`$?` false). Check `Get-Command keystand` in a *new* window,
    `keystand --version`, `keystand doctor` (the helper line is ok; the recovery store line says `wincred` ready). Check the
    machine PATH is untouched: `[Environment]::GetEnvironmentVariable('Path','Machine')` has no Keystand entry. Also try a
    machine without a new enough OpenSSH (or temporarily rename `ssh-keygen.exe`): it must refuse and say why.
@@ -170,7 +189,8 @@ text shown. Don't use a key you care about for step 8.
    `schtasks /Query /TN "Keystand Helper"`. Sign out and in: `Get-Process keystand-helper` shows it running, and
    `keystand doctor` is happy without you starting anything. `keystand autostart off`: the task (and `reg query
    HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v KeystandHelper`) are gone.
-4. **Pair.** Install the extension (Load unpacked, or the store build), click "I agree", open the popup, run
+4. **Pair.** Install the extension (Load unpacked from `%LOCALAPPDATA%\Keystand\extension`, or the store build), click
+   "Allow automation" on the setup page, run
    `keystand pair <code>`. `keystand pair list` shows the profile.
 5. **Recovery store.** `keystand stores` lists `wincred` ready. Open Control Panel > Credential Manager > Windows
    Credentials: no Keystand entry yet.

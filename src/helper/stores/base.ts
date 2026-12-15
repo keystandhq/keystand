@@ -274,6 +274,9 @@ export interface Owner {
   sha256: string;
   loc: string;
   scope: Record<string, any>;
+  /** Keystand's own copy of this ledger key (from a readable store, as revoke reads it), for a store that can only
+   * compare a value it is given (authsome); null when no copy is left. Never shown or returned to the caller. */
+  read?: () => Promise<Secret | null>;
 }
 
 /** Everything a store may use to name an item. Never holds the secret. project_root/env_file are live only. */

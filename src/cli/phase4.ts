@@ -326,10 +326,33 @@ export async function cmdGet(c: Ctx, pos: string[], f: Flags, m: Multi): Promise
       profile: profile(f),
       account: str(f, "--account"),
     }, asJson);
+    if (!asJson) await envNoticeOnce(c.home, res, fl.cfg.recovery());
     return emitGet(c, withByHand(res, site), asJson);
   } finally {
     closeFlow(fl);
   }
+}
+
+/** The first key that lands only in `.env` (no vault chosen: the default stores are `.env` and the recovery store)
+ * says once, in the human text, what that means. Remembered in ~/.keystand/notices.json; `--json` never gets it. */
+export const ENV_NOTICE = "Your key is in .env, which any agent can read. To use a vault instead: keystand init";
+export function wantsEnvNotice(res: Obj, recovery: string | null): boolean {
+  if (!["ok", "partial"].includes(res.status) || !res.key_id) return false;
+  const stores = (res.delivered ?? []).map((d: Obj) => d.store);
+  return stores.includes("env") && stores.every((s: string) => s === "env" || s === recovery);
+}
+async function envNoticeOnce(home: string, res: Obj, recovery: string | null): Promise<void> {
+  if (!wantsEnvNotice(res, recovery)) return;
+  const p = join(home, "notices.json");
+  try {
+    let seen: Obj = {};
+    if (await fs.exists(p)) seen = JSON.parse(await fs.readText(p));
+    if (seen.envDefault) return;
+    await fs.writeAtomic0600(p, JSON.stringify({ ...seen, envDefault: new Date().toISOString() }) + "\n");
+  } catch {
+    return; // a notice is never worth failing a get over
+  }
+  res.notes = [...(res.notes ?? []), ENV_NOTICE];
 }
 
 /** A get that failed (needs_human or error, not a choice between candidates) names both ways for the human to add the

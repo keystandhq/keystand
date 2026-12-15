@@ -10,7 +10,7 @@ plus the Chrome extension.
 
 | File | Made by | Used by |
 |---|---|---|
-| `keystand-<v>-<target>.tar.gz` (`darwin-arm64`, `darwin-x64`, `linux-x64`, `linux-arm64`) | `tools/release.ts build` | install.sh, Homebrew, npm staging, manual download |
+| `keystand-<v>-<target>.tar.gz` (`darwin-arm64`, `darwin-x64`, `linux-x64`, `linux-arm64`) | `tools/release.ts build` | install.sh, Homebrew, npm staging, manual download. Each archive (the Windows zip too) also holds `extension/`, the same files as the extension zip, until the Web Store listing is live: install.sh puts it in `~/.local/share/keystand/extension`, install.ps1 in `%LOCALAPPDATA%\Keystand\extension`, Homebrew in `$(brew --prefix)/share/keystand/extension`, and each prints that folder with the three clicks (chrome://extensions, Developer mode, Load unpacked). It is covered by `SHA256SUMS` and the signature like the rest of the archive. Once the store listing is live, drop it (`copyExtension` in `build`) and point step 1 at the store |
 | `keystand-<v>-windows-x64.zip` | same | `site/install.ps1`, npm (`@keystand/win32-x64`), manual download. **Untested at run time** until the manual plan in [windows.md](windows.md#manual-test-plan) has been run on a real machine |
 | `keystand-extension-<v>.zip` | same (extension/ minus dotfiles, `.ts`, `.md`, maps) | the Chrome Web Store upload |
 | `SHA256SUMS` (`sha256sum` format, every archive and the extension zip) | `tools/release.ts sums` | install.sh (fail closed), Homebrew formula, npm staging |
@@ -287,3 +287,7 @@ checksums, and that it is the latest), the live website (`/install.sh`, `/skill.
 `keystand` package and the four `@keystand/*` ones), and the recipe feed against `recipes.lock.json`. It prints each line
 as done or behind, with the command that fixes it, and lists what only a person can check (Chrome Web Store, Context7,
 the Homebrew tap). Run it after each step of a release. It publishes nothing and needs no keys.
+
+## Publishing the recipe feed
+
+`deno task deploy:feed [--dry-run]` builds the signed feed from the tip of the `main` branch of keystandhq/keystand-recipes (never a side branch), with this repo's origin/main as the tooling, in a temp folder. It refuses any recipe that fails lint, self-verifies the signature and every hash, lists what was added, removed and changed against the live feed, pushes `v1/` to the `gh-pages` branch, then checks recipes.keystand.dev serves the same bytes. The signing key is read from `~/.keystand/feed-signing.private.json`. Run it from this machine, by a person or an agent, after the maintainer says yes.

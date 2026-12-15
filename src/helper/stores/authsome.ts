@@ -128,11 +128,26 @@ export class AuthsomeStore extends Store {
     return row ? null : this.noMapping(varName).message;
   }
 
-  /** A provider that already holds a key is taken unless the ledger put one there (a pointer at authsome:<provider>). */
+  /** Does authsome hold, for `provider`, exactly a key the ledger put there? A pointer alone proves nothing (the user
+   * may have swapped in their own key since), so each owner's own copy is handed to the scan, which compares it with
+   * what authsome holds and answers match or different: a hash-free equality check that shows no value. An owner
+   * with no copy left can't be checked, so it doesn't count. */
+  async heldByOwner(varName: string, provider: string, owners: Owner[]): Promise<boolean> {
+    for (const o of owners) {
+      if (o.loc !== `authsome:${provider}` || !o.read) continue;
+      const v = await o.read();
+      if (!v || (await v.sha256()) !== o.sha256) continue;
+      const row = await this.scan(varName, v);
+      if (row?.provider === provider && row.status === "env_and_authsome_match") return true;
+    }
+    return false;
+  }
+
+  /** A provider that already holds a key is taken unless it is exactly a key the ledger put there (heldByOwner). */
   override async nameTaken(varName: string, owners: Owner[]): Promise<string | null> {
     const row = await this.scan(varName, new Secret(PROBE));
     if (!row || !HOLDS.has(row.status)) return null;
-    if (owners.some((o) => o.loc === `authsome:${row.provider}`)) return null;
+    if (await this.heldByOwner(varName, row.provider, owners)) return null;
     return `authsome provider ${row.provider}`;
   }
 
@@ -142,8 +157,8 @@ export class AuthsomeStore extends Store {
     const loc = `authsome:${row.provider}`;
     const p = pointer(this.name, loc, { provider: row.provider, var: ctx.var });
     if (row.status === "env_and_authsome_match") return p; // already holds this very key
-    if (row.status === "env_and_authsome_different" && !ctx.owners.some((o) => o.loc === loc)) {
-      // a plain onboard would overwrite it: never replace a key Keystand didn't put there
+    if (row.status === "env_and_authsome_different" && !(await this.heldByOwner(ctx.var, row.provider, ctx.owners))) {
+      // a plain onboard would overwrite it: never replace a key that isn't provably one of the ledger's own
       throw new StoreError(`authsome: provider ${row.provider} already holds another key, not Keystand's; left alone`, {
         kind: "refused",
         fix: `remove it with \`authsome logout ${row.provider}\` yourself if it's unused, or deliver to another store`,

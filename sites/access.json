@@ -4189,6 +4189,31 @@
           "result": "Reported from the 2026-12-14/15 collection run: Google consent beyond basic identity, stopped."
         }
       ]
+    },
+    "npm": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "password"
+      ],
+      "signUp": [
+        "password"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Create an npm account with a password and stay signed in in this Chrome profile"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-15",
+          "result": "signed-in profile: a token was made through the form; no passkey or code was asked at creation"
+        },
+        {
+          "by": "public-page",
+          "date": "2026-12-15",
+          "result": "login: username and password, no provider buttons"
+        }
+      ]
     }
   }
 }
