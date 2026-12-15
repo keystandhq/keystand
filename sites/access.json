@@ -7,16 +7,20 @@
         "google"
       ],
       "signUp": [
-        "google",
-        "password"
+        "google"
       ],
       "blockers": [],
       "humanSteps": [],
       "checked": [
         {
+          "by": "live-run",
+          "date": "2026-12-15",
+          "result": "Google SSO, basic consent; key minted through the recipe with 30 day expiry; no auto revoke (rows show only the key head)"
+        },
+        {
           "by": "public-page",
-          "date": "2026-12-08",
-          "result": "sign-up: Google, email + password; sign-in page rendered no controls in headless; not run live yet"
+          "date": "2026-12-15",
+          "result": "console offers Google sign-in; onboarding dialog can be closed"
         }
       ]
     },

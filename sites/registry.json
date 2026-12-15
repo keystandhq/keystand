@@ -1564,6 +1564,17 @@
       "evidence": [
         "https://dashboard.convex.dev/team/settings/access-tokens"
       ]
+    },
+    "agentmail": {
+      "domains": [
+        "agentmail.to",
+        "console.agentmail.to",
+        "api.agentmail.to"
+      ],
+      "reviewed": "2026-12-15",
+      "evidence": [
+        "https://console.agentmail.to/dashboard/api-keys"
+      ]
     }
   }
 }
