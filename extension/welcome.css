@@ -160,9 +160,11 @@ a { color: var(--ks-blue-text); }
 
 /* Step 2: the disclosure as a readable list, label on the left */
 #ask .fine { gap: 0; margin: 12px 0 0; color: var(--ks-text); font-size: 14px; line-height: 22px; border-top: 1px solid var(--ks-line); }
-#ask .fine li { display: grid; grid-template-columns: 11.5rem 1fr; gap: 4px 16px; padding: 10px 0; border-bottom: 1px solid var(--ks-line); }
+#ask .fine li { display: grid; grid-template-columns: 14.5rem 1fr; gap: 4px 16px; padding: 10px 0; border-bottom: 1px solid var(--ks-line); }
 #ask .fine strong { color: var(--ks-ink); font-weight: 600; }
 #ask .links { margin: 14px 0 0; color: var(--ks-text); font-size: 14px; line-height: 22px; }
+#ask .fine strong { display: flex; align-items: flex-start; gap: 10px; }
+.i-row { flex: none; width: 18px; height: 18px; margin-top: 1px; fill: none; stroke: var(--ks-blue-text); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 @media (max-width: 560px) { #ask .fine li { grid-template-columns: 1fr; } }
 
 /* Step 4: the first-run tour, and the small "ready" panel it collapses to */
