@@ -46,6 +46,15 @@ returns a value), a secret someone else set later under the same name (Keystand'
 ledger, then overwritten through gh) that revoke's store step leaves alone, store again, delete, gone, no leak. 36
 seconds; the repo has no secrets afterwards.
 
+**2026-12-15: Vercel and Cloudflare Worker secrets live.** Each in a throwaway: a Vercel project
+(`KEYSTAND_LIVE_VERCEL_PROJECT`, through vercel's own login) and a Worker with no route (`KEYSTAND_LIVE_WORKER`, the
+maintainer's Cloudflare token from Doppler). Both passed: store, delete, a second delete finds nothing, no leak;
+Cloudflare also lists it before and not after. These targets carry no marker and no write time Keystand compares, so a
+secret someone else set under the same name later would be deleted (only the ledger's "no newer Keystand key took the
+name" guards it); GitHub compares `updatedAt` and leaves such a secret alone. Fly was not run: its trial needs a card
+before it makes even an empty app. Supabase and Firebase were not run (a new project each; Firebase secrets need the
+paid plan).
+
 ## Matrix
 
 pass = ran and passed, n/a = the store can't do it, not run = see below.
@@ -62,6 +71,8 @@ pass = ran and passed, n/a = the store can't do it, not run = see below.
 | latchkey               | latchkey 3.30.1, throwaway store dir and encryption key                                       | pass    | n/a (write-only) | not run         | pass (clears the test's own item) | n/a (no marker) | pass    |
 | gcp-sm (2026-12-15)    | Google Cloud SDK 594.0.0, real account: throwaway project                                     | pass    | pass             | pass            | pass                              | pass            | pass    |
 | doppler (2026-12-15)   | Doppler CLI 3.77.1, real account: throwaway project, 30-minute scoped token                   | pass    | pass             | pass (in place) | pass                              | pass            | pass    |
+| vercel (2026-12-15)    | vercel CLI, real account: throwaway project                                                   | pass    | n/a (write-only) | not run         | pass                              | not run         | pass    |
+| wrangler (2026-12-15)  | wrangler 4.33, real account: throwaway Worker with no route                                   | pass    | n/a (write-only) | not run         | pass                              | not run         | pass    |
 | gh-secret (2026-12-15) | gh, real account: throwaway private repo                                                      | pass    | n/a (write-only) | not run         | pass                              | pass            | pass    |
 | onecli (2026-12-15)    | OneCLI 3.15.0, real account: throwaway vault                                                  | pass    | n/a (write-only) | not run         | pass                              | pass            | pass    |
 | authsome (2026-12-15)  | authsome 0.7.2, claimed test install on its own port                                          | pass    | n/a (write-only) | not run         | pass                              | pass            | pass    |

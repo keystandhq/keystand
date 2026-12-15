@@ -115,6 +115,8 @@ async function lifecycle(store: string, opts: Record<string, any>, value: Uint8A
         await readWrite(run, flow, cfg, home, store, secret, audit.run);
         await rotation(run, flow, store, new Secret(valB), new Secret(valC));
         await foreignSafety(run, flow, store, new Secret(valB), new Secret(valC));
+      } else if (store === "vercel" || store === "wrangler") {
+        await deployTarget(run, flow, store, secret);
       } else if (store === "gh-secret") {
         await ghSecret(run, flow, store, secret, new Secret(valB));
       } else if (store === "onecli" || store === "authsome") {
@@ -541,6 +543,51 @@ async function writeOnly(run: Run, flow: Flow, store: string, secret: Secret) {
     await flow.openStore(store).cli(["auth", "clear", svc], { timeout: 20 });
     run.step("gone_find", !(await latchkeyServices(flow)).has(svc), "cleared with `latchkey auth clear`");
   }
+}
+
+// ---- Deploy targets (write-only, no marker): Vercel env vars, Cloudflare Worker secrets, each in a throwaway project.
+// What revoke's store step does: the name is deleted, it is gone, and a second delete finds nothing.
+async function deployTarget(run: Run, flow: Flow, store: string, secret: Secret) {
+  const s = flow.openStore(store);
+  const listed = async (): Promise<Set<unknown> | null> => { // null: the store can't list (NotSupported)
+    try {
+      return new Set((await s.listHeld()).map((r: any) => r.name));
+    } catch (e) {
+      if (e instanceof Error && /can.t list/.test(e.message)) return null;
+      throw e;
+    }
+  };
+  const sha = await secret.sha256();
+  const e: Record<string, any> = {
+    id: sha.slice(0, 12),
+    site: SITE,
+    status: "active",
+    sha256: sha,
+    hint: keyHint(secret.revealStr()),
+    createdAt: now(),
+    source: "live-test",
+    v: 2,
+    pointers: [],
+    pending: [],
+    var: VAR,
+  };
+  await flow.ledger.inner.edit((entries: any[]) => entries.push(e));
+  const [, delivered, pending] = await flow.deliver(
+    e,
+    secret,
+    [[store, flow.cfg.storeOpts(store)]],
+    new Project(),
+    VAR,
+  );
+  run.step("store", delivered.length === 1 && !pending.length, { delivered, pending });
+  const before = await listed();
+  if (before) run.step("find", before.has(VAR), "the store's own list");
+  const ptr = (await flow.ledger.inner.load()).find((x: any) => x.id === e.id)?.pointers?.[0];
+  const [d, p] = await flow.cleanup(e.id);
+  run.step("delete", !p.length && d[0]?.result === "deleted", d);
+  const after = await listed();
+  if (after) run.step("gone_find", !after.has(VAR), "the store's own list");
+  run.step("delete_again", !!ptr && (await s.delete(ptr, null)) === "absent", "a second delete finds nothing");
 }
 
 // ---- GitHub Actions secrets (write-only; the "marker" is the ledger plus the secret's updatedAt), in a throwaway
