@@ -198,7 +198,7 @@ export async function cmdSettings(c: Ctx, rest: string[], flags: Record<string, 
     if (rest[0] === "set" && flags["--all"] !== undefined) { // `settings set --all trusted-defaults`
       const preset = typeof flags["--all"] === "string" ? flags["--all"] as string : rest[1];
       if (!preset || rest.length > (typeof flags["--all"] === "string" ? 1 : 2)) {
-        c.err("keystand: usage: settings set --all trusted-defaults [--profile EMAIL]");
+        c.err("keystand: usage: settings set --all trusted-defaults (or trusted) [--profile EMAIL]");
         return 2;
       }
       const vals = P.PRESETS[preset];

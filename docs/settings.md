@@ -71,7 +71,7 @@ For every Chrome profile without its own value: mint_approval = trusted: an agen
 Type yes to allow all of these: yes
 ```
 
-`trusted-defaults` turns on `sign_in`, `sign_up`, `accept_terms`, `email_codes`, `magic_links`, and sets
+`trusted-defaults` (also `--all trusted`, the same set) turns on `sign_in`, `sign_up`, `accept_terms`, `email_codes`, `magic_links`, and sets
 `mint_approval trusted`, `revoke_approval trusted`, `delete_click_approval trusted`, `trusted_clicks chooser`,
 `sso_popups on`. During the debug stage `trusted-defaults` collects every new permission (a test enforces it). It does not set
 `consent any` or `recipe_review trusted`; set those one by one if you want them. Add `--profile EMAIL` for one profile.

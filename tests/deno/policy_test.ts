@@ -103,6 +103,7 @@ Deno.test("magic_links: default off, only a human at a TTY turns it on, a projec
 Deno.test("sso_popups: default off, only a human at a TTY turns it on, per profile, a project only turns it off", async () => {
   assertEquals([P.DEFAULTS.sso_popups, P.deny().sso_popups], ["off", "off"]);
   assertEquals(P.PRESETS["trusted-defaults"].sso_popups, "on");
+  assertEquals(P.PRESETS.trusted, P.PRESETS["trusted-defaults"], "--all trusted is the same set");
   const { c, home, outs } = await ctx();
   assertEquals(await cmdSettings(c, ["set", "sso_popups", "on"], {}, term(false, "yes")), 2);
   assertEquals(await cmdSettings(c, ["set", "sso_popups", "on"], { "--json": true }, term(true, "yes")), 2);

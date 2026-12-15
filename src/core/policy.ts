@@ -105,6 +105,8 @@ export const PRESETS: Record<string, Partial<Policy>> = {
     sso_popups: "on",
   },
 };
+/** `--all trusted`: the same set under a shorter name (what people type). */
+PRESETS.trusted = PRESETS["trusted-defaults"];
 /** Settings the preset leaves out on purpose (a test checks every setting is in one or the other). */
 export const PRESET_EXCLUDED: readonly string[] = [
   "consent", // broader consent than basic identity stays a deliberate, separate choice
