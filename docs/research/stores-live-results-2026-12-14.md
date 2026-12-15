@@ -8,15 +8,20 @@ host's Doppler login and locked Bitwarden are outside the scratch `HOME`).
 
 Rerun: `tools/live_stores.sh [store ...]` (`pass secret-tool vault openbao aws bw infisical latchkey doppler gcp`).
 
-**2026-12-15: Doppler live.** Run against a real Doppler account: a throwaway project `keystand-live-test` (it
-holds nothing real) and a 30-minute read/write service token for its `dev` config, which the harness makes with the
-human's own `doppler login` before `HOME` moves and revokes on exit (the token goes to the 0700 scratch dir, never to
-output). Doppler CLI v3.77.1. Every step passed: place, read back, reuse, rotate (in place, `superseded`), revoke's
-store step, and with a teammate's own value at the same name: `foreign_name_taken` (the pre-mint guard sees it),
-`foreign_store_refused` (a write never replaces it) and `foreign_item_left_alone` (revoke leaves it: `left_alone`).
-No leak in argv, env, the home or output. Doppler has no `find`, so there are no find/adopt steps. A read/write
-service token (`dp.st.`) wrote fine, which is why a service token is a warning, not a block. GCP Secret Manager is
-wired the same way (`KEYSTAND_LIVE_GCP_PROJECT`, gcloud's own login) and waits for a throwaway project.
+**2026-12-15: Doppler live.** Run against a real Doppler account: a throwaway project `keystand-live-test` (it holds
+nothing real) and a 30-minute read/write service token for its `dev` config, which the harness makes with the human's
+own `doppler login` before `HOME` moves and revokes on exit (the token goes to the 0700 scratch dir, never to output).
+Doppler CLI v3.77.1. Every step passed: place, read back, reuse, rotate (in place, `superseded`), revoke's store step,
+and with a teammate's own value at the same name: `foreign_name_taken` (the pre-mint guard sees it),
+`foreign_store_refused` (a write never replaces it) and `foreign_item_left_alone` (revoke leaves it: `left_alone`). No
+leak in argv, env, the home or output. Doppler has no `find`, so there are no find/adopt steps. A read/write service
+token (`dp.st.`) wrote fine, which is why a service token is a warning, not a block. GCP Secret Manager is wired the
+same way (`KEYSTAND_LIVE_GCP_PROJECT`, gcloud's own login).
+
+**2026-12-15: GCP Secret Manager live.** A throwaway project made for it (`keystand-live-test-*`, billing on, the Secret
+Manager API enabled), through gcloud's own login (Google Cloud SDK 594.0.0). Every step passed, find and adopt included;
+the foreign item is a secret re-created with the same id and no labels, which delete leaves alone. About 2.5 minutes
+(one gcloud process per call). Nothing is left in the project afterwards.
 
 ## Matrix
 
@@ -32,6 +37,7 @@ pass = ran and passed, n/a = the store can't do it, not run = see below.
 | bw                     | Vaultwarden (latest, `4fe17f415f90`) over TLS + bw 2026.11.1 (trash and `permanent` both run) | pass    | pass             | pass            | pass                              | pass            | pass    |
 | infisical              | self-hosted Infisical (`latest`, `373b80fd9fc3`) + postgres 16 + redis 7                      | pass    | pass             | pass (in place) | pass                              | pass            | pass    |
 | latchkey               | latchkey 3.30.1, throwaway store dir and encryption key                                       | pass    | n/a (write-only) | not run         | pass (clears the test's own item) | n/a (no marker) | pass    |
+| gcp-sm (2026-12-15)    | Google Cloud SDK 594.0.0, real account: throwaway project                                     | pass    | pass             | pass            | pass                              | pass            | pass    |
 | doppler (2026-12-15)   | Doppler CLI 3.77.1, real account: throwaway project, 30-minute scoped token                   | pass    | pass             | pass (in place) | pass                              | pass            | pass    |
 | keychain, env, wincred | not part of the live harness (covered by unit tests; the real Keychain is never touched here) | not run | not run          | not run         | not run                           | not run         | not run |
 
