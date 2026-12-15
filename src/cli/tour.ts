@@ -31,6 +31,7 @@ import { closeFlow, flowFor } from "../helper/phase4.ts";
 import { buildPlan, gather } from "./plan.ts";
 import { call as helperCall, type Ctx, HelperDown, UsageError } from "./next.ts";
 import { requestGet } from "./phase4.ts";
+import { env } from "../core/compat.ts";
 
 // deno-lint-ignore no-explicit-any
 type Obj = Record<string, any>;
@@ -68,7 +69,8 @@ export interface TourIO {
   now: () => Date;
 }
 
-export function realIO(c: Ctx): TourIO {
+/** `profile`: the Chrome profile to use (--profile); null lets the pins and the helper decide, as `get` does. */
+export function realIO(c: Ctx, profile: string | null = null): TourIO {
   return {
     stdinTty: () => {
       try {
@@ -78,13 +80,14 @@ export function realIO(c: Ctx): TourIO {
       }
     },
     assess: async (site) => {
-      const d = await gather(c, null);
+      const d = await gather(c, profile);
       const plan = await buildPlan([site], d);
       const row = plan.sites[0];
       const mine = d.ledger.filter((e) =>
         e && e.site === site && e.status === "active" && e.valueKnown !== false && typeof e.id === "string"
       );
-      const doc = d.sitesDoc.sites[site] ?? [];
+      // with --profile, only that profile's sign-in state counts
+      const doc = (d.sitesDoc.sites[site] ?? []).filter((x) => !profile || x.profile === row?.profile);
       const out = doc.some((x) => x.state === "signed-out") && !doc.some((x) => x.state === "signed-in");
       const pol = P.forConfig(d.config, row?.profile ?? null, d.projectPolicy);
       return {
@@ -99,7 +102,7 @@ export function realIO(c: Ctx): TourIO {
     get: async (site, quiet) => {
       const fl = await flowFor(c.home, { cwd: Deno.cwd() });
       try {
-        return await requestGet(c, fl, site, { env: ".env" }, quiet);
+        return await requestGet(c, fl, site, { env: ".env", profile }, quiet);
       } finally {
         closeFlow(fl);
       }
@@ -218,8 +221,10 @@ function finish(c: Ctx, asJson: boolean, r: Obj, text: string[]): number {
   return r.exit;
 }
 
-export async function cmdTour(c: Ctx, pos: string[], flags: Flags, io: TourIO = realIO(c)): Promise<number> {
-  const usage = "usage: keystand tour [deepgram|weather] [--city NAME] [--json] [--reset]";
+export async function cmdTour(c: Ctx, pos: string[], flags: Flags, over?: TourIO): Promise<number> {
+  const profile = typeof flags["--profile"] === "string" ? flags["--profile"] : env("PROFILE") ?? null;
+  const io = over ?? realIO(c, profile);
+  const usage = "usage: keystand tour [deepgram|weather] [--city NAME] [--profile EMAIL] [--json] [--reset]";
   if (pos.length > 1) throw new UsageError(usage);
   let asked: TourSite | null = null;
   if (pos[0]) {

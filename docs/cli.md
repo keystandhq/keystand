@@ -43,7 +43,7 @@ keystand perms <key_id|site> [--set p1,p2] [--add p] [--rm p] [--scope k=v] [--u
 keystand setup [--json]               # once per machine: helper + pairing, approvals, telemetry, and
                                      # Bash(keystand:*) in Claude Code's permissions.allow after a TTY yes
                                      # (--json / no terminal: report + snippet, writes nothing; docs/setup.md)
-keystand tour [deepgram|weather] [--city NAME] [--json] [--reset]
+keystand tour [deepgram|weather] [--city NAME] [--profile EMAIL] [--json] [--reset]
                                      # first run: get a first key, then use it once (docs below). Deepgram says one
                                      # line (audio saved under ~/.keystand/tour, Play button on the setup page);
                                      # WeatherAPI gives the weather where you are. --json / no terminal: the steps

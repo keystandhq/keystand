@@ -677,6 +677,11 @@ Deno.test("init vs Python (frozen): --store, --wiring and --apply-wiring (only w
   assertStringIncludes(await read(`${d}/Makefile`), "\t@doppler run -- node index.js");
   assertEquals(await read(`${d}/index.js`), await read(`${REPOS}/dotenvapp/index.js`)); // never application code
   assertEquals(JSON.parse(await read(`${d}/.keystand.json`)).stores, ["doppler"]);
+  // a plain `init` afterwards keeps to that choice: a few lines, no recommendation to use what is already used
+  const again = await tsCli(["init"], b.home, d, { env: b.env });
+  assertStringIncludes(again.stdout, "saves keys to Doppler (set in .keystand.json)");
+  assertStringIncludes(again.stdout, "doppler run -- ");
+  assert(!again.stdout.includes("Recommended"), again.stdout);
 });
 
 // ---------------------------------------------------------------- copy / migrate

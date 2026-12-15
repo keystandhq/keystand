@@ -364,6 +364,7 @@ export const REF: Record<string, Ref> = {
     flags: [
       ["deepgram|weather", "Which tour. Left out, Keystand chooses and says why."],
       ["--city NAME", "Weather for this city instead of finding you by IP address."],
+      ["--profile EMAIL", "Use this Chrome profile instead of the pinned or only signed-in one."],
       ["--reset", "Start the tour over."],
       J,
     ],

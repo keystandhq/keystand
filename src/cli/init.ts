@@ -136,6 +136,18 @@ async function initOnboard(
   };
 }
 
+/** The folder is set up and nothing would change: a few lines, not the whole first-time report (--json has that). */
+function configuredText(c: Ctx, root: string, store: string, plan: Obj) {
+  const title = ob.TITLES[store] ?? store, wire = plan.onboard.wiring;
+  c.out(`keystand init: ${root}\n`);
+  c.out(`This folder saves keys to ${title} (set in .keystand.json).`);
+  c.out(wire.ready ? `${title} is ready.` : `${title} isn't ready: ${wire.fix}`);
+  c.out(`Run your app: ${wire.run}`);
+  const need = (plan.needed ?? []).map((n: Obj) => n.var);
+  if (need.length) c.out(`Keys the code reads: ${need.join(", ")} (keystand up gets them)`);
+  c.out("Nothing to change.");
+}
+
 function onboardText(o: Obj, p: (s?: string) => void) {
   const det = o.detected, rec = o.recommendation, wire = o.wiring, cov = o.coverage;
   p("\nHow this folder handles secrets:");
@@ -332,7 +344,19 @@ export async function cmdInit(c: Ctx, pos: string[], f: Flags): Promise<number> 
       closeFlow(fl);
     }
   } catch { /* no ledger yet */ }
-  const onb = await initOnboard(c, root, cfg, plan, sc, store, wmode, entries);
+  // A store this folder already chose (.keystand.json) is the answer, not something to recommend over.
+  let saved: string | null = null, savedEnv = false;
+  if (!store && !wmode) {
+    try {
+      const stores: unknown[] = (await loadProject(root)).stores ?? [];
+      const first = stores[0];
+      savedEnv = stores.includes("env");
+      if (typeof first === "string" && first !== "env" && first in STORES) saved = first;
+    } catch { /* none yet, or unreadable: reported below */ }
+  }
+  if (saved) plan.vault = { store: saved, why: ".keystand.json says so" };
+  const runner = saved && !savedEnv && ["doppler", "op", "infisical"].includes(saved) ? "runner" : wmode;
+  const onb = await initOnboard(c, root, cfg, plan, sc, store ?? saved, runner, entries);
   const files: Record<string, string> = onb._files;
   delete onb._files;
   plan.onboard = onb;
@@ -395,8 +419,11 @@ export async function cmdInit(c: Ctx, pos: string[], f: Flags): Promise<number> 
   if (!asJson && !(await setupRecord(c.home))) {
     c.err("keystand: first time on this machine? Run keystand setup once (Chrome, approvals, your coding agent).");
   }
-  if (!asJson) initText(c, plan, w);
   const todo = w.changes || w.gitignore === "missing";
+  if (!asJson) {
+    if (saved && !todo) configuredText(c, root, saved, plan);
+    else initText(c, plan, w);
+  }
   let code = 0;
   if (todo) {
     let go: boolean;

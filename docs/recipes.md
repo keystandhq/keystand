@@ -180,13 +180,11 @@ page with one confirm button). Both are engine 12 (`ENGINE_FEATURES`: `revoke.mo
   expiry, by decision: re-signing is not automated, so an expiry would break every install the day nobody re-signed.
   A mirror can therefore withhold newer feeds (freeze), including a newer block list; it cannot forge or roll back one.
 - Only the helper pulls the feed: hourly, and after a failed job at most every 5 minutes. The extension never does (1.0.0 removed its own hourly refresh and its `github.io` host; an update deletes its old `feed` / `feedLastVersion` storage). The release ships the latest verified bundle inside the extension zip as `recipes.json` + `.sig` (`bundled.js` verifies it against the same pinned keys; the Python helper reads the same file as its bundled fallback). Planned: a per-site lookup on a miss and a failure re-check that reports the failing step ([recipe-lookup.md](recipe-lookup.md)).
-- Publishing (not set up: the old `publish.yml` was removed because the feed never existed): `deno task feed` lints the
-  fetched `recipes/`, bundles, signs with `KEYSTAND_FEED_SIGNING_KEY`, verifies against the pinned keys (Deno WebCrypto
-  in `tools/feed_publish.ts` and `node tools/verify_bundle.js`) and refuses an older version. Pass `--commit` the
-  keystand-recipes commit (`recipes.lock.json`), not this repo's. The feed URL is GitHub Pages of the keystand-recipes
-  repo, so the signed bundle would go to a `gh-pages` branch there (Pages is not enabled yet; private repos need a paid
-  plan for Pages). Where the publish workflow lives (here, run on a lock update, or in keystand-recipes on push) is an
-  open decision.
+- Publishing is by hand, on the maintainer's computer (first published 2026-12-15): `deno task feed --out <dir>
+  --commit <keystand-recipes commit from recipes.lock.json>` lints the fetched `recipes/`, bundles, signs with
+  `~/.keystand/feed-signing.private.json`, verifies against the pinned keys and leaves out anything below `canary`.
+  Commit `<dir>/v1/` to the `gh-pages` branch of keystand-recipes (GitHub Pages serves it at the feed URL). Do this
+  after a recipe change is locked here; nothing does it automatically.
 
 ### The block list
 
