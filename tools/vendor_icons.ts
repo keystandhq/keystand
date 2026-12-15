@@ -59,6 +59,20 @@ export const SLUGS: Record<string, string> = {
   vercel: "vercel",
   zai: "zdotai",
 };
+/** The vaults, stores and browser on the setup page: site/static/icons/store-<id>.svg. Ids are site/build.ts's. */
+export const STORE_SLUGS: Record<string, string> = {
+  op: "1password",
+  bw: "bitwarden",
+  vault: "vault",
+  keychain: "apple",
+  "secret-tool": "linux",
+  "gcp-sm": "googlecloud",
+  firebase: "firebase",
+  fly: "flydotio",
+  render: "render",
+  chrome: "googlechrome",
+};
+
 /** Sites Simple Icons has a match for that we deliberately don't use. */
 const SKIP: Record<string, string> = {
   cursor: "renamed (Grok Build); the Cursor icon would be out of date",
@@ -125,6 +139,18 @@ if (import.meta.main) {
       await Deno.writeTextFile(`${ROOT}site/static/icons/${site}.svg`, monogram(letter, null));
       icons[site] = { kind: "monogram", letter, reason: SKIP[site] ?? "not in Simple Icons" };
     }
+  }
+  for (const [store, slug] of Object.entries(STORE_SLUGS)) {
+    const info = bySlug.get(slug);
+    if (!info) throw new Error(`store ${store}: slug ${slug} is not in simple-icons@${VERSION}`);
+    const hex = `#${info.hex.toLowerCase()}`;
+    const fill = contrast(hex, TILE) >= 3 ? hex : DARK;
+    const svg = (await Deno.readTextFile(`${pkg}/icons/${slug}.svg`)).trim()
+      .replace(/<title>[^<]*<\/title>/, "").replace("<svg ", `<svg fill="${fill}" `);
+    if (/<(script|image|use|foreignObject)\b|href=|url\(/i.test(svg)) {
+      throw new Error(`${store}: unexpected SVG content`);
+    }
+    await Deno.writeTextFile(`${ROOT}site/static/icons/store-${store}.svg`, svg + "\n");
   }
   const manifest = {
     format: "keystand.icons/1",
