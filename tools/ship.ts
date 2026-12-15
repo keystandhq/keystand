@@ -157,7 +157,7 @@ export async function checks(): Promise<Check[]> {
         "npm",
         r.status === 404 || r.status === 200 ? "behind" : "unknown",
         `${name}: ${latest ?? "not published"}`,
-        "in the Terminal app (a one-time code is asked): dist/release/npm, npm publish --access public, each package, `keystand` last",
+        "deno task publish:npm (--dry-run first; one passkey tap per package)",
       ),
     );
   }
@@ -200,7 +200,17 @@ export async function checks(): Promise<Check[]> {
       "indexed after the last docs change? (context7.com, keystandhq/keystand)",
       "re-run the refresh on its page",
     ),
-    row("Homebrew tap", "todo", `formula at ${version}? (deno task release formula)`, "update the tap repo"),
+  );
+  // the Homebrew tap: the formula's version in keystandhq/homebrew-tap
+  const tap = await get("https://raw.githubusercontent.com/keystandhq/homebrew-tap/main/Formula/keystand.rb");
+  const tapVersion = tap.status === 200 ? tap.text.match(/^\s*version "([^"]+)"/m)?.[1] ?? null : null;
+  out.push(
+    tapVersion === version ? row("Homebrew tap", "ok", `formula at ${tapVersion}`) : row(
+      "Homebrew tap",
+      tap.status === 200 || tap.status === 404 ? "behind" : "unknown",
+      `formula at ${tapVersion ?? "none"}, release is ${version}`,
+      "deno task release formula (in the signed dist/release), copy keystand.rb to Formula/ in keystandhq/homebrew-tap, push",
+    ),
   );
   return out;
 }
