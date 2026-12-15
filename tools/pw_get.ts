@@ -16,6 +16,8 @@ export interface GetOpts {
   label?: string;
   mode: "fresh" | "extension";
   profileEmail?: string;
+  /** Chrome's own user-data folder when it is not the standard one (the pairing records it) */
+  chromeDir?: string;
   perms?: string[];
   /** values for {scope:name} placeholders (the site's organization, project) */
   scopes?: Record<string, string>;
@@ -60,7 +62,8 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
   const label = o.label ?? `ks-test-${o.site}`;
   const own = !o.session;
   const dir = o.mode === "fresh" && own ? await Deno.makeTempDir({ prefix: "keystand-pw-" }) : null;
-  const s = o.session ?? (o.mode === "fresh" ? await launchFresh(dir!) : await connectExtension());
+  const s = o.session ??
+    (o.mode === "fresh" ? await launchFresh(dir!) : await connectExtension({ userDataDir: o.chromeDir }));
   try {
     const fns = await loadSigninFns(new URL("extension/", ROOT));
     const emailCode = plan.steps.some((x) => x.op === "gmailCode") && o.profileEmail

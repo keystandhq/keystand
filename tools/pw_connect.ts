@@ -37,13 +37,15 @@ export async function launchFresh(profileDir: string, o: { headless?: boolean } 
  * or the vault (PLAYWRIGHT_MCP_EXTENSION_TOKEN in the environment, the Keychain item `keystand pair playwright` made, Doppler), never printed or written.
  */
 export async function connectExtension(
-  o: { profileDirectory?: string; token?: string; timeoutMs?: number } = {},
+  o: { profileDirectory?: string; token?: string; timeoutMs?: number; userDataDir?: string } = {},
 ): Promise<Session> {
   const core = await loadCore();
   const token = o.token ?? (await findPwToken(o.profileDirectory ?? "Default", realPwIO()))?.token; // the vault: environment, Keychain, Doppler
   const headers: Record<string, string> = { "x-playwright-extension-client-name": "keystand" };
   if (token) headers["x-playwright-extension-token"] = token;
-  const browser = await core.chromium.connectOverCDP(`extension://chrome/${o.profileDirectory ?? "Default"}`, {
+  // a Chrome started with its own --user-data-dir (not the standard folder) says where, so the extension is found there
+  const where = o.userDataDir ? `?userDataDir=${encodeURIComponent(o.userDataDir)}` : "";
+  const browser = await core.chromium.connectOverCDP(`extension://chrome/${o.profileDirectory ?? "Default"}${where}`, {
     headers,
     timeout: o.timeoutMs ?? 90_000,
   });

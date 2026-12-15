@@ -55,6 +55,7 @@ export const LEGACY_KEYS: Record<string, string> = { sinks: "stores", sink_optio
 GLOBAL_KEYS.add("policy");
 GLOBAL_KEYS.add("profilePolicy"); // per Chrome profile; global config only
 PROJECT_KEYS.add("policy");
+PROJECT_KEYS.add("browser"); // "keystand" | "playwright": which paired browser this project uses (it pairs nothing)
 
 export class ConfigError extends Error {}
 
@@ -328,6 +329,9 @@ export function checkProject(d: unknown): Obj {
   }
   if ("keychain" in d && typeof d.keychain !== "boolean") {
     throw new ConfigError(".keystand.json: keychain must be true or false");
+  }
+  if ("browser" in d && d.browser !== "keystand" && d.browser !== "playwright") {
+    throw new ConfigError('.keystand.json: browser must be "keystand" or "playwright"');
   }
   return d;
 }

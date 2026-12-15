@@ -10,6 +10,7 @@ import { describePwToken, parsePwToken, PW_TOKEN_ENV } from "../core/pwtoken.ts"
 import type { Ctx } from "./next.ts";
 import { readHidden } from "./port.ts";
 import { realVault } from "../helper/pwvault.ts";
+import { resolveBin } from "../helper/stores/runner.ts";
 
 export const BROWSER_FILE = "browser.json";
 export type Backend = "keystand" | "playwright" | "both";
@@ -18,6 +19,11 @@ export interface PwPairing {
   profile: string;
   at: string;
   where: "keychain" | "environment" | "doppler";
+  /** Chrome's own user-data folder, when it is not the standard one (a Chrome started with --user-data-dir) */
+  chromeDir?: string;
+  /** what `keystand get` runs when the browser is Playwright: this checkout's tools/pw_job.ts under deno (recorded at
+   * pairing by a human; the compiled CLI carries no playwright-core, so it needs a checkout and deno) */
+  runner?: { dir: string; deno: string };
 }
 export interface BrowserConfig {
   backend: Backend;
@@ -58,6 +64,24 @@ export function realPwIO(): PwIO {
   };
 }
 
+/** Which browser a get uses: a project's `.keystand.json` "browser" can choose between the two (never pair anything), else
+ * the last pairing decided (`backend`; "both" is the Keystand extension, with Playwright paired but not chosen). Playwright
+ * is only ever picked when a Playwright pairing exists. */
+export function pickBackend(cfg: BrowserConfig, project?: unknown): "keystand" | "playwright" {
+  const want = project === "keystand" || project === "playwright"
+    ? project
+    : cfg.backend === "playwright"
+    ? "playwright"
+    : "keystand";
+  return want === "playwright" && cfg.playwright ? "playwright" : "keystand";
+}
+
+/** Record which browser the last pairing chose (the Keystand extension's pairing calls this too). */
+export async function setBackend(home: string, backend: Backend): Promise<void> {
+  const cur = await readBrowser(home);
+  await writeBrowser(home, { ...cur, backend });
+}
+
 export async function readBrowser(home: string): Promise<BrowserConfig> {
   try {
     const d = JSON.parse(await fs.readText(join(home, BROWSER_FILE)));
@@ -86,12 +110,33 @@ export async function findPwToken(
 }
 
 const PROFILE_RE = /^(Default|Profile \d{1,3})$/;
+const ABS_DIR_RE = /^([A-Za-z]:[\\/]|\/)[^\0<>|?*"]{1,300}$/;
+const CHROME_DIR_RE = ABS_DIR_RE;
 type Flags = Record<string, string | true>;
 
 /** keystand pair playwright [--profile Default] [--stdin] [--use] [--json] */
 export async function cmdPairPlaywright(c: Ctx, flags: Flags, io: PwIO = realPwIO()): Promise<number> {
   const asJson = !!flags["--json"];
   const profile = typeof flags["--profile"] === "string" ? flags["--profile"] : "Default";
+  const chromeDir = typeof flags["--chrome-dir"] === "string" ? flags["--chrome-dir"] : null;
+  if (chromeDir !== null && !CHROME_DIR_RE.test(chromeDir)) {
+    c.err("keystand: --chrome-dir is Chrome's user-data folder, a full path (C:\\...\\ or /...)");
+    return 2;
+  }
+  let runner: PwPairing["runner"] | null = null;
+  if (typeof flags["--runner"] === "string") {
+    const dir = flags["--runner"].replace(/[\\/]+$/, "");
+    const deno = await resolveBin("deno");
+    if (!ABS_DIR_RE.test(dir) || !(await fs.exists(join(dir, "tools", "pw_job.ts")))) {
+      c.err("keystand: --runner is the full path of a Keystand checkout (it has tools/pw_job.ts)");
+      return 2;
+    }
+    if (!deno) {
+      c.err("keystand: deno is not on PATH (the Playwright runner needs it): install Deno 2, then pair again");
+      return 2;
+    }
+    runner = { dir, deno };
+  }
   if (!PROFILE_RE.test(profile)) {
     c.err('keystand: --profile is the Chrome profile folder: "Default" or "Profile 1", "Profile 2"...');
     return 2;
@@ -161,8 +206,15 @@ export async function cmdPairPlaywright(c: Ctx, flags: Flags, io: PwIO = realPwI
   found = null;
   const home = c.home;
   const prev = await readBrowser(home);
-  const backend: Backend = flags["--use"] ? "playwright" : prev.backend === "playwright" ? "playwright" : "both";
-  const pairing: PwPairing = { profile, at: io.now().toISOString(), where: where! };
+  // The last pairing decides the browser: pairing Playwright makes Playwright the browser (--keep leaves it as it was)
+  const backend: Backend = flags["--keep"] ? (prev.backend === "playwright" ? "playwright" : "both") : "playwright";
+  const pairing: PwPairing = {
+    profile,
+    at: io.now().toISOString(),
+    where: where!,
+    ...(chromeDir ? { chromeDir } : {}),
+    ...(runner ? { runner } : {}),
+  };
   await writeBrowser(home, { backend, playwright: pairing });
   const dsc = describePwToken(token!);
   token = null;
@@ -170,9 +222,15 @@ export async function cmdPairPlaywright(c: Ctx, flags: Flags, io: PwIO = realPwI
     { paired: true, profile, where, backend, token: dsc },
     `paired: the Playwright Extension in Chrome profile ${profile} (token ${dsc}, in ${where}; never shown)\n` +
       `browser: ${backend}${
-        backend === "both" ? " (the Keystand extension stays the default; --use makes Playwright the default)" : ""
+        backend === "both"
+          ? " (the Keystand extension stays the default)"
+          : ": keystand get uses Playwright from now on"
       }\n` +
-      `try it: deno run -A tools/pw_canary.ts --extension <site>   (replay only, makes no key)\n` +
+      (runner
+        ? `runner: ${runner.dir} (deno ${runner.deno})\n`
+        : `no --runner <keystand checkout>: keystand get can't run Playwright yet\n`) +
+      `a project can choose with "browser": "keystand" or "playwright" in its .keystand.json\n` +
+      `switch back: pair a Keystand extension (keystand pair <code>)   remove it: keystand pair revoke playwright\n` +
       `remove it: keystand pair revoke playwright`,
   );
   return 0;

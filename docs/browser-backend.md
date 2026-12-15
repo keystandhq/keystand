@@ -1,6 +1,25 @@
 # Choosing how Keystand drives Chrome: the Keystand extension or Playwright
 
-Design, 2026-12-15. Nothing here is built yet except the Playwright runner itself (docs/playwright.md).
+Design, 2026-12-15; `get` wiring 2026-12-16. Built: the Playwright runner (docs/playwright.md) and `keystand get`
+following the pairing (next section).
+
+## Which browser a `get` uses (built)
+
+- **The last pairing decides.** `keystand pair playwright` makes Playwright the browser (`--keep` pairs it without
+  switching); `keystand pair <code>` (the Keystand extension) makes the Keystand extension the browser again. The choice
+  is `backend` in `~/.keystand/browser.json`.
+- **A project can choose between the two paired browsers** with `"browser": "keystand"` or `"playwright"` in its
+  `.keystand.json`. It pairs nothing and never picks Playwright without a Playwright pairing.
+- **How it runs:** the helper does everything it does for an extension mint (reuse, approval, ledger, stores, check);
+  only the browser step differs. It runs `tools/pw_job.ts` under deno, in a Keystand checkout, with the job on stdin and
+  a cleared environment, and reads one JSON line back (`src/helper/pwjob.ts`). The compiled binaries carry no
+  playwright-core, so Playwright needs a checkout and deno:
+  `keystand pair playwright --runner <checkout> [--chrome-dir <Chrome's user-data
+  folder, if not the standard one>]`
+  records both (a human does this at a terminal).
+- **Not yet:** the ledger row is not pinned to its row on the site (the extension's before/after row diff has no
+  Playwright twin), so `revoke` of such a key needs `keystand match`, or a Playwright revoke for sites whose row shows
+  the key's name; user recipes (`~/.keystand/recipes`) are not read (the runner reads the checkout's `recipes/v2`).
 
 ## The choice
 

@@ -13,7 +13,9 @@ import { pyMatch, SITE_RE } from "../core/patterns.ts";
 import { type Places, resolveRecipe } from "../core/resolve.ts";
 import { isStep } from "../core/recipe/names.ts";
 import { allowedOf } from "../core/perms.ts";
-import { Config, ConfigError } from "../core/config.ts";
+import { Config, ConfigError, loadProject } from "../core/config.ts";
+import { pickBackend, readBrowser } from "../cli/browser.ts";
+import { pwMint } from "./pwjob.ts";
 import { JSON_FILE, ledgerFor } from "../core/db.ts";
 import { migrateV1 } from "../core/ledger.ts";
 import { make as makeStore } from "./stores/registry.ts";
@@ -24,7 +26,7 @@ import { renderScope, scopeMissingError } from "../core/scope.ts";
 import { maskFits, matchRows, siteId, squash } from "../core/rows.ts";
 import { CONFIRM_TYPE_RE, renderRowText } from "../core/recipe/lint_v1.ts";
 import { human, result } from "../core/result.ts";
-import { Flow, MintFailed, Project } from "./flow.ts";
+import { Flow, MintFailed, Project, projectRoot } from "./flow.ts";
 import { agentText, shortKeyRegexMin, strictKeyRegexBounds } from "../core/injection.ts";
 import { SHORT_KEY_ENGINE } from "../core/recipe/features.ts";
 import { Secret, StoreError } from "./stores/base.ts";
@@ -281,6 +283,18 @@ export async function getRoute(h: Helper, b: Obj): Promise<Res> {
   return withTrace(await getRun(h, b, tr), tr.v);
 }
 
+/** Playwright, when the last pairing chose it (browser.json) or the project's .keystand.json says "playwright" and a
+ * Playwright pairing exists; else the Keystand extension. A broken project file never blocks a get: the pairing decides. */
+async function browserIsPlaywright(home: string, cwd: string | null): Promise<boolean> {
+  let project: unknown;
+  if (cwd) {
+    try {
+      project = (await loadProject(await projectRoot(cwd))).browser;
+    } catch { /* no or broken project file */ }
+  }
+  return pickBackend(await readBrowser(home), project) === "playwright";
+}
+
 async function getRun(h: Helper, b: Obj, tr: { v: unknown }): Promise<Res> {
   const site = String(b.site ?? "");
   const env = typeof b.env === "string" ? b.env : "";
@@ -291,7 +305,11 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }): Promise<Res> {
   ) {
     return [400, { error: "bad --account" }];
   }
-  const rt = await h.route(typeof b.profile === "string" ? b.profile : null, site, wantAccount ?? null);
+  // the browser the last pairing chose (or this project's .keystand.json says): Playwright runs the browser step itself and
+  // needs no paired Keystand extension
+  const pwBrowser = await browserIsPlaywright(h.o.home, typeof b.cwd === "string" && isAbsolute(b.cwd) ? b.cwd : null);
+  let rt = await h.route(typeof b.profile === "string" ? b.profile : null, site, wantAccount ?? null);
+  if (rt.error && pwBrowser) rt = { target: null } as typeof rt;
   if (rt.error) return [409, { error: rt.error, kind: rt.kind, profiles: rt.candidates }];
   const target = rt.target;
   if (!env) return [400, { error: "--env is required" }];
@@ -357,7 +375,7 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }): Promise<Res> {
     else if (snaked) label = labels.snake(label);
     const keyRegex = await keyRegexFor(h, site, recipe);
     const need = jobNeed(recipe, keyRegex);
-    const eerr = h.engineError(target, need);
+    const eerr = pwBrowser ? null : h.engineError(target, need);
     if (eerr) return [409, { error: eerr }];
     const seen: Obj = {};
     // finish by hand: a single-use token the extension keeps with its paste box; the slot below is what POST /manual
@@ -417,6 +435,14 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }): Promise<Res> {
           // kind: "api" - no browser: the helper itself runs the recipe's declarative http steps (agent-auth
           // signups like polar.sh); failures after a POST keep the pending row for keystand sync.
           r = await apiMint(recipe, lbl, h.o.fetchFn ?? fetch);
+        } else if (pwBrowser) {
+          r = await pwMint(h.o.home, {
+            site,
+            label: lbl ?? label,
+            ...(tick && tick.length ? { perms: [...tick] } : {}),
+            scopes: b.scope && typeof b.scope === "object" ? b.scope : undefined,
+            profileEmail: typeof b.profile === "string" && b.profile.includes("@") ? b.profile : null,
+          }, { seconds: 360 });
         } else {
           r = await h.dispatch("get", {
             site,

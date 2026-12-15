@@ -2,7 +2,7 @@
 // check, recipe test (canary, v1 or v2), get --dry-run, and site briefs (brief lint|show, info <site>).
 // The CLI reaches the helper only on 127.0.0.1:8798 with the per-install CLI token (~/.keystand/next/cli.token).
 import * as fs from "../core/fs.ts";
-import { cmdPairPlaywright, pairListPlaywright, revokePlaywright } from "./browser.ts";
+import { cmdPairPlaywright, pairListPlaywright, revokePlaywright, setBackend } from "./browser.ts";
 import { join, resolve, stem, withinFor } from "../core/path.ts";
 import { homeDir, isWindows } from "../core/platform.ts";
 import { env, schemaIs } from "../core/compat.ts";
@@ -219,6 +219,7 @@ export async function cmdPair(c: Ctx, pos: string[], flags: Record<string, strin
   }
   const r = await req(c, "POST", "/pair/confirm", { code: sub });
   if (!r) return 1;
+  if (r[0] < 300) await setBackend(c.home, "keystand").catch(() => {}); // the last pairing decides the browser
   return report(c, r[0], r[1], asJson, (d) => [
     `paired: the Keystand extension in Chrome profile ${d.profile} (engine ${d.engine}, extension ${d.version})`,
   ]);

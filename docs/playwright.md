@@ -62,4 +62,7 @@ otherwise the live ones are skipped).
 - GitHub and Microsoft consent pages on real sites; sign-in popups beyond the simple case; the email-code and magic-link
   routes.
 - A revoke by native confirm dialog; a revoke needing the key's tail (use `keystand revoke`).
-- Wiring `runPlan` into `keystand get` and the helper's job protocol, so the ledger records a mint, not an `add`.
+- ~~Wiring `runPlan` into `keystand get`~~ done 2026-12-16
+  ([browser-backend.md](browser-backend.md#which-browser-a-get-uses-built)): the helper runs `tools/pw_job.ts`; the
+  ledger records a mint. Still open: pinning the new key's row on the site, a Playwright revoke through the helper, user
+  recipes.

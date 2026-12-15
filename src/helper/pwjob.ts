@@ -1,0 +1,158 @@
+// A get through Playwright instead of the Keystand extension (docs/browser-backend.md). The helper does everything it does
+// for an extension mint (reuse, approval, ledger, stores, check); only the browser step differs: this starts the runner
+// (tools/pw_job.ts under deno, in the checkout `keystand pair playwright --runner` recorded) with one job on stdin and
+// reads one JSON line back. The runner needs playwright-core, which the compiled binaries do not carry (zero dependencies).
+// The key comes back on the pipe once, into this process's memory: never a command line, never the child's environment,
+// never a log. The child's environment is built from scratch (a short allowlist), not inherited.
+import { readBrowser } from "../cli/browser.ts";
+import { PW_TOKEN_ENV } from "../core/pwtoken.ts";
+
+type Obj = Record<string, any>;
+
+export interface PwJob {
+  site: string;
+  label: string;
+  perms?: string[];
+  scopes?: Record<string, string>;
+  profileEmail?: string | null;
+}
+
+/** What the child may see: the OS basics it needs to find Chrome and deno's cache, plus the extension's token and Doppler's
+ * auth when the vault is the environment or Doppler. Never a key, never anything else of ours. */
+const ENV_ALLOW = [
+  "PATH",
+  "HOME",
+  "USERPROFILE",
+  "LOCALAPPDATA",
+  "APPDATA",
+  "TEMP",
+  "TMP",
+  "TMPDIR",
+  "SystemRoot",
+  "SYSTEMROOT",
+  "windir",
+  "COMSPEC",
+  "PATHEXT",
+  "ProgramFiles",
+  "ProgramFiles(x86)",
+  "ProgramData",
+  "DENO_DIR",
+  "SystemDrive",
+  "USERNAME",
+  "USER",
+  "LANG",
+  PW_TOKEN_ENV,
+  "DOPPLER_TOKEN",
+  "DOPPLER_CONFIG_DIR",
+];
+export function childEnv(get: (n: string) => string | undefined): Record<string, string> {
+  const e: Record<string, string> = {};
+  for (const n of ENV_ALLOW) {
+    const v = get(n);
+    if (typeof v === "string") e[n] = v;
+  }
+  return e;
+}
+
+const fail = (error: string, kind: string): Obj => ({ error, errorInfo: { kind, step: null, action: null } });
+
+export type Spawn = (
+  cmd: string,
+  args: string[],
+  o: { cwd: string; env: Record<string, string>; stdin: string; ms: number },
+) => Promise<{ out: string; err: string; code: number; timedOut: boolean }>;
+
+/** The real spawn: absolute deno, no shell, cleared environment, the job on stdin, killed at the deadline. */
+export const realSpawn: Spawn = async (cmd, args, o) => {
+  const p = new Deno.Command(cmd, {
+    args,
+    cwd: o.cwd,
+    clearEnv: true,
+    env: o.env,
+    stdin: "piped",
+    stdout: "piped",
+    stderr: "piped",
+  }).spawn();
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    try {
+      p.kill("SIGKILL");
+    } catch { /* gone */ }
+  }, o.ms);
+  const w = p.stdin.getWriter();
+  await w.write(new TextEncoder().encode(o.stdin));
+  await w.close();
+  const r = await p.output();
+  clearTimeout(timer);
+  return {
+    out: new TextDecoder().decode(r.stdout),
+    err: new TextDecoder().decode(r.stderr),
+    code: r.code,
+    timedOut,
+  };
+};
+
+/** The result of one Playwright get, shaped like the Keystand extension's: {key, check?} or {error, errorInfo}. */
+export async function pwMint(
+  home: string,
+  job: PwJob,
+  o: { seconds?: number; spawn?: Spawn; env?: (n: string) => string | undefined } = {},
+): Promise<Obj> {
+  const cfg = await readBrowser(home);
+  const pw = cfg.playwright;
+  if (!pw?.runner) {
+    return fail(
+      "the browser is Playwright but no runner is recorded: run `keystand pair playwright --runner <keystand checkout>` " +
+        "(a checkout with Deno), or `keystand pair <code>` to use the Keystand extension again",
+      "no-runner",
+    );
+  }
+  const stdin = JSON.stringify({
+    site: job.site,
+    label: job.label,
+    ...(job.perms?.length ? { perms: job.perms } : {}),
+    ...(job.scopes && Object.keys(job.scopes).length ? { scopes: job.scopes } : {}),
+    ...(job.profileEmail ? { profileEmail: job.profileEmail } : {}),
+    ...(pw.chromeDir ? { chromeDir: pw.chromeDir } : {}),
+  });
+  const r = await (o.spawn ?? realSpawn)(
+    pw.runner.deno,
+    ["run", "-A", "--no-prompt", "tools/pw_job.ts"],
+    {
+      cwd: pw.runner.dir,
+      env: childEnv(o.env ?? ((n) => Deno.env.get(n))),
+      stdin,
+      ms: (o.seconds ?? 360) * 1000,
+    },
+  );
+  if (r.timedOut) {
+    return {
+      timeout: true,
+      error: "Playwright did not finish in time",
+      errorInfo: { kind: "page-timeout", step: null, action: null },
+    };
+  }
+  const line = r.out.split("\n").map((x) => x.trim()).filter(Boolean).pop() ?? "";
+  let d: Obj | null = null;
+  try {
+    d = JSON.parse(line);
+  } catch { /* not JSON */ }
+  if (!d || typeof d !== "object") {
+    const why = r.err.replace(/\s+/g, " ").slice(0, 160);
+    return fail(`the Playwright runner gave no answer (exit ${r.code}${why ? `: ${why}` : ""})`, "step-failed");
+  }
+  if (d.ok === true && typeof d.key === "string") {
+    return { key: d.key, ...(d.check ? { pwCheck: d.check } : {}), pw: true };
+  }
+  return {
+    error: typeof d.error === "string" ? d.error.slice(0, 240) : "the Playwright run failed",
+    errorInfo: d.errorInfo && typeof d.errorInfo === "object"
+      ? {
+        kind: String(d.errorInfo.kind ?? "step-failed"),
+        step: d.errorInfo.step ?? null,
+        action: d.errorInfo.action ?? null,
+      }
+      : { kind: "step-failed", step: null, action: null },
+  };
+}

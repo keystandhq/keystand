@@ -1,0 +1,145 @@
+// `keystand get` follows the pairing: the last pairing (browser.json) or a project's .keystand.json "browser" picks the
+// browser; Playwright runs as a child (tools/pw_job.ts under deno) that is given one job and answers one JSON line.
+import { assert, assertEquals } from "./_assert.ts";
+import { type BrowserConfig, pickBackend, readBrowser, setBackend } from "../../src/cli/browser.ts";
+import { checkProject, ConfigError } from "../../src/core/config.ts";
+import { childEnv, pwMint, type Spawn } from "../../src/helper/pwjob.ts";
+import { errorFor } from "../../tools/pw_job.ts";
+import * as fs from "../../src/core/fs.ts";
+
+const PW = { profile: "Default", at: "2026-12-15T00:00:00Z", where: "environment" as const };
+
+Deno.test("pickBackend: the pairing decides; a project may choose between the two; Playwright only with a pairing", () => {
+  const pw: BrowserConfig = { backend: "playwright", playwright: PW };
+  const both: BrowserConfig = { backend: "both", playwright: PW };
+  const none: BrowserConfig = { backend: "keystand" };
+  assertEquals(pickBackend(pw), "playwright");
+  assertEquals(pickBackend(both), "keystand"); // paired but not chosen
+  assertEquals(pickBackend(none), "keystand");
+  assertEquals(pickBackend(pw, "keystand"), "keystand"); // the project goes back to the extension
+  assertEquals(pickBackend(both, "playwright"), "playwright"); // or picks the paired Playwright
+  assertEquals(pickBackend(none, "playwright"), "keystand"); // never without a pairing
+  assertEquals(pickBackend(pw, "firefox"), "playwright"); // nonsense is ignored
+});
+
+Deno.test("a project file may say browser: keystand or playwright, nothing else", () => {
+  assertEquals(checkProject({ browser: "playwright" }).browser, "playwright");
+  assertEquals(checkProject({ browser: "keystand" }).browser, "keystand");
+  for (const bad of ["chrome", "", 1, null, true]) {
+    let threw = false;
+    try {
+      checkProject({ browser: bad });
+    } catch (e) {
+      threw = e instanceof ConfigError;
+    }
+    assert(threw, `browser: ${JSON.stringify(bad)} must be refused`);
+  }
+});
+
+Deno.test("setBackend: the Keystand extension's pairing switches back and keeps the Playwright record", async () => {
+  const home = await Deno.makeTempDir({ prefix: "keystand-pwbe-" });
+  fs.allow(home);
+  await Deno.writeTextFile(`${home}/browser.json`, JSON.stringify({ backend: "playwright", playwright: PW }));
+  await setBackend(home, "keystand");
+  const b = await readBrowser(home);
+  assertEquals(b.backend, "keystand");
+  assertEquals(b.playwright?.profile, "Default");
+  assertEquals(pickBackend(b), "keystand");
+  assertEquals(pickBackend(b, "playwright"), "playwright"); // the project can still choose the paired Playwright
+});
+
+async function homeWith(runner = true) {
+  const home = await Deno.makeTempDir({ prefix: "keystand-pwjob-" });
+  fs.allow(home);
+  await Deno.writeTextFile(
+    `${home}/browser.json`,
+    JSON.stringify({
+      backend: "playwright",
+      playwright: {
+        ...PW,
+        chromeDir: "C:\\chrome-data",
+        ...(runner ? { runner: { dir: "/opt/ks", deno: "/usr/bin/deno" } } : {}),
+      },
+    }),
+  );
+  return home;
+}
+const spawnWith =
+  (line: string, seen: { args?: string[]; cwd?: string; env?: Record<string, string>; stdin?: string } = {}): Spawn =>
+  (cmd, args, o) => {
+    seen.args = [cmd, ...args];
+    seen.cwd = o.cwd;
+    seen.env = o.env;
+    seen.stdin = o.stdin;
+    return Promise.resolve({ out: line + "\n", err: "", code: 0, timedOut: false });
+  };
+
+Deno.test("pwMint: the job goes in on stdin, the key comes back once, the child gets a clean environment", async () => {
+  const home = await homeWith();
+  const seen: { args?: string[]; cwd?: string; env?: Record<string, string>; stdin?: string } = {};
+  const KEY = "sk_live_FAKEFAKEFAKEFAKE";
+  const r = await pwMint(home, {
+    site: "groq",
+    label: "keystand-app-2026-12-15",
+    perms: ["a"],
+    profileEmail: "jane.doe@example.com",
+  }, {
+    spawn: spawnWith(JSON.stringify({ ok: true, key: KEY, check: "valid", steps: 5 }), seen),
+    env: (n) =>
+      ({ PATH: "/bin", PLAYWRIGHT_MCP_EXTENSION_TOKEN: "TOKENVALUE", SOME_OTHER_KEY: KEY, HOME: "/h" } as Record<
+        string,
+        string
+      >)[n],
+  });
+  assertEquals(r.key, KEY);
+  assertEquals(r.pwCheck, "valid");
+  assertEquals(seen.args, ["/usr/bin/deno", "run", "-A", "--no-prompt", "tools/pw_job.ts"]);
+  assertEquals(seen.cwd, "/opt/ks");
+  const job = JSON.parse(seen.stdin!);
+  assertEquals(job.site, "groq");
+  assertEquals(job.chromeDir, "C:\\chrome-data");
+  assertEquals(job.profileEmail, "jane.doe@example.com");
+  assert(!seen.args!.join(" ").includes(KEY) && !seen.stdin!.includes(KEY), "no key on a command line or in the job");
+  assertEquals(Object.keys(seen.env!).sort(), ["HOME", "PATH", "PLAYWRIGHT_MCP_EXTENSION_TOKEN"]); // nothing else of ours
+});
+
+Deno.test("pwMint: failures come back in the helper's own error kinds, never a key", async () => {
+  const home = await homeWith();
+  const run = (line: string, over: Partial<Awaited<ReturnType<Spawn>>> = {}) =>
+    pwMint(home, { site: "groq", label: "l" }, {
+      spawn: () => Promise.resolve({ out: line, err: "boom", code: 1, timedOut: false, ...over }),
+    });
+  let r = await run(JSON.stringify({ error: "sign in", errorInfo: { kind: "needs-login", step: null, action: null } }));
+  assertEquals([r.key, r.errorInfo.kind], [undefined, "needs-login"]);
+  r = await run("not json");
+  assertEquals(r.errorInfo.kind, "step-failed");
+  assert(r.error.includes("no answer"));
+  r = await run("", { timedOut: true });
+  assertEquals([r.timeout, r.errorInfo.kind], [true, "page-timeout"]);
+  const none = await pwMint(await homeWith(false), { site: "groq", label: "l" }, {
+    spawn: () => Promise.reject(new Error("never")),
+  });
+  assertEquals(none.errorInfo.kind, "no-runner");
+  assert(none.error.includes("pair playwright --runner"));
+});
+
+Deno.test("childEnv passes only the allowlist (the extension token and OS basics)", () => {
+  const e = childEnv((n) =>
+    ({
+      PATH: "p",
+      LOCALAPPDATA: "l",
+      PLAYWRIGHT_MCP_EXTENSION_TOKEN: "t",
+      AWS_SECRET_ACCESS_KEY: "x",
+      GROQ_API_KEY: "y",
+    } as Record<string, string>)[n]
+  );
+  assertEquals(Object.keys(e).sort(), ["LOCALAPPDATA", "PATH", "PLAYWRIGHT_MCP_EXTENSION_TOKEN"]);
+});
+
+Deno.test("pw_job errorFor: a signed-out page and a stopped sign-in are the human's; a failed step is the recipe's; after a mint, no-key", () => {
+  assertEquals(errorFor("needs-login", undefined, 2, false).errorInfo.kind, "needs-login");
+  assertEquals(errorFor("signin-stopped", "captcha", 0, false).errorInfo.kind, "needs-login");
+  const s = errorFor("error", "click not found", 3, false);
+  assertEquals([s.errorInfo.kind, s.errorInfo.step], ["step-failed", 2]);
+  assertEquals(errorFor("error", "no key", 5, true).errorInfo.kind, "no-key");
+});

@@ -80,12 +80,16 @@ Deno.test("pair playwright: typed at the hidden prompt (the copied env line is f
   assert(!text().includes(TOKEN), "the token must not be printed");
   assert(!(await Deno.readTextFile(`${home}/browser.json`)).includes(TOKEN), "the token must not be in the record");
   const b = await readBrowser(home);
-  assertEquals(b.backend, "both");
+  assertEquals(b.backend, "playwright"); // the last pairing decides the browser
   assertEquals(b.playwright?.where, "keychain");
   const j = await ctx();
   assertEquals(await cmdPairPlaywright(j.c, { "--json": true, "--use": true }, fakeIO({ typed: TOKEN }).io), 0);
   assert(!j.text().includes(TOKEN));
   assertEquals((await readBrowser(j.home)).backend, "playwright");
+  // --keep pairs it without changing the browser: the Keystand extension stays (both = the extension is the default)
+  const k = await ctx();
+  assertEquals(await cmdPairPlaywright(k.c, { "--keep": true }, fakeIO({ typed: TOKEN }).io), 0);
+  assertEquals((await readBrowser(k.home)).backend, "both");
 });
 
 Deno.test("pair playwright: a token already in the vault is used without asking (environment, Keychain, Doppler, in that order)", async () => {
