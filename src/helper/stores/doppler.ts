@@ -109,15 +109,6 @@ export class DopplerStore extends Store {
 
   override async status(): Promise<StoreStatus> {
     if (!(await this.which())) return this.notInstalled();
-    if (this.serviceToken()) {
-      return new StoreStatus(
-        true,
-        false,
-        "this Doppler token is a service token, which is read-only unless it was made with write access " +
-          "(Keystand can't check which)",
-        "Keystand needs `doppler login` or a token with write access (a personal token) in DOPPLER_TOKEN",
-      );
-    }
     try {
       // an invalid DOPPLER_TOKEN answers `{"error":"Invalid Auth token"}` with exit 0 (Doppler 3.77)
       const me = (await this.cli(["me", "--json"], { timeout: 10 })).json();
@@ -146,11 +137,19 @@ export class DopplerStore extends Store {
         return new StoreStatus(true, false, e.message, e.fix || "check stores.doppler.project and .config");
       }
     }
-    const warn = configWarning(this.opt("config")!);
+    // A service token may be read-only, and only a write tells: warn, don't block. If the write after a mint fails, the
+    // key waits in the recovery store as `pending` and `keystand sync` delivers it once the token can write.
+    const warns = [
+      configWarning(this.opt("config")!),
+      this.serviceToken()
+        ? "DOPPLER_TOKEN is a service token, which is read-only unless it was made with write access " +
+          "(Keystand can't check which); if the write fails, run `doppler login` or use a personal token, then `keystand sync`"
+        : null,
+    ].filter(Boolean);
     return new StoreStatus(
       true,
       true,
-      `logged in; ${this.opt("project")}/${this.opt("config")}` + (warn ? ` (${warn})` : ""),
+      `logged in; ${this.opt("project")}/${this.opt("config")}` + (warns.length ? ` (${warns.join("; ")})` : ""),
     );
   }
 

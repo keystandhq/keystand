@@ -354,7 +354,7 @@ fakeTest(
 // ---------------- honest status messages (UX review, 2026-12-15) ----------------
 
 fakeTest(
-  "doppler: a service token is not ready before any write; the scope and a shared config are named",
+  "doppler: a service token is a warning, not a block; the scope and a shared config are named",
   async (f) => {
     const r = canned((a) =>
       a[0] === "me"
@@ -365,9 +365,8 @@ fakeTest(
     );
     const env = { DOPPLER_TOKEN: "dp.st.dev.FAKEFAKEFAKE" };
     const st = await make("doppler", { project: "app", config: "dev" }, { env, home: f.home, runner: r.run }).status();
-    assert(!st.ready && st.detail.includes("service token") && st.fix?.includes("doppler login"), JSON.stringify(st));
+    assert(st.ready && st.detail.includes("service token") && st.detail.includes("keystand sync"), JSON.stringify(st));
     assert(!JSON.stringify(st).includes("FAKEFAKE"), "the token is never shown");
-    assertEquals(r.calls.length, 0, "nothing asked of Doppler with a read-only token");
     const ok = await make("doppler", { project: "app", config: "dev" }, { env: {}, home: f.home, runner: r.run })
       .status();
     assert(ok.ready && ok.detail.includes("app/dev") && ok.detail.includes("root config"), ok.detail);
