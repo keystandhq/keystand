@@ -268,3 +268,11 @@ custom domain, with no release. Trust comes from the Ed25519 signature under the
 - **Linux musl** (Alpine) is unsupported; install.sh says so.
 - **Names:** `keystand` on npm, the `@keystand` scope and the tap name are unchecked.
 - **Chrome Web Store review**: `debugger` and `<all_urls>` will get a close look; the listing must explain both.
+
+## Is everything lined up? `deno task ship`
+
+Read-only. It checks the version in every file, git (clean and pushed), the GitHub release (every archive and the signed
+checksums, and that it is the latest), the live website (`/install.sh`, `/skill.md`, `/setup/` match the repo), npm (the
+`keystand` package and the four `@keystand/*` ones), and the recipe feed against `recipes.lock.json`. It prints each line
+as done or behind, with the command that fixes it, and lists what only a person can check (Chrome Web Store, Context7,
+the Homebrew tap). Run it after each step of a release. It publishes nothing and needs no keys.
