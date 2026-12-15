@@ -545,7 +545,9 @@ export const REF: Record<string, Ref> = {
     summary:
       "The Chrome profiles Keystand runs in, and which site each is signed in to, as whom. Keystand uses this to send each job to the right profile, and never guesses between two.",
     subs: [
-      ["profiles", "The profiles and the per-site table: site, profile, site login, state, when checked."],
+      ["profiles", "One line per Chrome profile: connected or not, how many sites it is signed in to, what is pinned."],
+      ["profiles <email>", "That profile's sites: site login, state, when checked."],
+      ["profiles --site NAME", "Which profiles have that site, and which one is pinned."],
       [
         "profiles scan [site...]",
         "Re-check logins in every connected profile (background tabs; creates and clicks nothing).",
@@ -553,8 +555,11 @@ export const REF: Record<string, Ref> = {
       ["profiles set <site> <profile>", "Always use this profile for this site."],
       ["profiles unset <site> [profile]", "Drop that default."],
     ],
-    flags: [["[site...]", "With `scan`: only these sites (default: every site with a recipe)."], J],
-    examples: [["keystand profiles"], ["keystand profiles scan openai groq"], [
+    flags: [["--site NAME", "Show one site across every profile."], [
+      "[site...]",
+      "With `scan`: only these sites (default: every site with a recipe).",
+    ], J],
+    examples: [["keystand profiles"], ["keystand profiles --site deepgram"], [
       "keystand profiles set openai WORK_EMAIL",
     ]],
     related: ["settings", "pair", "get"],

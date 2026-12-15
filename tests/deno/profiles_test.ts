@@ -330,6 +330,14 @@ Deno.test("cli: profiles (live), scan, set, unset and doctor against a real keys
     r = await kr(["profiles"]);
     assert(r.stdout.includes(A) && r.stdout.includes("idle (polled") && r.stdout.includes("engine 3"), r.stdout);
     assert(r.stdout.includes("keystand profiles scan"), r.stdout);
+    // the default view is profiles only: no per-site table to bury them
+    assert(!r.stdout.includes("SITE ACCOUNT"), r.stdout);
+    r = await kr(["profiles", "bob"]);
+    assert(r.stdout.includes(B) && !r.stdout.includes(A) && !r.stdout.includes("PROFILE"), r.stdout);
+    r = await kr(["profiles", "zzz"]);
+    assert(r.code === 1 && r.stderr.includes("doesn't name one known Chrome profile"), r.stderr);
+    r = await kr(["profiles", "--site", "nothinghere"]);
+    assert(r.stdout.includes("nothing recorded for nothinghere"), r.stdout);
 
     // scan one site: A signed in, B signed out, C too old (an error row, others fine -> exit 0)
     r = await kr(["profiles", "scan", "groq", "--json"]);

@@ -91,24 +91,44 @@ export async function profilesReport(c: Ctx, live: Obj[] | null): Promise<Obj> {
   };
 }
 
-function printSiteTable(c: Ctx, rows: Obj[]) {
+/** A table of per-site rows. `drop` leaves out the column the view is already about. */
+function printSiteTable(c: Ctx, rows: Obj[], drop: "site" | "profile" | null = null) {
   if (!rows.length) return;
+  const cols = ([["site", "SITE"], ["profile", "PROFILE"], ["account", "SITE ACCOUNT"], ["state", "STATE"]] as const)
+    .filter(([k]) => k !== drop);
   const w: Obj = {};
-  for (const k of ["site", "profile", "account", "state"]) {
-    w[k] = Math.max(k.length, ...rows.map((r) => String(r[k] || "-").length));
-  }
-  c.out(
-    `${"SITE".padEnd(w.site)}  ${"PROFILE".padEnd(w.profile)}  ${"SITE ACCOUNT".padEnd(w.account)}  ${
-      "STATE".padEnd(w.state)
-    }  CHECKED      SOURCE`,
-  );
+  for (const [k, head] of cols) w[k] = Math.max(head.length, ...rows.map((r) => String(r[k] || "-").length));
+  c.out(cols.map(([k, head]) => head.padEnd(w[k])).join("  ") + "  CHECKED      SOURCE");
   for (const r of rows) {
-    const src = r.source + (r.source === "manual" && r.via ? ` (${r.via})` : "");
+    // a `manual` row is the profile the user pinned for that site
+    const src = r.source === "manual" ? "pinned" + (r.via ? ` (${r.via})` : "") : r.source;
     c.out(
-      `${String(r.site).padEnd(w.site)}  ${String(r.profile).padEnd(w.profile)}  ${
-        (r.account || "-").padEnd(w.account)
-      }  ` +
-        `${String(r.state).padEnd(w.state)}  ${sites.ageText(r.ageSeconds).padEnd(11)}  ${src}`,
+      cols.map(([k]) => String(r[k] || "-").padEnd(w[k])).join("  ") +
+        `  ${sites.ageText(r.ageSeconds).padEnd(11)}  ${src}`,
+    );
+  }
+}
+
+function profileState(x: Obj): string {
+  const d = x.doing;
+  if (!x.connected) return "not connected";
+  return d ? "busy: " + `${d.cmd} ${d.site || ""}`.trim() : `idle (polled ${x.lastPoll}s ago)`;
+}
+
+/** One line per profile: what it is, whether it is here, how many sites it is signed in to, and which are pinned to it. */
+function printProfiles(c: Ctx, profs: Obj[], rows: Obj[]) {
+  const names = profs.map((x) => String(x.profile));
+  const width = Math.max(0, ...names.map((n) => n.length));
+  for (const x of profs) {
+    const mine = rows.filter((r) => r.profile === x.profile);
+    const signed = mine.filter((r) => r.state === "signed-in").length;
+    const pinned = mine.filter((r) => r.source === "manual").map((r) => String(r.site));
+    c.out(
+      `${String(x.profile).padEnd(width)}  ${profileState(x).padEnd(20)}  ${String(signed).padStart(3)} site${
+        signed === 1 ? " " : "s"
+      } signed in` +
+        (pinned.length ? `  pinned: ${pinned.join(", ")}` : "") +
+        (x.engine && x.engine < ENGINE ? `  old extension (engine ${x.engine}): keystand reload` : ""),
     );
   }
 }
@@ -120,25 +140,39 @@ export async function cmdProfiles(c: Ctx, pos: string[], f: Flags): Promise<numb
   if (sub === "unset") return await unsetProfile(c, pos.slice(1));
   const live = await liveProfiles(c, 3000);
   const rep = await profilesReport(c, live);
+  // `profiles <email>` is one profile and its sites; `--site NAME` is one site across profiles.
+  const site = str(f, "--site");
+  const all: string[] = rep.profiles.map((x: Obj) => String(x.profile));
+  const hits = sub ? sites.matchProfile(sub, all) : null;
+  if (hits && hits.length !== 1) {
+    c.err(`keystand: '${sub}' doesn't name one known Chrome profile (known: ${all.join(", ") || "none yet"})`);
+    return 1;
+  }
+  const pick = hits?.[0] ?? null;
+  const rows: Obj[] = rep.sites.filter((r: Obj) => (!pick || r.profile === pick) && (!site || r.site === site));
   if (f["--json"]) {
-    c.out(dumps(rep, { indent: 2 }));
+    const profs = pick ? rep.profiles.filter((x: Obj) => x.profile === pick) : rep.profiles;
+    c.out(dumps({ ...rep, profiles: profs, sites: rows }, { indent: 2 }));
     return 0;
   }
   if (live === null) c.out("(helper isn't running: keystand serve; showing what was saved)");
   else if (!live.length) c.out("(no Keystand connected)");
-  for (const x of rep.profiles) {
-    const d = x.doing;
-    const state = x.connected
-      ? (d ? "busy: " + `${d.cmd} ${d.site || ""}`.trim() : `idle (polled ${x.lastPoll}s ago)`)
-      : "not connected";
-    c.out(
-      `${String(x.profile).padEnd(32)} ${state}` + (x.engine ? `  engine ${x.engine}` : "") +
-        (x.firstSeen ? `  first seen ${String(x.firstSeen).slice(0, 10)}` : ""),
-    );
+  if (pick) {
+    printProfiles(c, rep.profiles.filter((x: Obj) => x.profile === pick), rows);
+    if (rows.length) {
+      c.out();
+      printSiteTable(c, rows, "profile");
+    } else c.out(`\n(nothing recorded${site ? ` for ${site}` : ""} in this profile: keystand profiles scan)`);
+    return 0;
   }
+  if (site) {
+    if (rows.length) printSiteTable(c, rows, "site");
+    else c.out(`(nothing recorded for ${site}: keystand profiles scan ${site})`);
+    return 0;
+  }
+  printProfiles(c, rep.profiles, rep.sites);
   if (rep.sites.length) {
-    c.out();
-    printSiteTable(c, rep.sites);
+    c.out("\nOne profile's sites: keystand profiles <email>. One site across profiles: keystand profiles --site NAME.");
   } else if (rep.profiles.length) c.out("\n(no site logins recorded yet: keystand profiles scan)");
   return 0;
 }

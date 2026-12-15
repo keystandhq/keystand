@@ -157,6 +157,16 @@ export function choose(cands: Assess[], asked: TourSite | null): Pick {
   const first = pool[0];
   const names = pool.map((a) => `${LABEL[a.site]} (${WHERE[a.site]})`).join(" or ");
   const blocked = pool.find((a) => a.signedOut && !a.signUp);
+  // no recipe is not a sign-in problem: say so, or the person signs in and nothing changes
+  if (pool.length && pool.every((a) => a.group === "not_learned")) {
+    const which = pool.map((a) => LABEL[a.site]).join(" or ");
+    return {
+      site: null,
+      why: "no recipe for a tour site",
+      needs: `This copy of Keystand has no recipe for ${which}, so it can't make the key (no recipe feed yet). ` +
+        "Signing in won't change that. From a Keystand checkout, run the helper and the tour with KEYSTAND_DEV=1.",
+    };
+  }
   const needs = first && first.firstStep && !blocked
     ? first.firstStep
     : `Sign in to ${names} in Chrome (Google works for both), then run keystand tour again. ` +

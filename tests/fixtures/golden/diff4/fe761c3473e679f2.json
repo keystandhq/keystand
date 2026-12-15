@@ -7,7 +7,7 @@
   },
   {
    "code": 0,
-   "stdout": "(helper isn't running: keystand-py serve; showing what was saved)\nalice@example.com                not connected  first seen 2026-11-01\nbob@example.com                  not connected  first seen 2026-11-02\n\nSITE        PROFILE            SITE ACCOUNT               STATE       CHECKED      SOURCE\ngroq        alice@example.com  work@groq.example.com      signed-in   7d ago       scan\ngroq        bob@example.com    -                          signed-out  7d ago       scan\nopenrouter  alice@example.com  -                          unknown     -            manual\nopenrouter  bob@example.com    me@openrouter.example.com  signed-in   18d ago      mint\n",
+   "stdout": "(helper isn't running: keystand-py serve; showing what was saved)\nalice@example.com  not connected           1 site  signed in  pinned: openrouter\nbob@example.com    not connected           1 site  signed in\n\nOne profile's sites: keystand-py profiles <email>. One site across profiles: keystand-py profiles --site NAME.\n",
    "stderr": ""
   }
  ],

@@ -34,7 +34,7 @@ keystand get <site> --perm r2:read --scope bucket=media   # only a key recorded 
 keystand get <site> --label NAME        # the key with this name; none -> a new key with that name
 keystand get <site> --id ID             # exactly this key (id or unique prefix); never makes a new one
 keystand get <site> --account LOGIN     # use the Chrome profile signed in to the site as LOGIN (when several are)
-keystand profiles [--json]              # Chrome profiles, and which site each is signed in to (and as whom)
+keystand profiles [<email>] [--site S]  # Chrome profiles; with an email or --site, who is signed in where (and as whom)
 keystand profiles scan [site...]        # re-check logins in every connected profile (creates nothing)
 keystand get <site> --dry-run           # what would happen (recipe, Chrome profile, stores, reuse); acts on nothing
 keystand plan <site|VAR>... [--json]    # before several gets: which sites work end to end, what the user does first

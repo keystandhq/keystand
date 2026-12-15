@@ -322,6 +322,12 @@ Deno.test("choose: an existing key wins (instant), else deepgram first, and it s
   assertEquals(choose([A("deepgram"), A("weatherapi")], "weatherapi").site, "weatherapi");
 });
 
+Deno.test("choose: no recipe says so, not 'sign in'", () => {
+  const p = choose([A("deepgram", { group: "not_learned" }), A("weatherapi", { group: "not_learned" })], null);
+  assertEquals(p.site, null);
+  assert(p.needs!.includes("no recipe") && !p.needs!.includes("sign_up"), p.needs!);
+});
+
 Deno.test("choose: signed out with sign_up off gives needs_human with the exact sentence; sign_up on allows it", () => {
   const out = [A("deepgram", { signedOut: true }), A("weatherapi", { signedOut: true })];
   const p = choose(out, null);
