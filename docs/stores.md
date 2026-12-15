@@ -1,65 +1,94 @@
 # Stores, ledger, where and rotate
 
-Where keys go after a mint (stores), what the ledger records, labels, permissions, Cloudflare API tokens, `init`/`up`, `where` and `rotate`. The security rules here are enforced by tests; the short list in CLAUDE.md is the summary. Where `docs/research/{architecture,security,stores-landscape,ux}.md` or `docs/stores-plan.md` disagree with this file, this file wins.
+Where keys go after a mint (stores), what the ledger records, labels, permissions, Cloudflare API tokens, `init`/`up`,
+`where` and `rotate`. The security rules here are enforced by tests; the short list in CLAUDE.md is the summary. Where
+`docs/research/{architecture,security,stores-landscape,ux}.md` or `docs/stores-plan.md` disagree with this file, this
+file wins.
 
 ## Model
 
-- A **store** stores a key and, if it can, reads it back, finds Keystand items without a pointer, and deletes them. Built-in adapters only: **no webhook/http/exec/script store and no plugin loading, ever.**
+- A **store** stores a key and, if it can, reads it back, finds Keystand items without a pointer, and deletes them.
+  Built-in adapters only: **no webhook/http/exec/script store and no plugin loading, ever.**
 - The ledger's **hint** (the only place a masked hint lives) is at most the key's first 8 and last 4 characters,
   whatever its prefix (`sk_live_…wxyz`: a long prefix leaves no random characters at the front), or `(N chars)` for a
   key under 20 characters; every path that writes one (mint, import, the popup's manual paste, adopt, discover) uses
   `key_hint` / `keyHint`.
-- A **pointer** in the ledger says where a copy lives: `{store, loc, scope, at}` with no secret and no file path. A project `.env` is `env:<project id>:<VAR>`, project id = `p-` + sha256(install_salt + git root or folder)[:8]; the salt is random in the config.
-- The **Keychain** (the recovery store: Keychain on macOS, `secret-tool` on Linux, the Credential Manager (`wincred`) on Windows, or `"recovery"` in config) is one of every project's stores by default, first in the delivery order. Turn it off with `"keychain": false` in `~/.keystand/config.json` (every project) or in a project's `.keystand.json` (that project; `true` there turns it back on). Listing it by hand (`--to env,keychain`, `stores`) keeps it either way.
-- **Safety net:** a key the site shows only once must never be lost. If, after a mint, no chosen store that can read the key back got it (every chosen delivery failed, or only write-only stores were chosen and one failed), the key goes to the Keychain **temporarily**: a pointer with `"temp": true`, the failed deliveries stay in `entry.pending` (exit 3), and `keystand sync` delivers them from that copy and then deletes it (only an item with the Keystand marker and the matching id) once nothing is pending and a chosen readable store holds the key. If the safety-net copy becomes a chosen store later (a `get` that lists it), it stops being temporary. No plaintext-file fallback: with no Keychain and no chosen store that can read a key back, Keystand refuses to mint and says what to install, unlock or choose.
-- **`import`** (a key the user already has) goes to the Keychain + ledger, as before. With the Keychain off (global or the project's `.keystand.json`) it goes to the chosen stores that can read it back instead (`.env` only with `--env`), with no safety net: an imported value isn't shown once. None of those: exit 2, nothing stored. The Cloudflare token creator always lives in the recovery store.
-- `get`: ledger pointers (value re-hashed against the ledger, recipe `check`) → `find` in read-capable stores (Keystand-tagged items for the site; id must equal sha256(value)[:12]; adopted into the ledger) → mint. Before minting, every target store must be `ready` (and, when none of them can read a key back, the Keychain as the safety net), else exit 2 with the human action. A `pending` ledger row is written before the mint; after it: ledger → every chosen store independently (the Keychain first when it is one) → the safety net if needed. Failures go into `entry.pending`, exit 3, and `keystand sync` retries them. **The mint is never retried automatically.** If a key exists but its stores are locked, Keystand refuses to mint a duplicate (use `--new`).
-- `revoke`: the website first (unchanged, stop if it fails), then delete every pointer, recovery store last. Only items carrying the Keystand marker and the matching ledger id are deleted; a `.env` line only if its value still hashes to the ledger's sha256; a write-only deploy secret only if no newer Keystand key took the name (and, for GitHub, `updatedAt` isn't after Keystand's write). Failures → `pending` for `sync`. Each copy in the
-  result's `delivered` has a `result`: `deleted`; `absent` (nothing there any more); `superseded` (a newer Keystand
-  key took the name); or `left_alone` (the name now holds another value, e.g. a teammate's: nothing is deleted, the
-  ledger forgets the pointer, `why` says so, and it is never counted as deleted; Doppler, Infisical, `.env`, Firebase,
-  Netlify, Render, Railway, GitHub and Supabase secrets). A marked vault item with another id stays a `refused`
-  pending. A deleted copy may carry a `note` (AWS: the recovery window, 7 days at least).
-- Stores run in the helper at mint/revoke time (env = the helper's own, plus values the CLI forwards for variables listed in the **global** `forward_env`), and in the CLI process for `sync`/`stores`/`doctor`.
+- A **pointer** in the ledger says where a copy lives: `{store, loc, scope, at}` with no secret and no file path. A
+  project `.env` is `env:<project id>:<VAR>`, project id = `p-` + sha256(install_salt + git root or folder)[:8]; the
+  salt is random in the config.
+- The **Keychain** (the recovery store: Keychain on macOS, `secret-tool` on Linux, the Credential Manager (`wincred`) on
+  Windows, or `"recovery"` in config) is one of every project's stores by default, first in the delivery order. Turn it
+  off with `"keychain": false` in `~/.keystand/config.json` (every project) or in a project's `.keystand.json` (that
+  project; `true` there turns it back on). Listing it by hand (`--to env,keychain`, `stores`) keeps it either way.
+- **Safety net:** a key the site shows only once must never be lost. If, after a mint, no chosen store that can read the
+  key back got it (every chosen delivery failed, or only write-only stores were chosen and one failed), the key goes to
+  the Keychain **temporarily**: a pointer with `"temp": true`, the failed deliveries stay in `entry.pending` (exit 3),
+  and `keystand sync` delivers them from that copy and then deletes it (only an item with the Keystand marker and the
+  matching id) once nothing is pending and a chosen readable store holds the key. If the safety-net copy becomes a
+  chosen store later (a `get` that lists it), it stops being temporary. No plaintext-file fallback: with no Keychain and
+  no chosen store that can read a key back, Keystand refuses to mint and says what to install, unlock or choose.
+- **`import`** (a key the user already has) goes to the Keychain + ledger, as before. With the Keychain off (global or
+  the project's `.keystand.json`) it goes to the chosen stores that can read it back instead (`.env` only with `--env`),
+  with no safety net: an imported value isn't shown once. None of those: exit 2, nothing stored. The Cloudflare token
+  creator always lives in the recovery store.
+- `get`: ledger pointers (value re-hashed against the ledger, recipe `check`) → `find` in read-capable stores
+  (Keystand-tagged items for the site; id must equal sha256(value)[:12]; adopted into the ledger) → mint. Before
+  minting, every target store must be `ready` (and, when none of them can read a key back, the Keychain as the safety
+  net), else exit 2 with the human action. A `pending` ledger row is written before the mint; after it: ledger → every
+  chosen store independently (the Keychain first when it is one) → the safety net if needed. Failures go into
+  `entry.pending`, exit 3, and `keystand sync` retries them. **The mint is never retried automatically.** If a key
+  exists but its stores are locked, Keystand refuses to mint a duplicate (use `--new`).
+- `revoke`: the website first (unchanged, stop if it fails), then delete every pointer, recovery store last. Only items
+  carrying the Keystand marker and the matching ledger id are deleted; a `.env` line only if its value still hashes to
+  the ledger's sha256; a write-only deploy secret only if no newer Keystand key took the name (and, for GitHub,
+  `updatedAt` isn't after Keystand's write). Failures → `pending` for `sync`. Each copy in the result's `delivered` has
+  a `result`: `deleted`; `absent` (nothing there any more); `superseded` (a newer Keystand key took the name); or
+  `left_alone` (the name now holds another value, e.g. a teammate's: nothing is deleted, the ledger forgets the pointer,
+  `why` says so, and it is never counted as deleted; Doppler, Infisical, `.env`, Firebase, Netlify, Render, Railway,
+  GitHub and Supabase secrets). A marked vault item with another id stays a `refused` pending. A deleted copy may carry
+  a `note` (AWS: the recovery window, 7 days at least).
+- Stores run in the helper at mint/revoke time (env = the helper's own, plus values the CLI forwards for variables
+  listed in the **global** `forward_env`), and in the CLI process for `sync`/`stores`/`doctor`.
 
 ## The stores
 
-**.env: supported, but any agent that can read files can read it. Prefer a vault.** A `.env` is a plaintext file in the project, so "the agent never sees a key" holds only
-for the other stores. `keystand stores` and `keystand init` print this line (`ENV_WARNING` in
-`src/helper/stores/env_file.ts`; JSON `warning`).
+**.env: supported, but any agent that can read files can read it. Prefer a vault.** A `.env` is a plaintext file in the
+project, so "the agent never sees a key" holds only for the other stores. `keystand stores` and `keystand init` print
+this line (`ENV_WARNING` in `src/helper/stores/env_file.ts`; JSON `warning`).
 
-| store | tool | mode | verified docs | notes |
-|---|---|---|---|---|
-| `env` | file | read-write | yes | atomic, 0600 at creation, other lines kept, no symlinks, gitignored (verified) before writing; tracked `.env` refused. **.env: supported, but any agent that can read files can read it. Prefer a vault.** |
-| `keychain` | `security -i` | read-write, recovery | yes | value passed as hex (`-X`) on stdin; any key works now |
-| `secret-tool` | libsecret | read-write, recovery | yes | attributes carry marker + id |
-| `wincred` | Windows PowerShell 5.1 (Credential Manager) | read-write, recovery | yes | Windows only. Target `keystand/<site>:<id>`, comment `keystand:<id>` (marker + id, checked before any delete); the value goes to PowerShell on stdin only, the script is fixed text with validated names (`-EncodedCommand`); at most 2560 bytes. [windows.md](windows.md). Unverified on real Windows |
-| `op` | 1Password CLI | read-write | yes | JSON template on stdin; tag `keystand`; service accounts via `OP_SERVICE_ACCOUNT_TOKEN` (set `vault`) |
-| `bw` | Bitwarden CLI | read-write | yes | base64 JSON on stdin; folder `Keystand` + custom fields in your **personal** vault (the Password Manager, not shared); needs `BW_SESSION` in the terminal the agent runs in (`export BW_SESSION=$(bw unlock --raw)`, listed in `stores.bw.forward_env`; another terminal's unlock doesn't reach it); trashed items count as gone; private-CA servers need `NODE_EXTRA_CA_CERTS` (bw refuses http) |
-| `pass` | pass | read-write | yes | `insert -m -f --` on stdin; metadata lines 2+ |
-| `doppler` | Doppler CLI | read-write | yes | `secrets set --silent --no-interactive` on stdin; named after the env var; delete only if the value hash matches (else `left_alone`). Needs write access: `doppler login` or a personal token; a `DOPPLER_TOKEN` service token (`dp.st.`, read-only unless made with write access, which Keystand can't check) is not ready. `status` and the result name the project/config and warn (never block) on a root config (`dev`, shared by the environment) or a production/staging one; a branch config (`dev_yourname`) is personal |
-| `vault` | REST (KV v2) | read-write | yes | token `VAULT_TOKEN` (a 403 on the token's own lookup, or Vault naming the token invalid, says expired/revoked: `vault login`; a 403 elsewhere names the policy and the paths it must allow); address from global `addr` or `VAULT_ADDR`, recorded in the pointer; no redirects. `status` checks the mount is KV **v2** (`sys/internal/ui/mounts/<mount>`; a v1 mount is not ready and a write there is taken back); a mount with `cas_required` works (the write names the version it replaces); `delete` removes every version (metadata delete) |
-| `infisical` | REST v4 | read-write | yes | `secretMetadata` marker; token `INFISICAL_TOKEN` of a machine identity with write access on the environment (a plain `infisical login` is not used); `init` reads the project from `.infisical.yaml`/`.yml` (`secrets-management.project-id`) or the legacy `.infisical.json` (`workspaceId`); Infisical Cloud US (`https://app.infisical.com`) by default, `stores.infisical.domain` for EU (`https://eu.infisical.com`) or self-hosted (self-hosted needs a local build: the compiled network allowlist has the two cloud hosts) |
-| `aws-sm` | aws CLI | read-write | yes | value via 0600 temp file (`file://`); tags; scheduled deletion (7 days default; the value can't be read meanwhile, `aws secretsmanager restore-secret` undoes it); global-only `endpoint` → `--endpoint-url`. `status` names the profile and region and, with no credentials, `aws sso login --profile <profile>`; revoke's output states the recovery window. `status` asks Secrets Manager for a secret that is never there, so a missing region (`NoRegion`), wrong profile or missing IAM permission shows before a mint |
-| `gcp-sm` | gcloud | read-write | yes | `--data-file=-` on stdin; labels; uses gcloud's own login (`gcloud auth login`), not Application Default Credentials (`gcloud auth application-default login`, what an app's client libraries read); a denial lists the permissions to grant (a custom role; `roles/secretmanager.admin` is the one predefined role with all of them); `delete` destroys the secret and every version. `status` probes a secret that is never there, so a project with Secret Manager off says `gcloud services enable secretmanager.googleapis.com` |
-| `azure-kv` | az | read-write | no → **experimental** | 0600 temp file; JSON shapes not in the docs; `delete` is a soft delete (the vault keeps the value recoverable until it is purged: `stores.azure-kv.purge`); `status` probes a secret that is never there |
-| `gh-secret` | gh | write-only | yes | stdin; `repo` required |
-| `vercel` | vercel ≥ 64.6 | write-only | yes | stdin, `--sensitive --force`; `project` required |
-| `wrangler` | wrangler | write-only | yes | stdin; each put deploys a Worker version |
-| `fly` | flyctl | write-only | yes | `NAME=-` on stdin, `--stage` by default |
-| `supabase` | supabase CLI | write-only (digest) | yes | Edge Function secrets: one `NAME='value'` line in a 0600 `--env-file`, `--yes`, `--project-ref`; list digest = sha256(value) (verified live) |
-| `firebase` | firebase-tools | read-write | yes | Functions secrets: `functions:secrets:set NAME --data-file -` (stdin); `access` reads back; `destroy --force` |
-| `railway` | railway | read-write | no → **experimental** | `variable set NAME --stdin --skip-deploys`; `variable list --json` has values |
-| `render` | REST | read-write | no → **experimental** | `PUT /v1/services/{id}/env-vars/{key}` (body); token `RENDER_API_KEY` |
-| `netlify` | netlify-cli (+ REST with `context`) | write-only | no → **experimental** | `env:set` takes the value only as an argument, so it isn't used: `env:import <file>` reads one `NAME='value'` line from a 0600 temp file under `~/.keystand/run` (every context and scope, as `env:set` without `--context`). With a `context` option the value goes in the HTTPS body of Netlify's API (`PATCH`/`POST /api/v1/accounts/{account}/env?site_id=`, token `NETLIFY_AUTH_TOKEN` in `forward_env`, site `NETLIFY_SITE_ID` or `netlify status --json`). `env:list --json` for matching; `env:unset` only when the value still hashes to the ledger's |
-| `latchkey` | latchkey (npm) + node | write-only | no → **experimental** | Its CLI's `auth set <service> -H ...` takes the key only as an argument, so it isn't used: Keystand runs `node` with a fixed script that finds the latchkey package beside its binary and calls its exported `runCli(["auth", "set", service, "-H", header])` with the header read from stdin (needs a Latchkey that exports `runCli`; 3.30 does). Service must be built in or `latchkey services register`ed. Revoke leaves the dead key (no marker to check) and names `latchkey auth clear <service>` |
-| `authsome`, `onecli` | none | detect only | yes | `keystand stores` explains how they get keys (authsome: `.env` + `authsome onboard`; OneCLI: its dashboard or `onecli vaults items add`) |
+| store                | tool                                        | mode                 | verified docs         | notes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| -------------------- | ------------------------------------------- | -------------------- | --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `env`                | file                                        | read-write           | yes                   | atomic, 0600 at creation, other lines kept, no symlinks, gitignored (verified) before writing; tracked `.env` refused. **.env: supported, but any agent that can read files can read it. Prefer a vault.**                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `keychain`           | `security -i`                               | read-write, recovery | yes                   | value passed as hex (`-X`) on stdin; any key works now                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `secret-tool`        | libsecret                                   | read-write, recovery | yes                   | attributes carry marker + id                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `wincred`            | Windows PowerShell 5.1 (Credential Manager) | read-write, recovery | yes                   | Windows only. Target `keystand/<site>:<id>`, comment `keystand:<id>` (marker + id, checked before any delete); the value goes to PowerShell on stdin only, the script is fixed text with validated names (`-EncodedCommand`); at most 2560 bytes. [windows.md](windows.md). Unverified on real Windows                                                                                                                                                                                                                                                                                                                              |
+| `op`                 | 1Password CLI                               | read-write           | yes                   | JSON template on stdin; tag `keystand`; service accounts via `OP_SERVICE_ACCOUNT_TOKEN` (set `vault`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `bw`                 | Bitwarden CLI                               | read-write           | yes                   | base64 JSON on stdin; folder `Keystand` + custom fields in your **personal** vault (the Password Manager, not shared); needs `BW_SESSION` in the terminal the agent runs in (`export BW_SESSION=$(bw unlock --raw)`, listed in `stores.bw.forward_env`; another terminal's unlock doesn't reach it); trashed items count as gone; private-CA servers need `NODE_EXTRA_CA_CERTS` (bw refuses http)                                                                                                                                                                                                                                   |
+| `pass`               | pass                                        | read-write           | yes                   | `insert -m -f --` on stdin; metadata lines 2+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `doppler`            | Doppler CLI                                 | read-write           | yes                   | `secrets set --silent --no-interactive` on stdin; named after the env var; delete only if the value hash matches (else `left_alone`). Needs write access: `doppler login` or a personal token; a `DOPPLER_TOKEN` service token (`dp.st.`, read-only unless made with write access, which Keystand can't check) gets a warning, not a block: a failed write leaves the key `pending` in the recovery store for `keystand sync`. `status` and the result name the project/config and warn (never block) on a root config (`dev`, shared by the environment) or a production/staging one; a branch config (`dev_yourname`) is personal |
+| `vault`              | REST (KV v2)                                | read-write           | yes                   | token `VAULT_TOKEN` (a 403 on the token's own lookup, or Vault naming the token invalid, says expired/revoked: `vault login`; a 403 elsewhere names the policy and the paths it must allow); address from global `addr` or `VAULT_ADDR`, recorded in the pointer; no redirects. `status` checks the mount is KV **v2** (`sys/internal/ui/mounts/<mount>`; a v1 mount is not ready and a write there is taken back); a mount with `cas_required` works (the write names the version it replaces); `delete` removes every version (metadata delete)                                                                                   |
+| `infisical`          | REST v4                                     | read-write           | yes                   | `secretMetadata` marker; token `INFISICAL_TOKEN` of a machine identity with write access on the environment (a plain `infisical login` is not used); `init` reads the project from `.infisical.yaml`/`.yml` (`secrets-management.project-id`) or the legacy `.infisical.json` (`workspaceId`); Infisical Cloud US (`https://app.infisical.com`) by default, `stores.infisical.domain` for EU (`https://eu.infisical.com`) or self-hosted (self-hosted needs a local build: the compiled network allowlist has the two cloud hosts)                                                                                                  |
+| `aws-sm`             | aws CLI                                     | read-write           | yes                   | value via 0600 temp file (`file://`); tags; scheduled deletion (7 days default; the value can't be read meanwhile, `aws secretsmanager restore-secret` undoes it); global-only `endpoint` → `--endpoint-url`. `status` names the profile and region and, with no credentials, `aws sso login --profile <profile>`; revoke's output states the recovery window. `status` asks Secrets Manager for a secret that is never there, so a missing region (`NoRegion`), wrong profile or missing IAM permission shows before a mint                                                                                                        |
+| `gcp-sm`             | gcloud                                      | read-write           | yes                   | `--data-file=-` on stdin; labels; uses gcloud's own login (`gcloud auth login`), not Application Default Credentials (`gcloud auth application-default login`, what an app's client libraries read); a denial lists the permissions to grant (a custom role; `roles/secretmanager.admin` is the one predefined role with all of them); `delete` destroys the secret and every version. `status` probes a secret that is never there, so a project with Secret Manager off says `gcloud services enable secretmanager.googleapis.com`                                                                                                |
+| `azure-kv`           | az                                          | read-write           | no → **experimental** | 0600 temp file; JSON shapes not in the docs; `delete` is a soft delete (the vault keeps the value recoverable until it is purged: `stores.azure-kv.purge`); `status` probes a secret that is never there                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `gh-secret`          | gh                                          | write-only           | yes                   | stdin; `repo` required                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `vercel`             | vercel ≥ 64.6                               | write-only           | yes                   | stdin, `--sensitive --force`; `project` required                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `wrangler`           | wrangler                                    | write-only           | yes                   | stdin; each put deploys a Worker version                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `fly`                | flyctl                                      | write-only           | yes                   | `NAME=-` on stdin, `--stage` by default                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `supabase`           | supabase CLI                                | write-only (digest)  | yes                   | Edge Function secrets: one `NAME='value'` line in a 0600 `--env-file`, `--yes`, `--project-ref`; list digest = sha256(value) (verified live)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `firebase`           | firebase-tools                              | read-write           | yes                   | Functions secrets: `functions:secrets:set NAME --data-file -` (stdin); `access` reads back; `destroy --force`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `railway`            | railway                                     | read-write           | no → **experimental** | `variable set NAME --stdin --skip-deploys`; `variable list --json` has values                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `render`             | REST                                        | read-write           | no → **experimental** | `PUT /v1/services/{id}/env-vars/{key}` (body); token `RENDER_API_KEY`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `netlify`            | netlify-cli (+ REST with `context`)         | write-only           | no → **experimental** | `env:set` takes the value only as an argument, so it isn't used: `env:import <file>` reads one `NAME='value'` line from a 0600 temp file under `~/.keystand/run` (every context and scope, as `env:set` without `--context`). With a `context` option the value goes in the HTTPS body of Netlify's API (`PATCH`/`POST /api/v1/accounts/{account}/env?site_id=`, token `NETLIFY_AUTH_TOKEN` in `forward_env`, site `NETLIFY_SITE_ID` or `netlify status --json`). `env:list --json` for matching; `env:unset` only when the value still hashes to the ledger's                                                                      |
+| `latchkey`           | latchkey (npm) + node                       | write-only           | no → **experimental** | Its CLI's `auth set <service> -H ...` takes the key only as an argument, so it isn't used: Keystand runs `node` with a fixed script that finds the latchkey package beside its binary and calls its exported `runCli(["auth", "set", service, "-H", header])` with the header read from stdin (needs a Latchkey that exports `runCli`; 3.30 does). Service must be built in or `latchkey services register`ed. Revoke leaves the dead key (no marker to check) and names `latchkey auth clear <service>`                                                                                                                            |
+| `authsome`, `onecli` | none                                        | detect only          | yes                   | `keystand stores` explains how they get keys (authsome: `.env` + `authsome onboard`; OneCLI: its dashboard or `onecli vaults items add`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 
 Experimental stores only work when listed in the global config. Write-only stores can't be reuse sources.
 
 ## Config
 
-`~/.keystand/config.json` (0600; created with `install_salt` on first use). The **only** place that may define stores, endpoints, binaries or env forwarding:
+`~/.keystand/config.json` (0600; created with `install_salt` on first use). The **only** place that may define stores,
+endpoints, binaries or env forwarding:
 
 ```json
 {
@@ -68,144 +97,259 @@ Experimental stores only work when listed in the global config. Write-only store
   "recovery": "keychain",
   "default": ["env", "op"],
   "reuse_from": ["op"],
-  "sites": {"openai": {"stores": ["env", "op", "gh-secret"]}},
+  "sites": { "openai": { "stores": ["env", "op", "gh-secret"] } },
   "stores": {
-    "op": {"vault": "Keystand", "forward_env": ["OP_SERVICE_ACCOUNT_TOKEN"]},
-    "vault": {"addr": "https://vault.example.com", "mount": "secret"},
-    "aws-sm": {"region": "us-east-1", "endpoint": "https://secretsmanager.us-east-1.amazonaws.com"},
-    "gh-secret": {"repo": "me/app"},
-    "azure-kv": {"vault": "my-kv"}
+    "op": { "vault": "Keystand", "forward_env": ["OP_SERVICE_ACCOUNT_TOKEN"] },
+    "vault": { "addr": "https://vault.example.com", "mount": "secret" },
+    "aws-sm": { "region": "us-east-1", "endpoint": "https://secretsmanager.us-east-1.amazonaws.com" },
+    "gh-secret": { "repo": "me/app" },
+    "azure-kv": { "vault": "my-kv" }
   }
 }
 ```
 
-Per-project `.keystand.json` (safe to commit): `{"stores": [...], "sites": {"<site>": {"stores": [...]}}, "store_options": {"op": {"vault": "Dev"}}, "strict": true, "env_file": ".env.local"}`. It may only choose stores the global config enables (listed anywhere in it, or the built-in default) and set options marked project-safe; it can never define stores, endpoints, binaries, env forwarding or argv secrets. `strict` makes not-ready stores fatal even on reuse. **No `KEYSTAND_*` env var selects or redirects a store.**
+Per-project `.keystand.json` (safe to commit):
+`{"stores": [...], "sites": {"<site>": {"stores": [...]}}, "store_options": {"op": {"vault": "Dev"}}, "strict": true, "env_file": ".env.local"}`.
+It may only choose stores the global config enables (listed anywhere in it, or the built-in default) and set options
+marked project-safe; it can never define stores, endpoints, binaries, env forwarding or argv secrets. `strict` makes
+not-ready stores fatal even on reuse. **No `KEYSTAND_*` env var selects or redirects a store.**
 
 A folder linked to a store by that store's own CLI keeps its link: for Doppler, the project and config `doppler setup`
-recorded for the project folder (or a folder above it) are used over `stores.doppler` in `~/.keystand/config.json`, so
-a key made in a folder lands where that folder's `doppler run` reads it. Order, strongest first: `--to`,
-`.keystand.json` `store_options`, the folder's link, the global config. When the link overrides a different global
-choice, the result carries a note saying so; with no link (or with `DOPPLER_TOKEN` set, when the folder's link is not
-read) the note says the global project/config was used, unless `.keystand.json` or `--to` chose both (`Store.folderScope`, `Flow.folderScoped` in `src/helper/flow.ts`).
+recorded for the project folder (or a folder above it) are used over `stores.doppler` in `~/.keystand/config.json`, so a
+key made in a folder lands where that folder's `doppler run` reads it. Order, strongest first: `--to`, `.keystand.json`
+`store_options`, the folder's link, the global config. When the link overrides a different global choice, the result
+carries a note saying so; with no link (or with `DOPPLER_TOKEN` set, when the folder's link is not read) the note says
+the global project/config was used, unless `.keystand.json` or `--to` chose both (`Store.folderScope`,
+`Flow.folderScoped` in `src/helper/flow.ts`).
 
-Project `sites.<site>` entries may hold only `stores`, `var` (the name the app reads, when it isn't the recipe's `envVar`), `perms`/`scope` (what `keystand up` asks for; same allowlist as the ledger) and `label` or `id` (which key; see "Labels and choosing a key"); `checkProject` in `src/core/config.ts` enforces the shape.
+Project `sites.<site>` entries may hold only `stores`, `var` (the name the app reads, when it isn't the recipe's
+`envVar`), `perms`/`scope` (what `keystand up` asks for; same allowlist as the ledger) and `label` or `id` (which key;
+see "Labels and choosing a key"); `checkProject` in `src/core/config.ts` enforces the shape.
 
 ## Permissions and scope (src/core/perms.ts)
 
-- Ledger entries may carry `perms` (sorted list), `scope` (dict), `permsSource` (`recipe|user|import|site`) and `permsAt`. Missing = unknown (old ledgers need no migration). `Ledger.save` refuses invalid values: perms/scope values are `[a-z0-9:._*-]` ≤ 64 chars (scope names `[a-z][a-z0-9_.-]` ≤ 32), ≤ 1024 perms / ≤ 12 scope pairs, and nothing that looks like a key (KEY_RE shape) or contains `@`.
+- Ledger entries may carry `perms` (sorted list), `scope` (dict), `permsSource` (`recipe|user|import|site`) and
+  `permsAt`. Missing = unknown (old ledgers need no migration). `Ledger.save` refuses invalid values: perms/scope values
+  are `[a-z0-9:._*-]` ≤ 64 chars (scope names `[a-z][a-z0-9_.-]` ≤ 32), ≤ 1024 perms / ≤ 12 scope pairs, and nothing
+  that looks like a key (KEY_RE shape) or contains `@`.
 - **They record what the user/recipe/import said. Keystand never verifies them with the site.** Docs and output say so.
-- Match (`perms.matches`): every requested perm granted (equal, or a `*` segment in a granted perm with the same segment count ≥ 2; bare `*`/`admin` only grant themselves) and every requested scope pair equal (key value `*` = any). Unknown never satisfies a request.
-- `Flow.get(perms=, scope=)`: `_reuse` and `_adopt` consider only matching keys; no match → mint (recorded via `Flow.new_key_perms`: recipe `perms` if declared, else the requested; requested scope) with `perms.why_none()` in `notes` (and in the MintFailed hints, the `reuse_only` human action, and the no-mint needs_human). A recipe whose declared `perms` don't cover the request → needs_human (import it instead), no mint. No request = old behaviour.
-- `keystand.result/1` gained `perms`/`scope` (null = unknown); `list --json`, `where --json`, `perms --json` (`keystand.perms/1`) carry them plus `permsSource`/`permsAt`. `keystand perms <site>` with several keys → exit 2 and a list (ask for the key id).
-- Portability: `KeyCtx.meta` = `perms.encode()` text (`"p1,p2;k=v"`); `op` (field), `bw` (custom field), `vault` (`custom_metadata`, ≤ 512 bytes), `infisical` (`secretMetadata`), `aws-sm` (tag, `b32-` base32, ≤ 256) and `gcp-sm` (labels `keystand_perms_0..7`, base32 split into 63-char pieces) write it on create; `Store.meta(ptr)` reads it back and `_adopt` records it (`permsSource: "import"`). Keychain/secret-tool are local-only (no portability to gain), others can't: adoption leaves perms unknown. `keystand perms` edits only the ledger, not stored metadata.
+- Match (`perms.matches`): every requested perm granted (equal, or a `*` segment in a granted perm with the same segment
+  count ≥ 2; bare `*`/`admin` only grant themselves) and every requested scope pair equal (key value `*` = any). Unknown
+  never satisfies a request.
+- `Flow.get(perms=, scope=)`: `_reuse` and `_adopt` consider only matching keys; no match → mint (recorded via
+  `Flow.new_key_perms`: recipe `perms` if declared, else the requested; requested scope) with `perms.why_none()` in
+  `notes` (and in the MintFailed hints, the `reuse_only` human action, and the no-mint needs_human). A recipe whose
+  declared `perms` don't cover the request → needs_human (import it instead), no mint. No request = old behaviour.
+- `keystand.result/1` gained `perms`/`scope` (null = unknown); `list --json`, `where --json`, `perms --json`
+  (`keystand.perms/1`) carry them plus `permsSource`/`permsAt`. `keystand perms <site>` with several keys → exit 2 and a
+  list (ask for the key id).
+- Portability: `KeyCtx.meta` = `perms.encode()` text (`"p1,p2;k=v"`); `op` (field), `bw` (custom field), `vault`
+  (`custom_metadata`, ≤ 512 bytes), `infisical` (`secretMetadata`), `aws-sm` (tag, `b32-` base32, ≤ 256) and `gcp-sm`
+  (labels `keystand_perms_0..7`, base32 split into 63-char pieces) write it on create; `Store.meta(ptr)` reads it back
+  and `_adopt` records it (`permsSource: "import"`). Keychain/secret-tool are local-only (no portability to gain),
+  others can't: adoption leaves perms unknown. `keystand perms` edits only the ledger, not stored metadata.
 
 ## Labels and choosing a key (src/core/labels.ts)
 
-- Reuse never picks silently: `Flow._reuse` with more than one live (status `active`) matching key returns `needs_human` (exit 2), `action: "ambiguous"`, `candidates` (`labels.candidate`: key_id, label, site, account, status, hint, createdAt, perms, scope; never values). Exactly one → reused as before. `reuse_only` (`up` phase 1) refuses the same way, so `up` mints nothing for that site. Adoption is unchanged (it only runs when no ledger key matches).
-- `Flow.get(pick_label=)`: reuse only live keys of that site with that label (perms/scope still filter); none → skip adoption and mint with that label (the site gets it too, via the recipe's `{label}`). A label held only by revoked/other-site keys doesn't block. A live same-site key with it that doesn't match (or `--new`) → `label_taken`, exit 2, no mint. `pick_id=`: exact id or unique prefix; missing/ambiguous prefix/other site/not active/lacking perms/failing check → `not_found`, exit 2; never mints or adopts. The helper takes `label`/`key_id` in the `/request` body (400 on bad shape).
-- Text rules: lookups need the `label` identifier allowlist; a *new* label (mint, rename, `import --label`) must also pass the perms secret check (no KEY_RE shape, no `@`). The helper's automatic `keystand-<project>-<date>` labels (older keys: `keyrack-…`, `keygal-…`) can look key-shaped, so they can be picked but not given. Unique per site + account among live keys (unknown account = same as any).
-- `keystand label` edits the ledger (and rewrites `keystand_label` in the key facts of vault items, below; the site's name for the key doesn't change). The first rename keeps the old name as `siteLabel`; `revoke_identity`/`match` use `labels.site_label(e)` so row-text matching (`{label}({last3})`) still finds the row. `list` shows the label right after the id (and "on site: …" when it differs); `list --label` is an `fnmatchcase` glob.
+- Reuse never picks silently: `Flow._reuse` with more than one live (status `active`) matching key returns `needs_human`
+  (exit 2), `action: "ambiguous"`, `candidates` (`labels.candidate`: key_id, label, site, account, status, hint,
+  createdAt, perms, scope; never values). Exactly one → reused as before. `reuse_only` (`up` phase 1) refuses the same
+  way, so `up` mints nothing for that site. Adoption is unchanged (it only runs when no ledger key matches).
+- `Flow.get(pick_label=)`: reuse only live keys of that site with that label (perms/scope still filter); none → skip
+  adoption and mint with that label (the site gets it too, via the recipe's `{label}`). A label held only by
+  revoked/other-site keys doesn't block. A live same-site key with it that doesn't match (or `--new`) → `label_taken`,
+  exit 2, no mint. `pick_id=`: exact id or unique prefix; missing/ambiguous prefix/other site/not active/lacking
+  perms/failing check → `not_found`, exit 2; never mints or adopts. The helper takes `label`/`key_id` in the `/request`
+  body (400 on bad shape).
+- Text rules: lookups need the `label` identifier allowlist; a _new_ label (mint, rename, `import --label`) must also
+  pass the perms secret check (no KEY_RE shape, no `@`). The helper's automatic `keystand-<project>-<date>` labels
+  (older keys: `keyrack-…`, `keygal-…`) can look key-shaped, so they can be picked but not given. Unique per site +
+  account among live keys (unknown account = same as any).
+- `keystand label` edits the ledger (and rewrites `keystand_label` in the key facts of vault items, below; the site's
+  name for the key doesn't change). The first rename keeps the old name as `siteLabel`; `revoke_identity`/`match` use
+  `labels.site_label(e)` so row-text matching (`{label}({last3})`) still finds the row. `list` shows the label right
+  after the id (and "on site: …" when it differs); `list --label` is an `fnmatchcase` glob.
 
 ## Key facts: several machines (src/core/facts.ts, src/helper/multi.ts)
 
-Both builds (Deno: `src/core/facts.ts`, `src/helper/multi.ts`, each adapter in `src/helper/stores/`); the design is [multi-machine.md](multi-machine.md). Facts are the `keystand_*`
-fields built from an allowlist (`facts.build`) and validated on the way back (`facts.parse`); never a value, hint,
-masked display, hash, `siteRecord`, path or page text. `Store.write_facts(ptr, ctx, facts)` rewrites an item only
-if it carries the Keystand marker, `ctx.key_id` and still holds the value with `ctx.sha256` (else `refused`, never
-retried); `read_facts(ptr)` returns raw fields; `find_all()` lists every Keystand item (for `list`/`adopt --from`).
+Both builds (Deno: `src/core/facts.ts`, `src/helper/multi.ts`, each adapter in `src/helper/stores/`); the design is
+[multi-machine.md](multi-machine.md). Facts are the `keystand_*` fields built from an allowlist (`facts.build`) and
+validated on the way back (`facts.parse`); never a value, hint, masked display, hash, `siteRecord`, path or page text.
+`Store.write_facts(ptr, ctx, facts)` rewrites an item only if it carries the Keystand marker, `ctx.key_id` and still
+holds the value with `ctx.sha256` (else `refused`, never retried); `read_facts(ptr)` returns raw fields; `find_all()`
+lists every Keystand item (for `list`/`adopt --from`).
 
-| store | where | written | limits |
-|---|---|---|---|
-| `op` | fields in a "Keystand" section (`keystand_id/site/perms` stay where create put them) | in the create template; rewrites `op item edit <id> --vault V --format json` with the edited item JSON on stdin (`--reveal` read, value redacted) | none |
-| `bw` | custom fields (type text) next to `managed_by` | in `create item`; rewrites `bw edit item <id>` (base64 JSON on stdin) | none |
-| `pass` | metadata lines `keystand_<field>: value`, one `keystand_history:` line per event | in `insert -m -f`; rewrite = the same insert with the value read back | none |
-| `vault` | `custom_metadata` (the POST replaces the map, so marker and id are sent again) | in the create's metadata POST | 512 bytes per value: oldest history lines dropped |
-| `infisical` | `secretMetadata` | in the create; rewrites PATCH without `secretValue` | none |
-| `aws-sm` | tags, `tag-resource --tags <JSON>` / `untag-resource --tag-keys` | after the create | 256 chars of letters, digits, spaces, `_ . : / = + - @`; no history; `delivered` space-separated |
-| `gcp-sm` | labels, `secrets update --update-labels / --remove-labels` | after the create | ids, dates, states only (`site_key_id`, `created`, `expires`, `state`, `source`, `minting`, `updated`), lowercase `[a-z0-9_-]` ≤ 63, times as `20261206t100200z` |
-| `doppler` | none (Doppler has no tags and Keystand writes nothing but the value: the ledger is the only record of where the key came from) | | |
-| `env`, `keychain`, `secret-tool`, `wincred`, write-only stores | none (local to one machine / can't be read back) | | |
+| store                                                          | where                                                                                                                          | written                                                                                                                                           | limits                                                                                                                                                           |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `op`                                                           | fields in a "Keystand" section (`keystand_id/site/perms` stay where create put them)                                           | in the create template; rewrites `op item edit <id> --vault V --format json` with the edited item JSON on stdin (`--reveal` read, value redacted) | none                                                                                                                                                             |
+| `bw`                                                           | custom fields (type text) next to `managed_by`                                                                                 | in `create item`; rewrites `bw edit item <id>` (base64 JSON on stdin)                                                                             | none                                                                                                                                                             |
+| `pass`                                                         | metadata lines `keystand_<field>: value`, one `keystand_history:` line per event                                               | in `insert -m -f`; rewrite = the same insert with the value read back                                                                             | none                                                                                                                                                             |
+| `vault`                                                        | `custom_metadata` (the POST replaces the map, so marker and id are sent again)                                                 | in the create's metadata POST                                                                                                                     | 512 bytes per value: oldest history lines dropped                                                                                                                |
+| `infisical`                                                    | `secretMetadata`                                                                                                               | in the create; rewrites PATCH without `secretValue`                                                                                               | none                                                                                                                                                             |
+| `aws-sm`                                                       | tags, `tag-resource --tags <JSON>` / `untag-resource --tag-keys`                                                               | after the create                                                                                                                                  | 256 chars of letters, digits, spaces, `_ . : / = + - @`; no history; `delivered` space-separated                                                                 |
+| `gcp-sm`                                                       | labels, `secrets update --update-labels / --remove-labels`                                                                     | after the create                                                                                                                                  | ids, dates, states only (`site_key_id`, `created`, `expires`, `state`, `source`, `minting`, `updated`), lowercase `[a-z0-9_-]` ≤ 63, times as `20261206t100200z` |
+| `doppler`                                                      | none (Doppler has no tags and Keystand writes nothing but the value: the ledger is the only record of where the key came from) |                                                                                                                                                   |                                                                                                                                                                  |
+| `env`, `keychain`, `secret-tool`, `wincred`, write-only stores | none (local to one machine / can't be read back)                                                                               |                                                                                                                                                   |                                                                                                                                                                  |
 
 Facts go only to the stores the user chose for that key (its pointers). The minting marker is a per-site item
-`keystand/<site>/000000000000` (op, bw, pass, vault, aws-sm, gcp-sm), invisible to `find`/adopt (its value doesn't
-hash to its id). A failed facts write -> `pending` `{"op": "facts", "store", "loc"}`; `sync` retries it.
+`keystand/<site>/000000000000` (op, bw, pass, vault, aws-sm, gcp-sm), invisible to `find`/adopt (its value doesn't hash
+to its id). A failed facts write -> `pending` `{"op": "facts", "store", "loc"}`; `sync` retries it.
 
 ## Cloudflare API tokens (src/helper/apimint/cloudflare.ts)
 
-- `get cloudflare` (except `--label keystand-token-creator`, which runs the browser recipe) is routed to `runGet` in `src/helper/apimint/cloudflare.ts`: perms/scope → permission groups (live list via the creator, cached in `~/.keystand/cloudflare.json`) → policies → `POST /user/tokens` as the `mint` callable of `Flow.get` → read back `GET /user/tokens/{id}` → ledger `perms` (canonical aliases or `cf:<slug>`), `scope` (`account=<id[:8]>`, `zone`, `bucket`), `permsSource: "cloudflare-api"`, `apiMinted: "cloudflare"`, `cloudflare: {tokenId, accountId, zoneId, policies, ip, expiresOn}`, `validUntil`. Recipe field `apiMint: "cloudflare"` (lint: only that value) routes another site here.
-- The token creator: ledger label `keystand-token-creator` (creators set up before the renames keep `keyrack-token-creator` / `keygal-token-creator`, still recognised), perms `api_tokens:edit`, value in the recovery store; `keystand cloudflare setup [--paste] [--account]`. Never handed out by an ordinary request (`--perm` or a preset is required). Any permission can be asked for, including user-level groups (API Tokens, memberships) and `--preset master` (every permission group on the account and the creator's user): how powerful the user's own token is, is the user's call (decided 2026-12-09).
-- `check` uses `/user/tokens/verify`; `perms <id> --verify` re-reads; `revoke` uses `DELETE /user/tokens/{id}` then `Flow.cleanup` (also the `derivedFrom` S3 entries). `--format s3`: token to the recovery store only, `R2_ACCESS_KEY_ID` (token id) + `R2_SECRET_ACCESS_KEY` (sha256 hex) as two linked entries without perms.
-- HTTPS to api.cloudflare.com/client/v4 only, no redirects or env proxies, timeouts, redacted errors. Tests: `tests/deno/cloudflare_test.ts` (fake API transport). No expiry only with `--scope ttl=none`.
+- `get cloudflare` (except `--label keystand-token-creator`, which runs the browser recipe) is routed to `runGet` in
+  `src/helper/apimint/cloudflare.ts`: perms/scope → permission groups (live list via the creator, cached in
+  `~/.keystand/cloudflare.json`) → policies → `POST /user/tokens` as the `mint` callable of `Flow.get` → read back
+  `GET /user/tokens/{id}` → ledger `perms` (canonical aliases or `cf:<slug>`), `scope` (`account=<id[:8]>`, `zone`,
+  `bucket`), `permsSource: "cloudflare-api"`, `apiMinted: "cloudflare"`,
+  `cloudflare: {tokenId, accountId, zoneId, policies, ip, expiresOn}`, `validUntil`. Recipe field
+  `apiMint: "cloudflare"` (lint: only that value) routes another site here.
+- The token creator: ledger label `keystand-token-creator` (creators set up before the renames keep
+  `keyrack-token-creator` / `keygal-token-creator`, still recognised), perms `api_tokens:edit`, value in the recovery
+  store; `keystand cloudflare setup [--paste] [--account]`. Never handed out by an ordinary request (`--perm` or a
+  preset is required). Any permission can be asked for, including user-level groups (API Tokens, memberships) and
+  `--preset master` (every permission group on the account and the creator's user): how powerful the user's own token
+  is, is the user's call (decided 2026-12-09).
+- `check` uses `/user/tokens/verify`; `perms <id> --verify` re-reads; `revoke` uses `DELETE /user/tokens/{id}` then
+  `Flow.cleanup` (also the `derivedFrom` S3 entries). `--format s3`: token to the recovery store only,
+  `R2_ACCESS_KEY_ID` (token id) + `R2_SECRET_ACCESS_KEY` (sha256 hex) as two linked entries without perms.
+- HTTPS to api.cloudflare.com/client/v4 only, no redirects or env proxies, timeouts, redacted errors. Tests:
+  `tests/deno/cloudflare_test.ts` (fake API transport). No expiry only with `--scope ttl=none`.
 
 ## `keystand init` / `keystand up` (src/helper/projectplan.ts, src/helper/projectscan.ts, src/cli/init.ts)
 
-- `init` scans (skips node_modules/.git/vendor/venv/dist/build; ≤ 5000 files, ≤ 512 KB each), maps names to recipes, and builds `.keystand.json`. Vault/deploy detection is a **hint**: a store is written only if the global config enables it (project files can't enable stores; init never edits the global config). Detected + ready but not enabled → "suggested" with the global change; otherwise "detected but not set up: <next step>". `.env` values are never kept: only names and whether a value is an `op://` reference.
-- An existing `.keystand.json` is only ever **added to** (`merge_additive`; your values win and are reported as kept), shown as a diff, and confirmed (y/N on a TTY; `--yes`; no TTY → exit 2, nothing written). The result is validated with `check_project` + `plan()` before writing and loaded back after.
-- `up`: helper `/health` → reuse-only `get` per site (`reuse_only` → `Flow.get` returns `needs_human`/`mint_needed` instead of minting) → `Flow.not_ready()` over the union of every site's targets (any → exit 2, no mint) → normal `get` per remaining site. `--dry-run` = `dry_get_report(contact=False)` per site + the readiness list; it contacts nothing.
-- Keystand only places keys; vaults deliver them (`doppler run`, `op run --env-file`, framework `.env` loading, GitHub secrets). Both commands print the run command (`runCommand` in `src/helper/projectplan.ts`).
-- **Onboarding** ([onboarding-init.md](onboarding-init.md); `src/helper/onboard.ts`, `src/helper/onboard.ts`): `init` also reports how the folder stores and reads secrets (names and files only), recommends a store with reasons (only `.env` -> Doppler, with 1Password when `op` is signed in and Infisical as alternatives; Flutter / React Native -> keep a build-time `.env` and a warning that anything in an app binary is public; a vault in use -> keep it; hosting -> deploy stores plus a vault), shows the run-script diff for the vault's own runner (`package.json` dev scripts, never `start`; `Makefile` dev/run/serve/start; `Procfile.dev`; a README section; an op `.env.tpl` with references only) and checks that every name the code reads is provided. `--store S` replaces the project's stores list (S must be enabled globally); `--wiring env` keeps a synced `.env` beside the vault; `--apply-wiring` writes the diff only when S is ready. Application code is never edited.
-- **Project root**: the nearest folder up to the git top level holding a `.keystand.json` (monorepos: one per app folder), else the git top level. `init` without a path also stops at the nearest app manifest.
-- **`copy`** (`src/helper/transfer.ts`, `src/helper/transfer.ts`): values move adapter to adapter as `Secret`s (env source: `held_secret`; vault source: its pointer, re-hashed against the ledger); target delivery through `Flow` (pointer, history `delivered`, facts). `--migrate` verifies the target (read back, or a verified digest) before deleting the source through its adapter (marker + id; `.env` line by sha256; Doppler by value); the recovery store is never a migrate source. Untracked `.env` keys need a TTY yes or `--include-untracked --yes`, get a site from a recipe or `--site`, and are recorded `imported` with an env pointer.
+- `init` scans (skips node_modules/.git/vendor/venv/dist/build; ≤ 5000 files, ≤ 512 KB each), maps names to recipes, and
+  builds `.keystand.json`. Vault/deploy detection is a **hint**: a store is written only if the global config enables it
+  (project files can't enable stores; init never edits the global config). Detected + ready but not enabled →
+  "suggested" with the global change; otherwise "detected but not set up: <next step>". `.env` values are never kept:
+  only names and whether a value is an `op://` reference.
+- **1Password vault from the repo**: the vaults `op://<vault>/…` references name (by name or id) are a proposal for
+  `stores.op.vault` (project-safe, so it goes in `.keystand.json`), never picked silently: a key saved in a shared vault
+  is shared with everyone who can open it. JSON `op_vault`: `found`, `current`, `proposed` (only with exactly one
+  vault), `in_plan`, `pending`, `sentence` ("New keys will be saved in 1Password vault <name>; everyone with access to
+  that vault can see them."), `choices` (`keystand init --op-vault <name> --yes`). It is written only with
+  `--op-vault NAME` (plus `--yes` or the TTY confirm), or by the TTY confirm of a plan that shows it; plain `--yes`
+  without a terminal leaves it out and exits 2 while the choice is pending. When 1Password isn't ready because no
+  `Keystand` vault exists, the fix names the repo's vault.
+- An existing `.keystand.json` is only ever **added to** (`merge_additive`; your values win and are reported as kept),
+  shown as a diff, and confirmed (y/N on a TTY; `--yes`; no TTY → exit 2, nothing written). The result is validated with
+  `check_project` + `plan()` before writing and loaded back after.
+- `up`: helper `/health` → reuse-only `get` per site (`reuse_only` → `Flow.get` returns `needs_human`/`mint_needed`
+  instead of minting) → `Flow.not_ready()` over the union of every site's targets (any → exit 2, no mint) → normal `get`
+  per remaining site. `--dry-run` = `dry_get_report(contact=False)` per site + the readiness list; it contacts nothing.
+- Keystand only places keys; vaults deliver them (`doppler run`, `op run --env-file`, framework `.env` loading, GitHub
+  secrets). Both commands print the run command (`runCommand` in `src/helper/projectplan.ts`).
+- **Onboarding** ([onboarding-init.md](onboarding-init.md); `src/helper/onboard.ts`, `src/helper/onboard.ts`): `init`
+  also reports how the folder stores and reads secrets (names and files only), recommends a store with reasons (only
+  `.env` -> Doppler, with 1Password when `op` is signed in and Infisical as alternatives; Flutter / React Native -> keep
+  a build-time `.env` and a warning that anything in an app binary is public; a vault in use -> keep it; hosting ->
+  deploy stores plus a vault), shows the run-script diff for the vault's own runner (`package.json` dev scripts, never
+  `start`; `Makefile` dev/run/serve/start; `Procfile.dev`; a README section; an op `.env.tpl` with references only) and
+  checks that every name the code reads is provided. `--store S` replaces the project's stores list (S must be enabled
+  globally); `--wiring env` keeps a synced `.env` beside the vault; `--apply-wiring` writes the diff only when S is
+  ready. Application code is never edited.
+- **Project root**: the nearest folder up to the git top level holding a `.keystand.json` (monorepos: one per app
+  folder), else the git top level. `init` without a path also stops at the nearest app manifest.
+- **`copy`** (`src/helper/transfer.ts`, `src/helper/transfer.ts`): values move adapter to adapter as `Secret`s (env
+  source: `held_secret`; vault source: its pointer, re-hashed against the ledger); target delivery through `Flow`
+  (pointer, history `delivered`, facts). `--migrate` verifies the target (read back, or a verified digest) before
+  deleting the source through its adapter (marker + id; `.env` line by sha256; Doppler by value); the recovery store is
+  never a migrate source. Untracked `.env` keys need a TTY yes or `--include-untracked --yes`, get a site from a recipe
+  or `--site`, and are recorded `imported` with an env pointer.
 
-Precedence for the delivery set: `--to` > project (site, then default) > global `sites.<site>.stores` > global `default` > built-in `["env"]`. The Keychain is added to every set unless `"keychain": false` (project file first, then the global config). `--to a,b:k=v,k2=v2` may name any non-experimental built-in store; inline options are limited to each store's `inline` list (vault/folder/project/repo/app names; never endpoints).
+Precedence for the delivery set: `--to` > project (site, then default) > global `sites.<site>.stores` > global `default`
+
+> built-in `["env"]`. The Keychain is added to every set unless `"keychain": false` (project file first, then the global
+> config). `--to a,b:k=v,k2=v2` may name any non-experimental built-in store; inline options are limited to each store's
+> `inline` list (vault/folder/project/repo/app names; never endpoints).
 
 ## Security rules (enforced; see tests)
 
-- Secrets travel as `Secret` (redacted repr/str/format; refuses copy/serialisation). `.reveal()` only where the value goes to stdin, a request body or a 0600 temp file.
-- `src/helper/stores/runner.ts` is the only subprocess path for stores (env_file uses plain `git` for ignore checks): `shell=False`, binary resolved to an absolute path at call time (or pinned with global `stores.<name>.bin`), env built from scratch (`PATH HOME USER LOGNAME LANG LC_ALL TMPDIR` + that store's allowlisted auth vars), stdin supplied or `/dev/null`, own session (no TTY), timeout kills the process group, output captured and redacted (raw/base64/hex/urlencoded/JSON forms). It refuses a secret in argv or env. Temp files: `~/.keystand/run/` (0700), 0600, deleted in `finally`.
-- No store puts a value in argv, with no opt-in: the runner's check has no override (`tests/deno/stores_contract_test.ts` "no store has a way to put a key on a command line"). The old global `allow_argv_secrets` (retired 2026-12-09, when netlify and latchkey stopped needing it) is still accepted in `config.json` and ignored.
-- Every identifier is allowlist-validated at the helper/CLI boundary and again in the adapter (`validate` in `src/core/idents.ts`). Pointers from the ledger are re-parsed strictly before use.
+- Secrets travel as `Secret` (redacted repr/str/format; refuses copy/serialisation). `.reveal()` only where the value
+  goes to stdin, a request body or a 0600 temp file.
+- `src/helper/stores/runner.ts` is the only subprocess path for stores (env_file uses plain `git` for ignore checks):
+  `shell=False`, binary resolved to an absolute path at call time (or pinned with global `stores.<name>.bin`), env built
+  from scratch (`PATH HOME USER LOGNAME LANG LC_ALL TMPDIR` + that store's allowlisted auth vars), stdin supplied or
+  `/dev/null`, own session (no TTY), timeout kills the process group, output captured and redacted
+  (raw/base64/hex/urlencoded/JSON forms). It refuses a secret in argv or env. Temp files: `~/.keystand/run/` (0700),
+  0600, deleted in `finally`.
+- No store puts a value in argv, with no opt-in: the runner's check has no override
+  (`tests/deno/stores_contract_test.ts` "no store has a way to put a key on a command line"). The old global
+  `allow_argv_secrets` (retired 2026-12-09, when netlify and latchkey stopped needing it) is still accepted in
+  `config.json` and ignored.
+- Every identifier is allowlist-validated at the helper/CLI boundary and again in the adapter (`validate` in
+  `src/core/idents.ts`). Pointers from the ledger are re-parsed strictly before use.
 - The ledger holds metadata and pointers only; `Ledger.save` refuses a pointer that looks like a path.
-- Never print a key anywhere; there is no agent-facing reveal/read command. Tool output reaches the user only as a redacted one-line reason.
-- `get --json` / agent output: `keystand.result/1` = `{schema, status: ok|partial|needs_human|error, action, site, key_id, hint, var, delivered[], pending[], human: {who, action, then?}, error, notes, exit}`; exit 0 ok, 2 needs human, 3 partial delivery, 1 error.
+- Never print a key anywhere; there is no agent-facing reveal/read command. Tool output reaches the user only as a
+  redacted one-line reason.
+- `get --json` / agent output: `keystand.result/1` =
+  `{schema, status: ok|partial|needs_human|error, action, site, key_id, hint, var, delivered[], pending[], human: {who, action, then?}, error, notes, exit}`;
+  exit 0 ok, 2 needs human, 3 partial delivery, 1 error.
 
 ## Adding a store
 
 1. Check the tool's real flags in its official docs; set `verified_docs` (False ⇒ `experimental = True`).
-2. Subclass `Store` in `src/helper/stores/<name>.ts` (`base.ts`): `caps`, `binary`, `authEnv`, `options` (with where each may be set), `status/store/read/find/delete/describe`. Secret only via stdin/body/`secret_file`. Mark items (tag/field/metadata `managed_by=keystand`, `keyrack_id`) and check the marker + id before deleting.
-3. Add it to `src/helper/stores/registry.ts` and `src/core/stores_table.json`, an emulator to `tests/fakes/fakecli.ts` (or a fake REST handler) and a `SPECS` row in `tests/deno/stores_contract_test.ts`. The registry test fails until you do.
-4. Make it a full store (below): `detectRules`, `listBy` + `listHeld` (+ `heldSecret` / `digest`), `after` + `afterCommand`, and tests in `tests/deno/stores_core_test.ts` / `stores_list_test.ts`.
+2. Subclass `Store` in `src/helper/stores/<name>.ts` (`base.ts`): `caps`, `binary`, `authEnv`, `options` (with where
+   each may be set), `status/store/read/find/delete/describe`. Secret only via stdin/body/`secret_file`. Mark items
+   (tag/field/metadata `managed_by=keystand`, `keyrack_id`) and check the marker + id before deleting.
+3. Add it to `src/helper/stores/registry.ts` and `src/core/stores_table.json`, an emulator to `tests/fakes/fakecli.ts`
+   (or a fake REST handler) and a `SPECS` row in `tests/deno/stores_contract_test.ts`. The registry test fails until you
+   do.
+4. Make it a full store (below): `detectRules`, `listBy` + `listHeld` (+ `heldSecret` / `digest`), `after` +
+   `afterCommand`, and tests in `tests/deno/stores_core_test.ts` / `stores_list_test.ts`.
 
 ## Stores, where, rotate (src/helper/storeview.ts, where.ts, scan.ts, fingerprint.ts, rotate.ts)
 
-Recipes say where a key comes **from**; stores say where it
-**lives**. Every `Store` class in `src/helper/stores/` is one store. Stores stay reviewed code here, never downloadable JSON.
+Recipes say where a key comes **from**; stores say where it **lives**. Every `Store` class in `src/helper/stores/` is
+one store. Stores stay reviewed code here, never downloadable JSON.
 
-- **Store interface** (class attributes on `Store`): `detect_rules` (a table: `{file|dir, why, opts: {opt: (file,
-  "re"|"json"|"text", pattern)}}`, read by `stores.detect_table`, which `project.markers` also uses), `list_by`
-  (`None` | `value` | `digest` | `date` | `name`), `list_held()` (names, updated, digest; never values),
-  `held_secret(row)` (value stores; in memory only), `digest(secret)` + `digest_verified`, `after`
-  (`none|restart|redeploy|reload`) + `after_command(ptr)`, `redeploy(ptr)` (only `fly`). Custom detectors:
-  `detect_github` (repo, `environment:` and Dependabot secrets → gh-secret `env`/`app` options), `detect_misc`
-  (docker-compose `env_file`, AWS SSM/Secrets Manager references as hints).
-- **Certainty** (`stores.certainty`): `fingerprint` (read back, hash equal) > `digest` (verified schemes only:
-  Supabase = sha256(value), checked live with a known value; Fly's digest is keyed server-side and never
-  used) > `delivery` (a ledger pointer, not updated after our write + 2 min) > `name+date` (no pointer, updated
-  within 10 min of the key's creation) > `none`. Confirmed = the first three.
-- **Fingerprints:** `fingerprint` = `h1:` + HMAC-SHA256(salt, value)[:32 hex]; 32-byte salt in the Keychain
-  (service `keystand-fingerprint`, account `salt:install`, via `security -i` stdin), secret-tool on Linux, else
+- **Store interface** (class attributes on `Store`): `detect_rules` (a table:
+  `{file|dir, why, opts: {opt: (file,
+  "re"|"json"|"text", pattern)}}`, read by `stores.detect_table`, which
+  `project.markers` also uses), `list_by` (`None` | `value` | `digest` | `date` | `name`), `list_held()` (names,
+  updated, digest; never values), `held_secret(row)` (value stores; in memory only), `digest(secret)` +
+  `digest_verified`, `after` (`none|restart|redeploy|reload`) + `after_command(ptr)`, `redeploy(ptr)` (only `fly`).
+  Custom detectors: `detect_github` (repo, `environment:` and Dependabot secrets → gh-secret `env`/`app` options),
+  `detect_misc` (docker-compose `env_file`, AWS SSM/Secrets Manager references as hints).
+- **Certainty** (`stores.certainty`): `fingerprint` (read back, hash equal) > `digest` (verified schemes only: Supabase
+  = sha256(value), checked live with a known value; Fly's digest is keyed server-side and never used) > `delivery` (a
+  ledger pointer, not updated after our write + 2 min) > `name+date` (no pointer, updated within 10 min of the key's
+  creation) > `none`. Confirmed = the first three.
+- **Fingerprints:** `fingerprint` = `h1:` + HMAC-SHA256(salt, value)[:32 hex]; 32-byte salt in the Keychain (service
+  `keystand-fingerprint`, account `salt:install`, via `security -i` stdin), secret-tool on Linux, else
   `~/.keystand/fp_salt` (0600). `record_new` writes it; `where --backfill` / `where` / `rotate` backfill rows whose
   value is readable. Tests use the file backend (the `"file"` backend in `src/helper/fingerprint.ts`) so the fake
   Keychain holds only store items. Pointers now carry `name` (the key's name in that store).
 - **`where`** (`keystand.where/2`): `where <id|label>` = pointers checked live (`verify_pointer`; `.env` pointers only
-  inside their project) + the local scan; `--repo` adds store listings. `where --repo` = `stores.where_repo`
-  (key-like names the code needs + names each detected store has → ledger key + certainty, or `key_id: null`
-  "unknown copy"). The scanner (`src/helper/scan.ts`) reads a fixed list of places (repo files, git history via `git log -S<hint
-  head>` capped at 200 commits/64 MB/60 s, shell history, rc/dotfiles, `~/.config` depth 3, global
-  `"where": {"paths", "exclude"}`), never `scan.DENY` (browser, mail, messages, photos, key stores), narrows by hint
-  and confirms by fingerprint (or sha256). It outputs path, line, var, key id; `couldn't read: grant access` for
+  inside their project) + the local scan; `--repo` adds store listings. `where --repo` = `stores.where_repo` (key-like
+  names the code needs + names each detected store has → ledger key + certainty, or `key_id: null` "unknown copy"). The
+  scanner (`src/helper/scan.ts`) reads a fixed list of places (repo files, git history via `git log -S<hint
+  head>`
+  capped at 200 commits/64 MB/60 s, shell history, rc/dotfiles, `~/.config` depth 3, global
+  `"where": {"paths", "exclude"}`), never `scan.DENY` (browser, mail, messages, photos, key stores), narrows by hint and
+  confirms by fingerprint (or sha256). It outputs path, line, var, key id; `couldn't read: grant access` for
   PermissionError (TCC); findings for shell/git history. Paths are never stored.
-- **`rotate`** (`keystand.rotate/1`): state on the old row's `rotation` (`minting → writing → retiring → finished`,
-  or `aborted`), targets without paths. The old row is `retiring` while minting (frees its label for the new key;
-  `_reuse` only takes `active`). Mint: browser recipe via the helper (`get --new --to <recovery> --label`), or
-  `kgcf.run_get` for API-minted Cloudflare tokens (same perms, account/zone/bucket/ip). Check: recipe `check` /
-  Cloudflare verify; `False` → revoke the new key (else `orphan`, label `orphan-<id>`), old back to `active`.
-  Preflight: every write target's store and the recovery store must be ready (`status()`) before the old row is
-  touched; otherwise exit 2 `locked_store`, nothing changed.
-  Writes go through `Flow._deliver` (pending → `keystand sync`), per-target state for `--resume`. `--finish`:
-  only `retiring` rows past `graceUntil`, skipped while `last_used` (Cloudflare `last_used_on`; `NEVER` = checked,
-  never used) is after the rotation. No usage signal: `held` (exit 2) if unconfirmed/by-hand/unwritable places were
-  left, else wait 7 days after the writes unless the user set `--grace`. Revoke: Cloudflare API, or the helper (which now accepts `retiring`/`orphan`;
-  an older running helper gets a one-call status flip). The old key's places that the new key took are kept by
-  `_superseded`. Never rotates the token creator or derived (S3) rows.
-
+- **`rotate`** (`keystand.rotate/1`): state on the old row's `rotation` (`minting → writing → retiring → finished`, or
+  `aborted`), targets without paths. The old row is `retiring` while minting (frees its label for the new key; `_reuse`
+  only takes `active`). Mint: browser recipe via the helper (`get --new --to <recovery> --label`), or `kgcf.run_get` for
+  API-minted Cloudflare tokens (same perms, account/zone/bucket/ip). Check: recipe `check` / Cloudflare verify; `False`
+  → revoke the new key (else `orphan`, label `orphan-<id>`), old back to `active`. Preflight: every write target's store
+  and the recovery store must be ready (`status()`) before the old row is touched; otherwise exit 2 `locked_store`,
+  nothing changed. Writes go through `Flow._deliver` (pending → `keystand sync`), per-target state for `--resume`.
+  `--finish`: only `retiring` rows past `graceUntil`, skipped while `last_used` (Cloudflare `last_used_on`; `NEVER` =
+  checked, never used) is after the rotation. No usage signal: `held` (exit 2) if unconfirmed/by-hand/unwritable places
+  were left, else wait 7 days after the writes unless the user set `--grace`. Revoke: Cloudflare API, or the helper
+  (which now accepts `retiring`/`orphan`; an older running helper gets a one-call status flip). The old key's places
+  that the new key took are kept by `_superseded`. Never rotates the token creator or derived (S3) rows.
+- **1Password references follow a rotation** (`src/helper/oprefs.ts`): a new key is a new 1Password item, and the old
+  item is deleted at `--finish` (a one-key site: right after delivery), so an `op://<vault>/<old item id>/…` reference
+  would go stale. In the project root of the folder rotate runs in (the ledger has no paths; no other folder is
+  searched), the env files at the top are read for `op://` references only (values never kept or shown). `.env.tpl`
+  lines naming the old item are rewritten to the new item once every 1Password copy is written (atomic, mode kept;
+  `rotate --dry-run` shows them as `rewired[]` with `state: "planned"`, a rotation as `"rewritten"`). A reference that
+  can't follow (another file such as `.env.local`, no new 1Password item, a new vault name that would need quoting) is
+  an `after[]` row `{store: "op", kind: "edit", file, line, name, note}`: "<file> in <root> still points at the old
+  1Password item …; run `keystand init --apply-wiring` or edit line N". `--finish` does the same check just before the
+  old item is deleted (`keys[].rewired` / `keys[].after`), and `revoke` adds a note for a `.env.tpl` line naming the
+  revoked key's item. `init`'s `.env.tpl` wiring points a line naming a rotated or revoked key's item at the newest
+  key's item.

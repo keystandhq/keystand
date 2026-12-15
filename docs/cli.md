@@ -48,12 +48,15 @@ keystand tour [deepgram|weather] [--city NAME] [--profile EMAIL] [--json] [--res
                                      # line (audio saved under ~/.keystand/tour, Play button on the setup page);
                                      # WeatherAPI gives the weather where you are. --json / no terminal: the steps
 keystand init [path] [--yes] [--json]  # scan a repo or app folder -> keys needed, vault, run command; writes .keystand.json on y/--yes
-             [--store S] [--wiring runner|env] [--apply-wiring]
+             [--store S] [--wiring runner|env] [--apply-wiring] [--op-vault V]
                                      # also: how secrets are stored/read now, a recommended store with reasons, the
                                      # run-script diff for the vault's runner (applied only with --apply-wiring or a
                                      # TTY yes, and only when the store is ready), and whether every name the code
                                      # reads is provided (docs/onboarding-init.md). No path: the nearest folder with a
-                                     # .keystand.json or app manifest, up to the git root (monorepo apps)
+                                     # .keystand.json or app manifest, up to the git root (monorepo apps).
+                                     # op:// references naming a vault: proposed as stores.op.vault (JSON op_vault:
+                                     # found, proposed, sentence, choices), written only with --op-vault V (or a TTY
+                                     # yes); several vaults: listed, none picked; a pending choice exits 2
 keystand copy <id|label|VAR|--all> --from S --to T [--migrate] [--include-untracked] [--site S] [--yes] [--json]
                                      # copy keys between stores through their adapters (keystand.copy/1); a plan
                                      # (exit 2) unless confirmed; --migrate removes the source only after the target
