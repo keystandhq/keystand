@@ -919,6 +919,16 @@
         "https://app.hume.ai/log-in"
       ]
     },
+    "llamacloud": {
+      "domains": [
+        "llamaindex.ai"
+      ],
+      "reviewed": "2026-12-15",
+      "evidence": [
+        "https://docs.cloud.llamaindex.ai/",
+        "recipes/llamacloud.json (maintainer-verified: minted)"
+      ]
+    },
     "lmnt": {
       "domains": [
         "api.lmnt.com",

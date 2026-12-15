@@ -3620,7 +3620,7 @@
       ]
     },
     "weatherapi": {
-      "endToEnd": "after-setup",
+      "endToEnd": "yes",
       "signIn": [
         "google"
       ],
@@ -3628,10 +3628,13 @@
         "google"
       ],
       "blockers": [],
-      "humanSteps": [
-        "Stay signed in to the site with Google (Keystand signs in through your browser)"
-      ],
+      "humanSteps": [],
       "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-15",
+          "result": "Windows, installed build: Google sign-in, key made, checked valid (API 200), reused, revoked (row gone)"
+        },
         {
           "by": "live-run",
           "date": "2026-12-10",

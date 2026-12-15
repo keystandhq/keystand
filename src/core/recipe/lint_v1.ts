@@ -298,8 +298,21 @@ export function permsAllowedRules(c: Ctx, steps: unknown[]): void {
   }
 }
 
+/** Playwright-only selector syntax: not CSS, so document.querySelector throws on it and the step or row button matches
+ * nothing (WeatherAPI's "button:has-text('Delete')" refused every revoke; found 2026-12-15). Use the step's `text`, or
+ * a CSS attribute of the element itself. */
+export function notCssProblem(sel: unknown): string | null {
+  if (!isStr(sel)) return null;
+  if (/:(has-text|text|text-is|text-matches|visible|nth-match)\(|:visible\b|>>|^(text|css|xpath)=/i.test(sel)) {
+    return "Playwright-only syntax (:has-text, :text, :visible, >>) is not CSS and matches nothing in the page; use the step's text, or a CSS attribute";
+  }
+  return null;
+}
+
 export function rowSelectorProblem(sel: unknown): string | null {
   if (!isStr(sel) || !(plen(sel) > 0 && plen(sel) <= 100)) return "a CSS selector of 1-100 characters";
+  const nc = notCssProblem(sel);
+  if (nc) return nc;
   if (sel.split(":has(").length - 1 > 1) return "at most one :has( (keep it short; it runs inside one row)";
   if (sel.includes(",")) return "one selector, not a list (it must match exactly one element in the row)";
   if ([EMAIL_RE, KEY_RE, UUID_RE, DIGITS_RE].some((x) => x.test(sel)) || sel.includes("://")) {
@@ -627,6 +640,10 @@ function lintStepsV1(c: Ctx): void {
     if ("textRe" in st) {
       const prob = regexProblem(st.textRe);
       if (prob) E.push(`${p}.textRe: ${prob}`);
+    }
+    {
+      const prob = notCssProblem(st.selector);
+      if (prob) E.push(`${p}.selector: ${prob}`);
     }
     pickRule(c, p, st);
     if (act === "click") {
