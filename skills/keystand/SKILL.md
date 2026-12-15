@@ -139,6 +139,9 @@ Keystand knows which Chrome profile is signed in to which site, and as which sit
   `copy`: names only in `.env`) and `steps` (`do` + `command`). Relay the recommendation and its reasons; the
   choice is the user's (`keystand init --store S --yes`, then `--apply-wiring` only if they agree to the diff).
   In a monorepo run `init` inside each app folder. Never edit application code to change how it reads keys.
+- `op_vault` (1Password references name a vault): a proposal, never yours to pick. Relay its `sentence` (keys in a
+  shared vault are visible to everyone with access) and `choices`; run `keystand init --op-vault NAME --yes` only
+  after the user names the vault.
 - `keystand copy --all --from env --to doppler --json` prints the plan (`keystand.copy/1`, exit 2): show it and ask.
   `--yes` copies keys Keystand tracks; keys it didn't make need the user's yes (`--include-untracked --yes` only
   after they agree). `--migrate` removes the old copy only after the new one is verified. No values are ever shown.
@@ -160,7 +163,9 @@ Keystand knows which Chrome profile is signed in to which site, and as which sit
   `--dry-run` plan. Then `keystand rotate <id> --json` (`keystand.rotate/1`): `new_key_id`, `written[]`, `failed[]`,
   `after[]` (what makes each place pick up the new value: `restart`, or `redeploy` with the exact `command`;
   relay those, don't run deploys yourself unless asked), `plan.unconfirmed[]` (left alone; only the user decides
-  on `--include-unconfirmed`), `plan.manual[]` (copies to update by hand).
+  on `--include-unconfirmed`), `plan.manual[]` (copies to update by hand), `rewired[]` (`.env.tpl` lines that now
+  point at the new 1Password item; an `after[]` row with `kind: "edit"` is a reference Keystand couldn't update:
+  relay its `note`).
 - Exit 0 ok; 2 needs a human (a store is locked or signed out, so nothing was made: relay `human.action`, then
   re-run; unconfirmed places, local copies, or at `--finish` the old key is still in use or `held` because the site
   doesn't show usage and places were left: relay it and point at `keystand where <id>`); 3 partial

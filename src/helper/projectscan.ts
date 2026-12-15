@@ -55,6 +55,8 @@ export const CODE_RES = [
 export const WF_RE = /\$\{\{\s*secrets\.([A-Za-z_][A-Za-z0-9_]{0,63})\s*\}\}/g;
 const ENV_LINE = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]{0,63})\s*=\s*(.*)$/;
 export const KEYISH = /(?:_API_KEY|_KEY|_TOKEN|_SECRET)$/;
+/** op://<vault>/<item>/ in a line (a vault name may have spaces; the item is a name without them or an id) */
+export const OP_REF = /op:\/\/([^/"'#\r\n]+?)\/([^/\s"'#]+)\//g;
 
 export interface ProjectScan {
   vars: Record<string, string[]>;
@@ -64,6 +66,8 @@ export interface ProjectScan {
   files: number;
   truncated: boolean;
   markers: Record<string, Record<string, any>>;
+  /** the vaults the op:// references name (init only: opVaults) */
+  op_vaults?: string[];
   /** how the app starts (init/up; set by scan) */
   start?: { cmd: string | null; from: string | null; loads_env: string | null };
 }
@@ -170,6 +174,27 @@ export async function scan(root: string): Promise<ProjectScan> {
   out.files = count;
   out.truncated = count >= MAX_FILES;
   out.markers = await markers(root, out);
+  return out;
+}
+
+/** The vaults op:// references name, in order of first use (a name or an id; invalid ones skipped). */
+export function refVaults(text: string): string[] {
+  const out: string[] = [];
+  for (const l of text.split("\n")) {
+    if (/^\s*#/.test(l)) continue;
+    for (const m of l.matchAll(OP_REF)) {
+      if (valid("vault", m[1]) && !out.includes(m[1])) out.push(m[1]);
+    }
+  }
+  return out;
+}
+
+/** The vaults the op:// references in `files` name (a PROPOSAL for stores.op.vault: init asks, never picks). */
+export async function opVaults(root: string, files: string[]): Promise<string[]> {
+  const out: string[] = [];
+  for (const rel of files) {
+    for (const v of refVaults((await readSmall(join(root, rel))) ?? "")) if (!out.includes(v)) out.push(v);
+  }
   return out;
 }
 

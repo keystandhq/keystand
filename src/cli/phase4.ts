@@ -23,6 +23,7 @@ import { Secret, StoreError, StoreStatus } from "../helper/stores/base.ts";
 import { STORES } from "../helper/stores/registry.ts";
 import { checkKeyUnlessBlocked } from "../helper/blockguard.ts";
 import { confirmRowText, parseDuration, Rotator } from "../helper/rotate.ts";
+import { describeRewired, findRefs } from "../helper/oprefs.ts";
 import * as facts from "../core/facts.ts";
 import * as multi from "../helper/multi.ts";
 import { keyFlags, recipePrefix, rotateGate } from "../helper/sitekeys.ts";
@@ -336,6 +337,21 @@ async function loadCloudflare(): Promise<any | null> {
 }
 
 // ---------------------------------------------------------------- revoke
+/** A revoked key's 1Password item named in this project's .env.tpl (or another env file): where, names only. */
+export async function staleOpRefs(e: Obj, dir = Deno.cwd()): Promise<string[]> {
+  const items = (e.pointers ?? []).filter((p: Obj) => p?.store === "op").map((p: Obj) => String(p.loc ?? ""));
+  if (!items.length) return [];
+  try {
+    const root = await projectRoot(dir);
+    return (await findRefs(root, items)).map((x) =>
+      `${x.file} in ${root} line ${x.line}` + (x.var ? ` (${x.var})` : "") + ` still points at 1Password item ` +
+      `${x.item}, deleted with this key: edit line ${x.line}, or get a new key and run \`keystand init --apply-wiring\``
+    );
+  } catch (x) {
+    if (x instanceof fs.FsDenied) return [];
+    throw x;
+  }
+}
 
 export async function cmdRevoke(c: Ctx, pos: string[], f: Flags): Promise<number> {
   const asJson = !!f["--json"];
@@ -432,6 +448,7 @@ export async function cmdRevoke(c: Ctx, pos: string[], f: Flags): Promise<number
       notes: [...(r.hints ?? []), "nothing was deleted locally"],
     });
   }
+  if (["ok", "partial"].includes(r.status)) r.notes = [...(r.notes ?? []), ...(await staleOpRefs(e))];
   return emit(c, r, asJson);
 }
 
@@ -1086,6 +1103,8 @@ export function emitRotate(c: Ctx, res: Obj, asJson: boolean): number {
           (k.usage ? ` [last use: ${k.usage}]` : ""),
       );
       if (k.stale) c.out(`keystand:   stale copies of the old key to delete: ${Rotator.describeLeft(k.stale)}`);
+      for (const x of k.rewired ?? []) c.out(`keystand:   ✓ ${describeRewired(x)}`);
+      for (const x of k.after ?? []) c.err(`keystand:   then (${x.kind}): ${x.note}`);
     }
     return res.exit;
   }
@@ -1120,6 +1139,7 @@ export function emitRotate(c: Ctx, res: Obj, asJson: boolean): number {
   }
   for (const x of res.candidates ?? []) c.err(`keystand:   ${describeCandidate(x)}`);
   for (const d of res.written ?? []) c.out(`keystand:   ✓ ${d.to || d.store}`);
+  for (const x of res.rewired ?? []) c.out(`keystand:   ${x.state === "planned" ? "edit" : "✓"} ${describeRewired(x)}`);
   for (const x of res.failed ?? []) c.err(`keystand:   ✗ ${x.store} ${x.name}: ${x.error}`);
   for (const x of res.after ?? []) {
     c.out(
@@ -1177,7 +1197,7 @@ export async function cmdRotate(c: Ctx, pos: string[], f: Flags, m: Multi): Prom
       }
       only = e.id;
     }
-    if (f["--finish"]) return emitRotate(c, await rt.finish(only), asJson);
+    if (f["--finish"]) return emitRotate(c, await rt.finish(only, Deno.cwd()), asJson);
     if (f["--resume"]) {
       const rows = entries.filter((e) => ROTATION_OPEN.includes(e.rotation?.state) && (!only || e.id === only));
       if (!rows.length) {
@@ -1189,7 +1209,11 @@ export async function cmdRotate(c: Ctx, pos: string[], f: Flags, m: Multi): Prom
       }
       let worst = 0;
       for (const e of rows) {
-        const code = emitRotate(c, await rt.resume(e, { cwd: Deno.cwd(), redeploy: !!f["--redeploy"] }), asJson);
+        const code = emitRotate(
+          c,
+          await rt.resume(e, { cwd: Deno.cwd(), here: Deno.cwd(), redeploy: !!f["--redeploy"] }),
+          asJson,
+        );
         worst = Math.max(worst, code);
       }
       return worst;
@@ -1287,6 +1311,7 @@ export async function cmdRotate(c: Ctx, pos: string[], f: Flags, m: Multi): Prom
         repo,
         scanHits: hits,
         redeploy: !!f["--redeploy"],
+        here: Deno.cwd(),
       });
       const code = emitRotate(c, res, asJson);
       worst = rank(code) > rank(worst) ? code : worst;
