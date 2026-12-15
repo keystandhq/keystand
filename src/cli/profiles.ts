@@ -348,7 +348,58 @@ function waitingText(entries: Obj[]): string {
 }
 type Level = "ok" | "warn" | "fail";
 /** The fourth part is what a person at a terminal reads instead (text, next); --json and pipes use the first three. */
-type Line = [Level, string, string | null, [string, string | null]?];
+export type Line = [Level, string, string | null, [string, string | null]?];
+
+/** A get job runs at most 360 s (src/helper/phase4.ts); a pending row younger than this may be a mint in progress. */
+export const MINTING_NOW_MS = 10 * 60 * 1000;
+
+/** The doctor's ledger lines. Keys are counted without the pending rows (a pending row is written before every mint
+ * and stays only when the run may have made a key: src/helper/flow.ts dropOrFlag), which get their own line naming
+ * each site and the row id, so the human checks those keys pages only and `keystand forget`s a row whose page shows
+ * no stray key. A row younger than MINTING_NOW_MS is a mint that may still be running: not "interrupted". */
+export function ledgerLines(entries: Obj[], now = Date.now()): Line[] {
+  const lines: Line[] = [];
+  const pend = entries.reduce((n, e) => n + (Array.isArray(e.pending) ? e.pending.length : 0), 0);
+  const rows = entries.filter((e) => e?.status === "pending");
+  const keys = entries.length - rows.length;
+  const age = (e: Obj) => now - (Date.parse(String(e.createdAt ?? "")) || 0);
+  const running = rows.filter((e) => age(e) < MINTING_NOW_MS);
+  const stale = rows.filter((e) => age(e) >= MINTING_NOW_MS);
+  lines.push([
+    pend ? "warn" : "ok",
+    `ledger: ${keys} key${keys === 1 ? "" : "s"}, ${pend} pending deliveries/deletions`,
+    pend ? "keystand sync" : null,
+    pend
+      ? [waitingText(entries), "run `keystand sync`"]
+      : [`Keys on record: ${keys}. Nothing is waiting to be saved or deleted`, null],
+  ]);
+  if (running.length) {
+    const s = [...new Set(running.map((e) => String(e.site)))].join(", ");
+    lines.push([
+      "ok",
+      `being made now: ${s}`,
+      null,
+      [`A key is being made right now (${s})`, null],
+    ]);
+  }
+  if (stale.length) {
+    const which = stale.map((e) => `${e.site} (${String(e.createdAt ?? "?").slice(0, 10)}, ${e.id})`).join("; ");
+    const one = stale.length === 1;
+    lines.push([
+      "warn",
+      `${stale.length} interrupted mint${one ? "" : "s"}, stopped at or after the create step or at an unknown ` +
+      `point: ${which}`,
+      `check ${one ? "that site's" : "those sites'"} keys page for a key Keystand never stored; none there: ` +
+      `keystand forget ${one ? stale[0].id : "<id>"}`,
+      [
+        `${one ? "A run" : `${stale.length} runs`} stopped where a key may already have been made: ${which}`,
+        `look on ${one ? "that site's" : "each site's"} keys page; if there's no key from that day, ` +
+        `\`keystand forget ${one ? stale[0].id : "<id>"}\``,
+      ],
+    ]);
+  }
+  return lines;
+}
 
 export async function cmdDoctor(c: Ctx, f: Flags): Promise<number> {
   const lines: Line[] = [];
@@ -496,27 +547,7 @@ export async function cmdDoctor(c: Ctx, f: Flags): Promise<number> {
   } finally {
     (lg as any).close?.();
   }
-  const pend = entries.reduce((n, e) => n + (Array.isArray(e.pending) ? e.pending.length : 0), 0);
-  const rows = entries.filter((e) => e.status === "pending");
-  lines.push([
-    pend ? "warn" : "ok",
-    `ledger: ${entries.length} entries, ${pend} pending deliveries/deletions`,
-    pend ? "keystand sync" : null,
-    pend
-      ? [waitingText(entries), "run `keystand sync`"]
-      : [`Key records: ${entries.length}. Nothing is waiting to be saved or deleted`, null],
-  ]);
-  if (rows.length) {
-    lines.push([
-      "warn",
-      `${rows.length} interrupted mint(s): a key may exist on the site that Keystand never stored`,
-      "check the site's keys page (keystand sync shows which)",
-      [
-        `Cut off while being made: ${rows.length}. A site may have a key Keystand never saved`,
-        "check that site's keys page; `keystand list` shows which",
-      ],
-    ]);
-  }
+  lines.push(...ledgerLines(entries));
   if (f["--json"]) {
     c.out(dumps({ schema: "keystand.doctor/1", checks: lines.map(([l, t, n]) => ({ level: l, text: t, next: n })) }, {
       indent: 2,

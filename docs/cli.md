@@ -77,7 +77,11 @@ keystand up [--dry-run] [--json] [--new]   # get every site in .keystand.json: r
                                      # ready -> action store_not_ready with store, reason, nothing_created)
 keystand stores [--json]                # every store: installed / ready / mode, one next action per line
 keystand doctor [--json]               # helper, extension, config, Keychain, stores, pending work
-                                     # (+ one warning when a newer CLI is released, with the update command)
+                                     # (+ one warning when a newer CLI is released, with the update command).
+                                     # The ledger line counts keys, not pending rows; an interrupted mint (a
+                                     # pending row older than 10 minutes: the run may have made a key) is one
+                                     # warning naming each site, date and row id, with `keystand forget <id>` for
+                                     # a row whose keys page shows no stray key; a younger one is "being made now"
 keystand update [--json]               # this CLI and each connected extension against the latest released versions
                                      # (the signed feed's `release` block; the helper's GET /version), the one
                                      # command that updates this install (brew upgrade keystand | npm install -g
