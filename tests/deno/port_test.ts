@@ -163,17 +163,18 @@ Deno.test({
   sanitizeResources: false,
   sanitizeOps: false,
   fn: async () => {
-    let approve = true;
+    let approve = true, made = FAKE_KEY;
     const t = await setup((job) => {
       if (job.cmd === "approve") return { data: { approved: approve } };
       if (job.cmd === "click") return { data: { status: "ok", url: "https://app.mockdash.dev/keys", title: "Keys" } };
-      if (job.cmd === "readkey") return { key: FAKE_KEY, account: "me@example.com", profile: "me@example.com" };
+      if (job.cmd === "readkey") return { key: made, account: "me@example.com", profile: "me@example.com" };
       if (job.cmd === "rowclick") return { data: { status: "ok", clicked: true } };
       if (job.cmd === "reload") return { data: { reloading: true } };
       return { data: { status: "ok" } };
     });
     try {
-      assertEquals((await t.post("/session/start", { site: "mockdash" })).status, 200);
+      const st = await t.post("/session/start", { site: "mockdash" });
+      assertEquals(st.status, 200);
       let r = await t.post("/drive/readkey", { env: `${t.proj}/.env` });
       assertEquals(r.status, 409, r.text);
       assert(r.body.error.includes("--mint"), r.text);
@@ -197,6 +198,16 @@ Deno.test({
       assert(e && !JSON.stringify(e).includes(FAKE_KEY));
       r = await t.post("/drive/readkey", { env: `${t.proj}/.env` }); // one mint click, one key
       assertEquals(r.status, 409, r.text);
+      // no --label: the key is named with the session's {label}, the name its fill steps typed on the site (a revoke
+      // checks the confirm dialog names our key; Axiom on Windows 2026-12-15 refused a drive-made key with no label)
+      made = FAKE_KEY.slice(0, -4) + "zzzz"; // a second, different key
+      r = await t.post("/drive/click", { ref: "e4", mint: true, prefix: "mk_" });
+      assertEquals(r.status, 200, r.text);
+      r = await t.post("/drive/readkey", { env: `${t.proj}/.env`, prefix: "mk_" });
+      assertEquals(r.status, 200, r.text);
+      const sessLabel = st.body.label;
+      assert(typeof sessLabel === "string" && sessLabel.startsWith("keystand-mockdash"), st.text);
+      assert((await ledgerOf(t.kr)).some((x) => x.label === sessLabel), "the session label names the key");
       // rowclick: a delete-like label asks the popup first; denied -> nothing clicked
       approve = false;
       r = await t.post("/drive/rowclick", { siteKeyId: "key_123", text: "Delete" });
