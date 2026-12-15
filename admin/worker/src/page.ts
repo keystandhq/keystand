@@ -37,6 +37,14 @@ ul{list-style:none;margin:0;padding:4px 6px 8px}.item{display:grid;grid-template
 textarea,input,select{font:400 14px var(--font);color:var(--text);background:var(--panel);border:1px solid var(--line2);border-radius:10px;padding:7px 10px;width:100%}select{width:auto}
 .row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}.btn{border:0;border-radius:99px;padding:7px 14px;font:600 13px var(--font);cursor:pointer;background:var(--blue);color:var(--onblue)}.btn.q{background:var(--panel2);color:var(--text)}
 .add{display:flex;gap:6px;padding:0 10px 10px}.toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:9px 16px;border-radius:99px;font:600 13px var(--font);opacity:0;transition:opacity .2s;pointer-events:none}.toast.on{opacity:1}
+.hero{display:flex;gap:22px;align-items:center;flex-wrap:wrap;background:var(--panel);border:1px solid var(--line);border-radius:20px;padding:18px 20px;margin-top:14px}
+.herobar{flex:1 1 240px;min-width:0;display:grid;gap:10px}.big{font:800 34px/1 var(--font);color:var(--ink)}
+.stack{display:flex;height:14px;border-radius:99px;overflow:hidden;background:var(--line)}.stack i{display:block;height:100%}
+.legend{display:flex;gap:6px 14px;flex-wrap:wrap;font-size:13px;color:var(--muted)}.legend span{display:inline-flex;align-items:center;gap:6px}.legend i{width:10px;height:10px;border-radius:50%;display:inline-block}
+.you{justify-self:start;border:1px solid var(--line2);background:var(--tint);color:var(--bluetext);border-radius:99px;padding:8px 16px;font:600 14px var(--font);cursor:pointer}.you b{font-size:18px}.you[aria-pressed=true]{background:var(--blue);color:var(--onblue);border-color:var(--blue)}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:10px;margin-top:12px}
+.tile{display:grid;justify-items:center;gap:4px;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:12px 8px;cursor:pointer;color:var(--text);font:inherit}
+.tile:hover{border-color:var(--line2)}.tile[aria-pressed=true]{border-color:var(--blue);box-shadow:0 0 0 3px var(--tint)}.tn{font:600 13px/1.2 var(--font);text-align:center;color:var(--ink)}.tc{font:500 11px var(--mono);color:var(--muted)}
 .err{color:var(--danger)}[hidden]{display:none!important}
 @media (max-width:480px){.bar{grid-template-columns:90px 1fr 48px}}
 </style></head><body><div class="wrap">
@@ -51,7 +59,7 @@ function h(tag,props,...kids){const e=document.createElement(tag);for(const[k,v]
 const AREAS=[["dev","Product dev"],["test","Product test"],["ux","User experience"],["visibility","Visibility"],["distribution","Distribution"],["marketing","Marketing"],["discovery","Customer discovery"],["business","Business model"],["legal","Legal"]];
 const NEXT={todo:"doing",doing:"done",done:"todo",decide:"doing",blocked:"doing"},STATUS={todo:"To do",doing:"In progress",done:"Done",decide:"Needs decision",blocked:"Blocked"};
 const OWNERS=["You","Claude","Taylor","You + Claude"];const today=new Date().toISOString().slice(0,10);
-let items=[],view={owner:"all",hide:false,open:null};
+let items=[],view={sel:"you",open:null};
 function toast(t){const e=$("toast");e.textContent=t;e.classList.add("on");clearTimeout(toast.t);toast.t=setTimeout(()=>e.classList.remove("on"),1500)}
 async function api(path,opt){const r=await fetch(path,Object.assign({headers:{"x-admin":"1","content-type":"application/json"}},opt));if(!r.ok)throw new Error(String(r.status));return r.json()}
 const num=(n)=>n==null?"–":Number(n).toLocaleString("en");
@@ -70,22 +78,40 @@ function item(r){const open=view.open===r.id,late=r.day&&r.status!=="done"&&r.da
  return h("li",{class:"item "+r.status},dot(r),h("div",{class:"body",onclick:()=>{view.open=open?null:r.id;renderBoard()}},h("div",{class:"t"},r.title),
   h("div",{class:"meta"},h("span",{class:"tag"+(/you/i.test(r.owner||"")?" you":"")},r.owner||"No owner"),r.day?h("span",{class:"tag"+(late?" late":"")},r.day.slice(5)):null,r.status==="doing"?h("span",{class:"tag"},"In progress"):null,r.status==="decide"?h("span",{class:"tag"},"Needs decision"):null),
   r.note&&!open?h("div",{class:"note"},r.note):null,ed))}
-function renderBoard(){const T=items.filter(r=>r.kind==="task"),done=T.filter(r=>r.status==="done").length;
- const shown=r=>(view.owner==="all"||(r.owner||"").includes(view.owner))&&!(view.hide&&r.status==="done");
- const youOpen=T.filter(r=>/you/i.test(r.owner||"")&&r.status!=="done").length;
- const D=items.filter(r=>r.kind==="decision"),R=items.filter(r=>r.kind==="risk");
- const lanes=AREAS.map(([k,n])=>{const all=T.filter(r=>r.area===k),its=all.filter(shown);if(!its.length)return null;const d=all.filter(r=>r.status==="done").length;
-  const inp=h("input",{placeholder:"Add a task","aria-label":"New task in "+n});
-  return h("section",{class:"lane"},h("h3",{},n,h("span",{class:"v"},d+"/"+all.length)),h("ul",{},its.map(item)),
-   h("form",{class:"add",onsubmit:async e=>{e.preventDefault();const t=inp.value.trim();if(!t)return;try{await api("/api/items",{method:"POST",body:JSON.stringify({title:t,area:k})});await loadBoard();toast("Added")}catch{toast("Couldn't add")}}},inp,h("button",{class:"btn q",type:"submit"},"Add")))});
- const chip=(label,own)=>h("button",{class:"chip","aria-pressed":String(view.owner===own),onclick:()=>{view.owner=own;renderBoard()}},label);
- $("main").replaceChildren(
-  h("div",{class:"cards"},card(done+"/"+T.length,"tasks done ("+pct(done,T.length)+")"),card(youOpen,"waiting on you"),card(T.filter(r=>r.status==="doing").length,"in progress"),card(T.filter(r=>r.status==="decide").length+D.filter(r=>r.status!=="done").length,"decisions open")),
-  h("div",{class:"tools"},chip("All","all"),chip("You","You"),chip("Claude","Claude"),chip("Taylor","Taylor"),h("button",{class:"chip","aria-pressed":String(view.hide),onclick:()=>{view.hide=!view.hide;renderBoard()}},"Hide done")),
-  h("div",{class:"grid2"},lanes),
-  h("h2",{},"Decisions"),h("div",{class:"panel"},D.sort((a,b)=>a.ord-b.ord).map(r=>h("div",{style:"padding:8px 0;border-top:1px solid var(--line)"},h("div",{class:"t"},r.title," ",h("span",{class:"tag"},r.status==="done"?"Decided":"Open")),
-   h("div",{class:"muted"},r.status==="done"?(r.answer||r.rec):"Recommended: "+(r.rec||"")),r.status!=="done"?h("div",{class:"row",style:"margin-top:6px"},h("button",{class:"btn",onclick:()=>save(r.id,{status:"done",answer:r.rec})},"Go with this")):h("div",{class:"row",style:"margin-top:6px"},h("button",{class:"btn q",onclick:()=>save(r.id,{status:"decide"})},"Reopen"))))),
-  h("h2",{},"Risks"),h("div",{class:"panel"},R.sort((a,b)=>a.ord-b.ord).map(r=>h("div",{style:"padding:8px 0;border-top:1px solid var(--line)"},h("div",{class:"t"},r.title," ",h("span",{class:"tag"},STATUS[r.status]||r.status)),h("div",{class:"muted"},r.mitigation||"")))))}
+const SVGNS="http://www.w3.org/2000/svg";
+function svg(tag,attrs){const e=document.createElementNS(SVGNS,tag);for(const[k,v]of Object.entries(attrs||{}))e.setAttribute(k,String(v));return e}
+/* A donut: segments [{n,color}] out of total, centre text lines. */
+function ring(segs,total,size,stroke,l1,l2){const r=(size-stroke)/2,c=2*Math.PI*r,box=svg("svg",{viewBox:"0 0 "+size+" "+size,width:size,height:size,"aria-hidden":"true"});
+ box.append(svg("circle",{cx:size/2,cy:size/2,r,fill:"none",stroke:"var(--line)","stroke-width":stroke}));let off=0;
+ for(const g of segs){if(!g.n||!total)continue;const len=c*g.n/total;box.append(svg("circle",{cx:size/2,cy:size/2,r,fill:"none",stroke:g.color,"stroke-width":stroke,"stroke-dasharray":len+" "+(c-len),"stroke-dashoffset":-off,transform:"rotate(-90 "+size/2+" "+size/2+")"}));off+=len}
+ const t=svg("text",{x:size/2,y:size/2+(l2?-1:5),"text-anchor":"middle",style:"font:800 "+Math.round(size/4.6)+"px var(--font);fill:var(--ink)"});t.textContent=l1;box.append(t);
+ if(l2){const u=svg("text",{x:size/2,y:size/2+size/6,"text-anchor":"middle",style:"font:500 "+Math.max(9,Math.round(size/10))+"px var(--mono);fill:var(--muted)"});u.textContent=l2;box.append(u)}return box}
+const COL={done:"var(--ok)",doing:"var(--blue)",decide:"var(--violet)",blocked:"var(--danger)"};
+function counts(list){const c={done:0,doing:0,decide:0,blocked:0,todo:0};for(const r of list)c[r.status in c?r.status:"todo"]++;return c}
+function segs(c){return [{n:c.done,color:COL.done},{n:c.doing,color:COL.doing},{n:c.decide+c.blocked,color:COL.decide}]}
+function tile(key,label,list,emoji){const c=counts(list),tot=list.length,sel=view.sel===key;
+ return h("button",{class:"tile","aria-pressed":String(sel),onclick:()=>{view.sel=sel?null:key;view.open=null;renderBoard()}},ring(segs(c),tot,76,9,tot?Math.round(100*c.done/tot)+"%":"–"),h("span",{class:"tn"},label),h("span",{class:"tc"},c.done+" of "+tot))}
+function renderBoard(){const T=items.filter(r=>r.kind==="task"),D=items.filter(r=>r.kind==="decision"),R=items.filter(r=>r.kind==="risk"),c=counts(T),tot=T.length;
+ const mine=T.filter(r=>/you/i.test(r.owner||"")),mineOpen=mine.filter(r=>r.status!=="done");
+ const legend=[["done","Done",COL.done],["doing","In progress",COL.doing],["decide","Needs decision",COL.decide],["todo","To do","var(--line2)"]];
+ const stack=h("div",{class:"stack"},legend.map(([k,,col])=>c[k]?h("i",{style:"width:"+(100*(k==="decide"?c.decide+c.blocked:c[k])/tot)+"%;background:"+col}):null));
+ const hero=h("div",{class:"hero"},ring(segs(c),tot,150,16,Math.round(100*c.done/tot)+"%",c.done+" of "+tot),
+  h("div",{class:"herobar"},h("div",{class:"big"},tot-c.done," left"),stack,h("div",{class:"legend"},legend.map(([k,n,col])=>h("span",{},h("i",{style:"background:"+col}),n+" "+(k==="decide"?c.decide+c.blocked:c[k])))),
+   h("button",{class:"you","aria-pressed":String(view.sel==="you"),onclick:()=>{view.sel=view.sel==="you"?null:"you";view.open=null;renderBoard()}},h("b",{},mineOpen.length)," waiting on you")));
+ const tiles=h("div",{class:"tiles"},AREAS.map(([k,n])=>{const l=T.filter(r=>r.area===k);return l.length?tile(k,n,l):null}),tile("decisions","Decisions",D),tile("risks","Risks",R));
+ let list=null;const sel=view.sel;
+ if(sel){let rows,title;
+  if(sel==="you"){rows=mineOpen;title="Waiting on you"}
+  else if(sel==="decisions"){rows=D;title="Decisions"}else if(sel==="risks"){rows=R;title="Risks"}
+  else{rows=T.filter(r=>r.area===sel);title=(AREAS.find(a=>a[0]===sel)||[0,sel])[1]}
+  const open=rows.filter(r=>r.status!=="done"),done=rows.filter(r=>r.status==="done"),isT=sel!=="decisions"&&sel!=="risks";
+  const inp=h("input",{placeholder:"Add a task","aria-label":"New task"});
+  const line=(r)=>r.kind==="task"?item(r):h("li",{class:"item "+(r.status==="done"?"done":"")},h("span",{class:"dot "+r.status,style:"cursor:default"},r.status==="done"?"✓":null),h("div",{class:"body",style:"cursor:default"},h("div",{class:"t"},r.title),h("div",{class:"note"},r.kind==="decision"?(r.status==="done"?(r.answer||r.rec):"Recommended: "+(r.rec||"")):(r.mitigation||"")),
+   r.kind==="decision"?h("div",{class:"row",style:"margin-top:6px"},r.status==="done"?h("button",{class:"btn q",onclick:()=>save(r.id,{status:"decide"})},"Reopen"):h("button",{class:"btn",onclick:()=>save(r.id,{status:"done",answer:r.rec})},"Go with this")):null));
+  list=h("section",{class:"lane",style:"margin-top:12px"},h("h3",{},title,h("span",{class:"v"},open.length+" open")),h("ul",{},open.length?open.sort((a,b)=>(a.ord||0)-(b.ord||0)).map(line):h("li",{class:"muted",style:"padding:8px"},"Nothing open here.")),
+   done.length?h("details",{style:"padding:0 14px 10px"},h("summary",{class:"muted",style:"cursor:pointer"},"Show done ("+done.length+")"),h("ul",{},done.map(line))):null,
+   isT&&sel!=="you"?h("form",{class:"add",onsubmit:async e=>{e.preventDefault();const t=inp.value.trim();if(!t)return;try{await api("/api/items",{method:"POST",body:JSON.stringify({title:t,area:sel})});await loadBoard();toast("Added")}catch{toast("Couldn't add")}}},inp,h("button",{class:"btn q",type:"submit"},"Add")):null)}
+ $("main").replaceChildren(hero,tiles,list||h("p",{class:"muted",style:"text-align:center;margin-top:14px"},"Tap a circle to see its tasks."))}
 async function loadBoard(){const d=await api("/api/board");items=d.items;$("who").textContent=d.email;renderBoard()}
 
 async function loadUsage(){const d=await api("/api/usage");const last=d.daily[d.daily.length-1];const tot=d.outcomes.reduce((a,x)=>a+x.n,0),ok=(d.outcomes.find(x=>x.outcome==="ok")||{n:0}).n;
