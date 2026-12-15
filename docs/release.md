@@ -235,29 +235,13 @@ half is pinned in `tools/release_sign.ts` (`RELEASE_KEYS`) and, in the two forms
   drop the old id once no release needs it. A lost or leaked key: rotate the same way and say so in an advisory;
   copies of the old install.sh saved by users then refuse new releases, which is the safe failure.
 
-## Serving the feed from Cloudflare (plan; not switched)
+## Where the feed is served
 
-Today every client fetches `https://indraneelk.github.io/keystand-recipes/v1/recipes.json(.sig)`, pushed there by
-`publish.yml`. Trust comes from the Ed25519 signature under the pinned `TRUSTED_KEYS` and the `version`
-anti-rollback, not from the host, so a second host is transport only.
-
-- **Step 1 (built, off by default):** set the repository variable `KEYSTAND_SERVE_FEED=true`. `site.yml` then
-  copies the current feed from GitHub Pages into `site/dist/feed/v1/` after `node tools/verify_bundle.js` accepts it
-  under the keys pinned in `extension/bundled.js`, adds a 5-minute `Cache-Control` for `/feed/*`, and deploys it to
-  `https://keystand.dev/feed/v1/recipes.json`. It runs after every successful "publish recipes" run, so the mirror
-  is at most one deploy behind. Nobody reads it yet; `KEYSTAND_FEED_URL=https://keystand.dev/feed/v1/recipes.json`
-  tries it on one machine.
-- **Better end state:** a separate Pages project (`keystand-feed`, on `feed.keystand.dev`) deployed by
-  `publish.yml` itself from the bundle it just signed, so a broken site build can never hold back recipe fixes.
-- **TODO (the switch, a reviewed change of its own):** it touches what the binaries and the extension are allowed
-  to reach, so it ships in a release, never as a config flip:
-  - `src/core/feed.ts` `FEED_URL` (the extension has none: it never fetches the feed);
-  - `src/permissions.ts` `FEED_HOST` and the helper's baked `--allow-net` (and the `serve` task in `deno.json`),
-    then `deno task compile`; `tests/deno/binary_test.ts` asserts the feed host in the helper's permissions;
-  - `extension/manifest.json` `host_permissions` (add the new origin; keep `https://indraneelk.github.io/*` for one
-    release so older helpers and extensions keep working);
-  - `TRUSTED_KEYS` do **not** change (same signing key); keep GitHub Pages publishing for at least one release;
-  - README, CLAUDE.md (diagram and "Renamed" table), docs/recipes.md.
+`https://recipes.keystand.dev/v1/recipes.json(.sig)` (switched 2026-12-15, before the first release). It is GitHub
+Pages of the keystand-recipes repo under our own name: a `CNAME` record `recipes` in the keystand.dev zone (not
+proxied) points at the Pages host, so the repo can move to another owner by changing that record and the repo's Pages
+custom domain, with no release. Trust comes from the Ed25519 signature under the pinned `TRUSTED_KEYS` and the
+`version` anti-rollback, not from the host.
 
 ## Risks and open points
 

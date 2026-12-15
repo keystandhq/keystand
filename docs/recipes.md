@@ -165,7 +165,7 @@ page with one confirm button). Both are engine 12 (`ENGINE_FEATURES`: `revoke.mo
 
 ## The feed
 
-- `https://indraneelk.github.io/keystand-recipes/v1/recipes.json` + `.sig` (override `KEYSTAND_FEED_URL`). Format: `{format: 1, version: YYYYMMDDHHMM, generatedAt, commit, minEngine, recipes: {site: {hash, minEngine, verified, recipe}}}`; the hash is sha256 of canonical JSON (sorted keys, Python-compatible separators and escaping: `src/core/pyjson.ts`). The signature file lists `{keyId, alg: "Ed25519", sig}`; any one verifying under a pinned key passes.
+- `https://recipes.keystand.dev/v1/recipes.json` + `.sig` (override `KEYSTAND_FEED_URL`). Format: `{format: 1, version: YYYYMMDDHHMM, generatedAt, commit, minEngine, recipes: {site: {hash, minEngine, verified, recipe}}}`; the hash is sha256 of canonical JSON (sorted keys, Python-compatible separators and escaping: `src/core/pyjson.ts`). The signature file lists `{keyId, alg: "Ed25519", sig}`; any one verifying under a pinned key passes.
 - Optional `release: {cli, extension, minCli?, minExtension?}`: the latest released versions, copied from the tracked
   `release/latest.json` (written by `deno task release latest` after a release is published, [release.md](release.md))
   when present; an invalid file fails the bundle. It shares the bundle's signature and anti-rollback. The helper

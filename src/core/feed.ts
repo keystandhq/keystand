@@ -16,7 +16,7 @@ export const TRUSTED_KEYS: Record<string, string> = {
 export const FEED_FORMAT = 1;
 export const FEED_MIN_ENGINE = 2;
 export const SHIP_LEVELS = ["canary", "minted", "lifecycle"];
-export const FEED_URL = "https://indraneelk.github.io/keystand-recipes/v1/recipes.json";
+export const FEED_URL = "https://recipes.keystand.dev/v1/recipes.json";
 
 export class FeedError extends Error {}
 

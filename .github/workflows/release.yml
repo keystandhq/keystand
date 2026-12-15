@@ -98,7 +98,7 @@ jobs:
       # goes in. Not published yet: the zip ships without a snapshot (the helper's jobs carry every recipe anyway).
       - name: Recipe snapshot for the extension zip (verified)
         run: |
-          url="https://indraneelk.github.io/keystand-recipes/v1/recipes.json"
+          url="https://recipes.keystand.dev/v1/recipes.json"
           if curl -fsSL "$url" -o extension/recipes.json && curl -fsSL "$url.sig" -o extension/recipes.json.sig; then
             node tools/verify_bundle.js extension/recipes.json
           else

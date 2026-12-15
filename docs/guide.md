@@ -153,7 +153,7 @@ your framework's own `.env` loading (Next, Vite, python-dotenv, …), or GitHub 
 1. **Your own** (taught in the popup or drive mode; `~/.keystand/recipes/`). Always used first. `keystand recipe rm <site>` drops yours.
 2. **A checkout's fetched `recipes/`** (the keystand-recipes clone `deno task recipes` makes) when `keystand` runs
    from a git checkout (dev mode; `KEYSTAND_DEV=0/1` to force).
-3. **The signed feed** (`https://indraneelk.github.io/keystand-recipes/v1/recipes.json`): only recipes the maintainer verified in their own account, signed with Ed25519 in CI, checked by the helper against pinned keys, refused if older than the last one seen. The extension never fetches it: a verified snapshot ships inside the extension, and helper jobs carry the recipe they resolved.
+3. **The signed feed** (`https://recipes.keystand.dev/v1/recipes.json`): only recipes the maintainer verified in their own account, signed with Ed25519 in CI, checked by the helper against pinned keys, refused if older than the last one seen. The extension never fetches it: a verified snapshot ships inside the extension, and helper jobs carry the recipe they resolved.
 
 `keystand recipe list` shows which copy wins for each site; `keystand recipe show <site>` prints it.
 

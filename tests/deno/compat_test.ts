@@ -154,7 +154,7 @@ Deno.test("compat: Cloudflare creator label, header prefixes, feed URL, check us
   assertEquals(CREATOR_LABEL, "keystand-token-creator");
   assertEquals(CREATOR_LABELS, ["keystand-token-creator", "keyrack-token-creator", "keygal-token-creator"]);
   assertEquals([...HEADER_PREFIXES], ["X-Keystand", "X-Keyrack", "X-KeyGal"]);
-  assertEquals(FEED_URL, "https://indraneelk.github.io/keystand-recipes/v1/recipes.json");
+  assertEquals(FEED_URL, "https://recipes.keystand.dev/v1/recipes.json");
   assertEquals(CHECK_UA, "keystand/0.2");
 });
 

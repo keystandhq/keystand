@@ -40,7 +40,7 @@ Deno.test("audit: the task is read-only (--allow-read=. and nothing else)", asyn
 Deno.test("audit: an unlisted host, call site, reveal site, field, permission or tripwire is drift", async () => {
   const base = await loadClaims(ROOT);
   const cases: [string, (c: any) => void][] = [
-    ["network.hosts", (c) => (c.allow.hosts = c.allow.hosts.filter((h: any) => h.host !== "indraneelk.github.io"))],
+    ["network.hosts", (c) => (c.allow.hosts = c.allow.hosts.filter((h: any) => h.host !== "recipes.keystand.dev"))],
     [
       "network.calls",
       (c) => (c.allow.networkCalls = c.allow.networkCalls.filter((h: any) => h.file !== "src/core/telemetry.ts")),

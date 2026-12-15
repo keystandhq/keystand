@@ -422,7 +422,7 @@
       { "host": "api.weatherapi.com", "contacted": true, "by": ["cli"], "sends": "the key in the `key` header and q=auto:ip (or a city you named), once, for the first-run tour (keystand tour weather)", "files": ["src/core/tour.ts"], "why": "WEATHER_URL: the tour's current-weather demo (the CLI's own call; the host is in the baked allow-net)", "claim": "key-destinations" },
       { "host": "app.infisical.com", "contacted": true, "by": ["cli", "helper"], "sends": "your Infisical token and the secret value (Infisical store)", "files": ["src/helper/stores/infisical.ts"], "why": "INFISICAL_DEFAULT, Infisical Cloud US (EU, eu.infisical.com, is chosen in the config; both are in STORE_REST_HOSTS)", "claim": "key-destinations" },
       { "host": "api.netlify.com", "contacted": true, "by": ["cli", "helper"], "sends": "your Netlify token, and the secret value when a deploy context is chosen (Netlify store)", "files": ["src/helper/stores/netlify.ts"], "why": "Netlify REST API (API): the env var with a context, in the HTTPS body", "claim": "key-destinations" },
-      { "host": "indraneelk.github.io", "contacted": true, "by": ["helper"], "sends": "a plain GET for recipes.json and .sig (no key, no id)", "files": ["src/core/feed.ts"], "why": "FEED_URL, the signed recipe feed", "claim": "feed-signed" },
+      { "host": "recipes.keystand.dev", "contacted": true, "by": ["helper"], "sends": "a plain GET for recipes.json and .sig (no key, no id)", "files": ["src/core/feed.ts"], "why": "FEED_URL, the signed recipe feed", "claim": "feed-signed" },
       { "host": "github.com", "contacted": false, "files": ["src/cli/port.ts", "src/generated/notices.ts", "src/helper/stores/detect.ts", "src/helper/stores/env_file.ts", "src/helper/stores/latchkey.ts", "extension/background.js", "extension/scrub.js"], "why": "links (issue forms the user opens, docs, notices) and HOOK_EXCLUDE github.com/login" },
       { "host": "keystand.dev", "contacted": false, "files": ["src/cli/setup.ts", "extension/popup.js", "extension/welcome.html", "extension/welcome.js", "src/core/update.ts", "extension/update.js"], "why": "docs links and the install command shown to the user (update.ts/update.js: the fixed curl-installer and PowerShell-installer update lines, text only; welcome.js picks which one-liner the setup page shows)" },
       { "host": "host", "contacted": false, "files": ["src/core/config.ts", "src/core/recipe/lint_v1.ts"], "why": "placeholder text in messages (https://host/...)" },
@@ -466,7 +466,7 @@
       { "file": "src/helper/apimint/cloudflare.ts", "match": "fetch(...a)", "why": "default fetchFn", "to": "api.cloudflare.com", "claim": "net-cli-helper" },
       { "file": "src/helper/apimint.ts", "match": "await fetchFn(url, {", "why": "a recipe's apiSteps (url on the recipe's domains, checked before)", "to": "recipe domains", "claim": "recipes-on-domain" },
       { "file": "src/helper/check.ts", "match": "await fetchFn(url, { method, headers, body, redirect: \"manual\"", "why": "key check: the key to the issuing provider's API (urlOn first)", "to": "recipe check host", "claim": "recipes-on-domain" },
-      { "file": "src/helper/feedpull.ts", "match": "await fetchFn(url, { headers, signal: AbortSignal.timeout(20000) })", "why": "the signed feed", "to": "indraneelk.github.io", "claim": "feed-signed" },
+      { "file": "src/helper/feedpull.ts", "match": "await fetchFn(url, { headers, signal: AbortSignal.timeout(20000) })", "why": "the signed feed", "to": "recipes.keystand.dev", "claim": "feed-signed" },
       { "file": "src/helper/server.ts", "match": "Deno.serve({", "why": "the helper's listener (hostname 127.0.0.1)", "to": "listen 127.0.0.1:8798", "claim": "helper-local-only" },
       { "file": "src/helper/server.ts", "match": "private sockets = new Set<WebSocket>();", "why": "inbound keepalive sockets (GET /ws on the same 127.0.0.1 listener; Host, chrome-extension Origin and a pairing-token hello are checked, capped, carries only hello/ping, no jobs, results or keys); the helper opens no outbound socket", "to": "listen 127.0.0.1:8798", "claim": "helper-local-only" },
       { "file": "src/helper/sitekeys.ts", "match": "await fetchFn(w.url, {", "why": "a recipe's whoami (url on the recipe's domains, checked before)", "to": "recipe domains", "claim": "recipes-on-domain" },
@@ -565,7 +565,7 @@
       { "file": "src/helper/stores/wincred.ts", "match": "const bin = atob(b64);", "why": "base64 of the value the Credential Manager script printed (data); and the UTF-16 command the script is sent as is encoded with btoa, never decoded" }
     ],
     "longLines": ["src/generated/build_info.ts", "src/generated/notices.ts", "src/generated/sites.ts", "src/generated/skill.ts"],
-    "netFixed": ["127.0.0.1:8798", "indraneelk.github.io", "api.cloudflare.com", "app.infisical.com", "eu.infisical.com", "api.render.com", "api.netlify.com", "127.0.0.1:8200", "telemetry.keystand.dev"],
+    "netFixed": ["127.0.0.1:8798", "recipes.keystand.dev", "api.cloudflare.com", "app.infisical.com", "eu.infisical.com", "api.render.com", "api.netlify.com", "127.0.0.1:8200", "telemetry.keystand.dev"],
     "profiles": {
       "phase1": [
         "--allow-env=HOME,NO_COLOR,KEYSTAND_*,KEYRACK_*,KEYGAL_*",

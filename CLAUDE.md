@@ -44,7 +44,7 @@ agent ──`keystand get <site>`──▶ helper (127.0.0.1:8798, paired) ◀�
 
 indraneelk/keystand-recipes (git) ──`deno task recipes`──▶ recipes/ here (a clone at the commit recipes.lock.json
         │                                                    pins; dev/CI only: tests, lint, site, feed bundle)
-        └─ lint → bundle → sign (Ed25519)──▶ indraneelk.github.io/keystand-recipes/v1/recipes.json(.sig)
+        └─ lint → bundle → sign (Ed25519)──▶ recipes.keystand.dev/v1/recipes.json(.sig)
                                               ▲ pulled hourly and verified by the helper only; the extension
                                                 never fetches it (bundled snapshot + recipes inside helper jobs)
 ```
@@ -398,7 +398,7 @@ names. Code: `src/core/compat.ts`; tests: `tests/deno/compat_test.ts`.
 | Store item markers | keystand spelling | keyrack and KeyGal markers (ours if any marker + matching id) |
 | Config / ledger fields | `stores`, `store_options`, pointer `store` | `sinks`, `sink_options`, `sink` (forever) |
 | Recipe v2 step names | `keystand.*`, extras `keystand` | `keyrack.*` |
-| Feed | `indraneelk.github.io/keystand-recipes` | `KEYSTAND_FEED_URL` > `KEYRACK_` > `KEYGAL_` override |
+| Feed | `recipes.keystand.dev` | `KEYSTAND_FEED_URL` > `KEYRACK_` > `KEYGAL_` override |
 
 **Restart a running helper after upgrading** (`keystand serve`): a helper started before the
 rename keeps its SQLite handle on the old `keyrack.db` (it survives the rename to `keystand.db`) and its old code

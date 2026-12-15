@@ -37,7 +37,7 @@ Deno.test({
   const p = await bin(HELPER, ["permissions"], h);
   assert(p.stdout.includes("profile phase4-helper"), p.stdout);
   assert(
-    p.stdout.includes("--allow-net=127.0.0.1:8798,indraneelk.github.io,") &&
+    p.stdout.includes("--allow-net=127.0.0.1:8798,recipes.keystand.dev,") &&
       p.stdout.includes("--allow-run=security,secret-tool,op,"),
   );
   // drive commands with no helper running: a clear message, nothing else
