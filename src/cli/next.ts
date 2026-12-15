@@ -300,6 +300,14 @@ export async function cmdDrive(
   else if (cmd === "info" && env("PROFILE")) b.profile = env("PROFILE");
   if (typeof flags["--epoch"] === "string") b.epoch = flags["--epoch"];
   if (typeof flags["--session"] === "string") b.session = flags["--session"]; // a named session: this agent's own tab
+  if (cmd === "info" && b.session && typeof flags["--profile"] !== "string") {
+    // `info --session X` asks about the session's own Chrome profile (the one it was started in), so several connected
+    // profiles need no --profile; a session that doesn't exist is said, not routed around
+    const s = await req(c, "GET", `/session?id=${encodeURIComponent(b.session)}`);
+    if (!s) return 1;
+    if (s[0] >= 400) return report(c, s[0], s[1], asJson, () => []);
+    if (typeof s[1]?.profile === "string" && s[1].profile) b.profile = s[1].profile;
+  }
   if (cmd === "signin") {
     if (pos.length) throw new UsageError("signin [--route sso|email|autofill|auto] [--email-from SENDER]");
     if (typeof flags["--route"] === "string") b.route = flags["--route"];

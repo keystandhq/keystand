@@ -288,8 +288,16 @@ export const REF: Record<string, Ref> = {
     group: "list",
     summary:
       "What a key from a site can do, from the site's brief: kinds of key, permissions, expiry and how it is revoked. Without a site, inside a session: the session tab's Chrome profile and extension version.",
-    flags: [["[<site>]", "The site. Leave it out inside a drive session."], J],
-    examples: [["keystand info openrouter"], ["keystand info", "inside a session"]],
+    flags: [
+      ["[<site>]", "The site. Leave it out inside a drive session."],
+      [
+        "--session NAME",
+        "Without a site: that session's own Chrome profile, so several connected profiles need no `--profile`.",
+      ],
+      PROFILE,
+      J,
+    ],
+    examples: [["keystand info openrouter"], ["keystand info --session mine", "inside a session"]],
     related: ["brief", "session", "get"],
   },
 
