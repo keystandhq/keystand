@@ -286,8 +286,7 @@ Deno.test({
 
 // ---- a key the page only hands over through its Copy button (Hyperbolic): never in the DOM ----
 Deno.test({
-  name:
-    "playwright run: a key that is only written to the clipboard is taken from the copy",
+  name: "playwright run: a key that is only written to the clipboard is taken from the copy",
   ignore: !HAVE,
   async fn() {
     const recipe = JSON.parse(await Deno.readTextFile(`${ROOT}/recipes/v2/hyperbolic.json`));
