@@ -109,6 +109,7 @@ export function candidate(e: any) {
     label: e?.label ?? null,
     site: e?.site ?? null,
     account: e?.account ?? null,
+    ...(e?.profile ? { profile: e.profile } : {}),
     status: e?.status ?? null,
     hint: e?.hint ?? null,
     createdAt: e?.createdAt ?? null,

@@ -190,6 +190,8 @@ export class Flow {
   readonly machine: string;
   /** `get --account`: reuse and adopt only keys of that account (set per get call). */
   wantAccount: string | null = null;
+  /** `get --profile`: reuse never hands back a key another Chrome profile made (one with no recorded profile may be). */
+  wantProfile: string | null = null;
   /** The project the caller runs in (its .env pointers are readable only from there). */
   here: Project | null = null;
 
@@ -625,10 +627,13 @@ export class Flow {
     pickId?: string | null;
     /** the site login asked for (--account): reuse and adopt only keys of that account */
     account?: string | null;
+    /** the Chrome profile named for this get (--profile), resolved; null when none was named */
+    profile?: string | null;
   }): Promise<Record<string, any>> {
     const varName = o.varName;
     validate("site", site);
     this.wantAccount = valid("account", o.account ?? "") ? o.account! : null;
+    this.wantProfile = valid("account", o.profile ?? "") ? o.profile! : null;
     validate("var", varName);
     let want: [string[], Record<string, string>];
     try {
@@ -960,7 +965,8 @@ export class Flow {
       ? only
       : (await this.ledger.load()).filter((x) =>
         x.site === site && x.status === "active" && valid("key_id", x.id ?? "") && permsMod.matches(x, ...want) &&
-        x.valueKnown !== false && (this.wantAccount === null || sameAccount(x.account, this.wantAccount))
+        x.valueKnown !== false && (this.wantAccount === null || sameAccount(x.account, this.wantAccount)) &&
+        (this.wantProfile === null || !x.profile || x.profile === this.wantProfile)
       );
     // sorted(..., key=createdAt, reverse=True): stable, ties keep reverse order like Python's reverse sort
     const entries = [...pool].map((x, i) => [x, i] as const).sort((a, b) => {

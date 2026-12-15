@@ -477,6 +477,7 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }): Promise<Res> {
         pickLabel,
         pickId,
         account: typeof b.account === "string" ? b.account : null,
+        profile: typeof b.profile === "string" && b.profile ? target : null, // only when one was named
       });
     } catch (x) {
       if (x instanceof MintFailed) {

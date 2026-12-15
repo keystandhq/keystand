@@ -411,6 +411,26 @@ both("flow: import_key keeps labels unique per site and account", async (w0) => 
   assertEquals(x.status, "ok", JSON.stringify(x));
 }, { git: true });
 
+both("flow: a named profile never gets another profile's key; each profile can hold its own", async (w0) => {
+  const w = fw(w0);
+  const A = "alice@example.com", B = "bob@example.com";
+  const a = await get(w, { label: "a", profile: A, mint: mint(w, KEY, { profile: A }) });
+  // asking for bob: alice's key is not bob's, so a key is made there
+  const b = await get(w, { label: "b", profile: B, mint: mint(w, "ex_" + "d".repeat(40), { profile: B }) });
+  assertEquals([a.status, b.status, w.minted.length], ["ok", "ok", 2], JSON.stringify(b));
+  assert(a.key_id !== b.key_id);
+  // each profile then reuses its own
+  for (const [p, k] of [[A, a.key_id], [B, b.key_id]]) {
+    const r = await get(w, { profile: p });
+    assertEquals([r.action, r.key_id], ["reused", k]);
+  }
+  // with no profile named, both are candidates, and say which profile they came from
+  const x = await get(w);
+  assertEquals([x.status, x.action], ["needs_human", "ambiguous"]);
+  assertEquals(x.candidates.map((c: any) => c.profile).sort(), [A, B]);
+  assertEquals(w.minted.length, 2);
+});
+
 both("flow: two live keys -> ambiguous with candidates, nothing minted", async (w0) => {
   const w = fw(w0);
   await get(w, { label: "one" });
