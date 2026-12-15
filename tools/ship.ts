@@ -134,11 +134,11 @@ export async function checks(): Promise<Check[]> {
   for (const [path, src] of [["/install.sh", "site/install.sh"], ["/skill.md", "skills/keystand/SKILL.md"]] as const) {
     const live = await get(`${SITE}${path}`);
     if (live.status !== 200) {
-      out.push(row("Website", "behind", `${path} answers ${live.status}`, "deno task site, then deploy"));
+      out.push(row("Website", "behind", `${path} answers ${live.status}`, "deno task deploy:site"));
     } else {out.push(
         live.text.trim() === (await read(src)).trim()
           ? row("Website", "ok", `${path} matches ${src}`)
-          : row("Website", "behind", `${path} is older than ${src}`, "deno task site, then deploy (docs/release.md)"),
+          : row("Website", "behind", `${path} is older than ${src}`, "deno task deploy:site"),
       );}
   }
   const setup = await get(`${SITE}/setup/`);
