@@ -1,6 +1,14 @@
 {
   "site": "github",
-  "snippet": null,
-  "errors": null,
-  "why": "no recipe env var"
+  "snippet": {
+    "value": {
+      "lang": "bash",
+      "label": "Get the authenticated user",
+      "code": "curl -L \\\n  -X GET \\\n  -H \"Accept: application/vnd.github+json\" \\\n  -H \"Authorization: Bearer $GH_TOKEN\" \\\n  https://api.github.com/user"
+    },
+    "source": "https://docs.github.com/en/rest/users/users?apiVersion=2022-11-28#get-the-authenticated-user",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
+  },
+  "errors": null
 }

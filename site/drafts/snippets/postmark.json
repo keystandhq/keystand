@@ -1,17 +1,6 @@
 {
   "site": "postmark",
   "snippet": null,
-  "errors": {
-    "value": [
-      {
-        "when": "invalid",
-        "sdk": "HTTP 401 (ErrorCode 10)",
-        "text": "Request does not contain a valid Server or Account token, or the wrong token type was used for the endpoint."
-      }
-    ],
-    "source": "https://postmarkapp.com/developer/api/overview",
-    "fetchedAt": "2026-12-15",
-    "confidence": "docs"
-  },
-  "why": "no recipe env var; name is the docs example"
+  "errors": null,
+  "why": "Docs name the X-Postmark-Server-Token header but the fetched overview page shows no verbatim request; a call would be constructed, so no snippet. Errors already in site data."
 }

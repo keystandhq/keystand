@@ -2,5 +2,5 @@
   "site": "twilio",
   "snippet": null,
   "errors": null,
-  "why": "needs a key and a secret, not one delivered variable"
+  "why": "the docs example needs a placeholder message SID and three variables; not worth showing"
 }

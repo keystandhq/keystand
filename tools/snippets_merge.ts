@@ -75,7 +75,10 @@ for await (const e of Deno.readDir(DIR)) {
     bad++;
     continue;
   }
-  const env: string | null = (await json(`${ROOT}recipes/${site}.json`))?.envVar ?? null;
+  // the same name the page shows: the brief's documented primary, else the recipe's
+  const env: string | null = data.envVars?.value?.primary ??
+    (await json(`${ROOT}briefs/${site}.json`))?.envVars?.value?.primary ??
+    (await json(`${ROOT}recipes/${site}.json`))?.envVar ?? null;
   const pat = (await json(`${ROOT}patterns/${site}.json`)) ?? {};
   const prefixes = ((pat.keyTypes ?? []) as { prefixes?: string[] }[]).flatMap((t) => t.prefixes ?? [])
     .filter((x) => x.length >= 3);

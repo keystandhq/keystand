@@ -25,6 +25,16 @@
     "source": "draft",
     "fetchedAt": "2026-12-09"
   },
+  "snippet": {
+    "value": {
+      "lang": "bash",
+      "label": "List your templates",
+      "code": "curl -X \"GET\" \"https://api.sendgrid.com/v3/templates\" \\\n     -H \"Authorization: Bearer $SENDGRID_API_KEY\" \\\n     -H \"Content-Type: application/json\""
+    },
+    "source": "https://www.twilio.com/docs/sendgrid/api-reference/how-to-use-the-sendgrid-v3-api/authentication",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
+  },
   "pricing": {
     "value": {
       "freeTier": false,

@@ -1,6 +1,14 @@
 {
   "site": "webshare",
-  "snippet": null,
-  "errors": null,
-  "why": "translated from a Python example, not verified against a call"
+  "snippet": {
+    "value": {
+      "lang": "bash",
+      "label": "Get your profile",
+      "code": "curl -H \"Authorization: Token $WEBSHARE_API_KEY\" \\\n  \"https://proxy.webshare.io/api/v2/profile/\""
+    },
+    "source": "https://apidocs.webshare.io/",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
+  },
+  "errors": null
 }

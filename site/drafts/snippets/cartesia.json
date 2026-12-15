@@ -1,6 +1,14 @@
 {
   "site": "cartesia",
-  "snippet": null,
-  "errors": null,
-  "why": "assembled from a spec page, not a docs example"
+  "snippet": {
+    "value": {
+      "lang": "bash",
+      "label": "List voices",
+      "code": "curl -X GET \"https://api.cartesia.ai/voices\" \\\n  -H \"Cartesia-Version: 2026-08-14\" \\\n  -H \"Authorization: Bearer $CARTESIA_API_KEY\""
+    },
+    "source": "https://docs.cartesia.ai/api-reference/voices/list",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
+  },
+  "errors": null
 }

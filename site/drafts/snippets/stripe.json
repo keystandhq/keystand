@@ -1,6 +1,14 @@
 {
   "site": "stripe",
-  "snippet": null,
-  "errors": null,
-  "why": "env var not delivered by a recipe"
+  "snippet": {
+    "value": {
+      "lang": "bash",
+      "label": "List charges",
+      "code": "curl https://api.stripe.com/v1/charges \\\n  -u \"$STRIPE_API_KEY:\""
+    },
+    "source": "https://docs.stripe.com/api/authentication",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
+  },
+  "errors": null
 }
