@@ -349,8 +349,8 @@ export async function cmdSetup(c: Ctx, rest: string[], flags: Flags, io: SetupIO
   H(1, "Chrome extension and helper");
   let s = st;
   if (s.helper !== "running") {
-    c.out("   The helper isn't running. Start it in another terminal and leave it open:");
-    c.out("     cd ~ && keystand-helper serve      (from a checkout: deno task serve)");
+    c.out("   Keystand isn't running. Start it:");
+    c.out("     keystand start      (from a checkout: deno task serve)");
     if (tty && ask("   Press Enter once it's running (s to skip):").toLowerCase() !== "s") s = await gather(c, io);
   }
   if (s.helper === "running") {

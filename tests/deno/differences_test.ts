@@ -56,7 +56,7 @@ Deno.test("D5/D6: a v1 ledger lists (its migration: ledger_test.ts); list --chec
   assertEquals(JSON.parse(ts.stdout).keys[0].stores, []);
   const chk = await tsCli(["list", "--check", "--json"], h, ROOT, { env: { KEYSTAND_NEXT_PORT: String(deadPort()) } });
   assertEquals(chk.code, 0, chk.stderr); // no helper: the list is still shown, with the last check
-  assert(chk.stderr.includes("helper isn't running"), chk.stderr);
+  assert(chk.stderr.includes("Keystand isn't running"), chk.stderr);
   assertEquals(JSON.parse(chk.stdout).keys[0].stores, []);
 });
 
@@ -79,7 +79,7 @@ Deno.test("D10: the dry-run asks keystand's helper (8798) and says to start it",
   );
   const rep = JSON.parse(r.stdout);
   assertEquals(rep.profiles.helper, "not running");
-  assertEquals(rep.profiles.human, "Start the keystand helper: keystand serve");
+  assertEquals(rep.profiles.human, "Start Keystand: keystand start");
 });
 
 Deno.test("D11: the dry-run probes env, keychain and secret-tool only; other stores say so", async () => {
@@ -271,7 +271,7 @@ Deno.test("D18: learn needs the helper (a real command)", async () => {
     { HOME: home, PATH: Deno.env.get("PATH") ?? "", KEYRACK_NEXT_PORT: String(deadPort()) },
     ROOT,
   );
-  assert(ts.stderr.includes("helper isn't running"), ts.stderr);
+  assert(ts.stderr.includes("Keystand isn't running"), ts.stderr);
 });
 
 // ---------------------------------------------------------------- Phase 4 (tests/deno/diff4_test.ts fixture)
@@ -316,7 +316,7 @@ Deno.test("D21: rotate on a key not pinned to its row: the decision table refuse
 Deno.test("D22: `check` runs in keystand's helper: no helper, no check", async () => {
   const r = await tsOnly([{ args: ["check", ID.K, "--json"] }]);
   assertEquals([r.ts.runs[0].code, r.ts.runs[0].stdout], [1, ""]);
-  assert(r.ts.runs[0].stderr.includes("the helper isn't running"), r.ts.runs[0].stderr);
+  assert(r.ts.runs[0].stderr.includes("Keystand isn't running"), r.ts.runs[0].stderr);
 });
 
 Deno.test("D23: ledger status is a command (keyrack.ledger/1)", async () => {

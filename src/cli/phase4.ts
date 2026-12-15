@@ -182,7 +182,7 @@ export async function requestGet(c: Ctx, fl: Flow, site: string, o: Obj, quiet: 
     return result("needs_human", {
       site,
       human: human(
-        "Start the keystand helper in a terminal: keystand serve (and keep Chrome open with the extension paired)",
+        "Start Keystand: keystand start (and keep Chrome open with the extension paired)",
         `keystand get ${site}`,
       ),
     });
@@ -457,8 +457,8 @@ export async function cmdRevoke(c: Ctx, pos: string[], f: Flags): Promise<number
     return out("error", {
       entry: e,
       reason: "helper_down",
-      error: "the helper isn't running",
-      human: human("Start the helper: keystand serve", `keystand revoke ${e.id} --yes`),
+      error: "Keystand isn't running",
+      human: human("Start Keystand: keystand start", `keystand revoke ${e.id} --yes`),
     });
   }
   r = r && typeof r === "object" ? r : {};
@@ -482,7 +482,7 @@ export async function cmdMatch(c: Ctx, pos: string[], f: Flags): Promise<number>
     [st, r] = await call(c.home, "POST", "/p4/match", { id: pos[0], cwd: Deno.cwd() }, 200_000);
   } catch (x) {
     if (!(x instanceof HelperDown)) throw x;
-    c.err("keystand: the helper isn't running (keystand serve)");
+    c.err("keystand: Keystand isn't running (keystand start)");
     return 1;
   }
   if (f["--json"]) {
@@ -1045,7 +1045,7 @@ function rotator(c: Ctx, fl: Flow, f: Flags, recipes: Obj): Rotator {
         });
       } catch (x) {
         if (!(x instanceof HelperDown)) throw x;
-        return result("error", { site: e.site, entry: e, error: "the helper isn't running (keystand serve)" });
+        return result("error", { site: e.site, entry: e, error: "Keystand isn't running (keystand start)" });
       }
     },
     check: async (e) => {
@@ -1082,7 +1082,7 @@ function rotator(c: Ctx, fl: Flow, f: Flags, recipes: Obj): Rotator {
         });
       } catch (x) {
         if (!(x instanceof HelperDown)) throw x;
-        return result("error", { site: e.site, entry: e, error: "the helper isn't running (keystand serve)" });
+        return result("error", { site: e.site, entry: e, error: "Keystand isn't running (keystand start)" });
       }
     },
     lastUsed: async (e) => {

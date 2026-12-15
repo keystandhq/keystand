@@ -212,7 +212,7 @@ Deno.test("plan: sign_up / accept_terms / trusted_clicks / mint_approval in the 
     item(p, "mint_popup").text,
     "Approve 2 new keys in the Keystand popup when it asks (or let agents make keys without asking: keystand settings set mint_approval trusted)",
   );
-  assertEquals(item(p, "serve").text, "Start the helper: keystand serve (leave it running)");
+  assertEquals(item(p, "serve").text, "Start Keystand: keystand start");
   assertEquals(p.status, "ok", "tips and serve don't need the human");
   await policy(w, { sign_up: true });
   p = await plan(w, ["alpha"]);
@@ -420,7 +420,7 @@ Deno.test("plan CLI: usage, --file, unreadable file, a dead helper, never a key 
   assertEquals(row(j, "no-such-site-zz").group, "not_learned");
   r = await tsCli(["plan", "groq"], home, ROOT, { env });
   assert(r.stdout.includes("Before you start"), r.stdout);
-  assert(r.stdout.includes("keystand serve"), r.stdout);
+  assert(r.stdout.includes("keystand start"), r.stdout);
   // read-only: nothing written in the home (no ledger, no sites.json, no queue)
   const names: string[] = [];
   try {

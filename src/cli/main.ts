@@ -49,7 +49,7 @@ import { cmdAdd } from "./add.ts";
 import { cmdSetup } from "./setup.ts";
 import { cmdTour } from "./tour.ts";
 import * as port from "./port.ts";
-import { cmdAutostart } from "./autostart.ts";
+import { cmdAutostart, cmdStart, cmdStop } from "./autostart.ts";
 import * as T from "../core/telemetry.ts";
 import { cmdTelemetry, projectPolicy } from "./telemetry.ts";
 import { cmdUpdate } from "./update.ts";
@@ -414,7 +414,7 @@ async function cmdList(a: Args, w: World, c: next.Ctx): Promise<number> {
       if (st >= 400) err(`keystand: check: ${d?.error ?? st}`);
     } catch (x) {
       if (!(x instanceof next.HelperDown)) throw x;
-      c.err("keystand: the helper isn't running (keystand serve), so the list shows the last check");
+      c.err("keystand: Keystand isn't running (keystand start), so the list shows the last check");
     }
   }
   const lg = ledgerFor(w.home); // SQLite (keystand.db) + the ledger.json export the Python build reads
@@ -477,7 +477,8 @@ function cmdPermissions(): number {
 const HELP = `keystand ${VERSION} (engine ${ENGINE})
 ${START_HERE.join("\n")}
 usage:
-  keystand serve                      the helper on 127.0.0.1:8798
+  keystand start | stop               run Keystand in the background, now and at every login
+  keystand serve                      the same, in this terminal (from a checkout)
   keystand pair <code> | pair list | pair revoke <profile|--all>
   keystand session start <site> [--label L] [--domains a.com,b.com] [--profile EMAIL] | session [status] | session end   [--session NAME]
   keystand open <url> | snapshot | look | click <ref> [--mint] | fill <ref> <value> | rows | info   (in a session)
@@ -627,6 +628,10 @@ async function dispatch(argv: string[]): Promise<number> {
     const rest1 = a.pos.slice(1);
     if (["get", "info", "heal"].includes(cmd) && rest1[0] && rest1[0] !== "apply") T.note({ site: rest1[0] });
     switch (cmd) {
+      case "start":
+        return await cmdStart(c);
+      case "stop":
+        return await cmdStop(c);
       case "serve":
         return await next.cmdServe(c, a.flags);
       case "pair":

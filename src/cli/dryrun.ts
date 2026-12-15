@@ -433,7 +433,7 @@ function whyNone(site: string, entries: Obj[], want: string[], scope: perms.Scop
 async function dryProfiles(o: DryOpts, site: string, need: number): Promise<Obj> {
   const live = o.helper ? await o.helper() : null;
   if (live === null) {
-    return { helper: "not running", ok: false, human: "Start the keystand helper: keystand serve" };
+    return { helper: "not running", ok: false, human: "Start Keystand: keystand start" };
   }
   const names = live.map((x) => String(x.profile));
   const read = async (f: string) => {

@@ -180,7 +180,7 @@ export async function cmdProfiles(c: Ctx, pos: string[], f: Flags): Promise<numb
     if (s.startsWith("\n")) c.out();
     wrap(c.ui, s).forEach((l) => c.out(l));
   };
-  if (live === null) say("(helper isn't running: keystand serve; showing what was saved)");
+  if (live === null) say("(Keystand isn't running: keystand start; showing what was saved)");
   else if (!live.length) say("(no Keystand connected)");
   if (pick) {
     printProfiles(c, rep.profiles.filter((x: Obj) => x.profile === pick), rows);
@@ -209,7 +209,7 @@ async function scan(c: Ctx, wanted: string[], f: Flags): Promise<number> {
   const asJson = !!f["--json"];
   const live = await liveProfiles(c);
   if (live === null) {
-    c.err("keystand: helper isn't running. Start it with `keystand serve`.");
+    c.err("keystand: Keystand is not running. Start it with `keystand start`.");
     return 1;
   }
   const [, listed] = await call(c.home, "GET", "/recipes");
@@ -358,7 +358,7 @@ export async function cmdDoctor(c: Ctx, f: Flags): Promise<number> {
     lines.push(
       code === 200
         ? ["ok", `helper running on ${HOST}:${PORT}`, null, [`The helper is running. ${HELPER}`, null]]
-        : ["fail", `helper answered ${code}`, "restart it: keystand serve"],
+        : ["fail", `helper answered ${code}`, "restart it: keystand stop, then keystand start"],
     );
     let live: Obj[] = [];
     try {
@@ -407,9 +407,9 @@ export async function cmdDoctor(c: Ctx, f: Flags): Promise<number> {
     }
   } catch (e) {
     if (!(e instanceof HelperDown) && (e as Error).name !== "TimeoutError") throw e;
-    lines.push(["fail", "helper isn't running", "keystand serve", [
-      `The helper isn't running. ${HELPER}`,
-      "run `keystand serve` and leave that terminal open (`keystand autostart on` starts it when you sign in)",
+    lines.push(["fail", "Keystand is not running", "keystand start", [
+      `The Keystand isn't running. ${HELPER}`,
+      "run `keystand start` once; it also starts when you log in",
     ]]);
   }
   // A newer CLI released (the signed feed's release block; shown only then): the one command, `keystand update` for more.

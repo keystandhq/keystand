@@ -3,6 +3,7 @@
 // store CLIs first on PATH for every process, the helper on a dead port, and the normalisation allowed for the
 // documented intentional differences. keystand's answers are compared with what the Python build answered on the
 // same fixture, frozen as goldens (tests/fixtures/golden/diff4/) when it was removed (2026-12-08).
+import { oldWords } from "./_oldwords.ts";
 import { assertEquals } from "./_assert.ts";
 import { allowTestRoots, deadPort, ROOT, type Run, tempHome, tsCli } from "./_helpers.ts";
 import { FAKE_TOOLS, writeWrapper } from "./_fakes.ts";
@@ -298,7 +299,7 @@ export const dropEnvWarning = (s: string) => s.split("\n").filter((l) => !l.incl
 export const EXPIRY_K = new Date(Date.now() + 4 * 86400_000).toISOString().slice(0, 10);
 
 export function normText(s: string, w: World): string {
-  return dropEnvWarning(s).replaceAll(EXPIRY_K, "2026-12-12").replace(
+  return oldWords(dropEnvWarning(s)).replaceAll(EXPIRY_K, "2026-12-12").replace(
     /^keystand: first time on this machine\?.*\n/m,
     "",
   ) // keystand init's setup hint (D36)
@@ -307,6 +308,15 @@ export function normText(s: string, w: World): string {
     .replace(/\[(?:expires in \d+d|EXPIRED)\]/g, "[<expiry>]")
     .replace(/\bexpires in \d+d \(/g, "expires in <n>d (") // the expiring list's countdown (the date stays)
     .replaceAll(w.base, "<base>")
+    // clearer vault and cloud wording (2026-12-15), put back to the frozen words
+    .replaceAll("unlocked; your personal vault, folder", "unlocked; folder")
+    .replaceAll("no machine-identity token", "no token")
+    .replace(
+      /(Keystand|Keyrack) doesn't use a plain `infisical login`;.*?stores\.infisical\.forward_env/g,
+      "export INFISICAL_TOKEN (a machine-identity access token) and list it in stores.infisical.forward_env",
+    )
+    .replaceAll(", region the profile's region)", ")")
+    .replaceAll(" (profile default)", "")
     .replaceAll("Start the keystand helper", "Start the Keyrack helper")
     .replaceAll("open with the extension paired)", "open with the extension)")
     .replaceAll("keystand serve", "keyrack serve")

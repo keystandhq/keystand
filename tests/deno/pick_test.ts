@@ -205,7 +205,7 @@ fakeTest("match --pick: declined, unpinnable, conflict, none and not-live rows c
   // the helper being down / a wrong account are reported, not guessed around
   const down = await t.run(cmdMatchPick, [p.id], { "--pick": true }, {
     human: true,
-    rows: { error: "the helper isn't running", reason: "helper_down" },
+    rows: { error: "Keystand isn't running", reason: "helper_down" },
   });
   assertEquals(down.code, 1);
   assertEquals(JSON.stringify(await t.load()), before);
@@ -413,7 +413,7 @@ fakeTest(
     const r2 = await t.run(cmdForget, [u.id], flags, { rows: { rows: OTHERS } });
     assertEquals([r2.code, r2.json?.reason], [2, "still_valid"], r2.text);
     // the keys page can't be read: refused
-    const r3 = await t.run(cmdForget, [a.id], flags, { rows: { error: "the helper isn't running (keystand serve)" } });
+    const r3 = await t.run(cmdForget, [a.id], flags, { rows: { error: "Keystand isn't running (keystand start)" } });
     assertEquals([r3.code, r3.json?.reason], [2, "still_valid"], r3.text);
     // gone from a fresh load of the keys page: recorded, with the proof in the history
     const r4 = await t.run(cmdForget, [a.id], flags, { rows: { rows: OTHERS } });

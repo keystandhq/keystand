@@ -289,7 +289,7 @@
   "beforeYouStart": [
     {
       "id": "serve",
-      "text": "Start the helper: keystand serve (leave it running)",
+      "text": "Start Keystand: keystand start",
       "sites": [
         "alpha",
         "hotel",

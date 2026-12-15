@@ -188,7 +188,7 @@ Deno.test("mcp: helper down -> a tool error with the human step; Phase 4 stubs s
   const { rpc } = await server(() => [0, null]);
   const r = await rpc("tools/call", { name: "keystand_snapshot", arguments: {} });
   assertEquals(r.result.isError, true);
-  assert(r.result.structuredContent.human.action.includes("keystand serve"));
+  assert(r.result.structuredContent.human.action.includes("keystand start"));
   const l = await rpc("tools/call", { name: "keystand_link", arguments: { key: "abcd", from: "env:.env:X_KEY" } });
   assertEquals([l.result.isError, l.result.structuredContent.reason], [true, "phase_4"]);
   const v = await rpc("tools/call", { name: "keystand_revoke", arguments: { key: "abcd", confirm: "revoke abcde" } });

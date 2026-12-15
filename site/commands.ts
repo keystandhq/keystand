@@ -1195,9 +1195,27 @@ export const REF: Record<string, Ref> = {
   },
 
   // ------------------------------------------------------------------ serve, pair, doctor
+  start: {
+    group: "doctor",
+    summary:
+      "Run Keystand in the background, now and every time you log in. The Chrome extension needs it. You only do this once; the installer already does it.",
+    flags: [],
+    examples: [["keystand start"]],
+    exit: [["0", "It is running."], ["1", "It could not be started; the text says why."]],
+    related: ["stop", "doctor"],
+  },
+  stop: {
+    group: "doctor",
+    summary: "Stop Keystand and keep it from starting at login.",
+    flags: [],
+    examples: [["keystand stop"]],
+    exit: [["0", "Stopped."], ["1", "This system has no login service."]],
+    related: ["start"],
+  },
   serve: {
     group: "doctor",
-    summary: "Run the helper on 127.0.0.1:8798 and keep it running. The Chrome extension asks it for jobs.",
+    summary:
+      "For working on Keystand from a checkout: run it in this terminal, on 127.0.0.1:8798. Everyone else uses `keystand start`.",
     flags: [["--port N", "Listen on another port."]],
     examples: [["keystand serve"]],
     related: ["pair", "doctor"],

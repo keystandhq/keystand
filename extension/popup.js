@@ -103,7 +103,7 @@ function showShare(site, recipe) {
 
 // The popup is the toolbar state in words: what is going on, the one next action, the autonomy level (read-only;
 // the CLI's `keystand settings` changes it), Stop while a run goes, and the docs. Everything else is under "More".
-const SERVE_CMD = "cd ~ && keystand-helper serve";
+const SERVE_CMD = "keystand start";
 const DOCS_URL = "https://keystand.dev/docs/";
 const setupPage = () => openTab(chrome.runtime.getURL("welcome.html"));
 const CHIP = { consent: "Setup", setup: "Not running", pair: "Pair", ready: "Ready", working: "Working", you: "Needs you", error: "Stopped", rec: "Learning",

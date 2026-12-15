@@ -75,7 +75,21 @@ export async function call(home: string, method: string, path: string, body?: un
   return [r.status, data] as [number, any];
 }
 
-const DOWN = "keystand: the helper isn't running. Start it: keystand serve (it listens on 127.0.0.1:8798)";
+const DOWN = "keystand: Keystand isn't running. Start it: keystand start";
+
+/** Is the helper there? Any answer counts; `tries` waits for one that is just starting. */
+export async function answers(c: Ctx, tries = 1): Promise<boolean> {
+  for (let i = 0; i < tries; i++) {
+    try {
+      await call(c.home, "GET", "/pair/list");
+      return true;
+    } catch (e) {
+      if (!(e instanceof HelperDown)) return true;
+      if (i + 1 < tries) await new Promise((done) => setTimeout(done, 250));
+    }
+  }
+  return false;
+}
 
 async function req(c: Ctx, method: string, path: string, body?: unknown): Promise<[number, any] | null> {
   try {
@@ -128,10 +142,9 @@ export async function cmdServe(c: Ctx, flags: Record<string, string | true>): Pr
   // Windows spells that differently (unverified), by its own file name: keystand(.exe) or keystand-helper(.exe), never deno
   const compiled = import.meta.url.includes("/deno-compile-") ||
     /(^|[\\/])keystand(-helper)?(\.exe)?$/i.test(Deno.execPath());
+  // the installed `keystand` itself may not listen: point at `start` (no side effects from an old command)
   if (compiled && (prof === "phase2-cli" || prof === "phase4-cli" || prof === "phase1")) {
-    c.err(
-      "keystand: this binary has no network permission to serve; run keystand-helper serve (or from source: deno task serve)",
-    );
+    c.err("keystand: to run Keystand, use: keystand start");
     return 1;
   }
   if (compiled && (prof === "phase2-helper" || prof === "phase4-helper")) {

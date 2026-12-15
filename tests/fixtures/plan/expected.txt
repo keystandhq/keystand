@@ -21,7 +21,7 @@ NOT LEARNED YET
   zulu (ZULU_API_KEY)  Keystand doesn't know zulu yet: an agent would have to learn it (keystand learn start zulu --domains <its domain>)
 
 Before you start
-  1. Start the helper: keystand serve (leave it running)
+  1. Start Keystand: keystand start
   2. bravo: Add a payment method on Bravo's billing page
   3. india: Create a project in the India console
   4. Sign in to charlie (charlie.example) in Chrome yourself, or let Keystand do it: keystand settings set magic_links on

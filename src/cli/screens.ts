@@ -68,6 +68,7 @@ export function home(ui: Ui, version: string): string[] {
     ]),
     ...section("Set up", [
       ["keystand settings", "what agents may do"],
+      ["keystand start", "if it says it isn't running"],
       ["keystand stores", "where keys can go"],
       ["keystand profiles", "your Chrome profiles"],
     ]),

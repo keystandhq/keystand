@@ -417,14 +417,14 @@ export async function cmdDiscover(c: Ctx, pos: string[], f: Flags): Promise<numb
         const res = {
           ...result("needs_human", {
             site,
-            error: "the helper isn't running",
-            human: human("Start it: keystand serve", `keystand discover ${site}`),
+            error: "Keystand isn't running",
+            human: human("Start it: keystand start", `keystand discover ${site}`),
           }),
           schema: "keystand.discover/1",
           reason: "helper_down",
         };
         if (asJson) show(c, res);
-        else c.err("keystand: the helper isn't running (keystand serve)");
+        else c.err("keystand: Keystand isn't running (keystand start)");
         return 2;
       }
       if (st !== 200) {

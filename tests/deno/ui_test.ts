@@ -93,7 +93,7 @@ Deno.test("ui: every screen fits 30-120 columns and keeps ids, names and command
   const res = result("needs_human", {
     site: "cloudflare",
     human: human(
-      "Start the keystand helper in a terminal: keystand serve (and keep Chrome open)",
+      "Start Keystand: keystand start (and keep Chrome open)",
       "keystand get cloudflare",
     ),
   });
@@ -113,7 +113,7 @@ Deno.test("ui: every screen fits 30-120 columns and keeps ids, names and command
   });
   const lines: ["ok" | "warn" | "fail", string, string | null][] = [
     ["ok", "config ok (config.json, mode 0o600)", null],
-    ["fail", "helper isn't running", "keystand serve"],
+    ["fail", "Keystand isn't running", "keystand start"],
     ["warn", "no Keystand extension connected", "open Chrome with the Keystand extension loaded"],
   ];
   const stores = [
@@ -156,7 +156,7 @@ Deno.test("ui: every screen fits 30-120 columns and keeps ids, names and command
     ]);
     fits(screens.list(u, [], false, null), w, "empty list", ["keystand tour"]);
     fits(screens.list(u, [], true, null), w, "empty filter", ["keystand list"]);
-    fits(screens.doctor(u, lines), w, "doctor", ["keystand serve", "1 thing is broken", "open Chrome"]);
+    fits(screens.doctor(u, lines), w, "doctor", ["keystand start", "1 thing is broken", "open Chrome"]);
     fits(screens.getOut(u, ok), w, "get", ["a1b2c3d4e5f6", "OPENROUTER_API_KEY", "env:.env"]);
     fits(screens.getOut(u, { ...ok, status: "ok" }), w, "get ok", ["keystand list", "Made a new openrouter key"]);
     fits(screens.getErr(u, ok, String), w, "get partial", ["op signin", "keystand sync", "1Password is locked"]);
@@ -164,7 +164,7 @@ Deno.test("ui: every screen fits 30-120 columns and keeps ids, names and command
       "keystand get cloudflare",
       "keystand add cloudflare --browser",
       "keystand plan cloudflare",
-      "Start the keystand helper",
+      "Start Keystand",
     ]);
     fits(screens.getOut(u, res), w, "needs human notes", ["a note of the helper's"]);
     fits(screens.getErr(u, many, (c) => `${c.key_id}  ${c.label}`), w, "candidates", [

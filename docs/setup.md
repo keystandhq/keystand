@@ -5,7 +5,7 @@ Status: built (`src/cli/setup.ts`, tests `tests/deno/setup_test.ts`).
 Once per machine: `keystand setup`. Then, per project: `keystand init` ([onboarding-init.md](onboarding-init.md)), and
 `keystand plan <sites>` before a batch of keys. Five short steps; Enter skips any of them.
 
-1. **Chrome extension and helper.** Is the helper running (if not: `cd ~ && keystand-helper serve`, or `deno task
+1. **Chrome extension and helper.** Is the helper running (if not: `keystand start`, or `deno task
    serve` from a checkout; the CLI can't start it, its binary may not run other programs)? Is an extension paired? If
    not, it asks for the 6-digit code the Keystand popup shows and pairs it (`POST /pair/confirm`, like `keystand pair
    <code>`). It lists the paired Chrome profiles and which are connected.
