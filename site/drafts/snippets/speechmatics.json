@@ -1,6 +1,0 @@
-{
-  "site": "speechmatics",
-  "snippet": null,
-  "errors": null,
-  "why": "Docs example transcribes an audio file (over 12 lines) and the quickstart gives no REST list call or env var; nothing verified for a short call."
-}

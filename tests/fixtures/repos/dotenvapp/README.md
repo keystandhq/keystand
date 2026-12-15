@@ -1,3 +1,0 @@
-# dotenvapp
-
-A small app.

@@ -1100,21 +1100,15 @@ function rotator(c: Ctx, fl: Flow, f: Flags, recipes: Obj): Rotator {
   return new Rotator(fl, {
     recipes,
     mint: async (old, label, mo) => {
-      let lbl = label;
-      try {
-        if (lbl) labels.check(lbl);
-      } catch {
-        lbl = null;
-      }
+      // The old key's label was accepted when the key was made (an automatic one like keystand-proj-2026-12-15 would
+      // fail the stricter labels.check, which looks for key-like text), so only its shape is checked here.
+      let lbl = label && labels.shapeOk(label) ? label : null;
       // The new key gets its own name on the site: some sites (npm) refuse a second key with the same name, and a
       // recipe that finds a row by name needs exactly one row to show it. The rotation puts the ledger label back
       // (adoptNew keeps the site's name as siteLabel).
       if (lbl) {
         const named = `${lbl}-r${Math.floor(Date.now() / 1000).toString(36)}`;
-        try {
-          labels.check(named);
-          lbl = named;
-        } catch { /* too long: keep the label */ }
+        if (labels.shapeOk(named)) lbl = named;
       }
       const [p, s] = perms.known(old) ? perms.of(old) : [[], {}];
       if (old.apiMinted === "cloudflare") {

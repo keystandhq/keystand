@@ -1,6 +1,0 @@
-{
-  "site": "upstash",
-  "snippet": null,
-  "errors": null,
-  "why": "Developer API page shows only 'basicAuth' scheme with no verified credential format or curl example."
-}

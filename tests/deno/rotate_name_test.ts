@@ -7,7 +7,7 @@ Deno.test("rotation: the new key's site name is a valid label that differs from 
   const mk = (t: number, lbl: string) => `${lbl}-r${Math.floor(t / 1000).toString(36)}`;
   const a = mk(1_800_000_000_000, "keystand-keystand-2026-12-15");
   const b = mk(1_800_000_060_000, "keystand-keystand-2026-12-15");
-  labels.check(a);
+  assert(labels.shapeOk(a));
   assert(a !== "keystand-keystand-2026-12-15" && a !== b);
   assertEquals(a.startsWith("keystand-keystand-2026-12-15-r"), true);
 });

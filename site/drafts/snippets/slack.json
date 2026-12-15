@@ -1,6 +1,0 @@
-{
-  "site": "slack",
-  "snippet": null,
-  "errors": null,
-  "why": "auth.test page names the endpoint and says the token goes in an HTTP Authorization header but shows no verbatim request; no snippet. Errors already in site data."
-}

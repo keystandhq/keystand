@@ -1,6 +1,0 @@
-{
-  "site": "deepinfra",
-  "snippet": null,
-  "errors": null,
-  "why": "Docs page shows only OpenAI-SDK client setup; no verified request or list-models endpoint."
-}
