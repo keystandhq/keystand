@@ -174,6 +174,13 @@ function looksLikeLogin() {
   if (pw.length) {
     if (loginUrl) return true;
     if (appPage) return false;
+    // A sign-up form (console.deepgram.com with no account yet): "Create account" beside provider buttons or a "Log in"
+    // link. Its new-password field would read as a change-password form below.
+    const scopeEl = pw[0].closest("form") || document.body;
+    const creates = [...scopeEl.querySelectorAll("button, input[type=submit], [role=button]")].filter(visible)
+      .some((b) => /^(create( an| my| your)?( free)? account|sign ?up|register)\b/i.test(label(b)));
+    const elsewhere = /^(((continue|sign ?in|log ?in|sign ?up) with )?(google|github|gitlab|microsoft)|log ?in|sign ?in|login)$/i;
+    if (creates && !signedIn && ctrls.some((b) => elsewhere.test(label(b)))) return true;
     const attrs = (el) => [el.name, el.id, el.getAttribute("autocomplete"), el.placeholder, el.getAttribute("aria-label")].join(" ").toLowerCase();
     const changeForm = pw.length > 1 || pw.some((el) => /new-password|\bnew\b|old|confirm|repeat|change|update/.test(attrs(el)));
     const scope = pw[0].closest("form") || document.body;
