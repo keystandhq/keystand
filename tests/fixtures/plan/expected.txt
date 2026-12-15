@@ -1,18 +1,13 @@
 3 of 8 ready end to end; 3 need you first; 1 can't be done; 1 not learned yet
 
 READY
-  echo                 reuse the key Keystand already has (echo-dev)
-  alpha                sign in with Google if needed, then make the key
-  hotel                sign in with Google if needed, then make the key
+  reuse the key Keystand already has: echo (echo-dev)
+  sign in with Google if needed, then make the key: alpha, hotel
 
 YOU FIRST
-  charlie
-    1. Sign in to charlie (charlie.example) in Chrome yourself, or let Keystand do it: keystand settings set magic_links on
-  bravo
-    1. Add a payment method on Bravo's billing page
-  india
-    1. Create a project in the India console
-    then an agent learns it the first time (keystand learn start india)
+  charlie              after step 4 below
+  bravo                after step 2 below
+  india                after step 3 below, then an agent learns it the first time (keystand learn start india)
 
 CAN'T
   golf                 asks for a phone number or SMS code; reviews new accounts by hand

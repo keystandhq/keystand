@@ -4,11 +4,19 @@
   "title": "keystand plan --json (keystand.plan/1)",
   "description": "Which sites Keystand can do end to end and what the human must do first (src/cli/plan.ts). Never holds a key value.",
   "type": "object",
-  "required": ["schema", "status", "summary", "profile", "helper", "accessFile", "sites", "beforeYouStart"],
+  "required": ["schema", "status", "startNow", "summary", "profile", "helper", "accessFile", "sites", "beforeYouStart"],
   "additionalProperties": false,
   "properties": {
     "schema": { "const": "keystand.plan/1" },
-    "status": { "enum": ["ok", "needs_human"] },
+    "status": {
+      "description": "ok: every site ready, nothing blocking (exit 0). partly_ready: startNow can be got now, the rest wait for the human (exit 0). needs_human: none can start without the human (exit 2).",
+      "enum": ["ok", "partly_ready", "needs_human"]
+    },
+    "startNow": {
+      "description": "The ready sites no blocking checklist item holds back: an agent can get these now.",
+      "type": "array",
+      "items": { "type": "string" }
+    },
     "summary": {
       "type": "object",
       "required": ["total", "ready", "youFirst", "cant", "notLearned", "text"],

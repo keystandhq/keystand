@@ -43,7 +43,7 @@ export function about(version: string, engine: number): Record<string, unknown> 
       "choosing between several matching keys or accounts",
     ],
     exit_codes: {
-      "0": "ok",
+      "0": "ok (plan: some sites can start now, listed in startNow; the rest still need the human)",
       "1": "error",
       "2": "the human has something to do (needs_human)",
       "3": "partial delivery",

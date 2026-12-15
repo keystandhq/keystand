@@ -108,8 +108,11 @@ export const REF: Record<string, Ref> = {
       ["keystand plan OPENAI_API_KEY FAL_KEY --json"],
     ],
     exit: [
-      ["0", "Every site is ready end to end and nothing needs you."],
-      ["2", "Some sites need you first, can't be done, or aren't learned yet. The checklist says what."],
+      [
+        "0",
+        "At least one site can start now: every site is ready (`status: ok`), or `partly_ready` with `startNow` listing the ones an agent can get now while the rest wait for the checklist.",
+      ],
+      ["2", "No site can start without you (`needs_human`): the checklist says what to do first."],
       ["1", "Error (the list file can't be read)."],
     ],
     related: ["get", "up", "settings", "learn"],

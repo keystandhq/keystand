@@ -1,6 +1,11 @@
 {
   "schema": "keystand.plan/1",
-  "status": "needs_human",
+  "status": "partly_ready",
+  "startNow": [
+    "echo",
+    "alpha",
+    "hotel"
+  ],
   "summary": {
     "total": 8,
     "ready": 3,

@@ -21,7 +21,10 @@ Deno.test("doctor: pending rows aren't counted as keys; each interrupted one is 
   assert(L[0][1].startsWith("ledger: 2 keys,"), L[0][1]);
   const w = L.find((l) => l[0] === "warn")!;
   assert(w, "an interrupted mint warns");
-  assert(w[1].startsWith("1 interrupted mint,") && w[1].includes("openrouter") && w[1].includes("pending-1a2b3c4d"), w[1]);
+  assert(
+    w[1].startsWith("1 interrupted mint,") && w[1].includes("openrouter") && w[1].includes("pending-1a2b3c4d"),
+    w[1],
+  );
   assert(w[2]!.includes("keystand forget pending-1a2b3c4d"), String(w[2]));
   assert(w[3]![1]!.includes("keystand forget pending-1a2b3c4d"), "the terminal text says it too");
 });

@@ -29,8 +29,13 @@ keystand plan <site|VAR>... [--file list.txt] [--profile EMAIL] [--json]
                                      # (endToEnd, routes, blockers, humanSteps; missing -> recipe/registry facts only),
                                      # the settings for that profile and sites.json. VAR names map through recipe envVar,
                                      # envAliases and the pattern catalog. Read-only: no site, no tab, no mint.
-                                     # keystand.plan/1 (schema/plan.v1.schema.json); exit 0 all ready, 2 the human has
-                                     # something to do, 1 error
+                                     # Text: READY is one line per method ("sign in with Google if needed, then
+                                     # make the key: a, b, c"); YOU FIRST names each site and the checklist steps it
+                                     # waits for; the checklist holds every step, printed once.
+                                     # keystand.plan/1 (schema/plan.v1.schema.json): status ok (all ready, nothing
+                                     # blocking), partly_ready (startNow lists the ready sites an agent can get now;
+                                     # the rest wait for the human) or needs_human (none can start).
+                                     # Exit 0 ok or partly_ready, 2 needs_human, 1 error
 keystand add <site> [--label L] [--account A] [--var V] [--to T] [--env F] [--prefix P] [--json]
                                      # a key you already have (everything else failed, or you made it by hand),
                                      # typed or pasted at a prompt with echo off: nothing shows, not even dots or a

@@ -9,7 +9,9 @@
 //   cant         access.json says Keystand can't do it (endToEnd "no")
 //   not_learned  no recipe yet (or only one written from the docs, never run): an agent has to learn it first
 // plus one deduplicated "Before you start" checklist (helper, pairing, settings, approvals, accounts).
-// Exit 0 every site ready and nothing blocking; 2 the human has something to do; 1 error.
+// status ok (every site ready, nothing blocking), partly_ready (startNow names the ready sites an agent can get now;
+// the rest wait for the human) or needs_human (none can start). Exit 0 for ok and partly_ready, 2 needs_human,
+// 1 error: an agent reads exit 0 as "start the startNow sites" and still relays you_first and beforeYouStart.
 // deno-lint-ignore-file no-explicit-any
 import * as fs from "../core/fs.ts";
 import { join, resolve } from "../core/path.ts";
@@ -386,7 +388,7 @@ export async function buildPlan(inputs: string[], d: PlanData): Promise<Obj> {
       d.ledger.some((e) => e && e.site === site);
     if (signedIn) {
       row.route = "signed-in";
-      row.how = "you're signed in: Keystand makes the key";
+      row.how = "you're signed in, so Keystand makes the key";
     } else {
       const inRoutes = acc ? acc.signIn : recipeRoutes(r); // null: not known
       const upRoutes = acc ? acc.signUp : inRoutes;
@@ -508,9 +510,13 @@ export async function buildPlan(inputs: string[], d: PlanData): Promise<Obj> {
   });
   const blocking = checklist.some((c) => c.blocking);
   const allReady = rows.length > 0 && count("ready") === rows.length;
+  // the ready sites no blocking item names (pairing, terminal approvals): an agent can get these now
+  const held = new Set(checklist.filter((c) => c.blocking).flatMap((c) => c.sites));
+  const startNow = rows.filter((x) => x.group === "ready" && x.site && !held.has(x.site)).map((x) => x.site!);
   return {
     schema: SCHEMA,
-    status: allReady && !blocking ? "ok" : "needs_human",
+    status: allReady && !blocking ? "ok" : startNow.length ? "partly_ready" : "needs_human",
+    startNow,
     summary: {
       total: rows.length,
       ready: count("ready"),
@@ -541,35 +547,65 @@ function summaryText(total: number, count: (g: Group) => number): string {
   return parts.join("; ");
 }
 
-/** The human text: summary, the four groups, then the checklist. */
+/** The human text: summary, the four groups, then the checklist, once. READY is one line per way Keystand gets the
+ * key ("sign in with Google if needed, then make the key: a, b, c"); YOU FIRST names each site and the checklist
+ * steps it waits for, and the checklist holds every step (nothing is printed twice). */
 export function renderText(p: Obj): string[] {
   const out: string[] = [p.summary.text, ""];
   const rows = p.sites as SiteRow[];
+  const cl = p.beforeYouStart as Obj[];
   const name = (r: SiteRow) => {
     const other = r.input.split(", ").filter((x) => x !== r.site);
     return r.site && other.length ? `${r.site} (${other.join(", ")})` : r.input;
   };
   const w = Math.min(34, Math.max(10, ...rows.map((r) => name(r).length))) + 2;
   const pad = (s: string) => s.length >= w ? s + "  " : s + " ".repeat(w - s.length);
+  const listed = (xs: string[]) => xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`;
   for (const [g, title] of GROUPS) {
     const rs = rows.filter((r) => r.group === g);
     if (!rs.length) continue;
     out.push(title);
-    for (const r of rs) {
-      if (g === "ready") out.push(`  ${pad(name(r))}${r.how}`);
-      else if (g === "you_first") {
-        out.push(`  ${name(r)}`);
-        r.steps.forEach((s, i) => out.push(`    ${i + 1}. ${s}`));
-        r.notes.filter((n) => n.startsWith("then ")).forEach((n) => out.push(`    ${n}`));
-      } else out.push(`  ${pad(name(r))}${r.reasons.join("; ")}`);
-    }
+    if (g === "ready") {
+      const byHow = new Map<string, string[]>();
+      for (const r of rs) {
+        const how = r.route === "reuse" ? "reuse the key Keystand already has" : r.how ?? "make the key";
+        const who = r.route === "reuse" && r.reuse ? `${name(r)} (${r.reuse.label ?? r.reuse.key_id})` : name(r);
+        byHow.set(how, [...(byHow.get(how) ?? []), who]);
+      }
+      for (const [how, who] of byHow) out.push(...wrapLine(`  ${how}: `, who.join(", ")));
+    } else if (g === "you_first") {
+      for (const r of rs) {
+        const nums = cl.flatMap((c, i) => c.blocking && r.site && c.sites.includes(r.site) ? [i + 1] : []);
+        const after = nums.length ? `after step${nums.length > 1 ? "s" : ""} ${listed(nums.map(String))} below` : "";
+        const then = r.notes.filter((n) => n.startsWith("then "));
+        out.push(`  ${pad(name(r))}${[after, ...then].filter(Boolean).join(", ")}`.trimEnd());
+      }
+    } else for (const r of rs) out.push(`  ${pad(name(r))}${r.reasons.join("; ")}`);
     out.push("");
   }
-  const cl = p.beforeYouStart as Obj[];
   if (cl.length) {
     out.push("Before you start");
     cl.forEach((c, i) => out.push(`  ${i + 1}. ${c.text}`));
   } else out.push("Nothing to do first.");
+  const now = p.startNow as string[];
+  if (now.length && now.length < p.summary.ready) { // a ready site held back by a step (a terminal approval)
+    out.push("", `Ready now: ${now.join(", ")} (the other ready sites wait for the steps above)`);
+  }
+  return out;
+}
+
+/** `head` then `text` wrapped at 100 columns, continuation lines indented under the head's first word. */
+function wrapLine(head: string, text: string, width = 100): string[] {
+  const out: string[] = [];
+  let line = head;
+  for (const word of text.split(" ")) {
+    if (line.length + word.length > width && line.trim() && line !== head) {
+      out.push(line.trimEnd());
+      line = "    ";
+    }
+    line += (line === head || line === "    " ? "" : " ") + word;
+  }
+  out.push(line.trimEnd());
   return out;
 }
 
@@ -654,5 +690,8 @@ export async function cmdPlan(
   const p = await buildPlan(inputs, data);
   if (flags["--json"]) c.out(dumps(p, { indent: 2, ensureAscii: false }));
   else for (const l of renderText(p)) c.out(l);
-  return p.status === "ok" ? 0 : 2;
+  return planExit(p);
 }
+
+/** 0 when some site can start now (status ok or partly_ready), 2 when none can without the human. */
+export const planExit = (p: Obj): number => p.status === "needs_human" ? 2 : 0;

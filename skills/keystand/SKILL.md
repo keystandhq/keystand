@@ -191,9 +191,10 @@ Keystand knows which Chrome profile is signed in to which site, and as which sit
 ## Several keys at once
 Before a batch of gets (a new project, `keystand up`, a list of env vars), run `keystand plan <sites or VARs> --json`
 once. It reads only what Keystand knows (no site, no tab, no key) and sorts the sites into `ready`, `you_first`,
-`cant` and `not_learned`, plus `beforeYouStart` (one checklist, no repeats). Show the user the YOU FIRST steps and the
-checklist **once**, in plain words, then get the ready sites. Don't learn a `not_learned` site or change a setting
-the checklist names unless the user asks; settings are theirs to loosen.
+`cant` and `not_learned`, plus `beforeYouStart` (one checklist, no repeats). Exit 0 means some sites can start now
+(`startNow`; `status` is `ok` or `partly_ready`), exit 2 that none can without the user. Show the user the
+`beforeYouStart` checklist **once**, in plain words, then get the `startNow` sites. Don't learn a `not_learned` site
+or change a setting the checklist names unless the user asks; settings are theirs to loosen.
 
 ## Typical flow
 1. `keystand get openrouter --json` in the project folder.
