@@ -15,6 +15,10 @@ import { type Loc, type PwPlan, type PwStep } from "./plan.ts";
 export interface PwLocator {
   count(): Promise<number>;
   nth(i: number): PwLocator;
+  last(): PwLocator;
+  locator(sel: string): PwLocator;
+  getByRole(role: string, o: { name: string; exact?: boolean }): PwLocator;
+  getByText(t: string, o?: { exact?: boolean }): PwLocator;
   first(): PwLocator;
   or(other: PwLocator): PwLocator;
   isVisible(): Promise<boolean>;
@@ -23,11 +27,21 @@ export interface PwLocator {
   hover(o?: { timeout?: number }): Promise<void>;
   fill(v: string, o?: { timeout?: number }): Promise<void>;
   innerText(): Promise<string>;
+  inputValue(o?: { timeout?: number }): Promise<string>;
+  check(o?: { timeout?: number }): Promise<void>;
+  uncheck(o?: { timeout?: number }): Promise<void>;
+  isChecked(): Promise<boolean>;
   getAttribute(n: string): Promise<string | null>;
   waitFor(o?: { timeout?: number }): Promise<void>;
   selectOption(v: { label: string }, o?: { timeout?: number }): Promise<unknown>;
 }
+export interface PwResponse {
+  url(): string;
+  text(): Promise<string>;
+}
 export interface PwPage {
+  on(ev: "response", fn: (r: PwResponse) => void): unknown;
+  off(ev: "response", fn: (r: PwResponse) => void): unknown;
   goto(url: string, o?: { waitUntil?: string; timeout?: number }): Promise<unknown>;
   url(): string;
   locator(sel: string): PwLocator;
@@ -63,6 +77,10 @@ export interface RunOpts {
   label?: string;
   mode?: "canary" | "mint";
   approveMint?: (site: string) => Promise<boolean>;
+  /** the permission labels wanted (checkPerms); default: the recipe's own `perms` */
+  perms?: string[];
+  /** reads the newest emailed code (gmailCode); null when none arrives. Returns only the code. */
+  emailCode?: (q: { from?: string; since?: number; want?: string }) => Promise<string | null>;
   stepTimeoutMs?: number;
 }
 
@@ -139,6 +157,37 @@ async function signedOutText(page: PwPage): Promise<boolean> {
   }
 }
 
+/** key-like strings in captured response bodies: a JSON field named value/key/token/secret first, else any fitting string. */
+function fromBodies(bodies: string[], prefix: string | null): string[] {
+  const out: string[] = [];
+  const fits = (v: unknown): v is string =>
+    typeof v === "string" && v.length >= 20 && (!prefix || v.startsWith(prefix));
+  const walk = (v: unknown, named: boolean) => {
+    if (fits(v)) {
+      if (named) out.push(v);
+    } else if (Array.isArray(v)) v.forEach((x) => walk(x, named));
+    else if (v && typeof v === "object") {
+      for (const [k, x] of Object.entries(v)) walk(x, /^(value|key|token|secret|api_?key|access_?token)$/i.test(k));
+    }
+  };
+  for (const b of bodies) {
+    try {
+      walk(JSON.parse(b), false);
+    } catch {
+      for (const m of b.match(KEYISH) ?? []) if (!prefix || m.startsWith(prefix)) out.push(m);
+    }
+  }
+  return out;
+}
+
+/** key-like strings in just the named element (value or text). */
+async function fromElement(page: PwPage, locs: Loc[], prefix: string | null, before: Set<string>): Promise<string[]> {
+  const el = await find(page, locs, { timeoutMs: 600 });
+  if (!el) return [];
+  const raw = `${await el.inputValue({ timeout: 800 }).catch(() => "")} ${await el.innerText().catch(() => "")}`;
+  return (raw.match(KEYISH) ?? []).filter((k) => (!prefix || k.startsWith(prefix)) && !before.has(k));
+}
+
 const mask = (k: string) => `${k.slice(0, Math.min(6, k.length))}…${k.slice(-3)}`;
 
 export async function runPlan(page: PwPage, plan: PwPlan, o: RunOpts = {}): Promise<RunResult> {
@@ -149,6 +198,9 @@ export async function runPlan(page: PwPage, plan: PwPlan, o: RunOpts = {}): Prom
   let key = null as string | null; // set inside runStep
   let before = null as Set<string> | null;
   let minted = false;
+  let code = null as string | null; // the emailed code, for {code} in a later fill
+  const seenBodies: string[] = []; // response bodies kept for readKey from a network response (urlPrefix)
+  let onResp: ((r: PwResponse) => void) | null = null;
   let cur = -1;
   const done = (status: RunStatus, extra: Partial<RunResult> = {}): RunResult => ({
     status,
@@ -225,7 +277,8 @@ export async function runPlan(page: PwPage, plan: PwPlan, o: RunOpts = {}): Prom
       case "fill": {
         const el = await find(page, s.locs, { timeoutMs });
         if (!el) throw new Error(`step ${i}: fill target not found`);
-        const v = s.value.replaceAll("{label}", label);
+        if (s.value.includes("{code}") && !code) throw new Error(`step ${i}: {code} before any emailed code was read`);
+        const v = s.value.replaceAll("{label}", label).replaceAll("{code}", code ?? "");
         if (/@|:\/\//.test(v)) throw new Error(`step ${i}: refused to type text that looks like an email or a URL`);
         await el.fill(v, { timeout: 5000 });
         return ok();
@@ -261,25 +314,72 @@ export async function runPlan(page: PwPage, plan: PwPlan, o: RunOpts = {}): Prom
           throw new Error(`step ${i}: minting was not approved`);
         }
         const rk = plan.steps.find((x) => x.op === "readKey") as Extract<PwStep, { op: "readKey" }> | undefined;
-        if (rk?.from === "response") throw new Error(`step ${i}: readKey from a network response is not supported yet`);
-        before = await candidates(page, rk?.prefix ?? null);
+        before = rk?.existing ? new Set<string>() : await candidates(page, rk?.prefix ?? null);
+        if (rk?.from === "response") {
+          const pre = rk.urlPrefix ?? "";
+          if (!pre || !urlOn(pre, plan.domains)) {
+            throw new Error(`step ${i}: the response prefix is not on the recipe's domains`);
+          }
+          onResp = (r) => {
+            if (r.url().startsWith(pre)) r.text().then((t) => seenBodies.push(t), () => {});
+          };
+          page.on("response", onResp);
+        }
         await el.click({ timeout: 5000 });
         minted = true;
         return ok("clicked once, never retried");
       }
       case "readKey": {
         if (!minted || !before) throw new Error(`step ${i}: readKey before the create click`);
-        if (s.from === "response") throw new Error(`step ${i}: readKey from a network response is not supported yet`);
+        if (s.reveal) {
+          const rv = s.reveal.selector
+            ? page.locator(s.reveal.selector)
+            : page.getByText(s.reveal.text ?? "", { exact: false });
+          const el = rv.first();
+          if (await el.isVisible().catch(() => false)) {
+            await refuseDestructive(el, i);
+            await el.click({ timeout: 5000 });
+            await page.waitForTimeout(300);
+          }
+        }
         const t0 = Date.now();
         while (!key && Date.now() - t0 < 15000) {
-          const fresh = [...(await candidates(page, s.prefix))].filter((k) => !before!.has(k));
-          if (fresh.length === 1) key = fresh[0];
-          else if (fresh.length > 1) {
-            throw new Error(`step ${i}: ${fresh.length} new key-like strings; not guessing which one is the key`);
+          let found: string[];
+          if (s.from === "response") found = fromBodies(seenBodies, s.prefix).filter((k) => !before!.has(k));
+          else if (s.locs.length) found = await fromElement(page, s.locs, s.prefix, before!);
+          else found = [...(await candidates(page, s.prefix))].filter((k) => !before!.has(k));
+          const uniq = [...new Set(found)];
+          if (uniq.length === 1) key = uniq[0];
+          else if (uniq.length > 1) {
+            throw new Error(`step ${i}: ${uniq.length} new key-like strings; not guessing which one is the key`);
           } else await page.waitForTimeout(400);
         }
+        if (onResp) page.off("response", onResp);
         if (!key) throw new Error(`step ${i}: no new key appeared after the create click`);
         return ok(`${key.length} chars`);
+      }
+      case "checkPerms": {
+        const allowed = plan.permsAllowed;
+        const want = o.perms ?? plan.perms;
+        if (!allowed.length) throw new Error(`step ${i}: the recipe lists no permissions it may tick (permsAllowed)`);
+        const outside = want.filter((w) => !allowed.includes(w));
+        if (outside.length) throw new Error(`step ${i}: refused, not an allowed permission: ${outside.join(", ")}`);
+        for (const label of allowed) {
+          const box = page.getByRole("checkbox", { name: label, exact: true });
+          if (!(await box.count().catch(() => 0))) throw new Error(`step ${i}: no checkbox named ${label}`);
+          await (want.includes(label) ? box.first().check({ timeout: 5000 }) : box.first().uncheck({ timeout: 5000 }));
+          if ((await box.first().isChecked()) !== want.includes(label)) {
+            throw new Error(`step ${i}: ${label} did not ${want.includes(label) ? "tick" : "untick"}`);
+          }
+        }
+        return ok(`${want.length} of ${allowed.length} ticked`);
+      }
+      case "gmailCode": {
+        if (!o.emailCode) throw new Error(`step ${i}: this recipe needs an emailed code and no reader was given`);
+        const c = await o.emailCode({ from: s.from, since: s.since, want: s.want });
+        if (!c || !/^[A-Za-z0-9]{4,10}$/.test(c)) throw new Error(`step ${i}: no emailed code found`);
+        code = c;
+        return ok("code read");
       }
       case "unsupported":
         throw new Error(`step ${i}: ${s.what}`);

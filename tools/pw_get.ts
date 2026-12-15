@@ -1,0 +1,134 @@
+// One site's key through Playwright, end to end:  deno run -A tools/pw_get.ts <site> [--label L] [--fresh|--extension] [--profile EMAIL] [--perm P]... [--yes]
+//   sign in (the recipe's SSO, the profile's own account) if the page asks  ->  replay the recipe  ->  mint (only with --yes)
+//   ->  the recipe's check  ->  hand the key to `keystand add --stdin` (ledger, stores, label) through a pipe.
+// Without --yes it is a canary: it replays up to the create button and stops. The key is never printed or put on a command line.
+import { planRecipe } from "../src/playwright/plan.ts";
+import { runPlan, type RunResult } from "../src/playwright/run.ts";
+import { connectExtension, launchFresh, type Session } from "./pw_connect.ts";
+import { loadSigninFns, signInSSO } from "./pw_signin.ts";
+import { checkKey, type CheckVerdict } from "./pw_check.ts";
+import { emailCodeReader } from "./pw_gmail.ts";
+
+const ROOT = new URL("../", import.meta.url).pathname;
+
+export interface GetOpts {
+  site: string;
+  label?: string;
+  mode: "fresh" | "extension";
+  profileEmail?: string;
+  perms?: string[];
+  mint: boolean;
+  /** receives the key; default: `keystand add <site> --label L --stdin --json` */
+  deliver?: (site: string, label: string, key: string) => Promise<{ ok: boolean; note?: string }>;
+  session?: Session;
+  /** the fetch the recipe check uses (tests inject a fake) */
+  fetchFn?: typeof fetch;
+}
+export interface GetResult {
+  site: string;
+  label: string;
+  status: RunResult["status"] | "signin-stopped";
+  detail?: string;
+  check?: CheckVerdict;
+  delivered?: boolean;
+  steps: number;
+}
+
+export async function deliverViaKeystand(
+  site: string,
+  label: string,
+  key: string,
+): Promise<{ ok: boolean; note?: string }> {
+  const p = new Deno.Command("keystand", {
+    args: ["add", site, "--label", label, "--stdin", "--json"],
+    stdin: "piped",
+    stdout: "piped",
+    stderr: "piped",
+  }).spawn();
+  const w = p.stdin.getWriter();
+  await w.write(new TextEncoder().encode(key + "\n"));
+  await w.close();
+  const out = await p.output();
+  return { ok: out.success, note: out.success ? undefined : new TextDecoder().decode(out.stderr).slice(0, 200) };
+}
+
+export async function getKey(o: GetOpts): Promise<GetResult> {
+  const recipe = JSON.parse(await Deno.readTextFile(`${ROOT}recipes/v2/${o.site}.json`));
+  const plan = planRecipe(recipe);
+  const label = o.label ?? `ks-test-${o.site}`;
+  const own = !o.session;
+  const dir = o.mode === "fresh" && own ? await Deno.makeTempDir({ prefix: "keystand-pw-" }) : null;
+  const s = o.session ?? (o.mode === "fresh" ? await launchFresh(dir!) : await connectExtension());
+  try {
+    const fns = await loadSigninFns(`${ROOT}extension`);
+    const emailCode = plan.steps.some((x) => x.op === "gmailCode") && o.profileEmail
+      ? emailCodeReader(
+        // deno-lint-ignore no-explicit-any
+        async () => await (s.page as any).context().newPage(),
+        fns.signInGmailRows.toString(),
+      )
+      : undefined;
+    const run = () =>
+      runPlan(s.page, plan, {
+        label,
+        mode: o.mint ? "mint" : "canary",
+        approveMint: () => Promise.resolve(o.mint),
+        perms: o.perms,
+        emailCode,
+      });
+    let r = await run();
+    if (r.status === "needs-login" && recipe.signIn?.sso && o.profileEmail) {
+      // deno-lint-ignore no-explicit-any
+      const si = await signInSSO(s.page as any, plan, fns, { profile: o.profileEmail, providers: recipe.signIn.sso });
+      if (!si.ok) return { site: o.site, label, status: "signin-stopped", detail: si.reason, steps: si.steps.length };
+      r = await run();
+    }
+    const out: GetResult = {
+      site: o.site,
+      label,
+      status: r.status,
+      ...(r.error ? { detail: r.error } : {}),
+      steps: r.log.length,
+    };
+    const key = r.status === "minted" ? r.takeKey() : null;
+    if (key) {
+      out.check = await checkKey(recipe, key, o.fetchFn);
+      const d = await (o.deliver ?? deliverViaKeystand)(o.site, label, key);
+      out.delivered = d.ok;
+      if (!d.ok && d.note) out.detail = d.note;
+    }
+    return out;
+  } finally {
+    if (own) {
+      await s.close();
+      if (dir) await Deno.remove(dir, { recursive: true }).catch(() => {});
+    }
+  }
+}
+
+if (import.meta.main) {
+  const a = Deno.args;
+  const flag = (n: string) => {
+    const i = a.indexOf(n);
+    return i >= 0 ? a[i + 1] : undefined;
+  };
+  const site = a.find((x) =>
+    !x.startsWith("--") && a[a.indexOf(x) - 1] !== "--label" && a[a.indexOf(x) - 1] !== "--profile" &&
+    a[a.indexOf(x) - 1] !== "--perm"
+  );
+  if (!site) {
+    console.error("usage: pw_get.ts <site> [--label L] [--fresh|--extension] [--profile EMAIL] [--perm P]... [--yes]");
+    Deno.exit(2);
+  }
+  const perms = a.flatMap((x, i) => (x === "--perm" ? [a[i + 1]] : []));
+  const r = await getKey({
+    site,
+    label: flag("--label"),
+    mode: a.includes("--extension") ? "extension" : "fresh",
+    profileEmail: flag("--profile"),
+    perms: perms.length ? perms : undefined,
+    mint: a.includes("--yes"),
+  });
+  console.log(JSON.stringify(r, null, 2));
+  Deno.exit(r.status === "minted" || r.status === "canary-ok" ? 0 : 1);
+}

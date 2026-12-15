@@ -1,0 +1,109 @@
+import { assert, assertEquals } from "./_assert.ts";
+import { ROOT } from "./_helpers.ts";
+import { checkKey } from "../../tools/pw_check.ts";
+import { codeFromRows } from "../../tools/pw_gmail.ts";
+import { getKey } from "../../tools/pw_get.ts";
+import { launchFresh } from "../../tools/pw_connect.ts";
+
+const HAVE = !!Deno.env.get("KEYSTAND_PW_CORE");
+const fake = (status: number) =>
+  ((_u: unknown, _i: unknown) => Promise.resolve(new Response(null, { status }))) as unknown as typeof fetch;
+
+Deno.test("playwright check: 2xx valid, 401/403 invalid, others unknown, off-domain refused; the key goes only in the named header", async () => {
+  const recipe = {
+    domains: ["api.x.com"],
+    check: { url: "https://api.x.com/v1/me", header: "Authorization", value: "Bearer {key}" },
+  };
+  assertEquals(await checkKey(recipe, "k", fake(200)), "valid");
+  assertEquals(await checkKey(recipe, "k", fake(401)), "invalid");
+  assertEquals(await checkKey(recipe, "k", fake(500)), "unknown");
+  assertEquals(await checkKey({ domains: ["api.x.com"] }, "k", fake(200)), "none");
+  assertEquals(
+    await checkKey({ ...recipe, check: { ...recipe.check, url: "https://evil.com/v1/me" } }, "k", fake(200)),
+    "unknown",
+  );
+  let seen: RequestInit | undefined, seenUrl = "";
+  await checkKey(
+    recipe,
+    "sk-secret",
+    ((u: string, i: RequestInit) => {
+      seen = i;
+      seenUrl = u;
+      return Promise.resolve(new Response(null, { status: 200 }));
+    }) as unknown as typeof fetch,
+  );
+  assertEquals((seen!.headers as Record<string, string>).Authorization, "Bearer sk-secret");
+  assert(!seenUrl.includes("sk-secret"));
+});
+
+Deno.test("playwright gmail: the newest message from the sender, within the window, that carries a code", () => {
+  const now = Date.parse("2026-12-15T12:00:00Z");
+  const row = (name: string, subject: string, snippet: string, minAgo: number | null) => ({
+    emails: [`no-reply@${name}.com`],
+    name,
+    subject,
+    snippet,
+    at: minAgo === null ? null : now - minAgo * 60_000,
+  });
+  const rows = [
+    row("vercel", "Your Vercel security code", "Your code is 482913. It expires soon", 2),
+    row("vercel", "Your Vercel security code", "Your code is 111111", 40), // too old
+    row("other", "Code 999999", "x", 1), // other sender
+  ];
+  assertEquals(codeFromRows(rows, { from: "vercel", since: 5 }, now), "482913");
+  assertEquals(codeFromRows(rows, { from: "vercel", since: 1 }, now), null);
+  assertEquals(codeFromRows(rows, { from: "nobody", since: 5 }, now), null);
+});
+
+const HTML = `<!doctype html><title>Keys</title><button id=open>Create API Key</button>
+<div id=dlg style="display:none"><input name="keyName"><button role="combobox" data-state="closed" id=cb>No expiration</button>
+<div role="listbox" id=lb style="display:none"><div role=option id=o30>30 days (Jan 14)</div></div><button id=submit>Submit</button></div><div id=out></div>
+<script>const $=(i)=>document.getElementById(i);
+$('open').onclick=()=>{$('dlg').style.display='block'};
+$('cb').onclick=()=>{$('lb').style.display='block';$('cb').setAttribute('data-state','open')};
+$('o30').onclick=()=>{$('lb').style.display='none';$('cb').setAttribute('data-state','closed');$('cb').textContent='30 days'};
+$('submit').onclick=()=>{$('dlg').style.display='none';$('out').innerHTML='<p>key: <code>gsk_'+'Qq1Ww2Ee3Rr4Tt5Yy6Uu7Ii8Oo9Pp0Aa'+'</code></p>'};</script>`;
+
+Deno.test({
+  name:
+    "playwright get: canary stops at the create button; --yes mints, checks and hands the key to the delivery once; the result holds no key",
+  ignore: !HAVE,
+  async fn() {
+    const dir = await Deno.makeTempDir({ prefix: "keystand-pw-" });
+    const session = await launchFresh(dir);
+    try {
+      // deno-lint-ignore no-explicit-any
+      await (session.page as any).context().route(
+        "https://console.groq.com/**",
+        (r: any) => r.fulfill({ status: 200, contentType: "text/html", body: HTML }),
+      );
+      const delivered: string[] = [];
+      const deliver = (_s: string, _l: string, k: string) => {
+        delivered.push(k);
+        return Promise.resolve({ ok: true });
+      };
+      const base = {
+        site: "groq",
+        label: "ks-test-groq",
+        mode: "fresh" as const,
+        session,
+        deliver,
+        fetchFn: fake(200),
+      };
+      const c = await getKey({ ...base, mint: false });
+      assertEquals(c.status, "canary-ok");
+      assertEquals(delivered.length, 0);
+      const m = await getKey({ ...base, mint: true });
+      assertEquals(m.status, "minted");
+      assertEquals(m.check, "valid");
+      assertEquals(m.delivered, true);
+      assertEquals(delivered.length, 1);
+      assert(delivered[0].startsWith("gsk_"));
+      assert(!JSON.stringify(m).includes("Qq1Ww2Ee3"));
+    } finally {
+      await session.close();
+      await Deno.remove(dir, { recursive: true }).catch(() => {});
+    }
+    assert(ROOT.length > 0);
+  },
+});

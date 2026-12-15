@@ -62,3 +62,199 @@ Deno.test({
     }
   },
 });
+
+// ---- the steps that need more than a click: reveal, emailed code + {code}, permission boxes, key from a response ----
+const mini = (site: string, steps: unknown[], extra: Record<string, unknown> = {}) =>
+  planRecipe({
+    format: "keystand.recipe/2",
+    site,
+    domains: [`${site}.test`],
+    startUrl: `https://${site}.test/keys`,
+    loginPatterns: ["/login"],
+    steps,
+    ...extra,
+    // deno-lint-ignore no-explicit-any
+  } as any);
+const sel = (css: string) => [[css]];
+
+async function withPage(
+  host: string,
+  routes: Record<string, string | ((r: any) => Promise<void> | void)>,
+  fn: (page: any) => Promise<void>,
+) {
+  const dir = await Deno.makeTempDir({ prefix: "keystand-pw-" });
+  const s = await launchFresh(dir);
+  try {
+    // deno-lint-ignore no-explicit-any
+    const ctx = (s.page as any).context();
+    for (const [pat, h] of Object.entries(routes)) {
+      await ctx.route(
+        `https://${host}${pat}`,
+        (r: any) => typeof h === "string" ? r.fulfill({ status: 200, contentType: "text/html", body: h }) : h(r),
+      );
+    }
+    await fn(s.page);
+  } finally {
+    await s.close();
+    await Deno.remove(dir, { recursive: true }).catch(() => {});
+  }
+}
+
+Deno.test({
+  name:
+    "playwright run: emailed code fills {code}; reveal button pressed before the key is read; code reader missing is an error",
+  ignore: !HAVE,
+  async fn() {
+    const html = `<!doctype html><title>t</title><button id=mk>Create Token</button><div id=v style="display:none">
+      <input aria-label="Enter verification code"><div id=o></div></div>
+      <script>mk.onclick=()=>{v.style.display='block'};
+      document.querySelector('input').oninput=(e)=>{ if(e.target.value==='123456') o.innerHTML='<button id=rv>Reveal Secret Key</button><span id=k></span>'; };
+      document.addEventListener('click',(e)=>{ if(e.target.id==='rv') document.getElementById('k').textContent='sk_'+'Zz9Yy8Xx7Ww6Vv5Uu4Tt3Ss2Rr1Qq0Pp'; });</script>`;
+    const plan = mini("clerk", [
+      { type: "customStep", name: "keystand.mint", parameters: { selectors: [["aria/Create Token"]] } },
+      { type: "customStep", name: "keystand.gmailCode", parameters: { from: "clerk", since: 15, want: "code" } },
+      { type: "customStep", name: "keystand.fill", parameters: { selectors: sel("input"), value: "{code}" } },
+      {
+        type: "customStep",
+        name: "keystand.readKey",
+        parameters: { prefix: "sk_", reveal: { text: "Reveal Secret Key" } },
+      },
+    ]);
+    await withPage("clerk.test", { "/**": html }, async (page) => {
+      const noReader = await runPlan(page, plan, { mode: "mint", approveMint: () => Promise.resolve(true) });
+      assertEquals(noReader.status, "error");
+      assert(/no reader/.test(noReader.error!), String(noReader.error));
+      const asked: unknown[] = [];
+      const r = await runPlan(page, plan, {
+        mode: "mint",
+        approveMint: () => Promise.resolve(true),
+        emailCode: (q) => {
+          asked.push(q);
+          return Promise.resolve("123456");
+        },
+      });
+      assertEquals(r.status, "minted");
+      assertEquals(asked, [{ from: "clerk", since: 15, want: "code" }]);
+      assertEquals(r.keyLength, 35);
+      assert(!JSON.stringify(r).includes("Zz9Yy8Xx"));
+    });
+  },
+});
+
+Deno.test({
+  name:
+    "playwright run: permission boxes are ticked as asked and the rest unticked; a permission outside the list is refused",
+  ignore: !HAVE,
+  async fn() {
+    const html = `<!doctype html><title>t</title>
+      <label><input type=checkbox aria-label="domains.domain:read" checked> domains.domain:read</label>
+      <label><input type=checkbox aria-label="domains.dns:update"> domains.dns:update</label>
+      <label><input type=checkbox aria-label="domains.transfer:execute" checked> domains.transfer:execute</label>
+      <button>Create Token</button>`;
+    const plan = mini("godaddy", [
+      { type: "customStep", name: "keystand.checkPerms", parameters: {} },
+      { type: "customStep", name: "keystand.mint", parameters: { selectors: [["aria/Create Token"]] } },
+      { type: "customStep", name: "keystand.readKey", parameters: { prefix: "gd_" } },
+    ], {
+      permsAllowed: ["domains.domain:read", "domains.dns:update", "domains.transfer:execute"],
+      perms: ["domains.domain:read"],
+    });
+    await withPage("godaddy.test", { "/**": html }, async (page) => {
+      const bad = await runPlan(page, plan, { mode: "canary", perms: ["domains.contact:update"] });
+      assertEquals(bad.status, "error");
+      assert(/not an allowed permission/.test(bad.error!), String(bad.error));
+      const ok = await runPlan(page, plan, { mode: "canary", perms: ["domains.dns:update", "domains.domain:read"] });
+      assertEquals(ok.status, "canary-ok");
+      const state = await page.evaluate(() => [...document.querySelectorAll("input")].map((i: any) => i.checked));
+      assertEquals(state, [true, true, false]); // transfer:execute was unticked
+    });
+  },
+});
+
+Deno.test({
+  name: "playwright run: a key that only appears in a network response is taken from the named field",
+  ignore: !HAVE,
+  async fn() {
+    const html = `<!doctype html><title>t</title><button id=mk>Create</button><script>
+      mk.onclick=()=>fetch('/api/v4/user/tokens',{method:'POST'}).then(r=>r.text());</script>`;
+    const plan = mini("cf", [
+      { type: "customStep", name: "keystand.mint", parameters: { selectors: [["aria/Create"]] } },
+      {
+        type: "customStep",
+        name: "keystand.readKey",
+        parameters: { from: "response", urlPrefix: "https://cf.test/api/v4/user/tokens" },
+      },
+    ]);
+    await withPage("cf.test", {
+      "/keys": html,
+      "/api/v4/user/tokens": (r: any) =>
+        r.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            result: { id: "0123456789abcdef0123456789abcdef", value: "Tok_9Zx8Yw7Vu6Ts5Rq4Pn3Om2Lk1Jh0Gf" },
+          }),
+        }),
+    }, async (page) => {
+      const r = await runPlan(page, plan, { mode: "mint", approveMint: () => Promise.resolve(true) });
+      assertEquals(r.status, "minted");
+      assertEquals(r.takeKey()?.startsWith("Tok_9Zx8"), true); // the id field next to it was not taken
+    });
+  },
+});
+
+// ---- revoke ----
+import { runRevoke } from "../../src/playwright/revoke.ts";
+
+const REVOKE_HTML = (names: string[]) =>
+  `<!doctype html><title>keys</title><table><thead><tr><th>Name</th><th>Key</th><th></th></tr></thead><tbody id=tb></tbody></table>
+<div id=menu role=menu style="display:none"><button role=menuitem id=del>Delete</button></div>
+<div id=dlg role=dialog style="display:none"><p>Type the key name</p><input type=text id=nm><button id=cf>Delete</button></div>
+<script>
+ const names=${JSON.stringify(names)}; let cur=null;
+ const tb=document.getElementById('tb');
+ const draw=()=>{tb.innerHTML=''; names.forEach((n)=>{const tr=document.createElement('tr'); tr.innerHTML='<td>'+n+'</td><td>sk_••••••••'+(n.length*7%90+10)+'x</td><td><button aria-label="Open menu">⋯</button></td>'; tr.querySelector('button').onclick=()=>{cur=n; menu.style.display='block'}; tb.appendChild(tr)})};
+ draw();
+ del.onclick=()=>{menu.style.display='none'; dlg.style.display='block'};
+ cf.onclick=()=>{ if(nm.value===cur){ names.splice(names.indexOf(cur),1); dlg.style.display='none'; draw(); } };
+</script>`;
+
+Deno.test({
+  name:
+    "playwright revoke: pinned by the key's name, approved, menu then typed confirm, proven gone; a name inside another row's name refuses",
+  ignore: !HAVE,
+  async fn() {
+    const target = {
+      site: "demo",
+      domains: ["demo.test"],
+      keysPage: "https://demo.test/keys",
+      revoke: {
+        rowText: "{label}",
+        rowButton: "Open menu",
+        menuItem: "Delete",
+        confirmType: "{label}",
+        confirmButton: "Delete",
+      },
+    };
+    const key = "sk_abcdefghijklmnopqrstuvwxyz0123";
+    await withPage("demo.test", { "/**": REVOKE_HTML(["ks-test-a", "ks-test-a2", "other-key"]) }, async (page) => {
+      // "ks-test-a" is inside "ks-test-a2": two rows carry it, so nothing may be clicked
+      const amb = await runRevoke(page, target, { label: "ks-test-a", key, approve: () => Promise.resolve(true) });
+      assertEquals(amb.status, "needs-human");
+      assertEquals(await page.evaluate(() => document.querySelectorAll("tbody tr").length), 3);
+      // a unique name, but not approved: nothing is clicked
+      const no = await runRevoke(page, target, { label: "ks-test-a2", key, approve: () => Promise.resolve(false) });
+      assertEquals(no.status, "refused");
+      assertEquals(await page.evaluate(() => document.querySelectorAll("tbody tr").length), 3);
+      // approved: menu, typed name, confirm; the row is gone
+      const ok = await runRevoke(page, target, { label: "ks-test-a2", key, approve: () => Promise.resolve(true) });
+      assertEquals(ok.status, "revoked", String(ok.reason));
+      assertEquals(
+        await page.evaluate(() => [...document.querySelectorAll("tbody tr td:first-child")].map((e) => e.textContent)),
+        ["ks-test-a", "other-key"],
+      );
+    });
+    const off = await runRevoke({} as never, { ...target, keysPage: "https://example.com/keys" }, { label: "x", key });
+    assertEquals(off.status, "refused");
+  },
+});

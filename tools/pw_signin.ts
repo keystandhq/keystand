@@ -1,0 +1,141 @@
+// SSO sign-in through Playwright, with the Keystand extension's own in-page routine (extension/signin.js: signInPage) doing the
+// looking and the deciding: which provider button, which account in the chooser (the profile's own), whether a consent screen is
+// basic identity only. Here Playwright does the waiting, the popups and the navigation. Stops are the extension's stops:
+// a passkey page, a CAPTCHA, broad consent, a password field, an off-domain page. Never types a password; never retries a stop.
+// Kept under tools/ because it builds functions from the extension's source text (the compiled CLI forbids dynamic code).
+import type { PwPage } from "../src/playwright/run.ts";
+import { needsLogin } from "../src/playwright/run.ts";
+import type { PwPlan } from "../src/playwright/plan.ts";
+
+export interface SigninFns {
+  signInPage: (a: unknown) => unknown;
+  signInWhere: (url: string, domains: string[]) => "site" | "provider" | null;
+  signInProvider: (url: string) => string | null;
+  signInPasskeyPage: (url: string) => boolean;
+  signInGmailRows: () => unknown;
+}
+
+/** The extension's sign-in functions, from its source file. */
+export async function loadSigninFns(extensionDir: string): Promise<SigninFns> {
+  const src = await Deno.readTextFile(`${extensionDir}/signin.js`);
+  return new Function(
+    `${src}\nreturn { signInPage, signInWhere, signInProvider, signInPasskeyPage, signInGmailRows };`,
+  )() as SigninFns;
+}
+
+export interface SigninPolicy {
+  sign_in: boolean;
+  sign_up: boolean;
+  accept_terms: boolean;
+  email_codes: boolean;
+  magic_links: boolean;
+  consent: "basic_only" | "any";
+}
+export const DEFAULT_POLICY: SigninPolicy = {
+  sign_in: true,
+  sign_up: true,
+  accept_terms: true,
+  email_codes: false,
+  magic_links: false,
+  consent: "basic_only",
+};
+
+export interface SigninResult {
+  ok: boolean;
+  route?: string;
+  reason?: string;
+  steps: string[];
+}
+
+interface PageWithCtx extends PwPage {
+  context(): { pages(): PageWithCtx[] };
+  close(): Promise<void>;
+  isClosed(): boolean;
+}
+
+/** profile: the Chrome profile's own Google account email (the chooser entry that may be pressed). */
+export async function signInSSO(
+  page: PageWithCtx,
+  plan: Pick<PwPlan, "domains" | "keysPage" | "startUrl" | "loginPatterns">,
+  fns: SigninFns,
+  o: { profile: string; providers?: string[]; policy?: SigninPolicy },
+): Promise<SigninResult> {
+  const policy = o.policy ?? DEFAULT_POLICY;
+  const providers = o.providers?.length ? o.providers : ["google"];
+  const steps: string[] = [];
+  const tried = {
+    sso: false,
+    autofill: false,
+    email: false,
+    code: false,
+    link: false,
+    terms: 0,
+    provUrl: null as string | null,
+    provSame: 0,
+  };
+  let cur = page;
+  let route: string | undefined;
+  for (let n = 0; n < 12; n++) {
+    await cur.waitForTimeout(n ? 1500 : 300);
+    if (cur.isClosed()) {
+      cur = page; // the provider's popup closed: the site's own tab decides
+      await cur.waitForTimeout(1500);
+    }
+    const url = cur.url();
+    if (fns.signInPasskeyPage(url)) return { ok: false, reason: "passkey", steps };
+    const where = fns.signInWhere(url, plan.domains);
+    if (cur === page && where === "site" && route && !needsLogin(url, plan as PwPlan)) {
+      return { ok: true, route, steps };
+    }
+    if (!where) return { ok: false, reason: "off-domain", steps };
+    const provider = where === "provider" ? fns.signInProvider(url) : null;
+    const arg = {
+      where,
+      provider,
+      profile: o.profile,
+      providers,
+      listed: providers,
+      domains: plan.domains,
+      signup: false,
+      code: null,
+      tried: { ...tried },
+      only: "sso",
+      emailCode: false,
+      discover: false,
+      trustedAt: false,
+      policy,
+    };
+    // deno-lint-ignore no-explicit-any
+    const r: any = await (cur as any).evaluate(`(${fns.signInPage.toString()})(${JSON.stringify(arg)})`).catch(() =>
+      null
+    );
+    if (!r) return { ok: false, reason: "page-error", steps };
+    steps.push(
+      `${where}${provider ? ":" + provider : ""} -> ${r.route}/${r.outcome}${r.reason ? " (" + r.reason + ")" : ""}`,
+    );
+    if (r.outcome === "stopped") return { ok: false, route: r.route, reason: r.reason ?? "stopped", steps };
+    if (r.outcome === "need-code" || r.outcome === "need-link") {
+      return { ok: false, route: r.route, reason: r.outcome, steps };
+    }
+    route = route ?? r.route;
+    if (r.route === "sso") tried.sso = true;
+    if (where === "provider") {
+      if (tried.provUrl === url) tried.provSame++;
+      else {
+        tried.provUrl = url;
+        tried.provSame = 0;
+      }
+    }
+    if (r.outcome === "clicked") {
+      // a provider press may open the provider in a popup; follow it until it closes
+      await cur.waitForTimeout(2500);
+      if (cur === page) {
+        const pop = page.context().pages().find((p) =>
+          p !== page && !p.isClosed() && fns.signInWhere(p.url(), plan.domains) === "provider"
+        );
+        if (pop) cur = pop;
+      }
+    }
+  }
+  return { ok: false, reason: "too-many-steps", steps };
+}

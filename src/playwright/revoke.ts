@@ -1,0 +1,222 @@
+// A recipe's revoke through Playwright: find the one row that is OUR key, press its delete control, confirm, and prove the row
+// is gone. The rules of the extension's revoke are kept:
+//   * the row is pinned by what the page shows of our key (a masked display that fits the key, or the key's own name from the
+//     recipe's revoke.rowText) and only a strong match acts; two candidate rows, or none, is "needs a human"
+//   * every page is on the recipe's own https domains
+//   * the click happens once, never retried; the revoke needs the caller's approval (revoke_approval)
+//   * the key value is only used to compare with what the page shows; it is never printed
+import { matchRows, squash } from "../core/rows.ts";
+import { renderRowText } from "../core/recipe/lint_v1.ts";
+import { urlOn } from "../core/pyurl.ts";
+import { needsLogin, type PwLocator, type PwPage } from "./run.ts";
+import type { PwPlan } from "./plan.ts";
+
+export interface RevokeSpec {
+  rowText?: string | null;
+  rowButton?: string | null;
+  rowButtonSelector?: string | null;
+  menuItem?: string | null;
+  confirmButton?: string | null;
+  confirmType?: string | null; // "{label}" or a word typed into the confirm dialog's one text field
+  nativeConfirm?: string | null;
+}
+
+export interface RevokeTarget {
+  site: string;
+  domains: string[];
+  keysPage: string;
+  loginPatterns?: string[];
+  revoke: RevokeSpec;
+}
+
+export type RevokeStatus = "revoked" | "needs-human" | "needs-login" | "refused" | "error";
+export interface RevokeResult {
+  status: RevokeStatus;
+  reason?: string;
+  matchedBy?: string;
+  rows?: number;
+}
+
+export interface RevokeOpts {
+  label: string;
+  /** compared with the page's masked display, never printed */
+  key: string;
+  prefix?: string;
+  /** the caller's yes (revoke_approval). Without it nothing is clicked. */
+  approve?: (site: string, how: string) => Promise<boolean>;
+  timeoutMs?: number;
+}
+
+const MASK_RE =
+  /[•*·●]{3,}\s*(?:key\s+)?ending\s+in\s*[A-Za-z0-9_\-]{3,8}|[A-Za-z0-9_\-]{2,}(?:[•*·●]{3,}[A-Za-z0-9_\-]{0,8}|(?:\.{3,}|…)[A-Za-z0-9_\-]{2,8})|(?:[•*·●]{3,}|\.{3,}|…)[A-Za-z0-9_\-]{3,8}/gi;
+
+interface PageRow {
+  n: number;
+  text: string;
+  display: string | null;
+}
+
+/** Tags each candidate key row in the page with data-ks-row and returns their text and masked display. */
+async function collectRows(page: PwPage): Promise<PageRow[]> {
+  const raw = await page.evaluate(() => {
+    document.querySelectorAll("[data-ks-row]").forEach((e) => e.removeAttribute("data-ks-row"));
+    const vis = (el: Element) => (el as HTMLElement).offsetParent !== null;
+    const cands = Array.from(document.body.querySelectorAll("tbody > tr, [role=row], li")).filter((el) =>
+      vis(el) && !el.querySelector("th, [role=columnheader]") && ((el as HTMLElement).innerText || "").trim()
+    );
+    const inner = cands.filter((el) => !cands.some((o) => o !== el && el.contains(o)));
+    return inner.map((el, n) => {
+      el.setAttribute("data-ks-row", String(n));
+      return (el as HTMLElement).innerText.replace(/\s+/g, " ").trim().slice(0, 300);
+    });
+  });
+  return raw.map((text, n) => ({
+    n,
+    text,
+    display: (text.match(MASK_RE) ?? [])[0]?.replace(/\s*(?:key\s+)?ending\s+in\s*/i, "") ?? null,
+  }));
+}
+
+const sel = (n: number) => `[data-ks-row="${n}"]`;
+
+export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): Promise<RevokeResult> {
+  const rv = t.revoke;
+  const plan = {
+    domains: t.domains,
+    startUrl: t.keysPage,
+    keysPage: t.keysPage,
+    loginPatterns: t.loginPatterns ?? [],
+  } as PwPlan;
+  const need = (what: string): RevokeResult => ({ status: "needs-human", reason: what });
+  try {
+    if (!urlOn(t.keysPage, t.domains)) {
+      return { status: "refused", reason: "the keys page is not on the recipe's own domains" };
+    }
+    if (rv.nativeConfirm) {
+      return { status: "error", reason: "a native confirm dialog is not supported by the Playwright runner yet" };
+    }
+    if (!rv.rowButton && !rv.rowButtonSelector) return need("the recipe names no row button");
+    await page.goto(t.keysPage, { waitUntil: "domcontentloaded" });
+    await page.waitForTimeout(1500);
+    if (needsLogin(page.url(), plan)) return { status: "needs-login", reason: "signed out" };
+    if (!urlOn(page.url(), t.domains)) {
+      return { status: "refused", reason: "the keys page sent us off the recipe's domains" };
+    }
+
+    // the key list loads late on some sites: wait for it to hold the same rows twice in a row
+    let rows: PageRow[] = [];
+    for (let i = 0, last = ""; i < 14; i++) {
+      rows = await collectRows(page);
+      const sig = rows.map((r) => r.text).join("|");
+      if (rows.length && sig === last) break;
+      last = sig;
+      await page.waitForTimeout(700);
+    }
+    if (!rows.length) return need("the key list did not load");
+
+    const rowText = renderRowText(rv.rowText, o.label, o.key);
+    const [hit, how] = matchRows(
+      rows.map((r) => ({ display: r.display, text: r.text })),
+      o.key,
+      o.prefix ?? "",
+      o.label,
+      rowText,
+    );
+    if (!hit || (how[1] !== "strong" && how[1] !== "certain")) {
+      return {
+        status: "needs-human",
+        reason: `cannot pin the key to one row (${how[0]}, ${how[1]})`,
+        rows: rows.length,
+      };
+    }
+    const row = rows.find((r) => r.text === hit.text && r.display === hit.display)!;
+    const how2 = `${how[0]} (${how[1]})`;
+    if (!(await (o.approve ?? (() => Promise.resolve(false)))(t.site, how2))) {
+      return { status: "refused", reason: "revoke was not approved", matchedBy: how2 };
+    }
+
+    // 1. the row's own control
+    const inRow = page.locator(sel(row.n));
+    let btn: PwLocator;
+    if (rv.rowButtonSelector) {
+      btn = inRow.locator(rv.rowButtonSelector);
+      if ((await btn.count()) !== 1) {
+        return need(`the row button selector matched ${await btn.count()} elements, not one`);
+      }
+      if (rv.rowButton) {
+        const name = `${await btn.innerText().catch(() => "")} ${await btn.getAttribute("aria-label").catch(() => "")}`;
+        if (!squash(name).toLowerCase().includes(squash(rv.rowButton).toLowerCase())) {
+          return need("the element the selector found does not carry the recipe's row button label");
+        }
+      }
+    } else {
+      const b = inRow.getByRole("button", { name: rv.rowButton!, exact: false }).or(
+        inRow.getByRole("link", { name: rv.rowButton!, exact: false }),
+      );
+      if ((await b.count()) !== 1) return need(`${await b.count()} controls named ${rv.rowButton} in the row, not one`);
+      btn = b;
+    }
+    await btn.click({ timeout: 5000 });
+    await page.waitForTimeout(400);
+
+    // 2. a menu item, if the control opens a menu
+    if (rv.menuItem) {
+      const mi = page.getByRole("menuitem", { name: rv.menuItem, exact: false }).or(
+        page.getByRole("button", { name: rv.menuItem, exact: false }),
+      ).or(
+        page.getByText(rv.menuItem, { exact: true }),
+      );
+      const visible: PwLocator[] = [];
+      for (let i = 0, n = await mi.count(); i < Math.min(n, 6); i++) {
+        if (await mi.nth(i).isVisible().catch(() => false)) visible.push(mi.nth(i));
+      }
+      if (!visible.length) {
+        return {
+          status: "error",
+          reason: `the menu item ${rv.menuItem} did not appear (the row control was pressed once)`,
+        };
+      }
+      await visible[0].click({ timeout: 5000 });
+      await page.waitForTimeout(400);
+    }
+
+    // 3. the confirm dialog: type the name if asked, then press its button
+    if (rv.confirmType) {
+      const typed = rv.confirmType === "{label}" ? o.label : rv.confirmType;
+      const field = page.locator(
+        "[role=dialog] input[type=text], [role=dialog] input:not([type]), [role=alertdialog] input, dialog input",
+      );
+      if ((await field.count()) !== 1) {
+        return {
+          status: "error",
+          reason:
+            "the confirm dialog has no single text field to type the name into (the row control was pressed once)",
+        };
+      }
+      await field.fill(typed, { timeout: 5000 });
+    }
+    if (rv.confirmButton) {
+      const scope = page.locator("[role=dialog], [role=alertdialog], dialog");
+      const cb = scope.getByRole("button", { name: rv.confirmButton, exact: false });
+      const n = await cb.count();
+      const vis: PwLocator[] = [];
+      for (let i = 0; i < Math.min(n, 4); i++) if (await cb.nth(i).isVisible().catch(() => false)) vis.push(cb.nth(i));
+      const target = vis.at(-1) ?? page.getByRole("button", { name: rv.confirmButton, exact: false }).last();
+      if (!(await target.isVisible().catch(() => false))) {
+        return { status: "error", reason: `no ${rv.confirmButton} button (the row control was pressed once)` };
+      }
+      await target.click({ timeout: 5000 });
+    }
+
+    // 4. proof: the page no longer shows our row
+    await page.waitForTimeout(1500);
+    const after = await collectRows(page);
+    const still =
+      matchRows(after.map((r) => ({ display: r.display, text: r.text })), o.key, o.prefix ?? "", o.label, rowText)[0];
+    return still
+      ? { status: "error", reason: "the row is still on the page after the confirm", matchedBy: how2 }
+      : { status: "revoked", matchedBy: how2, rows: after.length };
+  } catch (e) {
+    return { status: "error", reason: String((e as Error).message ?? e) };
+  }
+}

@@ -23,19 +23,44 @@ of its own, but each step is one Playwright call, so the mapping is direct:
 ## The code
 
 - `src/playwright/plan.ts`: `planRecipe(recipe)` is the typed plan; `toScript(plan)` prints it as a Playwright script
-  (`keystand recipe playwright <site>`). Pure, no browser. Steps the runner cannot do yet are listed in
-  `plan.unsupported` (emailed codes, permission checkboxes, frame or shadow chains).
+  (`keystand recipe playwright <site>`). Pure, no browser. Steps with no Playwright mapping are listed in
+  `plan.unsupported` (frame or shadow chains only, today).
 - `src/playwright/run.ts`: `runPlan(page, plan, opts)` runs a plan on any Playwright page and keeps the extension's
   rules: every action on the recipe's own https domains, a plain click on destructive wording refused, minting its own
   approved step, one new key or nothing, and the key handed over once through `result.takeKey()` (results carry only
-  length and mask).
-- `tools/pw_connect.ts`: `launchFresh(dir)` (a signed-out Chrome profile) and `connectExtension()` (the Playwright
-  Extension, `extension://chrome/<profile>`, needs playwright-core 1.66 or later). The token that skips the extension's
-  connect click is read from `KEYSTAND_PW_EXTENSION_TOKEN`; it lets a local program drive the signed-in Chrome, so it is
-  a secret.
-- `tools/pw_canary.ts`: replay-only canary over sites (`--fresh` or `--extension`, `--all`).
+  length and mask). Steps: click, fill, change, select, hover, key presses, scroll, waitFor, `keystand.mint`,
+  `keystand.readKey` (page text, one element, a reveal button first, `existing`, or a network response by URL prefix),
+  `keystand.checkPerms` (ticks what the caller asked for, unticks the rest, refuses anything outside `permsAllowed`),
+  `keystand.gmailCode` (an `emailCode` reader you pass in, then `{code}` in a later fill).
+- `src/playwright/revoke.ts`: `runRevoke(page, target, opts)`: pins the one row that is our key (masked display or the
+  key's own name), needs approval, presses the row control, the menu item, types the name if asked, presses confirm
+  once, and proves the row is gone.
+- `tools/` (not in the compiled CLI: they load playwright-core and the extension's own sign-in routine):
+  - `pw_connect.ts`: `launchFresh(dir)` (a signed-out Chrome profile) and `connectExtension()` (the Playwright
+    Extension, `extension://chrome/<profile>`, playwright-core 1.66 or later). The token that skips the extension's
+    connect click comes from `KEYSTAND_PW_EXTENSION_TOKEN` or the Keychain; it lets a local program drive the signed-in
+    Chrome, so it is a secret.
+  - `pw_pair.ts`: asks for that token at a prompt that shows nothing and stores it in the Keychain (`--status`,
+    `--forget`). Run it yourself, never through an agent.
+  - `pw_signin.ts`: Google, GitHub or Microsoft sign-in with the extension's own `signInPage` (extension/signin.js)
+    doing the looking and deciding: the profile's own account, basic-identity consent only, stops on a passkey, CAPTCHA,
+    password or off-domain page.
+  - `pw_gmail.ts`: an emailed code from the profile's Gmail search (read-only).
+  - `pw_check.ts`: the recipe's check by fetch (valid / invalid / unknown), on the recipe's own domains.
+  - `pw_get.ts`: one site end to end (sign in, replay, mint with `--yes`, check, hand the key to `keystand add --stdin`
+    through a pipe). Without `--yes` it is a canary.
+  - `pw_revoke.ts`: a revoke for recipes whose row text is just the key's name (`--yes` to act).
+  - `pw_canary.ts`: replay-only canary over sites (`--fresh` or `--extension`, `--all`).
+
+## Tested
+
+`tests/deno/pw_plan_test.ts` (all recipes map), `pw_run_test.ts`, `pw_signin_test.ts`, `pw_tools_test.ts`: stand-in
+pages through real Chrome (set `KEYSTAND_PW_CORE` set to a playwright-core 1.66 module; otherwise the live ones are skipped).
 
 ## Not done yet
 
-Google sign-in, revoke (row matching, typed confirms), `check`, `readKey` from a network response, a pairing prompt that
-keeps the extension token in Keychain, and wiring `runPlan` into `keystand get` through the helper's job protocol.
+- Real-site runs through the user's own Chrome (needs the extension's connect page approved once, or the token).
+- GitHub and Microsoft consent pages on real sites; sign-in popups beyond the simple case; the email-code and magic-link
+  routes.
+- A revoke by native confirm dialog; a revoke needing the key's tail (use `keystand revoke`).
+- Wiring `runPlan` into `keystand get` and the helper's job protocol, so the ledger records a mint, not an `add`.

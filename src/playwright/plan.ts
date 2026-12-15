@@ -28,7 +28,17 @@ export type PwStep =
   | { op: "select"; locs: Loc[]; option: string[] } & Pickable
   | { op: "viewport"; width: number; height: number }
   | { op: "mint"; locs: Loc[] } & Pickable
-  | { op: "readKey"; prefix: string | null; locs: Loc[]; from: "dom" | "response"; urlPrefix?: string }
+  | {
+    op: "readKey";
+    prefix: string | null;
+    locs: Loc[]; // read only this element (empty: the whole page)
+    from: "dom" | "response";
+    urlPrefix?: string;
+    reveal?: { text?: string; selector?: string; scope?: string }; // a button to press first ("Show key", an eye icon)
+    existing?: boolean; // a site with one key per user: the key was on the page before the click
+  }
+  | { op: "checkPerms" } // tick the permission boxes the caller asked for, untick the rest
+  | { op: "gmailCode"; from?: string; since?: number; want?: string }
   | { op: "unsupported"; what: string };
 
 export interface PwPlan {
@@ -37,6 +47,9 @@ export interface PwPlan {
   startUrl: string;
   keysPage?: string;
   loginPatterns: string[];
+  /** the permission labels a get may ask for, and the default set (checkPerms) */
+  permsAllowed: string[];
+  perms: string[];
   steps: PwStep[];
   /** step numbers the Playwright runner cannot do yet (sign-in codes, permission checkboxes, frame chains...) */
   unsupported: { i: number; what: string }[];
@@ -134,6 +147,17 @@ export function planRecipe(r: RecipeV2): PwPlan {
           locs: toLocs(p.selectors),
           from: p.from === "response" ? "response" : "dom",
           ...(p.urlPrefix ? { urlPrefix: p.urlPrefix } : {}),
+          ...(p.reveal ? { reveal: p.reveal } : {}),
+          ...(p.existing ? { existing: true } : {}),
+        });
+      } else if (s.name === "keystand.checkPerms") {
+        steps.push({ op: "checkPerms" });
+      } else if (s.name === "keystand.gmailCode") {
+        steps.push({
+          op: "gmailCode",
+          ...(p.from ? { from: String(p.from) } : {}),
+          ...(p.since ? { since: Number(p.since) } : {}),
+          ...(p.want ? { want: String(p.want) } : {}),
         });
       } else if (s.name === "keystand.select") {
         const locs = need(p.selectors, "select");
@@ -154,6 +178,8 @@ export function planRecipe(r: RecipeV2): PwPlan {
     startUrl: r.startUrl,
     ...(r.keysPage ? { keysPage: r.keysPage } : {}),
     loginPatterns: r.loginPatterns ?? [],
+    permsAllowed: ((r as any).permsAllowed as string[] | undefined) ?? [],
+    perms: ((r as any).perms as string[] | undefined) ?? [],
     steps,
     unsupported,
   };
