@@ -94,8 +94,8 @@ export const SIGNIN_KEYS = new Set(["sso", "emailCode", "note"]);
 export const SIGNIN_SSO = ["github", "google", "microsoft"];
 export const SIGNIN_EMAIL_KEYS = new Set(["from", "since"]);
 export const STEP_KEYS: Record<string, Set<string>> = {
-  click: new Set(["action", "text", "textRe", "selector", "pick", "expect", "mints", "capturePrompt", "note"]),
-  fill: new Set(["action", "selector", "value", "note"]),
+  click: new Set(["action", "text", "textRe", "selector", "pick", "expect", "mints", "capturePrompt", "optional", "note"]),
+  fill: new Set(["action", "selector", "value", "optional", "note"]),
   select: new Set(["action", "selector", "option", "pick", "note"]),
   goto: new Set(["action", "url", "note"]),
   readKey: new Set(["action", "prefix", "selector", "from", "urlPrefix", "reveal", "existing", "note"]),
@@ -612,6 +612,14 @@ export function mintOrderRules(
   }
 }
 
+// Engine 13, step.optional: a first-time setup step (a new account's "create an organization" or project page) that
+// runs when its control is on the page and is skipped when it isn't. Only before the mint, never the mint itself.
+export function optionalRule(c: Ctx, optionals: number[], mints: number[]): void {
+  for (const i of optionals) {
+    if (!mints.length || i > mints[0]) c.E.push(`steps[${i}].optional: only steps before the mints click may be optional`);
+  }
+}
+
 function lintStepsV1(c: Ctx): void {
   const { r, E } = c;
   let steps = r.steps;
@@ -621,9 +629,14 @@ function lintStepsV1(c: Ctx): void {
     E.push("steps: must be a non-empty list");
     steps = [];
   }
-  const mints: number[] = [], reads: number[] = [];
+  const mints: number[] = [], reads: number[] = [], optionals: number[] = [];
   steps.forEach((st: unknown, i: number) => {
     const p = `steps[${i}]`;
+    if (isObj(st) && "optional" in st) {
+      if (st.optional !== true) E.push(`${p}.optional: must be true (or absent)`);
+      else if (st.mints === true) E.push(`${p}.optional: never on the mints click`);
+      else optionals.push(i);
+    }
     if (!isObj(st) || !isStr(st.action) || !Object.hasOwn(STEP_KEYS, st.action)) {
       E.push(`${p}: action must be one of ['checkPerms', 'click', 'fill', 'gmailCode', 'goto', 'readKey', 'select']`);
       return;
@@ -691,6 +704,7 @@ function lintStepsV1(c: Ctx): void {
     }
   });
   mintOrderRules(c, mints, reads, steps.length, (i) => isObj(steps[i]) ? steps[i].action === "click" : null, isApi);
+  optionalRule(c, optionals, mints);
   if (reads.length === 1 && mints.length === 1) {
     const rd = steps[reads[0]] as Obj, mt = steps[mints[0]] as Obj;
     const words = [...labelAlts(mt.text), ...["selector", "textRe"].filter((k) => isStr(mt[k])).map((k) => mt[k])];

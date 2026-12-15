@@ -54,9 +54,9 @@ function load({ tabUrl = "https://platform.example.com/keys", fetchImpl, script 
 const session = { site: "example", domains: ["example.com"], loginPatterns: ["/login"] };
 const run = (b, job) => vm.runInContext("handleNextJob", b.ctx)(job);
 
-test("ENGINE 12 (9 + click.capturePrompt, readKey.existing; 11: short keys; 12: revoke.mode page), with replay.js loaded next to the v1 engine", () => {
+test("ENGINE 13 (9 + click.capturePrompt, readKey.existing; 11: short keys; 12: revoke.mode page; 13: step.optional), with replay.js loaded next to the v1 engine", () => {
   const b = load();
-  assert.strictEqual(vm.runInContext("ENGINE", b.ctx), 12);
+  assert.strictEqual(vm.runInContext("ENGINE", b.ctx), 13);
   assert.strictEqual(typeof vm.runInContext("revokePage", b.ctx), "function", "the confirm-page revoke (engine 12)");
   assert.strictEqual(typeof vm.runInContext("checkPerms", b.ctx), "function", "the in-page checkPerms pass");
   assert.strictEqual(typeof vm.runInContext("KR6.permsToTick", b.ctx), "function");

@@ -26,7 +26,8 @@ const NEXT = "http://127.0.0.1:8798"; // the helper (keystand serve): paired, ha
 // 12: revoke.mode "page" (a row's own link opens a page with one confirm button: engine.js listKeyRows click.pageLink,
 // revokePage) and the site key id in a row link's path (hrefId); the site's own key shape is masked in the rows
 // listKeyRows returns (keyRe, bound per tab by bindKeyRe); a one-key site's row is recorded for a readKey.existing run.
-const ENGINE = 12;
+// 13: step.optional (a first-time setup step before the mint: run when its control is there, skipped when it isn't).
+const ENGINE = 13;
 // Both header spellings are sent for one release so old helpers (X-Keyrack*) and new ones (X-Keystand*) both accept us.
 const HDR = { "X-Keystand": "1", "X-Keyrack": "1", "Content-Type": "application/json" };
 const DEFAULT_LOGIN = ["/login", "/signin", "/sign-in", "/signup", "/sign-up", "/auth", "accounts.google.com"];
@@ -1673,7 +1674,7 @@ async function runRecipeV1(site, recipe, opts, onMint) {
       // doStep answers {ok:false} only before it clicks; no answer at all (the page threw, navigated or froze) may
       // come after the click: for the mint that is never followed by another click (mintClickOnce)
       const once = () => inPage(tab.id, doStep, step).then((x) => x || { ok: false, uncertain: true }, () => ({ ok: false, uncertain: true }));
-      const press = () => (i === mintAt ? mintClickOnce(once, where).finally(() => disarmPromptCapture(cap)) : retry(() => inPage(tab.id, doStep, step), 10000));
+      const press = () => (i === mintAt ? mintClickOnce(once, where).finally(() => disarmPromptCapture(cap)) : retry(() => inPage(tab.id, doStep, step), optionalStep(step, i, mintAt, found) ? OPTIONAL_WAIT_MS : 10000));
       if (step.action === "click" && step.expect && !found) {
         // Click until the dialog (or field) it should open appears; see clickUntil for the mint rule.
         const out = await clickUntil({
@@ -1690,6 +1691,7 @@ async function runRecipeV1(site, recipe, opts, onMint) {
         r = await press();
       }
       if (!r && found) break; // tidy-up click failed; we still have the key
+      if (!r && optionalStep(step, i, mintAt, found)) { noteTab(tab.id, "optional-skipped"); continue; } // engine 13: setup already done
       if (!r) throw await stepFailed(tab.id, recipe, i, mintAt, `${step.action} "${[].concat(step.text || step.selector || step.textRe)[0]}"`, where);
       await sleep(700);
       await waitLoaded(tab.id);
@@ -1983,7 +1985,7 @@ async function runRecipeV2(site, recipe, opts, onMint) {
       }
       const act = () => actV2(tab.id, op, opts.label != null ? opts.label : null);
       const cap = i === mintAt && op.capturePrompt === true ? armPromptCapture(tab.id, domains) : null; // as runRecipeV1
-      const press = () => (i === mintAt ? mintClickOnce(act, where).finally(() => disarmPromptCapture(cap)) : retry(act, 10000)); // as runRecipeV1
+      const press = () => (i === mintAt ? mintClickOnce(act, where).finally(() => disarmPromptCapture(cap)) : retry(act, optionalStep(op, i, mintAt, found) ? OPTIONAL_WAIT_MS : 10000)); // as runRecipeV1
       let r;
       if (op.action === "click" && op.expect && !found) {
         const out = await clickUntil({
@@ -2000,6 +2002,7 @@ async function runRecipeV2(site, recipe, opts, onMint) {
         r = await press();
       }
       if (!r && found) break;
+      if (!r && optionalStep(op, i, mintAt, found)) { noteTab(tab.id, "optional-skipped"); continue; } // engine 13, as runRecipeV1
       if (!r) throw await stepFailed(tab.id, recipe, i, mintAt, `${op.action} "${op.label}"`, where);
       await sleep(700);
       await waitLoaded(tab.id);
@@ -2226,6 +2229,14 @@ async function rowClickJob(tabId, w) {
 // new, so no row could be pinned). Same rule as listKeyRows' newRow (engine.js).
 const ROW_VOLATILE = /\b(?:just now|right now|(?:about |almost |over |less than )?(?:a few|an?|one|\d+)\s*(?:s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?|d|days?|w|wks?|weeks?|mo|mos|months?|y|yrs?|years?)\s+ago)\b/gi;
 const rowStable = (t) => String(t || "").replace(ROW_VOLATILE, "~");
+// Engine 13, step.optional: a new account's first-time setup step (its "create an organization" or project page), run
+// when its control is there and skipped when it isn't (an account that already did it). Only before the mint and never
+// the mint itself (lint refuses both; checked again here), so a skip can never stand in for, or repeat, a create click.
+const OPTIONAL_WAIT_MS = 5000;
+function optionalStep(step, i, mintAt, found) {
+  return !!step && step.optional === true && step.mints !== true && !found && mintAt >= 0 && i < mintAt;
+}
+
 function newRowsOf(prev, cur) {
   const own = (y) => (y.ids || []).filter((i) => !i.includes("[KEY-LIKE") && !/^reactKey=\d+(?:_|$)/.test(i) && cur.filter((o) => (o.ids || []).includes(i)).length === 1);
   const same = (x, y) => own(y).some((i) => (x.ids || []).includes(i)) || (x.display === y.display && rowStable(x.text) === rowStable(y.text))

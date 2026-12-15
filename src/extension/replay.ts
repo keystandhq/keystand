@@ -69,6 +69,7 @@ export interface Op {
   urlPrefix?: string;
   reveal?: Record<string, unknown>; // readKey: {text} | {selector} (+ scope "row"), pressed only after the mint
   capturePrompt?: boolean; // keystand.mint (engine 10): its copy-fallback window.prompt text on the recipe's domains is the key
+  optional?: boolean; // engine 13: a first-time setup click/fill before the mint, skipped when its control isn't there
   existing?: boolean; // readKey (engine 10): the site's one existing key, read from one element / the captured prompt
   key?: string;
   type?: string;
@@ -112,6 +113,7 @@ export function stepOp(step: any): Op {
         pick: k.pick,
         expect: k.expect,
         mints: false,
+        ...(k.optional === true ? { optional: true } : {}),
         type: step.type,
         label: describeSels(sels),
       };
@@ -123,6 +125,7 @@ export function stepOp(step: any): Op {
         action: "fill",
         selectors: sels,
         value: step.value,
+        ...(k.optional === true ? { optional: true } : {}),
         type: "change",
         label: describeSels(sels),
       };
@@ -156,6 +159,7 @@ export function stepOp(step: any): Op {
             action: "fill",
             selectors: p.selectors,
             value: p.value,
+            ...(p.optional === true ? { optional: true } : {}),
             type: "keystand.fill",
             label: describeSels(p.selectors),
           };

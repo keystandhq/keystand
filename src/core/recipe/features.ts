@@ -33,6 +33,8 @@ export interface FeatureRow {
 export const SHORT_KEY_ENGINE = 11;
 /** The engine that runs a revoke whose row control is a link to a confirm page (revoke.mode "page"). */
 export const PAGE_REVOKE_ENGINE = 12;
+/** The engine that skips a first-time setup step (step.optional) whose control isn't on the page. */
+export const OPTIONAL_STEP_ENGINE = 13;
 
 /** ENGINE_FEATURES in keystand-py: which engine a v1 recipe needs. Behavior-identical to the old feed.ts table. */
 export const ENGINE_FEATURES: FeatureRow[] = [
@@ -200,6 +202,14 @@ export const ENGINE_FEATURES: FeatureRow[] = [
     paths: ["oneKey", "create"],
     test: (r) => "oneKey" in r || "create" in r,
   },
+  {
+    // Engine 13: a first-time setup step (a new account's "create an organization" page) that runs when its control is
+    // on the page and is skipped when it isn't. Engine 12 would fail the step on an account that has already done it.
+    engine: OPTIONAL_STEP_ENGINE,
+    name: "step.optional",
+    paths: ["steps[].optional"],
+    test: (r) => steps(r).some((s) => "optional" in s),
+  },
 ];
 
 export function recipeMinEngine(r: Obj): number {
@@ -218,7 +228,9 @@ export function minEngineFor(recipe: unknown): number {
       ...r,
       steps: (Array.isArray(r.steps) ? r.steps : []).map((s: unknown) => {
         const so = (s ?? {}) as Obj;
-        return { ...((isObj(so.parameters) ? so.parameters : {}) as Obj) };
+        // a plain v2 step's own keystand fields (step.optional rides there on a click or change) count too
+        const x = isObj(so.keystand) ? so.keystand : isObj(so.keyrack) ? so.keyrack : {};
+        return { ...(x as Obj), ...((isObj(so.parameters) ? so.parameters : {}) as Obj) };
       }),
     };
     return Math.max(6, recipeMinEngine(flat));

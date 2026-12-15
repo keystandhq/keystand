@@ -116,10 +116,10 @@ function confirmVariants(r: Obj): Obj[] {
   return out;
 }
 
-Deno.test("engine 8: resolve.ts serves engine-12 recipes (ENGINE 12, as in extension/background.js)", async () => {
-  assertEquals(ENGINE, 12);
+Deno.test("engine 8: resolve.ts serves engine-13 recipes (ENGINE 13, as in extension/background.js)", async () => {
+  assertEquals(ENGINE, 13);
   const js = await Deno.readTextFile(`${ROOT}/extension/background.js`);
-  assert(/^const ENGINE = 12\b/m.test(js), "background.js ENGINE");
+  assert(/^const ENGINE = 13\b/m.test(js), "background.js ENGINE");
   assert(ENGINE7.length >= 8, `engine-7 recipes in the repo: ${ENGINE7}`);
 });
 

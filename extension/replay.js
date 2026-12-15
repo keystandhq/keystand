@@ -410,6 +410,9 @@ var KR6 = (() => {
           pick: k.pick,
           expect: k.expect,
           mints: false,
+          ...k.optional === true ? {
+            optional: true
+          } : {},
           type: step.type,
           label: describeSels(sels)
         };
@@ -427,6 +430,9 @@ var KR6 = (() => {
           action: "fill",
           selectors: sels,
           value: step.value,
+          ...k.optional === true ? {
+            optional: true
+          } : {},
           type: "change",
           label: describeSels(sels)
         };
@@ -474,6 +480,9 @@ var KR6 = (() => {
               action: "fill",
               selectors: p.selectors,
               value: p.value,
+              ...p.optional === true ? {
+                optional: true
+              } : {},
               type: "keystand.fill",
               label: describeSels(p.selectors)
             };

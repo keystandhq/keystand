@@ -17,7 +17,7 @@ import { isObj, isStr, labelAlts, type Obj, STEP_KEYS } from "./lint_v1.ts";
 import { canonical } from "../pyjson.ts";
 
 const TEMPLATE = /\{(?:[A-Za-z_]+|date\+\d{1,4})\}/;
-const EXTRA_KEYS = ["textRe", "pick", "expect", "capturePrompt", "note"] as const;
+const EXTRA_KEYS = ["textRe", "pick", "expect", "capturePrompt", "optional", "note"] as const;
 
 function extras(st: Obj, keys: readonly string[] = EXTRA_KEYS): Obj | undefined {
   const o: Obj = {};
@@ -52,7 +52,7 @@ export function stepV1ToV2(st: Obj): Obj {
       return { type: "click", selectors: clickSelectors(st), ...(x ? { keystand: x } : {}) };
     }
     case "fill": {
-      const note = extras(st, ["note"]);
+      const note = extras(st, ["optional", "note"]);
       if (isStr(st.value) && TEMPLATE.test(st.value)) {
         return {
           type: "customStep",
@@ -148,7 +148,7 @@ export function stepV2ToV1(st: Obj): Obj | null {
     case "keystand.fill": {
       const sel = onlyCss(p.selectors);
       return sel
-        ? { action: "fill", selector: sel, value: p.value, ...(p.note !== undefined ? { note: p.note } : {}) }
+        ? { action: "fill", selector: sel, value: p.value, ...(p.optional !== undefined ? { optional: p.optional } : {}), ...(p.note !== undefined ? { note: p.note } : {}) }
         : null;
     }
     case "keystand.select": {
