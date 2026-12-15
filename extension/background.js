@@ -1748,7 +1748,7 @@ async function runRecipeV1(site, recipe, opts, onMint) {
   }
   if (!found) throw new RunError("bad-recipe", "Recipe has no readKey step");
   // "After" picture: the row that wasn't there before (on the same page) is the key we just made.
-  const after = await afterRows(tab.id, befores, mintPage);
+  const after = await afterRowsOrList(tab.id, befores, mintPage, recipe, domains);
   const newRows = after ? (existingKeyRun(recipe) ? existingRowOf(after.rows) : newRowsOf(after.prev, after.rows)) : [];
   // The page the new row was seen on (a keys list under per-account ids, /<org>/<project>/api/keys): the helper
   // keeps it with the row (on the recipe's domains, no query) so a revoke opens the same list.
@@ -2048,7 +2048,7 @@ async function runRecipeV2(site, recipe, opts, onMint) {
   }
   if (!found) throw new RunError("bad-recipe", "Recipe has no keystand.readKey step");
   // "After" picture: the row that wasn't there before (on the same page) is the key we just made.
-  const after = await afterRows(tab.id, befores, mintPage);
+  const after = await afterRowsOrList(tab.id, befores, mintPage, recipe, domains);
   const newRows = after ? (existingKeyRun(recipe) ? existingRowOf(after.rows) : newRowsOf(after.prev, after.rows)) : [];
   // The page the new row was seen on (a keys list under per-account ids, /<org>/<project>/api/keys): the helper
   // keeps it with the row (on the recipe's domains, no query) so a revoke opens the same list.
@@ -2295,6 +2295,26 @@ function beforeFor(befores, page, mintPage) {
   if (befores.has(page)) return befores.get(page);
   if (mintPage && befores.has(mintPage) && (page.startsWith(mintPage + "/") || mintPage.startsWith(page + "/"))) return befores.get(mintPage);
   return null;
+}
+
+// The after picture where the run ended, or else on the keys list: a site that creates on a page of its own
+// (Axiom's /settings/api-tokens/new, Airtable's /create/tokens/new; Windows run 2026-12-15) ends the run on that page
+// or the new token's own page, where no "before" list was seen, so no row was pinned and every revoke needed `match`.
+// Then the recipe's keysPage opens in the same tab (on its domains; the key is already in hand, nothing is clicked)
+// and the new row is looked for there, with time for a slow list to draw.
+async function afterRowsOrList(tabId, befores, mintPage, recipe, domains) {
+  const here = await afterRows(tabId, befores, mintPage);
+  if (here || !recipe || typeof recipe.keysPage !== "string" || !onDomain(recipe.keysPage, domains)) return here;
+  const t = await chrome.tabs.get(tabId).catch(() => null);
+  if (!t || listPageOf(t.url) === listPageOf(recipe.keysPage)) return here;
+  refuseIfStuck(tabId);
+  leavingTab(tabId);
+  await chrome.tabs.update(tabId, { url: recipe.keysPage }).catch(() => null);
+  await sleep(300);
+  await waitLoaded(tabId).catch(() => null);
+  const now = await chrome.tabs.get(tabId).catch(() => null);
+  if (!now || !onDomain(now.url, domains) || onLoginPage(now.url, recipe)) return null;
+  return afterRows(tabId, befores, mintPage, 15000);
 }
 
 // The "after" picture: the key list once a row that wasn't in the "before" list is on it and the list's size holds
