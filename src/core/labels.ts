@@ -98,6 +98,14 @@ export function resolve<T extends { id?: unknown; label?: unknown; status?: unkn
   if (hits.length > 1) {
     return [null, `${hits.length} keys are labelled ${ref}; give the key id (keystand list --label ${ref})`, hits];
   }
+  // a site name (`keystand check deepgram`): its one live key; several -> the candidates, never a pick
+  const bySite = entries.filter((x) =>
+    x && typeof x === "object" && (x as { site?: unknown }).site === ref && LIVE.includes(x.status as string)
+  );
+  if (bySite.length === 1) return [bySite[0], null, bySite];
+  if (bySite.length > 1) {
+    return [null, `${bySite.length} live ${ref} keys; give the key id or label (keystand list)`, bySite];
+  }
   return [null, `no key ${reprStr(ref)} in the ledger (an id, a unique id prefix, or a label: keystand list)`, []];
 }
 

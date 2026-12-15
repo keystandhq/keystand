@@ -52,6 +52,7 @@ export const REASONS = [
   "link-rejected",
   // emailed-code sender discovery (no sender named)
   "code-sender-ambiguous",
+  "signup-refused",
 ];
 /** a sender domain (never an address): what `signIn.emailCode.from` takes */
 export const SENDER_DOMAIN_RE =
