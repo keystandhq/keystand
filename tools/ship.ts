@@ -198,7 +198,7 @@ export async function checks(): Promise<Check[]> {
       "Context7",
       "todo",
       "indexed after the last docs change? (context7.com, keystandhq/keystand)",
-      "re-run the refresh on its page",
+      "doppler run -p keystand -c dev --only-secrets CONTEXT7_API_KEY -- deno task refresh:context7",
     ),
   );
   // the Homebrew tap: the formula's version in keystandhq/homebrew-tap
