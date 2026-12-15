@@ -339,6 +339,30 @@ async function foreignSafety(run: Run, flow: Flow, store: string, mine: Secret, 
     // 2. a user's own item (no marker) in the place the pointer names, or a look-alike for secret-tool
     const planted = await plantForeign(store, s, ptr, FOREIGN);
     if (!run.step("foreign_planted", planted.ok, planted.how)) return;
+    // name-addressed stores (the secret is named after the env var): a get must see the name is taken before a mint,
+    // and a write must refuse to replace what is there now
+    if (["doppler", "infisical"].includes(store)) {
+      let where: string | null = null;
+      try {
+        where = await s.nameTaken(VAR, []);
+      } catch (x) {
+        where = "ERROR " + String(x);
+      }
+      run.step("foreign_name_taken", !!where && !where.startsWith("ERROR"), where ?? "name reported free");
+      let wrote = "";
+      try {
+        await s.store(flow.ctx({ ...e, id: "1".repeat(12), sha256: await other.sha256() }), other);
+        wrote = "written";
+      } catch (x) {
+        wrote = x instanceof StoreError ? x.kind : String(x);
+      }
+      const after = await planted.survives();
+      run.step(
+        "foreign_store_refused",
+        wrote !== "written" && after,
+        `store over it -> ${wrote}; item ${after ? "intact" : "CHANGED"}`,
+      );
+    }
     res = "";
     try {
       res = await s.delete(ptr, flow.ctx(e));
@@ -426,6 +450,30 @@ async function plantForeign(store: string, s: any, ptr: any, value: string): Pro
       const body = enc.encode(JSON.stringify({ ...q, secretValue: value, secretMetadata: [], type: "shared" }));
       await s.call("PATCH", `/api/v4/secrets/${variable}`, body, null, []);
       return mk("secret rewritten with empty metadata", readIs);
+    }
+    case "doppler": {
+      // a teammate's own value at the same name: Doppler has no marker, so only the value tells it isn't ours
+      const [args, variable] = s.parse(ptr);
+      await s.cli(["secrets", "set", variable, "--silent", "--no-interactive", ...args], {
+        stdin: new Secret(enc.encode(value)),
+      });
+      return mk(
+        "a teammate's value set at the same name",
+        readIs,
+        async () => void await s.cli(["secrets", "delete", variable, "--yes", ...args], { ok: [0, 1] }),
+      );
+    }
+    case "gcp-sm": {
+      const sid = s.sidOf(ptr);
+      await s.cli(["secrets", "delete", sid, "--quiet", ...s.common()]);
+      await s.cli(["secrets", "create", sid, "--replication-policy=automatic", "--data-file=-", ...s.common()], {
+        stdin: new Secret(enc.encode(value)),
+      });
+      return mk(
+        "secret re-created without labels",
+        readIs,
+        async () => void await s.cli(["secrets", "delete", sid, "--quiet", ...s.common()], { ok: [0, 1] }),
+      );
     }
     case "secret-tool": {
       const attrs = ["service", "other-app", "account", ptr.loc];

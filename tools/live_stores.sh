@@ -7,7 +7,13 @@
 #
 # Stores: pass secret-tool (Linux container: pass, gnupg, gnome-keyring, libsecret-tools), vault (vault
 # server -dev), openbao (bao server -dev), aws (LocalStack 4.14 + aws CLI v2), bw (Vaultwarden over TLS
-# with a throwaway CA + bw CLI), infisical (self-hosted: postgres + redis + infisical), latchkey.
+# with a throwaway CA + bw CLI), infisical (self-hosted: postgres + redis + infisical), latchkey, and two real
+# cloud accounts the human set up once (they have no local emulator):
+#   doppler: a throwaway project (default keystand-live-test; KEYSTAND_LIVE_DOPPLER_PROJECT) that holds nothing real.
+#     The human's own `doppler login` is used ONLY to mint a 30-minute read/write service token for that project's dev
+#     config (written to the 0700 scratch dir, never printed) and to revoke it on exit; the test sees only that token.
+#   gcp: KEYSTAND_LIVE_GCP_PROJECT=<a throwaway project id> with Secret Manager enabled, and `gcloud auth login` done.
+#     gcloud's own config (~/.config/gcloud) is passed through CLOUDSDK_CONFIG; secrets are keystand-kgtest-* only.
 # Needs Docker for pass/secret-tool/aws/bw/infisical, and deno (the tests and the Vaultwarden signup are Deno).
 #
 # Safety: everything lives in a 0700 scratch dir; HOME points there (vault token, aws/bw/latchkey
@@ -16,20 +22,25 @@
 # dev servers and the scratch dir are removed on exit, even on failure.
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-ALL="pass secret-tool vault openbao aws bw infisical latchkey"
+ALL="pass secret-tool vault openbao aws bw infisical latchkey doppler gcp"
 WANT=" ${*:-$ALL} "
 want() { [[ "$WANT" == *" $1 "* ]]; }
 
 export PATH="$HOME/.local/bin:$PATH"      # vault/bao/aws installed per-user if Homebrew couldn't
 export DOCKER_CONFIG="${DOCKER_CONFIG:-$HOME/.docker}"   # keep Docker's context while HOME moves
+REAL_HOME="$HOME"   # used only for the Doppler token mint/revoke and the gcloud config below
 S="$(mktemp -d "${TMPDIR:-/tmp}/kg-live.XXXXXX")"; chmod 700 "$S"
 mkdir -p "$S/home"; export HOME="$S/home"
-for v in $(env | grep -oE '^(AWS_|VAULT_|BAO_|BW_|BITWARDENCLI_|INFISICAL_|LATCHKEY_|PASSWORD_STORE_|GNUPGHOME|OP_)[A-Z_]*' ); do unset "$v"; done
+for v in $(env | grep -oE '^(AWS_|VAULT_|BAO_|BW_|BITWARDENCLI_|INFISICAL_|LATCHKEY_|PASSWORD_STORE_|GNUPGHOME|OP_|DOPPLER_|CLOUDSDK_)[A-Z_]*' ); do unset "$v"; done
 export KEYSTAND_LIVE=1
 PIDS=(); CTRS=(); NET=""
 LINUX_IMAGE="keystand-live-linux-deno"
 
 cleanup() {
+  if [ -n "${DOPPLER_SLUG:-}" ]; then
+    HOME="$REAL_HOME" env -u DOPPLER_TOKEN doppler configs tokens revoke --slug "$DOPPLER_SLUG" -p "$DOPPLER_PROJ" -c dev >/dev/null 2>&1 \
+      && echo "live: Doppler test token revoked" || echo "live: Doppler test token NOT revoked (it expires in 30 minutes)"
+  fi
   for p in "${PIDS[@]:-}"; do [ -n "$p" ] && kill "$p" 2>/dev/null; done
   for c in "${CTRS[@]:-}"; do [ -n "$c" ] && docker rm -f "$c" >/dev/null 2>&1; done
   [ -n "$NET" ] && docker network rm "$NET" >/dev/null 2>&1
@@ -132,8 +143,29 @@ if want latchkey; then
   else skip latchkey "no latchkey (npm install -g latchkey)"; fi
 fi
 
+# ---- Doppler: a throwaway project in the human's account, a 30-minute token for its dev config ----
+if want doppler; then
+  DOPPLER_PROJ="${KEYSTAND_LIVE_DOPPLER_PROJECT:-keystand-live-test}"
+  if command -v doppler >/dev/null && HOME="$REAL_HOME" doppler configs -p "$DOPPLER_PROJ" --json >/dev/null 2>&1; then
+    # the CLI's JSON goes straight into a Deno reader: the token to a 0600 file, only the slug is printed
+    DOPPLER_SLUG="$(HOME="$REAL_HOME" doppler configs tokens create "keystand-live-$SFX" -p "$DOPPLER_PROJ" -c dev \
+      --access read/write --max-age 30m --json 2>/dev/null | deno run --no-prompt --allow-write="$S" \
+      "$ROOT/tests/live/doppler_token.ts" "$S/doppler.token")"
+    if [ -n "$DOPPLER_SLUG" ] && [ -s "$S/doppler.token" ]; then
+      DOPPLER_TOKEN="$(cat "$S/doppler.token")"; export DOPPLER_TOKEN KEYSTAND_LIVE_DOPPLER_PROJECT="$DOPPLER_PROJ"
+    else skip doppler "couldn't make a test token (is doppler login done?)"; fi
+  else skip doppler "no doppler CLI, or no project $DOPPLER_PROJ (doppler projects create $DOPPLER_PROJ)"; fi
+fi
+
+# ---- GCP Secret Manager: a throwaway project the human made, through gcloud's own login ----
+if want gcp; then
+  if [ -n "${KEYSTAND_LIVE_GCP_PROJECT:-}" ] && command -v gcloud >/dev/null; then
+    export CLOUDSDK_CONFIG="$REAL_HOME/.config/gcloud" KEYSTAND_LIVE_GCP_PROJECT
+  else skip gcp "set KEYSTAND_LIVE_GCP_PROJECT to a throwaway project with Secret Manager, after gcloud auth login"; fi
+fi
+
 tname() { case "$1" in pass) echo pass;; secret-tool) echo secret_tool_linux;; vault) echo vault;;
   openbao) echo openbao;; aws) echo aws_sm;; bw) echo bw;; infisical) echo infisical;;
-  latchkey) echo latchkey;; esac; }   # bash 3.2 (macOS): no associative arrays
+  latchkey) echo latchkey;; doppler) echo doppler;; gcp) echo gcp_sm;; esac; }   # bash 3.2 (macOS): no associative arrays
 F=""; for n in $WANT; do t="$(tname "$n")"; [ -n "$t" ] && F="$F|$t"; done
 deno test --no-prompt -A --filter "/^(${F#|})$/" "$ROOT/tests/live/live_stores_test.ts"

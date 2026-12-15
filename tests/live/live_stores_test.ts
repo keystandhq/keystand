@@ -123,6 +123,20 @@ live("infisical", async () => {
   await runLifecycle("infisical", { opts: { domain: dom, project_id: pid, environment: "dev" } });
 });
 
+// Real cloud accounts (no emulator): a throwaway Doppler project through a 30-minute token tools/live_stores.sh made,
+// and a throwaway GCP project through gcloud's own login. Both hold only kgtest_FAKE_ keys.
+live("doppler", async () => {
+  const proj = env("LIVE_DOPPLER_PROJECT");
+  if (!(proj && has("DOPPLER_TOKEN") && (await which("doppler")))) return skip("no throwaway Doppler project/token");
+  await runLifecycle("doppler", { opts: { project: proj, config: "dev" } });
+});
+
+live("gcp_sm", async () => {
+  const proj = env("LIVE_GCP_PROJECT");
+  if (!(proj && has("CLOUDSDK_CONFIG") && (await which("gcloud")))) return skip("no throwaway GCP project");
+  await runLifecycle("gcp-sm", { opts: { project: proj } });
+});
+
 live("secret_tool_linux", async () => {
   const ctr = env("LIVE_LINUX_CONTAINER");
   if (!ctr) return skip("no Linux keyring container");

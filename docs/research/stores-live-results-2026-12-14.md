@@ -6,7 +6,17 @@ services, a fake key `kgtest_FAKE_<hex>`, no real account, `HOME` in a 0700 scra
 `BW_*`, `INFISICAL_*`, `LATCHKEY_*`, `OP_*`, `PASSWORD_STORE_*`, `GNUPGHOME` var in the environment before the run; the
 host's Doppler login and locked Bitwarden are outside the scratch `HOME`).
 
-Rerun: `tools/live_stores.sh [store ...]` (`pass secret-tool vault openbao aws bw infisical latchkey`).
+Rerun: `tools/live_stores.sh [store ...]` (`pass secret-tool vault openbao aws bw infisical latchkey doppler gcp`).
+
+**2026-12-15: Doppler live.** Run against a real Doppler account: a throwaway project `keystand-live-test` (it
+holds nothing real) and a 30-minute read/write service token for its `dev` config, which the harness makes with the
+human's own `doppler login` before `HOME` moves and revokes on exit (the token goes to the 0700 scratch dir, never to
+output). Doppler CLI v3.77.1. Every step passed: place, read back, reuse, rotate (in place, `superseded`), revoke's
+store step, and with a teammate's own value at the same name: `foreign_name_taken` (the pre-mint guard sees it),
+`foreign_store_refused` (a write never replaces it) and `foreign_item_left_alone` (revoke leaves it: `left_alone`).
+No leak in argv, env, the home or output. Doppler has no `find`, so there are no find/adopt steps. A read/write
+service token (`dp.st.`) wrote fine, which is why a service token is a warning, not a block. GCP Secret Manager is
+wired the same way (`KEYSTAND_LIVE_GCP_PROJECT`, gcloud's own login) and waits for a throwaway project.
 
 ## Matrix
 
@@ -22,6 +32,7 @@ pass = ran and passed, n/a = the store can't do it, not run = see below.
 | bw                     | Vaultwarden (latest, `4fe17f415f90`) over TLS + bw 2026.11.1 (trash and `permanent` both run) | pass    | pass             | pass            | pass                              | pass            | pass    |
 | infisical              | self-hosted Infisical (`latest`, `373b80fd9fc3`) + postgres 16 + redis 7                      | pass    | pass             | pass (in place) | pass                              | pass            | pass    |
 | latchkey               | latchkey 3.30.1, throwaway store dir and encryption key                                       | pass    | n/a (write-only) | not run         | pass (clears the test's own item) | n/a (no marker) | pass    |
+| doppler (2026-12-15)   | Doppler CLI 3.77.1, real account: throwaway project, 30-minute scoped token                   | pass    | pass             | pass (in place) | pass                              | pass            | pass    |
 | keychain, env, wincred | not part of the live harness (covered by unit tests; the real Keychain is never touched here) | not run | not run          | not run         | not run                           | not run         | not run |
 
 Columns, exactly what the run checks (`tests/live/lifecycle.ts`, steps named in the output):
@@ -93,9 +104,9 @@ Use throwaway accounts and projects, a fake key `kgtest_FAKE_<hex>`, and delete 
 1. 1Password (`op`). A new 1Password account (free trial) with a vault named `Keystand`, and a service account with
    read/write on that vault only. Export `OP_SERVICE_ACCOUNT_TOKEN`.
    `"stores": {"op": {"vault": "Keystand", "forward_env": ["OP_SERVICE_ACCOUNT_TOKEN"]}}`
-2. Doppler. A workspace with a project `keystand-test` and config `dev`, and a service token with read/write on that
-   config. Export `DOPPLER_TOKEN`.
-   `"stores": {"doppler": {"project": "keystand-test", "config": "dev", "forward_env": ["DOPPLER_TOKEN"]}}`
+2. Doppler: done on 2026-12-15 (above). Setup: `doppler projects create keystand-live-test` once, with `doppler login`
+   done; `tools/live_stores.sh doppler` makes and revokes its own short-lived token (`KEYSTAND_LIVE_DOPPLER_PROJECT`
+   names another throwaway project).
 3. Bitwarden cloud. A new account used only for this, then `bw login`, `bw unlock --raw` and export `BW_SESSION`.
    Keystand makes the folder `Keystand` itself (or set `folder`).
    `"stores": {"bw": {"folder": "Keystand", "forward_env": ["BW_SESSION"]}}`; `"permanent": true` in the same block to
