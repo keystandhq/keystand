@@ -160,6 +160,13 @@ live("onecli", async () => {
   await runLifecycle("onecli", { opts: { vault } }, false);
 });
 
+// GitHub Actions secrets: a throwaway private repo (KEYSTAND_LIVE_GH_REPO) through gh's own login.
+live("gh_secret", async () => {
+  const repo = env("LIVE_GH_REPO");
+  if (!(repo && (await which("gh")) && has("GH_TOKEN"))) return skip("no gh, KEYSTAND_LIVE_GH_REPO or GH_TOKEN");
+  await runLifecycle("gh-secret", { opts: { repo } }, false);
+});
+
 // authsome: a throwaway AUTHSOME_HOME and its own daemon port (tools/live_stores.sh), never the user's authsome.
 live("authsome", async () => {
   if (!((await which("authsome")) && has("AUTHSOME_HOME") && has("AUTHSOME_BASE_URL"))) {

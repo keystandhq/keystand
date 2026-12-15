@@ -40,6 +40,12 @@ And one trap for the setup: with no `master.key` file, authsome keeps its vault'
 `authsome`, shared by every install; the test install keeps it in its own `server/master.key` so it works without the
 Keychain. About 30 seconds.
 
+**2026-12-15: GitHub Actions secrets live.** gh 2.x through the human's own login (the test gets only `gh auth token`),
+in a throwaway private repo (`KEYSTAND_LIVE_GH_REPO`). Every step passed: store, find (`gh secret list`; GitHub never
+returns a value), a secret someone else set later under the same name (Keystand's write backdated 10 minutes in the
+ledger, then overwritten through gh) that revoke's store step leaves alone, store again, delete, gone, no leak. 36
+seconds; the repo has no secrets afterwards.
+
 ## Matrix
 
 pass = ran and passed, n/a = the store can't do it, not run = see below.
@@ -56,6 +62,7 @@ pass = ran and passed, n/a = the store can't do it, not run = see below.
 | latchkey               | latchkey 3.30.1, throwaway store dir and encryption key                                       | pass    | n/a (write-only) | not run         | pass (clears the test's own item) | n/a (no marker) | pass    |
 | gcp-sm (2026-12-15)    | Google Cloud SDK 594.0.0, real account: throwaway project                                     | pass    | pass             | pass            | pass                              | pass            | pass    |
 | doppler (2026-12-15)   | Doppler CLI 3.77.1, real account: throwaway project, 30-minute scoped token                   | pass    | pass             | pass (in place) | pass                              | pass            | pass    |
+| gh-secret (2026-12-15) | gh, real account: throwaway private repo                                                      | pass    | n/a (write-only) | not run         | pass                              | pass            | pass    |
 | onecli (2026-12-15)    | OneCLI 3.15.0, real account: throwaway vault                                                  | pass    | n/a (write-only) | not run         | pass                              | pass            | pass    |
 | authsome (2026-12-15)  | authsome 0.7.2, claimed test install on its own port                                          | pass    | n/a (write-only) | not run         | pass                              | pass            | pass    |
 | keychain, env, wincred | not part of the live harness (covered by unit tests; the real Keychain is never touched here) | not run | not run          | not run         | not run                           | not run         | not run |
