@@ -711,6 +711,10 @@
             "mints": {
               "const": true
             },
+            "optional": {
+              "const": true,
+              "description": "engine 13: a first-time setup step before the mint (a new account's create-organization page), skipped when its control isn't on the page; never the mints click"
+            },
             "capturePrompt": {
               "const": true,
               "description": "mints click only (engine 10): the text of the window.prompt() this click opens on the recipe's domains (a copy fallback) is the key; the prompt is cancelled"
@@ -737,6 +741,10 @@
             "value": {
               "type": "string",
               "maxLength": 64
+            },
+            "optional": {
+              "const": true,
+              "description": "engine 13: a first-time setup step before the mint (a new account's create-organization page), skipped when its control isn't on the page; never the mints click"
             },
             "note": {
               "type": "string"

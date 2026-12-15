@@ -4271,6 +4271,26 @@
           "result": "Google SSO, basic consent; key minted through the recipe (30 days), check valid; no auto revoke (keys page address holds the org id)"
         }
       ]
+    },
+    "context7": {
+      "endToEnd": "yes",
+      "signIn": [
+        "google",
+        "github"
+      ],
+      "signUp": [
+        "google",
+        "github"
+      ],
+      "blockers": [],
+      "humanSteps": [],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-15",
+          "result": "signed-in profile: key minted through the recipe, check valid; revoke not yet run"
+        }
+      ]
     }
   }
 }

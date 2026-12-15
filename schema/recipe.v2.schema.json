@@ -500,6 +500,10 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 200
+        },
+        "optional": {
+          "const": true,
+          "description": "engine 13: a click or change before the mint that is skipped when its control isn't on the page"
         }
       }
     },
@@ -1148,6 +1152,10 @@
                   "type": "string",
                   "maxLength": 64,
                   "description": "{label}, {date}, {date+N} or a short literal"
+                },
+                "optional": {
+                  "const": true,
+                  "description": "engine 13: a setup fill before the mint, skipped when its field isn't on the page"
                 },
                 "note": {
                   "type": "string"
