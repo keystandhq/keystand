@@ -206,13 +206,13 @@ function Install-Keystand {
       } finally {
         Pop-Location
       }
-      if ((& $ours).Count -eq 0) {
+      if (@(& $ours).Count -eq 0) {
         Start-Process -FilePath (Join-Path $dir 'keystand-helper.exe') -ArgumentList 'serve' `
           -WorkingDirectory $env:USERPROFILE -WindowStyle Hidden `
           -RedirectStandardOutput (Join-Path $data 'helper.log') -RedirectStandardError (Join-Path $data 'helper.err.log')
         Start-Sleep -Seconds 2
       }
-      $running = ((& $ours).Count -gt 0)
+      $running = (@(& $ours).Count -gt 0)
     }
   }
   Say ''

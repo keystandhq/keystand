@@ -648,3 +648,9 @@ Deno.test("install.sh, install.ps1, the archive README and the setup page print 
     last = i;
   }
 });
+
+Deno.test("install.ps1: a scriptblock's output is wrapped in @() before .Count (StrictMode: one process is not an array)", async () => {
+  const src = await Deno.readTextFile(new URL("../../site/install.ps1", import.meta.url));
+  const bad = src.split("\n").filter((l) => /(^|[^@])\(\s*&\s*\$\w+\s*\)\.Count/.test(l));
+  if (bad.length) throw new Error(`unwrapped: ${bad.join(" | ")}`);
+});
