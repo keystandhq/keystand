@@ -58,7 +58,7 @@ const SPECS: Record<string, [Record<string, any>, Record<string, string>, string
   "op": [{ vault: "Keyrack" }, { OP_SERVICE_ACCOUNT_TOKEN: "ops_fake" }, "op", "stdin"],
   "bw": [{}, { BW_SESSION: "sess" }, "bw", "stdin"],
   "pass": [{}, {}, "pass", "stdin"],
-  "doppler": [{ project: "app", config: "dev" }, { DOPPLER_TOKEN: "dp.st.fake" }, "doppler", "stdin"],
+  "doppler": [{ project: "app", config: "dev" }, { DOPPLER_TOKEN: "dp.pt.fake" }, "doppler", "stdin"],
   "aws-sm": [{ region: "us-east-1" }, {}, "aws", "file"],
   "gcp-sm": [{ project: "proj" }, {}, "gcloud", "stdin"],
   "azure-kv": [{ vault: "kv" }, {}, "az", "file"],
@@ -334,7 +334,9 @@ for (const name of Object.keys(SPECS)) {
       assertEquals(got, null);
     }
     const other = "another-value-without-perms-123";
-    const p2 = clean(await s.store(await ctxFor(other, "example", x.proj), new Secret(other)));
+    const c2 = await ctxFor(other, "example", x.proj); // the ledger's copy at that name may be replaced
+    c2.owners = [{ key_id: ctx.key_id, sha256: ctx.sha256, loc: p.loc, scope: p.scope }];
+    const p2 = clean(await s.store(c2, new Secret(other)));
     if (META_STORES.has(name)) assertEquals(await s.meta(p2), null);
   });
 
@@ -371,7 +373,7 @@ for (const name of Object.keys(SPECS)) {
         if (!(e instanceof StoreError)) throw e;
         r = e.kind;
       }
-      assert(["refused", "absent"].includes(r), r);
+      assert(["refused", "absent", "left_alone"].includes(r), r);
       assertEquals(await x.items(), 1);
       assertEquals(await s.delete(oldPtr, ctx), "deleted");
       assertEquals(await x.items(), 0);
@@ -390,7 +392,7 @@ for (const name of Object.keys(SPECS)) {
       r = e.kind;
     }
     if (!s.caps.write_only) { // deploy targets carry no id; the flow checks the ledger instead
-      assert(["refused", "absent"].includes(r), r);
+      assert(["refused", "absent", "left_alone"].includes(r), r);
       assertEquals(await x.items(), 1);
     }
   });
@@ -434,9 +436,10 @@ for (const name of Object.keys(SPECS)) {
 
 // ---------------- registry ----------------
 /** Tested store by store in stores_list_test.ts instead (env:import / Netlify's API; latchkey through node + runCli),
- * with the same never-in-argv-or-env checks. */
+ * and onecli / authsome in stores_onecli_authsome_test.ts (a recipe's API host; a temporary .env), with the same
+ * never-in-argv-or-env checks. */
 // wincred: Windows only; its command construction and logic are tested in wincred_test.ts with a fake PowerShell.
-const LIST_TESTED = new Set(["latchkey", "netlify", "wincred"]);
+const LIST_TESTED = new Set(["latchkey", "netlify", "wincred", "onecli", "authsome"]);
 
 Deno.test("registry: every storing store has a contract spec", () => {
   const storing = Object.entries(STORES).filter(([n, c]) => !c.caps.detect_only && !LIST_TESTED.has(n)).map(([n]) => n);
@@ -524,8 +527,11 @@ fakeTest("env: quoting", async (f) => {
   const proj = `${f.home}/p`;
   await Deno.mkdir(proj);
   const s = make("env");
+  let prev: KeyCtx | null = null;
   for (const [v, line] of [["abc+/=123", "K=abc+/=123"], ["a b", "K='a b'"], ["it's", `K="it's"`]]) {
     const c = await envCtx(proj, v);
+    if (prev) c.owners = [{ key_id: prev.key_id, sha256: prev.sha256, loc: "env:p-00000000:K", scope: {} }];
+    prev = c;
     await s.store(c, new Secret(v));
     assert((await Deno.readTextFile(`${proj}/.env`)).includes(line), line);
     const ptr = { store: "env", loc: "env:p-00000000:K", scope: { project: "p-00000000", file: ".env" }, at: "" };

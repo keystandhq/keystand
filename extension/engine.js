@@ -170,6 +170,17 @@ function looksLikeLogin() {
     const em = deep('input[type=email], input[autocomplete~=email], input[autocomplete~=username], input[name=email]', d).filter(visible);
     if (dc.some((b) => SSO_D.test(name(b))) || (em.length === 1 && dc.some((b) => NEXT_D.test(name(b))))) return true;
   }
+  // A sign-in screen drawn in the page itself at an app URL (Groq's /keys when signed out, 2026-12-15: "Continue with
+  // Google / GitHub / SSO / email" and a "Log In" link, no dialog, no password field, the app's nav links still shown):
+  // two or more different provider buttons outside any dialog, nothing signed in, and a Log in / Sign in control or a
+  // heading that asks to. One "Connect GitHub" button on a settings page is none of this.
+  if (!signedIn) {
+    const own = ctls().filter((b) => visible(b) && !(b.closest && b.closest(DIALOG_SEL)));
+    const sso = new Set(own.map(name).filter((t) => SSO_D.test(t)).map((t) => t.toLowerCase()));
+    const heads = deep("h1, h2, h3, [role=heading]").filter(visible).map((h) => norm(h.innerText));
+    const asks = own.some((b) => /^(sign ?in|log ?in|login)$/i.test(name(b))) || heads.some((t) => ASK_D.test(t));
+    if (sso.size >= 2 && asks) return true;
+  }
   const pw = [...document.querySelectorAll('input[type="password"]')].filter(visible);
   if (pw.length) {
     if (loginUrl) return true;
@@ -784,7 +795,11 @@ function readKey(step) {
     if (typeof src !== "string" || !src) continue;
     try { rxs.push(new RegExp(`^(?:${src})$`)); } catch (_) { return null; }
   }
-  const fits = (k) => (!prefix || k.startsWith(prefix)) && rxs.every((r) => r.test(k));
+  // never the key's own name: the label this run gave it, or any keystand-made default label (WeatherAPI shows the
+  // label in the new row, and "keystand-proj-2026-12-15" is key-shaped to the generic rule; 2026-12-15)
+  const label = typeof step.label === "string" ? step.label : "";
+  const ownLabel = (k) => /^keystand-/i.test(k) || (!!label && (k === label || (label.length >= 8 && (k.includes(label) || label.includes(k)))));
+  const fits = (k) => (!prefix || k.startsWith(prefix)) && rxs.every((r) => r.test(k)) && !ownLabel(k);
   // Extractors beyond the generic KEY_RE: the pattern itself when attached (exact shape — HF's
   // fine-grained tokens carry underscores and may carry NO digits at all, which KEY_RE's digit
   // lookahead never extracts; learned live 2026-12-06), else a prefix-anchored loose scan when
@@ -1227,7 +1242,9 @@ function revealKey(r) {
   const isCopy = els.some((b) => labels(b).some((l) => /copy/.test(l)));
   const twins = els.length > 1 && !isCopy && els.every((b) => sig(b) === sig(els[0]));
   if (els.length !== 1 && !twins) { // name what the scope actually holds so the recipe is fixable from one run
-    const inv = cands.slice(0, 8).map((b) => `"${labels(b)[0] || "(unlabeled)"}"<${b.tagName.toLowerCase()}>`).join(" ");
+    // a control labelled with the key itself (a publishable key shown in its row) is never named: key-like text is hidden
+    const safeLbl = (t) => (/[A-Za-z0-9_-]{20,}/.test(t) ? "(key-like text)" : t);
+    const inv = cands.slice(0, 8).map((b) => `"${safeLbl(labels(b)[0] || "(unlabeled)")}"<${b.tagName.toLowerCase()}>`).join(" ");
     return { ok: false, why: `${els.length} reveal controls in ${where}; it has: ${inv || "no controls"}` };
   }
   if (isCopy && !Array.isArray(window.__keystandClip)) return { ok: false, why: "copy button but no clipboard hook" };
@@ -2066,8 +2083,25 @@ function cfAccountsFrom(raw) {
   return [...out].map(([id, name]) => ({ id, name }));
 }
 
+// Weaker than looksLikeLogin, for one question only: a recipe step at or before the create click found nothing to act
+// on (Groq's signed-out /keys, 2026-12-15, before the engine knew that screen). Does the page look signed out: a
+// visible Log in / Sign in / Sign up control or a "Continue with <provider>" button, and no Sign out control? Then the
+// run stops as a sign-in (the human's step), not "the site changed; re-learn it". Never decides a login page by itself.
+function signInSignals() {
+  const visible = (el) => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
+  const norm = (s) => String(s || "").replace(/\s+/g, " ").trim();
+  const label = (b) => norm(b.getAttribute("aria-label") || b.innerText || b.value || b.title);
+  const ctrls = [...document.querySelectorAll("button, a, [role=button], input[type=submit]")].filter(visible);
+  if (ctrls.some((b) => /^(sign ?out|log ?out|logout|signout)\b/i.test(label(b)))) return false;
+  return ctrls.some((b) => {
+    const t = label(b);
+    return /^(log ?in|sign ?in|login|signin|sign ?up|create (an |your )?account)$/i.test(t) ||
+      /^(continue|sign ?in|log ?in|sign ?up) (with|using|via) (google|github|gitlab|microsoft|apple|email|sso)\b/i.test(t);
+  });
+}
+
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { KEY_SOURCE, keyRegExp, validateKey, clickUntil, looksLikeLogin, domSettled, pageFingerprint, hasSelector, reauthHit,
+  module.exports = { KEY_SOURCE, keyRegExp, validateKey, clickUntil, looksLikeLogin, signInSignals, domSettled, pageFingerprint, hasSelector, reauthHit,
     doStep, checkPerms, readKey, markPreMint, revealKey, describePage, listKeyRows, revokeStep, revokePage, openDialogs, openPopups, findLink,
     cfAccountLinks, cfAccountsFrom };
 }

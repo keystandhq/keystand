@@ -99,12 +99,14 @@ export const PRESETS: Record<string, Partial<Policy>> = {
     email_codes: true,
     magic_links: true,
     mint_approval: "trusted",
-    revoke_approval: "trusted",
+    revoke_approval: "trusted_own", // keys Keystand made; "any key" stays a separate, deliberate yes
     delete_click_approval: "trusted",
     trusted_clicks: "chooser",
     sso_popups: "on",
   },
 };
+/** `--all trusted`: the same set under a shorter name (what people type). */
+PRESETS.trusted = PRESETS["trusted-defaults"];
 /** Settings the preset leaves out on purpose (a test checks every setting is in one or the other). */
 export const PRESET_EXCLUDED: readonly string[] = [
   "consent", // broader consent than basic identity stays a deliberate, separate choice
@@ -163,6 +165,113 @@ export const VALUE_HELP: Record<string, string> = {
   "sso_popups=on": "for one sign-in press, Chrome allows pop-ups from the site's own address (never a provider, mail " +
     "or bank site); your own pop-up setting comes back right after",
 };
+/** What the yes-confirmation shows for a loosened setting, in plain words: [group, label, detail]. Keyed
+ * `name=value` (booleans as `name=on`). One short line each; the detail says the limit that still applies. */
+export const PLAIN: Record<string, readonly [string, string, string]> = {
+  "sign_in=on": [
+    "Signing in and up",
+    "Sign in for you",
+    "with Google, GitHub or Microsoft, or a password Chrome saved",
+  ],
+  "sign_up=on": ["Signing in and up", "Create accounts", "when a site you asked for has none yet"],
+  "accept_terms=on": ["Signing in and up", "Accept terms", "and basic name/email consent; noted in the key's history"],
+  "consent=any": ["Signing in and up", "Accept broader access", "on sign-up consent screens, beyond name and email"],
+  "email_codes=on": ["Signing in and up", "Read emailed codes", "from this profile's own Gmail, nothing else there"],
+  "magic_links=on": [
+    "Signing in and up",
+    "Open emailed sign-in links",
+    "only from the site's own sender, to its own site",
+  ],
+  "trusted_clicks=chooser": [
+    "Signing in and up",
+    "Pick your account",
+    "in Google, GitHub or Microsoft's chooser; exact email only",
+  ],
+  "sso_popups=on": [
+    "Signing in and up",
+    "Allow a sign-in pop-up",
+    "for that one press; your Chrome setting comes back",
+  ],
+  "mint_approval=trusted": ["Keys, without asking you", "Create new keys", "each one noted in the key's history"],
+  "mint_approval=terminal": ["Keys", "Create keys after a yes here", "in the terminal, instead of the popup"],
+  "revoke_approval=trusted_own": [
+    "Keys, without asking you",
+    "Revoke or rotate its own keys",
+    "keys Keystand made; the exact row is still checked",
+  ],
+  "revoke_approval=trusted": [
+    "Keys, without asking you",
+    "Revoke or rotate any key",
+    "even ones you made; the exact row is still checked",
+  ],
+  "delete_click_approval=trusted": [
+    "Keys, without asking you",
+    "Press delete in a key row",
+    "only in the one row the agent pinned",
+  ],
+  "recipe_review=trusted": [
+    "Recipes",
+    "Save flagged recipes",
+    "without review; never after hidden instructions to an AI",
+  ],
+  "anonymous_telemetry=on": ["Privacy", "Send anonymous usage counts", "once a day; see what: keystand telemetry show"],
+};
+
+/** `keystand settings` (text): every setting as [group, what it lets Keystand do], in plain words like PLAIN's.
+ * A test checks every NAME has one. */
+export const LABELS: Record<Name, readonly [string, string]> = {
+  sign_in: ["Signing in and up", "Sign in for you"],
+  sign_up: ["Signing in and up", "Create accounts"],
+  accept_terms: ["Signing in and up", "Accept terms"],
+  email_codes: ["Signing in and up", "Read emailed codes"],
+  magic_links: ["Signing in and up", "Open emailed sign-in links"],
+  sso_providers: ["Signing in and up", "Sign-in buttons it may use"],
+  consent: ["Signing in and up", "Accept broader access"],
+  trusted_clicks: ["Signing in and up", "Pick your account"],
+  sso_popups: ["Signing in and up", "Allow a sign-in pop-up"],
+  mint_approval: ["Keys", "Create new keys"],
+  revoke_approval: ["Keys", "Revoke or rotate keys"],
+  delete_click_approval: ["Keys", "Press delete in a key row"],
+  recipe_review: ["Recipes", "Save flagged recipes"],
+  anonymous_telemetry: ["Privacy", "Send anonymous usage counts"],
+};
+
+const VALUE_WORDS: Record<string, string> = {
+  "mint_approval=popup": "asks you in the popup",
+  "mint_approval=terminal": "asks you in the terminal",
+  "mint_approval=trusted": "without asking",
+  "revoke_approval=popup": "asks you in the popup",
+  "revoke_approval=trusted_own": "without asking, its own keys",
+  "revoke_approval=trusted": "without asking, any key",
+  "delete_click_approval=popup": "asks you in the popup",
+  "delete_click_approval=trusted": "without asking",
+  "recipe_review=popup": "asks you in the popup",
+  "recipe_review=trusted": "without asking",
+  "consent=basic_only": "no: name and email only",
+  "consent=any": "yes",
+  "trusted_clicks=delete_only": "no: you click",
+  "trusted_clicks=chooser": "yes, your exact email only",
+  "sso_popups=off": "no",
+  "sso_popups=on": "yes, for that one press",
+};
+
+/** A setting's value in plain words (`keystand settings` text): yes/no, the providers, or what the mode means. */
+export function plainValue(name: Name, value: Value): string {
+  if (name === "sso_providers") return (value as string[]).join(", ") || "none";
+  if (typeof value === "boolean") return value ? "yes" : "no";
+  return VALUE_WORDS[`${name}=${value}`] ?? String(value);
+}
+
+/** [group, label, detail] for one loosened setting (PLAIN, else a generic line). */
+export function plain(name: Name, value: Value): readonly [string, string, string] {
+  if (name === "sso_providers") {
+    return ["Signing in and up", "Use these sign-in buttons", (value as string[]).join(", ") || "none"];
+  }
+  const key = `${name}=${typeof value === "boolean" ? (value ? "on" : "off") : value}`;
+  return PLAIN[key] ??
+    ["Other", `${name} = ${typeof value === "boolean" ? (value ? "on" : "off") : value}`, HELP[name]];
+}
+
 export const SCHEMA = "keystand.settings/1";
 export const PROFILE_MAX = 200;
 export const EMAIL_RE = /^[^\s@]{1,100}@[^\s@]{1,99}$/;

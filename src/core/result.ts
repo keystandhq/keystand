@@ -50,3 +50,19 @@ export function result(
   if (o.candidates != null) r.candidates = [...o.candidates];
   return r;
 }
+
+/** What --json prints for an agent: the envelope with `hint` (the masked key display) set to null, here and in
+ * `candidates`. An agent picks keys by id and label; a fragment of a key is of no use to it. The field stays (null, as
+ * it always could be) so keystand.result/1 readers don't break; the hint stays in the human text, `keystand list`
+ * and the ledger. */
+export function forAgent<T>(res: T): T {
+  if (!res || typeof res !== "object" || Array.isArray(res)) return res;
+  const out: Record<string, any> = { ...(res as Record<string, any>) };
+  if ("hint" in out) out.hint = null;
+  if (Array.isArray(out.candidates)) {
+    out.candidates = out.candidates.map((c: unknown) =>
+      c && typeof c === "object" && "hint" in (c as object) ? { ...(c as object), hint: null } : c
+    );
+  }
+  return out as T;
+}

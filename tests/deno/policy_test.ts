@@ -103,11 +103,12 @@ Deno.test("magic_links: default off, only a human at a TTY turns it on, a projec
 Deno.test("sso_popups: default off, only a human at a TTY turns it on, per profile, a project only turns it off", async () => {
   assertEquals([P.DEFAULTS.sso_popups, P.deny().sso_popups], ["off", "off"]);
   assertEquals(P.PRESETS["trusted-defaults"].sso_popups, "on");
+  assertEquals(P.PRESETS.trusted, P.PRESETS["trusted-defaults"], "--all trusted is the same set");
   const { c, home, outs } = await ctx();
   assertEquals(await cmdSettings(c, ["set", "sso_popups", "on"], {}, term(false, "yes")), 2);
   assertEquals(await cmdSettings(c, ["set", "sso_popups", "on"], { "--json": true }, term(true, "yes")), 2);
   assertEquals(await cmdSettings(c, ["set", "sso_popups", "on"], {}, term(true, "yes")), 0);
-  assert(outs.some((o) => o.includes("pop-ups")), "the prompt says what it allows");
+  assert(outs.some((o) => o.includes("sign-in pop-up")), "the prompt says what it allows");
   assertEquals(await pol(home), { sso_popups: "on" });
   assertEquals(P.effective({ sso_popups: "on" }, { sso_popups: "off" })[0].sso_popups, "off");
   assertEquals(P.effective(null, { sso_popups: "on" })[0].sso_popups, "off", "a project can't turn it on");
@@ -129,7 +130,7 @@ Deno.test("sso_popups: default off, only a human at a TTY turns it on, per profi
 Deno.test("settings set: at a TTY, loosening needs exactly 'yes'", async () => {
   const { c, home, outs } = await ctx();
   assertEquals(await cmdSettings(c, ["set", "sign_up", "on"], {}, term(true, "y")), 1);
-  assert(outs.some((o) => o.includes("create an account")), "the prompt says what it allows");
+  assert(outs.some((o) => o.includes("Create accounts")), "the prompt says what it allows");
   assertEquals(await cmdSettings(c, ["set", "sign_up", "on"], {}, term(true, "yes")), 0);
   assertEquals(await pol(home), { sign_up: true });
 });
@@ -403,7 +404,8 @@ Deno.test("settings set: approval modes loosen only at a TTY with yes; tightenin
   assertEquals(await cmdSettings(c, ["set", "mint_approval", "trusted"], { "--json": true }, term(true, "yes")), 2);
   assertEquals(await cmdSettings(c, ["set", "mint_approval", "trusted"], {}, term(true, "no")), 1);
   assertEquals(await cmdSettings(c, ["set", "mint_approval", "trusted"], {}, term(true, "yes")), 0);
-  assert(outs.some((o) => o.includes("create keys without asking")), "the prompt says what it allows");
+  assert(outs.some((o) => o.includes("Create new keys")), "the prompt says what it allows");
+  assert(outs.some((o) => o.includes("Keys, without asking you")), "grouped under a plain heading");
   assertEquals(await pol(home), { mint_approval: "trusted" });
   assertEquals(await cmdSettings(c, ["set", "mint_approval", "popup"], {}, term(false)), 0, "tightening anywhere");
   assertEquals(await cmdSettings(c, ["set", "consent", "everything"], {}, term(true, "yes")), 1);
@@ -572,4 +574,90 @@ Deno.test("trusted-defaults covers every BOOLS/ENUMS setting or lists it as excl
     );
   }
   for (const name of Object.keys(preset)) assert(!P.PRESET_EXCLUDED.includes(name), `${name} is both`);
+});
+
+Deno.test("settings: the yes-confirmation is a numbered list in plain words, said once for whom", async () => {
+  const { confirmLines } = await import("../../src/cli/settings.ts");
+  const items = Object.entries(P.PRESETS["trusted-defaults"]).map(([name, value]) => ({
+    name: name as P.Name,
+    value: value as P.Value,
+    who: [null] as (string | null)[],
+  }));
+  const L = confirmLines(items, null);
+  const text = L.join("\n");
+  assert(text.includes(`these ${items.length} things`), text);
+  for (let i = 1; i <= items.length; i++) assert(L.some((l) => l.trimStart().startsWith(`${i}  `)), `item ${i}`);
+  assert(!/without its own value/.test(text.replace("a profile with its own setting keeps it", "")), "no repeats");
+  assertEquals(text.split("every Chrome profile").length - 1, 1, "whom it applies to, once");
+  assert(text.includes("CAPTCHAs, passwords, payment, and seeing a key"), "what stays the human's");
+  assert(L.every((l) => l.length <= 100), "every line fits 100 columns");
+  for (const [name, value] of Object.entries(P.PRESETS["trusted-defaults"])) {
+    assert(P.plain(name as P.Name, value as P.Value)[0] !== "Other", `${name} has plain words`);
+  }
+  const one = confirmLines([{ name: "mint_approval", value: "trusted", who: ["me@example.com"] }], null).join("\n");
+  assert(one.includes("for Chrome profile me@example.com") && one.includes("do this:"), one);
+});
+
+Deno.test("settings text: every setting in plain words with its raw name and source beside it", async () => {
+  for (const n of P.NAMES) assert(P.LABELS[n]?.[1], `${n}: add a plain label to LABELS in src/core/policy.ts`);
+  for (const n of P.ENUM_NAMES) {
+    for (const v of P.ENUMS[n]) assert(P.plainValue(n, v) !== v, `${n}=${v}: add plain words to VALUE_WORDS`);
+  }
+  const { c, home, outs } = await ctx();
+  await Deno.writeTextFile(
+    `${home}/config.json`,
+    JSON.stringify({ version: 1, policy: { trusted_clicks: "chooser" } }),
+  );
+  assertEquals(await cmdSettings(c, [], {}, term(false)), 0);
+  const t = outs.join("\n");
+  const line = (raw: string) => t.split("\n").find((l) => l.includes(raw)) ?? "";
+  assert(
+    /^ {2}Pick your account +yes, your exact email only +trusted_clicks chooser · global config$/.test(
+      line("trusted_clicks chooser"),
+    ),
+    t,
+  );
+  assert(/^ {2}Create accounts +no +sign_up off · default$/.test(line("sign_up off")), t);
+  for (const n of P.NAMES) assert(t.includes(`${n} `), `${n} listed`);
+  for (const g of ["Signing in and up", "Keys", "Recipes", "Privacy"]) assert(t.split("\n").includes(g), g);
+  // a terminal: the raw part is dimmed
+  const { c: c2, outs: o2 } = await ctx();
+  c2.ui = { width: 120, color: true };
+  await cmdSettings(c2, [], {}, term(false));
+  assert(o2.some((l) => l.includes("\x1b[2msign_in on · default")), o2.join("\n"));
+});
+
+Deno.test("settings confirm: what can delete keys comes first, under its own heading, not dimmed", async () => {
+  const { confirmLines, DELETES, DELETES_HEAD } = await import("../../src/cli/settings.ts");
+  const items = Object.entries(P.PRESETS["trusted-defaults"]).map(([name, value]) => ({
+    name: name as P.Name,
+    value: value as P.Value,
+    who: [null] as (string | null)[],
+  }));
+  const L = confirmLines(items, null);
+  const head = L.findIndex((l) => l.trim() === DELETES_HEAD);
+  assert(head > 0 && L.slice(0, head).every((l) => !/^\s+\d+ /.test(l)), "the heading comes before item 1");
+  const del = items.filter((x) => DELETES.includes(x.name));
+  assert(del.length >= 1);
+  del.forEach((x, i) => {
+    const label = P.plain(x.name, x.value)[1];
+    assert(L[head + 1 + i].trimStart().startsWith(`${i + 1}  ${label}`), L.join("\n"));
+  });
+  const colored = confirmLines(items, { width: 100, color: true });
+  for (const x of del) {
+    const detail = P.plain(x.name, x.value)[2];
+    const l = colored.find((s) => s.includes(detail))!;
+    assert(!l.includes("\x1b[2m"), `not dimmed: ${l}`);
+  }
+  const other = colored.find((s) => s.includes(P.plain("sign_in", true)[2]))!;
+  assert(other.includes("\x1b[2m"), "the rest stays dim");
+  // a single non-deleting item: no delete heading
+  assert(!confirmLines([{ name: "sign_up", value: true, who: [null] }], null).some((l) => l.includes(DELETES_HEAD)));
+});
+
+Deno.test("help settings lists every setting, from the names list", async () => {
+  const { settingNames } = await import("../../site/commands.ts");
+  const t = settingNames();
+  for (const n of P.NAMES) assert(t.includes(`\`${n}\``), `${n} missing from help settings`);
+  for (const n of P.ENUM_NAMES) assert(t.includes(`(${P.ENUMS[n].join("|")})`), n);
 });

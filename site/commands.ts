@@ -7,6 +7,8 @@
 // key, never an email (PROFILE_EMAIL, LOGIN), key ids like 3f9a2c1d.
 
 /** Exit codes shared by every command that prints a `keystand.result/1`. */
+import { ENUMS, isEnum, isMachine, NAMES } from "../src/core/policy.ts";
+
 export const RESULT_EXIT: [string, string][] = [
   ["0", "Done."],
   ["2", "A person has to do something first (sign in, unlock a vault, confirm, choose). The text says what."],
@@ -36,6 +38,20 @@ export interface Ref {
 }
 
 const J: [string, string] = ["--json", "Print machine-readable JSON instead of text."];
+
+/** `help settings` <name>: every setting, from the names list itself (src/core/policy.ts NAMES), with its values. */
+export function settingNames(): string {
+  const one = (n: string) =>
+    n === "sso_providers"
+      ? "`sso_providers` (google,github,microsoft, any of them, or none)"
+      : isEnum(n)
+      ? `\`${n}\` (${ENUMS[n].join("|")})`
+      : isMachine(n)
+      ? `\`${n}\` (on|off; per machine, no \`--profile\`; see [telemetry](/docs/telemetry/))`
+      : `\`${n}\` (on|off)`;
+  const all = NAMES.map(one);
+  return `${all.slice(0, -1).join(", ")} or ${all.at(-1)}.`;
+}
 const PROFILE: [string, string] = [
   "--profile EMAIL",
   "Use the Chrome profile signed in to Chrome as EMAIL. Only needed when Keystand runs in more than one profile.",
@@ -108,8 +124,11 @@ export const REF: Record<string, Ref> = {
       ["keystand plan OPENAI_API_KEY FAL_KEY --json"],
     ],
     exit: [
-      ["0", "Every site is ready end to end and nothing needs you."],
-      ["2", "Some sites need you first, can't be done, or aren't learned yet. The checklist says what."],
+      [
+        "0",
+        "At least one site can start now: every site is ready (`status: ok`), or `partly_ready` with `startNow` listing the ones an agent can get now while the rest wait for the checklist.",
+      ],
+      ["2", "No site can start without you (`needs_human`): the checklist says what to do first."],
       ["1", "Error (the list file can't be read)."],
     ],
     related: ["get", "up", "settings", "learn"],
@@ -269,8 +288,16 @@ export const REF: Record<string, Ref> = {
     group: "list",
     summary:
       "What a key from a site can do, from the site's brief: kinds of key, permissions, expiry and how it is revoked. Without a site, inside a session: the session tab's Chrome profile and extension version.",
-    flags: [["[<site>]", "The site. Leave it out inside a drive session."], J],
-    examples: [["keystand info openrouter"], ["keystand info", "inside a session"]],
+    flags: [
+      ["[<site>]", "The site. Leave it out inside a drive session."],
+      [
+        "--session NAME",
+        "Without a site: that session's own Chrome profile, so several connected profiles need no `--profile`.",
+      ],
+      PROFILE,
+      J,
+    ],
+    examples: [["keystand info openrouter"], ["keystand info --session mine", "inside a session"]],
     related: ["brief", "session", "get"],
   },
 
@@ -401,6 +428,10 @@ export const REF: Record<string, Ref> = {
         "--apply-wiring",
         "Apply the run-script changes shown in the diff (only when the store is ready). Application code is never edited.",
       ],
+      [
+        "--op-vault V",
+        "Save new 1Password keys in vault V (written to `.keystand.json`). Init proposes the vault your `op://` references name but never picks it: everyone with access to that vault can see the keys.",
+      ],
       J,
     ],
     examples: [["keystand init"], ["keystand init apps/web --store doppler --yes"], [
@@ -473,7 +504,7 @@ export const REF: Record<string, Ref> = {
     group: "init",
     summary:
       "Every store Keystand can write to: installed, ready, read-write or write-only, and one next step per line.",
-    flags: [J],
+    flags: [["--all", "At a terminal: describe the stores that aren't installed too."], J],
     examples: [["keystand stores"]],
     related: ["doctor", "init", "copy"],
   },
@@ -504,7 +535,7 @@ export const REF: Record<string, Ref> = {
     flags: [
       [
         "<name>",
-        "`sign_in`, `sign_up`, `accept_terms`, `email_codes`, `magic_links`, `sso_providers`, `mint_approval`, `revoke_approval`, `delete_click_approval` (popup|trusted), `recipe_review` (popup|trusted), `consent` (basic_only|any) or `anonymous_telemetry` (on|off; per machine, no `--profile`; see [telemetry](/docs/telemetry/)).",
+        settingNames(),
       ],
       ["--all trusted-defaults", "With `set`: several settings in one go, one `yes`."],
       ["--profile EMAIL", "That Chrome profile only (it must be one Keystand has seen: `keystand profiles`)."],
@@ -893,10 +924,7 @@ export const REF: Record<string, Ref> = {
       "The recipe as Playwright calls: a readable script of the same steps (or the plan as JSON). It prints only and opens no browser.",
     flags: [["<site>", "The site."], J],
     examples: [["keystand recipe playwright groq"], ["keystand recipe playwright groq --json"]],
-    exit: [["0", "Every step maps."], [
-      "3",
-      "Some steps (emailed codes, permission boxes) have no Playwright mapping yet.",
-    ]],
+    exit: [["0", "Every step maps."], ["3", "Some steps have no Playwright mapping yet."]],
     related: ["recipe show", "recipe test"],
   },
   "recipe test": {
@@ -1187,7 +1215,10 @@ export const REF: Record<string, Ref> = {
       "The command reference in your terminal: what a command is for, its arguments and flags, examples, exit codes and related commands. It is read from the same source as these web pages, so the two always match.",
     flags: [
       ["<command>", "The command to explain (`keystand help get`). `keystand get --help` shows the same."],
-      ["--all", "One line for every command."],
+      [
+        "--all",
+        "Every usage line, including the ones for working on Keystand itself (running it from a checkout, recipe and feed maintenance), then one line for every command. Plain `keystand help` leaves those out and leads with `keystand get <site>`.",
+      ],
       J,
     ],
     examples: [["keystand help plan"], ["keystand help --all"]],
@@ -1211,9 +1242,27 @@ export const REF: Record<string, Ref> = {
   },
 
   // ------------------------------------------------------------------ serve, pair, doctor
+  start: {
+    group: "doctor",
+    summary:
+      "Run Keystand in the background, now and every time you log in. The Chrome extension needs it. You only do this once; the installer already does it.",
+    flags: [],
+    examples: [["keystand start"]],
+    exit: [["0", "It is running."], ["1", "It could not be started; the text says why."]],
+    related: ["stop", "doctor"],
+  },
+  stop: {
+    group: "doctor",
+    summary: "Stop Keystand and keep it from starting at login.",
+    flags: [],
+    examples: [["keystand stop"]],
+    exit: [["0", "Stopped."], ["1", "This system has no login service."]],
+    related: ["start"],
+  },
   serve: {
     group: "doctor",
-    summary: "Run the helper on 127.0.0.1:8798 and keep it running. The Chrome extension asks it for jobs.",
+    summary:
+      "For working on Keystand from a checkout: run it in this terminal, on 127.0.0.1:8798. Everyone else uses `keystand start`.",
     flags: [["--port N", "Listen on another port."]],
     examples: [["keystand serve"]],
     related: ["pair", "doctor"],
@@ -1221,9 +1270,9 @@ export const REF: Record<string, Ref> = {
   pair: {
     group: "doctor",
     summary:
-      "Pair the Chrome extension with this helper: the popup shows a 6-digit code and you confirm it here. Once per Chrome profile.",
+      "Pair the Chrome extension with this helper: the Keystand setup page (or the Keystand popup) shows a 6-digit code and you confirm it here. Once per Chrome profile.",
     subs: [
-      ["pair <code>", "Confirm the code the popup shows."],
+      ["pair <code>", "Confirm the code the setup page (or the popup) shows."],
       [
         "pair playwright",
         "Pair the Playwright Extension instead: use its token from the vault (environment, Keychain, Doppler) or ask for it with nothing shown, and keep it in the Keychain.",
@@ -1275,12 +1324,25 @@ export const REF: Record<string, Ref> = {
   update: {
     group: "doctor",
     summary:
-      "Is a newer Keystand CLI or extension released? Prints this version, the latest, the one command that updates this install (Homebrew, npm, the install script or a git checkout) and the reminder to restart the helper. It downloads and runs nothing.",
+      "Update Keystand to the latest release: one command. For an install made by the install script it downloads, verifies and installs the new release, restarts the helper and reloads the extension. Homebrew, npm and git checkouts get their own command printed. --check only reports.",
     about:
-      "The latest versions come from the signed recipe feed the helper already checks; the running helper adds the extensions connected to it. The extension's popup shows the same as a card.",
-    flags: [J],
-    examples: [["keystand update"], ["keystand update --json", "keystand.result/1 with a versions object"]],
-    exit: [["0", "Always (it only reports)."]],
+      "The latest versions come from the signed recipe feed the helper already checks; the running helper adds the extensions connected to it. The extension's popup shows the same as a card. For an install made by the install script (Homebrew, npm and a checkout keep their own command), when a newer release exists Keystand downloads that release from GitHub, checks it the way install.sh does (both signatures over SHA256SUMS by the pinned release key, then the archive's checksum; any failure changes nothing), swaps in keystand, keystand-helper and the unpacked extension in ~/.local/share/keystand/extension, restarts the helper if it runs at login, and asks the extension to reload.",
+    flags: [
+      ["--check", "Only report: this version, the latest, what would be updated. Downloads and changes nothing."],
+      ["--json", "Report only, as machine-readable JSON (keystand.result/1 with a versions object)."],
+    ],
+    examples: [
+      ["keystand update", "verify and install the latest release, restart the helper, reload the extension"],
+      ["keystand update --check", "is there a newer release? (changes nothing)"],
+      ["keystand update --json", "keystand.result/1 with a versions object"],
+    ],
+    exit: [
+      ["0", "Updated, already up to date, or (Homebrew/npm/checkout, --check, --json) reported."],
+      [
+        "1",
+        "The download didn't verify or couldn't be installed (nothing changed).",
+      ],
+    ],
     related: ["doctor", "serve", "reload"],
   },
   reload: {

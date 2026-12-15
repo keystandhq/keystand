@@ -194,7 +194,7 @@ export class NetlifyStore extends Store {
     const vals = await this.values();
     const v = Object.hasOwn(vals, variable) ? vals[variable] : null;
     if (v === null || v === undefined) return "absent";
-    if (typeof v === "string" && ctx && (await new Secret(v).sha256()) !== ctx.sha256) return "absent";
+    if (typeof v === "string" && ctx && (await new Secret(v).sha256()) !== ctx.sha256) return "left_alone";
     await this.cli(["env:unset", variable, "--force", ...this.ctxArgs()], { cwd: this.cwd() });
     return "deleted";
   }

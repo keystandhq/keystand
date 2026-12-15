@@ -5,7 +5,7 @@ Status: built (`src/cli/setup.ts`, tests `tests/deno/setup_test.ts`).
 Once per machine: `keystand setup`. Then, per project: `keystand init` ([onboarding-init.md](onboarding-init.md)), and
 `keystand plan <sites>` before a batch of keys. Five short steps; Enter skips any of them.
 
-1. **Chrome extension and helper.** Is the helper running (if not: `cd ~ && keystand-helper serve`, or `deno task
+1. **Chrome extension and helper.** Is the helper running (if not: `keystand start`, or `deno task
    serve` from a checkout; the CLI can't start it, its binary may not run other programs)? Is an extension paired? If
    not, it asks for the 6-digit code the Keystand popup shows and pairs it (`POST /pair/confirm`, like `keystand pair
    <code>`). It lists the paired Chrome profiles and which are connected.
@@ -64,3 +64,13 @@ left for the human (helper down, nothing paired, Claude Code without the rule), 
 
 `keystand doctor` shows a Claude Code line when `~/.claude` exists: `ok` when the user, project or project-local
 settings allow keystand, else `warn` with `keystand setup (step 4)`.
+
+## Installing with Homebrew
+
+```sh
+brew install keystandhq/tap/keystand
+keystand start
+```
+
+The formula installs the same signed release archives as `install.sh`. Recent Homebrew versions ask you to trust a
+third-party tap the first time; if yours says so, run the `brew trust` command it prints for `keystandhq/tap`.

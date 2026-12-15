@@ -134,6 +134,7 @@ async function replayV1(recipe, page, label = "keyrack-test", perms = null) {
       const r = engine.doStep(step);
       if (!r.ok) {
         if (found) break;
+        if (step.optional === true && i < mintAt) continue; // engine 13: a setup step this account doesn't show
         return { error: "step-failed", step: i, why: r.why, clicks };
       }
       if (step.action === "click") clicks[i] = 1;
@@ -217,6 +218,7 @@ async function replayV2(recipe, page, label = "keyrack-test", perms = null) {
       const r = await act();
       if (!r) {
         if (found) break;
+        if (op.optional === true && i < mintAt) continue; // engine 13, as the v1 replay
         return { error: "step-failed", step: i, clicks };
       }
       if (op.action === "click") clicks[i] = 1;

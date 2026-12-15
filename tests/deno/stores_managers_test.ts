@@ -19,7 +19,11 @@ fakeTest("op: a signed-out op says what to do in one line (first line of its mes
     assert(!st.ready && st.installed);
     assert(st.detail.includes("No accounts configured"), st.detail);
     assert(!st.detail.includes("Connect server"), st.detail);
-    assert(st.fix?.includes("unlock 1Password"), String(st.fix));
+    // no account at all: the app integration first; the service-account route (config homework) only here
+    assert(
+      st.fix?.includes("Integrate with 1Password CLI") && st.fix.includes("OP_SERVICE_ACCOUNT_TOKEN"),
+      String(st.fix),
+    );
     const e = await caught(() => s.find({ site: "example", account: null }));
     assertEquals(e.kind, "not_ready");
   });

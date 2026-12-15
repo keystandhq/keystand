@@ -33,7 +33,7 @@ that the token is in the environment (or in Doppler as `PLAYWRIGHT_MCP_EXTENSION
 deno task test-pw
 ```
 
-They run Chrome on stand-in pages. All should pass (`ok | 20 passed`, give or take). Report any failure with its error
+They run Chrome on stand-in pages. All should pass (`ok | 21 passed`, give or take). Report any failure with its error
 text.
 
 ## 2. A replay-only canary on a signed-out browser (no token)

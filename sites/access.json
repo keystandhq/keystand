@@ -15,7 +15,7 @@
         {
           "by": "live-run",
           "date": "2026-12-15",
-          "result": "Google SSO, basic consent; key minted through the recipe with 30 day expiry, then revoked by name through the row's Delete key button"
+          "result": "Google SSO, basic consent; key minted through the recipe with 30 day expiry; no auto revoke (rows show only the key head)"
         },
         {
           "by": "public-page",
@@ -1178,14 +1178,9 @@
       "humanSteps": [],
       "checked": [
         {
-          "by": "live-run",
-          "date": "2026-12-15",
-          "result": "Google SSO, basic consent; ingest key minted through the recipe and the full key read; check valid; no auto revoke"
-        },
-        {
-          "by": "docs",
-          "date": "2026-12-15",
-          "result": "docs: the key is the Key ID and secret joined, sent in X-Honeycomb-Team"
+          "by": "public-page",
+          "date": "2026-12-08",
+          "result": "login and signup: Log in / Sign up with Google, email field; not run live yet"
         }
       ]
     },
@@ -1975,6 +1970,24 @@
         }
       ]
     },
+    "postman": {
+      "endToEnd": "yes",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-15",
+          "result": "Google SSO sign-in; key minted through the dashboard, check valid"
+        }
+      ]
+    },
     "posthog": {
       "endToEnd": "yes",
       "signIn": [
@@ -2552,6 +2565,48 @@
           "by": "public-page",
           "date": "2026-12-08",
           "result": "sign-in and sign-up: GitHub, SSO, email + password (no Google); hCaptcha script loaded"
+        }
+      ]
+    },
+    "supabase-publishable": {
+      "endToEnd": "yes",
+      "signIn": [
+        "github",
+        "password",
+        "sso-enterprise"
+      ],
+      "signUp": [
+        "github",
+        "password"
+      ],
+      "blockers": [],
+      "humanSteps": [],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-15",
+          "result": "publishable key made, matched and revoked through the recipe in a signed-in profile (full lifecycle)"
+        }
+      ]
+    },
+    "supabase-secret": {
+      "endToEnd": "yes",
+      "signIn": [
+        "github",
+        "password",
+        "sso-enterprise"
+      ],
+      "signUp": [
+        "github",
+        "password"
+      ],
+      "blockers": [],
+      "humanSteps": [],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-15",
+          "result": "secret key made, matched and revoked through the recipe in a signed-in profile (full lifecycle)"
         }
       ]
     },
@@ -3607,7 +3662,7 @@
       ]
     },
     "weatherapi": {
-      "endToEnd": "after-setup",
+      "endToEnd": "yes",
       "signIn": [
         "google"
       ],
@@ -3615,10 +3670,13 @@
         "google"
       ],
       "blockers": [],
-      "humanSteps": [
-        "Stay signed in to the site with Google (Keystand signs in through your browser)"
-      ],
+      "humanSteps": [],
       "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-15",
+          "result": "Windows, installed build: Google sign-in, key made, checked valid (API 200), reused, revoked (row gone)"
+        },
         {
           "by": "live-run",
           "date": "2026-12-10",
@@ -4195,39 +4253,28 @@
         }
       ]
     },
-    "postman": {
-      "endToEnd": "yes",
+    "npm": {
+      "endToEnd": "after-setup",
       "signIn": [
-        "google"
+        "password"
       ],
       "signUp": [
-        "google"
+        "password"
       ],
       "blockers": [],
-      "humanSteps": [],
+      "humanSteps": [
+        "Create an npm account with a password and stay signed in in this Chrome profile"
+      ],
       "checked": [
         {
           "by": "live-run",
           "date": "2026-12-15",
-          "result": "Google SSO, basic consent; key minted through the recipe, check valid; no auto revoke (rows show only the key head)"
-        }
-      ]
-    },
-    "llamacloud": {
-      "endToEnd": "yes",
-      "signIn": [
-        "google"
-      ],
-      "signUp": [
-        "google"
-      ],
-      "blockers": [],
-      "humanSteps": [],
-      "checked": [
+          "result": "signed-in profile: a token was made through the form; no passkey or code was asked at creation"
+        },
         {
-          "by": "live-run",
+          "by": "public-page",
           "date": "2026-12-15",
-          "result": "Google SSO, basic consent; key minted through the recipe (30 days), check valid; no auto revoke (the keys page address holds an organization id)"
+          "result": "login: username and password, no provider buttons"
         }
       ]
     },
@@ -4245,23 +4292,45 @@
         {
           "by": "live-run",
           "date": "2026-12-15",
-          "result": "Google SSO, basic consent; key minted through the recipe, check valid; no auto revoke yet (the key list loads too slowly for the revoke's wait)"
+          "result": "Google SSO, basic consent; key minted through the recipe, check valid; no auto revoke yet (slow key list)"
         }
       ]
     },
-    "npm": {
-      "endToEnd": "after-setup",
-      "signIn": [],
-      "signUp": [],
-      "blockers": [],
-      "humanSteps": [
-        "Sign in to npmjs.com yourself first (password, possibly a passkey: Keystand does not type either); then keystand get npm runs"
+    "llamacloud": {
+      "endToEnd": "yes",
+      "signIn": [
+        "google"
       ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [],
       "checked": [
         {
           "by": "live-run",
           "date": "2026-12-15",
-          "result": "keystand get npm in a signed-in profile: a 40 character npm_ token minted and read; registry whoami accepted it; revoke not yet run"
+          "result": "Google SSO, basic consent; key minted through the recipe (30 days), check valid; no auto revoke (keys page address holds the org id)"
+        }
+      ]
+    },
+    "context7": {
+      "endToEnd": "yes",
+      "signIn": [
+        "google",
+        "github"
+      ],
+      "signUp": [
+        "google",
+        "github"
+      ],
+      "blockers": [],
+      "humanSteps": [],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-15",
+          "result": "Signed-in profile; key minted through the dashboard, check valid"
         }
       ]
     }

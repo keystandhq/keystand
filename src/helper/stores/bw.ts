@@ -48,7 +48,8 @@ export class BwStore extends Store {
     permanent: ["bool", ["global"]],
   };
   static override installHint = "install the Bitwarden CLI (npm i -g @bitwarden/cli or brew install bitwarden-cli)";
-  static override loginHint = "run `bw unlock`, export BW_SESSION, and list BW_SESSION in stores.bw.forward_env";
+  static override loginHint = "In the terminal where your agent runs: export BW_SESSION=$(bw unlock --raw), and " +
+    "list BW_SESSION in stores.bw.forward_env. Another terminal will not work.";
   static override timeout = 30.0;
   static override listBy = "value" as const; // pointer read / find
   static override after = "restart" as const;
@@ -67,9 +68,14 @@ export class BwStore extends Store {
       if (!(e instanceof StoreError)) throw e;
       return new StoreStatus(true, false, e.message, this.cls.loginHint);
     }
-    if (st === "unlocked") return new StoreStatus(true, true, `unlocked; folder ${this.folderName()}`);
-    if (st === "locked") return new StoreStatus(true, false, "vault locked", this.cls.loginHint);
-    return new StoreStatus(true, false, "not logged in", "run `bw login`, then `bw unlock`");
+    // `bw` is the Password Manager: items go to your personal vault (not shared with an organization)
+    if (st === "unlocked") {
+      return new StoreStatus(true, true, `unlocked; your personal vault, folder ${this.folderName()}`);
+    }
+    if (st === "locked") {
+      return new StoreStatus(true, false, "Bitwarden is locked (your personal vault)", this.cls.loginHint);
+    }
+    return new StoreStatus(true, false, "not logged in", "run `bw login`, then: " + this.cls.loginHint);
   }
 
   override errorKind(r: Result) {
@@ -83,7 +89,7 @@ export class BwStore extends Store {
   }
 
   override fixFor(kind: string): string | null {
-    if (kind === "not_ready") return "run `bw login`, then `bw unlock`, and export BW_SESSION";
+    if (kind === "not_ready") return "run `bw login`, then: " + this.cls.loginHint;
     return super.fixFor(kind);
   }
 
@@ -210,7 +216,7 @@ export class BwStore extends Store {
 
   override describe(ptr: Pointer): string {
     const sc = scopeOf(ptr);
-    return `Bitwarden: ${sc.folder ?? "?"} / ${sc.name ?? ptr.loc}`;
+    return `Bitwarden (personal vault): ${sc.folder ?? "?"} / ${sc.name ?? ptr.loc}`;
   }
 
   // ---- key facts: custom fields next to the marker ----

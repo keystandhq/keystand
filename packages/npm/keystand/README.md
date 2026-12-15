@@ -8,7 +8,7 @@ npm install -g keystand
 keystand doctor
 ```
 
-Then install the Keystand Chrome extension, start the helper from your home folder (`cd ~ && keystand-helper serve`)
+Then install the Keystand Chrome extension, run `keystand start`
 and pair it with `keystand pair <code>`. Docs: https://keystand.dev/docs/
 
 This package is a small launcher. npm installs the native binaries for your platform as an optional dependency

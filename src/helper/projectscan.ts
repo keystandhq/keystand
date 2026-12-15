@@ -55,6 +55,8 @@ export const CODE_RES = [
 export const WF_RE = /\$\{\{\s*secrets\.([A-Za-z_][A-Za-z0-9_]{0,63})\s*\}\}/g;
 const ENV_LINE = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]{0,63})\s*=\s*(.*)$/;
 export const KEYISH = /(?:_API_KEY|_KEY|_TOKEN|_SECRET)$/;
+/** op://<vault>/<item>/ in a line (a vault name may have spaces; the item is a name without them or an id) */
+export const OP_REF = /op:\/\/([^/"'#\r\n]+?)\/([^/\s"'#]+)\//g;
 
 export interface ProjectScan {
   vars: Record<string, string[]>;
@@ -64,6 +66,8 @@ export interface ProjectScan {
   files: number;
   truncated: boolean;
   markers: Record<string, Record<string, any>>;
+  /** the vaults the op:// references name (init only: opVaults) */
+  op_vaults?: string[];
   /** how the app starts (init/up; set by scan) */
   start?: { cmd: string | null; from: string | null; loads_env: string | null };
 }
@@ -173,6 +177,27 @@ export async function scan(root: string): Promise<ProjectScan> {
   return out;
 }
 
+/** The vaults op:// references name, in order of first use (a name or an id; invalid ones skipped). */
+export function refVaults(text: string): string[] {
+  const out: string[] = [];
+  for (const l of text.split("\n")) {
+    if (/^\s*#/.test(l)) continue;
+    for (const m of l.matchAll(OP_REF)) {
+      if (valid("vault", m[1]) && !out.includes(m[1])) out.push(m[1]);
+    }
+  }
+  return out;
+}
+
+/** The vaults the op:// references in `files` name (a PROPOSAL for stores.op.vault: init asks, never picks). */
+export async function opVaults(root: string, files: string[]): Promise<string[]> {
+  const out: string[] = [];
+  for (const rel of files) {
+    for (const v of refVaults((await readSmall(join(root, rel))) ?? "")) if (!out.includes(v)) out.push(v);
+  }
+  return out;
+}
+
 // ---------- markers ----------
 export function first(rx: RegExp, text: string | null): string | null {
   const m = (text ?? "").match(new RegExp(rx.source, "m"));
@@ -214,6 +239,28 @@ function compact(o: Record<string, string | null>): Record<string, string> {
   return out;
 }
 
+/** A tiny reader for a flat, two-level YAML file (no dependency, no anchors, lists or multi-line values): every
+ * `key: value` as "key", or "section.key" under an unindented `section:`. Quotes and trailing comments are dropped. */
+export function yamlFlat(text: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  let section = "";
+  for (const line of text.split(/\r?\n/)) {
+    const m = /^(\s*)([A-Za-z0-9_.-]+)\s*:\s*(.*?)\s*$/.exec(line);
+    if (!m || line.trimStart().startsWith("#")) continue;
+    const [, indent, key] = m;
+    let v = m[3];
+    if (!indent) section = "";
+    const q = /^(['"])(.*)\1(\s+#.*)?$/.exec(v);
+    v = q ? q[2] : v.replace(/\s+#.*$/, "");
+    if (!v) {
+      if (!indent) section = key;
+      continue;
+    }
+    out[indent && section ? `${section}.${key}` : key] = v;
+  }
+  return out;
+}
+
 /** {store: {why, opts, ...}} for every vault / deploy target the repo hints at. */
 export async function markers(root: string, sc: Pick<ProjectScan, "op_files" | "workflow_vars">) {
   const found: Record<string, Record<string, any>> = {};
@@ -231,19 +278,22 @@ export async function markers(root: string, sc: Pick<ProjectScan, "op_files" | "
       break;
     }
   }
-  let f = join(root, ".infisical.json");
-  if (await isFile(f)) {
-    const d = jsonObj(await readSmall(f));
-    found.infisical = {
-      why: ".infisical.json",
-      opts: compact({ project_id: ok("opaque", d.workspaceId), environment: ok("name", d.defaultEnvironment) }),
-    };
+  // `infisical init` writes .infisical.yaml now (secrets-management.project-id); older CLIs wrote .infisical.json
+  // (workspaceId). The first one found wins.
+  for (const n of [".infisical.yaml", ".infisical.yml", ".infisical.json"]) {
+    if (!(await isFile(join(root, n)))) continue;
+    const t = (await readSmall(join(root, n))) ?? "";
+    const d = n.endsWith(".json") ? jsonObj(t) : yamlFlat(t);
+    const pid = d["secrets-management.project-id"] ?? d["project-id"] ?? d.workspaceId;
+    const env = d["secrets-management.default-environment"] ?? d.defaultEnvironment ?? d["default-environment"];
+    found.infisical = { why: n, opts: compact({ project_id: ok("opaque", pid), environment: ok("name", env) }) };
+    break;
   }
   if (sc.op_files.length) {
     const tpl = sc.op_files.find((x) => x.endsWith(".env.tpl")) ?? sc.op_files[0];
     found.op = { why: `op:// references in ${tpl}`, opts: {}, env_file: tpl };
   }
-  f = join(root, "fly.toml");
+  let f = join(root, "fly.toml");
   if (await isFile(f)) {
     const app = ok("name", first(/^\s*app\s*=\s*['"]([^'"]+)['"]/, await readSmall(f)));
     found.fly = { why: "fly.toml", opts: app ? { app } : {} };

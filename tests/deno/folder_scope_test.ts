@@ -45,7 +45,11 @@ async function setup(project: Record<string, unknown> | null, link: string) {
     JSON.stringify({ version: 1, stores: { doppler: { project: "app-test", config: "dev" } }, keychain: false }),
   );
   if (project) await Deno.writeTextFile(`${proj}/.keystand.json`, JSON.stringify({ version: 1, ...project }));
-  const r = canned((a) => a[0] === "configure" ? [0, link + "\n", ""] : [0, "", ""]);
+  const r = canned((a) =>
+    a[0] === "configure" ? [0, link + "\n", ""] : a[0] === "secrets" && a[1] === "get" // nothing at that name yet (store() looks before it writes)
+      ? [1, "", "Doppler Error: Could not find requested secret: EXAMPLE_API_KEY\n"]
+      : [0, "", ""]
+  );
   const fl = new Flow(kr, {
     cfg: await Config.load(kr),
     ledger: new Ledger(`${kr}/ledger.json`),
@@ -68,11 +72,12 @@ Deno.test("folder link: a folder linked with `doppler setup` gets its own projec
   });
 });
 
-Deno.test("folder link: an unlinked folder keeps the global project, without a note", async () => {
+Deno.test("folder link: an unlinked folder keeps the global project, with a note saying so", async () => {
   await withDoppler(async () => {
     const w = await setup({ stores: ["doppler"] }, UNLINKED);
     const o = dopplerOpts((await w.fl.plan("example", null, w.proj)).targets);
-    assertEquals([o.project, o.config, o._note], ["app-test", "dev", undefined]);
+    assertEquals([o.project, o.config], ["app-test", "dev"]);
+    assert(String(o._note).includes("no `doppler setup` link; used app-test/dev"), String(o._note));
   });
 });
 

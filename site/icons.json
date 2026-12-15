@@ -10,6 +10,16 @@
     "note": "Brand icons are trademarks of their owners; Simple Icons' disclaimer applies. Fills changed for contrast; titles removed (the icons are decorative)."
   },
   "icons": {
+    "agentmail": {
+      "kind": "monogram",
+      "letter": "A",
+      "reason": "not in Simple Icons"
+    },
+    "agnes": {
+      "kind": "monogram",
+      "letter": "A",
+      "reason": "not in Simple Icons"
+    },
     "airtable": {
       "kind": "simple-icons",
       "slug": "airtable",
@@ -55,6 +65,21 @@
       "hex": "#0052cc",
       "fill": "#0052cc"
     },
+    "axiom": {
+      "kind": "monogram",
+      "letter": "A",
+      "reason": "not in Simple Icons"
+    },
+    "baseten": {
+      "kind": "monogram",
+      "letter": "B",
+      "reason": "not in Simple Icons"
+    },
+    "betterstack": {
+      "kind": "monogram",
+      "letter": "B",
+      "reason": "not in Simple Icons"
+    },
     "bfl": {
       "kind": "monogram",
       "letter": "B",
@@ -96,7 +121,17 @@
       "letter": "C",
       "reason": "not in Simple Icons"
     },
+    "comet": {
+      "kind": "monogram",
+      "letter": "C",
+      "reason": "not in Simple Icons"
+    },
     "composio": {
+      "kind": "monogram",
+      "letter": "C",
+      "reason": "not in Simple Icons"
+    },
+    "convex": {
       "kind": "monogram",
       "letter": "C",
       "reason": "not in Simple Icons"
@@ -105,6 +140,11 @@
       "kind": "monogram",
       "letter": "C",
       "reason": "renamed (Grok Build); the Cursor icon would be out of date"
+    },
+    "daytona": {
+      "kind": "monogram",
+      "letter": "D",
+      "reason": "not in Simple Icons"
     },
     "deepgram": {
       "kind": "simple-icons",
@@ -152,12 +192,22 @@
       "letter": "F",
       "reason": "not in Simple Icons"
     },
+    "figma": {
+      "kind": "monogram",
+      "letter": "F",
+      "reason": "not in Simple Icons"
+    },
     "firecrawl": {
       "kind": "monogram",
       "letter": "F",
       "reason": "not in Simple Icons"
     },
     "fireworks": {
+      "kind": "monogram",
+      "letter": "F",
+      "reason": "not in Simple Icons"
+    },
+    "friendli": {
       "kind": "monogram",
       "letter": "F",
       "reason": "not in Simple Icons"
@@ -175,6 +225,11 @@
       "title": "GitLab",
       "hex": "#fc6d26",
       "fill": "#1f2328"
+    },
+    "gnews": {
+      "kind": "monogram",
+      "letter": "G",
+      "reason": "not in Simple Icons"
     },
     "godaddy": {
       "kind": "simple-icons",
@@ -219,12 +274,22 @@
       "letter": "L",
       "reason": "not in Simple Icons"
     },
+    "langsmith": {
+      "kind": "monogram",
+      "letter": "L",
+      "reason": "not in Simple Icons"
+    },
     "linear": {
       "kind": "simple-icons",
       "slug": "linear",
       "title": "Linear",
       "hex": "#5e6ad2",
       "fill": "#5e6ad2"
+    },
+    "llmkiwi": {
+      "kind": "monogram",
+      "letter": "L",
+      "reason": "not in Simple Icons"
     },
     "logfire": {
       "kind": "monogram",
@@ -243,12 +308,22 @@
       "hex": "#f06b66",
       "fill": "#f06b66"
     },
+    "maptiler": {
+      "kind": "monogram",
+      "letter": "M",
+      "reason": "not in Simple Icons"
+    },
     "mistral": {
       "kind": "simple-icons",
       "slug": "mistralai",
       "title": "Mistral AI",
       "hex": "#fa520f",
       "fill": "#fa520f"
+    },
+    "mixedbread": {
+      "kind": "monogram",
+      "letter": "M",
+      "reason": "not in Simple Icons"
     },
     "neon": {
       "kind": "simple-icons",
@@ -263,6 +338,11 @@
       "title": "Netlify",
       "hex": "#000000",
       "fill": "#000000"
+    },
+    "newrelic": {
+      "kind": "monogram",
+      "letter": "N",
+      "reason": "not in Simple Icons"
     },
     "notion": {
       "kind": "simple-icons",
@@ -288,6 +368,11 @@
       "hex": "#94a3b8",
       "fill": "#1f2328"
     },
+    "orcarouter": {
+      "kind": "monogram",
+      "letter": "O",
+      "reason": "not in Simple Icons"
+    },
     "parallel": {
       "kind": "monogram",
       "letter": "P",
@@ -306,6 +391,11 @@
       "reason": "not in Simple Icons"
     },
     "polar": {
+      "kind": "monogram",
+      "letter": "P",
+      "reason": "not in Simple Icons"
+    },
+    "pollinations": {
       "kind": "monogram",
       "letter": "P",
       "reason": "not in Simple Icons"
@@ -335,6 +425,11 @@
       "title": "Railway",
       "hex": "#0b0d0e",
       "fill": "#0b0d0e"
+    },
+    "render": {
+      "kind": "monogram",
+      "letter": "R",
+      "reason": "not in Simple Icons"
     },
     "replicate": {
       "kind": "simple-icons",
@@ -382,6 +477,11 @@
       "letter": "S",
       "reason": "not in Simple Icons"
     },
+    "stability": {
+      "kind": "monogram",
+      "letter": "S",
+      "reason": "not in Simple Icons"
+    },
     "stripe": {
       "kind": "simple-icons",
       "slug": "stripe",
@@ -396,6 +496,11 @@
       "hex": "#3fcf8e",
       "fill": "#1f2328"
     },
+    "synap": {
+      "kind": "monogram",
+      "letter": "S",
+      "reason": "not in Simple Icons"
+    },
     "tavily": {
       "kind": "monogram",
       "letter": "T",
@@ -406,7 +511,22 @@
       "letter": "T",
       "reason": "not in Simple Icons"
     },
+    "tokenharbor": {
+      "kind": "monogram",
+      "letter": "T",
+      "reason": "not in Simple Icons"
+    },
+    "tomorrowio": {
+      "kind": "monogram",
+      "letter": "T",
+      "reason": "not in Simple Icons"
+    },
     "trigger-dev": {
+      "kind": "monogram",
+      "letter": "T",
+      "reason": "not in Simple Icons"
+    },
+    "twelvedata": {
       "kind": "monogram",
       "letter": "T",
       "reason": "not in Simple Icons"
@@ -414,6 +534,11 @@
     "twilio": {
       "kind": "monogram",
       "letter": "T",
+      "reason": "not in Simple Icons"
+    },
+    "upstage": {
+      "kind": "monogram",
+      "letter": "U",
       "reason": "not in Simple Icons"
     },
     "upstash": {
@@ -435,9 +560,24 @@
       "letter": "V",
       "reason": "not in Simple Icons"
     },
+    "vlmrun": {
+      "kind": "monogram",
+      "letter": "V",
+      "reason": "not in Simple Icons"
+    },
     "voyage": {
       "kind": "monogram",
       "letter": "V",
+      "reason": "not in Simple Icons"
+    },
+    "weatherapi": {
+      "kind": "monogram",
+      "letter": "W",
+      "reason": "not in Simple Icons"
+    },
+    "weaviate": {
+      "kind": "monogram",
+      "letter": "W",
       "reason": "not in Simple Icons"
     },
     "webshare": {
@@ -445,7 +585,17 @@
       "letter": "W",
       "reason": "not in Simple Icons"
     },
+    "workos": {
+      "kind": "monogram",
+      "letter": "W",
+      "reason": "not in Simple Icons"
+    },
     "xai": {
+      "kind": "monogram",
+      "letter": "X",
+      "reason": "not in Simple Icons"
+    },
+    "xata": {
       "kind": "monogram",
       "letter": "X",
       "reason": "not in Simple Icons"

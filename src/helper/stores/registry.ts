@@ -2,10 +2,10 @@
 // folder. Importing this module also loads runner.ts, which registers the default CLI runner with base.ts.
 import "./runner.ts";
 import type { Store, StoreInit } from "./base.ts";
+import * as authsome from "./authsome.ts";
 import * as aws_sm from "./aws_sm.ts";
 import * as azure_kv from "./azure_kv.ts";
 import * as bw from "./bw.ts";
-import * as detect from "./detect.ts";
 import * as doppler from "./doppler.ts";
 import * as env_file from "./env_file.ts";
 import * as firebase from "./firebase.ts";
@@ -16,6 +16,7 @@ import * as infisical from "./infisical.ts";
 import * as keychain from "./keychain.ts";
 import * as latchkey from "./latchkey.ts";
 import * as netlify from "./netlify.ts";
+import * as onecli from "./onecli.ts";
 import * as op from "./op.ts";
 import * as pass_ from "./pass_.ts";
 import * as railway from "./railway.ts";
@@ -55,7 +56,8 @@ for (
     render,
     netlify,
     latchkey,
-    detect,
+    authsome,
+    onecli,
   ]
 ) {
   for (const cls of mod.STORES as StoreClass[]) STORES[cls.storeName] = cls;

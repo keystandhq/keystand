@@ -51,28 +51,49 @@ keystand rotate <id|label> --dry-run    # plan a rotation (show the user before 
 keystand rotate <id|label> [--json]     # new key everywhere the old one was; old one retires (ask first)
 keystand rotate --finish [--json]       # revoke retired keys whose grace passed and that aren't used any more
 keystand revoke <id> --yes [--dry-run] [--json]  # revoke on the website, then delete every stored copy (ask first)
+                                        # a copy with result left_alone held another value (a teammate's?): not deleted
 keystand recipe list                    # sites Keystand knows
 keystand doctor                         # helper, extension, stores, Claude Code permissions
 keystand setup --json                   # where this machine stands (the user runs `keystand setup` themselves)
 ```
 Call `keystand` on its own, not chained (`&&`, `;`), piped or inside `$(...)`: Claude Code lets an allowed `keystand` run without a prompt only then. If the user is asked before every keystand command, suggest they run `keystand setup` once in their own terminal (it can't be run for them).
 
-**First run (the tour).** For a new user, `keystand tour --json` returns the steps to follow: get a first key, then Keystand itself uses it once (Deepgram says a line aloud and the setup page in Chrome shows a Play button, or WeatherAPI gives the weather where they are). Run the `run` command of each step, tell the user the result, and never ask for or show a key. `needs_human` carries the exact sentence to tell them (Keystand won't sign up for them unless `sign_up` is on). Exit 3 means the key is delivered but the demo call failed (relay `message`). `keystand tour weather --city NAME` if it couldn't find their location; `keystand tour --reset` to start again.
+**First run (the tour).** For a new user, `keystand tour --json` returns two steps: run `keystand tour <site> --json` (it gets a first key itself, then Keystand uses it once: Deepgram says a line aloud and the setup page in Chrome shows a Play button, or WeatherAPI gives the weather where they are), then tell the user the result's `tell_user` sentence (where the key is, with the full .env path). Never ask for or show a key. Exit 2 (`needs_human`) carries the exact sentence to tell them (Keystand won't sign up for them unless `sign_up` is on): relay it, wait until they say it's done, then run `human.then` once, not in a loop. Exit 3 means the key is delivered but the demo call failed (relay `message`). `keystand tour weather --city NAME` if it couldn't find their location; `keystand tour --reset` to start again.
 
-Run `keystand serve` once in a terminal if the helper isn't running (`keystand doctor` says). The Chrome extension must be paired once (`keystand pair <code from the popup>`).
+Run `keystand start` if Keystand isn't running (`keystand doctor` says); it then also starts at login. The Chrome extension must be paired once (`keystand pair <code>`, the 6-digit code the Keystand setup page or popup shows).
 
 Older names are still read: `~/.keyrack`, `.keyrack.json`, `KEYRACK_*`, `keyrack.*` schema names (Keystand was called Keyrack, and before that KeyGal).
 
 ## Results (`--json`, schema `keystand.result/1`)
 `{status, action, site, key_id, label, hint, var, delivered[], pending[], human, error, exit, perms, scope}`, plus
-`candidates[]` when the request was ambiguous. Never contains the key.
+`candidates[]` when the request was ambiguous, and `read_with[]` (and `backup[]`) when a key was delivered. Never
+contains the key; `hint` is always null for you (`--json`). Each `delivered[]` row has `write`: `written` or `already`
+(that store held it already), and the `.env` row has `path`, the file's full path. A get that waits on Chrome prints
+"still working on the <site> key in Chrome (…)" on stderr every 30 s: it isn't hung; let it finish.
 
 | exit | status | what to do |
 |---|---|---|
 | 0 | ok | The key is in `var` (e.g. in `.env`). Use it through the environment. |
-| 2 | needs_human | Tell the user `human.action` (log in to the site in Chrome, unlock a password manager, or **finish by hand in the Keystand popup**: they paste the key there, not to you; or `keystand add <site>` in their own terminal). Then run `human.then`. |
+| 2 | needs_human | Tell the user `human.action` (log in to the site in Chrome, unlock a password manager, or **finish by hand in the Keystand popup**: they paste the key there, not to you; or `keystand add <site>` in their own terminal). Wait until they say it's done, then run `human.then` once. `action: "needs-login"`: the run stopped on a sign-in it couldn't finish (nothing was made). |
 | 3 | partial | The key works but some stores are pending; tell the user, `keystand sync` retries. |
 | 1 | error | Report `error`; if a `report` link is present, offer it to the user. |
+
+- **`read_with[]`: how the app reads what was delivered**, one row per store: `kind` `env_file` (the app's `.env`),
+  `runner` (start the app with `command`, e.g. `doppler run --project P --config C -- npm run dev`; for OneCLI
+  `onecli exec --vault V -- …` and authsome `authsome run -- …`, which add the key to the app's calls: the env var
+  itself stays unset, so don't look for it), `deploy` (the deployed app, after a redeploy) or `none` (`app_reads: false`: "Keystand cannot make your app read this").
+  The recovery store's copy (Keychain, Windows Credential Manager, Secret Service) is Keystand's own safety net and is
+  listed under `backup[]`, not here; it shows in `read_with` only when it is the only place the key went.
+  **If no row has `app_reads: true`, stop and tell the user** the key is stored but their app won't see it (relay
+  the row's `note`); don't write code to fetch it from the vault and don't run vault read commands.
+  An `env_file` row's `how` says how this kind of project loads `.env` (Node's `--env-file`, python-dotenv, or the
+  framework itself); don't install a dotenv CLI to load it.
+- `action: "store_not_ready"` (exit 2): `store` isn't ready (`reason`: a fixed code such as `signed_out`, `locked`,
+  `not_configured`, `not_installed`). `nothing_created: true` means no key was made; relay `human.action`, wait for
+  the user, then run `human.then` once (`safe_to_rerun`). Don't retry in a loop.
+- `action: "name_taken"` (exit 2): `where` (e.g. `Doppler web/dev OPENAI_API_KEY` or `.env OPENAI_API_KEY`) already
+  holds a value Keystand didn't make. It was left alone and no key was made. Ask the user which they want: a
+  different `--var`, deleting it there themselves, or `keystand import <site>` to track it. Never remove it yourself.
 
 ## Choosing a key (several keys for one site)
 1. `keystand list --json` (or `keystand list --label 'ci-*' --json`): each key's `id`, `label`, `site`, `account`, `profile` (the Chrome profile that made it, when known), `perms`, `scope`. With several profiles, pick by `profile`: `keystand get <site> --profile EMAIL` only reuses that profile's key.
@@ -139,6 +160,9 @@ Keystand knows which Chrome profile is signed in to which site, and as which sit
   `copy`: names only in `.env`) and `steps` (`do` + `command`). Relay the recommendation and its reasons; the
   choice is the user's (`keystand init --store S --yes`, then `--apply-wiring` only if they agree to the diff).
   In a monorepo run `init` inside each app folder. Never edit application code to change how it reads keys.
+- `op_vault` (1Password references name a vault): a proposal, never yours to pick. Relay its `sentence` (keys in a
+  shared vault are visible to everyone with access) and `choices`; run `keystand init --op-vault NAME --yes` only
+  after the user names the vault.
 - `keystand copy --all --from env --to doppler --json` prints the plan (`keystand.copy/1`, exit 2): show it and ask.
   `--yes` copies keys Keystand tracks; keys it didn't make need the user's yes (`--include-untracked --yes` only
   after they agree). `--migrate` removes the old copy only after the new one is verified. No values are ever shown.
@@ -160,7 +184,9 @@ Keystand knows which Chrome profile is signed in to which site, and as which sit
   `--dry-run` plan. Then `keystand rotate <id> --json` (`keystand.rotate/1`): `new_key_id`, `written[]`, `failed[]`,
   `after[]` (what makes each place pick up the new value: `restart`, or `redeploy` with the exact `command`;
   relay those, don't run deploys yourself unless asked), `plan.unconfirmed[]` (left alone; only the user decides
-  on `--include-unconfirmed`), `plan.manual[]` (copies to update by hand).
+  on `--include-unconfirmed`), `plan.manual[]` (copies to update by hand), `rewired[]` (`.env.tpl` lines that now
+  point at the new 1Password item; an `after[]` row with `kind: "edit"` is a reference Keystand couldn't update:
+  relay its `note`).
 - Exit 0 ok; 2 needs a human (a store is locked or signed out, so nothing was made: relay `human.action`, then
   re-run; unconfirmed places, local copies, or at `--finish` the old key is still in use or `held` because the site
   doesn't show usage and places were left: relay it and point at `keystand where <id>`); 3 partial
@@ -172,14 +198,16 @@ Keystand knows which Chrome profile is signed in to which site, and as which sit
 ## Several keys at once
 Before a batch of gets (a new project, `keystand up`, a list of env vars), run `keystand plan <sites or VARs> --json`
 once. It reads only what Keystand knows (no site, no tab, no key) and sorts the sites into `ready`, `you_first`,
-`cant` and `not_learned`, plus `beforeYouStart` (one checklist, no repeats). Show the user the YOU FIRST steps and the
-checklist **once**, in plain words, then get the ready sites. Don't learn a `not_learned` site or change a setting
-the checklist names unless the user asks; settings are theirs to loosen.
+`cant` and `not_learned`, plus `beforeYouStart` (one checklist, no repeats). Exit 0 means some sites can start now
+(`startNow`; `status` is `ok` or `partly_ready`), exit 2 that none can without the user. Show the user the
+`beforeYouStart` checklist **once**, in plain words, then get the `startNow` sites. Don't learn a `not_learned` site
+or change a setting the checklist names unless the user asks; settings are theirs to loosen.
 
 ## Typical flow
 1. `keystand get openrouter --json` in the project folder.
-2. If exit 0: run your code (`python app.py` with `.env` loaded by the app, or `dotenv run -- ...`).
-3. If exit 2: relay `human.action` to the user, wait for them, then re-run the same command.
+2. If exit 0: run your code with `.env` loaded the way `read_with`'s `how` says (the framework, `node --env-file=.env`,
+   or python-dotenv in the code).
+3. If exit 2: relay `human.action` to the user, wait for them, then run `human.then` once.
 
 ## MCP tools (`claude mcp add keystand -- keystand mcp`)
 The same operations as tools, named `keystand_*`: `keystand_plan`, `keystand_get`, `keystand_list`, `keystand_check`, `keystand_where`,

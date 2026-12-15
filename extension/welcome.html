@@ -20,7 +20,7 @@
       </header>
 
       <h1>Set up Keystand</h1>
-      <p class="sub">Let your agents fetch your API keys easily and securely. Keystand uses open-source, verified, programmatic browser navigation recipes to fetch API keys.</p>
+      <p class="sub">Your agent asks Keystand for an API key. Keystand opens the site's key page in your Chrome, makes the key and saves it for your app. You never copy it, and your agent never sees it.</p>
 
       <ol class="steps" id="steps">
         <li class="step" id="step-install">
@@ -38,7 +38,7 @@
                 <h3>Give instructions to your agent</h3>
                 <p class="label">Paste this to your coding agent:</p>
                 <div
-                  class="cmd agent"><span id="agent-text">Install Keystand: run curl -fsSL https://keystand.dev/install.sh | sh (it also starts Keystand), then run keystand doctor, then run keystand tour.</span><button class="copy" type="button" data-copy="agent-text" aria-label="Copy" title="Copy"><svg class="i-copy" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg><svg class="i-check" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></button></div>
+                  class="cmd agent"><span id="agent-text">Install Keystand: run curl -fsSL https://keystand.dev/install.sh | sh (it also starts Keystand). Then ask me to click Allow automation on the Keystand setup page in Chrome and to read you the pair code it shows; run keystand pair with that code. Then run keystand tour. If it says I need an account or a setting, tell me that step; only I can change settings.</span><button class="copy" type="button" data-copy="agent-text" aria-label="Copy" title="Copy"><svg class="i-copy" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg><svg class="i-check" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></button></div>
               </div>
             </div>
             <p class="state ok" id="install-ok" hidden>Keystand is running on this computer.</p>
@@ -53,10 +53,10 @@
               <p class="lead">Keystand will sign in, sign up and read sign-up email codes on the sites you ask it for. It never reads or stores a password.</p>
               <ul class="fine">
                 <li><strong><svg class="i-row" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 4 12 7-5 1.5-2.5 5z"/><path d="m13 12.5 5 6"/></svg>What it does</strong><span>Automation includes signing in, signing up, and reading email codes to sign up.</span></li>
-                <li><strong><svg class="i-row" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12z"/><circle cx="12" cy="12" r="3"/></svg>What it reads</strong><span>It reads only the pages a key you asked for needs, never a password. Keys go safely into your chosen vault.</span></li>
-                <li><strong><svg class="i-row" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4.500 6v5.500c0 4.500 3.200 8.200 7.500 9.500 4.300-1.300 7.500-5 7.500-9.500V6z"/><path d="m8.800 12 2.300 2.300 4.300-4.600"/></svg>What leaves your computer</strong><span>Your keys never come to us. Only anonymous usage counts from the command-line tool, which you can turn off.</span></li>
+                <li><strong><svg class="i-row" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12z"/><circle cx="12" cy="12" r="3"/></svg>What it reads</strong><span>It reads only the pages a key you asked for needs, never a password. Keys go into your project's .env file by default, which any agent on this computer can read; <code>keystand init</code> sets up a vault instead.</span></li>
+                <li><strong><svg class="i-row" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4.500 6v5.500c0 4.500 3.200 8.200 7.500 9.500 4.300-1.300 7.500-5 7.500-9.500V6z"/><path d="m8.800 12 2.300 2.300 4.300-4.600"/></svg>What leaves your computer</strong><span>Your keys never come to us. Only anonymous usage counts from the command-line tool. Turn them off: <code>keystand settings set anonymous_telemetry off</code>.</span></li>
                 <li><strong><svg class="i-row" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.500" width="18" height="15" rx="2.500"/><path d="M3 9.500h18"/><path d="M6.500 7h.010M9.500 7h.010"/></svg>What you'll see in Chrome</strong><span>While a key run is going, Chrome shows "Keystand started debugging this browser". Keystand uses it to answer pop-up dialogs so a run never hangs.</span></li>
-                <li><strong><svg class="i-row" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.500"/><circle cx="8" cy="17" r="2.500"/></svg>Your control</strong><span>Everything can be switched off from the CLI.</span></li>
+                <li><strong><svg class="i-row" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.500"/><circle cx="8" cy="17" r="2.500"/></svg>Your control</strong><span>Signing up stays off until you turn it on. See and change every switch (sign-in, sign-up, email codes, what agents may do without asking) with <code>keystand settings</code> in a terminal.</span></li>
               </ul>
               <p class="links">By allowing automation you agree to the <a href="https://keystand.dev/terms/" target="_blank" rel="noopener">Terms of Service</a> and the <a href="https://keystand.dev/privacy/" target="_blank" rel="noopener">Privacy Policy</a>.</p>
               <button id="agree" class="primary" type="button">Allow automation</button>
@@ -74,7 +74,7 @@
               <p class="action"><span class="pill">Action needed</span> Run this in a terminal:</p>
               <div
                 class="cmd"><code id="pair-cmd">keystand pair ······</code><button class="copy" type="button" data-copy="pair-cmd" aria-label="Copy" title="Copy"><svg class="i-copy" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg><svg class="i-check" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></button></div>
-              <p class="label">Only pair if you just started Keystand yourself.</p>
+              <p class="label">Only run this if you're the one who installed Keystand on this computer; a code you didn't expect may be someone else's helper.</p>
             </div>
             <p class="state ok" id="pair-ok"
               hidden>Paired. Your agent can now run <code>keystand get &lt;site&gt;</code>.</p>
@@ -102,6 +102,10 @@
                     class="cmd"><code id="tour-cmd-weather">keystand tour weather</code><button class="copy" type="button" data-copy="tour-cmd-weather" aria-label="Copy" title="Copy"><svg class="i-copy" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg><svg class="i-check" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></button></div>
                 </div>
               </div>
+              <p class="label" id="tour-signup">No Deepgram or WeatherAPI account yet? Keystand signs up only if you allow it. Run this yourself first, in a terminal (it asks you to type yes):</p>
+              <div
+                class="cmd"><code id="tour-cmd-trust">keystand settings set --all trusted</code><button class="copy" type="button" data-copy="tour-cmd-trust" aria-label="Copy" title="Copy"><svg class="i-copy" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg><svg class="i-check" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></button></div>
+              <p class="label">That one yes lets agents sign up, accept a site's terms, and create and revoke keys without asking you. <code>keystand settings</code> lists each switch, and you can put any of them back.</p>
               <p class="label">Or tell your agent:</p>
               <div
                 class="cmd agent"><span id="tour-agent">Run keystand tour. It gets my first API key from my browser and uses it once so I can see it work. Never ask me to paste a key.</span><button class="copy" type="button" data-copy="tour-agent" aria-label="Copy" title="Copy"><svg class="i-copy" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg><svg class="i-check" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></button></div>

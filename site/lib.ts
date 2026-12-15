@@ -71,7 +71,7 @@ export interface LayoutOpts {
   image?: string;
   imageAlt?: string;
   /** Which top-nav item is current. */
-  nav?: "sites" | "docs" | "agents" | "home";
+  nav?: "sites" | "docs" | "agents" | "home" | "setup";
   /** How many sites the header search covers ("Search 41 API keys…"). */
   sites?: number;
 }
@@ -125,6 +125,7 @@ ${
   </form>
   <nav class="nav-links" aria-label="Main">
     <a href="/get/"${cur("sites")}>${SECTION}</a>
+    <a href="/setup/"${cur("setup")}>Setup</a>
     <a href="/docs/"${cur("docs")}>Docs</a>
     <a href="/docs/agents/"${cur("agents")}>For agents</a>
     <a href="${GITHUB_URL}">GitHub</a>
@@ -441,6 +442,8 @@ pre.code code{white-space:pre}
 .hero h1 span:first-child{font-weight:500;color:var(--ks-ink)}
 .hero h1 span+span{color:var(--ks-blue-text);font-weight:800}
 .hero-sub{font-size:18px;line-height:1.55;color:var(--ks-muted);max-width:56ch;margin:18px 0 24px}
+.hero-sub a{color:inherit;text-decoration:underline;text-decoration-color:var(--ks-line-strong);text-underline-offset:3px}
+.hero-sub a:hover{color:var(--ks-blue);text-decoration-color:currentColor}
 .hero-cta{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 /* the hero animation (build.ts HERO_ART): copy left, the o>> mark right; stacked on narrow screens. The box keeps
    its aspect ratio, so nothing shifts while it loads. Colours are the design tokens, so light and dark both work. */
@@ -509,6 +512,10 @@ pre.code code{white-space:pre}
 .prop-video video,.prop-video img{display:block;width:100%;height:100%;object-fit:cover}
 .prop-video figcaption{position:absolute;left:10px;bottom:10px;font:var(--ks-text-label);text-transform:uppercase;letter-spacing:.08em;color:var(--ks-code-text);background:rgba(15,27,61,.75);border-radius:var(--ks-radius-pill);padding:4px 10px}
 .prop .prop-cap{grid-area:cap;margin:0;max-width:30em;font-size:13.5px;line-height:1.5;color:var(--ks-muted)}
+.prop-links{display:block;margin-top:14px;font-size:15px;font-weight:600}
+.prop-links a{color:var(--ks-blue);text-decoration:none}
+.prop-links a:hover{text-decoration:underline}
+.btn-2 svg{flex:none}
 .prop-len{display:inline-block;margin:0 8px 0 0;font:600 12px var(--ks-mono);color:var(--ks-ink);background:var(--ks-surface-0);border:1px solid var(--ks-line);border-radius:var(--ks-radius-pill);padding:1px 8px;vertical-align:1px}
 .prop-len::before{content:"\\25B6\\FE0E ";font-size:9px}
 :root{--hdr:84px}
@@ -550,6 +557,44 @@ html{scroll-padding-top:var(--hdr)}
   .prop-stage{align-self:center}
   .prop-video{width:100%}
 }
+.stats{border-block:1px solid var(--ks-line);background:var(--ks-surface-1)}
+.stats .wrap{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;padding-block:18px}
+.stats a{display:flex;flex-direction:column;align-items:center;text-align:center;gap:2px;text-decoration:none;color:var(--ks-muted);font-size:13.5px;line-height:1.35}
+.stats a+a{border-left:1px solid var(--ks-line)}
+.stats b{font:800 clamp(22px,3vw,32px)/1.1 var(--ks-font);letter-spacing:-.02em;color:var(--ks-ink)}
+.stats a:hover b{color:var(--ks-blue-text)}
+@media (max-width:640px){.stats .wrap{grid-template-columns:1fr 1fr;row-gap:16px}.stats a:nth-child(3){border-left:0}}
+.works{padding:64px 0 28px}
+.works h2{font:800 clamp(24px,3.4vw,36px)/1.15 var(--ks-font);letter-spacing:-.02em;margin:0 0 22px;text-wrap:balance}
+.ww-browser{display:flex;align-items:center;gap:14px;padding:16px 20px;border:1px solid var(--ks-line-strong);border-radius:var(--ks-radius-lg);background:var(--ks-surface-1);margin-bottom:14px}
+.ww-browser .tile{width:44px;height:44px;flex:none}
+.ww-browser .tile img{width:28px;height:28px}
+.ww-browser b{display:block;color:var(--ks-ink);font-size:17px}
+.ww-browser span{color:var(--ks-muted);font-size:14px}
+.ww-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:14px}
+.ww-group{border:1px solid var(--ks-line);border-radius:var(--ks-radius-lg);padding:18px 20px 20px}
+.ww-group h3{font:700 16px/1.3 var(--ks-font);color:var(--ks-ink);margin:0}
+.ww-group p{margin:4px 0 14px;font-size:13px;line-height:1.45;color:var(--ks-muted)}
+.ww-group ul{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.ww-group li{display:flex;align-items:center;gap:10px;font-weight:600;font-size:14.5px;color:var(--ks-ink)}
+.ww-group li i{margin-left:auto;font:500 11px/1 var(--ks-font);font-style:normal;color:var(--ks-muted);border:1px solid var(--ks-line);border-radius:var(--ks-radius-pill);padding:4px 8px}
+.setup{max-width:780px}
+.setup h1{font:800 clamp(30px,4vw,44px)/1.1 var(--ks-font);letter-spacing:-.025em;margin:44px 0 24px}
+.setup h2{font:800 24px/1.2 var(--ks-font);letter-spacing:-.02em;margin:34px 0 14px}
+.setup-steps{list-style:none;padding:0;margin:0;display:grid;gap:12px}
+.setup-steps li{position:relative;border:1px solid var(--ks-line);border-radius:var(--ks-radius-lg);padding:16px 18px 16px 62px;min-width:0}
+.setup-steps li::before{content:attr(data-n);position:absolute;left:18px;top:16px;width:28px;height:28px;border-radius:50%;background:var(--ks-surface-2);color:var(--ks-blue-text);display:grid;place-items:center;font:700 13px/1 var(--ks-font)}
+.setup-steps h3{margin:2px 0 4px;font:700 16px/1.3 var(--ks-font);color:var(--ks-ink)}
+.setup-steps p{margin:0 0 8px;color:var(--ks-muted);font-size:14.5px}
+.setup-when{margin:-8px 0 14px;color:var(--ks-muted)}
+.setup-anytime{margin:22px 0 0;padding:16px 18px;border-radius:var(--ks-radius-lg);background:var(--ks-surface-1);min-width:0}
+.setup-anytime p{margin:0 0 10px;color:var(--ks-ink);font-weight:600}
+.setup-note{font-size:13.5px;color:var(--ks-muted)}
+.setup-not{margin:0 0 72px;display:grid;gap:0}
+.setup-not div{display:grid;grid-template-columns:15rem 1fr;gap:6px 18px;padding:13px 0;border-bottom:1px solid var(--ks-line)}
+.setup-not dt{font-weight:700;color:var(--ks-ink)}
+.setup-not dd{margin:0;color:var(--ks-muted)}
+@media (max-width:640px){.setup-not div{grid-template-columns:1fr}.setup-steps li{padding-left:56px}}
 .home-dir{padding:44px 0 72px}
 .home-dir h2{font:800 24px/1.2 var(--ks-font);letter-spacing:-.02em;margin:0 0 14px}
 .chips{display:flex;flex-wrap:wrap;gap:8px}

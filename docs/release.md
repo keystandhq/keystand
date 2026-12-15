@@ -10,7 +10,7 @@ plus the Chrome extension.
 
 | File | Made by | Used by |
 |---|---|---|
-| `keystand-<v>-<target>.tar.gz` (`darwin-arm64`, `darwin-x64`, `linux-x64`, `linux-arm64`) | `tools/release.ts build` | install.sh, Homebrew, npm staging, manual download |
+| `keystand-<v>-<target>.tar.gz` (`darwin-arm64`, `darwin-x64`, `linux-x64`, `linux-arm64`) | `tools/release.ts build` | install.sh, Homebrew, npm staging, manual download. Each archive (the Windows zip too) also holds `extension/`, the same files as the extension zip, until the Web Store listing is live: install.sh puts it in `~/.local/share/keystand/extension`, install.ps1 in `%LOCALAPPDATA%\Keystand\extension`, Homebrew in `$(brew --prefix)/share/keystand/extension`, and each prints that folder with the three clicks (chrome://extensions, Developer mode, Load unpacked). It is covered by `SHA256SUMS` and the signature like the rest of the archive. Once the store listing is live, drop it (`copyExtension` in `build`) and point step 1 at the store |
 | `keystand-<v>-windows-x64.zip` | same | `site/install.ps1`, npm (`@keystand/win32-x64`), manual download. **Untested at run time** until the manual plan in [windows.md](windows.md#manual-test-plan) has been run on a real machine |
 | `keystand-extension-<v>.zip` | same (extension/ minus dotfiles, `.ts`, `.md`, maps) | the Chrome Web Store upload |
 | `SHA256SUMS` (`sha256sum` format, every archive and the extension zip) | `tools/release.ts sums` | install.sh (fail closed), Homebrew formula, npm staging |
@@ -174,14 +174,18 @@ regenerate the tap formula and stage npm from the signed folder (steps 9 and 10)
   `release.cli` and prints one fixed command for how it was installed, picked from the executable's path: Homebrew
   (`/Cellar/`, `/homebrew/`, linuxbrew) `brew upgrade keystand`; npm (`/node_modules/`) `npm install -g keystand`;
   `<checkout>/dist/keystand` `git pull && deno task compile`; `deno run` from a checkout `git pull`; anything else
-  the curl installer line above. Then: restart the running helper (it keeps the old code until restarted).
+  (the install script) `keystand update` itself, which downloads that release from GitHub, verifies it exactly like
+  install.sh (src/core/self_update.ts, the pinned key in src/core/release_verify.ts), swaps in both binaries and the
+  unpacked extension, restarts the helper when it runs at login and reloads the extension. Otherwise: restart the
+  running helper (it keeps the old code until restarted).
 - **Extension:** the helper answers the paired extension's `GET /ext/version` (its own version and engine, the feed's
   latest versions, the CLI command); Chrome's `runtime.onUpdateAvailable` reports a store copy it already
   downloaded. The popup's "Update now" calls `runtime.requestUpdateCheck()` and restarts the extension
   (`runtime.reload()`) only when no run, helper job, approval or learn session is going. A developer copy (no
   `update_url` in the manifest) is told `git pull`, then `keystand reload`. No new permission and no new host:
   these are `chrome.runtime` calls, and the extension still fetches nothing but the helper.
-- Nothing ever downloads or runs an update by itself; the human runs the shown command.
+- Nothing ever downloads or runs an update by itself: the human runs the shown command (`keystand update` only when
+  they type it).
 
 ## Emergency block
 
@@ -268,3 +272,38 @@ custom domain, with no release. Trust comes from the Ed25519 signature under the
 - **Linux musl** (Alpine) is unsupported; install.sh says so.
 - **Names:** `keystand` on npm, the `@keystand` scope and the tap name are unchecked.
 - **Chrome Web Store review**: `debugger` and `<all_urls>` will get a close look; the listing must explain both.
+
+## Deploying the site from this machine: `deno task deploy:site`
+
+GitHub Actions is off on keystandhq/keystand, so `site.yml` doesn't run; the site is deployed from the maintainer's
+machine. `deno task deploy:site` fetches origin, builds `origin/main` (or `--ref REF`) in a temporary clean worktree
+(never the working folder, so uncommitted or unpushed work can't go live), runs the site and install tests, runs
+`deno task site`, deploys with `wrangler pages deploy` (wrangler's own login) to `keystand-site`, branch `main`, then
+checks that keystand.dev serves that build. `--dry-run` stops before the deploy. Cloudflare access: the Keystand account's
+`keystand-wrangler` token in Doppler, `doppler run -p keystand -c dev --only-secrets
+CLOUDFLARE_API_TOKEN,CLOUDFLARE_ACCOUNT_ID -- deno task deploy:site` (this machine's `wrangler login` is another account). The whole release, step by step:
+`.claude/skills/keystand-release/SKILL.md`.
+
+## Is everything lined up? `deno task ship`
+
+Read-only. It checks the version in every file, git (clean and pushed), the GitHub release (every archive and the signed
+checksums, and that it is the latest), the live website (`/install.sh`, `/skill.md`, `/setup/` match the repo), npm (the
+`keystand` package and the four `@keystand/*` ones), and the recipe feed against `recipes.lock.json`. It prints each line
+as done or behind, with the command that fixes it, and lists what only a person can check (Chrome Web Store, Context7,
+the Homebrew tap). Run it after each step of a release. It publishes nothing and needs no keys.
+
+## Publishing the recipe feed
+
+`deno task deploy:feed [--dry-run]` builds the signed feed from the tip of the `main` branch of keystandhq/keystand-recipes (never a side branch), with this repo's origin/main as the tooling, in a temp folder. It refuses any recipe that fails lint, self-verifies the signature and every hash, lists what was added, removed and changed against the live feed, pushes `v1/` to the `gh-pages` branch, then checks recipes.keystand.dev serves the same bytes. The signing key is read from `~/.keystand/feed-signing.private.json`. Run it from this machine, by a person or an agent, after the maintainer says yes.
+
+## Publishing to npm
+
+`deno task publish:npm [--dry-run] [--no-wait]` publishes the release's five npm packages from this machine, with no
+token. It works in a temporary clean worktree of origin/main: it downloads the signed GitHub release `v<version>`,
+verifies the signature and every checksum, stages the packages (`deno task release npm`), skips any already on npm,
+and publishes the rest (platform packages first, `keystand` last). The account has two-factor on writes, so npm answers
+each publish with a login link; npm only follows that in a terminal, so the command runs `npm publish` in a
+pseudo-terminal (`script`) and presses ENTER for it. npm opens the link in your default browser (it prints it too) and
+waits while you tap your passkey, then continues. Expect one tap per package. New packages can take up to about 20
+minutes to show on the registry; the command waits for each (`--no-wait` to leave). It needs one `npm login` on the
+machine (a session, never a token). Do not use bypass-2FA tokens for this: npm is retiring them (January 2027).

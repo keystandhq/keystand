@@ -15,7 +15,7 @@
     {
       "id": "net-cli-helper",
       "title": "Where the CLI and helper connect",
-      "statement": "The keystand command and its helper connect only to the helper on your own computer, the signed recipe feed, Keystand's anonymous usage endpoint, the API of the site a key belongs to (to check it works, or, for a few sites whose recipe says so, to create it), Cloudflare's API if you use it, and the secret stores you set up.",
+      "statement": "The keystand command and its helper connect only to the helper on your own computer, the signed recipe feed, Keystand's anonymous usage endpoint, the API of the site a key belongs to (to check it works, or, for a few sites whose recipe says so, to create it), Cloudflare's API if you use it, the secret stores you set up, and, only when you run `keystand update`, GitHub's release downloads for Keystand itself.",
       "scope": ["cli", "helper", "telemetry", "feed"],
       "verify": {
         "read": [
@@ -23,6 +23,7 @@
           "src/helper/check.ts checkKey",
           "src/helper/feedpull.ts",
           "src/core/telemetry.ts (send) and src/core/telemetry_schema.ts ENDPOINT",
+          "src/core/self_update.ts httpsFetch (keystand update: github.com/keystandhq/keystand/releases only, verified with the pinned release key before anything is written)",
           "src/helper/stores/base.ts (REST stores' fetchFn), render.ts, infisical.ts, netlify.ts, vault.ts",
           "src/helper/apimint/cloudflare.ts, src/helper/apimint.ts (a recipe's apiSteps: create a key through the site's API, URLs on the recipe's domains), src/helper/sitekeys.ts (whoami)"
         ],
@@ -53,7 +54,7 @@
         "grep": ["fetch\\(|XMLHttpRequest|WebSocket|sendBeacon in extension/"],
         "tests": [
           "tests/background.test.js: checkInExtension: a check.url off the recipe's domains (or http) never sends the key; on them it does",
-          "tests/consent.test.js: manifest: Keystand 1.0.0, no always-on content scripts, no feed host"
+          "tests/consent.test.js: manifest: Keystand 1.0.1, no always-on content scripts, no feed host"
         ],
         "audit": ["network"]
       },
@@ -229,6 +230,7 @@
         "read": [
           "src/helper/stores/runner.ts runCli, withSecretFile",
           "src/helper/stores/latchkey.ts EMBED (the fixed program node runs; the key arrives on its stdin)",
+          "src/helper/stores/runner.ts withSecretDir and src/helper/stores/authsome.ts (authsome reads a 0600 .env in a fresh 0700 folder under ~/.keystand/run, deleted in finally)",
           "src/permissions.ts STORE_CLIS (the compiled --allow-run list)",
           "src/helper/recovery.ts and src/cli/dryrun.ts (Keychain reads and readiness checks: same rules, no secret)"
         ],
@@ -422,18 +424,19 @@
       { "host": "api.weatherapi.com", "contacted": true, "by": ["cli"], "sends": "the key in the `key` header and q=auto:ip (or a city you named), once, for the first-run tour (keystand tour weather)", "files": ["src/core/tour.ts"], "why": "WEATHER_URL: the tour's current-weather demo (the CLI's own call; the host is in the baked allow-net)", "claim": "key-destinations" },
       { "host": "app.infisical.com", "contacted": true, "by": ["cli", "helper"], "sends": "your Infisical token and the secret value (Infisical store)", "files": ["src/helper/stores/infisical.ts"], "why": "INFISICAL_DEFAULT, Infisical Cloud US (EU, eu.infisical.com, is chosen in the config; both are in STORE_REST_HOSTS)", "claim": "key-destinations" },
       { "host": "api.netlify.com", "contacted": true, "by": ["cli", "helper"], "sends": "your Netlify token, and the secret value when a deploy context is chosen (Netlify store)", "files": ["src/helper/stores/netlify.ts"], "why": "Netlify REST API (API): the env var with a context, in the HTTPS body", "claim": "key-destinations" },
+      { "host": "github.com", "contacted": true, "by": ["cli"], "sends": "plain GETs for one release's SHA256SUMS, its two signatures and one archive (no key, no id); only when the person runs keystand update", "files": ["src/core/self_update.ts", "src/cli/port.ts", "src/generated/notices.ts", "src/helper/stores/env_file.ts", "src/helper/stores/latchkey.ts", "extension/background.js", "extension/scrub.js"], "why": "RELEASE_BASE: Keystand's own GitHub releases; GitHub redirects the download to release-assets.githubusercontent.com. Elsewhere only links (issue forms the user opens, docs, notices) and HOOK_EXCLUDE github.com/login", "claim": "net-cli-helper" },
       { "host": "recipes.keystand.dev", "contacted": true, "by": ["helper"], "sends": "a plain GET for recipes.json and .sig (no key, no id)", "files": ["src/core/feed.ts"], "why": "FEED_URL, the signed recipe feed", "claim": "feed-signed" },
-      { "host": "github.com", "contacted": false, "files": ["src/cli/port.ts", "src/generated/notices.ts", "src/helper/stores/detect.ts", "src/helper/stores/env_file.ts", "src/helper/stores/latchkey.ts", "extension/background.js", "extension/scrub.js"], "why": "links (issue forms the user opens, docs, notices) and HOOK_EXCLUDE github.com/login" },
-      { "host": "keystand.dev", "contacted": false, "files": ["src/cli/setup.ts", "extension/popup.js", "extension/welcome.html", "extension/welcome.js", "src/core/update.ts", "extension/update.js"], "why": "docs links and the install command shown to the user (update.ts/update.js: the fixed curl-installer and PowerShell-installer update lines, text only; welcome.js picks which one-liner the setup page shows)" },
+      { "host": "keystand.dev", "contacted": false, "files": ["src/cli/setup.ts", "src/cli/update.ts", "extension/popup.js", "extension/welcome.html", "extension/welcome.js", "src/core/update.ts", "extension/update.js"], "why": "docs links and the install command shown to the user (update.ts/update.js: the fixed curl-installer and PowerShell-installer update lines, text only; welcome.js picks which one-liner the setup page shows)" },
       { "host": "host", "contacted": false, "files": ["src/core/config.ts", "src/core/recipe/lint_v1.ts"], "why": "placeholder text in messages (https://host/...)" },
       { "host": "www.w3.org", "contacted": false, "files": ["extension/popup.html", "extension/welcome.html"], "why": "SVG xmlns" },
+      { "host": "schemas.microsoft.com", "contacted": false, "files": ["src/cli/autostart.ts"], "why": "the Windows Scheduled Task XML namespace (xmlns), text only" },
       { "host": "v8.dev", "contacted": false, "files": ["src/generated/notices.ts"], "why": "third-party license notice text" },
       { "host": "simpleicons.org", "contacted": false, "files": ["src/generated/notices.ts"], "why": "third-party license notice text (Simple Icons, the website's vendored company icons)" },
       { "host": "creativecommons.org", "contacted": false, "files": ["src/generated/notices.ts"], "why": "third-party license notice text (the CC0 licence link for Simple Icons)" },
       { "host": "developer.chrome.com", "contacted": false, "files": ["extension/privacy.html"], "why": "link in the privacy page" },
       { "host": "api-docs.render.com", "contacted": false, "files": ["src/helper/stores/render.ts"], "why": "store docs link" },
-      { "host": "authsome.ai", "contacted": false, "files": ["src/helper/stores/detect.ts"], "why": "detected-tool docs link" },
-      { "host": "onecli.sh", "contacted": false, "files": ["src/helper/stores/detect.ts"], "why": "detected-tool docs link" },
+      { "host": "authsome.ai", "contacted": false, "files": ["src/helper/stores/authsome.ts"], "why": "store docs link" },
+      { "host": "onecli.sh", "contacted": false, "files": ["src/helper/stores/onecli.ts"], "why": "store docs link" },
       { "host": "bitwarden.com", "contacted": false, "files": ["src/helper/stores/bw.ts"], "why": "store docs link" },
       { "host": "cli.github.com", "contacted": false, "files": ["src/helper/stores/gh_secret.ts"], "why": "store docs link" },
       { "host": "cli.netlify.com", "contacted": false, "files": ["src/helper/stores/netlify.ts"], "why": "store docs link" },
@@ -461,6 +464,7 @@
       { "file": "src/core/tour.ts", "match": "r = await fetchFn(DEEPGRAM_URL, {", "why": "the first-run tour: one text-to-speech call with the key in a header (the fetch is injected so tests use a fake)", "to": "api.deepgram.com", "claim": "key-destinations" },
       { "file": "src/core/tour.ts", "match": "r = await fetchFn(url, {", "why": "the first-run tour: one current-weather call with the key in the `key` header (the place, never the key, is in the URL)", "to": "api.weatherapi.com", "claim": "key-destinations" },
       { "file": "extension/background.js", "match": "fetch(`${NEXT}/ext/tour/audio`", "why": "the setup page's Play button: the tour's mp3 from the paired helper (pairing token, extension origin); no key is involved", "to": "127.0.0.1:8798", "claim": "net-extension" },
+      { "file": "src/core/self_update.ts", "match": "r = await fetch(url, { redirect: \"follow\"", "why": "keystand update: a release file under RELEASE_BASE (checked first); the final host must be one of RELEASE_HOSTS", "to": "github.com", "claim": "net-cli-helper" },
       { "file": "src/core/telemetry.ts", "match": "fetch(S.ENDPOINT", "why": "the daily anonymous batch (checked against the net permission first)", "to": "telemetry.keystand.dev", "claim": "telemetry-anonymous" },
       { "file": "src/helper/apimint/cloudflare.ts", "match": "await fetchFn(url, {", "why": "Cloudflare API calls with the user's token", "to": "api.cloudflare.com", "claim": "net-cli-helper" },
       { "file": "src/helper/apimint/cloudflare.ts", "match": "fetch(...a)", "why": "default fetchFn", "to": "api.cloudflare.com", "claim": "net-cli-helper" },
@@ -535,6 +539,8 @@
       { "file": "src/helper/stores/runner.ts", "match": "(s as Secret).revealStr()", "why": "argv/env refusal comparison" },
       { "file": "src/helper/stores/runner.ts", "match": "o.stdin.reveal()", "why": "child's stdin" },
       { "file": "src/helper/stores/runner.ts", "match": "tempFile0600(join(home, \"run\"), secret.reveal())", "why": "0600 temp file deleted in finally" },
+      { "file": "src/helper/stores/runner.ts", "match": "tempDirWithFile0600(join(home, \"run\"), name, secret.reveal())", "why": "authsome: one 0600 .env in a fresh 0700 folder under ~/.keystand/run, the folder deleted in finally" },
+      { "file": "src/helper/stores/onecli.ts", "match": "new Secret(secret.revealStr().trim())", "why": "OneCLI: the trimmed key as a Secret, handed to the CLI on stdin only" },
       { "file": "src/helper/stores/supabase.ts", "match": "const v = secret.revealStr();", "why": "dotenv line for stdin" },
       { "file": "src/helper/stores/supabase.ts", "match": "sha256Hex(secret.reveal())", "why": "hash only" },
       { "file": "src/helper/stores/vault.ts", "match": "value: secret.revealStr()", "count": 2, "why": "Vault REST body (the second is the check-and-set retry; both go only into the HTTPS request body to the configured Vault, with the secret passed for redaction)" }
@@ -568,40 +574,40 @@
       { "file": "src/helper/stores/wincred.ts", "match": "const bin = atob(b64);", "why": "base64 of the value the Credential Manager script printed (data); and the UTF-16 command the script is sent as is encoded with btoa, never decoded" }
     ],
     "longLines": ["src/generated/build_info.ts", "src/generated/notices.ts", "src/generated/sites.ts", "src/generated/skill.ts"],
-    "netFixed": ["127.0.0.1:8798", "recipes.keystand.dev", "api.cloudflare.com", "app.infisical.com", "eu.infisical.com", "api.render.com", "api.netlify.com", "127.0.0.1:8200", "telemetry.keystand.dev"],
+    "netFixed": ["127.0.0.1:8798", "recipes.keystand.dev", "api.cloudflare.com", "app.infisical.com", "eu.infisical.com", "api.render.com", "api.netlify.com", "127.0.0.1:8200", "telemetry.keystand.dev", "github.com", "release-assets.githubusercontent.com"],
     "profiles": {
       "phase1": [
-        "--allow-env=HOME,NO_COLOR,KEYSTAND_*,KEYRACK_*,KEYGAL_*",
+        "--allow-env=HOME,NO_COLOR,TERM,KEYSTAND_*,KEYRACK_*,KEYGAL_*",
         "--allow-read",
         "--allow-write=.",
         "--no-prompt"
       ],
       "phase2-cli": [
-        "--allow-env=HOME,USER,LOGNAME,LANG,LC_ALL,TMPDIR,PATH,NO_COLOR,DO_NOT_TRACK,KEYSTAND_*,KEYRACK_*,KEYGAL_*",
+        "--allow-env=HOME,USER,LOGNAME,LANG,LC_ALL,TMPDIR,PATH,NO_COLOR,TERM,DO_NOT_TRACK,KEYSTAND_*,KEYRACK_*,KEYGAL_*",
         "--allow-read",
         "--allow-run=security,secret-tool,git",
         "--allow-write=.",
         "--no-prompt"
       ],
       "phase2-helper": [
-        "--allow-env=HOME,USER,LOGNAME,LANG,LC_ALL,TMPDIR,PATH,NO_COLOR,DO_NOT_TRACK,KEYSTAND_*,KEYRACK_*,KEYGAL_*",
+        "--allow-env=HOME,USER,LOGNAME,LANG,LC_ALL,TMPDIR,PATH,NO_COLOR,TERM,DO_NOT_TRACK,KEYSTAND_*,KEYRACK_*,KEYGAL_*",
         "--allow-read",
         "--allow-run=security,secret-tool",
         "--allow-write=.keystand,.keyrack,.keygal",
         "--no-prompt"
       ],
       "phase4-cli": [
-        "--allow-env=HOME,USER,LOGNAME,LANG,LC_ALL,TMPDIR,PATH,NO_COLOR,DO_NOT_TRACK,KEYSTAND_*,KEYRACK_*,KEYGAL_*,AWS_ACCESS_KEY_ID,AWS_CONFIG_FILE,AWS_DEFAULT_REGION,AWS_PROFILE,AWS_REGION,AWS_SECRET_ACCESS_KEY,AWS_SESSION_TOKEN,AWS_SHARED_CREDENTIALS_FILE,AZURE_CONFIG_DIR,BAO_ADDR,BAO_TOKEN,BITWARDENCLI_APPDATA_DIR,BW_SESSION,CLOUDFLARE_ACCOUNT_ID,CLOUDFLARE_API_TOKEN,CLOUDSDK_ACTIVE_CONFIG_NAME,CLOUDSDK_CONFIG,CLOUDSDK_CORE_PROJECT,DBUS_SESSION_BUS_ADDRESS,DISPLAY,DOPPLER_CONFIG_DIR,DOPPLER_TOKEN,FIREBASE_TOKEN,FLY_ACCESS_TOKEN,FLY_API_TOKEN,GH_CONFIG_DIR,GH_HOST,GH_TOKEN,GNUPGHOME,GOOGLE_APPLICATION_CREDENTIALS,GPG_AGENT_INFO,INFISICAL_TOKEN,INFISICAL_UNIVERSAL_AUTH_ACCESS_TOKEN,LATCHKEY_DIRECTORY,LATCHKEY_ENCRYPTION_KEY,NETLIFY_AUTH_TOKEN,NETLIFY_SITE_ID,NODE_EXTRA_CA_CERTS,OP_ACCOUNT,OP_BIOMETRIC_UNLOCK_ENABLED,OP_CONFIG_DIR,OP_SERVICE_ACCOUNT_TOKEN,PASSWORD_STORE_DIR,PASSWORD_STORE_GPG_OPTS,RAILWAY_API_TOKEN,RAILWAY_TOKEN,RENDER_API_KEY,SUPABASE_ACCESS_TOKEN,VAULT_ADDR,VAULT_NAMESPACE,VAULT_TOKEN,VERCEL_ORG_ID,VERCEL_PROJECT_ID,VERCEL_TOKEN,XDG_CONFIG_HOME,XDG_RUNTIME_DIR,WAYLAND_DISPLAY",
+        "--allow-env=HOME,USER,LOGNAME,LANG,LC_ALL,TMPDIR,PATH,NO_COLOR,TERM,DO_NOT_TRACK,KEYSTAND_*,KEYRACK_*,KEYGAL_*,AUTHSOME_BASE_URL,AUTHSOME_HOME,AWS_ACCESS_KEY_ID,AWS_CONFIG_FILE,AWS_DEFAULT_REGION,AWS_PROFILE,AWS_REGION,AWS_SECRET_ACCESS_KEY,AWS_SESSION_TOKEN,AWS_SHARED_CREDENTIALS_FILE,AZURE_CONFIG_DIR,BAO_ADDR,BAO_TOKEN,BITWARDENCLI_APPDATA_DIR,BW_SESSION,CLOUDFLARE_ACCOUNT_ID,CLOUDFLARE_API_TOKEN,CLOUDSDK_ACTIVE_CONFIG_NAME,CLOUDSDK_CONFIG,CLOUDSDK_CORE_PROJECT,DBUS_SESSION_BUS_ADDRESS,DISPLAY,DOPPLER_CONFIG_DIR,DOPPLER_TOKEN,FIREBASE_TOKEN,FLY_ACCESS_TOKEN,FLY_API_TOKEN,GH_CONFIG_DIR,GH_HOST,GH_TOKEN,GNUPGHOME,GOOGLE_APPLICATION_CREDENTIALS,GPG_AGENT_INFO,INFISICAL_TOKEN,INFISICAL_UNIVERSAL_AUTH_ACCESS_TOKEN,LATCHKEY_DIRECTORY,LATCHKEY_ENCRYPTION_KEY,NETLIFY_AUTH_TOKEN,NETLIFY_SITE_ID,NODE_EXTRA_CA_CERTS,ONECLI_API_HOST,ONECLI_API_KEY,OP_ACCOUNT,OP_BIOMETRIC_UNLOCK_ENABLED,OP_CONFIG_DIR,OP_SERVICE_ACCOUNT_TOKEN,PASSWORD_STORE_DIR,PASSWORD_STORE_GPG_OPTS,RAILWAY_API_TOKEN,RAILWAY_TOKEN,RENDER_API_KEY,SUPABASE_ACCESS_TOKEN,VAULT_ADDR,VAULT_NAMESPACE,VAULT_TOKEN,VERCEL_ORG_ID,VERCEL_PROJECT_ID,VERCEL_TOKEN,XDG_CONFIG_HOME,XDG_RUNTIME_DIR,WAYLAND_DISPLAY",
         "--allow-read",
-        "--allow-run=security,secret-tool,op,bw,pass,gh,vercel,fly,flyctl,wrangler,doppler,infisical,vault,bao,aws,gcloud,az,supabase,firebase,railway,netlify,node,git,pbpaste,pbcopy,wl-paste,wl-copy,xclip,xsel,launchctl,systemctl",
+        "--allow-run=security,secret-tool,op,bw,pass,gh,vercel,fly,flyctl,wrangler,doppler,infisical,vault,bao,aws,gcloud,az,supabase,firebase,railway,netlify,node,onecli,authsome,git,pbpaste,pbcopy,wl-paste,wl-copy,xclip,xsel,launchctl,systemctl",
         "--allow-sys=hostname",
         "--allow-write",
         "--no-prompt"
       ],
       "phase4-helper": [
-        "--allow-env=HOME,USER,LOGNAME,LANG,LC_ALL,TMPDIR,PATH,NO_COLOR,DO_NOT_TRACK,KEYSTAND_*,KEYRACK_*,KEYGAL_*,AWS_ACCESS_KEY_ID,AWS_CONFIG_FILE,AWS_DEFAULT_REGION,AWS_PROFILE,AWS_REGION,AWS_SECRET_ACCESS_KEY,AWS_SESSION_TOKEN,AWS_SHARED_CREDENTIALS_FILE,AZURE_CONFIG_DIR,BAO_ADDR,BAO_TOKEN,BITWARDENCLI_APPDATA_DIR,BW_SESSION,CLOUDFLARE_ACCOUNT_ID,CLOUDFLARE_API_TOKEN,CLOUDSDK_ACTIVE_CONFIG_NAME,CLOUDSDK_CONFIG,CLOUDSDK_CORE_PROJECT,DBUS_SESSION_BUS_ADDRESS,DISPLAY,DOPPLER_CONFIG_DIR,DOPPLER_TOKEN,FIREBASE_TOKEN,FLY_ACCESS_TOKEN,FLY_API_TOKEN,GH_CONFIG_DIR,GH_HOST,GH_TOKEN,GNUPGHOME,GOOGLE_APPLICATION_CREDENTIALS,GPG_AGENT_INFO,INFISICAL_TOKEN,INFISICAL_UNIVERSAL_AUTH_ACCESS_TOKEN,LATCHKEY_DIRECTORY,LATCHKEY_ENCRYPTION_KEY,NETLIFY_AUTH_TOKEN,NETLIFY_SITE_ID,NODE_EXTRA_CA_CERTS,OP_ACCOUNT,OP_BIOMETRIC_UNLOCK_ENABLED,OP_CONFIG_DIR,OP_SERVICE_ACCOUNT_TOKEN,PASSWORD_STORE_DIR,PASSWORD_STORE_GPG_OPTS,RAILWAY_API_TOKEN,RAILWAY_TOKEN,RENDER_API_KEY,SUPABASE_ACCESS_TOKEN,VAULT_ADDR,VAULT_NAMESPACE,VAULT_TOKEN,VERCEL_ORG_ID,VERCEL_PROJECT_ID,VERCEL_TOKEN,XDG_CONFIG_HOME,XDG_RUNTIME_DIR",
+        "--allow-env=HOME,USER,LOGNAME,LANG,LC_ALL,TMPDIR,PATH,NO_COLOR,TERM,DO_NOT_TRACK,KEYSTAND_*,KEYRACK_*,KEYGAL_*,AUTHSOME_BASE_URL,AUTHSOME_HOME,AWS_ACCESS_KEY_ID,AWS_CONFIG_FILE,AWS_DEFAULT_REGION,AWS_PROFILE,AWS_REGION,AWS_SECRET_ACCESS_KEY,AWS_SESSION_TOKEN,AWS_SHARED_CREDENTIALS_FILE,AZURE_CONFIG_DIR,BAO_ADDR,BAO_TOKEN,BITWARDENCLI_APPDATA_DIR,BW_SESSION,CLOUDFLARE_ACCOUNT_ID,CLOUDFLARE_API_TOKEN,CLOUDSDK_ACTIVE_CONFIG_NAME,CLOUDSDK_CONFIG,CLOUDSDK_CORE_PROJECT,DBUS_SESSION_BUS_ADDRESS,DISPLAY,DOPPLER_CONFIG_DIR,DOPPLER_TOKEN,FIREBASE_TOKEN,FLY_ACCESS_TOKEN,FLY_API_TOKEN,GH_CONFIG_DIR,GH_HOST,GH_TOKEN,GNUPGHOME,GOOGLE_APPLICATION_CREDENTIALS,GPG_AGENT_INFO,INFISICAL_TOKEN,INFISICAL_UNIVERSAL_AUTH_ACCESS_TOKEN,LATCHKEY_DIRECTORY,LATCHKEY_ENCRYPTION_KEY,NETLIFY_AUTH_TOKEN,NETLIFY_SITE_ID,NODE_EXTRA_CA_CERTS,ONECLI_API_HOST,ONECLI_API_KEY,OP_ACCOUNT,OP_BIOMETRIC_UNLOCK_ENABLED,OP_CONFIG_DIR,OP_SERVICE_ACCOUNT_TOKEN,PASSWORD_STORE_DIR,PASSWORD_STORE_GPG_OPTS,RAILWAY_API_TOKEN,RAILWAY_TOKEN,RENDER_API_KEY,SUPABASE_ACCESS_TOKEN,VAULT_ADDR,VAULT_NAMESPACE,VAULT_TOKEN,VERCEL_ORG_ID,VERCEL_PROJECT_ID,VERCEL_TOKEN,XDG_CONFIG_HOME,XDG_RUNTIME_DIR",
         "--allow-read",
-        "--allow-run=security,secret-tool,op,bw,pass,gh,vercel,fly,flyctl,wrangler,doppler,infisical,vault,bao,aws,gcloud,az,supabase,firebase,railway,netlify,node,git",
+        "--allow-run=security,secret-tool,op,bw,pass,gh,vercel,fly,flyctl,wrangler,doppler,infisical,vault,bao,aws,gcloud,az,supabase,firebase,railway,netlify,node,onecli,authsome,git",
         "--allow-sys=hostname",
         "--allow-write",
         "--no-prompt"

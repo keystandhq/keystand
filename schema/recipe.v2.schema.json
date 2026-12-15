@@ -250,7 +250,7 @@
             "rowText": {
               "type": "string",
               "maxLength": 120,
-              "pattern": "\\{label\\}.*\\{last[3-8]\\}|\\{last[3-8]\\}.*\\{label\\}",
+              "pattern": "\\{label\\}",
               "description": "How a row shows our key when there is no masked display, e.g. {label}({last3}) (engine 4)"
             },
             "menuItem": {
@@ -372,6 +372,13 @@
       "items": {
         "$ref": "#/$defs/step"
       }
+    },
+    "labelFormat": {
+      "type": "string",
+      "enum": [
+        "snake"
+      ],
+      "description": "The site's name field takes only lowercase letters, digits and underscore: the helper turns the key's label into that before the run, so the label and the name on the site are the same (helper-side, not engine-gated)"
     },
     "oneKey": {
       "type": "boolean",
@@ -500,6 +507,10 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 200
+        },
+        "optional": {
+          "const": true,
+          "description": "engine 13: a click or change before the mint that is skipped when its control isn't on the page"
         }
       }
     },
@@ -1148,6 +1159,10 @@
                   "type": "string",
                   "maxLength": 64,
                   "description": "{label}, {date}, {date+N} or a short literal"
+                },
+                "optional": {
+                  "const": true,
+                  "description": "engine 13: a setup fill before the mint, skipped when its field isn't on the page"
                 },
                 "note": {
                   "type": "string"

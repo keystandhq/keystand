@@ -9,6 +9,8 @@
 const UPDATE_COMMANDS_KNOWN = [
   "brew upgrade keystand",
   "npm install -g keystand",
+  "keystand update",
+  "keystand update --install",
   "curl -fsSL https://keystand.dev/install.sh | sh",
   "irm https://keystand.dev/install.ps1 | iex",
   "git pull && deno task compile",
@@ -37,7 +39,7 @@ function cleanVersions(v) {
     extension: updSide(v.extension),
     incompatible: ["extension-old", "helper-old", "both"].includes(v.incompatible) ? v.incompatible : null,
     command: UPDATE_COMMANDS_KNOWN.includes(v.command) ? v.command : null,
-    restart: "After upgrading, restart the helper: stop the running keystand serve, then start it again.",
+    restart: "After upgrading, restart the helper: run keystand stop, then keystand start.",
   };
 }
 

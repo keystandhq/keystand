@@ -26,9 +26,35 @@ import * as permsMod from "../core/perms.ts";
 import * as facts from "../core/facts.ts";
 import { InvalidIdent, valid, validate } from "../core/idents.ts";
 import { type Human, human, result } from "../core/result.ts";
-import { KeyCtx, now, type Pointer, Query, Secret, Store, StoreError } from "./stores/base.ts";
+import {
+  KeyCtx,
+  now,
+  type Owner,
+  type Pointer,
+  Query,
+  reasonOfKind,
+  type RecipeFn,
+  Secret,
+  type StatusReason,
+  statusReason,
+  Store,
+  StoreError,
+} from "./stores/base.ts";
 import { STORES } from "./stores/registry.ts";
 import { tryFingerprint } from "./fingerprint.ts";
+import { readWith, splitBackup } from "./readwith.ts";
+
+/** The recovery store in the user's words: macOS Keychain, the Windows Credential Manager, the Linux Secret Service. */
+const recoveryWord = (name?: string | null) =>
+  name === "wincred" ? "Windows Credential Manager" : name === "secret-tool" ? "Secret Service" : "Keychain";
+
+/** What to do about a store that timed out: it is there, it just didn't answer in time. Never a sign-in or unlock
+ * hint (the store's own `fix` is for a store that is signed out or locked, which a timeout doesn't show). */
+export function timeoutFix(title: string, detail: string): string {
+  const s = /(\d+(?:\.\d+)?)\s*s\b/.exec(detail)?.[1];
+  return `${title} didn't answer${s ? ` within ${s} s` : " in time"}; nothing was made, so try again ` +
+    "(if it keeps happening: keystand doctor)";
+}
 
 export type Entry = Record<string, any>;
 export { human, result };
@@ -159,6 +185,25 @@ function errFix(x: unknown): string | null {
 }
 const msg = (x: unknown) => String((x as Error)?.message ?? x).slice(0, 200);
 
+/** Reading the project's files (.keystand.json) can wait for a person: macOS asks whether a program started at login
+ * (the background helper) may read files in Desktop, Documents or Downloads, and blocks the read until they answer.
+ * Without a bound, a get sat silent for the whole 7-minute wait. */
+export const FOLDER_WAIT_MS = { v: 15_000 };
+class FolderBlocked extends Error {}
+async function folderGuard<T>(p: Promise<T>): Promise<T> {
+  let t: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      p,
+      new Promise<never>((_, rej) => {
+        t = setTimeout(() => rej(new FolderBlocked("reading the project's files is waiting")), FOLDER_WAIT_MS.v);
+      }),
+    ]);
+  } finally {
+    clearTimeout(t);
+  }
+}
+
 /** The new lifecycle fields for an entry Keystand itself created or imported (key-lifecycle-ux §1). */
 export function lifecycleFields(origin: "created" | "imported" | "manual"): Entry {
   return origin === "created"
@@ -175,6 +220,8 @@ export interface FlowInit {
   runner?: any;
   registry?: Record<string, typeof Store>;
   fetchFn?: typeof fetch;
+  /** the resolved recipe for a site, for stores that address the site's API host (OneCLI) */
+  recipeFor?: RecipeFn | null;
 }
 
 export class Flow {
@@ -194,6 +241,8 @@ export class Flow {
   wantProfile: string | null = null;
   /** The project the caller runs in (its .env pointers are readable only from there). */
   here: Project | null = null;
+  /** The resolved recipe for a site (src/core/resolve.ts), handed to stores that need the site's API host. */
+  recipeFor: RecipeFn | null = null;
 
   constructor(home: string, o: FlowInit) {
     this.home = home;
@@ -205,6 +254,7 @@ export class Flow {
     this.runner = o.runner;
     this.registry = o.registry ?? STORES;
     this.fetchFn = o.fetchFn;
+    this.recipeFor = o.recipeFor ?? null;
     this.machine = typeof (this.cfg as any).machineLabel === "function"
       ? this.cfg.machineLabel()
       : facts.machineLabel();
@@ -225,7 +275,7 @@ export class Flow {
     }
     for (const [k, v] of Object.entries(opts ?? {})) if (!k.startsWith("_allow")) o[k] = v;
     if (cls.runsInProject && !o._root && this.here?.root) o._root = this.here.root;
-    return new cls(o, { env, runner: this.runner, home: this.home, fetchFn: this.fetchFn });
+    return new cls(o, { env, runner: this.runner, home: this.home, fetchFn: this.fetchFn, recipeFor: this.recipeFor });
   }
 
   ctx(
@@ -447,6 +497,26 @@ export class Flow {
     return e ? (await this.readAny(e))[0] : null;
   }
 
+  /** Every ledger copy in `store` (Owner): what a write to a name-addressed place may replace. */
+  async ownersIn(store: string): Promise<Owner[]> {
+    const out: Owner[] = [];
+    for (const e of await this.ledger.load()) {
+      if (!e || !valid("key_id", e.id ?? "") || typeof e.sha256 !== "string") continue;
+      for (const p of e.pointers ?? []) {
+        if (p?.store === store && typeof p.loc === "string") {
+          out.push({
+            key_id: e.id,
+            sha256: e.sha256,
+            loc: p.loc,
+            scope: p.scope ?? {},
+            read: () => this.readKey(e.id),
+          });
+        }
+      }
+    }
+    return out;
+  }
+
   // ---------- delivery ----------
   async deliver(
     e: Entry,
@@ -484,13 +554,16 @@ export class Flow {
             for (const q of x_.pointers ?? []) if (q.store === held.store && q.loc === held.loc) delete q.temp;
           });
         }
-        delivered.push({ store: name, to: this.describe(held), already: true });
+        // write: "already" (this store held the key: nothing rewritten) | "written"; `already` kept for older readers
+        delivered.push({ store: name, to: this.describe(held), write: "already", already: true });
         continue;
       }
       let p: Pointer;
       try {
         const withFacts = planned && cls.carriesFacts() && cls.factsOnCreate ? planned : null;
-        p = await this.openStore(name, opts).store(this.ctx(e, proj, varName, withFacts), secret);
+        const kctx = this.ctx(e, proj, varName, withFacts);
+        kctx.owners = await this.ownersIn(name);
+        p = await this.openStore(name, opts).store(kctx, secret);
         if (withFacts) fresh.add(ptrKey(name, p.loc));
       } catch (x) {
         if (!(x instanceof StoreError) && !(x instanceof InvalidIdent)) throw x;
@@ -525,7 +598,7 @@ export class Flow {
         x_.pointers = [...(x_.pointers ?? []).filter((q: Pointer) => !(q.store === p.store && q.loc === p.loc)), p];
         x_.pending = (x_.pending ?? []).filter((q: any) => !(q?.op === "store" && q?.store === name));
       });
-      delivered.push({ store: name, to: this.describe(p) });
+      delivered.push({ store: name, to: this.describe(p), write: "written" });
     }
     const isNew = delivered.some((d) => !d.already);
     if (planned !== null && (factsMode === "always" || isNew)) {
@@ -540,6 +613,12 @@ export class Flow {
     return [e, delivered, pending, notes];
   }
 
+  /** A store's name in the user's words (the recovery store by platform). */
+  title(name: string): string {
+    if (["keychain", "wincred", "secret-tool"].includes(name)) return recoveryWord(name);
+    return (this.registry[name] as { title?: string } | undefined)?.title ?? name;
+  }
+
   describe(p: Pointer): string {
     try {
       return new this.registry[p.store]({}).describe(p);
@@ -548,7 +627,7 @@ export class Flow {
     }
   }
 
-  outcome(
+  async outcome(
     action: string,
     site: string,
     e: Entry,
@@ -556,13 +635,27 @@ export class Flow {
     delivered: any[],
     pending: PendingOut[],
     notes: string[] = [],
+    proj: Project | null = null,
   ) {
+    let r: Record<string, any>;
     if (pending.length) {
       const first = pending[0];
       const h = first.fix ? human(`${first.store}: ${first.fix || first.message}`, "keystand sync") : null;
-      return result("partial", { action, site, entry: e, variable: varName, delivered, pending, human: h, notes });
-    }
-    return result("ok", { action, site, entry: e, variable: varName, delivered, notes });
+      r = result("partial", { action, site, entry: e, variable: varName, delivered, pending, human: h, notes });
+    } else r = result("ok", { action, site, entry: e, variable: varName, delivered, notes });
+    // how the app reads what was delivered (src/helper/readwith.ts); exit codes don't change
+    const rows = await readWith(
+      delivered,
+      e.pointers ?? [],
+      varName,
+      proj?.root ?? null,
+      proj?.envFile ?? null,
+      this.registry,
+    );
+    const { read_with, backup } = splitBackup(rows); // the recovery store's copy isn't a place the app reads
+    r.read_with = read_with;
+    if (backup.length) r.backup = backup;
+    return r;
   }
 
   // ---------- get ----------
@@ -580,12 +673,14 @@ export class Flow {
     const out: Target[] = [];
     for (const [name, opts] of targets) {
       let linked: Record<string, string> | null = null;
-      if (this.registry[name]) linked = await this.openStore(name, opts).folderScope(root);
+      const pinned = new Set<string>(pinnedBy[name] ?? []);
+      const st = this.registry[name] ? this.openStore(name, opts) : null;
+      if (st) linked = await st.folderScope(root);
       if (!linked) {
-        out.push([name, opts]);
+        const note = st?.unlinkedNote(pinned); // no link: say which (global) options were used
+        out.push([name, note ? { ...opts, _note: note } : opts]);
         continue;
       }
-      const pinned = new Set<string>(pinnedBy[name] ?? []);
       const next: Record<string, any> = { ...opts };
       const moved: string[] = [];
       for (const [k, v] of Object.entries(linked)) {
@@ -657,11 +752,23 @@ export class Flow {
         error: `invalid label ${pyQ(o.pickLabel)}: letters, digits, . _ - (max 128 chars)`,
       });
     }
-    const proj = await Project.at(this.cfg, { start: o.start ?? null, envFile: o.envFile ?? null });
-    let pl: config.Plan;
+    let proj: Project, pl: config.Plan;
     try {
-      pl = await this.plan(site, o.to ?? null, proj);
+      proj = await folderGuard(Project.at(this.cfg, { start: o.start ?? null, envFile: o.envFile ?? null }));
+      pl = await folderGuard(this.plan(site, o.to ?? null, proj));
     } catch (x) {
+      if (x instanceof FolderBlocked) {
+        return result("needs_human", {
+          site,
+          variable: varName,
+          human: human(
+            "macOS is probably asking whether Keystand may read files in this folder (Desktop, Documents or " +
+              "Downloads), and is waiting for you: click Allow in the dialog, or run the command from a folder " +
+              "outside those. (System Settings > Privacy & Security > Files & Folders lists the choice.)",
+            `keystand get ${site}`,
+          ),
+        });
+      }
       if (x instanceof config.ConfigError || x instanceof InvalidIdent) {
         return result("error", { site, error: msg(x), variable: varName });
       }
@@ -672,8 +779,8 @@ export class Flow {
     }
     if (proj.root && !this.here) this.here = proj;
     if (pl.strict) {
-      const h = await this.preflight(pl);
-      if (h) return result("needs_human", { site, variable: varName, human: h });
+      const b = await this.preflightBlock(pl, { then: `keystand get ${site}` });
+      if (b) return { ...result("needs_human", { site, variable: varName, human: b.human }), ...b.fields };
     }
     if (o.pickId != null) return await this.getById(site, o.pickId, pl, proj, varName, o.recipe, o.check ?? null, want);
     let why: string[] = [];
@@ -771,8 +878,8 @@ export class Flow {
         ),
       });
     }
-    const h = await this.preflight(pl);
-    if (h) return result("needs_human", { site, variable: varName, human: h, notes: why });
+    const b = await this.preflightBlock(pl, { then: `keystand get ${site}`, site, varName, proj });
+    if (b) return { ...result("needs_human", { site, variable: varName, human: b.human, notes: why }), ...b.fields };
     if (!o.mint) {
       return result("needs_human", {
         site,
@@ -906,49 +1013,145 @@ export class Flow {
   }
 
   async preflight(pl: config.Plan): Promise<Human | null> {
+    return (await this.preflightBlock(pl, {}))?.human ?? null;
+  }
+
+  /** Before a mint (nothing made yet): every target store ready, the Keychain net when nothing chosen can read a key
+   * back, and, given `varName`, no name-addressed target (Doppler, Infisical, .env) already holding someone else's
+   * value at that name. Returns the human step plus the result fields an agent reads (docs/cli.md "needs_human"):
+   * `action` store_not_ready | name_taken, `store`, `reason` (a fixed code), `nothing_created`, `safe_to_rerun`;
+   * `then` is on the human step. */
+  async preflightBlock(
+    pl: config.Plan,
+    o: { then?: string; site?: string; varName?: string; proj?: Project | null },
+  ): Promise<{ human: Human; fields: Record<string, any> } | null> {
+    // nothing has been minted at any preflight: a rerun after the fix can't make a second key
+    const block = (store: string, reason: StatusReason | "name_taken", text: string, action = "store_not_ready") => ({
+      human: human(text, o.then),
+      fields: { action, store, reason, nothing_created: true, safe_to_rerun: true } as Record<string, any>,
+    });
     let bad = await this.notReady(pl.targets);
     if (bad.length) {
       const rec = bad.filter((b) => b[0] === pl.recovery);
-      const lead = rec.length ? "Keychain unavailable, so Keystand won't mint. " : "";
-      return human(lead + bad.map(([n, d, f]) => `${n}: ${f || d}`).join("; "));
+      // a timeout isn't "unavailable": the store answered too slowly, and its fix line says so
+      const lead = rec.length && rec[0][3] !== "timeout"
+        ? `${recoveryWord(pl.recovery)} unavailable, so Keystand won't mint. `
+        : "";
+      const first = rec[0] ?? bad[0];
+      return block(first[0], first[3], lead + bad.map(([n, d, f]) => `${n}: ${f || d}`).join("; "));
     }
-    if (Flow.planNames(pl).some((n) => this.readable(n))) return null;
-    // nothing chosen can read the key back: the Keychain must be there to hold it if a delivery fails
-    if (!this.net(pl)) {
-      return human(
-        "No Keychain on this machine and none of the chosen stores can read a key back, so Keystand " +
-          "won't mint (a key the site shows only once could be lost). Choose a store that can (a vault " +
-          "or .env), or install and unlock one: macOS Keychain, or on Linux `apt install libsecret-tools` " +
-          'in a desktop session; or set "recovery" in ~/.keystand/config.json.',
-      );
+    if (!Flow.planNames(pl).some((n) => this.readable(n))) {
+      // nothing chosen can read the key back: the Keychain must be there to hold it if a delivery fails
+      if (!this.net(pl)) {
+        return block(
+          pl.recovery ?? "keychain",
+          "no_safety_net",
+          "No Keychain on this machine and none of the chosen stores can read a key back, so Keystand " +
+            "won't mint (a key the site shows only once could be lost). Choose a store that can (a vault " +
+            "or .env), or install and unlock one: macOS Keychain, or on Linux `apt install libsecret-tools` " +
+            'in a desktop session; or set "recovery" in ~/.keystand/config.json.',
+        );
+      }
+      bad = await this.notReady([[pl.recovery!, this.cfg.storeOpts(pl.recovery!)]]);
+      if (bad.length) {
+        return block(
+          bad[0][0],
+          bad[0][3],
+          `${
+            recoveryWord(pl.recovery)
+          } unavailable (none of the chosen stores can read a key back, so it is the safety ` +
+            "net), so Keystand won't mint. " + bad.map(([n, d, f]) => `${n}: ${f || d}`).join("; "),
+        );
+      }
     }
-    bad = await this.notReady([[pl.recovery!, this.cfg.storeOpts(pl.recovery!)]]);
-    if (bad.length) {
-      return human(
-        "Keychain unavailable (none of the chosen stores can read a key back, so it is the safety " +
-          "net), so Keystand won't mint. " + bad.map(([n, d, f]) => `${n}: ${f || d}`).join("; "),
-      );
+    if (o.site && o.varName) {
+      const why = await this.notReadyFor(pl.targets, o.site, o.varName);
+      if (why) return block(why[0], "not_configured", `${why[0]}: ${why[1]}`);
+    }
+    if (o.varName) {
+      const taken = await this.namesTaken(pl.targets, o.varName, o.proj ?? null, o.site ?? null);
+      if (taken) {
+        const [store, where] = taken;
+        const b = block(
+          store,
+          "name_taken",
+          `${where} already holds a value that isn't a Keystand key, so Keystand left it alone and made no key. ` +
+            `Choose one: a different name (--var OTHER_NAME), delete it in ${this.registry[store]?.title ?? store} ` +
+            `yourself if it's unused, or, if it is a key you want Keystand to track, record it with ` +
+            `keystand import ${o.site ?? "<site>"} --var ${o.varName}.`,
+          "name_taken",
+        );
+        b.fields.where = where;
+        return b;
+      }
     }
     return null;
   }
 
-  /** [[name, detail, fix]] for every target store whose status isn't ready. */
-  async notReady(targets: Target[]): Promise<Array<[string, string, string | null]>> {
+  /** [store, where] of the first name-addressed target where `varName` holds someone else's value, else null. A store
+   * that can't be asked doesn't block here: its own store() refuses a foreign value again just before writing. */
+  async namesTaken(
+    targets: Target[],
+    varName: string,
+    proj: Project | null,
+    site: string | null = null,
+  ): Promise<[string, string] | null> {
+    for (const [name, opts] of targets) {
+      let where: string | null;
+      try {
+        where = await this.openStore(name, opts).nameTaken(
+          varName,
+          await this.ownersIn(name),
+          proj?.envFile ?? null,
+          site,
+        );
+      } catch (x) {
+        if (x instanceof StoreError || x instanceof InvalidIdent) continue;
+        throw x;
+      }
+      if (where) return [name, where];
+    }
+    return null;
+  }
+
+  /** [store, why] of the first target that can't take this site's key under this env var (Store.readyFor: OneCLI
+   * needs the site's API host, authsome a provider reading the var), else null. Before a mint, so nothing is made. */
+  async notReadyFor(targets: Target[], site: string, varName: string): Promise<[string, string] | null> {
+    for (const [name, opts] of targets) {
+      let why: string | null;
+      try {
+        why = await this.openStore(name, opts).readyFor(site, varName);
+      } catch (x) {
+        if (x instanceof StoreError || x instanceof InvalidIdent) why = msg(x);
+        else throw x;
+      }
+      if (why) return [name, why];
+    }
+    return null;
+  }
+
+  /** [[name, detail, fix, reason]] for every target store whose status isn't ready (reason: a STATUS_REASONS code). */
+  async notReady(targets: Target[]): Promise<Array<[string, string, string | null, StatusReason]>> {
     // every store's status probe is its own subprocess or request: ask them all at once, report in target order
+    type Row = [string, string, string | null, StatusReason];
     const rows = await Promise.all(
-      targets.map(async ([name, opts]): Promise<[string, string, string | null] | null> => {
+      targets.map(async ([name, opts]): Promise<Row | null> => {
         let st;
         try {
           st = await this.openStore(name, opts).status();
         } catch (x) {
-          if (x instanceof StoreError || x instanceof InvalidIdent) return [name, msg(x), errFix(x)];
+          if (x instanceof StoreError || x instanceof InvalidIdent) {
+            const reason = reasonOfKind(errKind(x));
+            return [name, msg(x), reason === "timeout" ? timeoutFix(this.title(name), msg(x)) : errFix(x), reason];
+          }
           throw x;
         }
-        return st.ready ? null : [name, st.detail, st.fix];
+        if (st.ready) return null;
+        const reason = statusReason(st);
+        return [name, st.detail, reason === "timeout" ? timeoutFix(this.title(name), st.detail) : st.fix, reason];
       }),
     );
-    const bad = rows.filter((r): r is [string, string, string | null] => r !== null);
-    return bad;
+    return rows.filter((r): r is Row => r !== null);
   }
 
   async reuse(
@@ -1006,19 +1209,30 @@ export class Flow {
           x.var = varName;
         });
       }
-      return this.outcome("reused", site, e2, varName, delivered, pending, notes);
+      return await this.outcome("reused", site, e2, varName, delivered, pending, notes, proj);
     }
     if (blocked.length) {
       const [p, x] = blocked[0];
-      return result("needs_human", {
-        site,
-        variable: varName,
-        human: human(
-          `A ${site} key exists but ${p.store} couldn't be read (${x.kind}): ` +
-            `${x.fix || "unlock it"}. Keystand won't mint a duplicate.`,
-          `keystand get ${site} (or --new to mint another key anyway)`,
-        ),
-      });
+      return {
+        ...result("needs_human", {
+          site,
+          variable: varName,
+          human: human(
+            `A ${site} key exists but ${p.store} couldn't be read (${x.kind}): ` +
+              `${
+                x.kind === "timeout" ? timeoutFix(this.title(p.store), x.message) : x.fix || "unlock it"
+              }. Keystand won't mint a duplicate.`,
+            `keystand get ${site} (or --new to mint another key anyway)`,
+          ),
+        }),
+        // a key already exists (made earlier, not now): rerunning `then` reuses it once the store opens
+        action: "store_not_ready",
+        store: p.store,
+        reason: reasonOfKind(x.kind),
+        nothing_created: true,
+        key_exists: true,
+        safe_to_rerun: true,
+      };
     }
     return null;
   }
@@ -1194,7 +1408,7 @@ export class Flow {
           entries.push(e);
         });
         const [e2, delivered, pending, notes] = await this.deliver(e, secret, pl.targets, proj, varName, [], "always");
-        return this.outcome("adopted", site, e2, varName, delivered, pending, notes);
+        return await this.outcome("adopted", site, e2, varName, delivered, pending, notes, proj);
       }
     }
     return null;
@@ -1304,7 +1518,12 @@ export class Flow {
           ),
       });
     }
-    return this.outcome("minted", site, e2, varName, delivered, pending, notes);
+    const res = await this.outcome("minted", site, e2, varName, delivered, pending, notes, proj);
+    if ((o.source ?? "extension") === "import") { // get / up / rotate only
+      delete res.read_with;
+      delete res.backup;
+    }
+    return res;
   }
 
   /** A key shown only once must never be lost: when a chosen delivery failed and no chosen store that can read the key
@@ -1494,7 +1713,9 @@ export class Flow {
   async deleteOne(e: Entry, p: Pointer, proj: Project): Promise<string> {
     if (!(p?.store in this.registry)) throw new StoreError("unknown store in pointer", { kind: "invalid" });
     if (await this.superseded(e, p)) return "superseded";
-    return await this.openStore(p.store, null, p.scope ?? null).delete(p, this.ctx(e, proj));
+    // a store that can tell its copy only by the value (authsome) gets it from the ledger's own readable copies
+    const value = this.registry[p.store].deleteNeedsValue ? (await this.readAny(e))[0] : null;
+    return await this.openStore(p.store, null, p.scope ?? null).delete(p, this.ctx(e, proj), value);
   }
 
   /** Delete every copy of a revoked key, recovery store last. Returns [deleted, pending]. */
@@ -1537,7 +1758,17 @@ export class Flow {
         });
         continue;
       }
-      deleted.push({ store: p.store, to: this.describe(p), result: how });
+      // left_alone: the name holds another value (or not our marker) now; nothing was deleted, the ledger forgets it
+      const note = how === "deleted" ? this.openStore(p.store, null, p.scope ?? null).deletedNote() : null;
+      deleted.push({
+        store: p.store,
+        to: this.describe(p),
+        result: how,
+        ...(how === "left_alone"
+          ? { why: "it holds another value now, so it isn't this key's copy; not deleted" }
+          : {}),
+        ...(note ? { note } : {}),
+      });
       await this.ledger.update(eid, (x_) => {
         x_.pointers = (x_.pointers ?? []).filter((q: Pointer) => !(q.store === p.store && q.loc === p.loc));
         x_.pending = (x_.pending ?? []).filter((q: any) => !(["delete", "facts"].includes(q?.op) && q?.loc === p.loc));

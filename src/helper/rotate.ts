@@ -14,7 +14,9 @@ import { type Flow, human, Project, projectRoot } from "./flow.ts";
 import { InvalidIdent, NotSupported, now, StoreError } from "./stores/base.ts";
 import { STORES } from "./stores/registry.ts";
 import { tryFingerprint } from "./fingerprint.ts";
+import { readWith } from "./readwith.ts";
 import * as sv from "./storeview.ts";
+import { moves, rewire } from "./oprefs.ts";
 
 export const SCHEMA = "keystand.rotate/1";
 export const DAY = 86400_000;
@@ -284,6 +286,8 @@ export class Rotator {
     repo?: string | null;
     scanHits?: any[];
     redeploy?: boolean;
+    /** the folder whose project's .env.tpl may point at the old 1Password item (default: repo) */
+    here?: string | null;
   } = {}) {
     const why = this.refuse(old);
     if (why) return this.result("error", { old, error: why });
@@ -326,10 +330,13 @@ export class Rotator {
     }
     const oneKey = this.recipes[old.site]?.oneKey === true;
     if (o.dryRun) {
+      const rw = await this.opRewire(old, null, o.here ?? o.repo ?? null, false, oneKey ? "onekey" : "finish");
       return this.result("ok", {
         old,
         plan: publicPlan,
         action: "dry-run",
+        ...(rw.rewired.length ? { rewired: rw.rewired } : {}),
+        after: rw.after,
         notes: [
           ...(oneKey
             ? [
@@ -400,6 +407,7 @@ export class Rotator {
     return await this.write(old.id, publicPlan, {
       redeploy: !!o.redeploy,
       cwd: o.repo ?? null,
+      here: o.here ?? null,
       notes: ok ? [] : ["the site has no check endpoint: the new key wasn't tested"],
     });
   }
@@ -413,7 +421,7 @@ export class Rotator {
    * only picks up a key that was made); a new key that fails its check is kept and reported, nothing more is done. */
   async rotateInPlace(
     old: any,
-    o: { repo?: string | null; redeploy?: boolean },
+    o: { repo?: string | null; redeploy?: boolean; here?: string | null },
     plan: any,
     writes: any[],
     publicPlan: any,
@@ -518,6 +526,7 @@ export class Rotator {
     return await this.write(old.id, publicPlan, {
       redeploy: !!o.redeploy,
       cwd: o.repo ?? null,
+      here: o.here ?? null,
       notes: ok ? [] : ["the site has no check endpoint: the new key wasn't tested"],
     });
   }
@@ -627,7 +636,32 @@ export class Rotator {
     return [new Project(root, t.project, join(root, t.file || ".env")), null];
   }
 
-  async write(oid: string, plan: any, o: { redeploy?: boolean; notes?: string[]; cwd?: string | null } = {}) {
+  /** .env.tpl lines in the project at `dir` that point at the old key's 1Password item(s): rewritten to the new item
+   * (apply), or planned (dry run); what can't be rewritten comes back as `after` rows. Never a value (oprefs.ts). */
+  async opRewire(old: any, nw: any | null, dir: string | null, apply: boolean, when: "finish" | "now" | "onekey") {
+    const ms = moves(old, nw);
+    if (!ms.length || !dir) return { rewired: [] as any[], after: [] as any[] };
+    try {
+      const root = await projectRoot(dir);
+      return await rewire(root, ms, {
+        apply,
+        gone: {
+          finish: "deleted by `keystand rotate --finish`",
+          now: "being deleted now",
+          onekey: "deleted once the new key is in place",
+        }[when],
+      });
+    } catch (x) {
+      if (x instanceof fs.FsDenied) return { rewired: [] as any[], after: [] as any[] };
+      throw x;
+    }
+  }
+
+  async write(
+    oid: string,
+    plan: any,
+    o: { redeploy?: boolean; notes?: string[]; cwd?: string | null; here?: string | null } = {},
+  ) {
     const notes = o.notes ?? [];
     let old = await this.get(oid);
     const rot = old?.rotation ?? {};
@@ -648,7 +682,7 @@ export class Rotator {
         notes,
       });
     }
-    const done: any[] = [], failed: any[] = [], after: any[] = [];
+    const done: any[] = [], failed: any[] = [], after: any[] = [], reads: any[] = [];
     const targets: any[] = [...(rot.targets ?? [])];
     for (let i = 0; i < targets.length; i++) {
       const t = targets[i];
@@ -671,6 +705,11 @@ export class Rotator {
         Object.assign(t, { state: "done", at: now() });
         delete t.error;
         done.push({ store: t.store, name: t.name, to: delivered[0].to ?? null });
+        // how the app reads it there (the result's read_with, as on get)
+        const ptrs = (await this.get(nw.id))?.pointers ?? [];
+        for (const r of await readWith(delivered, ptrs, t.name, proj.root, proj.envFile, STORES)) {
+          if (!reads.some((y) => y.store === r.store && y.var === t.name)) reads.push({ ...r, var: t.name });
+        }
         let a: any = null, h: any = null;
         try {
           h = this.fl.openStore(t.store, t.opts ?? null);
@@ -698,6 +737,20 @@ export class Rotator {
       targets[i] = t;
       await this.setRot(oid, { targets });
     }
+    // the app's .env.tpl follows the new 1Password item (once every 1Password copy is written)
+    let rewired: any[] = [];
+    if (!targets.some((t) => t.store === "op" && t.state !== "done")) {
+      const rw = await this.opRewire(
+        old,
+        await this.get(nw.id),
+        o.here ?? o.cwd ?? null,
+        true,
+        rot.oneKey ? "onekey" : "finish",
+      );
+      rewired = rw.rewired;
+      for (const a of rw.after) if (!after.some((y) => JSON.stringify(y) === JSON.stringify(a))) after.push(a);
+    }
+    const rwOut = rewired.length ? { rewired } : {};
     if (failed.length) {
       return this.result("partial", {
         old: await this.get(oid),
@@ -706,6 +759,8 @@ export class Rotator {
         done,
         failed,
         after,
+        ...rwOut,
+        read_with: reads,
         notes: [
           ...notes,
           "some places still have the old key; `keystand rotate --resume` " +
@@ -731,6 +786,8 @@ export class Rotator {
         plan,
         done,
         after,
+        ...rwOut,
+        read_with: reads,
         notes: [...notes, `old key ${oid} was revoked on the site; ${nw.id} replaced it everywhere it was`],
         human: hum,
       });
@@ -753,17 +810,29 @@ export class Rotator {
         `keystand where ${oid}`,
       );
     }
-    return this.result(hum ? "needs_human" : "ok", { old, new: nw, plan, done, after, notes: n, human: hum });
+    return this.result(hum ? "needs_human" : "ok", {
+      old,
+      new: nw,
+      plan,
+      done,
+      after,
+      ...rwOut,
+      read_with: reads,
+      notes: n,
+      human: hum,
+    });
   }
 
   // ---------- resume ----------
-  async resume(old: any, o: { cwd?: string | null; redeploy?: boolean } = {}) {
+  async resume(old: any, o: { cwd?: string | null; redeploy?: boolean; here?: string | null } = {}) {
     const rot = old?.rotation ?? {};
     const st = rot.state;
     if (st === "minting") {
       const later = (await this.fl.ledger.load()).filter((x) =>
         x.site === old.site && x.status === "active" && x.id !== old.id &&
-        (x.createdAt || "") >= (rot.startedAt || "~") && (x.label === old.label || x.rotatedFrom === old.id)
+        (x.createdAt || "") >= (rot.startedAt || "~") &&
+        (x.label === old.label || x.rotatedFrom === old.id ||
+          (old.label && String(x.label).startsWith(`${old.label}-r`)))
       );
       if (later.length === 1) {
         const nw = await this.adoptNew(old, later[0].id);
@@ -771,6 +840,7 @@ export class Rotator {
         return await this.write(old.id, null, {
           redeploy: o.redeploy,
           cwd: o.cwd ?? null,
+          here: o.here ?? null,
           notes: ["resumed after an interrupted mint (the new key was found in the ledger)"],
         });
       }
@@ -785,7 +855,12 @@ export class Rotator {
       });
     }
     if (st === "writing") {
-      return await this.write(old.id, null, { redeploy: o.redeploy, cwd: o.cwd ?? null, notes: ["resumed"] });
+      return await this.write(old.id, null, {
+        redeploy: o.redeploy,
+        cwd: o.cwd ?? null,
+        here: o.here ?? null,
+        notes: ["resumed"],
+      });
     }
     if (rot.oneKey === true && ["replacing", "creating", "create-failed"].includes(st)) {
       // A one-key rotation stopped after (or while) the old key was revoked on the site. Never a second revoke, never an
@@ -803,6 +878,7 @@ export class Rotator {
         return await this.write(old.id, null, {
           redeploy: o.redeploy,
           cwd: o.cwd ?? null,
+          here: o.here ?? null,
           notes: ["resumed after a one-key rotation stopped (the new key was found in the ledger)"],
         });
       }
@@ -828,7 +904,8 @@ export class Rotator {
   }
 
   // ---------- finish ----------
-  async finish(only: string | null = null) {
+  /** `here`: the folder whose project's .env.tpl is checked for references to the old 1Password item first. */
+  async finish(only: string | null = null, here: string | null = null) {
     const rows: any[] = [];
     let worst = "ok";
     for (const e of await this.fl.ledger.load()) {
@@ -893,6 +970,10 @@ export class Rotator {
         rows.push(row);
         continue;
       }
+      // the old 1Password item is about to be deleted: a .env.tpl still pointing at it follows the new item, else says so
+      const rw = await this.opRewire(e, rot.newId ? await this.get(rot.newId) : null, here, true, "now");
+      if (rw.rewired.length) row.rewired = rw.rewired;
+      if (rw.after.length) row.after = rw.after;
       let r: any;
       try {
         r = await this.revoke(e);

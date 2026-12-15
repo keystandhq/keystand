@@ -258,3 +258,28 @@ Deno.test({
     assertEquals(off.status, "refused");
   },
 });
+
+Deno.test({
+  name: "playwright run: a step with only a text pattern uses the caller's --scope value; no value is an error",
+  ignore: !HAVE,
+  async fn() {
+    const html = `<!doctype html><title>t</title><div id=o></div>
+      <div role=button onclick="o.textContent='picked acme'">Acme Org Pro 3 projects</div>
+      <div role=button onclick="o.textContent='picked other'">Other Org Free 1 project</div>
+      <button>New key</button>`;
+    const plan = mini("sb", [
+      { type: "click", selectors: [], keystand: { textRe: "{scope:org}(?:\\s.*)?" } },
+      { type: "customStep", name: "keystand.mint", parameters: { selectors: [["aria/New key"]] } },
+      { type: "customStep", name: "keystand.readKey", parameters: { prefix: "sb_" } },
+    ]);
+    assertEquals(plan.unsupported, []);
+    await withPage("sb.test", { "/**": html }, async (page) => {
+      const none = await runPlan(page, plan, { mode: "canary" });
+      assertEquals(none.status, "error");
+      assert(/--scope org/.test(none.error!), String(none.error));
+      const ok = await runPlan(page, plan, { mode: "canary", scopes: { org: "Acme Org" } });
+      assertEquals(ok.status, "canary-ok");
+      assertEquals(await page.evaluate(() => document.getElementById("o")!.textContent), "picked acme");
+    });
+  },
+});

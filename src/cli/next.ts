@@ -17,6 +17,7 @@ import * as T from "../core/telemetry.ts";
 import { PROFILE } from "../generated/build_info.ts";
 import { dryGetReport } from "./dryrun.ts";
 import { forAgent, untrusted, UNTRUSTED_NOTICE } from "../learn/hooks.ts";
+import type { Ui } from "./ui.ts";
 
 export interface Ctx {
   home: string;
@@ -25,6 +26,9 @@ export interface Ctx {
   registry: Registry | null;
   out: (s?: string) => void;
   err: (s: string) => void;
+  /** set when stdout / stderr is a terminal a person reads (src/cli/ui.ts); unset: the plain text */
+  ui?: Ui | null;
+  uiErr?: Ui | null;
 }
 
 export class HelperDown extends Error {}
@@ -72,7 +76,21 @@ export async function call(home: string, method: string, path: string, body?: un
   return [r.status, data] as [number, any];
 }
 
-const DOWN = "keystand: the helper isn't running. Start it: keystand serve (it listens on 127.0.0.1:8798)";
+const DOWN = "keystand: Keystand isn't running. Start it: keystand start";
+
+/** Is the helper there? Any answer counts; `tries` waits for one that is just starting. */
+export async function answers(c: Ctx, tries = 1): Promise<boolean> {
+  for (let i = 0; i < tries; i++) {
+    try {
+      await call(c.home, "GET", "/pair/list");
+      return true;
+    } catch (e) {
+      if (!(e instanceof HelperDown)) return true;
+      if (i + 1 < tries) await new Promise((done) => setTimeout(done, 250));
+    }
+  }
+  return false;
+}
 
 async function req(c: Ctx, method: string, path: string, body?: unknown): Promise<[number, any] | null> {
   try {
@@ -125,10 +143,9 @@ export async function cmdServe(c: Ctx, flags: Record<string, string | true>): Pr
   // Windows spells that differently (unverified), by its own file name: keystand(.exe) or keystand-helper(.exe), never deno
   const compiled = import.meta.url.includes("/deno-compile-") ||
     /(^|[\\/])keystand(-helper)?(\.exe)?$/i.test(Deno.execPath());
+  // the installed `keystand` itself may not listen: point at `start` (no side effects from an old command)
   if (compiled && (prof === "phase2-cli" || prof === "phase4-cli" || prof === "phase1")) {
-    c.err(
-      "keystand: this binary has no network permission to serve; run keystand-helper serve (or from source: deno task serve)",
-    );
+    c.err("keystand: to run Keystand, use: keystand start");
     return 1;
   }
   if (compiled && (prof === "phase2-helper" || prof === "phase4-helper")) {
@@ -298,6 +315,14 @@ export async function cmdDrive(
   else if (cmd === "info" && env("PROFILE")) b.profile = env("PROFILE");
   if (typeof flags["--epoch"] === "string") b.epoch = flags["--epoch"];
   if (typeof flags["--session"] === "string") b.session = flags["--session"]; // a named session: this agent's own tab
+  if (cmd === "info" && b.session && typeof flags["--profile"] !== "string") {
+    // `info --session X` asks about the session's own Chrome profile (the one it was started in), so several connected
+    // profiles need no --profile; a session that doesn't exist is said, not routed around
+    const s = await req(c, "GET", `/session?id=${encodeURIComponent(b.session)}`);
+    if (!s) return 1;
+    if (s[0] >= 400) return report(c, s[0], s[1], asJson, () => []);
+    if (typeof s[1]?.profile === "string" && s[1].profile) b.profile = s[1].profile;
+  }
   if (cmd === "signin") {
     if (pos.length) throw new UsageError("signin [--route sso|email|autofill|auto] [--email-from SENDER]");
     if (typeof flags["--route"] === "string") b.route = flags["--route"];

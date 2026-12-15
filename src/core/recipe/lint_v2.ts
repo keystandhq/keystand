@@ -21,6 +21,7 @@ import {
   needUrl,
   noExpiry,
   type Obj,
+  optionalRule,
   permsScopeProblem,
   pickRule,
   plen,
@@ -56,11 +57,11 @@ export const STEP_KEYS_V2: Record<string, Set<string>> = {
   customStep: new Set(["type", "name", "parameters", "target", "timeout"]),
 };
 const STEP_TYPES = Object.keys(STEP_KEYS_V2).sort(codePointCompare);
-export const EXTRA_KEYS = new Set(["note", "pick", "textRe", "expect"]);
+export const EXTRA_KEYS = new Set(["note", "pick", "textRe", "expect", "optional"]);
 export const CUSTOM_PARAMS: Record<string, Set<string>> = {
   "keystand.mint": new Set(["selectors", "textRe", "pick", "expect", "capturePrompt", "note"]),
   "keystand.readKey": new Set(["prefix", "selectors", "from", "urlPrefix", "reveal", "existing", "note"]),
-  "keystand.fill": new Set(["selectors", "value", "note"]),
+  "keystand.fill": new Set(["selectors", "value", "optional", "note"]),
   "keystand.select": new Set(["selectors", "option", "pick", "note"]),
   "keystand.gmailCode": new Set(["from", "since", "u", "want", "timeout", "hosts", "note"]),
   "keystand.checkPerms": new Set(["scope", "note"]),
@@ -219,7 +220,7 @@ export function personalSlugRules(c: Ctx, tier: Tier): void {
 // {scope:NAME} (G25): the user's own org/project, filled from --scope at run time (src/core/scope.ts). Allowed only
 // in the aria/ and text/ alternatives of a click or keystand.mint (a click target, never typed or a CSS selector).
 const SCOPE_ANY = /\{scope:/;
-const SCOPE_OK = /\{scope:[a-z][a-z0-9_]{0,31}\}/g;
+const SCOPE_OK = /\{scope:[a-z][a-z0-9_]{0,31}(?:\|[^{}|]{1,40})?\}/g;
 
 function selectorRules(c: Ctx, p: string, alts: unknown, required: boolean, scopeOk = false): void {
   if (alts === undefined) {
@@ -286,7 +287,7 @@ function lintStepsV2(c: Ctx): void {
     E.push("steps: must be a non-empty list");
     steps = [];
   }
-  const mints: number[] = [], reads: number[] = [];
+  const mints: number[] = [], reads: number[] = [], optionals: number[] = [];
   steps.forEach((st: unknown, i: number) => {
     const p = `steps[${i}]`;
     if (!isObj(st) || !isStr(st.type) || !Object.hasOwn(STEP_KEYS_V2, st.type)) {
@@ -310,6 +311,16 @@ function lintStepsV2(c: Ctx): void {
       }
     }
     const xk: Obj = isObj(extrasOf(st)) ? extrasOf(st) : {};
+    // engine 13: a first-time setup step (click, change, keystand.fill), skipped when its control isn't there
+    const opt = t === "customStep"
+      ? (isObj(st.parameters) && stepName(st.name) === "keystand.fill" ? st.parameters : null)
+      : xk;
+    if (t !== "customStep" && "optional" in xk && !["click", "change"].includes(t)) {
+      E.push(`${p}.${xn}.optional: only a click, change or keystand.fill step may be optional`);
+    } else if (opt && "optional" in opt) {
+      if (opt.optional !== true) E.push(`${p}: optional must be true (or absent)`);
+      else optionals.push(i);
+    }
     switch (t) {
       case "navigate":
         needUrl(c, `${p}.url`, st.url);
@@ -415,6 +426,7 @@ function lintStepsV2(c: Ctx): void {
     if (!isObj(s)) return null;
     return CLICKS.has(s.type) || isStep(s, "mint");
   }, isApi);
+  optionalRule(c, optionals, mints);
   if (reads.length === 1 && mints.length === 1) {
     const rp = (steps[reads[0]] as Obj).parameters as Obj, mp = (steps[mints[0]] as Obj).parameters as Obj;
     const words = [

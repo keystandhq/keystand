@@ -1,15 +1,38 @@
 # Keystand CLI reference
 
-The command list of Keystand (`keystand`; `keystand --help` prints the usage). `--to` takes a store's own name or its product name: `--to 1password` is `op`, `--to bitwarden` is `bw`. The Python build (`keystand-py`) was removed on 2026-12-08; its Gmail API commands (`gmail`, D27) were not carried over (`gmail-code` reads emailed codes through the extension), nor its unscoped legacy drive (any tab, CSS selectors, agent `screenshot`): the drive surface is session-bound and works by snapshot refs.
+The command list of Keystand (`keystand`; `keystand --help` prints the usage, led by `keystand get <site>`; the lines
+for working on Keystand itself, such as `serve` from a checkout, recipe and feed maintenance and the `gmail` note, show
+only with `keystand help --all`, which also lists every command). `--to` takes a store's own name or its product name: `--to 1password` is `op`, `--to bitwarden` is `bw`. `--to onecli:vault=V` and `--to authsome` deliver to OneCLI's gateway and to authsome (write-only, experimental: list them in the global config first; [stores](stores.md)). The Python build (`keystand-py`) was removed on 2026-12-08; its Gmail API commands (`gmail`, D27) were not carried over (`gmail-code` reads emailed codes through the extension), nor its unscoped legacy drive (any tab, CSS selectors, agent `screenshot`): the drive surface is session-bound and works by snapshot refs.
+
+## At a terminal
+
+When a person runs `keystand`, `help`, `list`, `doctor`, `get`, `profiles` or `stores` at a terminal, the answer is laid out to fit its width: what happened, what it means and what to type next. A pipe, a file, `--json` or `TERM=dumb` gets the plain text instead (the format to script against is `--json`); `NO_COLOR` turns the colors off. Each stream is decided on its own (`src/cli/ui.ts`, `screens.ts`).
 
 ## Commands
 
 ```
-keystand serve                         # run the helper (keep running)
+keystand start | stop                  # run Keystand in the background, now and at every login; or stop it
+keystand serve                         # from a checkout: the same, in this terminal
 keystand get <site> [--new] [--env .env] [--var NAME] [--to env,op:vault=Work] [--json] [--perm p1,p2] [--scope k=v]
                                      # reuse (ledger pointers) -> adopt (Keystand items in read-capable stores) -> mint
                                      # --perm/--scope: only keys recorded with them (src/core/perms.ts); a recipe
                                      # with permsAllowed (godaddy) ticks exactly those boxes on a new key (engine 8)
+                                     # result: read_with[] (how the app reads each store: env_file | runner command |
+                                     # deploy | none = "Keystand cannot make your app read this"); exit 2 before any
+                                     # mint with action store_not_ready (store, reason, nothing_created, safe_to_rerun)
+                                     # or name_taken (a Doppler/Infisical/.env name holds a value Keystand didn't
+                                     # make: left alone; choose another --var, delete it there, or keystand import)
+                                     # A run that stopped on a sign-in (the 4-minute wait, a site's sign-up questions,
+                                     # or a step before the create click that found sign-in buttons instead) is exit 2
+                                     # with action needs-login and human.action filled in; never "re-learn it" / heal
+                                     # --json: hint is null (the masked display is in the text output and the
+                                     # ledger only); the recovery store's copy is under backup[], not read_with[];
+                                     # delivered[].write is written | already (already: kept for older readers); the
+                                     # env row carries path (the .env's absolute path; output only, never the ledger).
+                                     # While it waits on Chrome, one line on stderr every 30 s (also with --json).
+                                     # A failure carries byHand / "add it by hand" only when Keystand can't make the
+                                     # key (a broken or blocked recipe, no recipe), never on a safe_to_rerun failure.
+                                     # A new key's default label: keystand-<site>-<folder>-<date>
 keystand get <site> --label NAME | --id ID   # pick a key by name (none -> mint with that name) / by id (never mints)
 keystand plan <site|VAR>... [--file list.txt] [--profile EMAIL] [--json]
                                      # before a batch of gets: READY (reuse / sign in with ... and make one),
@@ -19,8 +42,13 @@ keystand plan <site|VAR>... [--file list.txt] [--profile EMAIL] [--json]
                                      # (endToEnd, routes, blockers, humanSteps; missing -> recipe/registry facts only),
                                      # the settings for that profile and sites.json. VAR names map through recipe envVar,
                                      # envAliases and the pattern catalog. Read-only: no site, no tab, no mint.
-                                     # keystand.plan/1 (schema/plan.v1.schema.json); exit 0 all ready, 2 the human has
-                                     # something to do, 1 error
+                                     # Text: READY is one line per method ("sign in with Google if needed, then
+                                     # make the key: a, b, c"); YOU FIRST names each site and the checklist steps it
+                                     # waits for; the checklist holds every step, printed once.
+                                     # keystand.plan/1 (schema/plan.v1.schema.json): status ok (all ready, nothing
+                                     # blocking), partly_ready (startNow lists the ready sites an agent can get now;
+                                     # the rest wait for the human) or needs_human (none can start).
+                                     # Exit 0 ok or partly_ready, 2 needs_human, 1 error
 keystand add <site> [--label L] [--account A] [--var V] [--to T] [--env F] [--prefix P] [--json]
                                      # a key you already have (everything else failed, or you made it by hand),
                                      # typed or pasted at a prompt with echo off: nothing shows, not even dots or a
@@ -48,29 +76,47 @@ keystand tour [deepgram|weather] [--city NAME] [--profile EMAIL] [--json] [--res
                                      # line (audio saved under ~/.keystand/tour, Play button on the setup page);
                                      # WeatherAPI gives the weather where you are. --json / no terminal: the steps
 keystand init [path] [--yes] [--json]  # scan a repo or app folder -> keys needed, vault, run command; writes .keystand.json on y/--yes
-             [--store S] [--wiring runner|env] [--apply-wiring]
+             [--store S] [--wiring runner|env] [--apply-wiring] [--op-vault V]
                                      # also: how secrets are stored/read now, a recommended store with reasons, the
                                      # run-script diff for the vault's runner (applied only with --apply-wiring or a
                                      # TTY yes, and only when the store is ready), and whether every name the code
                                      # reads is provided (docs/onboarding-init.md). No path: the nearest folder with a
-                                     # .keystand.json or app manifest, up to the git root (monorepo apps)
+                                     # .keystand.json or app manifest, up to the git root (monorepo apps).
+                                     # op:// references naming a vault: proposed as stores.op.vault (JSON op_vault:
+                                     # found, proposed, sentence, choices), written only with --op-vault V (or a TTY
+                                     # yes); several vaults: listed, none picked; a pending choice exits 2
 keystand copy <id|label|VAR|--all> --from S --to T [--migrate] [--include-untracked] [--site S] [--yes] [--json]
                                      # copy keys between stores through their adapters (keystand.copy/1); a plan
                                      # (exit 2) unless confirmed; --migrate removes the source only after the target
                                      # is verified and only a copy provably Keystand's; untracked .env keys need a TTY
                                      # yes or --include-untracked --yes and are recorded as imported
 keystand up [--dry-run] [--json] [--new]   # get every site in .keystand.json: reuse pass, one readiness gate, then mints
+                                     # (results carry read_with[]: how the app reads each store; a store that isn't
+                                     # ready -> action store_not_ready with store, reason, nothing_created)
 keystand stores [--json]                # every store: installed / ready / mode, one next action per line
 keystand doctor [--json]               # helper, extension, config, Keychain, stores, pending work
-                                     # (+ one warning when a newer CLI is released, with the update command)
-keystand update [--json]               # this CLI and each connected extension against the latest released versions
-                                     # (the signed feed's `release` block; the helper's GET /version), the one
-                                     # command that updates this install (brew upgrade keystand | npm install -g
-                                     # keystand | the curl installer | git pull [&& deno task compile]) and the
-                                     # restart-the-helper reminder. Downloads and runs nothing; exit 0.
-                                     # --json: keystand.result/1 + `versions` (keystand.versions/1)
+                                     # (+ one warning when a newer CLI is released, with the update command).
+                                     # The ledger line counts keys, not pending rows; an interrupted mint (a
+                                     # pending row older than 10 minutes: the run may have made a key) is one
+                                     # warning naming each site, date and row id, with `keystand forget <id>` for
+                                     # a row whose keys page shows no stray key; a younger one is "being made now"
+keystand update [--check] [--json]     # update Keystand. Install-script installs (~/.local/bin): when the signed
+                                     # feed names a newer release, download the release the signed
+                                     # feed names from github.com/keystandhq/keystand, verify it like install.sh
+                                     # (both SHA256SUMS signatures by the pinned release key, then the archive's
+                                     # SHA-256; any failure changes nothing, exit 1), swap in keystand,
+                                     # keystand-helper and ~/.local/share/keystand/extension, restart the helper
+                                     # when it runs at login, ask the extension to reload. src/core/self_update.ts
+                                     # Homebrew, npm or a checkout: prints its command (brew upgrade keystand |
+                                     # npm install -g keystand | git pull [&& deno task compile]); exit 0.
+                                     # --check: the report only (this CLI and each connected extension against the
+                                     # latest released versions; downloads and changes nothing). --install: the
+                                     # 1.0.2 spelling, same as the plain command.
+                                     # --json: report only: keystand.result/1 + `versions` (keystand.versions/1)
 keystand settings [--json] [--profile EMAIL]   # every setting (sign-in and approvals): effective value and where each
-                                     # came from (default / global / profile / project); no --profile: global + each profile's own
+                                     # came from (default / global / profile / project); no --profile: global + each profile's own.
+                                     # Text: plain words by group ("Create accounts  no"), the raw name, value and
+                                     # source dimmed beside (docs/settings.md); --json unchanged
 keystand settings set <name> <value> [--profile EMAIL]   # sign_in, sign_up, accept_terms, email_codes, magic_links on|off;
                                      # sso_providers google,github|none; mint_approval popup|terminal|trusted;
                                      # revoke_approval popup|trusted_own|trusted; delete_click_approval, recipe_review
@@ -104,6 +150,8 @@ keystand rotate --expiring 14d | --finish | --resume [id]   # keystand.rotate/1;
                                      # (stores untouched), then created again; no grace period; a failed create is never retried
 keystand list [--json] [--perm p] [--scope k=v] [--label glob] | import [--label] [--perm] [--scope]
                                      # ledger (destinations, pending, expiry, last check, perms); import = Keychain + ledger (Keychain off: the chosen stores that can read it back, else exit 2)
+                                     # text line: [perms: ...] ("not recorded" when unknown) and one history line
+                                     # ("signed in with Google; approved by your settings"); --json: hint is null
 keystand list --check                  # check every key first (through the helper), then list
 keystand list [--local]                # also keys known only from vault facts ("read from 1Password"; --json: fromVaults)
 keystand list --tag sign_in            # tags are read from the key's history and source, never stored: sign_in, sso,
@@ -119,6 +167,8 @@ keystand match <id> --pick [--json]    # a human at a terminal picks the row (st
                                      # the row with the vault's site key id; needed once per key adopted
                                      # from a vault before rotate/revoke (else needs_human, reason confirm_row)
 keystand revoke <id> --yes [--json]    # row-scoped revoke on the site; only at certain/strong confidence; keystand.result/1
+                                     # delivered[].result per copy: deleted|absent|superseded|left_alone (another value
+                                     # there now: nothing deleted, pointer dropped, `why`); AWS copies note the recovery window
 # several machines (docs/multi-machine.md; both builds):
 keystand adopt --from <store> [--json]        # ledger rows from a vault's key facts (keystand.adopt/1): no row identity,
                                             # via vault:<store>, history + an adopted event; each item's id checked against its value
@@ -172,7 +222,8 @@ keystand rowclick <siteKeyId> "<text>" [--confirm text|NONE] [--name KEYNAME]   
                                      # key's name, in that one row and no other
 keystand openlink "<text>" | tabs | closetabs [hosts] | tidytabs | clear   # the session's domains only
 keystand save <site> [--var V]         # write your own recipe from the learn session (= learn finish)
-keystand pair <code> | pair list | pair revoke <profile|--all>   # pair the extension with this helper
+keystand pair <code> | pair list | pair revoke <profile|--all>   # pair the extension with this helper: <code> is
+                                     # the 6-digit code the Keystand setup page (or the Keystand popup) shows
 keystand signin [--route sso|email|autofill|auto] [--email-from S]   # sign in on the session tab (policy-gated)
 keystand gmail-code [--from S] [--since MIN] [--u N] [--profile P]   # the newest emailed verification code (read-only)
 keystand debug screenshot <file.png>   # human only: a PNG of the session tab, keys covered
@@ -218,15 +269,19 @@ printed or put in a URL, argv or env.
 - **State** is `tour` in `~/.keystand/setup.json` (`state` not-started|in-progress|done, `stage`, `site`, `at`; other
   fields are kept). It turns `done` after the first successful demo; `--reset` starts over. The helper shows it, with
   the number of active keys, to the setup page and popup. First time = not done and no active key.
-- **Agents**: `keystand tour --json` (or no terminal) prints `keystand.tour/1` with `steps` to follow
-  (`[{id, say, run, expect}]`); `keystand tour <site> --json` runs the tour and returns `line` or `audio.path`.
+- **Agents**: `keystand tour --json` (or no terminal) prints `keystand.tour/1` with two `steps`
+  (`[{id, say, run?, expect}]`): `tour` runs `keystand tour <site> --json` (it gets the key itself; exit 2: relay
+  `human.action`, wait for the user, run `human.then` once, never in a loop), then `tell-user`. `keystand tour <site>
+  --json` returns `instant` (a key Keystand already had; the same meaning in both outputs), `delivered_to` (also on
+  the instant path, from the ledger, with the .env's absolute path), `tell_user` (the sentence for the user: where the
+  key is, with that path) and `line` or `audio.path`; its `steps` hold only what is left (tell the user).
 
 ## Several Chrome profiles
 
 - Keystand can be loaded in more than one Chrome profile. Each copy sends its profile email (`X-Keystand-Profile`) when it polls, and the helper only hands it jobs for that profile. The profile a poll speaks for is its **pairing's** (the profile the extension named when it was paired): a header naming another profile is ignored and logged, so one paired copy never pulls another profile's jobs; a copy paired while Chrome had no signed-in profile (`unknown`) takes the first profile it then names, once, if no other pairing has it. To move a copy to another profile, pair it again. `/ack` and `/result` are accepted only from the copy the job was handed to.
 - `keystand profiles [--json]` (`keystand.profiles/1`) lists one line per profile (connected or just seen before): how many sites it is signed in to and which sites are pinned to it. `keystand profiles <email>` shows that profile's sites and `keystand profiles --site NAME` shows one site across profiles: site account, state (signed-in / signed-out / unknown), when it was checked, source (scan / mint / pinned). `--json` carries every profile (with firstSeen/lastSeen) and every row, narrowed by the same two arguments. A first `/next` poll from an unknown profile records it in `sites.json`.
 - Two files in `~/.keystand/`. `profiles.json` (`{site: profile}`) is hand-written or set with `keystand profiles set|unset <site> [profile]`: **manual, authoritative, never written by a scan or a run**. `sites.json` (`keystand.sites/1`, `src/core/siteprofiles.ts`) is learned: `{profiles: {email: {firstSeen, lastSeen}}, sites: {site: [{profile, account, state, checkedAt, source}]}}`, one row per (site, profile); a bare `{site: [rows]}` or `{site: "profile"}` file is migrated on load. No cookie values, keys or page URLs.
-- Routing (`kgsites.route`, via `pick_profile`; never guesses): `--profile` (or `KEYSTAND_PROFILE`); with `--account <site login>` (on `get`/`up`/`rotate`) the one connected profile recorded signed-in as that login; else the manual `profiles.json` entry if that profile is connected; else the one connected profile recorded signed-in; several signed in -> 409 `kind: ambiguous` listing profile + site account and how to choose (`get` exits 2 `needs_human`; `res.profiles` has the candidates); none signed in with several connected -> 409 telling the human to sign in, then `profiles scan`; a single connected profile is used as before. **A drive session picks its profile once:** `session start <site> [--profile EMAIL]` (or `KEYSTAND_PROFILE`) runs this same routing at start; an ambiguous or unmatched choice stops there with how to choose, never later. The profile is stored in the session, so `open`, `click`, `look`… all run in it and never re-route; a `--profile` naming a different one is refused (`kind: session-profile`), and a pinned profile that is no longer connected is an error, never replaced by another. Every browser command prints `profile: <email>` on stderr (and has `profile` in `--json`), and `session start` warns when that profile's extension is older than the helper. `learn start` does the same. Only `info`, which has no session, takes `--profile`/`KEYSTAND_PROFILE` per call. `revoke` prefers the profile the ledger says made the key.
+- Routing (`kgsites.route`, via `pick_profile`; never guesses): `--profile` (or `KEYSTAND_PROFILE`); with `--account <site login>` (on `get`/`up`/`rotate`) the one connected profile recorded signed-in as that login; else the manual `profiles.json` entry if that profile is connected; else the one connected profile recorded signed-in; several signed in -> 409 `kind: ambiguous` listing profile + site account and how to choose (`get` exits 2 `needs_human`; `res.profiles` has the candidates); none signed in with several connected -> 409 telling the human to sign in, then `profiles scan`; a single connected profile is used as before. **A drive session picks its profile once:** `session start <site> [--profile EMAIL]` (or `KEYSTAND_PROFILE`) runs this same routing at start; an ambiguous or unmatched choice stops there with how to choose, never later. The profile is stored in the session, so `open`, `click`, `look`… all run in it and never re-route; a `--profile` naming a different one is refused (`kind: session-profile`), and a pinned profile that is no longer connected is an error, never replaced by another. Every browser command prints `profile: <email>` on stderr (and has `profile` in `--json`), and `session start` warns when that profile's extension is older than the helper. `learn start` does the same. Only `info`, which needs no session, takes `--profile`/`KEYSTAND_PROFILE` per call; `info --session NAME` asks about that session's own profile (a `--profile` still wins), so several connected profiles need no `--profile` there. `revoke` prefers the profile the ledger says made the key.
 - `keystand profiles scan [site...]` (default: every recipe) sends a **`probe` job** (engine 5) to each connected profile, one profile and one site at a time. `probeSite` in `background.js` never creates or clicks anything: recipe `loginCookie` presence first (no tab); else one background tab on `keysPage` (or `startUrl`), closed afterwards, checked against `loginPatterns` and `looksLikeLogin`; the site account is read when the recipe has `account` info. 30 s per site. A start page that is not the keys page can only prove signed-out (else `unknown`). The pure decision is `classifyProbe` in `extension/probe.js` (tests: `tests/probe.test.js`); mail/calendar/banking hosts are refused (`sensitiveHost`). An extension older than engine 5 is skipped with a message.
 - Learning: every successful mint and revoke records `{site, profile, account, source: mint}`; a canary (`sites test`) records scan results; a run that ends at a login page (`needs-login`) records signed-out for that profile, so the next routing sees it. `sites test` no longer writes `profiles.json`.
 

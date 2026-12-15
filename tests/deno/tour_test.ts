@@ -109,7 +109,10 @@ function harness(over: Omit<Partial<TourIO>, "assess"> & { assess?: Record<strin
         status: "ok",
         action: "minted",
         key_id: "abcd1234",
-        delivered: [{ to: ".env" }],
+        delivered: [
+          { store: "keychain", to: "Keychain: keystand/deepgram:abcd1234" },
+          { store: "env", to: ".env: DEEPGRAM_API_KEY in project p-1 (.env)", path: "/work/app/.env" },
+        ],
         pending: [],
         human: null,
         error: null,
@@ -376,7 +379,15 @@ Deno.test("tour weather: --json runs it; line, state done, the line goes to the 
     const r = JSON.parse(h.out.join("\n"));
     assertEquals([r.schema, r.status, r.site, r.exit], ["keystand.tour/1", "ok", "weatherapi", 0]);
     assert(r.line.startsWith("It's 11°C and cloudy in Chicago."));
-    assertEquals(r.steps.map((s: Obj) => s.status), ["done", "done", "done"]);
+    // the run isn't listed back to the agent; what's left is telling the user, with the full .env path
+    assertEquals(r.steps.map((s: Obj) => s.id), ["tell-user"]);
+    assertEquals(r.instant, false);
+    assertEquals(r.delivered_to, ".env: DEEPGRAM_API_KEY in project p-1 (.env) at /work/app/.env");
+    assert(
+      r.tell_user.startsWith("Your WeatherAPI key is in the .env file at /work/app/.env and macOS Keychain"),
+      r.tell_user,
+    );
+    assert(r.tell_user.includes(r.line) && r.steps[0].say.includes(r.tell_user));
     assertEquals(h.apis.seen[0].keyHeader, KEY);
     assert(h.helperCalls.some((c) => c[1] === "/tour/result" && c[2]!.kind === "weather" && c[2]!.line === r.line));
     assert(!everything(h).includes(KEY));
@@ -465,6 +476,28 @@ Deno.test("tour: an existing key is used without calling get (instant); an unrea
   } finally {
     await h.apis.stop();
   }
+  // --json on the instant path: delivered_to comes from the ledger (was null on the Windows run), instant is true
+  const hj = harness({
+    assess: { deepgram: { instant: { id: "abcd1234" } } },
+    places: async () => [
+      { store: "wincred", to: "Credential Manager: keystand/deepgram:abcd1234" },
+      { store: "env", to: ".env: DEEPGRAM_API_KEY in project p-1 (.env)", path: "C:/proj/.env" },
+    ],
+  });
+  try {
+    assertEquals(await cmdTour(hj.ctxFor(home_), ["deepgram"], { "--json": true }, hj.io), 0);
+    const r = JSON.parse(hj.out.join("\n"));
+    assertEquals([r.instant, r.delivered_to], [true, ".env: DEEPGRAM_API_KEY in project p-1 (.env) at C:/proj/.env"]);
+    assert(r.why.includes("instant"));
+    assert(
+      r.tell_user.startsWith("Your Deepgram key is in the .env file at C:/proj/.env and Windows Credential Manager"),
+      r.tell_user,
+    );
+    assert(r.tell_user.includes("press Play") && r.tell_user.includes(r.audio.path), r.tell_user);
+    assert(!r.steps.some((x: Obj) => String(x.run ?? "").startsWith("keystand tour")), "no self-referential step");
+  } finally {
+    await hj.apis.stop();
+  }
   const h2 = harness({ readKey: async () => null });
   try {
     assertEquals(await cmdTour(h2.ctxFor(home_), ["deepgram"], {}, h2.io), 3);
@@ -522,18 +555,22 @@ Deno.test("tour --json with no site (or no terminal): keystand.tour/1 steps an a
       const r = JSON.parse(h.out.join("\n"));
       assertEquals([r.schema, r.status, r.site], ["keystand.tour/1", "ok", "deepgram"]);
       assert(r.why.length > 10);
-      assertEquals(r.steps.map((s: Obj) => s.id), ["get-key", "demo", "tell-user"]);
+      // one command (it gets the key itself), then one sentence; a needs_human is relayed and rerun once, never a loop
+      assertEquals(r.steps.map((s: Obj) => s.id), ["tour", "tell-user"]);
       for (const s of r.steps) assert(typeof s.say === "string" && typeof s.expect === "string");
-      assertEquals(r.steps[0].run, "keystand get deepgram --json");
-      assertEquals(r.steps[1].run, "keystand tour deepgram --json");
-      assert(!("run" in r.steps[2]));
+      assertEquals(r.steps[0].run, "keystand tour deepgram --json");
+      assert(r.steps[0].expect.includes("wait until they say it's done, then run human.then once"), r.steps[0].expect);
+      assert(r.steps[0].expect.includes("don't retry in a loop"));
+      assert(!("run" in r.steps[1]) && r.steps[1].say.includes("tell_user"));
+      assertEquals(r.instant, false);
       assertEquals([h.getCalls.length, h.apis.seen.length], [0, 0]);
       assertEquals((await readTour(home_)).state, "not-started");
     } finally {
       await h.apis.stop();
     }
   }
-  assertEquals(planSteps("weatherapi", true, "Paris").map((s) => s.id), ["demo", "tell-user"]);
+  assertEquals(planSteps("weatherapi", true, "Paris").map((s) => s.id), ["tour", "tell-user"]);
+  assert(planSteps("weatherapi", true, null)[0].say.includes("already has"));
   assertEquals(planSteps("weatherapi", true, "Paris")[0].run, 'keystand tour weather --city "Paris" --json');
 });
 

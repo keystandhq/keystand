@@ -22,6 +22,16 @@ export function check(label: unknown): string {
   return label;
 }
 
+/** The name a new key gets when none was asked for: keystand-<site>-<folder>-<date>, so two keys made the same day in
+ * one folder (Deepgram and OpenRouter on the Windows run were both keystand-proj-2026-12-15) differ by site. The folder
+ * is the .env's, lowercased to letters, digits and dashes, at most 24 characters ("project" when nothing is left). */
+export function defaultLabel(site: string, envDir: string, day: Date = new Date()): string {
+  const folder = (envDir.replace(/[\\/]+$/, "").split(/[\\/]/).pop() ?? "").toLowerCase().replace(/[^a-z0-9-]/g, "-")
+    .replace(/-+/g, "-").replace(/^-+|-+$/g, "").slice(0, 24).replace(/-+$/, "") || "project";
+  const s = site.toLowerCase().replace(/[^a-z0-9-]/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "site";
+  return `keystand-${s}-${folder}-${day.toISOString().slice(0, 10)}`.slice(0, 120);
+}
+
 export const shapeOk = (label: unknown) => typeof label === "string" && valid("label", label);
 export const isLive = (e: any) => !!e && typeof e === "object" && LIVE.includes(e.status);
 export const siteLabel = (e: any) => e.siteLabel || e.label;
@@ -98,6 +108,14 @@ export function resolve<T extends { id?: unknown; label?: unknown; status?: unkn
   if (hits.length > 1) {
     return [null, `${hits.length} keys are labelled ${ref}; give the key id (keystand list --label ${ref})`, hits];
   }
+  // a site name (`keystand check deepgram`): its one live key; several -> the candidates, never a pick
+  const bySite = entries.filter((x) =>
+    x && typeof x === "object" && (x as { site?: unknown }).site === ref && LIVE.includes(x.status as string)
+  );
+  if (bySite.length === 1) return [bySite[0], null, bySite];
+  if (bySite.length > 1) {
+    return [null, `${bySite.length} live ${ref} keys; give the key id or label (keystand list)`, bySite];
+  }
   return [null, `no key ${reprStr(ref)} in the ledger (an id, a unique id prefix, or a label: keystand list)`, []];
 }
 
@@ -116,4 +134,12 @@ export function candidate(e: any) {
     perms: k ? e.perms ?? null : null,
     scope: k ? e.scope ?? null : null,
   };
+}
+
+/** A label for a form that takes only lowercase letters, digits and underscore (recipe labelFormat "snake"):
+ * "keystand-supabase-20261215" -> "keystand_supabase_20261215". Starts with a letter or underscore, at most 64. */
+export function snake(label: string): string {
+  let t = label.toLowerCase().replace(/[^a-z0-9_]+/g, "_").replace(/^_+(?=_)/, "").slice(0, 64);
+  if (!/^[a-z_]/.test(t)) t = "k_" + t;
+  return t.slice(0, 64);
 }

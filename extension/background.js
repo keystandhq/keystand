@@ -26,7 +26,8 @@ const NEXT = "http://127.0.0.1:8798"; // the helper (keystand serve): paired, ha
 // 12: revoke.mode "page" (a row's own link opens a page with one confirm button: engine.js listKeyRows click.pageLink,
 // revokePage) and the site key id in a row link's path (hrefId); the site's own key shape is masked in the rows
 // listKeyRows returns (keyRe, bound per tab by bindKeyRe); a one-key site's row is recorded for a readKey.existing run.
-const ENGINE = 12;
+// 13: step.optional (a first-time setup step before the mint: run when its control is there, skipped when it isn't).
+const ENGINE = 13;
 // Both header spellings are sent for one release so old helpers (X-Keyrack*) and new ones (X-Keystand*) both accept us.
 const HDR = { "X-Keystand": "1", "X-Keyrack": "1", "Content-Type": "application/json" };
 const DEFAULT_LOGIN = ["/login", "/signin", "/sign-in", "/signup", "/sign-up", "/auth", "accounts.google.com"];
@@ -180,7 +181,7 @@ async function needConsent() {
 // one). Icons: tools/make_icons.mjs.
 const TOOLBAR = {
   consent: { icon: "off", badge: "!", color: "#2f5bea", title: "Keystand: agree to automation to start" },
-  setup: { icon: "off", badge: "SET", color: "#5a6683", title: "Keystand: install or start the keystand helper" },
+  setup: { icon: "off", badge: "SET", color: "#5a6683", title: "Keystand: not running. Install it, or run: keystand start" },
   pair: { icon: "", badge: "PAIR", color: "#2f5bea", title: "Keystand: pair this browser (keystand pair <code>)" },
   ready: { icon: "", badge: "", color: "#2f5bea", title: "Keystand: ready" },
   working: { icon: "", badge: "RUN", color: "#15803d", title: "Keystand: getting a key" },
@@ -515,7 +516,7 @@ async function submitManual(site, key) {
     r = await fetch(`${NEXT}/manual`, { method: "POST", headers: { ...HDR, "X-Keystand-Token": nextTok, "X-Keyrack-Token": nextTok }, body: JSON.stringify({ site, token: item.token, key: v.key }) });
     body = await r.json().catch(() => ({}));
   } catch (_) {
-    return { ok: false, error: "The helper isn't running (keystand serve). Nothing was saved." };
+    return { ok: false, error: "Keystand isn't running (keystand start). Nothing was saved." };
   }
   if (!r.ok) return { ok: false, error: body.error || `helper said ${r.status}` };
   await dropManual(site);
@@ -578,8 +579,11 @@ async function waitUrlChange(tabId, url, timeout = 8000) {
 // navigation to its start page decides whether the site really insists on it (then it is the human's).
 const ONBOARDING = ["/onboarding", "/welcome", "/getting-started"];
 const HUMAN_ONLY = [...ONBOARDING, "/verify-email", "/accept-terms"];
-const onLoginPage = (url, recipe, onboarding = true) => [...(recipe.loginPatterns || DEFAULT_LOGIN), ...HUMAN_ONLY]
-  .some((p) => (onboarding || !ONBOARDING.includes(p)) && url.includes(p));
+const onLoginPage = (url, recipe, onboarding = true) => {
+  if ([...(recipe.loginPatterns || DEFAULT_LOGIN), ...HUMAN_ONLY].some((p) => (onboarding || !ONBOARDING.includes(p)) && url.includes(p))) return true;
+  const k = urlKind(url, recipe); // the shared classifier (below) catches what a recipe's own list missed
+  return k === "login" || k === "terms" || (onboarding && k === "setup");
+};
 
 // recipe.loginCookie: is the site's session cookie there? Presence only: the cookie objects never
 // leave this function and the value is never read, logged or sent. Needs the optional "cookies"
@@ -607,6 +611,41 @@ async function isLoginPage(tabId, recipe, onboarding = true) {
   return !!(p && p.termsGate);
 }
 
+// The provider account's display name seen on its chooser during a run, by the run's tab: memory only, dropped when
+// the tab closes; used only to fill a site's first-time name fields (signInPage "onboarding").
+const runAccountName = new Map();
+// A sign-up this run started (a provider press, a sign-up link, an emailed code sent), by the run's tab, for 15 minutes:
+// the sign-in routine runs once per pass of signInBeforeSteps, and a new account's terms or first-time page often comes
+// up in the NEXT pass (the start page reopened after the provider). Before, that pass began with "no sign-up this run"
+// and refused the terms box (Fireworks, Anthropic: "terms-not-signup", Windows run 2026-12-15). Memory only.
+const runSignup = new Map();
+const signupThisRun = (tabId) => { const at = runSignup.get(tabId); return !!at && Date.now() - at < 15 * 60 * 1000; };
+if (typeof chrome !== "undefined" && chrome.tabs && chrome.tabs.onRemoved) chrome.tabs.onRemoved.addListener((id) => { runAccountName.delete(id); runSignup.delete(id); });
+// A site's first-time pages, by a path SEGMENT anywhere in the path (/app/onboarding counts: ElevenLabs, AI Studio).
+const SETUP_PATH = /(^|\/)(onboarding|welcome|getting-started|about-you|profile-setup|survey|registration)(\/|$)/;
+const setupPage = (url) => { try { return SETUP_PATH.test(new URL(url).pathname.toLowerCase()); } catch (_) { return false; } };
+// What an address alone says the page is, one answer for the whole run: "provider" (Google/GitHub/Microsoft sign-in),
+// "login" (the site's own sign-in / sign-up / OAuth callback, or a separate auth host), "terms" (an accept-the-terms
+// step), "setup" (a new account's first-time pages), else "app". A sign-in word beats a first-time word
+// (/welcome/login is a sign-in). The auth-host rule (auth.*, accounts.*, login.*, sso.*, *.auth0.com) never applies
+// to the recipe's own start or keys page host. Checked against the addresses real runs visited
+// (tests/fixtures/page-kinds.json) and against every recipe's start and keys page, which must all be "app".
+const LOGIN_PATH = /(^|\/)(login|log-in|signin|sign-in|sign_in|signup|sign-up|sign_up|register|authenticate|sso-callback|protect-check|oauth|users\/sign_in|u\/login|__\/auth)(\/|$)/;
+const TERMS_PATH = /(^|\/)(accept-tos|accept-terms|terms\/accept)(\/|$)/;
+const AUTH_HOST = /^(auth|accounts?|login|sso|signin)\.|\.auth0\.com$/;
+function urlKind(url, recipe = null) {
+  let u;
+  try { u = new URL(url); } catch (_) { return "app"; }
+  if (signInProvider(url)) return "provider";
+  const path = u.pathname.toLowerCase(), host = u.hostname.toLowerCase();
+  if (LOGIN_PATH.test(path)) return "login";
+  if (TERMS_PATH.test(path)) return "terms";
+  if (SETUP_PATH.test(path)) return "setup";
+  const own = [recipe && recipe.startUrl, recipe && recipe.keysPage].some((x) => { try { return new URL(x).hostname.toLowerCase() === host; } catch (_) { return false; } });
+  if (!own && AUTH_HOST.test(host)) return "login";
+  return "app";
+}
+
 // A human is needed (log in, or confirm the password again): show the tab, badge, wait.
 async function waitForHuman(tabId, badge, done, kind, message) {
   look.human = String(badge || "YOU");
@@ -616,13 +655,16 @@ async function waitForHuman(tabId, badge, done, kind, message) {
     if (tab && tab.windowId != null) await chrome.windows.update(tab.windowId, { focused: true }).catch(() => {});
     const t0 = Date.now();
     try {
-      while (Date.now() - t0 < 5 * 60 * 1000) {
+      // 4 minutes: the helper gives a run 6 (seconds: 360), so the human-facing reason arrives before its own timeout
+      let last = null;
+      while (Date.now() - t0 < 4 * 60 * 1000) {
         await sleep(1500);
         checkStop();
         const t = await chrome.tabs.get(tabId);
+        last = t.url;
         if (t.status === "complete" && await done()) return;
       }
-      throw new RunError(kind, message);
+      throw new RunError(kind, typeof message === "function" ? await message(last) : message);
     } finally {
       traceAdd(traceAt(tabId), "humanMs", Date.now() - t0);
     }
@@ -645,7 +687,21 @@ const waitForHumanLogin = (tabId, recipe, policy = null, log = null) => {
     tried.add(open.id);
     if (await trySignIn(tabId, recipe, policy, log, "popup")) return true;
     return !(await isLoginPage(tabId, recipe).catch(() => true));
-  }, "needs-login", "Timed out waiting for you to log in");
+  }, "needs-login", async (url) => {
+    // A site's own welcome / onboarding questions after a sign-up (Cohere's /welcome/about-you) are the human's to answer.
+    let path = "";
+    try { path = new URL(url).pathname; } catch (_) { /* no URL */ }
+    const lastStop = [...(log || [])].reverse().find((e) => e && e.event === "signin" && e.outcome === "stopped");
+    if (lastStop && lastStop.reason === "captcha") return `${recipe.site} showed a CAPTCHA in the open Chrome tab (Keystand never solves one): solve it and finish signing in there, then run the same command again`;
+    // a page with no sign-in controls at all (no password, email or provider button) is asking something else: a new
+    // account's question (Anthropic's /create "How will you use the Claude API? Individual / Organization", which the
+    // recipe's loginPatterns list), not a sign-in
+    // (never on a provider's page: Google's "Sign in to <site>" confirm has no email box either; Cartesia, 2026-12-15)
+    if (urlKind(url, recipe) === "provider") return `${recipe.site}'s sign-in stopped on the provider's page (Google, GitHub or Microsoft) in the open Chrome tab: finish it there, then run the same command again`;
+    const noSignIn = (await inPage(tabId, signInSignals).catch(() => true)) === false;
+    if (ONBOARDING.some((p) => path.startsWith(p)) || setupPage(url) || noSignIn) return `${recipe.site} is asking sign-up questions in the open Chrome tab: answer them, then run the same command again`;
+    return `waited 4 minutes for a sign-in to ${recipe.site} in the open Chrome tab: sign in there, then run the same command again`;
+  });
 };
 
 // ---------- agent sign-in (docs/agent-sign-in.md; extension/signin.js) ----------
@@ -745,6 +801,8 @@ async function signInCodeDiscover(site, domains, sentAt, runTab) {
 // tab id -> [{id, windowId}]. Only trySignIn acts in such a popup, with the provider routine; drive commands never
 // reach it (they resolve their tab by session id, and a provider page gets no raw drive action anyway).
 const popupWatch = new Map();
+// An OAuth callback page in a popup: the site closes it itself once it has the sign-in (never driven).
+const popupCallback = (u) => { try { return /(^|\/)(sso-callback|callback|oauth2?\/callback|__\/auth\/handler)(\/|$)/i.test(new URL(u).pathname); } catch (_) { return false; } };
 const blankUrl = (u) => !u || u === "about:blank";
 // After a provider press on the site's page: a popup ({popup}), a navigation of the tab itself ({nav}), Chrome's popup
 // blocker answering window.open with null and no fallback navigation ({blocked}), or nothing within 5 s ({none}).
@@ -832,6 +890,8 @@ async function providerPopupOf(tabId, domains, skip = null) {
     if (!t || t.id === tabId || t.openerTabId !== tabId || (skip && skip.has(t.id))) continue;
     const u = !blankUrl(t.url) ? t.url : t.pendingUrl;
     if (u && signInWhere(u, domains) === "provider" && signInProvider(u)) return t;
+    // the site's OWN sign-in window (its auth host or login path, on the recipe's domains), not an OAuth callback
+    if (u && signInWhere(u, domains) === "site" && urlKind(u) === "login" && !popupCallback(u)) return t;
   }
   return null;
 }
@@ -914,8 +974,9 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
   const cfg = (recipe && recipe.signIn) || {};
   const providers = signInProviders(recipe, pol);
   const profile = await profileEmail();
-  const tried = { sso: false, autofill: false, email: false, code: false, link: false, terms: 0, provUrl: null, provSame: 0 };
-  let code = null, signup = false, route = null, sentAt = 0; // sentAt: when this run pressed the site's send-code button
+  let accountName = runAccountName.get(tabId) || null;
+  const tried = { sso: false, signupLink: false, settle: 0, onboard: 0, autofill: false, email: false, code: false, link: false, terms: 0, provUrl: null, provSame: 0 };
+  let code = null, signup = signupThisRun(tabId), route = null, sentAt = 0; // sentAt: when this run pressed the site's send-code button
   // the run's trace (traced jobs only: extension/trace.js): route, stop reason, page kinds, mail time
   const tr = traceAt(tabId);
   traceLogin(tr);
@@ -975,7 +1036,8 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
       let pt = await popupSettled(popup.id);
       // Back on the site in the popup (its OAuth callback): the site closes it once it has the sign-in. Wait for that,
       // or for a further hop to the provider.
-      if (pt && signInWhere(pt.url, domains) === "site") {
+      // (the site's own sign-in page in the popup, not its callback, is driven like the run's tab, below)
+      if (pt && signInWhere(pt.url, domains) === "site" && !(urlKind(pt.url, recipe) === "login" && !popupCallback(pt.url))) {
         for (const deadline = Date.now() + 10000; pt && Date.now() < deadline && signInWhere(pt.url, domains) === "site";) {
           await sleep(400);
           pt = await chrome.tabs.get(popup.id).catch(() => null);
@@ -1008,7 +1070,14 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
     const where = signInWhere(t.url, domains);
     // After the profile's email went in, the next page asks for a code or says a link was sent, whatever its URL.
     const awaitingEmail = tried.email && !tried.code && !tried.link;
-    if (!popup && where === "site" && route && !awaitingEmail && !(await isLoginPage(tabId, recipe, false))) { signedIn(); say(route, "ok"); return true; }
+    if (!popup && where === "site" && route && !awaitingEmail && !(await isLoginPage(tabId, recipe, false))) {
+      // Not yet: a site's OAuth callback may show the app for a moment and then go back to its sign-in page (Clerk's
+      // /sso-callback with "The External Account was not found": Cartesia, Braintrust, 2026-12-15). Signed in only
+      // when the address has settled and it still isn't a sign-in page; else look again.
+      await settleUrl(tabId, 8000);
+      if (!(await isLoginPage(tabId, recipe, false).catch(() => true))) { signedIn(); say(route, "ok"); return true; }
+      continue;
+    }
     // only = "popup" (an open popup adopted while the person signs in): nothing is pressed on the site's own page
     if (only === "popup" && !popup) { if (route) say("sso", "stopped", "popup-closed"); return false; }
     if (!where) { tracePage(tr, "off-domain"); say(route || "none", "stopped", "off-domain"); return false; }
@@ -1037,7 +1106,7 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
     // The site's pop-ups, for this one step (policy sso_popups): a provider press may open its window.
     const allowed = watching && ssoOk && !tried.sso && providers.length ? await allowSitePopups(t.url, domains, pol).catch(() => null) : null;
     if (allowed && allowed.rule) ownRule = allowed.rule;
-    const r = await inSignIn(cur, { where, provider, profile, providers, listed, domains, signup, code, tried: { ...tried }, only: only === "popup" ? "sso" : only,
+    const r = await inSignIn(cur, { where, provider, profile, providers, listed, domains, signup, code, name: accountName, tried: { ...tried }, only: only === "popup" ? "sso" : only,
       emailCode: !!(cfg.emailCode && cfg.emailCode.from), discover: pol.email_codes === true, trustedAt: onChooser,
       policy: { sign_in: pol.sign_in, sign_up: pol.sign_up, accept_terms: pol.accept_terms, email_codes: pol.email_codes,
         magic_links: pol.magic_links, consent: pol.consent } }).catch(() => null);
@@ -1056,7 +1125,7 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
         log.push({ event: "signin-step", step: n + 1, where, route: "sso", outcome: "clicked", at: new Date().toISOString() });
         say("sso", "stopped", "popup-blocked");
         return false;
-      } else if (!after.nav && !after.gone && await captchaAfterPress(tabId, where, 2)) {
+      } else if (!after.nav && !after.gone && await captchaAfterPress(tabId, where, 10)) { // ~5 s: DeepSeek's hCaptcha took ~3 s
         return captchaStop("sso"); // the provider press brought up a CAPTCHA on the site's page instead
       }
     }
@@ -1065,6 +1134,16 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
       popupWatch.delete(tabId);
       await inPage(tabId, signInPopupWatch, "off").catch(() => null);
     }
+    // Back from the provider, the site may still be on its callback page and move on by itself (OpenRouter / Clerk's
+    // /sso-callback goes to the sign-in page with "The External Account was not found." a moment later): if the page
+    // moves within a few seconds, look again (at most twice) instead of stopping.
+    if (r.outcome === "stopped" && r.reason === "sso-no-effect" && (tried.settle || 0) < 2 && await waitUrlChange(cur, t.url, 8000)) {
+      tried.settle = (tried.settle || 0) + 1;
+      continue;
+    }
+    // Any stop on the site's page: a CAPTCHA that came up meanwhile is the real reason (DeepSeek's Google press brought
+    // up an hCaptcha; the routine then fell to the password form and said "password-empty", 2026-12-15).
+    if (r.outcome === "stopped" && where === "site" && r.reason !== "captcha" && await captchaAfterPress(cur, where, 0)) return captchaStop(r.route);
     if (r.outcome === "stopped") { say(r.route, "stopped", r.reason, r.signal); return false; }
     // One trace line per step (fixed codes only), so a run that loops shows what it did on each page.
     { const rt = SIGNIN_ROUTES.includes(r.route) ? r.route : "none", oc = /^(clicked|filled|need-code|need-link|trusted)$/.test(r.outcome) ? r.outcome : "other";
@@ -1138,6 +1217,15 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
       continue;
     }
     if (r.route === "sso") { tried.sso = true; signup = true; }
+    // the provider account's display name from its chooser row: memory only, this run only, for first-time name fields
+    if (r.route === "chooser" && typeof r.name === "string") { accountName = r.name.slice(0, 60); runAccountName.set(tabId, accountName); }
+    if (r.route === "onboarding" && r.outcome === "clicked") {
+      tried.onboard = (tried.onboard || 0) + 1;
+      if (!log.some((e) => e.event === "signin" && e.route === "onboarding")) log.push(signInEvent("signin", { route: "onboarding", outcome: "ok" }));
+    }
+    // The site said this provider account has no account yet and we followed its sign-up link: the sign-up page's own
+    // provider button may be pressed once more (a sign-up, policy sign_up checked in signInPage).
+    if (r.route === "signup-link" && r.outcome === "clicked") { tried.signupLink = true; tried.sso = false; signup = true; }
     if (r.route === "terms" && r.combined) tried.terms++;
     if (r.route === "autofill") tried.autofill = true;
     if (r.route === "email-code" && r.outcome === "clicked") {
@@ -1154,6 +1242,7 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
   say(route || "none", "stopped", "too-many-steps");
   return false;
   } finally {
+    if (signup && !runSignup.has(tabId)) runSignup.set(tabId, Date.now());
     if (ownRule) await restoreSitePopups(ownRule).catch(() => {});
     if (popupWatch.has(tabId)) {
       popupWatch.delete(tabId);
@@ -1162,11 +1251,40 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
   }
 }
 
+// A signed-out SPA redirects to its login page some seconds after load (Exa's dashboard to auth.exa.ai took longer than
+// the 1.2 s wait, so step 0 ran on the dashboard; 2026-12-15): wait, at most `max` ms, until the address has stayed the
+// same for 1.5 s.
+async function settleUrl(tabId, max = 5000) {
+  const t0 = Date.now();
+  let last = await chrome.tabs.get(tabId).then((t) => t.url).catch(() => "");
+  let since = Date.now();
+  while (Date.now() - t0 < max && Date.now() - since < 1500) {
+    await sleep(300);
+    const u = await chrome.tabs.get(tabId).then((t) => t.url).catch(() => last);
+    if (u !== last) { last = u; since = Date.now(); await waitLoaded(tabId).catch(() => {}); }
+  }
+}
+
+// A signed-out app that showed itself first and went to its sign-in page only later (Clerk on Cartesia: /keys, then
+// /sign-in some seconds after load; Windows run 2026-12-15): a step at or before the mint found nothing, no step has
+// acted yet, and the page is now a sign-in page. Sign in as before the steps and run them again from the start, once.
+// Nothing was made (no step acted), so running the steps again is safe.
+async function lateSignIn(tabId, recipe, opts, tr, st, i, mintAt, found) {
+  if (st.late || st.acted || found || !(mintAt < 0 || i <= mintAt)) return false;
+  const t = await chrome.tabs.get(tabId).catch(() => null);
+  if (!t || !(onLoginPage(t.url, recipe) || await isLoginPage(tabId, recipe).catch(() => false))) return false;
+  st.late = true;
+  noteTab(tabId, "late-signin");
+  await signInBeforeSteps(tabId, recipe, opts, tr);
+  return true;
+}
+
 // Before the run's first step (nothing made yet): while the start page is a sign-in page, sign in (or wait for the
 // human) and open the start page again. A second pass covers a site whose sign-in lands on another sign-in (a console
 // subdomain asking again) or on an onboarding page the start page still redirects to; before, the steps then ran on
 // that page and failed. At most two passes; after that the steps run (and stop) as before.
 async function signInBeforeSteps(tabId, recipe, opts, tr) {
+  await settleUrl(tabId);
   for (let pass = 0; pass < 2 && await isLoginPage(tabId, recipe); pass++) {
     tracePage(tr, "login");
     await signInOrWait(tabId, recipe, opts);
@@ -1175,6 +1293,7 @@ async function signInBeforeSteps(tabId, recipe, opts, tr) {
     await sleep(300);
     await waitLoaded(tabId);
     await sleep(1200); // SPA login walls render after load
+    await settleUrl(tabId); // and a signed-out SPA may redirect to its sign-in some seconds later
   }
 }
 
@@ -1182,6 +1301,11 @@ async function signInBeforeSteps(tabId, recipe, opts, tr) {
 async function signInOrWait(tabId, recipe, opts) {
   const log = opts.signinLog || (opts.signinLog = []);
   if (!(await trySignIn(tabId, recipe, opts.policy, log))) {
+    // A site that refused to make the account (a network block) won't change while we wait: stop now, and say so.
+    const last = [...log].reverse().find((e) => e && e.event === "signin" && e.outcome === "stopped");
+    if (last && last.reason === "signup-refused") {
+      throw new RunError("needs-login", `${recipe.site} refused to make an account from this network (a VPN, proxy or cloud network is often blocked): make the account yourself from another network, then run the same command again`);
+    }
     await waitForHumanLogin(tabId, recipe, opts.policy, log);
     traceSignedIn(traceAt(tabId)); // the person (or the adopted popup) finished it
   }
@@ -1575,6 +1699,7 @@ async function runRecipeV1(site, recipe, opts, onMint) {
   const nonce = crypto.randomUUID().replace(/-/g, "");
   let found = null, account = null, preMint = null, fp0 = null, mintPage = null;
   const befores = new Map(); // page -> the key list seen there before the mint
+  const late = { late: false, acted: false }; // lateSignIn's state for this run
   for (let i = 0; i < recipe.steps.length; i++) {
     let step = recipe.steps[i];
     const where = { step: i, action: step.action };
@@ -1622,7 +1747,7 @@ async function runRecipeV1(site, recipe, opts, onMint) {
       // doStep answers {ok:false} only before it clicks; no answer at all (the page threw, navigated or froze) may
       // come after the click: for the mint that is never followed by another click (mintClickOnce)
       const once = () => inPage(tab.id, doStep, step).then((x) => x || { ok: false, uncertain: true }, () => ({ ok: false, uncertain: true }));
-      const press = () => (i === mintAt ? mintClickOnce(once, where).finally(() => disarmPromptCapture(cap)) : retry(() => inPage(tab.id, doStep, step), 10000));
+      const press = () => (i === mintAt ? mintClickOnce(once, where).finally(() => disarmPromptCapture(cap)) : retry(() => inPage(tab.id, doStep, step), optionalStep(step, i, mintAt, found) ? OPTIONAL_WAIT_MS : 10000));
       if (step.action === "click" && step.expect && !found) {
         // Click until the dialog (or field) it should open appears; see clickUntil for the mint rule.
         const out = await clickUntil({
@@ -1639,7 +1764,10 @@ async function runRecipeV1(site, recipe, opts, onMint) {
         r = await press();
       }
       if (!r && found) break; // tidy-up click failed; we still have the key
-      if (!r) throw new RunError("step-failed", `Couldn't ${step.action} "${[].concat(step.text || step.selector || step.textRe)[0]}" (step ${i}). The site may have changed; re-learn it.`, where);
+      if (!r && optionalStep(step, i, mintAt, found)) { noteTab(tab.id, "optional-skipped"); continue; } // engine 13: setup already done
+      if (!r && await lateSignIn(tab.id, recipe, opts, tr, late, i, mintAt, found)) { i = -1; continue; }
+      if (!r) throw await stepFailed(tab.id, recipe, i, mintAt, `${step.action} "${[].concat(step.text || step.selector || step.textRe)[0]}"`, where);
+      late.acted = true;
       await sleep(700);
       await waitLoaded(tab.id);
       t = await chrome.tabs.get(tab.id);
@@ -1681,7 +1809,7 @@ async function runRecipeV1(site, recipe, opts, onMint) {
         if (!rv) throw new RunError("reveal-failed", `Couldn't click the reveal control in the new key's ${rowScope ? "row" : "dialog"}${lastRv && lastRv.why ? `: ${lastRv.why}` : ""}`, where);
         await sleep(600);
       }
-      const rk = { ...step, from: fromResponse ? "response" : "dom", nonce, baseline: preMint || [], keyRegex: opts.keyRegex || null, shortKeyMin: KRI.shortKeyRegexMin(opts.keyRegex) || 0, rowScope, prompted: takePromptCapture(tab.id) };
+      const rk = { ...step, label: typeof opts.label === "string" ? opts.label : "", from: fromResponse ? "response" : "dom", nonce, baseline: preMint || [], keyRegex: opts.keyRegex || null, shortKeyMin: KRI.shortKeyRegexMin(opts.keyRegex) || 0, rowScope, prompted: takePromptCapture(tab.id) };
       delete rk.reveal;
       const key = await retry(() => inPage(tab.id, readKey, rk), 15000);
       if (fromResponse) await inPage(tab.id, armNetHook, { nonce, disarm: true }).catch(() => {});
@@ -1695,7 +1823,7 @@ async function runRecipeV1(site, recipe, opts, onMint) {
   }
   if (!found) throw new RunError("bad-recipe", "Recipe has no readKey step");
   // "After" picture: the row that wasn't there before (on the same page) is the key we just made.
-  const after = await afterRows(tab.id, befores, mintPage);
+  const after = await afterRowsOrList(tab.id, befores, mintPage, recipe, domains);
   const newRows = after ? (existingKeyRun(recipe) ? existingRowOf(after.rows) : newRowsOf(after.prev, after.rows)) : [];
   // The page the new row was seen on (a keys list under per-account ids, /<org>/<project>/api/keys): the helper
   // keeps it with the row (on the recipe's domains, no query) so a revoke opens the same list.
@@ -1862,6 +1990,7 @@ async function runRecipeV2(site, recipe, opts, onMint) {
   const nonce = crypto.randomUUID().replace(/-/g, "");
   let found = null, account = null, preMint = null, code = null, mintPage = null;
   const befores = new Map(); // page -> the key list seen there before the mint
+  const late = { late: false, acted: false }; // lateSignIn's state for this run
   for (let i = 0; i < recipe.steps.length; i++) {
     let op = KR6.stepOp(recipe.steps[i]);
     const where = { step: i, action: op.type || "?" };
@@ -1932,7 +2061,7 @@ async function runRecipeV2(site, recipe, opts, onMint) {
       }
       const act = () => actV2(tab.id, op, opts.label != null ? opts.label : null);
       const cap = i === mintAt && op.capturePrompt === true ? armPromptCapture(tab.id, domains) : null; // as runRecipeV1
-      const press = () => (i === mintAt ? mintClickOnce(act, where).finally(() => disarmPromptCapture(cap)) : retry(act, 10000)); // as runRecipeV1
+      const press = () => (i === mintAt ? mintClickOnce(act, where).finally(() => disarmPromptCapture(cap)) : retry(act, optionalStep(op, i, mintAt, found) ? OPTIONAL_WAIT_MS : 10000)); // as runRecipeV1
       let r;
       if (op.action === "click" && op.expect && !found) {
         const out = await clickUntil({
@@ -1949,7 +2078,10 @@ async function runRecipeV2(site, recipe, opts, onMint) {
         r = await press();
       }
       if (!r && found) break;
-      if (!r) throw new RunError("step-failed", `Couldn't ${op.action} "${op.label}" (step ${i}). The site may have changed; re-learn it.`, where);
+      if (!r && optionalStep(op, i, mintAt, found)) { noteTab(tab.id, "optional-skipped"); continue; } // engine 13, as runRecipeV1
+      if (!r && await lateSignIn(tab.id, recipe, opts, tr, late, i, mintAt, found)) { i = -1; continue; }
+      if (!r) throw await stepFailed(tab.id, recipe, i, mintAt, `${op.action} "${op.label}"`, where);
+      late.acted = true;
       await sleep(700);
       await waitLoaded(tab.id);
       const t = await chrome.tabs.get(tab.id);
@@ -1994,7 +2126,7 @@ async function runRecipeV2(site, recipe, opts, onMint) {
   }
   if (!found) throw new RunError("bad-recipe", "Recipe has no keystand.readKey step");
   // "After" picture: the row that wasn't there before (on the same page) is the key we just made.
-  const after = await afterRows(tab.id, befores, mintPage);
+  const after = await afterRowsOrList(tab.id, befores, mintPage, recipe, domains);
   const newRows = after ? (existingKeyRun(recipe) ? existingRowOf(after.rows) : newRowsOf(after.prev, after.rows)) : [];
   // The page the new row was seen on (a keys list under per-account ids, /<org>/<project>/api/keys): the helper
   // keeps it with the row (on the recipe's domains, no query) so a revoke opens the same list.
@@ -2175,6 +2307,14 @@ async function rowClickJob(tabId, w) {
 // new, so no row could be pinned). Same rule as listKeyRows' newRow (engine.js).
 const ROW_VOLATILE = /\b(?:just now|right now|(?:about |almost |over |less than )?(?:a few|an?|one|\d+)\s*(?:s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?|d|days?|w|wks?|weeks?|mo|mos|months?|y|yrs?|years?)\s+ago)\b/gi;
 const rowStable = (t) => String(t || "").replace(ROW_VOLATILE, "~");
+// Engine 13, step.optional: a new account's first-time setup step (its "create an organization" or project page), run
+// when its control is there and skipped when it isn't (an account that already did it). Only before the mint and never
+// the mint itself (lint refuses both; checked again here), so a skip can never stand in for, or repeat, a create click.
+const OPTIONAL_WAIT_MS = 5000;
+function optionalStep(step, i, mintAt, found) {
+  return !!step && step.optional === true && step.mints !== true && !found && mintAt >= 0 && i < mintAt;
+}
+
 function newRowsOf(prev, cur) {
   const own = (y) => (y.ids || []).filter((i) => !i.includes("[KEY-LIKE") && !/^reactKey=\d+(?:_|$)/.test(i) && cur.filter((o) => (o.ids || []).includes(i)).length === 1);
   const same = (x, y) => own(y).some((i) => (x.ids || []).includes(i)) || (x.display === y.display && rowStable(x.text) === rowStable(y.text))
@@ -2235,6 +2375,26 @@ function beforeFor(befores, page, mintPage) {
   return null;
 }
 
+// The after picture where the run ended, or else on the keys list: a site that creates on a page of its own
+// (Axiom's /settings/api-tokens/new, Airtable's /create/tokens/new; Windows run 2026-12-15) ends the run on that page
+// or the new token's own page, where no "before" list was seen, so no row was pinned and every revoke needed `match`.
+// Then the recipe's keysPage opens in the same tab (on its domains; the key is already in hand, nothing is clicked)
+// and the new row is looked for there, with time for a slow list to draw.
+async function afterRowsOrList(tabId, befores, mintPage, recipe, domains) {
+  const here = await afterRows(tabId, befores, mintPage);
+  if (here || !recipe || typeof recipe.keysPage !== "string" || !onDomain(recipe.keysPage, domains)) return here;
+  const t = await chrome.tabs.get(tabId).catch(() => null);
+  if (!t || listPageOf(t.url) === listPageOf(recipe.keysPage)) return here;
+  refuseIfStuck(tabId);
+  leavingTab(tabId);
+  await chrome.tabs.update(tabId, { url: recipe.keysPage }).catch(() => null);
+  await sleep(300);
+  await waitLoaded(tabId).catch(() => null);
+  const now = await chrome.tabs.get(tabId).catch(() => null);
+  if (!now || !onDomain(now.url, domains) || onLoginPage(now.url, recipe)) return null;
+  return afterRows(tabId, befores, mintPage, 15000);
+}
+
 // The "after" picture: the key list once a row that wasn't in the "before" list is on it and the list's size holds
 // still. A list that grew, or one new row in a list of the same size (a capped or paged list that dropped its oldest
 // row). {rows, prev, page} or null.
@@ -2283,6 +2443,28 @@ function rowPinKind(rows, all, key) {
 // ({uncertain}: the page threw, navigated or froze after the click) is final: the key may exist, so the run stops
 // there (past the mint: finish by hand) instead of clicking again. null (the v2 locator found nothing yet, before
 // any click) is looked for again.
+// A recipe step found nothing to act on (nothing was clicked: doStep and mintClickOnce answer null only then). At or
+// before the create click, a page that shows sign-in controls and no Sign out is a sign-in the human finishes, not a
+// changed site (no "re-learn it", no heal): kind needs-login, without the step, so the helper never reads it as a run
+// that got past the create click. Anything else is step-failed, as before.
+async function stepFailed(tabId, recipe, i, mintAt, what, where) {
+  // A new account sent to the site's sign-up questions (Cohere /welcome/about-you, Tavily /onboarding/intent) after
+  // the start page: the step isn't there because the questions come first. Their questions (role, use case) are the
+  // human's; say so instead of "re-learn it" (found on Windows with fresh accounts, 2026-12-15).
+  if (mintAt < 0 || i <= mintAt) {
+    const url = await chrome.tabs.get(tabId).then((t) => t.url || "").catch(() => "");
+    let path = "";
+    try { path = new URL(url).pathname.toLowerCase(); } catch (_) {}
+    if (onDomain(url, recipeDomains(recipe)) && /(^|\/)(welcome|onboarding|getting-started|about-you|profile-setup|survey|registration)(\/|$)/.test(path)) {
+      return new RunError("needs-login", `${recipe.site} is asking sign-up questions in the open Chrome tab (a new account): answer them, then run the same command again`, { action: where.action });
+    }
+  }
+  if ((mintAt < 0 || i <= mintAt) && await inPage(tabId, signInSignals).catch(() => false)) {
+    return new RunError("needs-login", `Not signed in to ${recipe.site}: its page shows sign-in buttons where step ${i} (${what}) should be, or Keystand didn't recognise its sign-in page. Sign in to ${recipe.site} in the open Chrome tab, then run the same command again`, { action: where.action });
+  }
+  return new RunError("step-failed", `Couldn't ${what} (step ${i}). The site may have changed; re-learn it.`, where);
+}
+
 async function mintClickOnce(fn, where, timeout = 10000) {
   const t0 = Date.now();
   while (Date.now() - t0 < timeout) {
@@ -2510,7 +2692,9 @@ async function handleJob(job, opt = {}) {
           if (!onDomain(await tabUrl(), a.domains)) throw new RunError("off-domain", "The revoke's tab left the recipe's domains; nothing more was clicked", where);
         };
         await onSite();
-        const ready = await stableRows(t.id, 10000);
+        // 20 s: a keys list on a slow app (Deepgram's, Airtable's: Windows run 2026-12-15) drew its first row after ~8 s
+        // and the revoke gave up; waiting clicks nothing.
+        const ready = await stableRows(t.id, 20000);
         if (!ready) throw new RunError("step-failed", "Key list didn't load", where);
         await onSite();
         tracePage(tr, "keys-page");

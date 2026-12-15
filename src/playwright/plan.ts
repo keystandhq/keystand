@@ -10,7 +10,8 @@ export type Loc =
   | { kind: "name"; name: string } // aria/Name: any control whose accessible name or aria-label matches
   | { kind: "text"; text: string } // text/Visible text
   | { kind: "css"; css: string }
-  | { kind: "xpath"; xpath: string };
+  | { kind: "xpath"; xpath: string }
+  | { kind: "textRe"; re: string }; // no selector, only a text pattern (may hold {scope:name} placeholders)
 
 export interface Pickable {
   pick?: "first" | "last" | number;
@@ -70,8 +71,9 @@ export function toLoc(alt: SelectorAlt): Loc | null {
   }
 }
 
-export function toLocs(sels: SelectorAlt[] | undefined): Loc[] {
-  return (sels ?? []).map(toLoc).filter((x): x is Loc => x !== null);
+export function toLocs(sels: SelectorAlt[] | undefined, textRe?: string): Loc[] {
+  const locs = (sels ?? []).map(toLoc).filter((x): x is Loc => x !== null);
+  return !locs.length && textRe ? [{ kind: "textRe", re: textRe }] : locs;
 }
 
 const labelList = (l: unknown): string[] => (Array.isArray(l) ? l.map(String) : l == null ? [] : [String(l)]);
@@ -90,8 +92,8 @@ export function planRecipe(r: RecipeV2): PwPlan {
       unsupported.push({ i, what });
       steps.push({ op: "unsupported", what });
     };
-    const need = (sels: SelectorAlt[] | undefined, what: string): Loc[] | null => {
-      const locs = toLocs(sels);
+    const need = (sels: SelectorAlt[] | undefined, what: string, re?: string): Loc[] | null => {
+      const locs = toLocs(sels, re);
       if (!locs.length) {
         bad(`${what}: no selector Playwright can use`);
         return null;
@@ -100,7 +102,7 @@ export function planRecipe(r: RecipeV2): PwPlan {
     };
     if (s.type === "navigate") steps.push({ op: "goto", url: s.url });
     else if (s.type === "click" || s.type === "doubleClick") {
-      const locs = need(s.selectors, s.type);
+      const locs = need(s.selectors, s.type, x.textRe);
       if (locs) {
         steps.push({
           op: "click",
@@ -131,7 +133,7 @@ export function planRecipe(r: RecipeV2): PwPlan {
         const locs = need(p.selectors, "fill");
         if (locs) steps.push({ op: "fill", locs, value: String(p.value ?? "") });
       } else if (s.name === "keystand.mint") {
-        const locs = need(p.selectors, "mint");
+        const locs = need(p.selectors, "mint", p.textRe ?? x.textRe);
         if (locs) {
           steps.push({
             op: "mint",
@@ -160,7 +162,7 @@ export function planRecipe(r: RecipeV2): PwPlan {
           ...(p.want ? { want: String(p.want) } : {}),
         });
       } else if (s.name === "keystand.select") {
-        const locs = need(p.selectors, "select");
+        const locs = need(p.selectors, "select", p.textRe);
         if (locs) {
           steps.push({
             op: "select",
@@ -201,6 +203,8 @@ export function locExpr(l: Loc, page = "page"): string {
       return `${page}.locator(${q("xpath=" + l.xpath)})`;
     case "css":
       return `${page}.locator(${q(l.css)})`;
+    case "textRe":
+      return `${page}.getByText(new RegExp(${q(l.re)}, "i"))`;
   }
 }
 

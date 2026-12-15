@@ -105,11 +105,18 @@ export function powershellPath(get: EnvGet = denoEnv): string | null {
 
 /** The user name icacls grants: DOMAIN\user, from %USERDOMAIN%\%USERNAME%. null when it isn't a plain name. */
 export function aclUser(get: EnvGet = denoEnv): string | null {
+  return aclUsers(get)[0] ?? null;
+}
+
+/** The names to try, in order: DOMAIN\user, then the bare user name. A process started over SSH sees
+ * USERDOMAIN=WORKGROUP for a local account, which names no account ("No mapping between account names and security
+ * IDs"); the bare name resolves to the local account first. Only plain names. */
+export function aclUsers(get: EnvGet = denoEnv): string[] {
   const u = get("USERNAME");
-  if (!u) return null;
+  if (!u) return [];
   const d = get("USERDOMAIN");
-  const full = d ? `${d}\\${u}` : u;
-  return /^[\w .@\\-]{1,120}$/.test(full) && !full.includes("..") ? full : null;
+  const ok = (n: string) => /^[\w .@\\-]{1,120}$/.test(n) && !n.includes("..");
+  return [...new Set([d ? `${d}\\${u}` : u, u])].filter(ok);
 }
 
 /** The icacls arguments that leave `path` readable and writable only by `user` (no inherited entries). A folder
@@ -123,6 +130,39 @@ export function icaclsArgs(path: string, user: string, isDir: boolean): string[]
 /** Windows path notation for a path given with `/` (what src/core/path.ts hands out): C:/a/b to C:\a\b. */
 export function toNative(p: string, win: boolean = isWindows): string {
   return win ? p.replaceAll("/", "\\") : p;
+}
+
+// ---- what a person reads on this OS (help text, doctor lines, paths in messages; docs/windows.md "Words and paths")
+// On Windows: `~/.keystand/tour` reads `%USERPROFILE%\.keystand\tour`, a home-folder path the same, `0600` reads
+// "owner-only" (Keystand restricts the file to your account with icacls; there are no mode bits). Elsewhere the text
+// is unchanged. Display only: never feed the result back into a file call.
+
+/** "0600" on macOS and Linux, "owner-only" on Windows. */
+export const ownerOnly = (win: boolean = isWindows): string => win ? "owner-only" : "0600";
+
+/** A path as a person on this OS writes it. Windows: the home folder (or `~`) becomes %USERPROFILE%, slashes become
+ * backslashes. Elsewhere unchanged. */
+export function showPath(p: string, win: boolean = isWindows, get: EnvGet = denoEnv): string {
+  if (!win) return p;
+  let s = p.replaceAll("/", "\\");
+  const home = homeDir(get, true)?.replaceAll("/", "\\").replace(/\\+$/, "");
+  if (s === "~" || s.startsWith("~\\")) s = "%USERPROFILE%" + s.slice(1);
+  else if (home && (s.toLowerCase() === home.toLowerCase() || s.toLowerCase().startsWith(home.toLowerCase() + "\\"))) {
+    s = "%USERPROFILE%" + s.slice(home.length);
+  }
+  return s;
+}
+
+/** Prose with `~/...` paths and "0600" in it, as a person on this OS reads it (Windows: %USERPROFILE%\..., backslashes,
+ * "owner-only"). Elsewhere unchanged. */
+export function forPeople(text: string, win: boolean = isWindows): string {
+  if (!win) return text;
+  return text
+    .replace(
+      /~\/[A-Za-z0-9_.\-/*<>]*[A-Za-z0-9_*>]|~\/(?=[\s`)'",;:]|$)/g,
+      (m) => "%USERPROFILE%\\" + m.slice(2).replaceAll("/", "\\"),
+    )
+    .replace(/\b0600\b/g, "owner-only");
 }
 
 /** The taskkill arguments that end a process and everything it started (`taskkill /T /F /PID`).

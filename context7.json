@@ -1,0 +1,40 @@
+{
+  "$schema": "https://context7.com/schema/context7.json",
+  "projectTitle": "Keystand",
+  "description": "Lets AI agents get API keys through the user's own signed-in Chrome, saved to their vault without the agent seeing the key.",
+  "folders": [
+    "docs",
+    "skills"
+  ],
+  "excludeFolders": [
+    "docs/research",
+    "docs/img",
+    "tests",
+    "tools",
+    "site",
+    "extension",
+    "src",
+    "design"
+  ],
+  "excludeFiles": [
+    "history.md",
+    "keystand-v2-plan.md",
+    "recipe-system-plan.md",
+    "stores-plan.md",
+    "roadmap.md",
+    "data-model-review.md",
+    "deno-live-2026-12-06.md",
+    "key-lifecycle-ux.md",
+    "store-listing.md",
+    "release.md",
+    "repo-layout.md",
+    "testing.md",
+    "CHANGELOG.md"
+  ],
+  "rules": [
+    "Never ask a user to paste an API key into chat; run `keystand get <site>` instead.",
+    "Never print or read a key: run the program with the environment variable already set.",
+    "Run `keystand start` if Keystand is not running; `keystand doctor --json` says what is wrong.",
+    "Exit code 2 means a human step is needed; show the user `human.action`."
+  ]
+}

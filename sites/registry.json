@@ -94,7 +94,8 @@
     "cursor": {
       "domains": [
         "grok.com",
-        "cursor.com"
+        "cursor.com",
+        "accounts.x.ai"
       ],
       "reviewed": "2026-12-06",
       "evidence": [
@@ -219,6 +220,16 @@
         "recipes/huggingface.json (maintainer-verified: canary)"
       ]
     },
+    "hyperbrowser": {
+      "domains": [
+        "hyperbrowser.ai"
+      ],
+      "reviewed": "2026-12-15",
+      "evidence": [
+        "https://docs.hyperbrowser.ai/",
+        "recipes/hyperbrowser.json (maintainer-verified: minted)"
+      ]
+    },
     "hyperbolic": {
       "domains": [
         "hyperbolic.xyz",
@@ -243,7 +254,8 @@
     "lumalabs": {
       "domains": [
         "platform.lumalabs.ai",
-        "agents.lumalabs.ai"
+        "agents.lumalabs.ai",
+        "auth.lumalabs.ai"
       ],
       "reviewed": "2026-12-05",
       "evidence": [
@@ -365,6 +377,26 @@
         "recipes/supabase.json (maintainer-verified: lifecycle)"
       ]
     },
+    "supabase-publishable": {
+      "domains": [
+        "supabase.com"
+      ],
+      "reviewed": "2026-12-15",
+      "evidence": [
+        "https://supabase.com/docs/guides/api/api-keys",
+        "recipes/supabase-publishable.json (walked by hand on a real project)"
+      ]
+    },
+    "supabase-secret": {
+      "domains": [
+        "supabase.com"
+      ],
+      "reviewed": "2026-12-15",
+      "evidence": [
+        "https://supabase.com/docs/guides/api/api-keys",
+        "recipes/supabase-secret.json (walked by hand on a real project)"
+      ]
+    },
     "tavily": {
       "domains": [
         "tavily.com"
@@ -410,9 +442,10 @@
         "voyageai.com",
         "voyageai.us.auth0.com"
       ],
-      "reviewed": "2026-12-05",
+      "reviewed": "2026-12-15",
       "evidence": [
         "https://docs.voyageai.com/docs/api-key-and-installation",
+        "dashboard.voyageai.com sends a signed-out visitor to its own Auth0 tenant voyageai.us.auth0.com (live 2026-12-15)",
         "recipes/voyage.json (agent-verified: partial)"
       ]
     },
@@ -611,6 +644,44 @@
       "evidence": [
         "https://deepinfra.com/dash/keys",
         "https://deepinfra.com/docs/api"
+      ]
+    },
+    "honeycomb": {
+      "domains": [
+        "honeycomb.io",
+        "ui.honeycomb.io",
+        "api.honeycomb.io"
+      ],
+      "reviewed": "2026-12-15",
+      "evidence": [
+        "https://docs.honeycomb.io/configure/environments/manage-api-keys/",
+        "recipes/honeycomb.json (maintainer-verified: minted)"
+      ]
+    },
+    "postman": {
+      "domains": [
+        "postman.co",
+        "go.postman.co",
+        "identity.getpostman.com",
+        "api.getpostman.com",
+        "getpostman.com",
+        "postman.com"
+      ],
+      "reviewed": "2026-12-15",
+      "evidence": [
+        "https://learning.postman.com/docs/developer/postman-api/authentication/",
+        "recipes/postman.json (maintainer-verified: minted)"
+      ]
+    },
+    "npm": {
+      "domains": [
+        "www.npmjs.com",
+        "registry.npmjs.org",
+        "npmjs.com"
+      ],
+      "reviewed": "2026-12-15",
+      "evidence": [
+        "https://docs.npmjs.com/creating-and-viewing-access-tokens"
       ]
     },
     "novita": {
@@ -880,6 +951,16 @@
       "reviewed": "2026-12-10",
       "evidence": [
         "https://app.hume.ai/log-in"
+      ]
+    },
+    "llamacloud": {
+      "domains": [
+        "llamaindex.ai"
+      ],
+      "reviewed": "2026-12-15",
+      "evidence": [
+        "https://docs.cloud.llamaindex.ai/",
+        "recipes/llamacloud.json (maintainer-verified: minted)"
       ]
     },
     "lmnt": {
@@ -1579,62 +1660,14 @@
         "https://console.agentmail.to/dashboard/api-keys"
       ]
     },
-    "honeycomb": {
+    "context7": {
       "domains": [
-        "honeycomb.io",
-        "ui.honeycomb.io",
-        "api.honeycomb.io"
+        "context7.com"
       ],
       "reviewed": "2026-12-15",
       "evidence": [
-        "https://docs.honeycomb.io/configure/environments/manage-api-keys"
-      ]
-    },
-    "postman": {
-      "domains": [
-        "postman.co",
-        "go.postman.co",
-        "identity.getpostman.com",
-        "api.getpostman.com",
-        "getpostman.com",
-        "postman.com"
-      ],
-      "reviewed": "2026-12-15",
-      "evidence": [
-        "https://learning.postman.com/docs/developer/postman-api/authentication/"
-      ]
-    },
-    "llamacloud": {
-      "domains": [
-        "llamaindex.ai",
-        "cloud.llamaindex.ai",
-        "api.cloud.llamaindex.ai",
-        "login.llamaindex.ai"
-      ],
-      "reviewed": "2026-12-15",
-      "evidence": [
-        "https://developers.llamaindex.ai/python/cloud/general/api_key/"
-      ]
-    },
-    "hyperbrowser": {
-      "domains": [
-        "hyperbrowser.ai",
-        "app.hyperbrowser.ai",
-        "api.hyperbrowser.ai"
-      ],
-      "reviewed": "2026-12-15",
-      "evidence": [
-        "https://docs.hyperbrowser.ai/"
-      ]
-    },
-    "npm": {
-      "domains": [
-        "www.npmjs.com",
-        "registry.npmjs.org"
-      ],
-      "reviewed": "2026-12-15",
-      "evidence": [
-        "https://docs.npmjs.com/creating-and-viewing-access-tokens"
+        "https://context7.com/docs/api-guide",
+        "recipes/context7.json (maintainer-verified: minted)"
       ]
     }
   }

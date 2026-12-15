@@ -3,7 +3,7 @@
 import { assert, assertEquals } from "./_assert.ts";
 import { ROOT } from "./_helpers.ts";
 import { sourceDateEpoch, tarGz, tarHeader, zipSorted } from "../../tools/archive.ts";
-import { extensionKeep } from "../../tools/release.ts";
+import { copyExtension, extensionKeep } from "../../tools/release.ts";
 
 async function sha(path: string) {
   const d = await crypto.subtle.digest("SHA-256", await Deno.readFile(path));
@@ -86,5 +86,18 @@ Deno.test("archive: ustar header checksum, the extension filter and SOURCE_DATE_
   } finally {
     if (prev === undefined) Deno.env.delete("SOURCE_DATE_EPOCH");
     else Deno.env.set("SOURCE_DATE_EPOCH", prev);
+  }
+});
+
+Deno.test("archive: every archive carries the unpacked extension: the store zip's files, nothing else", async () => {
+  const d = await Deno.makeTempDir({ prefix: "keystand-ext-copy-" });
+  try {
+    const files = await copyExtension(`${ROOT}/extension`, `${d}/extension`);
+    assert(files.includes("manifest.json") && files.includes("welcome.html") && files.includes("background.js"));
+    assert(files.every(extensionKeep), "only what the store upload keeps");
+    for (const f of files) assert((await Deno.stat(`${d}/extension/${f}`)).isFile, f);
+    assert(files.every((f) => `keystand-10.10.10-rc.1-windows-x64/extension/${f}`.length <= 100), "fits a ustar name");
+  } finally {
+    await Deno.remove(d, { recursive: true });
   }
 });

@@ -227,6 +227,32 @@ fakePathTest("projectscan + detect: same as Python project.scan and stores.detec
   assertEquals(P.envFileNames("A=1\n#B=2\nexport C='op://x'\n"), [["A", "C"], true]);
 });
 
+Deno.test("projectscan: Infisical's .infisical.yaml (current CLI) is read like the legacy .infisical.json", async () => {
+  const home = await tempHome();
+  for (
+    const [name, text] of [
+      [
+        ".infisical.yaml",
+        '# made by infisical init\nsecrets-management:\n  project-id: "ws-456" # here\n  default-environment: staging\nother:\n  project-id: nope\n',
+      ],
+      [".infisical.yml", "secrets-management:\n    project-id: 'ws-789'\n"],
+      [".infisical.json", JSON.stringify({ workspaceId: "ws-123", defaultEnvironment: "dev" })],
+    ]
+  ) {
+    const root = `${home}/${name}`;
+    await Deno.mkdir(root);
+    await Deno.writeTextFile(`${root}/${name}`, text);
+    const m = await P.markers(root, { op_files: [], workflow_vars: [] } as any);
+    const want = {
+      ".infisical.yaml": { project_id: "ws-456", environment: "staging" },
+      ".infisical.yml": { project_id: "ws-789" },
+      ".infisical.json": { project_id: "ws-123", environment: "dev" },
+    }[name];
+    assertEquals(m.infisical, { why: name, opts: want });
+  }
+  assertEquals(P.yamlFlat("a: 1\nb:\n  c: 'x'\n  # d: no\ne: f # g\n"), { a: "1", "b.c": "x", e: "f" });
+});
+
 // ---------------- the Flow-backed parts (WhereCliTest) ----------------
 
 interface World {
@@ -420,7 +446,7 @@ fakePathTest("storeview.whereRepo: env fingerprint, fly delivery, unknown copy",
   await Deno.mkdir(root);
   await Deno.writeTextFile(`${root}/app.js`, "process.env.EXAMPLE_API_KEY; process.env.UNKNOWN_SERVICE_KEY\n");
   await Deno.writeTextFile(`${root}/fly.toml`, 'app = "app1"\n');
-  await Deno.writeTextFile(`${root}/.env`, `EXAMPLE_API_KEY=${KEY}\nUNKNOWN_SERVICE_KEY=zzzzzzzzzzzzzzzzzzzz1\n`);
+  await Deno.writeTextFile(`${root}/.env`, `UNKNOWN_SERVICE_KEY=zzzzzzzzzzzzzzzzzzzz1\n`); // get writes EXAMPLE_API_KEY
   const { run } = await makeFakes(home);
   const fl = new Flow(kr, {
     cfg: await Config.load(kr),

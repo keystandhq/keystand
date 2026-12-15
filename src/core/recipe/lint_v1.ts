@@ -88,14 +88,26 @@ export const TOP_KEYS = new Set([
   "apiSteps",
   "oneKey",
   "create",
+  "labelFormat",
 ]);
 // docs/agent-sign-in.md: how an agent may sign in (no password routes)
 export const SIGNIN_KEYS = new Set(["sso", "emailCode", "note"]);
 export const SIGNIN_SSO = ["github", "google", "microsoft"];
 export const SIGNIN_EMAIL_KEYS = new Set(["from", "since"]);
 export const STEP_KEYS: Record<string, Set<string>> = {
-  click: new Set(["action", "text", "textRe", "selector", "pick", "expect", "mints", "capturePrompt", "note"]),
-  fill: new Set(["action", "selector", "value", "note"]),
+  click: new Set([
+    "action",
+    "text",
+    "textRe",
+    "selector",
+    "pick",
+    "expect",
+    "mints",
+    "capturePrompt",
+    "optional",
+    "note",
+  ]),
+  fill: new Set(["action", "selector", "value", "optional", "note"]),
   select: new Set(["action", "selector", "option", "pick", "note"]),
   goto: new Set(["action", "url", "note"]),
   readKey: new Set(["action", "prefix", "selector", "from", "urlPrefix", "reveal", "existing", "note"]),
@@ -193,8 +205,10 @@ export function labelProblem(v: unknown): string | null {
 // Escapes Python's re accepts; anything else after a backslash (\p, \e, \c...) fails there.
 const PY_ESCAPES = new Set("abBdDfnrsStvwWZAxuUN0123456789".split(""));
 
-export function regexProblem(src: unknown): string | null {
-  if (!isStr(src) || !(plen(src) > 0 && plen(src) <= 100)) return "must be a regex of 1-100 characters";
+export function regexProblem(input: unknown): string | null {
+  if (!isStr(input) || !(plen(input) > 0 && plen(input) <= 100)) return "must be a regex of 1-100 characters";
+  // a {scope:NAME} / {scope:NAME|Default} placeholder is filled by the helper with a plain escaped word pattern
+  const src: string = input.replace(/\{scope:[a-z][a-z0-9_]{0,31}(?:\|[^{}|]{1,40})?\}/g, "x");
   if (/\(\?(?!:)/.test(src)) return "only (?:...) groups are allowed";
   if (/\\[1-9]|\\k</.test(src)) return "no backreferences";
   if (/(?<!\\)[{}]/.test(src)) return "no {} quantifiers";
@@ -298,8 +312,21 @@ export function permsAllowedRules(c: Ctx, steps: unknown[]): void {
   }
 }
 
+/** Playwright-only selector syntax: not CSS, so document.querySelector throws on it and the step or row button matches
+ * nothing (WeatherAPI's "button:has-text('Delete')" refused every revoke; found 2026-12-15). Use the step's `text`, or
+ * a CSS attribute of the element itself. */
+export function notCssProblem(sel: unknown): string | null {
+  if (!isStr(sel)) return null;
+  if (/:(has-text|text|text-is|text-matches|visible|nth-match)\(|:visible\b|>>|^(text|css|xpath)=/i.test(sel)) {
+    return "Playwright-only syntax (:has-text, :text, :visible, >>) is not CSS and matches nothing in the page; use the step's text, or a CSS attribute";
+  }
+  return null;
+}
+
 export function rowSelectorProblem(sel: unknown): string | null {
   if (!isStr(sel) || !(plen(sel) > 0 && plen(sel) <= 100)) return "a CSS selector of 1-100 characters";
+  const nc = notCssProblem(sel);
+  if (nc) return nc;
   if (sel.split(":has(").length - 1 > 1) return "at most one :has( (keep it short; it runs inside one row)";
   if (sel.includes(",")) return "one selector, not a list (it must match exactly one element in the row)";
   if ([EMAIL_RE, KEY_RE, UUID_RE, DIGITS_RE].some((x) => x.test(sel)) || sel.includes("://")) {
@@ -313,9 +340,8 @@ export function rowSelectorProblem(sel: unknown): string | null {
 
 export function rowTextProblem(t: unknown): string | null {
   if (!isStr(t) || !(plen(t) > 0 && plen(t) <= 120)) return "a string of 1-120 characters";
-  // {label} once, and at most one {lastN} (N 3-8). The tail is optional: a page that shows neither a masked key nor
-  // its tail still shows the key's NAME, and a name Keystand chose is enough when exactly one row on the page carries it
-  // (helper matchRows: "row-text-N-rows" ambiguous otherwise, so a name that is also part of another row's text refuses).
+  // {label} once, and at most one {lastN}: a site that shows only a key's name (no mask) is found by that name,
+  // which Keystand chose and which exactly one row must show (the revoke refuses on zero or several rows).
   if (t.split("{label}").length - 1 !== 1 || findAll(ROWTEXT_LAST_RE_G, t).length > 1) {
     return 'must contain {label} once and at most one {lastN} (N 3-8), e.g. "{label}({last3})" or "{label}"';
   }
@@ -600,6 +626,16 @@ export function mintOrderRules(
   }
 }
 
+// Engine 13, step.optional: a first-time setup step (a new account's "create an organization" or project page) that
+// runs when its control is on the page and is skipped when it isn't. Only before the mint, never the mint itself.
+export function optionalRule(c: Ctx, optionals: number[], mints: number[]): void {
+  for (const i of optionals) {
+    if (!mints.length || i > mints[0]) {
+      c.E.push(`steps[${i}].optional: only steps before the mints click may be optional`);
+    }
+  }
+}
+
 function lintStepsV1(c: Ctx): void {
   const { r, E } = c;
   let steps = r.steps;
@@ -609,9 +645,14 @@ function lintStepsV1(c: Ctx): void {
     E.push("steps: must be a non-empty list");
     steps = [];
   }
-  const mints: number[] = [], reads: number[] = [];
+  const mints: number[] = [], reads: number[] = [], optionals: number[] = [];
   steps.forEach((st: unknown, i: number) => {
     const p = `steps[${i}]`;
+    if (isObj(st) && "optional" in st) {
+      if (st.optional !== true) E.push(`${p}.optional: must be true (or absent)`);
+      else if (st.mints === true) E.push(`${p}.optional: never on the mints click`);
+      else optionals.push(i);
+    }
     if (!isObj(st) || !isStr(st.action) || !Object.hasOwn(STEP_KEYS, st.action)) {
       E.push(`${p}: action must be one of ['checkPerms', 'click', 'fill', 'gmailCode', 'goto', 'readKey', 'select']`);
       return;
@@ -628,6 +669,10 @@ function lintStepsV1(c: Ctx): void {
     if ("textRe" in st) {
       const prob = regexProblem(st.textRe);
       if (prob) E.push(`${p}.textRe: ${prob}`);
+    }
+    {
+      const prob = notCssProblem(st.selector);
+      if (prob) E.push(`${p}.selector: ${prob}`);
     }
     pickRule(c, p, st);
     if (act === "click") {
@@ -675,6 +720,7 @@ function lintStepsV1(c: Ctx): void {
     }
   });
   mintOrderRules(c, mints, reads, steps.length, (i) => isObj(steps[i]) ? steps[i].action === "click" : null, isApi);
+  optionalRule(c, optionals, mints);
   if (reads.length === 1 && mints.length === 1) {
     const rd = steps[reads[0]] as Obj, mt = steps[mints[0]] as Obj;
     const words = [...labelAlts(mt.text), ...["selector", "textRe"].filter((k) => isStr(mt[k])).map((k) => mt[k])];
@@ -865,6 +911,9 @@ export function lintTail(c: Ctx): void {
         }
       }
     }
+  }
+  if ("labelFormat" in r && r.labelFormat !== "snake") {
+    E.push('labelFormat: only "snake" (lowercase letters, digits and underscore)');
   }
   // engine 12: a one-key site rotates by revoking first, then creating (docs/recipes.md "one-key sites")
   if ("oneKey" in r && r.oneKey !== true) E.push("oneKey: must be true (or leave it out)");

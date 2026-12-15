@@ -1,7 +1,7 @@
 // The public site: builds from repo data, leaks nothing key- or person-shaped, every page has its SEO basics,
 // key pages follow the content rules (site/STYLE.md), and the docs cover every command the CLI has.
 import { assert, assertEquals } from "./_assert.ts";
-import { build, MAX_STEPS, PROPS } from "../../site/build.ts";
+import { build, MAX_STEPS, PROPS, WORKS_WITH } from "../../site/build.ts";
 import {
   cmdUrl,
   COMMANDS,
@@ -94,6 +94,11 @@ Deno.test("the free-tier hub lists every site, has a markdown twin, and home and
     const llms = await read(out, "llms.txt");
     assert(llms.includes("/free-ai-api-keys.md"), "free twin in llms.txt");
     assert(llms.includes("## Commands") && llms.includes("/docs/"), "commands and docs in llms.txt");
+    assert(
+      llms.includes("/setup.md") && llms.includes("/llms-full.txt") && llms.includes("keystand start"),
+      "setup for agents",
+    );
+    assert((await read(out, "llms-full.txt")).includes("keystand get"), "the one-file docs");
     assert((await read(out, "sitemap.xml")).includes("/free-ai-api-keys/"), "free hub in the sitemap");
   }));
 
@@ -721,3 +726,11 @@ Deno.test("social preview: every page carries og:image and a large twitter card;
       assert(c.length < 300_000, `${f} is ${c.length} bytes`);
     }
   }));
+
+Deno.test("homepage: the works-with panel names every store Keystand can write to", async () => {
+  const listed = new Set(WORKS_WITH.flatMap((g) => g.items.map((i) => i.id)));
+  const { STORES } = await import("../../src/helper/stores/registry.ts");
+  // wincred waits for the Windows release
+  const missing = Object.keys(STORES).filter((n) => !listed.has(n) && n !== "wincred");
+  assertEquals(missing, []);
+});

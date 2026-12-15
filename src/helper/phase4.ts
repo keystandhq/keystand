@@ -10,7 +10,7 @@ import { apiMint } from "./apimint.ts";
 import { isAbsolute, join } from "../core/path.ts";
 import { keyRegexOf } from "../learn/hooks.ts";
 import { pyMatch, SITE_RE } from "../core/patterns.ts";
-import { resolveRecipe } from "../core/resolve.ts";
+import { type Places, resolveRecipe } from "../core/resolve.ts";
 import { isStep } from "../core/recipe/names.ts";
 import { allowedOf } from "../core/perms.ts";
 import { Config, ConfigError } from "../core/config.ts";
@@ -50,6 +50,7 @@ import {
   valueKnownOf,
 } from "./sitekeys.ts";
 import { gatedApprove } from "./phase3.ts";
+import { KEY_TYPES } from "../generated/sites.ts";
 import { manualOpenRoute, manualSlot, mintStepIndex, newToken, saveSlot } from "./manual.ts";
 import type { Helper } from "./server.ts";
 import { jobPolicy } from "./policy.ts";
@@ -62,11 +63,21 @@ type Res = [number, Obj];
 
 export async function flowFor(
   home: string,
-  o: { forwarded?: Obj; fetchFn?: typeof fetch; cwd?: string | null } = {},
+  o: { forwarded?: Obj; fetchFn?: typeof fetch; cwd?: string | null; places?: Places | null } = {},
 ): Promise<Flow> {
   const cfg = await Config.load(home);
   await migrateLedger(home);
-  const fl = new Flow(home, { cfg, ledger: ledgerFor(home), forwarded: o.forwarded ?? {}, fetchFn: o.fetchFn });
+  // where a store that needs the site's API host (OneCLI) finds the recipe: the caller's places, else the user's
+  // recipes and the verified feed under this home (what a released binary resolves from)
+  const places: Places = o.places ??
+    { userRecipes: join(home, "recipes"), devRecipes: null, feedDir: join(home, "feed"), bundled: null };
+  const fl = new Flow(home, {
+    cfg,
+    ledger: ledgerFor(home),
+    forwarded: o.forwarded ?? {},
+    fetchFn: o.fetchFn,
+    recipeFor: async (site) => (await resolveRecipe(site, { ...places, warn: () => {} }))[0],
+  });
   if (o.cwd) {
     try {
       fl.here = await Project.at(cfg, { start: o.cwd });
@@ -136,6 +147,17 @@ export function nativePromptHuman(site: string, errorInfo: Obj | null): string {
     `command again.`;
 }
 
+/** The human step for a run that stopped on a sign-in (errorInfo kind needs-login): the extension's own sentence when it
+ * already says what to do (a 4-minute wait for a sign-in, a site's sign-up questions, a sign-up the site refused),
+ * else the plain "sign in, then run it again" with the reason after it. Never page text: the extension's messages are
+ * its own fixed sentences with the site's name in them. */
+export function loginHuman(site: string, error: unknown): string {
+  const m = String(error ?? "").trim().replace(/\.$/, "");
+  if (/then run the same command again|by hand$/.test(m)) return m.charAt(0).toUpperCase() + m.slice(1) + ".";
+  return `Sign in to ${site} in Chrome (in the tab Keystand opened), then run the same command again` +
+    (m ? ` (Keystand stopped: ${m}).` : ".");
+}
+
 function failureHints(site: string, errorInfo: Obj | null): string[] {
   const k = errorInfo?.kind;
   if (k === "needs-login") return [`sign in to ${site} in Chrome, then run the same command again`];
@@ -153,11 +175,15 @@ function failureHints(site: string, errorInfo: Obj | null): string[] {
  * 24+ shape through (MapTiler's 20 characters): such a job needs SHORT_KEY_ENGINE (jobNeed). `h`: the helper, or the
  * CLI's { o: { home, repo } }. */
 export async function keyRegexFor(h: KeyRegexSrc, site: string, recipe: any): Promise<string | null> {
-  if (h.o.repo && pyMatch(SITE_RE, site)) {
+  if (pyMatch(SITE_RE, site)) {
     let d: any = null;
-    try {
-      d = JSON.parse(await fs.readText(join(h.o.repo, "patterns", `${site}.json`)));
-    } catch { /* no catalog entry */ }
+    if (h.o.repo) {
+      try {
+        d = JSON.parse(await fs.readText(join(h.o.repo, "patterns", `${site}.json`)));
+      } catch { /* no catalog entry */ }
+    }
+    // an installed binary has no checkout: the key types baked in at compile (src/generated/sites.ts)
+    if (d === null && Object.hasOwn(KEY_TYPES, site)) d = { keyTypes: KEY_TYPES[site] };
     const pre = recipePrefixRaw(recipe);
     const rx: string[] = [];
     for (const kt of Array.isArray(d?.keyTypes) ? d.keyTypes : []) {
@@ -297,7 +323,7 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }): Promise<Res> {
   const cwd = typeof b.cwd === "string" && isAbsolute(b.cwd) ? b.cwd : null;
   let fl: Flow;
   try {
-    fl = await flowFor(h.o.home, { forwarded: fwd, fetchFn: h.o.fetchFn });
+    fl = await flowFor(h.o.home, { forwarded: fwd, fetchFn: h.o.fetchFn, places: h.o.places });
   } catch (x) {
     if (x instanceof ConfigError) return [400, { error: `~/.keystand/config.json: ${x.message}` }];
     throw x;
@@ -314,11 +340,8 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }): Promise<Res> {
     b.to = rec;
   }
   try {
-    const envDir = env.slice(0, env.lastIndexOf("/"));
-    const project = (envDir.slice(envDir.lastIndexOf("/") + 1).toLowerCase().replace(/[^a-z0-9-]/g, "-")
-      .replace(/^-+|-+$/g, "")) || "project";
-    let label = `keystand-${project}-${new Date().toISOString().slice(0, 10)}`.slice(0, 120);
-    const pickLabel = b.label != null ? b.label : null;
+    let label = labels.defaultLabel(site, env.slice(0, env.lastIndexOf("/")));
+    let pickLabel = b.label != null ? b.label : null;
     const pickId = b.key_id != null ? b.key_id : null;
     if (pickLabel !== null && !labels.shapeOk(pickLabel)) {
       return [400, { error: "bad label (letters, digits, . _ -; max 128 chars)" }];
@@ -326,7 +349,12 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }): Promise<Res> {
     if (pickId !== null && !(typeof pickId === "string" && labels.ID_REF_RE.test(pickId))) {
       return [400, { error: "bad key id (4-12 hex characters)" }];
     }
+    // a form that takes only lowercase letters, digits and underscore (recipe labelFormat): the label is made that
+    // before the run, so the key's label and its name on the site are the same
+    const snaked = recipe.labelFormat === "snake";
+    if (snaked && pickLabel !== null) pickLabel = labels.snake(pickLabel);
     if (pickLabel !== null) label = pickLabel;
+    else if (snaked) label = labels.snake(label);
     const keyRegex = await keyRegexFor(h, site, recipe);
     const need = jobNeed(recipe, keyRegex);
     const eerr = h.engineError(target, need);
@@ -416,7 +444,21 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }): Promise<Res> {
       }
       tr.v = r.trace ?? tr.v;
       if (r.timeout) {
-        throw new MintFailed(504, { error: "The extension didn't answer. Is Chrome open with Keystand paired?" }, true);
+        throw new MintFailed(504, {
+          error:
+            "Keystand was still waiting in Chrome after 6 minutes (most often for a sign-in or a site's sign-up questions in the open tab): finish it there, then run the same command again",
+        }, true);
+      }
+      // The helper checks what came back too: the site's key format in full, and never the key's own name (WeatherAPI,
+      // 2026-12-15: a row's label was read as the key, stored, and the check then said unauthorised). The create click
+      // happened, so it goes the finish-by-hand way below; nothing is stored.
+      if (!r.error && typeof r.key === "string") {
+        const [, bad] = validateKey(r.key, recipePrefix(recipe), keyRegex, lbl);
+        if (bad) {
+          delete r.key;
+          r.error = `Keystand read something on the page that isn't a ${site} key (it ${bad}), so nothing was stored`;
+          r.errorInfo = { kind: "key-rejected", step: mintAt >= 0 ? mintAt : null };
+        }
       }
       if (r.error) {
         if (r.errorInfo?.kind === "needs-login") { // remember it: the next routing sees it
@@ -450,7 +492,7 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }): Promise<Res> {
           recipeMeta: meta,
           hints: failureHints(site, r.errorInfo ?? null),
           ...(after ? { manual: true } : {}),
-        }, r.errorInfo?.kind !== "needs-login" && r.errorInfo?.kind !== "off-domain");
+        }, mayHaveMinted(r.errorInfo ?? null, mintAt));
       }
       Object.assign(seen, r);
       await h.learnSite(site, r.profile || h.runProfile(target), r.account, "signed-in", "mint");
@@ -502,6 +544,16 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }): Promise<Res> {
           });
           r.error = x.body.error ?? null;
           return [200, { ok: false, result: r, errorInfo: x.body.errorInfo ?? null, recipeMeta: meta }];
+        }
+        if (x.body?.errorInfo?.kind === "needs-login") { // the human's: a sign-in Keystand couldn't finish (nothing made)
+          const r = result("needs_human", {
+            action: "needs-login",
+            site,
+            variable: varName,
+            human: human(loginHuman(site, x.body.error), `keystand get ${site}`),
+          });
+          r.error = x.body.error ?? null;
+          return [200, { ok: false, result: r, errorInfo: x.body.errorInfo, recipeMeta: meta }];
         }
         if (x.body?.errorInfo?.kind === "native-prompt") { // the human's: a browser prompt the guard won't answer
           const r = result("needs_human", {
@@ -620,7 +672,11 @@ export async function revokeWith(
   // Never trust a client-claimed "human": every caller of this route is treated as an agent (a claim of
   // "unattended" only restricts more). Human-only consent is a click in the Keystand popup (approve(), below).
   const driver: Driver = b.driver === "unattended" ? "unattended" : "agent";
-  const fl = await flowFor(h.o.home, { fetchFn: h.o.fetchFn, cwd: typeof b.cwd === "string" ? b.cwd : null });
+  const fl = await flowFor(h.o.home, {
+    places: h.o.places,
+    fetchFn: h.o.fetchFn,
+    cwd: typeof b.cwd === "string" ? b.cwd : null,
+  });
   try {
     const entries = await fl.ledger.load();
     const [e, prob, hits] = labels.resolve(entries, String(b.id ?? "-"));
@@ -810,6 +866,11 @@ async function revokeOnSiteRun(
           site: e.site,
           error: r.error,
           notes: failureHints(e.site, r.errorInfo ?? null),
+          human: r.errorInfo?.kind === "needs-login"
+            ? human(loginHuman(e.site, r.error), `keystand revoke ${e.id} --yes`)
+            : r.errorInfo?.kind === "native-prompt"
+            ? human(nativePromptHuman(e.site, r.errorInfo), `keystand revoke ${e.id} --yes`)
+            : null,
         },
       ),
       reason: r.errorInfo?.kind === "needs-login"
@@ -870,7 +931,7 @@ async function revokeOnSiteRun(
 
 // ---------------------------------------------------------------- match
 export async function matchRoute(h: Helper, b: Obj): Promise<Res> {
-  const fl = await flowFor(h.o.home, { fetchFn: h.o.fetchFn });
+  const fl = await flowFor(h.o.home, { places: h.o.places, fetchFn: h.o.fetchFn });
   try {
     if (typeof b.cwd === "string") fl.here = await Project.at(fl.cfg, { start: b.cwd }).catch(() => null);
     const [e, why, hits] = labels.resolveId(await fl.ledger.load(), String(b.id ?? "-"));
@@ -887,7 +948,9 @@ export async function matchRoute(h: Helper, b: Obj): Promise<Res> {
     if (!key || !recipe || !(listUrl || recipe.keysPage)) {
       return [400, { error: "need a readable copy of the key (keystand where) and a keysPage in the recipe" }];
     }
-    const rt = await h.route(null, e.site, null);
+    // the profile that made the key, while it is connected (as revoke does): with several Chrome profiles signed in
+    // to the site, routing by site alone could read another profile's keys page and find none of ours
+    const rt = await h.route(revokeProfile(h, e), e.site, null);
     if (rt.error) return [409, { error: rt.error, kind: rt.kind, profiles: rt.candidates }];
     const keyRegex = await keyRegexFor(h, e.site, recipe).catch(() => null);
     const r = await h.dispatch("keyrows", {
@@ -1027,7 +1090,7 @@ export async function checkValueRoute(h: Helper, b: Obj): Promise<Res> {
 
 /** A popup approval for one key and action (rotate of a key Keystand didn't make; lifecycle decision 2). */
 export async function approveRoute(h: Helper, b: Obj): Promise<Res> {
-  const fl = await flowFor(h.o.home, { fetchFn: h.o.fetchFn });
+  const fl = await flowFor(h.o.home, { places: h.o.places, fetchFn: h.o.fetchFn });
   try {
     const [e] = labels.resolve(await fl.ledger.load(), String(b.id ?? "-"));
     if (!e) return [404, { approved: false, error: "no such key" }];
@@ -1114,7 +1177,7 @@ export async function trackLearnKey(
 ): Promise<Obj> {
   let fl: Flow;
   try {
-    fl = await flowFor(h.o.home, { fetchFn: h.o.fetchFn });
+    fl = await flowFor(h.o.home, { places: h.o.places, fetchFn: h.o.fetchFn });
   } catch (x) {
     if (x instanceof ConfigError) return { status: "error", error: `~/.keystand/config.json: ${x.message}` };
     throw x;
@@ -1241,3 +1304,11 @@ export const P4_ROUTES: Record<string, (h: Helper, b: Obj) => Promise<Res>> = {
   "/p4/manual-open": manualOpenRoute,
 };
 export const _forTests = { join };
+
+/** Whether a failed run may have made a key (its pending row stays an "interrupted mint" for `doctor`): not a sign-in
+ * or off-domain stop, and not a step the run reported before the create step (the extension's own pastMint rule). An
+ * error with no step (a timeout) may have, so it stays flagged. */
+export function mayHaveMinted(info: { kind?: unknown; step?: unknown } | null, mintAt: number): boolean {
+  if (info?.kind === "needs-login" || info?.kind === "off-domain") return false;
+  return !(Number.isInteger(info?.step) && mintAt >= 0 && (info!.step as number) < mintAt);
+}

@@ -57,7 +57,7 @@ test("the two commands and the agent line are the ones the CLI has", () => {
   assert.ok(html.includes("<code id=\"tour-cmd-deepgram\">keystand tour deepgram</code>"));
   assert.ok(html.includes("<code id=\"tour-cmd-weather\">keystand tour weather</code>"));
   assert.ok(html.includes("Hear your agent talk") && html.includes("Ask your agent about the weather"));
-  assert.ok(html.includes("then run keystand tour."), "the install prompt ends with the tour");
+  assert.ok(html.includes("Then run keystand tour."), "the install prompt ends with the tour (the last command)");
   assert.ok(html.includes('src="tour.js"') && read("popup.html").includes('src="tour.js"'));
 });
 

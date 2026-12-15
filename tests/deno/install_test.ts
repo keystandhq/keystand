@@ -83,7 +83,9 @@ const SSH_KEYGEN = await sshKeygenVerifies();
 type Sig = "both" | "none" | "other-key" | "ssh-only" | "raw-only";
 
 /** A fake GitHub release folder: <root>/download/v<ver>/{archive,SHA256SUMS(.sig,.ed25519)} and <root>/latest. */
-async function fakeRelease(opts: { badSum?: boolean; noLine?: boolean; sig?: Sig; tamperSums?: boolean } = {}) {
+async function fakeRelease(
+  opts: { badSum?: boolean; noLine?: boolean; sig?: Sig; tamperSums?: boolean; ext?: boolean } = {},
+) {
   const root = await Deno.makeTempDir({ prefix: "keystand-fake-release-" });
   const name = `keystand-${VERSION}-${target}`;
   const stage = `${root}/stage/${name}`;
@@ -91,6 +93,11 @@ async function fakeRelease(opts: { badSum?: boolean; noLine?: boolean; sig?: Sig
   for (const b of ["keystand", "keystand-helper"]) {
     await Deno.writeTextFile(`${stage}/${b}`, `#!/bin/sh\necho "${b} ${VERSION} (fake)"\n`);
     await Deno.chmod(`${stage}/${b}`, 0o755);
+  }
+  if (opts.ext) { // the unpacked extension, as tools/release.ts packs it
+    await Deno.mkdir(`${stage}/extension/icons`, { recursive: true });
+    await Deno.writeTextFile(`${stage}/extension/manifest.json`, '{"manifest_version": 3}\n');
+    await Deno.writeTextFile(`${stage}/extension/icons/16.png`, "png\n");
   }
   const rel = `${root}/download/v${VERSION}`;
   await Deno.mkdir(rel, { recursive: true });
@@ -168,7 +175,9 @@ Deno.test({
         assert(st.isFile && (st.mode! & 0o111) !== 0, `${b} is executable`);
       }
       assert(r.stdout.includes(`keystand ${VERSION} (fake)`), "runs the installed binary");
-      for (const next of ["doctor", "pair <code>", "keystand-helper serve", "Chrome extension"]) {
+      for (
+        const next of ["doctor", "pair <code>", "keystand start", "extension to Chrome", "Allow automation", "tour"]
+      ) {
         assert(r.stdout.includes(next), `next step ${next}: ${r.stdout}`);
       }
       assert(r.stdout.includes("is not on your PATH"), r.stdout);
@@ -184,6 +193,35 @@ Deno.test({
     const top = [];
     for await (const e of Deno.readDir(home)) top.push(e.name);
     assertEquals(top.sort(), [".local", "bin dir"]);
+  } finally {
+    await Deno.remove(rel, { recursive: true });
+    await Deno.remove(home, { recursive: true });
+  }
+});
+
+Deno.test({
+  name: "install.sh: the bundled extension goes to ~/.local/share/keystand/extension and the next steps name it",
+  ignore: !supported || !(SSH_KEYGEN || OPENSSL),
+}, async () => {
+  const rel = await fakeRelease({ ext: true });
+  const home = await tempHome();
+  try {
+    for (const round of [1, 2]) { // a second install replaces the folder
+      const r = await sh(
+        SH,
+        [SCRIPT],
+        env(home, { KEYSTAND_INSTALL_TEST: "1", KEYSTAND_INSTALL_TEST_BASE: `file://${rel}` }),
+      );
+      assertEquals(r.code, 0, r.stdout + r.stderr);
+      const ext = `${home}/.local/share/keystand/extension`;
+      assert((await Deno.stat(`${ext}/manifest.json`)).isFile, `round ${round}`);
+      assert((await Deno.stat(`${ext}/icons/16.png`)).isFile);
+      assert(r.stdout.includes(`click Load unpacked and pick this folder: ${ext}`), r.stdout);
+      assert(r.stdout.includes("open chrome://extensions, turn on Developer mode"), r.stdout);
+      const left = [];
+      for await (const e of Deno.readDir(`${home}/.local/share/keystand`)) left.push(e.name);
+      assertEquals(left, ["extension"], "no temporary copy left behind");
+    }
   } finally {
     await Deno.remove(rel, { recursive: true });
     await Deno.remove(home, { recursive: true });
@@ -511,8 +549,11 @@ Deno.test("install.ps1: reads only documented environment variables", async () =
   ];
   const documented = ["KEYSTAND_VERSION", "KEYSTAND_INSTALL_DIR", "KEYSTAND_NO_START"];
   for (const v of used) assert(system.includes(v) || documented.includes(v), `undocumented $env:${v}`);
-  const header = t.split("\n").slice(0, 25).join("\n");
-  for (const v of documented) assert(header.includes(v), `${v} is documented in the header`);
+  const header = t.split("\n").slice(0, 30).join("\n");
+  for (const v of documented) {
+    assert(header.includes(`$env:${v}='`), `${v} is documented in the header, in PowerShell syntax`);
+    assert(!new RegExp(`^#\\s+${v}=`, "m").test(header), `${v}=... is sh syntax, not PowerShell`);
+  }
   assert(!/KEYSTAND_INSTALL_TEST/.test(t), "no test back door in the Windows installer");
 });
 
@@ -556,4 +597,60 @@ Deno.test("install.ps1: pins the same release key as install.sh, verifies before
 
 Deno.test("install.ps1: the site build serves it", async () => {
   assert((await Deno.readTextFile(`${ROOT}/site/build.ts`)).includes('put("install.ps1"'));
+});
+
+Deno.test("install.ps1: a failure is a failure (exit 1 or a terminating error), never a red line and exit 0", async () => {
+  const t = await Deno.readTextFile(PS1);
+  const tail = t.slice(t.lastIndexOf("try {\n  Install-Keystand"));
+  assert(tail.includes("exit 1") && tail.includes("throw "), tail);
+});
+
+Deno.test("install.ps1: Keystand is 'running' only when the helper it installed runs; start = keystand start", async () => {
+  const code = codeLines(await Deno.readTextFile(PS1)).join("\n");
+  assert(code.includes("$_.Path -ieq $helperExe"), "the running helper is matched by its path");
+  assert(code.includes("Another Keystand helper is running"), "a helper from another folder is named, not counted");
+  assert(code.includes("(Join-Path $dir 'keystand.exe') start"), "the same `keystand start` a person types");
+  assert(!/Stop-Process[^\n]*\$others/.test(code), "another install's helper is never stopped behind your back");
+});
+
+// One sequence everywhere a new user reads it (UX review 29): extension, Allow automation, pair, tour.
+Deno.test("install.sh, install.ps1, the archive README and the setup page print the same four steps", async () => {
+  const { archiveReadme } = await import("../../tools/release.ts");
+  const texts: Record<string, string> = {
+    "install.sh": await Deno.readTextFile(SCRIPT),
+    "install.ps1": await Deno.readTextFile(PS1),
+    "README.txt (windows)": archiveReadme("1.2.3", "windows-x64"),
+    "README.txt (linux)": archiveReadme("1.2.3", "linux-x64"),
+    "homebrew": await Deno.readTextFile(`${ROOT}/packaging/homebrew/keystand.rb`),
+  };
+  const steps = [
+    "1. Add the extension to Chrome: open chrome://extensions, turn on Developer mode (top right),",
+    "click Load unpacked and pick",
+    "2. On the Keystand setup page that opens, click Allow automation.",
+    "pair <code>   (the code is on the setup page)",
+    "4. Your first key: ",
+  ];
+  for (const [where, t] of Object.entries(texts)) {
+    let last = -1;
+    for (const s of steps) {
+      const i = t.indexOf(s, last + 1);
+      assert(i > last, `${where}: "${s}" missing or out of order`);
+      last = i;
+    }
+    assert(/4\. Your first key: (\$cmd |keystand )tour/.test(t), `${where}: step 4 is keystand tour`);
+  }
+  const page = await Deno.readTextFile(`${ROOT}/extension/welcome.html`);
+  const order = ['id="step-install"', "Allow automation", "keystand pair", "keystand tour"];
+  let last = -1;
+  for (const s of order) {
+    const i = page.indexOf(s, last + 1);
+    assert(i > last, `welcome.html: ${s} missing or out of order`);
+    last = i;
+  }
+});
+
+Deno.test("install.ps1: a scriptblock's output is wrapped in @() before .Count (StrictMode: one process is not an array)", async () => {
+  const src = await Deno.readTextFile(new URL("../../site/install.ps1", import.meta.url));
+  const bad = src.split("\n").filter((l) => /(^|[^@])\(\s*&\s*\$\w+\s*\)\.Count/.test(l));
+  if (bad.length) throw new Error(`unwrapped: ${bad.join(" | ")}`);
 });

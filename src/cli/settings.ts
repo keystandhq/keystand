@@ -14,6 +14,7 @@ import { projectRoot } from "../helper/flow.ts";
 import * as P from "../core/policy.ts";
 import { dropQueue } from "../core/telemetry.ts";
 import type { Ctx } from "./next.ts";
+import { detect, paint, type Ui } from "./ui.ts";
 
 // deno-lint-ignore no-explicit-any
 type Obj = Record<string, any>;
@@ -68,6 +69,85 @@ const shown = (name: string, v: P.Value) =>
   P.isEnum(name) ? String(v) : name === "sso_providers" ? (v as string[]).join(", ") || "none" : v ? "on" : "off";
 const whoText = (w: string | null) => w ? `Chrome profile ${w}` : "every Chrome profile without its own value";
 
+/** The yes-confirmation for loosened settings, grouped and numbered in plain words (P.plain), said once for whom,
+ * then what stays the human's whatever they choose. `ui` null (not a terminal): the same text, no color. */
+export function confirmLines(
+  items: { name: P.Name; value: P.Value; who: (string | null)[] }[],
+  ui: Ui | null,
+): string[] {
+  const b = (t: string) => ui ? paint(ui, t, "bold") : t, dim = (t: string) => ui ? paint(ui, t, "dim") : t;
+  const width = ui?.width ?? 100;
+  const whoKey = (who: (string | null)[]) => who.map(whoShort).join(", ");
+  const byWho = new Map<string, typeof items>();
+  for (const it of items) byWho.set(whoKey(it.who), [...(byWho.get(whoKey(it.who)) ?? []), it]);
+  const L: string[] = [];
+  const total = items.length;
+  L.push("");
+  L.push(b(total === 1 ? "You're allowing agents to do this:" : `You're allowing agents to do these ${total} things:`));
+  let n = 0;
+  const labelW = Math.min(36, Math.max(...items.map((it) => P.plain(it.name, it.value)[1].length)));
+  for (const [who, its] of byWho) {
+    if (byWho.size > 1 || who !== whoShort(null)) L.push(dim(`  for ${who}`));
+    // what can delete things (revokes, delete clicks) first, under its own heading, never dimmed
+    const groups = new Map<string, typeof its>();
+    for (const it of its.filter((x) => DELETES.includes(x.name))) {
+      groups.set(DELETES_HEAD, [...(groups.get(DELETES_HEAD) ?? []), it]);
+    }
+    for (const it of its.filter((x) => !DELETES.includes(x.name))) {
+      const g = P.plain(it.name, it.value)[0];
+      groups.set(g, [...(groups.get(g) ?? []), it]);
+    }
+    for (const [g, gs] of groups) {
+      const loud = g === DELETES_HEAD, faint = loud ? (t: string) => t : dim;
+      L.push("");
+      L.push("  " + b(g));
+      for (const it of gs) {
+        const [, label, detail] = P.plain(it.name, it.value);
+        n++;
+        const head = `  ${String(n).padStart(total > 9 ? 3 : 2)}  ${
+          (loud ? b : (t: string) => t)(label.padEnd(labelW))
+        }  `;
+        const headW = `  ${String(n).padStart(total > 9 ? 3 : 2)}  ${label.padEnd(labelW)}  `.length;
+        if (headW + detail.length <= width) L.push(head + faint(detail));
+        else {
+          L.push(head.trimEnd());
+          L.push(" ".repeat(total > 9 ? 7 : 6) + faint(detail));
+        }
+      }
+    }
+  }
+  L.push("");
+  L.push("  Always yours, whatever you allow: CAPTCHAs, passwords, payment, and seeing a key.");
+  if ([...byWho.keys()].includes(whoShort(null))) {
+    L.push(dim("  Applies to every Chrome profile; a profile with its own setting keeps it."));
+  }
+  L.push(dim(`  Change any of them back later: ${CLI} settings`));
+  L.push("");
+  return L;
+}
+const whoShort = (w: string | null) => w ? `Chrome profile ${w}` : "every Chrome profile";
+/** Settings whose loosening lets an agent delete keys on a site: shown first, under DELETES_HEAD, not dimmed. */
+export const DELETES: readonly string[] = ["revoke_approval", "delete_click_approval"];
+export const DELETES_HEAD = "These can delete keys, without asking you";
+
+const LABEL_W = 28, VALUE_W = 28;
+
+/** `keystand settings` (text): each setting under its plain group, in plain words (P.LABELS, P.plainValue), with the
+ * raw name, value and source beside it, dimmed (what `settings set` takes). --json is unchanged. */
+export function settingsLines(vals: Obj, src: Obj, ui: Ui | null): string[] {
+  const b = (t: string) => ui ? paint(ui, t, "bold") : t, dim = (t: string) => ui ? paint(ui, t, "dim") : t;
+  const L: string[] = [];
+  const groups = [...new Set(P.NAMES.map((k) => P.LABELS[k][0]))];
+  for (const g of groups) {
+    L.push("", b(g));
+    for (const k of P.NAMES.filter((n) => P.LABELS[n][0] === g)) {
+      const raw = `${k} ${shown(k, vals[k])} · ${src[k]}`;
+      L.push(`  ${P.LABELS[k][1].padEnd(LABEL_W)} ${P.plainValue(k, vals[k]).padEnd(VALUE_W)} ${dim(raw)}`);
+    }
+  }
+  return L.slice(1); // no blank line before the first group
+}
+
 async function show(c: Ctx, asJson: boolean, profile: string | null) {
   const proj = (await loadProject(await projectRoot(Deno.cwd()))).policy;
   const d = await readConfig(c.home);
@@ -87,12 +167,19 @@ async function show(c: Ctx, asJson: boolean, profile: string | null) {
     return 0;
   }
   if (who) c.out(`Chrome profile ${who}` + (key ? "" : " (no settings of its own: the global values apply)"));
-  for (const k of P.NAMES) c.out(`${k.padEnd(22)} ${shown(k, vals[k]).padEnd(26)} ${src[k]}`);
+  for (const l of settingsLines(vals, src, c.ui ?? null)) c.out(l);
   if (!profile && Object.keys(overrides).length) {
+    const dim = (t: string) => c.ui ? paint(c.ui, t, "dim") : t;
     c.out("\nPer Chrome profile (these replace the values above for jobs in that profile):");
     for (const [p, v] of Object.entries(overrides)) {
       c.out(`  ${p}`);
-      for (const k of P.NAMES) if (k in v) c.out(`    ${k.padEnd(22)} ${shown(k, (v as Obj)[k])}`);
+      for (const k of P.NAMES) {
+        if (!(k in v)) continue;
+        const x = (v as Obj)[k];
+        c.out(
+          `    ${P.LABELS[k][1].padEnd(LABEL_W)} ${P.plainValue(k, x).padEnd(VALUE_W)} ${dim(`${k} ${shown(k, x)}`)}`,
+        );
+      }
     }
   }
   c.out(
@@ -175,12 +262,13 @@ async function change(c: Ctx, term: Term, ch: Change): Promise<number> {
       return 2;
     }
     const pa = P.checkProfiles(after.profilePolicy);
-    for (const [n, who] of loose) {
+    const items = loose.map(([n, who]) => {
       const w = who[0];
-      const nextV = P.effective(after.policy, undefined, w ? pa[w] : undefined)[0][n];
-      c.out(`For ${who.map(whoText).join(", ")}: ` + P.describe(n, nextV));
-    }
-    if ((term.ask(`Type yes to allow ${loose.length === 1 ? "it" : "all of these"}:`) ?? "").trim() !== "yes") {
+      return { name: n, value: P.effective(after.policy, undefined, w ? pa[w] : undefined)[0][n], who };
+    });
+    for (const l of confirmLines(items, detect("stdout"))) c.out(l);
+    const q = items.length === 1 ? "Type yes to allow it:" : `Type yes to allow these ${items.length}:`;
+    if ((term.ask(q) ?? "").trim() !== "yes") {
       c.out("Not changed.");
       return 1;
     }
@@ -198,7 +286,7 @@ export async function cmdSettings(c: Ctx, rest: string[], flags: Record<string, 
     if (rest[0] === "set" && flags["--all"] !== undefined) { // `settings set --all trusted-defaults`
       const preset = typeof flags["--all"] === "string" ? flags["--all"] as string : rest[1];
       if (!preset || rest.length > (typeof flags["--all"] === "string" ? 1 : 2)) {
-        c.err("keystand: usage: settings set --all trusted-defaults [--profile EMAIL]");
+        c.err("keystand: usage: settings set --all trusted-defaults (or trusted) [--profile EMAIL]");
         return 2;
       }
       const vals = P.PRESETS[preset];

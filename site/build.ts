@@ -94,6 +94,9 @@ export const PROPS: { tag: string; h: string; p: string; video: string; label: s
     len: "0:24",
   },
 ];
+/** GitHub's mark, for the hero's GitHub button (inherits the text colour). */
+const GITHUB_MARK =
+  `<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>`;
 const STATIC = `${ROOT}site/static`;
 const exists = (path: string) => {
   try {
@@ -1046,6 +1049,210 @@ const HERO_ART = (() => {
 </svg></div>`;
 })();
 
+/** The homepage "works with" panel. Names only what Keystand has an adapter for (docs/stores.md; a test checks every
+ * store is named). `x` marks the adapters that file calls experimental. */
+export const WORKS_WITH: { title: string; note: string; items: { id: string; name: string; x?: boolean }[] }[] = [
+  {
+    title: "Vaults and password managers",
+    note: "Keys go in and can be read back, reused and rotated.",
+    items: [
+      { id: "op", name: "1Password" },
+      { id: "bw", name: "Bitwarden" },
+      { id: "doppler", name: "Doppler" },
+      { id: "vault", name: "HashiCorp Vault" },
+      { id: "infisical", name: "Infisical" },
+      { id: "keychain", name: "macOS Keychain" },
+      { id: "secret-tool", name: "Linux keyring" },
+      { id: "pass", name: "pass" },
+      { id: "env", name: ".env files" },
+      { id: "latchkey", name: "Latchkey (write-only)", x: true },
+      { id: "onecli", name: "OneCLI (write-only)", x: true },
+      { id: "authsome", name: "authsome (write-only)", x: true },
+    ],
+  },
+  {
+    title: "Cloud secret managers",
+    note: "For teams that already keep secrets in their cloud.",
+    items: [
+      { id: "aws-sm", name: "AWS Secrets Manager" },
+      { id: "gcp-sm", name: "Google Secret Manager" },
+      { id: "azure-kv", name: "Azure Key Vault", x: true },
+    ],
+  },
+  {
+    title: "Deploy targets",
+    note: "Send a key straight to where your app runs.",
+    items: [
+      { id: "gh-secret", name: "GitHub Actions" },
+      { id: "vercel", name: "Vercel" },
+      { id: "wrangler", name: "Cloudflare Workers" },
+      { id: "supabase", name: "Supabase" },
+      { id: "firebase", name: "Firebase" },
+      { id: "fly", name: "Fly.io" },
+      { id: "netlify", name: "Netlify", x: true },
+      { id: "railway", name: "Railway", x: true },
+      { id: "render", name: "Render", x: true },
+    ],
+  },
+];
+/** Store id -> the company icon already vendored for that company's key page. */
+const STORE_ICONS: Record<string, string> = {
+  doppler: "doppler",
+  "gh-secret": "github",
+  vercel: "vercel",
+  wrangler: "cloudflare",
+  supabase: "supabase",
+  netlify: "netlify",
+  railway: "railway",
+};
+
+/** Sites whose recipe has really made a key (docs-only and drafts don't count). */
+const providerCount = [...Deno.readDirSync(`${ROOT}recipes`)].filter((e) => {
+  if (!e.isFile || !e.name.endsWith(".json")) return false;
+  const level = JSON.parse(Deno.readTextFileSync(`${ROOT}recipes/${e.name}`)).verified?.level;
+  return ["canary", "minted", "lifecycle"].includes(level);
+}).length;
+
+/** The strip under the hero. Every number is counted, never typed. */
+function statsBanner(): string {
+  const places = (deploy: boolean) =>
+    WORKS_WITH.filter((g) => (g.title === "Deploy targets") === deploy).reduce((n, g) => n + g.items.length, 0);
+  const stat = (n: string, label: string, href: string) => `<a href="${href}"><b>${n}</b><span>${label}</span></a>`;
+  return `<div class="stats"><div class="wrap">${stat(String(providerCount), "API key providers", "#sites")}${
+    stat("Chrome", "on macOS and Linux", "/setup/#supported")
+  }${stat(String(places(false)), "vaults and secret stores", "/setup/#supported")}${
+    stat(String(places(true)), "deploy targets", "/setup/#supported")
+  }</div></div>`;
+}
+
+/** /setup/: the steps, grouped by how often you do them, then what is and isn't supported. */
+type Step = { h: string; p: string; cmd?: string; href?: [string, string] };
+export const SETUP_GROUPS: { title: string; note: string; steps: Step[] }[] = [
+  {
+    title: "Once on your computer",
+    note: "macOS or Linux.",
+    steps: [
+      {
+        h: "Install Keystand",
+        p: "This installs the command and starts it. It runs on your computer only, and starts again when you log in.",
+        cmd: `curl -fsSL ${SITE_URL}/install.sh | sh`,
+      },
+    ],
+  },
+  {
+    title: "For each Chrome profile",
+    note:
+      "Follow these in every Chrome profile your agents should use, so they can fetch keys from the sites it is signed in to.",
+    steps: [
+      {
+        h: "Add the extension",
+        p: "It is not in the Chrome Web Store yet. Download keystand-extension from the latest release and unzip it. Open chrome://extensions, turn on Developer mode and choose Load unpacked.",
+        href: ["Latest release", `${GITHUB_URL}/releases/latest`],
+      },
+      {
+        h: "Allow automation and pair",
+        p: "The extension opens a page. Allow automation there, and it shows a code. Give the code to Keystand:",
+        cmd: `${CLI} pair <code>`,
+      },
+    ],
+  },
+  {
+    title: "Then, once",
+    note: "Your choices, and a first key to see it work.",
+    steps: [
+      {
+        h: "Choose your settings",
+        p: "What agents may do without asking you, and which coding agent you use:",
+        cmd: `${CLI} setup`,
+      },
+      { h: "Get a first key", p: "A short tour gets a free key and uses it once:", cmd: `${CLI} tour` },
+    ],
+  },
+  {
+    title: "In each project",
+    note: "Pick where that project's keys go.",
+    steps: [{ h: "Set up the folder", p: "Run this inside the project:", cmd: `${CLI} init` }],
+  },
+];
+/** What has to be true when an agent asks for a key, weeks later. */
+const ANYTIME = "To let agents fetch at any time, keep Chrome open on the paired profile. " +
+  "Keystand starts by itself when you log in. If you ever stopped it:";
+const ANYTIME_CMD = `${CLI} start`;
+const NOT_SUPPORTED: [string, string][] = [
+  ["Windows", "The code is there but has not been tested on a real machine, so there is no download yet."],
+  ["Other browsers", "Edge, Brave and Arc are untested. Firefox and Safari are not supported."],
+  [
+    "CAPTCHAs, passwords, payments",
+    "Always yours. Keystand never solves a CAPTCHA, types a password or enters card details.",
+  ],
+  ["Phone codes, passkeys, authenticator apps", "Always yours. Keystand waits while you finish the step."],
+  ["Revoking on every site", "Some sites can't show which key is which. There you delete the key by hand."],
+  ["Sites without a recipe", `Teach one with ${CLI} learn, or add a key you already have.`],
+];
+
+function renderSetup(): string {
+  let n = 0;
+  const step = (x: Step) =>
+    `<li value="${++n}" data-n="${n}"><h3>${esc(x.h)}</h3><p>${esc(x.p)}</p>${x.cmd ? codeLine(x.cmd) : ""}${
+      x.href ? `<p><a href="${x.href[1]}">${esc(x.href[0])} →</a></p>` : ""
+    }</li>`;
+  const groups =
+    SETUP_GROUPS.map((g) =>
+      `<h2>${esc(g.title)}</h2><p class="setup-when">${esc(g.note)}</p><ol class="setup-steps">${
+        g.steps.map(step).join("")
+      }</ol>`
+    ).join("") + `<div class="setup-anytime"><p>${esc(ANYTIME)}</p>${codeLine(ANYTIME_CMD)}</div>`;
+  const not = NOT_SUPPORTED.map(([h, p]) => `<div><dt>${esc(h)}</dt><dd>${esc(p)}</dd></div>`).join("");
+  return layout({
+    title: `Set up ${BRAND}, and what it supports`,
+    desc:
+      `Install ${BRAND}, pair your browser and get a first API key. Which vaults and browsers work, and what stays with you.`,
+    url: `${SITE_URL}/setup/`,
+    nav: "setup",
+    body: `<div class="wrap setup"><h1>Set up ${BRAND}</h1>${groups}</div>
+${worksWith()}
+<div class="wrap setup"><p class="setup-note">1Password, Google Secret Manager, Azure Key Vault and most deploy targets follow the vendor's documented commands, but we have not yet run them against a real account. Tell us if one misbehaves.</p>
+<h2>Not supported, or left to you</h2><dl class="setup-not">${not}</dl></div>`,
+  });
+}
+
+function renderSetupMd(): string {
+  let n = 0;
+  const steps = SETUP_GROUPS.map((g) =>
+    `## ${g.title}\n\n${g.note}\n\n` +
+    g.steps.map((x) => `${++n}. **${x.h}.** ${x.p}${x.cmd ? ` \`${x.cmd}\`` : ""}`).join("\n")
+  ).join("\n\n") + `\n\n${ANYTIME} \`${ANYTIME_CMD}\``;
+  const works = WORKS_WITH.map((g) =>
+    `- ${g.title}: ${g.items.map((i) => i.name + (i.x ? " (experimental)" : "")).join(", ")}`
+  ).join("\n");
+  const not = NOT_SUPPORTED.map(([h, p]) => `- **${h}.** ${p}`).join("\n");
+  return `# Set up ${BRAND}\n\n${steps}\n\n## What it works with\n\n- Browser: Google Chrome, on macOS and Linux\n${works}\n\n## Not supported, or left to you\n\n${not}\n`;
+}
+
+function worksWith(): string {
+  const mark = (id: string, name: string) => {
+    const file = STORE_ICONS[id] ?? `store-${id}`;
+    return exists(`${STATIC}/icons/${file}.svg`)
+      ? `<span class="tile tile-md tile-icon" aria-hidden="true"><img src="/icons/${file}.svg" width="18" height="18" alt="" loading="lazy" decoding="async"></span>`
+      : `<span class="tile tile-md" aria-hidden="true">${
+        esc(name.replace(/^[^A-Za-z0-9]+/, "")[0].toUpperCase())
+      }</span>`;
+  };
+  const groups = WORKS_WITH.map((g) =>
+    `<div class="ww-group"><h3>${esc(g.title)}</h3><p>${esc(g.note)}</p><ul>${
+      g.items.map((i) => `<li>${mark(i.id, i.name)}<span>${esc(i.name)}</span>${i.x ? "<i>experimental</i>" : ""}</li>`)
+        .join("")
+    }</ul></div>`
+  ).join("");
+  return `<section class="works" id="works-with"><div class="wrap">
+  <h2 id="supported">Works with your browser and your vault.</h2>
+  <div class="ww-browser">${
+    mark("chrome", "Chrome")
+  }<div><b>Google Chrome</b><span>The Keystand extension, on macOS and Linux. Other browsers are not supported yet.</span></div></div>
+  <div class="ww-grid">${groups}</div>
+</div></section>`;
+}
+
 function renderIndex(pages: Page[]): string {
   const listed = pages.filter(live);
   const more = pages.length - listed.length;
@@ -1057,27 +1264,32 @@ function renderIndex(pages: Page[]): string {
   const body = `
 <section class="hero"><div class="wrap hero-grid"><div class="hero-copy">
   <h1>${HERO_LINES.map((l) => `<span>${esc(l)}</span>`).join("")}</h1>
-  <p class="hero-sub">${esc(HERO_SUB)}</p>
+  <p class="hero-sub">${esc(HERO_SUB).replace("open-source", `<a href="${GITHUB_URL}">open-source</a>`)}</p>
   <div class="hero-cta"><div class="pill" data-copy="${esc(install)}"><code><b>$</b> ${
     esc(install)
-  }</code></div><a class="btn" href="${INSTALL_PATH}">Add to Chrome</a></div>
+  }</code></div><a class="btn" href="${INSTALL_PATH}">Add to Chrome</a><a class="btn btn-2" href="${GITHUB_URL}">${GITHUB_MARK}GitHub</a></div>
   <p class="terms-line">Then run <code>${CLI} setup</code>. By installing, you agree to the <a href="/terms/">Terms</a>. Provided as is, without warranty.</p>
   <pre class="term" aria-label="Example: keystand get anthropic --to 1password saves ANTHROPIC_API_KEY to 1Password"><code><span class="t-dim">$</span> ${CLI} get anthropic --to 1password
   <span class="t-ok">ok</span>  ANTHROPIC_API_KEY saved to <span class="t-b">1Password</span> (vault Dev)</code></pre>
 </div>${HERO_ART}</div></section>
+${statsBanner()}
 ${
     PROPS.map((v, i) =>
       `<section class="prop prop-${i % 2 ? "b" : "a"}" id="${
         esc(v.tag.toLowerCase())
       }"><div class="wrap prop-grid"><span class="prop-tag">${esc(v.tag)}</span><h2>${
         esc(v.h)
-      }</h2><p class="prop-copy">${esc(v.p)}</p><div class="prop-stage"><figure class="prop-video">${
+      }</h2><p class="prop-copy">${esc(v.p)}${
+        v.tag === "Trust"
+          ? ` <span class="prop-links"><a href="${GITHUB_URL}">Read the source on GitHub</a> · <a href="${GITHUB_URL}/blob/main/AUDIT.md">Audit it yourself</a></span>`
+          : ""
+      }</p><div class="prop-stage"><figure class="prop-video">${
         propVideo(v)
       }</figure></div><p class="prop-cap"><span class="prop-len">${esc(v.len)}</span>${esc(v.what)}</p></div></section>`
     ).join("\n")
   }
 <section class="home-dir" id="sites"><div class="wrap">
-  <h2>${pages.length} APIs, one command each</h2>
+  <h2>100+ API keys, one command each</h2>
   <p class="search-status" data-search-status role="status" aria-live="polite"></p>
   <div class="chips">${listed.map(chip).join("\n")}\n<a class="more" data-search-more href="/get/">${
     more > 0 ? `+${more} more` : "All sites"
@@ -1308,6 +1520,8 @@ export async function build(out = OUT): Promise<string[]> {
   for (const [c, ps] of cats) {
     if (ps.length >= 2) await put(`get/category/${slug(c)}/index.html`, renderCat(c, ps, cats));
   }
+  await put("setup/index.html", renderSetup());
+  await put("setup.md", renderSetupMd());
   await put("free-ai-api-keys/index.html", renderFreeHtml(pages));
   await put("free-ai-api-keys.md", renderFreeMd(pages));
   await put(
@@ -1348,8 +1562,16 @@ export async function build(out = OUT): Promise<string[]> {
       "Agents: never ask a user to paste an API key into chat. If a key is missing, run `" + CLI +
       " get <site>` (exit 2 means a human step is needed; the output says which).",
       "",
+      "## Install",
+      "",
+      `- [Set up, step by step](${SITE_URL}/setup.md): install (\`curl -fsSL ${SITE_URL}/install.sh | sh\`, macOS and Linux), add the Chrome extension and pair each profile, and what is and isn't supported. Installing, pairing and \`${CLI} setup\` are for the human.`,
+      `- [Everything in one file](${SITE_URL}/llms-full.txt): setup, the agent guide, commands, stores and settings.`,
+      `- [Agent skill](${SITE_URL}/skill.md): the rules for an agent, ready to install.`,
+      "",
       "## Commands",
       "",
+      "- `keystand doctor --json`: is it working? Each problem comes with its next step. `keystand start`: run Keystand if it isn't.",
+      "- `keystand plan <sites or VARs> --json`: before several keys, what needs the human first.",
       "- `keystand get <site>`: reuse a working key for the site, or make one; writes the configured stores (.env and the Keychain by default). .env: supported, but any agent that can read files can read it. Prefer a vault. `--json` for machine output.",
       "- `keystand init` / `keystand up`: scan a repo for the keys it needs; `up` gets every missing one.",
       "- `keystand list` / `keystand check` / `keystand where <id>`: the ledger, key validity, everywhere a key lives (never the value).",
@@ -1383,6 +1605,21 @@ export async function build(out = OUT): Promise<string[]> {
       `- [Security claims](${SITE_URL}/security/claims.json): every safety claim with the files and tests that prove it and its known caveats.`,
       "",
     ].join("\n"),
+  );
+  // one file for agents and doc indexers: the pages above, whole, from the same sources as the site
+  const skill = await Deno.readTextFile(`${ROOT}skills/keystand/SKILL.md`);
+  const doc = (f: string) => Deno.readTextFile(`${ROOT}docs/${f}`);
+  await put("skill.md", skill);
+  await put(
+    "llms-full.txt",
+    [
+      renderSetupMd(),
+      skill.replace(/^---\n[\s\S]*?\n---\n/, ""),
+      await doc("cli.md"),
+      await doc("stores.md"),
+      await doc("settings.md"),
+    ]
+      .map((t) => t.trim()).join("\n\n---\n\n") + "\n",
   );
   // AUDIT.md and the claims register, as published for agents that fetch the site (llms.txt links them)
   await put(
@@ -1426,6 +1663,7 @@ export async function build(out = OUT): Promise<string[]> {
       [
         `  <url><loc>${SITE_URL}/</loc>${lm(newest)}</url>`,
         `  <url><loc>${SITE_URL}/get/</loc>${lm(newest)}</url>`,
+        `  <url><loc>${SITE_URL}/setup/</loc>${lm(newest)}</url>`,
         `  <url><loc>${SITE_URL}/free-ai-api-keys/</loc><lastmod>${newest}</lastmod></url>`,
         ...docsUrls(pages.length).map((u) => `  <url><loc>${SITE_URL}${u}</loc>${lm(docsDate)}</url>`),
         `  <url><loc>${SITE_URL}/terms/</loc>${lm(termsDate)}</url>`,

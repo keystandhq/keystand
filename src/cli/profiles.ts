@@ -16,9 +16,12 @@ import { ENGINE_NEXT as ENGINE } from "../helper/server.ts";
 import { closeFlow, flowFor } from "../helper/phase4.ts";
 import { readConsents } from "../helper/consent.ts";
 import { call, type Ctx, HelperDown } from "./next.ts";
+import * as screens from "./screens.ts";
+import { wrap } from "./ui.ts";
 import { storeStatuses } from "./phase4.ts";
 import { STORES } from "../helper/stores/registry.ts";
 import { userHome } from "../core/compat.ts";
+import { isWindows } from "../core/platform.ts";
 import { claudeFiles } from "./setup.ts";
 import { doctorUpdateLine } from "./update.ts";
 import { localVersionReport } from "../helper/versions.ts";
@@ -97,6 +100,7 @@ export async function profilesReport(c: Ctx, live: Obj[] | null): Promise<Obj> {
 /** A table of per-site rows. `drop` leaves out the column the view is already about. */
 function printSiteTable(c: Ctx, rows: Obj[], drop: "site" | "profile" | null = null) {
   if (!rows.length) return;
+  if (c.ui) return screens.siteTable(c.ui, rows, drop).forEach((l) => c.out(l));
   const cols = ([["site", "SITE"], ["profile", "PROFILE"], ["account", "SITE ACCOUNT"], ["state", "STATE"]] as const)
     .filter(([k]) => k !== drop);
   const w: Obj = {};
@@ -114,6 +118,7 @@ function printSiteTable(c: Ctx, rows: Obj[], drop: "site" | "profile" | null = n
 
 /** One line per profile: what it is, whether it is here, how many sites it is signed in to, and which are pinned to it. */
 function printProfiles(c: Ctx, profs: Obj[], rows: Obj[]) {
+  if (c.ui) return screens.profiles(c.ui, profs, rows, ENGINE, profileStateText).forEach((l) => c.out(l));
   const names = profs.map((x) => String(x.profile));
   const width = Math.max(0, ...names.map((n) => n.length));
   for (const x of profs) {
@@ -169,25 +174,34 @@ export async function cmdProfiles(c: Ctx, pos: string[], f: Flags): Promise<numb
     c.out(dumps({ ...rep, profiles: profs, sites: rows }, { indent: 2 }));
     return 0;
   }
-  if (live === null) c.out("(helper isn't running: keystand serve; showing what was saved)");
-  else if (!live.length) c.out("(no Keystand connected)");
+  // at a terminal these notes wrap to it
+  const say = (s: string) => {
+    if (!c.ui) return c.out(s);
+    if (s.startsWith("\n")) c.out();
+    wrap(c.ui, s).forEach((l) => c.out(l));
+  };
+  if (live === null) say("(Keystand isn't running: keystand start; showing what was saved)");
+  else if (!live.length) say("(no Keystand connected)");
   if (pick) {
     printProfiles(c, rep.profiles.filter((x: Obj) => x.profile === pick), rows);
     if (rows.length) {
       c.out();
       printSiteTable(c, rows, "profile");
-    } else c.out(`\n(nothing recorded${site ? ` for ${site}` : ""} in this profile: keystand profiles scan)`);
+    } else say(`\n(nothing recorded${site ? ` for ${site}` : ""} in this profile: keystand profiles scan)`);
     return 0;
   }
   if (site) {
     if (rows.length) printSiteTable(c, rows, "site");
-    else c.out(`(nothing recorded for ${site}: keystand profiles scan ${site})`);
+    else say(`(nothing recorded for ${site}: keystand profiles scan ${site})`);
     return 0;
   }
   printProfiles(c, rep.profiles, rep.sites);
   if (rep.sites.length) {
-    c.out("\nOne profile's sites: keystand profiles <email>. One site across profiles: keystand profiles --site NAME.");
-  } else if (rep.profiles.length) c.out("\n(no site logins recorded yet: keystand profiles scan)");
+    const b = c.ui ? "`" : ""; // at a terminal the backticks keep each command on one line
+    say(
+      `\nOne profile's sites: ${b}keystand profiles <email>${b}. One site across profiles: ${b}keystand profiles --site NAME${b}.`,
+    );
+  } else if (rep.profiles.length) say("\n(no site logins recorded yet: keystand profiles scan)");
   return 0;
 }
 
@@ -195,7 +209,7 @@ async function scan(c: Ctx, wanted: string[], f: Flags): Promise<number> {
   const asJson = !!f["--json"];
   const live = await liveProfiles(c);
   if (live === null) {
-    c.err("keystand: helper isn't running. Start it with `keystand serve`.");
+    c.err("keystand: Keystand is not running. Start it with `keystand start`.");
     return 1;
   }
   const [, listed] = await call(c.home, "GET", "/recipes");
@@ -309,8 +323,83 @@ async function unsetProfile(c: Ctx, pos: string[]): Promise<number> {
 }
 
 // ---------------------------------------------------------------- doctor
+const HELPER = "It is Keystand's background program that talks to Chrome.";
+
+/** A store's doctor line in everyday words. */
+function storeText(cls: Obj, st: Obj, backup: boolean): string {
+  const name = String(cls.title || cls.storeName);
+  if (!st.ready) return `${name} isn't ready: ${st.detail}`;
+  if (cls.storeName === "env") return `The .env file store is ready. ${screens.SAFETY}`;
+  return `${name} is ready` + (backup ? ". It also keeps a backup copy of each key" : "");
+}
+
+/** What is waiting for `keystand sync`, and what goes without until it runs (nothing else retries it). */
+function waitingText(entries: Obj[]): string {
+  const items = entries.flatMap((e) => Array.isArray(e.pending) ? e.pending : []);
+  const has = (op: string) => items.some((x: Obj) => (x?.op ?? "store") === op);
+  const without = [
+    has("store") && "a key is missing from a store you chose",
+    has("delete") && "an old copy stays where it is",
+    has("facts") && "notes about a key in a vault stay out of date",
+  ].filter(Boolean).join(", and ");
+  const n = items.length === 1 ? "1 save or deletion is" : `${items.length} saves or deletions are`;
+  return `${n} still waiting. Keystand won't retry on its own: until ` +
+    `\`keystand sync\` runs, ${without}`;
+}
 type Level = "ok" | "warn" | "fail";
-type Line = [Level, string, string | null];
+/** The fourth part is what a person at a terminal reads instead (text, next); --json and pipes use the first three. */
+export type Line = [Level, string, string | null, [string, string | null]?];
+
+/** A get job runs at most 360 s (src/helper/phase4.ts); a pending row younger than this may be a mint in progress. */
+export const MINTING_NOW_MS = 10 * 60 * 1000;
+
+/** The doctor's ledger lines. Keys are counted without the pending rows (a pending row is written before every mint
+ * and stays only when the run may have made a key: src/helper/flow.ts dropOrFlag), which get their own line naming
+ * each site and the row id, so the human checks those keys pages only and `keystand forget`s a row whose page shows
+ * no stray key. A row younger than MINTING_NOW_MS is a mint that may still be running: not "interrupted". */
+export function ledgerLines(entries: Obj[], now = Date.now()): Line[] {
+  const lines: Line[] = [];
+  const pend = entries.reduce((n, e) => n + (Array.isArray(e.pending) ? e.pending.length : 0), 0);
+  const rows = entries.filter((e) => e?.status === "pending");
+  const keys = entries.length - rows.length;
+  const age = (e: Obj) => now - (Date.parse(String(e.createdAt ?? "")) || 0);
+  const running = rows.filter((e) => age(e) < MINTING_NOW_MS);
+  const stale = rows.filter((e) => age(e) >= MINTING_NOW_MS);
+  lines.push([
+    pend ? "warn" : "ok",
+    `ledger: ${keys} key${keys === 1 ? "" : "s"}, ${pend} pending deliveries/deletions`,
+    pend ? "keystand sync" : null,
+    pend
+      ? [waitingText(entries), "run `keystand sync`"]
+      : [`Keys on record: ${keys}. Nothing is waiting to be saved or deleted`, null],
+  ]);
+  if (running.length) {
+    const s = [...new Set(running.map((e) => String(e.site)))].join(", ");
+    lines.push([
+      "ok",
+      `being made now: ${s}`,
+      null,
+      [`A key is being made right now (${s})`, null],
+    ]);
+  }
+  if (stale.length) {
+    const which = stale.map((e) => `${e.site} (${String(e.createdAt ?? "?").slice(0, 10)}, ${e.id})`).join("; ");
+    const one = stale.length === 1;
+    lines.push([
+      "warn",
+      `${stale.length} interrupted mint${one ? "" : "s"}, stopped at or after the create step or at an unknown ` +
+      `point: ${which}`,
+      `check ${one ? "that site's" : "those sites'"} keys page for a key Keystand never stored; none there: ` +
+      `keystand forget ${one ? stale[0].id : "<id>"}`,
+      [
+        `${one ? "A run" : `${stale.length} runs`} stopped where a key may already have been made: ${which}`,
+        `look on ${one ? "that site's" : "each site's"} keys page; if there's no key from that day, ` +
+        `\`keystand forget ${one ? stale[0].id : "<id>"}\``,
+      ],
+    ]);
+  }
+  return lines;
+}
 
 export async function cmdDoctor(c: Ctx, f: Flags): Promise<number> {
   const lines: Line[] = [];
@@ -319,8 +408,8 @@ export async function cmdDoctor(c: Ctx, f: Flags): Promise<number> {
     const [code, health] = await call(c.home, "GET", "/health", undefined, 3000);
     lines.push(
       code === 200
-        ? ["ok", `helper running on ${HOST}:${PORT}`, null]
-        : ["fail", `helper answered ${code}`, "restart it: keystand serve"],
+        ? ["ok", `helper running on ${HOST}:${PORT}`, null, [`The helper is running. ${HELPER}`, null]]
+        : ["fail", `helper answered ${code}`, "restart it: keystand stop, then keystand start"],
     );
     let live: Obj[] = [];
     try {
@@ -331,8 +420,14 @@ export async function cmdDoctor(c: Ctx, f: Flags): Promise<number> {
     }
     lines.push(
       live.length
-        ? ["ok", `extension connected (${live.length} Chrome profile(s))`, null]
-        : ["warn", "no Keystand extension connected", "open Chrome with the Keystand extension loaded"],
+        ? ["ok", `extension connected (${live.length} Chrome profile(s))`, null, [
+          `Chrome is connected (profiles: ${live.length})`,
+          null,
+        ]]
+        : ["warn", "no Keystand extension connected", "open Chrome with the Keystand extension loaded", [
+          "Chrome isn't connected to the helper",
+          "open Chrome with the Keystand extension loaded",
+        ]],
     );
     // keystand only: the pairing and engine of what connected (an extension talks to 8798 only when paired)
     if (code === 200 && health && health.paired === 0) {
@@ -340,6 +435,10 @@ export async function cmdDoctor(c: Ctx, f: Flags): Promise<number> {
         "warn",
         "no extension is paired with this helper",
         "keystand pair <the code the extension shows>",
+        [
+          "The Keystand extension isn't paired with the helper yet",
+          "run `keystand pair <code>` with the code the extension shows",
+        ],
       ]);
     }
     for (const x of live) {
@@ -350,19 +449,29 @@ export async function cmdDoctor(c: Ctx, f: Flags): Promise<number> {
             x.engine || 1
           }; this build runs engine ${ENGINE}): drive commands it doesn't know fail`,
           `reload the Keystand extension in ${x.profile} (keystand reload, or its reload button in chrome://extensions)`,
+          [
+            `The Keystand extension in ${x.profile} is out of date, so some commands will fail`,
+            "run `keystand reload`, or use its reload button in chrome://extensions",
+          ],
         ]);
       }
     }
   } catch (e) {
     if (!(e instanceof HelperDown) && (e as Error).name !== "TimeoutError") throw e;
-    lines.push(["fail", "helper isn't running", "keystand serve"]);
+    lines.push(["fail", "Keystand is not running", "keystand start", [
+      `The Keystand isn't running. ${HELPER}`,
+      "run `keystand start` once; it also starts when you log in",
+    ]]);
   }
   // A newer CLI released (the signed feed's release block; shown only then): the one command, `keystand update` for more.
   const upd = doctorUpdateLine(await localVersionReport(c.places));
   if (upd) lines.push(["warn", upd[0], upd[1]]);
   // The extension's consent, recorded here once paired (src/helper/consent.ts); shown only when there is a record.
   for (const r of await readConsents(c.home)) {
-    lines.push(["ok", `Consent: agreed ${r.agreedAt.slice(0, 10)} (${r.profile}; ${r.version})`, null]);
+    lines.push(["ok", `Consent: agreed ${r.agreedAt.slice(0, 10)} (${r.profile}; ${r.version})`, null, [
+      `You allowed Keystand to act in Chrome on ${r.agreedAt.slice(0, 10)} (${r.profile})`,
+      null,
+    ]]);
   }
 
   // Claude Code (only when ~/.claude exists): may it run keystand without asking? (keystand setup adds the rule)
@@ -380,16 +489,20 @@ export async function cmdDoctor(c: Ctx, f: Flags): Promise<number> {
 
   let fl: Awaited<ReturnType<typeof flowFor>> | null = null;
   try {
-    fl = await flowFor(c.home, { cwd: Deno.cwd() });
+    fl = await flowFor(c.home, { cwd: Deno.cwd(), places: c.places });
     const cfg = fl.cfg;
     const exists = await fs.exists(cfg.path);
-    const m = exists ? (await fs.stat(cfg.path))?.mode : null;
+    // Windows has no file modes (Deno reports a made-up 0o666 there); privacy is the folder's ACL (docs/windows.md).
+    const m = exists && !isWindows ? (await fs.stat(cfg.path))?.mode : null;
     const mode = m == null ? null : `0o${(m & 0o777).toString(8)}`;
     const good = mode === null || mode === "0o600";
     lines.push([
       good ? "ok" : "warn",
       `config ok (${exists ? "config.json" : "defaults"}` + (mode ? `, mode ${mode}` : "") + ")",
       good ? null : "chmod 600 ~/.keystand/config.json",
+      good
+        ? [exists ? "Your settings file is fine" : "Using the default settings", null]
+        : ["Your settings file should be readable and writable by you only", "run `chmod 600 ~/.keystand/config.json`"],
     ]);
     const rec = cfg.recovery();
     const names = [
@@ -405,6 +518,7 @@ export async function cmdDoctor(c: Ctx, f: Flags): Promise<number> {
         st.ready ? "ok" : (cls.storeName === rec ? "fail" : "warn"),
         `store ${cls.storeName}${role}: ${st.detail}`,
         st.ready ? null : st.fix,
+        [storeText(cls, st, cls.storeName === rec), st.ready ? null : st.fix],
       ]);
     }
     if (!rec) {
@@ -413,6 +527,11 @@ export async function cmdDoctor(c: Ctx, f: Flags): Promise<number> {
         "no Keychain on this platform: no copy by default and no safety net; Keystand mints only " +
         "when a chosen store can read the key back",
         'set "recovery" in ~/.keystand/config.json',
+        [
+          "There is no system keychain here, so there's no backup copy of your keys. Keystand makes a key only when " +
+          "a store you chose can give it back",
+          'set "recovery" in ~/.keystand/config.json',
+        ],
       ]);
     }
   } catch (x) {
@@ -428,24 +547,16 @@ export async function cmdDoctor(c: Ctx, f: Flags): Promise<number> {
   } finally {
     (lg as any).close?.();
   }
-  const pend = entries.reduce((n, e) => n + (Array.isArray(e.pending) ? e.pending.length : 0), 0);
-  const rows = entries.filter((e) => e.status === "pending");
-  lines.push([
-    pend ? "warn" : "ok",
-    `ledger: ${entries.length} entries, ${pend} pending deliveries/deletions`,
-    pend ? "keystand sync" : null,
-  ]);
-  if (rows.length) {
-    lines.push([
-      "warn",
-      `${rows.length} interrupted mint(s): a key may exist on the site that Keystand never stored`,
-      "check the site's keys page (keystand sync shows which)",
-    ]);
-  }
+  lines.push(...ledgerLines(entries));
   if (f["--json"]) {
     c.out(dumps({ schema: "keystand.doctor/1", checks: lines.map(([l, t, n]) => ({ level: l, text: t, next: n })) }, {
       indent: 2,
     }));
+  } else if (c.ui) {
+    const read = lines.map(([l, t, n, said]) =>
+      [l, ...(said ?? [t, n])] as ["ok" | "warn" | "fail", string, string | null]
+    );
+    for (const l of screens.doctor(c.ui, read)) c.out(l);
   } else {
     c.out("Keystand doctor");
     for (const [l, t, n] of lines) c.out(`  ${l.padEnd(5)} ${t}` + (n ? `  -> ${n}` : ""));

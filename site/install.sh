@@ -6,12 +6,16 @@
 # Downloads the archive for this OS and CPU from the latest GitHub release of keystandhq/keystand (or the one
 # KEYSTAND_VERSION names), checks the release's SHA256SUMS against the Keystand release key pinned below (an Ed25519
 # signature: `ssh-keygen -Y verify`, else `openssl pkeyutl -verify`; neither works, no install), checks the archive's
-# SHA-256 against SHA256SUMS (no match, no install), and puts keystand and keystand-helper into ~/.local/bin. It
-# never uses sudo and never writes outside that folder. Verifying by hand: SECURITY.md "Verifying Keystand".
+# SHA-256 against SHA256SUMS (no match, no install), and puts keystand and keystand-helper into ~/.local/bin and the
+# unpacked Chrome extension into ~/.local/share/keystand/extension (for "Load unpacked" until the Chrome Web Store
+# listing is live). Then it runs `keystand start`: the helper runs now and at every login (a LaunchAgent or a systemd
+# user unit; `keystand stop` undoes it). It never uses sudo and writes nowhere else but ~/.keystand.
+# Verifying by hand: SECURITY.md "Verifying Keystand".
 #
 #   KEYSTAND_VERSION=2.0.0      install that release instead of the latest (the only setting that changes what
 #                               is downloaded; the host is always https://github.com)
 #   KEYSTAND_INSTALL_DIR=DIR    install into DIR instead of ~/.local/bin
+#   KEYSTAND_NO_START=1         install only: do not start the helper
 #
 # Windows: use PowerShell: irm https://keystand.dev/install.ps1 | iex  (site/install.ps1)
 set -eu
@@ -109,6 +113,18 @@ main() {
   say "Installed $dir/keystand and $dir/keystand-helper"
   "$dir/keystand" --version || die "$dir/keystand does not run on this machine"
 
+  # The unpacked extension (the same files as the Web Store zip; releases before it was bundled have none).
+  ext=
+  if [ -f "$tmp/x/$name/extension/manifest.json" ]; then
+    ext="$HOME/.local/share/keystand/extension"
+    mkdir -p "$HOME/.local/share/keystand" || die "could not create $HOME/.local/share/keystand"
+    rm -rf "$ext.new.$$"
+    cp -R "$tmp/x/$name/extension" "$ext.new.$$" || die "could not write $ext"
+    rm -rf "$ext"
+    mv "$ext.new.$$" "$ext" || die "could not write $ext"
+    say "Chrome extension (unpacked): $ext"
+  fi
+
   case ":${PATH:-}:" in
     *":$dir:"*) cmd=keystand helper=keystand-helper ;;
     *)
@@ -118,32 +134,43 @@ main() {
       say "  export PATH=\"$dir:\$PATH\""
       ;;
   esac
-  # Start it now, in the background, from the home folder (it refuses to start anywhere else), so nobody has to.
-  # KEYSTAND_NO_START=1 skips this. It stops when you log out or restart; the line printed below starts it again.
+  # Start it now and at every login, so nobody has to. KEYSTAND_NO_START=1 skips this. Without a login service
+  # (some Linux systems) it is started in the background for this session.
   running=
   if [ -z "${KEYSTAND_INSTALL_TEST:-}" ] && [ -z "${KEYSTAND_NO_START:-}" ] && [ -n "${HOME:-}" ]; then
-    if pgrep -f "keystand-helper serve" > /dev/null 2>&1; then
+    mkdir -p "$HOME/.keystand" 2> /dev/null
+    if (cd "$HOME" && "$dir/keystand" start > /dev/null 2>&1); then
       running=1
     else
-      mkdir -p "$HOME/.keystand" 2> /dev/null
-      (cd "$HOME" && nohup "$dir/keystand-helper" serve < /dev/null > "$HOME/.keystand/helper.log" 2>&1 &)
+      pgrep -f "keystand-helper serve" > /dev/null 2>&1 ||
+        (cd "$HOME" && nohup "$dir/keystand-helper" serve < /dev/null > "$HOME/.keystand/helper.log" 2>&1 &)
       sleep 2
       pgrep -f "keystand-helper serve" > /dev/null 2>&1 && running=1
     fi
   fi
   say ""
   if [ -n "$running" ]; then
-    say "Keystand is running on this computer."
+    say "Keystand is running, and starts again when you log in. Turn that off: $cmd stop"
   else
-    say "Start it from your home folder: cd ~ && $helper serve"
+    say "Start it: $cmd start"
   fi
   say ""
+  # The same four steps the setup page and README.txt show (tests/deno/install_test.ts keeps them in step).
   say "Next:"
-  say "  1. Install the Keystand Chrome extension: https://keystand.dev/docs/#install"
-  say "  2. Pair it with the code the extension shows: $cmd pair <code>"
-  say "  3. $cmd setup   (once: approvals, your coding agent)"
-  say "     $cmd doctor"
-  [ -n "$running" ] && say "After a restart, start it again: cd ~ && $helper serve"
+  if [ -n "$ext" ]; then
+    say "  1. Add the extension to Chrome: open chrome://extensions, turn on Developer mode (top right),"
+    say "     click Load unpacked and pick this folder: $ext"
+    case "$(uname -s)" in
+      Darwin) say "     (in the folder picker, Cmd+Shift+G and paste that path)" ;;
+      *) say "     (in the folder picker, Ctrl+L and paste that path)" ;;
+    esac
+  else
+    say "  1. Add the Keystand extension to Chrome: https://keystand.dev/docs/#install"
+  fi
+  say "  2. On the Keystand setup page that opens, click Allow automation."
+  say "  3. Pair: $cmd pair <code>   (the code is on the setup page)"
+  say "  4. Your first key: $cmd tour"
+  say "  Stuck? $cmd doctor"
   return 0
 }
 

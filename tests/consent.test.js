@@ -24,7 +24,7 @@ function load(seed = {}) {
       setIcon: async (o) => { calls.push(["icon", o.path[16]]); }, setTitle: (o) => calls.push(["title", o.title]) },
     alarms: { create: () => {}, onAlarm: { addListener: () => {} } },
     debugger: { calls: [], onEvent: { addListener: () => {} }, onDetach: { addListener: () => {} }, attach(...a) { this.calls.push(["attach", ...a]); return Promise.resolve(); }, detach(...a) { this.calls.push(["detach", ...a]); return Promise.resolve(); }, sendCommand(...a) { this.calls.push(["sendCommand", ...a]); return Promise.resolve({}); } }, // background.js registers CDP listeners at load
-    runtime: { onStartup: { addListener: () => {} }, onInstalled: { addListener: () => {} }, onMessage: { addListener: () => {} }, getManifest: () => ({ version: "1.0.0" }), id: "fakeid" },
+    runtime: { onStartup: { addListener: () => {} }, onInstalled: { addListener: () => {} }, onMessage: { addListener: () => {} }, getManifest: () => ({ version: "1.0.1" }), id: "fakeid" },
     identity: { getProfileUserInfo: async () => ({ email: "" }) },
     tabs: {
       get: async () => tab, create: async (o) => { calls.push(["create", o.url]); return tab; },
@@ -52,10 +52,10 @@ function load(seed = {}) {
 const AGREED = { consent: { version: "automation-2", at: "2026-12-07T10:00:00.000Z", termsVersion: "2026-12-07" } };
 const recipe = { site: "example", domains: ["example.com"], startUrl: "https://app.example.com/keys", steps: [{ action: "readKey" }] };
 
-test("manifest: Keystand 1.0.0, no always-on content scripts, no feed host", () => {
+test("manifest: Keystand 1.0.4, no always-on content scripts, no feed host", () => {
   const m = JSON.parse(fs.readFileSync(path.join(EXT, "manifest.json"), "utf8"));
   assert.strictEqual(m.name, "Keystand");
-  assert.strictEqual(m.version, "1.0.0");
+  assert.strictEqual(m.version, "1.0.4");
   assert.strictEqual(m.content_scripts, undefined);
   assert.deepStrictEqual(m.host_permissions, ["<all_urls>"]);
   assert.ok(m.permissions.includes("debugger"), "debugger can't be optional in Chrome");
@@ -204,11 +204,13 @@ test("welcome.js and background.js agree on the consent version; the setup page 
   const html = fs.readFileSync(path.join(EXT, "welcome.html"), "utf8");
   for (const s of ["Install and start Keystand", "install.sh", "Do it yourself", "Give instructions to your agent", "Allow automation", "Allow automation",
     "Automation includes signing in, signing up, and reading email codes to sign up.", "never a password",
-    "Keys go safely into your chosen vault.", "Your keys never come to us. Only anonymous usage counts from the command-line tool, which you can turn off.",
-    "Everything can be switched off from the CLI.", 'href="https://keystand.dev/terms/"', 'href="https://keystand.dev/privacy/"', "Pair this browser",
+    "Keys go into your project's .env file by default, which any agent on this computer can read;",
+    "Your keys never come to us. Only anonymous usage counts from the command-line tool.",
+    "keystand settings set anonymous_telemetry off", "Signing up stays off until you turn it on.",
+    "with <code>keystand settings</code> in a terminal.", 'href="https://keystand.dev/terms/"', 'href="https://keystand.dev/privacy/"', "Pair this browser",
     "Action needed", "keystand pair"]) assert.ok(html.includes(s), s);
   // the affirmative action is a real button, before the pairing step
   assert.ok(html.indexOf('id="agree"') < html.indexOf("Pair this browser"));
   // the disclosure comes before the button that agrees to it
-  assert.ok(html.indexOf("Everything can be switched off from the CLI.") < html.indexOf('id="agree"'));
+  assert.ok(html.indexOf("with <code>keystand settings</code> in a terminal.") < html.indexOf('id="agree"'));
 });

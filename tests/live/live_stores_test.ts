@@ -68,6 +68,8 @@ async function runLifecycle(store: string, h: How = {}, readCapable = true) {
   if (o.code !== 0) fail(err.slice(-800));
   const names = new Set(steps.map((s) => s.step));
   const need = ["status", "store", "delete", "argv_clean", "env_clean", "home_clean"];
+  // OneCLI and authsome also prove their own guards: a foreign item is seen before a mint, refused and left alone
+  if (["onecli", "authsome"].includes(store)) need.push("ready_for", "foreign_name_taken", "foreign_store_refused");
   // read-capable stores also run rotation (new key in, old cleared) and the foreign-item checks
   if (readCapable) {
     need.push("rotate_new_cleared", "rotate_old_value_gone", "foreign_other_id_left_alone", "foreign_item_left_alone");
@@ -123,6 +125,20 @@ live("infisical", async () => {
   await runLifecycle("infisical", { opts: { domain: dom, project_id: pid, environment: "dev" } });
 });
 
+// Real cloud accounts (no emulator): a throwaway Doppler project through a 30-minute token tools/live_stores.sh made,
+// and a throwaway GCP project through gcloud's own login. Both hold only kgtest_FAKE_ keys.
+live("doppler", async () => {
+  const proj = env("LIVE_DOPPLER_PROJECT");
+  if (!(proj && has("DOPPLER_TOKEN") && (await which("doppler")))) return skip("no throwaway Doppler project/token");
+  await runLifecycle("doppler", { opts: { project: proj, config: "dev" } });
+});
+
+live("gcp_sm", async () => {
+  const proj = env("LIVE_GCP_PROJECT");
+  if (!(proj && has("CLOUDSDK_CONFIG") && (await which("gcloud")))) return skip("no throwaway GCP project");
+  await runLifecycle("gcp-sm", { opts: { project: proj } });
+});
+
 live("secret_tool_linux", async () => {
   const ctr = env("LIVE_LINUX_CONTAINER");
   if (!ctr) return skip("no Linux keyring container");
@@ -134,4 +150,52 @@ live("latchkey", async () => {
     return skip("latchkey + a throwaway LATCHKEY_DIRECTORY/LATCHKEY_ENCRYPTION_KEY not set up");
   }
   await runLifecycle("latchkey", { opts: { service: "openrouter" } }, false); // must be a built-in service; write-only
+});
+
+// OneCLI: a throwaway vault in the human's account (KEYSTAND_LIVE_ONECLI_VAULT) through their `onecli login`; the fake
+// key goes to a service for a host under the reserved .example TLD, so the gateway never sends it anywhere real.
+live("onecli", async () => {
+  const vault = env("LIVE_ONECLI_VAULT");
+  if (!(vault && (await which("onecli")))) return skip("no onecli, or KEYSTAND_LIVE_ONECLI_VAULT (a throwaway vault)");
+  await runLifecycle("onecli", { opts: { vault } }, false);
+});
+
+// Vercel: a throwaway project (KEYSTAND_LIVE_VERCEL_PROJECT) through vercel's own login.
+live("vercel", async () => {
+  const project = env("LIVE_VERCEL_PROJECT");
+  if (!(project && (await which("vercel")))) return skip("no vercel or KEYSTAND_LIVE_VERCEL_PROJECT");
+  await runLifecycle("vercel", { opts: { project, environment: "development" } }, false);
+});
+
+// Cloudflare Worker secrets: a throwaway Worker (KEYSTAND_LIVE_WORKER) with the maintainer's Cloudflare token.
+live("wrangler", async () => {
+  const worker = env("LIVE_WORKER");
+  if (!(worker && (await which("wrangler")) && has("CLOUDFLARE_API_TOKEN"))) {
+    return skip("no wrangler, KEYSTAND_LIVE_WORKER or CLOUDFLARE_API_TOKEN");
+  }
+  await runLifecycle("wrangler", { opts: { worker } }, false);
+});
+
+// Supabase Edge Function secrets: one project (KEYSTAND_LIVE_SUPABASE_REF) with a short-lived token scoped to it.
+live("supabase", async () => {
+  const ref = env("LIVE_SUPABASE_REF");
+  if (!(ref && (await which("supabase")) && has("SUPABASE_ACCESS_TOKEN"))) {
+    return skip("no supabase, KEYSTAND_LIVE_SUPABASE_REF or SUPABASE_ACCESS_TOKEN");
+  }
+  await runLifecycle("supabase", { opts: { project_ref: ref } }, false);
+});
+
+// GitHub Actions secrets: a throwaway private repo (KEYSTAND_LIVE_GH_REPO) through gh's own login.
+live("gh_secret", async () => {
+  const repo = env("LIVE_GH_REPO");
+  if (!(repo && (await which("gh")) && has("GH_TOKEN"))) return skip("no gh, KEYSTAND_LIVE_GH_REPO or GH_TOKEN");
+  await runLifecycle("gh-secret", { opts: { repo } }, false);
+});
+
+// authsome: a throwaway AUTHSOME_HOME and its own daemon port (tools/live_stores.sh), never the user's authsome.
+live("authsome", async () => {
+  if (!((await which("authsome")) && has("AUTHSOME_HOME") && has("AUTHSOME_BASE_URL"))) {
+    return skip("no authsome, or no throwaway AUTHSOME_HOME/AUTHSOME_BASE_URL");
+  }
+  await runLifecycle("authsome", { opts: {} }, false);
 });

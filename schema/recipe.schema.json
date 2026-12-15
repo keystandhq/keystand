@@ -291,7 +291,7 @@
             "rowText": {
               "type": "string",
               "maxLength": 120,
-              "pattern": "\\{label\\}.*\\{last[3-8]\\}|\\{last[3-8]\\}.*\\{label\\}",
+              "pattern": "\\{label\\}",
               "description": "How a row shows our key when there is no masked display, e.g. {label}({last3}) (engine 4)"
             },
             "menuItem": {
@@ -366,7 +366,7 @@
             "rowText": {
               "type": "string",
               "maxLength": 120,
-              "pattern": "\\{label\\}.*\\{last[3-8]\\}|\\{last[3-8]\\}.*\\{label\\}",
+              "pattern": "\\{label\\}",
               "description": "How a row shows our key when there is no masked display, e.g. {label}({last3}) (engine 4)"
             },
             "menuItem": {
@@ -586,6 +586,13 @@
         }
       }
     },
+    "labelFormat": {
+      "type": "string",
+      "enum": [
+        "snake"
+      ],
+      "description": "The site's name field takes only lowercase letters, digits and underscore: the helper turns the key's label into that before the run, so the label and the name on the site are the same (helper-side, not engine-gated)"
+    },
     "oneKey": {
       "type": "boolean",
       "description": "The site allows one active key per account: rotate revokes first, then creates (needs create and revoke; engine 12)"
@@ -711,6 +718,10 @@
             "mints": {
               "const": true
             },
+            "optional": {
+              "const": true,
+              "description": "engine 13: a first-time setup step before the mint (a new account's create-organization page), skipped when its control isn't on the page; never the mints click"
+            },
             "capturePrompt": {
               "const": true,
               "description": "mints click only (engine 10): the text of the window.prompt() this click opens on the recipe's domains (a copy fallback) is the key; the prompt is cancelled"
@@ -737,6 +748,10 @@
             "value": {
               "type": "string",
               "maxLength": 64
+            },
+            "optional": {
+              "const": true,
+              "description": "engine 13: a first-time setup step before the mint (a new account's create-organization page), skipped when its control isn't on the page; never the mints click"
             },
             "note": {
               "type": "string"

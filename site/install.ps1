@@ -6,14 +6,18 @@
 # GitHub release of keystandhq/keystand (or the one KEYSTAND_VERSION names), checks the release's SHA256SUMS against
 # the Keystand release key pinned below (an Ed25519 signature, checked with ssh-keygen -Y verify; no usable
 # ssh-keygen, no install), checks the zip's SHA-256 against SHA256SUMS (no match, no install), and puts keystand.exe
-# and keystand-helper.exe into %LOCALAPPDATA%\Keystand\bin. It adds that folder to YOUR user PATH (never the machine
-# PATH), then starts the helper hidden in the background from your home folder. It needs no administrator rights,
-# never uses http, and talks to github.com only (GitHub itself redirects release files to its own download hosts).
-# Verifying by hand: SECURITY.md "Verifying Keystand".
+# and keystand-helper.exe into %LOCALAPPDATA%\Keystand\bin and the unpacked Chrome extension into
+# %LOCALAPPDATA%\Keystand\extension (for "Load unpacked" until the Chrome Web Store listing is live). It adds the bin
+# folder to YOUR user PATH (never the machine PATH), then runs `keystand start`, exactly what you would type: the
+# helper starts now, hidden, from your home folder, and again each time you sign in (a per-user Scheduled Task, else
+# your HKCU Run entry; `keystand stop` undoes it). It needs no administrator rights, never uses http, and talks to
+# github.com only (GitHub itself redirects release files to its own download hosts). A failure ends with an error
+# (exit code 1 when run as a script). Verifying by hand: SECURITY.md "Verifying Keystand".
 #
-#   KEYSTAND_VERSION=2.0.0      install that release instead of the latest
-#   KEYSTAND_INSTALL_DIR=DIR    install into DIR instead of %LOCALAPPDATA%\Keystand\bin
-#   KEYSTAND_NO_START=1         install only: do not start the helper
+# Settings (PowerShell sets them first, in the same window):
+#   $env:KEYSTAND_VERSION='2.0.0'; irm https://keystand.dev/install.ps1 | iex       that release, not the latest
+#   $env:KEYSTAND_INSTALL_DIR='D:\tools\keystand'; irm https://keystand.dev/install.ps1 | iex   another folder
+#   $env:KEYSTAND_NO_START='1'; irm https://keystand.dev/install.ps1 | iex           install only: do not start it
 #
 # This file is plain ASCII on purpose (Windows PowerShell 5.1 reads a download in the console's code page).
 
@@ -40,6 +44,8 @@ function Install-Keystand {
 
   $dir = if ($env:KEYSTAND_INSTALL_DIR) { $env:KEYSTAND_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA 'Keystand\bin' }
   $dir = [IO.Path]::GetFullPath($dir)
+  $extDir = Join-Path $env:LOCALAPPDATA 'Keystand\extension'
+  $haveExt = $false
 
   # ---- which release
   $version = if ($env:KEYSTAND_VERSION) { $env:KEYSTAND_VERSION } else { '' }
@@ -122,6 +128,7 @@ function Install-Keystand {
     foreach ($b in $bins) {
       if (-not (Test-Path (Join-Path $x "$name\$b"))) { Die "$archive has no $b" }
     }
+    $extSrc = Join-Path $x "$name\extension"
 
     # ---- install (a running helper holds its file open: stop it, install, start it again below)
     $wasRunning = @(Get-Process -Name 'keystand-helper' -ErrorAction SilentlyContinue |
@@ -136,6 +143,18 @@ function Install-Keystand {
     Say "Installed $dir\keystand.exe and $dir\keystand-helper.exe"
     & (Join-Path $dir 'keystand.exe') --version
     if ($LASTEXITCODE -ne 0) { Die "$dir\keystand.exe does not run on this computer" }
+
+    # ---- the unpacked extension (same files as the Web Store zip; releases before it was bundled have none)
+    if (Test-Path (Join-Path $extSrc 'manifest.json')) {
+      $extNew = "$extDir.new"
+      if (Test-Path $extNew) { Remove-Item -Recurse -Force $extNew }
+      New-Item -ItemType Directory -Force -Path (Split-Path $extDir) | Out-Null
+      Copy-Item -Recurse -Force $extSrc $extNew
+      if (Test-Path $extDir) { Remove-Item -Recurse -Force $extDir }
+      Move-Item -Force $extNew $extDir
+      $haveExt = $true
+      Say "Chrome extension (unpacked): $extDir"
+    }
   } finally {
     Remove-Item -Recurse -Force -Path $tmp -ErrorAction SilentlyContinue
   }
@@ -158,39 +177,79 @@ function Install-Keystand {
   }
   if (($env:Path -split ';') -notcontains $dir) { $env:Path = "$dir;$env:Path" }
 
-  # ---- start it now, hidden, from the home folder (it refuses to start anywhere else)
+  # ---- start it: `keystand start` (now, and at every sign-in), else hidden for this session only
+  $helperExe = Join-Path $dir 'keystand-helper.exe'
+  $ours = { @(Get-Process -Name 'keystand-helper' -ErrorAction SilentlyContinue |
+      Where-Object { $_.Path -and $_.Path -ieq $helperExe }) }
+  # a helper from another folder (an older install) holds the port: say so, never stop it behind your back
+  $others = @(Get-Process -Name 'keystand-helper' -ErrorAction SilentlyContinue |
+      Where-Object { -not $_.Path -or $_.Path -ine $helperExe })
   $running = $false
+  $atLogin = $false
   # (KEYSTAND_NO_START skips this, except that a helper this install stopped to replace its file is started again)
   if ((-not $env:KEYSTAND_NO_START) -or $wasRunning.Count -gt 0) {
-    if (Get-Process -Name 'keystand-helper' -ErrorAction SilentlyContinue) {
-      $running = $true
+    if ($others.Count -gt 0) {
+      $p0 = $others[0]
+      $where = if ($p0.Path) { $p0.Path } else { 'another folder' }
+      Say ''
+      Say "Another Keystand helper is running ($where, process $($p0.Id)), not the one just installed."
+      Say "  Stop it: Stop-Process -Id $($p0.Id)   then run: keystand start"
     } else {
       $data = Join-Path $env:USERPROFILE '.keystand'
       New-Item -ItemType Directory -Force -Path $data | Out-Null
-      Start-Process -FilePath (Join-Path $dir 'keystand-helper.exe') -ArgumentList 'serve' `
-        -WorkingDirectory $env:USERPROFILE -WindowStyle Hidden `
-        -RedirectStandardOutput (Join-Path $data 'helper.log') -RedirectStandardError (Join-Path $data 'helper.err.log')
-      Start-Sleep -Seconds 2
-      $running = [bool](Get-Process -Name 'keystand-helper' -ErrorAction SilentlyContinue)
+      Push-Location $env:USERPROFILE
+      try {
+        & (Join-Path $dir 'keystand.exe') start | Out-Null
+        $atLogin = ($LASTEXITCODE -eq 0)
+      } catch {
+        $atLogin = $false
+      } finally {
+        Pop-Location
+      }
+      if (@(& $ours).Count -eq 0) {
+        Start-Process -FilePath (Join-Path $dir 'keystand-helper.exe') -ArgumentList 'serve' `
+          -WorkingDirectory $env:USERPROFILE -WindowStyle Hidden `
+          -RedirectStandardOutput (Join-Path $data 'helper.log') -RedirectStandardError (Join-Path $data 'helper.err.log')
+        Start-Sleep -Seconds 2
+      }
+      $running = (@(& $ours).Count -gt 0)
     }
   }
   Say ''
-  if ($running) {
-    Say 'Keystand is running on this computer.'
-  } else {
-    Say 'Start it from your home folder: cd ~; keystand-helper serve'
+  if ($running -and $atLogin) {
+    Say 'Keystand is running, and starts again when you sign in. Turn that off: keystand stop'
+  } elseif ($running) {
+    Say 'Keystand is running (for this session; to start it at every sign-in too: keystand start)'
+  } elseif ($others.Count -eq 0) {
+    Say 'Start it: keystand start'
   }
+
+  # ---- the same four steps the setup page and README.txt show (tests/deno/install_test.ts keeps them in step)
   Say ''
   Say 'Next:'
-  Say '  1. Install the Keystand Chrome extension: https://keystand.dev/docs/#install'
-  Say '  2. Pair it with the code the extension shows: keystand pair <code>'
-  Say '  3. keystand setup   (once: approvals, your coding agent, start at sign-in)'
-  Say '     keystand doctor'
-  Say '  (Open a new terminal first if keystand is not found yet.)'
+  if ($haveExt) {
+    Say '  1. Add the extension to Chrome: open chrome://extensions, turn on Developer mode (top right),'
+    Say "     click Load unpacked and pick this folder: $extDir"
+    Say '     (paste that path into the folder box of the picker)'
+  } else {
+    Say '  1. Add the Keystand extension to Chrome: https://keystand.dev/docs/#install'
+  }
+  Say '  2. On the Keystand setup page that opens, click Allow automation.'
+  Say '  3. Pair: keystand pair <code>   (the code is on the setup page)'
+  Say '  4. Your first key: keystand tour'
+  Say '  Stuck? keystand doctor   (open a new terminal first if keystand is not found yet)'
+  if ($haveExt -and -not $env:KEYSTAND_NO_START) {
+    # Chrome opens chrome:// pages only from its own command line; "chrome" resolves through Windows' App Paths
+    try { Start-Process -FilePath 'chrome' -ArgumentList 'chrome://extensions' -ErrorAction Stop } catch { }
+  }
 }
 
 try {
   Install-Keystand
 } catch {
   Write-Host ($_.Exception.Message) -ForegroundColor Red
+  # `irm | iex` runs this in your own window: `exit` would close it, so the error goes on as a terminating error (an
+  # agent or script sees a failure, not success); run as a file (powershell -File install.ps1) it exits 1.
+  if ($MyInvocation.MyCommand.Path) { exit 1 }
+  throw 'keystand install failed (see the line above)'
 }

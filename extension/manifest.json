@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Keystand",
-  "version": "1.0.0",
-  "description": "Gets API keys from websites you're signed in to, for your local Keystand helper. Keys go safely into your chosen vault.",
+  "version": "1.0.4",
+  "description": "Fetches API keys from the sites you use, signing in or up for you, via open-source recipes. Keys go to your vault, never to agents.",
   "minimum_chrome_version": "137",
   "permissions": [
     "tabs",

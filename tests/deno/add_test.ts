@@ -324,18 +324,34 @@ Deno.test({
   },
 });
 
-Deno.test("get's needs_human and errors name both by-hand routes; a choice between candidates doesn't", () => {
-  const nh = withByHand(result("needs_human", { site: "mockdash", human: { who: "human", action: "x" } }), "mockdash");
+Deno.test("a get Keystand can't do names both by-hand routes; a rerun-fixable failure or a choice doesn't", () => {
+  const nh = withByHand(
+    result("needs_human", { site: "mockdash", human: { who: "human", action: "x" } }),
+    "mockdash",
+    true,
+  );
   assert(nh.notes.includes(byHand("mockdash")));
   assertEquals(nh.byHand, { popup: "keystand add mockdash --browser", terminal: "keystand add mockdash" });
   assert(byHand("mockdash").includes("Keystand popup (safest"));
   assert(byHand("mockdash").includes("`keystand add mockdash` in their own terminal"));
-  const er = withByHand(result("error", { site: "mockdash", error: "boom" }), "mockdash");
+  const er = withByHand(result("error", { site: "mockdash", error: "boom" }), "mockdash", true);
   assert(er.notes.includes(byHand("mockdash")));
-  const pick = withByHand(result("needs_human", { site: "mockdash", candidates: [{ key_id: "a" }] }), "mockdash");
+  const pick = withByHand(result("needs_human", { site: "mockdash", candidates: [{ key_id: "a" }] }), "mockdash", true);
   assertEquals(pick.notes, []);
-  const ok = withByHand(result("ok", { site: "mockdash" }), "mockdash");
+  const ok = withByHand(result("ok", { site: "mockdash" }), "mockdash", true);
   assertEquals(ok.notes, []);
+  // the Windows run: a store timeout (nothing made, safe to rerun) and a sign-in got "paste it by hand" too
+  const st = Object.assign(result("needs_human", { site: "mockdash", human: { who: "human", action: "x" } }), {
+    action: "store_not_ready",
+    nothing_created: true,
+    safe_to_rerun: true,
+  });
+  assertEquals([withByHand(st, "mockdash", true).byHand, st.notes], [undefined, []]);
+  const login = withByHand(
+    result("needs_human", { site: "mockdash", human: { who: "human", action: "x" } }),
+    "mockdash",
+  );
+  assertEquals([login.byHand, login.notes], [undefined, []], "not marked as a broken recipe: no by-hand note");
 });
 
 Deno.test("the clipboard tools run only from the CLI binary, never the helper", () => {

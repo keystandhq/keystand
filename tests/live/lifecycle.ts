@@ -23,7 +23,8 @@ import { Config } from "../../src/core/config.ts";
 import { Ledger } from "../../src/core/ledger.ts";
 import { Flow, keyHint, Project } from "../../src/helper/flow.ts";
 import { STORES } from "../../src/helper/stores/registry.ts";
-import { now, Query, Secret, StoreError } from "../../src/helper/stores/base.ts";
+import { ceilingForTests } from "../../src/core/ceiling.ts";
+import { KeyCtx, now, Query, Secret, StoreError } from "../../src/helper/stores/base.ts";
 import { forms, runCli, type RunFn } from "../../src/helper/stores/runner.ts";
 
 const SITE = "kgtest";
@@ -114,6 +115,15 @@ async function lifecycle(store: string, opts: Record<string, any>, value: Uint8A
         await readWrite(run, flow, cfg, home, store, secret, audit.run);
         await rotation(run, flow, store, new Secret(valB), new Secret(valC));
         await foreignSafety(run, flow, store, new Secret(valB), new Secret(valC));
+      } else if (store === "vercel" || store === "wrangler" || store === "supabase") {
+        await deployTarget(run, flow, store, secret);
+      } else if (store === "gh-secret") {
+        await ghSecret(run, flow, store, secret, new Secret(valB));
+      } else if (store === "onecli" || store === "authsome") {
+        // authsome checks a provider key's shape (OpenAI: sk- and 20+ characters): an sk- form of the same fakes, which
+        // still contain the whole kgtest_FAKE_ value the leak checks watch for
+        const sk = (v: Uint8Array) => store === "authsome" ? new Uint8Array([...enc.encode("sk-"), ...v]) : v;
+        await agentStore(run, flow, store, new Secret(sk(value)), new Secret(sk(valB)));
       } else await writeOnly(run, flow, store, secret);
     }
   } finally {
@@ -339,6 +349,30 @@ async function foreignSafety(run: Run, flow: Flow, store: string, mine: Secret, 
     // 2. a user's own item (no marker) in the place the pointer names, or a look-alike for secret-tool
     const planted = await plantForeign(store, s, ptr, FOREIGN);
     if (!run.step("foreign_planted", planted.ok, planted.how)) return;
+    // name-addressed stores (the secret is named after the env var): a get must see the name is taken before a mint,
+    // and a write must refuse to replace what is there now
+    if (["doppler", "infisical"].includes(store)) {
+      let where: string | null = null;
+      try {
+        where = await s.nameTaken(VAR, []);
+      } catch (x) {
+        where = "ERROR " + String(x);
+      }
+      run.step("foreign_name_taken", !!where && !where.startsWith("ERROR"), where ?? "name reported free");
+      let wrote = "";
+      try {
+        await s.store(flow.ctx({ ...e, id: "1".repeat(12), sha256: await other.sha256() }), other);
+        wrote = "written";
+      } catch (x) {
+        wrote = x instanceof StoreError ? x.kind : String(x);
+      }
+      const after = await planted.survives();
+      run.step(
+        "foreign_store_refused",
+        wrote !== "written" && after,
+        `store over it -> ${wrote}; item ${after ? "intact" : "CHANGED"}`,
+      );
+    }
     res = "";
     try {
       res = await s.delete(ptr, flow.ctx(e));
@@ -427,6 +461,30 @@ async function plantForeign(store: string, s: any, ptr: any, value: string): Pro
       await s.call("PATCH", `/api/v4/secrets/${variable}`, body, null, []);
       return mk("secret rewritten with empty metadata", readIs);
     }
+    case "doppler": {
+      // a teammate's own value at the same name: Doppler has no marker, so only the value tells it isn't ours
+      const [args, variable] = s.parse(ptr);
+      await s.cli(["secrets", "set", variable, "--silent", "--no-interactive", ...args], {
+        stdin: new Secret(enc.encode(value)),
+      });
+      return mk(
+        "a teammate's value set at the same name",
+        readIs,
+        async () => void await s.cli(["secrets", "delete", variable, "--yes", ...args], { ok: [0, 1] }),
+      );
+    }
+    case "gcp-sm": {
+      const sid = s.sidOf(ptr);
+      await s.cli(["secrets", "delete", sid, "--quiet", ...s.common()]);
+      await s.cli(["secrets", "create", sid, "--replication-policy=automatic", "--data-file=-", ...s.common()], {
+        stdin: new Secret(enc.encode(value)),
+      });
+      return mk(
+        "secret re-created without labels",
+        readIs,
+        async () => void await s.cli(["secrets", "delete", sid, "--quiet", ...s.common()], { ok: [0, 1] }),
+      );
+    }
     case "secret-tool": {
       const attrs = ["service", "other-app", "account", ptr.loc];
       await s.cli(["store", "--label=foreign", ...attrs], { stdin: new Secret(enc.encode(value)) });
@@ -484,6 +542,267 @@ async function writeOnly(run: Run, flow: Flow, store: string, secret: Secret) {
   if (held) { // Keystand leaves it (no marker to check); the test clears its own fake key
     await flow.openStore(store).cli(["auth", "clear", svc], { timeout: 20 });
     run.step("gone_find", !(await latchkeyServices(flow)).has(svc), "cleared with `latchkey auth clear`");
+  }
+}
+
+// ---- Deploy targets (write-only, no marker): Vercel env vars, Cloudflare Worker secrets, each in a throwaway project.
+// What revoke's store step does: the name is deleted, it is gone, and a second delete finds nothing.
+async function deployTarget(run: Run, flow: Flow, store: string, secret: Secret) {
+  const s = flow.openStore(store);
+  const listed = async (): Promise<Set<unknown> | null> => { // null: the store can't list (NotSupported)
+    try {
+      return new Set((await s.listHeld()).map((r: any) => r.name));
+    } catch (e) {
+      if (e instanceof Error && /can.t list/.test(e.message)) return null;
+      throw e;
+    }
+  };
+  const sha = await secret.sha256();
+  const e: Record<string, any> = {
+    id: sha.slice(0, 12),
+    site: SITE,
+    status: "active",
+    sha256: sha,
+    hint: keyHint(secret.revealStr()),
+    createdAt: now(),
+    source: "live-test",
+    v: 2,
+    pointers: [],
+    pending: [],
+    var: VAR,
+  };
+  await flow.ledger.inner.edit((entries: any[]) => entries.push(e));
+  const [, delivered, pending] = await flow.deliver(
+    e,
+    secret,
+    [[store, flow.cfg.storeOpts(store)]],
+    new Project(),
+    VAR,
+  );
+  run.step("store", delivered.length === 1 && !pending.length, { delivered, pending });
+  const before = await listed();
+  if (before) run.step("find", before.has(VAR), "the store's own list");
+  const ptr = (await flow.ledger.inner.load()).find((x: any) => x.id === e.id)?.pointers?.[0];
+  const [d, p] = await flow.cleanup(e.id);
+  run.step("delete", !p.length && d[0]?.result === "deleted", d);
+  const after = await listed();
+  if (after) run.step("gone_find", !after.has(VAR), "the store's own list");
+  run.step("delete_again", !!ptr && (await s.delete(ptr, null)) === "absent", "a second delete finds nothing");
+}
+
+// ---- GitHub Actions secrets (write-only; the "marker" is the ledger plus the secret's updatedAt), in a throwaway
+// private repo (KEYSTAND_LIVE_GH_REPO). The secret is named after the test's VAR, so nothing real is touched.
+async function ghSecret(run: Run, flow: Flow, store: string, secret: Secret, other: Secret) {
+  const s = flow.openStore(store);
+  const repo = String(flow.cfg.storeOpts(store).repo);
+  const names = async () =>
+    new Set(((await s.cli(["secret", "list", "--repo", repo, "--json", "name"])).json() as any[]).map((r) => r.name));
+  const entry = async (secret: Secret) => {
+    const sha = await secret.sha256();
+    const e: Record<string, any> = {
+      id: sha.slice(0, 12),
+      site: SITE,
+      status: "active",
+      sha256: sha,
+      hint: keyHint(secret.revealStr()),
+      createdAt: now(),
+      source: "live-test",
+      v: 2,
+      pointers: [],
+      pending: [],
+      var: VAR,
+    };
+    await flow.ledger.inner.edit((entries: any[]) => entries.push(e));
+    const [, delivered, pending] = await flow.deliver(
+      e,
+      secret,
+      [[store, flow.cfg.storeOpts(store)]],
+      new Project(),
+      VAR,
+    );
+    return { e, ok: delivered.length === 1 && !pending.length, delivered, pending };
+  };
+  // 1. place it; GitHub lists the name (it never returns a value)
+  const a = await entry(secret);
+  run.step("store", a.ok, { delivered: a.delivered, pending: a.pending });
+  run.step("find", (await names()).has(VAR), "gh secret list");
+  // 2. someone else sets the same name later (here: Keystand's write is backdated 10 minutes in the ledger, then the
+  //    test overwrites the secret through gh itself): revoke's store step must leave it alone
+  await flow.ledger.inner.edit((entries: any[]) => {
+    const x = entries.find((y) => y.id === a.e.id);
+    for (const p of x?.pointers ?? []) p.at = new Date(Date.now() - 10 * 60_000).toISOString();
+  });
+  await s.cli(["secret", "set", VAR, "--repo", repo], { stdin: other, secrets: [other] });
+  run.step("foreign_planted", (await names()).has(VAR), "overwritten through gh");
+  const [d1, p1] = await flow.cleanup(a.e.id);
+  run.step("foreign_item_left_alone", !p1.length && d1[0]?.result === "left_alone" && (await names()).has(VAR), d1);
+  await s.cli(["secret", "delete", VAR, "--repo", repo]); // the test clears its own stand-in
+  // 3. a fresh key, then revoke's store step deletes it, and it is gone; a second delete finds nothing
+  const b = await entry(new Secret(new Uint8Array([...secret.reveal(), ...enc.encode("_2")])));
+  run.step("store_again", b.ok && (await names()).has(VAR), b.delivered);
+  const [d2, p2] = await flow.cleanup(b.e.id);
+  run.step("delete", !p2.length && d2[0]?.result === "deleted", d2);
+  run.step("gone_find", !(await names()).has(VAR), "gh secret list");
+}
+
+// ---- OneCLI and authsome (write-only, nothing to read back): what `get` and `revoke` do, plus their own checks.
+// OneCLI: the key goes to a service for a host no one uses (a synthetic kgtest recipe whose check host is under the
+// reserved .example TLD), so nothing real is ever sent the fake key. authsome: VAR must be one a bundled provider reads
+// (OPENAI_API_KEY -> openai), inside a throwaway AUTHSOME_HOME and daemon (tools/live_stores.sh).
+const ONECLI_HOST = "api.keystand-live-test.example";
+const AUTHSOME_VAR = "OPENAI_API_KEY";
+
+async function agentStore(run: Run, flow: Flow, store: string, secret: Secret, other: Secret) {
+  const variable = store === "authsome" ? AUTHSOME_VAR : VAR;
+  if (store === "onecli") {
+    ceilingForTests(SITE, ["keystand-live-test.example", ONECLI_HOST]);
+    flow.recipeFor = (site) =>
+      Promise.resolve(
+        site === SITE
+          ? {
+            site: SITE,
+            domains: ["keystand-live-test.example", ONECLI_HOST],
+            check: { url: `https://${ONECLI_HOST}/v1/me`, header: "Authorization", value: "Bearer {key}" },
+          }
+          : null,
+      );
+  }
+  const s: any = flow.openStore(store);
+  let why: string | null = null;
+  try {
+    why = await s.readyFor(SITE, variable);
+  } catch (x) {
+    why = "ERROR " + String(x);
+  }
+  if (!run.step("ready_for", why === null, why ?? "ready for this site/var")) return;
+  const sha = await secret.sha256();
+  const e: Record<string, any> = {
+    id: sha.slice(0, 12),
+    site: SITE,
+    status: "active",
+    sha256: sha,
+    hint: keyHint(secret.revealStr()),
+    createdAt: now(),
+    source: "live-test",
+    v: 2,
+    pointers: [],
+    pending: [],
+    var: variable,
+  };
+  await flow.ledger.inner.edit((entries: any[]) => entries.push(e));
+  const [e2, delivered, pending] = await flow.deliver(
+    e,
+    secret,
+    [[store, flow.cfg.storeOpts(store)]],
+    new Project(),
+    variable,
+  );
+  if (!run.step("store", delivered.length && !pending.length, { delivered, pending })) return;
+  const ptr = (e2.pointers ?? []).find((p: any) => p.store === store);
+  if (store === "onecli") {
+    const svcs = await s.services(ptr.scope.vault);
+    run.step("find", svcs.some((x: any) => x.name === ptr.scope.service && x.hosts.includes(ONECLI_HOST)), ptr.scope);
+  } else {
+    const row = await s.scan(variable, secret);
+    run.step("find", row?.status === "env_and_authsome_match", row);
+  }
+  // a second delivery of the same key changes nothing
+  const [, again, pend2] = await flow.deliver(
+    e2,
+    secret,
+    [[store, flow.cfg.storeOpts(store)]],
+    new Project(),
+    variable,
+  );
+  run.step("store_again", again.length && !pend2.length, again);
+  // revoke: OneCLI deletes the service named for this key; authsome with no readable copy left names the command,
+  // then (as Flow does when the Keychain still holds the key) the adapter given the value logs out
+  const [deleted, pend] = await flow.cleanup(e.id);
+  if (store === "onecli") {
+    run.step("delete", !pend.length && deleted[0]?.result === "deleted", { deleted, pending: pend });
+    run.step("gone_find", !(await s.services(ptr.scope.vault)).some((x: any) => x.name === ptr.scope.service));
+  } else {
+    run.step(
+      "delete_without_value_left",
+      !pend.length && /authsome logout openai/.test(deleted[0]?.result ?? ""),
+      deleted,
+    );
+    const ctx = new KeyCtx({ key_id: e.id, site: SITE, var: variable, sha256: sha });
+    run.step("delete", (await s.delete(ptr, ctx, secret)) === "deleted");
+    run.step("gone_find", (await s.scan(variable, secret))?.status === "env_only");
+    run.step("delete_absent", (await s.delete(ptr, ctx, secret)) === "absent");
+  }
+  await agentForeign(run, flow, store, s, ptr, secret, other, variable);
+}
+
+/** Someone else's item where ours would go: the pre-mint guard sees it, store() refuses it, delete leaves it. */
+async function agentForeign(
+  run: Run,
+  flow: Flow,
+  store: string,
+  s: any,
+  ptr: any,
+  mine: Secret,
+  theirs: Secret,
+  variable: string,
+) {
+  let cleanup = async () => {};
+  try {
+    if (store === "onecli") {
+      const v = ptr.scope.vault;
+      await s.cli([
+        "vaults",
+        "services",
+        "add",
+        "--vault",
+        v,
+        "--name",
+        "kgtest-foreign",
+        "--host",
+        ONECLI_HOST,
+        "--json",
+      ], {
+        stdin: theirs,
+        secrets: [theirs],
+      });
+      cleanup = async () => {
+        const f = (await s.services(v)).find((x: any) => x.name === "kgtest-foreign");
+        if (f) await s.cli(["vaults", "services", "delete", f.id, "--yes", "--json"]);
+      };
+    } else {
+      await s.onboard(variable, theirs, false); // a teammate's own key, imported the way a person would
+      cleanup = async () => void await s.cli(["logout", "openai"]);
+    }
+    run.step("foreign_planted", true);
+    let where: string | null = null;
+    try {
+      where = await s.nameTaken(variable, [], null, SITE);
+    } catch (x) {
+      where = "ERROR " + String(x);
+    }
+    run.step("foreign_name_taken", !!where && !where.startsWith("ERROR"), where ?? "reported free");
+    const sha = await mine.sha256();
+    let wrote = "";
+    try {
+      await s.store(new KeyCtx({ key_id: sha.slice(0, 12), site: SITE, var: variable, sha256: sha }), mine);
+      wrote = "written";
+    } catch (x) {
+      wrote = x instanceof StoreError ? x.kind : String(x);
+    }
+    const intact = store === "onecli"
+      ? (await s.services(ptr.scope.vault)).filter((x: any) => x.hosts.includes(ONECLI_HOST)).length === 1
+      : (await s.scan(variable, theirs))?.status === "env_and_authsome_match";
+    run.step("foreign_store_refused", wrote === "refused" && intact, `store over it -> ${wrote}; intact ${intact}`);
+    const ctx = new KeyCtx({ key_id: sha.slice(0, 12), site: SITE, var: variable, sha256: sha });
+    const res = store === "onecli"
+      ? await s.delete({ ...ptr, scope: { ...ptr.scope, service: "kgtest-foreign" } }, ctx)
+      : await s.delete(ptr, ctx, mine);
+    run.step("foreign_item_left_alone", res === "left_alone", res);
+  } catch (x) {
+    run.step("foreign_planted", false, String(x));
+  } finally {
+    await cleanup().catch(() => {});
+    void flow;
   }
 }
 

@@ -110,7 +110,7 @@ fakeTest("vault: a failed call carries Vault's own reason, and an expired token 
   denied.mode = "denied";
   try {
     const st = await make("vault", { addr: denied.url }, { env: { VAULT_TOKEN: "tok" }, home: f.home }).status();
-    assert(!st.ready && st.detail.includes("token expired or policy") && st.fix?.includes("vault login"), st.detail);
+    assert(!st.ready && st.detail.includes("token is expired") && st.fix?.includes("vault login"), st.detail);
   } finally {
     await denied.close();
   }
@@ -125,8 +125,8 @@ fakeTest("infisical: only a name that is taken becomes an update; any other 400 
     const s = make("infisical", { project_id: "proj-1", environment: "dev", domain: rest.url }, { env, home: f.home });
     const ctx = await ctxFor();
     await s.store(ctx, new Secret(VALUE));
-    await s.store(ctx, new Secret(VALUE)); // taken: PATCH
-    assertEquals(rest.requests.map((r) => r.method), ["POST", "POST", "PATCH"]);
+    await s.store(ctx, new Secret(VALUE)); // taken by this same key (marker and id): PATCH
+    assertEquals(rest.requests.map((r) => r.method), ["POST", "POST", "GET", "PATCH"]);
     rest.mode = "badname";
     rest.requests.length = 0;
     const e = await caught(async () => await s.store(ctx, new Secret(VALUE)));
@@ -350,3 +350,114 @@ fakeTest(
     assert(e2 instanceof StoreError && e2.kind === "conflict" && e2.fix?.includes("restore-secret"), String(e2));
   },
 );
+
+// ---------------- honest status messages (UX review, 2026-12-15) ----------------
+
+fakeTest(
+  "doppler: a service token is a warning, not a block; the scope and a shared config are named",
+  async (f) => {
+    const r = canned((a) =>
+      a[0] === "me"
+        ? [0, "{}", ""]
+        : a.includes("get")
+        ? [1, "", "Doppler Error: Could not find requested secret: " + a[a.indexOf("get") + 1] + "\n"]
+        : [0, "", ""]
+    );
+    const env = { DOPPLER_TOKEN: "dp.st.dev.FAKEFAKEFAKE" };
+    const st = await make("doppler", { project: "app", config: "dev" }, { env, home: f.home, runner: r.run }).status();
+    assert(st.ready && st.detail.includes("service token") && st.detail.includes("keystand sync"), JSON.stringify(st));
+    assert(!JSON.stringify(st).includes("FAKEFAKE"), "the token is never shown");
+    const ok = await make("doppler", { project: "app", config: "dev" }, { env: {}, home: f.home, runner: r.run })
+      .status();
+    assert(ok.ready && ok.detail.includes("app/dev") && ok.detail.includes("root config"), ok.detail);
+    const prd = await make("doppler", { project: "app", config: "prd" }, { env: {}, home: f.home, runner: r.run })
+      .status();
+    assert(prd.ready && prd.detail.includes("production"), prd.detail);
+    const mine = await make("doppler", { project: "app", config: "dev_me" }, { env: {}, home: f.home, runner: r.run })
+      .status();
+    assertEquals([mine.ready, mine.detail], [true, "logged in; app/dev_me"]);
+    // a write to a shared config says so in the result's note
+    const s = make("doppler", { project: "app", config: "prd" }, { env: {}, home: f.home, runner: r.run });
+    const p = await s.store(await ctxFor(), new Secret(VALUE));
+    assert(String(p._note).includes("production"), String(p._note));
+  },
+);
+
+fakeTest("doppler and infisical: a name holding another value is left_alone on delete, nothing deleted", async (f) => {
+  const r = canned((a) => a[1] === "get" ? [0, "someone-elses-value\n", ""] : [0, "", ""]);
+  const s = make("doppler", { project: "app", config: "dev" }, { env: {}, home: f.home, runner: r.run });
+  const ptr = { store: "doppler", loc: "doppler:app/dev/EXAMPLE_API_KEY", scope: { project: "app", config: "dev" } };
+  assertEquals(await s.delete(ptr as any, await ctxFor()), "left_alone");
+  assert(!r.calls.some((c) => c[1] === "delete"), "no delete ran");
+  const rest = new FakeRest(infisicalHandler);
+  try {
+    const env = { INFISICAL_TOKEN: "tok" };
+    const opts = { project_id: "proj-1", environment: "dev", domain: rest.url };
+    const i = make("infisical", opts, { env, home: f.home });
+    const ip = await i.store(await ctxFor(), new Secret(VALUE));
+    const other = new KeyCtx({
+      key_id: "0123456789ab",
+      site: "example",
+      var: "EXAMPLE_API_KEY",
+      sha256: "0".repeat(64),
+    });
+    assertEquals(await i.delete(ip, other), "left_alone");
+    assert(!rest.requests.some((q) => q.method === "DELETE"), "no DELETE sent");
+  } finally {
+    await rest.close();
+  }
+});
+
+fakeTest("infisical: no token says a plain `infisical login` isn't used and names the environment", async (f) => {
+  const st = await make("infisical", { project_id: "proj-1", environment: "staging" }, { env: {}, home: f.home })
+    .status();
+  assert(!st.ready && st.fix?.includes("infisical login") && st.fix.includes("write access on staging"), st.fix!);
+});
+
+fakeTest("vault: an expired token and a policy denial say different things", async (f) => {
+  const policy = new FakeRest((_s, _m, raw) =>
+    raw.startsWith("/v1/auth/token/lookup-self") ? [200, { data: {} }] : [403, { errors: ["permission denied"] }]
+  );
+  try {
+    const s = make("vault", { addr: policy.url }, { env: { VAULT_TOKEN: "tok" }, home: f.home });
+    const e = await caught(async () => await s.store(await ctxFor(), new Secret(VALUE)));
+    assert(e instanceof StoreError && e.message.includes("policy") && !e.message.includes("expired"), String(e));
+    assert(e.fix?.includes("secret/data/keystand/*"), String(e.fix));
+  } finally {
+    await policy.close();
+  }
+  const expired = new FakeRest(
+    () => [403, { errors: ["2 errors occurred:\n\t* permission denied\n\t* invalid token"] }],
+  );
+  try {
+    const s = make("vault", { addr: expired.url }, { env: { VAULT_TOKEN: "tok" }, home: f.home });
+    const e = await caught(async () => await s.store(await ctxFor(), new Secret(VALUE)));
+    assert(e instanceof StoreError && e.message.includes("expired") && e.fix?.includes("vault login"), String(e));
+  } finally {
+    await expired.close();
+  }
+});
+
+fakeTest("aws-sm: status names the profile and region and the sso login for that profile", async (f) => {
+  const r = canned(() => [255, "", "aws: [ERROR]: Error loading SSO Token: Token for x does not exist\n"]);
+  const s = make("aws-sm", { region: "eu-west-1" }, { env: { AWS_PROFILE: "work" }, home: f.home, runner: r.run });
+  const st = await s.status();
+  assert(!st.ready && st.detail.includes("profile work, region eu-west-1"), st.detail);
+  assert(st.fix?.includes("aws sso login --profile work"), String(st.fix));
+  assert(s.deletedNote()!.includes("7 days"), String(s.deletedNote()));
+  const now = make("aws-sm", { recovery_window_days: 0 }, { env: {}, home: f.home });
+  assert(now.deletedNote()!.includes("no recovery window"));
+});
+
+fakeTest("gcp-sm and bw: the denied fix doesn't ask for admin first; bw says where to unlock", async (f) => {
+  const r = canned((a) =>
+    a[0] === "auth" ? [0, "ya29.x\n", ""] : [1, "", "ERROR: (gcloud.secrets.describe) PERMISSION_DENIED: no\n"]
+  );
+  const st = await make("gcp-sm", { project: "proj" }, { env: {}, home: f.home, runner: r.run }).status();
+  assert(st.fix?.startsWith("grant your gcloud account") && st.fix.includes("custom role"), String(st.fix));
+  const g = make("gcp-sm", { project: "proj" }, { env: {}, home: f.home });
+  assert(String(g.cls.loginHint).includes("application-default"), String(g.cls.loginHint));
+  const b = canned(() => [0, '{"status":"locked"}', ""]);
+  const bs = await make("bw", {}, { env: {}, home: f.home, runner: b.run }).status();
+  assert(bs.fix?.includes("In the terminal where your agent runs") && bs.detail.includes("personal vault"), bs.fix!);
+});

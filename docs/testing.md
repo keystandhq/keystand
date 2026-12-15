@@ -69,12 +69,14 @@ What each suite covers. The commands are in CLAUDE.md.
   labels, profiles, server routes, CLI envelopes, rows, engine 7/8 gates, feed resolution, scrub, the v1 ledger
   migration).
 - Live store tests (opt-in, never in CI): `tools/live_stores.sh [store ...]` brings up throwaway local services (dev
-  Vault/OpenBao, LocalStack, Vaultwarden, self-hosted Infisical, a Linux container with pass + gnome-keyring), runs
-  `tests/live/live_stores_test.ts` with `KEYSTAND_LIVE=1` and a `kgtest_FAKE_` key through `Flow`
-  (`tests/live/lifecycle.ts`), checks argv/env/`ps`/output/ledger for the value, and tears everything down. It covers
-  place, read back, rotate (new key in, old copy gone), revoke's store step and a foreign (marker-less) item that must
-  survive. Results and versions: `docs/research/stores-live-results-2026-12-14.md` (Deno build); the older
-  `docs/research/stores-live-results.md` ran the Python adapters.
+  Vault/OpenBao, LocalStack, Vaultwarden, self-hosted Infisical, a Linux container with pass + gnome-keyring; and, with
+  the human's one-time setup, a throwaway Doppler project through a 30-minute token, a throwaway GCP project, a
+  throwaway OneCLI vault and a claimed authsome test install), runs `tests/live/live_stores_test.ts` with
+  `KEYSTAND_LIVE=1` and a `kgtest_FAKE_` key through `Flow` (`tests/live/lifecycle.ts`), checks
+  argv/env/`ps`/output/ledger for the value, and tears everything down. It covers place, read back, rotate (new key in,
+  old copy gone), revoke's store step and a foreign (marker-less) item that must survive. Results and versions:
+  `docs/research/stores-live-results-2026-12-14.md` (Deno build); the older `docs/research/stores-live-results.md` ran
+  the Python adapters.
 - The browser side still needs real end-to-end runs: before claiming an engine change works, run it against a real site
   and check the effect independently: the site's API (200/401), `keystand rows`, the ledger file and the Keychain
   (`security find-generic-password -s keystand`).

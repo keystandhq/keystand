@@ -13,7 +13,9 @@ dist/
 site/dist/
 site/drafts/_raw/
 firebase-debug.log
-.claude/
+# local Claude Code state; the project skills in .claude/skills/ are shared
+.claude/*
+!.claude/skills/
 .playwright-mcp/
 tests/e2e/node_modules/
 tests/e2e/.out/

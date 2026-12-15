@@ -18,7 +18,7 @@ export interface PwLocator {
   last(): PwLocator;
   locator(sel: string): PwLocator;
   getByRole(role: string, o: { name: string; exact?: boolean }): PwLocator;
-  getByText(t: string, o?: { exact?: boolean }): PwLocator;
+  getByText(t: string | RegExp, o?: { exact?: boolean }): PwLocator;
   first(): PwLocator;
   or(other: PwLocator): PwLocator;
   isVisible(): Promise<boolean>;
@@ -46,7 +46,7 @@ export interface PwPage {
   url(): string;
   locator(sel: string): PwLocator;
   getByRole(role: string, o: { name: string; exact?: boolean }): PwLocator;
-  getByText(t: string, o?: { exact?: boolean }): PwLocator;
+  getByText(t: string | RegExp, o?: { exact?: boolean }): PwLocator;
   evaluate<T>(fn: () => T): Promise<T>;
   waitForTimeout(ms: number): Promise<void>;
   keyboard: { down(k: string): Promise<void>; up(k: string): Promise<void> };
@@ -81,13 +81,15 @@ export interface RunOpts {
   perms?: string[];
   /** reads the newest emailed code (gmailCode); null when none arrives. Returns only the code. */
   emailCode?: (q: { from?: string; since?: number; want?: string }) => Promise<string | null>;
+  /** values for {scope:name} placeholders in a recipe step (get --scope name=value) */
+  scopes?: Record<string, string>;
   stepTimeoutMs?: number;
 }
 
 const ROLES = ["button", "link", "tab", "option", "menuitem", "checkbox", "textbox", "combobox", "switch", "radio"];
 const KEYISH = /[A-Za-z0-9][A-Za-z0-9_\-.]{19,}/g;
 
-export function locator(page: PwPage, l: Loc): PwLocator {
+export function locator(page: PwPage, l: Loc, scopes: Record<string, string> = {}): PwLocator {
   switch (l.kind) {
     case "role":
       return page.getByRole(l.role, { name: l.name, exact: false });
@@ -102,6 +104,14 @@ export function locator(page: PwPage, l: Loc): PwLocator {
       return page.locator("xpath=" + l.xpath);
     case "css":
       return page.locator(l.css);
+    case "textRe": {
+      // {scope:name} becomes the value the caller gave, escaped so it is matched as plain text
+      const re = l.re.replace(/\{scope:([a-z_]+)\}/g, (_m, k: string) => {
+        if (!(k in scopes)) throw new Error(`this step needs --scope ${k}=<value>`);
+        return scopes[k].replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      });
+      return page.getByText(new RegExp(re, "i"));
+    }
   }
 }
 
@@ -109,13 +119,13 @@ export function locator(page: PwPage, l: Loc): PwLocator {
 async function find(
   page: PwPage,
   locs: Loc[],
-  o: { pick?: "first" | "last" | number; textRe?: string; timeoutMs: number },
+  o: { pick?: "first" | "last" | number; textRe?: string; timeoutMs: number; scopes?: Record<string, string> },
 ): Promise<PwLocator | null> {
   const re = o.textRe ? new RegExp(o.textRe, "i") : null;
   const t0 = Date.now();
   do {
     for (const l of locs) {
-      const loc = locator(page, l);
+      const loc = locator(page, l, o.scopes);
       const n = Math.min(await loc.count().catch(() => 0), 12);
       const vis: PwLocator[] = [];
       for (let i = 0; i < n; i++) {
@@ -194,6 +204,7 @@ export async function runPlan(page: PwPage, plan: PwPlan, o: RunOpts = {}): Prom
   const label = o.label ?? `ks-test-${plan.site}`;
   const mode = o.mode ?? "canary";
   const timeoutMs = o.stepTimeoutMs ?? 8000;
+  const scopes = o.scopes ?? {};
   const log: StepLog[] = [];
   let key = null as string | null; // set inside runStep
   let before = null as Set<string> | null;
@@ -257,7 +268,7 @@ export async function runPlan(page: PwPage, plan: PwPlan, o: RunOpts = {}): Prom
         return ok();
       case "click": {
         for (let attempt = 0; attempt < (s.expect ? 3 : 1); attempt++) {
-          const el = await find(page, s.locs, { ...pickOf(s), timeoutMs });
+          const el = await find(page, s.locs, { ...pickOf(s), timeoutMs, scopes });
           if (!el) throw new Error(`step ${i}: click target not found`);
           await refuseDestructive(el, i);
           await (s.dbl ? el.dblclick({ timeout: 5000 }) : el.click({ timeout: 5000 }));
@@ -269,13 +280,13 @@ export async function runPlan(page: PwPage, plan: PwPlan, o: RunOpts = {}): Prom
         return ok();
       }
       case "hover": {
-        const el = await find(page, s.locs, { timeoutMs });
+        const el = await find(page, s.locs, { timeoutMs, scopes });
         if (!el) throw new Error(`step ${i}: hover target not found`);
         await el.hover({ timeout: 5000 });
         return ok();
       }
       case "fill": {
-        const el = await find(page, s.locs, { timeoutMs });
+        const el = await find(page, s.locs, { timeoutMs, scopes });
         if (!el) throw new Error(`step ${i}: fill target not found`);
         if (s.value.includes("{code}") && !code) throw new Error(`step ${i}: {code} before any emailed code was read`);
         const v = s.value.replaceAll("{label}", label).replaceAll("{code}", code ?? "");
@@ -284,7 +295,7 @@ export async function runPlan(page: PwPage, plan: PwPlan, o: RunOpts = {}): Prom
         return ok();
       }
       case "select": {
-        const el = await find(page, s.locs, { ...pickOf(s), timeoutMs });
+        const el = await find(page, s.locs, { ...pickOf(s), timeoutMs, scopes });
         if (!el) throw new Error(`step ${i}: select target not found`);
         await el.selectOption({ label: s.option[0] ?? "" }, { timeout: 5000 });
         return ok();
@@ -296,7 +307,7 @@ export async function runPlan(page: PwPage, plan: PwPlan, o: RunOpts = {}): Prom
         await page.mouse.wheel(s.x, s.y);
         return ok();
       case "waitFor": {
-        const el = await find(page, s.locs, { timeoutMs });
+        const el = await find(page, s.locs, { timeoutMs, scopes });
         if (!el) throw new Error(`step ${i}: element never appeared`);
         return ok();
       }
@@ -304,7 +315,7 @@ export async function runPlan(page: PwPage, plan: PwPlan, o: RunOpts = {}): Prom
         await page.setViewportSize({ width: s.width, height: s.height });
         return ok();
       case "mint": {
-        const el = await find(page, s.locs, { ...pickOf(s), timeoutMs });
+        const el = await find(page, s.locs, { ...pickOf(s), timeoutMs, scopes });
         if (!el) throw new Error(`step ${i}: the create button was not found`);
         if (mode === "canary") {
           log.push({ i, op: "mint", ok: true, note: "canary-stop" });
@@ -392,9 +403,10 @@ export async function runPlan(page: PwPage, plan: PwPlan, o: RunOpts = {}): Prom
   }
 }
 
-const pickOf = (s: { pick?: "first" | "last" | number; textRe?: string }) => ({
+// a step found by its text pattern alone (no selectors) already used textRe to find the element: do not filter by it again
+const pickOf = (s: { pick?: "first" | "last" | number; textRe?: string; locs?: Loc[] }) => ({
   ...(s.pick !== undefined ? { pick: s.pick } : {}),
-  ...(s.textRe ? { textRe: s.textRe } : {}),
+  ...(s.textRe && s.locs?.[0]?.kind !== "textRe" ? { textRe: s.textRe } : {}),
 });
 
 function hostOf(u: string): string {

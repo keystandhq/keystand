@@ -96,7 +96,7 @@ Deno.test("install channel: from the executable path; one fixed command each", (
   assertEquals(UPDATE_COMMANDS, {
     brew: "brew upgrade keystand",
     npm: "npm install -g keystand",
-    curl: "curl -fsSL https://keystand.dev/install.sh | sh",
+    curl: "keystand update",
     powershell: "irm https://keystand.dev/install.ps1 | iex",
     checkout: "git pull && deno task compile",
     source: "git pull",
@@ -366,7 +366,7 @@ Deno.test("keystand update: reports, prints the fixed command or 'latest unknown
     const text = lines.join("\n");
     assert(text.includes(`Keystand CLI: ${VERSION}`), text);
     assert(text.includes("latest unknown"), text);
-    assert(text.includes("helper isn't running"), text);
+    assert(text.includes("Keystand isn't running"), text);
     lines.length = 0;
     assertEquals(await cmdUpdate(c, { "--json": true }), 0);
     const j = JSON.parse(lines.join("\n"));

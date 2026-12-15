@@ -5,18 +5,22 @@ import { ROOT, tempHome } from "./_helpers.ts";
 import { dirnameFor, isAbsoluteFor, joinFor, normalizeFor, resolveFor, withinFor } from "../../src/core/path.ts";
 import {
   aclUser,
+  aclUsers,
   baseEnvNames,
   chromeUserDataDirs,
   dataDir,
   exeCandidates,
   exeName,
+  forPeople,
   homeDir,
   icaclsArgs,
   isAbsolutePath,
   isBatchFile,
+  ownerOnly,
   pathExts,
   pathLike,
   powershellPath,
+  showPath,
   system32,
   taskkillArgs,
 } from "../../src/core/platform.ts";
@@ -148,6 +152,10 @@ Deno.test("icacls: the command that restricts a path to the current user", () =>
   assertEquals(aclUser(env({ USERNAME: "me" })), "me");
   assertEquals(aclUser(env({ USERNAME: 'me"; calc' })), null);
   assertEquals(aclUser(env({})), null);
+  // Over SSH a local account sees USERDOMAIN=WORKGROUP, which names no account: the bare name is tried next.
+  assertEquals(aclUsers(env({ USERNAME: "me", USERDOMAIN: "WORKGROUP" })), ["WORKGROUP\\me", "me"]);
+  assertEquals(aclUsers(env({ USERNAME: "me" })), ["me"]);
+  assertEquals(aclUsers(env({ USERNAME: 'me"; calc', USERDOMAIN: "PC" })), []);
   assertEquals(icaclsArgs("C:\\Users\\me\\.keystand\\config.json", "PC\\me", false), [
     "C:\\Users\\me\\.keystand\\config.json",
     "/inheritance:r",
@@ -194,6 +202,29 @@ Deno.test("fs: with Windows acted out, a private file asks for icacls and nothin
     else Deno.env.set("SystemRoot", savedRoot);
     if (savedUser === undefined) Deno.env.delete("USERNAME");
     else Deno.env.set("USERNAME", savedUser);
+  }
+});
+
+Deno.test("fs: when icacls can't resolve DOMAIN\\user, the bare user name is granted instead", async () => {
+  const h = await tempHome();
+  const seen: string[] = [];
+  const saved = ["SystemRoot", "USERNAME", "USERDOMAIN"].map((k) => [k, Deno.env.get(k)] as const);
+  Deno.env.set("SystemRoot", "C:\\Windows");
+  Deno.env.set("USERNAME", "tester");
+  Deno.env.set("USERDOMAIN", "WORKGROUP");
+  fs.setWindowsForTests(true);
+  fs.setAclRunner((_exe, args) => {
+    seen.push(args[3]);
+    return Promise.resolve(!args[3].startsWith("WORKGROUP\\")); // icacls: "No mapping between account names..."
+  });
+  try {
+    fs.allow(h);
+    await fs.writeAtomic0600(`${h}/secret.json`, "{}");
+    assertEquals(seen.slice(0, 2), ["WORKGROUP\\tester:F", "tester:F"]);
+  } finally {
+    fs.setWindowsForTests(null);
+    fs.setAclRunner(null);
+    for (const [k, v] of saved) v === undefined ? Deno.env.delete(k) : Deno.env.set(k, v);
   }
 });
 
@@ -254,4 +285,30 @@ Deno.test("the compiled Windows target gets the Windows permission set, the chec
   const common = generated("phase4-cli").buildInfo, win = generated("phase4-cli", "windows").buildInfo;
   assert(!common.includes("schtasks") && win.includes("schtasks.exe") && win.includes("powershell.exe"));
   assertEquals(await Deno.readTextFile(`${ROOT}/src/generated/build_info.ts`), common);
+});
+
+Deno.test("words and paths for people: %USERPROFILE%\\..., backslashes and owner-only on Windows; unchanged elsewhere", () => {
+  const env = (m: Record<string, string>) => (k: string) => m[k];
+  const get = env({ USERPROFILE: "C:\\Users\\kim" });
+  assertEquals(
+    showPath("C:/Users/kim/.keystand/tour/welcome.mp3", true, get),
+    "%USERPROFILE%\\.keystand\\tour\\welcome.mp3",
+  );
+  assertEquals(showPath("c:\\users\\KIM\\.keystand", true, get), "%USERPROFILE%\\.keystand");
+  assertEquals(showPath("~/.keystand/tour", true, get), "%USERPROFILE%\\.keystand\\tour");
+  assertEquals(showPath("D:/work/app/.env", true, get), "D:\\work\\app\\.env");
+  assertEquals(
+    showPath("C:/Users/kimberly/x", true, get),
+    "C:\\Users\\kimberly\\x",
+    "a longer name is not the home folder",
+  );
+  assertEquals(showPath("/Users/kim/.keystand/tour", false, get), "/Users/kim/.keystand/tour");
+  assertEquals(ownerOnly(true), "owner-only");
+  assertEquals(ownerOnly(false), "0600");
+  const t = "Audio is saved under `~/.keystand/tour` and ~/.keystand/config.json: (0600). See ~/.keystand/tour.";
+  assertEquals(
+    forPeople(t, true),
+    "Audio is saved under `%USERPROFILE%\\.keystand\\tour` and %USERPROFILE%\\.keystand\\config.json: (owner-only). See %USERPROFILE%\\.keystand\\tour.",
+  );
+  assertEquals(forPeople(t, false), t);
 });

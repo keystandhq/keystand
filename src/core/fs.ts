@@ -4,7 +4,7 @@
 // docs/keystand-v2-plan.md §0), so this guard is what keeps reads narrow. tests/deno/fs_guard_test.ts fails if
 // any other module calls Deno's file APIs.
 import { dirname, isAbsolute, resolve, within } from "./path.ts";
-import { aclUser, icaclsArgs, isWindows, system32, toNative } from "./platform.ts";
+import { aclUsers, icaclsArgs, isWindows, system32, toNative } from "./platform.ts";
 
 const roots = new Set<string>();
 
@@ -39,15 +39,17 @@ export function setWindowsForTests(v: boolean | null): void {
 async function secure(path: string, mode: number): Promise<void> {
   if (!(forceWin ?? isWindows)) return await Deno.chmod(path, mode);
   if ((mode & 0o077) !== 0 || !aclRunner) return;
-  const exe = system32("icacls.exe"), user = aclUser();
-  if (!exe || !user) return;
+  const exe = system32("icacls.exe"), users = aclUsers();
+  if (!exe || !users.length) return;
   let isDir = false;
   try {
     isDir = (await Deno.stat(path)).isDirectory;
   } catch {
     /* gone: nothing to restrict */ return;
   }
-  await aclRunner(exe, icaclsArgs(toNative(path, true), user, isDir)).catch(() => false);
+  for (const user of users) {
+    if (await aclRunner(exe, icaclsArgs(toNative(path, true), user, isDir)).catch(() => false)) return;
+  }
 }
 
 function guard(path: string): string {
@@ -156,6 +158,18 @@ export async function writeBytes(path: string, data: Uint8Array): Promise<void> 
   const p = guard(path);
   await Deno.mkdir(dirname(p), { recursive: true });
   await Deno.writeFile(p, data);
+}
+
+/** Append text to a file that already exists (never creates it), keeping it 0600. */
+export async function appendExisting0600(path: string, text: string): Promise<void> {
+  const p = guard(path);
+  const f = await Deno.open(p, { append: true });
+  try {
+    await f.write(new TextEncoder().encode(text));
+  } finally {
+    f.close();
+  }
+  await secure(p, 0o600);
 }
 
 export async function chmod(path: string, mode: number): Promise<void> {
@@ -289,6 +303,47 @@ export async function tempFile0600(dir: string, data: Uint8Array, prefix = "s-")
     f.close();
   }
   return path;
+}
+
+/** A new 0700 folder in `dir` (made 0700 too) holding one new 0600 file `name` with `data`, for a CLI that only reads a
+ * secret from a file of a fixed name in its working folder (authsome onboard: `.env`). Returns the folder; the caller
+ * removes it with removeTree in a finally. */
+export async function tempDirWithFile0600(dir: string, name: string, data: Uint8Array, prefix = "d-"): Promise<string> {
+  if (!/^[A-Za-z0-9._-]{1,64}$/.test(name) || name === "." || name === "..") throw new Error("bad file name");
+  const d = guard(dir);
+  await Deno.mkdir(d, { recursive: true, mode: 0o700 });
+  await secure(d, 0o700);
+  const sub = guard(await Deno.makeTempDir({ dir: d, prefix }));
+  try {
+    await secure(sub, 0o700);
+    const path = guard(`${sub}/${name}`);
+    const f = await Deno.open(path, { write: true, createNew: true, mode: 0o600 });
+    try {
+      await secure(path, 0o600);
+      let off = 0;
+      while (off < data.length) off += await f.write(data.subarray(off));
+      await f.sync();
+    } finally {
+      f.close();
+    }
+  } catch (e) {
+    await Deno.remove(sub, { recursive: true }).catch(() => {});
+    throw e;
+  }
+  return sub;
+}
+
+/** Delete a folder and everything in it (missing is fine). Only inside the allowed roots, never a root itself. */
+export async function removeTree(path: string): Promise<boolean> {
+  const p = guard(path);
+  if (roots.has(p)) throw new FsDenied(`keystand: refusing to remove ${p}`);
+  try {
+    await Deno.remove(p, { recursive: true });
+    return true;
+  } catch (e) {
+    if (e instanceof Deno.errors.NotFound) return false;
+    throw e;
+  }
 }
 
 /** Atomic 0600 write of bytes (the SQLite export, the env store). */

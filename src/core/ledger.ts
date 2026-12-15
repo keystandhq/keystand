@@ -226,6 +226,7 @@ export function listJson(entries: Entry[], today?: Date): Entry {
     schema: "keystand.list/1",
     keys: entries.map((e) => ({
       ...Object.fromEntries(LIST_FIELDS.map((k) => [k, e[k] ?? null])),
+      hint: null, // for agents: never a fragment of a key (the text list shows it); kept as a field for readers
       stores: (e.pointers ?? []).map((p: Entry) => p.store),
       expiringSoon: expiryNote(e, today)[1] && e.status === "active",
       ...permsFields(e),
@@ -271,10 +272,12 @@ export function listText(entries: Entry[], filtered: boolean, today?: Date, vaul
       `${e.id}  ${ljust(name, 28)} ${ljust(e.site ?? "?", 10)} ${ljust(e.status ?? "?", 8)} ${
         ljust(e.hint || "-", 28)
       } ` +
-        `${e.account || "-"}${chrome}  ${e.createdAt ?? ""}  -> ${where}  [${perms.describe(e)}]` +
+        `${e.account || "-"}${chrome}  ${e.createdAt ?? ""}  -> ${where}  [perms: ${
+          perms.describe(e, "not recorded")
+        }]` +
         (pend ? `  [pending: ${pend}]` : "") + (exp ? `  [${exp}]` : "") +
         (val ? `  [check: ${val} ${String(e.checkedAt || "").slice(0, 10)}]` : "") +
-        (tagsOf(e).length ? `  [${tagsOf(e).map(humanTag).join(", ")}]` : "") +
+        (tagsOf(e).length ? `  [${historyText(tagsOf(e))}]` : "") +
         (originOf(e, vault?.titles ?? {}) ? `  [${originOf(e, vault?.titles ?? {})}]` : ""),
     );
   }
@@ -324,6 +327,47 @@ const CONSENT_PROVIDER_RE = /\s(google|github|microsoft)$/;
 
 export function humanTag(tag: string): string {
   return TAG_LABELS[tag] || tag.replace(/_/g, " ");
+}
+
+const PROVIDERS: Record<string, string> = { google: "Google", github: "GitHub", microsoft: "Microsoft" };
+const SIGNED_IN = [
+  "sign_in",
+  "sso",
+  "sso_google",
+  "sso_github",
+  "sso_microsoft",
+  "email_code",
+  "magic_link",
+  "autofill",
+];
+
+/** A key's tags as one short history line for the text list: the sign-in once ("signed in with Google", not "signed
+ * in, provider sign-in, google sso"), a basic-identity consent folded into it, then what else happened ("approved by
+ * your settings"). `list --json` keeps every tag. */
+export function historyText(tags: string[]): string {
+  const t = new Set(tags);
+  const parts: string[] = [];
+  if (SIGNED_IN.some((x) => t.has(x))) {
+    const p = Object.keys(PROVIDERS).find((x) => t.has(`sso_${x}`));
+    const how = p
+      ? `with ${PROVIDERS[p]}`
+      : t.has("sso")
+      ? "with a provider"
+      : t.has("email_code")
+      ? "with an email code"
+      : t.has("magic_link")
+      ? "with a magic link"
+      : t.has("autofill")
+      ? "with a browser-filled password"
+      : "";
+    parts.push(`signed in${how ? ` ${how}` : ""}`);
+  }
+  if (t.has("broad_consent")) parts.push("broad consent accepted");
+  if (t.has("accept_terms")) parts.push("terms accepted");
+  if (t.has("auto_approved")) parts.push("approved by your settings");
+  const shown = new Set([...SIGNED_IN, "basic_consent", "broad_consent", "accept_terms", "auto_approved"]);
+  for (const x of tags) if (!shown.has(x)) parts.push(humanTag(x));
+  return parts.join("; ");
 }
 
 export function tagsOf(entry: Entry): string[] {

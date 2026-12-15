@@ -9,15 +9,15 @@ import { join, resolve } from "../core/path.ts";
 import { env, projectFile, userHome } from "../core/compat.ts";
 import { dumps } from "../core/pyjson.ts";
 import { checkProject, Config, ConfigError, loadProject, normalize, plan as deliveryPlan } from "../core/config.ts";
-import { InvalidIdent } from "../core/idents.ts";
-import { human, result } from "../core/result.ts";
+import { InvalidIdent, valid } from "../core/idents.ts";
+import { forAgent, human, result } from "../core/result.ts";
 import { listRecipes, resolveRecipe } from "../core/resolve.ts";
 import { type Flow, Project, projectRoot, storeEnv } from "../helper/flow.ts";
 import { closeFlow, flowFor } from "../helper/phase4.ts";
 import { ensureGitignored } from "../helper/stores/env_file.ts";
 import { StoreError, StoreStatus } from "../helper/stores/base.ts";
 import { STORES } from "../helper/stores/registry.ts";
-import { envFileNames, isFile, type ProjectScan, readSmall, scan } from "../helper/projectscan.ts";
+import { envFileNames, isFile, opVaults, type ProjectScan, readSmall, scan } from "../helper/projectscan.ts";
 import * as ob from "../helper/onboard.ts";
 import { UsageError } from "./next.ts";
 import * as pp from "../helper/projectplan.ts";
@@ -31,13 +31,22 @@ type Flags = Record<string, string | true>;
 const str = (f: Flags, k: string) => (typeof f[k] === "string" ? f[k] as string : null);
 const pyJson = (x: unknown) => dumps(x);
 
-/** Python's _probe: a store's status, never raising (a probe must not take the command down). */
-function probe(home: string): pp.Probe {
+/** A vault name for a command line (quoted when it has a space). */
+const qv = (v: string) => (/^[A-Za-z0-9_.@-]+$/.test(v) ? v : `"${v}"`);
+
+/** Python's _probe: a store's status, never raising (a probe must not take the command down). `opVaults`: the vaults
+ * the repo's op:// references name, mentioned when 1Password isn't ready for want of a vault. */
+function probe(home: string, opVaults: string[] = []): pp.Probe {
   const env = storeEnv(STORES); // a compiled binary may only read its allowlisted variables
   return async (name, opts) => {
     try {
       const cls = STORES[name];
-      return await new cls(opts, { env, home }).status();
+      const st = await new cls(opts, { env, home }).status();
+      if (name === "op" && !st.ready && opVaults.length && /no vault named/.test(st.detail)) {
+        st.fix = `${st.fix ?? ""}; this repo's op:// references use vault ${opVaults.join(", ")}: ` +
+          `keystand init --op-vault ${qv(opVaults[0])} --yes saves new keys there`;
+      }
+      return st;
     } catch (x) {
       return new StoreStatus(false, false, `probe failed (${(x as Error)?.constructor?.name ?? "Error"})`);
     }
@@ -52,7 +61,8 @@ async function initPlan(c: Ctx, root: string, cfg: Config): Promise<[Obj, Projec
   }
   const sc = await scan(root);
   sc.start = await pp.startCommand(root);
-  return [await pp.build(root, sc, recipes, cfg, probe(c.home)), sc];
+  sc.op_vaults = await opVaults(root, sc.op_files);
+  return [await pp.build(root, sc, recipes, cfg, probe(c.home, sc.op_vaults)), sc];
 }
 
 /** docs/onboarding-init.md (Python init_onboard): how the folder stores and reads secrets, the recommendation, the
@@ -67,7 +77,7 @@ async function initOnboard(
   wiringMode: string | null,
   entries: Obj[],
 ): Promise<Obj> {
-  const pr = probe(c.home);
+  const pr = probe(c.home, sc.op_vaults ?? []);
   const det = await ob.detect(root, sc);
   const status = (n: string) => {
     const opts: Obj = { ...cfg.storeOpts(n), ...((sc.markers[n] ?? {}).opts ?? {}) };
@@ -233,7 +243,14 @@ async function projectRun(root: string, proj: Obj, cfg: Config, names: string[])
   if (tpl && !(await envHasOp(join(root, tpl)))) tpl = null;
   const infEnv = ((proj.store_options ?? {}).infisical ?? {}).environment || cfg.storeOpts("infisical").environment ||
     null;
-  return pp.runCommand(names, await pp.startCommand(root), proj.env_file || ".env", tpl, infEnv);
+  return pp.runCommand(
+    names,
+    await pp.startCommand(root),
+    proj.env_file || ".env",
+    tpl,
+    infEnv,
+    await pp.projectKind(root),
+  );
 }
 
 const pp_isFile = isFile;
@@ -242,6 +259,46 @@ async function envHasOp(p: string): Promise<boolean> {
 }
 
 // ---------------------------------------------------------------- init
+/** stores.op.vault from the vaults the repo's op:// references name: PROPOSED, never chosen silently. A key saved in a
+ * shared vault is shared with everyone who can open it, so the vault goes into .keystand.json only when the human
+ * named it (--op-vault) or, at a terminal, confirms the write that shows it; otherwise `choices` (docs/stores.md). */
+function opVault(sc: ProjectScan, cfg: Config, neu: Obj, chosen: string | null, ask: boolean): Obj | null {
+  const found: string[] = sc.markers.op ? sc.op_vaults ?? [] : [];
+  if (!(neu.stores ?? []).includes("op") || (!found.length && !chosen)) return null;
+  const set: string | null = neu.store_options?.op?.vault ?? null;
+  const current: string | null = set ?? cfg.storeOpts("op").vault ?? null;
+  const proposed = chosen ?? (found.length === 1 ? found[0] : null);
+  const out: Obj = {
+    found,
+    current,
+    proposed,
+    in_plan: false,
+    pending: false,
+    sentence: null,
+    choices: found.map((v) => ({ vault: v, command: `keystand init --op-vault ${qv(v)} --yes` })),
+  };
+  if (proposed && proposed !== current && (chosen || (ask && !set))) {
+    neu.store_options = { ...(neu.store_options ?? {}), op: { ...(neu.store_options?.op ?? {}), vault: proposed } };
+    out.in_plan = true;
+  }
+  const saves = out.in_plan ? proposed : current;
+  if (saves) {
+    out.sentence =
+      `New keys will be saved in 1Password vault ${saves}; everyone with access to that vault can see them.`;
+  }
+  out.pending = !out.in_plan && !chosen && !(current && found.includes(current));
+  return out;
+}
+
+function opVaultText(p: (s?: string) => void, o: Obj) {
+  if (o.in_plan) p(`\n1Password vault: ${o.proposed} (named by the op:// references in this repo)`);
+  else if (o.pending) {
+    p(`\n1Password: this repo's op:// references use vault ${o.found.join(", ")}; Keystand doesn't pick one for you.`);
+    for (const x of o.choices) p(`  save new keys in ${x.vault}: ${x.command}`);
+  }
+  if (o.sentence && (o.in_plan || !o.pending)) p(`  ${o.sentence}`);
+}
+
 function initText(c: Ctx, plan: Obj, w: Obj) {
   const p = (s = "") => c.out(s);
   p(`keystand init: ${plan.root}`);
@@ -270,6 +327,7 @@ function initText(c: Ctx, plan: Obj, w: Obj) {
   p(`\nRun your app: ${plan.run.command}\n  (${plan.run.how})`);
   for (const n of plan.notes) p(`  ${n}`);
   p("Keystand only places the keys; your vault, framework or CI hands them to the app.");
+  if (plan.op_vault) opVaultText(p, plan.op_vault);
   if (plan.onboard) onboardText(plan.onboard, p);
   const gi = w.gitignore;
   if (gi === "missing") p(`\n.gitignore: will add ${w.env_file} (the env store writes keys there)`);
@@ -311,7 +369,9 @@ export async function cmdInit(c: Ctx, pos: string[], f: Flags): Promise<number> 
     throw x;
   }
   const store = str(f, "--store"), wmode = str(f, "--wiring"), applyW = !!f["--apply-wiring"];
+  const chosenVault = str(f, "--op-vault");
   if (wmode !== null && !["runner", "env"].includes(wmode)) throw new UsageError("--wiring runner|env");
+  if (chosenVault !== null && !valid("vault", chosenVault)) throw new UsageError("--op-vault NAME (a 1Password vault)");
   if (store && !(store in STORES)) {
     c.err(`keystand: unknown store ${store} (keystand stores lists them)`);
     return 1;
@@ -391,6 +451,9 @@ export async function cmdInit(c: Ctx, pos: string[], f: Flags): Promise<number> 
     neu.stores = [...plan.config.stores];
     kept = kept.filter((k) => k[0] !== "stores");
   }
+  if (chosenVault !== null) kept = kept.filter((k) => !String(k[0]).startsWith("store_options.op"));
+  const ov = opVault(sc, cfg, neu, chosenVault, !asJson && Deno.stdin.isTerminal());
+  if (ov) plan.op_vault = ov;
   const names = new Set<string>();
   try { // the same rules `get` applies: shape, then every site's delivery plan
     checkProject(neu);
@@ -421,8 +484,10 @@ export async function cmdInit(c: Ctx, pos: string[], f: Flags): Promise<number> 
   }
   const todo = w.changes || w.gitignore === "missing";
   if (!asJson) {
-    if (saved && !todo) configuredText(c, root, saved, plan);
-    else initText(c, plan, w);
+    if (saved && !todo) {
+      configuredText(c, root, saved, plan);
+      if (plan.op_vault?.pending) opVaultText((s = "") => c.out(s), plan.op_vault);
+    } else initText(c, plan, w);
   }
   let code = 0;
   if (todo) {
@@ -479,6 +544,10 @@ export async function cmdInit(c: Ctx, pos: string[], f: Flags): Promise<number> 
     } else if (!asJson && code === 1) c.out("keystand: nothing written");
   }
   code = await initWiring(c, root, onb, files, applyW, asJson, code);
+  if (ov) {
+    ov.saved = ov.in_plan && w.written;
+    if (ov.pending && code === 0) code = 2; // a vault to choose: the human's (choices)
+  }
   plan.write = Object.fromEntries(Object.entries(w).filter(([k]) => k !== "config"));
   plan.write.kept = kept.map(([p, o, n]) => ({ path: p, yours: o, init: n }));
   plan.config = neu;
@@ -538,7 +607,7 @@ export async function cmdUp(c: Ctx, f: Flags): Promise<number> {
   }
   let fl: Flow, projCfg: Obj;
   try {
-    fl = await flowFor(c.home, { cwd: Deno.cwd() });
+    fl = await flowFor(c.home, { cwd: Deno.cwd(), places: c.places });
     try {
       projCfg = await loadProject(root);
     } catch (x) {
@@ -643,7 +712,7 @@ export async function cmdUp(c: Ctx, f: Flags): Promise<number> {
     }
     if (down) {
       const h = human(
-        "Start the keystand helper in a terminal: keystand serve (and keep Chrome open with the extension paired)",
+        "Start Keystand: keystand start (and keep Chrome open with the extension paired)",
         "keystand up",
       );
       for (const [site, v] of rows) results[site] ??= result("needs_human", { site, variable: v, human: h });
@@ -675,11 +744,19 @@ export async function cmdUp(c: Ctx, f: Flags): Promise<number> {
       if (bad.length) {
         const msg = bad.map(([n, d, x]) => `${n}: ${x || d}`).join("; ");
         for (const [site, v] of need) {
-          results[site] = result("needs_human", {
-            site,
-            variable: v,
-            human: human(`not ready, so nothing was minted: ${msg}`, "keystand up"),
-          });
+          results[site] = {
+            ...result("needs_human", {
+              site,
+              variable: v,
+              human: human(`not ready, so nothing was minted: ${msg}`, "keystand up"),
+            }),
+            // before any mint: nothing was made, so rerunning `keystand up` after the fix is safe
+            action: "store_not_ready",
+            store: bad[0][0],
+            reason: bad[0][3],
+            nothing_created: true,
+            safe_to_rerun: true,
+          };
         }
         need = [];
       }
@@ -692,7 +769,7 @@ export async function cmdUp(c: Ctx, f: Flags): Promise<number> {
     const st = new Set(out.map((r) => r.status));
     const code = st.has("error") ? 1 : st.has("needs_human") ? 2 : st.has("partial") ? 3 : 0;
     if (asJson) {
-      c.out(dumps(out, { indent: 2 }));
+      c.out(dumps(out.map(forAgent), { indent: 2 }));
       c.err(`keystand: run your app: ${run.command}`);
       return code;
     }

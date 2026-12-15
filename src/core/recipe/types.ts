@@ -58,6 +58,8 @@ export interface RecipeMeta {
   /** engine 12: one active key per account; rotate revokes the old key, then creates the new one (create) */
   oneKey?: true;
   create?: Create;
+  /** the helper makes the key's label fit a form that takes only lowercase letters, digits and underscore */
+  labelFormat?: "snake";
   account?: { page?: string; url?: string; field?: string; note?: string } | null;
   learnedBy: "agent" | "human" | "maintainer";
   learnedAt?: string;

@@ -192,7 +192,7 @@ Deno.test("setup without a terminal: the report and the snippet, nothing written
   const text = w.outs.join("\n");
   assert(text.includes("No terminal: nothing will be changed"), text);
   assert(text.includes('"Bash(keystand:*)"'), "prints the snippet");
-  assert(text.includes("keystand-helper serve"), text);
+  assert(text.includes("keystand start"), text);
   assert(text.includes("Codex CLI"), text);
   assert(!(await exists(`${w.home}/.claude/settings.json`)));
   assert(!(await exists(`${w.proj}/.claude`)));

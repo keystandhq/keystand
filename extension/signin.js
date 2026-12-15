@@ -9,7 +9,7 @@
 // the page's own scripts can't patch what it calls) and must stay self-contained: it is serialised into the page.
 
 const SIGNIN_PROVIDERS = ["google", "github", "microsoft"];
-const SIGNIN_ROUTES = ["sso", "chooser", "consent", "email-code", "magic-link", "autofill", "terms", "none"];
+const SIGNIN_ROUTES = ["sso", "chooser", "consent", "email-code", "magic-link", "autofill", "terms", "onboarding", "none"];
 // Which payment signal stopped a run (fixed codes, never page text), so a false stop can be traced.
 const PAY_SIGNALS = ["card-field", "stripe-frame", "braintree-frame", "paypal-frame", "path", "heading"];
 const SIGNIN_REASONS = [
@@ -28,6 +28,8 @@ const SIGNIN_REASONS = [
   "link-not-https", "link-rejected",
   // emailed-code sender discovery (no sender named): two candidate messages or two codes in one
   "code-sender-ambiguous",
+  // the site refused to make the account (a network/region block)
+  "signup-refused",
 ];
 
 // The policy a job carries (`keystand settings`; docs/agent-sign-in.md#settings). No policy (an older helper) is
@@ -83,7 +85,7 @@ function signInPasskeyPage(url) {
   return typeof url === "string" && SIGNIN_PASSKEY_URL.test(url);
 }
 // Plain words for a stop reason, appended to its event line (fixed text, never page text).
-const SIGNIN_HINTS = { passkey: "the human finishes with Touch ID / a passkey" };
+const SIGNIN_HINTS = { passkey: "the human finishes with Touch ID / a passkey", "signup-refused": "the site refused the sign-up, often a VPN, proxy or cloud network" };
 
 // One run event, fixed kinds only. kind "signin": {route, outcome: ok|stopped, reason}; "terms": {site, url};
 // "consent": {site, provider}. Anything not in the lists is dropped (never page text).
@@ -671,6 +673,10 @@ function signInPage(arg) {
   // the account (Novita's ...oauth_signup, in the path or the query).
   const query = (() => { try { return new URL(url).search.toLowerCase(); } catch (_) { return ""; } })();
   const signupUrl = /(^|[\/_-])(sign-?up|register|join)([\/_-]|$)/.test(path) || /[?&=_-](oauth[_-]?)?sign-?up([&_-]|$)/.test(query);
+  // A new account's first-time page (background.js SETUP_PATH): with a terms box it is the sign-up's last step, the
+  // account half made by an earlier run whose provider press this run didn't repeat (Anthropic's /onboarding: full
+  // name + "I am at least 18 ... agree to the Terms", Windows run 2026-12-15).
+  const setupUrl = /(^|\/)(onboarding|welcome|getting-started|about-you|profile-setup|survey|registration)(\/|$)/.test(path);
   const signupPage = heads.some((h) => /\b(sign ?up|create (an |your )?account|register|get started|join)\b/.test(h)) || signupUrl;
   const ssoOf = (b) => {
     for (const p of SSO_ALL) {
@@ -682,7 +688,11 @@ function signInPage(arg) {
   // An existing account asked to accept changed terms: a heading says so (never body or footer text alone), there is
   // exactly one accept button, and the page is not a sign-in form.
   const TERMS_CHANGED = /\b(updated|new|changes? to|we('ve| have) (updated|changed))\b.{0,40}\b(terms|privacy (policy|notice))\b|\b(terms( of (service|use))?|privacy (policy|notice))\b.{0,30}\b(updated|changed)\b/;
-  const termsChanged = a.where === "site" && heads.some((h) => TERMS_CHANGED.test(h));
+  // Or a click-to-agree terms step (Voyage's /accept-tos after a Google sign-up, 2026-12-15): an accept-terms address and
+  // the page's own "by clicking ..., you agree to the Terms" sentence; the same one-button, no-empty-field rules below.
+  const clickAgree = /(^|\/)accept[-_]?(tos|terms)(\/|$)/.test(path)
+    && /\bby (clicking|continuing|pressing)\b[^.]{0,60}\byou agree to\b[^.]{0,40}\b(terms|privacy)\b/.test(bodyText);
+  const termsChanged = a.where === "site" && (heads.some((h) => TERMS_CHANGED.test(h)) || clickAgree);
   const acceptTerms = termsChanged ? vis("button, input[type=submit], [role=button]").filter((b) => !chrome_(b) && !cookieBanner(b)
     && /^(accept|agree|i (agree|accept)|(accept|agree) (and|&) continue|accept (the )?((new|updated) )?terms|continue)$/i.test(label(b))) : [];
   const termsUpdate = acceptTerms.length === 1 && !vis('input[type=password], input[type=email]').length && !vis(ctrlSel).some(ssoOf);
@@ -944,6 +954,14 @@ function signInPage(arg) {
       press(accept[0]);
       return { route: "consent", outcome: "clicked", provider: a.provider, broad: !!why };
     }
+    // The account's display name, from the chooser row of the profile's own email (the line that isn't the email or a
+    // status like "Signed out"): kept by the background for this run only, to fill a site's first-time name fields.
+    const chooserName = (row) => {
+      const lines = String(row.innerText || "").split("\n").map(norm).filter(Boolean)
+        .filter((t) => !new RegExp(EMAIL.source).test(t) && !/^(signed out|signed in|use another account|remove|switch account)$/i.test(t));
+      const n = lines.find((t) => /^[\p{L}][\p{L}\p{M}' .-]{0,58}$/u.test(t) && t.split(" ").length <= 5);
+      return n || null;
+    };
     // The account chooser: only the entry whose email is exactly the Chrome profile's.
     const profile = lower(a.profile);
     if (!profile) return stop("chooser", "no-profile");
@@ -980,10 +998,34 @@ function signInPage(arg) {
       return tr;
     }
     press(target);
-    return { route: "chooser", outcome: "clicked", provider: a.provider, consent: shareItems.length > 0, broad: broadShare };
+    return { route: "chooser", outcome: "clicked", provider: a.provider, consent: shareItems.length > 0, broad: broadShare, name: chooserName(roots[0]) };
   }
 
   // ---- the site's own pages ----
+  // The site refuses to make the account at all ("We couldn't complete your sign-up. Sign-ups from this network aren't
+  // allowed": OpenRouter from a cloud VM, 2026-12-15): nothing Keystand can do; stop at once with that reason.
+  const REFUSED = /\b((couldn't|could not|unable to|can't|cannot) (complete|finish) (your |the )?(sign-?up|registration)|sign-?ups? (from this (network|location|region|country) )?(are|is) (not allowed|not available|blocked|disabled))\b/;
+  if (a.where === "site" && REFUSED.test(bodyText)) return stop("sso", "signup-refused");
+  // The site's sign-in page says the provider's account has no account here yet (Clerk: "The External Account was not
+  // found."; others: "No account found", "Account does not exist"): with sign_up, follow the page's own sign-up link,
+  // once (an <a> outside the page chrome, on the recipe's domains, whose words are only "Sign up"/"Create an
+  // account"/"Register"). The sign-up page's own SSO button is then pressed like any sign-up's (recorded as a sign-up).
+  const NO_ACCOUNT = /\b(external account was not found|no account (was )?found|(this |that |your )?account (does not|doesn't) exist|(couldn't|could not|can't|cannot) find (an |your |that )?account|no (user|account) (exists )?with th(is|at) email|(email|account|user) (is )?not (yet )?registered)\b/;
+  // only after this run's own provider press came back here: a login page's standing "Not registered yet? Create an
+  // account" invitation is not the site saying so (Hyperbolic, 2026-12-15: the Google button was never pressed)
+  if (a.where === "site" && !signupPage && tried.sso && NO_ACCOUNT.test(bodyText)) {
+    if (tried.signupLink) return stop("sso", "sso-no-effect");
+    if (!pol.sign_up) return stop("sso", "policy");
+    const ups = vis("a[href]").filter((x) => !chrome_(x) && /^(sign ?up|create (an |your )?account|register|get started)$/i.test(label(x)) && (() => {
+      try {
+        const u = new URL(x.getAttribute("href"), url);
+        return u.protocol === "https:" && (a.domains || []).some((d) => u.hostname === d || u.hostname.endsWith("." + d));
+      } catch (_) { return false; }
+    })());
+    if (ups.length !== 1) return stop("sso", ups.length ? "links-several" : "no-link");
+    click(ups[0]);
+    return { route: "signup-link", outcome: "clicked" };
+  }
   const pwAttrs = (el) => [el.name, el.id, el.getAttribute("autocomplete"), el.placeholder, el.getAttribute("aria-label")].join(" ").toLowerCase();
   const pwSignup = pw.length > 1 || pw.some((el) => /new-password|confirm|repeat/.test(pwAttrs(el))) || signupPage;
   // (d, tried first) a password Chrome already filled: the account uses a password, so this beats SSO. Click its
@@ -996,6 +1038,88 @@ function signInPage(arg) {
     if (sub.length !== 1) return stop("autofill", "no-submit");
     click(sub[0]);
     return { route: "autofill", outcome: "clicked" };
+  }
+  // A site's first-time questions right after a sign-up this run ("Let's get to know you better": Cohere's
+  // /welcome/about-you, 2026-12-15). Only on a page that asks about you, only with sign_up
+  // (an account that hasn't finished them): fill empty name fields with the provider account's display name (from its chooser, a.name) when known;
+  // never tick a box (marketing consent), never pick a choice; Skip when offered, else the one Continue/Next. Any
+  // other required field (role, company, phone, use case) is the human's.
+  const ABOUT = /\b(get to know you|tell us (a bit |a little )?about (you|yourself)|about you|welcome to|let's get (you )?(started|set up)|set up your (profile|account)|complete your profile|what should we call you|finish creating your account|complete your (sign ?up|account|registration))\b/;
+  const aboutUrl = /(^|\/)(welcome|onboarding|getting-started|about-you|profile-setup)(\/|$)/.test(path)
+    // a sign-up's "finish creating your account" step after the provider (Clerk: Cartesia's /sign-in/create/continue
+    // asks only a last name, Braintrust's /signup/continue; Windows run 2026-12-15)
+    || /(^|\/)(sign-?up|sign-?in\/create|create)\/continue(\/|$)/.test(path);
+  // (a page with a terms box is the terms route's; one with neither a name field nor a Skip button isn't this)
+  const nameField = vis("input").some((el) => /\b(first|last|given|family|full)?[ _-]?name\b|firstname|lastname|surname/i.test([el.name, el.id, el.placeholder, el.getAttribute("aria-label")].join(" ")));
+  const skipBtn = vis("button, [role=button], a[href]").some((b) => /^(skip|skip for now|skip this step|not now|maybe later)$/i.test(label(b)));
+  // A new account's organization step whose fields the SITE already filled (Voyage /create-default-org names the
+  // organization itself; 2026-12-15): press its one Create/Continue. Never typed in: an empty required field stops.
+  const orgPage = /(^|\/)(create-(default-)?org(anization)?|organizations?\/(new|create))(\/|$)/.test(path)
+    || heads.some((h) => /^create (a new |your )?(organization|org|workspace)\b/.test(h));
+  if (a.where === "site" && orgPage && !vis('input[type="password"]').length) {
+    if (!pol.sign_up) return stop("onboarding", "policy");
+    if ((tried.onboard || 0) >= 4) return stop("onboarding", "too-many-steps");
+    const req = vis("input, select, textarea").filter((el) => !["hidden", "submit", "button"].includes(el.type)
+      && (el.hasAttribute("required") || el.getAttribute("aria-required") === "true"));
+    // no field marked required (Mixedbread's /onboarding "Create your organization": Name and URL slug, both filled by
+    // the site, neither marked; 2026-12-15): then every visible text field must already hold a value
+    const fields = req.length ? req : vis("input, textarea").filter((el) => !["hidden", "submit", "button", "checkbox", "radio"].includes(el.type) && !cookieBanner(el));
+    if (!fields.length || fields.some((el) => ["checkbox", "radio"].includes(el.type) ? el.checked !== true : !norm(el.value))) return stop("onboarding", "signup-form");
+    const go = vis("button, input[type=submit]").filter((b) => !chrome_(b) && !cookieBanner(b) && !disabled(b)
+      && /^(create|create organization|create workspace|continue|next|get started|done)$/i.test(label(b)));
+    if (go.length !== 1) return stop("onboarding", "no-submit");
+    click(go[0]);
+    return { route: "onboarding", outcome: "clicked", filled: 0 };
+  }
+  // A first-time splash that asks nothing (no field, no box, no choice): its one start button (Google AI Studio's
+  // /app/onboarding "Welcome to Google AI Studio ... Get started", Windows run 2026-12-15). It tells the site nothing;
+  // the pages after it (terms, questions) meet their own rules. With sign_in (the account exists) or sign_up.
+  if (a.where === "site" && aboutUrl && !termsUpdate
+    && !vis("input, select, textarea, [role=radio], [role=checkbox], [role=combobox], [role=option]").some((el) => el.type !== "hidden" && !cookieBanner(el))) {
+    const starts = vis("button, [role=button], a[href]").filter((b) => !chrome_(b) && !cookieBanner(b) && !disabled(b)
+      && /^(get started|start|continue|next|let's go|go to (the )?(dashboard|app|studio))\b[^a-z]*$/i.test(label(b)));
+    if (starts.length === 1) {
+      if (!(pol.sign_in || pol.sign_up)) return stop("onboarding", "policy");
+      if ((tried.onboard || 0) >= 4) return stop("onboarding", "too-many-steps");
+      click(starts[0]);
+      return { route: "onboarding", outcome: "clicked", filled: 0 };
+    }
+  }
+  if (a.where === "site" && (aboutUrl || heads.some((h) => ABOUT.test(h))) && !vis('input[type="password"]').length
+    && (nameField || skipBtn) && !boxes.some((el) => TERMS.test(labelOf(el))) && !termsUpdate) {
+    if (!pol.sign_up) return stop("onboarding", "policy");
+    if ((tried.onboard || 0) >= 4) return stop("onboarding", "too-many-steps");
+    const fieldText = (el) => lower([el.name, el.id, el.placeholder, el.getAttribute("aria-label"), el.getAttribute("autocomplete"),
+      (el.id && all(`label[for="${el.id.replace(/"/g, "")}"]`)[0]?.innerText) || ""].join(" "));
+    const isReq = (el) => el.hasAttribute("required") || el.getAttribute("aria-required") === "true";
+    const fields = vis("input, select, textarea").filter((el) => !["hidden", "checkbox", "radio", "submit", "button"].includes(el.type) && !cookieBanner(el));
+    const nameKind = (el) => { const t = fieldText(el); return /\b(first|given)\b|firstname|first_name/.test(t) ? "first" : /\b(last|family|sur)\b|lastname|last_name|surname/.test(t) ? "last" : /\b(full ?name|your name|name)\b|^name$/.test(t) ? "full" : null; };
+    const other = fields.filter((el) => !nameKind(el) && !norm(el.value) && isReq(el));
+    if (other.length || vis("input[type=radio][required], input[type=checkbox][required]").some((el) => !cookieBanner(el))) return stop("onboarding", "signup-form");
+    // the account's display name (its chooser row), else one made from the profile email's prefix ("jane.doe@…" ->
+    // "Jane Doe"): letters only, at most two words, each capitalised
+    const fromEmail = (e) => String(e || "").split("@")[0].split(/[^\p{L}]+/u).filter((w) => w.length > 1).slice(0, 2)
+      .map((w) => w[0].toUpperCase() + w.slice(1).toLowerCase());
+    const parts = a.name ? norm(a.name).split(" ") : fromEmail(a.profile);
+    let filled = 0;
+    for (const el of fields) {
+      const k = nameKind(el);
+      if (!k || norm(el.value)) continue;
+      const v = k === "first" ? parts[0] : k === "last" ? parts.slice(1).join(" ") : parts.join(" ");
+      if (v) { setValue(el, v); filled++; } else if (isReq(el)) return stop("onboarding", "signup-form");
+    }
+    const btns = vis("button, input[type=submit], [role=button], a[href]").filter((b) => !chrome_(b) && !cookieBanner(b) && !disabled(b));
+    const skip = btns.filter((b) => /^(skip|skip for now|skip this step|not now|maybe later|do (it|this) later|i'll do (it|this) later)$/i.test(label(b)));
+    const next = btns.filter((b) => b.tagName !== "A" && /^(continue|next|get started|done|finish|save|submit|let's go|start)$/i.test(label(b)));
+    const go = skip.length === 1 ? skip[0] : next.length === 1 ? next[0] : null;
+    if (!go) return stop("onboarding", "no-submit");
+    // "By continuing, you agree to our Terms": pressing Continue accepts them, so accept_terms too, and it is recorded
+    const agrees = go !== skip[0] && /\bby (continuing|clicking|signing up|proceeding)\b[^.]{0,80}\bagree\b[^.]{0,80}\bterms\b/.test(lower(document.body.innerText || "")); // footer included
+    if (agrees && !pol.accept_terms) return stop("terms", "policy");
+    let termsUrl = null;
+    if (agrees) { const l = all("a[href]").find((x) => /terms/i.test(x.innerText || "")); if (l) { try { termsUrl = new URL(l.getAttribute("href"), url).href; } catch (_) {} } }
+    click(go);
+    return { route: "onboarding", outcome: "clicked", filled, ...(agrees ? { terms: true, termsUrl } : {}) };
   }
   // Changed terms on an existing account: sign_in + accept_terms. Only terms boxes are ticked, never marketing ones.
   if (termsUpdate) {
@@ -1147,11 +1271,27 @@ function signInPage(arg) {
   if (termsBoxes.length) {
     // a sign-up this run started, or a page whose URL says it is the sign-up step (where a provider's OAuth sends a
     // new account); sign_up + accept_terms still decide below
-    if (!a.signup && !signupUrl) return stop("terms", "terms-not-signup");
+    // (a first-time address counts only when its form also asks the new account's name: account creation, not a bare
+    // terms wall, which stays the human's unless this run signed up)
+    const nameAsked = setupUrl && vis("input", termsBoxes[0].closest("form") || document.body).some((el) => ["text", ""].includes(el.type || "") && !norm(el.value)
+      && /\b(full ?name|your name|first ?name|last ?name|name)\b/.test(lower([el.name, el.id, el.placeholder, el.getAttribute("aria-label"), el.id && (all(`label[for="${el.id.replace(/"/g, "")}"]`)[0] || {}).innerText].filter(Boolean).join(" "))));
+    if (!a.signup && !signupUrl && !nameAsked) return stop("terms", "terms-not-signup");
     if (!(pol.sign_up && pol.accept_terms)) return stop("terms", "policy");
     const form = termsBoxes[0].closest("form") || document.body;
     // A sign-up form that wants a password is a password account: never ours to create, and never read the field.
     if (form.querySelector("input[type=password]")) return stop("terms", "signup-form");
+    // Its empty name fields: the provider account's display name (a.name), else one made from the profile email's
+    // prefix, exactly as the first-time questions do. Nothing else is typed: any other required field stops below.
+    {
+      const ft = (el) => lower([el.name, el.id, el.placeholder, el.getAttribute("aria-label"), (el.id && all(`label[for="${el.id.replace(/"/g, "")}"]`)[0] || {}).innerText, el.closest("label") && el.closest("label").innerText].filter(Boolean).join(" "));
+      const kindOf = (el) => { const t = ft(el); return /\b(first|given)\b|firstname|first_name/.test(t) ? "first" : /\b(last|family|sur)\b|lastname|last_name|surname/.test(t) ? "last" : /\b(full ?name|your name|name)\b|^name$/.test(t) ? "full" : null; };
+      const words = a.name ? norm(a.name).split(" ") : String(a.profile || "").split("@")[0].split(/[^\p{L}]+/u).filter((x) => x.length > 1).slice(0, 2).map((x) => x[0].toUpperCase() + x.slice(1).toLowerCase());
+      for (const el of vis("input", form).filter((el) => ["text", ""].includes(el.type || "") && !norm(el.value))) {
+        const k = kindOf(el);
+        const v = k === "first" ? words[0] : k === "last" ? words.slice(1).join(" ") : k === "full" ? words.join(" ") : "";
+        if (v) setValue(el, v);
+      }
+    }
     const needed = vis("input, select, textarea", form).filter((el) => !["hidden", "checkbox", "radio", "submit", "button", "password"].includes(el.type)
       && (el.hasAttribute("required") || el.getAttribute("aria-required") === "true") && !norm(el.value));
     if (needed.length) return stop("terms", "signup-form");

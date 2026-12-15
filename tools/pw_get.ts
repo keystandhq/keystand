@@ -17,6 +17,8 @@ export interface GetOpts {
   mode: "fresh" | "extension";
   profileEmail?: string;
   perms?: string[];
+  /** values for {scope:name} placeholders (the site's organization, project) */
+  scopes?: Record<string, string>;
   mint: boolean;
   /** receives the key; default: `keystand add <site> --label L --stdin --json` */
   deliver?: (site: string, label: string, key: string) => Promise<{ ok: boolean; note?: string }>;
@@ -121,12 +123,22 @@ if (import.meta.main) {
     Deno.exit(2);
   }
   const perms = a.flatMap((x, i) => (x === "--perm" ? [a[i + 1]] : []));
+  const scopes = Object.fromEntries(
+    a.flatMap((
+      x,
+      i,
+    ) => (x === "--scope" && a[i + 1]?.includes("=")
+      ? [a[i + 1].split(/=(.*)/s).slice(0, 2) as [string, string]]
+      : [])
+    ),
+  );
   const r = await getKey({
     site,
     label: flag("--label"),
     mode: a.includes("--extension") ? "extension" : "fresh",
     profileEmail: flag("--profile"),
     perms: perms.length ? perms : undefined,
+    scopes: Object.keys(scopes).length ? scopes : undefined,
     mint: a.includes("--yes"),
   });
   console.log(JSON.stringify(r, null, 2));

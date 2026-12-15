@@ -11,6 +11,7 @@ import { allowTestRoots, ROOT } from "./_helpers.ts";
 import { startHelper } from "../../src/helper/server.ts";
 import { closeFlow, flowFor, getRoute, matchRoute, revokeOnSite, revokeRoute } from "../../src/helper/phase4.ts";
 import { checkKey } from "../../src/helper/check.ts";
+import { emit } from "../../src/cli/phase4.ts";
 import { Secret } from "../../src/helper/stores/base.ts";
 import { ceilingForTests } from "../../src/core/ceiling.ts";
 
@@ -189,10 +190,34 @@ fakeTest("get: a sign-in page marks the profile signed out; nothing is recorded 
   });
   try {
     const [code, body] = await t.get();
-    assert(code !== 200 && body.hints[0].includes("sign in to mockdash"), JSON.stringify(body));
+    // a person's step (exit 2) with the sentence filled in, never an error with human null (the Windows run, run1)
+    assertEquals(code, 200, JSON.stringify(body));
+    const r = body.result;
+    assertEquals([r.status, r.exit, r.action, r.human.then], [
+      "needs_human",
+      2,
+      "needs-login",
+      "keystand get mockdash",
+    ]);
+    assert(r.human.action.startsWith("Sign in to mockdash in Chrome"), r.human.action);
+    assert(r.human.action.includes("(Keystand stopped: Sign in first)"), r.human.action);
     const s = await t.sitesJson();
     assertEquals([s.sites.mockdash[0].state, s.sites.mockdash[0].account], ["signed-out", null]);
     assert((await t.ledger()).every((e) => e.status !== "active"));
+  } finally {
+    await t.h.stop();
+  }
+});
+
+fakeTest("get: the extension's own sign-in sentence is the human step as it is", async (f) => {
+  const msg = "waited 4 minutes for a sign-in to mockdash in the open Chrome tab: sign in there, then run the same " +
+    "command again";
+  const t = await helper(f.home, () => ({ error: msg, errorInfo: { kind: "needs-login", step: null } }));
+  try {
+    const [code, body] = await t.get();
+    assertEquals([code, body.result.status, body.result.exit], [200, "needs_human", 2], JSON.stringify(body));
+    assertEquals(body.result.human.action, "W" + msg.slice(1) + ".");
+    assert(!JSON.stringify(body).includes("heal"), "no heal hint for a sign-in");
   } finally {
     await t.h.stop();
   }
@@ -261,11 +286,11 @@ async function seeded(f: { home: string }, reply: (cmd: string, args: Obj) => Ob
   }
 }
 
-async function revokeIt(t: Awaited<ReturnType<typeof helper>>, id: string) {
+async function revokeIt(t: Awaited<ReturnType<typeof helper>>, id: string, cwd: string | null = null) {
   const fl = await flowFor(t.kr);
   try {
     const e = (await fl.ledger.load()).find((x) => x.id === id)!;
-    return await revokeOnSite(t.h, fl, e, null);
+    return await revokeOnSite(t.h, fl, e, cwd);
   } finally {
     closeFlow(fl);
   }
@@ -288,6 +313,54 @@ fakeTest(
     }
   },
 );
+
+fakeTest("revoke --json: each copy says deleted, absent or left_alone; left_alone deletes nothing", async (f) => {
+  const reply = (cmd: string, a: Obj) =>
+    cmd === "revoke"
+      ? { data: { revoked: true, display: a.display ?? a.expectDisplay } }
+      : cmd === "get"
+      ? { key: KEY, account: "me@mockdash.example", profile: A }
+      : { data: { valid: true } };
+  const t = await helper(f.home, reply, {
+    config: { version: 1, stores: { doppler: { project: "app", config: "dev_me" } } },
+  });
+  try {
+    const g = (await t.get({ to: "env,doppler" }))[1].result;
+    assertEquals([g.status, g.action], ["ok", "minted"], JSON.stringify(g));
+    assertEquals(g.delivered.map((d: Obj) => d.store).sort(), ["doppler", "env", "keychain"]);
+    assert(g.notes.some((n: string) => n.includes("no `doppler setup` link")), JSON.stringify(g.notes));
+    // a teammate set another value under the same Doppler name; the .env line was removed by hand
+    const dfile = `${f.state}/doppler.json`;
+    const dop = JSON.parse(await Deno.readTextFile(dfile));
+    dop["app/dev_me/MOCKDASH_API_KEY"] = "someone-elses-value";
+    await Deno.writeTextFile(dfile, JSON.stringify(dop));
+    await Deno.writeTextFile(`${t.proj}/.env`, "PORT=3000\n");
+    const fl = await flowFor(t.kr);
+    try {
+      await fl.ledger.update(g.key_id, (e) => {
+        e.siteRecord = { display: "mk_f...9z", confidence: "certain", rowBy: "display" };
+      });
+    } finally {
+      closeFlow(fl);
+    }
+    const [code, body] = await revokeIt(t, g.key_id, t.proj);
+    assertEquals([code, body.status, body.action], [200, "ok", "revoked"], JSON.stringify(body));
+    const how = Object.fromEntries(body.delivered.map((d: Obj) => [d.store, d.result]));
+    assertEquals(how, { env: "absent", doppler: "left_alone", keychain: "deleted" });
+    assert(body.delivered.find((d: Obj) => d.store === "doppler").why, JSON.stringify(body.delivered));
+    assertEquals(body.pending, []);
+    assertEquals(JSON.parse(await Deno.readTextFile(dfile))["app/dev_me/MOCKDASH_API_KEY"], "someone-elses-value");
+    const e = (await t.ledger()).find((x) => x.id === g.key_id)!;
+    assertEquals([e.status, e.pointers], ["revoked", []]);
+    // the text output never shows left_alone as a ✓
+    const said: string[] = [];
+    emit({ out: (s: string) => said.push(s), err: (s: string) => said.push(s) } as any, body, false);
+    const line = said.find((s) => s.includes("Doppler"))!;
+    assert(line.includes("left alone") && !line.includes("✓"), line);
+  } finally {
+    await t.h.stop();
+  }
+});
 
 fakeTest("revoke: a row not proven gone, or an unhandled confirm, deletes nothing and keeps the key", async (f) => {
   for (

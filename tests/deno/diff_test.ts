@@ -265,6 +265,10 @@ Deno.test("config: delivery plans and errors match the Python build (incl. sinks
       ) throw e;
       r = { error: (e as Error).message };
     }
+    if (c.to === "authsome") { // D43: authsome is a write-only store now (experimental: listed in the config first)
+      assert(/^authsome is experimental/.test(r.error ?? ""), JSON.stringify(r));
+      return;
+    }
     assertEquals(r, py[i], JSON.stringify(c));
   });
 });
@@ -274,6 +278,16 @@ async function homeWithLedger(): Promise<string> {
   await Deno.mkdir(`${home}/.keyrack/recipes`, { recursive: true, mode: 0o700 });
   await Deno.copyFile(`${FIX}/deno/ledger.json`, `${home}/.keyrack/ledger.json`);
   return home;
+}
+
+/** --json carries hint: null for agents since 2026-12-15 (src/core/result.ts forAgent): the frozen hints, nulled. */
+// deno-lint-ignore no-explicit-any
+function noHints(x: any): any {
+  if (Array.isArray(x)) return x.map(noHints);
+  if (x && typeof x === "object") {
+    return Object.fromEntries(Object.entries(x).map(([k, v]) => [k, k === "hint" ? null : noHints(v)]));
+  }
+  return x;
 }
 
 Deno.test("ledger: `list --json` (and its filters) equal the Python CLI's on the fixture ledger", async () => {
@@ -286,13 +300,17 @@ Deno.test("ledger: `list --json` (and its filters) equal the Python CLI's on the
   for (const [i, extra] of EXTRAS.entries()) {
     const py = g[i], ts = await tsCli(["list", "--json", ...extra], home);
     assertEquals(ts.code, py.code, extra.join(" "));
-    if (py.code === 0) assertEquals(JSON.parse(ts.stdout), JSON.parse(py.stdout), extra.join(" "));
+    // --json carries hint: null for agents (2026-12-15); the frozen answer's hints are nulled to compare the rest
+    if (py.code === 0) assertEquals(JSON.parse(ts.stdout), noHints(JSON.parse(py.stdout)), extra.join(" "));
     else assertEquals(ts.stderr.trim(), py.stderr.trim());
   }
   // and the text form, line for line (expiry notes count days from today: the golden was made 2026-12-08)
   const exp = (s: string) => s.replace(/\[(?:expires in \d+d|EXPIRED)\]/g, "[<expiry>]");
+  // the perms bracket says what it is since 2026-12-15 ("[perms: ...]", "not recorded" for the old "perms ?")
+  const permsWord = (s: string) =>
+    s.replace(/(-> \S+ {2})\[([^\]]*)\]/g, (_m, a, p) => `${a}[perms: ${p === "perms ?" ? "not recorded" : p}]`);
   const ts = await tsCli(["list"], home);
-  assertEquals(exp(ts.stdout), exp(g[EXTRAS.length].stdout));
+  assertEquals(exp(ts.stdout), permsWord(exp(g[EXTRAS.length].stdout)));
   // the ledger file is not rewritten by either
   assertEquals(
     await Deno.readTextFile(`${home}/.keyrack/ledger.json`),

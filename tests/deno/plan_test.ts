@@ -5,7 +5,16 @@
 import { assert, assertEquals } from "./_assert.ts";
 import { allowTestRoots, deadPort, FIX, ROOT, tempHome, tsCli } from "./_helpers.ts";
 import * as A from "../../src/core/access.ts";
-import { buildPlan, cmdPlan, envMap, gather, parseList, type PlanDeps, siteForVar } from "../../src/cli/plan.ts";
+import {
+  buildPlan,
+  cmdPlan,
+  envMap,
+  gather,
+  parseList,
+  type PlanDeps,
+  renderText,
+  siteForVar,
+} from "../../src/cli/plan.ts";
 import { ACCESS as BUNDLED, REGISTRY_DOMAINS } from "../../src/generated/sites.ts";
 import { sitesModule } from "../../tools/compile.ts";
 
@@ -115,7 +124,8 @@ Deno.test("plan: a recipe -> ready; no recipe -> not learned (known or not); doc
     notLearned: 2,
     text: "1 of 4 ready end to end; 1 needs you first; 2 not learned yet",
   });
-  assertEquals(p.status, "needs_human");
+  assertEquals(p.status, "partly_ready", "alpha can start now; the rest wait");
+  assertEquals(p.startNow, ["alpha"]);
 });
 
 Deno.test("plan: one live tracked key -> reuse (no mint, no approval); two -> the human picks", async () => {
@@ -212,7 +222,7 @@ Deno.test("plan: sign_up / accept_terms / trusted_clicks / mint_approval in the 
     item(p, "mint_popup").text,
     "Approve 2 new keys in the Keystand popup when it asks (or let agents make keys without asking: keystand settings set mint_approval trusted)",
   );
-  assertEquals(item(p, "serve").text, "Start the helper: keystand serve (leave it running)");
+  assertEquals(item(p, "serve").text, "Start Keystand: keystand start");
   assertEquals(p.status, "ok", "tips and serve don't need the human");
   await policy(w, { sign_up: true });
   p = await plan(w, ["alpha"]);
@@ -247,7 +257,7 @@ Deno.test("plan: signed in per sites.json -> no sign-in, no account tip", async 
   });
   const p = await plan(w, ["charlie"]);
   assertEquals(row(p, "charlie").group, "ready", "magic_links off doesn't matter when already signed in");
-  assertEquals(row(p, "charlie").how, "you're signed in: Keystand makes the key");
+  assertEquals(row(p, "charlie").how, "you're signed in, so Keystand makes the key");
   assertEquals(item(p, "account:"), undefined);
 });
 
@@ -391,7 +401,7 @@ Deno.test("plan: text and JSON output (golden files; UPDATE_GOLDEN=1 rewrites th
   }
   assertEquals(g.text, await Deno.readTextFile(`${FIX}/plan/expected.txt`));
   assertEquals(g.json, await Deno.readTextFile(`${FIX}/plan/expected.json`));
-  assertEquals([g.code, g.jcode], [2, 2]);
+  assertEquals([g.code, g.jcode], [0, 0], "partly ready: echo, alpha and hotel can start");
   const j = JSON.parse(g.json);
   assertEquals(j.schema, "keystand.plan/1");
   // the keys schema/plan.v1.schema.json requires (the schema check in tools/ validates the whole file)
@@ -412,15 +422,18 @@ Deno.test("plan CLI: usage, --file, unreadable file, a dead helper, never a key 
   assert(r.stderr.includes("can't read"), r.stderr);
   await Deno.writeTextFile(`${home}/list.txt`, "groq\nOPENAI_API_KEY\nno-such-site-zz\n");
   r = await tsCli(["plan", "--file", `${home}/list.txt`, "--json"], home, ROOT, { env });
-  assertEquals(r.code, 2, r.stderr);
+  assertEquals(r.code, 0, "groq can start (the agent starts the helper itself), so exit 0: " + r.stderr);
   const j = JSON.parse(r.stdout);
   assertEquals(j.schema, "keystand.plan/1");
   assertEquals(j.sites.map((x: Obj) => x.site), ["groq", "openai", "no-such-site-zz"]);
   assertEquals(j.helper, { running: false, connected: [] });
   assertEquals(row(j, "no-such-site-zz").group, "not_learned");
+  assertEquals([j.status, j.startNow], ["partly_ready", ["groq", "openai"]]);
+  r = await tsCli(["plan", "no-such-site-zz", "--json"], home, ROOT, { env });
+  assertEquals([r.code, JSON.parse(r.stdout).status], [2, "needs_human"], "nothing can start: exit 2");
   r = await tsCli(["plan", "groq"], home, ROOT, { env });
   assert(r.stdout.includes("Before you start"), r.stdout);
-  assert(r.stdout.includes("keystand serve"), r.stdout);
+  assert(r.stdout.includes("keystand start"), r.stdout);
   // read-only: nothing written in the home (no ledger, no sites.json, no queue)
   const names: string[] = [];
   try {
@@ -460,4 +473,31 @@ Deno.test("plan MCP tool: keystand_plan runs plan --json in-process (a needs_hum
   assertEquals(r.isError, false);
   assertEquals(r.result.schema, "keystand.plan/1");
   assertEquals(r.result.summary.text, "1 of 2 ready end to end; 1 needs you first");
+});
+
+Deno.test("plan exit: 0 when some site can start now, 2 when none can; a pairing step holds every minting site", async () => {
+  const { planExit } = await import("../../src/cli/plan.ts");
+  const w = await world();
+  let p = await plan(w, ["alpha", "hotel"]);
+  assertEquals(p.startNow, ["alpha", "hotel"]);
+  assertEquals(planExit(p), 0);
+  p = await plan(w, ["alpha", "bravo"], { helper: () => Promise.resolve([]) }); // helper up, nothing paired
+  assert(item(p, "pair")?.blocking, "pairing is the human's");
+  assertEquals([p.status, p.startNow, planExit(p)], ["needs_human", [], 2]);
+  assertEquals(planExit({ status: "ok" }), 0);
+  assertEquals(planExit({ status: "partly_ready" }), 0);
+});
+
+Deno.test("plan text: READY is one line per method; every checklist step printed once (YOU FIRST points at it)", async () => {
+  const w = await world();
+  const p = await plan(w, ["alpha", "hotel", "bravo", "charlie"]);
+  const t = renderText(p).join("\n");
+  const ready = t.split("READY\n")[1].split("\n\n")[0].split("\n");
+  assertEquals(ready, ["  sign in with Google if needed, then make the key: alpha, hotel"]);
+  for (const c of p.beforeYouStart) {
+    const bare = c.text.replace(/^[a-z0-9_, -]+: /, "");
+    assertEquals(t.split(bare).length - 1, 1, `printed once: ${c.text}`);
+  }
+  const n = p.beforeYouStart.findIndex((c: Obj) => c.blocking && c.sites.includes("bravo")) + 1;
+  assert(new RegExp(`\\n  bravo +after step ${n} below`).test(t), t);
 });

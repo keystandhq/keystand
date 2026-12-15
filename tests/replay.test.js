@@ -55,6 +55,7 @@ for (const name of H.RECORDINGS) {
 const RECIPES = path.join(__dirname, "..", "recipes");
 // Recipes learned live whose flows the generated mock can't model yet (tracked; the test still runs and reports).
 const MOCK_GAPS = {
+  axiom: "a new account's optional setup steps (engine 13) and the create form on its own page (form input[name=name]); the mock builds no form, and its first optional fill is skipped while the next one isn't; optional_step_test.ts and the live run cover it",
   daytona: "the key appears only after the post-mint 'Show API key' click; the mock hands it out at the mint step alone",
   netlify: "first step's selector is a selector list inside a dialog; the mock builds one element per selector",
   railway: "first step's selector is a selector list (placeholder or form input); the mock builds one element per selector",
@@ -64,6 +65,8 @@ const MOCK_GAPS = {
   gnews: "no readKey prefix, so the scan is strict (only the mint's fresh dialog, a new row or an element that was masked before the reveal); the mock's dialog already exists before the mint and shows no masked element",
   twelvedata: "readKey.existing reads the one input its selector names, which already held the key before the Reveal click; the mock builds no such input with a value (engine.test.js covers existing)",
   maptiler: "readKey.existing reads the one key link its selector names (the keys table's first cell), present before the harmless nav click; the mock builds no such table (engine10_test.ts checks the recipe, engine.test.js covers existing)",
+  supabase: "the expiry and preset options are textRe steps holding {scope:NAME|Default} placeholders, which the helper fills (src/core/scope.ts, tests/deno/scope_default_test.ts) before a job is sent; the mock replays the unrendered recipe and builds no element for them",
+  tokenharbor: "step 1 clicks '+ New key', which the generic mock dashboard does not build (the replay fails at that step with not found); not yet checked against a native lab case",
   tomorrowio: "readKey.existing reads the one masked input in the key row, present on the home page before the mint click; the mock builds no such input (engine.test.js covers existing)",
   appwrite: "the mint's CSS selector list holds Playwright's :has-text (invalid CSS, so no match) and its text equals step 0's button; the mock has no dialog to prefer, so the text fallback finds step 0's button",
   orcarouter: "step 1's text starts with '+ ' and its later steps repeat 'Create key' inside a dialog; the mock has no dialog to prefer, so the text match misses or lands on the wrong button",

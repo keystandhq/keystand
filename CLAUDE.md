@@ -91,10 +91,11 @@ labels, perms, Cloudflare, `init`/`up`, `where`, `rotate`).
   recipes` puts it in `recipes/` (a clone; the test tiers and recipe-reading tasks do it first). Edit recipes inside
   `recipes/`, commit and push there, then `deno task recipes update` (lists sites added/removed/changed) and commit
   the lock. Never let recipes float: `recipes_lock_test` fails, naming the state, until `recipes/` is the locked commit.
-- **ENGINE** is 12 in `extension/background.js` and `src/core/resolve.ts`. Bump both when the engine learns a field
+- **ENGINE** is 13 in `extension/background.js` and `src/core/resolve.ts`. Bump both when the engine learns a field
   an older engine would get wrong, and add a row to `ENGINE_FEATURES` (`src/core/feed.ts`). The helper refuses jobs
   an extension is too old for. 12: `revoke.mode: "page"` (the row's own link opens a page with one confirm button;
-  [recipes](docs/recipes.md#one-key-sites-and-page-revokes)) and `oneKey`/`create` (rotate revokes first, then creates).
+  [recipes](docs/recipes.md#one-key-sites-and-page-revokes)) and `oneKey`/`create` (rotate revokes first, then creates). 13: `optional` on a
+  click/fill before the mint (a new account's first-time setup step, skipped when its control isn't there).
 - **Feed trust:** pinned `TRUSTED_KEYS` (the `{"UNSET": ""}` placeholder disables the feed); anti-rollback on
   `version`; only `canary|minted|lifecycle` recipes ship, notes stripped. **The extension never fetches the feed or
   any recipe** (Chrome Web Store remote-code rule): it has the verified snapshot in its package (`bundled.js`) and the
@@ -212,7 +213,7 @@ labels, perms, Cloudflare, `init`/`up`, `where`, `rotate`).
 - Confidence is certain or strong.
 - The row identity is known (`siteRecord.rowBy`): the site key ID; or, when the page has no non-key-like ID, a
   masked display exactly one row shows (and, with the key, exactly one display fits); or the recipe's `rowText`
-  filled with our label and key suffix, found in exactly one row; or (`textId`, pinned at creation) the site's key ID
+  filled with our label and key suffix (or our label alone when the site shows no mask: it names the key, the one row that shows it, checked again just before the click), found in exactly one row; or (`textId`, pinned at creation) the site's key ID
   shown only as text, which no other row shows, with no 5 characters of the key, AND our key's name in that one row
   and no other. Never a row position or a name alone. The revoke opens `siteRecord.listUrl` (the keys list the row
   was seen on: https on the recipe's domains, origin + path only, nothing of the key) when kept, else `keysPage`.
@@ -345,6 +346,12 @@ first on PATH)
 - Unit tests don't prove browser behaviour. Before claiming an engine change works, run it against a real site and
   check the effect independently: the site's API (200/401), `rows`, the ledger file and the Keychain
   (`security find-generic-password -s keystand`).
+
+**Dev test log** (`src/core/devlog.ts`): on a maintainer's machine where `~/.keystand/devlog.jsonl` exists, every
+command that names a site or store appends one line to it (`keystand.devlog/1`: outcome, failure kind and step, ledger
+id, time; never a key, account or page text), and `tools/live_stores.sh` adds one line per store. Keystand never sends
+it anywhere. After testing against a real site or store, upload it as `CLAUDE.local.md` says; a test nothing logged
+(a click-through by hand) is added there too.
 
 **Teaching a site:** `keystand learn` ([docs/recipes.md](docs/recipes.md#teaching-a-new-site)). **Stop before the final
 create click unless the human approved a key on that account** (or `mint_approval` is `trusted`). Site-specific lessons go in the recipe's `note`.

@@ -155,6 +155,8 @@ Deno.test("wincred: the script is fixed text plus validated literals; -EncodedCo
   assertEquals(decodePs(args[4]), script("read", `maptiler:${ID}`));
   assertEquals(decodePs(encodeCommand("héllo $x")), "héllo $x");
   assert(args.join(" ").length < 32000, "well under CreateProcess' 32767 character limit");
+  assert(text.includes("$ProgressPreference = 'SilentlyContinue'"), "no progress records (CLIXML) on stderr");
+  assert(text.includes("-eq 1312") && text.includes("no Windows sign-in session"), "SSH/service logons say so plainly");
   assert(text.includes("@'\nusing System;") && text.includes("\n}\n'@"), "C# in a single-quoted here-string");
 });
 

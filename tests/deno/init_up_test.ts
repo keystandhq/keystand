@@ -5,13 +5,14 @@
 // init_up_test.json, recorded at commit 2ce80ba when it was removed; temp paths and times normalised). `up` against a
 // fake helper (Deno.serve on a random port) checks the phases and exit codes. Nothing touches the real ~/.keystand,
 // a real vault or a browser.
+import { oldWords } from "./_oldwords.ts";
 import { assert, assertEquals } from "./_assert.ts";
 import { allowTestRoots, deadPort, ROOT, tempHome, tsCli } from "./_helpers.ts";
 import { frozenAll } from "./_frozen.ts";
 import { FAKE_TOOLS, writeWrapper } from "./_fakes.ts";
 import { lines, unifiedDiff } from "../../src/core/difflib.ts";
-import { mergeAdditive } from "../../src/helper/projectplan.ts";
-import { dropEnvWarning } from "./_diff4kit.ts";
+import { envHow, mergeAdditive } from "../../src/helper/projectplan.ts";
+import { dropEnvWarning, dropOpVault } from "./_diff4kit.ts";
 
 allowTestRoots();
 const assertStringIncludes = (s: string, sub: string) => assert(s.includes(sub), `"${sub}" not in:\n${s}`);
@@ -135,12 +136,28 @@ async function side(b: Box, sc: Sc) {
   };
 }
 
+// How to load .env (2026-12-15): real commands per project kind (envHow) instead of the Python build's
+// `dotenv run -- <cmd>`; both read as one placeholder, raw and inside JSON strings.
+const ENV_HOWS = [null, "node", "deno", "python", "ruby", "go"].map((k) => envHow(".env", k as any));
+const OLD_ENV_HOW =
+  /load \.env into the environment first \(e\.g\. `dotenv run -- [^`]*`\), unless your framework already does/g;
+function envHowWords(s: string): string {
+  let t = s.replace(OLD_ENV_HOW, "<env how>");
+  for (const h of ENV_HOWS) t = t.replaceAll(JSON.stringify(h).slice(1, -1), "<env how>").replaceAll(h, "<env how>");
+  return t;
+}
+
 // the helper's name in the human texts (D10: "keystand serve" vs the Python build's "keystand-py serve")
 const norm = (s: string) =>
-  dropEnvWarning(s) // the .env caution line (D38)
+  oldWords(dropOpVault(dropEnvWarning(envHowWords(s)))) // the .env caution line (D38), the 1Password vault proposal (D41)
     // `get --dry-run` counts a new key's lifetime from today; the goldens were frozen on another day
     .replace(/"validUntilIfMintedToday": "\d{4}-\d{2}-\d{2}"/g, '"validUntilIfMintedToday": "<date>"')
     .replace(/^keystand: first time on this machine\?.*\n/m, "") // keystand init's setup hint (D36)
+    // op's sign-in hint no longer sends desktop users to config (D42)
+    .replaceAll(
+      "unlock 1Password (Touch ID or the desktop app), then rerun",
+      "unlock 1Password (or set OP_SERVICE_ACCOUNT_TOKEN and list it in stores.op.forward_env)",
+    )
     .replaceAll("Start the keystand helper", "Start the Keyrack helper")
     .replaceAll("open with the extension paired)", "open with the extension)")
     .replaceAll("keystand serve", "keyrack serve")
@@ -561,7 +578,7 @@ Deno.test("D25: up with no helper names keystand's helper (Python names its own)
   await Deno.writeTextFile(`${d}/.keyrack.json`, JSON.stringify({ sites: { openai: {} } }));
   const r = await tsCli(["up", "--json"], b.home, d, { env: b.env });
   assertEquals(r.code, 2);
-  assertStringIncludes(JSON.parse(r.stdout)[0].human.action, "keystand serve");
+  assertStringIncludes(JSON.parse(r.stdout)[0].human.action, "keystand start");
 });
 
 // ---------------------------------------------------------------- onboarding (docs/onboarding-init.md)

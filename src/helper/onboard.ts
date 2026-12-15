@@ -439,9 +439,12 @@ export function recommend(det: Obj, tools: Obj): Obj {
         `reading env vars through \`${RUNNERS[inuse].trim()} <cmd>\``,
       ];
     } else {
+      // honest: Keystand names its items itself (keystand/<site>/<id>), so the code reads none of them on its own
       reasons = [
-        `the code already reads ${TITLES[inuse]} at runtime`,
-        `Keystand writes new keys there with the ${inuse} store`,
+        `this project already uses ${TITLES[inuse]}`,
+        `Keystand can keep new keys there (the ${inuse} store), but under its own item names, which your code ` +
+        "doesn't read: Keystand cannot make your app read them. Point the code at those items yourself, or " +
+        "also deliver to .env",
       ];
     }
   } else {
@@ -644,25 +647,40 @@ export function opReference(entries: Obj[], name: string): string | null {
   return best ? best[1] : null;
 }
 
-/** The .env.tpl for `op run`: references only (never values). Existing lines are kept; missing names added. */
+/** The .env.tpl for `op run`: references only (never values). Existing lines are kept, except that a line naming the
+ * 1Password item of a rotated or revoked key points at the newest key's item; missing names are added. */
 export function envTpl(existing: string, names: string[], entries: Obj[], cmd = "keystand"): [string, string[]] {
   const have = new Set<string>();
   const lines = existing
     ? splitlines(existing)
     : ["# 1Password references for `op run --env-file=.env.tpl -- <cmd>` (no values; written by keystand init)"];
-  for (const l of lines) {
-    const m = l.match(/^\s*#?\s*([A-Z][A-Z0-9_]*)\s*=/);
-    if (m) have.add(m[1]);
+  // the 1Password items of keys that are no longer active (rotated or revoked): a line naming one follows the newest key
+  const retired = new Set<string>();
+  for (const e of entries ?? []) {
+    if (!e || typeof e !== "object" || ["active", undefined, null].includes(e.status)) continue;
+    for (const p of e.pointers ?? []) if (p?.store === "op" && typeof p.loc === "string") retired.add(p.loc);
   }
-  const add: string[] = [];
+  const add: string[] = [], updated: string[] = [];
+  lines.forEach((l, i) => {
+    const m = l.match(/^\s*#?\s*([A-Z][A-Z0-9_]*)\s*=/);
+    if (!m) return;
+    have.add(m[1]);
+    const old = l.match(/op:\/\/[^/"'#\r\n]+\/([^/\s"'#]+)\//)?.[1];
+    if (l.trimStart().startsWith("#") || !old || !retired.has(old)) return;
+    const ref = opReference(entries, m[1]);
+    if (ref && !ref.includes(`/${old}/`)) {
+      lines[i] = ref.includes(" ") ? `${m[1]}="${ref}"` : `${m[1]}=${ref}`;
+      updated.push(lines[i]);
+    }
+  });
   for (const n of names) {
     if (have.has(n)) continue;
     const ref = opReference(entries, n);
     if (ref) add.push(ref.includes(" ") ? `${n}="${ref}"` : `${n}=${ref}`);
     else add.push(`# ${n}=  (not in 1Password yet: ${cmd} copy ${n} --from env --to op)`);
   }
-  if (!add.length) return [existing, []];
-  return [[...lines, ...add].join("\n") + "\n", add];
+  if (!add.length && !updated.length) return [existing, []];
+  return [[...lines, ...add].join("\n") + "\n", [...updated, ...add]];
 }
 
 /** The planned changes for this store and mode. Nothing is written here; applyWiring writes `files`. */
@@ -690,7 +708,12 @@ export async function wiring(
   if (mode !== "runner" || !(store in RUNNERS)) {
     out.mode = "none";
     out.run = startcmd;
-    if (store !== "env") out.notes.push(`${TITLES[store] ?? store} has no runner: the code reads it itself`);
+    if (store !== "env") {
+      out.notes.push(
+        `${TITLES[store] ?? store} has no runner, and Keystand cannot make your app read it: the app gets these ` +
+          "keys only if its code reads those items itself",
+      );
+    }
     return out;
   }
   const prefix = RUNNERS[store];
@@ -760,7 +783,9 @@ export async function applyWiring(root: string, files: Record<string, string>): 
 }
 
 // ---------- coverage ----------
-/** Is every name the code reads provided by the chosen path? Names only (ledger pointers, .env names, .env.tpl). */
+/** Is every name the code reads provided by the chosen path? Names only (ledger pointers, .env names, .env.tpl).
+ * A ledger pointer counts only in a store whose runner hands it to the app as an env var (Doppler, Infisical);
+ * 1Password only through a .env.tpl line; a store the app can't read (Vault, AWS, GCP, Bitwarden) provides nothing. */
 export function coverage(det: Obj, store: string, mode: string, entries: Obj[] = [], tplText: string | null = null) {
   const used = usedNames(det);
   const inStore = new Set<string>();
@@ -776,7 +801,8 @@ export function coverage(det: Obj, store: string, mode: string, entries: Obj[] =
   const env = new Set<string>(det.names.env);
   const provided: Record<string, string> = {}, gaps: string[] = [], copy: string[] = [];
   for (const n of used) {
-    if (store !== "env" && (inStore.has(n) || (store === "op" && tpl.has(n)))) provided[n] = store;
+    const viaRunner = (store === "doppler" || store === "infisical") && inStore.has(n);
+    if (viaRunner || (store === "op" && tpl.has(n))) provided[n] = store;
     else if (env.has(n)) {
       provided[n] = "env";
       if (store !== "env") copy.push(n);

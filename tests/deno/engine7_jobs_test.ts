@@ -116,10 +116,10 @@ function confirmVariants(r: Obj): Obj[] {
   return out;
 }
 
-Deno.test("engine 8: resolve.ts serves engine-12 recipes (ENGINE 12, as in extension/background.js)", async () => {
-  assertEquals(ENGINE, 12);
+Deno.test("engine 8: resolve.ts serves engine-13 recipes (ENGINE 13, as in extension/background.js)", async () => {
+  assertEquals(ENGINE, 13);
   const js = await Deno.readTextFile(`${ROOT}/extension/background.js`);
-  assert(/^const ENGINE = 12\b/m.test(js), "background.js ENGINE");
+  assert(/^const ENGINE = 13\b/m.test(js), "background.js ENGINE");
   assert(ENGINE7.length >= 8, `engine-7 recipes in the repo: ${ENGINE7}`);
 });
 
@@ -410,7 +410,9 @@ fakeTest(
       // (a recipe whose first step is the mint, Hyperbolic, can't fail "before the mint" at step 0: skipped here)
       // kind: api recipes (polar, now engine 9 via D40) mint helper-side with their own test below
       const sites = [...new Set([...ENGINE7, "deepgram"])].filter((s) =>
-        !RECIPES[s].apiMint && !RECIPES[s].steps?.[0]?.mints && RECIPES[s].kind !== "api"
+        !RECIPES[s].apiMint && !RECIPES[s].steps?.[0]?.mints && RECIPES[s].kind !== "api" &&
+        // a recipe that picks the user's own org/project ({scope:NAME}) needs --scope; scope.ts has its own tests
+        !JSON.stringify(RECIPES[s].steps).includes("{scope:")
       );
       // the get-job context is checked against the Python build's answers above
       const want: Obj[] = [];

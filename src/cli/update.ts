@@ -1,6 +1,11 @@
-// `keystand update [--json]`: this CLI's version and the extension's against the latest released ones, the fixed
-// update command for how this binary was installed, and the restart reminder. Read-only: it downloads nothing, runs
-// nothing and changes nothing (the human runs the printed command). The latest versions come from the signed feed's
+// `keystand update`: one command. This CLI's version and the extension's against the latest released ones; then, for
+// an install made by the install script (Homebrew, npm and a checkout keep their own command, which is printed), when
+// a newer release exists it is downloaded from GitHub and verified like install.sh does it
+// (src/core/self_update.ts), the binaries and the unpacked extension in ~/.local/share/keystand/extension are swapped
+// in, the helper is restarted when it runs as a login item, and the extension is asked to reload. It runs only when
+// someone types it; nothing updates on its own.
+// `--check` and `--json`: the report only, read-only (downloads nothing, changes nothing). `--install` is the 1.0.2
+// spelling of the plain command, still accepted. The latest versions come from the signed feed's
 // `release` block (src/core/update.ts) in the verified feed cache the helper keeps; the running helper (GET /version)
 // adds the extensions connected to it. Exit 0.
 import { dumps } from "../core/pyjson.ts";
@@ -9,6 +14,18 @@ import { VERSION } from "../generated/build_info.ts";
 import type { Incompatible, Side, VersionReport } from "../core/update.ts";
 import { localVersionReport } from "../helper/versions.ts";
 import { call, type Ctx, HelperDown } from "./next.ts";
+import * as fs from "../core/fs.ts";
+import { dirname, join } from "../core/path.ts";
+import { homeDir } from "../core/platform.ts";
+import {
+  applyUpdate,
+  type FetchBytes,
+  fetchVerifiedRelease,
+  httpsFetch,
+  releaseTarget,
+  UpdateError,
+} from "../core/self_update.ts";
+import { realAutostart } from "./autostart.ts";
 
 type Flags = Record<string, string | true>;
 type Ext = Side & { profile: string; engine: number | null; incompatible: Incompatible };
@@ -25,7 +42,7 @@ export function doctorUpdateLine(r: VersionReport): [string, string] | null {
   return [
     `Keystand ${r.cli.latest} is available (this is ${r.cli.current})` +
     (r.cli.required ? "; this one is too old" : ""),
-    `${r.command}, then restart the helper (keystand update)`,
+    r.channel === "curl" ? "keystand update" : `${r.command}, then restart the helper (keystand update)`,
   ];
 }
 
@@ -54,16 +71,108 @@ async function helperView(home: string): Promise<{ version: string | null; exten
   }
 }
 
-export async function cmdUpdate(c: Ctx, f: Flags): Promise<number> {
-  const rep = await localVersionReport(c.places); // this binary against the verified feed cache
-  const hv = await helperView(c.home);
+/** What `keystand update` reaches outside itself; the tests pass fakes. */
+export interface UpdateDeps {
+  report: () => Promise<VersionReport>;
+  /** the running helper's version and connected extensions (null: not running) */
+  helper: () => Promise<{ version: string | null; extensions: Ext[] } | null>;
+  target: string | null;
+  binDir: string;
+  extDir: string;
+  keys?: Record<string, string>;
+  fetchBytes: FetchBytes;
+  /** true: restarted and answering; false: not run as a login item (the person restarts it) */
+  restartHelper: (version: string) => Promise<boolean>;
+  /** true: the extension was asked to reload */
+  reloadExtension: () => Promise<boolean>;
+}
+
+function realDeps(c: Ctx): UpdateDeps {
+  let exe = "";
+  try {
+    exe = Deno.execPath();
+  } catch { /* no exec path: binDir "" is refused below */ }
+  return {
+    report: () => localVersionReport(c.places),
+    helper: () => helperView(c.home),
+    target: releaseTarget(Deno.build.os, Deno.build.arch),
+    binDir: exe ? dirname(exe) : "",
+    extDir: join(homeDir() ?? "", ".local", "share", "keystand", "extension"),
+    fetchBytes: httpsFetch,
+    restartHelper: async (version) => {
+      const api = realAutostart();
+      if (!api || (await api.status()) !== "on") return false;
+      await api.on(); // unload + load the login item: the new binary starts
+      for (let i = 0; i < 80; i++) {
+        try {
+          const [st, h] = await call(c.home, "GET", "/health", undefined, 2000);
+          if (st === 200 && h?.version === version) return true;
+        } catch { /* still starting */ }
+        await new Promise((r) => setTimeout(r, 250));
+      }
+      return false;
+    },
+    reloadExtension: async () => {
+      try {
+        const [st] = await call(c.home, "POST", "/reload", {}, 30_000);
+        return st < 400;
+      } catch {
+        return false;
+      }
+    },
+  };
+}
+
+/** Install rep.cli.latest (a curl install with a newer release; the caller checked). */
+async function install(c: Ctx, d: UpdateDeps, rep: VersionReport): Promise<number> {
+  const latest = rep.cli.latest!;
+  if (!d.target || !d.binDir) {
+    c.err("keystand: no release build for this system; update with: curl -fsSL https://keystand.dev/install.sh | sh");
+    return 1;
+  }
+  c.out(`Installing Keystand ${latest} (this is ${rep.cli.current}) from GitHub...`);
+  try {
+    fs.allow(d.binDir);
+    fs.allow(dirname(d.extDir));
+    const rel = await fetchVerifiedRelease({
+      version: latest,
+      target: d.target,
+      fetchBytes: d.fetchBytes,
+      keys: d.keys,
+    });
+    c.out("Signature and checksum OK.");
+    const done = await applyUpdate(rel, { binDir: d.binDir, extDir: d.extDir });
+    c.out(`Keystand ${latest} installed: ${done.binaries.join(", ")}`);
+    if (done.extension) c.out(`Chrome extension (unpacked): ${done.extension}`);
+  } catch (e) {
+    if (!(e instanceof UpdateError) && !(e instanceof fs.FsDenied) && !(e instanceof Deno.errors.PermissionDenied)) {
+      throw e;
+    }
+    c.err(`keystand: ${(e as Error).message.replace(/^keystand: /, "")}`);
+    if (!/not installing/.test((e as Error).message)) c.err("keystand: nothing was changed; not installing");
+    return 1;
+  }
+  if (await d.restartHelper(latest)) c.out("The helper was restarted and runs the new version.");
+  else c.out("Restart the helper so it runs the new version: keystand start (or restart keystand-helper serve).");
+  if (await d.reloadExtension()) c.out("The extension was asked to reload.");
+  else c.out("Reload the extension: keystand reload, or its reload button in chrome://extensions.");
+  return 0;
+}
+
+export async function cmdUpdate(c: Ctx, f: Flags, deps: Partial<UpdateDeps> = {}): Promise<number> {
+  const d: UpdateDeps = { ...realDeps(c), ...deps };
+  const rep = await d.report(); // this binary against the verified feed cache
+  if (!f["--json"] && !f["--check"] && rep.channel === "curl" && rep.cli.updateAvailable) {
+    return await install(c, d, rep);
+  }
+  const hv = await d.helper();
   const exts = hv?.extensions ?? [];
   const incompatible = exts.find((x) => x.incompatible)?.incompatible ?? null;
   const notes: string[] = [];
   // upgraded but not restarted: the helper still running is another build than this CLI
   const staleHelper = !!hv?.version && hv.version !== VERSION;
   if (staleHelper) notes.push(`the running helper is ${hv!.version} and this CLI is ${VERSION}: restart the helper`);
-  if (!hv) notes.push("the helper isn't running: connected extensions unknown (keystand serve)");
+  if (!hv) notes.push("Keystand isn't running: connected extensions unknown (keystand start)");
   if (rep.cli.latest === null && rep.extension.latest === null) {
     notes.push("latest versions unknown: no verified feed with release information yet (keystand feed pull)");
   }

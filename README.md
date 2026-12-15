@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://keystand.dev"><img src="https://img.shields.io/badge/keystand.dev-2f5bea?style=flat-square" alt="keystand.dev"></a>
-  <a href="https://keystand.dev/get/"><img src="https://img.shields.io/badge/APIs-75-2f5bea?style=flat-square" alt="75 APIs"></a>
+  <a href="https://keystand.dev/get/"><img src="https://img.shields.io/badge/API%20keys-100%2B-2f5bea?style=flat-square" alt="100+ API keys"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/licence-Apache--2.0-1f2328?style=flat-square" alt="Apache-2.0"></a>
   <a href="AUDIT.md"><img src="https://img.shields.io/badge/audit-deno%20task%20audit-1f2328?style=flat-square" alt="Audit it yourself"></a>
 </p>
@@ -48,9 +48,9 @@ prints the evidence.</p>
 </tr>
 </table>
 
-## 75 APIs, one command each
+## 100+ API keys, one command each
 
-<a href="https://keystand.dev/get/"><img src="docs/img/readme-apis.png" alt="Airtable, Anthropic, Deepgram, GitHub, OpenAI, Stripe, Vercel and 68 more" width="100%"></a>
+<a href="https://keystand.dev/get/"><img src="docs/img/readme-apis.png" alt="Airtable, Anthropic, Deepgram, GitHub, OpenAI, Stripe, Vercel and many more" width="100%"></a>
 
 <p align="center"><sub>Hunting a free tier? <a href="https://keystand.dev/free-ai-api-keys/">Free API keys, compared</a>.</sub></p>
 
@@ -65,7 +65,9 @@ deno task compile        # puts keystand and keystand-helper in dist/
 
 > Installer, npm and Homebrew for later: [docs/release.md](docs/release.md). On Windows 10/11 x64 the release
 > installer will be `irm https://keystand.dev/install.ps1 | iex`; it has not been run on Windows yet
-> ([docs/windows.md](docs/windows.md)).
+> ([docs/windows.md](docs/windows.md)). The installers also unpack the extension and print its folder for step 2,
+> then the same four steps as the setup page: Load unpacked, Allow automation, `keystand pair <code>`,
+> `keystand tour`.
 
 **2. Add the Chrome extension and pair it.** Open `chrome://extensions`, turn on Developer mode, choose
 **Load unpacked** and pick the `extension/` folder. Then, once:

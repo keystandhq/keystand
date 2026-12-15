@@ -77,7 +77,9 @@ default: `runner` when there is a dev script to wrap, else `env`):
   scripts (not `start`: it also runs in production, where the vault CLI may be missing, so a `start:local` script is
   added instead), `Makefile` `dev`/`run`/`serve`/`start` recipes, `Procfile.dev` (never `Procfile`), and a short
   "Secrets" section in `README.md`. For 1Password, a `.env.tpl` with `op://` references (item ids from the ledger; no
-  values). Scripts with an inline value are skipped, never printed.
+  values; a line naming a rotated or revoked key's item follows the newest key, and `rotate` itself rewrites those
+  lines in the project it runs in). The vault the repo's references name is proposed, never picked:
+  `keystand init --op-vault NAME --yes` ([stores](stores.md)). Scripts with an inline value are skipped, never printed.
 - **env**: `.env` stays a local, gitignored, 0600 copy that Keystand refreshes from the vault
   (`keystand copy --all --from <vault> --to env --yes`; `rotate` updates every pointer). No script changes.
 

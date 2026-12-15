@@ -8,6 +8,7 @@
 // closed). When off nothing is recorded, written or sent. The endpoint is baked in: no env var or config redirects it;
 // tests inject a transport (setTransportForTests). Nothing here may throw into a command: every entry point catches.
 import * as fs from "./fs.ts";
+import * as DL from "./devlog.ts";
 import { join } from "./path.ts";
 import { denoEnv, env, type EnvGet } from "./compat.ts";
 import * as P from "./policy.ts";
@@ -131,6 +132,7 @@ export interface Notes {
   kind: string | null;
   delivered: boolean; // a key minted and delivered (first_key)
   trace: S.Trace | null; // a browser run's page kinds, route, stop reason, timings and counts (S.cleanTrace)
+  keyId?: string | null; // the result's ledger id: the maintainers' dev log only (devlog.ts), never in an event
 }
 let cur: { action: string; notes: Notes } | null = null;
 
@@ -209,6 +211,7 @@ export function noteResult(res: unknown): void {
     if (pending.length && typeof pending[0]?.kind === "string") note({ kind: pending[0].kind });
     if (r.errorInfo && typeof r.errorInfo.kind === "string") note({ kind: r.errorInfo.kind });
     if (step === "mint" && delivered.length && (r.status === "ok" || r.status === "partial")) note({ delivered: true });
+    if (typeof r.key_id === "string") cur.notes.keyId = r.key_id;
   } catch { /* telemetry never breaks a command */ }
 }
 
@@ -289,6 +292,31 @@ export function buildEvent(
   return S.eventProblem(e) === null ? e : null;
 }
 
+/** The maintainers' dev log line for this command (devlog.ts: off unless the global config turns it on; local only,
+ * whatever the telemetry setting). A command that names no site or store writes none. */
+async function devlogLine(c: Ctx, it: { action: string; notes: Notes }, code: number, ms: number, now: number) {
+  const n = it.notes;
+  const target = n.site && n.site !== "other" ? n.site : n.store;
+  if (!target) return;
+  await DL.append(c.home, {
+    at: new Date(now).toISOString(),
+    source: "cli",
+    subject: n.site && n.site !== "other" ? "site" : "store",
+    target,
+    action: it.action,
+    outcome: outcomeOf(code),
+    kind: n.kind,
+    step: n.step,
+    key_id: n.keyId ?? null,
+    minted: n.delivered,
+    store: n.store,
+    ms,
+    version: c.version,
+    route: n.trace?.route ?? null,
+    stop: n.trace?.stop ?? null,
+  });
+}
+
 /** Record the command that just finished (begin() named it) and send the day's batch if one is due. Never throws. */
 export async function finish(c: Ctx, code: number, ms: number): Promise<void> {
   const it = cur;
@@ -296,6 +324,7 @@ export async function finish(c: Ctx, code: number, ms: number): Promise<void> {
   if (!it) return;
   try {
     const now = c.now ?? Date.now();
+    await devlogLine(c, it, code, ms, now);
     const st = await status(c.home, c.projectPolicy, c.env);
     if (!st.on) return;
     const br = await browser(c.home);

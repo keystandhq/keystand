@@ -221,8 +221,14 @@ export async function deliverReadKey(h: Helper, s: Session, b: Obj, r: Obj): Pro
   delete r.key;
   if (!key) return [502, { error: "No new key found on the page" }];
   const site = pyMatch(SITE_RE, s.site) ? s.site : "unknown";
-  const label = typeof b.label === "string" && b.label ? b.label : null;
-  const creator = isCreatorRequest(site, label);
+  // no --label: the session's own {label}, the name its fill steps typed on the site, so the ledger and the site's row
+  // agree (a revoke checks that the confirm dialog names our key; a drive-made key with no label never passed it)
+  const label = typeof b.label === "string" && b.label
+    ? b.label
+    : typeof s.label === "string" && s.label
+    ? s.label
+    : null;
+  const creator = isCreatorRequest(site, typeof b.label === "string" && b.label ? b.label : null);
   const [recipe] = await resolveRecipe(site, { ...h.o.places, warn: () => {} });
   const varName = creator
     ? CREATOR_VAR
@@ -235,7 +241,7 @@ export async function deliverReadKey(h: Helper, s: Session, b: Obj, r: Obj): Pro
   for (const [k, v] of Object.entries(b.fwd_env ?? {})) if (typeof v === "string") fwd[k] = v;
   let fl;
   try {
-    fl = await flowFor(h.o.home, { forwarded: fwd, fetchFn: h.o.fetchFn });
+    fl = await flowFor(h.o.home, { forwarded: fwd, fetchFn: h.o.fetchFn, places: h.o.places });
   } catch (x) {
     if (x instanceof ConfigError) return [400, { error: `~/.keystand/config.json: ${x.message}` }];
     throw x;

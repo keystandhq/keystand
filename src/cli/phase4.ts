@@ -14,7 +14,7 @@ import { pyRepr } from "../core/pyrepr.ts";
 import { pyMatch, SITE_RE } from "../core/patterns.ts";
 import { ConfigError } from "../core/config.ts";
 import { InvalidIdent } from "../core/idents.ts";
-import { human, result } from "../core/result.ts";
+import { forAgent, human, result } from "../core/result.ts";
 import { exportJson, importJson, ledgerStatus } from "../core/db.ts";
 import { resolveRecipe } from "../core/resolve.ts";
 import { closeFlow, flowFor } from "../helper/phase4.ts";
@@ -23,11 +23,14 @@ import { Secret, StoreError, StoreStatus } from "../helper/stores/base.ts";
 import { STORES } from "../helper/stores/registry.ts";
 import { checkKeyUnlessBlocked } from "../helper/blockguard.ts";
 import { confirmRowText, parseDuration, Rotator } from "../helper/rotate.ts";
+import { describeRewired, findRefs } from "../helper/oprefs.ts";
 import * as facts from "../core/facts.ts";
 import * as multi from "../helper/multi.ts";
 import { keyFlags, recipePrefix, rotateGate } from "../helper/sitekeys.ts";
 import * as where from "../helper/where.ts";
 import { call, type Ctx, HelperDown, UsageError } from "./next.ts";
+import * as screens from "./screens.ts";
+import { wrap } from "./ui.ts";
 import * as T from "../core/telemetry.ts";
 
 type Obj = Record<string, any>;
@@ -65,9 +68,33 @@ export function noteTrace(r: unknown): void {
 export function emit(c: Ctx, res: Obj, asJson: boolean): number {
   T.noteResult(res);
   if (asJson) {
-    c.out(dumps(res, { indent: 2 }));
+    c.out(dumps(forAgent(res), { indent: 2 }));
     return res.exit;
   }
+  plainOut(c, res);
+  plainErr(c, res);
+  return res.exit;
+}
+
+/** `get`'s result: `emit`, but a stream that is a terminal gets the screen a person reads. */
+export function emitGet(c: Ctx, res: Obj, asJson: boolean): number {
+  if (asJson || (!c.ui && !c.uiErr)) return emit(c, res, asJson);
+  T.noteResult(res);
+  const out = () => c.ui ? screens.getOut(c.ui, res, !!c.uiErr).forEach((l) => c.out(l)) : plainOut(c, res);
+  const err = () =>
+    c.uiErr ? screens.getErr(c.uiErr, res, describeCandidate).forEach((l) => c.err(l)) : plainErr(c, res);
+  // when nothing went through, say what to do first and the extra notes after
+  if (res.status === "needs_human" || res.status === "error") {
+    err();
+    out();
+  } else {
+    out();
+    err();
+  }
+  return res.exit;
+}
+
+function plainOut(c: Ctx, res: Obj) {
   const acts: Obj = {
     minted: "created new key",
     reused: "reused existing key",
@@ -80,9 +107,27 @@ export function emit(c: Ctx, res: Obj, asJson: boolean): number {
   if (res.key_id) c.out(`keystand: ${act} ${res.hint || ""} (id ${res.key_id})` + (res.var ? ` -> ${res.var}` : ""));
   if (res.key_id && (res.perms != null || res.scope != null)) c.out(`keystand:   perms: ${perms.describe(res)}`);
   for (const d of res.delivered ?? []) {
-    c.out(`keystand:   ✓ ${d.to || d.store}` + (d.result ? ` (${d.result})` : ""));
+    if (d.result === "left_alone") { // a revoke found another value there: nothing deleted, not a ✓
+      c.out(`keystand:   - ${d.to || d.store} (left alone: ${d.why || "not this key's copy"})`);
+      continue;
+    }
+    c.out(
+      `keystand:   ✓ ${d.to || d.store}` + (d.path ? ` at ${d.path}` : "") + (d.result ? ` (${d.result})` : "") +
+        (d.note ? `: ${d.note}` : ""),
+    );
+  }
+  const rw: Obj[] = res.read_with ?? []; // how the app reads it (src/helper/readwith.ts)
+  for (const r of rw) {
+    if (r.kind === "runner") c.out(`keystand:   app reads it with: ${r.command}`);
+    else if (r.kind === "deploy") c.out(`keystand:   ${r.store}: ${r.note}`);
+  }
+  if (rw.length && !rw.some((r) => r.app_reads)) { // nothing reaches the app: say so, once per store
+    for (const r of rw) c.err(`keystand:   ! ${r.store}: ${r.note}`);
   }
   for (const n of res.notes ?? []) c.out(`keystand: ${n}`);
+}
+
+function plainErr(c: Ctx, res: Obj) {
   for (const x of res.pending ?? []) {
     c.err(`keystand:   ✗ ${x.store}: ${x.message || x.error}` + (x.fix ? `  -> ${x.fix}` : ""));
   }
@@ -97,11 +142,10 @@ export function emit(c: Ctx, res: Obj, asJson: boolean): number {
     c.err("keystand: (agents: don't ask the user to paste a key; tell them the step above)");
   }
   if (res.status === "partial") c.err("keystand: some destinations are pending; `keystand sync` retries them");
-  return res.exit;
 }
 
 async function withFlow<T>(c: Ctx, fn: (fl: Flow) => Promise<T>): Promise<T> {
-  const fl = await flowFor(c.home, { cwd: Deno.cwd() });
+  const fl = await flowFor(c.home, { cwd: Deno.cwd(), places: c.places });
   try {
     return await fn(fl);
   } finally {
@@ -123,6 +167,33 @@ export function forwardedEnv(fl: Flow): Obj {
 const profile = (f: Flags) => str(f, "--profile") ?? env("PROFILE") ?? null;
 
 // ---------------------------------------------------------------- get
+/** How often a get still waiting on the helper says so on stderr (tests shorten it). */
+export const progress = { everyMs: 30_000 };
+
+/** "1 min 30 s" */
+export function elapsedText(ms: number): string {
+  const s = Math.round(ms / 1000), m = Math.floor(s / 60);
+  return m ? `${m} min${s % 60 ? ` ${s % 60} s` : ""}` : `${s} s`;
+}
+
+/** Run `fn` (a helper call that can take minutes: a sign-in, a site's questions) and, every `progress.everyMs` while it
+ * runs, say one honest line on stderr: still waiting, for how long, and what usually holds it up. Also with --json
+ * (stdout stays the one JSON document): an agent's harness and a person both see it isn't hung. */
+export async function withProgress<T>(c: Ctx, site: string, fn: () => Promise<T>): Promise<T> {
+  const t0 = Date.now();
+  const id = setInterval(() => {
+    c.err(
+      `keystand: still working on the ${site} key in Chrome (${elapsedText(Date.now() - t0)}); a sign-in or the ` +
+        "site's own questions in the open Chrome tab can hold it up",
+    );
+  }, progress.everyMs);
+  try {
+    return await fn();
+  } finally {
+    clearInterval(id);
+  }
+}
+
 export async function requestGet(c: Ctx, fl: Flow, site: string, o: Obj, quiet: boolean): Promise<Obj> {
   const body: Obj = {
     site,
@@ -143,14 +214,14 @@ export async function requestGet(c: Ctx, fl: Flow, site: string, o: Obj, quiet: 
   };
   let st: number, r: any;
   try {
-    [st, r] = await call(c.home, "POST", "/p4/get", body, 400_000);
+    [st, r] = await withProgress(c, site, () => call(c.home, "POST", "/p4/get", body, 400_000));
   } catch (x) {
     if (!(x instanceof HelperDown)) throw x;
     T.note({ kind: "helper-down" });
     return result("needs_human", {
       site,
       human: human(
-        "Start the keystand helper in a terminal: keystand serve (and keep Chrome open with the extension paired)",
+        "Start Keystand: keystand start (and keep Chrome open with the extension paired)",
         `keystand get ${site}`,
       ),
     });
@@ -164,7 +235,11 @@ export async function requestGet(c: Ctx, fl: Flow, site: string, o: Obj, quiet: 
     const ans = prompt(`mint_approval is terminal: create a new ${site} key now? Type yes:`);
     if ((ans ?? "").trim() === "yes") {
       try {
-        [st, r] = await call(c.home, "POST", "/p4/get", { ...body, terminal_yes: true }, 400_000);
+        [st, r] = await withProgress(
+          c,
+          site,
+          () => call(c.home, "POST", "/p4/get", { ...body, terminal_yes: true }, 400_000),
+        );
       } catch (x) {
         if (!(x instanceof HelperDown)) throw x;
         [st, r] = [503, { error: "the helper stopped answering" }];
@@ -173,7 +248,7 @@ export async function requestGet(c: Ctx, fl: Flow, site: string, o: Obj, quiet: 
     }
   }
   noteTrace(r);
-  if (st === 200 && r.result) return r.result;
+  if (st === 200 && r.result) return withEnvPath(r.result, body.env);
   T.note({ kind: r.errorInfo?.kind ?? r.kind ?? (st === 504 ? "timeout" : null) });
   let res: Obj = result("error", { site, error: String(r.error ?? st) });
   if (st === 409 || st === 504) {
@@ -194,8 +269,27 @@ export async function requestGet(c: Ctx, fl: Flow, site: string, o: Obj, quiet: 
   }
   if (st === 409 && r.profiles) res.profiles = r.profiles;
   if (r.kind === "blocked") Object.assign(res, { reason: "blocked", blocked: r.blocked ?? null }); // signed block list
+  // adding the key by hand is the way out only when Keystand can't make it: the recipe is known broken (a step it
+  // couldn't do, a create click with no key, the signed block list) or there is no recipe. A sign-in, a store that
+  // timed out, an approval or a choice is fixed and rerun instead (the Windows run offered pasting for all of them).
+  if (
+    BROKEN_KINDS.has(String(r.errorInfo?.kind ?? "")) || r.kind === "blocked" ||
+    (st === 404 && /^no recipe/.test(String(r.error ?? "")))
+  ) byHandFits.add(res);
   res.hints = r.hints ?? [];
-  if (!quiet) { for (const h of res.hints) c.err(`keystand: ${h}`); }
+  if (!quiet) {
+    for (const h of res.hints) {
+      if (c.uiErr) wrap(c.uiErr, String(h), { first: "  " }).forEach((l) => c.err(l));
+      else c.err(`keystand: ${h}`);
+    }
+  }
+  return res;
+}
+
+/** The .env delivery's absolute path, in this command's output only (the ledger keeps a project id, never a path):
+ * "your key is in its .env" says which .env. */
+export function withEnvPath(res: Obj, envFile: string): Obj {
+  for (const d of res?.delivered ?? []) if (d && d.store === "env" && !d.path) d.path = envFile;
   return res;
 }
 
@@ -223,14 +317,14 @@ export async function cmdGet(c: Ctx, pos: string[], f: Flags, m: Multi): Promise
       throw new Error(`invalid key id ${pyRepr(kid)}: 4-12 hex characters (keystand list)`);
     }
   } catch (x) {
-    return emit(c, result("error", { site, error: (x as Error).message }), asJson);
+    return emitGet(c, result("error", { site, error: (x as Error).message }), asJson);
   }
   let fl: Flow;
   try {
-    fl = await flowFor(c.home, { cwd: Deno.cwd() });
+    fl = await flowFor(c.home, { cwd: Deno.cwd(), places: c.places });
   } catch (x) {
     if (x instanceof ConfigError) {
-      return emit(c, result("error", { site, error: `~/.keystand/config.json: ${x.message}` }), asJson);
+      return emitGet(c, result("error", { site, error: `~/.keystand/config.json: ${x.message}` }), asJson);
     }
     throw x;
   }
@@ -241,7 +335,7 @@ export async function cmdGet(c: Ctx, pos: string[], f: Flags, m: Multi): Promise
     ) {
       const cf = await loadCloudflare();
       if (cf) {
-        return emit(
+        return emitGet(
           c,
           await cf.runGet(fl, {
             perms: m["--perm"] ?? [],
@@ -264,7 +358,9 @@ export async function cmdGet(c: Ctx, pos: string[], f: Flags, m: Multi): Promise
       }
     }
     if (!asJson) {
-      c.err(`keystand: getting a ${site} key (checks the ledger first, then the browser; log in if Chrome asks)…`);
+      const doing = `getting a ${site} key (checks the ledger first, then the browser; log in if Chrome asks)…`;
+      if (c.uiErr) wrap(c.uiErr, `Getting a ${doing.slice("getting a ".length)}`).forEach((l) => c.err(l));
+      else c.err(`keystand: ${doing}`);
     }
     const res = await requestGet(c, fl, site, {
       env: str(f, "--env") ?? ".env",
@@ -278,22 +374,65 @@ export async function cmdGet(c: Ctx, pos: string[], f: Flags, m: Multi): Promise
       profile: profile(f),
       account: str(f, "--account"),
     }, asJson);
-    return emit(c, withByHand(res, site), asJson);
+    if (!asJson) await envNoticeOnce(c.home, res, fl.cfg.recovery());
+    return emitGet(c, withByHand(res, site), asJson);
   } finally {
     closeFlow(fl);
   }
 }
 
-/** A get that failed (needs_human or error, not a choice between candidates) names both ways for the human to add the
- * key themselves: the popup paste box (safest) or `keystand add` in their own terminal. The finish-by-hand result
- * (action "manual") already says both. */
+/** The first key that lands only in `.env` (no vault chosen: the default stores are `.env` and the recovery store)
+ * says once, in the human text, what that means. Remembered in ~/.keystand/notices.json; `--json` never gets it. */
+export const ENV_NOTICE = "Your key is in .env, which any agent can read. To use a vault instead: keystand init";
+export function wantsEnvNotice(res: Obj, recovery: string | null): boolean {
+  if (!["ok", "partial"].includes(res.status) || !res.key_id) return false;
+  const stores = (res.delivered ?? []).map((d: Obj) => d.store);
+  return stores.includes("env") && stores.every((s: string) => s === "env" || s === recovery);
+}
+async function envNoticeOnce(home: string, res: Obj, recovery: string | null): Promise<void> {
+  if (!wantsEnvNotice(res, recovery)) return;
+  const p = join(home, "notices.json");
+  try {
+    let seen: Obj = {};
+    if (await fs.exists(p)) seen = JSON.parse(await fs.readText(p));
+    if (seen.envDefault) return;
+    await fs.writeAtomic0600(p, JSON.stringify({ ...seen, envDefault: new Date().toISOString() }) + "\n");
+  } catch {
+    return; // a notice is never worth failing a get over
+  }
+  res.notes = [...(res.notes ?? []), ENV_NOTICE];
+}
+
+/** Run error kinds (extension RunError) that say the recipe can't make this key now, whatever the person does in Chrome
+ * (a step or reveal it couldn't do, a create click that changed nothing or answered nothing, a key that didn't fit). */
+export const BROKEN_KINDS = new Set([
+  "step-failed",
+  "expect-missing",
+  "bad-recipe",
+  "no-recipe",
+  "mint-no-effect",
+  "no-key",
+  "reveal-failed",
+  "key-rejected",
+  "key-refused",
+  "page-timeout",
+]);
+/** get results (from requestGet) where adding the key by hand is the way out (see requestGet). */
+const byHandFits = new WeakSet<Obj>();
+
+/** A get that failed because Keystand can't make the key (a broken or blocked recipe, no recipe: `fits`) names both ways
+ * for the human to add the key themselves: the popup paste box (safest) or `keystand add` in their own terminal. Not on
+ * failures a rerun fixes (a sign-in, a store that timed out, an approval: safe_to_rerun), nor a choice between
+ * candidates. The finish-by-hand result (action "manual", a run that stopped at or after the create click) already
+ * says both. */
 export const byHand = (site: string) =>
   `If Keystand can't get it, the human adds the key themselves: paste it in the Keystand popup (safest; ` +
   `\`keystand add ${site} --browser\` opens the paste box), or run \`keystand add ${site}\` in their own terminal. ` +
   "Never paste a key into an AI chat.";
 
-export function withByHand(res: Obj, site: string): Obj {
+export function withByHand(res: Obj, site: string, fits = byHandFits.has(res)): Obj {
   if (!["needs_human", "error"].includes(res.status) || res.candidates?.length || res.action === "manual") return res;
+  if (!fits || res.safe_to_rerun) return res;
   res.byHand = { popup: `keystand add ${site} --browser`, terminal: `keystand add ${site}` };
   res.notes = [
     ...(res.notes ?? []),
@@ -336,6 +475,21 @@ async function loadCloudflare(): Promise<any | null> {
 }
 
 // ---------------------------------------------------------------- revoke
+/** A revoked key's 1Password item named in this project's .env.tpl (or another env file): where, names only. */
+export async function staleOpRefs(e: Obj, dir = Deno.cwd()): Promise<string[]> {
+  const items = (e.pointers ?? []).filter((p: Obj) => p?.store === "op").map((p: Obj) => String(p.loc ?? ""));
+  if (!items.length) return [];
+  try {
+    const root = await projectRoot(dir);
+    return (await findRefs(root, items)).map((x) =>
+      `${x.file} in ${root} line ${x.line}` + (x.var ? ` (${x.var})` : "") + ` still points at 1Password item ` +
+      `${x.item}, deleted with this key: edit line ${x.line}, or get a new key and run \`keystand init --apply-wiring\``
+    );
+  } catch (x) {
+    if (x instanceof fs.FsDenied) return [];
+    throw x;
+  }
+}
 
 export async function cmdRevoke(c: Ctx, pos: string[], f: Flags): Promise<number> {
   const asJson = !!f["--json"];
@@ -418,8 +572,8 @@ export async function cmdRevoke(c: Ctx, pos: string[], f: Flags): Promise<number
     return out("error", {
       entry: e,
       reason: "helper_down",
-      error: "the helper isn't running",
-      human: human("Start the helper: keystand serve", `keystand revoke ${e.id} --yes`),
+      error: "Keystand isn't running",
+      human: human("Start Keystand: keystand start", `keystand revoke ${e.id} --yes`),
     });
   }
   r = r && typeof r === "object" ? r : {};
@@ -432,6 +586,7 @@ export async function cmdRevoke(c: Ctx, pos: string[], f: Flags): Promise<number
       notes: [...(r.hints ?? []), "nothing was deleted locally"],
     });
   }
+  if (["ok", "partial"].includes(r.status)) r.notes = [...(r.notes ?? []), ...(await staleOpRefs(e))];
   return emit(c, r, asJson);
 }
 
@@ -443,7 +598,7 @@ export async function cmdMatch(c: Ctx, pos: string[], f: Flags): Promise<number>
     [st, r] = await call(c.home, "POST", "/p4/match", { id: pos[0], cwd: Deno.cwd() }, 200_000);
   } catch (x) {
     if (!(x instanceof HelperDown)) throw x;
-    c.err("keystand: the helper isn't running (keystand serve)");
+    c.err("keystand: Keystand isn't running (keystand start)");
     return 1;
   }
   if (f["--json"]) {
@@ -466,7 +621,7 @@ export async function cmdSync(c: Ctx, pos: string[], f: Flags): Promise<number> 
   const asJson = !!f["--json"];
   let fl: Flow;
   try {
-    fl = await flowFor(c.home, { cwd: Deno.cwd() });
+    fl = await flowFor(c.home, { cwd: Deno.cwd(), places: c.places });
   } catch (x) {
     if (x instanceof ConfigError) {
       return emit(c, result("error", { error: `~/.keystand/config.json: ${x.message}` }), asJson);
@@ -776,7 +931,7 @@ export async function storeStatuses(fl: Flow, names?: string[]): Promise<[any, S
 export async function cmdStores(c: Ctx, f: Flags): Promise<number> {
   let fl: Flow;
   try {
-    fl = await flowFor(c.home, { cwd: Deno.cwd() });
+    fl = await flowFor(c.home, { cwd: Deno.cwd(), places: c.places });
   } catch (x) {
     if (x instanceof ConfigError) {
       c.err(`keystand: ~/.keystand/config.json: ${x.message}`);
@@ -810,6 +965,10 @@ export async function cmdStores(c: Ctx, f: Flags): Promise<number> {
       c.out(
         dumps({ schema: "keystand.stores/1", recovery: cfg.recovery(), default: dflt, stores: rows }, { indent: 2 }),
       );
+      return 0;
+    }
+    if (c.ui) {
+      for (const l of screens.stores(c.ui, rows, !!f["--all"])) c.out(l);
       return 0;
     }
     c.out(`${"STORE".padEnd(12)} ${"INSTALLED".padEnd(9)} ${"READY".padEnd(5)} ${"MODE".padEnd(11)} NEXT`);
@@ -941,12 +1100,21 @@ function rotator(c: Ctx, fl: Flow, f: Flags, recipes: Obj): Rotator {
   return new Rotator(fl, {
     recipes,
     mint: async (old, label, mo) => {
-      let lbl = label;
-      try {
-        if (lbl) labels.check(lbl);
-      } catch {
-        lbl = null;
+      // The new key gets its own, short name on the site: some sites (npm) refuse a second key with the same name, and
+      // a recipe that finds a row by name needs exactly one row to show it. It must pass labels.check, which refuses
+      // 24+ characters mixing letters and digits (as the old key's automatic label does), so it is built short:
+      // keystand-<site>-r<time>. The rotation puts the old key's label back on the ledger row (adoptNew keeps this
+      // name as siteLabel, which the revoke finds the row by).
+      const t = Math.floor(Date.now() / 1000).toString(36);
+      let lbl: string | null = null;
+      for (const base of [`keystand-${old.site}-r${t}`, `ks-${String(old.site).slice(0, 10)}-r${t}`]) {
+        try {
+          labels.check(base);
+          lbl = base;
+          break;
+        } catch { /* too long or key-like: try the shorter */ }
       }
+      void label;
       const [p, s] = perms.known(old) ? perms.of(old) : [[], {}];
       if (old.apiMinted === "cloudflare") {
         const cf = await loadCloudflare();
@@ -1002,7 +1170,7 @@ function rotator(c: Ctx, fl: Flow, f: Flags, recipes: Obj): Rotator {
         });
       } catch (x) {
         if (!(x instanceof HelperDown)) throw x;
-        return result("error", { site: e.site, entry: e, error: "the helper isn't running (keystand serve)" });
+        return result("error", { site: e.site, entry: e, error: "Keystand isn't running (keystand start)" });
       }
     },
     check: async (e) => {
@@ -1039,7 +1207,7 @@ function rotator(c: Ctx, fl: Flow, f: Flags, recipes: Obj): Rotator {
         });
       } catch (x) {
         if (!(x instanceof HelperDown)) throw x;
-        return result("error", { site: e.site, entry: e, error: "the helper isn't running (keystand serve)" });
+        return result("error", { site: e.site, entry: e, error: "Keystand isn't running (keystand start)" });
       }
     },
     lastUsed: async (e) => {
@@ -1086,6 +1254,8 @@ export function emitRotate(c: Ctx, res: Obj, asJson: boolean): number {
           (k.usage ? ` [last use: ${k.usage}]` : ""),
       );
       if (k.stale) c.out(`keystand:   stale copies of the old key to delete: ${Rotator.describeLeft(k.stale)}`);
+      for (const x of k.rewired ?? []) c.out(`keystand:   ✓ ${describeRewired(x)}`);
+      for (const x of k.after ?? []) c.err(`keystand:   then (${x.kind}): ${x.note}`);
     }
     return res.exit;
   }
@@ -1120,6 +1290,7 @@ export function emitRotate(c: Ctx, res: Obj, asJson: boolean): number {
   }
   for (const x of res.candidates ?? []) c.err(`keystand:   ${describeCandidate(x)}`);
   for (const d of res.written ?? []) c.out(`keystand:   ✓ ${d.to || d.store}`);
+  for (const x of res.rewired ?? []) c.out(`keystand:   ${x.state === "planned" ? "edit" : "✓"} ${describeRewired(x)}`);
   for (const x of res.failed ?? []) c.err(`keystand:   ✗ ${x.store} ${x.name}: ${x.error}`);
   for (const x of res.after ?? []) {
     c.out(
@@ -1143,7 +1314,7 @@ export async function cmdRotate(c: Ctx, pos: string[], f: Flags, m: Multi): Prom
   const asJson = !!f["--json"];
   let fl: Flow, grace: number | null = null;
   try {
-    fl = await flowFor(c.home, { cwd: Deno.cwd() });
+    fl = await flowFor(c.home, { cwd: Deno.cwd(), places: c.places });
     if (typeof f["--grace"] === "string") grace = parseDuration(f["--grace"]);
   } catch (x) {
     if (x instanceof ConfigError || x instanceof Error) {
@@ -1177,7 +1348,7 @@ export async function cmdRotate(c: Ctx, pos: string[], f: Flags, m: Multi): Prom
       }
       only = e.id;
     }
-    if (f["--finish"]) return emitRotate(c, await rt.finish(only), asJson);
+    if (f["--finish"]) return emitRotate(c, await rt.finish(only, Deno.cwd()), asJson);
     if (f["--resume"]) {
       const rows = entries.filter((e) => ROTATION_OPEN.includes(e.rotation?.state) && (!only || e.id === only));
       if (!rows.length) {
@@ -1189,7 +1360,11 @@ export async function cmdRotate(c: Ctx, pos: string[], f: Flags, m: Multi): Prom
       }
       let worst = 0;
       for (const e of rows) {
-        const code = emitRotate(c, await rt.resume(e, { cwd: Deno.cwd(), redeploy: !!f["--redeploy"] }), asJson);
+        const code = emitRotate(
+          c,
+          await rt.resume(e, { cwd: Deno.cwd(), here: Deno.cwd(), redeploy: !!f["--redeploy"] }),
+          asJson,
+        );
         worst = Math.max(worst, code);
       }
       return worst;
@@ -1287,6 +1462,7 @@ export async function cmdRotate(c: Ctx, pos: string[], f: Flags, m: Multi): Prom
         repo,
         scanHits: hits,
         redeploy: !!f["--redeploy"],
+        here: Deno.cwd(),
       });
       const code = emitRotate(c, res, asJson);
       worst = rank(code) > rank(worst) ? code : worst;
@@ -1346,7 +1522,7 @@ export async function cmdAdopt(c: Ctx, pos: string[], f: Flags): Promise<number>
   }
   let fl: Flow;
   try {
-    fl = await flowFor(c.home, { cwd: Deno.cwd() });
+    fl = await flowFor(c.home, { cwd: Deno.cwd(), places: c.places });
   } catch (x) {
     if (x instanceof ConfigError) {
       c.err(`keystand: ~/.keystand/config.json: ${x.message}`);

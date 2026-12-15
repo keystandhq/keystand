@@ -225,3 +225,16 @@ test("background: no CAPTCHA, no mail: no-code with its facts (pressed, none see
   assert.deepStrictEqual([stop.wait.pressed, stop.wait.captcha, stop.wait.mail, Number.isInteger(stop.wait.seconds)], [true, "not-seen", "none", true]);
   assert.deepStrictEqual(b.session, {}, "no hold without a CAPTCHA");
 });
+
+// DeepSeek (Windows run, 2026-12-15): the Google press brought up an hCaptcha a few seconds later; the routine then fell to
+// the password form and stopped "password-empty", and the human was told to sign in. A CAPTCHA on the page when the
+// routine stops is the reason it names.
+test("background: a stop on the site's page with a CAPTCHA that came up meanwhile is named captcha", async () => {
+  const b = makeBackground();
+  b.state.tree = ["body", ["main", ["h1", "Log in"], ["form", ["input", { type: "email", name: "email" }], ["input", { type: "password", name: "password" }], ["button", { type: "submit" }, "Log in"]]]];
+  b.state.lateBy = 2; // drawn after the routine's first look
+  const r = await b.run();
+  assert.strictEqual(r.ok, false);
+  assert.ok(r.log.some((e) => e.event === "signin" && e.reason === "captcha"), JSON.stringify(r.log.filter((e) => e.event === "signin")));
+  assert.strictEqual(b.state.presses, 0, "nothing pressed");
+});

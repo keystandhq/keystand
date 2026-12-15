@@ -19,6 +19,7 @@ import {
   type KeyCtx,
   MARKER,
   type OptionSpec,
+  type Owner,
   type Pointer,
   pointer,
   type Query,
@@ -56,8 +57,8 @@ export class InfisicalStore extends Store {
     path: ["item", ["global", "project"]],
   };
   static override installHint = "set stores.infisical.project_id/environment and INFISICAL_TOKEN (machine identity)";
-  static override loginHint =
-    "export INFISICAL_TOKEN (a machine-identity access token) and list it in stores.infisical.forward_env";
+  static override loginHint = "Keystand doesn't use a plain `infisical login`: export INFISICAL_TOKEN (the access " +
+    "token of a machine identity with write access on the environment) and list it in stores.infisical.forward_env";
   static override listBy = "value" as const; // pointer read / find
   static override after = "restart" as const;
   static override afterNote = "`infisical run` picks it up on the next start";
@@ -126,8 +127,16 @@ export class InfisicalStore extends Store {
     return or(d, {});
   }
 
+  /** The honest not-ready text: Keystand doesn't use a plain `infisical login` (a user session has the user's full
+   * reach and is short-lived); it needs a machine identity scoped to write in one environment. */
+  needIdentity(): string {
+    const env = this.opt("environment") || "the environment";
+    return `Keystand doesn't use a plain \`infisical login\`; it needs a machine identity with write access on ${env}: ` +
+      "export its access token as INFISICAL_TOKEN and list it in stores.infisical.forward_env";
+  }
+
   override async status(): Promise<StoreStatus> {
-    if (!this.token()) return new StoreStatus(true, false, "no token", this.cls.loginHint);
+    if (!this.token()) return new StoreStatus(true, false, "no machine-identity token", this.needIdentity());
     try {
       await this.call("GET", "/api/v4/secrets", null, { ...this.scope(), viewSecretValue: "false" });
     } catch (e) {
@@ -141,9 +150,58 @@ export class InfisicalStore extends Store {
           `create the folder ${sc.secretPath} in Infisical, or change stores.infisical.path`,
         );
       }
-      return new StoreStatus(true, false, e.message, e.fix || this.cls.loginHint);
+      return new StoreStatus(
+        true,
+        false,
+        e.message,
+        e.kind === "denied" ? this.needIdentity() : e.fix || this.cls.loginHint,
+      );
     }
     return new StoreStatus(true, true, `token ok; ${this.opt("environment")}`);
+  }
+
+  /** The ledger copies at exactly this project/environment/path and name. */
+  private mine(owners: Owner[], variable: string): Owner[] {
+    const sc = this.scope();
+    return owners.filter((o) =>
+      o.loc === `infisical:${sc.projectId}/${sc.environment}/${variable}` &&
+      "/" + stripSlashes(String(o.scope?.path ?? "/")) === "/" + stripSlashes(sc.secretPath)
+    );
+  }
+
+  /** Whether the secret now at `variable` may be replaced: our marker with one of `ids`, or (read only when the ledger
+   * has a copy there) a value that hashes to one of `shas`. null when there is no secret at that name. */
+  private async replaceableAt(variable: string, ids: string[], shas: string[]): Promise<boolean | null> {
+    const sc = this.scope();
+    let s: any;
+    try { // names and metadata only: no value leaves Infisical here
+      s = or(
+        get(await this.call("GET", `/api/v4/secrets/${variable}`, null, { ...sc, viewSecretValue: "false" }), "secret"),
+        {},
+      );
+    } catch (e) {
+      if (e instanceof StoreError && e.kind === "not_found") return null;
+      throw e;
+    }
+    const m = InfisicalStore.metaOf(s);
+    if (isMarker(m.managed_by) && ids.includes(fieldOf((n) => m[n], "id") ?? "")) return true;
+    if (!shas.length) return false;
+    const v = get(
+      get(await this.call("GET", `/api/v4/secrets/${variable}`, null, { ...sc, viewSecretValue: "true" }), "secret"),
+      "secretValue",
+    );
+    if (!v) return false;
+    const h = await new Secret(v).sha256();
+    return shas.includes(h);
+  }
+
+  // Check-then-write leaves a short window (another writer between this and the POST); store() checks again.
+  override async nameTaken(variable: string, owners: Owner[]): Promise<string | null> {
+    const mine = this.mine(owners, variable);
+    const ok = await this.replaceableAt(variable, mine.map((o) => o.key_id), mine.map((o) => o.sha256));
+    if (ok !== false) return null;
+    const sc = this.scope();
+    return `Infisical ${sc.environment}${sc.secretPath === "/" ? "" : " " + sc.secretPath} ${variable}`;
   }
 
   override async store(ctx: KeyCtx, secret: Secret): Promise<Pointer> {
@@ -168,6 +226,22 @@ export class InfisicalStore extends Store {
     } catch (e) {
       // a name that is taken answers 400 "Secret already exist"; any other 400 (a bad name or value) is not an update
       if (!(e instanceof StoreError) || e.kind !== "conflict" || !/already exist/i.test(e.message)) throw e;
+      // replace only our own: this key, or a ledger copy at this very name (marker and id, or its value's hash)
+      const mine = this.mine(ctx.owners, ctx.var);
+      const ok = await this.replaceableAt(
+        ctx.var,
+        [ctx.key_id, ...mine.map((o) => o.key_id)],
+        [ctx.sha256, ...mine.map((o) => o.sha256)],
+      );
+      if (ok === false) {
+        throw new StoreError(
+          `infisical: ${sc.environment} already has ${ctx.var}, and it isn't a Keystand key; left alone`,
+          {
+            kind: "refused",
+            fix: `use another --var, delete ${ctx.var} in Infisical yourself, or record it with keystand import`,
+          },
+        );
+      }
       d = await this.call("PATCH", `/api/v4/secrets/${ctx.var}`, body, null, [secret]);
     }
     if (isObj(d) && "approval" in d && !("secret" in d)) {
@@ -255,7 +329,7 @@ export class InfisicalStore extends Store {
       throw e;
     }
     const m = InfisicalStore.metaOf(s);
-    if (!isMarker(m.managed_by) || fieldOf((n) => m[n], "id") !== ctx.key_id) return "absent"; // the name now holds something else
+    if (!isMarker(m.managed_by) || fieldOf((n) => m[n], "id") !== ctx.key_id) return "left_alone"; // holds something else now
     const d = await this.call("DELETE", `/api/v4/secrets/${variable}`, { ...q, type: "shared" });
     if (isObj(d) && "approval" in d && !("secret" in d)) { // secret protection: the delete is only requested
       throw new StoreError("infisical: the delete needs approval in Infisical first", { kind: "conflict" });

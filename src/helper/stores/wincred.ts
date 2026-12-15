@@ -32,6 +32,8 @@ import { powershellPath } from "../../core/platform.ts";
 export const SERVICE = "keystand";
 export const MAX_BLOB = 2560; // CRED_MAX_CREDENTIAL_BLOB_SIZE
 export const ERROR_NOT_FOUND = 1168;
+/** ERROR_NO_SUCH_LOGON_SESSION: no Credential Manager in this logon (SSH, a service, a batch job). */
+export const ERROR_NO_SUCH_LOGON_SESSION = 1312;
 /** Exit codes of the script. */
 export const RC = { ok: 0, error: 1, badSize: 4, foreign: 5, notFound: 44 } as const;
 // letters, numbers and _ . : / - only: nothing PowerShell would expand or end a string on
@@ -100,10 +102,15 @@ public static class KsCred {
 }`;
 
 const PS_FIXED = `$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
 Add-Type -TypeDefinition @'
 ${CSHARP}
 '@
 function Fail($code, $msg) { [Console]::Error.WriteLine($msg); exit $code }
+function Check($rc, $what) {
+  if ($rc -eq ${ERROR_NO_SUCH_LOGON_SESSION}) { Fail ${RC.error} 'no Windows sign-in session here (the Credential Manager needs a desktop sign-in, not SSH or a service)' }
+  if ($rc -ne 0) { Fail ${RC.error} ($what + ' failed (' + $rc + ')') }
+}
 $c = $null; $b = $null
 if ($Op -eq 'write') {
   $ms = New-Object System.IO.MemoryStream
@@ -112,12 +119,12 @@ if ($Op -eq 'write') {
   if ($b.Length -eq 0 -or $b.Length -gt ${MAX_BLOB}) { Fail ${RC.badSize} 'the value is empty or too long for the Credential Manager' }
   $rc = [KsCred]::Write($Target, $User, $Comment, $b)
   [Array]::Clear($b, 0, $b.Length)
-  if ($rc -ne 0) { Fail ${RC.error} ('write failed (' + $rc + ')') }
+  Check $rc 'write'
   exit 0
 }
 $rc = [KsCred]::Read($Target, [ref]$c, [ref]$b)
 if ($rc -eq ${ERROR_NOT_FOUND}) { exit ${RC.notFound} }
-if ($rc -ne 0) { Fail ${RC.error} ('read failed (' + $rc + ')') }
+Check $rc 'read'
 if ($Op -eq 'probe') { exit 0 }
 if ($Op -eq 'read') {
   [Console]::Out.Write($c + [Environment]::NewLine + [Convert]::ToBase64String($b))
@@ -126,7 +133,7 @@ if ($Op -eq 'read') {
 if ($Op -eq 'delete') {
   if ($Markers -notcontains $c) { Fail ${RC.foreign} 'not a Keystand item for this key' }
   $rc = [KsCred]::Delete($Target)
-  if ($rc -ne 0 -and $rc -ne ${ERROR_NOT_FOUND}) { Fail ${RC.error} ('delete failed (' + $rc + ')') }
+  if ($rc -ne ${ERROR_NOT_FOUND}) { Check $rc 'delete' }
   exit 0
 }
 Fail ${RC.error} 'unknown operation'`;

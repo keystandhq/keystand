@@ -1,6 +1,11 @@
 {
   "schema": "keystand.plan/1",
-  "status": "needs_human",
+  "status": "partly_ready",
+  "startNow": [
+    "echo",
+    "alpha",
+    "hotel"
+  ],
   "summary": {
     "total": 8,
     "ready": 3,
@@ -289,7 +294,7 @@
   "beforeYouStart": [
     {
       "id": "serve",
-      "text": "Start the helper: keystand serve (leave it running)",
+      "text": "Start Keystand: keystand start",
       "sites": [
         "alpha",
         "hotel",

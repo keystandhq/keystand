@@ -183,9 +183,22 @@ export class VaultStore extends Store {
     });
     if (code === 404) throw new StoreError("vault: not found", { kind: "not_found" });
     if (code === 401 || code === 403) {
-      throw new StoreError("vault: permission denied (token expired or policy)", {
+      // Vault answers 403 both for a token it doesn't know (expired, revoked) and for a policy that doesn't allow the
+      // path. Every live token may look itself up (the default policy), so a 403 there, or Vault naming the token
+      // invalid, is the token; a 403 elsewhere after the token looked fine is the policy.
+      const errs = (Array.isArray(get(d, "errors")) ? get(d, "errors") : []).map(String).join(" ").toLowerCase();
+      if (path === "auth/token/lookup-self" || /invalid token|token is expired|bad token/.test(errs)) {
+        throw new StoreError("vault: permission denied: the token is expired, revoked or not valid here", {
+          kind: "denied",
+          fix: this.cls.loginHint,
+        });
+      }
+      const where = path.split("/").slice(0, 3).join("/");
+      throw new StoreError(`vault: permission denied by the token's policy on ${where}`, {
         kind: "denied",
-        fix: this.cls.loginHint,
+        fix:
+          `ask for a policy allowing create, read, update, delete and list on ${this.mount()}/data/${this.prefix()}/* ` +
+          `and ${this.mount()}/metadata/${this.prefix()}/*; if the token may have expired, ${this.cls.loginHint}`,
       });
     }
     if (code === 503) {

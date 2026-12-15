@@ -43,12 +43,14 @@ import * as pick from "./pick.ts";
 import { cmdSettings } from "./settings.ts";
 import { cmdPlan } from "./plan.ts";
 import { renderAbout, START_HERE } from "./about.ts";
-import { helpJson, index, lookup, renderHelp } from "./help.ts";
+import { helpJson, index, lookup, renderHelp, summaries } from "./help.ts";
+import * as screens from "./screens.ts";
+import { detect } from "./ui.ts";
 import { cmdAdd } from "./add.ts";
 import { cmdSetup } from "./setup.ts";
 import { cmdTour } from "./tour.ts";
 import * as port from "./port.ts";
-import { cmdAutostart } from "./autostart.ts";
+import { cmdAutostart, cmdStart, cmdStop } from "./autostart.ts";
 import * as T from "../core/telemetry.ts";
 import { cmdTelemetry, projectPolicy } from "./telemetry.ts";
 import { cmdUpdate } from "./update.ts";
@@ -112,6 +114,7 @@ const VALUED = new Set([
   // init / copy (onboarding)
   "--store",
   "--wiring",
+  "--op-vault",
   // signin (docs/agent-sign-in.md)
   "--route",
   "--email-from",
@@ -161,7 +164,10 @@ const err = (s: string) => console.error(s);
 const SRC_ROOT = (() => {
   try {
     const u = new URL("../..", import.meta.url);
-    return u.protocol === "file:" ? u.pathname.replace(/\/$/, "") : null;
+    // file:///C:/x on Windows has the pathname /C:/x: drop the slash before a drive letter.
+    return u.protocol === "file:"
+      ? decodeURIComponent(u.pathname).replace(/^\/([A-Za-z]:)/, "$1").replace(/\/$/, "")
+      : null;
   } catch {
     return null;
   }
@@ -436,7 +442,7 @@ async function cmdList(a: Args, w: World, c: next.Ctx): Promise<number> {
       if (st >= 400) err(`keystand: check: ${d?.error ?? st}`);
     } catch (x) {
       if (!(x instanceof next.HelperDown)) throw x;
-      c.err("keystand: the helper isn't running (keystand serve), so the list shows the last check");
+      c.err("keystand: Keystand isn't running (keystand start), so the list shows the last check");
     }
   }
   const lg = ledgerFor(w.home); // SQLite (keystand.db) + the ledger.json export the Python build reads
@@ -479,15 +485,11 @@ async function cmdList(a: Args, w: World, c: next.Ctx): Promise<number> {
     return 0;
   }
   const titles = Object.fromEntries(Object.entries(STORE_TABLE).map(([n, x]) => [n, x.title]));
-  for (
-    const l of ledger.listText(
-      entries,
-      filtered,
-      undefined,
-      vault ? { ...vault, titles } : { rows: null, errors: [], titles },
-    )
-  ) {
-    out(l);
+  const view = vault ? { ...vault, titles } : { rows: null, errors: [], titles };
+  if (c.ui) {
+    for (const l of screens.list(c.ui, entries, filtered, view)) out(l);
+  } else {
+    for (const l of ledger.listText(entries, filtered, undefined, view)) out(l);
   }
   for (const x of vault?.errors ?? []) err(`keystand: couldn't read ${x.store}: ${x.message}`);
   return 0;
@@ -503,7 +505,9 @@ function cmdPermissions(): number {
 const HELP = `keystand ${VERSION} (engine ${ENGINE})
 ${START_HERE.join("\n")}
 usage:
-  keystand serve                      the helper on 127.0.0.1:8798
+  keystand get <site> [--var V] [--env F] [--to T] [--new] [--label L|--id ID] [--json]   reuse a working key or make one in your Chrome; it goes to your stores (.env by default), never to the screen
+  keystand start | stop               run Keystand in the background, now and at every login
+  keystand serve                      the same, in this terminal (from a checkout)
   keystand pair <code> | pair playwright [--profile Default] [--stdin] [--use] | pair list | pair revoke <profile|playwright|--all>
   keystand session start <site> [--label L] [--domains a.com,b.com] [--profile EMAIL] | session [status] | session end   [--session NAME]
   keystand open <url> | snapshot | look | click <ref> [--mint] | fill <ref> <value> | rows | info   (in a session)
@@ -532,7 +536,7 @@ usage:
   keystand get cloudflare [--preset wrangler | --perm p] [--scope k=v]   no --perm: the wrangler preset (+ CLOUDFLARE_ACCOUNT_ID)
   keystand gmail          the Python build's Gmail-API commands are not ported: it points to gmail-code
   keystand learn start <site> [--start-url U] [--domains D] | learn mint <ref> [--prefix P] | learn finish [--env-var V]
-  keystand learn test <site> [--done] | learn undo | learn show      (learning by recording; Phase 3)
+  keystand learn test <site> [--done] | learn undo | learn show      (learning by recording)
   keystand heal <site> [--scope k=v] | heal apply <ref>              (replay up to the mint; fix a broken step)
   keystand mcp                        the MCP server on stdio (claude mcp add keystand -- keystand mcp)
   keystand webmcp mint <tool>         a site's own WebMCP create-key tool (KEYSTAND_WEBMCP=1; approval)
@@ -547,12 +551,12 @@ usage:
   keystand facts export <file> | facts import <file> [--json]   key facts + history between machines (no values)
   keystand setup [--json]             once per machine: helper + extension, approvals, telemetry, let your coding agent run keystand (a human at a terminal)
   keystand tour [deepgram|weather] [--city NAME] [--profile EMAIL] [--json] [--reset]   first run: get a first key and use it once (Deepgram says a line, WeatherAPI gives the weather); an agent gets the steps
-  keystand init [path] [--yes] [--json] [--store S] [--wiring runner|env] [--apply-wiring]   (a repo or app folder)
+  keystand init [path] [--yes] [--json] [--store S] [--wiring runner|env] [--apply-wiring] [--op-vault V]   (a repo or app folder)
   keystand up [--dry-run] [--json] [--new] [--account A]   (get every key .keystand.json lists)
   keystand copy <id|label|VAR|--all> --from S --to T [--migrate] [--include-untracked] [--site S] [--yes] [--json]
   keystand doctor [--json]            helper, extension, config, stores, ledger
   keystand autostart on|off|status [--json] [--helper PATH]   start the helper when you sign in (LaunchAgent, systemd user unit, or a Windows Scheduled Task)
-  keystand update [--json]            newer CLI or extension released? the update command for this install (runs nothing)
+  keystand update [--check] [--json]  update Keystand (install-script installs); --check/--json: only report
   keystand settings [--json] [--profile EMAIL] | settings set <name> <value> [--profile EMAIL] | settings set --all trusted-defaults | settings unset <name> --profile EMAIL|--all-profiles   sign-in and approval settings (mint_approval, revoke_approval, ...), globally or per Chrome profile (only you can loosen one)
   keystand profiles [<email>] [--site NAME] [--json] | profiles scan [site...] [--json] | profiles set <site> <profile> | profiles unset <site> [profile]
   keystand telemetry show [--json] | telemetry status [--json]   the anonymous usage events queued here and the exact JSON sent next; on/off and why (off: keystand settings set anonymous_telemetry off)
@@ -560,6 +564,26 @@ usage:
   keystand about [--json]             what an agent needs first: where to start, exit codes, commands by purpose
   keystand skill-md                   print the agent skill (skills/keystand/SKILL.md)
   keystand licenses | permissions | --version`;
+
+/** HELP lines `keystand help` leaves out; `keystand help --all` shows them: running Keystand from a checkout, the old
+ * Python build's gmail note, recipe and feed maintenance, the engine's learning internals and debugging. */
+const DEV_HELP =
+  /^ {2}keystand (serve|gmail|learn test|feed pull|webmcp|recipe (bundle|convert|import|probe-check|lint|rm|pull))(?=\s)/;
+
+/** `keystand help` (not a terminal): the usage list without the lines for working on Keystand itself. */
+export function shortHelp(full = HELP): string {
+  const lines = full.split("\n");
+  const out: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (DEV_HELP.test(lines[i])) {
+      while (i + 1 < lines.length && /^ {6,}/.test(lines[i + 1])) i++; // and its continuation lines
+      continue;
+    }
+    out.push(lines[i]);
+  }
+  out.push("  (for working on Keystand itself: serve, recipe maintenance, learning internals: keystand help --all)");
+  return out.join("\n");
+}
 
 /** The command, then its anonymous usage event (src/core/telemetry.ts; never throws, never changes the exit code). */
 export async function main(argv: string[]): Promise<number> {
@@ -599,22 +623,29 @@ async function dispatch(argv: string[]): Promise<number> {
       out(`keystand ${VERSION} (deno ${Deno.version.deno}, engine ${ENGINE})`);
       return 0;
     }
+    // how to draw on a terminal; null for pipes, agents and --json, which get the plain text
+    const ui = a.flags["--json"] ? null : detect("stdout");
+    const uiErr = a.flags["--json"] ? null : detect("stderr");
+    const show = (lines: string[]) => lines.forEach((l) => out(l));
     if (!cmd || a.flags["--help"] || cmd === "help") {
       const word = cmd === "help" ? sub : cmd; // `help get`, `get --help`
       if (cmd === "help" && a.flags["--all"]) {
-        out(index());
+        if (ui) show(screens.helpIndex(ui, summaries()));
+        else out(`${HELP}\n\nEvery command (keystand help <command> for one):\n${index()}`);
         return 0;
       }
       const r = word ? lookup(word) : null;
       if (r) {
-        out(a.flags["--json"] ? helpJson(word!, r) : renderHelp(word!, r));
+        if (ui) show(screens.commandHelp(ui, word!, r));
+        else out(a.flags["--json"] ? helpJson(word!, r) : renderHelp(word!, r));
         return 0;
       }
       if (cmd === "help" && word) {
         err(`keystand: no help for '${word}'. All commands: keystand help --all`);
         return 1;
       }
-      out(HELP);
+      if (ui) show(screens.home(ui, VERSION));
+      else out(shortHelp());
       return cmd ? 0 : 2;
     }
     if (cmd === "licenses") {
@@ -634,10 +665,23 @@ async function dispatch(argv: string[]): Promise<number> {
     const w = await world();
     telemetryHome = w.home;
     telemetryPlaces = w.places;
-    const c: next.Ctx = { home: w.home, places: w.places, repo: w.repo, registry: await registry(w), out, err };
+    const c: next.Ctx = {
+      home: w.home,
+      places: w.places,
+      repo: w.repo,
+      registry: await registry(w),
+      out,
+      err,
+      ui,
+      uiErr,
+    };
     const rest1 = a.pos.slice(1);
     if (["get", "info", "heal"].includes(cmd) && rest1[0] && rest1[0] !== "apply") T.note({ site: rest1[0] });
     switch (cmd) {
+      case "start":
+        return await cmdStart(c);
+      case "stop":
+        return await cmdStop(c);
       case "serve":
         return await next.cmdServe(c, a.flags);
       case "pair":
@@ -805,7 +849,8 @@ async function dispatch(argv: string[]): Promise<number> {
           return await port.cmdRecipeBundle(c, a.flags);
       }
     }
-    err(`keystand: unknown command: ${a.pos.join(" ")}\n${HELP}`);
+    if (uiErr) screens.unknownCommand(uiErr, a.pos.join(" ")).forEach((l) => err(l));
+    else err(`keystand: unknown command: ${a.pos.join(" ")}\n${shortHelp()}`);
     return 2;
   } catch (e) {
     if (e instanceof UsageError) {

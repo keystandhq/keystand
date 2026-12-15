@@ -17,7 +17,7 @@ export const PHASE1: Profile = {
     "--no-prompt",
     "--allow-read", // unscoped: Deno can't bake $HOME; every read goes through src/core/fs.ts's allowlist
     "--allow-write=.", // the current folder only, resolved when the binary starts
-    "--allow-env=HOME,NO_COLOR,KEYSTAND_*,KEYRACK_*,KEYGAL_*",
+    "--allow-env=HOME,NO_COLOR,TERM,KEYSTAND_*,KEYRACK_*,KEYGAL_*",
   ],
 };
 
@@ -29,6 +29,7 @@ export const HELPER_NEXT = `127.0.0.1:${NEXT_PORT}`;
  * recipe whose check host isn't here is checked by the extension (a `check` job), never by the helper. */
 export const CHECK_HOSTS: readonly string[] = [
   "api.spider.cloud",
+  "context7.com",
   "api.bfl.ai",
   "asr.api.speechmatics.com",
   "api.cartesia.ai",
@@ -52,6 +53,8 @@ export const CHECK_HOSTS: readonly string[] = [
   "rest.alpha.fal.ai",
   "api.cerebras.ai",
   "api.clerk.com",
+  "api.hyperbrowser.ai",
+  "api.cloud.llamaindex.ai",
   "api.cloudflare.com",
   "api.cohere.com",
   "api.cursor.com",
@@ -103,6 +106,12 @@ export const CHECK_HOSTS: readonly string[] = [
   "api.pinecone.io",
   "api.replicate.com",
   "api.resend.com",
+  "registry.npmjs.org",
+  "api.convex.dev",
+  "api.getpostman.com",
+  "api.honeycomb.io",
+  "api.xata.tech",
+  "tokenharbor.ai",
   "api.supabase.com",
   "api.tavily.com",
   "api.together.ai",
@@ -122,7 +131,8 @@ export const CHECK_HOSTS: readonly string[] = [
   "api.smith.langchain.com",
 ];
 // DO_NOT_TRACK: read only to turn anonymous telemetry off (docs/telemetry.md)
-const ENV = "--allow-env=HOME,USER,LOGNAME,LANG,LC_ALL,TMPDIR,PATH,NO_COLOR,DO_NOT_TRACK,KEYSTAND_*,KEYRACK_*,KEYGAL_*";
+const ENV =
+  "--allow-env=HOME,USER,LOGNAME,LANG,LC_ALL,TMPDIR,PATH,NO_COLOR,TERM,DO_NOT_TRACK,KEYSTAND_*,KEYRACK_*,KEYGAL_*";
 export const API_MINT_HOSTS = ["api.cloudflare.com"];
 export const STORE_CLIS = [
   "security",
@@ -147,6 +157,8 @@ export const STORE_CLIS = [
   "railway",
   "netlify",
   "node", // latchkey: runs latchkey's exported runCli with the key on stdin (src/helper/stores/latchkey.ts)
+  "onecli",
+  "authsome",
   "git",
 ];
 /** `keystand add --from-clipboard` (the CLI only, never the helper): read the clipboard once, then offer to clear it.
@@ -192,6 +204,8 @@ export const PHASE2_HELPER: Profile = {
 
 /** Every store's auth variables (src/core/stores_table.json): a child CLI may get them, never anything else. */
 export const STORE_AUTH_ENV: readonly string[] = [
+  "AUTHSOME_BASE_URL",
+  "AUTHSOME_HOME",
   "AWS_ACCESS_KEY_ID",
   "AWS_CONFIG_FILE",
   "AWS_DEFAULT_REGION",
@@ -230,6 +244,8 @@ export const STORE_AUTH_ENV: readonly string[] = [
   "NETLIFY_AUTH_TOKEN",
   "NETLIFY_SITE_ID",
   "NODE_EXTRA_CA_CERTS",
+  "ONECLI_API_HOST",
+  "ONECLI_API_KEY",
   "OP_ACCOUNT",
   "OP_BIOMETRIC_UNLOCK_ENABLED",
   "OP_CONFIG_DIR",
@@ -251,6 +267,9 @@ export const STORE_AUTH_ENV: readonly string[] = [
 ];
 /** Anonymous usage events (src/core/telemetry_schema.ts HOST; docs/telemetry.md): the CLI only, never the helper. */
 export const TELEMETRY_HOST = "telemetry.keystand.dev";
+/** Where `keystand update` downloads a release: github.com, and the host its release downloads redirect to
+ * (src/core/self_update.ts refuses any other). The helper never contacts them. */
+export const RELEASE_HOSTS = ["github.com", "release-assets.githubusercontent.com"];
 /** Infisical Cloud, US (the default) and EU (`stores.infisical.domain`), from Infisical's docs. */
 export const INFISICAL_CLOUD_HOSTS = ["app.infisical.com", "eu.infisical.com"];
 /** REST stores (Infisical Cloud, Render, Netlify, a local dev Vault/OpenBao); self-hosted addresses need a local build. */
@@ -266,12 +285,12 @@ export const PHASE4_CLI: Profile = {
   name: "phase4-cli",
   why: "read and write ~/.keystand (ledger, keystand.db) and your project's .env files, only through Keystand's " +
     "folder guard; network: the keystand helper, the recipes' check endpoints, Cloudflare's API, the REST " +
-    "stores and the anonymous telemetry endpoint (once a day at most; keystand telemetry status); run only the store CLIs, git and the clipboard tools (keystand add --from-clipboard); system info: the hostname only (the default machine label in key facts)",
+    "stores, GitHub's release downloads (keystand update, only when you run it) and the anonymous telemetry endpoint (once a day at most; keystand telemetry status); run only the store CLIs, git and the clipboard tools (keystand add --from-clipboard); system info: the hostname only (the default machine label in key facts)",
   flags: [
     "--no-prompt",
     "--allow-read",
     "--allow-write",
-    `--allow-net=${[...NET4, TELEMETRY_HOST].join(",")}`,
+    `--allow-net=${[...NET4, TELEMETRY_HOST, ...RELEASE_HOSTS].join(",")}`,
     `--allow-run=${[...STORE_CLIS, ...CLIPBOARD_CLIS, ...AUTOSTART_CLIS].join(",")}`,
     `${ENV4},${CLIPBOARD_ENV.join(",")}`,
     "--allow-sys=hostname",
