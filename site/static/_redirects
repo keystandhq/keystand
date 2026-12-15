@@ -2,3 +2,7 @@
 /keys /get 301
 /keys/ /get/ 301
 /keys/* /get/:splat 301
+/faq /docs/guides/troubleshooting/ 301
+/faq/ /docs/guides/troubleshooting/ 301
+/troubleshooting /docs/guides/troubleshooting/ 301
+/troubleshooting/ /docs/guides/troubleshooting/ 301
