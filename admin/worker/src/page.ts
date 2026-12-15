@@ -124,9 +124,16 @@ async function loadUsage(){const d=await api("/api/usage");const last=d.daily[d.
    h("div",{class:"panel"},h("h3",{},"Where runs fail"),d.failures.length?table(["site","kind","step","n"],d.failures.map(a=>[a.site,a.kind,a.step,num(a.n)])):h("p",{class:"muted"},"No failures reported.")),
    h("div",{class:"panel"},h("h3",{},"Versions"),bars(d.versions,"version","n")),h("div",{class:"panel"},h("h3",{},"Systems and stores"),bars(d.os,"os","n"),h("div",{style:"height:8px"}),bars(d.stores,"store","n"))))}
 
-async function loadTraffic(){const [t,s]=await Promise.all([api("/api/traffic"),api("/api/signals")]);
- const tp=t.connected?h("div",{class:"panel"},h("h3",{},"keystand.dev, last 14 days"),h("div",{class:"cards"},card(num(t.days.reduce((a,x)=>a+x.pageViews,0)),"page views"),card(num(t.days.reduce((a,x)=>a+x.visitors,0)),"visitors (daily sum)")),spark(t.days.map(x=>x.pageViews),t.days.map(x=>x.day.slice(5)))):
-  h("div",{class:"panel"},h("h3",{},"keystand.dev traffic"),h("p",{class:"muted err"},"Not connected: "+t.why+". Add a read-only analytics token as the Worker secret CF_API_TOKEN."));
+async function loadTraffic(){const [t,s]=await Promise.all([api("/api/traffic"),api("/api/signals")]);let tp;
+ if(!t.connected)tp=h("div",{class:"panel"},h("h3",{},"keystand.dev traffic"),h("p",{class:"muted err"},"Not connected: "+t.why+"."));
+ else{const B=t.buckets,tot=Math.max(1,t.total.pages),cols={people:"var(--ok)",suspect:"var(--warn)",bot:"var(--danger)",other:"var(--line2)"},names={people:"Likely people",suspect:"Suspect (old or odd browsers)",bot:"Known bots and crawlers",other:"Unclassified tail"};
+  const stack=h("div",{class:"stack"},Object.keys(names).map(k=>B[k].pages?h("i",{style:"width:"+(100*B[k].pages/tot)+"%;background:"+cols[k]}):null));
+  tp=h("div",{class:"panel",style:"grid-column:1/-1"},h("h3",{},"Who is asking for keystand.dev pages (last 14 days)"),
+   h("p",{class:"muted"},"Page requests by Cloudflare, sorted by what the browser says it is. An estimate: a user agent can lie, and your own agents and tests are counted too."),
+   h("div",{class:"cards"},card(num(B.people.visits),"likely-people visits"),card(num(B.people.pages),"likely-people page views"),card(num(B.suspect.pages+B.bot.pages),"suspect and bot page views"),card(num(t.total.visits),"all visits (Cloudflare)")),
+   h("div",{style:"margin-top:12px"},stack),h("div",{class:"legend",style:"margin-top:8px"},Object.keys(names).map(k=>h("span",{},h("i",{style:"background:"+cols[k]}),names[k]+" "+num(B[k].pages)))),
+   h("div",{class:"grid2",style:"margin-top:14px"},h("div",{},h("h3",{},"Top browsers and bots"),table(["who","type","pages","visits"],t.topAgents.map(a=>[a.ua,a.bucket,num(a.pages),num(a.visits)]))),
+    h("div",{},h("h3",{},"Top pages"),table(["path","views"],t.topPaths.map(x=>[x.path,num(x.pages)])),h("h3",{style:"margin-top:14px"},"All requests per day (raw, includes bots)"),spark(t.days.map(x=>x.pageViews),t.days.map(x=>x.day.slice(5)))))) }
  $("main").replaceChildren(h("div",{class:"cards"},card(num(s.stars),"GitHub stars"),card(num(s.forks),"forks"),card(num(s.issues),"open issues"),card(num(s.npmWeek),"npm downloads, week"),card(num(s.recipeStars),"recipes stars")),
   h("div",{class:"grid2",style:"margin-top:12px"},tp,h("div",{class:"panel"},h("h3",{},"Release downloads"),s.releases.length?table(["release","downloads"],s.releases.map(r=>[r.tag,num(r.downloads)])):h("p",{class:"muted"},"None yet."))),
   h("p",{class:"muted",style:"margin-top:12px"},"Chrome Web Store installs and weekly users are in the store dashboard; the store has no public API for them."))}

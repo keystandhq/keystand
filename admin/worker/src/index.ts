@@ -95,39 +95,112 @@ async function usage(env: Env) {
   };
 }
 
+/** Who is asking, from the user agent alone. An estimate: user agents can lie, so "people" means "nothing says it isn't". */
+function classify(ua: string): "bot" | "suspect" | "people" {
+  if (
+    /bot|crawl|spider|slurp|preview|monitor|uptime|curl|wget|python|node-fetch|axios|go-http|java\/|okhttp|headless|phantom|scrapy|facebookexternalhit|embedly|lighthouse|gtmetrix|pingdom|httrack|compatible;|Nexus 5X Build\/MMB29P/i
+      .test(ua)
+  ) return "bot";
+  if (!ua || ua === "Mozilla/5.0" || !/Mozilla\/5\.0 \(/.test(ua)) return "suspect";
+  const chrome = /Chrome\/(\d+)/.exec(ua);
+  if (chrome && Number(chrome[1]) <= 135) return "suspect"; // Chrome updates itself; people rarely run old ones
+  const ios = /iPhone OS (\d+)_/.exec(ua);
+  if (ios && Number(ios[1]) <= 14) return "suspect";
+  return "people";
+}
+function shortUA(ua: string): string {
+  const os = /Windows/.test(ua)
+    ? "Windows"
+    : /iPhone|iPad/.test(ua)
+    ? "iOS"
+    : /Android/.test(ua)
+    ? "Android"
+    : /Mac OS X/.test(ua)
+    ? "Mac"
+    : /Linux|X11/.test(ua)
+    ? "Linux"
+    : "";
+  const named =
+    /(Googlebot|bingbot|Amazonbot|Applebot|DuckDuckBot|YandexBot|Baiduspider|GPTBot|ClaudeBot|facebookexternalhit)/i
+      .exec(ua);
+  if (named) return named[1];
+  const br = /Edg\/(\d+)/.exec(ua)
+    ? "Edge " + /Edg\/(\d+)/.exec(ua)![1]
+    : /Firefox\/(\d+)/.exec(ua)
+    ? "Firefox " + /Firefox\/(\d+)/.exec(ua)![1]
+    : /Chrome\/(\d+)/.exec(ua)
+    ? "Chrome " + /Chrome\/(\d+)/.exec(ua)![1]
+    : /Version\/(\d+).*Safari/.exec(ua)
+    ? "Safari " + /Version\/(\d+)/.exec(ua)![1]
+    : "";
+  if (/Nexus 5X Build\/MMB29P/.test(ua)) return "Googlebot-style (Android 6)";
+  return [br || ua.slice(0, 24), os].filter(Boolean).join(" · ");
+}
+
 async function traffic(env: Env) {
   if (!env.CF_API_TOKEN) return { connected: false, why: "no analytics token yet" };
-  const from = new Date(Date.now() - 13 * 864e5).toISOString().slice(0, 10);
-  const query =
-    `query($z:String!,$from:Date!){viewer{zones(filter:{zoneTag:$z}){httpRequests1dGroups(limit:20,orderBy:[date_ASC],filter:{date_geq:$from}){dimensions{date} sum{requests pageViews} uniq{uniques}}}}}`;
-  const r = await fetch("https://api.cloudflare.com/client/v4/graphql", {
-    method: "POST",
-    headers: { authorization: `Bearer ${env.CF_API_TOKEN}`, "content-type": "application/json" },
-    body: JSON.stringify({ query, variables: { z: env.ZONE_ID, from } }),
-  });
-  const j = await r.json() as {
-    data?: {
-      viewer: {
-        zones: {
-          httpRequests1dGroups: {
-            dimensions: { date: string };
-            sum: { requests: number; pageViews: number };
-            uniq: { uniques: number };
-          }[];
-        }[];
-      };
-    };
-    errors?: unknown[];
+  const now = new Date(), from = new Date(Date.now() - 13 * 864e5);
+  const gql = async (query: string, variables: Record<string, unknown>) => {
+    const r = await fetch("https://api.cloudflare.com/client/v4/graphql", {
+      method: "POST",
+      headers: { authorization: `Bearer ${env.CF_API_TOKEN}`, "content-type": "application/json" },
+      body: JSON.stringify({ query, variables: { z: env.ZONE_ID, ...variables } }),
+    });
+    return await r.json() as { data?: { viewer: { zones: Record<string, unknown[]>[] } }; errors?: unknown[] };
   };
-  if (j.errors?.length || !j.data) return { connected: false, why: "the token can't read zone analytics" };
-  const g = j.data.viewer.zones[0]?.httpRequests1dGroups ?? [];
+  const F = `filter:{datetime_geq:$a,datetime_leq:$b,edgeResponseContentTypeName:"html",requestSource:"eyeball"}`;
+  const vars = { a: from.toISOString().slice(0, 10) + "T00:00:00Z", b: now.toISOString() };
+  const hdr = "query($z:String!,$a:Time!,$b:Time!){viewer{zones(filter:{zoneTag:$z}){";
+  const [tot, uas, paths, daily] = await Promise.all([
+    gql(`${hdr}g:httpRequestsAdaptiveGroups(limit:1,${F}){count sum{visits}}}}}`, vars),
+    gql(
+      `${hdr}g:httpRequestsAdaptiveGroups(limit:300,orderBy:[count_DESC],${F}){count sum{visits} dimensions{userAgent}}}}}`,
+      vars,
+    ),
+    gql(
+      `${hdr}g:httpRequestsAdaptiveGroups(limit:8,orderBy:[count_DESC],${F}){count dimensions{clientRequestPath}}}}}`,
+      vars,
+    ),
+    gql(
+      `query($z:String!,$from:Date!){viewer{zones(filter:{zoneTag:$z}){g:httpRequests1dGroups(limit:20,orderBy:[date_ASC],filter:{date_geq:$from}){dimensions{date} sum{pageViews}}}}}`,
+      { from: from.toISOString().slice(0, 10) },
+    ),
+  ]);
+  if ([tot, uas, paths, daily].some((x) => x.errors?.length || !x.data)) {
+    return { connected: false, why: "the token can't read zone analytics" };
+  }
+  const g = <T>(x: typeof tot) => (x.data!.viewer.zones[0]?.g ?? []) as T[];
+  const total = g<{ count: number; sum: { visits: number } }>(tot)[0] ?? { count: 0, sum: { visits: 0 } };
+  const rows = g<{ count: number; sum: { visits: number }; dimensions: { userAgent: string } }>(uas);
+  const buckets = {
+    people: { pages: 0, visits: 0 },
+    suspect: { pages: 0, visits: 0 },
+    bot: { pages: 0, visits: 0 },
+    other: { pages: 0, visits: 0 },
+  };
+  const merged = new Map<string, { ua: string; bucket: string; pages: number; visits: number }>();
+  let seenPages = 0, seenVisits = 0;
+  for (const r of rows) {
+    const b = classify(r.dimensions.userAgent);
+    buckets[b].pages += r.count, buckets[b].visits += r.sum.visits, seenPages += r.count, seenVisits += r.sum.visits;
+    const k = shortUA(r.dimensions.userAgent) + "|" + b;
+    const m = merged.get(k) ?? { ua: shortUA(r.dimensions.userAgent), bucket: b, pages: 0, visits: 0 };
+    m.pages += r.count, m.visits += r.sum.visits, merged.set(k, m);
+  }
+  buckets.other.pages = Math.max(0, total.count - seenPages),
+    buckets.other.visits = Math.max(0, total.sum.visits - seenVisits);
   return {
     connected: true,
-    days: g.map((x) => ({
+    total: { pages: total.count, visits: total.sum.visits },
+    buckets,
+    topAgents: [...merged.values()].sort((a, b) => b.pages - a.pages).slice(0, 10),
+    topPaths: g<{ count: number; dimensions: { clientRequestPath: string } }>(paths).map((x) => ({
+      path: x.dimensions.clientRequestPath,
+      pages: x.count,
+    })),
+    days: g<{ dimensions: { date: string }; sum: { pageViews: number } }>(daily).map((x) => ({
       day: x.dimensions.date,
-      requests: x.sum.requests,
       pageViews: x.sum.pageViews,
-      visitors: x.uniq.uniques,
     })),
   };
 }
