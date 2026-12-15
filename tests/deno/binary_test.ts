@@ -11,7 +11,7 @@ const builtHelper = await Deno.stat(HELPER).then(() => true, () => false);
 Deno.test({ name: "binary: --version, licenses, permissions", ignore: !built }, async () => {
   const h = await tempHome();
   const v = await bin(BIN, ["--version"], h);
-  assert(/^keystand 2\.0\.0-phase\d \(deno \d+\.\d+\.\d+, engine \d+\)\n$/.test(v.stdout), v.stdout);
+  assert(/^keystand \d+\.\d+\.\d+ \(deno \d+\.\d+\.\d+, engine \d+\)\n$/.test(v.stdout), v.stdout);
   const l = await bin(BIN, ["licenses"], h);
   assert(l.stdout.includes("MIT License") && l.stdout.includes("V8") && l.stdout.includes("BSD"));
   const p = await bin(BIN, ["permissions"], h);
