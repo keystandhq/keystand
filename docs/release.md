@@ -291,3 +291,15 @@ the Homebrew tap). Run it after each step of a release. It publishes nothing and
 ## Publishing the recipe feed
 
 `deno task deploy:feed [--dry-run]` builds the signed feed from the tip of the `main` branch of keystandhq/keystand-recipes (never a side branch), with this repo's origin/main as the tooling, in a temp folder. It refuses any recipe that fails lint, self-verifies the signature and every hash, lists what was added, removed and changed against the live feed, pushes `v1/` to the `gh-pages` branch, then checks recipes.keystand.dev serves the same bytes. The signing key is read from `~/.keystand/feed-signing.private.json`. Run it from this machine, by a person or an agent, after the maintainer says yes.
+
+## Publishing to npm
+
+`deno task publish:npm [--dry-run] [--no-wait]` publishes the release's five npm packages from this machine, with no
+token. It works in a temporary clean worktree of origin/main: it downloads the signed GitHub release `v<version>`,
+verifies the signature and every checksum, stages the packages (`deno task release npm`), skips any already on npm,
+and publishes the rest (platform packages first, `keystand` last). The account has two-factor on writes, so npm answers
+each publish with a login link; npm only follows that in a terminal, so the command runs `npm publish` in a
+pseudo-terminal (`script`) and presses ENTER for it. npm opens the link in your default browser (it prints it too) and
+waits while you tap your passkey, then continues. Expect one tap per package. New packages can take up to about 20
+minutes to show on the registry; the command waits for each (`--no-wait` to leave). It needs one `npm login` on the
+machine (a session, never a token). Do not use bypass-2FA tokens for this: npm is retiring them (January 2027).

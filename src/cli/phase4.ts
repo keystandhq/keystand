@@ -1100,16 +1100,21 @@ function rotator(c: Ctx, fl: Flow, f: Flags, recipes: Obj): Rotator {
   return new Rotator(fl, {
     recipes,
     mint: async (old, label, mo) => {
-      // The old key's label was accepted when the key was made (an automatic one like keystand-proj-2026-12-15 would
-      // fail the stricter labels.check, which looks for key-like text), so only its shape is checked here.
-      let lbl = label && labels.shapeOk(label) ? label : null;
-      // The new key gets its own name on the site: some sites (npm) refuse a second key with the same name, and a
-      // recipe that finds a row by name needs exactly one row to show it. The rotation puts the ledger label back
-      // (adoptNew keeps the site's name as siteLabel).
-      if (lbl) {
-        const named = `${lbl}-r${Math.floor(Date.now() / 1000).toString(36)}`;
-        if (labels.shapeOk(named)) lbl = named;
+      // The new key gets its own, short name on the site: some sites (npm) refuse a second key with the same name, and
+      // a recipe that finds a row by name needs exactly one row to show it. It must pass labels.check, which refuses
+      // 24+ characters mixing letters and digits (as the old key's automatic label does), so it is built short:
+      // keystand-<site>-r<time>. The rotation puts the old key's label back on the ledger row (adoptNew keeps this
+      // name as siteLabel, which the revoke finds the row by).
+      const t = Math.floor(Date.now() / 1000).toString(36);
+      let lbl: string | null = null;
+      for (const base of [`keystand-${old.site}-r${t}`, `ks-${String(old.site).slice(0, 10)}-r${t}`]) {
+        try {
+          labels.check(base);
+          lbl = base;
+          break;
+        } catch { /* too long or key-like: try the shorter */ }
       }
+      void label;
       const [p, s] = perms.known(old) ? perms.of(old) : [[], {}];
       if (old.apiMinted === "cloudflare") {
         const cf = await loadCloudflare();
