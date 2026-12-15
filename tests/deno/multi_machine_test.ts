@@ -271,6 +271,7 @@ both("multi: --account must match; revoked facts are never adopted", async (w0) 
   await w.ledger.edit((es) => {
     es.splice(0, es.length);
   });
+  await Deno.remove(w.env); // another machine: its own .env (this one holds KEY2, which the emptied ledger forgot)
   await putOp(KEY, await deskFacts(KEY, { status: "revoked" }));
   assertEquals((await get(w, { to: "env", mint: mint(w, KEY2) })).action, "minted");
 }, { git: true });
@@ -418,7 +419,8 @@ both("multi: facts export holds facts and history only; import rows are elsewher
   assertEquals((await multi.importFacts(fl, d)).imported, []); // merged, not duplicated
   assertEquals((await rows(w)).length, 1);
   assert(KF.needsRowConfirm(x));
-  // an `elsewhere` row is never reused: get mints
+  // an `elsewhere` row is never reused: get mints (into this machine's own .env)
+  await Deno.remove(w.env).catch(() => {});
   const g = await get(w, { to: "env", mint: mint(w, KEY2) });
   assertEquals(g.action, "minted");
   // other files are refused; the pre-rename schema is still read

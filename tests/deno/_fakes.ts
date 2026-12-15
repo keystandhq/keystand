@@ -318,6 +318,7 @@ export const infisicalHandler: RestHandler = (srv, method, raw, body, headers) =
     return [200, { secret: {} }];
   }
   const s = srv.store.get(name);
+  if (q.viewSecretValue === "false") return [200, { secret: { secretKey: name, secretMetadata: s.secretMetadata } }];
   return [200, { secret: { secretKey: name, secretValue: s.secretValue, secretMetadata: s.secretMetadata } }];
 };
 

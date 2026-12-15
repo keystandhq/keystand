@@ -14,6 +14,7 @@ import { type Flow, human, Project, projectRoot } from "./flow.ts";
 import { InvalidIdent, NotSupported, now, StoreError } from "./stores/base.ts";
 import { STORES } from "./stores/registry.ts";
 import { tryFingerprint } from "./fingerprint.ts";
+import { readWith } from "./readwith.ts";
 import * as sv from "./storeview.ts";
 
 export const SCHEMA = "keystand.rotate/1";
@@ -648,7 +649,7 @@ export class Rotator {
         notes,
       });
     }
-    const done: any[] = [], failed: any[] = [], after: any[] = [];
+    const done: any[] = [], failed: any[] = [], after: any[] = [], reads: any[] = [];
     const targets: any[] = [...(rot.targets ?? [])];
     for (let i = 0; i < targets.length; i++) {
       const t = targets[i];
@@ -671,6 +672,11 @@ export class Rotator {
         Object.assign(t, { state: "done", at: now() });
         delete t.error;
         done.push({ store: t.store, name: t.name, to: delivered[0].to ?? null });
+        // how the app reads it there (the result's read_with, as on get)
+        const ptrs = (await this.get(nw.id))?.pointers ?? [];
+        for (const r of await readWith(delivered, ptrs, t.name, proj.root, proj.envFile, STORES)) {
+          if (!reads.some((y) => y.store === r.store && y.var === t.name)) reads.push({ ...r, var: t.name });
+        }
         let a: any = null, h: any = null;
         try {
           h = this.fl.openStore(t.store, t.opts ?? null);
@@ -706,6 +712,7 @@ export class Rotator {
         done,
         failed,
         after,
+        read_with: reads,
         notes: [
           ...notes,
           "some places still have the old key; `keystand rotate --resume` " +
@@ -731,6 +738,7 @@ export class Rotator {
         plan,
         done,
         after,
+        read_with: reads,
         notes: [...notes, `old key ${oid} was revoked on the site; ${nw.id} replaced it everywhere it was`],
         human: hum,
       });
@@ -753,7 +761,16 @@ export class Rotator {
         `keystand where ${oid}`,
       );
     }
-    return this.result(hum ? "needs_human" : "ok", { old, new: nw, plan, done, after, notes: n, human: hum });
+    return this.result(hum ? "needs_human" : "ok", {
+      old,
+      new: nw,
+      plan,
+      done,
+      after,
+      read_with: reads,
+      notes: n,
+      human: hum,
+    });
   }
 
   // ---------- resume ----------

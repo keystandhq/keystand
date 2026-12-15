@@ -26,9 +26,22 @@ import * as permsMod from "../core/perms.ts";
 import * as facts from "../core/facts.ts";
 import { InvalidIdent, valid, validate } from "../core/idents.ts";
 import { type Human, human, result } from "../core/result.ts";
-import { KeyCtx, now, type Pointer, Query, Secret, Store, StoreError } from "./stores/base.ts";
+import {
+  KeyCtx,
+  now,
+  type Owner,
+  type Pointer,
+  Query,
+  reasonOfKind,
+  Secret,
+  type StatusReason,
+  statusReason,
+  Store,
+  StoreError,
+} from "./stores/base.ts";
 import { STORES } from "./stores/registry.ts";
 import { tryFingerprint } from "./fingerprint.ts";
+import { readWith } from "./readwith.ts";
 
 export type Entry = Record<string, any>;
 export { human, result };
@@ -447,6 +460,20 @@ export class Flow {
     return e ? (await this.readAny(e))[0] : null;
   }
 
+  /** Every ledger copy in `store` (Owner): what a write to a name-addressed place may replace. */
+  async ownersIn(store: string): Promise<Owner[]> {
+    const out: Owner[] = [];
+    for (const e of await this.ledger.load()) {
+      if (!e || !valid("key_id", e.id ?? "") || typeof e.sha256 !== "string") continue;
+      for (const p of e.pointers ?? []) {
+        if (p?.store === store && typeof p.loc === "string") {
+          out.push({ key_id: e.id, sha256: e.sha256, loc: p.loc, scope: p.scope ?? {} });
+        }
+      }
+    }
+    return out;
+  }
+
   // ---------- delivery ----------
   async deliver(
     e: Entry,
@@ -490,7 +517,9 @@ export class Flow {
       let p: Pointer;
       try {
         const withFacts = planned && cls.carriesFacts() && cls.factsOnCreate ? planned : null;
-        p = await this.openStore(name, opts).store(this.ctx(e, proj, varName, withFacts), secret);
+        const kctx = this.ctx(e, proj, varName, withFacts);
+        kctx.owners = await this.ownersIn(name);
+        p = await this.openStore(name, opts).store(kctx, secret);
         if (withFacts) fresh.add(ptrKey(name, p.loc));
       } catch (x) {
         if (!(x instanceof StoreError) && !(x instanceof InvalidIdent)) throw x;
@@ -548,7 +577,7 @@ export class Flow {
     }
   }
 
-  outcome(
+  async outcome(
     action: string,
     site: string,
     e: Entry,
@@ -556,13 +585,24 @@ export class Flow {
     delivered: any[],
     pending: PendingOut[],
     notes: string[] = [],
+    proj: Project | null = null,
   ) {
+    let r: Record<string, any>;
     if (pending.length) {
       const first = pending[0];
       const h = first.fix ? human(`${first.store}: ${first.fix || first.message}`, "keystand sync") : null;
-      return result("partial", { action, site, entry: e, variable: varName, delivered, pending, human: h, notes });
-    }
-    return result("ok", { action, site, entry: e, variable: varName, delivered, notes });
+      r = result("partial", { action, site, entry: e, variable: varName, delivered, pending, human: h, notes });
+    } else r = result("ok", { action, site, entry: e, variable: varName, delivered, notes });
+    // how the app reads what was delivered (src/helper/readwith.ts); exit codes don't change
+    r.read_with = await readWith(
+      delivered,
+      e.pointers ?? [],
+      varName,
+      proj?.root ?? null,
+      proj?.envFile ?? null,
+      this.registry,
+    );
+    return r;
   }
 
   // ---------- get ----------
@@ -672,8 +712,8 @@ export class Flow {
     }
     if (proj.root && !this.here) this.here = proj;
     if (pl.strict) {
-      const h = await this.preflight(pl);
-      if (h) return result("needs_human", { site, variable: varName, human: h });
+      const b = await this.preflightBlock(pl, { then: `keystand get ${site}` });
+      if (b) return { ...result("needs_human", { site, variable: varName, human: b.human }), ...b.fields };
     }
     if (o.pickId != null) return await this.getById(site, o.pickId, pl, proj, varName, o.recipe, o.check ?? null, want);
     let why: string[] = [];
@@ -771,8 +811,8 @@ export class Flow {
         ),
       });
     }
-    const h = await this.preflight(pl);
-    if (h) return result("needs_human", { site, variable: varName, human: h, notes: why });
+    const b = await this.preflightBlock(pl, { then: `keystand get ${site}`, site, varName, proj });
+    if (b) return { ...result("needs_human", { site, variable: varName, human: b.human, notes: why }), ...b.fields };
     if (!o.mint) {
       return result("needs_human", {
         site,
@@ -906,49 +946,107 @@ export class Flow {
   }
 
   async preflight(pl: config.Plan): Promise<Human | null> {
+    return (await this.preflightBlock(pl, {}))?.human ?? null;
+  }
+
+  /** Before a mint (nothing made yet): every target store ready, the Keychain net when nothing chosen can read a key
+   * back, and, given `varName`, no name-addressed target (Doppler, Infisical, .env) already holding someone else's
+   * value at that name. Returns the human step plus the result fields an agent reads (docs/cli.md "needs_human"):
+   * `action` store_not_ready | name_taken, `store`, `reason` (a fixed code), `nothing_created`, `safe_to_rerun`;
+   * `then` is on the human step. */
+  async preflightBlock(
+    pl: config.Plan,
+    o: { then?: string; site?: string; varName?: string; proj?: Project | null },
+  ): Promise<{ human: Human; fields: Record<string, any> } | null> {
+    // nothing has been minted at any preflight: a rerun after the fix can't make a second key
+    const block = (store: string, reason: StatusReason | "name_taken", text: string, action = "store_not_ready") => ({
+      human: human(text, o.then),
+      fields: { action, store, reason, nothing_created: true, safe_to_rerun: true } as Record<string, any>,
+    });
     let bad = await this.notReady(pl.targets);
     if (bad.length) {
       const rec = bad.filter((b) => b[0] === pl.recovery);
       const lead = rec.length ? "Keychain unavailable, so Keystand won't mint. " : "";
-      return human(lead + bad.map(([n, d, f]) => `${n}: ${f || d}`).join("; "));
+      const first = rec[0] ?? bad[0];
+      return block(first[0], first[3], lead + bad.map(([n, d, f]) => `${n}: ${f || d}`).join("; "));
     }
-    if (Flow.planNames(pl).some((n) => this.readable(n))) return null;
-    // nothing chosen can read the key back: the Keychain must be there to hold it if a delivery fails
-    if (!this.net(pl)) {
-      return human(
-        "No Keychain on this machine and none of the chosen stores can read a key back, so Keystand " +
-          "won't mint (a key the site shows only once could be lost). Choose a store that can (a vault " +
-          "or .env), or install and unlock one: macOS Keychain, or on Linux `apt install libsecret-tools` " +
-          'in a desktop session; or set "recovery" in ~/.keystand/config.json.',
-      );
+    if (!Flow.planNames(pl).some((n) => this.readable(n))) {
+      // nothing chosen can read the key back: the Keychain must be there to hold it if a delivery fails
+      if (!this.net(pl)) {
+        return block(
+          pl.recovery ?? "keychain",
+          "no_safety_net",
+          "No Keychain on this machine and none of the chosen stores can read a key back, so Keystand " +
+            "won't mint (a key the site shows only once could be lost). Choose a store that can (a vault " +
+            "or .env), or install and unlock one: macOS Keychain, or on Linux `apt install libsecret-tools` " +
+            'in a desktop session; or set "recovery" in ~/.keystand/config.json.',
+        );
+      }
+      bad = await this.notReady([[pl.recovery!, this.cfg.storeOpts(pl.recovery!)]]);
+      if (bad.length) {
+        return block(
+          bad[0][0],
+          bad[0][3],
+          "Keychain unavailable (none of the chosen stores can read a key back, so it is the safety " +
+            "net), so Keystand won't mint. " + bad.map(([n, d, f]) => `${n}: ${f || d}`).join("; "),
+        );
+      }
     }
-    bad = await this.notReady([[pl.recovery!, this.cfg.storeOpts(pl.recovery!)]]);
-    if (bad.length) {
-      return human(
-        "Keychain unavailable (none of the chosen stores can read a key back, so it is the safety " +
-          "net), so Keystand won't mint. " + bad.map(([n, d, f]) => `${n}: ${f || d}`).join("; "),
-      );
+    if (o.varName) {
+      const taken = await this.namesTaken(pl.targets, o.varName, o.proj ?? null);
+      if (taken) {
+        const [store, where] = taken;
+        const b = block(
+          store,
+          "name_taken",
+          `${where} already holds a value that isn't a Keystand key, so Keystand left it alone and made no key. ` +
+            `Choose one: a different name (--var OTHER_NAME), delete it in ${this.registry[store]?.title ?? store} ` +
+            `yourself if it's unused, or, if it is a key you want Keystand to track, record it with ` +
+            `keystand import ${o.site ?? "<site>"} --var ${o.varName}.`,
+          "name_taken",
+        );
+        b.fields.where = where;
+        return b;
+      }
     }
     return null;
   }
 
-  /** [[name, detail, fix]] for every target store whose status isn't ready. */
-  async notReady(targets: Target[]): Promise<Array<[string, string, string | null]>> {
+  /** [store, where] of the first name-addressed target where `varName` holds someone else's value, else null. A store
+   * that can't be asked doesn't block here: its own store() refuses a foreign value again just before writing. */
+  async namesTaken(targets: Target[], varName: string, proj: Project | null): Promise<[string, string] | null> {
+    for (const [name, opts] of targets) {
+      let where: string | null;
+      try {
+        where = await this.openStore(name, opts).nameTaken(varName, await this.ownersIn(name), proj?.envFile ?? null);
+      } catch (x) {
+        if (x instanceof StoreError || x instanceof InvalidIdent) continue;
+        throw x;
+      }
+      if (where) return [name, where];
+    }
+    return null;
+  }
+
+  /** [[name, detail, fix, reason]] for every target store whose status isn't ready (reason: a STATUS_REASONS code). */
+  async notReady(targets: Target[]): Promise<Array<[string, string, string | null, StatusReason]>> {
     // every store's status probe is its own subprocess or request: ask them all at once, report in target order
+    type Row = [string, string, string | null, StatusReason];
     const rows = await Promise.all(
-      targets.map(async ([name, opts]): Promise<[string, string, string | null] | null> => {
+      targets.map(async ([name, opts]): Promise<Row | null> => {
         let st;
         try {
           st = await this.openStore(name, opts).status();
         } catch (x) {
-          if (x instanceof StoreError || x instanceof InvalidIdent) return [name, msg(x), errFix(x)];
+          if (x instanceof StoreError || x instanceof InvalidIdent) {
+            return [name, msg(x), errFix(x), reasonOfKind(errKind(x))];
+          }
           throw x;
         }
-        return st.ready ? null : [name, st.detail, st.fix];
+        return st.ready ? null : [name, st.detail, st.fix, statusReason(st)];
       }),
     );
-    const bad = rows.filter((r): r is [string, string, string | null] => r !== null);
-    return bad;
+    return rows.filter((r): r is Row => r !== null);
   }
 
   async reuse(
@@ -1006,19 +1104,28 @@ export class Flow {
           x.var = varName;
         });
       }
-      return this.outcome("reused", site, e2, varName, delivered, pending, notes);
+      return await this.outcome("reused", site, e2, varName, delivered, pending, notes, proj);
     }
     if (blocked.length) {
       const [p, x] = blocked[0];
-      return result("needs_human", {
-        site,
-        variable: varName,
-        human: human(
-          `A ${site} key exists but ${p.store} couldn't be read (${x.kind}): ` +
-            `${x.fix || "unlock it"}. Keystand won't mint a duplicate.`,
-          `keystand get ${site} (or --new to mint another key anyway)`,
-        ),
-      });
+      return {
+        ...result("needs_human", {
+          site,
+          variable: varName,
+          human: human(
+            `A ${site} key exists but ${p.store} couldn't be read (${x.kind}): ` +
+              `${x.fix || "unlock it"}. Keystand won't mint a duplicate.`,
+            `keystand get ${site} (or --new to mint another key anyway)`,
+          ),
+        }),
+        // a key already exists (made earlier, not now): rerunning `then` reuses it once the store opens
+        action: "store_not_ready",
+        store: p.store,
+        reason: reasonOfKind(x.kind),
+        nothing_created: true,
+        key_exists: true,
+        safe_to_rerun: true,
+      };
     }
     return null;
   }
@@ -1194,7 +1301,7 @@ export class Flow {
           entries.push(e);
         });
         const [e2, delivered, pending, notes] = await this.deliver(e, secret, pl.targets, proj, varName, [], "always");
-        return this.outcome("adopted", site, e2, varName, delivered, pending, notes);
+        return await this.outcome("adopted", site, e2, varName, delivered, pending, notes, proj);
       }
     }
     return null;
@@ -1304,7 +1411,9 @@ export class Flow {
           ),
       });
     }
-    return this.outcome("minted", site, e2, varName, delivered, pending, notes);
+    const res = await this.outcome("minted", site, e2, varName, delivered, pending, notes, proj);
+    if ((o.source ?? "extension") === "import") delete res.read_with; // get / up / rotate only
+    return res;
   }
 
   /** A key shown only once must never be lost: when a chosen delivery failed and no chosen store that can read the key

@@ -141,6 +141,11 @@ const norm = (s: string) =>
     // `get --dry-run` counts a new key's lifetime from today; the goldens were frozen on another day
     .replace(/"validUntilIfMintedToday": "\d{4}-\d{2}-\d{2}"/g, '"validUntilIfMintedToday": "<date>"')
     .replace(/^keystand: first time on this machine\?.*\n/m, "") // keystand init's setup hint (D36)
+    // op's sign-in hint no longer sends desktop users to config (D41)
+    .replaceAll(
+      "unlock 1Password (Touch ID or the desktop app), then rerun",
+      "unlock 1Password (or set OP_SERVICE_ACCOUNT_TOKEN and list it in stores.op.forward_env)",
+    )
     .replaceAll("Start the keystand helper", "Start the Keyrack helper")
     .replaceAll("open with the extension paired)", "open with the extension)")
     .replaceAll("keystand serve", "keyrack serve")

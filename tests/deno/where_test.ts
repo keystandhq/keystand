@@ -420,7 +420,7 @@ fakePathTest("storeview.whereRepo: env fingerprint, fly delivery, unknown copy",
   await Deno.mkdir(root);
   await Deno.writeTextFile(`${root}/app.js`, "process.env.EXAMPLE_API_KEY; process.env.UNKNOWN_SERVICE_KEY\n");
   await Deno.writeTextFile(`${root}/fly.toml`, 'app = "app1"\n');
-  await Deno.writeTextFile(`${root}/.env`, `EXAMPLE_API_KEY=${KEY}\nUNKNOWN_SERVICE_KEY=zzzzzzzzzzzzzzzzzzzz1\n`);
+  await Deno.writeTextFile(`${root}/.env`, `UNKNOWN_SERVICE_KEY=zzzzzzzzzzzzzzzzzzzz1\n`); // get writes EXAMPLE_API_KEY
   const { run } = await makeFakes(home);
   const fl = new Flow(kr, {
     cfg: await Config.load(kr),

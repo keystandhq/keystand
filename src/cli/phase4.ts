@@ -82,6 +82,14 @@ export function emit(c: Ctx, res: Obj, asJson: boolean): number {
   for (const d of res.delivered ?? []) {
     c.out(`keystand:   ✓ ${d.to || d.store}` + (d.result ? ` (${d.result})` : ""));
   }
+  const rw: Obj[] = res.read_with ?? []; // how the app reads it (src/helper/readwith.ts)
+  for (const r of rw) {
+    if (r.kind === "runner") c.out(`keystand:   app reads it with: ${r.command}`);
+    else if (r.kind === "deploy") c.out(`keystand:   ${r.store}: ${r.note}`);
+  }
+  if (rw.length && !rw.some((r) => r.app_reads)) { // nothing reaches the app: say so, once per store
+    for (const r of rw) c.err(`keystand:   ! ${r.store}: ${r.note}`);
+  }
   for (const n of res.notes ?? []) c.out(`keystand: ${n}`);
   for (const x of res.pending ?? []) {
     c.err(`keystand:   ✗ ${x.store}: ${x.message || x.error}` + (x.fix ? `  -> ${x.fix}` : ""));

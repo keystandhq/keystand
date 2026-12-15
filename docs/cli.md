@@ -10,6 +10,11 @@ keystand get <site> [--new] [--env .env] [--var NAME] [--to env,op:vault=Work] [
                                      # reuse (ledger pointers) -> adopt (Keystand items in read-capable stores) -> mint
                                      # --perm/--scope: only keys recorded with them (src/core/perms.ts); a recipe
                                      # with permsAllowed (godaddy) ticks exactly those boxes on a new key (engine 8)
+                                     # result: read_with[] (how the app reads each store: env_file | runner command |
+                                     # deploy | none = "Keystand cannot make your app read this"); exit 2 before any
+                                     # mint with action store_not_ready (store, reason, nothing_created, safe_to_rerun)
+                                     # or name_taken (a Doppler/Infisical/.env name holds a value Keystand didn't
+                                     # make: left alone; choose another --var, delete it there, or keystand import)
 keystand get <site> --label NAME | --id ID   # pick a key by name (none -> mint with that name) / by id (never mints)
 keystand plan <site|VAR>... [--file list.txt] [--profile EMAIL] [--json]
                                      # before a batch of gets: READY (reuse / sign in with ... and make one),
@@ -60,6 +65,8 @@ keystand copy <id|label|VAR|--all> --from S --to T [--migrate] [--include-untrac
                                      # is verified and only a copy provably Keystand's; untracked .env keys need a TTY
                                      # yes or --include-untracked --yes and are recorded as imported
 keystand up [--dry-run] [--json] [--new]   # get every site in .keystand.json: reuse pass, one readiness gate, then mints
+                                     # (results carry read_with[]: how the app reads each store; a store that isn't
+                                     # ready -> action store_not_ready with store, reason, nothing_created)
 keystand stores [--json]                # every store: installed / ready / mode, one next action per line
 keystand doctor [--json]               # helper, extension, config, Keychain, stores, pending work
                                      # (+ one warning when a newer CLI is released, with the update command)

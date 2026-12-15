@@ -160,10 +160,59 @@ export class StoreStatus {
     public ready: boolean,
     public detail = "",
     public fix: string | null = null,
+    /** one of STATUS_REASONS when not ready; derived from installed/detail when left out (statusReason) */
+    public reason: StatusReason | null = null,
   ) {}
   asDict() {
     return { installed: this.installed, ready: this.ready, detail: this.detail, fix: this.fix };
   }
+}
+
+/** Why a store isn't ready, as a fixed code (a needs_human result's `reason`; never free text from a store). */
+export const STATUS_REASONS = [
+  "not_installed",
+  "signed_out",
+  "locked",
+  "not_configured",
+  "denied",
+  "timeout",
+  "unreachable",
+  "no_safety_net",
+  "not_ready",
+] as const;
+export type StatusReason = typeof STATUS_REASONS[number];
+
+/** The fixed code for a StoreError kind met while asking a store whether it is ready. */
+export function reasonOfKind(kind: string): StatusReason {
+  const m: Record<string, StatusReason> = {
+    unavailable: "not_installed",
+    not_ready: "signed_out",
+    locked: "locked",
+    denied: "denied",
+    invalid: "not_configured",
+    not_found: "not_configured",
+    timeout: "timeout",
+    unreachable: "unreachable",
+  };
+  return m[kind] ?? "not_ready";
+}
+
+/** The fixed code for a status that isn't ready: its own `reason`, else read from installed and the detail line. */
+export function statusReason(st: StoreStatus): StatusReason {
+  if (st.reason && (STATUS_REASONS as readonly string[]).includes(st.reason)) return st.reason;
+  if (!st.installed) return "not_installed";
+  const d = st.detail.toLowerCase();
+  if (d.includes("locked")) return "locked";
+  if (/not (signed|logged) in|no token|signed out|session expired|no accounts|log ?in|sign ?in/.test(d)) {
+    return "signed_out";
+  }
+  if (/denied|forbidden|permission|unauthori[sz]ed|403/.test(d)) return "denied";
+  if (/didn't answer|timed out|timeout/.test(d)) return "timeout";
+  if (/no (project|config|vault|folder|such|region|app|site)|not set|set stores\.|isn't set|missing/.test(d)) {
+    return "not_configured";
+  }
+  if (/unreachable|couldn't reach|connection|network/.test(d)) return "unreachable";
+  return "not_ready";
 }
 
 export interface CapsInit {
@@ -214,6 +263,17 @@ export interface KeyCtxInit {
   env_file?: string | null;
   meta?: string | null;
   facts?: Record<string, any> | null;
+  owners?: Owner[] | null;
+}
+
+/** A ledger key's copy at a name-addressed place (Doppler, Infisical, .env): the pointer's loc and scope, and the
+ * key's id and sha256. A write may replace the value there only when it is one of these (Flow fills them from the
+ * ledger); anything else at that name is someone else's and is left alone. */
+export interface Owner {
+  key_id: string;
+  sha256: string;
+  loc: string;
+  scope: Record<string, any>;
 }
 
 /** Everything a store may use to name an item. Never holds the secret. project_root/env_file are live only. */
@@ -230,6 +290,8 @@ export class KeyCtx {
   meta: string | null;
   /** key facts (src/core/facts.ts) for stores that write them in the same create (factsOnCreate); never secret */
   facts: Record<string, any> | null;
+  /** the ledger's copies that may be replaced at a name-addressed place (see Owner) */
+  owners: Owner[];
   constructor(o: KeyCtxInit) {
     this.key_id = validate("key_id", o.key_id)!;
     this.site = validate("site", o.site)!;
@@ -242,6 +304,7 @@ export class KeyCtx {
     this.env_file = o.env_file ?? null;
     this.meta = o.meta != null && permsMod.decode(o.meta) !== null ? o.meta : null;
     this.facts = o.facts && typeof o.facts === "object" && !Array.isArray(o.facts) ? { ...o.facts } : null;
+    this.owners = Array.isArray(o.owners) ? [...o.owners] : [];
   }
 }
 
@@ -522,6 +585,21 @@ export class Store {
   }
   static async matches(secret: Secret | null, sha256: string): Promise<boolean> {
     return secret !== null && (await secret.sha256()) === sha256;
+  }
+
+  /** Name-addressed stores (the secret is named after the env var, as in Doppler, Infisical and .env): before a mint,
+   * null when `varName` is free here or holds one of the ledger's own copies (`owners`, already narrowed to this
+   * store), else where it is taken, for the human ("Doppler web/dev OPENAI_API_KEY"). Names first; a value is read
+   * (into a Secret, never shown) only to compare it with an owner's sha256, the same test delete uses. Stores that
+   * name items themselves never collide and keep this default. */
+  nameTaken(_varName: string, _owners: Owner[], _envFile: string | null = null): Promise<string | null> {
+    return Promise.resolve(null);
+  }
+
+  /** The value now at a name may be replaced: it is the key being written, or one of the ledger's copies there. */
+  static async replaceable(cur: Secret, ctx: KeyCtx, owners: Owner[] = ctx.owners): Promise<boolean> {
+    const h = await cur.sha256();
+    return h === ctx.sha256 || owners.some((o) => o.sha256 === h);
   }
 
   listHeld(): Promise<HeldRow[]> {
