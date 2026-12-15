@@ -55,6 +55,7 @@ for (const name of H.RECORDINGS) {
 const RECIPES = path.join(__dirname, "..", "recipes");
 // Recipes learned live whose flows the generated mock can't model yet (tracked; the test still runs and reports).
 const MOCK_GAPS = {
+  daytona: "the key appears only after the post-mint 'Show API key' click; the mock hands it out at the mint step alone",
   netlify: "first step's selector is a selector list inside a dialog; the mock builds one element per selector",
   railway: "first step's selector is a selector list (placeholder or form input); the mock builds one element per selector",
   runway: "the name field is found by a structural selector inside a dialog (section > form > div > input); the mock builds one element per selector",
