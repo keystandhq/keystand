@@ -66,7 +66,7 @@ Older names are still read: `~/.keyrack`, `.keyrack.json`, `KEYRACK_*`, `keyrack
 
 ## Results (`--json`, schema `keystand.result/1`)
 `{status, action, site, key_id, label, hint, var, delivered[], pending[], human, error, exit, perms, scope}`, plus
-`candidates[]` when the request was ambiguous. Never contains the key.
+`candidates[]` when the request was ambiguous, and `read_with[]` when a key was delivered. Never contains the key.
 
 | exit | status | what to do |
 |---|---|---|
@@ -74,6 +74,18 @@ Older names are still read: `~/.keyrack`, `.keyrack.json`, `KEYRACK_*`, `keyrack
 | 2 | needs_human | Tell the user `human.action` (log in to the site in Chrome, unlock a password manager, or **finish by hand in the Keystand popup**: they paste the key there, not to you; or `keystand add <site>` in their own terminal). Then run `human.then`. |
 | 3 | partial | The key works but some stores are pending; tell the user, `keystand sync` retries. |
 | 1 | error | Report `error`; if a `report` link is present, offer it to the user. |
+
+- **`read_with[]`: how the app reads what was delivered**, one row per store: `kind` `env_file` (the app's `.env`),
+  `runner` (start the app with `command`, e.g. `doppler run --project P --config C -- npm run dev`), `deploy` (the
+  deployed app, after a redeploy) or `none` (`app_reads: false`: "Keystand cannot make your app read this").
+  **If no row has `app_reads: true`, stop and tell the user** the key is stored but their app won't see it (relay
+  the row's `note`); don't write code to fetch it from the vault and don't run vault read commands.
+- `action: "store_not_ready"` (exit 2): `store` isn't ready (`reason`: a fixed code such as `signed_out`, `locked`,
+  `not_configured`, `not_installed`). `nothing_created: true` means no key was made; relay `human.action`, wait for
+  the user, then run `human.then` once (`safe_to_rerun`). Don't retry in a loop.
+- `action: "name_taken"` (exit 2): `where` (e.g. `Doppler web/dev OPENAI_API_KEY` or `.env OPENAI_API_KEY`) already
+  holds a value Keystand didn't make. It was left alone and no key was made. Ask the user which they want: a
+  different `--var`, deleting it there themselves, or `keystand import <site>` to track it. Never remove it yourself.
 
 ## Choosing a key (several keys for one site)
 1. `keystand list --json` (or `keystand list --label 'ci-*' --json`): each key's `id`, `label`, `site`, `account`, `profile` (the Chrome profile that made it, when known), `perms`, `scope`. With several profiles, pick by `profile`: `keystand get <site> --profile EMAIL` only reuses that profile's key.

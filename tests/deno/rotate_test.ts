@@ -723,7 +723,16 @@ both("rotate: dry run, G9 refusal, rotation and finish match the Python build (g
   got.push(await rt(w).finish());
   assertEquals([got[3].status, got[4].keys[0].result], ["ok", "revoked"]);
   // the project id differs (another install salt, another folder); everything else is the same
-  const norm = (x: unknown) => JSON.parse(JSON.stringify(x).replace(/project p-[0-9a-f]{8}/g, "project p-X"));
+  // read_with (how the app reads each written place) is newer than the goldens: checked here, then left out
+  assertEquals(got[3].read_with.map((r: any) => [r.store, r.kind, r.app_reads, r.var]), [
+    ["env", "env_file", true, "EXAMPLE_API_KEY"],
+    ["gh-secret", "deploy", true, "EXAMPLE_API_KEY"],
+    ["fly", "deploy", true, "EXAMPLE_API_KEY"],
+  ]);
+  const norm = (x: any) => {
+    const { read_with: _, ...rest } = x ?? {};
+    return JSON.parse(JSON.stringify(rest).replace(/project p-[0-9a-f]{8}/g, "project p-X"));
+  };
   for (let i = 0; i < got.length; i++) assertEquals(norm(got[i]), norm(want[i]), `run ${i}`);
   assertEquals([got[1].action, got[1].reason, got[2].action], ["refused", "locked_store", "dry-run"]);
   assertEquals(w.calls.mint, 1); // only the last, real rotation minted

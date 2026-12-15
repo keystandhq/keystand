@@ -737,11 +737,19 @@ export async function cmdUp(c: Ctx, f: Flags): Promise<number> {
       if (bad.length) {
         const msg = bad.map(([n, d, x]) => `${n}: ${x || d}`).join("; ");
         for (const [site, v] of need) {
-          results[site] = result("needs_human", {
-            site,
-            variable: v,
-            human: human(`not ready, so nothing was minted: ${msg}`, "keystand up"),
-          });
+          results[site] = {
+            ...result("needs_human", {
+              site,
+              variable: v,
+              human: human(`not ready, so nothing was minted: ${msg}`, "keystand up"),
+            }),
+            // before any mint: nothing was made, so rerunning `keystand up` after the fix is safe
+            action: "store_not_ready",
+            store: bad[0][0],
+            reason: bad[0][3],
+            nothing_created: true,
+            safe_to_rerun: true,
+          };
         }
         need = [];
       }

@@ -125,8 +125,8 @@ fakeTest("infisical: only a name that is taken becomes an update; any other 400 
     const s = make("infisical", { project_id: "proj-1", environment: "dev", domain: rest.url }, { env, home: f.home });
     const ctx = await ctxFor();
     await s.store(ctx, new Secret(VALUE));
-    await s.store(ctx, new Secret(VALUE)); // taken: PATCH
-    assertEquals(rest.requests.map((r) => r.method), ["POST", "POST", "PATCH"]);
+    await s.store(ctx, new Secret(VALUE)); // taken by this same key (marker and id): PATCH
+    assertEquals(rest.requests.map((r) => r.method), ["POST", "POST", "GET", "PATCH"]);
     rest.mode = "badname";
     rest.requests.length = 0;
     const e = await caught(async () => await s.store(ctx, new Secret(VALUE)));
@@ -359,8 +359,8 @@ fakeTest(
     const r = canned((a) =>
       a[0] === "me"
         ? [0, "{}", ""]
-        : a.includes("KEYSTAND_PROBE")
-        ? [1, "", "Doppler Error: Could not find requested secret: KEYSTAND_PROBE\n"]
+        : a.includes("get")
+        ? [1, "", "Doppler Error: Could not find requested secret: " + a[a.indexOf("get") + 1] + "\n"]
         : [0, "", ""]
     );
     const env = { DOPPLER_TOKEN: "dp.st.dev.FAKEFAKEFAKE" };

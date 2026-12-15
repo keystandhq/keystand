@@ -439,9 +439,12 @@ export function recommend(det: Obj, tools: Obj): Obj {
         `reading env vars through \`${RUNNERS[inuse].trim()} <cmd>\``,
       ];
     } else {
+      // honest: Keystand names its items itself (keystand/<site>/<id>), so the code reads none of them on its own
       reasons = [
-        `the code already reads ${TITLES[inuse]} at runtime`,
-        `Keystand writes new keys there with the ${inuse} store`,
+        `this project already uses ${TITLES[inuse]}`,
+        `Keystand can keep new keys there (the ${inuse} store), but under its own item names, which your code ` +
+        "doesn't read: Keystand cannot make your app read them. Point the code at those items yourself, or " +
+        "also deliver to .env",
       ];
     }
   } else {
@@ -705,7 +708,12 @@ export async function wiring(
   if (mode !== "runner" || !(store in RUNNERS)) {
     out.mode = "none";
     out.run = startcmd;
-    if (store !== "env") out.notes.push(`${TITLES[store] ?? store} has no runner: the code reads it itself`);
+    if (store !== "env") {
+      out.notes.push(
+        `${TITLES[store] ?? store} has no runner, and Keystand cannot make your app read it: the app gets these ` +
+          "keys only if its code reads those items itself",
+      );
+    }
     return out;
   }
   const prefix = RUNNERS[store];
@@ -775,7 +783,9 @@ export async function applyWiring(root: string, files: Record<string, string>): 
 }
 
 // ---------- coverage ----------
-/** Is every name the code reads provided by the chosen path? Names only (ledger pointers, .env names, .env.tpl). */
+/** Is every name the code reads provided by the chosen path? Names only (ledger pointers, .env names, .env.tpl).
+ * A ledger pointer counts only in a store whose runner hands it to the app as an env var (Doppler, Infisical);
+ * 1Password only through a .env.tpl line; a store the app can't read (Vault, AWS, GCP, Bitwarden) provides nothing. */
 export function coverage(det: Obj, store: string, mode: string, entries: Obj[] = [], tplText: string | null = null) {
   const used = usedNames(det);
   const inStore = new Set<string>();
@@ -791,7 +801,8 @@ export function coverage(det: Obj, store: string, mode: string, entries: Obj[] =
   const env = new Set<string>(det.names.env);
   const provided: Record<string, string> = {}, gaps: string[] = [], copy: string[] = [];
   for (const n of used) {
-    if (store !== "env" && (inStore.has(n) || (store === "op" && tpl.has(n)))) provided[n] = store;
+    const viaRunner = (store === "doppler" || store === "infisical") && inStore.has(n);
+    if (viaRunner || (store === "op" && tpl.has(n))) provided[n] = store;
     else if (env.has(n)) {
       provided[n] = "env";
       if (store !== "env") copy.push(n);

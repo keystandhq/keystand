@@ -38,6 +38,21 @@ file wins.
   chosen store independently (the Keychain first when it is one) → the safety net if needed. Failures go into
   `entry.pending`, exit 3, and `keystand sync` retries them. **The mint is never retried automatically.** If a key
   exists but its stores are locked, Keystand refuses to mint a duplicate (use `--new`).
+- **Never overwrite someone else's value** (name-addressed stores: Doppler, Infisical and `.env`, where the secret is
+  named after the env var). Before the mint (`Flow.preflightBlock` → `Store.nameTaken`) Keystand asks for names only
+  (`doppler secrets --only-names`; Infisical's secret with `viewSecretValue=false`; the `.env` line). A write is allowed
+  only when (a) the name is absent (or, in `.env`, empty or an obvious placeholder), (b) the ledger has a pointer for
+  exactly that store, scope and variable and the value there hashes to that entry's `sha256` (the same test `delete`
+  uses; the value is read into a `Secret` only then), or (c) for Infisical, its metadata carries our marker and that
+  entry's id. Anything else: exit 2, `action: "name_taken"`, `where`, nothing minted; the human chooses another `--var`,
+  deletes it there, or runs `keystand import`. Rotate's in-place overwrite passes by (b)/(c). There is no overwrite
+  flag. Each adapter's `store()` checks again just before writing (the preflight check leaves a short window) and
+  refuses a foreign value (`refused` → pending), and Infisical's POST→PATCH fallback patches only our own secret.
+- **Store not ready** before a mint: exit 2 with `action: "store_not_ready"`, `store`, `reason` (a fixed code:
+  `not_installed`, `signed_out`, `locked`, `not_configured`, `denied`, `timeout`, `unreachable`, `no_safety_net`,
+  `not_ready`; `STATUS_REASONS` in `src/helper/stores/base.ts`), `human.then` (the command to rerun), `nothing_created`
+  and `safe_to_rerun` (both true at every preflight: nothing is minted before it). When a key already exists but its
+  store is locked, the same fields come with `key_exists: true`.
 - `revoke`: the website first (unchanged, stop if it fails), then delete every pointer, recovery store last. Only items
   carrying the Keystand marker and the matching ledger id are deleted; a `.env` line only if its value still hashes to
   the ledger's sha256; a write-only deploy secret only if no newer Keystand key took the name (and, for GitHub,
@@ -239,6 +254,17 @@ to its id). A failed facts write -> `pending` `{"op": "facts", "store", "loc"}`;
   per remaining site. `--dry-run` = `dry_get_report(contact=False)` per site + the readiness list; it contacts nothing.
 - Keystand only places keys; vaults deliver them (`doppler run`, `op run --env-file`, framework `.env` loading, GitHub
   secrets). Both commands print the run command (`runCommand` in `src/helper/projectplan.ts`).
+- **`read_with`** (`src/helper/readwith.ts`) on every `get` / `up` / `rotate` result that delivered a key, one row per
+  store: `.env` → `{kind: "env_file", file, command, how}`; Doppler and Infisical →
+  `{kind: "runner", command: "doppler run --project P --config C -- <cmd>"}` (Infisical: `--projectId`, `--env`,
+  `--path`); 1Password → `runner` (`op run --env-file .env.tpl -- <cmd>`) only when a `.env.tpl` line in the project
+  points at that very item id, else `none`; hosting and CI stores → `{kind: "deploy"}` with the store's `after`;
+  Bitwarden, Vault, AWS, GCP, Azure, pass and the Keychain →
+  `{kind: "none", app_reads: false, note: "Keystand cannot make your app read this; …"}`. It never names a command that
+  prints a value (`op read`, `bw get`, `vault kv get`, `aws secretsmanager get-secret-value`,
+  `gcloud secrets versions access`). Exit codes don't change; the agent skill says to stop and tell the user when no row
+  has `app_reads: true`. `init`'s coverage counts a ledger pointer as provided only in Doppler or Infisical (their
+  runner hands it to the app), 1Password only through a `.env.tpl` line.
 - **Onboarding** ([onboarding-init.md](onboarding-init.md); `src/helper/onboard.ts`, `src/helper/onboard.ts`): `init`
   also reports how the folder stores and reads secrets (names and files only), recommends a store with reasons (only
   `.env` -> Doppler, with 1Password when `op` is signed in and Infisical as alternatives; Flutter / React Native -> keep
@@ -283,8 +309,9 @@ Precedence for the delivery set: `--to` > project (site, then default) > global 
 - Never print a key anywhere; there is no agent-facing reveal/read command. Tool output reaches the user only as a
   redacted one-line reason.
 - `get --json` / agent output: `keystand.result/1` =
-  `{schema, status: ok|partial|needs_human|error, action, site, key_id, hint, var, delivered[], pending[], human: {who, action, then?}, error, notes, exit}`;
-  exit 0 ok, 2 needs human, 3 partial delivery, 1 error.
+  `{schema, status: ok|partial|needs_human|error, action, site, key_id, hint, var, delivered[], pending[], human: {who, action, then?}, error, notes, exit}`,
+  plus (additive) `read_with[]` on a delivery and `store`, `reason`, `nothing_created`, `safe_to_rerun` (and `where` for
+  `name_taken`) on a preflight `needs_human`; exit 0 ok, 2 needs human, 3 partial delivery, 1 error.
 
 ## Adding a store
 

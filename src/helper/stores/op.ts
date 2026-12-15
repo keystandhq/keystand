@@ -57,7 +57,11 @@ export class OpStore extends Store {
     archive: ["bool", ["global"]],
   };
   static override installHint = "brew install 1password-cli (then Settings > Developer > Integrate with 1Password CLI)";
-  static override loginHint = "unlock 1Password (or set OP_SERVICE_ACCOUNT_TOKEN and list it in stores.op.forward_env)";
+  static override loginHint = "unlock 1Password (Touch ID or the desktop app), then rerun";
+  /** Only when op has no account at all (no desktop app integration): the service-account route, config included. */
+  static readonly NO_ACCOUNT_FIX =
+    "in the 1Password app turn on Settings > Developer > Integrate with 1Password CLI; " +
+    "without the app, set OP_SERVICE_ACCOUNT_TOKEN and list it in stores.op.forward_env";
   static override timeout = 30.0;
   static override listBy = "value" as const; // pointer read / find
   static override after = "restart" as const;
@@ -116,7 +120,14 @@ export class OpStore extends Store {
           "approve the 1Password prompt (Touch ID / unlock the app), then retry",
         );
       }
-      return new StoreStatus(true, false, `not signed in: ${e.message.replace(/^op: /, "")}`, this.cls.loginHint);
+      const noAccount = /no accounts configured/i.test(e.message);
+      return new StoreStatus(
+        true,
+        false,
+        `not signed in: ${e.message.replace(/^op: /, "")}`,
+        noAccount ? OpStore.NO_ACCOUNT_FIX : this.cls.loginHint,
+        "signed_out",
+      );
     }
     let vault: string | null;
     try {
