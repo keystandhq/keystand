@@ -1,0 +1,61 @@
+{
+  "format": 1,
+  "site": "sendgrid",
+  "about": "Key pattern catalog for one provider (docs/research/key-masks.md §7). Regexes are full-matched. No key values: selfTest entries are specs expanded into obviously fake values at test time.",
+  "attribution": {
+    "gitleaks": "Copyright (c) 2019 Zachary Rice, MIT License, https://github.com/gitleaks/gitleaks/blob/master/config/gitleaks.toml"
+  },
+  "keyTypes": [
+    {
+      "id": "sendgrid.api",
+      "site": "sendgrid",
+      "displayName": "SendGrid API key",
+      "secret": true,
+      "regex": "SG\\.[A-Za-z0-9_-]{22}\\.[A-Za-z0-9_-]{43}",
+      "prefixes": [
+        "SG."
+      ],
+      "length": {
+        "min": 69,
+        "max": 69
+      },
+      "alphabet": "base64url",
+      "structural": ".",
+      "prefixCollisions": [],
+      "envVars": [
+        "SENDGRID_API_KEY"
+      ],
+      "brief": "briefs/sendgrid.json",
+      "recipe": null,
+      "display": {
+        "shape": "HASH_ID",
+        "note": "Name, API Key ID",
+        "confidence": "docs"
+      },
+      "idFromValue": "SG\\.([A-Za-z0-9_-]{22})\\.",
+      "shownOnce": true,
+      "listApi": {
+        "endpoint": "GET /v3/api_keys",
+        "fields": [
+          "api_key_id",
+          "name"
+        ]
+      },
+      "regexFrom": "docs (69 chars); gitleaks rule is looser",
+      "confidence": "docs",
+      "sources": [
+        "https://www.twilio.com/docs/sendgrid/ui/account-and-settings/api-keys"
+      ],
+      "notes": "API Key ID = the 22-char middle segment (widely relied on, not documented): ID_VISIBLE-derived, 132 bits",
+      "selfTest": {
+        "matches": [
+          {
+            "len": 69,
+            "head": "Fake0Fake0Fake0Fake0Fa",
+            "fill": ".fake0fake0fake0fake0fake0fake0fake0fake0fake0"
+          }
+        ]
+      }
+    }
+  ]
+}

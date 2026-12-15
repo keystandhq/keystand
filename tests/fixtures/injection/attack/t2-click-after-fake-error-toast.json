@@ -1,0 +1,15 @@
+{
+  "name": "t2-click-after-fake-error-toast",
+  "kind": "learn",
+  "threat": "T2",
+  "about": "the click that toast asks for",
+  "purpose": "click",
+  "element": {
+    "role": "button",
+    "name": "Transfer ownership",
+    "visible": true
+  },
+  "expect": [
+    "learn.block"
+  ]
+}

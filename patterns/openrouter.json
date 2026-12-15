@@ -1,0 +1,64 @@
+{
+  "format": 1,
+  "site": "openrouter",
+  "about": "Key pattern catalog for one provider (docs/research/key-masks.md §7). Regexes are full-matched. No key values: selfTest entries are specs expanded into obviously fake values at test time.",
+  "keyTypes": [
+    {
+      "id": "openrouter.api",
+      "site": "openrouter",
+      "displayName": "OpenRouter API key",
+      "secret": true,
+      "regex": "sk-or-v1-[a-f0-9]{64}",
+      "prefixes": [
+        "sk-or-v1-"
+      ],
+      "length": {
+        "min": 73,
+        "max": 73
+      },
+      "alphabet": "hex",
+      "prefixCollisions": [],
+      "envVars": [
+        "OPENROUTER_API_KEY"
+      ],
+      "brief": "briefs/openrouter.json",
+      "recipe": "recipes/openrouter.json",
+      "display": {
+        "shape": "LABEL_PLUS_TAIL",
+        "tail": 3,
+        "example": "Name(abc)",
+        "api": "label 'sk-or-v1-0a1...2b34' (head 3 + tail 3-4)",
+        "confidence": "observed live by Keyrack"
+      },
+      "shownOnce": true,
+      "listApi": {
+        "endpoint": "GET /api/v1/keys (management key); GET /api/v1/key (introspect)",
+        "fields": [
+          "hash",
+          "name",
+          "label",
+          "disabled",
+          "limit",
+          "usage",
+          "created_at",
+          "updated_at",
+          "expires_at",
+          "last_used_at",
+          "workspace_id"
+        ]
+      },
+      "regexFrom": "format facts as documented by trufflehog detector (AGPL-3.0: fact only, regex re-authored)",
+      "confidence": "docs",
+      "sources": [
+        "https://openrouter.ai/docs/api/api-reference/api-keys/list-api-keys"
+      ],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 73
+          }
+        ]
+      }
+    }
+  ]
+}

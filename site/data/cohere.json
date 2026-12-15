@@ -1,0 +1,79 @@
+{
+  "format": "keystand.page/1",
+  "site": "cohere",
+  "name": "Cohere",
+  "category": "llm-inference",
+  "what": "Language, embedding, and reranking models accessible by API for enterprise chat, search, and retrieval.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "Cohere specializes in language, search, and retrieval models for enterprise applications. Every new account receives a free Trial key on the dashboard to test chat and search without paying. Moving to commercial use requires a pay-as-you-go Production key.",
+      "Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you. Once logged in, running `keystand get cohere` opens the site in your browser, creates the key, and saves it to your .env or vault so your AI agent never sees it."
+    ],
+    "sources": [
+      "https://cohere.com/pricing",
+      "https://dashboard.cohere.com/api-keys"
+    ],
+    "fetchedAt": "2026-12-09"
+  },
+  "ideas": {
+    "value": [
+      "Build a search tool that reranks query results across your company documents.",
+      "Set up an agent that queries a document store and drafts answers with citations.",
+      "Add semantic search to an internal knowledge base using embedding models."
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-09"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": true,
+      "free": "Trial API keys are free for testing, but they are rate limited and not permitted for commercial use.",
+      "cardRequired": null,
+      "paidWhen": "When you move to a Production API key for commercial use at scale.",
+      "paidFrom": "Pay as you go",
+      "summary": "Trial keys are free for testing, and production keys are billed pay-as-you-go at the end of each month or at $250."
+    },
+    "source": "https://cohere.com/pricing",
+    "fetchedAt": "2026-12-09",
+    "confidence": "docs"
+  },
+  "steps": {
+    "value": [
+      "Sign in and open **API Keys** ([dashboard.cohere.com/api-keys](https://dashboard.cohere.com/api-keys)).",
+      "Click **New Trial Key**.",
+      "Enter a name for the key and click **Generate Trial Key**.",
+      "Copy the key and click **Done**."
+    ],
+    "source": "keystand-run",
+    "fetchedAt": "2026-12-05",
+    "confidence": "observed"
+  },
+  "related": [
+    "openai",
+    "anthropic",
+    "voyage",
+    "pinecone"
+  ],
+  "review": "approved",
+  "drafted": "gemini-swarm 2026-12-05",
+  "faq": [
+    {
+      "q": "Is the Cohere API free?",
+      "a": "Yes, Cohere gives every new account a free Trial API key to test its models. Trial keys are rate limited and cannot be used for commercial purposes."
+    },
+    {
+      "q": "How much does the Cohere API cost?",
+      "a": "Trial keys are free. When you upgrade to a Production key for commercial use, usage is billed pay-as-you-go at the end of each month or when your balance reaches $250."
+    },
+    {
+      "q": "How long does it take to get a Cohere API key?",
+      "a": "Once you have an account, it is 5 short steps in the dashboard, or one command: `keystand get cohere`."
+    }
+  ],
+  "seo": {
+    "title": "Cohere API key: free tier, pricing and how to get one",
+    "description": "Trial keys are free for testing. Production is pay-as-you-go. Create and save your Cohere API key in one command: keystand get cohere.",
+    "h1": "Cohere API key"
+  }
+}

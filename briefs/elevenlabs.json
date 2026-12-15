@@ -1,0 +1,47 @@
+{
+  "format": "keystand.brief/1",
+  "site": "elevenlabs",
+  "name": "ElevenLabs",
+  "updated": "2026-12-08",
+  "domains": {
+    "value": {
+      "official": [
+        "elevenlabs.io"
+      ]
+    },
+    "source": "https://elevenlabs.io/app/settings/api-keys",
+    "fetchedAt": "2026-12-08",
+    "confidence": "docs"
+  },
+  "dashboard": {
+    "value": {
+      "keysPage": "https://elevenlabs.io/app/settings/api-keys",
+      "loginUrl": "https://elevenlabs.io/sign-in"
+    },
+    "source": "https://elevenlabs.io/app/settings/api-keys",
+    "fetchedAt": "2026-12-08",
+    "confidence": "docs",
+    "note": "To be confirmed live in this learning run."
+  },
+  "envVars": {
+    "value": {
+      "primary": "ELEVENLABS_API_KEY"
+    },
+    "source": "https://elevenlabs.io/docs/api-reference/introduction",
+    "fetchedAt": "2026-12-08",
+    "confidence": "docs"
+  },
+  "check": {
+    "value": {
+      "url": "https://api.elevenlabs.io/v1/user",
+      "method": "GET",
+      "header": "xi-api-key",
+      "value": "{key}"
+    },
+    "source": "https://elevenlabs.io/docs/api-reference/introduction",
+    "fetchedAt": "2026-12-08",
+    "confidence": "docs",
+    "note": "To be verified live before the recipe is signed."
+  },
+  "notes": "The API reference authenticates every call with the xi-api-key header."
+}

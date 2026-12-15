@@ -1,0 +1,59 @@
+{
+  "format": 1,
+  "site": "exa",
+  "about": "Key pattern catalog for one provider (docs/research/key-masks.md §7). Regexes are full-matched. No key values: selfTest entries are specs expanded into obviously fake values at test time.",
+  "keyTypes": [
+    {
+      "id": "exa.api",
+      "site": "exa",
+      "displayName": "Exa API key",
+      "secret": true,
+      "regex": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+      "prefixes": [],
+      "length": {
+        "min": 36,
+        "max": 36
+      },
+      "alphabet": "hex",
+      "structural": "-",
+      "prefixCollisions": [],
+      "needsContext": "UUID shape: env var only (UUIDs are everywhere)",
+      "envVars": [
+        "EXA_API_KEY"
+      ],
+      "brief": "briefs/exa.json",
+      "recipe": "recipes/exa.json",
+      "display": {
+        "shape": "HEAD",
+        "head": 6,
+        "maskChar": "*",
+        "note": "rows show the first 6 characters then asterisks; the created dialog shows the full key after 'Show API key'",
+        "confidence": "observed live by Keyrack"
+      },
+      "shownOnce": true,
+      "listApi": {
+        "endpoint": "GET admin-api.exa.ai/team-management/api-keys (service key)",
+        "fields": [
+          "id (the FULL secret)",
+          "publicId",
+          "name",
+          "rateLimit",
+          "budgetCents"
+        ]
+      },
+      "regexFrom": "provider docs; lowercase UUID observed live by Keyrack",
+      "confidence": "docs",
+      "sources": [
+        "https://exa.ai/docs/reference/team-management/list-api-keys"
+      ],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 36,
+            "fill": "feedface-0000-4000-8000-feedface0000"
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,88 @@
+{
+  "format": "keystand.page/1",
+  "site": "exa",
+  "name": "Exa",
+  "category": "search",
+  "what": "A web search API built for AI agents that returns clean page content and highlights.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "Standard search engines return raw links and cluttered pages that quickly fill up a model context window. Exa searches the web using natural language and extracts clean text or highlights sized to each result relevance.",
+      "Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you. Once you are logged in, run `keystand get exa`. Keystand opens the dashboard in your browser, creates the key, and writes `EXA_API_KEY` to your environment so your agent never sees it."
+    ],
+    "sources": [
+      "https://exa.ai/pricing",
+      "https://docs.exa.ai/reference/getting-started"
+    ],
+    "fetchedAt": "2026-12-09"
+  },
+  "ideas": {
+    "value": [
+      "A research tool that searches technical documentation and returns relevant code snippets.",
+      "A news monitor that tracks company announcements and summarizes recent updates.",
+      "A documentation assistant that retrieves fresh web pages to ground answer generation."
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-09"
+  },
+  "snippet": {
+    "value": {
+      "lang": "bash",
+      "label": "Run a search",
+      "code": "curl -s -X POST \"https://api.exa.ai/search\" \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer $EXA_API_KEY\" \\\n  -d '{\"query\": \"recent techniques for improving retrieval in RAG systems\", \"type\": \"auto\"}'"
+    },
+    "source": "https://docs.exa.ai/reference/getting-started",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": true,
+      "free": "$10 of free credits a month plus a $10 bonus, no payment method required.",
+      "cardRequired": false,
+      "paidWhen": "Once you go past the free credits, or need more than 10 requests a second.",
+      "paidFrom": "Pay as you go from $4 per 1k requests",
+      "summary": "Free plan gives $10 in credits each month with no card required, then pay as you go from $4 per 1k requests."
+    },
+    "source": "https://exa.ai/pricing",
+    "fetchedAt": "2026-12-09",
+    "confidence": "docs"
+  },
+  "steps": {
+    "value": [
+      "Open **API keys** ([dashboard.exa.ai/api-keys](https://dashboard.exa.ai/api-keys)).",
+      "Click **Create Key**.",
+      "Enter a name for the key and click **Create a Key**.",
+      "Copy the key."
+    ],
+    "source": "keystand-run",
+    "fetchedAt": "2026-12-05",
+    "confidence": "observed"
+  },
+  "related": [
+    "tavily",
+    "firecrawl",
+    "perplexity"
+  ],
+  "review": "approved",
+  "drafted": "gemini-swarm 2026-12-05",
+  "faq": [
+    {
+      "q": "Is the Exa API free?",
+      "a": "Yes. The Starter plan provides $10 in free credits each month plus a $10 bonus, with no payment method required."
+    },
+    {
+      "q": "How much does the Exa API cost?",
+      "a": "Search starts from $4 per 1k requests on the pay-as-you-go Developer plan after your free credits."
+    },
+    {
+      "q": "How long does it take to get an Exa API key?",
+      "a": "Once you have an account, it is 5 short steps in the dashboard, or one command: `keystand get exa`."
+    }
+  ],
+  "seo": {
+    "title": "Exa API key: free tier, pricing and how to get one",
+    "description": "The Exa API key comes with $10 in free monthly credits. Paid search starts from $4 per 1k requests. Set it up with one command: keystand get exa.",
+    "h1": "Exa API key"
+  }
+}

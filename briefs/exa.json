@@ -1,0 +1,88 @@
+{
+  "format": "keystand.brief/1",
+  "site": "exa",
+  "name": "Exa",
+  "updated": "2026-12-05",
+  "domains": {
+    "value": {
+      "official": ["exa.ai", "dashboard.exa.ai", "api.exa.ai", "admin-api.exa.ai"],
+      "docs": ["docs.exa.ai"]
+    },
+    "source": "https://docs.exa.ai/reference/getting-started",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Docs are also served from exa.ai/docs. admin-api.exa.ai hosts the Team Management API. api.exa.ai is the usual API host but was not named on the pages read."
+  },
+  "dashboard": {
+    "value": {
+      "keysPage": "https://dashboard.exa.ai/api-keys"
+    },
+    "source": "https://docs.exa.ai/reference/getting-started",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "A Service keys tab on this page holds Team Management service keys once the feature is enabled for the team. The dashboard needs login."
+  },
+  "keyTypes": {
+    "value": {
+      "types": [
+        { "kind": "project", "name": "API key", "what": "Standard key for the Exa API (search, contents and so on); belongs to a team, has a name, a per-second rate limit and an optional billing-period budget." },
+        { "kind": "admin", "name": "Service key (Team Management)", "what": "Separate credential for admin-api.exa.ai that creates, lists, updates, rotates and deletes API keys. Enabled per team by request to support." }
+      ],
+      "preferForAgents": "project"
+    },
+    "source": "https://exa.ai/docs/reference/team-management/list-api-keys",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "For an agent: a standard API key with a budget and rate limit. Never a service key."
+  },
+  "shownOnce": {
+    "value": false,
+    "source": "https://exa.ai/docs/reference/team-management/list-api-keys",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "The Team Management list and get endpoints return the key secret (field id, deprecated); publicId is the stable identifier. Whether the dashboard hides the secret after creation is not stated."
+  },
+  "perms": {
+    "value": { "model": "none", "options": ["Per-key rateLimit (requests per second)", "Per-key budgetCents"] },
+    "source": "https://exa.ai/docs/reference/team-management/create-api-key.md",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "No per-endpoint scopes or roles are documented for standard keys."
+  },
+  "spendLimit": {
+    "value": { "perKey": true, "options": ["budgetCents per key for the team's current billing period, or null"] },
+    "source": "https://exa.ai/docs/reference/team-management/create-api-key.md",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "budgetCents is not monthly: it covers the current billing period and resets when the next one starts. List responses carry isOverBudget."
+  },
+  "envVars": {
+    "value": { "primary": "EXA_API_KEY" },
+    "source": "https://docs.exa.ai/reference/getting-started",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "exa-py and exa-js read EXA_API_KEY. Send the key as x-api-key or Authorization: Bearer. Team Management examples use EXA_SERVICE_KEY for service keys."
+  },
+  "revoke": {
+    "value": {
+      "where": "https://dashboard.exa.ai/api-keys",
+      "how": "Delete the key in the dashboard. Team Management API: DELETE /team-management/api-keys/{id} using the publicId, with a service key. Rotating can leave the old secret valid for a grace period of 0 to 90 days."
+    },
+    "source": "https://exa.ai/docs/reference/team-management/delete-api-key.md",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "The dashboard delete path is not described in the pages read."
+  },
+  "managementApi": {
+    "value": {
+      "exists": true,
+      "docs": "https://exa.ai/docs/reference/team-management/create-api-key.md",
+      "needs": "A service key (x-api-key) from the dashboard Service keys tab; the Team Management API must be enabled for the team by contacting support."
+    },
+    "source": "https://exa.ai/docs/reference/team-management/create-api-key.md",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "apiMint candidate: POST https://admin-api.exa.ai/team-management/api-keys with optional name, rateLimit, budgetCents; the key comes back in secret. Also get, usage, update, rotate (/api-keys/{id}/rotate), revoke-previous-secret and delete."
+  },
+  "notes": "No free key check exists: the agent-access page says none is documented, and a bad key returns 401 INVALID_API_KEY. Key format is not given in docs (no prefix or length), so keyFormat is omitted. Expiry of standard keys is not documented. Exa's agent page also lists Stripe Projects as a way to provision a key; no ToS page was read."
+}

@@ -1,0 +1,49 @@
+{
+  "format": 1,
+  "site": "replicate",
+  "about": "Key pattern catalog for one provider (docs/research/key-masks.md §7). Regexes are full-matched. No key values: selfTest entries are specs expanded into obviously fake values at test time.",
+  "keyTypes": [
+    {
+      "id": "replicate.token",
+      "site": "replicate",
+      "displayName": "Replicate API token",
+      "secret": true,
+      "regex": "r8_[A-Za-z0-9]{37}",
+      "prefixes": [
+        "r8_"
+      ],
+      "length": {
+        "min": 40,
+        "max": 40
+      },
+      "alphabet": "base62",
+      "entropyNotes": "r8_ prefix plus 37 mixed-case alphanumeric chars",
+      "prefixCollisions": [],
+      "envVars": [
+        "REPLICATE_API_TOKEN"
+      ],
+      "brief": "briefs/replicate.json",
+      "recipe": "recipes/replicate.json",
+      "display": {
+        "shape": "HEAD_TAIL",
+        "head": 11,
+        "tail": 4,
+        "confidence": "live"
+      },
+      "shownOnce": true,
+      "listApi": null,
+      "regexFrom": "live mint 2026-12-06 (reveal page showed a 40-char token, r8_ + 37 alnum; the list page masks as r8_XXX****************… to the end, no tail shown)",
+      "confidence": "live",
+      "sources": [
+        "https://replicate.com/docs/topics/security/api-tokens"
+      ],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 40
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,119 @@
+{
+  "name": "zai-dotted",
+  "about": "z.ai-style: keys look like {32 hex id}.{secret} and are shown once in the create dialog; the list shows the id masked. Values are placeholders.",
+  "url": "https://z.ai/manage-apikey/apikey-list",
+  "recipe": {
+    "domains": [
+      "z.ai"
+    ],
+    "steps": [
+      {
+        "action": "click",
+        "text": "Add API Key"
+      },
+      {
+        "action": "fill",
+        "selector": "input#apiKeyName",
+        "value": "{label}"
+      },
+      {
+        "action": "click",
+        "text": "Create",
+        "mints": true
+      },
+      {
+        "action": "readKey",
+        "prefix": ""
+      }
+    ]
+  },
+  "dom": [
+    "body",
+    [
+      "table",
+      [
+        "tbody",
+        [
+          "tr",
+          {
+            "data-row-key": "rowfake02"
+          },
+          [
+            "td",
+            "agent-two"
+          ],
+          [
+            "td",
+            "feed...face"
+          ],
+          [
+            "td",
+            "@@FAKEHEX(32)@@"
+          ]
+        ]
+      ]
+    ],
+    [
+      "button",
+      {
+        "on:click": "open"
+      },
+      "Add API Key"
+    ],
+    [
+      "div",
+      {
+        "id": "dlg",
+        "role": "dialog",
+        "hidden": ""
+      },
+      [
+        "input",
+        {
+          "id": "apiKeyName"
+        }
+      ],
+      [
+        "button",
+        {
+          "on:click": "create"
+        },
+        "Create"
+      ]
+    ]
+  ],
+  "actions": {
+    "open": {
+      "show": "#dlg"
+    },
+    "create": {
+      "hide": "#dlg",
+      "insert": [
+        "body",
+        [
+          "div",
+          {
+            "id": "shown",
+            "role": "dialog"
+          },
+          [
+            "p",
+            "Copy your API key now."
+          ],
+          [
+            "code",
+            "@@FAKEHEX(32)@@.@@FAKEKEY(,24)@@"
+          ],
+          [
+            "button",
+            "Close"
+          ]
+        ]
+      ]
+    }
+  },
+  "responses": [],
+  "expect": {
+    "key": "@@FAKEHEX(32)@@.@@FAKEKEY(,24)@@"
+  }
+}

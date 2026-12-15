@@ -1,0 +1,579 @@
+[
+ {
+  "schema": "keystand.rotate/1",
+  "action": "finish",
+  "status": "needs_human",
+  "exit": 2,
+  "keys": [
+   {
+    "key_id": "aaaaaaaaaaaf",
+    "site": "example",
+    "label": "k15",
+    "new_key_id": null,
+    "result": "still-used",
+    "lastUsed": "2026-12-05T11:00:00+00:00",
+    "why": "the site says the old key was used at 2026-12-05T11:00:00+00:00, after the rotation; something still has it. Find it: keystand-py where aaaaaaaaaaaf"
+   }
+  ]
+ },
+ {
+  "schema": "keystand.rotate/1",
+  "action": "finish",
+  "status": "error",
+  "exit": 1,
+  "keys": [
+   {
+    "key_id": "aaaaaaaaaaa1",
+    "site": "example",
+    "label": "k1",
+    "new_key_id": "bbbbbbbbbbbb",
+    "result": "waiting",
+    "why": "rotation is writing (keystand-py rotate --resume aaaaaaaaaaa1)"
+   },
+   {
+    "key_id": "aaaaaaaaaaa2",
+    "site": "example",
+    "label": "k2",
+    "new_key_id": null,
+    "result": "waiting",
+    "why": "rotation is minting (keystand-py rotate --resume aaaaaaaaaaa2)"
+   },
+   {
+    "key_id": "aaaaaaaaaaa3",
+    "site": "example",
+    "label": "k3",
+    "new_key_id": null,
+    "result": "waiting",
+    "why": "rotation is None (keystand-py rotate --resume aaaaaaaaaaa3)"
+   },
+   {
+    "key_id": "aaaaaaaaaaa4",
+    "site": "example",
+    "label": "k4",
+    "new_key_id": null,
+    "result": "waiting",
+    "why": "grace period until 2026-12-06T12:00:00+00:00"
+   },
+   {
+    "key_id": "aaaaaaaaaaa5",
+    "site": "example",
+    "label": "k5",
+    "new_key_id": null,
+    "result": "held",
+    "reason": "unknown_usage",
+    "left": [
+     {
+      "place": "unconfirmed",
+      "store": "fly",
+      "name": "EXAMPLE_API_KEY"
+     }
+    ],
+    "why": "example doesn't show when a key was last used, and fly EXAMPLE_API_KEY (unconfirmed) may still hold the old key. Update or remove them (keystand-py where aaaaaaaaaaa5); then revoke it yourself if you're sure: keystand-py revoke aaaaaaaaaaa5 --yes"
+   },
+   {
+    "key_id": "aaaaaaaaaaa6",
+    "site": "example",
+    "label": "k6",
+    "new_key_id": null,
+    "result": "held",
+    "reason": "unknown_usage",
+    "left": [
+     {
+      "place": "by-hand",
+      "kind": "shell-history",
+      "name": "EXAMPLE_API_KEY"
+     }
+    ],
+    "why": "example doesn't show when a key was last used, and a local copy (shell-history EXAMPLE_API_KEY) may still hold the old key. Update or remove them (keystand-py where aaaaaaaaaaa6); then revoke it yourself if you're sure: keystand-py revoke aaaaaaaaaaa6 --yes"
+   },
+   {
+    "key_id": "aaaaaaaaaaa7",
+    "site": "example",
+    "label": "k7",
+    "new_key_id": null,
+    "result": "held",
+    "reason": "unknown_usage",
+    "left": [
+     {
+      "place": "by-hand",
+      "kind": "extra"
+     }
+    ],
+    "why": "example doesn't show when a key was last used, and a local copy (extra) may still hold the old key. Update or remove them (keystand-py where aaaaaaaaaaa7); then revoke it yourself if you're sure: keystand-py revoke aaaaaaaaaaa7 --yes"
+   },
+   {
+    "key_id": "aaaaaaaaaaa8",
+    "site": "example",
+    "label": "k8",
+    "new_key_id": null,
+    "result": "held",
+    "reason": "unknown_usage",
+    "left": [
+     {
+      "place": "unwritable",
+      "store": "vercel",
+      "name": "X_KEY"
+     }
+    ],
+    "why": "example doesn't show when a key was last used, and vercel X_KEY (unwritable) may still hold the old key. Update or remove them (keystand-py where aaaaaaaaaaa8); then revoke it yourself if you're sure: keystand-py revoke aaaaaaaaaaa8 --yes"
+   },
+   {
+    "key_id": "aaaaaaaaaaa9",
+    "site": "example",
+    "label": "k9",
+    "new_key_id": null,
+    "result": "held",
+    "reason": "unknown_usage",
+    "left": [
+     {
+      "place": "unconfirmed",
+      "store": "fly",
+      "name": "EXAMPLE_API_KEY"
+     },
+     {
+      "place": "unconfirmed",
+      "store": "fly",
+      "name": "OTHER"
+     },
+     {
+      "place": "by-hand",
+      "kind": "extra"
+     },
+     {
+      "place": "by-hand",
+      "kind": "shell-history",
+      "name": "A"
+     },
+     {
+      "place": "unwritable",
+      "store": "vercel",
+      "name": "X_KEY"
+     }
+    ],
+    "why": "example doesn't show when a key was last used, and fly EXAMPLE_API_KEY (unconfirmed), fly OTHER (unconfirmed), a local copy (extra), a local copy (shell-history A) and 1 more may still hold the old key. Update or remove them (keystand-py where aaaaaaaaaaa9); then revoke it yourself if you're sure: keystand-py revoke aaaaaaaaaaa9 --yes"
+   },
+   {
+    "key_id": "aaaaaaaaaaaa",
+    "site": "example",
+    "label": "k10",
+    "new_key_id": null,
+    "result": "waiting",
+    "why": "example doesn't show when a key was last used: the old key is revoked 7 days after the rotation, from 2026-12-09T12:00:00+00:00"
+   },
+   {
+    "key_id": "aaaaaaaaaaab",
+    "site": "example",
+    "label": "k11",
+    "new_key_id": null,
+    "result": "revoked",
+    "lastUsed": null,
+    "usage": "unknown (grace period only)"
+   },
+   {
+    "key_id": "aaaaaaaaaaac",
+    "site": "example",
+    "label": "k12",
+    "new_key_id": null,
+    "result": "revoked",
+    "lastUsed": null,
+    "usage": "unknown (grace period only)"
+   },
+   {
+    "key_id": "aaaaaaaaaaad",
+    "site": "example",
+    "label": "k13",
+    "new_key_id": null,
+    "result": "waiting",
+    "why": "example doesn't show when a key was last used: the old key is revoked 7 days after the rotation, from 2026-12-10T12:00:00+00:00"
+   },
+   {
+    "key_id": "aaaaaaaaaaae",
+    "site": "example",
+    "label": "k14",
+    "new_key_id": null,
+    "result": "revoked",
+    "lastUsed": null,
+    "usage": "unknown (grace period only)"
+   },
+   {
+    "key_id": "aaaaaaaaaaaf",
+    "site": "example",
+    "label": "k15",
+    "new_key_id": null,
+    "result": "still-used",
+    "lastUsed": "2026-12-05T11:00:00+00:00",
+    "why": "the site says the old key was used at 2026-12-05T11:00:00+00:00, after the rotation; something still has it. Find it: keystand-py where aaaaaaaaaaaf"
+   },
+   {
+    "key_id": "aaaaaaaaaa10",
+    "site": "example",
+    "label": "k16",
+    "new_key_id": null,
+    "stale": [
+     {
+      "place": "unconfirmed",
+      "store": "fly",
+      "name": "EXAMPLE_API_KEY"
+     }
+    ],
+    "result": "revoked",
+    "lastUsed": "2026-12-02T12:00:00+00:00",
+    "usage": "checked: not used since the rotation"
+   },
+   {
+    "key_id": "aaaaaaaaaa11",
+    "site": "example",
+    "label": "k17",
+    "new_key_id": null,
+    "stale": [
+     {
+      "place": "unconfirmed",
+      "store": "fly",
+      "name": "EXAMPLE_API_KEY"
+     }
+    ],
+    "result": "revoked",
+    "lastUsed": null,
+    "usage": "checked: never used"
+   },
+   {
+    "key_id": "aaaaaaaaaa12",
+    "site": "example",
+    "label": "k18",
+    "new_key_id": null,
+    "result": "revoked",
+    "lastUsed": null,
+    "usage": "checked: never used"
+   },
+   {
+    "key_id": "aaaaaaaaaa13",
+    "site": "example",
+    "label": "k19",
+    "new_key_id": null,
+    "result": "error",
+    "why": "site said no",
+    "human": null
+   },
+   {
+    "key_id": "aaaaaaaaaa14",
+    "site": "example",
+    "label": "k20",
+    "new_key_id": null,
+    "result": "error",
+    "why": "revoke failed",
+    "human": null
+   },
+   {
+    "key_id": "aaaaaaaaaa15",
+    "site": "example",
+    "label": "k21",
+    "new_key_id": null,
+    "result": "error",
+    "why": "revoke failed",
+    "human": {
+     "who": "human",
+     "action": "sign in"
+    }
+   },
+   {
+    "key_id": "aaaaaaaaaa16",
+    "site": "example",
+    "label": "k22",
+    "new_key_id": null,
+    "result": "revoked",
+    "lastUsed": null,
+    "usage": "unknown (grace period only)",
+    "pending": [
+     {
+      "store": "op",
+      "error": "locked"
+     }
+    ]
+   },
+   {
+    "key_id": "aaaaaaaaaa17",
+    "site": "example",
+    "label": "k23",
+    "new_key_id": null,
+    "result": "error",
+    "why": "revoke blew up",
+    "human": null
+   },
+   {
+    "key_id": "aaaaaaaaaa18",
+    "site": "example",
+    "label": "k24",
+    "new_key_id": null,
+    "result": "revoked",
+    "lastUsed": null,
+    "usage": "unknown (grace period only)"
+   }
+  ]
+ },
+ {
+  "schema": "keystand.rotate/1",
+  "action": "finish",
+  "status": "error",
+  "exit": 1,
+  "keys": [
+   {
+    "key_id": "aaaaaaaaaaa1",
+    "site": "example",
+    "label": "k1",
+    "new_key_id": "bbbbbbbbbbbb",
+    "result": "waiting",
+    "why": "rotation is writing (keystand-py rotate --resume aaaaaaaaaaa1)"
+   },
+   {
+    "key_id": "aaaaaaaaaaa2",
+    "site": "example",
+    "label": "k2",
+    "new_key_id": null,
+    "result": "waiting",
+    "why": "rotation is minting (keystand-py rotate --resume aaaaaaaaaaa2)"
+   },
+   {
+    "key_id": "aaaaaaaaaaa3",
+    "site": "example",
+    "label": "k3",
+    "new_key_id": null,
+    "result": "waiting",
+    "why": "rotation is None (keystand-py rotate --resume aaaaaaaaaaa3)"
+   },
+   {
+    "key_id": "aaaaaaaaaaa4",
+    "site": "example",
+    "label": "k4",
+    "new_key_id": null,
+    "result": "waiting",
+    "why": "grace period until 2026-12-06T12:00:00+00:00"
+   },
+   {
+    "key_id": "aaaaaaaaaaa5",
+    "site": "example",
+    "label": "k5",
+    "new_key_id": null,
+    "result": "held",
+    "reason": "unknown_usage",
+    "left": [
+     {
+      "place": "unconfirmed",
+      "store": "fly",
+      "name": "EXAMPLE_API_KEY"
+     }
+    ],
+    "why": "example doesn't show when a key was last used, and fly EXAMPLE_API_KEY (unconfirmed) may still hold the old key. Update or remove them (keystand-py where aaaaaaaaaaa5); then revoke it yourself if you're sure: keystand-py revoke aaaaaaaaaaa5 --yes"
+   },
+   {
+    "key_id": "aaaaaaaaaaa6",
+    "site": "example",
+    "label": "k6",
+    "new_key_id": null,
+    "result": "held",
+    "reason": "unknown_usage",
+    "left": [
+     {
+      "place": "by-hand",
+      "kind": "shell-history",
+      "name": "EXAMPLE_API_KEY"
+     }
+    ],
+    "why": "example doesn't show when a key was last used, and a local copy (shell-history EXAMPLE_API_KEY) may still hold the old key. Update or remove them (keystand-py where aaaaaaaaaaa6); then revoke it yourself if you're sure: keystand-py revoke aaaaaaaaaaa6 --yes"
+   },
+   {
+    "key_id": "aaaaaaaaaaa7",
+    "site": "example",
+    "label": "k7",
+    "new_key_id": null,
+    "result": "held",
+    "reason": "unknown_usage",
+    "left": [
+     {
+      "place": "by-hand",
+      "kind": "extra"
+     }
+    ],
+    "why": "example doesn't show when a key was last used, and a local copy (extra) may still hold the old key. Update or remove them (keystand-py where aaaaaaaaaaa7); then revoke it yourself if you're sure: keystand-py revoke aaaaaaaaaaa7 --yes"
+   },
+   {
+    "key_id": "aaaaaaaaaaa8",
+    "site": "example",
+    "label": "k8",
+    "new_key_id": null,
+    "result": "held",
+    "reason": "unknown_usage",
+    "left": [
+     {
+      "place": "unwritable",
+      "store": "vercel",
+      "name": "X_KEY"
+     }
+    ],
+    "why": "example doesn't show when a key was last used, and vercel X_KEY (unwritable) may still hold the old key. Update or remove them (keystand-py where aaaaaaaaaaa8); then revoke it yourself if you're sure: keystand-py revoke aaaaaaaaaaa8 --yes"
+   },
+   {
+    "key_id": "aaaaaaaaaaa9",
+    "site": "example",
+    "label": "k9",
+    "new_key_id": null,
+    "result": "held",
+    "reason": "unknown_usage",
+    "left": [
+     {
+      "place": "unconfirmed",
+      "store": "fly",
+      "name": "EXAMPLE_API_KEY"
+     },
+     {
+      "place": "unconfirmed",
+      "store": "fly",
+      "name": "OTHER"
+     },
+     {
+      "place": "by-hand",
+      "kind": "extra"
+     },
+     {
+      "place": "by-hand",
+      "kind": "shell-history",
+      "name": "A"
+     },
+     {
+      "place": "unwritable",
+      "store": "vercel",
+      "name": "X_KEY"
+     }
+    ],
+    "why": "example doesn't show when a key was last used, and fly EXAMPLE_API_KEY (unconfirmed), fly OTHER (unconfirmed), a local copy (extra), a local copy (shell-history A) and 1 more may still hold the old key. Update or remove them (keystand-py where aaaaaaaaaaa9); then revoke it yourself if you're sure: keystand-py revoke aaaaaaaaaaa9 --yes"
+   },
+   {
+    "key_id": "aaaaaaaaaaaa",
+    "site": "example",
+    "label": "k10",
+    "new_key_id": null,
+    "result": "waiting",
+    "why": "example doesn't show when a key was last used: the old key is revoked 7 days after the rotation, from 2026-12-09T12:00:00+00:00"
+   },
+   {
+    "key_id": "aaaaaaaaaaab",
+    "site": "example",
+    "label": "k11",
+    "new_key_id": null,
+    "result": "waiting",
+    "why": "rotation is finished (keystand-py rotate --resume aaaaaaaaaaab)"
+   },
+   {
+    "key_id": "aaaaaaaaaaac",
+    "site": "example",
+    "label": "k12",
+    "new_key_id": null,
+    "result": "waiting",
+    "why": "rotation is finished (keystand-py rotate --resume aaaaaaaaaaac)"
+   },
+   {
+    "key_id": "aaaaaaaaaaad",
+    "site": "example",
+    "label": "k13",
+    "new_key_id": null,
+    "result": "waiting",
+    "why": "example doesn't show when a key was last used: the old key is revoked 7 days after the rotation, from 2026-12-10T12:00:00+00:00"
+   },
+   {
+    "key_id": "aaaaaaaaaaae",
+    "site": "example",
+    "label": "k14",
+    "new_key_id": null,
+    "result": "waiting",
+    "why": "rotation is finished (keystand-py rotate --resume aaaaaaaaaaae)"
+   },
+   {
+    "key_id": "aaaaaaaaaaaf",
+    "site": "example",
+    "label": "k15",
+    "new_key_id": null,
+    "result": "still-used",
+    "lastUsed": "2026-12-05T11:00:00+00:00",
+    "why": "the site says the old key was used at 2026-12-05T11:00:00+00:00, after the rotation; something still has it. Find it: keystand-py where aaaaaaaaaaaf"
+   },
+   {
+    "key_id": "aaaaaaaaaa10",
+    "site": "example",
+    "label": "k16",
+    "new_key_id": null,
+    "result": "waiting",
+    "why": "rotation is finished (keystand-py rotate --resume aaaaaaaaaa10)"
+   },
+   {
+    "key_id": "aaaaaaaaaa11",
+    "site": "example",
+    "label": "k17",
+    "new_key_id": null,
+    "result": "waiting",
+    "why": "rotation is finished (keystand-py rotate --resume aaaaaaaaaa11)"
+   },
+   {
+    "key_id": "aaaaaaaaaa12",
+    "site": "example",
+    "label": "k18",
+    "new_key_id": null,
+    "result": "waiting",
+    "why": "rotation is finished (keystand-py rotate --resume aaaaaaaaaa12)"
+   },
+   {
+    "key_id": "aaaaaaaaaa13",
+    "site": "example",
+    "label": "k19",
+    "new_key_id": null,
+    "result": "error",
+    "why": "site said no",
+    "human": null
+   },
+   {
+    "key_id": "aaaaaaaaaa14",
+    "site": "example",
+    "label": "k20",
+    "new_key_id": null,
+    "result": "error",
+    "why": "revoke failed",
+    "human": null
+   },
+   {
+    "key_id": "aaaaaaaaaa15",
+    "site": "example",
+    "label": "k21",
+    "new_key_id": null,
+    "result": "error",
+    "why": "revoke failed",
+    "human": {
+     "who": "human",
+     "action": "sign in"
+    }
+   },
+   {
+    "key_id": "aaaaaaaaaa16",
+    "site": "example",
+    "label": "k22",
+    "new_key_id": null,
+    "result": "waiting",
+    "why": "rotation is finished (keystand-py rotate --resume aaaaaaaaaa16)"
+   },
+   {
+    "key_id": "aaaaaaaaaa17",
+    "site": "example",
+    "label": "k23",
+    "new_key_id": null,
+    "result": "error",
+    "why": "revoke blew up",
+    "human": null
+   },
+   {
+    "key_id": "aaaaaaaaaa18",
+    "site": "example",
+    "label": "k24",
+    "new_key_id": null,
+    "result": "waiting",
+    "why": "rotation is finished (keystand-py rotate --resume aaaaaaaaaa18)"
+   }
+  ]
+ }
+]

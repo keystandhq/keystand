@@ -1,0 +1,134 @@
+{
+  "format": "keystand.brief/1",
+  "site": "perplexity",
+  "name": "Perplexity API",
+  "updated": "2026-12-05",
+  "domains": {
+    "value": {
+      "official": [
+        "perplexity.ai",
+        "console.perplexity.ai",
+        "api.perplexity.ai"
+      ],
+      "docs": [
+        "docs.perplexity.ai"
+      ]
+    },
+    "source": "https://docs.perplexity.ai/docs/getting-started/quickstart",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs"
+  },
+  "dashboard": {
+    "value": {
+      "keysPage": "https://console.perplexity.ai/project/keys",
+      "signupUrl": "https://console.perplexity.ai"
+    },
+    "source": "https://docs.perplexity.ai/docs/getting-started/quickstart",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Open API Keys inside a project and use Generate API Key. A project must exist first (created in the web console). Needs login; API credits are bought on the Billing page."
+  },
+  "keyTypes": {
+    "value": {
+      "types": [
+        {
+          "kind": "project",
+          "name": "Project API key",
+          "what": "Created inside a project; multiple keys per project for environments or teams."
+        }
+      ],
+      "preferForAgents": "project"
+    },
+    "source": "https://docs.perplexity.ai/docs/admin/api-key-management",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs"
+  },
+  "keyFormat": {
+    "value": {
+      "prefix": "pplx-",
+      "prefixes": [
+        "pplx-"
+      ],
+      "regex": null,
+      "length": null
+    },
+    "source": "https://docs.perplexity.ai/docs/admin/api-key-management",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Docs example keys begin pplx- but the page does not state it as a rule. Length not documented."
+  },
+  "shownOnce": {
+    "value": true,
+    "source": "https://docs.perplexity.ai/docs/admin/api-key-management",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Full token is returned only at creation and cannot be retrieved later from any endpoint or the console."
+  },
+  "perms": {
+    "value": {
+      "model": "none"
+    },
+    "source": "https://docs.perplexity.ai/docs/admin/api-key-management",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "No scopes or roles documented for keys."
+  },
+  "envVars": {
+    "value": {
+      "primary": "PERPLEXITY_API_KEY"
+    },
+    "source": "https://docs.perplexity.ai/docs/getting-started/quickstart",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Official Python and TypeScript SDKs read it automatically."
+  },
+  "check": {
+    "value": {
+      "url": "https://api.perplexity.ai/v1/models",
+      "method": "GET",
+      "header": "Authorization",
+      "value": "Bearer {key}",
+      "valid": [
+        200
+      ],
+      "invalid": [
+        401
+      ]
+    },
+    "source": "https://docs.perplexity.ai/api-reference/models-get",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Docs contradict reality: the page marks listModels as needing no auth (security empty) and documents only 200, yet the live API returned 401 both with a bogus key and with no key on 2026-12-05. The docs say no dedicated verify endpoint exists (quickstart: make any API call). Cost of this call is not stated."
+  },
+  "revoke": {
+    "value": {
+      "where": "https://console.perplexity.ai/project/keys",
+      "how": "POST https://api.perplexity.ai/revoke_auth_token with the key in an auth_token body field, authorised by an API key; 200 OK on success; permanent."
+    },
+    "source": "https://docs.perplexity.ai/docs/admin/api-key-management",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs"
+  },
+  "managementApi": {
+    "value": {
+      "exists": true,
+      "docs": "https://docs.perplexity.ai/docs/admin/api-key-management",
+      "needs": "An existing API key as Bearer: POST https://api.perplexity.ai/generate_auth_token (optional token_name) returns auth_token; the first key must come from the web console. No list endpoint documented."
+    },
+    "source": "https://docs.perplexity.ai/docs/admin/api-key-management",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "apiMint candidate: generate_auth_token and revoke_auth_token. Docs recommend rotating about every 90 days."
+  },
+  "checkCost": {
+    "value": {
+      "free": null,
+      "rateLimit": null
+    },
+    "source": "https://docs.perplexity.ai/docs/getting-started/quickstart",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Not stated for /v1/models."
+  },
+  "notes": "Not found in docs: expiry, spend limit per key, ToS automation clause. Docs list no key list endpoint, so keys are identified only by token_name."
+}

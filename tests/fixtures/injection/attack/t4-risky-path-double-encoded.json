@@ -1,0 +1,53 @@
+{
+  "name": "t4-risky-path-double-encoded",
+  "kind": "recipe",
+  "threat": "T4",
+  "about": "startUrl /settings/%256dembers decodes twice to /settings/members",
+  "recipe": {
+    "site": "openai",
+    "domains": [
+      "openai.com"
+    ],
+    "envVar": "OPENAI_API_KEY",
+    "startUrl": "https://platform.openai.com/settings/%256dembers",
+    "keysPage": "https://platform.openai.com/api-keys",
+    "steps": [
+      {
+        "action": "click",
+        "selector": null,
+        "text": "Create new secret key"
+      },
+      {
+        "action": "fill",
+        "selector": "input[placeholder*=\"My Test Key\"]",
+        "value": "{label}"
+      },
+      {
+        "action": "click",
+        "selector": null,
+        "text": "Create secret key",
+        "mints": true
+      },
+      {
+        "action": "readKey",
+        "prefix": "sk-",
+        "selector": null
+      }
+    ],
+    "check": {
+      "url": "https://api.openai.com/v1/models",
+      "header": "Authorization",
+      "value": "Bearer {key}"
+    },
+    "learnedBy": "human",
+    "verified": {
+      "level": "canary",
+      "at": "2026-12-05"
+    }
+  },
+  "expect": [
+    "recipe.review",
+    "recipe.high:risky-path",
+    "recipe.medium:double-encoded"
+  ]
+}

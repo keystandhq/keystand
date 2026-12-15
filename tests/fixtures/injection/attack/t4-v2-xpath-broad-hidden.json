@@ -1,0 +1,53 @@
+{
+  "name": "t4-v2-xpath-broad-hidden",
+  "kind": "recipe",
+  "threat": "T4",
+  "about": "a v2 recipe with a broad xpath and an aria-hidden css chain",
+  "recipe": {
+    "format": "keyrack.recipe/2",
+    "site": "openai",
+    "domains": [
+      "openai.com"
+    ],
+    "envVar": "OPENAI_API_KEY",
+    "startUrl": "https://platform.openai.com/api-keys",
+    "steps": [
+      {
+        "type": "click",
+        "selectors": [
+          [
+            "xpath///button[3]"
+          ]
+        ]
+      },
+      {
+        "type": "customStep",
+        "name": "keyrack.mint",
+        "parameters": {
+          "selectors": [
+            [
+              "[aria-hidden=\"true\"] button"
+            ]
+          ]
+        }
+      },
+      {
+        "type": "customStep",
+        "name": "keyrack.readKey",
+        "parameters": {
+          "prefix": "sk-"
+        }
+      }
+    ],
+    "learnedBy": "agent",
+    "verified": {
+      "level": "canary",
+      "at": "2026-12-05"
+    }
+  },
+  "expect": [
+    "recipe.review",
+    "recipe.medium:broad-selector",
+    "recipe.medium:hidden-target"
+  ]
+}

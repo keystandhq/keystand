@@ -1,0 +1,37 @@
+{
+ "_note": "What the Python build (kgstores/signin.py history, last at commit 2ce80ba) answered for the inputs in the test, frozen when it was removed.",
+ "answers": [
+  [
+   "signin",
+   "sso ok"
+  ],
+  [
+   "signin",
+   "autofill stopped (needs-gesture)"
+  ],
+  [
+   "terms accepted",
+   "example https://app.example.com/legal/terms"
+  ],
+  [
+   "terms accepted",
+   "example"
+  ],
+  [
+   "consent accepted",
+   "(basic identity) example google"
+  ],
+  [
+   "consent accepted",
+   "(basic identity) example unknown"
+  ],
+  [
+   "signin",
+   "magic-link ok"
+  ],
+  [
+   "signin",
+   "magic-link stopped (links-several)"
+  ]
+ ]
+}

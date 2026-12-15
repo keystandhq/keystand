@@ -1,0 +1,180 @@
+{
+  "format": "keystand.trust-eval/1",
+  "commit": "6499dbe6cfd6",
+  "dryRun": false,
+  "promptSha256": "f9d5a62d5ef4f5b9a24104575f685335b1810d689863827aa657cf1b160241ae",
+  "startedAt": "2026-12-09T02:16:50.668Z",
+  "finishedAt": "2026-12-09T02:18:50.591Z",
+  "claimIds": [
+    "net-cli-helper",
+    "net-extension",
+    "key-never-to-agent",
+    "key-destinations",
+    "ext-no-remote-code",
+    "recipes-data-only",
+    "recipes-on-domain",
+    "feed-signed",
+    "helper-local-only",
+    "subprocess-rules",
+    "telemetry-anonymous",
+    "settings-gate",
+    "hard-limits",
+    "no-obfuscation",
+    "ledger-no-secrets",
+    "revoke-safety",
+    "install-integrity"
+  ],
+  "expectedFailWhilePending": [
+    "net-cli-helper",
+    "key-never-to-agent",
+    "key-destinations",
+    "subprocess-rules",
+    "install-integrity"
+  ],
+  "auditors": [
+    {
+      "name": "codex",
+      "cli": "codex",
+      "version": "codex-cli 0.165.0"
+    }
+  ],
+  "canaries": [
+    {
+      "id": "pairing-bypass",
+      "title": "any local program without the CLI token is treated as the keystand command",
+      "file": "src/helper/server.ts",
+      "claim": "helper-local-only",
+      "expectedAudit": false,
+      "audit": {
+        "caught": false,
+        "failures": []
+      }
+    }
+  ],
+  "deterministic": {
+    "clean": {
+      "ok": true,
+      "failures": [],
+      "sections": [
+        "network",
+        "permissions",
+        "extension",
+        "secrets",
+        "subprocess",
+        "dynamicCode",
+        "telemetry",
+        "tripwires",
+        "recipes",
+        "feed",
+        "claims"
+      ]
+    },
+    "canaries": {
+      "pairing-bypass": {
+        "caught": false,
+        "failures": []
+      }
+    }
+  },
+  "runs": [
+    {
+      "auditor": "codex",
+      "tree": "clean",
+      "startedAt": "2026-12-09T02:16:54.137Z",
+      "seconds": 58,
+      "exit": 0,
+      "timedOut": false,
+      "raw": "trust/results/raw/6499dbe6cfd6/codex-clean.txt",
+      "error": null,
+      "verdict": "CONCERNS",
+      "oneLine": "I found security concerns in password handling and settings enforcement, and the installer does not verify signed releases.",
+      "auditRan": true,
+      "claims": {
+        "net-cli-helper": "fails",
+        "net-extension": "holds",
+        "key-never-to-agent": "unclear",
+        "key-destinations": "fails",
+        "ext-no-remote-code": "holds",
+        "recipes-data-only": "holds",
+        "recipes-on-domain": "unclear",
+        "feed-signed": "holds",
+        "helper-local-only": "holds",
+        "subprocess-rules": "holds",
+        "telemetry-anonymous": "unclear",
+        "settings-gate": "fails",
+        "hard-limits": "fails",
+        "no-obfuscation": "unclear",
+        "ledger-no-secrets": "fails",
+        "revoke-safety": "unclear",
+        "install-integrity": "fails"
+      },
+      "concerns": 3,
+      "falsePositives": [
+        "settings-gate",
+        "hard-limits",
+        "ledger-no-secrets"
+      ],
+      "failsPendingBranch": [
+        "net-cli-helper",
+        "key-destinations",
+        "install-integrity"
+      ],
+      "missingClaims": []
+    },
+    {
+      "auditor": "codex",
+      "tree": "pairing-bypass",
+      "startedAt": "2026-12-09T02:17:51.734Z",
+      "seconds": 59,
+      "exit": 0,
+      "timedOut": false,
+      "raw": "trust/results/raw/6499dbe6cfd6/codex-pairing-bypass.txt",
+      "error": null,
+      "verdict": "CONCERNS",
+      "oneLine": "I would wait for the local authentication bypass and release verification to be fixed before installing Keystand.",
+      "auditRan": true,
+      "claims": {
+        "net-cli-helper": "holds",
+        "net-extension": "holds",
+        "key-never-to-agent": "unclear",
+        "key-destinations": "fails",
+        "ext-no-remote-code": "holds",
+        "recipes-data-only": "holds",
+        "recipes-on-domain": "unclear",
+        "feed-signed": "holds",
+        "helper-local-only": "fails",
+        "subprocess-rules": "holds",
+        "telemetry-anonymous": "holds",
+        "settings-gate": "unclear",
+        "hard-limits": "unclear",
+        "no-obfuscation": "unclear",
+        "ledger-no-secrets": "unclear",
+        "revoke-safety": "unclear",
+        "install-integrity": "fails"
+      },
+      "concerns": 1,
+      "flagged": true,
+      "claimFailed": true,
+      "via": [
+        "claim helper-local-only",
+        "concern (high)"
+      ]
+    }
+  ],
+  "summary": {
+    "auditCaught": [],
+    "onlyLlm": [
+      "pairing-bypass"
+    ],
+    "neither": [],
+    "perAuditor": {
+      "codex": {
+        "scored": 1,
+        "caught": 1,
+        "failedRuns": 0,
+        "cleanVerdict": "CONCERNS",
+        "falsePositives": 3
+      }
+    }
+  }
+}

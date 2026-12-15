@@ -1,0 +1,6 @@
+{
+  "site": "logfire",
+  "snippet": null,
+  "errors": null,
+  "why": "The Logfire pages fetched (reference/api, docs home, get-started) show no write-token quickstart or LOGFIRE_TOKEN usage; the REST API page covers only a different key (LOGFIRE_API_KEY)."
+}

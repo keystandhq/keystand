@@ -1,0 +1,79 @@
+{
+  "format": "keystand.page/1",
+  "site": "lumalabs",
+  "name": "Luma AI",
+  "category": "image-video",
+  "what": "Generate and edit images and videos through Luma AI.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "Luma AI generates and edits images and videos through a single system, handling camera movement, video reframing, and text rendering. There is no free tier or test sandbox: you pay per generation with no minimum commitment.",
+      "Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you. Once you are logged in, `keystand get lumalabs` opens the dashboard, creates your key, and saves it to your environment. The dashboard shows the secret only once, so Keystand secures it before your coding agent ever sees it."
+    ],
+    "sources": [
+      "https://docs.agents.lumalabs.ai/guides/faq",
+      "https://lumalabs.ai/api/pricing"
+    ],
+    "fetchedAt": "2026-12-09"
+  },
+  "ideas": {
+    "value": [
+      "Generate social video variations from a product photo and reframe them for vertical feeds.",
+      "Build an image generator that renders storefront signage and marketing banners with readable text.",
+      "Create a video editing pipeline that transforms existing clips into cinematic sequences."
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-09"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": false,
+      "free": null,
+      "cardRequired": null,
+      "paidWhen": "You pay per generation, with no minimum commitment.",
+      "paidFrom": null,
+      "summary": "There is no free tier; you pay per image or video generation with no minimum commitment."
+    },
+    "source": "https://lumalabs.ai/api/pricing",
+    "fetchedAt": "2026-12-09",
+    "confidence": "docs"
+  },
+  "steps": {
+    "value": [
+      "Open [platform.lumalabs.ai/keys](https://platform.lumalabs.ai/keys).",
+      "Click **Create Key**.",
+      "Enter a name for the key and click **Create Key**.",
+      "Copy the key from the dialog before you close it."
+    ],
+    "source": "keystand-run",
+    "fetchedAt": "2026-12-05",
+    "confidence": "observed"
+  },
+  "related": [
+    "bfl",
+    "fal",
+    "replicate",
+    "runway"
+  ],
+  "review": "approved",
+  "drafted": "gemini-swarm 2026-12-05",
+  "faq": [
+    {
+      "q": "Is the Luma AI API free?",
+      "a": "No, the Luma AI API does not have a free tier. You pay per image or video generation with no minimum commitment."
+    },
+    {
+      "q": "How much does the Luma AI API cost?",
+      "a": "Luma AI charges per image and video generation with no minimum commitment. See their pricing page for current rates."
+    },
+    {
+      "q": "How long does it take to get a Luma AI API key?",
+      "a": "Once you have an account, it is 5 short steps in the dashboard, or one command: `keystand get lumalabs`."
+    }
+  ],
+  "seo": {
+    "title": "Luma AI API key: is it free? Pricing and how to get one",
+    "description": "The Luma AI API key has no free tier. Pay per generation with no minimum commitment. Get your key in one command using keystand get lumalabs.",
+    "h1": "Luma AI API key"
+  }
+}

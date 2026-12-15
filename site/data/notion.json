@@ -1,0 +1,68 @@
+{
+  "format": "keystand.page/1",
+  "site": "notion",
+  "name": "Notion",
+  "category": "productivity",
+  "what": "A connected workspace for notes, docs, and databases with an API to read and update content.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "Notion brings notes, documents, and databases into a single workspace. Its API lets scripts and automations read database rows, add pages, and update content.",
+      "Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you. Running `keystand get notion` opens Notion in your browser, creates the key, and saves NOTION_API_KEY to your .env or vault so your agent never sees it."
+    ],
+    "sources": [
+      "https://developers.notion.com/guides/get-started/authorization",
+      "https://developers.notion.com/guides/authorization/credential-security"
+    ],
+    "fetchedAt": "2026-12-09"
+  },
+  "ideas": {
+    "value": [
+      "Sync GitHub issues or customer feedback directly into a Notion task database.",
+      "Generate weekly project summaries and publish them as new Notion pages.",
+      "Append daily meeting notes and action items to a team wiki page."
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-09"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": true,
+      "free": "Free at $0 per seat / month with 512 MB of file storage and file uploads up to 5 MB each.",
+      "cardRequired": null,
+      "paidWhen": "When you need to upload files up to 5 GB each or need more storage.",
+      "paidFrom": "$10 per seat / month",
+      "summary": "Notion includes API access on its free $0 plan, with paid plans starting at $10 per seat / month for larger uploads and more storage."
+    },
+    "source": "https://www.notion.com/pricing",
+    "fetchedAt": "2026-12-09",
+    "confidence": "docs"
+  },
+  "steps": null,
+  "related": [
+    "airtable",
+    "linear",
+    "slack"
+  ],
+  "review": "approved",
+  "drafted": "gemini-swarm 2026-12-05",
+  "faq": [
+    {
+      "q": "Is the Notion API free?",
+      "a": "Yes. Notion includes API access on its Free plan at $0 per seat / month, with 512 MB of file storage and file uploads up to 5 MB each."
+    },
+    {
+      "q": "How much does the Notion API cost?",
+      "a": "The API is included at no extra charge. If you need larger file uploads or more storage, paid plans start at $10 per seat / month on the Plus plan."
+    },
+    {
+      "q": "How long does it take to get a Notion API key?",
+      "a": "Once you have an account, it is 5 short steps in the dashboard, or one command: `keystand get notion`."
+    }
+  ],
+  "seo": {
+    "title": "Notion API key: free tier, pricing and how to get one",
+    "description": "The Notion API key is free on the $0 plan. Paid plans start at $10 per seat / month, and keystand get notion saves your key in one command.",
+    "h1": "Notion API key"
+  }
+}

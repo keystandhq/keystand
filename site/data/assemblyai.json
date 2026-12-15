@@ -1,0 +1,100 @@
+{
+  "format": "keystand.page/1",
+  "site": "assemblyai",
+  "name": "AssemblyAI",
+  "category": "speech",
+  "what": "Voice AI models and APIs for speech-to-text, audio analysis, and text-to-speech.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "AssemblyAI specializes in speech models, from pre-recorded transcription to live streaming and voice agents. Its Universal-2 transcription model covers 99 languages for $0.15 /hr, while the free tier includes up to 185 hours of pre-recorded audio.",
+      "Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you. Once you are logged in, `keystand get assemblyai` opens the dashboard, creates your API key, and saves it to your .env or vault so your AI agent never sees it."
+    ],
+    "sources": [
+      "https://www.assemblyai.com/pricing"
+    ],
+    "fetchedAt": "2026-12-08"
+  },
+  "ideas": {
+    "value": [
+      "Transcribe team meetings with speaker labels and generate structured summaries.",
+      "Analyze recorded customer calls for sentiment, speaker roles, and key phrases.",
+      "Build a live audio captioner that streams microphone audio with real-time transcription."
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-08"
+  },
+  "snippet": {
+    "value": {
+      "lang": "bash",
+      "label": "List your transcripts",
+      "code": "curl -s \"https://api.assemblyai.com/v2/transcript?limit=5&status=completed\" \\\n  -H \"authorization: $ASSEMBLYAI_API_KEY\""
+    },
+    "source": "https://www.assemblyai.com/docs/api-reference/transcripts/list",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": true,
+      "free": "Up to 185 hours of pre-recorded transcription and 333 hours of streaming transcription, with no credit card required.",
+      "cardRequired": false,
+      "paidWhen": "When you move past the free tier to pay-as-you-go usage.",
+      "paidFrom": "Pay as you go from $0.15 /hr",
+      "summary": "Free tier with up to 185 hours of pre-recorded audio and no card required, then pay as you go from $0.15 /hr."
+    },
+    "source": "https://www.assemblyai.com/pricing",
+    "fetchedAt": "2026-12-08",
+    "confidence": "docs"
+  },
+  "steps": {
+    "value": [
+      "Sign in to your [AssemblyAI dashboard](https://www.assemblyai.com/dashboard).",
+      "Open **API Keys** ([assemblyai.com/dashboard/api-keys](https://www.assemblyai.com/dashboard/api-keys)).",
+      "Click **Create New API Key**, enter a descriptive name, and click **Create**.",
+      "Copy the key before leaving the page."
+    ],
+    "source": "keystand-run",
+    "fetchedAt": "2026-12-05",
+    "confidence": "observed"
+  },
+  "related": [
+    "deepgram",
+    "elevenlabs",
+    "speechmatics",
+    "cartesia"
+  ],
+  "review": "approved",
+  "drafted": "gemini-swarm 2026-12-05",
+  "faq": [
+    {
+      "q": "Is the AssemblyAI API free?",
+      "a": "Yes. AssemblyAI provides a free tier with up to 185 hours of pre-recorded transcription and 333 hours of streaming transcription, with no credit card required."
+    },
+    {
+      "q": "How much does the AssemblyAI API cost?",
+      "a": "Paid transcription starts at $0.15 /hr for the Universal-2 model on pay-as-you-go pricing, with billing based on monthly usage."
+    },
+    {
+      "q": "How long does it take to get an AssemblyAI API key?",
+      "a": "Once you have an account, it is 5 short steps in the dashboard, or one command: `keystand get assemblyai`."
+    }
+  ],
+  "seo": {
+    "title": "AssemblyAI API key: free tier, pricing and how to get one",
+    "description": "Get an AssemblyAI API key with up to 185 free transcription hours. Paid usage starts at $0.15 /hr. Keystand gets and saves your key in one command.",
+    "h1": "AssemblyAI API key"
+  },
+  "errors": {
+    "value": [
+      {
+        "when": "invalid",
+        "sdk": "HTTP 401",
+        "text": "{\"error\": \"Authentication error, API token missing/invalid\"}"
+      }
+    ],
+    "source": "https://www.assemblyai.com/docs/api-reference/transcripts/list",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
+  }
+}

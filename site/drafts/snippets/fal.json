@@ -1,0 +1,6 @@
+{
+  "site": "fal",
+  "snippet": null,
+  "errors": null,
+  "why": "Docs quickstart does not state that the clients read FAL_KEY and shows no complete curl; not verified."
+}

@@ -1,0 +1,89 @@
+{
+  "format": "keystand.page/1",
+  "site": "firecrawl",
+  "name": "Firecrawl",
+  "category": "search",
+  "what": "Firecrawl turns any website into clean markdown or structured data for AI agents.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "Web scrapers often return cluttered HTML that fills context with noise. Firecrawl renders dynamic JavaScript and turns any page into clean markdown or structured data, combining web search and crawling under one roof.",
+      "Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you. Once signed in, running `keystand get firecrawl` opens your dashboard, creates the key, and saves it to your .env or vault so your agent never sees it."
+    ],
+    "sources": [
+      "https://www.firecrawl.dev/pricing",
+      "https://docs.firecrawl.dev/introduction"
+    ],
+    "fetchedAt": "2026-12-08"
+  },
+  "ideas": {
+    "value": [
+      "Crawl a documentation site and convert every page into clean markdown.",
+      "Search the web and extract structured data from the top results.",
+      "Scrape dynamic web pages and feed the clean text into an AI research assistant."
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-08"
+  },
+  "snippet": {
+    "value": {
+      "lang": "bash",
+      "label": "Scrape a page",
+      "code": "curl -s -X POST \"https://api.firecrawl.dev/v2/scrape\" \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer $FIRECRAWL_API_KEY\" \\\n  -d '{\"url\": \"https://firecrawl.dev\", \"formats\": [\"markdown\"]}'"
+    },
+    "source": "https://docs.firecrawl.dev/introduction",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": true,
+      "free": "1,000 credits every month with no credit card required.",
+      "cardRequired": false,
+      "paidWhen": "When you need more than 1,000 credits a month, or want to upgrade beyond the free plan.",
+      "paidFrom": "$16/month",
+      "summary": "You get 1,000 free credits every month with no card required, and paid plans start at $16 a month."
+    },
+    "source": "https://www.firecrawl.dev/pricing",
+    "fetchedAt": "2026-12-08",
+    "confidence": "docs"
+  },
+  "steps": {
+    "value": [
+      "Sign in and open **API Keys** ([firecrawl.dev/app/api-keys](https://www.firecrawl.dev/app/api-keys)).",
+      "Click **Create**.",
+      "Fill in a name for the key and click **Create key**.",
+      "Copy the key."
+    ],
+    "source": "keystand-run",
+    "fetchedAt": "2026-12-05",
+    "confidence": "observed"
+  },
+  "related": [
+    "apify",
+    "tavily",
+    "exa",
+    "spider"
+  ],
+  "review": "approved",
+  "drafted": "gemini-swarm 2026-12-05",
+  "faq": [
+    {
+      "q": "Is the Firecrawl API free?",
+      "a": "Yes. Firecrawl offers a free plan with 1,000 credits every month and no credit card required."
+    },
+    {
+      "q": "How much does the Firecrawl API cost?",
+      "a": "The free tier includes 1,000 credits every month. Paid plans start at $16 a month billed annually (or $19 billed monthly) for 5,000 credits."
+    },
+    {
+      "q": "How long does it take to get a Firecrawl API key?",
+      "a": "Once you have an account, it is 5 short steps in the dashboard, or one command: `keystand get firecrawl`."
+    }
+  ],
+  "seo": {
+    "title": "Firecrawl API key: free tier, pricing and how to get one",
+    "description": "Firecrawl has a free tier with 1,000 credits every month. Paid plans start at $16/month. Get your API key in one command with keystand get firecrawl.",
+    "h1": "Firecrawl API key"
+  }
+}

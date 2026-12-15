@@ -1,0 +1,79 @@
+{
+  "format": "keystand.page/1",
+  "site": "postmark",
+  "name": "Postmark",
+  "category": "email",
+  "what": "Transactional email delivery for web applications, separating critical messages from bulk broadcasts.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "Postmark focuses on fast transactional delivery: password resets, welcome notes, and receipts. The platform routes transactional traffic away from bulk marketing broadcasts with separate message streams, protecting delivery reputations.",
+      "Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you. Once you log in, `keystand get postmark` opens the site in your browser, creates the Server token, and saves it to your environment file so your AI agent never sees it."
+    ],
+    "sources": [
+      "https://postmarkapp.com/support/article/1008-what-are-the-account-and-server-api-tokens"
+    ],
+    "fetchedAt": "2026-12-08"
+  },
+  "ideas": {
+    "value": [
+      "Send password reset emails and order confirmations from a web app.",
+      "Parse incoming support emails with webhooks and save them to a database.",
+      "Separate transactional notifications from weekly product newsletters using message streams."
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-08"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": true,
+      "free": "100 emails every month with no credit card required.",
+      "cardRequired": false,
+      "paidWhen": "When you need more than 100 emails a month.",
+      "paidFrom": "$15.00 /mo",
+      "summary": "Postmark offers 100 free emails each month with no card required, and paid plans start at $15.00 /mo."
+    },
+    "source": "https://postmarkapp.com/pricing",
+    "fetchedAt": "2026-12-08",
+    "confidence": "docs"
+  },
+  "steps": null,
+  "related": [
+    "resend",
+    "sendgrid",
+    "mailgun"
+  ],
+  "review": "approved",
+  "drafted": "gemini-swarm 2026-12-05",
+  "faq": [
+    {
+      "q": "Is the Postmark API free?",
+      "a": "Yes. The free Developer plan includes 100 emails every month with no credit card required, and it never expires."
+    },
+    {
+      "q": "How much does the Postmark API cost?",
+      "a": "Paid plans start at $15.00 /mo for 10,000 emails every month."
+    },
+    {
+      "q": "How long does it take to get a Postmark API key?",
+      "a": "Once you have an account, it is 5 short steps in the dashboard, or one command: `keystand get postmark`."
+    }
+  ],
+  "seo": {
+    "title": "Postmark API key: free tier, pricing and how to get one",
+    "description": "Get 100 free emails a month with Postmark, with paid plans from $15.00 /mo. Create your account and get your API key with keystand get postmark.",
+    "h1": "Postmark API key"
+  },
+  "errors": {
+    "value": [
+      {
+        "when": "invalid",
+        "sdk": "HTTP 401 (ErrorCode 10)",
+        "text": "Request does not contain a valid Server or Account token, or the wrong token type was used for the endpoint."
+      }
+    ],
+    "source": "https://postmarkapp.com/developer/api/overview",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
+  }
+}

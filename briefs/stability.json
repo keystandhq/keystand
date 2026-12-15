@@ -1,0 +1,49 @@
+{
+  "format": "keystand.brief/1",
+  "site": "stability",
+  "name": "Stability AI",
+  "updated": "2026-12-08",
+  "domains": {
+    "value": {
+      "official": [
+        "stability.ai",
+        "auth.stability.ai",
+        "platform.stability.ai",
+        "api.stability.ai"
+      ]
+    },
+    "source": "https://platform.stability.ai/account/keys",
+    "fetchedAt": "2026-12-08",
+    "confidence": "docs"
+  },
+  "dashboard": {
+    "value": {
+      "keysPage": "https://platform.stability.ai/account/keys",
+      "loginUrl": "https://platform.stability.ai/login"
+    },
+    "source": "https://platform.stability.ai/account/keys",
+    "fetchedAt": "2026-12-08",
+    "confidence": "docs",
+    "note": "To be confirmed live in a learning run."
+  },
+  "envVars": {
+    "value": {
+      "primary": "STABILITY_API_KEY"
+    },
+    "source": "https://platform.stability.ai/docs/api-reference",
+    "fetchedAt": "2026-12-08",
+    "confidence": "docs"
+  },
+  "check": {
+    "value": {
+      "url": "https://api.stability.ai/v1/user/account",
+      "method": "GET",
+      "header": "Authorization",
+      "value": "Bearer {key}"
+    },
+    "source": "https://platform.stability.ai/docs/api-reference",
+    "fetchedAt": "2026-12-08",
+    "confidence": "docs",
+    "note": "To be verified live before the recipe is signed."
+  }
+}

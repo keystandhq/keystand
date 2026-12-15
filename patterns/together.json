@@ -1,0 +1,84 @@
+{
+  "format": 1,
+  "site": "together",
+  "about": "Key pattern catalog for one provider (docs/research/key-masks.md §7). Regexes are full-matched. No key values: selfTest entries are specs expanded into obviously fake values at test time.",
+  "keyTypes": [
+    {
+      "id": "together.v1",
+      "site": "together",
+      "displayName": "Together AI key (tgp_v1_)",
+      "secret": true,
+      "regex": "tgp_v1_[A-Za-z0-9_-]{30,}",
+      "prefixes": [
+        "tgp_v1_"
+      ],
+      "length": {
+        "min": 37,
+        "max": 120
+      },
+      "alphabet": "base64url",
+      "prefixCollisions": [],
+      "envVars": [
+        "TOGETHER_API_KEY"
+      ],
+      "brief": "briefs/together.json",
+      "recipe": "recipes/together.json",
+      "display": {
+        "shape": "NAME_ONLY",
+        "note": "Name, Last seen, Status",
+        "confidence": "docs"
+      },
+      "shownOnce": true,
+      "listApi": null,
+      "regexFrom": "provider docs",
+      "confidence": "unverified",
+      "sources": [
+        "https://docs.together.ai/docs/api-keys-authentication"
+      ],
+      "notes": "prefix from recipe notes, not confirmed by any public source",
+      "selfTest": {
+        "matches": [
+          {
+            "len": 50
+          }
+        ]
+      }
+    },
+    {
+      "id": "together.legacy",
+      "site": "together",
+      "displayName": "Together AI legacy key",
+      "secret": true,
+      "regex": "[a-f0-9]{64}",
+      "prefixes": [],
+      "length": {
+        "min": 64,
+        "max": 64
+      },
+      "alphabet": "hex",
+      "prefixCollisions": [],
+      "needsContext": "64 hex is also a SHA-256, a Sentry legacy token, an OpenRouter body...: env var only",
+      "envVars": [
+        "TOGETHER_API_KEY"
+      ],
+      "brief": "briefs/together.json",
+      "recipe": null,
+      "display": {
+        "shape": "UNKNOWN",
+        "confidence": "unverified"
+      },
+      "shownOnce": null,
+      "listApi": null,
+      "regexFrom": "provider docs",
+      "confidence": "unverified",
+      "sources": [],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 64
+          }
+        ]
+      }
+    }
+  ]
+}

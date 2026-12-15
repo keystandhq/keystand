@@ -1,0 +1,91 @@
+/* Keystand design tokens: direction B "Clear trust" (chosen 2026-12-06).
+   One source for the website (site/build.ts), the extension popup and welcome page, and docs.
+   Light is the default; dark follows the OS unless a page sets data-theme. */
+
+:root {
+  /* Surfaces */
+  --ks-surface-0: #ffffff;   /* page ground */
+  --ks-surface-1: #f4f6fb;   /* cards, popups, install command */
+  --ks-surface-2: #e9eef8;   /* hover, selected rows */
+  --ks-line: #e3e8f2;        /* hairlines, card borders */
+  --ks-line-strong: #c9d2e3; /* secondary button border, inputs */
+
+  /* Text */
+  --ks-ink: #0f1b3d;         /* headings, wordmark */
+  --ks-text: #1f2a44;        /* body */
+  --ks-muted: #5a6683;       /* secondary text (5.9:1 on white) */
+
+  /* Brand */
+  --ks-blue: #2f5bea;        /* logo tile, primary buttons */
+  --ks-on-blue: #ffffff;     /* text and marks on blue (5.3:1) */
+  --ks-blue-text: #2549c9;   /* links on white */
+  --ks-blue-tint: #e8eeff;   /* selected, info backgrounds */
+
+  /* States: orange for danger, so it differs from green by more than hue */
+  --ks-ok: #15803d;
+  --ks-ok-tint: #dcfce7;
+  --ks-warn: #a16207;
+  --ks-warn-tint: #fef3c7;
+  --ks-danger: #c2410c;
+  --ks-danger-tint: #ffedd5;
+
+  /* Code and terminal (dark in both themes) */
+  --ks-code-bg: #0f1b3d;
+  --ks-code-text: #dbe4ff;
+  --ks-code-dim: #8790a8;
+  --ks-code-ok: #4ade80;
+
+  /* Type */
+  --ks-font: "Hanken Grotesk", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --ks-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --ks-text-display: 700 48px/52px var(--ks-font); /* hero; letter-spacing -0.025em */
+  --ks-text-h1: 700 32px/38px var(--ks-font);      /* letter-spacing -0.02em */
+  --ks-text-h2: 700 22px/28px var(--ks-font);
+  --ks-text-h3: 600 17px/24px var(--ks-font);
+  --ks-text-body: 400 15px/24px var(--ks-font);
+  --ks-text-small: 400 13px/20px var(--ks-font);
+  --ks-text-label: 600 11px/16px var(--ks-mono);   /* uppercase, letter-spacing 0.08em */
+  --ks-text-code: 400 13px/20px var(--ks-mono);
+
+  /* Spacing (4px grid) */
+  --ks-space-1: 4px;
+  --ks-space-2: 8px;
+  --ks-space-3: 12px;
+  --ks-space-4: 16px;
+  --ks-space-6: 24px;
+  --ks-space-8: 32px;
+  --ks-space-12: 48px;
+
+  /* Radius */
+  --ks-radius-sm: 8px;      /* inputs, small tiles */
+  --ks-radius-md: 12px;     /* code blocks */
+  --ks-radius-lg: 18px;     /* cards, popups, dialogs */
+  --ks-radius-pill: 999px;  /* buttons, install command, status chips */
+
+  --ks-shadow-popup: 0 12px 32px rgba(15, 27, 61, 0.16);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --ks-surface-0: #0b1020; --ks-surface-1: #121a30; --ks-surface-2: #1a2440;
+    --ks-line: #26314f; --ks-line-strong: #3a4769;
+    --ks-ink: #eef2ff; --ks-text: #d5dcf0; --ks-muted: #9aa6c4;
+    --ks-blue: #6f8fff; --ks-on-blue: #0b1020; --ks-blue-text: #8ea7ff; --ks-blue-tint: #1a2550;
+    --ks-ok: #4ade80; --ks-ok-tint: #0f2a1a; --ks-warn: #fbbf24; --ks-warn-tint: #2a2108;
+    --ks-danger: #fb923c; --ks-danger-tint: #2b160a;
+    --ks-code-bg: #060a16;
+    --ks-shadow-popup: 0 12px 32px rgba(0, 0, 0, 0.5);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --ks-surface-0: #0b1020; --ks-surface-1: #121a30; --ks-surface-2: #1a2440;
+  --ks-line: #26314f; --ks-line-strong: #3a4769;
+  --ks-ink: #eef2ff; --ks-text: #d5dcf0; --ks-muted: #9aa6c4;
+  --ks-blue: #6f8fff; --ks-on-blue: #0b1020; --ks-blue-text: #8ea7ff; --ks-blue-tint: #1a2550;
+  --ks-ok: #4ade80; --ks-ok-tint: #0f2a1a; --ks-warn: #fbbf24; --ks-warn-tint: #2a2108;
+  --ks-danger: #fb923c; --ks-danger-tint: #2b160a;
+  --ks-code-bg: #060a16;
+  --ks-shadow-popup: 0 12px 32px rgba(0, 0, 0, 0.5);
+  color-scheme: dark;
+}

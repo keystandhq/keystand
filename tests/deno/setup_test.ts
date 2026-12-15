@@ -1,0 +1,400 @@
+// `keystand setup` (src/cli/setup.ts): the Claude Code settings merge, the TTY gate (no terminal or --json: the
+// snippet, nothing written), user vs project scope, pairing in step 1, the setup record, `doctor`'s Claude Code line
+// and `init`'s hint. Every HOME here is a temp folder: never the real ~/.claude or ~/.keystand.
+import { assert, assertEquals, assertThrows } from "./_assert.ts";
+import { allowTestRoots, deadPort, fakeTools, tempHome, tsCli } from "./_helpers.ts";
+import type { Term } from "../../src/cli/settings.ts";
+import { HelperDown } from "../../src/cli/next.ts";
+import {
+  BACKUP_SUFFIX,
+  cmdSetup,
+  coversKeystand,
+  mergeAllow,
+  RULE,
+  SettingsJsonError,
+  type SetupIO,
+  snippet,
+  writeAllow,
+} from "../../src/cli/setup.ts";
+
+allowTestRoots();
+type Obj = Record<string, any>;
+
+// ---------------------------------------------------------------- the merge (pure)
+const OTHER = "Bash(git log:*)"; // a rule someone else added
+
+Deno.test("setup merge: a missing file becomes just our rule", () => {
+  const r = mergeAllow(null, [RULE]);
+  assertEquals(r.added, [RULE]);
+  assertEquals(JSON.parse(r.text), { permissions: { allow: [RULE] } });
+  assert(r.text.endsWith("\n"));
+});
+
+Deno.test("setup merge: an existing allow list keeps its entries, order, other keys and indent", () => {
+  const orig = JSON.stringify(
+    {
+      model: "opus",
+      permissions: { allow: ["Bash(git status:*)", "Read(~/notes/**)"], deny: ["Bash(rm:*)"], defaultMode: "default" },
+      hooks: { Stop: [{ hooks: [{ type: "command", command: "say done" }] }] },
+      env: { FOO: "1" },
+    },
+    null,
+    4,
+  ); // no trailing newline, 4-space indent
+  const r = mergeAllow(orig, [RULE, OTHER]);
+  assertEquals(r.added, [RULE, OTHER]);
+  const before = JSON.parse(orig), after = JSON.parse(r.text);
+  assertEquals(after.permissions.allow, ["Bash(git status:*)", "Read(~/notes/**)", RULE, OTHER]);
+  after.permissions.allow = before.permissions.allow;
+  assertEquals(after, before, "everything else untouched");
+  assertEquals(Object.keys(JSON.parse(r.text)), ["model", "permissions", "hooks", "env"], "key order kept");
+  assert(r.text.includes('\n    "model"'), "4-space indent kept");
+  assert(!r.text.endsWith("\n"), "no trailing newline added");
+  // only the allow lines differ from the original text
+  const a = orig.split("\n"), b = r.text.split("\n");
+  assertEquals(b.length, a.length + 2);
+});
+
+Deno.test("setup merge: idempotent, no duplicates; nothing changes when the rule is there", () => {
+  const once = mergeAllow('{\n  "permissions": {\n    "allow": ["Bash(keystand:*)"]\n  }\n}\n', [RULE]);
+  assertEquals(once.added, []);
+  assertEquals(once.text, '{\n  "permissions": {\n    "allow": ["Bash(keystand:*)"]\n  }\n}\n', "byte for byte");
+  const two = mergeAllow(mergeAllow("{}", [RULE]).text, [RULE, OTHER]);
+  assertEquals(two.added, [OTHER]);
+  assertEquals(JSON.parse(two.text).permissions.allow, [RULE, OTHER]);
+});
+
+Deno.test("setup merge: invalid JSON or a shape we won't touch is refused", () => {
+  for (
+    const bad of [
+      "{nope",
+      "[1,2]",
+      '"x"',
+      '{"permissions": []}',
+      '{"permissions": {"allow": "Bash"}}',
+      '{"permissions": {"allow": [1]}}',
+    ]
+  ) {
+    assertThrows(() => mergeAllow(bad, [RULE]));
+  }
+  assertEquals(JSON.parse(mergeAllow("", [RULE]).text), { permissions: { allow: [RULE] } }, "an empty file is {}");
+});
+
+Deno.test("setup: coversKeystand knows our rule, its newer spelling and all-of-Bash, nothing narrower", () => {
+  assert(coversKeystand([RULE]));
+  assert(coversKeystand(["Bash(keystand *)"]));
+  assert(coversKeystand(["Bash"]));
+  assert(!coversKeystand(["Bash(keystand get:*)"]));
+  assert(!coversKeystand(["Bash(keystand-py:*)"]));
+  assert(!coversKeystand(undefined));
+  assertEquals(JSON.parse(snippet([RULE])), { permissions: { allow: [RULE] } });
+});
+
+Deno.test("setup writeAllow: backup first, then the merge; again: nothing; invalid JSON: nothing written", async () => {
+  const d = await tempHome();
+  const f = `${d}/.claude/settings.json`;
+  await Deno.mkdir(`${d}/.claude`);
+  const orig = '{\n  "theme": "dark",\n  "permissions": {\n    "allow": [\n      "Bash(ls:*)"\n    ]\n  }\n}\n';
+  await Deno.writeTextFile(f, orig);
+  const r = await writeAllow(f, [RULE]);
+  assertEquals(r, { added: [RULE], backup: f + BACKUP_SUFFIX });
+  assertEquals(await Deno.readTextFile(f + BACKUP_SUFFIX), orig, "the backup is the file as it was");
+  assertEquals(
+    await Deno.readTextFile(f),
+    '{\n  "theme": "dark",\n  "permissions": {\n    "allow": [\n      "Bash(ls:*)",\n      "Bash(keystand:*)"\n    ]\n  }\n}\n',
+  );
+  await Deno.remove(f + BACKUP_SUFFIX);
+  assertEquals(await writeAllow(f, [RULE]), { added: [], backup: null });
+  assert(!(await exists(f + BACKUP_SUFFIX)), "no change, no backup");
+  await Deno.writeTextFile(f, "{broken");
+  let threw = false;
+  try {
+    await writeAllow(f, [RULE]);
+  } catch (e) {
+    threw = e instanceof SettingsJsonError;
+  }
+  assert(threw);
+  assertEquals(await Deno.readTextFile(f), "{broken");
+  assert(!(await exists(f + BACKUP_SUFFIX)));
+  // a missing file (and folder) is created
+  const g = `${d}/proj/.claude/settings.json`;
+  assertEquals((await writeAllow(g, [RULE])).backup, null);
+  assertEquals(JSON.parse(await Deno.readTextFile(g)), { permissions: { allow: [RULE] } });
+});
+
+// ---------------------------------------------------------------- the command
+async function exists(p: string) {
+  try {
+    await Deno.lstat(p);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+interface World {
+  home: string; // the user's home
+  kr: string; // ~/.keystand
+  proj: string; // a git repo, the current folder
+  outs: string[];
+  c: any;
+}
+
+async function world(claude = true): Promise<World> {
+  const home = await Deno.realPath(await tempHome());
+  const kr = `${home}/.keystand`, proj = `${home}/proj`;
+  await Deno.mkdir(kr, { recursive: true });
+  await Deno.mkdir(`${proj}/.git`, { recursive: true });
+  if (claude) await Deno.mkdir(`${home}/.claude`);
+  allowTestRoots(home);
+  const outs: string[] = [];
+  const c = {
+    home: kr,
+    places: null,
+    repo: null,
+    registry: null,
+    out: (s = "") => outs.push(s),
+    err: (s: string) => outs.push(s),
+  };
+  return { home, kr, proj, outs, c };
+}
+
+/** A terminal that answers by the question's words (unknown questions: Enter). */
+function term(tty: boolean, answers: [string, string][] = [], asked: string[] = []): Term {
+  return {
+    stdinTty: () => tty,
+    stdoutTty: () => tty,
+    ask: (q) => {
+      asked.push(q);
+      return answers.find(([k]) => q.includes(k))?.[1] ?? "";
+    },
+  };
+}
+
+function io(w: World, t: Term, o: Partial<SetupIO> = {}): SetupIO {
+  return {
+    term: t,
+    home: w.home,
+    cwd: w.proj,
+    which: () => Promise.resolve(null),
+    call: () => Promise.reject(new HelperDown()),
+    now: () => new Date("2026-12-08T10:00:00Z"),
+    ...o,
+  };
+}
+
+Deno.test("setup without a terminal: the report and the snippet, nothing written, exit 2", async () => {
+  const w = await world();
+  const asked: string[] = [];
+  const code = await cmdSetup(w.c, [], {}, io(w, term(false, [["yes", "yes"]], asked)));
+  assertEquals(code, 2);
+  assertEquals(asked, [], "never asks");
+  const text = w.outs.join("\n");
+  assert(text.includes("No terminal: nothing will be changed"), text);
+  assert(text.includes('"Bash(keystand:*)"'), "prints the snippet");
+  assert(text.includes("keystand start"), text);
+  assert(text.includes("Codex CLI"), text);
+  assert(!(await exists(`${w.home}/.claude/settings.json`)));
+  assert(!(await exists(`${w.proj}/.claude`)));
+  assert(!(await exists(`${w.kr}/setup.json`)), "no setup record without a human");
+});
+
+Deno.test("setup --json: where the machine stands, the snippet, nothing written, even at a terminal", async () => {
+  const w = await world();
+  const asked: string[] = [];
+  const code = await cmdSetup(w.c, [], { "--json": true }, io(w, term(true, [["", "yes"]], asked)));
+  assertEquals(code, 2);
+  assertEquals(asked, []);
+  const j = JSON.parse(w.outs.join("\n"));
+  assertEquals(j.schema, "keystand.setup/1");
+  assertEquals(j.helper, "not running");
+  assertEquals(j.claudeCode.detected, true);
+  assertEquals(j.claudeCode.allowed, false);
+  assertEquals(j.claudeCode.snippet, { permissions: { allow: [RULE] } });
+  assertEquals(j.claudeCode.files.map((f: Obj) => f.path), [
+    "~/.claude/settings.json",
+    "~/proj/.claude/settings.json",
+    "~/proj/.claude/settings.local.json",
+  ]);
+  assert(!(await exists(`${w.home}/.claude/settings.json`)));
+  assert(!(await exists(`${w.kr}/setup.json`)));
+});
+
+Deno.test("setup at a terminal, user scope: yes adds exactly our rule (never keystand-py's, even when one is on PATH)", async () => {
+  const w = await world();
+  await Deno.writeTextFile(`${w.home}/.claude/settings.json`, '{\n  "model": "opus"\n}\n');
+  const t = term(true, [["s to skip", "s"], ["u = every project", "u"], ["Type yes to add", "yes"]]);
+  const which = (n: string) => Promise.resolve(n === "keystand-py" ? "/usr/local/bin/keystand-py" : null);
+  assertEquals(await cmdSetup(w.c, [], {}, io(w, t, { which })), 0);
+  const s = JSON.parse(await Deno.readTextFile(`${w.home}/.claude/settings.json`));
+  assertEquals(s, { model: "opus", permissions: { allow: [RULE] } });
+  assertEquals(await Deno.readTextFile(`${w.home}/.claude/settings.json${BACKUP_SUFFIX}`), '{\n  "model": "opus"\n}\n');
+  assert(!(await exists(`${w.proj}/.claude`)), "the project is untouched");
+  const text = w.outs.join("\n");
+  assert(text.includes("Added Bash(keystand:*) to ~/.claude/settings.json"), text);
+  assert(text.includes("Undo: delete"), text);
+  assert(text.includes("can't loosen a setting"), "says why it is safe");
+  assert(text.includes("chained"), "warns about chained commands");
+  assert(text.includes("keystand init") && text.includes("keystand plan"), "the next step");
+  const rec = JSON.parse(await Deno.readTextFile(`${w.kr}/setup.json`));
+  assertEquals(Object.keys(rec).sort(), ["at", "schema", "version"], "nothing personal");
+  assertEquals(rec.at, "2026-12-08T10:00:00.000Z");
+  // run again: already allowed, nothing asked about it
+  w.outs.length = 0;
+  const asked: string[] = [];
+  assertEquals(await cmdSetup(w.c, [], {}, io(w, term(true, [["s to skip", "s"]], asked), { which })), 0);
+  assert(w.outs.join("\n").includes("already allows keystand commands (~/.claude/settings.json)"));
+  assert(!asked.some((q) => q.includes("every project")));
+});
+
+Deno.test("setup at a terminal, project scope: only <repo>/.claude/settings.json; not yes: nothing", async () => {
+  const w = await world();
+  await Deno.mkdir(`${w.proj}/sub`);
+  const t = term(true, [["s to skip", "s"], ["u = every project", "p"], ["Type yes to add", "yes"]]);
+  assertEquals(await cmdSetup(w.c, [], {}, io(w, t, { cwd: `${w.proj}/sub` })), 0);
+  assertEquals(JSON.parse(await Deno.readTextFile(`${w.proj}/.claude/settings.json`)), {
+    permissions: { allow: [RULE] },
+  });
+  assert(!(await exists(`${w.home}/.claude/settings.json`)), "the user file is untouched");
+  // another machine state: the human says something other than yes
+  const v = await world();
+  const t2 = term(true, [["s to skip", "s"], ["u = every project", "u"], ["Type yes to add", "y"]]);
+  assertEquals(await cmdSetup(v.c, [], {}, io(v, t2)), 0);
+  assert(v.outs.join("\n").includes("Not changed."));
+  assert(!(await exists(`${v.home}/.claude/settings.json`)));
+});
+
+Deno.test("setup: invalid settings.json is refused with a message and the snippet; the file stays", async () => {
+  const w = await world();
+  await Deno.writeTextFile(`${w.home}/.claude/settings.json`, "{oops");
+  const t = term(true, [["s to skip", "s"], ["u = every project", "u"], ["Type yes to add", "yes"]]);
+  assertEquals(await cmdSetup(w.c, [], {}, io(w, t)), 0);
+  assertEquals(await Deno.readTextFile(`${w.home}/.claude/settings.json`), "{oops");
+  assert(!(await exists(`${w.home}/.claude/settings.json${BACKUP_SUFFIX}`)));
+  const text = w.outs.join("\n");
+  assert(text.includes("can't be read safely (it isn't valid JSON)"), text);
+  assert(text.includes('"Bash(keystand:*)"'), text);
+});
+
+Deno.test("setup: no Claude Code here (no ~/.claude, no claude on PATH): no question, pointers for others", async () => {
+  const w = await world(false);
+  const asked: string[] = [];
+  assertEquals(await cmdSetup(w.c, [], {}, io(w, term(true, [["s to skip", "s"]], asked))), 0);
+  const text = w.outs.join("\n");
+  assert(text.includes("Claude Code: not found here."), text);
+  assert(text.includes("Cursor") && text.includes("Gemini CLI"), text);
+  assert(!asked.some((q) => q.includes("every project")));
+  assert(!(await exists(`${w.home}/.claude`)));
+  // claude on PATH alone counts as Claude Code
+  const v = await world(false);
+  const which = (n: string) => Promise.resolve(n === "claude" ? "/opt/bin/claude" : null);
+  await cmdSetup(v.c, [], {}, io(v, term(false), { which }));
+  assert(v.outs.join("\n").includes("Claude Code asks you before every shell command"));
+});
+
+Deno.test("setup step 1: a running helper with no pairing asks for the popup's code and pairs", async () => {
+  const w = await world(false);
+  let paired: Obj[] = [];
+  const calls: string[] = [];
+  const call = (m: string, p: string, b?: unknown) => {
+    calls.push(`${m} ${p}`);
+    if (p === "/health") return Promise.resolve([200, { paired: paired.length }] as [number, Obj]);
+    if (p === "/pair/list") return Promise.resolve([200, { paired, pending: [] }] as [number, Obj]);
+    if (p === "/profiles") {
+      return Promise.resolve([200, paired.map((x) => ({ profile: x.profile }))] as unknown as [number, Obj]);
+    }
+    if (p === "/pair/confirm") {
+      if ((b as Obj).code !== "123456") {
+        return Promise.resolve([404, { error: "no pairing request with that code" }] as [number, Obj]);
+      }
+      paired = [{ profile: "PROFILE_EMAIL" }];
+      return Promise.resolve([200, { profile: "PROFILE_EMAIL" }] as [number, Obj]);
+    }
+    return Promise.resolve([404, {}] as [number, Obj]);
+  };
+  let n = 0;
+  const t: Term = {
+    stdinTty: () => true,
+    stdoutTty: () => true,
+    ask: (q) => q.includes("Type the code") ? ["12", "999999", "123456"][n++] : "",
+  };
+  assertEquals(await cmdSetup(w.c, [], {}, io(w, t, { call })), 0);
+  const text = w.outs.join("\n");
+  assert(text.includes("helper: running"), text);
+  assert(text.includes("That isn't 6 digits."), text);
+  assert(text.includes("no pairing request with that code"), text);
+  assert(text.includes("paired: Chrome profile PROFILE_EMAIL"), text);
+  assert(text.includes("paired: PROFILE_EMAIL (connected)"), text);
+  assertEquals(calls.filter((x) => x === "POST /pair/confirm").length, 2);
+});
+
+Deno.test("setup step 2/3: approvals go through settings' own TTY yes; telemetry off works", async () => {
+  const w = await world(false);
+  const t = term(true, [["s to skip", "s"], ["Type t to see", "t"], ["Type yes to allow", "yes"], ["Type off", "off"]]);
+  assertEquals(await cmdSetup(w.c, [], {}, io(w, t)), 0);
+  const cfg = JSON.parse(await Deno.readTextFile(`${w.kr}/config.json`));
+  assertEquals(cfg.policy.mint_approval, "trusted");
+  // telemetry is asked only when it's on (the test env may set DO_NOT_TRACK)
+  if (w.outs.join("\n").includes("Type off")) assertEquals(cfg.policy.anonymous_telemetry, false);
+  // without the settings' yes, nothing loosens
+  const v = await world(false);
+  const t2 = term(true, [["s to skip", "s"], ["Type t to see", "t"], ["Type yes to allow", "no"]]);
+  await cmdSetup(v.c, [], {}, io(v, t2));
+  const c2 = await Deno.readTextFile(`${v.kr}/config.json`).catch(() => "{}");
+  assertEquals(JSON.parse(c2).policy?.mint_approval, undefined);
+});
+
+// ---------------------------------------------------------------- doctor and init (the real CLI, a temp HOME)
+async function cliEnv(home: string) {
+  const tools = await fakeTools(home);
+  return { PATH: tools.path, KEYSTAND_NEXT_PORT: String(deadPort()) };
+}
+
+Deno.test("doctor: a Claude Code line only with ~/.claude: warn without our rule, ok with it", async () => {
+  const home = await Deno.realPath(await tempHome());
+  allowTestRoots(home);
+  const proj = `${home}/proj`;
+  await Deno.mkdir(proj);
+  const env = await cliEnv(home);
+  const line = async () => {
+    const r = await tsCli(["doctor", "--json"], home, proj, { env });
+    return JSON.parse(r.stdout).checks.find((x: Obj) => x.text.includes("Claude Code")) ?? null;
+  };
+  assertEquals(await line(), null, "no ~/.claude: no line");
+  await Deno.mkdir(`${home}/.claude`);
+  assertEquals(await line(), {
+    level: "warn",
+    text: "Claude Code asks before every keystand command",
+    next: "keystand setup (step 4)",
+  });
+  await Deno.mkdir(`${proj}/.claude`);
+  await Deno.writeTextFile(`${proj}/.claude/settings.local.json`, JSON.stringify({ permissions: { allow: [RULE] } }));
+  assertEquals((await line()).level, "ok");
+  await Deno.remove(`${proj}/.claude`, { recursive: true });
+  await Deno.writeTextFile(`${home}/.claude/settings.json`, JSON.stringify({ permissions: { allow: [RULE] } }));
+  assertEquals(await line(), {
+    level: "ok",
+    text: "Claude Code may run keystand commands (~/.claude/settings.json)",
+    next: null,
+  });
+});
+
+Deno.test("init: one hint to run keystand setup until it has run (text only)", async () => {
+  const home = await Deno.realPath(await tempHome());
+  allowTestRoots(home);
+  const proj = `${home}/proj`;
+  await Deno.mkdir(`${proj}/.git`, { recursive: true });
+  await Deno.writeTextFile(`${proj}/package.json`, "{}");
+  const env = await cliEnv(home);
+  let r = await tsCli(["init"], home, proj, { env });
+  assert(r.stderr.includes("first time on this machine? Run keystand setup once"), r.stderr);
+  r = await tsCli(["init", "--json"], home, proj, { env });
+  assert(!r.stderr.includes("keystand setup"), "not in --json");
+  await Deno.mkdir(`${home}/.keystand`, { recursive: true });
+  await Deno.writeTextFile(
+    `${home}/.keystand/setup.json`,
+    JSON.stringify({ schema: "keystand.setup/1", at: "2026-12-08T10:00:00.000Z", version: "x" }),
+  );
+  r = await tsCli(["init"], home, proj, { env });
+  assert(!r.stderr.includes("keystand setup"), r.stderr);
+});

@@ -1,0 +1,60 @@
+{
+  "format": 1,
+  "site": "resend",
+  "about": "Key pattern catalog for one provider (docs/research/key-masks.md §7). Regexes are full-matched. No key values: selfTest entries are specs expanded into obviously fake values at test time.",
+  "keyTypes": [
+    {
+      "id": "resend.api",
+      "site": "resend",
+      "displayName": "Resend API key",
+      "secret": true,
+      "regex": "re_[1-9A-HJ-NP-Za-km-z]{8}_[1-9A-HJ-NP-Za-km-z]{24}",
+      "prefixes": [
+        "re_"
+      ],
+      "length": {
+        "min": 36,
+        "max": 36
+      },
+      "alphabet": "base62",
+      "structural": "_",
+      "prefixCollisions": [],
+      "envVars": [
+        "RESEND_API_KEY"
+      ],
+      "brief": "briefs/resend.json",
+      "recipe": "recipes/resend.json",
+      "display": {
+        "shape": "PREFIX_HEAD",
+        "head": 8,
+        "maskChar": "…",
+        "note": "Token column 're_XXXXXXXX…' from memory",
+        "confidence": "unverified"
+      },
+      "shownOnce": true,
+      "listApi": {
+        "endpoint": "GET /api-keys",
+        "fields": [
+          "id",
+          "name",
+          "created_at",
+          "last_used_at"
+        ]
+      },
+      "regexFrom": "format facts as documented by trufflehog detector (AGPL-3.0: fact only, regex re-authored)",
+      "confidence": "docs",
+      "sources": [
+        "https://resend.com/docs/api-reference/api-keys/list-api-keys"
+      ],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 36,
+            "head": "Fake2Fak",
+            "fill": "_fake2fakefake2fakefake2fake"
+          }
+        ]
+      }
+    }
+  ]
+}

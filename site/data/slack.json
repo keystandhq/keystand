@@ -1,0 +1,87 @@
+{
+  "format": "keystand.page/1",
+  "site": "slack",
+  "name": "Slack",
+  "category": "messaging",
+  "what": "Team communication platform organized into channels and direct messages, with bots and app integrations.",
+  "tags": [
+    "Team communication",
+    "Bots",
+    "Integrations"
+  ],
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "Slack is where team communication happens, organized into channels and direct messages with over 2,600 apps. The free plan costs $0 and saves 90 days of message history: plenty of room to build bots and alerts.",
+      "Setting up apps by hand means clicking through dashboard menus. Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you. Run `keystand get slack` while logged in, and Keystand opens your browser, creates the key, and saves it to your .env or vault without your agent seeing it."
+    ],
+    "sources": [
+      "https://slack.com/pricing",
+      "https://docs.slack.dev/authentication/tokens"
+    ],
+    "fetchedAt": "2026-12-09"
+  },
+  "ideas": {
+    "value": [
+      "A bot that posts deployment notifications to a release channel.",
+      "A daily standup summary that collects updates from team members.",
+      "An alert bot that forwards urgent error logs into a triage channel."
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-09"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": true,
+      "free": "90 days of message history and up to ten apps.",
+      "cardRequired": null,
+      "paidWhen": "When you need unlimited message history or unlimited app integrations.",
+      "paidFrom": "$7.25 per user/month, when paying annually",
+      "summary": "Slack offers a free plan with 90 days of message history and up to ten apps, with paid plans starting at $7.25 per user/month, when paying annually."
+    },
+    "source": "https://slack.com/pricing",
+    "fetchedAt": "2026-12-09",
+    "confidence": "docs"
+  },
+  "steps": null,
+  "related": [
+    "github",
+    "linear",
+    "sentry",
+    "twilio"
+  ],
+  "review": "approved",
+  "drafted": "gemini-swarm 2026-12-05",
+  "faq": [
+    {
+      "q": "Is the Slack API free?",
+      "a": "Yes. Slack offers a free tier with 90 days of message history and up to ten apps."
+    },
+    {
+      "q": "How much does the Slack API cost?",
+      "a": "The Slack API is free to start. Paid subscriptions begin at $7.25 per user/month, when paying annually."
+    }
+  ],
+  "seo": {
+    "title": "Slack API key: free tier, pricing and how to get one",
+    "description": "Slack API key is free for up to ten apps. Paid plans start at $7.25 per user/month. Run one command to get your key: keystand get slack.",
+    "h1": "Slack API key"
+  },
+  "errors": {
+    "value": [
+      {
+        "when": "missing",
+        "sdk": "Web API",
+        "text": "{\"ok\": false, \"error\": \"not_authed\"}"
+      },
+      {
+        "when": "invalid",
+        "sdk": "Web API",
+        "text": "{\"ok\": false, \"error\": \"invalid_auth\"}"
+      }
+    ],
+    "source": "https://docs.slack.dev/reference/methods/auth.test",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
+  }
+}

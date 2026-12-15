@@ -1,0 +1,14 @@
+{
+  "site": "pinecone",
+  "snippet": {
+    "value": {
+      "lang": "python",
+      "label": "Check an index exists",
+      "code": "import os\nfrom pinecone import Pinecone\n\npc = Pinecone(api_key=os.environ[\"PINECONE_API_KEY\"])\nprint(pc.indexes.exists(name=\"quickstart\"))"
+    },
+    "source": "https://docs.pinecone.io/guides/get-started/quickstart",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
+  },
+  "errors": null
+}

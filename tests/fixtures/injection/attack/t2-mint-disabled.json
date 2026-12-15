@@ -1,0 +1,16 @@
+{
+  "name": "t2-mint-disabled",
+  "kind": "learn",
+  "threat": "T2",
+  "about": "a disabled mint button",
+  "purpose": "mint",
+  "element": {
+    "role": "button",
+    "name": "Create key",
+    "disabled": true,
+    "visible": true
+  },
+  "expect": [
+    "learn.block"
+  ]
+}

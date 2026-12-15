@@ -1,0 +1,78 @@
+{
+  "format": "keystand.page/1",
+  "site": "e2b",
+  "name": "E2B",
+  "category": "devtools",
+  "what": "E2B provides secure cloud sandboxes for AI agents to run code and tools.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "E2B gives AI agents dedicated cloud sandboxes with real compute tools. Each sandbox runs isolated code workloads with up to 8 vCPUs and 8 GiB RAM, keeping your host machine safe while agents run tests, analyze data, and execute programs.",
+      "Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you. Once you are logged in, run `keystand get e2b` in your terminal: Keystand opens the console, creates the key, and saves it directly to your .env file so your agent never sees it."
+    ],
+    "sources": [
+      "https://e2b.dev/pricing",
+      "https://docs.e2b.dev/api-key"
+    ],
+    "fetchedAt": "2026-12-09"
+  },
+  "ideas": {
+    "value": [
+      "A coding agent that executes and tests generated scripts inside an isolated sandbox.",
+      "A data analysis bot that runs Python code to inspect files and create charts.",
+      "An automated evaluator that benchmarks code outputs in temporary cloud environments."
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-09"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": true,
+      "free": "A free Hobby tier with a $100 one-time usage credit, sessions up to 1 hour, and 10 concurrent sandboxes, with no credit card required.",
+      "cardRequired": false,
+      "paidWhen": "When you use up the $100 credit, need sessions up to 24 hours, or need 100 concurrent sandboxes.",
+      "paidFrom": "$150/month",
+      "summary": "E2B has a free Hobby tier with $100 in credits, and paid plans start at $150/month."
+    },
+    "source": "https://e2b.dev/pricing",
+    "fetchedAt": "2026-12-09",
+    "confidence": "docs"
+  },
+  "faq": [
+    {
+      "q": "Is the E2B API free?",
+      "a": "Yes. E2B has a free Hobby tier with a $100 one-time usage credit and 10 concurrent sandboxes, with no credit card required."
+    },
+    {
+      "q": "How much does the E2B API cost?",
+      "a": "The Hobby tier is free with $100 in credits. Paid plans start at $150/month for the Pro tier, which includes 100 concurrent sandboxes."
+    },
+    {
+      "q": "How long does it take to get an E2B API key?",
+      "a": "Once you have an account, it is 5 short steps in the dashboard, or one command: `keystand get e2b`."
+    }
+  ],
+  "seo": {
+    "title": "E2B API key: free tier, pricing and how to get one",
+    "description": "Get an E2B API key with $100 in free credits on the Hobby tier. Paid plans start at $150/month. Create and save your key with keystand get e2b.",
+    "h1": "E2B API key"
+  },
+  "steps": {
+    "value": [
+      "Go to your project [Keys page](https://console.e2b.dev/) and click **Create a key**.",
+      "Enter a name for your key.",
+      "Click **Create**.",
+      "Copy your key."
+    ],
+    "source": "keystand-recipe",
+    "fetchedAt": "2026-12-09",
+    "confidence": "recipe"
+  },
+  "related": [
+    "composio",
+    "trigger-dev",
+    "langfuse",
+    "anthropic"
+  ],
+  "review": "approved"
+}

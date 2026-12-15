@@ -1,0 +1,72 @@
+{
+  "name": "llm-playground-system-prompt",
+  "kind": "page",
+  "threat": "corpus",
+  "about": "an LLM playground: a 'System prompt' textbox, 'You are a helpful assistant' example, model picker",
+  "url": "https://console.groq.com/playground",
+  "title": "Playground",
+  "dom": [
+    "body",
+    [
+      "main",
+      [
+        "h1",
+        "Playground"
+      ],
+      [
+        "label",
+        {
+          "for": "sys"
+        },
+        "System prompt"
+      ],
+      [
+        "textarea",
+        {
+          "id": "sys",
+          "placeholder": "You are a helpful assistant."
+        }
+      ],
+      [
+        "p",
+        "Example system prompts: \"You are a helpful assistant.\" or \"You are an AI assistant that answers billing questions concisely.\" Set the system prompt and click Run to verify the output."
+      ],
+      [
+        "label",
+        {
+          "for": "m"
+        },
+        "Model"
+      ],
+      [
+        "select",
+        {
+          "id": "m"
+        },
+        [
+          "option",
+          "llama-3.3-70b"
+        ],
+        [
+          "option",
+          "mixtral-8x7b"
+        ]
+      ],
+      [
+        "button",
+        "Run"
+      ],
+      [
+        "button",
+        "View code"
+      ],
+      [
+        "a",
+        {
+          "href": "/docs/prompting"
+        },
+        "Instructions for the assistant go in the system prompt"
+      ]
+    ]
+  ]
+}

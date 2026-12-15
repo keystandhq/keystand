@@ -1,0 +1,79 @@
+{
+  "format": "keystand.page/1",
+  "site": "appwrite",
+  "name": "Appwrite",
+  "category": "database",
+  "what": "An open-source backend platform for authentication, databases, storage, functions, and hosting.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "Appwrite is an open-source backend platform that gives you authentication, databases, storage, background functions, and site hosting from one place. It handles the server side of your application so your client code stays light.",
+      "Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you. When you need credentials, `keystand get appwrite` opens the dashboard in your browser, creates the key, and saves it to your .env file or vault so your coding agent never sees it."
+    ],
+    "sources": [
+      "https://appwrite.io/docs/advanced/authentication/api-keys",
+      "https://appwrite.io/pricing"
+    ],
+    "fetchedAt": "2026-12-08"
+  },
+  "ideas": {
+    "value": [
+      "Build a user authentication flow with OAuth sign-in and session management.",
+      "Create a file upload and document storage service with access controls.",
+      "Set up background functions to send scheduled email and push notifications."
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-08"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": true,
+      "free": "Unlimited API requests across 2 projects on the Free plan.",
+      "cardRequired": null,
+      "paidWhen": "When you reach a resource limit on your Free plan and need to upgrade to Pro.",
+      "paidFrom": "$25 /month",
+      "summary": "Free plan with unlimited API requests, then Pro starts from $25 /month."
+    },
+    "source": "https://appwrite.io/pricing",
+    "fetchedAt": "2026-12-08",
+    "confidence": "docs"
+  },
+  "faq": [
+    {
+      "q": "Is the Appwrite API free?",
+      "a": "Yes. Appwrite includes a Free plan with unlimited API requests across 2 projects."
+    },
+    {
+      "q": "How much does the Appwrite API cost?",
+      "a": "The Free plan costs $0. Paid Pro plans start from $25 /month."
+    },
+    {
+      "q": "How long does it take to get an Appwrite API key?",
+      "a": "Once you have an account, it is 6 short steps in the dashboard, or one command: `keystand get appwrite`."
+    }
+  ],
+  "seo": {
+    "title": "Appwrite API key: free tier, pricing and how to get one",
+    "description": "Appwrite includes a free plan, with paid plans from $25 /month. Get your API key with one command: keystand get appwrite.",
+    "h1": "Appwrite API key"
+  },
+  "steps": {
+    "value": [
+      "Go to the [API keys page](https://cloud.appwrite.io/console/keys) in your project.",
+      "Click **Create API key**.",
+      "Enter a name and select your access permissions.",
+      "Click **Create API key** to generate the key.",
+      "Copy the key and store it securely."
+    ],
+    "source": "keystand-recipe",
+    "fetchedAt": "2026-12-08",
+    "confidence": "recipe"
+  },
+  "related": [
+    "supabase",
+    "clerk",
+    "neon",
+    "vercel"
+  ],
+  "review": "approved"
+}

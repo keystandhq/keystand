@@ -1,0 +1,76 @@
+[
+ [
+  "abcd1234ef56",
+  null,
+  [
+   "abcd1234ef56"
+  ]
+ ],
+ [
+  null,
+  "2 keys start with abcd; give more of the id",
+  [
+   "abcd1234ef56",
+   "abcd99990000"
+  ]
+ ],
+ [
+  "abcd1234ef56",
+  null,
+  [
+   "abcd1234ef56"
+  ]
+ ],
+ [
+  "abcd1234ef56",
+  null,
+  [
+   "abcd1234ef56"
+  ]
+ ],
+ [
+  null,
+  "2 keys are labelled dup; give the key id (keystand-py list --label dup)",
+  [
+   "beef00001111",
+   "beef00002222"
+  ]
+ ],
+ [
+  null,
+  "2 keys start with beef; give more of the id",
+  [
+   "beef00001111",
+   "beef00002222"
+  ]
+ ],
+ [
+  "cafe00003333",
+  null,
+  [
+   "cafe00003333"
+  ]
+ ],
+ [
+  null,
+  "no key 'nope' in the ledger (an id, a unique id prefix, or a label: keystand-py list)",
+  []
+ ],
+ [
+  "cafe00003333",
+  null,
+  [
+   "cafe00003333"
+  ]
+ ],
+ [
+  null,
+  "no key 'zz' in the ledger (an id, a unique id prefix, or a label: keystand-py list)",
+  []
+ ],
+ [
+  null,
+  "no key 'ABCD' in the ledger (an id, a unique id prefix, or a label: keystand-py list)",
+  []
+ ]
+]

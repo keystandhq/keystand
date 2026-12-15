@@ -1,0 +1,92 @@
+{
+  "format": 1,
+  "site": "sentry",
+  "about": "Key pattern catalog for one provider (docs/research/key-masks.md §7). Regexes are full-matched. No key values: selfTest entries are specs expanded into obviously fake values at test time.",
+  "attribution": {
+    "gitleaks": "Copyright (c) 2019 Zachary Rice, MIT License, https://github.com/gitleaks/gitleaks/blob/master/config/gitleaks.toml"
+  },
+  "keyTypes": [
+    {
+      "id": "sentry.user",
+      "site": "sentry",
+      "displayName": "Sentry user auth token",
+      "secret": true,
+      "regex": "sntryu_[a-f0-9]{64}",
+      "prefixes": [
+        "sntryu_"
+      ],
+      "length": {
+        "min": 71,
+        "max": 71
+      },
+      "alphabet": "hex",
+      "prefixCollisions": [],
+      "envVars": [
+        "SENTRY_AUTH_TOKEN"
+      ],
+      "brief": "briefs/sentry.json",
+      "recipe": null,
+      "display": {
+        "shape": "TAIL",
+        "note": "last characters only",
+        "confidence": "docs"
+      },
+      "shownOnce": true,
+      "listApi": null,
+      "regexFrom": "gitleaks (MIT) rule",
+      "confidence": "docs",
+      "sources": [
+        "https://docs.sentry.io/security-legal-pii/security/token-formats/"
+      ],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 71
+          }
+        ]
+      }
+    },
+    {
+      "id": "sentry.org",
+      "site": "sentry",
+      "displayName": "Sentry org auth token",
+      "secret": true,
+      "regex": "sntrys_eyJ[A-Za-z0-9+/=]{20,400}_[A-Za-z0-9+/]{43}",
+      "prefixes": [
+        "sntrys_"
+      ],
+      "length": {
+        "min": 100,
+        "max": 460
+      },
+      "alphabet": "base64",
+      "structural": "_=",
+      "prefixCollisions": [],
+      "envVars": [
+        "SENTRY_AUTH_TOKEN"
+      ],
+      "brief": "briefs/sentry.json",
+      "recipe": null,
+      "display": {
+        "shape": "TAIL",
+        "confidence": "docs"
+      },
+      "shownOnce": true,
+      "listApi": null,
+      "regexFrom": "Sentry token-formats doc (simplified from gitleaks)",
+      "confidence": "docs",
+      "sources": [],
+      "notes": "payload is base64 JSON with the org slug and region: decode locally to pick the org",
+      "selfTest": {
+        "matches": [
+          {
+            "len": 120,
+            "head": "eyJ",
+            "fill": "fake0",
+            "tail": "_fake0fake0fake0fake0fake0fake0fake0fake0fak"
+          }
+        ]
+      }
+    }
+  ]
+}

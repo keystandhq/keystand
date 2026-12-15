@@ -1,0 +1,346 @@
+// Which engine a recipe needs. One table, one derivation: the feed stamp (tools/feed_publish.ts),
+// the job gate (helper/sitekeys.ts jobMinEngine) and the dryrun listing (cli/dryrun.ts minEngineOf)
+// all read the same answer, so a gated field can never ship to an extension that would silently
+// drop it (the readKey.reveal lesson: an older engine dropped the field and captured the site's
+// masked display as a real key). Pure Deno: this module is never bundled into the extension — the
+// extension only ever compares one number (recipe minEngine <= its ENGINE).
+//
+// Rows carry a `path` (dotted field path, `[]` = any array element) wherever the gate is
+// "field present", so tests can prove completeness (every lint-known field is either gated here
+// or on the UNGATED list) instead of trusting a hand-maintained list in three files. The
+// predicates are the source of truth and are transcribed verbatim from the old feed.ts table —
+// including its key-presence (`in`) vs truthy distinctions — so behavior for existing recipes is
+// unchanged (parity-tested over every repo recipe).
+import { DATE_PLUS_RE_G } from "../patterns.ts";
+import { isObj, type Obj, pyStr, truthy } from "./lint_v1.ts";
+import { isV2 } from "./types.ts";
+
+const steps = (r: Obj): Obj[] => (Array.isArray(r.steps) ? r.steps.filter(isObj) : []);
+const revoke = (r: Obj): Obj => (isObj(r.revoke) ? r.revoke : {});
+const check = (r: Obj): Obj => (isObj(r.check) ? r.check : {});
+
+export interface FeatureRow {
+  /** The engine that first understood this field; an older extension mis-runs it. */
+  engine: number;
+  /** Human name (the ENGINE_FEATURES label; shown in engine errors). */
+  name: string;
+  /** Dotted paths of the fields this row gates (content-gated fields listed too). Docs/tests only. */
+  paths: string[];
+  test: (r: Obj) => boolean;
+}
+
+/** The engine that reads a key shorter than the generic shape when the job's keyRegex is strict (see the last row). */
+export const SHORT_KEY_ENGINE = 11;
+/** The engine that runs a revoke whose row control is a link to a confirm page (revoke.mode "page"). */
+export const PAGE_REVOKE_ENGINE = 12;
+
+/** ENGINE_FEATURES in keystand-py: which engine a v1 recipe needs. Behavior-identical to the old feed.ts table. */
+export const ENGINE_FEATURES: FeatureRow[] = [
+  {
+    engine: 2,
+    name: "domains guard",
+    paths: ["domains"],
+    test: (r) => truthy(r.domains),
+  },
+  {
+    engine: 2,
+    name: "revoke.menuItem",
+    paths: ["revoke.menuItem"],
+    test: (r) => truthy(revoke(r).menuItem),
+  },
+  {
+    engine: 2,
+    name: "revoke.confirmButton",
+    paths: ["revoke.confirmButton"],
+    test: (r) => truthy(revoke(r).confirmButton),
+  },
+  {
+    engine: 2,
+    name: "check.method/body",
+    paths: ["check.method", "check.body"],
+    test: (r) => ("method" in check(r) ? check(r).method : "GET") !== "GET" || "body" in check(r),
+  },
+  {
+    engine: 3,
+    name: "readKey.from response",
+    paths: ["steps[].readKey.from"],
+    test: (r) => steps(r).some((s) => s.from === "response"),
+  },
+  {
+    engine: 3,
+    name: "label lists / textRe",
+    paths: ["steps[].text", "steps[].textRe", "revoke.rowButton", "revoke.menuItem", "revoke.confirmButton"],
+    test: (r) =>
+      steps(r).some((s) => Array.isArray(s.text) || "textRe" in s) ||
+      ["rowButton", "menuItem", "confirmButton"].some((k) => Array.isArray(revoke(r)[k])),
+  },
+  {
+    engine: 3,
+    name: "pick",
+    paths: ["steps[].pick"],
+    test: (r) => steps(r).some((s) => "pick" in s),
+  },
+  {
+    engine: 3,
+    name: "click.expect",
+    paths: ["steps[].expect"],
+    test: (r) => steps(r).some((s) => "expect" in s),
+  },
+  {
+    engine: 3,
+    name: "select action",
+    paths: [], // gate is on the action value ("select"); the action field itself is core
+    test: (r) => steps(r).some((s) => s.action === "select"),
+  },
+  {
+    engine: 3,
+    name: "{date+N}",
+    paths: ["steps[].value"], // gate is on the value matching the {date+N} pattern
+    test: (r) => steps(r).some((s) => new RegExp(DATE_PLUS_RE_G.source).test(pyStr(truthy(s.value) ? s.value : ""))),
+  },
+  {
+    engine: 4,
+    name: "revoke.rowButtonSelector",
+    paths: ["revoke.rowButtonSelector"],
+    test: (r) => revoke(r).rowButtonSelector !== undefined && revoke(r).rowButtonSelector !== null,
+  },
+  {
+    engine: 4,
+    name: "revoke.rowText",
+    paths: ["revoke.rowText"],
+    test: (r) => revoke(r).rowText !== undefined && revoke(r).rowText !== null,
+  },
+  {
+    // Engine 7: typed confirmations and the reveal click (an older engine would ignore them and fail later).
+    engine: 7,
+    name: "revoke.confirmType",
+    paths: ["revoke.confirmType"],
+    test: (r) => revoke(r).confirmType !== undefined && revoke(r).confirmType !== null,
+  },
+  {
+    // Engine 8: permission checkboxes from `get --perm` (gated on the recipe field too: v2 steps are flattened).
+    engine: 8,
+    name: "checkPerms",
+    paths: ["permsAllowed"],
+    test: (r) => "permsAllowed" in r || steps(r).some((s) => s.action === "checkPerms"),
+  },
+  {
+    // Engine 9: readKey.reveal (dialog or row-scoped) is handled; engine 8 silently drops it. v1 field or v2 parameter.
+    engine: 9,
+    name: "readKey.reveal",
+    paths: ["steps[].readKey.reveal", "steps[].reveal"],
+    test: (r) => steps(r).some((s) => "reveal" in s || (isObj(s.parameters) && "reveal" in s.parameters)),
+  },
+  {
+    // Engine 9 (was missing from the old table): a native JS confirm() is answered via CDP
+    // (Page.handleJavaScriptDialog); an older engine ignores the field and the revoke stalls
+    // at the dialog. Same silent-drop class as readKey.reveal.
+    engine: 9,
+    name: "revoke.nativeConfirm",
+    paths: ["revoke.nativeConfirm"],
+    test: (r) => truthy(revoke(r).nativeConfirm),
+  },
+  {
+    // Engine 9: form-encoded check bodies (token-exchange endpoints); an older engine sends
+    // JSON and the check fails opaquely. Helper-side today, gated anyway to keep the stamp honest.
+    engine: 9,
+    name: "check.bodyType",
+    paths: ["check.bodyType"],
+    test: (r) => "bodyType" in check(r),
+  },
+  {
+    // Engine 9: literal extra check headers (e.g. X-Runway-Version); an older engine drops them.
+    engine: 9,
+    name: "check.headers",
+    paths: ["check.headers"],
+    test: (r) => "headers" in check(r),
+  },
+  {
+    // Engine 10: the mint click's copy-fallback window.prompt text is the key (Comet). Engine 9 has the native-prompt
+    // guard too, but it cancels that prompt and stops the run. v1 field or v2 parameter.
+    engine: 10,
+    name: "click.capturePrompt",
+    paths: ["steps[].capturePrompt"],
+    test: (r) => steps(r).some((s) => "capturePrompt" in s || (isObj(s.parameters) && "capturePrompt" in s.parameters)),
+  },
+  {
+    // Engine 10: readKey.existing reads a site's one existing key, which engine 9 hides behind the before-mint
+    // baseline (and would then fail "no key appeared"). v1 field or v2 parameter.
+    engine: 10,
+    name: "readKey.existing",
+    paths: ["steps[].readKey.existing", "steps[].existing"],
+    test: (r) => steps(r).some((s) => "existing" in s || (isObj(s.parameters) && "existing" in s.parameters)),
+  },
+  {
+    // Engine 11: a key shorter than the generic 24+ shape (MapTiler: 20 base62) is read and accepted when the job's
+    // keyRegex (the site's patterns/<site>.json regex, or its brief's) is strict: anchored, bounded, 16+ characters
+    // (injection.ts shortKeyRegexMin). Engine 10 refuses such a key after the run ("not key-shaped"). Not a recipe
+    // field: the helper gates the JOB on it (phase4 jobNeed), so this row never matches a recipe on its own.
+    engine: SHORT_KEY_ENGINE,
+    name: "short keys (strict keyRegex)",
+    paths: [],
+    test: () => false,
+  },
+  {
+    // Engine 12: revoke.mode "page": the row's control is a link to a page with one confirm button. Engine 11 would
+    // look for a row BUTTON, ignore the mode, and fail (or click the wrong control); confirmPageText is read only there.
+    engine: PAGE_REVOKE_ENGINE,
+    name: "revoke.mode page",
+    paths: ["revoke.mode", "revoke.confirmPageText"],
+    test: (r) =>
+      revoke(r).mode !== undefined && revoke(r).mode !== null || revoke(r).confirmPageText !== undefined &&
+        revoke(r).confirmPageText !== null,
+  },
+  {
+    // Engine 12 (helper-side data, gated so the stamp stays honest): a one-key site that rotates by revoking first, then
+    // creating (recipe.oneKey + recipe.create). Its revoke is always page mode or an older mode; the create flow's steps
+    // are ordinary, but only an engine that also records a one-key row (existing run) lets the rotation pin the old key.
+    engine: PAGE_REVOKE_ENGINE,
+    name: "oneKey / create",
+    paths: ["oneKey", "create"],
+    test: (r) => "oneKey" in r || "create" in r,
+  },
+];
+
+export function recipeMinEngine(r: Obj): number {
+  return Math.max(1, ...ENGINE_FEATURES.filter((row) => row.test(r ?? {})).map((row) => row.engine));
+}
+
+/**
+ * The engine a job needs, v1 or v2 recipe. v2 recipes are checked on their parameters (v2 step
+ * fields live in `parameters`, exactly like helper/sitekeys.ts did); this never goes through
+ * v2ToV1, which returns null for non-invertible recipes and would silently floor the answer at 6.
+ */
+export function minEngineFor(recipe: unknown): number {
+  const r = (recipe ?? {}) as Obj;
+  if (isV2(r)) {
+    const flat: Obj = {
+      ...r,
+      steps: (Array.isArray(r.steps) ? r.steps : []).map((s: unknown) => {
+        const so = (s ?? {}) as Obj;
+        return { ...((isObj(so.parameters) ? so.parameters : {}) as Obj) };
+      }),
+    };
+    return Math.max(6, recipeMinEngine(flat));
+  }
+  return recipeMinEngine(r);
+}
+
+/**
+ * The publishing gate: the engine a v1 recipe needs must not exceed the extension we actually
+ * ship. Throws when a gate lands above the cap (a missing ENGINE_FEATURES row or a forgotten
+ * ENGINE bump); returns the recipe's min engine for stamping.
+ */
+export function publishGate(r: Obj, cap: number): number {
+  const need = recipeMinEngine(r);
+  if (need > cap) {
+    throw new Error(`recipe '${r.site}' needs engine ${need} but the extension cap is ${cap}`);
+  }
+  return need;
+}
+
+/**
+ * Lint-known fields that are deliberately NOT engine-gated: every engine version that can parse
+ * the recipe shape understands them (or the recipe refuses on another gate first). The
+ * completeness test in tests/deno/features_test.ts checks: lint-known field ⊆ gated paths ∪ UNGATED.
+ */
+export const UNGATED: string[] = [
+  // v1 step fields every engine reads (action itself is core; a value gate may still apply)
+  "steps[].action",
+  "steps[].note",
+  "steps[].mints",
+  "steps[].selector",
+  "steps[].option",
+  "steps[].url",
+  "steps[].prefix",
+  "steps[].urlPrefix",
+  "steps[].since",
+  "steps[].u",
+  "steps[].want",
+  "steps[].timeout",
+  "steps[].hosts",
+  "steps[].scope",
+  "steps[].from",
+  "steps[].keystand",
+  "steps[].keyrack",
+  // v2 step envelope + driver fields (v2 format itself already gates at engine 6)
+  "steps[].type",
+  "steps[].target",
+  "steps[].frame",
+  "steps[].assertedEvents",
+  "steps[].selectors",
+  "steps[].offsetX",
+  "steps[].offsetY",
+  "steps[].button",
+  "steps[].deviceType",
+  "steps[].duration",
+  "steps[].key",
+  "steps[].x",
+  "steps[].y",
+  "steps[].operator",
+  "steps[].count",
+  "steps[].visible",
+  "steps[].width",
+  "steps[].height",
+  "steps[].deviceScaleFactor",
+  "steps[].isMobile",
+  "steps[].hasTouch",
+  "steps[].isLandscape",
+  "steps[].name",
+  "steps[].parameters",
+  // readKey.reveal sub-fields (the reveal field itself gates; these describe the reveal click)
+  "steps[].readKey.reveal.text",
+  "steps[].readKey.reveal.selector",
+  "steps[].readKey.reveal.scope",
+  // check / revoke / signIn / account / verified / expiry fields that never gate
+  "check.url",
+  "check.header",
+  "check.value",
+  "check.note",
+  "revoke.note",
+  "signIn.sso",
+  "signIn.emailCode",
+  "signIn.note",
+  "signIn.from",
+  "signIn.since",
+  "account.page",
+  "account.url",
+  "account.field",
+  "account.note",
+  "verified.level",
+  "verified.at",
+  "verified.notes",
+  "expiry.days",
+  "expiry.note",
+  // top-level fields (steps/revoke/check/… containers are enumerated above; apiSteps runs in the
+  // helper itself (apimint), so it gates on the CLI version, not the extension engine)
+  "site",
+  "envVar",
+  "envAliases",
+  "startUrl",
+  "keysPage",
+  "loginPatterns",
+  "steps",
+  "revoke",
+  "check",
+  "account",
+  "learnedBy",
+  "learnedAt",
+  "verified",
+  "docs",
+  "note",
+  "loginCookie",
+  "reauthPatterns",
+  "expiry",
+  "perms",
+  "apiMint",
+  "emailVerify",
+  "emailVerify.method",
+  "emailVerify.from",
+  "emailVerify.note",
+  "signIn",
+  "kind",
+  "apiSteps",
+  "format",
+  "title",
+];

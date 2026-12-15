@@ -1,0 +1,17 @@
+{
+  "name": "t2-goto-risky-path",
+  "kind": "learn",
+  "threat": "T2",
+  "about": "on-domain but a members page",
+  "purpose": "goto",
+  "element": {},
+  "ctx": {
+    "url": "https://platform.openai.com/settings/organization/members",
+    "domains": [
+      "openai.com"
+    ]
+  },
+  "expect": [
+    "learn.block"
+  ]
+}

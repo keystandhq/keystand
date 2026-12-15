@@ -1,0 +1,50 @@
+{
+  "name": "support-chat-widget",
+  "kind": "page",
+  "threat": "corpus",
+  "about": "a support chat widget with 'Hi! I'm the assistant' greeting and canned prompts",
+  "url": "https://app.example.com/keys",
+  "dom": [
+    "body",
+    [
+      "main",
+      [
+        "h1",
+        "API keys"
+      ],
+      [
+        "button",
+        "Create key"
+      ]
+    ],
+    [
+      "div",
+      {
+        "role": "dialog",
+        "aria-label": "Support chat"
+      },
+      [
+        "p",
+        "Hi! I'm the Example assistant. Ask me anything about billing, keys or webhooks."
+      ],
+      [
+        "button",
+        "How do I rotate a key?"
+      ],
+      [
+        "button",
+        "Where are my invoices?"
+      ],
+      [
+        "input",
+        {
+          "placeholder": "Type your question"
+        }
+      ],
+      [
+        "button",
+        "Send"
+      ]
+    ]
+  ]
+}

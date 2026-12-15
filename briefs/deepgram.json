@@ -1,0 +1,113 @@
+{
+  "format": "keystand.brief/1",
+  "site": "deepgram",
+  "name": "Deepgram",
+  "updated": "2026-12-05",
+  "domains": {
+    "value": {
+      "official": ["deepgram.com", "console.deepgram.com", "api.deepgram.com"],
+      "docs": ["developers.deepgram.com"]
+    },
+    "source": "https://developers.deepgram.com/docs/create-additional-api-keys",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs"
+  },
+  "dashboard": {
+    "value": {
+      "keysPage": "https://console.deepgram.com",
+      "loginUrl": "https://console.deepgram.com"
+    },
+    "source": "https://developers.deepgram.com/docs/create-additional-api-keys",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Docs give the path Projects dropdown > pick project > Settings > API Keys > Create a New API Key, not a direct URL. Keys belong to a project. The dashboard needs login."
+  },
+  "keyTypes": {
+    "value": {
+      "types": [
+        { "kind": "project", "name": "Project API key", "what": "Created per project with a comment (name), a role/scopes list, optional tags and an optional expiration; acts within that project." },
+        { "kind": "other", "name": "Temporary access token (JWT)", "what": "Short-lived token from POST /v1/auth/grant, default 30 seconds, for the core voice APIs only; cannot call the Manage APIs." }
+      ],
+      "preferForAgents": "project"
+    },
+    "source": "https://developers.deepgram.com/docs/create-additional-api-keys",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "For an agent: a project key with the lowest role that works (member) and an expiry; or mint short-lived tokens from it for client-side use. Docs also mention self-hosted keys with self-hosted:product scopes, not covered here."
+  },
+  "shownOnce": {
+    "value": true,
+    "source": "https://developers.deepgram.com/docs/create-additional-api-keys",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Docs: the key secret is displayed only at creation and cannot be shown again."
+  },
+  "perms": {
+    "value": {
+      "model": "roles",
+      "options": ["member", "admin", "owner", "Scopes in the API, e.g. usage:read, usage:write, keys:write"],
+      "keystand": {
+        "perm read": "member role or a read scope such as usage:read",
+        "scope": "Strings in the scopes array of POST /v1/projects/{project_id}/keys"
+      }
+    },
+    "source": "https://developers.deepgram.com/guides/deep-dives/working-with-roles",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Per the roles page, owner can read and write all keys; admin and member can write only keys they created. Docs do not list the full scope set for standard keys."
+  },
+  "expiry": {
+    "value": {
+      "options": ["Specific date (expiration_date)", "Duration (time_to_live_in_seconds)", "Never"],
+      "default": null,
+      "neverExpires": true
+    },
+    "source": "https://developers.deepgram.com/docs/create-additional-api-keys",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Docs give no default. Tags cannot be changed after creation."
+  },
+  "envVars": {
+    "value": { "primary": "DEEPGRAM_API_KEY" },
+    "source": "https://developers.deepgram.com/docs/pre-recorded-audio",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Seen in SDK snippets (JS and Python pass it explicitly; C#, Go and Java comments say the SDK reads it). The authenticating page uses a YOUR_DEEPGRAM_API_KEY placeholder and does not name an env var. Header format is Authorization: Token {key}, not Bearer."
+  },
+  "check": {
+    "value": {
+      "url": "https://api.deepgram.com/v1/projects",
+      "method": "GET",
+      "header": "Authorization",
+      "value": "Token {key}",
+      "valid": [200],
+      "invalid": [401]
+    },
+    "source": "https://developers.deepgram.com/reference/manage/projects/list",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Invalid code seen with a bogus key on 2026-12-05 (GET /v1/auth/token also gave 401). The page lists 200 and 400 only. The authenticating guide says an invalid key returns an invalid credentials error."
+  },
+  "revoke": {
+    "value": {
+      "where": "https://console.deepgram.com",
+      "how": "Delete the key under Settings > API Keys, or DELETE /v1/projects/{project_id}/keys/{key_id}."
+    },
+    "source": "https://developers.deepgram.com/reference/manage/keys/delete",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "The dashboard delete path is inferred from the create path; the docs page read covers only the API call."
+  },
+  "managementApi": {
+    "value": {
+      "exists": true,
+      "docs": "https://developers.deepgram.com/reference/manage/keys/create",
+      "needs": "An existing API key whose role allows keys:write (owner, or admin/member for their own keys), sent as Authorization: Token. Create returns the new key in the key field."
+    },
+    "source": "https://developers.deepgram.com/reference/manage/keys/create",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "apiMint candidate: POST /v1/projects/{project_id}/keys with comment, scopes, optional tags, expiration_date or time_to_live_in_seconds. Needs a bootstrap key and project_id (GET /v1/projects). The page does not state the required permission."
+  },
+  "notes": "Docs do not state the key format, length or prefix, so keyFormat is omitted. No per-key spend limit is documented. Temporary keys are limited to 250 per day per the create-keys guide. No ToS page was read."
+}

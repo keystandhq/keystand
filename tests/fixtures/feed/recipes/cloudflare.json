@@ -1,0 +1,74 @@
+{
+  "site": "cloudflare",
+  "domains": [
+    "dash.cloudflare.com",
+    "api.cloudflare.com"
+  ],
+  "envVar": "CLOUDFLARE_API_TOKEN",
+  "startUrl": "https://dash.cloudflare.com/profile/api-tokens",
+  "keysPage": "https://dash.cloudflare.com/profile/api-tokens",
+  "loginPatterns": [
+    "/login",
+    "/sign-up",
+    "/signup",
+    "accounts.google.com"
+  ],
+  "steps": [
+    {
+      "action": "click",
+      "selector": null,
+      "text": "Create token"
+    },
+    {
+      "action": "click",
+      "selector": null,
+      "textRe": "Create additional tokens.*",
+      "note": "Template card 'Create additional tokens 1 permission': fills one User policy, API Tokens Write. This recipe only mints Keyrack's token-creating token; tokens with other permissions are made through the API (kgstores/cloudflare.py)."
+    },
+    {
+      "action": "fill",
+      "selector": "input[name=\"name\"]",
+      "value": "{label}"
+    },
+    {
+      "action": "click",
+      "selector": null,
+      "text": "90 days",
+      "note": "Expiry options: No expiration, 7 days, 30 days, 90 days, 1 year, Custom."
+    },
+    {
+      "action": "click",
+      "selector": null,
+      "text": "Continue to summary"
+    },
+    {
+      "action": "click",
+      "selector": null,
+      "text": "Create Token",
+      "mints": true
+    },
+    {
+      "action": "readKey",
+      "from": "response",
+      "urlPrefix": "https://dash.cloudflare.com/api/v4/user/tokens"
+    }
+  ],
+  "check": {
+    "url": "https://api.cloudflare.com/client/v4/user/tokens/verify",
+    "header": "Authorization",
+    "value": "Bearer {key}"
+  },
+  "expiry": {
+    "days": 90
+  },
+  "learnedBy": "agent",
+  "learnedAt": "2026-12-05T00:00:00Z",
+  "verified": {
+    "level": "minted",
+    "at": "2026-12-05",
+    "notes": "Minted live 2026-12-05 through Keyrack: Create token > 'Create additional tokens' template > name > 90 days > Continue to summary > Create Token; token (cfut_ prefix) read from the create response; check valid. Revoke not mapped: tokens are revoked through the API (kgstores/cloudflare.py)."
+  },
+  "docs": [
+    "https://developers.cloudflare.com/fundamentals/api/get-started/create-token/"
+  ]
+}

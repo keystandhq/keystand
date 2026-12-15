@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Direction A · Light and sharp</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap">
+<style>
+:root{--bg:#fff;--text:#0a0a0a;--muted:#666;--faint:#999;--line:#ebebeb;--soft:#fafafa}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:400 16px/1.6 Geist,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+a{color:inherit}
+code,pre,.mono{font-family:"Geist Mono",ui-monospace,monospace}
+.wrap{max-width:1180px;margin:0 auto;padding:0 24px}
+nav{display:flex;align-items:center;gap:28px;padding:16px 24px;max-width:1180px;margin:0 auto;font-size:.9rem}
+.logo{display:flex;align-items:center;gap:8px;font-weight:600;font-size:1rem;letter-spacing:-.02em}
+.links{display:flex;gap:22px;color:var(--muted)}
+.links a{text-decoration:none}
+.right{margin-left:auto;display:flex;gap:8px}
+.b{border:1px solid var(--line);border-radius:8px;padding:6px 12px;text-decoration:none;font-weight:500}
+.b.dark{background:var(--text);color:#fff;border-color:var(--text)}
+.hero{display:grid;grid-template-columns:1.1fr .9fr;gap:56px;align-items:center;padding:96px 24px 80px;max-width:1180px;margin:0 auto}
+.pill{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:6px;padding:4px 10px;font-size:.8rem;color:var(--muted);margin-bottom:28px}
+.pill b{font-family:"Geist Mono",monospace;font-weight:500;background:#eefbf2;color:#15803d;padding:1px 6px;border-radius:4px}
+h1{font-size:clamp(2.6rem,5.6vw,4.4rem);line-height:1;letter-spacing:-.055em;font-weight:600;margin:0 0 28px}
+.toggle{display:inline-flex;gap:2px;font-size:.8rem;margin-bottom:8px}
+.toggle button{font:inherit;border:0;background:none;color:var(--faint);padding:4px 10px;border-radius:6px;cursor:pointer}
+.toggle button.on{background:var(--soft);color:var(--text);box-shadow:inset 0 0 0 1px var(--line)}
+.cmdrow{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.cmd{display:inline-flex;align-items:center;gap:12px;border:1px solid var(--line);border-radius:8px;padding:10px 14px;font:.9rem "Geist Mono",monospace;min-height:44px}
+.cmd .d{color:var(--faint)}
+.agentnote{max-width:34rem;font-size:.92rem;color:var(--muted);border:1px solid var(--line);border-radius:8px;padding:10px 14px;margin:0}
+.agentnote code{color:var(--text)}
+.sub{color:var(--muted);font-size:1.05rem;max-width:32rem;margin:24px 0 0}
+.viz{position:relative}
+.card{border:1px solid var(--line);border-radius:12px;background:#fff;box-shadow:0 1px 1px rgba(0,0,0,.02),0 8px 24px rgba(0,0,0,.05)}
+.chat{padding:16px 18px;font-size:.92rem}
+.who{font:500 .7rem "Geist Mono",monospace;color:var(--faint);text-transform:uppercase;letter-spacing:.06em;margin-bottom:4px}
+.msg{margin:0 0 14px}
+.line{height:28px;margin-left:28px;border-left:1px dashed #d4d4d4}
+.env{padding:12px 16px;font:.86rem "Geist Mono",monospace}
+.env .f{color:var(--faint);margin-right:8px}
+.dots{color:#c4c4c4}
+.ok{color:#15803d}
+.badge{position:absolute;right:-10px;top:-12px;background:#0a0a0a;color:#fff;font:500 .72rem "Geist Mono",monospace;padding:4px 8px;border-radius:6px}
+.sec{border-top:1px solid var(--line);padding:72px 0}
+.sec h2{font-size:2rem;letter-spacing:-.04em;font-weight:600;margin:0 0 8px}
+.sec p.lead{color:var(--muted);margin:0 0 28px}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.tab{font:500 .85rem Geist,sans-serif;border:1px solid var(--line);background:#fff;border-radius:999px;padding:6px 12px 6px 8px;cursor:pointer;display:flex;gap:8px;align-items:center}
+.tab.on{background:var(--text);color:#fff;border-color:var(--text)}
+.mono-tile{width:18px;height:18px;border-radius:5px;display:inline-grid;place-items:center;font-size:.65rem;color:#fff;font-weight:600}
+.code{border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.code .bar{padding:10px 16px;border-bottom:1px solid var(--line);font:.78rem "Geist Mono",monospace;color:var(--faint);background:var(--soft)}
+.code pre{margin:0;padding:20px;font-size:.9rem;line-height:1.8}
+.dim{color:#999}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.g{padding:20px;border-right:1px solid var(--line);border-bottom:1px solid var(--line)}
+.g:nth-child(4n){border-right:0}
+.g b{display:block;margin:10px 0 4px;font-weight:500}
+.g .mono{font-size:.8rem;color:var(--muted)}
+.tag{font:.7rem "Geist Mono",monospace;color:var(--faint);float:right}
+@media(max-width:860px){.hero{grid-template-columns:1fr;padding-top:56px}.links{display:none}.grid{grid-template-columns:1fr 1fr}.g:nth-child(2n){border-right:0}}
+</style>
+</head>
+<body>
+
+<nav>
+  <span class="logo"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="7.5" cy="15.5" r="4.5"/><path d="m10.7 12.3 9.8-9.8M17 6l3 3M14.5 8.5l2 2"/></svg>Keystand</span>
+  <span class="links"><a href="#">Sites</a><a href="#">How it works</a><a href="#">Docs</a><a href="#">GitHub</a></span>
+  <span class="right"><a class="b" href="#">Docs</a><a class="b dark" href="#">Install</a></span>
+</nav>
+<section class="hero">
+  <div>
+    <span class="pill">Sites covered <b>40</b> · verified end to end <b>18</b></span>
+    <h1>Your agent shouldn't ask you for API keys.</h1>
+    <div class="toggle"><button class="on" data-group="mode" data-key="human">For humans</button><button data-group="mode" data-key="agent">For agents</button></div>
+    <div class="cmdrow" data-panel="mode" data-key="human">
+      <span class="cmd"><span class="d">$</span> curl -fsSL keystand.dev/install | sh</span>
+      <a class="b dark" href="#" style="padding:11px 16px">Read docs</a>
+    </div>
+    <p class="agentnote" data-panel="mode" data-key="agent" hidden>Need a key? Don't ask the user to paste it. Run <code>keystand get &lt;site&gt;</code>. The key is created in their logged-in browser and written to <code>.env</code>. You get the variable name, never the value.</p>
+    <p class="sub">Stay logged in to the sites you use. Keystand creates the key in your browser, writes it where your app reads it, and remembers it so it can reuse or revoke it later.</p>
+  </div>
+  <div class="viz">
+    <div class="card chat">
+      <div class="who">agent</div>
+      <p class="msg">The tests need <code>GROQ_API_KEY</code>. Running <code>keystand get groq</code>.</p>
+      <div class="who">keystand</div>
+      <p class="msg" style="margin:0"><span class="ok">✓</span> Created a key on console.groq.com<br><span class="ok">✓</span> Wrote it to .env (value hidden)</p>
+    </div>
+    <div class="line"></div>
+    <div class="card env"><span class="f">.env</span>GROQ_API_KEY=<span class="dots">••••••••••••••••</span></div>
+    <span class="badge">0 keys pasted</span>
+  </div>
+</section>
+<div class="wrap">
+  <section class="sec">
+    <h2>One command per site.</h2>
+    <p class="lead">Pick a site. This is everything your agent runs, and everything it gets back.</p>
+    <div class="tabs"><button class="tab on" data-group="site" data-key="openai"><span class="mono-tile" style="background:#10a37f">O</span>OpenAI</button><button class="tab" data-group="site" data-key="groq"><span class="mono-tile" style="background:#f55036">G</span>Groq</button><button class="tab" data-group="site" data-key="deepseek"><span class="mono-tile" style="background:#4d6bfe">D</span>DeepSeek</button><button class="tab" data-group="site" data-key="anthropic"><span class="mono-tile" style="background:#d97757">A</span>Anthropic</button><button class="tab" data-group="site" data-key="stripe"><span class="mono-tile" style="background:#635bff">S</span>Stripe</button><button class="tab" data-group="site" data-key="resend"><span class="mono-tile" style="background:#222222">R</span>Resend</button><button class="tab" data-group="site" data-key="cohere"><span class="mono-tile" style="background:#39594d">C</span>Cohere</button><button class="tab" data-group="site" data-key="pinecone"><span class="mono-tile" style="background:#1c17ff">P</span>Pinecone</button></div>
+    <div class="code"><div class="bar">terminal</div><pre data-panel="site" data-key="openai"><span class="dim">$</span> keystand get openai
+<span class="dim">  opening platform.openai.com in your browser…</span>
+<span class="ok">✓</span> key created
+<span class="ok">✓</span> OPENAI_API_KEY → .env  <span class="dim">(value hidden from the agent)</span></pre><pre data-panel="site" data-key="groq" hidden><span class="dim">$</span> keystand get groq
+<span class="dim">  opening console.groq.com in your browser…</span>
+<span class="ok">✓</span> key created
+<span class="ok">✓</span> GROQ_API_KEY → .env  <span class="dim">(value hidden from the agent)</span></pre><pre data-panel="site" data-key="deepseek" hidden><span class="dim">$</span> keystand get deepseek
+<span class="dim">  opening platform.deepseek.com in your browser…</span>
+<span class="ok">✓</span> key created
+<span class="ok">✓</span> DEEPSEEK_API_KEY → .env  <span class="dim">(value hidden from the agent)</span></pre><pre data-panel="site" data-key="anthropic" hidden><span class="dim">$</span> keystand get anthropic
+<span class="dim">  opening platform.claude.com in your browser…</span>
+<span class="ok">✓</span> key created
+<span class="ok">✓</span> ANTHROPIC_API_KEY → .env  <span class="dim">(value hidden from the agent)</span></pre><pre data-panel="site" data-key="stripe" hidden><span class="dim">$</span> keystand get stripe
+<span class="dim">  opening dashboard.stripe.com in your browser…</span>
+<span class="ok">✓</span> key created
+<span class="ok">✓</span> STRIPE_API_KEY → .env  <span class="dim">(value hidden from the agent)</span></pre><pre data-panel="site" data-key="resend" hidden><span class="dim">$</span> keystand get resend
+<span class="dim">  opening resend.com in your browser…</span>
+<span class="ok">✓</span> key created
+<span class="ok">✓</span> RESEND_API_KEY → .env  <span class="dim">(value hidden from the agent)</span></pre><pre data-panel="site" data-key="cohere" hidden><span class="dim">$</span> keystand get cohere
+<span class="dim">  opening dashboard.cohere.com in your browser…</span>
+<span class="ok">✓</span> key created
+<span class="ok">✓</span> COHERE_API_KEY → .env  <span class="dim">(value hidden from the agent)</span></pre><pre data-panel="site" data-key="pinecone" hidden><span class="dim">$</span> keystand get pinecone
+<span class="dim">  opening app.pinecone.io in your browser…</span>
+<span class="ok">✓</span> key created
+<span class="ok">✓</span> PINECONE_API_KEY → .env  <span class="dim">(value hidden from the agent)</span></pre></div>
+  </section>
+  <section class="sec">
+    <h2>40 sites, each with its own page.</h2>
+    <p class="lead">Where the key lives, what it costs, what it looks like, how to test and revoke it.</p>
+    <div class="grid"><div class="g"><span class="mono-tile" style="background:#10a37f">O</span><span class="tag">Paid</span><b>OpenAI</b><span class="mono">OPENAI_API_KEY</span></div><div class="g"><span class="mono-tile" style="background:#f55036">G</span><span class="tag">Free tier</span><b>Groq</b><span class="mono">GROQ_API_KEY</span></div><div class="g"><span class="mono-tile" style="background:#4d6bfe">D</span><span class="tag">Paid</span><b>DeepSeek</b><span class="mono">DEEPSEEK_API_KEY</span></div><div class="g"><span class="mono-tile" style="background:#d97757">A</span><span class="tag">Paid</span><b>Anthropic</b><span class="mono">ANTHROPIC_API_KEY</span></div><div class="g"><span class="mono-tile" style="background:#635bff">S</span><span class="tag"></span><b>Stripe</b><span class="mono">STRIPE_API_KEY</span></div><div class="g"><span class="mono-tile" style="background:#222222">R</span><span class="tag">Free tier</span><b>Resend</b><span class="mono">RESEND_API_KEY</span></div><div class="g"><span class="mono-tile" style="background:#39594d">C</span><span class="tag">Free tier</span><b>Cohere</b><span class="mono">COHERE_API_KEY</span></div><div class="g"><span class="mono-tile" style="background:#1c17ff">P</span><span class="tag">Free tier</span><b>Pinecone</b><span class="mono">PINECONE_API_KEY</span></div></div>
+  </section>
+</div>
+<script>
+document.querySelectorAll("[data-group]").forEach(btn => btn.addEventListener("click", () => {
+  const g = btn.dataset.group, k = btn.dataset.key;
+  document.querySelectorAll(`[data-group="${g}"]`).forEach(b => b.classList.toggle("on", b === btn));
+  document.querySelectorAll(`[data-panel="${g}"]`).forEach(p => { p.hidden = p.dataset.key !== k; });
+}));
+</script>
+</body>
+</html>

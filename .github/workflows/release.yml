@@ -1,0 +1,355 @@
+name: release
+
+# Push a tag v<version> (deno.json "version") to make a DRAFT GitHub release:
+#   test (full tier) -> build (every target, tools/release.ts) -> macos (sign + notarize when the APPLE_* secrets
+#   exist, else pass through) -> package (SHA256SUMS, build provenance attestations on tag pushes, Homebrew
+#   formula, npm staging + pack --dry-run, install.sh against the real archive) -> smoke (each native binary runs)
+#   -> release (draft, tag pushes only).
+# Run it by hand (workflow_dispatch) for a dry run: everything but the attestations and the release; the files are
+# the run's artifacts. It never publishes to npm, Homebrew or the Chrome Web Store, and the draft stays a draft
+# until a human publishes it. The draft has no SHA256SUMS.sig: the release key is never on GitHub; the maintainer
+# signs the draft offline before publishing (install.sh refuses an unsigned release). Checklist: docs/release.md.
+#
+# Optional secrets (all six, or macOS signing is skipped and the binaries keep Deno's ad-hoc signature):
+#   APPLE_CERTIFICATE_P12        base64 of the "Developer ID Application" certificate and key (.p12)
+#   APPLE_CERTIFICATE_PASSWORD   the .p12 export password
+#   APPLE_SIGNING_IDENTITY       "Developer ID Application: <Name> (<TEAMID>)"
+#   APPLE_ID                     the Apple ID that notarizes
+#   APPLE_TEAM_ID                the 10-character team id
+#   APPLE_APP_PASSWORD           an app-specific password for that Apple ID (notarytool)
+#
+# Needed while keystandhq/keystand-recipes is private (the test job fetches the recipe commit recipes.lock.json pins):
+#   KEYSTAND_RECIPES_TOKEN       a fine-grained token with read-only "Contents" on keystandhq/keystand-recipes
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  DENO_VERSION: v2.9.8
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: ${{ env.DENO_VERSION }}
+
+      # The recipes live in keystandhq/keystand-recipes; the tests run against the commit recipes.lock.json pins
+      # (tools/recipes.ts). While that repo is private this needs KEYSTAND_RECIPES_TOKEN (read-only Contents on it).
+      - name: Which keystand-recipes commit (recipes.lock.json)
+        id: recipes
+        env:
+          TOKEN: ${{ secrets.KEYSTAND_RECIPES_TOKEN }}
+        run: |
+          commit="$(jq -r .commit recipes.lock.json)"
+          echo "$commit" | grep -Eq '^[0-9a-f]{40}$' || { echo "::error::recipes.lock.json has no commit"; exit 1; }
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          [ -n "$TOKEN" ] || echo "::warning::KEYSTAND_RECIPES_TOKEN is not set: fetching keystandhq/keystand-recipes works without it only once that repo is public"
+      - name: Fetch the locked recipes into recipes/
+        uses: actions/checkout@v4
+        with:
+          repository: keystandhq/keystand-recipes
+          ref: ${{ steps.recipes.outputs.commit }}
+          token: ${{ secrets.KEYSTAND_RECIPES_TOKEN || github.token }}
+          path: recipes
+          persist-credentials: false
+      - name: recipes/ matches the lock
+        run: deno task -q recipes status
+
+      - name: The tag is v<deno.json version>
+        if: github.event_name == 'push'
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version="$(deno task -q release version)"
+          if [ "$TAG" != "v$version" ]; then
+            echo "::error::tag $TAG does not match deno.json version $version"
+            exit 1
+          fi
+
+      - name: Full test tier (tools/test_full.sh, plus the compiled-binary tests)
+        run: |
+          deno task compile
+          sh tools/test_full.sh
+
+  build:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: ${{ env.DENO_VERSION }}
+      # The extension never fetches recipes itself (Chrome Web Store remote-code rule): the latest signed bundle ships
+      # inside its zip as recipes.json + .sig, verified here against the pinned keys (extension/bundled.js) before it
+      # goes in. Not published yet: the zip ships without a snapshot (the helper's jobs carry every recipe anyway).
+      - name: Recipe snapshot for the extension zip (verified)
+        run: |
+          url="https://recipes.keystand.dev/v1/recipes.json"
+          if curl -fsSL "$url" -o extension/recipes.json && curl -fsSL "$url.sig" -o extension/recipes.json.sig; then
+            node tools/verify_bundle.js extension/recipes.json
+          else
+            rm -f extension/recipes.json extension/recipes.json.sig
+            echo "::warning::no published recipe feed: the extension zip ships without a bundled snapshot"
+          fi
+      - name: Cross-compile every target, archives, extension zip
+        run: deno task release build
+      - name: The generated files are unchanged (the build leaves the CLI's build_info.ts)
+        run: git diff --exit-code -- src/generated
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unsigned
+          path: dist/release/
+          if-no-files-found: error
+
+  macos:
+    needs: build
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: unsigned
+          path: dist/release
+      - name: Are the signing secrets set?
+        id: gate
+        env:
+          P12: ${{ secrets.APPLE_CERTIFICATE_P12 }}
+          P12_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          if [ -n "$P12" ] && [ -n "$P12_PASSWORD" ] && [ -n "$IDENTITY" ] && [ -n "$APPLE_ID" ] && [ -n "$TEAM_ID" ] && [ -n "$APP_PASSWORD" ]; then
+            echo "sign=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::APPLE_* secrets not set: macOS binaries keep the ad-hoc signature (not notarized)."
+            echo "sign=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Import the Developer ID certificate into a temporary keychain
+        if: steps.gate.outputs.sign == 'true'
+        env:
+          P12: ${{ secrets.APPLE_CERTIFICATE_P12 }}
+          P12_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+        run: |
+          kc="$RUNNER_TEMP/signing.keychain-db"
+          kcpass="$(openssl rand -hex 24)"
+          printf '%s' "$P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$kcpass" "$kc"
+          security set-keychain-settings -lut 21600 "$kc"
+          security unlock-keychain -p "$kcpass" "$kc"
+          security import "$RUNNER_TEMP/cert.p12" -k "$kc" -P "$P12_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$kcpass" "$kc" > /dev/null
+          # shellcheck disable=SC2046
+          security list-keychains -d user -s "$kc" $(security list-keychains -d user | tr -d '"')
+          rm -f "$RUNNER_TEMP/cert.p12"
+
+      - name: Sign (hardened runtime + packaging/macos/entitlements.plist), notarize, re-pack
+        if: steps.gate.outputs.sign == 'true'
+        env:
+          IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          set -eu
+          cd dist/release
+          for a in keystand-*-darwin-*.tar.gz; do
+            base="${a%.tar.gz}"
+            rm -rf "$base" && tar -xzf "$a"
+            for b in keystand keystand-helper; do
+              codesign --force --options runtime --timestamp \
+                --entitlements ../../packaging/macos/entitlements.plist \
+                --sign "$IDENTITY" "$base/$b"
+              codesign --verify --strict --verbose=2 "$base/$b"
+            done
+            # Bare binaries can't be stapled; Gatekeeper looks the ticket up online.
+            ditto -c -k --keepParent "$base" "$RUNNER_TEMP/$base.zip"
+            xcrun notarytool submit "$RUNNER_TEMP/$base.zip" \
+              --apple-id "$APPLE_ID" --team-id "$TEAM_ID" --password "$APP_PASSWORD" --wait
+            rm -f "$a" && tar -czf "$a" "$base" && rm -rf "$base"
+          done
+
+      - name: Remove the temporary keychain
+        if: always() && steps.gate.outputs.sign == 'true'
+        run: security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true
+
+      - name: The arm64 binaries run (signed or not)
+        run: |
+          d="$(mktemp -d)"
+          tar -xzf dist/release/keystand-*-darwin-arm64.tar.gz -C "$d"
+          "$d"/keystand-*/keystand --version
+          "$d"/keystand-*/keystand-helper permissions | head -1
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: dist/release/keystand-*-darwin-*.tar.gz
+          if-no-files-found: error
+
+  package:
+    needs: macos
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # the Sigstore certificate for the build provenance attestation
+      attestations: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: ${{ env.DENO_VERSION }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/download-artifact@v4
+        with:
+          name: unsigned
+          path: dist/release
+      - name: The (possibly re-signed) macOS archives replace the unsigned ones
+        uses: actions/download-artifact@v4
+        with:
+          name: macos
+          path: dist/release
+
+      # SHA256SUMS is NOT signed here: the release key never lives on GitHub, so a compromised GitHub account or
+      # workflow can't make a release install.sh accepts. The maintainer signs the draft offline (docs/release.md
+      # "Sign the draft"), after checking these attestations. formula/npm here are dry-run staging (--unsigned).
+      - name: SHA256SUMS, Homebrew formula, npm packages (staging; signature checked when published by hand)
+        run: |
+          deno task release sums
+          deno task release formula --unsigned
+          deno task release npm --unsigned
+
+      - name: Build provenance attestation (gh attestation verify <file> --repo keystandhq/keystand)
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            dist/release/*.tar.gz
+            dist/release/*.zip
+            dist/release/SHA256SUMS
+
+      - name: npm pack --dry-run (every package; nothing is published)
+        run: |
+          for d in dist/release/npm/*/; do
+            (cd "$d" && npm pack --dry-run)
+          done
+
+      - name: install.sh installs the real linux-x64 archive (test-only file:// release, signed by a throwaway key)
+        run: |
+          version="$(deno task -q release version)"
+          rel="$(mktemp -d)"
+          mkdir -p "$rel/download/v$version"
+          cp dist/release/SHA256SUMS dist/release/keystand-"$version"-linux-x64.tar.gz "$rel/download/v$version/"
+          echo "v$version" > "$rel/latest"
+          # a throwaway key, made and dropped in this step (never the release key), and its pins for install.sh
+          key="$RUNNER_TEMP/throwaway-release.private.json"
+          deno task -q release keygen --key-file "$key" --key-id throwaway > "$RUNNER_TEMP/pins.txt"
+          ssh_key="$(sed -n 's/^install.sh *RELEASE_SSH_KEY="\(.*\)"$/\1/p' "$RUNNER_TEMP/pins.txt")"
+          spki="$(sed -n 's/^install.sh *RELEASE_SPKI="\(.*\)"$/\1/p' "$RUNNER_TEMP/pins.txt")"
+          # (release.ts sign refuses an unpinned key, so sign the throwaway way directly)
+          # shellcheck disable=SC2016
+          KEY="$key" DIR="$rel/download/v$version" deno eval '
+            import { loadKeyFile } from "./tools/feed_publish.ts";
+            import { allow } from "./src/core/fs.ts";
+            import { signSums } from "./tools/release_sign.ts";
+            const dir = Deno.env.get("DIR"), file = Deno.env.get("KEY");
+            allow(file);
+            const s = await signSums(await loadKeyFile(file), await Deno.readFile(`${dir}/SHA256SUMS`));
+            await Deno.writeTextFile(`${dir}/SHA256SUMS.sig`, s.sshsig);
+            await Deno.writeFile(`${dir}/SHA256SUMS.ed25519`, s.raw);'
+          rm -f "$key"
+          home="$(mktemp -d)"
+          HOME="$home" KEYSTAND_INSTALL_TEST=1 KEYSTAND_INSTALL_TEST_BASE="file://$rel" \
+            KEYSTAND_INSTALL_TEST_SSH_KEY="$ssh_key" KEYSTAND_INSTALL_TEST_SPKI="$spki" sh site/install.sh
+          "$home/.local/bin/keystand" --version
+          # and the same release unsigned installs nothing
+          rm -f "$rel/download/v$version"/SHA256SUMS.sig "$rel/download/v$version"/SHA256SUMS.ed25519
+          home2="$(mktemp -d)"
+          if HOME="$home2" KEYSTAND_INSTALL_TEST=1 KEYSTAND_INSTALL_TEST_BASE="file://$rel" sh site/install.sh; then
+            echo "::error::install.sh installed an unsigned release"
+            exit 1
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release
+          path: |
+            dist/release/*.tar.gz
+            dist/release/*.zip
+            dist/release/SHA256SUMS
+            dist/release/keystand.rb
+          if-no-files-found: error
+
+  smoke:
+    needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-latest, target: linux-x64 }
+          - { runner: ubuntu-24.04-arm, target: linux-arm64 }
+          - { runner: macos-latest, target: darwin-arm64 }
+          - { runner: windows-latest, target: windows-x64 }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release
+          path: release
+      - name: The native binaries run and carry their baked permissions
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          cd release
+          if [ "$TARGET" = windows-x64 ]; then
+            unzip -q keystand-*-"$TARGET".zip
+            exe=.exe
+          else
+            grep -- "-$TARGET.tar.gz" SHA256SUMS | (sha256sum -c - 2>/dev/null || shasum -a 256 -c -)
+            tar -xzf keystand-*-"$TARGET".tar.gz
+            exe=
+          fi
+          ./keystand-*-"$TARGET"/keystand$exe --version
+          ./keystand-*-"$TARGET"/keystand-helper$exe permissions | grep "profile phase4-helper"
+          ./keystand-*-"$TARGET"/keystand$exe permissions | grep "profile phase4-cli"
+
+  release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [package, smoke]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release
+          path: release
+      - name: Create the DRAFT release (a human reviews and publishes it)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          pre=""
+          case "$TAG" in *-*) pre="--prerelease" ;; esac
+          # shellcheck disable=SC2086
+          gh release create "$TAG" --draft $pre --verify-tag --generate-notes \
+            --title "Keystand ${TAG#v}" release/*

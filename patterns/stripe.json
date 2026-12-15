@@ -1,0 +1,173 @@
+{
+  "format": 1,
+  "site": "stripe",
+  "about": "Key pattern catalog for one provider (docs/research/key-masks.md §7). Regexes are full-matched. No key values: selfTest entries are specs expanded into obviously fake values at test time.",
+  "attribution": {
+    "gitleaks": "Copyright (c) 2019 Zachary Rice, MIT License, https://github.com/gitleaks/gitleaks/blob/master/config/gitleaks.toml"
+  },
+  "keyTypes": [
+    {
+      "id": "stripe.secret.live",
+      "site": "stripe",
+      "displayName": "Stripe live secret key",
+      "secret": true,
+      "regex": "sk_live_[A-Za-z0-9]{24,247}",
+      "prefixes": [
+        "sk_live_"
+      ],
+      "length": {
+        "min": 32,
+        "max": 255
+      },
+      "alphabet": "base62",
+      "prefixCollisions": [
+        "sk_ also ElevenLabs"
+      ],
+      "envVars": [
+        "STRIPE_SECRET_KEY",
+        "STRIPE_API_KEY"
+      ],
+      "brief": "briefs/stripe.json",
+      "recipe": null,
+      "display": {
+        "shape": "PREFIX_TAIL",
+        "tail": 4,
+        "note": "'Reveal live key' only for Stripe-generated keys",
+        "confidence": "unverified"
+      },
+      "shownOnce": true,
+      "listApi": null,
+      "regexFrom": "gitleaks (MIT) rule (prefix) + docs",
+      "confidence": "docs",
+      "sources": [
+        "https://docs.stripe.com/keys"
+      ],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 107
+          }
+        ]
+      }
+    },
+    {
+      "id": "stripe.secret.test",
+      "site": "stripe",
+      "displayName": "Stripe test secret key",
+      "secret": true,
+      "regex": "sk_test_[A-Za-z0-9]{24,247}",
+      "prefixes": [
+        "sk_test_"
+      ],
+      "length": {
+        "min": 32,
+        "max": 255
+      },
+      "alphabet": "base62",
+      "prefixCollisions": [],
+      "envVars": [
+        "STRIPE_SECRET_KEY",
+        "STRIPE_API_KEY"
+      ],
+      "brief": "briefs/stripe.json",
+      "recipe": null,
+      "display": {
+        "shape": "FULL_VALUE",
+        "note": "test keys can be revealed any time",
+        "confidence": "docs"
+      },
+      "shownOnce": false,
+      "listApi": null,
+      "regexFrom": "provider docs",
+      "confidence": "docs",
+      "sources": [],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 107
+          }
+        ]
+      }
+    },
+    {
+      "id": "stripe.restricted.live",
+      "site": "stripe",
+      "displayName": "Stripe live restricted key",
+      "secret": true,
+      "regex": "rk_live_[A-Za-z0-9]{24,247}",
+      "prefixes": [
+        "rk_live_"
+      ],
+      "length": {
+        "min": 32,
+        "max": 255
+      },
+      "alphabet": "base62",
+      "prefixCollisions": [],
+      "envVars": [
+        "STRIPE_SECRET_KEY",
+        "STRIPE_RESTRICTED_KEY"
+      ],
+      "brief": "briefs/stripe.json",
+      "recipe": null,
+      "display": {
+        "shape": "PREFIX_TAIL",
+        "tail": 4,
+        "confidence": "unverified"
+      },
+      "shownOnce": true,
+      "listApi": null,
+      "regexFrom": "provider docs",
+      "confidence": "docs",
+      "sources": [
+        "https://docs.stripe.com/keys/restricted-api-keys"
+      ],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 107
+          }
+        ]
+      }
+    },
+    {
+      "id": "stripe.publishable.live",
+      "site": "stripe",
+      "displayName": "Stripe live publishable key",
+      "secret": false,
+      "regex": "pk_live_[A-Za-z0-9]{24,247}",
+      "prefixes": [
+        "pk_live_"
+      ],
+      "length": {
+        "min": 32,
+        "max": 255
+      },
+      "alphabet": "base62",
+      "prefixCollisions": [],
+      "envVars": [
+        "STRIPE_PUBLISHABLE_KEY",
+        "NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY"
+      ],
+      "brief": "briefs/stripe.json",
+      "recipe": null,
+      "display": {
+        "shape": "FULL_VALUE",
+        "confidence": "docs"
+      },
+      "shownOnce": null,
+      "listApi": null,
+      "regexFrom": "provider docs",
+      "confidence": "docs",
+      "sources": [],
+      "notes": "public: never a rotation target; useful only to tell which Stripe account a project uses",
+      "selfTest": {
+        "matches": [
+          {
+            "len": 107
+          }
+        ]
+      }
+    }
+  ]
+}

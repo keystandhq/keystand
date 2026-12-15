@@ -1,0 +1,80 @@
+{
+  "format": "keystand.page/1",
+  "site": "bfl",
+  "name": "Black Forest Labs",
+  "category": "image-video",
+  "what": "Black Forest Labs provides an API for FLUX image and video generation.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "Black Forest Labs builds the FLUX family of image and video models, powering fast generation and image editing.",
+      "Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you.",
+      "Once your account is ready, Keystand handles the rest. Run `keystand get bfl` in your terminal: it opens your browser, creates the key, and writes it directly to your .env file so your coding agent never sees it."
+    ],
+    "sources": [
+      "https://bfl.ai/pricing",
+      "https://docs.bfl.ai/quick_start/pricing"
+    ],
+    "fetchedAt": "2026-12-09"
+  },
+  "ideas": {
+    "value": [
+      "Generate marketing images and product mockups from text prompts with FLUX.",
+      "Build an image editor that removes objects or expands backgrounds with mask input.",
+      "Create short video clips with synchronized audio from still images."
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-09"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": false,
+      "free": null,
+      "cardRequired": null,
+      "paidWhen": "You pay as you go for what you generate.",
+      "paidFrom": "Pay as you go from $0.008 per image",
+      "summary": "There is no free tier: pricing is pay as you go, starting from $0.008 per image."
+    },
+    "source": "https://bfl.ai/pricing",
+    "fetchedAt": "2026-12-09",
+    "confidence": "docs"
+  },
+  "faq": [
+    {
+      "q": "Is the bfl API free?",
+      "a": "No. The bfl API has no free tier or free credits; you only pay for what you generate."
+    },
+    {
+      "q": "How much does the bfl API cost?",
+      "a": "Pricing is pay as you go with no subscriptions or seat fees, starting at $0.008 per image for FLUX 3 Image Klein."
+    },
+    {
+      "q": "How long does it take to get a bfl API key?",
+      "a": "Once you have an account, it is 6 short steps in the dashboard, or one command: `keystand get bfl`."
+    }
+  ],
+  "seo": {
+    "title": "Black Forest Labs API key: pricing and how to get one",
+    "description": "The bfl API key has no free tier. Pay as you go starts at $0.008 per image. Create your account and run keystand get bfl to save your key.",
+    "h1": "Black Forest Labs API key"
+  },
+  "steps": {
+    "value": [
+      "Go to the [BFL dashboard](https://dashboard.bfl.ai/).",
+      "Click **D Default** and click **Manage keys**.",
+      "Click **Add Key** and name your key.",
+      "Click **Create Key** to generate the key.",
+      "Copy the key and click **I've Saved My Key**."
+    ],
+    "source": "keystand-recipe",
+    "fetchedAt": "2026-12-09",
+    "confidence": "recipe"
+  },
+  "related": [
+    "fal",
+    "replicate",
+    "huggingface",
+    "runway"
+  ],
+  "review": "approved"
+}

@@ -1,0 +1,89 @@
+{
+  "format": "keystand.page/1",
+  "site": "together",
+  "name": "Together AI",
+  "category": "llm-inference",
+  "what": "Run, train, and serve open-source models with fast serverless inference.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "Together AI runs serverless inference and fine-tuning across open-source models. Keep in mind that individual keys cannot have spend caps, so every key shares the project balance.",
+      "Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you. When your AI agent needs a key, run `keystand get together`. Keystand opens the site in your browser, creates the key, and saves it to your .env or vault so your agent never sees the secret."
+    ],
+    "sources": [
+      "https://docs.together.ai/docs/api-keys-authentication",
+      "https://www.together.ai/pricing"
+    ],
+    "fetchedAt": "2026-12-09"
+  },
+  "ideas": {
+    "value": [
+      "Transcribe voice notes using open-source speech models.",
+      "Add document reranking to an existing search pipeline.",
+      "Generate images from user text prompts."
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-09"
+  },
+  "snippet": {
+    "value": {
+      "lang": "python",
+      "label": "Ask a model a question",
+      "code": "from together import Together\n\nclient = Together()  # reads TOGETHER_API_KEY from the environment\nresponse = client.chat.completions.create(\n    model=\"MiniMaxAI/MiniMax-M3.1-Flash\",\n    messages=[{\"role\": \"user\", \"content\": \"Say hello\"}],\n)\nprint(response.choices[0].message.content)"
+    },
+    "source": "https://docs.together.ai/docs/quickstart",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": null,
+      "free": null,
+      "cardRequired": null,
+      "paidWhen": null,
+      "paidFrom": "Pay as you go",
+      "summary": "You pay as you go per 1M tokens for serverless inference."
+    },
+    "source": "https://www.together.ai/pricing",
+    "fetchedAt": "2026-12-09",
+    "confidence": "docs"
+  },
+  "steps": {
+    "value": [
+      "Open the **API keys** settings page ([api.together.ai/settings/api-keys](https://api.together.ai/settings/api-keys)).",
+      "Click **Create key**.",
+      "Enter a name for the key and click **Create**.",
+      "Copy the key before clicking **Close**."
+    ],
+    "source": "keystand-run",
+    "fetchedAt": "2026-12-05",
+    "confidence": "observed"
+  },
+  "related": [
+    "fireworks",
+    "groq",
+    "deepinfra",
+    "replicate"
+  ],
+  "review": "approved",
+  "drafted": "gemini-swarm 2026-12-05",
+  "faq": [
+    {
+      "q": "Is the Together AI API free?",
+      "a": "Together AI does not list a general free tier, but offers Ternary Bonsai 27B for free. Check their pricing page for details."
+    },
+    {
+      "q": "How much does the Together AI API cost?",
+      "a": "Pricing is pay as you go per 1M tokens. For example, Qwen3.8 Flash costs $0.15 per 1M input tokens and $0.47 per 1M output tokens."
+    },
+    {
+      "q": "How long does it take to get a Together AI API key?",
+      "a": "Once you have an account, it is 5 short steps in the dashboard, or one command: `keystand get together`."
+    }
+  ],
+  "seo": {
+    "title": "Together AI API key: is it free? Pricing and how to get one",
+    "description": "Together AI uses pay as you go pricing with no general free tier. Get your Together AI API key in one command with Keystand.",
+    "h1": "Together AI API key"
+  }
+}

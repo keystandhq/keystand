@@ -1,0 +1,345 @@
+{
+ "_note": "What the Python build (kgstores/policy.py for_config, loosened_for, for_puller, last at commit 2ce80ba) answered for the inputs in the test, frozen when it was removed.",
+ "forConfig": [
+  {
+   "sign_in": false,
+   "sign_up": true,
+   "accept_terms": false,
+   "email_codes": true,
+   "magic_links": true,
+   "sso_providers": [
+    "github"
+   ],
+   "mint_approval": "popup",
+   "revoke_approval": "popup",
+   "delete_click_approval": "popup",
+   "recipe_review": "popup",
+   "consent": "basic_only",
+   "trusted_clicks": "delete_only",
+   "sso_popups": "off"
+  },
+  {
+   "sign_in": false,
+   "sign_up": true,
+   "accept_terms": false,
+   "email_codes": true,
+   "magic_links": false,
+   "sso_providers": [
+    "github"
+   ],
+   "mint_approval": "popup",
+   "revoke_approval": "popup",
+   "delete_click_approval": "popup",
+   "recipe_review": "popup",
+   "consent": "basic_only",
+   "trusted_clicks": "delete_only",
+   "sso_popups": "off"
+  },
+  {
+   "sign_in": true,
+   "sign_up": false,
+   "accept_terms": false,
+   "email_codes": true,
+   "magic_links": false,
+   "sso_providers": [
+    "github"
+   ],
+   "mint_approval": "popup",
+   "revoke_approval": "popup",
+   "delete_click_approval": "popup",
+   "recipe_review": "popup",
+   "consent": "basic_only",
+   "trusted_clicks": "delete_only",
+   "sso_popups": "off"
+  },
+  {
+   "sign_in": true,
+   "sign_up": true,
+   "accept_terms": false,
+   "email_codes": true,
+   "magic_links": false,
+   "sso_providers": [
+    "google",
+    "github"
+   ],
+   "mint_approval": "popup",
+   "revoke_approval": "popup",
+   "delete_click_approval": "popup",
+   "recipe_review": "popup",
+   "consent": "basic_only",
+   "trusted_clicks": "delete_only",
+   "sso_popups": "off"
+  },
+  {
+   "sign_in": true,
+   "sign_up": true,
+   "accept_terms": false,
+   "email_codes": true,
+   "magic_links": false,
+   "sso_providers": [
+    "google",
+    "github",
+    "microsoft"
+   ],
+   "mint_approval": "popup",
+   "revoke_approval": "popup",
+   "delete_click_approval": "popup",
+   "recipe_review": "popup",
+   "consent": "basic_only",
+   "trusted_clicks": "delete_only",
+   "sso_popups": "off"
+  },
+  {
+   "sign_in": false,
+   "sign_up": false,
+   "accept_terms": false,
+   "email_codes": false,
+   "magic_links": false,
+   "sso_providers": [],
+   "mint_approval": "popup",
+   "revoke_approval": "popup",
+   "delete_click_approval": "popup",
+   "recipe_review": "popup",
+   "consent": "basic_only",
+   "trusted_clicks": "delete_only",
+   "sso_popups": "off"
+  },
+  {
+   "sign_in": false,
+   "sign_up": false,
+   "accept_terms": false,
+   "email_codes": false,
+   "magic_links": false,
+   "sso_providers": [],
+   "mint_approval": "popup",
+   "revoke_approval": "popup",
+   "delete_click_approval": "popup",
+   "recipe_review": "popup",
+   "consent": "basic_only",
+   "trusted_clicks": "delete_only",
+   "sso_popups": "off"
+  },
+  {
+   "sign_in": false,
+   "sign_up": false,
+   "accept_terms": false,
+   "email_codes": false,
+   "magic_links": false,
+   "sso_providers": [],
+   "mint_approval": "popup",
+   "revoke_approval": "popup",
+   "delete_click_approval": "popup",
+   "recipe_review": "popup",
+   "consent": "basic_only",
+   "trusted_clicks": "delete_only",
+   "sso_popups": "off"
+  },
+  {
+   "sign_in": false,
+   "sign_up": false,
+   "accept_terms": false,
+   "email_codes": false,
+   "magic_links": false,
+   "sso_providers": [],
+   "mint_approval": "popup",
+   "revoke_approval": "popup",
+   "delete_click_approval": "popup",
+   "recipe_review": "popup",
+   "consent": "basic_only",
+   "trusted_clicks": "delete_only",
+   "sso_popups": "off"
+  },
+  {
+   "sign_in": false,
+   "sign_up": false,
+   "accept_terms": false,
+   "email_codes": false,
+   "magic_links": false,
+   "sso_providers": [],
+   "mint_approval": "popup",
+   "revoke_approval": "popup",
+   "delete_click_approval": "popup",
+   "recipe_review": "popup",
+   "consent": "basic_only",
+   "trusted_clicks": "delete_only",
+   "sso_popups": "off"
+  }
+ ],
+ "loosenedFor": [
+  [
+   "work@corp.example"
+  ],
+  [],
+  [
+   "work@corp.example"
+  ],
+  [
+   null,
+   "work@corp.example"
+  ]
+ ],
+ "forPuller": [
+  {
+   "sign_in": false,
+   "sign_up": true,
+   "accept_terms": false,
+   "email_codes": true,
+   "magic_links": true,
+   "sso_providers": [
+    "github"
+   ],
+   "mint_approval": "popup",
+   "revoke_approval": "popup",
+   "delete_click_approval": "popup",
+   "recipe_review": "popup",
+   "consent": "basic_only",
+   "trusted_clicks": "delete_only",
+   "sso_popups": "off"
+  },
+  {
+   "sign_in": false,
+   "sign_up": true,
+   "accept_terms": false,
+   "email_codes": true,
+   "magic_links": false,
+   "sso_providers": [
+    "github"
+   ],
+   "mint_approval": "popup",
+   "revoke_approval": "popup",
+   "delete_click_approval": "popup",
+   "recipe_review": "popup",
+   "consent": "basic_only",
+   "trusted_clicks": "delete_only",
+   "sso_popups": "off"
+  },
+  {
+   "sign_in": true,
+   "sign_up": false,
+   "accept_terms": false,
+   "email_codes": true,
+   "magic_links": false,
+   "sso_providers": [
+    "github"
+   ],
+   "mint_approval": "popup",
+   "revoke_approval": "popup",
+   "delete_click_approval": "popup",
+   "recipe_review": "popup",
+   "consent": "basic_only",
+   "trusted_clicks": "delete_only",
+   "sso_popups": "off"
+  },
+  {
+   "sign_in": false,
+   "sign_up": true,
+   "accept_terms": false,
+   "email_codes": true,
+   "magic_links": false,
+   "sso_providers": [
+    "github"
+   ],
+   "mint_approval": "popup",
+   "revoke_approval": "popup",
+   "delete_click_approval": "popup",
+   "recipe_review": "popup",
+   "consent": "basic_only",
+   "trusted_clicks": "delete_only",
+   "sso_popups": "off"
+  },
+  {
+   "sign_in": true,
+   "sign_up": true,
+   "accept_terms": false,
+   "email_codes": true,
+   "magic_links": false,
+   "sso_providers": [
+    "google",
+    "github",
+    "microsoft"
+   ],
+   "mint_approval": "popup",
+   "revoke_approval": "popup",
+   "delete_click_approval": "popup",
+   "recipe_review": "popup",
+   "consent": "basic_only",
+   "trusted_clicks": "delete_only",
+   "sso_popups": "off"
+  },
+  {
+   "sign_in": false,
+   "sign_up": false,
+   "accept_terms": false,
+   "email_codes": false,
+   "magic_links": false,
+   "sso_providers": [],
+   "mint_approval": "popup",
+   "revoke_approval": "popup",
+   "delete_click_approval": "popup",
+   "recipe_review": "popup",
+   "consent": "basic_only",
+   "trusted_clicks": "delete_only",
+   "sso_popups": "off"
+  },
+  {
+   "sign_in": false,
+   "sign_up": false,
+   "accept_terms": false,
+   "email_codes": false,
+   "magic_links": false,
+   "sso_providers": [],
+   "mint_approval": "popup",
+   "revoke_approval": "popup",
+   "delete_click_approval": "popup",
+   "recipe_review": "popup",
+   "consent": "basic_only",
+   "trusted_clicks": "delete_only",
+   "sso_popups": "off"
+  },
+  {
+   "sign_in": false,
+   "sign_up": false,
+   "accept_terms": false,
+   "email_codes": false,
+   "magic_links": false,
+   "sso_providers": [],
+   "mint_approval": "popup",
+   "revoke_approval": "popup",
+   "delete_click_approval": "popup",
+   "recipe_review": "popup",
+   "consent": "basic_only",
+   "trusted_clicks": "delete_only",
+   "sso_popups": "off"
+  },
+  {
+   "sign_in": false,
+   "sign_up": false,
+   "accept_terms": false,
+   "email_codes": false,
+   "magic_links": false,
+   "sso_providers": [],
+   "mint_approval": "popup",
+   "revoke_approval": "popup",
+   "delete_click_approval": "popup",
+   "recipe_review": "popup",
+   "consent": "basic_only",
+   "trusted_clicks": "delete_only",
+   "sso_popups": "off"
+  },
+  {
+   "sign_in": false,
+   "sign_up": false,
+   "accept_terms": false,
+   "email_codes": false,
+   "magic_links": false,
+   "sso_providers": [],
+   "mint_approval": "popup",
+   "revoke_approval": "popup",
+   "delete_click_approval": "popup",
+   "recipe_review": "popup",
+   "consent": "basic_only",
+   "trusted_clicks": "delete_only",
+   "sso_popups": "off"
+  }
+ ]
+}

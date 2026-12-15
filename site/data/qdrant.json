@@ -1,0 +1,83 @@
+{
+  "format": "keystand.page/1",
+  "site": "qdrant",
+  "name": "Qdrant",
+  "category": "vector-db",
+  "what": "Qdrant is an open-source vector database built for similarity search and neural network embeddings.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "Qdrant stores vector embeddings and runs similarity search with payload filtering. It handles retrieval and memory for applications that need fast matching.",
+      "Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you. Running `keystand get qdrant` opens your browser, generates the key, and saves it straight to your environment file or vault so your agent never touches the secret."
+    ],
+    "sources": [
+      "https://cloud.qdrant.io/"
+    ],
+    "fetchedAt": "2026-12-09"
+  },
+  "ideas": {
+    "value": [
+      "Semantic search over local markdown notes with tag filtering.",
+      "A retrieval service that stores question embeddings and matches similar support tickets.",
+      "A deduplication pipeline that flags similar product listings by vector distance."
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-09"
+  },
+  "snippet": {
+    "value": {
+      "lang": "bash",
+      "label": "List collections",
+      "code": "curl -X GET \\\n  \"$QDRANT_URL/collections\" \\\n  --header \"api-key: $QDRANT_API_KEY\""
+    },
+    "source": "https://qdrant.tech/documentation/quickstart-cloud/",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": null,
+      "free": null,
+      "cardRequired": null,
+      "paidWhen": null,
+      "paidFrom": null,
+      "summary": null
+    },
+    "source": null,
+    "fetchedAt": null,
+    "confidence": "docs"
+  },
+  "faq": [
+    {
+      "q": "Is the Qdrant API free?",
+      "a": "Check the Qdrant pricing page to see whether a free tier is available."
+    },
+    {
+      "q": "How long does it take to get a Qdrant API key?",
+      "a": "Once you have an account, it is 6 short steps in the dashboard, or one command: `keystand get qdrant`."
+    }
+  ],
+  "seo": {
+    "title": "Qdrant API key: is it free? Pricing and how to get one",
+    "description": "Find out if the Qdrant API key is free and check current pricing. Once you have an account, keystand get qdrant creates your key in one command.",
+    "h1": "Qdrant API key"
+  },
+  "steps": {
+    "value": [
+      "Go to [cloud.qdrant.io](https://cloud.qdrant.io/) and click **API Keys**.",
+      "Click **Create API Key**.",
+      "Enter a name for the key.",
+      "Click **Create**.",
+      "Copy the key."
+    ],
+    "source": "keystand-recipe",
+    "fetchedAt": "2026-12-09",
+    "confidence": "recipe"
+  },
+  "related": [
+    "pinecone",
+    "upstash",
+    "voyage"
+  ],
+  "review": "approved"
+}

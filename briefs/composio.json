@@ -1,0 +1,67 @@
+{
+  "format": "keystand.brief/1",
+  "site": "composio",
+  "name": "Composio",
+  "updated": "2026-12-08",
+  "domains": {
+    "value": {
+      "official": [
+        "composio.dev",
+        "app.composio.dev",
+        "dashboard.composio.dev",
+        "api.composio.dev"
+      ]
+    },
+    "source": "https://dashboard.composio.dev/",
+    "fetchedAt": "2026-12-08",
+    "confidence": "observed",
+    "run": {
+      "date": "2026-12-08"
+    }
+  },
+  "dashboard": {
+    "value": {
+      "keysPage": "https://dashboard.composio.dev/",
+      "loginUrl": "https://dashboard.composio.dev/login"
+    },
+    "source": "https://dashboard.composio.dev/",
+    "fetchedAt": "2026-12-08",
+    "confidence": "observed",
+    "run": {
+      "date": "2026-12-08"
+    },
+    "note": "Workspace Settings -> API Keys. Click Generate API Key -> reveals oak_ token."
+  },
+  "keyFormat": {
+    "value": {
+      "prefix": "oak_",
+      "note": "Secret API key prefixed with oak_"
+    },
+    "source": "https://docs.composio.dev/",
+    "fetchedAt": "2026-12-08",
+    "confidence": "observed",
+    "run": {
+      "date": "2026-12-08"
+    }
+  },
+  "envVars": {
+    "value": {
+      "primary": "COMPOSIO_API_KEY"
+    },
+    "source": "https://docs.composio.dev/",
+    "fetchedAt": "2026-12-08",
+    "confidence": "docs"
+  },
+  "check": {
+    "value": {
+      "url": "https://backend.composio.dev/api/v3/tools",
+      "method": "GET",
+      "header": "x-api-key",
+      "value": "{key}"
+    },
+    "source": "https://docs.composio.dev/",
+    "fetchedAt": "2026-12-08",
+    "confidence": "docs",
+    "note": "GET /api/v3/tools with x-api-key header; returns 200 on valid, 401 on invalid"
+  }
+}

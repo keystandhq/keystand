@@ -1,0 +1,18 @@
+{
+  "site": "example",
+  "envVar": "EXAMPLE_API_KEY",
+  "startUrl": "https://app.example.com/k/[key]",
+  "steps": [
+    {
+      "action": "click",
+      "text": "Copy [key]"
+    },
+    {
+      "action": "fill",
+      "selector": "#n",
+      "value": "{label}"
+    }
+  ],
+  "revoke": null,
+  "learnedBy": "human"
+}

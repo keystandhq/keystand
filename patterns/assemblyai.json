@@ -1,0 +1,60 @@
+{
+  "format": 1,
+  "site": "assemblyai",
+  "about": "Key pattern catalog for one provider (docs/research/key-masks.md §7). Regexes are full-matched. No key values: selfTest entries are specs expanded into obviously fake values at test time.",
+  "keyTypes": [
+    {
+      "id": "assemblyai.api",
+      "site": "assemblyai",
+      "displayName": "AssemblyAI API key",
+      "secret": true,
+      "regex": "[a-z0-9]{32}",
+      "prefixes": [],
+      "length": {
+        "min": 32,
+        "max": 32
+      },
+      "alphabet": "lower36",
+      "prefixCollisions": [],
+      "needsContext": "no prefix: env var only",
+      "envVars": [
+        "ASSEMBLYAI_API_KEY"
+      ],
+      "brief": "briefs/assemblyai.json",
+      "recipe": null,
+      "display": {
+        "shape": "HEAD_TAIL",
+        "head": 5,
+        "tail": 5,
+        "maskChar": "...",
+        "confidence": "verified-live",
+        "note": "live rows page masks existing keys 5+5 (12345...a12b3 style); no reveal control seen"
+      },
+      "shownOnce": false,
+      "listApi": null,
+      "regexFrom": "provider docs",
+      "confidence": "unverified",
+      "sources": [
+        {
+          "kind": "docs",
+          "url": "https://www.assemblyai.com/docs/account-management.md",
+          "checked": "2026-12-06",
+          "note": "official docs state no key format; keys are project-scoped; plan caps: API keys Free 2 / PAYG 4 / Contracted 25; a project must keep at least one active key; create flow = Create New API Key > name > Create (no ToS step in docs; the ToS modal is a one-time dashboard gate)"
+        },
+        {
+          "kind": "live",
+          "url": "https://www.assemblyai.com/dashboard/api-keys",
+          "checked": "2026-12-06",
+          "note": "keys page masks existing keys 5+5 (12345...a12b3 style) with a copy button and an Edit pencil per row; the full value is shown only at creation; Create new API key renders disabled once the plan's key cap is reached"
+        }
+      ],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 32
+          }
+        ]
+      }
+    }
+  ]
+}

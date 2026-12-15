@@ -1,0 +1,100 @@
+{
+  "format": "keystand.page/1",
+  "site": "tavily",
+  "name": "Tavily",
+  "category": "search",
+  "what": "Web search, content extraction, site crawling, and cited research returned as clean, LLM-ready content for AI agents.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "Search engines give humans blue links, but AI agents need something else: clean text, site crawls, and cited research ready for prompts. Tavily handles that search layer, giving you 1,000 free credits every month with no credit card required.",
+      "Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you. Run `keystand get tavily` in your terminal to open the site, generate your key, and save `TAVILY_API_KEY` to your environment file so your agents never touch the credential."
+    ],
+    "sources": [
+      "https://docs.tavily.com/documentation/quickstart",
+      "https://www.tavily.com/pricing"
+    ],
+    "fetchedAt": "2026-12-09"
+  },
+  "ideas": {
+    "value": [
+      "A research assistant that searches the web and returns cited summaries for user queries.",
+      "A documentation extractor that crawls a site and cleans the content for LLM prompts.",
+      "A market intelligence tool that runs searches across news sites and gathers recent updates."
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-09"
+  },
+  "snippet": {
+    "value": {
+      "lang": "bash",
+      "label": "Check your usage",
+      "code": "curl https://api.tavily.com/usage \\\n  -H \"Authorization: Bearer $TAVILY_API_KEY\""
+    },
+    "source": "https://docs.tavily.com/documentation/api-reference/endpoint/usage",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": true,
+      "free": "1,000 free API credits per month, with no credit card required.",
+      "cardRequired": false,
+      "paidWhen": "Once you exhaust your monthly credits, or upgrade for higher limits.",
+      "paidFrom": "Pay As You Go at $0.008 per credit",
+      "summary": "You get 1,000 free credits each month with no credit card required, then pay $0.008 per credit."
+    },
+    "source": "https://www.tavily.com/pricing",
+    "fetchedAt": "2026-12-09",
+    "confidence": "docs"
+  },
+  "steps": {
+    "value": [
+      "Sign in to your dashboard at [app.tavily.com](https://app.tavily.com/home).",
+      "Click **Create API key**.",
+      "Enter a name for the key and click **Create**.",
+      "Copy the key."
+    ],
+    "source": "keystand-run",
+    "fetchedAt": "2026-12-05",
+    "confidence": "observed"
+  },
+  "related": [
+    "exa",
+    "firecrawl",
+    "perplexity"
+  ],
+  "review": "approved",
+  "drafted": "gemini-swarm 2026-12-05",
+  "faq": [
+    {
+      "q": "Is the Tavily API free?",
+      "a": "Yes. Tavily includes 1,000 free credits every month with no credit card required."
+    },
+    {
+      "q": "How much does the Tavily API cost?",
+      "a": "Tavily provides 1,000 free credits each month with no card required. Beyond that, Pay As You Go costs $0.008 per credit."
+    },
+    {
+      "q": "How long does it take to get a Tavily API key?",
+      "a": "Once you have an account, it is 5 short steps in the dashboard, or one command: `keystand get tavily`."
+    }
+  ],
+  "seo": {
+    "title": "Tavily API key: free tier, pricing and how to get one",
+    "description": "Tavily gives you 1,000 free credits a month, then costs $0.008 per credit. Set up your Tavily API key in one command with keystand get tavily.",
+    "h1": "Tavily API key"
+  },
+  "errors": {
+    "value": [
+      {
+        "when": "missing",
+        "sdk": "HTTP 401",
+        "text": "{\"detail\":{\"error\":\"Unauthorized: missing or invalid API key.\"}}"
+      }
+    ],
+    "source": "https://docs.tavily.com/documentation/api-reference/endpoint/usage",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
+  }
+}

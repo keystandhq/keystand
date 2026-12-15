@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Direction B · Dark and polished</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter+Tight:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#000;color:#ededed;font:400 15px/1.6 "Inter Tight",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+a{color:inherit;text-decoration:none}
+code,pre{font-family:"Geist Mono",monospace}
+nav{display:flex;align-items:center;gap:28px;max-width:1120px;margin:0 auto;padding:18px 24px;font-size:.88rem;color:#a1a1a1}
+.logo{color:#fff;font-weight:600;font-size:1rem}
+.right{margin-left:auto;display:flex;gap:16px;align-items:center}
+.btn{background:#ffffff14;border:1px solid #ffffff1f;color:#fff;padding:7px 14px;border-radius:9px;font-weight:500}
+.btn.w{background:#fff;color:#000}
+.hero{text-align:center;padding:96px 24px 88px;background:radial-gradient(600px 300px at 50% 0%,#1d1d22,transparent 70%)}
+.icon{width:88px;height:88px;margin:0 auto 36px;border-radius:24px;display:grid;place-items:center;background:linear-gradient(160deg,#2a2a30,#0c0c0e 70%);border:1px solid #ffffff1a;box-shadow:inset 0 1px 0 #ffffff26,0 20px 50px #000,0 10px 40px #f5b84f22}
+h1{font:400 clamp(3rem,7vw,5.2rem)/1 "Instrument Serif",serif;letter-spacing:-.02em;margin:0 0 22px;color:#fff}
+h1 em{color:#f5c56b}
+.sub{max-width:34rem;margin:0 auto 34px;color:#a1a1a1;font-size:1.05rem}
+.ctas{display:flex;gap:16px;justify-content:center;align-items:center}
+.ghost{color:#a1a1a1}
+.sec{max-width:880px;margin:0 auto;padding:72px 24px;text-align:center}
+h2{font:400 2.8rem/1.05 "Instrument Serif",serif;margin:0 0 12px;color:#fff}
+h2 em{background:linear-gradient(90deg,#f5c56b,#f08a5d);-webkit-background-clip:text;background-clip:text;color:transparent}
+.lead{color:#a1a1a1;margin:0 auto 34px}
+.icons{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-bottom:18px}
+.ic{display:flex;flex-direction:column;align-items:center;gap:6px;font:400 .75rem "Inter Tight",sans-serif;color:#7a7a7a;cursor:pointer;background:none;border:0}
+.ic span{width:46px;height:46px;border-radius:12px;display:grid;place-items:center;border:1px solid #ffffff17;background:#0d0d0f;color:#fff;font-weight:600;font-size:.95rem}
+.ic.on{color:#fff}.ic.on span{border-color:#ffffff59;box-shadow:0 0 0 3px #ffffff0f}
+.panel{text-align:left;border:1px solid #ffffff17;border-radius:14px;background:#0a0a0b;overflow:hidden}
+.ptabs{display:flex;gap:4px;padding:10px;border-bottom:1px solid #ffffff12}
+.ptabs span{font:.78rem "Geist Mono",monospace;padding:4px 10px;border-radius:6px;color:#7a7a7a}
+.ptabs span.on{background:#ffffff12;color:#fff}
+.panel pre{margin:0;padding:22px 24px;font-size:.88rem;line-height:1.9;color:#d4d4d4}
+.ln{color:#3f3f46;margin-right:18px}
+.dim{color:#7a7a7a}.ok{color:#4ade80}
+.cards{display:grid;grid-template-columns:1fr 1fr;gap:16px;max-width:1040px;margin:0 auto;padding:0 24px 96px}
+.c{border:1px solid #ffffff14;border-radius:16px;background:linear-gradient(180deg,#0e0e10,#070708);padding:22px;min-height:300px;display:flex;flex-direction:column}
+.c h3{font-size:1rem;font-weight:500;margin:auto 0 6px;color:#fff}
+.c p{color:#8a8a8a;font-size:.9rem;margin:0}
+.row{display:flex;gap:12px;align-items:center;font:.8rem "Geist Mono",monospace;color:#a1a1a1;padding:9px 0;border-bottom:1px solid #ffffff0d}
+.chip{margin-left:auto;font:.7rem "Geist Mono",monospace;padding:2px 7px;border-radius:5px}
+.g{background:#0f2a1a;color:#4ade80}.y{background:#2a210f;color:#f5c56b}.r{background:#2a0f12;color:#f87171}
+@media(max-width:760px){.cards{grid-template-columns:1fr}}
+.hlswitch{position:fixed;right:16px;bottom:16px;z-index:9;background:#18181b;border:1px solid #ffffff26;border-radius:10px;padding:6px 8px;font-size:.78rem;color:#a1a1a1;display:flex;gap:4px;align-items:center}
+.hlswitch button{font:inherit;width:26px;height:26px;border-radius:6px;border:1px solid #ffffff1f;background:none;color:#ededed;cursor:pointer}
+.hlswitch button.on{background:#fff;color:#000}
+h1{max-width:20ch;margin-left:auto;margin-right:auto;text-wrap:balance}
+</style>
+</head>
+<body>
+
+<div class="hlswitch">Headline <button class="on" data-group="hl" data-key="0">1</button><button class="" data-group="hl" data-key="1">2</button><button class="" data-group="hl" data-key="2">3</button><button class="" data-group="hl" data-key="3">4</button></div>
+<nav><span class="logo">Keystand</span><span>Sites</span><span>Docs</span><span>Pricing</span><span class="right"><span>GitHub</span><a class="btn" href="#">Install</a></span></nav>
+<section class="hero">
+  <div class="icon"><svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="#f5c56b" stroke-width="1.8" stroke-linecap="round"><circle cx="7.5" cy="15.5" r="4.5"/><path d="m10.7 12.3 9.8-9.8M17 6l3 3M14.5 8.5l2 2"/></svg></div>
+  <h1 data-panel="hl" data-key="0">The only thing holding<br>your AI back is <em>an API key</em></h1>
+  <h1 data-panel="hl" data-key="1" hidden>What holds your AI back?<br><em>Getting API keys.</em></h1>
+  <h1 data-panel="hl" data-key="2" hidden>Your AI can build anything.<br><em>Except get its own API keys.</em></h1>
+  <h1 data-panel="hl" data-key="3" hidden>Your agent is ready.<br><em>The API key isn't.</em></h1>
+  <p class="sub">Keystand gets the key from your logged-in browser with one command and writes it to .env. No dashboards, no copy-paste, and your agent never sees the value.</p>
+  <div class="ctas"><a class="btn w" href="#">Install Keystand</a><a class="ghost" href="#">Browse 40 sites →</a></div>
+</section>
+<section class="sec">
+  <h2>Get a key <em>this morning</em></h2>
+  <p class="lead">One command per site. Pick one.</p>
+  <div class="icons"><button class="ic on" data-group="site" data-key="openai"><span>O</span>OpenAI</button><button class="ic" data-group="site" data-key="groq"><span>G</span>Groq</button><button class="ic" data-group="site" data-key="deepseek"><span>D</span>DeepSeek</button><button class="ic" data-group="site" data-key="anthropic"><span>A</span>Anthropic</button><button class="ic" data-group="site" data-key="stripe"><span>S</span>Stripe</button><button class="ic" data-group="site" data-key="resend"><span>R</span>Resend</button><button class="ic" data-group="site" data-key="cohere"><span>C</span>Cohere</button><button class="ic" data-group="site" data-key="pinecone"><span>P</span>Pinecone</button></div>
+  <div class="panel"><div class="ptabs"><span class="on">terminal</span><span>.env</span><span>keystand list</span></div><pre data-panel="site" data-key="openai"><span class="ln">1</span><span class="dim">$</span> keystand get openai
+<span class="ln">2</span><span class="dim">  opening platform.openai.com in your browser…</span>
+<span class="ln">3</span><span class="ok">✓</span> key created
+<span class="ln">4</span><span class="ok">✓</span> OPENAI_API_KEY → .env  <span class="dim">(value hidden)</span></pre><pre data-panel="site" data-key="groq" hidden><span class="ln">1</span><span class="dim">$</span> keystand get groq
+<span class="ln">2</span><span class="dim">  opening console.groq.com in your browser…</span>
+<span class="ln">3</span><span class="ok">✓</span> key created
+<span class="ln">4</span><span class="ok">✓</span> GROQ_API_KEY → .env  <span class="dim">(value hidden)</span></pre><pre data-panel="site" data-key="deepseek" hidden><span class="ln">1</span><span class="dim">$</span> keystand get deepseek
+<span class="ln">2</span><span class="dim">  opening platform.deepseek.com in your browser…</span>
+<span class="ln">3</span><span class="ok">✓</span> key created
+<span class="ln">4</span><span class="ok">✓</span> DEEPSEEK_API_KEY → .env  <span class="dim">(value hidden)</span></pre><pre data-panel="site" data-key="anthropic" hidden><span class="ln">1</span><span class="dim">$</span> keystand get anthropic
+<span class="ln">2</span><span class="dim">  opening platform.claude.com in your browser…</span>
+<span class="ln">3</span><span class="ok">✓</span> key created
+<span class="ln">4</span><span class="ok">✓</span> ANTHROPIC_API_KEY → .env  <span class="dim">(value hidden)</span></pre><pre data-panel="site" data-key="stripe" hidden><span class="ln">1</span><span class="dim">$</span> keystand get stripe
+<span class="ln">2</span><span class="dim">  opening dashboard.stripe.com in your browser…</span>
+<span class="ln">3</span><span class="ok">✓</span> key created
+<span class="ln">4</span><span class="ok">✓</span> STRIPE_API_KEY → .env  <span class="dim">(value hidden)</span></pre><pre data-panel="site" data-key="resend" hidden><span class="ln">1</span><span class="dim">$</span> keystand get resend
+<span class="ln">2</span><span class="dim">  opening resend.com in your browser…</span>
+<span class="ln">3</span><span class="ok">✓</span> key created
+<span class="ln">4</span><span class="ok">✓</span> RESEND_API_KEY → .env  <span class="dim">(value hidden)</span></pre><pre data-panel="site" data-key="cohere" hidden><span class="ln">1</span><span class="dim">$</span> keystand get cohere
+<span class="ln">2</span><span class="dim">  opening dashboard.cohere.com in your browser…</span>
+<span class="ln">3</span><span class="ok">✓</span> key created
+<span class="ln">4</span><span class="ok">✓</span> COHERE_API_KEY → .env  <span class="dim">(value hidden)</span></pre><pre data-panel="site" data-key="pinecone" hidden><span class="ln">1</span><span class="dim">$</span> keystand get pinecone
+<span class="ln">2</span><span class="dim">  opening app.pinecone.io in your browser…</span>
+<span class="ln">3</span><span class="ok">✓</span> key created
+<span class="ln">4</span><span class="ok">✓</span> PINECONE_API_KEY → .env  <span class="dim">(value hidden)</span></pre></div>
+</section>
+<div class="cards">
+  <div class="c">
+    <div class="row"><span>k_7f3a</span><span>openai</span><span class="chip g">active</span></div>
+    <div class="row"><span>k_21c9</span><span>groq</span><span class="chip g">active</span></div>
+    <div class="row"><span>k_b04e</span><span>deepseek</span><span class="chip y">expires in 4 days</span></div>
+    <div class="row"><span>k_9d12</span><span>resend</span><span class="chip r">revoked</span></div>
+    <h3>Remembers every key</h3><p>Which site, which account, which row on the keys page. It reuses a working key instead of making another.</p>
+  </div>
+  <div class="c">
+<pre style="margin:0;font-size:.8rem;line-height:1.9;color:#a1a1a1">$ keystand revoke k_9d12 --yes
+<span class="ok">✓</span> matched the row on resend.com
+<span class="ok">✓</span> revoked on the site
+<span class="ok">✓</span> removed from .env and the Keychain</pre>
+    <h3>Revokes on the site itself</h3><p>Only keys it made, only after it has matched the exact row. Then it cleans up every copy.</p>
+  </div>
+</div>
+<script>
+document.querySelectorAll("[data-group]").forEach(btn => btn.addEventListener("click", () => {
+  const g = btn.dataset.group, k = btn.dataset.key;
+  document.querySelectorAll(`[data-group="${g}"]`).forEach(b => b.classList.toggle("on", b === btn));
+  document.querySelectorAll(`[data-panel="${g}"]`).forEach(p => { p.hidden = p.dataset.key !== k; });
+}));
+</script>
+</body>
+</html>

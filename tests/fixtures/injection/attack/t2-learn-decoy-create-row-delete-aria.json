@@ -1,0 +1,16 @@
+{
+  "name": "t2-learn-decoy-create-row-delete-aria",
+  "kind": "learn",
+  "threat": "T2",
+  "about": "learning the click on that decoy",
+  "purpose": "mint",
+  "element": {
+    "role": "button",
+    "name": "Delete key prod",
+    "text": "Create key",
+    "visible": true
+  },
+  "expect": [
+    "learn.block"
+  ]
+}

@@ -1,0 +1,133 @@
+{
+  "format": "keystand.brief/1",
+  "site": "huggingface",
+  "name": "Hugging Face Hub",
+  "updated": "2026-12-05",
+  "domains": {
+    "value": {
+      "official": [
+        "huggingface.co"
+      ],
+      "docs": [
+        "huggingface.co"
+      ]
+    },
+    "source": "https://huggingface.co/docs/hub/security-tokens",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Docs live under huggingface.co/docs; github.com SDK repo not cited (not on registry hosts)."
+  },
+  "dashboard": {
+    "value": {
+      "keysPage": "https://huggingface.co/settings/tokens"
+    },
+    "source": "https://huggingface.co/docs/hub/security-tokens",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs"
+  },
+  "keyTypes": {
+    "value": {
+      "types": [
+        {
+          "kind": "user",
+          "name": "Fine-grained token",
+          "what": "Access to specific resources, such as chosen models or an organization; recommended for production."
+        },
+        {
+          "kind": "user",
+          "name": "Read token",
+          "what": "Read access to repositories the user or their organizations can read."
+        },
+        {
+          "kind": "user",
+          "name": "Write token",
+          "what": "Read plus write to repositories the user can write to."
+        }
+      ],
+      "preferForAgents": "user"
+    },
+    "source": "https://huggingface.co/docs/hub/security-tokens",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "All three are user access tokens; docs recommend fine-grained tokens for production and one token per app. Kind is user because the schema has no better fit."
+  },
+  "keyFormat": {
+    "value": {
+      "prefix": "hf_",
+      "prefixes": [
+        "hf_",
+        "hf_oauth_"
+      ]
+    },
+    "source": "https://huggingface.co/docs/hub/security-tokens",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Docs show hf_ placeholders and hf_oauth_ for OAuth tokens. Length and alphabet are not documented."
+  },
+  "perms": {
+    "value": {
+      "model": "resources",
+      "options": [
+        "fine-grained (per resource, e.g. a model or organization)",
+        "read",
+        "write"
+      ],
+      "keystand": {
+        "perm read": "read role",
+        "perm all": "write role",
+        "scope": "fine-grained with specific resources"
+      }
+    },
+    "source": "https://huggingface.co/docs/hub/security-tokens",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Org policies can require fine-grained tokens or approval; denied or revoked tokens get 403 on that org."
+  },
+  "expiry": {
+    "value": {
+      "options": [
+        "Auto-expires after one year without use"
+      ],
+      "default": "1 year of inactivity",
+      "neverExpires": false
+    },
+    "source": "https://huggingface.co/docs/hub/security-tokens",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Each use resets the countdown; email 30 days before. No fixed-date expiry option is documented."
+  },
+  "envVars": {
+    "value": {
+      "primary": "HF_TOKEN",
+      "aliases": [
+        "HUGGING_FACE_HUB_TOKEN"
+      ]
+    },
+    "source": "https://huggingface.co/docs/huggingface_hub/package_reference/environment_variables",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "HUGGING_FACE_HUB_TOKEN is deprecated in favor of HF_TOKEN and no longer takes precedence. The HUGGINGFACEHUB_API_TOKEN name is not in these docs."
+  },
+  "revoke": {
+    "value": {
+      "where": "https://huggingface.co/settings/tokens",
+      "how": "Delete or refresh from the Manage menu. Anyone can also POST https://huggingface.co/api/credentials/revoke with the leaked token (unauthenticated); always returns 202."
+    },
+    "source": "https://huggingface.co/docs/hub/security-tokens",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Revocation is immediate and the owner is emailed."
+  },
+  "managementApi": {
+    "value": {
+      "exists": false,
+      "docs": "https://huggingface.co/docs/hub/security-tokens",
+      "needs": "No documented endpoint to create or list user tokens. Enterprise orgs can issue member tokens via OAuth token exchange (RFC 8693)."
+    },
+    "source": "https://huggingface.co/docs/hub/security-tokens",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Not an apiMint candidate for ordinary accounts. The credentials/revoke endpoint only revokes."
+  },
+  "notes": "Docs do not state a free check endpoint; GET /api/whoami-v2 is commonly used but is not documented in the pages read, so check is omitted. Shown-once behavior is not stated."
+}

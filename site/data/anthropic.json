@@ -1,0 +1,89 @@
+{
+  "format": "keystand.page/1",
+  "site": "anthropic",
+  "name": "Anthropic",
+  "shortName": "Anthropic",
+  "category": "llm-inference",
+  "what": "Claude frontier models for conversational interactions, coding, and agent workflows through Anthropic's developer platform.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "Anthropic builds Claude for conversational interactions, coding, and multi-step agent tasks. The platform lets your software run tasks in managed sandboxes and analyze complex documents with broad context windows.",
+      "Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you. When you run `keystand get anthropic`, Keystand opens the console in your browser, creates the key, and saves it directly to your environment file, so your coding agent never sees it."
+    ],
+    "sources": [
+      "https://platform.claude.com/docs/en/api/overview",
+      "https://platform.claude.com/docs/en/get-api-key"
+    ],
+    "fetchedAt": "2026-12-09"
+  },
+  "ideas": {
+    "value": [
+      "Review pull requests and summarize complex code diffs.",
+      "Extract structured fields from PDFs and text documents.",
+      "Run an autonomous agent that navigates a sandboxed workspace to fix failing tests."
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-09"
+  },
+  "snippet": {
+    "value": {
+      "lang": "bash",
+      "label": "List models",
+      "code": "curl https://api.anthropic.com/v1/models \\\n    -H 'anthropic-version: 2026-10-21' \\\n    -H \"Authorization: Bearer $ANTHROPIC_API_KEY\""
+    },
+    "source": "https://platform.claude.com/docs/en/api/models-list",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": false,
+      "free": null,
+      "cardRequired": null,
+      "paidWhen": "You pay from the start because new accounts do not include free credits.",
+      "paidFrom": "Pay as you go from $5",
+      "summary": "Anthropic has no free API tier, with pay-as-you-go credits starting at $5."
+    },
+    "source": "https://docs.claude.com/en/docs/about-claude/pricing",
+    "fetchedAt": "2026-12-09",
+    "confidence": "docs"
+  },
+  "steps": {
+    "value": [
+      "Sign in at [platform.claude.com](https://platform.claude.com).",
+      "Open **API keys** ([platform.claude.com/keys/api-keys](https://platform.claude.com/keys/api-keys)).",
+      "Click **Create Key**, enter a name for the key, and click **Add**.",
+      "Copy the key and click **Done**."
+    ],
+    "source": "keystand-run",
+    "fetchedAt": "2026-12-05",
+    "confidence": "observed"
+  },
+  "related": [
+    "openai",
+    "mistral",
+    "cohere"
+  ],
+  "review": "approved",
+  "drafted": "gemini-swarm 2026-12-05",
+  "faq": [
+    {
+      "q": "Is the Anthropic API free?",
+      "a": "No. The Anthropic API has no free tier or free credits, so you pay from the start."
+    },
+    {
+      "q": "How much does the Anthropic API cost?",
+      "a": "Usage is pay as you go, with credit purchases starting at $5."
+    },
+    {
+      "q": "How long does it take to get an Anthropic API key?",
+      "a": "Once you have an account, it is 5 short steps in the dashboard, or one command: `keystand get anthropic`."
+    }
+  ],
+  "seo": {
+    "title": "Anthropic API key: is it free? Pricing and how to get one",
+    "description": "The Anthropic API key has no free tier, with pay-as-you-go credits starting at $5. Set up your account and get your key with keystand get anthropic.",
+    "h1": "Anthropic API key"
+  }
+}

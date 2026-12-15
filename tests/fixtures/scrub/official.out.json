@@ -1,0 +1,37 @@
+{
+  "site": "example",
+  "domains": [
+    "example.com"
+  ],
+  "envVar": "EXAMPLE_API_KEY",
+  "startUrl": "https://app.example.com/keys",
+  "keysPage": "https://app.example.com/keys",
+  "steps": [
+    {
+      "action": "click",
+      "text": "Create",
+      "selector": null,
+      "mints": true
+    },
+    {
+      "action": "readKey",
+      "prefix": "ex_",
+      "selector": null
+    }
+  ],
+  "check": {
+    "url": "https://api.example.com/me",
+    "header": "Authorization",
+    "value": "Bearer {key}"
+  },
+  "revoke": {
+    "rowButton": "Delete",
+    "confirmButton": "Delete"
+  },
+  "learnedBy": "maintainer",
+  "learnedAt": "2026-12-04",
+  "verified": {
+    "level": "minted",
+    "at": "2026-12-04"
+  }
+}

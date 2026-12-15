@@ -1,0 +1,52 @@
+{
+  "format": 1,
+  "site": "lumalabs",
+  "about": "Key pattern catalog for one provider (docs/research/key-masks.md §7). Regexes are full-matched. No key values: selfTest entries are specs expanded into obviously fake values at test time.",
+  "keyTypes": [
+    {
+      "id": "luma.api",
+      "site": "lumalabs",
+      "displayName": "Luma API key",
+      "secret": true,
+      "regex": "luma-api-[A-Za-z0-9_-]{20,}",
+      "prefixes": [
+        "luma-api-"
+      ],
+      "length": {
+        "min": 29,
+        "max": 120
+      },
+      "alphabet": "base62",
+      "prefixCollisions": [],
+      "envVars": [
+        "LUMA_AGENTS_API_KEY",
+        "LUMAAI_API_KEY",
+        "LUMA_API_KEY"
+      ],
+      "brief": "briefs/lumalabs.json",
+      "recipe": "recipes/lumalabs.json",
+      "display": {
+        "shape": "PREFIX_HEAD",
+        "head": 7,
+        "maskChar": "*",
+        "example": "luma-api-zd74GD5**********",
+        "confidence": "observed live by Keyrack"
+      },
+      "shownOnce": true,
+      "listApi": null,
+      "regexFrom": "provider docs",
+      "confidence": "unverified",
+      "sources": [
+        "https://docs.agents.lumalabs.ai/guides/faq/index.md"
+      ],
+      "notes": "length/alphabet not documented; observed display",
+      "selfTest": {
+        "matches": [
+          {
+            "len": 50
+          }
+        ]
+      }
+    }
+  ]
+}

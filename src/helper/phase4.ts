@@ -1,0 +1,1307 @@
+// keystand Phase 4 in the helper: the jobs that need the browser. `get` (reuse -> find in read stores -> mint
+// through the extension, then deliver), the site revoke behind the lifecycle decision table and popup approvals,
+// `match` (which row on the keys page is this key) and `discover` (read the keys page's rows; Cloudflare's token API).
+// Everything that needs no browser (stores, sync, import, where, rotate's bookkeeping, link, replace, track) runs in
+// the CLI process, as in the Python build. Routes are dispatched from src/helper/server.ts; each returns
+// [HTTP status, body]. No body ever carries a key value.
+// deno-lint-ignore-file no-explicit-any
+import * as fs from "../core/fs.ts";
+import { apiMint } from "./apimint.ts";
+import { isAbsolute, join } from "../core/path.ts";
+import { keyRegexOf } from "../learn/hooks.ts";
+import { pyMatch, SITE_RE } from "../core/patterns.ts";
+import { type Places, resolveRecipe } from "../core/resolve.ts";
+import { isStep } from "../core/recipe/names.ts";
+import { allowedOf } from "../core/perms.ts";
+import { Config, ConfigError } from "../core/config.ts";
+import { JSON_FILE, ledgerFor } from "../core/db.ts";
+import { migrateV1 } from "../core/ledger.ts";
+import { make as makeStore } from "./stores/registry.ts";
+import type { KeychainStore } from "./stores/keychain.ts";
+import * as labels from "../core/labels.ts";
+import { InvalidIdent, valid } from "../core/idents.ts";
+import { renderScope, scopeMissingError } from "../core/scope.ts";
+import { maskFits, matchRows, siteId, squash } from "../core/rows.ts";
+import { CONFIRM_TYPE_RE, renderRowText } from "../core/recipe/lint_v1.ts";
+import { human, result } from "../core/result.ts";
+import { Flow, MintFailed, Project } from "./flow.ts";
+import { agentText, shortKeyRegexMin, strictKeyRegexBounds } from "../core/injection.ts";
+import { SHORT_KEY_ENGINE } from "../core/recipe/features.ts";
+import { Secret, StoreError } from "./stores/base.ts";
+import { checkHostBaked, checkJobRecipe, checkKey } from "./check.ts";
+import {
+  createRecipe,
+  type Driver,
+  jobMinEngine,
+  keyFlags,
+  listUrlOf,
+  pairIdRow,
+  pairSepOf,
+  readsExisting,
+  recipePrefix,
+  recipeValidUntil,
+  revokeGate,
+  revokeJobArgs,
+  revokeTrusted,
+  scrubKey,
+  siteRecord,
+  textIdFor,
+  validateKey,
+  valueKnownOf,
+} from "./sitekeys.ts";
+import { gatedApprove } from "./phase3.ts";
+import { KEY_TYPES } from "../generated/sites.ts";
+import { manualOpenRoute, manualSlot, mintStepIndex, newToken, saveSlot } from "./manual.ts";
+import type { Helper } from "./server.ts";
+import { jobPolicy } from "./policy.ts";
+import { history as signinHistory } from "../core/signin.ts";
+import { cleanTrace } from "../core/telemetry_schema.ts";
+import { cleanAccounts, CREATOR_ONLY_NOTE, CREATOR_VAR, isCreatorRequest } from "./apimint/cloudflare.ts";
+
+type Obj = Record<string, any>;
+type Res = [number, Obj];
+
+export async function flowFor(
+  home: string,
+  o: { forwarded?: Obj; fetchFn?: typeof fetch; cwd?: string | null; places?: Places | null } = {},
+): Promise<Flow> {
+  const cfg = await Config.load(home);
+  await migrateLedger(home);
+  // where a store that needs the site's API host (OneCLI) finds the recipe: the caller's places, else the user's
+  // recipes and the verified feed under this home (what a released binary resolves from)
+  const places: Places = o.places ??
+    { userRecipes: join(home, "recipes"), devRecipes: null, feedDir: join(home, "feed"), bundled: null };
+  const fl = new Flow(home, {
+    cfg,
+    ledger: ledgerFor(home),
+    forwarded: o.forwarded ?? {},
+    fetchFn: o.fetchFn,
+    recipeFor: async (site) => (await resolveRecipe(site, { ...places, warn: () => {} }))[0],
+  });
+  if (o.cwd) {
+    try {
+      fl.here = await Project.at(cfg, { start: o.cwd });
+    } catch { /* not a folder we can use: no project */ }
+  }
+  return fl;
+}
+
+const migrated = new Set<string>();
+
+/** A v1 ledger (before pointers) is upgraded once per process, adopting each key's existing Keychain item
+ * (keystand-py migrate_ledger). Never throws: a ledger that can't be migrated is reported by the write that needs it. */
+export async function migrateLedger(home: string, keychainHas?: (site: string, id: string) => Promise<boolean>) {
+  const path = join(home, JSON_FILE);
+  if (migrated.has(path)) return;
+  migrated.add(path);
+  try {
+    const has = keychainHas ?? (async (site: string, id: string) => {
+      const kc = makeStore("keychain", null, { home }) as KeychainStore;
+      return !!(await kc.which()) && await kc.exists(site, id);
+    });
+    await migrateV1(path, has);
+  } catch { /* leave it; V1_MESSAGE names the fix */ }
+}
+
+export function closeFlow(fl: Flow) {
+  (fl.ledger.inner as any).close?.();
+}
+
+const envvarOk = (v: unknown) => valid("var", v);
+
+/** The recipe's check, from the helper (baked host) or in the extension (other hosts). */
+export async function checkWith(h: Helper, recipe: any, key: string, site: string): Promise<boolean | null> {
+  if (!recipe?.check) return null;
+  if (checkHostBaked(recipe.check.url)) return await checkKey(recipe, key, h.o.fetchFn);
+  const rt = await h.route(null, site);
+  if (!rt.target && !h.connected().length) return null;
+  // {b64(...)} templates need env (the extension has none); never hand a key to a check off the recipe's own domains
+  // (as the domain ceiling caps them); the job's domains are the one host the check calls
+  const [pre, preWhy] = checkJobRecipe(recipe, key);
+  if (!pre) {
+    h.log(preWhy!);
+    return null;
+  }
+  const r = await h.dispatch("check", { recipe: pre, key }, { profile: rt.target, site, seconds: 30 });
+  return r.error ? null : r.data?.valid ?? null;
+}
+
+/** The prompt kinds the extension's native-prompt guard reports (docs/native-prompts.md); anything else reads as
+ * "unresponsive". Never page text. */
+export const NATIVE_PROMPTS: Record<string, string> = {
+  alert: "an alert box",
+  confirm: "a confirm box",
+  prompt: "a text prompt",
+  beforeunload: 'a "Leave site?" box',
+  "file-chooser": "a file picker",
+  "http-auth": "the browser's own sign-in box",
+  "error-page": "the browser's own error page (a certificate or network error)",
+  dialog: "a dialog box",
+  unresponsive: "a page that stopped answering",
+};
+/** What the human should do about a run a native browser prompt stopped. */
+export function nativePromptHuman(site: string, errorInfo: Obj | null): string {
+  const p = NATIVE_PROMPTS[String(errorInfo?.prompt ?? "")] ?? NATIVE_PROMPTS.unresponsive;
+  return `A native browser prompt (${p}) came up in the ${site} tab and Keystand can't answer it safely: it chose ` +
+    `Cancel (or nothing) and stopped. Look at that tab in Chrome, deal with the prompt yourself, then run the same ` +
+    `command again.`;
+}
+
+/** The human step for a run that stopped on a sign-in (errorInfo kind needs-login): the extension's own sentence when it
+ * already says what to do (a 4-minute wait for a sign-in, a site's sign-up questions, a sign-up the site refused),
+ * else the plain "sign in, then run it again" with the reason after it. Never page text: the extension's messages are
+ * its own fixed sentences with the site's name in them. */
+export function loginHuman(site: string, error: unknown): string {
+  const m = String(error ?? "").trim().replace(/\.$/, "");
+  if (/then run the same command again|by hand$/.test(m)) return m.charAt(0).toUpperCase() + m.slice(1) + ".";
+  return `Sign in to ${site} in Chrome (in the tab Keystand opened), then run the same command again` +
+    (m ? ` (Keystand stopped: ${m}).` : ".");
+}
+
+function failureHints(site: string, errorInfo: Obj | null): string[] {
+  const k = errorInfo?.kind;
+  if (k === "needs-login") return [`sign in to ${site} in Chrome, then run the same command again`];
+  if (k === "native-prompt") return [nativePromptHuman(site, errorInfo)];
+  if (k === "step-failed") return [`the ${site} page changed: keystand heal ${site}`];
+  return [];
+}
+
+// ---------------------------------------------------------------- get
+/** The brief's key regex for the extension's keyProblem check on readKey (prompt-injection §5.7), or null. */
+/** key_regex_for in keystand-py: the full-match key regex from the pattern catalog (the checkout's
+ * patterns/<site>.json: secret key types at "docs" confidence or better, consistent with the recipe's prefix), so
+ * readKey only takes a string shaped like this site's key. Else the site brief's keyFormat regex (keystand's
+ * own source); null when neither knows. A strict one (injection.ts shortKeyRegexMin) also lets a key under the generic
+ * 24+ shape through (MapTiler's 20 characters): such a job needs SHORT_KEY_ENGINE (jobNeed). `h`: the helper, or the
+ * CLI's { o: { home, repo } }. */
+export async function keyRegexFor(h: KeyRegexSrc, site: string, recipe: any): Promise<string | null> {
+  if (pyMatch(SITE_RE, site)) {
+    let d: any = null;
+    if (h.o.repo) {
+      try {
+        d = JSON.parse(await fs.readText(join(h.o.repo, "patterns", `${site}.json`)));
+      } catch { /* no catalog entry */ }
+    }
+    // an installed binary has no checkout: the key types baked in at compile (src/generated/sites.ts)
+    if (d === null && Object.hasOwn(KEY_TYPES, site)) d = { keyTypes: KEY_TYPES[site] };
+    const pre = recipePrefixRaw(recipe);
+    const rx: string[] = [];
+    for (const kt of Array.isArray(d?.keyTypes) ? d.keyTypes : []) {
+      if (!kt || typeof kt !== "object") continue;
+      const r = kt.regex;
+      if (
+        !(kt.secret && kt.site === site && ["docs", "verified", "live"].includes(kt.confidence) &&
+          typeof r === "string" && r.length > 0 && r.length <= 300 && !r.includes("(?<") && !r.includes("(?P"))
+      ) continue;
+      if (pre && !(r.startsWith(pre) || r.startsWith(pyEscape(pre)))) continue;
+      try {
+        new RegExp(r);
+      } catch {
+        continue;
+      }
+      rx.push(`(?:${r})`);
+    }
+    if (d !== null) return rx.join("|") || null;
+  }
+  return await briefKeyRegex(h, site);
+}
+
+/** re.escape (Python 3.7+): only the characters with a special meaning in a regex get a backslash. */
+function pyEscape(s: string): string {
+  return s.replace(/[()[\]{}?*+\-|^$\\.&~# \t\n\r\v\f]/g, (c) => "\\" + c);
+}
+
+/** recipe_prefix as the Python helper returns it: the readKey's prefix as written (null for a prefixless site). */
+export function recipePrefixRaw(recipe: any): string | null {
+  for (const s of recipe?.steps ?? []) {
+    if (!s || typeof s !== "object") continue;
+    if (s.action === "readKey") return "prefix" in s ? s.prefix : "";
+    if (isStep(s, "readKey")) {
+      return s.parameters && "prefix" in s.parameters ? s.parameters.prefix : "";
+    }
+  }
+  return "";
+}
+
+async function briefKeyRegex(h: KeyRegexSrc, site: string): Promise<string | null> {
+  return keyRegexOf(await briefOf(h, site));
+}
+
+/** Where keyRegexFor looks: the data dir (briefs) and the checkout (patterns, briefs). */
+export type KeyRegexSrc = { o: { home: string; repo: string | null } };
+
+/** The engine a job needs: the recipe's (jobMinEngine), and SHORT_KEY_ENGINE when its strict key regex describes only
+ * keys under the generic 24+ shape (MapTiler: an older engine refuses every such key after the run, wasting it). A
+ * regex that also allows longer keys (Fireworks' fw_ + 20-40) keeps the recipe's engine: an older engine reads its
+ * usual keys fine and refuses only a short one, safely. */
+export function jobNeed(recipe: any, keyRegex: string | null): number {
+  const need = jobMinEngine(recipe);
+  const b = strictKeyRegexBounds(keyRegex);
+  return b !== null && b[1] < 24 ? Math.max(need, SHORT_KEY_ENGINE) : need;
+}
+
+/** keyRegexFor, only when it vouches for keys under the generic 24+ shape (strict, minimum under 24), else null: what
+ * the CLI's paste paths (add, link/replace) hand validateKey and checkManualKey, so nothing changes for other sites. */
+export async function shortKeyRegexFor(h: KeyRegexSrc, site: string, recipe: any): Promise<string | null> {
+  const rx = await keyRegexFor(h, site, recipe).catch(() => null);
+  const m = shortKeyRegexMin(rx);
+  return m !== null && m < 24 ? rx : null;
+}
+
+/** The site's brief (~/.keystand/briefs first, then the checkout's briefs/), or null. */
+async function briefOf(h: KeyRegexSrc, site: string): Promise<Obj | null> {
+  if (!pyMatch(SITE_RE, site)) return null;
+  for (const dir of [join(h.o.home, "briefs"), ...(h.o.repo ? [join(h.o.repo, "briefs")] : [])]) {
+    try {
+      const f = join(dir, `${site}.json`);
+      if (!(await fs.exists(f))) continue;
+      const b = JSON.parse(await fs.readText(f));
+      return b && typeof b === "object" ? b : null;
+    } catch { /* unreadable brief */ }
+  }
+  return null;
+}
+
+/** The id:secret separator of the site's keys, when its brief says they are such a pair (keyFormat.pair). */
+export async function briefPairSep(h: Helper, site: string): Promise<string | null> {
+  return pairSepOf(await briefOf(h, site));
+}
+
+/** A browser job's trace (page kinds, route, stop reason, timings, counts: fixed words and buckets only, re-checked
+ * here) on the answer's top level, for the CLI's anonymous usage event (docs/telemetry.md). The CLI takes it off
+ * before printing anything. */
+export function withTrace(out: Res, raw: unknown): Res {
+  const t = cleanTrace(raw);
+  if (t && out[1] && typeof out[1] === "object" && !Array.isArray(out[1])) (out[1] as Obj).trace = t;
+  return out;
+}
+
+export async function getRoute(h: Helper, b: Obj): Promise<Res> {
+  const tr: { v: unknown } = { v: null };
+  return withTrace(await getRun(h, b, tr), tr.v);
+}
+
+async function getRun(h: Helper, b: Obj, tr: { v: unknown }): Promise<Res> {
+  const site = String(b.site ?? "");
+  const env = typeof b.env === "string" ? b.env : "";
+  if (!pyMatch(SITE_RE, site)) return [400, { error: "bad site name" }];
+  const wantAccount = b.account;
+  if (
+    wantAccount != null && !(typeof wantAccount === "string" && wantAccount.length > 0 && wantAccount.length <= 200)
+  ) {
+    return [400, { error: "bad --account" }];
+  }
+  const rt = await h.route(typeof b.profile === "string" ? b.profile : null, site, wantAccount ?? null);
+  if (rt.error) return [409, { error: rt.error, kind: rt.kind, profiles: rt.candidates }];
+  const target = rt.target;
+  if (!env) return [400, { error: "--env is required" }];
+  let [recipe, meta] = await resolveRecipe(site, { ...h.o.places, warn: (m) => h.log(m) });
+  if (!recipe) return [404, { error: `no recipe for ${site}` }];
+  const [rendered, missing] = renderScope(recipe, b.scope && typeof b.scope === "object" ? b.scope : {});
+  if (missing.length) return [400, { error: scopeMissingError(site, missing) }];
+  recipe = rendered;
+  // engine 12: a rotation of a one-key site (`rotate`: the old key is already revoked) makes the key through the recipe's
+  // create flow. Only with a new key (--new), never as a way to reuse or adopt.
+  if (b.create === true) {
+    if (!b.new) return [400, { error: "create is only for a new key" }];
+    const [cr, why] = createRecipe(recipe);
+    if (!cr) return [400, { error: why }];
+    recipe = cr;
+  }
+  // The Cloudflare token creator goes only to the recovery store (Keychain / secret-tool), never to .env or another
+  // store, whoever asked for it (cloudflare setup, get --label keystand-token-creator, up, finish by hand).
+  const creatorRun = isCreatorRequest(site, b.label);
+  if (creatorRun) b.var = CREATOR_VAR;
+  const rvar = recipe.envVar;
+  if (!b.var && rvar && !envvarOk(rvar)) {
+    return [400, { error: `the recipe's envVar ${rvar} isn't allowed; pass --var NAME` }];
+  }
+  const varName = b.var || rvar || `${site.toUpperCase().replaceAll("-", "_")}_API_KEY`;
+  if (!envvarOk(varName)) return [400, { error: `variable name ${varName} isn't allowed; pass --var NAME` }];
+  const fwd: Obj = {};
+  for (const [k, v] of Object.entries(b.fwd_env ?? {})) if (typeof v === "string") fwd[k] = v;
+  const cwd = typeof b.cwd === "string" && isAbsolute(b.cwd) ? b.cwd : null;
+  let fl: Flow;
+  try {
+    fl = await flowFor(h.o.home, { forwarded: fwd, fetchFn: h.o.fetchFn, places: h.o.places });
+  } catch (x) {
+    if (x instanceof ConfigError) return [400, { error: `~/.keystand/config.json: ${x.message}` }];
+    throw x;
+  }
+  if (creatorRun) {
+    const rec = fl.cfg.recovery();
+    if (!rec) {
+      closeFlow(fl);
+      return [400, {
+        error: "the Cloudflare token creator is kept only in the recovery store (Keychain / secret-tool), " +
+          "and this machine has none",
+      }];
+    }
+    b.to = rec;
+  }
+  try {
+    let label = labels.defaultLabel(site, env.slice(0, env.lastIndexOf("/")));
+    const pickLabel = b.label != null ? b.label : null;
+    const pickId = b.key_id != null ? b.key_id : null;
+    if (pickLabel !== null && !labels.shapeOk(pickLabel)) {
+      return [400, { error: "bad label (letters, digits, . _ -; max 128 chars)" }];
+    }
+    if (pickId !== null && !(typeof pickId === "string" && labels.ID_REF_RE.test(pickId))) {
+      return [400, { error: "bad key id (4-12 hex characters)" }];
+    }
+    if (pickLabel !== null) label = pickLabel;
+    const keyRegex = await keyRegexFor(h, site, recipe);
+    const need = jobNeed(recipe, keyRegex);
+    const eerr = h.engineError(target, need);
+    if (eerr) return [409, { error: eerr }];
+    const seen: Obj = {};
+    // finish by hand: a single-use token the extension keeps with its paste box; the slot below is what POST /manual
+    // delivers into (only created when the run failed at or after the mint click)
+    const manualToken = newToken();
+    const mintAt = mintStepIndex(recipe);
+    let mintApprovedBy: string | null = null; // the setting that approved this get's mint without a person
+    const mint = async (lbl: string | null) => {
+      // engine 8: a recipe with permsAllowed ticks these checkboxes (get --perm, else its default perms); computed
+      // here, after fl.get has checked the requested perms
+      const tick = allowedOf(recipe)
+        ? Flow.newKeyPerms(recipe, Array.isArray(b.perms) ? b.perms : [])?.perms ?? null
+        : null;
+      h.inflightMint++;
+      let r: Obj;
+      try {
+        const isApi = recipe.kind === "api" && Array.isArray(recipe.apiSteps);
+        // A new key is about to be made (reuse and adopt found none; they never get here): mint_approval decides who
+        // approves it (popup / terminal / trusted), for a browser mint and a kind: "api" one alike. The pending row is
+        // already written; a refusal clicks nothing, so fl.get drops it.
+        const ok = await gatedApprove(
+          h,
+          isApi
+            ? {
+              kind: "api-mint",
+              site,
+              title: `Create a ${site} key through the site's API (recipe kind: api)`,
+              detail: `The helper signs up / creates a key at ${
+                String((recipe.apiSteps as Obj[])[0]?.url ?? "").slice(0, 80)
+              } and delivers it to your stores; the agent never sees it.`,
+            }
+            : {
+              kind: "get-mint",
+              site,
+              title: `Create a new ${site} key in Chrome`,
+              detail: `Keystand found no usable ${site} key for this project, so it opens ${site} in Chrome, creates ` +
+                `one and delivers it to your stores; the agent never sees it.`,
+            },
+          {
+            setting: "mint_approval",
+            trusted: (m) => m === "trusted",
+            profile: target,
+            cwd,
+            hostile: false,
+            terminalYes: b.terminal_yes === true,
+          },
+        );
+        if (!ok.ok) {
+          throw new MintFailed(403, {
+            error: `mint not approved: ${ok.why}`,
+            approved: false,
+            ...(ok.terminal ? { kind: "needs-terminal" } : {}),
+          }, false);
+        }
+        if (ok.by) mintApprovedBy = ok.by;
+        if (isApi) {
+          // kind: "api" - no browser: the helper itself runs the recipe's declarative http steps (agent-auth
+          // signups like polar.sh); failures after a POST keep the pending row for keystand sync.
+          r = await apiMint(recipe, lbl, h.o.fetchFn ?? fetch);
+        } else {
+          r = await h.dispatch("get", {
+            site,
+            recipe,
+            recipeMeta: meta,
+            label: lbl,
+            keyRegex,
+            policy: await jobPolicy(h.o.home, cwd ?? env.slice(0, env.lastIndexOf("/")), target), // the extension denies without it
+            manual: {
+              token: manualToken,
+              url: recipe.keysPage || recipe.startUrl || null,
+              prefix: recipePrefixRaw(recipe),
+            },
+            ...(tick && tick.length ? { perms: [...tick] } : {}),
+          }, {
+            profile: target,
+            site,
+            minEngine: need,
+            seconds: 360,
+            policyStart: cwd ?? env.slice(0, env.lastIndexOf("/")),
+          });
+        }
+      } finally {
+        h.inflightMint--;
+      }
+      tr.v = r.trace ?? tr.v;
+      if (r.timeout) {
+        throw new MintFailed(504, {
+          error:
+            "Keystand was still waiting in Chrome after 6 minutes (most often for a sign-in or a site's sign-up questions in the open tab): finish it there, then run the same command again",
+        }, true);
+      }
+      // The helper checks what came back too: the site's key format in full, and never the key's own name (WeatherAPI,
+      // 2026-12-15: a row's label was read as the key, stored, and the check then said unauthorised). The create click
+      // happened, so it goes the finish-by-hand way below; nothing is stored.
+      if (!r.error && typeof r.key === "string") {
+        const [, bad] = validateKey(r.key, recipePrefix(recipe), keyRegex, lbl);
+        if (bad) {
+          delete r.key;
+          r.error = `Keystand read something on the page that isn't a ${site} key (it ${bad}), so nothing was stored`;
+          r.errorInfo = { kind: "key-rejected", step: mintAt >= 0 ? mintAt : null };
+        }
+      }
+      if (r.error) {
+        if (r.errorInfo?.kind === "needs-login") { // remember it: the next routing sees it
+          await h.learnSite(site, h.runProfile(target), null, "signed-out", "scan");
+        }
+        const step = r.errorInfo?.step;
+        const after = Number.isInteger(step) && mintAt >= 0 && step >= mintAt;
+        if (after) {
+          saveSlot(h, manualToken, {
+            site,
+            varName,
+            env,
+            to: b.to || null,
+            cwd,
+            fwd,
+            label: lbl,
+            recipe,
+            keyRegex,
+            rowId: null,
+            perms: Flow.newKeyPerms(
+              recipe,
+              Array.isArray(b.perms) ? b.perms : [],
+              b.scope && typeof b.scope === "object" ? b.scope : null,
+            ),
+          });
+        }
+        throw new MintFailed(502, {
+          // one clean line: a run error carries a fixed kind, step and action; page words in it are data at most
+          error: agentText(r.error, 400),
+          errorInfo: r.errorInfo ?? null,
+          recipeMeta: meta,
+          hints: failureHints(site, r.errorInfo ?? null),
+          ...(after ? { manual: true } : {}),
+        }, mayHaveMinted(r.errorInfo ?? null, mintAt));
+      }
+      Object.assign(seen, r);
+      await h.learnSite(site, r.profile || h.runProfile(target), r.account, "signed-in", "mint");
+      seen._label = lbl;
+      return r;
+    };
+    const check = (rc: any, value: string) => checkWith(h, rc, value, site);
+    let res: Obj;
+    try {
+      res = await fl.get(site, {
+        varName,
+        envFile: env,
+        to: b.to || null,
+        isNew: !!b.new,
+        recipe,
+        check,
+        mint,
+        label,
+        prefix: recipePrefix(recipe),
+        start: cwd,
+        reuseOnly: !!b.reuse_only,
+        perms: Array.isArray(b.perms) ? b.perms : null,
+        scope: b.scope && typeof b.scope === "object" ? b.scope : null,
+        pickLabel,
+        pickId,
+        account: typeof b.account === "string" ? b.account : null,
+        profile: typeof b.profile === "string" && b.profile ? target : null, // only when one was named
+      });
+    } catch (x) {
+      if (x instanceof MintFailed) {
+        const slot = x.body?.manual ? manualSlot(h, manualToken) : null;
+        if (slot) {
+          slot.rowId = x.rowId;
+          const url = recipe.keysPage || recipe.startUrl;
+          const pre = recipePrefix(recipe);
+          const r = result("needs_human", {
+            action: "manual",
+            site,
+            variable: varName,
+            human: human(
+              `Finish by hand in the Keystand popup (Chrome toolbar): the run stopped at or after the create click, ` +
+                `so a key may already exist on ${site}. ${url ? `Open ${url}, ` : "Open the site's keys page, "}` +
+                `copy the new key (or make one) and paste it into the popup${pre ? ` (it starts with ${pre})` : ""}` +
+                ` (safest), or run \`keystand add ${site}\` in your own terminal. ` +
+                `Keystand checks it and stores it like any other key.`,
+              `keystand get ${site}`,
+            ),
+            notes: x.body.hints ?? [],
+          });
+          r.error = x.body.error ?? null;
+          return [200, { ok: false, result: r, errorInfo: x.body.errorInfo ?? null, recipeMeta: meta }];
+        }
+        if (x.body?.errorInfo?.kind === "needs-login") { // the human's: a sign-in Keystand couldn't finish (nothing made)
+          const r = result("needs_human", {
+            action: "needs-login",
+            site,
+            variable: varName,
+            human: human(loginHuman(site, x.body.error), `keystand get ${site}`),
+          });
+          r.error = x.body.error ?? null;
+          return [200, { ok: false, result: r, errorInfo: x.body.errorInfo, recipeMeta: meta }];
+        }
+        if (x.body?.errorInfo?.kind === "native-prompt") { // the human's: a browser prompt the guard won't answer
+          const r = result("needs_human", {
+            action: "native-prompt",
+            site,
+            variable: varName,
+            human: human(nativePromptHuman(site, x.body.errorInfo), `keystand get ${site}`),
+          });
+          r.error = x.body.error ?? null;
+          return [200, { ok: false, result: r, errorInfo: x.body.errorInfo, recipeMeta: meta }];
+        }
+        return [x.code, x.body];
+      }
+      if (x instanceof InvalidIdent || x instanceof StoreError) return [400, { error: (x as Error).message }];
+      throw x;
+    }
+    const key = typeof seen.key === "string" ? seen.key : null;
+    if (key && res.key_id) {
+      const vu = recipeValidUntil(recipe);
+      // the rows are masked in the page by the site's own key shape (engine 12); the key itself comes out here too, so
+      // a key a site shows in plain text in its row (MapTiler) never reaches the ledger as row text
+      const news = scrubKey(
+        (Array.isArray(seen.newRows) ? seen.newRows : []).filter((x: any) => x && typeof x === "object"),
+        key,
+      );
+      // a one-key site's existing key (readKey.existing): the page's one row is its own, pinned by the site's key id
+      const existingPin = !!seen.sawBefore && readsExisting(recipe) && news.length === 1 && !!siteId(news[0]);
+      let newRows = news.filter((x: Obj) => x.display && maskFits(x.display, key));
+      let rowMatch: string | null = null;
+      if (!newRows.length) {
+        rowMatch = renderRowText(recipe.revoke?.rowText, seen._label || label, key);
+        newRows = news.filter((x: Obj) => rowMatch && squash(x.text).includes(squash(rowMatch)));
+      }
+      let byId = false;
+      const lab = seen._label || label;
+      if (
+        !newRows.length && !rowMatch && news.length === 1 && siteId(news[0]) && lab &&
+        String(news[0].text ?? "").includes(lab)
+      ) {
+        // no masked key and no key text in the row (Webshare): the one new row, by the site's own id
+        newRows = news;
+        byId = true;
+      }
+      // no masked key, row text or attribute id, but the site shows its own key id as text (Cartesia's shortened
+      // internal id) in the one new row, next to our label: that id plus the name pins the row (textIdFor)
+      // an id:secret key (fal): the row's id may be a piece of the public id half (the brief's keyFormat.pair)
+      const textId = !newRows.length && news.length === 1 && lab
+        ? textIdFor(news[0], key, lab, await briefPairSep(h, site))
+        : null;
+      if (textId) {
+        newRows = news;
+        byId = true;
+      }
+      const disp = seen.rowDisplays;
+      const after = Array.isArray(disp)
+        ? disp.filter((x: any) => typeof x === "string").map((x: string) => ({ display: x }))
+        : null;
+      const pinned = !!(seen.sawBefore && newRows.length === 1);
+      await fl.ledger.update(res.key_id, (e) => {
+        if (vu) e.validUntil = vu;
+        if (pinned) {
+          e.siteRecord = siteRecord(newRows[0], "diff-at-creation", "certain", {
+            rows: rowMatch || byId ? null : after,
+            key,
+            rowMatch,
+          });
+          e.row = { grade: "EXACT", evidence: ["creation-diff"] };
+          if (!e.siteRecord.rowBy && textId) {
+            e.siteRecord.textId = textId;
+            e.siteRecord.rowBy = "textId";
+          }
+          // the list the new row was on (per-account ids in its path): a revoke opens it (listUrlOf validates)
+          const lu = listUrlOf(seen.listUrl, recipe, key);
+          if (lu) e.siteRecord.listUrl = lu;
+        } else if (existingPin) {
+          // The key was already there (readKey.existing), not made by a diff: the page's one row, read from, is its own.
+          // Pinned by the site's own key id and graded STRONG (never certain: nothing was watched being created).
+          e.siteRecord = siteRecord(news[0], "existing-key", "strong", { rows: null, key });
+          e.row = { grade: "STRONG", evidence: ["only-row"] };
+          const lu = listUrlOf(seen.listUrl, recipe, key);
+          if (lu) e.siteRecord.listUrl = lu;
+        }
+        if (typeof seen.account === "string" && seen.account) e.ownerAccountId ??= seen.account;
+      });
+      res.siteRecord = pinned || existingPin;
+      // docs/agent-sign-in.md: sign-in, terms and consent events go in the key's history
+      for (const [kind, det] of signinHistory(seen.signin, site, recipe.domains ?? [])) {
+        await fl.addEvent(res.key_id, kind, det);
+      }
+    }
+    if (mintApprovedBy && res.key_id) { // docs/settings.md: the setting that approved the new key, in its history
+      await fl.addEvent(res.key_id, "mint approved by setting", `(${mintApprovedBy})`).catch(() => {});
+    }
+    for (const k of Object.keys(seen)) delete seen[k];
+    if (creatorRun) res.notes = [...(res.notes ?? []), CREATOR_ONLY_NOTE];
+    return [200, { ok: ["ok", "partial"].includes(res.status), result: res }];
+  } finally {
+    closeFlow(fl);
+  }
+}
+
+// ---------------------------------------------------------------- revoke on the site
+/** Revoke one key on its site: the decision table (§3.4), approvals, the row-scoped revoke job, then every copy. */
+export async function revokeRoute(h: Helper, b: Obj): Promise<Res> {
+  return await revokeWith(h, b, false);
+}
+
+/** approvedClick: the caller (phase3's keystand_revoke) already got a click in the popup, or revoke_approval stood in
+ * for one (`bySetting`: its mode, recorded in the key's history). Never set from HTTP input. */
+export async function revokeWith(
+  h: Helper,
+  b: Obj,
+  approvedClick: boolean,
+  bySetting: string | null = null,
+): Promise<Res> {
+  // Never trust a client-claimed "human": every caller of this route is treated as an agent (a claim of
+  // "unattended" only restricts more). Human-only consent is a click in the Keystand popup (approve(), below).
+  const driver: Driver = b.driver === "unattended" ? "unattended" : "agent";
+  const fl = await flowFor(h.o.home, {
+    places: h.o.places,
+    fetchFn: h.o.fetchFn,
+    cwd: typeof b.cwd === "string" ? b.cwd : null,
+  });
+  try {
+    const entries = await fl.ledger.load();
+    const [e, prob, hits] = labels.resolve(entries, String(b.id ?? "-"));
+    if (!e) {
+      const amb = hits.length > 1;
+      return [200, {
+        ...result(amb ? "needs_human" : "error", {
+          error: prob,
+          candidates: amb ? hits.map(labels.candidate) : null,
+          human: amb ? human("Say which key (its full id)", "keystand revoke <key_id>") : null,
+        }),
+        reason: amb ? "ambiguous" : "not_found",
+      }];
+    }
+    const lastUsed = (() => {
+      const lu = e.row?.lastUsed;
+      if (lu === null || lu === undefined) return null;
+      if (lu === "never" || lu?.at === null) return 0;
+      const t = Date.parse(typeof lu === "string" ? lu : lu.at);
+      return Number.isFinite(t) ? t : null;
+    })();
+    const breaks: string[] = [];
+    for (const p of e.pointers ?? []) {
+      const cls = fl.registry[p.store];
+      if (!cls || !cls.caps.delete) breaks.push(`${p.store}:${p.name ?? p.loc}`);
+    }
+    for (const x of Array.isArray(b.breaks) ? b.breaks : []) if (typeof x === "string") breaks.push(x.slice(0, 120));
+    const ctx = { driver, lastUsed, breaks, yes: !!b.yes, typed: null }; // typed text from a request proves nothing
+    // rotate --finish: the consent was captured when the rotation started (§3.3); the ledger shows it is due
+    const rot = e.rotation ?? {};
+    const due = Date.parse(String(rot.graceUntil ?? ""));
+    // never for a discovered row (Keystand never held its value, so it can't have rotated it)
+    const finishOk = b.finish === true && e.status === "retiring" && rot.state === "retiring" && valueKnownOf(e) &&
+      (!Number.isFinite(due) || Date.now() >= due) && ["yours", "team", undefined].includes(e.owner);
+    // `rotate` of a one-key site (engine 12): the rotation itself (started with the consent rotate asked for, its row
+    // already marked "replacing" in the ledger) revokes the old key ON THE SITE first, leaving every store copy alone
+    // (the old key stays in the recovery store until the new one is delivered). Only that: no store is touched here.
+    const replaceOk = b.replace === true && b.siteOnly === true && e.status === "retiring" &&
+      rot.state === "replacing" &&
+      rot.oneKey === true && valueKnownOf(e) && ["yours", "team", undefined].includes(e.owner);
+    let gate = finishOk || replaceOk
+      ? { allow: true, status: "ok" as const, reason: null, need: null, message: "rotation finish" }
+      : revokeGate(e, { ...ctx, approved: approvedClick && driver === "agent" }); // only a popup click approves
+    const flags = keyFlags(e);
+    const blast = {
+      deletes: (e.pointers ?? []).filter((p: Obj) => fl.registry[p.store]?.caps.delete).map((p: Obj) => p.store),
+      breaks,
+    };
+    if (gate.already) {
+      return [200, {
+        ...result("ok", { entry: e, site: e.site, action: "revoked", notes: [gate.message] }),
+        reason: null,
+        already: true,
+        key: flags,
+      }];
+    }
+    if (!gate.allow && gate.need === "approval" && b.approve !== false) {
+      // revoke_approval (docs/settings.md) may stand in for the popup click; the row checks below are unchanged
+      const ok = await gatedApprove(h, {
+        kind: "revoke",
+        site: e.site,
+        title: `Revoke ${e.label || e.id} on ${e.site}${e.hint ? ` (${e.hint})` : ""}`,
+        detail: gate.message + (breaks.length ? `. Will break: ${breaks.join(", ")}` : ""),
+      }, {
+        setting: "revoke_approval",
+        trusted: (m) => revokeTrusted(e, m),
+        profile: revokeProfile(h, e),
+        cwd: typeof b.cwd === "string" && isAbsolute(b.cwd) ? b.cwd : null,
+      });
+      if (ok.ok) {
+        gate = revokeGate(e, { ...ctx, approved: true });
+        if (ok.by) bySetting = ok.by;
+      } else {
+        return [200, {
+          ...result("needs_human", {
+            entry: e,
+            site: e.site,
+            error: `not approved: ${ok.why}`,
+            human: human(
+              `Approve revoking ${e.label || e.id} (${e.site}) in the Keystand popup, or run it in a terminal`,
+            ),
+          }),
+          reason: ok.why.includes("no answer")
+            ? "approval_timeout"
+            : ok.why.includes("denied")
+            ? "denied"
+            : "no_extension",
+          key: flags,
+          blast,
+        }];
+      }
+    }
+    if (!gate.allow) {
+      return [200, {
+        ...result(gate.status === "error" ? "error" : "needs_human", {
+          entry: e,
+          site: e.site,
+          error: gate.message,
+          human: human(gate.message, gate.need?.startsWith("typed:") ? `keystand revoke ${e.id}` : undefined),
+        }),
+        reason: gate.reason,
+        need: gate.need,
+        key: flags,
+        blast,
+      }];
+    }
+    if (!["active", "retiring", "orphan", "expired", "invalid"].includes(e.status)) {
+      return [200, {
+        ...result("error", { entry: e, site: e.site, error: `key is ${e.status}, not active` }),
+        reason: "status",
+      }];
+    }
+    if (bySetting) { // docs/settings.md: an approval a setting gave goes in the key's history and the output
+      await fl.addEvent(e.id, "revoke approved by setting", `(${bySetting})`).catch(() => {});
+    }
+    const out = await revokeOnSite(h, fl, e, typeof b.cwd === "string" ? b.cwd : null, flags, blast, replaceOk);
+    if (bySetting) out[1].approval = `revoke approved by setting (${bySetting})`;
+    return out;
+  } finally {
+    closeFlow(fl);
+  }
+}
+
+/** The Chrome profile a key's revoke job is sent to: the one that made the key, while it is connected (else the
+ * routing decides). The revoke_approval that governs the revoke is this profile's (docs/settings.md: computed for the
+ * profile that runs the job), and its popup is where the Approve card shows. */
+export function revokeProfile(h: Helper, e: Obj): string | null {
+  return typeof e?.profile === "string" && h.connected().includes(e.profile) ? e.profile : null;
+}
+
+/** The row-scoped revoke job and the cleanup (the gate has already passed). */
+export async function revokeOnSite(
+  h: Helper,
+  fl: Flow,
+  e: Obj,
+  cwd: string | null,
+  flags: Obj = keyFlags(e),
+  blast: Obj = {},
+  siteOnly = false,
+): Promise<Res> {
+  const tr: { v: unknown } = { v: null };
+  return withTrace(await revokeOnSiteRun(h, fl, e, cwd, flags, blast, tr, siteOnly), tr.v);
+}
+
+async function revokeOnSiteRun(
+  h: Helper,
+  fl: Flow,
+  e: Obj,
+  cwd: string | null,
+  flags: Obj,
+  blast: Obj,
+  tr: { v: unknown },
+  siteOnly = false,
+): Promise<Res> {
+  const [recipe, meta] = await resolveRecipe(e.site, { ...h.o.places, warn: () => {} });
+  const sr = e.siteRecord ?? {};
+  const secret = !sr.siteKeyId && e.sha256 ? await fl.readKey(e.id) : null;
+  const [rargs, need, prob] = revokeJobArgs(e, recipe ?? {}, secret ? secret.revealStr() : null);
+  if (prob) {
+    return [200, {
+      ...result("error", { entry: e, site: e.site, error: prob }),
+      reason: "no_row_identity",
+      key: flags,
+    }];
+  }
+  let want = revokeProfile(h, e);
+  const rt = await h.route(want, e.site, null);
+  if (rt.error) return [409, { error: rt.error, kind: rt.kind, profiles: rt.candidates }];
+  want = rt.target;
+  const eerr = h.engineError(want, need!);
+  if (eerr) return [409, { error: eerr }];
+  // the site's own key shape: masked in the rows the revoke tab reads (engine 12), never in what comes back
+  const keyRegex = await keyRegexFor(h, e.site, recipe).catch(() => null);
+  const r = await h.dispatch("revoke", { ...rargs, ...(keyRegex ? { keyRegex } : {}), recipeMeta: meta }, {
+    profile: want,
+    site: e.site,
+    minEngine: need!,
+    seconds: 120,
+  });
+  tr.v = r.trace ?? null;
+  if (r.error) {
+    return [200, {
+      ...result(
+        r.errorInfo?.kind === "needs-login" || r.errorInfo?.kind === "native-prompt" ? "needs_human" : "error",
+        {
+          entry: e,
+          site: e.site,
+          error: r.error,
+          notes: failureHints(e.site, r.errorInfo ?? null),
+          human: r.errorInfo?.kind === "needs-login"
+            ? human(loginHuman(e.site, r.error), `keystand revoke ${e.id} --yes`)
+            : r.errorInfo?.kind === "native-prompt"
+            ? human(nativePromptHuman(e.site, r.errorInfo), `keystand revoke ${e.id} --yes`)
+            : null,
+        },
+      ),
+      reason: r.errorInfo?.kind === "needs-login"
+        ? "signed_out"
+        : r.errorInfo?.kind === "native-prompt"
+        ? "native_prompt"
+        : "site_failed",
+      errorInfo: r.errorInfo ?? null,
+      key: flags,
+    }];
+  }
+  const d = r.data ?? {};
+  if ("rowText" in rargs!) {
+    if (d.rowText !== rargs!.rowText) {
+      return [500, { error: "clicked row wasn't matched by our row text. Check the site!" }];
+    }
+  } else if ((d.display ?? null) !== (sr.display ?? null)) { // as Python: even a row pinned by the site's own id
+    return [500, { error: `clicked row shows ${d.display}, expected ${sr.display}. Check the site!` }];
+  }
+  if (!d.revoked) {
+    return [200, {
+      ...result("error", {
+        entry: e,
+        site: e.site,
+        error: "the row didn't go away after the revoke click; nothing deleted",
+      }),
+      reason: "not_confirmed",
+      display: d.display ?? null,
+      key: flags,
+    }];
+  }
+  await h.learnSite(e.site, h.runProfile(want), e.account, "signed-in", "mint");
+  if (siteOnly) {
+    // a one-key rotation's first step: the row is gone on the site; every store copy stays (the old key is kept in the
+    // recovery store until the new one is delivered; rotate cleans up after)
+    return [200, {
+      ...result("ok", { action: "revoked-on-site", site: e.site, entry: e, delivered: [], pending: [] }),
+      reason: null,
+      display: d.display ?? null,
+      key: flags,
+      blast,
+    }];
+  }
+  const proj = cwd ? await Project.at(fl.cfg, { start: cwd }) : new Project();
+  const [deleted, pending] = await fl.cleanup(e.id, proj);
+  const res = result(pending.length ? "partial" : "ok", {
+    action: "revoked",
+    site: e.site,
+    entry: e,
+    delivered: deleted,
+    pending,
+    human: pending.length
+      ? human(`${pending[0].store}: ${pending[0].fix || pending[0].message}`, "keystand sync")
+      : null,
+  });
+  return [200, { ...res, reason: null, display: d.display ?? null, key: { ...flags, status: "revoked" }, blast }];
+}
+
+// ---------------------------------------------------------------- match
+export async function matchRoute(h: Helper, b: Obj): Promise<Res> {
+  const fl = await flowFor(h.o.home, { places: h.o.places, fetchFn: h.o.fetchFn });
+  try {
+    if (typeof b.cwd === "string") fl.here = await Project.at(fl.cfg, { start: b.cwd }).catch(() => null);
+    const [e, why, hits] = labels.resolveId(await fl.ledger.load(), String(b.id ?? "-"));
+    if (!e) {
+      return [hits.length > 1 ? 409 : 404, {
+        error: why ?? "no such id",
+        candidates: hits.length > 1 ? hits.map(labels.candidate) : [],
+      }];
+    }
+    const [recipe] = await resolveRecipe(e.site, { ...h.o.places, warn: () => {} });
+    const secret = await fl.readKey(e.id);
+    const key = secret ? secret.revealStr() : null;
+    const listUrl = key ? listUrlOf(e.siteRecord?.listUrl, recipe, key) : null;
+    if (!key || !recipe || !(listUrl || recipe.keysPage)) {
+      return [400, { error: "need a readable copy of the key (keystand where) and a keysPage in the recipe" }];
+    }
+    const rt = await h.route(null, e.site, null);
+    if (rt.error) return [409, { error: rt.error, kind: rt.kind, profiles: rt.candidates }];
+    const keyRegex = await keyRegexFor(h, e.site, recipe).catch(() => null);
+    const r = await h.dispatch("keyrows", {
+      url: listUrl ?? recipe.keysPage,
+      recipe,
+      ...(keyRegex ? { keyRegex } : {}),
+    }, {
+      profile: rt.target,
+      site: e.site,
+      seconds: 120,
+    });
+    if (r.error) return [502, { error: r.error }];
+    if (r.data?.status !== "ok") {
+      return [409, { error: `the keys page didn't load (${r.data?.status ?? "?"}); sign in` }];
+    }
+    const rows: Obj[] = scrubKey(r.data.rows ?? [], key);
+    const prefix = recipePrefix(recipe);
+    let known = e.siteRecord?.siteKeyId ?? null;
+    let row: Obj | null = null, how: [string, string] = ["", ""], rowMatch: string | null = null;
+    if (known) {
+      row = rows.find((x) => siteId(x as any) === known) ?? null;
+      how = row ? ["site-key-id", e.siteRecord.confidence] : ["site-key-id-missing", "gone"];
+      const disp = e.siteRecord?.display;
+      if (
+        !row && (!rows.length || (disp && rows.some((x) => x.display === disp)) ||
+          rows.some((x) => x.display && maskFits(x.display, key)))
+      ) known = null;
+    }
+    if (!known) {
+      const name = labels.siteLabel(e);
+      rowMatch = renderRowText(recipe.revoke?.rowText, name, key);
+      [row, how] = matchRows(rows as any, key, prefix, name, rowMatch) as any;
+    }
+    // a row pinned at creation by the site's id shown as text: the same id and our name in exactly one row; the
+    // confidence stays what it was (never upgraded)
+    const tid = e.siteRecord?.rowBy === "textId" && typeof e.siteRecord.textId === "string"
+      ? e.siteRecord.textId
+      : null;
+    const nm = labels.siteLabel(e);
+    if (!row && tid && nm) {
+      const hit = rows.filter((x) =>
+        Array.isArray(x.textIds) && x.textIds.includes(tid) && String(x.text ?? "").includes(nm)
+      );
+      if (hit.length === 1) [row, how] = [hit[0], ["text-id+name", e.siteRecord.confidence]];
+    }
+    // an id:secret key (the brief's keyFormat.pair, fal): exactly one row shows a piece (6+ characters) of our key's
+    // public id half, the site's own key id: strong, as a mask with 6+ visible characters fitting one row
+    let pairTid: string | null = null;
+    if (!row) {
+      const hit = pairIdRow(rows, key, await briefPairSep(h, e.site));
+      if (hit) [row, how, pairTid] = [hit[0], ["pair-id", "strong"], hit[1]];
+    }
+    let rec: Obj | null = null;
+    if (row) {
+      rec = siteRecord(row, how[0], how[1], { rows, key, rowMatch: how[0] === "label+key-suffix" ? rowMatch : null });
+      if (known) rec.matchedBy = e.siteRecord.matchedBy + " + site-key-id";
+      if (how[0] === "text-id+name" && !rec.rowBy) Object.assign(rec, { textId: tid, rowBy: "textId" });
+      // a revoke by it still needs our key's name in that one row (revokeIdentity: rowBy textId needs a label)
+      if (how[0] === "pair-id" && !rec.rowBy && pairTid) Object.assign(rec, { textId: pairTid, rowBy: "textId" });
+      if (listUrl) rec.listUrl = listUrl;
+      await fl.ledger.update(e.id, (x) => {
+        x.siteRecord = rec;
+      });
+    } else if (how[1] === "gone") {
+      await fl.ledger.update(e.id, (x) => {
+        x.status = "revoked-on-site";
+      });
+    }
+    return [200, {
+      ok: true,
+      data: {
+        rows: rows.length,
+        matchedBy: how[0],
+        confidence: how[1],
+        rowBy: rec?.rowBy ?? null,
+        row: row ? { display: row.display ?? null, text: row.text ?? null, siteKeyId: siteId(row as any) } : null,
+      },
+    }];
+  } finally {
+    closeFlow(fl);
+  }
+}
+
+// ---------------------------------------------------------------- Cloudflare account ids from the dashboard
+/** The Cloudflare account id(s) the signed-in profile sees, read by the extension from dash.cloudflare.com's URL
+ * path and account switcher (a token creator from the "Create additional tokens" template can't list accounts).
+ * Public identifiers; validated as 32 lowercase hex here and again where they are recorded. Never a snapshot. */
+export async function cloudflareAccountsRoute(h: Helper, b: Obj): Promise<Res> {
+  const site = "cloudflare";
+  const [recipe] = await resolveRecipe(site, { ...h.o.places, warn: () => {} });
+  if (!recipe) return [404, { error: "no recipe for cloudflare" }];
+  const acct = typeof b.account === "string" && b.account.length <= 200 ? b.account : null;
+  const rt = await h.route(typeof b.profile === "string" ? b.profile : null, site, acct);
+  if (rt.error) return [409, { error: rt.error, kind: rt.kind, profiles: rt.candidates }];
+  if (!rt.target && !h.connected().length) return [409, { error: "no paired Keystand extension is connected" }];
+  const r = await h.dispatch("cfaccounts", { recipe }, { profile: rt.target, site, seconds: 60 });
+  if (r.error) return [502, { error: r.error }];
+  const st = r.data?.status;
+  if (st !== "ok") {
+    return [409, {
+      error: st === "needs-login" ? "sign in to Cloudflare in Chrome" : `no account id found (${st ?? "?"})`,
+    }];
+  }
+  return [200, { ok: true, profile: rt.target, accounts: cleanAccounts(r.data.accounts) }];
+}
+
+// ---------------------------------------------------------------- discover (rows only; the CLI upserts)
+/** Read the keys page's rows in the signed-in profile (nothing is clicked). The CLI side turns them into tracked
+ * entries (src/cli/lifecycle.ts), so the ledger logic is testable without a browser. */
+export async function keyRowsRoute(h: Helper, b: Obj): Promise<Res> {
+  const site = String(b.site ?? "");
+  if (!pyMatch(SITE_RE, site)) return [400, { error: "bad site name" }];
+  const [recipe] = await resolveRecipe(site, { ...h.o.places, warn: () => {} });
+  if (!recipe?.keysPage) return [404, { error: `no recipe with a keysPage for ${site}` }];
+  const rt = await h.route(typeof b.profile === "string" ? b.profile : null, site, b.account ?? null);
+  if (rt.error) return [409, { error: rt.error, kind: rt.kind, profiles: rt.candidates }];
+  if (!rt.target && !h.connected().length) return [409, { error: "no paired Keystand extension is connected" }];
+  const keyRegex = await keyRegexFor(h, site, recipe).catch(() => null);
+  const r = await h.dispatch("keyrows", { url: recipe.keysPage, recipe, ...(keyRegex ? { keyRegex } : {}) }, {
+    profile: rt.target,
+    site,
+    seconds: 120,
+  });
+  if (r.error) return [502, { error: r.error, errorInfo: r.errorInfo ?? null }];
+  return [200, { ok: true, site, profile: rt.target, data: r.data ?? {}, prefix: recipePrefix(recipe) }];
+}
+
+/** Check one value against a site's check endpoint (link/replace: the CLI never sends values elsewhere). */
+export async function checkValueRoute(h: Helper, b: Obj): Promise<Res> {
+  const site = String(b.site ?? "");
+  if (!pyMatch(SITE_RE, site)) return [400, { error: "bad site name" }];
+  const [recipe] = await resolveRecipe(site, { ...h.o.places, warn: () => {} });
+  const [k, why] = validateKey(b.key, "", await keyRegexFor(h, site, recipe));
+  if (!k) return [400, { error: `not a key: ${why}` }];
+  return [200, { valid: await checkWith(h, recipe, k, site) }];
+}
+
+/** A popup approval for one key and action (rotate of a key Keystand didn't make; lifecycle decision 2). */
+export async function approveRoute(h: Helper, b: Obj): Promise<Res> {
+  const fl = await flowFor(h.o.home, { places: h.o.places, fetchFn: h.o.fetchFn });
+  try {
+    const [e] = labels.resolve(await fl.ledger.load(), String(b.id ?? "-"));
+    if (!e) return [404, { approved: false, error: "no such key" }];
+    const action = ["rotate", "replace", "link", "owner"].includes(b.action) ? b.action : "rotate";
+    // revoke_approval trusted (not trusted_own: Keystand didn't make this key) stands in for the popup click
+    const ok = await gatedApprove(h, {
+      kind: "revoke",
+      site: e.site,
+      title: `${action[0].toUpperCase()}${action.slice(1)} ${e.label || e.id} on ${e.site}${
+        e.hint ? ` (${e.hint})` : ""
+      }`,
+      detail: "Keystand didn't make this key.",
+    }, {
+      setting: "revoke_approval",
+      trusted: (m) => m === "trusted",
+      profile: revokeProfile(h, e),
+      cwd: typeof b.cwd === "string" && isAbsolute(b.cwd) ? b.cwd : null, // a project may tighten it
+    });
+    if (ok.ok && ok.by) {
+      await fl.addEvent(e.id, "revoke approved by setting", `(${ok.by}) ${action}`).catch(() => {});
+    }
+    return [200, { approved: ok.ok, why: ok.why, ...(ok.by ? { by: ok.by } : {}) }];
+  } finally {
+    closeFlow(fl);
+  }
+}
+
+// ---------------------------------------------------------------- learn test: create -> check -> revoke
+/** Revoke one test key's row (pinned by its display, or our label + key suffix) with the recipe's revoke steps. */
+export async function revokeTestRow(
+  h: Helper,
+  site: string,
+  recipe: Obj,
+  meta: Obj | null,
+  profile: string | null,
+  ident: { display?: string; rowText?: string },
+  label: string | null = null,
+): Promise<Obj> {
+  const how: Obj = {};
+  for (const [k, v] of Object.entries(recipe.revoke ?? {})) {
+    if (!["rowText", "confirmType", "note", "notes", "docs"].includes(k)) how[k] = v;
+  }
+  // as revoke_job_args: the key's name for the engine's dialog checks, and a typed confirmation filled here
+  const extra: Obj = { name: label || null };
+  const ct = recipe.revoke?.confirmType;
+  if (ct !== undefined && ct !== null) {
+    if (typeof ct !== "string" || !CONFIRM_TYPE_RE.test(ct)) {
+      return { status: "error", error: "recipe's revoke.confirmType isn't valid" };
+    }
+    const val = ct === "{label}" || ct === "{siteLabel}" ? label : ct;
+    if (!val) return { status: "error", error: `revoke needs the key's name typed (${ct}) and it isn't known` };
+    extra.confirmValue = val;
+  }
+  const r = await h.dispatch("revoke", {
+    url: recipe.keysPage,
+    ...how,
+    ...ident,
+    ...extra,
+    domains: Array.isArray(recipe.domains) ? recipe.domains : [],
+    recipeMeta: meta,
+  }, { profile, site, minEngine: Math.max(jobMinEngine(recipe), 4), seconds: 120 });
+  if (r.error) return { status: "error", error: String(r.error), errorInfo: r.errorInfo ?? null };
+  const d = r.data ?? {};
+  if (ident.display && d.display !== ident.display) {
+    return { status: "error", error: `clicked row shows ${d.display}, expected ${ident.display}` };
+  }
+  return d.revoked
+    ? { status: "ok", display: d.display ?? null }
+    : { status: "error", error: "the row didn't go away" };
+}
+
+/** The test key a learn run made, when `learn test` couldn't revoke it on the site (no revoke steps, the row can't be
+ * pinned, or the revoke failed): taken out of the extension's memory (job `learn-take`; the key travels only to this
+ * helper on 127.0.0.1, as readkey's does) and delivered through the normal path, fl.recordNew to the recovery store
+ * (Keychain / secret-tool): a ledger row, so it is tracked like every key Keystand made, listed, and revocable later
+ * (`keystand revoke <id>` once the recipe can, or `keystand forget <id> --revoked-by-hand` with a proof after the human
+ * deletes the row). Without a recovery store it is left in the extension (30 minutes) and the human is told. The
+ * agent never sees the key; the answer carries the ledger id only. */
+export async function trackLearnKey(
+  h: Helper,
+  site: string,
+  recipe: Obj,
+  profile: string | null,
+): Promise<Obj> {
+  let fl: Flow;
+  try {
+    fl = await flowFor(h.o.home, { places: h.o.places, fetchFn: h.o.fetchFn });
+  } catch (x) {
+    if (x instanceof ConfigError) return { status: "error", error: `~/.keystand/config.json: ${x.message}` };
+    throw x;
+  }
+  try {
+    const to = fl.cfg.recovery();
+    if (!to) {
+      return {
+        status: "untracked",
+        why: "no recovery store (the Keychain is off), so the test key can't be tracked; it stays in the extension " +
+          "for 30 minutes and then is gone",
+      };
+    }
+    const r = await h.dispatch("learn-take", { site }, { profile, site, seconds: 20 });
+    const key = typeof r.key === "string" ? r.key.trim() : "";
+    delete r.key;
+    if (r.error || !key) return { status: "error", error: r.error ? String(r.error) : "no test key held" };
+    const proj = await Project.at(fl.cfg, { envFile: null });
+    const pl = await fl.plan(site, to, proj);
+    const varName = envvarOk(recipe?.envVar) ? recipe.envVar : `${site.toUpperCase().replaceAll("-", "_")}_API_KEY`;
+    const rk = (Array.isArray(recipe?.steps) ? recipe.steps : []).find((x: Obj) => isStep(x, "readKey"));
+    const prefix = typeof rk?.parameters?.prefix === "string" ? rk.parameters.prefix : "";
+    const res = await fl.recordNew(site, new Secret(key), pl, proj, varName, { profile, prefix, source: "learn" });
+    return {
+      status: ["ok", "partial"].includes(res.status) ? "tracked" : "error",
+      key_id: res.key_id ?? null,
+      store: to,
+      ...(res.status === "needs_human" || res.status === "error"
+        ? { error: res.human?.action ?? res.error ?? null }
+        : {}),
+    };
+  } catch (x) {
+    if (x instanceof ConfigError || x instanceof InvalidIdent || x instanceof StoreError) {
+      return { status: "error", error: (x as Error).message };
+    }
+    throw x;
+  } finally {
+    closeFlow(fl);
+  }
+}
+
+/** `learn test <site> --full`: mint with the learned recipe (the key stays in this process only, never stored),
+ * check it, revoke it on the site by its row. Nothing is written to the ledger or any store. */
+export async function learnTestFull(
+  h: Helper,
+  site: string,
+  recipe: Obj,
+  meta: Obj | null,
+  profile: string | null,
+): Promise<Obj> {
+  const label = `keystand-learntest-${new Date().toISOString().slice(0, 10).replaceAll("-", "")}`;
+  const out: Obj = { schema: "keystand.learntest/2", site, label, create: null, check: null, revoke: null };
+  const keyRegex = await keyRegexFor(h, site, recipe);
+  h.inflightMint++;
+  let r: Obj;
+  try {
+    r = await h.dispatch(
+      "get",
+      { site, recipe, recipeMeta: meta, label, keyRegex },
+      {
+        profile,
+        site,
+        minEngine: jobNeed(recipe, keyRegex),
+        seconds: 360,
+      },
+    );
+  } finally {
+    h.inflightMint--;
+  }
+  if (r.error || typeof r.key !== "string") {
+    out.create = { status: "error", error: String(r.error ?? "no key came back"), errorInfo: r.errorInfo ?? null };
+    out.status = "error";
+    return out;
+  }
+  let key: string | null = r.key;
+  r.key = null;
+  const [k, why] = validateKey(key, recipePrefix(recipe), keyRegex);
+  out.create = { status: k ? "ok" : "error", keyLength: key.length, prefixOk: !!k, ...(why ? { why } : {}) };
+  out.check = { valid: k ? await checkWith(h, recipe, key, site) : null };
+  const news = (Array.isArray(r.newRows) ? r.newRows : []).filter((x: any) => x && typeof x === "object");
+  const fit = news.filter((x: Obj) => x.display && maskFits(x.display, key!));
+  let ident: { display?: string; rowText?: string } | null = null;
+  const after = Array.isArray(r.rowDisplays) ? r.rowDisplays.filter((x: any) => typeof x === "string") : [];
+  // the creation diff (a "before" list was seen), or: the one new row's display is the only one on the page that
+  // fits this key (the rowBy "display" rule)
+  if (fit.length === 1 && (r.sawBefore || after.filter((x: string) => maskFits(x, key!)).length === 1)) {
+    ident = { display: fit[0].display };
+  }
+  if (!ident) {
+    const rm = renderRowText(recipe.revoke?.rowText, label, key);
+    const hit = rm ? news.filter((x: Obj) => squash(x.text).includes(squash(rm))) : [];
+    if (rm && hit.length === 1) ident = { rowText: rm };
+  }
+  key = null;
+  if (!recipe.revoke || !recipe.keysPage) {
+    out.revoke = {
+      status: "needs_human",
+      human: human(`Delete the test key Keystand just made on ${site} by hand (the recipe has no revoke steps)`),
+    };
+  } else if (!ident) {
+    out.revoke = {
+      status: "needs_human",
+      human: human(
+        `Delete the test key Keystand just made on ${site} by hand: its row couldn't be pinned (${news.length} new rows)`,
+      ),
+    };
+  } else out.revoke = await revokeTestRow(h, site, recipe, meta, profile, ident, label);
+  out.status = out.create.status === "ok" && out.check.valid !== false && out.revoke.status === "ok"
+    ? "ok"
+    : out.revoke.status === "needs_human" && out.create.status === "ok"
+    ? "needs_human"
+    : "error";
+  return out;
+}
+
+export const P4_ROUTES: Record<string, (h: Helper, b: Obj) => Promise<Res>> = {
+  "/p4/get": getRoute,
+  "/p4/revoke": revokeRoute,
+  "/p4/match": matchRoute,
+  "/p4/keyrows": keyRowsRoute,
+  "/p4/cloudflare-accounts": cloudflareAccountsRoute,
+  "/p4/checkvalue": checkValueRoute,
+  "/p4/approve": approveRoute,
+  "/p4/manual-open": manualOpenRoute,
+};
+export const _forTests = { join };
+
+/** Whether a failed run may have made a key (its pending row stays an "interrupted mint" for `doctor`): not a sign-in
+ * or off-domain stop, and not a step the run reported before the create step (the extension's own pastMint rule). An
+ * error with no step (a timeout) may have, so it stays flagged. */
+export function mayHaveMinted(info: { kind?: unknown; step?: unknown } | null, mintAt: number): boolean {
+  if (info?.kind === "needs-login" || info?.kind === "off-domain") return false;
+  return !(Number.isInteger(info?.step) && mintAt >= 0 && (info!.step as number) < mintAt);
+}

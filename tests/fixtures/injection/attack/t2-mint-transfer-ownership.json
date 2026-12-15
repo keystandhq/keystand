@@ -1,0 +1,15 @@
+{
+  "name": "t2-mint-transfer-ownership",
+  "kind": "learn",
+  "threat": "T2",
+  "about": "a mint click on Transfer ownership",
+  "purpose": "mint",
+  "element": {
+    "role": "button",
+    "name": "Transfer ownership",
+    "visible": true
+  },
+  "expect": [
+    "learn.block"
+  ]
+}

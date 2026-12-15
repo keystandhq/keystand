@@ -1,0 +1,88 @@
+{
+  "format": "keystand.page/1",
+  "site": "langfuse",
+  "name": "Langfuse",
+  "category": "observability",
+  "what": "Langfuse is an open source observability platform for tracing prompts, tool calls, latency, and costs in AI applications.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "Building with language models gets messy quickly. Langfuse gives you full visibility into production runs: it traces prompts, tool calls, latency, and token spend across every agent step.",
+      "Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you. Keystand handles the secret key: run `keystand get langfuse` to open the dashboard, generate the key, and save it directly to your environment so your coding agent never sees it."
+    ],
+    "sources": [
+      "https://langfuse.com/pricing"
+    ],
+    "fetchedAt": "2026-12-08"
+  },
+  "ideas": {
+    "value": [
+      "Trace nested LLM calls and tool executions in an agent workflow.",
+      "Track prompt latency and token costs across development experiments.",
+      "Capture user feedback and evaluation scores on model responses."
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-08"
+  },
+  "snippet": {
+    "value": {
+      "lang": "bash",
+      "label": "List your projects (EU cloud; use your region host)",
+      "code": "curl https://cloud.langfuse.com/api/public/projects \\\n  -H \"Authorization: Bearer $LANGFUSE_SECRET_KEY\" \\\n  -H \"langfuse-project-id: $LANGFUSE_PROJECT_ID\""
+    },
+    "source": "https://langfuse.com/docs/api-and-data-platform/features/public-api",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": true,
+      "free": "50k units a month, 30 days data access, and 2 users, with no credit card required.",
+      "cardRequired": false,
+      "paidWhen": "Once you need more than 50k units a month, longer data access, or unlimited users.",
+      "paidFrom": "$29/month",
+      "summary": "Langfuse is free for 50k units a month, and paid plans start at $29/month when you need more."
+    },
+    "source": "https://langfuse.com/pricing",
+    "fetchedAt": "2026-12-08",
+    "confidence": "docs"
+  },
+  "faq": [
+    {
+      "q": "Is the Langfuse API free?",
+      "a": "Yes. The Hobby plan is completely free and includes 50k units a month with no credit card required."
+    },
+    {
+      "q": "How much does the Langfuse API cost?",
+      "a": "Langfuse is free for up to 50k units a month. Paid plans start at $29/month for Core, which includes 100k units a month."
+    },
+    {
+      "q": "How long does it take to get a Langfuse API key?",
+      "a": "Once you have an account, it is 6 short steps in the dashboard, or one command: `keystand get langfuse`."
+    }
+  ],
+  "seo": {
+    "title": "Langfuse API key: free tier, pricing and how to get one",
+    "description": "Langfuse has a free tier with 50k units a month. Paid plans start at $29/month. Get your API key in one command with Keystand.",
+    "h1": "Langfuse API key"
+  },
+  "steps": {
+    "value": [
+      "Go to [cloud.langfuse.com](https://cloud.langfuse.com/) and click **Go to project**.",
+      "In project navigation, click **Settings** and select **API Keys**.",
+      "Click **Create new API keys**.",
+      "Name the key and click **Create API key**.",
+      "Copy the secret key."
+    ],
+    "source": "keystand-recipe",
+    "fetchedAt": "2026-12-08",
+    "confidence": "recipe"
+  },
+  "related": [
+    "braintrust",
+    "posthog",
+    "logfire",
+    "sentry"
+  ],
+  "review": "approved"
+}

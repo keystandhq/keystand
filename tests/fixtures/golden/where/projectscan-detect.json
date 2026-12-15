@@ -1,0 +1,379 @@
+{
+ "scan": {
+  "vars": {
+   "EXAMPLE_API_KEY": [
+    ".env"
+   ],
+   "PORT": [
+    ".env"
+   ],
+   "OTHER_TOKEN": [
+    ".env"
+   ],
+   "OPENAI_API_KEY": [
+    ".env.tpl"
+   ],
+   "STRIPE_SECRET": [
+    "src/app.ts"
+   ],
+   "VITE_HOST": [
+    "src/app.ts"
+   ],
+   "RESEND_API_KEY": [
+    "srv/main.py"
+   ],
+   "DB_URL": [
+    "srv/main.py"
+   ]
+  },
+  "workflow_vars": {
+   "OTHER_KEY": [
+    ".github/workflows/b.yaml"
+   ],
+   "DEPLOY_TOKEN": [
+    ".github/workflows/ci.yml"
+   ],
+   "GITHUB_TOKEN": [
+    ".github/workflows/ci.yml"
+   ]
+  },
+  "env_files": [
+   ".env",
+   ".env.tpl"
+  ],
+  "op_files": [
+   ".env.tpl"
+  ],
+  "files": 20,
+  "truncated": false,
+  "markers": {
+   "doppler": {
+    "why": "doppler.yaml",
+    "opts": {
+     "project": "dp",
+     "config": "dev"
+    }
+   },
+   "infisical": {
+    "why": ".infisical.json",
+    "opts": {
+     "project_id": "ws-123",
+     "environment": "dev"
+    }
+   },
+   "op": {
+    "why": "op:// references in .env.tpl",
+    "opts": {},
+    "env_file": ".env.tpl"
+   },
+   "fly": {
+    "why": "fly.toml",
+    "opts": {
+     "app": "my-fly-app"
+    }
+   },
+   "wrangler": {
+    "why": "wrangler.toml",
+    "opts": {
+     "worker": "my-worker"
+    }
+   },
+   "vercel": {
+    "why": ".vercel/",
+    "opts": {
+     "project": "my-vercel"
+    }
+   },
+   "gh-secret": {
+    "why": "${{ secrets.* }} in .github/workflows",
+    "opts": {
+     "repo": "me/app"
+    }
+   },
+   "supabase": {
+    "why": "supabase/config.toml",
+    "opts": {
+     "project_ref": "abcdefghijklmnopqrst"
+    }
+   },
+   "firebase": {
+    "why": "firebase.json",
+    "opts": {
+     "project": "fb-proj"
+    }
+   },
+   "railway": {
+    "why": "railway.json/toml",
+    "opts": {}
+   },
+   "render": {
+    "why": "render.yaml",
+    "opts": {}
+   },
+   "netlify": {
+    "why": "netlify.toml",
+    "opts": {}
+   }
+  }
+ },
+ "detect": [
+  {
+   "store": "doppler",
+   "why": "doppler.yaml",
+   "opts": {
+    "project": "dp",
+    "config": "dev"
+   }
+  },
+  {
+   "store": "infisical",
+   "why": ".infisical.json",
+   "opts": {
+    "project_id": "ws-123",
+    "environment": "dev"
+   }
+  },
+  {
+   "store": "op",
+   "why": "op:// references in .env.tpl",
+   "opts": {}
+  },
+  {
+   "store": "fly",
+   "why": "fly.toml",
+   "opts": {
+    "app": "my-fly-app"
+   }
+  },
+  {
+   "store": "wrangler",
+   "why": "wrangler.toml",
+   "opts": {
+    "worker": "my-worker"
+   }
+  },
+  {
+   "store": "vercel",
+   "why": ".vercel/",
+   "opts": {
+    "project": "my-vercel"
+   }
+  },
+  {
+   "store": "supabase",
+   "why": "supabase/config.toml",
+   "opts": {
+    "project_ref": "abcdefghijklmnopqrst"
+   }
+  },
+  {
+   "store": "firebase",
+   "why": "firebase.json",
+   "opts": {
+    "project": "fb-proj"
+   }
+  },
+  {
+   "store": "railway",
+   "why": "railway.json/toml",
+   "opts": {}
+  },
+  {
+   "store": "render",
+   "why": "render.yaml",
+   "opts": {}
+  },
+  {
+   "store": "netlify",
+   "why": "netlify.toml",
+   "opts": {}
+  },
+  {
+   "store": "gh-secret",
+   "why": "${{ secrets.* }} in .github/workflows",
+   "opts": {
+    "repo": "me/app"
+   },
+   "names": [
+    "DEPLOY_TOKEN",
+    "GITHUB_TOKEN",
+    "OTHER_KEY"
+   ]
+  },
+  {
+   "store": "gh-secret",
+   "why": "jobs with environment: production",
+   "opts": {
+    "repo": "me/app",
+    "env": "production"
+   },
+   "names": [
+    "DEPLOY_TOKEN",
+    "GITHUB_TOKEN",
+    "OTHER_KEY"
+   ]
+  },
+  {
+   "store": "gh-secret",
+   "why": "jobs with environment: staging",
+   "opts": {
+    "repo": "me/app",
+    "env": "staging"
+   },
+   "names": [
+    "DEPLOY_TOKEN",
+    "GITHUB_TOKEN",
+    "OTHER_KEY"
+   ]
+  },
+  {
+   "store": "gh-secret",
+   "why": ".github/dependabot.yml registries",
+   "opts": {
+    "repo": "me/app",
+    "app": "dependabot"
+   },
+   "names": [
+    "NPM_REG_TOKEN"
+   ]
+  },
+  {
+   "store": "env",
+   "why": "docker-compose.yml env_file",
+   "opts": {},
+   "files": [
+    "./config/app.env",
+    ".env"
+   ]
+  },
+  {
+   "store": "aws-sm",
+   "why": "serverless.yml: secretsmanager, ssm references",
+   "opts": {},
+   "hint_only": true,
+   "refs": 2
+  }
+ ],
+ "table": [
+  {
+   "store": "vercel",
+   "why": ".vercel/",
+   "opts": {
+    "project": "my-vercel"
+   }
+  },
+  {
+   "store": "wrangler",
+   "why": "wrangler.toml",
+   "opts": {
+    "worker": "my-worker"
+   }
+  },
+  {
+   "store": "fly",
+   "why": "fly.toml",
+   "opts": {
+    "app": "my-fly-app"
+   }
+  },
+  {
+   "store": "supabase",
+   "why": "supabase/config.toml",
+   "opts": {
+    "project_ref": "abcdefghijklmnopqrst"
+   }
+  },
+  {
+   "store": "firebase",
+   "why": "firebase.json",
+   "opts": {
+    "project": "fb-proj"
+   }
+  },
+  {
+   "store": "railway",
+   "why": "railway.json/toml",
+   "opts": {}
+  },
+  {
+   "store": "render",
+   "why": "render.yaml",
+   "opts": {}
+  },
+  {
+   "store": "netlify",
+   "why": "netlify.toml",
+   "opts": {}
+  }
+ ],
+ "github": [
+  {
+   "store": "gh-secret",
+   "why": "${{ secrets.* }} in .github/workflows",
+   "opts": {
+    "repo": "me/app"
+   },
+   "names": [
+    "DEPLOY_TOKEN",
+    "GITHUB_TOKEN",
+    "OTHER_KEY"
+   ]
+  },
+  {
+   "store": "gh-secret",
+   "why": "jobs with environment: production",
+   "opts": {
+    "repo": "me/app",
+    "env": "production"
+   },
+   "names": [
+    "DEPLOY_TOKEN",
+    "GITHUB_TOKEN",
+    "OTHER_KEY"
+   ]
+  },
+  {
+   "store": "gh-secret",
+   "why": "jobs with environment: staging",
+   "opts": {
+    "repo": "me/app",
+    "env": "staging"
+   },
+   "names": [
+    "DEPLOY_TOKEN",
+    "GITHUB_TOKEN",
+    "OTHER_KEY"
+   ]
+  },
+  {
+   "store": "gh-secret",
+   "why": ".github/dependabot.yml registries",
+   "opts": {
+    "repo": "me/app",
+    "app": "dependabot"
+   },
+   "names": [
+    "NPM_REG_TOKEN"
+   ]
+  }
+ ],
+ "misc": [
+  {
+   "store": "env",
+   "why": "docker-compose.yml env_file",
+   "opts": {},
+   "files": [
+    "./config/app.env",
+    ".env"
+   ]
+  },
+  {
+   "store": "aws-sm",
+   "why": "serverless.yml: secretsmanager, ssm references",
+   "opts": {},
+   "hint_only": true,
+   "refs": 2
+  }
+ ],
+ "repo": "me/app"
+}

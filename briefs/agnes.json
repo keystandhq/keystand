@@ -1,0 +1,71 @@
+{
+  "format": "keystand.brief/1",
+  "site": "agnes",
+  "name": "Agnes AI",
+  "updated": "2026-12-11",
+  "domains": {
+    "value": {
+      "official": [
+        "agnes.ai",
+        "agnes-ai.com",
+        "platform.agnes-ai.com",
+        "apihub.agnes-ai.com"
+      ]
+    },
+    "source": "https://platform.agnes-ai.com/settings/apiKeys",
+    "fetchedAt": "2026-12-11",
+    "confidence": "observed",
+    "run": {
+      "date": "2026-12-11"
+    }
+  },
+  "dashboard": {
+    "value": {
+      "keysPage": "https://platform.agnes-ai.com/settings/apiKeys",
+      "loginUrl": "https://platform.agnes-ai.com/login"
+    },
+    "source": "https://platform.agnes-ai.com/settings/apiKeys",
+    "fetchedAt": "2026-12-11",
+    "confidence": "observed",
+    "run": {
+      "date": "2026-12-11"
+    },
+    "note": "Settings > API Keys > New API Key; full sk- value shown once in the dialog."
+  },
+  "keyFormat": {
+    "value": {
+      "prefix": "sk-",
+      "note": "API key prefixed sk- (OpenAI-style)"
+    },
+    "source": "https://platform.agnes-ai.com/settings/apiKeys",
+    "fetchedAt": "2026-12-11",
+    "confidence": "observed",
+    "run": {
+      "date": "2026-12-11"
+    }
+  },
+  "envVars": {
+    "value": {
+      "primary": "AGNES_API_KEY"
+    },
+    "source": "https://www.agnes-ai.com/en/docs/overview",
+    "fetchedAt": "2026-12-11",
+    "confidence": "docs"
+  },
+  "check": {
+    "value": {
+      "url": "https://apihub.agnes-ai.com/v1/chat/completions",
+      "method": "POST",
+      "header": "Authorization",
+      "value": "Bearer {key}",
+      "body": "{\"model\":\"gpt-4o-mini\",\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}],\"max_tokens\":1}"
+    },
+    "source": "https://www.agnes-ai.com/en/docs/overview",
+    "fetchedAt": "2026-12-11",
+    "confidence": "observed",
+    "run": {
+      "date": "2026-12-11"
+    },
+    "note": "401 'Invalid token' on bogus; base URL is apihub.agnes-ai.com/v1"
+  }
+}

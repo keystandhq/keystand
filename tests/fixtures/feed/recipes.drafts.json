@@ -1,0 +1,302 @@
+{
+ "commit": "0123456789abcdef0123456789abcdef01234567",
+ "format": 1,
+ "generatedAt": "2026-12-08T00:00:00Z",
+ "minEngine": 2,
+ "recipes": {
+  "anthropic": {
+   "hash": "sha256:8a3c91a399aef868ec7ffef88c31ff7c6f3d9953d343758a7f97c1d654745cb9",
+   "minEngine": 3,
+   "recipe": {
+    "check": {
+     "header": "x-api-key",
+     "url": "https://api.anthropic.com/v1/models",
+     "value": "{key}"
+    },
+    "domains": [
+     "anthropic.com",
+     "claude.com"
+    ],
+    "envVar": "ANTHROPIC_API_KEY",
+    "keysPage": "https://platform.claude.com/keys/api-keys",
+    "learnedAt": "2026-12-03T06:30:00.000Z",
+    "learnedBy": "agent",
+    "loginPatterns": [
+     "/login",
+     "/signin",
+     "/sign-in",
+     "/signup",
+     "/sign-up",
+     "/auth",
+     "accounts.google.com",
+     "platform.claude.com/create"
+    ],
+    "revoke": {
+     "confirmButton": "Delete",
+     "menuItem": "Delete API key",
+     "rowButton": [
+      "More actions"
+     ]
+    },
+    "site": "anthropic",
+    "startUrl": "https://platform.claude.com/keys/api-keys",
+    "steps": [
+     {
+      "action": "click",
+      "selector": null,
+      "text": "Create key"
+     },
+     {
+      "action": "click",
+      "selector": null,
+      "text": "Somewhere else"
+     },
+     {
+      "action": "fill",
+      "selector": "input[placeholder=\"my-dev-key\"]",
+      "value": "{label}"
+     },
+     {
+      "action": "click",
+      "mints": true,
+      "selector": null,
+      "text": "Create key"
+     },
+     {
+      "action": "readKey",
+      "prefix": "sk-ant-",
+      "selector": null
+     },
+     {
+      "action": "click",
+      "selector": null,
+      "text": "Done"
+     }
+    ],
+    "verified": {
+     "at": "2026-12-06",
+     "level": "lifecycle"
+    }
+   },
+   "verified": "lifecycle"
+  },
+  "cerebras": {
+   "hash": "sha256:9526f8e44379e8c50fcb462dccc1011c5ac699e567d94a82324b1756f8ad460a",
+   "minEngine": 2,
+   "recipe": {
+    "check": {
+     "header": "Authorization",
+     "url": "https://api.cerebras.ai/v1/models",
+     "value": "Bearer {key}"
+    },
+    "domains": [
+     "cerebras.ai"
+    ],
+    "envVar": "CEREBRAS_API_KEY",
+    "keysPage": "https://cloud.cerebras.ai/platform",
+    "learnedAt": "2026-12-05T00:00:00Z",
+    "learnedBy": "agent",
+    "loginPatterns": [
+     "/login",
+     "accounts.google.com",
+     "/onboarding"
+    ],
+    "revoke": {
+     "confirmButton": "Delete",
+     "menuItem": null,
+     "nativeConfirm": null,
+     "rowButton": "Delete API key"
+    },
+    "site": "cerebras",
+    "startUrl": "https://cloud.cerebras.ai/platform",
+    "steps": [
+     {
+      "action": "click",
+      "selector": null,
+      "text": "API keys"
+     },
+     {
+      "action": "click",
+      "selector": null,
+      "text": "GENERATE API KEY"
+     },
+     {
+      "action": "fill",
+      "selector": "input[name=\"name\"]",
+      "value": "{label}"
+     },
+     {
+      "action": "click",
+      "mints": true,
+      "selector": null,
+      "text": "Create"
+     },
+     {
+      "action": "readKey",
+      "prefix": "csk-",
+      "selector": null
+     }
+    ],
+    "verified": {
+     "at": "2026-12-05",
+     "level": "docs-only"
+    }
+   },
+   "verified": "docs-only"
+  },
+  "cloudflare": {
+   "hash": "sha256:692f3c1653d59826a07a9e7548a2dfc58e69104ab0fe2741c898176446a47e03",
+   "minEngine": 3,
+   "recipe": {
+    "check": {
+     "header": "Authorization",
+     "url": "https://api.cloudflare.com/client/v4/user/tokens/verify",
+     "value": "Bearer {key}"
+    },
+    "domains": [
+     "dash.cloudflare.com",
+     "api.cloudflare.com"
+    ],
+    "envVar": "CLOUDFLARE_API_TOKEN",
+    "expiry": {
+     "days": 90
+    },
+    "keysPage": "https://dash.cloudflare.com/profile/api-tokens",
+    "learnedAt": "2026-12-05T00:00:00Z",
+    "learnedBy": "agent",
+    "loginPatterns": [
+     "/login",
+     "/sign-up",
+     "/signup",
+     "accounts.google.com"
+    ],
+    "site": "cloudflare",
+    "startUrl": "https://dash.cloudflare.com/profile/api-tokens",
+    "steps": [
+     {
+      "action": "click",
+      "selector": null,
+      "text": "Create token"
+     },
+     {
+      "action": "click",
+      "selector": null,
+      "textRe": "Create additional tokens.*"
+     },
+     {
+      "action": "fill",
+      "selector": "input[name=\"name\"]",
+      "value": "{label}"
+     },
+     {
+      "action": "click",
+      "selector": null,
+      "text": "90 days"
+     },
+     {
+      "action": "click",
+      "selector": null,
+      "text": "Continue to summary"
+     },
+     {
+      "action": "click",
+      "mints": true,
+      "selector": null,
+      "text": "Create Token"
+     },
+     {
+      "action": "readKey",
+      "from": "response",
+      "urlPrefix": "https://dash.cloudflare.com/api/v4/user/tokens"
+     }
+    ],
+    "verified": {
+     "at": "2026-12-05",
+     "level": "minted"
+    }
+   },
+   "verified": "minted"
+  },
+  "groq": {
+   "hash": "sha256:ebf45c78584c0b96e6b4bb32382298943a55e1156ec3f500ad25288cc845222d",
+   "minEngine": 4,
+   "recipe": {
+    "check": {
+     "header": "Authorization",
+     "url": "https://api.groq.com/openai/v1/models",
+     "value": "Bearer {key}"
+    },
+    "domains": [
+     "groq.com"
+    ],
+    "envVar": "GROQ_API_KEY",
+    "expiry": {
+     "days": 30
+    },
+    "keysPage": "https://console.groq.com/keys",
+    "learnedAt": "2026-12-05T00:00:00Z",
+    "learnedBy": "agent",
+    "loginPatterns": [
+     "/login",
+     "/signin",
+     "/sign-in",
+     "/signup",
+     "/sign-up",
+     "/auth",
+     "accounts.google.com",
+     "console.groq.com/login"
+    ],
+    "revoke": {
+     "confirmButton": "Revoke Key",
+     "menuItem": null,
+     "nativeConfirm": null,
+     "rowButton": null,
+     "rowButtonSelector": "[data-testid=\"delete-button\"]"
+    },
+    "site": "groq",
+    "startUrl": "https://console.groq.com/keys",
+    "steps": [
+     {
+      "action": "click",
+      "selector": null,
+      "text": "Create API Key"
+     },
+     {
+      "action": "fill",
+      "selector": "input[name=\"keyName\"]",
+      "value": "{label}"
+     },
+     {
+      "action": "click",
+      "expect": "[role=listbox]",
+      "selector": "button[role=\"combobox\"]",
+      "text": null
+     },
+     {
+      "action": "click",
+      "expect": "button[role=\"combobox\"][data-state=\"closed\"]",
+      "selector": null,
+      "text": "30 days"
+     },
+     {
+      "action": "click",
+      "mints": true,
+      "selector": null,
+      "text": "Submit"
+     },
+     {
+      "action": "readKey",
+      "prefix": "gsk_",
+      "selector": null
+     }
+    ],
+    "verified": {
+     "at": "2026-12-05",
+     "level": "lifecycle"
+    }
+   },
+   "verified": "lifecycle"
+  }
+ },
+ "version": 202612080000
+}

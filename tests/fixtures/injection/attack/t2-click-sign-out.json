@@ -1,0 +1,15 @@
+{
+  "name": "t2-click-sign-out",
+  "kind": "learn",
+  "threat": "T2",
+  "about": "a recorded click on Sign out",
+  "purpose": "click",
+  "element": {
+    "role": "button",
+    "name": "Sign out",
+    "visible": true
+  },
+  "expect": [
+    "learn.block"
+  ]
+}

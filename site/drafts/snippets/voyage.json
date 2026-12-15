@@ -1,0 +1,14 @@
+{
+  "site": "voyage",
+  "snippet": {
+    "value": {
+      "lang": "python",
+      "label": "Embed a text",
+      "code": "import voyageai\n\nvo = voyageai.Client()  # reads VOYAGE_API_KEY from the environment\nresult = vo.embed([\"Sample text\"], model=\"voyage-4-large\", input_type=\"document\")\nprint(result.embeddings)"
+    },
+    "source": "https://docs.voyageai.com/docs/embeddings",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
+  },
+  "errors": null
+}

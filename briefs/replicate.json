@@ -1,0 +1,127 @@
+{
+  "format": "keystand.brief/1",
+  "site": "replicate",
+  "name": "Replicate",
+  "updated": "2026-12-05",
+  "domains": {
+    "value": {
+      "official": [
+        "replicate.com",
+        "api.replicate.com"
+      ],
+      "docs": [
+        "replicate.com"
+      ]
+    },
+    "source": "https://replicate.com/docs/topics/security/api-tokens",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs"
+  },
+  "dashboard": {
+    "value": {
+      "keysPage": "https://replicate.com/account/api-tokens"
+    },
+    "source": "https://replicate.com/docs/topics/security/api-tokens",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs"
+  },
+  "keyTypes": {
+    "value": {
+      "types": [
+        {
+          "kind": "user",
+          "name": "API token",
+          "what": "Account or organization token created at the API tokens page; docs describe one kind."
+        }
+      ],
+      "preferForAgents": "user"
+    },
+    "source": "https://replicate.com/docs/topics/security/api-tokens",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs"
+  },
+  "keyFormat": {
+    "value": {
+      "prefix": "r8_",
+      "regex": "^r8_[A-Za-z0-9]{37}$",
+      "length": 40
+    },
+    "source": "https://replicate.com/docs/topics/security/api-tokens",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Docs: tokens are 40-character strings starting with r8_. The regex alphabet is assumed (not stated in docs)."
+  },
+  "perms": {
+    "value": {
+      "model": "none"
+    },
+    "source": "https://replicate.com/docs/topics/security/api-tokens",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Docs mention no scopes; token acts as the account or organization."
+  },
+  "expiry": {
+    "value": {
+      "options": [],
+      "default": null
+    },
+    "source": "https://replicate.com/docs/topics/security/api-tokens",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "No expiry documented; docs recommend refreshing tokens periodically."
+  },
+  "envVars": {
+    "value": {
+      "primary": "REPLICATE_API_TOKEN"
+    },
+    "source": "https://replicate.com/docs/get-started/python",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs"
+  },
+  "check": {
+    "value": {
+      "url": "https://api.replicate.com/v1/account",
+      "method": "GET",
+      "header": "Authorization",
+      "value": "Bearer {key}",
+      "valid": [
+        200
+      ],
+      "invalid": [
+        401
+      ]
+    },
+    "source": "https://replicate.com/docs/reference/http",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Docs show GET /v1/account but do not state error codes; invalid code seen with a bogus key on 2026-12-05."
+  },
+  "checkCost": {
+    "value": {
+      "free": null,
+      "rateLimit": "3,000 requests per minute for endpoints other than create prediction (600/min)"
+    },
+    "source": "https://replicate.com/docs/reference/http",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs"
+  },
+  "revoke": {
+    "value": {
+      "where": "https://replicate.com/account/api-tokens",
+      "how": "Disable the token in the web interface; apps using it stop working."
+    },
+    "source": "https://replicate.com/docs/topics/security/api-tokens",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs"
+  },
+  "managementApi": {
+    "value": {
+      "exists": false
+    },
+    "source": "https://replicate.com/docs/reference/http",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "No token create, list or revoke endpoints documented."
+  },
+  "notes": "Shown-once is not stated. HTTP reference shows Authorization: Bearer in the auth section but one example uses Token; docs inconsistent. The 3,000 req/min limit is documented but whether /v1/account is billed is not."
+}

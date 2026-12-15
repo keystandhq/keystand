@@ -1,0 +1,14 @@
+{
+  "site": "firecrawl",
+  "snippet": {
+    "value": {
+      "lang": "bash",
+      "label": "Scrape a page",
+      "code": "curl -s -X POST \"https://api.firecrawl.dev/v2/scrape\" \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer $FIRECRAWL_API_KEY\" \\\n  -d '{\"url\": \"https://firecrawl.dev\", \"formats\": [\"markdown\"]}'"
+    },
+    "source": "https://docs.firecrawl.dev/introduction",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
+  },
+  "errors": null
+}

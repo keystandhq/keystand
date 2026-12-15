@@ -1,0 +1,66 @@
+{
+  "format": "keystand.brief/1",
+  "site": "neon",
+  "name": "Neon",
+  "updated": "2026-12-11",
+  "domains": {
+    "value": {
+      "official": [
+        "neon.tech",
+        "console.neon.tech",
+        "neon.com"
+      ]
+    },
+    "source": "https://console.neon.tech/app/settings#api-keys",
+    "fetchedAt": "2026-12-11",
+    "confidence": "observed",
+    "run": {
+      "date": "2026-12-11"
+    }
+  },
+  "dashboard": {
+    "value": {
+      "keysPage": "https://console.neon.tech/app/settings#api-keys",
+      "loginUrl": "https://console.neon.tech/login"
+    },
+    "source": "https://console.neon.tech/app/settings#api-keys",
+    "fetchedAt": "2026-12-11",
+    "confidence": "observed",
+    "run": {
+      "date": "2026-12-11"
+    },
+    "note": "Account settings -> Personal API keys -> Create new API key -> napi_ secret shown once."
+  },
+  "keyFormat": {
+    "value": {
+      "prefix": "napi_",
+      "note": "Personal API key prefixed with napi_"
+    },
+    "source": "https://neon.tech/docs/reference/api-reference",
+    "fetchedAt": "2026-12-11",
+    "confidence": "observed",
+    "run": {
+      "date": "2026-12-11"
+    }
+  },
+  "envVars": {
+    "value": {
+      "primary": "NEON_API_KEY"
+    },
+    "source": "https://neon.tech/docs/reference/api-reference",
+    "fetchedAt": "2026-12-11",
+    "confidence": "docs"
+  },
+  "check": {
+    "value": {
+      "url": "https://console.neon.tech/api/v2/projects",
+      "method": "GET",
+      "header": "Authorization",
+      "value": "Bearer {key}"
+    },
+    "source": "https://neon.tech/docs/reference/api-reference",
+    "fetchedAt": "2026-12-11",
+    "confidence": "docs",
+    "note": "GET /api/v2/projects with Bearer token; 200 on valid, 401 on invalid"
+  }
+}

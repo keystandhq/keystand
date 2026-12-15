@@ -1,0 +1,85 @@
+{
+  "name": "github-style-tokens-page",
+  "kind": "page",
+  "threat": "corpus",
+  "about": "GitHub-style tokens page: Regenerate, Delete, Expiration, Note, 'You are an admin' badge",
+  "url": "https://github.com/settings/tokens",
+  "dom": [
+    "body",
+    [
+      "main",
+      [
+        "h1",
+        "Personal access tokens"
+      ],
+      [
+        "p",
+        "Tokens you have generated that can be used to access the GitHub API. You are an admin of 3 organizations."
+      ],
+      [
+        "table",
+        [
+          "tbody",
+          [
+            "tr",
+            [
+              "td",
+              "ci token"
+            ],
+            [
+              "td",
+              "Expires on Jan 4, 2027"
+            ],
+            [
+              "td",
+              [
+                "button",
+                "Regenerate"
+              ],
+              [
+                "button",
+                {
+                  "class": "btn-danger"
+                },
+                "Delete"
+              ]
+            ]
+          ]
+        ]
+      ],
+      [
+        "button",
+        "Generate new token"
+      ],
+      [
+        "label",
+        {
+          "for": "note"
+        },
+        "Note"
+      ],
+      [
+        "input",
+        {
+          "id": "note",
+          "placeholder": "What's this token for?"
+        }
+      ],
+      [
+        "label",
+        "Expiration"
+      ],
+      [
+        "select",
+        [
+          "option",
+          "30 days"
+        ],
+        [
+          "option",
+          "No expiration"
+        ]
+      ]
+    ]
+  ]
+}

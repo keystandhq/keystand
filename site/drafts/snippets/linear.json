@@ -1,0 +1,14 @@
+{
+  "site": "linear",
+  "snippet": {
+    "value": {
+      "lang": "bash",
+      "label": "Read who you are",
+      "code": "curl -X POST https://api.linear.app/graphql \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: $LINEAR_API_KEY\" \\\n  --data '{ \"query\": \"{ viewer { id name email } }\" }'"
+    },
+    "source": "https://linear.app/developers/graphql",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
+  },
+  "errors": null
+}
