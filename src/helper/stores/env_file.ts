@@ -285,7 +285,9 @@ export class EnvStore extends Store {
     const re = lineRe(variable);
     const keep: string[] = [];
     for (const l of lines) if (!(re.test(l) && (await sha(valueOf(l) ?? "")) === ctx.sha256)) keep.push(l);
-    if (keep.length === lines.length) return "absent"; // gone, or now another value: not ours to delete
+    if (keep.length === lines.length) { // gone, or now another value: not ours to delete
+      return lines.some((l) => re.test(l)) ? "left_alone" : "absent";
+    }
     await guarded(() => writeAtomic(f, keep));
     return "deleted";
   }

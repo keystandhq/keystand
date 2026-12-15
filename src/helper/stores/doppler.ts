@@ -6,6 +6,8 @@
 // Doppler has no tags: the secret is named after the env var, and Keystand only deletes it when the stored value
 // still hashes to the ledger's sha256. The ledger is the only record of where a key came from: nothing but the
 // value is written to Doppler (no companion secret), so a Doppler key is held by this machine's ledger alone.
+// Write access: `doppler login` (a CLI token) and personal tokens can write; a service token (`dp.st.`) is read-only
+// unless it was made with write access, which Keystand can't check, so status() reports it not ready.
 import {
   Caps,
   type KeyCtx,
@@ -24,6 +26,21 @@ import { lastPart, rstripBytes, scopeOf } from "./_py.ts";
 // A name no one uses: status asks for it to check the project and config are reachable.
 const PROBE = "KEYSTAND_PROBE";
 
+/** A warning when a config looks shared or live (Doppler: environments dev/stg/prd hold root configs everyone in the
+ * environment reads; branch configs such as dev_personal are a person's own). Only a warning, never a block. */
+export function configWarning(config: string): string | null {
+  const c = config.toLowerCase();
+  if (/^(prd|prod|production|live|stg|stage|staging)(_|$)/.test(c)) {
+    return `Doppler config ${config} looks like production or staging: new keys there reach that app; a dev branch ` +
+      "config (e.g. dev_yourname) keeps a test key out of it";
+  }
+  if (!c.includes("_")) {
+    return `Doppler config ${config} is an environment's root config, shared with everyone who uses it; a branch ` +
+      `config (e.g. ${c}_yourname) keeps a personal key personal`;
+  }
+  return null;
+}
+
 export class DopplerStore extends Store {
   static override storeName = "doppler";
   static override title = "Doppler";
@@ -37,7 +54,8 @@ export class DopplerStore extends Store {
     config: ["name", ["global", "project", "inline"]],
   };
   static override installHint = "brew install dopplerhq/cli/doppler";
-  static override loginHint = "run `doppler login` (or set DOPPLER_TOKEN and list it in stores.doppler.forward_env)";
+  static override loginHint = "run `doppler login` (or set DOPPLER_TOKEN to a token that can write, such as a " +
+    "personal token, and list it in stores.doppler.forward_env; a service token is read-only)";
   static override listBy = "value" as const; // pointer read / find
   static override after = "restart" as const;
   static override afterNote = "`doppler run` picks it up on the next start";
@@ -73,8 +91,33 @@ export class DopplerStore extends Store {
     }
   }
 
+  /** A service token (Doppler's `dp.st.` prefix; only the prefix is looked at, the token is never shown) is
+   * read-only unless it was made with write access, and nothing short of a write tells which. */
+  serviceToken(): boolean {
+    return String(this.env.DOPPLER_TOKEN ?? "").startsWith("dp.st.");
+  }
+
+  override unlinkedNote(pinned: Set<string>): string | null {
+    const p = this.opt("project"), c = this.opt("config");
+    if (!p || !c || (pinned.has("project") && pinned.has("config"))) return null;
+    const why = this.env.DOPPLER_TOKEN
+      ? "DOPPLER_TOKEN is set, so this folder's `doppler setup` link was not read"
+      : "this folder has no `doppler setup` link";
+    return `doppler: ${why}; used ${p}/${c} from ~/.keystand/config.json (run \`doppler setup\` here, or set ` +
+      "store_options.doppler in .keystand.json, to choose otherwise)";
+  }
+
   override async status(): Promise<StoreStatus> {
     if (!(await this.which())) return this.notInstalled();
+    if (this.serviceToken()) {
+      return new StoreStatus(
+        true,
+        false,
+        "this Doppler token is a service token, which is read-only unless it was made with write access " +
+          "(Keystand can't check which)",
+        "Keystand needs `doppler login` or a token with write access (a personal token) in DOPPLER_TOKEN",
+      );
+    }
     try {
       // an invalid DOPPLER_TOKEN answers `{"error":"Invalid Auth token"}` with exit 0 (Doppler 3.77)
       const me = (await this.cli(["me", "--json"], { timeout: 10 })).json();
@@ -103,7 +146,12 @@ export class DopplerStore extends Store {
         return new StoreStatus(true, false, e.message, e.fix || "check stores.doppler.project and .config");
       }
     }
-    return new StoreStatus(true, true, `logged in; ${this.opt("project")}/${this.opt("config")}`);
+    const warn = configWarning(this.opt("config")!);
+    return new StoreStatus(
+      true,
+      true,
+      `logged in; ${this.opt("project")}/${this.opt("config")}` + (warn ? ` (${warn})` : ""),
+    );
   }
 
   override errorKind(r: Result) {
@@ -128,7 +176,9 @@ export class DopplerStore extends Store {
       secrets: [secret],
     });
     const p = pointer(this.name, `doppler:${a[1]}/${a[3]}/${ctx.var}`, { project: a[1], config: a[3] });
-    if (typeof this.opts._note === "string") p._note = this.opts._note; // Flow.plan: the folder's link was used
+    // Flow.plan: the folder's link was used, or no link was found; plus a shared or live config's warning
+    const notes = [this.opts._note, configWarning(a[3])].filter((n) => typeof n === "string" && n);
+    if (notes.length) p._note = notes.join(". ");
     return p;
   }
 
@@ -154,7 +204,7 @@ export class DopplerStore extends Store {
       if (e instanceof StoreError && e.kind === "not_found") return "absent";
       throw e;
     }
-    if (!(await Store.matches(cur, ctx.sha256))) return "absent"; // someone changed it since: not our key any more
+    if (!(await Store.matches(cur, ctx.sha256))) return "left_alone"; // someone changed it since: not our key any more
     await this.cli(["secrets", "delete", variable, "--yes", "--silent", ...a]);
     return "deleted";
   }

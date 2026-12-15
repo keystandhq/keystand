@@ -92,7 +92,7 @@ export class RailwayStore extends Store {
     const vals = await this.values(t);
     const v = Object.hasOwn(vals, variable) ? vals[variable] : null;
     if (v === null || v === undefined) return "absent";
-    if (ctx && typeof v === "string" && (await new Secret(v).sha256()) !== ctx.sha256) return "absent"; // another value
+    if (ctx && typeof v === "string" && (await new Secret(v).sha256()) !== ctx.sha256) return "left_alone"; // another value
     await this.cli(["variable", "delete", variable, ...t]);
     return "deleted";
   }

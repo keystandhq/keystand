@@ -80,7 +80,11 @@ export function emit(c: Ctx, res: Obj, asJson: boolean): number {
   if (res.key_id) c.out(`keystand: ${act} ${res.hint || ""} (id ${res.key_id})` + (res.var ? ` -> ${res.var}` : ""));
   if (res.key_id && (res.perms != null || res.scope != null)) c.out(`keystand:   perms: ${perms.describe(res)}`);
   for (const d of res.delivered ?? []) {
-    c.out(`keystand:   ✓ ${d.to || d.store}` + (d.result ? ` (${d.result})` : ""));
+    if (d.result === "left_alone") { // a revoke found another value there: nothing deleted, not a ✓
+      c.out(`keystand:   - ${d.to || d.store} (left alone: ${d.why || "not this key's copy"})`);
+      continue;
+    }
+    c.out(`keystand:   ✓ ${d.to || d.store}` + (d.result ? ` (${d.result})` : "") + (d.note ? `: ${d.note}` : ""));
   }
   for (const n of res.notes ?? []) c.out(`keystand: ${n}`);
   for (const x of res.pending ?? []) {

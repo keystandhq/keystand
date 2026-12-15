@@ -51,6 +51,7 @@ keystand rotate <id|label> --dry-run    # plan a rotation (show the user before 
 keystand rotate <id|label> [--json]     # new key everywhere the old one was; old one retires (ask first)
 keystand rotate --finish [--json]       # revoke retired keys whose grace passed and that aren't used any more
 keystand revoke <id> --yes [--dry-run] [--json]  # revoke on the website, then delete every stored copy (ask first)
+                                        # a copy with result left_alone held another value (a teammate's?): not deleted
 keystand recipe list                    # sites Keystand knows
 keystand doctor                         # helper, extension, stores, Claude Code permissions
 keystand setup --json                   # where this machine stands (the user runs `keystand setup` themselves)

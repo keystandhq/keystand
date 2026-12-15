@@ -90,14 +90,48 @@ export class AwsSmStore extends Store {
     return this.opt("region") ? { region: this.opt("region") } : {};
   }
 
+  /** The profile and region the CLI will use, for messages (names only). */
+  where(): { profile: string; region: string } {
+    return {
+      profile: this.opt("profile") || this.env.AWS_PROFILE || "default",
+      region: this.opt("region") || this.env.AWS_REGION || this.env.AWS_DEFAULT_REGION || "the profile's region",
+    };
+  }
+
+  /** How long AWS keeps a deleted secret (the recovery window; 0 = deleted at once). */
+  recoveryDays(): number {
+    const days = this.opt("recovery_window_days");
+    return days === null || days === undefined ? 7 : days === 0 ? 0 : Math.max(7, Math.min(30, days));
+  }
+
+  loginFor(): string {
+    const p = this.where().profile;
+    return `run \`aws sso login --profile ${p}\` (or \`aws configure --profile ${p}\` for access keys)`;
+  }
+
+  override deletedNote(): string | null {
+    const d = this.recoveryDays();
+    return d
+      ? `AWS keeps it scheduled for deletion for ${d} days (the recovery window; \`aws secretsmanager ` +
+        "restore-secret` brings it back until then), and the name can't be reused before that"
+      : "deleted at once (no recovery window)";
+  }
+
   override async status(): Promise<StoreStatus> {
     if (!(await this.which())) return this.notInstalled();
+    const w = this.where();
+    const at = `profile ${w.profile}, region ${w.region}`;
     let who: any;
     try {
       who = or((await this.cli(["sts", "get-caller-identity", ...this.common()], { timeout: 15 })).json(), {});
     } catch (e) {
       if (!(e instanceof StoreError)) throw e;
-      return new StoreStatus(true, false, `no AWS credentials (${e.kind})`, this.cls.loginHint);
+      return new StoreStatus(
+        true,
+        false,
+        `no AWS credentials for ${at} (${e.kind})`,
+        this.loginFor(),
+      );
     }
     // sts needs no region and no Secrets Manager permission: ask Secrets Manager itself for a secret that is never
     // there. ResourceNotFound is the good answer; no region, a wrong profile or AccessDenied say what to fix.
@@ -105,16 +139,21 @@ export class AwsSmStore extends Store {
       await this.cli(["secretsmanager", "describe-secret", "--secret-id", PROBE, ...this.common()], { timeout: 15 });
     } catch (e) {
       if (!(e instanceof StoreError)) throw e;
-      if (e.kind !== "not_found") return new StoreStatus(true, false, e.message, e.fix);
+      if (e.kind !== "not_found") return new StoreStatus(true, false, `${e.message} (${at})`, e.fix);
     }
-    return new StoreStatus(true, true, `account ${get(who, "Account") ?? "?"}`);
+    return new StoreStatus(true, true, `account ${get(who, "Account") ?? "?"} (${at})`);
   }
 
   override fixFor(kind: string): string | null {
     if (kind === "conflict") {
       return "that name is scheduled for deletion: run `aws secretsmanager restore-secret --secret-id <name>`, or wait out the recovery window";
     }
-    if (kind === "invalid") return "set stores.aws-sm.region (or AWS_REGION) and check stores.aws-sm.profile";
+    if (kind === "not_ready") return this.loginFor();
+    if (kind === "invalid") {
+      const w = this.where();
+      return `set stores.aws-sm.region (or AWS_REGION) and check stores.aws-sm.profile (now: profile ${w.profile}, ` +
+        `region ${w.region})`;
+    }
     if (kind === "denied") {
       return "allow secretsmanager:CreateSecret, GetSecretValue, PutSecretValue, DescribeSecret, TagResource, ListSecrets and DeleteSecret";
     }
@@ -263,11 +302,8 @@ export class AwsSmStore extends Store {
     if (!isMarker(t.managed_by) || fieldOf((n) => t[n], "id") !== ctx.key_id) {
       throw new StoreError("aws-sm: secret isn't Keystand's (tag mismatch); left alone", { kind: "refused" });
     }
-    let days = this.opt("recovery_window_days");
-    days = days === null ? 7 : days;
-    const extra = days === 0
-      ? ["--force-delete-without-recovery"]
-      : ["--recovery-window-in-days", String(Math.max(7, Math.min(30, days)))];
+    const days = this.recoveryDays();
+    const extra = days === 0 ? ["--force-delete-without-recovery"] : ["--recovery-window-in-days", String(days)];
     await this.cli(["secretsmanager", "delete-secret", "--secret-id", name, ...extra, ...this.common()]);
     return "deleted";
   }
