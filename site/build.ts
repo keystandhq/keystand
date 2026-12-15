@@ -1062,7 +1062,7 @@ export const WORKS_WITH: { title: string; note: string; items: { id: string; nam
       { id: "secret-tool", name: "Linux keyring" },
       { id: "pass", name: "pass" },
       { id: "env", name: ".env files" },
-      { id: "latchkey", name: "Latchkey", x: true },
+      { id: "latchkey", name: "Latchkey (write-only)", x: true },
     ],
   },
   {
@@ -1114,10 +1114,73 @@ function statsBanner(): string {
     WORKS_WITH.filter((g) => (g.title === "Deploy targets") === deploy).reduce((n, g) => n + g.items.length, 0);
   const stat = (n: string, label: string, href: string) => `<a href="${href}"><b>${n}</b><span>${label}</span></a>`;
   return `<div class="stats"><div class="wrap">${stat(String(providerCount), "API key providers", "#sites")}${
-    stat("Chrome", "on macOS and Linux", "#works-with")
-  }${stat(String(places(false)), "vaults and secret stores", "#works-with")}${
-    stat(String(places(true)), "deploy targets", "#works-with")
+    stat("Chrome", "on macOS and Linux", "/setup/#supported")
+  }${stat(String(places(false)), "vaults and secret stores", "/setup/#supported")}${
+    stat(String(places(true)), "deploy targets", "/setup/#supported")
   }</div></div>`;
+}
+
+/** /setup/: the steps, then what is and isn't supported. */
+const SETUP_STEPS: { h: string; p: string; cmd?: string; href?: [string, string] }[] = [
+  { h: "Install Keystand", p: "On macOS or Linux:", cmd: `curl -fsSL ${SITE_URL}/install.sh | sh` },
+  {
+    h: "Add the Chrome extension",
+    p: "It is not in the Chrome Web Store yet. Download keystand-extension from the latest release, unzip it, open chrome://extensions, turn on Developer mode and choose Load unpacked.",
+    href: ["Latest release", `${GITHUB_URL}/releases/latest`],
+  },
+  {
+    h: "Pair your browser",
+    p: "Allow automation on the page the extension opens. It shows a code; give it to Keystand:",
+    cmd: `${CLI} pair <code>`,
+  },
+  {
+    h: "Choose your settings",
+    p: "What agents may do without asking you, and which coding agent you use:",
+    cmd: `${CLI} setup`,
+  },
+  { h: "Get a first key", p: "A short tour gets a free key and uses it once:", cmd: `${CLI} tour` },
+  { h: "Set up a project", p: "In your project's folder, to pick where its keys go:", cmd: `${CLI} init` },
+];
+const NOT_SUPPORTED: [string, string][] = [
+  ["Windows", "The code is there but has not been tested on a real machine, so there is no download yet."],
+  ["Other browsers", "Edge, Brave and Arc are untested. Firefox and Safari are not supported."],
+  [
+    "CAPTCHAs, passwords, payments",
+    "Always yours. Keystand never solves a CAPTCHA, types a password or enters card details.",
+  ],
+  ["Phone codes, passkeys, authenticator apps", "Always yours. Keystand waits while you finish the step."],
+  ["Revoking on every site", "Some sites can't show which key is which. There you delete the key by hand."],
+  ["Sites without a recipe", `Teach one with ${CLI} learn, or add a key you already have.`],
+];
+
+function renderSetup(): string {
+  const steps = SETUP_STEPS.map((x) =>
+    `<li><h3>${esc(x.h)}</h3><p>${esc(x.p)}</p>${x.cmd ? codeLine(x.cmd) : ""}${
+      x.href ? `<p><a href="${x.href[1]}">${esc(x.href[0])} →</a></p>` : ""
+    }</li>`
+  )
+    .join("");
+  const not = NOT_SUPPORTED.map(([h, p]) => `<div><dt>${esc(h)}</dt><dd>${esc(p)}</dd></div>`).join("");
+  return layout({
+    title: `Set up ${BRAND}, and what it supports`,
+    desc:
+      `Install ${BRAND}, pair your browser and get a first API key. Which vaults and browsers work, and what stays with you.`,
+    url: `${SITE_URL}/setup/`,
+    nav: "setup",
+    body: `<div class="wrap setup"><h1>Set up ${BRAND}</h1><ol class="setup-steps">${steps}</ol></div>
+${worksWith()}
+<div class="wrap setup"><p class="setup-note">1Password, Google Secret Manager, Azure Key Vault and most deploy targets follow the vendor's documented commands, but we have not yet run them against a real account. Tell us if one misbehaves.</p>
+<h2>Not supported, or left to you</h2><dl class="setup-not">${not}</dl></div>`,
+  });
+}
+
+function renderSetupMd(): string {
+  const steps = SETUP_STEPS.map((x, i) => `${i + 1}. **${x.h}.** ${x.p}${x.cmd ? ` \`${x.cmd}\`` : ""}`).join("\n");
+  const works = WORKS_WITH.map((g) =>
+    `- ${g.title}: ${g.items.map((i) => i.name + (i.x ? " (experimental)" : "")).join(", ")}`
+  ).join("\n");
+  const not = NOT_SUPPORTED.map(([h, p]) => `- **${h}.** ${p}`).join("\n");
+  return `# Set up ${BRAND}\n\n${steps}\n\n## What it works with\n\n- Browser: Google Chrome, on macOS and Linux\n${works}\n\n## Not supported, or left to you\n\n${not}\n`;
 }
 
 function worksWith(): string {
@@ -1136,7 +1199,7 @@ function worksWith(): string {
     }</ul></div>`
   ).join("");
   return `<section class="works" id="works-with"><div class="wrap">
-  <h2>Works with your browser and your vault.</h2>
+  <h2 id="supported">Works with your browser and your vault.</h2>
   <div class="ww-browser">${
     mark("chrome", "Chrome")
   }<div><b>Google Chrome</b><span>The Keystand extension, on macOS and Linux. Other browsers are not supported yet.</span></div></div>
@@ -1175,7 +1238,6 @@ ${
       }</figure></div><p class="prop-cap"><span class="prop-len">${esc(v.len)}</span>${esc(v.what)}</p></div></section>`
     ).join("\n")
   }
-${worksWith()}
 <section class="home-dir" id="sites"><div class="wrap">
   <h2>${pages.length} APIs, one command each</h2>
   <p class="search-status" data-search-status role="status" aria-live="polite"></p>
@@ -1408,6 +1470,8 @@ export async function build(out = OUT): Promise<string[]> {
   for (const [c, ps] of cats) {
     if (ps.length >= 2) await put(`get/category/${slug(c)}/index.html`, renderCat(c, ps, cats));
   }
+  await put("setup/index.html", renderSetup());
+  await put("setup.md", renderSetupMd());
   await put("free-ai-api-keys/index.html", renderFreeHtml(pages));
   await put("free-ai-api-keys.md", renderFreeMd(pages));
   await put(
@@ -1526,6 +1590,7 @@ export async function build(out = OUT): Promise<string[]> {
       [
         `  <url><loc>${SITE_URL}/</loc>${lm(newest)}</url>`,
         `  <url><loc>${SITE_URL}/get/</loc>${lm(newest)}</url>`,
+        `  <url><loc>${SITE_URL}/setup/</loc>${lm(newest)}</url>`,
         `  <url><loc>${SITE_URL}/free-ai-api-keys/</loc><lastmod>${newest}</lastmod></url>`,
         ...docsUrls(pages.length).map((u) => `  <url><loc>${SITE_URL}${u}</loc>${lm(docsDate)}</url>`),
         `  <url><loc>${SITE_URL}/terms/</loc>${lm(termsDate)}</url>`,
