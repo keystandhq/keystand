@@ -36,6 +36,8 @@ export interface GetResult {
   check?: CheckVerdict;
   delivered?: boolean;
   steps: number;
+  /** the new key's row on the site's keys page (what the site shows; never a key) */
+  pin?: RunResult["pin"];
 }
 
 export async function deliverViaKeystand(
@@ -95,6 +97,7 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
       ...(r.error ? { detail: r.error } : {}),
       steps: r.log.length,
     };
+    if (r.pin) out.pin = r.pin;
     const key = r.status === "minted" ? r.takeKey() : null;
     if (key) {
       out.check = await checkKey(recipe, key, o.fetchFn);

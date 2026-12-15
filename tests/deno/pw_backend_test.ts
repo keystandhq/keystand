@@ -152,3 +152,26 @@ Deno.test("the CLI parser gives pair playwright's --runner and --chrome-dir thei
   assertEquals(a.flags["--chrome-dir"], "C:\\k\\chrome");
   assertEquals(a.flags["--keep"], true);
 });
+
+Deno.test("pwMint: the new key's row comes back as the fields the ledger pins a revoke with", async () => {
+  const home = await homeWith();
+  const pin = {
+    newRows: [{ ids: [], display: "sk_live_abcd...wxyz", text: "the new key" }],
+    sawBefore: true,
+    rowDisplays: ["sk_live_abcd...older", "sk_live_abcd...wxyz", 7],
+    listUrl: "https://app.example.test/settings/api-keys",
+  };
+  const r = await pwMint(home, { site: "groq", label: "l" }, {
+    spawn: spawnWith(JSON.stringify({ ok: true, key: "sk_live_FAKEFAKEFAKEFAKE", check: "valid", steps: 5, pin }), {}),
+    env: () => undefined,
+  });
+  assertEquals(r.sawBefore, true);
+  assertEquals(r.newRows, pin.newRows);
+  assertEquals(r.rowDisplays, ["sk_live_abcd...older", "sk_live_abcd...wxyz"]); // only strings
+  assertEquals(r.listUrl, pin.listUrl);
+  const bare = await pwMint(home, { site: "groq", label: "l" }, {
+    spawn: spawnWith(JSON.stringify({ ok: true, key: "sk_live_FAKEFAKEFAKEFAKE", steps: 5 }), {}),
+    env: () => undefined,
+  });
+  assertEquals(bare.newRows, undefined); // no row seen: nothing is pinned
+});

@@ -151,7 +151,27 @@ export async function pwMint(
     return fail(`the Playwright runner gave no answer (exit ${r.code}${why ? `: ${why}` : ""})`, "step-failed");
   }
   if (d.ok === true && typeof d.key === "string") {
-    return { key: d.key, ...(d.check ? { pwCheck: d.check } : {}), pw: true };
+    // the row the new key has on the site's keys page (masked display, ids the site shows): what the extension reports
+    // too, so the ledger pins the row and a revoke can find it
+    const pin = d.pin && typeof d.pin === "object" ? d.pin as Obj : null;
+    const rows = pin && Array.isArray(pin.newRows)
+      ? (pin.newRows as unknown[]).filter((x) => x && typeof x === "object")
+      : [];
+    return {
+      key: d.key,
+      ...(d.check ? { pwCheck: d.check } : {}),
+      pw: true,
+      ...(pin
+        ? {
+          newRows: rows.slice(0, 5),
+          sawBefore: pin.sawBefore === true,
+          rowDisplays: Array.isArray(pin.rowDisplays)
+            ? (pin.rowDisplays as unknown[]).filter((x) => typeof x === "string").slice(0, 200)
+            : [],
+          ...(typeof pin.listUrl === "string" ? { listUrl: pin.listUrl } : {}),
+        }
+        : {}),
+    };
   }
   return {
     error: typeof d.error === "string" ? d.error.slice(0, 240) : "the Playwright run failed",

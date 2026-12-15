@@ -292,12 +292,13 @@ Deno.test({
     const recipe = JSON.parse(await Deno.readTextFile(`${ROOT}/recipes/v2/hyperbolic.json`));
     const plan = planRecipe(recipe);
     const html = `<!doctype html><title>Keys</title><body><button>Create API Key</button>
+<table><tbody id=rows><tr data-key-id="k-old-1"><td>older key</td><td>sk_live_abcd...older</td><td><button aria-label="Revoke"></button></td></tr></tbody></table>
 <div id=dlg role=dialog style="display:none"><input placeholder="e.g. CI deploys"><button id=mk>Create Key</button></div>
 <div id=done style="display:none"><p>Copy it now, it is shown once.</p><button id=cp aria-label="Copy to clipboard">&#x2398;</button><button>Key Saved</button></div>
 <script>
 const KEY='sk_live_'+'Zq9XvB3nT7mLpR2sKd8Wc4Yh';
 document.querySelector('button').onclick=()=>{dlg.style.display='block'};
-mk.onclick=()=>{dlg.style.display='none';setTimeout(()=>{done.style.display='block'},1200)};
+mk.onclick=()=>{rows.insertAdjacentHTML('beforeend','<tr data-key-id="k-new-2"><td>the new key</td><td>sk_live_abcd...wxyz</td><td><button aria-label="Revoke"></button></td></tr>');dlg.style.display='none';setTimeout(()=>{done.style.display='block'},1200)};
 cp.onclick=()=>{navigator.clipboard.writeText(KEY)};
 </script>`;
     const dir = await Deno.makeTempDir({ prefix: "keystand-pw-" });
@@ -315,6 +316,12 @@ cp.onclick=()=>{navigator.clipboard.writeText(KEY)};
       assertEquals(made.keyLength, 32);
       assert(!JSON.stringify(made).includes("Zq9XvB3n"), "the key must not appear in the result");
       assert(made.takeKey()?.startsWith("sk_live_"));
+      // the new row is pinned the way the extension does it: the list as it was at the click, then the row that was not there
+      assertEquals(made.pin?.sawBefore, true);
+      assertEquals(made.pin?.newRows.length, 1);
+      assertEquals(made.pin?.newRows[0].display, "sk_live_abcd...wxyz");
+      assert(made.pin?.newRows[0].text?.includes("the new key"));
+      assert(!JSON.stringify(made.pin).includes("Zq9XvB3n"), "no key in the pin");
     } finally {
       await s.close();
       await Deno.remove(dir, { recursive: true }).catch(() => {});

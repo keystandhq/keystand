@@ -73,7 +73,7 @@ if (import.meta.main) {
       },
     });
     if (key) {
-      out({ ok: true, key, check: r.check ?? "unknown", steps: r.steps });
+      out({ ok: true, key, check: r.check ?? "unknown", steps: r.steps, ...(r.pin ? { pin: r.pin } : {}) });
       Deno.exit(0);
     }
     out(errorFor(r.status, r.detail, r.steps, r.status === "minted" || r.status === "ran"));

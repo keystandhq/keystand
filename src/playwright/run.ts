@@ -10,6 +10,7 @@
 //     takes the value once with result.takeKey()
 import { DESTRUCTIVE_RE } from "../core/patterns.ts";
 import { urlOn } from "../core/pyurl.ts";
+import { type KeyRow, listPageOf, loadEngineSource, pinRows, type RowPin, rowsBeforeMint } from "./rows.ts";
 import { type Loc, type PwPlan, type PwStep } from "./plan.ts";
 
 export interface PwLocator {
@@ -69,6 +70,8 @@ export interface RunResult {
   log: StepLog[];
   keyLength?: number;
   keyMask?: string;
+  /** the new key's row on the site's keys page (masked display and ids the site shows; never a key), when one was seen */
+  pin?: RowPin | null;
   /** hands the key over once; afterwards it is gone from memory */
   takeKey(): string | null;
 }
@@ -84,6 +87,8 @@ export interface RunOpts {
   /** values for {scope:name} placeholders in a recipe step (get --scope name=value) */
   scopes?: Record<string, string>;
   stepTimeoutMs?: number;
+  /** the extension's in-page code (extension/engine.js) used to read the keys list; default: read from this checkout */
+  engineSource?: string | null;
 }
 
 const ROLES = ["button", "link", "tab", "option", "menuitem", "checkbox", "textbox", "combobox", "switch", "radio"];
@@ -249,6 +254,8 @@ export async function runPlan(page: PwPage, plan: PwPlan, o: RunOpts = {}): Prom
   let key = null as string | null; // set inside runStep
   let before = null as Set<string> | null;
   let minted = false;
+  let rowsBefore = null as KeyRow[] | null; // the keys list as it was at the create click
+  let mintPage = "";
   let code = null as string | null; // the emailed code, for {code} in a later fill
   const clipNonce = "__ks" +
     Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, "0")).join("");
@@ -265,6 +272,7 @@ export async function runPlan(page: PwPage, plan: PwPlan, o: RunOpts = {}): Prom
       return k;
     },
   });
+  const engine = mode === "mint" ? (o.engineSource !== undefined ? o.engineSource : await loadEngineSource()) : null;
   const guard = (what: string) => {
     if (!urlOn(page.url(), plan.domains)) {
       throw new Error(`off the recipe's domains before ${what}: ${hostOf(page.url())}`);
@@ -290,7 +298,12 @@ export async function runPlan(page: PwPage, plan: PwPlan, o: RunOpts = {}): Prom
       await page.waitForTimeout(150);
       if (log.at(-1)?.note === "canary-stop") return done("canary-ok");
     }
-    return done(minted ? "minted" : "ran", key ? { keyLength: key.length, keyMask: mask(key) } : {});
+    let pin: RowPin | null = null;
+    if (minted && key && engine) {
+      pin = await pinRows(page, engine, rowsBefore, mintPage, plan.keysPage ?? null, (u) => urlOn(u, plan.domains))
+        .catch(() => null);
+    }
+    return done(minted ? "minted" : "ran", key ? { keyLength: key.length, keyMask: mask(key), pin } : {});
   } catch (e) {
     const msg = String((e as Error).message ?? e);
     // a page that never showed the recipe's first control, but offers to sign in, is a signed-out page that redirects late
@@ -379,6 +392,10 @@ export async function runPlan(page: PwPage, plan: PwPlan, o: RunOpts = {}): Prom
           page.on("response", onResp);
         }
         if (rk && rk.from !== "response") await hookClipboard(page, clipNonce).catch(() => {});
+        if (engine) {
+          mintPage = listPageOf(page.url());
+          rowsBefore = await rowsBeforeMint(page, engine);
+        }
         await el.click({ timeout: 5000 });
         minted = true;
         return ok("clicked once, never retried");
