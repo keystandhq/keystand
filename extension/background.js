@@ -664,7 +664,7 @@ async function waitForHuman(tabId, badge, done, kind, message) {
         last = t.url;
         if (t.status === "complete" && await done()) return;
       }
-      throw new RunError(kind, typeof message === "function" ? message(last) : message);
+      throw new RunError(kind, typeof message === "function" ? await message(last) : message);
     } finally {
       traceAdd(traceAt(tabId), "humanMs", Date.now() - t0);
     }
@@ -687,13 +687,17 @@ const waitForHumanLogin = (tabId, recipe, policy = null, log = null) => {
     tried.add(open.id);
     if (await trySignIn(tabId, recipe, policy, log, "popup")) return true;
     return !(await isLoginPage(tabId, recipe).catch(() => true));
-  }, "needs-login", (url) => {
+  }, "needs-login", async (url) => {
     // A site's own welcome / onboarding questions after a sign-up (Cohere's /welcome/about-you) are the human's to answer.
     let path = "";
     try { path = new URL(url).pathname; } catch (_) { /* no URL */ }
     const lastStop = [...(log || [])].reverse().find((e) => e && e.event === "signin" && e.outcome === "stopped");
     if (lastStop && lastStop.reason === "captcha") return `${recipe.site} showed a CAPTCHA in the open Chrome tab (Keystand never solves one): solve it and finish signing in there, then run the same command again`;
-    if (ONBOARDING.some((p) => path.startsWith(p)) || setupPage(url)) return `${recipe.site} is asking sign-up questions in the open Chrome tab: answer them, then run the same command again`;
+    // a page with no sign-in controls at all (no password, email or provider button) is asking something else: a new
+    // account's question (Anthropic's /create "How will you use the Claude API? Individual / Organization", which the
+    // recipe's loginPatterns list), not a sign-in
+    const noSignIn = (await inPage(tabId, signInSignals).catch(() => true)) === false;
+    if (ONBOARDING.some((p) => path.startsWith(p)) || setupPage(url) || noSignIn) return `${recipe.site} is asking sign-up questions in the open Chrome tab: answer them, then run the same command again`;
     return `waited 4 minutes for a sign-in to ${recipe.site} in the open Chrome tab: sign in there, then run the same command again`;
   });
 };

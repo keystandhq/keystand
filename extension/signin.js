@@ -1042,8 +1042,11 @@ function signInPage(arg) {
   // (an account that hasn't finished them): fill empty name fields with the provider account's display name (from its chooser, a.name) when known;
   // never tick a box (marketing consent), never pick a choice; Skip when offered, else the one Continue/Next. Any
   // other required field (role, company, phone, use case) is the human's.
-  const ABOUT = /\b(get to know you|tell us (a bit |a little )?about (you|yourself)|about you|welcome to|let's get (you )?(started|set up)|set up your (profile|account)|complete your profile|what should we call you)\b/;
-  const aboutUrl = /(^|\/)(welcome|onboarding|getting-started|about-you|profile-setup)(\/|$)/.test(path);
+  const ABOUT = /\b(get to know you|tell us (a bit |a little )?about (you|yourself)|about you|welcome to|let's get (you )?(started|set up)|set up your (profile|account)|complete your profile|what should we call you|finish creating your account|complete your (sign ?up|account|registration))\b/;
+  const aboutUrl = /(^|\/)(welcome|onboarding|getting-started|about-you|profile-setup)(\/|$)/.test(path)
+    // a sign-up's "finish creating your account" step after the provider (Clerk: Cartesia's /sign-in/create/continue
+    // asks only a last name, Braintrust's /signup/continue; Windows run 2026-12-15)
+    || /(^|\/)(sign-?up|sign-?in\/create|create)\/continue(\/|$)/.test(path);
   // (a page with a terms box is the terms route's; one with neither a name field nor a Skip button isn't this)
   const nameField = vis("input").some((el) => /\b(first|last|given|family|full)?[ _-]?name\b|firstname|lastname|surname/i.test([el.name, el.id, el.placeholder, el.getAttribute("aria-label")].join(" ")));
   const skipBtn = vis("button, [role=button], a[href]").some((b) => /^(skip|skip for now|skip this step|not now|maybe later)$/i.test(label(b)));
@@ -1105,8 +1108,13 @@ function signInPage(arg) {
     const next = btns.filter((b) => b.tagName !== "A" && /^(continue|next|get started|done|finish|save|submit|let's go|start)$/i.test(label(b)));
     const go = skip.length === 1 ? skip[0] : next.length === 1 ? next[0] : null;
     if (!go) return stop("onboarding", "no-submit");
+    // "By continuing, you agree to our Terms": pressing Continue accepts them, so accept_terms too, and it is recorded
+    const agrees = go !== skip[0] && /\bby (continuing|clicking|signing up|proceeding)\b[^.]{0,80}\bagree\b[^.]{0,80}\bterms\b/.test(lower(document.body.innerText || "")); // footer included
+    if (agrees && !pol.accept_terms) return stop("terms", "policy");
+    let termsUrl = null;
+    if (agrees) { const l = all("a[href]").find((x) => /terms/i.test(x.innerText || "")); if (l) { try { termsUrl = new URL(l.getAttribute("href"), url).href; } catch (_) {} } }
     click(go);
-    return { route: "onboarding", outcome: "clicked", filled };
+    return { route: "onboarding", outcome: "clicked", filled, ...(agrees ? { terms: true, termsUrl } : {}) };
   }
   // Changed terms on an existing account: sign_in + accept_terms. Only terms boxes are ticked, never marketing ones.
   if (termsUpdate) {

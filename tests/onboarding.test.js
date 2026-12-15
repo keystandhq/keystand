@@ -141,3 +141,19 @@ test("a first-time splash that asks nothing: its one start button is pressed; a 
   r = look(splash(), { domains: ["google.test"] }, "https://aistudio.google.test/app/api-keys");
   assert.ok(!r.clicks.includes("go"), "not a first-time address");
 });
+
+// Cartesia after a Google sign-up (Windows run, 2026-12-15): Clerk's /sign-in/create/continue, "Finish creating your
+// account", one empty Last name, Continue, and "By continuing, you agree to our Terms" in the page's footer.
+test("a sign-up's 'finish creating your account' step: the last name filled, Continue pressed, the terms recorded (accept_terms)", () => {
+  const page = ["body", ["main", ["h1", "Finish creating your account"], ["p", "jane.doe@example.com"],
+    ["label", { for: "ln" }, "Last name"], ["input", { type: "text", id: "ln", name: "lastName" }], ["button", { id: "go" }, "Continue"], ["p", ["a", { href: "/back" }, "Back"]]],
+    ["footer", "By continuing, you agree to our ", ["a", { href: "https://cartesia.test/terms" }, "Terms"], " and Privacy Policy."]];
+  const U = "https://play.cartesia.test/sign-in/create/continue";
+  let r = look(page, { domains: ["cartesia.test"] }, U);
+  assert.deepStrictEqual([r.res.route, r.res.terms, r.res.termsUrl, r.clicks], ["onboarding", true, "https://cartesia.test/terms", ["go"]]);
+  assert.strictEqual(r.doc.querySelector("#ln").value, "Doe");
+  r = look(page, { domains: ["cartesia.test"], policy: { ...POL, accept_terms: false } }, U);
+  assert.deepStrictEqual([r.res.reason, r.clicks], ["policy", []]);
+  r = look(page, { domains: ["cartesia.test"], policy: { ...POL, sign_up: false } }, U);
+  assert.deepStrictEqual([r.res.reason, r.clicks], ["policy", []]);
+});
