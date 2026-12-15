@@ -168,7 +168,7 @@ Deno.test({
         assert(st.isFile && (st.mode! & 0o111) !== 0, `${b} is executable`);
       }
       assert(r.stdout.includes(`keystand ${VERSION} (fake)`), "runs the installed binary");
-      for (const next of ["doctor", "pair <code>", "keystand-helper serve", "Chrome extension"]) {
+      for (const next of ["doctor", "pair <code>", "keystand start", "Chrome extension"]) {
         assert(r.stdout.includes(next), `next step ${next}: ${r.stdout}`);
       }
       assert(r.stdout.includes("is not on your PATH"), r.stdout);

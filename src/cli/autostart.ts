@@ -12,7 +12,7 @@ import { dirname, join } from "../core/path.ts";
 import { exeName, homeDir, isWindows, powershellPath, system32 } from "../core/platform.ts";
 import { resolveBin, runCli } from "../helper/stores/runner.ts";
 import { StoreError } from "../helper/stores/base.ts";
-import type { Ctx } from "./next.ts";
+import { answers, type Ctx } from "./next.ts";
 
 type Flags = Record<string, string | true>;
 
@@ -38,7 +38,17 @@ export function launchAgentPath(home: string): string {
   return join(home, "Library/LaunchAgents", `${LABEL}.plist`);
 }
 
-export function launchAgentPlist(helper: string, home: string): string {
+/** What a login-started helper can search for the store CLIs (doppler, op, gh…): the system gives it almost nothing.
+ * The usual folders, then the plain absolute entries of the PATH `keystand start` ran with. */
+export function servicePath(home: string, userPath = ""): string {
+  const usual = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin", `${home}/.local/bin`];
+  const extra = userPath.split(":").filter((d) =>
+    /^\/[A-Za-z0-9 _.\/()+@~-]{0,200}$/.test(d) && !d.includes("..") && !/\/node_modules\/|^\/(private\/)?tmp\b/.test(d)
+  );
+  return [...new Set([...usual, ...extra])].join(":");
+}
+
+export function launchAgentPlist(helper: string, home: string, path = servicePath(home)): string {
   if (!safeHelperPath(helper)) throw new Error("keystand: unexpected helper path");
   return `<?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0">
@@ -47,6 +57,8 @@ export function launchAgentPlist(helper: string, home: string): string {
   <key>ProgramArguments</key>
   <array><string>${xml(helper)}</string><string>serve</string></array>
   <key>WorkingDirectory</key><string>${xml(home)}</string>
+  <key>EnvironmentVariables</key>
+  <dict><key>PATH</key><string>${xml(path)}</string></dict>
   <key>RunAtLoad</key><true/>
   <key>ProcessType</key><string>Background</string>
   <key>StandardOutPath</key><string>${xml(join(home, ".keystand/helper.log"))}</string>
@@ -60,7 +72,7 @@ export function unitPath(home: string, xdgConfig: string | undefined): string {
   return join(xdgConfig && xdgConfig.startsWith("/") ? xdgConfig : join(home, ".config"), "systemd/user", UNIT);
 }
 
-export function systemdUnit(helper: string): string {
+export function systemdUnit(helper: string, path = ""): string {
   if (!safeHelperPath(helper)) throw new Error("keystand: unexpected helper path");
   return `[Unit]
 Description=Keystand helper (the local server your browser extension talks to)
@@ -68,7 +80,7 @@ Description=Keystand helper (the local server your browser extension talks to)
 [Service]
 ExecStart="${helper}" serve
 WorkingDirectory=%h
-StandardOutput=append:%h/.keystand/helper.log
+${path ? `Environment="PATH=${path}"\n` : ""}StandardOutput=append:%h/.keystand/helper.log
 StandardError=append:%h/.keystand/helper.log
 
 [Install]
@@ -111,6 +123,7 @@ export interface Deps {
   removeFile: (path: string) => Promise<boolean>;
   fileExists: (path: string) => Promise<boolean>;
   xdgConfig?: string;
+  userPath?: string;
   powershell?: string | null;
   sys32?: (file: string) => string | null;
 }
@@ -120,14 +133,14 @@ export async function enable(d: Deps): Promise<string> {
   if (!d.helper) throw new Error("couldn't find keystand-helper next to keystand (pass --helper PATH)");
   if (d.os === "darwin") {
     const p = launchAgentPath(d.home);
-    await d.writeFile(p, launchAgentPlist(d.helper, d.home));
+    await d.writeFile(p, launchAgentPlist(d.helper, d.home, servicePath(d.home, d.userPath)));
     await d.run(["launchctl", "unload", p]); // a previous copy, if any (ignored)
     if ((await d.run(["launchctl", "load", "-w", p])) !== 0) throw new Error("launchctl load failed");
     return "LaunchAgent";
   }
   if (d.os === "linux") {
     const p = unitPath(d.home, d.xdgConfig);
-    await d.writeFile(p, systemdUnit(d.helper));
+    await d.writeFile(p, systemdUnit(d.helper, servicePath(d.home, d.userPath)));
     if ((await d.run(["systemctl", "--user", "daemon-reload"])) !== 0) {
       throw new Error("systemd isn't running for your user (systemctl --user failed)");
     }
@@ -213,6 +226,7 @@ function realDeps(helper: string | null, home: string, os: AutostartOs): Deps {
     home,
     helper,
     xdgConfig: Deno.env.get("XDG_CONFIG_HOME") ?? undefined,
+    userPath: Deno.env.get("PATH") ?? undefined,
     powershell: powershellPath(),
     sys32: (f) => system32(f),
     run: async (argv) => {
@@ -296,4 +310,35 @@ export function realAutostart(): AutostartApi | null {
     status: async () => (await status(realDeps(null, home, os))).state,
     on: async () => await enable(realDeps(await findHelper(undefined), home, os)),
   };
+}
+
+/** `keystand start` / `keystand stop`: the words people use. Start = run now and at every login. */
+export async function cmdStart(c: Ctx, api = realAutostart(), up = () => answers(c, 20)): Promise<number> {
+  try {
+    if (!api) throw new Error("this system has no login service Keystand knows");
+    await api.on();
+    if (!await up()) throw new Error("it didn't answer; see ~/.keystand/helper.log");
+  } catch (e) {
+    c.err(`keystand: couldn't start in the background: ${(e as Error).message}`);
+    c.err("keystand: you can run it in a terminal instead: cd ~ && keystand-helper serve");
+    return 1;
+  }
+  c.out("keystand: running. It also starts when you log in, so you only do this once.");
+  c.out("keystand: to turn it off: keystand stop");
+  return 0;
+}
+
+export async function cmdStop(c: Ctx): Promise<number> {
+  const os = osOf(), home = homeDir();
+  if (!os || !home) {
+    c.err("keystand: there is no login service on this system to stop");
+    return 1;
+  }
+  await disable(realDeps(null, home, os));
+  if (await answers(c)) {
+    c.out("keystand: it no longer starts when you log in. One started by hand is still running: close its terminal.");
+    return 0;
+  }
+  c.out("keystand: stopped, and it no longer starts when you log in. Start again: keystand start");
+  return 0;
 }

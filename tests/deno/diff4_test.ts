@@ -4,8 +4,8 @@
 // ports. Outputs, exit codes and the resulting ledger.json must be equal after the normalisation listed in
 // _diff4kit.ts (NORMALISED); every other difference is an intentional Phase 4 behaviour listed in
 // tests/deno/DIFFERENCES.md and asserted in differences_test.ts.
-import { assert, assertEquals } from "./_assert.ts";
-import { both, compare, ID, type Step, view } from "./_diff4kit.ts";
+import { assert } from "./_assert.ts";
+import { both, compare, ID, type Step } from "./_diff4kit.ts";
 
 // ---------------------------------------------------------------- tests
 Deno.test("diff4: list --json (+filters) on the Phase 4 fixture ledger", async () => {
@@ -23,24 +23,7 @@ Deno.test("diff4: list --json (+filters) on the Phase 4 fixture ledger", async (
 
 Deno.test("diff4: stores --json with the fake CLIs", async () => {
   const steps: Step[] = [{ args: ["stores", "--json"] }];
-  const r = await both(steps);
-  compare(steps, r, { skip: [0] });
-  // D43: the Bitwarden, Infisical and AWS status texts were rewritten (personal vault named; a plain `infisical login`
-  // is not used; the AWS profile and region named). Everything else in the list is still the frozen answer.
-  const reworded = ["bw", "infisical", "aws-sm"];
-  const [ts, py] = [r.ts, r.py].map((x) => view(x.runs[0], "json", r.w, new Map()) as any);
-  const blank = (o: any) => ({
-    ...o,
-    json: {
-      ...o.json,
-      stores: o.json.stores.map((x: any) => reworded.includes(x.store) ? { ...x, detail: "", next: "" } : x),
-    },
-  });
-  assertEquals(blank(ts), blank(py));
-  const by = (o: any, n: string) => o.json.stores.find((x: any) => x.store === n);
-  assert(by(ts, "bw").detail.includes("personal vault"), by(ts, "bw").detail);
-  assert(by(ts, "infisical").next.includes("infisical login"), by(ts, "infisical").next);
-  assert(by(ts, "aws-sm").detail.includes("profile"), by(ts, "aws-sm").detail);
+  compare(steps, await both(steps));
 });
 
 Deno.test("diff4: perms <id|site> --json: show, ambiguous, unknown; edits and the ledger after", async () => {

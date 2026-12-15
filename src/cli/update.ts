@@ -63,7 +63,7 @@ export async function cmdUpdate(c: Ctx, f: Flags): Promise<number> {
   // upgraded but not restarted: the helper still running is another build than this CLI
   const staleHelper = !!hv?.version && hv.version !== VERSION;
   if (staleHelper) notes.push(`the running helper is ${hv!.version} and this CLI is ${VERSION}: restart the helper`);
-  if (!hv) notes.push("the helper isn't running: connected extensions unknown (keystand serve)");
+  if (!hv) notes.push("Keystand isn't running: connected extensions unknown (keystand start)");
   if (rep.cli.latest === null && rep.extension.latest === null) {
     notes.push("latest versions unknown: no verified feed with release information yet (keystand feed pull)");
   }

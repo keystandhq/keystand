@@ -705,7 +705,7 @@ export async function cmdUp(c: Ctx, f: Flags): Promise<number> {
     }
     if (down) {
       const h = human(
-        "Start the keystand helper in a terminal: keystand serve (and keep Chrome open with the extension paired)",
+        "Start Keystand: keystand start (and keep Chrome open with the extension paired)",
         "keystand up",
       );
       for (const [site, v] of rows) results[site] ??= result("needs_human", { site, variable: v, human: h });

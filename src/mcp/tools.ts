@@ -78,8 +78,8 @@ async function helper(c: ToolCtx, method: string, path: string, body?: unknown) 
   if (st === 0) {
     return ok({
       status: "error",
-      error: "the keystand helper isn't running",
-      human: { who: "human", action: "Start it: keystand serve (127.0.0.1:8798)" },
+      error: "Keystand isn't running",
+      human: { who: "human", action: "Start it: keystand start" },
     }, true);
   }
   const d = data && typeof data === "object" && !Array.isArray(data) ? data : { value: data };

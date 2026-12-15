@@ -180,7 +180,7 @@ async function needConsent() {
 // one). Icons: tools/make_icons.mjs.
 const TOOLBAR = {
   consent: { icon: "off", badge: "!", color: "#2f5bea", title: "Keystand: agree to automation to start" },
-  setup: { icon: "off", badge: "SET", color: "#5a6683", title: "Keystand: install or start the keystand helper" },
+  setup: { icon: "off", badge: "SET", color: "#5a6683", title: "Keystand: not running. Install it, or run: keystand start" },
   pair: { icon: "", badge: "PAIR", color: "#2f5bea", title: "Keystand: pair this browser (keystand pair <code>)" },
   ready: { icon: "", badge: "", color: "#2f5bea", title: "Keystand: ready" },
   working: { icon: "", badge: "RUN", color: "#15803d", title: "Keystand: getting a key" },
@@ -515,7 +515,7 @@ async function submitManual(site, key) {
     r = await fetch(`${NEXT}/manual`, { method: "POST", headers: { ...HDR, "X-Keystand-Token": nextTok, "X-Keyrack-Token": nextTok }, body: JSON.stringify({ site, token: item.token, key: v.key }) });
     body = await r.json().catch(() => ({}));
   } catch (_) {
-    return { ok: false, error: "The helper isn't running (keystand serve). Nothing was saved." };
+    return { ok: false, error: "Keystand isn't running (keystand start). Nothing was saved." };
   }
   if (!r.ok) return { ok: false, error: body.error || `helper said ${r.status}` };
   await dropManual(site);

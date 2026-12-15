@@ -57,9 +57,9 @@ export function helpJson(cmd: string, r: Ref): string {
 
 /** Every command word with its one-line summary (for `help --all`). */
 export function index(): string {
-  return table(
-    Object.entries(REF).map(([k, v]) => [k, plain(v.summary).split(/(?<=\.)\s/)[0]] as [string, string]),
-    "  ",
-  )
-    .join("\n");
+  return table(summaries(), "  ").join("\n");
+}
+
+export function summaries(): [string, string][] {
+  return Object.entries(REF).map(([k, v]) => [k, plain(v.summary).split(/(?<=\.)\s/)[0]] as [string, string]);
 }

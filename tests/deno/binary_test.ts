@@ -29,7 +29,7 @@ Deno.test({
   const h = await tempHome();
   const s = await bin(BIN, ["serve"], h);
   assertEquals(s.code, 1);
-  assert(s.stderr.includes("keystand-helper serve"), s.stderr);
+  assert(s.stderr.includes("keystand start"), s.stderr);
   const proj = await Deno.makeTempDir();
   const r = await bin(HELPER, ["serve"], h, proj);
   assertEquals(r.code, 1);
@@ -43,7 +43,7 @@ Deno.test({
   // drive commands with no helper running: a clear message, nothing else
   const d = await bin(BIN, ["snapshot"], h, ROOT, { KEYSTAND_NEXT_PORT: String(deadPort()) }); // never a live helper
   assertEquals(d.code, 1);
-  assert(d.stderr.includes("helper isn't running"), d.stderr);
+  assert(d.stderr.includes("Keystand isn't running"), d.stderr);
   const sc = await bin(BIN, ["screenshot", "x.png"], h);
   assertEquals(sc.code, 2);
   assert(sc.stderr.includes("no screenshot for agents"));

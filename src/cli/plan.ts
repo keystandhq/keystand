@@ -457,7 +457,7 @@ export async function buildPlan(inputs: string[], d: PlanData): Promise<Obj> {
     if (d.helper === null) {
       items.set("serve", {
         id: "serve",
-        text: "Start the helper: keystand serve (leave it running)",
+        text: "Start Keystand: keystand start",
         blocking: false,
         order: 0,
         sites: minting.map((x) => x.site!),

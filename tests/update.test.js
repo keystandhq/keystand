@@ -123,7 +123,7 @@ test("card: extension update from the store: Update now (disabled while a run go
   const [busy] = plain(U.updateCards({ versions: v, current: "1.0.0", packed: true, busy: true }));
   assert.strictEqual(busy.button.disabled, true);
   assert.ok(busy.lines.some((l) => /run is going/.test(l)));
-  // Chrome already downloaded it, the helper isn't running: the card still shows
+  // Chrome already downloaded it, Keystand isn't running: the card still shows
   const [dl] = plain(U.updateCards({ versions: null, storeUpdate: { version: "1.0.2" }, current: "1.0.0", packed: true }));
   assert.strictEqual(dl.title, "Extension update available (1.0.0 → 1.0.2)");
   assert.ok(dl.button);

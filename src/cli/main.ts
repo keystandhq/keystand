@@ -42,12 +42,14 @@ import * as pick from "./pick.ts";
 import { cmdSettings } from "./settings.ts";
 import { cmdPlan } from "./plan.ts";
 import { renderAbout, START_HERE } from "./about.ts";
-import { helpJson, index, lookup, renderHelp } from "./help.ts";
+import { helpJson, index, lookup, renderHelp, summaries } from "./help.ts";
+import * as screens from "./screens.ts";
+import { detect } from "./ui.ts";
 import { cmdAdd } from "./add.ts";
 import { cmdSetup } from "./setup.ts";
 import { cmdTour } from "./tour.ts";
 import * as port from "./port.ts";
-import { cmdAutostart } from "./autostart.ts";
+import { cmdAutostart, cmdStart, cmdStop } from "./autostart.ts";
 import * as T from "../core/telemetry.ts";
 import { cmdTelemetry, projectPolicy } from "./telemetry.ts";
 import { cmdUpdate } from "./update.ts";
@@ -413,7 +415,7 @@ async function cmdList(a: Args, w: World, c: next.Ctx): Promise<number> {
       if (st >= 400) err(`keystand: check: ${d?.error ?? st}`);
     } catch (x) {
       if (!(x instanceof next.HelperDown)) throw x;
-      c.err("keystand: the helper isn't running (keystand serve), so the list shows the last check");
+      c.err("keystand: Keystand isn't running (keystand start), so the list shows the last check");
     }
   }
   const lg = ledgerFor(w.home); // SQLite (keystand.db) + the ledger.json export the Python build reads
@@ -456,15 +458,11 @@ async function cmdList(a: Args, w: World, c: next.Ctx): Promise<number> {
     return 0;
   }
   const titles = Object.fromEntries(Object.entries(STORE_TABLE).map(([n, x]) => [n, x.title]));
-  for (
-    const l of ledger.listText(
-      entries,
-      filtered,
-      undefined,
-      vault ? { ...vault, titles } : { rows: null, errors: [], titles },
-    )
-  ) {
-    out(l);
+  const view = vault ? { ...vault, titles } : { rows: null, errors: [], titles };
+  if (c.ui) {
+    for (const l of screens.list(c.ui, entries, filtered, view)) out(l);
+  } else {
+    for (const l of ledger.listText(entries, filtered, undefined, view)) out(l);
   }
   for (const x of vault?.errors ?? []) err(`keystand: couldn't read ${x.store}: ${x.message}`);
   return 0;
@@ -480,7 +478,8 @@ function cmdPermissions(): number {
 const HELP = `keystand ${VERSION} (engine ${ENGINE})
 ${START_HERE.join("\n")}
 usage:
-  keystand serve                      the helper on 127.0.0.1:8798
+  keystand start | stop               run Keystand in the background, now and at every login
+  keystand serve                      the same, in this terminal (from a checkout)
   keystand pair <code> | pair list | pair revoke <profile|--all>
   keystand session start <site> [--label L] [--domains a.com,b.com] [--profile EMAIL] | session [status] | session end   [--session NAME]
   keystand open <url> | snapshot | look | click <ref> [--mint] | fill <ref> <value> | rows | info   (in a session)
@@ -575,22 +574,29 @@ async function dispatch(argv: string[]): Promise<number> {
       out(`keystand ${VERSION} (deno ${Deno.version.deno}, engine ${ENGINE})`);
       return 0;
     }
+    // how to draw on a terminal; null for pipes, agents and --json, which get the plain text
+    const ui = a.flags["--json"] ? null : detect("stdout");
+    const uiErr = a.flags["--json"] ? null : detect("stderr");
+    const show = (lines: string[]) => lines.forEach((l) => out(l));
     if (!cmd || a.flags["--help"] || cmd === "help") {
       const word = cmd === "help" ? sub : cmd; // `help get`, `get --help`
       if (cmd === "help" && a.flags["--all"]) {
-        out(index());
+        if (ui) show(screens.helpIndex(ui, summaries()));
+        else out(index());
         return 0;
       }
       const r = word ? lookup(word) : null;
       if (r) {
-        out(a.flags["--json"] ? helpJson(word!, r) : renderHelp(word!, r));
+        if (ui) show(screens.commandHelp(ui, word!, r));
+        else out(a.flags["--json"] ? helpJson(word!, r) : renderHelp(word!, r));
         return 0;
       }
       if (cmd === "help" && word) {
         err(`keystand: no help for '${word}'. All commands: keystand help --all`);
         return 1;
       }
-      out(HELP);
+      if (ui) show(screens.home(ui, VERSION));
+      else out(HELP);
       return cmd ? 0 : 2;
     }
     if (cmd === "licenses") {
@@ -610,10 +616,23 @@ async function dispatch(argv: string[]): Promise<number> {
     const w = await world();
     telemetryHome = w.home;
     telemetryPlaces = w.places;
-    const c: next.Ctx = { home: w.home, places: w.places, repo: w.repo, registry: await registry(w), out, err };
+    const c: next.Ctx = {
+      home: w.home,
+      places: w.places,
+      repo: w.repo,
+      registry: await registry(w),
+      out,
+      err,
+      ui,
+      uiErr,
+    };
     const rest1 = a.pos.slice(1);
     if (["get", "info", "heal"].includes(cmd) && rest1[0] && rest1[0] !== "apply") T.note({ site: rest1[0] });
     switch (cmd) {
+      case "start":
+        return await cmdStart(c);
+      case "stop":
+        return await cmdStop(c);
       case "serve":
         return await next.cmdServe(c, a.flags);
       case "pair":
@@ -779,7 +798,8 @@ async function dispatch(argv: string[]): Promise<number> {
           return await port.cmdRecipeBundle(c, a.flags);
       }
     }
-    err(`keystand: unknown command: ${a.pos.join(" ")}\n${HELP}`);
+    if (uiErr) screens.unknownCommand(uiErr, a.pos.join(" ")).forEach((l) => err(l));
+    else err(`keystand: unknown command: ${a.pos.join(" ")}\n${HELP}`);
     return 2;
   } catch (e) {
     if (e instanceof UsageError) {

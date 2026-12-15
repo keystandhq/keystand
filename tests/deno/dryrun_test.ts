@@ -109,7 +109,7 @@ const undated = (x: any) => JSON.parse(JSON.stringify(x).replace(DATE_FIELD, '"v
 const normalise = (x: any) =>
   undated(JSON.parse(
     JSON.stringify(x).replaceAll(
-      "Start the keystand helper: keystand serve",
+      "Start Keystand: keystand start",
       "Start the Keyrack helper: keyrack serve",
     ),
   ));

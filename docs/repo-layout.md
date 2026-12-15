@@ -9,7 +9,7 @@ What each file and folder holds. CLAUDE.md has the short map.
   - `helper/`: the 127.0.0.1:8798 helper (`server.ts`: JobBox, pairing, `/next /ack /result /health /recipes
     /profiles`, feed pull, routing), stores (`stores/`, one adapter each; `runner.ts` is the only subprocess path),
     flow, rotate, where, scan, fingerprint, multi-machine facts, onboarding, Cloudflare API mints (`apimint/`).
-  - `cli/`: `main.ts` (dispatch and usage), one file per command family. `mcp/`: the stdio MCP server. `learn/`:
+  - `cli/`: `main.ts` (dispatch and usage), one file per command family; `ui.ts` (width, wrapping, colors) and `screens.ts` (what a person sees at a terminal; pipes, `--json` and agents get the plain text). `mcp/`: the stdio MCP server. `learn/`:
     learning by recording. `extension/`: TS built into `extension/snapshot.js` and `extension/replay.js`.
   - The helper owns the ledger and runs the stores at mint time, resolves recipes, and pulls the signed feed; local
     commands (`list`, `where`, `perms`, `recipe lint|list|show|rm|submit|bundle|pull`, …) run in the CLI process.

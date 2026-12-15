@@ -1129,7 +1129,7 @@ export const SETUP_GROUPS: { title: string; note: string; steps: Step[] }[] = [
     steps: [
       {
         h: "Install Keystand",
-        p: "This installs the command and starts its small helper, which runs on your computer only.",
+        p: "This installs the command and starts it. It runs on your computer only, and starts again when you log in.",
         cmd: `curl -fsSL ${SITE_URL}/install.sh | sh`,
       },
     ],
@@ -1171,8 +1171,8 @@ export const SETUP_GROUPS: { title: string; note: string; steps: Step[] }[] = [
 ];
 /** What has to be true when an agent asks for a key, weeks later. */
 const ANYTIME = "To let agents fetch at any time, keep Chrome open on the paired profile. " +
-  "After a restart or log out, start the helper again:";
-const ANYTIME_CMD = "cd ~ && keystand-helper serve";
+  "Keystand starts by itself when you log in. If you ever stopped it:";
+const ANYTIME_CMD = `${CLI} start`;
 const NOT_SUPPORTED: [string, string][] = [
   ["Windows", "The code is there but has not been tested on a real machine, so there is no download yet."],
   ["Other browsers", "Edge, Brave and Arc are untested. Firefox and Safari are not supported."],

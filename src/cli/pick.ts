@@ -266,7 +266,7 @@ async function fetchRows(c: Ctx, e: Obj, f: Flags): Promise<Obj> {
     );
   } catch (x) {
     if (!(x instanceof HelperDown)) throw x;
-    return { error: "the helper isn't running (keystand serve)", reason: "helper_down" };
+    return { error: "Keystand isn't running (keystand start)", reason: "helper_down" };
   }
   if (st !== 200) return { error: String(r?.error ?? st), reason: st === 409 ? "no_profile" : "site_failed" };
   const d = r.data ?? {};

@@ -29,6 +29,8 @@ import * as multi from "../helper/multi.ts";
 import { keyFlags, recipePrefix, rotateGate } from "../helper/sitekeys.ts";
 import * as where from "../helper/where.ts";
 import { call, type Ctx, HelperDown, UsageError } from "./next.ts";
+import * as screens from "./screens.ts";
+import { wrap } from "./ui.ts";
 import * as T from "../core/telemetry.ts";
 
 type Obj = Record<string, any>;
@@ -69,6 +71,30 @@ export function emit(c: Ctx, res: Obj, asJson: boolean): number {
     c.out(dumps(res, { indent: 2 }));
     return res.exit;
   }
+  plainOut(c, res);
+  plainErr(c, res);
+  return res.exit;
+}
+
+/** `get`'s result: `emit`, but a stream that is a terminal gets the screen a person reads. */
+export function emitGet(c: Ctx, res: Obj, asJson: boolean): number {
+  if (asJson || (!c.ui && !c.uiErr)) return emit(c, res, asJson);
+  T.noteResult(res);
+  const out = () => c.ui ? screens.getOut(c.ui, res, !!c.uiErr).forEach((l) => c.out(l)) : plainOut(c, res);
+  const err = () =>
+    c.uiErr ? screens.getErr(c.uiErr, res, describeCandidate).forEach((l) => c.err(l)) : plainErr(c, res);
+  // when nothing went through, say what to do first and the extra notes after
+  if (res.status === "needs_human" || res.status === "error") {
+    err();
+    out();
+  } else {
+    out();
+    err();
+  }
+  return res.exit;
+}
+
+function plainOut(c: Ctx, res: Obj) {
   const acts: Obj = {
     minted: "created new key",
     reused: "reused existing key",
@@ -96,6 +122,9 @@ export function emit(c: Ctx, res: Obj, asJson: boolean): number {
     for (const r of rw) c.err(`keystand:   ! ${r.store}: ${r.note}`);
   }
   for (const n of res.notes ?? []) c.out(`keystand: ${n}`);
+}
+
+function plainErr(c: Ctx, res: Obj) {
   for (const x of res.pending ?? []) {
     c.err(`keystand:   ✗ ${x.store}: ${x.message || x.error}` + (x.fix ? `  -> ${x.fix}` : ""));
   }
@@ -110,7 +139,6 @@ export function emit(c: Ctx, res: Obj, asJson: boolean): number {
     c.err("keystand: (agents: don't ask the user to paste a key; tell them the step above)");
   }
   if (res.status === "partial") c.err("keystand: some destinations are pending; `keystand sync` retries them");
-  return res.exit;
 }
 
 async function withFlow<T>(c: Ctx, fn: (fl: Flow) => Promise<T>): Promise<T> {
@@ -163,7 +191,7 @@ export async function requestGet(c: Ctx, fl: Flow, site: string, o: Obj, quiet: 
     return result("needs_human", {
       site,
       human: human(
-        "Start the keystand helper in a terminal: keystand serve (and keep Chrome open with the extension paired)",
+        "Start Keystand: keystand start (and keep Chrome open with the extension paired)",
         `keystand get ${site}`,
       ),
     });
@@ -208,7 +236,12 @@ export async function requestGet(c: Ctx, fl: Flow, site: string, o: Obj, quiet: 
   if (st === 409 && r.profiles) res.profiles = r.profiles;
   if (r.kind === "blocked") Object.assign(res, { reason: "blocked", blocked: r.blocked ?? null }); // signed block list
   res.hints = r.hints ?? [];
-  if (!quiet) { for (const h of res.hints) c.err(`keystand: ${h}`); }
+  if (!quiet) {
+    for (const h of res.hints) {
+      if (c.uiErr) wrap(c.uiErr, String(h), { first: "  " }).forEach((l) => c.err(l));
+      else c.err(`keystand: ${h}`);
+    }
+  }
   return res;
 }
 
@@ -236,14 +269,14 @@ export async function cmdGet(c: Ctx, pos: string[], f: Flags, m: Multi): Promise
       throw new Error(`invalid key id ${pyRepr(kid)}: 4-12 hex characters (keystand list)`);
     }
   } catch (x) {
-    return emit(c, result("error", { site, error: (x as Error).message }), asJson);
+    return emitGet(c, result("error", { site, error: (x as Error).message }), asJson);
   }
   let fl: Flow;
   try {
     fl = await flowFor(c.home, { cwd: Deno.cwd() });
   } catch (x) {
     if (x instanceof ConfigError) {
-      return emit(c, result("error", { site, error: `~/.keystand/config.json: ${x.message}` }), asJson);
+      return emitGet(c, result("error", { site, error: `~/.keystand/config.json: ${x.message}` }), asJson);
     }
     throw x;
   }
@@ -254,7 +287,7 @@ export async function cmdGet(c: Ctx, pos: string[], f: Flags, m: Multi): Promise
     ) {
       const cf = await loadCloudflare();
       if (cf) {
-        return emit(
+        return emitGet(
           c,
           await cf.runGet(fl, {
             perms: m["--perm"] ?? [],
@@ -277,7 +310,9 @@ export async function cmdGet(c: Ctx, pos: string[], f: Flags, m: Multi): Promise
       }
     }
     if (!asJson) {
-      c.err(`keystand: getting a ${site} key (checks the ledger first, then the browser; log in if Chrome asks)…`);
+      const doing = `getting a ${site} key (checks the ledger first, then the browser; log in if Chrome asks)…`;
+      if (c.uiErr) wrap(c.uiErr, `Getting a ${doing.slice("getting a ".length)}`).forEach((l) => c.err(l));
+      else c.err(`keystand: ${doing}`);
     }
     const res = await requestGet(c, fl, site, {
       env: str(f, "--env") ?? ".env",
@@ -291,7 +326,7 @@ export async function cmdGet(c: Ctx, pos: string[], f: Flags, m: Multi): Promise
       profile: profile(f),
       account: str(f, "--account"),
     }, asJson);
-    return emit(c, withByHand(res, site), asJson);
+    return emitGet(c, withByHand(res, site), asJson);
   } finally {
     closeFlow(fl);
   }
@@ -446,8 +481,8 @@ export async function cmdRevoke(c: Ctx, pos: string[], f: Flags): Promise<number
     return out("error", {
       entry: e,
       reason: "helper_down",
-      error: "the helper isn't running",
-      human: human("Start the helper: keystand serve", `keystand revoke ${e.id} --yes`),
+      error: "Keystand isn't running",
+      human: human("Start Keystand: keystand start", `keystand revoke ${e.id} --yes`),
     });
   }
   r = r && typeof r === "object" ? r : {};
@@ -472,7 +507,7 @@ export async function cmdMatch(c: Ctx, pos: string[], f: Flags): Promise<number>
     [st, r] = await call(c.home, "POST", "/p4/match", { id: pos[0], cwd: Deno.cwd() }, 200_000);
   } catch (x) {
     if (!(x instanceof HelperDown)) throw x;
-    c.err("keystand: the helper isn't running (keystand serve)");
+    c.err("keystand: Keystand isn't running (keystand start)");
     return 1;
   }
   if (f["--json"]) {
@@ -841,6 +876,10 @@ export async function cmdStores(c: Ctx, f: Flags): Promise<number> {
       );
       return 0;
     }
+    if (c.ui) {
+      for (const l of screens.stores(c.ui, rows, !!f["--all"])) c.out(l);
+      return 0;
+    }
     c.out(`${"STORE".padEnd(12)} ${"INSTALLED".padEnd(9)} ${"READY".padEnd(5)} ${"MODE".padEnd(11)} NEXT`);
     for (const r of rows) {
       const tags = (r.default ? " [default]" : "") + (r.recovery ? " [recovery]" : "") +
@@ -1031,7 +1070,7 @@ function rotator(c: Ctx, fl: Flow, f: Flags, recipes: Obj): Rotator {
         });
       } catch (x) {
         if (!(x instanceof HelperDown)) throw x;
-        return result("error", { site: e.site, entry: e, error: "the helper isn't running (keystand serve)" });
+        return result("error", { site: e.site, entry: e, error: "Keystand isn't running (keystand start)" });
       }
     },
     check: async (e) => {
@@ -1068,7 +1107,7 @@ function rotator(c: Ctx, fl: Flow, f: Flags, recipes: Obj): Rotator {
         });
       } catch (x) {
         if (!(x instanceof HelperDown)) throw x;
-        return result("error", { site: e.site, entry: e, error: "the helper isn't running (keystand serve)" });
+        return result("error", { site: e.site, entry: e, error: "Keystand isn't running (keystand start)" });
       }
     },
     lastUsed: async (e) => {

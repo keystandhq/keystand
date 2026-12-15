@@ -118,24 +118,25 @@ main() {
       say "  export PATH=\"$dir:\$PATH\""
       ;;
   esac
-  # Start it now, in the background, from the home folder (it refuses to start anywhere else), so nobody has to.
-  # KEYSTAND_NO_START=1 skips this. It stops when you log out or restart; the line printed below starts it again.
+  # Start it now and at every login, so nobody has to. KEYSTAND_NO_START=1 skips this. Without a login service
+  # (some Linux systems) it is started in the background for this session.
   running=
   if [ -z "${KEYSTAND_INSTALL_TEST:-}" ] && [ -z "${KEYSTAND_NO_START:-}" ] && [ -n "${HOME:-}" ]; then
-    if pgrep -f "keystand-helper serve" > /dev/null 2>&1; then
+    mkdir -p "$HOME/.keystand" 2> /dev/null
+    if (cd "$HOME" && "$dir/keystand" start > /dev/null 2>&1); then
       running=1
     else
-      mkdir -p "$HOME/.keystand" 2> /dev/null
-      (cd "$HOME" && nohup "$dir/keystand-helper" serve < /dev/null > "$HOME/.keystand/helper.log" 2>&1 &)
+      pgrep -f "keystand-helper serve" > /dev/null 2>&1 ||
+        (cd "$HOME" && nohup "$dir/keystand-helper" serve < /dev/null > "$HOME/.keystand/helper.log" 2>&1 &)
       sleep 2
       pgrep -f "keystand-helper serve" > /dev/null 2>&1 && running=1
     fi
   fi
   say ""
   if [ -n "$running" ]; then
-    say "Keystand is running on this computer."
+    say "Keystand is running, and starts again when you log in. Turn that off: $cmd stop"
   else
-    say "Start it from your home folder: cd ~ && $helper serve"
+    say "Start it: $cmd start"
   fi
   say ""
   say "Next:"

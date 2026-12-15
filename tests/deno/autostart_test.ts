@@ -2,6 +2,7 @@
 // loads a LaunchAgent, enables a unit or creates a Scheduled Task (docs/windows.md "Unverified").
 import { assert, assertEquals, assertRejects } from "./_assert.ts";
 import {
+  cmdStart,
   type Deps,
   disable,
   enable,
@@ -10,6 +11,7 @@ import {
   regAdd,
   safeHelperPath,
   schtasksCreate,
+  servicePath,
   status,
   systemdUnit,
   TASK,
@@ -186,4 +188,19 @@ Deno.test("autostart: a Scheduled Task command that is too long is refused, neve
   }
   assert(threw);
   assertEquals(regAdd("x")[0], "add");
+});
+
+Deno.test("autostart: keystand start succeeds only when it answers, and the login item can find the store CLIs", async () => {
+  const said: string[] = [];
+  const c = { out: (t: string) => said.push(t), err: (t: string) => said.push(t) } as unknown as Parameters<
+    typeof cmdStart
+  >[0];
+  const api = { status: () => Promise.resolve("off" as const), on: () => Promise.resolve("LaunchAgent") };
+  assertEquals(await cmdStart(c, api, () => Promise.resolve(true)), 0);
+  assertEquals(await cmdStart(c, api, () => Promise.resolve(false)), 1);
+  assert(said.join("\n").includes("didn't answer"));
+  const p = servicePath("/Users/x", "/opt/tools/bin:relative:/tmp/x:/a/../b:/a/$HOME");
+  assert(p.split(":").includes("/opt/homebrew/bin") && p.split(":").includes("/opt/tools/bin"), p);
+  assert(!/relative|tmp|\.\.|\$/.test(p), p);
+  assert(launchAgentPlist("/Users/x/.local/bin/keystand-helper", "/Users/x").includes("<key>PATH</key>"));
 });

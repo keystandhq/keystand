@@ -506,7 +506,7 @@ async function addBrowser(
       c,
       site,
       asJson,
-      "Start the keystand helper (keystand serve) with Chrome open and the extension paired, or run " +
+      "Run keystand start, with Chrome open and the extension paired, or run " +
         `\`keystand add ${site}\` yourself in a separate terminal`,
       `keystand add ${site} --browser`,
     );

@@ -119,7 +119,7 @@ export async function cmdRecipePull(c: Ctx, f: Flags): Promise<number> {
     [st, d] = await call(c.home, "POST", "/feed/pull", {});
   } catch (x) {
     if (!(x instanceof HelperDown)) throw x;
-    c.err("keystand: the helper isn't running. Start it: keystand serve");
+    c.err("keystand: Keystand isn't running. Start it: keystand start");
     return 1;
   }
   if (st >= 400) {
@@ -239,7 +239,7 @@ export async function cmdDriveExtra(c: Ctx, cmd: string, pos: string[], f: Flags
     [st, d] = await call(c.home, "POST", `/drive/${cmd}`, b, 200_000);
   } catch (x) {
     if (!(x instanceof HelperDown)) throw x;
-    c.err("keystand: the helper isn't running. Start it: keystand serve");
+    c.err("keystand: Keystand isn't running. Start it: keystand start");
     return 1;
   }
   if (cmd === "readkey" && st === 200 && d?.result) return emit(c, d.result, asJson); // never the key
@@ -270,7 +270,7 @@ export async function cmdSave(c: Ctx, pos: string[], f: Flags): Promise<number> 
     [st, d] = await call(c.home, "GET", "/learn");
   } catch (x) {
     if (!(x instanceof HelperDown)) throw x;
-    c.err("keystand: the helper isn't running. Start it: keystand serve");
+    c.err("keystand: Keystand isn't running. Start it: keystand start");
     return 1;
   }
   if (st !== 200) {
@@ -297,7 +297,7 @@ export async function cmdReload(c: Ctx, f: Flags): Promise<number> {
     [st, d] = await call(c.home, "POST", "/reload", prof ? { profile: prof } : {}, 30_000);
   } catch (x) {
     if (!(x instanceof HelperDown)) throw x;
-    c.err("keystand: the helper isn't running. Start it: keystand serve");
+    c.err("keystand: Keystand isn't running. Start it: keystand start");
     return 1;
   }
   if (st >= 400) {
@@ -319,7 +319,7 @@ export async function cmdUnstick(c: Ctx, f: Flags): Promise<number> {
     }, 60_000);
   } catch (x) {
     if (!(x instanceof HelperDown)) throw x;
-    c.err("keystand: the helper isn't running. Start it: keystand serve");
+    c.err("keystand: Keystand isn't running. Start it: keystand start");
     return 1;
   }
   if (f["--json"]) {
