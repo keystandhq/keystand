@@ -426,7 +426,10 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }): Promise<Res> {
       }
       tr.v = r.trace ?? tr.v;
       if (r.timeout) {
-        throw new MintFailed(504, { error: "The extension didn't answer. Is Chrome open with Keystand paired?" }, true);
+        throw new MintFailed(504, {
+          error:
+            "Keystand was still waiting in Chrome after 6 minutes (most often for a sign-in or a site's sign-up questions in the open tab): finish it there, then run the same command again",
+        }, true);
       }
       if (r.error) {
         if (r.errorInfo?.kind === "needs-login") { // remember it: the next routing sees it

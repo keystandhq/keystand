@@ -32,3 +32,15 @@ test("the sign-in routine takes the provider button there when sign_up is on", (
     policy: { sign_in: true, sign_up: true, accept_terms: true, sso_providers: ["google"] }, tried: {} });
   assert.deepStrictEqual(clicks, ["Google"], JSON.stringify(res));
 });
+
+// Groq's /keys when signed out (Windows run, 2026-12-15): the app's own nav links, a "Log In" link, four
+// "Continue with ..." buttons, no dialog, no password field, an app URL.
+test("a sign-in screen drawn in an app page (several provider buttons and Log In) is a sign-in wall", () => {
+  const nav = ["nav", ...["Playground", "API Keys", "Dashboard", "Docs"].map((t) => ["a", { href: "/" + t }, t])];
+  const screen = (...extra) => ["body", nav, ["a", { href: "/login" }, "Log In"],
+    ["main", ["button", "Continue with Google"], ["button", "Continue with GitHub"], ["button", "Continue with SSO"],
+      ["button", "Continue with email"], ...extra]];
+  assert.strictEqual(looks(screen()), true);
+  assert.strictEqual(looks(["body", nav, ["main", ["h1", "Integrations"], ["button", "Continue with GitHub"]]]), false, "one provider button on an app page");
+  assert.strictEqual(looks(screen(["button", "Sign out"])), false, "signed in");
+});

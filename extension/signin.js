@@ -28,6 +28,8 @@ const SIGNIN_REASONS = [
   "link-not-https", "link-rejected",
   // emailed-code sender discovery (no sender named): two candidate messages or two codes in one
   "code-sender-ambiguous",
+  // the site refused to make the account (a network/region block)
+  "signup-refused",
 ];
 
 // The policy a job carries (`keystand settings`; docs/agent-sign-in.md#settings). No policy (an older helper) is
@@ -83,7 +85,7 @@ function signInPasskeyPage(url) {
   return typeof url === "string" && SIGNIN_PASSKEY_URL.test(url);
 }
 // Plain words for a stop reason, appended to its event line (fixed text, never page text).
-const SIGNIN_HINTS = { passkey: "the human finishes with Touch ID / a passkey" };
+const SIGNIN_HINTS = { passkey: "the human finishes with Touch ID / a passkey", "signup-refused": "the site refused the sign-up, often a VPN, proxy or cloud network" };
 
 // One run event, fixed kinds only. kind "signin": {route, outcome: ok|stopped, reason}; "terms": {site, url};
 // "consent": {site, provider}. Anything not in the lists is dropped (never page text).
@@ -984,6 +986,28 @@ function signInPage(arg) {
   }
 
   // ---- the site's own pages ----
+  // The site refuses to make the account at all ("We couldn't complete your sign-up. Sign-ups from this network aren't
+  // allowed": OpenRouter from a cloud VM, 2026-12-15): nothing Keystand can do; stop at once with that reason.
+  const REFUSED = /\b((couldn't|could not|unable to|can't|cannot) (complete|finish) (your |the )?(sign-?up|registration)|sign-?ups? (from this (network|location|region|country) )?(are|is) (not allowed|not available|blocked|disabled))\b/;
+  if (a.where === "site" && REFUSED.test(bodyText)) return stop("sso", "signup-refused");
+  // The site's sign-in page says the provider's account has no account here yet (Clerk: "The External Account was not
+  // found."; others: "No account found", "Account does not exist"): with sign_up, follow the page's own sign-up link,
+  // once (an <a> outside the page chrome, on the recipe's domains, whose words are only "Sign up"/"Create an
+  // account"/"Register"). The sign-up page's own SSO button is then pressed like any sign-up's (recorded as a sign-up).
+  const NO_ACCOUNT = /\b(external account was not found|no account (was )?found|(this |that |your )?account (does not|doesn't) exist|(couldn't|could not|can't|cannot) find (an |your |that )?account|no (user|account) (exists )?with th(is|at) email|(is )?not (yet )?registered)\b/;
+  if (a.where === "site" && !signupPage && NO_ACCOUNT.test(bodyText)) {
+    if (tried.signupLink) return stop("sso", "sso-no-effect");
+    if (!pol.sign_up) return stop("sso", "policy");
+    const ups = vis("a[href]").filter((x) => !chrome_(x) && /^(sign ?up|create (an |your )?account|register|get started)$/i.test(label(x)) && (() => {
+      try {
+        const u = new URL(x.getAttribute("href"), url);
+        return u.protocol === "https:" && (a.domains || []).some((d) => u.hostname === d || u.hostname.endsWith("." + d));
+      } catch (_) { return false; }
+    })());
+    if (ups.length !== 1) return stop("sso", ups.length ? "links-several" : "no-link");
+    click(ups[0]);
+    return { route: "signup-link", outcome: "clicked" };
+  }
   const pwAttrs = (el) => [el.name, el.id, el.getAttribute("autocomplete"), el.placeholder, el.getAttribute("aria-label")].join(" ").toLowerCase();
   const pwSignup = pw.length > 1 || pw.some((el) => /new-password|confirm|repeat/.test(pwAttrs(el))) || signupPage;
   // (d, tried first) a password Chrome already filled: the account uses a password, so this beats SSO. Click its

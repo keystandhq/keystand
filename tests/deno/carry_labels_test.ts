@@ -340,3 +340,18 @@ Deno.test("resolve: an exact pending id names a pending row, even when two rows 
   assertEquals(L.resolve(rows, "pending-1a2b")[0], null); // only the whole id
   assertEquals(L.resolve(rows, "creator")[0]?.id, "cba10c09061f"); // a label still prefers the live key
 });
+
+Deno.test("labels: a site name resolves to its one live key, several give candidates, never a pick", () => {
+  const es = [
+    { id: "aaa111111111", label: "x", site: "deepgram", status: "active" },
+    { id: "bbb222222222", label: "y", site: "groq", status: "active" },
+    { id: "ccc333333333", label: "z", site: "groq", status: "active" },
+    { id: "ddd444444444", label: "w", site: "deepgram", status: "revoked" },
+  ];
+  assertEquals(L.resolve(es, "deepgram")[0]!.id, "aaa111111111");
+  const [hit, why, cands] = L.resolve(es, "groq");
+  assertEquals(hit, null);
+  assert(String(why).includes("2 live groq keys"), String(why));
+  assertEquals(cands.length, 2);
+  assertEquals(L.resolve(es, "nosuch")[0], null);
+});

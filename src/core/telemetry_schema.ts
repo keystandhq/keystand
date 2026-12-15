@@ -274,6 +274,7 @@ export const STOPS = [
   "link-not-https",
   "link-rejected",
   "code-sender-ambiguous",
+  "signup-refused",
 ] as const;
 /** Finer time buckets: the whole command, time to signed in, waiting for mail, waiting for the human. */
 export const TIMES = ["<1s", "1-3s", "3-10s", "10-30s", "30-120s", ">120s"] as const;

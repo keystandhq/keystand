@@ -616,13 +616,16 @@ async function waitForHuman(tabId, badge, done, kind, message) {
     if (tab && tab.windowId != null) await chrome.windows.update(tab.windowId, { focused: true }).catch(() => {});
     const t0 = Date.now();
     try {
-      while (Date.now() - t0 < 5 * 60 * 1000) {
+      // 4 minutes: the helper gives a run 6 (seconds: 360), so the human-facing reason arrives before its own timeout
+      let last = null;
+      while (Date.now() - t0 < 4 * 60 * 1000) {
         await sleep(1500);
         checkStop();
         const t = await chrome.tabs.get(tabId);
+        last = t.url;
         if (t.status === "complete" && await done()) return;
       }
-      throw new RunError(kind, message);
+      throw new RunError(kind, typeof message === "function" ? message(last) : message);
     } finally {
       traceAdd(traceAt(tabId), "humanMs", Date.now() - t0);
     }
@@ -645,7 +648,13 @@ const waitForHumanLogin = (tabId, recipe, policy = null, log = null) => {
     tried.add(open.id);
     if (await trySignIn(tabId, recipe, policy, log, "popup")) return true;
     return !(await isLoginPage(tabId, recipe).catch(() => true));
-  }, "needs-login", "Timed out waiting for you to log in");
+  }, "needs-login", (url) => {
+    // A site's own welcome / onboarding questions after a sign-up (Cohere's /welcome/about-you) are the human's to answer.
+    let path = "";
+    try { path = new URL(url).pathname; } catch (_) { /* no URL */ }
+    if (ONBOARDING.some((p) => path.startsWith(p))) return `${recipe.site} is asking sign-up questions in the open Chrome tab: answer them, then run the same command again`;
+    return `waited 4 minutes for a sign-in to ${recipe.site} in the open Chrome tab: sign in there, then run the same command again`;
+  });
 };
 
 // ---------- agent sign-in (docs/agent-sign-in.md; extension/signin.js) ----------
@@ -914,7 +923,7 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
   const cfg = (recipe && recipe.signIn) || {};
   const providers = signInProviders(recipe, pol);
   const profile = await profileEmail();
-  const tried = { sso: false, autofill: false, email: false, code: false, link: false, terms: 0, provUrl: null, provSame: 0 };
+  const tried = { sso: false, signupLink: false, settle: 0, autofill: false, email: false, code: false, link: false, terms: 0, provUrl: null, provSame: 0 };
   let code = null, signup = false, route = null, sentAt = 0; // sentAt: when this run pressed the site's send-code button
   // the run's trace (traced jobs only: extension/trace.js): route, stop reason, page kinds, mail time
   const tr = traceAt(tabId);
@@ -1065,6 +1074,13 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
       popupWatch.delete(tabId);
       await inPage(tabId, signInPopupWatch, "off").catch(() => null);
     }
+    // Back from the provider, the site may still be on its callback page and move on by itself (OpenRouter / Clerk's
+    // /sso-callback goes to the sign-in page with "The External Account was not found." a moment later): if the page
+    // moves within a few seconds, look again (at most twice) instead of stopping.
+    if (r.outcome === "stopped" && r.reason === "sso-no-effect" && (tried.settle || 0) < 2 && await waitUrlChange(cur, t.url, 8000)) {
+      tried.settle = (tried.settle || 0) + 1;
+      continue;
+    }
     if (r.outcome === "stopped") { say(r.route, "stopped", r.reason, r.signal); return false; }
     // One trace line per step (fixed codes only), so a run that loops shows what it did on each page.
     { const rt = SIGNIN_ROUTES.includes(r.route) ? r.route : "none", oc = /^(clicked|filled|need-code|need-link|trusted)$/.test(r.outcome) ? r.outcome : "other";
@@ -1138,6 +1154,9 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
       continue;
     }
     if (r.route === "sso") { tried.sso = true; signup = true; }
+    // The site said this provider account has no account yet and we followed its sign-up link: the sign-up page's own
+    // provider button may be pressed once more (a sign-up, policy sign_up checked in signInPage).
+    if (r.route === "signup-link" && r.outcome === "clicked") { tried.signupLink = true; tried.sso = false; signup = true; }
     if (r.route === "terms" && r.combined) tried.terms++;
     if (r.route === "autofill") tried.autofill = true;
     if (r.route === "email-code" && r.outcome === "clicked") {
@@ -1182,6 +1201,11 @@ async function signInBeforeSteps(tabId, recipe, opts, tr) {
 async function signInOrWait(tabId, recipe, opts) {
   const log = opts.signinLog || (opts.signinLog = []);
   if (!(await trySignIn(tabId, recipe, opts.policy, log))) {
+    // A site that refused to make the account (a network block) won't change while we wait: stop now, and say so.
+    const last = [...log].reverse().find((e) => e && e.event === "signin" && e.outcome === "stopped");
+    if (last && last.reason === "signup-refused") {
+      throw new RunError("needs-login", `${recipe.site} refused to make an account from this network (a VPN, proxy or cloud network is often blocked): make the account yourself from another network, then run the same command again`);
+    }
     await waitForHumanLogin(tabId, recipe, opts.policy, log);
     traceSignedIn(traceAt(tabId)); // the person (or the adopted popup) finished it
   }

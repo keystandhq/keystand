@@ -44,6 +44,10 @@ import { STORES } from "./stores/registry.ts";
 import { tryFingerprint } from "./fingerprint.ts";
 import { readWith } from "./readwith.ts";
 
+/** The recovery store in the user's words: macOS Keychain, the Windows Credential Manager, the Linux Secret Service. */
+const recoveryWord = (name?: string | null) =>
+  name === "wincred" ? "Windows Credential Manager" : name === "secret-tool" ? "Secret Service" : "Keychain";
+
 export type Entry = Record<string, any>;
 export { human, result };
 
@@ -974,7 +978,7 @@ export class Flow {
     let bad = await this.notReady(pl.targets);
     if (bad.length) {
       const rec = bad.filter((b) => b[0] === pl.recovery);
-      const lead = rec.length ? "Keychain unavailable, so Keystand won't mint. " : "";
+      const lead = rec.length ? `${recoveryWord(pl.recovery)} unavailable, so Keystand won't mint. ` : "";
       const first = rec[0] ?? bad[0];
       return block(first[0], first[3], lead + bad.map(([n, d, f]) => `${n}: ${f || d}`).join("; "));
     }
@@ -995,7 +999,9 @@ export class Flow {
         return block(
           bad[0][0],
           bad[0][3],
-          "Keychain unavailable (none of the chosen stores can read a key back, so it is the safety " +
+          `${
+            recoveryWord(pl.recovery)
+          } unavailable (none of the chosen stores can read a key back, so it is the safety ` +
             "net), so Keystand won't mint. " + bad.map(([n, d, f]) => `${n}: ${f || d}`).join("; "),
         );
       }

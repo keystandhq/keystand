@@ -170,6 +170,17 @@ function looksLikeLogin() {
     const em = deep('input[type=email], input[autocomplete~=email], input[autocomplete~=username], input[name=email]', d).filter(visible);
     if (dc.some((b) => SSO_D.test(name(b))) || (em.length === 1 && dc.some((b) => NEXT_D.test(name(b))))) return true;
   }
+  // A sign-in screen drawn in the page itself at an app URL (Groq's /keys when signed out, 2026-12-15: "Continue with
+  // Google / GitHub / SSO / email" and a "Log In" link, no dialog, no password field, the app's nav links still shown):
+  // two or more different provider buttons outside any dialog, nothing signed in, and a Log in / Sign in control or a
+  // heading that asks to. One "Connect GitHub" button on a settings page is none of this.
+  if (!signedIn) {
+    const own = ctls().filter((b) => visible(b) && !(b.closest && b.closest(DIALOG_SEL)));
+    const sso = new Set(own.map(name).filter((t) => SSO_D.test(t)).map((t) => t.toLowerCase()));
+    const heads = deep("h1, h2, h3, [role=heading]").filter(visible).map((h) => norm(h.innerText));
+    const asks = own.some((b) => /^(sign ?in|log ?in|login)$/i.test(name(b))) || heads.some((t) => ASK_D.test(t));
+    if (sso.size >= 2 && asks) return true;
+  }
   const pw = [...document.querySelectorAll('input[type="password"]')].filter(visible);
   if (pw.length) {
     if (loginUrl) return true;
