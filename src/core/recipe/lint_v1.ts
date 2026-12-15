@@ -94,7 +94,18 @@ export const SIGNIN_KEYS = new Set(["sso", "emailCode", "note"]);
 export const SIGNIN_SSO = ["github", "google", "microsoft"];
 export const SIGNIN_EMAIL_KEYS = new Set(["from", "since"]);
 export const STEP_KEYS: Record<string, Set<string>> = {
-  click: new Set(["action", "text", "textRe", "selector", "pick", "expect", "mints", "capturePrompt", "optional", "note"]),
+  click: new Set([
+    "action",
+    "text",
+    "textRe",
+    "selector",
+    "pick",
+    "expect",
+    "mints",
+    "capturePrompt",
+    "optional",
+    "note",
+  ]),
   fill: new Set(["action", "selector", "value", "optional", "note"]),
   select: new Set(["action", "selector", "option", "pick", "note"]),
   goto: new Set(["action", "url", "note"]),
@@ -193,8 +204,10 @@ export function labelProblem(v: unknown): string | null {
 // Escapes Python's re accepts; anything else after a backslash (\p, \e, \c...) fails there.
 const PY_ESCAPES = new Set("abBdDfnrsStvwWZAxuUN0123456789".split(""));
 
-export function regexProblem(src: unknown): string | null {
-  if (!isStr(src) || !(plen(src) > 0 && plen(src) <= 100)) return "must be a regex of 1-100 characters";
+export function regexProblem(input: unknown): string | null {
+  if (!isStr(input) || !(plen(input) > 0 && plen(input) <= 100)) return "must be a regex of 1-100 characters";
+  // a {scope:NAME} / {scope:NAME|Default} placeholder is filled by the helper with a plain escaped word pattern
+  const src: string = input.replace(/\{scope:[a-z][a-z0-9_]{0,31}(?:\|[^{}|]{1,40})?\}/g, "x");
   if (/\(\?(?!:)/.test(src)) return "only (?:...) groups are allowed";
   if (/\\[1-9]|\\k</.test(src)) return "no backreferences";
   if (/(?<!\\)[{}]/.test(src)) return "no {} quantifiers";
@@ -616,7 +629,9 @@ export function mintOrderRules(
 // runs when its control is on the page and is skipped when it isn't. Only before the mint, never the mint itself.
 export function optionalRule(c: Ctx, optionals: number[], mints: number[]): void {
   for (const i of optionals) {
-    if (!mints.length || i > mints[0]) c.E.push(`steps[${i}].optional: only steps before the mints click may be optional`);
+    if (!mints.length || i > mints[0]) {
+      c.E.push(`steps[${i}].optional: only steps before the mints click may be optional`);
+    }
   }
 }
 

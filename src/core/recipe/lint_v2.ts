@@ -18,10 +18,10 @@ import {
   lintTail,
   lintV1,
   mintOrderRules,
-  optionalRule,
   needUrl,
   noExpiry,
   type Obj,
+  optionalRule,
   permsScopeProblem,
   pickRule,
   plen,
@@ -220,7 +220,7 @@ export function personalSlugRules(c: Ctx, tier: Tier): void {
 // {scope:NAME} (G25): the user's own org/project, filled from --scope at run time (src/core/scope.ts). Allowed only
 // in the aria/ and text/ alternatives of a click or keystand.mint (a click target, never typed or a CSS selector).
 const SCOPE_ANY = /\{scope:/;
-const SCOPE_OK = /\{scope:[a-z][a-z0-9_]{0,31}\}/g;
+const SCOPE_OK = /\{scope:[a-z][a-z0-9_]{0,31}(?:\|[^{}|]{1,40})?\}/g;
 
 function selectorRules(c: Ctx, p: string, alts: unknown, required: boolean, scopeOk = false): void {
   if (alts === undefined) {
@@ -312,7 +312,9 @@ function lintStepsV2(c: Ctx): void {
     }
     const xk: Obj = isObj(extrasOf(st)) ? extrasOf(st) : {};
     // engine 13: a first-time setup step (click, change, keystand.fill), skipped when its control isn't there
-    const opt = t === "customStep" ? (isObj(st.parameters) && stepName(st.name) === "keystand.fill" ? st.parameters : null) : xk;
+    const opt = t === "customStep"
+      ? (isObj(st.parameters) && stepName(st.name) === "keystand.fill" ? st.parameters : null)
+      : xk;
     if (t !== "customStep" && "optional" in xk && !["click", "change"].includes(t)) {
       E.push(`${p}.${xn}.optional: only a click, change or keystand.fill step may be optional`);
     } else if (opt && "optional" in opt) {

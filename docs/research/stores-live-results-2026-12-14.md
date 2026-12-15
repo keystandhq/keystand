@@ -73,6 +73,7 @@ pass = ran and passed, n/a = the store can't do it, not run = see below.
 | doppler (2026-12-15)   | Doppler CLI 3.77.1, real account: throwaway project, 30-minute scoped token                   | pass    | pass             | pass (in place) | pass                              | pass            | pass    |
 | vercel (2026-12-15)    | vercel CLI, real account: throwaway project                                                   | pass    | n/a (write-only) | not run         | pass                              | not run         | pass    |
 | wrangler (2026-12-15)  | wrangler 4.33, real account: throwaway Worker with no route                                   | pass    | n/a (write-only) | not run         | pass                              | not run         | pass    |
+| supabase (2026-12-15)  | supabase CLI 2.75.0, real account: one project, 24-hour token scoped to it                    | pass    | n/a (write-only) | not run         | pass                              | not run         | pass    |
 | gh-secret (2026-12-15) | gh, real account: throwaway private repo                                                      | pass    | n/a (write-only) | not run         | pass                              | pass            | pass    |
 | onecli (2026-12-15)    | OneCLI 3.15.0, real account: throwaway vault                                                  | pass    | n/a (write-only) | not run         | pass                              | pass            | pass    |
 | authsome (2026-12-15)  | authsome 0.7.2, claimed test install on its own port                                          | pass    | n/a (write-only) | not run         | pass                              | pass            | pass    |
@@ -134,7 +135,7 @@ harness drift from the Python port was found. Notes:
 | aws-sm against real AWS                                                        | LocalStack covers the API; real IAM and KMS errors are not exercised                               | below                     |
 | gcp-sm                                                                         | no emulator for Secret Manager                                                                     | below                     |
 | azure-kv                                                                       | no emulator (experimental store)                                                                   | below                     |
-| gh-secret, vercel, wrangler, fly, supabase, firebase, railway, render, netlify | deploy targets: need a real project and token                                                      | not in this task          |
+| fly, firebase, railway, render, netlify                                        | deploy targets: need a real project and token                                                      | not in this task          |
 | keychain, wincred                                                              | the real Keychain must not be touched; wincred needs Windows                                       | not in this task          |
 
 ## Dummy accounts a human would create
@@ -171,3 +172,18 @@ Use throwaway accounts and projects, a fake key `kgtest_FAKE_<hex>`, and delete 
 Each store should then pass the same steps as the matrix. The foreign-item planter in `tests/live/lifecycle.ts` needs a
 case per new store (`plantForeign`); until one is added the run fails at `foreign_planted` with "no foreign-item
 planter".
+
+## Supabase (2026-12-15)
+
+The store passed against one real project, using a
+24-hour token scoped to that project that Keystand made itself (`get supabase --scope preset=full-access --scope
+expiry=24-hours`), kept in Doppler `keystand/dev` as `SUPABASE_LIVE_TOKEN`, and revoked afterwards. The harness reads it
+from Doppler, moves `HOME` (so the CLI's own login is never used) and sets only `SUPABASE_ACCESS_TOKEN` for the child.
+The project had no Edge Function secrets before or after. Run it with
+`KEYSTAND_LIVE_SUPABASE_REF=<project ref> tools/live_stores.sh supabase`.
+
+The same session exercised the Supabase *site* lifecycle (get, check, match, revoke) three times, which found three
+faults, all fixed: `match` read the wrong Chrome profile's keys page when several profiles were signed in to the site
+(it now uses the profile that made the key, as revoke does); a get from a folder under Desktop or Documents waited
+silently when macOS was asking whether the background helper may read it (now bounded, with a message); and the
+recipe had no way to pick the token's preset or expiry (`--scope preset=` and `--scope expiry=`, with defaults).

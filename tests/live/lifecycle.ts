@@ -115,7 +115,7 @@ async function lifecycle(store: string, opts: Record<string, any>, value: Uint8A
         await readWrite(run, flow, cfg, home, store, secret, audit.run);
         await rotation(run, flow, store, new Secret(valB), new Secret(valC));
         await foreignSafety(run, flow, store, new Secret(valB), new Secret(valC));
-      } else if (store === "vercel" || store === "wrangler") {
+      } else if (store === "vercel" || store === "wrangler" || store === "supabase") {
         await deployTarget(run, flow, store, secret);
       } else if (store === "gh-secret") {
         await ghSecret(run, flow, store, secret, new Secret(valB));

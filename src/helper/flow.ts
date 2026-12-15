@@ -185,6 +185,25 @@ function errFix(x: unknown): string | null {
 }
 const msg = (x: unknown) => String((x as Error)?.message ?? x).slice(0, 200);
 
+/** Reading the project's files (.keystand.json) can wait for a person: macOS asks whether a program started at login
+ * (the background helper) may read files in Desktop, Documents or Downloads, and blocks the read until they answer.
+ * Without a bound, a get sat silent for the whole 7-minute wait. */
+export const FOLDER_WAIT_MS = { v: 15_000 };
+class FolderBlocked extends Error {}
+async function folderGuard<T>(p: Promise<T>): Promise<T> {
+  let t: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      p,
+      new Promise<never>((_, rej) => {
+        t = setTimeout(() => rej(new FolderBlocked("reading the project's files is waiting")), FOLDER_WAIT_MS.v);
+      }),
+    ]);
+  } finally {
+    clearTimeout(t);
+  }
+}
+
 /** The new lifecycle fields for an entry Keystand itself created or imported (key-lifecycle-ux §1). */
 export function lifecycleFields(origin: "created" | "imported" | "manual"): Entry {
   return origin === "created"
@@ -733,11 +752,23 @@ export class Flow {
         error: `invalid label ${pyQ(o.pickLabel)}: letters, digits, . _ - (max 128 chars)`,
       });
     }
-    const proj = await Project.at(this.cfg, { start: o.start ?? null, envFile: o.envFile ?? null });
-    let pl: config.Plan;
+    let proj: Project, pl: config.Plan;
     try {
-      pl = await this.plan(site, o.to ?? null, proj);
+      proj = await folderGuard(Project.at(this.cfg, { start: o.start ?? null, envFile: o.envFile ?? null }));
+      pl = await folderGuard(this.plan(site, o.to ?? null, proj));
     } catch (x) {
+      if (x instanceof FolderBlocked) {
+        return result("needs_human", {
+          site,
+          variable: varName,
+          human: human(
+            "macOS is probably asking whether Keystand may read files in this folder (Desktop, Documents or " +
+              "Downloads), and is waiting for you: click Allow in the dialog, or run the command from a folder " +
+              "outside those. (System Settings > Privacy & Security > Files & Folders lists the choice.)",
+            `keystand get ${site}`,
+          ),
+        });
+      }
       if (x instanceof config.ConfigError || x instanceof InvalidIdent) {
         return result("error", { site, error: msg(x), variable: varName });
       }

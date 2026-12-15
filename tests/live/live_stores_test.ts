@@ -176,6 +176,15 @@ live("wrangler", async () => {
   await runLifecycle("wrangler", { opts: { worker } }, false);
 });
 
+// Supabase Edge Function secrets: one project (KEYSTAND_LIVE_SUPABASE_REF) with a short-lived token scoped to it.
+live("supabase", async () => {
+  const ref = env("LIVE_SUPABASE_REF");
+  if (!(ref && (await which("supabase")) && has("SUPABASE_ACCESS_TOKEN"))) {
+    return skip("no supabase, KEYSTAND_LIVE_SUPABASE_REF or SUPABASE_ACCESS_TOKEN");
+  }
+  await runLifecycle("supabase", { opts: { project_ref: ref } }, false);
+});
+
 // GitHub Actions secrets: a throwaway private repo (KEYSTAND_LIVE_GH_REPO) through gh's own login.
 live("gh_secret", async () => {
   const repo = env("LIVE_GH_REPO");

@@ -10,7 +10,9 @@
 import { isV2 } from "./recipe/types.ts";
 import { extrasKey, extrasOf, isStep } from "./recipe/names.ts";
 
-export const SCOPE_PH_RE = /\{scope:([a-z][a-z0-9_]{0,31})\}/g;
+// {scope:NAME} or {scope:NAME|Default}: the default (a few words of the page's own text, e.g. "Read-only") is used when
+// --scope has no value for NAME, so a choice the user may leave out (a preset, an expiry) never stops the run
+export const SCOPE_PH_RE = /\{scope:([a-z][a-z0-9_]{0,31})(?:\|([^{}|]{1,40}))?\}/g;
 const ANY_SCOPE = /\{scope:/;
 
 const reEscape = (s: string) => s.replace(/[.*+?^${}()|[\]\\/-]/g, "\\$&");
@@ -29,7 +31,8 @@ function renderOne(s: string, scope: Scope, missing: string[], asRegex: boolean)
   const parts: string[] = []; // literal text and patterns, alternating (literal first) when !asRegex
   let last = 0;
   for (const m of s.matchAll(SCOPE_PH_RE)) {
-    const val = scope?.[m[1]];
+    const given = scope?.[m[1]];
+    const val = typeof given === "string" && given ? given : m[2];
     const flex = typeof val === "string" && val ? flexPattern(val) : null;
     if (!flex) {
       missing.push(m[1]);

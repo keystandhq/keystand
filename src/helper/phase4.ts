@@ -943,7 +943,9 @@ export async function matchRoute(h: Helper, b: Obj): Promise<Res> {
     if (!key || !recipe || !(listUrl || recipe.keysPage)) {
       return [400, { error: "need a readable copy of the key (keystand where) and a keysPage in the recipe" }];
     }
-    const rt = await h.route(null, e.site, null);
+    // the profile that made the key, while it is connected (as revoke does): with several Chrome profiles signed in
+    // to the site, routing by site alone could read another profile's keys page and find none of ours
+    const rt = await h.route(revokeProfile(h, e), e.site, null);
     if (rt.error) return [409, { error: rt.error, kind: rt.kind, profiles: rt.candidates }];
     const keyRegex = await keyRegexFor(h, e.site, recipe).catch(() => null);
     const r = await h.dispatch("keyrows", {
