@@ -1288,6 +1288,15 @@ export const REF: Record<string, Ref> = {
         "--use",
         "With `playwright`: make Playwright the default browser (otherwise both, the Keystand extension first).",
       ],
+      [
+        "--runner PATH",
+        "With `playwright`: the full path of a Keystand checkout (it has tools/pw_job.ts), which runs the Playwright jobs.",
+      ],
+      ["--chrome-dir PATH", "With `playwright`: Chrome's user-data folder, as a full path."],
+      [
+        "--keep",
+        "With `playwright`: leave the default browser as it was instead of making Playwright the default.",
+      ],
       ["--all", "With `revoke`: every pairing."],
       J,
     ],
