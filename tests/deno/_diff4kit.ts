@@ -284,6 +284,7 @@ export async function build(w: World, seed: Record<string, string> = {}) {
 //    "keystand helper" vs "Keyrack helper", 8798 vs 8799, "the extension paired" vs "the extension" (D10, D12)
 //  - keystand init's one-line "Run keystand setup once" hint on stderr before setup ever ran (D36)
 //  - the .env caution line (ENV_WARNING) in `stores` and `init`, text and JSON (D38)
+//  - `init`'s 1Password vault proposal (JSON `op_vault`, its text block) (D41)
 //  - ledger entries TS creates: its extra lifecycle fields origin, owner, ownerEvidence, management, valueKnown (D19)
 //  - the default 1Password vault / Bitwarden folder: "KeyGal" in a Python build from before the 2026-12-06 rename,
 //    "Keystand" after it (store names are folded to the Python spelling by _assert.ts)
@@ -292,6 +293,34 @@ export const LIFECYCLE_FIELDS = ["origin", "owner", "ownerEvidence", "management
 
 /** Drop every line carrying the .env caution (D38): the Python build never printed it. */
 export const dropEnvWarning = (s: string) => s.split("\n").filter((l) => !l.includes(ENV_WARNING)).join("\n");
+
+/** Drop `init`'s 1Password vault proposal (D41): the JSON `op_vault` block and the text block (a blank line, then a
+ * "1Password vault:" / "1Password: this repo's" line and its indented lines). */
+export function dropOpVault(s: string): string {
+  const out: string[] = [];
+  let skip: "json" | "text" | null = null;
+  for (const l of s.split("\n")) {
+    if (skip === "json") {
+      if (l === "  }," || l === "  }") skip = null;
+      continue;
+    }
+    if (skip === "text") {
+      if (l.startsWith("  ")) continue;
+      skip = null;
+    }
+    if (l === '  "op_vault": {') {
+      skip = "json";
+      continue;
+    }
+    if (l.startsWith("1Password vault: ") || l.startsWith("1Password: this repo's op:// references")) {
+      if (out.length && out[out.length - 1] === "") out.pop();
+      skip = "text";
+      continue;
+    }
+    out.push(l);
+  }
+  return out.join("\n");
+}
 
 /** Key K expires 4 days from today (the goldens were frozen on 2026-12-08 with it expiring on 2026-12-12), so the
  * `--expiring` windows answer the same on any day; the date is put back to the frozen one in the output. */

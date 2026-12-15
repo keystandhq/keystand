@@ -40,6 +40,7 @@ export const SLOW: Record<string, string> = {
  * ledgers ([db], the default, and the legacy [json]); quick runs the [db] half. */
 export const QUICK_FILTER: Record<string, string> = {
   "flow_test.ts": "/\\[db\\]$/",
+  "rotate_opref_test.ts": "/^(?!.*\\[json\\]$)/",
 };
 
 /** Slowest first, so the long files don't start last (rough seconds from a serial run). */

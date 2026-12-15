@@ -111,6 +111,7 @@ const VALUED = new Set([
   // init / copy (onboarding)
   "--store",
   "--wiring",
+  "--op-vault",
   // signin (docs/agent-sign-in.md)
   "--route",
   "--email-from",
@@ -519,7 +520,7 @@ usage:
   keystand facts export <file> | facts import <file> [--json]   key facts + history between machines (no values)
   keystand setup [--json]             once per machine: helper + extension, approvals, telemetry, let your coding agent run keystand (a human at a terminal)
   keystand tour [deepgram|weather] [--city NAME] [--profile EMAIL] [--json] [--reset]   first run: get a first key and use it once (Deepgram says a line, WeatherAPI gives the weather); an agent gets the steps
-  keystand init [path] [--yes] [--json] [--store S] [--wiring runner|env] [--apply-wiring]   (a repo or app folder)
+  keystand init [path] [--yes] [--json] [--store S] [--wiring runner|env] [--apply-wiring] [--op-vault V]   (a repo or app folder)
   keystand up [--dry-run] [--json] [--new] [--account A]   (get every key .keystand.json lists)
   keystand copy <id|label|VAR|--all> --from S --to T [--migrate] [--include-untracked] [--site S] [--yes] [--json]
   keystand doctor [--json]            helper, extension, config, stores, ledger

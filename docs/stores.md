@@ -140,6 +140,14 @@ hash to its id). A failed facts write -> `pending` `{"op": "facts", "store", "lo
 ## `keystand init` / `keystand up` (src/helper/projectplan.ts, src/helper/projectscan.ts, src/cli/init.ts)
 
 - `init` scans (skips node_modules/.git/vendor/venv/dist/build; ≤ 5000 files, ≤ 512 KB each), maps names to recipes, and builds `.keystand.json`. Vault/deploy detection is a **hint**: a store is written only if the global config enables it (project files can't enable stores; init never edits the global config). Detected + ready but not enabled → "suggested" with the global change; otherwise "detected but not set up: <next step>". `.env` values are never kept: only names and whether a value is an `op://` reference.
+- **1Password vault from the repo**: the vaults `op://<vault>/…` references name (by name or id) are a proposal for
+  `stores.op.vault` (project-safe, so it goes in `.keystand.json`), never picked silently: a key saved in a shared
+  vault is shared with everyone who can open it. JSON `op_vault`: `found`, `current`, `proposed` (only with exactly
+  one vault), `in_plan`, `pending`, `sentence` ("New keys will be saved in 1Password vault <name>; everyone with
+  access to that vault can see them."), `choices` (`keystand init --op-vault <name> --yes`). It is written only with
+  `--op-vault NAME` (plus `--yes` or the TTY confirm), or by the TTY confirm of a plan that shows it; plain `--yes`
+  without a terminal leaves it out and exits 2 while the choice is pending. When 1Password isn't ready because no
+  `Keystand` vault exists, the fix names the repo's vault.
 - An existing `.keystand.json` is only ever **added to** (`merge_additive`; your values win and are reported as kept), shown as a diff, and confirmed (y/N on a TTY; `--yes`; no TTY → exit 2, nothing written). The result is validated with `check_project` + `plan()` before writing and loaded back after.
 - `up`: helper `/health` → reuse-only `get` per site (`reuse_only` → `Flow.get` returns `needs_human`/`mint_needed` instead of minting) → `Flow.not_ready()` over the union of every site's targets (any → exit 2, no mint) → normal `get` per remaining site. `--dry-run` = `dry_get_report(contact=False)` per site + the readiness list; it contacts nothing.
 - Keystand only places keys; vaults deliver them (`doppler run`, `op run --env-file`, framework `.env` loading, GitHub secrets). Both commands print the run command (`runCommand` in `src/helper/projectplan.ts`).
@@ -208,4 +216,16 @@ Recipes say where a key comes **from**; stores say where it
   left, else wait 7 days after the writes unless the user set `--grace`. Revoke: Cloudflare API, or the helper (which now accepts `retiring`/`orphan`;
   an older running helper gets a one-call status flip). The old key's places that the new key took are kept by
   `_superseded`. Never rotates the token creator or derived (S3) rows.
+- **1Password references follow a rotation** (`src/helper/oprefs.ts`): a new key is a new 1Password item, and the
+  old item is deleted at `--finish` (a one-key site: right after delivery), so an `op://<vault>/<old item id>/…`
+  reference would go stale. In the project root of the folder rotate runs in (the ledger has no paths; no other
+  folder is searched), the env files at the top are read for `op://` references only (values never kept or shown).
+  `.env.tpl` lines naming the old item are rewritten to the new item once every 1Password copy is written (atomic,
+  mode kept; `rotate --dry-run` shows them as `rewired[]` with `state: "planned"`, a rotation as `"rewritten"`).
+  A reference that can't follow (another file such as `.env.local`, no new 1Password item, a new vault name that would
+  need quoting) is an `after[]` row `{store: "op", kind: "edit", file, line, name, note}`: "<file> in <root> still
+  points at the old 1Password item …; run `keystand init --apply-wiring` or edit line N". `--finish` does the same
+  check just before the old item is deleted (`keys[].rewired` / `keys[].after`), and `revoke` adds a note for a
+  `.env.tpl` line naming the revoked key's item. `init`'s `.env.tpl` wiring points a line naming a rotated or revoked
+  key's item at the newest key's item.
 
