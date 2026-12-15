@@ -175,3 +175,21 @@ Deno.test("pwMint: the new key's row comes back as the fields the ledger pins a 
   });
   assertEquals(bare.newRows, undefined); // no row seen: nothing is pinned
 });
+
+Deno.test('a helper get reads the project\'s .keystand.json "browser" in the folder the CLI ran in', async () => {
+  const { browserIsPlaywright } = await import("../../src/helper/phase4.ts");
+  const home = await Deno.makeTempDir({ prefix: "keystand-home-" });
+  const proj = await Deno.makeTempDir({ prefix: "keystand-proj-" });
+  try {
+    fs.allow(home);
+    await fs.writeAtomic0600(`${home}/browser.json`, JSON.stringify({ backend: "playwright", playwright: PW }));
+    assertEquals(await browserIsPlaywright(home, proj), true); // no project file: the pairing decides
+    await Deno.writeTextFile(`${proj}/.keystand.json`, JSON.stringify({ browser: "keystand" }));
+    assertEquals(await browserIsPlaywright(home, proj), false); // the project chose the Keystand extension
+    await Deno.writeTextFile(`${proj}/.keystand.json`, "{ not json");
+    assertEquals(await browserIsPlaywright(home, proj), true); // a broken file never blocks a get
+  } finally {
+    await Deno.remove(home, { recursive: true }).catch(() => {});
+    await Deno.remove(proj, { recursive: true }).catch(() => {});
+  }
+});

@@ -286,11 +286,14 @@ export async function getRoute(h: Helper, b: Obj): Promise<Res> {
 
 /** Playwright, when the last pairing chose it (browser.json) or the project's .keystand.json says "playwright" and a
  * Playwright pairing exists; else the Keystand extension. A broken project file never blocks a get: the pairing decides. */
-async function browserIsPlaywright(home: string, cwd: string | null): Promise<boolean> {
+export async function browserIsPlaywright(home: string, cwd: string | null): Promise<boolean> {
   let project: unknown;
   if (cwd) {
     try {
-      project = (await loadProject(await projectRoot(cwd))).browser;
+      fs.allow(cwd); // the folder the CLI ran in, allowed through the folder guard exactly as Project.at does for the flow
+      const root = await projectRoot(cwd);
+      fs.allow(root);
+      project = (await loadProject(root)).browser;
     } catch { /* no or broken project file */ }
   }
   return pickBackend(await readBrowser(home), project) === "playwright";
