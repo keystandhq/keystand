@@ -388,6 +388,9 @@ export interface Plan {
   strict: boolean;
   /** the Keychain is one of the targets (on unless "keychain": false) */
   keychain?: boolean;
+  /** per store, the options this project (.keystand.json) or --to chose: a folder's own link to the store
+   * (`doppler setup`) wins over the global config, never over these (Flow.plan) */
+  pinned?: Record<string, string[]>;
 }
 
 /** Resolve the delivery set for one key (kgstores.config.plan). */
@@ -428,6 +431,7 @@ export function plan(cfg: Config, site: string, o: { to?: string | Target[] | nu
   const popts = project.store_options ?? {};
   if (!isObj(popts)) throw new ConfigError(".keystand.json: store_options must be an object");
   const out: Target[] = [];
+  const pinnedBy: Record<string, string[]> = {};
   const seen = new Set<string>();
   for (const [name0, inline] of picked) {
     const name = canonicalStore(name0);
@@ -443,6 +447,7 @@ export function plan(cfg: Config, site: string, o: { to?: string | Target[] | nu
       throw new ConfigError(`.keystand.json selects ${name}, which your global config doesn't enable`);
     }
     const opts = cfg.storeOpts(name);
+    const pinned: string[] = []; // Plan.pinned
     const po = popts[name] ?? {};
     if (Object.keys(po).length) {
       if (!enabled.has(name)) {
@@ -454,6 +459,7 @@ export function plan(cfg: Config, site: string, o: { to?: string | Target[] | nu
         }
         checkOpt(cls, k, v, `store_options.${name}`);
         opts[k] = v;
+        pinned.push(k);
       }
     }
     for (const [k, v] of Object.entries(inline)) {
@@ -462,7 +468,9 @@ export function plan(cfg: Config, site: string, o: { to?: string | Target[] | nu
       }
       checkOpt(cls, k, v, `--to ${name}`);
       opts[k] = v;
+      pinned.push(k);
     }
+    if (pinned.length) pinnedBy[name] = pinned;
     if (seen.has(name)) throw new ConfigError(`${name} listed twice`);
     seen.add(name);
     out.push([name, opts]);
@@ -479,5 +487,5 @@ export function plan(cfg: Config, site: string, o: { to?: string | Target[] | nu
   if (project.env_file && seen.has("env") && !valid("file", project.env_file)) {
     throw new ConfigError(".keystand.json: env_file must be a .env* file name");
   }
-  return { targets: out, recovery: rec, source, strict, keychain: !!rec && seen.has(rec) };
+  return { targets: out, recovery: rec, source, strict, keychain: !!rec && seen.has(rec), pinned: pinnedBy };
 }

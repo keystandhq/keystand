@@ -566,7 +566,38 @@ export class Flow {
   // ---------- get ----------
   async plan(site: string, to: string | Target[] | null = null, proj: Project | null = null): Promise<config.Plan> {
     const projectCfg = proj && proj.root ? await config.loadProject(proj.root) : {};
-    return config.plan(this.cfg, site, { to, project: projectCfg });
+    const pl = config.plan(this.cfg, site, { to, project: projectCfg });
+    if (proj && proj.root) pl.targets = await this.folderScoped(pl.targets, proj.root, pl.pinned ?? {});
+    return pl;
+  }
+
+  /** A store the folder is linked to by its own CLI (`doppler setup`) gets that project/config, not the global
+   * config's: a key made in a folder goes where that folder's app reads it. Options the project (.keystand.json) or
+   * --to set are kept. When the link overrides a different global choice, `_note` says so (the result's notes). */
+  async folderScoped(targets: Target[], root: string, pinnedBy: Record<string, string[]> = {}): Promise<Target[]> {
+    const out: Target[] = [];
+    for (const [name, opts] of targets) {
+      let linked: Record<string, string> | null = null;
+      if (this.registry[name]) linked = await this.openStore(name, opts).folderScope(root);
+      if (!linked) {
+        out.push([name, opts]);
+        continue;
+      }
+      const pinned = new Set<string>(pinnedBy[name] ?? []);
+      const next: Record<string, any> = { ...opts };
+      const moved: string[] = [];
+      for (const [k, v] of Object.entries(linked)) {
+        if (pinned.has(k)) continue;
+        if (next[k] && next[k] !== v) moved.push(`${k} ${next[k]} -> ${v}`);
+        next[k] = v;
+      }
+      if (moved.length) {
+        next._note = `${name}: used this folder's link (${moved.join(", ")}), not ~/.keystand/config.json; ` +
+          `set store_options.${name} in .keystand.json to choose otherwise`;
+      }
+      out.push([name, next]);
+    }
+    return out;
   }
 
   static planNames(pl: config.Plan): string[] {

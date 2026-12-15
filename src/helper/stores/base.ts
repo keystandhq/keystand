@@ -443,6 +443,12 @@ export class Store {
     return null;
   }
 
+  /** The folder's own link to this store, as its CLI records it (`doppler setup`): the options it names, or null when
+   * the folder has none or the store has no such thing. Flow.plan uses it over the global config's options. */
+  folderScope(_root: string): Promise<Record<string, string> | null> {
+    return Promise.resolve(null);
+  }
+
   async which(): Promise<string | null> {
     return this.binary ? await resolverRef.fn(this.binary, this.opts._bin ?? null) : null;
   }

@@ -52,6 +52,27 @@ export class DopplerStore extends Store {
     return ["-p", p, "-c", c];
   }
 
+  /** `doppler setup` links a folder (and the folders under it) to a project and config. A DOPPLER_TOKEN service token
+   * is bound to its own project/config, so with one the token decides and the folder's link is not read. */
+  override async folderScope(root: string): Promise<Record<string, string> | null> {
+    if (this.env.DOPPLER_TOKEN || !(await this.which())) return null;
+    let j: any;
+    try {
+      j = (await this.cli(["configure", "get", "project", "config", "--json", "--scope", root], { timeout: 10 }))
+        .json();
+    } catch (e) {
+      if (e instanceof StoreError) return null;
+      throw e;
+    }
+    const project = j?.["enclave.project"], config = j?.["enclave.config"];
+    if (typeof project !== "string" || typeof config !== "string" || !project || !config) return null;
+    try {
+      return { project: validate("name", project)!, config: validate("name", config)! };
+    } catch {
+      return null;
+    }
+  }
+
   override async status(): Promise<StoreStatus> {
     if (!(await this.which())) return this.notInstalled();
     try {
@@ -106,7 +127,9 @@ export class DopplerStore extends Store {
       stdin: secret,
       secrets: [secret],
     });
-    return pointer(this.name, `doppler:${a[1]}/${a[3]}/${ctx.var}`, { project: a[1], config: a[3] });
+    const p = pointer(this.name, `doppler:${a[1]}/${a[3]}/${ctx.var}`, { project: a[1], config: a[3] });
+    if (typeof this.opts._note === "string") p._note = this.opts._note; // Flow.plan: the folder's link was used
+    return p;
   }
 
   private parse(ptr: Pointer): [string[], string] {

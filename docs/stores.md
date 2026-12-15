@@ -76,6 +76,13 @@ Experimental stores only work when listed in the global config. Write-only store
 
 Per-project `.keystand.json` (safe to commit): `{"stores": [...], "sites": {"<site>": {"stores": [...]}}, "store_options": {"op": {"vault": "Dev"}}, "strict": true, "env_file": ".env.local"}`. It may only choose stores the global config enables (listed anywhere in it, or the built-in default) and set options marked project-safe; it can never define stores, endpoints, binaries, env forwarding or argv secrets. `strict` makes not-ready stores fatal even on reuse. **No `KEYSTAND_*` env var selects or redirects a store.**
 
+A folder linked to a store by that store's own CLI keeps its link: for Doppler, the project and config `doppler setup`
+recorded for the project folder (or a folder above it) are used over `stores.doppler` in `~/.keystand/config.json`, so
+a key made in a folder lands where that folder's `doppler run` reads it. Order, strongest first: `--to`,
+`.keystand.json` `store_options`, the folder's link, the global config. When the link overrides a different global
+choice, the result carries a note saying so. With a `DOPPLER_TOKEN` service token the token decides and the folder's
+link is not read (`Store.folderScope`, `Flow.folderScoped` in `src/helper/flow.ts`).
+
 Project `sites.<site>` entries may hold only `stores`, `var` (the name the app reads, when it isn't the recipe's `envVar`), `perms`/`scope` (what `keystand up` asks for; same allowlist as the ledger) and `label` or `id` (which key; see "Labels and choosing a key"); `checkProject` in `src/core/config.ts` enforces the shape.
 
 ## Permissions and scope (src/core/perms.ts)
