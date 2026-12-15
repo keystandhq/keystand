@@ -216,4 +216,8 @@ tname() { case "$1" in pass) echo pass;; secret-tool) echo secret_tool_linux;; v
   latchkey) echo latchkey;; doppler) echo doppler;; gcp) echo gcp_sm;; onecli) echo onecli;;
   authsome) echo authsome;; esac; }   # bash 3.2 (macOS): no associative arrays
 F=""; for n in $WANT; do t="$(tname "$n")"; [ -n "$t" ] && F="$F|$t"; done
-deno test --no-prompt -A --filter "/^(${F#|})$/" "$ROOT/tests/live/live_stores_test.ts"
+deno test --no-prompt -A --filter "/^(${F#|})$/" "$ROOT/tests/live/live_stores_test.ts" 2>&1 | tee "$S/test-output"
+rc=${PIPESTATUS[0]}
+# the maintainer's dev test log (src/core/devlog.ts): only when their ~/.keystand/devlog.jsonl exists
+deno run --no-prompt --allow-read --allow-write "$ROOT/tools/devlog_live.ts" "$REAL_HOME/.keystand" < "$S/test-output" || true
+exit "$rc"

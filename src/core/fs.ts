@@ -160,6 +160,18 @@ export async function writeBytes(path: string, data: Uint8Array): Promise<void> 
   await Deno.writeFile(p, data);
 }
 
+/** Append text to a file that already exists (never creates it), keeping it 0600. */
+export async function appendExisting0600(path: string, text: string): Promise<void> {
+  const p = guard(path);
+  const f = await Deno.open(p, { append: true });
+  try {
+    await f.write(new TextEncoder().encode(text));
+  } finally {
+    f.close();
+  }
+  await secure(p, 0o600);
+}
+
 export async function chmod(path: string, mode: number): Promise<void> {
   await secure(guard(path), mode);
 }
