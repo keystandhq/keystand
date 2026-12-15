@@ -795,7 +795,11 @@ function readKey(step) {
     if (typeof src !== "string" || !src) continue;
     try { rxs.push(new RegExp(`^(?:${src})$`)); } catch (_) { return null; }
   }
-  const fits = (k) => (!prefix || k.startsWith(prefix)) && rxs.every((r) => r.test(k));
+  // never the key's own name: the label this run gave it, or any keystand-made default label (WeatherAPI shows the
+  // label in the new row, and "keystand-proj-2026-12-15" is key-shaped to the generic rule; 2026-12-15)
+  const label = typeof step.label === "string" ? step.label : "";
+  const ownLabel = (k) => /^keystand-/i.test(k) || (!!label && (k === label || (label.length >= 8 && (k.includes(label) || label.includes(k)))));
+  const fits = (k) => (!prefix || k.startsWith(prefix)) && rxs.every((r) => r.test(k)) && !ownLabel(k);
   // Extractors beyond the generic KEY_RE: the pattern itself when attached (exact shape — HF's
   // fine-grained tokens carry underscores and may carry NO digits at all, which KEY_RE's digit
   // lookahead never extracts; learned live 2026-12-06), else a prefix-anchored loose scan when

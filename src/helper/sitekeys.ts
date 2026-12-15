@@ -31,16 +31,36 @@ export function recipePrefix(recipe: any): string {
 /** [key, null] when a pasted/minted string looks like this site's key, else [null, reason] (never the value).
  * `keyRegex`: the site's own key regex (phase4 keyRegexFor); a strict one (injection.ts shortKeyRegexMin) lets a key
  * under the generic 24+ shape through when it matches that regex in full (MapTiler's 20 characters). */
+/** A string that is a key's name rather than the key: the label Keystand gave it, or any keystand-made default label
+ * (keystand-<site>-...). No site's key starts with "keystand-". */
+export function isOwnLabel(k: string, label: string | null = null): boolean {
+  return /^keystand-/i.test(k) ||
+    (!!label && (k === label || (label.length >= 8 && (k.includes(label) || label.includes(k)))));
+}
+
 export function validateKey(
   key: unknown,
   prefix = "",
   keyRegex: string | null = null,
+  label: string | null = null,
 ): [string | null, string | null] {
   const k = typeof key === "string" ? key.trim() : "";
   if (!k) return [null, "empty"];
   if (k.length > 1024 || /\s/.test(k)) return [null, "not a single key (spaces or too long)"];
   if (prefix && !k.startsWith(prefix)) return [null, `should start with ${prefix}`];
   if (!pyFull(KEY_RE, k) && !shortKeyFits(k, keyRegex)) return [null, "doesn't look like an API key"];
+  // the site's own key format, when known, in full (it was only used for short keys: WeatherAPI's 30-hex format let
+  // a 24-character label through, 2026-12-15)
+  if (keyRegex) {
+    let re: RegExp | null = null;
+    try {
+      re = new RegExp(`^(?:${keyRegex})$`);
+    } catch {
+      re = null;
+    }
+    if (re && !re.test(k)) return [null, "doesn't match this site's key format"];
+  }
+  if (isOwnLabel(k, label)) return [null, "is the key's name, not the key"];
   return [k, null];
 }
 

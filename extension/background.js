@@ -1717,7 +1717,7 @@ async function runRecipeV1(site, recipe, opts, onMint) {
         if (!rv) throw new RunError("reveal-failed", `Couldn't click the reveal control in the new key's ${rowScope ? "row" : "dialog"}${lastRv && lastRv.why ? `: ${lastRv.why}` : ""}`, where);
         await sleep(600);
       }
-      const rk = { ...step, from: fromResponse ? "response" : "dom", nonce, baseline: preMint || [], keyRegex: opts.keyRegex || null, shortKeyMin: KRI.shortKeyRegexMin(opts.keyRegex) || 0, rowScope, prompted: takePromptCapture(tab.id) };
+      const rk = { ...step, label: typeof opts.label === "string" ? opts.label : "", from: fromResponse ? "response" : "dom", nonce, baseline: preMint || [], keyRegex: opts.keyRegex || null, shortKeyMin: KRI.shortKeyRegexMin(opts.keyRegex) || 0, rowScope, prompted: takePromptCapture(tab.id) };
       delete rk.reveal;
       const key = await retry(() => inPage(tab.id, readKey, rk), 15000);
       if (fromResponse) await inPage(tab.id, armNetHook, { nonce, disarm: true }).catch(() => {});

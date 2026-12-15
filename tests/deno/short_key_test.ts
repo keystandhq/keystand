@@ -94,7 +94,9 @@ Deno.test("short keys: validateKey (paste, learn test, checkvalue) and checkManu
   assertEquals(validateKey(KEY, "", "\\w+"), [null, "doesn't look like an API key"]);
   assertEquals(validateKey(`${KEY} ${KEY}`, "", RX)[1], "not a single key (spaces or too long)");
   assertEquals(validateKey(KEY, "zz", RX)[1], "should start with zz");
-  assertEquals(validateKey("gsk_" + "ab12Cd".repeat(7), "gsk_", RX)[1], null, "long keys as before");
+  assertEquals(validateKey("gsk_" + "ab12Cd".repeat(7), "gsk_", null)[1], null, "long keys as before");
+  // the site's own format applies to long keys too (it used to be only for short ones)
+  assertEquals(validateKey("gsk_" + "ab12Cd".repeat(7), "gsk_", RX)[1], "doesn't match this site's key format");
   assertEquals(checkManualKey(KEY), "not key-shaped");
   assertEquals(checkManualKey(KEY, { regex: RX }), null);
 });

@@ -1,0 +1,44 @@
+{
+  "format": 1,
+  "site": "weatherapi",
+  "about": "Key pattern catalog for one provider (docs/research/key-masks.md §7). Regexes are full-matched. No key values: selfTest entries are specs expanded into obviously fake values at test time.",
+  "keyTypes": [
+    {
+      "id": "weatherapi.key",
+      "site": "weatherapi",
+      "displayName": "WeatherAPI.com API key",
+      "secret": true,
+      "regex": "[0-9a-f]{30}",
+      "prefixes": [],
+      "length": {
+        "min": 30,
+        "max": 30
+      },
+      "alphabet": "hex",
+      "prefixCollisions": [],
+      "needsContext": "no prefix: env var only",
+      "envVars": [
+        "WEATHERAPI_KEY"
+      ],
+      "brief": "briefs/weatherapi.json",
+      "recipe": "recipes/weatherapi.json",
+      "display": {
+        "shape": "FULL_VALUE",
+        "confidence": "live"
+      },
+      "shownOnce": false,
+      "regexFrom": "live: the keys table on www.weatherapi.com/my/ shows each key in full, 30 lowercase hex characters (2026-12-15, 5 keys)",
+      "confidence": "live",
+      "sources": [
+        "https://www.weatherapi.com/docs/"
+      ],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 30
+          }
+        ]
+      }
+    }
+  ]
+}

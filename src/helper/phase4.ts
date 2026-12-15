@@ -50,6 +50,7 @@ import {
   valueKnownOf,
 } from "./sitekeys.ts";
 import { gatedApprove } from "./phase3.ts";
+import { KEY_TYPES } from "../generated/sites.ts";
 import { manualOpenRoute, manualSlot, mintStepIndex, newToken, saveSlot } from "./manual.ts";
 import type { Helper } from "./server.ts";
 import { jobPolicy } from "./policy.ts";
@@ -174,11 +175,15 @@ function failureHints(site: string, errorInfo: Obj | null): string[] {
  * 24+ shape through (MapTiler's 20 characters): such a job needs SHORT_KEY_ENGINE (jobNeed). `h`: the helper, or the
  * CLI's { o: { home, repo } }. */
 export async function keyRegexFor(h: KeyRegexSrc, site: string, recipe: any): Promise<string | null> {
-  if (h.o.repo && pyMatch(SITE_RE, site)) {
+  if (pyMatch(SITE_RE, site)) {
     let d: any = null;
-    try {
-      d = JSON.parse(await fs.readText(join(h.o.repo, "patterns", `${site}.json`)));
-    } catch { /* no catalog entry */ }
+    if (h.o.repo) {
+      try {
+        d = JSON.parse(await fs.readText(join(h.o.repo, "patterns", `${site}.json`)));
+      } catch { /* no catalog entry */ }
+    }
+    // an installed binary has no checkout: the key types baked in at compile (src/generated/sites.ts)
+    if (d === null && Object.hasOwn(KEY_TYPES, site)) d = { keyTypes: KEY_TYPES[site] };
     const pre = recipePrefixRaw(recipe);
     const rx: string[] = [];
     for (const kt of Array.isArray(d?.keyTypes) ? d.keyTypes : []) {
@@ -438,6 +443,17 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }): Promise<Res> {
           error:
             "Keystand was still waiting in Chrome after 6 minutes (most often for a sign-in or a site's sign-up questions in the open tab): finish it there, then run the same command again",
         }, true);
+      }
+      // The helper checks what came back too: the site's key format in full, and never the key's own name (WeatherAPI,
+      // 2026-12-15: a row's label was read as the key, stored, and the check then said unauthorised). The create click
+      // happened, so it goes the finish-by-hand way below; nothing is stored.
+      if (!r.error && typeof r.key === "string") {
+        const [, bad] = validateKey(r.key, recipePrefix(recipe), keyRegex, lbl);
+        if (bad) {
+          delete r.key;
+          r.error = `Keystand read something on the page that isn't a ${site} key (it ${bad}), so nothing was stored`;
+          r.errorInfo = { kind: "key-rejected", step: mintAt >= 0 ? mintAt : null };
+        }
       }
       if (r.error) {
         if (r.errorInfo?.kind === "needs-login") { // remember it: the next routing sees it

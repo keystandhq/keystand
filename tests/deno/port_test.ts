@@ -17,7 +17,7 @@ type Obj = Record<string, any>;
 const REG = JSON.parse(await Deno.readTextFile(`${ROOT}/sites/registry.json`));
 REG.sites.mockdash = { domains: ["mockdash.dev"], reviewed: "2026-12-05", evidence: ["tests/mockdash.js"] };
 const FAKE_KEY = "mk_" + "fake0".repeat(8) + "9z";
-const CF_KEY = "cfut_" + "fake1".repeat(8);
+const CF_KEY = "cfut_" + "fake1".repeat(8) + "abcdef12"; // the documented shape: 40 + 8 hex
 const EXT = { Origin: "chrome-extension://fakeextensionid" };
 
 const MOCK = {
