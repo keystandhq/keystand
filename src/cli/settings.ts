@@ -88,22 +88,30 @@ export function confirmLines(
   const labelW = Math.min(36, Math.max(...items.map((it) => P.plain(it.name, it.value)[1].length)));
   for (const [who, its] of byWho) {
     if (byWho.size > 1 || who !== whoShort(null)) L.push(dim(`  for ${who}`));
+    // what can delete things (revokes, delete clicks) first, under its own heading, never dimmed
     const groups = new Map<string, typeof its>();
-    for (const it of its) {
+    for (const it of its.filter((x) => DELETES.includes(x.name))) {
+      groups.set(DELETES_HEAD, [...(groups.get(DELETES_HEAD) ?? []), it]);
+    }
+    for (const it of its.filter((x) => !DELETES.includes(x.name))) {
       const g = P.plain(it.name, it.value)[0];
       groups.set(g, [...(groups.get(g) ?? []), it]);
     }
     for (const [g, gs] of groups) {
+      const loud = g === DELETES_HEAD, faint = loud ? (t: string) => t : dim;
       L.push("");
       L.push("  " + b(g));
       for (const it of gs) {
         const [, label, detail] = P.plain(it.name, it.value);
         n++;
-        const head = `  ${String(n).padStart(total > 9 ? 3 : 2)}  ${label.padEnd(labelW)}  `;
-        if (head.length + detail.length <= width) L.push(head + dim(detail));
+        const head = `  ${String(n).padStart(total > 9 ? 3 : 2)}  ${
+          (loud ? b : (t: string) => t)(label.padEnd(labelW))
+        }  `;
+        const headW = `  ${String(n).padStart(total > 9 ? 3 : 2)}  ${label.padEnd(labelW)}  `.length;
+        if (headW + detail.length <= width) L.push(head + faint(detail));
         else {
           L.push(head.trimEnd());
-          L.push(" ".repeat(total > 9 ? 7 : 6) + dim(detail));
+          L.push(" ".repeat(total > 9 ? 7 : 6) + faint(detail));
         }
       }
     }
@@ -118,6 +126,27 @@ export function confirmLines(
   return L;
 }
 const whoShort = (w: string | null) => w ? `Chrome profile ${w}` : "every Chrome profile";
+/** Settings whose loosening lets an agent delete keys on a site: shown first, under DELETES_HEAD, not dimmed. */
+export const DELETES: readonly string[] = ["revoke_approval", "delete_click_approval"];
+export const DELETES_HEAD = "These can delete keys, without asking you";
+
+const LABEL_W = 28, VALUE_W = 28;
+
+/** `keystand settings` (text): each setting under its plain group, in plain words (P.LABELS, P.plainValue), with the
+ * raw name, value and source beside it, dimmed (what `settings set` takes). --json is unchanged. */
+export function settingsLines(vals: Obj, src: Obj, ui: Ui | null): string[] {
+  const b = (t: string) => ui ? paint(ui, t, "bold") : t, dim = (t: string) => ui ? paint(ui, t, "dim") : t;
+  const L: string[] = [];
+  const groups = [...new Set(P.NAMES.map((k) => P.LABELS[k][0]))];
+  for (const g of groups) {
+    L.push("", b(g));
+    for (const k of P.NAMES.filter((n) => P.LABELS[n][0] === g)) {
+      const raw = `${k} ${shown(k, vals[k])} · ${src[k]}`;
+      L.push(`  ${P.LABELS[k][1].padEnd(LABEL_W)} ${P.plainValue(k, vals[k]).padEnd(VALUE_W)} ${dim(raw)}`);
+    }
+  }
+  return L.slice(1); // no blank line before the first group
+}
 
 async function show(c: Ctx, asJson: boolean, profile: string | null) {
   const proj = (await loadProject(await projectRoot(Deno.cwd()))).policy;
@@ -138,12 +167,19 @@ async function show(c: Ctx, asJson: boolean, profile: string | null) {
     return 0;
   }
   if (who) c.out(`Chrome profile ${who}` + (key ? "" : " (no settings of its own: the global values apply)"));
-  for (const k of P.NAMES) c.out(`${k.padEnd(22)} ${shown(k, vals[k]).padEnd(26)} ${src[k]}`);
+  for (const l of settingsLines(vals, src, c.ui ?? null)) c.out(l);
   if (!profile && Object.keys(overrides).length) {
+    const dim = (t: string) => c.ui ? paint(c.ui, t, "dim") : t;
     c.out("\nPer Chrome profile (these replace the values above for jobs in that profile):");
     for (const [p, v] of Object.entries(overrides)) {
       c.out(`  ${p}`);
-      for (const k of P.NAMES) if (k in v) c.out(`    ${k.padEnd(22)} ${shown(k, (v as Obj)[k])}`);
+      for (const k of P.NAMES) {
+        if (!(k in v)) continue;
+        const x = (v as Obj)[k];
+        c.out(
+          `    ${P.LABELS[k][1].padEnd(LABEL_W)} ${P.plainValue(k, x).padEnd(VALUE_W)} ${dim(`${k} ${shown(k, x)}`)}`,
+        );
+      }
     }
   }
   c.out(

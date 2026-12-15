@@ -597,3 +597,67 @@ Deno.test("settings: the yes-confirmation is a numbered list in plain words, sai
   const one = confirmLines([{ name: "mint_approval", value: "trusted", who: ["me@example.com"] }], null).join("\n");
   assert(one.includes("for Chrome profile me@example.com") && one.includes("do this:"), one);
 });
+
+Deno.test("settings text: every setting in plain words with its raw name and source beside it", async () => {
+  for (const n of P.NAMES) assert(P.LABELS[n]?.[1], `${n}: add a plain label to LABELS in src/core/policy.ts`);
+  for (const n of P.ENUM_NAMES) {
+    for (const v of P.ENUMS[n]) assert(P.plainValue(n, v) !== v, `${n}=${v}: add plain words to VALUE_WORDS`);
+  }
+  const { c, home, outs } = await ctx();
+  await Deno.writeTextFile(
+    `${home}/config.json`,
+    JSON.stringify({ version: 1, policy: { trusted_clicks: "chooser" } }),
+  );
+  assertEquals(await cmdSettings(c, [], {}, term(false)), 0);
+  const t = outs.join("\n");
+  const line = (raw: string) => t.split("\n").find((l) => l.includes(raw)) ?? "";
+  assert(
+    /^ {2}Pick your account +yes, your exact email only +trusted_clicks chooser · global config$/.test(
+      line("trusted_clicks chooser"),
+    ),
+    t,
+  );
+  assert(/^ {2}Create accounts +no +sign_up off · default$/.test(line("sign_up off")), t);
+  for (const n of P.NAMES) assert(t.includes(`${n} `), `${n} listed`);
+  for (const g of ["Signing in and up", "Keys", "Recipes", "Privacy"]) assert(t.split("\n").includes(g), g);
+  // a terminal: the raw part is dimmed
+  const { c: c2, outs: o2 } = await ctx();
+  c2.ui = { width: 120, color: true };
+  await cmdSettings(c2, [], {}, term(false));
+  assert(o2.some((l) => l.includes("\x1b[2msign_in on · default")), o2.join("\n"));
+});
+
+Deno.test("settings confirm: what can delete keys comes first, under its own heading, not dimmed", async () => {
+  const { confirmLines, DELETES, DELETES_HEAD } = await import("../../src/cli/settings.ts");
+  const items = Object.entries(P.PRESETS["trusted-defaults"]).map(([name, value]) => ({
+    name: name as P.Name,
+    value: value as P.Value,
+    who: [null] as (string | null)[],
+  }));
+  const L = confirmLines(items, null);
+  const head = L.findIndex((l) => l.trim() === DELETES_HEAD);
+  assert(head > 0 && L.slice(0, head).every((l) => !/^\s+\d+ /.test(l)), "the heading comes before item 1");
+  const del = items.filter((x) => DELETES.includes(x.name));
+  assert(del.length >= 1);
+  del.forEach((x, i) => {
+    const label = P.plain(x.name, x.value)[1];
+    assert(L[head + 1 + i].trimStart().startsWith(`${i + 1}  ${label}`), L.join("\n"));
+  });
+  const colored = confirmLines(items, { width: 100, color: true });
+  for (const x of del) {
+    const detail = P.plain(x.name, x.value)[2];
+    const l = colored.find((s) => s.includes(detail))!;
+    assert(!l.includes("\x1b[2m"), `not dimmed: ${l}`);
+  }
+  const other = colored.find((s) => s.includes(P.plain("sign_in", true)[2]))!;
+  assert(other.includes("\x1b[2m"), "the rest stays dim");
+  // a single non-deleting item: no delete heading
+  assert(!confirmLines([{ name: "sign_up", value: true, who: [null] }], null).some((l) => l.includes(DELETES_HEAD)));
+});
+
+Deno.test("help settings lists every setting, from the names list", async () => {
+  const { settingNames } = await import("../../site/commands.ts");
+  const t = settingNames();
+  for (const n of P.NAMES) assert(t.includes(`\`${n}\``), `${n} missing from help settings`);
+  for (const n of P.ENUM_NAMES) assert(t.includes(`(${P.ENUMS[n].join("|")})`), n);
+});

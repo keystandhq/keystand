@@ -22,8 +22,20 @@ Code: `src/core/policy.ts` (values and rules), `src/cli/settings.ts` (the comman
 | `delete_click_approval` | `popup`, `trusted` | `popup` | a drive `rowclick` on a delete/revoke-like button |
 | `recipe_review` | `popup`, `trusted` | `popup` | saving a learned or healed recipe the injection check flags for review |
 | `sso_popups` | off, on | off | a site whose "Sign in with ..." opens a pop-up window: on = Chrome allows pop-ups from that site's own address for the one provider press, then your own pop-up setting comes back ([agent-sign-in.md](agent-sign-in.md), "Popup sign-in") |
+| `trusted_clicks` | `delete_only`, `chooser` | `delete_only` | trusted input (CDP) beyond a revoke's delete click: `chooser` = one click on a provider's sign-in page (Google/GitHub/Microsoft), on this profile's own exact-email account row or that page's single Continue/Accept |
 | `consent` | `basic_only`, `any` | `basic_only` | which OAuth consent screens a sign-up may accept (still needs `sign_up` and `accept_terms`) |
 | `anonymous_telemetry` | off, on | on | the `keystand` CLI's anonymous usage events ([telemetry.md](telemetry.md)); per machine: never per Chrome profile, never part of a job's policy |
+
+`keystand settings` (text) shows each one under a plain group (Signing in and up, Keys, Recipes, Privacy) in plain
+words ("Create accounts  no", "Create new keys  asks you in the popup"), with the raw name, value and source beside it,
+dimmed at a terminal (`sign_up off · default`: what `settings set` takes). `--json` is unchanged
+(`keystand.settings/1`). The words live in `src/core/policy.ts` (`LABELS`, `plainValue`; a test fails when a setting has
+none). `keystand help settings` lists every setting, generated from the same names list.
+
+The yes-confirmation for a loosening (`confirmLines` in `src/cli/settings.ts`) numbers each change in plain words
+(`PLAIN`), said once for whom. Anything that lets an agent delete keys (`revoke_approval`, `delete_click_approval`)
+comes first, under its own heading ("These can delete keys, without asking you"), and is not dimmed; the rest follow
+by group.
 
 The sign-in settings are described in detail in [agent-sign-in.md](agent-sign-in.md#settings). The approval modes:
 

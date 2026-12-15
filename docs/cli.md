@@ -1,6 +1,8 @@
 # Keystand CLI reference
 
-The command list of Keystand (`keystand`; `keystand --help` prints the usage). `--to` takes a store's own name or its product name: `--to 1password` is `op`, `--to bitwarden` is `bw`. `--to onecli:vault=V` and `--to authsome` deliver to OneCLI's gateway and to authsome (write-only, experimental: list them in the global config first; [stores](stores.md)). The Python build (`keystand-py`) was removed on 2026-12-08; its Gmail API commands (`gmail`, D27) were not carried over (`gmail-code` reads emailed codes through the extension), nor its unscoped legacy drive (any tab, CSS selectors, agent `screenshot`): the drive surface is session-bound and works by snapshot refs.
+The command list of Keystand (`keystand`; `keystand --help` prints the usage, led by `keystand get <site>`; the lines
+for working on Keystand itself, such as `serve` from a checkout, recipe and feed maintenance and the `gmail` note, show
+only with `keystand help --all`, which also lists every command). `--to` takes a store's own name or its product name: `--to 1password` is `op`, `--to bitwarden` is `bw`. `--to onecli:vault=V` and `--to authsome` deliver to OneCLI's gateway and to authsome (write-only, experimental: list them in the global config first; [stores](stores.md)). The Python build (`keystand-py`) was removed on 2026-12-08; its Gmail API commands (`gmail`, D27) were not carried over (`gmail-code` reads emailed codes through the extension), nor its unscoped legacy drive (any tab, CSS selectors, agent `screenshot`): the drive surface is session-bound and works by snapshot refs.
 
 ## At a terminal
 
@@ -29,8 +31,13 @@ keystand plan <site|VAR>... [--file list.txt] [--profile EMAIL] [--json]
                                      # (endToEnd, routes, blockers, humanSteps; missing -> recipe/registry facts only),
                                      # the settings for that profile and sites.json. VAR names map through recipe envVar,
                                      # envAliases and the pattern catalog. Read-only: no site, no tab, no mint.
-                                     # keystand.plan/1 (schema/plan.v1.schema.json); exit 0 all ready, 2 the human has
-                                     # something to do, 1 error
+                                     # Text: READY is one line per method ("sign in with Google if needed, then
+                                     # make the key: a, b, c"); YOU FIRST names each site and the checklist steps it
+                                     # waits for; the checklist holds every step, printed once.
+                                     # keystand.plan/1 (schema/plan.v1.schema.json): status ok (all ready, nothing
+                                     # blocking), partly_ready (startNow lists the ready sites an agent can get now;
+                                     # the rest wait for the human) or needs_human (none can start).
+                                     # Exit 0 ok or partly_ready, 2 needs_human, 1 error
 keystand add <site> [--label L] [--account A] [--var V] [--to T] [--env F] [--prefix P] [--json]
                                      # a key you already have (everything else failed, or you made it by hand),
                                      # typed or pasted at a prompt with echo off: nothing shows, not even dots or a
@@ -77,7 +84,11 @@ keystand up [--dry-run] [--json] [--new]   # get every site in .keystand.json: r
                                      # ready -> action store_not_ready with store, reason, nothing_created)
 keystand stores [--json]                # every store: installed / ready / mode, one next action per line
 keystand doctor [--json]               # helper, extension, config, Keychain, stores, pending work
-                                     # (+ one warning when a newer CLI is released, with the update command)
+                                     # (+ one warning when a newer CLI is released, with the update command).
+                                     # The ledger line counts keys, not pending rows; an interrupted mint (a
+                                     # pending row older than 10 minutes: the run may have made a key) is one
+                                     # warning naming each site, date and row id, with `keystand forget <id>` for
+                                     # a row whose keys page shows no stray key; a younger one is "being made now"
 keystand update [--json]               # this CLI and each connected extension against the latest released versions
                                      # (the signed feed's `release` block; the helper's GET /version), the one
                                      # command that updates this install (brew upgrade keystand | npm install -g
@@ -85,7 +96,9 @@ keystand update [--json]               # this CLI and each connected extension a
                                      # restart-the-helper reminder. Downloads and runs nothing; exit 0.
                                      # --json: keystand.result/1 + `versions` (keystand.versions/1)
 keystand settings [--json] [--profile EMAIL]   # every setting (sign-in and approvals): effective value and where each
-                                     # came from (default / global / profile / project); no --profile: global + each profile's own
+                                     # came from (default / global / profile / project); no --profile: global + each profile's own.
+                                     # Text: plain words by group ("Create accounts  no"), the raw name, value and
+                                     # source dimmed beside (docs/settings.md); --json unchanged
 keystand settings set <name> <value> [--profile EMAIL]   # sign_in, sign_up, accept_terms, email_codes, magic_links on|off;
                                      # sso_providers google,github|none; mint_approval popup|terminal|trusted;
                                      # revoke_approval popup|trusted_own|trusted; delete_click_approval, recipe_review
@@ -189,7 +202,8 @@ keystand rowclick <siteKeyId> "<text>" [--confirm text|NONE] [--name KEYNAME]   
                                      # key's name, in that one row and no other
 keystand openlink "<text>" | tabs | closetabs [hosts] | tidytabs | clear   # the session's domains only
 keystand save <site> [--var V]         # write your own recipe from the learn session (= learn finish)
-keystand pair <code> | pair list | pair revoke <profile|--all>   # pair the extension with this helper
+keystand pair <code> | pair list | pair revoke <profile|--all>   # pair the extension with this helper: <code> is
+                                     # the 6-digit code the Keystand setup page (or the Keystand popup) shows
 keystand signin [--route sso|email|autofill|auto] [--email-from S]   # sign in on the session tab (policy-gated)
 keystand gmail-code [--from S] [--since MIN] [--u N] [--profile P]   # the newest emailed verification code (read-only)
 keystand debug screenshot <file.png>   # human only: a PNG of the session tab, keys covered
@@ -243,7 +257,7 @@ printed or put in a URL, argv or env.
 - Keystand can be loaded in more than one Chrome profile. Each copy sends its profile email (`X-Keystand-Profile`) when it polls, and the helper only hands it jobs for that profile. The profile a poll speaks for is its **pairing's** (the profile the extension named when it was paired): a header naming another profile is ignored and logged, so one paired copy never pulls another profile's jobs; a copy paired while Chrome had no signed-in profile (`unknown`) takes the first profile it then names, once, if no other pairing has it. To move a copy to another profile, pair it again. `/ack` and `/result` are accepted only from the copy the job was handed to.
 - `keystand profiles [--json]` (`keystand.profiles/1`) lists one line per profile (connected or just seen before): how many sites it is signed in to and which sites are pinned to it. `keystand profiles <email>` shows that profile's sites and `keystand profiles --site NAME` shows one site across profiles: site account, state (signed-in / signed-out / unknown), when it was checked, source (scan / mint / pinned). `--json` carries every profile (with firstSeen/lastSeen) and every row, narrowed by the same two arguments. A first `/next` poll from an unknown profile records it in `sites.json`.
 - Two files in `~/.keystand/`. `profiles.json` (`{site: profile}`) is hand-written or set with `keystand profiles set|unset <site> [profile]`: **manual, authoritative, never written by a scan or a run**. `sites.json` (`keystand.sites/1`, `src/core/siteprofiles.ts`) is learned: `{profiles: {email: {firstSeen, lastSeen}}, sites: {site: [{profile, account, state, checkedAt, source}]}}`, one row per (site, profile); a bare `{site: [rows]}` or `{site: "profile"}` file is migrated on load. No cookie values, keys or page URLs.
-- Routing (`kgsites.route`, via `pick_profile`; never guesses): `--profile` (or `KEYSTAND_PROFILE`); with `--account <site login>` (on `get`/`up`/`rotate`) the one connected profile recorded signed-in as that login; else the manual `profiles.json` entry if that profile is connected; else the one connected profile recorded signed-in; several signed in -> 409 `kind: ambiguous` listing profile + site account and how to choose (`get` exits 2 `needs_human`; `res.profiles` has the candidates); none signed in with several connected -> 409 telling the human to sign in, then `profiles scan`; a single connected profile is used as before. **A drive session picks its profile once:** `session start <site> [--profile EMAIL]` (or `KEYSTAND_PROFILE`) runs this same routing at start; an ambiguous or unmatched choice stops there with how to choose, never later. The profile is stored in the session, so `open`, `click`, `look`… all run in it and never re-route; a `--profile` naming a different one is refused (`kind: session-profile`), and a pinned profile that is no longer connected is an error, never replaced by another. Every browser command prints `profile: <email>` on stderr (and has `profile` in `--json`), and `session start` warns when that profile's extension is older than the helper. `learn start` does the same. Only `info`, which has no session, takes `--profile`/`KEYSTAND_PROFILE` per call. `revoke` prefers the profile the ledger says made the key.
+- Routing (`kgsites.route`, via `pick_profile`; never guesses): `--profile` (or `KEYSTAND_PROFILE`); with `--account <site login>` (on `get`/`up`/`rotate`) the one connected profile recorded signed-in as that login; else the manual `profiles.json` entry if that profile is connected; else the one connected profile recorded signed-in; several signed in -> 409 `kind: ambiguous` listing profile + site account and how to choose (`get` exits 2 `needs_human`; `res.profiles` has the candidates); none signed in with several connected -> 409 telling the human to sign in, then `profiles scan`; a single connected profile is used as before. **A drive session picks its profile once:** `session start <site> [--profile EMAIL]` (or `KEYSTAND_PROFILE`) runs this same routing at start; an ambiguous or unmatched choice stops there with how to choose, never later. The profile is stored in the session, so `open`, `click`, `look`… all run in it and never re-route; a `--profile` naming a different one is refused (`kind: session-profile`), and a pinned profile that is no longer connected is an error, never replaced by another. Every browser command prints `profile: <email>` on stderr (and has `profile` in `--json`), and `session start` warns when that profile's extension is older than the helper. `learn start` does the same. Only `info`, which needs no session, takes `--profile`/`KEYSTAND_PROFILE` per call; `info --session NAME` asks about that session's own profile (a `--profile` still wins), so several connected profiles need no `--profile` there. `revoke` prefers the profile the ledger says made the key.
 - `keystand profiles scan [site...]` (default: every recipe) sends a **`probe` job** (engine 5) to each connected profile, one profile and one site at a time. `probeSite` in `background.js` never creates or clicks anything: recipe `loginCookie` presence first (no tab); else one background tab on `keysPage` (or `startUrl`), closed afterwards, checked against `loginPatterns` and `looksLikeLogin`; the site account is read when the recipe has `account` info. 30 s per site. A start page that is not the keys page can only prove signed-out (else `unknown`). The pure decision is `classifyProbe` in `extension/probe.js` (tests: `tests/probe.test.js`); mail/calendar/banking hosts are refused (`sensitiveHost`). An extension older than engine 5 is skipped with a message.
 - Learning: every successful mint and revoke records `{site, profile, account, source: mint}`; a canary (`sites test`) records scan results; a run that ends at a login page (`needs-login`) records signed-out for that profile, so the next routing sees it. `sites test` no longer writes `profiles.json`.
 

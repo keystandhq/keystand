@@ -478,6 +478,7 @@ function cmdPermissions(): number {
 const HELP = `keystand ${VERSION} (engine ${ENGINE})
 ${START_HERE.join("\n")}
 usage:
+  keystand get <site> [--var V] [--env F] [--to T] [--new] [--label L|--id ID] [--json]   reuse a working key or make one in your Chrome; it goes to your stores (.env by default), never to the screen
   keystand start | stop               run Keystand in the background, now and at every login
   keystand serve                      the same, in this terminal (from a checkout)
   keystand pair <code> | pair list | pair revoke <profile|--all>
@@ -507,7 +508,7 @@ usage:
   keystand get cloudflare [--preset wrangler | --perm p] [--scope k=v]   no --perm: the wrangler preset (+ CLOUDFLARE_ACCOUNT_ID)
   keystand gmail          the Python build's Gmail-API commands are not ported: it points to gmail-code
   keystand learn start <site> [--start-url U] [--domains D] | learn mint <ref> [--prefix P] | learn finish [--env-var V]
-  keystand learn test <site> [--done] | learn undo | learn show      (learning by recording; Phase 3)
+  keystand learn test <site> [--done] | learn undo | learn show      (learning by recording)
   keystand heal <site> [--scope k=v] | heal apply <ref>              (replay up to the mint; fix a broken step)
   keystand mcp                        the MCP server on stdio (claude mcp add keystand -- keystand mcp)
   keystand webmcp mint <tool>         a site's own WebMCP create-key tool (KEYSTAND_WEBMCP=1; approval)
@@ -535,6 +536,26 @@ usage:
   keystand about [--json]             what an agent needs first: where to start, exit codes, commands by purpose
   keystand skill-md                   print the agent skill (skills/keystand/SKILL.md)
   keystand licenses | permissions | --version`;
+
+/** HELP lines `keystand help` leaves out; `keystand help --all` shows them: running Keystand from a checkout, the old
+ * Python build's gmail note, recipe and feed maintenance, the engine's learning internals and debugging. */
+const DEV_HELP =
+  /^ {2}keystand (serve|gmail|learn test|feed pull|webmcp|recipe (bundle|convert|import|probe-check|lint|rm|pull))(?=\s)/;
+
+/** `keystand help` (not a terminal): the usage list without the lines for working on Keystand itself. */
+export function shortHelp(full = HELP): string {
+  const lines = full.split("\n");
+  const out: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (DEV_HELP.test(lines[i])) {
+      while (i + 1 < lines.length && /^ {6,}/.test(lines[i + 1])) i++; // and its continuation lines
+      continue;
+    }
+    out.push(lines[i]);
+  }
+  out.push("  (for working on Keystand itself: serve, recipe maintenance, learning internals: keystand help --all)");
+  return out.join("\n");
+}
 
 /** The command, then its anonymous usage event (src/core/telemetry.ts; never throws, never changes the exit code). */
 export async function main(argv: string[]): Promise<number> {
@@ -582,7 +603,7 @@ async function dispatch(argv: string[]): Promise<number> {
       const word = cmd === "help" ? sub : cmd; // `help get`, `get --help`
       if (cmd === "help" && a.flags["--all"]) {
         if (ui) show(screens.helpIndex(ui, summaries()));
-        else out(index());
+        else out(`${HELP}\n\nEvery command (keystand help <command> for one):\n${index()}`);
         return 0;
       }
       const r = word ? lookup(word) : null;
@@ -596,7 +617,7 @@ async function dispatch(argv: string[]): Promise<number> {
         return 1;
       }
       if (ui) show(screens.home(ui, VERSION));
-      else out(HELP);
+      else out(shortHelp());
       return cmd ? 0 : 2;
     }
     if (cmd === "licenses") {
@@ -799,7 +820,7 @@ async function dispatch(argv: string[]): Promise<number> {
       }
     }
     if (uiErr) screens.unknownCommand(uiErr, a.pos.join(" ")).forEach((l) => err(l));
-    else err(`keystand: unknown command: ${a.pos.join(" ")}\n${HELP}`);
+    else err(`keystand: unknown command: ${a.pos.join(" ")}\n${shortHelp()}`);
     return 2;
   } catch (e) {
     if (e instanceof UsageError) {

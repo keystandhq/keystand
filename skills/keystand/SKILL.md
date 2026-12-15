@@ -60,7 +60,7 @@ Call `keystand` on its own, not chained (`&&`, `;`), piped or inside `$(...)`: C
 
 **First run (the tour).** For a new user, `keystand tour --json` returns the steps to follow: get a first key, then Keystand itself uses it once (Deepgram says a line aloud and the setup page in Chrome shows a Play button, or WeatherAPI gives the weather where they are). Run the `run` command of each step, tell the user the result, and never ask for or show a key. `needs_human` carries the exact sentence to tell them (Keystand won't sign up for them unless `sign_up` is on). Exit 3 means the key is delivered but the demo call failed (relay `message`). `keystand tour weather --city NAME` if it couldn't find their location; `keystand tour --reset` to start again.
 
-Run `keystand start` if Keystand isn't running (`keystand doctor` says); it then also starts at login. The Chrome extension must be paired once (`keystand pair <code from the popup>`).
+Run `keystand start` if Keystand isn't running (`keystand doctor` says); it then also starts at login. The Chrome extension must be paired once (`keystand pair <code>`, the 6-digit code the Keystand setup page or popup shows).
 
 Older names are still read: `~/.keyrack`, `.keyrack.json`, `KEYRACK_*`, `keyrack.*` schema names (Keystand was called Keyrack, and before that KeyGal).
 
@@ -191,9 +191,10 @@ Keystand knows which Chrome profile is signed in to which site, and as which sit
 ## Several keys at once
 Before a batch of gets (a new project, `keystand up`, a list of env vars), run `keystand plan <sites or VARs> --json`
 once. It reads only what Keystand knows (no site, no tab, no key) and sorts the sites into `ready`, `you_first`,
-`cant` and `not_learned`, plus `beforeYouStart` (one checklist, no repeats). Show the user the YOU FIRST steps and the
-checklist **once**, in plain words, then get the ready sites. Don't learn a `not_learned` site or change a setting
-the checklist names unless the user asks; settings are theirs to loosen.
+`cant` and `not_learned`, plus `beforeYouStart` (one checklist, no repeats). Exit 0 means some sites can start now
+(`startNow`; `status` is `ok` or `partly_ready`), exit 2 that none can without the user. Show the user the
+`beforeYouStart` checklist **once**, in plain words, then get the `startNow` sites. Don't learn a `not_learned` site
+or change a setting the checklist names unless the user asks; settings are theirs to loosen.
 
 ## Typical flow
 1. `keystand get openrouter --json` in the project folder.

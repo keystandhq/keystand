@@ -7,6 +7,8 @@
 // key, never an email (PROFILE_EMAIL, LOGIN), key ids like 3f9a2c1d.
 
 /** Exit codes shared by every command that prints a `keystand.result/1`. */
+import { ENUMS, isEnum, isMachine, NAMES } from "../src/core/policy.ts";
+
 export const RESULT_EXIT: [string, string][] = [
   ["0", "Done."],
   ["2", "A person has to do something first (sign in, unlock a vault, confirm, choose). The text says what."],
@@ -36,6 +38,20 @@ export interface Ref {
 }
 
 const J: [string, string] = ["--json", "Print machine-readable JSON instead of text."];
+
+/** `help settings` <name>: every setting, from the names list itself (src/core/policy.ts NAMES), with its values. */
+export function settingNames(): string {
+  const one = (n: string) =>
+    n === "sso_providers"
+      ? "`sso_providers` (google,github,microsoft, any of them, or none)"
+      : isEnum(n)
+      ? `\`${n}\` (${ENUMS[n].join("|")})`
+      : isMachine(n)
+      ? `\`${n}\` (on|off; per machine, no \`--profile\`; see [telemetry](/docs/telemetry/))`
+      : `\`${n}\` (on|off)`;
+  const all = NAMES.map(one);
+  return `${all.slice(0, -1).join(", ")} or ${all.at(-1)}.`;
+}
 const PROFILE: [string, string] = [
   "--profile EMAIL",
   "Use the Chrome profile signed in to Chrome as EMAIL. Only needed when Keystand runs in more than one profile.",
@@ -108,8 +124,11 @@ export const REF: Record<string, Ref> = {
       ["keystand plan OPENAI_API_KEY FAL_KEY --json"],
     ],
     exit: [
-      ["0", "Every site is ready end to end and nothing needs you."],
-      ["2", "Some sites need you first, can't be done, or aren't learned yet. The checklist says what."],
+      [
+        "0",
+        "At least one site can start now: every site is ready (`status: ok`), or `partly_ready` with `startNow` listing the ones an agent can get now while the rest wait for the checklist.",
+      ],
+      ["2", "No site can start without you (`needs_human`): the checklist says what to do first."],
       ["1", "Error (the list file can't be read)."],
     ],
     related: ["get", "up", "settings", "learn"],
@@ -269,8 +288,16 @@ export const REF: Record<string, Ref> = {
     group: "list",
     summary:
       "What a key from a site can do, from the site's brief: kinds of key, permissions, expiry and how it is revoked. Without a site, inside a session: the session tab's Chrome profile and extension version.",
-    flags: [["[<site>]", "The site. Leave it out inside a drive session."], J],
-    examples: [["keystand info openrouter"], ["keystand info", "inside a session"]],
+    flags: [
+      ["[<site>]", "The site. Leave it out inside a drive session."],
+      [
+        "--session NAME",
+        "Without a site: that session's own Chrome profile, so several connected profiles need no `--profile`.",
+      ],
+      PROFILE,
+      J,
+    ],
+    examples: [["keystand info openrouter"], ["keystand info --session mine", "inside a session"]],
     related: ["brief", "session", "get"],
   },
 
@@ -508,7 +535,7 @@ export const REF: Record<string, Ref> = {
     flags: [
       [
         "<name>",
-        "`sign_in`, `sign_up`, `accept_terms`, `email_codes`, `magic_links`, `sso_providers`, `mint_approval`, `revoke_approval`, `delete_click_approval` (popup|trusted), `recipe_review` (popup|trusted), `consent` (basic_only|any) or `anonymous_telemetry` (on|off; per machine, no `--profile`; see [telemetry](/docs/telemetry/)).",
+        settingNames(),
       ],
       ["--all trusted-defaults", "With `set`: several settings in one go, one `yes`."],
       ["--profile EMAIL", "That Chrome profile only (it must be one Keystand has seen: `keystand profiles`)."],
@@ -1175,7 +1202,10 @@ export const REF: Record<string, Ref> = {
       "The command reference in your terminal: what a command is for, its arguments and flags, examples, exit codes and related commands. It is read from the same source as these web pages, so the two always match.",
     flags: [
       ["<command>", "The command to explain (`keystand help get`). `keystand get --help` shows the same."],
-      ["--all", "One line for every command."],
+      [
+        "--all",
+        "Every usage line, including the ones for working on Keystand itself (running it from a checkout, recipe and feed maintenance), then one line for every command. Plain `keystand help` leaves those out and leads with `keystand get <site>`.",
+      ],
       J,
     ],
     examples: [["keystand help plan"], ["keystand help --all"]],
@@ -1227,8 +1257,11 @@ export const REF: Record<string, Ref> = {
   pair: {
     group: "doctor",
     summary:
-      "Pair the Chrome extension with this helper: the popup shows a 6-digit code and you confirm it here. Once per Chrome profile.",
-    subs: [["pair <code>", "Confirm the code the popup shows."], ["pair list", "Paired and waiting extensions."], [
+      "Pair the Chrome extension with this helper: the Keystand setup page (or the Keystand popup) shows a 6-digit code and you confirm it here. Once per Chrome profile.",
+    subs: [["pair <code>", "Confirm the code the setup page (or the popup) shows."], [
+      "pair list",
+      "Paired and waiting extensions.",
+    ], [
       "pair revoke <profile|--all>",
       "Remove a pairing.",
     ]],

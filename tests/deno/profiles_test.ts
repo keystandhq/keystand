@@ -91,11 +91,31 @@ Deno.test("diff: profiles scan with no helper (text and json): the same refusal"
 Deno.test("diff: doctor (json and text) with no helper: config, stores, ledger", async () => {
   const steps: Step[] = [{ args: ["doctor", "--json"] }, { args: ["doctor"] }];
   const r = await both(steps, [], { seed: SEED });
-  compare(steps, r, { ledger: false });
+  // the ledger lines changed on purpose (D-doctor-ledger, 2026-12-15): keys are counted without pending rows, and the
+  // interrupted mint names its site, date and row id with `forget`; the rest is still the frozen answer
+  const ledgerLine = (t: string) => /^(ledger: |\d+ interrupted mint)/.test(t);
+  const cut = (run: { code: number; stdout: string; stderr: string }, json: boolean) => ({
+    ...run,
+    stdout: json
+      ? JSON.stringify({
+        ...JSON.parse(run.stdout),
+        checks: JSON.parse(run.stdout).checks.filter((c: { text: string }) => !ledgerLine(c.text)),
+      })
+      : run.stdout.split("\n").filter((l) => !ledgerLine(l.replace(/^ {2}(ok|warn|fail) +/, ""))).join("\n"),
+  });
+  compare(steps, {
+    ...r,
+    py: { ...r.py, runs: [cut(r.py.runs[0], true), cut(r.py.runs[1], false)] },
+    ts: { ...r.ts, runs: [cut(r.ts.runs[0], true), cut(r.ts.runs[1], false)] },
+  }, { ledger: false });
   const j = JSON.parse(r.ts.runs[0].stdout);
   assertEquals(j.schema, "keyrack.doctor/1");
   assertEquals(j.checks[0].level, "fail");
   assertEquals(r.ts.runs[0].code, 1);
+  const led = j.checks.filter((c: { text: string }) => ledgerLine(c.text));
+  assertEquals(led[0].text, "ledger: 11 keys, 2 pending deliveries/deletions", "12 entries, one a pending row");
+  assert(/^1 interrupted mint, .*mistral \(2026-11-01, /.test(led[1].text), led[1].text);
+  assert(/forget [0-9a-f]{12}$/.test(led[1].next), led[1].next);
 });
 
 // ---------------------------------------------------------------- a real keystand helper + a fake extension
