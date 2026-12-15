@@ -33,7 +33,7 @@ and wait for a yes. A yes to one step is not a yes to the next.**
 | 5 | GitHub release, tag `v<version>` | `gh release create v<version> dist/release/* --generate-notes` | you, after a yes |
 | 6 | Website | `doppler run -p keystand -c dev --only-secrets CLOUDFLARE_API_TOKEN,CLOUDFLARE_ACCOUNT_ID -- deno task deploy:site` (`--dry-run` first) | you, after a yes |
 | 7 | npm: stage, then publish platform packages first, `keystand` last | `deno task release npm`, then `npm publish` in each `dist/release/npm/<pkg>` | **the maintainer** (2FA one-time code) |
-| 8 | Recipe feed | the command `ship` prints (`deno task feed …`, commit `v1/` to keystand-recipes' gh-pages) | you, after a yes |
+| 8 | Recipe feed | `deno task deploy:feed --dry-run`, then `deno task deploy:feed` (signs keystand-recipes **main**, pushes gh-pages, checks the live feed) | you, after a yes |
 | 9 | Tell installed copies | `deno task release latest`, commit, then the feed again | you, after a yes, only once the GitHub release (5), the website (6) and npm (7) are all live |
 | 10 | Homebrew tap, Chrome Web Store, Context7 | `deno task release formula`; dashboards | **the maintainer** |
 | 11 | Check | `deno task ship` until no ✗ | you |

@@ -173,7 +173,7 @@ export async function checks(): Promise<Check[]> {
         "Recipe feed",
         "behind",
         `serves ${String(fc).slice(0, 7)}, recipes.lock.json pins ${String(lock.commit).slice(0, 7)}`,
-        "deno task feed --out <dir> --commit <sha>, then commit v1/ to the gh-pages branch of keystand-recipes",
+        "deno task deploy:feed (builds from keystand-recipes main; --dry-run first)",
       ),
     );
   }
