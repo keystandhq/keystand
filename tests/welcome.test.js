@@ -62,3 +62,37 @@ test("welcome.html carries the sh command (a page that never runs the script is 
   const html = fs.readFileSync(path.join(__dirname, "..", "extension", "welcome.html"), "utf8");
   assert.ok(html.includes(SH) && html.includes('id="install-label"'));
 });
+
+test("the agent prompt asks the human for the two steps only they can do, then pair, then the tour (UX review 8)", () => {
+  for (const nav of [{ platform: "MacIntel", userAgent: "" }, { platform: "Win32", userAgent: "Windows NT" }]) {
+    const t = page(nav).els["agent-text"].textContent;
+    const order = ["run ", "Allow automation", "pair code", "keystand pair", "keystand tour", "only I can change settings"];
+    let last = -1;
+    for (const s of order) {
+      const i = t.indexOf(s, last + 1);
+      assert.ok(i > last, `${s} missing or out of order: ${t}`);
+      last = i;
+    }
+    assert.ok(!/keystand doctor/.test(t), "no doctor before pairing (it fails there)");
+  }
+  // the static page (no script) carries the same prompt as the script writes for macOS/Linux
+  const html = fs.readFileSync(path.join(__dirname, "..", "extension", "welcome.html"), "utf8");
+  assert.ok(html.includes(page({ platform: "MacIntel", userAgent: "" }).els["agent-text"].textContent));
+});
+
+test("setup page: .env by default, the sign-up switch is the human's (a command they run), never flipped from the page", () => {
+  const html = fs.readFileSync(path.join(__dirname, "..", "extension", "welcome.html"), "utf8");
+  assert.ok(html.includes(".env file by default") && !html.includes("your chosen vault"));
+  assert.ok(html.includes("keystand settings set --all trusted") && html.includes("asks you to type yes"));
+  assert.ok(html.indexOf("keystand settings set --all trusted") < html.indexOf('id="tour-agent"'), "before the tour");
+  assert.ok(/create and revoke keys without asking you/.test(html), "says what the one yes also allows");
+  assert.ok(!/sendMessage\(\{ type: "(settings|policy)/.test(SRC), "the page sends no settings change");
+  assert.ok(!/Keystand uses open-source, verified, programmatic/.test(html), "plain subtitle");
+});
+
+test("the Play error names the tour folder the way this computer writes it", () => {
+  const win = page({ platform: "Win32", userAgent: "" }).ctx;
+  const mac = page({ platform: "MacIntel", userAgent: "" }).ctx;
+  assert.strictEqual(vm.runInContext("tourDir", win), "%USERPROFILE%\\.keystand\\tour");
+  assert.strictEqual(vm.runInContext("tourDir", mac), "~/.keystand/tour");
+});
