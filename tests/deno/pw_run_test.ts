@@ -383,3 +383,30 @@ Deno.test({
     assertEquals("error" in off && off.errorInfo.kind, "off-domain");
   },
 });
+
+Deno.test({
+  name:
+    "playwright run: a create button that only appears after a slow bot check is waited for, not given up on at 8 s",
+  ignore: !HAVE,
+  async fn() {
+    const plan = planRecipe({
+      format: "keystand.recipe/2",
+      site: "slowdemo",
+      domains: ["slow.test"],
+      startUrl: "https://slow.test/keys",
+      keysPage: "https://slow.test/keys",
+      steps: [
+        { type: "click", selectors: [["text/Create"]] },
+        { type: "customStep", name: "keystand.mint", parameters: { selectors: [["text/Submit"]] } },
+      ],
+      // deno-lint-ignore no-explicit-any
+    } as any);
+    const html =
+      `<!doctype html><title>k</title><button id=c onclick="setTimeout(()=>{const b=document.createElement('button');b.textContent='Submit';document.body.appendChild(b)},10000)">Create</button>`;
+    await withPage("slow.test", { "/**": html }, async (page) => {
+      await page.goto("https://slow.test/keys");
+      const r = await runPlan(page, plan, { mode: "canary" });
+      assertEquals(r.status, "canary-ok", String(r.error));
+    });
+  },
+});

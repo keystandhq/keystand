@@ -245,6 +245,9 @@ async function fromElement(page: PwPage, locs: Loc[], prefix: string | null, bef
 
 const mask = (k: string) => `${k.slice(0, Math.min(6, k.length))}…${k.slice(-3)}`;
 
+/** How long the create button may take to appear (a bot check that clears on its own). */
+const MINT_WAIT_MS = 60000;
+
 export async function runPlan(page: PwPage, plan: PwPlan, o: RunOpts = {}): Promise<RunResult> {
   const label = o.label ?? `ks-test-${plan.site}`;
   const mode = o.mode ?? "canary";
@@ -375,7 +378,10 @@ export async function runPlan(page: PwPage, plan: PwPlan, o: RunOpts = {}): Prom
         await page.setViewportSize({ width: s.width, height: s.height });
         return ok();
       case "mint": {
-        const el = await find(page, s.locs, { ...pickOf(s), timeoutMs, scopes });
+        // The create button can be held back by a site's own bot check that settles by itself (Groq's Cloudflare check
+        // clears after ~30 s and only then shows Submit). Waiting is all that is done about it: the check is never
+        // touched, and nothing is clicked until the button is there.
+        const el = await find(page, s.locs, { ...pickOf(s), timeoutMs: Math.max(timeoutMs, MINT_WAIT_MS), scopes });
         if (!el) throw new Error(`step ${i}: the create button was not found`);
         if (mode === "canary") {
           log.push({ i, op: "mint", ok: true, note: "canary-stop" });
