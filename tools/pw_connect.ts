@@ -50,7 +50,9 @@ export async function connectExtension(
     timeout: o.timeoutMs ?? 90_000,
   });
   const ctx = browser.contexts()[0];
-  const page = await ctx.newPage();
+  // The extension already opened one blank tab for this connection: use it, so a run leaves no tab of its own behind
+  // (opening a second left an unused about:blank tab in the user's Chrome on every run).
+  const page = ctx.pages().find((p: { url(): string }) => p.url() === "about:blank") ?? (await ctx.newPage());
   return {
     page,
     close: async () => {
