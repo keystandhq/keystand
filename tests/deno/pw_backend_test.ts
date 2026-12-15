@@ -143,3 +143,12 @@ Deno.test("pw_job errorFor: a signed-out page and a stopped sign-in are the huma
   assertEquals([s.errorInfo.kind, s.errorInfo.step], ["step-failed", 2]);
   assertEquals(errorFor("error", "no key", 5, true).errorInfo.kind, "no-key");
 });
+
+Deno.test("the CLI parser gives pair playwright's --runner and --chrome-dir their values", async () => {
+  const { parseArgs } = await import("../../src/cli/main.ts");
+  const a = parseArgs(["pair", "playwright", "--runner", "C:\\k\\keystand", "--chrome-dir", "C:\\k\\chrome", "--keep"]);
+  assertEquals(a.pos, ["pair", "playwright"]);
+  assertEquals(a.flags["--runner"], "C:\\k\\keystand");
+  assertEquals(a.flags["--chrome-dir"], "C:\\k\\chrome");
+  assertEquals(a.flags["--keep"], true);
+});

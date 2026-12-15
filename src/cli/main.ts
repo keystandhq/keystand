@@ -126,6 +126,9 @@ const VALUED = new Set([
   "--file",
   // tour: a city for the weather demo
   "--city",
+  // pair playwright (docs/browser-backend.md): the checkout that runs it, and Chrome's user-data folder
+  "--runner",
+  "--chrome-dir",
 ]);
 // flags whose value is optional (Python nargs="?"): `--repo` alone means the current repo
 const OPTIONAL = new Set(["--repo"]);
@@ -508,7 +511,7 @@ usage:
   keystand get <site> [--var V] [--env F] [--to T] [--new] [--label L|--id ID] [--json]   reuse a working key or make one in your Chrome; it goes to your stores (.env by default), never to the screen
   keystand start | stop               run Keystand in the background, now and at every login
   keystand serve                      the same, in this terminal (from a checkout)
-  keystand pair <code> | pair playwright [--profile Default] [--stdin] [--use] | pair list | pair revoke <profile|playwright|--all>
+  keystand pair <code> | pair playwright [--profile Default] [--stdin] [--runner <checkout>] [--chrome-dir <folder>] [--keep] | pair list | pair revoke <profile|playwright|--all>
   keystand session start <site> [--label L] [--domains a.com,b.com] [--profile EMAIL] | session [status] | session end   [--session NAME]
   keystand open <url> | snapshot | look | click <ref> [--mint] | fill <ref> <value> | rows | info   (in a session)
   keystand signin [--route sso|email|autofill|auto] [--email-from S]   sign in on the session tab (policy-gated; keystand settings)
