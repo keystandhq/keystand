@@ -29,7 +29,6 @@ const ENV_ALLOW = [
   "TMP",
   "TMPDIR",
   "SystemRoot",
-  "SYSTEMROOT",
   "windir",
   "COMSPEC",
   "PATHEXT",
@@ -121,7 +120,16 @@ export async function pwMint(
     ["run", "-A", "--no-prompt", "tools/pw_job.ts"],
     {
       cwd: pw.runner.dir,
-      env: childEnv(o.env ?? ((n) => Deno.env.get(n))),
+      // a name the helper's own permissions don't list reads as absent, never an error
+      env: childEnv(
+        o.env ?? ((n) => {
+          try {
+            return Deno.env.get(n);
+          } catch {
+            return undefined;
+          }
+        }),
+      ),
       stdin,
       ms: (o.seconds ?? 360) * 1000,
     },

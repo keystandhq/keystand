@@ -271,6 +271,12 @@ const ENV4 = `${ENV},${STORE_AUTH_ENV.join(",")}`;
 const NET4 = [HELPER_NEXT, FEED_HOST, ...CHECK_HOSTS, ...API_MINT_HOSTS, ...STORE_REST_HOSTS]
   .filter((h, i, a) => a.indexOf(h) === i);
 
+/** Playwright as the browser (docs/browser-backend.md): the helper runs the `deno` a human recorded at `keystand pair
+ * playwright --runner` (tools/pw_job.ts, a cleared environment, the job on stdin) and passes it only these: the extension's
+ * token, deno's cache folder and the system drive. The CLI reads the token only in `pair playwright` (to see it is there). */
+export const PLAYWRIGHT_RUN = ["deno"];
+export const PLAYWRIGHT_ENV = ["PLAYWRIGHT_MCP_EXTENSION_TOKEN", "DENO_DIR", "SystemDrive"];
+
 /** Phase 4 CLI (`keystand`): as in the Python build, the stores, the ledger (SQLite + ledger.json) and the
  * local scan run in this process; only browser jobs go to the helper. Exception to plan §0 until Phase 6 splits the
  * binaries again: write is unscoped (Deno can't bake ~/.keystand), and every write goes through src/core/fs.ts. */
@@ -285,7 +291,7 @@ export const PHASE4_CLI: Profile = {
     "--allow-write",
     `--allow-net=${[...NET4, TELEMETRY_HOST, ...RELEASE_HOSTS].join(",")}`,
     `--allow-run=${[...STORE_CLIS, ...CLIPBOARD_CLIS, ...AUTOSTART_CLIS].join(",")}`,
-    `${ENV4},${CLIPBOARD_ENV.join(",")}`,
+    `${ENV4},${CLIPBOARD_ENV.join(",")},${PLAYWRIGHT_ENV[0]}`,
     "--allow-sys=hostname",
   ],
 };
@@ -302,8 +308,8 @@ export const PHASE4_HELPER: Profile = {
     "--allow-read",
     "--allow-write",
     `--allow-net=${NET4.join(",")}`,
-    `--allow-run=${STORE_CLIS.join(",")}`,
-    ENV4,
+    `--allow-run=${[...STORE_CLIS, ...PLAYWRIGHT_RUN].join(",")}`,
+    `${ENV4},${PLAYWRIGHT_ENV.join(",")}`,
     "--allow-sys=hostname",
   ],
 };
