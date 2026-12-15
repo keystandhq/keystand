@@ -345,6 +345,7 @@ export const UNGATED: string[] = [
   "reauthPatterns",
   "expiry",
   "perms",
+  "labelFormat", // helper-side: the label is made before the job is sent
   "apiMint",
   "emailVerify",
   "emailVerify.method",

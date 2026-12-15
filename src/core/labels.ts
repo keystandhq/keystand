@@ -135,3 +135,11 @@ export function candidate(e: any) {
     scope: k ? e.scope ?? null : null,
   };
 }
+
+/** A label for a form that takes only lowercase letters, digits and underscore (recipe labelFormat "snake"):
+ * "keystand-supabase-20261215" -> "keystand_supabase_20261215". Starts with a letter or underscore, at most 64. */
+export function snake(label: string): string {
+  let t = label.toLowerCase().replace(/[^a-z0-9_]+/g, "_").replace(/^_+(?=_)/, "").slice(0, 64);
+  if (!/^[a-z_]/.test(t)) t = "k_" + t;
+  return t.slice(0, 64);
+}

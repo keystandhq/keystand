@@ -88,6 +88,7 @@ export const TOP_KEYS = new Set([
   "apiSteps",
   "oneKey",
   "create",
+  "labelFormat",
 ]);
 // docs/agent-sign-in.md: how an agent may sign in (no password routes)
 export const SIGNIN_KEYS = new Set(["sso", "emailCode", "note"]);
@@ -910,6 +911,9 @@ export function lintTail(c: Ctx): void {
         }
       }
     }
+  }
+  if ("labelFormat" in r && r.labelFormat !== "snake") {
+    E.push('labelFormat: only "snake" (lowercase letters, digits and underscore)');
   }
   // engine 12: a one-key site rotates by revoking first, then creating (docs/recipes.md "one-key sites")
   if ("oneKey" in r && r.oneKey !== true) E.push("oneKey: must be true (or leave it out)");

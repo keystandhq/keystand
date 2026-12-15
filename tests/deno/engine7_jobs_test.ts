@@ -410,7 +410,9 @@ fakeTest(
       // (a recipe whose first step is the mint, Hyperbolic, can't fail "before the mint" at step 0: skipped here)
       // kind: api recipes (polar, now engine 9 via D40) mint helper-side with their own test below
       const sites = [...new Set([...ENGINE7, "deepgram"])].filter((s) =>
-        !RECIPES[s].apiMint && !RECIPES[s].steps?.[0]?.mints && RECIPES[s].kind !== "api"
+        !RECIPES[s].apiMint && !RECIPES[s].steps?.[0]?.mints && RECIPES[s].kind !== "api" &&
+        // a recipe that picks the user's own org/project ({scope:NAME}) needs --scope; scope.ts has its own tests
+        !JSON.stringify(RECIPES[s].steps).includes("{scope:")
       );
       // the get-job context is checked against the Python build's answers above
       const want: Obj[] = [];

@@ -375,6 +375,26 @@
         "recipes/supabase.json (maintainer-verified: lifecycle)"
       ]
     },
+    "supabase-publishable": {
+      "domains": [
+        "supabase.com"
+      ],
+      "reviewed": "2026-12-15",
+      "evidence": [
+        "https://supabase.com/docs/guides/api/api-keys",
+        "recipes/supabase-publishable.json (walked by hand on a real project)"
+      ]
+    },
+    "supabase-secret": {
+      "domains": [
+        "supabase.com"
+      ],
+      "reviewed": "2026-12-15",
+      "evidence": [
+        "https://supabase.com/docs/guides/api/api-keys",
+        "recipes/supabase-secret.json (walked by hand on a real project)"
+      ]
+    },
     "tavily": {
       "domains": [
         "tavily.com"

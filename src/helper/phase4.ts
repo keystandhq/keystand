@@ -341,7 +341,7 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }): Promise<Res> {
   }
   try {
     let label = labels.defaultLabel(site, env.slice(0, env.lastIndexOf("/")));
-    const pickLabel = b.label != null ? b.label : null;
+    let pickLabel = b.label != null ? b.label : null;
     const pickId = b.key_id != null ? b.key_id : null;
     if (pickLabel !== null && !labels.shapeOk(pickLabel)) {
       return [400, { error: "bad label (letters, digits, . _ -; max 128 chars)" }];
@@ -349,7 +349,12 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }): Promise<Res> {
     if (pickId !== null && !(typeof pickId === "string" && labels.ID_REF_RE.test(pickId))) {
       return [400, { error: "bad key id (4-12 hex characters)" }];
     }
+    // a form that takes only lowercase letters, digits and underscore (recipe labelFormat): the label is made that
+    // before the run, so the key's label and its name on the site are the same
+    const snaked = recipe.labelFormat === "snake";
+    if (snaked && pickLabel !== null) pickLabel = labels.snake(pickLabel);
     if (pickLabel !== null) label = pickLabel;
+    else if (snaked) label = labels.snake(label);
     const keyRegex = await keyRegexFor(h, site, recipe);
     const need = jobNeed(recipe, keyRegex);
     const eerr = h.engineError(target, need);

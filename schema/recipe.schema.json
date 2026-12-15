@@ -586,6 +586,13 @@
         }
       }
     },
+    "labelFormat": {
+      "type": "string",
+      "enum": [
+        "snake"
+      ],
+      "description": "The site's name field takes only lowercase letters, digits and underscore: the helper turns the key's label into that before the run, so the label and the name on the site are the same (helper-side, not engine-gated)"
+    },
     "oneKey": {
       "type": "boolean",
       "description": "The site allows one active key per account: rotate revokes first, then creates (needs create and revoke; engine 12)"

@@ -2568,6 +2568,48 @@
         }
       ]
     },
+    "supabase-publishable": {
+      "endToEnd": "yes",
+      "signIn": [
+        "github",
+        "password",
+        "sso-enterprise"
+      ],
+      "signUp": [
+        "github",
+        "password"
+      ],
+      "blockers": [],
+      "humanSteps": [],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-15",
+          "result": "publishable key made, matched and revoked through the recipe in a signed-in profile (full lifecycle)"
+        }
+      ]
+    },
+    "supabase-secret": {
+      "endToEnd": "yes",
+      "signIn": [
+        "github",
+        "password",
+        "sso-enterprise"
+      ],
+      "signUp": [
+        "github",
+        "password"
+      ],
+      "blockers": [],
+      "humanSteps": [],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-15",
+          "result": "secret key made, matched and revoked through the recipe in a signed-in profile (full lifecycle)"
+        }
+      ]
+    },
     "tavily": {
       "endToEnd": "yes",
       "signIn": [

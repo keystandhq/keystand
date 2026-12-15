@@ -1242,7 +1242,9 @@ function revealKey(r) {
   const isCopy = els.some((b) => labels(b).some((l) => /copy/.test(l)));
   const twins = els.length > 1 && !isCopy && els.every((b) => sig(b) === sig(els[0]));
   if (els.length !== 1 && !twins) { // name what the scope actually holds so the recipe is fixable from one run
-    const inv = cands.slice(0, 8).map((b) => `"${labels(b)[0] || "(unlabeled)"}"<${b.tagName.toLowerCase()}>`).join(" ");
+    // a control labelled with the key itself (a publishable key shown in its row) is never named: key-like text is hidden
+    const safeLbl = (t) => (/[A-Za-z0-9_-]{20,}/.test(t) ? "(key-like text)" : t);
+    const inv = cands.slice(0, 8).map((b) => `"${safeLbl(labels(b)[0] || "(unlabeled)")}"<${b.tagName.toLowerCase()}>`).join(" ");
     return { ok: false, why: `${els.length} reveal controls in ${where}; it has: ${inv || "no controls"}` };
   }
   if (isCopy && !Array.isArray(window.__keystandClip)) return { ok: false, why: "copy button but no clipboard hook" };

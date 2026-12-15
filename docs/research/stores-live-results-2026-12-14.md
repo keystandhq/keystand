@@ -187,3 +187,9 @@ faults, all fixed: `match` read the wrong Chrome profile's keys page when severa
 (it now uses the profile that made the key, as revoke does); a get from a folder under Desktop or Documents waited
 silently when macOS was asking whether the background helper may read it (now bounded, with a message); and the
 recipe had no way to pick the token's preset or expiry (`--scope preset=` and `--scope expiry=`, with defaults).
+
+Project keys (2026-12-15): `supabase-publishable` and `supabase-secret` run the whole lifecycle (get, match by the site's
+key id, revoke with the typed-name confirm, store copy deleted) on a real project. Two things the walkthrough taught: the
+delete dialog asks for the key's name typed in (`revoke.confirmType`), and a publishable row already shows the key, so
+the two kinds are two recipes (`readKey.reveal` needs its button). The old `anon` and `service_role` JWT pair is not
+covered yet.
