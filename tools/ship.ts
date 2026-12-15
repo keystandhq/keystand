@@ -11,7 +11,7 @@ const REPO = "keystandhq/keystand";
 const SITE = Deno.env.get("SITE_URL") ?? "https://keystand.dev";
 const FEED = "https://recipes.keystand.dev/v1/recipes.json";
 const TARGETS = ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"];
-const NPM = ["keystand", ...TARGETS.map((t) => `@keystand/${t}`)];
+const NPM = ["keystand", ...TARGETS.map((t) => `@keystand/${t}`), "@keystand/win32-x64"];
 
 export type State = "ok" | "behind" | "todo" | "unknown";
 export interface Check {

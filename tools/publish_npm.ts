@@ -23,7 +23,7 @@ if (Deno.args.some((a) => !["--dry-run", "--no-wait"].includes(a))) {
   console.error("usage: deno task publish:npm [--dry-run] [--no-wait]");
   Deno.exit(2);
 }
-const ORDER = ["darwin-arm64", "darwin-x64", "linux-x64", "linux-arm64", "keystand"];
+const ORDER = ["darwin-arm64", "darwin-x64", "linux-x64", "linux-arm64", "win32-x64", "keystand"];
 const say = (s: string) => console.log(`publish:npm: ${s}`);
 
 async function run(cmd: string, a: string[], cwd = ROOT, quiet = true): Promise<string> {
