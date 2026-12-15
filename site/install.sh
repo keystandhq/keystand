@@ -144,7 +144,6 @@ main() {
   say "  2. Pair it with the code the extension shows: $cmd pair <code>"
   say "  3. $cmd setup   (once: approvals, your coding agent)"
   say "     $cmd doctor"
-  [ -n "$running" ] && say "After a restart, start it again: cd ~ && $helper serve"
   return 0
 }
 

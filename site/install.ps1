@@ -178,7 +178,7 @@ function Install-Keystand {
   if ($running) {
     Say 'Keystand is running on this computer.'
   } else {
-    Say 'Start it from your home folder: cd ~; keystand-helper serve'
+    Say 'Start it: keystand start'
   }
   Say ''
   Say 'Next:'
