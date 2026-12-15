@@ -1,7 +1,7 @@
 // The public site: builds from repo data, leaks nothing key- or person-shaped, every page has its SEO basics,
 // key pages follow the content rules (site/STYLE.md), and the docs cover every command the CLI has.
 import { assert, assertEquals } from "./_assert.ts";
-import { build, MAX_STEPS, PROPS } from "../../site/build.ts";
+import { build, MAX_STEPS, PROPS, WORKS_WITH } from "../../site/build.ts";
 import {
   cmdUrl,
   COMMANDS,
@@ -721,3 +721,11 @@ Deno.test("social preview: every page carries og:image and a large twitter card;
       assert(c.length < 300_000, `${f} is ${c.length} bytes`);
     }
   }));
+
+Deno.test("homepage: the works-with panel names every store Keystand can write to", async () => {
+  const listed = new Set(WORKS_WITH.flatMap((g) => g.items.map((i) => i.id)));
+  const { STORES } = await import("../../src/helper/stores/registry.ts");
+  // wincred waits for the Windows release; authsome and onecli are detect-only
+  const missing = Object.keys(STORES).filter((n) => !listed.has(n) && !["wincred", "authsome", "onecli"].includes(n));
+  assertEquals(missing, []);
+});

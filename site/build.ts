@@ -1046,6 +1046,104 @@ const HERO_ART = (() => {
 </svg></div>`;
 })();
 
+/** The homepage "works with" panel. Names only what Keystand has an adapter for (docs/stores.md; a test checks every
+ * store is named). `x` marks the adapters that file calls experimental. */
+export const WORKS_WITH: { title: string; note: string; items: { id: string; name: string; x?: boolean }[] }[] = [
+  {
+    title: "Vaults and password managers",
+    note: "Keys go in and can be read back, reused and rotated.",
+    items: [
+      { id: "op", name: "1Password" },
+      { id: "bw", name: "Bitwarden" },
+      { id: "doppler", name: "Doppler" },
+      { id: "vault", name: "HashiCorp Vault" },
+      { id: "infisical", name: "Infisical" },
+      { id: "keychain", name: "macOS Keychain" },
+      { id: "secret-tool", name: "Linux keyring" },
+      { id: "pass", name: "pass" },
+      { id: "env", name: ".env files" },
+      { id: "latchkey", name: "Latchkey", x: true },
+    ],
+  },
+  {
+    title: "Cloud secret managers",
+    note: "For teams that already keep secrets in their cloud.",
+    items: [
+      { id: "aws-sm", name: "AWS Secrets Manager" },
+      { id: "gcp-sm", name: "Google Secret Manager" },
+      { id: "azure-kv", name: "Azure Key Vault", x: true },
+    ],
+  },
+  {
+    title: "Deploy targets",
+    note: "Send a key straight to where your app runs.",
+    items: [
+      { id: "gh-secret", name: "GitHub Actions" },
+      { id: "vercel", name: "Vercel" },
+      { id: "wrangler", name: "Cloudflare Workers" },
+      { id: "supabase", name: "Supabase" },
+      { id: "firebase", name: "Firebase" },
+      { id: "fly", name: "Fly.io" },
+      { id: "netlify", name: "Netlify", x: true },
+      { id: "railway", name: "Railway", x: true },
+      { id: "render", name: "Render", x: true },
+    ],
+  },
+];
+/** Store id -> the company icon already vendored for that company's key page. */
+const STORE_ICONS: Record<string, string> = {
+  doppler: "doppler",
+  "gh-secret": "github",
+  vercel: "vercel",
+  wrangler: "cloudflare",
+  supabase: "supabase",
+  netlify: "netlify",
+  railway: "railway",
+};
+
+/** Sites whose recipe has really made a key (docs-only and drafts don't count). */
+const providerCount = [...Deno.readDirSync(`${ROOT}recipes`)].filter((e) => {
+  if (!e.isFile || !e.name.endsWith(".json")) return false;
+  const level = JSON.parse(Deno.readTextFileSync(`${ROOT}recipes/${e.name}`)).verified?.level;
+  return ["canary", "minted", "lifecycle"].includes(level);
+}).length;
+
+/** The strip under the hero. Every number is counted, never typed. */
+function statsBanner(): string {
+  const places = (deploy: boolean) =>
+    WORKS_WITH.filter((g) => (g.title === "Deploy targets") === deploy).reduce((n, g) => n + g.items.length, 0);
+  const stat = (n: string, label: string, href: string) => `<a href="${href}"><b>${n}</b><span>${label}</span></a>`;
+  return `<div class="stats"><div class="wrap">${stat(String(providerCount), "API key providers", "#sites")}${
+    stat("Chrome", "on macOS and Linux", "#works-with")
+  }${stat(String(places(false)), "vaults and secret stores", "#works-with")}${
+    stat(String(places(true)), "deploy targets", "#works-with")
+  }</div></div>`;
+}
+
+function worksWith(): string {
+  const mark = (id: string, name: string) => {
+    const file = STORE_ICONS[id] ?? `store-${id}`;
+    return exists(`${STATIC}/icons/${file}.svg`)
+      ? `<span class="tile tile-md tile-icon" aria-hidden="true"><img src="/icons/${file}.svg" width="18" height="18" alt="" loading="lazy" decoding="async"></span>`
+      : `<span class="tile tile-md" aria-hidden="true">${
+        esc(name.replace(/^[^A-Za-z0-9]+/, "")[0].toUpperCase())
+      }</span>`;
+  };
+  const groups = WORKS_WITH.map((g) =>
+    `<div class="ww-group"><h3>${esc(g.title)}</h3><p>${esc(g.note)}</p><ul>${
+      g.items.map((i) => `<li>${mark(i.id, i.name)}<span>${esc(i.name)}</span>${i.x ? "<i>experimental</i>" : ""}</li>`)
+        .join("")
+    }</ul></div>`
+  ).join("");
+  return `<section class="works" id="works-with"><div class="wrap">
+  <h2>Works with your browser and your vault.</h2>
+  <div class="ww-browser">${
+    mark("chrome", "Chrome")
+  }<div><b>Google Chrome</b><span>The Keystand extension, on macOS and Linux. Other browsers are not supported yet.</span></div></div>
+  <div class="ww-grid">${groups}</div>
+</div></section>`;
+}
+
 function renderIndex(pages: Page[]): string {
   const listed = pages.filter(live);
   const more = pages.length - listed.length;
@@ -1065,6 +1163,7 @@ function renderIndex(pages: Page[]): string {
   <pre class="term" aria-label="Example: keystand get anthropic --to 1password saves ANTHROPIC_API_KEY to 1Password"><code><span class="t-dim">$</span> ${CLI} get anthropic --to 1password
   <span class="t-ok">ok</span>  ANTHROPIC_API_KEY saved to <span class="t-b">1Password</span> (vault Dev)</code></pre>
 </div>${HERO_ART}</div></section>
+${statsBanner()}
 ${
     PROPS.map((v, i) =>
       `<section class="prop prop-${i % 2 ? "b" : "a"}" id="${
@@ -1076,6 +1175,7 @@ ${
       }</figure></div><p class="prop-cap"><span class="prop-len">${esc(v.len)}</span>${esc(v.what)}</p></div></section>`
     ).join("\n")
   }
+${worksWith()}
 <section class="home-dir" id="sites"><div class="wrap">
   <h2>${pages.length} APIs, one command each</h2>
   <p class="search-status" data-search-status role="status" aria-live="polite"></p>
