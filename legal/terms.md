@@ -1,6 +1,6 @@
 # Keystand Terms of Use
 
-Version: 2026-12-14 (draft: to be reviewed by a lawyer before public launch)
+Version: 2026-12-14
 
 ## In short
 

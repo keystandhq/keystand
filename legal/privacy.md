@@ -1,6 +1,6 @@
 # Keystand Privacy Policy
 
-Version: 2026-12-14 (draft: to be reviewed by a lawyer before public launch)
+Version: 2026-12-14
 
 This policy covers Keystand: the command-line tool and helper, the Chrome extension, the signed recipe feed, the
 anonymous usage receiver and the website at keystand.dev (together, "Keystand"). Keystand is made by an individual
