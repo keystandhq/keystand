@@ -214,6 +214,28 @@ function compact(o: Record<string, string | null>): Record<string, string> {
   return out;
 }
 
+/** A tiny reader for a flat, two-level YAML file (no dependency, no anchors, lists or multi-line values): every
+ * `key: value` as "key", or "section.key" under an unindented `section:`. Quotes and trailing comments are dropped. */
+export function yamlFlat(text: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  let section = "";
+  for (const line of text.split(/\r?\n/)) {
+    const m = /^(\s*)([A-Za-z0-9_.-]+)\s*:\s*(.*?)\s*$/.exec(line);
+    if (!m || line.trimStart().startsWith("#")) continue;
+    const [, indent, key] = m;
+    let v = m[3];
+    if (!indent) section = "";
+    const q = /^(['"])(.*)\1(\s+#.*)?$/.exec(v);
+    v = q ? q[2] : v.replace(/\s+#.*$/, "");
+    if (!v) {
+      if (!indent) section = key;
+      continue;
+    }
+    out[indent && section ? `${section}.${key}` : key] = v;
+  }
+  return out;
+}
+
 /** {store: {why, opts, ...}} for every vault / deploy target the repo hints at. */
 export async function markers(root: string, sc: Pick<ProjectScan, "op_files" | "workflow_vars">) {
   const found: Record<string, Record<string, any>> = {};
@@ -231,19 +253,22 @@ export async function markers(root: string, sc: Pick<ProjectScan, "op_files" | "
       break;
     }
   }
-  let f = join(root, ".infisical.json");
-  if (await isFile(f)) {
-    const d = jsonObj(await readSmall(f));
-    found.infisical = {
-      why: ".infisical.json",
-      opts: compact({ project_id: ok("opaque", d.workspaceId), environment: ok("name", d.defaultEnvironment) }),
-    };
+  // `infisical init` writes .infisical.yaml now (secrets-management.project-id); older CLIs wrote .infisical.json
+  // (workspaceId). The first one found wins.
+  for (const n of [".infisical.yaml", ".infisical.yml", ".infisical.json"]) {
+    if (!(await isFile(join(root, n)))) continue;
+    const t = (await readSmall(join(root, n))) ?? "";
+    const d = n.endsWith(".json") ? jsonObj(t) : yamlFlat(t);
+    const pid = d["secrets-management.project-id"] ?? d["project-id"] ?? d.workspaceId;
+    const env = d["secrets-management.default-environment"] ?? d.defaultEnvironment ?? d["default-environment"];
+    found.infisical = { why: n, opts: compact({ project_id: ok("opaque", pid), environment: ok("name", env) }) };
+    break;
   }
   if (sc.op_files.length) {
     const tpl = sc.op_files.find((x) => x.endsWith(".env.tpl")) ?? sc.op_files[0];
     found.op = { why: `op:// references in ${tpl}`, opts: {}, env_file: tpl };
   }
-  f = join(root, "fly.toml");
+  let f = join(root, "fly.toml");
   if (await isFile(f)) {
     const app = ok("name", first(/^\s*app\s*=\s*['"]([^'"]+)['"]/, await readSmall(f)));
     found.fly = { why: "fly.toml", opts: app ? { app } : {} };

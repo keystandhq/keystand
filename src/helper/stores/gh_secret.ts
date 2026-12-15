@@ -115,7 +115,7 @@ export class GhSecretStore extends Store {
     const row = rows.find((r) => get(r, "name") === variable);
     if (!row) return "absent";
     const upd = parseTs(get(row, "updatedAt")), ours = parseTs(ptr.at);
-    if (upd !== null && ours !== null && upd > ours + 2 * 60_000) return "absent"; // changed after Keystand wrote it
+    if (upd !== null && ours !== null && upd > ours + 2 * 60_000) return "left_alone"; // changed after Keystand wrote it
     await this.cli(["secret", "delete", variable, ...t]);
     return "deleted";
   }

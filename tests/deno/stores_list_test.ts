@@ -58,7 +58,7 @@ fakeTest("list: a gh secret changed after Keyrack wrote it is left alone", async
   const gh = await f.store("gh");
   for (const v of Object.values(gh.secrets) as any[]) v.updatedAt = "2999-01-01T00:00:00Z";
   await Deno.writeTextFile(`${f.state}/gh.json`, JSON.stringify(gh));
-  assertEquals(await s.delete(p, await ctx()), "absent");
+  assertEquals(await s.delete(p, await ctx()), "left_alone");
 });
 
 fakeTest("list: fly listing and redeploy", async (f) => {

@@ -58,7 +58,7 @@ const SPECS: Record<string, [Record<string, any>, Record<string, string>, string
   "op": [{ vault: "Keyrack" }, { OP_SERVICE_ACCOUNT_TOKEN: "ops_fake" }, "op", "stdin"],
   "bw": [{}, { BW_SESSION: "sess" }, "bw", "stdin"],
   "pass": [{}, {}, "pass", "stdin"],
-  "doppler": [{ project: "app", config: "dev" }, { DOPPLER_TOKEN: "dp.st.fake" }, "doppler", "stdin"],
+  "doppler": [{ project: "app", config: "dev" }, { DOPPLER_TOKEN: "dp.pt.fake" }, "doppler", "stdin"],
   "aws-sm": [{ region: "us-east-1" }, {}, "aws", "file"],
   "gcp-sm": [{ project: "proj" }, {}, "gcloud", "stdin"],
   "azure-kv": [{ vault: "kv" }, {}, "az", "file"],
@@ -371,7 +371,7 @@ for (const name of Object.keys(SPECS)) {
         if (!(e instanceof StoreError)) throw e;
         r = e.kind;
       }
-      assert(["refused", "absent"].includes(r), r);
+      assert(["refused", "absent", "left_alone"].includes(r), r);
       assertEquals(await x.items(), 1);
       assertEquals(await s.delete(oldPtr, ctx), "deleted");
       assertEquals(await x.items(), 0);
@@ -390,7 +390,7 @@ for (const name of Object.keys(SPECS)) {
       r = e.kind;
     }
     if (!s.caps.write_only) { // deploy targets carry no id; the flow checks the ledger instead
-      assert(["refused", "absent"].includes(r), r);
+      assert(["refused", "absent", "left_alone"].includes(r), r);
       assertEquals(await x.items(), 1);
     }
   });

@@ -125,7 +125,7 @@ export class RenderStore extends Store {
     const [sid, variable] = this.parse(ptr);
     const v = (await this.values(sid)).get(variable);
     if (v === null || v === undefined) return "absent";
-    if (ctx && typeof v === "string" && (await new Secret(v).sha256()) !== ctx.sha256) return "absent";
+    if (ctx && typeof v === "string" && (await new Secret(v).sha256()) !== ctx.sha256) return "left_alone";
     await this.call("DELETE", `services/${this.svc(sid)}/env-vars/${quote(variable)}`);
     return "deleted";
   }

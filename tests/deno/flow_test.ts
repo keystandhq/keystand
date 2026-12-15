@@ -339,7 +339,7 @@ both("flow: an env line whose value changed is left alone", async (w0) => {
   await Deno.writeTextFile(w.env, "EXAMPLE_API_KEY=someone-elses-value\n");
   const [deleted] = await (await flowOf(w)).cleanup(eid, pj);
   assert((await Deno.readTextFile(w.env)).includes("someone-elses-value"));
-  assertEquals(deleted.find((d: any) => d.store === "env").result, "absent");
+  assertEquals(deleted.find((d: any) => d.store === "env").result, "left_alone");
 }, { git: true });
 
 both("flow: env is unreachable from another project", async (w0) => {

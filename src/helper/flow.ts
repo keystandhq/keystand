@@ -580,12 +580,14 @@ export class Flow {
     const out: Target[] = [];
     for (const [name, opts] of targets) {
       let linked: Record<string, string> | null = null;
-      if (this.registry[name]) linked = await this.openStore(name, opts).folderScope(root);
+      const pinned = new Set<string>(pinnedBy[name] ?? []);
+      const st = this.registry[name] ? this.openStore(name, opts) : null;
+      if (st) linked = await st.folderScope(root);
       if (!linked) {
-        out.push([name, opts]);
+        const note = st?.unlinkedNote(pinned); // no link: say which (global) options were used
+        out.push([name, note ? { ...opts, _note: note } : opts]);
         continue;
       }
-      const pinned = new Set<string>(pinnedBy[name] ?? []);
       const next: Record<string, any> = { ...opts };
       const moved: string[] = [];
       for (const [k, v] of Object.entries(linked)) {
@@ -1537,7 +1539,17 @@ export class Flow {
         });
         continue;
       }
-      deleted.push({ store: p.store, to: this.describe(p), result: how });
+      // left_alone: the name holds another value (or not our marker) now; nothing was deleted, the ledger forgets it
+      const note = how === "deleted" ? this.openStore(p.store, null, p.scope ?? null).deletedNote() : null;
+      deleted.push({
+        store: p.store,
+        to: this.describe(p),
+        result: how,
+        ...(how === "left_alone"
+          ? { why: "it holds another value now, so it isn't this key's copy; not deleted" }
+          : {}),
+        ...(note ? { note } : {}),
+      });
       await this.ledger.update(eid, (x_) => {
         x_.pointers = (x_.pointers ?? []).filter((q: Pointer) => !(q.store === p.store && q.loc === p.loc));
         x_.pending = (x_.pending ?? []).filter((q: any) => !(["delete", "facts"].includes(q?.op) && q?.loc === p.loc));
