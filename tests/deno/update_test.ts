@@ -96,7 +96,7 @@ Deno.test("install channel: from the executable path; one fixed command each", (
   assertEquals(UPDATE_COMMANDS, {
     brew: "brew upgrade keystand",
     npm: "npm install -g keystand",
-    curl: "curl -fsSL https://keystand.dev/install.sh | sh",
+    curl: "keystand update --install",
     powershell: "irm https://keystand.dev/install.ps1 | iex",
     checkout: "git pull && deno task compile",
     source: "git pull",

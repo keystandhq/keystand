@@ -1299,12 +1299,25 @@ export const REF: Record<string, Ref> = {
   update: {
     group: "doctor",
     summary:
-      "Is a newer Keystand CLI or extension released? Prints this version, the latest, the one command that updates this install (Homebrew, npm, the install script or a git checkout) and the reminder to restart the helper. It downloads and runs nothing.",
+      "Is a newer Keystand CLI or extension released? Prints this version, the latest, the one command that updates this install (Homebrew, npm, keystand update --install, or a git checkout) and the reminder to restart the helper. Without --install it downloads and runs nothing.",
     about:
-      "The latest versions come from the signed recipe feed the helper already checks; the running helper adds the extensions connected to it. The extension's popup shows the same as a card.",
-    flags: [J],
-    examples: [["keystand update"], ["keystand update --json", "keystand.result/1 with a versions object"]],
-    exit: [["0", "Always (it only reports)."]],
+      "The latest versions come from the signed recipe feed the helper already checks; the running helper adds the extensions connected to it. The extension's popup shows the same as a card. With --install (an install made by the install script; Homebrew, npm and a checkout keep their own command), Keystand downloads that release from GitHub, checks it the way install.sh does (both signatures over SHA256SUMS by the pinned release key, then the archive's checksum; any failure changes nothing), swaps in keystand, keystand-helper and the unpacked extension in ~/.local/share/keystand/extension, restarts the helper if it runs at login, and asks the extension to reload.",
+    flags: [
+      ["--install", "Download, verify and install the latest release (install-script installs only)."],
+      J,
+    ],
+    examples: [
+      ["keystand update"],
+      ["keystand update --install", "verify and install the latest release, restart the helper, reload the extension"],
+      ["keystand update --json", "keystand.result/1 with a versions object"],
+    ],
+    exit: [
+      ["0", "Reported; or installed; or already up to date."],
+      [
+        "1",
+        "--install refused: another install method, latest unknown, or the download didn't verify (nothing changed).",
+      ],
+    ],
     related: ["doctor", "serve", "reload"],
   },
   reload: {
