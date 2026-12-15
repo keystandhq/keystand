@@ -268,3 +268,20 @@ export async function withSecretFile<T>(secret: Secret, home: string, fn: (path:
     await fs.remove(path).catch(() => {});
   }
 }
+
+/** A fresh 0700 folder under ~/.keystand/run holding one 0600 file `name` with the secret, removed with everything in
+ * it after fn (finally, also when fn throws). For a CLI that only reads a key from a file of a fixed name in its working
+ * folder (authsome onboard reads `.env` there): run it with cwd = the folder. */
+export async function withSecretDir<T>(
+  secret: Secret,
+  home: string,
+  name: string,
+  fn: (dir: string) => Promise<T>,
+): Promise<T> {
+  const dir = await fs.tempDirWithFile0600(join(home, "run"), name, secret.reveal());
+  try {
+    return await fn(dir);
+  } finally {
+    await fs.removeTree(dir).catch(() => {});
+  }
+}

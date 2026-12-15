@@ -1620,7 +1620,7 @@ export class Helper {
   async readForCheck(e: Obj): Promise<[string | null, string | null]> {
     let fl: Awaited<ReturnType<typeof p4.flowFor>> | null = null;
     try {
-      fl = await p4.flowFor(this.o.home, { fetchFn: this.o.fetchFn, cwd: this.checkCwd });
+      fl = await p4.flowFor(this.o.home, { places: this.o.places, fetchFn: this.o.fetchFn, cwd: this.checkCwd });
       const [s, errs] = await fl.readAny(e);
       if (s) return [s.revealStr(), null];
       return [
@@ -1732,7 +1732,7 @@ export class Helper {
   async refreshStates(changed: Array<[string, string | null, string]>): Promise<void> {
     let fl: Awaited<ReturnType<typeof p4.flowFor>> | null = null;
     try {
-      fl = await p4.flowFor(this.o.home, { fetchFn: this.o.fetchFn, cwd: this.checkCwd });
+      fl = await p4.flowFor(this.o.home, { places: this.o.places, fetchFn: this.o.fetchFn, cwd: this.checkCwd });
       for (const [id, before, after] of changed) {
         await fl.refreshFacts(id, {
           event: after === "expiring" ? "expiring" : "state changed",
@@ -1750,7 +1750,7 @@ export class Helper {
   async checkVaultRows(site: string | null = null): Promise<Obj[]> {
     let fl: Awaited<ReturnType<typeof p4.flowFor>> | null = null;
     try {
-      fl = await p4.flowFor(this.o.home, { fetchFn: this.o.fetchFn, cwd: this.checkCwd });
+      fl = await p4.flowFor(this.o.home, { places: this.o.places, fetchFn: this.o.fetchFn, cwd: this.checkCwd });
       if (!multi.vaultSources(fl).length) return [];
       const recipeFor = async (s: string) =>
         pyMatch(SITE_RE, s) ? (await resolveRecipe(s, { ...this.o.places, warn: () => {} }))[0] : null;

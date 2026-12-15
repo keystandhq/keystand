@@ -68,6 +68,8 @@ async function runLifecycle(store: string, h: How = {}, readCapable = true) {
   if (o.code !== 0) fail(err.slice(-800));
   const names = new Set(steps.map((s) => s.step));
   const need = ["status", "store", "delete", "argv_clean", "env_clean", "home_clean"];
+  // OneCLI and authsome also prove their own guards: a foreign item is seen before a mint, refused and left alone
+  if (["onecli", "authsome"].includes(store)) need.push("ready_for", "foreign_name_taken", "foreign_store_refused");
   // read-capable stores also run rotation (new key in, old cleared) and the foreign-item checks
   if (readCapable) {
     need.push("rotate_new_cleared", "rotate_old_value_gone", "foreign_other_id_left_alone", "foreign_item_left_alone");
@@ -148,4 +150,20 @@ live("latchkey", async () => {
     return skip("latchkey + a throwaway LATCHKEY_DIRECTORY/LATCHKEY_ENCRYPTION_KEY not set up");
   }
   await runLifecycle("latchkey", { opts: { service: "openrouter" } }, false); // must be a built-in service; write-only
+});
+
+// OneCLI: a throwaway vault in the human's account (KEYSTAND_LIVE_ONECLI_VAULT) through their `onecli login`; the fake
+// key goes to a service for a host under the reserved .example TLD, so the gateway never sends it anywhere real.
+live("onecli", async () => {
+  const vault = env("LIVE_ONECLI_VAULT");
+  if (!(vault && (await which("onecli")))) return skip("no onecli, or KEYSTAND_LIVE_ONECLI_VAULT (a throwaway vault)");
+  await runLifecycle("onecli", { opts: { vault } }, false);
+});
+
+// authsome: a throwaway AUTHSOME_HOME and its own daemon port (tools/live_stores.sh), never the user's authsome.
+live("authsome", async () => {
+  if (!((await which("authsome")) && has("AUTHSOME_HOME") && has("AUTHSOME_BASE_URL"))) {
+    return skip("no authsome, or no throwaway AUTHSOME_HOME/AUTHSOME_BASE_URL");
+  }
+  await runLifecycle("authsome", { opts: {} }, false);
 });

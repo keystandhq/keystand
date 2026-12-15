@@ -352,11 +352,16 @@ export interface HeldRow {
   [k: string]: any;
 }
 
+/** The resolved recipe for a site (domain-ceiling capped, as src/core/resolve.ts resolveRecipe returns it), or null.
+ * Flow hands it to stores that address a site's API host (OneCLI); never anything secret. */
+export type RecipeFn = (site: string) => Promise<Record<string, any> | null>;
+
 export interface StoreInit {
   env?: Record<string, string>;
   runner?: RunFn;
   home?: string | null;
   fetchFn?: typeof fetch;
+  recipeFor?: RecipeFn | null;
 }
 
 export type OptionSpec = [string, string[]]; // [validator kind | "bool" | "int", where ⊆ global|project|inline]
@@ -389,6 +394,7 @@ export class Store {
   run: RunFn;
   home: string | null;
   fetchFn: typeof fetch;
+  recipeFor: RecipeFn | null;
   /** Per-call timeout in seconds; starts as the class's, and an instance may lower it (Python `s.timeout = 1`). */
   timeout: number;
 
@@ -399,6 +405,7 @@ export class Store {
     this.run = init.runner ?? defaultRunner;
     this.home = init.home ?? null;
     this.fetchFn = init.fetchFn ?? ((...a: Parameters<typeof fetch>) => fetch(...a));
+    this.recipeFor = init.recipeFor ?? null;
   }
 
   get cls(): typeof Store {
@@ -543,9 +550,13 @@ export class Store {
    * marker and id: not ours to delete; the ledger forgets the pointer and nothing is deleted). Latchkey returns a
    * sentence instead: it can't prove the item is Keystand's. Only deletes an item that carries the Keystand marker and
    * ctx.key_id (or, where a store has no marker, whose value still hashes to ctx.sha256). */
-  delete(_ptr: Pointer, _ctx: KeyCtx | null): Promise<string> {
+  delete(_ptr: Pointer, _ctx: KeyCtx | null, _value?: Secret | null): Promise<string> {
     return Promise.reject(new NotSupported());
   }
+  /** delete() can tell an item is this key's only by comparing the value (authsome: no read-back, no marker): Flow
+   * reads the key from the ledger's own readable copies (the recovery store is deleted last) and passes it as
+   * `value`, or null when none is left. The value only goes into the store's own comparison, never out. */
+  static deleteNeedsValue = false;
   /** After a delete: what the human should know (AWS: the recovery window). Shown in revoke's output. */
   deletedNote(): string | null {
     return null;
@@ -604,7 +615,19 @@ export class Store {
    * store), else where it is taken, for the human ("Doppler web/dev OPENAI_API_KEY"). Names first; a value is read
    * (into a Secret, never shown) only to compare it with an owner's sha256, the same test delete uses. Stores that
    * name items themselves never collide and keep this default. */
-  nameTaken(_varName: string, _owners: Owner[], _envFile: string | null = null): Promise<string | null> {
+  nameTaken(
+    _varName: string,
+    _owners: Owner[],
+    _envFile: string | null = null,
+    _site: string | null = null,
+  ): Promise<string | null> {
+    return Promise.resolve(null);
+  }
+
+  /** Before a mint, for one site and env var: null when this store can take that key, else why not (shown to the
+   * human; a needs_human with reason not_configured). OneCLI needs the site's API host, authsome a provider that reads
+   * `varName`. status() is the store-wide check; this is the per-key one. */
+  readyFor(_site: string, _varName: string): Promise<string | null> {
     return Promise.resolve(null);
   }
 

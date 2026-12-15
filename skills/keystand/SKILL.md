@@ -76,8 +76,9 @@ Older names are still read: `~/.keyrack`, `.keyrack.json`, `KEYRACK_*`, `keyrack
 | 1 | error | Report `error`; if a `report` link is present, offer it to the user. |
 
 - **`read_with[]`: how the app reads what was delivered**, one row per store: `kind` `env_file` (the app's `.env`),
-  `runner` (start the app with `command`, e.g. `doppler run --project P --config C -- npm run dev`), `deploy` (the
-  deployed app, after a redeploy) or `none` (`app_reads: false`: "Keystand cannot make your app read this").
+  `runner` (start the app with `command`, e.g. `doppler run --project P --config C -- npm run dev`; for OneCLI
+  `onecli exec --vault V -- …` and authsome `authsome run -- …`, which add the key to the app's calls: the env var
+  itself stays unset, so don't look for it), `deploy` (the deployed app, after a redeploy) or `none` (`app_reads: false`: "Keystand cannot make your app read this").
   **If no row has `app_reads: true`, stop and tell the user** the key is stored but their app won't see it (relay
   the row's `note`); don't write code to fetch it from the vault and don't run vault read commands.
 - `action: "store_not_ready"` (exit 2): `store` isn't ready (`reason`: a fixed code such as `signed_out`, `locked`,

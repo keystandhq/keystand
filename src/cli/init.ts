@@ -600,7 +600,7 @@ export async function cmdUp(c: Ctx, f: Flags): Promise<number> {
   }
   let fl: Flow, projCfg: Obj;
   try {
-    fl = await flowFor(c.home, { cwd: Deno.cwd() });
+    fl = await flowFor(c.home, { cwd: Deno.cwd(), places: c.places });
     try {
       projCfg = await loadProject(root);
     } catch (x) {

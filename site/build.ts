@@ -1063,6 +1063,8 @@ export const WORKS_WITH: { title: string; note: string; items: { id: string; nam
       { id: "pass", name: "pass" },
       { id: "env", name: ".env files" },
       { id: "latchkey", name: "Latchkey (write-only)", x: true },
+      { id: "onecli", name: "OneCLI (write-only)", x: true },
+      { id: "authsome", name: "authsome (write-only)", x: true },
     ],
   },
   {

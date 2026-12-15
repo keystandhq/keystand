@@ -286,6 +286,7 @@ export async function build(w: World, seed: Record<string, string> = {}) {
 //  - keystand init's one-line "Run keystand setup once" hint on stderr before setup ever ran (D36)
 //  - the .env caution line (ENV_WARNING) in `stores` and `init`, text and JSON (D38)
 //  - `init`'s 1Password vault proposal (JSON `op_vault`, its text block) (D41)
+//  - the `stores` rows of authsome and onecli, write-only stores now, not detect-only (D43)
 //  - ledger entries TS creates: its extra lifecycle fields origin, owner, ownerEvidence, management, valueKnown (D19)
 //  - the default 1Password vault / Bitwarden folder: "KeyGal" in a Python build from before the 2026-12-06 rename,
 //    "Keystand" after it (store names are folded to the Python spelling by _assert.ts)
@@ -368,6 +369,8 @@ export function norm(x: any, w: World, newIds: Map<string, string>): any {
   }
   if (Array.isArray(x)) return x.map((v) => norm(v, w, newIds));
   if (x && typeof x === "object") {
+    // D43: authsome and onecli were detect-only in the Python build; they are write-only stores now (their `stores` row)
+    if (["authsome", "onecli"].includes((x as Obj).store) && "mode" in x) return { store: (x as Obj).store };
     return Object.fromEntries(
       Object.entries(x).filter(([k, v]) => !(k === "warning" && v === ENV_WARNING)).map(([k, v]) => { // D38
         // a new rotation's id is random on each side (8 hex), like a timestamp

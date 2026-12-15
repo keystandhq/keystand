@@ -438,7 +438,7 @@ export async function cmdDoctor(c: Ctx, f: Flags): Promise<number> {
 
   let fl: Awaited<ReturnType<typeof flowFor>> | null = null;
   try {
-    fl = await flowFor(c.home, { cwd: Deno.cwd() });
+    fl = await flowFor(c.home, { cwd: Deno.cwd(), places: c.places });
     const cfg = fl.cfg;
     const exists = await fs.exists(cfg.path);
     // Windows has no file modes (Deno reports a made-up 0o666 there); privacy is the folder's ACL (docs/windows.md).

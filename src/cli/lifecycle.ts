@@ -183,7 +183,7 @@ async function identifyValue(_c: Ctx, fl: Flow, value: string, src: Source, cat:
 
 export async function cmdIdentify(c: Ctx, pos: string[], f: Flags): Promise<number> {
   if (!pos[0]) throw new UsageError("identify <path:VAR | path:LINE | store:ITEM | -> [--json]");
-  const fl = await flowFor(c.home, { cwd: Deno.cwd() });
+  const fl = await flowFor(c.home, { cwd: Deno.cwd(), places: c.places });
   try {
     const cat = await catalog(c);
     let value: string, src: Source;
@@ -374,7 +374,7 @@ export async function cmdDiscover(c: Ctx, pos: string[], f: Flags): Promise<numb
   const site = pos[0];
   if (!site || !pyMatch(SITE_RE, site)) throw new UsageError("discover <site> [--account A] [--json]");
   const asJson = !!f["--json"];
-  const fl = await flowFor(c.home, { cwd: Deno.cwd() });
+  const fl = await flowFor(c.home, { cwd: Deno.cwd(), places: c.places });
   try {
     const at = new Date().toISOString().replace(/\.\d{3}Z$/, "+00:00");
     let rows: Obj[] = [], account: string | null = str(f, "--account"), complete = false, via: "page" | "api" = "page";
@@ -553,7 +553,7 @@ export async function cmdLink(c: Ctx, pos: string[], f: Flags): Promise<number> 
     }
     return r.exit;
   };
-  const fl = await flowFor(c.home, { cwd: Deno.cwd() });
+  const fl = await flowFor(c.home, { cwd: Deno.cwd(), places: c.places });
   try {
     const entries = await fl.ledger.load();
     const [e, prob, hits] = labels.resolve(entries, pos[0]);
@@ -851,7 +851,7 @@ export function trackFindings(entries: Obj[], nowMs = Date.now()): Obj[] {
 }
 
 export async function cmdTrack(c: Ctx, _pos: string[], f: Flags): Promise<number> {
-  const fl = await flowFor(c.home, { cwd: Deno.cwd() });
+  const fl = await flowFor(c.home, { cwd: Deno.cwd(), places: c.places });
   try {
     let entries = await fl.ledger.load();
     const site = str(f, "--site");
@@ -886,7 +886,7 @@ export async function cmdReplace(c: Ctx, pos: string[], f: Flags): Promise<numbe
   const from = str(f, "--from");
   if (!pos[0] || !from) throw new UsageError("replace <id> --from <path:VAR | store:ITEM | -> [--json]");
   const asJson = !!f["--json"];
-  const fl = await flowFor(c.home, { cwd: Deno.cwd() });
+  const fl = await flowFor(c.home, { cwd: Deno.cwd(), places: c.places });
   const emitR = (status: any, o: Obj) => {
     const r = {
       ...result(status, {

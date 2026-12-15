@@ -33,7 +33,7 @@ export async function cmdCopy(c: Ctx, pos: string[], f: Flags): Promise<number> 
   }
   let fl: Flow;
   try {
-    fl = await flowFor(c.home, { cwd: Deno.cwd() });
+    fl = await flowFor(c.home, { cwd: Deno.cwd(), places: c.places });
   } catch (x) {
     if (x instanceof ConfigError) {
       return emit(c, result("error", { error: `~/.keystand/config.json: ${x.message}` }), asJson);

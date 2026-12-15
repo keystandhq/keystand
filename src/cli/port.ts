@@ -225,7 +225,7 @@ export async function cmdDriveExtra(c: Ctx, cmd: string, pos: string[], f: Flags
     for (const k of ["--prefix", "--var", "--to", "--label", "--key-regex"]) if (str(f, k)) b[k.slice(2)] = str(f, k);
     b.env = resolve(str(f, "--env") ?? ".env");
     try {
-      fl = await flowFor(c.home, { cwd: Deno.cwd() });
+      fl = await flowFor(c.home, { cwd: Deno.cwd(), places: c.places });
       b.fwd_env = (await import("./phase4.ts")).forwardedEnv(fl);
     } catch (x) {
       if (!(x instanceof ConfigError)) throw x;
@@ -398,7 +398,7 @@ export async function cmdCloudflare(c: Ctx, pos: string[], f: Flags): Promise<nu
   const asJson = !!f["--json"];
   let fl;
   try {
-    fl = await flowFor(c.home, { cwd: Deno.cwd() });
+    fl = await flowFor(c.home, { cwd: Deno.cwd(), places: c.places });
   } catch (x) {
     if (x instanceof ConfigError) {
       return emit(c, result("error", { site: "cloudflare", error: `~/.keystand/config.json: ${x.message}` }), asJson);

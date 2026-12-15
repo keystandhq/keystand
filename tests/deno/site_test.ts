@@ -730,7 +730,7 @@ Deno.test("social preview: every page carries og:image and a large twitter card;
 Deno.test("homepage: the works-with panel names every store Keystand can write to", async () => {
   const listed = new Set(WORKS_WITH.flatMap((g) => g.items.map((i) => i.id)));
   const { STORES } = await import("../../src/helper/stores/registry.ts");
-  // wincred waits for the Windows release; authsome and onecli are detect-only
-  const missing = Object.keys(STORES).filter((n) => !listed.has(n) && !["wincred", "authsome", "onecli"].includes(n));
+  // wincred waits for the Windows release
+  const missing = Object.keys(STORES).filter((n) => !listed.has(n) && n !== "wincred");
   assertEquals(missing, []);
 });

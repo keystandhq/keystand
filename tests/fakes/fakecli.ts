@@ -924,9 +924,113 @@ function netlify() {
   out(1, "", "fake netlify: unsupported\n");
 }
 
-function simple() {
-  out(0, "fake 1.0\n");
+// OneCLI (onecli-cli v3): a vault's services {id, name, hosts, header, value}; values never printed. Exit codes as the
+// real CLI: 2 auth required, 3 not found, 4 conflict. The value comes only from stdin (one final line ending dropped).
+function onecli() {
+  const d = load("onecli");
+  d.vaults ??= { Agents: [] };
+  const vault = flag("--vault");
+  const err = (rc: number, code: string, message: string) => out(rc, "", JSON.stringify({ error: { code, message } }));
+  const row = (x: any) => ({ id: x.id, vault_id: x.vault, kind: "api_key", name: x.name, hosts: [x.host], state: "ok" });
+  if (is("whoami")) out(0, { email: "user@example.com" });
+  if (is("vaults", "services", "list")) {
+    if (!vault || !(vault in d.vaults)) err(3, "NOT_FOUND", "vault not found");
+    out(0, JSON.stringify(d.vaults[vault!].map(row)));
+  }
+  if (is("vaults", "services", "add")) {
+    if (!vault || !(vault in d.vaults)) err(3, "NOT_FOUND", "vault not found");
+    const name = flag("--name"), host = flag("--host");
+    if (!name || !host) err(1, "VALIDATION_ERROR", "an API key needs --name and --host");
+    const value = STDIN_TEXT.replace(/\r?\n$/, "");
+    if (!value.trim()) err(1, "VALIDATION_ERROR", "no value: give it on standard input");
+    if (ARGS.some((a) => a.includes(value))) fail("fake onecli: a value on the command line");
+    if (d.vaults[vault!].some((x: any) => x.name === name)) err(4, "CONFLICT", "a service with that name exists");
+    const x = { id: "svc_" + hex(10), vault, name, host, header: flag("--header"), value };
+    d.vaults[vault!].push(x);
+    save("onecli", d);
+    out(0, JSON.stringify(row(x)));
+  }
+  if (is("vaults", "services", "delete")) {
+    if (!ARGS.includes("--yes")) err(1, "CONFIRMATION_REQUIRED", "it needs --yes");
+    for (const v of Object.keys(d.vaults)) {
+      const i = d.vaults[v].findIndex((x: any) => x.id === ARGS[3]);
+      if (i >= 0) {
+        d.vaults[v].splice(i, 1);
+        save("onecli", d);
+        out(0, { id: ARGS[3], deleted: true });
+      }
+    }
+    err(3, "NOT_FOUND", "service not found");
+  }
+  out(1, "", "fake onecli: unsupported\n");
 }
+
+// authsome 0.7.2: providers with the env var their api key is read from; `onboard` reads the dotenv files in its working
+// folder and its environment (the environment wins), and without --scan-only imports with force (overwriting a
+// different stored key). Each onboard records its working folder and whether a .env was there (state "cwds").
+const AUTHSOME_FILES = [".env", ".env.local", ".env.development", ".env.test", ".env.production", ".env.prod"];
+function authsome() {
+  const d = load("authsome");
+  d.providers ??= {
+    openai: { env_var: "OPENAI_API_KEY", key: null },
+    example: { env_var: "EXAMPLE_API_KEY", key: null },
+    github: { env_var: null, key: null }, // an OAuth provider: no env mapping
+  };
+  if (is("--version")) out(0, "authsome, version 0.7.2\n");
+  if (is("onboard")) {
+    const cwd = Deno.cwd();
+    const scanned: Record<string, string> = {};
+    for (const f of AUTHSOME_FILES) {
+      if (!exists(`${cwd}/${f}`)) continue;
+      for (const raw of Deno.readTextFileSync(`${cwd}/${f}`).split(/\r?\n/)) {
+        const l = raw.trim();
+        if (!l || l.startsWith("#") || !l.includes("=")) continue;
+        const i = l.indexOf("=");
+        let v = l.slice(i + 1).trim();
+        if (v.length >= 2 && v[0] === v.at(-1) && `'"`.includes(v[0])) v = v.slice(1, -1);
+        scanned[l.slice(0, i).trim()] = v;
+      }
+    }
+    for (const [k, v] of Object.entries(Deno.env.toObject())) scanned[k] = v;
+    d.cwds = [...(d.cwds ?? []), { cwd, env_file: exists(`${cwd}/.env`) }];
+    const scan = ARGS.includes("--scan-only");
+    const results: any[] = [];
+    for (const [name, p] of Object.entries<any>(d.providers)) {
+      if (!p.env_var) {
+        results.push({ provider: name, status: p.key ? "no_env_mapping_authsome_present" : "no_env_mapping" });
+        continue;
+      }
+      const v = scanned[p.env_var]?.trim() || null;
+      const status = v && p.key
+        ? (v === p.key ? "env_and_authsome_match" : "env_and_authsome_different")
+        : v
+        ? "env_only"
+        : p.key
+        ? "authsome_only"
+        : "both_missing";
+      results.push({ provider: name, status, env_var: p.env_var, source: v ? ".env" : null });
+      if (!scan && v) {
+        if (status === "env_and_authsome_match") {
+          results.push({ provider: name, status: "skipped_unchanged", env_var: p.env_var });
+        } else {
+          p.key = v; // force=True: a different stored key is replaced
+          results.push({ provider: name, status: "imported", env_var: p.env_var });
+        }
+      }
+    }
+    save("authsome", d);
+    out(0, JSON.stringify({ v: 1, status: "onboarded", import: !scan, results }, null, 2));
+  }
+  if (is("logout") && ARGS.length === 2) {
+    const p = d.providers[ARGS[1]];
+    if (!p) out(1, JSON.stringify({ v: 1, error: "ProviderNotFoundError", message: `no provider ${ARGS[1]}` }));
+    p.key = null;
+    save("authsome", d);
+    out(0, JSON.stringify({ v: 1, status: "logged_out", provider: ARGS[1], connection: "default" }));
+  }
+  out(1, "", "fake authsome: unsupported\n");
+}
+
 
 const EMU: Record<string, () => unknown> = {
   supabase,
@@ -947,8 +1051,8 @@ const EMU: Record<string, () => unknown> = {
   wrangler,
   fly,
   flyctl: fly,
-  authsome: simple,
-  onecli: simple,
+  authsome,
+  onecli,
   latchkey,
   node,
 };
