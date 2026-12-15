@@ -1010,8 +1010,10 @@ function signInPage(arg) {
   // found."; others: "No account found", "Account does not exist"): with sign_up, follow the page's own sign-up link,
   // once (an <a> outside the page chrome, on the recipe's domains, whose words are only "Sign up"/"Create an
   // account"/"Register"). The sign-up page's own SSO button is then pressed like any sign-up's (recorded as a sign-up).
-  const NO_ACCOUNT = /\b(external account was not found|no account (was )?found|(this |that |your )?account (does not|doesn't) exist|(couldn't|could not|can't|cannot) find (an |your |that )?account|no (user|account) (exists )?with th(is|at) email|(is )?not (yet )?registered)\b/;
-  if (a.where === "site" && !signupPage && NO_ACCOUNT.test(bodyText)) {
+  const NO_ACCOUNT = /\b(external account was not found|no account (was )?found|(this |that |your )?account (does not|doesn't) exist|(couldn't|could not|can't|cannot) find (an |your |that )?account|no (user|account) (exists )?with th(is|at) email|(email|account|user) (is )?not (yet )?registered)\b/;
+  // only after this run's own provider press came back here: a login page's standing "Not registered yet? Create an
+  // account" invitation is not the site saying so (Hyperbolic, 2026-12-15: the Google button was never pressed)
+  if (a.where === "site" && !signupPage && tried.sso && NO_ACCOUNT.test(bodyText)) {
     if (tried.signupLink) return stop("sso", "sso-no-effect");
     if (!pol.sign_up) return stop("sso", "policy");
     const ups = vis("a[href]").filter((x) => !chrome_(x) && /^(sign ?up|create (an |your )?account|register|get started)$/i.test(label(x)) && (() => {

@@ -94,7 +94,8 @@
     "cursor": {
       "domains": [
         "grok.com",
-        "cursor.com"
+        "cursor.com",
+        "accounts.x.ai"
       ],
       "reviewed": "2026-12-06",
       "evidence": [
@@ -253,7 +254,8 @@
     "lumalabs": {
       "domains": [
         "platform.lumalabs.ai",
-        "agents.lumalabs.ai"
+        "agents.lumalabs.ai",
+        "auth.lumalabs.ai"
       ],
       "reviewed": "2026-12-05",
       "evidence": [

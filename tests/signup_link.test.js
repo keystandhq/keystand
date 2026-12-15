@@ -74,3 +74,15 @@ test("the site refuses the sign-up (network block): stop at once, nothing clicke
   assert.deepStrictEqual(clicks, []);
   assert.match(S.signInEvent("signin", { route: "sso", outcome: "stopped", reason: "signup-refused" }).line, /refused the sign-up/);
 });
+
+// Hyperbolic (Windows run, 2026-12-15): the login box itself says "Not registered yet? Create an account" under its
+// Google button. Before any provider press of this run that is an invitation, not the site saying there's no account:
+// the Google button is pressed.
+test("a login page's standing 'Not registered yet? Create an account' before our provider press: the provider button, not the link", () => {
+  const page = ["body", ["div", { role: "dialog" }, ["button", { id: "g" }, "Continue with Google"], ["button", { id: "gh" }, "Continue with GitHub"],
+    ["input", { type: "email", id: "em" }], ["input", { type: "password", id: "pw" }], ["button", { id: "login" }, "Log In"],
+    ["p", "Not registered yet? ", ["a", { id: "create", href: "/signup" }, "Create an account"]]]];
+  const { res, clicks } = look(page, { tried: {} });
+  assert.strictEqual(res.route, "sso", JSON.stringify(res));
+  assert.deepStrictEqual(clicks, ["g"]);
+});
