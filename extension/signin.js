@@ -676,7 +676,7 @@ function signInPage(arg) {
   // A new account's first-time page (background.js SETUP_PATH): with a terms box it is the sign-up's last step, the
   // account half made by an earlier run whose provider press this run didn't repeat (Anthropic's /onboarding: full
   // name + "I am at least 18 ... agree to the Terms", Windows run 2026-12-15).
-  const setupUrl = /(^|\/)(onboarding|welcome|getting-started|about-you|profile-setup|survey|registration)(\/|$)/.test(path);
+  const setupUrl = /(^|\/)(onboarding|welcome|getting-started|about-you|profile-setup|survey|registration|signup-questions|sign-up-questions)(\/|$)/.test(path);
   const signupPage = heads.some((h) => /\b(sign ?up|create (an |your )?account|register|get started|join)\b/.test(h)) || signupUrl;
   const ssoOf = (b) => {
     for (const p of SSO_ALL) {

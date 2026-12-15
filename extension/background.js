@@ -622,7 +622,7 @@ const runSignup = new Map();
 const signupThisRun = (tabId) => { const at = runSignup.get(tabId); return !!at && Date.now() - at < 15 * 60 * 1000; };
 if (typeof chrome !== "undefined" && chrome.tabs && chrome.tabs.onRemoved) chrome.tabs.onRemoved.addListener((id) => { runAccountName.delete(id); runSignup.delete(id); });
 // A site's first-time pages, by a path SEGMENT anywhere in the path (/app/onboarding counts: ElevenLabs, AI Studio).
-const SETUP_PATH = /(^|\/)(onboarding|welcome|getting-started|about-you|profile-setup|survey|registration)(\/|$)/;
+const SETUP_PATH = /(^|\/)(onboarding|welcome|getting-started|about-you|profile-setup|survey|registration|signup-questions|sign-up-questions)(\/|$)/;
 const setupPage = (url) => { try { return SETUP_PATH.test(new URL(url).pathname.toLowerCase()); } catch (_) { return false; } };
 // What an address alone says the page is, one answer for the whole run: "provider" (Google/GitHub/Microsoft sign-in),
 // "login" (the site's own sign-in / sign-up / OAuth callback, or a separate auth host), "terms" (an accept-the-terms

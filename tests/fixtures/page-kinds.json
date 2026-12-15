@@ -79,6 +79,9 @@
     ["https://resend.com/api-keys", "app"],
     ["https://www.assemblyai.com/dashboard/api-keys", "app"],
     ["https://www.braintrust.dev/app/settings", "app"],
-    ["https://www.weatherapi.com/my/", "app"]
+    ["https://www.weatherapi.com/my/", "app"],
+    ["https://app.netlify.com/signup-questions", "setup"],
+    ["https://www.platform.mixedbread.com/onboarding", "setup"],
+    ["https://play.cartesia.ai/sign-in/create/continue", "login"]
   ]
 }
