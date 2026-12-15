@@ -1,11 +1,11 @@
-// `keystand update [--json]`: this CLI's version and the extension's against the latest released ones, the fixed
-// update command for how this binary was installed, and the restart reminder. Read-only: it downloads nothing, runs
-// nothing and changes nothing (the human runs the printed command).
-// `keystand update --install`: only when the person asks, and only for an install made by the curl installer
-// (Homebrew, npm and a checkout keep their own command): the latest release the signed feed names is downloaded from
-// GitHub and verified like install.sh does it (src/core/self_update.ts), the binaries and the unpacked extension in
-// ~/.local/share/keystand/extension are swapped in, the helper is restarted when it runs as a login item, and the
-// extension is asked to reload. The latest versions come from the signed feed's
+// `keystand update`: one command. This CLI's version and the extension's against the latest released ones; then, for
+// an install made by the install script (Homebrew, npm and a checkout keep their own command, which is printed), when
+// a newer release exists it is downloaded from GitHub and verified like install.sh does it
+// (src/core/self_update.ts), the binaries and the unpacked extension in ~/.local/share/keystand/extension are swapped
+// in, the helper is restarted when it runs as a login item, and the extension is asked to reload. It runs only when
+// someone types it; nothing updates on its own.
+// `--check` and `--json`: the report only, read-only (downloads nothing, changes nothing). `--install` is the 1.0.2
+// spelling of the plain command, still accepted. The latest versions come from the signed feed's
 // `release` block (src/core/update.ts) in the verified feed cache the helper keeps; the running helper (GET /version)
 // adds the extensions connected to it. Exit 0.
 import { dumps } from "../core/pyjson.ts";
@@ -42,7 +42,7 @@ export function doctorUpdateLine(r: VersionReport): [string, string] | null {
   return [
     `Keystand ${r.cli.latest} is available (this is ${r.cli.current})` +
     (r.cli.required ? "; this one is too old" : ""),
-    `${r.command}, then restart the helper (keystand update)`,
+    r.channel === "curl" ? "keystand update" : `${r.command}, then restart the helper (keystand update)`,
   ];
 }
 
@@ -71,9 +71,11 @@ async function helperView(home: string): Promise<{ version: string | null; exten
   }
 }
 
-/** What `update --install` reaches outside itself; the tests pass fakes. */
+/** What `keystand update` reaches outside itself; the tests pass fakes. */
 export interface UpdateDeps {
   report: () => Promise<VersionReport>;
+  /** the running helper's version and connected extensions (null: not running) */
+  helper: () => Promise<{ version: string | null; extensions: Ext[] } | null>;
   target: string | null;
   binDir: string;
   extDir: string;
@@ -92,6 +94,7 @@ function realDeps(c: Ctx): UpdateDeps {
   } catch { /* no exec path: binDir "" is refused below */ }
   return {
     report: () => localVersionReport(c.places),
+    helper: () => helperView(c.home),
     target: releaseTarget(Deno.build.os, Deno.build.arch),
     binDir: exe ? dirname(exe) : "",
     extDir: join(homeDir() ?? "", ".local", "share", "keystand", "extension"),
@@ -120,23 +123,11 @@ function realDeps(c: Ctx): UpdateDeps {
   };
 }
 
-async function install(c: Ctx, d: UpdateDeps): Promise<number> {
-  const rep = await d.report();
-  if (rep.channel !== "curl") {
-    c.err(`keystand: this Keystand was installed with ${rep.channel}; update it with: ${rep.command}`);
-    return 1;
-  }
-  const latest = rep.cli.latest;
-  if (latest === null) {
-    c.err("keystand: latest version unknown: no verified feed with release information yet (keystand feed pull)");
-    return 1;
-  }
-  if (!rep.cli.updateAvailable) {
-    c.out(`Up to date (Keystand ${rep.cli.current}).`);
-    return 0;
-  }
+/** Install rep.cli.latest (a curl install with a newer release; the caller checked). */
+async function install(c: Ctx, d: UpdateDeps, rep: VersionReport): Promise<number> {
+  const latest = rep.cli.latest!;
   if (!d.target || !d.binDir) {
-    c.err(`keystand: no release build for this system; update with: ${rep.command}`);
+    c.err("keystand: no release build for this system; update with: curl -fsSL https://keystand.dev/install.sh | sh");
     return 1;
   }
   c.out(`Installing Keystand ${latest} (this is ${rep.cli.current}) from GitHub...`);
@@ -169,9 +160,12 @@ async function install(c: Ctx, d: UpdateDeps): Promise<number> {
 }
 
 export async function cmdUpdate(c: Ctx, f: Flags, deps: Partial<UpdateDeps> = {}): Promise<number> {
-  if (f["--install"]) return await install(c, { ...realDeps(c), ...deps });
-  const rep = await (deps.report ?? (() => localVersionReport(c.places)))(); // this binary against the verified feed cache
-  const hv = await helperView(c.home);
+  const d: UpdateDeps = { ...realDeps(c), ...deps };
+  const rep = await d.report(); // this binary against the verified feed cache
+  if (!f["--json"] && !f["--check"] && rep.channel === "curl" && rep.cli.updateAvailable) {
+    return await install(c, d, rep);
+  }
+  const hv = await d.helper();
   const exts = hv?.extensions ?? [];
   const incompatible = exts.find((x) => x.incompatible)?.incompatible ?? null;
   const notes: string[] = [];

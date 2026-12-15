@@ -115,6 +115,10 @@ async function lifecycle(store: string, opts: Record<string, any>, value: Uint8A
         await readWrite(run, flow, cfg, home, store, secret, audit.run);
         await rotation(run, flow, store, new Secret(valB), new Secret(valC));
         await foreignSafety(run, flow, store, new Secret(valB), new Secret(valC));
+      } else if (store === "vercel" || store === "wrangler") {
+        await deployTarget(run, flow, store, secret);
+      } else if (store === "gh-secret") {
+        await ghSecret(run, flow, store, secret, new Secret(valB));
       } else if (store === "onecli" || store === "authsome") {
         // authsome checks a provider key's shape (OpenAI: sk- and 20+ characters): an sk- form of the same fakes, which
         // still contain the whole kgtest_FAKE_ value the leak checks watch for
@@ -539,6 +543,106 @@ async function writeOnly(run: Run, flow: Flow, store: string, secret: Secret) {
     await flow.openStore(store).cli(["auth", "clear", svc], { timeout: 20 });
     run.step("gone_find", !(await latchkeyServices(flow)).has(svc), "cleared with `latchkey auth clear`");
   }
+}
+
+// ---- Deploy targets (write-only, no marker): Vercel env vars, Cloudflare Worker secrets, each in a throwaway project.
+// What revoke's store step does: the name is deleted, it is gone, and a second delete finds nothing.
+async function deployTarget(run: Run, flow: Flow, store: string, secret: Secret) {
+  const s = flow.openStore(store);
+  const listed = async (): Promise<Set<unknown> | null> => { // null: the store can't list (NotSupported)
+    try {
+      return new Set((await s.listHeld()).map((r: any) => r.name));
+    } catch (e) {
+      if (e instanceof Error && /can.t list/.test(e.message)) return null;
+      throw e;
+    }
+  };
+  const sha = await secret.sha256();
+  const e: Record<string, any> = {
+    id: sha.slice(0, 12),
+    site: SITE,
+    status: "active",
+    sha256: sha,
+    hint: keyHint(secret.revealStr()),
+    createdAt: now(),
+    source: "live-test",
+    v: 2,
+    pointers: [],
+    pending: [],
+    var: VAR,
+  };
+  await flow.ledger.inner.edit((entries: any[]) => entries.push(e));
+  const [, delivered, pending] = await flow.deliver(
+    e,
+    secret,
+    [[store, flow.cfg.storeOpts(store)]],
+    new Project(),
+    VAR,
+  );
+  run.step("store", delivered.length === 1 && !pending.length, { delivered, pending });
+  const before = await listed();
+  if (before) run.step("find", before.has(VAR), "the store's own list");
+  const ptr = (await flow.ledger.inner.load()).find((x: any) => x.id === e.id)?.pointers?.[0];
+  const [d, p] = await flow.cleanup(e.id);
+  run.step("delete", !p.length && d[0]?.result === "deleted", d);
+  const after = await listed();
+  if (after) run.step("gone_find", !after.has(VAR), "the store's own list");
+  run.step("delete_again", !!ptr && (await s.delete(ptr, null)) === "absent", "a second delete finds nothing");
+}
+
+// ---- GitHub Actions secrets (write-only; the "marker" is the ledger plus the secret's updatedAt), in a throwaway
+// private repo (KEYSTAND_LIVE_GH_REPO). The secret is named after the test's VAR, so nothing real is touched.
+async function ghSecret(run: Run, flow: Flow, store: string, secret: Secret, other: Secret) {
+  const s = flow.openStore(store);
+  const repo = String(flow.cfg.storeOpts(store).repo);
+  const names = async () =>
+    new Set(((await s.cli(["secret", "list", "--repo", repo, "--json", "name"])).json() as any[]).map((r) => r.name));
+  const entry = async (secret: Secret) => {
+    const sha = await secret.sha256();
+    const e: Record<string, any> = {
+      id: sha.slice(0, 12),
+      site: SITE,
+      status: "active",
+      sha256: sha,
+      hint: keyHint(secret.revealStr()),
+      createdAt: now(),
+      source: "live-test",
+      v: 2,
+      pointers: [],
+      pending: [],
+      var: VAR,
+    };
+    await flow.ledger.inner.edit((entries: any[]) => entries.push(e));
+    const [, delivered, pending] = await flow.deliver(
+      e,
+      secret,
+      [[store, flow.cfg.storeOpts(store)]],
+      new Project(),
+      VAR,
+    );
+    return { e, ok: delivered.length === 1 && !pending.length, delivered, pending };
+  };
+  // 1. place it; GitHub lists the name (it never returns a value)
+  const a = await entry(secret);
+  run.step("store", a.ok, { delivered: a.delivered, pending: a.pending });
+  run.step("find", (await names()).has(VAR), "gh secret list");
+  // 2. someone else sets the same name later (here: Keystand's write is backdated 10 minutes in the ledger, then the
+  //    test overwrites the secret through gh itself): revoke's store step must leave it alone
+  await flow.ledger.inner.edit((entries: any[]) => {
+    const x = entries.find((y) => y.id === a.e.id);
+    for (const p of x?.pointers ?? []) p.at = new Date(Date.now() - 10 * 60_000).toISOString();
+  });
+  await s.cli(["secret", "set", VAR, "--repo", repo], { stdin: other, secrets: [other] });
+  run.step("foreign_planted", (await names()).has(VAR), "overwritten through gh");
+  const [d1, p1] = await flow.cleanup(a.e.id);
+  run.step("foreign_item_left_alone", !p1.length && d1[0]?.result === "left_alone" && (await names()).has(VAR), d1);
+  await s.cli(["secret", "delete", VAR, "--repo", repo]); // the test clears its own stand-in
+  // 3. a fresh key, then revoke's store step deletes it, and it is gone; a second delete finds nothing
+  const b = await entry(new Secret(new Uint8Array([...secret.reveal(), ...enc.encode("_2")])));
+  run.step("store_again", b.ok && (await names()).has(VAR), b.delivered);
+  const [d2, p2] = await flow.cleanup(b.e.id);
+  run.step("delete", !p2.length && d2[0]?.result === "deleted", d2);
+  run.step("gone_find", !(await names()).has(VAR), "gh secret list");
 }
 
 // ---- OneCLI and authsome (write-only, nothing to read back): what `get` and `revoke` do, plus their own checks.

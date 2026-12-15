@@ -160,6 +160,29 @@ live("onecli", async () => {
   await runLifecycle("onecli", { opts: { vault } }, false);
 });
 
+// Vercel: a throwaway project (KEYSTAND_LIVE_VERCEL_PROJECT) through vercel's own login.
+live("vercel", async () => {
+  const project = env("LIVE_VERCEL_PROJECT");
+  if (!(project && (await which("vercel")))) return skip("no vercel or KEYSTAND_LIVE_VERCEL_PROJECT");
+  await runLifecycle("vercel", { opts: { project, environment: "development" } }, false);
+});
+
+// Cloudflare Worker secrets: a throwaway Worker (KEYSTAND_LIVE_WORKER) with the maintainer's Cloudflare token.
+live("wrangler", async () => {
+  const worker = env("LIVE_WORKER");
+  if (!(worker && (await which("wrangler")) && has("CLOUDFLARE_API_TOKEN"))) {
+    return skip("no wrangler, KEYSTAND_LIVE_WORKER or CLOUDFLARE_API_TOKEN");
+  }
+  await runLifecycle("wrangler", { opts: { worker } }, false);
+});
+
+// GitHub Actions secrets: a throwaway private repo (KEYSTAND_LIVE_GH_REPO) through gh's own login.
+live("gh_secret", async () => {
+  const repo = env("LIVE_GH_REPO");
+  if (!(repo && (await which("gh")) && has("GH_TOKEN"))) return skip("no gh, KEYSTAND_LIVE_GH_REPO or GH_TOKEN");
+  await runLifecycle("gh-secret", { opts: { repo } }, false);
+});
+
 // authsome: a throwaway AUTHSOME_HOME and its own daemon port (tools/live_stores.sh), never the user's authsome.
 live("authsome", async () => {
   if (!((await which("authsome")) && has("AUTHSOME_HOME") && has("AUTHSOME_BASE_URL"))) {

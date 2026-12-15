@@ -15,7 +15,6 @@ import { b64decodeStrict, FeedError } from "../src/core/feed.ts";
 import {
   concat,
   rawPub,
-  RELEASE_KEYS,
   SIGNER,
   SSHSIG_NAMESPACE,
   sshsigSignedData,

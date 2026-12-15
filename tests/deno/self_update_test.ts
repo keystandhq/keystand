@@ -1,4 +1,4 @@
-// `keystand update --install` (src/core/self_update.ts, src/cli/update.ts): the release download is verified the
+// `keystand update` (src/core/self_update.ts, src/cli/update.ts): the release download is verified the
 // same way site/install.sh does it (both signatures over SHA256SUMS by a pinned key, then the archive's SHA-256), the
 // archive is unpacked in TypeScript (no tar), and only then are the binaries and the extension folder swapped in.
 // Fake releases signed by throwaway keys, served from memory: nothing here touches the network or a real install.
@@ -265,7 +265,7 @@ Deno.test("self-update: applyUpdate swaps the binaries and replaces the extensio
   }
 });
 
-// ---------------------------------------------------------------- `keystand update --install`
+// ---------------------------------------------------------------- `keystand update` (installs; --check / --json only report)
 
 import { cmdUpdate, type UpdateDeps } from "../../src/cli/update.ts";
 import { versionReport } from "../../src/core/update.ts";
@@ -291,6 +291,7 @@ async function installDeps(d: string, o: Partial<UpdateDeps> = {}) {
   const r = await fakeRelease();
   const deps: Partial<UpdateDeps> = {
     report: reportFor("curl", VERSION),
+    helper: () => Promise.resolve(null), // never the helper running on this machine
     target: TARGET,
     binDir: `${d}/bin`,
     extDir: `${d}/share/keystand/extension`,
@@ -303,7 +304,7 @@ async function installDeps(d: string, o: Partial<UpdateDeps> = {}) {
   return { deps, calls, asked: r.asked };
 }
 
-Deno.test("update --install: a curl install gets the signed release, the helper restarted, the extension reloaded", async () => {
+Deno.test("keystand update: a curl install gets the signed release, the helper restarted, the extension reloaded", async () => {
   const d = await Deno.makeTempDir({ prefix: "keystand-install-" });
   fs.allow(d);
   try {
@@ -312,7 +313,7 @@ Deno.test("update --install: a curl install gets the signed release, the helper 
     await Deno.writeTextFile(`${d}/bin/keystand-helper`, "old helper\n");
     const { deps, calls } = await installDeps(d);
     const { c, lines } = ctx(d);
-    assertEquals(await cmdUpdate(c, { "--install": true }, deps), 0, lines.join("\n"));
+    assertEquals(await cmdUpdate(c, {}, deps), 0, lines.join("\n"));
     assertEquals(await Deno.readTextFile(`${d}/bin/keystand`), "new cli\n");
     assertEquals(await Deno.readTextFile(`${d}/share/keystand/extension/manifest.json`), '{"version":"9.9.9"}\n');
     assertEquals(calls, ["restart", "reload"]);
@@ -322,13 +323,13 @@ Deno.test("update --install: a curl install gets the signed release, the helper 
   }
 });
 
-Deno.test("update --install: Homebrew/npm/checkout installs get their own command and nothing is downloaded", async () => {
+Deno.test("keystand update: Homebrew/npm/checkout installs get their own command and nothing is downloaded", async () => {
   const d = await Deno.makeTempDir({ prefix: "keystand-install-" });
   fs.allow(d);
   try {
     const { deps, calls, asked } = await installDeps(d, { report: reportFor("brew", VERSION) });
     const { c, lines } = ctx(d);
-    assertEquals(await cmdUpdate(c, { "--install": true }, deps), 1);
+    assertEquals(await cmdUpdate(c, {}, deps), 0);
     assert(lines.join("\n").includes("brew upgrade keystand"), lines.join("\n"));
     assertEquals([asked, calls], [[], []]);
   } finally {
@@ -336,14 +337,14 @@ Deno.test("update --install: Homebrew/npm/checkout installs get their own comman
   }
 });
 
-Deno.test("update --install: already up to date, or latest unknown -> nothing downloaded", async () => {
+Deno.test("keystand update: already up to date, or latest unknown -> report only, nothing downloaded", async () => {
   const d = await Deno.makeTempDir({ prefix: "keystand-install-" });
   fs.allow(d);
   try {
-    for (const [latest, code, says] of [["1.0.0", 0, "Up to date"], [null, 1, "latest version unknown"]] as const) {
+    for (const [latest, says] of [["1.0.0", "Up to date"], [null, "latest versions unknown"]] as const) {
       const { deps, asked } = await installDeps(d, { report: reportFor("curl", latest) });
       const { c, lines } = ctx(d);
-      assertEquals(await cmdUpdate(c, { "--install": true }, deps), code, lines.join("\n"));
+      assertEquals(await cmdUpdate(c, {}, deps), 0, lines.join("\n"));
       assert(lines.join("\n").includes(says), lines.join("\n"));
       assertEquals(asked, []);
     }
@@ -352,7 +353,7 @@ Deno.test("update --install: already up to date, or latest unknown -> nothing do
   }
 });
 
-Deno.test("update --install: a bad signature changes nothing and exits 1", async () => {
+Deno.test("keystand update: a bad signature changes nothing and exits 1", async () => {
   const d = await Deno.makeTempDir({ prefix: "keystand-install-" });
   fs.allow(d);
   try {
@@ -360,11 +361,32 @@ Deno.test("update --install: a bad signature changes nothing and exits 1", async
     await Deno.writeTextFile(`${d}/bin/keystand`, "old cli\n");
     const { deps, calls } = await installDeps(d, { keys: { other: OTHER.publicB64 } });
     const { c, lines } = ctx(d);
-    assertEquals(await cmdUpdate(c, { "--install": true }, deps), 1);
+    assertEquals(await cmdUpdate(c, {}, deps), 1);
     assert(lines.join("\n").includes("not installing"), lines.join("\n"));
     assertEquals(await Deno.readTextFile(`${d}/bin/keystand`), "old cli\n");
     assertEquals([...Deno.readDirSync(`${d}/bin`)].map((e) => e.name), ["keystand"]);
     assertEquals(calls, []);
+  } finally {
+    await Deno.remove(d, { recursive: true });
+  }
+});
+
+Deno.test("keystand update --check / --json: report only, even with a newer release; --install still installs", async () => {
+  const d = await Deno.makeTempDir({ prefix: "keystand-install-" });
+  fs.allow(d);
+  try {
+    for (const f of [{ "--check": true }, { "--json": true }] as Record<string, true>[]) {
+      const { deps, asked, calls } = await installDeps(d);
+      const { c, lines } = ctx(d);
+      assertEquals(await cmdUpdate(c, f, deps), 0);
+      assert(lines.join("\n").includes("keystand update"), lines.join("\n"));
+      assertEquals([asked, calls], [[], []]);
+    }
+    await Deno.mkdir(`${d}/bin`);
+    const { deps } = await installDeps(d);
+    const { c, lines } = ctx(d);
+    assertEquals(await cmdUpdate(c, { "--install": true }, deps), 0, lines.join("\n"));
+    assertEquals(await Deno.readTextFile(`${d}/bin/keystand`), "new cli\n");
   } finally {
     await Deno.remove(d, { recursive: true });
   }

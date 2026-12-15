@@ -17,6 +17,10 @@
 #   onecli: KEYSTAND_LIVE_ONECLI_VAULT=<a throwaway vault> after `onecli login`; the scratch HOME gets a link to the
 #     human's ~/.onecli (the sign-in) and nothing else of theirs. Services are keystand-kgtest-<id> and kgtest-foreign,
 #     for a host under the reserved .example TLD, deleted by the test.
+#   gh: KEYSTAND_LIVE_GH_REPO=<owner/name of a throwaway private repo> after `gh auth login`; the test gets
+#     `gh auth token` alone (gh keeps it in the login Keychain); the secret is the test's own name, deleted by the test.
+#   vercel: KEYSTAND_LIVE_VERCEL_PROJECT=<a throwaway project> after `vercel login` (a link to its login dir only).
+#   wrangler: KEYSTAND_LIVE_WORKER=<a throwaway Worker with no route>; CLOUDFLARE_API_TOKEN/ACCOUNT_ID from Doppler.
 # And one local tool with no account:
 #   authsome: every authsome command waits until the install is claimed in a browser, so the test uses a test install
 #     the human claimed once: KEYSTAND_LIVE_AUTHSOME_HOME (default ~/.keystand-live/authsome) on port 7991, never
@@ -35,7 +39,7 @@
 # dev servers and the scratch dir are removed on exit, even on failure.
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-ALL="pass secret-tool vault openbao aws bw infisical latchkey doppler gcp onecli authsome"
+ALL="pass secret-tool vault openbao aws bw infisical latchkey doppler gcp onecli authsome gh vercel wrangler"
 WANT=" ${*:-$ALL} "
 want() { [[ "$WANT" == *" $1 "* ]]; }
 
@@ -44,7 +48,7 @@ export DOCKER_CONFIG="${DOCKER_CONFIG:-$HOME/.docker}"   # keep Docker's context
 REAL_HOME="$HOME"   # used only for the Doppler token mint/revoke and the gcloud config below
 S="$(mktemp -d "${TMPDIR:-/tmp}/kg-live.XXXXXX")"; chmod 700 "$S"
 mkdir -p "$S/home"; export HOME="$S/home"
-for v in $(env | grep -oE '^(AWS_|VAULT_|BAO_|BW_|BITWARDENCLI_|INFISICAL_|LATCHKEY_|PASSWORD_STORE_|GNUPGHOME|OP_|DOPPLER_|CLOUDSDK_|ONECLI_|AUTHSOME_)[A-Z_]*' ); do unset "$v"; done
+for v in $(env | grep -oE '^(AWS_|VAULT_|BAO_|BW_|BITWARDENCLI_|INFISICAL_|LATCHKEY_|PASSWORD_STORE_|GNUPGHOME|OP_|DOPPLER_|CLOUDSDK_|ONECLI_|AUTHSOME_|GH_|VERCEL_|CLOUDFLARE_)[A-Z_]*' ); do unset "$v"; done
 export KEYSTAND_LIVE=1
 PIDS=(); CTRS=(); NET=""
 LINUX_IMAGE="keystand-live-linux-deno"
@@ -193,6 +197,36 @@ if want onecli; then
   else skip onecli "set KEYSTAND_LIVE_ONECLI_VAULT to a throwaway vault, after onecli login"; fi
 fi
 
+# ---- GitHub Actions secrets: a throwaway private repo, through the human's own gh login ----
+if want gh; then
+  if [ -n "${KEYSTAND_LIVE_GH_REPO:-}" ] && command -v gh >/dev/null; then
+    # gh keeps its token in the login Keychain, out of reach with the scratch HOME: hand the test that token alone
+    if GH_TOKEN="$(HOME="$REAL_HOME" gh auth token 2>/dev/null)" && [ -n "$GH_TOKEN" ]; then export GH_TOKEN KEYSTAND_LIVE_GH_REPO
+    else skip gh "gh auth token failed (run gh auth login)"; unset KEYSTAND_LIVE_GH_REPO; fi
+  else skip gh "set KEYSTAND_LIVE_GH_REPO to a throwaway private repo (owner/name)"; fi
+fi
+
+# ---- Vercel: a throwaway project, through the human's own vercel login ----
+if want vercel; then
+  if [ -n "${KEYSTAND_LIVE_VERCEL_PROJECT:-}" ] && command -v vercel >/dev/null; then
+    # vercel keeps its login under ~/Library/Application Support/com.vercel.cli: a link to it, nothing else of theirs
+    v="Library/Application Support/com.vercel.cli"
+    if [ -d "$REAL_HOME/$v" ]; then mkdir -p "$HOME/Library/Application Support"; ln -s "$REAL_HOME/$v" "$HOME/$v"
+      export KEYSTAND_LIVE_VERCEL_PROJECT
+    else skip vercel "no vercel login (run vercel login)"; unset KEYSTAND_LIVE_VERCEL_PROJECT; fi
+  else skip vercel "set KEYSTAND_LIVE_VERCEL_PROJECT to a throwaway project"; fi
+fi
+
+# ---- Cloudflare Worker secrets: a throwaway Worker, with the maintainer's token from Doppler ----
+if want wrangler; then
+  if [ -n "${KEYSTAND_LIVE_WORKER:-}" ] && command -v wrangler >/dev/null && command -v doppler >/dev/null; then
+    CLOUDFLARE_API_TOKEN="$(HOME="$REAL_HOME" doppler secrets get CLOUDFLARE_API_TOKEN -p keystand -c dev --plain 2>/dev/null)"
+    CLOUDFLARE_ACCOUNT_ID="$(HOME="$REAL_HOME" doppler secrets get CLOUDFLARE_ACCOUNT_ID -p keystand -c dev --plain 2>/dev/null)"
+    if [ -n "$CLOUDFLARE_API_TOKEN" ]; then export CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID KEYSTAND_LIVE_WORKER
+    else skip wrangler "no CLOUDFLARE_API_TOKEN in Doppler keystand/dev"; unset KEYSTAND_LIVE_WORKER; fi
+  else skip wrangler "set KEYSTAND_LIVE_WORKER to a throwaway Worker (and have doppler)"; fi
+fi
+
 # ---- authsome: a throwaway home and daemon port (the user's ~/.authsome and its 7998 daemon are never used) ----
 if want authsome; then
   if command -v authsome >/dev/null; then
@@ -214,7 +248,7 @@ fi
 tname() { case "$1" in pass) echo pass;; secret-tool) echo secret_tool_linux;; vault) echo vault;;
   openbao) echo openbao;; aws) echo aws_sm;; bw) echo bw;; infisical) echo infisical;;
   latchkey) echo latchkey;; doppler) echo doppler;; gcp) echo gcp_sm;; onecli) echo onecli;;
-  authsome) echo authsome;; esac; }   # bash 3.2 (macOS): no associative arrays
+  authsome) echo authsome;; gh) echo gh_secret;; vercel) echo vercel;; wrangler) echo wrangler;; esac; }   # bash 3.2 (macOS): no associative arrays
 F=""; for n in $WANT; do t="$(tname "$n")"; [ -n "$t" ] && F="$F|$t"; done
 deno test --no-prompt -A --filter "/^(${F#|})$/" "$ROOT/tests/live/live_stores_test.ts" 2>&1 | tee "$S/test-output"
 rc=${PIPESTATUS[0]}

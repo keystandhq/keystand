@@ -1,4 +1,4 @@
-// `keystand update --install` for an install made by the curl installer (site/install.sh): download one release from
+// `keystand update` for an install made by the curl installer (site/install.sh): download one release from
 // GitHub, verify it exactly as install.sh does, unpack it here (no tar), and swap in the two binaries and the unpacked
 // extension. Nothing from the feed or the network becomes a path or a command:
 //   - the version comes from the signed feed's `release` block and must be digits and dots;

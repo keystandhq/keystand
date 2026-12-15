@@ -259,7 +259,7 @@ export const STORE_AUTH_ENV: readonly string[] = [
 ];
 /** Anonymous usage events (src/core/telemetry_schema.ts HOST; docs/telemetry.md): the CLI only, never the helper. */
 export const TELEMETRY_HOST = "telemetry.keystand.dev";
-/** Where `keystand update --install` downloads a release: github.com, and the host its release downloads redirect to
+/** Where `keystand update` downloads a release: github.com, and the host its release downloads redirect to
  * (src/core/self_update.ts refuses any other). The helper never contacts them. */
 export const RELEASE_HOSTS = ["github.com", "release-assets.githubusercontent.com"];
 /** Infisical Cloud, US (the default) and EU (`stores.infisical.domain`), from Infisical's docs. */
@@ -277,7 +277,7 @@ export const PHASE4_CLI: Profile = {
   name: "phase4-cli",
   why: "read and write ~/.keystand (ledger, keystand.db) and your project's .env files, only through Keystand's " +
     "folder guard; network: the keystand helper, the recipes' check endpoints, Cloudflare's API, the REST " +
-    "stores, GitHub's release downloads (keystand update --install, only when you run it) and the anonymous telemetry endpoint (once a day at most; keystand telemetry status); run only the store CLIs, git and the clipboard tools (keystand add --from-clipboard); system info: the hostname only (the default machine label in key facts)",
+    "stores, GitHub's release downloads (keystand update, only when you run it) and the anonymous telemetry endpoint (once a day at most; keystand telemetry status); run only the store CLIs, git and the clipboard tools (keystand add --from-clipboard); system info: the hostname only (the default machine label in key facts)",
   flags: [
     "--no-prompt",
     "--allow-read",

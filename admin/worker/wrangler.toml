@@ -1,0 +1,36 @@
+# keystand-admin: the maintainer's private dashboard at admin.keystand.dev. Source is public on purpose; nothing
+# account-specific lives here, and the data (the launch board) is NOT in the repo.
+#   Gate: Cloudflare Access on admin.keystand.dev (one allowed email) AND this Worker checks Access's signed token
+#   itself (src/auth.ts), so the site stays closed even if the Access rule is ever removed.
+#   Deploy: `deno task deploy:admin` (tools/deploy_admin.ts) makes a local, gitignored wrangler.local.toml with the
+#   real ids and the vars below, applies the migrations, and deploys. Never deploy this file as it is.
+name = "keystand-admin"
+main = "src/index.ts"
+compatibility_date = "2025-08-01"
+workers_dev = false
+logpush = false
+
+routes = [
+  { pattern = "admin.keystand.dev", custom_domain = true },
+]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "keystand_admin"
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "migrations"
+
+# Read-only use: the anonymous telemetry aggregates (docs/telemetry.md).
+[[d1_databases]]
+binding = "TELE"
+database_name = "keystand_telemetry"
+database_id = "00000000-0000-0000-0000-000000000000"
+
+[vars]
+TEAM_DOMAIN = "REPLACE.cloudflareaccess.com"
+POLICY_AUD = "REPLACE"
+ALLOWED_EMAIL = "REPLACE"
+ZONE_ID = "REPLACE"
+
+[observability]
+enabled = false
