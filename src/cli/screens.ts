@@ -29,6 +29,10 @@ const next = (ui: Ui, why: string, cmd: string) => [...wrap(ui, why), ...command
 /** An arrow line: what to do about the line above. */
 const fix = (ui: Ui, text: string, indent = 4) => wrap(ui, text, { first: " ".repeat(indent) + "→ " });
 
+/** The one thing to know about who can read a key; the start screen and doctor say it in the same words. */
+export const SAFETY = "Keystand never shows a key to an agent. A .env file can still be read by anything with access " +
+  "to your files, so a vault is safer.";
+
 // ---------------------------------------------------------------- bare `keystand`, help
 export function home(ui: Ui, version: string): string[] {
   const section = (title: string, rows: [string, string][]) => [
@@ -40,17 +44,18 @@ export function home(ui: Ui, version: string): string[] {
     `${paint(ui, "o>>", "blue", "bold")}  ${paint(ui, "keystand", "bold")} ${paint(ui, clean(version), "dim")}`,
     ...wrap(ui, "Get your keys in one tap.", { first: "     " }),
     "",
-    ...wrap(
-      ui,
-      "Gets an API key from your logged-in Chrome and puts it where your app reads it. Agents never see the key.",
-    ),
+    ...wrap(ui, "Gets an API key from a website in your Chrome and puts it where your app reads it."),
+    ...wrap(ui, "You need Chrome, signed in to the sites you want keys from."),
+    "",
+    ...wrap(ui, SAFETY),
     ...section("First time", [
       ["keystand setup", "once on this computer"],
-      ["keystand tour", "get a first key and use it"],
+      ["keystand tour", "get a real free key and try it; asks before creating one (unless you turned asking off)"],
       ["keystand doctor", "is everything working?"],
     ]),
     ...section("Get a key", [
       ["keystand get <site>", "reuse one, or make one"],
+      ["keystand get openai", "for example"],
       ["keystand plan <site>", "what needs you first"],
       ["keystand add <site>", "a key you already have"],
     ]),
@@ -73,7 +78,7 @@ export function home(ui: Ui, version: string): string[] {
       0,
       ["blue"],
     ),
-    ...wrap(ui, "Agents: `keystand about --json`", { style: ["dim"] }),
+    ...wrap(ui, "If you are an AI agent, start with `keystand about --json`", { style: ["dim"] }),
   ];
 }
 
@@ -129,15 +134,65 @@ export function unknownCommand(ui: Ui, typed: string): string[] {
 }
 
 // ---------------------------------------------------------------- list
-const STATUS: Record<string, Mark> = { active: "ok", pending: "warn", invalid: "fail", revoked: "off" };
+const STATUS: Record<string, Mark> = {
+  active: "ok",
+  pending: "warn",
+  invalid: "fail",
+  revoked: "off",
+  retiring: "off",
+  elsewhere: "off",
+};
+/** A rotation that stopped part way (`keystand rotate --resume`). */
+const STOPPED = ["minting", "writing", "replacing", "creating", "create-failed"];
 
 export interface VaultView {
   rows: Obj[] | null;
   titles: Record<string, string>;
 }
 
+const listed = (xs: string[]) => xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`;
+
+/** Everything about one key that waits for a person, each with the command that deals with it. */
+function needs(e: Obj, named: (store: string) => string, today?: Date): { what: string; cmd: string }[] {
+  const out: { what: string; cmd: string }[] = [];
+  const add = (what: string, cmd: string) => out.push({ what: `${e.id} (${e.site}): ${what}`, cmd });
+  if (e.status === "pending") {
+    add(
+      "making this key was cut off, so the site may have a key Keystand never saved. Delete it on the site's keys " +
+        "page, then run",
+      `keystand forget ${e.id}`,
+    );
+    return out;
+  }
+  const [exp, soon] = ledger.expiryNote(e, today);
+  const live = e.status === "active";
+  if (STOPPED.includes(e.rotation?.state)) {
+    add("replacing this key stopped part way", `keystand rotate --resume ${e.id}`);
+  } else if (e.status === "retiring") {
+    const until = Date.parse(e.rotation?.graceUntil ?? "");
+    if (until <= (today?.getTime() ?? Date.now())) {
+      add("this replaced key is due to be revoked", `keystand rotate --finish ${e.id}`);
+    }
+  } else if (e.status === "invalid" || (live && e.validity === "invalid")) {
+    add("the site rejects this key; make a new one", `keystand get ${e.site} --new`);
+  } else if (live && soon) {
+    add(exp === "EXPIRED" ? "this key has expired" : `this key ${exp}`, `keystand rotate ${e.id}`);
+  }
+  const of = (op: string) =>
+    (e.pending ?? []).filter((x: Obj) => (x.op ?? "store") === op).map((x: Obj) => named(x.store));
+  const save = of("store"), drop = of("delete"), notes = of("facts");
+  if (save.length) {
+    const here = (e.pending ?? []).some((x: Obj) => x.store === "env") ? " (in that project's folder)" : "";
+    add(`not saved in ${listed(save)} yet, so it isn't there for your apps${here}`, "keystand sync");
+  }
+  if (drop.length) add(`an old copy is still in ${listed(drop)}`, "keystand sync");
+  if (notes.length) add(`Keystand's notes about it in ${listed(notes)} are out of date`, "keystand sync");
+  return out;
+}
+
 export function list(ui: Ui, entries: Obj[], filtered: boolean, vault: VaultView | null, today?: Date): string[] {
   const vrows = vault?.rows ?? [];
+  const named = (store: string) => clean(vault?.titles[store] ?? store);
   if (!entries.length && !vrows.length) {
     if (filtered) return [...wrap(ui, "No keys match that filter."), ...next(ui, "See them all:", "keystand list")];
     return [
@@ -152,16 +207,22 @@ export function list(ui: Ui, entries: Obj[], filtered: boolean, vault: VaultView
     const s = String(e.site ?? "?");
     bySite.set(s, [...(bySite.get(s) ?? []), e]);
   }
-  const L = head(ui, "Your keys", `(${plural(entries.length, "key")} on ${plural(bySite.size, "site")})`);
-  const attention: string[] = [];
+  const kept = entries.filter((e) => e.status !== "revoked");
+  const gone = entries.length - kept.length;
+  const count = `${plural(kept.length, "key")} on ${plural(new Set(kept.map((e) => e.site)).size, "site")}` +
+    (gone ? `, plus ${gone} revoked` : "");
+  const L = head(ui, "Your keys", `(${count})`);
+  L.push(...wrap(ui, `${OK} ok, ${WARN} needs you, ${BAD} not working, ${DOT} revoked or unused`, { style: ["dim"] }));
+  const todo: { what: string; cmd: string }[] = [];
   for (const [site, rows] of bySite) {
     L.push("", ...wrap(ui, site, { style: ["bold"] }));
     for (const e of rows) {
       const [exp, soon] = ledger.expiryNote(e, today);
       const live = e.status === "active";
-      const invalid = e.validity === "invalid";
-      const status = STATUS[e.status] ?? "warn";
-      const m: Mark = live && (invalid || exp === "EXPIRED") ? "fail" : live && soon ? "warn" : status;
+      const wants = needs(e, named, today);
+      todo.push(...wants);
+      const dead = e.status === "invalid" || (live && (e.validity === "invalid" || exp === "EXPIRED"));
+      const m: Mark = dead ? "fail" : wants.length ? "warn" : STATUS[e.status] ?? "warn";
       const name = clean(e.label || "(no label)");
       const state = live ? "" : `  [${e.status ?? "?"}]`;
       L.push(
@@ -171,8 +232,8 @@ export function list(ui: Ui, entries: Obj[], filtered: boolean, vault: VaultView
       if (e.siteLabel && e.siteLabel !== e.label) sub(`on site: ${agentText(e.siteLabel, 80)}`);
       sub([e.hint || "-", e.account || "-"].join(` ${DOT} `));
       if (e.profile && e.profile !== e.account) sub(`chrome: ${e.profile}`);
-      const where = (e.pointers ?? []).map((p: Obj) => p.store).join(", ");
-      const made = e.createdAt ? `, made ${String(e.createdAt).slice(0, 10)}` : ""; // the full time: --json
+      const where = (e.pointers ?? []).map((p: Obj) => named(p.store)).join(", ");
+      const made = e.createdAt ? `; made ${String(e.createdAt).slice(0, 10)}` : ""; // the full time: --json
       sub((where ? `saved in ${where}` : "not saved anywhere") + made, ["dim"]);
       if (perms.known(e)) sub(`perms: ${perms.describe(e)}`, ["dim"]);
       const tags = ledger.tagsOf(e).map(ledger.humanTag).join(", ");
@@ -180,11 +241,9 @@ export function list(ui: Ui, entries: Obj[], filtered: boolean, vault: VaultView
       const origin = ledger.originOf(e, vault?.titles ?? {});
       if (origin) sub(origin, ["dim"]);
       if (e.validity) sub(`last check: ${e.validity} ${String(e.checkedAt || "").slice(0, 10)}`, ["dim"]);
-      const pend = (e.pending ?? []).map((x: Obj) => x.store).join(", ");
-      if (pend) sub(`${WARN} not yet in: ${pend}`, ["yellow"]);
+      const pend = (e.pending ?? []).map((x: Obj) => named(x.store)).join(", ");
+      if (pend) sub(`${WARN} waiting on: ${pend}`, ["yellow"]);
       if (exp) sub(`${soon ? WARN + " " : ""}${exp} (${e.validUntil})`, soon ? ["yellow"] : ["dim"]);
-      if (live && invalid) attention.push(`${e.id} (${site}): the site rejects it`);
-      if (live && soon) attention.push(`${e.id} (${site}): ${exp}`);
     }
   }
   if (vrows.length) {
@@ -202,24 +261,15 @@ export function list(ui: Ui, entries: Obj[], filtered: boolean, vault: VaultView
       L.push(...command(ui, `keystand adopt --from ${v.readFrom}`, 4));
     }
   }
-  const pending = entries.filter((e) => (e.pending ?? []).length).length;
-  const interrupted = entries.filter((e) => e.status === "pending").length;
   L.push("");
-  if (!attention.length && !pending && !interrupted) {
+  if (!todo.length) {
     L.push(...wrap(ui, "Nothing needs you.", { first: `${mark(ui, "ok")} ` }));
     if (entries.some((e) => !e.validity)) L.push(...next(ui, "See whether they still work:", "keystand check"));
     return L;
   }
-  L.push(...head(ui, "Needs you"));
-  for (const a of attention) L.push(...wrap(ui, a, { first: `${mark(ui, "warn")} ` }));
-  if (attention.length) L.push(...next(ui, "Replace a key:", "keystand rotate <id>"));
-  if (pending || interrupted) {
-    L.push(
-      ...wrap(ui, `${plural(pending || interrupted, "key")} with unfinished saves or deletions`, {
-        first: `${mark(ui, "warn")} `,
-      }),
-      ...next(ui, "Finish them:", "keystand sync"),
-    );
+  L.push(...head(ui, "Needs you", `(${todo.length})`));
+  for (const t of todo) {
+    L.push(...wrap(ui, t.what, { first: `${mark(ui, "warn")} ` }), ...command(ui, t.cmd, 4));
   }
   return L;
 }

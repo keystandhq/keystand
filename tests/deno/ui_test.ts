@@ -88,7 +88,7 @@ Deno.test("ui: every screen fits 30-120 columns and keeps ids, names and command
       readFrom: "op",
       readFromTitle: "1Password",
     }],
-    titles: {},
+    titles: { op: "1Password" },
   };
   const res = result("needs_human", {
     site: "cloudflare",
@@ -132,7 +132,14 @@ Deno.test("ui: every screen fits 30-120 columns and keeps ids, names and command
   }];
   for (const w of WIDTHS) {
     const u = ui(w);
-    fits(screens.home(u, "1.0.0"), w, "home", ["keystand get <site>", "keystand doctor", "keystand help --all"]);
+    fits(screens.home(u, "1.0.0"), w, "home", [
+      "keystand get <site>",
+      "keystand get openai",
+      "keystand doctor",
+      "keystand help --all",
+      "signed in",
+      screens.SAFETY,
+    ]);
     fits(screens.list(u, ENTRIES, false, vault, TODAY), w, "list", [
       "a1b2c3d4e5f6",
       "0f0e0d0c0b0a",
@@ -141,8 +148,11 @@ Deno.test("ui: every screen fits 30-120 columns and keeps ids, names and command
       ENTRIES[0].account!,
       "keystand adopt --from op",
       "keystand sync",
-      "keystand rotate <id>",
+      "keystand rotate a1b2c3d4e5f6",
       "expires in 5d",
+      "1 key on 1 site, plus 1 revoked",
+      "1Password",
+      "needs you",
     ]);
     fits(screens.list(u, [], false, null), w, "empty list", ["keystand tour"]);
     fits(screens.list(u, [], true, null), w, "empty filter", ["keystand list"]);
@@ -173,6 +183,38 @@ Deno.test("ui: every screen fits 30-120 columns and keeps ids, names and command
     fits(screens.helpIndex(u, summaries()), w, "help --all", summaries().map(([k]) => k));
     fits(screens.unknownCommand(u, "x".repeat(200)), w, "unknown", ["keystand help"]);
   }
+});
+
+Deno.test("ui: list names everything that needs a person, each with its command", () => {
+  const key = (id: string, more: Record<string, unknown>) => ({ id, site: "groq", status: "active", ...more });
+  const out = screens.list(
+    ui(80),
+    [
+      key("pending-1a2b3c4d", { status: "pending" }),
+      key("aaaa0001", { validity: "invalid" }),
+      key("aaaa0002", { validUntil: "2026-12-01" }),
+      key("aaaa0003", { rotation: { state: "writing" } }),
+      key("aaaa0004", { status: "retiring", rotation: { state: "retiring", graceUntil: "2026-12-01T00:00:00Z" } }),
+      key("aaaa0005", { status: "revoked", pending: [{ op: "delete", store: "op" }] }),
+      key("aaaa0006", { pending: [{ op: "store", store: "env" }] }),
+    ],
+    false,
+    { rows: [], titles: { op: "1Password", env: ".env file" } },
+    TODAY,
+  ).join("\n");
+  const todo = squash(out.slice(out.indexOf("Needs you (7)")));
+  for (
+    const s of [
+      "keystand forget pending-1a2b3c4d",
+      "keystand get groq --new",
+      "keystand rotate aaaa0002",
+      "keystand rotate --resume aaaa0003",
+      "keystand rotate --finish aaaa0004",
+      "an old copy is still in 1Password",
+      "not saved in .env file yet",
+      "in that project's folder",
+    ]
+  ) assert(todo.includes(squash(s)), `lost ${s}:\n${out}`);
 });
 
 Deno.test("ui: get's result without a terminal (and with --json) is the plain output, byte for byte", () => {

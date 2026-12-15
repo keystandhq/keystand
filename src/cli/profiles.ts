@@ -322,8 +322,32 @@ async function unsetProfile(c: Ctx, pos: string[]): Promise<number> {
 }
 
 // ---------------------------------------------------------------- doctor
+const HELPER = "It is Keystand's background program that talks to Chrome.";
+
+/** A store's doctor line in everyday words. */
+function storeText(cls: Obj, st: Obj, backup: boolean): string {
+  const name = String(cls.title || cls.storeName);
+  if (!st.ready) return `${name} isn't ready: ${st.detail}`;
+  if (cls.storeName === "env") return `The .env file store is ready. ${screens.SAFETY}`;
+  return `${name} is ready` + (backup ? ". It also keeps a backup copy of each key" : "");
+}
+
+/** What is waiting for `keystand sync`, and what goes without until it runs (nothing else retries it). */
+function waitingText(entries: Obj[]): string {
+  const items = entries.flatMap((e) => Array.isArray(e.pending) ? e.pending : []);
+  const has = (op: string) => items.some((x: Obj) => (x?.op ?? "store") === op);
+  const without = [
+    has("store") && "a key is missing from a store you chose",
+    has("delete") && "an old copy stays where it is",
+    has("facts") && "notes about a key in a vault stay out of date",
+  ].filter(Boolean).join(", and ");
+  const n = items.length === 1 ? "1 save or deletion is" : `${items.length} saves or deletions are`;
+  return `${n} still waiting. Keystand won't retry on its own: until ` +
+    `\`keystand sync\` runs, ${without}`;
+}
 type Level = "ok" | "warn" | "fail";
-type Line = [Level, string, string | null];
+/** The fourth part is what a person at a terminal reads instead (text, next); --json and pipes use the first three. */
+type Line = [Level, string, string | null, [string, string | null]?];
 
 export async function cmdDoctor(c: Ctx, f: Flags): Promise<number> {
   const lines: Line[] = [];
@@ -332,7 +356,7 @@ export async function cmdDoctor(c: Ctx, f: Flags): Promise<number> {
     const [code, health] = await call(c.home, "GET", "/health", undefined, 3000);
     lines.push(
       code === 200
-        ? ["ok", `helper running on ${HOST}:${PORT}`, null]
+        ? ["ok", `helper running on ${HOST}:${PORT}`, null, [`The helper is running. ${HELPER}`, null]]
         : ["fail", `helper answered ${code}`, "restart it: keystand serve"],
     );
     let live: Obj[] = [];
@@ -344,8 +368,14 @@ export async function cmdDoctor(c: Ctx, f: Flags): Promise<number> {
     }
     lines.push(
       live.length
-        ? ["ok", `extension connected (${live.length} Chrome profile(s))`, null]
-        : ["warn", "no Keystand extension connected", "open Chrome with the Keystand extension loaded"],
+        ? ["ok", `extension connected (${live.length} Chrome profile(s))`, null, [
+          `Chrome is connected (profiles: ${live.length})`,
+          null,
+        ]]
+        : ["warn", "no Keystand extension connected", "open Chrome with the Keystand extension loaded", [
+          "Chrome isn't connected to the helper",
+          "open Chrome with the Keystand extension loaded",
+        ]],
     );
     // keystand only: the pairing and engine of what connected (an extension talks to 8798 only when paired)
     if (code === 200 && health && health.paired === 0) {
@@ -353,6 +383,10 @@ export async function cmdDoctor(c: Ctx, f: Flags): Promise<number> {
         "warn",
         "no extension is paired with this helper",
         "keystand pair <the code the extension shows>",
+        [
+          "The Keystand extension isn't paired with the helper yet",
+          "run `keystand pair <code>` with the code the extension shows",
+        ],
       ]);
     }
     for (const x of live) {
@@ -363,19 +397,29 @@ export async function cmdDoctor(c: Ctx, f: Flags): Promise<number> {
             x.engine || 1
           }; this build runs engine ${ENGINE}): drive commands it doesn't know fail`,
           `reload the Keystand extension in ${x.profile} (keystand reload, or its reload button in chrome://extensions)`,
+          [
+            `The Keystand extension in ${x.profile} is out of date, so some commands will fail`,
+            "run `keystand reload`, or use its reload button in chrome://extensions",
+          ],
         ]);
       }
     }
   } catch (e) {
     if (!(e instanceof HelperDown) && (e as Error).name !== "TimeoutError") throw e;
-    lines.push(["fail", "helper isn't running", "keystand serve"]);
+    lines.push(["fail", "helper isn't running", "keystand serve", [
+      `The helper isn't running. ${HELPER}`,
+      "run `keystand serve` and leave that terminal open (`keystand autostart on` starts it when you sign in)",
+    ]]);
   }
   // A newer CLI released (the signed feed's release block; shown only then): the one command, `keystand update` for more.
   const upd = doctorUpdateLine(await localVersionReport(c.places));
   if (upd) lines.push(["warn", upd[0], upd[1]]);
   // The extension's consent, recorded here once paired (src/helper/consent.ts); shown only when there is a record.
   for (const r of await readConsents(c.home)) {
-    lines.push(["ok", `Consent: agreed ${r.agreedAt.slice(0, 10)} (${r.profile}; ${r.version})`, null]);
+    lines.push(["ok", `Consent: agreed ${r.agreedAt.slice(0, 10)} (${r.profile}; ${r.version})`, null, [
+      `You allowed Keystand to act in Chrome on ${r.agreedAt.slice(0, 10)} (${r.profile})`,
+      null,
+    ]]);
   }
 
   // Claude Code (only when ~/.claude exists): may it run keystand without asking? (keystand setup adds the rule)
@@ -403,6 +447,9 @@ export async function cmdDoctor(c: Ctx, f: Flags): Promise<number> {
       good ? "ok" : "warn",
       `config ok (${exists ? "config.json" : "defaults"}` + (mode ? `, mode ${mode}` : "") + ")",
       good ? null : "chmod 600 ~/.keystand/config.json",
+      good
+        ? [exists ? "Your settings file is fine" : "Using the default settings", null]
+        : ["Your settings file should be readable and writable by you only", "run `chmod 600 ~/.keystand/config.json`"],
     ]);
     const rec = cfg.recovery();
     const names = [
@@ -418,6 +465,7 @@ export async function cmdDoctor(c: Ctx, f: Flags): Promise<number> {
         st.ready ? "ok" : (cls.storeName === rec ? "fail" : "warn"),
         `store ${cls.storeName}${role}: ${st.detail}`,
         st.ready ? null : st.fix,
+        [storeText(cls, st, cls.storeName === rec), st.ready ? null : st.fix],
       ]);
     }
     if (!rec) {
@@ -426,6 +474,11 @@ export async function cmdDoctor(c: Ctx, f: Flags): Promise<number> {
         "no Keychain on this platform: no copy by default and no safety net; Keystand mints only " +
         "when a chosen store can read the key back",
         'set "recovery" in ~/.keystand/config.json',
+        [
+          "There is no system keychain here, so there's no backup copy of your keys. Keystand makes a key only when " +
+          "a store you chose can give it back",
+          'set "recovery" in ~/.keystand/config.json',
+        ],
       ]);
     }
   } catch (x) {
@@ -447,12 +500,19 @@ export async function cmdDoctor(c: Ctx, f: Flags): Promise<number> {
     pend ? "warn" : "ok",
     `ledger: ${entries.length} entries, ${pend} pending deliveries/deletions`,
     pend ? "keystand sync" : null,
+    pend
+      ? [waitingText(entries), "run `keystand sync`"]
+      : [`Key records: ${entries.length}. Nothing is waiting to be saved or deleted`, null],
   ]);
   if (rows.length) {
     lines.push([
       "warn",
       `${rows.length} interrupted mint(s): a key may exist on the site that Keystand never stored`,
       "check the site's keys page (keystand sync shows which)",
+      [
+        `Cut off while being made: ${rows.length}. A site may have a key Keystand never saved`,
+        "check that site's keys page; `keystand list` shows which",
+      ],
     ]);
   }
   if (f["--json"]) {
@@ -460,7 +520,10 @@ export async function cmdDoctor(c: Ctx, f: Flags): Promise<number> {
       indent: 2,
     }));
   } else if (c.ui) {
-    for (const l of screens.doctor(c.ui, lines)) c.out(l);
+    const read = lines.map(([l, t, n, said]) =>
+      [l, ...(said ?? [t, n])] as ["ok" | "warn" | "fail", string, string | null]
+    );
+    for (const l of screens.doctor(c.ui, read)) c.out(l);
   } else {
     c.out("Keystand doctor");
     for (const [l, t, n] of lines) c.out(`  ${l.padEnd(5)} ${t}` + (n ? `  -> ${n}` : ""));
