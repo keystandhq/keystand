@@ -4248,6 +4248,22 @@
           "result": "Google SSO, basic consent; key minted through the recipe, check valid; no auto revoke yet (the key list loads too slowly for the revoke's wait)"
         }
       ]
+    },
+    "npm": {
+      "endToEnd": "after-setup",
+      "signIn": [],
+      "signUp": [],
+      "blockers": [],
+      "humanSteps": [
+        "Sign in to npmjs.com yourself first (password, possibly a passkey: Keystand does not type either); then keystand get npm runs"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-15",
+          "result": "keystand get npm in a signed-in profile: a 40 character npm_ token minted and read; registry whoami accepted it; revoke not yet run"
+        }
+      ]
     }
   }
 }

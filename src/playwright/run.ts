@@ -1,0 +1,317 @@
+// Runs a PwPlan (src/playwright/plan.ts) on a Playwright page. The page is described by the few methods used here, so any
+// Playwright Page fits: a launched browser, a CDP attach, or the Playwright Extension in the user's own Chrome.
+//
+// The rules the Keystand extension enforces and this runner keeps:
+//   * every action happens on the recipe's own https domains (urlOn), checked before each step
+//   * a plain click on destructive wording (delete, revoke, regenerate...) is refused: the recipe's revoke is its own flow
+//   * the create click (mint) is its own step: canary mode locates it and never clicks; mint mode needs approveMint
+//   * readKey takes only ONE key-like string that was not on the page before the mint click and fits the prefix
+//   * the key never leaves memory through this module's results: only length and a masked form are returned; the caller
+//     takes the value once with result.takeKey()
+import { DESTRUCTIVE_RE } from "../core/patterns.ts";
+import { urlOn } from "../core/pyurl.ts";
+import { type Loc, type PwPlan, type PwStep } from "./plan.ts";
+
+export interface PwLocator {
+  count(): Promise<number>;
+  nth(i: number): PwLocator;
+  first(): PwLocator;
+  or(other: PwLocator): PwLocator;
+  isVisible(): Promise<boolean>;
+  click(o?: { timeout?: number }): Promise<void>;
+  dblclick(o?: { timeout?: number }): Promise<void>;
+  hover(o?: { timeout?: number }): Promise<void>;
+  fill(v: string, o?: { timeout?: number }): Promise<void>;
+  innerText(): Promise<string>;
+  getAttribute(n: string): Promise<string | null>;
+  waitFor(o?: { timeout?: number }): Promise<void>;
+  selectOption(v: { label: string }, o?: { timeout?: number }): Promise<unknown>;
+}
+export interface PwPage {
+  goto(url: string, o?: { waitUntil?: string; timeout?: number }): Promise<unknown>;
+  url(): string;
+  locator(sel: string): PwLocator;
+  getByRole(role: string, o: { name: string; exact?: boolean }): PwLocator;
+  getByText(t: string, o?: { exact?: boolean }): PwLocator;
+  evaluate<T>(fn: () => T): Promise<T>;
+  waitForTimeout(ms: number): Promise<void>;
+  keyboard: { down(k: string): Promise<void>; up(k: string): Promise<void> };
+  mouse: { wheel(x: number, y: number): Promise<void> };
+  setViewportSize(s: { width: number; height: number }): Promise<void>;
+}
+
+export type RunStatus = "canary-ok" | "minted" | "needs-login" | "error" | "ran";
+export interface StepLog {
+  i: number;
+  op: string;
+  ok: boolean;
+  note?: string;
+}
+export interface RunResult {
+  status: RunStatus;
+  error?: string;
+  /** the step number a failure belongs to */
+  failedAt?: number;
+  log: StepLog[];
+  keyLength?: number;
+  keyMask?: string;
+  /** hands the key over once; afterwards it is gone from memory */
+  takeKey(): string | null;
+}
+
+export interface RunOpts {
+  label?: string;
+  mode?: "canary" | "mint";
+  approveMint?: (site: string) => Promise<boolean>;
+  stepTimeoutMs?: number;
+}
+
+const ROLES = ["button", "link", "tab", "option", "menuitem", "checkbox", "textbox", "combobox", "switch", "radio"];
+const KEYISH = /[A-Za-z0-9][A-Za-z0-9_\-.]{19,}/g;
+
+export function locator(page: PwPage, l: Loc): PwLocator {
+  switch (l.kind) {
+    case "role":
+      return page.getByRole(l.role, { name: l.name, exact: false });
+    case "name": {
+      let loc = page.locator(`[aria-label=${JSON.stringify(l.name)}]`);
+      for (const r of ROLES) loc = loc.or(page.getByRole(r, { name: l.name, exact: false }));
+      return loc;
+    }
+    case "text":
+      return page.getByText(l.text, { exact: false });
+    case "xpath":
+      return page.locator("xpath=" + l.xpath);
+    case "css":
+      return page.locator(l.css);
+  }
+}
+
+/** The first alternative that shows a visible element (after textRe / pick). */
+async function find(
+  page: PwPage,
+  locs: Loc[],
+  o: { pick?: "first" | "last" | number; textRe?: string; timeoutMs: number },
+): Promise<PwLocator | null> {
+  const re = o.textRe ? new RegExp(o.textRe, "i") : null;
+  const t0 = Date.now();
+  do {
+    for (const l of locs) {
+      const loc = locator(page, l);
+      const n = Math.min(await loc.count().catch(() => 0), 12);
+      const vis: PwLocator[] = [];
+      for (let i = 0; i < n; i++) {
+        const el = loc.nth(i);
+        if (!(await el.isVisible().catch(() => false))) continue;
+        if (re && !re.test(await el.innerText().catch(() => ""))) continue;
+        vis.push(el);
+      }
+      if (vis.length) {
+        return o.pick === "last" ? vis[vis.length - 1] : typeof o.pick === "number" ? vis[o.pick] ?? null : vis[0];
+      }
+    }
+    await page.waitForTimeout(250);
+  } while (Date.now() - t0 < o.timeoutMs);
+  return null;
+}
+
+async function candidates(page: PwPage, prefix: string | null): Promise<Set<string>> {
+  const chunks = await page.evaluate(() => {
+    const out: string[] = [];
+    for (const el of Array.from(document.querySelectorAll("input,textarea"))) {
+      out.push((el as HTMLInputElement).value || "");
+    }
+    const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let n = w.nextNode(); n; n = w.nextNode()) out.push(n.nodeValue || "");
+    return out;
+  });
+  const set = new Set<string>();
+  for (const c of chunks) for (const m of c.match(KEYISH) ?? []) if (!prefix || m.startsWith(prefix)) set.add(m);
+  return set;
+}
+
+async function signedOutText(page: PwPage): Promise<boolean> {
+  try {
+    const t = await page.evaluate(() => (document.body?.innerText ?? "").slice(0, 4000));
+    return /\b(sign in|log in|login|continue with google|sign up)\b/i.test(t);
+  } catch {
+    return false;
+  }
+}
+
+const mask = (k: string) => `${k.slice(0, Math.min(6, k.length))}…${k.slice(-3)}`;
+
+export async function runPlan(page: PwPage, plan: PwPlan, o: RunOpts = {}): Promise<RunResult> {
+  const label = o.label ?? `ks-test-${plan.site}`;
+  const mode = o.mode ?? "canary";
+  const timeoutMs = o.stepTimeoutMs ?? 8000;
+  const log: StepLog[] = [];
+  let key = null as string | null; // set inside runStep
+  let before = null as Set<string> | null;
+  let minted = false;
+  let cur = -1;
+  const done = (status: RunStatus, extra: Partial<RunResult> = {}): RunResult => ({
+    status,
+    log,
+    ...extra,
+    takeKey() {
+      const k = key;
+      key = null;
+      return k;
+    },
+  });
+  const guard = (what: string) => {
+    if (!urlOn(page.url(), plan.domains)) {
+      throw new Error(`off the recipe's domains before ${what}: ${hostOf(page.url())}`);
+    }
+  };
+  try {
+    if (plan.unsupported.length) {
+      return done("error", {
+        error: `the plan has steps this runner cannot do: ${
+          plan.unsupported.map((u) => `${u.i} ${u.what}`).join("; ")
+        }`,
+        failedAt: plan.unsupported[0].i,
+      });
+    }
+    if (!urlOn(plan.startUrl, plan.domains)) throw new Error("the recipe's start page is not on its own domains");
+    await page.goto(plan.startUrl, { waitUntil: "domcontentloaded" });
+    await page.waitForTimeout(1200);
+    if (needsLogin(page.url(), plan)) return done("needs-login", { error: `signed out (${hostOf(page.url())})` });
+
+    for (const [i, s] of plan.steps.entries()) {
+      cur = i;
+      await runStep(s, i);
+      await page.waitForTimeout(150);
+      if (log.at(-1)?.note === "canary-stop") return done("canary-ok");
+    }
+    return done(minted ? "minted" : "ran", key ? { keyLength: key.length, keyMask: mask(key) } : {});
+  } catch (e) {
+    const msg = String((e as Error).message ?? e);
+    // a page that never showed the recipe's first control, but offers to sign in, is a signed-out page that redirects late
+    if (/not found/.test(msg) && cur <= 1 && await signedOutText(page)) {
+      return done("needs-login", { error: `signed out (${hostOf(page.url())})` });
+    }
+    return done("error", { error: msg, failedAt: cur });
+  }
+
+  async function runStep(s: PwStep, i: number) {
+    const ok = (note?: string) => log.push({ i, op: s.op, ok: true, ...(note ? { note } : {}) });
+    if (s.op !== "goto") guard(`step ${i}`);
+    switch (s.op) {
+      case "goto":
+        if (!urlOn(s.url, plan.domains)) throw new Error(`step ${i}: goto leaves the recipe's domains`);
+        await page.goto(s.url, { waitUntil: "domcontentloaded" });
+        return ok();
+      case "click": {
+        for (let attempt = 0; attempt < (s.expect ? 3 : 1); attempt++) {
+          const el = await find(page, s.locs, { ...pickOf(s), timeoutMs });
+          if (!el) throw new Error(`step ${i}: click target not found`);
+          await refuseDestructive(el, i);
+          await (s.dbl ? el.dblclick({ timeout: 5000 }) : el.click({ timeout: 5000 }));
+          if (!s.expect) break;
+          const seen = await page.locator(s.expect).first().waitFor({ timeout: 1800 }).then(() => true, () => false);
+          if (seen) break;
+          if (attempt === 2) throw new Error(`step ${i}: expected ${s.expect} did not appear`);
+        }
+        return ok();
+      }
+      case "hover": {
+        const el = await find(page, s.locs, { timeoutMs });
+        if (!el) throw new Error(`step ${i}: hover target not found`);
+        await el.hover({ timeout: 5000 });
+        return ok();
+      }
+      case "fill": {
+        const el = await find(page, s.locs, { timeoutMs });
+        if (!el) throw new Error(`step ${i}: fill target not found`);
+        const v = s.value.replaceAll("{label}", label);
+        if (/@|:\/\//.test(v)) throw new Error(`step ${i}: refused to type text that looks like an email or a URL`);
+        await el.fill(v, { timeout: 5000 });
+        return ok();
+      }
+      case "select": {
+        const el = await find(page, s.locs, { ...pickOf(s), timeoutMs });
+        if (!el) throw new Error(`step ${i}: select target not found`);
+        await el.selectOption({ label: s.option[0] ?? "" }, { timeout: 5000 });
+        return ok();
+      }
+      case "press":
+        await (s.down ? page.keyboard.down(s.key) : page.keyboard.up(s.key));
+        return ok();
+      case "scroll":
+        await page.mouse.wheel(s.x, s.y);
+        return ok();
+      case "waitFor": {
+        const el = await find(page, s.locs, { timeoutMs });
+        if (!el) throw new Error(`step ${i}: element never appeared`);
+        return ok();
+      }
+      case "viewport":
+        await page.setViewportSize({ width: s.width, height: s.height });
+        return ok();
+      case "mint": {
+        const el = await find(page, s.locs, { ...pickOf(s), timeoutMs });
+        if (!el) throw new Error(`step ${i}: the create button was not found`);
+        if (mode === "canary") {
+          log.push({ i, op: "mint", ok: true, note: "canary-stop" });
+          return;
+        }
+        if (!(await (o.approveMint ?? (() => Promise.resolve(false)))(plan.site))) {
+          throw new Error(`step ${i}: minting was not approved`);
+        }
+        const rk = plan.steps.find((x) => x.op === "readKey") as Extract<PwStep, { op: "readKey" }> | undefined;
+        if (rk?.from === "response") throw new Error(`step ${i}: readKey from a network response is not supported yet`);
+        before = await candidates(page, rk?.prefix ?? null);
+        await el.click({ timeout: 5000 });
+        minted = true;
+        return ok("clicked once, never retried");
+      }
+      case "readKey": {
+        if (!minted || !before) throw new Error(`step ${i}: readKey before the create click`);
+        if (s.from === "response") throw new Error(`step ${i}: readKey from a network response is not supported yet`);
+        const t0 = Date.now();
+        while (!key && Date.now() - t0 < 15000) {
+          const fresh = [...(await candidates(page, s.prefix))].filter((k) => !before!.has(k));
+          if (fresh.length === 1) key = fresh[0];
+          else if (fresh.length > 1) {
+            throw new Error(`step ${i}: ${fresh.length} new key-like strings; not guessing which one is the key`);
+          } else await page.waitForTimeout(400);
+        }
+        if (!key) throw new Error(`step ${i}: no new key appeared after the create click`);
+        return ok(`${key.length} chars`);
+      }
+      case "unsupported":
+        throw new Error(`step ${i}: ${s.what}`);
+    }
+  }
+
+  async function refuseDestructive(el: PwLocator, i: number) {
+    const t = `${await el.innerText().catch(() => "")} ${await el.getAttribute("aria-label").catch(() => "")}`.trim();
+    if (DESTRUCTIVE_RE.test(t)) throw new Error(`step ${i}: refused, destructive wording ('${t.slice(0, 30)}')`);
+  }
+}
+
+const pickOf = (s: { pick?: "first" | "last" | number; textRe?: string }) => ({
+  ...(s.pick !== undefined ? { pick: s.pick } : {}),
+  ...(s.textRe ? { textRe: s.textRe } : {}),
+});
+
+function hostOf(u: string): string {
+  try {
+    return new URL(u).hostname;
+  } catch {
+    return "?";
+  }
+}
+
+/** Signed out: the page is on one of the recipe's login patterns and not on its keys page. */
+export function needsLogin(url: string, plan: PwPlan): boolean {
+  const keys = plan.keysPage ?? plan.startUrl;
+  let onKeys = false;
+  try {
+    const a = new URL(url), b = new URL(keys);
+    onKeys = a.hostname === b.hostname && a.pathname.startsWith(b.pathname.replace(/\/$/, ""));
+  } catch { /* not a URL */ }
+  return !onKeys && plan.loginPatterns.some((p) => url.includes(p));
+}

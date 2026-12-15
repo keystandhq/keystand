@@ -1626,6 +1626,16 @@
       "evidence": [
         "https://docs.hyperbrowser.ai/"
       ]
+    },
+    "npm": {
+      "domains": [
+        "www.npmjs.com",
+        "registry.npmjs.org"
+      ],
+      "reviewed": "2026-12-15",
+      "evidence": [
+        "https://docs.npmjs.com/creating-and-viewing-access-tokens"
+      ]
     }
   }
 }

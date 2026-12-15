@@ -18,6 +18,7 @@ import { lintFiles } from "../core/recipe/lint_files.ts";
 import type { Registry, Tier } from "../core/recipe/lint_v2.ts";
 import { lintV2 } from "../core/recipe/lint_v2.ts";
 import { roundTrips, v1ToV2 } from "../core/recipe/convert.ts";
+import { planRecipe, toScript } from "../playwright/plan.ts";
 import { importChrome } from "../core/recipe/chrome.ts";
 import { isV2 } from "../core/recipe/types.ts";
 import { ENGINE, listRecipes, type Places, resolveRecipe } from "../core/resolve.ts";
@@ -358,6 +359,32 @@ async function cmdShow(a: Args, w: World): Promise<number> {
   return 0;
 }
 
+// `keystand recipe playwright <site>`: the recipe as Playwright calls (a readable script, or --json for the plan). Prints
+// only; it opens no browser. The runner that executes a plan is src/playwright/run.ts.
+async function cmdPlaywright(a: Args, w: World): Promise<number> {
+  const site = a.pos[0];
+  if (!site) throw new UsageError("recipe playwright <site>");
+  const [r] = await resolveRecipe(site, w.places);
+  if (!r) {
+    err(`keystand: no recipe for ${site}`);
+    return 1;
+  }
+  const v2 = isV2(r) ? r : v1ToV2(r);
+  const plan = planRecipe(v2);
+  if (a.flags["--json"]) out(JSON.stringify(plan, null, 2));
+  else {
+    out(toScript(plan).trimEnd());
+    if (plan.unsupported.length) {
+      err(
+        `keystand: ${plan.unsupported.length} step(s) the Playwright runner cannot do yet: ${
+          plan.unsupported.map((u) => u.what).join("; ")
+        }`,
+      );
+    }
+  }
+  return plan.unsupported.length ? 3 : 0;
+}
+
 // `keystand recipe probe-check <site>`: call the recipe's check with a made-up key of its shape. It must answer 401/403
 // (exit 0); a 2xx means the endpoint answers anyone and can't tell a dead key from a live one (exit 1); anything else
 // is unclear (exit 3). No real key is ever sent.
@@ -493,6 +520,7 @@ usage:
                                       a key you have, typed at a prompt that shows nothing (never on the command line); --browser: the popup's paste box (safest)
   keystand check [<id>] [--json]      validity via each recipe's check endpoint
   keystand recipe test <site> [--v2] [--json]   replay up to (not including) the mint click
+  keystand recipe playwright <site> [--json]   the recipe as Playwright calls (prints only)
   keystand match <id> [--pick] | resolve <id> | forget <id|label> [--yes] [--revoked-by-hand] [--json]
   keystand feed pull | feed blocklist [--json] | debug screenshot <file.png> (human only) | reload (the extension, after code changes)
   keystand unstick [--now] [--profile EMAIL]   free an extension stuck on a job (reloads it if needed); --now also cancels a job that is only busy
@@ -759,6 +787,8 @@ async function dispatch(argv: string[]): Promise<number> {
           return await cmdImport(rest, w);
         case "show":
           return await cmdShow(rest, w);
+        case "playwright":
+          return await cmdPlaywright(rest, w);
         case "probe-check":
           return await cmdProbeCheck(rest, w);
         case "list":

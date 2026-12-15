@@ -849,6 +849,10 @@ export const REF: Record<string, Ref> = {
       ["recipe list", "Every usable recipe and where it comes from."],
       ["recipe show <site>", "The exact recipe `get` would run."],
       ["recipe test <site>", "Replay up to, never including, the create click."],
+      [
+        "recipe playwright <site>",
+        "The recipe as Playwright calls: a readable script (--json: the plan). Prints only.",
+      ],
       ["recipe lint [files]", "Check recipes against the rules."],
       ["recipe rm <site>", "Delete your own recipe."],
       ["recipe submit <site>", "Share your recipe as a GitHub issue."],
@@ -882,6 +886,18 @@ export const REF: Record<string, Ref> = {
     flags: [["<site>", "The site."]],
     examples: [["keystand recipe probe-check groq"]],
     related: ["recipe show", "recipe lint"],
+  },
+  "recipe playwright": {
+    group: "recipes",
+    summary:
+      "The recipe as Playwright calls: a readable script of the same steps (or the plan as JSON). It prints only and opens no browser.",
+    flags: [["<site>", "The site."], J],
+    examples: [["keystand recipe playwright groq"], ["keystand recipe playwright groq --json"]],
+    exit: [["0", "Every step maps."], [
+      "3",
+      "Some steps (emailed codes, permission boxes) have no Playwright mapping yet.",
+    ]],
+    related: ["recipe show", "recipe test"],
   },
   "recipe test": {
     group: "recipes",
