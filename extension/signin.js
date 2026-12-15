@@ -1061,7 +1061,10 @@ function signInPage(arg) {
     if ((tried.onboard || 0) >= 4) return stop("onboarding", "too-many-steps");
     const req = vis("input, select, textarea").filter((el) => !["hidden", "submit", "button"].includes(el.type)
       && (el.hasAttribute("required") || el.getAttribute("aria-required") === "true"));
-    if (!req.length || req.some((el) => ["checkbox", "radio"].includes(el.type) ? el.checked !== true : !norm(el.value))) return stop("onboarding", "signup-form");
+    // no field marked required (Mixedbread's /onboarding "Create your organization": Name and URL slug, both filled by
+    // the site, neither marked; 2026-12-15): then every visible text field must already hold a value
+    const fields = req.length ? req : vis("input, textarea").filter((el) => !["hidden", "submit", "button", "checkbox", "radio"].includes(el.type) && !cookieBanner(el));
+    if (!fields.length || fields.some((el) => ["checkbox", "radio"].includes(el.type) ? el.checked !== true : !norm(el.value))) return stop("onboarding", "signup-form");
     const go = vis("button, input[type=submit]").filter((b) => !chrome_(b) && !cookieBanner(b) && !disabled(b)
       && /^(create|create organization|create workspace|continue|next|get started|done)$/i.test(label(b)));
     if (go.length !== 1) return stop("onboarding", "no-submit");

@@ -157,3 +157,15 @@ test("a sign-up's 'finish creating your account' step: the last name filled, Con
   r = look(page, { domains: ["cartesia.test"], policy: { ...POL, sign_up: false } }, U);
   assert.deepStrictEqual([r.res.reason, r.clicks], ["policy", []]);
 });
+
+// Mixedbread after a Google sign-up (Windows run, 2026-12-15): /onboarding "Create your organization", Name and URL
+// slug both filled by the site, neither marked required, one Continue.
+test("an organization form the site filled with no field marked required: Continue; an empty field still stops", () => {
+  const org = (slug) => ["body", ["main", ["h1", "Create your organization"], ["label", "Name"], ["input", { type: "text", name: "name", value: "Jane's Workspace" }],
+    ["label", "URL Slug"], ["input", { type: "text", name: "slug", ...(slug ? { value: slug } : {}) }], ["button", { id: "go" }, "Continue"]]];
+  const U = "https://www.platform.mixedbread.test/onboarding";
+  let r = look(org("janes-workspace"), { domains: ["mixedbread.test"] }, U);
+  assert.deepStrictEqual([r.res, r.clicks], [{ route: "onboarding", outcome: "clicked", filled: 0 }, ["go"]]);
+  r = look(org(null), { domains: ["mixedbread.test"] }, U);
+  assert.deepStrictEqual([r.res.reason, r.clicks], ["signup-form", []]);
+});
