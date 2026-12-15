@@ -1106,6 +1106,16 @@ function rotator(c: Ctx, fl: Flow, f: Flags, recipes: Obj): Rotator {
       } catch {
         lbl = null;
       }
+      // The new key gets its own name on the site: some sites (npm) refuse a second key with the same name, and a
+      // recipe that finds a row by name needs exactly one row to show it. The rotation puts the ledger label back
+      // (adoptNew keeps the site's name as siteLabel).
+      if (lbl) {
+        const named = `${lbl}-r${Math.floor(Date.now() / 1000).toString(36)}`;
+        try {
+          labels.check(named);
+          lbl = named;
+        } catch { /* too long: keep the label */ }
+      }
       const [p, s] = perms.known(old) ? perms.of(old) : [[], {}];
       if (old.apiMinted === "cloudflare") {
         const cf = await loadCloudflare();
