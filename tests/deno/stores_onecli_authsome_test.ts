@@ -211,11 +211,40 @@ fakeTest("authsome: a ledger copy at that provider may be replaced (rotate)", as
     sha256: await sha256(old),
     loc: "authsome:example",
     scope: {},
+    read: () => Promise.resolve(new Secret(old)),
   };
   assertEquals(await s.nameTaken("EXAMPLE_API_KEY", [owner]), null);
   await s.store(await ctx(KEY, "EXAMPLE_API_KEY", [owner]), new Secret(KEY));
   assertEquals((await f.store("authsome")).providers.example.key, KEY);
 });
+
+fakeTest(
+  "authsome: a ledger pointer is not enough: a key the user swapped in since is never overwritten",
+  async (f) => {
+    const old = "ex_old_" + hexu();
+    await seedAuthsome(f, THEIRS); // the ledger put `old` there once; the user has since replaced it with their own
+    const s = authsome(f);
+    const base = {
+      key_id: (await sha256(old)).slice(0, 12),
+      sha256: await sha256(old),
+      loc: "authsome:example",
+      scope: {},
+    };
+    for (
+      const owner of [
+        { ...base, read: () => Promise.resolve(new Secret(old)) }, // Keystand's copy: authsome says "different"
+        { ...base, read: () => Promise.resolve(null) }, // no copy left: can't be checked, so not ours
+        base, // no reader at all
+      ]
+    ) {
+      assertEquals(await s.nameTaken("EXAMPLE_API_KEY", [owner]), "authsome provider example");
+      const e = await caught(async () => s.store(await ctx(KEY, "EXAMPLE_API_KEY", [owner]), new Secret(KEY)));
+      assert(e instanceof StoreError && e.kind === "refused", String(e));
+      assertEquals((await f.store("authsome")).providers.example.key, THEIRS, "the user's key is still there");
+    }
+    await runDirEmpty(f);
+  },
+);
 
 fakeTest("authsome: a var no provider reads is not ready, and store refuses", async (f) => {
   const s = authsome(f);

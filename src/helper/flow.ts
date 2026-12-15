@@ -473,7 +473,13 @@ export class Flow {
       if (!e || !valid("key_id", e.id ?? "") || typeof e.sha256 !== "string") continue;
       for (const p of e.pointers ?? []) {
         if (p?.store === store && typeof p.loc === "string") {
-          out.push({ key_id: e.id, sha256: e.sha256, loc: p.loc, scope: p.scope ?? {} });
+          out.push({
+            key_id: e.id,
+            sha256: e.sha256,
+            loc: p.loc,
+            scope: p.scope ?? {},
+            read: () => this.readKey(e.id),
+          });
         }
       }
     }
