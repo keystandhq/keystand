@@ -1586,6 +1586,20 @@
       "evidence": [
         "https://docs.honeycomb.io/configure/environments/manage-api-keys"
       ]
+    },
+    "postman": {
+      "domains": [
+        "postman.co",
+        "go.postman.co",
+        "identity.getpostman.com",
+        "api.getpostman.com",
+        "getpostman.com",
+        "postman.com"
+      ],
+      "reviewed": "2026-12-15",
+      "evidence": [
+        "https://learning.postman.com/docs/developer/postman-api/authentication/"
+      ]
     }
   }
 }

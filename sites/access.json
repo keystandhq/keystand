@@ -4194,6 +4194,24 @@
           "result": "Reported from the 2026-12-14/15 collection run: Google consent beyond basic identity, stopped."
         }
       ]
+    },
+    "postman": {
+      "endToEnd": "yes",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-15",
+          "result": "Google SSO, basic consent; key minted through the recipe, check valid; no auto revoke (rows show only the key head)"
+        }
+      ]
     }
   }
 }
