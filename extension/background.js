@@ -611,7 +611,16 @@ async function isLoginPage(tabId, recipe, onboarding = true) {
 // The provider account's display name seen on its chooser during a run, by the run's tab: memory only, dropped when
 // the tab closes; used only to fill a site's first-time name fields (signInPage "onboarding").
 const runAccountName = new Map();
-if (typeof chrome !== "undefined" && chrome.tabs && chrome.tabs.onRemoved) chrome.tabs.onRemoved.addListener((id) => runAccountName.delete(id));
+// A sign-up this run started (a provider press, a sign-up link, an emailed code sent), by the run's tab, for 15 minutes:
+// the sign-in routine runs once per pass of signInBeforeSteps, and a new account's terms or first-time page often comes
+// up in the NEXT pass (the start page reopened after the provider). Before, that pass began with "no sign-up this run"
+// and refused the terms box (Fireworks, Anthropic: "terms-not-signup", Windows run 2026-12-15). Memory only.
+const runSignup = new Map();
+const signupThisRun = (tabId) => { const at = runSignup.get(tabId); return !!at && Date.now() - at < 15 * 60 * 1000; };
+if (typeof chrome !== "undefined" && chrome.tabs && chrome.tabs.onRemoved) chrome.tabs.onRemoved.addListener((id) => { runAccountName.delete(id); runSignup.delete(id); });
+// A site's first-time pages, by a path SEGMENT anywhere in the path (/app/onboarding counts: ElevenLabs, AI Studio).
+const SETUP_PATH = /(^|\/)(onboarding|welcome|getting-started|about-you|profile-setup|survey|registration)(\/|$)/;
+const setupPage = (url) => { try { return SETUP_PATH.test(new URL(url).pathname.toLowerCase()); } catch (_) { return false; } };
 
 // A human is needed (log in, or confirm the password again): show the tab, badge, wait.
 async function waitForHuman(tabId, badge, done, kind, message) {
@@ -658,7 +667,7 @@ const waitForHumanLogin = (tabId, recipe, policy = null, log = null) => {
     // A site's own welcome / onboarding questions after a sign-up (Cohere's /welcome/about-you) are the human's to answer.
     let path = "";
     try { path = new URL(url).pathname; } catch (_) { /* no URL */ }
-    if (ONBOARDING.some((p) => path.startsWith(p))) return `${recipe.site} is asking sign-up questions in the open Chrome tab: answer them, then run the same command again`;
+    if (ONBOARDING.some((p) => path.startsWith(p)) || setupPage(url)) return `${recipe.site} is asking sign-up questions in the open Chrome tab: answer them, then run the same command again`;
     return `waited 4 minutes for a sign-in to ${recipe.site} in the open Chrome tab: sign in there, then run the same command again`;
   });
 };
@@ -931,7 +940,7 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
   const profile = await profileEmail();
   let accountName = runAccountName.get(tabId) || null;
   const tried = { sso: false, signupLink: false, settle: 0, onboard: 0, autofill: false, email: false, code: false, link: false, terms: 0, provUrl: null, provSame: 0 };
-  let code = null, signup = false, route = null, sentAt = 0; // sentAt: when this run pressed the site's send-code button
+  let code = null, signup = signupThisRun(tabId), route = null, sentAt = 0; // sentAt: when this run pressed the site's send-code button
   // the run's trace (traced jobs only: extension/trace.js): route, stop reason, page kinds, mail time
   const tr = traceAt(tabId);
   traceLogin(tr);
@@ -1024,7 +1033,14 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
     const where = signInWhere(t.url, domains);
     // After the profile's email went in, the next page asks for a code or says a link was sent, whatever its URL.
     const awaitingEmail = tried.email && !tried.code && !tried.link;
-    if (!popup && where === "site" && route && !awaitingEmail && !(await isLoginPage(tabId, recipe, false))) { signedIn(); say(route, "ok"); return true; }
+    if (!popup && where === "site" && route && !awaitingEmail && !(await isLoginPage(tabId, recipe, false))) {
+      // Not yet: a site's OAuth callback may show the app for a moment and then go back to its sign-in page (Clerk's
+      // /sso-callback with "The External Account was not found": Cartesia, Braintrust, 2026-12-15). Signed in only
+      // when the address has settled and it still isn't a sign-in page; else look again.
+      await settleUrl(tabId, 8000);
+      if (!(await isLoginPage(tabId, recipe, false).catch(() => true))) { signedIn(); say(route, "ok"); return true; }
+      continue;
+    }
     // only = "popup" (an open popup adopted while the person signs in): nothing is pressed on the site's own page
     if (only === "popup" && !popup) { if (route) say("sso", "stopped", "popup-closed"); return false; }
     if (!where) { tracePage(tr, "off-domain"); say(route || "none", "stopped", "off-domain"); return false; }
@@ -1186,6 +1202,7 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
   say(route || "none", "stopped", "too-many-steps");
   return false;
   } finally {
+    if (signup && !runSignup.has(tabId)) runSignup.set(tabId, Date.now());
     if (ownRule) await restoreSitePopups(ownRule).catch(() => {});
     if (popupWatch.has(tabId)) {
       popupWatch.delete(tabId);
@@ -1222,6 +1239,7 @@ async function signInBeforeSteps(tabId, recipe, opts, tr) {
     await sleep(300);
     await waitLoaded(tabId);
     await sleep(1200); // SPA login walls render after load
+    await settleUrl(tabId); // and a signed-out SPA may redirect to its sign-in some seconds later
   }
 }
 
@@ -2614,7 +2632,9 @@ async function handleJob(job, opt = {}) {
           if (!onDomain(await tabUrl(), a.domains)) throw new RunError("off-domain", "The revoke's tab left the recipe's domains; nothing more was clicked", where);
         };
         await onSite();
-        const ready = await stableRows(t.id, 10000);
+        // 20 s: a keys list on a slow app (Deepgram's, Airtable's: Windows run 2026-12-15) drew its first row after ~8 s
+        // and the revoke gave up; waiting clicks nothing.
+        const ready = await stableRows(t.id, 20000);
         if (!ready) throw new RunError("step-failed", "Key list didn't load", where);
         await onSite();
         tracePage(tr, "keys-page");
