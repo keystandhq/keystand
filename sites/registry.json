@@ -407,7 +407,8 @@
     },
     "voyage": {
       "domains": [
-        "voyageai.com"
+        "voyageai.com",
+        "voyageai.us.auth0.com"
       ],
       "reviewed": "2026-12-05",
       "evidence": [
