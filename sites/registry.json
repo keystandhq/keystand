@@ -219,6 +219,16 @@
         "recipes/huggingface.json (maintainer-verified: canary)"
       ]
     },
+    "hyperbrowser": {
+      "domains": [
+        "hyperbrowser.ai"
+      ],
+      "reviewed": "2026-12-15",
+      "evidence": [
+        "https://docs.hyperbrowser.ai/",
+        "recipes/hyperbrowser.json (maintainer-verified: minted)"
+      ]
+    },
     "hyperbolic": {
       "domains": [
         "hyperbolic.xyz",
@@ -407,11 +417,13 @@
     },
     "voyage": {
       "domains": [
-        "voyageai.com"
+        "voyageai.com",
+        "voyageai.us.auth0.com"
       ],
-      "reviewed": "2026-12-05",
+      "reviewed": "2026-12-15",
       "evidence": [
         "https://docs.voyageai.com/docs/api-key-and-installation",
+        "dashboard.voyageai.com sends a signed-out visitor to its own Auth0 tenant voyageai.us.auth0.com (live 2026-12-15)",
         "recipes/voyage.json (agent-verified: partial)"
       ]
     },

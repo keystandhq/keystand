@@ -45,6 +45,7 @@ export const CHECK_HOSTS: readonly string[] = [
   "rest.alpha.fal.ai",
   "api.cerebras.ai",
   "api.clerk.com",
+  "api.hyperbrowser.ai",
   "api.cloud.llamaindex.ai",
   "api.cloudflare.com",
   "api.cohere.com",
