@@ -674,7 +674,10 @@ function renderPage(p: Page, all: Page[]): string {
 </div>`;
 
   const ideas = ((d.ideas?.value ?? []) as string[]).slice(0, 3);
-  const sn = d.snippet?.value as { lang?: string; code?: string; label?: string } | undefined;
+  const sn = d.snippet?.value as { lang?: string; code?: string; label?: string; also?: string[] } | undefined;
+  // a call that needs more than the one delivered key says so, in the sentence above it
+  const also = (sn?.also ?? []).filter((v) => /^[A-Z][A-Z0-9_]*$/.test(v));
+  const alsoText = also.length ? `, and these too: ${also.map((v) => `<code>${esc(v)}</code>`).join(", ")}` : "";
   const snippet = sn?.code
     ? `<p class="label">${esc(sn.label ?? "Call the API")} · ${esc(sn.lang ?? "code")}${
       d.snippet?.source ? ` · <a href="${esc(d.snippet.source)}">docs</a>` : ""
@@ -682,7 +685,7 @@ function renderPage(p: Page, all: Page[]): string {
     : "";
   const use = `<section id="use">
   <h2>Use the ${esc(short(p))} API</h2>
-  <p>${f.env ? `Your code reads the key from <code>${esc(f.env)}</code>. ` : ""}${
+  <p>${f.env ? `Your code reads the key from <code>${esc(f.env)}</code>${alsoText}. ` : ""}${
     snippet ? "A minimal call:" : "Some things to build:"
   }</p>
   ${snippet}

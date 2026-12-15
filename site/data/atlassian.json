@@ -34,7 +34,11 @@
     "value": {
       "lang": "bash",
       "label": "Get your Jira user; needs the API token, your email and your site domain",
-      "code": "curl -D- \\\n   -u \"$ATLASSIAN_EMAIL:$ATLASSIAN_API_TOKEN\" \\\n   -X GET \\\n   -H \"Content-Type: application/json\" \\\n   \"https://$ATLASSIAN_DOMAIN.atlassian.net/rest/api/3/myself\""
+      "code": "curl -D- \\\n   -u \"$ATLASSIAN_EMAIL:$ATLASSIAN_API_TOKEN\" \\\n   -X GET \\\n   -H \"Content-Type: application/json\" \\\n   \"https://$ATLASSIAN_DOMAIN.atlassian.net/rest/api/3/myself\"",
+      "also": [
+        "ATLASSIAN_EMAIL",
+        "ATLASSIAN_DOMAIN"
+      ]
     },
     "source": "https://developer.atlassian.com/cloud/jira/platform/basic-auth-for-rest-apis/",
     "fetchedAt": "2026-12-15",

@@ -1,6 +1,20 @@
 {
   "site": "twilio",
-  "snippet": null,
+  "snippet": {
+    "value": {
+      "lang": "bash",
+      "label": "Fetch a message",
+      "also": [
+        "TWILIO_API_SECRET",
+        "TWILIO_ACCOUNT_SID"
+      ],
+      "code": "curl -X GET \"https://api.twilio.com/2010-04-01/Accounts/$TWILIO_ACCOUNT_SID/Messages/$MESSAGE_SID.json\" \\\n  -u $TWILIO_API_KEY:$TWILIO_API_SECRET"
+    },
+    "source": "https://www.twilio.com/docs/usage/requests-to-twilio",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs",
+    "note": "From the docs' fetch-a-message example; the example's placeholder message id is the variable MESSAGE_SID. Twilio calls need the account SID, the API key and its secret."
+  },
   "errors": null,
-  "why": "the docs example needs a placeholder message SID and three variables; not worth showing"
+  "why": null
 }

@@ -65,5 +65,20 @@
     "title": "Twilio API key: free tier, pricing and how to get one",
     "description": "Twilio offers a free trial with no credit card required, then pay-as-you-go pricing. Run keystand get twilio to create your API key and save it directly.",
     "h1": "Twilio API key"
+  },
+  "snippet": {
+    "value": {
+      "lang": "bash",
+      "label": "Fetch a message",
+      "also": [
+        "TWILIO_API_SECRET",
+        "TWILIO_ACCOUNT_SID"
+      ],
+      "code": "curl -X GET \"https://api.twilio.com/2010-04-01/Accounts/$TWILIO_ACCOUNT_SID/Messages/$MESSAGE_SID.json\" \\\n  -u $TWILIO_API_KEY:$TWILIO_API_SECRET"
+    },
+    "source": "https://www.twilio.com/docs/usage/requests-to-twilio",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs",
+    "note": "From the docs' fetch-a-message example; the example's placeholder message id is the variable MESSAGE_SID. Twilio calls need the account SID, the API key and its secret."
   }
 }
