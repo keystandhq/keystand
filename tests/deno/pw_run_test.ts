@@ -1260,6 +1260,27 @@ Deno.test({
 });
 
 Deno.test({
+  name:
+    "playwright run: a new key its dialog never draws is read from the dialog's one Copy button when that is an icon known only by its test id",
+  ignore: !HAVE,
+  async fn() {
+    const html = `<!doctype html><title>keys</title><button id=make>Create key</button>
+<div id=d role=dialog style="display:none"><code>••••••••••••••••</code><button id=c data-test=copy_to_clipboard style="width:16px;height:16px"></button></div>
+<script>make.onclick=()=>{d.style.display='block'}; c.onclick=()=>{navigator.clipboard.writeText('dk_' + 'a1B2'.repeat(8))};</script>`;
+    await withPage("demo.test", { "/**": html }, async (page) => {
+      const plan = mini("demo", [
+        { type: "customStep", name: "keystand.mint", parameters: { selectors: [["aria/Create key"]] } },
+        { type: "customStep", name: "keystand.readKey", parameters: { prefix: "dk_" } },
+      ]);
+      const o = { mode: "mint" as const, approveMint: () => Promise.resolve(true), engineSource: null };
+      const r = await runPlan(page, plan, o);
+      assertEquals(r.status, "minted", r.error);
+      assert(!JSON.stringify(r).includes("a1B2a1B2"));
+    });
+  },
+});
+
+Deno.test({
   name: "playwright run: a button named exactly is pressed before a sidebar link whose name only contains the label",
   ignore: !HAVE,
   async fn() {

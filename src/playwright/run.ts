@@ -625,14 +625,19 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
   }
 
   async function pressCopy(i: number): Promise<boolean> {
-    const b = page.locator("[role=dialog], [role=alertdialog], dialog[open], [aria-modal=true]")
-      .getByRole("button", {
-        name: /^copy( (value|key|api key|token|secret|secret key|to clipboard))?$/i,
-      }) as unknown as {
-        count(): Promise<number>;
-        first(): PwLocator;
-      };
-    if (await b.count().catch(() => 0) !== 1) return false;
+    type Many = { count(): Promise<number>; first(): PwLocator };
+    const dialogs = "[role=dialog], [role=alertdialog], dialog[open], [aria-modal=true]";
+    let b = page.locator(dialogs).getByRole("button", {
+      name: /^copy( (value|key|api key|token|secret|secret key|to clipboard))?$/i,
+    }) as unknown as Many;
+    let n = await b.count().catch(() => 0);
+    if (n === 0) {
+      // an icon button with no name at all, known only by its test id (Apify)
+      const by = ["data-test", "data-testid"].map((a) => `button[${a}*="copy" i]`).join(", ");
+      b = page.locator(dialogs).locator(by) as unknown as Many;
+      n = await b.count().catch(() => 0);
+    }
+    if (n !== 1) return false;
     const el = b.first();
     if (!await el.isVisible().catch(() => false)) return false;
     await refuseDestructive(el, i);
