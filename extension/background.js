@@ -307,7 +307,8 @@ class RunError extends Error {
 const layersInfo = (r) => {
   if (!r || typeof r !== "object") return null;
   const n = (v) => (Number.isInteger(v) && v >= 0 ? Math.min(v, 99) : 0);
-  return { dialogs: n(r.dialogs), modal: r.modal === true, banners: n(r.banners), overlays: n(r.overlays), frames: n(r.frames), offFrames: n(r.offFrames), scrollLock: r.scrollLock === true };
+  const page = ["login", "terms", "onboarding", "missing-field", "verify-email", "two-factor", "paywall", "blocked", "bot-check", "keys"].find((p) => p === r.page);
+  return { ...(page ? { page } : {}), dialogs: n(r.dialogs), modal: r.modal === true, banners: n(r.banners), overlays: n(r.overlays), frames: n(r.frames), offFrames: n(r.offFrames), scrollLock: r.scrollLock === true };
 };
 const errorInfo = (e) => ({ kind: (e && e.kind) || "unknown", step: e && e.step != null ? e.step : null, action: (e && e.action) || null,
   ...(e && e.kind === "native-prompt" ? { prompt: NATIVE_PROMPTS.includes(e.prompt) ? e.prompt : "unresponsive" } : {}),

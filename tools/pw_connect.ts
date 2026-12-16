@@ -17,6 +17,14 @@ export async function loadCore(): Promise<any> {
 export interface Session {
   page: PwPage;
   close(): Promise<void>;
+  /** let go of the browser and leave the tab open, for a person to see where a run stopped */
+  detach?(): Promise<void>;
+}
+
+/** How a run's tab ends: closed when the run did its job, left open when it failed (that is the page to look at). */
+export async function endSession(s: Session, ok: boolean, keepTabOnFailure: boolean): Promise<void> {
+  if (!ok && keepTabOnFailure && s.detach) await s.detach();
+  else await s.close();
 }
 
 /** A fresh Chrome profile in `profileDir` (signed out): for tests and for sites that need no sign-in. */
@@ -57,6 +65,9 @@ export async function connectExtension(
     page,
     close: async () => {
       await page.close().catch(() => {});
+      await browser.close().catch(() => {});
+    },
+    detach: async () => {
       await browser.close().catch(() => {});
     },
   };

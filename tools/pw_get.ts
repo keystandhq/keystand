@@ -4,15 +4,18 @@
 // Without --yes it is a canary: it replays up to the create button and stops. The key is never printed or put on a command line.
 import { planRecipe } from "../src/playwright/plan.ts";
 import { runPlan, type RunResult } from "../src/playwright/run.ts";
-import { connectExtension, launchFresh, type Session } from "./pw_connect.ts";
+import { connectExtension, endSession, launchFresh, type Session } from "./pw_connect.ts";
 import { cleanPolicy, loadSigninFns, type SigninPolicy, signInSSO } from "./pw_signin.ts";
 import { checkKey, type CheckVerdict } from "./pw_check.ts";
 import { emailCodeReader } from "./pw_gmail.ts";
 import { jobPolicy } from "../src/helper/policy.ts";
+import * as fs from "../src/core/fs.ts";
 
 const ROOT = new URL("../", import.meta.url); // a URL, so it is right on Windows too
 
 export interface GetOpts {
+  /** leave the tab open when the run fails, so a person can see the page it stopped on */
+  keepTabOnFailure?: boolean;
   site: string;
   label?: string;
   mode: "fresh" | "extension";
@@ -78,6 +81,7 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
     (o.mode === "fresh"
       ? await launchFresh(dir!)
       : await connectExtension({ userDataDir: o.chromeDir, profileDirectory: o.profileDirectory }));
+  let ok = false;
   try {
     const fns = await loadSigninFns(new URL("extension/", ROOT));
     const emailCode = plan.steps.some((x) => x.op === "gmailCode") && o.profileEmail
@@ -115,6 +119,7 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
       }
       r = await run();
     }
+    ok = r.status === "minted" || r.status === "ran" || r.status === "canary-ok";
     const out: GetResult = {
       site: o.site,
       label,
@@ -135,7 +140,7 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
     return out;
   } finally {
     if (own) {
-      await s.close();
+      await endSession(s, ok, o.keepTabOnFailure === true);
       if (dir) await Deno.remove(dir, { recursive: true }).catch(() => {});
     }
   }
@@ -149,10 +154,12 @@ if (import.meta.main) {
   };
   const site = a.find((x) =>
     !x.startsWith("--") && a[a.indexOf(x) - 1] !== "--label" && a[a.indexOf(x) - 1] !== "--profile" &&
-    a[a.indexOf(x) - 1] !== "--perm"
+    a[a.indexOf(x) - 1] !== "--perm" && a[a.indexOf(x) - 1] !== "--chrome-dir"
   );
   if (!site) {
-    console.error("usage: pw_get.ts <site> [--label L] [--fresh|--extension] [--profile EMAIL] [--perm P]... [--yes]");
+    console.error(
+      "usage: pw_get.ts <site> [--label L] [--fresh|--extension] [--profile EMAIL] [--chrome-dir DIR] [--perm P]... [--yes]",
+    );
     Deno.exit(2);
   }
   const perms = a.flatMap((x, i) => (x === "--perm" ? [a[i + 1]] : []));
@@ -167,12 +174,14 @@ if (import.meta.main) {
   );
   const home = Deno.env.get("KEYSTAND_HOME") ??
     `${Deno.env.get("HOME") ?? Deno.env.get("USERPROFILE") ?? ""}/.keystand`;
+  fs.allow(home); // the settings live there; without this the policy read is refused and fails closed
   const r = await getKey({
     site,
     label: flag("--label"),
     policy: cleanPolicy(await jobPolicy(home, Deno.cwd(), flag("--profile") ?? null)), // the user's own settings, as for a helper job
     mode: a.includes("--extension") ? "extension" : "fresh",
     profileEmail: flag("--profile"),
+    chromeDir: flag("--chrome-dir"),
     perms: perms.length ? perms : undefined,
     scopes: Object.keys(scopes).length ? scopes : undefined,
     mint: a.includes("--yes"),

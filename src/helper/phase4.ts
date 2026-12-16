@@ -169,7 +169,7 @@ function failureHints(site: string, errorInfo: Obj | null): string[] {
   if (k === "step-failed") {
     const why = layersWords(cleanLayers(errorInfo?.layers));
     return [
-      ...(why ? [`${why}: close it in Chrome and run the same command again`] : []),
+      ...(why ? [`${why}. Look at the tab in Chrome, deal with what it shows, then run the same command again`] : []),
       `the ${site} page changed: keystand heal ${site}`,
     ];
   }

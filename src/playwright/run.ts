@@ -374,7 +374,9 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
     await watch.navigate(() => page.goto(plan.startUrl, { waitUntil: "domcontentloaded" }));
     await page.waitForTimeout(1200);
     await watch.tidy();
-    if (needsLogin(page.url(), plan)) return done("needs-login", { error: `signed out (${hostOf(page.url())})` });
+    if (needsLogin(page.url(), plan)) {
+      return done("needs-login", { error: `signed out (${hostOf(page.url())})`, layers: await watch.report() });
+    }
 
     for (const [i, s] of plan.steps.entries()) {
       cur = i;
@@ -406,7 +408,7 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
     if (e instanceof CoverError) cover = e.cover;
     // a page that never showed the recipe's first control, but offers to sign in, is a signed-out page that redirects late
     if (/not found/.test(msg) && cur <= 1 && await signedOutText(page)) {
-      return done("needs-login", { error: `signed out (${hostOf(page.url())})` });
+      return done("needs-login", { error: `signed out (${hostOf(page.url())})`, layers: await watch.report() });
     }
     return done("error", { error: msg, failedAt: cur, layers: await watch.report(cover) });
   } finally {

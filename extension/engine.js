@@ -2098,7 +2098,36 @@ function describeLayers() {
   const frames = [...document.querySelectorAll("iframe")].filter(visible);
   const offFrames = frames.filter((f) => { try { return new URL(f.src, location.href).origin !== location.origin; } catch (_) { return false; } });
   const lock = (el) => !!el && getComputedStyle(el).overflow === "hidden";
+  // Which page this is, from what is on screen, as ONE fixed word (never the text it was read from). An address can't
+  // see a dialog over the keys page, which is what most first-time failures are. Order matters: what blocks comes first.
+  const pageWord = () => {
+    const shown = (sel, root = document) => [...root.querySelectorAll(sel)].filter(visible);
+    const txt = (els) => els.map((e) => e.innerText || "").join(" ").replace(/\s+/g, " ").slice(0, 4000).toLowerCase();
+    const open = dialogs.filter((d) => !consentDialogs.includes(d));
+    const inChrome = (e) => !!e.closest("nav, aside, footer, [role=navigation], [role=contentinfo]") || consentDialogs.some((d) => d.contains(e));
+    const heads = txt(shown("h1, h2, h3, [role=heading]").filter((e) => !inChrome(e)));
+    const dlg = txt(open);
+    const main = txt(shown("h1, h2, h3, [role=heading], p, label, button").filter((e) => !inChrome(e)));
+    const fields = shown("input:not([type=hidden]), select, textarea").filter((e) => !inChrome(e));
+    const has = (sel) => shown(sel).length > 0;
+    if (/verify (that )?you are (a )?human|checking your browser|are you a robot/.test(main)) return "bot-check";
+    if (/check your (email|inbox)|verify your email|confirm your email|we (just )?sent (you )?a(n)? (link|email|code)/.test(main)) return "verify-email";
+    if (/two[- ]factor|2-step verification|authenticator app|authentication code/.test(main) && fields.length) return "two-factor";
+    if (has("input[autocomplete^='cc-']") || /add (a )?(payment method|credit card|card)\b|enter your card/.test(heads + " " + dlg)) return "paywall";
+    if (/waitlist|wait list|request access|not available in your (country|region)|account (has been |is )?(suspended|disabled)/.test(heads + " " + dlg)) return "blocked";
+    if (/(accept|agree to)\b.{0,80}(terms|privacy policy)|(terms|privacy policy).{0,80}\b(accept|agree)/.test(dlg || heads)) return "terms";
+    if (/(fill in|complete) (the )?(missing|remaining)|missing (fields|details|information)|complete your (profile|details)/.test(main) && fields.length) return "missing-field";
+    const signButtons = /(continue|sign in|log in|sign up) with (google|github|microsoft)/.test(txt(shown("button, [role=button], a")));
+    if (has("input[type=password]:not([autocomplete=new-password])") && /sign in|log in|continue/.test(main)) return "login";
+    if (signButtons && !open.length) return "login";
+    if (/welcome to |get(ting)? started|create (your|an?) (first )?(organi[sz]ation|workspace|team|project|inbox)|(select|choose) (a |your )?(region|organi[sz]ation|workspace|team)|default region|what kind of work|how (do|will) you (plan to |want to )?use|step \d+ of \d+|tell us about/.test(dlg + " " + heads + " " + (/step \d+ of \d+/.test(main) ? "step 1 of 2" : ""))) return "onboarding";
+    if (/\b(api keys?|access tokens?|api tokens?|secret keys?|personal access tokens?)\b/.test(heads)) return "keys";
+    return "unknown";
+  };
+  let pageIs = "unknown";
+  try { pageIs = pageWord(); } catch (_) { /* a page that can't be read is unknown */ }
   return {
+    page: pageIs,
     dialogs: dialogs.length - consentDialogs.length,
     modal: dialogs.some((d) => d.getAttribute("aria-modal") === "true" || d.matches("dialog[open]")),
     banners: banners + consentDialogs.length,

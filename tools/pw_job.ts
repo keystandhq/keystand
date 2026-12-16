@@ -6,9 +6,10 @@
 // Playwright Extension, mints, and hands the key back on stdout once. It is not an agent surface: only the helper runs it,
 // and the key is never printed anywhere else (stderr carries one redacted line at most).
 import { getKey } from "./pw_get.ts";
-import { connectExtension } from "./pw_connect.ts";
+import { connectExtension, endSession } from "./pw_connect.ts";
 import { callEngine, type RevokeArgs, revokeRow } from "../src/playwright/revoke_row.ts";
 import { urlOn } from "../src/core/pyurl.ts";
+import { cleanLayers, layersWords } from "../src/core/layers.ts";
 import { loadEngineSource } from "../src/playwright/rows.ts";
 import { cleanPolicy } from "./pw_signin.ts";
 
@@ -74,7 +75,12 @@ export function errorFor(
   }
   if (status === "needs-login") {
     return {
-      error: "the site wants a sign-in in the open Chrome tab: sign in there, then run the same command again",
+      // a new account's "fill in your last name" or "verify your email" is not a plain sign-in: say which it was
+      error: (cleanLayers(extra.layers)?.page ?? "login") === "login"
+        ? "the site wants a sign-in in the open Chrome tab: sign in there, then run the same command again"
+        : `${
+          layersWords(cleanLayers(extra.layers))
+        }: deal with it in the open Chrome tab, then run the same command again`,
       errorInfo: { kind: "needs-login", step: null, action: null },
     };
   }
@@ -136,7 +142,8 @@ async function runRevoke(raw: Record<string, unknown>): Promise<void> {
     code = 1;
     return;
   } finally {
-    await s?.close().catch(() => {}); // Deno.exit skips a finally: exit only after the tab is closed
+    // Deno.exit skips a finally: exit only after the tab is dealt with (closed; left open when the revoke failed)
+    if (s) await endSession(s, code === 0, true).catch(() => {});
     Deno.exit(code);
   }
 }
@@ -225,6 +232,7 @@ if (import.meta.main) {
       scopes: job.scopes && Object.keys(job.scopes).length ? job.scopes : undefined,
       policy: cleanPolicy(job.policy),
       mint: true,
+      keepTabOnFailure: true,
       // the helper stores the key (reuse, ledger, stores): nothing is delivered from here
       deliver: (_s, _l, k) => {
         key = k;

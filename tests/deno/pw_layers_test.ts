@@ -210,3 +210,27 @@ Deno.test({
     });
   },
 });
+
+Deno.test("layers: the page word is one of the fixed words or nothing, and leads the sentence", () => {
+  assertEquals(cleanLayers({ page: "Welcome jane.doe@example.com" })?.page, undefined);
+  assertEquals(cleanLayers({ page: "unknown" })?.page, undefined);
+  assertEquals(cleanLayers({ page: "onboarding" })?.page, "onboarding");
+  assertEquals(
+    layersWords(cleanLayers({ page: "terms", dialogs: 1 })),
+    "the site was asking to accept its terms or privacy policy; a dialog was open",
+  );
+});
+
+Deno.test("a run's tab is closed when it worked and left open when it failed", async () => {
+  const { endSession } = await import("../../tools/pw_connect.ts");
+  const seen: string[] = [];
+  const s = {
+    page: {} as never,
+    close: () => Promise.resolve(void seen.push("close")),
+    detach: () => Promise.resolve(void seen.push("detach")),
+  };
+  await endSession(s, true, true);
+  await endSession(s, false, true);
+  await endSession(s, false, false); // the canary: it never leaves tabs behind
+  assertEquals(seen, ["close", "detach", "close"]);
+});
