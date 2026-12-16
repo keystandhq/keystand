@@ -246,6 +246,22 @@
           of: sibs.length,
           isTestKey: (r.innerText || "").indexOf(LABEL) >= 0,
         };
+        // icon-only buttons have no name: which of the row's buttons it was is all that tells them apart
+        var btns = all(BTN, r), bi = btns.indexOf(el);
+        if (bi >= 0) row.button = { index: bi, of: btns.length };
+      }
+      var svg = el.querySelector && el.querySelector("svg"), icon = null;
+      if (svg) {
+        var t = svg.querySelector("title"), u = svg.querySelector("use");
+        icon = mask(
+          [
+            svg.getAttribute("class"),
+            svg.getAttribute("data-icon"),
+            svg.getAttribute("aria-label"),
+            t && t.textContent,
+            u && (u.getAttribute("href") || "").split("#")[1],
+          ].filter(Boolean).join(" "),
+        ) || null;
       }
       var name = nameOf(el), a = el.closest && el.closest("a[href]"), to = null;
       try {
@@ -259,6 +275,7 @@
         id: el.id || null,
         to: to,
         row: row,
+        icon: icon,
         sameName: all(BTN).filter(function (b) {
           return nameOf(b) === name;
         }).length,

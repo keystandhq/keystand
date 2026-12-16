@@ -56,3 +56,20 @@ export async function proveCheck(
   if (real === "invalid") return "key-rejected";
   return real === "valid" && fake === "invalid" ? "proven" : "inconclusive";
 }
+
+/**
+ * In-page expression that returns the test key, or "": the one key-shaped value in the test key's row, or in a dialog saying
+ * a key was just created (many sites show it once, without its name). Held in memory for the key check, never written.
+ */
+export function keyReader(label: string): string {
+  return `(function(){var L=${JSON.stringify(label)},f=[];
+  [].forEach.call(document.querySelectorAll("tr,[role=row],li,dialog,[role=dialog]"),function(r){
+    var t=r.innerText||"";
+    if(!r.getClientRects().length)return;
+    var made=r.matches("dialog,[role=dialog]")&&/\\b(key|token)\\b/i.test(t)&&/\\b(created|generated|copy it|won't see|not (display|show))/i.test(t);
+    if(t.indexOf(L)<0&&!made)return;
+    [].forEach.call(r.querySelectorAll("code,input,td,span"),function(e){
+      var v=(e.value||e.textContent||"").trim();
+      if(/^(?=.*\\d)[A-Za-z0-9_.\\-]{24,}$/.test(v)&&f.indexOf(v)<0)f.push(v);});});
+  return f.length===1?f[0]:"";})()`;
+}

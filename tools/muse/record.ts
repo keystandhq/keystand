@@ -1,7 +1,7 @@
 // Record Muse walking a site: deno task learn-muse <domain> --window <Chrome window id> [--minutes 20] [--save <dir>]
 // Reads only https tabs on <domain> and its subdomains in that one Chrome window (macOS; "Allow JavaScript from Apple Events" must be on in its
 // profile). Writes keystand-muse-<domain>.jsonl in the temp folder. A key value is held in memory for the check, never printed.
-import { type Check, lookUpCheck, proveCheck } from "./check.ts";
+import { type Check, keyReader, lookUpCheck, proveCheck } from "./check.ts";
 import { parseOauth, summarize } from "./asks.ts";
 
 const a = Deno.args;
@@ -28,13 +28,7 @@ const js = (await Deno.readTextFile(new URL("recorder.js", import.meta.url))).re
   "__KS_LABEL__",
   JSON.stringify(label),
 );
-const readKey = `(function(){var L=${JSON.stringify(label)},f=[];
-  [].forEach.call(document.querySelectorAll("tr,[role=row],li,dialog,[role=dialog]"),function(r){
-    if(r.innerText.indexOf(L)<0)return;
-    [].forEach.call(r.querySelectorAll("code,input,td,span"),function(e){
-      var t=(e.value||e.textContent||"").trim();
-      if(/^(?=.*\\d)[A-Za-z0-9_.\\-]{24,}$/.test(t)&&f.indexOf(t)<0)f.push(t);});});
-  return f.length===1?f[0]:"";})()`;
+const readKey = keyReader(label);
 
 const script = `on run argv
   set out to ""

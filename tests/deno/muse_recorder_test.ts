@@ -2,6 +2,7 @@
 import { assert, assertEquals } from "./_assert.ts";
 import { ROOT } from "./_helpers.ts";
 import { launchFresh } from "../../tools/pw_connect.ts";
+import { keyReader } from "../../tools/muse/check.ts";
 
 const HAVE = !!(Deno.env.get("KEYSTAND_PW_CORE") || Deno.env.get("KEYSTAND_PW_LIVE"));
 const LABEL = "ks-muse-ab12";
@@ -186,6 +187,51 @@ Deno.test({
       await poll();
       await poll();
       assertEquals(all.length, n);
+    } finally {
+      await s.close();
+      await Deno.remove(dir, { recursive: true }).catch(() => {});
+    }
+  },
+});
+
+const ONCE = `<!doctype html><meta charset=utf-8><title>Keys</title><h1>API Keys</h1>
+<table><tbody><tr><td>${LABEL}</td><td>
+ <button id=edit><svg class="lucide lucide-pencil" width=16 height=16></svg></button>
+ <button id=bin><svg class="lucide lucide-trash-2" width=16 height=16></svg></button></td></tr></tbody></table>
+<div role=dialog id=other><h2>Invite a teammate</h2><input value="${"invite9".repeat(5)}"></div>
+<div role=dialog id=shown hidden><h2>Create API Key</h2><p>Your new API key has been created. Copy it now.</p>
+ <input readonly value="${FAKE}"><button>Copy</button></div>`;
+
+Deno.test({
+  name: "muse recorder: which icon was clicked in the row, and a key shown once in a dialog",
+  ignore: !HAVE,
+  async fn() {
+    const js = (await Deno.readTextFile(`${ROOT}/tools/muse/recorder.js`)).replace(
+      "__KS_LABEL__",
+      JSON.stringify(LABEL),
+    );
+    const dir = await Deno.makeTempDir({ prefix: "keystand-pw-" });
+    const s = await launchFresh(dir, { headless: true });
+    try {
+      // deno-lint-ignore no-explicit-any
+      const p = s.page as any;
+      await p.context().route(
+        "https://once.test/**",
+        (r: any) => r.fulfill({ status: 200, contentType: "text/html", body: ONCE }),
+      );
+      await p.goto("https://once.test/keys");
+      await p.evaluate(js);
+      await p.click("#bin");
+      // deno-lint-ignore no-explicit-any
+      const click = (JSON.parse(await p.evaluate(js)) as any[]).find((e) => e.kind === "click");
+      assertEquals(click.row.isTestKey, true);
+      assertEquals(click.row.button, { index: 1, of: 2 });
+      assert(click.icon.includes("lucide-trash-2"), click.icon);
+
+      // not while only some other dialog is open, and only once the site says the key was created
+      assertEquals(await p.evaluate(keyReader(LABEL)), "");
+      await p.evaluate("shown.hidden = false");
+      assertEquals(await p.evaluate(keyReader(LABEL)), FAKE);
     } finally {
       await s.close();
       await Deno.remove(dir, { recursive: true }).catch(() => {});
