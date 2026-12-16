@@ -1110,6 +1110,40 @@ Deno.test({
 });
 
 Deno.test({
+  name:
+    "playwright welcome: two questions on one screen, drawn radios beside hidden inputs, are both answered before Continue",
+  ignore: !HAVE,
+  async fn() {
+    const group = (name: string, opts: string[]) =>
+      `<div role=radiogroup>${
+        opts.map((o) =>
+          `<span><button type=button role=radio aria-checked=false onclick="pick(this)">${o}</button><input type=radio aria-hidden=true name=${name} style="opacity:0"></span>`
+        ).join("")
+      }</div>`;
+    const html = `<!doctype html><title>t</title><div id=w><h1>A few quick questions</h1>
+      ${group("hear", ["Event", "Article or blog", "Other"])}${
+      group("you", ["Engineer", "Product or business", "Other"])
+    }
+      <button id=go disabled onclick="w.remove()">Continue</button></div>
+      <script>function pick(b) {
+        b.closest('[role=radiogroup]').querySelectorAll('[role=radio]').forEach((x) => x.setAttribute('aria-checked', x === b));
+        go.disabled = document.querySelectorAll('[aria-checked=true]').length < 2;
+      }</script>`;
+    await withPage("demo.test", { "/**": html }, async (page) => {
+      await page.goto("https://demo.test/onboarding");
+      // deno-lint-ignore no-explicit-any
+      const moves = await answerWelcome(page as any, ["demo.test"]);
+      assertEquals(
+        moves.slice(0, 3),
+        ['option "Other"', 'option "Other"', 'advance "Continue"'],
+        JSON.stringify(moves),
+      );
+      assertEquals(await page.locator("#w").count(), 0);
+    });
+  },
+});
+
+Deno.test({
   name: "playwright run: a button named exactly is pressed before a sidebar link whose name only contains the label",
   ignore: !HAVE,
   async fn() {

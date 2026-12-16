@@ -488,16 +488,38 @@ export async function answerWelcome(
     const seen = await page.evaluate(() => {
       const vis = (e: Element) => (e as HTMLElement).offsetParent !== null;
       const txt = (e: Element) => ((e as HTMLElement).innerText || e.getAttribute("aria-label") || "").trim();
-      // a radio's words: its label (wrapped or by for=), its aria-label, else its parent's text; the input itself may be hidden
-      const words = (r: Element) => {
-        const i = r as HTMLInputElement;
-        return ((i.labels && i.labels[0] && i.labels[0].innerText) || r.getAttribute("aria-label") ||
-          (r.closest("label") as HTMLElement | null)?.innerText ||
-          (r.parentElement as HTMLElement | null)?.innerText || "").trim();
-      };
-      const options = Array.from(document.querySelectorAll("input[type=radio],[role=radio]")).map(words).filter(
-        Boolean,
+      const RADIO = "input[type=radio],[role=radio]";
+      document.querySelectorAll("[data-ks-option]").forEach((e) => e.removeAttribute("data-ks-option"));
+      // a drawn radio (role=radio) with its hidden native input beside it is one option, not two
+      const drawn = document.querySelector("[role=radio]:not(input)");
+      const all = Array.from(document.querySelectorAll<HTMLElement>(RADIO)).filter((r) =>
+        !(drawn && r.matches("input") && (r.parentElement?.querySelector("[role=radio]:not(input)")))
       );
+      // an option's words: its own text, its label (wrapped or by for=), its aria-label; a parent's text only while that
+      // parent holds no other option
+      const words = (r: HTMLElement) => {
+        const i = r as HTMLInputElement;
+        const own = (!r.matches("input") && r.innerText) || (i.labels && i.labels[0] && i.labels[0].innerText) ||
+          r.getAttribute("aria-label") || (r.closest("label") as HTMLElement | null)?.innerText || "";
+        if (own.trim()) return own.trim();
+        const p = r.parentElement;
+        return p && p.querySelectorAll(RADIO).length === 1 ? p.innerText.trim() : "";
+      };
+      const groupOf = (r: HTMLElement) =>
+        r.closest("[role=radiogroup]") ?? (r.getAttribute("name") || r.closest("fieldset") || "one");
+      const picked = (r: HTMLElement) => (r as HTMLInputElement).checked || r.getAttribute("aria-checked") === "true";
+      const groups = new Map<unknown, HTMLElement[]>();
+      for (const r of all) groups.set(groupOf(r), [...(groups.get(groupOf(r)) ?? []), r]);
+      // a form can ask several questions on one screen: they are answered one group at a time, then it is sent
+      const open = [...groups.values()].find((g) => !g.some(picked)) ?? [];
+      const options: string[] = [];
+      for (const r of open) {
+        const w = words(r);
+        if (!w) continue;
+        r.setAttribute("data-ks-option", String(options.length));
+        options.push(w);
+      }
+      const answered = groups.size > 0 && !open.length;
       // while a dialog or modal is up, only its own controls count: the page behind it is covered anyway
       const overlay = Array.from(
         document.querySelectorAll("[role=dialog],[role=alertdialog],[aria-modal=true],dialog[open]"),
@@ -507,7 +529,7 @@ export async function answerWelcome(
         .filter(vis).map((
           e,
         ) => txt(e) || (e as HTMLInputElement).value || "");
-      return { options, buttons };
+      return { options, answered, buttons };
     }).catch(() => null);
     if (!seen) break;
     // a Skip that leaves the same screen up did nothing (Exa draws one over required questions): look past it next time
@@ -516,7 +538,9 @@ export async function answerWelcome(
     lastSkip = null;
     const buttons = seen.buttons.filter((b) => !dead.has(b.replace(/\s+/g, " ").trim()));
     const mv = nextMove(
-      optionChosen ? { options: [], buttons, afterOption: true } : { options: seen.options, buttons },
+      seen.options.length
+        ? { options: seen.options, buttons }
+        : { options: [], buttons, afterOption: seen.answered || optionChosen },
     );
     if (!mv) break;
     try {
@@ -525,7 +549,7 @@ export async function answerWelcome(
         const at = seen.options.map((x) => x.replace(/\s+/g, " ").trim()).indexOf(mv.text);
         if (at < 0) break;
         await page.evaluate((i: number) => {
-          const r = document.querySelectorAll("input[type=radio],[role=radio]")[i] as HTMLElement | undefined;
+          const r = document.querySelector<HTMLElement>(`[data-ks-option="${i}"]`);
           r?.click();
         }, at);
       } else await page.getByRole("button", { name: mv.text, exact: true }).first().click({ timeout: 4000 });

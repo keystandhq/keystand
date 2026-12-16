@@ -90,10 +90,14 @@ Deno.test("welcome: names go into name fields; one workspace or account name is 
 });
 
 Deno.test("welcome: 'where did you hear about us' is answered Somewhere else", () => {
-  assertEquals(nextMove({ options: [], buttons: ["Google search", "Reddit", "Somewhere else", "Continue"] }), {
+  assertEquals(nextMove({ options: [], buttons: ["Reddit", "Somewhere else", "Continue"] }), {
     kind: "option",
     text: "Somewhere else",
   });
+  assertEquals(
+    nextMove({ options: ["Reddit", "Google search", "Somewhere else"], buttons: [] })?.text,
+    "Google search",
+  );
 });
 
 Deno.test("welcome: joining someone's organization is never an answer (PostHog's sign-up form)", () => {
