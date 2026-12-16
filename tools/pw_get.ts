@@ -214,7 +214,13 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
         o.policy?.sign_up ? o.profileEmail : undefined,
         !!(o.policy?.sign_up && o.policy.accept_terms),
       );
-      if (!moves.length) break;
+      if (!moves.length) {
+        // nothing to answer, right after a first-time sign-up: a new account's page can take longer to draw its button
+        // than a step waits (Apify). Nothing was touched, so the steps are run once more.
+        if (!retryAfterSignUp(round, r.status, signin)) break;
+        // deno-lint-ignore no-explicit-any
+        await (s.page as any).waitForTimeout(6000);
+      }
       signin = [...(signin ?? []), ...moves.map((m) => `welcome: ${m}`)];
       r = await run();
     }
@@ -639,4 +645,9 @@ export async function answerWelcome(
     await page.waitForTimeout(2200);
   }
   return done;
+}
+
+/** Once, for an untouched failure straight after a consent this run gave (a first-time sign-up). */
+export function retryAfterSignUp(round: number, status: string, signin?: string[] | null): boolean {
+  return round === 0 && status === "error" && !!signin?.some((x) => /-> consent\/clicked$/.test(x));
 }
