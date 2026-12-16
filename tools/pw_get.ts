@@ -627,7 +627,10 @@ export async function answerWelcome(
         .filter((e) => vis(e) && !(e as HTMLButtonElement).disabled && e.getAttribute("aria-disabled") !== "true").map((
           e,
         ) => txt(e) || (e as HTMLInputElement).value || "");
-      return { options, answered, buttons };
+      // the screen's words too: the steps of one questionnaire often share a URL and their buttons (Cohere, 1 of 3)
+      const words500 = scope.map((r) => (r === document ? document.body : r as HTMLElement)?.innerText ?? "").join(" ")
+        .replace(/\s+/g, " ").slice(0, 500);
+      return { options, answered, buttons, words: words500 };
     }).catch(() => null);
     if (!seen) break;
     // a Skip that leaves the same screen up did nothing (Exa draws one over required questions): look past it next time

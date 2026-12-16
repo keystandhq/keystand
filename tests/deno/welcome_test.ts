@@ -190,3 +190,8 @@ Deno.test("welcome: nothing that makes or removes a key is an answer", () => {
     assertEquals(nextMove({ options: [b], buttons: [] }), null, b);
   }
 });
+
+Deno.test('welcome: "Skip this step" is a skip, ahead of Continue (Cohere)', () => {
+  const mv = nextMove({ options: [], buttons: ["Continue", "Back", "Skip this step"] });
+  if (mv?.kind !== "skip" || mv.text !== "Skip this step") throw new Error(JSON.stringify(mv));
+});

@@ -19,7 +19,7 @@ const NEUTRAL: RegExp[] = [
 
 /** Buttons that move past a question without answering. */
 const SKIP =
-  /^(skip|skip for now|skip this|skip tour|skip intro|skip anyway|not now|maybe later|later|do this later|i'?ll do this later|no thanks|no, thanks|dismiss|close|got it|ok|okay|×|✕|x|reject all|reject|decline|decline all|necessary only|only necessary|essential only|use necessary only|deny|deny all)$/i;
+  /^(skip|skip for now|skip this|skip this step|skip step|skip tour|skip intro|skip anyway|not now|maybe later|later|do this later|i'?ll do this later|no thanks|no, thanks|dismiss|close|got it|ok|okay|×|✕|x|reject all|reject|decline|decline all|necessary only|only necessary|essential only|use necessary only|deny|deny all)$/i;
 /** "Are you sure?" after a Skip that costs something (Exa: the sign-up credits): stay, and answer the questions instead. */
 const STAY = /^(no,? *)?(i['’]?ll stay|stay|keep going|continue onboarding|finish onboarding)!?$/i;
 const ADVANCE =

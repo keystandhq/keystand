@@ -1167,6 +1167,33 @@ function signInPage(arg) {
     click(go);
     return { route: "onboarding", outcome: "clicked", filled, ...(agrees ? { terms: true, termsUrl } : {}) };
   }
+  // A new account's terms wall, drawn as one dialog over the product with a single agree button and no box to tick
+  // (Mistral: "You must accept our Terms of Service and Privacy Policy to start using AI Studio", Railway: "... before
+  // you can use Railway"; 2026-12-17). Accepting terms during a sign-up: only in a sign-up this run started, with
+  // sign_up + accept_terms. The dialog's own words must demand the terms before use; anything to fill or tick in it,
+  // anything about money or age, more than one such dialog or more than one agree button: not this.
+  if (a.where === "site" && !termsUpdate) {
+    const MUST = /\byou (must|need to) (accept|agree to)\b.{0,140}\b(terms( of (service|use))?|privacy policy)\b.{0,100}\b(before (you (can )?)?(use|using|continu|start)|to (start|continue|use|get started))/;
+    const walls = vis('[role=dialog], [role=alertdialog], [aria-modal="true"], dialog[open]').filter((d) => !cookieBanner(d) && MUST.test(lower(d.innerText || "")));
+    const inner = walls.filter((d) => !walls.some((o) => o !== d && d.contains(o)));
+    if (inner.length === 1) {
+      const d = inner[0], said = lower(d.innerText || "");
+      const agree = vis("button, input[type=submit], [role=button]", d).filter((b) => b.tagName !== "A"
+        && /^(accept|agree|i (agree|accept)|(accept|agree) (and|&) continue|accept (the )?terms)$/i.test(label(b)));
+      const asks = vis("input, select, textarea, [role=checkbox], [role=switch], [role=radio]", d).filter((el) => el.type !== "hidden");
+      if (agree.length === 1 && !asks.length && said.length < 1500 && !AGE.test(said) && !MARKETING.test(said)
+        && !/\b(payment|credit card|debit card|billing|subscription|subscribe|per month|free trial)\b|[$€£]\s?\d/.test(said)) {
+        if (!a.signup) return stop("terms", "terms-not-signup");
+        if (!(pol.sign_up && pol.accept_terms)) return stop("terms", "policy");
+        if (disabled(agree[0])) return stop("terms", "no-submit");
+        const l = all("a[href]", d).find((x) => /terms/i.test(x.innerText || ""));
+        let termsUrl = null;
+        if (l) { try { termsUrl = new URL(l.getAttribute("href"), url).href; } catch (_) {} }
+        click(agree[0]);
+        return { route: "terms", outcome: "clicked", termsUrl };
+      }
+    }
+  }
   // Changed terms on an existing account: sign_in + accept_terms. Only terms boxes are ticked, never marketing ones.
   if (termsUpdate) {
     if (!(pol.sign_in && pol.accept_terms)) return stop("terms", "policy");
@@ -1348,13 +1375,20 @@ function signInPage(arg) {
       .filter((b) => /^(continue|create( my| an)? account|sign ?up|get started|accept|agree|i agree|finish|submit|complete|next)\b/i.test(label(b)) && !/\bwith\b/i.test(label(b)));
     if (sub.length !== 1) return stop("terms", "no-submit");
     let termsUrl = null;
+    // a drawn checkbox (Radix, Novita) is a role=checkbox button with its real input aria-hidden beside it: ticking the
+    // input changes nothing the page reads, so the button is what is pressed, and the form is submitted on the next look
+    let drew = false;
     for (const el of termsBoxes) {
-      if (el.checked !== true) click(el);
+      const drawn = el.getAttribute("aria-hidden") === "true" && el.parentElement
+        ? vis("[role=checkbox]", el.parentElement).filter((x) => x.tagName !== "INPUT") : [];
+      if (drawn.length === 1) {
+        if (drawn[0].getAttribute("aria-checked") !== "true") { click(drawn[0]); drew = true; }
+      } else if (el.checked !== true) click(el);
       const lab = (el.getAttribute("id") && all(`label[for="${el.getAttribute("id").replace(/"/g, "")}"]`)[0]) || el.closest("label") || el.parentElement;
       const link = lab ? all("a[href]", lab).find((x) => /terms/i.test(x.innerText || "")) || all("a[href]", lab)[0] : null;
       if (link && !termsUrl) { try { termsUrl = new URL(link.getAttribute("href"), url).href; } catch (_) {} }
     }
-    click(sub[0]);
+    if (!drew) click(sub[0]);
     return { route: "terms", outcome: "clicked", termsUrl };
   }
   // We clicked SSO and are back on a sign-in page with nothing to do: a popup flow, or the click did nothing.

@@ -114,6 +114,24 @@ export interface LayerWatch {
 /** Decline or close the consent banners showing on a page (never accept one); how many went. */
 export async function declineBanners(page: LayerPage): Promise<number> {
   const visible = (l: PwLocator) => l.isVisible().catch(() => false);
+  // a consent box that is only known by its words: a dialog that talks about cookies (Novita: no cookie id or class). Only
+  // its decline button is pressed there, never a close control
+  const byWords = (page.locator(DIALOG_SEL) as Any).filter({ hasText: /\bcookies?\b/i }) as PwLocator;
+  let worded = 0;
+  for (let i = 0, k = Math.min(await byWords.count().catch(() => 0), 4); i < k && !worded; i++) {
+    const box = byWords.nth(i);
+    if (!(await visible(box))) continue;
+    const btns = box.locator("button, [role=button]");
+    for (let j = 0, nb = Math.min(await btns.count().catch(() => 0), 8); j < nb && !worded; j++) {
+      const b = btns.nth(j);
+      if (!(await visible(b))) continue;
+      const t = (await b.innerText().catch(() => "")).replace(/\s+/g, " ").trim();
+      if (DECLINE_RE.test(t) && !/^no,? thanks$/i.test(t)) {
+        await b.click({ timeout: 2000 }).then(() => worded++, () => {});
+      }
+    }
+  }
+  if (worded) return worded;
   const boxes = page.locator(BANNER_SEL);
   const total = Math.min(await boxes.count().catch(() => 0), 12);
   let done = 0;

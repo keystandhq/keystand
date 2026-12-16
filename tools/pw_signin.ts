@@ -110,6 +110,7 @@ export async function signInSSO(
   let blank = 0; // a provider's page draws its account list seconds after it opens
   let leaving = 0; // after its Continue is pressed, a consent page sits without the button until it redirects
   let route: string | undefined;
+  let termsAt = { url: "", n: 0 }; // a terms step that does not take is not pressed over and over (Novita, 29 times)
   // a sign-up this run may have started (its provider press, or the site's own sign-up link), as in the extension's loop:
   // the site's terms box on the page after it is ticked only then, and still only with sign_up and accept_terms
   let signup = o.signup === true;
@@ -303,6 +304,10 @@ export async function signInSSO(
     // signInPage's own limits on first-time pages and terms ticks count on these
     if (r.route === "onboarding" && r.outcome === "clicked") tried.onboard++;
     if (r.route === "terms" && r.combined) tried.terms++;
+    if (r.route === "terms" && r.outcome === "clicked") {
+      termsAt = termsAt.url === url ? { url, n: termsAt.n + 1 } : { url, n: 1 };
+      if (termsAt.n > 4) return { ok: false, route: "terms", reason: "needs-gesture", steps };
+    }
     if (where === "provider") {
       if (tried.provUrl === url) tried.provSame++;
       else {
