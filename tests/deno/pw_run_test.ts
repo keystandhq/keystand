@@ -1617,3 +1617,97 @@ Deno.test({
     }
   },
 });
+
+// revoke.mode "page" (MapTiler): the row's link opens a page with one confirm button
+const PAGE_KEY = "Aa1Bb2Cc3Dd4Ee5Ff6Gg";
+const pageSite = (confirm: string, o: { keep?: boolean; href?: string } = {}) => {
+  const state = { gone: false, presses: 0 };
+  const html = (body: string) => ({ status: 200, contentType: "text/html", body: `<!doctype html>${body}` });
+  const handler = (r: any) => {
+    const path = new URL(r.request().url()).pathname;
+    if (path === "/keys/1/revoke") return r.fulfill(html(confirm));
+    if (path === "/did") {
+      state.presses++;
+      state.gone = !o.keep;
+      return r.fulfill(html("<p>done</p>"));
+    }
+    const row = (n: string, id: string, href: string) =>
+      `<tr><td>${n}</td><td><a href="/keys/${id}/edit">Edit</a> <a href="${href}">Revoke</a></td></tr>`;
+    return r.fulfill(html(
+      `<table><thead><tr><th>Name</th><th></th></tr></thead><tbody>${
+        state.gone ? "" : row("ks-test-page", "1", o.href ?? "/keys/1/revoke")
+      }${row("production-site", "2", "/keys/2/revoke")}</tbody></table>`,
+    ));
+  };
+  return { state, handler };
+};
+const askPage = (name: string, buttons = `<input type=submit value="Revoke">`) =>
+  `<h1>Revoke key</h1><p>Key ${name}</p><p>Are you sure you want to revoke this key?</p><form action="/did">${buttons}</form>`;
+for (
+  const c of [
+    { what: "pressed once and proven gone", page: askPage("ks-test-page"), status: "revoked", presses: 1 },
+    { what: "a page that shows the key itself", page: askPage(PAGE_KEY), status: "revoked", presses: 1 },
+    {
+      what: "a row that stays is not a revoke",
+      page: askPage("ks-test-page"),
+      keep: true,
+      status: "error",
+      presses: 1,
+    },
+    {
+      what: "another row's name on the page",
+      page: askPage("ks-test-page</p><p>production-site"),
+      status: "refused",
+      presses: 0,
+    },
+    { what: "a page that does not show our key", page: askPage("something"), status: "refused", presses: 0 },
+    {
+      what: "a page that asks something else",
+      page: `<p>ks-test-page</p><form action="/did"><button>Revoke</button></form>`,
+      status: "refused",
+      presses: 0,
+    },
+    {
+      what: "two confirm buttons",
+      page: askPage("ks-test-page", "<button>Revoke</button><button>Revoke</button>"),
+      status: "refused",
+      presses: 0,
+    },
+    {
+      what: "a row link off the domains",
+      page: askPage("ks-test-page"),
+      href: "https://elsewhere.test/keys/1/revoke",
+      status: "refused",
+      presses: 0,
+    },
+  ]
+) {
+  Deno.test({
+    name: `playwright revoke, confirm page: ${c.what}`,
+    ignore: !HAVE,
+    async fn() {
+      const site = pageSite(c.page, { keep: c.keep, href: c.href });
+      const target = {
+        site: "demo",
+        domains: ["page.test"],
+        keysPage: "https://page.test/keys",
+        revoke: {
+          mode: "page",
+          rowText: "{label}",
+          rowButton: "Revoke",
+          confirmButton: "Revoke",
+          confirmPageText: "Are you sure you want to revoke this key\\??",
+        },
+      };
+      await withPage("page.test", { "/**": site.handler }, async (page) => {
+        const r = await runRevoke(page, target, {
+          label: "ks-test-page",
+          key: PAGE_KEY,
+          approve: () => Promise.resolve(true),
+        });
+        assertEquals(r.status, c.status, String(r.reason));
+        assertEquals(site.state.presses, c.presses);
+      });
+    },
+  });
+}
