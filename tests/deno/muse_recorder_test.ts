@@ -18,7 +18,7 @@ let msg = 'Delete this API key?';
 const del = (b) => { if (confirm(msg)) b.closest('tr').remove(); };
 delprod.onclick = () => del(delprod);
 add.onclick = () => { const tr = document.createElement('tr');
-  tr.innerHTML = '<td>${LABEL}</td><td><code>${FAKE}</code></td><td>Key ending in Q9ZX</td><td>${
+  tr.innerHTML = '<td>${LABEL}</td><td><code>${FAKE}</code></td><td>Key ending in Q9ZX</td><td>ks_Hd7Qm...</td><td>${
   "\u2022".repeat(8)
 }W7KP</td><td><button id=delours>Delete</button></td>';
   rows.appendChild(tr); tr.querySelector('button').onclick = (e) => del(e.target); };
@@ -59,6 +59,7 @@ Deno.test({
 
       let ev = await act(() => p.click("#add"));
       assertEquals(ev.map((e) => e.kind).filter((k) => k !== "question"), ["click", "effect"]);
+      assert(!raw.includes("Hd7Qm"), "nor the first characters of a masked key");
       assert(ev[1].changed.rowsAdded[0].includes(LABEL));
 
       // someone else's row: the recorder does not answer, the popup stays the browser's (Cancel here)

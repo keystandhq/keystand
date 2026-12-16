@@ -7,7 +7,9 @@
   var mask = function (s, max) {
     return String(s || "").replace(/\s+/g, " ").trim().split(LABEL).map(function (p) {
       // "Key ending in abcd" and "••••abcd" show real characters of a key: never kept
-      return p.replace(/(ending (in|with)\s+)\S+/gi, "$1••••").replace(/([•*●·]{3,}|…|\.{3,})\s*[A-Za-z0-9_\-]+/g, "$1")
+      // "re_AbC123..." shows a key's first characters: only the site's prefix is kept
+      return p.replace(/\b([A-Za-z]{2,10}[_-])[A-Za-z0-9_\-]+(\.{2,}|…|[•*●·]{2,})/g, "$1…")
+        .replace(/(ending (in|with)\s+)\S+/gi, "$1••••").replace(/([•*●·]{3,}|…|\.{3,})\s*[A-Za-z0-9_\-]+/g, "$1")
         .replace(/\S+@\S+/g, "[email]").replace(/[A-Za-z0-9_.\-]{20,}/g, "[masked]");
     }).join(LABEL).slice(0, max || 200);
   };
