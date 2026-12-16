@@ -4,7 +4,7 @@
 // reads one JSON line back. The runner needs playwright-core, which the compiled binaries do not carry (zero dependencies).
 // The key comes back on the pipe once, into this process's memory: never a command line, never the child's environment,
 // never a log. The child's environment is built from scratch (a short allowlist), not inherited.
-import { readBrowser } from "../cli/browser.ts";
+import { type BrowserConfig, pairingFor, pwPairings, readBrowser } from "../cli/browser.ts";
 import { resolveBin } from "./stores/runner.ts";
 import { v1ToV2 } from "../core/recipe/convert.ts";
 import { isV2 } from "../core/recipe/types.ts";
@@ -100,7 +100,40 @@ export const realSpawn: Spawn = async (cmd, args, o) => {
   };
 };
 
+/** The paired Chrome profile a run uses. `named` is what the user said (`--profile`); `made` is the profile a key's
+ * ledger row says made it. A name that isn't paired is refused, never swapped for another Chrome. */
+export function pwProfileFor(
+  cfg: BrowserConfig,
+  o: { named?: string | null; made?: string | null },
+): { profile: string | null } | { error: string } {
+  const all = pwPairings(cfg);
+  const list = () => all.map((p) => p.account ?? p.profile).join(", ");
+  if (o.named) {
+    const p = pairingFor(cfg, o.named);
+    if (p) return { profile: p.profile };
+    // one pairing made before accounts were recorded: an email is, as before, the account to sign in with
+    if (all.length === 1 && !all[0].account && o.named.includes("@")) return { profile: all[0].profile };
+    return {
+      error:
+        `no Playwright pairing for that Chrome profile (paired: ${list()}): keystand pair playwright --profile <email or folder>`,
+    };
+  }
+  if (o.made) {
+    const p = pairingFor(cfg, o.made);
+    if (p) return { profile: p.profile };
+    if (/^(Default|Profile \d{1,3})$/.test(o.made)) {
+      return {
+        error:
+          `this key was made in Chrome ${o.made}, which isn't paired any more: keystand pair playwright --profile "${o.made}"`,
+      };
+    }
+  }
+  return { profile: cfg.playwright?.profile ?? null };
+}
+
 type PwOpts = {
+  /** the paired Chrome profile folder to run in; absent = the default pairing */
+  profile?: string | null;
   seconds?: number;
   spawn?: Spawn;
   env?: (n: string) => string | undefined;
@@ -117,7 +150,8 @@ async function pwRun(
   ms: number,
 ): Promise<{ d: Obj } | { fail: Obj }> {
   const cfg = await readBrowser(home);
-  const pw = cfg.playwright;
+  const pw = o.profile ? pwPairings(cfg).find((p) => p.profile === o.profile) : cfg.playwright;
+  if (o.profile && !pw) return { fail: fail("that Chrome profile is not paired (keystand pair list)", "bad-job") };
   // a checkout recorded at pairing (development), else the keystand-playwright binary installed beside the helper
   const bin = pw && !pw.runner ? await (o.findBin ?? findRunnerBin)() : null;
   if (!pw || (!pw.runner && !bin)) {
@@ -129,7 +163,11 @@ async function pwRun(
       ),
     };
   }
-  const stdin = JSON.stringify({ ...payload, ...(pw.chromeDir ? { chromeDir: pw.chromeDir } : {}) });
+  const stdin = JSON.stringify({
+    ...payload,
+    profileDirectory: pw.profile,
+    ...(pw.chromeDir ? { chromeDir: pw.chromeDir } : {}),
+  });
   const r = await (o.spawn ?? realSpawn)(
     pw.runner ? pw.runner.deno : bin!,
     pw.runner ? ["run", "-A", "--no-prompt", "tools/pw_job.ts"] : [],

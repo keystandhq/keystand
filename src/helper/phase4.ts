@@ -17,7 +17,7 @@ import { allowedOf } from "../core/perms.ts";
 import { Config, ConfigError, loadProject } from "../core/config.ts";
 import { pickBackend, readBrowser } from "../cli/browser.ts";
 import { cleanLayers, layersWords } from "../core/layers.ts";
-import { pwMint, pwRevoke, pwRows } from "./pwjob.ts";
+import { pwMint, pwProfileFor, pwRevoke, pwRows } from "./pwjob.ts";
 import { JSON_FILE, ledgerFor } from "../core/db.ts";
 import { migrateV1 } from "../core/ledger.ts";
 import { make as makeStore } from "./stores/registry.ts";
@@ -325,8 +325,17 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }): Promise<Res> {
       kind: "consent",
     }];
   }
-  let rt = await h.route(typeof b.profile === "string" ? b.profile : null, site, wantAccount ?? null);
-  if (rt.error && pwBrowser) rt = { target: null } as typeof rt;
+  let pwProfile: string | null = null;
+  if (pwBrowser) {
+    const p = pwProfileFor(await readBrowser(h.o.home), {
+      named: typeof b.profile === "string" && b.profile ? b.profile : null,
+    });
+    if ("error" in p) return [409, { error: p.error, kind: "profile" }];
+    pwProfile = p.profile;
+  }
+  const rt = pwBrowser
+    ? { target: null } as Awaited<ReturnType<typeof h.route>>
+    : await h.route(typeof b.profile === "string" ? b.profile : null, site, wantAccount ?? null);
   if (rt.error) return [409, { error: rt.error, kind: rt.kind, profiles: rt.candidates }];
   const target = rt.target;
   if (!env) return [400, { error: "--env is required" }];
@@ -466,7 +475,7 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }): Promise<Res> {
               string,
               unknown
             >,
-          }, { seconds: 360 });
+          }, { seconds: 360, profile: pwProfile });
         } else {
           r = await h.dispatch("get", {
             site,
@@ -546,6 +555,7 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }): Promise<Res> {
       }
       Object.assign(seen, r);
       await h.learnSite(site, r.profile || h.runProfile(target), r.account, "signed-in", "mint");
+      if (pwProfile) r.profile = seen.profile = pwProfile; // the ledger row remembers which Chrome, for its revoke
       seen._label = lbl;
       return r;
     };
@@ -569,7 +579,7 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }): Promise<Res> {
         pickLabel,
         pickId,
         account: typeof b.account === "string" ? b.account : null,
-        profile: typeof b.profile === "string" && b.profile ? target : null, // only when one was named
+        profile: typeof b.profile === "string" && b.profile ? pwProfile ?? target : null, // only when one was named
       });
     } catch (x) {
       if (x instanceof MintFailed) {
@@ -911,6 +921,12 @@ async function revokeOnSiteRun(
   // the paired browser decides (docs/browser-backend.md): Playwright revokes through its own runner, same job, same rules
   const pwBrowser = await browserIsPlaywright(h.o.home, cwd && isAbsolute(cwd) ? cwd : null);
   let want = revokeProfile(h, e);
+  let pwProfile: string | null = null;
+  if (pwBrowser) {
+    const p = pwProfileFor(await readBrowser(h.o.home), { made: typeof e.profile === "string" ? e.profile : null });
+    if ("error" in p) return [409, { error: p.error, kind: "profile" }];
+    pwProfile = p.profile;
+  }
   if (!pwBrowser) {
     const rt = await h.route(want, e.site, null);
     if (rt.error) return [409, { error: rt.error, kind: rt.kind, profiles: rt.candidates }];
@@ -920,7 +936,7 @@ async function revokeOnSiteRun(
   }
   // the site's own key shape: masked in the rows the revoke tab reads (engine 12), never in what comes back
   const keyRegex = await keyRegexFor(h, e.site, recipe).catch(() => null);
-  const r = pwBrowser ? await pwRevoke(h.o.home, rargs!, { seconds: 180 }) : await h.dispatch(
+  const r = pwBrowser ? await pwRevoke(h.o.home, rargs!, { seconds: 180, profile: pwProfile }) : await h.dispatch(
     "revoke",
     { ...rargs, ...(keyRegex ? { keyRegex } : {}), recipeMeta: meta },
     { profile: want, site: e.site, minEngine: need!, seconds: 120 },
@@ -1024,6 +1040,10 @@ export async function matchRoute(h: Helper, b: Obj): Promise<Res> {
       h.o.home,
       typeof b.cwd === "string" && isAbsolute(b.cwd) ? b.cwd : null,
     );
+    const pwp = pwBrowser
+      ? pwProfileFor(await readBrowser(h.o.home), { made: typeof e.profile === "string" ? e.profile : null })
+      : { profile: null };
+    if ("error" in pwp) return [409, { error: pwp.error, kind: "profile" }];
     const rt = pwBrowser ? { target: null, error: null } as const : await h.route(revokeProfile(h, e), e.site, null);
     if (rt.error) return [409, { error: rt.error, kind: (rt as any).kind, profiles: (rt as any).candidates }];
     const keyRegex = await keyRegexFor(h, e.site, recipe).catch(() => null);
@@ -1032,7 +1052,7 @@ export async function matchRoute(h: Helper, b: Obj): Promise<Res> {
         url: listUrl ?? recipe.keysPage,
         domains: Array.isArray(recipe.domains) ? recipe.domains : [],
         ...(keyRegex ? { keyRe: keyRegex } : {}),
-      }, { seconds: 120 })
+      }, { seconds: 120, profile: pwp.profile })
       : await h.dispatch("keyrows", {
         url: listUrl ?? recipe.keysPage,
         recipe,

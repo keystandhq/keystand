@@ -27,7 +27,9 @@ interface Job {
 }
 
 /** The Chrome profile folder `keystand pair playwright` recorded in ~/.keystand/browser.json (the helper does not pass it). */
-async function pairedProfile(): Promise<string | undefined> {
+async function pairedProfile(named?: unknown): Promise<string | undefined> {
+  // the helper says which paired profile the job is for
+  if (typeof named === "string" && /^(Default|Profile \d{1,3})$/.test(named)) return named;
   try {
     const home = Deno.env.get("KEYSTAND_HOME") ?? `${Deno.env.get("HOME") ?? ""}/.keystand`;
     const p = JSON.parse(await Deno.readTextFile(`${home}/browser.json`))?.playwright?.profile;
@@ -122,7 +124,7 @@ async function runRevoke(raw: Record<string, unknown>): Promise<void> {
   try {
     s = await connectExtension({
       userDataDir: typeof raw.chromeDir === "string" ? raw.chromeDir : undefined,
-      profileDirectory: await pairedProfile(),
+      profileDirectory: await pairedProfile(raw.profileDirectory),
     });
     // deno-lint-ignore no-explicit-any
     const r = await revokeRow(s.page as any, engine, args);
@@ -165,7 +167,7 @@ async function runRows(raw: Record<string, unknown>): Promise<void> {
   try {
     s = await connectExtension({
       userDataDir: typeof raw.chromeDir === "string" ? raw.chromeDir : undefined,
-      profileDirectory: await pairedProfile(),
+      profileDirectory: await pairedProfile(raw.profileDirectory),
     });
     const page = s.page;
     await page.goto(url, { waitUntil: "domcontentloaded", timeout: 30000 });
@@ -233,7 +235,7 @@ export async function main(): Promise<void> {
       label: job.label,
       recipe: job.recipe,
       mode: "extension",
-      profileEmail: job.profileEmail ?? (await pairedProfileEmail(job.chromeDir)),
+      profileEmail: job.profileEmail ?? (await pairedProfileEmail(job.chromeDir, job.profileDirectory)),
       chromeDir: job.chromeDir,
       profileDirectory: job.profileDirectory ?? (await pairedProfile()),
       perms: job.perms?.length ? job.perms : undefined,

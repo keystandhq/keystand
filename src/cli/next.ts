@@ -181,7 +181,7 @@ export async function cmdPair(c: Ctx, pos: string[], flags: Record<string, strin
     const r = await req(c, "GET", "/pair/list");
     if (!r) return 1;
     const pw = await pairListPlaywright(c);
-    if (pw.json) r[1] = { ...r[1], playwright: pw.json };
+    if (pw.json) r[1] = { ...r[1], playwright: pw.json, ...(pw.others.length ? { playwrightOthers: pw.others } : {}) };
     return report(c, r[0], r[1], asJson, (d) => [
       ...(d.paired.length
         ? d.paired.map((p: Obj) => `paired   ${p.profile}  engine ${p.engine}  extension ${p.version}  since ${p.at}`)
@@ -198,8 +198,26 @@ export async function cmdPair(c: Ctx, pos: string[], flags: Record<string, strin
     const who = pos[1];
     if (!who && !flags["--all"]) throw new UsageError("pair revoke <profile|playwright|--all>");
     if (who === "playwright") {
-      const n = await revokePlaywright(c);
-      c.out(n ? "removed the Playwright pairing (its token is out of the Keychain)" : "no Playwright pairing");
+      const which = typeof flags["--profile"] === "string" ? flags["--profile"] : null;
+      const have = await pairListPlaywright(c);
+      if (which === null && have.others.length && !flags["--all"]) {
+        c.err(
+          `keystand: several Chrome profiles are paired; say which (--profile <email or folder>) or all of them (--all):\n${
+            have.lines.join("\n")
+          }`,
+        );
+        return 2;
+      }
+      const n = await revokePlaywright(c, undefined, which);
+      c.out(
+        n > 1
+          ? `removed ${n} Playwright pairings (their tokens are out of the Keychain)`
+          : n
+          ? "removed the Playwright pairing (its token is out of the Keychain)"
+          : which === null
+          ? "no Playwright pairing"
+          : "no Playwright pairing for that profile (keystand pair list)",
+      );
       return 0;
     }
     if (who === "--all" || flags["--all"]) await revokePlaywright(c);

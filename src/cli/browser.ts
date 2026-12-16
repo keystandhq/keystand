@@ -23,6 +23,8 @@ export interface PwPairing {
   profile: string;
   at: string;
   where: "keychain" | "environment" | "doppler" | "file";
+  /** the Google account that Chrome profile is signed in to, as Chrome named it at pairing (`get --profile <email>`) */
+  account?: string;
   /** where `--to` put the token, when that is not the OS vault; read first for this profile */
   place?: PwPlace;
   /** Chrome's own user-data folder, when it is not the standard one (a Chrome started with --user-data-dir) */
@@ -33,10 +35,25 @@ export interface PwPairing {
 }
 export interface BrowserConfig {
   backend: Backend;
+  /** the default pairing: what a run uses when no profile is named */
   playwright?: PwPairing;
+  /** further Chrome profiles paired beside it */
+  others?: PwPairing[];
+}
+
+/** Every Playwright pairing, the default first. */
+export function pwPairings(b: BrowserConfig): PwPairing[] {
+  return b.playwright ? [b.playwright, ...(b.others ?? [])] : [];
+}
+/** The pairing a name means: its Chrome profile folder ("Profile 2") or the account signed in to it. */
+export function pairingFor(b: BrowserConfig, name: string): PwPairing | null {
+  const n = name.toLowerCase();
+  return pwPairings(b).find((p) => p.profile.toLowerCase() === n || p.account?.toLowerCase() === n) ?? null;
 }
 
 export interface PwIO {
+  /** the Chrome profile folder signed in as this email, when exactly one is */
+  folderOf?: (email: string, chromeDir: string | null) => Promise<string | null>;
   /** whose Chrome profile a folder is, for the messages */
   account?: (profile: string, chromeDir: string | null) => Promise<string | null>;
   /** which OS vault the token can be written to here (none on Windows: the environment or Doppler holds it) */
@@ -62,6 +79,7 @@ export function realPwIO(): PwIO {
   const v = realVault();
   return {
     account: chromeAccount,
+    folderOf: chromeFolder,
     env: (n) => cenv(n) ?? Deno.env.get(n),
     keychain: { get: v.get, has: v.has, set: v.set, del: v.del },
     doppler: v.doppler,
@@ -121,7 +139,11 @@ export async function readBrowser(home: string): Promise<BrowserConfig> {
   try {
     const d = JSON.parse(await fs.readText(join(home, BROWSER_FILE)));
     const b = ["keystand", "playwright", "both"].includes(d?.backend) ? d.backend : "keystand";
-    return { backend: b, ...(d?.playwright?.profile ? { playwright: d.playwright } : {}) };
+    if (!d?.playwright?.profile) return { backend: b };
+    const others = (Array.isArray(d.others) ? d.others : []).filter((p: PwPairing) =>
+      typeof p?.profile === "string" && PROFILE_RE.test(p.profile) && p.profile !== d.playwright.profile
+    );
+    return { backend: b, playwright: d.playwright, ...(others.length ? { others } : {}) };
   } catch {
     return { backend: "keystand" };
   }
@@ -138,10 +160,19 @@ export async function findPwToken(
   io: PwIO,
   home: string | null = null,
 ): Promise<{ token: string; where: PwPairing["where"] } | null> {
-  const paired = home ? (await readBrowser(home)).playwright : undefined;
-  if (paired?.place && paired.profile === profile) {
+  const all = home ? pwPairings(await readBrowser(home)) : [];
+  const paired = all.find((p) => p.profile === profile);
+  if (paired?.place) {
     const t = parsePwToken((await io.place.read(paired.place)) ?? "");
     if (t) return { token: t, where: paired.place.kind };
+  }
+  // The environment and Doppler hold one token with no profile on it. Once there are pairings it belongs to the one
+  // that was paired with it; handing it to another profile would be the wrong Chrome's token.
+  const shared = !all.length || (paired !== undefined && (all.length === 1 || paired.where === "environment" ||
+    paired.where === "doppler"));
+  if (!shared) {
+    const own = parsePwToken((await io.keychain.get(profile)) ?? "");
+    return own ? { token: own, where: "keychain" } : null;
   }
   const fromEnv = parsePwToken(io.env(PW_TOKEN_ENV) ?? "");
   if (fromEnv) return { token: fromEnv, where: "environment" };
@@ -168,11 +199,21 @@ async function isFile(path: string): Promise<boolean> {
 /** keystand pair playwright [--profile Default] [--to keychain|doppler:…|file:…] [--stdin] [--use] [--json] */
 export async function cmdPairPlaywright(c: Ctx, flags: Flags, io: PwIO = realPwIO()): Promise<number> {
   const asJson = !!flags["--json"];
-  const profile = typeof flags["--profile"] === "string" ? flags["--profile"] : "Default";
+  let profile = typeof flags["--profile"] === "string" ? flags["--profile"] : "Default";
   const chromeDir = typeof flags["--chrome-dir"] === "string" ? flags["--chrome-dir"] : null;
   if (chromeDir !== null && !CHROME_DIR_RE.test(chromeDir)) {
     c.err("keystand: --chrome-dir is Chrome's user-data folder, a full path (C:\\...\\ or /...)");
     return 2;
+  }
+  if (profile.includes("@")) {
+    const folder = (await io.folderOf?.(profile, chromeDir)) ?? null;
+    if (!folder) {
+      c.err(
+        'keystand: no single Chrome profile is signed in with that address: give the folder instead (--profile "Profile 2"; chrome://version shows it)',
+      );
+      return 2;
+    }
+    profile = folder;
   }
   let runner: PwPairing["runner"] | null = null;
   if (typeof flags["--runner"] === "string") {
@@ -189,7 +230,7 @@ export async function cmdPairPlaywright(c: Ctx, flags: Flags, io: PwIO = realPwI
     runner = { dir, deno };
   }
   if (!PROFILE_RE.test(profile)) {
-    c.err('keystand: --profile is the Chrome profile folder: "Default" or "Profile 1", "Profile 2"...');
+    c.err('keystand: --profile is a Chrome profile: its folder ("Default", "Profile 2") or the email signed in to it');
     return 2;
   }
   const say = (o: Record<string, unknown>, text: string) => (asJson ? c.out(JSON.stringify(o, null, 2)) : c.out(text));
@@ -282,7 +323,9 @@ export async function cmdPairPlaywright(c: Ctx, flags: Flags, io: PwIO = realPwI
   found = null;
   const home = c.home;
   const prev = await readBrowser(home);
-  const place = to && to !== "keychain" ? to : to === null ? prev.playwright?.place : undefined;
+  const before = pwPairings(prev).find((p) => p.profile === profile);
+  const place = to && to !== "keychain" ? to : to === null ? before?.place : undefined;
+  const account = (await io.account?.(profile, chromeDir || null)) ?? null;
   runner ??= prev.playwright?.runner ?? null; // re-pairing to move the token keeps the runner
   // The last pairing decides the browser: pairing Playwright makes Playwright the browser (--keep leaves it as it was)
   const backend: Backend = flags["--keep"] ? (prev.backend === "playwright" ? "playwright" : "both") : "playwright";
@@ -290,14 +333,24 @@ export async function cmdPairPlaywright(c: Ctx, flags: Flags, io: PwIO = realPwI
     profile,
     at: io.now().toISOString(),
     where: where!,
-    ...(place && prev.playwright?.profile === profile || to && place ? { place } : {}),
+    ...(account?.includes("@") ? { account } : {}),
+    ...(place ? { place } : {}),
     ...(chromeDir ? { chromeDir } : {}),
     ...(runner ? { runner } : {}),
   };
-  await writeBrowser(home, { backend, playwright: pairing });
+  // The first pairing is the default. Another profile is added beside it; --use makes it the default.
+  const rest = pwPairings(prev).filter((p) => p.profile !== profile);
+  const isDefault = !prev.playwright || prev.playwright.profile === profile || !!flags["--use"];
+  const list = isDefault
+    ? [pairing, ...rest]
+    : pwPairings(prev).map((p) => p.profile === profile ? pairing : p).concat(before ? [] : [pairing]);
+  await writeBrowser(home, {
+    backend,
+    playwright: list[0],
+    ...(list.length > 1 ? { others: list.slice(1) } : {}),
+  });
   const dsc = describePwToken(token!);
   token = null;
-  const account = (await io.account?.(profile, chromeDir || null)) ?? null;
   const who = account ? `${profile} (${account})` : profile;
   if (!asJson && io.ping) {
     const up = await io.ping(pairing.runner ?? null, profile);
@@ -315,24 +368,44 @@ export async function cmdPairPlaywright(c: Ctx, flags: Flags, io: PwIO = realPwI
           : ": keystand get uses Playwright from now on"
       }\n` +
       (runner ? `runner: ${runner.dir} (deno ${runner.deno})\n` : "") +
+      (isDefault ? "" : `beside ${list[0].account ?? list[0].profile}, which stays the default: use this one with ` +
+        `keystand get <site> --profile ${account?.includes("@") ? account : `"${profile}"`}\n`) +
       `a project can choose with "browser": "keystand" or "playwright" in its .keystand.json\n` +
-      `switch back: pair a Keystand extension (keystand pair <code>)   remove it: keystand pair revoke playwright\n` +
-      `remove it: keystand pair revoke playwright`,
+      `switch back: pair a Keystand extension (keystand pair <code>)   remove it: keystand pair revoke playwright`,
   );
   return 0;
 }
 
+/** The one Chrome profile folder signed in as this email; null when none is, or more than one. */
+export async function chromeFolder(email: string, chromeDir: string | null): Promise<string | null> {
+  const dir = chromeDataDir(chromeDir);
+  if (!dir) return null;
+  try {
+    const f = join(dir, "Local State");
+    fs.allow(f);
+    const all = JSON.parse(await fs.readText(f))?.profile?.info_cache ?? {};
+    const hits = Object.keys(all).filter((k) =>
+      PROFILE_RE.test(k) && typeof all[k]?.user_name === "string" &&
+      all[k].user_name.toLowerCase() === email.toLowerCase()
+    );
+    return hits.length === 1 ? hits[0] : null;
+  } catch {
+    return null;
+  }
+}
+
+function chromeDataDir(chromeDir: string | null): string | null {
+  if (chromeDir) return chromeDir;
+  const home = Deno.env.get("HOME");
+  if (!home) return null;
+  if (Deno.build.os === "darwin") return `${home}/Library/Application Support/Google/Chrome`;
+  if (Deno.build.os === "linux") return `${home}/.config/google-chrome`;
+  return null;
+}
+
 /** Whose Chrome profile a folder is ("Default", "Profile 3"): the signed-in email, else the name Chrome shows. */
 export async function chromeAccount(profile: string, chromeDir: string | null): Promise<string | null> {
-  const home = Deno.env.get("HOME");
-  const dir = chromeDir ??
-    (!home
-      ? null
-      : Deno.build.os === "darwin"
-      ? `${home}/Library/Application Support/Google/Chrome`
-      : Deno.build.os === "linux"
-      ? `${home}/.config/google-chrome`
-      : null);
+  const dir = chromeDataDir(chromeDir);
   if (!dir) return null;
   try {
     const f = join(dir, "Local State");
@@ -345,39 +418,47 @@ export async function chromeAccount(profile: string, chromeDir: string | null): 
   }
 }
 
-/** The lines `pair list` adds for a Playwright pairing (empty when there is none). */
+/** The lines `pair list` adds for the Playwright pairings (empty when there are none), the default first. */
 export async function pairListPlaywright(
   c: Ctx,
   io: PwIO = realPwIO(),
-): Promise<{ lines: string[]; json: PwPairing | null }> {
+): Promise<{ lines: string[]; json: PwPairing | null; others: PwPairing[] }> {
   const b = await readBrowser(c.home);
-  if (!b.playwright) return { lines: [], json: null };
-  const have = await io.keychain.has(b.playwright.profile);
-  const account = (await io.account?.(b.playwright.profile, b.playwright.chromeDir ?? null)) ?? null;
-  return {
-    lines: [
-      `paired   playwright  ${b.playwright.profile}${account ? ` (${account})` : ""}  token ${
-        b.playwright.place
-          ? `in ${placeWords(b.playwright.place)}`
-          : have
-          ? "in the Keychain"
-          : `in ${b.playwright.where}`
-      }  since ${b.playwright.at}  browser: ${b.backend}`,
-    ],
-    json: b.playwright,
-  };
+  const all = pwPairings(b);
+  const lines: string[] = [];
+  for (const p of all) {
+    const have = await io.keychain.has(p.profile);
+    const account = (await io.account?.(p.profile, p.chromeDir ?? null)) ?? p.account ?? null;
+    lines.push(
+      `paired   playwright  ${p.profile}${account ? ` (${account})` : ""}  token ${
+        p.place ? `in ${placeWords(p.place)}` : have ? "in the Keychain" : `in ${p.where}`
+      }  since ${p.at}  ${
+        p === b.playwright ? `browser: ${b.backend}${all.length > 1 ? "  default" : ""}` : "with --profile"
+      }`,
+    );
+  }
+  return { lines, json: b.playwright ?? null, others: b.others ?? [] };
 }
 
-/** pair revoke playwright | pair revoke --all (the Playwright part): forget the Keychain token and the record. */
-export async function revokePlaywright(c: Ctx, io: PwIO = realPwIO()): Promise<number> {
+/** pair revoke playwright [--profile X] | pair revoke --all (the Playwright part): forget the Keychain token and the
+ * record, of one profile or of all. Returns how many pairings went. */
+export async function revokePlaywright(c: Ctx, io: PwIO = realPwIO(), which: string | null = null): Promise<number> {
   const b = await readBrowser(c.home);
-  if (!b.playwright) return 0;
-  await io.keychain.del(b.playwright.profile);
-  if (b.playwright.place) {
-    c.out(`the token is still in ${placeWords(b.playwright.place)}: delete it there if you want it gone`);
+  const all = pwPairings(b);
+  if (!all.length) return 0;
+  const one = which === null ? null : pairingFor(b, which);
+  if (which !== null && !one) return 0;
+  const gone = one ? [one] : all;
+  for (const p of gone) {
+    await io.keychain.del(p.profile);
+    if (p.place) c.out(`the token is still in ${placeWords(p.place)}: delete it there if you want it gone`);
   }
-  await writeBrowser(c.home, {
-    backend: b.backend === "playwright" ? "keystand" : b.backend === "both" ? "keystand" : b.backend,
-  });
-  return 1;
+  const left = all.filter((p) => !gone.includes(p));
+  await writeBrowser(
+    c.home,
+    left.length
+      ? { backend: b.backend, playwright: left[0], ...(left.length > 1 ? { others: left.slice(1) } : {}) }
+      : { backend: "keystand" },
+  );
+  return gone.length;
 }

@@ -118,3 +118,21 @@ touch the helper's authentication, so they need their own review.
 2. `keystand-pw` as a program: `doctor`, `canary <site>`, then `run` (the job loop).
 3. The helper's runner pairing and dispatch (reviewed separately).
 4. `keystand setup` step 1 and `doctor`, with tests for each branch (no terminal, skip, token wrong, extension missing).
+
+## Several Chrome profiles
+
+Each Chrome profile has its own Playwright Extension and its own token. Pair each one, by the email signed in to it or
+by its folder:
+
+```sh
+keystand pair playwright --profile jane@example.com
+keystand pair playwright --profile jane@work.example      # added beside the first
+keystand pair list
+keystand get resend --profile jane@work.example           # this get runs in the work Chrome
+keystand pair playwright --profile jane@work.example --use  # or make it the default
+keystand pair revoke playwright --profile jane@work.example
+```
+
+The first pairing is the default, used when no profile is named. A key remembers the profile that made it, so its
+revoke and `match` run in that Chrome; if that profile isn't paired any more they stop rather than use another one. A
+token from the environment or Doppler has no profile on it, so it is only used for the profile it was paired with.
