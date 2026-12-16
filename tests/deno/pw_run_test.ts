@@ -792,6 +792,26 @@ Deno.test({
 });
 
 Deno.test({
+  name: "playwright revoke: a confirm button that revokes every token is not pressed, whatever the recipe calls it",
+  ignore: !HAVE,
+  async fn() {
+    for (const says of ["Revoke Access Tokens", "Delete all"]) {
+      const html = `<!doctype html><title>keys</title><table><tbody>
+<tr><td>production</td><td><button>Delete</button></td></tr>
+<tr id=ours><td>ks-test-ours</td><td><button id=del>Delete</button></td></tr></tbody></table>
+<div id=dlg role=dialog style="display:none"><p>Are you sure about ks-test-ours?</p><button id=cf>${says}</button></div>
+<script>window.confirmed=false; del.onclick=()=>{dlg.style.display='block'}; cf.onclick=()=>{window.confirmed=true};</script>`;
+      await withPage("divs.test", { "/**": html }, async (page) => {
+        const target = { ...divTarget, revoke: { ...divTarget.revoke, confirmButton: says.split(" ")[0] } };
+        const r = await runRevoke(page, target, divOpts);
+        assertEquals(r.status, "refused", JSON.stringify(r));
+        assertEquals(await page.evaluate(() => (globalThis as any).confirmed), false);
+      });
+    }
+  },
+});
+
+Deno.test({
   name: "playwright revoke: a sidebar entry whose word is in the confirm dialog is not another key's name",
   ignore: !HAVE,
   async fn() {
@@ -1043,6 +1063,28 @@ Deno.test({
         );
       });
     }
+  },
+});
+
+Deno.test({
+  name: "playwright welcome: nothing is filled or pressed on a waitlist page, Submit least of all",
+  ignore: !HAVE,
+  async fn() {
+    const html = `<!doctype html><title>t</title><h1>We need more information to approve your account</h1>
+        <label>Full name <input id=f></label><button onclick="window.sent = 1">Submit</button><button onclick="window.sent = 2">Apply</button>`;
+    await withPage("demo.test", { "/**": html }, async (page) => {
+      await page.goto("https://demo.test/waiting_room");
+      // deno-lint-ignore no-explicit-any
+      const moves = await answerWelcome(page as any, ["demo.test"], "jane.doe@example.com", true);
+      assertEquals(moves, []);
+      assertEquals(
+        await page.evaluate(() => [
+          (window as unknown as { sent?: number }).sent ?? 0,
+          (document.getElementById("f") as HTMLInputElement).value,
+        ]),
+        [0, ""],
+      );
+    });
   },
 });
 

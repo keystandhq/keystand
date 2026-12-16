@@ -1,5 +1,5 @@
 import { assertEquals } from "./_assert.ts";
-import { nextMove, welcomeValues } from "../../src/playwright/welcome.ts";
+import { isWaitlist, nextMove, welcomeValues } from "../../src/playwright/welcome.ts";
 
 Deno.test("welcome: skip wins; else the most neutral answer; then advance; plans, cards and teams are never pressed", () => {
   assertEquals(nextMove({ options: [], buttons: ["Continue", "Skip for now"] }), {
@@ -98,4 +98,20 @@ Deno.test("welcome: 'where did you hear about us' is answered Somewhere else", (
 
 Deno.test("welcome: joining someone's organization is never an answer (PostHog's sign-up form)", () => {
   assertEquals(nextMove({ options: [], buttons: ["Trying to join an existing organization?"] }), null);
+});
+
+Deno.test("welcome: a waitlist or an access application is recognised, an ordinary welcome form is not", () => {
+  const yes: [string, string][] = [
+    ["https://app.example.com/waiting_room", "Your company's name Submit"],
+    ["https://app.example.com/", "We need more information to approve your account. Submit"],
+    ["https://app.example.com/request-access", "Apply"],
+    ["https://app.example.com/home", "Join the waitlist"],
+    ["https://app.example.com/home", "You're on the waitlist"],
+  ];
+  for (const [u, t] of yes) assertEquals(isWaitlist(u, t), true, u + " " + t);
+  assertEquals(isWaitlist("https://app.example.com/onboarding", "What brings you here? Skip Submit"), false);
+  assertEquals(
+    isWaitlist("https://app.example.com/welcome", "Create your workspace. Access your API keys. Continue"),
+    false,
+  );
 });

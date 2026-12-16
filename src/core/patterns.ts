@@ -91,6 +91,21 @@ export const DESTRUCTIVE_RE = new RegExp(
   `${B_START}(?:delete|revok|remov|destroy|deactivat|disabl|eras|wipe|purg|terminat|invalidat|regenerat|rotat|reset|unsubscrib|downgrad|transfer)`,
   "iu",
 );
+const BULK_VERB = "(?:revoke|delete|remove|reset|invalidate|expire|clear|regenerate|roll|rotate|disable|deactivate)";
+const BULK_RE = new RegExp(
+  `^${BULK_VERB}\\b(?:.{0,30}\\b(?:all|every|everything)\\b|` +
+    `(?:\\s+(?:my|the|your|these|selected|access|api|personal|secret|service|auth|authentication|developer|project|account|live|test|active|\\d+))*` +
+    `\\s+(?:keys|tokens|secrets|credentials|sessions)\\b)`,
+  "iu",
+);
+/**
+ * A control's own words say it revokes, deletes or resets more than one key ("Revoke all", "Revoke Access Tokens",
+ * "Delete all", "Reset keys"). Such a control is never pressed: a revoke is one key's row, never the whole account.
+ * Pass one label (text, aria-label, title), not a page.
+ */
+export function revokesMany(label: string | null | undefined): boolean {
+  return BULK_RE.test((label ?? "").normalize("NFKC").replace(/\s+/g, " ").trim());
+}
 export const NO_EXPIRY_RE = new RegExp(
   `${B_START}(?:no expir${W}*|never(?: expires?)?|non-expiring|no limit|unlimited)${B_END}`,
   "iu",

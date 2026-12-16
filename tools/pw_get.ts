@@ -16,7 +16,7 @@ import {
 import { checkKey, type CheckVerdict } from "./pw_check.ts";
 import { emailCodeReader } from "./pw_gmail.ts";
 import { jobPolicy } from "../src/helper/policy.ts";
-import { nextMove, welcomeValues } from "../src/playwright/welcome.ts";
+import { isWaitlist, nextMove, welcomeValues } from "../src/playwright/welcome.ts";
 import { urlOn } from "../src/core/pyurl.ts";
 import * as fs from "../src/core/fs.ts";
 
@@ -374,6 +374,11 @@ function whereAmI(page: WPage): Promise<string | null> {
 
 /** Presses through welcome questions on the recipe's own domains; with `email` (sign-up allowed) it also fills empty name fields.
  * Returns what it did (kind and words), at most 6 presses. */
+async function onWaitlist(page: WPage): Promise<boolean> {
+  const text = await page.evaluate(() => document.body?.innerText ?? "").catch(() => "");
+  return isWaitlist(page.url(), text);
+}
+
 /** Ticks the one unticked "I agree to the Terms" box of a new account's form (the user's accept_terms setting). A box that also
  * says anything about age, marketing or mail is not that box. */
 function tickTerms(page: WPage): Promise<boolean> {
@@ -405,13 +410,15 @@ export async function answerWelcome(
   terms = false,
 ): Promise<string[]> {
   const done: string[] = [];
+  // a waitlist or an application for access is a person's to send: nothing on it is filled or pressed, Submit and Apply least
+  if (await onWaitlist(page)) return done;
   let optionChosen = false;
   // a control that could not be pressed (a site banner's Dismiss behind the welcome overlay, OpenRouter) is left out of the
   // next look instead of ending the questions
   const dead = new Set<string>();
   let lastSkip: { screen: string; text: string } | null = null;
   for (let i = 0; i < 6 + dead.size && dead.size < 5; i++) {
-    if (!urlOn(page.url(), domains)) break;
+    if (!urlOn(page.url(), domains) || await onWaitlist(page)) break;
     if (email && terms && await tickTerms(page)) {
       done.push("terms/clicked");
       await page.waitForTimeout(400);

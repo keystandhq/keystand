@@ -5,6 +5,7 @@
 //   * every page is on the recipe's own https domains
 //   * the click happens once, never retried; the revoke needs the caller's approval (revoke_approval)
 //   * the key value is only used to compare with what the page shows; it is never printed
+import { revokesMany } from "../core/patterns.ts";
 import { matchRows, squash } from "../core/rows.ts";
 import { renderRowText } from "../core/recipe/lint_v1.ts";
 import { urlOn } from "../core/pyurl.ts";
@@ -324,6 +325,9 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
     }
     // what is on the list besides our row, to know the list again when it is loaded for the proof
     const others = now.filter((r) => r.n !== row.n).map((r) => rowStable(r.text));
+    if (await pressRevokesMany(btn)) {
+      return { status: "refused", reason: "the row control revokes more than one key; nothing was pressed" };
+    }
     await markDialogs(page);
     await btn.click({ timeout: 5000 });
     await page.waitForTimeout(400);
@@ -345,6 +349,12 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
         return {
           status: "error",
           reason: `the menu item ${rv.menuItem} did not appear (the row control was pressed once)`,
+        };
+      }
+      if (await pressRevokesMany(visible[0])) {
+        return {
+          status: "refused",
+          reason: "the menu item revokes more than one key; it was not pressed (the row control was pressed once)",
         };
       }
       await visible[0].click({ timeout: 5000 });
@@ -391,6 +401,13 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
       const target = vis.at(-1);
       if (!target || !(await target.isVisible().catch(() => false))) {
         return { status: "error", reason: `no ${rv.confirmButton} button (the row control was pressed once)` };
+      }
+      if (await pressRevokesMany(target)) {
+        return {
+          status: "refused",
+          reason:
+            "the confirm button revokes more than one key; nothing was confirmed (the row control was pressed once)",
+        };
       }
       await target.click({ timeout: 5000 });
     }
@@ -513,4 +530,9 @@ async function markDialogs(page: unknown): Promise<void> {
       if (r.width && r.height) d.setAttribute(attr, "");
     }
   }, OLD);
+}
+
+async function pressRevokesMany(el: PwLocator): Promise<boolean> {
+  const labels = [await el.innerText().catch(() => ""), await el.getAttribute("aria-label").catch(() => "")];
+  return labels.some(revokesMany);
 }

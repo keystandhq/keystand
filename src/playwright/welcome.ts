@@ -80,4 +80,17 @@ export function welcomeValues(fields: string[], n: { first: string; last: string
   return out;
 }
 
+/** A waitlist, or a form that applies for access: sending one is a statement to the vendor in the person's name. */
+export function isWaitlist(url: string, text: string): boolean {
+  let path = "";
+  try {
+    path = new URL(url).pathname;
+  } catch { /* no address: the words decide */ }
+  return /wait(ing)?[-_]?(list|room)|request[-_]?(early[-_]?)?access|early[-_]?access|apply[-_]?for[-_]?access/i.test(
+    path,
+  ) ||
+    /\b(join(ed)? (the |our )?wait ?list|on the wait ?list|request(ing)? (early )?access|apply for (early )?access|need more information to approve|application is (under|pending) review|pending approval|awaiting approval)\b/i
+      .test(text);
+}
+
 export { ADVANCE, BLOCK, NEUTRAL, SKIP };

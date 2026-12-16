@@ -15,6 +15,7 @@ import {
   PLACEHOLDER_RE,
   PLACEHOLDER_RE_G,
   pyMatch,
+  revokesMany,
   ROWTEXT_LAST_RE_G,
   SITE_RE,
   UUID_RE,
@@ -932,6 +933,9 @@ export function lintTail(c: Ctx): void {
       for (const k of ["rowButton", "menuItem", "confirmButton", "nativeConfirm"]) {
         for (const alt of labelAlts(rv[k])) {
           for (const m of findAll(PLACEHOLDER_RE_G, alt)) W.push(`revoke.${k}: unsupported placeholder ${m[0]}`);
+          if (k !== "nativeConfirm" && revokesMany(alt)) {
+            E.push(`revoke.${k}: '${alt}' revokes or deletes more than one key; a revoke is one key's own row`);
+          }
         }
       }
     }

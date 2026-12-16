@@ -104,6 +104,8 @@ var KR6 = (() => {
   var KEY_RE = new RegExp(KEY_SOURCE);
   var EMAIL_RE = new RegExp(`[\\p{L}\\p{N}_.+-]+@[\\p{L}\\p{N}_-]+(?:\\.[\\p{L}\\p{N}_-]+)+`, "u");
   var DESTRUCTIVE_RE = new RegExp(`${B_START}(?:delete|revok|remov|destroy|deactivat|disabl|eras|wipe|purg|terminat|invalidat|regenerat|rotat|reset|unsubscrib|downgrad|transfer)`, "iu");
+  var BULK_VERB = "(?:revoke|delete|remove|reset|invalidate|expire|clear|regenerate|roll|rotate|disable|deactivate)";
+  var BULK_RE = new RegExp(`^${BULK_VERB}\\b(?:.{0,30}\\b(?:all|every|everything)\\b|(?:\\s+(?:my|the|your|these|selected|access|api|personal|secret|service|auth|authentication|developer|project|account|live|test|active|\\d+))*\\s+(?:keys|tokens|secrets|credentials|sessions)\\b)`, "iu");
   var NO_EXPIRY_RE = new RegExp(`${B_START}(?:no expir${W}*|never(?: expires?)?|non-expiring|no limit|unlimited)${B_END}`, "iu");
 
   // src/core/fillrules.ts
