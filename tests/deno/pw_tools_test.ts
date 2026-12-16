@@ -159,3 +159,19 @@ Deno.test("pw check: a GraphQL 200 that says Not Authorized is not a working key
   ];
   if (got.join() !== "valid,invalid,unknown") throw new Error(got.join());
 });
+
+Deno.test("pw welcome: nothing is pressed on a waitlist or access application", async () => {
+  const { answerWelcome } = await import("../../tools/pw_get.ts");
+  let pressed = 0;
+  const press = { first: () => ({ click: () => (pressed++, Promise.resolve()) }) };
+  const page = {
+    url: () => "https://app.example.test/waiting_room",
+    waitForTimeout: () => Promise.resolve(),
+    evaluate: () => Promise.resolve("We need more information to approve your account. Submit"),
+    getByText: () => press,
+    getByRole: () => press,
+  };
+  // deno-lint-ignore no-explicit-any
+  const did = await answerWelcome(page as any, ["example.test"], "someone@example.test");
+  if (pressed || did.join() !== "stopped: a waitlist or access application") throw new Error(`${pressed} ${did}`);
+});

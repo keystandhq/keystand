@@ -48,4 +48,12 @@ export function nextMove(o: { options: string[]; buttons: string[]; afterOption?
   return adv ? { kind: "advance", text: adv } : null;
 }
 
+/** A waitlist or an application for access (Baseten's "We need more information to approve your account"). It is sent to
+ * people who decide on it, in the user's name: nothing on it is answered or pressed. */
+export function isApplication(url: string, text: string): boolean {
+  return /wait(ing)?[_ -]?(list|room)|request (early )?access|to approve your|apply for (early )?access/i.test(
+    `${url} ${text}`,
+  );
+}
+
 export { ADVANCE, BLOCK, NEUTRAL, SKIP };
