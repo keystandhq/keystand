@@ -267,3 +267,35 @@ Deno.test("muse phases: what is pressed to sign up is the sign-in routine's, nev
   const texts = [...d.onboarding, ...d.create].map((s) => s.text).filter(Boolean);
   assertEquals(texts, ["Settings", "Create API Key...", "Create API Key"]);
 });
+
+Deno.test("muse phases: a named row menu (More actions) before the Delete item is the row's control", () => {
+  const page = "app.test/api-keys";
+  const d = phasesFromRecording([
+    { kind: "run", label: "ks-muse-ab12" },
+    { kind: "step", do: "fill", value: "ks-muse-ab12", page, el: { id: "name" } },
+    { kind: "step", do: "click", text: "Add", page, creates_key: true },
+    {
+      kind: "step",
+      do: "click",
+      text: "More actions",
+      role: "button",
+      page,
+      el: { aria: "More actions", inRow: "row" },
+    },
+    { kind: "step", do: "click", text: "Delete API key", role: "menuitem", page, el: {} },
+    { kind: "step", do: "fill", text: "Enter API Key name", value: "ks-muse-ab12", page, el: { inDialog: true } },
+    { kind: "step", do: "click", text: "Delete API Key", role: "button", page, el: { inDialog: true } },
+    { kind: "done" },
+  ]);
+  const { note: _, ...r } = d.revoke!;
+  assertEquals(
+    r,
+    {
+      rowText: "{label}",
+      rowButton: "More actions",
+      menuItem: "Delete API key",
+      confirmType: "{label}",
+      confirmButton: "Delete API Key",
+    } as typeof r,
+  );
+});

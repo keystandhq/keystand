@@ -326,8 +326,14 @@ export function phasesFromRecording(rows: RecRow[]): MusePhases {
   }
   // revoke: the delete in the key's row, then its confirm
   if (delAt >= 0) {
-    const d = steps[delAt];
-    let at = delAt + 1;
+    // "Delete" found as a menu item: the row's own control is the trigger pressed just before it, whatever it is called
+    const before = steps[delAt - 1];
+    const trigger = steps[delAt].role === "menuitem" && before?.do === "click" && !!before.el?.inRow &&
+        !before.el.inDialog && before.page === steps[delAt].page && !!(before.text || iconSelector(before))
+      ? delAt - 1
+      : delAt;
+    const d = steps[trigger];
+    let at = trigger + 1;
     const isDelete = (s?: RecRow) =>
       !!s && s.do === "click" && s.page === d.page && /^(delete|revoke|remove|confirm|yes|ok)\b/i.test(s.text ?? "") &&
       !/account/i.test(s.text ?? "");
@@ -344,7 +350,9 @@ export function phasesFromRecording(rows: RecRow[]): MusePhases {
     const confirm = isDelete(steps[at]) ? steps[at] : undefined;
     out.revoke = {
       rowText: "{label}",
-      ...(delAt === icon ? { rowButtonSelector: iconSelector(d) } : { rowButton: unnamed(d.text || "Delete") }),
+      ...(!d.text && iconSelector(d)
+        ? { rowButtonSelector: iconSelector(d) }
+        : { rowButton: unnamed(d.text || "Delete") }),
       ...(item ? { menuItem: unnamed(item.text!) } : {}),
       ...(confirm && confirmType ? { confirmType } : {}),
       ...(confirm ? { confirmButton: unnamed(confirm.text!) } : {}),
