@@ -769,3 +769,25 @@ Deno.test({
     });
   },
 });
+
+Deno.test({
+  name: "playwright run: a site that wants a fresh sign-in before it makes a key says so",
+  ignore: !HAVE,
+  async fn() {
+    const html = `<!doctype html><title>t</title><button id=mk>Create Token</button><div id=o></div>
+      <script>mk.onclick=()=>{ o.innerHTML = '<div role=dialog>Verify your email to continue. Sign out and sign in again.</div>' };</script>`;
+    const plan = mini("demo", [
+      { type: "customStep", name: "keystand.mint", parameters: { selectors: [["aria/Create Token"]] } },
+      { type: "customStep", name: "keystand.readKey", parameters: { prefix: "th_" } },
+    ]);
+    await withPage("demo.test", { "/**": html }, async (page) => {
+      const r = await runPlan(page, plan, {
+        mode: "mint",
+        approveMint: () => Promise.resolve(true),
+        engineSource: null,
+      });
+      assertEquals(r.status, "error");
+      assert(/sign in again before it makes a key/.test(r.error!), String(r.error));
+    });
+  },
+});

@@ -368,6 +368,10 @@ class CoverError extends Error {
 /** A Playwright message cut to its first line: its call log names selectors and page parts. */
 const plain = (m: string) => m.split("\n")[0].replace(/\s+/g, " ").trim().slice(0, 200);
 
+/** A step-up screen in front of the create form's answer. */
+export const WANTS_SIGN_IN_AGAIN =
+  /sign out and (sign|log) ?in again|(sign|log) ?in again to (continue|create)|re-?authenticate to (continue|create)|verify your (email|identity) to continue/i;
+
 export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Promise<RunResult> {
   let page = page0;
   const label = o.label ?? `ks-test-${plan.site}`;
@@ -713,7 +717,18 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
           } else await page.waitForTimeout(400);
         }
         if (onResp) page.off("response", onResp);
-        if (!key) throw new Error(`step ${i}: no new key appeared after the create click`);
+        if (!key) {
+          // Some sites let a session go stale for creating keys and say so only now (TokenHarbor, after sitting idle).
+          // Nothing is retried: the run ends with words the person can act on.
+          const said = await (page as unknown as { evaluate(f: () => string): Promise<string> })
+            .evaluate(() => document.body?.innerText ?? "").catch(() => "");
+          if (WANTS_SIGN_IN_AGAIN.test(said.replace(/\s+/g, " "))) {
+            throw new Error(
+              `step ${i}: the site wants you to sign in again before it makes a key: sign out and in on the site, then run the same command again`,
+            );
+          }
+          throw new Error(`step ${i}: no new key appeared after the create click`);
+        }
         return ok(`${key.length} chars`);
       }
       case "checkPerms": {
