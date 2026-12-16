@@ -262,6 +262,64 @@ Deno.test({
 });
 
 Deno.test({
+  name: "playwright revoke: a key list that loads seconds after the page's menu is waited for",
+  ignore: !HAVE,
+  async fn() {
+    const html =
+      `<!doctype html><title>keys</title><nav><ul><li>Home</li><li>Settings</li></ul></nav><table><tbody id=tb></tbody></table>
+<script>
+ setTimeout(()=>{tb.innerHTML='<tr><td>ks-test-slow</td><td><button>Delete</button></td></tr>';
+   tb.querySelector('button').onclick=()=>{tb.innerHTML=''}}, 6000);
+</script>`;
+    const target = {
+      site: "demo",
+      domains: ["slow.test"],
+      keysPage: "https://slow.test/keys",
+      revoke: { rowText: "{label}", rowButton: "Delete" },
+    };
+    await withPage("slow.test", { "/**": html }, async (page) => {
+      const r = await runRevoke(page, target, {
+        label: "ks-test-slow",
+        key: "sk_abcdefghijklmnopqrstuvwxyz0123",
+        approve: () => Promise.resolve(true),
+      });
+      assertEquals(r.status, "revoked", String(r.reason));
+    });
+  },
+});
+
+Deno.test({
+  name: "playwright revoke: a responsive list whose table is hidden is read from the cards the window shows",
+  ignore: !HAVE,
+  async fn() {
+    const html = `<!doctype html><title>keys</title><nav><ul><li>Home</li><li>Settings</li></ul></nav>
+<table style="display:none"><tbody><tr><td>ks-test-card</td><td><button>Delete</button></td></tr></tbody></table>
+<div id=list>
+ <div id=ours><div>ks-test-card</div><div>created today</div><div><button id=del aria-label="Delete ks-test-card">Delete</button> <button>Rename</button></div></div>
+ <div><div>Initial Key</div><div>created today</div><div><button aria-label="Delete Initial Key" onclick="document.title='wrong'">Delete</button> <button>Rename</button></div></div>
+</div>
+<script>
+ if(localStorage.gone){ours.remove()}
+ else del.onclick=()=>{localStorage.gone=1; ours.remove()};
+</script>`;
+    const target = {
+      site: "demo",
+      domains: ["cards.test"],
+      keysPage: "https://cards.test/keys",
+      revoke: { rowText: "{label}", rowButton: "Delete" },
+    };
+    await withPage("cards.test", { "/**": html }, async (page) => {
+      const r = await runRevoke(page, target, {
+        label: "ks-test-card",
+        key: "sk_abcdefghijklmnopqrstuvwxyz0123",
+        approve: () => Promise.resolve(true),
+      });
+      assertEquals(r.status, "revoked", String(r.reason));
+    });
+  },
+});
+
+Deno.test({
   name: "playwright run: a step with only a text pattern uses the caller's --scope value; no value is an error",
   ignore: !HAVE,
   async fn() {
@@ -437,6 +495,45 @@ Deno.test({
       assertEquals(r.status, "error");
       assert(/was cancelled/.test(r.reason!), String(r.reason));
       assertEquals(await page.locator("tbody tr").count(), 2);
+    });
+  },
+});
+
+Deno.test({
+  name:
+    "playwright run: onboarding steps an existing account skips don't hide a late sign-out; nothing is called signed out or untouched after the create click",
+  ignore: !HAVE,
+  async fn() {
+    const opt = (t: string) => ({ type: "click", selectors: [[`aria/${t}`]], keystand: { optional: true } });
+    const late = `<!doctype html><title>t</title><h1>Loading</h1>
+      <script>setTimeout(() => location = '/login', 12000)</script>`;
+    const bare = mini("demo", [
+      opt("Accept terms"),
+      opt("Skip survey"),
+      opt("Continue"),
+      { type: "click", selectors: [["aria/API Keys"]] },
+      { type: "customStep", name: "keystand.mint", parameters: { selectors: [["aria/Create Token"]] } },
+      { type: "customStep", name: "keystand.readKey", parameters: { prefix: "dk_" } },
+    ]);
+    await withPage("demo.test", { "/keys": late, "/login": "<!doctype html><h1>Hello</h1>" }, async (page) => {
+      const r = await runPlan(page, bare, { mode: "canary", stepTimeoutMs: 1500 });
+      assertEquals(r.status, "needs-login", r.error);
+    });
+    // the create click is step 0, the key never shows and the page offers to sign in: a key may exist, so never a replay
+    const made =
+      `<!doctype html><title>t</title><button onclick="document.body.textContent = 'Sign in'">Create Token</button>`;
+    const one = mini("demo", [
+      { type: "customStep", name: "keystand.mint", parameters: { selectors: [["aria/Create Token"]] } },
+      { type: "customStep", name: "keystand.readKey", parameters: { prefix: "dk_" } },
+    ]);
+    await withPage("demo.test", { "/**": made }, async (page) => {
+      const r = await runPlan(page, one, {
+        mode: "mint",
+        approveMint: () => Promise.resolve(true),
+        stepTimeoutMs: 1500,
+      });
+      assertEquals(r.status, "error", r.error);
+      assertEquals(r.untouched ?? false, false);
     });
   },
 });

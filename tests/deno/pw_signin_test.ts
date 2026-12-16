@@ -222,3 +222,33 @@ Deno.test({
     });
   },
 });
+
+Deno.test({
+  name: "playwright sign-in: 'no account here yet' follows the site's sign-up link and presses Google again there",
+  ignore: !HAVE,
+  async fn() {
+    // Clerk on context7: Google on /login comes back "The External Account was not found."; /signup has its own button
+    const login = `<!doctype html><title>Sign in</title><h1>Sign in</h1><div id=m></div>
+      <button onclick="document.getElementById('m').textContent = 'The External Account was not found.'">Continue with Google</button>
+      <p>No account? <a href="https://demo.test/signup">Sign up</a></p>`;
+    await withSite({
+      login,
+      chooser: chooser("me@example.org"),
+      consent: consent("To continue, Google will share your name, email address with Demo."),
+    }, async (page, fns) => {
+      // deno-lint-ignore no-explicit-any
+      await page.context().route(
+        "https://demo.test/signup",
+        (r: any) =>
+          r.fulfill({ status: 200, contentType: "text/html", body: SITE_LOGIN.replaceAll("Sign in", "Sign up") }),
+      );
+      const r = await signInSSO(page, { ...plan, loginPatterns: ["/login", "/signup"] }, fns, {
+        profile: "me@example.org",
+        providers: ["google"],
+        policy: ALLOW,
+      });
+      assert(r.ok, JSON.stringify(r));
+      assertEquals(page.url(), "https://demo.test/keys");
+    });
+  },
+});

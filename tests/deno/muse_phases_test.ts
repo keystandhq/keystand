@@ -75,3 +75,242 @@ Deno.test("an icon-only delete in the row is found by its attribute, and a gener
     throw new Error(JSON.stringify(r));
   }
 });
+
+const keys = "dash.example.com/keys";
+const click = (text: string, extra: Partial<RecRow> = {}): RecRow => ({
+  kind: "step",
+  do: "click",
+  text,
+  page: keys,
+  ...extra,
+});
+const name: RecRow = { kind: "step", do: "fill", value: L, el: { name: "name" }, page: keys };
+
+Deno.test("choices made between the opener, the name and the create click are steps", () => {
+  const p = phasesFromRecording([
+    { kind: "run", label: L },
+    click("Create API Key"),
+    click("Personal access token", { role: "radio" }),
+    name,
+    click("No expiration", { role: "combobox" }),
+    click("30 days (Jan 15, 2027)", { role: "option" }),
+    click("Create", { creates_key: true }),
+  ]);
+  assertEquals(p.create.map((s) => [s.action, s.text ?? s.value ?? null]), [
+    ["click", "Create API Key"],
+    ["click", "Personal access token"],
+    ["fill", "{label}"],
+    ["click", "No expiration"],
+    ["click", "30 days"],
+    ["click", "Create"],
+    ["readKey", null],
+  ]);
+});
+
+Deno.test("the create click is the one Muse marked, not the first that sounds like one", () => {
+  const p = phasesFromRecording([
+    { kind: "run", label: L },
+    click("New token"),
+    name,
+    click("Add permission"),
+    click("Issue", { creates_key: true }),
+  ]);
+  assertEquals(p.create.find((s) => s.mints)?.text, "Issue");
+  assertEquals(p.create.filter((s) => s.text === "Add permission").length, 1);
+});
+
+Deno.test("a Show button after the create click becomes the readKey's reveal", () => {
+  const p = phasesFromRecording([
+    { kind: "run", label: L },
+    click("New key"),
+    name,
+    click("Create", { creates_key: true }),
+    click("Show key"),
+    click("Done"),
+  ]);
+  assertEquals(p.create.find((s) => s.action === "readKey")?.reveal, { text: "Show key" });
+});
+
+Deno.test("a confirm dialog that wants the key's name typed", () => {
+  const p = phasesFromRecording([
+    { kind: "run", label: L },
+    click("New key"),
+    name,
+    click("Create", { creates_key: true }),
+    click("Done"),
+    click("Delete key", { el: { inRow: L } }),
+    { kind: "step", do: "fill", value: L, page: keys, el: { inDialog: true } },
+    click("Delete", { el: { inDialog: true } }),
+  ]);
+  assertEquals(p.revoke?.rowButton, "Delete key");
+  assertEquals(p.revoke?.confirmType, "{label}");
+  assertEquals(p.revoke?.confirmButton, "Delete");
+});
+
+Deno.test("a confirm dialog that wants a word typed", () => {
+  const p = phasesFromRecording([
+    { kind: "run", label: L },
+    click("New key"),
+    name,
+    click("Create", { creates_key: true }),
+    click("Revoke", { el: { inRow: L } }),
+    { kind: "step", do: "fill", value: "delete", page: keys, el: { inDialog: true } },
+    click("Revoke key", { el: { inDialog: true } }),
+  ]);
+  assertEquals(p.revoke?.confirmType, "delete");
+  assertEquals(p.revoke?.confirmButton, "Revoke key");
+});
+
+Deno.test("delete behind the row's menu: the trigger, the menu item, then the confirm", () => {
+  const p = phasesFromRecording([
+    { kind: "run", label: L },
+    click("New key"),
+    name,
+    click("Create", { creates_key: true }),
+    click("Done"),
+    click("", { objective: "delete_key", el: { aria: "Open menu", inRow: L } }),
+    click("Delete key", { role: "menuitem", objective: "delete_key" }),
+    click("Delete", { objective: "delete_key", el: { inDialog: true } }),
+  ]);
+  assertEquals(p.revoke?.rowButtonSelector, '[aria-label="Open menu"]');
+  assertEquals(p.revoke?.menuItem, "Delete key");
+  assertEquals(p.revoke?.confirmButton, "Delete");
+});
+
+Deno.test("a delete button named after the key is not tied to this run's key", () => {
+  const p = phasesFromRecording([
+    { kind: "run", label: L },
+    click("Generate key"),
+    name,
+    click("Create key", { creates_key: true }),
+    click(`Delete ${L}`, { el: { inRow: L, aria: `Delete ${L}` } }),
+    click(`Delete "${L}"`, { el: { inDialog: true } }),
+  ]);
+  assertEquals(p.revoke?.rowButton, "Delete");
+  assertEquals(p.revoke?.confirmButton, "Delete");
+});
+
+Deno.test("a long attribute becomes a short prefix match, which the recipe lint accepts", () => {
+  const p = phasesFromRecording([
+    { kind: "run", label: L },
+    click("New key"),
+    { ...name, el: { placeholder: "e.g. Cursor, Production, Side project" } },
+    click("Create", { creates_key: true }),
+    click("", { objective: "delete_key", el: { testid: "api-key-row-delete-button", inRow: L } }),
+  ]);
+  assertEquals(p.create.find((s) => s.action === "fill")?.selector, '[placeholder^="e.g. Cursor,"]');
+  assertEquals(p.revoke?.rowButtonSelector, '[data-testid^="api-key-row-delete"]');
+});
+
+Deno.test("a create that the site refused at first is recorded twice: only the attempt that worked is the recipe", () => {
+  const p = phasesFromRecording([
+    { kind: "run", label: L },
+    click("New key"),
+    name,
+    click("Create key", { creates_key: true }),
+    click("Send code", { el: { inDialog: true } }),
+    click("Sign out and sign in again", { el: { inDialog: true } }),
+    click("Continue with Google", { page: "dash.example.com/login" }),
+    click("Not now", { page: "dash.example.com/home" }),
+    click("API Key", { page: "dash.example.com/home" }),
+    click("New key"),
+    name,
+    click("Create key", { creates_key: true }),
+    click("Revoke", { el: { inRow: L } }),
+  ]);
+  assertEquals(p.onboarding, []);
+  assertEquals(p.create.map((s) => [s.action, s.text ?? s.value ?? null]), [
+    ["click", "New key"],
+    ["fill", "{label}"],
+    ["click", "Create key"],
+    ["readKey", null],
+  ]);
+  assertEquals(p.notes.filter((n) => n.includes("tried 2 times")).length, 1);
+});
+
+Deno.test("what was pressed on the way in is optional: a returning account never sees it", () => {
+  const p = phasesFromRecording([
+    { kind: "run", label: L },
+    click("Essential only", { page: "dash.example.com/login" }),
+    click("Finish and start chatting", { page: "dash.example.com/oauth/finish" }),
+    click("Start building", { page: "dash.example.com/home", first_time: true }),
+    click("Personal", { page: "dash.example.com/home", phase: "onboarding" }),
+    click("Reject all"),
+    click("API Keys", { page: "dash.example.com/home", phase: "navigate" }),
+    click("New key"),
+    name,
+    click("Create", { creates_key: true }),
+  ]);
+  assertEquals(p.onboarding.map((s) => s.text), [
+    "Essential only",
+    "Finish and start chatting",
+    "Start building",
+    "Personal",
+    "Reject all",
+  ]);
+  assertEquals(p.create.map((s) => s.text ?? s.action), ["API Keys", "New key", "fill", "Create", "readKey"]);
+});
+
+Deno.test("muse phases: what is pressed to sign up is the sign-in routine's, never a recipe step", () => {
+  const click = (text: string, page: string, phase?: string) => ({ kind: "step", do: "click", text, page, phase });
+  const d = phasesFromRecording([
+    { kind: "run", label: "ks-muse-ab12" },
+    click("Google", "app.test/sign-up", "signin"),
+    click("Create your account", "app.test/sign-up", "signin"),
+    click("GitHub", "app.test/start"),
+    click("Settings", "app.test/dashboard", "navigate"),
+    click("Create API Key...", "app.test/dashboard", "create"),
+    { kind: "step", do: "fill", value: "ks-muse-ab12", page: "app.test/dashboard", el: { id: "keyName" } },
+    click("Create API Key", "app.test/dashboard", "create"),
+    { kind: "done" },
+  ]);
+  const texts = [...d.onboarding, ...d.create].map((s) => s.text).filter(Boolean);
+  assertEquals(texts, ["Settings", "Create API Key...", "Create API Key"]);
+});
+
+Deno.test("a delete button named after the key, in a list with no row element, is the row button and not the confirm", () => {
+  const p = phasesFromRecording([
+    { kind: "run", label: L },
+    click("Generate key"),
+    name,
+    click("Create key", { creates_key: true }),
+    click("Done", { el: { inDialog: true } }),
+    click(`Delete ${L}`, { el: { aria: `Delete ${L}` }, objective: "delete_key" }),
+    click("Delete", { el: { inDialog: true }, objective: "delete_key" }),
+  ]);
+  assertEquals(p.revoke?.rowButton, "Delete");
+  assertEquals(p.revoke?.confirmButton, "Delete");
+});
+
+Deno.test("a row menu button named after the key is the row control, and the delete is its menu item", () => {
+  const p = phasesFromRecording([
+    { kind: "run", label: L },
+    click("Create API key"),
+    name,
+    click("Create", { creates_key: true }),
+    click("Done", { el: { inDialog: true } }),
+    click(`Actions for ${L}`, {
+      objective: "delete_key",
+      el: { testid: "api-key-row-menu", aria: `Actions for ${L}`, inRow: L },
+    }),
+    click("Delete key", { role: "menuitem", objective: "delete_key", el: { testid: "api-key-row-delete" } }),
+    click("Delete key", { role: "button", objective: "delete_key", el: { inDialog: true } }),
+  ]);
+  assertEquals(p.revoke?.rowButtonSelector, '[data-testid="api-key-row-menu"]');
+  assertEquals(p.revoke?.rowButton, undefined);
+  assertEquals(p.revoke?.menuItem, "Delete key");
+  assertEquals(p.revoke?.confirmButton, "Delete key");
+});
+
+Deno.test("an account's id in the page's address stays out of the recipe", () => {
+  const page = "dash.example.com/o/0b9f6a2e-1c3d-4e5f-8a9b-0c1d2e3f4a5b/settings/keys";
+  const p = phasesFromRecording([
+    { kind: "run", label: L },
+    click("API keys", { page }),
+    click("New key", { page }),
+    { ...name, page },
+    click("Create", { creates_key: true, page }),
+  ]);
+  assertEquals(JSON.stringify(p).includes("0b9f6a2e"), false);
+  assertEquals(p.create[0].note?.includes("dash.example.com/o/*/settings/keys"), true);
+});

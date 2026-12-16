@@ -33,6 +33,11 @@ export interface RecRow {
   /** what the guide found when it tried `selector` on the page before pressing */
   selectorOk?: string;
   objective?: string;
+  /** Muse's word that this is the one click which makes the key */
+  creates_key?: boolean;
+  /** Muse's word for where in the flow the step is, and whether only a new account sees it */
+  phase?: string;
+  first_time?: boolean;
 }
 type V1 = {
   action: string;
@@ -42,6 +47,7 @@ type V1 = {
   mints?: boolean;
   optional?: boolean;
   note?: string;
+  reveal?: { text: string };
 };
 
 export interface MusePhases {
@@ -49,7 +55,15 @@ export interface MusePhases {
   onboarding: V1[];
   create: V1[];
   revoke:
-    | { rowText: string; rowButton?: string; rowButtonSelector?: string; confirmButton?: string; note: string }
+    | {
+      rowText: string;
+      rowButton?: string;
+      rowButtonSelector?: string;
+      menuItem?: string;
+      confirmType?: string;
+      confirmButton?: string;
+      note: string;
+    }
     | null;
   deleteAccount: {
     status: "mapped" | "not-offered";
@@ -70,27 +84,65 @@ const wordsOf = (r: RecRow) =>
   }`;
 const ONBOARD =
   /(terms|privacy|agree|accept|welcome|onboarding|survey|skip|not now|reject|decline|got it|dismiss|setup|continue)/i;
+// pages and controls of the way in: cookie banners, sign-in callbacks, welcome screens
+const WAY_IN = /\/(log-?in|sign-?(in|up)|auth|oauth|callback|sso|welcome|onboarding)(\/|$)/i;
+const COOKIES = /^(essential|necessary) (only|cookies)|^(reject|decline|accept)( all)?( cookies)?$|cookie/i;
 const OPENER = /(create|new|generate|add)\b/i;
 const MINT = /^(create|save|generate|add|submit|continue|done)/i;
+// the recipe lint refuses an attribute value of 20 characters or more (it may be per-account): a long one is matched by its start
+const attr = (name: string, value: string) => {
+  if (value.length < 20) return `[${name}="${value}"]`;
+  const cut = value.slice(0, 19);
+  return `[${name}^="${(cut.match(/^.{6,}(?=[\s_-])/)?.[0] ?? cut).trimEnd()}"]`;
+};
+const anyAccount = (page: string) =>
+  page.split("/").map((p, i) =>
+    i && (/[0-9a-f]{8}-[0-9a-f]{4}-/i.test(p) || (/\d/.test(p) && p.length >= 12)) ? "*" : p
+  )
+    .join("/");
+// an option's date is today's ("30 days (Jan 15, 2027)"): the words before it are the control
+const undated = (t: string) => t.replace(/\s*\([^()]*\b(?:19|20)\d\d\b[^()]*\)\s*$/, "");
 
 export function phasesFromRecording(rows: RecRow[]): MusePhases {
   const label = rows.find((r) => r.kind === "run")?.label ?? "";
-  const steps = rows.filter((r) => r.kind === "step");
-  const sub = (s?: string) => (label && s ? s.replaceAll(label, "{label}") : s);
+  // an address carries the account's own ids (/o/<uuid>/keys): pages end up in notes, and the lint refuses them there
+  let steps = rows.filter((r) => r.kind === "step").map((r) => r.page ? { ...r, page: anyAccount(r.page) } : r);
+  // a control named after the key ("Delete ks-muse-ab12") has another name on the next run
+  const unnamed = (t: string) =>
+    label ? t.replaceAll(label, "").replace(/["'“”‘’`]/g, "").replace(/\s+/g, " ").trim() : t;
+  const retried: string[] = [];
   const out: MusePhases = {
     signUp: { screens: [] },
     onboarding: [],
     create: [],
     revoke: null,
     deleteAccount: { status: "not-offered", steps: [] },
-    notes: [],
+    notes: retried,
   };
+
+  // a create the site refused at first (it wanted a fresh sign-in, say) is in the recording twice: what led into the failed
+  // attempt and out of it is not the recipe
+  if (label) {
+    const names = steps.flatMap((s, i) => s.do === "fill" && s.value === label && !s.el?.inDialog ? [i] : []);
+    const made = names.filter((i, k) => steps.slice(i + 1, names[k + 1] ?? steps.length).some((s) => s.creates_key));
+    if (made.length > 1) {
+      const opener = (before: number) => {
+        for (let i = before - 1; i >= 0; i--) {
+          if (steps[i].do === "click" && OPENER.test(steps[i].text ?? "") && !isGoogle(steps[i].page)) return i;
+        }
+        return before;
+      };
+      steps = [...steps.slice(0, opener(made[0])), ...steps.slice(opener(made.at(-1)!))];
+      retried.push(`the create was tried ${made.length} times; the steps are the last attempt's`);
+    }
+  }
 
   // where the key's name was typed, and where its row was deleted
   const fillAt = steps.findIndex((s) => s.do === "fill" && label && s.value?.includes(label));
   const afterFill = (s: RecRow, i: number) =>
     i > Math.max(fillAt, 0) && s.do === "click" &&
-    /(revoke|delete|remove).*(key|token)|^(delete|revoke|remove)$/i.test(s.text ?? "");
+    (/(revoke|delete|remove).*(key|token)|^(delete|revoke|remove)$/i.test(s.text ?? "") ||
+      !!label && (s.text ?? "").includes(label) && /^(delete|revoke|remove)$/i.test(unnamed(s.text ?? "")));
   const named = steps.findIndex((s, i) => afterFill(s, i) && (s.row ?? "").includes(label));
   const inRow = steps.findIndex((s, i) =>
     i > Math.max(fillAt, 0) && s.do === "click" && !!s.el?.inRow && !s.el.inDialog &&
@@ -98,12 +150,18 @@ export function phasesFromRecording(rows: RecRow[]): MusePhases {
   );
   // a trash can has no words: it is found by its own attribute, inside the row
   const iconSelector = (s: RecRow) =>
-    s.el?.testid ? `[data-testid="${s.el.testid}"]` : s.el?.aria ? `[aria-label="${s.el.aria}"]` : undefined;
+    s.el?.testid ? attr("data-testid", s.el.testid) : s.el?.aria ? attr("aria-label", s.el.aria) : undefined;
   const icon = steps.findIndex((s, i) =>
     i > Math.max(fillAt, 0) && s.do === "click" && !s.text && !!s.el?.inRow && !s.el.inDialog && !!iconSelector(s) &&
     (s.objective === "delete_key" || /delete|remove|revoke|trash/i.test(`${s.el.testid} ${s.el.aria}`))
   );
-  const delAt = icon >= 0 ? icon : inRow >= 0 ? inRow : named >= 0 ? named : steps.findIndex(afterFill);
+  const found = icon >= 0 ? icon : inRow >= 0 ? inRow : named >= 0 ? named : steps.findIndex(afterFill);
+  // a menu button that has a name ("Actions for <key>") is neither an icon nor a delete: it is the row's control when
+  // the delete that was found is an item in the menu it opened
+  const prev = steps[found - 1];
+  const trigger = found > 0 && steps[found].role === "menuitem" && prev.do === "click" && !!prev.el?.inRow &&
+    !prev.el.inDialog && found - 1 > fillAt;
+  const delAt = trigger ? found - 1 : found;
   if (fillAt < 0) out.notes.push("the recording never types the test key's name: no create steps could be written");
 
   // sign-up screens: the first visit to each page, in words
@@ -138,6 +196,9 @@ export function phasesFromRecording(rows: RecRow[]): MusePhases {
   for (let i = 0; i < (openerAt < 0 ? upTo : openerAt); i++) {
     const s = steps[i];
     if (isGoogle(s.page) || s.do !== "click" || /(with google|sign ?in|log ?in|sign ?up)/i.test(s.text ?? "")) continue;
+    // the provider's button on a sign-in or sign-up page often says only "Google": the sign-in routine presses it, and a
+    // recipe step for it fails the moment the run is signed in (context7, 2026-12-16)
+    if (s.phase === "signin" || /^(google|github|microsoft)$/i.test((s.text ?? "").trim())) continue;
     // a control with no words (a terms checkbox) is found by its selector or not at all
     const e = s.el ?? {};
     const sel = s.text
@@ -147,9 +208,9 @@ export function phasesFromRecording(rows: RecRow[]): MusePhases {
       : stableId(e.id)
       ? `#${e.id}`
       : e.testid
-      ? `[data-testid="${e.testid}"]`
+      ? attr("data-testid", e.testid)
       : e.name
-      ? `[name="${e.name}"]`
+      ? attr("name", e.name)
       : null;
     if (!s.text && !sel) {
       out.notes.push(`a click on ${s.page} has no text and no selector: left out`);
@@ -161,7 +222,10 @@ export function phasesFromRecording(rows: RecRow[]): MusePhases {
       ...(s.text ? { text: s.text } : {}),
       note: `recorded on ${s.page}`,
     };
-    if (ONBOARD.test(`${s.text} ${s.page}`) || s.role === "checkbox") {
+    if (
+      ONBOARD.test(`${s.text} ${s.page}`) || s.role === "checkbox" || s.first_time ||
+      s.phase === "signin" || s.phase === "onboarding" || WAY_IN.test(s.page ?? "") || COOKIES.test(s.text ?? "")
+    ) {
       out.onboarding.push({ ...v, note: `${v.note}. Skipped when this screen is not there.` });
     } else {out.create.push({
         ...v,
@@ -178,19 +242,32 @@ export function phasesFromRecording(rows: RecRow[]): MusePhases {
         note: `opens the create form (${steps[openerAt].page})`,
       });
     }
+    if (openerAt >= 0) {
+      for (let i = openerAt + 1; i < fillAt; i++) {
+        const s = steps[i];
+        if (s.do !== "click" || s.role === "textbox" || /^(input|textarea)$/.test(s.el?.tag ?? "") && !s.text) continue;
+        if (isGoogle(s.page) || /^(cancel|close|back)\b/i.test(s.text ?? "") || !s.text) continue;
+        out.create.push({
+          action: "click",
+          selector: null,
+          text: undated(s.text),
+          note: `a choice on the create form, as recorded (${s.page})`,
+        });
+      }
+    }
     const f = steps[fillAt];
     const e = f.el ?? {};
     const sel = stableId(e.id)
       ? `#${e.id}`
       : e.name
-      ? `[name="${e.name}"]`
+      ? attr("name", e.name)
       : e.testid
-      ? `[data-testid="${e.testid}"]`
+      ? attr("data-testid", e.testid)
       : e.placeholder
-      ? `[placeholder="${e.placeholder}"]`
+      ? attr("placeholder", e.placeholder)
       : e.aria
-      ? `[aria-label="${e.aria}"]`
-      : `[placeholder="${f.text}"]`;
+      ? attr("aria-label", e.aria)
+      : attr("placeholder", f.text ?? "");
     const exact = !!(stableId(e.id) || e.name || e.testid || e.placeholder || e.aria);
     out.create.push({
       action: "fill",
@@ -200,13 +277,34 @@ export function phasesFromRecording(rows: RecRow[]): MusePhases {
         ? `the key name field, from the page's own attributes (${e.tag}) as Playwright pressed it`
         : `the key name field. SELECTOR GUESSED from the textbox's name "${f.text}": check it on a replay`,
     });
-    let mintAt = -1;
-    for (let i = fillAt + 1; i < (delAt < 0 ? steps.length : delAt); i++) {
-      if (steps[i].do === "click" && MINT.test(steps[i].text ?? "")) {
-        mintAt = i;
-        break;
-      }
+    const end = delAt < 0 ? steps.length : delAt;
+    let mintAt = steps.findIndex((s, i) => i > fillAt && i < end && s.do === "click" && !!s.creates_key);
+    for (let i = fillAt + 1; mintAt < 0 && i < end; i++) {
+      if (steps[i].do === "click" && MINT.test(steps[i].text ?? "")) mintAt = i;
     }
+    // what was chosen on the form (a key type, an expiry, a project, a permission) is pressed again
+    const choice = (s: RecRow) => {
+      if (s.do !== "click" || isGoogle(s.page) || /^(cancel|close|back)\b/i.test(s.text ?? "")) return;
+      const sel = s.text
+        ? null
+        : s.selectorOk === "ok" && s.selector
+        ? s.selector
+        : s.el?.testid
+        ? attr("data-testid", s.el.testid)
+        : s.el?.name
+        ? attr("name", s.el.name)
+        : null;
+      if (!s.text && !sel) {
+        return void out.notes.push(`a click on the create form has no text and no selector: left out`);
+      }
+      out.create.push({
+        action: "click",
+        selector: sel,
+        ...(s.text ? { text: undated(s.text) } : {}),
+        note: `a choice on the create form, as recorded (${s.page})`,
+      });
+    };
+    for (let i = fillAt + 1; i < mintAt; i++) choice(steps[i]);
     if (mintAt < 0) out.notes.push("no create click found after the key name");
     else {
       out.create.push({
@@ -216,9 +314,13 @@ export function phasesFromRecording(rows: RecRow[]): MusePhases {
         mints: true,
         note: `the create click (${steps[mintAt].page})`,
       });
+      const show = steps.slice(mintAt + 1, end).find((s) =>
+        s.do === "click" && /^(show|reveal|view)\b/i.test(s.text ?? "")
+      );
       out.create.push({
         action: "readKey",
         selector: null,
+        ...(show ? { reveal: { text: show.text! } } : {}),
         note:
           "the key is read from the page after the create click; add the prefix and a reveal step if the recording shows a Show or Copy button",
       });
@@ -238,21 +340,37 @@ export function phasesFromRecording(rows: RecRow[]): MusePhases {
   // revoke: the delete in the key's row, then its confirm
   if (delAt >= 0) {
     const d = steps[delAt];
-    const nx = steps[delAt + 1];
-    const confirm = nx && nx.do === "click" && nx.page === d.page &&
-        /^(delete|revoke|remove|confirm|yes|ok)\b/i.test(nx.text ?? "") && !/account/i.test(nx.text ?? "")
-      ? nx
-      : undefined;
+    let at = delAt + 1;
+    const isDelete = (s?: RecRow) =>
+      !!s && s.do === "click" && s.page === d.page && /^(delete|revoke|remove|confirm|yes|ok)\b/i.test(s.text ?? "") &&
+      !/account/i.test(s.text ?? "");
+    // the row's control may only open a menu; the delete is an item in it
+    const item = steps[at]?.role === "menuitem" && isDelete(steps[at]) ? steps[at++] : undefined;
+    // and the confirm dialog may want the key's name, or a word, typed first
+    let confirmType: string | undefined;
+    for (; steps[at] && steps[at].page === d.page; at++) {
+      const s = steps[at], v = (s.value ?? "").trim();
+      if (s.do === "fill" && label && v === label) confirmType = "{label}";
+      else if (s.do === "fill" && /^[A-Za-z]{1,20}$/.test(v)) confirmType = v;
+      else if (!(s.do === "click" && s.el?.type === "checkbox")) break;
+    }
+    const confirm = isDelete(steps[at]) ? steps[at] : undefined;
     out.revoke = {
       rowText: "{label}",
-      ...(delAt === icon ? { rowButtonSelector: iconSelector(d) } : { rowButton: d.text ?? "Delete" }),
-      ...(confirm ? { confirmButton: confirm.text } : {}),
+      ...(delAt === icon || trigger && iconSelector(d) && !d.el?.aria?.includes(label)
+        ? { rowButtonSelector: iconSelector(d) }
+        : trigger && d.el?.testid
+        ? { rowButtonSelector: attr("data-testid", d.el.testid) }
+        : { rowButton: unnamed(d.text || "Delete") }),
+      ...(item ? { menuItem: unnamed(item.text!) } : {}),
+      ...(confirm && confirmType ? { confirmType } : {}),
+      ...(confirm ? { confirmButton: unnamed(confirm.text!) } : {}),
       note: `from the recording: ${wordsOf(d)}${
         confirm ? `, then ${wordsOf(confirm)}` : ""
       }. Found by the key's name alone; check it on a replay (a list that is not a table is not read by the runners yet).`,
     };
     // account deletion: everything after the confirm that is about the account
-    const rest = steps.slice(delAt + 1).filter((s) => s !== confirm && !isGoogle(s.page));
+    const rest = steps.slice(confirm ? at + 1 : delAt + 1).filter((s) => !isGoogle(s.page));
     const acct = rest.findIndex((s) => /(account|profile|settings|user menu)/i.test(`${s.text} ${s.page}`));
     const words = (acct < 0 ? [] : rest.slice(acct)).map((s) =>
       (s.do === "fill" ? `type the words the box asks for ("${s.text}") ` : "") +
@@ -279,6 +397,5 @@ export function phasesFromRecording(rows: RecRow[]): MusePhases {
   if (!rows.some((r) => r.kind === "done")) {
     out.notes.push("the recording has no 'done' line: it may have stopped early");
   }
-  void sub;
   return out;
 }

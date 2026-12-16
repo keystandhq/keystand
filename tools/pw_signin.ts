@@ -84,6 +84,8 @@ export async function signInSSO(
   const steps: string[] = [];
   const tried = {
     sso: false,
+    signupLink: false,
+    onboard: 0,
     autofill: false,
     email: false,
     code: false,
@@ -118,7 +120,8 @@ export async function signInSSO(
       // "Sign up with Google" button is still on the page.
       // deno-lint-ignore no-explicit-any
       const loginShown = await (cur as any).getByRole?.("button", {
-        name: /^(continue|sign ?in|sign ?up|log ?in) with (google|github|microsoft)$/i,
+        name:
+          /^(last used:? +)?(continue|sign ?in|sign ?up|log ?in) with (google|github|microsoft)( +\(?last used\)?)?$/i,
       }).first().isVisible().catch(() => false);
       const onKeys = !loginShown && !!plan.keysPage &&
         url.split(/[?#]/)[0] === plan.keysPage.split(/[?#]/)[0];
@@ -208,6 +211,17 @@ export async function signInSSO(
     }
     route = route ?? r.route;
     if (r.route === "sso") tried.sso = true;
+    // as in the extension's loop: the site said this provider account has no account yet and its own sign-up link was
+    // followed, so the sign-up page's provider button gets its one press (signInPage checked sign_up)
+    if (r.route === "signup-link" && r.outcome === "clicked") {
+      tried.signupLink = true;
+      tried.sso = false;
+      slow = 0;
+      nativeTried = false;
+    }
+    // signInPage's own limits on first-time pages and terms ticks count on these
+    if (r.route === "onboarding" && r.outcome === "clicked") tried.onboard++;
+    if (r.route === "terms" && r.combined) tried.terms++;
     if (where === "provider") {
       if (tried.provUrl === url) tried.provSame++;
       else {

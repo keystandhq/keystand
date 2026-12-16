@@ -104,7 +104,8 @@ async function readRows(
     // AND our key's name is drawn on the same line as the button. Without the second rule a row of ours that has no
     // button would be joined with the next key's row, and that key's button pressed. A box that holds a second such
     // button is the list, never a row.
-    if ((button || selector) && !document.querySelector("tbody > tr, [role=row]")) {
+    // (a responsive page keeps its table in the DOM, hidden, and draws cards in a narrow window: only a shown row counts)
+    if ((button || selector) && !Array.from(document.querySelectorAll("tbody > tr, [role=row]")).some(vis)) {
       let found: Element[] = [];
       if (selector) {
         try {
@@ -132,9 +133,12 @@ async function readRows(
               vis(e) && bare(e).includes(ours) && !Array.from(e.children).some((c) => bare(c).includes(ours))
             );
             const r = b.getBoundingClientRect();
+            // or, on a card (name on top, buttons below), the button says whose it is: "Delete <our key's name>"
+            const says = (b.getAttribute("aria-label") ?? "").replace(/\s+/g, "").includes(ours);
             if (
               named.length === 1 &&
-              named[0].getBoundingClientRect().top < r.bottom && named[0].getBoundingClientRect().bottom > r.top
+              (says ||
+                named[0].getBoundingClientRect().top < r.bottom && named[0].getBoundingClientRect().bottom > r.top)
             ) el = wide;
           }
         }
@@ -191,16 +195,17 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
       return { status: "refused", reason: "the keys page sent us off the recipe's domains" };
     }
 
-    // the key list loads late on some sites: wait for it to hold the same rows twice in a row. Rows without our name on
-    // them may be the page's navigation, drawn before the list: those are given the whole wait.
+    // the key list loads late on some sites: wait for it to hold the same rows twice in a row. A menu's <li>s hold still
+    // long before that, so when the row is found by its text, stable rows without it are waited on for up to 25 s
     const rowText = renderRowText(rv.rowText, o.label, o.key);
     const collect = () => collectRows(page, rv.rowButton, rv.rowButtonSelector, rowText);
     let rows: PageRow[] = [];
-    for (let i = 0, last = ""; i < 14; i++) {
+    for (let i = 0, last = ""; i < 36; i++) {
       rows = await collect();
       const sig = rows.map((r) => r.text).join("|");
       const ours = !rowText || rows.some((r) => squash(r.text).includes(squash(rowText)));
-      if (rows.length && sig === last && ours) break;
+      if (rows.length && sig === last && (ours || i >= 35)) break;
+      if (!rows.length && i >= 13) break;
       last = sig;
       await page.waitForTimeout(700);
     }

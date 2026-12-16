@@ -683,10 +683,13 @@ function signInPage(arg) {
   // name + "I am at least 18 ... agree to the Terms", Windows run 2026-12-15).
   const setupUrl = /(^|\/)(onboarding|welcome|getting-started|about-you|profile-setup|survey|registration|signup-questions|sign-up-questions)(\/|$)/.test(path);
   const signupPage = heads.some((h) => /\b(sign ?up|create (an |your )?account|register|get started|join)\b/.test(h)) || signupUrl;
+  // A provider button's words without a "Last used" badge drawn inside it (Clerk marks the provider this browser used
+  // last: "Last used Continue with Google"). Unstripped, that button isn't recognised and the next listed provider is pressed.
+  const ssoLabel = (b) => label(b).replace(/^last used:? +| +\(?last used\)?$/i, "");
   const ssoOf = (b) => {
     for (const p of SSO_ALL) {
       const name = p === "microsoft" ? "(microsoft|azure|outlook)" : p;
-      if (new RegExp(`^((continue|sign ?in|log ?in|login|sign ?up|signup|register|connect|authenticate|join) (with|using|via) )?${name}( account)?$`, "i").test(label(b))) return p;
+      if (new RegExp(`^((continue|sign ?in|log ?in|login|sign ?up|signup|register|connect|authenticate|join) (with|using|via) )?${name}( account)?$`, "i").test(ssoLabel(b))) return p;
     }
     return null;
   };
@@ -1156,7 +1159,7 @@ function signInPage(arg) {
     for (const p of a.providers) {
       const name = p === "microsoft" ? "(microsoft|azure|outlook)" : p;
       const re = new RegExp(`^((continue|sign ?in|log ?in|login|sign ?up|signup|register|connect|authenticate|join) (with|using|via) )?${name}( account)?$`, "i");
-      const named0 = ssoCandidates().filter((b) => !chrome_(b) && re.test(label(b)) && (() => {
+      const named0 = ssoCandidates().filter((b) => !chrome_(b) && re.test(ssoLabel(b)) && (() => {
         if (b.tagName !== "A" || !b.hasAttribute("href")) return true;
         const href = b.getAttribute("href") || "";
         if (href.startsWith("/") && !href.startsWith("//")) return true;
