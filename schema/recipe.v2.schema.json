@@ -342,6 +342,8 @@
             "docs-only",
             "canary",
             "minted",
+            "key",
+            "start-to-key",
             "lifecycle"
           ]
         },

@@ -612,7 +612,13 @@ Deno.test("key page: 'What is X?' first, topic tags, a neutral safety label that
       assert(!html.includes("Time to a key"), `${site}: no "time to a key" row`);
       const l = label(html);
       assert(
-        ["Lifecycle tested", "Steps tested", "No tested recipe yet"].includes(l ?? ""),
+        [
+          "Key tested",
+          "Sign-up and key tested",
+          "Sign-up to account deletion tested",
+          "Steps tested",
+          "No tested recipe yet",
+        ].includes(l ?? ""),
         `${site}: a neutral label, got ${l}`,
       );
       assert(
@@ -626,8 +632,8 @@ Deno.test("key page: 'What is X?' first, topic tags, a neutral safety label that
     const lvl = async (site: string) =>
       JSON.parse(await Deno.readTextFile(new URL(`../../recipes/${site}.json`, import.meta.url))).verified?.level;
     const air = await read(out, "get/airtable/index.html");
-    assertEquals(await lvl("airtable"), "lifecycle");
-    assertEquals(label(air), "Lifecycle tested");
+    assertEquals(await lvl("airtable"), "key");
+    assertEquals(label(air), "Key tested");
     assert(/<p class="does-meta">\d{4}-\d{2}-\d{2} on /.test(air), "the recipe's own test date and its domains");
     assert(air.includes("<li>Relational database</li>"), "tags come from the site's own description");
     const apify = await read(out, "get/apify/index.html");

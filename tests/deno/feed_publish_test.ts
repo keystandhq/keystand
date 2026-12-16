@@ -22,7 +22,9 @@ Deno.test("buildBundle: SHIP_LEVELS only, free text stripped, deterministic byte
     if (!e.name.endsWith(".json")) continue;
     onDisk++;
     const r = await readJson(`${ROOT}/recipes/${e.name}`);
-    if (SHIP_LEVELS.includes(r.verified.level)) assert(b.recipes[r.site], `${e.name} shipped`);
+    if ([...SHIP_LEVELS, "key", "start-to-key"].includes(r.verified.level)) {
+      assert(b.recipes[r.site], `${e.name} shipped`);
+    }
   }
   assertEquals(a.shipped.length + a.skipped.length, onDisk);
   assertEquals(Object.keys(b.recipes).length, a.shipped.length);

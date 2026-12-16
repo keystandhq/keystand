@@ -83,7 +83,7 @@
   ],
   "seo": {
     "title": "Anthropic API key: is it free? Pricing and how to get one",
-    "description": "The Anthropic API key has no free tier, with pay-as-you-go credits starting at $5. Set up your account and get your key with keystand get anthropic.",
+    "description": "The Anthropic API key has no free tier, with pay-as-you-go credits starting at $5. Once you have an account, run keystand get anthropic.",
     "h1": "Anthropic API key"
   }
 }

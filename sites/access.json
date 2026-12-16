@@ -3477,7 +3477,7 @@
         {
           "by": "live-run",
           "date": "2026-12-11",
-          "result": "Recipe verified at level lifecycle with Google SSO (recipes/agnes.json verified.notes)"
+          "result": "Recipe verified at level key with Google SSO (recipes/agnes.json verified.notes)"
         }
       ]
     },
@@ -3497,7 +3497,7 @@
         {
           "by": "live-run",
           "date": "2026-12-10",
-          "result": "Recipe verified at level lifecycle with Google SSO (recipes/baseten.json verified.notes)"
+          "result": "Recipe verified at level key with Google SSO (recipes/baseten.json verified.notes)"
         }
       ]
     },
@@ -3517,7 +3517,7 @@
         {
           "by": "live-run",
           "date": "2026-12-11",
-          "result": "Recipe verified at level lifecycle with Google SSO (recipes/friendli.json verified.notes)"
+          "result": "Recipe verified at level key with Google SSO (recipes/friendli.json verified.notes)"
         }
       ]
     },
@@ -3537,7 +3537,7 @@
         {
           "by": "live-run",
           "date": "2026-12-11",
-          "result": "Recipe verified at level lifecycle with Google SSO (recipes/llmkiwi.json verified.notes)"
+          "result": "Recipe verified at level key with Google SSO (recipes/llmkiwi.json verified.notes)"
         }
       ]
     },
@@ -3557,7 +3557,7 @@
         {
           "by": "live-run",
           "date": "2026-12-11",
-          "result": "Recipe verified at level lifecycle with Google SSO (recipes/mixedbread.json verified.notes)"
+          "result": "Recipe verified at level key with Google SSO (recipes/mixedbread.json verified.notes)"
         }
       ]
     },
@@ -3597,7 +3597,7 @@
         {
           "by": "live-run",
           "date": "2026-12-11",
-          "result": "Recipe verified at level lifecycle with Google SSO (recipes/pollinations.json verified.notes)"
+          "result": "Recipe verified at level key with Google SSO (recipes/pollinations.json verified.notes)"
         }
       ]
     },
@@ -3637,7 +3637,7 @@
         {
           "by": "live-run",
           "date": "2026-12-11",
-          "result": "Recipe verified at level lifecycle with Google SSO (recipes/upstage.json verified.notes)"
+          "result": "Recipe verified at level key with Google SSO (recipes/upstage.json verified.notes)"
         }
       ]
     },
@@ -3657,7 +3657,7 @@
         {
           "by": "live-run",
           "date": "2026-12-11",
-          "result": "Recipe verified at level lifecycle with Google SSO (recipes/vlmrun.json verified.notes)"
+          "result": "Recipe verified at level key with Google SSO (recipes/vlmrun.json verified.notes)"
         }
       ]
     },
@@ -3680,7 +3680,7 @@
         {
           "by": "live-run",
           "date": "2026-12-10",
-          "result": "Recipe verified at level lifecycle with Google SSO (recipes/weatherapi.json verified.notes)"
+          "result": "Recipe verified at level key with Google SSO (recipes/weatherapi.json verified.notes)"
         }
       ]
     },

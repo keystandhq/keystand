@@ -64,7 +64,7 @@
   ],
   "seo": {
     "title": "Runway API key: is it free? Pricing and how to get one",
-    "description": "The Runway API is not free; credits start at $0.01 per credit. Set up your account and get your API key with one command: keystand get runway.",
+    "description": "The Runway API is not free; credits start at $0.01 per credit. Once you have an account, run keystand get runway.",
     "h1": "Runway API key"
   },
   "steps": {

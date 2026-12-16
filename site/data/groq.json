@@ -118,7 +118,7 @@
   ],
   "seo": {
     "title": "Groq API key: free tier, pricing and how to get one",
-    "description": "Groq has a free tier with rate limits on open models. Create your account and get your API key with one command: keystand get groq.",
+    "description": "Groq has a free tier with rate limits on open models. Once you have an account, run keystand get groq.",
     "h1": "Groq API key"
   },
   "review": "approved"

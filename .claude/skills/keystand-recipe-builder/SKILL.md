@@ -47,6 +47,12 @@ Use the engines' own reports instead of guessing: `keystand look` / `snapshot`, 
 sentence on a failed step, `keystand info <site>` (the brief), `keystand recipe playwright <site>` (what the
 Playwright runner will do).
 
+**Any time you sign up, capture what the person signing up is agreeing to and has to give.** A sign-up is often one
+shot, so get it the first time: agreement text and links, checkboxes (and whether pre-ticked), Google scopes, required
+fields and questions, and how the account can be deleted (button, email address, or no way found). `deno task learn-muse`
+records most of it; `deno task recipe-phases --terms <site> <recording.jsonl>` writes the terms into the recipe and
+`keystand terms <site>` shows them.
+
 ## 2. Borrow before inventing (general over specific)
 
 1. Find the nearest existing recipes: `grep -l` the dashboard vendor or flow in `recipes/*.json` (Clerk, WorkOS,

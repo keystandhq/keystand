@@ -17,6 +17,20 @@ import { checkProject, Config, ConfigError, plan } from "../../src/core/config.t
 allowTestRoots();
 type Obj = Record<string, any>;
 
+/** What lint learnt after the goldens were frozen, taken back out to compare the rest: the levels key and
+ * start-to-key, and the warning about a first-time-setup note with no optional step (both 2026-12-16). */
+const asFrozen = <T>(x: T): T =>
+  JSON.parse(JSON.stringify(x), (_k, v) => {
+    if (Array.isArray(v)) {
+      return v.filter((e) =>
+        typeof e !== "string" || !e.includes("describes first-time setup but no step is optional")
+      );
+    }
+    return typeof v === "string"
+      ? v.replaceAll("'minted', 'key', 'start-to-key', 'lifecycle'", "'minted', 'lifecycle'")
+      : v;
+  });
+
 /** lintV1 over a corpus against its golden: the inputs the Python lint crashed on (D1: unhashable values, e.g. a list
  * as `action`) must get errors; every other answer's digest goes into the chunk digests, which must match.
  * GOLDEN_UPDATE=1 rewrites the digests from keystand's answers. Returns [answers, crashes, flagged]. */
@@ -27,7 +41,7 @@ async function checkLintCorpus(name: string, c: [string | null, unknown][]): Pro
   const answers: [string[], string[]][] = [];
   let flagged = 0;
   for (const [i, [site, r]] of c.entries()) {
-    const ts = lintV1(r, site);
+    const ts = asFrozen(lintV1(r, site));
     answers.push(ts);
     if (ts[0].some((e) => /invisible|risky area|destructive/.test(e))) flagged++;
     if (crash.has(i)) {
@@ -61,7 +75,7 @@ Deno.test("lint: `recipe lint` on the bad and good fixtures matches lint_files i
   const py = await golden<Record<string, [string[], string[]]>>("diff/lint-files");
   const { lintFiles } = await import("../../src/core/recipe/lint_files.ts");
   const ts = await lintFiles(files);
-  for (const f of files) assertEquals(ts.get(f), py[f], f);
+  for (const f of files) assertEquals(asFrozen(ts.get(f)), py[f], f);
 });
 
 Deno.test("lint: CLI text output is the Python CLI's (bad fixtures); the repo's recipes all pass", async () => {
@@ -70,7 +84,7 @@ Deno.test("lint: CLI text output is the Python CLI's (bad fixtures); the repo's 
   const args = ["recipe", "lint", ...files];
   const py = await golden<Run>("diff/lint-cli-bad");
   const ts = await tsCli(args, home);
-  assertEquals(ts.stdout, py.stdout);
+  assertEquals(asFrozen(ts.stdout), py.stdout);
   assertEquals(ts.code, py.code);
   const all = await tsCli(["recipe", "lint"], home);
   assertEquals(all.code, 0, all.stdout);

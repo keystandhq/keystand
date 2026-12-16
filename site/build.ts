@@ -147,7 +147,9 @@ async function readJson(path: string): Promise<Obj | null> {
 }
 
 const LEVEL: Record<string, string> = {
-  lifecycle: "Lifecycle tested",
+  key: "Key tested",
+  "start-to-key": "Sign-up and key tested",
+  lifecycle: "Sign-up to account deletion tested",
   minted: "Steps tested",
   canary: "Steps tested",
 };
@@ -171,7 +173,7 @@ function facts(p: Page) {
   const keysPage = v("dashboard")?.keysPage ?? p.recipe?.keysPage ?? null;
   const pricing = p.data.pricing?.value ?? {};
   const raw = p.recipe?.verified?.level as string | undefined;
-  const level = raw === "key" || raw === "start-to-key" ? "lifecycle" : raw; // what a visitor cares about: create and revoke work
+  const level = raw;
   const checked =
     [p.data.pricing?.fetchedAt, p.data.story?.fetchedAt, p.brief?.updated].filter(Boolean).sort().at(-1) ??
       null;
@@ -567,8 +569,13 @@ function mark(p: Page): { label: string; scope: string; not: string } | null {
   if (!lvl) return null;
   const doms = ((p.recipe?.domains ?? []) as string[]).join(", ");
   const scope = `${f.verifiedAt ? `${f.verifiedAt} ` : ""}${doms ? `on ${doms}` : ""}`.trim();
-  const not = lvl === "lifecycle"
-    ? `Keystand created, reused and revoked a test key. This does NOT mean Keystand reviewed ${
+  const did: Record<string, string> = {
+    key: "Keystand signed in, created an API key and deleted it. Sign-up and account deletion were not tested.",
+    "start-to-key": "Keystand signed up, created an API key and deleted it. Account deletion was not tested.",
+    lifecycle: "Keystand signed up, created and deleted an API key, then deleted the account.",
+  };
+  const not = did[lvl]
+    ? `${did[lvl]} This does NOT mean Keystand reviewed ${
       short(p)
     }'s security, privacy, pricing, ownership or terms of service.`
     : lvl === "minted"

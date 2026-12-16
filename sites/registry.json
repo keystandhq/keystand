@@ -101,7 +101,7 @@
       "evidence": [
         "https://docs.grok.com/build/agents-window/security/api-keys",
         "https://docs.grok.com/build/agents-window/api",
-        "recipes/cursor.json (agent-verified: lifecycle)"
+        "recipes/cursor.json (agent-verified: key)"
       ],
       "docs": [
         "docs.grok.com"
@@ -153,7 +153,7 @@
       "reviewed": "2026-12-05",
       "evidence": [
         "https://docs.exa.ai/reference/search",
-        "recipes/exa.json (agent-verified: lifecycle)"
+        "recipes/exa.json (agent-verified: key)"
       ]
     },
     "firecrawl": {
@@ -163,7 +163,7 @@
       "reviewed": "2026-12-05",
       "evidence": [
         "https://docs.firecrawl.dev/api-reference/endpoint/credit-usage",
-        "recipes/firecrawl.json (agent-verified: lifecycle)"
+        "recipes/firecrawl.json (agent-verified: key)"
       ]
     },
     "fireworks": {
@@ -260,7 +260,7 @@
       "reviewed": "2026-12-05",
       "evidence": [
         "https://docs.agents.lumalabs.ai/api/",
-        "recipes/lumalabs.json (maintainer-verified: lifecycle)"
+        "recipes/lumalabs.json (maintainer-verified: key)"
       ],
       "docs": [
         "lumalabs.ai",
@@ -308,7 +308,7 @@
       "reviewed": "2026-12-05",
       "evidence": [
         "https://openrouter.ai/docs/api-reference/authentication",
-        "recipes/openrouter.json (maintainer-verified: lifecycle)"
+        "recipes/openrouter.json (maintainer-verified: key)"
       ]
     },
     "pinecone": {
@@ -374,7 +374,7 @@
       "reviewed": "2026-12-05",
       "evidence": [
         "https://supabase.com/docs/reference/api/introduction",
-        "recipes/supabase.json (maintainer-verified: lifecycle)"
+        "recipes/supabase.json (maintainer-verified: key)"
       ]
     },
     "supabase-publishable": {
@@ -434,7 +434,7 @@
       ],
       "reviewed": "2026-12-05",
       "evidence": [
-        "recipes/virlo.json (maintainer-verified: lifecycle)"
+        "recipes/virlo.json (maintainer-verified: key)"
       ]
     },
     "voyage": {
@@ -456,7 +456,7 @@
       "reviewed": "2026-12-05",
       "evidence": [
         "https://apidocs.webshare.io/",
-        "recipes/webshare.json (agent-verified: lifecycle)"
+        "recipes/webshare.json (agent-verified: key)"
       ]
     },
     "zai": {
@@ -466,7 +466,7 @@
       "reviewed": "2026-12-05",
       "evidence": [
         "https://docs.z.ai/guides/overview/quick-start",
-        "recipes/zai.json (maintainer-verified: lifecycle)"
+        "recipes/zai.json (maintainer-verified: key)"
       ]
     },
     "deepl": {
@@ -1308,7 +1308,7 @@
       ],
       "evidence": [
         "https://app.axiom.co/",
-        "recipes/axiom.json (lifecycle, live 2026-12-10)"
+        "recipes/axiom.json (key, live 2026-12-10)"
       ]
     },
     "workos": {

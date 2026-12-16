@@ -61,7 +61,7 @@
   ],
   "seo": {
     "title": "Postmark API key: free tier, pricing and how to get one",
-    "description": "Get 100 free emails a month with Postmark, with paid plans from $15.00 /mo. Create your account and get your API key with keystand get postmark.",
+    "description": "Get 100 free emails a month with Postmark, with paid plans from $15.00 /mo. Once you have an account, run keystand get postmark.",
     "h1": "Postmark API key"
   },
   "errors": {

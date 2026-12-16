@@ -93,8 +93,8 @@ Sites without one still work as they are.
 - `verified.level`: `docs-only` (never replayed; never ships), `canary` (replayed up to the mint), `minted` (a real key
   was made), `key` (signed in, made a key, deleted it), `start-to-key` (the same from a brand-new account: sign up, make
   a key, delete it), `lifecycle` (sign up all the way to deleting our test account, so it can be retested from zero).
-  Claim only what was run: a sign-in is not a sign-up. All three ship in the feed and show on the site as `lifecycle`.
-  Closing an account is only ever done to our own test accounts.
+  Claim only what was run: a sign-in is not a sign-up. All three ship in the feed as `lifecycle`, the word installed
+  copies know; the site shows them separately. Closing an account is only ever done to our own test accounts.
 - Steps: `click {text, textRe?, selector, pick?, expect?, mints, capturePrompt?}`, `fill {selector, value}` (`{label}`,
   `{date}`, `{date+N}` or a short literal), `select {selector, option?, pick?}`, `goto {url}`,
   `gmailCode {from?, since?, want?, timeout?, hosts?}`, `checkPerms {scope?}`,

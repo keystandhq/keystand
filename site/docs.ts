@@ -805,7 +805,7 @@ ${pre(`<span class="t-dim">$</span> ${CLI} get groq --to op:vault=Dev\n<span cla
       section: "Security",
       title: "What the safety labels mean",
       desc:
-        `The plain labels on each site page (lifecycle tested, steps tested, local or unreviewed, blocked): what each one tested, what it does not mean, how it is earned and lost, and what ${BRAND} never claims.`,
+        `The plain labels on each site page (what was tested, steps tested, local or unreviewed, blocked): what each one tested, what it does not mean, how it is earned and lost, and what ${BRAND} never claims.`,
       body: () =>
         `<p class="lede">Each site page shows one label for its recipe: what ${BRAND} tested, where and when. It never says a site is good.</p>` +
         mdSections("docs/safety-labels.md", [

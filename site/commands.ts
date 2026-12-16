@@ -871,7 +871,7 @@ export const REF: Record<string, Ref> = {
       ["--env-var V", "With `finish`: the variable name apps read for this key."],
       ["--no-test", "With `finish`: save without the live test."],
       ["--done", "With `test`: report on a run that already happened."],
-      ["--full", "With `test`: the whole lifecycle: create a real key, check it, revoke it. Ask first."],
+      ["--full", "With `test`: create a real key, check it, then revoke it. Ask first."],
       PROFILE,
       J,
     ],
