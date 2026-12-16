@@ -179,11 +179,15 @@ export async function gatedApprove(
     h.log(`${what} approved by setting (${o.setting} ${mode}): ${a.title}`);
     return { ok: true, why: `${what} approved by setting (${mode})`, by: mode };
   }
-  if (!o.hostile && mode === "terminal") {
+  // Playwright with no Keystand extension connected: there is no popup to click, so the person says yes at the terminal
+  const noPopup = o.pw === true && !h.connected().length;
+  if (!o.hostile && (mode === "terminal" || noPopup)) {
     if (o.terminalYes === true) return { ok: true, why: `${what} approved at the terminal` };
     return {
       ok: false,
-      why: `${o.setting} is terminal: a person types yes where the command runs (run it yourself at a terminal)`,
+      why: noPopup && mode !== "terminal"
+        ? "this needs your yes: there is no Keystand extension to ask in, so run the command yourself at a terminal"
+        : `${o.setting} is terminal: a person types yes where the command runs (run it yourself at a terminal)`,
       terminal: true,
     };
   }

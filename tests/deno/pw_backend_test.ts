@@ -74,6 +74,8 @@ const spawnWith =
     return Promise.resolve({ out: line + "\n", err: "", code: 0, timedOut: false });
   };
 
+const R = { site: "groq", domains: ["groq.com"], startUrl: "https://console.groq.com/keys", steps: [] };
+
 Deno.test("pwMint: the job goes in on stdin, the key comes back once, the child gets a clean environment", async () => {
   const home = await homeWith();
   const seen: { args?: string[]; cwd?: string; env?: Record<string, string>; stdin?: string } = {};
@@ -81,6 +83,7 @@ Deno.test("pwMint: the job goes in on stdin, the key comes back once, the child 
   const r = await pwMint(home, {
     site: "groq",
     label: "keystand-app-2026-12-15",
+    recipe: R,
     perms: ["a"],
     profileEmail: "jane.doe@example.com",
     policy: {
@@ -127,7 +130,7 @@ Deno.test("pwMint: the job goes in on stdin, the key comes back once, the child 
 Deno.test("pwMint: failures come back in the helper's own error kinds, never a key", async () => {
   const home = await homeWith();
   const run = (line: string, over: Partial<Awaited<ReturnType<Spawn>>> = {}) =>
-    pwMint(home, { site: "groq", label: "l" }, {
+    pwMint(home, { site: "groq", label: "l", recipe: R }, {
       spawn: () => Promise.resolve({ out: line, err: "boom", code: 1, timedOut: false, ...over }),
     });
   let r = await run(JSON.stringify({ error: "sign in", errorInfo: { kind: "needs-login", step: null, action: null } }));
@@ -137,11 +140,12 @@ Deno.test("pwMint: failures come back in the helper's own error kinds, never a k
   assert(r.error.includes("no answer"));
   r = await run("", { timedOut: true });
   assertEquals([r.timeout, r.errorInfo.kind], [true, "page-timeout"]);
-  const none = await pwMint(await homeWith(false), { site: "groq", label: "l" }, {
+  const none = await pwMint(await homeWith(false), { site: "groq", label: "l", recipe: R }, {
+    findBin: () => Promise.resolve(null),
     spawn: () => Promise.reject(new Error("never")),
   });
   assertEquals(none.errorInfo.kind, "no-runner");
-  assert(none.error.includes("pair playwright --runner"));
+  assert(none.error.includes("keystand-playwright was not found"));
 });
 
 Deno.test("childEnv passes only the allowlist (the extension token and OS basics)", () => {
@@ -182,7 +186,7 @@ Deno.test("pwMint: the new key's row comes back as the fields the ledger pins a 
     rowDisplays: ["sk_live_abcd...older", "sk_live_abcd...wxyz", 7],
     listUrl: "https://app.example.test/settings/api-keys",
   };
-  const r = await pwMint(home, { site: "groq", label: "l" }, {
+  const r = await pwMint(home, { site: "groq", label: "l", recipe: R }, {
     spawn: spawnWith(JSON.stringify({ ok: true, key: "sk_live_FAKEFAKEFAKEFAKE", check: "valid", steps: 5, pin }), {}),
     env: () => undefined,
   });
@@ -190,7 +194,7 @@ Deno.test("pwMint: the new key's row comes back as the fields the ledger pins a 
   assertEquals(r.newRows, pin.newRows);
   assertEquals(r.rowDisplays, ["sk_live_abcd...older", "sk_live_abcd...wxyz"]); // only strings
   assertEquals(r.listUrl, pin.listUrl);
-  const bare = await pwMint(home, { site: "groq", label: "l" }, {
+  const bare = await pwMint(home, { site: "groq", label: "l", recipe: R }, {
     spawn: spawnWith(JSON.stringify({ ok: true, key: "sk_live_FAKEFAKEFAKEFAKE", steps: 5 }), {}),
     env: () => undefined,
   });

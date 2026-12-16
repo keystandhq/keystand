@@ -110,6 +110,13 @@ main() {
     chmod 755 "$dir/.$b.new.$$"
     mv -f "$dir/.$b.new.$$" "$dir/$b" || die "could not write $dir/$b"
   done
+  # macOS archives also carry the Playwright runner (older ones don't)
+  if [ -f "$tmp/x/$name/keystand-playwright" ]; then
+    b=keystand-playwright
+    cp "$tmp/x/$name/$b" "$dir/.$b.new.$$" || die "could not write to $dir"
+    chmod 755 "$dir/.$b.new.$$"
+    mv -f "$dir/.$b.new.$$" "$dir/$b" || die "could not write $dir/$b"
+  fi
   say "Installed $dir/keystand and $dir/keystand-helper"
   "$dir/keystand" --version || die "$dir/keystand does not run on this machine"
 

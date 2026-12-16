@@ -232,7 +232,7 @@ export async function requestGet(c: Ctx, fl: Flow, site: string, o: Obj, quiet: 
   if (
     st === 403 && r.kind === "needs-terminal" && !quiet && Deno.stdin.isTerminal() && Deno.stdout.isTerminal()
   ) {
-    const ans = prompt(`mint_approval is terminal: create a new ${site} key now? Type yes:`);
+    const ans = prompt(`Create a new ${site} key now? Type yes:`);
     if ((ans ?? "").trim() === "yes") {
       try {
         [st, r] = await withProgress(
@@ -259,7 +259,7 @@ export async function requestGet(c: Ctx, fl: Flow, site: string, o: Obj, quiet: 
       site,
       human: human(
         r.kind === "needs-terminal"
-          ? `mint_approval is terminal: run \`keystand get ${site}\` yourself at a terminal and type yes`
+          ? `A new key needs your yes: run \`keystand get ${site}\` yourself at a terminal and type yes`
           : `Approve the new ${site} key in the Keystand popup (Chrome toolbar) when asked, then run the same ` +
             `command again (or let agents make keys: keystand settings set mint_approval trusted)`,
         `keystand get ${site}`,
@@ -577,6 +577,20 @@ export async function cmdRevoke(c: Ctx, pos: string[], f: Flags): Promise<number
     });
   }
   r = r && typeof r === "object" ? r : {};
+  // no extension to show a popup in (Playwright): ask here, at a real terminal only, and send it once more
+  if (st === 200 && r.reason === "needs-terminal" && !asJson && Deno.stdin.isTerminal() && Deno.stdout.isTerminal()) {
+    const ans = prompt(`Revoke ${name}? Anything still using it will stop working. Type yes:`);
+    if ((ans ?? "").trim() === "yes") {
+      [st, r] = await call(
+        c.home,
+        "POST",
+        "/p4/revoke",
+        { id: e.id, cwd: Deno.cwd(), yes: true, terminal_yes: true },
+        300_000,
+      );
+      r = r && typeof r === "object" ? r : {};
+    }
+  }
   noteTrace(r);
   if (st !== 200) {
     return out("error", {

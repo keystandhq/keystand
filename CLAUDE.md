@@ -52,7 +52,8 @@ keystandhq/keystand-recipes (git) ──`deno task recipes`──▶ recipes/ he
 ## The build
 
 One build: `keystand`, Deno/TypeScript in `src/` with zero dependencies, compiled into two binaries (`keystand`, the
-CLI, and `keystand-helper`, the 8798 helper). The extension is plain JS (TS sources in `src/extension/` are built
+CLI, and `keystand-helper`, the 8798 helper); macOS releases add `keystand-playwright` (the Playwright runner, the only
+one with a dependency compiled in, [browser-backend](docs/browser-backend.md)). The extension is plain JS (TS sources in `src/extension/` are built
 into it). The Python build (`keystand-py`, `kgstores/`) was removed on 2026-12-08; it lives only in git history
 before that date. Its on-disk formats (`ledger.json`, `config.json`, `.keystand.json`, the JSON schemas) are kept, so
 data it wrote still reads. Details: [docs/repo-layout.md](docs/repo-layout.md), plan and phase history:

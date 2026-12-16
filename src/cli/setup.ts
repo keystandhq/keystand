@@ -8,6 +8,7 @@
 // prints the snippet to add by hand, and exits 2 while something is left for the human.
 // Writes: ~/.keystand/setup.json (when it ran and which version; nothing personal), and, on yes, one Claude Code
 // settings file (after a copy to settings.json.keystand-bak). Never the agent's other settings, never anything broader.
+import { readBrowser } from "./browser.ts";
 import * as fs from "../core/fs.ts";
 import { dirname, join, resolve } from "../core/path.ts";
 import { userHome } from "../core/compat.ts";
@@ -352,8 +353,10 @@ export async function cmdSetup(c: Ctx, rest: string[], flags: Flags, io: SetupIO
   if (!tty) c.out("(No terminal: nothing will be changed. Showing where this machine stands.)");
 
   // 1. helper + extension
-  H(1, "Chrome extension and helper");
+  H(1, "Your browser and the helper");
   let s = st;
+  const br = await readBrowser(c.home);
+  const pw = br.backend === "playwright" && br.playwright ? br.playwright : null;
   if (s.helper !== "running") {
     c.out("   Keystand isn't running. Start it:");
     c.out("     keystand start      (from a checkout: deno task serve)");
@@ -361,7 +364,14 @@ export async function cmdSetup(c: Ctx, rest: string[], flags: Flags, io: SetupIO
   }
   if (s.helper === "running") {
     c.out("   helper: running on 127.0.0.1:8798");
-    if (!s.paired.length) {
+    if (pw) c.out(`   browser: Microsoft's Playwright Extension, Chrome profile "${pw.profile}"`);
+    else if (!s.paired.length) {
+      if (Deno.build.os === "darwin") {
+        c.out("   Keystand needs a way into Chrome. Pick one:");
+        c.out("   a) Microsoft's Playwright Extension, from the Chrome Web Store. Finish this setup, then run:");
+        c.out("        keystand pair playwright");
+        c.out("   b) The Keystand extension (approvals in a popup):");
+      }
       c.out("   No extension is paired yet. Install the Keystand extension in Chrome");
       c.out("   (https://keystand.dev/docs/#install), open its popup: it shows a 6-digit code.");
       if (tty) {
@@ -420,7 +430,11 @@ export async function cmdSetup(c: Ctx, rest: string[], flags: Flags, io: SetupIO
   c.out(`   now: ${approvalsLine(s.settings)}`);
   if (s.preset) c.out(`   ${PRESET} is already on. Change one: keystand settings set <name> <value>`);
   else {
-    c.out("   Safe defaults: agents ask you (in the Keystand popup) before each new key or revoke and never sign up.");
+    c.out(
+      pw
+        ? "   Safe defaults: each new key or revoke needs your yes (you run the command at a terminal); agents never sign up."
+        : "   Safe defaults: agents ask you (in the Keystand popup) before each new key or revoke and never sign up.",
+    );
     c.out(
       `   ${PRESET}: agents sign in and up, accept terms, make keys and revoke the ones Keystand made, without asking.`,
     );

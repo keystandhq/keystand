@@ -83,6 +83,7 @@ export const OUT: Record<string, string> = {
   "phase4-helper": "keystand-helper",
   "phase4-cli": "keystand",
   phase1: "keystand",
+  playwright: "keystand-playwright",
 };
 
 /** Regenerate src/generated/ for the profile, then compile it (host target, dist/<name>, unless `opts` says). */
@@ -92,7 +93,8 @@ export async function compileOne(
   opts: { target?: string; out?: string; mtime?: number } = {},
 ) {
   const targetOs = opts.target?.includes("windows") ? "windows" : undefined;
-  const g = generated(profile, targetOs);
+  // keystand-playwright has its own entry point and no generated files: it must not touch the CLI's build_info
+  const g = generated(profile === "playwright" ? "phase4-cli" : profile, targetOs);
   await Deno.mkdir(`${ROOT}src/generated`, { recursive: true });
   await writeIfChanged(`${ROOT}src/generated/build_info.ts`, g.buildInfo);
   await writeIfChanged(`${ROOT}src/generated/notices.ts`, g.notices);
@@ -115,7 +117,9 @@ export async function compileOne(
     ...flagsFor(PROFILES[profile], targetOs),
     "--output",
     out,
-    `${ROOT}src/cli/main.ts`,
+    ...(profile === "playwright"
+      ? ["--no-check", "--include", `${ROOT}extension`, `${ROOT}tools/pw_bin.ts`]
+      : [`${ROOT}src/cli/main.ts`]),
   ];
   console.log("deno " + args.join(" ").replaceAll(ROOT, ""));
   const r = await new Deno.Command("deno", { args, stdout: "inherit", stderr: "inherit" }).output();
@@ -130,6 +134,6 @@ export async function compileOne(
 
 if (import.meta.main) {
   const i = Deno.args.indexOf("--profile");
-  const profiles = i >= 0 ? [Deno.args[i + 1]] : ["phase4-helper", "phase4-cli"];
+  const profiles = i >= 0 ? [Deno.args[i + 1]] : ["playwright", "phase4-helper", "phase4-cli"];
   for (const p of profiles) await compileOne(p, Deno.args.includes("--gen-only"));
 }

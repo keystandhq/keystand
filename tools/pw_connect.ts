@@ -11,7 +11,16 @@ const keystandHome = () =>
   Deno.env.get("KEYSTAND_HOME") ?? `${Deno.env.get("HOME") ?? Deno.env.get("USERPROFILE")}/.keystand`;
 
 // deno-lint-ignore no-explicit-any
+let builtIn: any = null;
+/** The playwright-core compiled into keystand-playwright (tools/pw_bin.ts); a checkout loads it on demand instead. */
+// deno-lint-ignore no-explicit-any
+export function useCore(core: any): void {
+  builtIn = core;
+}
+
+// deno-lint-ignore no-explicit-any
 export async function loadCore(): Promise<any> {
+  if (builtIn) return builtIn;
   const local = Deno.env.get("KEYSTAND_PW_CORE");
   const mod = await import(local ?? CORE);
   return mod.chromium ? mod : mod.default;
