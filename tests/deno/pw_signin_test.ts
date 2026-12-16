@@ -282,6 +282,40 @@ Deno.test({
   },
 });
 
+// A sign-up link can make an account for someone who only meant to sign in: it is followed only on the site's own word.
+for (const said of [null, "No account found"]) {
+  Deno.test({
+    name: said
+      ? "playwright sign-in: 'no account found' after the Google press presses the site's sign-up link once"
+      : "playwright sign-in: a slow login page that says nothing about a missing account never gets its sign-up link pressed",
+    ignore: !HAVE,
+    async fn() {
+      const login = `<!doctype html><title>Sign in</title><h1>Sign in</h1><div id=m></div>
+        <button onclick="document.getElementById('m').textContent = ${
+        JSON.stringify(said ?? "").replaceAll('"', "'")
+      }">Continue with Google</button>
+        <a href="https://demo.test/signup">Sign up</a>`;
+      await withSite({ login, chooser: chooser("me@example.org"), consent: consent("") }, async (page, fns) => {
+        let asked = 0;
+        // the sign-up page says the same again: the link is not followed a second time
+        // deno-lint-ignore no-explicit-any
+        await page.context().route("https://demo.test/signup", (r: any) => {
+          asked++;
+          return r.fulfill({ status: 200, contentType: "text/html", body: login });
+        });
+        const r = await signInSSO(page, plan, fns, {
+          profile: "me@example.org",
+          providers: ["google"],
+          policy: ALLOW,
+        });
+        assertEquals(r.ok, false, JSON.stringify(r));
+        assertEquals(asked, said ? 1 : 0, JSON.stringify(r));
+        assertEquals(r.steps.filter((x) => /signup-link\/clicked/.test(x)).length, said ? 1 : 0);
+      });
+    },
+  });
+}
+
 for (const policy of [ALLOW, { ...ALLOW, accept_terms: false }]) {
   Deno.test({
     name: policy.accept_terms
