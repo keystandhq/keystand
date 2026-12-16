@@ -122,6 +122,7 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
         mode: o.mint ? "mint" : "canary",
         approveMint: () => Promise.resolve(o.mint),
         perms: o.perms,
+        scopes: o.scopes,
         emailCode,
       });
     let r = await run();

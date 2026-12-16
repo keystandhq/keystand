@@ -134,7 +134,13 @@ async function readRows(
             );
             const r = b.getBoundingClientRect();
             // or, on a card (name on top, buttons below), the button says whose it is: "Delete <our key's name>"
-            const says = (b.getAttribute("aria-label") ?? "").replace(/\s+/g, "").includes(ours);
+            // exactly: "Delete prod-key-2" contains "prod-key" and is another key's button
+            const plain = (t: string) => t.replace(/["'“”‘’`\s]/g, "");
+            const aria = plain(b.getAttribute("aria-label") ?? "").toLowerCase();
+            const verbs = ["delete", "revoke", "remove"].flatMap((v) =>
+              ["", "key", "apikey", "token", "apitoken", "accesstoken"].map((k) => v + k)
+            );
+            const says = verbs.some((v) => aria === v + plain(ours).toLowerCase());
             if (
               named.length === 1 &&
               (says ||
@@ -333,7 +339,17 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
       await page.waitForTimeout(400);
     }
 
-    // 3. the confirm dialog: type the name if asked, then press its button
+    // 3. the confirm dialog: it must not be about another key. Then type the name if asked, and press its button
+    if (rv.confirmType || rv.confirmButton) {
+      const wrong = await dialogNamesAnother(page, row.n);
+      if (wrong) {
+        return {
+          status: "refused",
+          reason: `the confirm dialog shows ${wrong}; nothing was confirmed (the row control was pressed once)`,
+          matchedBy: how2,
+        };
+      }
+    }
     if (rv.confirmType) {
       const typed = rv.confirmType === "{label}" ? o.label : rv.confirmType;
       const field = page.locator(
@@ -430,6 +446,35 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
 async function bodyText(page: PwPage): Promise<string> {
   const p = page as unknown as { evaluate(f: () => string): Promise<string> };
   return await p.evaluate(() => document.body?.innerText ?? "").catch(() => "");
+}
+
+/** What a newly opened confirm dialog says that belongs to another row of the list: that row's name, or a masked key
+ * that isn't our row's. null = nothing of another key's (most dialogs name no key at all). */
+async function dialogNamesAnother(page: unknown, ours: number): Promise<string | null> {
+  const p = page as { evaluate<T>(f: (a: [string, number]) => T, a: [string, number]): Promise<T> };
+  return await p.evaluate(([sel, ours]: [string, number]) => {
+    const dialogs = Array.from(document.querySelectorAll(sel)).filter((d) => d.getBoundingClientRect().width);
+    const said = dialogs.map((d) => (d as HTMLElement).innerText || "").join("\n");
+    if (!said.trim()) return null;
+    const lines = (e: Element) =>
+      ((e as HTMLElement).innerText || "").split(/[\n\t]+/).map((x) => x.trim()).filter(Boolean);
+    const rows = Array.from(document.querySelectorAll("[data-ks-row]"));
+    const mine = rows.find((r) => r.getAttribute("data-ks-row") === String(ours));
+    if (!mine) return null;
+    const mineText = (mine as HTMLElement).innerText;
+    const has = (name: string) =>
+      new RegExp(`(^|[^\\w-])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^\\w-]|$)`).test(said);
+    for (const r of rows) {
+      if (r === mine) continue;
+      const name = lines(r)[0] ?? "";
+      if (name.length < 4 || mineText.includes(name)) continue;
+      if (/^(api ?)?(keys?|tokens?|default|name|delete|revoke|remove|active|never|created)$/i.test(name)) continue;
+      if (has(name)) return "another key's name";
+    }
+    const masks = said.match(/[\w-]*(?:[•*…]{3,}|\.{3,})[\w-]+/g) ?? [];
+    if (masks.some((m) => !mineText.includes(m))) return "a masked key that isn't this row's";
+    return null;
+  }, [NEW_DIALOG, ours] as [string, number]).catch(() => null);
 }
 
 const OLD = "data-ks-dialog-before";

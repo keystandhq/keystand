@@ -723,3 +723,49 @@ Deno.test({
     });
   },
 });
+
+Deno.test({
+  name: "playwright revoke: a confirm dialog that names another key, or shows another key's mask, is not confirmed",
+  ignore: !HAVE,
+  async fn() {
+    const html = (says: string) =>
+      `<!doctype html><title>keys</title><table><tbody>
+<tr><td>production</td><td><button>Delete</button></td></tr>
+<tr id=ours><td>ks-test-ours</td><td><button id=del>Delete</button></td></tr></tbody></table>
+<div id=dlg role=dialog style="display:none"><p>${says}</p><button id=cf>Delete</button></div>
+<script>window.confirmed=false; if(localStorage.gone) ours.remove();
+ del.onclick=()=>{dlg.style.display='block'};
+ cf.onclick=()=>{window.confirmed=true; localStorage.gone=1; ours.remove(); dlg.remove()};</script>`;
+    for (const says of ["Delete production? This cannot be undone.", "Delete sk-abc...9xQ2?"]) {
+      await withPage("divs.test", { "/**": html(says) }, async (page) => {
+        const r = await runRevoke(page, divTarget, divOpts);
+        assertEquals(r.status, "refused", JSON.stringify(r));
+        assertEquals(await page.evaluate(() => (globalThis as any).confirmed), false);
+      });
+    }
+    await withPage(
+      "divs.test",
+      { "/**": html("Delete ks-test-ours? Apps using it will stop working.") },
+      async (page) => {
+        const r = await runRevoke(page, divTarget, divOpts);
+        assertEquals(r.status, "revoked", r.reason);
+      },
+    );
+  },
+});
+
+Deno.test({
+  name: "playwright revoke: a button labelled for a key whose name starts like ours is not ours",
+  ignore: !HAVE,
+  async fn() {
+    const html = `<!doctype html><title>keys</title><div id=list>
+ <div><div>ks-test-ours</div><div>created today</div></div>
+ <div><div>someone else</div><div><button aria-label="Delete ks-test-ours-2" onclick="window.pressed=true">Delete</button></div></div>
+</div><script>window.pressed=false</script>`;
+    await withPage("divs.test", { "/**": html }, async (page) => {
+      const r = await runRevoke(page, divTarget, divOpts);
+      assert(r.status !== "revoked", JSON.stringify(r));
+      assertEquals(await page.evaluate(() => (globalThis as any).pressed), false);
+    });
+  },
+});
