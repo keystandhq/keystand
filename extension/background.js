@@ -1319,7 +1319,7 @@ async function pastSetupQuestions(tabId, recipe) {
   // Some send you back until their own Skip is pressed (Tavily): the recipe's leading optional Skip steps, and only those
   for (const step of Array.isArray(recipe.steps) ? recipe.steps : []) {
     if (step.action !== "click" || step.optional !== true || step.mints) break;
-    if (![].concat(step.text || []).every((t) => /^(skip( setup| for now)?|not now|maybe later)$/i.test(String(t))) || !step.text) break;
+    if (![].concat(step.text || []).every((t) => /^(skip( setup| for now| anyway)?|not now|maybe later)$/i.test(String(t))) || !step.text) break;
     await inPage(tabId, doStep, step).catch(() => null);
     await sleep(1500);
   }
