@@ -8,7 +8,7 @@ lede: "Pick a site you're already signed in to in Chrome. One command later, its
 
 ## Before you start
 
-You need the helper running and the Chrome extension paired. The [Quickstart](/docs/) covers both. Check with:
+You need Keystand installed and connected to Chrome. [Set up](/setup/) covers both ways. Check with:
 
 ```
 keystand doctor
