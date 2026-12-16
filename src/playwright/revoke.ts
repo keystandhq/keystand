@@ -133,9 +133,12 @@ async function readRows(
               vis(e) && bare(e).includes(ours) && !Array.from(e.children).some((c) => bare(c).includes(ours))
             );
             const r = b.getBoundingClientRect();
+            // or, on a card (name on top, buttons below), the button says whose it is: "Delete <our key's name>"
+            const says = (b.getAttribute("aria-label") ?? "").replace(/\s+/g, "").includes(ours);
             if (
               named.length === 1 &&
-              named[0].getBoundingClientRect().top < r.bottom && named[0].getBoundingClientRect().bottom > r.top
+              (says ||
+                named[0].getBoundingClientRect().top < r.bottom && named[0].getBoundingClientRect().bottom > r.top)
             ) el = wide;
           }
         }

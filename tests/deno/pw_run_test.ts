@@ -295,8 +295,8 @@ Deno.test({
     const html = `<!doctype html><title>keys</title><nav><ul><li>Home</li><li>Settings</li></ul></nav>
 <table style="display:none"><tbody><tr><td>ks-test-card</td><td><button>Delete</button></td></tr></tbody></table>
 <div id=list>
- <div id=ours><div>ks-test-card</div><div>created today</div><div><button id=del>Delete</button></div></div>
- <div><div>Initial Key</div><div>created today</div><div><button onclick="document.title='wrong'">Delete</button></div></div>
+ <div id=ours><div>ks-test-card</div><div>created today</div><div><button id=del aria-label="Delete ks-test-card">Delete</button> <button>Rename</button></div></div>
+ <div><div>Initial Key</div><div>created today</div><div><button aria-label="Delete Initial Key" onclick="document.title='wrong'">Delete</button> <button>Rename</button></div></div>
 </div>
 <script>
  if(localStorage.gone){ours.remove()}
