@@ -216,10 +216,26 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
     // an onboarding can be several screens with a redirect between them: look again, as long as each round did something
     for (let round = 0; round < 3 && o.profileEmail; round++) {
       // a recipe whose login patterns cover the onboarding address reads the next setup screen as signed out
-      const setup = r.status === "needs-login" && !!signin?.some((x) => x.startsWith("welcome: ")) &&
+      // or the sign-in itself came to rest on one, which the recipe also reads as signed out (Anthropic's /onboarding)
+      const setup = r.status === "needs-login" &&
+        !!signin?.some((x) => /^welcome: |^signed in at [^/]+\/(onboarding|welcome|getting-started)(\/|$)/.test(x)) &&
         // deno-lint-ignore no-explicit-any
         await firstTimePage(s.page as any);
       if (!setup && !(r.status === "error" && r.untouched)) break;
+      if (setup) {
+        // the setup page's own "I am 18 or over and agree to the terms" box, which holds its Continue disabled (Anthropic)
+        const signup = !!signin?.some((x) => /sso\/(clicked|native-click)/.test(x));
+        const age = await ageGateSteps(s.page, plan.domains, fns, {
+          profile: o.profileEmail,
+          policy: o.policy,
+          signup,
+        });
+        if (age.length) {
+          signin = [...(signin ?? []), ...age];
+          r = await run();
+          continue;
+        }
+      }
       // deno-lint-ignore no-explicit-any
       const moves = await answerWelcome(
         s.page as any,

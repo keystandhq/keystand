@@ -265,6 +265,15 @@ async function hookClipboard(page: PwPage, nonce: string): Promise<void> {
         return Promise.resolve();
       };
     }
+    // a key fetched on the press is often written as a ClipboardItem, so the copy keeps its user gesture (Upstage)
+    const rich = navigator.clipboard as unknown as { write?: (items: unknown[]) => Promise<void> } | undefined;
+    if (rich && typeof rich.write === "function") {
+      rich.write = async (items: unknown[]) => {
+        for (const it of items as { types: string[]; getType(t: string): Promise<Blob> }[]) {
+          if (it.types?.includes("text/plain")) keep(await (await it.getType("text/plain")).text());
+        }
+      };
+    }
     // the older route: select the text, then document.execCommand("copy")
     document.addEventListener("copy", () => {
       const a = document.activeElement as HTMLInputElement | null;
@@ -588,6 +597,7 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
         ].join(" ");
       }, { label, tag, sel: r.selector ?? null, words, press });
     let pressed = false;
+    let copiedBefore = 0;
     const t0 = Date.now();
     while (Date.now() - t0 < 25000) {
       const text = await look(!pressed).catch(() => null);
@@ -595,11 +605,16 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
         const el = page.locator(`[${tag}]`);
         if (await el.count().catch(() => 0) === 1) {
           await refuseDestructive(el, i);
+          // our row's control may only copy the key (Upstage): what it writes is kept by the run's own hook
+          await hookClipboard(page, clipNonce).catch(() => {});
+          copiedBefore = s.prefix ? (await copied(page, clipNonce, s.prefix)).length : 0;
           await el.click({ timeout: 5000 });
           pressed = true;
         }
       } else if (text !== null) {
-        const found = [...new Set(text.match(KEYISH) ?? [])].filter((k) =>
+        // a copy counts only with a prefix to know the key by, and only what was written after our row's press
+        const fromCopy = s.prefix ? (await copied(page, clipNonce, s.prefix)).slice(copiedBefore) : [];
+        const found = [...new Set([...(text.match(KEYISH) ?? []), ...fromCopy])].filter((k) =>
           k !== label && (!s.prefix || k.startsWith(s.prefix)) && !before!.has(k)
         );
         if (found.length === 1) return found[0];

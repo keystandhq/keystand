@@ -1222,6 +1222,43 @@ test("a 'Last used' badge does not make other words a provider button", () => {
   }
 });
 
+// VLM Run draws its providers as three logos with no words or labels, under "or continue with" (2026-12-17).
+const logo = (id, fills) => ["button", { id }, ["svg", ...fills.map((f) => ["path", { fill: f }])]];
+const G = ["#4285F4", "#34A853", "#FBBC05", "#EA4335"], MS = ["#F25022", "#00A4EF", "#7FBA00", "#FFB900"];
+test("a provider button that is only Google's logo is pressed as Google; another logo is not", () => {
+  const { res, clicks } = run(["body", ["h1", "Welcome back"], ["p", "or continue with"], logo("ms", MS), logo("g", G)], "https://example.com/sign-in");
+  assert.deepStrictEqual(res, { route: "sso", outcome: "clicked", provider: "google" });
+  assert.deepStrictEqual(clicks, ["g"]);
+  for (const tree of [["body", ["h1", "Welcome back"], ["p", "or continue with"], logo("ms", MS)], ["body", ["h1", "Integrations"], logo("g", G)]]) {
+    const r = run(tree, "https://example.com/sign-in");
+    assert.notStrictEqual(r.res.route, "sso");
+    assert.deepStrictEqual(r.clicks, []);
+  }
+});
+
+test("the same Google button on the page and in the sign-in dialog over it: the dialog's is pressed; two on the page stay ambiguous", () => {
+  const { res, clicks } = run(["body", ["h1", "Sign in"], ["button", { id: "page" }, "Sign in with Google"],
+    ["div", { role: "dialog" }, ["button", { id: "dlg" }, "Sign in with Google"]]], "https://example.com/sign-in");
+  assert.deepStrictEqual(res, { route: "sso", outcome: "clicked", provider: "google" });
+  assert.strictEqual(clicks[0], "dlg");
+  assert.ok(!clicks.includes("page"));
+  const two = run(["body", ["h1", "Sign in"], ["button", { id: "a" }, "Sign in with Google"], ["button", { id: "b" }, "Sign in with Google"]], "https://example.com/sign-in");
+  assert.strictEqual(two.res.reason, "sso-ambiguous");
+  assert.deepStrictEqual(two.clicks, []);
+});
+
+test("a 'Create your account' confirmation after this run's provider press: its one button is pressed; not without the press or accept_terms", () => {
+  const page = ["body", ["h1", "Create your account"], ["p", "By signing up, I accept the Customer Agreement and acknowledge the Privacy Policy."], ["button", { id: "go" }, "Sign up"]];
+  const url = "https://id.example.com/login/social/confirmation";
+  let r = run(page, url, { signup: true, tried: { sso: true } });
+  assert.strictEqual(r.res.route, "terms");
+  assert.deepStrictEqual(r.clicks, ["go"]);
+  r = run(page, url, { tried: { sso: true } });
+  assert.deepStrictEqual(r.clicks, []);
+  r = run(page, url, { signup: true, tried: { sso: true }, policy: { ...ALL, accept_terms: false } });
+  assert.deepStrictEqual(r.clicks, []);
+});
+
 // ---- a new account's terms wall: one dialog, one agree button (Mistral, Railway; 2026-12-17) ----
 const wall = (text, extra = [], button = "Accept and continue") => ["body", ["main", ["h1", "API keys"], ["button", "New key"]],
   ["div", { role: "dialog" }, ["h2", "Terms of Service"], ["p", text], ...extra,

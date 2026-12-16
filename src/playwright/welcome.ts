@@ -50,7 +50,7 @@ export function nextMove(
   const options = clean(o.options), buttons = clean(o.buttons);
   const stay = buttons.find((b) => STAY.test(b));
   if (stay) return { kind: "skip", text: stay };
-  const skip = buttons.find((b) => SKIP.test(b));
+  const skip = buttons.find((b) => SKIP.test(b.replace(/[\s→›»]+$/u, ""))); // "Skip →" (Upstage)
   if (skip) return { kind: "skip", text: skip };
   if (options.length) {
     for (const re of NEUTRAL) {
