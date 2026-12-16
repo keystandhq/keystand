@@ -131,6 +131,25 @@ export async function signInSSO(
         if (!await btn.nth(i).isVisible().catch(() => false)) continue;
         signedOutHere = true;
         if (door || route) break; // pressed already, or the provider button was: wait for where that leads
+        // This runs before the routine's stop lines, so it has its own: nothing is pressed on a page with a password field
+        // or a CAPTCHA, and never a form's submit (it could send a password Chrome filled in). No answer = not pressed.
+        const safe = await btn.nth(i).evaluate((el: Element) => {
+          const shown = (e: Element) => e.getClientRects().length > 0;
+          if (Array.from(document.querySelectorAll("input[type=password]")).some(shown)) return false;
+          const captcha =
+            'iframe[src*="captcha" i], iframe[src*="challenges.cloudflare.com"], iframe[title*="captcha" i], ' +
+            ".g-recaptcha, .h-captcha, .cf-turnstile, [data-sitekey]";
+          if (document.querySelector(captcha)) return false;
+          if (/verify (that )?you('re| are) (a )?human|i'm not a robot/i.test(document.body.innerText)) return false;
+          const b = el.closest("button, input") as HTMLButtonElement | HTMLInputElement | null;
+          const form = b?.form;
+          if (
+            b && form && ["submit", "image"].includes(b.type) &&
+            Array.from(form.elements).some((x) => x !== b && x.matches("input, select, textarea"))
+          ) return false;
+          return true;
+        }).catch(() => false);
+        if (!safe) break;
         door = pressedNow = true;
         await btn.nth(i).click({ timeout: 5000 }).catch(() => {});
         steps.push(`${where} -> sign-in-control/clicked`);

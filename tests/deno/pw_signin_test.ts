@@ -522,3 +522,37 @@ Deno.test({
     });
   },
 });
+
+for (
+  const [what, value] of [["an empty password form", ""], [
+    "a filled password form",
+    ' value="filled-by-chrome"',
+  ]] as const
+) {
+  Deno.test({
+    name: `playwright sign-in: the Sign in of ${what} is never pressed`,
+    ignore: !HAVE,
+    async fn() {
+      const form = `<!doctype html><title>Keys</title><h1>Welcome back</h1>
+        <form onsubmit="event.preventDefault(); window.pressed = true">
+          <input type=email${
+        value ? ' value="me@example.org"' : ""
+      }><input type=password${value}><button>Sign in</button>
+        </form>
+        <a href="#" onclick="window.pressed = true; return false">Log in</a>`;
+      await withSite({ chooser: chooser("me@example.org"), consent: consent("x") }, async (page, fns) => {
+        // deno-lint-ignore no-explicit-any
+        await (page.context() as any).route(
+          "https://demo.test/keys",
+          (r: any) => r.fulfill({ status: 200, contentType: "text/html", body: form }),
+        );
+        await page.goto("https://demo.test/keys");
+        const r = await signInSSO(page, plan, fns, { profile: "me@example.org", providers: ["google"], policy: ALLOW });
+        assertEquals(r.ok, false, JSON.stringify(r));
+        assert(!r.steps.includes("site -> sign-in-control/clicked"), JSON.stringify(r.steps));
+        assertEquals(await page.evaluate(() => (globalThis as any).pressed ?? false), false);
+        assertEquals(page.url(), "https://demo.test/keys");
+      });
+    },
+  });
+}
