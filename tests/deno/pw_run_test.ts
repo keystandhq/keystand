@@ -4,7 +4,7 @@ import { ROOT } from "./_helpers.ts";
 import { planRecipe } from "../../src/playwright/plan.ts";
 import { runPlan } from "../../src/playwright/run.ts";
 import { launchFresh } from "../../tools/pw_connect.ts";
-import { answerWelcome } from "../../tools/pw_get.ts";
+import { answerWelcome, firstTimePage } from "../../tools/pw_get.ts";
 
 const HAVE = !!(Deno.env.get("KEYSTAND_PW_CORE") || Deno.env.get("KEYSTAND_PW_LIVE"));
 
@@ -1085,6 +1085,27 @@ Deno.test({
         [0, ""],
       );
     });
+  },
+});
+
+Deno.test({
+  name: "playwright welcome: a site's own form after Google is a first-time page; a sign-in page is not",
+  ignore: !HAVE,
+  async fn() {
+    const cases: [string, boolean][] = [
+      [`<h1>Update Account Information</h1><input value=a><button>Submit</button>`, true],
+      [`<h1>Welcome</h1><button>Other</button><button>Continue</button>`, true],
+      [`<h1>Log in</h1><button>Continue with Google</button>`, false],
+      [`<h1>Account</h1><input type=password><button>Continue</button>`, false],
+      [`<h1>Keys</h1><a href="#">Sign in</a>`, false],
+    ];
+    for (const [html, want] of cases) {
+      await withPage("demo.test", { "/**": `<!doctype html>${html}` }, async (page) => {
+        await page.goto("https://demo.test/x");
+        // deno-lint-ignore no-explicit-any
+        assertEquals(await firstTimePage(page as any), want, html);
+      });
+    }
   },
 });
 

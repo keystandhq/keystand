@@ -155,11 +155,21 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
         policy: o.policy,
       });
       // Google is done and the site shows its own form for a new account (name, organization): the welcome answers know those
-      const form = !si.ok && si.reason === "signup-form" && o.policy?.sign_up
+      // The routine only knows sign-in pages, so the same page is "signup-form" to it on one site, "sso-no-effect" on the
+      // next (Xata's "Update Account Information") and "no-route" on a third (Speechmatics' /onboarding, already signed in).
+      const form = !si.ok && o.policy?.sign_up &&
+          /^(signup-form|sso-no-effect|no-route|too-many-steps)$/.test(si.reason ?? "") &&
+          // deno-lint-ignore no-explicit-any
+          await firstTimePage(s.page as any)
         // deno-lint-ignore no-explicit-any
         ? await answerWelcome(s.page as any, plan.domains, o.profileEmail, !!o.policy.accept_terms)
         : [];
       if (!si.ok && !form.length) {
+        // for people working on recipes, like a failed run below: the screen sign-in gave up on
+        const where = Deno.env.get("KEYSTAND_PW_WHERE") === "1"
+          // deno-lint-ignore no-explicit-any
+          ? await whereAmI(s.page as any)
+          : null;
         return {
           site: o.site,
           label,
@@ -167,6 +177,7 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
           detail: si.reason,
           steps: si.steps.length,
           signin: si.steps,
+          ...(where ? { where } : {}),
         };
       }
       r = await run();
@@ -189,7 +200,12 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
     // a new account lands on welcome questions before the product: skip them or pick the most neutral answer (never type, never
     // anything about plans, cards or teams), then replay once more
     // an onboarding can be several screens with a redirect between them: look again, as long as each round did something
-    for (let round = 0; round < 3 && r.status === "error" && r.untouched && o.profileEmail; round++) {
+    for (let round = 0; round < 3 && o.profileEmail; round++) {
+      // a recipe whose login patterns cover the onboarding address reads the next setup screen as signed out
+      const setup = r.status === "needs-login" && !!signin?.some((x) => x.startsWith("welcome: ")) &&
+        // deno-lint-ignore no-explicit-any
+        await firstTimePage(s.page as any);
+      if (!setup && !(r.status === "error" && r.untouched)) break;
       // deno-lint-ignore no-explicit-any
       const moves = await answerWelcome(
         s.page as any,
@@ -377,6 +393,23 @@ function whereAmI(page: WPage): Promise<string | null> {
 async function onWaitlist(page: WPage): Promise<boolean> {
   const text = await page.evaluate(() => document.body?.innerText ?? "").catch(() => "");
   return isWaitlist(page.url(), text);
+}
+
+/** A page of the site's own that asks a new account something: no password field, no "continue with" a provider, nothing
+ * that reads as a way to sign in. Only such a page is handed to the welcome answers when sign-in gave up on it. */
+export function firstTimePage(page: WPage): Promise<boolean> {
+  return page.evaluate(() => {
+    const shown = (e: Element) => e.getClientRects().length > 0;
+    if (Array.from(document.querySelectorAll("input[type=password]")).some(shown)) return false;
+    const controls = Array.from(document.querySelectorAll<HTMLElement>("button,a,[role=button],input[type=submit]"))
+      .filter(shown).map((e) =>
+        (e.innerText || e.getAttribute("aria-label") || (e as HTMLInputElement).value || "")
+          .replace(/\s+/g, " ").trim()
+      );
+    return !controls.some((t) =>
+      /^((sign|log) ?(in|up)|register)$/i.test(t) || /\bwith (google|github|microsoft|apple|sso|email)\b/i.test(t)
+    );
+  }).catch(() => false);
 }
 
 /** Ticks the one unticked "I agree to the Terms" box of a new account's form (the user's accept_terms setting). A box that also

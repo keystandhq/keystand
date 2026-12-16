@@ -12,7 +12,7 @@ const NEUTRAL: RegExp[] = [
 
 /** Buttons that move past a question without answering. */
 const SKIP =
-  /^(skip|skip for now|skip this|skip tour|skip intro|skip anyway|not now|maybe later|later|do this later|i'?ll do this later|no thanks|no, thanks|dismiss|close|got it|ok|okay|×|✕|x|reject all|reject|decline|decline all|necessary only|only necessary|essential only|use necessary only)$/i;
+  /^(skip|skip for now|skip this|skip tour|skip intro|skip anyway|not now|maybe later|later|do this later|i'?ll do this later|no thanks|no, thanks|dismiss|close|got it|ok|okay|×|✕|x|reject all|reject|decline|decline all|necessary only|only necessary|essential only|use necessary only|deny|deny all)$/i;
 const ADVANCE =
   /^(continue|next|done|finish|get started( for free)?|let'?s go|submit|save|start (for )?free|start building|go to (the )?dashboard|continue to (the )?dashboard)$/i;
 /** Never pressed, whatever else matches: money, plans, people. */
