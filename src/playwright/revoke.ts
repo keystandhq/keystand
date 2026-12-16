@@ -6,6 +6,7 @@
 //   * the click happens once, never retried; the revoke needs the caller's approval (revoke_approval)
 //   * the key value is only used to compare with what the page shows; it is never printed
 import { revokesMany } from "../core/patterns.ts";
+import { declineBanners, type LayerPage } from "./layers.ts";
 import { matchRows, squash } from "../core/rows.ts";
 import { renderRowText } from "../core/recipe/lint_v1.ts";
 import { urlOn } from "../core/pyurl.ts";
@@ -315,6 +316,8 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
       await kb?.press?.("Escape").catch(() => {});
       await page.waitForTimeout(800);
     }
+    // a consent banner can lie over the row's menu or the confirm (Airtable): declined, never accepted, before anything is pressed
+    await declineBanners(page as unknown as LayerPage);
     // the last look before the press: a list that drew itself again while we waited (for the yes, for the overlay) may
     // have put another key into the element we tagged
     const now = await collect();

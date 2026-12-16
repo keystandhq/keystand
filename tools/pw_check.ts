@@ -29,8 +29,25 @@ export async function checkKey(
       redirect: "error",
       signal: AbortSignal.timeout(15000),
     });
+    if (r.ok && /\/graphql\b/i.test(c.url)) return graphqlVerdict(await r.text().catch(() => ""));
     await r.body?.cancel();
     return r.ok ? "valid" : r.status === 401 || r.status === 403 ? "invalid" : "unknown";
+  } catch {
+    return "unknown";
+  }
+}
+
+/** A GraphQL API answers 200 to a bad key and says so in `errors` (Railway: "Not Authorized"), so the status proves nothing. */
+function graphqlVerdict(body: string): CheckVerdict {
+  try {
+    const j = JSON.parse(body) as { errors?: Array<{ message?: unknown }> };
+    const errors = Array.isArray(j.errors) ? j.errors : [];
+    if (!errors.length) return "valid";
+    return errors.some((e) =>
+        /not authori[sz]ed|unauthori[sz]ed|unauthenticated|authentication/i.test(String(e?.message ?? ""))
+      )
+      ? "invalid"
+      : "unknown";
   } catch {
     return "unknown";
   }

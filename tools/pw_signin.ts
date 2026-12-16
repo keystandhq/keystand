@@ -77,7 +77,13 @@ export async function signInSSO(
   page: PageWithCtx,
   plan: Pick<PwPlan, "domains" | "keysPage" | "startUrl" | "loginPatterns">,
   fns: SigninFns,
-  o: { profile: string; providers?: string[]; policy?: SigninPolicy },
+  o: {
+    profile: string;
+    providers?: string[];
+    policy?: SigninPolicy;
+    /** this run already pressed the provider (a second look after the site sent it to its terms page) */
+    signup?: boolean;
+  },
 ): Promise<SigninResult> {
   const policy = o.policy ?? DENY_POLICY;
   const providers = o.providers?.length ? o.providers : ["google"];
@@ -106,7 +112,7 @@ export async function signInSSO(
   let route: string | undefined;
   // a sign-up this run may have started (its provider press, or the site's own sign-up link), as in the extension's loop:
   // the site's terms box on the page after it is ticked only then, and still only with sign_up and accept_terms
-  let signup = false;
+  let signup = o.signup === true;
   for (let n = 0; n < 30; n++) {
     await cur.waitForTimeout(n ? 1500 : 300).catch(() => {}); // a provider popup closes itself mid-wait
     if (cur.isClosed()) {
@@ -117,7 +123,10 @@ export async function signInSSO(
     if (fns.signInPasskeyPage(url)) return { ok: false, reason: "passkey", steps };
     const where = fns.signInWhere(url, plan.domains);
     // a sign-up's "finish creating your account" step is the routine's to fill (name fields), not a signed-in page
-    const unfinished = /\/(sign-?up|sign-?in\/create|create)\/continue(\/|$)/.test(new URL(url).pathname);
+    // so is a terms step the sign-up lands on (Logfire's /auth/accept-tos): holding still there is not being signed in
+    const unfinished = /\/(sign-?up|sign-?in\/create|create)\/continue(\/|$)|(^|\/)accept[-_]?(tos|terms)(\/|$)/i.test(
+      new URL(url).pathname,
+    );
     // Some keys pages draw a signed-out version of themselves (Spider: sample keys, SIGN IN and REGISTER, no provider
     // button). While the site still offers to sign us in and nothing has been pressed for it, this is not signed in:
     // press that control once, and leave the rest to the routine.

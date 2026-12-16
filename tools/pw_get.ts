@@ -16,7 +16,7 @@ import {
 import { checkKey, type CheckVerdict } from "./pw_check.ts";
 import { emailCodeReader } from "./pw_gmail.ts";
 import { jobPolicy } from "../src/helper/policy.ts";
-import { isWaitlist, nextMove, SKIP, STAY, welcomeValues } from "../src/playwright/welcome.ts";
+import { isApplication, isWaitlist, nextMove, SKIP, STAY, welcomeValues } from "../src/playwright/welcome.ts";
 import { urlOn } from "../src/core/pyurl.ts";
 import * as fs from "../src/core/fs.ts";
 
@@ -183,6 +183,19 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
       }
       r = await run();
       signin = [...si.steps, ...form.map((m) => `welcome: ${m}`)];
+      // some sites draw the keys page for a moment and only then send a new account to their terms (Voyage): the same
+      // routine gets one more look, still as this run's sign-up. Nothing has been created: a run is never signed out after its create click
+      if (r.status === "needs-login" && si.steps.some((x) => /sso\/(clicked|native-click)/.test(x))) {
+        // deno-lint-ignore no-explicit-any
+        const again = await signInSSO(s.page as any, plan, fns, {
+          profile: o.profileEmail,
+          providers: recipe.signIn?.sso ?? ["google"],
+          policy: o.policy,
+          signup: true,
+        });
+        signin = [...signin, ...again.steps];
+        if (again.ok) r = await run();
+      }
     }
     // the site's terms, asked for on top of the keys page itself
     if (r.status === "error" && r.untouched && r.layers?.page === "terms" && o.profileEmail) {
@@ -395,13 +408,29 @@ function whereAmI(page: WPage): Promise<string | null> {
   }).catch(() => null);
 }
 
-/** Presses through welcome questions on the recipe's own domains; with `email` (sign-up allowed) it also fills empty name fields.
- * Returns what it did (kind and words), at most 6 presses. */
-async function onWaitlist(page: WPage): Promise<boolean> {
-  const text = await page.evaluate(() => document.body?.innerText ?? "").catch(() => "");
-  return isWaitlist(page.url(), text);
+/** Press the button called `text`: by its accessible name, or else the one visible button whose own words are exactly that (a
+ * design system's button can carry another accessible name: Cohere's Continue). */
+async function pressNamed(page: WPage, text: string): Promise<boolean> {
+  if (
+    await page.getByRole("button", { name: text, exact: true }).first().click({ timeout: 4000 })
+      .then(() => true, () => false)
+  ) return true;
+  const tagged = await page.evaluate((t: string) => {
+    const norm = (x: string) => x.replace(/\s+/g, " ").trim();
+    const hits = Array.from(document.querySelectorAll<HTMLElement>("button,[role=button],input[type=submit]"))
+      .filter((e) => e.offsetParent !== null && norm(e.innerText || (e as HTMLInputElement).value || "") === norm(t));
+    document.querySelectorAll("[data-ks-press]").forEach((e) => e.removeAttribute("data-ks-press"));
+    if (hits.length !== 1) return false;
+    hits[0].setAttribute("data-ks-press", "1");
+    return true;
+  }, text).catch(() => false);
+  if (!tagged) return false;
+  return await (page as unknown as { locator(s: string): { click(o: { timeout: number }): Promise<void> } })
+    .locator("[data-ks-press]").click({ timeout: 4000 }).then(() => true, () => false);
 }
 
+/** Presses through welcome questions on the recipe's own domains; with `email` (sign-up allowed) it also fills empty name fields.
+ * Returns what it did (kind and words), at most 6 presses. */
 /** A page of the site's own that asks a new account something: no password field, no "continue with" a provider, nothing
  * that reads as a way to sign in. Only such a page is handed to the welcome answers when sign-in gave up on it. */
 export function firstTimePage(page: WPage): Promise<boolean> {
@@ -489,8 +518,6 @@ export async function answerWelcome(
   terms = false,
 ): Promise<string[]> {
   const done: string[] = [];
-  // a waitlist or an application for access is a person's to send: nothing on it is filled or pressed, Submit and Apply least
-  if (await onWaitlist(page)) return done;
   // an app that has only just drawn its form wipes what is typed or ticked before it has taken over the page (Fireworks)
   await page.waitForTimeout(3000);
   let optionChosen = false;
@@ -501,7 +528,12 @@ export async function answerWelcome(
   const dead = new Set<string>();
   let lastSkip: { screen: string; text: string } | null = null;
   for (let i = 0; i < 6 + dead.size && dead.size < 5; i++) {
-    if (!urlOn(page.url(), domains) || await onWaitlist(page)) break;
+    if (!urlOn(page.url(), domains)) break;
+    const said = await page.evaluate(() => (document.body?.innerText ?? "").slice(0, 4000)).catch(() => "");
+    if (isApplication(page.url(), String(said ?? "")) || isWaitlist(page.url(), String(said ?? ""))) {
+      done.push("stopped: a waitlist or access application");
+      break;
+    }
     if (email && terms && await tickTerms(page)) {
       done.push("terms/clicked");
       await page.waitForTimeout(400);
@@ -522,9 +554,10 @@ export async function answerWelcome(
             .catch(() => false)
         ) continue;
         if (
-          await page.getByRole("button", { name, exact: true }).first().click({
-            timeout: name === "Continue" ? 4000 : 1200,
-          }).then(() => true, () => false)
+          await (name === "Continue"
+            ? pressNamed(page, name)
+            : page.getByRole("button", { name, exact: true }).first().click({ timeout: 1200 })
+              .then(() => true, () => false))
         ) {
           go = name;
           break;
@@ -627,25 +660,7 @@ export async function answerWelcome(
           const r = document.querySelector<HTMLElement>(`[data-ks-option="${i}"]`);
           r?.click();
         }, at);
-      } else {
-        const named = await page.getByRole("button", { name: mv.text, exact: true }).first().click({ timeout: 4000 })
-          .then(() => true, () => false);
-        // a button whose accessible name is not its drawn text (Exa's "Something else" plus a shortcut letter)
-        const drawn = named || await page.evaluate((t: string) => {
-          const same = Array.from(document.querySelectorAll<HTMLButtonElement>("button,[role=button]")).filter((b) =>
-            b.getClientRects().length > 0 && !b.disabled && b.innerText.replace(/\s+/g, " ").trim() === t
-          );
-          if (same.length !== 1) return false;
-          // and nothing lies over it: a button behind an overlay stays unpressed
-          same[0].scrollIntoView({ block: "center" });
-          const r = same[0].getBoundingClientRect();
-          const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
-          if (!hit || !(same[0] === hit || same[0].contains(hit))) return false;
-          same[0].click();
-          return true;
-        }, mv.text);
-        if (!drawn) throw new Error("not pressable");
-      }
+      } else if (!await pressNamed(page, mv.text)) throw new Error("not pressed");
     } catch {
       dead.add(mv.text);
       continue;
