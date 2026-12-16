@@ -80,6 +80,9 @@ records most of it; `deno task recipe-phases --terms <site> <recording.jsonl>` w
   `deleteAccount` (`docs/recipes.md`, "Writing a recipe in phases"), then `deno task recipe-phases`. Onboarding is
   different on every site: one line in `signUp.screens` per screen seen, one `onboarding` step per screen to clear.
   Always look for the delete-account page too and write it into `deleteAccount` (or `not-offered`, with where you looked).
+  **Deleting is not always reversible.** Postman lets the same Google account sign up again at once; Firecrawl never lets
+  it back. Read the site's `deleteAccount` note first, and don't delete a test account on a site where signing up again
+  hasn't been shown to work unless the human says that account can be lost.
 - Every control that could be worded two ways gets alternatives. Every first-time screen gets an `optional: true`
   step, never on or after the mint.
 - Anything the user chooses is a `{scope:NAME}` or `{scope:NAME|Default}`, not a hardcoded branch.
