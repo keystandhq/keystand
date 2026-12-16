@@ -78,7 +78,9 @@ export interface MusePhases {
 }
 
 // ids a UI library makes up on each render are different next time
-const stableId = (id?: string) => id && !/^(_r_|:r|radix-|headlessui-|react-aria|mui-)|:/i.test(id) ? id : undefined;
+// React's useId puts `_r_2l_` or `:r2l:` anywhere in an id (Base UI: `base-ui-_r_2l_`): it is another id on the next load
+const stableId = (id?: string) =>
+  id && !/^(_r_|radix-|headlessui-|react-aria|mui-|base-ui-)|:|_r_[0-9a-z]+_/i.test(id) ? id : undefined;
 const host = (p?: string) => (p ?? "").split("/")[0];
 const isGoogle = (p?: string) => host(p) === "accounts.google.com";
 const wordsOf = (r: RecRow) =>
