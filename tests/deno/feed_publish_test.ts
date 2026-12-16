@@ -110,14 +110,16 @@ Deno.test("publish: writes <out>/v1/recipes.json + .sig that verify from disk", 
   assertEquals(b.version, 202612050000);
 });
 
-Deno.test("buildBundle: a `full` recipe ships as lifecycle, the highest level installed copies know", async () => {
-  const dir = `${await tempHome()}/recipes`;
-  await Deno.mkdir(dir);
-  const r = await readJson(`${ROOT}/recipes/weatherapi.json`);
-  r.verified = { level: "full", at: "2026-12-16" };
-  await Deno.writeTextFile(`${dir}/weatherapi.json`, JSON.stringify(r));
-  const a = await pub.buildBundle({ recipesDir: dir, version: 202612160000, commit: "test" });
-  assertEquals(a.shipped, ["weatherapi"]);
-  const e = (a.bundle.recipes as Record<string, any>).weatherapi;
-  assertEquals([e.verified, e.recipe.verified.level], ["lifecycle", "lifecycle"]);
+Deno.test("buildBundle: key, start-to-key and lifecycle all ship as lifecycle, the word installed copies know", async () => {
+  for (const level of ["key", "start-to-key", "lifecycle"]) {
+    const dir = `${await tempHome()}/recipes`;
+    await Deno.mkdir(dir);
+    const r = await readJson(`${ROOT}/recipes/weatherapi.json`);
+    r.verified = { level, at: "2026-12-16" };
+    await Deno.writeTextFile(`${dir}/weatherapi.json`, JSON.stringify(r));
+    const a = await pub.buildBundle({ recipesDir: dir, version: 202612160000, commit: "test" });
+    assertEquals(a.shipped, ["weatherapi"]);
+    const e = (a.bundle.recipes as Record<string, any>).weatherapi;
+    assertEquals([e.verified, e.recipe.verified.level], ["lifecycle", "lifecycle"]);
+  }
 });

@@ -171,7 +171,7 @@ function facts(p: Page) {
   const keysPage = v("dashboard")?.keysPage ?? p.recipe?.keysPage ?? null;
   const pricing = p.data.pricing?.value ?? {};
   const raw = p.recipe?.verified?.level as string | undefined;
-  const level = raw === "full" ? "lifecycle" : raw; // what a visitor cares about: create and revoke work
+  const level = raw === "key" || raw === "start-to-key" ? "lifecycle" : raw; // what a visitor cares about: create and revoke work
   const checked =
     [p.data.pricing?.fetchedAt, p.data.story?.fetchedAt, p.brief?.updated].filter(Boolean).sort().at(-1) ??
       null;
@@ -1111,7 +1111,7 @@ const STORE_ICONS: Record<string, string> = {
 const providerCount = [...Deno.readDirSync(`${ROOT}recipes`)].filter((e) => {
   if (!e.isFile || !e.name.endsWith(".json")) return false;
   const level = JSON.parse(Deno.readTextFileSync(`${ROOT}recipes/${e.name}`)).verified?.level;
-  return ["canary", "minted", "lifecycle", "full"].includes(level);
+  return ["canary", "minted", "key", "start-to-key", "lifecycle"].includes(level);
 }).length;
 
 /** The strip under the hero. Every number is counted, never typed. */

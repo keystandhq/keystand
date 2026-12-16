@@ -105,7 +105,7 @@ passes no `policy`), so the two engines are not yet under the same sign-in rules
    before and after (the agent never sees the key, so never call the site's API with it). Page-mode revokes are not built for Playwright yet.
 3. A sign-in stop is final: report it, never retry in a loop, never press through it. If a run needs the human
    (sign-in, bot check), say exactly which step and wait.
-4. Record in `verified`: `level` as actually seen (`canary`, `minted`, `lifecycle`), `at`, and in `notes` whether
+4. Record in `verified`: `level` as actually seen (`canary`, `minted`, `key` = sign in + create + delete the key, `start-to-key` = the same from sign-up, `lifecycle` = sign-up through account deletion), `at`, and in `notes` whether
    the run **started from a new account**, which route signed in, and which onboarding screens appeared.
 
 ## Not expressible in a recipe today (say so, don't fake it)

@@ -231,8 +231,8 @@ export async function buildBundle(o: BuildOpts = {}): Promise<Built> {
   for (const f of files) {
     const r = JSON.parse(await fs.readText(f)) as Obj;
     let level = isObj(r.verified) ? (r.verified.level as string) : "";
-    // `full` (lifecycle from a new account through closing it) is ours to know: installed copies only accept SHIP_LEVELS.
-    if (level === "full") {
+    // How much of the flow we proved is ours to know. Installed copies only accept SHIP_LEVELS, so all three ship as lifecycle.
+    if (level === "key" || level === "start-to-key") {
       level = "lifecycle";
       (r.verified as Obj).level = level;
     }

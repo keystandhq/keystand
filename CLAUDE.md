@@ -97,7 +97,7 @@ labels, perms, Cloudflare, `init`/`up`, `where`, `rotate`).
   [recipes](docs/recipes.md#one-key-sites-and-page-revokes)) and `oneKey`/`create` (rotate revokes first, then creates). 13: `optional` on a
   click/fill before the mint (a new account's first-time setup step, skipped when its control isn't there).
 - **Feed trust:** pinned `TRUSTED_KEYS` (the `{"UNSET": ""}` placeholder disables the feed); anti-rollback on
-  `version`; only `canary|minted|lifecycle` recipes ship, notes stripped (`full`, lifecycle from a new account through closing our test account, ships as `lifecycle`). **The extension never fetches the feed or
+  `version`; only `canary|minted|key|start-to-key|lifecycle` recipes ship, notes stripped (`key` = sign in, create, delete the key; `start-to-key` = the same from sign-up; `lifecycle` = sign-up through deleting our test account; all three ship as `lifecycle`, the word installed copies know). **The extension never fetches the feed or
   any recipe** (Chrome Web Store remote-code rule): it has the verified snapshot in its package (`bundled.js`) and the
   recipe each helper job carries; only the helper pulls the feed. No expiry (by decision). The feed's signed
   `blocklist` (`src/core/blocklist.ts`, fixed reason codes) is the kill-switch: the helper refuses blocked sites'

@@ -63,7 +63,11 @@ export interface RecipeMeta {
   account?: { page?: string; url?: string; field?: string; note?: string } | null;
   learnedBy: "agent" | "human" | "maintainer";
   learnedAt?: string;
-  verified: { level: "docs-only" | "canary" | "minted" | "lifecycle" | "full"; at?: string; notes?: string };
+  verified: {
+    level: "docs-only" | "canary" | "minted" | "key" | "start-to-key" | "lifecycle";
+    at?: string;
+    notes?: string;
+  };
   docs?: string[];
   note?: string;
 }
