@@ -250,3 +250,20 @@ Deno.test("what was pressed on the way in is optional: a returning account never
   ]);
   assertEquals(p.create.map((s) => s.text ?? s.action), ["API Keys", "New key", "fill", "Create", "readKey"]);
 });
+
+Deno.test("muse phases: what is pressed to sign up is the sign-in routine's, never a recipe step", () => {
+  const click = (text: string, page: string, phase?: string) => ({ kind: "step", do: "click", text, page, phase });
+  const d = phasesFromRecording([
+    { kind: "run", label: "ks-muse-ab12" },
+    click("Google", "app.test/sign-up", "signin"),
+    click("Create your account", "app.test/sign-up", "signin"),
+    click("GitHub", "app.test/start"),
+    click("Settings", "app.test/dashboard", "navigate"),
+    click("Create API Key...", "app.test/dashboard", "create"),
+    { kind: "step", do: "fill", value: "ks-muse-ab12", page: "app.test/dashboard", el: { id: "keyName" } },
+    click("Create API Key", "app.test/dashboard", "create"),
+    { kind: "done" },
+  ]);
+  const texts = [...d.onboarding, ...d.create].map((s) => s.text).filter(Boolean);
+  assertEquals(texts, ["Settings", "Create API Key...", "Create API Key"]);
+});

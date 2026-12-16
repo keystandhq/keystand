@@ -183,6 +183,9 @@ export function phasesFromRecording(rows: RecRow[]): MusePhases {
   for (let i = 0; i < (openerAt < 0 ? upTo : openerAt); i++) {
     const s = steps[i];
     if (isGoogle(s.page) || s.do !== "click" || /(with google|sign ?in|log ?in|sign ?up)/i.test(s.text ?? "")) continue;
+    // the provider's button on a sign-in or sign-up page often says only "Google": the sign-in routine presses it, and a
+    // recipe step for it fails the moment the run is signed in (context7, 2026-12-16)
+    if (s.phase === "signin" || /^(google|github|microsoft)$/i.test((s.text ?? "").trim())) continue;
     // a control with no words (a terms checkbox) is found by its selector or not at all
     const e = s.el ?? {};
     const sel = s.text
