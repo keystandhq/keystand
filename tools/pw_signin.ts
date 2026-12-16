@@ -115,7 +115,10 @@ export async function signInSSO(
     if (fns.signInPasskeyPage(url)) return { ok: false, reason: "passkey", steps };
     const where = fns.signInWhere(url, plan.domains);
     // a sign-up's "finish creating your account" step is the routine's to fill (name fields), not a signed-in page
-    const unfinished = /\/(sign-?up|sign-?in\/create|create)\/continue(\/|$)/.test(new URL(url).pathname);
+    // so is a terms step the sign-up lands on (Logfire's /auth/accept-tos): holding still there is not being signed in
+    const unfinished = /\/(sign-?up|sign-?in\/create|create)\/continue(\/|$)|(^|\/)accept[-_]?(tos|terms)(\/|$)/i.test(
+      new URL(url).pathname,
+    );
     if (cur === page && where === "site" && (route || looks > 0) && !unfinished && !needsLogin(url, plan as PwPlan)) {
       // Back on the site is not yet signed in: a callback page (Clerk's /sso-callback) sets the session first. The keys
       // page itself ends it; any other address must hold still for a few looks. Nothing is pressed meanwhile.

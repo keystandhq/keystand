@@ -252,6 +252,33 @@ Deno.test({
 });
 
 Deno.test({
+  name: "playwright sign-in: a sign-up's accept-terms page is not signed in; its terms box is ticked and submitted",
+  ignore: !HAVE,
+  async fn() {
+    const email = "jane.doe@example.org";
+    const toTerms = consent("To continue, Google will share your name, email address with Demo.").replace(
+      "https://demo.test/keys",
+      "https://demo.test/auth/accept-tos",
+    );
+    await withSite({ chooser: chooser(email), consent: toTerms }, async (page, fns) => {
+      // deno-lint-ignore no-explicit-any
+      await page.context().route("https://demo.test/auth/accept-tos", (r: any) =>
+        r.fulfill({
+          status: 200,
+          contentType: "text/html",
+          body: `<!doctype html><h1>Almost there</h1><form onsubmit="return false">
+            <label><input type=checkbox id=t> I agree to the Terms of Service and Privacy Policy</label>
+            <button onclick="if (document.getElementById('t').checked) location = '/keys'">Continue</button></form>`,
+        }));
+      const r = await signInSSO(page, plan, fns, { profile: email, providers: ["google"], policy: ALLOW });
+      assert(r.ok, JSON.stringify(r));
+      assert(r.steps.some((x) => x.includes("terms/clicked")), JSON.stringify(r));
+      assertEquals(page.url(), "https://demo.test/keys");
+    });
+  },
+});
+
+Deno.test({
   name: "playwright sign-in: 'no account here yet' follows the site's sign-up link and presses Google again there",
   ignore: !HAVE,
   async fn() {
