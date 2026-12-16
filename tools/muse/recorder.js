@@ -6,7 +6,9 @@
   var LABEL = __KS_LABEL__, K = "__ksMuse";
   var mask = function (s) {
     return String(s || "").replace(/\s+/g, " ").trim().split(LABEL).map(function (p) {
-      return p.replace(/\S+@\S+/g, "[email]").replace(/[A-Za-z0-9_.\-]{20,}/g, "[masked]");
+      // "Key ending in abcd" and "••••abcd" show real characters of a key: never kept
+      return p.replace(/(ending (in|with)\s+)\S+/gi, "$1••••").replace(/([•*●·]{3,}|…|\.{3,})\s*[A-Za-z0-9_\-]+/g, "$1")
+        .replace(/\S+@\S+/g, "[email]").replace(/[A-Za-z0-9_.\-]{20,}/g, "[masked]");
     }).join(LABEL).slice(0, 200);
   };
   var vis = function (e) {

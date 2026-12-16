@@ -6,7 +6,7 @@ import { launchFresh } from "../../tools/pw_connect.ts";
 const HAVE = !!(Deno.env.get("KEYSTAND_PW_CORE") || Deno.env.get("KEYSTAND_PW_LIVE"));
 const LABEL = "ks-muse-ab12";
 const FAKE = "fake0123456789".repeat(2) + "ab";
-const HTML = `<!doctype html><title>Keys</title><h1>API Keys</h1>
+const HTML = `<!doctype html><meta charset=utf-8><title>Keys</title><h1>API Keys</h1>
 <input id=name placeholder="Name"><button id=add>Add key</button>
 <table><tbody id=rows><tr><td>Production</td><td><button id=delprod>Delete</button></td></tr></tbody></table>
 <label><input type=checkbox id=agree> I agree</label><button id=closeacct disabled>Close My Account</button>
@@ -17,7 +17,9 @@ let msg = 'Delete this API key?';
 const del = (b) => { if (confirm(msg)) b.closest('tr').remove(); };
 delprod.onclick = () => del(delprod);
 add.onclick = () => { const tr = document.createElement('tr');
-  tr.innerHTML = '<td>${LABEL}</td><td><code>${FAKE}</code></td><td><button id=delours>Delete</button></td>';
+  tr.innerHTML = '<td>${LABEL}</td><td><code>${FAKE}</code></td><td>Key ending in Q9ZX</td><td>${
+  "\u2022".repeat(8)
+}W7KP</td><td><button id=delours>Delete</button></td>';
   rows.appendChild(tr); tr.querySelector('button').onclick = (e) => del(e.target); };
 agree.onchange = () => { closeacct.disabled = !agree.checked; };
 </script>`;
@@ -85,6 +87,7 @@ Deno.test({
       assertEquals(ev.find((e) => e.kind === "effect").changed.enabled, ["Close My Account"]);
 
       assert(!raw.includes(FAKE), "a key value must never be recorded");
+      assert(!/Q9ZX|W7KP/.test(raw), "not even a key's last characters");
     } finally {
       await s.close();
       await Deno.remove(dir, { recursive: true }).catch(() => {});
