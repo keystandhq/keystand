@@ -700,7 +700,10 @@ function signInPage(arg) {
   // the page's own "by clicking ..., you agree to the Terms" sentence; the same one-button, no-empty-field rules below.
   const clickAgree = /(^|\/)accept[-_]?(tos|terms)(\/|$)/.test(path)
     && /\bby (clicking|continuing|pressing)\b[^.]{0,60}\byou agree to\b[^.]{0,40}\b(terms|privacy)\b/.test(bodyText);
-  const termsChanged = a.where === "site" && (heads.some((h) => TERMS_CHANGED.test(h)) || clickAgree);
+  // Or a heading that asks for the terms review itself, on a page that calls them the latest ones (Luma's keys page).
+  const reviewGate = heads.some((h) => /^(please )?review( and accept)? (our|the) terms( of (service|use))? to continue$/.test(h))
+    && /\baccept (our |the )?(latest|updated|new) terms\b/.test(bodyText);
+  const termsChanged = a.where === "site" && (heads.some((h) => TERMS_CHANGED.test(h)) || clickAgree || reviewGate);
   const acceptTerms = termsChanged ? vis("button, input[type=submit], [role=button]").filter((b) => !chrome_(b) && !cookieBanner(b)
     && /^(accept|agree|i (agree|accept)|(accept|agree) (and|&) continue|accept (the )?((new|updated) )?terms|continue)$/i.test(label(b))) : [];
   const termsUpdate = acceptTerms.length === 1 && !vis('input[type=password], input[type=email]').length && !vis(ctrlSel).some(ssoOf);

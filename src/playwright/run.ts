@@ -118,7 +118,7 @@ const KEYISH = /[A-Za-z0-9][A-Za-z0-9_\-.]{19,}/g;
 /** A site's masked display ("ab_cd...wxyz", with enough dots to be long) has a key's characters and is never the key. */
 const masked = (s: string) => s.includes("...");
 
-export function locator(page: Root, l: Loc, scopes: Record<string, string> = {}): PwLocator {
+export function locator(page: Root, l: Loc, scopes: Record<string, string> = {}, exact = false): PwLocator {
   switch (l.kind) {
     case "chain": {
       // a frame or shadow-root chain: each host in turn (an iframe is entered, a shadow host is a plain locator: Playwright's
@@ -129,17 +129,17 @@ export function locator(page: Root, l: Loc, scopes: Record<string, string> = {})
           ? root.frameLocator(h)
           : (root.locator(h) as unknown as Root);
       }
-      return locator(root, l.leaf, scopes);
+      return locator(root, l.leaf, scopes, exact);
     }
     case "role":
-      return page.getByRole(l.role, { name: l.name, exact: false });
+      return page.getByRole(l.role, { name: l.name, exact });
     case "name": {
       let loc = page.locator(`[aria-label=${JSON.stringify(l.name)}]`);
-      for (const r of ROLES) loc = loc.or(page.getByRole(r, { name: l.name, exact: false }));
+      for (const r of ROLES) loc = loc.or(page.getByRole(r, { name: l.name, exact }));
       return loc;
     }
     case "text":
-      return page.getByText(l.text, { exact: false });
+      return page.getByText(l.text, { exact });
     case "xpath":
       return page.locator("xpath=" + l.xpath);
     case "css":
@@ -190,6 +190,13 @@ async function find(
     .filter((x): x is string => !!x).map((x) => x.toLowerCase());
   const isSel = (l: Loc) => l.kind === "css" || l.kind === "chain" || l.kind === "xpath";
   const ordered = labels.length ? [...locs.filter(isSel), ...locs.filter((l) => !isSel(l))] : locs;
+  // a label is tried as the whole name before it is tried as part of one: "API key" is the button, not the "API keys"
+  // link above it in the sidebar (Pinecone)
+  const tries = ordered.flatMap((l): Array<{ l: Loc; exact: boolean }> =>
+    l.kind === "name" || l.kind === "role" || l.kind === "text"
+      ? [{ l, exact: true }, { l, exact: false }]
+      : [{ l, exact: false }]
+  );
   const labelled = async (el: PwLocator) => {
     const at = el as unknown as { getAttribute?: (n: string) => Promise<string | null> };
     if (!at.getAttribute) return true;
@@ -203,8 +210,8 @@ async function find(
   do {
     const roots = o.roots ? await o.roots().catch(() => [page as unknown as Root]) : [page as unknown as Root];
     for (const root of roots) {
-      for (const l of ordered) {
-        const loc = locator(root, l, o.scopes);
+      for (const { l, exact } of tries) {
+        const loc = locator(root, l, o.scopes, exact);
         const n = Math.min(await loc.count().catch(() => 0), 12);
         const vis: PwLocator[] = [];
         for (let i = 0; i < n; i++) {
@@ -297,10 +304,27 @@ async function candidates(page: PwPage, prefix: string | null): Promise<Set<stri
   return set;
 }
 
+/** Does the page offer to sign in? A visible control or heading that says so, or a sentence asking for it. The words
+ * alone prove nothing: a new account's home page shows `e2b auth login` in a quickstart (E2B, after a sign-up). */
 async function signedOutText(page: PwPage): Promise<boolean> {
   try {
-    const t = await page.evaluate(() => (document.body?.innerText ?? "").slice(0, 4000));
-    return /\b(sign in|log in|login|continue with google|sign up)\b/i.test(t);
+    return await page.evaluate(() => {
+      const offer = /\b(sign in|log in|login|continue with google|sign up)\b/i;
+      const shown = (e: Element) => (e as HTMLElement).checkVisibility?.() ?? true;
+      for (
+        const e of Array.from(
+          document.querySelectorAll<HTMLElement>(
+            "button, a, [role=button], [role=link], input[type=submit], input[type=button], h1, h2, h3, [role=heading]",
+          ),
+        )
+      ) {
+        if (e.closest("pre, code") || !shown(e)) continue;
+        const t = (e.innerText || (e as HTMLInputElement).value || e.getAttribute("aria-label") || "").trim();
+        if (t.length <= 80 && offer.test(t)) return true;
+      }
+      return /\b(please|need to|must|have to) (sign|log) ?in\b|\b(signed|logged) out\b|\bsession (has )?expired\b/i
+        .test((document.body?.innerText ?? "").slice(0, 4000));
+    });
   } catch {
     return false;
   }
@@ -731,11 +755,15 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
         }
         if (s.reveal) {
           // an icon button is named only by its aria-label or title: look for the words there too
-          const q = (s.reveal.text ?? "").replaceAll("{label}", label).replace(/["\\]/g, "");
-          const opts: PwLocator[] = s.reveal.selector ? [page.locator(s.reveal.selector).first()] : [
-            page.getByText(q, { exact: false }).first(),
-            page.locator(`[aria-label*="${q}" i], [title*="${q}" i]`).first(),
-          ];
+          // one wording or several (Pinecone: "Copy", "Copy API key", "Copy key"), tried in order
+          const words = [s.reveal.text ?? ""].flat().map((t) => t.replaceAll("{label}", label).replace(/["\\]/g, ""));
+          const opts: PwLocator[] = s.reveal.selector
+            ? [page.locator(s.reveal.selector).first()]
+            // controls before words: the dialog's own "Copy it now" sentence is not its Copy button (Pinecone)
+            : [
+              ...words.map((q) => page.locator(`[aria-label*="${q}" i], [title*="${q}" i]`).first()),
+              ...words.map((q) => page.getByText(q, { exact: false }).first()),
+            ];
           let el = opts[0];
           // the dialog that holds it appears a moment after the create click: wait for it, don't test once
           for (let w = 0; w < 24; w++) {

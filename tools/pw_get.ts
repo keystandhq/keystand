@@ -5,7 +5,7 @@
 import { planRecipe } from "../src/playwright/plan.ts";
 import { runPlan, type RunResult } from "../src/playwright/run.ts";
 import { connectExtension, endSession, launchFresh, type Session } from "./pw_connect.ts";
-import { cleanPolicy, loadSigninFns, type SigninPolicy, signInSSO } from "./pw_signin.ts";
+import { acceptTermsGate, cleanPolicy, loadSigninFns, type SigninPolicy, signInSSO } from "./pw_signin.ts";
 import { checkKey, type CheckVerdict } from "./pw_check.ts";
 import { emailCodeReader } from "./pw_gmail.ts";
 import { jobPolicy } from "../src/helper/policy.ts";
@@ -159,6 +159,14 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
       }
       r = await run();
       signin = si.steps;
+    }
+    // the site's terms, asked for on top of the keys page itself
+    if (r.status === "error" && r.untouched && r.layers?.page === "terms" && o.profileEmail) {
+      const signup = !!signin?.some((x) => /sso\/(clicked|native-click)/.test(x));
+      if (await acceptTermsGate(s.page, plan.domains, fns, { profile: o.profileEmail, policy: o.policy, signup })) {
+        signin = [...(signin ?? []), "site -> terms/clicked"];
+        r = await run();
+      }
     }
     // a new account lands on welcome questions before the product: skip them or pick the most neutral answer (never type, never
     // anything about plans, cards or teams), then replay once more
@@ -324,7 +332,10 @@ function whereAmI(page: WPage): Promise<string | null> {
 export async function answerWelcome(page: WPage, domains: string[], email?: string): Promise<string[]> {
   const done: string[] = [];
   let optionChosen = false;
-  for (let i = 0; i < 6; i++) {
+  // a control that could not be pressed (a site banner's Dismiss behind the welcome overlay, OpenRouter) is left out of the
+  // next look instead of ending the questions
+  const dead = new Set<string>();
+  for (let i = 0; i < 6 + dead.size && dead.size < 5; i++) {
     if (!urlOn(page.url(), domains)) break;
     if (email && await fillNames(page, namesFrom(email))) {
       done.push("filled the name fields");
@@ -362,7 +373,10 @@ export async function answerWelcome(page: WPage, domains: string[], email?: stri
       return { options, buttons };
     }).catch(() => null);
     if (!seen) break;
-    const mv = nextMove(optionChosen ? { options: [], buttons: seen.buttons, afterOption: true } : seen);
+    const buttons = seen.buttons.filter((b) => !dead.has(b.replace(/\s+/g, " ").trim()));
+    const mv = nextMove(
+      optionChosen ? { options: [], buttons, afterOption: true } : { options: seen.options, buttons },
+    );
     if (!mv) break;
     try {
       if (mv.kind === "option" && seen.options.length) {
@@ -375,7 +389,8 @@ export async function answerWelcome(page: WPage, domains: string[], email?: stri
         }, at);
       } else await page.getByRole("button", { name: mv.text, exact: true }).first().click({ timeout: 4000 });
     } catch {
-      break;
+      dead.add(mv.text);
+      continue;
     }
     done.push(`${mv.kind} "${mv.text.slice(0, 40)}"`);
     optionChosen = mv.kind === "option" ? true : false;
