@@ -35,6 +35,9 @@ export interface RecRow {
   objective?: string;
   /** Muse's word that this is the one click which makes the key */
   creates_key?: boolean;
+  /** Muse's word for where in the flow the step is, and whether only a new account sees it */
+  phase?: string;
+  first_time?: boolean;
 }
 type V1 = {
   action: string;
@@ -81,6 +84,9 @@ const wordsOf = (r: RecRow) =>
   }`;
 const ONBOARD =
   /(terms|privacy|agree|accept|welcome|onboarding|survey|skip|not now|reject|decline|got it|dismiss|setup|continue)/i;
+// pages and controls of the way in: cookie banners, sign-in callbacks, welcome screens
+const WAY_IN = /\/(log-?in|sign-?(in|up)|auth|oauth|callback|sso|welcome|onboarding)(\/|$)/i;
+const COOKIES = /^(essential|necessary) (only|cookies)|^(reject|decline|accept)( all)?( cookies)?$|cookie/i;
 const OPENER = /(create|new|generate|add)\b/i;
 const MINT = /^(create|save|generate|add|submit|continue|done)/i;
 // the recipe lint refuses an attribute value of 20 characters or more (it may be per-account): a long one is matched by its start
@@ -200,7 +206,10 @@ export function phasesFromRecording(rows: RecRow[]): MusePhases {
       ...(s.text ? { text: s.text } : {}),
       note: `recorded on ${s.page}`,
     };
-    if (ONBOARD.test(`${s.text} ${s.page}`) || s.role === "checkbox") {
+    if (
+      ONBOARD.test(`${s.text} ${s.page}`) || s.role === "checkbox" || s.first_time ||
+      s.phase === "signin" || s.phase === "onboarding" || WAY_IN.test(s.page ?? "") || COOKIES.test(s.text ?? "")
+    ) {
       out.onboarding.push({ ...v, note: `${v.note}. Skipped when this screen is not there.` });
     } else {out.create.push({
         ...v,

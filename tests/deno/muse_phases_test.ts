@@ -227,3 +227,26 @@ Deno.test("a create that the site refused at first is recorded twice: only the a
   ]);
   assertEquals(p.notes.filter((n) => n.includes("tried 2 times")).length, 1);
 });
+
+Deno.test("what was pressed on the way in is optional: a returning account never sees it", () => {
+  const p = phasesFromRecording([
+    { kind: "run", label: L },
+    click("Essential only", { page: "dash.example.com/login" }),
+    click("Finish and start chatting", { page: "dash.example.com/oauth/finish" }),
+    click("Start building", { page: "dash.example.com/home", first_time: true }),
+    click("Personal", { page: "dash.example.com/home", phase: "onboarding" }),
+    click("Reject all"),
+    click("API Keys", { page: "dash.example.com/home", phase: "navigate" }),
+    click("New key"),
+    name,
+    click("Create", { creates_key: true }),
+  ]);
+  assertEquals(p.onboarding.map((s) => s.text), [
+    "Essential only",
+    "Finish and start chatting",
+    "Start building",
+    "Personal",
+    "Reject all",
+  ]);
+  assertEquals(p.create.map((s) => s.text ?? s.action), ["API Keys", "New key", "fill", "Create", "readKey"]);
+});
