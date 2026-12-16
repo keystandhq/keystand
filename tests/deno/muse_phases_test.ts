@@ -75,3 +75,117 @@ Deno.test("an icon-only delete in the row is found by its attribute, and a gener
     throw new Error(JSON.stringify(r));
   }
 });
+
+const keys = "dash.example.com/keys";
+const click = (text: string, extra: Partial<RecRow> = {}): RecRow => ({
+  kind: "step",
+  do: "click",
+  text,
+  page: keys,
+  ...extra,
+});
+const name: RecRow = { kind: "step", do: "fill", value: L, el: { name: "name" }, page: keys };
+
+Deno.test("choices made between the opener, the name and the create click are steps", () => {
+  const p = phasesFromRecording([
+    { kind: "run", label: L },
+    click("Create API Key"),
+    click("Personal access token", { role: "radio" }),
+    name,
+    click("No expiration", { role: "combobox" }),
+    click("30 days (Jan 15, 2027)", { role: "option" }),
+    click("Create", { creates_key: true }),
+  ]);
+  assertEquals(p.create.map((s) => [s.action, s.text ?? s.value ?? null]), [
+    ["click", "Create API Key"],
+    ["click", "Personal access token"],
+    ["fill", "{label}"],
+    ["click", "No expiration"],
+    ["click", "30 days"],
+    ["click", "Create"],
+    ["readKey", null],
+  ]);
+});
+
+Deno.test("the create click is the one Muse marked, not the first that sounds like one", () => {
+  const p = phasesFromRecording([
+    { kind: "run", label: L },
+    click("New token"),
+    name,
+    click("Add permission"),
+    click("Issue", { creates_key: true }),
+  ]);
+  assertEquals(p.create.find((s) => s.mints)?.text, "Issue");
+  assertEquals(p.create.filter((s) => s.text === "Add permission").length, 1);
+});
+
+Deno.test("a Show button after the create click becomes the readKey's reveal", () => {
+  const p = phasesFromRecording([
+    { kind: "run", label: L },
+    click("New key"),
+    name,
+    click("Create", { creates_key: true }),
+    click("Show key"),
+    click("Done"),
+  ]);
+  assertEquals(p.create.find((s) => s.action === "readKey")?.reveal, { text: "Show key" });
+});
+
+Deno.test("a confirm dialog that wants the key's name typed", () => {
+  const p = phasesFromRecording([
+    { kind: "run", label: L },
+    click("New key"),
+    name,
+    click("Create", { creates_key: true }),
+    click("Done"),
+    click("Delete key", { el: { inRow: L } }),
+    { kind: "step", do: "fill", value: L, page: keys, el: { inDialog: true } },
+    click("Delete", { el: { inDialog: true } }),
+  ]);
+  assertEquals(p.revoke?.rowButton, "Delete key");
+  assertEquals(p.revoke?.confirmType, "{label}");
+  assertEquals(p.revoke?.confirmButton, "Delete");
+});
+
+Deno.test("a confirm dialog that wants a word typed", () => {
+  const p = phasesFromRecording([
+    { kind: "run", label: L },
+    click("New key"),
+    name,
+    click("Create", { creates_key: true }),
+    click("Revoke", { el: { inRow: L } }),
+    { kind: "step", do: "fill", value: "delete", page: keys, el: { inDialog: true } },
+    click("Revoke key", { el: { inDialog: true } }),
+  ]);
+  assertEquals(p.revoke?.confirmType, "delete");
+  assertEquals(p.revoke?.confirmButton, "Revoke key");
+});
+
+Deno.test("delete behind the row's menu: the trigger, the menu item, then the confirm", () => {
+  const p = phasesFromRecording([
+    { kind: "run", label: L },
+    click("New key"),
+    name,
+    click("Create", { creates_key: true }),
+    click("Done"),
+    click("", { objective: "delete_key", el: { aria: "Open menu", inRow: L } }),
+    click("Delete key", { role: "menuitem", objective: "delete_key" }),
+    click("Delete", { objective: "delete_key", el: { inDialog: true } }),
+  ]);
+  assertEquals(p.revoke?.rowButtonSelector, '[aria-label="Open menu"]');
+  assertEquals(p.revoke?.menuItem, "Delete key");
+  assertEquals(p.revoke?.confirmButton, "Delete");
+});
+
+Deno.test("a delete button named after the key is not tied to this run's key", () => {
+  const p = phasesFromRecording([
+    { kind: "run", label: L },
+    click("Generate key"),
+    name,
+    click("Create key", { creates_key: true }),
+    click(`Delete ${L}`, { el: { inRow: L, aria: `Delete ${L}` } }),
+    click(`Delete "${L}"`, { el: { inDialog: true } }),
+  ]);
+  assertEquals(p.revoke?.rowButton, "Delete");
+  assertEquals(p.revoke?.confirmButton, "Delete");
+});
