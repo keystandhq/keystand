@@ -232,7 +232,7 @@ export async function buildBundle(o: BuildOpts = {}): Promise<Built> {
     const r = JSON.parse(await fs.readText(f)) as Obj;
     let level = isObj(r.verified) ? (r.verified.level as string) : "";
     // How much of the flow we proved is ours to know. Installed copies only accept SHIP_LEVELS, so all three ship as lifecycle.
-    if (level === "key" || level === "start-to-key") {
+    if (level === "key" || level === "start-to-revoke") {
       level = "lifecycle";
       (r.verified as Obj).level = level;
     }

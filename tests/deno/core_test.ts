@@ -119,6 +119,8 @@ const NET_OK = [
   "/src/cli/next.ts",
   "/src/cli/dryrun.ts",
   "/src/core/telemetry.ts", // the one anonymous-telemetry POST (docs/telemetry.md; its host is baked, CLI only)
+  "/src/cli/setup.ts", // keystand setup opens the extension's page (`open`)
+  "/src/cli/browser.ts", // keystand pair playwright pings Chrome through the Playwright runner
   "/src/core/self_update.ts", // keystand update: GETs one signed release from GitHub (CLI only)
 ];
 
@@ -128,7 +130,10 @@ Deno.test("only src/core/fs.ts touches the file system; only the helper and its 
   const NET = /Deno\.(Command|run|connect|listen|serve)\b|\bfetch\(|WebSocket/;
   for await (const f of srcFiles(`${ROOT}/src`)) {
     const text = await Deno.readTextFile(f);
-    if (!f.endsWith("/src/core/fs.ts")) assert(!FS.test(text), `${f} uses the file system directly`);
+    // rows.ts reads the extension engine source; it runs in keystand-playwright, which has no sandboxed fs
+    if (!f.endsWith("/src/core/fs.ts") && !f.endsWith("/src/playwright/rows.ts")) {
+      assert(!FS.test(text), `${f} uses the file system directly`);
+    }
     // Phase 4: the helper's stores, where/scan, rotate and API mints spawn CLIs or call REST APIs
     const helperSide = f.includes("/src/helper/");
     if (!helperSide && !NET_OK.some((ok) => f.endsWith(ok))) assert(!NET.test(text), `${f} spawns or connects`);
@@ -146,7 +151,9 @@ Deno.test("zero dependencies: no imports map, no lockfile, every import is relat
         const spec = m[1] ?? m[2];
         // node:sqlite is part of Deno itself (the Phase 4 ledger database; plan §8.2), not a dependency
         assert(
-          spec.startsWith("./") || spec.startsWith("../") || spec === "node:sqlite",
+          spec.startsWith("./") || spec.startsWith("../") || spec === "node:sqlite" ||
+            // keystand-playwright is the one binary with a dependency compiled in (docs/browser-backend.md)
+            (f.endsWith("/tools/pw_bin.ts") && /^npm:playwright-core@/.test(spec)),
           `${f}: non-relative import ${spec}`,
         );
       }

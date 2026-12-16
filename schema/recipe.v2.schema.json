@@ -343,7 +343,7 @@
             "canary",
             "minted",
             "key",
-            "start-to-key",
+            "start-to-revoke",
             "lifecycle"
           ]
         },

@@ -30,7 +30,7 @@ or PR.
 - No emails, keys, UUIDs or long digit runs anywhere (UUIDs are fine in `docs` URLs).
 - `envVar` ends in `_KEY`, `_TOKEN` or `_SECRET`, isn't reserved, and is unique.
 - `verified.level`: `docs-only` (never replayed; doesn't ship), `canary`, `minted`, `key` (signed in, made a key,
-  deleted it), `start-to-key` (signed up, made a key, deleted it), `lifecycle` (sign up through deleting our test
+  deleted it), `start-to-revoke` (signed up, made a key, deleted it), `lifecycle` (sign up through deleting our test
   account).
 
 ## Licences

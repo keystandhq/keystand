@@ -2,7 +2,7 @@
 
 ## Recipes touched
 
-<!-- For each recipe: site, verified.level, and how it was verified (canary / minted / key / start-to-key / lifecycle), by whom. -->
+<!-- For each recipe: site, verified.level, and how it was verified (canary / minted / key / start-to-revoke / lifecycle), by whom. -->
 
 ## Checks
 

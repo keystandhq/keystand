@@ -495,6 +495,7 @@
       { "file": "extension/net-hook.js", "match": "const X = win.XMLHttpRequest;", "why": "wraps the page's own XHR to read the key from the site's answer while armed; sends nothing", "to": "none", "claim": "net-extension" }
     ],
     "templatedUrls": [
+      { "file": "src/core/recipe/muse_phases.ts", "match": "url: `https://${rest[acct].page}`,", "why": "the recorded account-deletion page, written into a phases draft (no request)" },
       { "file": "src/core/signin.ts", "match": "`https://${host}${u.pathname}`", "why": "normalises a sign-in URL (no request)" },
       { "file": "src/core/telemetry_schema.ts", "match": "`https://${HOST}/v1/events`", "why": "the one telemetry endpoint (HOST is a literal constant)", "claim": "telemetry-anonymous" },
       { "file": "src/helper/drive.ts", "match": "loginOnlyHost(`https://${d}/`)", "why": "host classification (no request)" },

@@ -86,6 +86,8 @@ const REGISTRY = JSON.parse(Deno.readTextFileSync(`${ROOT}/sites/registry.json`)
 /** What a case's report depends on: the case, the site's recipe and registry entry, the ledger. */
 async function dryInput(c: Record<string, any>) {
   const recipe = await Deno.readTextFile(`${ROOT}/recipes/${c.site}.json`).then(JSON.parse, () => null);
+  // levels renamed 2026-12-16: the freeze knew key and start-to-revoke as lifecycle
+  if (["key", "start-to-revoke"].includes(recipe?.verified?.level)) recipe.verified.level = "lifecycle";
   return { case: c, recipe, registry: REGISTRY[c.site] ?? null, ledger: LEDGER };
 }
 
@@ -114,6 +116,15 @@ const normalise = (x: any) =>
     ),
   ));
 
+// the recipe's hash and level name changed with the rename; everything else is compared
+const unlevelled = (x: any) =>
+  JSON.parse(
+    JSON.stringify(x).replace(/sha256:[0-9a-f]{64}/g, "sha256:<recipe>").replace(
+      /"level":"(key|start-to-revoke)"/g,
+      '"level":"lifecycle"',
+    ),
+  );
+
 Deno.test("get --dry-run: keyrack.dryrun/1 matches Python (frozen) for every recipe (21+) and the ledger cases", async () => {
   const home = await Deno.makeTempDir({ prefix: "keyrack-deno-dryrun-" });
   const project = await Deno.makeTempDir({ prefix: "keyrack-deno-dryrun-proj-" });
@@ -125,6 +136,7 @@ Deno.test("get --dry-run: keyrack.dryrun/1 matches Python (frozen) for every rec
   const want: any[] = await frozenEach("dryrun_test", "dryrun", await Promise.all(CASES.map(dryInput)));
   assertEquals(want.length, CASES.length);
   let i = 0, compared = 0;
+  const statuses = new Set<string>();
   for (const c of CASES) {
     const r = await runEnv(Deno.execPath(), ["run", "-A", "--quiet", `${ROOT}/src/cli/main.ts`, ...tsArgs(c as any)], {
       ...base,
@@ -132,13 +144,14 @@ Deno.test("get --dry-run: keyrack.dryrun/1 matches Python (frozen) for every rec
       KEYRACK_DEV: "1",
     }, project);
     const got = JSON.parse(r.stdout);
+    statuses.add(`${got.status}:${got.wouldDo ?? "-"}`);
     const exp = want[i++];
     if (exp === undefined) { // the recipe changed since the freeze: the shape and exit code only
       assertEquals(got.schema, "keystand.dryrun/1");
       assertEquals(r.code, ({ ok: 0, needs_human: 2, error: 1 } as Record<string, number>)[got.status], `${c.site}`);
       continue;
     }
-    assertEquals(normalise(got), undated(exp), `case ${JSON.stringify(c)}`);
+    assertEquals(unlevelled(normalise(got)), unlevelled(undated(exp)), `case ${JSON.stringify(c)}`);
     assertEquals(
       r.code,
       ({ ok: 0, needs_human: 2, error: 1 } as Record<string, number>)[exp.status],
@@ -149,7 +162,6 @@ Deno.test("get --dry-run: keyrack.dryrun/1 matches Python (frozen) for every rec
   assert(compared >= 12, `compared ${compared}`);
   assert(SITES.length >= 21);
   // the cases really exercise the branches
-  const statuses = new Set(want.filter(Boolean).map((w) => `${w.status}:${w.wouldDo ?? "-"}`));
   for (
     const s of [
       "needs_human:refuse: several keys match (ambiguous)",

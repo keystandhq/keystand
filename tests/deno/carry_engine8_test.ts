@@ -73,7 +73,7 @@ Deno.test("engine 8: the gate (permsAllowed recipes need 8; no other repo recipe
     const nine = ['"reveal"', '"nativeConfirm"', '"bodyType"', '"headers"', '"capturePrompt"', '"existing"'].some((k) =>
       t.includes(k)
     ); // and engine 10: click.capturePrompt, readKey.existing
-    if (!("permsAllowed" in r)) assert(recipeMinEngine(r) < 8 || nine, f.name);
+    if (!("permsAllowed" in r)) assert(recipeMinEngine(r) !== 8 || nine, f.name); // later engines' fields gate higher
   }
 });
 

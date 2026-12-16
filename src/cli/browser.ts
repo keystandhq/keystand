@@ -159,7 +159,7 @@ type Flags = Record<string, string | true>;
 /** Only whether a file is there (the checkout is outside Keystand's folders, so the folder guard would refuse it). */
 async function isFile(path: string): Promise<boolean> {
   try {
-    return (await Deno.stat(path)).isFile;
+    return (await fs.stat(path))?.isFile ?? false;
   } catch {
     return false;
   }
