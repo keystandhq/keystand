@@ -114,9 +114,16 @@ export async function signInSSO(
     if (cur === page && where === "site" && (route || looks > 0) && !unfinished && !needsLogin(url, plan as PwPlan)) {
       // Back on the site is not yet signed in: a callback page (Clerk's /sso-callback) sets the session first. The keys
       // page itself ends it; any other address must hold still for a few looks. Nothing is pressed meanwhile.
-      const onKeys = !!plan.keysPage && url.split(/[?#]/)[0] === plan.keysPage.split(/[?#]/)[0];
+      // Some sites draw their login on the keys address itself (LangSmith): the address alone proves nothing while a
+      // "Sign up with Google" button is still on the page.
+      // deno-lint-ignore no-explicit-any
+      const loginShown = await (cur as any).getByRole?.("button", {
+        name: /^(continue|sign ?in|sign ?up|log ?in) with (google|github|microsoft)$/i,
+      }).first().isVisible().catch(() => false);
+      const onKeys = !loginShown && !!plan.keysPage &&
+        url.split(/[?#]/)[0] === plan.keysPage.split(/[?#]/)[0];
       landed = landed.url === url ? { url, looks: landed.looks + 1 } : { url, looks: 0 };
-      if (onKeys || landed.looks >= 6) {
+      if (onKeys || (!loginShown && landed.looks >= 6)) {
         const u = new URL(url);
         steps.push(`signed in at ${u.hostname}${u.pathname}`);
         return { ok: true, route: route ?? "session", steps };

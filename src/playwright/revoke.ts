@@ -69,6 +69,18 @@ interface PageRow {
 
 /** Tags each candidate key row in the page with data-ks-row and returns their text and masked display. */
 async function collectRows(page: PwPage, rowButton?: string | null): Promise<PageRow[]> {
+  // a keys page often reloads itself once as it settles (Daytona): look again, nothing has been pressed
+  for (let t = 0;; t++) {
+    try {
+      return await readRows(page, rowButton);
+    } catch (e) {
+      if (t >= 3 || !/context was destroyed|navigat/i.test(String((e as Error).message))) throw e;
+      await page.waitForTimeout(1500);
+    }
+  }
+}
+
+async function readRows(page: PwPage, rowButton?: string | null): Promise<PageRow[]> {
   const raw = await page.evaluate((button: string) => {
     document.querySelectorAll("[data-ks-row]").forEach((e) => e.removeAttribute("data-ks-row"));
     const vis = (el: Element) => (el as HTMLElement).offsetParent !== null;
@@ -102,6 +114,7 @@ async function collectRows(page: PwPage, rowButton?: string | null): Promise<Pag
 }
 
 const sel = (n: number) => `[data-ks-row="${n}"]`;
+const byLabel = (name: string) => `button[aria-label*=${JSON.stringify(name)} i]`;
 
 export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): Promise<RevokeResult> {
   const rv = t.revoke;
@@ -163,13 +176,35 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
         rows: rows.length,
       };
     }
-    const row = rows.find((r) => r.text === hit.text && r.display === hit.display)!;
+    let row = rows.find((r) => r.text === hit.text && r.display === hit.display)!;
     const how2 = `${how[0]} (${how[1]})`;
     if (!(await (o.approve ?? (() => Promise.resolve(false)))(t.site, how2))) {
       return { status: "refused", reason: "revoke was not approved", matchedBy: how2 };
     }
 
-    // 1. the row's own control
+    // 1. the row's own control. A list that draws itself again (a late reload, a ticking "1m ago") drops the tag the row
+    // was found by: while the row shows no control, find and pin it again by the same rule. Nothing is pressed meanwhile.
+    for (let t = 0; t < 4; t++) {
+      const within = page.locator(sel(row.n));
+      const probe = rv.rowButtonSelector
+        ? within.locator(rv.rowButtonSelector)
+        : within.getByRole("button", { name: rv.rowButton!, exact: false }).or(
+          within.getByRole("link", { name: rv.rowButton!, exact: false }),
+        ).or(within.locator(byLabel(rv.rowButton!)));
+      if (await probe.count().catch(() => 0)) break;
+      await page.waitForTimeout(1500);
+      rows = await collectRows(page, rv.rowButton);
+      const [again, why] = matchRows(
+        rows.map((r) => ({ display: r.display, text: r.text })),
+        o.key,
+        o.prefix ?? "",
+        o.label,
+        rowText,
+      );
+      if (again && (why[1] === "strong" || why[1] === "certain")) {
+        row = rows.find((r) => r.text === again.text && r.display === again.display)!;
+      }
+    }
     const inRow = page.locator(sel(row.n));
     let btn: PwLocator;
     if (rv.rowButtonSelector) {
@@ -184,9 +219,10 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
         }
       }
     } else {
+      // by role first; a control the page has hidden from the accessibility tree is still found by its own aria-label
       const b = inRow.getByRole("button", { name: rv.rowButton!, exact: false }).or(
         inRow.getByRole("link", { name: rv.rowButton!, exact: false }),
-      );
+      ).or(inRow.locator(byLabel(rv.rowButton!)));
       if ((await b.count()) !== 1) return need(`${await b.count()} controls named ${rv.rowButton} in the row, not one`);
       btn = b;
     }
@@ -196,6 +232,15 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
     }
     // dialogs already open belong to the page (a settings view can itself be one): the confirm is looked for only in
     // a dialog that opens after the click
+    // something over the list (Daytona opens a dialog by itself): a trial click presses nothing; if it cannot land,
+    // Escape once, and the real click follows
+    const tb = btn as unknown as { click(o: { trial: boolean; timeout: number }): Promise<void> };
+    const clear = await tb.click({ trial: true, timeout: 4000 }).then(() => true, () => false);
+    if (!clear) {
+      const kb = (page as unknown as { keyboard?: { press?(k: string): Promise<void> } }).keyboard;
+      await kb?.press?.("Escape").catch(() => {});
+      await page.waitForTimeout(800);
+    }
     await markDialogs(page);
     await btn.click({ timeout: 5000 });
     await page.waitForTimeout(400);
