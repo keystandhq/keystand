@@ -616,6 +616,41 @@ Deno.test({
 });
 
 Deno.test({
+  name:
+    "playwright revoke: a list the site serves from a cache for a while after the delete is loaded again, and pressed once",
+  ignore: !HAVE,
+  async fn() {
+    const rows = [{ name: "production", button: true }, { name: "ks-test-ours", button: true }];
+    let deleted = 0, loads = 0;
+    const html = (rs: typeof rows) =>
+      DIV_LIST(rs, "page-only").replace("sessionStorage.rows||", "").replace(
+        "cf.onclick=()=>{",
+        "cf.onclick=()=>{fetch('/bye');",
+      );
+    const routes = {
+      "/**": (r: any) =>
+        r.fulfill({
+          status: 200,
+          contentType: "text/html",
+          // the first load after the delete is the cached list, with our row still in it
+          body: html(deleted && ++loads > 1 ? [rows[0]] : rows),
+        }),
+      // registered last, so it wins over /**
+      "/bye": (r: any) => {
+        deleted++;
+        return r.fulfill({ status: 200, body: "" });
+      },
+    };
+    await withPage("divs.test", routes, async (page) => {
+      const r = await runRevoke(page, divTarget, divOpts);
+      assertEquals(r.status, "revoked", r.reason);
+      assertEquals(deleted, 1);
+      assert(loads >= 2, `loads ${loads}`);
+    });
+  },
+});
+
+Deno.test({
   name: "playwright revoke: signed out by the time the row should be gone is not revoked",
   ignore: !HAVE,
   async fn() {
@@ -625,16 +660,17 @@ Deno.test({
       "cf.onclick=()=>{fetch('/bye');",
     );
     const routes = {
-      "/bye": (r: any) => {
-        out = true;
-        return r.fulfill({ status: 200, body: "" });
-      },
       "/**": (r: any) =>
         r.fulfill({
           status: 200,
           contentType: "text/html",
           body: out ? "<!doctype html><script>history.replaceState(0,'','/login')</script><p>Sign in" : html,
         }),
+      // registered last: Playwright tries the newest route first
+      "/bye": (r: any) => {
+        out = true;
+        return r.fulfill({ status: 200, body: "" });
+      },
     };
     await withPage("divs.test", routes, async (page) => {
       const r = await runRevoke(page, divTarget, divOpts);

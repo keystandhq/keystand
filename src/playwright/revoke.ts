@@ -419,8 +419,10 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
     // server answered all look the same. Load the keys list again: it must come back, on the recipe's domains, signed
     // in, without our row for several looks in a row.
     await page.goto(t.keysPage, { waitUntil: "domcontentloaded" });
-    let clean = 0, seen = false;
-    for (let i = 0; i < 20; i++) {
+    // Some sites serve the list from a cache for a while after a delete (WeatherAPI): our row still there is loaded again
+    // every few looks, for longer. Only the list is loaded again; nothing is pressed twice.
+    let clean = 0, seen = false, stale = 0;
+    for (let i = 0; i < (stale ? 40 : 20); i++) {
       await page.waitForTimeout(1200);
       if (!urlOn(page.url(), t.domains) || needsLogin(page.url(), plan)) {
         return {
@@ -434,6 +436,7 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
       if (still || (rowText && squash(text).includes(squash(rowText)))) {
         seen = true;
         clean = 0;
+        if (++stale % 6 === 0) await page.goto(t.keysPage, { waitUntil: "domcontentloaded" });
         continue;
       }
       seen = false;
