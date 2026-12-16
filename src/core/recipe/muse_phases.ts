@@ -220,7 +220,7 @@ export function phasesFromRecording(rows: RecRow[]): MusePhases {
       action: "click",
       selector: sel,
       ...(s.text ? { text: s.text } : {}),
-      note: `recorded on ${s.page}`,
+      note: `recorded on ${host(s.page)}`,
     };
     if (
       ONBOARD.test(`${s.text} ${s.page}`) || s.role === "checkbox" || s.first_time ||
@@ -229,7 +229,7 @@ export function phasesFromRecording(rows: RecRow[]): MusePhases {
       out.onboarding.push({ ...v, note: `${v.note}. Skipped when this screen is not there.` });
     } else {out.create.push({
         ...v,
-        note: `navigation as recorded (${s.page}); the start URL may already be the keys page`,
+        note: `navigation as recorded (${host(s.page)}); the start URL may already be the keys page`,
       });}
   }
   // the create steps: opener, name, the mint, tidy-up clicks until the delete
@@ -239,7 +239,7 @@ export function phasesFromRecording(rows: RecRow[]): MusePhases {
         action: "click",
         selector: null,
         text: steps[openerAt].text,
-        note: `opens the create form (${steps[openerAt].page})`,
+        note: `opens the create form (${host(steps[openerAt].page)})`,
       });
     }
     if (openerAt >= 0) {
@@ -251,7 +251,7 @@ export function phasesFromRecording(rows: RecRow[]): MusePhases {
           action: "click",
           selector: null,
           text: undated(s.text),
-          note: `a choice on the create form, as recorded (${s.page})`,
+          note: `a choice on the create form, as recorded (${host(s.page)})`,
         });
       }
     }
@@ -301,7 +301,7 @@ export function phasesFromRecording(rows: RecRow[]): MusePhases {
         action: "click",
         selector: sel,
         ...(s.text ? { text: undated(s.text) } : {}),
-        note: `a choice on the create form, as recorded (${s.page})`,
+        note: `a choice on the create form, as recorded (${host(s.page)})`,
       });
     };
     for (let i = fillAt + 1; i < mintAt; i++) choice(steps[i]);
@@ -312,7 +312,7 @@ export function phasesFromRecording(rows: RecRow[]): MusePhases {
         selector: null,
         text: steps[mintAt].text,
         mints: true,
-        note: `the create click (${steps[mintAt].page})`,
+        note: `the create click (${host(steps[mintAt].page)})`,
       });
       const show = steps.slice(mintAt + 1, end).find((s) =>
         s.do === "click" && /^(show|reveal|view)\b/i.test(s.text ?? "")
