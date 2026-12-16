@@ -297,10 +297,27 @@ async function candidates(page: PwPage, prefix: string | null): Promise<Set<stri
   return set;
 }
 
+/** Does the page offer to sign in? A visible control or heading that says so, or a sentence asking for it. The words
+ * alone prove nothing: a new account's home page shows `e2b auth login` in a quickstart (E2B, after a sign-up). */
 async function signedOutText(page: PwPage): Promise<boolean> {
   try {
-    const t = await page.evaluate(() => (document.body?.innerText ?? "").slice(0, 4000));
-    return /\b(sign in|log in|login|continue with google|sign up)\b/i.test(t);
+    return await page.evaluate(() => {
+      const offer = /\b(sign in|log in|login|continue with google|sign up)\b/i;
+      const shown = (e: Element) => (e as HTMLElement).checkVisibility?.() ?? true;
+      for (
+        const e of Array.from(
+          document.querySelectorAll<HTMLElement>(
+            "button, a, [role=button], [role=link], input[type=submit], input[type=button], h1, h2, h3, [role=heading]",
+          ),
+        )
+      ) {
+        if (e.closest("pre, code") || !shown(e)) continue;
+        const t = (e.innerText || (e as HTMLInputElement).value || e.getAttribute("aria-label") || "").trim();
+        if (t.length <= 80 && offer.test(t)) return true;
+      }
+      return /\b(please|need to|must|have to) (sign|log) ?in\b|\b(signed|logged) out\b|\bsession (has )?expired\b/i
+        .test((document.body?.innerText ?? "").slice(0, 4000));
+    });
   } catch {
     return false;
   }

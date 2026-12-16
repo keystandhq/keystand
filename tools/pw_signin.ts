@@ -102,6 +102,9 @@ export async function signInSSO(
   let landed = { url: "", looks: 0 };
   let blank = 0; // a provider's page draws its account list seconds after it opens
   let route: string | undefined;
+  // a sign-up this run may have started (its provider press, or the site's own sign-up link), as in the extension's loop:
+  // the site's terms box on the page after it is ticked only then, and still only with sign_up and accept_terms
+  let signup = false;
   for (let n = 0; n < 30; n++) {
     await cur.waitForTimeout(n ? 1500 : 300).catch(() => {}); // a provider popup closes itself mid-wait
     if (cur.isClosed()) {
@@ -142,7 +145,7 @@ export async function signInSSO(
       providers,
       listed: providers,
       domains: plan.domains,
-      signup: false,
+      signup,
       code: null,
       tried: { ...tried },
       only: "sso",
@@ -184,7 +187,7 @@ export async function signInSSO(
       if ((await loc.count().catch(() => 0)) === 1) {
         await loc.first().click({ timeout: 5000 }).catch(() => {});
         steps.push(`${where} -> sso/native-click`);
-        tried.sso = true;
+        tried.sso = signup = true;
         await cur.waitForTimeout(2500).catch(() => {});
         const pop = page.context().pages().find((p) =>
           p !== page && !p.isClosed() && fns.signInWhere(p.url(), plan.domains) === "provider"
@@ -210,12 +213,13 @@ export async function signInSSO(
       return { ok: false, route: r.route, reason: r.outcome, steps };
     }
     route = route ?? r.route;
-    if (r.route === "sso") tried.sso = true;
+    if (r.route === "sso") tried.sso = signup = true;
     // as in the extension's loop: the site said this provider account has no account yet and its own sign-up link was
     // followed, so the sign-up page's provider button gets its one press (signInPage checked sign_up)
     if (r.route === "signup-link" && r.outcome === "clicked") {
       tried.signupLink = true;
       tried.sso = false;
+      signup = true;
       slow = 0;
       nativeTried = false;
     }

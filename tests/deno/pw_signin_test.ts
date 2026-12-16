@@ -252,3 +252,41 @@ Deno.test({
     });
   },
 });
+
+for (const policy of [ALLOW, { ...ALLOW, accept_terms: false }]) {
+  Deno.test({
+    name: policy.accept_terms
+      ? "playwright sign-in: the terms box a site shows right after the Google press is this run's sign-up, ticked"
+      : "playwright sign-in: the terms box after the Google press stays unticked without accept_terms",
+    ignore: !HAVE,
+    async fn() {
+      // nothing in this address says sign-up: only the provider press before it does. A provider account that has
+      // consented before comes straight back, so no consent screen (which has its own accept_terms rule) is in between.
+      const straight = chooser("me@example.org").replace(
+        "https://accounts.google.com/signin/oauth/consent",
+        "https://demo.test/start",
+      );
+      await withSite({ chooser: straight, consent: consent("") }, async (page, fns) => {
+        // deno-lint-ignore no-explicit-any
+        await page.context().route("https://demo.test/start", (r: any) =>
+          r.fulfill({
+            status: 200,
+            contentType: "text/html",
+            body:
+              `<!doctype html><h1>One last step</h1><form onsubmit="event.preventDefault(); if (t.checked) location = '/keys'">
+              <label><input type=checkbox id=t required> I agree to the Terms of Service</label>
+              <button>Continue</button></form>`,
+          }));
+        const p = { ...plan, loginPatterns: ["/login", "/start"] };
+        const r = await signInSSO(page, p, fns, { profile: "me@example.org", providers: ["google"], policy });
+        if (policy.accept_terms) {
+          assert(r.ok, JSON.stringify(r));
+          assertEquals(page.url(), "https://demo.test/keys");
+        } else {
+          assertEquals(r.ok, false, JSON.stringify(r));
+          assertEquals(await page.locator("#t").isChecked(), false);
+        }
+      });
+    },
+  });
+}

@@ -865,3 +865,29 @@ Deno.test({
     }
   },
 });
+
+Deno.test({
+  name:
+    "playwright run: a signed-in page that only mentions a login command is not signed out; one with a Log in button is",
+  ignore: !HAVE,
+  async fn() {
+    const recipe = mini("demo", [
+      { type: "click", selectors: [["aria/Create a key"]] },
+      { type: "customStep", name: "keystand.mint", parameters: { selectors: [["aria/Create"]] } },
+      { type: "customStep", name: "keystand.readKey", parameters: { prefix: "dk_" } },
+    ]);
+    const home = `<!doctype html><title>t</title><h1>Sandboxes</h1><a href="#">API keys</a>
+      <p>Authentication uses your account.</p><pre><code>demo auth login</code></pre><p>Run demo login, then sign in from the CLI docs.</p>`;
+    const cases: Array<[string, string]> = [
+      [home, "error"],
+      [`<!doctype html><title>t</title><h1>Demo</h1><button>Log in</button>`, "needs-login"],
+      [`<!doctype html><title>t</title><h1>Demo</h1><p>Please sign in to see your keys.</p>`, "needs-login"],
+    ];
+    for (const [html, want] of cases) {
+      await withPage("demo.test", { "/keys": html }, async (page) => {
+        const r = await runPlan(page, recipe, { mode: "canary", stepTimeoutMs: 800 });
+        assertEquals(r.status, want, html);
+      });
+    }
+  },
+});
