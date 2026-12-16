@@ -58,7 +58,7 @@ const BANNER_SEL = [
 ].join(", ");
 // declining wording only: never accept / allow / agree / ok / got it
 const DECLINE_RE =
-  /^(reject( all)?|decline( all)?|deny( all)?|refuse( all)?|disagree|necessary( cookies)?( only)?|only (necessary|essential)( cookies)?|essential( cookies)?( only)?|no,? thanks|continue without accepting)$/i;
+  /^(reject( all)?( cookies)?|reject (all )?(non-essential|optional)( cookies)?|decline( all)?( optional| non-essential)?( cookies)?|deny( all)?|refuse( all)?|disagree|necessary( cookies)?( only)?|only (necessary|essential)( cookies)?|essential( cookies)?( only)?|no,? thanks|continue without accepting)$/i;
 const CLOSE_RE = /^(close|dismiss|×|✕|x)$/i;
 // a sign-in provider's own window is not ours to close
 const PROVIDER_RE = /(^|\.)(accounts\.google\.com|github\.com|login\.microsoftonline\.com|appleid\.apple\.com)$/i;

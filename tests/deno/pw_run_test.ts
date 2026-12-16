@@ -1134,3 +1134,26 @@ Deno.test({
     });
   },
 });
+
+Deno.test({
+  name: "playwright run: a cookie banner that says Reject Non-Essential is declined, never accepted",
+  ignore: !HAVE,
+  async fn() {
+    const html = `<!doctype html><title>t</title>
+      <button id=mk>Create Token</button><p id=o></p><p id=acc></p>
+      <div id=b class="cookie-banner" role="dialog" aria-label="cookie consent"
+        style="position:fixed;inset:0;background:#fff;z-index:9">We use cookies.
+        <button onclick="acc.textContent='accepted';b.remove()">Accept All</button>
+        <button onclick="b.remove()">Reject Non-Essential</button></div>
+      <script>mk.onclick=()=>{o.textContent='sk_'+'Zz9Yy8Xx7Ww6Vv5Uu4Tt3Ss2Rr1Qq0Pp'};</script>`;
+    const plan = mini("nonessential", [
+      { type: "customStep", name: "keystand.mint", parameters: { selectors: [["aria/Create Token"]] } },
+      { type: "customStep", name: "keystand.readKey", parameters: { prefix: "sk_" } },
+    ]);
+    await withPage("nonessential.test", { "/**": html }, async (page) => {
+      const r = await runPlan(page, plan, { mode: "mint", approveMint: () => Promise.resolve(true) });
+      assertEquals(r.status, "minted", String(r.error));
+      assertEquals(await page.evaluate(() => document.getElementById("acc")!.textContent), "");
+    });
+  },
+});
