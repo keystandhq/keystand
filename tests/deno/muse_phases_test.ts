@@ -329,3 +329,53 @@ Deno.test("a step's note names the site, never the path: paths carry the account
   const notes = [...p.onboarding, ...p.create].map((s) => s.note).join("\n");
   if (notes.includes("janes")) throw new Error(notes);
 });
+
+Deno.test("muse phases: a named row menu (More actions) before the Delete item is the row's control", () => {
+  const page = "app.test/api-keys";
+  const d = phasesFromRecording([
+    { kind: "run", label: "ks-muse-ab12" },
+    { kind: "step", do: "fill", value: "ks-muse-ab12", page, el: { id: "name" } },
+    { kind: "step", do: "click", text: "Add", page, creates_key: true },
+    {
+      kind: "step",
+      do: "click",
+      text: "More actions",
+      role: "button",
+      page,
+      el: { aria: "More actions", inRow: "row" },
+    },
+    { kind: "step", do: "click", text: "Delete API key", role: "menuitem", page, el: {} },
+    { kind: "step", do: "fill", text: "Enter API Key name", value: "ks-muse-ab12", page, el: { inDialog: true } },
+    { kind: "step", do: "click", text: "Delete API Key", role: "button", page, el: { inDialog: true } },
+    { kind: "done" },
+  ]);
+  const { note: _, ...r } = d.revoke!;
+  assertEquals(
+    r,
+    {
+      rowText: "{label}",
+      rowButton: "More actions",
+      menuItem: "Delete API key",
+      confirmType: "{label}",
+      confirmButton: "Delete API Key",
+    } as typeof r,
+  );
+});
+
+Deno.test("muse phases: a delete behind the browser's confirm() carries its words, without the run's key name", () => {
+  const page = "app.test/my";
+  const of = (said: string) =>
+    phasesFromRecording([
+      { kind: "run", label: "ks-muse-ab12" },
+      { kind: "step", do: "fill", value: "ks-muse-ab12", page, el: { id: "name" } },
+      { kind: "step", do: "click", text: "Add", page, creates_key: true },
+      { kind: "step", do: "click", text: "Delete", page, el: { inRow: "ks-muse-ab12" }, nativeConfirm: said },
+      { kind: "done" },
+    ]).revoke?.nativeConfirm;
+  assertEquals(
+    of("Delete this API key? Apps using it will stop working."),
+    "Delete this API key? Apps using it will stop working.",
+  );
+  assertEquals(of('Are you sure you want to delete "ks-muse-ab12"?'), "Are you sure you want to delete");
+  assertEquals(of("OK?"), undefined);
+});
