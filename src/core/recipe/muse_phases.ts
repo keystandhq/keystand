@@ -95,12 +95,18 @@ const attr = (name: string, value: string) => {
   const cut = value.slice(0, 19);
   return `[${name}^="${(cut.match(/^.{6,}(?=[\s_-])/)?.[0] ?? cut).trimEnd()}"]`;
 };
+const anyAccount = (page: string) =>
+  page.split("/").map((p, i) =>
+    i && (/[0-9a-f]{8}-[0-9a-f]{4}-/i.test(p) || (/\d/.test(p) && p.length >= 12)) ? "*" : p
+  )
+    .join("/");
 // an option's date is today's ("30 days (Jan 15, 2027)"): the words before it are the control
 const undated = (t: string) => t.replace(/\s*\([^()]*\b(?:19|20)\d\d\b[^()]*\)\s*$/, "");
 
 export function phasesFromRecording(rows: RecRow[]): MusePhases {
   const label = rows.find((r) => r.kind === "run")?.label ?? "";
-  let steps = rows.filter((r) => r.kind === "step");
+  // an address carries the account's own ids (/o/<uuid>/keys): pages end up in notes, and the lint refuses them there
+  let steps = rows.filter((r) => r.kind === "step").map((r) => r.page ? { ...r, page: anyAccount(r.page) } : r);
   // a control named after the key ("Delete ks-muse-ab12") has another name on the next run
   const unnamed = (t: string) =>
     label ? t.replaceAll(label, "").replace(/["'“”‘’`]/g, "").replace(/\s+/g, " ").trim() : t;

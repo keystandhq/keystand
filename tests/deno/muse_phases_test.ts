@@ -301,3 +301,16 @@ Deno.test("a row menu button named after the key is the row control, and the del
   assertEquals(p.revoke?.menuItem, "Delete key");
   assertEquals(p.revoke?.confirmButton, "Delete key");
 });
+
+Deno.test("an account's id in the page's address stays out of the recipe", () => {
+  const page = "dash.example.com/o/0b9f6a2e-1c3d-4e5f-8a9b-0c1d2e3f4a5b/settings/keys";
+  const p = phasesFromRecording([
+    { kind: "run", label: L },
+    click("API keys", { page }),
+    click("New key", { page }),
+    { ...name, page },
+    click("Create", { creates_key: true, page }),
+  ]);
+  assertEquals(JSON.stringify(p).includes("0b9f6a2e"), false);
+  assertEquals(p.create[0].note?.includes("dash.example.com/o/*/settings/keys"), true);
+});
