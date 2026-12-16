@@ -281,7 +281,12 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
         return need(`the row button selector matched ${await btn.count()} elements, not one`);
       }
       if (rv.rowButton) {
-        const name = `${await btn.innerText().catch(() => "")} ${await btn.getAttribute("aria-label").catch(() => "")}`;
+        let name = `${await btn.innerText().catch(() => "")} ${
+          await btn.getAttribute("aria-label").catch(() => "") ??
+            ""
+        }`;
+        // an icon button with no text and no aria-label is named by its title, as the accessible name is (Railway)
+        if (!squash(name)) name = await btn.getAttribute("title").catch(() => "") ?? "";
         if (!squash(name).toLowerCase().includes(squash(rv.rowButton).toLowerCase())) {
           return need("the element the selector found does not carry the recipe's row button label");
         }
