@@ -1,5 +1,5 @@
 // Record Muse walking a site: deno task learn-muse <domain> --window <Chrome window id> [--minutes 20]
-// Reads only https tabs on <domain> in that one Chrome window (macOS; "Allow JavaScript from Apple Events" must be on in its
+// Reads only https tabs on <domain> and its subdomains in that one Chrome window (macOS; "Allow JavaScript from Apple Events" must be on in its
 // profile). Writes keystand-muse-<domain>.jsonl in the temp folder. A key value is held in memory for the check, never printed.
 import { type Check, lookUpCheck, proveCheck } from "./check.ts";
 
@@ -33,7 +33,13 @@ const script = `on run argv
     repeat with w in (every window whose id is ${win})
       repeat with t in tabs of w
         set u to URL of t
-        if u starts with "https://${domain}/" or u starts with "https://www.${domain}/" then
+        set h to ""
+        if u starts with "https://" then
+          set AppleScript's text item delimiters to "/"
+          set h to text item 3 of u
+          set AppleScript's text item delimiters to ""
+        end if
+        if h is "${domain}" or h ends with ".${domain}" then
           try
             set out to out & (execute t javascript (item 1 of argv)) & linefeed
           end try
