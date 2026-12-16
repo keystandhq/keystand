@@ -95,3 +95,7 @@ Deno.test("welcome: 'where did you hear about us' is answered Somewhere else", (
     text: "Somewhere else",
   });
 });
+
+Deno.test("welcome: joining someone's organization is never an answer (PostHog's sign-up form)", () => {
+  assertEquals(nextMove({ options: [], buttons: ["Trying to join an existing organization?"] }), null);
+});

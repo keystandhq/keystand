@@ -17,7 +17,7 @@ const ADVANCE =
   /^(continue|next|done|finish|get started( for free)?|let'?s go|submit|save|start (for )?free|start building|go to (the )?dashboard|continue to (the )?dashboard)$/i;
 /** Never pressed, whatever else matches: money, plans, people. */
 const BLOCK =
-  /\b(pay|payment|upgrade|subscribe|subscription|card|billing|buy|purchase|trial|plan|pricing|price|checkout|invite|teammate|team|add (a )?member)\b/i;
+  /\b(join|pay|payment|upgrade|subscribe|subscription|card|billing|buy|purchase|trial|plan|pricing|price|checkout|invite|teammate|team|add (a )?member)\b/i;
 
 export type Move = { kind: "skip" | "option" | "advance"; text: string };
 
