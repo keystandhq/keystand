@@ -1,6 +1,7 @@
 // A read key must be the site's key: its full format, and never the key's own name (WeatherAPI, 2026-12-15: the
 // row's label "keystand-proj-..." was read as the key). And an installed binary knows the formats too.
 import { isOwnLabel, validateKey } from "../../src/helper/sitekeys.ts";
+import { shortKeyRegexFor } from "../../src/helper/phase4.ts";
 import { KEY_TYPES } from "../../src/generated/sites.ts";
 import { keyRegexFor } from "../../src/helper/phase4.ts";
 
@@ -28,4 +29,12 @@ Deno.test("an installed binary (no checkout) still knows a site's key format", a
   if (!KEY_TYPES.weatherapi?.length) throw new Error("weatherapi not baked");
   const rx = await keyRegexFor({ o: { home: "/nonexistent-home", repo: null } }, "weatherapi", { steps: [] });
   eq(rx, "(?:[0-9a-f]{30})", "baked regex");
+});
+
+Deno.test("a binary (no checkout, no briefs) knows an id:secret site's key format", async () => {
+  const src = { o: { home: "/nonexistent-keystand-home", repo: null } };
+  const rx = await shortKeyRegexFor(src, "fal", { steps: [{ action: "readKey", prefix: null }] });
+  const fake = "0".repeat(36) + ":" + "a".repeat(32);
+  eq(validateKey(fake, "", rx)[0], fake, "the pair is accepted");
+  eq(validateKey(fake, "", null)[0], null, "and only with that format");
 });
