@@ -15,7 +15,7 @@ export interface RevokeSpec {
   rowText?: string | null;
   rowButton?: string | null;
   rowButtonSelector?: string | null;
-  menuItem?: string | null;
+  menuItem?: string | string[] | null;
   confirmButton?: string | string[] | null; // several wordings: the first one the dialog shows
   confirmType?: string | null; // "{label}" or a word typed into the confirm dialog's one text field
   nativeConfirm?: string | null;
@@ -247,14 +247,16 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
 
     // 2. a menu item, if the control opens a menu
     if (rv.menuItem) {
-      const mi = page.getByRole("menuitem", { name: rv.menuItem, exact: false }).or(
-        page.getByRole("button", { name: rv.menuItem, exact: false }),
-      ).or(
-        page.getByText(rv.menuItem, { exact: true }),
-      );
+      // several wordings are alternatives, in order (Axiom: "Delete token", then "Delete"), never one joined name
       const visible: PwLocator[] = [];
-      for (let i = 0, n = await mi.count(); i < Math.min(n, 6); i++) {
-        if (await mi.nth(i).isVisible().catch(() => false)) visible.push(mi.nth(i));
+      for (const name of [rv.menuItem].flat()) {
+        const mi = page.getByRole("menuitem", { name, exact: false }).or(
+          page.getByRole("button", { name, exact: false }),
+        ).or(page.getByText(name, { exact: true }));
+        for (let i = 0, n = await mi.count(); i < Math.min(n, 6); i++) {
+          if (await mi.nth(i).isVisible().catch(() => false)) visible.push(mi.nth(i));
+        }
+        if (visible.length) break;
       }
       if (!visible.length) {
         return {

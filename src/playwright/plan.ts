@@ -126,7 +126,9 @@ export function planRecipe(r: RecipeV2): PwPlan {
       if (locs) steps.push({ op: "hover", locs });
     } else if (s.type === "change") {
       const locs = need(s.selectors, "change");
-      if (locs) steps.push({ op: "fill", locs, value: String(s.value ?? "") });
+      if (locs) {
+        steps.push({ op: "fill", locs, value: String(s.value ?? ""), ...(x.optional ? { optional: true } : {}) });
+      }
     } else if (s.type === "keyDown" || s.type === "keyUp") {
       steps.push({ op: "press", key: String(s.key), down: s.type === "keyDown" });
     } else if (s.type === "scroll") {
@@ -140,7 +142,14 @@ export function planRecipe(r: RecipeV2): PwPlan {
       const p = s.parameters ?? {};
       if (s.name === "keystand.fill") {
         const locs = need(p.selectors, "fill");
-        if (locs) steps.push({ op: "fill", locs, value: String(p.value ?? "") });
+        if (locs) {
+          steps.push({
+            op: "fill",
+            locs,
+            value: String(p.value ?? ""),
+            ...(x.optional || p.optional ? { optional: true } : {}),
+          });
+        }
       } else if (s.name === "keystand.mint") {
         const locs = need(p.selectors, "mint", p.textRe ?? x.textRe);
         if (locs) {
