@@ -57,9 +57,9 @@ All of this stays until you delete it. We don't have it, so we can't read, corre
 
 Keystand reaches your browser in one of two ways.
 
-**Through Microsoft's Playwright Extension.** You connect with that extension's token (`keystand pair playwright`).
-`keystand consent`, also offered by `keystand setup`, records in a terminal that you agree to automation and to the
-terms. While pairing on a Mac, Keystand opens the extension's token page and checks your clipboard for up to two
+**Through Microsoft's Playwright Extension.** You first agree to automation and to the terms in a terminal
+(`keystand consent`, or step 2 of `keystand setup`), then connect with that extension's token
+(`keystand pair playwright`). While pairing on a Mac, Keystand opens the extension's token page and checks your clipboard for up to two
 minutes, until it holds the token that page's Copy button copies. Nothing else on the clipboard is kept. Once Keystand
 has the token it clears the clipboard, unless you have copied something else since.
 
