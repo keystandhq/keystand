@@ -159,6 +159,7 @@ export async function findPwToken(
   profile: string,
   io: PwIO,
   home: string | null = null,
+  forPairing = false,
 ): Promise<{ token: string; where: PwPairing["where"] } | null> {
   const all = home ? pwPairings(await readBrowser(home)) : [];
   const paired = all.find((p) => p.profile === profile);
@@ -172,7 +173,11 @@ export async function findPwToken(
     paired.where === "doppler"));
   if (!shared) {
     const own = parsePwToken((await io.keychain.get(profile)) ?? "");
-    return own ? { token: own, where: "keychain" } : null;
+    if (own) return { token: own, where: "keychain" };
+    // A run in a profile nobody paired may still be handed its token in the environment (a test machine does this):
+    // the wrong Chrome's token just doesn't connect. Pairing never takes it from there, or it would be recorded as this one's.
+    const given = !paired && !forPairing ? parsePwToken(io.env(PW_TOKEN_ENV) ?? "") : null;
+    return given ? { token: given, where: "environment" } : null;
   }
   const fromEnv = parsePwToken(io.env(PW_TOKEN_ENV) ?? "");
   if (fromEnv) return { token: fromEnv, where: "environment" };
@@ -258,7 +263,7 @@ export async function cmdPairPlaywright(c: Ctx, flags: Flags, io: PwIO = realPwI
     return 2;
   }
   // with --to the human is choosing where the token lives, so it is asked for (or piped) rather than looked up
-  let found = to ? null : await findPwToken(profile, io, c.home);
+  let found = to ? null : await findPwToken(profile, io, c.home, true);
   if (!found && io.kind === "none" && (to === null || to === "keychain")) {
     // Windows: Keystand has no vault of its own to write the token to; the environment or Doppler holds it
     say(
