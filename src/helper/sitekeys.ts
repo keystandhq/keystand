@@ -91,6 +91,9 @@ export function siteRecord(
   let sid = siteId(row as any);
   // the same "id" on several rows describes the markup, not this key
   if (sid && rows !== null && rows.filter((r) => siteId(r as any) === sid).length !== 1) sid = null;
+  // the recipe's rowText found the new row and there are no other rows here to prove an attribute unique against:
+  // pin by the rowText (Postman: every row carries data-aether-id=aether-text)
+  if (rows === null && rm && squash(row.text).includes(squash(rm))) sid = null;
   const rec: Obj = {
     display: row.display ?? null,
     siteKeyId: sid,
