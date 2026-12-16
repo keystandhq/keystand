@@ -222,3 +222,14 @@ Deno.test("welcome: a form headed Create a workspace gets its one Name filled, w
     null,
   ]);
 });
+
+Deno.test("welcome: Skip to console is a skip; Continue to <product> is a way on, Continue to a provider is not", () => {
+  const s = nextMove({ options: [], buttons: ["ADD PAYMENT METHOD", "SKIP TO CONSOLE"] });
+  if (s?.kind !== "skip" || s.text !== "SKIP TO CONSOLE") throw new Error(JSON.stringify(s));
+  if (nextMove({ options: [], buttons: ["Skip to content"] }) !== null) throw new Error("a11y link");
+  const c = nextMove({ options: [], buttons: ["Continue to Axiom"], afterOption: true });
+  if (c?.kind !== "advance") throw new Error(JSON.stringify(c));
+  if (nextMove({ options: [], buttons: ["Continue to GitHub"], afterOption: true }) !== null) {
+    throw new Error("provider");
+  }
+});

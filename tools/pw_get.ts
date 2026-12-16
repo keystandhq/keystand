@@ -16,7 +16,7 @@ import {
 import { checkKey, type CheckVerdict } from "./pw_check.ts";
 import { emailCodeReader } from "./pw_gmail.ts";
 import { jobPolicy } from "../src/helper/policy.ts";
-import { isApplication, isWaitlist, nextMove, SKIP, STAY, welcomeValues } from "../src/playwright/welcome.ts";
+import { ADVANCE, isApplication, isWaitlist, nextMove, SKIP, STAY, welcomeValues } from "../src/playwright/welcome.ts";
 import { urlOn } from "../src/core/pyurl.ts";
 import * as fs from "../src/core/fs.ts";
 
@@ -611,7 +611,12 @@ export async function answerWelcome(
         r.setAttribute("data-ks-option", String(options.length));
         options.push(w);
       }
+      // a default the site chose stands, unless the choice is about a plan or money: then nothing leads on from here
       const answered = groups.size > 0 && !open.length;
+      const paid = answered &&
+        /[$€£]|\b(pay|paid|plans?|pricing|per month|trial|upgrade|subscri\w*|credits?|billing)\b/i.test(
+          all.map((r) => words(r)).join(" "),
+        );
       // while a dialog or modal is up, only its own controls count: the page behind it is covered anyway
       const overlay = Array.from(
         document.querySelectorAll("[role=dialog],[role=alertdialog],[aria-modal=true],dialog[open]"),
@@ -634,14 +639,16 @@ export async function answerWelcome(
       // the screen's words too: the steps of one questionnaire often share a URL and their buttons (Cohere, 1 of 3)
       const words500 = scope.map((r) => (r === document ? document.body : r as HTMLElement)?.innerText ?? "").join(" ")
         .replace(/\s+/g, " ").slice(0, 500);
-      return { options, answered, buttons, words: words500 };
+      return { options, answered, paid, buttons, words: words500 };
     }).catch(() => null);
     if (!seen) break;
     // a Skip that leaves the same screen up did nothing (Exa draws one over required questions): look past it next time
     const screen = JSON.stringify([page.url(), seen]);
     if (lastSkip && screen === lastSkip.screen) dead.add(lastSkip.text);
     lastSkip = null;
-    const buttons = seen.buttons.filter((b) => !dead.has(b.replace(/\s+/g, " ").trim()));
+    let buttons = seen.buttons.filter((b) => !dead.has(b.replace(/\s+/g, " ").trim()));
+    // a plan or a price is already selected: going on would take it, so only a way past the screen may be pressed
+    if (seen.paid) buttons = buttons.filter((b) => !ADVANCE.test(b.trim()));
     const mv = nextMove(
       seen.options.length ? { options: seen.options, buttons } : {
         options: [],
