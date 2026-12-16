@@ -237,8 +237,11 @@ Deno.test({
       consent: consent("To continue, Google will share your name, email address with Demo."),
     }, async (page, fns) => {
       // deno-lint-ignore no-explicit-any
-      await page.context().route("https://demo.test/signup", (r: any) =>
-        r.fulfill({ status: 200, contentType: "text/html", body: SITE_LOGIN.replaceAll("Sign in", "Sign up") }));
+      await page.context().route(
+        "https://demo.test/signup",
+        (r: any) =>
+          r.fulfill({ status: 200, contentType: "text/html", body: SITE_LOGIN.replaceAll("Sign in", "Sign up") }),
+      );
       const r = await signInSSO(page, { ...plan, loginPatterns: ["/login", "/signup"] }, fns, {
         profile: "me@example.org",
         providers: ["google"],

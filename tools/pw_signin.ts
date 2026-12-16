@@ -120,7 +120,8 @@ export async function signInSSO(
       // "Sign up with Google" button is still on the page.
       // deno-lint-ignore no-explicit-any
       const loginShown = await (cur as any).getByRole?.("button", {
-        name: /^(last used:? +)?(continue|sign ?in|sign ?up|log ?in) with (google|github|microsoft)( +\(?last used\)?)?$/i,
+        name:
+          /^(last used:? +)?(continue|sign ?in|sign ?up|log ?in) with (google|github|microsoft)( +\(?last used\)?)?$/i,
       }).first().isVisible().catch(() => false);
       const onKeys = !loginShown && !!plan.keysPage &&
         url.split(/[?#]/)[0] === plan.keysPage.split(/[?#]/)[0];
