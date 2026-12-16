@@ -636,6 +636,22 @@ export function optionalRule(c: Ctx, optionals: number[], mints: number[]): void
   }
 }
 
+// A step note that describes a new account's first-time screen (an onboarding panel, a welcome dialog, a default-region
+// prompt) is a lesson a person reads and the engine ignores: it must also be a step, an `optional` one, or a recipe that
+// worked on an old account fails on a fresh one (recipes must work from sign-up).
+const FIRST_TIME_NOTE =
+  /\b(onboarding|welcome (?:dialog|panel|modal|page|screen)|first[- ]time|new (?:account|organi[sz]ation|user)|set default region)\b/i;
+export function firstTimeRule(c: Ctx, steps: unknown[], optionals: number[]): void {
+  if (optionals.length) return;
+  steps.forEach((st, i) => {
+    if (isObj(st) && isStr(st.note) && FIRST_TIME_NOTE.test(st.note)) {
+      c.W.push(
+        `steps[${i}].note: describes first-time setup but no step is optional; add one (engine 13) so a new account works`,
+      );
+    }
+  });
+}
+
 function lintStepsV1(c: Ctx): void {
   const { r, E } = c;
   let steps = r.steps;
@@ -721,6 +737,7 @@ function lintStepsV1(c: Ctx): void {
   });
   mintOrderRules(c, mints, reads, steps.length, (i) => isObj(steps[i]) ? steps[i].action === "click" : null, isApi);
   optionalRule(c, optionals, mints);
+  firstTimeRule(c, steps, optionals);
   if (reads.length === 1 && mints.length === 1) {
     const rd = steps[reads[0]] as Obj, mt = steps[mints[0]] as Obj;
     const words = [...labelAlts(mt.text), ...["selector", "textRe"].filter((k) => isStr(mt[k])).map((k) => mt[k])];
