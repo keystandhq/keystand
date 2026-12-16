@@ -104,7 +104,8 @@ async function readRows(
     // AND our key's name is drawn on the same line as the button. Without the second rule a row of ours that has no
     // button would be joined with the next key's row, and that key's button pressed. A box that holds a second such
     // button is the list, never a row.
-    if ((button || selector) && !document.querySelector("tbody > tr, [role=row]")) {
+    // (a responsive page keeps its table in the DOM, hidden, and draws cards in a narrow window: only a shown row counts)
+    if ((button || selector) && !Array.from(document.querySelectorAll("tbody > tr, [role=row]")).some(vis)) {
       let found: Element[] = [];
       if (selector) {
         try {

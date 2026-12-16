@@ -289,6 +289,37 @@ Deno.test({
 });
 
 Deno.test({
+  name: "playwright revoke: a responsive list whose table is hidden is read from the cards the window shows",
+  ignore: !HAVE,
+  async fn() {
+    const html = `<!doctype html><title>keys</title><nav><ul><li>Home</li><li>Settings</li></ul></nav>
+<table style="display:none"><tbody><tr><td>ks-test-card</td><td><button>Delete</button></td></tr></tbody></table>
+<div id=list>
+ <div id=ours><div>ks-test-card</div><div>created today</div><div><button id=del>Delete</button></div></div>
+ <div><div>Initial Key</div><div>created today</div><div><button onclick="document.title='wrong'">Delete</button></div></div>
+</div>
+<script>
+ if(localStorage.gone){ours.remove()}
+ else del.onclick=()=>{localStorage.gone=1; ours.remove()};
+</script>`;
+    const target = {
+      site: "demo",
+      domains: ["cards.test"],
+      keysPage: "https://cards.test/keys",
+      revoke: { rowText: "{label}", rowButton: "Delete" },
+    };
+    await withPage("cards.test", { "/**": html }, async (page) => {
+      const r = await runRevoke(page, target, {
+        label: "ks-test-card",
+        key: "sk_abcdefghijklmnopqrstuvwxyz0123",
+        approve: () => Promise.resolve(true),
+      });
+      assertEquals(r.status, "revoked", String(r.reason));
+    });
+  },
+});
+
+Deno.test({
   name: "playwright run: a step with only a text pattern uses the caller's --scope value; no value is an error",
   ignore: !HAVE,
   async fn() {
