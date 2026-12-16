@@ -98,8 +98,14 @@ async function readRows(
   const raw = await page.evaluate(([button, selector, ours]: string[]) => {
     document.querySelectorAll("[data-ks-row]").forEach((e) => e.removeAttribute("data-ks-row"));
     const vis = (el: Element) => (el as HTMLElement).offsetParent !== null;
+    // a header row is not a key's row; a row whose first cell is its own heading (<th>name</th><td>…) is one (Speechmatics)
+    const header = (el: Element) => {
+      if (el.querySelector("[role=columnheader], th[scope=col]")) return true;
+      const th = el.querySelectorAll("th");
+      return th.length > 0 && !(th.length === 1 && el.firstElementChild === th[0] && !!el.querySelector("td"));
+    };
     const cands = Array.from(document.body.querySelectorAll("tbody > tr, [role=row], li")).filter((el) =>
-      vis(el) && !el.querySelector("th, [role=columnheader]") && ((el as HTMLElement).innerText || "").trim()
+      vis(el) && !header(el) && ((el as HTMLElement).innerText || "").trim()
     );
     // A list built from plain divs has no row element (Convex). The row is the nearest box around one of the recipe's row
     // buttons that says anything besides the button. The button's own cell may say something too ("Created 2m ago

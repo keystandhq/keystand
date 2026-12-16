@@ -792,6 +792,25 @@ Deno.test({
 });
 
 Deno.test({
+  name: "playwright revoke: a row whose name is its own <th> is a row; the header row is not",
+  ignore: !HAVE,
+  async fn() {
+    const html = `<!doctype html><title>keys</title><table><tbody>
+<tr id=head><th>Name</th><th>Created</th><th><button id=no>Delete</button></th></tr>
+<tr><th>production</th><td>today</td><td><button id=other>Delete</button></td></tr>
+<tr id=ours><th>ks-test-ours</th><td>today</td><td><button id=del>Delete</button></td></tr></tbody></table>
+<div id=dlg role=dialog style="display:none"><p>Delete ks-test-ours?</p><button id=cf>Delete key</button></div>
+<script>window.wrong=false; no.onclick=other.onclick=()=>{window.wrong=true}; del.onclick=()=>{dlg.style.display='block'}; cf.onclick=()=>{ours.remove();dlg.style.display='none'; localStorage.gone=1}; if(localStorage.gone) ours.remove();</script>`;
+    await withPage("divs.test", { "/**": html }, async (page) => {
+      const target = { ...divTarget, revoke: { ...divTarget.revoke, confirmButton: "Delete key" } };
+      const r = await runRevoke(page, target, divOpts);
+      assertEquals(r.status, "revoked", JSON.stringify(r));
+      assertEquals(await page.evaluate(() => (globalThis as any).wrong), false);
+    });
+  },
+});
+
+Deno.test({
   name: "playwright revoke: a confirm button that revokes every token is not pressed, whatever the recipe calls it",
   ignore: !HAVE,
   async fn() {
