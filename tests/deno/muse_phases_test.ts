@@ -299,3 +299,21 @@ Deno.test("muse phases: a named row menu (More actions) before the Delete item i
     } as typeof r,
   );
 });
+
+Deno.test("muse phases: a delete behind the browser's confirm() carries its words, without the run's key name", () => {
+  const page = "app.test/my";
+  const of = (said: string) =>
+    phasesFromRecording([
+      { kind: "run", label: "ks-muse-ab12" },
+      { kind: "step", do: "fill", value: "ks-muse-ab12", page, el: { id: "name" } },
+      { kind: "step", do: "click", text: "Add", page, creates_key: true },
+      { kind: "step", do: "click", text: "Delete", page, el: { inRow: "ks-muse-ab12" }, nativeConfirm: said },
+      { kind: "done" },
+    ]).revoke?.nativeConfirm;
+  assertEquals(
+    of("Delete this API key? Apps using it will stop working."),
+    "Delete this API key? Apps using it will stop working.",
+  );
+  assertEquals(of('Are you sure you want to delete "ks-muse-ab12"?'), "Are you sure you want to delete");
+  assertEquals(of("OK?"), undefined);
+});

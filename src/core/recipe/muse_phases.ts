@@ -33,6 +33,8 @@ export interface RecRow {
   /** what the guide found when it tried `selector` on the page before pressing */
   selectorOk?: string;
   objective?: string;
+  /** the words of the browser confirm() this click opened, which the guide answered OK */
+  nativeConfirm?: string;
   /** Muse's word that this is the one click which makes the key */
   creates_key?: boolean;
   /** Muse's word for where in the flow the step is, and whether only a new account sees it */
@@ -62,6 +64,7 @@ export interface MusePhases {
       menuItem?: string;
       confirmType?: string;
       confirmButton?: string;
+      nativeConfirm?: string;
       note: string;
     }
     | null;
@@ -97,6 +100,15 @@ const attr = (name: string, value: string) => {
 };
 // an option's date is today's ("30 days (Jan 15, 2027)"): the words before it are the control
 const undated = (t: string) => t.replace(/\s*\([^()]*\b(?:19|20)\d\d\b[^()]*\)\s*$/, "");
+
+// A delete behind the browser's own confirm(): the runner answers OK only to words the recipe names, so the recipe gets
+// the longest part of what it said that doesn't name this run's key.
+function nativeOf(rows: (RecRow | undefined)[]): { nativeConfirm?: string } {
+  const said = rows.find((r) => r?.nativeConfirm)?.nativeConfirm ?? "";
+  const part = said.split(/ks-muse-[0-9a-z]+|<masked>|<email>|["'“”]/).map((x) => x.trim())
+    .sort((a, b) => b.length - a.length)[0] ?? "";
+  return part.length >= 8 && /delete|remove|revoke/i.test(part) ? { nativeConfirm: part } : {};
+}
 
 export function phasesFromRecording(rows: RecRow[]): MusePhases {
   const label = rows.find((r) => r.kind === "run")?.label ?? "";
@@ -356,6 +368,7 @@ export function phasesFromRecording(rows: RecRow[]): MusePhases {
       ...(item ? { menuItem: unnamed(item.text!) } : {}),
       ...(confirm && confirmType ? { confirmType } : {}),
       ...(confirm ? { confirmButton: unnamed(confirm.text!) } : {}),
+      ...nativeOf([d, item, confirm]),
       note: `from the recording: ${wordsOf(d)}${
         confirm ? `, then ${wordsOf(confirm)}` : ""
       }. Found by the key's name alone; check it on a replay (a list that is not a table is not read by the runners yet).`,
