@@ -301,6 +301,67 @@ Deno.test({
 });
 
 Deno.test({
+  name: "playwright sign-in: a new account's drawn terms checkbox is ticked on its button, then submitted (Novita)",
+  ignore: !HAVE,
+  async fn() {
+    const email = "jane.doe@example.org";
+    const to = consent("To continue, Google will share your name, email address with Demo.").replace(
+      "https://demo.test/keys",
+      "https://demo.test/login?oauth_signup=1",
+    );
+    const terms = `<!doctype html><h1>Review our terms</h1><form onsubmit="return false">
+      <div><button type=button role=checkbox aria-checked=false style="width:16px;height:16px"
+        onclick="this.setAttribute('aria-checked', this.getAttribute('aria-checked') === 'true' ? 'false' : 'true')"></button>
+        <input type=checkbox aria-hidden=true tabindex=-1 style="opacity:0.01;width:16px;height:16px" name=agreementAccepted>
+        <label>I agree to the Terms of Service and Privacy Policy</label></div>
+      <button onclick="if (document.querySelector('[role=checkbox]').getAttribute('aria-checked') === 'true') location = '/keys'">Agree and continue</button></form>`;
+    await withSite({ chooser: chooser(email), consent: to }, async (page, fns) => {
+      // deno-lint-ignore no-explicit-any
+      await page.context().route(
+        "https://demo.test/login?oauth_signup=1",
+        (r: any) => r.fulfill({ status: 200, contentType: "text/html", body: terms }),
+      );
+      const r = await signInSSO(page, plan, fns, { profile: email, providers: ["google"], policy: ALLOW });
+      assert(r.ok, JSON.stringify(r));
+      assertEquals(page.url(), "https://demo.test/keys");
+    });
+  },
+});
+
+Deno.test({
+  name: "playwright sign-in: a terms wall over the keys page is accepted only in this run's sign-up",
+  ignore: !HAVE,
+  async fn() {
+    const dir = await Deno.makeTempDir({ prefix: "keystand-pw-" });
+    const s = await launchFresh(dir);
+    try {
+      // deno-lint-ignore no-explicit-any
+      const page = s.page as any;
+      await page.context().route("https://demo.test/keys", (r: any) =>
+        r.fulfill({
+          status: 200,
+          contentType: "text/html",
+          body: `<!doctype html><h1>API keys</h1><button>New key</button>
+            <div role=dialog><h2>Terms of Service</h2><p>You must accept the Terms of Service and Acceptable Use Policy before you can use Demo.</p>
+            <button onclick="this.closest('[role=dialog]').remove(); document.title = 'accepted'">Agree and continue</button></div>`,
+        }));
+      await page.goto("https://demo.test/keys");
+      const fns = await loadSigninFns(`${ROOT}/extension`);
+      const gate = (signup: boolean, policy: SigninPolicy) =>
+        acceptTermsGate(page, ["demo.test"], fns, { profile: "me@example.org", policy, signup });
+      assertEquals(await gate(false, ALLOW), false);
+      assertEquals(await gate(true, { ...ALLOW, accept_terms: false }), false);
+      assert((await page.title()) !== "accepted");
+      assertEquals(await gate(true, ALLOW), true);
+      assertEquals(await page.title(), "accepted");
+    } finally {
+      await s.close();
+      await Deno.remove(dir, { recursive: true }).catch(() => {});
+    }
+  },
+});
+
+Deno.test({
   name: "playwright sign-in: 'no account here yet' follows the site's sign-up link and presses Google again there",
   ignore: !HAVE,
   async fn() {

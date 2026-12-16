@@ -1276,3 +1276,42 @@ Deno.test({
     });
   },
 });
+
+Deno.test({
+  name:
+    "playwright revoke: an icon-only row button is named by its title; a title that names something else is not pressed",
+  ignore: !HAVE,
+  async fn() {
+    const rows = (title: string) =>
+      `<!doctype html><table>${
+        ["ks-test-a", "other-key"].map((n) =>
+          `<tr><td>${n}</td><td><button title="${title}" style="width:20px;height:20px" onclick="this.closest('tr').remove();localStorage.setItem('gone:${n}','1')"></button></td></tr>`
+        ).join("")
+      }</table><script>for (const tr of document.querySelectorAll('tr')) if (localStorage.getItem('gone:' + tr.cells[0].textContent)) tr.remove()</script>`;
+    const target = {
+      site: "demo",
+      domains: ["demo.test"],
+      keysPage: "https://demo.test/keys",
+      revoke: {
+        rowText: "{label}",
+        rowButton: "Delete token",
+        rowButtonSelector: "button[title]",
+      },
+    };
+    const opts = { key: "x".repeat(40), label: "ks-test-a", approve: () => Promise.resolve(true) };
+    await withPage("demo.test", { "/keys": rows("Edit token") }, async (page) => {
+      // deno-lint-ignore no-explicit-any
+      const r = await runRevoke(page, target as any, opts as any);
+      assertEquals(r.status, "needs-human", JSON.stringify(r));
+      assertEquals(await page.evaluate(() => document.querySelectorAll("tr").length), 2);
+    });
+    await withPage("demo.test", { "/keys": rows("Delete token") }, async (page) => {
+      // deno-lint-ignore no-explicit-any
+      await runRevoke(page, target as any, opts as any);
+      assertEquals(
+        await page.evaluate(() => [...document.querySelectorAll("td:first-child")].map((e) => e.textContent)),
+        ["other-key"],
+      );
+    });
+  },
+});

@@ -149,6 +149,29 @@ for (const words of ["Reject Non-Essential", "Reject optional", "Reject All, Exc
 }
 
 Deno.test({
+  name: "layers: a cookie dialog known only by its words is declined; a dialog that is not about cookies is left alone",
+  ignore: !HAVE,
+  async fn() {
+    const core = await import(Deno.env.get("KEYSTAND_PW_CORE") ?? ["npm:playwright-core", "1.66.0"].join("@"));
+    const b = await (core.chromium ?? core.default.chromium).launch({ channel: "chrome", headless: true });
+    try {
+      const page = await b.newPage();
+      await page.setContent(`<div role=dialog><h2>Privacy choices</h2><p>We use cookies to keep you signed in.</p>
+        <button onclick="document.title='accepted'">Accept all</button>
+        <button onclick="document.title='rejected';this.parentElement.remove()">Reject optional</button></div>`);
+      assertEquals(await declineBanners(page), 1);
+      assertEquals(await page.title(), "rejected");
+      await page.setContent(`<title>x</title><div role=dialog><p>Decline the invitation to this team?</p>
+        <button onclick="document.title='pressed'">Decline</button></div>`);
+      assertEquals(await declineBanners(page), 0);
+      assertEquals(await page.title(), "x");
+    } finally {
+      await b.close();
+    }
+  },
+});
+
+Deno.test({
   name: "layers: a consent banner is declined, never accepted, and the control it covered is pressed",
   ignore: !HAVE,
   async fn() {

@@ -99,3 +99,8 @@ Deno.test("welcome: 'where did you hear about us' is answered Somewhere else", (
 Deno.test("welcome: joining someone's organization is never an answer (PostHog's sign-up form)", () => {
   assertEquals(nextMove({ options: [], buttons: ["Trying to join an existing organization?"] }), null);
 });
+
+Deno.test('welcome: "Skip this step" is a skip, ahead of Continue (Cohere)', () => {
+  const mv = nextMove({ options: [], buttons: ["Continue", "Back", "Skip this step"] });
+  if (mv?.kind !== "skip" || mv.text !== "Skip this step") throw new Error(JSON.stringify(mv));
+});
