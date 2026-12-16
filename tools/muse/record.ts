@@ -13,6 +13,8 @@ if (!domain || !/^[a-z0-9.-]+$/.test(domain) || !win || !/^\d+$/.test(win)) {
   Deno.exit(2);
 }
 const minutes = Number(flag("--minutes") ?? 20);
+// A finished run goes quiet: end by itself after this long with nothing new, instead of holding Muse until --minutes.
+const idleMinutes = Number(flag("--idle") ?? 4);
 const label = "ks-muse-" + crypto.randomUUID().slice(0, 4);
 const domains = [domain, `www.${domain}`, `api.${domain}`];
 // Raw recordings are kept, and written there as they happen: the private keystand-internal checkout when it is beside this
@@ -134,7 +136,17 @@ Deno.addSignalListener("SIGTERM", () => {
 });
 await Deno.writeTextFile(out, JSON.stringify({ kind: "run", domain, label, ts: Date.now() }) + "\n");
 const end = Date.now() + minutes * 60_000;
+let lastNew = Date.now(), had = 0;
 while (Date.now() < end && !stopping) {
+  if (recorded.length !== had) [had, lastNew] = [recorded.length, Date.now()];
+  if (Date.now() - lastNew > idleMinutes * 60_000) {
+    console.log(
+      had
+        ? `nothing new for ${idleMinutes} minutes: Muse is done or stuck, ask it which. Saving.`
+        : `nothing recorded in ${idleMinutes} minutes: did Muse get the task, in this window? Stopping.`,
+    );
+    break;
+  }
   for (const u of await googleUrls()) {
     const e = parseOauth(u, domain);
     const k = e ? JSON.stringify(e) : "";
