@@ -94,3 +94,101 @@ Deno.test({
     }
   },
 });
+
+const ASKS = `<!doctype html><meta charset=utf-8><title>Welcome</title><h1>Create your account</h1>
+<div class="cookie-banner" style="position:fixed;bottom:0">We use cookies to track you. <button>Accept all</button><button id=reject>Reject</button></div>
+<form onsubmit="return false">
+ <fieldset><legend>How big is your team?</legend>
+  <label><input type=radio name=size value=1> Just me</label>
+  <label><input type=radio name=size value=2 id=team> 2-10 people</label></fieldset>
+ <label>Where did you hear about us?
+  <select id=src><option>Pick one</option><option>Twitter</option><option>A friend</option></select></label>
+ <label><input type=checkbox id=news checked required> Send me product news and offers from partners</label>
+ <label><input type=checkbox id=tos required> I am 18 or older and accept the <a href="https://asks.test/terms?ref=abc">Terms</a></label>
+ <label>Company <input id=company placeholder="Company name"></label>
+ <p>By continuing you agree to our <a href="https://asks.test/privacy">Privacy Policy</a> and to model training on your data.</p>
+ <button id=toast>Save</button><button id=warn>Continue</button>
+</form>
+<script>
+toast.onclick = () => { const t = document.createElement('div'); t.setAttribute('role','status');
+  t.textContent = 'Heads up: free keys expire after 30 days'; document.body.appendChild(t); setTimeout(() => t.remove(), 700); };
+warn.onclick = () => alert('Your trial ends in 14 days');
+</script>`;
+
+Deno.test({
+  name: "muse recorder: questions, pre-ticked boxes, agreements, banners, short-lived toasts and alerts",
+  ignore: !HAVE,
+  async fn() {
+    const js = (await Deno.readTextFile(`${ROOT}/tools/muse/recorder.js`)).replace(
+      "__KS_LABEL__",
+      JSON.stringify(LABEL),
+    );
+    const dir = await Deno.makeTempDir({ prefix: "keystand-pw-" });
+    const s = await launchFresh(dir, { headless: true });
+    try {
+      // deno-lint-ignore no-explicit-any
+      const p = s.page as any;
+      await p.context().route(
+        "https://asks.test/**",
+        (r: any) => r.fulfill({ status: 200, contentType: "text/html", body: ASKS }),
+      );
+      p.on("dialog", (d: any) => d.accept());
+      await p.goto("https://asks.test/signup");
+      // deno-lint-ignore no-explicit-any
+      const all: any[] = [];
+      const poll = async () => void all.push(...JSON.parse(await p.evaluate(js)));
+      await poll();
+      const find = (f: (e: any) => boolean) => all.find(f);
+
+      // on screen, nobody has touched anything
+      const banner = find((e) => e.kind === "seen" && e.what === "cookies");
+      assertEquals(banner?.buttons, ["Accept all", "Reject"]);
+      const size = find((e) => e.kind === "question" && e.question === "How big is your team?");
+      assertEquals([size?.type, size?.options], ["radio", ["Just me", "2-10 people"]]);
+      const src = find((e) => e.kind === "question" && e.type === "select");
+      assertEquals(src?.options, ["Pick one", "Twitter", "A friend"]);
+      assert(src?.question.startsWith("Where did you hear about us?"));
+      const news = find((e) => e.kind === "question" && /product news/.test(e.question));
+      assertEquals([news?.ticked, news?.required], [true, true]);
+      const tos = find((e) => e.kind === "question" && /18 or older/.test(e.question));
+      assertEquals([tos?.ticked, tos?.links], [false, ["https://asks.test/terms"]]);
+      assert(find((e) => e.kind === "question" && e.type === "text" && e.question === "Company"));
+      const fine = find((e) => e.kind === "seen" && e.what === "agreement");
+      assert(/model training on your data/.test(fine?.text));
+      assertEquals(fine?.links, ["https://asks.test/privacy"]);
+
+      // gone again long before the next poll
+      await p.click("#toast");
+      await p.waitForTimeout(1600);
+      await poll();
+      assert(find((e) => e.kind === "seen" && /free keys expire after 30 days/.test(e.text)), "short-lived toast");
+
+      await p.click("#warn");
+      await p.waitForTimeout(300);
+      await poll();
+      assertEquals(find((e) => e.kind === "popup" && e.type === "alert")?.text, "Your trial ends in 14 days");
+
+      // what was answered, but never what was typed
+      await p.click("#team");
+      await p.selectOption("#src", { label: "A friend" });
+      await p.click("#news");
+      await p.fill("#company", "Sekrit Holdings");
+      await p.waitForTimeout(300);
+      await poll();
+      const answers = all.filter((e) => e.kind === "answer").map((e) => `${e.question} = ${e.answer}`);
+      assert(answers.includes("How big is your team? = 2-10 people"), answers.join(" | "));
+      assert(answers.some((a) => /Where did you hear.* = A friend$/.test(a)), answers.join(" | "));
+      assert(answers.some((a) => /product news.* = unticked$/.test(a)), answers.join(" | "));
+      assert(!JSON.stringify(all).includes("Sekrit"), "typed text is never recorded");
+
+      // each thing once, however many times we poll
+      const n = all.length;
+      await poll();
+      await poll();
+      assertEquals(all.length, n);
+    } finally {
+      await s.close();
+      await Deno.remove(dir, { recursive: true }).catch(() => {});
+    }
+  },
+});

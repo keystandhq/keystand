@@ -1,7 +1,8 @@
-// Record Muse walking a site: deno task learn-muse <domain> --window <Chrome window id> [--minutes 20]
+// Record Muse walking a site: deno task learn-muse <domain> --window <Chrome window id> [--minutes 20] [--save <dir>]
 // Reads only https tabs on <domain> and its subdomains in that one Chrome window (macOS; "Allow JavaScript from Apple Events" must be on in its
 // profile). Writes keystand-muse-<domain>.jsonl in the temp folder. A key value is held in memory for the check, never printed.
 import { type Check, lookUpCheck, proveCheck } from "./check.ts";
+import { parseOauth, summarize } from "./asks.ts";
 
 const a = Deno.args;
 const flag = (n: string) => (a.indexOf(n) >= 0 ? a[a.indexOf(n) + 1] : undefined);
@@ -55,8 +56,36 @@ async function inTabs(code: string): Promise<string[]> {
   return new TextDecoder().decode(r.stdout).split("\n").filter(Boolean);
 }
 
+// Sign-in URLs of this window's Google tabs: the URL only, no script is run on Google's pages.
+async function googleUrls(): Promise<string[]> {
+  const r = await new Deno.Command("osascript", {
+    args: [
+      "-e",
+      `tell application "Google Chrome"
+  set out to ""
+  repeat with w in (every window whose id is ${win})
+    repeat with t in tabs of w
+      if URL of t starts with "https://accounts.google.com/" then set out to out & (URL of t) & linefeed
+    end repeat
+  end repeat
+  return out
+end tell`,
+    ],
+    stdout: "piped",
+    stderr: "null",
+  }).output();
+  return new TextDecoder().decode(r.stdout).split("\n").filter(Boolean);
+}
+
 // deno-lint-ignore no-explicit-any
 function describe(e: any): string {
+  if (e.kind === "oauth") return `google is asked for: ${e.scopes.join(", ")}`;
+  if (e.kind === "answer") return `answer  "${e.question}" = ${e.answer}`;
+  if (e.kind === "question") {
+    const extra = e.type === "checkbox" ? (e.ticked ? "  (pre-ticked)" : "  (unticked)") : "";
+    return `asks    "${e.question}"${extra}${e.options ? `  [${e.options.join(" | ")}]` : ""}`;
+  }
+  if (e.kind === "seen") return `${e.what.padEnd(9)} "${e.text}"`;
   if (e.kind === "type") return `type    "${e.text}"`;
   if (e.kind === "popup") return `popup   "${e.text}"  -> ${e.answered}`;
   if (e.kind === "effect") {
@@ -79,19 +108,39 @@ const prompt = `On ${domain}, do all of this in order, without waiting for me:
 3. Wait 30 seconds. Then delete the key named ${label}, and only that one. Check it is gone.
 4. Find account settings and close the account.
 Click things on the page like a user, don't jump ahead by typing URLs. Wait 3 seconds after each page loads. Never repeat a key.
+Reject optional cookies. Leave or make marketing and newsletter boxes unticked. Accept terms only where signing up requires it.
+Skip surveys where you can; where you can't, pick the most neutral answer and don't invent a company or personal details.
+Look at every popup, banner and notice for a few seconds before closing it.
 Stop and tell me if you see a CAPTCHA, a password or anything about payment.`;
 console.log(`Test key name: ${label}\nRecording to: ${out}\n\nPaste this to Muse:\n\n${prompt}\n`);
 
 let check: Check | null = null, lookedUp = false;
-const lookup = lookUpCheck(domain, domains).then((c) => {
+lookUpCheck(domain, domains).then((c) => {
   check = c;
   lookedUp = true;
   console.log(c ? `docs say a key check is: GET ${c.url} (header ${c.header})` : "no key check found in the docs");
 });
 let key = "", proved = false;
+// deno-lint-ignore no-explicit-any
+const recorded: any[] = [];
+const save = flag("--save");
+let stopping = false;
+const oauthSeen = new Set<string>();
+Deno.addSignalListener("SIGTERM", () => {
+  stopping = true;
+});
 await Deno.writeTextFile(out, JSON.stringify({ kind: "run", domain, label, ts: Date.now() }) + "\n");
 const end = Date.now() + minutes * 60_000;
-while (Date.now() < end) {
+while (Date.now() < end && !stopping) {
+  for (const u of await googleUrls()) {
+    const e = parseOauth(u, domain);
+    const k = e ? JSON.stringify(e) : "";
+    if (!e || oauthSeen.has(k)) continue;
+    oauthSeen.add(k);
+    recorded.push(e);
+    await Deno.writeTextFile(out, k + "\n", { append: true });
+    console.log(describe(e));
+  }
   for (const line of await inTabs(js)) {
     let events: unknown[];
     try {
@@ -101,6 +150,7 @@ while (Date.now() < end) {
     }
     for (const e of events) {
       await Deno.writeTextFile(out, JSON.stringify(e) + "\n", { append: true });
+      recorded.push(e);
       const d = describe(e);
       if (d) console.log(d);
     }
@@ -117,4 +167,11 @@ while (Date.now() < end) {
   }
   await new Promise((f) => setTimeout(f, 500));
 }
-await lookup;
+if (save) {
+  const dir = `${save}/${domain}`;
+  await Deno.mkdir(dir, { recursive: true });
+  await Deno.copyFile(out, `${dir}/${new Date().toISOString().slice(0, 16).replace(":", "")}.jsonl`);
+  await Deno.writeTextFile(`${dir}/asks.json`, JSON.stringify(summarize(domain, recorded), null, 2) + "\n");
+  console.log(`saved ${dir}`);
+}
+Deno.exit(0);
