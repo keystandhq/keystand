@@ -43,6 +43,7 @@ function fakeIO(
       del: (a) => Promise.resolve(kc.delete(a)),
     },
     doppler: () => Promise.resolve(o.doppler ?? null),
+    place: { read: () => Promise.resolve(null), write: () => Promise.resolve(null) },
     term: {
       stdinTty: () => o.tty ?? true,
       hidden: (p) => {

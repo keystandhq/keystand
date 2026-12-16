@@ -1313,6 +1313,10 @@ export const REF: Record<string, Ref> = {
       ["--profile P", "With `playwright`: the Chrome profile folder (Default, Profile 1...)."],
       ["--stdin", "With `playwright`: read the token from a pipe."],
       [
+        "--to WHERE",
+        "With `playwright`: where to keep the token. `keychain` (default), `doppler:project=P,config=C` or `file:PATH` (a gitignored file).",
+      ],
+      [
         "--use",
         "With `playwright`: make Playwright the default browser (otherwise both, the Keystand extension first).",
       ],

@@ -13,6 +13,7 @@ import { realVault } from "../helper/pwvault.ts";
 import { resolveBin } from "../helper/stores/runner.ts";
 import { TERMINAL_CONSENT_REQUIRED, terminalConsent } from "../helper/consent.ts";
 import { CONSENT_FIRST } from "./consent.ts";
+import { parsePlace, placeWords, type PwPlace, readPlace, writePlace } from "../helper/pwplace.ts";
 
 export const BROWSER_FILE = "browser.json";
 export type Backend = "keystand" | "playwright" | "both";
@@ -20,7 +21,9 @@ export type Backend = "keystand" | "playwright" | "both";
 export interface PwPairing {
   profile: string;
   at: string;
-  where: "keychain" | "environment" | "doppler";
+  where: "keychain" | "environment" | "doppler" | "file";
+  /** where `--to` put the token, when that is not the OS vault; read first for this profile */
+  place?: PwPlace;
   /** Chrome's own user-data folder, when it is not the standard one (a Chrome started with --user-data-dir) */
   chromeDir?: string;
   /** what `keystand get` runs when the browser is Playwright: this checkout's tools/pw_job.ts under deno (recorded at
@@ -43,6 +46,7 @@ export interface PwIO {
     del(acct: string): Promise<boolean>;
   };
   doppler: () => Promise<string | null>;
+  place: { read(p: PwPlace): Promise<string | null>; write(p: PwPlace, token: string): Promise<string | null> };
   term: { stdinTty(): boolean; hidden(prompt: string): Promise<string | null>; stdin(): Promise<string> };
   now: () => Date;
 }
@@ -53,6 +57,7 @@ export function realPwIO(): PwIO {
     env: (n) => cenv(n) ?? Deno.env.get(n),
     keychain: { get: v.get, has: v.has, set: v.set, del: v.del },
     doppler: v.doppler,
+    place: { read: readPlace, write: writePlace },
     kind: v.kind,
     term: {
       stdinTty: () => Deno.stdin.isTerminal(),
@@ -98,11 +103,18 @@ async function writeBrowser(home: string, b: BrowserConfig) {
   await fs.writeAtomic0600(join(home, BROWSER_FILE), JSON.stringify(b, null, 2) + "\n");
 }
 
-/** The token from the vault, in order: the environment, the Keychain, Doppler. Used by the Playwright runner. */
+/** The token, in order: where `pair playwright --to` put it (for that profile), the environment, the Keychain, Doppler.
+ * Used by the Playwright runner. */
 export async function findPwToken(
   profile: string,
   io: PwIO,
+  home: string | null = null,
 ): Promise<{ token: string; where: PwPairing["where"] } | null> {
+  const paired = home ? (await readBrowser(home)).playwright : undefined;
+  if (paired?.place && paired.profile === profile) {
+    const t = parsePwToken((await io.place.read(paired.place)) ?? "");
+    if (t) return { token: t, where: paired.place.kind };
+  }
   const fromEnv = parsePwToken(io.env(PW_TOKEN_ENV) ?? "");
   if (fromEnv) return { token: fromEnv, where: "environment" };
   const kc = parsePwToken((await io.keychain.get(profile)) ?? "");
@@ -125,7 +137,7 @@ async function isFile(path: string): Promise<boolean> {
   }
 }
 
-/** keystand pair playwright [--profile Default] [--stdin] [--use] [--json] */
+/** keystand pair playwright [--profile Default] [--to keychain|doppler:…|file:…] [--stdin] [--use] [--json] */
 export async function cmdPairPlaywright(c: Ctx, flags: Flags, io: PwIO = realPwIO()): Promise<number> {
   const asJson = !!flags["--json"];
   const profile = typeof flags["--profile"] === "string" ? flags["--profile"] : "Default";
@@ -153,6 +165,15 @@ export async function cmdPairPlaywright(c: Ctx, flags: Flags, io: PwIO = realPwI
     return 2;
   }
   const say = (o: Record<string, unknown>, text: string) => (asJson ? c.out(JSON.stringify(o, null, 2)) : c.out(text));
+  let to: "keychain" | PwPlace | null = null;
+  if ("--to" in flags) {
+    const t = parsePlace(typeof flags["--to"] === "string" ? flags["--to"] : "", Deno.cwd());
+    if (typeof t === "object" && "error" in t) {
+      c.err(`keystand: ${t.error}`);
+      return 2;
+    }
+    to = t;
+  }
   // The Playwright way has no setup page to click on: the consent to automation is given in a terminal first
   if (TERMINAL_CONSENT_REQUIRED && !(await terminalConsent(c.home))) {
     say({ paired: false, consent: false, human: CONSENT_FIRST }, `keystand: ${CONSENT_FIRST}, then pair again`);
@@ -167,8 +188,9 @@ export async function cmdPairPlaywright(c: Ctx, flags: Flags, io: PwIO = realPwI
     );
     return 2;
   }
-  let found = await findPwToken(profile, io);
-  if (!found && io.kind === "none") {
+  // with --to the human is choosing where the token lives, so it is asked for (or piped) rather than looked up
+  let found = to ? null : await findPwToken(profile, io, c.home);
+  if (!found && io.kind === "none" && (to === null || to === "keychain")) {
     // Windows: Keystand has no vault of its own to write the token to; the environment or Doppler holds it
     say(
       { paired: false, error: `set ${PW_TOKEN_ENV} first` },
@@ -210,24 +232,36 @@ export async function cmdPairPlaywright(c: Ctx, flags: Flags, io: PwIO = realPwI
       raw = null;
       return 1;
     }
-    if (!(await io.keychain.set(profile, token))) {
-      say(
-        { paired: false, error: "could not write the Keychain" },
-        "keystand: could not write to the Keychain (is it unlocked?). Nothing was stored.",
-      );
-      return 1;
+    if (to && to !== "keychain") {
+      const why = await io.place.write(to, token);
+      if (why) {
+        say({ paired: false, error: why }, `keystand: ${why}`);
+        return 1;
+      }
+      where = to.kind;
+    } else {
+      if (!(await io.keychain.set(profile, token))) {
+        say(
+          { paired: false, error: "could not write the Keychain" },
+          "keystand: could not write to the Keychain (is it unlocked?). Nothing was stored.",
+        );
+        return 1;
+      }
+      where = "keychain";
     }
-    where = "keychain";
   }
   found = null;
   const home = c.home;
   const prev = await readBrowser(home);
+  const place = to && to !== "keychain" ? to : to === null ? prev.playwright?.place : undefined;
+  runner ??= prev.playwright?.runner ?? null; // re-pairing to move the token keeps the runner
   // The last pairing decides the browser: pairing Playwright makes Playwright the browser (--keep leaves it as it was)
   const backend: Backend = flags["--keep"] ? (prev.backend === "playwright" ? "playwright" : "both") : "playwright";
   const pairing: PwPairing = {
     profile,
     at: io.now().toISOString(),
     where: where!,
+    ...(place && prev.playwright?.profile === profile || to && place ? { place } : {}),
     ...(chromeDir ? { chromeDir } : {}),
     ...(runner ? { runner } : {}),
   };
@@ -236,7 +270,9 @@ export async function cmdPairPlaywright(c: Ctx, flags: Flags, io: PwIO = realPwI
   token = null;
   say(
     { paired: true, profile, where, backend, token: dsc },
-    `paired: the Playwright Extension in Chrome profile ${profile} (token ${dsc}, in ${where}; never shown)\n` +
+    `paired: the Playwright Extension in Chrome profile ${profile} (token ${dsc}, in ${
+      pairing.place ? placeWords(pairing.place) : where
+    }; never shown)\n` +
       `browser: ${backend}${
         backend === "both"
           ? " (the Keystand extension stays the default)"
@@ -263,7 +299,11 @@ export async function pairListPlaywright(
   return {
     lines: [
       `paired   playwright  ${b.playwright.profile}  token ${
-        have ? "in the Keychain" : `in ${b.playwright.where}`
+        b.playwright.place
+          ? `in ${placeWords(b.playwright.place)}`
+          : have
+          ? "in the Keychain"
+          : `in ${b.playwright.where}`
       }  since ${b.playwright.at}  browser: ${b.backend}`,
     ],
     json: b.playwright,
@@ -275,6 +315,9 @@ export async function revokePlaywright(c: Ctx, io: PwIO = realPwIO()): Promise<n
   const b = await readBrowser(c.home);
   if (!b.playwright) return 0;
   await io.keychain.del(b.playwright.profile);
+  if (b.playwright.place) {
+    c.out(`the token is still in ${placeWords(b.playwright.place)}: delete it there if you want it gone`);
+  }
   await writeBrowser(c.home, {
     backend: b.backend === "playwright" ? "keystand" : b.backend === "both" ? "keystand" : b.backend,
   });

@@ -7,6 +7,9 @@ import { findPwToken, realPwIO } from "../src/cli/browser.ts";
 // the pinned npm version (joined, so the pii check does not read name@version as an email address)
 const CORE = ["npm:playwright-core", "1.66.0"].join("@");
 
+const keystandHome = () =>
+  Deno.env.get("KEYSTAND_HOME") ?? `${Deno.env.get("HOME") ?? Deno.env.get("USERPROFILE")}/.keystand`;
+
 // deno-lint-ignore no-explicit-any
 export async function loadCore(): Promise<any> {
   const local = Deno.env.get("KEYSTAND_PW_CORE");
@@ -48,7 +51,7 @@ export async function connectExtension(
   o: { profileDirectory?: string; token?: string; timeoutMs?: number; userDataDir?: string } = {},
 ): Promise<Session> {
   const core = await loadCore();
-  const token = o.token ?? (await findPwToken(o.profileDirectory ?? "Default", realPwIO()))?.token; // the vault: environment, Keychain, Doppler
+  const token = o.token ?? (await findPwToken(o.profileDirectory ?? "Default", realPwIO(), keystandHome()))?.token; // where it was paired to, else the vault
   const headers: Record<string, string> = { "x-playwright-extension-client-name": "keystand" };
   if (token) headers["x-playwright-extension-token"] = token;
   // a Chrome started with its own --user-data-dir (not the standard folder) says where, so the extension is found there
