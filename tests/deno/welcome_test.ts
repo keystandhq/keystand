@@ -114,3 +114,15 @@ Deno.test("welcome: an answer that gives up credits is never pressed", async () 
     if (nextMove({ options: [b], buttons: ["Continue"] })?.text === b) throw new Error(`chosen: ${b}`);
   }
 });
+
+Deno.test("welcome: a form headed Create a workspace gets its one Name filled, whatever the address", () => {
+  const n = { first: "Jane", last: "Doe" };
+  const at = "/settings/account/security";
+  assertEquals(welcomeValues(["name Name", "urlKey URL"], n, at, "Create a workspace"), ["Jane Doe test", null]);
+  assertEquals(welcomeValues(["name Name", "urlKey URL"], n, at, "API keys"), [null, null]);
+  assertEquals(welcomeValues(["name Name", "keyName Key name", "name Label name"], n, at, "Create a workspace"), [
+    null,
+    null,
+    null,
+  ]);
+});

@@ -67,7 +67,12 @@ export function isApplication(url: string, text: string): boolean {
 /** What to type into each empty text field of a new account's welcome form, from the field's own words (name, id, label),
  * or null to leave it alone. The person's name anywhere; a workspace or account name only on a setup page and only when the
  * form asks for exactly one. Never anything that could be a card, a code, a key, an address or a person to invite. */
-export function welcomeValues(fields: string[], n: { first: string; last: string }, path: string): (string | null)[] {
+export function welcomeValues(
+  fields: string[],
+  n: { first: string; last: string },
+  path: string,
+  heading = "",
+): (string | null)[] {
   const t = fields.map((f) => f.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").toLowerCase());
   const never =
     /\b(card|cvc|cvv|key|token|secret|code|otp|phone|e ?mail|url|website|domain|address|search|coupon|promo|referr?al|invite|password|user ?name|project|team)\b/;
@@ -82,6 +87,18 @@ export function welcomeValues(fields: string[], n: { first: string; last: string
       ? `${n.first} ${n.last}`
       : null
   );
+  // a form that says what it makes, wherever it is drawn (Linear: "Create a workspace" over a settings address): its one
+  // field called just "Name" is that workspace's name
+  const makes = /^\s*(create|name) (a |your )?(new )?(workspace|organi[sz]ation)\s*$/i.test(heading);
+  if (makes) {
+    const bare = t.map((x, i) => [x, i] as const).filter(([x]) =>
+      !never.test(x) && /\bname\b/.test(x) && !/first|last|full|given|family|your name|company/.test(x)
+    );
+    if (bare.length === 1 && !out[bare[0][1]]) {
+      out[bare[0][1]] = `${n.first} ${n.last} test`;
+      return out;
+    }
+  }
   if (!/onboard|welcome|setup|get-?started|create|new|sign-?up/i.test(path)) return out;
   const place = t.map((x, i) => [x, i] as const).filter(([x]) =>
     !never.test(x) && !/optional/.test(x) &&

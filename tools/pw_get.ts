@@ -358,7 +358,11 @@ async function fillNames(page: WPage, n: { first: string; last: string }): Promi
     }
     return out;
   }).catch(() => [] as string[]);
-  const values = welcomeValues(fields, n, new URL(page.url()).pathname);
+  const heading = await page.evaluate(() =>
+    Array.from(document.querySelectorAll<HTMLElement>("h1,h2,[role=heading]")).filter((e) => e.offsetParent !== null)
+      .map((e) => (e.innerText || "").replace(/\s+/g, " ").trim()).find(Boolean) ?? ""
+  ).catch(() => "");
+  const values = welcomeValues(fields, n, new URL(page.url()).pathname, String(heading ?? ""));
   if (!values.some(Boolean)) return 0;
   return page.evaluate((vs: (string | null)[]) => {
     let filled = 0;
