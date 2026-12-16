@@ -1025,7 +1025,7 @@ Deno.test({
   ignore: !HAVE,
   async fn() {
     const html = `<!doctype html><title>t</title><div id=w><label>First name <input id=f></label>
-        <label><input type=checkbox id=t> I agree to the Terms of Service and Privacy Policy</label>
+        <div><span><input type=checkbox id=t></span><span>I agree to the Terms of Service and Privacy Policy</span></div>
         <label><input type=checkbox id=a> I agree to the Terms and I am 18 years old</label>
         <label><input type=checkbox id=m> I agree to the terms of receiving marketing emails</label>
         <button onclick="if (f.value && t.checked) w.style.display = 'none'">Continue</button></div>`;

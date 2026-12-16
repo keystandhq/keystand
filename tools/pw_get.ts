@@ -368,9 +368,13 @@ function tickTerms(page: WPage): Promise<boolean> {
     const boxes = Array.from(document.querySelectorAll<HTMLElement>("input[type=checkbox],[role=checkbox]")).filter(
       (b) => {
         if ((b as HTMLInputElement).checked || b.getAttribute("aria-checked") === "true") return false;
-        const l = (b as HTMLInputElement).labels?.[0] ?? b.closest("label") ?? b.parentElement;
-        const t = ((l as HTMLElement | null)?.innerText || b.getAttribute("aria-label") || "").replace(/\s+/g, " ")
-          .trim();
+        let l: HTMLElement | null = (b as HTMLInputElement).labels?.[0] ?? b.closest("label") ?? b.parentElement;
+        // a drawn checkbox: its words are in the nearest box that holds it and no other
+        for (let up = 0; l && !l.innerText?.trim() && up < 3; up++) {
+          const p: HTMLElement | null = l.parentElement;
+          l = p && p.querySelectorAll("input[type=checkbox],[role=checkbox]").length === 1 ? p : null;
+        }
+        const t = (l?.innerText || b.getAttribute("aria-label") || "").replace(/\s+/g, " ").trim();
         return t.length < 240 && /\b(I (agree|accept)|agree to)\b.*\bterms\b/i.test(t) &&
           !/\b(1[368]|age|years old|older|marketing|newsletter|updates|emails?|offers)\b/i.test(t);
       },
