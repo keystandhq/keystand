@@ -57,7 +57,7 @@ export const SHARED_HOSTS = new Set([
   "cloudfront.net",
   "amazonaws.com",
 ]);
-export const LEVELS = ["docs-only", "canary", "minted", "lifecycle"];
+export const LEVELS = ["docs-only", "canary", "minted", "lifecycle", "full"];
 export const LEARNED_BY = ["agent", "human", "maintainer"];
 export const TOP_KEYS = new Set([
   "site",

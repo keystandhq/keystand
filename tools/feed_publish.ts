@@ -230,7 +230,12 @@ export async function buildBundle(o: BuildOpts = {}): Promise<Built> {
   const shipped: string[] = [], skipped: string[] = [];
   for (const f of files) {
     const r = JSON.parse(await fs.readText(f)) as Obj;
-    const level = isObj(r.verified) ? (r.verified.level as string) : "";
+    let level = isObj(r.verified) ? (r.verified.level as string) : "";
+    // `full` (lifecycle from a new account through closing it) is ours to know: installed copies only accept SHIP_LEVELS.
+    if (level === "full") {
+      level = "lifecycle";
+      (r.verified as Obj).level = level;
+    }
     if (!SHIP_LEVELS.includes(level) && !o.includeDrafts) {
       skipped.push(`${basename(f)} (${level || "no verified.level"})`);
       continue;

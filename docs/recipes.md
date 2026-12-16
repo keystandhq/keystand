@@ -80,7 +80,7 @@ Sites without one still work as they are.
 ## Recipe format (lint-enforced)
 
 - Required: `site` (= file name), `domains` (hostnames; every URL must be `https://` on one of them or a subdomain), `envVar` (`*_KEY|_TOKEN|_SECRET`, not reserved like `GITHUB_TOKEN`, unique in the library), `startUrl`, `steps`, `learnedBy` (`agent|human|maintainer`), `verified {level, at, notes}`.
-- `verified.level`: `docs-only` (never replayed; never ships), `canary` (replayed up to the mint), `minted` (a real key was made), `lifecycle` (made, reused, revoked).
+- `verified.level`: `docs-only` (never replayed; never ships), `canary` (replayed up to the mint), `minted` (a real key was made), `lifecycle` (made, reused, revoked), `full` (lifecycle from a brand-new account: sign-up through closing our test account, so it can be retested from zero; ships and shows as `lifecycle`). Closing an account is only ever done to our own test accounts.
 - Steps: `click {text, textRe?, selector, pick?, expect?, mints, capturePrompt?}`, `fill {selector, value}` (`{label}`, `{date}`, `{date+N}` or a short literal), `select {selector, option?, pick?}`, `goto {url}`, `gmailCode {from?, since?, want?, timeout?, hosts?}`, `checkPerms {scope?}`, `readKey {prefix, selector, from?, urlPrefix?, reveal?, existing?}`.
   - `optional: true` (engine 13; on a `click` or `fill` before the mint, v2 in the step's `keystand` fields or
     `keystand.fill`'s parameters): a first-time setup step, such as a new account's "create an organization" or
