@@ -5,12 +5,13 @@ Status: built (`src/cli/setup.ts`, tests `tests/deno/setup_test.ts`).
 Once per machine: `keystand setup`. Then, per project: `keystand init` ([onboarding-init.md](onboarding-init.md)), and
 `keystand plan <sites>` before a batch of keys. Six short steps; Enter skips any of them.
 
-1. **Chrome extension and helper.** Is the helper running (if not: `keystand start`, or `deno task
-   serve` from a
-   checkout; the CLI can't start it, its binary may not run other programs)? Is an extension paired? If not, it asks for
-   the 6-digit code the Keystand popup shows and pairs it (`POST /pair/confirm`, like `keystand pair
-   <code>`). It
-   lists the paired Chrome profiles and which are connected.
+1. **Chrome and helper.** Is the helper running (if not: `keystand start`, or `deno task
+   serve` from a checkout; the
+   CLI can't start it, its binary may not run other programs)? Is Chrome connected? Either Microsoft's Playwright
+   Extension is paired (`keystand pair playwright`, after step 2) or the Keystand extension is: it asks for the 6-digit
+   code the Keystand popup shows and pairs it (`POST /pair/confirm`, like `keystand pair
+   <code>`). It lists the
+   paired Chrome profiles and which are connected.
 2. **Allow automation.** The same agreement the extension asks for on its setup page, given here by typing `yes` after
    the text is shown (`keystand consent` does the same alone; `keystand consent withdraw` takes it back). The Playwright
    way has no setup page and will not pair or run until it is given. One line goes in `~/.keystand/consents.json`.

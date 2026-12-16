@@ -1298,7 +1298,9 @@ export const REF: Record<string, Ref> = {
   pair: {
     group: "doctor",
     summary:
-      "Pair the Chrome extension with this helper: the Keystand setup page (or the Keystand popup) shows a 6-digit code and you confirm it here. Once per Chrome profile.",
+      "Connect Keystand to your Chrome, once. Two ways: Microsoft's Playwright Extension (`keystand pair playwright`, on a Mac), or the Keystand extension (`keystand pair <code>`).",
+    about:
+      "**Playwright Extension**: install it from the Chrome Web Store, run `keystand consent` (or `keystand setup`), then `keystand pair playwright` and click Copy on the page it opens. New keys ask for a `yes` in your terminal.\n**Keystand extension**: its setup page (or its popup) shows a 6-digit code; type it here as `keystand pair <code>`. New keys ask for a click in its popup.",
     subs: [
       ["pair <code>", "Confirm the code the setup page (or the popup) shows."],
       [

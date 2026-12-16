@@ -806,7 +806,8 @@ th{font:var(--ks-text-label);text-transform:uppercase;letter-spacing:.08em;color
  .dir-cats a{border:1px solid var(--ks-line);border-radius:var(--ks-radius-pill);gap:8px;padding:5px 12px;font-size:14px}
  .docs{grid-template-columns:1fr;gap:16px;padding-top:16px}
  .docs-side{position:static;max-height:none;border:1px solid var(--ks-line);border-radius:var(--ks-radius-lg);padding:8px;overflow:visible}
- .nav-links{display:none}
+ .nav-in{flex-wrap:wrap}
+ .nav-links{order:4;flex-basis:100%;margin:0;gap:4px 18px;flex-wrap:wrap;font-size:14px}
 }
 @media (max-width:600px){
  .nav-in{gap:10px;padding:10px 16px;flex-wrap:wrap}
