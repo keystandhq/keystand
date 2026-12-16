@@ -143,3 +143,19 @@ Deno.test("pw_get hands the key over with the prefix of the recipe that made it,
   assertEquals(addArgs("acme", "l", "ak_").slice(4, 6), ["--prefix", "ak_"]);
   assertEquals(addArgs("acme", "l"), ["add", "acme", "--label", "l", "--stdin", "--json"]);
 });
+
+Deno.test("pw check: a GraphQL 200 that says Not Authorized is not a working key", async () => {
+  const { checkKey } = await import("../../tools/pw_check.ts");
+  const recipe = {
+    domains: ["example.test"],
+    check: { url: "https://api.example.test/graphql/v2", header: "Authorization", method: "POST", body: "{}" },
+  };
+  const answer = (body: unknown) => (() => Promise.resolve(Response.json(body))) as typeof fetch;
+  const ask = (body: unknown) => checkKey(recipe, "placeholder", answer(body));
+  const got = [
+    await ask({ data: { me: { id: "1" } } }),
+    await ask({ errors: [{ message: "Not Authorized" }], data: null }),
+    await ask({ errors: [{ message: "upstream timed out" }], data: null }),
+  ];
+  if (got.join() !== "valid,invalid,unknown") throw new Error(got.join());
+});
