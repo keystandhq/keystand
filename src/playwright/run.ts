@@ -371,6 +371,7 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
   let rowsBefore = null as KeyRow[] | null; // the keys list as it was at the create click
   let mintPage = "";
   let code = null as string | null; // the emailed code, for {code} in a later fill
+  let noCodeAsked = false;
   const clipNonce = "__ks" +
     Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, "0")).join("");
   const seenBodies: string[] = []; // response bodies kept for readKey from a network response (urlPrefix)
@@ -525,6 +526,7 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
         return ok();
       }
       case "fill": {
+        if (noCodeAsked && s.value.includes("{code}")) return ok();
         const el = await look(s.locs, { timeoutMs, scopes });
         if (!el) throw new Error(`step ${i}: fill target not found`);
         if (s.value.includes("{code}") && !code) throw new Error(`step ${i}: {code} before any emailed code was read`);
@@ -606,7 +608,7 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
         if (!minted || !before) throw new Error(`step ${i}: readKey before the create click`);
         if (s.reveal) {
           // an icon button is named only by its aria-label or title: look for the words there too
-          const q = (s.reveal.text ?? "").replace(/["\\]/g, "");
+          const q = (s.reveal.text ?? "").replaceAll("{label}", label).replace(/["\\]/g, "");
           const opts: PwLocator[] = s.reveal.selector ? [page.locator(s.reveal.selector).first()] : [
             page.getByText(q, { exact: false }).first(),
             page.locator(`[aria-label*="${q}" i], [title*="${q}" i]`).first(),
@@ -692,6 +694,14 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
         return ok(`${want.length} of ${allowed.length} ticked`);
       }
       case "gmailCode": {
+        // a site may ask for the code only sometimes (Clerk): no box for it within 12 s = nothing to read or type
+        const box = plan.steps[i + 1];
+        if (
+          box?.op === "fill" && box.value.includes("{code}") && !(await look(box.locs, { timeoutMs: 12_000, scopes }))
+        ) {
+          noCodeAsked = true;
+          return ok("no code asked");
+        }
         if (!o.emailCode) throw new Error(`step ${i}: this recipe needs an emailed code and no reader was given`);
         const c = await o.emailCode({ from: s.from, since: s.since, want: s.want });
         if (!c || !/^[A-Za-z0-9]{4,10}$/.test(c)) throw new Error(`step ${i}: no emailed code found`);
