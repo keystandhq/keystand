@@ -414,7 +414,14 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
     for (const [i, s] of plan.steps.entries()) {
       cur = i;
       if (s.op === "click" || s.op === "fill" || s.op === "select" || s.op === "mint") await watch.tidy();
-      await runStep(s, i);
+      try {
+        await runStep(s, i);
+      } catch (e) {
+        // a click after the key is read is tidy-up (close the dialog): if it isn't there, we still have the key
+        if (!(key && s.op === "click")) throw e;
+        log.push({ i, op: "click", ok: true, note: "tidy-up skipped" });
+        break;
+      }
       await page.waitForTimeout(150);
       await watch.settle(); // a click may have opened a page: follow it on the recipe's domains, close any other
       page = watch.page() as unknown as PwPage;
