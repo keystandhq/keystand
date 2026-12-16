@@ -290,3 +290,23 @@ for (const policy of [ALLOW, { ...ALLOW, accept_terms: false }]) {
     },
   });
 }
+
+Deno.test({
+  name: "playwright sign-in: a password form whose Google button is drawn 3 seconds late is waited for",
+  ignore: !HAVE,
+  async fn() {
+    const late = `<!doctype html><title>Sign in</title><h1>Welcome back</h1><div id=w></div>
+      <form><input type=email name=email><input type=password name=password><button>Sign in</button></form><script>
+      setTimeout(() => { document.getElementById("w").innerHTML =
+        '<button onclick="location=\\'https://accounts.google.com/v3/signin/accountchooser\\'">Sign in with Google</button>'; }, 3000);</script>`;
+    await withSite({
+      login: late,
+      chooser: chooser("me@example.org"),
+      consent: consent("To continue, Google will share your name, email address with Demo."),
+    }, async (page, fns) => {
+      const r = await signInSSO(page, plan, fns, { profile: "me@example.org", providers: ["google"], policy: ALLOW });
+      assert(r.ok, JSON.stringify(r));
+      assertEquals(page.url(), "https://demo.test/keys");
+    });
+  },
+});

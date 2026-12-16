@@ -208,6 +208,18 @@ export async function signInSSO(
       looks++; // the site's own page, no button yet: a Clerk or SPA login draws late; look again (about 8 s in all)
       continue;
     }
+    // A login page with an email and password form draws its provider buttons a moment after the form (ElevenLabs), and
+    // shows the form until the provider redirect starts: the password stop waits like the two above. Nothing is pressed.
+    if (r.outcome === "stopped" && /^password-(empty|signup)$/.test(r.reason ?? "") && where === "site") {
+      if (!tried.sso && looks < 5) {
+        looks++;
+        continue;
+      }
+      if (tried.sso && slow < 8) {
+        slow++;
+        continue;
+      }
+    }
     if (r.outcome === "stopped") return { ok: false, route: r.route, reason: r.reason ?? "stopped", steps };
     if (r.outcome === "need-code" || r.outcome === "need-link") {
       return { ok: false, route: r.route, reason: r.outcome, steps };
