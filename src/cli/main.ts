@@ -722,6 +722,7 @@ async function dispatch(argv: string[]): Promise<number> {
           [w.places.userRecipes, w.repo ? join(w.repo, "recipes") : null],
           out,
           err,
+          w.places.feedDir,
         );
       case "check":
         return await next.cmdCheck(c, rest1, a.flags);

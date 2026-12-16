@@ -111,6 +111,7 @@ export interface PlanData {
   ledger: Obj[];
   sitesDoc: sites.SitesDoc;
   manual: sites.Manual;
+  termsFeedDir?: string | null;
   termsDirs?: (string | null)[]; // where recorded sign-up terms are read from (keystand terms)
 }
 
@@ -458,7 +459,7 @@ export async function buildPlan(inputs: string[], d: PlanData): Promise<Obj> {
         });
       }
     }
-    const terms = row.noAccountSeen ? await loadTerms(site, d.termsDirs ?? []) : null;
+    const terms = row.noAccountSeen ? await loadTerms(site, d.termsDirs ?? [], d.termsFeedDir ?? null) : null;
     const links = [...new Set((terms?.agreements ?? []).flatMap((a) => a.links))];
     if (links.length) {
       add(row, {
@@ -683,6 +684,7 @@ export async function gather(c: Ctx, profile: string | null, deps: PlanDeps = {}
     ledger: led,
     sitesDoc: sites.normalize(await readJson(join(c.home, "sites.json"))),
     manual: manual && typeof manual === "object" && !Array.isArray(manual) ? manual as sites.Manual : {},
+    termsFeedDir: c.places.feedDir ?? null,
     termsDirs: [c.places.userRecipes ?? null, c.repo ? join(c.repo, "recipes") : null],
   };
 }

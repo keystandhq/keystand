@@ -38,6 +38,7 @@ import {
   verifyBundle,
 } from "../src/core/feed.ts";
 import { isObj, type Obj } from "../src/core/recipe/lint_v1.ts";
+import { parseTerms, type SignUpTerms } from "../src/core/recipe/phases.ts";
 import { ENGINE } from "../src/core/resolve.ts";
 import { lintFiles } from "../src/core/recipe/lint_files.ts";
 import { dumps, recipeHash, sha256Hex } from "../src/core/pyjson.ts";
@@ -257,6 +258,7 @@ export async function buildBundle(o: BuildOpts = {}): Promise<Built> {
   const release = o.releaseFile
     ? await readRelease(o.releaseFile)
     : await readRelease(join(dirname(resolve(dir)), "release", "latest.json"), true);
+  const terms = await readTerms(dir, files.map((f) => basename(f).slice(0, -5)));
   const bundle: Obj = {
     format: 1,
     version,
@@ -264,6 +266,7 @@ export async function buildBundle(o: BuildOpts = {}): Promise<Built> {
     commit: o.commit ?? "unknown",
     minEngine: FEED_MIN_ENGINE,
     recipes,
+    ...(Object.keys(terms).length ? { terms } : {}),
     ...(release ? { release } : {}),
     ...(blocklist ? { blocklist } : {}),
   };
@@ -272,6 +275,26 @@ export async function buildBundle(o: BuildOpts = {}): Promise<Built> {
   // the feed bytes: json.dumps(bundle, sort_keys=True, indent=1, ensure_ascii=False)+"\n"
   const bytes = enc.encode(dumps(bundle, { sortKeys: true, indent: 1, ensureAscii: false }) + "\n");
   return { bytes, bundle, shipped, skipped };
+}
+
+/** What signing up for each site means agreeing to (`keystand terms`): seen on a real sign-up (phases/<site>.json), else
+ * read off the site's public sign-up page (terms/<site>.json). Older copies ignore the field. */
+export async function readTerms(dir: string, sites: string[]): Promise<Record<string, SignUpTerms>> {
+  const out: Record<string, SignUpTerms> = {};
+  const read = async (path: string) => {
+    if (!(await fs.exists(path))) return null;
+    try {
+      return JSON.parse(await fs.readText(path));
+    } catch {
+      throw new FeedError(`${basename(path)} is not JSON`);
+    }
+  };
+  for (const site of sites) {
+    const t = parseTerms((await read(join(dir, "phases", `${site}.json`)))?.phases?.signUp?.terms) ??
+      parseTerms(await read(join(dir, "terms", `${site}.json`)), "page");
+    if (t) out[site] = t;
+  }
+  return out;
 }
 
 /** release/latest.json -> the feed's optional `release` block (src/core/update.ts parseRelease: digits-and-dots

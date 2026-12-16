@@ -8,9 +8,12 @@ Version: 2026-12-16
   instructions or your AI agent's.
 - It comes as it is, with no warranty. It may fail, stop halfway, make a key you didn't expect or delete one. Keep
   your own backups.
+- Keystand automates steps you could do by hand on a website. **Some services may consider that a violation of their
+  terms of service.** Whether to use it on a service is your decision, and the risk and the liability are yours.
 - You are responsible for your accounts, for following each site's rules, for the settings you choose and for what
   your AI agents do.
-- As far as the law allows, the people who make Keystand are not liable for losses from using it.
+- As far as the law allows, the people who make Keystand are not liable for losses from using it, and you agree to
+  indemnify them against claims that come from your use of it.
 - Nothing here takes away rights the law gives you that can't be signed away.
 
 ## 1. Who these terms are between
@@ -60,9 +63,13 @@ policy).
   rotating or revoking keys you no longer need or that may have leaked.
 - **Your backups.** Keystand is not a backup. Keep your own copies of anything you can't afford to lose, including
   keys, your stores and the `~/.keystand` folder.
-- **Other sites' rules.** Keystand automates websites run by other companies. Some of them don't allow automation,
-  and a site may limit, suspend or close an account it sees being automated. You are responsible for reading and
-  following each site's terms of service and usage policies, and for deciding whether to use Keystand there.
+- **Other sites' rules.** Keystand provides an automation of a procedure you could carry out yourself, by hand, in your
+  own browser. **Some services may consider automating it a violation of their terms of service or usage policies**,
+  even though the same steps done manually are allowed, and a service may limit, suspend or close an account, or take
+  other action against you, because of it. That Keystand has a recipe for a service, or lists it on keystand.dev, is
+  not a statement that the service permits automation. You are responsible for reading each service's terms and for
+  deciding whether to use Keystand there. If you do, you do it at your own risk and you bear all responsibility and
+  liability for it, including for any breach of that service's terms.
 - **Actions in your name.** Depending on your settings, Keystand may sign in, sign up for an account, accept a site's
   terms or a sign-in consent screen, read a verification code or sign-in link from your Gmail, and create, rotate or
   delete keys. Each of these is done on your instructions and in your name, and you are bound by what is accepted for
@@ -133,11 +140,15 @@ limited, for example (depending on where you live) liability for fraud, for deat
 negligence, or for gross negligence or wilful misconduct. In those cases our liability is limited only as far as the
 law allows.
 
-## 8. Claims by others
+## 8. Release and indemnity
 
-If someone else (for example a site whose terms were broken) makes a claim against us because of your use of
-Keystand, your breach of these terms, your breach of a site's terms or of the law, or what your agents did with
-Keystand, you agree to cover our reasonable costs and losses from that claim. This applies only as far as the law
+To the fullest extent the law allows, you release us from, and will not bring against us, any claim arising from a
+service treating your use of Keystand as a violation of its terms, or from anything that service does in response.
+
+You agree to indemnify, defend and hold harmless Keystand, its maintainer and its contributors against any claim,
+demand, proceeding, loss, damage, fine or cost (including reasonable legal fees) arising from your use of Keystand,
+your breach of these terms, your breach of a service's terms or of the law, or what your agents did with Keystand,
+including a claim brought by a service whose terms were broken. You are not owed any indemnity by us. This applies only as far as the law
 allows: it does not apply where you use Keystand as a consumer and the law where you live doesn't allow such a term,
 and it never covers a claim caused by our own fraud or wilful misconduct.
 
