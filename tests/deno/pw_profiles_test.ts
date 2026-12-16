@@ -75,12 +75,14 @@ Deno.test("--use makes a paired profile the default and keeps the other", async 
   assertEquals(b.others?.map((p) => p.profile), ["Default"]);
 });
 
-Deno.test("the token in the environment is never handed to another profile", async () => {
+Deno.test("the token in the environment is never paired or stored as another profile's", async () => {
   const x = await ctx();
   const s = setup(HOME_TOKEN);
   assertEquals(await cmdPairPlaywright(x.c, {}, s.io), 0);
   assertEquals((await findPwToken("Default", s.io, x.home))?.where, "environment");
-  assertEquals(await findPwToken("Profile 2", s.io, x.home), null);
+  assertEquals(await findPwToken("Profile 2", s.io, x.home, true), null);
+  // a run may still be handed one for a profile nobody paired
+  assertEquals((await findPwToken("Profile 2", s.io, x.home))?.where, "environment");
   s.type(WORK);
   assertEquals(await cmdPairPlaywright(x.c, { "--profile": "Profile 2" }, s.io), 0);
   assertEquals(await findPwToken("Profile 2", s.io, x.home), { token: WORK, where: "keychain" });

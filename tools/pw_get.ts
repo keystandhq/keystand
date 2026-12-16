@@ -183,7 +183,8 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
       status: r.status,
       ...(r.error ? { detail: r.error } : {}),
       steps: r.log.length,
-      ...(signin && r.status === "needs-login" ? { signin } : {}), // signed in by the routine, signed out by the replay
+      // what the sign-in routine and the welcome answers did, in fixed words: the evidence that a run signed in or up itself
+      ...(signin ? { signin } : {}),
     };
     if (where) out.where = where;
     if (r.pin) out.pin = r.pin;

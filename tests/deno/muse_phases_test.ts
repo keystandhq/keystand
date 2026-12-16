@@ -448,3 +448,22 @@ Deno.test("an icon with no attributes in our key's row, then Revoke: the icon in
   assertEquals(run("another row", [confirm])?.rowButtonSelector, undefined);
   assertEquals(run(L, [])?.rowButtonSelector, undefined);
 });
+
+Deno.test("muse phases: an account deletion with a goto or a wordless click is kept as words only, so the recipe compiles", () => {
+  const page = "app.test/keys";
+  const rows = (extra: Record<string, unknown>) => [
+    { kind: "run", label: "ks-muse-ab12" },
+    { kind: "step", do: "fill", value: "ks-muse-ab12", page, el: { id: "name" } },
+    { kind: "step", do: "click", text: "Add", page, creates_key: true },
+    { kind: "step", do: "click", text: "Delete", page, el: { inRow: "ks-muse-ab12" } },
+    { kind: "step", do: "click", text: "Delete", page, el: { inDialog: true } },
+    { kind: "step", do: "click", text: "Account settings", page },
+    { kind: "step", page: "app.test/account", ...extra },
+    { kind: "done" },
+  ];
+  for (const extra of [{ do: "goto" }, { do: "click", text: "" }]) {
+    const d = phasesFromRecording(rows(extra)).deleteAccount;
+    assertEquals([d.status, d.run], ["mapped", undefined]);
+  }
+  assertEquals(phasesFromRecording(rows({ do: "click", text: "Delete account" })).deleteAccount.run?.length, 2);
+});
