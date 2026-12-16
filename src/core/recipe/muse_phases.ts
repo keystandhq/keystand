@@ -29,6 +29,9 @@ export interface RecRow {
     inDialog?: boolean;
   };
   domain?: string;
+  selector?: string;
+  /** what the guide found when it tried `selector` on the page before pressing */
+  selectorOk?: string;
 }
 type V1 = {
   action: string;
@@ -123,7 +126,29 @@ export function phasesFromRecording(rows: RecRow[]): MusePhases {
   for (let i = 0; i < (openerAt < 0 ? upTo : openerAt); i++) {
     const s = steps[i];
     if (isGoogle(s.page) || s.do !== "click" || /(with google|sign ?in|log ?in|sign ?up)/i.test(s.text ?? "")) continue;
-    const v: V1 = { action: "click", selector: null, text: s.text, note: `recorded on ${s.page}` };
+    // a control with no words (a terms checkbox) is found by its selector or not at all
+    const e = s.el ?? {};
+    const sel = s.text
+      ? null
+      : s.selectorOk === "ok" && s.selector
+      ? s.selector
+      : e.id
+      ? `#${e.id}`
+      : e.testid
+      ? `[data-testid="${e.testid}"]`
+      : e.name
+      ? `[name="${e.name}"]`
+      : null;
+    if (!s.text && !sel) {
+      out.notes.push(`a click on ${s.page} has no text and no selector: left out`);
+      continue;
+    }
+    const v: V1 = {
+      action: "click",
+      selector: sel,
+      ...(s.text ? { text: s.text } : {}),
+      note: `recorded on ${s.page}`,
+    };
     if (ONBOARD.test(`${s.text} ${s.page}`) || s.role === "checkbox") {
       out.onboarding.push({ ...v, note: `${v.note}. Skipped when this screen is not there.` });
     } else {out.create.push({

@@ -31,3 +31,22 @@ Deno.test("a guided recording becomes phases", () => {
   assertEquals(p.deleteAccount.status, "mapped");
   assertEquals(p.notes, []);
 });
+
+Deno.test("a click on a control with no words keeps its selector, or is left out", () => {
+  const step = (extra: Record<string, unknown>) => ({
+    kind: "step",
+    do: "click",
+    page: "dash.example.com/accept",
+    ...extra,
+  });
+  const d = phasesFromRecording([
+    { kind: "run", label: "ks-muse-ab12" },
+    step({ selector: "#tos", selectorOk: "ok", el: { tag: "input", id: "tos", type: "checkbox" } }),
+    step({ el: { tag: "div" } }),
+    step({ text: "Continue" }),
+    { kind: "step", do: "fill", value: "ks-muse-ab12", el: { id: "name" }, page: "dash.example.com/keys" },
+  ]);
+  const got = JSON.stringify(d.onboarding.map((s) => [s.selector, s.text ?? null]));
+  if (got !== JSON.stringify([["#tos", null], [null, "Continue"]])) throw new Error(got);
+  if (!d.notes.some((n) => n.includes("no text and no selector"))) throw new Error(d.notes.join("; "));
+});
