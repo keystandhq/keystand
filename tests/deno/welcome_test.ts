@@ -119,3 +119,52 @@ Deno.test("welcome: a waitlist or an access application is recognised, an ordina
     false,
   );
 });
+
+Deno.test("welcome: an experience question takes the beginner answer, and I'm ready is a way forward", () => {
+  const options = ["I build and ship projects regularly", "I’m new to development", "I can architect complex projects"];
+  assertEquals(nextMove({ options, buttons: [] })?.text, "I’m new to development");
+  assertEquals(nextMove({ options: [], buttons: ["Back", "I’m ready to build"], afterOption: true }), {
+    kind: "advance",
+    text: "I’m ready to build",
+  });
+});
+
+Deno.test("welcome: asked 'are you sure' after a skip that costs the credits, stay", () => {
+  assertEquals(
+    nextMove({ options: [], buttons: ["Skip", "Yes, I don't want the $10 in credits anyway!", "No, I'll stay!"] }),
+    {
+      kind: "skip",
+      text: "No, I'll stay!",
+    },
+  );
+});
+
+Deno.test("welcome: asked how the product will be used, the API", () => {
+  assertEquals(
+    nextMove({
+      options: ["Use the MCP Give your AI tools search", "Build with the API Create your own agents"],
+      buttons: [],
+    })?.text,
+    "Build with the API Create your own agents",
+  );
+});
+
+Deno.test("welcome: a second question on the same screen is answered when nothing leads on yet", () => {
+  const buttons = ["Build with the API", "Use the MCP", "Web search tool", "Coding agent"];
+  assertEquals(
+    nextMove({ options: [], buttons, afterOption: true, chosen: ["Build with the API"] })?.text,
+    "Coding agent",
+  );
+  assertEquals(
+    nextMove({ options: [], buttons: [...buttons, "Continue"], afterOption: true, chosen: ["Build with the API"] })
+      ?.kind,
+    "advance",
+  );
+  assertEquals(nextMove({ options: [], buttons, afterOption: true }), null);
+});
+
+Deno.test("welcome: a keyboard hint or arrow in Continue is still Continue", () => {
+  for (const b of ["Continue ⌘ ↵", "Next →"]) {
+    assertEquals(nextMove({ options: [], buttons: ["Back ESC", b], afterOption: true }), { kind: "advance", text: b });
+  }
+});

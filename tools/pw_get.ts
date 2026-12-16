@@ -16,7 +16,7 @@ import {
 import { checkKey, type CheckVerdict } from "./pw_check.ts";
 import { emailCodeReader } from "./pw_gmail.ts";
 import { jobPolicy } from "../src/helper/policy.ts";
-import { isWaitlist, nextMove, welcomeValues } from "../src/playwright/welcome.ts";
+import { isWaitlist, nextMove, SKIP, STAY, welcomeValues } from "../src/playwright/welcome.ts";
 import { urlOn } from "../src/core/pyurl.ts";
 import * as fs from "../src/core/fs.ts";
 
@@ -446,6 +446,7 @@ export async function answerWelcome(
   // a waitlist or an application for access is a person's to send: nothing on it is filled or pressed, Submit and Apply least
   if (await onWaitlist(page)) return done;
   let optionChosen = false;
+  const chosen = new Set<string>();
   // a control that could not be pressed (a site banner's Dismiss behind the welcome overlay, OpenRouter) is left out of the
   // next look instead of ending the questions
   const dead = new Set<string>();
@@ -493,7 +494,11 @@ export async function answerWelcome(
       // a drawn radio (role=radio) with its hidden native input beside it is one option, not two
       const drawn = document.querySelector("[role=radio]:not(input)");
       const all = Array.from(document.querySelectorAll<HTMLElement>(RADIO)).filter((r) =>
-        !(drawn && r.matches("input") && (r.parentElement?.querySelector("[role=radio]:not(input)")))
+        !(drawn && r.matches("input") && (r.parentElement?.querySelector("[role=radio]:not(input)"))) &&
+        // a later step's radios wait in the page undrawn (Exa): an option counts when it or its label is on screen
+        [r, ...Array.from((r as HTMLInputElement).labels ?? []), r.closest("label")].some((e) =>
+          !!e && Array.from(e.getClientRects()).some((b) => b.width > 0 && b.height > 0)
+        )
       );
       // an option's words: its own text, its label (wrapped or by for=), its aria-label; a parent's text only while that
       // parent holds no other option
@@ -526,7 +531,7 @@ export async function answerWelcome(
       ).filter(vis);
       const scope: ParentNode[] = overlay.length ? overlay : [document];
       const buttons = scope.flatMap((r) => Array.from(r.querySelectorAll("button,[role=button],input[type=submit]")))
-        .filter(vis).map((
+        .filter((e) => vis(e) && !(e as HTMLButtonElement).disabled && e.getAttribute("aria-disabled") !== "true").map((
           e,
         ) => txt(e) || (e as HTMLInputElement).value || "");
       return { options, answered, buttons };
@@ -538,9 +543,12 @@ export async function answerWelcome(
     lastSkip = null;
     const buttons = seen.buttons.filter((b) => !dead.has(b.replace(/\s+/g, " ").trim()));
     const mv = nextMove(
-      seen.options.length
-        ? { options: seen.options, buttons }
-        : { options: [], buttons, afterOption: seen.answered || optionChosen },
+      seen.options.length ? { options: seen.options, buttons } : {
+        options: [],
+        buttons,
+        afterOption: seen.answered || optionChosen,
+        chosen: [...chosen],
+      },
     );
     if (!mv) break;
     try {
@@ -552,14 +560,37 @@ export async function answerWelcome(
           const r = document.querySelector<HTMLElement>(`[data-ks-option="${i}"]`);
           r?.click();
         }, at);
-      } else await page.getByRole("button", { name: mv.text, exact: true }).first().click({ timeout: 4000 });
+      } else {
+        const named = await page.getByRole("button", { name: mv.text, exact: true }).first().click({ timeout: 4000 })
+          .then(() => true, () => false);
+        // a button whose accessible name is not its drawn text (Exa's "Something else" plus a shortcut letter)
+        const drawn = named || await page.evaluate((t: string) => {
+          const same = Array.from(document.querySelectorAll<HTMLButtonElement>("button,[role=button]")).filter((b) =>
+            b.getClientRects().length > 0 && !b.disabled && b.innerText.replace(/\s+/g, " ").trim() === t
+          );
+          if (same.length !== 1) return false;
+          same[0].click();
+          return true;
+        }, mv.text);
+        if (!drawn) throw new Error("not pressable");
+      }
     } catch {
       dead.add(mv.text);
       continue;
     }
     if (mv.kind === "skip") lastSkip = { screen, text: mv.text };
+    // the skip asked whether we were sure and we stayed: it is not pressed again
+    if (STAY.test(mv.text)) {
+      lastSkip = null;
+      // (the question is usually a dialog, so the Skip itself is not among the buttons seen now)
+      for (const d of done) {
+        const b = d.match(/^skip "(.*)"$/)?.[1];
+        if (b && SKIP.test(b)) dead.add(b);
+      }
+    }
     done.push(`${mv.kind} "${mv.text.slice(0, 40)}"`);
     optionChosen = mv.kind === "option" ? true : false;
+    if (mv.kind === "option") chosen.add(mv.text);
     await page.waitForTimeout(2200);
   }
   return done;

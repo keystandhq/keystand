@@ -1163,6 +1163,46 @@ Deno.test({
 });
 
 Deno.test({
+  name: "playwright welcome: radios of a later step that are not drawn don't hide the answers that are",
+  ignore: !HAVE,
+  async fn() {
+    const html = `<!doctype html><title>t</title><div id=w><h1>What kind of work do you do?</h1>
+      <button>Legal</button><button onclick="w.remove()">Something else</button></div>
+      <div style="display:none"><label><input type=radio name=use>Build with the API</label><label><input type=radio name=use>Use the MCP</label></div>`;
+    await withPage("demo.test", { "/**": html }, async (page) => {
+      await page.goto("https://demo.test/onboarding");
+      // deno-lint-ignore no-explicit-any
+      const moves = await answerWelcome(page as any, ["demo.test"]);
+      assertEquals(moves[0], 'option "Something else"', JSON.stringify(moves));
+    });
+  },
+});
+
+Deno.test({
+  name:
+    "playwright welcome: a Skip that asks whether we are sure is answered stay, once, and the questions are answered",
+  ignore: !HAVE,
+  async fn() {
+    const html =
+      `<!doctype html><title>t</title><div id=w><button onclick="d.style.display='block'; window.skips++">Skip</button>
+      <h1>What kind of work do you do?</h1><button>Legal</button><button aria-label="Choose other work" onclick="w.remove()">Something else <kbd>X</kbd></button></div>
+      <div id=d role=dialog style="display:none"><p>Are you sure?</p><button onclick="window.gave=true">Yes, I don't want the credits</button>
+      <button onclick="d.style.display='none'">No, I'll stay!</button></div><script>window.skips=0; window.gave=false;</script>`;
+    await withPage("demo.test", { "/**": html }, async (page) => {
+      await page.goto("https://demo.test/onboarding");
+      // deno-lint-ignore no-explicit-any
+      const moves = await answerWelcome(page as any, ["demo.test"]);
+      assertEquals(
+        moves.slice(0, 3),
+        ['skip "Skip"', `skip "No, I'll stay!"`, 'option "Something else X"'],
+        JSON.stringify(moves),
+      );
+      assertEquals(await page.evaluate(() => [(globalThis as any).skips, (globalThis as any).gave]), [1, false]);
+    });
+  },
+});
+
+Deno.test({
   name: "playwright run: a button named exactly is pressed before a sidebar link whose name only contains the label",
   ignore: !HAVE,
   async fn() {

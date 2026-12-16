@@ -9,14 +9,21 @@ const NEUTRAL: RegExp[] = [
   // "where did you hear about us" commits to nothing, and its "Somewhere else" often wants a text typed
   /^(google( search)?|search engine|web search)$/i,
   /\b(other|something else|somewhere else|none of (these|the above)|none)\b/i,
+  /\b(new to (development|coding|programming|this)|beginner|just (getting )?start(ing|ed))\b/i,
+  // "how do you want to use this?" when the errand is an API key
+  /\b(build(ing)? with the api|use the api|via the api)\b/i,
   /\b(personal|individual|just me|myself|solo|hobby|side projects?|small or personal|learning|student|testing|trying)\b/i,
+  // "what are you building?" with nothing vaguer on offer: what is asking for the key
+  /\b(coding agent|ai agents?)\b/i,
 ];
 
 /** Buttons that move past a question without answering. */
 const SKIP =
   /^(skip|skip for now|skip this|skip tour|skip intro|skip anyway|not now|maybe later|later|do this later|i'?ll do this later|no thanks|no, thanks|dismiss|close|got it|ok|okay|×|✕|x|reject all|reject|decline|decline all|necessary only|only necessary|essential only|use necessary only|deny|deny all)$/i;
+/** "Are you sure?" after a Skip that costs something (Exa: the sign-up credits): stay, and answer the questions instead. */
+const STAY = /^(no,? *)?(i['’]?ll stay|stay|keep going|continue onboarding|finish onboarding)!?$/i;
 const ADVANCE =
-  /^(continue|next|done|finish|get started( for free)?|let'?s go|submit|save|start (for )?free|start building|go to (the )?dashboard|continue to (the )?dashboard)$/i;
+  /^(continue|next|done|finish|get started( for free)?|let'?s go|i['’]?m ready( to build)?|submit|save|start (for )?free|start building|go to (the )?dashboard|continue to (the )?dashboard)$/i;
 /** Never pressed, whatever else matches: money, plans, people. */
 const BLOCK =
   /\b(join|pay|payment|upgrade|subscribe|subscription|card|billing|buy|purchase|trial|plan|pricing|price|checkout|invite|teammate|team|add (a )?member)\b/i;
@@ -25,11 +32,15 @@ export type Move = { kind: "skip" | "option" | "advance"; text: string };
 
 /** The next thing to press on a welcome screen, or null (nothing safe: hand it to a person). */
 /** afterOption: an answer was just chosen, so only a way forward (skip, continue) is wanted, not another answer. */
-export function nextMove(o: { options: string[]; buttons: string[]; afterOption?: boolean }): Move | null {
+export function nextMove(
+  o: { options: string[]; buttons: string[]; afterOption?: boolean; chosen?: string[] },
+): Move | null {
   const clean = (
     xs: string[],
   ) => [...new Set(xs.map((x) => x.replace(/\s+/g, " ").trim()).filter((x) => x && x.length <= 120 && !BLOCK.test(x)))];
   const options = clean(o.options), buttons = clean(o.buttons);
+  const stay = buttons.find((b) => STAY.test(b));
+  if (stay) return { kind: "skip", text: stay };
   const skip = buttons.find((b) => SKIP.test(b));
   if (skip) return { kind: "skip", text: skip };
   if (options.length) {
@@ -46,8 +57,18 @@ export function nextMove(o: { options: string[]; buttons: string[]; afterOption?
       if (hit) return { kind: "option", text: hit };
     }
   }
-  const adv = buttons.find((b) => ADVANCE.test(b));
-  return adv ? { kind: "advance", text: adv } : null;
+  // a keyboard hint or an arrow drawn in the button is not part of what it says ("Continue ⌘ ↵")
+  const adv = buttons.find((b) => ADVANCE.test(b.replace(/[\s⌘⌥⇧↵⏎→›»]+$/u, "")));
+  if (adv) return { kind: "advance", text: adv };
+  // answered, and there is still no way forward: the same screen asks a second question (Exa: how, then what)
+  if (o.afterOption && o.chosen?.length) {
+    const rest = buttons.filter((b) => !o.chosen!.includes(b));
+    for (const re of NEUTRAL) {
+      const hit = rest.find((x) => re.test(x));
+      if (hit) return { kind: "option", text: hit };
+    }
+  }
+  return null;
 }
 
 /** What to type into each empty text field of a new account's welcome form, from the field's own words (name, id, label),
@@ -95,4 +116,4 @@ export function isWaitlist(url: string, text: string): boolean {
       .test(text);
 }
 
-export { ADVANCE, BLOCK, NEUTRAL, SKIP };
+export { ADVANCE, BLOCK, NEUTRAL, SKIP, STAY };
