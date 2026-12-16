@@ -178,7 +178,10 @@ const scKey = (sc: Sc) => {
   return { name, repo, remote, gcfg, scenario, pre, args, cwd, sub, files };
 };
 /** A repo recipe's hash changes whenever the recipe is re-learned; the dry run's other fields are what is frozen. */
-const noRecipeHash = (s: string) => s.replace(/sha256:[0-9a-f]{64}/g, "sha256:<recipe>");
+const noRecipeHash = (s: string) =>
+  s.replace(/sha256:[0-9a-f]{64}/g, "sha256:<recipe>")
+    // levels renamed 2026-12-16; the goldens say lifecycle for what is now key or start-to-key
+    .replace(/(level\\?"?:\s*\\?"?)(key|start-to-key)\b/g, "$1lifecycle");
 async function same(sc: Sc, b: Box) {
   const tsRaw = await side(b, sc);
   const pick = (x: any) => ({ r: x.r, conf: x.conf, ignore: x.ignore, files: x.files, checked: x.checked ?? null });

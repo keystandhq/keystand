@@ -1,5 +1,6 @@
 // Where `keystand pair playwright --to …` keeps the Playwright Extension's token when it is not the OS vault: a Doppler config or a
 // gitignored file the human names. The token goes in on stdin or into a 0600 file, never on a command line.
+import * as fs from "../core/fs.ts";
 import { dirname, isAbsolute, join } from "../core/path.ts";
 import { parsePwToken, PW_TOKEN_ENV } from "../core/pwtoken.ts";
 
@@ -54,7 +55,8 @@ export async function readPlace(p: PwPlace): Promise<string | null> {
     const r = await run("doppler", ["secrets", "get", PW_TOKEN_ENV, "--plain", "-p", p.project, "-c", p.config]);
     return r.code === 0 ? parsePwToken(r.out.trim()) : null;
   }
-  const text = await Deno.readTextFile(p.path).catch(() => "");
+  fs.allow(p.path);
+  const text = await fs.readText(p.path).catch(() => "");
   const line = text.split("\n").find((l) => LINE.test(l));
   return line ? parsePwToken(line.slice(line.indexOf("=") + 1).trim().replace(/^(["'])(.*)\1$/, "$2")) : null;
 }
@@ -78,16 +80,15 @@ export async function writePlace(p: PwPlace, token: string): Promise<string | nu
     // in a git checkout the file must be ignored (0 ignored, 1 not ignored, 128 not a checkout)
     const g = await run("git", ["-C", dirname(p.path), "check-ignore", "-q", p.path]);
     if (g.code === 1) return "that file is not gitignored, so the token could be committed: add it to .gitignore first";
-    const info = await Deno.lstat(p.path).catch(() => null);
+    fs.allow(dirname(p.path)); // the file the human named, and the temp file beside it for the atomic write
+    const info = await fs.stat(p.path, false);
     if (info && !info.isFile) return "that path is not a plain file";
-    const old = info ? await Deno.readTextFile(p.path) : "";
+    const old = info ? await fs.readText(p.path) : "";
     const keep = old.split("\n").filter((l) => !LINE.test(l)).join("\n").replace(/\n+$/, "");
-    const tmp = `${p.path}.${crypto.randomUUID().slice(0, 8)}.tmp`;
     try {
-      await Deno.writeTextFile(tmp, `${keep ? keep + "\n" : ""}${PW_TOKEN_ENV}=${token}\n`, { mode: 0o600 });
-      await Deno.rename(tmp, p.path);
+      if (!(await fs.isDir(dirname(p.path)))) throw new Error("no folder");
+      await fs.writeAtomic0600(p.path, `${keep ? keep + "\n" : ""}${PW_TOKEN_ENV}=${token}\n`);
     } catch {
-      await Deno.remove(tmp).catch(() => {});
       return "could not write that file (does the folder exist?)";
     }
   }

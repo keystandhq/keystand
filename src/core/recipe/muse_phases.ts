@@ -59,7 +59,6 @@ const ONBOARD =
   /(terms|privacy|agree|accept|welcome|onboarding|survey|skip|not now|reject|decline|got it|dismiss|setup|continue)/i;
 const OPENER = /(create|new|generate|add)\b/i;
 const MINT = /^(create|save|generate|add|submit|continue|done)/i;
-const DELETE = /(delete|revoke|remove)/i;
 
 export function phasesFromRecording(rows: RecRow[]): MusePhases {
   const label = rows.find((r) => r.kind === "run")?.label ?? "";
@@ -90,7 +89,6 @@ export function phasesFromRecording(rows: RecRow[]): MusePhases {
   // sign-up screens: the first visit to each page, in words
   const seenPages = new Set<string>();
   for (const s of steps) {
-    const h = host(s.page);
     if (isGoogle(s.page)) {
       if (!seenPages.has("google")) {
         out.signUp.screens.push(
