@@ -15,6 +15,8 @@ const SKIP =
   /^(skip|skip for now|skip this|skip tour|skip intro|skip anyway|not now|maybe later|later|do this later|i'?ll do this later|no thanks|no, thanks|dismiss|close|got it|ok|okay|×|✕|x|reject all|reject|decline|decline all|necessary only|only necessary|essential only|use necessary only)$/i;
 const ADVANCE =
   /^(continue|next|done|finish|get started( for free)?|let'?s go|submit|save|start (for )?free|start building|go to (the )?dashboard|continue to (the )?dashboard)$/i;
+/** An answer that gives up free credits or money ("Yes, I don't want the $10 in credits anyway!", Exa): the person's to choose. */
+const GIVE_UP = /\b(don'?t|do not) want\b.*(credits?|\$|money)|\b(give up|forfeit|lose)\b.*(credits?|\$|money)/i;
 /** Never pressed, whatever else matches: money, plans, people. */
 const BLOCK =
   /\b(join|pay|payment|upgrade|subscribe|subscription|card|billing|buy|purchase|trial|plan|pricing|price|checkout|invite|teammate|team|add (a )?member)\b/i;
@@ -26,7 +28,13 @@ export type Move = { kind: "skip" | "option" | "advance"; text: string };
 export function nextMove(o: { options: string[]; buttons: string[]; afterOption?: boolean }): Move | null {
   const clean = (
     xs: string[],
-  ) => [...new Set(xs.map((x) => x.replace(/\s+/g, " ").trim()).filter((x) => x && x.length <= 120 && !BLOCK.test(x)))];
+  ) => [
+    ...new Set(
+      xs.map((x) => x.replace(/\s+/g, " ").trim()).filter((x) =>
+        x && x.length <= 120 && !BLOCK.test(x) && !GIVE_UP.test(x.replace(/\u2019/g, "'"))
+      ),
+    ),
+  ];
   const options = clean(o.options), buttons = clean(o.buttons);
   const skip = buttons.find((b) => SKIP.test(b));
   if (skip) return { kind: "skip", text: skip };

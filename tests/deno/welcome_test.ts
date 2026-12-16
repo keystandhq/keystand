@@ -99,3 +99,18 @@ Deno.test("welcome: 'where did you hear about us' is answered Somewhere else", (
 Deno.test("welcome: joining someone's organization is never an answer (PostHog's sign-up form)", () => {
   assertEquals(nextMove({ options: [], buttons: ["Trying to join an existing organization?"] }), null);
 });
+
+Deno.test("welcome: an answer that gives up credits is never pressed", async () => {
+  const { nextMove } = await import("../../src/playwright/welcome.ts");
+  for (
+    const b of [
+      "Yes, I don't want the $10 in credits anyway!",
+      "Skip and give up my free credits",
+      "Continue and lose $5",
+    ]
+  ) {
+    const m = nextMove({ options: [], buttons: [b] });
+    if (m) throw new Error(`pressed: ${b}`);
+    if (nextMove({ options: [b], buttons: ["Continue"] })?.text === b) throw new Error(`chosen: ${b}`);
+  }
+});
