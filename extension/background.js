@@ -1316,6 +1316,13 @@ async function pastSetupQuestions(tabId, recipe) {
   let path = "";
   try { path = new URL(url).pathname.toLowerCase(); } catch (_) { return false; }
   if (!onDomain(url, recipeDomains(recipe)) || !/(^|\/)(welcome|onboarding|getting-started|about-you|profile-setup|survey)(\/|$)/.test(path)) return false;
+  // Some send you back until their own Skip is pressed (Tavily): the recipe's leading optional Skip steps, and only those
+  for (const step of Array.isArray(recipe.steps) ? recipe.steps : []) {
+    if (step.action !== "click" || step.optional !== true || step.mints) break;
+    if (![].concat(step.text || []).every((t) => /^(skip( setup| for now)?|not now|maybe later)$/i.test(String(t))) || !step.text) break;
+    await inPage(tabId, doStep, step).catch(() => null);
+    await sleep(1500);
+  }
   leavingTab(tabId);
   await chrome.tabs.update(tabId, { url: recipe.startUrl });
   await sleep(300);
