@@ -89,6 +89,25 @@ test("a click-to-agree terms page: the one Agree is pressed (accept_terms), reco
   assert.notStrictEqual(r.res && r.res.route, "terms");
 });
 
+// Logfire after a Google sign-up (Mac run, 2026-12-17): the terms sentence names the button that makes the account.
+test("a terms page whose button is Create account: pressed only with sign_up and accept_terms, on an accept-terms address", () => {
+  const page = (sentence) => ["body", ["main", ["h1", "Finish creating your account"],
+    ["form", ["button", { id: "make", type: "submit" }, "Create account"],
+      ["p", sentence, ["a", { href: "/tos" }, "Terms of Service"], " and Privacy Policy."]]]];
+  const p = page(" By selecting Create account, you agree to the ");
+  const U = "https://dashboard.voyage.test/auth/accept-tos";
+  let r = look(p, VOY, U);
+  assert.deepStrictEqual([r.res.route, r.res.outcome, r.clicks], ["terms", "clicked", ["make"]]);
+  for (const off of [{ sign_up: false }, { accept_terms: false }]) {
+    r = look(p, { ...VOY, policy: { ...POL, ...off } }, U);
+    assert.deepStrictEqual([r.res.reason, r.clicks], ["policy", []]);
+  }
+  r = look(p, VOY, "https://dashboard.voyage.test/home");
+  assert.ok(!r.clicks.includes("make"), "not off an accept-terms address");
+  r = look(page("Read our "), VOY, U);
+  assert.ok(!r.clicks.includes("make"), "not without the sentence that says pressing it agrees");
+});
+
 test("an organization step the site filled: its one Create is pressed; an empty name stops", () => {
   const org = (value) => ["body", ["main", ["h1", "Create a new organization as an admin"],
     ["input", { type: "text", name: "orgName", required: "", ...(value ? { value } : {}) }], ["button", { id: "create" }, "Create"]]];

@@ -172,6 +172,40 @@ Deno.test({
 });
 
 Deno.test({
+  name:
+    "layers: a floating cookie box known only by its words is declined; a Decline that is not about cookies is not pressed",
+  ignore: !HAVE,
+  async fn() {
+    const core = await import(Deno.env.get("KEYSTAND_PW_CORE") ?? ["npm:playwright-core", "1.66.0"].join("@"));
+    const b = await (core.chromium ?? core.default.chromium).launch({ channel: "chrome", headless: true });
+    try {
+      const page = await b.newPage();
+      const box = (words: string, pos = "fixed", extra = "") =>
+        `<title>x</title><div style="position:${pos};bottom:8px;right:8px"><div><h3>We care about your privacy</h3><p>${words}</p>${extra}
+          <button onclick="document.title='rejected'">Decline</button>
+          <button>Settings</button>
+          <button onclick="document.title='accepted'">Accept all</button></div></div>`;
+      await page.setContent(box("We use cookies for essential functionality."));
+      assertEquals(await declineBanners(page), 1);
+      assertEquals(await page.title(), "rejected");
+      for (
+        const html of [
+          box("You were invited to join a team."), // not about cookies
+          box("We use cookies for essential functionality.", "static"), // part of the page, not a layer
+          box("We use cookies for essential functionality.", "fixed", "<input name=email>"), // it asks for something
+        ]
+      ) {
+        await page.setContent(html);
+        assertEquals(await declineBanners(page), 0);
+        assertEquals(await page.title(), "x");
+      }
+    } finally {
+      await b.close();
+    }
+  },
+});
+
+Deno.test({
   name: "layers: a consent banner is declined, never accepted, and the control it covered is pressed",
   ignore: !HAVE,
   async fn() {
