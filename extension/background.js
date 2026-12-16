@@ -1691,6 +1691,28 @@ async function runRecipe(site, opts = {}) {
   }
 }
 
+// readKey with a selector and a prefix: watch that element from just before the create click, because a site's own
+// reveal can be gone again within milliseconds (Postman closes the dialog for a new account's first key). Keeps only
+// values with the recipe's prefix, in the page, for 3 minutes; readKey uses them only when the element is gone.
+function armKeyWatch(a) {
+  const w = { nonce: a.nonce, until: Date.now() + 180000, vals: [] };
+  const look = () => {
+    if (Date.now() > w.until || w.vals.length > 20) return obs.disconnect();
+    let els = [];
+    try { els = document.querySelectorAll(a.selector); } catch (_) { return; }
+    for (const el of els) {
+      if (el.type === "password") continue;
+      const v = String(el.value || el.textContent || "").trim();
+      if (v.startsWith(a.prefix) && v.length < 4000 && !w.vals.includes(v)) w.vals.push(v);
+    }
+  };
+  const obs = new MutationObserver(look);
+  obs.observe(document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true });
+  Object.defineProperty(window, "__ksKeyWatch", { value: w, configurable: true });
+  return true;
+}
+const keyWatchable = (read) => read && typeof read.selector === "string" && read.selector && typeof read.prefix === "string" && read.prefix && !read.existing;
+
 async function runRecipeV1(site, recipe, opts, onMint) {
   const domains = recipeDomains(recipe);
   if (!onDomain(recipe.startUrl, domains)) throw new RunError("off-domain", "The recipe's start page isn't on its own domains", { step: -1, action: "start" });
@@ -1747,6 +1769,7 @@ async function runRecipeV1(site, recipe, opts, onMint) {
       if (i === mintAt && fromResponse) {
         await inPage(tab.id, armNetHook, { nonce, urlPrefix: read.urlPrefix, prefix: read.prefix || "", ttl: 180000 }).catch(() => false);
       }
+      if (i === mintAt && !fromResponse && keyWatchable(read)) await inPage(tab.id, armKeyWatch, { nonce, selector: read.selector, prefix: read.prefix }).catch(() => false);
       if (i === mintAt) {
         tracePage(tr, "keys-page");
         // The "before" picture for readKey (every key-like string now on the page; kept here so a reload can't
@@ -2064,6 +2087,7 @@ async function runRecipeV2(site, recipe, opts, onMint) {
       if (i === mintAt && fromResponse) {
         await inPage(tab.id, armNetHook, { nonce, urlPrefix: read.urlPrefix, prefix: read.prefix || "", ttl: 180000 }).catch(() => false);
       }
+      if (i === mintAt && !fromResponse && keyWatchable(read)) await inPage(tab.id, armKeyWatch, { nonce, selector: read.selector, prefix: read.prefix }).catch(() => false);
       if (i === mintAt) {
         tracePage(tr, "keys-page");
         preMint = await inPage(tab.id, markPreMint, { prefix: read.prefix || "", keyRegex: opts.keyRegex || null, shortKeyMin: KRI.shortKeyRegexMin(opts.keyRegex) || 0 }).catch(() => null); // as runRecipe

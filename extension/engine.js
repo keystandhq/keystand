@@ -845,6 +845,17 @@ function readKey(step) {
     const k = window.__ksNetTake(step.nonce);
     if (k && fits(k)) return k;
   }
+  // the reveal came and went before we looked (background armKeyWatch): one distinct key seen in that element, or none
+  const seenKey = window.__ksKeyWatch;
+  if (seenKey && prefix && step.selector && seenKey.nonce === step.nonce && Date.now() < seenKey.until) {
+    let there = true;
+    try { there = !!document.querySelector(step.selector); } catch (_) {}
+    if (!there) {
+      const ks = [...new Set(seenKey.vals.flatMap((v) => extract(v)).filter(fits))];
+      const whole = ks.filter((k) => !ks.some((o) => o !== k && o.includes(k)));
+      if (whole.length === 1) return whole[0];
+    }
+  }
   const strict = !prefix; // no prefix: only the mint's dialog/row, and only one distinct candidate there (see pick)
   // every element under root, including inside open shadow roots (root itself first)
   const deepAll = (root) => {

@@ -306,6 +306,19 @@ async function fromElement(page: PwPage, locs: Loc[], prefix: string | null, bef
   return (raw.match(KEYISH) ?? []).filter((k) => (!prefix || k.startsWith(prefix)) && !before.has(k));
 }
 
+/** Watch the readKey element from just before the create click: a site's reveal can be gone again within milliseconds
+ * (Postman closes the dialog for a new account's first key). Only values with the recipe's prefix, kept in the page. */
+async function watchReveal(page: PwPage, nonce: string, css: string[], prefix: string): Promise<void> {
+  const js = `((a) => { if (window[a.n]) return; const store = [];
+    Object.defineProperty(window, a.n, { value: store, enumerable: false });
+    const look = () => { for (const s of a.css) { let els = []; try { els = document.querySelectorAll(s); } catch { continue; }
+      for (const el of els) { if (el.type === "password") continue; const v = String(el.value || el.textContent || "").trim();
+        if (v.startsWith(a.p) && v.length < 4000 && store.length < 20 && !store.includes(v)) store.push(v); } } };
+    new MutationObserver(look).observe(document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true });
+  })(${JSON.stringify({ n: nonce, css, p: prefix })})`;
+  await (page as unknown as { evaluate(js: string): Promise<unknown> }).evaluate(js);
+}
+
 const mask = (k: string) => `${k.slice(0, Math.min(6, k.length))}…${k.slice(-3)}`;
 
 /** How long the create button may take to appear (a bot check that clears on its own). */
@@ -542,6 +555,10 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
           page.on("response", onResp);
         }
         if (rk && rk.from !== "response") await hookClipboard(page, clipNonce).catch(() => {});
+        const css = rk && rk.from !== "response" && !rk.existing && rk.prefix
+          ? rk.locs.flatMap((l) => l.kind === "css" ? [l.css] : [])
+          : [];
+        if (css.length) await watchReveal(page, clipNonce + "w", css, rk!.prefix!).catch(() => {});
         if (engine) {
           mintPage = listPageOf(page.url());
           rowsBefore = await rowsBeforeMint(page, engine);
@@ -610,8 +627,13 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
         while (!key && Date.now() - t0 < 15000) {
           let found: string[];
           if (s.from === "response") found = fromBodies(seenBodies, s.prefix).filter((k) => !before!.has(k));
-          else if (s.locs.length) found = await fromElement(page, s.locs, s.prefix, before!);
-          else {
+          else if (s.locs.length) {
+            found = await fromElement(page, s.locs, s.prefix, before!);
+            // the reveal came and went before we looked: what its element held while it was up
+            if (!found.length && s.prefix) {
+              found = (await copied(page, clipNonce + "w", s.prefix)).filter((k) => !before!.has(k));
+            }
+          } else {
             found = [...(await candidates(page, s.prefix)), ...(await copied(page, clipNonce, s.prefix))].filter((k) =>
               !before!.has(k)
             );
