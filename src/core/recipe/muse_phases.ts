@@ -1,0 +1,204 @@
+// A guided recording (Muse named each control, Playwright pressed it: keystand-internal/tools/muse_guide.ts writes a .jsonl) turned
+// into the phases of a Keystand recipe (recipes/phases/<site>.json). Pure: rows in, phases out. It writes what the recording shows and
+// marks every guess in a note, so a person or Muse can check it on replay.
+//   Google's own pages        -> signUp.screens (the sign-in routine does them; they are not recipe steps)
+//   clicks before the form    -> onboarding (optional steps: terms boxes, welcome screens) and the navigation to the keys page
+//   the key name fill         -> the create steps: {label}, the create click is the one `mints`, then readKey, then tidy-up clicks
+//   Delete on the key's row   -> revoke (rowText {label}, the button, the confirm)
+//   what comes after          -> deleteAccount (the steps in words)
+
+export interface RecRow {
+  kind: string;
+  do?: string;
+  role?: string;
+  text?: string;
+  row?: string;
+  value?: string;
+  page?: string;
+  after?: string;
+  label?: string;
+  domain?: string;
+}
+type V1 = {
+  action: string;
+  selector: string | null;
+  text?: string;
+  value?: string;
+  mints?: boolean;
+  optional?: boolean;
+  note?: string;
+};
+
+export interface MusePhases {
+  signUp: { screens: string[] };
+  onboarding: V1[];
+  create: V1[];
+  revoke: { rowText: string; rowButton: string; confirmButton?: string; note: string } | null;
+  deleteAccount: { status: "mapped" | "not-offered"; url?: string; steps: string[] };
+  notes: string[];
+}
+
+const host = (p?: string) => (p ?? "").split("/")[0];
+const isGoogle = (p?: string) => host(p) === "accounts.google.com";
+const wordsOf = (r: RecRow) =>
+  `${r.role ?? "control"} "${r.text ?? ""}"${
+    r.row ? ` in the row "${r.row.replace(/ks-muse-[0-9a-f]+/g, "{label}")}"` : ""
+  }`;
+const ONBOARD =
+  /(terms|privacy|agree|accept|welcome|onboarding|survey|skip|not now|reject|decline|got it|dismiss|setup|continue)/i;
+const OPENER = /(create|new|generate|add)\b/i;
+const MINT = /^(create|save|generate|add|submit|continue|done)/i;
+const DELETE = /(delete|revoke|remove)/i;
+
+export function phasesFromRecording(rows: RecRow[]): MusePhases {
+  const label = rows.find((r) => r.kind === "run")?.label ?? "";
+  const steps = rows.filter((r) => r.kind === "step");
+  const sub = (s?: string) => (label && s ? s.replaceAll(label, "{label}") : s);
+  const out: MusePhases = {
+    signUp: { screens: [] },
+    onboarding: [],
+    create: [],
+    revoke: null,
+    deleteAccount: { status: "not-offered", steps: [] },
+    notes: [],
+  };
+
+  // where the key's name was typed, and where its row was deleted
+  const fillAt = steps.findIndex((s) => s.do === "fill" && label && s.value?.includes(label));
+  const delAt = steps.findIndex((s, i) =>
+    i > Math.max(fillAt, 0) && s.do === "click" && DELETE.test(s.text ?? "") && (s.row ?? "").includes(label)
+  );
+  if (fillAt < 0) out.notes.push("the recording never types the test key's name: no create steps could be written");
+
+  // sign-up screens: the first visit to each page, in words
+  const seenPages = new Set<string>();
+  for (const s of steps) {
+    const h = host(s.page);
+    if (isGoogle(s.page)) {
+      if (!seenPages.has("google")) {
+        out.signUp.screens.push(
+          "Google's account list and basic-identity consent: the sign-in routine presses the profile's own account (not recipe steps).",
+        );
+      }
+      seenPages.add("google");
+    }
+  }
+  const firstSite = steps.find((s) => !isGoogle(s.page));
+  if (firstSite) {
+    out.signUp.screens.unshift(
+      `${host(firstSite.page)}: ${
+        wordsOf(firstSite)
+      }. Sign-up and sign-in are the same button when it leads to Google.`,
+    );
+  }
+
+  const upTo = fillAt < 0 ? steps.length : fillAt;
+  const openerAt = (() => {
+    for (let i = upTo - 1; i >= 0; i--) {
+      if (steps[i].do === "click" && OPENER.test(steps[i].text ?? "") && !isGoogle(steps[i].page)) return i;
+    }
+    return -1;
+  })();
+  // before the form: onboarding screens and navigation
+  for (let i = 0; i < (openerAt < 0 ? upTo : openerAt); i++) {
+    const s = steps[i];
+    if (isGoogle(s.page) || s.do !== "click" || /(with google|sign ?in|log ?in|sign ?up)/i.test(s.text ?? "")) continue;
+    const v: V1 = { action: "click", selector: null, text: s.text, note: `recorded on ${s.page}` };
+    if (ONBOARD.test(`${s.text} ${s.page}`) || s.role === "checkbox") {
+      out.onboarding.push({ ...v, optional: true, note: `${v.note}. Skipped when this screen is not there.` });
+    } else {out.create.push({
+        ...v,
+        note: `navigation as recorded (${s.page}); the start URL may already be the keys page`,
+      });}
+  }
+  // the create steps: opener, name, the mint, tidy-up clicks until the delete
+  if (fillAt >= 0) {
+    if (openerAt >= 0) {
+      out.create.push({
+        action: "click",
+        selector: null,
+        text: steps[openerAt].text,
+        note: `opens the create form (${steps[openerAt].page})`,
+      });
+    }
+    const f = steps[fillAt];
+    out.create.push({
+      action: "fill",
+      selector: `[placeholder="${f.text}"]`,
+      value: "{label}",
+      note: `the key name field. SELECTOR GUESSED from the textbox's name "${f.text}": check it on a replay`,
+    });
+    let mintAt = -1;
+    for (let i = fillAt + 1; i < (delAt < 0 ? steps.length : delAt); i++) {
+      if (steps[i].do === "click" && MINT.test(steps[i].text ?? "")) {
+        mintAt = i;
+        break;
+      }
+    }
+    if (mintAt < 0) out.notes.push("no create click found after the key name");
+    else {
+      out.create.push({
+        action: "click",
+        selector: null,
+        text: steps[mintAt].text,
+        mints: true,
+        note: `the create click (${steps[mintAt].page})`,
+      });
+      out.create.push({
+        action: "readKey",
+        selector: null,
+        note:
+          "the key is read from the page after the create click; add the prefix and a reveal step if the recording shows a Show or Copy button",
+      });
+      for (let i = mintAt + 1; i < (delAt < 0 ? steps.length : delAt); i++) {
+        const s = steps[i];
+        if (s.do === "click" && /^(done|close|ok|got it)$/i.test(s.text ?? "")) {
+          out.create.push({
+            action: "click",
+            selector: null,
+            text: s.text,
+            note: "closes the created-key dialog after the key is read",
+          });
+        }
+      }
+    }
+  }
+  // revoke: the delete in the key's row, then its confirm
+  if (delAt >= 0) {
+    const d = steps[delAt];
+    const confirm = steps.slice(delAt + 1).find((s) =>
+      s.do === "click" && DELETE.test(s.text ?? "") && !((s.row ?? "").includes(label) && s.page === d.page && s === d)
+    );
+    out.revoke = {
+      rowText: "{label}",
+      rowButton: d.text ?? "Delete",
+      ...(confirm ? { confirmButton: confirm.text } : {}),
+      note: `from the recording: ${wordsOf(d)}${
+        confirm ? `, then ${wordsOf(confirm)}` : ""
+      }. Found by the key's name alone; check it on a replay (a list that is not a table is not read by the runners yet).`,
+    };
+    // account deletion: everything after the confirm that is about the account
+    const rest = steps.slice(delAt + 1).filter((s) => s !== confirm && !isGoogle(s.page));
+    const acct = rest.findIndex((s) => /(account|profile|settings|user menu)/i.test(`${s.text} ${s.page}`));
+    const words = (acct < 0 ? [] : rest.slice(acct)).map((s) =>
+      (s.do === "fill" ? `type the words the box asks for ("${s.text}") ` : "") +
+      `${s.do === "fill" ? "" : "click "}${wordsOf(s)}`.trim()
+    );
+    if (words.length) {
+      const last = rest[rest.length - 1];
+      out.deleteAccount = {
+        status: "mapped",
+        url: `https://${rest[acct].page}`,
+        steps: [
+          ...words.map((w, i) => `${i + 1}. ${w}`),
+          `Recorded end state: ${host(rows.find((r) => r.kind === "done")?.page ?? last.page)}.`,
+        ],
+      };
+    }
+  }
+  if (!rows.some((r) => r.kind === "done")) {
+    out.notes.push("the recording has no 'done' line: it may have stopped early");
+  }
+  void sub;
+  return out;
+}
