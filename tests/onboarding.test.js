@@ -169,3 +169,15 @@ test("an organization form the site filled with no field marked required: Contin
   r = look(org(null), { domains: ["mixedbread.test"] }, U);
   assert.deepStrictEqual([r.res.reason, r.clicks], ["signup-form", []]);
 });
+
+// A Google account with a one-word display name, and a site that requires a last name (AgentMail, 2026-12-16).
+test("a display name with no last name takes it from the email; an email with none either stops", () => {
+  const page = ["body", ["main", ["h1", "Fill in missing fields"],
+    ["label", { for: "ln" }, "Last name"], ["input", { type: "text", id: "ln", name: "lastName", required: "" }], ["button", { id: "go" }, "Continue"]]];
+  const U = "https://accounts.console.agentmail.test/sign-up/continue";
+  let r = look(page, { domains: ["agentmail.test"], name: "Jane", profile: "jane.doe@example.com" }, U);
+  assert.deepStrictEqual([r.res.route, r.clicks], ["onboarding", ["go"]]);
+  assert.strictEqual(r.doc.querySelector("#ln").value, "Doe");
+  r = look(page, { domains: ["agentmail.test"], name: "Jane", profile: "jane@example.com" }, U);
+  assert.deepStrictEqual([r.res.reason, r.clicks], ["signup-form", []]);
+});

@@ -1101,6 +1101,8 @@ function signInPage(arg) {
     const fromEmail = (e) => String(e || "").split("@")[0].split(/[^\p{L}]+/u).filter((w) => w.length > 1).slice(0, 2)
       .map((w) => w[0].toUpperCase() + w.slice(1).toLowerCase());
     const parts = a.name ? norm(a.name).split(" ") : fromEmail(a.profile);
+    // a one-word display name ("Jane"): the last name is the email prefix's second word, when it has one
+    if (parts.length < 2 && fromEmail(a.profile).length > 1) parts.push(fromEmail(a.profile)[1]);
     let filled = 0;
     for (const el of fields) {
       const k = nameKind(el);
@@ -1286,6 +1288,8 @@ function signInPage(arg) {
       const ft = (el) => lower([el.name, el.id, el.placeholder, el.getAttribute("aria-label"), (el.id && all(`label[for="${el.id.replace(/"/g, "")}"]`)[0] || {}).innerText, el.closest("label") && el.closest("label").innerText].filter(Boolean).join(" "));
       const kindOf = (el) => { const t = ft(el); return /\b(first|given)\b|firstname|first_name/.test(t) ? "first" : /\b(last|family|sur)\b|lastname|last_name|surname/.test(t) ? "last" : /\b(full ?name|your name|name)\b|^name$/.test(t) ? "full" : null; };
       const words = a.name ? norm(a.name).split(" ") : String(a.profile || "").split("@")[0].split(/[^\p{L}]+/u).filter((x) => x.length > 1).slice(0, 2).map((x) => x[0].toUpperCase() + x.slice(1).toLowerCase());
+      const mail = String(a.profile || "").split("@")[0].split(/[^\p{L}]+/u).filter((x) => x.length > 1);
+      if (words.length < 2 && mail.length > 1) words.push(mail[1][0].toUpperCase() + mail[1].slice(1).toLowerCase());
       for (const el of vis("input", form).filter((el) => ["text", ""].includes(el.type || "") && !norm(el.value))) {
         const k = kindOf(el);
         const v = k === "first" ? words[0] : k === "last" ? words.slice(1).join(" ") : k === "full" ? words.join(" ") : "";

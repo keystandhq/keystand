@@ -195,3 +195,30 @@ Deno.test({
     });
   },
 });
+
+Deno.test({
+  name:
+    "playwright sign-in: a sign-up's 'fill in missing fields' page is not signed in; the last name comes from the email",
+  ignore: !HAVE,
+  async fn() {
+    const email = "jane.doe@example.org";
+    const toContinue = consent("To continue, Google will share your name, email address with Demo.").replace(
+      "https://demo.test/keys",
+      "https://demo.test/sign-up/continue",
+    );
+    await withSite({ chooser: chooser(email), consent: toContinue }, async (page, fns) => {
+      // deno-lint-ignore no-explicit-any
+      await page.context().route("https://demo.test/sign-up/continue", (r: any) =>
+        r.fulfill({
+          status: 200,
+          contentType: "text/html",
+          body:
+            `<!doctype html><h1>Fill in missing fields</h1><label for=ln>Last name</label><input id=ln name=lastName required>
+            <button onclick="if (document.getElementById('ln').value === 'Doe') location = '/keys'">Continue</button>`,
+        }));
+      const r = await signInSSO(page, plan, fns, { profile: email, providers: ["google"], policy: ALLOW });
+      assert(r.ok, JSON.stringify(r));
+      assertEquals(page.url(), "https://demo.test/keys");
+    });
+  },
+});

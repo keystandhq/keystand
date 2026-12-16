@@ -108,7 +108,9 @@ export async function signInSSO(
     const url = cur.url();
     if (fns.signInPasskeyPage(url)) return { ok: false, reason: "passkey", steps };
     const where = fns.signInWhere(url, plan.domains);
-    if (cur === page && where === "site" && route && !needsLogin(url, plan as PwPlan)) {
+    // a sign-up's "finish creating your account" step is the routine's to fill (name fields), not a signed-in page
+    const unfinished = /\/(sign-?up|sign-?in\/create|create)\/continue(\/|$)/.test(new URL(url).pathname);
+    if (cur === page && where === "site" && route && !unfinished && !needsLogin(url, plan as PwPlan)) {
       // Back on the site is not yet signed in: a callback page (Clerk's /sso-callback) sets the session first. The keys
       // page itself ends it; any other address must hold still for a few looks. Nothing is pressed meanwhile.
       const onKeys = !!plan.keysPage && url.split(/[?#]/)[0] === plan.keysPage.split(/[?#]/)[0];
