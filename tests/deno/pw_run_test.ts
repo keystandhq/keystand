@@ -1334,3 +1334,28 @@ Deno.test({
     });
   },
 });
+
+Deno.test({
+  name:
+    "playwright welcome: a default the site chose stands and Continue is pressed; a preselected plan is left to a person",
+  ignore: !HAVE,
+  async fn() {
+    const html = (a: string, b: string) =>
+      `<!doctype html><form onsubmit="return false"><h1>To get started</h1>
+      <label><input type=radio name=x value=a checked> ${a}</label>
+      <label><input type=radio name=x value=b> ${b}</label>
+      <button onclick="document.title = 'went'; document.body.innerHTML = 'done'">Continue</button></form>`;
+    for (
+      const [a, b, title] of [
+        ["Generate speech and music", "Deploy conversational agents", "went"],
+        ["Pro, $20 per month", "Scale", ""],
+      ]
+    ) {
+      await withPage("demo.test", { "/welcome": html(a, b) }, async (page) => {
+        await page.goto("https://demo.test/welcome");
+        await answerWelcome(page, ["demo.test"]);
+        assertEquals(await page.title(), title);
+      });
+    }
+  },
+});

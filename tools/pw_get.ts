@@ -520,7 +520,13 @@ export async function answerWelcome(
       // the screen's words too: the steps of one questionnaire often share a URL and their buttons (Cohere, 1 of 3)
       const words500 = scope.map((r) => (r === document ? document.body : r as HTMLElement)?.innerText ?? "").join(" ")
         .replace(/\s+/g, " ").slice(0, 500);
-      return { options, buttons, words: words500, more: !!open };
+      // a question the site has already answered with a default that is not about a plan or money (ElevenLabs' default
+      // platform): when no answer is neutral, the default stands and Continue is the move
+      const preset = !open && answered.size > 0 &&
+        !/[$€£]|\b(pay|paid|plans?|pricing|per month|trial|upgrade|subscri\w*|credits?|billing|invite|team)\b/i.test(
+          radios.map(words).join(" "),
+        );
+      return { options, buttons, words: words500, more: !!open, preset };
     }).catch(() => null);
     if (!seen) break;
     // a Skip that leaves the same screen up did nothing (Exa draws one over required questions): look past it next time
@@ -528,11 +534,12 @@ export async function answerWelcome(
     if (lastSkip && screen === lastSkip.screen) dead.add(lastSkip.text);
     lastSkip = null;
     const buttons = seen.buttons.filter((b) => !dead.has(b.replace(/\s+/g, " ").trim()));
-    const mv = nextMove(
+    let mv = nextMove(
       optionChosen && !seen.more
         ? { options: [], buttons, afterOption: true }
         : { options: seen.options, buttons: seen.more ? buttons.filter((b) => !ADVANCE.test(b.trim())) : buttons },
     );
+    if (!mv && seen.preset) mv = nextMove({ options: [], buttons, afterOption: true });
     if (!mv) break;
     try {
       if (mv.kind === "option" && seen.options.length) {
