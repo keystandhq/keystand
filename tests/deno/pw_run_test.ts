@@ -1156,3 +1156,21 @@ Deno.test({
     });
   },
 });
+
+Deno.test({
+  name: "playwright welcome: an empty dialog element on the page doesn't hide the question's own Continue",
+  ignore: !HAVE,
+  async fn() {
+    const html = `<!doctype html><title>t</title><div role=dialog aria-modal=true style="width:2px;height:2px"></div>
+      <h1>What is your role?</h1><div><div role=radio aria-checked=false aria-label="Researcher" onclick="this.setAttribute('aria-checked','true')">Researcher</div></div><div><div role=radio aria-checked=false aria-label="Other" onclick="this.setAttribute('aria-checked','true')">Other</div></div>
+      <button onclick="if (document.querySelector('[aria-checked=true]')) { document.body.textContent = 'done'; document.title = 'through' }">Continue</button>`;
+    await withPage("demo.test", { "/keys": html }, async (page) => {
+      // deno-lint-ignore no-explicit-any
+      const p = page as any;
+      await p.goto("https://demo.test/keys");
+      const { answerWelcome } = await import("../../tools/pw_get.ts");
+      const done = await answerWelcome(p, ["demo.test"]);
+      assertEquals(await p.title(), "through", JSON.stringify(done));
+    });
+  },
+});

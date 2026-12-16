@@ -397,7 +397,7 @@ export async function answerWelcome(page: WPage, domains: string[], email?: stri
       // while a dialog or modal is up, only its own controls count: the page behind it is covered anyway
       const overlay = Array.from(
         document.querySelectorAll("[role=dialog],[role=alertdialog],[aria-modal=true],dialog[open]"),
-      ).filter(vis);
+      ).filter((e) => vis(e) && !!(e as HTMLElement).innerText?.trim()); // an empty dialog element covers nothing (Cohere)
       const scope: ParentNode[] = overlay.length ? overlay : [document];
       const buttons = scope.flatMap((r) => Array.from(r.querySelectorAll("button,[role=button],input[type=submit]")))
         .filter(vis).map((
