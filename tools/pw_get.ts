@@ -147,7 +147,12 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
         providers: recipe.signIn?.sso ?? ["google"], // a recipe that names none: the profile's own Google account, like the extension
         policy: o.policy,
       });
-      if (!si.ok) {
+      // Google is done and the site shows its own form for a new account (name, organization): the welcome answers know those
+      const form = !si.ok && si.reason === "signup-form" && o.policy?.sign_up
+        // deno-lint-ignore no-explicit-any
+        ? await answerWelcome(s.page as any, plan.domains, o.profileEmail, !!o.policy.accept_terms)
+        : [];
+      if (!si.ok && !form.length) {
         return {
           site: o.site,
           label,
@@ -158,7 +163,7 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
         };
       }
       r = await run();
-      signin = si.steps;
+      signin = [...si.steps, ...form.map((m) => `welcome: ${m}`)];
     }
     // the site's terms, asked for on top of the keys page itself
     if (r.status === "error" && r.untouched && r.layers?.page === "terms" && o.profileEmail) {
@@ -173,7 +178,12 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
     // an onboarding can be several screens with a redirect between them: look again, as long as each round did something
     for (let round = 0; round < 3 && r.status === "error" && r.untouched && o.profileEmail; round++) {
       // deno-lint-ignore no-explicit-any
-      const moves = await answerWelcome(s.page as any, plan.domains, o.policy?.sign_up ? o.profileEmail : undefined);
+      const moves = await answerWelcome(
+        s.page as any,
+        plan.domains,
+        o.policy?.sign_up ? o.profileEmail : undefined,
+        !!(o.policy?.sign_up && o.policy.accept_terms),
+      );
       if (!moves.length) break;
       signin = [...(signin ?? []), ...moves.map((m) => `welcome: ${m}`)];
       r = await run();
@@ -351,7 +361,32 @@ function whereAmI(page: WPage): Promise<string | null> {
 
 /** Presses through welcome questions on the recipe's own domains; with `email` (sign-up allowed) it also fills empty name fields.
  * Returns what it did (kind and words), at most 6 presses. */
-export async function answerWelcome(page: WPage, domains: string[], email?: string): Promise<string[]> {
+/** Ticks the one unticked "I agree to the Terms" box of a new account's form (the user's accept_terms setting). A box that also
+ * says anything about age, marketing or mail is not that box. */
+function tickTerms(page: WPage): Promise<boolean> {
+  return page.evaluate(() => {
+    const boxes = Array.from(document.querySelectorAll<HTMLElement>("input[type=checkbox],[role=checkbox]")).filter(
+      (b) => {
+        if ((b as HTMLInputElement).checked || b.getAttribute("aria-checked") === "true") return false;
+        const l = (b as HTMLInputElement).labels?.[0] ?? b.closest("label") ?? b.parentElement;
+        const t = ((l as HTMLElement | null)?.innerText || b.getAttribute("aria-label") || "").replace(/\s+/g, " ")
+          .trim();
+        return t.length < 240 && /\b(I (agree|accept)|agree to)\b.*\bterms\b/i.test(t) &&
+          !/\b(1[368]|age|years old|older|marketing|newsletter|updates|emails?|offers)\b/i.test(t);
+      },
+    );
+    if (boxes.length !== 1) return false;
+    boxes[0].click();
+    return true;
+  }).catch(() => false);
+}
+
+export async function answerWelcome(
+  page: WPage,
+  domains: string[],
+  email?: string,
+  terms = false,
+): Promise<string[]> {
   const done: string[] = [];
   let optionChosen = false;
   // a control that could not be pressed (a site banner's Dismiss behind the welcome overlay, OpenRouter) is left out of the
@@ -360,6 +395,10 @@ export async function answerWelcome(page: WPage, domains: string[], email?: stri
   let lastSkip: { screen: string; text: string } | null = null;
   for (let i = 0; i < 6 + dead.size && dead.size < 5; i++) {
     if (!urlOn(page.url(), domains)) break;
+    if (email && terms && await tickTerms(page)) {
+      done.push("terms/clicked");
+      await page.waitForTimeout(400);
+    }
     if (email && await fillNames(page, namesFrom(email))) {
       done.push("filled the setup fields");
       await page.waitForTimeout(600);
