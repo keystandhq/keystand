@@ -1,4 +1,4 @@
-import { assertEquals } from "./_assert.ts";
+import { assert, assertEquals } from "./_assert.ts";
 import { phasesFromRecording, type RecRow } from "../../src/core/recipe/muse_phases.ts";
 
 const L = "ks-muse-ab12cd34";
@@ -378,4 +378,52 @@ Deno.test("muse phases: a delete behind the browser's confirm() carries its word
   );
   assertEquals(of('Are you sure you want to delete "ks-muse-ab12"?'), "Are you sure you want to delete");
   assertEquals(of("OK?"), undefined);
+});
+
+// Composio's recording: Settings and back again, a product switcher, a project card named after the account, a Copy button.
+Deno.test("the way to a keys page inside the account's only project, without the looking around", () => {
+  const step = (text: string, page: string, after: string, role = "link", extra: Record<string, unknown> = {}) => ({
+    kind: "step",
+    do: "click",
+    role,
+    text,
+    page: `app.example.dev/${page}`,
+    after: `app.example.dev/${after}`,
+    ...extra,
+  });
+  const ws = "janedoe2_workspace", keys = `${ws}/janedoe2_first_project/api-keys`;
+  const out = phasesFromRecording([
+    { kind: "run", label: "ks-muse-ab12" },
+    step("Settings", `${ws}/~/connect`, `${ws}/~/connect/settings`),
+    step("Sessions", `${ws}/~/connect/settings`, `${ws}/~/connect/settings/sessions`),
+    step("Back", `${ws}/~/connect/settings/sessions`, `${ws}/~/connect`),
+    step("FOR YOU Switch", `${ws}/~/connect`, `${ws}/~/connect`, "button"),
+    step("PLATFORM", `${ws}/~/connect`, `${ws}/~/`, "button"),
+    step(
+      "janedoe2_first_project Project ID pr_abc123 Created At Dec 16, 2026",
+      `${ws}/~/`,
+      `${ws}/janedoe2_first_project/getting-started`,
+    ),
+    step("API Keys", `${ws}/janedoe2_first_project/getting-started`, keys),
+    step("Create API Key", keys, keys, "button"),
+    { kind: "step", do: "fill", value: "ks-muse-ab12", el: { name: "name" }, page: `app.example.dev/${keys}` },
+    step("Create", keys, keys, "button", { creates_key: true }),
+    step("Copy API key", keys, keys, "button", { el: { inDialog: true } }),
+    step("Close", keys, keys, "button", { el: { inDialog: true } }),
+    { kind: "done" },
+  ]);
+  const a = `a[href$="/getting-started"]`;
+  assertEquals(out.onboarding.map((s) => s.text ?? s.selector), [
+    "FOR YOU Switch",
+    "PLATFORM",
+    `${a}:not(:has(~ ${a})):not(${a} ~ a)`,
+  ]);
+  assertEquals(out.create.filter((s) => s.action === "click").map((s) => s.text), [
+    "API Keys",
+    "Create API Key",
+    "Create",
+    "Close",
+  ]);
+  assertEquals(out.create.find((s) => s.action === "readKey")?.reveal, { text: "Copy API key" });
+  assert(!JSON.stringify([out.onboarding, out.create]).includes("janedoe2"));
 });

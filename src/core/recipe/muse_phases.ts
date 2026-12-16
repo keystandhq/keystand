@@ -103,6 +103,28 @@ const anyAccount = (page: string) =>
     i && (/[0-9a-f]{8}-[0-9a-f]{4}-/i.test(p) || (/\d/.test(p) && p.length >= 12)) ? "*" : p
   )
     .join("/");
+// the page an address is, for comparing two looks: host and path, no trailing slash
+const at = (p?: string) => anyAccount(p ?? "").replace(/\/+$/, "");
+const flatWords = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+
+/** A card that opens one of the account's own things (a project, a workspace): its words hold the name the address gained
+ * by pressing it, and more (an id, a date). Another account has another name, so it can't be found by its words: it is the
+ * only link beside its siblings that ends like the page it led to. null = not such a card, or nothing safe to find it by. */
+function onlyCard(s: RecRow): string | null {
+  if (s.do !== "click" || s.role !== "link" || !s.text || !s.after || host(s.after) !== host(s.page)) return null;
+  const had = (s.page ?? "").split("/"), to = s.after.replace(/\/+$/, "").split("/");
+  const words = flatWords(s.text);
+  // `page` has the account's ids masked as *, `after` has not: a masked segment is the one at the same place
+  const named = to.some((x, k) =>
+    k > 0 && !had.includes(x) && had[k] !== "*" && flatWords(x).length >= 6 && words.includes(flatWords(x)) &&
+    words.length >= flatWords(x).length + 6
+  );
+  const last = to.at(-1)!;
+  if (!named || words.includes(flatWords(last)) || !/^[a-z][a-z-]{2,17}$/.test(last)) return null;
+  const a = `a[href$="/${last}"]`;
+  return `${a}:not(:has(~ ${a})):not(${a} ~ a)`;
+}
+
 // an option's date is today's ("30 days (Jan 15, 2027)"): the words before it are the control
 const undated = (t: string) => t.replace(/\s*\([^()]*\b(?:19|20)\d\d\b[^()]*\)\s*$/, "");
 
@@ -122,6 +144,26 @@ export function phasesFromRecording(rows: RecRow[]): MusePhases {
   // a control named after the key ("Delete ks-muse-ab12") has another name on the next run
   const unnamed = (t: string) =>
     label ? t.replaceAll(label, "").replace(/["'“”‘’`]/g, "").replace(/\s+/g, " ").trim() : t;
+  // Before the key's name is typed, clicks that left a page and came back to it were a look around (Settings, a tab,
+  // Back), not the way to the keys. Nothing typed, no box ticked and no first-time screen is ever cut out this way.
+  {
+    const typed = steps.findIndex((s) => s.do === "fill" && !!label && !!s.value?.includes(label));
+    const plain = (s: RecRow) =>
+      s.do === "click" && !!s.after && !isGoogle(s.page) && !isGoogle(s.after) && s.role !== "checkbox" &&
+      !s.first_time && s.phase !== "signin" && s.phase !== "onboarding" && !WAY_IN.test(s.page ?? "") &&
+      !ONBOARD.test(s.text ?? "") && !COOKIES.test(s.text ?? "");
+    for (let i = 0, end = typed; i < end; i++) {
+      for (let j = i + 1; j < end; j++) {
+        const run = steps.slice(i, j + 1);
+        if (at(steps[j].after) !== at(steps[i].page) || !run.every(plain)) continue;
+        if (!run.some((s) => at(s.after) !== at(steps[i].page))) continue;
+        steps.splice(i, run.length);
+        end -= run.length;
+        i--;
+        break;
+      }
+    }
+  }
   const retried: string[] = [];
   const out: MusePhases = {
     signUp: { screens: [] },
@@ -205,8 +247,22 @@ export function phasesFromRecording(rows: RecRow[]): MusePhases {
     return -1;
   })();
   // before the form: onboarding screens and navigation
-  for (let i = 0; i < (openerAt < 0 ? upTo : openerAt); i++) {
+  const navEnd = openerAt < 0 ? upTo : openerAt;
+  // where a site opens depends on what was open last: on the way to "the only project" every click may already be behind us
+  const cardAt = steps.slice(0, navEnd).findLastIndex((s) => !!onlyCard(s));
+  for (let i = 0; i < navEnd; i++) {
     const s = steps[i];
+    const card = i === cardAt ? onlyCard(s) : null;
+    if (card) {
+      out.onboarding.push({
+        action: "click",
+        selector: card,
+        note: `opens the account's only project (${
+          host(s.page)
+        }): its card is named after the account, so it is found by where it leads, and only when no sibling leads there too. Skipped when this screen is not there.`,
+      });
+      continue;
+    }
     if (isGoogle(s.page) || s.do !== "click" || /(with google|sign ?in|log ?in|sign ?up)/i.test(s.text ?? "")) continue;
     // the provider's button on a sign-in or sign-up page often says only "Google": the sign-in routine presses it, and a
     // recipe step for it fails the moment the run is signed in (context7, 2026-12-16)
@@ -235,7 +291,7 @@ export function phasesFromRecording(rows: RecRow[]): MusePhases {
       note: `recorded on ${host(s.page)}`,
     };
     if (
-      ONBOARD.test(`${s.text} ${s.page}`) || s.role === "checkbox" || s.first_time ||
+      i < cardAt || ONBOARD.test(`${s.text} ${s.page}`) || s.role === "checkbox" || s.first_time ||
       s.phase === "signin" || s.phase === "onboarding" || WAY_IN.test(s.page ?? "") || COOKIES.test(s.text ?? "")
     ) {
       out.onboarding.push({ ...v, note: `${v.note}. Skipped when this screen is not there.` });
@@ -326,9 +382,10 @@ export function phasesFromRecording(rows: RecRow[]): MusePhases {
         mints: true,
         note: `the create click (${host(steps[mintAt].page)})`,
       });
-      const show = steps.slice(mintAt + 1, end).find((s) =>
-        s.do === "click" && /^(show|reveal|view)\b/i.test(s.text ?? "")
-      );
+      // a Show button, or else the dialog's own Copy button: the runner keeps what it copies, off the system clipboard
+      const after = steps.slice(mintAt + 1, end);
+      const show = after.find((s) => s.do === "click" && /^(show|reveal|view)\b/i.test(s.text ?? "")) ??
+        after.find((s) => s.do === "click" && !!s.el?.inDialog && /^copy\b/i.test(s.text ?? ""));
       out.create.push({
         action: "readKey",
         selector: null,
