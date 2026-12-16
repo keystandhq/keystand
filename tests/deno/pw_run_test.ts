@@ -915,3 +915,23 @@ Deno.test({
     });
   },
 });
+
+Deno.test({
+  name: "playwright run: a button named exactly is pressed before a sidebar link whose name only contains the label",
+  ignore: !HAVE,
+  async fn() {
+    const html = `<!doctype html><title>t</title><nav><button onclick="window.nav = 1">API keys</button></nav>
+      <button onclick="f.style.display = 'block'">API key</button>
+      <div id=f style="display:none"><input name=n><button onclick="f.innerHTML = 'dk_A1b2C3d4E5f6G7h8I9j0K1l2'">Create key</button></div>`;
+    const recipe = mini("demo", [
+      { type: "click", selectors: [["aria/API key"], ["text/API key"]] },
+      { type: "customStep", name: "keystand.fill", parameters: { selectors: [["input[name=n]"]], value: "{label}" } },
+      { type: "customStep", name: "keystand.mint", parameters: { selectors: [["aria/Create key"]] } },
+    ]);
+    await withPage("demo.test", { "/keys": html }, async (page) => {
+      const r = await runPlan(page, recipe, { mode: "canary", stepTimeoutMs: 2500 });
+      assertEquals(r.status, "canary-ok", r.error);
+      assertEquals(await page.evaluate(() => (window as unknown as { nav?: number }).nav ?? 0), 0);
+    });
+  },
+});

@@ -118,7 +118,7 @@ const KEYISH = /[A-Za-z0-9][A-Za-z0-9_\-.]{19,}/g;
 /** A site's masked display ("ab_cd...wxyz", with enough dots to be long) has a key's characters and is never the key. */
 const masked = (s: string) => s.includes("...");
 
-export function locator(page: Root, l: Loc, scopes: Record<string, string> = {}): PwLocator {
+export function locator(page: Root, l: Loc, scopes: Record<string, string> = {}, exact = false): PwLocator {
   switch (l.kind) {
     case "chain": {
       // a frame or shadow-root chain: each host in turn (an iframe is entered, a shadow host is a plain locator: Playwright's
@@ -129,17 +129,17 @@ export function locator(page: Root, l: Loc, scopes: Record<string, string> = {})
           ? root.frameLocator(h)
           : (root.locator(h) as unknown as Root);
       }
-      return locator(root, l.leaf, scopes);
+      return locator(root, l.leaf, scopes, exact);
     }
     case "role":
-      return page.getByRole(l.role, { name: l.name, exact: false });
+      return page.getByRole(l.role, { name: l.name, exact });
     case "name": {
       let loc = page.locator(`[aria-label=${JSON.stringify(l.name)}]`);
-      for (const r of ROLES) loc = loc.or(page.getByRole(r, { name: l.name, exact: false }));
+      for (const r of ROLES) loc = loc.or(page.getByRole(r, { name: l.name, exact }));
       return loc;
     }
     case "text":
-      return page.getByText(l.text, { exact: false });
+      return page.getByText(l.text, { exact });
     case "xpath":
       return page.locator("xpath=" + l.xpath);
     case "css":
@@ -190,6 +190,13 @@ async function find(
     .filter((x): x is string => !!x).map((x) => x.toLowerCase());
   const isSel = (l: Loc) => l.kind === "css" || l.kind === "chain" || l.kind === "xpath";
   const ordered = labels.length ? [...locs.filter(isSel), ...locs.filter((l) => !isSel(l))] : locs;
+  // a label is tried as the whole name before it is tried as part of one: "API key" is the button, not the "API keys"
+  // link above it in the sidebar (Pinecone)
+  const tries = ordered.flatMap((l): Array<{ l: Loc; exact: boolean }> =>
+    l.kind === "name" || l.kind === "role" || l.kind === "text"
+      ? [{ l, exact: true }, { l, exact: false }]
+      : [{ l, exact: false }]
+  );
   const labelled = async (el: PwLocator) => {
     const at = el as unknown as { getAttribute?: (n: string) => Promise<string | null> };
     if (!at.getAttribute) return true;
@@ -203,8 +210,8 @@ async function find(
   do {
     const roots = o.roots ? await o.roots().catch(() => [page as unknown as Root]) : [page as unknown as Root];
     for (const root of roots) {
-      for (const l of ordered) {
-        const loc = locator(root, l, o.scopes);
+      for (const { l, exact } of tries) {
+        const loc = locator(root, l, o.scopes, exact);
         const n = Math.min(await loc.count().catch(() => 0), 12);
         const vis: PwLocator[] = [];
         for (let i = 0; i < n; i++) {
