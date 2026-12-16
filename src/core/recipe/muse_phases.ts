@@ -17,6 +17,17 @@ export interface RecRow {
   page?: string;
   after?: string;
   label?: string;
+  el?: {
+    tag?: string;
+    id?: string;
+    name?: string;
+    placeholder?: string;
+    aria?: string;
+    testid?: string;
+    type?: string;
+    inRow?: string;
+    inDialog?: boolean;
+  };
   domain?: string;
 }
 type V1 = {
@@ -69,7 +80,11 @@ export function phasesFromRecording(rows: RecRow[]): MusePhases {
     i > Math.max(fillAt, 0) && s.do === "click" &&
     /(revoke|delete|remove).*(key|token)|^(delete|revoke|remove)$/i.test(s.text ?? "");
   const named = steps.findIndex((s, i) => afterFill(s, i) && (s.row ?? "").includes(label));
-  const delAt = named >= 0 ? named : steps.findIndex(afterFill);
+  const inRow = steps.findIndex((s, i) =>
+    i > Math.max(fillAt, 0) && s.do === "click" && !!s.el?.inRow && !s.el.inDialog &&
+    /^(delete|revoke|remove)\b/i.test(s.text ?? "")
+  );
+  const delAt = inRow >= 0 ? inRow : named >= 0 ? named : steps.findIndex(afterFill);
   if (fillAt < 0) out.notes.push("the recording never types the test key's name: no create steps could be written");
 
   // sign-up screens: the first visit to each page, in words
@@ -107,7 +122,7 @@ export function phasesFromRecording(rows: RecRow[]): MusePhases {
     if (isGoogle(s.page) || s.do !== "click" || /(with google|sign ?in|log ?in|sign ?up)/i.test(s.text ?? "")) continue;
     const v: V1 = { action: "click", selector: null, text: s.text, note: `recorded on ${s.page}` };
     if (ONBOARD.test(`${s.text} ${s.page}`) || s.role === "checkbox") {
-      out.onboarding.push({ ...v, optional: true, note: `${v.note}. Skipped when this screen is not there.` });
+      out.onboarding.push({ ...v, note: `${v.note}. Skipped when this screen is not there.` });
     } else {out.create.push({
         ...v,
         note: `navigation as recorded (${s.page}); the start URL may already be the keys page`,
@@ -124,11 +139,26 @@ export function phasesFromRecording(rows: RecRow[]): MusePhases {
       });
     }
     const f = steps[fillAt];
+    const e = f.el ?? {};
+    const sel = e.id
+      ? `#${e.id}`
+      : e.name
+      ? `[name="${e.name}"]`
+      : e.testid
+      ? `[data-testid="${e.testid}"]`
+      : e.placeholder
+      ? `[placeholder="${e.placeholder}"]`
+      : e.aria
+      ? `[aria-label="${e.aria}"]`
+      : `[placeholder="${f.text}"]`;
+    const exact = !!(e.id || e.name || e.testid || e.placeholder || e.aria);
     out.create.push({
       action: "fill",
-      selector: `[placeholder="${f.text}"]`,
+      selector: sel,
       value: "{label}",
-      note: `the key name field. SELECTOR GUESSED from the textbox's name "${f.text}": check it on a replay`,
+      note: exact
+        ? `the key name field, from the page's own attributes (${e.tag}) as Playwright pressed it`
+        : `the key name field. SELECTOR GUESSED from the textbox's name "${f.text}": check it on a replay`,
     });
     let mintAt = -1;
     for (let i = fillAt + 1; i < (delAt < 0 ? steps.length : delAt); i++) {
