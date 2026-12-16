@@ -1,0 +1,50 @@
+import { assertEquals } from "./_assert.ts";
+import { nextMove } from "../../src/playwright/welcome.ts";
+
+Deno.test("welcome: skip wins; else the most neutral answer; then advance; plans, cards and teams are never pressed", () => {
+  assertEquals(nextMove({ options: [], buttons: ["Continue", "Skip for now"] }), {
+    kind: "skip",
+    text: "Skip for now",
+  });
+  assertEquals(
+    nextMove({
+      options: [
+        "Enterprise / large company",
+        "Startup or AI product development",
+        "Solo developer or indie builder",
+        "I’m not sure yet — just exploring",
+      ],
+      buttons: [],
+    }),
+    { kind: "option", text: "I’m not sure yet — just exploring" },
+  );
+  assertEquals(
+    nextMove({
+      options: [],
+      buttons: ["I'm building a small or personal project", "I'm building for scale or commercial use", "Chat with us"],
+    })?.text,
+    "I'm building a small or personal project",
+  );
+  assertEquals(nextMove({ options: [], buttons: ["Continue"] }), { kind: "advance", text: "Continue" });
+  assertEquals(
+    nextMove({ options: [], buttons: ["Upgrade to Pro", "Add a card", "Invite your team", "Choose a plan"] }),
+    null,
+  );
+  assertEquals(nextMove({ options: ["Marketing", "Sales", "Engineering"], buttons: ["Next"] }), null); // no neutral answer: a person picks
+  assertEquals(nextMove({ options: [], buttons: ["Skip trial", "Start free trial"] })?.text, undefined); // a "trial" button is money-adjacent: not pressed
+});
+
+Deno.test("welcome: after an answer was chosen only a way forward is pressed, not another answer", () => {
+  assertEquals(
+    nextMove({
+      options: [],
+      buttons: ["I'm building a small or personal project", "Start for free", "Chat with us"],
+      afterOption: true,
+    }),
+    { kind: "advance", text: "Start for free" },
+  );
+  assertEquals(
+    nextMove({ options: [], buttons: ["I'm building a small or personal project"], afterOption: true }),
+    null,
+  );
+});

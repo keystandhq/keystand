@@ -9,6 +9,8 @@ import { cleanPolicy, loadSigninFns, type SigninPolicy, signInSSO } from "./pw_s
 import { checkKey, type CheckVerdict } from "./pw_check.ts";
 import { emailCodeReader } from "./pw_gmail.ts";
 import { jobPolicy } from "../src/helper/policy.ts";
+import { nextMove } from "../src/playwright/welcome.ts";
+import { urlOn } from "../src/core/pyurl.ts";
 import * as fs from "../src/core/fs.ts";
 
 /** Classifier shadow log: on a machine where ~/.keystand/classifier-shadow.jsonl exists, one line per look, comparing what
@@ -134,6 +136,16 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
       r = await run();
       signin = si.steps;
     }
+    // a new account lands on welcome questions before the product: skip them or pick the most neutral answer (never type, never
+    // anything about plans, cards or teams), then replay once more
+    if (r.status === "error" && (r.failedAt ?? 0) <= 1 && o.profileEmail) {
+      // deno-lint-ignore no-explicit-any
+      const moves = await answerWelcome(s.page as any, plan.domains);
+      if (moves.length) {
+        signin = [...(signin ?? []), ...moves.map((m) => `welcome: ${m}`)];
+        r = await run();
+      }
+    }
     await logShadow(o.site, r.shadow);
     ok = r.status === "minted" || r.status === "ran" || r.status === "canary-ok";
     const out: GetResult = {
@@ -207,4 +219,63 @@ if (import.meta.main) {
   });
   console.log(JSON.stringify(r, null, 2));
   Deno.exit(r.status === "minted" || r.status === "canary-ok" ? 0 : 1);
+}
+
+interface WPage {
+  url(): string;
+  waitForTimeout(ms: number): Promise<void>;
+  evaluate<T>(fn: () => T): Promise<T>;
+  evaluate<T, A>(fn: (a: A) => T, a: A): Promise<T>;
+  getByText(t: string, o?: { exact?: boolean }): { first(): { click(o?: { timeout?: number }): Promise<void> } };
+  getByRole(
+    r: string,
+    o: { name: string; exact?: boolean },
+  ): { first(): { click(o?: { timeout?: number }): Promise<void> } };
+}
+
+/** Presses through welcome questions on the recipe's own domains. Returns what it pressed (kind and words), at most 6 presses. */
+export async function answerWelcome(page: WPage, domains: string[]): Promise<string[]> {
+  const done: string[] = [];
+  let optionChosen = false;
+  for (let i = 0; i < 6; i++) {
+    if (!urlOn(page.url(), domains)) break;
+    const seen = await page.evaluate(() => {
+      const vis = (e: Element) => (e as HTMLElement).offsetParent !== null;
+      const txt = (e: Element) => ((e as HTMLElement).innerText || e.getAttribute("aria-label") || "").trim();
+      // a radio's words: its label (wrapped or by for=), its aria-label, else its parent's text; the input itself may be hidden
+      const words = (r: Element) => {
+        const i = r as HTMLInputElement;
+        return ((i.labels && i.labels[0] && i.labels[0].innerText) || r.getAttribute("aria-label") ||
+          (r.closest("label") as HTMLElement | null)?.innerText ||
+          (r.parentElement as HTMLElement | null)?.innerText || "").trim();
+      };
+      const options = Array.from(document.querySelectorAll("input[type=radio],[role=radio]")).map(words).filter(
+        Boolean,
+      );
+      const buttons = Array.from(document.querySelectorAll("button,[role=button],input[type=submit]")).filter(vis).map((
+        e,
+      ) => txt(e) || (e as HTMLInputElement).value || "");
+      return { options, buttons };
+    }).catch(() => null);
+    if (!seen) break;
+    const mv = nextMove(optionChosen ? { options: [], buttons: seen.buttons, afterOption: true } : seen);
+    if (!mv) break;
+    try {
+      if (mv.kind === "option" && seen.options.length) {
+        // press the radio itself (a card's text is often split across elements, and its click handler is on the input)
+        const at = seen.options.map((x) => x.replace(/\s+/g, " ").trim()).indexOf(mv.text);
+        if (at < 0) break;
+        await page.evaluate((i: number) => {
+          const r = document.querySelectorAll("input[type=radio],[role=radio]")[i] as HTMLElement | undefined;
+          r?.click();
+        }, at);
+      } else await page.getByRole("button", { name: mv.text, exact: true }).first().click({ timeout: 4000 });
+    } catch {
+      break;
+    }
+    done.push(`${mv.kind} "${mv.text.slice(0, 40)}"`);
+    optionChosen = mv.kind === "option" ? true : false;
+    await page.waitForTimeout(2200);
+  }
+  return done;
 }
