@@ -1,0 +1,87 @@
+// A recipe written in phases (recipes/phases/<site>.json): sign up, sign in, onboarding, create the key, revoke the key,
+// delete the account. It is the source; recipes/<site>.json (what the engines run) is compiled from it, as v2/ is from v1:
+//   onboarding + create -> steps (onboarding steps become `optional`), signIn -> signIn, revoke -> revoke.
+// signUp and deleteAccount compile to nothing: they are for whoever builds or retests the recipe. deleteAccount in
+// particular never reaches a shipped recipe, the feed or a user's browser.
+import { isObj, isStr, lintV1, type Obj, strings } from "./lint_v1.ts";
+import { urlOn } from "../pyurl.ts";
+
+const PHASES = ["signUp", "signIn", "onboarding", "create", "revoke", "deleteAccount"];
+const REQUIRED = ["signUp", "onboarding", "create", "deleteAccount"];
+const SIGNUP_KEYS = new Set(["screens", "note"]);
+const DELETE_STATUS = ["not-mapped", "mapped", "tested", "not-offered"];
+const DELETE_KEYS = new Set(["status", "url", "steps", "note"]);
+
+/** The flat v1 recipe for a phased one. Keys come out in a stable order: the head, steps, then signIn and revoke. */
+export function compilePhases(p: Obj): Obj {
+  const { phases, ...head } = p;
+  const ph = phases as Obj;
+  const onboarding = (ph.onboarding as Obj[]).map((s) => ({ ...s, optional: true }));
+  return {
+    ...head,
+    steps: [...onboarding, ...(ph.create as Obj[])],
+    ...(ph.signIn ? { signIn: ph.signIn } : {}),
+    ...(ph.revoke ? { revoke: ph.revoke } : {}),
+  };
+}
+
+/** A flat recipe split into phases, to start converting one. Its leading optional steps are the onboarding. */
+export function splitPhases(r: Obj): Obj {
+  const { steps, signIn, revoke, ...head } = r;
+  const all = steps as Obj[];
+  let n = 0;
+  while (n < all.length && all[n].optional === true) n++;
+  return {
+    ...head,
+    phases: {
+      signUp: { screens: [] },
+      ...(signIn ? { signIn } : {}),
+      onboarding: all.slice(0, n).map(({ optional: _, ...s }) => s),
+      create: all.slice(n),
+      ...(revoke ? { revoke } : {}),
+      deleteAccount: { status: "not-mapped" },
+    },
+  };
+}
+
+/** What is wrong with a phased recipe, its compiled form's own lint errors included. */
+export function lintPhases(p: unknown, site: string | null = null): string[] {
+  if (!isObj(p) || !isObj(p.phases)) return ["not an object with `phases`"];
+  const E: string[] = [], ph = p.phases as Obj;
+  for (const k of ["steps", "signIn", "revoke"]) if (k in p) E.push(`${k}: belongs inside phases`);
+  for (const k of Object.keys(ph)) if (!PHASES.includes(k)) E.push(`phases.${k}: unknown phase`);
+  for (const k of REQUIRED) if (!(k in ph)) E.push(`phases.${k}: missing`);
+  const su = ph.signUp;
+  if (
+    !isObj(su) || !Object.keys(su).every((k) => SIGNUP_KEYS.has(k)) || !Array.isArray(su.screens) ||
+    !su.screens.every((s) => isStr(s) && s.length > 0 && s.length <= 300)
+  ) E.push("phases.signUp: must be {screens: [one line per screen a new account sees], note?}");
+  for (const k of ["onboarding", "create"]) {
+    if (!Array.isArray(ph[k]) || !(ph[k] as unknown[]).every(isObj)) E.push(`phases.${k}: must be a list of steps`);
+  }
+  if (Array.isArray(ph.onboarding)) {
+    ph.onboarding.forEach((s: unknown, i: number) => {
+      if (!isObj(s)) return;
+      if (!isStr(s.note) || !s.note) E.push(`phases.onboarding[${i}].note: say which screen this is for`);
+      if ("optional" in s) E.push(`phases.onboarding[${i}].optional: leave it out, onboarding steps always are`);
+    });
+  }
+  const d = ph.deleteAccount;
+  if (!isObj(d) || !DELETE_STATUS.includes(d.status) || !Object.keys(d).every((k) => DELETE_KEYS.has(k))) {
+    E.push(`phases.deleteAccount: must be {status: ${DELETE_STATUS.join(" | ")}, url?, steps?, note?}`);
+  } else if (d.status === "mapped" || d.status === "tested") {
+    if (!isStr(d.url) || !urlOn(d.url, Array.isArray(p.domains) ? p.domains : [])) {
+      E.push("phases.deleteAccount.url: an https page on the recipe's domains");
+    }
+    if (!Array.isArray(d.steps) || !d.steps.length || !d.steps.every((s) => isStr(s) && s.length <= 300)) {
+      E.push("phases.deleteAccount.steps: one line per click, in order");
+    }
+  } else if (d.status === "not-offered" && !isStr(d.note)) {
+    E.push("phases.deleteAccount.note: say where you looked");
+  }
+  for (const [where, s] of strings(ph.signUp, "phases.signUp")) {
+    if (/[^\s@]+@(?!example\.)[^\s@]+\.[a-z]{2,}/i.test(s)) E.push(`${where}: no real email addresses`);
+  }
+  if (E.length) return E;
+  return lintV1(compilePhases(p), site)[0];
+}
