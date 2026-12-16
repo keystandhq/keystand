@@ -1,6 +1,7 @@
 import { assert, assertEquals } from "./_assert.ts";
 import { lintPhases, splitPhases, termsFrom } from "../../src/core/recipe/phases.ts";
 import { cmdTerms, termsLines } from "../../src/cli/terms.ts";
+import { allowTestRoots } from "./_helpers.ts";
 
 const asks = {
   google: ["email", "openid", "profile"],
@@ -42,4 +43,18 @@ Deno.test("terms: --json, a site with nothing recorded, and a bad site name", as
   assertEquals(await cmdTerms(["nobody"], true, [], say, (s) => void err.push(s)), 0);
   assertEquals(JSON.parse(out.join("\n")).recorded, false);
   assertEquals(await cmdTerms(["../etc"], false, [], say, (s) => void err.push(s)), 1);
+});
+
+Deno.test("terms: a site nobody signed up to falls back to its sign-up page, and says so", async () => {
+  const d = Deno.realPathSync(Deno.makeTempDirSync());
+  allowTestRoots(d);
+  Deno.mkdirSync(`${d}/terms`);
+  Deno.writeTextFileSync(
+    `${d}/terms/example.json`,
+    JSON.stringify({ seen: "2026-12-16", google: [], agreements: asks.agreements, boxes: [] }),
+  );
+  const out: string[] = [];
+  assertEquals(await cmdTerms(["example"], false, [d], (s) => out.push(s), () => {}), 0);
+  assertEquals(out.at(-1), "  Read from its sign-up page, 2026-12-16. Sites change their terms.");
+  Deno.removeSync(d, { recursive: true });
 });

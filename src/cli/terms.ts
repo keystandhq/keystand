@@ -1,5 +1,5 @@
 // `keystand terms <site> [--json]`: what signing up for a site's API key means agreeing to, as seen on a real sign-up
-// (recipes/phases/<site>.json, phases.signUp.terms). Read-only. A site nobody watched is "not recorded", never "nothing".
+// (recipes/phases/<site>.json, phases.signUp.terms), or else as its public sign-up page says it (recipes/terms/<site>.json). Read-only. A site nobody watched is "not recorded", never "nothing".
 import * as fs from "../core/fs.ts";
 import { join } from "../core/path.ts";
 import type { SignUpTerms } from "../core/recipe/phases.ts";
@@ -43,7 +43,8 @@ export function termsLines(site: string, t: SignUpTerms | null): string[] {
     }
     out.push("");
   }
-  out.push(`  Seen on a real sign-up, ${plain(t.seen)}. Sites change their terms.`);
+  const how = t.from === "page" ? "Read from its sign-up page" : "Seen on a real sign-up";
+  out.push(`  ${how}, ${plain(t.seen)}. Sites change their terms.`);
   return out;
 }
 
@@ -53,6 +54,15 @@ export async function loadTerms(site: string, dirs: (string | null)[]): Promise<
     try {
       const t = JSON.parse(await fs.readText(join(d, "phases", `${site}.json`)))?.phases?.signUp?.terms;
       if (t && typeof t === "object") return t as SignUpTerms;
+    } catch { /* not in this folder */ }
+  }
+  for (const d of dirs) {
+    if (!d) continue;
+    try {
+      const t = JSON.parse(await fs.readText(join(d, "terms", `${site}.json`)));
+      if (Array.isArray(t?.agreements) && Array.isArray(t.google) && Array.isArray(t.boxes)) {
+        return { ...t, from: "page" } as SignUpTerms;
+      }
     } catch { /* not in this folder */ }
   }
   return null;

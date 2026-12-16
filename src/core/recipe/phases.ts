@@ -15,6 +15,8 @@ const DELETE_KEYS = new Set(["status", "url", "steps", "run", "note"]);
 /** What a new account agrees to when it signs up (phases.signUp.terms), as seen on a real sign-up. `keystand terms`. */
 export interface SignUpTerms {
   seen: string;
+  /** read off the site's public sign-up page, signed out, rather than watched during a sign-up */
+  from?: "page";
   google: string[];
   agreements: { text: string; links: string[] }[];
   boxes: { question: string; tickedByDefault: boolean; required: boolean; links: string[] }[];
