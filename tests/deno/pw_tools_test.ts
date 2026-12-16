@@ -118,3 +118,10 @@ Deno.test("an emailed code is never looked for without a sender: Gmail is not ev
   for (const q of [{}, { from: "" }, { from: "  " }]) if (await read(q) !== null) throw new Error("expected null");
   if (opened) throw new Error("Gmail was opened");
 });
+
+Deno.test("pw_get hands the key over with the prefix of the recipe that made it, none included", async () => {
+  const { addArgs } = await import("../../tools/pw_get.ts");
+  assertEquals(addArgs("acme", "l", ""), ["add", "acme", "--label", "l", "--prefix", "", "--stdin", "--json"]);
+  assertEquals(addArgs("acme", "l", "ak_").slice(4, 6), ["--prefix", "ak_"]);
+  assertEquals(addArgs("acme", "l"), ["add", "acme", "--label", "l", "--stdin", "--json"]);
+});

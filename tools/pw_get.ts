@@ -76,9 +76,12 @@ export async function deliverViaKeystand(
   site: string,
   label: string,
   key: string,
+  /** what the recipe that made the key says it starts with ("" = it says nothing). Without it `add` judges the key by
+   * whatever recipe this machine resolves for the site, which may be an older one for another kind of key */
+  prefix?: string,
 ): Promise<{ ok: boolean; note?: string }> {
   const p = new Deno.Command("keystand", {
-    args: ["add", site, "--label", label, "--stdin", "--json"],
+    args: addArgs(site, label, prefix),
     stdin: "piped",
     stdout: "piped",
     stderr: "piped",
@@ -92,6 +95,16 @@ export async function deliverViaKeystand(
     .trim();
   return { ok: out.success, note: out.success ? undefined : said.replaceAll(key, "<key>").slice(0, 300) };
 }
+
+export const addArgs = (site: string, label: string, prefix?: string): string[] => [
+  "add",
+  site,
+  "--label",
+  label,
+  ...(prefix === undefined ? [] : ["--prefix", prefix]),
+  "--stdin",
+  "--json",
+];
 
 export async function getKey(o: GetOpts): Promise<GetResult> {
   // deno-lint-ignore no-explicit-any
@@ -179,7 +192,10 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
     const key = r.status === "minted" ? r.takeKey() : null;
     if (key) {
       out.check = await checkKey(recipe, key, o.fetchFn);
-      const d = await (o.deliver ?? deliverViaKeystand)(o.site, label, key);
+      const rk = plan.steps.find((x) => x.op === "readKey");
+      const d = o.deliver
+        ? await o.deliver(o.site, label, key)
+        : await deliverViaKeystand(o.site, label, key, rk?.op === "readKey" ? rk.prefix ?? "" : "");
       out.delivered = d.ok;
       if (!d.ok && d.note) out.detail = d.note;
     }
