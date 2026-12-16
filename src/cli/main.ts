@@ -573,24 +573,46 @@ usage:
   keystand skill-md                   print the agent skill (skills/keystand/SKILL.md)
   keystand licenses | permissions | --version`;
 
-/** HELP lines `keystand help` leaves out; `keystand help --all` shows them: running Keystand from a checkout, the old
- * Python build's gmail note, recipe and feed maintenance, the engine's learning internals and debugging. */
-const DEV_HELP =
-  /^ {2}keystand (serve|gmail|learn test|feed pull|webmcp|recipe (bundle|convert|import|probe-check|lint|rm|pull))(?=\s)/;
+/** `keystand help` (not a terminal): one screen, grouped by what you want to do. Every command and flag is in HELP
+ * above (`keystand help --all`) and in `keystand help <command>`. */
+const SHORT_HELP =
+  `keystand ${VERSION}: gets an API key from a website in your Chrome and puts it where your app reads it. The key is never printed.
+${START_HERE.join("\n")}
+usage:
+  keystand get <site> [--to T] [--json]   reuse a working key or make a new one (.env by default)
 
-/** `keystand help` (not a terminal): the usage list without the lines for working on Keystand itself. */
-export function shortHelp(full = HELP): string {
-  const lines = full.split("\n");
-  const out: string[] = [];
-  for (let i = 0; i < lines.length; i++) {
-    if (DEV_HELP.test(lines[i])) {
-      while (i + 1 < lines.length && /^ {6,}/.test(lines[i + 1])) i++; // and its continuation lines
-      continue;
-    }
-    out.push(lines[i]);
-  }
-  out.push("  (for working on Keystand itself: serve, recipe maintenance, learning internals: keystand help --all)");
-  return out.join("\n");
+first time
+  keystand setup                  once on this computer (a person, at a terminal)
+  keystand pair playwright        connect Chrome with Microsoft's Playwright Extension
+  keystand pair <code>            or with the Keystand extension: the 6-digit code it shows
+  keystand doctor                 is everything working? if not, what to do
+
+get keys
+  keystand plan [<site|VAR>...]   what is ready and what needs you first (no names: this project's env vars)
+  keystand get <site> --dry-run   what a get would do, without doing it
+  keystand terms <site>           what signing up for the site means agreeing to
+  keystand add <site>             save a key you already have, typed where nothing shows
+  keystand init | keystand up     set up a project, then get every key it needs
+
+your keys
+  keystand list                   every key Keystand knows
+  keystand check [<id>]           do they still work?
+  keystand where <id>             every place a key is
+  keystand rotate <id>            swap it for a new one, everywhere
+  keystand revoke <id> --yes      delete it on the site, then every stored copy
+  keystand sync                   finish copies that didn't go through
+
+settings
+  keystand settings               what agents may do without asking
+  keystand consent [withdraw]     allow Keystand to automate Chrome, or stop allowing it
+  keystand start | stop           run Keystand in the background, or stop it
+  keystand update                 install the newest version
+
+keystand help <command>   flags and examples for one command (or: keystand <command> --help)
+keystand help --all       every command, including sessions, recipes and working on Keystand itself`;
+
+export function shortHelp(): string {
+  return SHORT_HELP;
 }
 
 /** The command, then its anonymous usage event (src/core/telemetry.ts; never throws, never changes the exit code). */
