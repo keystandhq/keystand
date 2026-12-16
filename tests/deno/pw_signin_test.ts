@@ -173,6 +173,27 @@ Deno.test({
 });
 
 Deno.test({
+  name: "playwright sign-in: a Google button beside an empty password form that redirects seconds later is waited for",
+  ignore: !HAVE,
+  async fn() {
+    // Token Harbor: after the press the page still shows its email and password form, which read as password-empty
+    const both = `<!doctype html><title>Sign in</title><h1>Sign in</h1>
+      <button type=button onclick="setTimeout(() => { location = 'https://accounts.google.com/v3/signin/accountchooser'; }, 9000)">Continue with Google</button>
+      <form onsubmit="window.submitted = true; return false"><label>Email <input type=email name=email></label>
+      <label>Password <input type=password name=password></label><button>Sign in</button></form>`;
+    await withSite({
+      login: both,
+      chooser: chooser("me@example.org"),
+      consent: consent("To continue, Google will share your name, email address with Demo."),
+    }, async (page, fns) => {
+      const r = await signInSSO(page, plan, fns, { profile: "me@example.org", providers: ["google"], policy: ALLOW });
+      assert(r.ok, JSON.stringify(r));
+      assertEquals(page.url(), "https://demo.test/keys");
+    });
+  },
+});
+
+Deno.test({
   name: "playwright sign-in: a callback page that takes 5 seconds to set the session is not called signed in",
   ignore: !HAVE,
   async fn() {
