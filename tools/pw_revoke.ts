@@ -12,7 +12,9 @@ const flag = (n: string) => {
   const i = a.indexOf(n);
   return i >= 0 ? a[i + 1] : undefined;
 };
-const site = a.find((x) => !x.startsWith("--") && a[a.indexOf(x) - 1] !== "--label");
+const site = a.find((x) =>
+  !x.startsWith("--") && !["--label", "--url", "--env", "--profile-dir"].includes(a[a.indexOf(x) - 1])
+);
 const label = flag("--label");
 if (!site || !label) {
   console.error("usage: pw_revoke.ts <site> --label L [--fresh|--extension] [--yes]");
@@ -27,6 +29,8 @@ if (a.includes("--by-name")) {
   }
   recipe.revoke = { ...recipe.revoke, rowText: "{label}" };
 }
+// --url: the keys list, for a site whose keys live inside a project (the recipe's keysPage can't name the project)
+if (flag("--url")) recipe.keysPage = flag("--url");
 const rt: string | undefined = recipe.revoke?.rowText;
 if (!recipe.revoke || !recipe.keysPage) {
   console.error(`${site}: the recipe has no revoke`);

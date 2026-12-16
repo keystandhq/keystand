@@ -16,7 +16,7 @@ export interface RevokeSpec {
   rowButton?: string | null;
   rowButtonSelector?: string | null;
   menuItem?: string | null;
-  confirmButton?: string | null;
+  confirmButton?: string | string[] | null; // several wordings: the first one the dialog shows
   confirmType?: string | null; // "{label}" or a word typed into the confirm dialog's one text field
   nativeConfirm?: string | null;
 }
@@ -68,19 +68,32 @@ interface PageRow {
 }
 
 /** Tags each candidate key row in the page with data-ks-row and returns their text and masked display. */
-async function collectRows(page: PwPage): Promise<PageRow[]> {
-  const raw = await page.evaluate(() => {
+async function collectRows(page: PwPage, rowButton?: string | null): Promise<PageRow[]> {
+  const raw = await page.evaluate((button: string) => {
     document.querySelectorAll("[data-ks-row]").forEach((e) => e.removeAttribute("data-ks-row"));
     const vis = (el: Element) => (el as HTMLElement).offsetParent !== null;
     const cands = Array.from(document.body.querySelectorAll("tbody > tr, [role=row], li")).filter((el) =>
       vis(el) && !el.querySelector("th, [role=columnheader]") && ((el as HTMLElement).innerText || "").trim()
     );
+    // a list built from plain divs has no row element: the row is the nearest box around each of the recipe's row buttons
+    // that holds several cells
+    if (button && !document.querySelector("tbody > tr, [role=row]")) {
+      for (const b of Array.from(document.querySelectorAll("button, [role=button]"))) {
+        const name = `${b.getAttribute("aria-label") ?? ""} ${(b as HTMLElement).innerText ?? ""}`.toLowerCase();
+        if (!vis(b) || !name.includes(button)) continue;
+        let el = b.parentElement;
+        const cells = (e: Element) =>
+          Array.from(e.children).filter((c) => ((c as HTMLElement).innerText || "").trim()).length;
+        while (el && el !== document.body && cells(el) < 3) el = el.parentElement;
+        if (el && el !== document.body && !cands.includes(el)) cands.push(el);
+      }
+    }
     const inner = cands.filter((el) => !cands.some((o) => o !== el && el.contains(o)));
     return inner.map((el, n) => {
       el.setAttribute("data-ks-row", String(n));
       return (el as HTMLElement).innerText.replace(/\s+/g, " ").trim().slice(0, 300);
     });
-  });
+  }, (rowButton ?? "").toLowerCase());
   return raw.map((text, n) => ({
     n,
     text,
@@ -127,7 +140,7 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
     // the key list loads late on some sites: wait for it to hold the same rows twice in a row
     let rows: PageRow[] = [];
     for (let i = 0, last = ""; i < 14; i++) {
-      rows = await collectRows(page);
+      rows = await collectRows(page, rv.rowButton);
       const sig = rows.map((r) => r.text).join("|");
       if (rows.length && sig === last) break;
       last = sig;
@@ -225,10 +238,15 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
     }
     if (rv.confirmButton) {
       const scope = page.locator(NEW_DIALOG);
-      const cb = scope.getByRole("button", { name: rv.confirmButton, exact: false });
-      const n = await cb.count();
       const vis: PwLocator[] = [];
-      for (let i = 0; i < Math.min(n, 4); i++) if (await cb.nth(i).isVisible().catch(() => false)) vis.push(cb.nth(i));
+      for (const name of [rv.confirmButton].flat()) {
+        const cb = scope.getByRole("button", { name, exact: false });
+        const n = await cb.count();
+        for (let i = 0; i < Math.min(n, 4); i++) {
+          if (await cb.nth(i).isVisible().catch(() => false)) vis.push(cb.nth(i));
+        }
+        if (vis.length) break;
+      }
       const target = vis.at(-1);
       if (!target || !(await target.isVisible().catch(() => false))) {
         return { status: "error", reason: `no ${rv.confirmButton} button (the row control was pressed once)` };
@@ -245,13 +263,13 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
       };
     }
     // some lists drop the row a few seconds after the confirm (Clerk): look for up to 15 s before calling it still there
-    let after = await collectRows(page);
+    let after = await collectRows(page, rv.rowButton);
     const there = () =>
       matchRows(after.map((r) => ({ display: r.display, text: r.text })), o.key, o.prefix ?? "", o.label, rowText)[0];
     let still = there();
     for (let w = 0; still && w < 9; w++) {
       await page.waitForTimeout(1500);
-      after = await collectRows(page);
+      after = await collectRows(page, rv.rowButton);
       still = there();
     }
     return still
