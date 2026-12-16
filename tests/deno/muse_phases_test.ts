@@ -427,3 +427,24 @@ Deno.test("the way to a keys page inside the account's only project, without the
   assertEquals(out.create.find((s) => s.action === "readKey")?.reveal, { text: "Copy API key" });
   assert(!JSON.stringify([out.onboarding, out.create]).includes("janedoe2"));
 });
+
+Deno.test("an icon with no attributes in our key's row, then Revoke: the icon in the row's last cell and a confirm", () => {
+  const icon = { kind: "step", do: "click", role: "button", objective: "delete_key", page: "app.example.dev/keys" };
+  const confirm = { kind: "step", do: "click", role: "button", text: "Revoke", page: "app.example.dev/keys" };
+  const run = (inRow: string, after: RecRow[]) =>
+    phasesFromRecording([
+      { kind: "run", label: L },
+      { kind: "step", do: "fill", value: L, el: { name: "name" }, page: "app.example.dev/keys" },
+      { kind: "step", do: "click", text: "Create", creates_key: true, page: "app.example.dev/keys" },
+      { ...icon, el: { tag: "button", inRow } },
+      ...after,
+      { kind: "done" },
+    ]).revoke;
+  const r = run(L, [confirm]);
+  assertEquals(r?.rowButtonSelector, "td:last-child button:has(svg)");
+  assertEquals(r?.confirmButton, "Revoke");
+  assertEquals(r?.rowButton, undefined);
+  // not in our row, or no confirm after it: no such selector
+  assertEquals(run("another row", [confirm])?.rowButtonSelector, undefined);
+  assertEquals(run(L, [])?.rowButtonSelector, undefined);
+});

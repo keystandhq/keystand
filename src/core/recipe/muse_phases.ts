@@ -125,6 +125,10 @@ function onlyCard(s: RecRow): string | null {
   return `${a}:not(:has(~ ${a})):not(${a} ~ a)`;
 }
 
+// An icon with no attributes at all is found by where action icons sit: the icon button in the last cell of the row. The
+// runner looks for it only inside our pinned row and presses it only when exactly one is there.
+const LAST_CELL_ICON = `td:last-child button:has(svg)`;
+
 // an option's date is today's ("30 days (Jan 15, 2027)"): the words before it are the control
 const undated = (t: string) => t.replace(/\s*\([^()]*\b(?:19|20)\d\d\b[^()]*\)\s*$/, "");
 
@@ -209,7 +213,24 @@ export function phasesFromRecording(rows: RecRow[]): MusePhases {
     i > Math.max(fillAt, 0) && s.do === "click" && !s.text && !!s.el?.inRow && !s.el.inDialog && !!iconSelector(s) &&
     (s.objective === "delete_key" || /delete|remove|revoke|trash/i.test(`${s.el.testid} ${s.el.aria}`))
   );
-  const found = icon >= 0 ? icon : inRow >= 0 ? inRow : named >= 0 ? named : steps.findIndex(afterFill);
+  // without an attribute, only when Muse pressed it to delete the key, it sat in our key's row, and a confirm followed
+  const wordless = icon >= 0 || !label
+    ? -1
+    : steps.findIndex((s, i) =>
+      i > Math.max(fillAt, 0) && s.do === "click" && !s.text && !iconSelector(s) && s.objective === "delete_key" &&
+      s.el?.tag === "button" && s.el.inRow === label && !s.el.inDialog && steps[i + 1]?.do === "click" &&
+      steps[i + 1].page === s.page && /^(delete|revoke|remove)\b/i.test(steps[i + 1].text ?? "") &&
+      !/account/i.test(steps[i + 1].text ?? "")
+    );
+  const found = wordless >= 0
+    ? wordless
+    : icon >= 0
+    ? icon
+    : inRow >= 0
+    ? inRow
+    : named >= 0
+    ? named
+    : steps.findIndex(afterFill);
   // a menu button that has a name ("Actions for <key>") is neither an icon nor a delete: it is the row's control when
   // the delete that was found is an item in the menu it opened
   const prev = steps[found - 1];
@@ -432,7 +453,9 @@ export function phasesFromRecording(rows: RecRow[]): MusePhases {
     const confirm = isDelete(steps[at]) ? steps[at] : undefined;
     out.revoke = {
       rowText: "{label}",
-      ...(delAt === icon || trigger && !d.text && iconSelector(d) && !d.el?.aria?.includes(label)
+      ...(delAt === wordless
+        ? { rowButtonSelector: LAST_CELL_ICON }
+        : delAt === icon || trigger && !d.text && iconSelector(d) && !d.el?.aria?.includes(label)
         ? { rowButtonSelector: iconSelector(d) }
         : trigger && d.el?.testid
         ? { rowButtonSelector: attr("data-testid", d.el.testid) }
