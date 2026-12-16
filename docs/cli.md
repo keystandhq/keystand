@@ -2,11 +2,19 @@
 
 The command list of Keystand (`keystand`; `keystand --help` prints the usage, led by `keystand get <site>`; the lines
 for working on Keystand itself, such as `serve` from a checkout, recipe and feed maintenance and the `gmail` note, show
-only with `keystand help --all`, which also lists every command). `--to` takes a store's own name or its product name: `--to 1password` is `op`, `--to bitwarden` is `bw`. `--to onecli:vault=V` and `--to authsome` deliver to OneCLI's gateway and to authsome (write-only, experimental: list them in the global config first; [stores](stores.md)). The Python build (`keystand-py`) was removed on 2026-12-08; its Gmail API commands (`gmail`, D27) were not carried over (`gmail-code` reads emailed codes through the extension), nor its unscoped legacy drive (any tab, CSS selectors, agent `screenshot`): the drive surface is session-bound and works by snapshot refs.
+only with `keystand help --all`, which also lists every command). `--to` takes a store's own name or its product name:
+`--to 1password` is `op`, `--to bitwarden` is `bw`. `--to onecli:vault=V` and `--to authsome` deliver to OneCLI's
+gateway and to authsome (write-only, experimental: list them in the global config first; [stores](stores.md)). The
+Python build (`keystand-py`) was removed on 2026-12-08; its Gmail API commands (`gmail`, D27) were not carried over
+(`gmail-code` reads emailed codes through the extension), nor its unscoped legacy drive (any tab, CSS selectors, agent
+`screenshot`): the drive surface is session-bound and works by snapshot refs.
 
 ## At a terminal
 
-When a person runs `keystand`, `help`, `list`, `doctor`, `get`, `profiles` or `stores` at a terminal, the answer is laid out to fit its width: what happened, what it means and what to type next. A pipe, a file, `--json` or `TERM=dumb` gets the plain text instead (the format to script against is `--json`); `NO_COLOR` turns the colors off. Each stream is decided on its own (`src/cli/ui.ts`, `screens.ts`).
+When a person runs `keystand`, `help`, `list`, `doctor`, `get`, `profiles` or `stores` at a terminal, the answer is laid
+out to fit its width: what happened, what it means and what to type next. A pipe, a file, `--json` or `TERM=dumb` gets
+the plain text instead (the format to script against is `--json`); `NO_COLOR` turns the colors off. Each stream is
+decided on its own (`src/cli/ui.ts`, `screens.ts`).
 
 ## Commands
 
@@ -34,7 +42,8 @@ keystand get <site> [--new] [--env .env] [--var NAME] [--to env,op:vault=Work] [
                                      # key (a broken or blocked recipe, no recipe), never on a safe_to_rerun failure.
                                      # A new key's default label: keystand-<site>-<folder>-<date>
 keystand get <site> --label NAME | --id ID   # pick a key by name (none -> mint with that name) / by id (never mints)
-keystand plan <site|VAR>... [--file list.txt] [--profile EMAIL] [--json]
+keystand plan [<site|VAR>...] [--file list.txt] [--profile EMAIL] [--json]
+                                     # no names: the env vars this project's code and .env files name
                                      # before a batch of gets: READY (reuse / sign in with ... and make one),
                                      # YOU FIRST (numbered steps), CAN'T, NOT LEARNED YET, then one deduplicated
                                      # "Before you start" checklist (helper, pairing, settings, approvals). Combines the
@@ -254,55 +263,94 @@ keystand licenses | permissions | --version
 
 ## The first-run tour
 
-`keystand tour` takes a new user from install to a first key and a result they can see or hear. It picks for you:
-a tour whose site already has a Keystand key (instant), else the first of Deepgram (hear it) and WeatherAPI (ask it
-the weather) that this Chrome profile can use, and says why. The key comes from `keystand get` as always, so every
-approval applies (`mint_approval`, and `sign_up` stays off: with no account on the site it returns `needs_human` with
-the exact sentence for the user). Then the CLI itself makes one call with the key, read through the same store path
+`keystand tour` takes a new user from install to a first key and a result they can see or hear. It picks for you: a tour
+whose site already has a Keystand key (instant), else the first of Deepgram (hear it) and WeatherAPI (ask it the
+weather) that this Chrome profile can use, and says why. The key comes from `keystand get` as always, so every approval
+applies (`mint_approval`, and `sign_up` stays off: with no account on the site it returns `needs_human` with the exact
+sentence for the user). Then the CLI itself makes one call with the key, read through the same store path
 `keystand check` uses and sent only in a request header (Deepgram `Authorization: Token`, WeatherAPI `key`), never
 printed or put in a URL, argv or env.
 
-- **Deepgram**: text-to-speech says "Welcome to Keystand. Autofetch hundreds of API keys in a fast and secure way."
-  The mp3 is saved to `~/.keystand/tour/welcome.mp3` (not a secret) and handed to the helper, so the Keystand setup
-  page in Chrome shows a Play button (autoplay needs a click). Without the extension, open the saved file.
-- **WeatherAPI**: `current.json` with `q=auto:ip` (WeatherAPI finds you by IP; no location permission). One line:
-  "It's 11°C and cloudy in Chicago." No usable location: `keystand tour weather --city NAME`.
-- A failed demo call (401, 402, 429, 5xx, timeout) is one plain line that says the key was delivered; a free-tier
-  limit is said to be one. Exit 3 (`partial`): key delivered, demo failed.
+- **Deepgram**: text-to-speech says "Welcome to Keystand. Autofetch hundreds of API keys in a fast and secure way." The
+  mp3 is saved to `~/.keystand/tour/welcome.mp3` (not a secret) and handed to the helper, so the Keystand setup page in
+  Chrome shows a Play button (autoplay needs a click). Without the extension, open the saved file.
+- **WeatherAPI**: `current.json` with `q=auto:ip` (WeatherAPI finds you by IP; no location permission). One line: "It's
+  11°C and cloudy in Chicago." No usable location: `keystand tour weather --city NAME`.
+- A failed demo call (401, 402, 429, 5xx, timeout) is one plain line that says the key was delivered; a free-tier limit
+  is said to be one. Exit 3 (`partial`): key delivered, demo failed.
 - **State** is `tour` in `~/.keystand/setup.json` (`state` not-started|in-progress|done, `stage`, `site`, `at`; other
   fields are kept). It turns `done` after the first successful demo; `--reset` starts over. The helper shows it, with
   the number of active keys, to the setup page and popup. First time = not done and no active key.
 - **Agents**: `keystand tour --json` (or no terminal) prints `keystand.tour/1` with two `steps`
   (`[{id, say, run?, expect}]`): `tour` runs `keystand tour <site> --json` (it gets the key itself; exit 2: relay
-  `human.action`, wait for the user, run `human.then` once, never in a loop), then `tell-user`. `keystand tour <site>
-  --json` returns `instant` (a key Keystand already had; the same meaning in both outputs), `delivered_to` (also on
-  the instant path, from the ledger, with the .env's absolute path), `tell_user` (the sentence for the user: where the
-  key is, with that path) and `line` or `audio.path`; its `steps` hold only what is left (tell the user).
+  `human.action`, wait for the user, run `human.then` once, never in a loop), then `tell-user`.
+  `keystand tour <site>
+  --json` returns `instant` (a key Keystand already had; the same meaning in both outputs),
+  `delivered_to` (also on the instant path, from the ledger, with the .env's absolute path), `tell_user` (the sentence
+  for the user: where the key is, with that path) and `line` or `audio.path`; its `steps` hold only what is left (tell
+  the user).
 
 ## Several Chrome profiles
 
-- Keystand can be loaded in more than one Chrome profile. Each copy sends its profile email (`X-Keystand-Profile`) when it polls, and the helper only hands it jobs for that profile. The profile a poll speaks for is its **pairing's** (the profile the extension named when it was paired): a header naming another profile is ignored and logged, so one paired copy never pulls another profile's jobs; a copy paired while Chrome had no signed-in profile (`unknown`) takes the first profile it then names, once, if no other pairing has it. To move a copy to another profile, pair it again. `/ack` and `/result` are accepted only from the copy the job was handed to.
-- `keystand profiles [--json]` (`keystand.profiles/1`) lists one line per profile (connected or just seen before): how many sites it is signed in to and which sites are pinned to it. `keystand profiles <email>` shows that profile's sites and `keystand profiles --site NAME` shows one site across profiles: site account, state (signed-in / signed-out / unknown), when it was checked, source (scan / mint / pinned). `--json` carries every profile (with firstSeen/lastSeen) and every row, narrowed by the same two arguments. A first `/next` poll from an unknown profile records it in `sites.json`.
-- Two files in `~/.keystand/`. `profiles.json` (`{site: profile}`) is hand-written or set with `keystand profiles set|unset <site> [profile]`: **manual, authoritative, never written by a scan or a run**. `sites.json` (`keystand.sites/1`, `src/core/siteprofiles.ts`) is learned: `{profiles: {email: {firstSeen, lastSeen}}, sites: {site: [{profile, account, state, checkedAt, source}]}}`, one row per (site, profile); a bare `{site: [rows]}` or `{site: "profile"}` file is migrated on load. No cookie values, keys or page URLs.
-- Routing (`kgsites.route`, via `pick_profile`; never guesses): `--profile` (or `KEYSTAND_PROFILE`); with `--account <site login>` (on `get`/`up`/`rotate`) the one connected profile recorded signed-in as that login; else the manual `profiles.json` entry if that profile is connected; else the one connected profile recorded signed-in; several signed in -> 409 `kind: ambiguous` listing profile + site account and how to choose (`get` exits 2 `needs_human`; `res.profiles` has the candidates); none signed in with several connected -> 409 telling the human to sign in, then `profiles scan`; a single connected profile is used as before. **A drive session picks its profile once:** `session start <site> [--profile EMAIL]` (or `KEYSTAND_PROFILE`) runs this same routing at start; an ambiguous or unmatched choice stops there with how to choose, never later. The profile is stored in the session, so `open`, `click`, `look`… all run in it and never re-route; a `--profile` naming a different one is refused (`kind: session-profile`), and a pinned profile that is no longer connected is an error, never replaced by another. Every browser command prints `profile: <email>` on stderr (and has `profile` in `--json`), and `session start` warns when that profile's extension is older than the helper. `learn start` does the same. Only `info`, which needs no session, takes `--profile`/`KEYSTAND_PROFILE` per call; `info --session NAME` asks about that session's own profile (a `--profile` still wins), so several connected profiles need no `--profile` there. `revoke` prefers the profile the ledger says made the key.
-- `keystand profiles scan [site...]` (default: every recipe) sends a **`probe` job** (engine 5) to each connected profile, one profile and one site at a time. `probeSite` in `background.js` never creates or clicks anything: recipe `loginCookie` presence first (no tab); else one background tab on `keysPage` (or `startUrl`), closed afterwards, checked against `loginPatterns` and `looksLikeLogin`; the site account is read when the recipe has `account` info. 30 s per site. A start page that is not the keys page can only prove signed-out (else `unknown`). The pure decision is `classifyProbe` in `extension/probe.js` (tests: `tests/probe.test.js`); mail/calendar/banking hosts are refused (`sensitiveHost`). An extension older than engine 5 is skipped with a message.
-- Learning: every successful mint and revoke records `{site, profile, account, source: mint}`; a canary (`sites test`) records scan results; a run that ends at a login page (`needs-login`) records signed-out for that profile, so the next routing sees it. `sites test` no longer writes `profiles.json`.
+- Keystand can be loaded in more than one Chrome profile. Each copy sends its profile email (`X-Keystand-Profile`) when
+  it polls, and the helper only hands it jobs for that profile. The profile a poll speaks for is its **pairing's** (the
+  profile the extension named when it was paired): a header naming another profile is ignored and logged, so one paired
+  copy never pulls another profile's jobs; a copy paired while Chrome had no signed-in profile (`unknown`) takes the
+  first profile it then names, once, if no other pairing has it. To move a copy to another profile, pair it again.
+  `/ack` and `/result` are accepted only from the copy the job was handed to.
+- `keystand profiles [--json]` (`keystand.profiles/1`) lists one line per profile (connected or just seen before): how
+  many sites it is signed in to and which sites are pinned to it. `keystand profiles <email>` shows that profile's sites
+  and `keystand profiles --site NAME` shows one site across profiles: site account, state (signed-in / signed-out /
+  unknown), when it was checked, source (scan / mint / pinned). `--json` carries every profile (with firstSeen/lastSeen)
+  and every row, narrowed by the same two arguments. A first `/next` poll from an unknown profile records it in
+  `sites.json`.
+- Two files in `~/.keystand/`. `profiles.json` (`{site: profile}`) is hand-written or set with
+  `keystand profiles set|unset <site> [profile]`: **manual, authoritative, never written by a scan or a run**.
+  `sites.json` (`keystand.sites/1`, `src/core/siteprofiles.ts`) is learned:
+  `{profiles: {email: {firstSeen, lastSeen}}, sites: {site: [{profile, account, state, checkedAt, source}]}}`, one row
+  per (site, profile); a bare `{site: [rows]}` or `{site: "profile"}` file is migrated on load. No cookie values, keys
+  or page URLs.
+- Routing (`kgsites.route`, via `pick_profile`; never guesses): `--profile` (or `KEYSTAND_PROFILE`); with
+  `--account <site login>` (on `get`/`up`/`rotate`) the one connected profile recorded signed-in as that login; else the
+  manual `profiles.json` entry if that profile is connected; else the one connected profile recorded signed-in; several
+  signed in -> 409 `kind: ambiguous` listing profile + site account and how to choose (`get` exits 2 `needs_human`;
+  `res.profiles` has the candidates); none signed in with several connected -> 409 telling the human to sign in, then
+  `profiles scan`; a single connected profile is used as before. **A drive session picks its profile once:**
+  `session start <site> [--profile EMAIL]` (or `KEYSTAND_PROFILE`) runs this same routing at start; an ambiguous or
+  unmatched choice stops there with how to choose, never later. The profile is stored in the session, so `open`,
+  `click`, `look`… all run in it and never re-route; a `--profile` naming a different one is refused
+  (`kind: session-profile`), and a pinned profile that is no longer connected is an error, never replaced by another.
+  Every browser command prints `profile: <email>` on stderr (and has `profile` in `--json`), and `session start` warns
+  when that profile's extension is older than the helper. `learn start` does the same. Only `info`, which needs no
+  session, takes `--profile`/`KEYSTAND_PROFILE` per call; `info --session NAME` asks about that session's own profile (a
+  `--profile` still wins), so several connected profiles need no `--profile` there. `revoke` prefers the profile the
+  ledger says made the key.
+- `keystand profiles scan [site...]` (default: every recipe) sends a **`probe` job** (engine 5) to each connected
+  profile, one profile and one site at a time. `probeSite` in `background.js` never creates or clicks anything: recipe
+  `loginCookie` presence first (no tab); else one background tab on `keysPage` (or `startUrl`), closed afterwards,
+  checked against `loginPatterns` and `looksLikeLogin`; the site account is read when the recipe has `account` info. 30
+  s per site. A start page that is not the keys page can only prove signed-out (else `unknown`). The pure decision is
+  `classifyProbe` in `extension/probe.js` (tests: `tests/probe.test.js`); mail/calendar/banking hosts are refused
+  (`sensitiveHost`). An extension older than engine 5 is skipped with a message.
+- Learning: every successful mint and revoke records `{site, profile, account, source: mint}`; a canary (`sites test`)
+  records scan results; a run that ends at a login page (`needs-login`) records signed-out for that profile, so the next
+  routing sees it. `sites test` no longer writes `profiles.json`.
 
 ## Which account is logged in
 
-- `pageAccount` tries, in order: the recipe's `account: {url, field}` (the site's own whoami endpoint, called with the session); Clerk's in-page user; an email on the page or in avatar attributes; Firebase's IndexedDB user.
-- The site account can differ from the Chrome profile (e.g. OpenRouter opened in a work Chrome profile can be signed in with a personal account). The ledger stores the site account.
-
+- `pageAccount` tries, in order: the recipe's `account: {url, field}` (the site's own whoami endpoint, called with the
+  session); Clerk's in-page user; an email on the page or in avatar attributes; Firebase's IndexedDB user.
+- The site account can differ from the Chrome profile (e.g. OpenRouter opened in a work Chrome profile can be signed in
+  with a personal account). The ledger stores the site account.
 
 ## Settings
 
-`keystand settings` shows the `policy` block of `~/.keystand/config.json` with each
-value's source (default, global config, or the project's `.keystand.json`). Defaults: `sign_in` on, `sign_up` off,
-`accept_terms` off, `email_codes` on, `magic_links` off, `sso_providers` google, github, microsoft, `mint_approval`
-popup, `revoke_approval` popup, `delete_click_approval` popup, `recipe_review` popup, `consent` basic_only. Every
-human-approval gate, the hard limits and the rules (loosen only at a TTY, projects and env only tighten, jobs without
-a policy get the strictest): [settings.md](settings.md); the sign-in ones in detail:
-[agent-sign-in.md](agent-sign-in.md#settings).
+`keystand settings` shows the `policy` block of `~/.keystand/config.json` with each value's source (default, global
+config, or the project's `.keystand.json`). Defaults: `sign_in` on, `sign_up` off, `accept_terms` off, `email_codes` on,
+`magic_links` off, `sso_providers` google, github, microsoft, `mint_approval` popup, `revoke_approval` popup,
+`delete_click_approval` popup, `recipe_review` popup, `consent` basic_only. Every human-approval gate, the hard limits
+and the rules (loosen only at a TTY, projects and env only tighten, jobs without a policy get the strictest):
+[settings.md](settings.md); the sign-in ones in detail: [agent-sign-in.md](agent-sign-in.md#settings).
 
 ```
 $ keystand settings set mint_approval trusted
@@ -327,8 +375,9 @@ $ keystand settings set sso_providers google      # narrowing works anywhere, ag
 
 A project can only tighten: `.keystand.json` `{"policy": {"sign_up": false, "sso_providers": ["google"]}}`.
 
-The drive surface follows the same settings on sign-in pages ([agent-sign-in.md](agent-sign-in.md#driving-sign-in-pages)):
-a drive command that lands on one prints what the policy allows and what to run next, e.g.
+The drive surface follows the same settings on sign-in pages
+([agent-sign-in.md](agent-sign-in.md#driving-sign-in-pages)): a drive command that lands on one prints what the policy
+allows and what to run next, e.g.
 
 ```
 $ keystand snapshot
@@ -356,6 +405,6 @@ $ keystand settings unset sign_up --profile WORK_EMAIL       # back to the globa
 $ keystand settings unset sign_up --all-profiles
 ```
 
-Any change that makes the effective value looser for any profile (or for a job routed to no profile) is loosening:
-a global `set` loosens every profile without its own value; removing a profile's own value loosens when the global
-one is looser. Only the `--profile` flag picks the profile here, never `KEYSTAND_PROFILE`.
+Any change that makes the effective value looser for any profile (or for a job routed to no profile) is loosening: a
+global `set` loosens every profile without its own value; removing a profile's own value loosens when the global one is
+looser. Only the `--profile` flag picks the profile here, never `KEYSTAND_PROFILE`.

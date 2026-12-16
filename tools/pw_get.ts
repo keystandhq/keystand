@@ -5,11 +5,18 @@
 import { planRecipe } from "../src/playwright/plan.ts";
 import { runPlan, type RunResult } from "../src/playwright/run.ts";
 import { connectExtension, endSession, launchFresh, type Session } from "./pw_connect.ts";
-import { acceptTermsGate, cleanPolicy, loadSigninFns, type SigninPolicy, signInSSO } from "./pw_signin.ts";
+import {
+  acceptTermsGate,
+  ageGateSteps,
+  cleanPolicy,
+  loadSigninFns,
+  type SigninPolicy,
+  signInSSO,
+} from "./pw_signin.ts";
 import { checkKey, type CheckVerdict } from "./pw_check.ts";
 import { emailCodeReader } from "./pw_gmail.ts";
 import { jobPolicy } from "../src/helper/policy.ts";
-import { nextMove } from "../src/playwright/welcome.ts";
+import { nextMove, welcomeValues } from "../src/playwright/welcome.ts";
 import { urlOn } from "../src/core/pyurl.ts";
 import * as fs from "../src/core/fs.ts";
 
@@ -147,7 +154,12 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
         providers: recipe.signIn?.sso ?? ["google"], // a recipe that names none: the profile's own Google account, like the extension
         policy: o.policy,
       });
-      if (!si.ok) {
+      // Google is done and the site shows its own form for a new account (name, organization): the welcome answers know those
+      const form = !si.ok && si.reason === "signup-form" && o.policy?.sign_up
+        // deno-lint-ignore no-explicit-any
+        ? await answerWelcome(s.page as any, plan.domains, o.profileEmail, !!o.policy.accept_terms)
+        : [];
+      if (!si.ok && !form.length) {
         return {
           site: o.site,
           label,
@@ -158,7 +170,7 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
         };
       }
       r = await run();
-      signin = si.steps;
+      signin = [...si.steps, ...form.map((m) => `welcome: ${m}`)];
       // some sites draw the keys page for a moment and only then send a new account to their terms (Voyage): the same
       // routine gets one more look, still as this run's sign-up. Nothing has been created: a run is never signed out after its create click
       if (r.status === "needs-login" && si.steps.some((x) => /sso\/(clicked|native-click)/.test(x))) {
@@ -181,15 +193,26 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
         r = await run();
       }
     }
+    // a sign-up's "I am 18 or over", which the welcome answers below never tick
+    if (r.status === "error" && r.untouched && o.profileEmail) {
+      const signup = !!signin?.some((x) => /sso\/(clicked|native-click)/.test(x));
+      const age = await ageGateSteps(s.page, plan.domains, fns, { profile: o.profileEmail, policy: o.policy, signup });
+      if (age.length) signin = [...(signin ?? []), ...age];
+    }
     // a new account lands on welcome questions before the product: skip them or pick the most neutral answer (never type, never
     // anything about plans, cards or teams), then replay once more
-    if (r.status === "error" && r.untouched && o.profileEmail) {
+    // an onboarding can be several screens with a redirect between them: look again, as long as each round did something
+    for (let round = 0; round < 3 && r.status === "error" && r.untouched && o.profileEmail; round++) {
       // deno-lint-ignore no-explicit-any
-      const moves = await answerWelcome(s.page as any, plan.domains, o.policy?.sign_up ? o.profileEmail : undefined);
-      if (moves.length) {
-        signin = [...(signin ?? []), ...moves.map((m) => `welcome: ${m}`)];
-        r = await run();
-      }
+      const moves = await answerWelcome(
+        s.page as any,
+        plan.domains,
+        o.policy?.sign_up ? o.profileEmail : undefined,
+        !!(o.policy?.sign_up && o.policy.accept_terms),
+      );
+      if (!moves.length) break;
+      signin = [...(signin ?? []), ...moves.map((m) => `welcome: ${m}`)];
+      r = await run();
     }
     await logShadow(o.site, r.shadow);
     // for people working on recipes (KEYSTAND_PW_WHERE=1, never in a job): the screen a failed run is standing on
@@ -295,38 +318,60 @@ export function namesFrom(email: string): { first: string; last: string } {
   return { first: w[0] ?? "Keystand", last: w[1] ?? "Tester" };
 }
 
-/** Fills the page's empty first/last/full name fields and nothing else. Returns how many it filled. */
-function fillNames(page: WPage, n: { first: string; last: string }): Promise<number> {
-  return page.evaluate((n: { first: string; last: string }) => {
-    let filled = 0;
+/** Fills the empty fields a new account's welcome form asks for (the person's name; on a setup page, the one workspace or
+ * account name) and nothing else: welcomeValue decides from each field's own words. Returns how many it filled. */
+async function fillNames(page: WPage, n: { first: string; last: string }): Promise<number> {
+  const fields = await page.evaluate(() => {
+    document.querySelectorAll("[data-ks-welcome]").forEach((e) => e.removeAttribute("data-ks-welcome"));
+    const out: string[] = [];
     for (const el of Array.from(document.querySelectorAll<HTMLInputElement>("input"))) {
       if (!["text", ""].includes(el.getAttribute("type") ?? "") || el.offsetParent === null || el.value.trim()) {
         continue;
       }
-      const t = [
+      if (el.disabled || el.readOnly) continue;
+      const by = (el.getAttribute("aria-labelledby") ?? "").split(/\s+/).map((id) =>
+        id ? document.getElementById(id)?.innerText ?? "" : ""
+      ).join(" ");
+      let words = [
         el.name,
         el.id,
         el.placeholder,
         el.getAttribute("aria-label"),
         el.getAttribute("autocomplete"),
         el.labels?.[0]?.innerText,
-      ].join(" ").toLowerCase();
-      if (/company|organi[sz]ation|workspace|project|team|user ?name|card|key|token/.test(t)) continue;
-      const v = /first|given/.test(t)
-        ? n.first
-        : /last|family|surname/.test(t)
-        ? n.last
-        : /full ?name|your name/.test(t)
-        ? `${n.first} ${n.last}`
-        : null;
-      if (!v) continue;
+        by,
+      ].join(" ");
+      if (!el.labels?.length && !by.trim()) {
+        // a label drawn beside the field without for=: the nearest box that holds this field and no other
+        let box = el.parentElement;
+        for (let up = 0; box && up < 3; up++, box = box.parentElement) {
+          if (box.querySelectorAll("input,textarea,select").length !== 1) break;
+          const t = (box.innerText ?? "").trim();
+          if (t) {
+            if (t.length <= 80) words += " " + t;
+            break;
+          }
+        }
+      }
+      el.setAttribute("data-ks-welcome", String(out.length));
+      out.push(words);
+    }
+    return out;
+  }).catch(() => [] as string[]);
+  const values = welcomeValues(fields, n, new URL(page.url()).pathname);
+  if (!values.some(Boolean)) return 0;
+  return page.evaluate((vs: (string | null)[]) => {
+    let filled = 0;
+    vs.forEach((v, i) => {
+      const el = document.querySelector<HTMLInputElement>(`input[data-ks-welcome="${i}"]`);
+      if (!v || !el) return;
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(el, v);
       el.dispatchEvent(new Event("input", { bubbles: true }));
       el.dispatchEvent(new Event("change", { bubbles: true }));
       filled++;
-    }
+    });
     return filled;
-  }, n).catch(() => 0);
+  }, values).catch(() => 0);
 }
 
 /** Host, path and the visible controls' labels, with addresses and long tokens masked. */
@@ -363,20 +408,74 @@ async function pressNamed(page: WPage, text: string): Promise<boolean> {
 
 /** Presses through welcome questions on the recipe's own domains; with `email` (sign-up allowed) it also fills empty name fields.
  * Returns what it did (kind and words), at most 6 presses. */
-export async function answerWelcome(page: WPage, domains: string[], email?: string): Promise<string[]> {
+/** Ticks the one unticked "I agree to the Terms" box of a new account's form (the user's accept_terms setting). A box that also
+ * says anything about age, marketing or mail is not that box. */
+function tickTerms(page: WPage): Promise<boolean> {
+  return page.evaluate(() => {
+    const boxes = Array.from(document.querySelectorAll<HTMLElement>("input[type=checkbox],[role=checkbox]")).filter(
+      (b) => {
+        if ((b as HTMLInputElement).checked || b.getAttribute("aria-checked") === "true") return false;
+        let l: HTMLElement | null = (b as HTMLInputElement).labels?.[0] ?? b.closest("label") ?? b.parentElement;
+        // a drawn checkbox: its words are in the nearest box that holds it and no other
+        for (let up = 0; l && !l.innerText?.trim() && up < 3; up++) {
+          const p: HTMLElement | null = l.parentElement;
+          l = p && p.querySelectorAll("input[type=checkbox],[role=checkbox]").length === 1 ? p : null;
+        }
+        const t = (l?.innerText || b.getAttribute("aria-label") || "").replace(/\s+/g, " ").trim();
+        return t.length < 240 && /\b(I (agree|accept)|agree to)\b.*\bterms\b/i.test(t) &&
+          !/\b(1[368]|age|years old|older|marketing|newsletter|updates|emails?|offers)\b/i.test(t);
+      },
+    );
+    if (boxes.length !== 1) return false;
+    boxes[0].click();
+    return true;
+  }).catch(() => false);
+}
+
+export async function answerWelcome(
+  page: WPage,
+  domains: string[],
+  email?: string,
+  terms = false,
+): Promise<string[]> {
   const done: string[] = [];
   let optionChosen = false;
   // a control that could not be pressed (a site banner's Dismiss behind the welcome overlay, OpenRouter) is left out of the
   // next look instead of ending the questions
   const dead = new Set<string>();
+  let lastSkip: { screen: string; text: string } | null = null;
   for (let i = 0; i < 6 + dead.size && dead.size < 5; i++) {
     if (!urlOn(page.url(), domains)) break;
+    if (email && terms && await tickTerms(page)) {
+      done.push("terms/clicked");
+      await page.waitForTimeout(400);
+    }
     if (email && await fillNames(page, namesFrom(email))) {
-      done.push("filled the name fields");
+      done.push("filled the setup fields");
       await page.waitForTimeout(600);
-      const go = await pressNamed(page, "Continue");
+      let go = "";
+      for (
+        const name of ["Continue", "Next", "Create organization", "Create workspace", "Create workplace", "Create"]
+      ) {
+        if (dead.has(name)) continue;
+        // a bare "Create" only as the button of an organization form
+        if (
+          name === "Create" &&
+          !await page.evaluate(() => /create (an |your )?(organi[sz]ation|workspace)/i.test(document.body.innerText))
+            .catch(() => false)
+        ) continue;
+        if (
+          await (name === "Continue"
+            ? pressNamed(page, name)
+            : page.getByRole("button", { name, exact: true }).first().click({ timeout: 1200 })
+              .then(() => true, () => false))
+        ) {
+          go = name;
+          break;
+        }
+      }
       if (go) {
-        done.push('button "Continue"');
+        done.push(`button "${go}"`);
         await page.waitForTimeout(2500);
         continue;
       }
@@ -406,6 +505,10 @@ export async function answerWelcome(page: WPage, domains: string[], email?: stri
       return { options, buttons };
     }).catch(() => null);
     if (!seen) break;
+    // a Skip that leaves the same screen up did nothing (Exa draws one over required questions): look past it next time
+    const screen = JSON.stringify([page.url(), seen]);
+    if (lastSkip && screen === lastSkip.screen) dead.add(lastSkip.text);
+    lastSkip = null;
     const buttons = seen.buttons.filter((b) => !dead.has(b.replace(/\s+/g, " ").trim()));
     const mv = nextMove(
       optionChosen ? { options: [], buttons, afterOption: true } : { options: seen.options, buttons },
@@ -425,6 +528,7 @@ export async function answerWelcome(page: WPage, domains: string[], email?: stri
       dead.add(mv.text);
       continue;
     }
+    if (mv.kind === "skip") lastSkip = { screen, text: mv.text };
     done.push(`${mv.kind} "${mv.text.slice(0, 40)}"`);
     optionChosen = mv.kind === "option" ? true : false;
     await page.waitForTimeout(2200);

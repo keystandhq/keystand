@@ -1012,6 +1012,65 @@ Deno.test({
 });
 
 Deno.test({
+  name: "playwright welcome: a Skip that does nothing is pressed once, then the neutral answer",
+  ignore: !HAVE,
+  async fn() {
+    const html = `<!doctype html><title>t</title><div id=w><button>Skip</button><h1>What kind of work do you do?</h1>
+        <button>Sales</button><button onclick="w.remove()">Something else</button></div>`;
+    await withPage("demo.test", { "/**": html }, async (page) => {
+      await page.goto("https://demo.test/keys");
+      // deno-lint-ignore no-explicit-any
+      const moves = await answerWelcome(page as any, ["demo.test"]);
+      assertEquals(moves.slice(0, 2), ['skip "Skip"', 'option "Something else"'], JSON.stringify(moves));
+      assertEquals(await page.locator("#w").count(), 0);
+    });
+  },
+});
+
+Deno.test({
+  name: "playwright welcome: a new workspace is named and created; a card field is left alone",
+  ignore: !HAVE,
+  async fn() {
+    const html = `<!doctype html><title>t</title><div role=dialog id=w><h2>Create organization</h2>
+        <label>Organization name <input id=o></label><label>Card number <input id=c></label>
+        <button onclick="if (o.value && !c.value) w.remove()">Create</button></div>`;
+    await withPage("demo.test", { "/**": html }, async (page) => {
+      await page.goto("https://demo.test/onboarding");
+      // deno-lint-ignore no-explicit-any
+      const moves = await answerWelcome(page as any, ["demo.test"], "jane.doe@example.com");
+      assertEquals(moves.slice(0, 2), ["filled the setup fields", 'button "Create"'], JSON.stringify(moves));
+      assertEquals(await page.locator("#w").count(), 0);
+    });
+  },
+});
+
+Deno.test({
+  name: "playwright welcome: the terms box is ticked only with accept_terms, and never a box about age or mail",
+  ignore: !HAVE,
+  async fn() {
+    const html = `<!doctype html><title>t</title><div id=w><label>First name <input id=f></label>
+        <div><span><input type=checkbox id=t></span><span>I agree to the Terms of Service and Privacy Policy</span></div>
+        <label><input type=checkbox id=a> I agree to the Terms and I am 18 years old</label>
+        <label><input type=checkbox id=m> I agree to the terms of receiving marketing emails</label>
+        <button onclick="if (f.value && t.checked) w.style.display = 'none'">Continue</button></div>`;
+    for (const terms of [false, true]) {
+      await withPage("demo.test", { "/**": html }, async (page) => {
+        await page.goto("https://demo.test/onboarding");
+        // deno-lint-ignore no-explicit-any
+        const moves = await answerWelcome(page as any, ["demo.test"], "jane.doe@example.com", terms);
+        assertEquals(moves.includes("terms/clicked"), terms, JSON.stringify(moves));
+        assertEquals(
+          await page.evaluate(() =>
+            ["t", "a", "m"].map((id) => (document.getElementById(id) as HTMLInputElement).checked)
+          ),
+          [terms, false, false],
+        );
+      });
+    }
+  },
+});
+
+Deno.test({
   name: "playwright run: a button named exactly is pressed before a sidebar link whose name only contains the label",
   ignore: !HAVE,
   async fn() {

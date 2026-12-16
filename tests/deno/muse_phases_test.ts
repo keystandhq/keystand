@@ -467,3 +467,21 @@ Deno.test("muse phases: an account deletion with a goto or a wordless click is k
   }
   assertEquals(phasesFromRecording(rows({ do: "click", text: "Delete account" })).deleteAccount.run?.length, 2);
 });
+
+Deno.test("what a sign-up asks you to agree to is kept, with its links", () => {
+  const seen: RecRow = {
+    kind: "seen",
+    what: "agreement",
+    text: "By continuing, you agree to our Terms and Privacy Policy.",
+    links: ["https://example.dev/terms?ref=1", "https://example.dev/privacy"],
+  };
+  assertEquals(phasesFromRecording([...rows, seen]).signUp.terms?.agreements, [
+    {
+      text: "By continuing, you agree to our Terms and Privacy Policy.",
+      links: ["https://example.dev/terms", "https://example.dev/privacy"],
+    },
+    { text: "I accept the Terms", links: [] },
+  ]);
+  const none = rows.filter((r) => !/Terms/.test(r.text ?? ""));
+  assertEquals(phasesFromRecording(none).signUp.terms, undefined);
+});
