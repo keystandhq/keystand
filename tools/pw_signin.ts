@@ -95,8 +95,11 @@ export async function signInSSO(
   let cur = page;
   let nativeTried = false;
   let looks = 0; // a login widget a script draws is not there yet on the first look
+  let slow = 0; // a site can take seconds to send the browser to the provider after the press
+  let landed = { url: "", looks: 0 };
+  let blank = 0; // a provider's page draws its account list seconds after it opens
   let route: string | undefined;
-  for (let n = 0; n < 12; n++) {
+  for (let n = 0; n < 30; n++) {
     await cur.waitForTimeout(n ? 1500 : 300);
     if (cur.isClosed()) {
       cur = page; // the provider's popup closed: the site's own tab decides
@@ -106,7 +109,16 @@ export async function signInSSO(
     if (fns.signInPasskeyPage(url)) return { ok: false, reason: "passkey", steps };
     const where = fns.signInWhere(url, plan.domains);
     if (cur === page && where === "site" && route && !needsLogin(url, plan as PwPlan)) {
-      return { ok: true, route, steps };
+      // Back on the site is not yet signed in: a callback page (Clerk's /sso-callback) sets the session first. The keys
+      // page itself ends it; any other address must hold still for a few looks. Nothing is pressed meanwhile.
+      const onKeys = !!plan.keysPage && url.split(/[?#]/)[0] === plan.keysPage.split(/[?#]/)[0];
+      landed = landed.url === url ? { url, looks: landed.looks + 1 } : { url, looks: 0 };
+      if (onKeys || landed.looks >= 6) {
+        const u = new URL(url);
+        steps.push(`signed in at ${u.hostname}${u.pathname}`);
+        return { ok: true, route, steps };
+      }
+      continue;
     }
     if (!where) return { ok: false, reason: "off-domain", steps };
     const provider = where === "provider" ? fns.signInProvider(url) : null;
@@ -154,6 +166,14 @@ export async function signInSSO(
         if (pop) cur = pop;
         continue;
       }
+    }
+    if (r.outcome === "stopped" && r.reason === "sso-no-effect" && where === "site" && slow < 8) {
+      slow++; // pressed already (Clerk shows a spinner and redirects later): look again, about 12 s
+      continue;
+    }
+    if (r.outcome === "stopped" && r.reason === "provider-unknown" && where === "provider" && blank < 6) {
+      blank++; // nothing is pressed on a page the routine doesn't recognise, only looked at again (about 9 s)
+      continue;
     }
     if (r.outcome === "stopped" && r.reason === "no-route" && where === "site" && looks < 5) {
       looks++; // the site's own page, no button yet: a Clerk or SPA login draws late; look again (about 8 s in all)

@@ -100,6 +100,7 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
         emailCode,
       });
     let r = await run();
+    let signin: string[] | null = null;
     if (r.status === "needs-login" && recipe.signIn?.sso && o.profileEmail) {
       // deno-lint-ignore no-explicit-any
       const si = await signInSSO(s.page as any, plan, fns, {
@@ -118,6 +119,7 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
         };
       }
       r = await run();
+      signin = si.steps;
     }
     ok = r.status === "minted" || r.status === "ran" || r.status === "canary-ok";
     const out: GetResult = {
@@ -126,6 +128,7 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
       status: r.status,
       ...(r.error ? { detail: r.error } : {}),
       steps: r.log.length,
+      ...(signin && r.status === "needs-login" ? { signin } : {}), // signed in by the routine, signed out by the replay
     };
     if (r.pin) out.pin = r.pin;
     if (r.layers) out.layers = r.layers;

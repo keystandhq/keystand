@@ -130,3 +130,68 @@ Deno.test({
     });
   },
 });
+
+Deno.test({
+  name:
+    "playwright sign-in: Google's chooser draws the account seconds after its page opens; a blank page is waited for",
+  ignore: !HAVE,
+  async fn() {
+    // the live page: blank at 2 s, the account row a few seconds later (ember on agentmail, 2026-12-16)
+    const late = `<!doctype html><div id=w></div><script>setTimeout(() => {
+      document.title = "Choose an account";
+      document.getElementById("w").innerHTML = ${
+      JSON.stringify(chooser("me@example.org").replace(/^<!doctype html><title>Choose an account<\/title>/, ""))
+    }; }, 7000);</script>`;
+    await withSite({
+      chooser: late,
+      consent: consent("To continue, Google will share your name, email address with Demo."),
+    }, async (page, fns) => {
+      const r = await signInSSO(page, plan, fns, { profile: "me@example.org", providers: ["google"], policy: ALLOW });
+      assert(r.ok, JSON.stringify(r));
+      assertEquals(page.url(), "https://demo.test/keys");
+    });
+  },
+});
+
+Deno.test({
+  name: "playwright sign-in: a button that turns into a spinner and redirects 12 seconds later is waited for",
+  ignore: !HAVE,
+  async fn() {
+    // Clerk: after the press the button loses its label while the site fetches the provider's address
+    const spin = `<!doctype html><title>Sign in</title><h1>Sign in</h1>
+      <button onclick="this.textContent = ''; this.style.width = '120px'; setTimeout(() => { location = 'https://accounts.google.com/v3/signin/accountchooser'; }, 12000)">Continue with Google</button>`;
+    await withSite({
+      login: spin,
+      chooser: chooser("me@example.org"),
+      consent: consent("To continue, Google will share your name, email address with Demo."),
+    }, async (page, fns) => {
+      const r = await signInSSO(page, plan, fns, { profile: "me@example.org", providers: ["google"], policy: ALLOW });
+      assert(r.ok, JSON.stringify(r));
+      assertEquals(page.url(), "https://demo.test/keys");
+    });
+  },
+});
+
+Deno.test({
+  name: "playwright sign-in: a callback page that takes 5 seconds to set the session is not called signed in",
+  ignore: !HAVE,
+  async fn() {
+    // Clerk: the provider sends the browser to /sso-callback, which finishes the session and only then opens the app
+    const toCallback = consent("To continue, Google will share your name, email address with Demo.").replace(
+      "https://demo.test/keys",
+      "https://demo.test/sso-callback",
+    );
+    await withSite({ chooser: chooser("me@example.org"), consent: toCallback }, async (page, fns) => {
+      // deno-lint-ignore no-explicit-any
+      await page.context().route("https://demo.test/sso-callback", (r: any) =>
+        r.fulfill({
+          status: 200,
+          contentType: "text/html",
+          body: `<!doctype html><p>Signing you in<script>setTimeout(() => location = "/keys", 5000)</script>`,
+        }));
+      const r = await signInSSO(page, plan, fns, { profile: "me@example.org", providers: ["google"], policy: ALLOW });
+      assert(r.ok, JSON.stringify(r));
+      assertEquals(page.url(), "https://demo.test/keys");
+    });
+  },
+});
