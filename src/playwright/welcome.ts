@@ -12,9 +12,9 @@ const NEUTRAL: RegExp[] = [
 
 /** Buttons that move past a question without answering. */
 const SKIP =
-  /^(skip|skip for now|skip this|skip this step|skip step|skip tour|skip intro|skip anyway|not now|maybe later|later|do this later|i'?ll do this later|no thanks|no, thanks|dismiss|close|got it|ok|okay|×|✕|x|reject all|reject|decline|decline all|necessary only|only necessary|essential only|use necessary only)$/i;
+  /^(skip|skip for now|skip to (the )?(console|dashboard|app)|skip this|skip this step|skip step|skip tour|skip intro|skip anyway|not now|maybe later|later|do this later|i'?ll do this later|no thanks|no, thanks|dismiss|close|got it|ok|okay|×|✕|x|reject all|reject|decline|decline all|necessary only|only necessary|essential only|use necessary only)$/i;
 const ADVANCE =
-  /^(continue|next|done|finish|get started( for free)?|let'?s go|submit|save|start (for )?free|start building|go to (the )?dashboard|continue to (the )?dashboard)$/i;
+  /^(continue|next|done|finish|get started( for free)?|let'?s go|submit|save|start (for )?free|start building|go to (the )?dashboard|continue to (the )?dashboard|continue to (?!google|github|gitlab|microsoft|slack)[a-z0-9][a-z0-9.-]*)$/i;
 /** Never pressed, whatever else matches: money, plans, people. */
 const BLOCK =
   /\b(join|pay|payment|upgrade|subscribe|subscription|card|billing|buy|purchase|trial|plan|pricing|price|checkout|invite|teammate|team|add (a )?member)\b/i;

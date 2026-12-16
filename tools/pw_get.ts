@@ -16,7 +16,7 @@ import {
 import { checkKey, type CheckVerdict } from "./pw_check.ts";
 import { emailCodeReader } from "./pw_gmail.ts";
 import { jobPolicy } from "../src/helper/policy.ts";
-import { isApplication, nextMove, welcomeValues } from "../src/playwright/welcome.ts";
+import { ADVANCE, isApplication, nextMove, welcomeValues } from "../src/playwright/welcome.ts";
 import { urlOn } from "../src/core/pyurl.ts";
 import * as fs from "../src/core/fs.ts";
 
@@ -495,9 +495,19 @@ export async function answerWelcome(
           (r.closest("label") as HTMLElement | null)?.innerText ||
           (r.parentElement as HTMLElement | null)?.innerText || "").trim();
       };
-      const options = Array.from(document.querySelectorAll("input[type=radio],[role=radio]")).map(words).filter(
-        Boolean,
+      // a screen with several questions is answered one group at a time: only the first unanswered group's answers are
+      // offered, and Continue waits until none is left (Axiom asks for a role and a company size). Excluded radios keep
+      // their place as "", so an answer's index is still its radio's
+      const radios = Array.from(document.querySelectorAll("input[type=radio],[role=radio]"));
+      const groupOf = (r: Element) =>
+        r.getAttribute("name") ||
+        (r.nextElementSibling?.matches("input[type=radio]") ? r.nextElementSibling.getAttribute("name") : null) || "";
+      const answered = new Set(
+        radios.filter((r) => (r as HTMLInputElement).checked || r.getAttribute("aria-checked") === "true").map(groupOf),
       );
+      const groups = [...new Set(radios.map(groupOf).filter(Boolean))];
+      const open = groups.length > 1 ? groups.find((g) => !answered.has(g)) : undefined;
+      const options = radios.map((r) => groups.length > 1 && groupOf(r) !== open ? "" : words(r));
       // while a dialog or modal is up, only its own controls count: the page behind it is covered anyway
       const overlay = Array.from(
         document.querySelectorAll("[role=dialog],[role=alertdialog],[aria-modal=true],dialog[open]"),
@@ -510,7 +520,7 @@ export async function answerWelcome(
       // the screen's words too: the steps of one questionnaire often share a URL and their buttons (Cohere, 1 of 3)
       const words500 = scope.map((r) => (r === document ? document.body : r as HTMLElement)?.innerText ?? "").join(" ")
         .replace(/\s+/g, " ").slice(0, 500);
-      return { options, buttons, words: words500 };
+      return { options, buttons, words: words500, more: !!open };
     }).catch(() => null);
     if (!seen) break;
     // a Skip that leaves the same screen up did nothing (Exa draws one over required questions): look past it next time
@@ -519,7 +529,9 @@ export async function answerWelcome(
     lastSkip = null;
     const buttons = seen.buttons.filter((b) => !dead.has(b.replace(/\s+/g, " ").trim()));
     const mv = nextMove(
-      optionChosen ? { options: [], buttons, afterOption: true } : { options: seen.options, buttons },
+      optionChosen && !seen.more
+        ? { options: [], buttons, afterOption: true }
+        : { options: seen.options, buttons: seen.more ? buttons.filter((b) => !ADVANCE.test(b.trim())) : buttons },
     );
     if (!mv) break;
     try {

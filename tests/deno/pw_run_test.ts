@@ -1315,3 +1315,22 @@ Deno.test({
     });
   },
 });
+
+Deno.test({
+  name: "playwright welcome: a screen with two questions is answered in both before Continue is pressed (Axiom)",
+  ignore: !HAVE,
+  async fn() {
+    const html = `<!doctype html><form onsubmit="return false"><h1>Two quick questions</h1>
+      <label><input type=radio name=role value=a> Software Engineer</label>
+      <label><input type=radio name=role value=b> Other</label>
+      <p>How many people?</p>
+      <label><input type=radio name=size value=a> Just me</label>
+      <label><input type=radio name=size value=b> 1000+</label>
+      <button onclick="const f = document.forms[0]; document.title = f.role.value + f.size.value; if (f.role.value && f.size.value) document.body.innerHTML = 'done'">Continue to Demo</button></form>`;
+    await withPage("demo.test", { "/welcome": html }, async (page) => {
+      await page.goto("https://demo.test/welcome");
+      await answerWelcome(page, ["demo.test"]);
+      assertEquals(await page.title(), "ba");
+    });
+  },
+});
