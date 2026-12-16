@@ -191,16 +191,17 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
       return { status: "refused", reason: "the keys page sent us off the recipe's domains" };
     }
 
-    // the key list loads late on some sites: wait for it to hold the same rows twice in a row. Rows without our name on
-    // them may be the page's navigation, drawn before the list: those are given the whole wait.
+    // the key list loads late on some sites: wait for it to hold the same rows twice in a row. A menu's <li>s hold still
+    // long before that, so when the row is found by its text, stable rows without it are waited on for up to 25 s
     const rowText = renderRowText(rv.rowText, o.label, o.key);
     const collect = () => collectRows(page, rv.rowButton, rv.rowButtonSelector, rowText);
     let rows: PageRow[] = [];
-    for (let i = 0, last = ""; i < 14; i++) {
+    for (let i = 0, last = ""; i < 36; i++) {
       rows = await collect();
       const sig = rows.map((r) => r.text).join("|");
       const ours = !rowText || rows.some((r) => squash(r.text).includes(squash(rowText)));
-      if (rows.length && sig === last && ours) break;
+      if (rows.length && sig === last && (ours || i >= 35)) break;
+      if (!rows.length && i >= 13) break;
       last = sig;
       await page.waitForTimeout(700);
     }

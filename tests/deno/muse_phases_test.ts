@@ -267,3 +267,17 @@ Deno.test("muse phases: what is pressed to sign up is the sign-in routine's, nev
   const texts = [...d.onboarding, ...d.create].map((s) => s.text).filter(Boolean);
   assertEquals(texts, ["Settings", "Create API Key...", "Create API Key"]);
 });
+
+Deno.test("a delete button named after the key, in a list with no row element, is the row button and not the confirm", () => {
+  const p = phasesFromRecording([
+    { kind: "run", label: L },
+    click("Generate key"),
+    name,
+    click("Create key", { creates_key: true }),
+    click("Done", { el: { inDialog: true } }),
+    click(`Delete ${L}`, { el: { aria: `Delete ${L}` }, objective: "delete_key" }),
+    click("Delete", { el: { inDialog: true }, objective: "delete_key" }),
+  ]);
+  assertEquals(p.revoke?.rowButton, "Delete");
+  assertEquals(p.revoke?.confirmButton, "Delete");
+});

@@ -262,6 +262,33 @@ Deno.test({
 });
 
 Deno.test({
+  name: "playwright revoke: a key list that loads seconds after the page's menu is waited for",
+  ignore: !HAVE,
+  async fn() {
+    const html =
+      `<!doctype html><title>keys</title><nav><ul><li>Home</li><li>Settings</li></ul></nav><table><tbody id=tb></tbody></table>
+<script>
+ setTimeout(()=>{tb.innerHTML='<tr><td>ks-test-slow</td><td><button>Delete</button></td></tr>';
+   tb.querySelector('button').onclick=()=>{tb.innerHTML=''}}, 6000);
+</script>`;
+    const target = {
+      site: "demo",
+      domains: ["slow.test"],
+      keysPage: "https://slow.test/keys",
+      revoke: { rowText: "{label}", rowButton: "Delete" },
+    };
+    await withPage("slow.test", { "/**": html }, async (page) => {
+      const r = await runRevoke(page, target, {
+        label: "ks-test-slow",
+        key: "sk_abcdefghijklmnopqrstuvwxyz0123",
+        approve: () => Promise.resolve(true),
+      });
+      assertEquals(r.status, "revoked", String(r.reason));
+    });
+  },
+});
+
+Deno.test({
   name: "playwright run: a step with only a text pattern uses the caller's --scope value; no value is an error",
   ignore: !HAVE,
   async fn() {

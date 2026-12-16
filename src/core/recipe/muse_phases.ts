@@ -135,7 +135,8 @@ export function phasesFromRecording(rows: RecRow[]): MusePhases {
   const fillAt = steps.findIndex((s) => s.do === "fill" && label && s.value?.includes(label));
   const afterFill = (s: RecRow, i: number) =>
     i > Math.max(fillAt, 0) && s.do === "click" &&
-    /(revoke|delete|remove).*(key|token)|^(delete|revoke|remove)$/i.test(s.text ?? "");
+    (/(revoke|delete|remove).*(key|token)|^(delete|revoke|remove)$/i.test(s.text ?? "") ||
+      !!label && (s.text ?? "").includes(label) && /^(delete|revoke|remove)$/i.test(unnamed(s.text ?? "")));
   const named = steps.findIndex((s, i) => afterFill(s, i) && (s.row ?? "").includes(label));
   const inRow = steps.findIndex((s, i) =>
     i > Math.max(fillAt, 0) && s.do === "click" && !!s.el?.inRow && !s.el.inDialog &&
