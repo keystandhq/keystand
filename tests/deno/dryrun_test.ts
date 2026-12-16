@@ -86,8 +86,8 @@ const REGISTRY = JSON.parse(Deno.readTextFileSync(`${ROOT}/sites/registry.json`)
 /** What a case's report depends on: the case, the site's recipe and registry entry, the ledger. */
 async function dryInput(c: Record<string, any>) {
   const recipe = await Deno.readTextFile(`${ROOT}/recipes/${c.site}.json`).then(JSON.parse, () => null);
-  // levels renamed 2026-12-16: the freeze knew key and start-to-key as lifecycle
-  if (["key", "start-to-key"].includes(recipe?.verified?.level)) recipe.verified.level = "lifecycle";
+  // levels renamed 2026-12-16: the freeze knew key and start-to-revoke as lifecycle
+  if (["key", "start-to-revoke"].includes(recipe?.verified?.level)) recipe.verified.level = "lifecycle";
   return { case: c, recipe, registry: REGISTRY[c.site] ?? null, ledger: LEDGER };
 }
 
@@ -120,7 +120,7 @@ const normalise = (x: any) =>
 const unlevelled = (x: any) =>
   JSON.parse(
     JSON.stringify(x).replace(/sha256:[0-9a-f]{64}/g, "sha256:<recipe>").replace(
-      /"level":"(key|start-to-key)"/g,
+      /"level":"(key|start-to-revoke)"/g,
       '"level":"lifecycle"',
     ),
   );
