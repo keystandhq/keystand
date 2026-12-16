@@ -91,7 +91,7 @@ Sites without one still work as they are.
   `envVar` (`*_KEY|_TOKEN|_SECRET`, not reserved like `GITHUB_TOKEN`, unique in the library), `startUrl`, `steps`,
   `learnedBy` (`agent|human|maintainer`), `verified {level, at, notes}`.
 - `verified.level`: `docs-only` (never replayed; never ships), `canary` (replayed up to the mint), `minted` (a real key
-  was made), `key` (signed in, made a key, deleted it), `start-to-key` (the same from a brand-new account: sign up, make
+  was made), `key` (signed in, made a key, deleted it), `start-to-revoke` (the same from a brand-new account: sign up, make
   a key, delete it), `lifecycle` (sign up all the way to deleting our test account, so it can be retested from zero).
   Claim only what was run: a sign-in is not a sign-up. All three ship in the feed as `lifecycle`, the word installed
   copies know; the site shows them separately. Closing an account is only ever done to our own test accounts.
@@ -333,7 +333,7 @@ page with one confirm button). Both are engine 12 (`ENGINE_FEATURES`: `revoke.mo
   (the paired extension's update card). Older helpers and the extension's `bundled.js` ignore the field; it is data, not
   an engine feature, so ENGINE didn't change. Nothing in it becomes a command: the update command is a fixed string
   chosen by how the binary was installed.
-- Only `canary|minted|key|start-to-key|lifecycle` recipes ship (the last three as `lifecycle`), with `note`, `docs`,
+- Only `canary|minted|key|start-to-revoke|lifecycle` recipes ship (the last three as `lifecycle`), with `note`, `docs`,
   `verified.notes` stripped. `keystand recipe bundle` is deterministic per commit (version = HEAD commit time).
 - **Pinned keys:** `TRUSTED_KEYS` in `src/core/feed.ts` and `extension/bundled.js`. They hold the placeholder
   `{"UNSET": ""}` until the maintainer generates the real key; with the placeholder the feed (and any snapshot) is
@@ -478,7 +478,7 @@ reveals counts as visible, while a decoy hidden with no such rule is still refus
    hit the site's API with the dead key: expect a 401/403.
 7. **Publish.** Copy `~/.keystand/recipes/<site>.json` into the fetched `recipes/` (a keystand-recipes clone, on its
    `main` branch: "Where recipes live" above), add `domains`, set `learnedBy: "maintainer"` and `verified.level` to what
-   you actually saw (`canary`, `minted`, `key`, `start-to-key` or `lifecycle`), remove anything personal, run
+   you actually saw (`canary`, `minted`, `key`, `start-to-revoke` or `lifecycle`), remove anything personal, run
    `recipe convert` and `keystand recipe lint`, then commit and push in `recipes/` and run `deno task recipes update`
    here. The signed feed is built from keystand-recipes (once the signing secrets exist).
 

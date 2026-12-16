@@ -64,7 +64,7 @@ export interface RecipeMeta {
   learnedBy: "agent" | "human" | "maintainer";
   learnedAt?: string;
   verified: {
-    level: "docs-only" | "canary" | "minted" | "key" | "start-to-key" | "lifecycle";
+    level: "docs-only" | "canary" | "minted" | "key" | "start-to-revoke" | "lifecycle";
     at?: string;
     notes?: string;
   };

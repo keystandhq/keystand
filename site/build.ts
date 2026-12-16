@@ -148,7 +148,7 @@ async function readJson(path: string): Promise<Obj | null> {
 
 const LEVEL: Record<string, string> = {
   key: "Key tested",
-  "start-to-key": "Sign-up and key tested",
+  "start-to-revoke": "Sign-up and key tested",
   lifecycle: "Sign-up to account deletion tested",
   minted: "Steps tested",
   canary: "Steps tested",
@@ -571,7 +571,7 @@ function mark(p: Page): { label: string; scope: string; not: string } | null {
   const scope = `${f.verifiedAt ? `${f.verifiedAt} ` : ""}${doms ? `on ${doms}` : ""}`.trim();
   const did: Record<string, string> = {
     key: "Keystand signed in, created an API key and deleted it. Sign-up and account deletion were not tested.",
-    "start-to-key": "Keystand signed up, created an API key and deleted it. Account deletion was not tested.",
+    "start-to-revoke": "Keystand signed up, created an API key and deleted it. Account deletion was not tested.",
     lifecycle: "Keystand signed up, created and deleted an API key, then deleted the account.",
   };
   const not = did[lvl]
@@ -1118,7 +1118,7 @@ const STORE_ICONS: Record<string, string> = {
 const providers = [...Deno.readDirSync(`${ROOT}recipes`)].filter((e) => {
   if (!e.isFile || !e.name.endsWith(".json")) return false;
   const level = JSON.parse(Deno.readTextFileSync(`${ROOT}recipes/${e.name}`)).verified?.level;
-  return ["canary", "minted", "key", "start-to-key", "lifecycle"].includes(level);
+  return ["canary", "minted", "key", "start-to-revoke", "lifecycle"].includes(level);
 }).map((e) => e.name.slice(0, -5));
 
 /** The strip under the hero. Every number is counted, never typed. */

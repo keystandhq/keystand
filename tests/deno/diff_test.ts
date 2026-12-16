@@ -18,7 +18,7 @@ allowTestRoots();
 type Obj = Record<string, any>;
 
 /** What lint learnt after the goldens were frozen, taken back out to compare the rest: the levels key and
- * start-to-key, and the warning about a first-time-setup note with no optional step (both 2026-12-16). */
+ * start-to-revoke, and the warning about a first-time-setup note with no optional step (both 2026-12-16). */
 const asFrozen = <T>(x: T): T =>
   JSON.parse(JSON.stringify(x), (_k, v) => {
     if (Array.isArray(v)) {
@@ -27,7 +27,7 @@ const asFrozen = <T>(x: T): T =>
       );
     }
     return typeof v === "string"
-      ? v.replaceAll("'minted', 'key', 'start-to-key', 'lifecycle'", "'minted', 'lifecycle'")
+      ? v.replaceAll("'minted', 'key', 'start-to-revoke', 'lifecycle'", "'minted', 'lifecycle'")
       : v;
   });
 

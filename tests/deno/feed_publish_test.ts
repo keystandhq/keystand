@@ -22,7 +22,7 @@ Deno.test("buildBundle: SHIP_LEVELS only, free text stripped, deterministic byte
     if (!e.name.endsWith(".json")) continue;
     onDisk++;
     const r = await readJson(`${ROOT}/recipes/${e.name}`);
-    if ([...SHIP_LEVELS, "key", "start-to-key"].includes(r.verified.level)) {
+    if ([...SHIP_LEVELS, "key", "start-to-revoke"].includes(r.verified.level)) {
       assert(b.recipes[r.site], `${e.name} shipped`);
     }
   }
@@ -112,8 +112,8 @@ Deno.test("publish: writes <out>/v1/recipes.json + .sig that verify from disk", 
   assertEquals(b.version, 202612050000);
 });
 
-Deno.test("buildBundle: key, start-to-key and lifecycle all ship as lifecycle, the word installed copies know", async () => {
-  for (const level of ["key", "start-to-key", "lifecycle"]) {
+Deno.test("buildBundle: key, start-to-revoke and lifecycle all ship as lifecycle, the word installed copies know", async () => {
+  for (const level of ["key", "start-to-revoke", "lifecycle"]) {
     const dir = `${await tempHome()}/recipes`;
     await Deno.mkdir(dir);
     const r = await readJson(`${ROOT}/recipes/weatherapi.json`);
