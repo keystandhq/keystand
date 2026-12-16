@@ -38,7 +38,15 @@ class Keystand < Formula
   end
 
   def caveats
-    <<~EOS
+    playwright = <<~EOS
+      With Microsoft's Playwright Extension:
+        1. Add it to Chrome: https://chromewebstore.google.com/detail/playwright-extension/mmlmfjhmonkocbjadbfplnigmagldckm
+        2. keystand setup
+        3. keystand pair playwright   (click Copy on the page that opens)
+        4. keystand get groq   (type yes when it asks)
+      Or, with the Keystand extension (coming soon to the Chrome Web Store):
+    EOS
+    "#{playwright if OS.mac?}" + <<~EOS
       Start it (now and at every login): keystand start
       Next:
         1. Add the extension to Chrome: open chrome://extensions, turn on Developer mode (top right),

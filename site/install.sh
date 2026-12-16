@@ -162,8 +162,19 @@ main() {
     say "Start it: $cmd start"
   fi
   say ""
+  # macOS: the Playwright Extension is the way that needs nothing of ours in the Web Store, so it comes first.
+  if [ -f "$tmp/x/$name/keystand-playwright" ]; then
+    say "Next, with Microsoft's Playwright Extension:"
+    say "  1. Add it to Chrome (link on https://keystand.dev/setup/)"
+    say "  2. Allow Keystand to work in Chrome: $cmd setup"
+    say "  3. Connect: $cmd pair playwright   (click Copy on the page that opens)"
+    say "  4. Get a key: $cmd get groq   (type yes when it asks)"
+    say ""
+    say "Or, with the Keystand extension (coming soon to the Chrome Web Store):"
+  else
+    say "Next:"
+  fi
   # The same four steps the setup page and README.txt show (tests/deno/install_test.ts keeps them in step).
-  say "Next:"
   if [ -n "$ext" ]; then
     say "  1. Add the extension to Chrome: open chrome://extensions, turn on Developer mode (top right),"
     say "     click Load unpacked and pick this folder: $ext"

@@ -649,6 +649,14 @@ Deno.test("install.sh, install.ps1, the archive README and the setup page print 
   }
 });
 
+Deno.test("install.sh and the formula put the Playwright steps first where the runner is installed", async () => {
+  for (const f of [SCRIPT, `${ROOT}/packaging/homebrew/keystand.rb`]) {
+    const t = await Deno.readTextFile(f);
+    const pw = t.indexOf("pair playwright"), ours = t.indexOf("pair <code>   (the code is on the setup page)");
+    assert(pw > 0 && pw < ours, String(f));
+  }
+});
+
 Deno.test("install.ps1: a scriptblock's output is wrapped in @() before .Count (StrictMode: one process is not an array)", async () => {
   const src = await Deno.readTextFile(new URL("../../site/install.ps1", import.meta.url));
   const bad = src.split("\n").filter((l) => /(^|[^@])\(\s*&\s*\$\w+\s*\)\.Count/.test(l));
