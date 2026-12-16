@@ -1141,7 +1141,7 @@ Deno.test({
   async fn() {
     const html = `<!doctype html><title>t</title>
       <button id=mk>Create Token</button><p id=o></p><p id=acc></p>
-      <div id=b class="cookie-banner" role="dialog" aria-label="cookie consent"
+      <div id=b class="osano-cm-window__dialog" role="dialog" aria-label="Cookie Consent Banner"
         style="position:fixed;inset:0;background:#fff;z-index:9">We use cookies.
         <button onclick="acc.textContent='accepted';b.remove()">Accept All</button>
         <button onclick="b.remove()">Reject Non-Essential</button></div>

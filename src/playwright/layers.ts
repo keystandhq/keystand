@@ -44,6 +44,7 @@ export interface LayerPage extends Root {
 export const DIALOG_SEL = '[role=dialog], [role=alertdialog], [aria-modal="true"], dialog[open]';
 const BANNER_SEL = [
   '[id*="cookie" i]',
+  '[role="dialog"][aria-label*="cookie" i]', // Osano: nothing in its id or classes says what it is (Railway)
   '[class*="cookie" i]',
   '[id*="consent" i]',
   '[class*="consent" i]',
