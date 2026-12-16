@@ -244,9 +244,16 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
         reason: "a native prompt that is not the recipe's was cancelled; nothing was confirmed",
       };
     }
-    const after = await collectRows(page);
-    const still =
+    // some lists drop the row a few seconds after the confirm (Clerk): look for up to 15 s before calling it still there
+    let after = await collectRows(page);
+    const there = () =>
       matchRows(after.map((r) => ({ display: r.display, text: r.text })), o.key, o.prefix ?? "", o.label, rowText)[0];
+    let still = there();
+    for (let w = 0; still && w < 9; w++) {
+      await page.waitForTimeout(1500);
+      after = await collectRows(page);
+      still = there();
+    }
     return still
       ? { status: "error", reason: "the row is still on the page after the confirm", matchedBy: how2 }
       : { status: "revoked", matchedBy: how2, rows: after.length };
