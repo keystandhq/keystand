@@ -32,6 +32,7 @@ export interface RecRow {
   selector?: string;
   /** what the guide found when it tried `selector` on the page before pressing */
   selectorOk?: string;
+  objective?: string;
 }
 type V1 = {
   action: string;
@@ -47,7 +48,9 @@ export interface MusePhases {
   signUp: { screens: string[] };
   onboarding: V1[];
   create: V1[];
-  revoke: { rowText: string; rowButton: string; confirmButton?: string; note: string } | null;
+  revoke:
+    | { rowText: string; rowButton?: string; rowButtonSelector?: string; confirmButton?: string; note: string }
+    | null;
   deleteAccount: {
     status: "mapped" | "not-offered";
     url?: string;
@@ -57,6 +60,8 @@ export interface MusePhases {
   notes: string[];
 }
 
+// ids a UI library makes up on each render are different next time
+const stableId = (id?: string) => id && !/^(_r_|:r|radix-|headlessui-|react-aria|mui-)|:/i.test(id) ? id : undefined;
 const host = (p?: string) => (p ?? "").split("/")[0];
 const isGoogle = (p?: string) => host(p) === "accounts.google.com";
 const wordsOf = (r: RecRow) =>
@@ -91,7 +96,14 @@ export function phasesFromRecording(rows: RecRow[]): MusePhases {
     i > Math.max(fillAt, 0) && s.do === "click" && !!s.el?.inRow && !s.el.inDialog &&
     /^(delete|revoke|remove)\b/i.test(s.text ?? "")
   );
-  const delAt = inRow >= 0 ? inRow : named >= 0 ? named : steps.findIndex(afterFill);
+  // a trash can has no words: it is found by its own attribute, inside the row
+  const iconSelector = (s: RecRow) =>
+    s.el?.testid ? `[data-testid="${s.el.testid}"]` : s.el?.aria ? `[aria-label="${s.el.aria}"]` : undefined;
+  const icon = steps.findIndex((s, i) =>
+    i > Math.max(fillAt, 0) && s.do === "click" && !s.text && !!s.el?.inRow && !s.el.inDialog && !!iconSelector(s) &&
+    (s.objective === "delete_key" || /delete|remove|revoke|trash/i.test(`${s.el.testid} ${s.el.aria}`))
+  );
+  const delAt = icon >= 0 ? icon : inRow >= 0 ? inRow : named >= 0 ? named : steps.findIndex(afterFill);
   if (fillAt < 0) out.notes.push("the recording never types the test key's name: no create steps could be written");
 
   // sign-up screens: the first visit to each page, in words
@@ -132,7 +144,7 @@ export function phasesFromRecording(rows: RecRow[]): MusePhases {
       ? null
       : s.selectorOk === "ok" && s.selector
       ? s.selector
-      : e.id
+      : stableId(e.id)
       ? `#${e.id}`
       : e.testid
       ? `[data-testid="${e.testid}"]`
@@ -168,7 +180,7 @@ export function phasesFromRecording(rows: RecRow[]): MusePhases {
     }
     const f = steps[fillAt];
     const e = f.el ?? {};
-    const sel = e.id
+    const sel = stableId(e.id)
       ? `#${e.id}`
       : e.name
       ? `[name="${e.name}"]`
@@ -179,7 +191,7 @@ export function phasesFromRecording(rows: RecRow[]): MusePhases {
       : e.aria
       ? `[aria-label="${e.aria}"]`
       : `[placeholder="${f.text}"]`;
-    const exact = !!(e.id || e.name || e.testid || e.placeholder || e.aria);
+    const exact = !!(stableId(e.id) || e.name || e.testid || e.placeholder || e.aria);
     out.create.push({
       action: "fill",
       selector: sel,
@@ -233,7 +245,7 @@ export function phasesFromRecording(rows: RecRow[]): MusePhases {
       : undefined;
     out.revoke = {
       rowText: "{label}",
-      rowButton: d.text ?? "Delete",
+      ...(delAt === icon ? { rowButtonSelector: iconSelector(d) } : { rowButton: d.text ?? "Delete" }),
       ...(confirm ? { confirmButton: confirm.text } : {}),
       note: `from the recording: ${wordsOf(d)}${
         confirm ? `, then ${wordsOf(confirm)}` : ""

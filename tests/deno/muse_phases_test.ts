@@ -50,3 +50,28 @@ Deno.test("a click on a control with no words keeps its selector, or is left out
   if (got !== JSON.stringify([["#tos", null], [null, "Continue"]])) throw new Error(got);
   if (!d.notes.some((n) => n.includes("no text and no selector"))) throw new Error(d.notes.join("; "));
 });
+
+Deno.test("an icon-only delete in the row is found by its attribute, and a generated id is not used", () => {
+  const page = "dash.example.com/keys";
+  const d = phasesFromRecording([
+    { kind: "run", label: "ks-muse-ab12" },
+    { kind: "step", do: "click", text: "Create API Key", page },
+    { kind: "step", do: "fill", value: "ks-muse-ab12", el: { id: "_r_8_-form-item", name: "keyName" }, page },
+    { kind: "step", do: "click", text: "Submit", page },
+    { kind: "step", do: "click", text: "Done", page },
+    {
+      kind: "step",
+      do: "click",
+      objective: "delete_key",
+      el: { testid: "delete-button", inRow: "ks-muse-ab12" },
+      page,
+    },
+    { kind: "step", do: "click", text: "Revoke Key", el: { inDialog: true }, page },
+  ]);
+  const fill = d.create.find((s) => s.action === "fill")?.selector;
+  if (fill !== '[name="keyName"]') throw new Error(String(fill));
+  const r = d.revoke;
+  if (r?.rowButtonSelector !== '[data-testid="delete-button"]' || r.rowButton || r.confirmButton !== "Revoke Key") {
+    throw new Error(JSON.stringify(r));
+  }
+});
