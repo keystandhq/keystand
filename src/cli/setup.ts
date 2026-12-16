@@ -44,6 +44,20 @@ export interface SetupIO {
   now: () => Date;
   /** start the helper at sign-in (src/cli/autostart.ts); absent in tests that don't exercise it */
   autostart?: AutostartApi | null;
+  /** open a web page in the default browser; false when it couldn't. Absent: the address is only printed. */
+  open?: (url: string) => Promise<boolean>;
+}
+
+/** The website's setup steps: where to get the extension and what to do with it. */
+export const SETUP_URL = "https://keystand.dev/setup/";
+
+async function openPage(url: string): Promise<boolean> {
+  try {
+    return (await new Deno.Command("open", { args: [url], stdin: "null", stdout: "null", stderr: "null" }).output())
+      .success;
+  } catch {
+    return false;
+  }
 }
 
 function realIO(c: Ctx): SetupIO {
@@ -59,6 +73,7 @@ function realIO(c: Ctx): SetupIO {
     call: (m, p, b, t) => helperCall(c.home, m, p, b, t),
     now: () => new Date(),
     autostart: realAutostart(),
+    ...(Deno.build.os === "darwin" ? { open: openPage } : {}),
   };
 }
 
@@ -366,14 +381,8 @@ export async function cmdSetup(c: Ctx, rest: string[], flags: Flags, io: SetupIO
     c.out("   helper: running on 127.0.0.1:8798");
     if (pw) c.out(`   browser: Microsoft's Playwright Extension, Chrome profile "${pw.profile}"`);
     else if (!s.paired.length) {
-      if (Deno.build.os === "darwin") {
-        c.out("   Keystand needs a way into Chrome. Pick one:");
-        c.out("   a) Microsoft's Playwright Extension, from the Chrome Web Store. Finish this setup, then run:");
-        c.out("        keystand pair playwright");
-        c.out("   b) The Keystand extension (approvals in a popup):");
-      }
-      c.out("   No extension is paired yet. Install the Keystand extension in Chrome");
-      c.out("   (https://keystand.dev/docs/#install), open its popup: it shows a 6-digit code.");
+      c.out("   No extension is connected yet. The last step shows how to add one.");
+      c.out("   If you already have the Keystand extension, its popup shows a 6-digit code.");
       if (tty) {
         for (let i = 0; i < 3; i++) {
           const code = ask("   Type the code (Enter to skip):");
@@ -510,6 +519,13 @@ export async function cmdSetup(c: Ctx, rest: string[], flags: Flags, io: SetupIO
 
   // 5. next
   H(6, "Next");
+  if (!pw && !s.paired.length) {
+    const opened = tty && io.open ? await io.open(SETUP_URL) : false;
+    c.out(
+      `   Add the extension to Chrome. ${opened ? "The steps just opened in your browser" : "The steps"}: ${SETUP_URL}`,
+    );
+    if (Deno.build.os === "darwin") c.out("   Then connect it: keystand pair playwright");
+  }
   c.out("   In each project: keystand init");
   c.out("   Then, before getting keys: keystand plan <site> [<site>...]");
   if (tty) {
