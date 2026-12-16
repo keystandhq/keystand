@@ -240,7 +240,10 @@ Deno.test("pwRevoke: the job goes in on stdin as a revoke, the answer is the ext
     ),
   });
   assertEquals([refused.data, refused.errorInfo.kind], [undefined, "revoke-refused"]);
-  const none = await pwRevoke(await homeWith(false), args, { spawn: () => Promise.reject(new Error("never")) });
+  const none = await pwRevoke(await homeWith(false), args, {
+    spawn: () => Promise.reject(new Error("never")),
+    findBin: () => Promise.resolve(null), // not the keystand-playwright installed on this machine
+  });
   assertEquals(none.errorInfo.kind, "no-runner");
 });
 
