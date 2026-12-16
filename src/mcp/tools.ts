@@ -210,8 +210,7 @@ export const TOOLS: Tool[] = [
   {
     name: "keystand_plan",
     title: "Plan a batch of keys",
-    description:
-      "Before getting keys for several sites: which ones Keystand can do end to end (reuse, or sign in and make " +
+    description: "Before getting keys for several sites: which ones are ready (reuse, or sign in and make " +
       "one) and what the human must do first for the rest (sign in, a payment method, a setting only they can " +
       "change), plus one deduplicated checklist. Sites or env var names (FAL_KEY). Read-only: contacts no site, " +
       "makes nothing. Show the user the you_first steps and beforeYouStart once, before the gets.",

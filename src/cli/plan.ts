@@ -27,6 +27,8 @@ import * as A from "../core/access.ts";
 import { minEngineOf } from "./dryrun.ts";
 import { projectPolicy } from "./telemetry.ts";
 import { call, type Ctx, UsageError } from "./next.ts";
+import { loadTerms } from "./terms.ts";
+import { scan } from "../helper/projectscan.ts";
 
 type Obj = Record<string, any>;
 export const SCHEMA = "keystand.plan/1";
@@ -109,6 +111,7 @@ export interface PlanData {
   ledger: Obj[];
   sitesDoc: sites.SitesDoc;
   manual: sites.Manual;
+  termsDirs?: (string | null)[]; // where recorded sign-up terms are read from (keystand terms)
 }
 
 // ---------- the plan ----------
@@ -133,6 +136,7 @@ export interface SiteRow {
   access: Obj | null;
   profile: string | null;
   route: string | null; // reuse, signed-in, google, email-code, ...
+  noAccountSeen: boolean; // Keystand has never seen an account of yours on the site: this may be a sign-up
 }
 
 const ROUTE_TEXT: Record<string, string> = {
@@ -236,6 +240,7 @@ export async function buildPlan(inputs: string[], d: PlanData): Promise<Obj> {
     access: null,
     profile: null,
     route: null,
+    noAccountSeen: false,
   });
   for (const raw of inputs) {
     const input = raw.trim();
@@ -386,6 +391,7 @@ export async function buildPlan(inputs: string[], d: PlanData): Promise<Obj> {
     const signedIn = mine.some((x) => x.state === "signed-in");
     const hadAccount = signedIn || mine.some((x) => x.state === "signed-out") ||
       d.ledger.some((e) => e && e.site === site);
+    row.noAccountSeen = !hadAccount;
     if (signedIn) {
       row.route = "signed-in";
       row.how = "you're signed in, so Keystand makes the key";
@@ -400,14 +406,19 @@ export async function buildPlan(inputs: string[], d: PlanData): Promise<Obj> {
         : ordered(upRoutes.filter((x) => signUpAllowed(pol, x)));
       const upTerms = okUp.length > 0 && pol.accept_terms;
       if (inRoutes === null || !inRoutes.length) {
-        row.how = "make the key (signs in if needed; sign-in routes not checked yet)";
+        row.how = hadAccount
+          ? "make the key (signs in if needed; sign-in routes not checked yet)"
+          : "make the key (no account? sign up there first; sign-in routes not checked yet)";
       } else {
         const okIn = ordered(inRoutes.filter((x) => signInAllowed(pol, x)));
         if (okIn.length) {
           row.route = okIn[0];
-          row.how = upTerms && okUp.includes(okIn[0])
-            ? `sign in (or sign up) with ${ROUTE_TEXT[okIn[0]]} if needed, then make the key`
-            : `sign in with ${ROUTE_TEXT[okIn[0]]} if needed, then make the key`;
+          const via = ROUTE_TEXT[okIn[0]];
+          row.how = hadAccount
+            ? `sign in with ${via} if needed, then make the key`
+            : upTerms && okUp.includes(okIn[0])
+            ? `no account seen: Keystand signs you up with ${via}, then makes the key`
+            : `sign in with ${via} and make the key (no account? sign up there first)`;
           if (okIn[0] === "password") row.notes.push("Chrome must have your password saved; else sign in yourself");
         } else {
           const adv = signInAdvice(pol, inRoutes);
@@ -446,6 +457,16 @@ export async function buildPlan(inputs: string[], d: PlanData): Promise<Obj> {
           order: 5,
         });
       }
+    }
+    const terms = row.noAccountSeen ? await loadTerms(site, d.termsDirs ?? []) : null;
+    const links = [...new Set((terms?.agreements ?? []).flatMap((a) => a.links))];
+    if (links.length) {
+      add(row, {
+        id: `terms:${site}`,
+        text: `Signing up for {sites} means accepting ${links.join(" , ")} (more: keystand terms ${site})`,
+        blocking: false,
+        order: 5,
+      });
     }
     if (acc?.endToEnd === "yes" && acc.blockers.length) {
       row.notes.push(...acc.blockers.map((b) => `${site} ${BLOCKER_TEXT[b]}`));
@@ -540,8 +561,8 @@ export async function buildPlan(inputs: string[], d: PlanData): Promise<Obj> {
 
 function summaryText(total: number, count: (g: Group) => number): string {
   if (!total) return "no sites";
-  if (count("ready") === total) return total === 1 ? "1 site, ready end to end" : `All ${total} ready end to end`;
-  const parts = [`${count("ready")} of ${total} ready end to end`];
+  if (count("ready") === total) return total === 1 ? "1 site, ready" : `All ${total} ready`;
+  const parts = [`${count("ready")} of ${total} ready`];
   if (count("you_first")) parts.push(`${count("you_first")} need${count("you_first") === 1 ? "s" : ""} you first`);
   if (count("cant")) parts.push(`${count("cant")} can't be done`);
   if (count("not_learned")) parts.push(`${count("not_learned")} not learned yet`);
@@ -552,7 +573,15 @@ function summaryText(total: number, count: (g: Group) => number): string {
  * key ("sign in with Google if needed, then make the key: a, b, c"); YOU FIRST names each site and the checklist
  * steps it waits for, and the checklist holds every step (nothing is printed twice). */
 export function renderText(p: Obj): string[] {
-  const out: string[] = [p.summary.text, ""];
+  const out: string[] = [];
+  if (p.project) {
+    out.push(...wrapLine("Found in this project: ", p.project.vars.join(", ")));
+    if (p.project.unrecognised.length) {
+      out.push(...wrapLine("Not sites Keystand knows: ", p.project.unrecognised.join(", ")));
+    }
+    out.push("");
+  }
+  out.push(p.summary.text, "");
   const rows = p.sites as SiteRow[];
   const cl = p.beforeYouStart as Obj[];
   const name = (r: SiteRow) => {
@@ -654,6 +683,7 @@ export async function gather(c: Ctx, profile: string | null, deps: PlanDeps = {}
     ledger: led,
     sitesDoc: sites.normalize(await readJson(join(c.home, "sites.json"))),
     manual: manual && typeof manual === "object" && !Array.isArray(manual) ? manual as sites.Manual : {},
+    termsDirs: [c.places.userRecipes ?? null, c.repo ? join(c.repo, "recipes") : null],
   };
 }
 
@@ -685,10 +715,29 @@ export async function cmdPlan(
     for (const x of await listRecipes({ ...c.places, warn: () => {} })) names.add(x.site);
     inputs.push(...[...names].sort());
   }
+  let project: Obj | null = null;
+  if (!inputs.length && !flags["--all"] && file === undefined) { // no names: the env vars this project reads
+    const root = Deno.cwd();
+    fs.allow(root);
+    const known = new Set([...Object.keys(data.domains), ...Object.keys(data.access.access?.sites ?? {})]);
+    const found = Object.keys((await scan(root)).vars).sort();
+    const vars = found.filter((v) => {
+      const s = siteForVar(v, data.envMap, known);
+      return !!s && (!!data.envMap[v] || known.has(s));
+    });
+    if (vars.length) {
+      inputs.push(...vars);
+      project = { vars, unrecognised: found.filter((v) => !vars.includes(v) && /(_KEY|_TOKEN|_SECRET)$/.test(v)) };
+    }
+  }
   if (!inputs.length) {
-    throw new UsageError("plan <site|VAR> [<site|VAR>...] | --all [--file list.txt] [--profile EMAIL] [--json]");
+    throw new UsageError(
+      "plan <site|VAR> [<site|VAR>...] | --all [--file list.txt] [--profile EMAIL] [--json]\n" +
+        "with no names it looks for env vars in this folder; none here belong to a site Keystand knows",
+    );
   }
   const p = await buildPlan(inputs, data);
+  if (project) p.project = project;
   if (flags["--json"]) c.out(dumps(p, { indent: 2, ensureAscii: false }));
   else for (const l of renderText(p)) c.out(l);
   return planExit(p);

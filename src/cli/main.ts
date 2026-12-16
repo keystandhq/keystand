@@ -526,7 +526,7 @@ usage:
   keystand terms <site> [--json]      what signing up for the site means agreeing to (terms, what Google shares)
   keystand brief lint [files] [--json] | brief show <site>
   keystand get <site> --dry-run [--var V] [--env F] [--to T] [--new] [--perm p] [--scope k=v] [--label L|--id ID]
-  keystand plan <site|VAR>...|--all [--file list.txt] [--profile EMAIL] [--json]   before a batch of gets: which sites work end to end, what you do first (read-only)
+  keystand plan <site|VAR>...|--all [--file list.txt] [--profile EMAIL] [--json]   before a batch of gets: what is ready, what needs a sign-up, payment or you (no names: this project's env vars; read-only)
   keystand add <site> [--label L] [--account A] [--var V] [--to T] [--from-clipboard [--clear-clipboard] | --stdin | --browser [--wait SEC]] [--json]
                                       a key you have, typed at a prompt that shows nothing (never on the command line); --browser: the popup's paste box (safest)
   keystand check [<id>] [--json]      validity via each recipe's check endpoint

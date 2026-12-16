@@ -100,7 +100,7 @@ Deno.test("plan: a recipe -> ready; no recipe -> not learned (known or not); doc
   const w = await world();
   const p = await plan(w, ["alpha", "india", "zulu", "delta"]);
   assertEquals(row(p, "alpha").group, "ready");
-  assertEquals(row(p, "alpha").how, "sign in with Google if needed, then make the key");
+  assertEquals(row(p, "alpha").how, "sign in with Google and make the key (no account? sign up there first)");
   assertEquals(row(p, "alpha").recipe, {
     found: true,
     level: "lifecycle",
@@ -122,7 +122,7 @@ Deno.test("plan: a recipe -> ready; no recipe -> not learned (known or not); doc
     youFirst: 1,
     cant: 0,
     notLearned: 2,
-    text: "1 of 4 ready end to end; 1 needs you first; 2 not learned yet",
+    text: "1 of 4 ready; 1 needs you first; 2 not learned yet",
   });
   assertEquals(p.status, "partly_ready", "alpha can start now; the rest wait");
   assertEquals(p.startNow, ["alpha"]);
@@ -176,7 +176,7 @@ Deno.test("plan: access yes / after-setup / no", async () => {
   assertEquals(g.reasons, ["asks for a phone number or SMS code", "reviews new accounts by hand"]);
   assertEquals(g.notes, ["Apply for access and wait for approval"]);
   assertEquals(g.mints, false);
-  assertEquals(p.summary.text, "1 of 3 ready end to end; 1 needs you first; 1 can't be done");
+  assertEquals(p.summary.text, "1 of 3 ready; 1 needs you first; 1 can't be done");
 });
 
 Deno.test("plan: settings gaps -> the exact setting to change (magic_links, sso_providers, sign_in), else sign in yourself", async () => {
@@ -193,7 +193,10 @@ Deno.test("plan: settings gaps -> the exact setting to change (magic_links, sso_
   await policy(w, { magic_links: true });
   p = await plan(w, ["charlie"]);
   assertEquals(row(p, "charlie").group, "ready");
-  assertEquals(row(p, "charlie").how, "sign in with an emailed sign-in link if needed, then make the key");
+  assertEquals(
+    row(p, "charlie").how,
+    "sign in with an emailed sign-in link and make the key (no account? sign up there first)",
+  );
   // Google not allowed: hotel falls back to its emailed code; alpha with email codes off too -> the sso advice
   await policy(w, { sso_providers: ["github"], email_codes: false });
   p = await plan(w, ["alpha", "hotel"]);
@@ -202,7 +205,10 @@ Deno.test("plan: settings gaps -> the exact setting to change (magic_links, sso_
   ]);
   await policy(w, { sso_providers: ["github"] });
   p = await plan(w, ["hotel"]);
-  assertEquals(row(p, "hotel").how, "sign in with an emailed code if needed, then make the key");
+  assertEquals(
+    row(p, "hotel").how,
+    "sign in with an emailed code and make the key (no account? sign up there first)",
+  );
   await policy(w, { sign_in: false });
   p = await plan(w, ["alpha"]);
   assert(row(p, "alpha").steps[0].endsWith("let Keystand do it: keystand settings set sign_in on"));
@@ -229,7 +235,7 @@ Deno.test("plan: sign_up / accept_terms / trusted_clicks / mint_approval in the 
   assert(item(p, "account:").text.includes("a sign-up needs accept_terms: keystand settings set accept_terms on"));
   await policy(w, { sign_up: true, accept_terms: true, trusted_clicks: "chooser", mint_approval: "trusted" });
   p = await plan(w, ["alpha", "golf"]);
-  assertEquals(row(p, "alpha").how, "sign in (or sign up) with Google if needed, then make the key");
+  assertEquals(row(p, "alpha").how, "no account seen: Keystand signs you up with Google, then makes the key");
   assertEquals(p.beforeYouStart.map((c: Obj) => c.id), ["serve"]);
   // bravo signs up with GitHub only; with github not allowed: Keystand can't sign up there
   await policy(w, { sign_up: true, accept_terms: true, sso_providers: ["google"] });
@@ -334,9 +340,16 @@ Deno.test("plan: no access.json -> recipe and registry facts only", async () => 
   const w = await world();
   const p = await plan(w, ["alpha", "bravo", "golf", "mike", "india"], { access: { access: null, source: "none" } });
   assertEquals(p.accessFile, "none");
-  assertEquals(row(p, "alpha").how, "sign in with Google if needed, then make the key", "the recipe's signIn.sso");
-  assertEquals(row(p, "mike").how, "sign in with an emailed code if needed, then make the key");
-  assertEquals(row(p, "bravo").how, "make the key (signs in if needed; sign-in routes not checked yet)");
+  assertEquals(
+    row(p, "alpha").how,
+    "sign in with Google and make the key (no account? sign up there first)",
+    "the recipe's signIn.sso",
+  );
+  assertEquals(
+    row(p, "mike").how,
+    "sign in with an emailed code and make the key (no account? sign up there first)",
+  );
+  assertEquals(row(p, "bravo").how, "make the key (no account? sign up there first; sign-in routes not checked yet)");
   assertEquals(row(p, "golf").group, "ready", "nothing says it can't");
   assertEquals(row(p, "india").group, "not_learned");
   assertEquals(row(p, "alpha").access, null);
@@ -411,10 +424,52 @@ Deno.test("plan: text and JSON output (golden files; UPDATE_GOLDEN=1 rewrites th
   for (const c of j.beforeYouStart) assertEquals(Object.keys(c).sort(), ["blocking", "id", "sites", "text"]);
 });
 
+Deno.test("plan: a site with no account seen says so, with the terms a sign-up there means accepting", async () => {
+  const w = await world();
+  await Deno.mkdir(`${w.home}/recipes/phases`, { recursive: true });
+  const terms = {
+    seen: "2026-12-16",
+    google: ["email"],
+    agreements: [{ text: "I agree", links: ["https://alpha.example/terms"] }],
+    boxes: [],
+  };
+  await writeJson(`${w.home}/recipes/phases/alpha.json`, { phases: { signUp: { terms } } });
+  const p = await plan(w, ["alpha"]);
+  assertEquals(row(p, "alpha").noAccountSeen, true);
+  assertEquals(
+    item(p, "terms:alpha").text,
+    "Signing up for alpha means accepting https://alpha.example/terms (more: keystand terms alpha)",
+  );
+  assertEquals(item(p, "terms:alpha").blocking, false);
+});
+
+Deno.test("plan CLI: no names -> the env vars this project reads, names only", async () => {
+  const home = await tempHome();
+  const dir = await Deno.makeTempDir({ prefix: "keystand-plan-project-" });
+  allowTestRoots(dir);
+  await Deno.writeTextFile(`${dir}/.env.example`, "GROQ_API_KEY=not-read\nACME_INTERNAL_TOKEN=\nPORT=3000\n");
+  const env = { KEYSTAND_NEXT_PORT: String(deadPort()) };
+  const r = await tsCli(["plan", "--json"], home, dir, { env });
+  const j = JSON.parse(r.stdout);
+  assertEquals(j.project, { vars: ["GROQ_API_KEY"], unrecognised: ["ACME_INTERNAL_TOKEN"] }, r.stderr);
+  assertEquals(j.sites.map((x: Obj) => x.site), ["groq"]);
+  assert(!r.stdout.includes("not-read"));
+});
+
+Deno.test("get --dry-run: a site with no recipe still says what the human has to do", async () => {
+  const home = await tempHome();
+  const env = { KEYSTAND_NEXT_PORT: String(deadPort()) };
+  const r = await tsCli(["get", "xai", "--dry-run", "--json"], home, ROOT, { env });
+  const j = JSON.parse(r.stdout);
+  assertEquals(j.human.blockers, ["payment"], r.stdout + r.stderr);
+  assert(j.problems.some((x: string) => x.includes("payment method")), r.stdout);
+});
+
 Deno.test("plan CLI: usage, --file, unreadable file, a dead helper, never a key or a tab", async () => {
   const home = await tempHome();
   const env = { KEYSTAND_NEXT_PORT: String(deadPort()) };
-  let r = await tsCli(["plan"], home, ROOT, { env });
+  const empty = await Deno.makeTempDir({ prefix: "keystand-plan-empty-" });
+  let r = await tsCli(["plan"], home, empty, { env });
   assertEquals(r.code, 2);
   assert(r.stderr.includes("plan <site|VAR>"), r.stderr);
   r = await tsCli(["plan", "--file", `${home}/nope.txt`], home, ROOT, { env });
@@ -472,7 +527,7 @@ Deno.test("plan MCP tool: keystand_plan runs plan --json in-process (a needs_hum
   assertEquals(seen, [{ cmd: "plan", pos: ["alpha", "bravo"], f: { "--json": true } }]);
   assertEquals(r.isError, false);
   assertEquals(r.result.schema, "keystand.plan/1");
-  assertEquals(r.result.summary.text, "1 of 2 ready end to end; 1 needs you first");
+  assertEquals(r.result.summary.text, "1 of 2 ready; 1 needs you first");
 });
 
 Deno.test("plan exit: 0 when some site can start now, 2 when none can; a pairing step holds every minting site", async () => {
@@ -493,7 +548,7 @@ Deno.test("plan text: READY is one line per method; every checklist step printed
   const p = await plan(w, ["alpha", "hotel", "bravo", "charlie"]);
   const t = renderText(p).join("\n");
   const ready = t.split("READY\n")[1].split("\n\n")[0].split("\n");
-  assertEquals(ready, ["  sign in with Google if needed, then make the key: alpha, hotel"]);
+  assertEquals(ready, ["  sign in with Google and make the key (no account? sign up there first): alpha, hotel"]);
   for (const c of p.beforeYouStart) {
     const bare = c.text.replace(/^[a-z0-9_, -]+: /, "");
     assertEquals(t.split(bare).length - 1, 1, `printed once: ${c.text}`);

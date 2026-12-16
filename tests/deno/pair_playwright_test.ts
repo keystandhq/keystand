@@ -2,6 +2,7 @@ import { recordTerminalConsent } from "../../src/helper/consent.ts";
 import { assert, assertEquals } from "./_assert.ts";
 import { parsePwToken } from "../../src/core/pwtoken.ts";
 import {
+  chromeAccount,
   cmdPairPlaywright,
   findPwToken,
   pairListPlaywright,
@@ -142,4 +143,18 @@ Deno.test("pair list shows the Playwright pairing and pair revoke playwright for
   assertEquals(b.playwright, undefined);
   assertEquals(b.backend, "keystand"); // nothing left to drive Playwright with
   assertEquals((await pairListPlaywright(c, io)).lines, []);
+});
+
+Deno.test("pair playwright: the Chrome profile is named by its account, from Chrome's Local State", async () => {
+  const dir = await Deno.makeTempDir({ prefix: "keystand-chrome-" });
+  await Deno.writeTextFile(
+    `${dir}/Local State`,
+    JSON.stringify({
+      profile: { info_cache: { Default: { user_name: "jane.doe@example.com" }, "Profile 2": { name: "Work" } } },
+    }),
+  );
+  assertEquals(await chromeAccount("Default", dir), "jane.doe@example.com");
+  assertEquals(await chromeAccount("Profile 2", dir), "Work");
+  assertEquals(await chromeAccount("Profile 9", dir), null);
+  assertEquals(await chromeAccount("Default", `${dir}/nope`), null);
 });

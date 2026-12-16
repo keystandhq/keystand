@@ -37,7 +37,7 @@ keystand get <site> --account LOGIN     # use the Chrome profile signed in to th
 keystand profiles [<email>] [--site S]  # Chrome profiles; with an email or --site, who is signed in where (and as whom)
 keystand profiles scan [site...]        # re-check logins in every connected profile (creates nothing)
 keystand get <site> --dry-run           # what would happen (recipe, Chrome profile, stores, reuse); acts on nothing
-keystand plan <site|VAR>... [--json]    # before several gets: which sites work end to end, what the user does first
+keystand plan <site|VAR>... [--json]    # before several gets: what is ready, what needs a sign-up or the user first (no names: this project's env vars)
 keystand init [path] [--yes] [--json]   # scan the repo or app folder: keys, how secrets are stored/read, a store to use
 keystand copy <VAR|--all> --from env --to doppler [--migrate] [--yes] [--json]   # move keys between stores (plan first)
 keystand up [--dry-run] [--json] [--new]  # every key .keystand.json lists: reuse first, mint only what's missing

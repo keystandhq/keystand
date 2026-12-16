@@ -1,8 +1,8 @@
-3 of 8 ready end to end; 3 need you first; 1 can't be done; 1 not learned yet
+3 of 8 ready; 3 need you first; 1 can't be done; 1 not learned yet
 
 READY
   reuse the key Keystand already has: echo (echo-dev)
-  sign in with Google if needed, then make the key: alpha, hotel
+  sign in with Google and make the key (no account? sign up there first): alpha, hotel
 
 YOU FIRST
   charlie              after step 4 below
