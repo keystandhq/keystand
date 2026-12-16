@@ -168,3 +168,25 @@ Deno.test("welcome: a keyboard hint or arrow in Continue is still Continue", () 
     assertEquals(nextMove({ options: [], buttons: ["Back ESC", b], afterOption: true }), { kind: "advance", text: b });
   }
 });
+
+Deno.test("welcome: an organization-creation address is a setup page", async () => {
+  const { welcomeValues } = await import("../../src/playwright/welcome.ts");
+  const n = { first: "Ada", last: "Lovelace" };
+  assertEquals(welcomeValues(["organization name"], n, "/organization/confirm-creation"), ["Ada Lovelace test"]);
+  assertEquals(welcomeValues(["organization name"], n, "/organization/members"), [null]);
+});
+
+Deno.test("welcome: nothing that makes or removes a key is an answer", () => {
+  for (
+    const b of [
+      "Create personal API key",
+      "Generate token",
+      "Other keys",
+      "Revoke personal token",
+      "Delete personal project",
+    ]
+  ) {
+    assertEquals(nextMove({ options: [], buttons: [b] }), null, b);
+    assertEquals(nextMove({ options: [b], buttons: [] }), null, b);
+  }
+});

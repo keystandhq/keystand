@@ -419,6 +419,26 @@ export function firstTimePage(page: WPage): Promise<boolean> {
   }).catch(() => false);
 }
 
+/** A "what is your role?" dropdown still on its placeholder, on a welcome form (PostHog): opened, and "Other" taken when
+ * the list has exactly one. Nothing else about a dropdown is touched. */
+async function pickRole(page: WPage): Promise<boolean> {
+  // deno-lint-ignore no-explicit-any
+  const p = page as any;
+  // by its placeholder text: the accessible name is often the question's label
+  const trigger = p.locator?.("button, [role=combobox]").filter({ hasText: /^\s*select (your |a )?role\s*$/i });
+  if (!trigger || await trigger.count().catch(() => 0) !== 1) return false;
+  if (!await trigger.click({ timeout: 3000 }).then(() => true, () => false)) return false;
+  await page.waitForTimeout(700);
+  const other = p.getByRole("option", { name: "Other", exact: true }).or(
+    p.getByRole("menuitem", { name: "Other", exact: true }),
+  ).or(p.getByRole("button", { name: "Other", exact: true }));
+  if (await other.count().catch(() => 0) !== 1) {
+    await p.keyboard?.press?.("Escape").catch(() => {});
+    return false;
+  }
+  return await other.click({ timeout: 3000 }).then(() => true, () => false);
+}
+
 /** Ticks the one unticked "I agree to the Terms" box of a new account's form (the user's accept_terms setting). A box that also
  * says anything about age, marketing or mail is not that box. */
 function tickTerms(page: WPage): Promise<boolean> {
@@ -486,6 +506,7 @@ export async function answerWelcome(
       done.push("terms/clicked");
       await page.waitForTimeout(400);
     }
+    if (email && await pickRole(page)) done.push(`option "Other" (role)`);
     if (email && await fillNames(page, namesFrom(email))) {
       done.push("filled the setup fields");
       await page.waitForTimeout(600);

@@ -1281,6 +1281,30 @@ Deno.test({
 });
 
 Deno.test({
+  name: "playwright welcome: a role dropdown on its placeholder gets Other before the organization is created",
+  ignore: !HAVE,
+  async fn() {
+    const html = `<!doctype html><title>t</title><div id=w><h1>Create a new organization</h1>
+      <label>Organization name<input id=org name=organization_name></label>
+      <button type=button id=role aria-label="What is your role?" onclick="m.hidden=false">Select your role</button>
+      <div id=m role=listbox hidden><div role=option onclick="pick('Founder')">Founder</div><div role=option onclick="pick('Other')">Other</div></div>
+      <button type=button onclick="if (window.role && org.value) w.remove()">Create organization</button></div>
+      <script>function pick(x){ window.role=x; role.textContent=x; m.hidden=true; }</script>`;
+    await withPage("demo.test", { "/**": html }, async (page) => {
+      await page.goto("https://demo.test/organization/confirm-creation");
+      // deno-lint-ignore no-explicit-any
+      const moves = await answerWelcome(page as any, ["demo.test"], "ada.lovelace@example.com", true);
+      assertEquals(moves.slice(0, 3), [
+        'option "Other" (role)',
+        "filled the setup fields",
+        'button "Create organization"',
+      ], JSON.stringify(moves));
+      assertEquals(await page.locator("#w").count(), 0);
+    });
+  },
+});
+
+Deno.test({
   name: "playwright run: a button named exactly is pressed before a sidebar link whose name only contains the label",
   ignore: !HAVE,
   async fn() {

@@ -24,9 +24,10 @@ const SKIP =
 const STAY = /^(no,? *)?(i['’]?ll stay|stay|keep going|continue onboarding|finish onboarding)!?$/i;
 const ADVANCE =
   /^(continue|next|done|finish|get started( for free)?|let'?s go|i['’]?m ready( to build)?|submit|save|start (for )?free|start building|go to (the )?dashboard|continue to (the )?dashboard)$/i;
-/** Never pressed, whatever else matches: money, plans, people. */
+/** Never pressed, whatever else matches: money, plans, people, and anything that makes or removes a key (that is the
+ * recipe's, behind its approval: on PostHog "Create personal API key" read as the neutral answer "personal"). */
 const BLOCK =
-  /\b(join|pay|payment|upgrade|subscribe|subscription|card|billing|buy|purchase|trial|plan|pricing|price|checkout|invite|teammate|team|add (a )?member)\b/i;
+  /\b(join|pay|payment|upgrade|subscribe|subscription|card|billing|buy|purchase|trial|plan|pricing|price|checkout|invite|teammate|team|add (a )?member|keys?|tokens?|secrets?|delete|revoke|remove|rotate)\b/i;
 
 export type Move = { kind: "skip" | "option" | "advance"; text: string };
 
@@ -89,7 +90,7 @@ export function welcomeValues(fields: string[], n: { first: string; last: string
       ? `${n.first} ${n.last}`
       : null
   );
-  if (!/onboard|welcome|setup|get-?started|create|new|sign-?up/i.test(path)) return out;
+  if (!/onboard|welcome|setup|get-?started|creat(e|ion)|new|sign-?up/i.test(path)) return out;
   const place = t.map((x, i) => [x, i] as const).filter(([x]) =>
     !never.test(x) && !/optional/.test(x) &&
     /\b(workspace|workplace|organi[sz]ation|account)\b.*\b(name|id)\b|\b(name|id)\b.*\b(workspace|workplace|organi[sz]ation|account)\b/
