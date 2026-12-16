@@ -1199,8 +1199,17 @@ const WAY_TITLE = "2. Connect it to Chrome";
 const ANYTIME = "To let agents fetch at any time, keep Chrome open on the paired profile. " +
   "Keystand starts by itself when you log in. If you ever stopped it:";
 const ANYTIME_CMD = `${CLI} start`;
+/** What works today, said once and plainly, above the steps. */
+const TODAY = "Today it's for a Mac, Chrome, and sites you sign in to with Google.";
+const COMING_SOON: [string, string][] = [
+  ["GitHub and Microsoft sign-in", "For now Keystand signs in with your Google account."],
+  ["Outlook and other email", "For now, emailed sign-in codes are read from Gmail."],
+  ["Keys with two parts", "A key plus a secret, like AWS, Twilio or Algolia."],
+  ["Windows and Linux", "For now the Playwright way is Mac only."],
+  ["The Keystand extension", "Our own extension, in the Chrome Web Store, with approvals in a popup."],
+  ["Teams", "Shared keys and settings for a team."],
+];
 const NOT_SUPPORTED: [string, string][] = [
-  ["Windows", "The code is there but has not been tested on a real machine, so there is no download yet."],
   ["Other browsers", "Edge, Brave and Arc are untested. Firefox and Safari are not supported."],
   [
     "CAPTCHAs, passwords, payments",
@@ -1231,16 +1240,20 @@ function renderSetup(): string {
     ).join("");
   const groups = group(SETUP_FIRST) + ways + group(SETUP_LAST) +
     `<div class="setup-anytime"><p>${esc(ANYTIME)}</p>${codeLine(ANYTIME_CMD)}</div>`;
-  const not = NOT_SUPPORTED.map(([h, p]) => `<div><dt>${esc(h)}</dt><dd>${esc(p)}</dd></div>`).join("");
+  const dl = (xs: [string, string][]) => xs.map(([h, p]) => `<div><dt>${esc(h)}</dt><dd>${esc(p)}</dd></div>`).join("");
+  const not = dl(NOT_SUPPORTED);
   return layout({
     title: `Set up ${BRAND}, and what it supports`,
     desc:
       `Install ${BRAND}, pair your browser and get a first API key. Which vaults and browsers work, and what stays with you.`,
     url: `${SITE_URL}/setup/`,
     nav: "setup",
-    body: `<div class="wrap setup"><h1>Set up ${BRAND}</h1>${groups}</div>
+    body: `<div class="wrap setup"><h1>Set up ${BRAND}</h1><p class="setup-when">${
+      esc(TODAY)
+    } <a href="#coming-soon">What's coming</a></p>${groups}</div>
 ${worksWith()}
 <div class="wrap setup"><p class="setup-note">1Password, Google Secret Manager, Azure Key Vault and most deploy targets follow the vendor's documented commands, but we have not yet run them against a real account. Tell us if one misbehaves.</p>
+<h2 id="coming-soon">Coming soon</h2><dl class="setup-not">${dl(COMING_SOON)}</dl>
 <h2>Not supported, or left to you</h2><dl class="setup-not">${not}</dl></div>`,
   });
 }
@@ -1261,7 +1274,8 @@ function renderSetupMd(): string {
     `- ${g.title}: ${g.items.map((i) => i.name + (i.x ? " (experimental)" : "")).join(", ")}`
   ).join("\n");
   const not = NOT_SUPPORTED.map(([h, p]) => `- **${h}.** ${p}`).join("\n");
-  return `# Set up ${BRAND}\n\n${steps}\n\n## What it works with\n\n- Browser: Google Chrome, on macOS and Linux\n${works}\n\n## Not supported, or left to you\n\n${not}\n`;
+  const soon = COMING_SOON.map(([h, p]) => `- **${h}.** ${p}`).join("\n");
+  return `# Set up ${BRAND}\n\n${TODAY}\n\n${steps}\n\n## What it works with\n\n- Browser: Google Chrome, on macOS and Linux\n${works}\n\n## Coming soon\n\n${soon}\n\n## Not supported, or left to you\n\n${not}\n`;
 }
 
 function worksWith(): string {
@@ -1303,6 +1317,7 @@ function renderIndex(pages: Page[]): string {
   <div class="hero-cta"><div class="pill" data-copy="${esc(install)}"><code><b>$</b> ${
     esc(install)
   }</code></div><a class="btn" href="${INSTALL_PATH}">Set up</a><a class="btn btn-2" href="${GITHUB_URL}">${GITHUB_MARK}GitHub</a></div>
+  <p class="terms-line">${esc(TODAY)} <a href="/setup/#coming-soon">What's coming</a></p>
   <p class="terms-line">Then run <code>${CLI} setup</code>. By installing, you agree to the <a href="/terms/">Terms</a>. Provided as is, without warranty.</p>
   <pre class="term" aria-label="Example: keystand get anthropic --to 1password saves ANTHROPIC_API_KEY to 1Password"><code><span class="t-dim">$</span> ${CLI} get anthropic --to 1password
   <span class="t-ok">ok</span>  ANTHROPIC_API_KEY saved to <span class="t-b">1Password</span> (vault Dev)</code></pre>

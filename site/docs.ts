@@ -665,7 +665,7 @@ function pages(sites: number): DocPage[] {
         `Install ${BRAND}, connect it to Chrome and get your first API key into your vault in a few minutes. ${BRAND} fetches keys from your logged-in browser; your agent never sees them.`,
       body: () => `
 <p class="lede">${BRAND} is a small helper on your machine that works in your own Chrome. Your agent asks for a key; ${BRAND} fetches it in the browser where you are already logged in and hands it to your vault. The agent never sees the value.</p>
-<div class="callout callout-warn">Early preview. macOS and Linux.</div>
+<div class="callout callout-warn">Early preview. Today it's for a Mac, Chrome, and sites you sign in to with Google. <a href="/setup/#coming-soon">What's coming</a></div>
 <h2 id="install">Install</h2>
 <ol>
 <li>Install ${BRAND}.${pre(`curl -fsSL ${SITE_URL}/install.sh | sh`)}</li>
