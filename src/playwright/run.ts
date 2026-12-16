@@ -624,6 +624,22 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
     return true;
   }
 
+  async function pressCopy(i: number): Promise<boolean> {
+    const b = page.locator("[role=dialog], [role=alertdialog], dialog[open], [aria-modal=true]")
+      .getByRole("button", {
+        name: /^copy( (value|key|api key|token|secret|secret key|to clipboard))?$/i,
+      }) as unknown as {
+        count(): Promise<number>;
+        first(): PwLocator;
+      };
+    if (await b.count().catch(() => 0) !== 1) return false;
+    const el = b.first();
+    if (!await el.isVisible().catch(() => false)) return false;
+    await refuseDestructive(el, i);
+    await el.click({ timeout: 3000 }).catch(() => {});
+    return true;
+  }
+
   async function runStep(s: PwStep, i: number) {
     const ok = (note?: string) => log.push({ i, op: s.op, ok: true, ...(note ? { note } : {}) });
     if (s.op !== "goto") guard(`step ${i}`);
@@ -802,7 +818,11 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
         }
         const t0 = Date.now();
         let unmasked = !!s.reveal || s.existing || s.from === "response";
+        // only with a prefix to know the key by: what a Copy button writes is otherwise anybody's text
+        let copyTried = !!s.reveal || s.existing || s.from === "response" || !!s.locs.length || !s.prefix;
         while (!key && Date.now() - t0 < 15000) {
+          // the same dialog with no Show at all, only its one Copy (Trigger.dev): pressed once, into the run's own hook
+          if (!copyTried && Date.now() - t0 > 6000) copyTried = await pressCopy(i);
           // A one-time dialog that shows the new key masked until its own Show button is pressed (Resend). A recording
           // never has this click, since nobody guiding a run needs the value. Once, and only the one such button.
           if (!unmasked && Date.now() - t0 > 3000) unmasked = await pressShow(i);
