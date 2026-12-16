@@ -12,6 +12,7 @@ import {
   mergeAllow,
   RULE,
   SettingsJsonError,
+  SETUP_URL,
   type SetupIO,
   snippet,
   writeAllow,
@@ -326,6 +327,29 @@ Deno.test("setup step 1: a running helper with no pairing asks for the popup's c
   assert(text.includes("paired: Chrome profile PROFILE_EMAIL"), text);
   assert(text.includes("paired: PROFILE_EMAIL (connected)"), text);
   assertEquals(calls.filter((x) => x === "POST /pair/confirm").length, 2);
+});
+
+Deno.test("setup: with no extension connected it opens the website's steps, at a terminal only", async () => {
+  const opened: string[] = [];
+  const open = (u: string) => {
+    opened.push(u);
+    return Promise.resolve(true);
+  };
+  const w = await world(false);
+  await cmdSetup(w.c, [], {}, io(w, term(false), { open }));
+  assertEquals(opened, [], "an agent's shell opens nothing");
+  assert(w.outs.join("\n").includes(SETUP_URL), "but it says where the steps are");
+  await cmdSetup(w.c, [], {}, io(w, term(true, [["s to skip", "s"]]), { open }));
+  assertEquals(opened, [SETUP_URL]);
+  assert(w.outs.join("\n").includes("The steps just opened in your browser"));
+  // already paired: nothing to add, nothing opened
+  const call = (_m: string, p: string) =>
+    Promise.resolve([
+      200,
+      p === "/pair/list" ? { paired: [{ profile: "PROFILE_EMAIL" }], pending: [] } : p === "/profiles" ? [] : {},
+    ] as [number, Obj]);
+  await cmdSetup(w.c, [], {}, io(w, term(true), { open, call }));
+  assertEquals(opened, [SETUP_URL]);
 });
 
 Deno.test("setup step 2/3: approvals go through settings' own TTY yes; telemetry off works", async () => {

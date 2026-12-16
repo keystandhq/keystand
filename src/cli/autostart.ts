@@ -337,6 +337,7 @@ function realDeps(helper: string | null, home: string, os: AutostartOs): Deps {
       await fs.writeBytes(p, data);
     },
     user: (() => {
+      if (os !== "windows") return null; // the compiled macOS and Linux binaries may not read these two
       const dom = Deno.env.get("USERDOMAIN"), name = Deno.env.get("USERNAME");
       return dom && name && /^[\w .-]{1,64}$/.test(dom) && /^[\w .$-]{1,64}$/.test(name) ? `${dom}\\${name}` : null;
     })(),
