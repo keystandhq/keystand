@@ -1,4 +1,6 @@
-// deno run -A tools/pw_revoke.ts <site> --label L [--fresh|--extension] [--yes]
+// deno run -A tools/pw_revoke.ts <site> --label L [--fresh|--extension] [--profile-dir FOLDER] [--env FILE] [--yes]
+// --env: the .env a `pw_get` just delivered to. A site that shows a masked key in the row is pinned by it; the value is read
+// here, matched against the row's mask and never printed.
 // A key's revoke through Playwright for recipes that find the row by the key's name alone (revoke.rowText = "{label}"), so the key
 // itself is never needed. Without --yes nothing is clicked. For a recipe that needs the key's tail, use `keystand revoke`.
 import { type RevokeResult, runRevoke } from "../src/playwright/revoke.ts";
@@ -26,8 +28,23 @@ if (rt && /\{last\d\}/.test(rt)) {
   console.error(`${site}: this recipe finds the row by the key's tail; use keystand revoke`);
   Deno.exit(1);
 }
+let key = "placeholder-not-used"; // a name-only row text never reads the key
+const envFile = flag("--env");
+if (envFile) {
+  const line = (await Deno.readTextFile(envFile)).split("\n").find((l) =>
+    l.replace(/^export /, "").startsWith(recipe.envVar + "=")
+  );
+  const v = line?.slice(line.indexOf("=") + 1).trim().replace(/^(["'])(.*)\1$/, "$2");
+  if (!v) {
+    console.error(`${envFile} has no ${recipe.envVar}`);
+    Deno.exit(1);
+  }
+  key = v;
+}
 const dir = a.includes("--extension") ? null : await Deno.makeTempDir({ prefix: "keystand-pw-" });
-const s = dir ? await launchFresh(dir) : await connectExtension();
+const s = dir ? await launchFresh(dir) : await connectExtension({
+  profileDirectory: a.indexOf("--profile-dir") >= 0 ? a[a.indexOf("--profile-dir") + 1] : undefined,
+});
 let r: RevokeResult;
 try {
   // deno-lint-ignore no-explicit-any
@@ -39,7 +56,7 @@ try {
     revoke: recipe.revoke,
   }, {
     label,
-    key: "placeholder-not-used", // a name-only row text never reads the key
+    key,
     approve: () => Promise.resolve(a.includes("--yes")),
   });
 } finally {

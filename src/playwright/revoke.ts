@@ -181,6 +181,9 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
       dp.on("dialog", onDialog);
       listening = true;
     }
+    // dialogs already open belong to the page (a settings view can itself be one): the confirm is looked for only in
+    // a dialog that opens after the click
+    await markDialogs(page);
     await btn.click({ timeout: 5000 });
     await page.waitForTimeout(400);
 
@@ -209,7 +212,7 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
     if (rv.confirmType) {
       const typed = rv.confirmType === "{label}" ? o.label : rv.confirmType;
       const field = page.locator(
-        "[role=dialog] input[type=text], [role=dialog] input:not([type]), [role=alertdialog] input, dialog input",
+        NEW_DIALOG.split(",").flatMap((d) => [`${d} input[type=text]`, `${d} input:not([type])`]).join(", "),
       );
       if ((await field.count()) !== 1) {
         return {
@@ -221,13 +224,13 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
       await field.fill(typed, { timeout: 5000 });
     }
     if (rv.confirmButton) {
-      const scope = page.locator("[role=dialog], [role=alertdialog], dialog");
+      const scope = page.locator(NEW_DIALOG);
       const cb = scope.getByRole("button", { name: rv.confirmButton, exact: false });
       const n = await cb.count();
       const vis: PwLocator[] = [];
       for (let i = 0; i < Math.min(n, 4); i++) if (await cb.nth(i).isVisible().catch(() => false)) vis.push(cb.nth(i));
-      const target = vis.at(-1) ?? page.getByRole("button", { name: rv.confirmButton, exact: false }).last();
-      if (!(await target.isVisible().catch(() => false))) {
+      const target = vis.at(-1);
+      if (!target || !(await target.isVisible().catch(() => false))) {
         return { status: "error", reason: `no ${rv.confirmButton} button (the row control was pressed once)` };
       }
       await target.click({ timeout: 5000 });
@@ -252,4 +255,18 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
   } finally {
     if (listening) dp.off("dialog", onDialog);
   }
+}
+
+const OLD = "data-ks-dialog-before";
+const NEW_DIALOG = [`[role=dialog]:not([${OLD}])`, `[role=alertdialog]:not([${OLD}])`, `dialog[open]:not([${OLD}])`]
+  .join(",");
+
+async function markDialogs(page: unknown): Promise<void> {
+  const p = page as { evaluate?: (f: (a: string) => void, a: string) => Promise<unknown> };
+  await p.evaluate?.((attr: string) => {
+    for (const d of document.querySelectorAll("[role=dialog], [role=alertdialog], dialog[open]")) {
+      const r = d.getBoundingClientRect();
+      if (r.width && r.height) d.setAttribute(attr, "");
+    }
+  }, OLD);
 }

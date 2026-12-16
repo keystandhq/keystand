@@ -177,12 +177,28 @@ async function find(
   },
 ): Promise<PwLocator | null> {
   const re = o.textRe ? new RegExp(o.textRe, "i") : null;
+  // A recipe that names both a selector and a label means "that element, labelled so", as the extension reads it: the
+  // selector is tried first and must carry the label. The label alone comes after ("API Key" is also in an "API Keys" link).
+  const labels = locs.flatMap((l) =>
+    l.kind === "name" || l.kind === "role" ? [l.name] : l.kind === "text" ? [l.text] : []
+  )
+    .filter((x): x is string => !!x).map((x) => x.toLowerCase());
+  const isSel = (l: Loc) => l.kind === "css" || l.kind === "chain" || l.kind === "xpath";
+  const ordered = labels.length ? [...locs.filter(isSel), ...locs.filter((l) => !isSel(l))] : locs;
+  const labelled = async (el: PwLocator) => {
+    const at = el as unknown as { getAttribute?: (n: string) => Promise<string | null> };
+    if (!at.getAttribute) return true;
+    const said = `${await el.innerText().catch(() => "")} ${
+      await at.getAttribute("aria-label").catch(() => "") ?? ""
+    } ${await at.getAttribute("title").catch(() => "") ?? ""}`.replace(/\s+/g, " ").toLowerCase();
+    return labels.some((x) => said.includes(x));
+  };
   const t0 = Date.now();
   let stalled = false;
   do {
     const roots = o.roots ? await o.roots().catch(() => [page as unknown as Root]) : [page as unknown as Root];
     for (const root of roots) {
-      for (const l of locs) {
+      for (const l of ordered) {
         const loc = locator(root, l, o.scopes);
         const n = Math.min(await loc.count().catch(() => 0), 12);
         const vis: PwLocator[] = [];
@@ -190,6 +206,7 @@ async function find(
           const el = loc.nth(i);
           if (!(await el.isVisible().catch(() => false))) continue;
           if (re && !re.test(await el.innerText().catch(() => ""))) continue;
+          if (labels.length && isSel(l) && !(await labelled(el))) continue;
           vis.push(el);
         }
         if (vis.length) {
