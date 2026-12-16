@@ -20,7 +20,7 @@ export interface PwLocator {
   nth(i: number): PwLocator;
   last(): PwLocator;
   locator(sel: string): PwLocator;
-  getByRole(role: string, o: { name: string; exact?: boolean }): PwLocator;
+  getByRole(role: string, o: { name: string | RegExp; exact?: boolean }): PwLocator;
   getByText(t: string | RegExp, o?: { exact?: boolean }): PwLocator;
   first(): PwLocator;
   or(other: PwLocator): PwLocator;
@@ -504,6 +504,20 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
     await watch.close().catch(() => {});
   }
 
+  async function pressShow(i: number): Promise<boolean> {
+    const b = page.locator("[role=dialog], [role=alertdialog], dialog[open], [aria-modal=true]")
+      .getByRole("button", { name: /^(show|reveal)( (value|key|api key|token|secret|secret key))?$/i }) as unknown as {
+        count(): Promise<number>;
+        first(): PwLocator;
+      };
+    if (await b.count().catch(() => 0) !== 1) return false;
+    const el = b.first();
+    if (!await el.isVisible().catch(() => false)) return false;
+    await refuseDestructive(el, i);
+    await el.click({ timeout: 3000 }).catch(() => {});
+    return true;
+  }
+
   async function runStep(s: PwStep, i: number) {
     const ok = (note?: string) => log.push({ i, op: s.op, ok: true, ...(note ? { note } : {}) });
     if (s.op !== "goto") guard(`step ${i}`);
@@ -671,7 +685,11 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
           throw new Error(`step ${i}: the Copy click showed no prompt to read the key from`); // never the rest of the page
         }
         const t0 = Date.now();
+        let unmasked = !!s.reveal || s.existing || s.from === "response";
         while (!key && Date.now() - t0 < 15000) {
+          // A one-time dialog that shows the new key masked until its own Show button is pressed (Resend). A recording
+          // never has this click, since nobody guiding a run needs the value. Once, and only the one such button.
+          if (!unmasked && Date.now() - t0 > 3000) unmasked = await pressShow(i);
           let found: string[];
           if (s.from === "response") found = fromBodies(seenBodies, s.prefix).filter((k) => !before!.has(k));
           else if (s.locs.length) {

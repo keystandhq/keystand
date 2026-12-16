@@ -477,3 +477,31 @@ Deno.test({
     });
   },
 });
+
+Deno.test({
+  name:
+    "playwright run: a new key shown masked behind the dialog's one Show button is revealed and read; two such buttons are not guessed between",
+  ignore: !HAVE,
+  async fn() {
+    const html = (buttons: number) =>
+      `<!doctype html><title>t</title><button id=mk>Create Token</button><div id=o></div>
+      <script>mk.onclick=()=>{ o.innerHTML = '<div role=dialog><input id=k value="re_••••••••">' +
+        '<button aria-label="Show value" class=sh>o</button>'.repeat(${buttons}) + '</div>';
+        for (const b of document.querySelectorAll('.sh')) b.onclick = () => { k.value = 're_' + 'Zz9Yy8Xx7Ww6Vv5Uu4Tt3Ss2Rr1' }; };</script>`;
+    const plan = mini("demo", [
+      { type: "customStep", name: "keystand.mint", parameters: { selectors: [["aria/Create Token"]] } },
+      { type: "customStep", name: "keystand.readKey", parameters: { prefix: "re_" } },
+    ]);
+    const o = { mode: "mint" as const, approveMint: () => Promise.resolve(true), engineSource: null };
+    await withPage("demo.test", { "/**": html(1) }, async (page) => {
+      const r = await runPlan(page, plan, o);
+      assertEquals(r.status, "minted", r.error);
+      assert(!JSON.stringify(r).includes("Zz9Yy8Xx"));
+    });
+    await withPage("demo.test", { "/**": html(2) }, async (page) => {
+      const r = await runPlan(page, plan, o);
+      assertEquals(r.status, "error");
+      assert(/no new key appeared/.test(r.error!), String(r.error));
+    });
+  },
+});
