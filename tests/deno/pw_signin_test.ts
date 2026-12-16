@@ -3,7 +3,7 @@
 import { assert, assertEquals } from "./_assert.ts";
 import { ROOT } from "./_helpers.ts";
 import { launchFresh } from "../../tools/pw_connect.ts";
-import { loadSigninFns, signInSSO } from "../../tools/pw_signin.ts";
+import { cleanPolicy, DENY_POLICY, loadSigninFns, type SigninPolicy, signInSSO } from "../../tools/pw_signin.ts";
 
 const HAVE = !!(Deno.env.get("KEYSTAND_PW_CORE") || Deno.env.get("KEYSTAND_PW_LIVE"));
 const plan = {
@@ -20,17 +20,22 @@ const chooser = (email: string) =>
 const consent = (lines: string) =>
   `<!doctype html><title>Sign in to Demo</title><h1>Sign in to Demo</h1><p>${lines}</p>
    <button onclick="location='https://demo.test/keys'">Continue</button>`;
+// what a user's settings allow; a run without one is refused (DENY_POLICY), never given a looser default
+const ALLOW: SigninPolicy = { ...DENY_POLICY, sign_in: true, sign_up: true, accept_terms: true };
 const KEYS = `<!doctype html><title>Keys</title><h1>API Keys</h1>`;
 
 // deno-lint-ignore no-explicit-any
-async function withSite(pages: { chooser: string; consent: string }, fn: (page: any, fns: any) => Promise<void>) {
+async function withSite(
+  pages: { chooser: string; consent: string; login?: string },
+  fn: (page: any, fns: any) => Promise<void>,
+) {
   const dir = await Deno.makeTempDir({ prefix: "keystand-pw-" });
   const s = await launchFresh(dir);
   try {
     // deno-lint-ignore no-explicit-any
     const ctx = (s.page as any).context();
     const html = (b: string) => (r: any) => r.fulfill({ status: 200, contentType: "text/html", body: b });
-    await ctx.route("https://demo.test/login", html(SITE_LOGIN));
+    await ctx.route("https://demo.test/login", html(pages.login ?? SITE_LOGIN));
     await ctx.route("https://demo.test/keys", html(KEYS));
     await ctx.route("https://accounts.google.com/v3/signin/accountchooser", html(pages.chooser));
     await ctx.route("https://accounts.google.com/signin/oauth/consent", html(pages.consent));
@@ -52,7 +57,7 @@ Deno.test({
         "To continue, Google will share your name, email address, language preference, and profile picture with Demo.",
       ),
     }, async (page, fns) => {
-      const r = await signInSSO(page, plan, fns, { profile: "me@example.org", providers: ["google"] });
+      const r = await signInSSO(page, plan, fns, { profile: "me@example.org", providers: ["google"], policy: ALLOW });
       assert(r.ok, JSON.stringify(r));
       assertEquals(page.url(), "https://demo.test/keys");
     });
@@ -67,15 +72,61 @@ Deno.test({
       chooser: chooser("me@example.org"),
       consent: consent("Demo wants to see, edit, create, and delete all of your Google Drive files."),
     }, async (page, fns) => {
-      const r = await signInSSO(page, plan, fns, { profile: "me@example.org" });
+      const r = await signInSSO(page, plan, fns, { profile: "me@example.org", policy: ALLOW });
       assertEquals(r.ok, false);
       assert(/consent/.test(r.reason ?? ""), JSON.stringify(r));
       assertEquals(new URL(page.url()).pathname !== "/keys", true);
     });
     await withSite({ chooser: chooser("someone-else@example.org"), consent: consent("x") }, async (page, fns) => {
-      const r = await signInSSO(page, plan, fns, { profile: "me@example.org" });
+      const r = await signInSSO(page, plan, fns, { profile: "me@example.org", policy: ALLOW });
       assertEquals(r.ok, false);
       assert(/chooser/.test(r.reason ?? ""), JSON.stringify(r));
+    });
+  },
+});
+
+Deno.test("cleanPolicy: anything that is not an explicit true is off, a missing or broken policy is the strictest", () => {
+  assertEquals(cleanPolicy(undefined), DENY_POLICY);
+  assertEquals(cleanPolicy("yes"), DENY_POLICY);
+  assertEquals(cleanPolicy({ sign_in: "true", sign_up: 1, consent: "everything" }), DENY_POLICY);
+  assertEquals(
+    cleanPolicy({ sign_in: true, sign_up: false, accept_terms: true, mint_approval: "trusted", extra: 1 }),
+    { ...DENY_POLICY, sign_in: true, accept_terms: true },
+  );
+  assertEquals(cleanPolicy({ consent: "any" }).consent, "any");
+});
+
+Deno.test({
+  name: "playwright sign-in: with no policy nothing is pressed (the strictest), whatever the page offers",
+  ignore: !HAVE,
+  async fn() {
+    await withSite({
+      chooser: chooser("me@example.org"),
+      consent: consent("To continue, Google will share your name, email address with Demo."),
+    }, async (page, fns) => {
+      const r = await signInSSO(page, plan, fns, { profile: "me@example.org", providers: ["google"] });
+      assertEquals(r.ok, false, JSON.stringify(r));
+      assertEquals(new URL(page.url()).hostname, "demo.test"); // never left the site's own page
+      assertEquals(new URL(page.url()).pathname, "/login");
+    });
+  },
+});
+
+Deno.test({
+  name: "playwright sign-in: a login button a script draws 3 seconds late is waited for, not reported as no route",
+  ignore: !HAVE,
+  async fn() {
+    const late = `<!doctype html><title>Sign in</title><h1>Sign in</h1><div id=w></div><script>
+      setTimeout(() => { document.getElementById("w").innerHTML =
+        '<button onclick="location=\\'https://accounts.google.com/v3/signin/accountchooser\\'">Continue with Google</button>'; }, 3000);</script>`;
+    await withSite({
+      login: late,
+      chooser: chooser("me@example.org"),
+      consent: consent("To continue, Google will share your name, email address with Demo."),
+    }, async (page, fns) => {
+      const r = await signInSSO(page, plan, fns, { profile: "me@example.org", providers: ["google"], policy: ALLOW });
+      assert(r.ok, JSON.stringify(r));
+      assertEquals(page.url(), "https://demo.test/keys");
     });
   },
 });

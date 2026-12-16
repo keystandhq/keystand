@@ -83,6 +83,16 @@ Deno.test("pwMint: the job goes in on stdin, the key comes back once, the child 
     label: "keystand-app-2026-12-15",
     perms: ["a"],
     profileEmail: "jane.doe@example.com",
+    policy: {
+      sign_in: true,
+      sign_up: false,
+      accept_terms: false,
+      email_codes: true,
+      magic_links: false,
+      consent: "basic_only",
+      mint_approval: "trusted",
+      sso_providers: ["google"],
+    },
   }, {
     spawn: spawnWith(JSON.stringify({ ok: true, key: KEY, check: "valid", steps: 5 }), seen),
     env: (n) =>
@@ -97,6 +107,17 @@ Deno.test("pwMint: the job goes in on stdin, the key comes back once, the child 
   assertEquals(seen.cwd, "/opt/ks");
   const job = JSON.parse(seen.stdin!);
   assertEquals(job.site, "groq");
+  // only the sign-in part of the policy goes to the runner (no approvals, no provider lists)
+  assertEquals(Object.keys(job.policy).sort(), [
+    "accept_terms",
+    "consent",
+    "email_codes",
+    "magic_links",
+    "sign_in",
+    "sign_up",
+  ]);
+  assertEquals(job.policy.sign_in, true);
+  assertEquals(job.policy.sign_up, false);
   assertEquals(job.chromeDir, "C:\\chrome-data");
   assertEquals(job.profileEmail, "jane.doe@example.com");
   assert(!seen.args!.join(" ").includes(KEY) && !seen.stdin!.includes(KEY), "no key on a command line or in the job");

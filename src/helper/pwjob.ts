@@ -16,6 +16,8 @@ export interface PwJob {
   perms?: string[];
   scopes?: Record<string, string>;
   profileEmail?: string | null;
+  /** the profile's sign-in policy (jobPolicy), the same one an extension job carries */
+  policy?: Record<string, unknown>;
 }
 
 /** What the child may see: the OS basics it needs to find Chrome and deno's cache, plus the extension's token and Doppler's
@@ -206,6 +208,13 @@ export async function pwRows(
   return errorOf(d);
 }
 
+/** Only the sign-in fields cross to the runner (no approvals, no store settings). */
+export function signinPart(p: Record<string, unknown>): Record<string, unknown> {
+  const o: Record<string, unknown> = {};
+  for (const k of ["sign_in", "sign_up", "accept_terms", "email_codes", "magic_links", "consent"]) o[k] = p[k];
+  return o;
+}
+
 /** The result of one Playwright get, shaped like the Keystand extension's: {key, check?} or {error, errorInfo}. */
 export async function pwMint(
   home: string,
@@ -220,6 +229,7 @@ export async function pwMint(
       ...(job.perms?.length ? { perms: job.perms } : {}),
       ...(job.scopes && Object.keys(job.scopes).length ? { scopes: job.scopes } : {}),
       ...(job.profileEmail ? { profileEmail: job.profileEmail } : {}),
+      ...(job.policy ? { policy: signinPart(job.policy) } : {}),
     },
     o,
     (o.seconds ?? 360) * 1000,

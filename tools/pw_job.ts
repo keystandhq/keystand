@@ -10,6 +10,7 @@ import { connectExtension } from "./pw_connect.ts";
 import { callEngine, type RevokeArgs, revokeRow } from "../src/playwright/revoke_row.ts";
 import { urlOn } from "../src/core/pyurl.ts";
 import { loadEngineSource } from "../src/playwright/rows.ts";
+import { cleanPolicy } from "./pw_signin.ts";
 
 interface Job {
   site: string;
@@ -19,6 +20,8 @@ interface Job {
   profileEmail?: string;
   chromeDir?: string;
   profileDirectory?: string;
+  /** the helper's sign-in policy for this profile; missing or malformed = the strictest */
+  policy?: unknown;
 }
 
 /** The Chrome profile folder `keystand pair playwright` recorded in ~/.keystand/browser.json (the helper does not pass it). */
@@ -220,6 +223,7 @@ if (import.meta.main) {
       profileDirectory: job.profileDirectory ?? (await pairedProfile()),
       perms: job.perms?.length ? job.perms : undefined,
       scopes: job.scopes && Object.keys(job.scopes).length ? job.scopes : undefined,
+      policy: cleanPolicy(job.policy),
       mint: true,
       // the helper stores the key (reuse, ledger, stores): nothing is delivered from here
       deliver: (_s, _l, k) => {

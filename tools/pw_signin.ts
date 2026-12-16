@@ -33,14 +33,31 @@ export interface SigninPolicy {
   magic_links: boolean;
   consent: "basic_only" | "any";
 }
-export const DEFAULT_POLICY: SigninPolicy = {
-  sign_in: true,
-  sign_up: true,
-  accept_terms: true,
+/** No policy = the strictest (CLAUDE.md): nothing may sign in, sign up or accept anything. The helper's `jobPolicy` is the
+ * only source of a looser one, computed for the profile that runs the job from the user's own settings. */
+export const DENY_POLICY: SigninPolicy = {
+  sign_in: false,
+  sign_up: false,
+  accept_terms: false,
   email_codes: false,
   magic_links: false,
   consent: "basic_only",
 };
+
+/** The six sign-in fields of a policy that crossed a process boundary; anything malformed is the strictest. */
+export function cleanPolicy(x: unknown): SigninPolicy {
+  if (!x || typeof x !== "object") return DENY_POLICY;
+  const o = x as Record<string, unknown>;
+  const b = (k: string) => o[k] === true;
+  return {
+    sign_in: b("sign_in"),
+    sign_up: b("sign_up"),
+    accept_terms: b("accept_terms"),
+    email_codes: b("email_codes"),
+    magic_links: b("magic_links"),
+    consent: o.consent === "any" ? "any" : "basic_only",
+  };
+}
 
 export interface SigninResult {
   ok: boolean;
@@ -62,7 +79,7 @@ export async function signInSSO(
   fns: SigninFns,
   o: { profile: string; providers?: string[]; policy?: SigninPolicy },
 ): Promise<SigninResult> {
-  const policy = o.policy ?? DEFAULT_POLICY;
+  const policy = o.policy ?? DENY_POLICY;
   const providers = o.providers?.length ? o.providers : ["google"];
   const steps: string[] = [];
   const tried = {
@@ -77,6 +94,7 @@ export async function signInSSO(
   };
   let cur = page;
   let nativeTried = false;
+  let looks = 0; // a login widget a script draws is not there yet on the first look
   let route: string | undefined;
   for (let n = 0; n < 12; n++) {
     await cur.waitForTimeout(n ? 1500 : 300);
@@ -136,6 +154,10 @@ export async function signInSSO(
         if (pop) cur = pop;
         continue;
       }
+    }
+    if (r.outcome === "stopped" && r.reason === "no-route" && where === "site" && looks < 5) {
+      looks++; // the site's own page, no button yet: a Clerk or SPA login draws late; look again (about 8 s in all)
+      continue;
     }
     if (r.outcome === "stopped") return { ok: false, route: r.route, reason: r.reason ?? "stopped", steps };
     if (r.outcome === "need-code" || r.outcome === "need-link") {

@@ -5,9 +5,10 @@
 import { planRecipe } from "../src/playwright/plan.ts";
 import { runPlan, type RunResult } from "../src/playwright/run.ts";
 import { connectExtension, launchFresh, type Session } from "./pw_connect.ts";
-import { loadSigninFns, signInSSO } from "./pw_signin.ts";
+import { cleanPolicy, loadSigninFns, type SigninPolicy, signInSSO } from "./pw_signin.ts";
 import { checkKey, type CheckVerdict } from "./pw_check.ts";
 import { emailCodeReader } from "./pw_gmail.ts";
+import { jobPolicy } from "../src/helper/policy.ts";
 
 const ROOT = new URL("../", import.meta.url); // a URL, so it is right on Windows too
 
@@ -24,6 +25,8 @@ export interface GetOpts {
   /** values for {scope:name} placeholders (the site's organization, project) */
   scopes?: Record<string, string>;
   mint: boolean;
+  /** the sign-in policy for this profile (the helper's jobPolicy); none = the strictest: no sign-in at all */
+  policy?: SigninPolicy;
   /** receives the key; default: `keystand add <site> --label L --stdin --json` */
   deliver?: (site: string, label: string, key: string) => Promise<{ ok: boolean; note?: string }>;
   session?: Session;
@@ -31,6 +34,8 @@ export interface GetOpts {
   fetchFn?: typeof fetch;
 }
 export interface GetResult {
+  /** the sign-in routine's fixed-word steps ("site -> sso/stopped (no-route)"), when it stopped */
+  signin?: string[];
   site: string;
   label: string;
   status: RunResult["status"] | "signin-stopped";
@@ -93,8 +98,21 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
     let r = await run();
     if (r.status === "needs-login" && recipe.signIn?.sso && o.profileEmail) {
       // deno-lint-ignore no-explicit-any
-      const si = await signInSSO(s.page as any, plan, fns, { profile: o.profileEmail, providers: recipe.signIn.sso });
-      if (!si.ok) return { site: o.site, label, status: "signin-stopped", detail: si.reason, steps: si.steps.length };
+      const si = await signInSSO(s.page as any, plan, fns, {
+        profile: o.profileEmail,
+        providers: recipe.signIn.sso,
+        policy: o.policy,
+      });
+      if (!si.ok) {
+        return {
+          site: o.site,
+          label,
+          status: "signin-stopped",
+          detail: si.reason,
+          steps: si.steps.length,
+          signin: si.steps,
+        };
+      }
       r = await run();
     }
     const out: GetResult = {
@@ -147,9 +165,12 @@ if (import.meta.main) {
       : [])
     ),
   );
+  const home = Deno.env.get("KEYSTAND_HOME") ??
+    `${Deno.env.get("HOME") ?? Deno.env.get("USERPROFILE") ?? ""}/.keystand`;
   const r = await getKey({
     site,
     label: flag("--label"),
+    policy: cleanPolicy(await jobPolicy(home, Deno.cwd(), flag("--profile") ?? null)), // the user's own settings, as for a helper job
     mode: a.includes("--extension") ? "extension" : "fresh",
     profileEmail: flag("--profile"),
     perms: perms.length ? perms : undefined,

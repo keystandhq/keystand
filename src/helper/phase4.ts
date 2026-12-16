@@ -460,6 +460,11 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }): Promise<Res> {
             ...(tick && tick.length ? { perms: [...tick] } : {}),
             scopes: b.scope && typeof b.scope === "object" ? b.scope : undefined,
             profileEmail: typeof b.profile === "string" && b.profile.includes("@") ? b.profile : null,
+            // the same sign-in policy an extension job carries; the Playwright browser has no paired profile, so the global one
+            policy: await jobPolicy(h.o.home, cwd ?? env.slice(0, env.lastIndexOf("/")), target) as unknown as Record<
+              string,
+              unknown
+            >,
           }, { seconds: 360 });
         } else {
           r = await h.dispatch("get", {
