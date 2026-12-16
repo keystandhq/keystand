@@ -548,7 +548,9 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
           if (!el && s.optional) return skipped++, ok(); // not there on this account: nothing to skip
           if (!el) throw new Error(`step ${i}: click target not found`);
           await refuseDestructive(el, i);
+          const to = s.expect ? null : await linkTo(el);
           await press(el, !!s.dbl, i, false);
+          if (to) await arrive(to, i);
           if (!s.expect) break;
           const seen = await page.locator(s.expect).first().waitFor({ timeout: 1800 }).then(() => true, () => false);
           if (seen) break;
@@ -792,6 +794,37 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
         : plain(String((e as Error).message ?? e));
       throw new CoverError(`step ${i}: the control was there but could not be pressed (${why})`, c);
     }
+  }
+
+  /** The address a link leads to, when pressing it should take this tab to another path; else null. */
+  async function linkTo(el: PwLocator): Promise<string | null> {
+    const a = el.locator("xpath=ancestor-or-self::a[@href][1]");
+    if ((await a.count().catch(() => 0)) !== 1) return null;
+    if (/^_(?!self$)/i.test(await a.getAttribute("target").catch(() => null) ?? "")) return null;
+    try {
+      const now = new URL(page.url()), to = new URL(await a.getAttribute("href").catch(() => null) ?? "", now);
+      return to.origin === now.origin && to.pathname !== now.pathname ? now.pathname : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** After a link to another page: nothing more is looked for until the page has moved. A single-page app keeps the old
+   * page up for a moment, and the next step's control may be there too and mean something else (Composio: "Create API
+   * key" on the page before the keys list makes a key at once, without asking). */
+  async function arrive(from: string, i: number) {
+    for (const t0 = Date.now(); Date.now() - t0 < Math.max(timeoutMs, 15000);) {
+      let path = from;
+      try {
+        path = new URL(watch.page().url()).pathname;
+      } catch { /* between pages */ }
+      if (path !== from) return void await page.waitForTimeout(700);
+      const dialog = page.locator("[role=dialog], [role=alertdialog], dialog[open]").first();
+      if (await dialog.isVisible().catch(() => false)) return;
+      await watch.settle();
+      await page.waitForTimeout(250);
+    }
+    throw new Error(`step ${i}: the link was pressed and its page never opened; nothing more was pressed`);
   }
 
   async function refuseDestructive(el: PwLocator, i: number) {

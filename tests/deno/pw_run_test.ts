@@ -791,3 +791,39 @@ Deno.test({
     });
   },
 });
+
+// Composio: "Create API key" on the landing page makes a key at once. The keys page draws itself 1.5 s after its link is pressed.
+Deno.test({
+  name: "playwright run: after a link, the next step waits for the new page and never presses its twin on the old one",
+  ignore: !HAVE,
+  async fn() {
+    const html = `<!doctype html><title>App</title><body><nav><a id=go href="/keys/list">API Keys</a></nav>
+<main id=m><button id=quick>Create API key</button></main>
+<script>const $=(i)=>document.getElementById(i);
+$('quick').onclick=()=>{fetch('/minted-by-the-wrong-button')};
+$('go').onclick=(e)=>{e.preventDefault();setTimeout(()=>{history.pushState({},'','/keys/list');
+  $('m').innerHTML='<button id=open>Create API Key</button>';
+  $('open').onclick=()=>{$('m').innerHTML='<input name=keyName><button>Submit</button>'}},1500)};</script>`;
+    const plan = mini("slow", [
+      { type: "click", selectors: [["text/API Keys"]] },
+      { type: "click", selectors: [["text/Create API Key"]] },
+      { type: "customStep", name: "keystand.mint", parameters: { selectors: [["text/Submit"]] } },
+    ]);
+    const dir = await Deno.makeTempDir({ prefix: "keystand-pw-" });
+    const s = await launchFresh(dir);
+    let wrong = 0;
+    try {
+      // deno-lint-ignore no-explicit-any
+      await (s.page as any).context().route("https://slow.test/**", (r: any) => {
+        if (r.request().url().includes("wrong-button")) wrong++;
+        return r.fulfill({ status: 200, contentType: "text/html", body: html });
+      });
+      const r = await runPlan(s.page, plan, { mode: "canary", engineSource: null });
+      assertEquals(wrong, 0);
+      assertEquals(r.status, "canary-ok");
+    } finally {
+      await s.close();
+      await Deno.remove(dir, { recursive: true }).catch(() => {});
+    }
+  },
+});
