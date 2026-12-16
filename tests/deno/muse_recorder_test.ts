@@ -58,7 +58,7 @@ Deno.test({
       await poll();
 
       let ev = await act(() => p.click("#add"));
-      assertEquals(ev.map((e) => e.kind), ["click", "effect"]);
+      assertEquals(ev.map((e) => e.kind).filter((k) => k !== "question"), ["click", "effect"]);
       assert(ev[1].changed.rowsAdded[0].includes(LABEL));
 
       // someone else's row: the recorder does not answer, the popup stays the browser's (Cancel here)
@@ -232,6 +232,54 @@ Deno.test({
       assertEquals(await p.evaluate(keyReader(LABEL)), "");
       await p.evaluate("shown.hidden = false");
       assertEquals(await p.evaluate(keyReader(LABEL)), FAKE);
+    } finally {
+      await s.close();
+      await Deno.remove(dir, { recursive: true }).catch(() => {});
+    }
+  },
+});
+
+const COPY = `<!doctype html><meta charset=utf-8><title>Keys</title><h1>API Keys</h1>
+<input id=search placeholder="L"><input id=team placeholder="Enter team name">
+<table><tbody><tr><td>${LABEL}</td><td>fc-&hellip;</td><td><button id=copy>Copy</button></td></tr></tbody></table>
+<script>
+const s = 'Latest news in AI'; let n = 1;
+setInterval(() => { n = n % s.length + 1; search.placeholder = s.slice(0, n); }, 90);
+copy.onclick = () => navigator.clipboard.writeText('${FAKE}').catch(() => {});
+</script>`;
+
+Deno.test({
+  name: "muse recorder: a placeholder that types itself is not a question, and a copied key is read for the check",
+  ignore: !HAVE,
+  async fn() {
+    const js = (await Deno.readTextFile(`${ROOT}/tools/muse/recorder.js`)).replace(
+      "__KS_LABEL__",
+      JSON.stringify(LABEL),
+    );
+    const dir = await Deno.makeTempDir({ prefix: "keystand-pw-" });
+    const s = await launchFresh(dir, { headless: true });
+    try {
+      // deno-lint-ignore no-explicit-any
+      const p = s.page as any;
+      await p.context().route(
+        "https://copy.test/**",
+        (r: any) => r.fulfill({ status: 200, contentType: "text/html", body: COPY }),
+      );
+      await p.goto("https://copy.test/keys");
+      let raw = "";
+      for (let i = 0; i < 9; i++) {
+        raw += await p.evaluate(js);
+        await p.waitForTimeout(450);
+      }
+      assert(raw.includes("Enter team name"), "a placeholder that holds still is still a question");
+      assert(!/"question":"L/.test(raw), raw);
+
+      assertEquals(await p.evaluate(keyReader(LABEL)), "");
+      await p.click("#copy");
+      raw += await p.evaluate(js);
+      assertEquals(await p.evaluate(keyReader(LABEL)), FAKE);
+      assert(!raw.includes(FAKE), "a copied key is never in the recording");
+      assert(!(await p.evaluate("JSON.stringify(sessionStorage)")).includes(FAKE), "nor in the page's storage");
     } finally {
       await s.close();
       await Deno.remove(dir, { recursive: true }).catch(() => {});

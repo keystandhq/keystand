@@ -172,6 +172,15 @@
       if (/^(hidden|password|submit|button|image|reset)$/.test(el.type || "")) return;
       var q = questionOf(el);
       if (!q) return;
+      // some search boxes type out their own placeholder: a placeholder is a question only once it has held still
+      if (type === "text" && el.placeholder && q === mask(el.placeholder, 400)) {
+        var ph = window.__ksMusePh || (window.__ksMusePh = new WeakMap()), was = ph.get(el);
+        if (!was || was.text !== q) {
+          ph.set(el, { text: q, since: Date.now(), changes: was ? was.changes + 1 : 0 });
+          return;
+        }
+        if (was.changes > 2 || Date.now() - was.since < 1500) return;
+      }
       if (type === "radio") {
         (radios[q] = radios[q] || []).push(labelOf(el).text);
         return;
@@ -196,6 +205,17 @@
     for (var q in radios) once("q:radio:" + q, { kind: "question", type: "radio", question: q, options: radios[q] });
   };
   if (!window.__ksMuseOn) {
+    // a key that is never shown, only copied: held in this page's memory for the key check, never queued or stored
+    try {
+      var realCopy = navigator.clipboard.writeText.bind(navigator.clipboard);
+      navigator.clipboard.writeText = function (t) {
+        var v = String(t || "").trim();
+        if (/^(?=.*\d)[A-Za-z0-9_.\-]{24,}$/.test(v) && (document.body.innerText || "").indexOf(LABEL) >= 0) {
+          window.__ksMuseCopied = v;
+        }
+        return realCopy(t);
+      };
+    } catch (e) {}
     // a toast can live and die between two polls, so look on every change to the page as well
     var due = false;
     new MutationObserver(function () {

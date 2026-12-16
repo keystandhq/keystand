@@ -110,6 +110,7 @@ const prompt = `On ${domain}, do all of this in order, without waiting for me:
 3. Wait 30 seconds. Then delete the key named ${label}, and only that one. Check it is gone.
 4. Find account settings and close the account.
 Click things on the page like a user, don't jump ahead by typing URLs. Wait 3 seconds after each page loads. Never repeat a key.
+If the new key has a Copy button, press it once.
 Reject optional cookies. Leave or make marketing and newsletter boxes unticked. Accept terms only where signing up requires it.
 Skip surveys where you can; where you can't, pick the most neutral answer and don't invent a company or personal details.
 Look at every popup, banner and notice for a few seconds before closing it.

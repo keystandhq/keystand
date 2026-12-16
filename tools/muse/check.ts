@@ -63,6 +63,7 @@ export async function proveCheck(
  */
 export function keyReader(label: string): string {
   return `(function(){var L=${JSON.stringify(label)},f=[];
+  if(window.__ksMuseCopied)return window.__ksMuseCopied;
   [].forEach.call(document.querySelectorAll("tr,[role=row],li,dialog,[role=dialog]"),function(r){
     var t=r.innerText||"";
     if(!r.getClientRects().length)return;
