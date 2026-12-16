@@ -1,7 +1,8 @@
 import { assert, assertEquals } from "./_assert.ts";
 import { lintPhases, splitPhases, termsFrom } from "../../src/core/recipe/phases.ts";
-import { cmdTerms, termsLines } from "../../src/cli/terms.ts";
-import { allowTestRoots } from "./_helpers.ts";
+import { cmdTerms, loadTerms, termsLines } from "../../src/cli/terms.ts";
+import { keygen, loadKeyFile, readTerms, signBundle } from "../../tools/feed_publish.ts";
+import { allowTestRoots, tempHome } from "./_helpers.ts";
 
 const asks = {
   google: ["email", "openid", "profile"],
@@ -57,4 +58,25 @@ Deno.test("terms: a site nobody signed up to falls back to its sign-up page, and
   assertEquals(await cmdTerms(["example"], false, [d], (s) => out.push(s), () => {}), 0);
   assertEquals(out.at(-1), "  Read from its sign-up page, 2026-12-16. Sites change their terms.");
   Deno.removeSync(d, { recursive: true });
+});
+
+Deno.test("terms: an installed copy reads them from the signed feed, and only when it verifies", async () => {
+  const d = await tempHome();
+  allowTestRoots(d);
+  Deno.mkdirSync(`${d}/recipes/terms`, { recursive: true });
+  const file = { seen: "2026-12-16", google: [], agreements: asks.agreements, boxes: [] };
+  Deno.writeTextFileSync(`${d}/recipes/terms/example.json`, JSON.stringify(file));
+  const terms = await readTerms(`${d}/recipes`, ["example", "nothing"]);
+  assertEquals(Object.keys(terms), ["example"]);
+  const k = await keygen({ keyId: "test-1", privatePath: `${d}/k.private.json`, publicPath: `${d}/k.public.json` });
+  const data = new TextEncoder().encode(JSON.stringify({ format: 1, version: 1, recipes: {}, terms }));
+  const { sigText, pubs } = await signBundle(data, [await loadKeyFile(`${d}/k.private.json`)]);
+  Deno.writeFileSync(`${d}/recipes.json`, data);
+  Deno.writeTextFileSync(`${d}/recipes.json.sig`, sigText);
+  const t = await loadTerms("example", [], d, pubs);
+  assertEquals([t?.from, t?.agreements[0].links], ["page", ["https://example.com/terms"]]);
+  assertEquals(await loadTerms("constructor", [], d, pubs), null);
+  Deno.writeTextFileSync(`${d}/recipes.json`, new TextDecoder().decode(data).replace("/terms", "/other"));
+  assertEquals(await loadTerms("example", [], d, pubs), null);
+  assertEquals(k.keyId, "test-1");
 });
