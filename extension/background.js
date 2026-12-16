@@ -1302,9 +1302,27 @@ async function signInOrWait(tabId, recipe, opts) {
     if (last && last.reason === "signup-refused") {
       throw new RunError("needs-login", `${recipe.site} refused to make an account from this network (a VPN, proxy or cloud network is often blocked): make the account yourself from another network, then run the same command again`);
     }
+    if (await pastSetupQuestions(tabId, recipe)) return;
     await waitForHumanLogin(tabId, recipe, opts.policy, log);
     traceSignedIn(traceAt(tabId)); // the person (or the adopted popup) finished it
   }
+}
+
+// A new account is often dropped on the site's welcome questions, and often they are not a gate (Postman: the keys
+// page opens with none answered). Before asking the human, open the start page once; nothing on the questions is
+// answered or pressed. A site that sends us back to them is the human's as before.
+async function pastSetupQuestions(tabId, recipe) {
+  const url = await chrome.tabs.get(tabId).then((t) => t.url || "").catch(() => "");
+  let path = "";
+  try { path = new URL(url).pathname.toLowerCase(); } catch (_) { return false; }
+  if (!onDomain(url, recipeDomains(recipe)) || !/(^|\/)(welcome|onboarding|getting-started|about-you|profile-setup|survey)(\/|$)/.test(path)) return false;
+  leavingTab(tabId);
+  await chrome.tabs.update(tabId, { url: recipe.startUrl });
+  await sleep(300);
+  await waitLoaded(tabId);
+  await sleep(2500);
+  await settleUrl(tabId);
+  return !(await isLoginPage(tabId, recipe).catch(() => true));
 }
 
 // recipe.reauthPatterns: a "confirm your password" (sudo mode) screen is a human step too.

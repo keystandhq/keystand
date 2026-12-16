@@ -94,6 +94,7 @@ export async function signInSSO(
   };
   let cur = page;
   let nativeTried = false;
+  let setupTried = false;
   let looks = 0; // a login widget a script draws is not there yet on the first look
   let slow = 0; // a site can take seconds to send the browser to the provider after the press
   let landed = { url: "", looks: 0 };
@@ -151,6 +152,19 @@ export async function signInSSO(
     steps.push(
       `${where}${provider ? ":" + provider : ""} -> ${r.route}/${r.outcome}${r.reason ? " (" + r.reason + ")" : ""}`,
     );
+    // A new account dropped on the site's welcome questions: often not a gate (Postman). Open the keys page once before
+    // calling it the human's; nothing on the questions is answered or pressed.
+    if (
+      r.outcome === "stopped" && where === "site" && !setupTried && plan.keysPage && r.reason !== "captcha" &&
+      /(^|\/)(welcome|onboarding|getting-started|about-you|profile-setup|survey)(\/|$)/i.test(new URL(url).pathname)
+    ) {
+      setupTried = true;
+      steps.push(`${where} -> setup/try-keys-page`);
+      // deno-lint-ignore no-explicit-any
+      await (cur as any).goto(plan.keysPage).catch(() => {});
+      route = route ?? "session";
+      continue;
+    }
     if (r.outcome === "stopped" && r.reason === "sso-no-effect" && where === "site" && !nativeTried) {
       // The site ignored the in-page press (it wants a real click). One real click, only when exactly ONE button on the
       // site's own sign-in page is named for a provider we may use ("Continue with Google"); nothing else is clicked.
