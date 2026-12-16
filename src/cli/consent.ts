@@ -15,7 +15,7 @@ import type { Term } from "./settings.ts";
 type Flags = Record<string, string | true>;
 
 /** legal/terms.md "Version:" (tests/deno/consent_cli_test.ts keeps the two in step). */
-export const TERMS_VERSION = "2026-12-14";
+export const TERMS_VERSION = "2026-12-16";
 
 /** What the person agrees to. Same substance as the extension's setup page, plus the Playwright token. */
 export const DISCLOSURE: readonly string[] = [

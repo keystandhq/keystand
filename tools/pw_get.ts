@@ -105,7 +105,8 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
   let ok = false;
   try {
     const fns = await loadSigninFns(new URL("extension/", ROOT));
-    const emailCode = plan.steps.some((x) => x.op === "gmailCode") && o.profileEmail
+    // Gmail is read only while the person's settings allow emailed codes (no policy = not allowed)
+    const emailCode = o.policy?.email_codes === true && plan.steps.some((x) => x.op === "gmailCode") && o.profileEmail
       ? emailCodeReader(
         // deno-lint-ignore no-explicit-any
         async () => await (s.page as any).context().newPage(),

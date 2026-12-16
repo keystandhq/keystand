@@ -34,9 +34,10 @@ export function emailCodeReader(
   u = 0,
 ) {
   return async (q: { from?: string; since?: number }): Promise<string | null> => {
+    const sender = (q.from ?? "").replace(/[^A-Za-z0-9.@_-]/g, "");
+    if (!sender) return null; // never search the whole inbox: with no sender named, the person enters the code
     const page = await openPage();
     try {
-      const sender = (q.from ?? "").replace(/[^A-Za-z0-9.@_-]/g, "");
       const search = `from:${sender} newer_than:${Math.max(1, Math.ceil((q.since ?? 10) / 1))}m in:anywhere`;
       await page.goto(`https://mail.google.com/mail/u/${u}/#search/${encodeURIComponent(search)}`, {
         waitUntil: "domcontentloaded",

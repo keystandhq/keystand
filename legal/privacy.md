@@ -1,8 +1,8 @@
 # Keystand Privacy Policy
 
-Version: 2026-12-15
+Version: 2026-12-16
 
-This policy covers Keystand: the command-line tool and helper, the Chrome extension, the signed recipe feed, the
+This policy covers Keystand: the command-line tool and helper (including its Playwright runner), the Keystand Chrome extension, the signed recipe feed, the
 anonymous usage receiver and the website at keystand.dev (together, "Keystand"). Keystand is made by an individual
 maintainer (indraneelk on GitHub) and its contributors; "we" means them. "You" means the person using Keystand, and
 anything you let act for you, including AI agents.
@@ -17,7 +17,7 @@ anything you let act for you, including AI agents.
   public library, how it ended, what kinds of page it went through and roughly how long it took; no keys, accounts,
   URLs, IP address or any id), at most once a day. It is on by default; turn it off with
   `keystand settings set anonymous_telemetry off`, `KEYSTAND_TELEMETRY=0` or `DO_NOT_TRACK=1`. See section 4.
-- The Chrome extension and the helper send us no analytics or telemetry.
+- The Keystand extension, the helper and the Playwright runner send us no analytics or telemetry.
 - **Website analytics: the website only, no cookies.** keystand.dev counts page views with Cloudflare Web Analytics,
   which sets no cookies, stores nothing in your browser and doesn't follow you across sites. It runs only on the
   website: the command-line tool, the helper and the Chrome extension carry none of it. The website itself sets no
@@ -43,7 +43,7 @@ Keystand can reuse, rotate and revoke your keys.
 
 **Other local files.** Your settings (`~/.keystand/config.json` and your project's `.keystand.json`); a note of when
 you agreed to automation (`~/.keystand/consents.json`: the consent and terms versions, the times, and your Chrome
-profile's email); queued usage events (`~/.keystand/telemetry.json`); the verified recipe feed and the recipes you
+profile's email); the record of your browser pairing (`~/.keystand/browser.json`: which Chrome profile, never the token); queued usage events (`~/.keystand/telemetry.json`); the verified recipe feed and the recipes you
 taught; and, if you let the helper start at sign-in, its log (`~/.keystand/helper.log`). Temporary files that carry a
 key on its way to a store are readable only by you and deleted right after use.
 
@@ -53,9 +53,34 @@ storage.
 
 All of this stays until you delete it. We don't have it, so we can't read, correct or delete it for you.
 
-## 2. What the extension reads in your browser
+## 2. What Keystand reads in your browser
 
-When you first install it, the extension asks you to agree to automation (signing in, signing up and reading emailed
+Keystand reaches your browser in one of two ways.
+
+**Through Microsoft's Playwright Extension.** You connect with that extension's token (`keystand pair playwright`).
+`keystand consent`, also offered by `keystand setup`, records in a terminal that you agree to automation and to the
+terms. While pairing on a Mac, Keystand opens the extension's token page and checks your clipboard for up to two
+minutes, until it holds the token that page's Copy button copies. Nothing else on the clipboard is kept. Once Keystand
+has the token it clears the clipboard, unless you have copied something else since.
+
+Keystand keeps the token in your operating system's credential store (the Keychain on macOS, the Secret Service on
+Linux), or reads it from an environment variable or your Doppler project if you put it there. It uses the token to
+connect to that extension in your own Chrome. The token gives access to tabs in that Chrome profile generally; Keystand
+is built to open and read only:
+
+- pages on the domains of the site you asked about, and that site's sign-in pages, including Google, GitHub or
+  Microsoft when you sign in with them, as far as your settings allow;
+- the Gmail of the first Google account signed in to that Chrome profile, only while your settings allow emailed codes
+  and only for a recipe that names the sender of the code: it searches for recent messages from that sender and takes
+  the code from the subject or preview.
+
+To pick your own account on a sign-in page, it reads the Chrome profile's Google account email from Chrome's own
+settings file; this stays on your computer. Every action on this path (opening pages, clicks, typing an email address
+or code) goes through Chrome's debugger, and Microsoft's extension shows its own notice while it is connected. Keystand
+doesn't read or type passwords or fill in payment details. Microsoft's extension is Microsoft's software, under its own
+terms and privacy statement.
+
+**Through the Keystand extension.** When you first install it, the extension asks you to agree to automation (signing in, signing up and reading emailed
 codes to sign up); until you do, it takes no job. To get, check or revoke a key, the extension opens and reads pages in
 your signed-in browser, but only:
 
@@ -83,7 +108,7 @@ links are used once and not stored.
 (key-like strings hidden) and command results. Your agent may send these to the company that runs it; that is between
 you and that company.
 
-**The debugger bar.** To revoke a key you asked to revoke, when the site ignores a normal click on its Delete button,
+**The debugger bar (Keystand extension).** To revoke a key you asked to revoke, when the site ignores a normal click on its Delete button,
 the extension sends one real click through Chrome's debugger (and, only if you set `trusted_clicks chooser`, one click
 on your own account or Continue in a Google, GitHub or Microsoft sign-in page). While it gets or revokes a key in its
 own tab, it also stays attached to that one tab so a pop-up box from the page (an alert, "Are you sure?", "Leave
@@ -92,7 +117,7 @@ Cancel and the run stops for you to look, except a revoke's confirmation whose w
 "Keystand started debugging this browser" while it is attached, and it detaches when the run ends. It is not used to
 create keys, type text or handle passwords.
 
-**Pop-ups.** Some sites open "Continue with Google" (or GitHub, Microsoft) in a pop-up window, which Chrome blocks when
+**Pop-ups (Keystand extension).** Some sites open "Continue with Google" (or GitHub, Microsoft) in a pop-up window, which Chrome blocks when
 a script clicks the button. Only if you set `sso_popups on`, the extension allows pop-ups for that one site's own
 address for the one sign-in click, then puts your own pop-up setting back. It changes no other browser setting.
 
@@ -104,7 +129,7 @@ to check.
 | Request | Goes to | What they can see |
 |---|---|---|
 | The sites you ask for keys | That site (for example OpenAI), in your browser | The same as when you use the site yourself |
-| Checking that a key works | That key's own service, at an address on its own domains (sent by the helper or the extension) | The key, sent only to the service that issued it |
+| Checking that a key works | That key's own service, at an address on its own domains (sent by the helper, the Playwright runner or the Keystand extension) | The key, sent only to the service that issued it |
 | Your stores | Your vault, secrets provider or deploy platform, through its own command-line tool or its HTTPS API (for example Cloudflare, Netlify, Render or Infisical) | The key, its label and Keystand's marker, as with any write to that store |
 | Cloudflare tokens (only if you use `keystand cloudflare`) | Cloudflare's API | Your Cloudflare token and the token requests, as with any use of that API |
 | The recipe feed (about hourly, by the helper only; the extension never fetches it) | GitHub Pages, where the signed recipes are hosted | Your IP address and a `keystand` user agent, as for any download. The feed also tells `keystand update` and the extension's update card which version is newest; nothing else is fetched for that |
@@ -140,7 +165,7 @@ each taken only from a fixed list:
   you were signed in, the time spent waiting for an email, and the time spent waiting for you;
 - the number of steps the job took (0 to 40) and of repeated clicks (0 to 10).
 
-The extension works out these words and numbers while it does the job and gives them only to the helper on your
+The Keystand extension or the Playwright runner works out these words and numbers while it does the job and gives them only to the helper on your
 computer; the `keystand` command-line tool sends them with the event. The events don't include keys or any part of
 one, accounts, email addresses, URLs or web addresses other than the site's name, file paths, page text or titles, key
 labels, Chrome profiles, command arguments, environment variable names, times finer than the day, your IP address, or
@@ -174,7 +199,7 @@ We use these only to fix and improve Keystand.
 
 ## 6. Chrome Web Store: Limited Use
 
-Keystand's use of information received from your browser, including Google APIs and Google pages such as Gmail,
+The Keystand extension's use of information received from your browser, including Google APIs and Google pages such as Gmail,
 adheres to the
 [Chrome Web Store User Data Policy](https://developer.chrome.com/docs/webstore/program-policies/user-data-faq),
 including its Limited Use requirements. The extension uses the data it reads only to do what you asked (get, deliver,
@@ -200,7 +225,8 @@ command-line tool's anonymous usage events, used only to make Keystand work bett
   revoke keys without asking (`keystand settings`).
 - You can turn off the CLI's anonymous usage events at any time (`keystand settings set anonymous_telemetry off`).
 - You can delete Keystand's local data at any time: remove `~/.keystand`, the `keystand` items in your operating
-  system's credential store, and the extension.
+  system's credential store, and the Keystand extension. If you connected the Playwright Extension, reset its token or
+  remove it.
 - Keys stay in your stores and on the sites until you revoke them. `keystand revoke` removes a key from the site and
   from every store Keystand put it in.
 - Depending on where you live, you may have rights to access, correct, delete or object to the use of your personal
