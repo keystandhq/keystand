@@ -405,6 +405,26 @@ test("listKeyRows: one key shown as a card (no table row) stays below the page's
   assert.deepStrictEqual(rows[0].buttons, ["Delete key: keystand-test-key"]);
 });
 
+test("listKeyRows: a zero-size copy of the row's button is not a second match; two drawn ones still refuse", async () => {
+  const page = (secondAttrs) => mini.install(["body", ["table", ["tbody", ["tr", { "data-row-key": "rowfake03" },
+    ["td", "agent-three"], ["td", "ex-mn...opqr"],
+    ["td", ["button", { "aria-label": "Delete key", id: "shown" }, ""], ["button", { "aria-label": "Delete key", id: "other", ...secondAttrs }, ""]]]]]]);
+  page({});
+  const other = document.querySelector("#other");
+  Object.defineProperty(other, "offsetWidth", { value: 0 });
+  Object.defineProperty(other, "offsetHeight", { value: 0 });
+  other.getClientRects = () => [];
+  let hit = [];
+  for (const id of ["shown", "other"]) document.querySelector(`#${id}`).addEventListener("click", () => { hit.push(id); });
+  const r = await engine.listKeyRows({ click: { siteKeyId: "rowfake03", text: ["Delete key"] } });
+  assert.ok(r.clicked, JSON.stringify(r));
+  assert.ok(!hit.includes("other"), "the zero-size copy is never pressed");
+  page({});
+  const both = await engine.listKeyRows({ click: { siteKeyId: "rowfake03", text: ["Delete key"] } });
+  assert.strictEqual(both.clicked, false);
+  assert.match(both.reason, /2 matching buttons/);
+});
+
 test("listKeyRows: one key on the page stays inside its table row (ElevenLabs)", async () => {
   // One masked key, plus a search box whose "everything..." also looks like a mask: the climb used to
   // stop just below their common ancestor and take the page's nav link ids as the "site key id".

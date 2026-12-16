@@ -1635,6 +1635,12 @@ async function listKeyRows(opts) {
         tier = btns.filter((b) => alts.some((x) => { const l = al(b); return l && (alts.includes(l) || l.includes(x)); }));
       }
       tier = tier.filter((b) => !tier.some((o) => o !== b && o.contains(b)));
+      // A responsive page draws the same control twice, one copy at zero size for the other layout (AgentMail's Delete):
+      // a copy nobody can see is not a second choice. Still exactly one of the drawn ones, or nothing is clicked.
+      if (tier.length > 1) {
+        const drawn = tier.filter(visible);
+        if (drawn.length === 1) tier = drawn;
+      }
       if (tier.length > 1) return { clicked: false, reason: `${tier.length} matching buttons in that row` };
       btn = tier[0] || null;
     }
