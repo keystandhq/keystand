@@ -98,6 +98,7 @@ export async function signInSSO(
   let nativeTried = false;
   let setupTried = false;
   let looks = 0; // a login widget a script draws is not there yet on the first look
+  let door = false; // the site's own "Sign in" control, pressed at most once
   let slow = 0; // a site can take seconds to send the browser to the provider after the press
   let landed = { url: "", looks: 0 };
   let blank = 0; // a provider's page draws its account list seconds after it opens
@@ -116,7 +117,31 @@ export async function signInSSO(
     const where = fns.signInWhere(url, plan.domains);
     // a sign-up's "finish creating your account" step is the routine's to fill (name fields), not a signed-in page
     const unfinished = /\/(sign-?up|sign-?in\/create|create)\/continue(\/|$)/.test(new URL(url).pathname);
-    if (cur === page && where === "site" && (route || looks > 0) && !unfinished && !needsLogin(url, plan as PwPlan)) {
+    // Some keys pages draw a signed-out version of themselves (Spider: sample keys, SIGN IN and REGISTER, no provider
+    // button). While the site still offers to sign us in and nothing has been pressed for it, this is not signed in:
+    // press that control once, and leave the rest to the routine.
+    let signedOutHere = false, pressedNow = false;
+    if ((route || looks > 0) && !tried.provUrl && cur === page && where === "site" && policy.sign_in) {
+      // deno-lint-ignore no-explicit-any
+      const c = cur as any;
+      const name = /^(sign|log) ?in$/i;
+      const btn = c.getByRole?.("button", { name }).or(c.getByRole("link", { name }));
+      const n = btn ? await btn.count().catch(() => 0) : 0;
+      for (let i = 0; i < Math.min(n, 4) && !signedOutHere; i++) {
+        if (!await btn.nth(i).isVisible().catch(() => false)) continue;
+        signedOutHere = true;
+        if (door || route) break; // pressed already, or the provider button was: wait for where that leads
+        door = pressedNow = true;
+        await btn.nth(i).click({ timeout: 5000 }).catch(() => {});
+        steps.push(`${where} -> sign-in-control/clicked`);
+        looks = 1;
+      }
+      if (pressedNow) continue;
+    }
+    if (
+      cur === page && where === "site" && (route || looks > 0) && !signedOutHere && !unfinished &&
+      !needsLogin(url, plan as PwPlan)
+    ) {
       // Back on the site is not yet signed in: a callback page (Clerk's /sso-callback) sets the session first. The keys
       // page itself ends it; any other address must hold still for a few looks. Nothing is pressed meanwhile.
       // Some sites draw their login on the keys address itself (LangSmith): the address alone proves nothing while a

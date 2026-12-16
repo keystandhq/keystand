@@ -488,3 +488,37 @@ Deno.test({
     });
   },
 });
+
+Deno.test({
+  name:
+    "playwright sign-in: a keys page that draws itself signed out (sample keys, a Sign in button, no provider button) is not called signed in; its own Sign in is pressed",
+  ignore: !HAVE,
+  async fn() {
+    let signedIn = false;
+    const out =
+      `<!doctype html><title>Keys</title><h1>API Keys</h1><p>Sample keys. Sign in and this panel lists yours.</p>
+      <button onclick="setTimeout(() => d.innerHTML = g, 2500)">SIGN IN</button><button>REGISTER</button><div id=d></div>
+      <script>const g = '<button onclick="location=\\'https://accounts.google.com/v3/signin/accountchooser\\'">Continue with Google</button>';</script>`;
+    await withSite({
+      chooser: chooser("me@example.org"),
+      consent: consent("To continue, Google will share your name, email address with Demo."),
+    }, async (page, fns) => {
+      // deno-lint-ignore no-explicit-any
+      const ctx = page.context() as any;
+      // deno-lint-ignore no-explicit-any
+      await ctx.route(
+        "https://demo.test/keys",
+        (r: any) => r.fulfill({ status: 200, contentType: "text/html", body: signedIn ? KEYS : out }),
+      );
+      // deno-lint-ignore no-explicit-any
+      page.on("request", (q: any) => {
+        if (q.url().startsWith("https://accounts.google.com/signin/oauth/consent")) signedIn = true;
+      });
+      await page.goto("https://demo.test/keys");
+      const r = await signInSSO(page, plan, fns, { profile: "me@example.org", providers: ["google"], policy: ALLOW });
+      assert(r.ok, JSON.stringify(r));
+      assert(r.steps.includes("site -> sign-in-control/clicked"), JSON.stringify(r.steps));
+      assertEquals(signedIn, true);
+    });
+  },
+});
