@@ -11,19 +11,24 @@ following the pairing (next section).
 - **A project can choose between the two paired browsers** with `"browser": "keystand"` or `"playwright"` in its
   `.keystand.json`. It pairs nothing and never picks Playwright without a Playwright pairing.
 - **How it runs:** the helper does everything it does for an extension mint (reuse, approval, ledger, stores, check);
-  only the browser step differs. It runs `tools/pw_job.ts` under deno, in a Keystand checkout, with the job on stdin and
-  a cleared environment, and reads one JSON line back (`src/helper/pwjob.ts`). The compiled binaries carry no
-  playwright-core, so Playwright needs a checkout and deno:
-  `keystand pair playwright --runner <checkout> [--chrome-dir <Chrome's user-data
-  folder, if not the standard one>]`
-  records both (a human does this at a terminal).
+  only the browser step differs. It starts `keystand-playwright` (`tools/pw_bin.ts`: the runner with playwright-core
+  compiled in, shipped beside the helper on macOS and found on the helper's PATH) with the job on stdin and a cleared
+  environment, and reads one JSON line back (`src/helper/pwjob.ts`). `keystand` and `keystand-helper` contain no
+  playwright-core. For development, `keystand pair playwright --runner <checkout>` runs `tools/pw_job.ts` under deno from
+  that checkout instead.
+- **The job carries the recipe the helper resolved** (user or signed feed, domain ceiling, block list). The runner
+  refuses a job without one and never reads a recipe file of its own.
+- **Approvals without a popup.** With Playwright as the browser and no Keystand extension connected, whatever would be
+  a click in the popup is a `yes` typed where `keystand get` or `keystand revoke` runs (the helper answers
+  `needs-terminal`; never with `--json`). A connected extension keeps the popup. A terminal prompt is weaker than the
+  popup: a program that allocates a pty can answer it.
 - **Revoke follows the pairing too** (`pwRevoke` -> `tools/pw_job.ts` with `cmd: "revoke"` -> `src/playwright/revoke_row.ts`).
   The helper builds the same job as for the extension (`revokeJobArgs`) and the runner applies the extension's own page
   rules: `listKeyRows({click})` pins exactly one row by the ledger's identity (site key id, masked display, row text, text
   id) and checks `expectDisplay` and the key's name before it clicks, `revokeStep` presses the menu item and confirm inside
   what that click opened, and the row must be absent from a fresh load. A masked-key column that a narrow window hides
   (Groq) still counts as the row's display. Not built: `revoke.mode: "page"` (refused with a clear reason).
-- **Not yet:** user recipes (`~/.keystand/recipes`) are not read (the runner reads the checkout's `recipes/v2`).
+- **Not yet:** `revoke.mode: "page"`, drive and learn through Playwright, Linux and Windows builds of the runner.
 
 ## The choice
 

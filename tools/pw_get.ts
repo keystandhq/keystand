@@ -32,6 +32,8 @@ export interface GetOpts {
   /** leave the tab open when the run fails, so a person can see the page it stopped on */
   keepTabOnFailure?: boolean;
   site: string;
+  /** the resolved recipe (v2). Without one the checkout's recipes/v2 file is read: dev tools only */
+  recipe?: Record<string, unknown>;
   label?: string;
   mode: "fresh" | "extension";
   profileEmail?: string;
@@ -87,7 +89,9 @@ export async function deliverViaKeystand(
 }
 
 export async function getKey(o: GetOpts): Promise<GetResult> {
-  const recipe = JSON.parse(await Deno.readTextFile(new URL(`recipes/v2/${o.site}.json`, ROOT)));
+  // deno-lint-ignore no-explicit-any
+  const recipe: any = o.recipe ??
+    JSON.parse(await Deno.readTextFile(new URL(`recipes/v2/${o.site}.json`, ROOT)));
   const plan = planRecipe(recipe);
   const label = o.label ?? `ks-test-${o.site}`;
   const own = !o.session;
@@ -252,9 +256,15 @@ export async function answerWelcome(page: WPage, domains: string[]): Promise<str
       const options = Array.from(document.querySelectorAll("input[type=radio],[role=radio]")).map(words).filter(
         Boolean,
       );
-      const buttons = Array.from(document.querySelectorAll("button,[role=button],input[type=submit]")).filter(vis).map((
-        e,
-      ) => txt(e) || (e as HTMLInputElement).value || "");
+      // while a dialog or modal is up, only its own controls count: the page behind it is covered anyway
+      const overlay = Array.from(
+        document.querySelectorAll("[role=dialog],[role=alertdialog],[aria-modal=true],dialog[open]"),
+      ).filter(vis);
+      const scope: ParentNode[] = overlay.length ? overlay : [document];
+      const buttons = scope.flatMap((r) => Array.from(r.querySelectorAll("button,[role=button],input[type=submit]")))
+        .filter(vis).map((
+          e,
+        ) => txt(e) || (e as HTMLInputElement).value || "");
       return { options, buttons };
     }).catch(() => null);
     if (!seen) break;

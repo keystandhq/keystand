@@ -48,6 +48,13 @@ export function servicePath(home: string, userPath = ""): string {
   return [...new Set([...usual, ...extra])].join(":");
 }
 
+/** The helper may start keystand-playwright, which ships beside it, and finds it by name: its own folder goes on the PATH
+ * (an npm install lives under node_modules, which servicePath otherwise leaves out). */
+function withOwnDir(helper: string, path: string): string {
+  const dir = dirname(helper);
+  return path.split(":").includes(dir) ? path : `${path}:${dir}`;
+}
+
 export function launchAgentPlist(helper: string, home: string, path = servicePath(home)): string {
   if (!safeHelperPath(helper)) throw new Error("keystand: unexpected helper path");
   return `<?xml version="1.0" encoding="UTF-8"?>
@@ -190,14 +197,14 @@ export async function enable(d: Deps): Promise<string> {
   if (!d.helper) throw new Error("couldn't find keystand-helper next to keystand (pass --helper PATH)");
   if (d.os === "darwin") {
     const p = launchAgentPath(d.home);
-    await d.writeFile(p, launchAgentPlist(d.helper, d.home, servicePath(d.home, d.userPath)));
+    await d.writeFile(p, launchAgentPlist(d.helper, d.home, withOwnDir(d.helper, servicePath(d.home, d.userPath))));
     await d.run(["launchctl", "unload", p]); // a previous copy, if any (ignored)
     if ((await d.run(["launchctl", "load", "-w", p])) !== 0) throw new Error("launchctl load failed");
     return "LaunchAgent";
   }
   if (d.os === "linux") {
     const p = unitPath(d.home, d.xdgConfig);
-    await d.writeFile(p, systemdUnit(d.helper, servicePath(d.home, d.userPath)));
+    await d.writeFile(p, systemdUnit(d.helper, withOwnDir(d.helper, servicePath(d.home, d.userPath))));
     if ((await d.run(["systemctl", "--user", "daemon-reload"])) !== 0) {
       throw new Error("systemd isn't running for your user (systemctl --user failed)");
     }

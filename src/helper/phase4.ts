@@ -457,6 +457,7 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }): Promise<Res> {
           r = await pwMint(h.o.home, {
             site,
             label: lbl ?? label,
+            recipe,
             ...(tick && tick.length ? { perms: [...tick] } : {}),
             scopes: b.scope && typeof b.scope === "object" ? b.scope : undefined,
             profileEmail: typeof b.profile === "string" && b.profile.includes("@") ? b.profile : null,
@@ -794,7 +795,23 @@ export async function revokeWith(
         trusted: (m) => revokeTrusted(e, m),
         profile: revokeProfile(h, e),
         cwd: typeof b.cwd === "string" && isAbsolute(b.cwd) ? b.cwd : null,
+        // a terminal yes can only ever stand in for the popup on a key Keystand made and still knows
+        pw: valueKnownOf(e) && await browserIsPlaywright(h.o.home, typeof b.cwd === "string" ? b.cwd : null),
+        terminalYes: b.terminal_yes === true,
       });
+      if (!ok.ok && ok.terminal) {
+        return [200, {
+          ...result("needs_human", {
+            entry: e,
+            site: e.site,
+            error: `not approved: ${ok.why}`,
+            human: human(`Run it yourself at a terminal and type yes`, `keystand revoke ${e.id} --yes`),
+          }),
+          reason: "needs-terminal",
+          key: flags,
+          blast,
+        }];
+      }
       if (ok.ok) {
         gate = revokeGate(e, { ...ctx, approved: true });
         if (ok.by) bySetting = ok.by;

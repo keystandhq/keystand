@@ -172,7 +172,7 @@ jobs:
           for a in keystand-*-darwin-*.tar.gz; do
             base="${a%.tar.gz}"
             rm -rf "$base" && tar -xzf "$a"
-            for b in keystand keystand-helper; do
+            for b in keystand keystand-helper keystand-playwright; do
               codesign --force --options runtime --timestamp \
                 --entitlements ../../packaging/macos/entitlements.plist \
                 --sign "$IDENTITY" "$base/$b"

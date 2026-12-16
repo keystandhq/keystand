@@ -52,10 +52,10 @@ function load(seed = {}) {
 const AGREED = { consent: { version: "automation-2", at: "2026-12-07T10:00:00.000Z", termsVersion: "2026-12-07" } };
 const recipe = { site: "example", domains: ["example.com"], startUrl: "https://app.example.com/keys", steps: [{ action: "readKey" }] };
 
-test("manifest: Keystand 1.0.4, no always-on content scripts, no feed host", () => {
+test("manifest: Keystand 1.0.6, no always-on content scripts, no feed host", () => {
   const m = JSON.parse(fs.readFileSync(path.join(EXT, "manifest.json"), "utf8"));
   assert.strictEqual(m.name, "Keystand");
-  assert.strictEqual(m.version, "1.0.4");
+  assert.strictEqual(m.version, "1.0.6");
   assert.strictEqual(m.content_scripts, undefined);
   assert.deepStrictEqual(m.host_permissions, ["<all_urls>"]);
   assert.ok(m.permissions.includes("debugger"), "debugger can't be optional in Chrome");

@@ -154,8 +154,11 @@ export async function main(argv: string[], root = ROOT, print = console.log): Pr
       }
       if (skipped) return;
       for (const m of line.matchAll(EMAIL)) {
-        // SSH remotes, co-author trailer
-        if (!ALLOWED.test(m[1].toLowerCase()) && m[0] !== "git@github.com" && m[0] !== "noreply@anthropic.com") {
+        // SSH remotes, co-author trailer, an npm specifier whose version is all digits (no mail domain is)
+        if (
+          !ALLOWED.test(m[1].toLowerCase()) && m[0] !== "git@github.com" && m[0] !== "noreply@anthropic.com" &&
+          !(/^[0-9.]+$/.test(m[1]) && line.includes(`npm:${m[0]}`))
+        ) {
           print(`${name}:${n}: email address`);
           bad++;
         }

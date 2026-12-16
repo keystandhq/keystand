@@ -162,6 +162,11 @@ async function build(out: string, targets: string[]) {
       await compileOne(profile, false, { target: TARGETS[t].deno, out: `${dir}/${OUT[profile]}`, mtime });
     }
   }
+  // keystand-playwright (tools/pw_bin.ts) ships for macOS only: that is where the Playwright route is verified
+  for (const t of targets.filter((t) => TARGETS[t].os === "darwin")) {
+    const dir = `${stage}/${archiveBase(VERSION, t)}`;
+    await compileOne("playwright", false, { target: TARGETS[t].deno, out: `${dir}/${OUT.playwright}`, mtime });
+  }
   for (const t of targets) {
     const base = archiveBase(VERSION, t);
     for (const f of ["LICENSE", "THIRD_PARTY_NOTICES"]) await Deno.copyFile(`${ROOT}${f}`, `${stage}/${base}/${f}`);
@@ -188,8 +193,11 @@ export function archiveReadme(version: string, target: string): string {
       ? "Easier: irm https://keystand.dev/install.ps1 | iex   (PowerShell; it also checks the release signature).\n" +
         "By hand: put keystand.exe and keystand-helper.exe in a folder on your PATH, then run: keystand start\n"
       : "Easier: curl -fsSL https://keystand.dev/install.sh | sh   (it also checks the release signature).\n" +
-        "By hand: put keystand and keystand-helper on your PATH, then run: keystand start\n") +
-    "\nThen:\n" +
+        "By hand: put keystand and keystand-helper (on a Mac also keystand-playwright) on your PATH, then run: keystand start\n") +
+    (TARGETS[target].os === "darwin"
+      ? "\nNo extension from us needed: install Microsoft's Playwright Extension in Chrome and run: keystand pair playwright\n" +
+        "Guide: https://keystand.dev/docs/playwright/\n\nOr, with the Keystand extension:\n"
+      : "\nThen:\n") +
     "  1. Add the extension to Chrome: open chrome://extensions, turn on Developer mode (top right),\n" +
     "     click Load unpacked and pick the extension folder next to this file.\n" +
     "  2. On the Keystand setup page that opens, click Allow automation.\n" +
@@ -319,6 +327,11 @@ async function npm(out: string, unsigned: boolean) {
       for (const b of ["keystand", "keystand-helper"]) {
         await Deno.copyFile(`${src}/${b}${exe}`, `${pkgDir}/bin/${b}${exe}`);
         await Deno.chmod(`${pkgDir}/bin/${b}${exe}`, 0o755).catch(() => {});
+      }
+      const pw = `${src}/keystand-playwright`;
+      if (await Deno.stat(pw).then(() => true, () => false)) {
+        await Deno.copyFile(pw, `${pkgDir}/bin/keystand-playwright`);
+        await Deno.chmod(`${pkgDir}/bin/keystand-playwright`, 0o755);
       }
       for (const f of ["LICENSE", "THIRD_PARTY_NOTICES"]) await Deno.copyFile(`${src}/${f}`, `${pkgDir}/${f}`);
     } finally {

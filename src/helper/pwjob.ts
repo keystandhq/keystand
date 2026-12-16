@@ -5,6 +5,9 @@
 // The key comes back on the pipe once, into this process's memory: never a command line, never the child's environment,
 // never a log. The child's environment is built from scratch (a short allowlist), not inherited.
 import { readBrowser } from "../cli/browser.ts";
+import { resolveBin } from "./stores/runner.ts";
+import { v1ToV2 } from "../core/recipe/convert.ts";
+import { isV2 } from "../core/recipe/types.ts";
 import { cleanLayers } from "../core/layers.ts";
 import { PW_TOKEN_ENV } from "../core/pwtoken.ts";
 
@@ -13,6 +16,8 @@ type Obj = Record<string, any>;
 export interface PwJob {
   site: string;
   label: string;
+  /** the recipe the helper resolved (user / signed feed, domain ceiling, block list): the runner runs this one only */
+  recipe: Obj;
   perms?: string[];
   scopes?: Record<string, string>;
   profileEmail?: string | null;
@@ -95,30 +100,41 @@ export const realSpawn: Spawn = async (cmd, args, o) => {
   };
 };
 
+type PwOpts = {
+  seconds?: number;
+  spawn?: Spawn;
+  env?: (n: string) => string | undefined;
+  findBin?: () => Promise<string | null>;
+};
+
+const findRunnerBin = () => resolveBin("keystand-playwright");
+
 /** Starts the runner with one payload on stdin; its one JSON line back, or the failure result to return as is. */
 async function pwRun(
   home: string,
   payload: Obj,
-  o: { seconds?: number; spawn?: Spawn; env?: (n: string) => string | undefined },
+  o: PwOpts,
   ms: number,
 ): Promise<{ d: Obj } | { fail: Obj }> {
   const cfg = await readBrowser(home);
   const pw = cfg.playwright;
-  if (!pw?.runner) {
+  // a checkout recorded at pairing (development), else the keystand-playwright binary installed beside the helper
+  const bin = pw && !pw.runner ? await (o.findBin ?? findRunnerBin)() : null;
+  if (!pw || (!pw.runner && !bin)) {
     return {
       fail: fail(
-        "the browser is Playwright but no runner is recorded: run `keystand pair playwright --runner <keystand checkout>` " +
-          "(a checkout with Deno), or `keystand pair <code>` to use the Keystand extension again",
+        "the browser is Playwright but keystand-playwright was not found: reinstall Keystand (it ships beside `keystand`), " +
+          "then run `keystand start`",
         "no-runner",
       ),
     };
   }
   const stdin = JSON.stringify({ ...payload, ...(pw.chromeDir ? { chromeDir: pw.chromeDir } : {}) });
   const r = await (o.spawn ?? realSpawn)(
-    pw.runner.deno,
-    ["run", "-A", "--no-prompt", "tools/pw_job.ts"],
+    pw.runner ? pw.runner.deno : bin!,
+    pw.runner ? ["run", "-A", "--no-prompt", "tools/pw_job.ts"] : [],
     {
-      cwd: pw.runner.dir,
+      cwd: pw.runner ? pw.runner.dir : home,
       // a name the helper's own permissions don't list reads as absent, never an error
       env: childEnv(
         o.env ?? ((n) => {
@@ -174,7 +190,7 @@ const errorOf = (d: Obj): Obj => ({
 export async function pwRevoke(
   home: string,
   args: Obj,
-  o: { seconds?: number; spawn?: Spawn; env?: (n: string) => string | undefined } = {},
+  o: PwOpts = {},
 ): Promise<Obj> {
   const x = await pwRun(home, { cmd: "revoke", args }, o, (o.seconds ?? 180) * 1000);
   if ("fail" in x) return x.fail;
@@ -199,7 +215,7 @@ export async function pwRevoke(
 export async function pwRows(
   home: string,
   args: { url: string; domains: string[]; keyRe?: string },
-  o: { seconds?: number; spawn?: Spawn; env?: (n: string) => string | undefined } = {},
+  o: PwOpts = {},
 ): Promise<Obj> {
   const x = await pwRun(home, { cmd: "rows", ...args }, o, (o.seconds ?? 120) * 1000);
   if ("fail" in x) return x.fail;
@@ -219,13 +235,14 @@ export function signinPart(p: Record<string, unknown>): Record<string, unknown> 
 export async function pwMint(
   home: string,
   job: PwJob,
-  o: { seconds?: number; spawn?: Spawn; env?: (n: string) => string | undefined } = {},
+  o: PwOpts = {},
 ): Promise<Obj> {
   const x = await pwRun(
     home,
     {
       site: job.site,
       label: job.label,
+      recipe: isV2(job.recipe) ? job.recipe : v1ToV2(job.recipe),
       ...(job.perms?.length ? { perms: job.perms } : {}),
       ...(job.scopes && Object.keys(job.scopes).length ? { scopes: job.scopes } : {}),
       ...(job.profileEmail ? { profileEmail: job.profileEmail } : {}),

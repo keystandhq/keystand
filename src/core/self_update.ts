@@ -17,6 +17,8 @@ import { RELEASE_HOSTS } from "../permissions.ts";
 
 export const RELEASE_BASE = "https://github.com/keystandhq/keystand/releases";
 export const BINARIES = ["keystand", "keystand-helper"];
+/** Installed when the archive has them (keystand-playwright: macOS archives only), never required. */
+export const OPTIONAL_BINARIES = ["keystand-playwright"];
 const MAX_DOWNLOAD = 256 * 1024 * 1024; // one archive is ~70 MB
 const MAX_UNPACKED = 1024 * 1024 * 1024;
 
@@ -189,7 +191,7 @@ export async function applyUpdate(
   // 1. stage everything first: a failure here changes nothing
   const staged: [string, string][] = [];
   try {
-    for (const b of BINARIES) {
+    for (const b of [...BINARIES, ...OPTIONAL_BINARIES.filter((b) => rel.files.has(b))]) {
       const tmp = join(o.binDir, `.${b}.new.${tag}`);
       await fs.writeBytes(tmp, rel.files.get(b)!.data);
       await fs.chmod(tmp, 0o755);

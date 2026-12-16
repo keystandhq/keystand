@@ -16,6 +16,7 @@ import { cleanPolicy } from "./pw_signin.ts";
 interface Job {
   site: string;
   label: string;
+  recipe?: Record<string, unknown>;
   perms?: string[];
   scopes?: Record<string, string>;
   profileEmail?: string;
@@ -204,7 +205,9 @@ async function runRows(raw: Record<string, unknown>): Promise<void> {
   }
 }
 
-if (import.meta.main) {
+if (import.meta.main) await main();
+
+export async function main(): Promise<void> {
   let job: Job;
   let raw: Record<string, unknown> = {};
   try {
@@ -215,6 +218,10 @@ if (import.meta.main) {
     if (!/^[a-z0-9][a-z0-9-]{0,40}$/.test(job.site) || !/^[A-Za-z0-9._-]{1,128}$/.test(job.label)) {
       throw new Error("bad site or label");
     }
+    // never fall back to a file: the helper resolved this recipe (signature, domain ceiling, block list)
+    if (!job.recipe || typeof job.recipe !== "object" || job.recipe.site !== job.site) {
+      throw new Error("the job carries no recipe for this site");
+    }
   } catch (e) {
     out({ error: `bad job: ${(e as Error).message}`, errorInfo: { kind: "bad-job", step: null, action: null } });
     Deno.exit(2);
@@ -224,6 +231,7 @@ if (import.meta.main) {
     const r = await getKey({
       site: job.site,
       label: job.label,
+      recipe: job.recipe,
       mode: "extension",
       profileEmail: job.profileEmail ?? (await pairedProfileEmail(job.chromeDir)),
       chromeDir: job.chromeDir,
