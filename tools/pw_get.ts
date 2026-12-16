@@ -9,7 +9,7 @@ import { acceptTermsGate, cleanPolicy, loadSigninFns, type SigninPolicy, signInS
 import { checkKey, type CheckVerdict } from "./pw_check.ts";
 import { emailCodeReader } from "./pw_gmail.ts";
 import { jobPolicy } from "../src/helper/policy.ts";
-import { nextMove } from "../src/playwright/welcome.ts";
+import { nextMove, welcomeValues } from "../src/playwright/welcome.ts";
 import { urlOn } from "../src/core/pyurl.ts";
 import * as fs from "../src/core/fs.ts";
 
@@ -170,13 +170,13 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
     }
     // a new account lands on welcome questions before the product: skip them or pick the most neutral answer (never type, never
     // anything about plans, cards or teams), then replay once more
-    if (r.status === "error" && r.untouched && o.profileEmail) {
+    // an onboarding can be several screens with a redirect between them: look again, as long as each round did something
+    for (let round = 0; round < 3 && r.status === "error" && r.untouched && o.profileEmail; round++) {
       // deno-lint-ignore no-explicit-any
       const moves = await answerWelcome(s.page as any, plan.domains, o.policy?.sign_up ? o.profileEmail : undefined);
-      if (moves.length) {
-        signin = [...(signin ?? []), ...moves.map((m) => `welcome: ${m}`)];
-        r = await run();
-      }
+      if (!moves.length) break;
+      signin = [...(signin ?? []), ...moves.map((m) => `welcome: ${m}`)];
+      r = await run();
     }
     await logShadow(o.site, r.shadow);
     // for people working on recipes (KEYSTAND_PW_WHERE=1, never in a job): the screen a failed run is standing on
@@ -282,38 +282,60 @@ export function namesFrom(email: string): { first: string; last: string } {
   return { first: w[0] ?? "Keystand", last: w[1] ?? "Tester" };
 }
 
-/** Fills the page's empty first/last/full name fields and nothing else. Returns how many it filled. */
-function fillNames(page: WPage, n: { first: string; last: string }): Promise<number> {
-  return page.evaluate((n: { first: string; last: string }) => {
-    let filled = 0;
+/** Fills the empty fields a new account's welcome form asks for (the person's name; on a setup page, the one workspace or
+ * account name) and nothing else: welcomeValue decides from each field's own words. Returns how many it filled. */
+async function fillNames(page: WPage, n: { first: string; last: string }): Promise<number> {
+  const fields = await page.evaluate(() => {
+    document.querySelectorAll("[data-ks-welcome]").forEach((e) => e.removeAttribute("data-ks-welcome"));
+    const out: string[] = [];
     for (const el of Array.from(document.querySelectorAll<HTMLInputElement>("input"))) {
       if (!["text", ""].includes(el.getAttribute("type") ?? "") || el.offsetParent === null || el.value.trim()) {
         continue;
       }
-      const t = [
+      if (el.disabled || el.readOnly) continue;
+      const by = (el.getAttribute("aria-labelledby") ?? "").split(/\s+/).map((id) =>
+        id ? document.getElementById(id)?.innerText ?? "" : ""
+      ).join(" ");
+      let words = [
         el.name,
         el.id,
         el.placeholder,
         el.getAttribute("aria-label"),
         el.getAttribute("autocomplete"),
         el.labels?.[0]?.innerText,
-      ].join(" ").toLowerCase();
-      if (/company|organi[sz]ation|workspace|project|team|user ?name|card|key|token/.test(t)) continue;
-      const v = /first|given/.test(t)
-        ? n.first
-        : /last|family|surname/.test(t)
-        ? n.last
-        : /full ?name|your name/.test(t)
-        ? `${n.first} ${n.last}`
-        : null;
-      if (!v) continue;
+        by,
+      ].join(" ");
+      if (!el.labels?.length && !by.trim()) {
+        // a label drawn beside the field without for=: the nearest box that holds this field and no other
+        let box = el.parentElement;
+        for (let up = 0; box && up < 3; up++, box = box.parentElement) {
+          if (box.querySelectorAll("input,textarea,select").length !== 1) break;
+          const t = (box.innerText ?? "").trim();
+          if (t) {
+            if (t.length <= 80) words += " " + t;
+            break;
+          }
+        }
+      }
+      el.setAttribute("data-ks-welcome", String(out.length));
+      out.push(words);
+    }
+    return out;
+  }).catch(() => [] as string[]);
+  const values = welcomeValues(fields, n, new URL(page.url()).pathname);
+  if (!values.some(Boolean)) return 0;
+  return page.evaluate((vs: (string | null)[]) => {
+    let filled = 0;
+    vs.forEach((v, i) => {
+      const el = document.querySelector<HTMLInputElement>(`input[data-ks-welcome="${i}"]`);
+      if (!v || !el) return;
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(el, v);
       el.dispatchEvent(new Event("input", { bubbles: true }));
       el.dispatchEvent(new Event("change", { bubbles: true }));
       filled++;
-    }
+    });
     return filled;
-  }, n).catch(() => 0);
+  }, values).catch(() => 0);
 }
 
 /** Host, path and the visible controls' labels, with addresses and long tokens masked. */
@@ -338,7 +360,7 @@ export async function answerWelcome(page: WPage, domains: string[], email?: stri
   for (let i = 0; i < 6 + dead.size && dead.size < 5; i++) {
     if (!urlOn(page.url(), domains)) break;
     if (email && await fillNames(page, namesFrom(email))) {
-      done.push("filled the name fields");
+      done.push("filled the setup fields");
       await page.waitForTimeout(600);
       const go = await page.getByRole("button", { name: "Continue", exact: true }).first().click({ timeout: 4000 })
         .then(() => true, () => false);

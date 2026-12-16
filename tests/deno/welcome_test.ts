@@ -1,5 +1,5 @@
 import { assertEquals } from "./_assert.ts";
-import { nextMove } from "../../src/playwright/welcome.ts";
+import { nextMove, welcomeValues } from "../../src/playwright/welcome.ts";
 
 Deno.test("welcome: skip wins; else the most neutral answer; then advance; plans, cards and teams are never pressed", () => {
   assertEquals(nextMove({ options: [], buttons: ["Continue", "Skip for now"] }), {
@@ -64,4 +64,27 @@ Deno.test("welcome: 'how will you use it' is answered as one person, never as an
     kind: "option",
     text: "Just me",
   });
+});
+
+Deno.test("welcome: names go into name fields; one workspace or account name is filled on a setup page only", () => {
+  const n = { first: "Jane", last: "Doe" };
+  assertEquals(welcomeValues(["firstName", "last_name", "Full name *"], n, "/"), ["Jane", "Doe", "Jane Doe"]);
+  assertEquals(welcomeValues(["Workplace name"], n, "/workplace/create"), ["Jane Doe test"]);
+  assertEquals(welcomeValues(["Workplace name"], n, "/settings"), [null]);
+  assertEquals(welcomeValues(["Account ID", "Company Name (Optional)", "First Name", "Last Name"], n, "/onboarding"), [
+    "jane-doe-test",
+    null,
+    "Jane",
+    "Doe",
+  ]);
+  assertEquals(welcomeValues(["Organization name", "Workspace name"], n, "/onboarding"), [null, null]); // two: a person picks
+  assertEquals(
+    welcomeValues(
+      ["Card number", "API key name", "Team name", "Referral code", "Work email", "Phone"],
+      n,
+      "/onboarding",
+    ),
+    [null, null, null, null, null, null],
+  );
+  assertEquals(welcomeValues(["Account name on card"], n, "/onboarding"), [null]);
 });
