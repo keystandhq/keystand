@@ -83,23 +83,47 @@ const ONBOARD =
   /(terms|privacy|agree|accept|welcome|onboarding|survey|skip|not now|reject|decline|got it|dismiss|setup|continue)/i;
 const OPENER = /(create|new|generate|add)\b/i;
 const MINT = /^(create|save|generate|add|submit|continue|done)/i;
+// the recipe lint refuses an attribute value of 20 characters or more (it may be per-account): a long one is matched by its start
+const attr = (name: string, value: string) => {
+  if (value.length < 20) return `[${name}="${value}"]`;
+  const cut = value.slice(0, 19);
+  return `[${name}^="${(cut.match(/^.{6,}(?=[\s_-])/)?.[0] ?? cut).trimEnd()}"]`;
+};
 // an option's date is today's ("30 days (Jan 15, 2027)"): the words before it are the control
 const undated = (t: string) => t.replace(/\s*\([^()]*\b(?:19|20)\d\d\b[^()]*\)\s*$/, "");
 
 export function phasesFromRecording(rows: RecRow[]): MusePhases {
   const label = rows.find((r) => r.kind === "run")?.label ?? "";
-  const steps = rows.filter((r) => r.kind === "step");
+  let steps = rows.filter((r) => r.kind === "step");
   // a control named after the key ("Delete ks-muse-ab12") has another name on the next run
   const unnamed = (t: string) =>
     label ? t.replaceAll(label, "").replace(/["'“”‘’`]/g, "").replace(/\s+/g, " ").trim() : t;
+  const retried: string[] = [];
   const out: MusePhases = {
     signUp: { screens: [] },
     onboarding: [],
     create: [],
     revoke: null,
     deleteAccount: { status: "not-offered", steps: [] },
-    notes: [],
+    notes: retried,
   };
+
+  // a create the site refused at first (it wanted a fresh sign-in, say) is in the recording twice: what led into the failed
+  // attempt and out of it is not the recipe
+  if (label) {
+    const names = steps.flatMap((s, i) => s.do === "fill" && s.value === label && !s.el?.inDialog ? [i] : []);
+    const made = names.filter((i, k) => steps.slice(i + 1, names[k + 1] ?? steps.length).some((s) => s.creates_key));
+    if (made.length > 1) {
+      const opener = (before: number) => {
+        for (let i = before - 1; i >= 0; i--) {
+          if (steps[i].do === "click" && OPENER.test(steps[i].text ?? "") && !isGoogle(steps[i].page)) return i;
+        }
+        return before;
+      };
+      steps = [...steps.slice(0, opener(made[0])), ...steps.slice(opener(made.at(-1)!))];
+      retried.push(`the create was tried ${made.length} times; the steps are the last attempt's`);
+    }
+  }
 
   // where the key's name was typed, and where its row was deleted
   const fillAt = steps.findIndex((s) => s.do === "fill" && label && s.value?.includes(label));
@@ -113,7 +137,7 @@ export function phasesFromRecording(rows: RecRow[]): MusePhases {
   );
   // a trash can has no words: it is found by its own attribute, inside the row
   const iconSelector = (s: RecRow) =>
-    s.el?.testid ? `[data-testid="${s.el.testid}"]` : s.el?.aria ? `[aria-label="${s.el.aria}"]` : undefined;
+    s.el?.testid ? attr("data-testid", s.el.testid) : s.el?.aria ? attr("aria-label", s.el.aria) : undefined;
   const icon = steps.findIndex((s, i) =>
     i > Math.max(fillAt, 0) && s.do === "click" && !s.text && !!s.el?.inRow && !s.el.inDialog && !!iconSelector(s) &&
     (s.objective === "delete_key" || /delete|remove|revoke|trash/i.test(`${s.el.testid} ${s.el.aria}`))
@@ -162,9 +186,9 @@ export function phasesFromRecording(rows: RecRow[]): MusePhases {
       : stableId(e.id)
       ? `#${e.id}`
       : e.testid
-      ? `[data-testid="${e.testid}"]`
+      ? attr("data-testid", e.testid)
       : e.name
-      ? `[name="${e.name}"]`
+      ? attr("name", e.name)
       : null;
     if (!s.text && !sel) {
       out.notes.push(`a click on ${s.page} has no text and no selector: left out`);
@@ -211,14 +235,14 @@ export function phasesFromRecording(rows: RecRow[]): MusePhases {
     const sel = stableId(e.id)
       ? `#${e.id}`
       : e.name
-      ? `[name="${e.name}"]`
+      ? attr("name", e.name)
       : e.testid
-      ? `[data-testid="${e.testid}"]`
+      ? attr("data-testid", e.testid)
       : e.placeholder
-      ? `[placeholder="${e.placeholder}"]`
+      ? attr("placeholder", e.placeholder)
       : e.aria
-      ? `[aria-label="${e.aria}"]`
-      : `[placeholder="${f.text}"]`;
+      ? attr("aria-label", e.aria)
+      : attr("placeholder", f.text ?? "");
     const exact = !!(stableId(e.id) || e.name || e.testid || e.placeholder || e.aria);
     out.create.push({
       action: "fill",
@@ -241,9 +265,9 @@ export function phasesFromRecording(rows: RecRow[]): MusePhases {
         : s.selectorOk === "ok" && s.selector
         ? s.selector
         : s.el?.testid
-        ? `[data-testid="${s.el.testid}"]`
+        ? attr("data-testid", s.el.testid)
         : s.el?.name
-        ? `[name="${s.el.name}"]`
+        ? attr("name", s.el.name)
         : null;
       if (!s.text && !sel) {
         return void out.notes.push(`a click on the create form has no text and no selector: left out`);

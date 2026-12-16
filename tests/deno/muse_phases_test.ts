@@ -189,3 +189,41 @@ Deno.test("a delete button named after the key is not tied to this run's key", (
   assertEquals(p.revoke?.rowButton, "Delete");
   assertEquals(p.revoke?.confirmButton, "Delete");
 });
+
+Deno.test("a long attribute becomes a short prefix match, which the recipe lint accepts", () => {
+  const p = phasesFromRecording([
+    { kind: "run", label: L },
+    click("New key"),
+    { ...name, el: { placeholder: "e.g. Cursor, Production, Side project" } },
+    click("Create", { creates_key: true }),
+    click("", { objective: "delete_key", el: { testid: "api-key-row-delete-button", inRow: L } }),
+  ]);
+  assertEquals(p.create.find((s) => s.action === "fill")?.selector, '[placeholder^="e.g. Cursor,"]');
+  assertEquals(p.revoke?.rowButtonSelector, '[data-testid^="api-key-row-delete"]');
+});
+
+Deno.test("a create that the site refused at first is recorded twice: only the attempt that worked is the recipe", () => {
+  const p = phasesFromRecording([
+    { kind: "run", label: L },
+    click("New key"),
+    name,
+    click("Create key", { creates_key: true }),
+    click("Send code", { el: { inDialog: true } }),
+    click("Sign out and sign in again", { el: { inDialog: true } }),
+    click("Continue with Google", { page: "dash.example.com/login" }),
+    click("Not now", { page: "dash.example.com/home" }),
+    click("API Key", { page: "dash.example.com/home" }),
+    click("New key"),
+    name,
+    click("Create key", { creates_key: true }),
+    click("Revoke", { el: { inRow: L } }),
+  ]);
+  assertEquals(p.onboarding, []);
+  assertEquals(p.create.map((s) => [s.action, s.text ?? s.value ?? null]), [
+    ["click", "New key"],
+    ["fill", "{label}"],
+    ["click", "Create key"],
+    ["readKey", null],
+  ]);
+  assertEquals(p.notes.filter((n) => n.includes("tried 2 times")).length, 1);
+});
