@@ -5,7 +5,14 @@
 import { planRecipe } from "../src/playwright/plan.ts";
 import { runPlan, type RunResult } from "../src/playwright/run.ts";
 import { connectExtension, endSession, launchFresh, type Session } from "./pw_connect.ts";
-import { acceptTermsGate, cleanPolicy, loadSigninFns, type SigninPolicy, signInSSO } from "./pw_signin.ts";
+import {
+  acceptTermsGate,
+  ageGateSteps,
+  cleanPolicy,
+  loadSigninFns,
+  type SigninPolicy,
+  signInSSO,
+} from "./pw_signin.ts";
 import { checkKey, type CheckVerdict } from "./pw_check.ts";
 import { emailCodeReader } from "./pw_gmail.ts";
 import { jobPolicy } from "../src/helper/policy.ts";
@@ -167,6 +174,12 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
         signin = [...(signin ?? []), "site -> terms/clicked"];
         r = await run();
       }
+    }
+    // a sign-up's "I am 18 or over", which the welcome answers below never tick
+    if (r.status === "error" && r.untouched && o.profileEmail) {
+      const signup = !!signin?.some((x) => /sso\/(clicked|native-click)/.test(x));
+      const age = await ageGateSteps(s.page, plan.domains, fns, { profile: o.profileEmail, policy: o.policy, signup });
+      if (age.length) signin = [...(signin ?? []), ...age];
     }
     // a new account lands on welcome questions before the product: skip them or pick the most neutral answer (never type, never
     // anything about plans, cards or teams), then replay once more

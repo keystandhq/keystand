@@ -721,6 +721,35 @@ function signInPage(arg) {
   const TERMS = /\b(terms( of (service|use))?|privacy (policy|notice|statement)|user agreement|eula|acceptable use policy)\b/;
   const MARKETING = /\b(newsletters?|marketing|promotions?|promotional|offers?|news|updates|tips|communications?|partners?|third[- ]part(y|ies)|surveys?|sms|text messages?|subscribe|share|emails? (me|about))\b/;
   const termsBoxes = boxes.filter((el) => TERMS.test(labelOf(el)) && !MARKETING.test(labelOf(el)));
+  // "I am 18 or over" during a sign-up (ElevenLabs' onboarding; decided 2026-12-16): part of accepting terms, so sign_up +
+  // accept_terms, recorded like a terms acceptance. Only on the site's own page, in a sign-up (this run's, a sign-up
+  // address, or a first-time address that asks the new account's name), and only an unambiguous attestation: one box
+  // whose own label confirms 18 or legal majority, or one button that says so. Never with a birth date on the page
+  // (nothing is typed or picked), never a box that also opts in to anything.
+  const AGE = /\b(18 or (over|older|above)|at least 18|18 years( old| of age)? or (over|older|above)|over (the age of )?18|reached the age of (18|majority|legal majority))\b|(^|\s)18\+/;
+  const AGE_SAYS = /^(by (checking|ticking) this box,? )?(i am|i'm|i (hereby )?(confirm|certify)|you confirm|i have reached|confirm (that )?(i am|you are)|yes,? i am)\b/;
+  const isAttest = (t) => AGE.test(t) && AGE_SAYS.test(t) && !MARKETING.test(t) && !/\b(receive|e-?mails?|under 18|not (yet )?18|parent|guardian|born|birth)\b/.test(t);
+  let ageGate = null;
+  {
+    const agePath = (() => { try { return new URL(url).pathname.toLowerCase(); } catch (_) { return ""; } })();
+    const newName = /(^|\/)(onboarding|welcome|getting-started|about-you|profile-setup)(\/|$)/.test(agePath)
+      && vis("input").some((el) => ["text", ""].includes(el.type || "") && !norm(el.value) && /\b(first ?name|last ?name|full ?name|your name|name)\b/.test(lower([el.name, el.id, el.placeholder, el.getAttribute("aria-label")].join(" "))));
+    const signing = a.signup || newName || /(^|[\/_-])(sign-?up|register|join)([\/_-]|$)/.test(agePath);
+    const birth = vis("input, select, [role=combobox], [role=spinbutton]").some((el) => el.type === "date"
+      || /\b(date of birth|birth ?(date|day|year)?|bday|dob|year you were born)\b/.test(lower([el.name, el.id, el.placeholder, el.getAttribute("aria-label"), el.getAttribute("autocomplete"), el.id && (all(`label[for="${el.id.replace(/"/g, "")}"]`)[0] || {}).innerText].filter(Boolean).join(" ").replace(/[_-]/g, " "))));
+    if (a.where === "site" && signing && !birth && !vis('input[type="password"]').length) {
+      const ageBoxes = boxes.filter((el) => isAttest(labelOf(el)) && !TERMS.test(labelOf(el)));
+      const btns = vis("button, [role=button], input[type=submit]").filter((b) => !chrome_(b) && !cookieBanner(b) && !disabled(b)
+        && label(b).length <= 80 && isAttest(lower(label(b))));
+      const box = ageBoxes.length === 1 && ageBoxes[0].checked !== true ? ageBoxes[0] : null;
+      const btn = !ageBoxes.length && btns.length === 1 ? btns[0] : null;
+      if (box || btn) ageGate = () => {
+        if (!(pol.sign_up && pol.accept_terms)) return stop("terms", "policy");
+        click(box || btn);
+        return { route: "terms", outcome: "clicked", age: true, termsUrl: null };
+      };
+    }
+  }
   const termsLink = (els) => {
     for (const el of els) {
       const lab = (el.getAttribute("id") && all(`label[for="${el.getAttribute("id").replace(/"/g, "")}"]`)[0]) || el.closest("label") || el.parentElement;
@@ -1050,6 +1079,7 @@ function signInPage(arg) {
     click(sub[0]);
     return { route: "autofill", outcome: "clicked" };
   }
+  if (ageGate) return ageGate();
   // A site's first-time questions right after a sign-up this run ("Let's get to know you better": Cohere's
   // /welcome/about-you, 2026-12-15). Only on a page that asks about you, only with sign_up
   // (an account that hasn't finished them): fill empty name fields with the provider account's display name (from its chooser, a.name) when known;
@@ -1158,6 +1188,7 @@ function signInPage(arg) {
     return { route: "terms", outcome: "clicked", termsUrl };
   }
   // (a) provider SSO
+  if (ageGate) return ageGate();
   if (allow("sso") && !tried.sso && (a.providers || []).length) {
     for (const p of a.providers) {
       const name = p === "microsoft" ? "(microsoft|azure|outlook)" : p;
