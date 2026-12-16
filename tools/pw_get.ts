@@ -340,6 +340,27 @@ function whereAmI(page: WPage): Promise<string | null> {
   }).catch(() => null);
 }
 
+/** Press the button called `text`: by its accessible name, or else the one visible button whose own words are exactly that (a
+ * design system's button can carry another accessible name: Cohere's Continue). */
+async function pressNamed(page: WPage, text: string): Promise<boolean> {
+  if (
+    await page.getByRole("button", { name: text, exact: true }).first().click({ timeout: 4000 })
+      .then(() => true, () => false)
+  ) return true;
+  const tagged = await page.evaluate((t: string) => {
+    const norm = (x: string) => x.replace(/\s+/g, " ").trim();
+    const hits = Array.from(document.querySelectorAll<HTMLElement>("button,[role=button],input[type=submit]"))
+      .filter((e) => e.offsetParent !== null && norm(e.innerText || (e as HTMLInputElement).value || "") === norm(t));
+    document.querySelectorAll("[data-ks-press]").forEach((e) => e.removeAttribute("data-ks-press"));
+    if (hits.length !== 1) return false;
+    hits[0].setAttribute("data-ks-press", "1");
+    return true;
+  }, text).catch(() => false);
+  if (!tagged) return false;
+  return await (page as unknown as { locator(s: string): { click(o: { timeout: number }): Promise<void> } })
+    .locator("[data-ks-press]").click({ timeout: 4000 }).then(() => true, () => false);
+}
+
 /** Presses through welcome questions on the recipe's own domains; with `email` (sign-up allowed) it also fills empty name fields.
  * Returns what it did (kind and words), at most 6 presses. */
 export async function answerWelcome(page: WPage, domains: string[], email?: string): Promise<string[]> {
@@ -353,8 +374,7 @@ export async function answerWelcome(page: WPage, domains: string[], email?: stri
     if (email && await fillNames(page, namesFrom(email))) {
       done.push("filled the name fields");
       await page.waitForTimeout(600);
-      const go = await page.getByRole("button", { name: "Continue", exact: true }).first().click({ timeout: 4000 })
-        .then(() => true, () => false);
+      const go = await pressNamed(page, "Continue");
       if (go) {
         done.push('button "Continue"');
         await page.waitForTimeout(2500);
@@ -400,7 +420,7 @@ export async function answerWelcome(page: WPage, domains: string[], email?: stri
           const r = document.querySelectorAll("input[type=radio],[role=radio]")[i] as HTMLElement | undefined;
           r?.click();
         }, at);
-      } else await page.getByRole("button", { name: mv.text, exact: true }).first().click({ timeout: 4000 });
+      } else if (!await pressNamed(page, mv.text)) throw new Error("not pressed");
     } catch {
       dead.add(mv.text);
       continue;

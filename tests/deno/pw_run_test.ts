@@ -1138,3 +1138,21 @@ Deno.test({
     }
   },
 });
+
+Deno.test({
+  name: "playwright welcome: a Continue whose accessible name is something else is still pressed, by its own words",
+  ignore: !HAVE,
+  async fn() {
+    const html = `<!doctype html><title>t</title><h1>Let's get to know you</h1>
+      <label>First name <input id=f name=firstName></label><label>Last name <input id=l name=lastName></label>
+      <button type=button aria-label="step one of three" onclick="if (f.value && l.value) { document.body.textContent = 'done'; document.title = 'through' }">Continue</button>`;
+    await withPage("demo.test", { "/keys": html }, async (page) => {
+      // deno-lint-ignore no-explicit-any
+      const p = page as any;
+      await p.goto("https://demo.test/keys");
+      const { answerWelcome } = await import("../../tools/pw_get.ts");
+      const done = await answerWelcome(p, ["demo.test"], "jane.doe@example.org");
+      assertEquals(await p.title(), "through", JSON.stringify(done));
+    });
+  },
+});
