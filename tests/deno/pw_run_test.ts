@@ -590,6 +590,30 @@ Deno.test({
 });
 
 Deno.test({
+  name: "playwright revoke: a consent banner in a shadow root over the list is declined, never accepted",
+  ignore: !HAVE,
+  async fn() {
+    const rows = [{ name: "production", button: true }, { name: "ks-test-ours", button: true }];
+    const banner = `<div id=transcend-shadow-root></div><script>
+      const host = document.getElementById('transcend-shadow-root');
+      host.style.cssText = 'position:fixed;inset:0;z-index:99';
+      host.attachShadow({ mode: 'open' }).innerHTML = '<div style="position:fixed;inset:0;background:rgba(0,0,0,.3)">'
+        + '<button id=a>Agree</button><button id=r>Reject All, Except Strictly Necessary</button></div>';
+      host.shadowRoot.getElementById('a').onclick = () => { sessionStorage.agreed = '1'; host.remove(); };
+      host.shadowRoot.getElementById('r').onclick = () => { sessionStorage.declined = '1'; host.remove(); };
+      if (sessionStorage.declined || sessionStorage.agreed) host.remove();
+    </script>`;
+    await withPage("divs.test", { "/**": DIV_LIST(rows) + banner }, async (page) => {
+      const r = await runRevoke(page, divTarget, divOpts);
+      assertEquals(r.status, "revoked", r.reason);
+      assertEquals(await page.evaluate(() => sessionStorage.agreed ?? null), null);
+      assertEquals(await page.evaluate(() => sessionStorage.declined), "1");
+      assertEquals(await page.evaluate(() => JSON.parse(sessionStorage.rows)), [rows[0]]);
+    });
+  },
+});
+
+Deno.test({
   name: "playwright revoke: our row has no delete button and another row has one: nothing is pressed",
   ignore: !HAVE,
   async fn() {
