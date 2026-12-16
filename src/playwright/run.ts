@@ -705,9 +705,11 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
               found = (await copied(page, clipNonce + "w", s.prefix)).filter((k) => !before!.has(k));
             }
           } else {
-            found = [...(await candidates(page, s.prefix)), ...(await copied(page, clipNonce, s.prefix))].filter((k) =>
-              !before!.has(k)
-            );
+            // what the site's own Copy button wrote is the key, whatever else appeared with it (a masked row, an id)
+            const clip = [...new Set(await copied(page, clipNonce, s.prefix))].filter((k) => !before!.has(k));
+            found = clip.length === 1
+              ? clip
+              : [...(await candidates(page, s.prefix)), ...clip].filter((k) => !before!.has(k));
           }
           // a dialog that shows a key's id beside the full key (Honeycomb: id, and id+secret): a string that is wholly
           // inside another candidate is not a second key

@@ -827,3 +827,40 @@ $('go').onclick=(e)=>{e.preventDefault();setTimeout(()=>{history.pushState({},''
     }
   },
 });
+
+Deno.test({
+  name:
+    "playwright run: what the dialog's Copy button writes is the key, though another new long string appears with it",
+  ignore: !HAVE,
+  async fn() {
+    const html = `<!doctype html><title>Keys</title><body><button id=go>Create</button><div id=out></div>
+<script>const k='zz_'+'A1b2C3d4E5f6G7h8I9j0K1l2';
+document.getElementById('go').onclick=()=>{document.getElementById('out').innerHTML=
+  '<code>'+k+'</code><button id=cp>Copy API key</button><p>request req_0123456789abcdefghij0123</p>';
+  document.getElementById('cp').onclick=()=>navigator.clipboard.writeText(k)};</script>`;
+    const plan = mini("copy", [
+      { type: "customStep", name: "keystand.mint", parameters: { selectors: [["text/Create"]] } },
+      { type: "customStep", name: "keystand.readKey", parameters: { reveal: { text: "Copy API key" } } },
+    ]);
+    const dir = await Deno.makeTempDir({ prefix: "keystand-pw-" });
+    const s = await launchFresh(dir);
+    try {
+      // deno-lint-ignore no-explicit-any
+      await (s.page as any).context().route(
+        "https://copy.test/**",
+        // deno-lint-ignore no-explicit-any
+        (r: any) => r.fulfill({ status: 200, contentType: "text/html", body: html }),
+      );
+      const r = await runPlan(s.page, plan, {
+        mode: "mint",
+        approveMint: () => Promise.resolve(true),
+        engineSource: null,
+      });
+      assertEquals(r.status, "minted");
+      assertEquals(r.takeKey(), "zz_A1b2C3d4E5f6G7h8I9j0K1l2");
+    } finally {
+      await s.close();
+      await Deno.remove(dir, { recursive: true }).catch(() => {});
+    }
+  },
+});
