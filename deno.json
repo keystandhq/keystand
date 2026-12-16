@@ -13,6 +13,7 @@
     "pw-canary": "deno run -A tools/pw_canary.ts",
     "pw-get": "deno run -A tools/pw_get.ts",
     "pw-revoke": "deno run -A tools/pw_revoke.ts",
+    "learn-muse": "deno run -A tools/muse/record.ts",
     "test-pw": "deno test -A tests/deno/pw_plan_test.ts tests/deno/pw_run_test.ts tests/deno/pw_signin_test.ts tests/deno/pw_tools_test.ts tests/deno/pair_playwright_test.ts",
     "recipes": "deno run --no-prompt --allow-read --allow-write --allow-run=git --allow-env tools/recipes.ts",
     "test": "deno task -q recipes && KEYSTAND_DEV=1 deno run --no-prompt --allow-read --allow-write --allow-run tools/test.ts",
