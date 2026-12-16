@@ -616,7 +616,10 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
               !before!.has(k)
             );
           }
-          const uniq = [...new Set(found)];
+          // a dialog that shows a key's id beside the full key (Honeycomb: id, and id+secret): a string that is wholly
+          // inside another candidate is not a second key
+          const all = [...new Set(found)];
+          const uniq = all.filter((k) => !all.some((o) => o !== k && o.includes(k)));
           if (uniq.length === 1) key = uniq[0];
           else if (uniq.length > 1) {
             throw new Error(`step ${i}: ${uniq.length} new key-like strings; not guessing which one is the key`);

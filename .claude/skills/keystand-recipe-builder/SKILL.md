@@ -68,6 +68,10 @@ Playwright runner will do).
 
 ## 3. Write it flexibly
 
+- Write it **in phases**: `recipes/phases/<site>.json` with `signUp`, `signIn`, `onboarding`, `create`, `revoke`,
+  `deleteAccount` (`docs/recipes.md`, "Writing a recipe in phases"), then `deno task recipe-phases`. Onboarding is
+  different on every site: one line in `signUp.screens` per screen seen, one `onboarding` step per screen to clear.
+  Always look for the delete-account page too and write it into `deleteAccount` (or `not-offered`, with where you looked).
 - Every control that could be worded two ways gets alternatives. Every first-time screen gets an `optional: true`
   step, never on or after the mint.
 - Anything the user chooses is a `{scope:NAME}` or `{scope:NAME|Default}`, not a hardcoded branch.
@@ -76,6 +80,9 @@ Playwright runner will do).
 - Revoke is half the recipe: choose the strongest row identity the page allows, record it at creation (`learn mint`
   reports `revokeRow`), and test at a narrow window width too (hidden columns broke Groq's pin).
 - The mint is never retried; a step that can run twice must be safe twice.
+- When the create button is in a dialog, pin the `mints` click to that dialog's own submit button. "Create" alone also
+  matches the button behind the dialog (Honeycomb) and an onboarding wizard's "Create account" (AgentMail).
+- Revoke a key *after it has been used* (run `check` first): some sites then ask for its name typed (AgentMail).
 - Not expressible yet (conditionals on a recognised screen, per-variant branches, a wait for a bot check)? Do not
   fake it with a brittle step. Write what you saw into `note`, make the nearest safe recipe, and add it to the
   engine backlog (`docs/roadmap.md`) with the screen's description (counts and words, no page text).
