@@ -1114,3 +1114,23 @@ Deno.test({
     }
   },
 });
+
+Deno.test({
+  name: 'playwright run: an optional Skip is not the page\'s "Skip to content" link',
+  ignore: !HAVE,
+  async fn() {
+    const html = `<!doctype html><title>t</title>
+      <a href="#main" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)">Skip to content</a>
+      <main id=main><button id=mk>Create Key</button><p id=o></p></main>
+      <script>mk.onclick=()=>{o.textContent='sk_'+'Zz9Yy8Xx7Ww6Vv5Uu4Tt3Ss2Rr1Qq0Pp'};</script>`;
+    const plan = mini("skiplink", [
+      { type: "click", selectors: [["aria/Skip"], ["text/Skip"]], keystand: { optional: true } },
+      { type: "customStep", name: "keystand.mint", parameters: { selectors: [["aria/Create Key"]] } },
+      { type: "customStep", name: "keystand.readKey", parameters: { prefix: "sk_" } },
+    ]);
+    await withPage("skiplink.test", { "/**": html }, async (page) => {
+      const r = await runPlan(page, plan, { mode: "mint", approveMint: () => Promise.resolve(true) });
+      assertEquals(r.status, "minted", String(r.error));
+    });
+  },
+});

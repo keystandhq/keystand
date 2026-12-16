@@ -219,6 +219,12 @@ async function find(
           if (!(await el.isVisible().catch(() => false))) continue;
           if (re && !re.test(await el.innerText().catch(() => ""))) continue;
           if (labels.length && isSel(l) && !(await labelled(el))) continue;
+          // a page's "Skip to content" link is "visible" (a 1 px box) and cannot be pressed: a recipe's Skip is not it
+          if (
+            (l.kind === "name" || l.kind === "role" || l.kind === "text") && !exact &&
+            !labels.some((x) => x.startsWith("skip to")) &&
+            /^\s*skip (to\b|navigation)/i.test(await el.innerText().catch(() => ""))
+          ) continue;
           vis.push(el);
         }
         if (vis.length) {
