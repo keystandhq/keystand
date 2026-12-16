@@ -13,6 +13,7 @@ import { realVault } from "../helper/pwvault.ts";
 import { resolveBin } from "../helper/stores/runner.ts";
 import { TERMINAL_CONSENT_REQUIRED, terminalConsent } from "../helper/consent.ts";
 import { CONSENT_FIRST } from "./consent.ts";
+import { tokenFromCopy } from "../helper/pwclip.ts";
 import { parsePlace, placeWords, type PwPlace, readPlace, writePlace } from "../helper/pwplace.ts";
 
 export const BROWSER_FILE = "browser.json";
@@ -47,6 +48,10 @@ export interface PwIO {
   };
   doppler: () => Promise<string | null>;
   place: { read(p: PwPlace): Promise<string | null>; write(p: PwPlace, token: string): Promise<string | null> };
+  /** wait for the human to press Copy in the extension (macOS); absent = ask them to paste */
+  copyClick?: (profile: string, say: (s: string) => void) => Promise<string | null>;
+  /** does Chrome answer with the token just saved? null = could not be tried */
+  ping?: (runner: { dir: string; deno: string }, profile: string) => Promise<boolean | null>;
   term: { stdinTty(): boolean; hidden(prompt: string): Promise<string | null>; stdin(): Promise<string> };
   now: () => Date;
 }
@@ -59,6 +64,24 @@ export function realPwIO(): PwIO {
     doppler: v.doppler,
     place: { read: readPlace, write: writePlace },
     kind: v.kind,
+    ...(Deno.build.os === "darwin" ? { copyClick: tokenFromCopy } : {}),
+    ping: async (runner, profile) => {
+      try {
+        const p = new Deno.Command(runner.deno, {
+          args: ["run", "-A", "--no-prompt", "tools/pw_ping.ts"],
+          cwd: runner.dir,
+          stdin: "piped",
+          stdout: "null",
+          stderr: "null",
+        }).spawn();
+        const w = p.stdin.getWriter();
+        await w.write(new TextEncoder().encode(profile));
+        await w.close();
+        return (await p.status).success;
+      } catch {
+        return null;
+      }
+    },
     term: {
       stdinTty: () => Deno.stdin.isTerminal(),
       hidden: async (p) => {
@@ -213,9 +236,10 @@ export async function cmdPairPlaywright(c: Ctx, flags: Flags, io: PwIO = realPwI
       );
     }
   } else {
-    let raw: string | null;
+    let raw: string | null = null;
     if (useStdin) raw = await io.term.stdin();
-    else {
+    else if (io.copyClick && !asJson && !chromeDir) raw = await io.copyClick(profile, (s) => c.out(s));
+    if (!raw && !useStdin) {
       if (!asJson) {
         c.out(
           "In Chrome open the Playwright Extension, press its Copy button for the token, and paste it here (nothing shows):",
@@ -268,6 +292,11 @@ export async function cmdPairPlaywright(c: Ctx, flags: Flags, io: PwIO = realPwI
   await writeBrowser(home, { backend, playwright: pairing });
   const dsc = describePwToken(token!);
   token = null;
+  if (!asJson && pairing.runner && io.ping) {
+    const up = await io.ping(pairing.runner, profile);
+    if (up === true) c.out("Connected to Chrome.");
+    else if (up === false) c.out("Saved, but Chrome didn't answer with this token. Is Chrome open on that profile?");
+  }
   say(
     { paired: true, profile, where, backend, token: dsc },
     `paired: the Playwright Extension in Chrome profile ${profile} (token ${dsc}, in ${
