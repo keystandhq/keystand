@@ -468,6 +468,30 @@ Deno.test("muse phases: an account deletion with a goto or a wordless click is k
   assertEquals(phasesFromRecording(rows({ do: "click", text: "Delete account" })).deleteAccount.run?.length, 2);
 });
 
+Deno.test("a generated id inside a library's prefix is not a selector: the placeholder is", () => {
+  const page = "dashboard.example.com/keys";
+  const rows = [
+    { kind: "run", label: "ks-muse-ab12" },
+    { kind: "step", do: "click", text: "Create Key", page },
+    {
+      kind: "step",
+      do: "fill",
+      value: "ks-muse-ab12",
+      el: { tag: "input", id: "base-ui-_r_2l_", placeholder: "Project name" },
+      page,
+    },
+    { kind: "step", do: "click", text: "Create a Key", creates_key: true, page },
+  ];
+  const fill = phasesFromRecording(rows as Parameters<typeof phasesFromRecording>[0]).create.find((s) =>
+    s.action === "fill"
+  );
+  if (
+    fill?.selector !== '[placeholder="Project name"]' && !String(fill?.selector).includes('placeholder="Project name"')
+  ) {
+    throw new Error(`selector: ${fill?.selector}`);
+  }
+});
+
 Deno.test("what a sign-up asks you to agree to is kept, with its links", () => {
   const seen: RecRow = {
     kind: "seen",

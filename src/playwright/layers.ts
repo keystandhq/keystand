@@ -44,6 +44,7 @@ export interface LayerPage extends Root {
 export const DIALOG_SEL = '[role=dialog], [role=alertdialog], [aria-modal="true"], dialog[open]';
 const BANNER_SEL = [
   '[id*="cookie" i]',
+  '[role="dialog"][aria-label*="cookie" i]', // Osano: nothing in its id or classes says what it is (Railway)
   '[class*="cookie" i]',
   '[id*="consent" i]',
   '[class*="consent" i]',
@@ -59,7 +60,7 @@ const BANNER_SEL = [
 ].join(", ");
 // declining wording only: never accept / allow / agree / ok / got it
 const DECLINE_RE =
-  /^(reject( all)?|decline( all)?|deny( all)?|refuse( all)?|disagree|necessary( cookies)?( only)?|only (necessary|essential)( cookies)?|essential( cookies)?( only)?|(reject|decline)( all)? (non[- ]?essential|optional)( cookies)?|(reject|decline)( all)?,? except (strictly )?(necessary|essential)( cookies)?|no,? thanks|continue without accepting)$/i;
+  /^(reject( all)?( cookies)?|decline( all)?( cookies)?|deny( all)?|refuse( all)?|disagree|necessary( cookies)?( only)?|only (necessary|essential)( cookies)?|essential( cookies)?( only)?|(reject|decline)( all)? (non[- ]?essential|optional)( cookies)?|(reject|decline)( all)?,? except (strictly )?(necessary|essential)( cookies)?|no,? thanks|continue without accepting)$/i;
 const CLOSE_RE = /^(close|dismiss|×|✕|x)$/i;
 // a sign-in provider's own window is not ours to close
 const PROVIDER_RE = /(^|\.)(accounts\.google\.com|github\.com|login\.microsoftonline\.com|appleid\.apple\.com)$/i;

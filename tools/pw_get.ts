@@ -16,7 +16,7 @@ import {
 import { checkKey, type CheckVerdict } from "./pw_check.ts";
 import { emailCodeReader } from "./pw_gmail.ts";
 import { jobPolicy } from "../src/helper/policy.ts";
-import { nextMove, welcomeValues } from "../src/playwright/welcome.ts";
+import { isApplication, nextMove, welcomeValues } from "../src/playwright/welcome.ts";
 import { urlOn } from "../src/core/pyurl.ts";
 import * as fs from "../src/core/fs.ts";
 
@@ -446,6 +446,11 @@ export async function answerWelcome(
   let lastSkip: { screen: string; text: string } | null = null;
   for (let i = 0; i < 6 + dead.size && dead.size < 5; i++) {
     if (!urlOn(page.url(), domains)) break;
+    const said = await page.evaluate(() => (document.body?.innerText ?? "").slice(0, 4000)).catch(() => "");
+    if (isApplication(page.url(), String(said ?? ""))) {
+      done.push("stopped: a waitlist or access application");
+      break;
+    }
     if (email && terms && await tickTerms(page)) {
       done.push("terms/clicked");
       await page.waitForTimeout(400);
