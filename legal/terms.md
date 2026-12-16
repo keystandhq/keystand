@@ -188,8 +188,9 @@ in your stores until you revoke them, so revoke the ones you no longer need firs
   our agreement.
 - **Your rights as a consumer.** Nothing in these terms limits rights you have under consumer law that can't be
   limited by agreement.
-- **Governing law and disputes.** [JURISDICTION TO BE CHOSEN: the governing law and the courts for disputes have not
-  been chosen yet. Until they are, these terms pick no law and no court.] Before starting any formal claim, please
-  raise the problem with us on GitHub so we can try to settle it informally.
+- **Governing law and disputes.** These terms, and any dispute about them or about Keystand, are governed by the laws
+  of Singapore, and the courts of Singapore have exclusive jurisdiction. If you use Keystand as a consumer, this doesn't
+  take away any protection the law where you live gives you, or any right to bring a claim in your local courts. Before
+  starting any formal claim, please raise the problem with us on GitHub so we can try to settle it informally.
 
 Contact: github.com/keystandhq/keystand (issues for questions, private vulnerability reporting for security).
