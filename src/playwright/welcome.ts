@@ -7,7 +7,7 @@ const NEUTRAL: RegExp[] = [
   /\b(not sure|unsure|don'?t know|just (exploring|looking|browsing)|exploring|browsing)\b/i,
   /\b(prefer not|rather not|decline)\b/i,
   /\b(other|something else|none of (these|the above)|none)\b/i,
-  /\b(personal|hobby|side project|small or personal|learning|student|testing|trying)\b/i,
+  /\b(personal|individual|just me|myself|solo|hobby|side projects?|small or personal|learning|student|testing|trying)\b/i,
 ];
 
 /** Buttons that move past a question without answering. */

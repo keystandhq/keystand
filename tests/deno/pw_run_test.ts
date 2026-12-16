@@ -4,6 +4,7 @@ import { ROOT } from "./_helpers.ts";
 import { planRecipe } from "../../src/playwright/plan.ts";
 import { runPlan } from "../../src/playwright/run.ts";
 import { launchFresh } from "../../tools/pw_connect.ts";
+import { answerWelcome } from "../../tools/pw_get.ts";
 
 const HAVE = !!(Deno.env.get("KEYSTAND_PW_CORE") || Deno.env.get("KEYSTAND_PW_LIVE"));
 
@@ -889,5 +890,28 @@ Deno.test({
         assertEquals(r.status, want, html);
       });
     }
+  },
+});
+
+Deno.test({
+  name: "playwright welcome: a Dismiss that sits under the welcome overlay doesn't stop the questions being answered",
+  ignore: !HAVE,
+  async fn() {
+    const html =
+      `<!doctype html><title>t</title><div style="height:40px">Maintenance on Sunday <button>Dismiss</button></div>
+      <div id=w style="position:fixed;inset:0;background:#fff"><h1>How will you be using Demo?</h1>
+        <label><input type=radio name=u value=i> Individual Build side projects</label>
+        <label><input type=radio name=u value=o> Organization Collaborate with your team</label>
+        <button onclick="if (document.querySelector('[value=i]').checked) w.remove()">Next</button></div>`;
+    await withPage("demo.test", { "/**": html }, async (page) => {
+      await page.goto("https://demo.test/keys");
+      // deno-lint-ignore no-explicit-any
+      const moves = await answerWelcome(page as any, ["demo.test"]);
+      assertEquals(moves.slice(0, 2), [
+        'option "Individual Build side projects"',
+        'advance "Next"',
+      ], JSON.stringify(moves));
+      assertEquals(await page.locator("#w").count(), 0);
+    });
   },
 });

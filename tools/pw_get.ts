@@ -324,7 +324,10 @@ function whereAmI(page: WPage): Promise<string | null> {
 export async function answerWelcome(page: WPage, domains: string[], email?: string): Promise<string[]> {
   const done: string[] = [];
   let optionChosen = false;
-  for (let i = 0; i < 6; i++) {
+  // a control that could not be pressed (a site banner's Dismiss behind the welcome overlay, OpenRouter) is left out of the
+  // next look instead of ending the questions
+  const dead = new Set<string>();
+  for (let i = 0; i < 6 + dead.size && dead.size < 5; i++) {
     if (!urlOn(page.url(), domains)) break;
     if (email && await fillNames(page, namesFrom(email))) {
       done.push("filled the name fields");
@@ -362,7 +365,10 @@ export async function answerWelcome(page: WPage, domains: string[], email?: stri
       return { options, buttons };
     }).catch(() => null);
     if (!seen) break;
-    const mv = nextMove(optionChosen ? { options: [], buttons: seen.buttons, afterOption: true } : seen);
+    const buttons = seen.buttons.filter((b) => !dead.has(b.replace(/\s+/g, " ").trim()));
+    const mv = nextMove(
+      optionChosen ? { options: [], buttons, afterOption: true } : { options: seen.options, buttons },
+    );
     if (!mv) break;
     try {
       if (mv.kind === "option" && seen.options.length) {
@@ -375,7 +381,8 @@ export async function answerWelcome(page: WPage, domains: string[], email?: stri
         }, at);
       } else await page.getByRole("button", { name: mv.text, exact: true }).first().click({ timeout: 4000 });
     } catch {
-      break;
+      dead.add(mv.text);
+      continue;
     }
     done.push(`${mv.kind} "${mv.text.slice(0, 40)}"`);
     optionChosen = mv.kind === "option" ? true : false;
