@@ -590,6 +590,30 @@ Deno.test({
 });
 
 Deno.test({
+  name: "playwright revoke: a consent banner in a shadow root over the list is declined, never accepted",
+  ignore: !HAVE,
+  async fn() {
+    const rows = [{ name: "production", button: true }, { name: "ks-test-ours", button: true }];
+    const banner = `<div id=transcend-shadow-root></div><script>
+      const host = document.getElementById('transcend-shadow-root');
+      host.style.cssText = 'position:fixed;inset:0;z-index:99';
+      host.attachShadow({ mode: 'open' }).innerHTML = '<div style="position:fixed;inset:0;background:rgba(0,0,0,.3)">'
+        + '<button id=a>Agree</button><button id=r>Reject All, Except Strictly Necessary</button></div>';
+      host.shadowRoot.getElementById('a').onclick = () => { sessionStorage.agreed = '1'; host.remove(); };
+      host.shadowRoot.getElementById('r').onclick = () => { sessionStorage.declined = '1'; host.remove(); };
+      if (sessionStorage.declined || sessionStorage.agreed) host.remove();
+    </script>`;
+    await withPage("divs.test", { "/**": DIV_LIST(rows) + banner }, async (page) => {
+      const r = await runRevoke(page, divTarget, divOpts);
+      assertEquals(r.status, "revoked", r.reason);
+      assertEquals(await page.evaluate(() => sessionStorage.agreed ?? null), null);
+      assertEquals(await page.evaluate(() => sessionStorage.declined), "1");
+      assertEquals(await page.evaluate(() => JSON.parse(sessionStorage.rows)), [rows[0]]);
+    });
+  },
+});
+
+Deno.test({
   name: "playwright revoke: our row has no delete button and another row has one: nothing is pressed",
   ignore: !HAVE,
   async fn() {
@@ -1195,6 +1219,24 @@ Deno.test({
 });
 
 Deno.test({
+  name: "playwright welcome: a Continue whose accessible name is something else is still pressed, by its own words",
+  ignore: !HAVE,
+  async fn() {
+    const html = `<!doctype html><title>t</title><h1>Let's get to know you</h1>
+      <label>First name <input id=f name=firstName></label><label>Last name <input id=l name=lastName></label>
+      <button type=button aria-label="step one of three" onclick="if (f.value && l.value) { document.body.textContent = 'done'; document.title = 'through' }">Continue</button>`;
+    await withPage("demo.test", { "/keys": html }, async (page) => {
+      // deno-lint-ignore no-explicit-any
+      const p = page as any;
+      await p.goto("https://demo.test/keys");
+      const { answerWelcome } = await import("../../tools/pw_get.ts");
+      const done = await answerWelcome(p, ["demo.test"], "jane.doe@example.org");
+      assertEquals(await p.title(), "through", JSON.stringify(done));
+    });
+  },
+});
+
+Deno.test({
   name: "playwright run: a cookie banner that says Reject Non-Essential is declined, never accepted",
   ignore: !HAVE,
   async fn() {
@@ -1213,6 +1255,24 @@ Deno.test({
       const r = await runPlan(page, plan, { mode: "mint", approveMint: () => Promise.resolve(true) });
       assertEquals(r.status, "minted", String(r.error));
       assertEquals(await page.evaluate(() => document.getElementById("acc")!.textContent), "");
+    });
+  },
+});
+
+Deno.test({
+  name: "playwright welcome: an empty dialog element on the page doesn't hide the question's own Continue",
+  ignore: !HAVE,
+  async fn() {
+    const html = `<!doctype html><title>t</title><div role=dialog aria-modal=true style="width:2px;height:2px"></div>
+      <h1>What is your role?</h1><div><div role=radio aria-checked=false aria-label="Researcher" onclick="this.setAttribute('aria-checked','true')">Researcher</div></div><div><div role=radio aria-checked=false aria-label="Other" onclick="this.setAttribute('aria-checked','true')">Other</div></div>
+      <button onclick="if (document.querySelector('[aria-checked=true]')) { document.body.textContent = 'done'; document.title = 'through' }">Continue</button>`;
+    await withPage("demo.test", { "/keys": html }, async (page) => {
+      // deno-lint-ignore no-explicit-any
+      const p = page as any;
+      await p.goto("https://demo.test/keys");
+      const { answerWelcome } = await import("../../tools/pw_get.ts");
+      const done = await answerWelcome(p, ["demo.test"]);
+      assertEquals(await p.title(), "through", JSON.stringify(done));
     });
   },
 });

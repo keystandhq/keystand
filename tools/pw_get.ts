@@ -171,6 +171,19 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
       }
       r = await run();
       signin = [...si.steps, ...form.map((m) => `welcome: ${m}`)];
+      // some sites draw the keys page for a moment and only then send a new account to their terms (Voyage): the same
+      // routine gets one more look, still as this run's sign-up. Nothing has been created: a run is never signed out after its create click
+      if (r.status === "needs-login" && si.steps.some((x) => /sso\/(clicked|native-click)/.test(x))) {
+        // deno-lint-ignore no-explicit-any
+        const again = await signInSSO(s.page as any, plan, fns, {
+          profile: o.profileEmail,
+          providers: recipe.signIn?.sso ?? ["google"],
+          policy: o.policy,
+          signup: true,
+        });
+        signin = [...signin, ...again.steps];
+        if (again.ok) r = await run();
+      }
     }
     // the site's terms, asked for on top of the keys page itself
     if (r.status === "error" && r.untouched && r.layers?.page === "terms" && o.profileEmail) {
@@ -372,6 +385,27 @@ function whereAmI(page: WPage): Promise<string | null> {
   }).catch(() => null);
 }
 
+/** Press the button called `text`: by its accessible name, or else the one visible button whose own words are exactly that (a
+ * design system's button can carry another accessible name: Cohere's Continue). */
+async function pressNamed(page: WPage, text: string): Promise<boolean> {
+  if (
+    await page.getByRole("button", { name: text, exact: true }).first().click({ timeout: 4000 })
+      .then(() => true, () => false)
+  ) return true;
+  const tagged = await page.evaluate((t: string) => {
+    const norm = (x: string) => x.replace(/\s+/g, " ").trim();
+    const hits = Array.from(document.querySelectorAll<HTMLElement>("button,[role=button],input[type=submit]"))
+      .filter((e) => e.offsetParent !== null && norm(e.innerText || (e as HTMLInputElement).value || "") === norm(t));
+    document.querySelectorAll("[data-ks-press]").forEach((e) => e.removeAttribute("data-ks-press"));
+    if (hits.length !== 1) return false;
+    hits[0].setAttribute("data-ks-press", "1");
+    return true;
+  }, text).catch(() => false);
+  if (!tagged) return false;
+  return await (page as unknown as { locator(s: string): { click(o: { timeout: number }): Promise<void> } })
+    .locator("[data-ks-press]").click({ timeout: 4000 }).then(() => true, () => false);
+}
+
 /** Presses through welcome questions on the recipe's own domains; with `email` (sign-up allowed) it also fills empty name fields.
  * Returns what it did (kind and words), at most 6 presses. */
 /** Ticks the one unticked "I agree to the Terms" box of a new account's form (the user's accept_terms setting). A box that also
@@ -436,9 +470,10 @@ export async function answerWelcome(
             .catch(() => false)
         ) continue;
         if (
-          await page.getByRole("button", { name, exact: true }).first().click({
-            timeout: name === "Continue" ? 4000 : 1200,
-          }).then(() => true, () => false)
+          await (name === "Continue"
+            ? pressNamed(page, name)
+            : page.getByRole("button", { name, exact: true }).first().click({ timeout: 1200 })
+              .then(() => true, () => false))
         ) {
           go = name;
           break;
@@ -466,7 +501,7 @@ export async function answerWelcome(
       // while a dialog or modal is up, only its own controls count: the page behind it is covered anyway
       const overlay = Array.from(
         document.querySelectorAll("[role=dialog],[role=alertdialog],[aria-modal=true],dialog[open]"),
-      ).filter(vis);
+      ).filter((e) => vis(e) && !!(e as HTMLElement).innerText?.trim()); // an empty dialog element covers nothing (Cohere)
       const scope: ParentNode[] = overlay.length ? overlay : [document];
       const buttons = scope.flatMap((r) => Array.from(r.querySelectorAll("button,[role=button],input[type=submit]")))
         .filter(vis).map((
@@ -493,7 +528,7 @@ export async function answerWelcome(
           const r = document.querySelectorAll("input[type=radio],[role=radio]")[i] as HTMLElement | undefined;
           r?.click();
         }, at);
-      } else await page.getByRole("button", { name: mv.text, exact: true }).first().click({ timeout: 4000 });
+      } else if (!await pressNamed(page, mv.text)) throw new Error("not pressed");
     } catch {
       dead.add(mv.text);
       continue;

@@ -56,10 +56,11 @@ const BANNER_SEL = [
   '[id*="cookiebot" i]',
   '[id*="didomi" i]',
   '[id*="osano" i]',
+  "#transcend-shadow-root", // Transcend (Airtable): the banner is in this host's open shadow root
 ].join(", ");
 // declining wording only: never accept / allow / agree / ok / got it
 const DECLINE_RE =
-  /^(reject( all)?( cookies)?|reject (all )?(non-essential|optional)( cookies)?|decline( all)?( optional| non-essential)?( cookies)?|deny( all)?|refuse( all)?|disagree|necessary( cookies)?( only)?|only (necessary|essential)( cookies)?|essential( cookies)?( only)?|no,? thanks|continue without accepting)$/i;
+  /^(reject( all)?|decline( all)?|(reject|decline)( all)? cookies|deny( all)?|refuse( all)?|disagree|necessary( cookies)?( only)?|only (necessary|essential)( cookies)?|essential( cookies)?( only)?|(reject|decline)( all)? (non[- ]?essential|optional)( cookies)?|(reject|decline)( all)?,? except (strictly )?(necessary|essential)( cookies)?|no,? thanks|continue without accepting)$/i;
 const CLOSE_RE = /^(close|dismiss|×|✕|x)$/i;
 // a sign-in provider's own window is not ours to close
 const PROVIDER_RE = /(^|\.)(accounts\.google\.com|github\.com|login\.microsoftonline\.com|appleid\.apple\.com)$/i;
@@ -110,6 +111,36 @@ export interface LayerWatch {
   close(): Promise<void>;
 }
 
+/** Decline or close the consent banners showing on a page (never accept one); how many went. */
+export async function declineBanners(page: LayerPage): Promise<number> {
+  const visible = (l: PwLocator) => l.isVisible().catch(() => false);
+  const boxes = page.locator(BANNER_SEL);
+  const total = Math.min(await boxes.count().catch(() => 0), 12);
+  let done = 0;
+  for (let i = 0; i < total && done < 2; i++) {
+    const box = boxes.nth(i);
+    if (!(await visible(box))) continue;
+    const btns = box.locator("button, a, [role=button], input[type=button], input[type=submit]");
+    const nb = Math.min(await btns.count().catch(() => 0), 12);
+    let clicked = false;
+    for (let j = 0; j < nb && !clicked; j++) {
+      const b = btns.nth(j);
+      if (!(await visible(b))) continue;
+      const t = ((await b.innerText().catch(() => "")) || (await b.getAttribute("aria-label").catch(() => "")) || "")
+        .replace(/\s+/g, " ").trim();
+      if (DECLINE_RE.test(t)) {
+        await b.click({ timeout: 2000 }).then(() => clicked = true, () => {});
+      }
+    }
+    if (!clicked) {
+      const x = box.locator('[aria-label~="close" i], [aria-label~="dismiss" i]').first();
+      if (await visible(x)) await x.click({ timeout: 2000 }).then(() => clicked = true, () => {});
+    }
+    if (clicked) done++;
+  }
+  return done;
+}
+
 export function watchLayers(first: LayerPage, o: WatchOpts): LayerWatch {
   let cur = first;
   const mine: LayerPage[] = [];
@@ -150,30 +181,7 @@ export function watchLayers(first: LayerPage, o: WatchOpts): LayerWatch {
   const visible = (l: PwLocator) => l.isVisible().catch(() => false);
 
   async function dismissBanners(): Promise<number> {
-    const boxes = cur.locator(BANNER_SEL);
-    const total = Math.min(await boxes.count().catch(() => 0), 12);
-    let done = 0;
-    for (let i = 0; i < total && done < 2; i++) {
-      const box = boxes.nth(i);
-      if (!(await visible(box))) continue;
-      const btns = box.locator("button, a, [role=button], input[type=button], input[type=submit]");
-      const nb = Math.min(await btns.count().catch(() => 0), 12);
-      let clicked = false;
-      for (let j = 0; j < nb && !clicked; j++) {
-        const b = btns.nth(j);
-        if (!(await visible(b))) continue;
-        const t = ((await b.innerText().catch(() => "")) || (await b.getAttribute("aria-label").catch(() => "")) || "")
-          .replace(/\s+/g, " ").trim();
-        if (DECLINE_RE.test(t)) {
-          await b.click({ timeout: 2000 }).then(() => clicked = true, () => {});
-        }
-      }
-      if (!clicked) {
-        const x = box.locator('[aria-label~="close" i], [aria-label~="dismiss" i]').first();
-        if (await visible(x)) await x.click({ timeout: 2000 }).then(() => clicked = true, () => {});
-      }
-      if (clicked) done++;
-    }
+    const done = await declineBanners(cur);
     n.bannersDeclined += done;
     return done;
   }
