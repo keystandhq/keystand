@@ -10,7 +10,7 @@ const PHASES = ["signUp", "signIn", "onboarding", "create", "revoke", "deleteAcc
 const REQUIRED = ["signUp", "onboarding", "create", "deleteAccount"];
 const SIGNUP_KEYS = new Set(["screens", "note", "terms"]);
 const DELETE_STATUS = ["not-mapped", "mapped", "tested", "not-offered"];
-const DELETE_KEYS = new Set(["status", "url", "steps", "note"]);
+const DELETE_KEYS = new Set(["status", "url", "steps", "run", "note"]);
 
 /** What a new account agrees to when it signs up (phases.signUp.terms), as seen on a real sign-up. `keystand terms`. */
 export interface SignUpTerms {
@@ -133,6 +133,16 @@ export function lintPhases(p: unknown, site: string | null = null): string[] {
     }
     if (!Array.isArray(d.steps) || !d.steps.length || !d.steps.every((s) => isStr(s) && s.length <= 300)) {
       E.push("phases.deleteAccount.steps: one line per click, in order");
+    }
+    // `run`: the same steps a machine can press (tools/pw_delete.ts); never compiled into a shipped recipe
+    if (d.run !== undefined) {
+      const ok = Array.isArray(d.run) && d.run.length > 0 &&
+        d.run.every((x) =>
+          isObj(x) && (x.do === "click" || x.do === "fill") && isStr(x.text) && x.text.length > 0 &&
+          x.text.length <= 100 &&
+          (x.role === undefined || isStr(x.role)) && (x.do === "fill" ? isStr(x.value) : x.value === undefined)
+        );
+      if (!ok) E.push("phases.deleteAccount.run: a list of {do: click|fill, role?, text, value? (fill only)}");
     }
   } else if (d.status === "not-offered" && !isStr(d.note)) {
     E.push("phases.deleteAccount.note: say where you looked");

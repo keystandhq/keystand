@@ -45,7 +45,12 @@ export interface MusePhases {
   onboarding: V1[];
   create: V1[];
   revoke: { rowText: string; rowButton: string; confirmButton?: string; note: string } | null;
-  deleteAccount: { status: "mapped" | "not-offered"; url?: string; steps: string[] };
+  deleteAccount: {
+    status: "mapped" | "not-offered";
+    url?: string;
+    steps: string[];
+    run?: { do: "click" | "fill"; role?: string; text: string; value?: string }[];
+  };
   notes: string[];
 }
 
@@ -225,6 +230,12 @@ export function phasesFromRecording(rows: RecRow[]): MusePhases {
           ...words.map((w, i) => `${i + 1}. ${w}`),
           `Recorded end state: ${host(rows.find((r) => r.kind === "done")?.page ?? last.page)}.`,
         ],
+        run: rest.slice(acct).map((s) => ({
+          do: s.do === "fill" ? "fill" as const : "click" as const,
+          ...(s.role ? { role: s.role } : {}),
+          text: s.text ?? "",
+          ...(s.do === "fill" ? { value: s.value ?? "" } : {}),
+        })),
       };
     }
   }
