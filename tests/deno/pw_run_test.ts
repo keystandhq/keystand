@@ -865,3 +865,53 @@ Deno.test({
     }
   },
 });
+
+Deno.test({
+  name:
+    "playwright run: reveal scope row reads only the row with our key's name; a key the account already had is never revealed or read",
+  ignore: !HAVE,
+  async fn() {
+    // Webshare: the list draws the new row seconds after the create click, and until then the first eye is another key's
+    const html = (appears: boolean) =>
+      `<!doctype html><title>t</title><button id=mk>Create Token</button><table><tbody id=tb></tbody></table><script>
+      window.eyes = [];
+      const add = (name, value, first) => { const tr = document.createElement('tr');
+        tr.innerHTML = '<td>' + name + '</td><td><span>••••••</span></td><td><button aria-label="toggle password visibility">o</button></td>';
+        tr.querySelector('button').onclick = () => { window.eyes.push(name); tr.querySelector('span').textContent = value; };
+        first ? tb.prepend(tr) : tb.append(tr); };
+      add('production', 'OldKey9Zx8Yw7Vu6Ts5Rq4Pn3Om2', false);
+      mk.onclick = () => { ${
+        appears ? "setTimeout(() => add('ks-test-row', 'NewKey1Ab2Cd3Ef4Gh5Ij6Kl7Mn8', true), 3500);" : ""
+      } };
+    </script>`;
+    const recipe = mini("demo", [
+      { type: "customStep", name: "keystand.mint", parameters: { selectors: [["aria/Create Token"]] } },
+      {
+        type: "customStep",
+        name: "keystand.readKey",
+        parameters: { prefix: "", reveal: { text: "toggle password visibility", scope: "row" } },
+      },
+    ]);
+    for (const appears of [true, false]) {
+      await withPage("demo.test", { "/keys": html(appears) }, async (page) => {
+        const r = await runPlan(page, recipe, {
+          label: "ks-test-row",
+          mode: "mint",
+          approveMint: () => Promise.resolve(true),
+          stepTimeoutMs: 1500,
+          engineSource: null,
+        });
+        const eyes = await page.evaluate(() => (window as unknown as { eyes: string[] }).eyes);
+        if (appears) {
+          assertEquals(r.status, "minted", r.error);
+          assertEquals(r.takeKey(), "NewKey1Ab2Cd3Ef4Gh5Ij6Kl7Mn8");
+          assertEquals(eyes, ["ks-test-row"]);
+        } else {
+          assertEquals(r.status, "error");
+          assertEquals(r.takeKey(), null);
+          assertEquals(eyes, []);
+        }
+      });
+    }
+  },
+});

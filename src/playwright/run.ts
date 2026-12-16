@@ -519,6 +519,73 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
     await watch.close().catch(() => {});
   }
 
+  /** readKey.reveal.scope "row": the key is behind an eye or Show button in a list of keys. Only the row that shows our
+   * key's name may be revealed or read: every other row's button uncovers a key the account already had, which is "new"
+   * to the page too (Webshare: the first eye on the page was the account's own key, delivered as the new one). The row
+   * is the smallest box around our name that holds a reveal control, and it must hold exactly one. */
+  async function readOwnRow(s: Extract<PwStep, { op: "readKey" }>, i: number): Promise<string> {
+    const r = s.reveal!;
+    const words = [(r.text ?? "") as string | string[]].flat()
+      .map((t) => t.replaceAll("{label}", label).toLowerCase()).filter(Boolean);
+    const tag = clipNonce + "row";
+    const look = (press: boolean) =>
+      page.evaluate((a: { label: string; tag: string; sel: string | null; words: string[]; press: boolean }) => {
+        const shown = (e: Element) => e.getClientRects().length > 0;
+        const isCtrl = (e: Element) =>
+          a.sel ? e.matches(a.sel) : e.matches("button, [role=button], a") &&
+            a.words.some((w) =>
+              [e.getAttribute("aria-label"), e.getAttribute("title"), (e as HTMLElement).innerText]
+                .some((t) => (t ?? "").toLowerCase().includes(w))
+            );
+        const controls = (e: Element) => Array.from(e.querySelectorAll("*")).filter((x) => shown(x) && isCtrl(x));
+        const named = Array.from(document.body.querySelectorAll<HTMLElement>("*")).filter((e) =>
+          shown(e) && (e.innerText ?? "").trim() === a.label &&
+          !Array.from(e.children).some((c) => ((c as HTMLElement).innerText ?? "").trim() === a.label)
+        );
+        if (named.length !== 1) return null;
+        let row: HTMLElement | null = named[0];
+        while (row && !controls(row).length) row = row.parentElement;
+        if (!row || row === document.body || row === document.documentElement) return null;
+        const c = controls(row).filter((x, _j, all) => !all.some((o) => o !== x && x.contains(o)));
+        if (c.length !== 1) return null;
+        if (a.press) {
+          document.querySelectorAll(`[${a.tag}]`).forEach((e) => e.removeAttribute(a.tag));
+          c[0].setAttribute(a.tag, "");
+        }
+        return [
+          row.innerText,
+          ...Array.from(row.querySelectorAll("input,textarea")).map((x) => (x as HTMLInputElement).value),
+        ].join(" ");
+      }, { label, tag, sel: r.selector ?? null, words, press });
+    let pressed = false;
+    const t0 = Date.now();
+    while (Date.now() - t0 < 25000) {
+      const text = await look(!pressed).catch(() => null);
+      if (text !== null && !pressed) {
+        const el = page.locator(`[${tag}]`);
+        if (await el.count().catch(() => 0) === 1) {
+          await refuseDestructive(el, i);
+          await el.click({ timeout: 5000 });
+          pressed = true;
+        }
+      } else if (text !== null) {
+        const found = [...new Set(text.match(KEYISH) ?? [])].filter((k) =>
+          k !== label && (!s.prefix || k.startsWith(s.prefix)) && !before!.has(k)
+        );
+        if (found.length === 1) return found[0];
+        if (found.length > 1) {
+          throw new Error(`step ${i}: ${found.length} new key-like strings in the key's row; not guessing`);
+        }
+      }
+      await page.waitForTimeout(400);
+    }
+    throw new Error(
+      pressed
+        ? `step ${i}: no new key appeared after the create click (our row's reveal showed none)`
+        : `step ${i}: no new key appeared after the create click (no single row shows the new key's name with its reveal button; nothing was revealed)`,
+    );
+  }
+
   async function pressShow(i: number): Promise<boolean> {
     const b = page.locator("[role=dialog], [role=alertdialog], dialog[open], [aria-modal=true]")
       .getByRole("button", { name: /^(show|reveal)( (value|key|api key|token|secret|secret key))?$/i }) as unknown as {
@@ -658,6 +725,10 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
       }
       case "readKey": {
         if (!minted || !before) throw new Error(`step ${i}: readKey before the create click`);
+        if (s.reveal?.scope === "row") {
+          key = await readOwnRow(s, i);
+          return ok(`${key.length} chars`);
+        }
         if (s.reveal) {
           // an icon button is named only by its aria-label or title: look for the words there too
           const q = (s.reveal.text ?? "").replaceAll("{label}", label).replace(/["\\]/g, "");
