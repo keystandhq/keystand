@@ -941,7 +941,7 @@ Deno.test({
   ignore: !HAVE,
   async fn() {
     const html = `<!doctype html><title>t</title><div id=o></div>
-      <button onclick="o.innerHTML = '<div role=dialog><button>Copy key</button></div>';
+      <button onclick="o.innerHTML = '<div role=dialog><p>Copy key now, it is shown once.</p><button aria-label=&quot;Copy key&quot; style=&quot;width:20px;height:20px&quot;></button></div>';
         o.querySelector('button').onclick = () => navigator.clipboard.writeText('dk_A1b2C3d4E5f6G7h8I9j0K1l2')">Create Token</button>`;
     const recipe = mini("demo", [
       { type: "customStep", name: "keystand.mint", parameters: { selectors: [["aria/Create Token"]] } },

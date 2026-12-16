@@ -688,10 +688,11 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
           const words = [s.reveal.text ?? ""].flat().map((t) => t.replaceAll("{label}", label).replace(/["\\]/g, ""));
           const opts: PwLocator[] = s.reveal.selector
             ? [page.locator(s.reveal.selector).first()]
-            : words.flatMap((q) => [
-              page.getByText(q, { exact: false }).first(),
-              page.locator(`[aria-label*="${q}" i], [title*="${q}" i]`).first(),
-            ]);
+            // controls before words: the dialog's own "Copy it now" sentence is not its Copy button (Pinecone)
+            : [
+              ...words.map((q) => page.locator(`[aria-label*="${q}" i], [title*="${q}" i]`).first()),
+              ...words.map((q) => page.getByText(q, { exact: false }).first()),
+            ];
           let el = opts[0];
           // the dialog that holds it appears a moment after the create click: wait for it, don't test once
           for (let w = 0; w < 24; w++) {
