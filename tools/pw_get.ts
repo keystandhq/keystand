@@ -252,9 +252,15 @@ export async function answerWelcome(page: WPage, domains: string[]): Promise<str
       const options = Array.from(document.querySelectorAll("input[type=radio],[role=radio]")).map(words).filter(
         Boolean,
       );
-      const buttons = Array.from(document.querySelectorAll("button,[role=button],input[type=submit]")).filter(vis).map((
-        e,
-      ) => txt(e) || (e as HTMLInputElement).value || "");
+      // while a dialog or modal is up, only its own controls count: the page behind it is covered anyway
+      const overlay = Array.from(
+        document.querySelectorAll("[role=dialog],[role=alertdialog],[aria-modal=true],dialog[open]"),
+      ).filter(vis);
+      const scope: ParentNode[] = overlay.length ? overlay : [document];
+      const buttons = scope.flatMap((r) => Array.from(r.querySelectorAll("button,[role=button],input[type=submit]")))
+        .filter(vis).map((
+          e,
+        ) => txt(e) || (e as HTMLInputElement).value || "");
       return { options, buttons };
     }).catch(() => null);
     if (!seen) break;
