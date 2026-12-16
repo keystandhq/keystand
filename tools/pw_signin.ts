@@ -299,3 +299,47 @@ export async function acceptTermsGate(
   await page.waitForTimeout(2500);
   return true;
 }
+
+/** A sign-up's "I am 18 or over" box on the site's own first-time page, which no sign-in page leads to (ElevenLabs).
+ * Looks with the extension's own routine and goes on only if its first answer is that attestation; then it lets the
+ * routine press the first-time page's Continue. `signup`: this run pressed the provider. Returns the steps, in the
+ * sign-in routine's fixed words; [] = nothing was touched. */
+export async function ageGateSteps(
+  page: PwPage,
+  domains: string[],
+  fns: SigninFns,
+  o: { profile: string; policy?: SigninPolicy; signup: boolean },
+): Promise<string[]> {
+  const policy = o.policy ?? DENY_POLICY;
+  const steps: string[] = [];
+  if (!policy.sign_up || !policy.accept_terms) return steps;
+  for (let n = 0; n < 4; n++) {
+    if (fns.signInWhere(page.url(), domains) !== "site") break;
+    const arg = {
+      where: "site",
+      provider: null,
+      profile: o.profile,
+      providers: [],
+      listed: [],
+      domains,
+      signup: o.signup,
+      code: null,
+      tried: { sso: true, onboard: n, signupLink: true },
+      only: "sso",
+      emailCode: false,
+      discover: false,
+      trustedAt: false,
+      policy,
+    };
+    // deno-lint-ignore no-explicit-any
+    const r: any = await (page as any).evaluate(`(${fns.signInPage.toString()})(${JSON.stringify(arg)})`).catch(() =>
+      null
+    );
+    if (r?.outcome !== "clicked") break;
+    if (r.age) steps.push("site -> terms/clicked (age 18+)");
+    else if (steps.length && r.route === "onboarding") steps.push("site -> onboarding/clicked");
+    else break;
+    await page.waitForTimeout(2500);
+  }
+  return steps;
+}

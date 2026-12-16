@@ -5,6 +5,7 @@ import { ROOT } from "./_helpers.ts";
 import { launchFresh } from "../../tools/pw_connect.ts";
 import {
   acceptTermsGate,
+  ageGateSteps,
   cleanPolicy,
   DENY_POLICY,
   loadSigninFns,
@@ -362,6 +363,128 @@ Deno.test({
       assertEquals(await page.locator("#d").count(), 0);
       assertEquals(await acceptTermsGate(page, plan.domains, fns, { ...who, policy: ALLOW }), false);
       assertEquals(await page.evaluate(() => (window as unknown as { other?: number }).other ?? 0), 0);
+    });
+  },
+});
+
+const AGE_LABEL =
+  "By checking this box, you confirm you have reached the age of 18 years old (or the age of legal majority where you live).";
+const agePage = (inner: string) =>
+  `<!doctype html><title>Welcome</title><h1>Welcome! Let's create your profile.</h1>
+   <form onsubmit="event.preventDefault(); if (document.querySelector('#age')?.checked) document.body.innerHTML = '<h1>done</h1>'">
+     <label for=fn>What's your name? Optional</label><input id=fn placeholder="First name" value="Jane">${inner}
+     <label><input type=checkbox id=mk> I want to receive updates, special offers, and promotional emails. I am 18 or over.</label>
+     <label><input type=checkbox id=other> Show me around the product</label>
+     <button>Continue</button></form>`;
+const AGE_BOX = `<label><input type=checkbox id=age> ${AGE_LABEL}</label>`;
+
+async function atPath(path: string, html: string, fn: (page: any, fns: any) => Promise<void>) { // deno-lint-ignore-line
+  await withSite({ chooser: "", consent: "" }, async (page, fns) => {
+    // deno-lint-ignore no-explicit-any
+    await page.context().route(
+      `https://demo.test${path}`,
+      (r: any) => r.fulfill({ status: 200, contentType: "text/html", body: html }),
+    );
+    await page.goto(`https://demo.test${path}`);
+    await fn(page, fns);
+  });
+}
+const who = { profile: "jane.doe@example.org", signup: false, policy: ALLOW };
+const domains = ["demo.test"];
+
+Deno.test({
+  name: "playwright sign-up: an 18-or-over box on the first-time page is ticked and recorded; no other box is touched",
+  ignore: !HAVE,
+  async fn() {
+    await atPath("/app/onboarding", agePage(AGE_BOX), async (page, fns) => {
+      // deno-lint-ignore no-explicit-any
+      await page.evaluate(() => {
+        (window as any).clicked = [];
+        document.addEventListener("change", (e) => (window as any).clicked.push((e.target as any).id), true);
+      });
+      const steps = await ageGateSteps(page, domains, fns, who);
+      assertEquals(steps[0], "site -> terms/clicked (age 18+)", JSON.stringify(steps));
+      // deno-lint-ignore no-explicit-any
+      const touched: string[] = await page.evaluate(() => (window as any).clicked);
+      assert(touched.includes("age") && !touched.includes("mk") && !touched.includes("other"), JSON.stringify(touched));
+    });
+  },
+});
+
+Deno.test({
+  name: "playwright sign-up: an 18-or-over confirm button is pressed, once",
+  ignore: !HAVE,
+  async fn() {
+    const html = `<!doctype html><title>t</title><h1>Before you start</h1>
+      <button onclick="this.remove()">I am 18 or over</button><button onclick="window.no = 1">I am under 18</button>`;
+    await atPath("/signup", html, async (page, fns) => {
+      assertEquals(await ageGateSteps(page, domains, fns, who), ["site -> terms/clicked (age 18+)"]);
+      assertEquals(await page.evaluate(() => (window as unknown as { no?: number }).no ?? 0), 0);
+    });
+  },
+});
+
+Deno.test({
+  name:
+    "playwright sign-up: no 18-or-over click without accept_terms or sign_up, beside a birth-date field, on a marketing box, or outside a sign-up",
+  ignore: !HAVE,
+  async fn() {
+    const untouched = async (page: any) =>
+      // deno-lint-ignore-line
+      assertEquals(
+        await page.evaluate(() =>
+          Array.from(document.querySelectorAll<HTMLInputElement>("input[type=checkbox]")).filter((x) => x.checked)
+            .map((x) => x.id)
+        ),
+        [],
+      );
+    await atPath("/app/onboarding", agePage(AGE_BOX), async (page, fns) => {
+      for (const policy of [{ ...ALLOW, accept_terms: false }, { ...ALLOW, sign_up: false }, DENY_POLICY]) {
+        assertEquals(await ageGateSteps(page, domains, fns, { ...who, policy }), []);
+      }
+      await untouched(page);
+    });
+    for (
+      const dob of [
+        `<label for=d>Date of birth</label><input id=d>`,
+        `<input type=date name=d>`,
+        `<select name=birth_year><option>1990</option></select>`,
+      ]
+    ) {
+      await atPath("/app/onboarding", agePage(AGE_BOX + dob), async (page, fns) => {
+        assertEquals(await ageGateSteps(page, domains, fns, who), [], dob);
+        await untouched(page);
+      });
+    }
+    // only the marketing box mentions 18
+    await atPath("/app/onboarding", agePage(""), async (page, fns) => {
+      assertEquals(await ageGateSteps(page, domains, fns, who), []);
+      await untouched(page);
+    });
+    // the same box in the product, not a sign-up
+    await atPath("/app/settings", agePage(AGE_BOX), async (page, fns) => {
+      assertEquals(await ageGateSteps(page, domains, fns, who), []);
+      await untouched(page);
+    });
+  },
+});
+
+Deno.test({
+  name: "playwright sign-up: an 18-or-over checkbox drawn as a button is ticked; the drawn marketing box is not",
+  ignore: !HAVE,
+  async fn() {
+    const box = (id: string, words: string) =>
+      `<label><button type=button role=checkbox id=${id} aria-checked=false style="width:20px;height:20px"
+         onclick="event.preventDefault(); this.setAttribute('aria-checked', this.getAttribute('aria-checked') === 'true' ? 'false' : 'true')"></button>
+         <input type=checkbox aria-hidden=true tabindex=-1 style="opacity:0"> ${words}</label>`;
+    const html = `<!doctype html><title>Welcome</title><h1>Create your profile</h1><input placeholder="First name">
+      ${box("age", AGE_LABEL)}${box("mk", "I want to receive updates, special offers, and promotional emails")}
+      <button type=button onclick="window.went = 1">Continue</button>`;
+    await atPath("/app/onboarding", html, async (page, fns) => {
+      const steps = await ageGateSteps(page, domains, fns, who);
+      assertEquals(steps[0], "site -> terms/clicked (age 18+)", JSON.stringify(steps));
+      assertEquals(await page.locator("#age").getAttribute("aria-checked"), "true");
+      assertEquals(await page.locator("#mk").getAttribute("aria-checked"), "false");
     });
   },
 });
