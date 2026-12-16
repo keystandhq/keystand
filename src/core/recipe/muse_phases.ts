@@ -404,12 +404,17 @@ export function phasesFromRecording(rows: RecRow[]): MusePhases {
           ...words.map((w, i) => `${i + 1}. ${w}`),
           `Recorded end state: ${host(rows.find((r) => r.kind === "done")?.page ?? last.page)}.`,
         ],
-        run: rest.slice(acct).map((s) => ({
-          do: s.do === "fill" ? "fill" as const : "click" as const,
-          ...(s.role ? { role: s.role } : {}),
-          text: s.text ?? "",
-          ...(s.do === "fill" ? { value: s.value ?? "" } : {}),
-        })),
+        // steps a machine can press are words to click or type into; a goto or a wordless icon leaves the prose only
+        ...(rest.slice(acct).every((s) => (s.do === "click" || (s.do === "fill" && s.value)) && s.text)
+          ? {
+            run: rest.slice(acct).map((s) => ({
+              do: s.do === "fill" ? "fill" as const : "click" as const,
+              ...(s.role ? { role: s.role } : {}),
+              text: s.text ?? "",
+              ...(s.do === "fill" ? { value: s.value ?? "" } : {}),
+            })),
+          }
+          : {}),
       };
     }
   }
