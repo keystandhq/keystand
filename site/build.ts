@@ -1127,11 +1127,11 @@ function statsBanner(pages: Page[]): string {
   const places = (deploy: boolean) =>
     WORKS_WITH.filter((g) => (g.title === "Deploy targets") === deploy).reduce((n, g) => n + g.items.length, 0);
   const stat = (n: string, label: string, href: string) => `<a href="${href}"><b>${n}</b><span>${label}</span></a>`;
-  return `<div class="stats"><div class="wrap">${stat(String(providers.filter((s) => free.has(s)).length), "free tier API fetchers", "#sites")}${
-    stat(String(providers.length), "total API fetchers", "#sites")
-  }${stat(String(places(false)), "vault integrations", "/setup/#supported")}${
-    stat(String(places(true)), "deploy target integrations", "/setup/#supported")
-  }</div></div>`;
+  return `<div class="stats"><div class="wrap">${
+    stat(String(providers.filter((s) => free.has(s)).length), "free tier API fetchers", "#sites")
+  }${stat(String(providers.length), "total API fetchers", "#sites")}${
+    stat(String(places(false)), "vault integrations", "/setup/#supported")
+  }${stat(String(places(true)), "deploy target integrations", "/setup/#supported")}</div></div>`;
 }
 
 /** /setup/: the steps, grouped by how often you do them, then what is and isn't supported. */
@@ -1174,25 +1174,8 @@ export const SETUP_WAYS: { id: string; name: string; tag: string; note: string; 
     name: "Keystand extension",
     tag: "Coming soon",
     note:
-      "Our own extension, with approvals in a popup. It is on its way to the Chrome Web Store. Until then you can load it by hand, on macOS or Linux.",
-    steps: [
-      {
-        h: "Load the extension",
-        p: "Download keystand-extension from the latest release and unzip it. Open chrome://extensions, turn on Developer mode and choose Load unpacked.",
-        href: ["Latest release", `${GITHUB_URL}/releases/latest`],
-      },
-      {
-        h: "Allow automation and pair",
-        p: "The extension opens a page. Allow automation there, and it shows a code. Give the code to Keystand:",
-        cmd: `${CLI} pair <code>`,
-      },
-      {
-        h: "Choose your settings",
-        p: "What agents may do without asking you, and which coding agent you use:",
-        cmd: `${CLI} setup`,
-      },
-      { h: "Get a first key", p: "A short tour gets a free key and uses it once:", cmd: `${CLI} tour` },
-    ],
+      "Our own extension, with approvals in a popup. It isn't in the Chrome Web Store yet, so there's nothing to do here for now.",
+    steps: [], // no steps until it can be installed
   },
 ];
 const SETUP_FIRST: StepGroup = {
@@ -1238,18 +1221,14 @@ function renderSetup(): string {
       ).join("")
     }</ol>`;
   const group = (g: StepGroup) => `<h2>${esc(g.title)}</h2><p class="setup-when">${esc(g.note)}</p>${steps(g.steps)}`;
-  // radio buttons and CSS only: the choice works with scripts off
-  const ways = `<h2>${esc(WAY_TITLE)}</h2><p class="setup-when">Two ways. Pick one.</p><div class="setup-ways">${
-    SETUP_WAYS.map((w, i) =>
-      `<input type="radio" name="way" id="way-${w.id}"${i ? "" : " checked"}><label for="way-${w.id}"><b>${
-        esc(w.name)
-      }</b><i>${esc(w.tag)}</i></label>`
-    ).join("")
-  }${
+  const ways = `<h2>${esc(WAY_TITLE)}</h2>` +
     SETUP_WAYS.map((w) =>
-      `<div class="setup-way" data-way="${w.id}"><p class="setup-way-note">${esc(w.note)}</p>${steps(w.steps)}</div>`
-    ).join("")
-  }</div>`;
+      `<div class="setup-way${w.steps.length ? "" : " setup-soon"}" data-way="${w.id}"><div class="setup-way-head"><b>${
+        esc(w.name)
+      }</b><i>${esc(w.tag)}</i></div><p class="setup-way-note">${esc(w.note)}</p>${
+        w.steps.length ? steps(w.steps) : ""
+      }</div>`
+    ).join("");
   const groups = group(SETUP_FIRST) + ways + group(SETUP_LAST) +
     `<div class="setup-anytime"><p>${esc(ANYTIME)}</p>${codeLine(ANYTIME_CMD)}</div>`;
   const not = NOT_SUPPORTED.map(([h, p]) => `<div><dt>${esc(h)}</dt><dd>${esc(p)}</dd></div>`).join("");
@@ -1273,8 +1252,10 @@ function renderSetupMd(): string {
         "\n",
       );
   const group = (g: StepGroup) => `## ${g.title}\n\n${g.note}\n\n${list(g.steps)}`;
-  const ways = `## ${WAY_TITLE}\n\nTwo ways. Pick one.\n\n` +
-    SETUP_WAYS.map((w) => `### ${w.name} (${w.tag.toLowerCase()})\n\n${w.note}\n\n${list(w.steps)}`).join("\n\n");
+  const ways = `## ${WAY_TITLE}\n\n` +
+    SETUP_WAYS.map((w) =>
+      `### ${w.name} (${w.tag.toLowerCase()})\n\n${w.note}${w.steps.length ? `\n\n${list(w.steps)}` : ""}`
+    ).join("\n\n");
   const steps = [group(SETUP_FIRST), ways, group(SETUP_LAST)].join("\n\n") + `\n\n${ANYTIME} \`${ANYTIME_CMD}\``;
   const works = WORKS_WITH.map((g) =>
     `- ${g.title}: ${g.items.map((i) => i.name + (i.x ? " (experimental)" : "")).join(", ")}`
@@ -1302,7 +1283,7 @@ function worksWith(): string {
   <h2 id="supported">Works with your browser and your vault.</h2>
   <div class="ww-browser">${
     mark("chrome", "Chrome")
-  }<div><b>Google Chrome</b><span>Through the Playwright Extension on a Mac, or the Keystand extension on macOS and Linux. Other browsers are not supported yet.</span></div></div>
+  }<div><b>Google Chrome</b><span>Through the Playwright Extension, on a Mac. Other browsers are not supported yet.</span></div></div>
   <div class="ww-grid">${groups}</div>
 </div></section>`;
 }

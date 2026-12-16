@@ -170,7 +170,8 @@ main() {
     say "  3. Connect: $cmd pair playwright   (click Copy on the page that opens)"
     say "  4. Get a key: $cmd get groq   (type yes when it asks)"
     say ""
-    say "Or, with the Keystand extension (coming soon to the Chrome Web Store):"
+    say "The Keystand extension is coming soon to the Chrome Web Store."
+    return 0
   else
     say "Next:"
   fi

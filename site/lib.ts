@@ -586,15 +586,13 @@ html{scroll-padding-top:var(--hdr)}
 .setup-steps li::before{content:attr(data-n);position:absolute;left:18px;top:16px;width:28px;height:28px;border-radius:50%;background:var(--ks-surface-2);color:var(--ks-blue-text);display:grid;place-items:center;font:700 13px/1 var(--ks-font)}
 .setup-steps h3{margin:2px 0 4px;font:700 16px/1.3 var(--ks-font);color:var(--ks-ink)}
 .setup-steps p{margin:0 0 8px;color:var(--ks-muted);font-size:14.5px}
-.setup-ways{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-.setup-ways input{position:absolute;opacity:0;width:1px;height:1px}
-.setup-ways label{display:flex;flex-direction:column;align-items:flex-start;gap:6px;padding:14px 16px;border:1.5px solid var(--ks-line);border-radius:var(--ks-radius-lg);cursor:pointer;color:var(--ks-ink);min-width:0}
-.setup-ways label i{font:600 12px/1 var(--ks-font);font-style:normal;padding:5px 8px;border-radius:999px;background:var(--ks-surface-2);color:var(--ks-muted)}
-.setup-ways input:checked+label{border-color:var(--ks-blue);background:var(--ks-surface-1)}
-.setup-ways input:checked+label i{color:var(--ks-blue-text)}
-.setup-ways input:focus-visible+label{outline:2px solid var(--ks-blue);outline-offset:2px}
-.setup-way{display:none;grid-column:1/-1;min-width:0}
-.setup-ways:has(#way-playwright:checked) [data-way=playwright],.setup-ways:has(#way-keystand:checked) [data-way=keystand]{display:block}
+.setup-way{margin-top:14px;min-width:0}
+.setup-way-head{display:flex;flex-wrap:wrap;align-items:center;gap:10px;color:var(--ks-ink)}
+.setup-way-head i{font:600 12px/1 var(--ks-font);font-style:normal;padding:5px 8px;border-radius:999px;background:var(--ks-surface-2);color:var(--ks-blue-text)}
+.setup-soon{margin-top:28px;padding:14px 16px;border:1.5px dashed var(--ks-line);border-radius:var(--ks-radius-lg);background:var(--ks-surface-1)}
+.setup-soon .setup-way-head{color:var(--ks-muted)}
+.setup-soon .setup-way-head i{color:var(--ks-muted)}
+.setup-soon .setup-way-note{margin-bottom:0}
 .setup-way-note{margin:8px 0 14px;color:var(--ks-muted)}
 .setup-when{margin:-8px 0 14px;color:var(--ks-muted)}
 .setup-anytime{margin:22px 0 0;padding:16px 18px;border-radius:var(--ks-radius-lg);background:var(--ks-surface-1);min-width:0}

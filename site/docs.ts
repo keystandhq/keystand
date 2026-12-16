@@ -669,11 +669,7 @@ function pages(sites: number): DocPage[] {
 <h2 id="install">Install</h2>
 <ol>
 <li>Install ${BRAND}.${pre(`curl -fsSL ${SITE_URL}/install.sh | sh`)}</li>
-<li>Connect it to Chrome, one of two ways:
-<ul>
-<li><a href="/docs/guides/playwright/"><strong>Playwright Extension</strong></a>: available now, on a Mac.</li>
-<li><a href="/setup/"><strong>Keystand extension</strong></a>: coming soon to the Chrome Web Store. Until then, load it by hand from the latest release and pair it with the code it shows.</li>
-</ul></li>
+<li>Connect it to Chrome with Microsoft's <a href="/docs/guides/playwright/"><strong>Playwright Extension</strong></a> (on a Mac). Our own Keystand extension is coming soon.</li>
 <li>Check everything.${pre(`${CLI} doctor`)}</li>
 </ol>
 <p class="note">By installing, you agree to the <a href="/terms/">Terms</a>. Provided as is, without warranty.</p>
