@@ -15,7 +15,16 @@ if (!domain || !/^[a-z0-9.-]+$/.test(domain) || !win || !/^\d+$/.test(win)) {
 const minutes = Number(flag("--minutes") ?? 20);
 const label = "ks-muse-" + crypto.randomUUID().slice(0, 4);
 const domains = [domain, `www.${domain}`, `api.${domain}`];
-const out = `${(Deno.env.get("TMPDIR") ?? "/tmp").replace(/\/$/, "")}/keystand-muse-${domain}.jsonl`;
+// Raw recordings are kept: they go straight into the private keystand-internal checkout (beside this one), as they happen.
+const save = flag("--save") ?? new URL("../../../keystand-internal/recordings", import.meta.url).pathname;
+if (!await Deno.stat(save).then((s) => s.isDirectory, () => false)) {
+  console.error(
+    `no folder to keep the recording in: ${save}\nclone keystand-internal beside this repo, or pass --save <dir>`,
+  );
+  Deno.exit(2);
+}
+await Deno.mkdir(`${save}/${domain}`, { recursive: true });
+const out = `${save}/${domain}/${new Date().toISOString().slice(0, 16).replace(":", "")}-${label}.jsonl`;
 const js = (await Deno.readTextFile(new URL("recorder.js", import.meta.url))).replace(
   "__KS_LABEL__",
   JSON.stringify(label),
