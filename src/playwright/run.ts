@@ -589,6 +589,13 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
    * close that one layer (a consent banner, a promo modal) and press once more. The create click is never retried. */
   async function press(el: PwLocator, dbl: boolean, i: number, mint: boolean) {
     const go = () => (dbl ? el.dblclick({ timeout: 5000 }) : el.click({ timeout: 5000 }));
+    // The create click is never repeated, but looking first is not a press: when a banner or a promo modal sits on the
+    // control (the page showed it after the form opened), close that one layer, then press once. Nothing is clicked on
+    // the control until then, so a covered mint is never a second mint. (The extension does the same before a click.)
+    if (mint) {
+      const c0 = await watch.coveredBy(el);
+      if (c0 && c0 !== "frame") await watch.clearOne();
+    }
     try {
       await go();
     } catch (e) {
