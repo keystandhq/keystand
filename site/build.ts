@@ -1127,10 +1127,10 @@ function statsBanner(pages: Page[]): string {
   const places = (deploy: boolean) =>
     WORKS_WITH.filter((g) => (g.title === "Deploy targets") === deploy).reduce((n, g) => n + g.items.length, 0);
   const stat = (n: string, label: string, href: string) => `<a href="${href}"><b>${n}</b><span>${label}</span></a>`;
-  return `<div class="stats"><div class="wrap">${stat(String(providers.filter((s) => free.has(s)).length), "free tier API keys", "#sites")}${
-    stat(String(providers.length), "total API keys", "#sites")
-  }${stat(String(places(false)), "vaults and secret stores", "/setup/#supported")}${
-    stat(String(places(true)), "deploy targets", "/setup/#supported")
+  return `<div class="stats"><div class="wrap">${stat(String(providers.filter((s) => free.has(s)).length), "free tier API fetchers", "#sites")}${
+    stat(String(providers.length), "total API fetchers", "#sites")
+  }${stat(String(places(false)), "vault integrations", "/setup/#supported")}${
+    stat(String(places(true)), "deploy target integrations", "/setup/#supported")
   }</div></div>`;
 }
 
