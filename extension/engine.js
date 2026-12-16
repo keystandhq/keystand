@@ -2073,6 +2073,59 @@ function openPopups() {
 // "the control wasn't found" says whether a dialog, a cookie/consent banner, a full-screen overlay or a frame was in the
 // way. Self-contained (serialised into the page); reads, never clicks. The Playwright runner and the extension use this
 // one function (docs/browser-backend.md "Layers").
+// --- which page is this? One classifier for the extension and the Playwright runner. -------------------------------
+// urlSays: what the address alone says (background.js urlKind). "provider" (Google/GitHub/Microsoft sign-in), "login"
+// (the site's own sign-in / sign-up / OAuth callback, or a separate auth host), "terms", "setup" (a new account's
+// first-time pages), else "app". A sign-in word beats a first-time word (/welcome/login is a sign-in). The auth-host rule
+// never applies to the recipe's own start or keys page host. Checked against tests/fixtures/page-kinds.json.
+// A site's first-time pages count by a path SEGMENT anywhere in the path (/app/onboarding: ElevenLabs, AI Studio).
+const SETUP_PATH = /(^|\/)(onboarding|welcome|getting-started|about-you|profile-setup|survey|registration|signup-questions|sign-up-questions)(\/|$)/;
+const LOGIN_PATH = /(^|\/)(login|log-in|signin|sign-in|sign_in|signup|sign-up|sign_up|register|authenticate|sso-callback|protect-check|oauth|users\/sign_in|u\/login|__\/auth)(\/|$)/;
+const TERMS_PATH = /(^|\/)(accept-tos|accept-terms|terms\/accept)(\/|$)/;
+const AUTH_HOST = /^(auth|accounts?|login|sso|signin)\.|\.auth0\.com$/;
+function urlSays(url, recipe = null) {
+  let u;
+  try { u = new URL(url); } catch (_) { return "app"; }
+  const host = u.hostname.toLowerCase(), path = u.pathname.toLowerCase();
+  const provider = typeof signInProvider === "function"
+    ? signInProvider(url)
+    : u.protocol === "https:" && (host === "accounts.google.com" || host === "login.microsoftonline.com" || host === "login.live.com" ||
+      (host === "github.com" && (path === "/login" || path.startsWith("/login/oauth/authorize"))));
+  if (provider) return "provider";
+  if (LOGIN_PATH.test(path)) return "login";
+  if (TERMS_PATH.test(path)) return "terms";
+  if (SETUP_PATH.test(path)) return "setup";
+  const own = [recipe && recipe.startUrl, recipe && recipe.keysPage].some((x) => { try { return new URL(x).hostname.toLowerCase() === host; } catch (_) { return false; } });
+  if (!own && AUTH_HOST.test(host)) return "login";
+  return "app";
+}
+
+// pageKindOf: the address gives a first answer, the screen (describeLayers' answer, or null when it could not be read)
+// confirms or overrules it. -> provider | login | terms | onboarding | missing-field | verify-email | two-factor |
+// paywall | blocked | bot-check | keys | app
+function pageKindOf(url, recipe, screen) {
+  const u = urlSays(url, recipe);
+  const byUrl = u === "setup" ? "onboarding" : u;
+  if (u === "provider" || !screen) return byUrl; // Google is Google whatever it draws
+  const s = screen.page;
+  // an address can't see these, and they are what stops a run
+  if (["bot-check", "verify-email", "two-factor", "paywall", "blocked", "terms", "missing-field"].includes(s)) return s;
+  if (s === "onboarding") return u === "login" ? "login" : "onboarding"; // "Welcome to Acme" over an email box is a sign-in
+  if (s === "keys") return "keys";
+  if (s === "login") return u === "app" && screen.appNav && !screen.password ? "app" : "login"; // an integration's "Continue with GitHub"
+  // the screen says nothing in particular: the address stands, unless the app itself is plainly drawn
+  if (screen.appNav && !screen.fields) return "app";
+  return byUrl;
+}
+
+// The classifier on the page itself, for a runner that injects this whole file (Playwright): describeLayers' answer
+// with `page` replaced by pageKindOf's, plus `url`, what the address alone said.
+function classifyPage(recipe) {
+  let screen = null;
+  try { screen = describeLayers(); } catch (_) { /* unreadable: the address decides */ }
+  return { ...(screen || {}), page: pageKindOf(location.href, recipe || null, screen), url: urlSays(location.href, recipe || null) };
+}
+
 function describeLayers() {
   const visible = (el) => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
   const DIALOG = '[role=dialog], [role=alertdialog], [aria-modal="true"], dialog[open]';
@@ -2124,10 +2177,16 @@ function describeLayers() {
     if (/\b(api keys?|access tokens?|api tokens?|secret keys?|personal access tokens?)\b/.test(heads)) return "keys";
     return "unknown";
   };
+  // for pageKindOf: is the app itself drawn (its own navigation), and is there a form to fill in outside it?
+  const appNav = [...document.querySelectorAll("nav, aside, [role=navigation]")].some((n) => visible(n) && n.querySelector("a, button") && !n.closest(DIALOG));
+  const formFields = [...document.querySelectorAll("input:not([type=hidden]), select, textarea")].filter((e) => visible(e) && !e.closest("nav, aside, footer"));
   let pageIs = "unknown";
   try { pageIs = pageWord(); } catch (_) { /* a page that can't be read is unknown */ }
   return {
     page: pageIs,
+    appNav,
+    fields: formFields.length,
+    password: formFields.some((e) => e.type === "password"),
     dialogs: dialogs.length - consentDialogs.length,
     modal: dialogs.some((d) => d.getAttribute("aria-modal") === "true" || d.matches("dialog[open]")),
     banners: banners + consentDialogs.length,

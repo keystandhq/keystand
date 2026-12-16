@@ -72,6 +72,8 @@ const hostOf = (u: string) => {
 };
 
 export interface WatchOpts {
+  /** the recipe's own start and keys pages (an auth.* host of theirs is not a sign-in page) */
+  recipe?: { startUrl?: string | null; keysPage?: string | null };
   domains: string[];
   /** a native confirm whose text contains this is accepted (a recipe's nativeConfirm) */
   nativeConfirm?: string | null;
@@ -93,6 +95,8 @@ export interface LayerWatch {
   /** what covers this control, if anything */
   coveredBy(el: PwLocator): Promise<NonNullable<Layers["coveredBy"]> | null>;
   report(covered?: Layers["coveredBy"] | null): Promise<Layers | null>;
+  /** what the address alone and the whole classifier say this page is: fixed words, for the shadow comparison */
+  look(): Promise<{ url: string; page: string } | null>;
   /** the kind of native prompt that stopped the run (alert, confirm, prompt), or null */
   nativeStop(): string | null;
   /** run a navigation of Keystand's own: a beforeunload "Leave" is accepted only inside it */
@@ -244,12 +248,19 @@ export function watchLayers(first: LayerPage, o: WatchOpts): LayerWatch {
     },
     async report(covered) {
       if (!o.engine) return null;
-      const raw = await callEngine<unknown>(cur as unknown as RevokePage, o.engine, "describeLayers", null).catch(() =>
-        null
-      );
+      const raw = await callEngine<unknown>(cur as unknown as RevokePage, o.engine, "classifyPage", o.recipe ?? null)
+        .catch(() => null);
       const l = cleanLayers(raw);
       if (l && covered) l.coveredBy = covered;
       return l;
+    },
+    async look() {
+      if (!o.engine) return null;
+      const r = await callEngine<Any>(cur as unknown as RevokePage, o.engine, "classifyPage", o.recipe ?? null)
+        .catch(() => null);
+      const word = (v: unknown) => (typeof v === "string" && /^[a-z-]{1,20}$/.test(v) ? v : null);
+      const url = word(r?.url), page = word(r?.page);
+      return url && page ? { url, page } : null;
     },
     nativeStop: () => stop,
     async navigate(f) {

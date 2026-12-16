@@ -4,6 +4,7 @@
 
 /** Which page a failed step was on, read from what is on screen (describeLayers). Fixed words only; "unknown" is left out. */
 export const PAGES = [
+  "provider",
   "login",
   "terms",
   "onboarding",
@@ -18,6 +19,7 @@ export const PAGES = [
 export type PageWord = typeof PAGES[number];
 
 const PAGE_WORDS: Record<PageWord, string> = {
+  "provider": "the sign-in was still on Google's, GitHub's or Microsoft's page",
   "login": "the site was showing a sign-in page",
   "terms": "the site was asking to accept its terms or privacy policy",
   "onboarding": "the site was showing a first-time setup screen",

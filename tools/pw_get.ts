@@ -11,6 +11,19 @@ import { emailCodeReader } from "./pw_gmail.ts";
 import { jobPolicy } from "../src/helper/policy.ts";
 import * as fs from "../src/core/fs.ts";
 
+/** Classifier shadow log: on a machine where ~/.keystand/classifier-shadow.jsonl exists, one line per look, comparing what
+ * decides today with what the combined classifier says. A site name and fixed words only; never an address or page text. */
+async function logShadow(site: string, looks: RunResult["shadow"]): Promise<void> {
+  if (!looks?.length) return;
+  try {
+    const home = Deno.env.get("KEYSTAND_HOME") ?? `${Deno.env.get("HOME") ?? ""}/.keystand`;
+    const f = `${home}/classifier-shadow.jsonl`;
+    await Deno.stat(f);
+    const ts = new Date().toISOString();
+    await Deno.writeTextFile(f, looks.map((l) => JSON.stringify({ ts, site, ...l }) + "\n").join(""), { append: true });
+  } catch { /* not turned on */ }
+}
+
 const ROOT = new URL("../", import.meta.url); // a URL, so it is right on Windows too
 
 export interface GetOpts {
@@ -121,6 +134,7 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
       r = await run();
       signin = si.steps;
     }
+    await logShadow(o.site, r.shadow);
     ok = r.status === "minted" || r.status === "ran" || r.status === "canary-ok";
     const out: GetResult = {
       site: o.site,

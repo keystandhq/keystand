@@ -304,10 +304,11 @@ class RunError extends Error {
   }
 }
 // describeLayers' answer cut to its fixed shape: small counts and yes/no only (it reaches the CLI's JSON)
-const layersInfo = (r) => {
+const layersInfo = (r, url = "", recipe = null) => {
   if (!r || typeof r !== "object") return null;
   const n = (v) => (Number.isInteger(v) && v >= 0 ? Math.min(v, 99) : 0);
-  const page = ["login", "terms", "onboarding", "missing-field", "verify-email", "two-factor", "paywall", "blocked", "bot-check", "keys"].find((p) => p === r.page);
+  const kind = pageKindOf(url, recipe, r); // the address and the screen together (engine.js)
+  const page = ["provider", "login", "terms", "onboarding", "missing-field", "verify-email", "two-factor", "paywall", "blocked", "bot-check", "keys"].find((p) => p === kind);
   return { ...(page ? { page } : {}), dialogs: n(r.dialogs), modal: r.modal === true, banners: n(r.banners), overlays: n(r.overlays), frames: n(r.frames), offFrames: n(r.offFrames), scrollLock: r.scrollLock === true };
 };
 const errorInfo = (e) => ({ kind: (e && e.kind) || "unknown", step: e && e.step != null ? e.step : null, action: (e && e.action) || null,
@@ -629,30 +630,10 @@ const runAccountName = new Map();
 const runSignup = new Map();
 const signupThisRun = (tabId) => { const at = runSignup.get(tabId); return !!at && Date.now() - at < 15 * 60 * 1000; };
 if (typeof chrome !== "undefined" && chrome.tabs && chrome.tabs.onRemoved) chrome.tabs.onRemoved.addListener((id) => { runAccountName.delete(id); runSignup.delete(id); });
-// A site's first-time pages, by a path SEGMENT anywhere in the path (/app/onboarding counts: ElevenLabs, AI Studio).
-const SETUP_PATH = /(^|\/)(onboarding|welcome|getting-started|about-you|profile-setup|survey|registration|signup-questions|sign-up-questions)(\/|$)/;
+// What an address alone says the page is. The rules live in engine.js (urlSays), where the one classifier that also
+// reads the screen (pageKindOf) uses them too, in this extension and in the Playwright runner.
+const urlKind = (url, recipe = null) => urlSays(url, recipe);
 const setupPage = (url) => { try { return SETUP_PATH.test(new URL(url).pathname.toLowerCase()); } catch (_) { return false; } };
-// What an address alone says the page is, one answer for the whole run: "provider" (Google/GitHub/Microsoft sign-in),
-// "login" (the site's own sign-in / sign-up / OAuth callback, or a separate auth host), "terms" (an accept-the-terms
-// step), "setup" (a new account's first-time pages), else "app". A sign-in word beats a first-time word
-// (/welcome/login is a sign-in). The auth-host rule (auth.*, accounts.*, login.*, sso.*, *.auth0.com) never applies
-// to the recipe's own start or keys page host. Checked against the addresses real runs visited
-// (tests/fixtures/page-kinds.json) and against every recipe's start and keys page, which must all be "app".
-const LOGIN_PATH = /(^|\/)(login|log-in|signin|sign-in|sign_in|signup|sign-up|sign_up|register|authenticate|sso-callback|protect-check|oauth|users\/sign_in|u\/login|__\/auth)(\/|$)/;
-const TERMS_PATH = /(^|\/)(accept-tos|accept-terms|terms\/accept)(\/|$)/;
-const AUTH_HOST = /^(auth|accounts?|login|sso|signin)\.|\.auth0\.com$/;
-function urlKind(url, recipe = null) {
-  let u;
-  try { u = new URL(url); } catch (_) { return "app"; }
-  if (signInProvider(url)) return "provider";
-  const path = u.pathname.toLowerCase(), host = u.hostname.toLowerCase();
-  if (LOGIN_PATH.test(path)) return "login";
-  if (TERMS_PATH.test(path)) return "terms";
-  if (SETUP_PATH.test(path)) return "setup";
-  const own = [recipe && recipe.startUrl, recipe && recipe.keysPage].some((x) => { try { return new URL(x).hostname.toLowerCase() === host; } catch (_) { return false; } });
-  if (!own && AUTH_HOST.test(host)) return "login";
-  return "app";
-}
 
 // A human is needed (log in, or confirm the password again): show the tab, badge, wait.
 async function waitForHuman(tabId, badge, done, kind, message) {
@@ -2472,7 +2453,8 @@ async function stepFailed(tabId, recipe, i, mintAt, what, where) {
   }
   const err = new RunError("step-failed", `Couldn't ${what} (step ${i}). The site may have changed; re-learn it.`, where);
   // what was in the way (a dialog, a consent banner, an overlay, a frame): counts only, no page text (describeLayers)
-  err.layers = layersInfo(await inPage(tabId, describeLayers).catch(() => null));
+  const at = (await chrome.tabs.get(tabId).catch(() => null)) || {};
+  err.layers = layersInfo(await inPage(tabId, describeLayers).catch(() => null), at.url || "", recipe);
   return err;
 }
 

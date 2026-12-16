@@ -39,6 +39,13 @@ export interface PwLocator {
   waitFor(o?: { timeout?: number }): Promise<void>;
   selectOption(v: { label: string }, o?: { timeout?: number }): Promise<unknown>;
 }
+export interface ShadowLook {
+  at: "start" | "failed";
+  /** what decides today (the recipe's loginPatterns) */
+  old: "login" | "not-login";
+  url: string;
+  page: string;
+}
 export interface PwResponse {
   url(): string;
   text(): Promise<string>;
@@ -80,6 +87,8 @@ export interface RunResult {
   pin?: RowPin | null;
   /** what was in the way when the run failed (counts and fixed words only; src/core/layers.ts) */
   layers?: Layers | null;
+  /** shadow comparison: the runner's own sign-in verdict beside the classifier's answer, fixed words only */
+  shadow?: ShadowLook[];
   /** a native prompt (alert, confirm, prompt) stopped the run: its kind only */
   prompt?: string;
   /** hands the key over once; afterwards it is gone from memory */
@@ -336,9 +345,11 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
   const seenBodies: string[] = []; // response bodies kept for readKey from a network response (urlPrefix)
   let onResp: ((r: PwResponse) => void) | null = null;
   let cur = -1;
+  const shadow: ShadowLook[] = [];
   const done = (status: RunStatus, extra: Partial<RunResult> = {}): RunResult => ({
     status,
     log,
+    ...(shadow.length ? { shadow } : {}),
     ...extra,
     takeKey() {
       const k = key;
@@ -349,6 +360,7 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
   const engine = o.engineSource !== undefined ? o.engineSource : await loadEngineSource();
   // popups, native prompts, dialogs, banners, frames (src/playwright/layers.ts)
   const watch: LayerWatch = watchLayers(page0 as unknown as LayerPage, {
+    recipe: { startUrl: plan.startUrl, keysPage: plan.keysPage ?? null },
     domains: plan.domains,
     nativeConfirm: null,
     engine,
@@ -374,6 +386,11 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
     await watch.navigate(() => page.goto(plan.startUrl, { waitUntil: "domcontentloaded" }));
     await page.waitForTimeout(1200);
     await watch.tidy();
+    const note = async (at: ShadowLook["at"]) => {
+      const l = await watch.look();
+      if (l) shadow.push({ at, old: needsLogin(page.url(), plan) ? "login" : "not-login", ...l });
+    };
+    await note("start");
     if (needsLogin(page.url(), plan)) {
       return done("needs-login", { error: `signed out (${hostOf(page.url())})`, layers: await watch.report() });
     }
@@ -405,6 +422,8 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
       });
     }
     const msg = plain(String((e as Error).message ?? e));
+    const seen = await watch.look();
+    if (seen) shadow.push({ at: "failed", old: needsLogin(page.url(), plan) ? "login" : "not-login", ...seen });
     if (e instanceof CoverError) cover = e.cover;
     // a page that never showed the recipe's first control, but offers to sign in, is a signed-out page that redirects late
     if (/not found/.test(msg) && cur <= 1 && await signedOutText(page)) {
