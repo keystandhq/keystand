@@ -8,6 +8,7 @@
 import { matchRows, squash } from "../core/rows.ts";
 import { renderRowText } from "../core/recipe/lint_v1.ts";
 import { urlOn } from "../core/pyurl.ts";
+import { rowStable } from "./rows.ts";
 import { needsLogin, type PwLocator, type PwPage } from "./run.ts";
 import type { PwPlan } from "./plan.ts";
 
@@ -68,11 +69,16 @@ interface PageRow {
 }
 
 /** Tags each candidate key row in the page with data-ks-row and returns their text and masked display. */
-async function collectRows(page: PwPage, rowButton?: string | null): Promise<PageRow[]> {
+async function collectRows(
+  page: PwPage,
+  rowButton?: string | null,
+  selector?: string | null,
+  rowText?: string | null,
+): Promise<PageRow[]> {
   // a keys page often reloads itself once as it settles (Daytona): look again, nothing has been pressed
   for (let t = 0;; t++) {
     try {
-      return await readRows(page, rowButton);
+      return await readRows(page, rowButton, selector, rowText);
     } catch (e) {
       if (t >= 3 || !/context was destroyed|navigat/i.test(String((e as Error).message))) throw e;
       await page.waitForTimeout(1500);
@@ -80,24 +86,59 @@ async function collectRows(page: PwPage, rowButton?: string | null): Promise<Pag
   }
 }
 
-async function readRows(page: PwPage, rowButton?: string | null): Promise<PageRow[]> {
-  const raw = await page.evaluate((button: string) => {
+async function readRows(
+  page: PwPage,
+  rowButton?: string | null,
+  selector?: string | null,
+  rowText?: string | null,
+): Promise<PageRow[]> {
+  const raw = await page.evaluate(([button, selector, ours]: string[]) => {
     document.querySelectorAll("[data-ks-row]").forEach((e) => e.removeAttribute("data-ks-row"));
     const vis = (el: Element) => (el as HTMLElement).offsetParent !== null;
     const cands = Array.from(document.body.querySelectorAll("tbody > tr, [role=row], li")).filter((el) =>
       vis(el) && !el.querySelector("th, [role=columnheader]") && ((el as HTMLElement).innerText || "").trim()
     );
-    // a list built from plain divs has no row element: the row is the nearest box around each of the recipe's row buttons
-    // that holds several cells
-    if (button && !document.querySelector("tbody > tr, [role=row]")) {
-      for (const b of Array.from(document.querySelectorAll("button, [role=button]"))) {
-        const name = `${b.getAttribute("aria-label") ?? ""} ${(b as HTMLElement).innerText ?? ""}`.toLowerCase();
-        if (!vis(b) || !name.includes(button)) continue;
-        let el = b.parentElement;
-        const cells = (e: Element) =>
-          Array.from(e.children).filter((c) => ((c as HTMLElement).innerText || "").trim()).length;
-        while (el && el !== document.body && cells(el) < 3) el = el.parentElement;
-        if (el && el !== document.body && !cands.includes(el)) cands.push(el);
+    // A list built from plain divs has no row element (Convex). The row is the nearest box around one of the recipe's row
+    // buttons that says anything besides the button. The button's own cell may say something too ("Created 2m ago
+    // Delete") with the key's name one box further out: that wider box is the row only if it holds this one row button
+    // AND our key's name is drawn on the same line as the button. Without the second rule a row of ours that has no
+    // button would be joined with the next key's row, and that key's button pressed. A box that holds a second such
+    // button is the list, never a row.
+    if ((button || selector) && !document.querySelector("tbody > tr, [role=row]")) {
+      let found: Element[] = [];
+      if (selector) {
+        try {
+          found = Array.from(document.querySelectorAll(selector));
+        } catch { /* a selector only Playwright reads */ }
+      } else {
+        found = Array.from(document.querySelectorAll("button, [role=button]")).filter((b) =>
+          `${b.getAttribute("aria-label") ?? ""} ${(b as HTMLElement).innerText ?? ""}`.toLowerCase().includes(button)
+        );
+      }
+      const btns = found.filter((b) => vis(b) && !b.closest("[role=dialog], [role=alertdialog], dialog"));
+      const bare = (e: Element) => ((e as HTMLElement).innerText || "").replace(/\s+/g, "");
+      const one = (e: Element) => btns.filter((x) => e.contains(x)).length === 1;
+      const semantic = [...cands];
+      for (const b of btns) {
+        if (semantic.some((c) => c.contains(b))) continue;
+        let el: Element | null = b.parentElement;
+        while (el && el !== document.body && bare(el) === bare(b)) el = el.parentElement;
+        if (!el || el === document.body || !one(el)) continue;
+        if (ours && !bare(el).includes(ours)) {
+          let wide: Element | null = el;
+          while (wide && wide !== document.body && !bare(wide).includes(ours)) wide = wide.parentElement;
+          if (wide && wide !== document.body && one(wide)) {
+            const named = Array.from(wide.querySelectorAll("*")).filter((e) =>
+              vis(e) && bare(e).includes(ours) && !Array.from(e.children).some((c) => bare(c).includes(ours))
+            );
+            const r = b.getBoundingClientRect();
+            if (
+              named.length === 1 &&
+              named[0].getBoundingClientRect().top < r.bottom && named[0].getBoundingClientRect().bottom > r.top
+            ) el = wide;
+          }
+        }
+        if (!cands.includes(el)) cands.push(el);
       }
     }
     const inner = cands.filter((el) => !cands.some((o) => o !== el && el.contains(o)));
@@ -105,7 +146,7 @@ async function readRows(page: PwPage, rowButton?: string | null): Promise<PageRo
       el.setAttribute("data-ks-row", String(n));
       return (el as HTMLElement).innerText.replace(/\s+/g, " ").trim().slice(0, 300);
     });
-  }, (rowButton ?? "").toLowerCase());
+  }, [(rowButton ?? "").toLowerCase(), selector ?? "", squash(rowText ?? "")]);
   return raw.map((text, n) => ({
     n,
     text,
@@ -150,18 +191,21 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
       return { status: "refused", reason: "the keys page sent us off the recipe's domains" };
     }
 
-    // the key list loads late on some sites: wait for it to hold the same rows twice in a row
+    // the key list loads late on some sites: wait for it to hold the same rows twice in a row. Rows without our name on
+    // them may be the page's navigation, drawn before the list: those are given the whole wait.
+    const rowText = renderRowText(rv.rowText, o.label, o.key);
+    const collect = () => collectRows(page, rv.rowButton, rv.rowButtonSelector, rowText);
     let rows: PageRow[] = [];
     for (let i = 0, last = ""; i < 14; i++) {
-      rows = await collectRows(page, rv.rowButton);
+      rows = await collect();
       const sig = rows.map((r) => r.text).join("|");
-      if (rows.length && sig === last) break;
+      const ours = !rowText || rows.some((r) => squash(r.text).includes(squash(rowText)));
+      if (rows.length && sig === last && ours) break;
       last = sig;
       await page.waitForTimeout(700);
     }
     if (!rows.length) return need("the key list did not load");
 
-    const rowText = renderRowText(rv.rowText, o.label, o.key);
     const [hit, how] = matchRows(
       rows.map((r) => ({ display: r.display, text: r.text })),
       o.key,
@@ -193,7 +237,7 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
         ).or(within.locator(byLabel(rv.rowButton!)));
       if (await probe.count().catch(() => 0)) break;
       await page.waitForTimeout(1500);
-      rows = await collectRows(page, rv.rowButton);
+      rows = await collect();
       const [again, why] = matchRows(
         rows.map((r) => ({ display: r.display, text: r.text })),
         o.key,
@@ -241,6 +285,22 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
       await kb?.press?.("Escape").catch(() => {});
       await page.waitForTimeout(800);
     }
+    // the last look before the press: a list that drew itself again while we waited (for the yes, for the overlay) may
+    // have put another key into the element we tagged
+    const now = await collect();
+    const [last] = matchRows(
+      now.map((r) => ({ display: r.display, text: r.text })),
+      o.key,
+      o.prefix ?? "",
+      o.label,
+      rowText,
+    );
+    const nowRow = last && now.find((r) => r.text === last.text && r.display === last.display);
+    if (!nowRow || nowRow.n !== row.n || nowRow.display !== row.display) {
+      return need("the key's row changed before the click; nothing was pressed");
+    }
+    // what is on the list besides our row, to know the list again when it is loaded for the proof
+    const others = now.filter((r) => r.n !== row.n).map((r) => rowStable(r.text));
     await markDialogs(page);
     await btn.click({ timeout: 5000 });
     await page.waitForTimeout(400);
@@ -310,23 +370,61 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
       };
     }
     // some lists drop the row a few seconds after the confirm (Clerk): look for up to 15 s before calling it still there
-    let after = await collectRows(page, rv.rowButton);
+    let after = await collect();
     const there = () =>
       matchRows(after.map((r) => ({ display: r.display, text: r.text })), o.key, o.prefix ?? "", o.label, rowText)[0];
     let still = there();
     for (let w = 0; still && w < 9; w++) {
       await page.waitForTimeout(1500);
-      after = await collectRows(page, rv.rowButton);
+      after = await collect();
       still = there();
     }
-    return still
-      ? { status: "error", reason: "the row is still on the page after the confirm", matchedBy: how2 }
-      : { status: "revoked", matchedBy: how2, rows: after.length };
+    if (still) return { status: "error", reason: "the row is still on the page after the confirm", matchedBy: how2 };
+
+    // A row that left the page proves nothing yet: a spinner, a sign-in page and a list that dropped it before the
+    // server answered all look the same. Load the keys list again: it must come back, on the recipe's domains, signed
+    // in, without our row for several looks in a row.
+    await page.goto(t.keysPage, { waitUntil: "domcontentloaded" });
+    let clean = 0, seen = false;
+    for (let i = 0; i < 20; i++) {
+      await page.waitForTimeout(1200);
+      if (!urlOn(page.url(), t.domains) || needsLogin(page.url(), plan)) {
+        return {
+          status: "error",
+          reason: "the keys list could not be loaded again to prove the key is gone (signed out)",
+        };
+      }
+      after = await collect();
+      still = there();
+      const text = await bodyText(page);
+      if (still || (rowText && squash(text).includes(squash(rowText)))) {
+        seen = true;
+        clean = 0;
+        continue;
+      }
+      seen = false;
+      const known = !others.length || after.some((r) => others.includes(rowStable(r.text)));
+      clean = text.trim() && known ? clean + 1 : 0;
+      // with no other row to know the list by, it is given longer to draw our row if it is going to
+      if (clean >= (others.length ? 2 : 5)) return { status: "revoked", matchedBy: how2, rows: after.length };
+    }
+    return {
+      status: "error",
+      reason: seen
+        ? "the row is still on the keys list after a reload"
+        : "the keys list did not load again after the confirm, so the key is not proven gone",
+      matchedBy: how2,
+    };
   } catch (e) {
     return { status: "error", reason: String((e as Error).message ?? e) };
   } finally {
     if (listening) dp.off("dialog", onDialog);
   }
+}
+
+async function bodyText(page: PwPage): Promise<string> {
+  const p = page as unknown as { evaluate(f: () => string): Promise<string> };
+  return await p.evaluate(() => document.body?.innerText ?? "").catch(() => "");
 }
 
 const OLD = "data-ks-dialog-before";

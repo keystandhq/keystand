@@ -211,12 +211,14 @@ const REVOKE_HTML = (names: string[]) =>
 <div id=menu role=menu style="display:none"><button role=menuitem id=del>Delete</button></div>
 <div id=dlg role=dialog style="display:none"><p>Type the key name</p><input type=text id=nm><button id=cf>Delete</button></div>
 <script>
- const names=${JSON.stringify(names)}; let cur=null;
+ const names=JSON.parse(sessionStorage.names||${
+    JSON.stringify(JSON.stringify(names))
+  }); let cur=null; // a delete outlives a reload
  const tb=document.getElementById('tb');
  const draw=()=>{tb.innerHTML=''; names.forEach((n)=>{const tr=document.createElement('tr'); tr.innerHTML='<td>'+n+'</td><td>sk_••••••••'+(n.length*7%90+10)+'x</td><td><button aria-label="Open menu">⋯</button></td>'; tr.querySelector('button').onclick=()=>{cur=n; menu.style.display='block'}; tb.appendChild(tr)})};
  draw();
  del.onclick=()=>{menu.style.display='none'; dlg.style.display='block'};
- cf.onclick=()=>{ if(nm.value===cur){ names.splice(names.indexOf(cur),1); dlg.style.display='none'; draw(); } };
+ cf.onclick=()=>{ if(nm.value===cur){ names.splice(names.indexOf(cur),1); sessionStorage.names=JSON.stringify(names); dlg.style.display='none'; draw(); } };
 </script>`;
 
 Deno.test({
@@ -417,8 +419,8 @@ Deno.test({
   async fn() {
     const html = (msg: string) =>
       `<!doctype html><title>Keys</title><table><tbody>
-      <tr><td>ks-test-native</td><td><button onclick="if(confirm('${msg}'))this.closest('tr').remove()">Delete</button></td></tr>
-      <tr><td>Main</td><td><button>Delete</button></td></tr></tbody></table>`;
+      <tr id=ours><td>ks-test-native</td><td><button onclick="if(confirm('${msg}')){sessionStorage.gone=1;this.closest('tr').remove()}">Delete</button></td></tr>
+      <tr><td>Main</td><td><button>Delete</button></td></tr></tbody></table><script>if(sessionStorage.gone)ours.remove()</script>`;
     const target = {
       site: "nat",
       domains: ["nat.test"],
@@ -474,6 +476,164 @@ Deno.test({
       });
       assertEquals(r.status, "error", r.error);
       assertEquals(r.untouched ?? false, false);
+    });
+  },
+});
+
+// ---- a key list that is not a table (Convex): rows are plain divs, the row is the box around its own delete button ----
+const DIV_LIST = (rows: Array<{ name: string; button: boolean }>, after = "persist") =>
+  `<!doctype html><title>tokens</title><button>Create Token</button><div id=list class=list></div>
+<div id=dlg role=dialog style="display:none"><p>Delete access token</p><button id=cf>Delete</button></div>
+<script>
+ window.pressed=[]; let cur=null;
+ const load=()=>JSON.parse(sessionStorage.rows||${JSON.stringify(JSON.stringify(rows))});
+ const save=(r)=>sessionStorage.rows=JSON.stringify(r);
+ const draw=(rs)=>{list.innerHTML='<div>Team access tokens</div>'; rs.forEach((r)=>{const d=document.createElement('div');
+   d.innerHTML='<div><div>'+r.name+'</div><div>Never used</div></div>'+(r.button?'<button>Delete</button>':'');
+   const b=d.querySelector('button'); if(b) b.onclick=()=>{cur=r.name; window.pressed.push(r.name); dlg.style.display='block'}; list.appendChild(d)});
+   if(!rs.length) list.innerHTML='You have not created any team access tokens yet.'};
+ draw(load());
+ cf.onclick=()=>{dlg.style.display='none'; const left=load().filter((r)=>r.name!==cur);
+   if(${JSON.stringify(after)}==='persist') save(left);
+   draw(left);};
+</script>`;
+const divTarget = {
+  site: "divs",
+  domains: ["divs.test"],
+  keysPage: "https://divs.test/tokens",
+  loginPatterns: ["/login"],
+  revoke: { rowText: "{label}", rowButton: "Delete", confirmButton: "Delete" },
+};
+const divOpts = { label: "ks-test-ours", key: "unused", approve: () => Promise.resolve(true), timeoutMs: 6000 };
+
+Deno.test({
+  name: "playwright revoke: a key list of plain divs, two cells a row: only our row's button is pressed",
+  ignore: !HAVE,
+  async fn() {
+    const rows = [{ name: "production", button: true }, { name: "ks-test-ours", button: true }];
+    await withPage("divs.test", { "/**": DIV_LIST(rows) }, async (page) => {
+      const r = await runRevoke(page, divTarget, divOpts);
+      assertEquals(r.status, "revoked", r.reason);
+      assertEquals(await page.evaluate(() => JSON.parse(sessionStorage.rows)), [rows[0]]);
+    });
+  },
+});
+
+Deno.test({
+  name: "playwright revoke: a key list of plain divs whose only row is ours ends on the empty state",
+  ignore: !HAVE,
+  async fn() {
+    await withPage("divs.test", { "/**": DIV_LIST([{ name: "ks-test-ours", button: true }]) }, async (page) => {
+      const r = await runRevoke(page, divTarget, divOpts);
+      assertEquals(r.status, "revoked", r.reason);
+    });
+  },
+});
+
+Deno.test({
+  name: "playwright revoke: our row has no delete button and another row has one: nothing is pressed",
+  ignore: !HAVE,
+  async fn() {
+    const rows = [{ name: "ks-test-ours", button: false }, { name: "production", button: true }];
+    await withPage("divs.test", { "/**": DIV_LIST(rows) }, async (page) => {
+      const r = await runRevoke(page, divTarget, divOpts);
+      assert(r.status !== "revoked", JSON.stringify(r));
+      assertEquals(await page.evaluate(() => (globalThis as any).pressed), []);
+    });
+  },
+});
+
+Deno.test({
+  name: "playwright revoke: a row that only disappears in the page and is back after a reload is not revoked",
+  ignore: !HAVE,
+  async fn() {
+    const rows = [{ name: "production", button: true }, { name: "ks-test-ours", button: true }];
+    await withPage("divs.test", { "/**": DIV_LIST(rows, "page-only") }, async (page) => {
+      const r = await runRevoke(page, divTarget, divOpts);
+      assertEquals(r.status, "error", JSON.stringify(r));
+      assert(/after a reload|still/.test(r.reason!), String(r.reason));
+    });
+  },
+});
+
+Deno.test({
+  name: "playwright revoke: signed out by the time the row should be gone is not revoked",
+  ignore: !HAVE,
+  async fn() {
+    let out = false;
+    const html = DIV_LIST([{ name: "ks-test-ours", button: true }], "page-only").replace(
+      "cf.onclick=()=>{",
+      "cf.onclick=()=>{fetch('/bye');",
+    );
+    const routes = {
+      "/bye": (r: any) => {
+        out = true;
+        return r.fulfill({ status: 200, body: "" });
+      },
+      "/**": (r: any) =>
+        r.fulfill({
+          status: 200,
+          contentType: "text/html",
+          body: out ? "<!doctype html><script>history.replaceState(0,'','/login')</script><p>Sign in" : html,
+        }),
+    };
+    await withPage("divs.test", routes, async (page) => {
+      const r = await runRevoke(page, divTarget, divOpts);
+      assertEquals(r.status, "error", JSON.stringify(r));
+    });
+  },
+});
+
+Deno.test({
+  name: "playwright revoke: a row element that shows another key by the time of the click is not pressed",
+  ignore: !HAVE,
+  async fn() {
+    const rows = [{ name: "production", button: true }, { name: "ks-test-ours", button: true }];
+    await withPage("divs.test", { "/**": DIV_LIST(rows) }, async (page) => {
+      const approve = async () => {
+        // the list re-renders into the same elements, in another order, while we wait for the yes
+        await page.evaluate(() => {
+          for (const e of document.querySelectorAll("#list *")) {
+            if (e.children.length === 0 && e.textContent === "ks-test-ours") e.textContent = "staging";
+          }
+        });
+        return true;
+      };
+      const r = await runRevoke(page, divTarget, { ...divOpts, approve });
+      assert(r.status !== "revoked", JSON.stringify(r));
+      assertEquals(await page.evaluate(() => (globalThis as any).pressed), []);
+    });
+  },
+});
+
+// Convex's own shape: the button shares a cell with "Never used Created ...", and the name is one box further out, on the
+// same line. Stacked rows that look alike must not be joined.
+const CELL_LIST = (rows: Array<{ name: string; button: boolean }>) =>
+  DIV_LIST(rows).replace(
+    `'<div><div>'+r.name+'</div><div>Never used</div></div>'+(r.button?'<button>Delete</button>':'')`,
+    `'<div style="display:flex;align-items:center;justify-content:space-between;height:44px"><div>'+r.name+'</div><div style="display:flex;gap:8px"><span>Never used</span>'+(r.button?'<div><button>Delete</button></div>':'')+'</div></div>'`,
+  );
+
+Deno.test({
+  name:
+    "playwright revoke: div rows whose button shares a cell with other text, the name a box further out on the same line",
+  ignore: !HAVE,
+  async fn() {
+    await withPage("divs.test", { "/**": CELL_LIST([{ name: "ks-test-ours", button: true }]) }, async (page) => {
+      const r = await runRevoke(page, divTarget, divOpts);
+      assertEquals(r.status, "revoked", r.reason);
+    });
+    const two = [{ name: "production", button: true }, { name: "ks-test-ours", button: true }];
+    await withPage("divs.test", { "/**": CELL_LIST(two) }, async (page) => {
+      const r = await runRevoke(page, divTarget, divOpts);
+      assertEquals(r.status, "revoked", r.reason);
+      assertEquals(await page.evaluate(() => JSON.parse(sessionStorage.rows)), [two[0]]);
+    });
+    const bare = [{ name: "ks-test-ours", button: false }, { name: "production", button: true }];
+    await withPage("divs.test", { "/**": CELL_LIST(bare) }, async (page) => {
+      const r = await runRevoke(page, divTarget, divOpts);
+      assert(r.status !== "revoked", JSON.stringify(r));
+      assertEquals(await page.evaluate(() => (globalThis as any).pressed), []);
     });
   },
 });
