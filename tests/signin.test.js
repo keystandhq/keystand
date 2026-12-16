@@ -1202,3 +1202,22 @@ test("a postcode, zip or promo box beside a 'use an authenticator app' banner is
     assert.strictEqual(run(["body", ["h1", "Two-factor authentication"], ["p", "Enter the code from your authenticator app"], ["input", attrs], ["button", "Verify"]], LOGIN).res.reason, "authenticator", JSON.stringify(attrs));
   }
 });
+
+// Clerk draws a "Last used" badge inside the button of the provider this browser used last (context7, 2026-12-16): the
+// run skipped Google and pressed GitHub, which asked for a password.
+test("a 'Last used' badge inside the Google button: Google is pressed, not the next listed provider", () => {
+  for (const words of ["Last used Continue with Google", "Continue with Google Last used", "Continue with Google (Last used)"]) {
+    const { res, clicks } = run(["body", ["h1", "Sign in"],
+      ["button", { id: "gh" }, "Continue with GitHub"], ["button", { id: "g" }, words]], "https://example.com/sign-in");
+    assert.deepStrictEqual(res, { route: "sso", outcome: "clicked", provider: "google" }, words);
+    assert.deepStrictEqual(clicks, ["g"], words);
+  }
+});
+
+test("a 'Last used' badge does not make other words a provider button", () => {
+  for (const words of ["Last used Connect Google Drive", "Last used", "Delete Google Last used"]) {
+    const { res, clicks } = run(["body", ["h1", "Sign in"], ["button", { id: "g" }, words]], "https://example.com/sign-in");
+    assert.notStrictEqual(res.route, "sso", words);
+    assert.deepStrictEqual(clicks, [], words);
+  }
+});
