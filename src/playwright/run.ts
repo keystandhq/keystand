@@ -425,6 +425,16 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
     const seen = await watch.look();
     if (seen) shadow.push({ at: "failed", old: needsLogin(page.url(), plan) ? "login" : "not-login", ...seen });
     if (e instanceof CoverError) cover = e.cover;
+    // an app that draws itself first and sends a signed-out visitor to its login page seconds later (grok.com): a step
+    // before the create click failed, so look for about 10 s whether it was really a sign-in
+    if (cur <= 1 && plan.steps[cur]?.op !== "mint" && !(e instanceof NativeStop)) {
+      for (let n = 0; n < 7; n++) {
+        if (needsLogin(page.url(), plan)) {
+          return done("needs-login", { error: `signed out (${hostOf(page.url())})`, layers: await watch.report() });
+        }
+        await page.waitForTimeout(1500).catch(() => {});
+      }
+    }
     // a page that never showed the recipe's first control, but offers to sign in, is a signed-out page that redirects late
     if (/not found/.test(msg) && cur <= 1 && await signedOutText(page)) {
       return done("needs-login", { error: `signed out (${hostOf(page.url())})`, layers: await watch.report() });

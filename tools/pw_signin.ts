@@ -100,7 +100,7 @@ export async function signInSSO(
   let blank = 0; // a provider's page draws its account list seconds after it opens
   let route: string | undefined;
   for (let n = 0; n < 30; n++) {
-    await cur.waitForTimeout(n ? 1500 : 300);
+    await cur.waitForTimeout(n ? 1500 : 300).catch(() => {}); // a provider popup closes itself mid-wait
     if (cur.isClosed()) {
       cur = page; // the provider's popup closed: the site's own tab decides
       await cur.waitForTimeout(1500);
@@ -110,7 +110,7 @@ export async function signInSSO(
     const where = fns.signInWhere(url, plan.domains);
     // a sign-up's "finish creating your account" step is the routine's to fill (name fields), not a signed-in page
     const unfinished = /\/(sign-?up|sign-?in\/create|create)\/continue(\/|$)/.test(new URL(url).pathname);
-    if (cur === page && where === "site" && route && !unfinished && !needsLogin(url, plan as PwPlan)) {
+    if (cur === page && where === "site" && (route || looks > 0) && !unfinished && !needsLogin(url, plan as PwPlan)) {
       // Back on the site is not yet signed in: a callback page (Clerk's /sso-callback) sets the session first. The keys
       // page itself ends it; any other address must hold still for a few looks. Nothing is pressed meanwhile.
       const onKeys = !!plan.keysPage && url.split(/[?#]/)[0] === plan.keysPage.split(/[?#]/)[0];
@@ -118,7 +118,7 @@ export async function signInSSO(
       if (onKeys || landed.looks >= 6) {
         const u = new URL(url);
         steps.push(`signed in at ${u.hostname}${u.pathname}`);
-        return { ok: true, route, steps };
+        return { ok: true, route: route ?? "session", steps };
       }
       continue;
     }
@@ -144,7 +144,7 @@ export async function signInSSO(
     // a page that is navigating (the provider redirect) rejects the script: look again a few times before giving up
     let r: any = null;
     for (let k = 0; k < 4 && !r; k++) {
-      if (k) await cur.waitForTimeout(1500);
+      if (k) await cur.waitForTimeout(1500).catch(() => {});
       r = await (cur as any).evaluate(`(${fns.signInPage.toString()})(${JSON.stringify(arg)})`).catch(() => null);
     }
     if (!r) return { ok: false, reason: "page-error", steps };
@@ -161,7 +161,7 @@ export async function signInSSO(
         await loc.first().click({ timeout: 5000 }).catch(() => {});
         steps.push(`${where} -> sso/native-click`);
         tried.sso = true;
-        await cur.waitForTimeout(2500);
+        await cur.waitForTimeout(2500).catch(() => {});
         const pop = page.context().pages().find((p) =>
           p !== page && !p.isClosed() && fns.signInWhere(p.url(), plan.domains) === "provider"
         );
@@ -196,7 +196,7 @@ export async function signInSSO(
     }
     if (r.outcome === "clicked") {
       // a provider press may open the provider in a popup; follow it until it closes
-      await cur.waitForTimeout(2500);
+      await cur.waitForTimeout(2500).catch(() => {});
       if (cur === page) {
         const pop = page.context().pages().find((p) =>
           p !== page && !p.isClosed() && fns.signInWhere(p.url(), plan.domains) === "provider"

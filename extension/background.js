@@ -1260,8 +1260,15 @@ async function settleUrl(tabId, max = 5000) {
 // Nothing was made (no step acted), so running the steps again is safe.
 async function lateSignIn(tabId, recipe, opts, tr, st, i, mintAt, found) {
   if (st.late || st.acted || found || !(mintAt < 0 || i <= mintAt)) return false;
-  const t = await chrome.tabs.get(tabId).catch(() => null);
-  if (!t || !(onLoginPage(t.url, recipe) || await isLoginPage(tabId, recipe).catch(() => false))) return false;
+  // the redirect can come seconds after the click failed (grok.com draws its dashboard first): look for about 10 s
+  let login = false;
+  for (let n = 0; n < 7 && !login; n++) {
+    if (n) await sleep(1500);
+    const t = await chrome.tabs.get(tabId).catch(() => null);
+    if (!t) return false;
+    login = onLoginPage(t.url, recipe) || await isLoginPage(tabId, recipe).catch(() => false);
+  }
+  if (!login) return false;
   st.late = true;
   noteTab(tabId, "late-signin");
   await signInBeforeSteps(tabId, recipe, opts, tr);
