@@ -1221,3 +1221,43 @@ test("a 'Last used' badge does not make other words a provider button", () => {
     assert.deepStrictEqual(clicks, [], words);
   }
 });
+
+// ---- a new account's terms wall: one dialog, one agree button (Mistral, Railway; 2026-12-17) ----
+const wall = (text, extra = [], button = "Accept and continue") => ["body", ["main", ["h1", "API keys"], ["button", "New key"]],
+  ["div", { role: "dialog" }, ["h2", "Terms of Service"], ["p", text], ...extra,
+    ["a", { href: "https://app.example.com/legal/terms" }, "Terms of Service"], ["button", { id: "agree" }, button]]];
+const MISTRAL = "You must accept our Terms of Service and Privacy Policy to start using AI Studio.";
+const RAILWAY = "You must accept the Terms of Service and Acceptable Use Policy before you can use Railway.";
+test("terms wall after this run's sign-up: the dialog's one agree button is pressed", () => {
+  for (const [text, button] of [[MISTRAL, "Accept and continue"], [RAILWAY, "Agree and continue"]]) {
+    const { res, clicks } = run(wall(text, [], button), "https://app.example.com/keys", { signup: true });
+    assert.strictEqual(res.route, "terms", text);
+    assert.strictEqual(res.outcome, "clicked", text);
+    assert.deepStrictEqual(clicks.filter((c) => c !== "div"), ["agree"], text); // a click bubbles to the dialog
+  }
+});
+test("terms wall: not without a sign-up in this run, not without accept_terms or sign_up", () => {
+  const no = run(wall(MISTRAL), "https://app.example.com/keys");
+  assert.deepStrictEqual(no.res, { route: "terms", outcome: "stopped", reason: "terms-not-signup" });
+  assert.deepStrictEqual(no.clicks, []);
+  for (const policy of [{ ...ALL, accept_terms: false }, { ...ALL, sign_up: false }]) {
+    const r = run(wall(MISTRAL), "https://app.example.com/keys", { signup: true, policy });
+    assert.deepStrictEqual(r.res, { route: "terms", outcome: "stopped", reason: "policy" });
+    assert.deepStrictEqual(r.clicks, []);
+  }
+});
+test("terms wall: a dialog that asks for more, or does not demand the terms, is not pressed", () => {
+  const cases = [
+    wall(MISTRAL + " Your subscription renews at $20 per month."),
+    wall(MISTRAL + " You confirm that you are at least 18."),
+    wall(MISTRAL + " We will also send you marketing emails."),
+    wall(MISTRAL, [["label", ["input", { type: "checkbox", id: "x" }], "Share my data"]]),
+    wall(MISTRAL, [["input", { type: "text", name: "company" }]]),
+    wall(MISTRAL, [["button", "Agree"]]),
+    wall("Grant this app access to your organisation."),
+  ];
+  for (const t of cases) {
+    const { clicks } = run(t, "https://app.example.com/keys", { signup: true });
+    assert.ok(!clicks.includes("agree") && !clicks.includes("Agree"), JSON.stringify(t));
+  }
+});
