@@ -67,7 +67,11 @@ export function nextMove(
     }
   }
   // a keyboard hint or an arrow drawn in the button is not part of what it says ("Continue ⌘ ↵")
-  const adv = buttons.find((b) => ADVANCE.test(b.replace(/[\s⌘⌥⇧↵⏎→›»]+$/u, "")));
+  // nor is an icon font's ligature, which reads as a word ("Get started arrow_forward", Google AI Studio)
+  const adv = buttons.find((b) =>
+    ADVANCE.test(b.replace(/\s+(arrow_forward(_ios)?|arrow_right(_alt)?|chevron_right|navigate_next)$/, "")
+      .replace(/[\s⌘⌥⇧↵⏎→›»]+$/u, ""))
+  );
   if (adv) return { kind: "advance", text: adv };
   // answered, and there is still no way forward: the same screen asks a second question (Exa: how, then what)
   if (o.afterOption && o.chosen?.length) {
