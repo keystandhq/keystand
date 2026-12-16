@@ -257,6 +257,8 @@ export function publishGate(r: Obj, cap: number): number {
  * completeness test in tests/deno/features_test.ts checks: lint-known field ⊆ gated paths ∪ UNGATED.
  */
 export const UNGATED: string[] = [
+  // Playwright runner only; an engine that does not know it opens keysPage, finds no row and refuses the revoke
+  "revoke.openVia",
   // v1 step fields every engine reads (action itself is core; a value gate may still apply)
   "steps[].action",
   "steps[].note",

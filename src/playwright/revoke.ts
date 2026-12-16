@@ -18,7 +18,7 @@ export interface RevokeSpec {
   rowButtonSelector?: string | null;
   menuItem?: string | string[] | null;
   confirmButton?: string | string[] | null; // several wordings: the first one the dialog shows
-  confirmType?: string | null; // "{label}" or a word typed into the confirm dialog's one text field
+  confirmType?: string | null; // "{label}" / "{siteLabel}", or a word typed into the confirm dialog's one text field
   nativeConfirm?: string | null;
   /** text of the link that opens the key list when keysPage alone does not reach it (a per-account URL) */
   openVia?: string | null;
@@ -363,7 +363,8 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
       }
     }
     if (rv.confirmType) {
-      const typed = rv.confirmType === "{label}" ? o.label : rv.confirmType;
+      // {siteLabel} is the name the site shows for the key; here the row was found by our label, so it is the same words
+      const typed = rv.confirmType === "{label}" || rv.confirmType === "{siteLabel}" ? o.label : rv.confirmType;
       const field = page.locator(
         NEW_DIALOG.split(",").flatMap((d) => [`${d} input[type=text]`, `${d} input:not([type])`]).join(", "),
       );
@@ -418,8 +419,10 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
     // server answered all look the same. Load the keys list again: it must come back, on the recipe's domains, signed
     // in, without our row for several looks in a row.
     await page.goto(t.keysPage, { waitUntil: "domcontentloaded" });
-    let clean = 0, seen = false;
-    for (let i = 0; i < 20; i++) {
+    // Some sites serve the list from a cache for a while after a delete (WeatherAPI): our row still there is loaded again
+    // every few looks, for longer. Only the list is loaded again; nothing is pressed twice.
+    let clean = 0, seen = false, stale = 0;
+    for (let i = 0; i < (stale ? 40 : 20); i++) {
       await page.waitForTimeout(1200);
       if (!urlOn(page.url(), t.domains) || needsLogin(page.url(), plan)) {
         return {
@@ -433,6 +436,7 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
       if (still || (rowText && squash(text).includes(squash(rowText)))) {
         seen = true;
         clean = 0;
+        if (++stale % 6 === 0) await page.goto(t.keysPage, { waitUntil: "domcontentloaded" });
         continue;
       }
       seen = false;
@@ -478,6 +482,14 @@ async function dialogNamesAnother(page: unknown, ours: number): Promise<string |
       new RegExp(`(^|[^\\w-])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^\\w-]|$)`).test(said);
     for (const r of rows) {
       if (r === mine) continue;
+      // a menu entry is not a key row (AgentMail's sidebar "Apps", in a dialog that says "Apps using this key stop
+      // working"): an <li> outside our row's list that is one link and nothing else
+      const link = r.querySelectorAll("a[href]");
+      if (
+        r.tagName === "LI" && r.parentElement !== mine.parentElement && link.length === 1 &&
+        !r.querySelector("button, [role=button], input") &&
+        lines(r).join(" ") === lines(link[0]).join(" ")
+      ) continue;
       const name = lines(r)[0] ?? "";
       if (name.length < 4 || mineText.includes(name)) continue;
       if (/^(api ?)?(keys?|tokens?|default|name|delete|revoke|remove|active|never|created)$/i.test(name)) continue;

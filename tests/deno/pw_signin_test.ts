@@ -3,7 +3,14 @@
 import { assert, assertEquals } from "./_assert.ts";
 import { ROOT } from "./_helpers.ts";
 import { launchFresh } from "../../tools/pw_connect.ts";
-import { cleanPolicy, DENY_POLICY, loadSigninFns, type SigninPolicy, signInSSO } from "../../tools/pw_signin.ts";
+import {
+  acceptTermsGate,
+  cleanPolicy,
+  DENY_POLICY,
+  loadSigninFns,
+  type SigninPolicy,
+  signInSSO,
+} from "../../tools/pw_signin.ts";
 
 const HAVE = !!(Deno.env.get("KEYSTAND_PW_CORE") || Deno.env.get("KEYSTAND_PW_LIVE"));
 const plan = {
@@ -173,6 +180,27 @@ Deno.test({
 });
 
 Deno.test({
+  name: "playwright sign-in: a Google button beside an empty password form that redirects seconds later is waited for",
+  ignore: !HAVE,
+  async fn() {
+    // Token Harbor: after the press the page still shows its email and password form, which read as password-empty
+    const both = `<!doctype html><title>Sign in</title><h1>Sign in</h1>
+      <button type=button onclick="setTimeout(() => { location = 'https://accounts.google.com/v3/signin/accountchooser'; }, 9000)">Continue with Google</button>
+      <form onsubmit="window.submitted = true; return false"><label>Email <input type=email name=email></label>
+      <label>Password <input type=password name=password></label><button>Sign in</button></form>`;
+    await withSite({
+      login: both,
+      chooser: chooser("me@example.org"),
+      consent: consent("To continue, Google will share your name, email address with Demo."),
+    }, async (page, fns) => {
+      const r = await signInSSO(page, plan, fns, { profile: "me@example.org", providers: ["google"], policy: ALLOW });
+      assert(r.ok, JSON.stringify(r));
+      assertEquals(page.url(), "https://demo.test/keys");
+    });
+  },
+});
+
+Deno.test({
   name: "playwright sign-in: a callback page that takes 5 seconds to set the session is not called signed in",
   ignore: !HAVE,
   async fn() {
@@ -249,6 +277,91 @@ Deno.test({
       });
       assert(r.ok, JSON.stringify(r));
       assertEquals(page.url(), "https://demo.test/keys");
+    });
+  },
+});
+
+for (const policy of [ALLOW, { ...ALLOW, accept_terms: false }]) {
+  Deno.test({
+    name: policy.accept_terms
+      ? "playwright sign-in: the terms box a site shows right after the Google press is this run's sign-up, ticked"
+      : "playwright sign-in: the terms box after the Google press stays unticked without accept_terms",
+    ignore: !HAVE,
+    async fn() {
+      // nothing in this address says sign-up: only the provider press before it does. A provider account that has
+      // consented before comes straight back, so no consent screen (which has its own accept_terms rule) is in between.
+      const straight = chooser("me@example.org").replace(
+        "https://accounts.google.com/signin/oauth/consent",
+        "https://demo.test/start",
+      );
+      await withSite({ chooser: straight, consent: consent("") }, async (page, fns) => {
+        // deno-lint-ignore no-explicit-any
+        await page.context().route("https://demo.test/start", (r: any) =>
+          r.fulfill({
+            status: 200,
+            contentType: "text/html",
+            body:
+              `<!doctype html><h1>One last step</h1><form onsubmit="event.preventDefault(); if (t.checked) location = '/keys'">
+              <label><input type=checkbox id=t required> I agree to the Terms of Service</label>
+              <button>Continue</button></form>`,
+          }));
+        const p = { ...plan, loginPatterns: ["/login", "/start"] };
+        const r = await signInSSO(page, p, fns, { profile: "me@example.org", providers: ["google"], policy });
+        if (policy.accept_terms) {
+          assert(r.ok, JSON.stringify(r));
+          assertEquals(page.url(), "https://demo.test/keys");
+        } else {
+          assertEquals(r.ok, false, JSON.stringify(r));
+          assertEquals(await page.locator("#t").isChecked(), false);
+        }
+      });
+    },
+  });
+}
+
+Deno.test({
+  name: "playwright sign-in: a password form whose Google button is drawn 3 seconds late is waited for",
+  ignore: !HAVE,
+  async fn() {
+    const late = `<!doctype html><title>Sign in</title><h1>Welcome back</h1><div id=w></div>
+      <form><input type=email name=email><input type=password name=password><button>Sign in</button></form><script>
+      setTimeout(() => { document.getElementById("w").innerHTML =
+        '<button onclick="location=\\'https://accounts.google.com/v3/signin/accountchooser\\'">Sign in with Google</button>'; }, 3000);</script>`;
+    await withSite({
+      login: late,
+      chooser: chooser("me@example.org"),
+      consent: consent("To continue, Google will share your name, email address with Demo."),
+    }, async (page, fns) => {
+      const r = await signInSSO(page, plan, fns, { profile: "me@example.org", providers: ["google"], policy: ALLOW });
+      assert(r.ok, JSON.stringify(r));
+      assertEquals(page.url(), "https://demo.test/keys");
+    });
+  },
+});
+
+Deno.test({
+  name:
+    "playwright sign-in: a terms dialog over the keys page is accepted with accept_terms and left alone without it; a page with no terms is not touched",
+  ignore: !HAVE,
+  async fn() {
+    const gate =
+      `<!doctype html><title>Keys</title><h1>API Keys</h1><button onclick="window.other = 1">Create Key</button>
+      <div role=dialog id=d><h2>Review our terms to continue</h2>
+        <p>Before using the API, please review and accept our latest Terms of Service and Privacy Policy.</p>
+        <label><input type=checkbox id=t> I have read and agree to the Terms of Service and Privacy Policy.</label>
+        <button onclick="if (t.checked) d.remove()">Agree and continue</button></div>`;
+    await withSite({ login: gate, chooser: "", consent: "" }, async (page, fns) => {
+      const who = { profile: "me@example.org", signup: false };
+      assertEquals(await acceptTermsGate(page, plan.domains, fns, who), false);
+      assertEquals(
+        await acceptTermsGate(page, plan.domains, fns, { ...who, policy: { ...ALLOW, accept_terms: false } }),
+        false,
+      );
+      assertEquals(await page.locator("#t").isChecked(), false);
+      assertEquals(await acceptTermsGate(page, plan.domains, fns, { ...who, policy: ALLOW }), true);
+      assertEquals(await page.locator("#d").count(), 0);
+      assertEquals(await acceptTermsGate(page, plan.domains, fns, { ...who, policy: ALLOW }), false);
+      assertEquals(await page.evaluate(() => (window as unknown as { other?: number }).other ?? 0), 0);
     });
   },
 });

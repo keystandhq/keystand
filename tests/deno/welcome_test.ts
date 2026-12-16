@@ -48,3 +48,20 @@ Deno.test("welcome: after an answer was chosen only a way forward is pressed, no
     null,
   );
 });
+
+Deno.test("welcome: 'how will you use it' is answered as one person, never as an organization (OpenRouter's first sign-in)", () => {
+  const options = [
+    "Individual Build side projects, explore models, and prototype ideas",
+    "Organization Collaborate with your team and manage usage centrally",
+  ];
+  assertEquals(nextMove({ options, buttons: ["Back", "Next"] }), { kind: "option", text: options[0] });
+  assertEquals(nextMove({ options, buttons: ["Back", "Next"], afterOption: true })?.kind, "option");
+  assertEquals(nextMove({ options: [], buttons: ["Back", "Next"], afterOption: true }), {
+    kind: "advance",
+    text: "Next",
+  });
+  assertEquals(nextMove({ options: ["Just me", "My company"], buttons: ["Continue"] }), {
+    kind: "option",
+    text: "Just me",
+  });
+});

@@ -36,6 +36,24 @@ Deno.test("playwright check: 2xx valid, 401/403 invalid, others unknown, off-dom
   assert(!seenUrl.includes("sk-secret"));
 });
 
+Deno.test("playwright check: a POST body goes with its content type (JSON, or a form when the recipe says so)", async () => {
+  const sent = async (extra: Record<string, string>) => {
+    let h: Record<string, string> = {};
+    await checkKey(
+      { domains: ["api.x.com"], check: { url: "https://api.x.com/v1/e", header: "Authorization", ...extra } },
+      "k",
+      ((_u: string, i: RequestInit) => {
+        h = i.headers as Record<string, string>;
+        return Promise.resolve(new Response(null, { status: 200 }));
+      }) as unknown as typeof fetch,
+    );
+    return h["Content-Type"];
+  };
+  assertEquals(await sent({ method: "POST", body: "{}" }), "application/json");
+  assertEquals(await sent({ method: "POST", body: "a=1", bodyType: "form" }), "application/x-www-form-urlencoded");
+  assertEquals(await sent({}), undefined);
+});
+
 Deno.test("playwright gmail: the newest message from the sender, within the window, that carries a code", () => {
   const now = Date.parse("2026-12-15T12:00:00Z");
   const row = (name: string, subject: string, snippet: string, minAgo: number | null) => ({

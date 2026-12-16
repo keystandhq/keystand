@@ -4,6 +4,7 @@ import { ROOT } from "./_helpers.ts";
 import { planRecipe } from "../../src/playwright/plan.ts";
 import { runPlan } from "../../src/playwright/run.ts";
 import { launchFresh } from "../../tools/pw_connect.ts";
+import { answerWelcome } from "../../tools/pw_get.ts";
 
 const HAVE = !!(Deno.env.get("KEYSTAND_PW_CORE") || Deno.env.get("KEYSTAND_PW_LIVE"));
 
@@ -615,6 +616,41 @@ Deno.test({
 });
 
 Deno.test({
+  name:
+    "playwright revoke: a list the site serves from a cache for a while after the delete is loaded again, and pressed once",
+  ignore: !HAVE,
+  async fn() {
+    const rows = [{ name: "production", button: true }, { name: "ks-test-ours", button: true }];
+    let deleted = 0, loads = 0;
+    const html = (rs: typeof rows) =>
+      DIV_LIST(rs, "page-only").replace("sessionStorage.rows||", "").replace(
+        "cf.onclick=()=>{",
+        "cf.onclick=()=>{fetch('/bye');",
+      );
+    const routes = {
+      "/**": (r: any) =>
+        r.fulfill({
+          status: 200,
+          contentType: "text/html",
+          // the first load after the delete is the cached list, with our row still in it
+          body: html(deleted && ++loads > 1 ? [rows[0]] : rows),
+        }),
+      // registered last, so it wins over /**
+      "/bye": (r: any) => {
+        deleted++;
+        return r.fulfill({ status: 200, body: "" });
+      },
+    };
+    await withPage("divs.test", routes, async (page) => {
+      const r = await runRevoke(page, divTarget, divOpts);
+      assertEquals(r.status, "revoked", r.reason);
+      assertEquals(deleted, 1);
+      assert(loads >= 2, `loads ${loads}`);
+    });
+  },
+});
+
+Deno.test({
   name: "playwright revoke: signed out by the time the row should be gone is not revoked",
   ignore: !HAVE,
   async fn() {
@@ -624,16 +660,17 @@ Deno.test({
       "cf.onclick=()=>{fetch('/bye');",
     );
     const routes = {
-      "/bye": (r: any) => {
-        out = true;
-        return r.fulfill({ status: 200, body: "" });
-      },
       "/**": (r: any) =>
         r.fulfill({
           status: 200,
           contentType: "text/html",
           body: out ? "<!doctype html><script>history.replaceState(0,'','/login')</script><p>Sign in" : html,
         }),
+      // registered last: Playwright tries the newest route first
+      "/bye": (r: any) => {
+        out = true;
+        return r.fulfill({ status: 200, body: "" });
+      },
     };
     await withPage("divs.test", routes, async (page) => {
       const r = await runRevoke(page, divTarget, divOpts);
@@ -755,6 +792,41 @@ Deno.test({
 });
 
 Deno.test({
+  name: "playwright revoke: a sidebar entry whose word is in the confirm dialog is not another key's name",
+  ignore: !HAVE,
+  async fn() {
+    // AgentMail: <li><a>Apps</a></li> in the sidebar, and the dialog says "Apps using this key stop working"
+    const html = (list: string, says: string) =>
+      `<!doctype html><title>keys</title><div><ul><li><a href="/apps">Apps</a></li></ul></div>${list}
+<div id=dlg role=dialog style="display:none"><p>${says}</p><button id=cf>Delete</button></div>
+<script>window.confirmed=false; if(localStorage.gone) ours.remove();
+ del.onclick=()=>{dlg.style.display='block'};
+ cf.onclick=()=>{window.confirmed=true; localStorage.gone=1; ours.remove(); dlg.remove()};</script>`;
+    const table = `<table><tbody><tr><td>production</td><td><button>Delete</button></td></tr>
+<tr id=ours><td>ks-test-ours</td><td><button id=del>Delete</button></td></tr></tbody></table>`;
+    const says = "Delete ks-test-ours? Apps using this key stop working immediately.";
+    await withPage("divs.test", { "/**": html(table, says) }, async (page) => {
+      const r = await runRevoke(page, divTarget, divOpts);
+      assertEquals(r.status, "revoked", r.reason);
+    });
+    // the other key's row still counts, sidebar or not
+    await withPage("divs.test", { "/**": html(table, "Delete production?") }, async (page) => {
+      const r = await runRevoke(page, divTarget, divOpts);
+      assertEquals(r.status, "refused", JSON.stringify(r));
+      assertEquals(await page.evaluate(() => (globalThis as any).confirmed), false);
+    });
+    // and a key row that is itself only a link, in the same list as ours, still counts
+    const links = `<ul><li><a href="/k/1">production</a></li>
+<li id=ours>ks-test-ours <button id=del>Delete</button></li></ul>`;
+    await withPage("divs.test", { "/**": html(links, "Delete production?") }, async (page) => {
+      const r = await runRevoke(page, divTarget, divOpts);
+      assertEquals(r.status, "refused", JSON.stringify(r));
+      assertEquals(await page.evaluate(() => (globalThis as any).confirmed), false);
+    });
+  },
+});
+
+Deno.test({
   name: "playwright revoke: a button labelled for a key whose name starts like ours is not ours",
   ignore: !HAVE,
   async fn() {
@@ -862,6 +934,183 @@ Deno.test({
     } finally {
       await s.close();
       await Deno.remove(dir, { recursive: true }).catch(() => {});
+    }
+  },
+});
+
+Deno.test({
+  name:
+    "playwright run: a signed-in page that only mentions a login command is not signed out; one with a Log in button is",
+  ignore: !HAVE,
+  async fn() {
+    const recipe = mini("demo", [
+      { type: "click", selectors: [["aria/Create a key"]] },
+      { type: "customStep", name: "keystand.mint", parameters: { selectors: [["aria/Create"]] } },
+      { type: "customStep", name: "keystand.readKey", parameters: { prefix: "dk_" } },
+    ]);
+    const home = `<!doctype html><title>t</title><h1>Sandboxes</h1><a href="#">API keys</a>
+      <p>Authentication uses your account.</p><pre><code>demo auth login</code></pre><p>Run demo login, then sign in from the CLI docs.</p>`;
+    const cases: Array<[string, string]> = [
+      [home, "error"],
+      [`<!doctype html><title>t</title><h1>Demo</h1><button>Log in</button>`, "needs-login"],
+      [`<!doctype html><title>t</title><h1>Demo</h1><p>Please sign in to see your keys.</p>`, "needs-login"],
+    ];
+    for (const [html, want] of cases) {
+      await withPage("demo.test", { "/keys": html }, async (page) => {
+        const r = await runPlan(page, recipe, { mode: "canary", stepTimeoutMs: 800 });
+        assertEquals(r.status, want, html);
+      });
+    }
+  },
+});
+
+Deno.test({
+  name: "playwright welcome: a Dismiss that sits under the welcome overlay doesn't stop the questions being answered",
+  ignore: !HAVE,
+  async fn() {
+    const html =
+      `<!doctype html><title>t</title><div style="height:40px">Maintenance on Sunday <button>Dismiss</button></div>
+      <div id=w style="position:fixed;inset:0;background:#fff"><h1>How will you be using Demo?</h1>
+        <label><input type=radio name=u value=i> Individual Build side projects</label>
+        <label><input type=radio name=u value=o> Organization Collaborate with your team</label>
+        <button onclick="if (document.querySelector('[value=i]').checked) w.remove()">Next</button></div>`;
+    await withPage("demo.test", { "/**": html }, async (page) => {
+      await page.goto("https://demo.test/keys");
+      // deno-lint-ignore no-explicit-any
+      const moves = await answerWelcome(page as any, ["demo.test"]);
+      assertEquals(moves.slice(0, 2), [
+        'option "Individual Build side projects"',
+        'advance "Next"',
+      ], JSON.stringify(moves));
+      assertEquals(await page.locator("#w").count(), 0);
+    });
+  },
+});
+
+Deno.test({
+  name: "playwright run: a button named exactly is pressed before a sidebar link whose name only contains the label",
+  ignore: !HAVE,
+  async fn() {
+    const html = `<!doctype html><title>t</title><nav><button onclick="window.nav = 1">API keys</button></nav>
+      <button onclick="f.style.display = 'block'">API key</button>
+      <div id=f style="display:none"><input name=n><button onclick="f.innerHTML = 'dk_A1b2C3d4E5f6G7h8I9j0K1l2'">Create key</button></div>`;
+    const recipe = mini("demo", [
+      { type: "click", selectors: [["aria/API key"], ["text/API key"]] },
+      { type: "customStep", name: "keystand.fill", parameters: { selectors: [["input[name=n]"]], value: "{label}" } },
+      { type: "customStep", name: "keystand.mint", parameters: { selectors: [["aria/Create key"]] } },
+    ]);
+    await withPage("demo.test", { "/keys": html }, async (page) => {
+      const r = await runPlan(page, recipe, { mode: "canary", stepTimeoutMs: 2500 });
+      assertEquals(r.status, "canary-ok", r.error);
+      assertEquals(await page.evaluate(() => (window as unknown as { nav?: number }).nav ?? 0), 0);
+    });
+  },
+});
+
+Deno.test({
+  name: "playwright run: a reveal with several wordings presses the one the dialog has, after the create click",
+  ignore: !HAVE,
+  async fn() {
+    const html = `<!doctype html><title>t</title><div id=o></div>
+      <button onclick="o.innerHTML = '<div role=dialog><p>Copy key now, it is shown once.</p><button aria-label=&quot;Copy key&quot; style=&quot;width:20px;height:20px&quot;></button></div>';
+        o.querySelector('button').onclick = () => navigator.clipboard.writeText('dk_A1b2C3d4E5f6G7h8I9j0K1l2')">Create Token</button>`;
+    const recipe = mini("demo", [
+      { type: "customStep", name: "keystand.mint", parameters: { selectors: [["aria/Create Token"]] } },
+      {
+        type: "customStep",
+        name: "keystand.readKey",
+        parameters: { prefix: "dk_", reveal: { text: ["Reveal secret", "Copy key"] } },
+      },
+    ]);
+    await withPage("demo.test", { "/keys": html }, async (page) => {
+      const r = await runPlan(page, recipe, {
+        mode: "mint",
+        approveMint: () => Promise.resolve(true),
+        stepTimeoutMs: 1500,
+      });
+      assertEquals(r.status, "minted", r.error);
+    });
+  },
+});
+
+Deno.test({
+  name:
+    "playwright revoke: a confirm that wants the key's name typed as {siteLabel} gets the name, not the placeholder",
+  ignore: !HAVE,
+  async fn() {
+    const target = {
+      site: "demo",
+      domains: ["demo.test"],
+      keysPage: "https://demo.test/keys",
+      revoke: {
+        rowText: "{label}",
+        rowButton: "Open menu",
+        menuItem: "Delete",
+        confirmType: "{siteLabel}",
+        confirmButton: "Delete",
+      },
+    };
+    await withPage("demo.test", { "/**": REVOKE_HTML(["ks-test-b", "other-key"]) }, async (page) => {
+      const r = await runRevoke(page, target, {
+        label: "ks-test-b",
+        key: "sk_abcdefghijklmnopqrstuvwxyz0123",
+        approve: () => Promise.resolve(true),
+      });
+      assertEquals(r.status, "revoked", String(r.reason));
+      assertEquals(
+        await page.evaluate(() => [...document.querySelectorAll("tbody tr td:first-child")].map((e) => e.textContent)),
+        ["other-key"],
+      );
+    });
+  },
+});
+
+Deno.test({
+  name:
+    "playwright run: reveal scope row reads only the row with our key's name; a key the account already had is never revealed or read",
+  ignore: !HAVE,
+  async fn() {
+    // Webshare: the list draws the new row seconds after the create click, and until then the first eye is another key's
+    const html = (appears: boolean) =>
+      `<!doctype html><title>t</title><button id=mk>Create Token</button><table><tbody id=tb></tbody></table><script>
+      window.eyes = [];
+      const add = (name, value, first) => { const tr = document.createElement('tr');
+        tr.innerHTML = '<td>' + name + '</td><td><span>••••••</span></td><td><button aria-label="toggle password visibility">o</button></td>';
+        tr.querySelector('button').onclick = () => { window.eyes.push(name); tr.querySelector('span').textContent = value; };
+        first ? tb.prepend(tr) : tb.append(tr); };
+      add('production', 'OldKey9Zx8Yw7Vu6Ts5Rq4Pn3Om2', false);
+      mk.onclick = () => { ${
+        appears ? "setTimeout(() => add('ks-test-row', 'NewKey1Ab2Cd3Ef4Gh5Ij6Kl7Mn8', true), 3500);" : ""
+      } };
+    </script>`;
+    const recipe = mini("demo", [
+      { type: "customStep", name: "keystand.mint", parameters: { selectors: [["aria/Create Token"]] } },
+      {
+        type: "customStep",
+        name: "keystand.readKey",
+        parameters: { prefix: "", reveal: { text: "toggle password visibility", scope: "row" } },
+      },
+    ]);
+    for (const appears of [true, false]) {
+      await withPage("demo.test", { "/keys": html(appears) }, async (page) => {
+        const r = await runPlan(page, recipe, {
+          label: "ks-test-row",
+          mode: "mint",
+          approveMint: () => Promise.resolve(true),
+          stepTimeoutMs: 1500,
+          engineSource: null,
+        });
+        const eyes = await page.evaluate(() => (window as unknown as { eyes: string[] }).eyes);
+        if (appears) {
+          assertEquals(r.status, "minted", r.error);
+          assertEquals(r.takeKey(), "NewKey1Ab2Cd3Ef4Gh5Ij6Kl7Mn8");
+          assertEquals(eyes, ["ks-test-row"]);
+        } else {
+          assertEquals(r.status, "error");
+          assertEquals(r.takeKey(), null);
+          assertEquals(eyes, []);
+        }
+      });
     }
   },
 });

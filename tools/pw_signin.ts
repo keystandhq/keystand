@@ -102,6 +102,9 @@ export async function signInSSO(
   let landed = { url: "", looks: 0 };
   let blank = 0; // a provider's page draws its account list seconds after it opens
   let route: string | undefined;
+  // a sign-up this run may have started (its provider press, or the site's own sign-up link), as in the extension's loop:
+  // the site's terms box on the page after it is ticked only then, and still only with sign_up and accept_terms
+  let signup = false;
   for (let n = 0; n < 30; n++) {
     await cur.waitForTimeout(n ? 1500 : 300).catch(() => {}); // a provider popup closes itself mid-wait
     if (cur.isClosed()) {
@@ -142,7 +145,7 @@ export async function signInSSO(
       providers,
       listed: providers,
       domains: plan.domains,
-      signup: false,
+      signup,
       code: null,
       tried: { ...tried },
       only: "sso",
@@ -175,7 +178,11 @@ export async function signInSSO(
       route = route ?? "session";
       continue;
     }
-    if (r.outcome === "stopped" && r.reason === "sso-no-effect" && where === "site" && !nativeTried) {
+    // Right after the provider press, a login page that also has a password form reads as "password-empty": the press
+    // has not taken us anywhere yet (Token Harbor). It is the same case as a press with no effect so far.
+    const noEffect = r.outcome === "stopped" && where === "site" &&
+      (r.reason === "sso-no-effect" || (r.reason === "password-empty" && tried.sso));
+    if (noEffect && !nativeTried) {
       // The site ignored the in-page press (it wants a real click). One real click, only when exactly ONE button on the
       // site's own sign-in page is named for a provider we may use ("Continue with Google"); nothing else is clicked.
       nativeTried = true;
@@ -184,7 +191,7 @@ export async function signInSSO(
       if ((await loc.count().catch(() => 0)) === 1) {
         await loc.first().click({ timeout: 5000 }).catch(() => {});
         steps.push(`${where} -> sso/native-click`);
-        tried.sso = true;
+        tried.sso = signup = true;
         await cur.waitForTimeout(2500).catch(() => {});
         const pop = page.context().pages().find((p) =>
           p !== page && !p.isClosed() && fns.signInWhere(p.url(), plan.domains) === "provider"
@@ -193,7 +200,7 @@ export async function signInSSO(
         continue;
       }
     }
-    if (r.outcome === "stopped" && r.reason === "sso-no-effect" && where === "site" && slow < 8) {
+    if (noEffect && slow < 8) {
       slow++; // pressed already (Clerk shows a spinner and redirects later): look again, about 12 s
       continue;
     }
@@ -205,17 +212,30 @@ export async function signInSSO(
       looks++; // the site's own page, no button yet: a Clerk or SPA login draws late; look again (about 8 s in all)
       continue;
     }
+    // A login page with an email and password form draws its provider buttons a moment after the form (ElevenLabs), and
+    // shows the form until the provider redirect starts: the password stop waits like the two above. Nothing is pressed.
+    if (r.outcome === "stopped" && /^password-(empty|signup)$/.test(r.reason ?? "") && where === "site") {
+      if (!tried.sso && looks < 5) {
+        looks++;
+        continue;
+      }
+      if (tried.sso && slow < 8) {
+        slow++;
+        continue;
+      }
+    }
     if (r.outcome === "stopped") return { ok: false, route: r.route, reason: r.reason ?? "stopped", steps };
     if (r.outcome === "need-code" || r.outcome === "need-link") {
       return { ok: false, route: r.route, reason: r.outcome, steps };
     }
     route = route ?? r.route;
-    if (r.route === "sso") tried.sso = true;
+    if (r.route === "sso") tried.sso = signup = true;
     // as in the extension's loop: the site said this provider account has no account yet and its own sign-up link was
     // followed, so the sign-up page's provider button gets its one press (signInPage checked sign_up)
     if (r.route === "signup-link" && r.outcome === "clicked") {
       tried.signupLink = true;
       tried.sso = false;
+      signup = true;
       slow = 0;
       nativeTried = false;
     }
@@ -241,4 +261,41 @@ export async function signInSSO(
     }
   }
   return { ok: false, reason: "too-many-steps", steps };
+}
+
+/** A terms gate drawn over the product itself, with no sign-in page in between (Luma: "Review our terms to continue" on
+ * the keys page of a new account). One look by the extension's own routine and at most its terms route: nothing else
+ * that routine knows is allowed (no provider press, no code). `signup`: this run pressed the provider; without it only
+ * what the routine takes for changed terms is accepted. Both still need the policy. True = its button was pressed. */
+export async function acceptTermsGate(
+  page: PwPage,
+  domains: string[],
+  fns: SigninFns,
+  o: { profile: string; policy?: SigninPolicy; signup: boolean },
+): Promise<boolean> {
+  const policy = o.policy ?? DENY_POLICY;
+  if (!policy.accept_terms || fns.signInWhere(page.url(), domains) !== "site") return false;
+  const arg = {
+    where: "site",
+    provider: null,
+    profile: o.profile,
+    providers: [],
+    listed: [],
+    domains,
+    signup: o.signup,
+    code: null,
+    tried: { sso: true, onboard: 99, signupLink: true },
+    only: "sso",
+    emailCode: false,
+    discover: false,
+    trustedAt: false,
+    policy,
+  };
+  // deno-lint-ignore no-explicit-any
+  const r: any = await (page as any).evaluate(`(${fns.signInPage.toString()})(${JSON.stringify(arg)})`).catch(() =>
+    null
+  );
+  if (r?.route !== "terms" || r.outcome !== "clicked") return false;
+  await page.waitForTimeout(2500);
+  return true;
 }

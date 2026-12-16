@@ -118,7 +118,7 @@ const KEYISH = /[A-Za-z0-9][A-Za-z0-9_\-.]{19,}/g;
 /** A site's masked display ("ab_cd...wxyz", with enough dots to be long) has a key's characters and is never the key. */
 const masked = (s: string) => s.includes("...");
 
-export function locator(page: Root, l: Loc, scopes: Record<string, string> = {}): PwLocator {
+export function locator(page: Root, l: Loc, scopes: Record<string, string> = {}, exact = false): PwLocator {
   switch (l.kind) {
     case "chain": {
       // a frame or shadow-root chain: each host in turn (an iframe is entered, a shadow host is a plain locator: Playwright's
@@ -129,17 +129,17 @@ export function locator(page: Root, l: Loc, scopes: Record<string, string> = {})
           ? root.frameLocator(h)
           : (root.locator(h) as unknown as Root);
       }
-      return locator(root, l.leaf, scopes);
+      return locator(root, l.leaf, scopes, exact);
     }
     case "role":
-      return page.getByRole(l.role, { name: l.name, exact: false });
+      return page.getByRole(l.role, { name: l.name, exact });
     case "name": {
       let loc = page.locator(`[aria-label=${JSON.stringify(l.name)}]`);
-      for (const r of ROLES) loc = loc.or(page.getByRole(r, { name: l.name, exact: false }));
+      for (const r of ROLES) loc = loc.or(page.getByRole(r, { name: l.name, exact }));
       return loc;
     }
     case "text":
-      return page.getByText(l.text, { exact: false });
+      return page.getByText(l.text, { exact });
     case "xpath":
       return page.locator("xpath=" + l.xpath);
     case "css":
@@ -190,6 +190,13 @@ async function find(
     .filter((x): x is string => !!x).map((x) => x.toLowerCase());
   const isSel = (l: Loc) => l.kind === "css" || l.kind === "chain" || l.kind === "xpath";
   const ordered = labels.length ? [...locs.filter(isSel), ...locs.filter((l) => !isSel(l))] : locs;
+  // a label is tried as the whole name before it is tried as part of one: "API key" is the button, not the "API keys"
+  // link above it in the sidebar (Pinecone)
+  const tries = ordered.flatMap((l): Array<{ l: Loc; exact: boolean }> =>
+    l.kind === "name" || l.kind === "role" || l.kind === "text"
+      ? [{ l, exact: true }, { l, exact: false }]
+      : [{ l, exact: false }]
+  );
   const labelled = async (el: PwLocator) => {
     const at = el as unknown as { getAttribute?: (n: string) => Promise<string | null> };
     if (!at.getAttribute) return true;
@@ -203,8 +210,8 @@ async function find(
   do {
     const roots = o.roots ? await o.roots().catch(() => [page as unknown as Root]) : [page as unknown as Root];
     for (const root of roots) {
-      for (const l of ordered) {
-        const loc = locator(root, l, o.scopes);
+      for (const { l, exact } of tries) {
+        const loc = locator(root, l, o.scopes, exact);
         const n = Math.min(await loc.count().catch(() => 0), 12);
         const vis: PwLocator[] = [];
         for (let i = 0; i < n; i++) {
@@ -297,10 +304,27 @@ async function candidates(page: PwPage, prefix: string | null): Promise<Set<stri
   return set;
 }
 
+/** Does the page offer to sign in? A visible control or heading that says so, or a sentence asking for it. The words
+ * alone prove nothing: a new account's home page shows `e2b auth login` in a quickstart (E2B, after a sign-up). */
 async function signedOutText(page: PwPage): Promise<boolean> {
   try {
-    const t = await page.evaluate(() => (document.body?.innerText ?? "").slice(0, 4000));
-    return /\b(sign in|log in|login|continue with google|sign up)\b/i.test(t);
+    return await page.evaluate(() => {
+      const offer = /\b(sign in|log in|login|continue with google|sign up)\b/i;
+      const shown = (e: Element) => (e as HTMLElement).checkVisibility?.() ?? true;
+      for (
+        const e of Array.from(
+          document.querySelectorAll<HTMLElement>(
+            "button, a, [role=button], [role=link], input[type=submit], input[type=button], h1, h2, h3, [role=heading]",
+          ),
+        )
+      ) {
+        if (e.closest("pre, code") || !shown(e)) continue;
+        const t = (e.innerText || (e as HTMLInputElement).value || e.getAttribute("aria-label") || "").trim();
+        if (t.length <= 80 && offer.test(t)) return true;
+      }
+      return /\b(please|need to|must|have to) (sign|log) ?in\b|\b(signed|logged) out\b|\bsession (has )?expired\b/i
+        .test((document.body?.innerText ?? "").slice(0, 4000));
+    });
   } catch {
     return false;
   }
@@ -519,6 +543,73 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
     await watch.close().catch(() => {});
   }
 
+  /** readKey.reveal.scope "row": the key is behind an eye or Show button in a list of keys. Only the row that shows our
+   * key's name may be revealed or read: every other row's button uncovers a key the account already had, which is "new"
+   * to the page too (Webshare: the first eye on the page was the account's own key, delivered as the new one). The row
+   * is the smallest box around our name that holds a reveal control, and it must hold exactly one. */
+  async function readOwnRow(s: Extract<PwStep, { op: "readKey" }>, i: number): Promise<string> {
+    const r = s.reveal!;
+    const words = [(r.text ?? "") as string | string[]].flat()
+      .map((t) => t.replaceAll("{label}", label).toLowerCase()).filter(Boolean);
+    const tag = clipNonce + "row";
+    const look = (press: boolean) =>
+      page.evaluate((a: { label: string; tag: string; sel: string | null; words: string[]; press: boolean }) => {
+        const shown = (e: Element) => e.getClientRects().length > 0;
+        const isCtrl = (e: Element) =>
+          a.sel ? e.matches(a.sel) : e.matches("button, [role=button], a") &&
+            a.words.some((w) =>
+              [e.getAttribute("aria-label"), e.getAttribute("title"), (e as HTMLElement).innerText]
+                .some((t) => (t ?? "").toLowerCase().includes(w))
+            );
+        const controls = (e: Element) => Array.from(e.querySelectorAll("*")).filter((x) => shown(x) && isCtrl(x));
+        const named = Array.from(document.body.querySelectorAll<HTMLElement>("*")).filter((e) =>
+          shown(e) && (e.innerText ?? "").trim() === a.label &&
+          !Array.from(e.children).some((c) => ((c as HTMLElement).innerText ?? "").trim() === a.label)
+        );
+        if (named.length !== 1) return null;
+        let row: HTMLElement | null = named[0];
+        while (row && !controls(row).length) row = row.parentElement;
+        if (!row || row === document.body || row === document.documentElement) return null;
+        const c = controls(row).filter((x, _j, all) => !all.some((o) => o !== x && x.contains(o)));
+        if (c.length !== 1) return null;
+        if (a.press) {
+          document.querySelectorAll(`[${a.tag}]`).forEach((e) => e.removeAttribute(a.tag));
+          c[0].setAttribute(a.tag, "");
+        }
+        return [
+          row.innerText,
+          ...Array.from(row.querySelectorAll("input,textarea")).map((x) => (x as HTMLInputElement).value),
+        ].join(" ");
+      }, { label, tag, sel: r.selector ?? null, words, press });
+    let pressed = false;
+    const t0 = Date.now();
+    while (Date.now() - t0 < 25000) {
+      const text = await look(!pressed).catch(() => null);
+      if (text !== null && !pressed) {
+        const el = page.locator(`[${tag}]`);
+        if (await el.count().catch(() => 0) === 1) {
+          await refuseDestructive(el, i);
+          await el.click({ timeout: 5000 });
+          pressed = true;
+        }
+      } else if (text !== null) {
+        const found = [...new Set(text.match(KEYISH) ?? [])].filter((k) =>
+          k !== label && (!s.prefix || k.startsWith(s.prefix)) && !before!.has(k)
+        );
+        if (found.length === 1) return found[0];
+        if (found.length > 1) {
+          throw new Error(`step ${i}: ${found.length} new key-like strings in the key's row; not guessing`);
+        }
+      }
+      await page.waitForTimeout(400);
+    }
+    throw new Error(
+      pressed
+        ? `step ${i}: no new key appeared after the create click (our row's reveal showed none)`
+        : `step ${i}: no new key appeared after the create click (no single row shows the new key's name with its reveal button; nothing was revealed)`,
+    );
+  }
+
   async function pressShow(i: number): Promise<boolean> {
     const b = page.locator("[role=dialog], [role=alertdialog], dialog[open], [aria-modal=true]")
       .getByRole("button", { name: /^(show|reveal)( (value|key|api key|token|secret|secret key))?$/i }) as unknown as {
@@ -658,13 +749,21 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
       }
       case "readKey": {
         if (!minted || !before) throw new Error(`step ${i}: readKey before the create click`);
+        if (s.reveal?.scope === "row") {
+          key = await readOwnRow(s, i);
+          return ok(`${key.length} chars`);
+        }
         if (s.reveal) {
           // an icon button is named only by its aria-label or title: look for the words there too
-          const q = (s.reveal.text ?? "").replaceAll("{label}", label).replace(/["\\]/g, "");
-          const opts: PwLocator[] = s.reveal.selector ? [page.locator(s.reveal.selector).first()] : [
-            page.getByText(q, { exact: false }).first(),
-            page.locator(`[aria-label*="${q}" i], [title*="${q}" i]`).first(),
-          ];
+          // one wording or several (Pinecone: "Copy", "Copy API key", "Copy key"), tried in order
+          const words = [s.reveal.text ?? ""].flat().map((t) => t.replaceAll("{label}", label).replace(/["\\]/g, ""));
+          const opts: PwLocator[] = s.reveal.selector
+            ? [page.locator(s.reveal.selector).first()]
+            // controls before words: the dialog's own "Copy it now" sentence is not its Copy button (Pinecone)
+            : [
+              ...words.map((q) => page.locator(`[aria-label*="${q}" i], [title*="${q}" i]`).first()),
+              ...words.map((q) => page.getByText(q, { exact: false }).first()),
+            ];
           let el = opts[0];
           // the dialog that holds it appears a moment after the create click: wait for it, don't test once
           for (let w = 0; w < 24; w++) {
