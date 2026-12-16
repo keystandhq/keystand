@@ -2,13 +2,26 @@
 import { type SigninFns, type SigninPolicy, signInSSO } from "../../tools/pw_signin.ts";
 import { assertEquals } from "./_assert.ts";
 
-function run(looks: { url: string; r: unknown }[]) {
+function run(looks: { url: string; r: unknown }[], pressed: string[] = []) {
   let i = 0, at = looks[0].url;
   const page = {
     url: () => at,
     waitForTimeout: () => Promise.resolve(),
     isClosed: () => false,
     close: () => Promise.resolve(),
+    locator: (css: string) => ({
+      first: () => ({
+        click: () => {
+          pressed.push(css);
+          return Promise.resolve();
+        },
+      }),
+    }),
+    getByRole: () => ({
+      count: () => Promise.resolve(0),
+      or: () => ({ count: () => Promise.resolve(0) }),
+      first: () => ({ isVisible: () => Promise.resolve(false) }),
+    }),
     context: () => ({ pages: () => [page] }),
     evaluate: () => {
       const r = looks[i].r;
@@ -59,4 +72,23 @@ Deno.test("sign-in: a consent page without its button after our press is waited 
 Deno.test("sign-in: a consent page with no accept button before any press is still a stop", async () => {
   const r = await run([{ url: G, r: gone }]);
   assertEquals([r.ok, r.reason], [false, "no-accept-button"]);
+});
+
+Deno.test("sign-in: sent back to the login page well after the provider press, the site's sign-up link is followed once", async () => {
+  const L = "https://demo.test/login";
+  const stuck = { url: L, r: { route: "sso", outcome: "stopped", reason: "sso-no-effect" } };
+  const pressed: string[] = [];
+  await run([
+    { url: L, r: { route: "sso", outcome: "clicked" } },
+    { url: G, r: { route: "consent", outcome: "clicked" } },
+    ...Array(40).fill(stuck),
+  ], pressed);
+  assertEquals(pressed.filter((x) => /signup/.test(x)).length, 1);
+  const early: string[] = [];
+  await run([
+    { url: L, r: { route: "sso", outcome: "clicked" } },
+    ...Array(4).fill(stuck),
+    { url: "https://demo.test/keys", r: { route: "none", outcome: "waiting" } },
+  ], early);
+  assertEquals(early, []);
 });

@@ -102,6 +102,7 @@ export async function signInSSO(
   let slow = 0; // a site can take seconds to send the browser to the provider after the press
   let landed = { url: "", looks: 0 };
   let blank = 0; // a provider's page draws its account list seconds after it opens
+  let signupTried = false;
   let leaving = 0; // after its Continue is pressed, a consent page sits without the button until it redirects
   let route: string | undefined;
   // a sign-up this run may have started (its provider press, or the site's own sign-up link), as in the extension's loop:
@@ -242,6 +243,22 @@ export async function signInSSO(
           p !== page && !p.isClosed() && fns.signInWhere(p.url(), plan.domains) === "provider"
         );
         if (pop) cur = pop;
+        continue;
+      }
+    }
+    // Some sites only log in with the provider and send an identity they don't know back to the login page, without a word
+    // (Vercel). Still there well after the press: their own sign-up link is followed once, and the sign-up page's provider
+    // button gets its one press.
+    if (noEffect && tried.sso && !signupTried && slow >= 6 && policy.sign_up && policy.accept_terms) {
+      signupTried = true;
+      // deno-lint-ignore no-explicit-any
+      const link = (cur as any).locator?.('a[href*="signup" i]:visible, a[href*="sign-up" i]:visible').first();
+      if (link && await link.click({ timeout: 4000 }).then(() => true, () => false)) {
+        steps.push(`${where} -> signup-link/clicked`);
+        tried.signupLink = signup = true;
+        tried.sso = false;
+        slow = 0;
+        nativeTried = false;
         continue;
       }
     }
