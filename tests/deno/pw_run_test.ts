@@ -755,6 +755,41 @@ Deno.test({
 });
 
 Deno.test({
+  name: "playwright revoke: a sidebar entry whose word is in the confirm dialog is not another key's name",
+  ignore: !HAVE,
+  async fn() {
+    // AgentMail: <li><a>Apps</a></li> in the sidebar, and the dialog says "Apps using this key stop working"
+    const html = (list: string, says: string) =>
+      `<!doctype html><title>keys</title><div><ul><li><a href="/apps">Apps</a></li></ul></div>${list}
+<div id=dlg role=dialog style="display:none"><p>${says}</p><button id=cf>Delete</button></div>
+<script>window.confirmed=false; if(localStorage.gone) ours.remove();
+ del.onclick=()=>{dlg.style.display='block'};
+ cf.onclick=()=>{window.confirmed=true; localStorage.gone=1; ours.remove(); dlg.remove()};</script>`;
+    const table = `<table><tbody><tr><td>production</td><td><button>Delete</button></td></tr>
+<tr id=ours><td>ks-test-ours</td><td><button id=del>Delete</button></td></tr></tbody></table>`;
+    const says = "Delete ks-test-ours? Apps using this key stop working immediately.";
+    await withPage("divs.test", { "/**": html(table, says) }, async (page) => {
+      const r = await runRevoke(page, divTarget, divOpts);
+      assertEquals(r.status, "revoked", r.reason);
+    });
+    // the other key's row still counts, sidebar or not
+    await withPage("divs.test", { "/**": html(table, "Delete production?") }, async (page) => {
+      const r = await runRevoke(page, divTarget, divOpts);
+      assertEquals(r.status, "refused", JSON.stringify(r));
+      assertEquals(await page.evaluate(() => (globalThis as any).confirmed), false);
+    });
+    // and a key row that is itself only a link, in the same list as ours, still counts
+    const links = `<ul><li><a href="/k/1">production</a></li>
+<li id=ours>ks-test-ours <button id=del>Delete</button></li></ul>`;
+    await withPage("divs.test", { "/**": html(links, "Delete production?") }, async (page) => {
+      const r = await runRevoke(page, divTarget, divOpts);
+      assertEquals(r.status, "refused", JSON.stringify(r));
+      assertEquals(await page.evaluate(() => (globalThis as any).confirmed), false);
+    });
+  },
+});
+
+Deno.test({
   name: "playwright revoke: a button labelled for a key whose name starts like ours is not ours",
   ignore: !HAVE,
   async fn() {
