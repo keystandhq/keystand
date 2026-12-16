@@ -178,7 +178,11 @@ export async function signInSSO(
       route = route ?? "session";
       continue;
     }
-    if (r.outcome === "stopped" && r.reason === "sso-no-effect" && where === "site" && !nativeTried) {
+    // Right after the provider press, a login page that also has a password form reads as "password-empty": the press
+    // has not taken us anywhere yet (Token Harbor). It is the same case as a press with no effect so far.
+    const noEffect = r.outcome === "stopped" && where === "site" &&
+      (r.reason === "sso-no-effect" || (r.reason === "password-empty" && tried.sso));
+    if (noEffect && !nativeTried) {
       // The site ignored the in-page press (it wants a real click). One real click, only when exactly ONE button on the
       // site's own sign-in page is named for a provider we may use ("Continue with Google"); nothing else is clicked.
       nativeTried = true;
@@ -196,7 +200,7 @@ export async function signInSSO(
         continue;
       }
     }
-    if (r.outcome === "stopped" && r.reason === "sso-no-effect" && where === "site" && slow < 8) {
+    if (noEffect && slow < 8) {
       slow++; // pressed already (Clerk shows a spinner and redirects later): look again, about 12 s
       continue;
     }

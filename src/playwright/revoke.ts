@@ -479,6 +479,14 @@ async function dialogNamesAnother(page: unknown, ours: number): Promise<string |
       new RegExp(`(^|[^\\w-])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^\\w-]|$)`).test(said);
     for (const r of rows) {
       if (r === mine) continue;
+      // a menu entry is not a key row (AgentMail's sidebar "Apps", in a dialog that says "Apps using this key stop
+      // working"): an <li> outside our row's list that is one link and nothing else
+      const link = r.querySelectorAll("a[href]");
+      if (
+        r.tagName === "LI" && r.parentElement !== mine.parentElement && link.length === 1 &&
+        !r.querySelector("button, [role=button], input") &&
+        lines(r).join(" ") === lines(link[0]).join(" ")
+      ) continue;
       const name = lines(r)[0] ?? "";
       if (name.length < 4 || mineText.includes(name)) continue;
       if (/^(api ?)?(keys?|tokens?|default|name|delete|revoke|remove|active|never|created)$/i.test(name)) continue;
