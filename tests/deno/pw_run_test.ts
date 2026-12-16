@@ -864,3 +864,39 @@ document.getElementById('go').onclick=()=>{document.getElementById('out').innerH
     }
   },
 });
+
+Deno.test({
+  name: "playwright run: the new row's masked display, drawn before the dialog shows the key, is not read as the key",
+  ignore: !HAVE,
+  async fn() {
+    const html =
+      `<!doctype html><title>Keys</title><body><button id=go>Create</button><div id=row></div><div id=out></div>
+<script>document.getElementById('go').onclick=()=>{
+  document.getElementById('row').textContent='zz_A1b2......................k1l2';
+  setTimeout(()=>{document.getElementById('out').textContent='zz_'+'A1b2C3d4E5f6G7h8I9j0K1l2'},2500)};</script>`;
+    const plan = mini("masked", [
+      { type: "customStep", name: "keystand.mint", parameters: { selectors: [["text/Create"]] } },
+      { type: "customStep", name: "keystand.readKey", parameters: {} },
+    ]);
+    const dir = await Deno.makeTempDir({ prefix: "keystand-pw-" });
+    const s = await launchFresh(dir);
+    try {
+      // deno-lint-ignore no-explicit-any
+      await (s.page as any).context().route(
+        "https://masked.test/**",
+        // deno-lint-ignore no-explicit-any
+        (r: any) => r.fulfill({ status: 200, contentType: "text/html", body: html }),
+      );
+      const r = await runPlan(s.page, plan, {
+        mode: "mint",
+        approveMint: () => Promise.resolve(true),
+        engineSource: null,
+      });
+      assertEquals(r.status, "minted");
+      assertEquals(r.takeKey(), "zz_A1b2C3d4E5f6G7h8I9j0K1l2");
+    } finally {
+      await s.close();
+      await Deno.remove(dir, { recursive: true }).catch(() => {});
+    }
+  },
+});

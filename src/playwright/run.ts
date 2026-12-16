@@ -115,6 +115,8 @@ export interface RunOpts {
 
 const ROLES = ["button", "link", "tab", "option", "menuitem", "checkbox", "textbox", "combobox", "switch", "radio"];
 const KEYISH = /[A-Za-z0-9][A-Za-z0-9_\-.]{19,}/g;
+/** A site's masked display ("ab_cd...wxyz", with enough dots to be long) has a key's characters and is never the key. */
+const masked = (s: string) => s.includes("...");
 
 export function locator(page: Root, l: Loc, scopes: Record<string, string> = {}): PwLocator {
   switch (l.kind) {
@@ -267,7 +269,9 @@ async function copied(page: PwPage, nonce: string, prefix: string | null): Promi
     return Array.isArray(v) ? (v as string[]).slice() : [];
   }, nonce).catch(() => [] as string[]);
   const out: string[] = [];
-  for (const t of texts) for (const m of t.match(KEYISH) ?? []) if (!prefix || m.startsWith(prefix)) out.push(m);
+  for (const t of texts) {
+    for (const m of t.match(KEYISH) ?? []) if (!masked(m) && (!prefix || m.startsWith(prefix))) out.push(m);
+  }
   return out;
 }
 
@@ -282,7 +286,9 @@ async function candidates(page: PwPage, prefix: string | null): Promise<Set<stri
     return out;
   });
   const set = new Set<string>();
-  for (const c of chunks) for (const m of c.match(KEYISH) ?? []) if (!prefix || m.startsWith(prefix)) set.add(m);
+  for (const c of chunks) {
+    for (const m of c.match(KEYISH) ?? []) if (!masked(m) && (!prefix || m.startsWith(prefix))) set.add(m);
+  }
   return set;
 }
 
