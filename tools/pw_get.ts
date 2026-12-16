@@ -54,6 +54,8 @@ export interface GetOpts {
   fetchFn?: typeof fetch;
 }
 export interface GetResult {
+  /** KEYSTAND_PW_WHERE only: the screen a failed run ended on */
+  where?: string;
   /** the sign-in routine's fixed-word steps ("site -> sso/stopped (no-route)"), when it stopped */
   signin?: string[];
   site: string;
@@ -144,13 +146,18 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
     // anything about plans, cards or teams), then replay once more
     if (r.status === "error" && (r.failedAt ?? 0) <= 1 && o.profileEmail) {
       // deno-lint-ignore no-explicit-any
-      const moves = await answerWelcome(s.page as any, plan.domains);
+      const moves = await answerWelcome(s.page as any, plan.domains, o.policy?.sign_up ? o.profileEmail : undefined);
       if (moves.length) {
         signin = [...(signin ?? []), ...moves.map((m) => `welcome: ${m}`)];
         r = await run();
       }
     }
     await logShadow(o.site, r.shadow);
+    // for people working on recipes (KEYSTAND_PW_WHERE=1, never in a job): the screen a failed run is standing on
+    const where = r.status === "error" && Deno.env.get("KEYSTAND_PW_WHERE") === "1"
+      // deno-lint-ignore no-explicit-any
+      ? await whereAmI(s.page as any)
+      : null;
     ok = r.status === "minted" || r.status === "ran" || r.status === "canary-ok";
     const out: GetResult = {
       site: o.site,
@@ -160,6 +167,7 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
       steps: r.log.length,
       ...(signin && r.status === "needs-login" ? { signin } : {}), // signed in by the routine, signed out by the replay
     };
+    if (where) out.where = where;
     if (r.pin) out.pin = r.pin;
     if (r.layers) out.layers = r.layers;
     if (r.prompt) out.prompt = r.prompt;
@@ -237,12 +245,76 @@ interface WPage {
   ): { first(): { click(o?: { timeout?: number }): Promise<void> } };
 }
 
-/** Presses through welcome questions on the recipe's own domains. Returns what it pressed (kind and words), at most 6 presses. */
-export async function answerWelcome(page: WPage, domains: string[]): Promise<string[]> {
+/** A name for a welcome form, from the account's email: "jane.doe@example.com" -> Jane Doe; one word gets "Tester". */
+export function namesFrom(email: string): { first: string; last: string } {
+  const w = email.split("@")[0].split(/[^\p{L}]+/u).filter((x) => x.length > 1).slice(0, 2)
+    .map((x) => x[0].toUpperCase() + x.slice(1).toLowerCase());
+  return { first: w[0] ?? "Keystand", last: w[1] ?? "Tester" };
+}
+
+/** Fills the page's empty first/last/full name fields and nothing else. Returns how many it filled. */
+function fillNames(page: WPage, n: { first: string; last: string }): Promise<number> {
+  return page.evaluate((n: { first: string; last: string }) => {
+    let filled = 0;
+    for (const el of Array.from(document.querySelectorAll<HTMLInputElement>("input"))) {
+      if (!["text", ""].includes(el.getAttribute("type") ?? "") || el.offsetParent === null || el.value.trim()) {
+        continue;
+      }
+      const t = [
+        el.name,
+        el.id,
+        el.placeholder,
+        el.getAttribute("aria-label"),
+        el.getAttribute("autocomplete"),
+        el.labels?.[0]?.innerText,
+      ].join(" ").toLowerCase();
+      if (/company|organi[sz]ation|workspace|project|team|user ?name|card|key|token/.test(t)) continue;
+      const v = /first|given/.test(t)
+        ? n.first
+        : /last|family|surname/.test(t)
+        ? n.last
+        : /full ?name|your name/.test(t)
+        ? `${n.first} ${n.last}`
+        : null;
+      if (!v) continue;
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(el, v);
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+      filled++;
+    }
+    return filled;
+  }, n).catch(() => 0);
+}
+
+/** Host, path and the visible controls' labels, with addresses and long tokens masked. */
+function whereAmI(page: WPage): Promise<string | null> {
+  return page.evaluate(() => {
+    const clean = (t: string) =>
+      t.replace(/[\w.+-]+@[\w.-]+/g, "<email>").replace(/[A-Za-z0-9_\-.*•]{20,}/g, "<id>").replace(/\s+/g, " ").trim();
+    const seen = Array.from(document.querySelectorAll<HTMLElement>("h1,h2,button,a,[role=button],label"))
+      .filter((e) => e.offsetParent !== null).map((e) => clean(e.innerText || "").slice(0, 40)).filter(Boolean);
+    return `${location.host}${clean(location.pathname)} sees: ${[...new Set(seen)].slice(0, 18).join(" | ")}`;
+  }).catch(() => null);
+}
+
+/** Presses through welcome questions on the recipe's own domains; with `email` (sign-up allowed) it also fills empty name fields.
+ * Returns what it did (kind and words), at most 6 presses. */
+export async function answerWelcome(page: WPage, domains: string[], email?: string): Promise<string[]> {
   const done: string[] = [];
   let optionChosen = false;
   for (let i = 0; i < 6; i++) {
     if (!urlOn(page.url(), domains)) break;
+    if (email && await fillNames(page, namesFrom(email))) {
+      done.push("filled the name fields");
+      await page.waitForTimeout(600);
+      const go = await page.getByRole("button", { name: "Continue", exact: true }).first().click({ timeout: 4000 })
+        .then(() => true, () => false);
+      if (go) {
+        done.push('button "Continue"');
+        await page.waitForTimeout(2500);
+        continue;
+      }
+    }
     const seen = await page.evaluate(() => {
       const vis = (e: Element) => (e as HTMLElement).offsetParent !== null;
       const txt = (e: Element) => ((e as HTMLElement).innerText || e.getAttribute("aria-label") || "").trim();

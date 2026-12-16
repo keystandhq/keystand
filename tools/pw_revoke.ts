@@ -24,7 +24,7 @@ if (!recipe.revoke || !recipe.keysPage) {
   console.error(`${site}: the recipe has no revoke`);
   Deno.exit(1);
 }
-if (rt && /\{last\d\}/.test(rt)) {
+if (rt && /\{last\d\}/.test(rt) && !flag("--env")) {
   console.error(`${site}: this recipe finds the row by the key's tail; use keystand revoke`);
   Deno.exit(1);
 }
