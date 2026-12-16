@@ -845,3 +845,28 @@ Deno.test({
     });
   },
 });
+
+Deno.test({
+  name: "playwright sign-in: 'Welcome to <site>' over provider buttons with Skip for now is the login page (Z.ai)",
+  ignore: !HAVE,
+  async fn() {
+    const email = "jane.doe@example.org";
+    const login = `<!doctype html><h1>Welcome to Demo</h1><p>Unlock all features by logging in</p>
+      <button onclick="location = 'https://accounts.google.com/v3/signin/accountchooser'">Continue with Google</button>
+      <button>Continue with Email</button>
+      <button onclick="location = 'https://demo.test/guest'">Skip for now</button>`;
+    await withSite(
+      {
+        chooser: chooser(email),
+        consent: consent("To continue, Google will share your name, email address with Demo."),
+        login,
+      },
+      async (page, fns) => {
+        const r = await signInSSO(page, plan, fns, { profile: email, providers: ["google"], policy: ALLOW });
+        assert(!r.steps.some((x) => x.includes("onboarding/clicked")), JSON.stringify(r));
+        assert(r.ok, JSON.stringify(r));
+        assertEquals(page.url(), "https://demo.test/keys");
+      },
+    );
+  },
+});

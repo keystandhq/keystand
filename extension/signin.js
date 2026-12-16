@@ -1168,8 +1168,11 @@ function signInPage(arg) {
       return { route: "onboarding", outcome: "clicked", filled: 0 };
     }
   }
+  // (a login page that says "Welcome to <site>" over its provider buttons and offers Skip for guest use is not one: Z.ai)
+  const providerBtn = vis("button, [role=button], a[href]").some((b) =>
+    /^(continue|sign ?in|sign ?up|log ?in) with (google|github|microsoft)$/i.test(norm(label(b))));
   if (a.where === "site" && (aboutUrl || heads.some((h) => ABOUT.test(h))) && !vis('input[type="password"]').length
-    && (nameField || skipBtn) && !boxes.some((el) => TERMS.test(labelOf(el))) && !termsUpdate) {
+    && !providerBtn && (nameField || skipBtn) && !boxes.some((el) => TERMS.test(labelOf(el))) && !termsUpdate) {
     if (!pol.sign_up) return stop("onboarding", "policy");
     if ((tried.onboard || 0) >= 4) return stop("onboarding", "too-many-steps");
     const fieldText = (el) => lower([el.name, el.id, el.placeholder, el.getAttribute("aria-label"), el.getAttribute("autocomplete"),
