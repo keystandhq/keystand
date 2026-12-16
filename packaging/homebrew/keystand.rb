@@ -31,6 +31,7 @@ class Keystand < Formula
 
   def install
     bin.install "keystand", "keystand-helper"
+    bin.install "keystand-playwright" if File.exist?("keystand-playwright")
     prefix.install "LICENSE", "THIRD_PARTY_NOTICES"
     # the unpacked Chrome extension, for "Load unpacked" until the Web Store listing is live (older archives: none)
     pkgshare.install "extension" if File.exist?("extension/manifest.json")

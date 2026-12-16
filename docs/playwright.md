@@ -3,6 +3,9 @@
 Written 2026-12-15. An alternative to the Keystand extension: run a recipe through Playwright, in a browser Keystand
 launches or in the user's own signed-in Chrome through the Playwright Extension.
 
+This page is for working on it. To use it: [the guide](https://keystand.dev/docs/guides/playwright/)
+(`site/guides/playwright.md`).
+
 ## The format
 
 Recipes are in the Chrome DevTools Recorder format (the `@puppeteer/replay` step shapes: `click`, `change`, `navigate`,

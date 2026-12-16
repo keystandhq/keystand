@@ -274,7 +274,7 @@ const NET4 = [HELPER_NEXT, FEED_HOST, ...CHECK_HOSTS, ...API_MINT_HOSTS, ...STOR
 /** Playwright as the browser (docs/browser-backend.md): the helper runs the `deno` a human recorded at `keystand pair
  * playwright --runner` (tools/pw_job.ts, a cleared environment, the job on stdin) and passes it only these: the extension's
  * token, deno's cache folder and the system drive. The CLI reads the token only in `pair playwright` (to see it is there). */
-export const PLAYWRIGHT_RUN = ["deno"];
+export const PLAYWRIGHT_RUN = ["deno", "keystand-playwright"];
 export const PLAYWRIGHT_ENV = ["PLAYWRIGHT_MCP_EXTENSION_TOKEN", "DENO_DIR", "SystemDrive"];
 
 /** Phase 4 CLI (`keystand`): as in the Python build, the stores, the ledger (SQLite + ledger.json) and the
@@ -290,7 +290,7 @@ export const PHASE4_CLI: Profile = {
     "--allow-read",
     "--allow-write",
     `--allow-net=${[...NET4, TELEMETRY_HOST, ...RELEASE_HOSTS].join(",")}`,
-    `--allow-run=${[...STORE_CLIS, ...CLIPBOARD_CLIS, ...AUTOSTART_CLIS].join(",")}`,
+    `--allow-run=${[...STORE_CLIS, "keystand-playwright", "open", ...CLIPBOARD_CLIS, ...AUTOSTART_CLIS].join(",")}`,
     `${ENV4},${CLIPBOARD_ENV.join(",")},${PLAYWRIGHT_ENV[0]}`,
     "--allow-sys=hostname",
   ],
@@ -314,7 +314,18 @@ export const PHASE4_HELPER: Profile = {
   ],
 };
 
+/** `keystand-playwright` (tools/pw_bin.ts): runs one Playwright job and exits. It starts the relay the Playwright Extension
+ * connects to and opens Chrome, so it is not scoped like the other two; only the helper and `pair playwright` start it. */
+export const PLAYWRIGHT_BIN: Profile = {
+  name: "playwright",
+  why:
+    "drive your own Chrome through the Playwright Extension for one job: read the extension's token from where you " +
+    "keep it, open a local relay, start Chrome, load the site's page",
+  flags: ["--no-prompt", "--allow-read", "--allow-write", "--allow-net", "--allow-run", "--allow-env", "--allow-sys"],
+};
+
 export const PROFILES: Record<string, Profile> = {
+  playwright: PLAYWRIGHT_BIN,
   phase1: PHASE1,
   "phase2-cli": PHASE2_CLI,
   "phase2-helper": PHASE2_HELPER,
@@ -327,7 +338,7 @@ export const PROFILES: Record<string, Profile> = {
 // tools are dropped, the Windows ones added, every program also by its .exe and .cmd name (Windows resolves a bare name
 // by PATHEXT; how Deno matches --allow-run names there is unverified on hardware), and the environment variables a
 // Windows console program needs. Everything else (read, write, net, sys) is the same.
-const POSIX_ONLY_RUN = [...AUTOSTART_CLIS, "security", "secret-tool", ...CLIPBOARD_CLIS];
+const POSIX_ONLY_RUN = [...AUTOSTART_CLIS, "security", "secret-tool", ...CLIPBOARD_CLIS, "keystand-playwright", "open"];
 /** System32 tools Keystand runs on Windows: PowerShell 5.1 (the wincred recovery store, the clipboard, nothing else),
  * icacls (restrict ~/.keystand files to you), taskkill (end a timed-out child's tree), schtasks (the login item). Each is
  * started by its absolute path under %SystemRoot%, never found through PATH (src/core/platform.ts system32()). */

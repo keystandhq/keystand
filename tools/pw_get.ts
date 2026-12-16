@@ -30,6 +30,8 @@ export interface GetOpts {
   /** leave the tab open when the run fails, so a person can see the page it stopped on */
   keepTabOnFailure?: boolean;
   site: string;
+  /** the resolved recipe (v2). Without one the checkout's recipes/v2 file is read: dev tools only */
+  recipe?: Record<string, unknown>;
   label?: string;
   mode: "fresh" | "extension";
   profileEmail?: string;
@@ -85,7 +87,9 @@ export async function deliverViaKeystand(
 }
 
 export async function getKey(o: GetOpts): Promise<GetResult> {
-  const recipe = JSON.parse(await Deno.readTextFile(new URL(`recipes/v2/${o.site}.json`, ROOT)));
+  // deno-lint-ignore no-explicit-any
+  const recipe: any = o.recipe ??
+    JSON.parse(await Deno.readTextFile(new URL(`recipes/v2/${o.site}.json`, ROOT)));
   const plan = planRecipe(recipe);
   const label = o.label ?? `ks-test-${o.site}`;
   const own = !o.session;

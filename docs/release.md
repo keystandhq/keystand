@@ -19,6 +19,10 @@ plus the Chrome extension.
 | `keystand.rb` | `tools/release.ts formula` from `packaging/homebrew/keystand.rb` | copy into the tap |
 | npm packages (staged in `dist/release/npm/`, not attached) | `tools/release.ts npm` | `npm publish` by a human |
 
+The macOS archives also hold `keystand-playwright` (`tools/pw_bin.ts`, ~85 MB: the Playwright runner). It is signed and
+notarized with the other two, and the installer, the formula, the npm platform packages and `keystand update` install it
+when it is there.
+
 Each archive holds one folder `keystand-<v>-<target>/` with `keystand`, `keystand-helper`, `LICENSE`,
 `THIRD_PARTY_NOTICES`, `README.txt`. Both binaries are `deno compile --target <triple>` with exactly the profile
 flags of `src/permissions.ts` (`phase4-cli`, `phase4-helper`), the same as `deno task compile`.

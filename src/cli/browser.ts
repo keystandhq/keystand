@@ -51,7 +51,7 @@ export interface PwIO {
   /** wait for the human to press Copy in the extension (macOS); absent = ask them to paste */
   copyClick?: (profile: string, say: (s: string) => void) => Promise<string | null>;
   /** does Chrome answer with the token just saved? null = could not be tried */
-  ping?: (runner: { dir: string; deno: string }, profile: string) => Promise<boolean | null>;
+  ping?: (runner: { dir: string; deno: string } | null, profile: string) => Promise<boolean | null>;
   term: { stdinTty(): boolean; hidden(prompt: string): Promise<string | null>; stdin(): Promise<string> };
   now: () => Date;
 }
@@ -67,9 +67,11 @@ export function realPwIO(): PwIO {
     ...(Deno.build.os === "darwin" ? { copyClick: tokenFromCopy } : {}),
     ping: async (runner, profile) => {
       try {
-        const p = new Deno.Command(runner.deno, {
-          args: ["run", "-A", "--no-prompt", "tools/pw_ping.ts"],
-          cwd: runner.dir,
+        const bin = runner ? null : await resolveBin("keystand-playwright");
+        if (!runner && !bin) return null;
+        const p = new Deno.Command(runner ? runner.deno : bin!, {
+          args: runner ? ["run", "-A", "--no-prompt", "tools/pw_ping.ts"] : ["ping"],
+          ...(runner ? { cwd: runner.dir } : {}),
           stdin: "piped",
           stdout: "null",
           stderr: "null",
@@ -292,8 +294,8 @@ export async function cmdPairPlaywright(c: Ctx, flags: Flags, io: PwIO = realPwI
   await writeBrowser(home, { backend, playwright: pairing });
   const dsc = describePwToken(token!);
   token = null;
-  if (!asJson && pairing.runner && io.ping) {
-    const up = await io.ping(pairing.runner, profile);
+  if (!asJson && io.ping) {
+    const up = await io.ping(pairing.runner ?? null, profile);
     if (up === true) c.out("Connected to Chrome.");
     else if (up === false) c.out("Saved, but Chrome didn't answer with this token. Is Chrome open on that profile?");
   }
@@ -307,9 +309,7 @@ export async function cmdPairPlaywright(c: Ctx, flags: Flags, io: PwIO = realPwI
           ? " (the Keystand extension stays the default)"
           : ": keystand get uses Playwright from now on"
       }\n` +
-      (runner
-        ? `runner: ${runner.dir} (deno ${runner.deno})\n`
-        : `no --runner <keystand checkout>: keystand get can't run Playwright yet\n`) +
+      (runner ? `runner: ${runner.dir} (deno ${runner.deno})\n` : "") +
       `a project can choose with "browser": "keystand" or "playwright" in its .keystand.json\n` +
       `switch back: pair a Keystand extension (keystand pair <code>)   remove it: keystand pair revoke playwright\n` +
       `remove it: keystand pair revoke playwright`,

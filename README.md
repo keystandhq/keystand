@@ -56,25 +56,35 @@ prints the evidence.</p>
 
 ## Quick start
 
-**1. Install the command.** Releases are not published yet. From a checkout of this repo, with
-[Deno](https://deno.com) 2:
+**1. Install.** macOS or Linux:
 
 ```sh
-deno task compile        # puts keystand and keystand-helper in dist/
+curl -fsSL https://keystand.dev/install.sh | sh
 ```
 
-> Installer, npm and Homebrew for later: [docs/release.md](docs/release.md). On Windows 10/11 x64 the release
-> installer will be `irm https://keystand.dev/install.ps1 | iex`; it has not been run on Windows yet
-> ([docs/windows.md](docs/windows.md)). The installers also unpack the extension and print its folder for step 2,
-> then the same four steps as the setup page: Load unpacked, Allow automation, `keystand pair <code>`,
-> `keystand tour`.
+> It checks the release signature first. Windows 10/11 x64: `irm https://keystand.dev/install.ps1 | iex` (not yet run
+> on Windows hardware, [docs/windows.md](docs/windows.md)). From a checkout, with [Deno](https://deno.com) 2:
+> `deno task compile`.
 
-**2. Add the Chrome extension and pair it.** Open `chrome://extensions`, turn on Developer mode, choose
-**Load unpacked** and pick the `extension/` folder. Then, once:
+**2. Connect it to Chrome.** Either way works; pick one.
 
-```sh
-keystand setup           # starts the helper, pairs the extension, asks what agents may do
-```
+- **With Microsoft's Playwright Extension** (Mac, Keystand 1.0.5 or newer). Install it
+  [from the Chrome Web Store](https://chromewebstore.google.com/detail/playwright-extension/mmlmfjhmonkocbjadbfplnigmagldckm),
+  then:
+
+  ```sh
+  keystand setup             # starts Keystand, asks you to allow automation
+  keystand pair playwright   # click Copy when the extension's page opens
+  ```
+
+  New keys ask for a `yes` in your terminal. Step by step: [keystand.dev/docs/guides/playwright](https://keystand.dev/docs/guides/playwright/).
+
+- **With the Keystand extension** (approvals in a popup). Open `chrome://extensions`, turn on Developer mode, choose
+  **Load unpacked** and pick the extension folder the installer printed (`extension/` in a checkout), then:
+
+  ```sh
+  keystand setup             # starts Keystand, pairs the extension, asks what agents may do
+  ```
 
 **3. Get a key.** In your project:
 
