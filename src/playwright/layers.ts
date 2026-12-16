@@ -1,0 +1,268 @@
+// Layers on a page, for the Playwright runner (docs/browser-backend.md "Layers"): the things that sit between a step and its
+// control, and the rules for each. The Keystand extension has the same rules in extension/engine.js and background.js; this is
+// the Playwright side, so the two browsers behave the same.
+//
+//   * popups and new tabs   a page opened by a click: on the recipe's own domains it is followed (the extension keeps links in
+//                           the same tab); a sign-in provider's is left alone; any other is closed and counted. Never more
+//                           than the recipe's domains are acted on.
+//   * native dialogs        answered Cancel; OK only for a confirm whose text the recipe names; a beforeunload Leave only while
+//                           Keystand itself navigates. Anything else stops the run (kind native-prompt, the prompt's kind only).
+//   * open dialogs          a control is looked for inside an open dialog first, then on the page.
+//   * consent banners       declined or closed, never accepted.
+//   * promo modals          closed with their own close control, only when the step's control is nowhere else, and never one
+//                           that holds a form field; nothing else inside them is clicked.
+//   * frames                a control is also looked for in the page's frames that are on the recipe's domains.
+//   * a covered control     reported as what covered it (a dialog, a banner, an overlay, a frame, another element).
+// Nothing here reads page text into a result: the report is counts and fixed words (src/core/layers.ts).
+import { cleanLayers, type Layers } from "../core/layers.ts";
+import { urlOn } from "../core/pyurl.ts";
+import { callEngine, type RevokePage } from "./revoke_row.ts";
+import type { PwLocator } from "./run.ts";
+
+/** Something a control can be looked for in: a page, a frame or an open dialog. */
+export interface Root {
+  locator(sel: string): PwLocator;
+  getByRole(role: string, o: { name: string; exact?: boolean }): PwLocator;
+  getByText(t: string | RegExp, o?: { exact?: boolean }): PwLocator;
+  frameLocator?(sel: string): Root;
+}
+
+// deno-lint-ignore no-explicit-any
+type Any = any;
+
+export interface LayerPage extends Root {
+  url(): string;
+  isClosed?(): boolean;
+  waitForTimeout(ms: number): Promise<void>;
+  evaluate<T, A = undefined>(fn: (arg: A) => T, arg?: A): Promise<T>;
+  on(ev: string, fn: (x: Any) => void): unknown;
+  close?(o?: Any): Promise<void>;
+  bringToFront?(): Promise<void>;
+  frames?(): Any[];
+}
+
+export const DIALOG_SEL = '[role=dialog], [role=alertdialog], [aria-modal="true"], dialog[open]';
+const BANNER_SEL = [
+  '[id*="cookie" i]',
+  '[class*="cookie" i]',
+  '[id*="consent" i]',
+  '[class*="consent" i]',
+  '[id*="gdpr" i]',
+  '[class*="gdpr" i]',
+  '[aria-label*="cookie" i]',
+  '[aria-label*="consent" i]',
+  "#onetrust-banner-sdk",
+  '[id*="cookiebot" i]',
+  '[id*="didomi" i]',
+  '[id*="osano" i]',
+].join(", ");
+// declining wording only: never accept / allow / agree / ok / got it
+const DECLINE_RE =
+  /^(reject( all)?|decline( all)?|deny( all)?|refuse( all)?|disagree|necessary( cookies)?( only)?|only (necessary|essential)( cookies)?|essential( cookies)?( only)?|no,? thanks|continue without accepting)$/i;
+const CLOSE_RE = /^(close|dismiss|×|✕|x)$/i;
+// a sign-in provider's own window is not ours to close
+const PROVIDER_RE = /(^|\.)(accounts\.google\.com|github\.com|login\.microsoftonline\.com|appleid\.apple\.com)$/i;
+
+const hostOf = (u: string) => {
+  try {
+    return new URL(u).hostname;
+  } catch {
+    return "";
+  }
+};
+
+export interface WatchOpts {
+  domains: string[];
+  /** a native confirm whose text contains this is accepted (a recipe's nativeConfirm) */
+  nativeConfirm?: string | null;
+  /** extension/engine.js, for the report; null = no report */
+  engine: string | null;
+}
+
+export interface LayerWatch {
+  /** the page steps run on now (a followed popup replaces the first) */
+  page(): LayerPage;
+  /** where to look for a control, in order: open dialogs, the page, the page's frames on the recipe's domains */
+  roots(): Promise<Root[]>;
+  /** new pages a click opened since the last call: follow, leave or close */
+  settle(): Promise<void>;
+  /** decline a consent banner if one is showing */
+  tidy(): Promise<void>;
+  /** the control was not found for a while: close a promo modal or decline a banner; true if something was closed */
+  clearOne(): Promise<boolean>;
+  /** what covers this control, if anything */
+  coveredBy(el: PwLocator): Promise<NonNullable<Layers["coveredBy"]> | null>;
+  report(covered?: Layers["coveredBy"] | null): Promise<Layers | null>;
+  /** the kind of native prompt that stopped the run (alert, confirm, prompt), or null */
+  nativeStop(): string | null;
+  /** run a navigation of Keystand's own: a beforeunload "Leave" is accepted only inside it */
+  navigate<T>(f: () => Promise<T>): Promise<T>;
+  counts(): { followed: number; closed: number; bannersDeclined: number; promosClosed: number };
+  /** close the pages this run opened or followed (never the first page: its owner closes that) */
+  close(): Promise<void>;
+}
+
+export function watchLayers(first: LayerPage, o: WatchOpts): LayerWatch {
+  let cur = first;
+  const mine: LayerPage[] = [];
+  const pending: LayerPage[] = [];
+  let stop: string | null = null;
+  let navigating = false;
+  const n = { followed: 0, closed: 0, bannersDeclined: 0, promosClosed: 0 };
+
+  const onDialog = (d: Any) => {
+    const t = String(d.type());
+    const msg = String(d.message() ?? "");
+    if (t === "beforeunload") {
+      (navigating ? d.accept() : d.dismiss()).catch(() => {});
+      return;
+    }
+    if (t === "confirm" && o.nativeConfirm && msg.toLowerCase().includes(o.nativeConfirm.toLowerCase())) {
+      d.accept().catch(() => {});
+      return;
+    }
+    d.dismiss().catch(() => {});
+    stop ??= t === "confirm" || t === "prompt" ? t : "alert";
+  };
+  const track = (p: LayerPage) => {
+    p.on("dialog", onDialog);
+    p.on("popup", (q: LayerPage) => pending.push(q));
+  };
+  track(first);
+
+  const visible = (l: PwLocator) => l.isVisible().catch(() => false);
+
+  async function dismissBanners(): Promise<number> {
+    const boxes = cur.locator(BANNER_SEL);
+    const total = Math.min(await boxes.count().catch(() => 0), 12);
+    let done = 0;
+    for (let i = 0; i < total && done < 2; i++) {
+      const box = boxes.nth(i);
+      if (!(await visible(box))) continue;
+      const btns = box.locator("button, a, [role=button], input[type=button], input[type=submit]");
+      const nb = Math.min(await btns.count().catch(() => 0), 12);
+      let clicked = false;
+      for (let j = 0; j < nb && !clicked; j++) {
+        const b = btns.nth(j);
+        if (!(await visible(b))) continue;
+        const t = ((await b.innerText().catch(() => "")) || (await b.getAttribute("aria-label").catch(() => "")) || "")
+          .replace(/\s+/g, " ").trim();
+        if (DECLINE_RE.test(t)) {
+          await b.click({ timeout: 2000 }).then(() => clicked = true, () => {});
+        }
+      }
+      if (!clicked) {
+        const x = box.locator('[aria-label~="close" i], [aria-label~="dismiss" i]').first();
+        if (await visible(x)) await x.click({ timeout: 2000 }).then(() => clicked = true, () => {});
+      }
+      if (clicked) done++;
+    }
+    n.bannersDeclined += done;
+    return done;
+  }
+
+  async function closePromo(): Promise<boolean> {
+    const dlgs = cur.locator(DIALOG_SEL);
+    const total = Math.min(await dlgs.count().catch(() => 0), 5);
+    for (let i = 0; i < total; i++) {
+      const d = dlgs.nth(i);
+      if (!(await visible(d))) continue;
+      // a dialog that asks for something is the site's own step, not a promo
+      if (
+        (await d.locator("input:not([type=hidden]):not([type=checkbox]), textarea, select").count().catch(() => 0)) > 0
+      ) {
+        continue;
+      }
+      let x = d.locator('[aria-label~="close" i], [aria-label~="dismiss" i], button[title~="close" i]').first();
+      if (!(await visible(x))) x = (d as Any).getByRole("button", { name: CLOSE_RE }).first();
+      if (await visible(x)) {
+        const ok = await x.click({ timeout: 2000 }).then(() => true, () => false);
+        if (ok) {
+          n.promosClosed++;
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  return {
+    page: () => cur,
+    async roots() {
+      const out: Root[] = [];
+      const d = cur.locator(DIALOG_SEL);
+      const total = Math.min(await d.count().catch(() => 0), 4);
+      for (let i = 0; i < total; i++) if (await visible(d.nth(i))) out.push(d.nth(i));
+      out.push(cur);
+      for (const f of cur.frames?.() ?? []) {
+        if (!f.parentFrame?.()) continue; // the main frame is the page
+        const u = String(f.url());
+        if (u === "" || u === "about:blank" || urlOn(u, o.domains)) out.push(f);
+      }
+      return out;
+    },
+    async settle() {
+      while (pending.length) {
+        const p = pending.shift()!;
+        if (p.isClosed?.()) continue;
+        for (let i = 0; i < 8 && (p.url() === "" || p.url() === "about:blank"); i++) await cur.waitForTimeout(250);
+        const u = p.url();
+        if (urlOn(u, o.domains)) {
+          track(p);
+          mine.push(p);
+          cur = p;
+          n.followed++;
+          await p.bringToFront?.().catch?.(() => {});
+        } else if (!PROVIDER_RE.test(hostOf(u))) {
+          await p.close?.().catch(() => {});
+          n.closed++;
+        }
+      }
+    },
+    async tidy() {
+      await dismissBanners();
+    },
+    async clearOne() {
+      return (await dismissBanners()) > 0 || await closePromo();
+    },
+    async coveredBy(el) {
+      const r = await (el as Any).evaluate((e: Element) => {
+        const b = e.getBoundingClientRect();
+        if (!b.width || !b.height) return null;
+        const t = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+        if (!t || e.contains(t) || t.contains(e)) return null;
+        if (t.tagName === "IFRAME") return "frame";
+        if (t.closest('[role=dialog], [role=alertdialog], [aria-modal="true"], dialog[open]')) return "dialog";
+        for (let x: Element | null = t; x && x !== document.body; x = x.parentElement) {
+          const a = `${x.id || ""} ${typeof x.className === "string" ? x.className : ""}`;
+          if (/cookie|consent|gdpr|onetrust|cookiebot|didomi|osano/i.test(a)) return "banner";
+        }
+        const pos = getComputedStyle(t).position;
+        return pos === "fixed" || pos === "absolute" ? "overlay" : "element";
+      }).catch(() => null);
+      return r === "frame" || r === "dialog" || r === "banner" || r === "overlay" || r === "element" ? r : null;
+    },
+    async report(covered) {
+      if (!o.engine) return null;
+      const raw = await callEngine<unknown>(cur as unknown as RevokePage, o.engine, "describeLayers", null).catch(() =>
+        null
+      );
+      const l = cleanLayers(raw);
+      if (l && covered) l.coveredBy = covered;
+      return l;
+    },
+    nativeStop: () => stop,
+    async navigate(f) {
+      navigating = true;
+      try {
+        return await f();
+      } finally {
+        navigating = false;
+      }
+    },
+    counts: () => ({ ...n }),
+    async close() {
+      for (const p of mine) if (p !== first) await p.close?.().catch(() => {});
+    },
+  };
+}

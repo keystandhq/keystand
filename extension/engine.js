@@ -2060,6 +2060,46 @@ function openPopups() {
   return { open: [...document.querySelectorAll(sel)].filter(visible).length, kids: document.body ? [...document.body.children].filter(visible).length : 0 };
 }
 
+// What layers are on the page right now, as counts and yes/no only (no page text, no URLs): a failed step's report, so
+// "the control wasn't found" says whether a dialog, a cookie/consent banner, a full-screen overlay or a frame was in the
+// way. Self-contained (serialised into the page); reads, never clicks. The Playwright runner and the extension use this
+// one function (docs/browser-backend.md "Layers").
+function describeLayers() {
+  const visible = (el) => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
+  const DIALOG = '[role=dialog], [role=alertdialog], [aria-modal="true"], dialog[open]';
+  const BANNER = /cookie|consent|gdpr|onetrust|cookiebot|truste|didomi|osano|cc-window|privacy-banner/i;
+  const CONSENT_TXT = /cookie|consent|privacy (preferences|choices)|tracking technologies/i;
+  const vw = innerWidth, vh = innerHeight;
+  const cover = (el) => {
+    const r = el.getBoundingClientRect();
+    return Math.max(0, Math.min(r.right, vw) - Math.max(r.left, 0)) * Math.max(0, Math.min(r.bottom, vh) - Math.max(r.top, 0)) / Math.max(1, vw * vh);
+  };
+  const dialogs = [...document.querySelectorAll(DIALOG)].filter(visible);
+  const consentDialogs = dialogs.filter((d) => CONSENT_TXT.test(d.innerText || ""));
+  const attr = (el) => `${el.id || ""} ${typeof el.className === "string" ? el.className : ""} ${el.getAttribute("aria-label") || ""}`;
+  let banners = 0, overlays = 0;
+  for (const el of [...document.body.querySelectorAll("*")].slice(0, 4000)) {
+    if (!visible(el)) continue;
+    const pos = getComputedStyle(el).position;
+    if (pos !== "fixed" && pos !== "sticky" && pos !== "absolute") continue;
+    if (el.closest(DIALOG)) continue;
+    if (BANNER.test(attr(el))) { banners++; continue; }
+    if (pos === "fixed" && cover(el) >= 0.6 && !el.querySelector("iframe")) overlays++;
+  }
+  const frames = [...document.querySelectorAll("iframe")].filter(visible);
+  const offFrames = frames.filter((f) => { try { return new URL(f.src, location.href).origin !== location.origin; } catch (_) { return false; } });
+  const lock = (el) => !!el && getComputedStyle(el).overflow === "hidden";
+  return {
+    dialogs: dialogs.length - consentDialogs.length,
+    modal: dialogs.some((d) => d.getAttribute("aria-modal") === "true" || d.matches("dialog[open]")),
+    banners: banners + consentDialogs.length,
+    overlays,
+    frames: frames.length,
+    offFrames: offFrames.length,
+    scrollLock: lock(document.body) || lock(document.documentElement),
+  };
+}
+
 // Cloudflare account ids on dash.cloudflare.com (`cloudflare setup` when the token creator can't list accounts):
 // the account in the URL path and the account switcher's links. In-page, self-contained; reads hrefs and short link
 // text only, clicks nothing. cfAccountsFrom (background side) validates.
@@ -2114,6 +2154,6 @@ function signInSignals() {
 
 if (typeof module !== "undefined" && module.exports) {
   module.exports = { KEY_SOURCE, keyRegExp, validateKey, clickUntil, looksLikeLogin, signInSignals, domSettled, pageFingerprint, hasSelector, reauthHit,
-    doStep, checkPerms, readKey, markPreMint, revealKey, describePage, listKeyRows, revokeStep, revokePage, openDialogs, openPopups, findLink,
+    doStep, checkPerms, readKey, markPreMint, revealKey, describePage, listKeyRows, revokeStep, revokePage, openDialogs, openPopups, describeLayers, findLink,
     cfAccountLinks, cfAccountsFrom };
 }

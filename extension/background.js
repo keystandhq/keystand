@@ -303,8 +303,15 @@ class RunError extends Error {
     this.action = info.action ?? null;
   }
 }
+// describeLayers' answer cut to its fixed shape: small counts and yes/no only (it reaches the CLI's JSON)
+const layersInfo = (r) => {
+  if (!r || typeof r !== "object") return null;
+  const n = (v) => (Number.isInteger(v) && v >= 0 ? Math.min(v, 99) : 0);
+  return { dialogs: n(r.dialogs), modal: r.modal === true, banners: n(r.banners), overlays: n(r.overlays), frames: n(r.frames), offFrames: n(r.offFrames), scrollLock: r.scrollLock === true };
+};
 const errorInfo = (e) => ({ kind: (e && e.kind) || "unknown", step: e && e.step != null ? e.step : null, action: (e && e.action) || null,
-  ...(e && e.kind === "native-prompt" ? { prompt: NATIVE_PROMPTS.includes(e.prompt) ? e.prompt : "unresponsive" } : {}) });
+  ...(e && e.kind === "native-prompt" ? { prompt: NATIVE_PROMPTS.includes(e.prompt) ? e.prompt : "unresponsive" } : {}),
+  ...(e && e.layers ? { layers: e.layers } : {}) });
 
 // Shape a recipe taught in this browser so it passes the helper's lint: no recorder-only
 // fields, the mint click marked, domains from the start URL, honest metadata.
@@ -2462,7 +2469,10 @@ async function stepFailed(tabId, recipe, i, mintAt, what, where) {
   if ((mintAt < 0 || i <= mintAt) && await inPage(tabId, signInSignals).catch(() => false)) {
     return new RunError("needs-login", `Not signed in to ${recipe.site}: its page shows sign-in buttons where step ${i} (${what}) should be, or Keystand didn't recognise its sign-in page. Sign in to ${recipe.site} in the open Chrome tab, then run the same command again`, { action: where.action });
   }
-  return new RunError("step-failed", `Couldn't ${what} (step ${i}). The site may have changed; re-learn it.`, where);
+  const err = new RunError("step-failed", `Couldn't ${what} (step ${i}). The site may have changed; re-learn it.`, where);
+  // what was in the way (a dialog, a consent banner, an overlay, a frame): counts only, no page text (describeLayers)
+  err.layers = layersInfo(await inPage(tabId, describeLayers).catch(() => null));
+  return err;
 }
 
 async function mintClickOnce(fn, where, timeout = 10000) {

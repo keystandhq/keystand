@@ -59,8 +59,16 @@ export function errorFor(
   detail: string | undefined,
   steps: number,
   minted: boolean,
-): { error: string; errorInfo: { kind: string; step: number | null; action: string | null } } {
+  extra: { layers?: unknown; prompt?: string } = {},
+): { error: string; errorInfo: { kind: string; step: number | null; action: string | null; [k: string]: unknown } } {
   const d = (detail ?? "").slice(0, 200);
+  if (extra.prompt) {
+    // a native prompt the runner could not answer: the helper's own kind, the prompt's kind only
+    return {
+      error: d || "a native prompt stopped the run",
+      errorInfo: { kind: "native-prompt", step: steps ? steps - 1 : null, action: null, prompt: extra.prompt },
+    };
+  }
   if (status === "needs-login") {
     return {
       error: "the site wants a sign-in in the open Chrome tab: sign in there, then run the same command again",
@@ -75,7 +83,12 @@ export function errorFor(
   }
   return {
     error: d || `the recipe did not finish (${status})`,
-    errorInfo: { kind: minted ? "no-key" : "step-failed", step: steps ? steps - 1 : null, action: null },
+    errorInfo: {
+      kind: minted ? "no-key" : "step-failed",
+      step: steps ? steps - 1 : null,
+      action: null,
+      ...(extra.layers ? { layers: extra.layers } : {}),
+    },
   };
 }
 
@@ -218,7 +231,12 @@ if (import.meta.main) {
       out({ ok: true, key, check: r.check ?? "unknown", steps: r.steps, ...(r.pin ? { pin: r.pin } : {}) });
       Deno.exit(0);
     }
-    out(errorFor(r.status, r.detail, r.steps, r.status === "minted" || r.status === "ran"));
+    out(
+      errorFor(r.status, r.detail, r.steps, r.status === "minted" || r.status === "ran", {
+        layers: r.layers,
+        prompt: r.prompt,
+      }),
+    );
     Deno.exit(1);
   } catch (e) {
     const m = String((e as Error)?.message ?? e).replace(/\s+/g, " ").slice(0, 200);

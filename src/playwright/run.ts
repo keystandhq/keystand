@@ -11,6 +11,8 @@
 import { DESTRUCTIVE_RE } from "../core/patterns.ts";
 import { urlOn } from "../core/pyurl.ts";
 import { type KeyRow, listPageOf, loadEngineSource, pinRows, type RowPin, rowsBeforeMint } from "./rows.ts";
+import type { Layers } from "../core/layers.ts";
+import { type LayerPage, type LayerWatch, type Root, watchLayers } from "./layers.ts";
 import { type Loc, type PwPlan, type PwStep } from "./plan.ts";
 
 export interface PwLocator {
@@ -54,6 +56,9 @@ export interface PwPage {
   keyboard: { down(k: string): Promise<void>; up(k: string): Promise<void> };
   mouse: { wheel(x: number, y: number): Promise<void> };
   setViewportSize(s: { width: number; height: number }): Promise<void>;
+  /** present on a real Playwright page: the layer watcher uses them (popups, native dialogs, frames) */
+  frames?(): unknown[];
+  isClosed?(): boolean;
 }
 
 export type RunStatus = "canary-ok" | "minted" | "needs-login" | "error" | "ran";
@@ -73,6 +78,10 @@ export interface RunResult {
   keyMask?: string;
   /** the new key's row on the site's keys page (masked display and ids the site shows; never a key), when one was seen */
   pin?: RowPin | null;
+  /** what was in the way when the run failed (counts and fixed words only; src/core/layers.ts) */
+  layers?: Layers | null;
+  /** a native prompt (alert, confirm, prompt) stopped the run: its kind only */
+  prompt?: string;
   /** hands the key over once; afterwards it is gone from memory */
   takeKey(): string | null;
 }
@@ -95,8 +104,19 @@ export interface RunOpts {
 const ROLES = ["button", "link", "tab", "option", "menuitem", "checkbox", "textbox", "combobox", "switch", "radio"];
 const KEYISH = /[A-Za-z0-9][A-Za-z0-9_\-.]{19,}/g;
 
-export function locator(page: PwPage, l: Loc, scopes: Record<string, string> = {}): PwLocator {
+export function locator(page: Root, l: Loc, scopes: Record<string, string> = {}): PwLocator {
   switch (l.kind) {
+    case "chain": {
+      // a frame or shadow-root chain: each host in turn (an iframe is entered, a shadow host is a plain locator: Playwright's
+      // CSS already pierces open shadow roots), then the control inside the last one
+      let root: Root = page;
+      for (const h of l.hosts) {
+        root = /(^|[^a-z])i?frame([^a-z]|$)/i.test(h) && root.frameLocator
+          ? root.frameLocator(h)
+          : (root.locator(h) as unknown as Root);
+      }
+      return locator(root, l.leaf, scopes);
+    }
     case "role":
       return page.getByRole(l.role, { name: l.name, exact: false });
     case "name": {
@@ -136,25 +156,46 @@ async function pressable(el: PwLocator): Promise<PwLocator> {
 async function find(
   page: PwPage,
   locs: Loc[],
-  o: { pick?: "first" | "last" | number; textRe?: string; timeoutMs: number; scopes?: Record<string, string> },
+  o: {
+    pick?: "first" | "last" | number;
+    textRe?: string;
+    timeoutMs: number;
+    scopes?: Record<string, string>;
+    /** where to look, in order (open dialogs, the page, its frames); default: the page */
+    roots?: () => Promise<Root[]>;
+    /** called once when the control has not shown for 2.5 s: close a promo modal or decline a banner */
+    onStall?: () => Promise<boolean>;
+  },
 ): Promise<PwLocator | null> {
   const re = o.textRe ? new RegExp(o.textRe, "i") : null;
   const t0 = Date.now();
+  let stalled = false;
   do {
-    for (const l of locs) {
-      const loc = locator(page, l, o.scopes);
-      const n = Math.min(await loc.count().catch(() => 0), 12);
-      const vis: PwLocator[] = [];
-      for (let i = 0; i < n; i++) {
-        const el = loc.nth(i);
-        if (!(await el.isVisible().catch(() => false))) continue;
-        if (re && !re.test(await el.innerText().catch(() => ""))) continue;
-        vis.push(el);
+    const roots = o.roots ? await o.roots().catch(() => [page as unknown as Root]) : [page as unknown as Root];
+    for (const root of roots) {
+      for (const l of locs) {
+        const loc = locator(root, l, o.scopes);
+        const n = Math.min(await loc.count().catch(() => 0), 12);
+        const vis: PwLocator[] = [];
+        for (let i = 0; i < n; i++) {
+          const el = loc.nth(i);
+          if (!(await el.isVisible().catch(() => false))) continue;
+          if (re && !re.test(await el.innerText().catch(() => ""))) continue;
+          vis.push(el);
+        }
+        if (vis.length) {
+          const hit = o.pick === "last"
+            ? vis[vis.length - 1]
+            : typeof o.pick === "number"
+            ? vis[o.pick] ?? null
+            : vis[0];
+          return hit ? await pressable(hit) : null;
+        }
       }
-      if (vis.length) {
-        const hit = o.pick === "last" ? vis[vis.length - 1] : typeof o.pick === "number" ? vis[o.pick] ?? null : vis[0];
-        return hit ? await pressable(hit) : null;
-      }
+    }
+    if (!stalled && o.onStall && Date.now() - t0 > 2500) {
+      stalled = true;
+      await o.onStall().catch(() => false);
     }
     await page.waitForTimeout(250);
   } while (Date.now() - t0 < o.timeoutMs);
@@ -261,7 +302,24 @@ const mask = (k: string) => `${k.slice(0, Math.min(6, k.length))}…${k.slice(-3
 /** How long the create button may take to appear (a bot check that clears on its own). */
 const MINT_WAIT_MS = 60000;
 
-export async function runPlan(page: PwPage, plan: PwPlan, o: RunOpts = {}): Promise<RunResult> {
+/** A press that found its control but could not press it (something sat on top). The kind of cover, never page text. */
+class NativeStop extends Error {
+  constructor(readonly prompt: string) {
+    super(`native ${prompt} prompt`);
+  }
+}
+
+class CoverError extends Error {
+  constructor(msg: string, readonly cover: Layers["coveredBy"] | null) {
+    super(msg);
+  }
+}
+
+/** A Playwright message cut to its first line: its call log names selectors and page parts. */
+const plain = (m: string) => m.split("\n")[0].replace(/\s+/g, " ").trim().slice(0, 200);
+
+export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Promise<RunResult> {
+  let page = page0;
   const label = o.label ?? `ks-test-${plan.site}`;
   const mode = o.mode ?? "canary";
   const timeoutMs = o.stepTimeoutMs ?? 8000;
@@ -288,7 +346,16 @@ export async function runPlan(page: PwPage, plan: PwPlan, o: RunOpts = {}): Prom
       return k;
     },
   });
-  const engine = mode === "mint" ? (o.engineSource !== undefined ? o.engineSource : await loadEngineSource()) : null;
+  const engine = o.engineSource !== undefined ? o.engineSource : await loadEngineSource();
+  // popups, native prompts, dialogs, banners, frames (src/playwright/layers.ts)
+  const watch: LayerWatch = watchLayers(page0 as unknown as LayerPage, {
+    domains: plan.domains,
+    nativeConfirm: null,
+    engine,
+  });
+  const look = (locs: Loc[], f: Parameters<typeof find>[2]) =>
+    find(page, locs, { ...f, roots: () => watch.roots(), onStall: () => watch.clearOne() });
+  let cover: Layers["coveredBy"] | null = null;
   const guard = (what: string) => {
     if (!urlOn(page.url(), plan.domains)) {
       throw new Error(`off the recipe's domains before ${what}: ${hostOf(page.url())}`);
@@ -304,14 +371,20 @@ export async function runPlan(page: PwPage, plan: PwPlan, o: RunOpts = {}): Prom
       });
     }
     if (!urlOn(plan.startUrl, plan.domains)) throw new Error("the recipe's start page is not on its own domains");
-    await page.goto(plan.startUrl, { waitUntil: "domcontentloaded" });
+    await watch.navigate(() => page.goto(plan.startUrl, { waitUntil: "domcontentloaded" }));
     await page.waitForTimeout(1200);
+    await watch.tidy();
     if (needsLogin(page.url(), plan)) return done("needs-login", { error: `signed out (${hostOf(page.url())})` });
 
     for (const [i, s] of plan.steps.entries()) {
       cur = i;
+      if (s.op === "click" || s.op === "fill" || s.op === "select" || s.op === "mint") await watch.tidy();
       await runStep(s, i);
       await page.waitForTimeout(150);
+      await watch.settle(); // a click may have opened a page: follow it on the recipe's domains, close any other
+      page = watch.page() as unknown as PwPage;
+      const stopped = watch.nativeStop();
+      if (stopped) throw new NativeStop(stopped);
       if (log.at(-1)?.note === "canary-stop") return done("canary-ok");
     }
     let pin: RowPin | null = null;
@@ -321,12 +394,23 @@ export async function runPlan(page: PwPage, plan: PwPlan, o: RunOpts = {}): Prom
     }
     return done(minted ? "minted" : "ran", key ? { keyLength: key.length, keyMask: mask(key), pin } : {});
   } catch (e) {
-    const msg = String((e as Error).message ?? e);
+    if (e instanceof NativeStop) {
+      return done("error", {
+        error: `a native ${e.prompt} prompt stopped the run (nothing was answered)`,
+        failedAt: cur,
+        prompt: e.prompt,
+        layers: await watch.report(),
+      });
+    }
+    const msg = plain(String((e as Error).message ?? e));
+    if (e instanceof CoverError) cover = e.cover;
     // a page that never showed the recipe's first control, but offers to sign in, is a signed-out page that redirects late
     if (/not found/.test(msg) && cur <= 1 && await signedOutText(page)) {
       return done("needs-login", { error: `signed out (${hostOf(page.url())})` });
     }
-    return done("error", { error: msg, failedAt: cur });
+    return done("error", { error: msg, failedAt: cur, layers: await watch.report(cover) });
+  } finally {
+    await watch.close().catch(() => {});
   }
 
   async function runStep(s: PwStep, i: number) {
@@ -335,11 +419,11 @@ export async function runPlan(page: PwPage, plan: PwPlan, o: RunOpts = {}): Prom
     switch (s.op) {
       case "goto":
         if (!urlOn(s.url, plan.domains)) throw new Error(`step ${i}: goto leaves the recipe's domains`);
-        await page.goto(s.url, { waitUntil: "domcontentloaded" });
+        await watch.navigate(() => page.goto(s.url, { waitUntil: "domcontentloaded" }));
         return ok();
       case "click": {
         for (let attempt = 0; attempt < (s.expect ? 3 : 1); attempt++) {
-          const el = await find(page, s.locs, {
+          const el = await look(s.locs, {
             ...pickOf(s),
             timeoutMs: s.optional ? Math.min(timeoutMs, 2500) : timeoutMs,
             scopes,
@@ -347,7 +431,7 @@ export async function runPlan(page: PwPage, plan: PwPlan, o: RunOpts = {}): Prom
           if (!el && s.optional) return ok(); // not there on this account: nothing to skip
           if (!el) throw new Error(`step ${i}: click target not found`);
           await refuseDestructive(el, i);
-          await (s.dbl ? el.dblclick({ timeout: 5000 }) : el.click({ timeout: 5000 }));
+          await press(el, !!s.dbl, i, false);
           if (!s.expect) break;
           const seen = await page.locator(s.expect).first().waitFor({ timeout: 1800 }).then(() => true, () => false);
           if (seen) break;
@@ -356,13 +440,13 @@ export async function runPlan(page: PwPage, plan: PwPlan, o: RunOpts = {}): Prom
         return ok();
       }
       case "hover": {
-        const el = await find(page, s.locs, { timeoutMs, scopes });
+        const el = await look(s.locs, { timeoutMs, scopes });
         if (!el) throw new Error(`step ${i}: hover target not found`);
         await el.hover({ timeout: 5000 });
         return ok();
       }
       case "fill": {
-        const el = await find(page, s.locs, { timeoutMs, scopes });
+        const el = await look(s.locs, { timeoutMs, scopes });
         if (!el) throw new Error(`step ${i}: fill target not found`);
         if (s.value.includes("{code}") && !code) throw new Error(`step ${i}: {code} before any emailed code was read`);
         const v = s.value.replaceAll("{label}", label).replaceAll("{code}", code ?? "");
@@ -371,7 +455,7 @@ export async function runPlan(page: PwPage, plan: PwPlan, o: RunOpts = {}): Prom
         return ok();
       }
       case "select": {
-        const el = await find(page, s.locs, { ...pickOf(s), timeoutMs, scopes });
+        const el = await look(s.locs, { ...pickOf(s), timeoutMs, scopes });
         if (!el) throw new Error(`step ${i}: select target not found`);
         await el.selectOption({ label: s.option[0] ?? "" }, { timeout: 5000 });
         return ok();
@@ -383,7 +467,7 @@ export async function runPlan(page: PwPage, plan: PwPlan, o: RunOpts = {}): Prom
         await page.mouse.wheel(s.x, s.y);
         return ok();
       case "waitFor": {
-        const el = await find(page, s.locs, { timeoutMs, scopes });
+        const el = await look(s.locs, { timeoutMs, scopes });
         if (!el) throw new Error(`step ${i}: element never appeared`);
         return ok();
       }
@@ -394,7 +478,7 @@ export async function runPlan(page: PwPage, plan: PwPlan, o: RunOpts = {}): Prom
         // The create button can be held back by a site's own bot check that settles by itself (Groq's Cloudflare check
         // clears after ~30 s and only then shows Submit). Waiting is all that is done about it: the check is never
         // touched, and nothing is clicked until the button is there.
-        const el = await find(page, s.locs, { ...pickOf(s), timeoutMs: Math.max(timeoutMs, MINT_WAIT_MS), scopes });
+        const el = await look(s.locs, { ...pickOf(s), timeoutMs: Math.max(timeoutMs, MINT_WAIT_MS), scopes });
         if (!el) throw new Error(`step ${i}: the create button was not found`);
         if (mode === "canary") {
           log.push({ i, op: "mint", ok: true, note: "canary-stop" });
@@ -420,7 +504,7 @@ export async function runPlan(page: PwPage, plan: PwPlan, o: RunOpts = {}): Prom
           mintPage = listPageOf(page.url());
           rowsBefore = await rowsBeforeMint(page, engine);
         }
-        await el.click({ timeout: 5000 });
+        await press(el, false, i, true); // the create click is never repeated: a failed press reports what covered it
         minted = true;
         return ok("clicked once, never retried");
       }
@@ -498,6 +582,26 @@ export async function runPlan(page: PwPage, plan: PwPlan, o: RunOpts = {}): Prom
       }
       case "unsupported":
         throw new Error(`step ${i}: ${s.what}`);
+    }
+  }
+
+  /** One press. If it could not be made because something sits on the control, say what; for any step but the create click,
+   * close that one layer (a consent banner, a promo modal) and press once more. The create click is never retried. */
+  async function press(el: PwLocator, dbl: boolean, i: number, mint: boolean) {
+    const go = () => (dbl ? el.dblclick({ timeout: 5000 }) : el.click({ timeout: 5000 }));
+    try {
+      await go();
+    } catch (e) {
+      const c = await watch.coveredBy(el);
+      if (!mint && c && c !== "frame" && (await watch.clearOne())) {
+        try {
+          return await go();
+        } catch { /* reported below */ }
+      }
+      const why = c
+        ? `covered by ${c === "element" ? "another element" : `a ${c}`}`
+        : plain(String((e as Error).message ?? e));
+      throw new CoverError(`step ${i}: the control was there but could not be pressed (${why})`, c);
     }
   }
 

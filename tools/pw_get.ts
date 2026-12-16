@@ -40,6 +40,9 @@ export interface GetResult {
   steps: number;
   /** the new key's row on the site's keys page (what the site shows; never a key) */
   pin?: RunResult["pin"];
+  /** what was in the way when the run failed (counts and fixed words); a native prompt's kind */
+  layers?: RunResult["layers"];
+  prompt?: string;
 }
 
 export async function deliverViaKeystand(
@@ -102,6 +105,8 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
       steps: r.log.length,
     };
     if (r.pin) out.pin = r.pin;
+    if (r.layers) out.layers = r.layers;
+    if (r.prompt) out.prompt = r.prompt;
     const key = r.status === "minted" ? r.takeKey() : null;
     if (key) {
       out.check = await checkKey(recipe, key, o.fetchFn);

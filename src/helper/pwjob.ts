@@ -5,6 +5,7 @@
 // The key comes back on the pipe once, into this process's memory: never a command line, never the child's environment,
 // never a log. The child's environment is built from scratch (a short allowlist), not inherited.
 import { readBrowser } from "../cli/browser.ts";
+import { cleanLayers } from "../core/layers.ts";
 import { PW_TOKEN_ENV } from "../core/pwtoken.ts";
 
 type Obj = Record<string, any>;
@@ -160,6 +161,8 @@ const errorOf = (d: Obj): Obj => ({
       kind: String(d.errorInfo.kind ?? "step-failed"),
       step: d.errorInfo.step ?? null,
       action: d.errorInfo.action ?? null,
+      ...(cleanLayers(d.errorInfo.layers) ? { layers: cleanLayers(d.errorInfo.layers) } : {}),
+      ...(typeof d.errorInfo.prompt === "string" ? { prompt: d.errorInfo.prompt.slice(0, 20) } : {}),
     }
     : { kind: "step-failed", step: null, action: null },
 });

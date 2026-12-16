@@ -11,6 +11,7 @@ export type Loc =
   | { kind: "text"; text: string } // text/Visible text
   | { kind: "css"; css: string }
   | { kind: "xpath"; xpath: string }
+  | { kind: "chain"; hosts: string[]; leaf: Loc } // a frame or shadow-root chain: the hosts (CSS) in order, then the control
   | { kind: "textRe"; re: string }; // no selector, only a text pattern (may hold {scope:name} placeholders)
 
 export interface Pickable {
@@ -58,7 +59,14 @@ export interface PwPlan {
 
 export function toLoc(alt: SelectorAlt): Loc | null {
   const p = parseAlt(alt);
-  if (p.chain) return null; // a shadow-root or frame chain: not mapped yet
+  if (p.chain) {
+    // every part but the last is a host (an iframe or a shadow root's host, a CSS selector); the last is the control
+    const parts = (Array.isArray(alt) ? alt : [alt]) as string[];
+    const hosts = parts.slice(0, -1).map((h) => parseAlt(h));
+    if (hosts.some((h) => h.kind !== "css" && h.kind !== "pierce")) return null; // a host named any other way: not mapped
+    const leaf = toLoc(parts[parts.length - 1]);
+    return leaf && leaf.kind !== "chain" ? { kind: "chain", hosts: hosts.map((h) => h.value), leaf } : null;
+  }
   switch (p.kind) {
     case "aria":
       return p.role ? { kind: "role", role: p.role, name: p.value.trim() } : { kind: "name", name: p.value.trim() };
@@ -206,6 +214,13 @@ export function locExpr(l: Loc, page = "page"): string {
       return `${page}.locator(${q(l.css)})`;
     case "textRe":
       return `${page}.getByText(new RegExp(${q(l.re)}, "i"))`;
+    case "chain": {
+      let root = page;
+      for (const h of l.hosts) {
+        root = /(^|[^a-z])i?frame([^a-z]|$)/i.test(h) ? `${root}.frameLocator(${q(h)})` : `${root}.locator(${q(h)})`;
+      }
+      return locExpr(l.leaf, root);
+    }
   }
 }
 

@@ -16,6 +16,7 @@ import { isStep } from "../core/recipe/names.ts";
 import { allowedOf } from "../core/perms.ts";
 import { Config, ConfigError, loadProject } from "../core/config.ts";
 import { pickBackend, readBrowser } from "../cli/browser.ts";
+import { cleanLayers, layersWords } from "../core/layers.ts";
 import { pwMint, pwRevoke, pwRows } from "./pwjob.ts";
 import { JSON_FILE, ledgerFor } from "../core/db.ts";
 import { migrateV1 } from "../core/ledger.ts";
@@ -165,7 +166,13 @@ function failureHints(site: string, errorInfo: Obj | null): string[] {
   const k = errorInfo?.kind;
   if (k === "needs-login") return [`sign in to ${site} in Chrome, then run the same command again`];
   if (k === "native-prompt") return [nativePromptHuman(site, errorInfo)];
-  if (k === "step-failed") return [`the ${site} page changed: keystand heal ${site}`];
+  if (k === "step-failed") {
+    const why = layersWords(cleanLayers(errorInfo?.layers));
+    return [
+      ...(why ? [`${why}: close it in Chrome and run the same command again`] : []),
+      `the ${site} page changed: keystand heal ${site}`,
+    ];
+  }
   return [];
 }
 

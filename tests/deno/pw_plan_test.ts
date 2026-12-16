@@ -55,16 +55,21 @@ Deno.test("playwright plan: selectors become Playwright locators, and the script
   assert(src.includes("getByText") && src.includes("canary: create button located, not clicked"));
 });
 
-Deno.test("playwright plan: a frame or shadow chain is reported, not guessed", () => {
-  const r = {
-    format: "keystand.recipe/2",
-    site: "x",
-    domains: ["x.com"],
-    startUrl: "https://x.com/",
-    steps: [{ type: "click", selectors: [["iframe", "button"]] }],
-  } as unknown as RecipeV2;
-  const p = planRecipe(r);
-  assertEquals(p.unsupported.length, 1);
+Deno.test("playwright plan: a frame or shadow chain through CSS hosts is mapped; a host named any other way is reported, not guessed", () => {
+  const mk = (selectors: string[][]) =>
+    ({
+      format: "keystand.recipe/2",
+      site: "x",
+      domains: ["x.com"],
+      startUrl: "https://x.com/",
+      steps: [{ type: "click", selectors }],
+    }) as unknown as RecipeV2;
+  const ok = planRecipe(mk([["iframe#f", "button"]]));
+  assertEquals(ok.unsupported.length, 0);
+  assertEquals((ok.steps[0] as { locs: unknown[] }).locs, [
+    { kind: "chain", hosts: ["iframe#f"], leaf: { kind: "css", css: "button" } },
+  ]);
+  assertEquals(planRecipe(mk([["aria/Some frame", "button"]])).unsupported.length, 1);
 });
 
 Deno.test("playwright plan: a click marked optional (engine 13, first-time setup) keeps its flag, so the runner can skip it", async () => {
