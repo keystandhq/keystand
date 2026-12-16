@@ -357,15 +357,34 @@ export async function answerWelcome(page: WPage, domains: string[], email?: stri
   // a control that could not be pressed (a site banner's Dismiss behind the welcome overlay, OpenRouter) is left out of the
   // next look instead of ending the questions
   const dead = new Set<string>();
+  let lastSkip: { screen: string; text: string } | null = null;
   for (let i = 0; i < 6 + dead.size && dead.size < 5; i++) {
     if (!urlOn(page.url(), domains)) break;
     if (email && await fillNames(page, namesFrom(email))) {
       done.push("filled the setup fields");
       await page.waitForTimeout(600);
-      const go = await page.getByRole("button", { name: "Continue", exact: true }).first().click({ timeout: 4000 })
-        .then(() => true, () => false);
+      let go = "";
+      for (
+        const name of ["Continue", "Next", "Create organization", "Create workspace", "Create workplace", "Create"]
+      ) {
+        if (dead.has(name)) continue;
+        // a bare "Create" only as the button of an organization form
+        if (
+          name === "Create" &&
+          !await page.evaluate(() => /create (an |your )?(organi[sz]ation|workspace)/i.test(document.body.innerText))
+            .catch(() => false)
+        ) continue;
+        if (
+          await page.getByRole("button", { name, exact: true }).first().click({
+            timeout: name === "Continue" ? 4000 : 1200,
+          }).then(() => true, () => false)
+        ) {
+          go = name;
+          break;
+        }
+      }
       if (go) {
-        done.push('button "Continue"');
+        done.push(`button "${go}"`);
         await page.waitForTimeout(2500);
         continue;
       }
@@ -395,6 +414,10 @@ export async function answerWelcome(page: WPage, domains: string[], email?: stri
       return { options, buttons };
     }).catch(() => null);
     if (!seen) break;
+    // a Skip that leaves the same screen up did nothing (Exa draws one over required questions): look past it next time
+    const screen = JSON.stringify([page.url(), seen]);
+    if (lastSkip && screen === lastSkip.screen) dead.add(lastSkip.text);
+    lastSkip = null;
     const buttons = seen.buttons.filter((b) => !dead.has(b.replace(/\s+/g, " ").trim()));
     const mv = nextMove(
       optionChosen ? { options: [], buttons, afterOption: true } : { options: seen.options, buttons },
@@ -414,6 +437,7 @@ export async function answerWelcome(page: WPage, domains: string[], email?: stri
       dead.add(mv.text);
       continue;
     }
+    if (mv.kind === "skip") lastSkip = { screen, text: mv.text };
     done.push(`${mv.kind} "${mv.text.slice(0, 40)}"`);
     optionChosen = mv.kind === "option" ? true : false;
     await page.waitForTimeout(2200);

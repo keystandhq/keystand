@@ -988,6 +988,39 @@ Deno.test({
 });
 
 Deno.test({
+  name: "playwright welcome: a Skip that does nothing is pressed once, then the neutral answer",
+  ignore: !HAVE,
+  async fn() {
+    const html = `<!doctype html><title>t</title><div id=w><button>Skip</button><h1>What kind of work do you do?</h1>
+        <button>Sales</button><button onclick="w.remove()">Something else</button></div>`;
+    await withPage("demo.test", { "/**": html }, async (page) => {
+      await page.goto("https://demo.test/keys");
+      // deno-lint-ignore no-explicit-any
+      const moves = await answerWelcome(page as any, ["demo.test"]);
+      assertEquals(moves.slice(0, 2), ['skip "Skip"', 'option "Something else"'], JSON.stringify(moves));
+      assertEquals(await page.locator("#w").count(), 0);
+    });
+  },
+});
+
+Deno.test({
+  name: "playwright welcome: a new workspace is named and created; a card field is left alone",
+  ignore: !HAVE,
+  async fn() {
+    const html = `<!doctype html><title>t</title><div role=dialog id=w><h2>Create organization</h2>
+        <label>Organization name <input id=o></label><label>Card number <input id=c></label>
+        <button onclick="if (o.value && !c.value) w.remove()">Create</button></div>`;
+    await withPage("demo.test", { "/**": html }, async (page) => {
+      await page.goto("https://demo.test/onboarding");
+      // deno-lint-ignore no-explicit-any
+      const moves = await answerWelcome(page as any, ["demo.test"], "jane.doe@example.com");
+      assertEquals(moves.slice(0, 2), ["filled the setup fields", 'button "Create"'], JSON.stringify(moves));
+      assertEquals(await page.locator("#w").count(), 0);
+    });
+  },
+});
+
+Deno.test({
   name: "playwright run: a button named exactly is pressed before a sidebar link whose name only contains the label",
   ignore: !HAVE,
   async fn() {
