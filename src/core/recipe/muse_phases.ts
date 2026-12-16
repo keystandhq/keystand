@@ -403,10 +403,10 @@ export function phasesFromRecording(rows: RecRow[]): MusePhases {
         mints: true,
         note: `the create click (${host(steps[mintAt].page)})`,
       });
-      // a Show button, or else the dialog's own Copy button: the runner keeps what it copies, off the system clipboard
-      const after = steps.slice(mintAt + 1, end);
-      const show = after.find((s) => s.do === "click" && /^(show|reveal|view)\b/i.test(s.text ?? "")) ??
-        after.find((s) => s.do === "click" && !!s.el?.inDialog && /^copy\b/i.test(s.text ?? ""));
+      // only a Show button: a dialog's Copy may write more than the key (Composio), and the key is usually on the page
+      const show = steps.slice(mintAt + 1, end).find((s) =>
+        s.do === "click" && /^(show|reveal|view)\b/i.test(s.text ?? "")
+      );
       out.create.push({
         action: "readKey",
         selector: null,

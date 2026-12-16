@@ -278,11 +278,16 @@ async function copied(page: PwPage, nonce: string, prefix: string | null): Promi
 async function candidates(page: PwPage, prefix: string | null): Promise<Set<string>> {
   const chunks = await page.evaluate(() => {
     const out: string[] = [];
-    for (const el of Array.from(document.querySelectorAll("input,textarea"))) {
+    for (const el of Array.from(document.querySelectorAll("input:not([type=hidden]),textarea"))) {
+      // not type=hidden: nobody is shown that, and a bot check fills one with a long token just after the create click
       out.push((el as HTMLInputElement).value || "");
     }
     const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-    for (let n = w.nextNode(); n; n = w.nextNode()) out.push(n.nodeValue || "");
+    for (let n = w.nextNode(); n; n = w.nextNode()) {
+      // a framework streams its data into new <script> tags after the create click, tokens and all: not shown, not the key
+      if (n.parentElement?.closest("script, style, noscript, template")) continue;
+      out.push(n.nodeValue || "");
+    }
     return out;
   });
   const set = new Set<string>();
@@ -711,11 +716,9 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
               found = (await copied(page, clipNonce + "w", s.prefix)).filter((k) => !before!.has(k));
             }
           } else {
-            // what the site's own Copy button wrote is the key, whatever else appeared with it (a masked row, an id)
-            const clip = [...new Set(await copied(page, clipNonce, s.prefix))].filter((k) => !before!.has(k));
-            found = clip.length === 1
-              ? clip
-              : [...(await candidates(page, s.prefix)), ...clip].filter((k) => !before!.has(k));
+            found = [...(await candidates(page, s.prefix)), ...(await copied(page, clipNonce, s.prefix))].filter((k) =>
+              !before!.has(k)
+            );
           }
           // a dialog that shows a key's id beside the full key (Honeycomb: id, and id+secret): a string that is wholly
           // inside another candidate is not a second key

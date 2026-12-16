@@ -380,7 +380,7 @@ Deno.test("muse phases: a delete behind the browser's confirm() carries its word
   assertEquals(of("OK?"), undefined);
 });
 
-// Composio's recording: Settings and back again, a product switcher, a project card named after the account, a Copy button.
+// Composio's recording: Settings and back again, a product switcher, a project card named after the account, a Copy button (never pressed).
 Deno.test("the way to a keys page inside the account's only project, without the looking around", () => {
   const step = (text: string, page: string, after: string, role = "link", extra: Record<string, unknown> = {}) => ({
     kind: "step",
@@ -424,7 +424,7 @@ Deno.test("the way to a keys page inside the account's only project, without the
     "Create",
     "Close",
   ]);
-  assertEquals(out.create.find((s) => s.action === "readKey")?.reveal, { text: "Copy API key" });
+  assertEquals(out.create.find((s) => s.action === "readKey")?.reveal, undefined);
   assert(!JSON.stringify([out.onboarding, out.create]).includes("janedoe2"));
 });
 
