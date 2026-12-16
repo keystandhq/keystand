@@ -301,3 +301,18 @@ Deno.test("a row menu button named after the key is the row control, and the del
   assertEquals(p.revoke?.menuItem, "Delete key");
   assertEquals(p.revoke?.confirmButton, "Delete key");
 });
+
+Deno.test("a step's note names the site, never the path: paths carry the account's workspace and project", () => {
+  const page = "dash.example.com/janes_workspace/janes_first_project/api-keys";
+  const p = phasesFromRecording([
+    { kind: "run", label: "ks-muse-ab12" },
+    { kind: "step", do: "click", text: "API Keys", page },
+    { kind: "step", do: "click", text: "I accept the Terms", role: "checkbox", page },
+    { kind: "step", do: "click", text: "Create API Key", page },
+    { kind: "step", do: "fill", value: "ks-muse-ab12", el: { id: "keyName" }, page },
+    { kind: "step", do: "click", text: "Create", page },
+    { kind: "done" },
+  ]);
+  const notes = [...p.onboarding, ...p.create].map((s) => s.note).join("\n");
+  if (notes.includes("janes")) throw new Error(notes);
+});
