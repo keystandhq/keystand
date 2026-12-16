@@ -7,7 +7,15 @@ export type CheckVerdict = "valid" | "invalid" | "unknown" | "none";
 export async function checkKey(
   recipe: {
     domains: string[];
-    check?: { url: string; header?: string; value?: string; method?: string; body?: string; bodyType?: string };
+    check?: {
+      url: string;
+      header?: string;
+      value?: string;
+      method?: string;
+      body?: string;
+      bodyType?: string;
+      headers?: Record<string, string>;
+    };
   },
   key: string,
   fetchFn: typeof fetch = fetch,
@@ -15,7 +23,9 @@ export async function checkKey(
   const c = recipe.check;
   if (!c) return "none";
   if (!urlOn(c.url, recipe.domains)) return "unknown";
+  // check.headers: the recipe's fixed extra headers (Anthropic refuses a request without anthropic-version), never the key
   const headers: Record<string, string> = {};
+  for (const [n, v] of Object.entries(c.headers ?? {})) if (!v.includes("{")) headers[n] = v;
   if (c.header) headers[c.header] = (c.value ?? "{key}").replaceAll("{key}", key);
   // as the helper's check: a body with no type goes out as text/plain, which a JSON API refuses (and a good key reads unknown)
   if (c.body) {
@@ -35,6 +45,24 @@ export async function checkKey(
   } catch {
     return "unknown";
   }
+}
+
+/** The check right after a mint. Some sites' new keys answer 401 for the first seconds (New Relic), so only `invalid`
+ * is asked again, after each wait; any other answer stands at once. */
+export async function checkNewKey(
+  recipe: Parameters<typeof checkKey>[0],
+  key: string,
+  fetchFn: typeof fetch = fetch,
+  waits: readonly number[] = [5_000, 15_000, 30_000],
+  sleep: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms)),
+): Promise<CheckVerdict> {
+  let v = await checkKey(recipe, key, fetchFn);
+  for (const ms of waits) {
+    if (v !== "invalid") break;
+    await sleep(ms);
+    v = await checkKey(recipe, key, fetchFn);
+  }
+  return v;
 }
 
 /** A GraphQL API answers 200 to a bad key and says so in `errors` (Railway: "Not Authorized"), so the status proves nothing. */

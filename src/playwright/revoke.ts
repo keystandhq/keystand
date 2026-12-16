@@ -16,7 +16,7 @@ import type { PwPlan } from "./plan.ts";
 
 export interface RevokeSpec {
   rowText?: string | null;
-  rowButton?: string | null;
+  rowButton?: string | string[] | null; // a one-item list is that name (the recipe format allows a list)
   rowButtonSelector?: string | null;
   menuItem?: string | string[] | null;
   confirmButton?: string | string[] | null; // several wordings: the first one the dialog shows
@@ -54,6 +54,10 @@ export interface RevokeOpts {
 
 const MASK_RE =
   /[•*·●]{3,}\s*(?:key\s+)?ending\s+in\s*[A-Za-z0-9_\-]{3,8}|[A-Za-z0-9_\-]{2,}(?:[•*·●]{3,}[A-Za-z0-9_\-]{0,8}|(?:\.{3,}|…)[A-Za-z0-9_\-]{2,8})|(?:[•*·●]{3,}|\.{3,}|…)[A-Za-z0-9_\-]{3,8}/gi;
+
+/** A row that says nothing but column headings. */
+const COLUMNS_RE =
+  /^(?:(?:name|key|token|secret|api key|created(?: at| by| on)?|expires(?: at| on)?|expiration|last used(?: at)?|status|scopes?|permissions?|actions?|description|type|owner|id)(?:\s+|$))+$/i;
 
 interface NativeDialog {
   type(): string;
@@ -178,7 +182,9 @@ const sel = (n: number) => `[data-ks-row="${n}"]`;
 const byLabel = (name: string) => `button[aria-label*=${JSON.stringify(name)} i]`;
 
 export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): Promise<RevokeResult> {
-  const rv = t.revoke;
+  const names = [t.revoke.rowButton ?? []].flat();
+  if (names.length > 1) return { status: "needs-human", reason: "the recipe names several row buttons; one is needed" };
+  const rv = { ...t.revoke, rowButton: names[0] ?? null };
   const plan = {
     domains: t.domains,
     startUrl: t.keysPage,
@@ -338,10 +344,19 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
       return need("the key's row changed before the click; nothing was pressed");
     }
     // what is on the list besides our row, to know the list again when it is loaded for the proof
-    const others = now.filter((r) => r.n !== row.n).map((r) => rowStable(r.text));
+    // (column headings drawn as a plain row are not one: an empty list often drops them, Upstash)
+    const others = now.filter((r) => r.n !== row.n && !COLUMNS_RE.test(r.text.trim())).map((r) => rowStable(r.text));
     if (await pressRevokesMany(btn)) {
       return { status: "refused", reason: "the row control revokes more than one key; nothing was pressed" };
     }
+    // the key table our row is in, when it has an id: after the delete the key's name is looked for there, not in the
+    // whole page (WeatherAPI's activity log beside the table says "key deleted (<name>)")
+    const listId = String(
+      await page.evaluate((n: number) => {
+        const t = document.querySelector(`[data-ks-row="${n}"]`)?.closest("table, [role=table], [role=grid]");
+        return t?.id ?? "";
+      }, row.n).catch(() => "") ?? "",
+    );
     await markDialogs(page);
     await btn.click({ timeout: 5000 });
     await page.waitForTimeout(400);
@@ -464,7 +479,8 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
       after = await collect();
       still = there();
       const text = await bodyText(page);
-      if (still || (rowText && squash(text).includes(squash(rowText)))) {
+      const listText = listId ? await listTextOf(page, listId) : null;
+      if (still || (rowText && squash(listText ?? text).includes(squash(rowText)))) {
         seen = true;
         clean = 0;
         if (++stale % 6 === 0) await page.goto(t.keysPage, { waitUntil: "domcontentloaded" });
@@ -488,6 +504,15 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
   } finally {
     if (listening) dp.off("dialog", onDialog);
   }
+}
+
+/** The text of the one shown element with this id, or null (gone, hidden, several): then the whole page is read. */
+async function listTextOf(page: PwPage, id: string): Promise<string | null> {
+  return await page.evaluate((id: string) => {
+    const all = Array.from(document.querySelectorAll("[id]")).filter((e) => e.id === id);
+    const el = all.length === 1 ? all[0] as HTMLElement : null;
+    return el && el.offsetParent !== null && el.innerText.trim() ? el.innerText : null;
+  }, id).catch(() => null) as string | null;
 }
 
 async function bodyText(page: PwPage): Promise<string> {

@@ -1617,3 +1617,144 @@ Deno.test({
     }
   },
 });
+
+Deno.test({
+  name: "playwright run: a radio that is a clipped 1 px span is pressed by the label drawn around it",
+  ignore: !HAVE,
+  async fn() {
+    const radio = (v: string) =>
+      `<label style="position:relative;display:inline-block;padding:8px" data-v="${v}">` +
+      `<span role="radio" aria-checked="false" style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)"></span>` +
+      `<span style="position:relative">${v}</span></label>`;
+    const html = `<!doctype html><title>t</title>${radio("90 days")}${
+      radio("7 days")
+    }<button id=mk>Create Token</button>
+      <script>document.querySelectorAll('label').forEach((l)=>l.onclick=()=>{document.body.dataset.picked=l.dataset.v});</script>`;
+    await withPage("radio.test", { "/**": html }, async (page) => {
+      const plan = mini("radio", [
+        { type: "click", selectors: [["aria/7 days"], ["text/7 days"]] },
+        { type: "customStep", name: "keystand.mint", parameters: { selectors: [["aria/Create Token"]] } },
+      ]);
+      const r = await runPlan(page, plan, { mode: "canary", stepTimeoutMs: 6000 });
+      assertEquals(r.status, "canary-ok");
+      assertEquals(await page.evaluate(() => document.body.dataset.picked), "7 days");
+    });
+  },
+});
+
+Deno.test({
+  name: "playwright revoke: a row button the recipe names as a one-item list works; several names press nothing",
+  ignore: !HAVE,
+  async fn() {
+    const html = `<!doctype html><title>keys</title><table><tbody id=tb>
+      <tr><td>ks-test-list</td><td><button aria-label="More actions for ks-test-list">x</button></td></tr>
+      <tr><td>other-key</td><td><button aria-label="More actions for other-key">x</button></td></tr></tbody></table>
+<script>
+ if (sessionStorage.gone) tb.rows[0].remove();
+ tb.querySelectorAll('button').forEach((b)=>b.onclick=()=>{ sessionStorage.gone=1; b.closest('tr').remove(); });
+</script>`;
+    const target = {
+      site: "demo",
+      domains: ["list.test"],
+      keysPage: "https://list.test/keys",
+      revoke: { rowText: "{label}", rowButton: ["More actions"] as string | string[] },
+    };
+    const o = {
+      label: "ks-test-list",
+      key: "sk_abcdefghijklmnopqrstuvwxyz0123",
+      approve: () => Promise.resolve(true),
+    };
+    await withPage("list.test", { "/**": html }, async (page) => {
+      const two = await runRevoke(page, { ...target, revoke: { ...target.revoke, rowButton: ["More", "Menu"] } }, o);
+      assertEquals(two.status, "needs-human");
+      const r = await runRevoke(page, target, o);
+      assertEquals(r.status, "revoked", String(r.reason));
+    });
+  },
+});
+
+Deno.test({
+  name:
+    "playwright run: a key its row only copies (masked cell) is read from that row's own press, never another row's",
+  ignore: !HAVE,
+  async fn() {
+    const html = `<!doctype html><title>t</title><button id=mk>Create</button><table><tbody id=tb>
+      <tr><td>default</td><td><button class=cell data-k="Old">aaaaa...bbbbb</button></td></tr></tbody></table>
+      <script>const v=(p)=>p+'0f1e2d3c4b5a69788796a5b4c3d2e1f0';
+      document.addEventListener('click',(e)=>{ if(e.target.matches('.cell')) navigator.clipboard.writeText(v(e.target.dataset.k)); });
+      mk.onclick=()=>{ tb.insertAdjacentHTML('beforeend','<tr><td>ks-test-copy</td><td><button class=cell data-k="New">ccccc...ddddd</button></td></tr>'); };</script>`;
+    await withPage("copyrow.test", { "/**": html }, async (page) => {
+      const plan = mini("copyrow", [
+        { type: "customStep", name: "keystand.mint", parameters: { selectors: [["aria/Create"]] } },
+        {
+          type: "customStep",
+          name: "keystand.readKey",
+          parameters: { reveal: { scope: "row", selector: "button.cell" } },
+        },
+      ]);
+      const r = await runPlan(page, plan, {
+        mode: "mint",
+        approveMint: () => Promise.resolve(true),
+        label: "ks-test-copy",
+      });
+      assertEquals(r.status, "minted", r.error);
+      assertEquals(r.takeKey(), "New0f1e2d3c4b5a69788796a5b4c3d2e1f0");
+      assert(!JSON.stringify(r).includes("0f1e2d3c4b5a69788796a5b4c3d2e1f0"));
+    });
+  },
+});
+
+Deno.test({
+  name:
+    "playwright revoke: deleting the only key is proven on the empty list that dropped its column headings (Upstash)",
+  ignore: !HAVE,
+  async fn() {
+    for (const sticks of [false, true]) {
+      const html = `<!doctype html><title>keys</title><h1>API keys</h1><div id=list>
+        <div role=row><span>Name</span> <span>Created</span> <span>Expires</span></div>
+        <div role=row><span>ks-test-only</span> <span>today</span> <button>Delete</button></div></div>
+        <script>
+        const gone = () => { list.innerHTML = '<p>You can create a key.</p>'; };
+        if (sessionStorage.gone && ${!sticks}) gone();
+        document.querySelector('button').onclick = () => { sessionStorage.gone = 1; gone(); };
+        </script>`;
+      await withPage("onlykey.test", { "/**": html }, async (page) => {
+        const r = await runRevoke(page, {
+          site: "demo",
+          domains: ["onlykey.test"],
+          keysPage: "https://onlykey.test/keys",
+          revoke: { rowText: "{label}", rowButton: "Delete" },
+        }, { label: "ks-test-only", key: "sk_abcdefghijklmnopqrstuvwxyz0123", approve: () => Promise.resolve(true) });
+        assertEquals(r.status, sticks ? "error" : "revoked", String(r.reason));
+      });
+    }
+  },
+});
+
+Deno.test({
+  name: "playwright revoke: an activity log naming the deleted key is not the key; a row still in the key table fails",
+  ignore: !HAVE,
+  async fn() {
+    for (const [sticks, want] of [[false, "revoked"], [true, "error"]] as const) {
+      const html =
+        `<!doctype html><title>keys</title><table id=apikeys><thead><tr><th>Name</th><th>Actions</th></tr></thead>
+        <tbody id=tb><tr><td>Default</td><td><button>Rename</button></td></tr>
+        <tr><td>ks-test-log</td><td><button>Delete</button></td></tr></tbody></table>
+        <div class=activity><p>Additional API key created (ks-test-log).</p><div id=log></div></div>
+        <script>
+        const said = () => { log.innerHTML = '<p>Additional API key deleted (ks-test-log).</p>'; };
+        if (sessionStorage.gone) { said(); if (${!sticks}) tb.rows[1].remove(); }
+        tb.rows[1].querySelector('button').onclick = () => { sessionStorage.gone = 1; tb.rows[1].remove(); said(); };
+        </script>`;
+      await withPage("activitylog.test", { "/**": html }, async (page) => {
+        const r = await runRevoke(page, {
+          site: "demo",
+          domains: ["activitylog.test"],
+          keysPage: "https://activitylog.test/keys",
+          revoke: { rowText: "{label}", rowButton: "Delete" },
+        }, { label: "ks-test-log", key: "sk_abcdefghijklmnopqrstuvwxyz0123", approve: () => Promise.resolve(true) });
+        assertEquals(r.status, want, String(r.reason));
+      });
+    }
+  },
+});

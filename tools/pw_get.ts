@@ -7,13 +7,15 @@ import { runPlan, type RunResult } from "../src/playwright/run.ts";
 import { connectExtension, endSession, launchFresh, type Session } from "./pw_connect.ts";
 import {
   acceptTermsGate,
+  accountOf,
+  type AccountOutcome,
   ageGateSteps,
   cleanPolicy,
   loadSigninFns,
   type SigninPolicy,
   signInSSO,
 } from "./pw_signin.ts";
-import { checkKey, type CheckVerdict } from "./pw_check.ts";
+import { checkNewKey, type CheckVerdict } from "./pw_check.ts";
 import { emailCodeReader } from "./pw_gmail.ts";
 import { jobPolicy } from "../src/helper/policy.ts";
 import { ADVANCE, isApplication, isWaitlist, nextMove, SKIP, STAY, welcomeValues } from "../src/playwright/welcome.ts";
@@ -65,6 +67,8 @@ export interface GetResult {
   where?: string;
   /** the sign-in routine's fixed-word steps ("site -> sso/stopped (no-route)"), when it stopped */
   signin?: string[];
+  /** whether this run signed up, signed in, found a session, or can't tell (fixed words) */
+  account?: AccountOutcome;
   site: string;
   label: string;
   status: RunResult["status"] | "signin-stopped";
@@ -192,6 +196,7 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
           providers: recipe.signIn?.sso ?? ["google"],
           policy: o.policy,
           signup: true,
+          signupDone: si.steps.some((x) => x.includes("signup-link/clicked")),
         });
         signin = [...signin, ...again.steps];
         if (again.ok) r = await run();
@@ -248,6 +253,7 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
       site: o.site,
       label,
       status: r.status,
+      ...(r.status === "needs-login" ? {} : { account: accountOf(signin) }),
       ...(r.error ? { detail: r.error } : {}),
       steps: r.log.length,
       // what the sign-in routine and the welcome answers did, in fixed words: the evidence that a run signed in or up itself
@@ -259,7 +265,7 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
     if (r.prompt) out.prompt = r.prompt;
     const key = r.status === "minted" ? r.takeKey() : null;
     if (key) {
-      out.check = await checkKey(recipe, key, o.fetchFn);
+      out.check = await checkNewKey(recipe, key, o.fetchFn, o.fetchFn ? [] : undefined);
       const rk = plan.steps.find((x) => x.op === "readKey");
       const d = o.deliver
         ? await o.deliver(o.site, label, key)
