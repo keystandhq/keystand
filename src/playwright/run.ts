@@ -684,11 +684,14 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
         if (!minted || !before) throw new Error(`step ${i}: readKey before the create click`);
         if (s.reveal) {
           // an icon button is named only by its aria-label or title: look for the words there too
-          const q = (s.reveal.text ?? "").replaceAll("{label}", label).replace(/["\\]/g, "");
-          const opts: PwLocator[] = s.reveal.selector ? [page.locator(s.reveal.selector).first()] : [
-            page.getByText(q, { exact: false }).first(),
-            page.locator(`[aria-label*="${q}" i], [title*="${q}" i]`).first(),
-          ];
+          // one wording or several (Pinecone: "Copy", "Copy API key", "Copy key"), tried in order
+          const words = [s.reveal.text ?? ""].flat().map((t) => t.replaceAll("{label}", label).replace(/["\\]/g, ""));
+          const opts: PwLocator[] = s.reveal.selector
+            ? [page.locator(s.reveal.selector).first()]
+            : words.flatMap((q) => [
+              page.getByText(q, { exact: false }).first(),
+              page.locator(`[aria-label*="${q}" i], [title*="${q}" i]`).first(),
+            ]);
           let el = opts[0];
           // the dialog that holds it appears a moment after the create click: wait for it, don't test once
           for (let w = 0; w < 24; w++) {

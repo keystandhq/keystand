@@ -36,7 +36,7 @@ export type PwStep =
     locs: Loc[]; // read only this element (empty: the whole page)
     from: "dom" | "response";
     urlPrefix?: string;
-    reveal?: { text?: string; selector?: string; scope?: string }; // a button to press first ("Show key", an eye icon)
+    reveal?: { text?: string | string[]; selector?: string; scope?: string }; // a button to press first ("Show key", an eye icon)
     existing?: boolean; // a site with one key per user: the key was on the page before the click
   }
   | { op: "checkPerms" } // tick the permission boxes the caller asked for, untick the rest

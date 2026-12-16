@@ -18,7 +18,7 @@ export interface RevokeSpec {
   rowButtonSelector?: string | null;
   menuItem?: string | string[] | null;
   confirmButton?: string | string[] | null; // several wordings: the first one the dialog shows
-  confirmType?: string | null; // "{label}" or a word typed into the confirm dialog's one text field
+  confirmType?: string | null; // "{label}" / "{siteLabel}", or a word typed into the confirm dialog's one text field
   nativeConfirm?: string | null;
 }
 
@@ -351,7 +351,8 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
       }
     }
     if (rv.confirmType) {
-      const typed = rv.confirmType === "{label}" ? o.label : rv.confirmType;
+      // {siteLabel} is the name the site shows for the key; here the row was found by our label, so it is the same words
+      const typed = rv.confirmType === "{label}" || rv.confirmType === "{siteLabel}" ? o.label : rv.confirmType;
       const field = page.locator(
         NEW_DIALOG.split(",").flatMap((d) => [`${d} input[type=text]`, `${d} input:not([type])`]).join(", "),
       );

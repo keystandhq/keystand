@@ -935,3 +935,61 @@ Deno.test({
     });
   },
 });
+
+Deno.test({
+  name: "playwright run: a reveal with several wordings presses the one the dialog has, after the create click",
+  ignore: !HAVE,
+  async fn() {
+    const html = `<!doctype html><title>t</title><div id=o></div>
+      <button onclick="o.innerHTML = '<div role=dialog><button>Copy key</button></div>';
+        o.querySelector('button').onclick = () => navigator.clipboard.writeText('dk_A1b2C3d4E5f6G7h8I9j0K1l2')">Create Token</button>`;
+    const recipe = mini("demo", [
+      { type: "customStep", name: "keystand.mint", parameters: { selectors: [["aria/Create Token"]] } },
+      {
+        type: "customStep",
+        name: "keystand.readKey",
+        parameters: { prefix: "dk_", reveal: { text: ["Reveal secret", "Copy key"] } },
+      },
+    ]);
+    await withPage("demo.test", { "/keys": html }, async (page) => {
+      const r = await runPlan(page, recipe, {
+        mode: "mint",
+        approveMint: () => Promise.resolve(true),
+        stepTimeoutMs: 1500,
+      });
+      assertEquals(r.status, "minted", r.error);
+    });
+  },
+});
+
+Deno.test({
+  name:
+    "playwright revoke: a confirm that wants the key's name typed as {siteLabel} gets the name, not the placeholder",
+  ignore: !HAVE,
+  async fn() {
+    const target = {
+      site: "demo",
+      domains: ["demo.test"],
+      keysPage: "https://demo.test/keys",
+      revoke: {
+        rowText: "{label}",
+        rowButton: "Open menu",
+        menuItem: "Delete",
+        confirmType: "{siteLabel}",
+        confirmButton: "Delete",
+      },
+    };
+    await withPage("demo.test", { "/**": REVOKE_HTML(["ks-test-b", "other-key"]) }, async (page) => {
+      const r = await runRevoke(page, target, {
+        label: "ks-test-b",
+        key: "sk_abcdefghijklmnopqrstuvwxyz0123",
+        approve: () => Promise.resolve(true),
+      });
+      assertEquals(r.status, "revoked", String(r.reason));
+      assertEquals(
+        await page.evaluate(() => [...document.querySelectorAll("tbody tr td:first-child")].map((e) => e.textContent)),
+        ["other-key"],
+      );
+    });
+  },
+});
