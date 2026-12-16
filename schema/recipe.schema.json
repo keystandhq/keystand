@@ -319,6 +319,11 @@
               "pattern": "^(\\{label\\}|\\{siteLabel\\}|[A-Za-z]{1,20})$",
               "description": "Typed into the confirm dialog's one text field before confirmButton (engine 7)"
             },
+            "openVia": {
+              "type": "string",
+              "maxLength": 60,
+              "description": "Text of the link or button that opens the key list when keysPage alone does not (a per-account URL). Playwright runner only"
+            },
             "nativeConfirm": {
               "type": [
                 "string",
@@ -393,6 +398,11 @@
               "type": "string",
               "pattern": "^(\\{label\\}|\\{siteLabel\\}|[A-Za-z]{1,20})$",
               "description": "Typed into the confirm dialog's one text field before confirmButton (engine 7)"
+            },
+            "openVia": {
+              "type": "string",
+              "maxLength": 60,
+              "description": "Text of the link or button that opens the key list when keysPage alone does not (a per-account URL). Playwright runner only"
             },
             "nativeConfirm": {
               "type": [

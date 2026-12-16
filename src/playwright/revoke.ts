@@ -20,6 +20,8 @@ export interface RevokeSpec {
   confirmButton?: string | string[] | null; // several wordings: the first one the dialog shows
   confirmType?: string | null; // "{label}" or a word typed into the confirm dialog's one text field
   nativeConfirm?: string | null;
+  /** text of the link that opens the key list when keysPage alone does not reach it (a per-account URL) */
+  openVia?: string | null;
 }
 
 export interface RevokeTarget {
@@ -201,6 +203,16 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
       return { status: "refused", reason: "the keys page sent us off the recipe's domains" };
     }
 
+    if (rv.openVia) {
+      const link = page.getByText(rv.openVia, { exact: true }).first();
+      if (await link.isVisible().catch(() => false)) {
+        await link.click({ timeout: 8000 }).catch(() => {});
+        await page.waitForTimeout(2500);
+        if (!urlOn(page.url(), t.domains)) {
+          return { status: "refused", reason: "the key list link sent us off the recipe's domains" };
+        }
+      }
+    }
     // the key list loads late on some sites: wait for it to hold the same rows twice in a row. A menu's <li>s hold still
     // long before that, so when the row is found by its text, stable rows without it are waited on for up to 25 s
     const rowText = renderRowText(rv.rowText, o.label, o.key);

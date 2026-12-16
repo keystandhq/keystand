@@ -154,6 +154,7 @@ export const REVOKE_KEYS = new Set([
   "confirmButton",
   "confirmType",
   "nativeConfirm",
+  "openVia",
   "mode",
   "confirmPageText",
   "note",
@@ -902,6 +903,12 @@ export function lintTail(c: Ctx): void {
       }
       if (rv.nativeConfirm !== undefined && rv.nativeConfirm !== null && !isStr(rv.nativeConfirm)) {
         E.push("revoke.nativeConfirm: must be a string or null");
+      }
+      if (
+        rv.openVia !== undefined && rv.openVia !== null &&
+        !(isStr(rv.openVia) && rv.openVia.length > 0 && rv.openVia.length <= 60)
+      ) {
+        E.push("revoke.openVia: the text of the link that opens the key list (max 60), or leave it out");
       }
       // engine 12: the row's own link opens a page with one confirm button
       if (rv.mode !== undefined && rv.mode !== null) {

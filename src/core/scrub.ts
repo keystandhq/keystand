@@ -33,7 +33,16 @@ export const SHARE_KEYS = [
 ];
 const SUB_KEYS: Record<string, string[]> = {
   check: ["url", "header", "value", "method", "body", "bodyType"], // bodyType: form vs json - data, no secret
-  revoke: ["rowButton", "rowButtonSelector", "rowText", "menuItem", "confirmButton", "confirmType", "nativeConfirm"],
+  revoke: [
+    "rowButton",
+    "rowButtonSelector",
+    "rowText",
+    "menuItem",
+    "confirmButton",
+    "confirmType",
+    "nativeConfirm",
+    "openVia",
+  ],
   account: ["page", "url", "field"],
   expiry: ["days"],
 };

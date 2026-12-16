@@ -273,6 +273,11 @@
                 }
               ]
             },
+            "openVia": {
+              "type": "string",
+              "maxLength": 60,
+              "description": "Text of the link or button that opens the key list when keysPage alone does not (a per-account URL). Playwright runner only"
+            },
             "nativeConfirm": {
               "type": [
                 "string",
