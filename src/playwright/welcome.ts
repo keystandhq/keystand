@@ -23,7 +23,7 @@ const SKIP =
 /** "Are you sure?" after a Skip that costs something (Exa: the sign-up credits): stay, and answer the questions instead. */
 const STAY = /^(no,? *)?(i['’]?ll stay|stay|keep going|continue onboarding|finish onboarding)!?$/i;
 const ADVANCE =
-  /^(continue|next|done|finish|get started( for free)?|let'?s go|i['’]?m ready( to build)?|submit|save|start (for )?free|start building|go to (the )?dashboard|continue to (the )?dashboard|continue to (?!google|github|gitlab|microsoft|slack)[a-z0-9][a-z0-9.-]*)$/i;
+  /^(continue|next|done|finish( set ?up)?|complete set ?up|get started( for free)?|let'?s go|i['’]?m ready( to build)?|submit|save|start (for )?free|start building|go to (the )?dashboard|continue to (the )?dashboard|continue to (?!google|github|gitlab|microsoft|slack)[a-z0-9][a-z0-9.-]*)$/i;
 /** An answer that gives up free credits or money ("Yes, I don't want the $10 in credits anyway!", Exa): the person's to choose. */
 const GIVE_UP = /\b(don'?t|do not) want\b.*(credits?|\$|money)|\b(give up|forfeit|lose)\b.*(credits?|\$|money)/i;
 /** Never pressed, whatever else matches: money, plans, people, and anything that makes or removes a key (that is the
@@ -103,6 +103,8 @@ export function welcomeValues(
   const out: (string | null)[] = t.map((x) =>
     never.test(x) || /company|organi[sz]ation|workspace|workplace|account/.test(x)
       ? null
+      : /\bhow did you (hear about|find) us\b/.test(x)
+      ? "Web search" // the box that Other opens (Doppler)
       : /first|given/.test(x)
       ? n.first
       : /last|family|surname/.test(x)

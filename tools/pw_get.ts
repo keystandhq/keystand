@@ -554,6 +554,19 @@ export async function answerWelcome(
       done.push("stopped: a waitlist or access application");
       break;
     }
+    // a question about the person age or birth date is theirs to answer (OpenAI): nothing is pressed on that screen
+    const asksAge = await page.evaluate(() =>
+      Array.from(document.querySelectorAll<HTMLInputElement>("input, select")).some((e) =>
+        e.getClientRects().length > 0 && !/checkbox|radio|hidden/.test(e.type) &&
+        /^\s*(your )?(age|birth ?(day|date)|date of birth)\b/i.test(
+          e.labels?.[0]?.innerText || e.getAttribute("aria-label") || e.placeholder || e.name || "",
+        )
+      )
+    ).catch(() => false);
+    if (asksAge === true) {
+      done.push("stopped: an age question");
+      break;
+    }
     if (email && terms && await tickTerms(page)) {
       done.push("terms/clicked");
       await page.waitForTimeout(400);
