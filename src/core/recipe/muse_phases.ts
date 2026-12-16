@@ -65,9 +65,11 @@ export function phasesFromRecording(rows: RecRow[]): MusePhases {
 
   // where the key's name was typed, and where its row was deleted
   const fillAt = steps.findIndex((s) => s.do === "fill" && label && s.value?.includes(label));
-  const delAt = steps.findIndex((s, i) =>
-    i > Math.max(fillAt, 0) && s.do === "click" && DELETE.test(s.text ?? "") && (s.row ?? "").includes(label)
-  );
+  const afterFill = (s: RecRow, i: number) =>
+    i > Math.max(fillAt, 0) && s.do === "click" &&
+    /(revoke|delete|remove).*(key|token)|^(delete|revoke|remove)$/i.test(s.text ?? "");
+  const named = steps.findIndex((s, i) => afterFill(s, i) && (s.row ?? "").includes(label));
+  const delAt = named >= 0 ? named : steps.findIndex(afterFill);
   if (fillAt < 0) out.notes.push("the recording never types the test key's name: no create steps could be written");
 
   // sign-up screens: the first visit to each page, in words
@@ -166,9 +168,11 @@ export function phasesFromRecording(rows: RecRow[]): MusePhases {
   // revoke: the delete in the key's row, then its confirm
   if (delAt >= 0) {
     const d = steps[delAt];
-    const confirm = steps.slice(delAt + 1).find((s) =>
-      s.do === "click" && DELETE.test(s.text ?? "") && !((s.row ?? "").includes(label) && s.page === d.page && s === d)
-    );
+    const nx = steps[delAt + 1];
+    const confirm = nx && nx.do === "click" && nx.page === d.page &&
+        /^(delete|revoke|remove|confirm|yes|ok)\b/i.test(nx.text ?? "") && !/account/i.test(nx.text ?? "")
+      ? nx
+      : undefined;
     out.revoke = {
       rowText: "{label}",
       rowButton: d.text ?? "Delete",
