@@ -281,3 +281,23 @@ Deno.test("a delete button named after the key, in a list with no row element, i
   assertEquals(p.revoke?.rowButton, "Delete");
   assertEquals(p.revoke?.confirmButton, "Delete");
 });
+
+Deno.test("a row menu button named after the key is the row control, and the delete is its menu item", () => {
+  const p = phasesFromRecording([
+    { kind: "run", label: L },
+    click("Create API key"),
+    name,
+    click("Create", { creates_key: true }),
+    click("Done", { el: { inDialog: true } }),
+    click(`Actions for ${L}`, {
+      objective: "delete_key",
+      el: { testid: "api-key-row-menu", aria: `Actions for ${L}`, inRow: L },
+    }),
+    click("Delete key", { role: "menuitem", objective: "delete_key", el: { testid: "api-key-row-delete" } }),
+    click("Delete key", { role: "button", objective: "delete_key", el: { inDialog: true } }),
+  ]);
+  assertEquals(p.revoke?.rowButtonSelector, '[data-testid="api-key-row-menu"]');
+  assertEquals(p.revoke?.rowButton, undefined);
+  assertEquals(p.revoke?.menuItem, "Delete key");
+  assertEquals(p.revoke?.confirmButton, "Delete key");
+});

@@ -149,7 +149,13 @@ export function phasesFromRecording(rows: RecRow[]): MusePhases {
     i > Math.max(fillAt, 0) && s.do === "click" && !s.text && !!s.el?.inRow && !s.el.inDialog && !!iconSelector(s) &&
     (s.objective === "delete_key" || /delete|remove|revoke|trash/i.test(`${s.el.testid} ${s.el.aria}`))
   );
-  const delAt = icon >= 0 ? icon : inRow >= 0 ? inRow : named >= 0 ? named : steps.findIndex(afterFill);
+  const found = icon >= 0 ? icon : inRow >= 0 ? inRow : named >= 0 ? named : steps.findIndex(afterFill);
+  // a menu button that has a name ("Actions for <key>") is neither an icon nor a delete: it is the row's control when
+  // the delete that was found is an item in the menu it opened
+  const prev = steps[found - 1];
+  const trigger = found > 0 && steps[found].role === "menuitem" && prev.do === "click" && !!prev.el?.inRow &&
+    !prev.el.inDialog && found - 1 > fillAt;
+  const delAt = trigger ? found - 1 : found;
   if (fillAt < 0) out.notes.push("the recording never types the test key's name: no create steps could be written");
 
   // sign-up screens: the first visit to each page, in words
@@ -345,7 +351,11 @@ export function phasesFromRecording(rows: RecRow[]): MusePhases {
     const confirm = isDelete(steps[at]) ? steps[at] : undefined;
     out.revoke = {
       rowText: "{label}",
-      ...(delAt === icon ? { rowButtonSelector: iconSelector(d) } : { rowButton: unnamed(d.text || "Delete") }),
+      ...(delAt === icon || trigger && iconSelector(d) && !d.el?.aria?.includes(label)
+        ? { rowButtonSelector: iconSelector(d) }
+        : trigger && d.el?.testid
+        ? { rowButtonSelector: attr("data-testid", d.el.testid) }
+        : { rowButton: unnamed(d.text || "Delete") }),
       ...(item ? { menuItem: unnamed(item.text!) } : {}),
       ...(confirm && confirmType ? { confirmType } : {}),
       ...(confirm ? { confirmButton: unnamed(confirm.text!) } : {}),
