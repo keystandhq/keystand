@@ -15,14 +15,13 @@ if (!domain || !/^[a-z0-9.-]+$/.test(domain) || !win || !/^\d+$/.test(win)) {
 const minutes = Number(flag("--minutes") ?? 20);
 const label = "ks-muse-" + crypto.randomUUID().slice(0, 4);
 const domains = [domain, `www.${domain}`, `api.${domain}`];
-// Raw recordings are kept: they go straight into the private keystand-internal checkout (beside this one), as they happen.
-const save = flag("--save") ?? new URL("../../../keystand-internal/recordings", import.meta.url).pathname;
-if (!await Deno.stat(save).then((s) => s.isDirectory, () => false)) {
-  console.error(
-    `no folder to keep the recording in: ${save}\nclone keystand-internal beside this repo, or pass --save <dir>`,
-  );
-  Deno.exit(2);
-}
+// Raw recordings are kept, and written there as they happen: the private keystand-internal checkout when it is beside this
+// one, else ~/.keystand.
+const internal = new URL("../../../keystand-internal/", import.meta.url).pathname;
+const save = flag("--save") ??
+  (await Deno.stat(internal).then(() => true, () => false)
+    ? `${internal}recordings/muse`
+    : `${Deno.env.get("HOME")}/.keystand/recordings/muse`);
 await Deno.mkdir(`${save}/${domain}`, { recursive: true });
 const out = `${save}/${domain}/${new Date().toISOString().slice(0, 16).replace(":", "")}-${label}.jsonl`;
 const js = (await Deno.readTextFile(new URL("recorder.js", import.meta.url))).replace(
@@ -132,12 +131,6 @@ lookUpCheck(domain, domains).then((c) => {
 let key = "", proved = false;
 // deno-lint-ignore no-explicit-any
 const recorded: any[] = [];
-// raw recordings are kept: in the private keystand-internal checkout when it is beside this one, else in ~/.keystand
-const internal = new URL("../../../keystand-internal/", import.meta.url).pathname;
-const save = flag("--save") ??
-  (await Deno.stat(internal).then(() => true, () => false)
-    ? `${internal}recordings/muse`
-    : `${Deno.env.get("HOME")}/.keystand/recordings/muse`);
 let stopping = false;
 const oauthSeen = new Set<string>();
 Deno.addSignalListener("SIGTERM", () => {
@@ -184,7 +177,6 @@ while (Date.now() < end && !stopping) {
 {
   const dir = `${save}/${domain}`;
   await Deno.mkdir(dir, { recursive: true });
-  await Deno.copyFile(out, `${dir}/${new Date().toISOString().slice(0, 16).replace(":", "")}.jsonl`);
   await Deno.writeTextFile(`${dir}/asks.json`, JSON.stringify(summarize(domain, recorded), null, 2) + "\n");
   console.log(`saved ${dir}`);
 }
