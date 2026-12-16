@@ -258,3 +258,40 @@ export async function signInSSO(
   }
   return { ok: false, reason: "too-many-steps", steps };
 }
+
+/** A terms gate drawn over the product itself, with no sign-in page in between (Luma: "Review our terms to continue" on
+ * the keys page of a new account). One look by the extension's own routine and at most its terms route: nothing else
+ * that routine knows is allowed (no provider press, no code). `signup`: this run pressed the provider; without it only
+ * what the routine takes for changed terms is accepted. Both still need the policy. True = its button was pressed. */
+export async function acceptTermsGate(
+  page: PwPage,
+  domains: string[],
+  fns: SigninFns,
+  o: { profile: string; policy?: SigninPolicy; signup: boolean },
+): Promise<boolean> {
+  const policy = o.policy ?? DENY_POLICY;
+  if (!policy.accept_terms || fns.signInWhere(page.url(), domains) !== "site") return false;
+  const arg = {
+    where: "site",
+    provider: null,
+    profile: o.profile,
+    providers: [],
+    listed: [],
+    domains,
+    signup: o.signup,
+    code: null,
+    tried: { sso: true, onboard: 99, signupLink: true },
+    only: "sso",
+    emailCode: false,
+    discover: false,
+    trustedAt: false,
+    policy,
+  };
+  // deno-lint-ignore no-explicit-any
+  const r: any = await (page as any).evaluate(`(${fns.signInPage.toString()})(${JSON.stringify(arg)})`).catch(() =>
+    null
+  );
+  if (r?.route !== "terms" || r.outcome !== "clicked") return false;
+  await page.waitForTimeout(2500);
+  return true;
+}

@@ -3,7 +3,14 @@
 import { assert, assertEquals } from "./_assert.ts";
 import { ROOT } from "./_helpers.ts";
 import { launchFresh } from "../../tools/pw_connect.ts";
-import { cleanPolicy, DENY_POLICY, loadSigninFns, type SigninPolicy, signInSSO } from "../../tools/pw_signin.ts";
+import {
+  acceptTermsGate,
+  cleanPolicy,
+  DENY_POLICY,
+  loadSigninFns,
+  type SigninPolicy,
+  signInSSO,
+} from "../../tools/pw_signin.ts";
 
 const HAVE = !!(Deno.env.get("KEYSTAND_PW_CORE") || Deno.env.get("KEYSTAND_PW_LIVE"));
 const plan = {
@@ -307,6 +314,33 @@ Deno.test({
       const r = await signInSSO(page, plan, fns, { profile: "me@example.org", providers: ["google"], policy: ALLOW });
       assert(r.ok, JSON.stringify(r));
       assertEquals(page.url(), "https://demo.test/keys");
+    });
+  },
+});
+
+Deno.test({
+  name:
+    "playwright sign-in: a terms dialog over the keys page is accepted with accept_terms and left alone without it; a page with no terms is not touched",
+  ignore: !HAVE,
+  async fn() {
+    const gate =
+      `<!doctype html><title>Keys</title><h1>API Keys</h1><button onclick="window.other = 1">Create Key</button>
+      <div role=dialog id=d><h2>Review our terms to continue</h2>
+        <p>Before using the API, please review and accept our latest Terms of Service and Privacy Policy.</p>
+        <label><input type=checkbox id=t> I have read and agree to the Terms of Service and Privacy Policy.</label>
+        <button onclick="if (t.checked) d.remove()">Agree and continue</button></div>`;
+    await withSite({ login: gate, chooser: "", consent: "" }, async (page, fns) => {
+      const who = { profile: "me@example.org", signup: false };
+      assertEquals(await acceptTermsGate(page, plan.domains, fns, who), false);
+      assertEquals(
+        await acceptTermsGate(page, plan.domains, fns, { ...who, policy: { ...ALLOW, accept_terms: false } }),
+        false,
+      );
+      assertEquals(await page.locator("#t").isChecked(), false);
+      assertEquals(await acceptTermsGate(page, plan.domains, fns, { ...who, policy: ALLOW }), true);
+      assertEquals(await page.locator("#d").count(), 0);
+      assertEquals(await acceptTermsGate(page, plan.domains, fns, { ...who, policy: ALLOW }), false);
+      assertEquals(await page.evaluate(() => (window as unknown as { other?: number }).other ?? 0), 0);
     });
   },
 });
