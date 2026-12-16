@@ -467,7 +467,7 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
         for (let attempt = 0; attempt < (s.expect ? 3 : 1); attempt++) {
           const el = await look(s.locs, {
             ...pickOf(s),
-            timeoutMs: s.optional ? Math.min(timeoutMs, 2500) : timeoutMs,
+            timeoutMs: s.optional ? Math.min(timeoutMs, 5000) : timeoutMs,
             scopes,
           });
           if (!el && s.optional) return ok(); // not there on this account: nothing to skip
