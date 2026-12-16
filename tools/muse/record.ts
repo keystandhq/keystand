@@ -123,7 +123,12 @@ lookUpCheck(domain, domains).then((c) => {
 let key = "", proved = false;
 // deno-lint-ignore no-explicit-any
 const recorded: any[] = [];
-const save = flag("--save");
+// raw recordings are kept: in the private keystand-internal checkout when it is beside this one, else in ~/.keystand
+const internal = new URL("../../../keystand-internal/", import.meta.url).pathname;
+const save = flag("--save") ??
+  (await Deno.stat(internal).then(() => true, () => false)
+    ? `${internal}recordings/muse`
+    : `${Deno.env.get("HOME")}/.keystand/recordings/muse`);
 let stopping = false;
 const oauthSeen = new Set<string>();
 Deno.addSignalListener("SIGTERM", () => {
@@ -167,11 +172,14 @@ while (Date.now() < end && !stopping) {
   }
   await new Promise((f) => setTimeout(f, 500));
 }
-if (save) {
+{
   const dir = `${save}/${domain}`;
   await Deno.mkdir(dir, { recursive: true });
   await Deno.copyFile(out, `${dir}/${new Date().toISOString().slice(0, 16).replace(":", "")}.jsonl`);
   await Deno.writeTextFile(`${dir}/asks.json`, JSON.stringify(summarize(domain, recorded), null, 2) + "\n");
   console.log(`saved ${dir}`);
+}
+if (recorded.some((e) => e.kind === "oauth" || (e.kind === "seen" && e.what === "agreement"))) {
+  console.log(`\nThis sign-up showed terms. Keep them in the recipe: deno task recipe-phases --terms <site> ${out}`);
 }
 Deno.exit(0);

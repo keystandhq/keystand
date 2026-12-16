@@ -10,6 +10,7 @@
 //   get <site> --dry-run | brief lint [files] | brief show <site> | feed pull | debug screenshot <file.png>
 // Phase 3: learn start|mint|finish|test|undo|show | heal <site> | heal apply <ref> | mcp | webmcp mint <tool>
 // Output matches the Python `keystand-py` for the shared commands (tests/deno/diff_test.ts, dryrun_test.ts).
+import { cmdTerms } from "./terms.ts";
 import * as fs from "../core/fs.ts";
 import { basename, join, resolve, stem } from "../core/path.ts";
 import { dataHome, DIRS, env, userHome } from "../core/compat.ts";
@@ -522,6 +523,7 @@ usage:
   keystand save <site> [--var V]      write the user recipe from the learn session (= learn finish)
   keystand gmail-code [--from S] [--since MIN] [--u N] [--profile P]   read the newest emailed verification code (read-only; types nothing)
   keystand info <site> [--json]       what a key from the site can do (its brief)
+  keystand terms <site> [--json]      what signing up for the site means agreeing to (terms, what Google shares)
   keystand brief lint [files] [--json] | brief show <site>
   keystand get <site> --dry-run [--var V] [--env F] [--to T] [--new] [--perm p] [--scope k=v] [--label L|--id ID]
   keystand plan <site|VAR>...|--all [--file list.txt] [--profile EMAIL] [--json]   before a batch of gets: which sites work end to end, what you do first (read-only)
@@ -713,6 +715,14 @@ async function dispatch(argv: string[]): Promise<number> {
         return rest1.length
           ? await next.cmdInfoSite(c, rest1[0], a.flags)
           : await next.cmdDrive(c, "info", [], a.flags);
+      case "terms":
+        return await cmdTerms(
+          rest1,
+          !!a.flags["--json"],
+          [w.places.userRecipes, w.repo ? join(w.repo, "recipes") : null],
+          out,
+          err,
+        );
       case "check":
         return await next.cmdCheck(c, rest1, a.flags);
       case "get":

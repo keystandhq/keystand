@@ -69,6 +69,7 @@ keystand label <id|prefix> NEW [--json]  # rename in the ledger (keystand.label/
 keystand perms <key_id|site> [--set p1,p2] [--add p] [--rm p] [--scope k=v] [--unscope k] [--json]
                                      # show/record a key's perms and scope (not checked with the site)
 keystand consent [withdraw] [--json]  # allow Keystand to automate Chrome (a typed yes at a terminal; the Playwright way needs it)
+keystand terms <site> [--json]        # what signing up for the site means agreeing to (from a recorded sign-up)
 keystand setup [--json]               # once per machine: helper + pairing, consent, approvals, telemetry, and
                                      # Bash(keystand:*) in Claude Code's permissions.allow after a TTY yes
                                      # (--json / no terminal: report + snippet, writes nothing; docs/setup.md)

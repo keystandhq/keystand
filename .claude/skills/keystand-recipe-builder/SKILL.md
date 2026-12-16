@@ -68,6 +68,8 @@ Playwright runner will do).
 
 ## 3. Write it flexibly
 
+- Whenever you watch a new sign-up, keep what it asked the person to agree to: `deno task recipe-phases --terms <site>
+  <learn-muse recording.jsonl>` (`keystand terms <site>` shows it). Never write terms from docs or memory.
 - Write it **in phases**: `recipes/phases/<site>.json` with `signUp`, `signIn`, `onboarding`, `create`, `revoke`,
   `deleteAccount` (`docs/recipes.md`, "Writing a recipe in phases"), then `deno task recipe-phases`. Onboarding is
   different on every site: one line in `signUp.screens` per screen seen, one `onboarding` step per screen to clear.

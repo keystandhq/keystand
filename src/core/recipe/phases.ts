@@ -8,9 +8,63 @@ import { urlOn } from "../pyurl.ts";
 
 const PHASES = ["signUp", "signIn", "onboarding", "create", "revoke", "deleteAccount"];
 const REQUIRED = ["signUp", "onboarding", "create", "deleteAccount"];
-const SIGNUP_KEYS = new Set(["screens", "note"]);
+const SIGNUP_KEYS = new Set(["screens", "note", "terms"]);
 const DELETE_STATUS = ["not-mapped", "mapped", "tested", "not-offered"];
 const DELETE_KEYS = new Set(["status", "url", "steps", "note"]);
+
+/** What a new account agrees to when it signs up (phases.signUp.terms), as seen on a real sign-up. `keystand terms`. */
+export interface SignUpTerms {
+  seen: string;
+  google: string[];
+  agreements: { text: string; links: string[] }[];
+  boxes: { question: string; tickedByDefault: boolean; required: boolean; links: string[] }[];
+}
+
+/** The terms in a recording's summary (tools/muse/asks.ts), or null when it saw none: that is "unknown", never "nothing". */
+export function termsFrom(asks: Obj, seen: string): SignUpTerms | null {
+  const text = (t: unknown) =>
+    String(t ?? "").replace(/[^\s@]+@[^\s@]+/g, "").replace(/\s+/g, " ").trim().slice(0, 300);
+  const links = (l: unknown) =>
+    (Array.isArray(l) ? l : []).flatMap((x) => {
+      try {
+        const u = new URL(String(x));
+        return u.protocol === "https:" ? [u.origin + u.pathname] : [];
+      } catch {
+        return [];
+      }
+    });
+  const t: SignUpTerms = {
+    seen,
+    google: (asks.google ?? []).map(String),
+    agreements: (asks.agreements ?? []).map((a: Obj) => ({ text: text(a.text), links: links(a.links) })),
+    boxes: (asks.boxes ?? []).map((b: Obj) => ({
+      question: text(b.question),
+      tickedByDefault: !!b.tickedByDefault,
+      required: !!b.required,
+      links: links(b.links),
+    })),
+  };
+  return t.google.length || t.agreements.length || t.boxes.length ? t : null;
+}
+
+function termsProblem(t: unknown): string | null {
+  if (!isObj(t) || !isStr(t.seen) || !/^\d{4}-\d{2}-\d{2}$/.test(t.seen)) {
+    return "needs `seen`, the date it was watched";
+  }
+  const link = (l: unknown) => Array.isArray(l) && l.every((x) => isStr(x) && x.startsWith("https://"));
+  if (!Array.isArray(t.google) || !t.google.every(isStr)) return "google: the scopes, as a list";
+  if (!Array.isArray(t.agreements) || !t.agreements.every((a) => isObj(a) && isStr(a.text) && link(a.links))) {
+    return "agreements: [{text, links}]";
+  }
+  if (
+    !Array.isArray(t.boxes) ||
+    !t.boxes.every((b) =>
+      isObj(b) && isStr(b.question) && typeof b.tickedByDefault === "boolean" && typeof b.required === "boolean" &&
+      link(b.links)
+    )
+  ) return "boxes: [{question, tickedByDefault, required, links}]";
+  return null;
+}
 
 /** The flat v1 recipe for a phased one. Keys come out in a stable order: the head, steps, then signIn and revoke. */
 export function compilePhases(p: Obj): Obj {
@@ -55,7 +109,11 @@ export function lintPhases(p: unknown, site: string | null = null): string[] {
   if (
     !isObj(su) || !Object.keys(su).every((k) => SIGNUP_KEYS.has(k)) || !Array.isArray(su.screens) ||
     !su.screens.every((s) => isStr(s) && s.length > 0 && s.length <= 300)
-  ) E.push("phases.signUp: must be {screens: [one line per screen a new account sees], note?}");
+  ) E.push("phases.signUp: must be {screens: [one line per screen a new account sees], terms?, note?}");
+  if (isObj(su) && "terms" in su) {
+    const why = termsProblem(su.terms);
+    if (why) E.push(`phases.signUp.terms: ${why}`);
+  }
   for (const k of ["onboarding", "create"]) {
     if (!Array.isArray(ph[k]) || !(ph[k] as unknown[]).every(isObj)) E.push(`phases.${k}: must be a list of steps`);
   }

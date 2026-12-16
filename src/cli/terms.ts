@@ -1,0 +1,77 @@
+// `keystand terms <site> [--json]`: what signing up for a site's API key means agreeing to, as seen on a real sign-up
+// (recipes/phases/<site>.json, phases.signUp.terms). Read-only. A site nobody watched is "not recorded", never "nothing".
+import * as fs from "../core/fs.ts";
+import { join } from "../core/path.ts";
+import type { SignUpTerms } from "../core/recipe/phases.ts";
+
+const SITE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+const SHARES: Record<string, string> = {
+  "openid": "your Google account id",
+  "email": "your email address",
+  "profile": "your name and profile photo",
+  "https://www.googleapis.com/auth/userinfo.email": "your email address",
+  "https://www.googleapis.com/auth/userinfo.profile": "your name and profile photo",
+};
+// recorded from a web page: nothing in it may move the cursor or recolour the terminal
+const plain = (s: string) => s.replace(/[\p{Cc}\p{Cf}]/gu, " ");
+
+export function termsLines(site: string, t: SignUpTerms | null): string[] {
+  if (!t) return [`We haven't recorded a new sign-up on ${site} yet, so we don't know what it asks you to agree to.`];
+  const out = [`Signing up for ${site}:`, ""];
+  if (t.google.length) {
+    out.push("  With Google, it gets");
+    for (const s of new Set(t.google.map((g) => SHARES[g] ?? plain(g)))) out.push(`    - ${s}`);
+    out.push("");
+  }
+  if (t.agreements.length) {
+    out.push("  You accept");
+    for (const a of t.agreements) {
+      out.push(`    "${plain(a.text)}"`);
+      for (const l of a.links) out.push(`      ${plain(l)}`);
+    }
+    out.push("");
+  }
+  if (t.boxes.length) {
+    out.push("  Checkboxes");
+    for (const b of t.boxes) {
+      out.push(
+        `    - ${plain(b.question)} (${b.required ? "required" : "optional"}${
+          b.tickedByDefault ? ", ticked by default" : ""
+        })`,
+      );
+      for (const l of b.links) out.push(`      ${plain(l)}`);
+    }
+    out.push("");
+  }
+  out.push(`  Seen on a real sign-up, ${plain(t.seen)}. Sites change their terms.`);
+  return out;
+}
+
+export async function loadTerms(site: string, dirs: (string | null)[]): Promise<SignUpTerms | null> {
+  for (const d of dirs) {
+    if (!d) continue;
+    try {
+      const t = JSON.parse(await fs.readText(join(d, "phases", `${site}.json`)))?.phases?.signUp?.terms;
+      if (t && typeof t === "object") return t as SignUpTerms;
+    } catch { /* not in this folder */ }
+  }
+  return null;
+}
+
+export async function cmdTerms(
+  args: string[],
+  json: boolean,
+  dirs: (string | null)[],
+  out: (s: string) => void,
+  err: (s: string) => void,
+): Promise<number> {
+  const site = args[0];
+  if (args.length !== 1 || !SITE.test(site)) {
+    err("usage: keystand terms <site> [--json]");
+    return 1;
+  }
+  const t = await loadTerms(site, dirs);
+  if (json) out(JSON.stringify({ schema: "keystand.terms/1", site, recorded: !!t, terms: t }, null, 2));
+  else for (const l of termsLines(site, t)) out(l);
+  return 0;
+}

@@ -74,6 +74,12 @@ deno task recipe-phases                 # compile into recipes/<site>.json, then
 deno task recipe-phases --check         # valid, and the flat recipes are up to date
 ```
 
+What signing up means agreeing to goes in `signUp.terms` (`keystand terms <site>` shows it). It is only ever written
+from a watched sign-up: `deno task recipe-phases --terms <site> <learn-muse recording.jsonl>`.
+
+The raw recording stays private (`learn-muse` saves it in `keystand-internal/recordings/muse/`, or
+`~/.keystand/recordings/muse/`); only what is written into the phases file goes to the public keystand-recipes.
+
 Once a site has a phases file, edit that and compile; don't edit its flat recipe by hand (a test fails if they differ).
 Sites without one still work as they are.
 

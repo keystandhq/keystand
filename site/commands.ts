@@ -301,6 +301,15 @@ export const REF: Record<string, Ref> = {
     related: ["brief", "session", "get"],
   },
 
+  terms: {
+    group: "list",
+    summary:
+      "What signing up for a site's API key means agreeing to: the terms and privacy policy it asks you to accept, any checkboxes, and what it gets from Google. From a recorded sign-up; a site nobody has recorded says so.",
+    flags: [["<site>", "The site."], J],
+    examples: [["keystand terms groq"]],
+    related: ["info", "get"],
+  },
+
   // ------------------------------------------------------------------ rotate, revoke
   rotate: {
     group: "rotate",
