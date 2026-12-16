@@ -88,3 +88,10 @@ Deno.test("welcome: names go into name fields; one workspace or account name is 
   );
   assertEquals(welcomeValues(["Account name on card"], n, "/onboarding"), [null]);
 });
+
+Deno.test("welcome: 'where did you hear about us' is answered Somewhere else", () => {
+  assertEquals(nextMove({ options: [], buttons: ["Google search", "Reddit", "Somewhere else", "Continue"] }), {
+    kind: "option",
+    text: "Somewhere else",
+  });
+});
