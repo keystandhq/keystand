@@ -79,7 +79,7 @@ Deno.test("consent withdraw: only at a terminal, and it removes only the termina
   assertEquals(await cmdConsent(c, ["bogus"], {}, term(true, "")), 2);
 });
 
-Deno.test("pair playwright asks for the terminal consent only while it is required (off for now)", async () => {
+Deno.test("pair playwright refuses until the terminal consent is given", async () => {
   if (!TERMINAL_CONSENT_REQUIRED) return;
   const { c, home, text } = await ctx();
   const io = {

@@ -1,3 +1,4 @@
+import { recordTerminalConsent } from "../../src/helper/consent.ts";
 // keystand pair playwright --to: the token goes where the human said, and the runner finds it there.
 import { assert, assertEquals } from "./_assert.ts";
 import { cmdPairPlaywright, findPwToken, type PwIO, readBrowser } from "../../src/cli/browser.ts";
@@ -37,10 +38,7 @@ Deno.test("a file git would commit is refused", async () => {
 Deno.test("pair --to: the token goes there and not to the Keychain, is never printed, and the runner finds it", async () => {
   const home = await Deno.makeTempDir(), path = `${home}/tok.env`;
   fs.allow(home);
-  await Deno.writeTextFile(
-    `${home}/consents.json`,
-    JSON.stringify([{ profile: "terminal", version: "terminal-1", agreedAt: "2026-12-16T00:00:00Z" }]),
-  );
+  await recordTerminalConsent(home, "2026-12-16");
   let kept = 0;
   const io: PwIO = {
     kind: "keychain",

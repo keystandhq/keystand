@@ -524,7 +524,12 @@ export async function cmdSetup(c: Ctx, rest: string[], flags: Flags, io: SetupIO
     c.out(
       `   Add the extension to Chrome. ${opened ? "The steps just opened in your browser" : "The steps"}: ${SETUP_URL}`,
     );
-    if (Deno.build.os === "darwin") c.out("   Then connect it: keystand pair playwright");
+    if (Deno.build.os === "darwin") {
+      if (!(await terminalConsent(c.home))) {
+        c.out("   You skipped step 2. Before connecting, allow it: keystand consent");
+      }
+      c.out("   Then connect it: keystand pair playwright");
+    }
   }
   c.out("   In each project: keystand init");
   c.out("   Then, before getting keys: keystand plan <site> [<site>...]");
