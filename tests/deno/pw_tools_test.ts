@@ -107,3 +107,14 @@ Deno.test({
     assert(ROOT.length > 0);
   },
 });
+
+Deno.test("an emailed code is never looked for without a sender: Gmail is not even opened", async () => {
+  const { emailCodeReader } = await import("../../tools/pw_gmail.ts");
+  let opened = 0;
+  const read = emailCodeReader(() => {
+    opened++;
+    throw new Error("opened");
+  }, "() => null");
+  for (const q of [{}, { from: "" }, { from: "  " }]) if (await read(q) !== null) throw new Error("expected null");
+  if (opened) throw new Error("Gmail was opened");
+});

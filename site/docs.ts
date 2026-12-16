@@ -665,15 +665,11 @@ function pages(sites: number): DocPage[] {
         `Install ${BRAND}, connect it to Chrome and get your first API key into your vault in a few minutes. ${BRAND} fetches keys from your logged-in browser; your agent never sees them.`,
       body: () => `
 <p class="lede">${BRAND} is a small helper on your machine that works in your own Chrome. Your agent asks for a key; ${BRAND} fetches it in the browser where you are already logged in and hands it to your vault. The agent never sees the value.</p>
-<div class="callout callout-warn">Early preview. macOS and Linux.</div>
+<div class="callout callout-warn">Early preview. Today it's for a Mac, Chrome, and sites you sign in to with Google. <a href="/setup/#coming-soon">What's coming</a></div>
 <h2 id="install">Install</h2>
 <ol>
 <li>Install ${BRAND}.${pre(`curl -fsSL ${SITE_URL}/install.sh | sh`)}</li>
-<li>Connect it to Chrome, one of two ways:
-<ul>
-<li><a href="/docs/guides/playwright/"><strong>Playwright Extension</strong></a>: available now, on a Mac.</li>
-<li><a href="/setup/"><strong>Keystand extension</strong></a>: coming soon to the Chrome Web Store. Until then, load it by hand from the latest release and pair it with the code it shows.</li>
-</ul></li>
+<li>Connect it to Chrome with Microsoft's <a href="/docs/guides/playwright/"><strong>Playwright Extension</strong></a> (on a Mac). Our own Keystand extension is coming soon.</li>
 <li>Check everything.${pre(`${CLI} doctor`)}</li>
 </ol>
 <p class="note">By installing, you agree to the <a href="/terms/">Terms</a>. Provided as is, without warranty.</p>

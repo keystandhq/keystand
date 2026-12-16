@@ -12,7 +12,7 @@
     "youFirst": 3,
     "cant": 1,
     "notLearned": 1,
-    "text": "3 of 8 ready end to end; 3 need you first; 1 can't be done; 1 not learned yet"
+    "text": "3 of 8 ready; 3 need you first; 1 can't be done; 1 not learned yet"
   },
   "profile": null,
   "helper": {
@@ -42,13 +42,14 @@
       },
       "access": null,
       "profile": null,
-      "route": "reuse"
+      "route": "reuse",
+      "noAccountSeen": false
     },
     {
       "input": "alpha",
       "site": "alpha",
       "group": "ready",
-      "how": "sign in with Google if needed, then make the key",
+      "how": "sign in with Google and make the key (no account? sign up there first)",
       "steps": [],
       "reasons": [],
       "notes": [],
@@ -77,13 +78,14 @@
         }
       },
       "profile": null,
-      "route": "google"
+      "route": "google",
+      "noAccountSeen": true
     },
     {
       "input": "hotel",
       "site": "hotel",
       "group": "ready",
-      "how": "sign in with Google if needed, then make the key",
+      "how": "sign in with Google and make the key (no account? sign up there first)",
       "steps": [],
       "reasons": [],
       "notes": [],
@@ -109,7 +111,8 @@
         "checked": null
       },
       "profile": null,
-      "route": "google"
+      "route": "google",
+      "noAccountSeen": true
     },
     {
       "input": "charlie",
@@ -145,13 +148,14 @@
         }
       },
       "profile": null,
-      "route": null
+      "route": null,
+      "noAccountSeen": true
     },
     {
       "input": "bravo",
       "site": "bravo",
       "group": "you_first",
-      "how": "sign in with GitHub if needed, then make the key",
+      "how": "sign in with GitHub and make the key (no account? sign up there first)",
       "steps": [
         "Add a payment method on Bravo's billing page"
       ],
@@ -185,7 +189,8 @@
         }
       },
       "profile": null,
-      "route": "github"
+      "route": "github",
+      "noAccountSeen": true
     },
     {
       "input": "golf",
@@ -227,7 +232,8 @@
         }
       },
       "profile": null,
-      "route": null
+      "route": null,
+      "noAccountSeen": false
     },
     {
       "input": "india",
@@ -266,7 +272,8 @@
         "checked": null
       },
       "profile": null,
-      "route": null
+      "route": null,
+      "noAccountSeen": false
     },
     {
       "input": "ZULU_API_KEY",
@@ -288,7 +295,8 @@
       "reuse": null,
       "access": null,
       "profile": null,
-      "route": null
+      "route": null,
+      "noAccountSeen": false
     }
   ],
   "beforeYouStart": [

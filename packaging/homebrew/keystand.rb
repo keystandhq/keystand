@@ -44,9 +44,11 @@ class Keystand < Formula
         2. keystand setup
         3. keystand pair playwright   (click Copy on the page that opens)
         4. keystand get groq   (type yes when it asks)
-      Or, with the Keystand extension (coming soon to the Chrome Web Store):
+      The Keystand extension is coming soon to the Chrome Web Store.
     EOS
-    "#{playwright if OS.mac?}" + <<~EOS
+    return playwright if OS.mac?
+
+    <<~EOS
       Start it (now and at every login): keystand start
       Next:
         1. Add the extension to Chrome: open chrome://extensions, turn on Developer mode (top right),

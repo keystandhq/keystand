@@ -1115,22 +1115,23 @@ const STORE_ICONS: Record<string, string> = {
 };
 
 /** Sites whose recipe has really made a key (docs-only and drafts don't count). */
-const providerCount = [...Deno.readDirSync(`${ROOT}recipes`)].filter((e) => {
+const providers = [...Deno.readDirSync(`${ROOT}recipes`)].filter((e) => {
   if (!e.isFile || !e.name.endsWith(".json")) return false;
   const level = JSON.parse(Deno.readTextFileSync(`${ROOT}recipes/${e.name}`)).verified?.level;
   return ["canary", "minted", "key", "start-to-key", "lifecycle"].includes(level);
-}).length;
+}).map((e) => e.name.slice(0, -5));
 
 /** The strip under the hero. Every number is counted, never typed. */
-function statsBanner(): string {
+function statsBanner(pages: Page[]): string {
+  const free = new Set(pages.filter((p) => facts(p).pricing.freeTier === true).map((p) => p.site));
   const places = (deploy: boolean) =>
     WORKS_WITH.filter((g) => (g.title === "Deploy targets") === deploy).reduce((n, g) => n + g.items.length, 0);
   const stat = (n: string, label: string, href: string) => `<a href="${href}"><b>${n}</b><span>${label}</span></a>`;
-  return `<div class="stats"><div class="wrap">${stat(String(providerCount), "API key providers", "#sites")}${
-    stat("Chrome", "on macOS and Linux", "/setup/#supported")
-  }${stat(String(places(false)), "vaults and secret stores", "/setup/#supported")}${
-    stat(String(places(true)), "deploy targets", "/setup/#supported")
-  }</div></div>`;
+  return `<div class="stats"><div class="wrap">${
+    stat(String(providers.filter((s) => free.has(s)).length), "free tier API fetchers", "#sites")
+  }${stat(String(providers.length), "total API fetchers", "#sites")}${
+    stat(String(places(false)), "vault integrations", "/setup/#supported")
+  }${stat(String(places(true)), "deploy target integrations", "/setup/#supported")}</div></div>`;
 }
 
 /** /setup/: the steps, grouped by how often you do them, then what is and isn't supported. */
@@ -1173,25 +1174,8 @@ export const SETUP_WAYS: { id: string; name: string; tag: string; note: string; 
     name: "Keystand extension",
     tag: "Coming soon",
     note:
-      "Our own extension, with approvals in a popup. It is on its way to the Chrome Web Store. Until then you can load it by hand, on macOS or Linux.",
-    steps: [
-      {
-        h: "Load the extension",
-        p: "Download keystand-extension from the latest release and unzip it. Open chrome://extensions, turn on Developer mode and choose Load unpacked.",
-        href: ["Latest release", `${GITHUB_URL}/releases/latest`],
-      },
-      {
-        h: "Allow automation and pair",
-        p: "The extension opens a page. Allow automation there, and it shows a code. Give the code to Keystand:",
-        cmd: `${CLI} pair <code>`,
-      },
-      {
-        h: "Choose your settings",
-        p: "What agents may do without asking you, and which coding agent you use:",
-        cmd: `${CLI} setup`,
-      },
-      { h: "Get a first key", p: "A short tour gets a free key and uses it once:", cmd: `${CLI} tour` },
-    ],
+      "Our own extension, with approvals in a popup. It isn't in the Chrome Web Store yet, so there's nothing to do here for now.",
+    steps: [], // no steps until it can be installed
   },
 ];
 const SETUP_FIRST: StepGroup = {
@@ -1215,8 +1199,17 @@ const WAY_TITLE = "2. Connect it to Chrome";
 const ANYTIME = "To let agents fetch at any time, keep Chrome open on the paired profile. " +
   "Keystand starts by itself when you log in. If you ever stopped it:";
 const ANYTIME_CMD = `${CLI} start`;
+/** What works today, said once and plainly, above the steps. */
+const TODAY = "Today it's for a Mac, Chrome, and sites you sign in to with Google.";
+const COMING_SOON: [string, string][] = [
+  ["GitHub and Microsoft sign-in", "For now Keystand signs in with your Google account."],
+  ["Outlook and other email", "For now, emailed sign-in codes are read from Gmail."],
+  ["Keys with two parts", "A key plus a secret, like AWS, Twilio or Algolia."],
+  ["Windows and Linux", "For now the Playwright way is Mac only."],
+  ["The Keystand extension", "Our own extension, in the Chrome Web Store, with approvals in a popup."],
+  ["Teams", "Shared keys and settings for a team."],
+];
 const NOT_SUPPORTED: [string, string][] = [
-  ["Windows", "The code is there but has not been tested on a real machine, so there is no download yet."],
   ["Other browsers", "Edge, Brave and Arc are untested. Firefox and Safari are not supported."],
   [
     "CAPTCHAs, passwords, payments",
@@ -1237,32 +1230,60 @@ function renderSetup(): string {
       ).join("")
     }</ol>`;
   const group = (g: StepGroup) => `<h2>${esc(g.title)}</h2><p class="setup-when">${esc(g.note)}</p>${steps(g.steps)}`;
-  // radio buttons and CSS only: the choice works with scripts off
-  const ways = `<h2>${esc(WAY_TITLE)}</h2><p class="setup-when">Two ways. Pick one.</p><div class="setup-ways">${
-    SETUP_WAYS.map((w, i) =>
-      `<input type="radio" name="way" id="way-${w.id}"${i ? "" : " checked"}><label for="way-${w.id}"><b>${
-        esc(w.name)
-      }</b><i>${esc(w.tag)}</i></label>`
-    ).join("")
-  }${
+  const ways = `<h2>${esc(WAY_TITLE)}</h2>` +
     SETUP_WAYS.map((w) =>
-      `<div class="setup-way" data-way="${w.id}"><p class="setup-way-note">${esc(w.note)}</p>${steps(w.steps)}</div>`
-    ).join("")
-  }</div>`;
+      `<div class="setup-way${w.steps.length ? "" : " setup-soon"}" data-way="${w.id}"><div class="setup-way-head"><b>${
+        esc(w.name)
+      }</b><i>${esc(w.tag)}</i></div><p class="setup-way-note">${esc(w.note)}</p>${
+        w.steps.length ? steps(w.steps) : ""
+      }</div>`
+    ).join("");
   const groups = group(SETUP_FIRST) + ways + group(SETUP_LAST) +
     `<div class="setup-anytime"><p>${esc(ANYTIME)}</p>${codeLine(ANYTIME_CMD)}</div>`;
-  const not = NOT_SUPPORTED.map(([h, p]) => `<div><dt>${esc(h)}</dt><dd>${esc(p)}</dd></div>`).join("");
+  const dl = (xs: [string, string][]) => xs.map(([h, p]) => `<div><dt>${esc(h)}</dt><dd>${esc(p)}</dd></div>`).join("");
+  const not = dl(NOT_SUPPORTED);
   return layout({
     title: `Set up ${BRAND}, and what it supports`,
     desc:
       `Install ${BRAND}, pair your browser and get a first API key. Which vaults and browsers work, and what stays with you.`,
     url: `${SITE_URL}/setup/`,
     nav: "setup",
-    body: `<div class="wrap setup"><h1>Set up ${BRAND}</h1>${groups}</div>
+    body: `<div class="wrap setup"><h1>Set up ${BRAND}</h1><p class="setup-when">${
+      esc(TODAY)
+    } <a href="#coming-soon">What's coming</a></p>${groups}</div>
 ${worksWith()}
 <div class="wrap setup"><p class="setup-note">1Password, Google Secret Manager, Azure Key Vault and most deploy targets follow the vendor's documented commands, but we have not yet run them against a real account. Tell us if one misbehaves.</p>
+<h2 id="coming-soon">Coming soon</h2><dl class="setup-not">${dl(COMING_SOON)}</dl>
 <h2>Not supported, or left to you</h2><dl class="setup-not">${not}</dl></div>`,
   });
+}
+
+/** /pricing/: one answer. */
+const PRICING: [string, string][] = [
+  ["What does it cost?", "Nothing. There is no paid plan, no trial and no card."],
+  ["Do I need an account?", `No. ${BRAND} runs on your computer. There is nothing to sign up for.`],
+  ["Is it open source?", "Yes. The code is Apache-2.0 and the recipes are CC BY 4.0, both on GitHub."],
+  [
+    "What about the APIs themselves?",
+    `Those are priced by each provider. Many have a free tier. ${BRAND} never enters payment details or picks a paid plan.`,
+  ],
+];
+
+function renderPricing(): string {
+  return layout({
+    title: `${BRAND} pricing: completely free`,
+    desc: `${BRAND} is completely free and open source. No paid plan, no account, no card.`,
+    url: `${SITE_URL}/pricing/`,
+    nav: "pricing",
+    body:
+      `<div class="wrap setup"><h1>Completely free.</h1><p class="setup-when">Free to use, and open source. <a href="${GITHUB_URL}">See the code</a></p><dl class="setup-not">${
+        PRICING.map(([q, a]) => `<div><dt>${esc(q)}</dt><dd>${esc(a)}</dd></div>`).join("")
+      }</dl></div>`,
+  });
+}
+
+function renderPricingMd(): string {
+  return `# ${BRAND} pricing: completely free\n\n${PRICING.map(([q, a]) => `## ${q}\n\n${a}`).join("\n\n")}\n`;
 }
 
 function renderSetupMd(): string {
@@ -1272,14 +1293,17 @@ function renderSetupMd(): string {
         "\n",
       );
   const group = (g: StepGroup) => `## ${g.title}\n\n${g.note}\n\n${list(g.steps)}`;
-  const ways = `## ${WAY_TITLE}\n\nTwo ways. Pick one.\n\n` +
-    SETUP_WAYS.map((w) => `### ${w.name} (${w.tag.toLowerCase()})\n\n${w.note}\n\n${list(w.steps)}`).join("\n\n");
+  const ways = `## ${WAY_TITLE}\n\n` +
+    SETUP_WAYS.map((w) =>
+      `### ${w.name} (${w.tag.toLowerCase()})\n\n${w.note}${w.steps.length ? `\n\n${list(w.steps)}` : ""}`
+    ).join("\n\n");
   const steps = [group(SETUP_FIRST), ways, group(SETUP_LAST)].join("\n\n") + `\n\n${ANYTIME} \`${ANYTIME_CMD}\``;
   const works = WORKS_WITH.map((g) =>
     `- ${g.title}: ${g.items.map((i) => i.name + (i.x ? " (experimental)" : "")).join(", ")}`
   ).join("\n");
   const not = NOT_SUPPORTED.map(([h, p]) => `- **${h}.** ${p}`).join("\n");
-  return `# Set up ${BRAND}\n\n${steps}\n\n## What it works with\n\n- Browser: Google Chrome, on macOS and Linux\n${works}\n\n## Not supported, or left to you\n\n${not}\n`;
+  const soon = COMING_SOON.map(([h, p]) => `- **${h}.** ${p}`).join("\n");
+  return `# Set up ${BRAND}\n\n${TODAY}\n\n${steps}\n\n## What it works with\n\n- Browser: Google Chrome, on macOS and Linux\n${works}\n\n## Coming soon\n\n${soon}\n\n## Not supported, or left to you\n\n${not}\n`;
 }
 
 function worksWith(): string {
@@ -1301,7 +1325,7 @@ function worksWith(): string {
   <h2 id="supported">Works with your browser and your vault.</h2>
   <div class="ww-browser">${
     mark("chrome", "Chrome")
-  }<div><b>Google Chrome</b><span>Through the Playwright Extension on a Mac, or the Keystand extension on macOS and Linux. Other browsers are not supported yet.</span></div></div>
+  }<div><b>Google Chrome</b><span>Through the Playwright Extension, on a Mac. Other browsers are not supported yet.</span></div></div>
   <div class="ww-grid">${groups}</div>
 </div></section>`;
 }
@@ -1321,11 +1345,12 @@ function renderIndex(pages: Page[]): string {
   <div class="hero-cta"><div class="pill" data-copy="${esc(install)}"><code><b>$</b> ${
     esc(install)
   }</code></div><a class="btn" href="${INSTALL_PATH}">Set up</a><a class="btn btn-2" href="${GITHUB_URL}">${GITHUB_MARK}GitHub</a></div>
+  <p class="terms-line">${esc(TODAY)} <a href="/setup/#coming-soon">What's coming</a></p>
   <p class="terms-line">Then run <code>${CLI} setup</code>. By installing, you agree to the <a href="/terms/">Terms</a>. Provided as is, without warranty.</p>
   <pre class="term" aria-label="Example: keystand get anthropic --to 1password saves ANTHROPIC_API_KEY to 1Password"><code><span class="t-dim">$</span> ${CLI} get anthropic --to 1password
   <span class="t-ok">ok</span>  ANTHROPIC_API_KEY saved to <span class="t-b">1Password</span> (vault Dev)</code></pre>
 </div>${HERO_ART}</div></section>
-${statsBanner()}
+${statsBanner(pages)}
 ${
     PROPS.map((v, i) =>
       `<section class="prop prop-${i % 2 ? "b" : "a"}" id="${
@@ -1575,6 +1600,8 @@ export async function build(out = OUT): Promise<string[]> {
   }
   await put("setup/index.html", renderSetup());
   await put("setup.md", renderSetupMd());
+  await put("pricing/index.html", renderPricing());
+  await put("pricing.md", renderPricingMd());
   await put("free-ai-api-keys/index.html", renderFreeHtml(pages));
   await put("free-ai-api-keys.md", renderFreeMd(pages));
   await put(
@@ -1717,6 +1744,7 @@ export async function build(out = OUT): Promise<string[]> {
         `  <url><loc>${SITE_URL}/</loc>${lm(newest)}</url>`,
         `  <url><loc>${SITE_URL}/get/</loc>${lm(newest)}</url>`,
         `  <url><loc>${SITE_URL}/setup/</loc>${lm(newest)}</url>`,
+        `  <url><loc>${SITE_URL}/pricing/</loc>${lm(newest)}</url>`,
         `  <url><loc>${SITE_URL}/free-ai-api-keys/</loc><lastmod>${newest}</lastmod></url>`,
         ...docsUrls(pages.length).map((u) => `  <url><loc>${SITE_URL}${u}</loc>${lm(docsDate)}</url>`),
         `  <url><loc>${SITE_URL}/terms/</loc>${lm(termsDate)}</url>`,

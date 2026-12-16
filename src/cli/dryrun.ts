@@ -40,6 +40,8 @@ export interface DryOpts {
   helper?: () => Promise<Obj[] | null>; // the helper's /profiles (null = not running)
   storeStatus?: (name: string, opts: Obj) => Promise<StoreStatus>;
   today?: Date;
+  /** what sites/access.json says about the site: said even when there is no recipe */
+  access?: { endToEnd: string; blockers: string[]; humanSteps: string[] } | null;
 }
 
 export interface StoreStatus {
@@ -291,9 +293,13 @@ export async function dryGetReport(o: DryOpts): Promise<Obj> {
   if (label !== null || kid !== null) rep.want = { ...(rep.want ?? {}), ...(label !== null ? { label } : { id: kid }) };
   const rec = await dryRecipe(site, o.places, o.today);
   rep.recipe = rec;
+  const acc = o.access;
+  if (!rec.found && acc && acc.endToEnd !== "yes" && (acc.blockers.length || acc.humanSteps.length)) {
+    rep.human = { blockers: acc.blockers, steps: acc.humanSteps };
+  }
   if (!rec.found) {
     rep.status = "error";
-    rep.problems.push(`no recipe for ${site}`);
+    rep.problems.push(`no recipe for ${site}`, ...(rep.human?.steps ?? []).map((s: string) => `${site}: ${s}`));
     return rep;
   }
   if (rec.lint.errors.length) {

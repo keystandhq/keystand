@@ -37,6 +37,8 @@ export interface BrowserConfig {
 }
 
 export interface PwIO {
+  /** whose Chrome profile a folder is, for the messages */
+  account?: (profile: string, chromeDir: string | null) => Promise<string | null>;
   /** which OS vault the token can be written to here (none on Windows: the environment or Doppler holds it) */
   kind?: "keychain" | "secret-tool" | "none";
   env: (name: string) => string | undefined;
@@ -59,6 +61,7 @@ export interface PwIO {
 export function realPwIO(): PwIO {
   const v = realVault();
   return {
+    account: chromeAccount,
     env: (n) => cenv(n) ?? Deno.env.get(n),
     keychain: { get: v.get, has: v.has, set: v.set, del: v.del },
     doppler: v.doppler,
@@ -294,14 +297,16 @@ export async function cmdPairPlaywright(c: Ctx, flags: Flags, io: PwIO = realPwI
   await writeBrowser(home, { backend, playwright: pairing });
   const dsc = describePwToken(token!);
   token = null;
+  const account = (await io.account?.(profile, chromeDir || null)) ?? null;
+  const who = account ? `${profile} (${account})` : profile;
   if (!asJson && io.ping) {
     const up = await io.ping(pairing.runner ?? null, profile);
     if (up === true) c.out("Connected to Chrome.");
     else if (up === false) c.out("Saved, but Chrome didn't answer with this token. Is Chrome open on that profile?");
   }
   say(
-    { paired: true, profile, where, backend, token: dsc },
-    `paired: the Playwright Extension in Chrome profile ${profile} (token ${dsc}, in ${
+    { paired: true, profile, ...(account ? { account } : {}), where, backend, token: dsc },
+    `paired: the Playwright Extension in Chrome profile ${who} (token ${dsc}, in ${
       pairing.place ? placeWords(pairing.place) : where
     }; never shown)\n` +
       `browser: ${backend}${
@@ -317,6 +322,29 @@ export async function cmdPairPlaywright(c: Ctx, flags: Flags, io: PwIO = realPwI
   return 0;
 }
 
+/** Whose Chrome profile a folder is ("Default", "Profile 3"): the signed-in email, else the name Chrome shows. */
+export async function chromeAccount(profile: string, chromeDir: string | null): Promise<string | null> {
+  const home = Deno.env.get("HOME");
+  const dir = chromeDir ??
+    (!home
+      ? null
+      : Deno.build.os === "darwin"
+      ? `${home}/Library/Application Support/Google/Chrome`
+      : Deno.build.os === "linux"
+      ? `${home}/.config/google-chrome`
+      : null);
+  if (!dir) return null;
+  try {
+    const f = join(dir, "Local State");
+    fs.allow(f);
+    const p = JSON.parse(await fs.readText(f))?.profile?.info_cache?.[profile];
+    const v = p?.user_name || p?.name;
+    return typeof v === "string" && v ? v.replace(/[\p{Cc}\p{Cf}]/gu, " ") : null;
+  } catch {
+    return null;
+  }
+}
+
 /** The lines `pair list` adds for a Playwright pairing (empty when there is none). */
 export async function pairListPlaywright(
   c: Ctx,
@@ -325,9 +353,10 @@ export async function pairListPlaywright(
   const b = await readBrowser(c.home);
   if (!b.playwright) return { lines: [], json: null };
   const have = await io.keychain.has(b.playwright.profile);
+  const account = (await io.account?.(b.playwright.profile, b.playwright.chromeDir ?? null)) ?? null;
   return {
     lines: [
-      `paired   playwright  ${b.playwright.profile}  token ${
+      `paired   playwright  ${b.playwright.profile}${account ? ` (${account})` : ""}  token ${
         b.playwright.place
           ? `in ${placeWords(b.playwright.place)}`
           : have

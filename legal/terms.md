@@ -1,6 +1,6 @@
 # Keystand Terms of Use
 
-Version: 2026-12-14
+Version: 2026-12-16
 
 ## In short
 
@@ -15,7 +15,7 @@ Version: 2026-12-14
 
 ## 1. Who these terms are between
 
-These terms cover Keystand: the command-line tool and helper, the Chrome extension, the signed recipe feed, the
+These terms cover Keystand: the command-line tool and helper (including its Playwright runner), the Keystand Chrome extension, the signed recipe feed, the
 anonymous usage receiver and the website at keystand.dev (together, "Keystand"). Keystand is made by an individual
 maintainer (indraneelk on GitHub) and its contributors, not by a company; "we" and "us" means them. "You" means the
 person using Keystand, and anything you let act for you, including AI agents and other programs. If you use Keystand
@@ -29,6 +29,13 @@ When you or your agent ask it to, Keystand drives your own web browser, using yo
 fetch, check, rotate and revoke API keys on other companies' websites. It hands each key to the places you choose
 (for example a password manager, a secrets vault, a deploy platform's secrets, your operating system's credential
 store or a `.env` file) and keeps a record of the keys it made on your computer.
+
+Keystand reaches your browser in one of two ways: through Microsoft's Playwright Extension, which you install from the
+Chrome Web Store and connect with that extension's token, or through the Keystand Chrome extension. The Playwright
+Extension is Microsoft's software, not ours; it comes under its own licence and terms, and we don't control it, what it
+does or whether it stays available. Its token lets a program open and use tabs in that Chrome profile, with everything
+you are signed in to there. Keystand is built to act only on the pages a task needs, but the token itself is not
+limited that way.
 
 We don't operate your accounts, we don't receive your keys and we don't run a service that holds them. The only
 services we run are the signed recipe feed, the website and the receiver for anonymous usage events (see the privacy
@@ -63,6 +70,9 @@ policy).
 - **Your settings.** By default Keystand asks you before it creates or revokes a key. If you loosen a setting (for
   example `mint_approval trusted`, `revoke_approval trusted` or `keystand settings set --all trusted-defaults`),
   Keystand and your agents act without asking you first, and you authorise those actions in advance.
+- **Your browser connection.** If you connect through the Playwright Extension, you are responsible for keeping its
+  token secret, for choosing which Chrome profile you connect, and for resetting the token in that extension if it may
+  have leaked.
 - **Your agents.** If you let an AI agent or any other program use Keystand, you are responsible for everything it
   does with Keystand, as if you had done it yourself, and for what your agent shares with the company that runs it.
 - **Costs.** Any charges, usage fees, quota use or plan changes on your accounts at other companies are yours,
@@ -74,8 +84,8 @@ policy).
 
 ## 5. Other companies' sites and trademarks
 
-Keystand is not affiliated with, endorsed by or sponsored by the sites it works with, or by the makers of the stores
-it writes to. Their names and trademarks belong to their owners and are used only to say what Keystand works with.
+Keystand is not affiliated with, endorsed by or sponsored by the sites it works with, by the makers of the stores
+it writes to, or by Microsoft or the Playwright project. Their names and trademarks belong to their owners and are used only to say what Keystand works with.
 
 Sites change without notice. A recipe that worked yesterday may fail, stop partway, create a key you didn't expect,
 or leave a key behind on a site or in a store. The site information and recipes on keystand.dev are provided for
@@ -156,12 +166,13 @@ privacy policy at keystand.dev/privacy.
 ## 12. Changes to these terms
 
 We may change these terms. When we do, the version date at the top changes, and we note the change in the release
-notes. The extension's setup page records which version you agreed to. If you keep using Keystand after a change, you
+notes. The Keystand extension's setup page, or `keystand consent` in a terminal, records which version you agreed to. If you keep using Keystand after a change, you
 accept the new terms; if you don't agree, stop using it.
 
 ## 13. Stopping
 
-You can stop using Keystand at any time: remove the extension and the command-line tool, and delete the
+You can stop using Keystand at any time: remove the Keystand extension and the command-line tool, reset the token in
+(or remove) the Playwright Extension if you connected it, and delete the
 `~/.keystand` folder and the `keystand` items in your operating system's credential store. Keys stay on the sites and
 in your stores until you revoke them, so revoke the ones you no longer need first (`keystand revoke`). Sections 3 to
 8 and 13 to 14 continue to apply after you stop.
@@ -177,8 +188,9 @@ in your stores until you revoke them, so revoke the ones you no longer need firs
   our agreement.
 - **Your rights as a consumer.** Nothing in these terms limits rights you have under consumer law that can't be
   limited by agreement.
-- **Governing law and disputes.** [JURISDICTION TO BE CHOSEN: the governing law and the courts for disputes have not
-  been chosen yet. Until they are, these terms pick no law and no court.] Before starting any formal claim, please
-  raise the problem with us on GitHub so we can try to settle it informally.
+- **Governing law and disputes.** These terms, and any dispute about them or about Keystand, are governed by the laws
+  of Singapore, and the courts of Singapore have exclusive jurisdiction. If you use Keystand as a consumer, this doesn't
+  take away any protection the law where you live gives you, or any right to bring a claim in your local courts. Before
+  starting any formal claim, please raise the problem with us on GitHub so we can try to settle it informally.
 
 Contact: github.com/keystandhq/keystand (issues for questions, private vulnerability reporting for security).

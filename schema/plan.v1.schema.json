@@ -43,6 +43,7 @@
     },
     "accessFile": { "enum": ["repo", "bundled", "none"] },
     "sites": { "type": "array", "items": { "$ref": "#/$defs/site" } },
+    "project": {"type":"object","additionalProperties":false,"required":["vars","unrecognised"],"properties":{"vars":{"type":"array","items":{"type":"string"}},"unrecognised":{"type":"array","items":{"type":"string"}}}},
     "beforeYouStart": {
       "type": "array",
       "items": {
@@ -71,6 +72,7 @@
         "reasons",
         "notes",
         "mints",
+        "noAccountSeen",
         "recipe",
         "reuse",
         "access",
@@ -87,6 +89,7 @@
         "reasons": { "$ref": "#/$defs/strings" },
         "notes": { "$ref": "#/$defs/strings" },
         "mints": { "type": "boolean" },
+        "noAccountSeen": { "type": "boolean" },
         "recipe": {
           "type": "object",
           "required": ["found", "level", "source", "minEngine"],

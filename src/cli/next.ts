@@ -16,6 +16,7 @@ import { NEXT_PORT } from "../permissions.ts";
 import * as T from "../core/telemetry.ts";
 import { PROFILE } from "../generated/build_info.ts";
 import { dryGetReport } from "./dryrun.ts";
+import { loadAccess } from "../core/access.ts";
 import { forAgent, untrusted, UNTRUSTED_NOTICE } from "../learn/hooks.ts";
 import type { Ui } from "./ui.ts";
 
@@ -573,6 +574,7 @@ export async function cmdGetDry(
   }
   const s = (k: string) => (typeof flags[k] === "string" ? flags[k] as string : null);
   const rep = await dryGetReport({
+    access: (await loadAccess(c.repo)).access?.sites[site] ?? null,
     home: c.home,
     places: c.places,
     site,
