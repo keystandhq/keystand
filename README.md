@@ -111,7 +111,8 @@ decide in `keystand settings` what agents may do without asking.
 ## How it works
 
 ```
-agent ── keystand get <site> ──▶ helper (your machine) ◀── Chrome extension (your logged-in browser)
+agent ── keystand get <site> ──▶ Keystand (your machine) ──▶ your logged-in Chrome
+                                    │                         (Playwright Extension or Keystand extension)
                                     │
                                     ├─ ledger: which key, which site, which account (never the value)
                                     └─ delivers to your stores: .env, Keychain, 1Password, Doppler, ...

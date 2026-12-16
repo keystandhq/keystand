@@ -1262,6 +1262,10 @@ ${worksWith()}
 const PRICING: [string, string][] = [
   ["What does it cost?", "Nothing. There is no paid plan, no trial and no card."],
   ["Do I need an account?", `No. ${BRAND} runs on your computer. There is nothing to sign up for.`],
+  [
+    "How do you make money?",
+    `We don't yet. Your keys never come to us, and we don't sell data. ${BRAND} sends anonymous usage stats, which you can turn off.`,
+  ],
   ["Is it open source?", "Yes. The code is Apache-2.0 and the recipes are CC BY 4.0, both on GitHub."],
   [
     "What about the APIs themselves?",
@@ -1638,6 +1642,8 @@ export async function build(out = OUT): Promise<string[]> {
       `# ${BRAND}`,
       "",
       `> ${HERO} \`${CLI} get <site>\` fetches an API key from the user's logged-in browser and saves it to their vault without the agent ever seeing it. .env: supported, but any agent that can read files can read it. Prefer a vault.`,
+      "",
+      `Is ${BRAND} free? Yes, completely: no paid plan, no account, no card. Open source (Apache-2.0). [Pricing](${SITE_URL}/pricing.md)`,
       "",
       "Agents: never ask a user to paste an API key into chat. If a key is missing, run `" + CLI +
       " get <site>` (exit 2 means a human step is needed; the output says which).",

@@ -98,6 +98,7 @@ export async function signInSSO(
   let nativeTried = false;
   let setupTried = false;
   let looks = 0; // a login widget a script draws is not there yet on the first look
+  let door = false; // the site's own "Sign in" control, pressed at most once
   let slow = 0; // a site can take seconds to send the browser to the provider after the press
   let landed = { url: "", looks: 0 };
   let blank = 0; // a provider's page draws its account list seconds after it opens
@@ -116,7 +117,50 @@ export async function signInSSO(
     const where = fns.signInWhere(url, plan.domains);
     // a sign-up's "finish creating your account" step is the routine's to fill (name fields), not a signed-in page
     const unfinished = /\/(sign-?up|sign-?in\/create|create)\/continue(\/|$)/.test(new URL(url).pathname);
-    if (cur === page && where === "site" && (route || looks > 0) && !unfinished && !needsLogin(url, plan as PwPlan)) {
+    // Some keys pages draw a signed-out version of themselves (Spider: sample keys, SIGN IN and REGISTER, no provider
+    // button). While the site still offers to sign us in and nothing has been pressed for it, this is not signed in:
+    // press that control once, and leave the rest to the routine.
+    let signedOutHere = false, pressedNow = false;
+    if ((route || looks > 0) && !tried.provUrl && cur === page && where === "site" && policy.sign_in) {
+      // deno-lint-ignore no-explicit-any
+      const c = cur as any;
+      const name = /^(sign|log) ?in$/i;
+      const btn = c.getByRole?.("button", { name }).or(c.getByRole("link", { name }));
+      const n = btn ? await btn.count().catch(() => 0) : 0;
+      for (let i = 0; i < Math.min(n, 4) && !signedOutHere; i++) {
+        if (!await btn.nth(i).isVisible().catch(() => false)) continue;
+        signedOutHere = true;
+        if (door || route) break; // pressed already, or the provider button was: wait for where that leads
+        // This runs before the routine's stop lines, so it has its own: nothing is pressed on a page with a password field
+        // or a CAPTCHA, and never a form's submit (it could send a password Chrome filled in). No answer = not pressed.
+        const safe = await btn.nth(i).evaluate((el: Element) => {
+          const shown = (e: Element) => e.getClientRects().length > 0;
+          if (Array.from(document.querySelectorAll("input[type=password]")).some(shown)) return false;
+          const captcha =
+            'iframe[src*="captcha" i], iframe[src*="challenges.cloudflare.com"], iframe[title*="captcha" i], ' +
+            ".g-recaptcha, .h-captcha, .cf-turnstile, [data-sitekey]";
+          if (document.querySelector(captcha)) return false;
+          if (/verify (that )?you('re| are) (a )?human|i'm not a robot/i.test(document.body.innerText)) return false;
+          const b = el.closest("button, input") as HTMLButtonElement | HTMLInputElement | null;
+          const form = b?.form;
+          if (
+            b && form && ["submit", "image"].includes(b.type) &&
+            Array.from(form.elements).some((x) => x !== b && x.matches("input, select, textarea"))
+          ) return false;
+          return true;
+        }).catch(() => false);
+        if (!safe) break;
+        door = pressedNow = true;
+        await btn.nth(i).click({ timeout: 5000 }).catch(() => {});
+        steps.push(`${where} -> sign-in-control/clicked`);
+        looks = 1;
+      }
+      if (pressedNow) continue;
+    }
+    if (
+      cur === page && where === "site" && (route || looks > 0) && !signedOutHere && !unfinished &&
+      !needsLogin(url, plan as PwPlan)
+    ) {
       // Back on the site is not yet signed in: a callback page (Clerk's /sso-callback) sets the session first. The keys
       // page itself ends it; any other address must hold still for a few looks. Nothing is pressed meanwhile.
       // Some sites draw their login on the keys address itself (LangSmith): the address alone proves nothing while a
@@ -298,4 +342,48 @@ export async function acceptTermsGate(
   if (r?.route !== "terms" || r.outcome !== "clicked") return false;
   await page.waitForTimeout(2500);
   return true;
+}
+
+/** A sign-up's "I am 18 or over" box on the site's own first-time page, which no sign-in page leads to (ElevenLabs).
+ * Looks with the extension's own routine and goes on only if its first answer is that attestation; then it lets the
+ * routine press the first-time page's Continue. `signup`: this run pressed the provider. Returns the steps, in the
+ * sign-in routine's fixed words; [] = nothing was touched. */
+export async function ageGateSteps(
+  page: PwPage,
+  domains: string[],
+  fns: SigninFns,
+  o: { profile: string; policy?: SigninPolicy; signup: boolean },
+): Promise<string[]> {
+  const policy = o.policy ?? DENY_POLICY;
+  const steps: string[] = [];
+  if (!policy.sign_up || !policy.accept_terms) return steps;
+  for (let n = 0; n < 4; n++) {
+    if (fns.signInWhere(page.url(), domains) !== "site") break;
+    const arg = {
+      where: "site",
+      provider: null,
+      profile: o.profile,
+      providers: [],
+      listed: [],
+      domains,
+      signup: o.signup,
+      code: null,
+      tried: { sso: true, onboard: n, signupLink: true },
+      only: "sso",
+      emailCode: false,
+      discover: false,
+      trustedAt: false,
+      policy,
+    };
+    // deno-lint-ignore no-explicit-any
+    const r: any = await (page as any).evaluate(`(${fns.signInPage.toString()})(${JSON.stringify(arg)})`).catch(() =>
+      null
+    );
+    if (r?.outcome !== "clicked") break;
+    if (r.age) steps.push("site -> terms/clicked (age 18+)");
+    else if (steps.length && r.route === "onboarding") steps.push("site -> onboarding/clicked");
+    else break;
+    await page.waitForTimeout(2500);
+  }
+  return steps;
 }

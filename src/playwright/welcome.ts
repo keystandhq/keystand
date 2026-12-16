@@ -1,12 +1,12 @@
 // A new account often lands on welcome questions before the product ("What brings you to X?", "Small project or commercial?").
-// The Keystand rule is the Muse one: skip them where the page lets you, else pick the most neutral answer, never type anything,
+// The Keystand rule is the Muse one: skip them where the page lets you, else pick the most neutral answer, type nothing but the person's name and a new workspace's name,
 // and stop (leave it to the person) at anything about plans, cards, invitations or a team. Pure choice logic: no page, no browser.
 
 /** Answers that commit to nothing, best first. */
 const NEUTRAL: RegExp[] = [
   /\b(not sure|unsure|don'?t know|just (exploring|looking|browsing)|exploring|browsing)\b/i,
   /\b(prefer not|rather not|decline)\b/i,
-  /\b(other|something else|none of (these|the above)|none)\b/i,
+  /\b(other|something else|somewhere else|none of (these|the above)|none)\b/i,
   /\b(personal|individual|just me|myself|solo|hobby|side projects?|small or personal|learning|student|testing|trying)\b/i,
 ];
 
@@ -17,7 +17,7 @@ const ADVANCE =
   /^(continue|next|done|finish|get started( for free)?|let'?s go|submit|save|start (for )?free|start building|go to (the )?dashboard|continue to (the )?dashboard)$/i;
 /** Never pressed, whatever else matches: money, plans, people. */
 const BLOCK =
-  /\b(pay|payment|upgrade|subscribe|subscription|card|billing|buy|purchase|trial|plan|pricing|price|checkout|invite|teammate|team|add (a )?member)\b/i;
+  /\b(join|pay|payment|upgrade|subscribe|subscription|card|billing|buy|purchase|trial|plan|pricing|price|checkout|invite|teammate|team|add (a )?member)\b/i;
 
 export type Move = { kind: "skip" | "option" | "advance"; text: string };
 
@@ -54,6 +54,38 @@ export function isApplication(url: string, text: string): boolean {
   return /wait(ing)?[_ -]?(list|room)|request (early )?access|to approve your|apply for (early )?access/i.test(
     `${url} ${text}`,
   );
+}
+
+/** What to type into each empty text field of a new account's welcome form, from the field's own words (name, id, label),
+ * or null to leave it alone. The person's name anywhere; a workspace or account name only on a setup page and only when the
+ * form asks for exactly one. Never anything that could be a card, a code, a key, an address or a person to invite. */
+export function welcomeValues(fields: string[], n: { first: string; last: string }, path: string): (string | null)[] {
+  const t = fields.map((f) => f.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").toLowerCase());
+  const never =
+    /\b(card|cvc|cvv|key|token|secret|code|otp|phone|e ?mail|url|website|domain|address|search|coupon|promo|referr?al|invite|password|user ?name|project|team)\b/;
+  const out: (string | null)[] = t.map((x) =>
+    never.test(x) || /company|organi[sz]ation|workspace|workplace|account/.test(x)
+      ? null
+      : /first|given/.test(x)
+      ? n.first
+      : /last|family|surname/.test(x)
+      ? n.last
+      : /full ?name|your name/.test(x)
+      ? `${n.first} ${n.last}`
+      : null
+  );
+  if (!/onboard|welcome|setup|get-?started|create|new|sign-?up/i.test(path)) return out;
+  const place = t.map((x, i) => [x, i] as const).filter(([x]) =>
+    !never.test(x) && !/optional/.test(x) &&
+    /\b(workspace|workplace|organi[sz]ation|account)\b.*\b(name|id)\b|\b(name|id)\b.*\b(workspace|workplace|organi[sz]ation|account)\b/
+      .test(x)
+  );
+  if (place.length === 1) {
+    const [x, i] = place[0];
+    const slug = `${n.first}-${n.last}-test`.toLowerCase().replace(/[^a-z0-9-]/g, "");
+    out[i] = /\bid\b/.test(x) ? slug : `${n.first} ${n.last} test`;
+  }
+  return out;
 }
 
 export { ADVANCE, BLOCK, NEUTRAL, SKIP };

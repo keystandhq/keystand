@@ -34,15 +34,40 @@ export const SAFETY = "Keystand never shows a key to an agent. A .env file can s
   "to your files, so a vault is safer.";
 
 // ---------------------------------------------------------------- bare `keystand`, help
+// The logo (o>>) and the name in half-block letters. A terminal too narrow for it gets the one-line logo.
+const MARK = [" ▄▀▀▀▄  ▀▄  ▀▄ ", " █   █    █   █", " ▀▄▄▄▀  ▄▀  ▄▀ "];
+const WORD = ["█▄▀ █▀▀ █▄█ █▀ ▀█▀ ▄▀█ █▄ █ █▀▄", "█ █ ██▄  █  ▄█  █  █▀█ █ ▀█ █▄▀"];
+const banner = (ui: Ui, version: string): string[] => {
+  if (ui.width < 54) {
+    return [
+      `${paint(ui, "o>>", "blue", "bold")}  ${paint(ui, "keystand", "bold")} ${paint(ui, clean(version), "dim")}`,
+      ...wrap(ui, "Get your keys in one tap.", { first: "     " }),
+    ];
+  }
+  const right = [
+    paint(ui, WORD[0], "bold"),
+    paint(ui, WORD[1], "bold"),
+    paint(ui, `Get your keys in one tap.  ${clean(version)}`, "dim"),
+  ];
+  return MARK.map((m, i) => ` ${paint(ui, m, "blue", "bold")}   ${right[i]}`);
+};
+/** A section title with a rule running to the edge (at most 64 columns). */
+const rule = (ui: Ui, title: string): string => {
+  const room = Math.min(ui.width, 64) - title.length - 4;
+  return room < 2
+    ? paint(ui, title, "bold")
+    : `${paint(ui, "──", "dim")} ${paint(ui, title, "bold")} ${paint(ui, "─".repeat(room), "dim")}`;
+};
+
 export function home(ui: Ui, version: string): string[] {
   const section = (title: string, rows: [string, string][]) => [
     "",
-    paint(ui, title, "bold"),
+    rule(ui, title),
     ...pairs(ui, rows, 2, ["blue"]),
   ];
   return [
-    `${paint(ui, "o>>", "blue", "bold")}  ${paint(ui, "keystand", "bold")} ${paint(ui, clean(version), "dim")}`,
-    ...wrap(ui, "Get your keys in one tap.", { first: "     " }),
+    "",
+    ...banner(ui, version),
     "",
     ...wrap(ui, "Gets an API key from a website in your Chrome and puts it where your app reads it."),
     ...wrap(ui, "You need Chrome, signed in to the sites you want keys from."),
@@ -50,6 +75,7 @@ export function home(ui: Ui, version: string): string[] {
     ...wrap(ui, SAFETY),
     ...section("First time", [
       ["keystand setup", "once on this computer"],
+      ["keystand pair playwright", "connect your Chrome"],
       ["keystand tour", "get a real free key and try it; asks before creating one (unless you turned asking off)"],
       ["keystand doctor", "is everything working?"],
     ]),
@@ -98,10 +124,14 @@ const markdown = (s: string) => s.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replac
 const unticked = (rows: [string, string][]) => rows.map(([k, v]) => [k, markdown(v)] as [string, string]);
 
 export function commandHelp(ui: Ui, cmd: string, r: HelpRef): string[] {
-  const L = [paint(ui, `keystand ${cmd}`, "bold"), ...wrap(ui, markdown(r.summary), { first: "  " })];
+  const L = [
+    "",
+    `${paint(ui, "o>>", "blue", "bold")}  ${paint(ui, `keystand ${cmd}`, "bold")}`,
+    ...wrap(ui, markdown(r.summary), { first: "  " }),
+  ];
   if (r.about) L.push("", ...wrap(ui, markdown(r.about), { first: "  " }));
   if (r.humanOnly) L.push("", ...wrap(ui, `People only: ${markdown(r.humanOnly)}`, { first: "  " }));
-  const block = (title: string, lines: string[]) => L.push("", paint(ui, title, "bold"), ...lines);
+  const block = (title: string, lines: string[]) => L.push("", rule(ui, title), ...lines);
   if (r.subs?.length) block("Commands", pairs(ui, unticked(r.subs), 2, ["blue"]));
   if (r.flags?.length) block("Arguments and flags", pairs(ui, unticked(r.flags), 2, ["blue"]));
   if (r.examples.length) {
@@ -120,6 +150,9 @@ export function commandHelp(ui: Ui, cmd: string, r: HelpRef): string[] {
 
 export function helpIndex(ui: Ui, rows: [string, string][]): string[] {
   return [
+    "",
+    ...banner(ui, ""),
+    "",
     ...head(ui, "Every command", "(details: keystand help <command>)"),
     "",
     ...pairs(ui, unticked(rows), 2, ["blue"]),

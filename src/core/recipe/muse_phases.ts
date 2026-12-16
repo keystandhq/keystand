@@ -1,3 +1,4 @@
+import { type SignUpTerms, termsFrom } from "./phases.ts";
 // A guided recording (Muse named each control, Playwright pressed it: keystand-internal/tools/muse_guide.ts writes a .jsonl) turned
 // into the phases of a Keystand recipe (recipes/phases/<site>.json). Pure: rows in, phases out. It writes what the recording shows and
 // marks every guess in a note, so a person or Muse can check it on replay.
@@ -29,6 +30,10 @@ export interface RecRow {
     inDialog?: boolean;
   };
   domain?: string;
+  /** a `seen` row: an agreement line the guide read on a page, and the links in it */
+  what?: string;
+  links?: string[];
+  ts?: number;
   selector?: string;
   /** what the guide found when it tried `selector` on the page before pressing */
   selectorOk?: string;
@@ -53,7 +58,7 @@ type V1 = {
 };
 
 export interface MusePhases {
-  signUp: { screens: string[] };
+  signUp: { screens: string[]; terms?: SignUpTerms };
   onboarding: V1[];
   create: V1[];
   revoke:
@@ -141,6 +146,21 @@ function nativeOf(rows: (RecRow | undefined)[]): { nativeConfirm?: string } {
   const part = said.split(/ks-muse-[0-9a-z]+|<masked>|<email>|["'“”]/).map((x) => x.trim())
     .sort((a, b) => b.length - a.length)[0] ?? "";
   return part.length >= 8 && /delete|remove|revoke/i.test(part) ? { nativeConfirm: part } : {};
+}
+
+// What the sign-up asked the person to agree to: the "By continuing, you agree to…" lines the guide read, and any
+// "I agree" box it ticked. Only ever what was seen: a recording with neither says nothing.
+function termsOf(rows: RecRow[]): SignUpTerms | null {
+  const agreements: { text: string; links: string[] }[] = rows
+    .filter((r) => r.kind === "seen" && r.what === "agreement" && r.text)
+    .map((r) => ({ text: r.text!, links: r.links ?? [] }));
+  for (const r of rows) {
+    if (r.kind !== "step" || r.do !== "click" || isGoogle(r.page) || /close|delete/i.test(r.page ?? "")) continue;
+    if (!/\b(i (agree|accept)|terms of (service|use))\b/i.test(r.text ?? "")) continue;
+    if (!agreements.some((a) => a.text.includes(r.text!))) agreements.push({ text: r.text!, links: [] });
+  }
+  const at = rows.find((r) => r.kind === "run")?.ts;
+  return termsFrom({ agreements }, new Date(at ?? Date.now()).toISOString().slice(0, 10));
 }
 
 export function phasesFromRecording(rows: RecRow[]): MusePhases {
@@ -500,6 +520,8 @@ export function phasesFromRecording(rows: RecRow[]): MusePhases {
       };
     }
   }
+  const terms = termsOf(rows);
+  if (terms) out.signUp.terms = terms;
   if (!rows.some((r) => r.kind === "done")) {
     out.notes.push("the recording has no 'done' line: it may have stopped early");
   }

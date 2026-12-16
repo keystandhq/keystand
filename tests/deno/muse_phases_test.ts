@@ -491,3 +491,21 @@ Deno.test("a generated id inside a library's prefix is not a selector: the place
     throw new Error(`selector: ${fill?.selector}`);
   }
 });
+
+Deno.test("what a sign-up asks you to agree to is kept, with its links", () => {
+  const seen: RecRow = {
+    kind: "seen",
+    what: "agreement",
+    text: "By continuing, you agree to our Terms and Privacy Policy.",
+    links: ["https://example.dev/terms?ref=1", "https://example.dev/privacy"],
+  };
+  assertEquals(phasesFromRecording([...rows, seen]).signUp.terms?.agreements, [
+    {
+      text: "By continuing, you agree to our Terms and Privacy Policy.",
+      links: ["https://example.dev/terms", "https://example.dev/privacy"],
+    },
+    { text: "I accept the Terms", links: [] },
+  ]);
+  const none = rows.filter((r) => !/Terms/.test(r.text ?? ""));
+  assertEquals(phasesFromRecording(none).signUp.terms, undefined);
+});

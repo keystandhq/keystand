@@ -17,10 +17,12 @@ from the README on 2026-12-12. Every command and flag: [cli.md](cli.md); approva
   IP address or any id. Only the `keystand` CLI sends it, at most once a day; the extension and the helper send nothing.
   See it: `keystand telemetry show`. Off: `keystand settings set anonymous_telemetry off`, `KEYSTAND_TELEMETRY=0` or
   `DO_NOT_TRACK=1`. Details: [docs/telemetry.md](telemetry.md).
-- **You gate the browser.** The extension does nothing until you click **I agree** on its setup page, and then only what
-  the `keystand` CLI's settings allow ([docs/settings.md](settings.md)). Defaults for a new install:
+- **You gate the browser.** Keystand does nothing in Chrome until you agree: **I agree** on the Keystand extension's
+  setup page, or a typed `yes` at `keystand consent` if you use Microsoft's Playwright Extension. After that it does
+  only what your settings allow ([docs/settings.md](settings.md)). "Asks you" below means the Keystand popup, or your
+  terminal with Playwright. Defaults for a new install:
 
-  | The extension may...                                        | Setting                                   | Default                      |
+  | Keystand may...                                             | Setting                                   | Default                      |
   | ----------------------------------------------------------- | ----------------------------------------- | ---------------------------- |
   | sign in on a site's login page                              | `sign_in`                                 | on                           |
   | use these "Sign in with ..." buttons                        | `sso_providers`                           | Google, GitHub, Microsoft    |
@@ -30,40 +32,13 @@ from the README on 2026-12-12. Every command and flag: [cli.md](cli.md); approva
   | open an emailed sign-in link                                | `magic_links`                             | off                          |
   | let a site open its sign-in pop-up, for one press           | `sso_popups`                              | off                          |
   | use real (trusted) mouse clicks                             | `trusted_clicks`                          | only a revoke's delete click |
-  | create a key / revoke a key                                 | `mint_approval` / `revoke_approval`       | asks you in the popup        |
-  | click a delete button in drive mode / save a flagged recipe | `delete_click_approval` / `recipe_review` | asks you in the popup        |
+  | create a key / revoke a key                                 | `mint_approval` / `revoke_approval`       | asks you                     |
+  | click a delete button in drive mode / save a flagged recipe | `delete_click_approval` / `recipe_review` | asks you                     |
 
   Loosening any of these needs you at a real terminal typing `yes`; agents, flags, env vars and project files can only
   tighten. (They live in `~/.keystand/config.json`: a program running as you that edits it directly is inside that
   trust, as it is for everything on your account.) Never settings: CAPTCHAs, passwords, payments, phone or passkey
   codes, and showing a key to the agent.
-
-## Files
-
-- `extension/recorder.js`: learn mode. Records clicks and form fills, and spots the new key as it appears on the page or
-  on the clipboard.
-- `extension/clipboard-hook.js`: catches keys exposed only through a "Copy" button.
-- `extension/background.js`: replays recipes, waits for a human at login and re-auth pages, and takes jobs from the
-  helper.
-- `extension/engine.js`: the functions that run in the page (click/fill/select, read the key, list key rows);
-  Node-testable.
-- `extension/net-hook.js`: reads a new key from the site's create response (OpenRouter-style sites that never show it
-  whole), only while a run has armed it for that tab.
-- `extension/bundled.js`: verifies the recipe snapshot shipped in the extension (it never fetches the feed; the helper
-  does). `extension/scrub.js`: the share scrubber.
-- `src/`: the `keystand` CLI and its 127.0.0.1:8798 helper (Deno/TypeScript, zero dependencies; compiled into `keystand`
-  and `keystand-helper`).
-- `recipes/*.json`: the first-party recipe library (CC-BY-4.0), kept in
-  [keystandhq/keystand-recipes](https://github.com/keystandhq/keystand-recipes) and published as a signed feed; a
-  checkout gets it with `deno task recipes` ([recipes.md](recipes.md#where-recipes-live)).
-- `tools/`: signing, verification, schema/PII checks and the nightly canary. `tests/`: unit tests and
-  `tests/recordings/` (sanitized page/response replays).
-- `telemetry/worker/`: the receiver for the `keystand` CLI's anonymous usage events (command, site, outcome, kinds of
-  page seen, timings; no keys, accounts, URLs, IP or ID; on by default, off with
-  `keystand settings set anonymous_telemetry off` or `DO_NOT_TRACK=1`; the extension sends nothing):
-  [docs/telemetry.md](telemetry.md).
-- `skills/keystand/SKILL.md`: the agent skill (`keystand skill-md` prints it; `npx skills add keystandhq/keystand` will
-  find it).
 
 ## Where keys go (stores)
 
@@ -492,17 +467,14 @@ recipe's `rowText` (our label plus the key's last few characters, as on OpenRout
 one row with that identity** (by label, or by `rowButtonSelector` for icon-only buttons), and checks the clicked row's
 masked text equals the ledger's. A dialog the recipe has no `confirmButton` for stops the run (`confirm-unhandled`). A
 native `confirm()` popup is answered OK only if its message contains the recipe's expected text. It then confirms the
-row is gone, marks the ledger `revoked` and deletes the Keychain item.
-
-Tested 2026-12-03: both test keys were revoked, and Virlo's API returns 401 for each. The other three team keys were
-untouched.
+row is gone, marks the ledger `revoked` and deletes every stored copy, the Keychain's last.
 
 ## Drive mode (an agent learns a site with no human demo)
 
-`info`, `open <url> [--fresh]`, `look` (keys masked), `click "<text>"`, `fill <selector> <value>`, `readkey --prefix …`,
-`save <site>`, and `reload`. Learned this way, Virlo took six steps (the `virlo` recipe in keystand-recipes).
+`keystand session start <site>`, then `open`, `snapshot`, `click <ref>`, `fill <ref> <value>`, `rows`, and `save <site>`
+to keep what it learned as a recipe. Details: [recipes.md](recipes.md#teaching-a-new-site).
 
-## Security choices (prototype level)
+## Security choices
 
 - The helper binds to localhost only. It requires a custom `X-Keystand` header and rejects any web origin. A website
   can't trigger it because a cross-origin custom header needs a CORS preflight, which the helper never approves.
@@ -517,13 +489,14 @@ untouched.
 - The extension never stores keys. It never records password fields, and it never records a key as a typed value.
 - Shared recipes are signed data, verified on both sides; no remote code. Recipes can't send keys or act outside their
   own domains.
-- **Not yet done:** per-site host permissions (currently `<all_urls>`), a confirmation prompt per agent request,
-  ledger/config integrity tags, and a Unix-socket/native-messaging channel for the helper.
 
 ## Where a human is still needed
 
-Login or signup, 2FA, CAPTCHAs, paid-plan gates, and email verification. The extension pauses (badge shows LOGIN, or
-AUTH on a "confirm your password" screen) and continues once you're through.
+Always you: CAPTCHAs, passwords, passkeys, authenticator and phone codes, and anything to do with paying.
+
+Up to your settings: signing in with Google, GitHub or Microsoft (on by default), reading an emailed code from your
+Gmail (on), signing up and accepting a site's terms (off), and opening an emailed sign-in link (off). When a site needs
+something Keystand may not do, it waits or stops and says what. `keystand plan <site>` tells you beforehand.
 
 If a run fails at or after the "create" click, a key may already exist, so Keystand never retries by itself:
 `keystand get` exits 2 with "finish by hand in the Keystand popup", and the popup (badge KEY) shows the keys page link

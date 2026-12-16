@@ -284,7 +284,7 @@ labels, perms, Cloudflare, `init`/`up`, `where`, `rotate`).
   SSO, email codes, magic links (only with the `magic_links` setting on, default off: exactly one https sign-in link
   on the recipe's domains, from the recipe's sender, opened in the run's tab), Chrome-filled passwords, and accepting
   a site's terms or a basic-identity consent (name, email; GitHub App and Microsoft offline-access boilerplate only
-  alongside basic identity; broader consent only with `consent any`) during sign-up. Each accepted terms page or
+  alongside basic identity; broader consent only with `consent any`) during sign-up. An unambiguous "I am 18 or over" box or button is part of accepting the terms (2026-12-16; never a birth date). Each accepted terms page or
   consent is recorded in the key's history. A site's updated terms on an existing account are accepted too, with
   `sign_in` and `accept_terms` (decided 2026-12-07). Always the human's: an account chooser without exactly one match for this
   profile. Design: [docs/agent-sign-in.md](docs/agent-sign-in.md) (built in the
