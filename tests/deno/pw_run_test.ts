@@ -438,3 +438,42 @@ Deno.test({
     });
   },
 });
+
+Deno.test({
+  name:
+    "playwright run: onboarding steps an existing account skips don't hide a late sign-out; nothing is called signed out or untouched after the create click",
+  ignore: !HAVE,
+  async fn() {
+    const opt = (t: string) => ({ type: "click", selectors: [[`aria/${t}`]], keystand: { optional: true } });
+    const late = `<!doctype html><title>t</title><h1>Loading</h1>
+      <script>setTimeout(() => location = '/login', 12000)</script>`;
+    const bare = mini("demo", [
+      opt("Accept terms"),
+      opt("Skip survey"),
+      opt("Continue"),
+      { type: "click", selectors: [["aria/API Keys"]] },
+      { type: "customStep", name: "keystand.mint", parameters: { selectors: [["aria/Create Token"]] } },
+      { type: "customStep", name: "keystand.readKey", parameters: { prefix: "dk_" } },
+    ]);
+    await withPage("demo.test", { "/keys": late, "/login": "<!doctype html><h1>Hello</h1>" }, async (page) => {
+      const r = await runPlan(page, bare, { mode: "canary", stepTimeoutMs: 1500 });
+      assertEquals(r.status, "needs-login", r.error);
+    });
+    // the create click is step 0, the key never shows and the page offers to sign in: a key may exist, so never a replay
+    const made =
+      `<!doctype html><title>t</title><button onclick="document.body.textContent = 'Sign in'">Create Token</button>`;
+    const one = mini("demo", [
+      { type: "customStep", name: "keystand.mint", parameters: { selectors: [["aria/Create Token"]] } },
+      { type: "customStep", name: "keystand.readKey", parameters: { prefix: "dk_" } },
+    ]);
+    await withPage("demo.test", { "/**": made }, async (page) => {
+      const r = await runPlan(page, one, {
+        mode: "mint",
+        approveMint: () => Promise.resolve(true),
+        stepTimeoutMs: 1500,
+      });
+      assertEquals(r.status, "error", r.error);
+      assertEquals(r.untouched ?? false, false);
+    });
+  },
+});

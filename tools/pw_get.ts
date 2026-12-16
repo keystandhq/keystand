@@ -148,7 +148,7 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
     }
     // a new account lands on welcome questions before the product: skip them or pick the most neutral answer (never type, never
     // anything about plans, cards or teams), then replay once more
-    if (r.status === "error" && (r.failedAt ?? 0) <= 1 && o.profileEmail) {
+    if (r.status === "error" && r.untouched && o.profileEmail) {
       // deno-lint-ignore no-explicit-any
       const moves = await answerWelcome(s.page as any, plan.domains, o.policy?.sign_up ? o.profileEmail : undefined);
       if (moves.length) {

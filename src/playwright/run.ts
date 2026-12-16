@@ -80,6 +80,9 @@ export interface RunResult {
   error?: string;
   /** the step number a failure belongs to */
   failedAt?: number;
+  /** the run failed with at most one step done (optional steps that weren't there don't count) and before any create click:
+   * signing in or answering welcome questions and running again is safe */
+  untouched?: boolean;
   log: StepLog[];
   keyLength?: number;
   keyMask?: string;
@@ -385,6 +388,9 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
   const seenBodies: string[] = []; // response bodies kept for readKey from a network response (urlPrefix)
   let onResp: ((r: PwResponse) => void) | null = null;
   let cur = -1;
+  let skipped = 0; // optional steps whose control wasn't there
+  let mintTried = false; // set before the create click is pressed: from then on nothing is run again
+  const untouched = () => !mintTried && cur - skipped <= 1;
   const shadow: ShadowLook[] = [];
   const done = (status: RunStatus, extra: Partial<RunResult> = {}): RunResult => ({
     status,
@@ -476,7 +482,7 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
     if (e instanceof CoverError) cover = e.cover;
     // an app that draws itself first and sends a signed-out visitor to its login page seconds later (grok.com): a step
     // before the create click failed, so look for about 10 s whether it was really a sign-in
-    if (cur <= 1 && plan.steps[cur]?.op !== "mint" && !(e instanceof NativeStop)) {
+    if (untouched() && !(e instanceof NativeStop)) {
       for (let n = 0; n < 7; n++) {
         if (needsLogin(page.url(), plan)) {
           return done("needs-login", { error: `signed out (${hostOf(page.url())})`, layers: await watch.report() });
@@ -485,10 +491,15 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
       }
     }
     // a page that never showed the recipe's first control, but offers to sign in, is a signed-out page that redirects late
-    if (/not found/.test(msg) && cur <= 1 && await signedOutText(page)) {
+    if (/not found/.test(msg) && untouched() && await signedOutText(page)) {
       return done("needs-login", { error: `signed out (${hostOf(page.url())})`, layers: await watch.report() });
     }
-    return done("error", { error: msg, failedAt: cur, layers: await watch.report(cover) });
+    return done("error", {
+      error: msg,
+      failedAt: cur,
+      ...(untouched() ? { untouched: true } : {}),
+      layers: await watch.report(cover),
+    });
   } finally {
     await watch.close().catch(() => {});
   }
@@ -516,7 +527,7 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
             timeoutMs: s.optional ? Math.min(timeoutMs, 5000) : timeoutMs,
             scopes,
           });
-          if (!el && s.optional) return ok(); // not there on this account: nothing to skip
+          if (!el && s.optional) return skipped++, ok(); // not there on this account: nothing to skip
           if (!el) throw new Error(`step ${i}: click target not found`);
           await refuseDestructive(el, i);
           await press(el, !!s.dbl, i, false);
@@ -536,7 +547,7 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
       case "fill": {
         if (noCodeAsked && s.value.includes("{code}")) return ok();
         const el = await look(s.locs, { timeoutMs: s.optional ? Math.min(timeoutMs, 5000) : timeoutMs, scopes });
-        if (!el && s.optional) return ok(); // a first-time setup box, not there on this account
+        if (!el && s.optional) return skipped++, ok(); // a first-time setup box, not there on this account
         if (!el) throw new Error(`step ${i}: fill target not found`);
         if (s.value.includes("{code}") && !code) throw new Error(`step ${i}: {code} before any emailed code was read`);
         const v = s.value.replaceAll("{label}", label).replaceAll("{code}", code ?? "");
@@ -598,6 +609,7 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
           mintPage = listPageOf(page.url());
           rowsBefore = await rowsBeforeMint(page, engine);
         }
+        mintTried = true;
         if (s.capturePrompt) {
           minted = true; // whatever the click does, it is not repeated
           // a real click may be allowed to copy, and then the site never shows its prompt: refuse the copy in the page, as
