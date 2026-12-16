@@ -733,7 +733,7 @@ function signInPage(arg) {
   {
     const agePath = (() => { try { return new URL(url).pathname.toLowerCase(); } catch (_) { return ""; } })();
     const newName = /(^|\/)(onboarding|welcome|getting-started|about-you|profile-setup)(\/|$)/.test(agePath)
-      && vis("input").some((el) => ["text", ""].includes(el.type || "") && !norm(el.value) && /\b(first ?name|last ?name|full ?name|your name|name)\b/.test(lower([el.name, el.id, el.placeholder, el.getAttribute("aria-label")].join(" "))));
+      && vis("input").some((el) => ["text", ""].includes(el.type || "") && /\b(first ?name|last ?name|full ?name|your name|name|firstname|given-name)\b/.test(lower([el.name, el.id, el.placeholder, el.getAttribute("aria-label"), el.getAttribute("autocomplete")].join(" "))));
     const signing = a.signup || newName || /(^|[\/_-])(sign-?up|register|join)([\/_-]|$)/.test(agePath);
     const birth = vis("input, select, [role=combobox], [role=spinbutton]").some((el) => el.type === "date"
       || /\b(date of birth|birth ?(date|day|year)?|bday|dob|year you were born)\b/.test(lower([el.name, el.id, el.placeholder, el.getAttribute("aria-label"), el.getAttribute("autocomplete"), el.id && (all(`label[for="${el.id.replace(/"/g, "")}"]`)[0] || {}).innerText].filter(Boolean).join(" ").replace(/[_-]/g, " "))));

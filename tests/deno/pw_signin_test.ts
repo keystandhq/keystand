@@ -351,7 +351,7 @@ const AGE_LABEL =
 const agePage = (inner: string) =>
   `<!doctype html><title>Welcome</title><h1>Welcome! Let's create your profile.</h1>
    <form onsubmit="event.preventDefault(); if (document.querySelector('#age')?.checked) document.body.innerHTML = '<h1>done</h1>'">
-     <label for=fn>What's your name? Optional</label><input id=fn placeholder="First name">${inner}
+     <label for=fn>What's your name? Optional</label><input id=fn placeholder="First name" value="Jane">${inner}
      <label><input type=checkbox id=mk> I want to receive updates, special offers, and promotional emails. I am 18 or over.</label>
      <label><input type=checkbox id=other> Show me around the product</label>
      <button>Continue</button></form>`;
