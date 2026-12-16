@@ -1203,6 +1203,42 @@ Deno.test({
 });
 
 Deno.test({
+  name:
+    "playwright welcome: a drawn terms checkbox with its native input beside it is one box, ticked with accept_terms only",
+  ignore: !HAVE,
+  async fn() {
+    for (const terms of [true, false]) {
+      const html = `<!doctype html><title>t</title><div>
+        <div><button type=button role=checkbox id=cb aria-checked=false style="width:16px;height:16px"
+          onclick="this.setAttribute('aria-checked', 'true'); window.ticked++"></button><input type=checkbox aria-hidden=true style="opacity:0">
+        <label for=cb>I agree to the Terms of Service and Privacy Policy</label></div></div><script>window.ticked=0;</script>`;
+      await withPage("demo.test", { "/**": html }, async (page) => {
+        await page.goto("https://demo.test/onboarding");
+        // deno-lint-ignore no-explicit-any
+        await answerWelcome(page as any, ["demo.test"], "ada.lovelace@example.com", terms);
+        assertEquals(await page.evaluate(() => (globalThis as any).ticked), terms ? 1 : 0);
+      });
+    }
+  },
+});
+
+Deno.test({
+  name: "playwright welcome: a dialog with nothing to press in it doesn't hide the page's own Skip",
+  ignore: !HAVE,
+  async fn() {
+    const html =
+      `<!doctype html><title>t</title><div role=dialog><span>&nbsp;</span><div style="opacity:0;pointer-events:none"><button>Save my preferences</button></div></div>
+      <div id=w><h1>Two quick questions</h1><button onclick="w.remove()">Skip</button></div>`;
+    await withPage("demo.test", { "/**": html }, async (page) => {
+      await page.goto("https://demo.test/onboarding");
+      // deno-lint-ignore no-explicit-any
+      const moves = await answerWelcome(page as any, ["demo.test"]);
+      assertEquals(moves[0], 'skip "Skip"', JSON.stringify(moves));
+    });
+  },
+});
+
+Deno.test({
   name: "playwright run: a button named exactly is pressed before a sidebar link whose name only contains the label",
   ignore: !HAVE,
   async fn() {

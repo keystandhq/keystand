@@ -416,23 +416,42 @@ export function firstTimePage(page: WPage): Promise<boolean> {
  * says anything about age, marketing or mail is not that box. */
 function tickTerms(page: WPage): Promise<boolean> {
   return page.evaluate(() => {
+    // a drawn checkbox keeps a native input beside it for the form (Fireworks): the two are one box
+    const twin = (b: Element) =>
+      b.matches("input:not([role])") && !!b.parentElement?.querySelector("[role=checkbox]:not(input)");
     const boxes = Array.from(document.querySelectorAll<HTMLElement>("input[type=checkbox],[role=checkbox]")).filter(
       (b) => {
+        if (twin(b)) return false;
         if ((b as HTMLInputElement).checked || b.getAttribute("aria-checked") === "true") return false;
         let l: HTMLElement | null = (b as HTMLInputElement).labels?.[0] ?? b.closest("label") ?? b.parentElement;
         // a drawn checkbox: its words are in the nearest box that holds it and no other
         for (let up = 0; l && !l.innerText?.trim() && up < 3; up++) {
           const p: HTMLElement | null = l.parentElement;
-          l = p && p.querySelectorAll("input[type=checkbox],[role=checkbox]").length === 1 ? p : null;
+          l = p && Array.from(p.querySelectorAll("input[type=checkbox],[role=checkbox]")).filter((x) => !twin(x))
+                .length === 1
+            ? p
+            : null;
         }
         const t = (l?.innerText || b.getAttribute("aria-label") || "").replace(/\s+/g, " ").trim();
         return t.length < 240 && /\b(I (agree|accept)|agree to)\b.*\bterms\b/i.test(t) &&
           !/\b(1[368]|age|years old|older|marketing|newsletter|updates|emails?|offers)\b/i.test(t);
       },
     );
+    document.querySelectorAll("[data-ks-terms]").forEach((e) => e.removeAttribute("data-ks-terms"));
     if (boxes.length !== 1) return false;
-    boxes[0].click();
+    boxes[0].setAttribute("data-ks-terms", "");
     return true;
+  }).then(async (found) => {
+    if (!found) return false;
+    // a real click: some drawn checkboxes ignore a scripted one (Fireworks). A box with no size of its own gets the script's.
+    // deno-lint-ignore no-explicit-any
+    const box = (page as any).locator?.("[data-ks-terms]");
+    if (box && await box.click({ timeout: 3000 }).then(() => true, () => false)) return true;
+    return await page.evaluate(() => {
+      const b = document.querySelector<HTMLElement>("[data-ks-terms]");
+      b?.click();
+      return !!b;
+    });
   }).catch(() => false);
 }
 
@@ -445,7 +464,10 @@ export async function answerWelcome(
   const done: string[] = [];
   // a waitlist or an application for access is a person's to send: nothing on it is filled or pressed, Submit and Apply least
   if (await onWaitlist(page)) return done;
+  // an app that has only just drawn its form wipes what is typed or ticked before it has taken over the page (Fireworks)
+  await page.waitForTimeout(3000);
   let optionChosen = false;
+  let waits = 0;
   const chosen = new Set<string>();
   // a control that could not be pressed (a site banner's Dismiss behind the welcome overlay, OpenRouter) is left out of the
   // next look instead of ending the questions
@@ -528,7 +550,17 @@ export async function answerWelcome(
       // while a dialog or modal is up, only its own controls count: the page behind it is covered anyway
       const overlay = Array.from(
         document.querySelectorAll("[role=dialog],[role=alertdialog],[aria-modal=true],dialog[open]"),
-      ).filter(vis);
+        // a dialog with nothing in it to press is not a modal (Fireworks keeps a closed consent box in the page)
+      ).filter((d) =>
+        vis(d) &&
+        Array.from(d.querySelectorAll<HTMLElement>("button,[role=button],input[type=submit]")).some((b) => // and it is really what is on screen: a closed consent box can keep its buttons laid out, unseen
+        {
+          const r = b.getBoundingClientRect();
+          if (!r.width || !txt(b)) return false;
+          const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+          return !!hit && (b === hit || b.contains(hit));
+        })
+      );
       const scope: ParentNode[] = overlay.length ? overlay : [document];
       const buttons = scope.flatMap((r) => Array.from(r.querySelectorAll("button,[role=button],input[type=submit]")))
         .filter((e) => vis(e) && !(e as HTMLButtonElement).disabled && e.getAttribute("aria-disabled") !== "true").map((
@@ -550,7 +582,14 @@ export async function answerWelcome(
         chosen: [...chosen],
       },
     );
-    if (!mv) break;
+    if (!mv) {
+      // the next step of a wizard can take seconds to draw after a press (Fireworks): look twice more before giving up
+      if (done.length && waits++ < 2) {
+        await page.waitForTimeout(2500);
+        continue;
+      }
+      break;
+    }
     try {
       if (mv.kind === "option" && seen.options.length) {
         // press the radio itself (a card's text is often split across elements, and its click handler is on the input)
@@ -569,6 +608,11 @@ export async function answerWelcome(
             b.getClientRects().length > 0 && !b.disabled && b.innerText.replace(/\s+/g, " ").trim() === t
           );
           if (same.length !== 1) return false;
+          // and nothing lies over it: a button behind an overlay stays unpressed
+          same[0].scrollIntoView({ block: "center" });
+          const r = same[0].getBoundingClientRect();
+          const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+          if (!hit || !(same[0] === hit || same[0].contains(hit))) return false;
           same[0].click();
           return true;
         }, mv.text);
