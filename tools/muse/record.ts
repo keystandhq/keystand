@@ -1,6 +1,6 @@
 // Record Muse walking a site: deno task learn-muse <domain> --window <Chrome window id> [--minutes 20] [--save <dir>]
-// Reads only https tabs on <domain> and its subdomains in that one Chrome window (macOS; "Allow JavaScript from Apple Events" must be on in its
-// profile). Writes keystand-muse-<domain>.jsonl in the temp folder. A key value is held in memory for the check, never printed.
+// Reads only https tabs on <domain>, the hosted sign-in pages in AUTH_HOSTS (and their subdomains) in that one Chrome window (macOS; "Allow
+// JavaScript from Apple Events" must be on in its profile). The key is only ever looked for on <domain>. Writes keystand-muse-<domain>.jsonl in the temp folder. A key value is held in memory for the check, never printed.
 import { type Check, keyReader, lookUpCheck, proveCheck } from "./check.ts";
 import { parseOauth, summarize } from "./asks.ts";
 
@@ -17,6 +17,8 @@ const minutes = Number(flag("--minutes") ?? 20);
 const idleMinutes = Number(flag("--idle") ?? 4);
 const label = "ks-muse-" + crypto.randomUUID().slice(0, 4);
 const domains = [domain, `www.${domain}`, `api.${domain}`];
+// Where sites send a sign-up before Google: without these an SSO sign-up is recorded blind. Google itself stays URL-only.
+const AUTH_HOSTS = ["workos.com", "authkit.app", "auth0.com", "clerk.com", "clerk.accounts.dev"];
 // Raw recordings are kept, and written there as they happen: the private keystand-internal checkout when it is beside this
 // one, else ~/.keystand.
 const internal = new URL("../../../keystand-internal/", import.meta.url).pathname;
@@ -32,7 +34,8 @@ const js = (await Deno.readTextFile(new URL("recorder.js", import.meta.url))).re
 );
 const readKey = keyReader(label);
 
-const script = `on run argv
+const script = (hosts: string[]) =>
+  `on run argv
   set out to ""
   tell application "Google Chrome"
     repeat with w in (every window whose id is ${win})
@@ -44,7 +47,7 @@ const script = `on run argv
           set h to text item 3 of u
           set AppleScript's text item delimiters to ""
         end if
-        if h is "${domain}" or h ends with ".${domain}" then
+        if ${hosts.map((d) => `h is "${d}" or h ends with ".${d}"`).join(" or ")} then
           try
             set out to out & (execute t javascript (item 1 of argv)) & linefeed
           end try
@@ -54,8 +57,8 @@ const script = `on run argv
   end tell
   return out
 end run`;
-async function inTabs(code: string): Promise<string[]> {
-  const r = await new Deno.Command("osascript", { args: ["-e", script, code], stdout: "piped", stderr: "null" })
+async function inTabs(code: string, hosts = [domain]): Promise<string[]> {
+  const r = await new Deno.Command("osascript", { args: ["-e", script(hosts), code], stdout: "piped", stderr: "null" })
     .output();
   return new TextDecoder().decode(r.stdout).split("\n").filter(Boolean);
 }
@@ -156,7 +159,7 @@ while (Date.now() < end && !stopping) {
     await Deno.writeTextFile(out, k + "\n", { append: true });
     console.log(describe(e));
   }
-  for (const line of await inTabs(js)) {
+  for (const line of await inTabs(js, [domain, ...AUTH_HOSTS])) {
     let events: unknown[];
     try {
       events = JSON.parse(line);
