@@ -362,6 +362,56 @@ Deno.test({
 });
 
 Deno.test({
+  name: "playwright sign-in: a terms wall with its own checkbox is ticked and then pressed, in one look at the gate",
+  ignore: !HAVE,
+  async fn() {
+    const dir = await Deno.makeTempDir({ prefix: "keystand-pw-" });
+    const s = await launchFresh(dir);
+    try {
+      // deno-lint-ignore no-explicit-any
+      const page = s.page as any;
+      // AssemblyAI: a drawn checkbox inside its label, the real input hidden beside it, the button dead until it is ticked
+      await page.context().route("https://demo.test/keys", (r: any) =>
+        r.fulfill({
+          status: 200,
+          contentType: "text/html",
+          body: `<!doctype html><h1>API keys</h1><button>New key</button>
+            <div role=dialog><h2>Complete your signup</h2>
+            <label><button type=button role=checkbox aria-checked=false aria-required=true style="width:16px;height:16px"></button>
+              <input type=checkbox aria-hidden=true required tabindex=-1 style="opacity:0;width:16px;height:16px">
+              I have read and agree to the <a href="/tos">Terms of Service</a> and Privacy Policy.</label>
+            <button id=go disabled>Agree and continue</button></div>
+            <script>
+              const b = document.querySelector('[role=checkbox]'), i = document.querySelector('input'), go = document.querySelector('#go');
+              i.addEventListener('click', (e) => e.stopPropagation());
+              b.addEventListener('click', (e) => {
+                e.preventDefault();
+                const on = b.getAttribute('aria-checked') !== 'true';
+                b.setAttribute('aria-checked', String(on)); i.checked = on;
+                setTimeout(() => go.disabled = !on, 400);
+              });
+              go.onclick = () => { document.querySelector('[role=dialog]').remove(); document.title = 'accepted'; };
+            </script>`,
+        }));
+      await page.goto("https://demo.test/keys");
+      const fns = await loadSigninFns(`${ROOT}/extension`);
+      const gate = (policy: SigninPolicy) =>
+        acceptTermsGate(page, ["demo.test"], fns, { profile: "me@example.org", policy, signup: true });
+      assertEquals(await gate({ ...ALLOW, accept_terms: false }), false);
+      assertEquals(
+        await page.evaluate(() => document.querySelector("[role=checkbox]")!.getAttribute("aria-checked")),
+        "false",
+      );
+      assertEquals(await gate(ALLOW), true);
+      assertEquals(await page.title(), "accepted");
+    } finally {
+      await s.close();
+      await Deno.remove(dir, { recursive: true }).catch(() => {});
+    }
+  },
+});
+
+Deno.test({
   name: "playwright sign-in: 'no account here yet' follows the site's sign-up link and presses Google again there",
   ignore: !HAVE,
   async fn() {

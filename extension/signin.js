@@ -700,12 +700,16 @@ function signInPage(arg) {
   // the page's own "by clicking ..., you agree to the Terms" sentence; the same one-button, no-empty-field rules below.
   const clickAgree = /(^|\/)accept[-_]?(tos|terms)(\/|$)/.test(path)
     && /\bby (clicking|continuing|pressing)\b[^.]{0,60}\byou agree to\b[^.]{0,40}\b(terms|privacy)\b/.test(bodyText);
+  // The same step worded by its button (Logfire's /auth/accept-tos: "By selecting Create account, you agree to the Terms of
+  // Service"): pressing it makes the account, so it needs sign_up as well as accept_terms.
+  const createAgree = /(^|\/)accept[-_]?(tos|terms)(\/|$)/.test(path)
+    && /\bby (selecting|clicking|pressing) create (my |an )?account,? you agree to\b[^.]{0,40}\b(terms|privacy)\b/.test(bodyText);
   // Or a heading that asks for the terms review itself, on a page that calls them the latest ones (Luma's keys page).
   const reviewGate = heads.some((h) => /^(please )?review( and accept)? (our|the) terms( of (service|use))? to continue$/.test(h))
     && /\baccept (our |the )?(latest|updated|new) terms\b/.test(bodyText);
-  const termsChanged = a.where === "site" && (heads.some((h) => TERMS_CHANGED.test(h)) || clickAgree || reviewGate);
+  const termsChanged = a.where === "site" && (heads.some((h) => TERMS_CHANGED.test(h)) || clickAgree || createAgree || reviewGate);
   const acceptTerms = termsChanged ? vis("button, input[type=submit], [role=button]").filter((b) => !chrome_(b) && !cookieBanner(b)
-    && /^(accept|agree|i (agree|accept)|(accept|agree) (and|&) continue|accept (the )?((new|updated) )?terms|continue)$/i.test(label(b))) : [];
+    && (createAgree ? /^create (my |an )?account$/i : /^(accept|agree|i (agree|accept)|(accept|agree) (and|&) continue|accept (the )?((new|updated) )?terms|continue)$/i).test(label(b))) : [];
   const termsUpdate = acceptTerms.length === 1 && !vis('input[type=password], input[type=email]').length && !vis(ctrlSel).some(ssoOf);
   // The site's terms checkboxes (never a marketing one, a cookie banner's or one in the page chrome).
   // A "footer"/contentinfo block that sits inside the page's main area, a form or a dialog is part of that form (Kimi puts
@@ -1196,7 +1200,7 @@ function signInPage(arg) {
   }
   // Changed terms on an existing account: sign_in + accept_terms. Only terms boxes are ticked, never marketing ones.
   if (termsUpdate) {
-    if (!(pol.sign_in && pol.accept_terms)) return stop("terms", "policy");
+    if (!(pol.sign_in && pol.accept_terms && (pol.sign_up || !createAgree))) return stop("terms", "policy");
     if (/\b(agree|consent) to receive\b/.test(bodyText)) return stop("terms", "signup-form");
     const empty = vis("input, select, textarea").filter((el) => !["hidden", "checkbox", "radio", "submit", "button"].includes(el.type)
       && (el.hasAttribute("required") || el.getAttribute("aria-required") === "true") && !norm(el.value));
