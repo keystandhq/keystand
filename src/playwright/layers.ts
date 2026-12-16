@@ -156,7 +156,29 @@ export async function declineBanners(page: LayerPage): Promise<number> {
     }
     if (clicked) done++;
   }
-  return done;
+  if (done) return done;
+  // a floating box with no cookie id, class or dialog role, known only by its words (llm.kiwi: a fixed div over the keys
+  // list's Revoke): a decline button whose own fixed or sticky box is short, talks about cookies and asks for nothing
+  const loose = (page.locator("button, [role=button]") as Any).filter({ hasText: DECLINE_RE }) as PwLocator;
+  for (let i = 0, k = Math.min(await loose.count().catch(() => 0), 6); i < k; i++) {
+    const b = loose.nth(i);
+    if (!(await visible(b))) continue;
+    const t = (await b.innerText().catch(() => "")).replace(/\s+/g, " ").trim();
+    if (!DECLINE_RE.test(t) || /^no,? thanks$/i.test(t)) continue;
+    const cookieBox = await (b as Any).evaluate((el: Element) => {
+      for (let e = el.parentElement; e && e !== document.body; e = e.parentElement) {
+        const pos = getComputedStyle(e).position;
+        if (pos !== "fixed" && pos !== "sticky") continue;
+        const words = (e as HTMLElement).innerText;
+        return words.length < 800 && /\bcookies?\b/i.test(words) &&
+          !e.querySelector("input:not([type=hidden]):not([type=checkbox]), textarea, select");
+      }
+      return false;
+    }).catch(() => false);
+    if (cookieBox !== true) continue;
+    if (await b.click({ timeout: 2000 }).then(() => true, () => false)) return 1;
+  }
+  return 0;
 }
 
 export function watchLayers(first: LayerPage, o: WatchOpts): LayerWatch {
