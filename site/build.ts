@@ -1258,6 +1258,34 @@ ${worksWith()}
   });
 }
 
+/** /pricing/: one answer. */
+const PRICING: [string, string][] = [
+  ["What does it cost?", "Nothing. There is no paid plan, no trial and no card."],
+  ["Do I need an account?", `No. ${BRAND} runs on your computer. There is nothing to sign up for.`],
+  ["Is it open source?", "Yes. The code is Apache-2.0 and the recipes are CC BY 4.0, both on GitHub."],
+  [
+    "What about the APIs themselves?",
+    `Those are priced by each provider. Many have a free tier. ${BRAND} never enters payment details or picks a paid plan.`,
+  ],
+];
+
+function renderPricing(): string {
+  return layout({
+    title: `${BRAND} pricing: completely free`,
+    desc: `${BRAND} is completely free and open source. No paid plan, no account, no card.`,
+    url: `${SITE_URL}/pricing/`,
+    nav: "pricing",
+    body:
+      `<div class="wrap setup"><h1>Completely free.</h1><p class="setup-when">Free to use, and open source. <a href="${GITHUB_URL}">See the code</a></p><dl class="setup-not">${
+        PRICING.map(([q, a]) => `<div><dt>${esc(q)}</dt><dd>${esc(a)}</dd></div>`).join("")
+      }</dl></div>`,
+  });
+}
+
+function renderPricingMd(): string {
+  return `# ${BRAND} pricing: completely free\n\n${PRICING.map(([q, a]) => `## ${q}\n\n${a}`).join("\n\n")}\n`;
+}
+
 function renderSetupMd(): string {
   const list = (xs: Step[]) =>
     xs.map((x, i) => `${i + 1}. **${x.h}.** ${x.p}${x.cmd ? ` \`${x.cmd}\`` : ""}${x.href ? ` ${x.href[1]}` : ""}`)
@@ -1572,6 +1600,8 @@ export async function build(out = OUT): Promise<string[]> {
   }
   await put("setup/index.html", renderSetup());
   await put("setup.md", renderSetupMd());
+  await put("pricing/index.html", renderPricing());
+  await put("pricing.md", renderPricingMd());
   await put("free-ai-api-keys/index.html", renderFreeHtml(pages));
   await put("free-ai-api-keys.md", renderFreeMd(pages));
   await put(
@@ -1714,6 +1744,7 @@ export async function build(out = OUT): Promise<string[]> {
         `  <url><loc>${SITE_URL}/</loc>${lm(newest)}</url>`,
         `  <url><loc>${SITE_URL}/get/</loc>${lm(newest)}</url>`,
         `  <url><loc>${SITE_URL}/setup/</loc>${lm(newest)}</url>`,
+        `  <url><loc>${SITE_URL}/pricing/</loc>${lm(newest)}</url>`,
         `  <url><loc>${SITE_URL}/free-ai-api-keys/</loc><lastmod>${newest}</lastmod></url>`,
         ...docsUrls(pages.length).map((u) => `  <url><loc>${SITE_URL}${u}</loc>${lm(docsDate)}</url>`),
         `  <url><loc>${SITE_URL}/terms/</loc>${lm(termsDate)}</url>`,

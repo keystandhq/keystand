@@ -71,7 +71,7 @@ export interface LayoutOpts {
   image?: string;
   imageAlt?: string;
   /** Which top-nav item is current. */
-  nav?: "sites" | "docs" | "agents" | "home" | "setup";
+  nav?: "sites" | "docs" | "agents" | "home" | "setup" | "pricing";
   /** How many sites the header search covers ("Search 41 API keys…"). */
   sites?: number;
 }
@@ -126,6 +126,7 @@ ${
   <nav class="nav-links" aria-label="Main">
     <a href="/get/"${cur("sites")}>${SECTION}</a>
     <a href="/setup/"${cur("setup")}>Setup</a>
+    <a href="/pricing/"${cur("pricing")}>Pricing</a>
     <a href="/docs/"${cur("docs")}>Docs</a>
     <a href="/docs/agents/"${cur("agents")}>For agents</a>
     <a href="${GITHUB_URL}">GitHub</a>
@@ -135,6 +136,7 @@ ${
 <main id="main">${o.body}</main>
 <footer class="foot"><div class="wrap foot-in">
   <span>© ${BRAND} · open source (Apache 2.0)</span>
+  <a href="/pricing/">Pricing</a>
   <a href="/terms/">Terms</a>
   <a href="/privacy/">Privacy</a>
   <a href="/docs/">Docs</a>
