@@ -195,3 +195,30 @@ Deno.test('welcome: "Skip this step" is a skip, ahead of Continue (Cohere)', () 
   const mv = nextMove({ options: [], buttons: ["Continue", "Back", "Skip this step"] });
   if (mv?.kind !== "skip" || mv.text !== "Skip this step") throw new Error(JSON.stringify(mv));
 });
+
+Deno.test("welcome: an answer that gives up credits is never pressed", async () => {
+  const { nextMove } = await import("../../src/playwright/welcome.ts");
+  for (
+    const b of [
+      "Yes, I don't want the $10 in credits anyway!",
+      "Skip and give up my free credits",
+      "Continue and lose $5",
+    ]
+  ) {
+    const m = nextMove({ options: [], buttons: [b] });
+    if (m) throw new Error(`pressed: ${b}`);
+    if (nextMove({ options: [b], buttons: ["Continue"] })?.text === b) throw new Error(`chosen: ${b}`);
+  }
+});
+
+Deno.test("welcome: a form headed Create a workspace gets its one Name filled, whatever the address", () => {
+  const n = { first: "Jane", last: "Doe" };
+  const at = "/settings/account/security";
+  assertEquals(welcomeValues(["name Name", "urlKey URL"], n, at, "Create a workspace"), ["Jane Doe test", null]);
+  assertEquals(welcomeValues(["name Name", "urlKey URL"], n, at, "API keys"), [null, null]);
+  assertEquals(welcomeValues(["name Name", "keyName Key name", "name Label name"], n, at, "Create a workspace"), [
+    null,
+    null,
+    null,
+  ]);
+});
