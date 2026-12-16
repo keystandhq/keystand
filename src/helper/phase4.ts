@@ -255,7 +255,7 @@ export function jobNeed(recipe: any, keyRegex: string | null): number {
 export async function shortKeyRegexFor(h: KeyRegexSrc, site: string, recipe: any): Promise<string | null> {
   const rx = await keyRegexFor(h, site, recipe).catch(() => null);
   const m = shortKeyRegexMin(rx);
-  return m !== null && m < 24 ? rx : null;
+  return (m !== null && m < 24) || rx?.replaceAll("(?:", "(").includes(":") ? rx : null; // or an id:secret pair's format (fal)
 }
 
 /** The site's brief (~/.keystand/briefs first, then the checkout's briefs/), or null. */

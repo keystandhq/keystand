@@ -87,7 +87,10 @@ export async function deliverViaKeystand(
   await w.write(new TextEncoder().encode(key + "\n"));
   await w.close();
   const out = await p.output();
-  return { ok: out.success, note: out.success ? undefined : new TextDecoder().decode(out.stderr).slice(0, 200) };
+  // keystand never prints the key, so its own words about a refusal are safe to pass on
+  const said = `${new TextDecoder().decode(out.stderr)} ${new TextDecoder().decode(out.stdout)}`.replace(/\s+/g, " ")
+    .trim();
+  return { ok: out.success, note: out.success ? undefined : said.replaceAll(key, "<key>").slice(0, 300) };
 }
 
 export async function getKey(o: GetOpts): Promise<GetResult> {

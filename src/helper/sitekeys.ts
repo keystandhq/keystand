@@ -38,6 +38,19 @@ export function isOwnLabel(k: string, label: string | null = null): boolean {
     (!!label && (k === label || (label.length >= 8 && (k.includes(label) || label.includes(k)))));
 }
 
+/** An `id:secret` key (fal): two key-shaped halves joined by one colon, and only when the site's own key format
+ * describes such a pair and matches all of it (the same rule as injection.ts keyProblem). */
+function isKeyPair(k: string, keyRegex: string | null): boolean {
+  const halves = k.split(":");
+  if (!keyRegex?.replaceAll("(?:", "(").includes(":") || halves.length !== 2) return false;
+  if (!halves.every((h) => /^[A-Za-z0-9_.-]{16,}$/.test(h))) return false;
+  try {
+    return new RegExp(`^(?:${keyRegex})$`).test(k);
+  } catch {
+    return false;
+  }
+}
+
 export function validateKey(
   key: unknown,
   prefix = "",
@@ -48,7 +61,9 @@ export function validateKey(
   if (!k) return [null, "empty"];
   if (k.length > 1024 || /\s/.test(k)) return [null, "not a single key (spaces or too long)"];
   if (prefix && !k.startsWith(prefix)) return [null, `should start with ${prefix}`];
-  if (!pyFull(KEY_RE, k) && !shortKeyFits(k, keyRegex)) return [null, "doesn't look like an API key"];
+  if (!pyFull(KEY_RE, k) && !shortKeyFits(k, keyRegex) && !isKeyPair(k, keyRegex)) {
+    return [null, "doesn't look like an API key"];
+  }
   // the site's own key format, when known, in full (it was only used for short keys: WeatherAPI's 30-hex format let
   // a 24-character label through, 2026-12-15)
   if (keyRegex) {

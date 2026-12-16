@@ -319,7 +319,15 @@ function fromBodies(bodies: string[], prefix: string | null): string[] {
 async function fromElement(page: PwPage, locs: Loc[], prefix: string | null, before: Set<string>): Promise<string[]> {
   const el = await find(page, locs, { timeoutMs: 600 });
   if (!el) return [];
-  const raw = `${await el.inputValue({ timeout: 800 }).catch(() => "")} ${await el.innerText().catch(() => "")}`;
+  const value = await el.inputValue({ timeout: 800 }).catch(() => "");
+  const text = await el.innerText().catch(() => "");
+  // a key made of two halves with a colon (fal: id:secret): the named element holds it and nothing else, so it is one key
+  const whole = (value || text).trim();
+  if (
+    /^[A-Za-z0-9_.-]{8,}:[A-Za-z0-9_.-]{16,}$/.test(whole) && (!prefix || whole.startsWith(prefix)) &&
+    !before.has(whole)
+  ) return [whole];
+  const raw = `${value} ${text}`;
   return (raw.match(KEYISH) ?? []).filter((k) => (!prefix || k.startsWith(prefix)) && !before.has(k));
 }
 
