@@ -1115,19 +1115,20 @@ const STORE_ICONS: Record<string, string> = {
 };
 
 /** Sites whose recipe has really made a key (docs-only and drafts don't count). */
-const providerCount = [...Deno.readDirSync(`${ROOT}recipes`)].filter((e) => {
+const providers = [...Deno.readDirSync(`${ROOT}recipes`)].filter((e) => {
   if (!e.isFile || !e.name.endsWith(".json")) return false;
   const level = JSON.parse(Deno.readTextFileSync(`${ROOT}recipes/${e.name}`)).verified?.level;
   return ["canary", "minted", "key", "start-to-key", "lifecycle"].includes(level);
-}).length;
+}).map((e) => e.name.slice(0, -5));
 
 /** The strip under the hero. Every number is counted, never typed. */
-function statsBanner(): string {
+function statsBanner(pages: Page[]): string {
+  const free = new Set(pages.filter((p) => facts(p).pricing.freeTier === true).map((p) => p.site));
   const places = (deploy: boolean) =>
     WORKS_WITH.filter((g) => (g.title === "Deploy targets") === deploy).reduce((n, g) => n + g.items.length, 0);
   const stat = (n: string, label: string, href: string) => `<a href="${href}"><b>${n}</b><span>${label}</span></a>`;
-  return `<div class="stats"><div class="wrap">${stat(String(providerCount), "API key providers", "#sites")}${
-    stat("Chrome", "on macOS and Linux", "/setup/#supported")
+  return `<div class="stats"><div class="wrap">${stat(String(providers.filter((s) => free.has(s)).length), "free tier API keys", "#sites")}${
+    stat(String(providers.length), "total API keys", "#sites")
   }${stat(String(places(false)), "vaults and secret stores", "/setup/#supported")}${
     stat(String(places(true)), "deploy targets", "/setup/#supported")
   }</div></div>`;
@@ -1325,7 +1326,7 @@ function renderIndex(pages: Page[]): string {
   <pre class="term" aria-label="Example: keystand get anthropic --to 1password saves ANTHROPIC_API_KEY to 1Password"><code><span class="t-dim">$</span> ${CLI} get anthropic --to 1password
   <span class="t-ok">ok</span>  ANTHROPIC_API_KEY saved to <span class="t-b">1Password</span> (vault Dev)</code></pre>
 </div>${HERO_ART}</div></section>
-${statsBanner()}
+${statsBanner(pages)}
 ${
     PROPS.map((v, i) =>
       `<section class="prop prop-${i % 2 ? "b" : "a"}" id="${
