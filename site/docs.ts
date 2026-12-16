@@ -662,20 +662,18 @@ function pages(sites: number): DocPage[] {
       section: "Get started",
       title: "Quickstart",
       desc:
-        `Install ${BRAND}, pair the Chrome extension and get your first API key into your vault in a few minutes. ${BRAND} fetches keys from your logged-in browser; your agent never sees them.`,
+        `Install ${BRAND}, connect it to Chrome and get your first API key into your vault in a few minutes. ${BRAND} fetches keys from your logged-in browser; your agent never sees them.`,
       body: () => `
-<p class="lede">${BRAND} is a small helper on your machine plus a Chrome extension. Your agent asks for a key; ${BRAND} fetches it in the browser where you are already logged in and hands it to your vault. The agent never sees the value.</p>
-<div class="callout callout-warn">Early preview. macOS and Linux, Chrome 137 or newer.</div>
+<p class="lede">${BRAND} is a small helper on your machine that works in your own Chrome. Your agent asks for a key; ${BRAND} fetches it in the browser where you are already logged in and hands it to your vault. The agent never sees the value.</p>
+<div class="callout callout-warn">Early preview. macOS and Linux.</div>
 <h2 id="install">Install</h2>
 <ol>
-<li>Get the code and build the two binaries (<code>dist/${CLI}</code>, the CLI, and <code>dist/${CLI}-helper</code>, the helper). Needs <a href="https://deno.com">Deno</a>.${
-        pre(`git clone ${GITHUB_URL}\ncd keystand\ndeno task compile`)
-      }Put <code>dist/</code> on your <code>PATH</code>.</li>
-<li>Start the helper and leave it running. It listens on 127.0.0.1 only.${pre(`${CLI} serve`)}</li>
-<li>Load the extension in your main Chrome profile, the one where you're logged in to things: open <code>chrome://extensions</code>, turn on Developer mode, click <strong>Load unpacked</strong> and pick the <code>extension/</code> folder.</li>
-<li>Run setup once. It pairs the extension (type the code its popup shows), lets you keep the safe approvals or trust agents more, and offers to let Claude Code run <code>${CLI}</code> without asking each time.${
-        pre(`${CLI} setup`)
-      }</li>
+<li>Install ${BRAND}.${pre(`curl -fsSL ${SITE_URL}/install.sh | sh`)}</li>
+<li>Connect it to Chrome, one of two ways:
+<ul>
+<li><a href="/docs/guides/playwright/"><strong>Playwright Extension</strong></a>: available now, on a Mac.</li>
+<li><a href="/setup/"><strong>Keystand extension</strong></a>: coming soon to the Chrome Web Store. Until then, load it by hand from the latest release and pair it with the code it shows.</li>
+</ul></li>
 <li>Check everything.${pre(`${CLI} doctor`)}</li>
 </ol>
 <p class="note">By installing, you agree to the <a href="/terms/">Terms</a>. Provided as is, without warranty.</p>

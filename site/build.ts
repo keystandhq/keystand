@@ -1135,26 +1135,49 @@ function statsBanner(): string {
 
 /** /setup/: the steps, grouped by how often you do them, then what is and isn't supported. */
 type Step = { h: string; p: string; cmd?: string; href?: [string, string] };
-export const SETUP_GROUPS: { title: string; note: string; steps: Step[] }[] = [
+type StepGroup = { title: string; note: string; steps: Step[] };
+const PLAYWRIGHT_STORE =
+  "https://chromewebstore.google.com/detail/playwright-extension/mmlmfjhmonkocbjadbfplnigmagldckm";
+/** The two ways into Chrome. The first is usable today; the second waits for the Chrome Web Store. */
+export const SETUP_WAYS: { id: string; name: string; tag: string; note: string; steps: Step[] }[] = [
   {
-    title: "Once on your computer",
-    note: "macOS or Linux.",
+    id: "playwright",
+    name: "Playwright Extension",
+    tag: "Available now",
+    note: "Microsoft's extension, already in the Chrome Web Store. On a Mac.",
     steps: [
       {
-        h: "Install Keystand",
-        p: "This installs the command and starts it. It runs on your computer only, and starts again when you log in.",
-        cmd: `curl -fsSL ${SITE_URL}/install.sh | sh`,
+        h: "Add the Playwright Extension",
+        p: "Add it in the Chrome profile where you're signed in to the sites you want keys from.",
+        href: ["Chrome Web Store", PLAYWRIGHT_STORE],
+      },
+      {
+        h: "Choose your settings",
+        p: "Allow Keystand to work in Chrome, and choose what agents may do without asking you:",
+        cmd: `${CLI} setup`,
+      },
+      {
+        h: "Connect",
+        p: "The extension's page opens. Click Copy next to the token. You don't paste it anywhere: Keystand picks it up.",
+        cmd: `${CLI} pair playwright`,
+      },
+      {
+        h: "Get a first key",
+        p: "Run this in a project and type yes when it asks. The key goes into your project; you never copy it.",
+        cmd: `${CLI} get groq`,
       },
     ],
   },
   {
-    title: "For each Chrome profile",
+    id: "keystand",
+    name: "Keystand extension",
+    tag: "Coming soon",
     note:
-      "Follow these in every Chrome profile your agents should use, so they can fetch keys from the sites it is signed in to.",
+      "Our own extension, with approvals in a popup. It is on its way to the Chrome Web Store. Until then you can load it by hand, on macOS or Linux.",
     steps: [
       {
-        h: "Add the extension",
-        p: "It is not in the Chrome Web Store yet. Download keystand-extension from the latest release and unzip it. Open chrome://extensions, turn on Developer mode and choose Load unpacked.",
+        h: "Load the extension",
+        p: "Download keystand-extension from the latest release and unzip it. Open chrome://extensions, turn on Developer mode and choose Load unpacked.",
         href: ["Latest release", `${GITHUB_URL}/releases/latest`],
       },
       {
@@ -1162,12 +1185,6 @@ export const SETUP_GROUPS: { title: string; note: string; steps: Step[] }[] = [
         p: "The extension opens a page. Allow automation there, and it shows a code. Give the code to Keystand:",
         cmd: `${CLI} pair <code>`,
       },
-    ],
-  },
-  {
-    title: "Then, once",
-    note: "Your choices, and a first key to see it work.",
-    steps: [
       {
         h: "Choose your settings",
         p: "What agents may do without asking you, and which coding agent you use:",
@@ -1176,12 +1193,24 @@ export const SETUP_GROUPS: { title: string; note: string; steps: Step[] }[] = [
       { h: "Get a first key", p: "A short tour gets a free key and uses it once:", cmd: `${CLI} tour` },
     ],
   },
-  {
-    title: "In each project",
-    note: "Pick where that project's keys go.",
-    steps: [{ h: "Set up the folder", p: "Run this inside the project:", cmd: `${CLI} init` }],
-  },
 ];
+const SETUP_FIRST: StepGroup = {
+  title: "1. Install Keystand",
+  note: "macOS or Linux.",
+  steps: [
+    {
+      h: "Run the installer",
+      p: "This installs the command and starts it. It runs on your computer only, and starts again when you log in.",
+      cmd: `curl -fsSL ${SITE_URL}/install.sh | sh`,
+    },
+  ],
+};
+const SETUP_LAST: StepGroup = {
+  title: "3. In each project",
+  note: "Pick where that project's keys go.",
+  steps: [{ h: "Set up the folder", p: "Run this inside the project:", cmd: `${CLI} init` }],
+};
+const WAY_TITLE = "2. Connect it to Chrome";
 /** What has to be true when an agent asks for a key, weeks later. */
 const ANYTIME = "To let agents fetch at any time, keep Chrome open on the paired profile. " +
   "Keystand starts by itself when you log in. If you ever stopped it:";
@@ -1199,17 +1228,29 @@ const NOT_SUPPORTED: [string, string][] = [
 ];
 
 function renderSetup(): string {
-  let n = 0;
-  const step = (x: Step) =>
-    `<li value="${++n}" data-n="${n}"><h3>${esc(x.h)}</h3><p>${esc(x.p)}</p>${x.cmd ? codeLine(x.cmd) : ""}${
-      x.href ? `<p><a href="${x.href[1]}">${esc(x.href[0])} →</a></p>` : ""
-    }</li>`;
-  const groups =
-    SETUP_GROUPS.map((g) =>
-      `<h2>${esc(g.title)}</h2><p class="setup-when">${esc(g.note)}</p><ol class="setup-steps">${
-        g.steps.map(step).join("")
-      }</ol>`
-    ).join("") + `<div class="setup-anytime"><p>${esc(ANYTIME)}</p>${codeLine(ANYTIME_CMD)}</div>`;
+  const steps = (xs: Step[]) =>
+    `<ol class="setup-steps">${
+      xs.map((x, i) =>
+        `<li data-n="${i + 1}"><h3>${esc(x.h)}</h3><p>${esc(x.p)}</p>${x.cmd ? codeLine(x.cmd) : ""}${
+          x.href ? `<p><a href="${x.href[1]}">${esc(x.href[0])} →</a></p>` : ""
+        }</li>`
+      ).join("")
+    }</ol>`;
+  const group = (g: StepGroup) => `<h2>${esc(g.title)}</h2><p class="setup-when">${esc(g.note)}</p>${steps(g.steps)}`;
+  // radio buttons and CSS only: the choice works with scripts off
+  const ways = `<h2>${esc(WAY_TITLE)}</h2><p class="setup-when">Two ways. Pick one.</p><div class="setup-ways">${
+    SETUP_WAYS.map((w, i) =>
+      `<input type="radio" name="way" id="way-${w.id}"${i ? "" : " checked"}><label for="way-${w.id}"><b>${
+        esc(w.name)
+      }</b><i>${esc(w.tag)}</i></label>`
+    ).join("")
+  }${
+    SETUP_WAYS.map((w) =>
+      `<div class="setup-way" data-way="${w.id}"><p class="setup-way-note">${esc(w.note)}</p>${steps(w.steps)}</div>`
+    ).join("")
+  }</div>`;
+  const groups = group(SETUP_FIRST) + ways + group(SETUP_LAST) +
+    `<div class="setup-anytime"><p>${esc(ANYTIME)}</p>${codeLine(ANYTIME_CMD)}</div>`;
   const not = NOT_SUPPORTED.map(([h, p]) => `<div><dt>${esc(h)}</dt><dd>${esc(p)}</dd></div>`).join("");
   return layout({
     title: `Set up ${BRAND}, and what it supports`,
@@ -1225,11 +1266,15 @@ ${worksWith()}
 }
 
 function renderSetupMd(): string {
-  let n = 0;
-  const steps = SETUP_GROUPS.map((g) =>
-    `## ${g.title}\n\n${g.note}\n\n` +
-    g.steps.map((x) => `${++n}. **${x.h}.** ${x.p}${x.cmd ? ` \`${x.cmd}\`` : ""}`).join("\n")
-  ).join("\n\n") + `\n\n${ANYTIME} \`${ANYTIME_CMD}\``;
+  const list = (xs: Step[]) =>
+    xs.map((x, i) => `${i + 1}. **${x.h}.** ${x.p}${x.cmd ? ` \`${x.cmd}\`` : ""}${x.href ? ` ${x.href[1]}` : ""}`)
+      .join(
+        "\n",
+      );
+  const group = (g: StepGroup) => `## ${g.title}\n\n${g.note}\n\n${list(g.steps)}`;
+  const ways = `## ${WAY_TITLE}\n\nTwo ways. Pick one.\n\n` +
+    SETUP_WAYS.map((w) => `### ${w.name} (${w.tag.toLowerCase()})\n\n${w.note}\n\n${list(w.steps)}`).join("\n\n");
+  const steps = [group(SETUP_FIRST), ways, group(SETUP_LAST)].join("\n\n") + `\n\n${ANYTIME} \`${ANYTIME_CMD}\``;
   const works = WORKS_WITH.map((g) =>
     `- ${g.title}: ${g.items.map((i) => i.name + (i.x ? " (experimental)" : "")).join(", ")}`
   ).join("\n");
@@ -1256,7 +1301,7 @@ function worksWith(): string {
   <h2 id="supported">Works with your browser and your vault.</h2>
   <div class="ww-browser">${
     mark("chrome", "Chrome")
-  }<div><b>Google Chrome</b><span>The Keystand extension, on macOS and Linux. Other browsers are not supported yet.</span></div></div>
+  }<div><b>Google Chrome</b><span>Through the Playwright Extension on a Mac, or the Keystand extension on macOS and Linux. Other browsers are not supported yet.</span></div></div>
   <div class="ww-grid">${groups}</div>
 </div></section>`;
 }
@@ -1275,7 +1320,7 @@ function renderIndex(pages: Page[]): string {
   <p class="hero-sub">${esc(HERO_SUB).replace("open-source", `<a href="${GITHUB_URL}">open-source</a>`)}</p>
   <div class="hero-cta"><div class="pill" data-copy="${esc(install)}"><code><b>$</b> ${
     esc(install)
-  }</code></div><a class="btn" href="${INSTALL_PATH}">Add to Chrome</a><a class="btn btn-2" href="${GITHUB_URL}">${GITHUB_MARK}GitHub</a></div>
+  }</code></div><a class="btn" href="${INSTALL_PATH}">Set up</a><a class="btn btn-2" href="${GITHUB_URL}">${GITHUB_MARK}GitHub</a></div>
   <p class="terms-line">Then run <code>${CLI} setup</code>. By installing, you agree to the <a href="/terms/">Terms</a>. Provided as is, without warranty.</p>
   <pre class="term" aria-label="Example: keystand get anthropic --to 1password saves ANTHROPIC_API_KEY to 1Password"><code><span class="t-dim">$</span> ${CLI} get anthropic --to 1password
   <span class="t-ok">ok</span>  ANTHROPIC_API_KEY saved to <span class="t-b">1Password</span> (vault Dev)</code></pre>
@@ -1572,7 +1617,7 @@ export async function build(out = OUT): Promise<string[]> {
       "",
       "## Install",
       "",
-      `- [Set up, step by step](${SITE_URL}/setup.md): install (\`curl -fsSL ${SITE_URL}/install.sh | sh\`, macOS and Linux), add the Chrome extension and pair each profile, and what is and isn't supported. Installing, pairing and \`${CLI} setup\` are for the human.`,
+      `- [Set up, step by step](${SITE_URL}/setup.md): install (\`curl -fsSL ${SITE_URL}/install.sh | sh\`, macOS and Linux), connect Chrome through the Playwright Extension or the Keystand extension (coming soon), and what is and isn't supported. Installing, pairing and \`${CLI} setup\` are for the human.`,
       `- [Everything in one file](${SITE_URL}/llms-full.txt): setup, the agent guide, commands, stores and settings.`,
       `- [Agent skill](${SITE_URL}/skill.md): the rules for an agent, ready to install.`,
       "",

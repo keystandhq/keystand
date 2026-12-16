@@ -10,7 +10,7 @@ export const OG_IMAGE = `${SITE_URL}/og-image.png`;
 export const OG_ALT = "Keystand: Stop copy-pasting API keys. Let your agents fetch them.";
 export const CLI = "keystand";
 export const GITHUB_URL = "https://github.com/keystandhq/keystand";
-export const INSTALL_PATH = "/docs/#install";
+export const INSTALL_PATH = "/setup/";
 export const INSTALL_URL = `${SITE_URL}${INSTALL_PATH}`;
 
 /** How many API key pages exist (set by build() before rendering), for the header search placeholder. */
@@ -130,7 +130,7 @@ ${
     <a href="/docs/agents/"${cur("agents")}>For agents</a>
     <a href="${GITHUB_URL}">GitHub</a>
   </nav>
-  <a class="btn btn-sm" href="${INSTALL_PATH}">Add to Chrome</a>
+  <a class="btn btn-sm" href="${INSTALL_PATH}">Set up</a>
 </div></header>
 <main id="main">${o.body}</main>
 <footer class="foot"><div class="wrap foot-in">
@@ -586,6 +586,16 @@ html{scroll-padding-top:var(--hdr)}
 .setup-steps li::before{content:attr(data-n);position:absolute;left:18px;top:16px;width:28px;height:28px;border-radius:50%;background:var(--ks-surface-2);color:var(--ks-blue-text);display:grid;place-items:center;font:700 13px/1 var(--ks-font)}
 .setup-steps h3{margin:2px 0 4px;font:700 16px/1.3 var(--ks-font);color:var(--ks-ink)}
 .setup-steps p{margin:0 0 8px;color:var(--ks-muted);font-size:14.5px}
+.setup-ways{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.setup-ways input{position:absolute;opacity:0;width:1px;height:1px}
+.setup-ways label{display:flex;flex-direction:column;align-items:flex-start;gap:6px;padding:14px 16px;border:1.5px solid var(--ks-line);border-radius:var(--ks-radius-lg);cursor:pointer;color:var(--ks-ink);min-width:0}
+.setup-ways label i{font:600 12px/1 var(--ks-font);font-style:normal;padding:5px 8px;border-radius:999px;background:var(--ks-surface-2);color:var(--ks-muted)}
+.setup-ways input:checked+label{border-color:var(--ks-blue);background:var(--ks-surface-1)}
+.setup-ways input:checked+label i{color:var(--ks-blue-text)}
+.setup-ways input:focus-visible+label{outline:2px solid var(--ks-blue);outline-offset:2px}
+.setup-way{display:none;grid-column:1/-1;min-width:0}
+.setup-ways:has(#way-playwright:checked) [data-way=playwright],.setup-ways:has(#way-keystand:checked) [data-way=keystand]{display:block}
+.setup-way-note{margin:8px 0 14px;color:var(--ks-muted)}
 .setup-when{margin:-8px 0 14px;color:var(--ks-muted)}
 .setup-anytime{margin:22px 0 0;padding:16px 18px;border-radius:var(--ks-radius-lg);background:var(--ks-surface-1);min-width:0}
 .setup-anytime p{margin:0 0 10px;color:var(--ks-ink);font-weight:600}
