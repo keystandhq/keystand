@@ -53,6 +53,10 @@ fields and questions, and how the account can be deleted (button, email address,
 records most of it; `deno task recipe-phases --terms <site> <recording.jsonl>` writes the terms into the recipe and
 `keystand terms <site>` shows them.
 
+**Never delete a test account if the site says that email can't sign up again** (Firecrawl: "After deletion, you can't
+create a new account with this email"). Read the delete warning before confirming, here and in anything you tell another
+agent (Muse) to do. If it says that, stop, leave the account, and record the wording: it is worth showing users.
+
 ## 2. Borrow before inventing (general over specific)
 
 1. Find the nearest existing recipes: `grep -l` the dashboard vendor or flow in `recipes/*.json` (Clerk, WorkOS,
