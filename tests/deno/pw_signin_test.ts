@@ -279,6 +279,27 @@ Deno.test({
 });
 
 Deno.test({
+  name: "playwright sign-in: a second look at a terms page is this run's sign-up only when the caller says so",
+  ignore: !HAVE,
+  async fn() {
+    const terms = `<!doctype html><h1>Almost there</h1><form onsubmit="return false">
+      <label><input type=checkbox id=t> I agree to the Terms of Service and Privacy Policy</label>
+      <button onclick="if (document.getElementById('t').checked) location = '/keys'">Continue</button></form>`;
+    await withSite(
+      { chooser: chooser("me@example.org"), consent: consent("x"), login: terms },
+      async (page, fns) => {
+        const no = await signInSSO(page, plan, fns, { profile: "me@example.org", policy: ALLOW });
+        assertEquals(no.ok, false, JSON.stringify(no));
+        assertEquals(await page.evaluate(() => document.querySelector("input")!.checked), false);
+        const yes = await signInSSO(page, plan, fns, { profile: "me@example.org", policy: ALLOW, signup: true });
+        assert(yes.ok, JSON.stringify(yes));
+        assertEquals(page.url(), "https://demo.test/keys");
+      },
+    );
+  },
+});
+
+Deno.test({
   name: "playwright sign-in: 'no account here yet' follows the site's sign-up link and presses Google again there",
   ignore: !HAVE,
   async fn() {

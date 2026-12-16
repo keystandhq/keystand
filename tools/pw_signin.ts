@@ -77,7 +77,13 @@ export async function signInSSO(
   page: PageWithCtx,
   plan: Pick<PwPlan, "domains" | "keysPage" | "startUrl" | "loginPatterns">,
   fns: SigninFns,
-  o: { profile: string; providers?: string[]; policy?: SigninPolicy },
+  o: {
+    profile: string;
+    providers?: string[];
+    policy?: SigninPolicy;
+    /** this run already pressed the provider (a second look after the site sent it to its terms page) */
+    signup?: boolean;
+  },
 ): Promise<SigninResult> {
   const policy = o.policy ?? DENY_POLICY;
   const providers = o.providers?.length ? o.providers : ["google"];
@@ -104,7 +110,7 @@ export async function signInSSO(
   let route: string | undefined;
   // a sign-up this run may have started (its provider press, or the site's own sign-up link), as in the extension's loop:
   // the site's terms box on the page after it is ticked only then, and still only with sign_up and accept_terms
-  let signup = false;
+  let signup = o.signup === true;
   for (let n = 0; n < 30; n++) {
     await cur.waitForTimeout(n ? 1500 : 300).catch(() => {}); // a provider popup closes itself mid-wait
     if (cur.isClosed()) {

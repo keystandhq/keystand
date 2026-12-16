@@ -159,6 +159,19 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
       }
       r = await run();
       signin = si.steps;
+      // some sites draw the keys page for a moment and only then send a new account to their terms (Voyage): the same
+      // routine gets one more look, still as this run's sign-up. Nothing has been created: a run is never signed out after its create click
+      if (r.status === "needs-login" && si.steps.some((x) => /sso\/(clicked|native-click)/.test(x))) {
+        // deno-lint-ignore no-explicit-any
+        const again = await signInSSO(s.page as any, plan, fns, {
+          profile: o.profileEmail,
+          providers: recipe.signIn?.sso ?? ["google"],
+          policy: o.policy,
+          signup: true,
+        });
+        signin = [...signin, ...again.steps];
+        if (again.ok) r = await run();
+      }
     }
     // the site's terms, asked for on top of the keys page itself
     if (r.status === "error" && r.untouched && r.layers?.page === "terms" && o.profileEmail) {
