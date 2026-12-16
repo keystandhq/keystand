@@ -114,11 +114,11 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
       });
     let r = await run();
     let signin: string[] | null = null;
-    if (r.status === "needs-login" && recipe.signIn?.sso && o.profileEmail) {
+    if (r.status === "needs-login" && o.profileEmail) {
       // deno-lint-ignore no-explicit-any
       const si = await signInSSO(s.page as any, plan, fns, {
         profile: o.profileEmail,
-        providers: recipe.signIn.sso,
+        providers: recipe.signIn?.sso ?? ["google"], // a recipe that names none: the profile's own Google account, like the extension
         policy: o.policy,
       });
       if (!si.ok) {
@@ -171,11 +171,12 @@ if (import.meta.main) {
   };
   const site = a.find((x) =>
     !x.startsWith("--") && a[a.indexOf(x) - 1] !== "--label" && a[a.indexOf(x) - 1] !== "--profile" &&
-    a[a.indexOf(x) - 1] !== "--perm" && a[a.indexOf(x) - 1] !== "--chrome-dir"
+    a[a.indexOf(x) - 1] !== "--perm" && a[a.indexOf(x) - 1] !== "--chrome-dir" &&
+    a[a.indexOf(x) - 1] !== "--profile-dir"
   );
   if (!site) {
     console.error(
-      "usage: pw_get.ts <site> [--label L] [--fresh|--extension] [--profile EMAIL] [--chrome-dir DIR] [--perm P]... [--yes]",
+      "usage: pw_get.ts <site> [--label L] [--fresh|--extension] [--profile EMAIL] [--profile-dir FOLDER] [--chrome-dir DIR] [--perm P]... [--yes]",
     );
     Deno.exit(2);
   }
@@ -199,6 +200,7 @@ if (import.meta.main) {
     mode: a.includes("--extension") ? "extension" : "fresh",
     profileEmail: flag("--profile"),
     chromeDir: flag("--chrome-dir"),
+    profileDirectory: flag("--profile-dir"),
     perms: perms.length ? perms : undefined,
     scopes: Object.keys(scopes).length ? scopes : undefined,
     mint: a.includes("--yes"),
