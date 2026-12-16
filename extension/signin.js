@@ -738,10 +738,13 @@ function signInPage(arg) {
     const birth = vis("input, select, [role=combobox], [role=spinbutton]").some((el) => el.type === "date"
       || /\b(date of birth|birth ?(date|day|year)?|bday|dob|year you were born)\b/.test(lower([el.name, el.id, el.placeholder, el.getAttribute("aria-label"), el.getAttribute("autocomplete"), el.id && (all(`label[for="${el.id.replace(/"/g, "")}"]`)[0] || {}).innerText].filter(Boolean).join(" ").replace(/[_-]/g, " "))));
     if (a.where === "site" && signing && !birth && !vis('input[type="password"]').length) {
-      const ageBoxes = boxes.filter((el) => isAttest(labelOf(el)) && !TERMS.test(labelOf(el)));
+      // a drawn checkbox (Radix) is a role=checkbox button with its real input aria-hidden beside it: the button is the box
+      const drawn = vis("[role=checkbox]").filter((el) => el.tagName !== "INPUT" && !cookieBanner(el) && !formChrome(el));
+      const ageBoxes = [...boxes.filter((el) => el.getAttribute("aria-hidden") !== "true"), ...drawn]
+        .filter((el) => isAttest(labelOf(el)) && !TERMS.test(labelOf(el)));
       const btns = vis("button, [role=button], input[type=submit]").filter((b) => !chrome_(b) && !cookieBanner(b) && !disabled(b)
         && label(b).length <= 80 && isAttest(lower(label(b))));
-      const box = ageBoxes.length === 1 && ageBoxes[0].checked !== true ? ageBoxes[0] : null;
+      const box = ageBoxes.length === 1 && ageBoxes[0].checked !== true && ageBoxes[0].getAttribute("aria-checked") !== "true" ? ageBoxes[0] : null;
       const btn = !ageBoxes.length && btns.length === 1 ? btns[0] : null;
       if (box || btn) ageGate = () => {
         if (!(pol.sign_up && pol.accept_terms)) return stop("terms", "policy");

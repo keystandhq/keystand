@@ -447,3 +447,23 @@ Deno.test({
     });
   },
 });
+
+Deno.test({
+  name: "playwright sign-up: an 18-or-over checkbox drawn as a button is ticked; the drawn marketing box is not",
+  ignore: !HAVE,
+  async fn() {
+    const box = (id: string, words: string) =>
+      `<label><button type=button role=checkbox id=${id} aria-checked=false style="width:20px;height:20px"
+         onclick="event.preventDefault(); this.setAttribute('aria-checked', this.getAttribute('aria-checked') === 'true' ? 'false' : 'true')"></button>
+         <input type=checkbox aria-hidden=true tabindex=-1 style="opacity:0"> ${words}</label>`;
+    const html = `<!doctype html><title>Welcome</title><h1>Create your profile</h1><input placeholder="First name">
+      ${box("age", AGE_LABEL)}${box("mk", "I want to receive updates, special offers, and promotional emails")}
+      <button type=button onclick="window.went = 1">Continue</button>`;
+    await atPath("/app/onboarding", html, async (page, fns) => {
+      const steps = await ageGateSteps(page, domains, fns, who);
+      assertEquals(steps[0], "site -> terms/clicked (age 18+)", JSON.stringify(steps));
+      assertEquals(await page.locator("#age").getAttribute("aria-checked"), "true");
+      assertEquals(await page.locator("#mk").getAttribute("aria-checked"), "false");
+    });
+  },
+});
