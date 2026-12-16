@@ -391,6 +391,20 @@ test("listKeyRows: row button by any of several labels", async () => {
   assert.strictEqual((await engine.listKeyRows({ click: { siteKeyId: "rowfake02", text: ["Revoke", "Remove key"] } })).clicked, false);
 });
 
+test("listKeyRows: one key shown as a card (no table row) stays below the page's navigation (AgentMail)", async () => {
+  // One masked key in a plain card: with no tr / role=row / li to stop at, the climb took the whole page (sidebar, org
+  // switcher and all), so the row held two matching "Delete" style buttons and the revoke was refused.
+  mini.install(["body", ["div", { "data-agent-id": "layout" },
+    ["aside", ["nav", ["a", { href: "/inboxes" }, "Inboxes"], ["button", { "aria-label": "Sign out" }, "Sign out"]]],
+    ["main", ["div", { "data-agent-id": "list" },
+      ["div", { "data-agent-id": "card-one" }, ["span", "keystand-test-key"], ["span", "am_us_abcd\u2022\u2022\u2022"],
+        ["button", { "aria-label": "Delete key: keystand-test-key" }, ""]]]]]]);
+  const rows = await engine.listKeyRows();
+  assert.strictEqual(rows.length, 1);
+  assert.ok(!rows[0].buttons.includes("Sign out"), `the row swallowed the sidebar: ${JSON.stringify(rows[0].buttons)}`);
+  assert.deepStrictEqual(rows[0].buttons, ["Delete key: keystand-test-key"]);
+});
+
 test("listKeyRows: one key on the page stays inside its table row (ElevenLabs)", async () => {
   // One masked key, plus a search box whose "everything..." also looks like a mask: the climb used to
   // stop just below their common ancestor and take the page's nav link ids as the "site key id".

@@ -1414,7 +1414,10 @@ async function listKeyRows(opts) {
     let row = hit;
     // Climb to the widest ancestor holding only this mask, but never past a table/list row: with one
     // key on the page the climb would otherwise swallow the whole page (and its nav links' ids).
-    while (!row.matches("tr, [role=row], li") && row.parentElement && row.parentElement !== document.body && masks(row.parentElement.innerText).length === 1) row = row.parentElement;
+    // ...nor into an ancestor that holds the page's own navigation (a lone key shown as a card has no row element to stop
+    // at: AgentMail's climb took the sidebar and its Sign out button along, so the row had two matching buttons).
+    const chrome = (el) => !!el.querySelector('nav, aside, header, footer, [role=navigation], [role=banner], [data-sidebar]');
+    while (!row.matches("tr, [role=row], li") && row.parentElement && row.parentElement !== document.body && masks(row.parentElement.innerText).length === 1 && !chrome(row.parentElement)) row = row.parentElement;
     if (!found.some(([r]) => r === row)) found.push([row, hit]);
   }
   if (!found.length) {
