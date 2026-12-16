@@ -29,7 +29,7 @@ export type PwStep =
   | { op: "waitFor"; locs: Loc[]; visible: boolean }
   | { op: "select"; locs: Loc[]; option: string[] } & Pickable
   | { op: "viewport"; width: number; height: number }
-  | { op: "mint"; locs: Loc[] } & Pickable
+  | { op: "mint"; locs: Loc[]; capturePrompt?: boolean } & Pickable
   | {
     op: "readKey";
     prefix: string | null;
@@ -147,6 +147,7 @@ export function planRecipe(r: RecipeV2): PwPlan {
           steps.push({
             op: "mint",
             locs,
+            ...(p.capturePrompt ? { capturePrompt: true } : {}),
             ...(p.pick !== undefined ? { pick: p.pick } : {}),
             ...(p.textRe ? { textRe: p.textRe } : {}),
           });

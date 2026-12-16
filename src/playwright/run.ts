@@ -337,6 +337,7 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
   let key = null as string | null; // set inside runStep
   let before = null as Set<string> | null;
   let minted = false;
+  let prompted: string | null = null; // capturePrompt: the create click's prompt() text, dropped once read
   let rowsBefore = null as KeyRow[] | null; // the keys list as it was at the create click
   let mintPage = "";
   let code = null as string | null; // the emailed code, for {code} in a later fill
@@ -391,6 +392,8 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
       if (l) shadow.push({ at, old: needsLogin(page.url(), plan) ? "login" : "not-login", ...l });
     };
     await note("start");
+    // a startUrl that is the login page sends a signed-in visitor on to the app after a moment (comet): give it that
+    for (let n = 0; n < 4 && needsLogin(page.url(), plan); n++) await page.waitForTimeout(1500);
     if (needsLogin(page.url(), plan)) {
       return done("needs-login", { error: `signed out (${hostOf(page.url())})`, layers: await watch.report() });
     }
@@ -450,8 +453,16 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
     switch (s.op) {
       case "goto":
         if (!urlOn(s.url, plan.domains)) throw new Error(`step ${i}: goto leaves the recipe's domains`);
-        await watch.navigate(() => page.goto(s.url, { waitUntil: "domcontentloaded" }));
-        return ok();
+        for (let t = 0;; t++) {
+          try {
+            await watch.navigate(() => page.goto(s.url, { waitUntil: "domcontentloaded" }));
+            return ok();
+          } catch (e) {
+            // the site's own redirect (a sign-in landing) got there first: let it finish, then go once more
+            if (t >= 2 || !/interrupted by another navigation|ERR_ABORTED/.test(String((e as Error).message))) throw e;
+            await page.waitForTimeout(2500);
+          }
+        }
       case "click": {
         for (let attempt = 0; attempt < (s.expect ? 3 : 1); attempt++) {
           const el = await look(s.locs, {
@@ -535,7 +546,18 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
           mintPage = listPageOf(page.url());
           rowsBefore = await rowsBeforeMint(page, engine);
         }
-        await press(el, false, i, true); // the create click is never repeated: a failed press reports what covered it
+        if (s.capturePrompt) {
+          minted = true; // whatever the click does, it is not repeated
+          // a real click may be allowed to copy, and then the site never shows its prompt: refuse the copy in the page, as
+          // a scripted click is refused in the extension (and the key stays off the system clipboard)
+          await (page as unknown as { evaluate(js: string): Promise<unknown> }).evaluate(
+            `(() => { const x = document.execCommand.bind(document);
+              document.execCommand = (c, ...a) => String(c).toLowerCase() === "copy" ? false : x(c, ...a);
+              if (navigator.clipboard) navigator.clipboard.writeText = () => Promise.reject(new Error("refused"));
+              window.clipboardData = undefined; })()`,
+          ).catch(() => {});
+          prompted = await watch.withPromptCapture(() => press(el, false, i, true));
+        } else await press(el, false, i, true); // the create click is never repeated: a failed press reports what covered it
         minted = true;
         return ok("clicked once, never retried");
       }
@@ -567,6 +589,22 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
             await el.click({ timeout: 5000 });
             await page.waitForTimeout(300);
           }
+        }
+        if (s.existing && prompted !== null) {
+          // a one-key site's Copy: only what that click's own prompt held, and only if it is one key-shaped string
+          const v = prompted.trim();
+          prompted = null;
+          if (
+            /^[A-Za-z0-9_.~+/=-]{24,1024}$/.test(v) && /[A-Za-z]/.test(v) && /\d/.test(v) &&
+            v.startsWith(s.prefix ?? "")
+          ) {
+            key = v;
+            return ok(`${key.length} chars`);
+          }
+          throw new Error(`step ${i}: the Copy prompt did not hold a key`);
+        }
+        if (s.existing && !s.locs.length) {
+          throw new Error(`step ${i}: the Copy click showed no prompt to read the key from`); // never the rest of the page
         }
         const t0 = Date.now();
         while (!key && Date.now() - t0 < 15000) {

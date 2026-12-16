@@ -99,6 +99,9 @@ export interface LayerWatch {
   look(): Promise<{ url: string; page: string } | null>;
   /** the kind of native prompt that stopped the run (alert, confirm, prompt), or null */
   nativeStop(): string | null;
+  /** run the create click of a `capturePrompt` recipe: the first prompt() from a page on the recipe's domains during it is
+   * answered Cancel and its default text returned (the key a Copy button falls back to showing). Null: no such prompt. */
+  withPromptCapture(f: () => Promise<void>): Promise<string | null>;
   /** run a navigation of Keystand's own: a beforeunload "Leave" is accepted only inside it */
   navigate<T>(f: () => Promise<T>): Promise<T>;
   counts(): { followed: number; closed: number; bannersDeclined: number; promosClosed: number };
@@ -112,6 +115,7 @@ export function watchLayers(first: LayerPage, o: WatchOpts): LayerWatch {
   const pending: LayerPage[] = [];
   let stop: string | null = null;
   let navigating = false;
+  let capture: { value: string | null } | null = null;
   const n = { followed: 0, closed: 0, bannersDeclined: 0, promosClosed: 0 };
 
   const onDialog = (d: Any) => {
@@ -124,6 +128,14 @@ export function watchLayers(first: LayerPage, o: WatchOpts): LayerWatch {
     if (t === "confirm" && o.nativeConfirm && msg.toLowerCase().includes(o.nativeConfirm.toLowerCase())) {
       d.accept().catch(() => {});
       return;
+    }
+    if (t === "prompt" && capture && capture.value === null) {
+      const at = String(d.page?.()?.url() ?? cur.url());
+      if (at.startsWith("https://") && urlOn(at, o.domains)) {
+        capture.value = String(d.defaultValue() ?? "");
+        d.dismiss().catch(() => {});
+        return;
+      }
     }
     d.dismiss().catch(() => {});
     stop ??= t === "confirm" || t === "prompt" ? t : "alert";
@@ -263,6 +275,17 @@ export function watchLayers(first: LayerPage, o: WatchOpts): LayerWatch {
       return url && page ? { url, page } : null;
     },
     nativeStop: () => stop,
+    async withPromptCapture(f) {
+      const c = { value: null as string | null };
+      capture = c;
+      try {
+        await f();
+        for (let i = 0; i < 12 && c.value === null; i++) await cur.waitForTimeout(250);
+      } finally {
+        capture = null;
+      }
+      return c.value;
+    },
     async navigate(f) {
       navigating = true;
       try {
