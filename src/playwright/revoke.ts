@@ -50,6 +50,17 @@ export interface RevokeOpts {
 const MASK_RE =
   /[•*·●]{3,}\s*(?:key\s+)?ending\s+in\s*[A-Za-z0-9_\-]{3,8}|[A-Za-z0-9_\-]{2,}(?:[•*·●]{3,}[A-Za-z0-9_\-]{0,8}|(?:\.{3,}|…)[A-Za-z0-9_\-]{2,8})|(?:[•*·●]{3,}|\.{3,}|…)[A-Za-z0-9_\-]{3,8}/gi;
 
+interface NativeDialog {
+  type(): string;
+  message(): string;
+  accept(): Promise<void>;
+  dismiss(): Promise<void>;
+}
+type DialogPage = {
+  on(ev: "dialog", fn: (d: NativeDialog) => void): unknown;
+  off(ev: "dialog", fn: (d: NativeDialog) => void): unknown;
+};
+
 interface PageRow {
   n: number;
   text: string;
@@ -88,12 +99,22 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
     loginPatterns: t.loginPatterns ?? [],
   } as PwPlan;
   const need = (what: string): RevokeResult => ({ status: "needs-human", reason: what });
+  // A native confirm is answered OK once, and only when its text contains the recipe's nativeConfirm; anything else is Cancel.
+  const expected = squash(rv.nativeConfirm ?? "").toLowerCase();
+  let answer: "none" | "accepted" | "other" = "none";
+  const onDialog = (d: NativeDialog) => {
+    const ok = answer === "none" && d.type() === "confirm" && squash(d.message()).toLowerCase().includes(expected);
+    answer = ok ? "accepted" : answer === "accepted" ? answer : "other";
+    (ok ? d.accept() : d.dismiss()).catch(() => {});
+  };
+  const dp = page as unknown as DialogPage;
+  let listening = false;
   try {
     if (!urlOn(t.keysPage, t.domains)) {
       return { status: "refused", reason: "the keys page is not on the recipe's own domains" };
     }
-    if (rv.nativeConfirm) {
-      return { status: "error", reason: "a native confirm dialog is not supported by the Playwright runner yet" };
+    if (rv.nativeConfirm != null && (expected.length < 4 || expected === "okay")) {
+      return { status: "refused", reason: "the recipe's nativeConfirm text is too short to identify the prompt" };
     }
     if (!rv.rowButton && !rv.rowButtonSelector) return need("the recipe names no row button");
     await page.goto(t.keysPage, { waitUntil: "domcontentloaded" });
@@ -156,6 +177,10 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
       if ((await b.count()) !== 1) return need(`${await b.count()} controls named ${rv.rowButton} in the row, not one`);
       btn = b;
     }
+    if (rv.nativeConfirm) {
+      dp.on("dialog", onDialog);
+      listening = true;
+    }
     await btn.click({ timeout: 5000 });
     await page.waitForTimeout(400);
 
@@ -210,6 +235,12 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
 
     // 4. proof: the page no longer shows our row
     await page.waitForTimeout(1500);
+    if ((answer as string) === "other") {
+      return {
+        status: "error",
+        reason: "a native prompt that is not the recipe's was cancelled; nothing was confirmed",
+      };
+    }
     const after = await collectRows(page);
     const still =
       matchRows(after.map((r) => ({ display: r.display, text: r.text })), o.key, o.prefix ?? "", o.label, rowText)[0];
@@ -218,5 +249,7 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
       : { status: "revoked", matchedBy: how2, rows: after.length };
   } catch (e) {
     return { status: "error", reason: String((e as Error).message ?? e) };
+  } finally {
+    if (listening) dp.off("dialog", onDialog);
   }
 }

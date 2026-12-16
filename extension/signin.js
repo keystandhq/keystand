@@ -564,9 +564,14 @@ function signInPage(arg) {
     }
     return lower(parts.join(" "));
   };
-  const codeLike = (el) => el.matches(CODE_SEL)
+  // "code" in a name or placeholder is also a postcode, zip, promo or country code: never a one-time code, unless the
+  // field says so itself (WeatherAPI's dashboard: a "City, postcode" search box under an "add an authenticator app" banner).
+  const NOT_OTP = /(post(al)?|zip|area|country|dial(ing)?|promo|coupon|discount|voucher|referr?al|invite)[\s_-]*code/i;
+  const otherCode = (el) => !el.matches("input[autocomplete=one-time-code]")
+    && NOT_OTP.test([el.getAttribute("name"), el.getAttribute("id"), el.getAttribute("placeholder"), el.getAttribute("aria-label"), labelText(el)].join(" "));
+  const codeLike = (el) => !otherCode(el) && (el.matches(CODE_SEL)
     || /\b(code|otp|one-time|passcode|verification code|security code)\b/.test(labelText(el))
-    || (el.getAttribute("inputmode") === "numeric" && /^[4-8]$/.test(el.getAttribute("maxlength") || ""));
+    || (el.getAttribute("inputmode") === "numeric" && /^[4-8]$/.test(el.getAttribute("maxlength") || "")));
   const codeFields = vis("input").filter((el) => codeLike(el) && !["hidden", "checkbox", "radio", "submit", "button", "password", "email", "tel"].includes(el.type));
   const splitBoxes = vis('input[maxlength="1"]').filter((el) => !["checkbox", "radio", "hidden"].includes(el.type));
   // A one-time code split over one-character boxes (Zilliz: six boxes, one digit each) is ONE code field: 4 to 8

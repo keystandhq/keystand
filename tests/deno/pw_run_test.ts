@@ -410,3 +410,31 @@ Deno.test({
     });
   },
 });
+
+Deno.test({
+  name: "playwright revoke: a native confirm is accepted only when its text is the recipe's, else cancelled",
+  ignore: !HAVE,
+  async fn() {
+    const html = (msg: string) =>
+      `<!doctype html><title>Keys</title><table><tbody>
+      <tr><td>ks-test-native</td><td><button onclick="if(confirm('${msg}'))this.closest('tr').remove()">Delete</button></td></tr>
+      <tr><td>Main</td><td><button>Delete</button></td></tr></tbody></table>`;
+    const target = {
+      site: "nat",
+      domains: ["nat.test"],
+      keysPage: "https://nat.test/keys",
+      revoke: { rowText: "{label}", rowButton: "Delete", nativeConfirm: "Delete this API key?" },
+    };
+    const opts = { label: "ks-test-native", key: "unused", approve: () => Promise.resolve(true) };
+    await withPage("nat.test", { "/**": html("Delete this API key? Apps using it will stop.") }, async (page) => {
+      const r = await runRevoke(page, target, opts);
+      assertEquals(r.status, "revoked", r.reason);
+    });
+    await withPage("nat.test", { "/**": html("Delete your whole account?") }, async (page) => {
+      const r = await runRevoke(page, target, opts);
+      assertEquals(r.status, "error");
+      assert(/was cancelled/.test(r.reason!), String(r.reason));
+      assertEquals(await page.locator("tbody tr").count(), 2);
+    });
+  },
+});

@@ -1184,3 +1184,21 @@ test("drive fill {code} on one box of a split code fills the whole group, one di
   assert.deepStrictEqual(S.signInPage({ where: "site", fillCode: "482913", mark: "kfill2", policy: ALL }), { filled: false, why: "not-a-code-field" });
   assert.strictEqual(d2.querySelector("#n").value, "");
 });
+
+test("a postcode, zip or promo box beside a 'use an authenticator app' banner is not an authenticator page", () => {
+  const banner = ["p", "Protect your account and API keys. Add a passkey or an authenticator app."];
+  for (const attrs of [
+    { type: "text", id: "wad-try-q", "aria-label": "Location", placeholder: "City, postcode, lat,lon or IP" },
+    { type: "text", name: "zipcode" },
+    { type: "text", id: "postal-code" },
+    { type: "text", placeholder: "Promo code" },
+    { type: "text", "aria-label": "Referral code" },
+    { type: "text", name: "country_code" },
+  ]) {
+    assert.notStrictEqual(run(["body", ["h1", "Welcome back"], banner, ["input", attrs], ["button", "Save"]], LOGIN).res.reason, "authenticator", JSON.stringify(attrs));
+  }
+  // real code boxes still stop, also one that declares itself
+  for (const attrs of [{ name: "code" }, { placeholder: "6-digit code" }, { id: "totpPin", "aria-label": "Enter code" }, { name: "postcode", autocomplete: "one-time-code" }]) {
+    assert.strictEqual(run(["body", ["h1", "Two-factor authentication"], ["p", "Enter the code from your authenticator app"], ["input", attrs], ["button", "Verify"]], LOGIN).res.reason, "authenticator", JSON.stringify(attrs));
+  }
+});
