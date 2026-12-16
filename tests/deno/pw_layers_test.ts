@@ -1,6 +1,7 @@
 // The Playwright runner's awareness of layers (src/playwright/layers.ts): popups and new tabs, native dialogs, open dialogs,
 // consent banners, promo modals, frames, frame chains, and the report of what covered a control. Live Chromium on stand-in
 // pages (no network, no real site); skipped without a browser (KEYSTAND_PW_LIVE=1).
+import { declineBanners } from "../../src/playwright/layers.ts";
 import { assert, assertEquals } from "./_assert.ts";
 import { planRecipe } from "../../src/playwright/plan.ts";
 import { runPlan } from "../../src/playwright/run.ts";
@@ -125,6 +126,27 @@ Deno.test({
     });
   },
 });
+
+for (const words of ["Reject Non-Essential", "Reject optional", "Reject All, Except Strictly Necessary"]) {
+  Deno.test({
+    name: `layers: a banner whose decline button says "${words}" is declined`,
+    ignore: !HAVE,
+    async fn() {
+      const core = await import(Deno.env.get("KEYSTAND_PW_CORE") ?? ["npm:playwright-core", "1.66.0"].join("@"));
+      const b = await (core.chromium ?? core.default.chromium).launch({ channel: "chrome", headless: true });
+      try {
+        const page = await b.newPage();
+        await page.setContent(`<div id=cookie-banner style="position:fixed;inset:0">
+          <button onclick="document.title='accepted'">Accept All</button>
+          <button onclick="document.title='rejected';this.parentElement.remove()">${words}</button></div>`);
+        assertEquals(await declineBanners(page), 1);
+        assertEquals(await page.title(), "rejected");
+      } finally {
+        await b.close();
+      }
+    },
+  });
+}
 
 Deno.test({
   name: "layers: a consent banner is declined, never accepted, and the control it covered is pressed",
