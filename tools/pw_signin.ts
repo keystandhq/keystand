@@ -102,6 +102,7 @@ export async function signInSSO(
   let slow = 0; // a site can take seconds to send the browser to the provider after the press
   let landed = { url: "", looks: 0 };
   let blank = 0; // a provider's page draws its account list seconds after it opens
+  let leaving = 0; // after its Continue is pressed, a consent page sits without the button until it redirects
   let route: string | undefined;
   // a sign-up this run may have started (its provider press, or the site's own sign-up link), as in the extension's loop:
   // the site's terms box on the page after it is ticked only then, and still only with sign_up and accept_terms
@@ -250,6 +251,13 @@ export async function signInSSO(
     }
     if (r.outcome === "stopped" && r.reason === "provider-unknown" && where === "provider" && blank < 6) {
       blank++; // nothing is pressed on a page the routine doesn't recognise, only looked at again (about 9 s)
+      continue;
+    }
+    if (
+      r.outcome === "stopped" && r.reason === "no-accept-button" && where === "provider" &&
+      steps.some((x) => /-> consent\/clicked$/.test(x)) && leaving < 8
+    ) {
+      leaving++; // nothing is pressed, only looked at again (about 12 s)
       continue;
     }
     if (r.outcome === "stopped" && r.reason === "no-route" && where === "site" && looks < 5) {

@@ -158,9 +158,10 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
       // The routine only knows sign-in pages, so the same page is "signup-form" to it on one site, "sso-no-effect" on the
       // next (Xata's "Update Account Information") and "no-route" on a third (Speechmatics' /onboarding, already signed in).
       const form = !si.ok && o.policy?.sign_up &&
-          /^(signup-form|sso-no-effect|no-route|too-many-steps)$/.test(si.reason ?? "") &&
-          // deno-lint-ignore no-explicit-any
-          await firstTimePage(s.page as any)
+          (si.reason === "signup-form" ||
+            /^(sso-no-effect|no-route|too-many-steps)$/.test(si.reason ?? "") &&
+              // deno-lint-ignore no-explicit-any
+              await firstTimePage(s.page as any))
         // deno-lint-ignore no-explicit-any
         ? await answerWelcome(s.page as any, plan.domains, o.profileEmail, !!o.policy.accept_terms)
         : [];
