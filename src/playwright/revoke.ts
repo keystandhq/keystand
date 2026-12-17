@@ -37,6 +37,12 @@ export interface RevokeSpec {
   /** a site that keeps a revoked key's row (Luma, Runway): the word our own row shows once the key has ended. Our row,
    * pinned as for the revoke, must show it as a cell of its own and no longer offer the row button */
   goneStatus?: string | null;
+  /** the confirm is drawn inside the key's own row instead of a dialog (Deepgram): confirmButton is looked for only in our
+   * pinned row, among buttons that were not there before our press, and must be exactly one */
+  inlineConfirm?: boolean | null;
+  /** Deepgram only: its confirm is a fixed overlay with no dialog role that does not name the key. This is the sentence it
+   * must show (see OVERLAY_CONFIRM) */
+  overlayConfirm?: string | null;
 }
 
 export interface RevokeTarget {
@@ -410,6 +416,16 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
       if (stop) return { ...stop, matchedBy: how2 };
     } else {
       await markDialogs(page);
+      if (rv.overlayConfirm) {
+        if (!overlayAllowed(t.site, t.domains, rv)) {
+          return { status: "refused", reason: "an overlay confirm is Deepgram's alone; nothing was pressed" };
+        }
+        await pinInline(page, row.n);
+        if ((await overlayConfirmIn(page, o.label)).open) {
+          return { status: "refused", reason: "the confirm was already open before our press; nothing was pressed" };
+        }
+      }
+      if (rv.inlineConfirm) await pinInline(page, row.n);
       await btn.click({ timeout: 5000 });
       await page.waitForTimeout(400);
 
@@ -443,7 +459,7 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
       }
 
       // 3. the confirm dialog: it must not be about another key. Then type the name if asked, and press its button
-      if (rv.confirmType || rv.confirmButton || rv.expire) {
+      if (!rv.inlineConfirm && !rv.overlayConfirm && (rv.confirmType || rv.confirmButton || rv.expire)) {
         await adoptPlainModal(page, o.label);
         const wrong = await dialogNamesAnother(page, row.n);
         if (wrong) {
@@ -496,7 +512,50 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
         }
         await field.fill(typed, { timeout: 5000 });
       }
-      if (rv.confirmButton) {
+      if (rv.overlayConfirm) {
+        let found = await overlayConfirmIn(page, o.label);
+        for (let w = 0; !found.open && w < 10; w++) {
+          await page.waitForTimeout(500);
+          found = await overlayConfirmIn(page, o.label);
+        }
+        if (!found.ok) {
+          return {
+            status: "refused",
+            reason: `${found.why}; nothing was confirmed (the row control was pressed once)`,
+          };
+        }
+        await page.locator("[data-ks-overlay]").click({ timeout: 5000 });
+      } else if (rv.confirmButton && rv.inlineConfirm) {
+        const names = [rv.confirmButton].flat();
+        let found = await inlineConfirmIn(page, names, o.label, row.display);
+        for (let w = 0; found.inRow === 0 && w < 10; w++) {
+          await page.waitForTimeout(500);
+          found = await inlineConfirmIn(page, names, o.label, row.display);
+        }
+        const pressed = "nothing was confirmed (the row control was pressed once)";
+        if (!found.ours) {
+          return { status: "refused", reason: `our key's row is no longer the row we pressed; ${pressed}` };
+        }
+        if (found.inRow > 1) {
+          return {
+            status: "refused",
+            reason: `${found.inRow} confirm buttons appeared in our row, not one; ${pressed}`,
+          };
+        }
+        if (found.inRow !== 1) {
+          return {
+            status: "error",
+            reason: `no confirm button appeared in our key's row${
+              found.outside ? ` (${found.outside} appeared outside it, not pressed)` : ""
+            }; ${pressed}`,
+          };
+        }
+        const b = page.locator("[data-ks-inline]");
+        if ((await b.count()) !== 1 || await pressRevokesMany(b)) {
+          return { status: "refused", reason: `the confirm button in our row could not be told apart; ${pressed}` };
+        }
+        await b.click({ timeout: 5000 });
+      } else if (rv.confirmButton) {
         const scope = page.locator(NEW_DIALOG);
         const vis: PwLocator[] = [];
         for (const name of [rv.confirmButton].flat()) {
@@ -606,12 +665,16 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
         continue;
       }
       seen = false;
-      // with no other row but the column headings, those are what says the list is back, once nothing is still loading
+      // with no other row but the column headings, those are what says the list is back, once nothing is still loading.
+      // An overlay confirm does not say which key it deletes: every other row that was here must still be here.
       const known = others.length ? others : headers;
-      const drawn = !known.length ||
-        (after.some((r) => known.includes(rowStable(r.text))) && (others.length > 0 || !await stillLoading(page)));
+      const left = after.map((r) => rowStable(r.text));
+      const drawn = rv.overlayConfirm && others.length
+        ? others.every((x) => left.includes(x))
+        : !known.length || (left.some((x) => known.includes(x)) && (others.length > 0 || !await stillLoading(page)));
       // deleting the last key takes the list's own furniture with it (Honeycomb): the list saying it has no keys is the list
-      const empty = !drawn && emptyCanProve && EMPTY_LIST_RE.test(listText ?? text);
+      const empty = !drawn && emptyCanProve && (!rv.overlayConfirm || !others.length) &&
+        EMPTY_LIST_RE.test(listText ?? text);
       clean = text.trim() && (drawn || empty) ? clean + 1 : 0;
       // with no other row to know the list by, it is given longer to draw our row if it is going to
       if (clean >= (others.length && !empty ? 2 : 5)) return { status: "revoked", matchedBy: how2, rows: after.length };
@@ -848,6 +911,105 @@ async function rowSaysGone(page: unknown, n: number, status: string, button: str
       `${b.innerText} ${b.getAttribute("aria-label") ?? ""}`.toLowerCase().includes(button.toLowerCase())
     );
   }, [String(n), status, button]).catch(() => false);
+}
+
+/** Before the row button is pressed: keep hold of our row's element, and note every control already on the page. */
+async function pinInline(page: unknown, n: number): Promise<void> {
+  const p = page as { evaluate(f: (n: number) => void, n: number): Promise<unknown> };
+  await p.evaluate((n: number) => {
+    document.querySelectorAll("[data-ks-pin]").forEach((e) => e.removeAttribute("data-ks-pin"));
+    document.querySelectorAll("button, [role=button], input[type=submit]").forEach((e) =>
+      e.setAttribute("data-ks-before", "")
+    );
+    document.querySelector(`[data-ks-row="${n}"]`)?.setAttribute("data-ks-pin", "");
+  }, n);
+}
+
+/** After the press: the shown, enabled buttons named exactly like the recipe's confirm that were not there before. `ours`
+ * is false unless the pinned element is still in the page and still shows our key's name or masked display. The one
+ * button in our row is tagged data-ks-inline; with any other count nothing is tagged. */
+function inlineConfirmIn(
+  page: unknown,
+  names: string[],
+  label: string,
+  display: string | null,
+): Promise<{ ours: boolean; inRow: number; outside: number }> {
+  const p = page as {
+    evaluate(
+      f: (a: [string[], string, string]) => { ours: boolean; inRow: number; outside: number },
+      a: [string[], string, string],
+    ): Promise<{ ours: boolean; inRow: number; outside: number }>;
+  };
+  return p.evaluate(([names, label, display]: [string[], string, string]) => {
+    document.querySelectorAll("[data-ks-inline]").forEach((e) => e.removeAttribute("data-ks-inline"));
+    const sq = (s: string) => s.replace(/\s+/g, " ").trim();
+    const row = document.querySelector<HTMLElement>("[data-ks-pin]");
+    const text = row ? sq(row.innerText) : "";
+    const ours = !!row && ((!!label && text.includes(label)) || (!!display && text.includes(sq(display))));
+    const want = names.map((x) => sq(x).toLowerCase());
+    const fresh = Array.from(document.querySelectorAll<HTMLButtonElement>("button, [role=button], input[type=submit]"))
+      .filter((b) =>
+        !b.hasAttribute("data-ks-before") && b.getClientRects().length > 0 && !b.disabled &&
+        b.getAttribute("aria-disabled") !== "true" &&
+        want.includes(sq(b.innerText || b.getAttribute("aria-label") || b.value || "").toLowerCase())
+      );
+    const mine = ours ? fresh.filter((b) => row!.contains(b)) : [];
+    if (mine.length === 1) mine[0].setAttribute("data-ks-inline", "");
+    return { ours, inRow: mine.length, outside: fresh.length - mine.length };
+  }, [names, label, display ?? ""]);
+}
+
+/** The one confirm that may be pressed outside a dialog and outside the row (decided by the user 2026-12-17). */
+const OVERLAY_CONFIRM = {
+  site: "deepgram",
+  domain: "deepgram.com",
+  sentence: "Delete this API key? This will remove access for all apps and integrations that use this key.",
+  button: "Delete key",
+};
+
+function overlayAllowed(site: string, domains: string[], rv: { [k: string]: unknown }): boolean {
+  return site === OVERLAY_CONFIRM.site && rv.overlayConfirm === OVERLAY_CONFIRM.sentence &&
+    rv.confirmButton === OVERLAY_CONFIRM.button && domains.length > 0 &&
+    domains.every((d) => d === OVERLAY_CONFIRM.domain || d.endsWith(`.${OVERLAY_CONFIRM.domain}`));
+}
+
+/** Is Deepgram's confirm on the page, and may its button be pressed? `open`: the sentence is shown at all. `ok`: it is
+ * in one fixed box with no dialog role and no row in it, our pinned row still shows our name, and there is exactly one
+ * "Delete key" button on the page, inside that box, that was not there before our press (tagged data-ks-overlay). */
+function overlayConfirmIn(page: unknown, label: string): Promise<{ open: boolean; ok: boolean; why: string }> {
+  const p = page as {
+    evaluate(
+      f: (a: string[]) => { open: boolean; ok: boolean; why: string },
+      a: string[],
+    ): Promise<{ open: boolean; ok: boolean; why: string }>;
+  };
+  return p.evaluate(([sentence, button, label]: string[]) => {
+    document.querySelectorAll("[data-ks-overlay]").forEach((e) => e.removeAttribute("data-ks-overlay"));
+    const sq = (s: string) => s.replace(/\s+/g, " ").trim();
+    const no = (why: string, open = true) => ({ open, ok: false, why });
+    if (!sq(document.body.innerText).includes(sentence)) return no("the confirm's sentence is not on the page", false);
+    const shown = (e: Element) => e.getClientRects().length > 0;
+    const all = Array.from(document.querySelectorAll<HTMLButtonElement>("button, [role=button], input[type=submit]"))
+      .filter((b) => shown(b) && sq(b.innerText || b.getAttribute("aria-label") || b.value || "") === button);
+    if (all.length !== 1) return no(`${all.length} ${button} buttons are on the page, not one`);
+    const b = all[0];
+    if (b.hasAttribute("data-ks-before") || b.disabled) return no(`the ${button} button was there before our press`);
+    let box: HTMLElement | null = b.parentElement;
+    while (box && getComputedStyle(box).position !== "fixed") box = box.parentElement;
+    if (!box || !sq(box.innerText).includes(sentence)) {
+      return no(`the ${button} button is not in an overlay with that sentence`);
+    }
+    if (
+      box.closest("[role=dialog], [role=alertdialog], [aria-modal=true], dialog") ||
+      box.querySelector("[data-ks-pin], tr")
+    ) {
+      return no("the overlay is not the plain box the recipe describes");
+    }
+    const row = document.querySelector<HTMLElement>("[data-ks-pin]");
+    if (!row || !sq(row.innerText).includes(label)) return no("our key's row is no longer the row we pressed");
+    b.setAttribute("data-ks-overlay", "");
+    return { open: true, ok: true, why: "" };
+  }, [OVERLAY_CONFIRM.sentence, OVERLAY_CONFIRM.button, label]);
 }
 
 async function markDialogs(page: unknown): Promise<void> {

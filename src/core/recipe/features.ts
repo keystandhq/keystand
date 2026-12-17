@@ -261,6 +261,8 @@ export const UNGATED: string[] = [
   "revoke.openVia",
   "revoke.listSelector",
   "revoke.goneStatus",
+  "revoke.inlineConfirm",
+  "revoke.overlayConfirm",
   // v1 step fields every engine reads (action itself is core; a value gate may still apply)
   "steps[].action",
   "steps[].note",

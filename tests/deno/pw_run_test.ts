@@ -1022,6 +1022,109 @@ Deno.test({
   },
 });
 
+// a list whose delete confirm is drawn inline; `where` says where the page draws it after our Delete is pressed
+const INLINE = (where: "ours" | "other-row" | "outside" | "two") =>
+  `<!doctype html><title>keys</title>
+<table><tbody><tr id=theirs><td>production</td><td id=tc><button>Delete</button></td></tr><tr id=ours><td>ks-test-ours</td><td id=oc><button id=del>Delete</button></td></tr></tbody></table>
+<div id=out></div>
+<script>window.pressed=0; const end=()=>{ours.remove()};
+const mk=(into)=>{const b=document.createElement('button'); b.textContent='Delete key'; b.onclick=()=>{localStorage.pressed=1; localStorage.gone=1; end()}; into.appendChild(b)};
+del.onclick=()=>{${
+    { ours: "mk(oc)", "other-row": "mk(tc)", outside: "mk(out)", two: "mk(oc); mk(oc)" }[where]
+  }}; if(localStorage.gone) end();</script>`;
+
+for (
+  const [where, want, why] of [
+    ["ours", "revoked", "the confirm in our own row is pressed"],
+    ["other-row", "error", "a confirm that appears in another row is not pressed"],
+    ["outside", "error", "a confirm that appears outside any row is not pressed"],
+    ["two", "refused", "two confirms in our row are refused"],
+  ] as const
+) {
+  Deno.test({
+    name: `playwright revoke: inline confirm: ${why}`,
+    ignore: !HAVE,
+    async fn() {
+      const target = {
+        ...divTarget,
+        revoke: { ...divTarget.revoke, confirmButton: "Delete key", inlineConfirm: true },
+      };
+      await withPage("divs.test", { "/**": INLINE(where) }, async (page) => {
+        const r = await runRevoke(page, target, divOpts);
+        assertEquals(r.status, want, JSON.stringify(r));
+        const p = page as unknown as { evaluate(f: () => string | null): Promise<string | null> };
+        const pressed = await p.evaluate(() => localStorage.getItem("pressed"));
+        assertEquals(pressed, where === "ours" ? "1" : null);
+      });
+    },
+  });
+}
+
+Deno.test({
+  name: "playwright revoke: inline confirm: without the recipe's opt-in the button in our row is not pressed",
+  ignore: !HAVE,
+  async fn() {
+    const target = { ...divTarget, revoke: { ...divTarget.revoke, confirmButton: "Delete key" } };
+    await withPage("divs.test", { "/**": INLINE("ours") }, async (page) => {
+      const r = await runRevoke(page, target, divOpts);
+      assertEquals(r.status === "revoked", false, JSON.stringify(r));
+      const p = page as unknown as { evaluate(f: () => string | null): Promise<string | null> };
+      assertEquals(await p.evaluate(() => localStorage.getItem("pressed")), null);
+    });
+  },
+});
+
+// Deepgram's confirm: a fixed box with no dialog role, outside the table, that does not name the key
+const SENTENCE = "Delete this API key? This will remove access for all apps and integrations that use this key.";
+type OverlayCase = "ours" | "already" | "sentence" | "two" | "vanish";
+const OVERLAY = (kind: OverlayCase) =>
+  `<!doctype html><title>keys</title>
+<table><tbody><tr id=theirs><td>production</td><td><button>Delete API key</button></td></tr><tr id=ours><td>ks-test-ours</td><td><button id=del>Delete API key</button></td></tr></tbody></table>
+<div id=out></div>
+<script>const end=()=>{ours.remove(); ${kind === "vanish" ? "theirs.remove();" : ""}};
+const open=()=>{out.innerHTML='<div style="position:fixed;top:20%;left:20%;background:#fff"><p>${
+    kind === "sentence" ? "Delete this project? This will remove everything in it." : SENTENCE
+  }</p><button class=c>Delete key</button>${kind === "two" ? "<button class=c>Delete key</button>" : ""}</div>';
+  out.querySelectorAll('.c').forEach(b=>b.onclick=()=>{localStorage.pressed=1; localStorage.gone=1; out.innerHTML=''; end()})};
+${kind === "already" ? "open();" : ""} del.onclick=()=>{open()}; if(localStorage.gone) end();</script>`;
+
+for (
+  const [kind, optIn, site, pressed, ok, why] of [
+    ["ours", true, "deepgram", true, true, "the one overlay that appeared after our press is confirmed"],
+    ["already", true, "deepgram", false, false, "an overlay already open before our press is not pressed"],
+    ["sentence", true, "deepgram", false, false, "an overlay with a different sentence is not pressed"],
+    ["two", true, "deepgram", false, false, "two Delete key buttons are not pressed"],
+    ["ours", false, "deepgram", false, false, "without the recipe's opt-in it is not pressed"],
+    ["ours", true, "divs", false, false, "another site's recipe cannot opt in"],
+    ["vanish", true, "deepgram", true, false, "another row vanishing with ours is not a success"],
+  ] as const
+) {
+  Deno.test({
+    name: `playwright revoke: overlay confirm: ${why}`,
+    ignore: !HAVE,
+    async fn() {
+      const target = {
+        ...divTarget,
+        site,
+        domains: ["deepgram.com"],
+        keysPage: "https://console.deepgram.com/keys",
+        revoke: {
+          rowText: "{label}",
+          rowButton: "Delete API key",
+          confirmButton: "Delete key",
+          ...(optIn ? { overlayConfirm: SENTENCE } : {}),
+        },
+      };
+      await withPage("console.deepgram.com", { "/**": OVERLAY(kind) }, async (page) => {
+        const r = await runRevoke(page, target, divOpts);
+        assertEquals(r.status === "revoked", ok, JSON.stringify(r));
+        const p = page as unknown as { evaluate(f: () => string | null): Promise<string | null> };
+        assertEquals(await p.evaluate(() => localStorage.getItem("pressed")), pressed ? "1" : null, JSON.stringify(r));
+      });
+    },
+  });
+}
+
 const WITH_LOG = (deletes: boolean) =>
   `<!doctype html><title>keys</title>
 <table id=keys><tbody><tr><td>production</td><td><button id=other>Delete</button></td></tr><tr id=ours><td>ks-test-ours</td><td><button id=del>Delete</button></td></tr></tbody></table>
