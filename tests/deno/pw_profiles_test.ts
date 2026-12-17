@@ -78,6 +78,8 @@ Deno.test("--use makes a paired profile the default and keeps the other", async 
 Deno.test("the token in the environment is never paired or stored as another profile's", async () => {
   const x = await ctx();
   const s = setup(HOME_TOKEN);
+  // only the Default profile's Chrome answers to the token in the environment
+  s.io.ping = (_r, p) => Promise.resolve(p === "Default");
   assertEquals(await cmdPairPlaywright(x.c, {}, s.io), 0);
   assertEquals((await findPwToken("Default", s.io, x.home))?.where, "environment");
   assertEquals(await findPwToken("Profile 2", s.io, x.home, true), null);
