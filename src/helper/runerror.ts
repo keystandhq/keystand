@@ -62,6 +62,8 @@ function ownParts(e: string, info: unknown): string {
   let rest = e.replace(/\s+/g, " ").trim();
   const prefix = RUNNER_PREFIXES.find((p) => rest.startsWith(p)) ?? "";
   rest = rest.slice(prefix.length);
+  // only the Playwright runner's own errors are said again: a drive or extension error stays wholly removed
+  if (!prefix && !/^step \d{1,3}: /.test(rest)) return AGENT_TEXT_REMOVED;
   if (prefix && OWN_CONNECT_ERRORS.has(rest)) return prefix + rest;
   let kept = prefix;
   const step = rest.match(/^step \d{1,3}: /)?.[0] ?? "";

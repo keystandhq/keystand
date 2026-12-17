@@ -153,7 +153,9 @@ Deno.test("zero dependencies: no imports map, no lockfile, every import is relat
         assert(
           spec.startsWith("./") || spec.startsWith("../") || spec === "node:sqlite" ||
             // keystand-playwright is the one binary with a dependency compiled in (docs/browser-backend.md)
-            (f.endsWith("/tools/pw_bin.ts") && /^npm:playwright-core@/.test(spec)),
+            (f.endsWith("/tools/pw_bin.ts") && /^npm:playwright-core@/.test(spec)) ||
+            // and its Linux shim patches the node:fs that playwright-core sees (part of Deno itself)
+            (f.endsWith("/tools/pw_linux.ts") && spec === "node:fs"),
           `${f}: non-relative import ${spec}`,
         );
       }

@@ -427,7 +427,7 @@ Deno.test("a filtered run error keeps Keystand's own words, step and kind; the p
       `the Playwright run failed: page.goto: Timeout 30000ms exceeded. ${R} (step-failed, step 4)`,
     ],
     [`the Playwright run failed: ${evil}`, `the Playwright run failed: ${R} (step-failed, step 4)`],
-    [evil, `${R} (step-failed, step 4)`],
+    [evil, R],
   ];
   for (const [raw, want] of cases) {
     assertEquals(agentText(raw, 400), R, raw);
