@@ -4,6 +4,7 @@
 // A key's revoke through Playwright for recipes that find the row by the key's name alone (revoke.rowText = "{label}"), so the key
 // itself is never needed. Without --yes nothing is clicked. For a recipe that needs the key's tail, use `keystand revoke`.
 import { type RevokeResult, runRevoke } from "../src/playwright/revoke.ts";
+import { checkKey } from "./pw_check.ts";
 import { connectExtension, launchFresh } from "./pw_connect.ts";
 
 const ROOT = new URL("../", import.meta.url);
@@ -70,6 +71,8 @@ try {
     label,
     key,
     approve: () => Promise.resolve(a.includes("--yes")),
+    // only with the key itself: what an expiry is proved by
+    ...(envFile && recipe.check ? { works: () => checkKey(recipe, key) } : {}),
   });
 } finally {
   await s.close();
