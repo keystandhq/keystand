@@ -184,6 +184,15 @@ keystand match <id> --pick [--json]    # a human at a terminal picks the row (st
                                      # the row with the vault's site key id; needed once per key adopted
                                      # from a vault before rotate/revoke (else needs_human, reason confirm_row)
 keystand revoke <id> --yes [--json]    # row-scoped revoke on the site; only at certain/strong confidence; keystand.result/1
+keystand revoke --site <site> --discovered [--account A] [--json]
+                                     # keys Keystand didn't make (decided 2026-12-17): runs `discover <site>` (read-only), lists the
+                                     # live found keys (name, the mask as the site shows it, created / last used when
+                                     # known, "revocable" = pinned by the site's own key id, else "revoke by hand"), then at a
+                                     # terminal asks y/N per revocable key (it says "used N days ago; apps using it will stop
+                                     # working") and revokes each yes one at a time through the normal revoke (never retried).
+                                     # --json or no terminal: the list (keystand.revoke-found/1) and exit 2, nothing revoked.
+                                     # `revoke <id>` of one found key at a terminal asks the same question; a standing
+                                     # revoke_approval never answers it for a key used in the last 30 days
                                      # delivered[].result per copy: deleted|absent|superseded|left_alone (another value
                                      # there now: nothing deleted, pointer dropped, `why`); AWS copies note the recovery window
 # several machines (docs/multi-machine.md; both builds):
@@ -329,6 +338,12 @@ printed or put in a URL, argv or env.
   session, takes `--profile`/`KEYSTAND_PROFILE` per call; `info --session NAME` asks about that session's own profile (a
   `--profile` still wins), so several connected profiles need no `--profile` there. `revoke` prefers the profile the
   ledger says made the key.
+- **Default profile:** `keystand settings set default_profile <email>` (a human at a terminal; `keystand setup` offers
+  it) makes a command that names no `--profile` run in that profile when several are connected, so agents never need to
+  name one. It comes after `--profile`, `--account` and the site's `profiles set` pin, before the "one signed in"
+  inference, and is only consulted with more than one connected profile. If it isn't connected: 409 `kind:
+  default-not-connected` (`get` exits 2), never another profile. Playwright: with several pairings and no `--profile`,
+  the default picks the pairing (not paired: kind `profile`). Clear it: `keystand settings unset default_profile`.
 - `keystand profiles scan [site...]` (default: every recipe) sends a **`probe` job** (engine 5) to each connected
   profile, one profile and one site at a time. `probeSite` in `background.js` never creates or clicks anything: recipe
   `loginCookie` presence first (no tab); else one background tab on `keysPage` (or `startUrl`), closed afterwards,
