@@ -347,6 +347,11 @@ fakeTest("engine 7: revokeOnSite queues revokeJobArgs' job (+ recipeMeta) for ev
           assertEquals(body.error, prob);
           continue;
         }
+        // engine-14 revokes run in Playwright only: the extension is never handed one
+        if ((need ?? 0) >= 14) {
+          assertEquals(sent.length, 0, `${cases[i].recipe.site} #${i}`);
+          continue;
+        }
         assertEquals(sent.length, 1);
         const { recipeMeta, keyRegex: _kr, ...rest } = sent[0].args;
         assertEquals(sent[0].cmd, "revoke");

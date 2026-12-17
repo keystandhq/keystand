@@ -92,7 +92,8 @@ Deno.test("engine 7 fields: v1 -> v2 -> v1 keeps reveal and confirmType; v2 lint
     const v2 = v1ToV2(r);
     assertEquals(v2ToV1(v2), normalizeV1(r), site);
     assertEquals(lintV2(v2, site, { registry: REG, tier: "verified" })[0], [], site);
-    assertEquals(recipeMinEngine(r), JSON.stringify(r).includes('"reveal"') ? 9 : 7, site);
+    const j = JSON.stringify(r);
+    assertEquals(recipeMinEngine(r), j.includes('"optional"') ? 13 : j.includes('"reveal"') ? 9 : 7, site);
   }
   const fc = v1ToV2(await readJson(`${ROOT}/recipes/firecrawl.json`));
   const rk = fc.steps.find((s: Obj) => s.name === "keystand.readKey");
