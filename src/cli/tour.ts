@@ -35,6 +35,7 @@ import { buildPlan, gather, type PlanDeps } from "./plan.ts";
 import { call as helperCall, type Ctx, HelperDown, UsageError } from "./next.ts";
 import { requestGet } from "./phase4.ts";
 import { env } from "../core/compat.ts";
+import { freshen } from "../core/latest.ts";
 
 // deno-lint-ignore no-explicit-any
 type Obj = Record<string, any>;
@@ -82,6 +83,8 @@ export interface TourIO {
   assess: (site: TourSite) => Promise<Assess>;
   /** `keystand get <site>` (a keystand.result/1 object); fresh: `--new`, because the keys here are other accounts' */
   get: (site: TourSite, quiet: boolean, fresh?: boolean) => Promise<Obj>;
+  /** "has this site's recipe changed?", once per tour (src/core/latest.ts); absent in tests */
+  check?: (site: TourSite) => Promise<void>;
   /** the key value for a ledger id, or null when no store gives it back. Used only as a request header. */
   readKey: (id: string) => Promise<string | null>;
   /** where a ledger key is ({store, to, path?}; path: this folder's .env, when the key's .env copy is that one) */
@@ -105,6 +108,7 @@ export interface Place {
 export function realIO(c: Ctx, profile: string | null = null, deps: PlanDeps = {}): TourIO {
   return {
     folder: () => Deno.cwd(),
+    check: (site) => freshen({ command: "tour", site }, c.places),
     stdinTty: () => {
       try {
         return Deno.stdin.isTerminal();
@@ -375,6 +379,7 @@ export async function cmdTour(c: Ctx, pos: string[], flags: Flags, over?: TourIO
 
   // 2. the key
   await writeTour(c.home, { state: "in-progress", stage: "getting-key", site }, io.now());
+  await io.check?.(site);
   let keyId: string | null = a.instant?.id ?? null;
   let places: Place[] = [];
   let partial = false;

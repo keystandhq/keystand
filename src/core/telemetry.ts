@@ -23,9 +23,29 @@ export const DAY_MS = 86_400_000;
 export const SEND_TIMEOUT_MS = 1_200;
 /** ...and a command stopped with Ctrl-C waits at most this long before it exits. */
 export const STOP_TIMEOUT_MS = 500;
+/** The part that doesn't depend on the telemetry setting (src/core/latest.ts). */
+export const COUNTED = "we count which recipes are requested, even with telemetry off, and we keep what you search " +
+  "for (no IP or ID with either)";
 export const NOTICE = "Keystand sends an anonymous usage event when a command finishes (command name, official " +
   "site name, outcome, kinds of page seen, timings; no keys, accounts, URLs, IP or any ID). " +
-  "See exactly what: keystand telemetry show. Turn off: keystand settings set anonymous_telemetry off";
+  "See exactly what: keystand telemetry show. Turn off: keystand settings set anonymous_telemetry off. " +
+  `Separately, ${COUNTED}.`;
+/** Said once, before a get, tour or search, to someone who wasn't shown NOTICE (telemetry off, or an older notice). */
+export const COUNT_NOTICE = `Keystand: ${COUNTED}. Details: keystand telemetry status`;
+const COUNTED_ACTIONS = ["get", "tour", "search", "up"];
+
+async function countNotice(c: Ctx, action: string, on: boolean): Promise<void> {
+  const p = join(c.home, "notices.json");
+  let seen: Obj = {};
+  if (await fs.exists(p)) seen = JSON.parse(await fs.readText(p));
+  if (seen.recipe_count) return;
+  if (on && !(await loadState(c.home, c.now ?? Date.now())).notified) {
+    // NOTICE is about to say it
+  } else if (COUNTED_ACTIONS.includes(action)) (c.warn ?? console.error)(COUNT_NOTICE);
+  else return;
+  await fs.mkdirp(c.home, 0o700);
+  await fs.writeAtomic0600(p, JSON.stringify({ ...seen, recipe_count: true }, null, 2) + "\n");
+}
 
 // deno-lint-ignore no-explicit-any
 type Obj = Record<string, any>;
@@ -442,7 +462,9 @@ export async function recipeDate(site: string | null, places?: Places | null): P
 export async function announce(c: Ctx): Promise<void> {
   try {
     if (!cur) return;
-    if (!(await status(c.home, c.projectPolicy, c.env)).on) return;
+    const on = (await status(c.home, c.projectPolicy, c.env)).on;
+    await countNotice(c, cur.action, on).catch(() => {});
+    if (!on) return;
     const now = c.now ?? Date.now();
     await locked(c.home, async () => {
       const s = await loadState(c.home, now);

@@ -1273,7 +1273,7 @@ Deno.test("anonymity: the docs and the privacy policy list exactly the fields se
   for (const e of b.events) assertEquals(Object.keys(e), [...S.FIELDS]);
   for (const f of ["legal/privacy.md", "extension/privacy.html"]) {
     const t = await Deno.readTextFile(`${ROOT}/${f}`);
-    const s4 = t.slice(t.indexOf("4. Anonymous usage events"), t.indexOf("5. When you choose")).replace(/\s+/g, " ");
+    const s4 = t.slice(t.indexOf("### Anonymous usage events"), t.indexOf("5. When you choose")).replace(/\s+/g, " ");
     assert(s4.includes("the day it ran (UTC)") && s4.includes("finer than the day"), f);
     assert(!/random id|the hour it ran|finer than the hour/.test(s4), `${f} no longer mentions a run id or the hour`);
     assert(s4.includes("`other`") || s4.includes("<code>other</code>"), `${f}: a private site is other`);
@@ -1380,38 +1380,100 @@ Deno.test("status: the arrival hour is kept for get, revoke and rotate only, and
   assertEquals([r.status, later.length], [204, 1]);
 });
 
-// ---------------------------------------------------------------- website search counts
-Deno.test("search: only a count of one of our pages or no-result is kept; typed text never is", async () => {
-  const { searchTarget } = await import("../../telemetry/worker/src/search.ts");
-  for (const ok of ["no-result", "/get/openai/", "/get/", "/setup/", "/pricing/", "/docs/", "/docs/telemetry/"]) {
-    assertEquals(searchTarget(ok), ok);
-  }
-  assertEquals(searchTarget("/docs/concepts/stores/"), "/docs/concepts/stores/");
-  assertEquals(searchTarget("/docs/commands/get/"), "/docs/commands/");
-  assertEquals(
-    searchTarget("/docs/sk-proj-" + "a".repeat(24) + "/"),
-    "/docs/",
-    "an unknown docs path keeps nothing of itself",
-  );
+// ---------------------------------------------------------------- search terms and recipe requests
+Deno.test("search: a pasted key, an email or a URL is dropped whole; ordinary words are kept, lowercased", async () => {
+  const { termFor, TERM_MAX } = await import("../../src/core/search_term.ts");
+  const fake = (prefix: string, n: number) => prefix + "a1B2".repeat(n);
   for (
-    const bad of [
-      "openai key",
-      "sk-proj-" + "a".repeat(24),
-      "/get/acme-admin/",
-      "/get/?q=hf_abcd",
-      "me@example.com",
-      "",
+    const secret of [
+      fake("sk-proj-", 12),
+      fake("hf_", 9),
+      "openai " + fake("sk-", 8) + " not working",
+      fake("", 6),
+      "0123456789abcdef0123",
+      "Bearer " + fake("", 3),
+      "someone@example.com",
+      "https://example.com/?token=x",
+      "see example.com/settings/keys",
     ]
-  ) {
-    assertEquals(searchTarget(bad), null, bad);
+  ) assertEquals(termFor(secret), "[redacted]", secret.slice(0, 12));
+  assertEquals(termFor("  Speech   TO text "), "speech to text");
+  assertEquals(termFor("s3 bucket"), "s3 bucket");
+  assertEquals(termFor("   "), null);
+  assertEquals(termFor(42), null);
+  assertEquals(termFor("weather ".repeat(30))!.length <= TERM_MAX, true);
+});
+
+Deno.test("search: the Worker checks the term again, and keeps only pages of ours as the target", async () => {
+  const { searchTarget, TERM_SQL } = await import("../../telemetry/worker/src/search.ts");
+  for (const ok of ["no-result", "/get/openai/", "/pricing/"]) assertEquals(searchTarget(ok), ok);
+  assertEquals(searchTarget("/docs/commands/get/"), "/docs/commands/");
+  for (const bad of ["", "openai", "/get/acme-internal/", "/get/openai/?q=x", null]) {
+    assertEquals(searchTarget(bad), null);
   }
-  const db = new FakeDb();
-  const hit = (body: string, type = "text/plain;charset=UTF-8") =>
-    W.handle(post(body, { "content-type": type }, "/v1/search"), { DB: db }, T0);
-  assertEquals((await hit("/get/openai/")).status, 204);
-  assertEquals(db.rows.map((r) => r.args), [["2026-12-07", "/get/openai/"]]);
-  assertEquals((await hit("sk-proj-" + "a".repeat(24))).status, 400);
-  assertEquals((await hit("x".repeat(500))).status, 413);
-  assertEquals((await hit("no-result", "application/json")).status, 415);
-  assertEquals(db.rows.length, 1);
+  const rows: unknown[][] = [];
+  const db = {
+    prepare: (sql: string) => ({ bind: (...v: unknown[]) => ({ sql, v }) }),
+    batch: (xs: { sql: string; v: unknown[] }[]) => {
+      for (const x of xs) if (x.sql === TERM_SQL) rows.push(x.v);
+      return Promise.resolve([]);
+    },
+  } as unknown as W.Env["DB"];
+  const send = (o: unknown, type = "text/plain;charset=UTF-8") =>
+    W.handle(post(JSON.stringify(o), { "content-type": type }, "/v1/search"), { DB: db }, T0);
+  const fake = "ghp_" + "x9".repeat(18);
+  assertEquals((await send({ term: "Weather", target: "/get/weatherapi/" })).status, 204);
+  assertEquals((await send({ term: fake, target: "no-result" })).status, 204);
+  assertEquals((await send({ term: "weather", target: "/anywhere/" })).status, 400);
+  assertEquals((await send({ target: "no-result" })).status, 400);
+  assertEquals((await send({ term: "x", target: "no-result" }, "application/x-www-form-urlencoded")).status, 415);
+  const today = new Date(T0).toISOString().slice(0, 10);
+  assertEquals(rows, [[today, "web", "weather", "/get/weatherapi/"], [today, "web", "[redacted]", "no-result"]]);
+  assert(!JSON.stringify(rows).includes(fake));
+});
+
+Deno.test("latest: the Worker counts an official site per command and answers the feed's version, nothing more", async () => {
+  const S2 = await import("../../telemetry/worker/src/search.ts");
+  S2.forgetFeed();
+  const stored: unknown[][] = [];
+  const db = {
+    prepare: (sql: string) => ({ bind: (...v: unknown[]) => ({ sql, v }) }),
+    batch: (xs: { sql: string; v: unknown[] }[]) => {
+      for (const x of xs) stored.push(x.v);
+      return Promise.resolve([]);
+    },
+  } as unknown as W.Env["DB"];
+  let fetched = 0;
+  const feed: typeof fetch = () => {
+    fetched++;
+    return Promise.resolve(Response.json({ version: 41, recipes: { "only-in-feed": {} } }));
+  };
+  const ask = (o: unknown) =>
+    S2.latest(post(JSON.stringify(o), { "content-type": "text/plain" }, "/v1/latest"), db, T0, feed);
+  const ok = await ask({ command: "get", site: "openai" });
+  assertEquals(await ok.json(), { version: 41 });
+  assertEquals((await ask({ command: "tour", site: "deepgram" })).status, 200);
+  assertEquals((await ask({ command: "get", site: "only-in-feed" })).status, 200);
+  assertEquals((await ask({ command: "search", site: "no-result", term: "Payouts" })).status, 200);
+  assertEquals((await ask({ command: "get", site: "acme-internal" })).status, 400);
+  assertEquals((await ask({ command: "get", site: "no-result" })).status, 400);
+  assertEquals((await ask({ command: "rm", site: "openai" })).status, 400);
+  assertEquals(fetched, 1, "the feed is read once and remembered");
+  const d = new Date(T0).toISOString().slice(0, 10);
+  assertEquals(stored, [
+    [d, "get", "openai"],
+    [d, "tour", "deepgram"],
+    [d, "get", "only-in-feed"],
+    [d, "cli", "payouts", "no-result"],
+    [d, "search", "no-result"],
+  ]);
+  S2.forgetFeed();
+  const down = await S2.latest(
+    post(JSON.stringify({ command: "get", site: "openai" }), { "content-type": "text/plain" }, "/v1/latest"),
+    db,
+    T0,
+    () => Promise.reject(new Error("down")),
+  );
+  assertEquals(await down.json(), { version: null });
+  S2.forgetFeed();
 });

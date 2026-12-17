@@ -89,14 +89,31 @@ async function usage(env: Env) {
     env.TELE,
     `SELECT day, SUM(CASE WHEN file = 'install.sh' THEN n ELSE 0 END) AS sh, SUM(CASE WHEN file = 'install.ps1' THEN n ELSE 0 END) AS ps1 FROM install_counts WHERE day >= ${since} GROUP BY day ORDER BY day DESC`,
   ).catch(() => []);
-  const searches = await q<{ target: string; n: number }>(
+  // recipe requests (counted by the server, telemetry on or off) beside what was reported back (telemetry on)
+  const requests = await q<{ site: string; get: number; tour: number; search: number }>(
     env.TELE,
-    `SELECT target, SUM(n) AS n FROM search_counts WHERE day >= ${since} GROUP BY target ORDER BY n DESC LIMIT 10`,
+    `SELECT site, SUM(CASE WHEN command = 'get' THEN n ELSE 0 END) AS get, SUM(CASE WHEN command = 'tour' THEN n ELSE 0 END) AS tour, SUM(CASE WHEN command = 'search' THEN n ELSE 0 END) AS search FROM recipe_requests WHERE day >= ${since} GROUP BY site ORDER BY SUM(n) DESC LIMIT 30`,
+  ).catch(() => []);
+  const reported = await q<{ site: string; n: number; ok: number }>(
+    env.TELE,
+    `SELECT site, COUNT(*) AS n, SUM(outcome='ok') AS ok FROM events WHERE site IS NOT NULL AND action = 'get' AND received_day >= ${since} GROUP BY site`,
+  ).catch(() => []);
+  const back = new Map(reported.map((r) => [r.site, r]));
+  const recipes = requests.map((r) => ({ ...r, reported: back.get(r.site)?.n ?? 0, ok: back.get(r.site)?.ok ?? 0 }));
+  const terms = await q<{ term: string; n: number }>(
+    env.TELE,
+    `SELECT term, SUM(n) AS n FROM search_terms WHERE day >= ${since} GROUP BY term ORDER BY n DESC LIMIT 15`,
+  ).catch(() => []);
+  const noResult = await q<{ term: string; n: number }>(
+    env.TELE,
+    `SELECT term, SUM(n) AS n FROM search_terms WHERE day >= ${since} AND target = 'no-result' GROUP BY term ORDER BY n DESC LIMIT 15`,
   ).catch(() => []);
   return {
     days: 14,
     installs,
-    searches,
+    recipes,
+    terms,
+    noResult,
     daily,
     outcomes,
     actions,

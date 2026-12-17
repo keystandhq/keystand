@@ -6,8 +6,8 @@
 // release, records a site outside the official list as "other" (cleanBatch), validates every field against the same
 // allowlists the CLI uses (src/core/telemetry_schema.ts; any bad core field rejects the whole batch), inserts the
 // rows into D1 and answers 204. POST /v1/events/now is the same without the batches row (an install's later sends of
-// the day). GET /v1/status is the public, aggregate-only status (status.ts). POST /v1/search counts where a search on
-// keystand.dev led (search.ts). Anything else is 404.
+// the day). GET /v1/status is the public, aggregate-only status (status.ts). POST /v1/search keeps a search on
+// keystand.dev and POST /v1/latest counts a recipe request (search.ts). Anything else is 404.
 //
 // Anonymous in fact, not only on paper:
 // - It reads no header except Content-Length / Content-Type: never the IP (or any header that carries it),
@@ -29,7 +29,7 @@ import {
   NOW_SUFFIX,
   STATUS_ACTIONS,
 } from "../../../src/core/telemetry_schema.ts";
-import { search } from "./search.ts";
+import { latest, search } from "./search.ts";
 import { status } from "./status.ts";
 
 export const RETENTION_DAYS = 180;
@@ -202,6 +202,7 @@ export async function handle(
   const url = new URL(req.url);
   if (url.pathname === "/v1/status" && req.method === "GET") return await status(env.DB, now);
   if (url.pathname === "/v1/search" && req.method === "POST") return await search(req, env.DB, now);
+  if (url.pathname === "/v1/latest" && req.method === "POST") return await latest(req, env.DB, now);
   const again = url.pathname === "/v1/events" + NOW_SUFFIX;
   if ((url.pathname !== "/v1/events" && !again) || req.method !== "POST") return empty(404);
   if (!(req.headers.get("content-type") ?? "").toLowerCase().startsWith("application/json")) return empty(415);
@@ -225,7 +226,8 @@ export function cleanupStatements(db: D1, now = Date.now()): D1Stmt[] {
     db.prepare("UPDATE events SET received_hour = NULL WHERE received_hour < ?").bind(
       new Date(now - HOUR_KEPT_MS).toISOString().slice(0, 13),
     ),
-    db.prepare("DELETE FROM search_counts WHERE day < ?").bind(cutoff),
+    db.prepare("DELETE FROM search_terms WHERE day < ?").bind(cutoff),
+    db.prepare("DELETE FROM recipe_requests WHERE day < ?").bind(cutoff),
     db.prepare("DELETE FROM install_counts WHERE day < ?").bind(cutoff),
     db.prepare("DELETE FROM status_overrides WHERE until <= ?").bind(new Date(now).toISOString().slice(0, 16)),
   ];

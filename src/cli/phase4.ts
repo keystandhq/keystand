@@ -32,6 +32,7 @@ import { call, type Ctx, HelperDown, UsageError } from "./next.ts";
 import * as screens from "./screens.ts";
 import { storeLabel } from "../helper/stores/verified.ts";
 import { wrap } from "./ui.ts";
+import { freshen } from "../core/latest.ts";
 import * as T from "../core/telemetry.ts";
 
 type Obj = Record<string, any>;
@@ -258,6 +259,8 @@ export function getTimedOut(
 const isTimeout = (x: unknown) => (x as Error)?.name === "TimeoutError";
 
 export async function requestGet(c: Ctx, fl: Flow, site: string, o: Obj, quiet: boolean): Promise<Obj> {
+  // is this site's official recipe still the newest? (also the count of recipe requests; the tour asked already)
+  if (o.nameAs !== "tour") await freshen({ command: "get", site }, c.places);
   const before = await ledgerRows(fl);
   const timedOut = async () => {
     T.note({ kind: "timeout" });
@@ -418,6 +421,7 @@ export async function cmdGet(c: Ctx, pos: string[], f: Flags, m: Multi): Promise
     ) {
       const cf = await loadCloudflare();
       if (cf) {
+        await freshen({ command: "get", site }, c.places);
         return emitGet(
           c,
           await cf.runGet(fl, {

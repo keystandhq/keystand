@@ -611,9 +611,9 @@ export const REF: Record<string, Ref> = {
     summary:
       "The anonymous usage events this machine's `keystand` sends (command, site, outcome, kinds of page seen, timings; no keys, accounts, URLs, IP or ID), one as each command finishes. On by default; off with `keystand settings set anonymous_telemetry off`, `KEYSTAND_TELEMETRY=0` or `DO_NOT_TRACK=1`.",
     about:
-      "Every field and the server's source: [telemetry](/docs/telemetry/). Only the `keystand` command sends them.",
+      "Every field and the server's source: [telemetry](/docs/telemetry/). Only the `keystand` command sends them. Separately, we count which recipes are requested, even with telemetry off, and we keep what you search for.",
     subs: [
-      ["telemetry show", "The queued events and the exact JSON the next batch would send."],
+      ["telemetry show", "The exact JSON the last command's event sent."],
       ["telemetry status", "On or off, and why (the setting, a project, or an environment variable)."],
     ],
     flags: [J],

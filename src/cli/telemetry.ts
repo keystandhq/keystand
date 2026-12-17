@@ -34,6 +34,7 @@ export async function cmdTelemetry(c: Ctx, rest: string[], flags: Record<string,
           ? "Turn off: keystand settings set anonymous_telemetry off (or KEYSTAND_TELEMETRY=0 / DO_NOT_TRACK=1)"
           : "Turn on (you, at a terminal): keystand settings set anonymous_telemetry on",
       );
+      c.out(`Not part of this setting: ${T.COUNTED}. See keystand.dev/docs/telemetry/`);
     }
     return 0;
   }

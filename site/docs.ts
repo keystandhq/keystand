@@ -816,7 +816,7 @@ ${pre(`<span class="t-dim">$</span> ${CLI} get groq --to op:vault=Dev\n<span cla
       desc:
         `Exactly what ${CLI} sends: one anonymous event per command (command, site, outcome, kinds of page seen, timings; no keys, accounts, URLs, IP or ID), and how to turn it off.`,
       body: () =>
-        `<p class="lede">The ${CLI} command-line tool sends a few anonymous usage events so we can see which sites and steps break. The Chrome extension sends nothing. Turn it off with <code>${CLI} settings set anonymous_telemetry off</code>.</p>` +
+        `<p class="lede">The ${CLI} command-line tool sends a few anonymous usage events so we can see which sites and steps break. The Chrome extension sends nothing. Turn it off with <code>${CLI} settings set anonymous_telemetry off</code>. Separately, we count which recipes are requested, even with telemetry off, and we keep what you search for.</p>` +
         mdSections("docs/telemetry.md", [
           "Turn it off",
           "What is sent",

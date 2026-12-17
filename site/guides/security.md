@@ -12,25 +12,24 @@ lede: "Keystand works in your logged-in browser and handles API keys, so the lim
   hint and where the key went. No command prints the value.
 - **It never types, reads or stores a password.** Phone and text codes, passkeys, authenticator codes, CAPTCHAs and
   payment details always stay with you.
-- **It never works outside a site's own addresses.** A recipe may act only on the domains it declares, and those
-  must be on Keystand's reviewed list for that site.
+- **It never works outside a site's own addresses.** A recipe may act only on the domains it declares, and those must be
+  on Keystand's reviewed list for that site.
 - **It never creates a key twice by accident.** After the create click, a failed run is not retried. It asks you to
   finish by hand instead.
-- **It never runs code from the internet.** Recipes are plain data that the extension reads. The extension talks only
-  to Keystand on your own computer.
+- **It never runs code from the internet.** Recipes are plain data that the extension reads. The extension talks only to
+  Keystand on your own computer.
 
 ## What you control
 
 Every approval is a setting: signing in, signing up, accepting terms, reading emailed sign-in codes, creating keys and
 revoking them. The defaults are the careful ones, and only you can loosen them, at a terminal. A setting changes who
-agrees, not what is checked: the row, domain and one-create checks always run. See
-[settings](/docs/concepts/settings/).
+agrees, not what is checked: the row, domain and one-create checks always run. See [settings](/docs/concepts/settings/).
 
 ## How recipes are trusted
 
-Only recipes we verified and signed ship in the feed. A recipe someone shares is a lead: we re-run it in our own
-account and sign it ourselves, never as submitted. Your copy checks the signature on every recipe update, and refuses an
-update that is older than what it already has. We can also block a site remotely if it becomes unsafe.
+Only recipes we verified and signed ship in the feed. A recipe someone shares is a lead: we re-run it in our own account
+and sign it ourselves, never as submitted. Your copy checks the signature on every recipe update, and refuses an update
+that is older than what it already has. We can also block a site remotely if it becomes unsafe.
 
 ## How releases are trusted
 
@@ -43,7 +42,8 @@ pins each archive's checksum in the formula. The step-by-step check you can run 
 
 Keys go to your chosen stores and to the issuing site, to check that the key works. Anonymous usage data (what failed
 and where, never a key, account or page text) can be seen with `keystand telemetry show` and turned off with
-`keystand settings set anonymous_telemetry off`.
+`keystand settings set anonymous_telemetry off`. Separately, we count which recipes are requested, even with telemetry
+off, and we keep what you search for (no IP or id with either): [details](/docs/telemetry/).
 
 ## Report a problem
 
