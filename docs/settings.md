@@ -81,8 +81,7 @@ the settings say.
   pairing (`get`) when several are paired. It loosens no approval (each profile keeps its own settings, every row and
   domain check still runs), but it decides which logged-in account an unattended agent acts in, so **setting or changing
   it needs a human at a terminal typing `yes`** (refused with `--json`, without a TTY, or from an agent); clearing it
-  (`settings unset default_profile`) is back to "ask which" and works anywhere. `keystand setup` offers it when several
-  profiles are paired.
+  (`settings unset default_profile`) is back to "ask which" and works anywhere.
 - **Keys Keystand didn't make** (rows `keystand discover` recorded; decided by the maintainer 2026-12-17). The row must
   still be pinned by the site's own key id (a name alone never revokes one), exactly one row matches, and every
   row-identity check runs. What changed is the 30-day rule. Unused 30+ days (or never used): a popup click, or

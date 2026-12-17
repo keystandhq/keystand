@@ -338,8 +338,7 @@ printed or put in a URL, argv or env.
   session, takes `--profile`/`KEYSTAND_PROFILE` per call; `info --session NAME` asks about that session's own profile (a
   `--profile` still wins), so several connected profiles need no `--profile` there. `revoke` prefers the profile the
   ledger says made the key.
-- **Default profile:** `keystand settings set default_profile <email>` (a human at a terminal; `keystand setup` offers
-  it) makes a command that names no `--profile` run in that profile when several are connected, so agents never need to
+- **Default profile:** `keystand settings set default_profile <email>` (a human at a terminal) makes a command that names no `--profile` run in that profile when several are connected, so agents never need to
   name one. It comes after `--profile`, `--account` and the site's `profiles set` pin, before the "one signed in"
   inference, and is only consulted with more than one connected profile. If it isn't connected: 409 `kind:
   default-not-connected` (`get` exits 2), never another profile. Playwright: with several pairings and no `--profile`,
