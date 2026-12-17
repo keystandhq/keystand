@@ -428,9 +428,9 @@ const GROQ_LIKE = (rows: string[][]) =>
   `<!doctype html><title>keys</title><style>.lg{display:none}</style><table><thead><tr><th>Name</th><th class=lg>Key</th><th></th></tr></thead><tbody id=tb></tbody></table>
 <div id=dlg role=dialog style="display:none"><p>Revoke API Key</p><button id=cf>Revoke Key</button></div>
 <script>
- const rows=${JSON.stringify(rows)}; let cur=null; const tb=document.getElementById('tb');
+ const rows=JSON.parse(localStorage.rows||${JSON.stringify(JSON.stringify(rows))}); let cur=null; const tb=document.getElementById('tb');
  const draw=()=>{tb.innerHTML=''; rows.forEach((r)=>{const tr=document.createElement('tr'); tr.innerHTML='<td>'+r[0]+'</td><td class=lg>'+r[1]+'</td><td><button data-testid="delete-button">Revoke API Key</button></td>'; tr.querySelector('button').onclick=()=>{cur=r; dlg.style.display='block'}; tb.appendChild(tr)})};
- draw(); cf.onclick=()=>{rows.splice(rows.indexOf(cur),1); dlg.style.display='none'; draw()};
+ draw(); cf.onclick=()=>{rows.splice(rows.indexOf(cur),1); localStorage.rows=JSON.stringify(rows); dlg.style.display='none'; draw()};
 </script>`;
 
 Deno.test({
