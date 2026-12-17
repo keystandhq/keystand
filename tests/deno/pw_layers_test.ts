@@ -1,6 +1,7 @@
 // The Playwright runner's awareness of layers (src/playwright/layers.ts): popups and new tabs, native dialogs, open dialogs,
 // consent banners, promo modals, frames, frame chains, and the report of what covered a control. Live Chromium on stand-in
 // pages (no network, no real site); skipped without a browser (KEYSTAND_PW_LIVE=1).
+import { pwTest } from "./_pw_tier.ts";
 import { declineBanners } from "../../src/playwright/layers.ts";
 import { assert, assertEquals } from "./_assert.ts";
 import { planRecipe } from "../../src/playwright/plan.ts";
@@ -70,7 +71,7 @@ Deno.test("cleanLayers / layersWords: the fixed shape and one fixed sentence, wh
   assertEquals(layersWords(cleanLayers({})), null);
 });
 
-Deno.test({
+pwTest({
   name: "layers: a native confirm and an alert are answered Cancel and stop the run with the prompt's kind only",
   ignore: !HAVE,
   async fn() {
@@ -90,7 +91,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name: "layers: a new tab on the recipe's domains is followed; one on another domain is closed",
   ignore: !HAVE,
   async fn() {
@@ -111,7 +112,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name: "layers: a control is looked for in an open dialog first (the page behind has one with the same words)",
   ignore: !HAVE,
   async fn() {
@@ -128,7 +129,7 @@ Deno.test({
 });
 
 for (const words of ["Reject Non-Essential", "Reject optional", "Reject All, Except Strictly Necessary"]) {
-  Deno.test({
+  pwTest({
     name: `layers: a banner whose decline button says "${words}" is declined`,
     ignore: !HAVE,
     async fn() {
@@ -148,7 +149,7 @@ for (const words of ["Reject Non-Essential", "Reject optional", "Reject All, Exc
   });
 }
 
-Deno.test({
+pwTest({
   name: "layers: a cookie dialog known only by its words is declined; a dialog that is not about cookies is left alone",
   ignore: !HAVE,
   async fn() {
@@ -171,7 +172,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name:
     "layers: a floating cookie box known only by its words is declined; a Decline that is not about cookies is not pressed",
   ignore: !HAVE,
@@ -205,7 +206,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name: "layers: a consent banner is declined, never accepted, and the control it covered is pressed",
   ignore: !HAVE,
   async fn() {
@@ -223,7 +224,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name: "layers: a promo modal is closed with its own close control; a dialog with a form field is left alone",
   ignore: !HAVE,
   async fn() {
@@ -246,7 +247,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name: "layers: a control inside a same-origin frame is found; a frame chain in a recipe is run",
   ignore: !HAVE,
   async fn() {
@@ -272,7 +273,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name: "layers: a control under a full-screen overlay that cannot be closed is reported as covered, with no page text",
   ignore: !HAVE,
   async fn() {

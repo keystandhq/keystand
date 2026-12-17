@@ -1,4 +1,5 @@
 // Live: needs Chrome and a playwright-core module (KEYSTAND_PW_CORE=<path to playwright-core/index.mjs>); skipped otherwise.
+import { pwTest } from "./_pw_tier.ts";
 import { assert, assertEquals } from "./_assert.ts";
 import { ROOT } from "./_helpers.ts";
 import { planRecipe } from "../../src/playwright/plan.ts";
@@ -20,7 +21,7 @@ $('cb').onclick=()=>{$('lb').style.display='block';$('cb').setAttribute('data-st
 $('o30').onclick=()=>{$('lb').style.display='none';$('cb').setAttribute('data-state','closed');$('cb').textContent='30 days'};
 $('submit').onclick=()=>{$('dlg').style.display='none';$('out').innerHTML='<p>Your key (shown once): <code>gsk_'+'A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6'+'</code></p>'};</script>`;
 
-Deno.test({
+pwTest({
   name:
     "playwright run: the groq recipe on a stand-in keys page (canary never clicks create; mint needs approval; key stays in memory)",
   ignore: !HAVE,
@@ -101,7 +102,7 @@ async function withPage(
   }
 }
 
-Deno.test({
+pwTest({
   name:
     "playwright run: emailed code fills {code}; reveal button pressed before the key is read; code reader missing is an error",
   ignore: !HAVE,
@@ -142,7 +143,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name:
     "playwright run: permission boxes are ticked as asked and the rest unticked; a permission outside the list is refused",
   ignore: !HAVE,
@@ -172,7 +173,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name: "playwright run: a key that only appears in a network response is taken from the named field",
   ignore: !HAVE,
   async fn() {
@@ -205,7 +206,7 @@ Deno.test({
 });
 
 // ---- revoke ----
-Deno.test({
+pwTest({
   name: "playwright run: a row-scoped reveal that only copies takes what our row's own button copied, no other row's",
   ignore: !HAVE,
   async fn() {
@@ -251,7 +252,7 @@ const REVOKE_HTML = (names: string[]) =>
  cf.onclick=()=>{ if(nm.value===cur){ names.splice(names.indexOf(cur),1); sessionStorage.names=JSON.stringify(names); dlg.style.display='none'; draw(); } };
 </script>`;
 
-Deno.test({
+pwTest({
   name:
     "playwright revoke: pinned by the key's name, approved, menu then typed confirm, proven gone; a name inside another row's name refuses",
   ignore: !HAVE,
@@ -291,7 +292,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name: "playwright revoke: a key list that loads seconds after the page's menu is waited for",
   ignore: !HAVE,
   async fn() {
@@ -318,7 +319,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name: "playwright revoke: a responsive list whose table is hidden is read from the cards the window shows",
   ignore: !HAVE,
   async fn() {
@@ -349,7 +350,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name: "playwright run: a step with only a text pattern uses the caller's --scope value; no value is an error",
   ignore: !HAVE,
   async fn() {
@@ -375,7 +376,7 @@ Deno.test({
 });
 
 // ---- a key the page only hands over through its Copy button (Hyperbolic): never in the DOM ----
-Deno.test({
+pwTest({
   name: "playwright run: a key that is only written to the clipboard is taken from the copy",
   ignore: !HAVE,
   async fn() {
@@ -435,7 +436,7 @@ const GROQ_LIKE = (rows: string[][]) =>
  draw(); cf.onclick=()=>{rows.splice(rows.indexOf(cur),1); localStorage.rows=JSON.stringify(rows); dlg.style.display='none'; draw()};
 </script>`;
 
-Deno.test({
+pwTest({
   name:
     "playwright revoke (helper job): a hidden masked-key column still pins the row; a different display refuses; the row is proved gone",
   ignore: !HAVE,
@@ -476,7 +477,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name:
     "playwright run: a create button that only appears after a slow bot check is waited for, not given up on at 8 s",
   ignore: !HAVE,
@@ -503,7 +504,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name: "playwright revoke: a native confirm is accepted only when its text is the recipe's, else cancelled",
   ignore: !HAVE,
   async fn() {
@@ -531,7 +532,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name:
     "playwright run: onboarding steps an existing account skips don't hide a late sign-out; nothing is called signed out or untouched after the create click",
   ignore: !HAVE,
@@ -596,7 +597,7 @@ const divTarget = {
 };
 const divOpts = { label: "ks-test-ours", key: "unused", approve: () => Promise.resolve(true), timeoutMs: 6000 };
 
-Deno.test({
+pwTest({
   name: "playwright revoke: a key list of plain divs, two cells a row: only our row's button is pressed",
   ignore: !HAVE,
   async fn() {
@@ -609,7 +610,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name: "playwright revoke: a key list of plain divs whose only row is ours ends on the empty state",
   ignore: !HAVE,
   async fn() {
@@ -620,7 +621,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name: "playwright revoke: a consent banner in a shadow root over the list is declined, never accepted",
   ignore: !HAVE,
   async fn() {
@@ -644,7 +645,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name: "playwright revoke: our row has no delete button and another row has one: nothing is pressed",
   ignore: !HAVE,
   async fn() {
@@ -657,7 +658,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name: "playwright revoke: a row that only disappears in the page and is back after a reload is not revoked",
   ignore: !HAVE,
   async fn() {
@@ -670,7 +671,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name:
     "playwright revoke: a list the site serves from a cache for a while after the delete is loaded again, and pressed once",
   ignore: !HAVE,
@@ -705,7 +706,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name: "playwright revoke: signed out by the time the row should be gone is not revoked",
   ignore: !HAVE,
   async fn() {
@@ -734,7 +735,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name: "playwright revoke: a row element that shows another key by the time of the click is not pressed",
   ignore: !HAVE,
   async fn() {
@@ -764,7 +765,7 @@ const CELL_LIST = (rows: Array<{ name: string; button: boolean }>) =>
     `'<div style="display:flex;align-items:center;justify-content:space-between;height:44px"><div>'+r.name+'</div><div style="display:flex;gap:8px"><span>Never used</span>'+(r.button?'<div><button>Delete</button></div>':'')+'</div></div>'`,
   );
 
-Deno.test({
+pwTest({
   name:
     "playwright revoke: div rows whose button shares a cell with other text, the name a box further out on the same line",
   ignore: !HAVE,
@@ -795,7 +796,7 @@ const CLICKABLE_LIST = (rows: Array<{ name: string; button: boolean }>) =>
     `'<div role=button style="display:flex;align-items:center;justify-content:space-between;height:44px"><div>'+r.name+'</div><span>Never used</span>'+(r.button?'<div><button>Delete</button></div>':'')+'</div>'`,
   );
 
-Deno.test({
+pwTest({
   name: "playwright revoke: rows that are themselves role=button: only the button inside our row is pressed",
   ignore: !HAVE,
   async fn() {
@@ -818,7 +819,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name:
     "playwright run: a new key shown masked behind the dialog's one Show button is revealed and read; two such buttons are not guessed between",
   ignore: !HAVE,
@@ -846,7 +847,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name: "playwright revoke: a confirm dialog that names another key, or shows another key's mask, is not confirmed",
   ignore: !HAVE,
   async fn() {
@@ -876,7 +877,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name: "playwright revoke: a row whose name is its own <th> is a row; the header row is not",
   ignore: !HAVE,
   async fn() {
@@ -904,7 +905,7 @@ const ACL_ROWS = (oursButton: boolean) =>
 <div id=dlg role=dialog style="display:none"><p>Delete ks-test-ours?</p><button id=cf>Delete key</button></div>
 <script>window.wrong=false; other.onclick=()=>{window.wrong=true}; const d=document.getElementById('del'); if(d) d.onclick=()=>{dlg.style.display='block'}; cf.onclick=()=>{ours.remove();dlg.style.display='none'; localStorage.gone=1}; if(localStorage.gone) ours.remove();</script>`;
 
-Deno.test({
+pwTest({
   name: "playwright revoke: a key's permissions drawn as a list inside its table row are not rows of their own",
   ignore: !HAVE,
   async fn() {
@@ -923,7 +924,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name: "playwright revoke: a typed confirm is typed into the shown dialog, not a create dialog the page keeps hidden",
   ignore: !HAVE,
   async fn() {
@@ -947,7 +948,7 @@ const PLAIN_MODAL = (says: string) =>
 <div id=dlg class="tk-modal" style="display:none;position:fixed;inset:20% 30%;background:#fff"><p>Delete API key. Key: ${says}</p><button id=cf>Delete key</button></div>
 <script>window.pressed=false; del.onclick=()=>{dlg.style.display='block'}; cf.onclick=()=>{window.pressed=true; ours.remove();none.hidden=false;dlg.style.display='none'; localStorage.gone=1}; if(localStorage.gone){ours.remove();none.hidden=false}</script>`;
 
-Deno.test({
+pwTest({
   name: "playwright revoke: a confirm box with no dialog role is used only when it floats and names our key",
   ignore: !HAVE,
   async fn() {
@@ -972,7 +973,7 @@ const LAST_KEY = (after: string) =>
     JSON.stringify(after)
   }}; del.onclick=()=>{dlg.style.display='block'}; cf.onclick=()=>{dlg.style.display='none'; localStorage.gone=1; gone()}; if(localStorage.gone) gone();</script>`;
 
-Deno.test({
+pwTest({
   name:
     "playwright revoke: the last key is proven gone by the list saying it is empty; a page that only lost its rows is not",
   ignore: !HAVE,
@@ -1014,7 +1015,7 @@ for (
     },
   ]
 ) {
-  Deno.test({
+  pwTest({
     name: `playwright revoke: not proven gone when ${c.what}`,
     ignore: !HAVE,
     async fn() {
@@ -1041,7 +1042,7 @@ const KEEPS_ROW = (ends: "ours" | "ours-menu" | "other" | "none") =>
     }[ends]
   }}; del.onclick=()=>{dlg.style.display='block'}; cf.onclick=()=>{dlg.style.display='none'; localStorage.gone=1; end()}; if(localStorage.gone) end();</script>`;
 
-Deno.test({
+pwTest({
   name:
     "playwright revoke: goneStatus counts only our own row saying Revoked; an active row still fails, whatever another row says",
   ignore: !HAVE,
@@ -1083,7 +1084,7 @@ for (
     ["two", "refused", "two confirms in our row are refused"],
   ] as const
 ) {
-  Deno.test({
+  pwTest({
     name: `playwright revoke: inline confirm: ${why}`,
     ignore: !HAVE,
     async fn() {
@@ -1102,7 +1103,7 @@ for (
   });
 }
 
-Deno.test({
+pwTest({
   name: "playwright revoke: inline confirm: without the recipe's opt-in the button in our row is not pressed",
   ignore: !HAVE,
   async fn() {
@@ -1141,7 +1142,7 @@ for (
     ["vanish", true, "deepgram", true, false, "another row vanishing with ours is not a success"],
   ] as const
 ) {
-  Deno.test({
+  pwTest({
     name: `playwright revoke: overlay confirm: ${why}`,
     ignore: !HAVE,
     async fn() {
@@ -1177,7 +1178,7 @@ const ORG_FORM = (extra: string) =>
 ${extra}<button type=submit>Continue</button></form>
 <script>f.onsubmit=(e)=>{e.preventDefault(); const d=new FormData(f); window.sent=[d.get('region'),d.get('i_agree'),d.get('subscribe'),!!d.get('name'),!!d.get('org')].join()}</script>`;
 
-Deno.test({
+pwTest({
   name:
     "playwright sign-up form: an organization form is finished with terms and no email updates; one with a phone field is left alone",
   ignore: !HAVE,
@@ -1208,7 +1209,7 @@ const WITH_LOG = (deletes: boolean) =>
     deletes ? "gone(); localStorage.gone=1" : ""
   }}; if(localStorage.gone) gone();</script>`;
 
-Deno.test({
+pwTest({
   name:
     "playwright revoke: with listSelector a deleted key's name in an activity log is not the key; still in the key table is",
   ignore: !HAVE,
@@ -1228,7 +1229,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name: "playwright revoke: a confirm button that revokes every token is not pressed, whatever the recipe calls it",
   ignore: !HAVE,
   async fn() {
@@ -1248,7 +1249,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name: "playwright revoke: a sidebar entry whose word is in the confirm dialog is not another key's name",
   ignore: !HAVE,
   async fn() {
@@ -1283,7 +1284,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name: "playwright revoke: a button labelled for a key whose name starts like ours is not ours",
   ignore: !HAVE,
   async fn() {
@@ -1299,7 +1300,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name: "playwright run: a site that wants a fresh sign-in before it makes a key says so",
   ignore: !HAVE,
   async fn() {
@@ -1322,7 +1323,7 @@ Deno.test({
 });
 
 // Composio: "Create API key" on the landing page makes a key at once. The keys page draws itself 1.5 s after its link is pressed.
-Deno.test({
+pwTest({
   name: "playwright run: after a link, the next step waits for the new page and never presses its twin on the old one",
   ignore: !HAVE,
   async fn() {
@@ -1357,7 +1358,7 @@ $('go').onclick=(e)=>{e.preventDefault();setTimeout(()=>{history.pushState({},''
   },
 });
 
-Deno.test({
+pwTest({
   name: "playwright run: the new row's masked display, drawn before the dialog shows the key, is not read as the key",
   ignore: !HAVE,
   async fn() {
@@ -1395,7 +1396,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name:
     "playwright run: a signed-in page that only mentions a login command is not signed out; one with a Log in button is",
   ignore: !HAVE,
@@ -1421,7 +1422,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name: "playwright welcome: a Dismiss that sits under the welcome overlay doesn't stop the questions being answered",
   ignore: !HAVE,
   async fn() {
@@ -1444,7 +1445,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name: "playwright welcome: a Skip that does nothing is pressed once, then the neutral answer",
   ignore: !HAVE,
   async fn() {
@@ -1460,7 +1461,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name: "playwright welcome: a new workspace is named and created; a card field is left alone",
   ignore: !HAVE,
   async fn() {
@@ -1477,7 +1478,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name: "playwright welcome: the terms box is ticked only with accept_terms, and never a box about age or mail",
   ignore: !HAVE,
   async fn() {
@@ -1503,7 +1504,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name: "playwright welcome: nothing is filled or pressed on a waitlist page, Submit least of all",
   ignore: !HAVE,
   async fn() {
@@ -1525,7 +1526,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name: "playwright welcome: a site's own form after Google is a first-time page; a sign-in page is not",
   ignore: !HAVE,
   async fn() {
@@ -1546,7 +1547,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name:
     "playwright welcome: two questions on one screen, drawn radios beside hidden inputs, are both answered before Continue",
   ignore: !HAVE,
@@ -1580,7 +1581,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name: "playwright welcome: radios of a later step that are not drawn don't hide the answers that are",
   ignore: !HAVE,
   async fn() {
@@ -1596,7 +1597,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name:
     "playwright welcome: a Skip that asks whether we are sure is answered stay, once, and the questions are answered",
   ignore: !HAVE,
@@ -1620,7 +1621,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name:
     "playwright welcome: a drawn terms checkbox with its native input beside it is one box, ticked with accept_terms only",
   ignore: !HAVE,
@@ -1640,7 +1641,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name: "playwright welcome: a dialog with nothing to press in it doesn't hide the page's own Skip",
   ignore: !HAVE,
   async fn() {
@@ -1656,7 +1657,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name:
     "playwright run: a new key its dialog never draws is read from the dialog's one Copy button, off the system clipboard",
   ignore: !HAVE,
@@ -1677,7 +1678,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name:
     "playwright run: a new key its dialog never draws is read from the dialog's one Copy button when that is an icon known only by its test id",
   ignore: !HAVE,
@@ -1698,7 +1699,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name: "playwright welcome: a role dropdown on its placeholder gets Other before the organization is created",
   ignore: !HAVE,
   async fn() {
@@ -1722,7 +1723,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name: "playwright run: a button named exactly is pressed before a sidebar link whose name only contains the label",
   ignore: !HAVE,
   async fn() {
@@ -1742,7 +1743,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name: "playwright run: a reveal with several wordings presses the one the dialog has, after the create click",
   ignore: !HAVE,
   async fn() {
@@ -1768,7 +1769,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name:
     "playwright revoke: a confirm that wants the key's name typed as {siteLabel} gets the name, not the placeholder",
   ignore: !HAVE,
@@ -1800,7 +1801,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name:
     "playwright run: reveal scope row reads only the row with our key's name; a key the account already had is never revealed or read",
   ignore: !HAVE,
@@ -1850,7 +1851,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name: "playwright welcome: a Continue whose accessible name is something else is still pressed, by its own words",
   ignore: !HAVE,
   async fn() {
@@ -1868,7 +1869,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name: "playwright welcome: an empty dialog element on the page doesn't hide the question's own Continue",
   ignore: !HAVE,
   async fn() {
@@ -1886,7 +1887,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name: 'playwright run: an optional Skip is not the page\'s "Skip to content" link',
   ignore: !HAVE,
   async fn() {
@@ -1906,7 +1907,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name: "playwright run: a cookie banner that says Reject Non-Essential is declined, never accepted",
   ignore: !HAVE,
   async fn() {
@@ -1929,7 +1930,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name:
     "playwright revoke: an icon-only row button is named by its title; a title that names something else is not pressed",
   ignore: !HAVE,
@@ -1968,7 +1969,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name: "playwright welcome: a screen with two questions is answered in both before Continue is pressed (Axiom)",
   ignore: !HAVE,
   async fn() {
@@ -1987,7 +1988,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name:
     "playwright welcome: a default the site chose stands and Continue is pressed; a preselected plan is left to a person",
   ignore: !HAVE,
@@ -2012,7 +2013,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name: "playwright run: a radio that is a clipped 1 px span is pressed by the label drawn around it",
   ignore: !HAVE,
   async fn() {
@@ -2036,7 +2037,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name: "playwright revoke: a row button the recipe names as a one-item list works; several names press nothing",
   ignore: !HAVE,
   async fn() {
@@ -2067,7 +2068,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name:
     "playwright run: a key its row only copies (masked cell) is read from that row's own press, never another row's",
   ignore: !HAVE,
@@ -2098,7 +2099,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name:
     "playwright revoke: deleting the only key is proven on the empty list that dropped its column headings (Upstash)",
   ignore: !HAVE,
@@ -2125,7 +2126,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name: "playwright revoke: an activity log naming the deleted key is not the key; a row still in the key table fails",
   ignore: !HAVE,
   async fn() {
@@ -2250,7 +2251,7 @@ for (
     },
   ]
 ) {
-  Deno.test({
+  pwTest({
     name: `playwright revoke, confirm page: ${c.what}`,
     ignore: !HAVE,
     async fn() {
@@ -2280,7 +2281,7 @@ for (
   });
 }
 
-Deno.test({
+pwTest({
   name: "playwright run: a Copy button that writes a ClipboardItem gives the key, and nothing reaches the clipboard",
   ignore: !HAVE,
   async fn() {
@@ -2304,7 +2305,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name: "playwright run: a row-scoped reveal reads what our row's Copy button writes, not the other row's",
   ignore: !HAVE,
   async fn() {
@@ -2332,7 +2333,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name: "playwright run: a click waits for a button the site keeps disabled until something is ready",
   ignore: !HAVE,
   async fn() {
@@ -2352,7 +2353,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name: "playwright run: an optional step is not skipped while the page is still a splash",
   ignore: !HAVE,
   async fn() {
@@ -2376,7 +2377,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name: "playwright revoke: an expiry is set on our exact row only, and counts only when the key stops working",
   ignore: !HAVE,
   async fn() {
@@ -2465,7 +2466,7 @@ for (
     ["confirm lost, the only row gives way to a new empty-list message", 1, null, "<p>No API keys yet</p>", true],
   ] as const
 ) {
-  Deno.test({
+  pwTest({
     name: `playwright revoke (helper job) proof: ${title}`,
     ignore: !HAVE,
     async fn() {
@@ -2526,7 +2527,7 @@ for (
     { what: "no mint approval: nothing ticked", words: AI_WORDS, on: true, approve: false, ok: false },
   ]
 ) {
-  Deno.test({
+  pwTest({
     name: `playwright run, AI Studio terms: ${c.what}`,
     ignore: !HAVE,
     async fn() {
@@ -2578,7 +2579,7 @@ for (
     { what: "it names another row's key", says: "Delete production-site?", status: "refused", presses: 0 },
   ]
 ) {
-  Deno.test({
+  pwTest({
     name: `playwright revoke, a mat-dialog-container with no role: ${c.what}`,
     ignore: !HAVE,
     async fn() {
@@ -2604,7 +2605,7 @@ for (
   });
 }
 
-Deno.test({
+pwTest({
   name: "playwright revoke (helper job) blocker: our key gone and only name-2 left is refused before any press",
   ignore: !HAVE,
   async fn() {
@@ -2627,7 +2628,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name: "playwright revoke: our key gone and only name-2 left is refused before any press (matchRows path)",
   ignore: !HAVE,
   async fn() {
@@ -2653,7 +2654,7 @@ for (
     ["the list says it has no keys", "<p>No API keys yet</p>", true],
   ] as const
 ) {
-  Deno.test({
+  pwTest({
     name: `playwright revoke (helper job) blocker: the only row deleted and ${title}`,
     ignore: !HAVE,
     async fn() {

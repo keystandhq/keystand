@@ -1,5 +1,6 @@
 // Live: Google sign-in through Playwright on stand-in pages (needs Chrome and KEYSTAND_PW_CORE; skipped otherwise). The pages
 // mimic the three steps: the site's button, Google's account chooser, Google's consent screen.
+import { pwTest } from "./_pw_tier.ts";
 import { assert, assertEquals } from "./_assert.ts";
 import { ROOT } from "./_helpers.ts";
 import { launchFresh } from "../../tools/pw_connect.ts";
@@ -56,7 +57,7 @@ async function withSite(
   }
 }
 
-Deno.test({
+pwTest({
   name: "playwright sign-in: the site's Google button, the profile's own account, basic consent, back on the site",
   ignore: !HAVE,
   async fn() {
@@ -73,7 +74,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name: "playwright sign-in: broad consent stops it; a chooser without the profile's account stops it",
   ignore: !HAVE,
   async fn() {
@@ -105,7 +106,7 @@ Deno.test("cleanPolicy: anything that is not an explicit true is off, a missing 
   assertEquals(cleanPolicy({ consent: "any" }).consent, "any");
 });
 
-Deno.test({
+pwTest({
   name: "playwright sign-in: with no policy nothing is pressed (the strictest), whatever the page offers",
   ignore: !HAVE,
   async fn() {
@@ -121,7 +122,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name: "playwright sign-in: a login button a script draws 3 seconds late is waited for, not reported as no route",
   ignore: !HAVE,
   async fn() {
@@ -140,7 +141,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name:
     "playwright sign-in: Google's chooser draws the account seconds after its page opens; a blank page is waited for",
   ignore: !HAVE,
@@ -162,7 +163,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name: "playwright sign-in: a button that turns into a spinner and redirects 12 seconds later is waited for",
   ignore: !HAVE,
   async fn() {
@@ -181,7 +182,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name: "playwright sign-in: a Google button beside an empty password form that redirects seconds later is waited for",
   ignore: !HAVE,
   async fn() {
@@ -202,7 +203,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name: "playwright sign-in: a callback page that takes 5 seconds to set the session is not called signed in",
   ignore: !HAVE,
   async fn() {
@@ -226,7 +227,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name:
     "playwright sign-in: a sign-up's 'fill in missing fields' page is not signed in; the last name comes from the email",
   ignore: !HAVE,
@@ -253,7 +254,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name: "playwright sign-in: a sign-up's accept-terms page is not signed in; its terms box is ticked and submitted",
   ignore: !HAVE,
   async fn() {
@@ -280,7 +281,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name: "playwright sign-in: a second look at a terms page is this run's sign-up only when the caller says so",
   ignore: !HAVE,
   async fn() {
@@ -301,7 +302,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name: "playwright sign-in: a new account's drawn terms checkbox is ticked on its button, then submitted (Novita)",
   ignore: !HAVE,
   async fn() {
@@ -329,7 +330,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name: "playwright sign-in: a terms wall over the keys page is accepted only in this run's sign-up",
   ignore: !HAVE,
   async fn() {
@@ -362,7 +363,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name: "playwright sign-in: a terms wall with its own checkbox is ticked and then pressed, in one look at the gate",
   ignore: !HAVE,
   async fn() {
@@ -412,7 +413,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name: "playwright sign-in: 'no account here yet' follows the site's sign-up link and presses Google again there",
   ignore: !HAVE,
   async fn() {
@@ -445,7 +446,7 @@ Deno.test({
 // With sign_up on, the site's sign-up link is tried once per run when signing in does not get in, whether the site said
 // there is no account or said nothing at all (the person's decision, 2026-12-17: an account is better than none).
 for (const said of [null, "No account found"]) {
-  Deno.test({
+  pwTest({
     name: said
       ? "playwright sign-in: 'no account found' after the Google press presses the site's sign-up link once"
       : "playwright sign-in: a login page where the Google press does nothing gets its sign-up link pressed once, never twice",
@@ -478,7 +479,7 @@ for (const said of [null, "No account found"]) {
 }
 
 for (const policy of [ALLOW, { ...ALLOW, accept_terms: false }]) {
-  Deno.test({
+  pwTest({
     name: policy.accept_terms
       ? "playwright sign-in: the terms box a site shows right after the Google press is this run's sign-up, ticked"
       : "playwright sign-in: the terms box after the Google press stays unticked without accept_terms",
@@ -515,7 +516,7 @@ for (const policy of [ALLOW, { ...ALLOW, accept_terms: false }]) {
   });
 }
 
-Deno.test({
+pwTest({
   name: "playwright sign-in: a password form whose Google button is drawn 3 seconds late is waited for",
   ignore: !HAVE,
   async fn() {
@@ -535,7 +536,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name:
     "playwright sign-in: a terms dialog over the keys page is accepted with accept_terms and left alone without it; a page with no terms is not touched",
   ignore: !HAVE,
@@ -587,7 +588,7 @@ async function atPath(path: string, html: string, fn: (page: any, fns: any) => P
 const who = { profile: "jane.doe@example.org", signup: false, policy: ALLOW };
 const domains = ["demo.test"];
 
-Deno.test({
+pwTest({
   name: "playwright sign-up: an 18-or-over box on the first-time page is ticked and recorded; no other box is touched",
   ignore: !HAVE,
   async fn() {
@@ -606,7 +607,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name: "playwright sign-up: an 18-or-over confirm button is pressed, once",
   ignore: !HAVE,
   async fn() {
@@ -619,7 +620,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name:
     "playwright sign-up: no 18-or-over click without accept_terms or sign_up, beside a birth-date field, on a marketing box, or outside a sign-up",
   ignore: !HAVE,
@@ -664,7 +665,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name: "playwright sign-up: an 18-or-over checkbox drawn as a button is ticked; the drawn marketing box is not",
   ignore: !HAVE,
   async fn() {
@@ -684,7 +685,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name:
     "playwright sign-in: a keys page that draws itself signed out (sample keys, a Sign in button, no provider button) is not called signed in; its own Sign in is pressed",
   ignore: !HAVE,
@@ -724,7 +725,7 @@ for (
     ' value="filled-by-chrome"',
   ]] as const
 ) {
-  Deno.test({
+  pwTest({
     name: `playwright sign-in: the Sign in of ${what} is never pressed`,
     ignore: !HAVE,
     async fn() {
@@ -777,7 +778,7 @@ function noAccountSite(shape: "register" | "login-link", said: boolean) {
 }
 for (const shape of ["register", "login-link"] as const) {
   for (const [said, signUp] of [[true, true], [true, false], [false, true]] as const) {
-    Deno.test({
+    pwTest({
       name: `playwright sign-in: no account yet (${shape}), ${said ? "the site says so" : "nothing said"}, sign_up ${
         signUp ? "on: the sign-up's Google button makes the account" : "off: nothing more is pressed"
       }`,
@@ -864,7 +865,7 @@ Deno.test("pw sign-in: what a run did about the account, from its fixed-word ste
   assertEquals(accountOf(["site -> sso/clicked", "welcome: skip"]), "signed_up");
 });
 
-Deno.test({
+pwTest({
   name:
     "playwright sign-in: a sign-up's 'please provide the following details' page, everything already filled, is continued (New Relic)",
   ignore: !HAVE,
@@ -896,7 +897,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name: "playwright sign-in: 'Welcome to <site>' over provider buttons with Skip for now is the login page (Z.ai)",
   ignore: !HAVE,
   async fn() {
@@ -921,7 +922,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name: "playwright sign-in: a New Organization button that leads nowhere is pressed at most twice",
   ignore: !HAVE,
   async fn() {
@@ -942,7 +943,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name: "playwright sign-in: a provider button that reads only 'With Google' is the provider button (Tomorrow.io)",
   ignore: !HAVE,
   async fn() {

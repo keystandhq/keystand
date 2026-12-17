@@ -1,0 +1,162 @@
+// The Playwright revoke's decisions on plain data, no browser: which row may be deleted, and what proves a deleted key is
+// gone (an empty keys list vs a failed load). Expiry proof: pw_revoke_wire_test; check verdicts: pw_tools_test;
+// --profile/--account: pw_profiles_test. What only a browser proves is in the smoke set (tools/test_release.sh).
+import { assert, assertEquals } from "./_assert.ts";
+import { findRow, goneLook, type PageRow } from "../../src/playwright/revoke.ts";
+import { expiredProof } from "../../src/core/expire.ts";
+
+const rows = (...r: Array<[string, string | null]>): PageRow[] => r.map(([text, display], n) => ({ n, text, display }));
+const KEY = "sk_abcd" + "efghijklmnop" + "wxyz";
+const byName = (label: string, list: PageRow[], strict = true) => findRow(list, "", "", label, label, strict);
+const press = (f: ReturnType<typeof findRow>) => !!f.row && (f.how[1] === "strong" || f.how[1] === "certain");
+
+Deno.test("revoke row: our name whole, in one row, is the row", () => {
+  const f = byName("ks-test", rows(["production never used", null], ["ks-test never used", null]));
+  assert(press(f));
+  assertEquals(f.row!.n, 1);
+});
+
+for (const other of ["ks-test-2", "ks-test_old", "ks-test2", "old-ks-test", "xks-test"]) {
+  Deno.test(`revoke row: ks-test does not match ${other}`, () => {
+    const f = byName("ks-test", rows([`${other} never used`, null]));
+    assert(!press(f));
+    assertEquals(f.row, null);
+    assertEquals(f.how, ["row-text-longer-name", "none"]);
+    assert(f.present); // and it is not proof that our key is gone
+  });
+}
+
+Deno.test("revoke row: our row beside ks-test-2 is two matches, refused", () => {
+  const f = byName("ks-test", rows(["ks-test never used", null], ["ks-test-2 never used", null]));
+  assert(!press(f));
+  assertEquals(f.how[1], "ambiguous");
+});
+
+Deno.test("revoke row: two rows with our name are refused", () => {
+  const f = byName("ks-test", rows(["ks-test today", null], ["ks-test yesterday", null]));
+  assert(!press(f));
+  assertEquals(f.how, ["row-text-2-rows", "ambiguous"]);
+});
+
+Deno.test("revoke row: no row with our name, or no rows at all, is refused", () => {
+  for (const list of [rows(["production", null], ["staging", null]), rows()]) {
+    const f = byName("ks-test", list);
+    assert(!press(f));
+    assertEquals([f.row, f.present], [null, false]);
+  }
+});
+
+Deno.test("revoke row: without strict (is it still there?) a longer name counts as present", () => {
+  assert(byName("ks-test", rows(["ks-test-2", null]), false).present);
+});
+
+Deno.test("revoke row: a masked display that fits our key in exactly one row, 6+ characters shown, is the row", () => {
+  const f = findRow(rows(["a", "sk_zzz...yyyy"], ["b", "sk_abcd...wxyz"]), KEY, "sk_", "", null, true);
+  assert(press(f));
+  assertEquals(f.row!.n, 1);
+});
+
+Deno.test("revoke row: a short mask alone is weak; with our name in that one row it is strong", () => {
+  assert(!press(findRow(rows(["prod", "sk_...wxyz"]), KEY, "sk_", "ks-test", null, true)));
+  assert(press(findRow(rows(["ks-test", "sk_...wxyz"], ["prod", "sk_...zzzz"]), KEY, "sk_", "ks-test", null, true)));
+});
+
+Deno.test("revoke row: a mask that fits two rows, or none, is refused", () => {
+  assert(!press(findRow(rows(["a", "sk_abcd...wxyz"], ["b", "sk_abcd...wxyz"]), KEY, "sk_", "", null, true)));
+  assert(!press(findRow(rows(["a", "sk_zzz...yyyy"]), KEY, "sk_", "", null, true)));
+});
+
+const look = (
+  over: Partial<Parameters<typeof goneLook>[0]>,
+  loading = false,
+) =>
+  goneLook({
+    pinned: true,
+    overlay: false,
+    goneStatus: false,
+    ended: false,
+    others: [],
+    headers: [],
+    left: [],
+    emptyCanProve: true,
+    text: "",
+    ...over,
+  }, () => Promise.resolve(loading));
+const proves = async (over: Parameters<typeof look>[0], loading = false) => {
+  const { drawn, empty } = await look(over, loading);
+  return drawn || empty;
+};
+
+for (
+  const text of [
+    "",
+    "API keys",
+    "Something went wrong",
+    "Failed to load API keys",
+    "Could not load keys. No keys could be fetched",
+    "Loading…",
+    "API keys\nName Created",
+  ]
+) {
+  Deno.test(`gone: last key, a failed load is not proof (${JSON.stringify(text)})`, async () => {
+    assertEquals(await proves({ text }), false);
+    assertEquals(await proves({ text, headers: ["Name Created"], left: ["Name Created"] }), false);
+  });
+}
+
+for (const text of ["No API keys", "No tokens yet", "API keys\n  No keys found.\nCreate key", "No Ingest API Keys"]) {
+  Deno.test(`gone: last key, a list that says it is empty is proof (${JSON.stringify(text)})`, async () => {
+    assertEquals(await look({ text }), { drawn: false, empty: true });
+  });
+}
+
+Deno.test("gone: an empty message that was already there before the press proves nothing", async () => {
+  assertEquals(await proves({ text: "No API keys", emptyCanProve: false }), false);
+});
+
+Deno.test("gone: with other keys, one of them must be back; an empty message is not enough", async () => {
+  const others = ["production", "staging"];
+  assertEquals(await proves({ others, text: "No API keys" }), false);
+  assertEquals(await proves({ others, left: ["something else"] }), false);
+  assertEquals(await proves({ others, left: ["staging"] }), true);
+});
+
+Deno.test("gone: an overlay confirm needs every other row still there", async () => {
+  const others = ["production", "staging"];
+  assertEquals(await proves({ overlay: true, others, left: ["staging"] }), false);
+  assertEquals(await proves({ overlay: true, others, left: ["staging", "production"] }), true);
+});
+
+Deno.test("gone: a site that keeps the row proves the last key only by our row seen ended", async () => {
+  assertEquals(await proves({ goneStatus: true, ended: false }), false);
+  assertEquals(await proves({ goneStatus: true, ended: true }), true);
+  assertEquals(await proves({ goneStatus: false, ended: true }), false);
+});
+
+Deno.test("gone: unpinned, headings alone say the list is back only once nothing is loading", async () => {
+  const l = { pinned: false, headers: ["Name Created"], left: ["Name Created"] };
+  assertEquals(await proves(l, true), false);
+  assertEquals(await proves(l, false), true);
+  assertEquals(await proves({ ...l, left: [] }, false), false);
+});
+
+const expiry = (answers: Array<number | null>) => {
+  let i = 0;
+  return expiredProof(() => Promise.resolve(answers[Math.min(i++, answers.length - 1)]), () => Promise.resolve());
+};
+for (
+  const [what, answers, ok] of [
+    ["two 401s in a row", [401, 401], true],
+    ["200 then two 401s", [200, 401, 401], true],
+    ["always 200", [200], false],
+    ["always 403", [403], false],
+    ["always 429", [429], false],
+    ["always 500", [500], false],
+    ["no answer", [null], false],
+    ["401s never in a row", [401, 200, 401, 200, 401, 200, 401, 200, 401, 200, 401, 200, 401, 200], false],
+  ] as const
+) {
+  Deno.test(`expiry proof: ${what}: ${ok ? "proven" : "not proven"}`, async () => {
+    assertEquals(await expiry([...answers]), ok);
+  });
+}

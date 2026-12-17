@@ -1,4 +1,5 @@
 // The Muse recorder in a real browser (KEYSTAND_PW_LIVE=1 or KEYSTAND_PW_CORE=...); skipped otherwise.
+import { pwTest } from "./_pw_tier.ts";
 import { assert, assertEquals } from "./_assert.ts";
 import { ROOT } from "./_helpers.ts";
 import { launchFresh } from "../../tools/pw_connect.ts";
@@ -25,7 +26,7 @@ add.onclick = () => { const tr = document.createElement('tr');
 agree.onchange = () => { closeacct.disabled = !agree.checked; };
 </script>`;
 
-Deno.test({
+pwTest({
   name: "muse recorder: the row, what each click changed, and OK only for deleting the test key",
   ignore: !HAVE,
   async fn() {
@@ -117,7 +118,7 @@ toast.onclick = () => { const t = document.createElement('div'); t.setAttribute(
 warn.onclick = () => alert('Your trial ends in 14 days');
 </script>`;
 
-Deno.test({
+pwTest({
   name: "muse recorder: questions, pre-ticked boxes, agreements, banners, short-lived toasts and alerts",
   ignore: !HAVE,
   async fn() {
@@ -203,7 +204,7 @@ const ONCE = `<!doctype html><meta charset=utf-8><title>Keys</title><h1>API Keys
 <div role=dialog id=shown hidden><h2>Create API Key</h2><p>Your new API key has been created. Copy it now.</p>
  <input readonly value="${FAKE}"><button>Copy</button></div>`;
 
-Deno.test({
+pwTest({
   name: "muse recorder: which icon was clicked in the row, and a key shown once in a dialog",
   ignore: !HAVE,
   async fn() {
@@ -249,7 +250,7 @@ setInterval(() => { n = n % s.length + 1; search.placeholder = s.slice(0, n); },
 copy.onclick = () => navigator.clipboard.writeText('${FAKE}').catch(() => {});
 </script>`;
 
-Deno.test({
+pwTest({
   name: "muse recorder: a placeholder that types itself is not a question, and a copied key is read for the check",
   ignore: !HAVE,
   async fn() {
