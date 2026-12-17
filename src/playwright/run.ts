@@ -94,6 +94,8 @@ export interface RunResult {
   shadow?: ShadowLook[];
   /** a native prompt (alert, confirm, prompt) stopped the run: its kind only */
   prompt?: string;
+  /** the run accepted the site's terms on this page as part of its create press (TERMS_MINTS) */
+  terms?: string;
   /** hands the key over once; afterwards it is gone from memory */
   takeKey(): string | null;
 }
@@ -109,9 +111,24 @@ export interface RunOpts {
   /** values for {scope:name} placeholders in a recipe step (get --scope name=value) */
   scopes?: Record<string, string>;
   stepTimeoutMs?: number;
+  /** the person's sign_up and accept_terms settings are both on: a TERMS_MINTS box may be ticked */
+  acceptTerms?: boolean;
   /** the extension's in-page code (extension/engine.js) used to read the keys list; default: read from this checkout */
   engineSource?: string | null;
 }
+
+/** Sites whose create press for a new account is the Continue under one required terms box. The box is ticked only when
+ * its whole text is the one the maintainer approved for that site, and only with sign_up and accept_terms on; any other
+ * wording stops the run. Nothing else on the page (a marketing box) is touched, and Continue is the run's mint. */
+export const TERMS_MINTS: Record<string, { at: RegExp; words: string; button: string; terms: string }> = {
+  "google-ai-studio": {
+    at: /^https:\/\/aistudio\.google\.com\/app\/onboarding/,
+    words:
+      "I acknowledge that I am at least 18 years old, and that I am a developer using the service for professional or business purposes to build products for users 18+",
+    button: "Continue",
+    terms: "https://aistudio.google.com/app/onboarding",
+  },
+};
 
 const ROLES = ["button", "link", "tab", "option", "menuitem", "checkbox", "textbox", "combobox", "switch", "radio"];
 const KEYISH = /[A-Za-z0-9][A-Za-z0-9_\-.]{19,}/g;
@@ -456,6 +473,7 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
   let mintTried = false; // set before the create click is pressed: from then on nothing is run again
   const untouched = () => !mintTried && cur - skipped <= 1;
   const shadow: ShadowLook[] = [];
+  let termsAccepted = null as string | null;
   let stopped = false; // the run did not do its job: the page it stopped on stays open for the session's owner to keep
   const done = (
     status: RunStatus,
@@ -464,6 +482,7 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
     status,
     log,
     ...(shadow.length ? { shadow } : {}),
+    ...(termsAccepted ? { terms: termsAccepted } : {}),
     ...extra,
     takeKey() {
       const k = key;
@@ -511,8 +530,19 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
       return done("needs-login", { error: `signed out (${hostOf(page.url())})`, layers: await watch.report() });
     }
 
+    let toRead = false; // the create press was the terms page's Continue: the recipe's own create steps are not run
     for (const [i, s] of plan.steps.entries()) {
       cur = i;
+      if (!mintTried) {
+        const g = await termsMint(i);
+        if (g === "canary") return done("canary-ok");
+        if (g === "minted") toRead = true;
+        else if (g) return done("error", { error: `step ${i}: ${g}`, failedAt: i });
+      }
+      if (toRead && s.op !== "readKey") {
+        if (key) break;
+        continue;
+      }
       if (s.op === "click" || s.op === "fill" || s.op === "select" || s.op === "mint") await watch.tidy();
       try {
         await runStep(s, i);
@@ -570,6 +600,72 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
     });
   } finally {
     await watch.close(stopped ? watch.page() : null).catch(() => {});
+  }
+
+  /** TERMS_MINTS. null = not that page; "minted" = the box was ticked and Continue pressed once; "canary"; any other string is
+   * why the run stops, with nothing pressed unless it says so. */
+  async function termsMint(i: number): Promise<string | null> {
+    const g = TERMS_MINTS[plan.site];
+    if (!g || !g.at.test(page.url())) return null;
+    const p = page as unknown as { evaluate<T, A>(f: (a: A) => T, a: A): Promise<T> };
+    const read = () =>
+      p.evaluate((words: string) => {
+        const norm = (t: string | null | undefined) =>
+          (t ?? "").replace(/\s+/g, " ").trim().replace(/^\*\s*/, "").replace(/\.$/, "");
+        const boxes = Array.from(document.querySelectorAll<HTMLInputElement>("input[type=checkbox]"))
+          .filter((b) => b.getClientRects().length > 0);
+        document.querySelectorAll("[data-ks-terms-box]").forEach((e) => e.removeAttribute("data-ks-terms-box"));
+        const hit = boxes.filter((b) => {
+          const said = [b.getAttribute("aria-label"), ...Array.from(b.labels ?? [], (l) => l.innerText)]
+            .map(norm).filter(Boolean);
+          return said.length > 0 && said.every((t) => t === words);
+        });
+        if (hit.length === 1) hit[0].setAttribute("data-ks-terms-box", "");
+        return {
+          boxes: boxes.length,
+          hits: hit.length,
+          ticked: hit.length === 1 && hit[0].checked,
+          others: boxes.filter((b) => b.checked && !hit.includes(b)).length,
+        };
+      }, g.words);
+    let seen = await read();
+    for (let n = 0; n < 6 && !seen.boxes && g.at.test(page.url()); n++) {
+      // the welcome screens before the box have none; the box itself can take a moment to draw
+      await page.waitForTimeout(700);
+      seen = await read();
+    }
+    if (!seen.boxes) return null;
+    if (seen.hits !== 1) {
+      return "terms: the page's box does not say the words approved for this site; nothing was ticked";
+    }
+    if (mode === "canary") return "canary";
+    if (!o.acceptTerms) {
+      return "terms: the site asks to accept its terms, and sign_up and accept_terms are not both on; nothing was ticked";
+    }
+    if (seen.others || seen.ticked) return "terms: a box on the page is already ticked; nothing was pressed";
+    if (!(await (o.approveMint ?? (() => Promise.resolve(false)))(plan.site))) {
+      return "minting was not approved; nothing was ticked";
+    }
+    guard("the terms box");
+    await page.locator("[data-ks-terms-box]").check({ timeout: 5000 });
+    seen = await read();
+    if (!seen.ticked || seen.others) return "terms: the box did not tick by itself alone; Continue was not pressed";
+    const btn = page.getByRole("button", { name: g.button, exact: false });
+    if ((await btn.count()) !== 1) return "terms: not exactly one Continue button; it was not pressed";
+    const rk = plan.steps.find((x) => x.op === "readKey") as Extract<PwStep, { op: "readKey" }> | undefined;
+    before = await candidates(page, rk?.prefix ?? null);
+    await hookClipboard(page, clipNonce).catch(() => {});
+    if (engine) {
+      mintPage = listPageOf(page.url());
+      rowsBefore = await rowsBeforeMint(page, engine);
+    }
+    mintTried = true;
+    minted = true; // whatever the press does, it is not repeated
+    termsAccepted = g.terms;
+    await press(btn, false, i, true);
+    log.push({ i, op: "mint", ok: true, note: "terms accepted; clicked once, never retried" });
+    await page.waitForTimeout(2500);
+    return "minted";
   }
 
   /** readKey.reveal.scope "row": the key is behind an eye or Show button in a list of keys. Only the row that shows our
