@@ -191,3 +191,42 @@ Deno.test("goneLook: the last key took the header row with it: the keys list say
     if (got !== want) throw new Error(`${what}: expected ${want}, got ${got}`);
   }
 });
+
+Deno.test('goneLook: an empty list that goes on to invite a new key, or says "you have no key yet", proves the last key on the keys list only', async () => {
+  const see = async (text: string, over: Partial<Parameters<typeof goneLook>[0]> = {}) =>
+    (await goneLook({
+      pinned: true,
+      overlay: false,
+      goneStatus: false,
+      ended: false,
+      others: [],
+      headers: [],
+      left: [],
+      emptyCanProve: true,
+      samePage: true,
+      text: `API Keys\n${text}\nCoupon`,
+      ...over,
+    }, () => Promise.resolve(false))).empty;
+  const tavily = 'No API keys found. Click "Create API key" above to create a new key.';
+  for (
+    const t of [
+      tavily,
+      "You have no API key yet. Generate one to start using the API.",
+      "You don't have any API keys yet.",
+    ]
+  ) assertEquals(await see(t), true, t);
+  for (
+    const t of [
+      "No API keys found. Failed to load.",
+      "No API keys found. Create request failed, try again.",
+      "No API keys found. Something went wrong.",
+      "You have no API key selected for this request",
+      "You have no access to API keys.",
+      "Loading keys...",
+    ]
+  ) assertEquals(await see(t), false, t);
+  assertEquals(await see(tavily, { samePage: false }), false, "another page");
+  assertEquals(await see(tavily, { samePage: undefined }), false, "page unknown");
+  assertEquals(await see(tavily, { emptyCanProve: false }), false, "it said so before the press");
+  assertEquals(await see(tavily, { others: ["a", "b"], left: [] }), false, "other keys were on the list");
+});

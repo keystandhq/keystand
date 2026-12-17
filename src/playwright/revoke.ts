@@ -330,7 +330,7 @@ export async function goneLook(
     !others.some((x) => left.includes(x));
   const empty = !drawn && l.emptyCanProve &&
     (!(l.overlay || l.pinned) || !others.length || onlyHeadings) &&
-    EMPTY_LIST_RE.test(l.text);
+    (EMPTY_LIST_RE.test(l.text) || (l.samePage === true && EMPTY_LIST_MORE_RE.test(l.text)));
   return { drawn, empty };
 }
 
@@ -596,7 +596,8 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
     const headers = beside.filter((r) => COLUMNS_RE.test(r.text.trim())).map((r) => rowStable(r.text));
     // "the list says it is empty" can prove anything only if ours was the last key (no other row had the row control) and
     // the page did not already say so beside our row (another section's "No Configuration Keys")
-    let emptyCanProve = !EMPTY_LIST_RE.test(await bodyText(page));
+    const beforeText = await bodyText(page);
+    let emptyCanProve = !EMPTY_LIST_RE.test(beforeText) && !EMPTY_LIST_MORE_RE.test(beforeText);
     let alone = true;
     for (const r of now) {
       if (r.n === row.n || !alone) continue;
@@ -1173,7 +1174,14 @@ async function closePromo(page: PwPage): Promise<void> {
 
 /** A keys list that says it is empty, as a line of its own: "No Ingest API Keys", "No tokens yet". */
 const EMPTY_LIST_RE =
-  /^[ \t]*no ([\w-]+ ){0,3}(api |access )?(keys|tokens)( (yet|found|to display|created|exist))?[.!]?[ \t]*$/im;
+  /^[ \t]*no (?!access to\b|permission)([\w-]+ ){0,3}(api |access )?(keys|tokens)( (yet|found|to display|created|exist))?[.!]?[ \t]*$/im;
+
+/** The other ways a keys list says it is empty: "You have no API key yet." (Mistral), and either form followed by one
+ * more sentence that invites making a key ('No API keys found. Click "Create API key" above to create a new key.',
+ * Tavily). The sentence must start with that invitation and say nothing of an error: "No API keys found. Failed to load"
+ * is a list that did not load. Counted only on the keys list's own address. */
+const EMPTY_LIST_MORE_RE =
+  /^[ \t]*(?:you have no|you don['’]t have any|no) (?!access to\b|permission)(?:[\w-]+ ){0,3}(?:api |access )?(?:keys?|tokens?)(?: (?:yet|found|to display|created|exist))?[.!]?(?:[ \t]+(?:click|create|generate|add)\b(?![^\n]*\b(?:error|fail\w*|unable|could ?n[o'’]t|try again|retry)\b)[^\n]*)?[ \t]*$/im;
 
 /** Our row (data-ks-row=n) shows `status` as the whole text of one shown element, and nowhere says Active. A menu button
  * the row keeps after the key has ended (Runway's "Options for <name>") is not evidence either way. */

@@ -208,6 +208,19 @@ async function rowsAfter(
   return null;
 }
 
+/** Is `url` the recipe's keys list? Its own address, or that path under an account's prefix (Axiom: /settings/api-tokens
+ * is drawn at /<org>/settings/api-tokens). */
+export function isKeysList(url: string, keysPage: string): boolean {
+  if (listPageOf(url) === listPageOf(keysPage)) return true;
+  try {
+    const u = new URL(url), k = new URL(keysPage);
+    const want = k.pathname.replace(/\/+$/, "");
+    return u.origin === k.origin && !k.hash && want.length > 1 && u.pathname.replace(/\/+$/, "").endsWith(want);
+  } catch {
+    return false;
+  }
+}
+
 /** The recipe's keys list as it was before the create click, for a run that walks from the list to a create page of its
  * own (Netlify: /user/applications, then /user/applications/personal). */
 export interface ListBefore {
@@ -234,15 +247,18 @@ export async function pinRows(
   list: ListBefore | null = null,
   ours: Named | null = null,
 ): Promise<RowPin | null> {
-  if (!before) return null;
+  if (!before && !list) return null;
+  // a create page of its own (Mistral /api-keys/new, Axiom /api-tokens/new) shows no key rows: its "before" says nothing
+  // about the keys list, and against it every key the account already had looks new. The list's own picture decides.
+  const formPage = !!list && listPageOf(list.url) !== mintPage && !before?.length;
   const nowPage = listPageOf(page.url());
   const sameList = nowPage === mintPage || nowPage.startsWith(mintPage + "/") || mintPage.startsWith(nowPage + "/");
-  let got = sameList ? await rowsAfter(page, engine, before, 8000, named) : null;
+  let got = sameList && before && !formPage ? await rowsAfter(page, engine, before, 8000, named) : null;
   // back on the page the "before" was taken on, loaded afresh: a list behind the created-key dialog may not redraw
   // until that closes (Exa), and a site that ends elsewhere has no "before" there (the key is already in hand; nothing
   // is clicked). That page is the recipe's keysPage (opened as named, query and all) or, when the steps walked to the
   // list from somewhere else (Honeycomb's keysPage is its home page), the address the mint was on, without its query.
-  let prev = before;
+  let prev = before ?? [];
   if (!got && list && listPageOf(list.url) !== mintPage && onDomain(list.url)) {
     await page.goto(list.url, { waitUntil: "domcontentloaded" }).catch(() => {});
     await page.waitForTimeout(800);
@@ -252,7 +268,7 @@ export async function pinRows(
     }
   }
   const again = keysPage && listPageOf(keysPage) === mintPage ? keysPage : mintPage;
-  if (!got && onDomain(again)) {
+  if (!got && before && !formPage && onDomain(again)) {
     await page.goto(again, { waitUntil: "domcontentloaded" }).catch(() => {});
     await page.waitForTimeout(800);
     if (onDomain(page.url()) && listPageOf(page.url()) === mintPage) {
