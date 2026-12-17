@@ -3,7 +3,7 @@
 //   ->  the recipe's check  ->  hand the key to `keystand add --stdin` (ledger, stores, label) through a pipe.
 // Without --yes it is a canary: it replays up to the create button and stops. The key is never printed or put on a command line.
 import { planRecipe } from "../src/playwright/plan.ts";
-import { runPlan, type RunResult } from "../src/playwright/run.ts";
+import { runPlan, type RunResult, setupPath } from "../src/playwright/run.ts";
 import { connectExtension, endSession, launchFresh, type Session } from "./pw_connect.ts";
 import {
   acceptTermsGate,
@@ -12,6 +12,7 @@ import {
   ageGateSteps,
   cleanPolicy,
   loadSigninFns,
+  pressPrefilledSetup,
   type SigninPolicy,
   signInSSO,
 } from "./pw_signin.ts";
@@ -258,7 +259,9 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
       // a recipe whose login patterns cover the onboarding address reads the next setup screen as signed out
       // or the sign-in itself came to rest on one, which the recipe also reads as signed out (Anthropic's /onboarding)
       const setup = r.status === "needs-login" &&
-        !!signin?.some((x) => /^welcome: |^signed in at [^/]+\/(onboarding|welcome|getting-started)(\/|$)/.test(x)) &&
+        !!signin?.some((x) =>
+          /^welcome: |^setup at |^signed in at [^/]+\/(onboarding|welcome|getting-started)(\/|$)/.test(x)
+        ) &&
         // deno-lint-ignore no-explicit-any
         await firstTimePage(s.page as any);
       if (!setup && !(r.status === "error" && r.untouched)) break;
@@ -295,7 +298,34 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
       signin = [...(signin ?? []), ...moves.map((m) => `welcome: ${m}`)];
       r = await run();
     }
+    // an account an earlier run left on its "create your organization" page, everything filled in by the site: the same
+    // one press the sign-in gives it, once, and the steps once more
+    if (
+      r.status === "error" && r.untouched && !r.prompt && !createPressed && o.policy?.sign_up &&
+      setupPath((s.page as unknown as WPage).url()) && urlOn((s.page as unknown as WPage).url(), plan.domains) &&
+      await pressPrefilledSetup(s.page)
+    ) {
+      signin = [...(signin ?? []), "site -> onboarding/clicked"];
+      await (s.page as unknown as WPage).waitForTimeout(6000);
+      r = await run();
+    }
     await logShadow(o.site, r.shadow);
+    // the first controls never showed because the page is a new account's setup: the person is told which, not "step 0"
+    if (r.status === "error" && r.untouched && !r.prompt && !createPressed) {
+      const block = await setupBlock(s.page as unknown as WPage, plan.domains);
+      if (block) {
+        forPerson = true;
+        return {
+          site: o.site,
+          label,
+          status: "signin-stopped",
+          detail: block,
+          steps: r.log.length,
+          ...(signin ? { signin } : {}),
+          termsSeen: watch.record(signin, false) ?? undefined,
+        };
+      }
+    }
     // for people working on recipes (KEYSTAND_PW_WHERE=1, never in a job): the screen a failed run is standing on
     const where = r.status === "error" && Deno.env.get("KEYSTAND_PW_WHERE") === "1"
       // deno-lint-ignore no-explicit-any
@@ -343,6 +373,22 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
       if (dir) await Deno.remove(dir, { recursive: true }).catch(() => {});
     }
   }
+}
+
+/** What keeps a run that found none of its first controls from the keys page, when the page says so: a phone number to
+ * verify, or first-time setup. null = neither. Read only. */
+export async function setupBlock(page: WPage, domains: string[]): Promise<"phone" | "onboarding" | null> {
+  const url = page.url();
+  if (!urlOn(url, domains)) return null;
+  const phone = await page.evaluate(() => {
+    const shown = (e: Element) => e.getClientRects().length > 0;
+    const text = (document.body?.innerText ?? "").replace(/\s+/g, " ");
+    return /\bphone( number)?\b/i.test(text) &&
+      /\b(send (the |a )?(code|sms)|verify (your )?(phone|number)|text me)\b/i.test(text) &&
+      Array.from(document.querySelectorAll("input")).some(shown);
+  }).catch(() => false);
+  if (phone === true) return "phone";
+  return setupPath(url) ? "onboarding" : null;
 }
 
 type FormPage = {

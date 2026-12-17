@@ -505,6 +505,7 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
   let cur = -1;
   let skipped = 0; // optional steps whose control wasn't there
   let mintTried = false; // set before the create click is pressed: from then on nothing is run again
+  let pressed = false; // set before the first click, fill, select or key press on the page
   const untouched = () => !mintTried && cur - skipped <= 1;
   const shadow: ShadowLook[] = [];
   let termsAccepted = null as string | null;
@@ -559,8 +560,8 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
     };
     await note("start");
     // a startUrl that is the login page sends a signed-in visitor on to the app after a moment (comet): give it that
-    for (let n = 0; n < 4 && needsLogin(page.url(), plan); n++) await page.waitForTimeout(1500);
-    if (needsLogin(page.url(), plan)) {
+    for (let n = 0; n < 4 && atLogin(page.url(), plan); n++) await page.waitForTimeout(1500);
+    if (atLogin(page.url(), plan)) {
       return done("needs-login", { error: `signed out (${hostOf(page.url())})`, layers: await watch.report() });
     }
 
@@ -626,7 +627,8 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
     // before the create click failed, so look for about 10 s whether it was really a sign-in
     if (untouched() && !(e instanceof NativeStop)) {
       for (let n = 0; n < 7; n++) {
-        if (needsLogin(page.url(), plan)) {
+        // a login page under a front-door keys page counts only while nothing at all was pressed
+        if (needsLogin(page.url(), plan) || (!pressed && lateLogin(page.url(), plan))) {
           return done("needs-login", { error: `signed out (${hostOf(page.url())})`, layers: await watch.report() });
         }
         await page.waitForTimeout(1500).catch(() => {});
@@ -861,6 +863,7 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
             off.isEnabled && !(await off.isEnabled().catch(() => true)) && Date.now() - t0 < 180_000;
           ) await page.waitForTimeout(1500);
           await refuseDestructive(el, i);
+          pressed = true;
           await watch.sameTab(el);
           const to = s.expect ? null : await linkTo(el);
           await press(el, !!s.dbl, i, false);
@@ -875,6 +878,7 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
       case "hover": {
         const el = await look(s.locs, { timeoutMs, scopes });
         if (!el) throw new Error(`step ${i}: hover target not found`);
+        pressed = true;
         await el.hover({ timeout: 5000 });
         return ok();
       }
@@ -886,16 +890,19 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
         if (s.value.includes("{code}") && !code) throw new Error(`step ${i}: {code} before any emailed code was read`);
         const v = s.value.replaceAll("{label}", label).replaceAll("{code}", code ?? "");
         if (/@|:\/\//.test(v)) throw new Error(`step ${i}: refused to type text that looks like an email or a URL`);
+        pressed = true;
         await el.fill(v, { timeout: 5000 });
         return ok();
       }
       case "select": {
         const el = await look(s.locs, { ...pickOf(s), timeoutMs, scopes });
         if (!el) throw new Error(`step ${i}: select target not found`);
+        pressed = true;
         await el.selectOption({ label: s.option[0] ?? "" }, { timeout: 5000 });
         return ok();
       }
       case "press":
+        pressed = true;
         await (s.down ? page.keyboard.down(s.key) : page.keyboard.up(s.key));
         return ok();
       case "scroll":
@@ -1066,6 +1073,7 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
         if (!allowed.length) throw new Error(`step ${i}: the recipe lists no permissions it may tick (permsAllowed)`);
         const outside = want.filter((w) => !allowed.includes(w));
         if (outside.length) throw new Error(`step ${i}: refused, not an allowed permission: ${outside.join(", ")}`);
+        pressed = true;
         for (const label of allowed) {
           const box = page.getByRole("checkbox", { name: label, exact: true });
           if (!(await box.count().catch(() => 0))) throw new Error(`step ${i}: no checkbox named ${label}`);
@@ -1183,4 +1191,33 @@ export function needsLogin(url: string, plan: PwPlan): boolean {
     onKeys = a.hostname === b.hostname && a.pathname.startsWith(b.pathname.replace(/\/$/, ""));
   } catch { /* not a URL */ }
   return !onKeys && plan.loginPatterns.some((p) => url.includes(p));
+}
+
+/** `needsLogin` reads everything under the keys page's path as the keys page. When the keys page is the site's front
+ * door ("/", Weaviate) that is the whole host, login page included: there, a path that is one of the recipe's own login
+ * patterns is a login page. */
+export function lateLogin(url: string, plan: Pick<PwPlan, "keysPage" | "startUrl" | "loginPatterns">): boolean {
+  try {
+    const a = new URL(url), b = new URL(plan.keysPage ?? plan.startUrl);
+    if (a.hostname !== b.hostname || b.pathname !== "/") return false;
+    const path = a.pathname.replace(/\/$/, "");
+    return !!path && plan.loginPatterns.some((p) => {
+      const q = p.replace(/\/$/, "");
+      return q.startsWith("/") && q.length > 1 && (path === q || path.startsWith(q + "/"));
+    });
+  } catch {
+    return false;
+  }
+}
+
+export const atLogin = (url: string, plan: PwPlan): boolean => needsLogin(url, plan) || lateLogin(url, plan);
+
+/** An address that is a new account's first-time setup, not the product: nobody is "signed in" for a recipe's purposes there. */
+export function setupPath(url: string): boolean {
+  try {
+    return /(^|\/)(onboarding|welcome|getting-started|about-you|profile-setup|(organi[sz]ations?|orgs?|workspaces?)\/(new|create)|create[-_](default[-_])?(org|organi[sz]ation|workspace))(\/|$)/i
+      .test(new URL(url).pathname);
+  } catch {
+    return false;
+  }
 }
