@@ -1,3 +1,4 @@
+import { pwTest } from "./_pw_tier.ts";
 import { assert, assertEquals } from "./_assert.ts";
 import { ROOT } from "./_helpers.ts";
 import { checkKey } from "../../tools/pw_check.ts";
@@ -102,7 +103,7 @@ $('cb').onclick=()=>{$('lb').style.display='block';$('cb').setAttribute('data-st
 $('o30').onclick=()=>{$('lb').style.display='none';$('cb').setAttribute('data-state','closed');$('cb').textContent='30 days'};
 $('submit').onclick=()=>{$('dlg').style.display='none';$('out').innerHTML='<p>key: <code>gsk_'+'Qq1Ww2Ee3Rr4Tt5Yy6Uu7Ii8Oo9Pp0Aa'+'</code></p>'};</script>`;
 
-Deno.test({
+pwTest({
   name:
     "playwright get: canary stops at the create button; --yes mints, checks and hands the key to the delivery once; the result holds no key",
   ignore: !HAVE,

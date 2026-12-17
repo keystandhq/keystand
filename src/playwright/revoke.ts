@@ -234,6 +234,67 @@ async function readRows(
 const sel = (n: number) => `[data-ks-row="${n}"]`;
 const byLabel = (name: string) => `button[aria-label*=${JSON.stringify(name)} i]`;
 
+/** Which of the page's rows is our key, by its masked display or the recipe's row text. `strict`: before a press. */
+export function findRow(
+  rows: PageRow[],
+  key: string,
+  prefix: string,
+  label: string,
+  rowText: string | null,
+  strict: boolean,
+): Found {
+  const [hit, how] = matchRows(rows.map((r) => ({ display: r.display, text: r.text })), key, prefix, label, rowText);
+  // row text is a substring match: before a press, our label must be in that row whole, not as the start of another name
+  if (
+    strict && hit && rowText && label && how[0] === "label+key-suffix" &&
+    squash(rowText).includes(squash(label)) &&
+    !new RegExp(`(^|[^A-Za-z0-9_\\-])${label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^A-Za-z0-9_\\-]|$)`).test(
+      hit.text ?? "",
+    )
+  ) return { row: null, how: ["row-text-longer-name", "none"], present: true };
+  return {
+    row: (hit && rows.find((r) => r.text === hit.text && r.display === hit.display)) || null,
+    how,
+    present: !!hit,
+  };
+}
+
+/** One look at the reloaded keys list that no longer shows our row: does it prove the list itself came back (`drawn`), or
+ * that it says it is empty (`empty`)? Neither is what a failed load looks like, and proves nothing. */
+export async function goneLook(
+  l: {
+    pinned: boolean;
+    overlay: boolean;
+    goneStatus: boolean;
+    ended: boolean;
+    /** the other key rows, and the column headings, that were on the list before the press */
+    others: string[];
+    headers: string[];
+    /** the rows on the list now */
+    left: string[];
+    emptyCanProve: boolean;
+    text: string;
+  },
+  loading: () => Promise<boolean>,
+): Promise<{ drawn: boolean; empty: boolean }> {
+  const { others, headers, left } = l;
+  // with no other row but the column headings, those are what says the list is back, once nothing is still loading.
+  // An overlay confirm does not say which key it deletes: every other row that was here must still be here.
+  const known = others.length ? others : headers;
+  let drawn = l.overlay && others.length
+    ? others.every((x) => left.includes(x))
+    : !known.length || (left.some((x) => known.includes(x)) && (others.length > 0 || !await loading()));
+  // deleting the last key takes the list's own furniture with it (Honeycomb): the list saying it has no keys is the list
+  // for `keystand revoke`: no row matching ours is not proof unless the list drew. With other rows, one of them must
+  // be back (an empty message is not enough). With none, zero rows is also what a failed list fetch looks like,
+  // whatever headings or lack of a spinner: only our row seen ended (goneStatus) or a "no keys" message that was
+  // not there before the press (emptyCanProve) proves it.
+  if (l.pinned && !others.length) drawn = l.goneStatus && l.ended;
+  const empty = !drawn && l.emptyCanProve && (!(l.overlay || l.pinned) || !others.length) &&
+    EMPTY_LIST_RE.test(l.text);
+  return { drawn, empty };
+}
+
 export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): Promise<RevokeResult> {
   const names = [t.revoke.rowButton ?? []].flat();
   if (names.length > 1) return { status: "needs-human", reason: "the recipe names several row buttons; one is needed" };
@@ -307,26 +368,7 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
     const collect = () => collectRows(page, rv.rowButton, rv.rowButtonSelector, pin ? pin.rowText ?? o.label : rowText);
     const find = async (rows: PageRow[], strict: boolean): Promise<Found> => {
       if (pin) return await pin.find(page, rows, strict);
-      const [hit, how] = matchRows(
-        rows.map((r) => ({ display: r.display, text: r.text })),
-        o.key,
-        o.prefix ?? "",
-        o.label,
-        rowText,
-      );
-      // row text is a substring match: before a press, our label must be in that row whole, not as the start of another name
-      if (
-        strict && hit && rowText && o.label && how[0] === "label+key-suffix" &&
-        squash(rowText).includes(squash(o.label)) &&
-        !new RegExp(`(^|[^A-Za-z0-9_\\-])${o.label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^A-Za-z0-9_\\-]|$)`).test(
-          hit.text ?? "",
-        )
-      ) return { row: null, how: ["row-text-longer-name", "none"], present: true };
-      return {
-        row: (hit && rows.find((r) => r.text === hit.text && r.display === hit.display)) || null,
-        how,
-        present: !!hit,
-      };
+      return findRow(rows, o.key, o.prefix ?? "", o.label, rowText, strict);
     };
     const strong = (f: Found) => !!f.row && (f.how[1] === "strong" || f.how[1] === "certain");
     let rows: PageRow[] = [];
@@ -733,21 +775,17 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
         clean = 0;
         continue;
       }
-      // with no other row but the column headings, those are what says the list is back, once nothing is still loading.
-      // An overlay confirm does not say which key it deletes: every other row that was here must still be here.
-      const known = others.length ? others : headers;
-      const left = after.map((r) => rowStable(r.text));
-      let drawn = rv.overlayConfirm && others.length
-        ? others.every((x) => left.includes(x))
-        : !known.length || (left.some((x) => known.includes(x)) && (others.length > 0 || !await stillLoading(page)));
-      // deleting the last key takes the list's own furniture with it (Honeycomb): the list saying it has no keys is the list
-      // for `keystand revoke`: no row matching ours is not proof unless the list drew. With other rows, one of them must
-      // be back (an empty message is not enough). With none, zero rows is also what a failed list fetch looks like,
-      // whatever headings or lack of a spinner: only our row seen ended (goneStatus) or a "no keys" message that was
-      // not there before the press (emptyCanProve) proves it.
-      if (pin && !others.length) drawn = !!rv.goneStatus && ended;
-      const empty = !drawn && emptyCanProve && (!(rv.overlayConfirm || pin) || !others.length) &&
-        EMPTY_LIST_RE.test(listText ?? text);
+      const { drawn, empty } = await goneLook({
+        pinned: !!pin,
+        overlay: !!rv.overlayConfirm,
+        goneStatus: !!rv.goneStatus,
+        ended,
+        others,
+        headers,
+        left: after.map((r) => rowStable(r.text)),
+        emptyCanProve,
+        text: listText ?? text,
+      }, () => stillLoading(page));
       clean = text.trim() && (drawn || empty) ? clean + 1 : 0;
       // with no other row to know the list by, it is given longer to draw our row if it is going to
       if (clean >= (others.length && !empty ? 2 : 5)) return { status: "revoked", matchedBy: how2, rows: after.length };

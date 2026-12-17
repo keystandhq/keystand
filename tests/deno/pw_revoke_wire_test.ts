@@ -2,6 +2,7 @@
 // revokeJobArgs, the answer's checks, cleanup), the runner's own revoke job (tools/pw_job.ts revokeCommand, which is what
 // the keystand-playwright binary runs) and a real Chromium on fake pages. Only the Chrome connection and the process
 // boundary are replaced. Skipped without playwright-core (KEYSTAND_PW_CORE). Placeholder keys only.
+import { pwTest } from "./_pw_tier.ts";
 import { assert, assertEquals } from "./_assert.ts";
 import { allowTestRoots, ROOT } from "./_helpers.ts";
 import * as fs from "../../src/core/fs.ts";
@@ -143,7 +144,7 @@ const plain: Case = {
   siteRecord: { display: "dg_...wxyz", rowBy: "display" },
 };
 
-Deno.test({
+pwTest({
   name: "keystand revoke (playwright): a plain dialog revoke, pinned by the ledger's masked display",
   ignore: !HAVE,
   async fn() {
@@ -153,7 +154,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name: "keystand revoke (playwright): the ledger's display on no row presses nothing",
   ignore: !HAVE,
   async fn() {
@@ -163,7 +164,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name:
     "keystand revoke (playwright): a site key id whose row shows another masked key than the ledger's presses nothing",
   ignore: !HAVE,
@@ -186,7 +187,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name: "keystand revoke (playwright): a Delete that was on the page before the row's menu opened is not the menu item",
   ignore: !HAVE,
   async fn() {
@@ -217,7 +218,7 @@ const overlay: Case = {
   siteRecord: { rowBy: "rowText", rowMatch: NAME },
 };
 
-Deno.test({
+pwTest({
   name: "keystand revoke (playwright): Deepgram's overlay confirm",
   ignore: !HAVE,
   async fn() {
@@ -227,7 +228,7 @@ Deno.test({
   },
 });
 
-Deno.test({
+pwTest({
   name: "keystand revoke (playwright): an overlay that says something else is not confirmed",
   ignore: !HAVE,
   async fn() {
@@ -258,7 +259,7 @@ for (
     ["our row is missing, never seen ended", "ours.remove()", false],
   ] as const
 ) {
-  Deno.test({
+  pwTest({
     name: `keystand revoke (playwright): goneStatus, ${what}: ${ok ? "revoked" : "not revoked"}`,
     ignore: !HAVE,
     async fn() {
@@ -299,7 +300,7 @@ for (
     ["the key did not work before", [403], null, false],
   ] as const
 ) {
-  Deno.test({
+  pwTest({
     name: `keystand revoke (playwright): expiry, ${what}: ${ok ? "revoked" : "not revoked"}`,
     ignore: !HAVE,
     async fn() {

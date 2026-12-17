@@ -4,6 +4,21 @@ What each suite covers. The commands are in CLAUDE.md.
 
 ## Tiers
 
+Tests are unit tests. Real sites are tested by running Keystand on them; a real browser is in the gate only for the few
+things nothing else proves.
+
+| Tier | Command | What it runs | About |
+|---|---|---|---|
+| Quick (dev loop) | `tools/test_quick.sh` | fast Deno files, Node suite, lint and data checks | 45 s |
+| **Release gate** | `tools/test_release.sh` | every Deno unit test, every Node test, lint/check/fmt, build check, recipe lint, schema, PII, access, audit, legal, site, and the browser smoke set | 6-7 min |
+| Browser smoke alone | `KEYSTAND_PW_CORE=<playwright-core/index.mjs> deno run -A tools/test_smoke.ts` | the tests listed in `tests/deno/_pw_tier.ts`, a process each, 4 at a time: mint once, `keystand revoke`, another row never pressed, a failed load is not revoked, overlay confirm, expiry, Google sign-in, terms, paid plan, consent banner, native confirm | 1 min |
+| Every browser test | `KEYSTAND_PW_ALL=1 KEYSTAND_PW_CORE=<playwright-core/index.mjs> deno test -A tests/deno/pw_*_test.ts` | all stand-in-page Playwright tests (not in the gate) | 45+ min |
+| Without the browser | `tools/test_full.sh` | the release gate's non-browser steps, one after another | 9 min |
+
+A new safety rule gets a unit test on plain data first (the revoke's row and gone-proof decisions:
+`tests/deno/pw_revoke_unit_test.ts`). A new browser test uses `pwTest` from `_pw_tier.ts` and joins the smoke set only if
+a browser is the only thing that can prove it.
+
 - **Quick** (the dev loop, about 45 s): `tools/test_quick.sh`. It runs `deno task test:quick` and
   `node --test tests/*.test.js` side by side, plus `node --check`, `deno task recipe-lint`, `deno task schema`,
   `deno task pii`, `deno task access` and `deno task legal --check`. Quick leaves out only the slow files
@@ -17,7 +32,7 @@ What each suite covers. The commands are in CLAUDE.md.
   only at a TTY (`policy_test`), recipe domains and lint (`lint_test`), the feed (`feed_test`, `carry_feed_test`),
   finish by hand (`manual_test`), the rename readers (`compat_test`) and PII (`site_test`, `pii_check_test`). Touched a
   slow area? Name its files: `tools/test_quick.sh tests/deno/rotate_test.ts`.
-- **Full** (before a push; CI runs the same): `tools/test_full.sh`, about 3 minutes. Every test file, lint, check, fmt,
+- **Full** (CI runs the same): `tools/test_full.sh`. Every test file, lint, check, fmt,
   the extension build check, recipe lint, schema, PII, access, the legal pages and the site build.
 - **Recipes come from keystand-recipes.** Both tiers (and `deno task test`, `recipe-lint`, `schema`, `site`) first run
   `deno task recipes`, which puts the commit `recipes.lock.json` pins into `recipes/` (one line when it fetches, silent
