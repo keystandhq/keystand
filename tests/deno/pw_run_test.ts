@@ -2056,3 +2056,47 @@ Deno.test({
     });
   },
 });
+
+Deno.test({
+  name: "playwright run: a click waits for a button the site keeps disabled until something is ready",
+  ignore: !HAVE,
+  async fn() {
+    const html = `<!doctype html><title>t</title><button id=open disabled>New key</button><div id=o></div>
+      <script>setTimeout(()=>{open_.disabled=false},9000);const open_=document.getElementById('open');
+      open_.onclick=()=>{o.innerHTML='<button id=mk>Create key</button>';
+        mk.onclick=()=>{o.innerHTML='<input value="'+'sk_'+'Zz9Yy8Xx7Ww6Vv5Uu4Tt3Ss2Rr1Qq0Pp'+'">'}};</script>`;
+    const plan = mini("slowdb", [
+      { type: "click", selectors: [["aria/New key"]] },
+      { type: "customStep", name: "keystand.mint", parameters: { selectors: [["aria/Create key"]] } },
+      { type: "customStep", name: "keystand.readKey", parameters: { prefix: "sk_" } },
+    ]);
+    await withPage("slowdb.test", { "/**": html }, async (page) => {
+      const r = await runPlan(page, plan, { mode: "mint", approveMint: () => Promise.resolve(true) });
+      assertEquals(r.status, "minted", String(r.error));
+    });
+  },
+});
+
+Deno.test({
+  name: "playwright run: an optional step is not skipped while the page is still a splash",
+  ignore: !HAVE,
+  async fn() {
+    const html = `<!doctype html><title>t</title><div id=o>W</div>
+      <script>setTimeout(()=>{o.innerHTML='<p>Getting started with this console, make the free database first</p><button id=db>Create database</button>';
+        db.onclick=()=>{o.innerHTML='<p>Your database is ready, keys for it are made on this page</p><button id=mk>Create key</button>';
+          mk.onclick=()=>{o.innerHTML='<input value="'+'sk_'+'Zz9Yy8Xx7Ww6Vv5Uu4Tt3Ss2Rr1Qq0Pp'+'">'}}},13000);</script>`;
+    const plan = mini("splash", [
+      { type: "click", selectors: [["aria/Create database"]], keystand: { optional: true } },
+      { type: "customStep", name: "keystand.mint", parameters: { selectors: [["aria/Create key"]] } },
+      { type: "customStep", name: "keystand.readKey", parameters: { prefix: "sk_" } },
+    ]);
+    await withPage("splash.test", { "/**": html }, async (page) => {
+      const r = await runPlan(page, plan, {
+        mode: "mint",
+        approveMint: () => Promise.resolve(true),
+        stepTimeoutMs: 3000,
+      });
+      assertEquals(r.status, "minted", String(r.error));
+    });
+  },
+});
