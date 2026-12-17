@@ -615,7 +615,9 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }, onKey: (kid: string
           recipeMeta: meta,
           hints: failureHints(site, r.errorInfo ?? null),
           ...(after ? { manual: true } : {}),
-        }, mayHaveMinted(r.errorInfo ?? null, mintAt));
+          // neverRan is set only by pwjob.ts when no runner process could be started: no browser step, so no key. Never
+          // decided by the error's kind, which a runner that did run could also say.
+        }, r.neverRan !== true && mayHaveMinted(r.errorInfo ?? null, mintAt));
       }
       Object.assign(seen, r);
       if (typeof r.key === "string" && r.key) onKey((await new Secret(r.key.trim()).sha256()).slice(0, 12));
@@ -661,10 +663,17 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }, onKey: (kid: string
             site,
             variable: varName,
             human: human(
-              `Finish by hand in the Keystand popup (Chrome toolbar): the run stopped at or after the create click, ` +
+              // a Playwright run has no popup and no paste box: the terminal is the only way in
+              `Finish by hand${
+                pwBrowser ? "" : " in the Keystand popup (Chrome toolbar)"
+              }: the run stopped at or after the create click, ` +
                 `so a key may already exist on ${site}. ${url ? `Open ${url}, ` : "Open the site's keys page, "}` +
-                `copy the new key (or make one) and paste it into the popup${pre ? ` (it starts with ${pre})` : ""}` +
-                ` (safest), or run \`keystand add ${site}\` in your own terminal. ` +
+                (pwBrowser
+                  ? `copy the new key (or make one)${pre ? ` (it starts with ${pre})` : ""}` +
+                    ` and run \`keystand add ${site}\` in your own terminal. `
+                  : `copy the new key (or make one) and paste it into the popup${
+                    pre ? ` (it starts with ${pre})` : ""
+                  }` + ` (safest), or run \`keystand add ${site}\` in your own terminal. `) +
                 `Keystand checks it and stores it like any other key.`,
               `keystand get ${site}`,
             ),
