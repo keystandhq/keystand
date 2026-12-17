@@ -2239,22 +2239,99 @@ async function listKeyRows(opts) {
       const b = hay[i - 1] || " ", a = hay[i + needle.length] || " ";
       return !/[A-Za-z0-9_\-]/.test(b) && !/[A-Za-z0-9_\-]/.test(a) ? true : has(hay.slice(i + 1), needle);
     };
-    // row text is a substring match: once ours is gone, "name" is found in "name-2". Our name must be there whole.
-    if (
-      by === "rowText" && want.name && squash(want.rowText).includes(squash(want.name)) &&
-      !has(row.el.innerText || row.text, want.name)
-    ) {
-      return { clicked: false, reason: "the matched row shows a longer name than our key's" };
+    // Is our name whole, as text? Letters and digits of any script, marks, any dash, `_` and invisible format
+    // characters continue a name, as do `.:/@+~` before a letter or digit and a truncating ellipsis. One occurrence
+    // inside a longer name refuses the text. Only for deciding that a row IS our key's, never that our key is gone.
+    const nameWhole = (text, name) => {
+      const t = String(text || "");
+      const NAME_CHAR = /[\p{L}\p{N}\p{M}\p{Cf}\p{Pd}_]/u;
+      let seen = false;
+      for (let i = t.indexOf(name); i >= 0; i = t.indexOf(name, i + 1)) {
+        const before = [...t.slice(Math.max(0, i - 4), i)];
+        const after = t.slice(i + name.length, i + name.length + 4);
+        const b = before[before.length - 1] || "";
+        if (b && NAME_CHAR.test(b)) return false;
+        if (/[.:/@+~]/.test(b) && /[\p{L}\p{N}]/u.test(before[before.length - 2] || "")) return false;
+        const a = [...after][0] || "";
+        if (a && NAME_CHAR.test(a)) return false;
+        if (/^(?:[.:/@+~]+[\p{L}\p{N}]|…|\.\.)/u.test(after)) return false;
+        seen = true;
+      }
+      return seen;
+    };
+    // ...and as the row DRAWS it. innerText says nothing of that: two flex children that touch read as two words. A
+    // letter, digit, dash or `_` drawn against the name on the same line, a dash, `_` or `.` drawn after a gap, or an
+    // invisible format character next to it, makes it part of a longer name. No drawn copy, or an error, is not whole.
+    const drawnWhole = (el, name) => {
+      try {
+        let text = "";
+        const at = [];
+        const w = document.createTreeWalker(el, 4); // NodeFilter.SHOW_TEXT
+        for (let t = w.nextNode(); t; t = w.nextNode()) {
+          const v = t.textContent || "";
+          for (let i = 0; i < v.length; i++) at.push([t, i]);
+          text += v;
+        }
+        const box = (i) => {
+          const r = document.createRange();
+          r.setStart(at[i][0], at[i][1]);
+          r.setEnd(at[i][0], at[i][1] + 1);
+          return Array.from(r.getClientRects()).find((x) => x.width > 0 && x.height > 0) || null;
+        };
+        const joins = (i, step, edge) => {
+          for (let j = i; j >= 0 && j < text.length; j += step) {
+            const c = text[j];
+            if (/\p{Cf}/u.test(c)) return true;
+            const b = box(j);
+            if (!b) continue; // collapsed or hidden: not drawn, look further
+            if (/\s/.test(c)) return false;
+            if (!(b.top < edge.bottom && edge.top < b.bottom)) return false; // another line
+            if ((step > 0 ? b.left - edge.right : edge.left - b.right) >= 3) return /[\p{Pd}_.]/u.test(c);
+            if (/[.:/@+~…]/.test(c)) { // ".bak" continues a name; a full stop after it doesn't
+              const k = j + step, nb = k >= 0 && k < text.length ? box(k) : null;
+              return c === "…" ||
+                (!!nb && /[\p{L}\p{N}.]/u.test(text[k]) && nb.top < b.bottom && b.top < nb.bottom &&
+                  (step > 0 ? nb.left - b.right : b.left - nb.right) < 3);
+            }
+            return /[\p{L}\p{N}\p{M}\p{Pd}_]/u.test(c);
+          }
+          return false;
+        };
+        let seen = false;
+        for (let i = text.indexOf(name); i >= 0; i = text.indexOf(name, i + 1)) {
+          const first = box(i), last = box(i + name.length - 1);
+          if (!first || !last) continue; // a copy of the name that is not drawn
+          if (joins(i - 1, -1, first) || joins(i + name.length, 1, last)) return false;
+          seen = true;
+        }
+        return seen;
+      } catch (_) {
+        return false;
+      }
+    };
+    const showsOurs = (r) =>
+      has(r.el.innerText || r.text, want.name) && nameWhole(r.el.innerText || r.text, want.name) &&
+      drawnWhole(r.el, want.name);
+    const LONGER = { clicked: false, reason: "the matched row shows a longer name than our key's" };
+    // row text is a substring match: once ours is gone, "name" is found in "name-2". Our name must be there whole, as
+    // text and as drawn. So must it where the row text we expect holds our name, and where only half a mask matched.
+    if (want.name && !showsOurs(row)) {
+      const named = (t) => !!t && squash(t).includes(squash(want.name));
+      if (
+        (by === "rowText" && named(want.rowText)) || named(want.expectRowText) ||
+        (by === "display" && row.display !== want.display)
+      ) return LONGER;
     }
+    // (our row by the strict rule, the other rows by the loose one: both ways can only refuse more)
     if (
-      want.name && !has(row.el.innerText || row.text, want.name) &&
+      want.name && !showsOurs(row) &&
       rows.some((r) => r !== row && has(r.el.innerText || r.text, want.name))
     ) {
       return { clicked: false, reason: "another row shows our key's name" };
     }
     if (
       by === "textId" &&
-      (!has(row.el.innerText || row.text, want.name) ||
+      (!showsOurs(row) ||
         rows.some((r) => r !== row && has(r.el.innerText || r.text, want.name)))
     ) {
       return { clicked: false, reason: "the row with that id doesn't show our key's name (alone)" };
@@ -2667,6 +2744,14 @@ async function revokeStep(a) {
         }
         return false;
       };
+      const nameWhole = (t, name) => { // as listKeyRows' nameWhole: "ours.bak" doesn't name "ours"
+        for (let i = t.indexOf(name); i >= 0; i = t.indexOf(name, i + 1)) {
+          const b = t.slice(Math.max(0, i - 4), i), rest = t.slice(i + name.length, i + name.length + 4);
+          if (/(?:[\p{L}\p{N}\p{M}\p{Cf}\p{Pd}_]|[\p{L}\p{N}][.:/@+~])$/u.test(b)) return false;
+          if (/^(?:[\p{L}\p{N}\p{M}\p{Cf}\p{Pd}_]|[.:/@+~]+[\p{L}\p{N}]|…|\.\.)/u.test(rest)) return false;
+        }
+        return true;
+      };
       const ourNames = [a.name, ctx.name, ctx.rowName].filter(Boolean);
       const shownMasks = masks(text);
       const shownKeys = text.match(KEY_RE) || [];
@@ -2681,7 +2766,7 @@ async function revokeStep(a) {
           );
         if (otherName || otherMask) return { ok: false, refuse: true, why: "the confirm dialog names another key" };
       }
-      const namesOurs = ourNames.some((n) => has(text, n)) || shownMasks.some(oursMask);
+      const namesOurs = ourNames.some((n) => has(text, n) && nameWhole(text, n)) || shownMasks.some(oursMask);
       if ((shownMasks.length || shownKeys.length) && !namesOurs) {
         return { ok: false, refuse: true, why: "the confirm dialog shows a key that isn't ours" };
       }
@@ -2810,7 +2895,15 @@ async function revokePage(a) {
       return refuse("the confirm page isn't this key's (its address lacks the key id)");
     }
     const posId = !!a.siteKeyId;
-    const posName = ourNames.some((n) => has(text, n));
+    const nameWhole = (t, name) => { // as listKeyRows' nameWhole: "ours.bak" doesn't name "ours"
+      for (let i = t.indexOf(name); i >= 0; i = t.indexOf(name, i + 1)) {
+        const b = t.slice(Math.max(0, i - 4), i), rest = t.slice(i + name.length, i + name.length + 4);
+        if (/(?:[\p{L}\p{N}\p{M}\p{Cf}\p{Pd}_]|[\p{L}\p{N}][.:/@+~])$/u.test(b)) return false;
+        if (/^(?:[\p{L}\p{N}\p{M}\p{Cf}\p{Pd}_]|[.:/@+~]+[\p{L}\p{N}]|…|\.\.)/u.test(rest)) return false;
+      }
+      return true;
+    };
+    const posName = ourNames.some((n) => has(text, n) && nameWhole(text, n));
     const posDisplay = shownMasks.some(oursMask);
     if (!posId && !posName && !posDisplay) return refuse("the confirm page doesn't show our key");
     for (const o of a.others || []) {
