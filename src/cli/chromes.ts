@@ -92,10 +92,18 @@ export async function findPlaywrightChromes(
   only: string | null,
   sys: ChromeSystem = realChromeSystem(),
 ): Promise<ChromeFound[]> {
+  return (await findChromeProfiles(only, sys)).filter((f) => f.ext).map(({ ext: _, ...f }) => f);
+}
+
+/** Every Chrome profile there (same folders), with whether it has the Playwright Extension. */
+export async function findChromeProfiles(
+  only: string | null,
+  sys: ChromeSystem = realChromeSystem(),
+): Promise<(ChromeFound & { ext: boolean })[]> {
   const std = standardChromeDirs(sys.os, sys.env);
   const dirs = only ? [only] : [...std, ...userDataDirsIn(await sys.processes())];
   const key = same(sys.os), seen = new Set<string>();
-  const out: ChromeFound[] = [];
+  const out: (ChromeFound & { ext: boolean })[] = [];
   for (const dir of dirs) {
     if (seen.has(key(dir))) continue;
     seen.add(key(dir));
@@ -111,13 +119,13 @@ export async function findPlaywrightChromes(
       if (!/^(Default|Profile \d{1,3})$/.test(profile)) continue;
       const ext = join(dir, profile, "Extensions", PW_EXTENSION_ID);
       fs.allow(ext);
-      if (!(await fs.isDir(ext).catch(() => false))) continue;
       const v = cache[profile]?.user_name || cache[profile]?.name;
       out.push({
         dir,
         stock: !!std[0] && key(std[0]) === key(dir),
         profile,
         account: typeof v === "string" && v ? v.replace(/[\p{Cc}\p{Cf}]/gu, " ") : null,
+        ext: await fs.isDir(ext).catch(() => false),
       });
     }
   }

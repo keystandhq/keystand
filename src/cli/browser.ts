@@ -14,10 +14,11 @@ import { realVault } from "../helper/pwvault.ts";
 import { resolveBin } from "../helper/stores/runner.ts";
 import { TERMINAL_CONSENT_REQUIRED, terminalConsent } from "../helper/consent.ts";
 import { CONSENT_FIRST } from "./consent.ts";
-import { clipIO, tokenFromCopy } from "../helper/pwclip.ts";
+import { clipIO, openInChrome, tokenFromCopy } from "../helper/pwclip.ts";
 import {
   type ChromeFound,
   chromeLabels,
+  findChromeProfiles,
   findPlaywrightChromes,
   PW_STORE_URL,
   sameChromeDir,
@@ -75,6 +76,11 @@ export interface PwIO {
   account?: (profile: string, chromeDir: string | null) => Promise<string | null>;
   /** the Chrome profiles that have the Playwright Extension (in `chromeDir` only, when given) */
   discover?: (chromeDir: string | null) => Promise<ChromeFound[]>;
+  /** every Chrome profile there, with whether it has the Playwright Extension */
+  profiles?: (chromeDir: string | null) => Promise<(ChromeFound & { ext: boolean })[]>;
+  /** open the extension's Chrome Web Store page in that profile (macOS, Windows) */
+  openStore?: (profile: string, chromeDir: string | null) => Promise<boolean>;
+  sleep?: (ms: number) => Promise<void>;
   /** which OS vault the token can be written to here (none on Windows: the environment or Doppler holds it) */
   kind?: "keychain" | "secret-tool" | "none";
   env: (name: string) => string | undefined;
@@ -122,6 +128,8 @@ export function realPwIO(): PwIO {
     account: chromeAccount,
     folderOf: chromeFolder,
     discover: (dir) => findPlaywrightChromes(dir),
+    profiles: (dir) => findChromeProfiles(dir),
+    sleep: (ms) => new Promise<void>((f) => setTimeout(f, ms)),
     env: (n) => cenv(n) ?? Deno.env.get(n),
     keychain: { get: v.get, has: v.has, set: v.set, del: v.del },
     doppler: v.doppler,
@@ -139,6 +147,7 @@ export function realPwIO(): PwIO {
           say: (s: string) => void,
           paste?: () => Promise<string | null>,
         ) => tokenFromCopy(p, say, clipIO(dir), undefined, paste),
+        openStore: (p: string, dir: string | null) => openInChrome(PW_STORE_URL, p, dir),
       }
       : {}),
     ping: async (runner, profile, chromeDir, token) => {
@@ -286,6 +295,36 @@ async function isFile(path: string): Promise<boolean> {
   }
 }
 
+/** No Chrome has the extension: the profile to install it in (the only one, else the human's numbered pick).
+ * undefined = no profile could be seen; null = not one of the numbers. */
+async function pickToInstall(c: Ctx, io: PwIO, chromeDir: string | null): Promise<ChromeFound | null | undefined> {
+  const all = await io.profiles!(chromeDir);
+  if (all.length < 2) return all[0];
+  if (!io.term.ask) return undefined;
+  c.out("The Playwright Extension isn't in any Chrome yet. Which one should Keystand use?");
+  chromeLabels(all).forEach((l, i) => c.out(`  ${i + 1}. ${l}`));
+  return all[Number((io.term.ask(`Type 1-${all.length}:`) ?? "").trim()) - 1] ?? null;
+}
+
+/** Wait for the Playwright Extension's folder to appear in that profile (about 3 minutes; Ctrl+C ends the process). */
+async function installInto(c: Ctx, io: PwIO, profile: string, chromeDir: string | null): Promise<boolean> {
+  c.out(
+    (await io.openStore!(profile, chromeDir))
+      ? 'Click "Add to Chrome" on the page that just opened.'
+      : `Open this in that Chrome and click "Add to Chrome": ${PW_STORE_URL}`,
+  );
+  for (let s = 0; s < 180; s += 2) {
+    await io.sleep?.(2000);
+    const now = await io.profiles!(chromeDir);
+    if (now.some((f) => f.ext && f.profile === profile && (chromeDir !== null || f.stock))) {
+      c.out("Installed.");
+      return true;
+    }
+  }
+  c.err(`keystand: not installed yet. Install it (${PW_STORE_URL}) and run this again.`);
+  return false;
+}
+
 /** keystand pair playwright [--profile Default] [--to keychain|doppler:…|file:…] [--stdin] [--use] [--json] */
 export async function cmdPairPlaywright(c: Ctx, flags: Flags, io: PwIO = realPwIO()): Promise<number> {
   const asJson = !!flags["--json"];
@@ -296,6 +335,7 @@ export async function cmdPairPlaywright(c: Ctx, flags: Flags, io: PwIO = realPwI
     c.err("keystand: --chrome-dir is Chrome's user-data folder, a full path (C:\\...\\ or /...)");
     return 2;
   }
+  const interactive = !!io.openStore && !!io.profiles && io.term.stdinTty() && !flags["--stdin"] && !asJson;
   // which Chrome: unless both the folder and the profile were given, look for the ones that have the extension
   const folderGiven = named !== null && !named.includes("@");
   if (io.discover && !(chromeDir !== null && folderGiven) && (named === null || folderGiven || named.includes("@"))) {
@@ -303,7 +343,7 @@ export async function cmdPairPlaywright(c: Ctx, flags: Flags, io: PwIO = realPwI
     const hits = named === null
       ? all
       : all.filter((f) => folderGiven ? f.profile === named : f.account?.toLowerCase() === named.toLowerCase());
-    let pick: ChromeFound | null = hits.length === 1 ? hits[0] : null;
+    let pick: ChromeFound | null | undefined = hits.length === 1 ? hits[0] : null;
     if (hits.length > 1) {
       const labels = chromeLabels(hits);
       if (io.term.stdinTty() && io.term.ask && !flags["--stdin"] && !flags["--json"]) {
@@ -333,7 +373,19 @@ export async function cmdPairPlaywright(c: Ctx, flags: Flags, io: PwIO = realPwI
       if (!flags["--json"]) {
         c.out(`Chrome: ${pick.account ?? pick.profile} (${pick.profile} in ${pick.dir})`);
       }
+    } else if (named === null && interactive && (pick = await pickToInstall(c, io, chromeDir)) !== undefined) {
+      if (!pick) {
+        c.err("keystand: that is not one of the numbers. Nothing was paired.");
+        return 2;
+      }
+      profile = pick.profile;
+      chromeDir = pick.stock && chromeDir === null ? null : pick.dir;
+      c.out(`Chrome: ${pick.account ?? pick.profile} (${pick.profile} in ${pick.dir})`);
     } else if (named === null) {
+      if (asJson) {
+        c.out(JSON.stringify({ paired: false, installed: false, url: PW_STORE_URL }, null, 2));
+        return 2;
+      }
       c.err(
         `keystand: no Chrome ${
           chromeDir ? `profile in ${chromeDir}` : "on this computer"
@@ -373,6 +425,9 @@ export async function cmdPairPlaywright(c: Ctx, flags: Flags, io: PwIO = realPwI
     return 2;
   }
   const say = (o: Record<string, unknown>, text: string) => (asJson ? c.out(JSON.stringify(o, null, 2)) : c.out(text));
+  // only a profile that was seen, without the extension, counts as not installed: one that can't be inspected doesn't
+  const seen = (await io.profiles?.(chromeDir))?.find((f) => f.profile === profile && (chromeDir !== null || f.stock));
+  const missing = seen !== undefined && !seen.ext;
   let to: "keychain" | PwPlace | null = null;
   if ("--to" in flags) {
     const t = parsePlace(typeof flags["--to"] === "string" ? flags["--to"] : "", Deno.cwd());
@@ -390,6 +445,13 @@ export async function cmdPairPlaywright(c: Ctx, flags: Flags, io: PwIO = realPwI
   const useStdin = !!flags["--stdin"];
   // People only, like `keystand add`: an agent has no terminal and no token to give
   if (!io.term.stdinTty() && !useStdin) {
+    if (missing) {
+      say(
+        { paired: false, installed: false, url: PW_STORE_URL },
+        `keystand: the Playwright Extension isn't installed in that Chrome profile: ${PW_STORE_URL}`,
+      );
+      return 2;
+    }
     say(
       { paired: false, human: "pair playwright is for the human at a terminal: ask them to run it" },
       "keystand: `pair playwright` is for you at a terminal (it asks for the extension's token with nothing shown). Run it yourself, not through an agent.",
@@ -448,6 +510,16 @@ export async function cmdPairPlaywright(c: Ctx, flags: Flags, io: PwIO = realPwI
       );
     }
   } else {
+    if (missing) {
+      if (interactive) {
+        if (!(await installInto(c, io, profile, chromeDir))) return 2;
+      } else if (asJson && !useStdin) {
+        say({ paired: false, installed: false, url: PW_STORE_URL }, "");
+        return 2;
+      } else if (useStdin) {
+        c.err(`keystand: the Playwright Extension isn't installed in that Chrome profile: ${PW_STORE_URL}`);
+      }
+    }
     let raw: string | null = null;
     if (useStdin) raw = await io.term.stdin();
     let offered = false;

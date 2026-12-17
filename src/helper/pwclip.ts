@@ -35,13 +35,13 @@ function macApp(chromeDir: string | null): string {
 }
 
 /** What opens the extension's token page in one Chrome: that profile, of that user-data folder (null = the standard one). */
-export function openArgs(os: string, profile: string, chromeDir: string | null): string[] {
+export function openArgs(os: string, profile: string, chromeDir: string | null, url = PW_TOKEN_PAGE): string[] {
   if (os === "windows") {
     const q = (s: string) => `'${s.replace(/['\u2018\u2019]/g, "$&$&")}'`;
     const args = [
       ...(chromeDir ? [`--user-data-dir="${chromeDir.replace(/[\\/]+$/, "")}"`] : []),
       `--profile-directory="${profile}"`,
-      PW_TOKEN_PAGE,
+      url,
     ];
     return [
       "-NoProfile",
@@ -56,8 +56,19 @@ export function openArgs(os: string, profile: string, chromeDir: string | null):
     "--args",
     ...(chromeDir ? [`--user-data-dir=${chromeDir}`] : []),
     `--profile-directory=${profile}`,
-    PW_TOKEN_PAGE,
+    url,
   ];
+}
+
+/** Open a web page (the extension's Chrome Web Store page) in one Chrome profile. */
+export async function openInChrome(
+  url: string,
+  profile: string,
+  chromeDir: string | null,
+  os: string = Deno.build.os,
+): Promise<boolean> {
+  const cmd = os === "windows" ? powershellPath() ?? "powershell" : "open";
+  return (await run(cmd, openArgs(os, profile, chromeDir, url))).ok;
 }
 
 /** The clipboard and the opener of this computer, for one Chrome. */

@@ -253,3 +253,96 @@ Deno.test("the token page is opened in that Chrome, on macOS and Windows", () =>
   const win = openArgs("windows", "Default", "C:\\kstest\\chrome-ember").at(-1)!;
   assert(win.startsWith("Start-Process chrome.exe -ArgumentList '--user-data-dir=\"C:\\kstest\\chrome-ember\"'"), win);
 });
+
+// the extension is not installed: a fake Web Store opener and fake profiles
+async function missing(
+  all: ChromeFound[],
+  o: { installs?: boolean; tty?: boolean; answer?: string; env?: string; ping?: boolean } = {},
+) {
+  const has = new Set<string>();
+  const t = await setup([], { copied: TOKEN, tty: o.tty, answer: o.answer, env: o.env, ping: o.ping });
+  const opened: [string, string | null][] = [];
+  const list = () => all.map((f) => ({ ...f, ext: has.has(f.dir) }));
+  t.io.profiles = (dir) => Promise.resolve(list().filter((f) => !dir || f.dir === dir));
+  t.io.discover = (dir) => Promise.resolve(all.filter((f) => has.has(f.dir) && (!dir || f.dir === dir)));
+  t.io.openStore = (p, dir) => {
+    opened.push([p, dir]);
+    if (o.installs ?? true) has.add(dir ?? stock.dir);
+    return Promise.resolve(true);
+  };
+  t.io.sleep = () => Promise.resolve();
+  return { ...t, opened };
+}
+
+Deno.test("not installed, --profile: the store opens in that profile, then the Copy flow runs by itself", async () => {
+  const t = await missing([stock, ember]);
+  assertEquals(
+    await cmdPairPlaywright(t.c, { "--profile": "Default", "--chrome-dir": "/fake/ember" }, t.io),
+    0,
+    t.text(),
+  );
+  assertEquals(t.opened, [["Default", "/fake/ember"]]);
+  assertEquals(t.calls.copy, ["/fake/ember"]);
+  assert(t.text().includes('Click "Add to Chrome" on the page that just opened.\nInstalled.'), t.text());
+  const s = await missing([stock]);
+  assertEquals(await cmdPairPlaywright(s.c, { "--profile": "Default" }, s.io), 0, s.text());
+  assertEquals(s.opened, [["Default", null]]);
+});
+
+Deno.test("not installed, no --profile: the only profile is used; several are a numbered choice", async () => {
+  const one = await missing([ember]);
+  assertEquals(await cmdPairPlaywright(one.c, {}, one.io), 0, one.text());
+  assertEquals(one.opened, [["Default", "/fake/ember"]]);
+  const two = await missing([stock, ember], { answer: "2" });
+  assertEquals(await cmdPairPlaywright(two.c, {}, two.io), 0, two.text());
+  assert(two.text().includes("1. me@example.com") && two.text().includes("2. ember@example.com"));
+  assertEquals(two.opened, [["Default", "/fake/ember"]]);
+  const bad = await missing([stock, ember], { answer: "9" });
+  assertEquals(await cmdPairPlaywright(bad.c, {}, bad.io), 2);
+  assertEquals(bad.opened, []);
+});
+
+Deno.test("not installed: times out with the URL and exit 2, nothing paired", async () => {
+  const t = await missing([ember], { installs: false });
+  let waited = 0;
+  t.io.sleep = (ms) => Promise.resolve(void (waited += ms));
+  assertEquals(await cmdPairPlaywright(t.c, {}, t.io), 2);
+  assertEquals(waited, 180_000);
+  assert(t.text().includes("run this again") && t.text().includes(PW_EXTENSION_ID));
+  assertEquals(t.calls.copy, []);
+  assertEquals((await readBrowser(t.home)).playwright, undefined);
+});
+
+Deno.test("not installed: --json and non-TTY open nothing and report the URL; --stdin opens nothing", async () => {
+  for (
+    const flags of <Record<string, string | true>[]> [{ "--json": true }, { "--json": true, "--profile": "Default" }, {
+      "--profile": "Default",
+    }]
+  ) {
+    const t = await missing([stock], { tty: "--json" in flags });
+    assertEquals(await cmdPairPlaywright(t.c, flags, t.io), 2);
+    assertEquals(t.opened, []);
+    assert(t.text().includes(PW_EXTENSION_ID), t.text());
+  }
+  const s = await missing([stock]);
+  s.io.term.stdin = () => Promise.resolve(TOKEN);
+  assertEquals(await cmdPairPlaywright(s.c, { "--stdin": true, "--profile": "Default" }, s.io), 0, s.text());
+  assertEquals(s.opened, []);
+  assert(s.text().includes("isn't installed"));
+});
+
+Deno.test("no page needed for a valid token; a profile that can't be inspected is not blocked", async () => {
+  const t = await missing([stock], { env: TOKEN, ping: true, installs: false });
+  assertEquals(await cmdPairPlaywright(t.c, { "--profile": "Default" }, t.io), 0, t.text());
+  assertEquals(t.opened, []);
+  const u = await missing([stock]);
+  assertEquals(await cmdPairPlaywright(u.c, { "--profile": "Profile 9" }, u.io), 0, u.text());
+  assertEquals(u.opened, []);
+});
+
+Deno.test("the store page opens in that same Chrome profile", () => {
+  const a = openArgs("darwin", "Profile 2", "/fake/ember", "https://store.example/x");
+  assert(a.includes("--user-data-dir=/fake/ember") && a.includes("--profile-directory=Profile 2"));
+  assertEquals(a.at(-1), "https://store.example/x");
+  assert(openArgs("windows", "Default", null, "https://store.example/x").at(-1)!.includes("'https://store.example/x'"));
+});

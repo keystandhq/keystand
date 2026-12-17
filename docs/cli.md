@@ -81,6 +81,7 @@ keystand consent [withdraw] [--json]  # allow Keystand to automate Chrome (a typ
 keystand terms <site> [--full] [--json]   # what signing up for the site means agreeing to, in Keystand's own words; what
                                       # nobody watched is "not checked yet". --full: the site's recorded wording and links
 keystand pair playwright   # finds the Chromes that have the Playwright Extension (Chrome, Beta, Canary, Chromium, any running --user-data-dir); several: asks which
+# no extension in that profile: opens its Chrome Web Store page there, waits for "Add to Chrome", then goes on (macOS, Windows)
 keystand pair playwright --profile Default --chrome-dir "C:\chromes\work"   # or name the Chrome: its profile folder and its user-data folder
 keystand pair playwright --profile "Profile 1"   # the token goes to ~/.keystand/playwright.json (user-wide, 0600)
 keystand pair playwright --to file:PATH|doppler:project=P,config=C|keychain   # or choose where

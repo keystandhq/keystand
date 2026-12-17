@@ -14,20 +14,21 @@ following the pairing (next section).
   only the browser step differs. It starts `keystand-playwright` (`tools/pw_bin.ts`: the runner with playwright-core
   compiled in, shipped beside the helper on macOS and found on the helper's PATH) with the job on stdin and a cleared
   environment, and reads one JSON line back (`src/helper/pwjob.ts`). `keystand` and `keystand-helper` contain no
-  playwright-core. For development, `keystand pair playwright --runner <checkout>` runs `tools/pw_job.ts` under deno from
-  that checkout instead.
+  playwright-core. For development, `keystand pair playwright --runner <checkout>` runs `tools/pw_job.ts` under deno
+  from that checkout instead.
 - **The job carries the recipe the helper resolved** (user or signed feed, domain ceiling, block list). The runner
   refuses a job without one and never reads a recipe file of its own.
-- **Approvals without a popup.** With Playwright as the browser and no Keystand extension connected, whatever would be
-  a click in the popup is a `yes` typed where `keystand get` or `keystand revoke` runs (the helper answers
+- **Approvals without a popup.** With Playwright as the browser and no Keystand extension connected, whatever would be a
+  click in the popup is a `yes` typed where `keystand get` or `keystand revoke` runs (the helper answers
   `needs-terminal`; never with `--json`). A connected extension keeps the popup. A terminal prompt is weaker than the
   popup: a program that allocates a pty can answer it.
-- **Revoke follows the pairing too** (`pwRevoke` -> `tools/pw_job.ts` with `cmd: "revoke"` -> `src/playwright/revoke_row.ts`
-  -> `src/playwright/revoke.ts`). The helper's gate, job arguments and cleanup are the extension's. The row is pinned by the
-  ledger's identity with the extension's own checks (`engine.js` `listKeyRows`, `click.dry`); the press, the confirm and the
-  proof on a fresh load are `runRevoke`'s, the same code `deno task pw-revoke` runs. `revoke.expire`, `goneStatus`,
-  `inlineConfirm` and `overlayConfirm` (engine 14) run only here: the extension refuses them. An expiry is proved by the
-  helper, which has the key: 2xx before the press, 401 twice in a row after it.
+- **Revoke follows the pairing too** (`pwRevoke` -> `tools/pw_job.ts` with `cmd: "revoke"` ->
+  `src/playwright/revoke_row.ts` -> `src/playwright/revoke.ts`). The helper's gate, job arguments and cleanup are the
+  extension's. The row is pinned by the ledger's identity with the extension's own checks (`engine.js` `listKeyRows`,
+  `click.dry`); the press, the confirm and the proof on a fresh load are `runRevoke`'s, the same code
+  `deno task pw-revoke` runs. `revoke.expire`, `goneStatus`, `inlineConfirm` and `overlayConfirm` (engine 14) run only
+  here: the extension refuses them. An expiry is proved by the helper, which has the key: 2xx before the press, 401
+  twice in a row after it.
 - **Not yet:** drive and learn through Playwright, Linux and Windows builds of the runner.
 
 ## The choice
@@ -95,7 +96,8 @@ The least risky design keeps everything that decides and records inside the help
    mint, the key goes to the stores through the helper, and mint and revoke approvals, `consent`, `sign_in`/`sign_up`
    settings and the telemetry rules all apply unchanged.
 4. The runner enforces the recipe rules itself (domain guard, destructive clicks refused, one new key, the key never
-   printed). The Playwright token is read by `keystand-pw` only, from the saved place (a file by default; `--to keychain` and Doppler still work, and tokens kept in the Keychain before still read).
+   printed). The Playwright token is read by `keystand-pw` only, from the saved place (a file by default;
+   `--to keychain` and Doppler still work, and tokens kept in the Keychain before still read).
 
 Helper changes this needs: a runner pairing kind (a bearer token instead of the extension's origin check), the runner
 shown in `profiles` and `pair list`, and `connected()`/`dispatch()` treating a paired runner like an extension. Those
@@ -104,8 +106,9 @@ touch the helper's authentication, so they need their own review.
 ## Security notes
 
 - The Playwright token is as strong as a logged-in browser. It is asked for at a prompt that shows nothing, kept in a
-  0600 file, `~/.keystand/playwright.json` (user-wide, any folder: the token only works against Playwright on this machine, so that is an acceptable trade-off), never on a command line, in `.env`, in a log or in an agent's view. `pair revoke playwright` and
-  regenerating it in the extension both cut it off.
+  0600 file, `~/.keystand/playwright.json` (user-wide, any folder: the token only works against Playwright on this
+  machine, so that is an acceptable trade-off), never on a command line, in `.env`, in a log or in an agent's view.
+  `pair revoke playwright` and regenerating it in the extension both cut it off.
 - Only one client can hold the Playwright Extension at a time. `keystand-pw` waits or fails with a clear line when
   another tool (a Playwright MCP session) has it.
 - Choosing the Playwright side never weakens the recipe rules: the runner refuses what the extension refuses, and the
@@ -121,6 +124,10 @@ touch the helper's authentication, so they need their own review.
 
 ## Several Chrome profiles
 
+If the profile doesn't have the Playwright Extension yet, `pair playwright` at a terminal (macOS, Windows) opens its
+Chrome Web Store page in that profile, waits up to 3 minutes for you to click "Add to Chrome", and goes on by itself.
+With `--json`, `--stdin` or no terminal nothing is opened; it says the extension is missing and gives the link.
+
 Each Chrome profile has its own Playwright Extension and its own token. Pair each one, by the email signed in to it or
 by its folder:
 
@@ -133,14 +140,14 @@ keystand pair playwright --profile jane@work.example --use  # or make it the def
 keystand pair revoke playwright --profile jane@work.example
 ```
 
-The first pairing is the default, used when no profile is named. A key remembers the profile that made it, so its
-revoke and `match` run in that Chrome; if that profile isn't paired any more they stop rather than use another one. A
-token from the environment or Doppler has no profile on it, so it is only used for the profile it was paired with.
+The first pairing is the default, used when no profile is named. A key remembers the profile that made it, so its revoke
+and `match` run in that Chrome; if that profile isn't paired any more they stop rather than use another one. A token
+from the environment or Doppler has no profile on it, so it is only used for the profile it was paired with.
 
 ## Tabs
 
 A Playwright run ends with its own tabs closed: the one it connected in, pop-ups, and any tab those opened. A run that
 fails or needs a human keeps exactly one, the tab it stopped on. The run's tab group is named `keystand: <site>`, so the
 next run for that site in the same Chrome profile picks the kept tab up and closes it before it starts (with a paired
-token). Tabs the run didn't open are never shown to it. On SIGTERM (the helper's deadline) and SIGINT the runner does the
-same clean-up; a runner that was killed outright leaves its tabs for the next run for that site.
+token). Tabs the run didn't open are never shown to it. On SIGTERM (the helper's deadline) and SIGINT the runner does
+the same clean-up; a runner that was killed outright leaves its tabs for the next run for that site.
