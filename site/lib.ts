@@ -561,6 +561,13 @@ pre.code code{white-space:pre}
 .pill code{white-space:nowrap;overflow-x:auto;scrollbar-width:none}
 .pill b{color:var(--ks-code-dim);font-weight:500}
 .pill .copy{background:var(--ks-surface-0);color:var(--ks-ink);border-color:var(--ks-line-strong)}
+.hero .pill{gap:6px}
+.hero .pill-ic,.hero .pill .copy{display:flex;align-items:center;justify-content:center;gap:0;width:34px;height:34px;flex:none;padding:0;border-radius:50%;color:var(--ks-ink);background:var(--ks-surface-0);border:1px solid var(--ks-line-strong)}
+.hero .pill-ic:hover,.hero .pill .copy:hover{color:var(--ks-blue)}
+.hero .pill .copy{font-size:0}
+.hero .pill .copy::before{content:"";width:16px;height:16px;background:currentColor;-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='9' y='9' width='11' height='11' rx='2'/%3E%3Cpath d='M5 15H4V4h11v1'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='9' y='9' width='11' height='11' rx='2'/%3E%3Cpath d='M5 15H4V4h11v1'/%3E%3C/svg%3E") center/contain no-repeat}
+.hero .pill .copy.done{color:var(--ks-ok)}
+.hero .pill .copy.done::before{-webkit-mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12 5 5 9-10'/%3E%3C/svg%3E");mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12 5 5 9-10'/%3E%3C/svg%3E")}
 .terms-line{font-size:13.5px;color:var(--ks-muted);margin:12px 0 0}
 .term{background:var(--ks-code-bg);color:var(--ks-code-text);border-radius:14px;padding:16px 18px;font:400 13.5px/1.75 var(--ks-mono);white-space:pre;overflow-x:auto;margin:28px 0 0;max-width:640px}
 .t-b{color:#8ea7ff}
