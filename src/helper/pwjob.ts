@@ -11,6 +11,7 @@ import { isV2 } from "../core/recipe/types.ts";
 import { cleanLayers } from "../core/layers.ts";
 import { PW_TOKEN_ENV } from "../core/pwtoken.ts";
 import { ACCOUNT_WORDS } from "../core/signin.ts";
+import { saveTermsRecord } from "../playwright/terms_record.ts";
 
 type Obj = Record<string, any>;
 
@@ -362,6 +363,8 @@ export async function pwMint(
   );
   if ("fail" in x) return x.fail;
   const d = x.d;
+  // what the sign-up asked for, kept on this machine only (cleaned again here; never fails the get)
+  if (d.termsSeen) await saveTermsRecord(home, job.site, d.termsSeen);
   if (d.ok === true && typeof d.key === "string") {
     // the row the new key has on the site's keys page (masked display, ids the site shows): what the extension reports
     // too, so the ledger pins the row and a revoke can find it

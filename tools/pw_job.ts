@@ -279,15 +279,17 @@ export async function main(): Promise<void> {
         ...(r.account ? { account: r.account } : {}),
         ...(r.terms ? { terms: r.terms } : {}),
         ...(r.pin ? { pin: r.pin } : {}),
+        ...(r.termsSeen ? { termsSeen: r.termsSeen } : {}),
       });
       Deno.exit(0);
     }
-    out(
-      errorFor(r.status, r.detail, r.steps, r.status === "minted" || r.status === "ran", {
+    out({
+      ...errorFor(r.status, r.detail, r.steps, r.status === "minted" || r.status === "ran", {
         layers: r.layers,
         prompt: r.prompt,
       }),
-    );
+      ...(r.termsSeen ? { termsSeen: r.termsSeen } : {}),
+    });
     Deno.exit(1);
   } catch (e) {
     const m = String((e as Error)?.message ?? e).replace(/\s+/g, " ").slice(0, 200);

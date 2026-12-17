@@ -100,6 +100,8 @@ export async function signInSSO(
     signup?: boolean;
     /** this run already went to the site's sign-up page once: it does not go again */
     signupDone?: boolean;
+    /** looks at the page before the routine may press anything on it (terms_record.ts); read-only */
+    observe?: (page: unknown) => Promise<void>;
   },
 ): Promise<SigninResult> {
   const policy = o.policy ?? DENY_POLICY;
@@ -216,6 +218,7 @@ export async function signInSSO(
     }
     if (!where) return { ok: false, reason: "off-domain", steps };
     const provider = where === "provider" ? fns.signInProvider(url) : null;
+    await o.observe?.(cur);
     const arg = {
       where,
       provider,
