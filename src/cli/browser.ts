@@ -268,13 +268,16 @@ export async function findPwToken(
   io: PwIO,
   home: string | null = null,
   forPairing = false,
-  /** pairing only: the user-data folder of the Chrome being paired (null = the standard one) */
+  /** the user-data folder of the Chrome being paired or run (at pairing null = the standard one; a run's null = whichever
+   * Chrome that profile's record names) */
   chromeDir: string | null = null,
 ): Promise<{ token: string; where: PwPairing["where"] } | null> {
   const all = home ? pwPairings(await readBrowser(home)) : [];
-  // at pairing, only a record of the same Chrome is this pairing: two Chromes can both have a "Default"
-  const paired = all.find((p) => p.profile === profile && (!forPairing || sameChromeDir(p.chromeDir, chromeDir)));
-  const dir = forPairing ? chromeDir : paired?.chromeDir ?? null;
+  // at pairing, and for a run in a Chrome with its own folder, only a record of the same Chrome is this pairing: two
+  // Chromes can both have a "Default", and that one's token is saved as "Default @ <folder>"
+  const named = forPairing || (chromeDir !== null && !sameChromeDir(chromeDir, null));
+  const paired = all.find((p) => p.profile === profile && (!named || sameChromeDir(p.chromeDir, chromeDir)));
+  const dir = named ? chromeDir : paired?.chromeDir ?? null;
   // the user-level file answers for every folder, even with no pairing record
   if (home && io.userFile) {
     const u = parsePwToken((await io.place.read(userPlace(home, profile, dir))) ?? "");

@@ -608,7 +608,7 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }, onKey: (kid: string
         }
         throw new MintFailed(502, {
           // one clean line: a run error carries a fixed kind, step and action; page words in it are data at most
-          error: runErrorText(r.error),
+          error: runErrorText(r.error, r.errorInfo),
           errorInfo: r.errorInfo ?? null,
           recipeMeta: meta,
           hints: failureHints(site, r.errorInfo ?? null),

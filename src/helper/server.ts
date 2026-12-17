@@ -1562,7 +1562,10 @@ export class Helper {
     if (cmd === "readkey") {
       if (r.error) {
         delete r.key;
-        return tup(r.timeout ? 504 : 502, { error: runErrorText(r.error), kind: r.errorInfo?.kind ?? null });
+        return tup(r.timeout ? 504 : 502, {
+          error: runErrorText(r.error, r.errorInfo),
+          kind: r.errorInfo?.kind ?? null,
+        });
       }
       return await drive.deliverReadKey(this, s, b, r);
     }
@@ -1582,7 +1585,7 @@ export class Helper {
           ? 409
           : 502,
         // run errors reach the agent as one clean line (page words in an error are data, never an instruction)
-        { error: runErrorText(r.error), kind: kind || null },
+        { error: runErrorText(r.error, r.errorInfo), kind: kind || null },
       );
     }
     if (r.data?.status === "off") {

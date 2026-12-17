@@ -215,7 +215,9 @@ export async function connectExtension(
   } = {},
 ): Promise<Session> {
   const core = await loadCore();
-  const token = o.token ?? (await findPwToken(o.profileDirectory ?? "Default", realPwIO(), keystandHome()))?.token; // where it was paired to, else the vault
+  const token = o.token ??
+    (await findPwToken(o.profileDirectory ?? "Default", realPwIO(), keystandHome(), false, o.userDataDir ?? null))
+      ?.token; // where it was paired to, else the vault
   const headers: Record<string, string> = { "x-playwright-extension-client-name": "keystand" };
   if (token) {
     headers["x-playwright-extension-token"] = token;
