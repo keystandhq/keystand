@@ -599,6 +599,7 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
         (u) => urlOn(u, plan.domains),
         named,
         listBefore,
+        plan.rowFind ? { label, ...plan.rowFind } : null,
       ).catch(() => null);
     }
     return done(minted ? "minted" : "ran", key ? { keyLength: key.length, keyMask: mask(key), pin } : {});
