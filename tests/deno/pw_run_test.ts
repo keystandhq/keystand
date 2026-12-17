@@ -996,12 +996,17 @@ for (
   });
 }
 
-const KEEPS_ROW = (ends: "ours" | "other" | "none") =>
+const KEEPS_ROW = (ends: "ours" | "ours-menu" | "other" | "none") =>
   `<!doctype html><title>keys</title>
 <table><tbody><tr><td>production</td><td id=ps>Active</td><td><button>Delete</button></td></tr><tr id=ours><td>ks-test-ours</td><td id=os>Active</td><td><button id=del>Delete</button></td></tr></tbody></table>
 <div id=dlg role=dialog style="display:none"><p>Delete ks-test-ours?</p><button id=cf>Delete key</button></div>
 <script>const end=()=>{${
-    ends === "ours" ? "os.textContent='Revoked'; del.remove()" : ends === "other" ? "ps.textContent='Revoked'" : ""
+    {
+      ours: "os.textContent='Revoked'; del.remove()",
+      "ours-menu": "os.innerHTML='<span><span aria-hidden=true></span>Revoked</span>'", // Runway: the ended row keeps its menu button
+      other: "ps.textContent='Revoked'",
+      none: "",
+    }[ends]
   }}; del.onclick=()=>{dlg.style.display='block'}; cf.onclick=()=>{dlg.style.display='none'; localStorage.gone=1; end()}; if(localStorage.gone) end();</script>`;
 
 Deno.test({
@@ -1013,7 +1018,12 @@ Deno.test({
       ...divTarget,
       revoke: { ...divTarget.revoke, confirmButton: "Delete key", goneStatus: "Revoked" },
     };
-    for (const [ends, want] of [["ours", "revoked"], ["none", "error"], ["other", "error"]] as const) {
+    for (
+      const [ends, want] of [["ours", "revoked"], ["ours-menu", "revoked"], ["none", "error"], [
+        "other",
+        "error",
+      ]] as const
+    ) {
       await withPage("divs.test", { "/**": KEEPS_ROW(ends) }, async (page) => {
         const r = await runRevoke(page, target, divOpts);
         assertEquals(r.status, want, `${ends}: ${JSON.stringify(r)}`);
@@ -1124,6 +1134,38 @@ for (
     },
   });
 }
+
+const ORG_FORM = (extra: string) =>
+  `<!doctype html><title>setup</title><p>Tell us a bit about yourself to finish creating your organization and user account.</p>
+<form id=f><label>Name <input name=name required></label><label>Organization Name <input name=org required></label>
+<select name=region><option value="">Choose a data storage location</option><option value=de>European Union (EU)</option><option value=us>United States of America (US)</option></select>
+<label><input type=checkbox name=i_agree> I agree to the Terms of Service and the Privacy Policy</label>
+<label><input type=radio name=subscribe value=1 required> Yes, I would like to receive updates via email</label>
+<label><input type=radio name=subscribe value=0 required> No, I'd prefer not to receive these updates</label>
+${extra}<button type=submit>Continue</button></form>
+<script>f.onsubmit=(e)=>{e.preventDefault(); const d=new FormData(f); window.sent=[d.get('region'),d.get('i_agree'),d.get('subscribe'),!!d.get('name'),!!d.get('org')].join()}</script>`;
+
+Deno.test({
+  name:
+    "playwright sign-up form: an organization form is finished with terms and no email updates; one with a phone field is left alone",
+  ignore: !HAVE,
+  async fn() {
+    const { finishSignupForm } = await import("../../tools/pw_get.ts");
+    for (
+      const [extra, sent] of [["", "us,on,0,true,true"], [
+        "<label>Phone <input name=phone type=tel></label>",
+        null,
+      ]] as const
+    ) {
+      await withPage("divs.test", { "/**": ORG_FORM(extra) }, async (page) => {
+        await page.goto("https://divs.test/setup");
+        const did = await finishSignupForm(page, ["divs.test"], "jane.doe@example.com");
+        assertEquals(did.length > 0, sent !== null);
+        assertEquals(await page.evaluate(() => (window as unknown as { sent?: string }).sent ?? null), sent);
+      });
+    }
+  },
+});
 
 const WITH_LOG = (deletes: boolean) =>
   `<!doctype html><title>keys</title>
