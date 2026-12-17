@@ -1,0 +1,78 @@
+{
+  "format": "keystand.page/1",
+  "site": "betterstack",
+  "name": "Better Stack",
+  "category": "observability",
+  "what": "Better Stack bundles uptime monitoring, incident management, status pages, logs, metrics, traces, and error tracking.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "Better Stack puts uptime monitoring, incident management, on-call schedules, status pages, logs, metrics, traces, and error tracking under one roof. Teams like Hugging Face, NordVPN, and Raycast use it to watch their sites and handle outages through an API, CLI, or MCP server.",
+      "Once your account is ready, Keystand opens the Better Stack token page in your browser, creates the key, and saves it locally so your coding agent never sees the secret. Keystand can sign up for you if you allow it in settings; otherwise you make the account, and any payment or verification stays with you."
+    ],
+    "sources": [
+      "https://betterstack.com/docs/uptime/api/getting-started-with-uptime-api/",
+      "https://betterstack.com/settings/global-api-tokens"
+    ],
+    "fetchedAt": "2026-12-17"
+  },
+  "ideas": {
+    "value": [
+      "Create uptime monitors and heartbeat checks for your production services from a list of URLs.",
+      "Build a script that posts scheduled maintenance updates to your Better Stack status page during deploys.",
+      "Pull recent incidents and on-call schedules into a daily team summary."
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-17"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": null,
+      "free": null,
+      "cardRequired": null,
+      "paidWhen": null,
+      "paidFrom": null,
+      "summary": null
+    },
+    "source": null,
+    "fetchedAt": null,
+    "confidence": "docs"
+  },
+  "faq": [
+    {
+      "q": "Is the Better Stack API free?",
+      "a": "We could not confirm current free-tier details from the Better Stack pricing page. Check Better Stack's pricing page to see what is included without a paid plan."
+    },
+    {
+      "q": "How much does the Better Stack API cost?",
+      "a": "We could not confirm current plan prices from the Better Stack pricing page. Check Better Stack's pricing page for up-to-date rates."
+    },
+    {
+      "q": "How long does it take to get a Better Stack API key?",
+      "a": "Once you have an account, it is 5 short steps in the dashboard, or one command: `keystand get betterstack`."
+    }
+  ],
+  "seo": {
+    "title": "Better Stack API key: pricing and how to get one",
+    "description": "Get a Better Stack API key in four dashboard steps or one Keystand command. Check the Better Stack pricing page for current plans and free options.",
+    "h1": "Better Stack API key"
+  },
+  "steps": {
+    "value": [
+      "Sign in to Better Stack and open [Global API tokens](https://betterstack.com/settings/global-api-tokens).",
+      "Enter a name for your token.",
+      "Click **Create**.",
+      "Click **Copy** next to the new token."
+    ],
+    "source": "keystand-recipe",
+    "fetchedAt": "2026-12-17",
+    "confidence": "recipe"
+  },
+  "related": [
+    "sentry",
+    "axiom",
+    "honeycomb",
+    "newrelic"
+  ],
+  "review": "approved"
+}

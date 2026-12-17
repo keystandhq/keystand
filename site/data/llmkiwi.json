@@ -1,0 +1,78 @@
+{
+  "format": "keystand.page/1",
+  "site": "llmkiwi",
+  "name": "LLM.kiwi",
+  "category": "llm-inference",
+  "what": "LLM.kiwi is a hosted API for adding AI chat and text generation to applications without running local models.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "LLM.kiwi gives developers a hosted chat and text generation API without needing a local model or GPU. You can start with the auto model for general tasks or pick hrllm for Croatian-focused text, and your account is created automatically when you sign in with Google or GitHub.",
+      "Keystand can sign up for you if you allow it in settings; otherwise you make the account and handle any payment yourself. Once you are signed in, running keystand get llmkiwi opens the dashboard in your browser, creates the key, and saves it as LLMKIWI_API_KEY so your coding agent never sees it."
+    ],
+    "sources": [
+      "https://llm.kiwi/docs",
+      "https://llm.kiwi/api-keys"
+    ],
+    "fetchedAt": "2026-12-17"
+  },
+  "ideas": {
+    "value": [
+      "Build a backend chat assistant that replies to user questions using the auto model.",
+      "Write a Croatian text helper that drafts and rewrites copy with the hrllm model.",
+      "Create a small CLI script that summarizes local notes from your terminal."
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-17"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": null,
+      "free": null,
+      "cardRequired": null,
+      "paidWhen": null,
+      "paidFrom": null,
+      "summary": null
+    },
+    "source": null,
+    "fetchedAt": null,
+    "confidence": "docs"
+  },
+  "faq": [
+    {
+      "q": "Is the LLM.kiwi API free?",
+      "a": "We could not confirm current free tier terms from a pricing page, so check LLM.kiwi's pricing page for the latest details."
+    },
+    {
+      "q": "How much does the LLM.kiwi API cost?",
+      "a": "Current pricing was not confirmed from a pricing page, so check LLM.kiwi's pricing page for up-to-date rates and limits."
+    },
+    {
+      "q": "How long does it take to get a LLM.kiwi API key?",
+      "a": "Once you have an account, it is 5 short steps in the dashboard, or one command: `keystand get llmkiwi`."
+    }
+  ],
+  "seo": {
+    "title": "LLM.kiwi API key: is it free? Pricing and how to get one",
+    "description": "How to get an LLM.kiwi API key, check current pricing, and create a key from your terminal in one command with keystand get llmkiwi.",
+    "h1": "LLM.kiwi API key"
+  },
+  "steps": {
+    "value": [
+      "Sign in with Google or GitHub on the [LLM.kiwi API keys page](https://llm.kiwi/api-keys).",
+      "Enter a name for your new key.",
+      "Click **Create key** to generate it.",
+      "Copy the key right away, since it is only shown once."
+    ],
+    "source": "keystand-recipe",
+    "fetchedAt": "2026-12-17",
+    "confidence": "recipe"
+  },
+  "related": [
+    "openai",
+    "groq",
+    "openrouter",
+    "mistral"
+  ],
+  "review": "approved"
+}

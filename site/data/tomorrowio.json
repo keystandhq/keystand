@@ -1,0 +1,75 @@
+{
+  "format": "keystand.page/1",
+  "site": "tomorrowio",
+  "name": "Tomorrow.io",
+  "category": "devtools",
+  "what": "Tomorrow.io is a weather API that lets your app pull live weather data and forecasts.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "Tomorrow.io gives developers weather data and forecasts through one API. If your app needs live conditions or upcoming weather for a location, you grab a key from the Tomorrow.io dashboard and start pulling data.",
+      "Keystand can handle the key step for you: run keystand get tomorrowio and it opens the site in your browser, creates the key, and saves it as TOMORROWIO_API_KEY without your AI agent seeing it. Keystand can sign up for you if you allow it in settings; otherwise you make the account, and any payment stays with you."
+    ],
+    "sources": [
+      "https://app.tomorrow.io/development/keys"
+    ],
+    "fetchedAt": "2026-12-17"
+  },
+  "ideas": {
+    "value": [
+      "Build a morning Slack bot that posts today's weather forecast for your team's cities.",
+      "Add rain and storm alerts to a delivery scheduling app using live conditions for each stop.",
+      "Create a packing list generator that suggests clothes based on the forecast for a trip's destination."
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-17"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": null,
+      "free": null,
+      "cardRequired": null,
+      "paidWhen": null,
+      "paidFrom": null,
+      "summary": null
+    },
+    "source": null,
+    "fetchedAt": null,
+    "confidence": "docs"
+  },
+  "faq": [
+    {
+      "q": "Is the Tomorrow.io API free?",
+      "a": "We could not confirm current free-tier details automatically. Check the pricing page on tomorrow.io for the latest plan options."
+    },
+    {
+      "q": "How much does the Tomorrow.io API cost?",
+      "a": "Current pricing is not listed here because we could not fetch the provider's pricing page. Check tomorrow.io for up-to-date plan prices."
+    },
+    {
+      "q": "How long does it take to get a Tomorrow.io API key?",
+      "a": "Once you have an account, it is 4 short steps in the dashboard, or one command: `keystand get tomorrowio`."
+    }
+  ],
+  "seo": {
+    "title": "Tomorrow.io API key: is it free? Pricing and how to get one",
+    "description": "Get a Tomorrow.io API key from your terminal in one command with keystand get tomorrowio, or in 3 dashboard steps. Check tomorrow.io for current pricing.",
+    "h1": "Tomorrow.io API key"
+  },
+  "steps": {
+    "value": [
+      "Open the [Tomorrow.io API keys page](https://app.tomorrow.io/development/keys) and sign in.",
+      "Click **Manage API Keys** to create your key.",
+      "Copy the key and save it as `TOMORROWIO_API_KEY`."
+    ],
+    "source": "keystand-recipe",
+    "fetchedAt": "2026-12-17",
+    "confidence": "recipe"
+  },
+  "related": [
+    "weatherapi",
+    "maptiler",
+    "twelvedata"
+  ],
+  "review": "approved"
+}

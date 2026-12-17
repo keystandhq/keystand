@@ -1,0 +1,76 @@
+{
+  "format": "keystand.page/1",
+  "site": "supabase-publishable",
+  "name": "Supabase Publishable",
+  "category": "database",
+  "what": "A Supabase publishable key connects your app to your Supabase project.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "Supabase gives your app a hosted backend and database, and a publishable key lets your code connect to your project. In the dashboard, you head to Project Settings, open API Keys, name the key, and save it as SUPABASE_PUBLISHABLE_KEY.",
+      "Keystand handles that setup from your terminal: stay logged in to Supabase in your browser and run `keystand get supabase-publishable`. It creates the key and writes it to your .env file or vault without showing it to your AI agent. Keystand can sign up for you if you allow it in settings; otherwise you make the account and handle any payment yourself."
+    ],
+    "sources": [],
+    "fetchedAt": "2026-12-17"
+  },
+  "ideas": {
+    "value": [
+      "Build a web app that reads and writes user profiles stored in a Supabase database.",
+      "Add a waitlist form to a landing page that saves sign-ups to a Supabase table.",
+      "Create a simple task tracker backed by a Supabase project."
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-17"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": null,
+      "free": null,
+      "cardRequired": null,
+      "paidWhen": null,
+      "paidFrom": null,
+      "summary": null
+    },
+    "source": null,
+    "fetchedAt": null,
+    "confidence": "docs"
+  },
+  "faq": [
+    {
+      "q": "Is the supabase-publishable API free?",
+      "a": "We could not confirm current free tier details from Supabase's pricing page. Check the Supabase pricing page for up-to-date plan limits before you start."
+    },
+    {
+      "q": "How much does the supabase-publishable API cost?",
+      "a": "Pricing depends on your Supabase plan, and we could not confirm current rates from Supabase's pricing page. Check Supabase's official pricing page for current costs."
+    },
+    {
+      "q": "How long does it take to get a supabase-publishable API key?",
+      "a": "Once you have an account, it is 6 short steps in the dashboard, or one command: `keystand get supabase-publishable`."
+    }
+  ],
+  "seo": {
+    "title": "Supabase Publishable API key: pricing and how to get one",
+    "description": "Get a supabase-publishable API key in 5 dashboard steps or one command with Keystand. Check Supabase pricing for current plans and limits.",
+    "h1": "Supabase Publishable API key"
+  },
+  "steps": {
+    "value": [
+      "Open your [Supabase dashboard](https://supabase.com/dashboard/organizations) and select a project.",
+      "Click **Project Settings**.",
+      "Click **API Keys**.",
+      "Enter a name for the new key.",
+      "Copy the key."
+    ],
+    "source": "keystand-recipe",
+    "fetchedAt": "2026-12-17",
+    "confidence": "recipe"
+  },
+  "related": [
+    "supabase",
+    "supabase-secret",
+    "neon",
+    "convex"
+  ],
+  "review": "approved"
+}

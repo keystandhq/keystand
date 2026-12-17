@@ -1,0 +1,78 @@
+{
+  "format": "keystand.page/1",
+  "site": "figma",
+  "name": "Figma",
+  "category": "productivity",
+  "what": "A collaborative interface design tool with an API for reading files, layers, comments, components, variables, and webhooks.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "Figma is a collaborative interface design tool, and its API opens up the work inside your design files. Teams use it to inspect layers and properties, pull images and components, read or post comments, track version history, and listen for changes with webhooks.",
+      "Creating a personal access token means signing in and clicking through your account settings. Keystand opens Figma in your browser, creates the token, and writes it to your environment file or vault so your AI agent never sees it. Keystand can sign up for you if you allow it in settings; otherwise you make the account and handle any paid plans."
+    ],
+    "sources": [
+      "https://www.figma.com/developers/api#access-tokens",
+      "https://www.figma.com/settings"
+    ],
+    "fetchedAt": "2026-12-17"
+  },
+  "ideas": {
+    "value": [
+      "Export icons and component images from a Figma file straight into a frontend repository.",
+      "Read design variables and styles from a Figma file to keep your CSS tokens in sync.",
+      "Post a comment on a Figma file automatically when a pull request changes a matching screen."
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-17"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": null,
+      "free": null,
+      "cardRequired": null,
+      "paidWhen": null,
+      "paidFrom": null,
+      "summary": null
+    },
+    "source": null,
+    "fetchedAt": null,
+    "confidence": "docs"
+  },
+  "faq": [
+    {
+      "q": "Is the Figma API free?",
+      "a": "We could not confirm current free tier details from Figma's pricing page. Check Figma's pricing page for the latest plans and limits before you build."
+    },
+    {
+      "q": "How much does the Figma API cost?",
+      "a": "Current API pricing was not listed in the docs we fetched. See Figma's pricing page for up-to-date plan costs."
+    },
+    {
+      "q": "How long does it take to get a Figma API key?",
+      "a": "Once you have an account, it is 6 short steps in the dashboard, or one command: `keystand get figma`."
+    }
+  ],
+  "seo": {
+    "title": "Figma API key: is it free? Pricing and how to get one",
+    "description": "How to get a Figma API key, where to check current pricing, and how to create and save one to your project with a single command: keystand get figma.",
+    "h1": "Figma API key"
+  },
+  "steps": {
+    "value": [
+      "Open [Figma settings](https://www.figma.com/settings), go to **Security**, and click **Generate new token**.",
+      "Enter a name for the token.",
+      "Select **Read-only**.",
+      "Click **Generate token**.",
+      "Copy the token and save it as `FIGMA_TOKEN`."
+    ],
+    "source": "keystand-recipe",
+    "fetchedAt": "2026-12-17",
+    "confidence": "recipe"
+  },
+  "related": [
+    "linear",
+    "notion",
+    "github"
+  ],
+  "review": "approved"
+}

@@ -1,0 +1,76 @@
+{
+  "format": "keystand.page/1",
+  "site": "honeycomb",
+  "name": "Honeycomb",
+  "category": "observability",
+  "what": "Honeycomb is an observability platform that helps engineering teams collect application data and debug production systems.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "Honeycomb gives engineering teams a way to collect application telemetry and inspect what is happening in production. Instead of guessing why a request slowed down or failed, you send your service data into an environment and query it directly.",
+      "Once you are signed in, `keystand get honeycomb` opens the dashboard in your browser, creates an ingest key, and saves it to your local config without exposing it to your coding agent. Keystand can sign up for you if you allow it in settings; otherwise you make the account, and any paid plan stays with you."
+    ],
+    "sources": [],
+    "fetchedAt": "2026-12-17"
+  },
+  "ideas": {
+    "value": [
+      "Instrument a web server to send request timing and error data to Honeycomb.",
+      "Add Honeycomb data ingestion to a background job runner so failed jobs are easy to trace.",
+      "Build a small script that checks your Honeycomb key and sends a test event to your staging environment."
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-17"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": null,
+      "free": null,
+      "cardRequired": null,
+      "paidWhen": null,
+      "paidFrom": null,
+      "summary": null
+    },
+    "source": null,
+    "fetchedAt": null,
+    "confidence": "docs"
+  },
+  "faq": [
+    {
+      "q": "Is the Honeycomb API free?",
+      "a": "We could not confirm current free-tier details from Honeycomb's pricing page, so check honeycomb.io for the latest plan information."
+    },
+    {
+      "q": "How much does the Honeycomb API cost?",
+      "a": "Pricing is not listed here because we did not verify a current rate card. Check Honeycomb's pricing page for up-to-date plan costs."
+    },
+    {
+      "q": "How long does it take to get a Honeycomb API key?",
+      "a": "Once you have an account, it is 6 short steps in the dashboard, or one command: `keystand get honeycomb`."
+    }
+  ],
+  "seo": {
+    "title": "Honeycomb API key: is it free? Pricing and how to get one",
+    "description": "Get a Honeycomb API key in 5 dashboard steps or one command with keystand get honeycomb. Check Honeycomb's pricing page for current plan details.",
+    "h1": "Honeycomb API key"
+  },
+  "steps": {
+    "value": [
+      "Open the [Honeycomb dashboard](https://ui.honeycomb.io), sign in, and click **Create Team** if you do not have one yet.",
+      "Click **Manage Data**, then open **Environments**.",
+      "Click **View API keys** for the environment you want to use.",
+      "Click **Create Ingest API Key** and enter a name for the key.",
+      "Copy the key and save it to `HONEYCOMB_API_KEY`."
+    ],
+    "source": "keystand-recipe",
+    "fetchedAt": "2026-12-17",
+    "confidence": "recipe"
+  },
+  "related": [
+    "sentry",
+    "axiom",
+    "betterstack",
+    "newrelic"
+  ],
+  "review": "approved"
+}

@@ -1,0 +1,75 @@
+{
+  "format": "keystand.page/1",
+  "site": "daytona",
+  "name": "Daytona",
+  "category": "devtools",
+  "what": "Daytona provides sandboxes you can create and manage through an API.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "Daytona lets developers spin up sandboxes for running code through an API. Once you have a key from the Daytona dashboard, your scripts and coding tools can create and manage those sandboxes directly.",
+      "Running `keystand get daytona` opens the dashboard in your browser, creates the key, and saves it as `DAYTONA_API_KEY` in your `.env` file or vault without showing it to your AI agent. Keystand can sign up for you if you allow it in settings; otherwise you make the account, and any payment stays with you."
+    ],
+    "sources": [],
+    "fetchedAt": "2026-12-17"
+  },
+  "ideas": {
+    "value": [
+      "A script that spins up a fresh Daytona sandbox to run untrusted code safely",
+      "A test runner that creates a clean sandbox for each pull request and tears it down after",
+      "A coding helper that runs generated code inside a Daytona sandbox before saving changes"
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-17"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": null,
+      "free": null,
+      "cardRequired": null,
+      "paidWhen": null,
+      "paidFrom": null,
+      "summary": null
+    },
+    "source": null,
+    "fetchedAt": null,
+    "confidence": "docs"
+  },
+  "faq": [
+    {
+      "q": "Is the Daytona API free?",
+      "a": "We could not confirm Daytona's current free tier from its pricing page. Check Daytona's website for up-to-date plan and free allowance details."
+    },
+    {
+      "q": "How much does the Daytona API cost?",
+      "a": "Current pricing was not available on a verified pricing page at the time of writing. Check Daytona's pricing page for the latest plans and rates."
+    },
+    {
+      "q": "How long does it take to get a Daytona API key?",
+      "a": "Once you have an account, it is 5 short steps in the dashboard, or one command: `keystand get daytona`."
+    }
+  ],
+  "seo": {
+    "title": "Daytona API key: is it free? Pricing and how to get one",
+    "description": "How to get a Daytona API key in 5 dashboard steps or one command with keystand get daytona. Check Daytona's pricing page for current plan details.",
+    "h1": "Daytona API key"
+  },
+  "steps": {
+    "value": [
+      "Open the [Daytona API keys page](https://app.daytona.io/dashboard/keys) and sign in.",
+      "Click **Create API Key** and enter a name for the key.",
+      "Select **Sandboxes** for the key.",
+      "Click **Create** to generate the key.",
+      "Click **Show API key** and copy it to your `.env` file as `DAYTONA_API_KEY`."
+    ],
+    "source": "keystand-recipe",
+    "fetchedAt": "2026-12-17",
+    "confidence": "recipe"
+  },
+  "related": [
+    "e2b",
+    "railway",
+    "render"
+  ],
+  "review": "approved"
+}

@@ -131,6 +131,11 @@
       "letter": "C",
       "reason": "not in Simple Icons"
     },
+    "context7": {
+      "kind": "monogram",
+      "letter": "C",
+      "reason": "not in Simple Icons"
+    },
     "convex": {
       "kind": "monogram",
       "letter": "C",
@@ -250,6 +255,11 @@
       "letter": "G",
       "reason": "not in Simple Icons"
     },
+    "honeycomb": {
+      "kind": "monogram",
+      "letter": "H",
+      "reason": "not in Simple Icons"
+    },
     "huggingface": {
       "kind": "simple-icons",
       "slug": "huggingface",
@@ -258,6 +268,11 @@
       "fill": "#1f2328"
     },
     "hyperbolic": {
+      "kind": "monogram",
+      "letter": "H",
+      "reason": "not in Simple Icons"
+    },
+    "hyperbrowser": {
       "kind": "monogram",
       "letter": "H",
       "reason": "not in Simple Icons"
@@ -285,6 +300,11 @@
       "title": "Linear",
       "hex": "#5e6ad2",
       "fill": "#5e6ad2"
+    },
+    "llamacloud": {
+      "kind": "monogram",
+      "letter": "L",
+      "reason": "not in Simple Icons"
     },
     "llmkiwi": {
       "kind": "monogram",
@@ -356,6 +376,13 @@
       "letter": "N",
       "reason": "not in Simple Icons"
     },
+    "npm": {
+      "kind": "simple-icons",
+      "slug": "npm",
+      "title": "npm",
+      "hex": "#cb3837",
+      "fill": "#cb3837"
+    },
     "openai": {
       "kind": "monogram",
       "letter": "O",
@@ -406,6 +433,13 @@
       "title": "PostHog",
       "hex": "#000000",
       "fill": "#000000"
+    },
+    "postman": {
+      "kind": "simple-icons",
+      "slug": "postman",
+      "title": "Postman",
+      "hex": "#ff6c37",
+      "fill": "#1f2328"
     },
     "postmark": {
       "kind": "monogram",
@@ -490,6 +524,20 @@
       "fill": "#635bff"
     },
     "supabase": {
+      "kind": "simple-icons",
+      "slug": "supabase",
+      "title": "Supabase",
+      "hex": "#3fcf8e",
+      "fill": "#1f2328"
+    },
+    "supabase-publishable": {
+      "kind": "simple-icons",
+      "slug": "supabase",
+      "title": "Supabase",
+      "hex": "#3fcf8e",
+      "fill": "#1f2328"
+    },
+    "supabase-secret": {
       "kind": "simple-icons",
       "slug": "supabase",
       "title": "Supabase",

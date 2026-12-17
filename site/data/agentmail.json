@@ -1,0 +1,78 @@
+{
+  "format": "keystand.page/1",
+  "site": "agentmail",
+  "name": "AgentMail",
+  "category": "email",
+  "what": "An email API for apps and AI agents, managed from the AgentMail console.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "AgentMail gives your apps and AI agents an email API, managed from its web console at console.agentmail.to. Once you have an account, you can create named API keys and set how long they stay active before expiring.",
+      "Running keystand get AgentMail opens the console in your browser, creates the key, and saves it as AGENTMAIL_API_KEY in your .env or vault without showing it to your AI agent. Keystand can sign up for you if you allow it in settings; otherwise you make the account, and you always handle passwords, codes, and payment."
+    ],
+    "sources": [
+      "https://console.agentmail.to/dashboard/api-keys"
+    ],
+    "fetchedAt": "2026-12-17"
+  },
+  "ideas": {
+    "value": [
+      "Send an email summary whenever a background job or build finishes.",
+      "Forward incoming support messages to a team channel or ticket queue.",
+      "Draft and send follow-up emails from an internal ops script."
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-17"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": null,
+      "free": null,
+      "cardRequired": null,
+      "paidWhen": null,
+      "paidFrom": null,
+      "summary": null
+    },
+    "source": null,
+    "fetchedAt": null,
+    "confidence": "docs"
+  },
+  "faq": [
+    {
+      "q": "Is the AgentMail API free?",
+      "a": "We could not confirm current free-tier details from AgentMail's pricing page. Check agentmail.to for the latest plan and pricing information before you start."
+    },
+    {
+      "q": "How much does the AgentMail API cost?",
+      "a": "Current prices were not available to verify automatically. See agentmail.to for up-to-date pricing and paid plan details."
+    },
+    {
+      "q": "How long does it take to get an AgentMail API key?",
+      "a": "Once you have an account, it is 6 short steps in the dashboard, or one command: `keystand get agentmail`."
+    }
+  ],
+  "seo": {
+    "title": "AgentMail API key: is it free? Pricing and how to get one",
+    "description": "Need an AgentMail API key? See agentmail.to for current pricing and free plans, or get your key in a few console steps or one Keystand command.",
+    "h1": "AgentMail API key"
+  },
+  "steps": {
+    "value": [
+      "Open the [AgentMail API keys page](https://console.agentmail.to/dashboard/api-keys) and click **Close onboarding** if the prompt appears.",
+      "Click **Create API Key**.",
+      "Enter a name for the key and choose an expiry, such as **Never** or **30 days**.",
+      "Click **Create** to generate the key.",
+      "Copy the key and save it as AGENTMAIL_API_KEY."
+    ],
+    "source": "keystand-recipe",
+    "fetchedAt": "2026-12-17",
+    "confidence": "recipe"
+  },
+  "related": [
+    "resend",
+    "postmark",
+    "sendgrid",
+    "mailgun"
+  ],
+  "review": "approved"
+}

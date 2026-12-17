@@ -1,0 +1,75 @@
+{
+  "format": "keystand.page/1",
+  "site": "workos",
+  "name": "WorkOS",
+  "category": "auth",
+  "what": "WorkOS adds user authentication and enterprise login features to web applications.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "WorkOS handles user authentication and enterprise login features for developer apps. Instead of building sign-in flows and organization controls from scratch, teams wire their app to WorkOS and manage access from one dashboard.",
+      "Getting an API key takes a few clicks in the dashboard, or one terminal command with `keystand get workos`. Keystand opens the WorkOS dashboard in your browser, creates the key, and saves it to `WORKOS_API_KEY` so your coding agent never sees the secret. Keystand can sign up for you if you allow it in settings; otherwise you make the account and handle any paid plans."
+    ],
+    "sources": [
+      "https://dashboard.workos.com/api-keys"
+    ],
+    "fetchedAt": "2026-12-17"
+  },
+  "ideas": {
+    "value": [
+      "Add user sign-in and account management to a web app with WorkOS.",
+      "Set up enterprise single sign-on for business customers in a B2B app.",
+      "Sync company user directories with your app permissions using WorkOS."
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-17"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": null,
+      "free": null,
+      "cardRequired": null,
+      "paidWhen": null,
+      "paidFrom": null,
+      "summary": null
+    },
+    "source": null,
+    "fetchedAt": null,
+    "confidence": "docs"
+  },
+  "faq": [
+    {
+      "q": "Is the WorkOS API free?",
+      "a": "We could not confirm current free tier details from the WorkOS pricing page. Check workos.com for the latest plan allowances before you start."
+    },
+    {
+      "q": "How much does the WorkOS API cost?",
+      "a": "Current WorkOS API pricing is listed on workos.com. Check their pricing page directly for up-to-date rates and paid plan options."
+    },
+    {
+      "q": "How long does it take to get a WorkOS API key?",
+      "a": "Once you have an account, it is 4 short steps in the dashboard, or one command: `keystand get workos`."
+    }
+  ],
+  "seo": {
+    "title": "WorkOS API key: is it free? Pricing and how to get one",
+    "description": "Get a WorkOS API key in three short dashboard steps or one command with Keystand. Check the WorkOS pricing page for current plan details.",
+    "h1": "WorkOS API key"
+  },
+  "steps": {
+    "value": [
+      "Open the [WorkOS API keys page](https://dashboard.workos.com/api-keys) and sign in.",
+      "Click **Create key** to generate a new key.",
+      "Copy the key and save it as `WORKOS_API_KEY`."
+    ],
+    "source": "keystand-recipe",
+    "fetchedAt": "2026-12-17",
+    "confidence": "recipe"
+  },
+  "related": [
+    "clerk",
+    "supabase",
+    "appwrite"
+  ],
+  "review": "approved"
+}
