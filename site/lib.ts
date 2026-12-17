@@ -912,7 +912,10 @@ th{font:var(--ks-text-label);text-transform:uppercase;letter-spacing:.08em;color
 }
 @media (max-width:600px){
  .wrap{padding:0 16px}
- .hero{padding:36px 0 0}
+ .hero{padding:16px 0 0}
+ .hero-sub{font-size:15.5px;line-height:1.45;margin:10px 0 14px}
+ .hero-grid{gap:4px}
+ .hero-art{width:auto;max-width:100%;height:clamp(130px,calc(100svh - var(--hdr) - var(--tabbar) - 352px),300px)}
  .term{font-size:12px;padding:14px}
  .pager{flex-direction:column}.pager a{max-width:none}
  .news div{grid-template-columns:1fr;gap:2px}
