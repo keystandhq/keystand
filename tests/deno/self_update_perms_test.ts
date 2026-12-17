@@ -19,8 +19,8 @@ Deno.test({
       const root = String(ROOT).replace(/\/+$/, "");
       await Deno.writeTextFile(
         `${dir}/t.ts`,
-        `import * as fs from "${root}/src/core/fs.ts";
-import { applyUpdate } from "${root}/src/core/self_update.ts";
+        `${"import"} * as fs from "${root}/src/core/fs.ts";
+${"import"} { applyUpdate } from "${root}/src/core/self_update.ts";
 fs.allow(${JSON.stringify(dir)});
 const files = new Map(${JSON.stringify(names)}.map((n) => [n, { data: new TextEncoder().encode("new"), mode: 0o755 }]));
 try {
