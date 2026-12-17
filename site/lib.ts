@@ -212,7 +212,7 @@ $$("pre.code,.cmd,.pill").forEach(box=>{
       if(!matchMedia("(prefers-reduced-motion:reduce)").matches)for(let i=0;i<6;i++){const s=el("span",{className:"spark"});s.style.setProperty("--a",(i*60+20)+"deg");b.append(s);setTimeout(()=>s.remove(),700)}
       setTimeout(()=>{b.textContent="Copy";b.classList.remove("done")},1400)});
   });
-  box.append(b);
+  box.insertBefore(b,box.querySelector(".pill-ic"));
 });
 // header search: an icon that opens the box over the header row; Escape, the close button or a click elsewhere
 // (with the box empty) closes it and gives focus back to the icon. With JS off the icon is a link to /get/.
@@ -561,8 +561,9 @@ pre.code code{white-space:pre}
 .pill code{white-space:nowrap;overflow-x:auto;scrollbar-width:none}
 .pill b{color:var(--ks-code-dim);font-weight:500}
 .pill .copy{background:var(--ks-surface-0);color:var(--ks-ink);border-color:var(--ks-line-strong)}
-.hero .pill{gap:6px}
-.hero .pill-ic,.hero .pill .copy{display:flex;align-items:center;justify-content:center;gap:0;width:34px;height:34px;flex:none;padding:0;border-radius:50%;color:var(--ks-ink);background:var(--ks-surface-0);border:1px solid var(--ks-line-strong)}
+.hero .pill{gap:8px;padding:0;background:none;border:0;border-radius:0}
+.hero .pill code{display:flex;align-items:center;gap:.6em;min-width:0;min-height:44px;padding:0 16px;background:var(--ks-surface-1);border:1px solid var(--ks-line);border-radius:var(--ks-radius-pill)}
+.hero .pill-ic,.hero .pill .copy{display:flex;align-items:center;justify-content:center;gap:0;width:44px;height:44px;box-sizing:border-box;flex:none;padding:0;border-radius:50%;color:var(--ks-ink);background:var(--ks-surface-0);border:1px solid var(--ks-line-strong)}
 .hero .pill-ic:hover,.hero .pill .copy:hover{color:var(--ks-blue)}
 .hero .pill .copy{font-size:0}
 .hero .pill .copy::before{content:"";width:16px;height:16px;background:currentColor;-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='9' y='9' width='11' height='11' rx='2'/%3E%3Cpath d='M5 15H4V4h11v1'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='9' y='9' width='11' height='11' rx='2'/%3E%3Cpath d='M5 15H4V4h11v1'/%3E%3C/svg%3E") center/contain no-repeat}
