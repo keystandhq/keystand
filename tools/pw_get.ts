@@ -82,6 +82,8 @@ export interface GetResult {
   /** what was in the way when the run failed (counts and fixed words); a native prompt's kind */
   layers?: RunResult["layers"];
   prompt?: string;
+  /** the terms page the run accepted with its create press */
+  terms?: string;
 }
 
 export async function deliverViaKeystand(
@@ -149,6 +151,7 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
         perms: o.perms,
         scopes: o.scopes,
         emailCode,
+        acceptTerms: !!(o.policy?.sign_up && o.policy.accept_terms),
       });
     let r = await run();
     let signin: string[] | null = null;
@@ -280,6 +283,7 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
     if (r.pin) out.pin = r.pin;
     if (r.layers) out.layers = r.layers;
     if (r.prompt) out.prompt = r.prompt;
+    if (r.terms) out.terms = r.terms;
     const key = r.status === "minted" ? r.takeKey() : null;
     if (key) {
       // a site whose keysPage is only its front door (Doppler: the list is under a workplace and a config): the address the

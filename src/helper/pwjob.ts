@@ -323,9 +323,7 @@ export async function pwMint(
       ...(d.check ? { pwCheck: d.check } : {}),
       pw: true,
       // signed up, signed in, already had a session or unknown: for the key's history (core/signin.ts)
-      ...(typeof d.account === "string" && Object.hasOwn(ACCOUNT_WORDS, d.account)
-        ? { signin: [{ event: "account", how: d.account }] }
-        : {}),
+      ...signinEvents(d),
       ...(pin
         ? {
           newRows: rows.slice(0, 5),
@@ -339,4 +337,14 @@ export async function pwMint(
     };
   }
   return errorOf(d);
+}
+
+/** What the runner says about the account and any terms it accepted, as the extension's history events. */
+export function signinEvents(d: Obj): { signin?: Obj[] } {
+  const e: Obj[] = [];
+  if (typeof d.account === "string" && Object.hasOwn(ACCOUNT_WORDS, d.account)) {
+    e.push({ event: "account", how: d.account });
+  }
+  if (typeof d.terms === "string" && d.terms) e.push({ event: "terms accepted", url: d.terms });
+  return e.length ? { signin: e } : {};
 }

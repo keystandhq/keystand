@@ -2371,3 +2371,76 @@ Deno.test({
     }
   },
 });
+
+// TERMS_MINTS: AI Studio's first-time page, where Continue under one required box is what makes the key
+const AI_WORDS =
+  "I acknowledge that I am at least 18 years old, and that I am a developer using the service for professional or business purposes to build products for users 18+";
+const aiPage = (words: string) =>
+  `<!doctype html><title>t</title><div id=o><p>Before you start building. Accept the terms to continue.</p>
+  <label><input type=checkbox id=t> * ${words}.</label><br>
+  <label><input type=checkbox id=m> I'd like to receive emails for model updates and offers.</label><br>
+  <button id=c>Continue</button></div>
+  <script>window.presses=0;c.onclick=()=>{window.presses++;window.state=[t.checked,m.checked];if(t.checked)o.innerHTML='<input value="'+'AQ.'+'Zz9Yy8Xx7Ww6Vv5Uu4Tt3Ss2Rr1Qq0Pp'+'">'};</script>`;
+for (
+  const c of [
+    {
+      what: "both settings on: ticks that box only and Continue is the create press",
+      words: AI_WORDS,
+      on: true,
+      ok: true,
+    },
+    { what: "accept_terms off: nothing ticked, nothing pressed", words: AI_WORDS, on: false, ok: false },
+    {
+      what: "different wording is not ticked",
+      words: AI_WORDS + ", and I will pay for any usage",
+      on: true,
+      ok: false,
+    },
+    { what: "no mint approval: nothing ticked", words: AI_WORDS, on: true, approve: false, ok: false },
+  ]
+) {
+  Deno.test({
+    name: `playwright run, AI Studio terms: ${c.what}`,
+    ignore: !HAVE,
+    async fn() {
+      const plan = mini("google-ai-studio", [
+        { type: "click", selectors: [["aria/Get started"]], keystand: { optional: true } },
+        { type: "customStep", name: "keystand.mint", parameters: { selectors: [["aria/Create key"]] } },
+        { type: "customStep", name: "keystand.readKey", parameters: { prefix: "AQ." } },
+      ], {
+        domains: ["aistudio.google.com"],
+        startUrl: "https://aistudio.google.com/app/onboarding",
+      });
+      await withPage("aistudio.google.com", { "/**": aiPage(c.words) }, async (page) => {
+        let asked = 0;
+        const r = await runPlan(page, plan, {
+          mode: "mint",
+          acceptTerms: c.on,
+          approveMint: () => (asked++, Promise.resolve(c.approve !== false)),
+          stepTimeoutMs: 2000,
+        });
+        const state = await page.evaluate(() => ({
+          // deno-lint-ignore no-explicit-any
+          presses: (window as any).presses,
+          // deno-lint-ignore no-explicit-any
+          at: (window as any).state ?? null,
+          ticked: document.querySelectorAll("input[type=checkbox]:checked").length,
+        }));
+        if (c.ok) {
+          assertEquals(r.status, "minted", String(r.error));
+          assertEquals(state.presses, 1);
+          assertEquals(state.at, [true, false]);
+          assertEquals(asked, 1);
+          assertEquals(r.terms, "https://aistudio.google.com/app/onboarding");
+          assert(!JSON.stringify(r).includes("Zz9Yy8Xx"));
+        } else {
+          assertEquals(r.status, "error");
+          assertEquals(state.presses, 0);
+          assertEquals(state.ticked, 0);
+          assert(!r.untouched, "a stop at the terms box is not handed to the welcome answers");
+          assertEquals(r.terms, undefined);
+        }
+      });
+    },
+  });
+}

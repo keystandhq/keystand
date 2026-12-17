@@ -263,6 +263,7 @@ export async function main(): Promise<void> {
         check: r.check ?? "unknown",
         steps: r.steps,
         ...(r.account ? { account: r.account } : {}),
+        ...(r.terms ? { terms: r.terms } : {}),
         ...(r.pin ? { pin: r.pin } : {}),
       });
       Deno.exit(0);
