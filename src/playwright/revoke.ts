@@ -296,6 +296,74 @@ export async function goneLook(
   return { drawn, empty };
 }
 
+type DataResponse = {
+  url(): string;
+  status(): number;
+  json(): Promise<unknown>;
+  request(): { method(): string; resourceType(): string };
+};
+
+/** The keys list's own data, for the one case the page alone often cannot prove: ours was the only key, and the reloaded
+ * list draws no row and no "no keys" line we know (Groq). `before()` notes where the page's own GETs gave a list whose
+ * ONE element is our key, by its whole name. `emptied()` is true only when every such address has answered again since
+ * the last `again()`, 200, with that same list present and empty. No answer, an error, an error body, a list that still
+ * holds anything: false. It only reads what the page fetched; it sends nothing. */
+function listData(page: unknown, domains: string[], name: string) {
+  const p = page as {
+    on?(ev: "response", fn: (r: DataResponse) => void): unknown;
+    off?(ev: "response", fn: (r: DataResponse) => void): unknown;
+  };
+  let got: Array<{ url: string; body: Promise<unknown> }> = [];
+  const on = (r: DataResponse) => {
+    try {
+      const q = r.request();
+      if (q.method() !== "GET" || !["xhr", "fetch"].includes(q.resourceType())) return;
+      if (r.status() !== 200 || !urlOn(r.url(), domains)) return;
+      got.push({ url: r.url(), body: r.json().catch(() => undefined) });
+    } catch { /* not a response that can be read */ }
+  };
+  const read = async (body: Promise<unknown>): Promise<unknown> => {
+    let timer: number | undefined;
+    return await Promise.race([body, new Promise<undefined>((ok) => timer = setTimeout(ok, 500))])
+      .finally(() => clearTimeout(timer));
+  };
+  const holds = (v: unknown): boolean => v === name || (!!v && typeof v === "object" && Object.values(v).some(holds));
+  let sources: Array<{ url: string; path: string[] }> = [];
+  if (name && p.on) p.on("response", on);
+  return {
+    off: () => void p.off?.("response", on),
+    again: () => void (got = []),
+    async before(): Promise<void> {
+      const found: typeof sources = [];
+      let more = false;
+      const walk = (v: unknown, url: string, path: string[]) => {
+        if (!v || typeof v !== "object" || path.length > 8) return;
+        if (Array.isArray(v) && v.some(holds)) {
+          if (v.length === 1) found.push({ url, path });
+          else more = true;
+          return;
+        }
+        for (const [k, x] of Object.entries(v)) walk(x, url, [...path, k]);
+      };
+      const latest = new Map(got.map((g) => [g.url, g.body]));
+      for (const [url, body] of latest) walk(await read(body), url, []);
+      // our name in a list with other elements: ours may not be the only key, and this proves nothing
+      sources = more ? [] : found;
+    },
+    async emptied(): Promise<boolean> {
+      if (!sources.length) return false;
+      for (const s of sources) {
+        const last = got.filter((g) => g.url === s.url).at(-1);
+        if (!last) return false;
+        let v = await read(last.body);
+        for (const k of s.path) v = v && typeof v === "object" ? (v as Record<string, unknown>)[k] : undefined;
+        if (!Array.isArray(v) || v.length) return false;
+      }
+      return true;
+    },
+  };
+}
+
 export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): Promise<RevokeResult> {
   const names = [t.revoke.rowButton ?? []].flat();
   if (names.length > 1) return { status: "needs-human", reason: "the recipe names several row buttons; one is needed" };
@@ -321,6 +389,8 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
   // with a ledger pin: no confirm button was found after the press. The press may have been the delete itself, or the
   // confirm landed while the page tore down; only a stricter proof (below) can call that revoked.
   let confirmLost = false;
+  // listening from before the first load, so the list's own request is seen while it still holds our key
+  const data = pin && !rv.goneStatus && !rv.expire ? listData(page, t.domains, o.label) : null;
   try {
     if (!urlOn(t.keysPage, t.domains)) {
       return { status: "refused", reason: "the keys page is not on the recipe's own domains" };
@@ -483,16 +553,18 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
     // "the list says it is empty" can prove anything only if ours was the last key (no other row had the row control) and
     // the page did not already say so beside our row (another section's "No Configuration Keys")
     let emptyCanProve = !EMPTY_LIST_RE.test(await bodyText(page));
+    let alone = true;
     for (const r of now) {
-      if (r.n === row.n || !emptyCanProve) continue;
+      if (r.n === row.n || !alone) continue;
       const w = page.locator(sel(r.n));
       const c = rv.rowButtonSelector
         ? w.locator(rv.rowButtonSelector)
         : w.getByRole("button", { name: rv.rowButton!, exact: false }).or(
           w.getByRole("link", { name: rv.rowButton!, exact: false }),
         ).or(w.locator(byLabel(rv.rowButton!)));
-      if (await c.count()) emptyCanProve = false;
+      if (await c.count()) emptyCanProve = alone = false;
     }
+    if (alone) await data?.before();
     if (await pressRevokesMany(btn)) {
       return { status: "refused", reason: "the row control revokes more than one key; nothing was pressed" };
     }
@@ -732,6 +804,7 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
     // A row that left the page proves nothing yet: a spinner, a sign-in page and a list that dropped it before the
     // server answered all look the same. Load the keys list again: it must come back, on the recipe's domains, signed
     // in, without our row for several looks in a row.
+    data?.again();
     await page.goto(listUrl, { waitUntil: "domcontentloaded" });
     // Some sites serve the list from a cache for a while after a delete (WeatherAPI): our row still there is loaded again
     // every few looks, for longer. Only the list is loaded again; nothing is pressed twice.
@@ -766,7 +839,10 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
       if (still || said > (ended ? 1 : 0)) {
         seen = true;
         clean = 0;
-        if (++stale % 6 === 0) await page.goto(listUrl, { waitUntil: "domcontentloaded" });
+        if (++stale % 6 === 0) {
+          data?.again();
+          await page.goto(listUrl, { waitUntil: "domcontentloaded" });
+        }
         continue;
       }
       seen = false;
@@ -787,9 +863,13 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
         emptyCanProve,
         text: listText ?? text,
       }, () => stillLoading(page));
-      clean = text.trim() && (drawn || empty) ? clean + 1 : 0;
+      // or the list's own data came back without it: the only key, on a list whose empty state we have no words for
+      const served = !drawn && !empty && !!data && await data.emptied();
+      clean = text.trim() && (drawn || empty || served) ? clean + 1 : 0;
       // with no other row to know the list by, it is given longer to draw our row if it is going to
-      if (clean >= (others.length && !empty ? 2 : 5)) return { status: "revoked", matchedBy: how2, rows: after.length };
+      if (clean >= (others.length && !empty && !served ? 2 : 5)) {
+        return { status: "revoked", matchedBy: how2, rows: after.length };
+      }
     }
     if (confirmLost) {
       return {
@@ -809,6 +889,7 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
     return { status: "error", reason: String((e as Error).message ?? e) };
   } finally {
     if (listening) dp.off("dialog", onDialog);
+    data?.off();
   }
 }
 
