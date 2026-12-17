@@ -709,7 +709,7 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
         }
         await markShown(page);
       }
-      await btn.click({ timeout: 5000 });
+      await btn.click({ timeout: 15000 });
       await page.waitForTimeout(400);
       if (!urlOn(page.url(), t.domains)) {
         return {
@@ -747,7 +747,7 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
             reason: "the menu item revokes more than one key; it was not pressed (the row control was pressed once)",
           };
         }
-        await visible[0].click({ timeout: 5000 });
+        await visible[0].click({ timeout: 15000 });
         await page.waitForTimeout(400);
       }
 
@@ -786,9 +786,9 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
             matchedBy: how2,
           };
         }
-        await box.click({ timeout: 5000 });
+        await box.click({ timeout: 15000 });
         const opt = page.getByRole("option", { name: rv.expire.option, exact: true });
-        await opt.click({ timeout: 5000 });
+        await opt.click({ timeout: 15000 });
         await page.waitForTimeout(400);
       }
       if (rv.confirmType) {
@@ -805,7 +805,7 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
               "the confirm dialog has no single text field to type the name into (the row control was pressed once)",
           };
         }
-        await field.fill(typed, { timeout: 5000 });
+        await field.fill(typed, { timeout: 15000 });
       }
       if (rv.overlayConfirm) {
         let found = await overlayConfirmIn(page, o.label);
@@ -819,7 +819,7 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
             reason: `${found.why}; nothing was confirmed (the row control was pressed once)`,
           };
         }
-        await page.locator("[data-ks-overlay]").click({ timeout: 5000 });
+        await page.locator("[data-ks-overlay]").click({ timeout: 15000 });
       } else if (rv.confirmButton && rv.inlineConfirm) {
         const names = [rv.confirmButton].flat();
         let found = await inlineConfirmIn(page, names, o.label, row.display);
@@ -849,7 +849,7 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
         if ((await b.count()) !== 1 || await pressRevokesMany(b)) {
           return { status: "refused", reason: `the confirm button in our row could not be told apart; ${pressed}` };
         }
-        await b.click({ timeout: 5000 });
+        await b.click({ timeout: 15000 });
       } else if (rv.confirmButton) {
         const scope = page.locator(NEW_DIALOG);
         const vis: PwLocator[] = [];
@@ -873,7 +873,7 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
             reason:
               "the confirm button revokes more than one key; nothing was confirmed (the row control was pressed once)",
           };
-        } else await target!.click({ timeout: 5000 });
+        } else await target!.click({ timeout: 15000 });
       }
     }
 
@@ -1122,7 +1122,7 @@ async function revokeOnPage(
   const target = page.locator("[data-ks-confirm]");
   if (await pressRevokesMany(target)) return no("the confirm button revokes more than one key");
   // pressed once. An answer lost while the page tears down is not repeated: the keys list says whether it worked.
-  await target.click({ timeout: 5000 }).catch(() => {});
+  await target.click({ timeout: 15000 }).catch(() => {});
   await page.waitForTimeout(1500);
   return null;
 }

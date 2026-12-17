@@ -701,7 +701,7 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
       return "minting was not approved; nothing was ticked";
     }
     guard("the terms box");
-    await page.locator("[data-ks-terms-box]").check({ timeout: 5000 });
+    await page.locator("[data-ks-terms-box]").check({ timeout: 15000 });
     seen = await read();
     if (!seen.ticked || seen.others) return "terms: the box did not tick by itself alone; Continue was not pressed";
     const btn = page.getByRole("button", { name: g.button, exact: false });
@@ -774,7 +774,7 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
           await refuseDestructive(el, i);
           await hookClipboard(page, clipNonce).catch(() => {});
           copiedBefore = new Set(await copied(page, clipNonce, s.prefix));
-          await el.click({ timeout: 5000 });
+          await el.click({ timeout: 15000 });
           pressed = true;
         }
       } else if (text !== null) {
@@ -887,7 +887,7 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
         const el = await look(s.locs, { timeoutMs, scopes });
         if (!el) throw new Error(`step ${i}: hover target not found`);
         pressed = true;
-        await el.hover({ timeout: 5000 });
+        await el.hover({ timeout: 15000 });
         return ok();
       }
       case "fill": {
@@ -899,14 +899,14 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
         const v = s.value.replaceAll("{label}", label).replaceAll("{code}", code ?? "");
         if (/@|:\/\//.test(v)) throw new Error(`step ${i}: refused to type text that looks like an email or a URL`);
         pressed = true;
-        await el.fill(v, { timeout: 5000 });
+        await el.fill(v, { timeout: 15000 });
         return ok();
       }
       case "select": {
         const el = await look(s.locs, { ...pickOf(s), timeoutMs, scopes });
         if (!el) throw new Error(`step ${i}: select target not found`);
         pressed = true;
-        await el.selectOption({ label: s.option[0] ?? "" }, { timeout: 5000 });
+        await el.selectOption({ label: s.option[0] ?? "" }, { timeout: 15000 });
         return ok();
       }
       case "press":
@@ -1008,7 +1008,7 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
           }
           if (await el.isVisible().catch(() => false)) {
             await refuseDestructive(el, i);
-            await el.click({ timeout: 5000 });
+            await el.click({ timeout: 15000 });
             await page.waitForTimeout(300);
           }
         }
@@ -1085,7 +1085,7 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
         for (const label of allowed) {
           const box = page.getByRole("checkbox", { name: label, exact: true });
           if (!(await box.count().catch(() => 0))) throw new Error(`step ${i}: no checkbox named ${label}`);
-          await (want.includes(label) ? box.first().check({ timeout: 5000 }) : box.first().uncheck({ timeout: 5000 }));
+          await (want.includes(label) ? box.first().check({ timeout: 15000 }) : box.first().uncheck({ timeout: 15000 }));
           if ((await box.first().isChecked()) !== want.includes(label)) {
             throw new Error(`step ${i}: ${label} did not ${want.includes(label) ? "tick" : "untick"}`);
           }
@@ -1115,7 +1115,7 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
   /** One press. If it could not be made because something sits on the control, say what; for any step but the create click,
    * close that one layer (a consent banner, a promo modal) and press once more. The create click is never retried. */
   async function press(el: PwLocator, dbl: boolean, i: number, mint: boolean) {
-    const go = () => (dbl ? el.dblclick({ timeout: 5000 }) : el.click({ timeout: 5000 }));
+    const go = () => (dbl ? el.dblclick({ timeout: 15000 }) : el.click({ timeout: 15000 }));
     // The create click is never repeated, but looking first is not a press: when a banner or a promo modal sits on the
     // control (the page showed it after the form opened), close that one layer, then press once. Nothing is clicked on
     // the control until then, so a covered mint is never a second mint. (The extension does the same before a click.)
