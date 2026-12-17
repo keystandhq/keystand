@@ -701,14 +701,14 @@ Deno.test("key page: 'What is X?' first, topic tags, a neutral safety label that
     assert(redirects.includes("/keys/* /get/:splat 301"), "old key-page URLs redirect to /get/");
   }));
 
-Deno.test("homepage value props: phone sections are one screen (svh) with touch-only mandatory snapping that can't skip; desktop video is capped", () =>
+Deno.test("homepage value props: phone sections are one screen (dvh) with touch-only mandatory snapping that can't skip; desktop video is capped", () =>
   withSite(async (out) => {
     const css = await read(out, "style.css");
     assert(
-      /\.prop\{height:calc\(100svh - var\(--hdr\) - var\(--tabbar\)\)/.test(css),
-      "a phone section is one screen (svh) less the slim header and the tab bar, which never cover it",
+      /\.prop\{height:calc\(100svh - var\(--hdr\) - var\(--tabbar\)\);height:calc\(100dvh - var\(--hdr\) - var\(--tabbar\)\)/
+        .test(css),
+      "a phone section is the current screen (dvh, so a collapsing address bar leaves no peek) less the slim header and the tab bar, which never cover it",
     );
-    assert(!/\.prop\{[^}]*100dvh/.test(css), "no dvh (it moves with the address bar)");
     assert(
       /\(pointer:coarse\)\{\s*html:has\(\.prop\)\{scroll-snap-type:y mandatory\}/.test(css),
       "snapping is touch only (a mouse wheel fights mandatory snapping)",
