@@ -1,9 +1,10 @@
 # Keystand Terms of Use
 
-Version: 2026-12-16
+Version: 2026-12-17
 
 ## In short
 
+- **You must be 18 or older to use Keystand.**
 - Keystand is free, open-source software. It runs on your computer and acts in your own accounts, on your
   instructions or your AI agent's.
 - It comes as it is, with no warranty. It may fail, stop halfway, make a key you didn't expect or delete one. Keep
@@ -25,6 +26,10 @@ person using Keystand, and anything you let act for you, including AI agents and
 for an organisation, you confirm you may accept these terms for it, and "you" includes it.
 
 By installing, connecting or using Keystand, you agree to these terms. If you don't agree, don't use it.
+
+**You must be at least 18 years old to use Keystand.** By using it, you confirm that you are. If a site asks you to
+confirm your age during a sign-up and your consent in Keystand includes that statement, Keystand may confirm it on the
+site for you. You remain responsible for that being true and for meeting any higher age a site requires.
 
 ## 2. What Keystand does
 
