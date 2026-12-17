@@ -1753,6 +1753,15 @@
       "evidence": [
         "recipes/ngrok.json (maintainer-verified: key)"
       ]
+    },
+    "laminar": {
+      "domains": [
+        "laminar.sh"
+      ],
+      "reviewed": "2026-12-17",
+      "evidence": [
+        "recipes/laminar.json (maintainer-verified: key)"
+      ]
     }
   }
 }
