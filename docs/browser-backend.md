@@ -136,3 +136,11 @@ keystand pair revoke playwright --profile jane@work.example
 The first pairing is the default, used when no profile is named. A key remembers the profile that made it, so its
 revoke and `match` run in that Chrome; if that profile isn't paired any more they stop rather than use another one. A
 token from the environment or Doppler has no profile on it, so it is only used for the profile it was paired with.
+
+## Tabs
+
+A Playwright run ends with its own tabs closed: the one it connected in, pop-ups, and any tab those opened. A run that
+fails or needs a human keeps exactly one, the tab it stopped on. The run's tab group is named `keystand: <site>`, so the
+next run for that site in the same Chrome profile picks the kept tab up and closes it before it starts (with a paired
+token). Tabs the run didn't open are never shown to it. On SIGTERM (the helper's deadline) and SIGINT the runner does the
+same clean-up; a runner that was killed outright leaves its tabs for the next run for that site.

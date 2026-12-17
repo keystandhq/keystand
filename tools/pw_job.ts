@@ -104,6 +104,9 @@ export function errorFor(
   };
 }
 
+const siteOf = (raw: Record<string, unknown>): string | undefined =>
+  typeof raw.site === "string" && /^[a-z0-9][a-z0-9-]{0,40}$/.test(raw.site) ? raw.site : undefined;
+
 /** One row-scoped revoke (src/playwright/revoke_row.ts): the extension's own page rules, through the paired Chrome. */
 async function runRevoke(raw: Record<string, unknown>): Promise<void> {
   const args = raw.args as RevokeArgs | undefined;
@@ -123,6 +126,7 @@ async function runRevoke(raw: Record<string, unknown>): Promise<void> {
   let code = 1;
   try {
     s = await connectExtension({
+      site: siteOf(raw),
       userDataDir: typeof raw.chromeDir === "string" ? raw.chromeDir : undefined,
       profileDirectory: await pairedProfile(raw.profileDirectory),
     });
@@ -164,8 +168,10 @@ async function runRows(raw: Record<string, unknown>): Promise<void> {
   }
   let s;
   let code = 1;
+  let done = false; // the list was read; anything else leaves the page for a person
   try {
     s = await connectExtension({
+      site: siteOf(raw),
       userDataDir: typeof raw.chromeDir === "string" ? raw.chromeDir : undefined,
       profileDirectory: await pairedProfile(raw.profileDirectory),
     });
@@ -190,6 +196,7 @@ async function runRows(raw: Record<string, unknown>): Promise<void> {
       out({ ok: true, data: { status: "needs-login" } });
     } else {
       out({ ok: true, data: { status: "ok", complete: !!rows, rows: rows ?? [] } });
+      done = true;
     }
     code = 0;
     return;
@@ -202,7 +209,7 @@ async function runRows(raw: Record<string, unknown>): Promise<void> {
     code = 1;
     return;
   } finally {
-    await s?.close().catch(() => {}); // Deno.exit skips a finally: exit only after the tab is closed
+    if (s) await endSession(s, done, true).catch(() => {}); // Deno.exit skips a finally: exit only after the tabs are dealt with
     Deno.exit(code);
   }
 }

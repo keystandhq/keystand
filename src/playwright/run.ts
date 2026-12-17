@@ -456,7 +456,11 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
   let mintTried = false; // set before the create click is pressed: from then on nothing is run again
   const untouched = () => !mintTried && cur - skipped <= 1;
   const shadow: ShadowLook[] = [];
-  const done = (status: RunStatus, extra: Partial<RunResult> = {}): RunResult => ({
+  let stopped = false; // the run did not do its job: the page it stopped on stays open for the session's owner to keep
+  const done = (
+    status: RunStatus,
+    extra: Partial<RunResult> = {},
+  ): RunResult => (stopped = status !== "minted" && status !== "ran" && status !== "canary-ok", {
     status,
     log,
     ...(shadow.length ? { shadow } : {}),
@@ -565,7 +569,7 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
       layers: await watch.report(cover),
     });
   } finally {
-    await watch.close().catch(() => {});
+    await watch.close(stopped ? watch.page() : null).catch(() => {});
   }
 
   /** readKey.reveal.scope "row": the key is behind an eye or Show button in a list of keys. Only the row that shows our
