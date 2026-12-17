@@ -120,7 +120,7 @@ export async function manualRoute(h: Helper, b: Obj): Promise<Res> {
       ...(slot.origin === "manual" ? { origin: "manual" as const } : {}),
     });
     const vu = recipeValidUntil(recipe);
-    if (res.key_id && vu) await fl.ledger.update(res.key_id, (e) => void (e.validUntil = vu));
+    if (res.key_id && vu) await fl.ledger.update(res.key_id, (e) => void (e.validUntil = vu)).catch(() => {});
   } catch (x) {
     if (x instanceof ConfigError || x instanceof InvalidIdent || x instanceof StoreError) {
       return [400, { error: (x as Error).message }];

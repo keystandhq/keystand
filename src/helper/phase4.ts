@@ -574,7 +574,10 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }): Promise<Res> {
         }, mayHaveMinted(r.errorInfo ?? null, mintAt));
       }
       Object.assign(seen, r);
-      await h.learnSite(site, r.profile || h.runProfile(target), r.account, "signed-in", "mint");
+      // the key is in hand and not stored yet: a failed sites.json write must not throw it away
+      await h.learnSite(site, r.profile || h.runProfile(target), r.account, "signed-in", "mint").catch(() =>
+        h.log(`${site}: the signed-in state wasn't recorded`)
+      );
       if (pwProfile) r.profile = seen.profile = pwProfile; // the ledger row remembers which Chrome, for its revoke
       seen._label = lbl;
       return r;
@@ -651,78 +654,88 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }): Promise<Res> {
       throw x;
     }
     const key = typeof seen.key === "string" ? seen.key : null;
+    // from here the key exists and is delivered (or pending): what follows is bookkeeping and can't change the status
     if (key && res.key_id) {
-      const vu = recipeValidUntil(recipe);
-      // the rows are masked in the page by the site's own key shape (engine 12); the key itself comes out here too, so
-      // a key a site shows in plain text in its row (MapTiler) never reaches the ledger as row text
-      const news = scrubKey(
-        (Array.isArray(seen.newRows) ? seen.newRows : []).filter((x: any) => x && typeof x === "object"),
-        key,
-      );
-      // a one-key site's existing key (readKey.existing): the page's one row is its own, pinned by the site's key id
-      const existingPin = !!seen.sawBefore && readsExisting(recipe) && news.length === 1 && !!siteId(news[0]);
-      let newRows = news.filter((x: Obj) => x.display && maskFits(x.display, key));
-      let rowMatch: string | null = null;
-      if (!newRows.length) {
-        rowMatch = renderRowText(recipe.revoke?.rowText, seen._label || label, key);
-        newRows = news.filter((x: Obj) => rowMatch && squash(x.text).includes(squash(rowMatch)));
-      }
-      let byId = false;
-      const lab = seen._label || label;
-      if (
-        !newRows.length && !rowMatch && news.length === 1 && siteId(news[0]) && lab &&
-        String(news[0].text ?? "").includes(lab)
-      ) {
-        // no masked key and no key text in the row (Webshare): the one new row, by the site's own id
-        newRows = news;
-        byId = true;
-      }
-      // no masked key, row text or attribute id, but the site shows its own key id as text (Cartesia's shortened
-      // internal id) in the one new row, next to our label: that id plus the name pins the row (textIdFor)
-      // an id:secret key (fal): the row's id may be a piece of the public id half (the brief's keyFormat.pair)
-      const textId = !newRows.length && news.length === 1 && lab
-        ? textIdFor(news[0], key, lab, await briefPairSep(h, site))
-        : null;
-      if (textId) {
-        newRows = news;
-        byId = true;
-      }
-      const disp = seen.rowDisplays;
-      const after = Array.isArray(disp)
-        ? disp.filter((x: any) => typeof x === "string").map((x: string) => ({ display: x }))
-        : null;
-      const pinned = !!(seen.sawBefore && newRows.length === 1);
-      await fl.ledger.update(res.key_id, (e) => {
-        if (vu) e.validUntil = vu;
-        if (pinned) {
-          e.siteRecord = siteRecord(newRows[0], "diff-at-creation", "certain", {
-            rows: rowMatch || byId ? null : after,
-            key,
-            rowMatch,
-          });
-          e.row = { grade: "EXACT", evidence: ["creation-diff"] };
-          if (!e.siteRecord.rowBy && textId) {
-            e.siteRecord.textId = textId;
-            e.siteRecord.rowBy = "textId";
-          }
-          // the list the new row was on (per-account ids in its path): a revoke opens it (listUrlOf validates)
-          const lu = listUrlOf(seen.listUrl, recipe, key);
-          if (lu) e.siteRecord.listUrl = lu;
-        } else if (existingPin) {
-          // The key was already there (readKey.existing), not made by a diff: the page's one row, read from, is its own.
-          // Pinned by the site's own key id and graded STRONG (never certain: nothing was watched being created).
-          e.siteRecord = siteRecord(news[0], "existing-key", "strong", { rows: null, key });
-          e.row = { grade: "STRONG", evidence: ["only-row"] };
-          const lu = listUrlOf(seen.listUrl, recipe, key);
-          if (lu) e.siteRecord.listUrl = lu;
+      try {
+        const vu = recipeValidUntil(recipe);
+        // the rows are masked in the page by the site's own key shape (engine 12); the key itself comes out here too, so
+        // a key a site shows in plain text in its row (MapTiler) never reaches the ledger as row text
+        const news = scrubKey(
+          (Array.isArray(seen.newRows) ? seen.newRows : []).filter((x: any) => x && typeof x === "object"),
+          key,
+        );
+        // a one-key site's existing key (readKey.existing): the page's one row is its own, pinned by the site's key id
+        const existingPin = !!seen.sawBefore && readsExisting(recipe) && news.length === 1 && !!siteId(news[0]);
+        let newRows = news.filter((x: Obj) => x.display && maskFits(x.display, key));
+        let rowMatch: string | null = null;
+        if (!newRows.length) {
+          rowMatch = renderRowText(recipe.revoke?.rowText, seen._label || label, key);
+          newRows = news.filter((x: Obj) => rowMatch && squash(x.text).includes(squash(rowMatch)));
         }
-        if (typeof seen.account === "string" && seen.account) e.ownerAccountId ??= seen.account;
-      });
-      res.siteRecord = pinned || existingPin;
-      // docs/agent-sign-in.md: sign-in, terms and consent events go in the key's history
-      for (const [kind, det] of signinHistory(seen.signin, site, recipe.domains ?? [])) {
-        if (kind === "account") res.notes = [...(res.notes ?? []), `${site}: ${det}`];
-        await fl.addEvent(res.key_id, kind, det);
+        let byId = false;
+        const lab = seen._label || label;
+        if (
+          !newRows.length && !rowMatch && news.length === 1 && siteId(news[0]) && lab &&
+          String(news[0].text ?? "").includes(lab)
+        ) {
+          // no masked key and no key text in the row (Webshare): the one new row, by the site's own id
+          newRows = news;
+          byId = true;
+        }
+        // no masked key, row text or attribute id, but the site shows its own key id as text (Cartesia's shortened
+        // internal id) in the one new row, next to our label: that id plus the name pins the row (textIdFor)
+        // an id:secret key (fal): the row's id may be a piece of the public id half (the brief's keyFormat.pair)
+        const textId = !newRows.length && news.length === 1 && lab
+          ? textIdFor(news[0], key, lab, await briefPairSep(h, site))
+          : null;
+        if (textId) {
+          newRows = news;
+          byId = true;
+        }
+        const disp = seen.rowDisplays;
+        const after = Array.isArray(disp)
+          ? disp.filter((x: any) => typeof x === "string").map((x: string) => ({ display: x }))
+          : null;
+        const pinned = !!(seen.sawBefore && newRows.length === 1);
+        await fl.ledger.update(res.key_id, (e) => {
+          if (vu) e.validUntil = vu;
+          if (pinned) {
+            e.siteRecord = siteRecord(newRows[0], "diff-at-creation", "certain", {
+              rows: rowMatch || byId ? null : after,
+              key,
+              rowMatch,
+            });
+            e.row = { grade: "EXACT", evidence: ["creation-diff"] };
+            if (!e.siteRecord.rowBy && textId) {
+              e.siteRecord.textId = textId;
+              e.siteRecord.rowBy = "textId";
+            }
+            // the list the new row was on (per-account ids in its path): a revoke opens it (listUrlOf validates)
+            const lu = listUrlOf(seen.listUrl, recipe, key);
+            if (lu) e.siteRecord.listUrl = lu;
+          } else if (existingPin) {
+            // The key was already there (readKey.existing), not made by a diff: the page's one row, read from, is its own.
+            // Pinned by the site's own key id and graded STRONG (never certain: nothing was watched being created).
+            e.siteRecord = siteRecord(news[0], "existing-key", "strong", { rows: null, key });
+            e.row = { grade: "STRONG", evidence: ["only-row"] };
+            const lu = listUrlOf(seen.listUrl, recipe, key);
+            if (lu) e.siteRecord.listUrl = lu;
+          }
+          if (typeof seen.account === "string" && seen.account) e.ownerAccountId ??= seen.account;
+        });
+        res.siteRecord = pinned || existingPin;
+        // docs/agent-sign-in.md: sign-in, terms and consent events go in the key's history
+        for (const [kind, det] of signinHistory(seen.signin, site, recipe.domains ?? [])) {
+          if (kind === "account") res.notes = [...(res.notes ?? []), `${site}: ${det}`];
+          await fl.addEvent(res.key_id, kind, det);
+        }
+      } catch (x) {
+        h.log(`${site}: bookkeeping after the get of ${res.key_id} failed (${(x as Error)?.name ?? "Error"})`);
+        res.notes = [
+          ...(res.notes ?? []),
+          `the key was made and recorded as ${res.key_id}, but some of its details (history or its row on the site) ` +
+          "weren't saved; don't make another one",
+        ];
       }
     }
     if (mintApprovedBy && res.key_id) { // docs/settings.md: the setting that approved the new key, in its history
@@ -1092,7 +1105,11 @@ async function revokeOnSiteRun(
       key: flags,
     }];
   }
-  if (!pwBrowser) await h.learnSite(e.site, h.runProfile(want), e.account, "signed-in", "mint");
+  if (!pwBrowser) { // the row is gone on the site: nothing here may stop the cleanup or the answer
+    await h.learnSite(e.site, h.runProfile(want), e.account, "signed-in", "mint").catch(() =>
+      h.log(`${e.site}: the signed-in state wasn't recorded`)
+    );
+  }
   if (siteOnly) {
     // a one-key rotation's first step: the row is gone on the site; every store copy stays (the old key is kept in the
     // recovery store until the new one is delivered; rotate cleans up after)

@@ -52,6 +52,7 @@ export const EVENTS = [
   "label renamed",
   // agent sign-in (src/core/signin.ts)
   "signin",
+  "account",
   "terms accepted",
   "consent accepted",
   // approvals a setting gave instead of a person (docs/settings.md)

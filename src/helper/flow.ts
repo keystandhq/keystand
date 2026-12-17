@@ -320,12 +320,30 @@ export class Flow {
 
   /** Write the key's facts to every pointer whose store carries them (except `skip`: ptrKey pairs that already have
    * them). Returns [written, pending]. A failed write -> pending "facts" for sync; an item that isn't ours any more
-   * (refused) is reported, not retried. */
+   * (refused) is reported, not retried. Never throws: it runs after a key was made, delivered or revoked, and
+   * bookkeeping must not turn that result into an error (an agent would mint again). */
   async refreshFacts(
     eid: string,
     o: { event?: string | null; detail?: string | null; skip?: Iterable<string>; proj?: Project | null } = {},
   ): Promise<[any[], PendingOut[]]> {
-    const e = o.event ? await this.addEvent(eid, o.event, o.detail ?? null) : await this.ledger.get(eid);
+    try {
+      return await this.refreshFactsRun(eid, o);
+    } catch { // no log here: the error could carry anything
+      return [[], []];
+    }
+  }
+
+  private async refreshFactsRun(
+    eid: string,
+    o: { event?: string | null; detail?: string | null; skip?: Iterable<string>; proj?: Project | null },
+  ): Promise<[any[], PendingOut[]]> {
+    let e: Entry | null = null;
+    if (o.event) {
+      try {
+        e = await this.addEvent(eid, o.event, o.detail ?? null);
+      } catch { /* the event is lost; the stores still hear the new state */ }
+    }
+    e ??= await this.ledger.get(eid);
     if (!e || !valid("key_id", e.id ?? "") || !e.sha256) return [[], []];
     const skip = new Set(o.skip ?? []);
     const ptrs: Pointer[] = (e.pointers ?? []).filter((p: Pointer) =>
@@ -651,7 +669,7 @@ export class Flow {
       proj?.root ?? null,
       proj?.envFile ?? null,
       this.registry,
-    );
+    ).catch(() => []); // a hint about reading the key: never worth losing the result for
     const { read_with, backup } = splitBackup(rows); // the recovery store's copy isn't a place the app reads
     r.read_with = read_with;
     if (backup.length) r.backup = backup;
