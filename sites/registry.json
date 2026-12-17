@@ -1697,6 +1697,15 @@
       "evidence": [
         "recipes/steel.json (maintainer-verified: key)"
       ]
+    },
+    "checkly": {
+      "domains": [
+        "checklyhq.com"
+      ],
+      "reviewed": "2026-12-17",
+      "evidence": [
+        "recipes/checkly.json (maintainer-verified: key)"
+      ]
     }
   }
 }
