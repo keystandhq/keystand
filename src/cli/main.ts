@@ -57,7 +57,7 @@ import { cmdAutostart, cmdStart, cmdStop } from "./autostart.ts";
 import * as T from "../core/telemetry.ts";
 import { cmdTelemetry, projectPolicy } from "./telemetry.ts";
 import { cmdUpdate } from "./update.ts";
-import { cmdUninstall } from "./uninstall.ts";
+import { cmdTeardown } from "./teardown.ts";
 import { cmdFeedBlocklist } from "./blocklist.ts";
 
 // ---------- tiny argv parser ----------
@@ -565,7 +565,7 @@ usage:
   keystand copy <id|label|VAR|--all> --from S --to T [--migrate] [--include-untracked] [--site S] [--yes] [--json]
   keystand doctor [--json]            helper, extension, config, stores, ledger
   keystand autostart on|off|status [--json] [--helper PATH]   start the helper when you sign in (LaunchAgent, systemd user unit, or a Windows Scheduled Task)
-  keystand uninstall [--revoke-keys] [--remove-data] [--json]   a dry run that lists what Keystand made and what would go; --revoke-keys revokes its keys on their sites, --remove-data removes its files (each needs you to type yes at a terminal)
+  keystand teardown [--revoke-keys] [--remove-data] [--json]   a dry run that lists what Keystand made and what would go; --revoke-keys revokes its keys on their sites, --remove-data removes its files (each needs you to type yes at a terminal)
   keystand update [--check] [--json]  update Keystand (install-script installs); --check/--json: only report
   keystand settings [--json] [--profile EMAIL] | settings set <name> <value> [--profile EMAIL] | settings set --all trusted-defaults | settings unset <name> --profile EMAIL|--all-profiles   sign-in and approval settings (mint_approval, revoke_approval, ...), globally or per Chrome profile (only you can loosen one)
   keystand profiles [<email>] [--site NAME] [--json] | profiles scan [site...] [--json] | profiles set <site> <profile> | profiles unset <site> [profile]
@@ -808,8 +808,8 @@ async function dispatch(argv: string[]): Promise<number> {
         return await pf.cmdDoctor(c, a.flags);
       case "autostart":
         return await cmdAutostart(c, rest1, a.flags);
-      case "uninstall":
-        return await cmdUninstall(c, rest1, a.flags);
+      case "teardown":
+        return await cmdTeardown(c, rest1, a.flags);
       case "update":
         return await cmdUpdate(c, a.flags);
       case "discover":

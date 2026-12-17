@@ -1,12 +1,12 @@
-# Uninstall
+# Tear down Keystand
 
-`keystand uninstall` takes Keystand off a computer. It never does anything destructive until you ask for it and type
+`keystand teardown` tears down Keystand on a computer: it revokes the keys Keystand made and removes its data. It does not remove the program itself (see the last section). It never does anything destructive until you ask for it and type
 `yes` at a terminal, and what it can't do safely it hands back to you.
 
 ## See what would go
 
 ```
-keystand uninstall
+keystand teardown
 ```
 
 A dry run. It lists every live key Keystand made (site, label, account, which stores hold a copy; never a value),
@@ -16,7 +16,7 @@ the keys it will never revoke, and what `--remove-data` would delete. It changes
 ## Revoke the keys Keystand made
 
 ```
-keystand uninstall --revoke-keys
+keystand teardown --revoke-keys
 ```
 
 Prints the list, then asks you to type `yes`. Then, one key at a time, each key goes through the normal
@@ -37,7 +37,7 @@ The exit code is 0 when every key was revoked, 2 when some are left to revoke by
 ## Remove Keystand's own files
 
 ```
-keystand uninstall --remove-data
+keystand teardown --remove-data
 ```
 
 After a second `yes`, removes the login start (the LaunchAgent, systemd unit or Windows task), the Playwright token,
@@ -47,9 +47,9 @@ some are left to revoke by hand), it says so first: deleting the ledger removes 
 
 You can give both flags at once: the keys first, then the data.
 
-## Remove the program
+## Uninstall the program
 
-Keystand can't delete the program that is running it. After `uninstall`, remove it the way you installed it:
+Keystand can't delete the program that is running it. After `teardown`, uninstall it the way you installed it:
 
 | How you installed it | Remove it |
 |---|---|

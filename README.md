@@ -157,7 +157,7 @@ problem, see [SECURITY.md](SECURITY.md) too.
 <details>
 <summary><b>More: upgrading, history, roadmap, contributing</b></summary>
 
-- [Uninstall](docs/uninstall.md), [Upgrading from Keyrack or KeyGal](docs/upgrading.md), [early notes](docs/history.md), [roadmap](docs/roadmap.md).
+- [Teardown](docs/teardown.md), [Upgrading from Keyrack or KeyGal](docs/upgrading.md), [early notes](docs/history.md), [roadmap](docs/roadmap.md).
 - Working on Keystand: [CONTRIBUTING.md](CONTRIBUTING.md), [docs/repo-layout.md](docs/repo-layout.md),
   [docs/testing.md](docs/testing.md). Run `tools/test_quick.sh` while you work and `tools/test_full.sh` before you
   push; both fetch the recipes for you (`deno task recipes`).
