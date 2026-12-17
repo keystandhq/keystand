@@ -395,7 +395,7 @@ Deno.test("any other command whose wait ran out: one sentence, or one result wit
 // Each exception is a sentence the source still says, that the filter would otherwise remove, and only as a whole.
 Deno.test("Keystand's own run errors pass whole and exact; anything around them is filtered as page text", async () => {
   const src = (await Promise.all(
-    ["extension/background.js", "src/extension/replay.ts", "src/helper/pwjob.ts"].map((p) =>
+    ["extension/background.js", "src/extension/replay.ts", "src/helper/pwjob.ts", "tools/pw_connect.ts"].map((p) =>
       Deno.readTextFile(`${ROOT}/${p}`)
     ),
   )).join("\n").replace(/"\s*\+\s*"/g, "");

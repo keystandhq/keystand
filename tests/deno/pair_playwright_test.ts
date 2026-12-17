@@ -176,7 +176,7 @@ Deno.test("pair playwright --stdin: the token piped in replaces one that is alre
 Deno.test("Keystand's own Playwright connection errors reach the person, not the AI-text filter", async () => {
   const { runErrorText } = await import("../../src/helper/runerror.ts");
   const src = await Deno.readTextFile(new URL("../../tools/pw_connect.ts", import.meta.url));
-  const own = [...src.matchAll(/"((?:Keystand|Chrome)[^"\n]*run  keystand pair playwright)"/g)].map((m) => m[1]);
+  const own = [...src.matchAll(/"((?:Keystand|Chrome)[^"\n]*run {2}keystand pair playwright)"/g)].map((m) => m[1]);
   assertEquals(own.length, 3);
   for (const m of own) assertEquals(runErrorText(m), m);
 });
