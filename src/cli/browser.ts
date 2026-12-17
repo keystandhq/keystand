@@ -99,6 +99,8 @@ export interface PwIO {
   forget?: (p: PwPlace) => Promise<void>;
   /** a new pairing's token goes to the OS vault; where there is none, or it can't be written, to the user-level file in Keystand's folder */
   userFile?: boolean;
+  /** put the token in the OS vault by default instead of the file. Off: the maintainer keeps it in a file (17 Dec 2026). */
+  vaultToken?: boolean;
   /** wait for the human to press Copy in that Chrome's extension (macOS, Windows); absent = ask them to paste */
   copyClick?: (
     profile: string,
@@ -564,7 +566,7 @@ export async function cmdPairPlaywright(c: Ctx, flags: Flags, io: PwIO = realPwI
     // default: the OS vault. The file is for where there is none, for another Chrome folder (the vault knows a profile
     // by name only), and for a vault that won't take it (locked, or an SSH session).
     let inVault = false;
-    if (to === null && io.userFile && dir === null && io.kind && io.kind !== "none") {
+    if (io.vaultToken && to === null && io.userFile && dir === null && io.kind && io.kind !== "none") {
       inVault = await io.keychain.set(profile, token);
       if (inVault) {
         where = "keychain";
@@ -599,7 +601,7 @@ export async function cmdPairPlaywright(c: Ctx, flags: Flags, io: PwIO = realPwI
   }
   const saved = found !== null; // the token was already here: nobody copied one just now
   // a token an older Keystand left in the file moves to the OS vault when it is paired again
-  if (found && where === "user" && to === null && dir === null && io.kind && io.kind !== "none") {
+  if (io.vaultToken && found && where === "user" && to === null && dir === null && io.kind && io.kind !== "none") {
     if (await io.keychain.set(profile, found.token)) {
       where = "keychain";
       await io.forget?.(userPlace(c.home, profile, dir));

@@ -151,6 +151,7 @@ for (const had of [false, true]) {
       doppler: () => Promise.resolve(null),
       place: { read: readPlace, write: writePlace },
       userFile: true,
+      vaultToken: true,
       forget: (p) => p.kind === "user" ? removeUserToken(p) : Promise.resolve(),
       term: { stdinTty: () => false, hidden: () => Promise.resolve(null), stdin: () => Promise.resolve(TOKEN) },
       now: () => new Date(),
