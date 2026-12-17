@@ -154,7 +154,12 @@ async function readRows(
           `${b.getAttribute("aria-label") ?? ""} ${(b as HTMLElement).innerText ?? ""}`.toLowerCase().includes(button)
         );
       }
-      const btns = found.filter((b) => vis(b) && !b.closest("[role=dialog], [role=alertdialog], dialog"));
+      const shown = found.filter((b) => vis(b) && !b.closest("[role=dialog], [role=alertdialog], dialog"));
+      // a row that is itself clickable (role=button on a div: Appwrite) says its button's word too: it is the row, not a
+      // second row button
+      const btns = shown.filter((b) =>
+        b.tagName === "BUTTON" || b.getAttribute("role") !== "button" || !shown.some((o) => o !== b && b.contains(o))
+      );
       const bare = (e: Element) => ((e as HTMLElement).innerText || "").replace(/\s+/g, "");
       const one = (e: Element) => btns.filter((x) => e.contains(x)).length === 1;
       const semantic = [...cands];
