@@ -1333,7 +1333,7 @@ function renderFaq(): string {
 <div class="node mid"><b>Keystand</b><span>follows a recipe in your browser</span></div>
 <div class="arrow" aria-hidden="true"><i></i><em>saves key</em></div>
 <div class="node"><b>Your computer</b><span>.env or your vault</span></div>
-<p class="back"><span aria-hidden="true">&larr;</span> the agent only hears &ldquo;done&rdquo;. It never touches the browser or the key.</p>
+<p class="back">The agent only hears &ldquo;done&rdquo;. It never touches the browser or the key.</p>
 </figure></section>
 <div class="faq-list">${
       SITE_FAQ.slice(1).map(([q, a]) =>
