@@ -24,6 +24,10 @@ export interface RevokeSpec {
   nativeConfirm?: string | null;
   /** text of the link that opens the key list when keysPage alone does not reach it (a per-account URL) */
   openVia?: string | null;
+  /** "page": the row's own link opens a page that asks, with one confirm button (MapTiler) */
+  mode?: string | null;
+  /** page mode: what the confirm page must say, a regular expression */
+  confirmPageText?: string | null;
   /** CSS for the keys list itself, on a page that also names deleted keys elsewhere (WeatherAPI's activity log). The proof
    * reads only this element, which must be there after the reload */
   listSelector?: string | null;
@@ -370,91 +374,96 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
         return t?.id ?? "";
       }, row.n).catch(() => "") ?? "",
     );
-    await markDialogs(page);
-    await btn.click({ timeout: 5000 });
-    await page.waitForTimeout(400);
-
-    // 2. a menu item, if the control opens a menu
-    if (rv.menuItem) {
-      // several wordings are alternatives, in order (Axiom: "Delete token", then "Delete"), never one joined name
-      const visible: PwLocator[] = [];
-      for (const name of [rv.menuItem].flat()) {
-        const mi = page.getByRole("menuitem", { name, exact: false }).or(
-          page.getByRole("button", { name, exact: false }),
-        ).or(page.getByText(name, { exact: true }));
-        for (let i = 0, n = await mi.count(); i < Math.min(n, 6); i++) {
-          if (await mi.nth(i).isVisible().catch(() => false)) visible.push(mi.nth(i));
-        }
-        if (visible.length) break;
-      }
-      if (!visible.length) {
-        return {
-          status: "error",
-          reason: `the menu item ${rv.menuItem} did not appear (the row control was pressed once)`,
-        };
-      }
-      if (await pressRevokesMany(visible[0])) {
-        return {
-          status: "refused",
-          reason: "the menu item revokes more than one key; it was not pressed (the row control was pressed once)",
-        };
-      }
-      await visible[0].click({ timeout: 5000 });
+    if (rv.mode === "page") {
+      const stop = await revokeOnPage(page, t, plan, btn, row, now, o);
+      if (stop) return { ...stop, matchedBy: how2 };
+    } else {
+      await markDialogs(page);
+      await btn.click({ timeout: 5000 });
       await page.waitForTimeout(400);
-    }
 
-    // 3. the confirm dialog: it must not be about another key. Then type the name if asked, and press its button
-    if (rv.confirmType || rv.confirmButton) {
-      await adoptPlainModal(page, o.label);
-      const wrong = await dialogNamesAnother(page, row.n);
-      if (wrong) {
-        return {
-          status: "refused",
-          reason: `the confirm dialog shows ${wrong}; nothing was confirmed (the row control was pressed once)`,
-          matchedBy: how2,
-        };
-      }
-    }
-    if (rv.confirmType) {
-      // {siteLabel} is the name the site shows for the key; here the row was found by our label, so it is the same words
-      const typed = rv.confirmType === "{label}" || rv.confirmType === "{siteLabel}" ? o.label : rv.confirmType;
-      const field = page.locator(
-        // shown ones only: a site can keep its create dialog, fields and all, hidden in the page (Algolia)
-        NEW_DIALOG.split(",").flatMap((d) => [`${d} input[type=text]:visible`, `${d} input:not([type]):visible`])
-          .join(", "),
-      );
-      if ((await field.count()) !== 1) {
-        return {
-          status: "error",
-          reason:
-            "the confirm dialog has no single text field to type the name into (the row control was pressed once)",
-        };
-      }
-      await field.fill(typed, { timeout: 5000 });
-    }
-    if (rv.confirmButton) {
-      const scope = page.locator(NEW_DIALOG);
-      const vis: PwLocator[] = [];
-      for (const name of [rv.confirmButton].flat()) {
-        const cb = scope.getByRole("button", { name, exact: false });
-        const n = await cb.count();
-        for (let i = 0; i < Math.min(n, 4); i++) {
-          if (await cb.nth(i).isVisible().catch(() => false)) vis.push(cb.nth(i));
+      // 2. a menu item, if the control opens a menu
+      if (rv.menuItem) {
+        // several wordings are alternatives, in order (Axiom: "Delete token", then "Delete"), never one joined name
+        const visible: PwLocator[] = [];
+        for (const name of [rv.menuItem].flat()) {
+          const mi = page.getByRole("menuitem", { name, exact: false }).or(
+            page.getByRole("button", { name, exact: false }),
+          ).or(page.getByText(name, { exact: true }));
+          for (let i = 0, n = await mi.count(); i < Math.min(n, 6); i++) {
+            if (await mi.nth(i).isVisible().catch(() => false)) visible.push(mi.nth(i));
+          }
+          if (visible.length) break;
         }
-        if (vis.length) break;
+        if (!visible.length) {
+          return {
+            status: "error",
+            reason: `the menu item ${rv.menuItem} did not appear (the row control was pressed once)`,
+          };
+        }
+        if (await pressRevokesMany(visible[0])) {
+          return {
+            status: "refused",
+            reason: "the menu item revokes more than one key; it was not pressed (the row control was pressed once)",
+          };
+        }
+        await visible[0].click({ timeout: 5000 });
+        await page.waitForTimeout(400);
       }
-      const target = vis.at(-1);
-      if (!target || !(await target.isVisible().catch(() => false))) {
-        return { status: "error", reason: `no ${rv.confirmButton} button (the row control was pressed once)` };
+
+      // 3. the confirm dialog: it must not be about another key. Then type the name if asked, and press its button
+      if (rv.confirmType || rv.confirmButton) {
+        await adoptPlainModal(page, o.label);
+        const wrong = await dialogNamesAnother(page, row.n);
+        if (wrong) {
+          return {
+            status: "refused",
+            reason: `the confirm dialog shows ${wrong}; nothing was confirmed (the row control was pressed once)`,
+            matchedBy: how2,
+          };
+        }
       }
-      if (await pressRevokesMany(target)) {
-        return {
-          status: "refused",
-          reason:
-            "the confirm button revokes more than one key; nothing was confirmed (the row control was pressed once)",
-        };
+      if (rv.confirmType) {
+        // {siteLabel} is the name the site shows for the key; here the row was found by our label, so it is the same words
+        const typed = rv.confirmType === "{label}" || rv.confirmType === "{siteLabel}" ? o.label : rv.confirmType;
+        const field = page.locator(
+          // shown ones only: a site can keep its create dialog, fields and all, hidden in the page (Algolia)
+          NEW_DIALOG.split(",").flatMap((d) => [`${d} input[type=text]:visible`, `${d} input:not([type]):visible`])
+            .join(", "),
+        );
+        if ((await field.count()) !== 1) {
+          return {
+            status: "error",
+            reason:
+              "the confirm dialog has no single text field to type the name into (the row control was pressed once)",
+          };
+        }
+        await field.fill(typed, { timeout: 5000 });
       }
-      await target.click({ timeout: 5000 });
+      if (rv.confirmButton) {
+        const scope = page.locator(NEW_DIALOG);
+        const vis: PwLocator[] = [];
+        for (const name of [rv.confirmButton].flat()) {
+          const cb = scope.getByRole("button", { name, exact: false });
+          const n = await cb.count();
+          for (let i = 0; i < Math.min(n, 4); i++) {
+            if (await cb.nth(i).isVisible().catch(() => false)) vis.push(cb.nth(i));
+          }
+          if (vis.length) break;
+        }
+        const target = vis.at(-1);
+        if (!target || !(await target.isVisible().catch(() => false))) {
+          return { status: "error", reason: `no ${rv.confirmButton} button (the row control was pressed once)` };
+        }
+        if (await pressRevokesMany(target)) {
+          return {
+            status: "refused",
+            reason:
+              "the confirm button revokes more than one key; nothing was confirmed (the row control was pressed once)",
+          };
+        }
+        await target.click({ timeout: 5000 });
+      }
     }
 
     // 4. proof: the page no longer shows our row
@@ -542,6 +551,90 @@ async function listTextOf(page: PwPage, id: string): Promise<string | null> {
     const el = all.length === 1 ? all[0] as HTMLElement : null;
     return el && el.offsetParent !== null && el.innerText.trim() ? el.innerText : null;
   }, id).catch(() => null) as string | null;
+}
+
+/** revoke.mode "page": nothing is pressed in the row. The address is the pinned row's own link, opened in this tab; the page
+ * it opens must say what the recipe expects, show our key (its value, our name or our row's mask) and nothing of another
+ * row's, and hold exactly one confirm button inside a form. That button is pressed once. null = it was pressed (the
+ * gone-check decides what happened); a result = stopped with nothing pressed. */
+async function revokeOnPage(
+  page: PwPage,
+  t: RevokeTarget,
+  plan: PwPlan,
+  link: PwLocator,
+  row: PageRow,
+  rows: PageRow[],
+  o: RevokeOpts,
+): Promise<RevokeResult | null> {
+  const rv = t.revoke;
+  const no = (reason: string): RevokeResult => ({ status: "refused", reason: `${reason}; nothing was pressed` });
+  const words = [rv.confirmButton ?? []].flat();
+  if (!words.length || !rv.confirmPageText) return no("a page revoke needs confirmButton and confirmPageText");
+  const href = await link.getAttribute("href").catch(() => null);
+  if (!href) return no("the row's control is not a link to a confirm page");
+  let url: URL;
+  try {
+    url = new URL(href, page.url());
+  } catch {
+    return no("the row's link is not an address");
+  }
+  if (url.protocol !== "https:" || !urlOn(url.href, t.domains)) return no("the row's link is off the recipe's domains");
+  await page.goto(url.href, { waitUntil: "domcontentloaded" });
+  await page.waitForTimeout(1500);
+  if (!urlOn(page.url(), t.domains) || needsLogin(page.url(), plan)) {
+    return no("the confirm page did not open signed in");
+  }
+  const p = page as unknown as {
+    evaluate<T, A>(f: (a: A) => T, a: A): Promise<T>;
+  };
+  const seen = await p.evaluate((words: string[]) => {
+    document.querySelectorAll("[data-ks-confirm]").forEach((e) => e.removeAttribute("data-ks-confirm"));
+    const want = words.map((w) => w.toLowerCase());
+    const found = Array.from(document.querySelectorAll<HTMLElement>("button, input[type=submit], [role=button]"))
+      .filter((e) =>
+        e.getClientRects().length > 0 && !e.closest("a, nav, header, footer, [role=navigation]") &&
+        !!e.closest("form") &&
+        want.includes(
+          ((e as HTMLInputElement).value || e.innerText || e.getAttribute("aria-label") || "").replace(/\s+/g, " ")
+            .trim()
+            .toLowerCase(),
+        )
+      );
+    if (found.length === 1) found[0].setAttribute("data-ks-confirm", "");
+    return { text: document.body?.innerText ?? "", buttons: found.length };
+  }, words);
+  let asks = false;
+  try {
+    asks = new RegExp(rv.confirmPageText, "i").test(seen.text);
+  } catch { /* a pattern that is not one matches nothing */ }
+  if (!asks) return no("the confirm page does not say what the recipe expects");
+  const masks: string[] = seen.text.match(MASK_RE) ?? [];
+  // or a long value our row shows and no other row does (MapTiler shows the key itself, in the row and on this page)
+  const own = row.text.split(/\s+/).filter((w) =>
+    w.length >= 16 && !rows.some((r) => r.n !== row.n && r.text.includes(w))
+  );
+  const ours = own.some((w) => seen.text.split(/\s+/).includes(w)) ||
+    (o.key.length >= 16 && seen.text.includes(o.key)) || squash(seen.text).includes(squash(o.label)) ||
+    (!!row.display && masks.includes(row.display));
+  if (!ours) return no("the confirm page does not show our key");
+  // a word of another row that our row doesn't have and that is a name's length: the page is about that key too
+  const words6 = (x: string) => x.split(/\s+/).filter((w) => w.length >= 6);
+  const said = new Set(words6(seen.text));
+  const mine = new Set(words6(row.text));
+  for (const r of rows) {
+    if (r.n === row.n) continue;
+    if (
+      (r.display && r.display !== row.display && seen.text.includes(r.display)) ||
+      words6(r.text).some((w) => !mine.has(w) && said.has(w))
+    ) return no("the confirm page shows another row's name or key");
+  }
+  if (seen.buttons !== 1) return no(`${seen.buttons} confirm buttons on the confirm page, not one`);
+  const target = page.locator("[data-ks-confirm]");
+  if (await pressRevokesMany(target)) return no("the confirm button revokes more than one key");
+  // pressed once. An answer lost while the page tears down is not repeated: the keys list says whether it worked.
+  await target.click({ timeout: 5000 }).catch(() => {});
+  await page.waitForTimeout(1500);
+  return null;
 }
 
 async function bodyText(page: PwPage): Promise<string> {
