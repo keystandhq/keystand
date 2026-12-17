@@ -523,7 +523,7 @@ usage:
   keystand rowclick <site key id> <text> [--confirm T] [--name KEYNAME] | openlink <text> | tabs | closetabs [hosts] | tidytabs | clear
   keystand save <site> [--var V]      write the user recipe from the learn session (= learn finish)
   keystand info <site> [--json]       what a key from the site can do (its brief)
-  keystand terms <site> [--json]      what signing up for the site means agreeing to (terms, what Google shares)
+  keystand terms <site> [--full] [--json]   what signing up for the site means agreeing to, in brief (--full: the site's own wording and links)
   keystand brief lint [files] [--json] | brief show <site>
   keystand get <site> --dry-run [--var V] [--env F] [--to T] [--new] [--perm p] [--scope k=v] [--label L|--id ID]
   keystand plan <site|VAR>...|--all [--file list.txt] [--profile EMAIL] [--json]   before a batch of gets: what is ready, what needs a sign-up, payment or you (no names: this project's env vars; read-only)
@@ -745,6 +745,8 @@ async function dispatch(argv: string[]): Promise<number> {
           out,
           err,
           w.places.feedDir,
+          undefined,
+          !!a.flags["--full"],
         );
       case "check":
         return await next.cmdCheck(c, rest1, a.flags);
