@@ -503,7 +503,8 @@ export async function cmdPairPlaywright(c: Ctx, flags: Flags, io: PwIO = realPwI
   // with --to the human is choosing where the token lives, so it is asked for (or piped) rather than looked up
   // Google Chrome's standard folder is "no folder", however it was named
   const dir = chromeDir !== null && !sameChromeDir(chromeDir, null) ? chromeDir : null;
-  let found = to ? null : await findPwToken(profile, io, c.home, true, dir);
+  // a token piped in with --stdin is the answer too: a saved one must not be kept over it (it may be a wrong paste)
+  let found = to || useStdin ? null : await findPwToken(profile, io, c.home, true, dir);
   let answered = false; // that Chrome answered to the token we will use
   if (found) {
     // The environment and Doppler hold a token with no Chrome's name on it, and a saved one may be another Chrome's
