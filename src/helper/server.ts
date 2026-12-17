@@ -507,7 +507,7 @@ export class Helper {
     this.policyStarts.delete(id);
     const i = this.jobs.items.findIndex((j) => j.id === id);
     if (i >= 0) this.jobs.items.splice(i, 1);
-    // an extension older than this helper (example, 2026-12-07): it answers a job it doesn't know with "Unknown
+    // an extension older than this helper (2026-12-07): it answers a job it doesn't know with "Unknown
     // command"; say what to do instead
     if (typeof r.error === "string" && /^(Error: )?Unknown command\b/.test(r.error)) {
       const who = o.profile ?? this.connected()[0] ?? "that Chrome profile";
