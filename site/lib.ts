@@ -662,7 +662,19 @@ html{scroll-padding-top:var(--hdr)}
 .stats a+a{border-left:1px solid var(--ks-line)}
 .stats b{font:800 clamp(22px,3vw,32px)/1.1 var(--ks-font);letter-spacing:-.02em;color:var(--ks-ink)}
 .stats a:hover b{color:var(--ks-blue-text)}
-@media (max-width:640px){.stats .wrap{grid-template-columns:1fr 1fr;row-gap:16px}.stats a:nth-child(3){border-left:0}}
+/* Phones: one line that rotates through the four numbers, so the hero animation keeps the screen. */
+@media (max-width:640px){
+ .stats .wrap{grid-template-columns:1fr;gap:0;padding-block:0;overflow:hidden}
+ .stats a{grid-area:1/1;flex-direction:row;justify-content:center;align-items:baseline;gap:8px;min-height:44px;box-sizing:border-box;padding-top:9px;font-size:14px;opacity:0;visibility:hidden;animation:stat-turn 12s infinite}
+ .stats a+a{border-left:0}
+ .stats b{font-size:21px;color:var(--ks-blue-text)}
+ .stats a:nth-child(2){animation-delay:3s}.stats a:nth-child(3){animation-delay:6s}.stats a:nth-child(4){animation-delay:9s}
+}
+@keyframes stat-turn{0%{opacity:0;visibility:visible;transform:translateY(70%)}3.5%,22%{opacity:1;visibility:visible;transform:none}25.5%{opacity:0;visibility:visible;transform:translateY(-70%)}26%,100%{opacity:0;visibility:hidden}}
+@media (max-width:640px) and (prefers-reduced-motion:reduce){
+ .stats .wrap{grid-template-columns:repeat(4,1fr);padding:8px 6px}
+ .stats a{grid-area:auto;flex-direction:column;align-items:center;justify-content:flex-start;gap:0;padding:0;font-size:10.5px;line-height:1.2;opacity:1;visibility:visible;animation:none}
+}
 .works{padding:64px 0 28px}
 .works h2{font:800 clamp(24px,3.4vw,36px)/1.15 var(--ks-font);letter-spacing:-.02em;margin:0 0 22px;text-wrap:balance}
 .ww-browser{display:flex;align-items:center;gap:14px;padding:16px 20px;border:1px solid var(--ks-line-strong);border-radius:var(--ks-radius-lg);background:var(--ks-surface-1);margin-bottom:14px}
@@ -914,8 +926,9 @@ th{font:var(--ks-text-label);text-transform:uppercase;letter-spacing:.08em;color
  .wrap{padding:0 16px}
  .hero{padding:16px 0 0}
  .hero-sub{font-size:15.5px;line-height:1.45;margin:10px 0 14px}
- .hero-grid{gap:4px}
- .hero-art{width:auto;max-width:100%;height:clamp(130px,calc(100svh - var(--hdr) - var(--tabbar) - 352px),300px)}
+ .hero-grid{gap:4px;grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr;min-height:calc(100svh - var(--hdr) - var(--tabbar) - 62px)}
+ .hero{overflow-x:clip}
+ .hero-art{width:auto;max-width:none;justify-self:center;height:clamp(150px,calc(100svh - var(--hdr) - var(--tabbar) - 246px),86vw)}
  .term{font-size:12px;padding:14px}
  .pager{flex-direction:column}.pager a{max-width:none}
  .news div{grid-template-columns:1fr;gap:2px}
