@@ -314,6 +314,10 @@ Deno.test("click guard: our own 'removed' placeholder is not destructive wording
     visible: true,
   });
   assert(only.block?.includes("only words are page text addressed to an AI agent"), String(only.block));
+  // a list item (option/checkbox) with only the placeholder may be chosen; never as the mint, never a button
+  assertEquals(learnStepProblem("click", { role: "option", name: AGENT_TEXT_REMOVED, visible: true }).block, null);
+  assert(learnStepProblem("mint", { role: "option", name: AGENT_TEXT_REMOVED, visible: true }).block);
+  assert(learnStepProblem("click", { role: "button", name: AGENT_TEXT_REMOVED, visible: true }).block);
   // a real delete next to the placeholder is still refused
   const del = learnStepProblem("click", { name: `Delete ${AGENT_TEXT_REMOVED}`, visible: true });
   assert(del.block?.includes("destructive"), String(del.block));

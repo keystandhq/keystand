@@ -621,7 +621,13 @@ export function learnStepProblem(purpose: Purpose, el: ElementInfo, ctx: LearnCt
   const placeholder = [cn.text, ct.text].some((t) => t && own(t) !== t);
   const labels = [cn.text, ct.text].map(own).filter(Boolean);
   if (placeholder && !labels.length && (purpose === "click" || purpose === "mint" || purpose === "select")) {
-    return { block: `${purpose}: the control's only words are page text addressed to an AI agent`, notes };
+    // One exception: choosing an item in a selection list (GitHub's repo picker, where a repo's own description reads
+    // like an instruction). Picking a list item neither makes nor deletes anything; never for a mint or a button.
+    const choice = /^(option|checkbox|radio|menuitemcheckbox|menuitemradio)$/i.test(e.role ?? "");
+    if (!(choice && purpose !== "mint")) {
+      return { block: `${purpose}: the control's only words are page text addressed to an AI agent`, notes };
+    }
+    notes.push("a list item whose only words are page text addressed to an AI agent was chosen by position");
   }
   if (purpose === "click" || purpose === "mint" || purpose === "select") {
     for (const l of labels) {
