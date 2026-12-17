@@ -610,13 +610,13 @@
       "site": "cohere",
       "displayName": "Cohere API key (dashboard, cohere_ prefixed)",
       "secret": true,
-      "regex": "cohere_[A-Za-z0-9]{40}",
+      "regex": "cohere_(?:[A-Za-z0-9]{40}|[A-Za-z0-9]{46})",
       "prefixes": [
         "cohere_"
       ],
       "length": {
         "min": 47,
-        "max": 47
+        "max": 53
       },
       "alphabet": "base62",
       "prefixCollisions": [],
@@ -630,12 +630,12 @@
         "head": 8,
         "tail": 4,
         "maskChar": "\u2026",
-        "note": "first and last few chars",
+        "note": "first and last few characters",
         "confidence": "live"
       },
       "shownOnce": true,
       "listApi": null,
-      "regexFrom": "Live mint 2026-12-05 (lifecycle): dashboard keys carry the cohere_ prefix (cohere_O\u2026a12B read from screen); payload body remains the documented 40 alphanumerics. The bare [A-Za-z0-9]{40} type stays for older bare keys.",
+      "regexFrom": "Dashboard keys carry the cohere_ prefix; 40 alphanumerics after it until 2026-12, 46 since (length observed live 2026-12-17). The bare [A-Za-z0-9]{40} type stays for older bare keys.",
       "confidence": "live",
       "sources": [
         "https://docs.cohere.com/reference/about"
@@ -841,6 +841,44 @@
           {
             "len": 36,
             "fill": "feedface-0000-4000-8000-feedface0000"
+          }
+        ]
+      }
+    },
+    {
+      "id": "exa.api.prefixed",
+      "site": "exa",
+      "displayName": "Exa API key (exa_ prefixed)",
+      "secret": true,
+      "regex": "exa_[A-Za-z0-9_]{79}",
+      "prefixes": [
+        "exa_"
+      ],
+      "length": {
+        "min": 83,
+        "max": 83
+      },
+      "alphabet": "base62",
+      "structural": "_",
+      "prefixCollisions": [],
+      "envVars": [
+        "EXA_API_KEY"
+      ],
+      "brief": "briefs/exa.json",
+      "recipe": "recipes/exa.json",
+      "display": {
+        "shape": "UNKNOWN",
+        "confidence": "unverified"
+      },
+      "shownOnce": true,
+      "listApi": null,
+      "regexFrom": "length and character classes observed live 2026-12-17",
+      "confidence": "live",
+      "sources": [],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 83
           }
         ]
       }
@@ -1434,13 +1472,13 @@
       "site": "mistral",
       "displayName": "Mistral API key (mstrl_ prefixed)",
       "secret": true,
-      "regex": "mstrl_[A-Za-z0-9]{32}",
+      "regex": "mstrl_(?:[A-Za-z0-9]{32}|[A-Za-z0-9_]{39})",
       "prefixes": [
         "mstrl_"
       ],
       "length": {
         "min": 38,
-        "max": 38
+        "max": 45
       },
       "alphabet": "base62",
       "prefixCollisions": [],
@@ -1459,7 +1497,7 @@
       },
       "shownOnce": true,
       "listApi": null,
-      "regexFrom": "Live mint 2026-12-05 (lifecycle): new dashboard keys carry mstrl_ (read from screen); payload body remains the documented 32 alphanumerics. The bare [A-Za-z0-9]{32} type stays for legacy keys.",
+      "regexFrom": "mstrl_ and 32 alphanumerics, or since 2026-12 mstrl_ and 39 characters with one underscore among them (length and classes observed 2026-12-17)",
       "confidence": "live",
       "sources": [
         "https://docs.mistral.ai/api/"

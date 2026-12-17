@@ -62,13 +62,13 @@
       "site": "mistral",
       "displayName": "Mistral API key (mstrl_ prefixed)",
       "secret": true,
-      "regex": "mstrl_[A-Za-z0-9]{32}",
+      "regex": "mstrl_(?:[A-Za-z0-9]{32}|[A-Za-z0-9_]{39})",
       "prefixes": [
         "mstrl_"
       ],
       "length": {
         "min": 38,
-        "max": 38
+        "max": 45
       },
       "alphabet": "base62",
       "prefixCollisions": [],
@@ -87,7 +87,7 @@
       },
       "shownOnce": true,
       "listApi": null,
-      "regexFrom": "Live mint 2026-12-05 (lifecycle): new dashboard keys carry mstrl_ (read from screen); payload body remains the documented 32 alphanumerics. The bare [A-Za-z0-9]{32} type stays for legacy keys.",
+      "regexFrom": "mstrl_ and 32 alphanumerics, or since 2026-12 mstrl_ and 39 characters with one underscore among them (length and classes observed 2026-12-17)",
       "confidence": "live",
       "sources": [
         "https://docs.mistral.ai/api/"

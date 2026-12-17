@@ -54,6 +54,44 @@
           }
         ]
       }
+    },
+    {
+      "id": "exa.api.prefixed",
+      "site": "exa",
+      "displayName": "Exa API key (exa_ prefixed)",
+      "secret": true,
+      "regex": "exa_[A-Za-z0-9_]{79}",
+      "prefixes": [
+        "exa_"
+      ],
+      "length": {
+        "min": 83,
+        "max": 83
+      },
+      "alphabet": "base62",
+      "structural": "_",
+      "prefixCollisions": [],
+      "envVars": [
+        "EXA_API_KEY"
+      ],
+      "brief": "briefs/exa.json",
+      "recipe": "recipes/exa.json",
+      "display": {
+        "shape": "UNKNOWN",
+        "confidence": "unverified"
+      },
+      "shownOnce": true,
+      "listApi": null,
+      "regexFrom": "length and character classes observed live 2026-12-17",
+      "confidence": "live",
+      "sources": [],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 83
+          }
+        ]
+      }
     }
   ]
 }

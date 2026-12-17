@@ -48,13 +48,13 @@
       "site": "cohere",
       "displayName": "Cohere API key (dashboard, cohere_ prefixed)",
       "secret": true,
-      "regex": "cohere_[A-Za-z0-9]{40}",
+      "regex": "cohere_(?:[A-Za-z0-9]{40}|[A-Za-z0-9]{46})",
       "prefixes": [
         "cohere_"
       ],
       "length": {
         "min": 47,
-        "max": 47
+        "max": 53
       },
       "alphabet": "base62",
       "prefixCollisions": [],
@@ -68,12 +68,12 @@
         "head": 8,
         "tail": 4,
         "maskChar": "…",
-        "note": "first and last few chars",
+        "note": "first and last few characters",
         "confidence": "live"
       },
       "shownOnce": true,
       "listApi": null,
-      "regexFrom": "Live mint 2026-12-05 (lifecycle): dashboard keys carry the cohere_ prefix (cohere_O…a12B read from screen); payload body remains the documented 40 alphanumerics. The bare [A-Za-z0-9]{40} type stays for older bare keys.",
+      "regexFrom": "Dashboard keys carry the cohere_ prefix; 40 alphanumerics after it until 2026-12, 46 since (length observed live 2026-12-17). The bare [A-Za-z0-9]{40} type stays for older bare keys.",
       "confidence": "live",
       "sources": [
         "https://docs.cohere.com/reference/about"
