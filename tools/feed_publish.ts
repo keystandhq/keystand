@@ -278,6 +278,7 @@ export async function buildBundle(o: BuildOpts = {}): Promise<Built> {
 }
 
 /** What signing up for each site means agreeing to (`keystand terms`): seen on a real sign-up (phases/<site>.json), else
+ * or, for a site with no phases file, signup-terms/<site>.json (tools/terms_collect.ts); else
  * read off the site's public sign-up page (terms/<site>.json). Older copies ignore the field. */
 export async function readTerms(dir: string, sites: string[]): Promise<Record<string, SignUpTerms>> {
   const out: Record<string, SignUpTerms> = {};
@@ -291,6 +292,7 @@ export async function readTerms(dir: string, sites: string[]): Promise<Record<st
   };
   for (const site of sites) {
     const t = parseTerms((await read(join(dir, "phases", `${site}.json`)))?.phases?.signUp?.terms) ??
+      parseTerms(await read(join(dir, "signup-terms", `${site}.json`))) ??
       parseTerms(await read(join(dir, "terms", `${site}.json`)), "page");
     if (t) out[site] = t;
   }

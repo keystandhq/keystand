@@ -1,8 +1,9 @@
 // Maintainer: put what real sign-ups asked for into keystand-recipes, where the feed reads it.
 //   deno run -A tools/terms_collect.ts <site...> [--recipes DIR]
-// Reads ~/.keystand/terms/<site>.json (KEYSTAND_HOME overrides) and writes phases.signUp.terms in DIR/phases/<site>.json
-// (DIR: a keystand-recipes clone; default this checkout's recipes/). Refuses a sign-in-only record, a site with no phases
-// file and anything the pii check's patterns find. Nothing is committed or pushed.
+// Reads ~/.keystand/terms/<site>.json (KEYSTAND_HOME overrides) and writes phases.signUp.terms in DIR/phases/<site>.json,
+// or DIR/signup-terms/<site>.json for a site with no phases file (DIR: a keystand-recipes clone; default this checkout's
+// recipes/). Refuses a sign-in-only record, a site with no recipe and anything the pii check's patterns find. Nothing is
+// committed or pushed.
 import { parseTerms } from "../src/core/recipe/phases.ts";
 import { cleanRecord, termsPath } from "../src/playwright/terms_record.ts";
 import * as fs from "../src/core/fs.ts";
@@ -31,10 +32,16 @@ export async function collect(home: string, dir: string, site: string): Promise<
     return "fails the pii check";
   }
   const path = `${dir}/phases/${site}.json`;
-  if (!await fs.exists(path)) return `no phases/${site}.json: write the recipe in phases first`;
+  const out = { ...terms, ...(rec.asked ? { asked: rec.asked } : {}) };
+  if (!await fs.exists(path)) {
+    if (!await fs.exists(`${dir}/${site}.json`)) return `no recipe for ${site} in ${dir}`;
+    await fs.mkdirp(`${dir}/signup-terms`);
+    await fs.writeText(`${dir}/signup-terms/${site}.json`, JSON.stringify(out, null, 2) + "\n");
+    return null;
+  }
   const p = JSON.parse(await fs.readText(path));
   if (!p?.phases?.signUp || typeof p.phases.signUp !== "object") return `phases/${site}.json has no phases.signUp`;
-  p.phases.signUp.terms = { ...terms, ...(rec.asked ? { asked: rec.asked } : {}) };
+  p.phases.signUp.terms = out;
   await fs.writeText(path, JSON.stringify(p, null, 2) + "\n");
   return null;
 }
@@ -54,7 +61,7 @@ if (import.meta.main) {
   for (const site of args) {
     const why = await collect(home, dir, site);
     if (why) bad++;
-    console.log(why ? `${site}: refused: ${why}` : `${site}: written to ${dir}/phases/${site}.json`);
+    console.log(why ? `${site}: refused: ${why}` : `${site}: written`);
   }
   Deno.exit(bad ? 1 : 0);
 }

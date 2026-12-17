@@ -3,6 +3,7 @@ import { cleanRecord, madeAccount, saveTermsRecord, termsPath, termsWatch } from
 import { collect } from "../../tools/terms_collect.ts";
 import { pwMint } from "../../src/helper/pwjob.ts";
 import { launchFresh } from "../../tools/pw_connect.ts";
+import { readTerms } from "../../tools/feed_publish.ts";
 import * as fs from "../../src/core/fs.ts";
 
 const NEW = ["site -> sso/clicked", "provider:google -> consent/clicked", "site -> terms/clicked"];
@@ -154,6 +155,31 @@ Deno.test("terms collect: writes a real sign-up into phases, refuses a sign-in a
     asked: { card: false, phone: true },
   });
   assert((await collect(home, dir, "nope"))!.includes("no readable"));
+  await Deno.remove(home, { recursive: true });
+  await Deno.remove(dir, { recursive: true });
+});
+
+Deno.test("terms collect: a site with no phases file is published as seen on a real sign-up", async () => {
+  const home = await Deno.makeTempDir(), dir = await Deno.makeTempDir();
+  fs.allow(home);
+  fs.allow(dir);
+  await Deno.mkdir(`${home}/terms`);
+  const rec = { seen: "2026-12-17", google: [], agreements: [agree], boxes: [], signUp: true };
+  await Deno.writeTextFile(termsPath(home, "flat"), JSON.stringify(rec));
+  assert((await collect(home, dir, "flat"))!.includes("no recipe"));
+  await Deno.writeTextFile(`${dir}/flat.json`, "{}");
+  await Deno.mkdir(`${dir}/terms`);
+  await Deno.writeTextFile(`${dir}/terms/flat.json`, JSON.stringify({ ...rec, seen: "2026-12-01" }));
+  assertEquals((await readTerms(dir, ["flat"])).flat.from, "page");
+  assertEquals(await collect(home, dir, "flat"), null);
+  assertEquals(await readTerms(dir, ["flat"]), {
+    flat: {
+      seen: "2026-12-17",
+      google: [],
+      agreements: [{ text: agree.text, links: ["https://demo.test/terms"] }],
+      boxes: [],
+    },
+  });
   await Deno.remove(home, { recursive: true });
   await Deno.remove(dir, { recursive: true });
 });
