@@ -1758,3 +1758,73 @@ Deno.test({
     }
   },
 });
+
+Deno.test({
+  name: "playwright revoke: an expiry is set on our exact row only, and counts only when the key stops working",
+  ignore: !HAVE,
+  async fn() {
+    // cases: the site expires our key; the key keeps working anyway; the dialog opens for the other row's key
+    for (const kind of ["works", "still-valid", "wrong-dialog", "no-key"] as const) {
+      const html = `<!doctype html><title>keys</title><table><tbody>
+        <tr><td>ks-test-mine</td><td><button aria-label="Edit expiration" data-k="${
+        kind === "wrong-dialog" ? "production" : "ks-test-mine"
+      }">e</button></td></tr>
+        <tr><td>production</td><td><button aria-label="Edit expiration" data-k="production">e</button></td></tr></tbody></table>
+        <div id=host></div>
+        <script>
+        window.expired = [];
+        document.querySelectorAll('button[data-k]').forEach((b) => b.onclick = () => {
+          const k = b.dataset.k;
+          host.innerHTML = '<div role=alertdialog><h1>Expire key</h1><p>Set the expiration for <b>' + k + '</b>.</p>' +
+            '<button role=combobox type=button id=cb>in 1 hour</button><input type=text id=cf placeholder=CONFIRM>' +
+            '<button type=button id=go>Set expiration</button></div><div id=opts></div>';
+          cb.onclick = () => {
+            opts.innerHTML = '<div role=listbox><div role=option id=now>Immediately</div></div>';
+            now.onclick = () => { cb.textContent = 'Immediately'; opts.innerHTML = ''; };
+          };
+          go.onclick = () => {
+            if (cb.textContent === 'Immediately' && cf.value === 'CONFIRM') { window.expired.push(k); host.innerHTML = ''; }
+          };
+        });
+        </script>`;
+      await withPage("expire.test", { "/**": html }, async (page) => {
+        const expired = () =>
+          (page as unknown as { evaluate(s: string): Promise<string[]> }).evaluate("window.expired || []");
+        const works = async () =>
+          kind !== "still-valid" && (await expired()).includes("ks-test-mine") ? "invalid" as const : "valid" as const;
+        const quick = kind === "still-valid"
+          ? new Proxy(page, {
+            get: (t, p) =>
+              p === "waitForTimeout"
+                ? (ms: number) => t.waitForTimeout(Math.min(ms, 300))
+                : typeof t[p as keyof typeof t] === "function"
+                ? (t[p as keyof typeof t] as (...a: unknown[]) => unknown).bind(t)
+                : t[p as keyof typeof t],
+          })
+          : page;
+        const r = await runRevoke(quick, {
+          site: "demo",
+          domains: ["expire.test"],
+          keysPage: "https://expire.test/keys",
+          revoke: {
+            rowText: "{label}",
+            rowButton: "Edit expiration",
+            expire: { option: "Immediately" },
+            confirmType: "CONFIRM",
+            confirmButton: "Set expiration",
+          },
+        }, {
+          label: "ks-test-mine",
+          key: "sk_abcdefghijklmnopqrstuvwxyz0123",
+          approve: () => Promise.resolve(true),
+          ...(kind === "no-key" ? {} : { works }),
+        });
+        const got = await expired();
+        assert(!got.includes("production"), `${kind}: another row was expired`);
+        const want = { works: "revoked", "still-valid": "error", "wrong-dialog": "refused", "no-key": "needs-human" };
+        assertEquals(r.status, want[kind], `${kind}: ${r.reason}`);
+        assertEquals(got, kind === "works" || kind === "still-valid" ? ["ks-test-mine"] : [], kind);
+      });
+    }
+  },
+});

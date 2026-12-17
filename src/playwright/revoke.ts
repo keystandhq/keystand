@@ -21,6 +21,9 @@ export interface RevokeSpec {
   menuItem?: string | string[] | null;
   confirmButton?: string | string[] | null; // several wordings: the first one the dialog shows
   confirmType?: string | null; // "{label}" / "{siteLabel}", or a word typed into the confirm dialog's one text field
+  /** A site with no delete, only an expiry (WorkOS): the row control opens a dialog that names the key, `option` is picked
+   * in its one dropdown, and the revoke counts only when the key itself stops working (opts.works). The row stays listed. */
+  expire?: { option: string } | null;
   nativeConfirm?: string | null;
   /** text of the link that opens the key list when keysPage alone does not reach it (a per-account URL) */
   openVia?: string | null;
@@ -50,6 +53,8 @@ export interface RevokeOpts {
   /** the caller's yes (revoke_approval). Without it nothing is clicked. */
   approve?: (site: string, how: string) => Promise<boolean>;
   timeoutMs?: number;
+  /** asks the site's API whether the key works (the recipe's check); needed by a revoke that is an expiry */
+  works?: () => Promise<"valid" | "invalid" | "unknown" | "none">;
 }
 
 const MASK_RE =
@@ -210,6 +215,15 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
       return { status: "refused", reason: "the recipe's nativeConfirm text is too short to identify the prompt" };
     }
     if (!rv.rowButton && !rv.rowButtonSelector) return need("the recipe names no row button");
+    if (rv.expire) {
+      // a 401 afterwards proves the expiry only if the key answered before
+      if (!o.works) {
+        return need("an expiry is proved by the key itself, which this run does not have; nothing was pressed");
+      }
+      if (await o.works() !== "valid") {
+        return need("the key does not check as working now, so an expiry could not be proved; nothing was pressed");
+      }
+    }
     await page.goto(t.keysPage, { waitUntil: "domcontentloaded" });
     await page.waitForTimeout(1500);
     if (needsLogin(page.url(), plan)) return { status: "needs-login", reason: "signed out" };
@@ -391,7 +405,7 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
     }
 
     // 3. the confirm dialog: it must not be about another key. Then type the name if asked, and press its button
-    if (rv.confirmType || rv.confirmButton) {
+    if (rv.confirmType || rv.confirmButton || rv.expire) {
       const wrong = await dialogNamesAnother(page, row.n);
       if (wrong) {
         return {
@@ -400,6 +414,31 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
           matchedBy: how2,
         };
       }
+    }
+    if (rv.expire) {
+      const dlg = page.locator(NEW_DIALOG.split(",").map((d) => `${d}:visible`).join(", "));
+      const words = await dlg.count() === 1
+        ? await (dlg as unknown as { innerText(): Promise<string> }).innerText()
+        : "";
+      if (!new RegExp(`(^|[^\\w-])${o.label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^\\w-]|$)`).test(words)) {
+        return {
+          status: "refused",
+          reason: "the expiry dialog does not name our key; nothing was confirmed (the row control was pressed once)",
+          matchedBy: how2,
+        };
+      }
+      const box = dlg.locator("[role=combobox]");
+      if (await box.count() !== 1) {
+        return {
+          status: "error",
+          reason: "the expiry dialog has no single dropdown; nothing was confirmed",
+          matchedBy: how2,
+        };
+      }
+      await box.click({ timeout: 5000 });
+      const opt = page.getByRole("option", { name: rv.expire.option, exact: true });
+      await opt.click({ timeout: 5000 });
+      await page.waitForTimeout(400);
     }
     if (rv.confirmType) {
       // {siteLabel} is the name the site shows for the key; here the row was found by our label, so it is the same words
@@ -450,6 +489,17 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
       };
     }
     // some lists drop the row a few seconds after the confirm (Clerk): look for up to 15 s before calling it still there
+    if (rv.expire) {
+      for (let i = 0; i < 13; i++) {
+        if (i) await page.waitForTimeout(5000);
+        if (await o.works!() === "invalid") return { status: "revoked", matchedBy: how2 };
+      }
+      return {
+        status: "error",
+        reason: "the expiry was set but the key has not stopped working, so it is not proven revoked",
+        matchedBy: how2,
+      };
+    }
     let after = await collect();
     const there = () =>
       matchRows(after.map((r) => ({ display: r.display, text: r.text })), o.key, o.prefix ?? "", o.label, rowText)[0];
