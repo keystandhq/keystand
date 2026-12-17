@@ -348,6 +348,21 @@ function realDeps(helper: string | null, home: string, os: AutostartOs): Deps {
   };
 }
 
+/** Is the login start on, and by what? null on a system with none (`keystand uninstall`'s plan). */
+export async function autostartState(): Promise<State | null> {
+  const os = osOf(), home = homeDir();
+  if (!os || !home) return null;
+  return await status(realDeps(null, home, os));
+}
+
+/** Remove exactly what `autostart on` made. false when this system has none (`keystand uninstall --remove-data`). */
+export async function autostartOff(): Promise<boolean> {
+  const os = osOf(), home = homeDir();
+  if (!os || !home) return false;
+  await disable(realDeps(null, home, os));
+  return true;
+}
+
 export async function cmdAutostart(c: Ctx, pos: string[], flags: Flags): Promise<number> {
   const sub = pos[0] ?? "status";
   const json = !!flags["--json"];
