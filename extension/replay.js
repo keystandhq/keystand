@@ -171,7 +171,7 @@ var KR6 = (() => {
   async function webmcpScan() {
     const g = globalThis;
     const doc = g.document;
-    const KEY = /(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/g;
+    const KEY = /(?:dp\.(?:pt|st)\.|snx_proj_)[A-Za-z0-9_.\-]{22,}[A-Za-z0-9_\-]|(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/g;
     const CREATE = /(create|new|generate|mint|issue).*(api[ _-]?key|token|secret)/i;
     const clean = (s, n) => {
       const t = String(s == null ? "" : s).replace(/\s+/g, " ").trim().replace(KEY, (k) => `[KEY-LIKE ${k.length} chars]`);
@@ -245,7 +245,7 @@ var KR6 = (() => {
       };
     }
     if (a.expect) {
-      const KEYX = /(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/g;
+      const KEYX = /(?:dp\.(?:pt|st)\.|snx_proj_)[A-Za-z0-9_.\-]{22,}[A-Za-z0-9_\-]|(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/g;
       const cl = (s, n) => {
         const t = String(s == null ? "" : s).replace(/\s+/g, " ").trim().replace(KEYX, (k) => `[KEY-LIKE ${k.length} chars]`);
         return t.length > n ? t.slice(0, n - 1) + "\u2026" : t;
@@ -279,7 +279,7 @@ var KR6 = (() => {
       else if (typeof x === "object") Object.values(x).forEach((y) => walk(y, d + 1));
     };
     walk(res, 0);
-    const KEY = /(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/g;
+    const KEY = /(?:dp\.(?:pt|st)\.|snx_proj_)[A-Za-z0-9_.\-]{22,}[A-Za-z0-9_\-]|(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/g;
     let best = "";
     for (const t of texts) {
       for (const m of t.match(KEY) || []) {
@@ -1347,7 +1347,7 @@ var KR6 = (() => {
   function mintAftermath(a) {
     const g = globalThis;
     const doc = g.document;
-    const KEY_RE2 = /(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/g;
+    const KEY_RE2 = /(?:dp\.(?:pt|st)\.|snx_proj_)[A-Za-z0-9_.\-]{22,}[A-Za-z0-9_\-]|(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/g;
     const base = new Set(Array.isArray(a && a.baseline) ? a.baseline.map(String) : []);
     const shown = (el) => !!(el && (el.offsetWidth || el.offsetHeight || el.getClientRects && el.getClientRects().length));
     const els = [];
@@ -1917,7 +1917,7 @@ var KR6 = (() => {
         removed: true
       };
     }
-    const KEY_RE2 = /(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/;
+    const KEY_RE2 = /(?:dp\.(?:pt|st)\.|snx_proj_)[A-Za-z0-9_.\-]{22,}[A-Za-z0-9_\-]|(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/;
     const own = (el) => [
       ...el.childNodes || []
     ].filter((n2) => n2.nodeType === 3).map((n2) => n2.data || n2.textContent || "").join(" ");

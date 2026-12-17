@@ -4,7 +4,7 @@
 // who-am-I check, and the rotate start gate (§3.1). Pure except whoami (one fetch, to the recipe's own domains).
 // deno-lint-ignore-file no-explicit-any
 import { KEY_RE, pyFull } from "../core/patterns.ts";
-import { shortKeyFits } from "../core/injection.ts";
+import { dottedKeyFits, shortKeyFits } from "../core/injection.ts";
 import { maskFits, siteId, squash, structuralId } from "../core/rows.ts";
 import { CONFIRM_TYPE_RE, isObj, renderRowText } from "../core/recipe/lint_v1.ts";
 import { minEngineFor, stripFreeText } from "../core/feed.ts";
@@ -60,7 +60,7 @@ export function validateKey(
   const k = typeof key === "string" ? key.trim() : "";
   if (!k) return [null, "empty"];
   if (k.length > 1024 || /\s/.test(k)) return [null, "not a single key (spaces or too long)"];
-  if (prefix && !k.startsWith(prefix)) return [null, `should start with ${prefix}`];
+  if (prefix && !k.startsWith(prefix) && !dottedKeyFits(k, keyRegex)) return [null, `should start with ${prefix}`];
   if (!pyFull(KEY_RE, k) && !shortKeyFits(k, keyRegex) && !isKeyPair(k, keyRegex)) {
     return [null, "doesn't look like an API key"];
   }

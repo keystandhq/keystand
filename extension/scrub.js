@@ -8,7 +8,7 @@ const SHARE_URL_LIMIT = 7000; // longer prefilled links get cut off; fall back t
 
 const SCRUB_EMAIL_RE = /[A-Za-z0-9_.+-]+@[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)+/g;
 const SCRUB_UUID_RE = /[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/g;
-const SCRUB_KEY_RE = /(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/g;
+const SCRUB_KEY_RE = /(?:dp\.(?:pt|st)\.|snx_proj_)[A-Za-z0-9_.\-]{22,}[A-Za-z0-9_\-]|(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/g;
 const SCRUB_DIGITS_RE = /[0-9]{8,}/g;
 const SCRUB_PLACEHOLDER_RE = /\{[A-Za-z_]+\}/g;
 const SHARE_KEYS = ["site", "domains", "envVar", "startUrl", "keysPage", "loginPatterns", "steps", "check", "revoke",

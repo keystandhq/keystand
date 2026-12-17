@@ -7,7 +7,7 @@ function snapshotPage(opts) {
   const root = o.root || doc && doc.body;
   const MAX = o.maxNodes || 3e3, MAXT = o.maxText || 300;
   const show = new Set((o.showValues || []).map((v) => String(v).replace(/\s+/g, " ").trim()));
-  const KEY_RE = /(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/g;
+  const KEY_RE = /(?:dp\.(?:pt|st)\.|snx_proj_)[A-Za-z0-9_.\-]{22,}[A-Za-z0-9_\-]|(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/g;
   const host = o.host !== void 0 ? o.host : g.location ? String(g.location.hostname || "") : "";
   const cfDash = host === "dash.cloudflare.com";
   const HEX32 = /^[0-9a-f]{32}$/;

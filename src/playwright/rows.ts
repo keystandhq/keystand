@@ -76,7 +76,7 @@ export interface Named {
 }
 
 const KEY_LIKE =
-  /(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/g;
+  /(?:dp\.(?:pt|st)\.|snx_proj_)[A-Za-z0-9_.\-]{22,}[A-Za-z0-9_\-]|(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/g;
 
 /** The rows that show `n.label` as a whole name, read as the revoke reads them, key-like text masked. null: unreadable. */
 export async function namedRows(page: RowsPage, n: Named): Promise<KeyRow[] | null> {

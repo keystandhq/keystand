@@ -36,6 +36,7 @@ export const KEYS = new RegExp(
   B +
     "(?:sk-(?:proj-|ant-|or-v1-)?[A-Za-z0-9_-]{20,}|virlo_tkn_[A-Za-z0-9]{12,}|hf_[A-Za-z0-9]{20,}|gsk_[A-Za-z0-9]{20,}" +
     "|r8_[A-Za-z0-9]{20,}|fc-[a-f0-9]{24,}|tvly-[A-Za-z0-9-]{20,}|re_[A-Za-z0-9_]{20,}|fw_[A-Za-z0-9]{20,}" +
+    "|dp\\.(?:pt|st)\\.(?:[a-z0-9_-]{2,35}\\.)?[A-Za-z0-9]{40,44}|snx_proj_[A-Za-z0-9_.-]{40,}" +
     "|sk_[a-f0-9]{30,}|AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{30,}|xox[bp]-[A-Za-z0-9-]{20,})",
   "u",
 );

@@ -22,7 +22,7 @@ export async function webmcpScan(): Promise<any> {
   const g: any = globalThis as any;
   const doc: any = g.document;
   const KEY =
-    /(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/g;
+    /(?:dp\.(?:pt|st)\.|snx_proj_)[A-Za-z0-9_.\-]{22,}[A-Za-z0-9_\-]|(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/g;
   const CREATE = /(create|new|generate|mint|issue).*(api[ _-]?key|token|secret)/i;
   const clean = (s: any, n: number) => {
     const t = String(s == null ? "" : s).replace(/\s+/g, " ").trim().replace(
@@ -83,7 +83,7 @@ export async function webmcpCall(a: any): Promise<any> {
   if (a.expect) {
     // the background checked this tool (webmcpVet) from a scan a moment ago: refuse if the page changed it since
     const KEYX =
-      /(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/g;
+      /(?:dp\.(?:pt|st)\.|snx_proj_)[A-Za-z0-9_.\-]{22,}[A-Za-z0-9_\-]|(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/g;
     const cl = (s: any, n: number) => {
       const t = String(s == null ? "" : s).replace(/\s+/g, " ").trim().replace(
         KEYX,
@@ -117,7 +117,7 @@ export async function webmcpCall(a: any): Promise<any> {
   };
   walk(res, 0);
   const KEY =
-    /(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/g;
+    /(?:dp\.(?:pt|st)\.|snx_proj_)[A-Za-z0-9_.\-]{22,}[A-Za-z0-9_\-]|(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/g;
   let best = "";
   for (const t of texts) {
     for (const m of t.match(KEY) || []) {
