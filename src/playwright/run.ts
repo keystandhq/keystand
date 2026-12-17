@@ -12,6 +12,7 @@ import { DESTRUCTIVE_RE } from "../core/patterns.ts";
 import { urlOn } from "../core/pyurl.ts";
 import { defaultLabel } from "../core/labels.ts";
 import {
+  isKeysList,
   type KeyRow,
   type ListBefore,
   listPageOf,
@@ -485,10 +486,15 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
   // page of its own has no rows there to compare with
   let listBefore = null as ListBefore | null;
   const noteList = async () => {
-    if (listBefore || mintTried || mode !== "mint" || !engine || !plan.keysPage) return;
-    if (!urlOn(page.url(), plan.domains) || listPageOf(page.url()) !== listPageOf(plan.keysPage)) return;
+    if (mintTried || mode !== "mint" || !engine || !plan.keysPage) return;
+    const at = page.url();
+    if (!urlOn(at, plan.domains) || !isKeysList(at, plan.keysPage)) return;
+    // taken again before each step while the run is on the list: the last look before the create form opened is the one
+    // that counts (the first may be of a list still loading)
     const rows = await rowsBeforeMint(page, engine);
-    if (rows) listBefore = { url: plan.keysPage, rows, named: await nameUnseen() };
+    if (!rows || (listBefore?.rows.length && !rows.length)) return;
+    const url = listPageOf(at) === listPageOf(plan.keysPage) ? plan.keysPage : listPageOf(at);
+    listBefore = { url, rows, named: await nameUnseen() };
   };
   let code = null as string | null; // the emailed code, for {code} in a later fill
   let noCodeAsked = false;

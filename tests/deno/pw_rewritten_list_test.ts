@@ -1,6 +1,6 @@
 // A keys list drawn as an overlay (Linear): keysPage opens it and the address is rewritten to the page underneath, which
 // shows no keys in a new tab. The revoke opens the kept listUrl, so it must be keysPage there ("0 rows match").
-import { type KeyRow, pinRows, type RowsPage } from "../../src/playwright/rows.ts";
+import { isKeysList, type KeyRow, pinRows, type RowsPage } from "../../src/playwright/rows.ts";
 
 const KEYS = "https://app.example.test/settings/security";
 const UNDER = "https://app.example.test/acme/agent";
@@ -71,4 +71,61 @@ Deno.test("pinRows: the diffed row was the created-key panel; keysPage is kept w
   const ours = { label: "ks-test-ab12", button: "Open menu", selector: null };
   const p = await pinRows(page, "", [old], UNDER, KEYS, () => true, null, null, ours);
   same(p?.listUrl, KEYS);
+});
+
+// A create page of its own. "before" at the mint click is that form, which shows no key rows; the keys list was pictured
+// before the form opened and is loaded again for "after".
+const APP = "https://app.example.test";
+function formSite(end: string, list: string, rows: KeyRow[]) {
+  let url = end;
+  const opened: string[] = [];
+  const page: RowsPage = {
+    url: () => url,
+    goto: (u) => {
+      opened.push(u);
+      url = u;
+      return Promise.resolve();
+    },
+    evaluate: (() => Promise.resolve(url === list ? rows : [])) as RowsPage["evaluate"],
+    waitForTimeout: () => Promise.resolve(),
+  };
+  return { page, opened };
+}
+const on = (u: string) => u.startsWith(APP + "/");
+
+Deno.test("pinRows: create page under the list, back on the list after it (Mistral): only the row the list didn't have", async () => {
+  const list = `${APP}/api-keys`;
+  const s = formSite(list, list, [old, ours]);
+  const p = await pinRows(s.page, "", [], `${list}/new`, list, on, null, { url: list, rows: [old], named: null });
+  same(p?.newRows.length, 1);
+  same(p?.newRows[0].text, ours.text);
+  same(s.opened[0], list);
+});
+
+Deno.test("pinRows: create page, then the key's own page (Axiom): the keys list is loaded again", async () => {
+  const list = `${APP}/acme/settings/api-tokens`;
+  const s = formSite(`${list}/t1`, list, [old, ours]);
+  const p = await pinRows(s.page, "", null, `${list}/new`, `${APP}/settings/api-tokens`, on, null, {
+    url: list,
+    rows: [old],
+    named: null,
+  });
+  same(p?.newRows.length, 1);
+  same(p?.newRows[0].text, ours.text);
+  same(p?.sawBefore, true);
+});
+
+Deno.test("pinRows: a create page and no picture of the list pins nothing", async () => {
+  const s = formSite(`${APP}/elsewhere`, `${APP}/api-keys`, [old, ours]);
+  same(await pinRows(s.page, "", null, `${APP}/api-keys/new`, `${APP}/api-keys`, on), null);
+});
+
+Deno.test("isKeysList: the keys path, also under an account's prefix; not a form or a key's page under it", () => {
+  const k = `${APP}/settings/api-tokens`;
+  same(isKeysList(k, k), true);
+  same(isKeysList(`${APP}/acme/settings/api-tokens/`, k), true);
+  same(isKeysList(`${k}/new`, k), false);
+  same(isKeysList(`${k}/t1`, k), false);
+  same(isKeysList("https://other.example.test/settings/api-tokens", k), false);
+  same(isKeysList(`${APP}/acme`, APP), false);
 });

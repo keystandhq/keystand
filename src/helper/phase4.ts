@@ -717,6 +717,23 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }, onKey: (kid: string
         }
         let byId = false;
         const lab = seen._label || label;
+        // An account's first key is often drawn twice the moment it exists: its row, and a box elsewhere on the page that
+        // shows the only key (Tavily's MCP picker). Both are new and both show our mask. The row is the one that shows our
+        // name, whole, and it is pinned by that name (a revoke also checks its masked display): the display alone is on
+        // two places of the page. No row, or several, with our name: not pinned, as before.
+        if (
+          !rowMatch && newRows.length > 1 && typeof lab === "string" && lab.length >= 8 &&
+          new Set(newRows.map((x: Obj) => x.display)).size === 1
+        ) {
+          const whole = new RegExp(
+            `(^|[^A-Za-z0-9_\\-])${lab.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^A-Za-z0-9_\\-]|$)`,
+          );
+          const named = newRows.filter((x: Obj) => whole.test(String(x.text ?? "")));
+          if (named.length === 1) {
+            newRows = named;
+            rowMatch = lab;
+          }
+        }
         if (
           !newRows.length && !rowMatch && news.length === 1 && siteId(news[0]) && lab &&
           String(news[0].text ?? "").includes(lab)

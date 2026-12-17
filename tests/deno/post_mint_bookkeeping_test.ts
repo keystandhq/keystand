@@ -28,7 +28,7 @@ Deno.test("every event a run's sign-in history can produce is a ledger event, an
   }
 });
 
-async function setup(home: string) {
+async function setup(home: string, newRows?: Obj[]) {
   const kr = `${home}/.keystand`;
   await Deno.mkdir(`${kr}/recipes`, { recursive: true });
   const h = await startHelper({
@@ -57,7 +57,7 @@ async function setup(home: string) {
         : {
           key: KEY,
           account: "me@example.com",
-          newRows: [{
+          newRows: newRows ?? [{
             display: null,
             text: "key Revoke",
             ids: [`href=/account/keys/${UUID}/`, `hrefId=${UUID}`],
@@ -179,3 +179,39 @@ fakeTest("rotate, deliver, cleanup: refreshFacts never throws for a history even
     await s.h.stop();
   }
 });
+
+// An account's first key drawn twice at once: its row, and a widget that shows the only key (Tavily's MCP picker).
+const MASK = "•".repeat(8) + KEY.slice(-4);
+const drawn = (text: string) => ({ display: MASK, text, ids: [], textIds: [] });
+for (
+  const [what, texts, pinned] of [
+    ["its row and a widget without our name: the row is pinned by our name", [
+      "keystand-x 0 " + MASK,
+      "Remote MCP API key " + MASK,
+    ], true],
+    ["two rows that both show our name are not pinned", ["keystand-x 0 " + MASK, "API key keystand-x " + MASK], false],
+    [
+      "two rows of which neither shows our name are not pinned",
+      ["prod 0 " + MASK, "Remote MCP API key " + MASK],
+      false,
+    ],
+    ["a longer name is not our name", ["keystand-x-2 0 " + MASK, "Remote MCP API key " + MASK], false],
+  ] as const
+) {
+  fakeTest(`get: a new mask on the page twice, ${what}`, async (f) => {
+    const s = await setup(f.home, texts.map(drawn));
+    try {
+      const [code, body] = await s.get();
+      assertEquals(code, 200, JSON.stringify(body));
+      const e = (await s.rows())[0];
+      if (pinned) {
+        assertEquals(e.siteRecord?.rowBy, "rowText");
+        assertEquals(e.siteRecord?.rowMatch, "keystand-x");
+        assertEquals(e.siteRecord?.display, MASK);
+        assertEquals(e.siteRecord?.siteKeyId ?? null, null);
+      } else assertEquals(e.siteRecord ?? null, null);
+    } finally {
+      await s.h.stop();
+    }
+  });
+}
