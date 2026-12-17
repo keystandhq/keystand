@@ -695,7 +695,7 @@ function signInPage(arg) {
     }
     for (const p of SSO_ALL) {
       const name = p === "microsoft" ? "(microsoft|azure|outlook)" : p;
-      if (new RegExp(`^((continue|sign ?in|log ?in|login|sign ?up|signup|register|connect|authenticate|join) (with|using|via) )?${name}( account)?$`, "i").test(ssoLabel(b))) return p;
+      if (new RegExp(`^(((continue|sign ?in|log ?in|login|sign ?up|signup|register|connect|authenticate|join) )?(with|using|via) )?${name}( account)?$`, "i").test(ssoLabel(b))) return p;
     }
     return null;
   };
@@ -1336,7 +1336,7 @@ function signInPage(arg) {
   if (allow("sso") && !tried.sso && (a.providers || []).length) {
     for (const p of a.providers) {
       const name = p === "microsoft" ? "(microsoft|azure|outlook)" : p;
-      const re = new RegExp(`^((continue|sign ?in|log ?in|login|sign ?up|signup|register|connect|authenticate|join) (with|using|via) )?${name}( account)?$`, "i");
+      const re = new RegExp(`^(((continue|sign ?in|log ?in|login|sign ?up|signup|register|connect|authenticate|join) )?(with|using|via) )?${name}( account)?$`, "i");
       const named0 = ssoCandidates().filter((b) => !chrome_(b) && (re.test(ssoLabel(b)) || (!label(b) && ssoOf(b) === p)) && (() => {
         if (b.tagName !== "A" || !b.hasAttribute("href")) return true;
         const href = b.getAttribute("href") || "";
