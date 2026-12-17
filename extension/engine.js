@@ -1597,6 +1597,10 @@ async function listKeyRows(opts) {
       const b = hay[i - 1] || " ", a = hay[i + needle.length] || " ";
       return !/[A-Za-z0-9_\-]/.test(b) && !/[A-Za-z0-9_\-]/.test(a) ? true : has(hay.slice(i + 1), needle);
     };
+    // row text is a substring match: once ours is gone, "name" is found in "name-2". Our name must be there whole.
+    if (by === "rowText" && want.name && squash(want.rowText).includes(squash(want.name)) && !has(row.el.innerText || row.text, want.name)) {
+      return { clicked: false, reason: "the matched row shows a longer name than our key's" };
+    }
     if (want.name && !has(row.el.innerText || row.text, want.name) && rows.some((r) => r !== row && has(r.el.innerText || r.text, want.name))) {
       return { clicked: false, reason: "another row shows our key's name" };
     }

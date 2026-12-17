@@ -24,7 +24,7 @@ const SURE = "Are you sure you want to revoke this key?";
 // ---------------------------------------------------------------- the fake site
 const keyRow = (r) => ["tr", ["td", ["a", { href: `/account/keys/${r.id}/` }, r.key]], ["td", r.name],
   ["td", ["a", { href: r.revokeHref || `/account/keys/${r.id}/revoke` }, "Revoke"]]];
-const listTree = (rows) => ["body", ["h1", "API keys"], ["table", ["tbody", ...rows.map(keyRow)]]];
+const listTree = (rows) => ["body", ["h1", "API keys"], ["table", ["tbody", ...rows.map(keyRow)]], rows.length ? "" : ["p", "No API keys yet"]];
 // the confirm page: `shows` is the name it prints, `buttons` the labels in its one form
 function confirmTree(o) {
   const forms = (o.forms || [o.buttons || ["Cancel", "Revoke"]]).map((labels) => ["form", { method: "post" },

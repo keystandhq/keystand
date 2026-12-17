@@ -2904,9 +2904,8 @@ async function handleJob(job, opt = {}) {
           const still = rows.filter(ours);
           if (still.length) return still.every((x) => /revoked|inactive|disabled|deleted/i.test(x.text)) ? { ok: true } : null;
           // No row of ours. After a lost confirm, or on a list that had other rows, that alone proves nothing (the list
-          // may not have drawn): one of the other rows must be back, or, for the only row, a new empty-list message.
+          // may not have drawn, or failed to load): one of the other rows must be back, or, for the only row, a new empty-list message.
           const others = Array.isArray(rowsBefore) ? rowsBefore.filter((x) => !ours(x)) : [];
-          if (!confirmUncertain && Array.isArray(rowsBefore) && !others.length) return { ok: true };
           if (others.length) return rows.some((x) => others.some((o) => (o.display ? x.display === o.display : !!o.text && x.text === o.text))) ? { ok: true } : null;
           const empty = await inPage(t.id, emptyListMessages);
           return Array.isArray(emptyBefore) && Array.isArray(empty) && empty.some((m) => !emptyBefore.includes(m)) ? { ok: true } : null;

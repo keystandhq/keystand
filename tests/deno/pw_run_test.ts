@@ -2603,3 +2603,80 @@ for (
     },
   });
 }
+
+Deno.test({
+  name: "playwright revoke (helper job) blocker: our key gone and only name-2 left is refused before any press",
+  ignore: !HAVE,
+  async fn() {
+    const engine = await loadEngineSource();
+    const html = `<!doctype html><title>keys</title><table><tbody>
+<tr><td>ks-test-ours-2</td><td>today</td><td><button onclick="window.pressed=true">Delete</button></td></tr>
+<tr><td>default</td><td>today</td><td><button>Delete</button></td></tr></tbody></table>`;
+    await withPage("demo.test", { "/**": html }, async (page) => {
+      const r = await revokeRow(page, engine!, {
+        url: "https://demo.test/keys",
+        domains: ["demo.test"],
+        rowText: "ks-test-ours",
+        name: "ks-test-ours",
+        rowButton: "Delete",
+        confirmButton: "Delete",
+      });
+      assert(!("revoked" in r && r.revoked), JSON.stringify(r));
+      assertEquals(await page.evaluate(() => !!(window as { pressed?: boolean }).pressed), false);
+    });
+  },
+});
+
+Deno.test({
+  name: "playwright revoke: our key gone and only name-2 left is refused before any press (matchRows path)",
+  ignore: !HAVE,
+  async fn() {
+    const html = `<!doctype html><title>keys</title><table><tbody>
+<tr><td>ks-test-ours-2</td><td>today</td><td><button onclick="window.pressed=true">Delete</button></td></tr>
+<tr><td>default</td><td>today</td><td><button>Delete</button></td></tr></tbody></table>`;
+    await withPage("demo.test", { "/**": html }, async (page) => {
+      const r = await runRevoke(page, {
+        site: "demo",
+        domains: ["demo.test"],
+        keysPage: "https://demo.test/keys",
+        revoke: { rowText: "{label}", rowButton: "Delete" },
+      }, { label: "ks-test-ours", key: "sk_abcdefghijklmnopqrstuvwxyz0123", approve: () => Promise.resolve(true) });
+      assertEquals(r.status, "needs-human", JSON.stringify(r));
+      assertEquals(await page.evaluate(() => !!(window as { pressed?: boolean }).pressed), false);
+    });
+  },
+});
+
+for (
+  const [title, after, revoked] of [
+    ["the list failed to load", "<p>We could not load your API keys</p>", false],
+    ["the list says it has no keys", "<p>No API keys yet</p>", true],
+  ] as const
+) {
+  Deno.test({
+    name: `playwright revoke (helper job) blocker: the only row deleted and ${title}`,
+    ignore: !HAVE,
+    async fn() {
+      const engine = await loadEngineSource();
+      const html = `<!doctype html><title>keys</title><h1>API keys</h1><div id=list><table><tbody>
+<tr><td>ks-test-a</td><td>sk-...wxyz</td><td><button id=del>Delete</button></td></tr></tbody></table></div>
+<div id=dlg role=dialog style="display:none"><button id=cf>Delete</button></div>
+<script>
+ const done=()=>{list.innerHTML=${JSON.stringify(after)}; dlg.style.display='none'};
+ if (sessionStorage.getItem('x')) done();
+ del.onclick=()=>dlg.style.display='block';
+ cf.onclick=()=>{sessionStorage.setItem('x','1'); done()};
+</script>`;
+      await withPage("demo.test", { "/**": html }, async (page) => {
+        const r = await revokeRow(page, engine!, {
+          url: "https://demo.test/keys",
+          domains: ["demo.test"],
+          display: "sk-...wxyz",
+          rowButton: "Delete",
+          confirmButton: "Delete",
+        });
+        assertEquals("revoked" in r && r.revoked, revoked, JSON.stringify(r));
+      });
+    },
+  });
+}

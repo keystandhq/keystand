@@ -314,6 +314,14 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
         o.label,
         rowText,
       );
+      // row text is a substring match: before a press, our label must be in that row whole, not as the start of another name
+      if (
+        strict && hit && rowText && o.label && how[0] === "label+key-suffix" &&
+        squash(rowText).includes(squash(o.label)) &&
+        !new RegExp(`(^|[^A-Za-z0-9_\\-])${o.label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^A-Za-z0-9_\\-]|$)`).test(
+          hit.text ?? "",
+        )
+      ) return { row: null, how: ["row-text-longer-name", "none"], present: true };
       return {
         row: (hit && rows.find((r) => r.text === hit.text && r.display === hit.display)) || null,
         how,
@@ -734,9 +742,10 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
         : !known.length || (left.some((x) => known.includes(x)) && (others.length > 0 || !await stillLoading(page)));
       // deleting the last key takes the list's own furniture with it (Honeycomb): the list saying it has no keys is the list
       // for `keystand revoke`: no row matching ours is not proof unless the list drew. With other rows, one of them must
-      // be back (an empty message is not enough); with none, the page must have finished loading; and after a confirm
-      // that was never found, the only row's proof is a "no keys" message that was not there before the press.
-      if (pin && !known.length) drawn = !confirmLost && !await stillLoading(page);
+      // be back (an empty message is not enough). With none, zero rows is also what a failed list fetch looks like,
+      // whatever headings or lack of a spinner: only our row seen ended (goneStatus) or a "no keys" message that was
+      // not there before the press (emptyCanProve) proves it.
+      if (pin && !others.length) drawn = !!rv.goneStatus && ended;
       const empty = !drawn && emptyCanProve && (!(rv.overlayConfirm || pin) || !others.length) &&
         EMPTY_LIST_RE.test(listText ?? text);
       clean = text.trim() && (drawn || empty) ? clean + 1 : 0;

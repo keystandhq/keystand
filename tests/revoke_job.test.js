@@ -188,3 +188,34 @@ test("confirm lost, our row gone and the other row still drawn: revoked", async 
   const out = await outcome();
   assert.strictEqual(out.data && out.data.revoked, true, JSON.stringify(out));
 });
+
+test("only row deleted and the list fails to load (no rows, no spinner): not revoked; with a new no-keys message: revoked", async () => {
+  afterPress(({ clear }) => { clear(); say("We could not load your API keys"); }, { only: true });
+  let out = await outcome();
+  assert.strictEqual(out.data && out.data.revoked, false, JSON.stringify(out));
+  afterPress(({ clear }) => { clear(); }, { only: true });
+  out = await outcome();
+  assert.strictEqual(out.data && out.data.revoked, false, JSON.stringify(out));
+  afterPress(({ clear }) => { clear(); say("No API keys yet"); }, { only: true });
+  out = await outcome();
+  assert.strictEqual(out.data && out.data.revoked, true, JSON.stringify(out));
+});
+
+test("a rowText pin is refused before any click when our key is gone and only a longer name is left (name-2)", async () => {
+  for (const [shown, want] of [["ks-test-ours-2", "revoke-refused"], ["ks-test-ours", "ok"]]) {
+    mini.install(["body",
+      ["table", ["tbody",
+        ["tr", { id: "r1" }, ["td", shown], ["td", B + "wx4Z"], ["td", ["button", { id: "d1" }, "Delete"]]],
+        ["tr", { id: "r2" }, ["td", "default"], ["td", B + "cd3E"], ["td", ["button", "Delete"]]]]],
+      ["div", { id: "portal" }]], { url: URL_ });
+    const hits = [];
+    document.querySelector("#d1").addEventListener("click", () => {
+      hits.push("del");
+      const d = mini.build(["div", { role: "dialog" }, ["button", "Delete"]]);
+      d.querySelector("button").addEventListener("click", () => { document.querySelector("#r1").remove(); d.remove(); });
+      document.querySelector("#portal").append(d);
+    });
+    assert.strictEqual(await kind(handleJob(job({ rowText: "ks-test-ours", name: "ks-test-ours" }))), want, shown);
+    assert.deepStrictEqual(hits, want === "ok" ? ["del"] : [], shown);
+  }
+});

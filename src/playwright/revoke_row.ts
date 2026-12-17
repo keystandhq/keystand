@@ -122,6 +122,10 @@ function ledgerPin(
           if (a.expectDisplay && row.display !== a.expectDisplay) {
             return none("the matched row shows a different masked key", true, strict);
           }
+          // row text is a substring match: once ours is gone, "name" is found in "name-2". Our name must be there whole.
+          if (a.name && squash(ident.rowText).includes(squash(a.name)) && !wholeIn(row.text, a.name)) {
+            return none("the matched row shows a longer name than our key's", true, strict);
+          }
           if (a.name && !wholeIn(row.text, a.name) && rows.some((r) => r !== row && wholeIn(r.text, a.name!))) {
             return none("another row shows our key's name", true, strict);
           }
