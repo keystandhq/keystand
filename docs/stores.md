@@ -105,11 +105,11 @@ this line (`ENV_WARNING` in `src/helper/stores/env_file.ts`; JSON `warning`).
 | `authsome`    | authsome (Python CLI)                       | write-only           | verified | yes → **experimental** | No add-one-key command, so a fresh 0700 folder under `~/.keystand/run` gets one 0600 `.env` with `VAR='<key>'`, `authsome onboard` runs there (env from scratch, nothing in argv or env) and the folder is deleted in a `finally`. Every write runs `onboard --scan-only` first: a var no provider reads is not ready (`not_configured`); a provider already holding another key is `name_taken` and refused in store (a plain onboard would overwrite it), unless it is exactly a key the ledger put there: each ledger copy at that provider is read from Keystand's own readable store and handed to the scan, which says match or different without showing a value. A pointer alone is not enough (the user may have swapped in their own key since), and an owner with no copy left counts as not ours. Delete gets the key from the ledger's own readable copy (the Keychain is deleted last), scans, and runs `authsome logout <provider>` only when authsome holds exactly that value (`left_alone` otherwise; no copy left: nothing deleted, the command is named). Agents run `authsome run -- <cmd>` |
 
 **label**: `verified` means the store's real lifecycle (place, find, delete, a foreign item left alone, no key in argv,
-env or output) passed `tools/live_stores.sh` against the real tool or server
-([results](research/stores-live-results-2026-12-14.md)); everything else is `beta`, as is any store with no such run.
-`aws-sm` is beta because only LocalStack ran, not a real AWS account; `env`, `keychain`, `wincred` and `op` have unit
-tests only. The label lives in one place, `src/helper/stores/verified.ts` (with the evidence), and shows in
-`keystand doctor` and `keystand stores`. It is separate from `experimental` (flags not checked against the tool's docs).
+env or output) passed `tools/live_stores.sh` against the real tool or server (the live results are in `docs/research`);
+everything else is `beta`, as is any store with no such run. `aws-sm` is beta because only LocalStack ran, not a real
+AWS account; `env`, `keychain`, `wincred` and `op` have unit tests only. The label lives in one place,
+`src/helper/stores/verified.ts` (with the evidence), and shows in `keystand doctor` and `keystand stores`. It is
+separate from `experimental` (flags not checked against the tool's docs).
 
 Experimental stores only work when listed in the global config. Write-only stores can't be reuse sources.
 
