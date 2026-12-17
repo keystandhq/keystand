@@ -11,6 +11,10 @@ export const SIGNIN_DRIVE_ROUTES = ["auto", "sso", "email", "autofill"];
 /** an emailed-code sender: an address or a domain (the recipe's signIn.emailCode.from) */
 export const SENDER_RE = /^(?:[A-Za-z0-9._%+-]{1,64}@)?[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63})+$/;
 
+/** The recipe's own sender: a fragment of the From line ("godaddy"), an address or a domain, 1-120 characters (what the
+ *  recipe lint allows; a recipe is signed or reviewed). A caller's --email-from stays SENDER_RE and the site's domains. */
+export const RECIPE_SENDER_RE = /^[A-Za-z0-9@._%+-]{1,120}$/;
+
 /** The recipe's signIn, reduced to what the extension reads (sso list, emailCode {from, since}); else null. */
 export function signInOf(x: unknown): Obj | null {
   if (!x || typeof x !== "object" || Array.isArray(x)) return null;
@@ -19,7 +23,7 @@ export function signInOf(x: unknown): Obj | null {
     out.sso = o.sso.filter((p: unknown) => typeof p === "string" && (P.PROVIDERS as readonly string[]).includes(p));
   }
   const ec = o.emailCode;
-  if (ec && typeof ec === "object" && typeof ec.from === "string" && SENDER_RE.test(ec.from)) {
+  if (ec && typeof ec === "object" && typeof ec.from === "string" && RECIPE_SENDER_RE.test(ec.from)) {
     out.emailCode = { from: ec.from.toLowerCase(), ...(Number.isInteger(ec.since) ? { since: ec.since } : {}) };
   }
   return Object.keys(out).length ? out : null;

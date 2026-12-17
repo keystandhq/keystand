@@ -676,7 +676,7 @@ test("email code: asks for the code, then types it and submits; needs the recipe
   assert.deepStrictEqual(typed.clicks, ["verify"]);
   assert.strictEqual(run(codePage, LOGIN, { emailCode: false }).res.reason, "email-code-unconfigured");
   assert.strictEqual(run(codePage, LOGIN, { emailCode: true, policy: { ...ALL, email_codes: false } }).res.reason, "policy");
-  assert.strictEqual(run(codePage, LOGIN, { emailCode: true, tried: { code: true } }).res.reason, "code-rejected");
+  assert.strictEqual(run(codePage, LOGIN, { emailCode: true, tried: { code: true, codeMs: 9000 } }).res.reason, "code-rejected");
 });
 
 test("email entry for a code: the profile email, only with a configured sender", () => {
@@ -1383,4 +1383,19 @@ test("background: a New Organization button that leads nowhere is pressed at mos
   await vm.runInContext("trySignIn", ctx)(7, { site: "example", domains: ["example.com"], startUrl: "https://app.example.com/keys" }, ALL, []);
   assert.ok(looks > 2, `looks ${looks}`);
   assert.strictEqual(presses, 2);
+});
+
+test("email code: the old code screen right after the code went in is waited out, not code-rejected", () => {
+  const r = run(codePage, LOGIN, { emailCode: true, tried: { code: true, codeMs: 800 } });
+  assert.deepStrictEqual(r.res, { route: "email-code", outcome: "waiting" });
+  assert.deepStrictEqual(r.clicks, []);
+});
+
+test("email code: rejected by an error at the code field at once, or by the same screen after the grace", () => {
+  const errPage = ["body", ["h1", "Check your email"], ["form", ["input", { name: "code", id: "code", autocomplete: "one-time-code" }], ["div", { role: "alert" }, "Invalid code"], ["button", { id: "verify", type: "submit" }, "Verify"]]];
+  assert.strictEqual(run(errPage, LOGIN, { emailCode: true, tried: { code: true, codeMs: 500 } }).res.reason, "code-rejected");
+  assert.strictEqual(run(codePage, LOGIN, { emailCode: true, tried: { code: true, codeMs: 7000 } }).res.reason, "code-rejected");
+  // an "invalid" text elsewhere on the page (outside the code form) is not a rejection
+  const other = ["body", ["div", { role: "alert" }, "Invalid promo"], ...codePage.slice(1)];
+  assert.strictEqual(run(other, LOGIN, { emailCode: true, tried: { code: true, codeMs: 500 } }).res.outcome, "waiting");
 });

@@ -1390,7 +1390,17 @@ function signInPage(arg) {
     const singles = codeFields.filter((el) => !inGroup(el));
     const group = Array.isArray(codeGroup) && !singles.length ? codeGroup : null;
     if (!group && (codeGroup || singles.length !== 1 || splitBoxes.length >= 4)) return stop("email-code", "code-field-unknown");
-    if (tried.code) return stop("email-code", "code-rejected");
+    if (tried.code) {
+      // The code went in. Rejected only by an error tied to the code field, or the same code screen still there after a
+      // grace period; right after the press the old field may still be in the DOM while the site moves on.
+      const form0 = (group ? group[0] : singles[0]).closest("form") || document.body;
+      const invalid = [...(group || singles)].some((el) => el.getAttribute("aria-invalid") === "true");
+      const msg = vis('[role=alert], [aria-live=assertive], [class*=error i], [class*=invalid i], [id*=error i]', form0).map((el) => lower(el.innerText)).join(" ");
+      const bad = invalid || /\b(invalid|incorrect|wrong|expired|didn't match|did not match|doesn't match|does not match|not valid|try again)\b/.test(msg);
+      if (bad) return stop("email-code", "code-rejected");
+      if (!(typeof tried.codeMs === "number" && tried.codeMs >= 6000)) return { route: "email-code", outcome: "waiting" };
+      return stop("email-code", "code-rejected");
+    }
     if (!a.code) {
       // A form that shows its code box next to the email box (Kimi): no code has been asked for yet, so the
       // email step below sends one first; only after that does the run wait for the emailed code.

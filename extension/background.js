@@ -1100,7 +1100,7 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
     // The site's pop-ups, for this one step (policy sso_popups): a provider press may open its window.
     const allowed = watching && ssoOk && !tried.sso && providers.length ? await allowSitePopups(t.url, domains, pol).catch(() => null) : null;
     if (allowed && allowed.rule) ownRule = allowed.rule;
-    const r = await inSignIn(cur, { where, provider, profile, providers, listed, domains, signup, code, name: accountName, tried: { ...tried }, only: only === "popup" ? "sso" : only,
+    const r = await inSignIn(cur, { where, provider, profile, providers, listed, domains, signup, code, name: accountName, tried: { ...tried, codeMs: tried.codeAt ? Date.now() - tried.codeAt : null }, only: only === "popup" ? "sso" : only,
       emailCode: !!(cfg.emailCode && cfg.emailCode.from), discover: pol.email_codes === true, trustedAt: onChooser,
       policy: { sign_in: pol.sign_in, sign_up: pol.sign_up, accept_terms: pol.accept_terms, email_codes: pol.email_codes,
         magic_links: pol.magic_links, consent: pol.consent } }).catch(() => null);
@@ -1240,7 +1240,11 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
       // The send press may bring up a CAPTCHA (drawn a moment later): look for ~3 s before anything else happens.
       if (await captchaAfterPress(cur, where, 6)) return captchaStop("email-code");
     }
-    if (r.route === "email-code" && r.outcome === "filled") { tried.code = true; code = null; }
+    if (r.route === "email-code" && r.outcome === "filled") {
+      tried.code = true; tried.codeAt = Date.now(); code = null;
+      // the site takes the code and moves on: give it a moment before the old code screen is looked at again
+      await waitUrlChange(cur, t.url, 6000).catch(() => false);
+    }
     if ((r.route === "consent" || r.consent) && !r.returning && !log.some((e) => String(e.event).startsWith("consent accepted"))) {
       log.push(signInEvent("consent", { site: recipe.site, provider: r.provider, broad: r.broad === true }));
     }
