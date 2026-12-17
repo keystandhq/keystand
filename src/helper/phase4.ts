@@ -327,7 +327,7 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }): Promise<Res> {
   }
   let pwProfile: string | null = null;
   if (pwBrowser) {
-    const p = pwProfileFor(await readBrowser(h.o.home), {
+    const p = await pwProfileFor(await readBrowser(h.o.home), {
       named: typeof b.profile === "string" && b.profile ? b.profile : null,
     });
     if ("error" in p) return [409, { error: p.error, kind: "profile" }];
@@ -419,6 +419,15 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }): Promise<Res> {
       let r: Obj;
       try {
         const isApi = recipe.kind === "api" && Array.isArray(recipe.apiSteps);
+        if (pwBrowser && !isApi && typeof wantAccount === "string") {
+          // before the approval and before any Chrome is touched: a refusal makes nothing, so fl.get drops the row
+          const p = await pwProfileFor(await readBrowser(h.o.home), {
+            named: typeof b.profile === "string" && b.profile ? b.profile : null,
+            account: wantAccount,
+          });
+          if ("error" in p) throw new MintFailed(409, { error: p.error, kind: "profile" }, false);
+          pwProfile = p.profile;
+        }
         // A new key is about to be made (reuse and adopt found none; they never get here): mint_approval decides who
         // approves it (popup / terminal / trusted), for a browser mint and a kind: "api" one alike. The pending row is
         // already written; a refusal clicks nothing, so fl.get drops it.
@@ -924,7 +933,9 @@ async function revokeOnSiteRun(
   let want = revokeProfile(h, e);
   let pwProfile: string | null = null;
   if (pwBrowser) {
-    const p = pwProfileFor(await readBrowser(h.o.home), { made: typeof e.profile === "string" ? e.profile : null });
+    const p = await pwProfileFor(await readBrowser(h.o.home), {
+      made: typeof e.profile === "string" ? e.profile : null,
+    });
     if ("error" in p) return [409, { error: p.error, kind: "profile" }];
     pwProfile = p.profile;
   }
@@ -1044,7 +1055,10 @@ export async function matchRoute(h: Helper, b: Obj): Promise<Res> {
       typeof b.cwd === "string" && isAbsolute(b.cwd) ? b.cwd : null,
     );
     const pwp = pwBrowser
-      ? pwProfileFor(await readBrowser(h.o.home), { made: typeof e.profile === "string" ? e.profile : null })
+      ? await pwProfileFor(await readBrowser(h.o.home), {
+        named: typeof b.profile === "string" && b.profile ? b.profile : null,
+        made: typeof e.profile === "string" ? e.profile : null,
+      })
       : { profile: null };
     if ("error" in pwp) return [409, { error: pwp.error, kind: "profile" }];
     const rt = pwBrowser ? { target: null, error: null } as const : await h.route(revokeProfile(h, e), e.site, null);
