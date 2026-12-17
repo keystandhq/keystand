@@ -87,14 +87,20 @@ const sitePages: Record<string, any> = Object.fromEntries(
     .map((d) => [d.site, d]),
 );
 
-Deno.test("the free-tier hub: grouped cards with a logo tile, the command and only the badges the data supports", () =>
+Deno.test("the free-tier hub: filterable cards with a logo tile, the command and only the badges the data supports", () =>
   withSite(async (out) => {
     const html = await read(out, "free-ai-api-keys/index.html");
     const md = await read(out, "free-ai-api-keys.md");
-    const groups = [...html.matchAll(/<section class="fk-g[^"]*" id="([a-z-]+)"/g)].map((m) => m[1]);
-    assertEquals(groups[0], "llm-tokens", "LLM tokens first");
-    const jump = html.match(/<nav class="fk-jump"[^>]*>([\s\S]*?)<\/nav>/)?.[1] ?? "";
-    assertEquals([...jump.matchAll(/href="#([a-z-]+)"/g)].map((m) => m[1]), groups, "one chip per group");
+    const chips = [...html.matchAll(/<input type="radio" name="fk-cat" id="fk-c-([a-z-]+)"/g)].map((m) => m[1]);
+    assertEquals(chips.slice(0, 3), ["all", "llm-tokens", "web-search"], "All, then LLM tokens, then web search");
+    assert(chips.length <= 10, "at most ten chips");
+    assert(html.includes('id="fk-nocard"'), "the no-card filter");
+    assert(!html.includes('<section class="fk-g') && !html.includes('href="#llm-tokens"'), "one grid, no jump links");
+    const cats = [...html.matchAll(/<li class="fk-card" data-cat="([a-z-]+)"/g)].map((m) => m[1]);
+    assertEquals([...new Set(cats)].sort(), chips.slice(1).sort(), "every card is under a chip, every chip has cards");
+    for (const id of chips.slice(1)) {
+      assert(html.includes(`.fk:has(#fk-c-${id}:checked) .fk-card:not([data-cat="${id}"]){display:none}`), id);
+    }
     const cards = [...html.matchAll(/<li class="fk-card"[\s\S]*?<\/li>/g)].map((m) => m[0]);
     const free = Object.values(sitePages).filter((d) => d.pricing?.value?.freeTier === true);
     assertEquals(cards.length, free.length, "one card per free tier, each site once");

@@ -1545,28 +1545,18 @@ const FREE_GROUPS: {
   {
     id: "images-video",
     name: "Free images and video",
-    chip: "Images and video",
+    chip: "Media",
     line: "Generate pictures and clips.",
     cats: ["image-video"],
     hue: 326,
     icon: '<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.6"/><path d="m21 16-5-5-9 9"/>',
   },
   {
-    id: "memory",
-    name: "Free embeddings and vector search",
-    chip: "Agent memory",
-    line: "Memory for your agent.",
+    id: "agents",
+    name: "Free agent tools and memory",
+    chip: "Agents",
+    line: "Sandboxes, tool calls, background jobs and vector search.",
     cats: ["embeddings", "vector-db"],
-    hue: 256,
-    icon:
-      '<circle cx="6" cy="18" r="2.2"/><circle cx="18" cy="15" r="2.2"/><circle cx="11" cy="6" r="2.2"/><path d="m7.2 16.2 2.8-8.3m2.3-.3 4.6 5.7M8.1 17.6l7.7-2"/>',
-  },
-  {
-    id: "agent-tools",
-    name: "Free agent tools",
-    chip: "Agent tools",
-    line: "Sandboxes, tool calls and background jobs.",
-    cats: [],
     sites: ["composio", "e2b", "trigger-dev"],
     hue: 24,
     icon: '<rect x="4" y="8" width="16" height="12" rx="4"/><path d="M12 8V4m-3 9h.01M15 13h.01M9.5 16.5h5"/>',
@@ -1574,7 +1564,7 @@ const FREE_GROUPS: {
   {
     id: "backend",
     name: "Free databases and hosting",
-    chip: "Database and hosting",
+    chip: "Databases",
     line: "Somewhere to put the app and its data.",
     cats: ["database", "hosting", "auth"],
     hue: 152,
@@ -1584,7 +1574,7 @@ const FREE_GROUPS: {
   {
     id: "email",
     name: "Free email and texts",
-    chip: "Email and texts",
+    chip: "Email",
     line: "Send from your app.",
     cats: ["email"],
     sites: ["twilio"],
@@ -1594,7 +1584,7 @@ const FREE_GROUPS: {
   {
     id: "logs",
     name: "Free logs and analytics",
-    chip: "Logs and analytics",
+    chip: "Logs",
     line: "See what broke and who showed up.",
     cats: ["observability"],
     hue: 42,
@@ -1632,7 +1622,7 @@ function freeTile(p: Page): string {
 const FK_CHECK =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg>';
 
-function freeCard(p: Page): string {
+function freeCard(p: Page, cat: string): string {
   const cmd = `${CLI} get ${p.site}`;
   const text = freeText(p), lead = freeLead(p.site, text), period = freePeriod(text), card = cardNeeded(p);
   const badges = [
@@ -1640,9 +1630,9 @@ function freeCard(p: Page): string {
     card === false && `<span class="fk-badge fk-b-nocard">${FK_CHECK}No card needed</span>`,
     card === true && `<span class="fk-badge fk-b-card">Card needed</span>`,
   ].filter(Boolean).join("");
-  return `<li class="fk-card"${card === false ? " data-nocard" : ""} data-site="${esc(p.site)}" data-search="${
-    esc(searchHay(p))
-  }">
+  return `<li class="fk-card" data-cat="${cat}"${card === false ? " data-nocard" : ""} data-site="${
+    esc(p.site)
+  }" data-search="${esc(searchHay(p))}">
     <div class="fk-top">${freeTile(p)}<h3><a href="/get/${p.site}/">${esc(short(p))}</a></h3></div>
     ${lead ? `<p class="fk-lead"><b>${esc(lead[0])}</b> <span>${esc(lead[1])}</span></p>` : ""}
     <p class="fk-what">${esc(text)}</p>
@@ -1662,8 +1652,6 @@ function renderFreeHtml(pages: Page[]): string {
   const desc =
     `Free LLM tokens, web search, voice, databases and more: ${freeN} APIs with a free tier, ${noCardN} with no card needed. One command gets each key.`;
   const counts = (ps: Page[]) => `<i class="n-all">${ps.length}</i><i class="n-nocard">${ps.filter(noCard).length}</i>`;
-  const svg = (icon: string) =>
-    `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icon}</svg>`;
   // the header's scatter of logos: marks we have vendored, from sites on this page
   const art = rows.filter((p) => ICONS[p.site]?.kind === "simple-icons");
   const pick = [
@@ -1681,9 +1669,21 @@ function renderFreeHtml(pages: Page[]): string {
     "neon",
   ].map((id) => art.find((p) => p.site === id)).filter((p): p is Page => !!p);
   for (const p of art) if (pick.length < 12 && !pick.includes(p)) pick.push(p);
-  const filter = (id: string, label: string, on = false) =>
-    `<label for="fk-${id}"><input type="radio" name="fk" id="fk-${id}"${on ? " checked" : ""}>${label}</label>`;
-  const body = `<div class="wrap fk">
+  const chip = (id: string, label: string, ps: Page[], on = false) =>
+    `<label><input type="radio" name="fk-cat" id="fk-c-${id}"${on ? " checked" : ""}>${esc(label)}${
+      counts(ps)
+    }</label>`;
+  // one grid, dealt round-robin from the groups, so the first screen of "All" has a bit of everything
+  const deck: string[] = [];
+  for (let i = 0; deck.length < freeN; i++) {
+    for (const g of groups) if (g.pages[i]) deck.push(freeCard(g.pages[i], g.id));
+  }
+  // which cards a chip shows, and the empty note when "No card needed" leaves it with none
+  const only = groups.map((g) =>
+    `.fk:has(#fk-c-${g.id}:checked) .fk-card:not([data-cat="${g.id}"]){display:none}` +
+    (g.pages.some(noCard) ? "" : `.fk:has(#fk-c-${g.id}:checked):has(#fk-nocard:checked) .fk-none{display:block}`)
+  ).join("");
+  const body = `<div class="wrap fk"><style>${only}</style>
   <header class="fk-head"><div class="fk-head-copy">
     <nav class="crumbs" aria-label="Breadcrumb"><a href="/get/">${SECTION}</a><span aria-hidden="true">›</span>Free tiers</nav>
     <h1><span>Free API keys.</span> <span>Build something tonight.</span></h1>
@@ -1691,28 +1691,15 @@ function renderFreeHtml(pages: Page[]): string {
   </div>
   <div class="fk-art" aria-hidden="true">${pick.map((p) => tile(p, "lg")).join("")}</div></header>
   <div class="fk-bar">
-    <div class="fk-bar-top"><p class="fk-want">I want free&hellip;</p>
-    <fieldset class="fk-filter"><legend class="fk-sr">Show</legend>${filter("all", "All", true)}${
-    filter("nocard", `${FK_CHECK}No card needed`)
-  }</fieldset></div>
-    <nav class="fk-jump" aria-label="I want free">${
-    groups.map((g) =>
-      `<a href="#${g.id}" style="--h:${g.hue}"${g.pages.some(noCard) ? " data-nocard" : ""}>${svg(g.icon)}${
-        esc(g.chip)
-      }${counts(g.pages)}</a>`
-    ).join("")
-  }</nav>
+    <div class="fk-bar-top"><h2 class="fk-want">I want free&hellip;</h2>
+    <label class="fk-nc"><input type="checkbox" id="fk-nocard">${FK_CHECK}No card needed</label></div>
+    <fieldset class="fk-chips"><legend class="fk-sr">What you want free</legend>${chip("all", "All", rows, true)}${
+    groups.map((g) => chip(g.id, g.chip, g.pages)).join("")
+  }</fieldset>
   </div>
-  ${
-    groups.map((g, i) =>
-      `<section class="fk-g${i ? "" : " fk-first"}" id="${g.id}" style="--h:${g.hue}" data-cat-group>
-  <div class="fk-gh"><span class="fk-gi">${svg(g.icon)}</span><div><h2>${esc(g.name)}<small>${
-        counts(g.pages)
-      }</small></h2><p>${esc(g.line)}</p></div></div>
-  <ul class="fk-grid">${g.pages.map(freeCard).join("\n")}</ul>
-</section>`
-    ).join("\n  ")
-  }
+  <ul class="fk-grid">${deck.join("\n")}</ul>
+  <p class="fk-none">No free tier here without a card. Turn off &ldquo;No card needed&rdquo; or pick another.</p>
+  <label class="fk-more"><input type="checkbox" id="fk-more">Show all<i class="n-all">${freeN}</i><i class="n-nocard">${noCardN}</i></label>
   <details class="fk-table" id="table"><summary>All ${freeN} in one table</summary>
   <div class="table-wrap"><table><thead><tr><th>Site</th><th>Card needed</th><th>Paid from</th><th>Env var</th><th>Pricing read</th></tr></thead><tbody>${
     rows.map((p) => {
