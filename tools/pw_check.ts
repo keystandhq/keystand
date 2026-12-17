@@ -64,13 +64,13 @@ function saysNoCredits(body: string): boolean {
   }
 }
 
-/** The check right after a mint. Some sites' new keys answer 401 for the first seconds (New Relic), so only `invalid`
- * is asked again, after each wait; any other answer stands at once. */
+/** The check right after a mint. Some sites' new keys answer 401 for the first seconds (New Relic) or minutes (Deepgram),
+ * so only `invalid` is asked again, after each wait; any other answer stands at once. */
 export async function checkNewKey(
   recipe: Parameters<typeof checkKey>[0],
   key: string,
   fetchFn: typeof fetch = fetch,
-  waits: readonly number[] = [5_000, 15_000, 30_000],
+  waits: readonly number[] = [5_000, 15_000, 30_000, 60_000, 90_000],
   sleep: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms)),
 ): Promise<CheckVerdict> {
   let v = await checkKey(recipe, key, fetchFn);
