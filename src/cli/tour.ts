@@ -111,12 +111,13 @@ export function realIO(c: Ctx, profile: string | null = null, deps: PlanDeps = {
     },
     assess: async (site) => {
       const d = await gather(c, profile, deps);
-      const plan = await buildPlan([site], d);
-      const row = plan.sites[0];
       // a key counts only if it is the run's account's: a row with no recorded account or profile is not
       const who = await runAccount(c.home, Deno.cwd(), profile);
       const is = (v: unknown) => typeof v === "string" && who!.names.includes(v.toLowerCase());
       const ours = (e: Obj) => !who || is(e.profile) || is(e.account);
+      // readiness is judged on this account's keys too: other accounts' keys must not make it "say which of the N"
+      const plan = await buildPlan([site], { ...d, ledger: d.ledger.filter(ours) });
+      const row = plan.sites[0];
       const live = d.ledger.filter((e) =>
         e && e.site === site && e.status === "active" && e.valueKnown !== false && typeof e.id === "string"
       );

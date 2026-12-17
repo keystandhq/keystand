@@ -826,3 +826,22 @@ Deno.test("tour: another account's ledger rows don't hide that this profile is s
     await h.apis.stop();
   }
 });
+
+// The real readiness check, not a forced "ready": 1.0.13 passed the tests above and still said "Say which of the 4".
+Deno.test("tour: other accounts' keys don't change whether the site is ready for this account", async () => {
+  const look = async (rows: Obj[]) => {
+    const d = await home();
+    await Deno.mkdir(d, { recursive: true });
+    await Deno.writeTextFile(`${d}/ledger.json`, JSON.stringify(rows));
+    const h = harness();
+    try {
+      return await realIO(h.ctxFor(d), "new@example.com", { helper: async () => null }).assess("deepgram");
+    } finally {
+      await h.apis.stop();
+    }
+  };
+  const none = await look([]);
+  const four = await look(OTHERS);
+  assert(!JSON.stringify(four.firstStep ?? "").includes("Say which"));
+  assertEquals([four.group, four.firstStep, four.instant], [none.group, none.firstStep, null]);
+});
