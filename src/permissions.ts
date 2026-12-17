@@ -79,7 +79,7 @@ export const CHECK_HOSTS: readonly string[] = [
   "gen.pollinations.ai",
   "api.upstage.ai",
   "api.friendli.ai",
-  "us.i.posthog.com",
+  "us.posthog.com",
   "api.dev.runwayml.com",
   "api.figma.com",
   "synap402.com",
