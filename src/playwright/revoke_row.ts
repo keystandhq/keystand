@@ -113,6 +113,10 @@ export async function revokeRow(page: RevokePage, engine: string, a: RevokeArgs)
   }
   if (!ready) return fail("step-failed", "Key list didn't load");
 
+  // what the list shows before anything is pressed: the proof afterwards is judged against it
+  const rowsBefore = await callEngine<Row[] | null>(page, engine, "listKeyRows", null).catch(() => null);
+  const emptyBefore = await callEngine<string[] | null>(page, engine, "emptyListMessages", null).catch(() => null);
+
   const r = await callEngine<Row>(page, engine, "listKeyRows", {
     click: {
       ...ident,
@@ -182,7 +186,18 @@ export async function revokeRow(page: RevokePage, engine: string, a: RevokeArgs)
     const rows = await callEngine<Row[] | null>(page, engine, "listKeyRows", null).catch(() => null);
     if (!Array.isArray(rows)) return false;
     const still = rows.filter(ours);
-    return !still.length || still.every((x: Row) => /revoked|inactive|disabled|deleted/i.test(x.text));
+    if (still.length) return still.every((x: Row) => /revoked|inactive|disabled|deleted/i.test(x.text));
+    // No row of ours. After a lost confirm, or on a list that had other rows, that alone proves nothing (the list may
+    // not have drawn): one of the other rows must be back, or, for the only row, a new empty-list message.
+    const others = Array.isArray(rowsBefore) ? rowsBefore.filter((x: Row) => !ours(x)) : [];
+    if (!confirmLost && Array.isArray(rowsBefore) && !others.length) return true;
+    if (others.length) {
+      return rows.some((x: Row) =>
+        others.some((o: Row) => (o.display ? x.display === o.display : !!o.text && x.text === o.text))
+      );
+    }
+    const empty = await callEngine<string[] | null>(page, engine, "emptyListMessages", null).catch(() => null);
+    return Array.isArray(emptyBefore) && Array.isArray(empty) && empty.some((m) => !emptyBefore.includes(m));
   };
   let proved = false;
   for (let i = 0; i < 10 && !proved; i++) {
@@ -196,7 +211,10 @@ export async function revokeRow(page: RevokePage, engine: string, a: RevokeArgs)
     proved = await gone();
   }
   if (!proved && confirmLost) {
-    return fail("step-failed", "The confirm answered nothing after the press, and the row is still on the page");
+    return fail(
+      "step-failed",
+      "The confirm answered nothing after the press, and the keys list doesn't prove the row is gone",
+    );
   }
   return { revoked: proved, by: r.by, display: r.display ?? null, rowText: r.rowText ?? null, confirmLost };
 }

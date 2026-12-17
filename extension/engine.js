@@ -1373,6 +1373,19 @@ function describePage(opts) {
 // the row's text, and any internal key ID the page carries (data-* attributes, links, React keys).
 // Pages that show no masked key at all (e.g. "name (d3f)") fall back to table/grid rows
 // (tbody tr, [role=row]) with display null; those rows can only be picked by click.rowText.
+// The visible "you have no keys" messages on the page. A revoke of the only row is proven by one of these that was not
+// there before the press: zero rows alone is also what a spinner or a list that failed to draw looks like.
+function emptyListMessages() {
+  const RE = /^(no (?:\w+ ){0,3}(?:api |access )?(?:keys?|tokens?|credentials?)\b|you (?:don['’]t|do not) have any\b.{0,40}\b(?:keys?|tokens?)\b|you have no\b.{0,40}\b(?:keys?|tokens?)\b)/i;
+  const out = new Set();
+  for (const el of document.body ? document.body.querySelectorAll("*") : []) {
+    if (!(el.offsetWidth || el.offsetHeight || el.getClientRects().length)) continue;
+    const t = (el.innerText || "").replace(/\s+/g, " ").trim();
+    if (t.length < 200 && RE.test(t) && !/loading|…|\.\.\./i.test(t)) out.add(t);
+  }
+  return [...out];
+}
+
 async function listKeyRows(opts) {
   // A word ending in "..." / "…" ("Search everything...", "Checking status…") is UI text, not a mask:
   // a dotted mask needs 2+ shown characters after the dots ("sk-...WxYz"); bullets may end the display.
