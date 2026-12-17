@@ -13,7 +13,7 @@ Keystand setup
 
      It will      sign in, make API keys, delete them,
                   read sign-in codes from your email
-     Good to know keys are saved in .env, which your agents can read
+     Keys go to   .env  (1Password detected, if you'd rather)
      You confirm  you are 18 or older. If a site asks, Keystand confirms that for you
      Terms: https://keystand.dev/terms/
 
