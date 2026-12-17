@@ -106,6 +106,25 @@ Deno.test("outcome: pair success says who, with no paths, folder names or storag
   ends(r.text, /^✓ Paired with jane\.doe@example\.com$/, /^Next: keystand init/);
   assert(!/Default|keychain|\/fake|\.json|43 characters|popup|reload|6-digit/i.test(r.text), r.text);
 });
+Deno.test("outcome: the paste prompt is one plain line, and success names the profile when there is no email", async () => {
+  const t = await ctx();
+  const { io } = pio();
+  const prompts: string[] = [];
+  io.term.hidden = (p) => (prompts.push(p), Promise.resolve(TOKEN));
+  io.account = () => Promise.resolve(null);
+  assertEquals(await cmdPairPlaywright(t.c, {}, io), 0, t.text());
+  assertEquals(prompts, ["Paste the token and press Enter (it won't show): "]);
+  ends(t.text(), /^✓ Paired with your Chrome profile "Default"$/, /^Next: keystand init/);
+  assert(!t.text().includes(TOKEN));
+  // the same line when the clipboard is being watched at the same time
+  const u = await ctx();
+  prompts.length = 0;
+  io.copyClick = async (_p, _d, _s, paste) => await paste!();
+  io.keychain.get = () => Promise.resolve(null);
+  io.keychain.has = () => Promise.resolve(false);
+  assertEquals(await cmdPairPlaywright(u.c, {}, io), 0, u.text());
+  assertEquals(prompts, ["Paste the token and press Enter (it won't show): "]);
+});
 Deno.test("outcome: no ✓ unless Chrome answered", async () => {
   let r = await pair({ ping: false });
   assertEquals(r.code, 0);

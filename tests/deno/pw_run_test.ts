@@ -942,6 +942,52 @@ pwTest({
   },
 });
 
+pwTest({
+  name: "playwright revoke: a typed confirm finds its one field by the input's effective type (type=input is text)",
+  ignore: !HAVE,
+  async fn() {
+    const page1 = (fields: string) =>
+      `<!doctype html><title>keys</title>
+<table><tbody><tr id=ours><td>ks-test-ours</td><td><button id=del>Delete</button></td></tr></tbody></table><p id=none hidden>No API keys yet</p>
+<div id=dlg role=dialog style="display:none"><p>Enter DELETE to confirm</p>${fields}<input type=checkbox><input type=PASSWORD><input type=search><button id=cf>Confirm</button></div>
+<script>window.pressed=false; del.onclick=()=>{dlg.style.display='block'}; cf.onclick=()=>{ window.pressed=true; if(w.value!=='DELETE') return; ours.remove();none.hidden=false;dlg.style.display='none'; localStorage.gone=1}; if(localStorage.gone){ours.remove();none.hidden=false}</script>`;
+    const target = { ...divTarget, revoke: { ...divTarget.revoke, confirmType: "DELETE", confirmButton: "Confirm" } };
+    await withPage("divs.test", { "/**": page1('<input type="input" id=w>') }, async (page) => {
+      const r = await runRevoke(page, target, divOpts);
+      assertEquals(r.status, "revoked", JSON.stringify(r));
+    });
+    await withPage("divs.test", { "/**": page1('<input type="input" id=w><input type=text>') }, async (page) => {
+      const r = await runRevoke(page, target, divOpts);
+      assertEquals(r.status, "error", JSON.stringify(r));
+      assertEquals(await page.evaluate(() => (globalThis as any).pressed), false);
+    });
+  },
+});
+
+pwTest({
+  name: "playwright revoke: a row menu that opens on hover is closed before the page is marked, so its Delete is found",
+  ignore: !HAVE,
+  async fn() {
+    const html = `<!doctype html><title>keys</title>
+<table style="margin-top:120px"><tbody><tr id=ours><td>ks-test-ours</td><td id=cell><button id=act aria-label="Actions" style="display:block">...</button>
+<div id=menu role=menu style="display:none"><button role=menuitem id=mi>Delete</button></div></td></tr></tbody></table><p id=none hidden>No API keys yet</p>
+<button id=decoy style="margin-top:200px" onclick="window.wrong=true">Delete</button>
+<div id=dlg role=dialog style="display:none"><p>Delete this key?</p><button id=cf>Confirm</button></div>
+<script>window.wrong=false; let t; const open=()=>{clearTimeout(t);menu.style.display='block'};
+act.onclick=open; cell.onmouseenter=open; cell.onmouseleave=()=>{t=setTimeout(()=>{menu.style.display='none'},500)};
+mi.onclick=()=>{menu.style.display='none';dlg.style.display='block'}; cf.onclick=()=>{ours.remove();none.hidden=false;dlg.style.display='none'; localStorage.gone=1}; if(localStorage.gone){ours.remove();none.hidden=false}</script>`;
+    const target = {
+      ...divTarget,
+      revoke: { rowText: "{label}", rowButton: "Actions", menuItem: "Delete", confirmButton: "Confirm" },
+    };
+    await withPage("divs.test", { "/**": html }, async (page) => {
+      const r = await runRevoke(page, target, divOpts);
+      assertEquals(r.status, "revoked", JSON.stringify(r));
+      assertEquals(await page.evaluate(() => (globalThis as any).wrong), false);
+    });
+  },
+});
+
 const PLAIN_MODAL = (says: string) =>
   `<!doctype html><title>keys</title>
 <table><tbody><tr id=ours><td>ks-test-ours</td><td><button id=del>Delete</button></td></tr></tbody></table><p id=none hidden>No API keys yet</p>

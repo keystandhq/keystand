@@ -1,0 +1,53 @@
+{
+  "format": 1,
+  "site": "composio",
+  "about": "Key pattern catalog for one provider (docs/research/key-masks.md §7). Regexes are full-matched. No key values: selfTest entries are specs expanded into obviously fake values at test time.",
+  "keyTypes": [
+    {
+      "id": "composio.project",
+      "site": "composio",
+      "displayName": "Composio project API key",
+      "secret": true,
+      "regex": "ak_[A-Za-z0-9_-]{20}",
+      "prefixes": [
+        "ak_"
+      ],
+      "length": {
+        "min": 23,
+        "max": 23
+      },
+      "alphabet": "base64url",
+      "prefixCollisions": [],
+      "needsContext": null,
+      "envVars": [
+        "COMPOSIO_API_KEY"
+      ],
+      "brief": null,
+      "recipe": "recipes/composio.json",
+      "display": {
+        "shape": "UNKNOWN",
+        "confidence": "guess"
+      },
+      "shownOnce": false,
+      "listApi": null,
+      "regexFrom": "live observation of current project keys (length and alphabet only)",
+      "confidence": "live",
+      "sources": [
+        {
+          "kind": "live",
+          "url": "https://dashboard.composio.dev/",
+          "checked": "2026-12-17",
+          "note": "current project keys: ak_ and 20 characters, 23 in all, under the generic 24-character minimum"
+        }
+      ],
+      "selfTest": {
+        "matches": [
+          {
+            "prefix": "ak_",
+            "len": 23
+          }
+        ]
+      }
+    }
+  ]
+}

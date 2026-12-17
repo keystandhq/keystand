@@ -48,6 +48,25 @@ async function userRecipeOk(f: string, r: unknown, warn: (m: string) => void): P
   return false;
 }
 
+/** Why the user's own recipe file for `site` can't run (not JSON, or fails lint); null when there is none or it is fine.
+ * resolveRecipe skips such a file, which is right for listing and checking; anything that can make a key asks this
+ * first, or another recipe would run in its place. */
+export async function userRecipeProblem(site: string, p: Places): Promise<string | null> {
+  if (!pyMatch(SITE_RE, site || "")) return null;
+  const f = join(p.userRecipes, `${site}.json`);
+  if (!(await fs.exists(f))) return null;
+  let why: string;
+  try {
+    const [errs] = lintAny(JSON.parse(await fs.readText(f)), site);
+    if (!errs.length) return null;
+    why = errs.slice(0, 3).join("; ") + (errs.length > 3 ? ` (and ${errs.length - 3} more)` : "");
+  } catch {
+    why = "it can't be read as JSON";
+  }
+  return `your recipe ${f} doesn't load: ${why}. Nothing was done: the official recipe doesn't run in its place. ` +
+    `Fix it (keystand recipe lint --user) or remove it (keystand recipe rm ${site})`;
+}
+
 const verifiedCache = new Map<string, Obj | null>();
 
 async function loadVerified(

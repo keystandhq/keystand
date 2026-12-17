@@ -60,3 +60,21 @@ Deno.test("sign-in: a consent page with no accept button before any press is sti
   const r = await run([{ url: G, r: gone }]);
   assertEquals([r.ok, r.reason], [false, "no-accept-button"]);
 });
+
+const waiting = { route: "none", outcome: "waiting" };
+
+Deno.test("sign-in: looks at a page that hasn't changed don't use up the step budget", async () => {
+  const r = await run([
+    ...Array(50).fill({ url: G, r: waiting }),
+    { url: G, r: { route: "consent", outcome: "clicked" } },
+    { url: G, r: waiting },
+    { url: "https://demo.test/keys", r: waiting },
+  ]);
+  assertEquals(r.ok, true, JSON.stringify(r));
+});
+
+Deno.test("sign-in: a page that never changes still ends as too-many-steps", async () => {
+  const r = await run([{ url: G, r: waiting }]);
+  assertEquals([r.ok, r.reason], [false, "too-many-steps"]);
+  assertEquals(r.steps.length, 90);
+});

@@ -2931,7 +2931,8 @@ async function handleJob(job, opt = {}) {
         // Proof: the row with that identity is gone (or no longer active). Empty-state rows are not rows (listKeyRows).
         const squash = (x) => String(x || "").replace(/\s+/g, "");
         const ours = (x) => (ident.siteKeyId ? x.ids.some((i) => i.endsWith("=" + ident.siteKeyId))
-          : ident.display ? x.display === ident.display
+          // or a row that still shows it in full, where the ledger kept only one half of the mask: that is not "gone"
+          : ident.display ? (x.display === ident.display || (/[•*·●]{3,}(?:\.{3}|…)./.test(x.display || "") && (x.display.startsWith(ident.display) || x.display.endsWith(ident.display))))
           : ident.textId ? ((x.textIds || []).includes(ident.textId) || squash(x.text).includes(ident.textId))
           : squash(x.text).includes(squash(ident.rowText)));
         // A list that is cached client-side (fal) keeps showing a deleted row: after a few seconds reload the page

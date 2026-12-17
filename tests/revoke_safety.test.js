@@ -411,3 +411,58 @@ test("login heuristic: a sign-in path is a login page even when its form is in a
   mini.install(["body", nav, ["h1", "Welcome"]], { url: "https://example.com/auth" });
   assert.strictEqual(engine.looksLikeLogin(), false, "app navigation: an app page");
 });
+
+// A mask drawn as "<prefix>****...<last4>" is one display (it used to count as two, so no row was found).
+const STAR = "*".repeat(4);
+const both = (rows) => mini.install(["body", ["table", ["tbody", ...rows.map(([name, head, tail]) =>
+  ["tr", ["td", name + " "], ["td", head + STAR + "..." + tail], ["td", ["button", { id: "del-" + name }, "Delete"]]])]]]);
+const OURS = ["keystand-ours", "xx_ab", "wxyz"], THEIRS = ["production", "xx_cd", "stuv"];
+const full = (r) => r[1] + STAR + "..." + r[2];
+
+test("mask with stars then dots: each row has its one whole display, and only ours is clicked", async () => {
+  both([OURS, THEIRS]);
+  const rows = await engine.listKeyRows();
+  assert.deepStrictEqual(rows.map((r) => r.display), [full(OURS), full(THEIRS)]);
+  const hits = clicks();
+  assert.ok((await engine.listKeyRows({ click: { display: full(OURS), text: "Delete" } })).clicked);
+  assert.deepStrictEqual(hits, ["del-keystand-ours"]);
+});
+
+test("a display kept in the old shorter form matches only its own row, and only with our name in it", async () => {
+  for (const kept of ["xx_ab" + STAR, "...wxyz"]) {
+    both([OURS, THEIRS]);
+    let hits = clicks();
+    assert.ok((await engine.listKeyRows({ click: { display: kept, text: "Delete", name: OURS[0] } })).clicked, kept);
+    assert.deepStrictEqual(hits, ["del-keystand-ours"]);
+    // without a name a half is not an identity
+    both([OURS, THEIRS]);
+    hits = clicks();
+    assert.strictEqual((await engine.listKeyRows({ click: { display: kept, text: "Delete" } })).reason, "0 rows match");
+    // ours is gone and another key's row shows the same half: nothing is clicked
+    both([["production", OURS[1], OURS[2]]]);
+    hits = clicks();
+    assert.strictEqual((await engine.listKeyRows({ click: { display: kept, text: "Delete", name: OURS[0] } })).reason, "0 rows match");
+    both([[OURS[0] + "-2", OURS[1], OURS[2]]]);
+    hits = clicks();
+    assert.strictEqual((await engine.listKeyRows({ click: { display: kept, text: "Delete", name: OURS[0] } })).reason, "0 rows match");
+    assert.deepStrictEqual(hits, []);
+  }
+});
+
+test("an old shorter expectDisplay agrees with its own row's display and refuses another's", async () => {
+  mini.install(["body", ["table", ["tbody", ["tr", { "data-key-id": "keyfake0001" }, ["td", "keystand-ours"], ["td", full(THEIRS)], ["td", ["button", "Delete"]]]]]]);
+  const hits = clicks();
+  for (const kept of ["xx_ab" + STAR, "...wxyz"]) {
+    assert.match((await engine.listKeyRows({ click: { siteKeyId: "keyfake0001", text: "Delete", expectDisplay: kept } })).reason, /different masked key/);
+  }
+  assert.deepStrictEqual(hits, []);
+  mini.install(["body", ["table", ["tbody", ["tr", { "data-key-id": "keyfake0001" }, ["td", "keystand-ours"], ["td", full(OURS)], ["td", ["button", "Delete"]]]]]]);
+  assert.ok((await engine.listKeyRows({ click: { siteKeyId: "keyfake0001", text: "Delete", expectDisplay: "xx_ab" + STAR } })).clicked);
+});
+
+test("every copy of MASK_RE is the same", () => {
+  const read = (p) => require("node:fs").readFileSync(require("node:path").join(__dirname, "..", p), "utf8");
+  const all = [...(read("extension/engine.js") + read("src/playwright/revoke.ts")).matchAll(/MASK_RE =\s*(\/.*\/gi);/g)].map((m) => m[1]);
+  assert.strictEqual(all.length, 4);
+  assert.strictEqual(new Set(all).size, 1);
+});

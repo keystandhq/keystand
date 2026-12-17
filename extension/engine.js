@@ -1937,7 +1937,7 @@ async function listKeyRows(opts) {
   // a dotted mask needs 2+ shown characters after the dots ("sk-...WxYz"); bullets may end the display.
   // "•••••••• Key ending in W12x" (Tavily) is a mask too; its display is kept as "••••••••W12x".
   const MASK_RE =
-    /[•*·●]{3,}\s*(?:key\s+)?ending\s+in\s*[A-Za-z0-9_\-]{3,8}|[A-Za-z0-9_\-]{2,}(?:[•*·●]{3,}[A-Za-z0-9_\-]{0,8}|(?:\.{3,}|…)[A-Za-z0-9_\-]{2,8})|(?:[•*·●]{3,}|\.{3,}|…)[A-Za-z0-9_\-]{3,8}/gi;
+    /[•*·●]{3,}\s*(?:key\s+)?ending\s+in\s*[A-Za-z0-9_\-]{3,8}|[A-Za-z0-9_\-]{2,}(?:[•*·●]{3,}(?:\.{3}|…)?[A-Za-z0-9_\-]{0,8}|(?:\.{3,}|…)[A-Za-z0-9_\-]{2,8})|(?:[•*·●]{3,}|\.{3,}|…)[A-Za-z0-9_\-]{3,8}/gi;
   const KEY_RE =
     /(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/g;
   const masks = (s) =>
@@ -2169,6 +2169,16 @@ async function listKeyRows(opts) {
       }
       return "";
     };
+    // A display kept before "<head>****...<tail>" was read as one mask is one of its halves. A half can fit another
+    // key's row too, so as the row's identity it counts only with our key's name, whole, in that row.
+    const oldForm = (shown, kept) => {
+      const m = /^([A-Za-z0-9_\-]*[•*·●]{3,})(?:\.{3}|…)([A-Za-z0-9_\-]+)$/.exec(String(shown || ""));
+      return !!m && (kept === m[1] || kept === "..." + m[2] || kept === "…" + m[2]);
+    };
+    const wholeName = (text, name) =>
+      !!name && new RegExp(
+        `(^|[^A-Za-z0-9_\\-])${String(name).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^A-Za-z0-9_\\-]|$)`,
+      ).test(String(text || ""));
     const by = want.siteKeyId
       ? "siteKeyId"
       : want.display
@@ -2186,7 +2196,8 @@ async function listKeyRows(opts) {
     ) => (by === "siteKeyId"
       ? idOf(r) === want.siteKeyId
       : by === "display"
-      ? r.display === want.display
+      ? r.display === want.display ||
+        (oldForm(r.display, want.display) && wholeName(r.el.innerText || r.text, want.name))
       : by === "textId"
       ? (r.textIds || []).includes(want.textId)
       : squash(r.text).includes(squash(want.rowText)))
@@ -2199,7 +2210,7 @@ async function listKeyRows(opts) {
     }
     // Every other identity the ledger knows must agree BEFORE anything is clicked (Cohere: a shared component
     // attribute once pinned the only row left, which was another key's).
-    if (want.expectDisplay && row.display !== want.expectDisplay) {
+    if (want.expectDisplay && row.display !== want.expectDisplay && !oldForm(row.display, want.expectDisplay)) {
       return { clicked: false, reason: "the matched row shows a different masked key" };
     }
     if (want.expectRowText && !squash(row.text).includes(squash(want.expectRowText))) {
@@ -2477,7 +2488,7 @@ async function revokeStep(a) {
     const visible = (el) => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
     const norm = (x) => (x || "").replace(/\s+/g, " ").trim().toLowerCase();
     const MASK_RE =
-      /[•*·●]{3,}\s*(?:key\s+)?ending\s+in\s*[A-Za-z0-9_\-]{3,8}|[A-Za-z0-9_\-]{2,}(?:[•*·●]{3,}[A-Za-z0-9_\-]{0,8}|(?:\.{3,}|…)[A-Za-z0-9_\-]{2,8})|(?:[•*·●]{3,}|\.{3,}|…)[A-Za-z0-9_\-]{3,8}/gi;
+      /[•*·●]{3,}\s*(?:key\s+)?ending\s+in\s*[A-Za-z0-9_\-]{3,8}|[A-Za-z0-9_\-]{2,}(?:[•*·●]{3,}(?:\.{3}|…)?[A-Za-z0-9_\-]{0,8}|(?:\.{3,}|…)[A-Za-z0-9_\-]{2,8})|(?:[•*·●]{3,}|\.{3,}|…)[A-Za-z0-9_\-]{3,8}/gi;
     const KEY_RE =
       /(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/g;
     const masks = (x) =>
@@ -2743,7 +2754,7 @@ async function revokePage(a) {
     const visible = (el) => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
     const norm = (x) => (x || "").replace(/\s+/g, " ").trim().toLowerCase();
     const MASK_RE =
-      /[•*·●]{3,}\s*(?:key\s+)?ending\s+in\s*[A-Za-z0-9_\-]{3,8}|[A-Za-z0-9_\-]{2,}(?:[•*·●]{3,}[A-Za-z0-9_\-]{0,8}|(?:\.{3,}|…)[A-Za-z0-9_\-]{2,8})|(?:[•*·●]{3,}|\.{3,}|…)[A-Za-z0-9_\-]{3,8}/gi;
+      /[•*·●]{3,}\s*(?:key\s+)?ending\s+in\s*[A-Za-z0-9_\-]{3,8}|[A-Za-z0-9_\-]{2,}(?:[•*·●]{3,}(?:\.{3}|…)?[A-Za-z0-9_\-]{0,8}|(?:\.{3,}|…)[A-Za-z0-9_\-]{2,8})|(?:[•*·●]{3,}|\.{3,}|…)[A-Za-z0-9_\-]{3,8}/gi;
     const KEY_RE =
       /(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/g;
     const masks = (x) =>

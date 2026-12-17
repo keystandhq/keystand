@@ -138,6 +138,15 @@ export async function signInSSO(
   // a sign-up this run may have started (its provider press, or the site's own sign-up link), as in the extension's loop:
   // the site's terms box on the page after it is ticked only then, and still only with sign_up and accept_terms
   let signup = o.signup === true;
+  // A look that pressed nothing and saw what the look before it saw (a page still loading, a redirect on its way) does
+  // not use up one of the 30 steps: a slow Mac takes many such looks. They have a cap of their own, so the run still ends.
+  let seen = "", idle = 0;
+  const look = (sig: string): boolean => {
+    const same = sig === seen && idle < 60;
+    seen = sig;
+    if (same) idle++;
+    return same;
+  };
   for (let n = 0; n < 30; n++) {
     await cur.waitForTimeout(n ? 1500 : 300).catch(() => {}); // a provider popup closes itself mid-wait
     if (cur.isClosed()) {
@@ -218,6 +227,7 @@ export async function signInSSO(
         steps.push(`signed in at ${u.hostname}${u.pathname}`);
         return { ok: true, route: route ?? "session", steps };
       }
+      if (look(`landed ${url}`)) n--;
       continue;
     }
     if (!where) return { ok: false, reason: "off-domain", steps };
@@ -247,6 +257,8 @@ export async function signInSSO(
       r = await (cur as any).evaluate(`(${fns.signInPage.toString()})(${JSON.stringify(arg)})`).catch(() => null);
     }
     if (!r) return { ok: false, reason: "page-error", steps };
+    if (r.outcome === "clicked" || r.outcome === "filled") seen = "";
+    else if (look(`${url} ${r.route}/${r.outcome}/${r.reason ?? ""}`)) n--;
     steps.push(
       `${where}${provider ? ":" + provider : ""} -> ${r.route}/${r.outcome}${r.reason ? " (" + r.reason + ")" : ""}`,
     );
