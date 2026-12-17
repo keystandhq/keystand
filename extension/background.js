@@ -1166,7 +1166,7 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
       const waitFrom = Date.now();
       const facts = (mail) => ({ pressed: !!sentAt, captcha: "not-seen", seconds: Math.round((Date.now() - waitFrom) / 1000), mail });
       const from = cfg.emailCode && cfg.emailCode.from;
-      const out = from ? await gmailFetch({ from, since: cfg.emailCode.since || 10, want: "code" }, {}, tabId).catch(() => null) : null;
+      const out = from ? await gmailFetch({ from, since: cfg.emailCode.since || 10, want: "code", domains }, {}, tabId).catch(() => null) : null;
       traceAdd(tr, "mailMs", Date.now() - waitFrom);
       if (out && out.code) { code = out.code; continue; }
       // No sender named, or the named one showed no code: find it, only among messages after this run's own
@@ -1949,6 +1949,13 @@ function codeFitsPage(sender, pageUrl) {
   } catch (_) { return false; }
 }
 
+// A recipe names its sender, but a recipe is not a reason to read another service's code: the message must come from
+// one of the recipe's own domains.
+function codeFitsRecipe(email, domains) {
+  const d = String(email || "").toLowerCase().split("@").pop();
+  return !!d && (domains || []).some((x) => baseDomain(x) === baseDomain(d));
+}
+
 // The open conversation is checked again before anything in it is read: its newest message must be from the sender.
 async function refuseOtherSender(tabId, from, where) {
   const who = await inGmail(tabId, KR6.gmailOpenedSender).catch(() => null);
@@ -1990,6 +1997,9 @@ async function gmailFetch(op, where = {}, intoTab = null) {
       throw new RunError("no-email", `No message${op.from ? ` from "${op.from}"` : ""} in the last ${op.since || 15} min among ${rows.length} recent row(s)`, where);
     }
     const row = rows[pick];
+    if (op.want !== "link" && op.domains && row.email && !codeFitsRecipe(row.email, op.domains)) {
+      throw new RunError("no-email", "The message is from a domain that isn't this site's; nothing was read", where);
+    }
     if (op.want === "link") { // confirmation link: open the conversation, choose from the real hrefs
       const hosts = Array.isArray(op.hosts) && op.hosts.length ? op.hosts : null;
       const clicked = await inGmail(tab.id, KR6.gmailOpenRow, { thread: row.thread, email: row.email }).catch(() => false);
@@ -2071,7 +2081,7 @@ async function runRecipeV2(site, recipe, opts, onMint) {
     if (op.kind === "skip") continue;
     if (op.kind === "gmailCode") { // fetch the emailed code (typed later via {code}) or open the emailed link
       if (!String(op.from || "").trim()) throw new RunError("bad-recipe", "This recipe reads an email without naming who sends it; nothing was read", where);
-      let gop = op;
+      let gop = { ...op, domains };
       if (op.want === "link") { // an emailed link is opened only on the recipe's own domains
         const hosts = op.hosts && op.hosts.length ? op.hosts.filter((h) => domains.some((d) => h === d || String(h).endsWith("." + d))) : domains;
         if (!hosts.length) throw new RunError("off-domain", "This recipe would open an emailed link off its own domains; nothing was read", where);

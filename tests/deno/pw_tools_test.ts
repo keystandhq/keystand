@@ -194,3 +194,10 @@ Deno.test("pw welcome: nothing is pressed on a waitlist or access application", 
   const did = await answerWelcome(page as any, ["example.test"], "someone@example.test");
   if (pressed || did.join() !== "stopped: a waitlist or access application") throw new Error(`${pressed} ${did}`);
 });
+
+Deno.test("pw gmail: a code is taken only from a sender on the recipe's own domains", () => {
+  const now = Date.now();
+  const rows = [{ emails: ["noreply@other.example"], name: "", subject: "Your code 111222", snippet: "", at: now }];
+  assertEquals(codeFromRows(rows, { from: "other.example", domains: ["app.kimi.test"] }, now), null);
+  assertEquals(codeFromRows(rows, { from: "other.example", domains: ["app.other.example"] }, now), "111222");
+});

@@ -9,7 +9,7 @@ const SRC = fs.readFileSync(path.join(__dirname, "..", "extension", "background.
 const grab = (name) => SRC.match(new RegExp(`^function ${name}\\([\\s\\S]*?^}`, "m"))[0];
 const ctx = { URL };
 vm.createContext(ctx);
-vm.runInContext(grab("baseDomain") + "\n" + grab("codeFitsPage"), ctx);
+vm.runInContext(grab("baseDomain") + "\n" + grab("codeFitsPage") + "\n" + grab("codeFitsRecipe"), ctx);
 
 test("a code from the page's own domain is typed; one from another service never is", () => {
   const fits = ctx.codeFitsPage;
@@ -19,4 +19,12 @@ test("a code from the page's own domain is typed; one from another service never
   assert.ok(!fits("example.com", "https://example.com.evil.test/login"));
   assert.ok(!fits("", "https://app.example.com/login"));
   assert.ok(!fits("example.com", undefined));
+});
+
+test("a recipe's named sender must be on one of the recipe's own domains", () => {
+  const fits = ctx.codeFitsRecipe;
+  assert.ok(fits("noreply@mail.example.com", ["app.example.com"]));
+  assert.ok(!fits("noreply@other.test", ["app.example.com"]));
+  assert.ok(!fits("noreply@example.com.evil.test", ["app.example.com"]));
+  assert.ok(!fits("", ["app.example.com"]));
 });
