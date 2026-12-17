@@ -277,6 +277,10 @@
               "type": ["string", "null"],
               "maxLength": 120
             },
+            "goneStatus": {
+              "type": ["string", "null"],
+              "maxLength": 20
+            },
             "openVia": {
               "type": "string",
               "maxLength": 60,

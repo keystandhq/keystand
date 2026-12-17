@@ -260,6 +260,7 @@ export const UNGATED: string[] = [
   // Playwright runner only; an engine that does not know it opens keysPage, finds no row and refuses the revoke
   "revoke.openVia",
   "revoke.listSelector",
+  "revoke.goneStatus",
   // v1 step fields every engine reads (action itself is core; a value gate may still apply)
   "steps[].action",
   "steps[].note",
