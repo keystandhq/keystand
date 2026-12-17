@@ -27,10 +27,11 @@ import {
   weatherNow,
   writeTour,
 } from "../core/tour.ts";
-import { closeFlow, flowFor } from "../helper/phase4.ts";
+import { browserIsPlaywright, closeFlow, flowFor } from "../helper/phase4.ts";
+import { pairingFor, readBrowser } from "./browser.ts";
 import { Project } from "../helper/flow.ts";
 import { STORES } from "../helper/stores/registry.ts";
-import { buildPlan, gather } from "./plan.ts";
+import { buildPlan, gather, type PlanDeps } from "./plan.ts";
 import { call as helperCall, type Ctx, HelperDown, UsageError } from "./next.ts";
 import { requestGet } from "./phase4.ts";
 import { env } from "../core/compat.ts";
@@ -56,13 +57,31 @@ export interface Assess {
   signedOut: boolean;
   /** sign_up is on */
   signUp: boolean;
+  /** the account this run uses (--profile, else the default Playwright pairing), when one is known */
+  account?: string | null;
+  /** Keystand holds keys for this site and none is that account's: the get must make one */
+  fresh?: boolean;
+}
+
+/** The names (Chrome profile folder, signed-in email) of the account a run uses: `--profile` when given, else the default
+ * Playwright pairing when that is the browser. null: the extension picks, as ever. */
+export async function runAccount(
+  home: string,
+  cwd: string,
+  profile: string | null,
+): Promise<{ label: string; names: string[] } | null> {
+  const b = await readBrowser(home);
+  const pw = await browserIsPlaywright(home, cwd);
+  const p = profile ? (pw ? pairingFor(b, profile) : null) : (pw ? b.playwright ?? null : null);
+  const names = [profile, p?.profile, p?.account].filter((x): x is string => !!x);
+  return names.length ? { label: p?.account ?? profile ?? names[0], names: names.map((x) => x.toLowerCase()) } : null;
 }
 
 export interface TourIO {
   stdinTty: () => boolean;
   assess: (site: TourSite) => Promise<Assess>;
-  /** `keystand get <site>` (a keystand.result/1 object) */
-  get: (site: TourSite, quiet: boolean) => Promise<Obj>;
+  /** `keystand get <site>` (a keystand.result/1 object); fresh: `--new`, because the keys here are other accounts' */
+  get: (site: TourSite, quiet: boolean, fresh?: boolean) => Promise<Obj>;
   /** the key value for a ledger id, or null when no store gives it back. Used only as a request header. */
   readKey: (id: string) => Promise<string | null>;
   /** where a ledger key is ({store, to, path?}; path: this folder's .env, when the key's .env copy is that one) */
@@ -81,7 +100,7 @@ export interface Place {
 }
 
 /** `profile`: the Chrome profile to use (--profile); null lets the pins and the helper decide, as `get` does. */
-export function realIO(c: Ctx, profile: string | null = null): TourIO {
+export function realIO(c: Ctx, profile: string | null = null, deps: PlanDeps = {}): TourIO {
   return {
     stdinTty: () => {
       try {
@@ -91,12 +110,17 @@ export function realIO(c: Ctx, profile: string | null = null): TourIO {
       }
     },
     assess: async (site) => {
-      const d = await gather(c, profile);
+      const d = await gather(c, profile, deps);
       const plan = await buildPlan([site], d);
       const row = plan.sites[0];
-      const mine = d.ledger.filter((e) =>
+      // a key counts only if it is the run's account's: a row with no recorded account or profile is not
+      const who = await runAccount(c.home, Deno.cwd(), profile);
+      const is = (v: unknown) => typeof v === "string" && who!.names.includes(v.toLowerCase());
+      const ours = (e: Obj) => !who || is(e.profile) || is(e.account);
+      const live = d.ledger.filter((e) =>
         e && e.site === site && e.status === "active" && e.valueKnown !== false && typeof e.id === "string"
       );
+      const mine = live.filter(ours);
       // with --profile, only that profile's sign-in state counts
       const doc = (d.sitesDoc.sites[site] ?? []).filter((x) => !profile || x.profile === row?.profile);
       const out = doc.some((x) => x.state === "signed-out") && !doc.some((x) => x.state === "signed-in");
@@ -106,14 +130,16 @@ export function realIO(c: Ctx, profile: string | null = null): TourIO {
         instant: mine.length === 1 ? { id: mine[0].id } : null,
         group: row?.group ?? "not_learned",
         firstStep: row?.steps?.[0] ?? null,
-        signedOut: out && !d.ledger.some((e) => e && e.site === site),
+        signedOut: out && !d.ledger.some((e) => e && e.site === site && ours(e)),
         signUp: !!pol.sign_up,
+        account: who?.label ?? null,
+        fresh: live.length > 0 && mine.length === 0,
       };
     },
-    get: async (site, quiet) => {
+    get: async (site, quiet, fresh) => {
       const fl = await flowFor(c.home, { cwd: Deno.cwd(), places: c.places });
       try {
-        return await requestGet(c, fl, site, { env: ".env", profile }, quiet);
+        return await requestGet(c, fl, site, { env: ".env", profile, isNew: !!fresh }, quiet);
       } finally {
         closeFlow(fl);
       }
@@ -218,12 +244,14 @@ export const NEEDS_HUMAN_ONCE =
 
 /** The agent's plan: one command (`keystand tour <site> --json` gets the key if needed and runs the demo), then one
  * sentence to tell the user, which that command returns (`tell_user`: where the key is, with the full .env path). */
-export function planSteps(site: TourSite, instant: boolean, city: string | null): Obj[] {
+export function planSteps(site: TourSite, instant: boolean, city: string | null, profile: string | null = null): Obj[] {
   const n = LABEL[site];
   const demo = site === "deepgram"
     ? "has Deepgram say the welcome line, saves the audio and hands it to the Keystand setup page"
     : "asks WeatherAPI what it's like where the user is";
-  const run = `keystand tour ${CMD[site]}${city ? ` --city ${JSON.stringify(city)}` : ""} --json`;
+  const run = `keystand tour ${CMD[site]}${city ? ` --city ${JSON.stringify(city)}` : ""}${
+    profile ? ` --profile ${JSON.stringify(profile)}` : ""
+  } --json`;
   const key = instant
     ? `uses the ${n} key Keystand already has`
     : `gets a ${n} key from the Chrome the user is signed in to (it may take a minute or two)`;
@@ -326,7 +354,12 @@ export async function cmdTour(c: Ctx, pos: string[], flags: Flags, over?: TourIO
       site,
       why: pick.why,
       instant: a.instant !== null,
-      steps: planSteps(site, a.instant !== null, cityName),
+      steps: planSteps(
+        site,
+        a.instant !== null,
+        cityName,
+        typeof flags["--profile"] === "string" ? flags["--profile"] : null,
+      ),
       exit: 0,
     };
     return finish(c, true, r, []);
@@ -334,6 +367,7 @@ export async function cmdTour(c: Ctx, pos: string[], flags: Flags, over?: TourIO
 
   const n = LABEL[site];
   say(`Keystand tour: ${n}. Why this one: ${pick.why}.`);
+  if (a.account) say(`Account: ${a.account}`);
 
   // 2. the key
   await writeTour(c.home, { state: "in-progress", stage: "getting-key", site }, io.now());
@@ -347,7 +381,7 @@ export async function cmdTour(c: Ctx, pos: string[], flags: Flags, over?: TourIO
     say(
       `1. Getting your ${n} key from the browser you're signed in to. This can take a minute; Keystand asks you first if your settings say so.`,
     );
-    const res = await io.get(site, asJson);
+    const res = await io.get(site, asJson, a.fresh);
     if (res.status === "needs_human" || res.status === "error" || !res.key_id) {
       const h = res.human?.action ??
         (res.status === "error"

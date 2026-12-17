@@ -7,7 +7,7 @@
 import { assert, assertEquals } from "./_assert.ts";
 import { allowTestRoots, ROOT } from "./_helpers.ts";
 import { startHelper } from "../../src/helper/server.ts";
-import { type Assess, choose, cmdTour, planSteps, type TourIO } from "../../src/cli/tour.ts";
+import { type Assess, choose, cmdTour, planSteps, realIO, type TourIO } from "../../src/cli/tour.ts";
 import {
   AUDIO_MAX,
   deepgramSpeak,
@@ -721,5 +721,108 @@ Deno.test("helper: GET /ext/settings carries tour, keys and the result; the weat
     assertEquals((await t.asExt("GET", "/ext/tour/audio")).status, 404);
   } finally {
     await t.h.stop();
+  }
+});
+
+// ---------------------------------------------------------------- whose key
+const row = (id: string, more: Obj) => ({
+  id,
+  site: "deepgram",
+  status: "active",
+  label: `k-${id}`,
+  var: "DEEPGRAM_API_KEY",
+  pointers: [],
+  ...more,
+});
+const OTHERS = [
+  row("aaaa11112222", { account: "old@example.com", profile: "Default" }),
+  row("bbbb11112222", { account: "work@example.com", profile: "Profile 1" }),
+  row("cccc11112222", { account: "third@example.com" }),
+  row("dddd11112222", {}),
+];
+async function tourAs(rows: Obj[], profile: string | null, browser: Obj | null) {
+  const d = await home();
+  await Deno.mkdir(d, { recursive: true });
+  await Deno.writeTextFile(`${d}/ledger.json`, JSON.stringify(rows));
+  if (browser) await Deno.writeTextFile(`${d}/browser.json`, JSON.stringify(browser));
+  const gets: Array<boolean | undefined> = [];
+  const h = harness({
+    get: async (_s, _q, fresh) => {
+      gets.push(fresh);
+      return { status: "ok", action: "minted", key_id: "eeee11112222", delivered: [], pending: [] };
+    },
+  });
+  const c = h.ctxFor(d);
+  const real = realIO(c, profile, { helper: async () => null });
+  const seen: Assess[] = [];
+  const io: TourIO = {
+    ...h.io,
+    assess: async (s) => {
+      const a = { ...await real.assess(s), group: "ready" };
+      seen.push(a);
+      return a;
+    },
+  };
+  try {
+    const code = await cmdTour(c, ["deepgram"], profile ? { "--profile": profile } : {}, io);
+    assertEquals(code, 0);
+    return { gets, a: seen[0], out: h.out.join("\n") };
+  } finally {
+    await h.apis.stop();
+  }
+}
+const PW = {
+  backend: "playwright",
+  playwright: { profile: "Profile 2", at: "2026-12-14T10:00:00Z", where: "user", account: "new@example.com" },
+};
+
+Deno.test("tour: several active keys from other accounts + a new --profile mints for it, never asks to pick", async () => {
+  for (const b of [PW, null]) {
+    const r = await tourAs(OTHERS, "new@example.com", b);
+    assertEquals(r.gets, [true]); // one get, as --new
+    assertEquals(r.a.instant, null);
+    assert(r.out.includes("Account: new@example.com"));
+  }
+});
+
+Deno.test("tour: no --profile uses the default Playwright pairing's account, not another account's one key", async () => {
+  for (const k of [OTHERS[0], OTHERS[3]]) {
+    const r = await tourAs([k], null, PW);
+    assertEquals(r.gets, [true]);
+    assert(r.out.includes("Account: new@example.com"));
+  }
+});
+
+Deno.test("tour: reuses the run's own key, by Chrome profile or by account", async () => {
+  for (const own of [{ profile: "Profile 2" }, { account: "New@Example.com" }]) {
+    const r = await tourAs([...OTHERS, row("ffff11112222", own)], null, PW);
+    assertEquals(r.gets, []);
+    assertEquals(r.a.instant, { id: "ffff11112222" });
+  }
+});
+
+Deno.test("tour: no keys at all is a normal get; no profile and no pairing reuses as before", async () => {
+  assertEquals((await tourAs([], null, PW)).gets, [false]);
+  assertEquals((await tourAs([OTHERS[3]], null, null)).a.instant, { id: "dddd11112222" });
+});
+
+Deno.test("tour: another account's ledger rows don't hide that this profile is signed out", async () => {
+  const d = await home();
+  await Deno.mkdir(d, { recursive: true });
+  await Deno.writeTextFile(`${d}/ledger.json`, JSON.stringify(OTHERS));
+  await Deno.writeTextFile(
+    `${d}/sites.json`,
+    JSON.stringify({
+      sites: { deepgram: [{ profile: "new@example.com", state: "signed-out", at: "2026-12-14T10:00:00Z" }] },
+    }),
+  );
+  await Deno.writeTextFile(`${d}/browser.json`, JSON.stringify(PW));
+  const deps = { helper: async () => null };
+  const h = harness();
+  try {
+    const a = await realIO(h.ctxFor(d), null, deps).assess("deepgram");
+    assertEquals(a.signedOut, true);
+  } finally {
+    await h.apis.stop();
   }
 });
