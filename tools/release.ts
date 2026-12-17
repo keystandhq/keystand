@@ -199,7 +199,7 @@ export function archiveReadme(version: string, target: string): string {
     "     https://keystand.dev/setup/\n" +
     "  2. Set up: keystand setup\n" +
     "  3. Connect Chrome: keystand pair playwright   (click Copy on the page that opens)\n" +
-    "  4. Your first key: keystand get groq\n" +
+    "  4. Your first key: keystand tour\n" +
     `\nDocs: https://keystand.dev/docs/${win ? " (Windows: docs/windows.md)" : ""}\n`;
 }
 

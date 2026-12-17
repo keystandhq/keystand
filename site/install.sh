@@ -187,7 +187,7 @@ main() {
   say "     https://keystand.dev/setup/"
   say "  2. Set up: $cmd setup"
   say "  3. Connect Chrome: $cmd pair playwright   (click Copy on the page that opens)"
-  say "  4. Your first key: $cmd get groq"
+  say "  4. Your first key: $cmd tour"
   say "  Stuck? $cmd doctor"
   return 0
 }

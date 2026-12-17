@@ -91,7 +91,13 @@ keystand pair playwright   # click Copy when the extension's page opens
 
 Step by step: [keystand.dev/docs/guides/playwright](https://keystand.dev/docs/guides/playwright/).
 
-**3. Get a key.** In your project:
+**3. Get your first key.**
+
+```sh
+keystand tour            # gets a free Deepgram key, then Deepgram reads you a welcome line out loud
+```
+
+After that, in any project:
 
 ```sh
 keystand get groq        # GROQ_API_KEY goes to .env (and your Keychain)

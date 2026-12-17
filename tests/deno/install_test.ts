@@ -181,7 +181,7 @@ Deno.test({
           "Playwright Extension to Chrome",
           "setup",
           "pair playwright",
-          "get groq",
+          "tour",
           "keystand start",
         ]
       ) {

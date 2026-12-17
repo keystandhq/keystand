@@ -44,7 +44,7 @@ class Keystand < Formula
            https://keystand.dev/setup/
         2. Set up: keystand setup
         3. Connect Chrome: keystand pair playwright   (click Copy on the page that opens)
-        4. Your first key: keystand get groq
+        4. Your first key: keystand tour
         Stuck? keystand doctor
     EOS
   end

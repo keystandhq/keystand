@@ -236,7 +236,7 @@ function Install-Keystand {
   Say '     https://keystand.dev/setup/'
   Say '  2. Set up: keystand setup'
   Say '  3. Connect Chrome: keystand pair playwright   (click Copy on the page that opens)'
-  Say '  4. Your first key: keystand get groq'
+  Say '  4. Your first key: keystand tour'
   Say '  Stuck? keystand doctor   (open a new terminal first if keystand is not found yet)'
 }
 
