@@ -250,7 +250,7 @@
     {
       "id": "telemetry-anonymous",
       "title": "Anonymous usage counts",
-      "statement": "The keystand command sends anonymous usage counts at most once a day to telemetry.keystand.dev, from a fixed list of fields (command, outcome and Keystand's error code, official site name, store type, the kinds of page a run went through, the sign-in route and why it stopped, step and retry counts, coarse timings, version, OS, browser kind and a bucketed install age); never a key, account, email, URL, path or ID, and you can turn it off with one command.",
+      "statement": "The keystand command sends one anonymous usage event as a command finishes to telemetry.keystand.dev, from a fixed list of fields (command, outcome and Keystand's error code, official site name, store type, the kinds of page a run went through, the sign-in route and why it stopped, step and retry counts, coarse timings, the official recipe's date, whether it was the site's first failure that day, version, OS, browser kind and a bucketed install age); never a key, account, email, URL, path or ID, and you can turn it off with one command.",
       "scope": ["telemetry", "cli"],
       "verify": {
         "read": [
@@ -260,13 +260,13 @@
         ],
         "tests": [
           "tests/deno/telemetry_test.ts: redaction: no secret, path, email or URL can enter an event (fuzzed)",
-          "tests/deno/telemetry_test.ts: anonymity: nothing goes out until a full day after the first-run notice",
+          "tests/deno/telemetry_test.ts: send: the notice is printed before the command runs, and before the first send",
           "tests/deno/telemetry_test.ts: anonymity: the docs and the privacy policy list exactly the fields sent"
         ],
         "audit": ["telemetry"]
       },
       "caveats": [
-        "On by default (opt-out): `keystand settings set anonymous_telemetry off`, DO_NOT_TRACK=1 or KEYSTAND_TELEMETRY=0. A first-run notice says so; nothing is sent until a day later.",
+        "On by default (opt-out): `keystand settings set anonymous_telemetry off`, DO_NOT_TRACK=1 or KEYSTAND_TELEMETRY=0. A first-run notice says so and is printed before anything is sent.",
         "The server sees the connecting IP address like any web server; the Worker code (telemetry/worker/) does not read or store it.",
         "The extension sends no telemetry of its own; page-kind words and time buckets from a run reach the CLI's event through the helper."
       ]
@@ -465,7 +465,7 @@
       { "file": "src/core/tour.ts", "match": "r = await fetchFn(url, {", "why": "the first-run tour: one current-weather call with the key in the `key` header (the place, never the key, is in the URL)", "to": "api.weatherapi.com", "claim": "key-destinations" },
       { "file": "extension/background.js", "match": "fetch(`${NEXT}/ext/tour/audio`", "why": "the setup page's Play button: the tour's mp3 from the paired helper (pairing token, extension origin); no key is involved", "to": "127.0.0.1:8798", "claim": "net-extension" },
       { "file": "src/core/self_update.ts", "match": "r = await fetch(url, { redirect: \"follow\"", "why": "keystand update: a release file under RELEASE_BASE (checked first); the final host must be one of RELEASE_HOSTS", "to": "github.com", "claim": "net-cli-helper" },
-      { "file": "src/core/telemetry.ts", "match": "fetch(S.ENDPOINT", "why": "the daily anonymous batch (checked against the net permission first)", "to": "telemetry.keystand.dev", "claim": "telemetry-anonymous" },
+      { "file": "src/core/telemetry.ts", "match": "fetch(S.ENDPOINT", "why": "the anonymous usage event of a command that finished (checked against the net permission first)", "to": "telemetry.keystand.dev", "claim": "telemetry-anonymous" },
       { "file": "src/helper/apimint/cloudflare.ts", "match": "await fetchFn(url, {", "why": "Cloudflare API calls with the user's token", "to": "api.cloudflare.com", "claim": "net-cli-helper" },
       { "file": "src/helper/apimint/cloudflare.ts", "match": "fetch(...a)", "why": "default fetchFn", "to": "api.cloudflare.com", "claim": "net-cli-helper" },
       { "file": "src/helper/apimint.ts", "match": "await fetchFn(url, {", "why": "a recipe's apiSteps (url on the recipe's domains, checked before)", "to": "recipe domains", "claim": "recipes-on-domain" },
@@ -640,7 +640,7 @@
     },
     "telemetry": {
       "endpoint": "https://telemetry.keystand.dev/v1/events",
-      "fields": ["ts", "action", "step", "outcome", "kind", "site", "store", "duration", "version", "os", "browser", "install_age", "first_key", "pages", "route", "stop", "t_run", "t_signin", "t_mail", "t_human", "steps", "retries", "failed_step", "account", "test"]
+      "fields": ["ts", "action", "step", "outcome", "kind", "site", "store", "duration", "version", "os", "browser", "install_age", "first_key", "pages", "route", "stop", "t_run", "t_signin", "t_mail", "t_human", "steps", "retries", "failed_step", "account", "test", "recipe", "first"]
     },
     "tripwires": [
       { "id": "helper-loopback", "file": "src/helper/server.ts", "pattern": "hostname: \"127\\.0\\.0\\.1\"", "claim": "helper-local-only", "why": "the helper binds loopback only" },

@@ -145,7 +145,7 @@ keystand settings set --all trusted-defaults [--profile EMAIL]   # sign-in/up, t
 keystand settings unset <name> --profile EMAIL | --all-profiles   # drop a profile's own value (follows global again)
 keystand settings set anonymous_telemetry off   # no anonymous usage events from this machine (per machine; on again:
                                      # you at a terminal). Also KEYSTAND_TELEMETRY=0 or DO_NOT_TRACK=1 (docs/telemetry.md)
-keystand telemetry show [--json]       # the queued anonymous usage events and the exact JSON the next batch sends
+keystand telemetry show [--json]       # the exact anonymous usage event the last command sent
 keystand telemetry status [--json]     # on or off, and why (setting, project, env)
                                      # loosening any profile's effective value: only you at a terminal, typing "yes"
                                      # (never --json, never an agent); tightening works anywhere. Global config only;

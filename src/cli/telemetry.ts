@@ -1,4 +1,5 @@
-// `keystand telemetry show [--json]` (the queued events and the exact JSON the next batch sends) and
+// `keystand telemetry show [--json]` (the exact JSON the last command's event sent, and anything an older version
+// left queued) and
 // `keystand telemetry status [--json]` (on or off, and why). docs/telemetry.md. Turning it off or on is
 // `keystand settings set anonymous_telemetry off|on` (on needs a human at a terminal, like any loosening).
 import { ConfigError, loadProject } from "../core/config.ts";
@@ -39,18 +40,27 @@ export async function cmdTelemetry(c: Ctx, rest: string[], flags: Record<string,
   const p = await T.preview(c.home, Date.now(), await T.officialSites(c.places));
   if (asJson) {
     c.out(JSON.stringify(
-      { schema: "keystand.telemetry-show/1", on: st.on, endpoint: ENDPOINT, queued: p.queued, next: p.next },
+      {
+        schema: "keystand.telemetry-show/1",
+        on: st.on,
+        endpoint: ENDPOINT,
+        queued: p.queued,
+        next: p.next,
+        last: p.last,
+      },
       null,
       2,
     ));
     return 0;
   }
   c.out(`anonymous telemetry: ${st.on ? "on" : "off"}: ${st.why}`);
-  c.out(`queued events: ${p.queued.length} (kept in ~/.keystand/${T.FILE}; sent at most once a day)`);
-  if (!p.next) {
-    c.out("Nothing queued: the next batch is empty.");
-    return 0;
-  }
+  c.out("One event is sent as each command finishes. Nothing waits to be sent.");
+  if (p.last) {
+    c.out(`The last one, exactly as sent to ${ENDPOINT}:`);
+    c.out(p.last);
+  } else c.out("Nothing has been sent from here yet.");
+  if (!p.next) return 0;
+  c.out(`queued events from an older Keystand: ${p.queued.length} (kept in ~/.keystand/${T.FILE})`);
   c.out(
     st.on
       ? `The next batch goes to ${ENDPOINT} after ${new Date(p.due).toISOString()}, exactly this:`

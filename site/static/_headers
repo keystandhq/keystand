@@ -6,9 +6,10 @@
   Strict-Transport-Security: max-age=31536000
   Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()
   Cross-Origin-Opener-Policy: same-origin
-  # No third-party hosts but Cloudflare Web Analytics. The pages carry inline style attributes (no inline script
+  # No third-party hosts but Cloudflare Web Analytics; telemetry.keystand.dev is ours (the status page's data and the
+  # anonymous search counts). The pages carry inline style attributes (no inline script
   # except JSON-LD data blocks, which CSP does not govern).
-  Content-Security-Policy: default-src 'self'; script-src 'self' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; media-src 'self'; connect-src 'self' https://cloudflareinsights.com; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'
+  Content-Security-Policy: default-src 'self'; script-src 'self' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; media-src 'self'; connect-src 'self' https://cloudflareinsights.com https://telemetry.keystand.dev; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'
 
 # Fonts and anything named with a content hash (?v=) never change under the same URL
 /fonts/*

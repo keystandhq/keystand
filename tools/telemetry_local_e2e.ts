@@ -5,10 +5,13 @@
 //
 //   deno run -A tools/telemetry_local_e2e.ts [--keep] [--port N]
 //
-// Checks: migrations 0001-0003 apply (and 0003 cleans rows an older Worker stored); a batch is stored with exactly the
-// documented columns; a bad batch is refused (400) and stores nothing; unknown fields and an older client's run id,
-// hour and version tag are dropped; a private site is "other"; the 180-day purge (the cron, via /__scheduled) deletes
-// only old rows; tools/telemetry_report.ts reads the result. Needs node/npx (wrangler@4 is fetched by npx).
+// Checks: migrations 0001-0005 apply (and 0003 cleans rows an older Worker stored); every command's event is sent as it
+// finishes, from the first day, the day's first to /v1/events and the rest to /v1/events/now; rows hold exactly the
+// documented columns, with an arrival hour for get/revoke/rotate only; a bad batch is refused (400) and stores nothing;
+// unknown fields and an older client's run id, hour and version tag are dropped; a private site is "other";
+// GET /v1/status (thresholds, `first`, maintainers' runs left out, an override); POST /v1/search (counts only); the
+// daily purge (the cron, via /__scheduled) deletes old rows and erases old hours; tools/telemetry_report.ts reads the
+// result. Needs node/npx (wrangler@4 is fetched by npx).
 import * as fs from "../src/core/fs.ts";
 import * as S from "../src/core/telemetry_schema.ts";
 import * as T from "../src/core/telemetry.ts";
@@ -51,6 +54,9 @@ export const EVENT_COLUMNS = [
   "failed_step",
   "account",
   "test",
+  "recipe",
+  "first",
+  "received_hour",
 ];
 export const BATCH_COLUMNS = ["id", "received_day", "version", "os", "install_age", "events"];
 
@@ -140,8 +146,12 @@ async function legacyMigration(tmp: string) {
 async function oneInstall(sends: number[], plan: [number, string, Record<string, unknown>, number][]) {
   const home = Deno.realPathSync(await Deno.makeTempDir({ prefix: "ks-tel-home-" }));
   fs.allow(home); // a throwaway home, never the real ~/.keystand
-  T.setTransportForTests(async (body) => {
-    const r = await post(body);
+  T.setTransportForTests(async (body, again) => {
+    const r = await fetch(`${BASE}/v1/events${again ? S.NOW_SUFFIX : ""}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body,
+    });
     await r.body?.cancel();
     sends.push(r.status);
   });
@@ -178,7 +188,7 @@ async function main() {
   try {
     await legacyMigration(tmp);
     await wrangler(["d1", "migrations", "apply", "keystand_telemetry", "--local", "--persist-to", persist]);
-    check(true, "migrations 0001-0004 apply to an empty local D1");
+    check(true, "migrations 0001-0005 apply to an empty local D1");
 
     dev = new Deno.Command("npx", {
       args: [
@@ -211,8 +221,8 @@ async function main() {
     if (!up) throw new Error("wrangler dev did not come up");
     check(true, "wrangler dev --local is up (GET / -> 404)");
 
-    // install A: a mint with sign-in details, a private recipe that hit a captcha, a list; the next day a failure
-    // (which sends the day's batch). install B: a revoke, then the next day a list.
+    // install A, day 0: two mints, a private recipe that hit a captcha, a list; day 1: a failure. install B: a revoke
+    // on day 0, a list on day 1. Each command sends as it finishes.
     const sends: number[] = [];
     const mint = {
       status: "ok",
@@ -255,7 +265,7 @@ async function main() {
       [0, "revoke", { site: "groq", trace: { pages: ["keys-page", "revoke-dialog"], steps: 3 } }, 0],
       [1, "list", {}, 0],
     ]);
-    check(sends.join() === "204,204", `two installs, one batch each, both accepted (${sends.join()})`);
+    check(sends.join() === Array(7).fill(204).join(), `seven commands, seven sends, all accepted (${sends.join()})`);
 
     // a bad batch is refused whole; unknown fields and an older client's extras are dropped
     const good = JSON.parse(JSON.stringify({ schema: S.SCHEMA, events: [] }));
@@ -313,13 +323,14 @@ async function main() {
       `unknown fields and an older client's extras: accepted after dropping them (${extra.status})`,
     );
     for (const r of [bad, bad2, bad3, extra]) await r.body?.cancel();
+    await new Promise((r) => setTimeout(r, 1500)); // the Worker answers first and inserts in waitUntil
 
     const events = await sql(persist, "SELECT * FROM events");
     const batches = await sql(persist, "SELECT * FROM batches");
     console.log(`stored: ${events.length} events, ${batches.length} batches`);
     check(
-      events.length === 8 && batches.length === 3,
-      "8 events (5 + 2 + 1) and 3 batch rows; nothing from the refused batches",
+      events.length === 8 && batches.length === 5,
+      `8 events and 5 batch rows (each install's first send of each day, and the hand-made one); nothing refused (${events.length}, ${batches.length})`,
     );
     check(
       JSON.stringify(Object.keys(events[0])) === JSON.stringify(EVENT_COLUMNS),
@@ -358,9 +369,108 @@ async function main() {
     const today = new Date().toISOString().slice(0, 10);
     check(
       events.every((e) => e.received_day === today) && batches.every((b) => b.received_day === today),
-      "the only arrival time is the day",
+      "the arrival day is stored",
     );
+    const wrong = await sql(
+      persist,
+      "SELECT COUNT(*) AS n FROM events WHERE (action IN ('get', 'revoke', 'rotate') AND first IS NOT NULL) != (received_hour IS NOT NULL)",
+    );
+    check(wrong[0].n === 0, "an arrival hour for get, revoke and rotate only");
+    check(events.some((e) => e.action === "get" && e.first === 1), "a first failure is marked");
     check(events.filter((e) => e.first_key === 1).length === 1, "first_key once");
+
+    // the status endpoint: seeded rows for this hour
+    const hour = new Date().toISOString().slice(0, 13);
+    let n = 1000;
+    const row = (site: string, outcome: string, step: string | null, kind: string | null, first: number, test = 0) =>
+      `(${n++}, date('now'), date('now'), 'get', ${step ? `'${step}'` : "NULL"}, '${outcome}', ${
+        kind ? `'${kind}'` : "NULL"
+      }, '${site}', '<10s', '2.0.0', 'macos', 'none', '30+', 0, ${test}, ${first}, '${hour}')`;
+    const seed = [
+      ...Array(6).fill(0).map(() => row("tavily", "ok", "mint", null, 0)),
+      ...Array(4).fill(0).map(() => row("exa", "error", null, "step-failed", 1)),
+      ...Array(9).fill(0).map(() => row("resend", "error", null, "step-failed", 0)), // retries: not first
+      ...Array(9).fill(0).map(() => row("resend", "needs_human", null, "needs-login", 1)), // not the site's fault
+      ...Array(9).fill(0).map(() => row("resend", "error", null, "cancelled", 1)), // nor a Ctrl-C
+      ...Array(9).fill(0).map(() => row("cerebras", "error", null, "step-failed", 1, 1)), // a maintainer's machine
+      ...Array(2).fill(0).map(() => row("mistral", "ok", "mint", null, 0)), // too few to show
+    ];
+    await sql(
+      persist,
+      "INSERT INTO events (id, received_day, ts, action, step, outcome, kind, site, duration, version, os, browser, install_age, first_key, test, first, received_hour) VALUES " +
+        seed.join(","),
+    );
+    const getStatus = async () => {
+      const r = await fetch(`${BASE}/v1/status`);
+      return { headers: r.headers, body: await r.json() };
+    };
+    const s1 = await getStatus();
+    check(
+      s1.body.sites.tavily?.state === "working" && s1.body.sites.tavily?.successes === "3-9",
+      "status: tavily working",
+    );
+    check(s1.body.sites.exa?.state === "broken" && s1.body.sites.exa?.runs === null, "status: exa broken, no counts");
+    check(
+      !["resend", "cerebras", "mistral", "other"].some((x) => x in s1.body.sites),
+      "status: retries, sign-ins, cancels, maintainers' runs and tiny numbers give nothing",
+    );
+    check(
+      s1.body.receiving === true && /^\d{4}-\d\d-\d\dT\d\d:\d\dZ$/.test(s1.body.updated),
+      "status: receiving, with when it was made",
+    );
+    check(
+      s1.headers.get("access-control-allow-origin") === "*" &&
+        s1.headers.get("cache-control") === "public, max-age=300",
+      "status: public and cacheable",
+    );
+    const { statusBody } = await import("../telemetry/worker/src/status.ts");
+    await sql(
+      persist,
+      "INSERT INTO status_overrides VALUES ('mistral', 'broken', '2999-01-01T00:00'), ('groq', 'broken', '2000-01-01T00:00')",
+    );
+    // the endpoint's answer is cached for five minutes, so the override is read through the same code on the same rows
+    const local = await statusBody({
+      prepare(q: string) {
+        let bound: string[] = [];
+        const st = {
+          bind: (...v: string[]) => (bound = v, st),
+          all: async () => ({ results: await sql(persist, bound.reduce((a, v) => a.replace("?", `'${v}'`), q)) }),
+        };
+        return st;
+      },
+      batch: () => Promise.resolve([]),
+    } as never, Date.now());
+    check(
+      local.sites.mistral?.state === "broken" && local.sites.mistral?.override === true,
+      "status: an override applies",
+    );
+    check(!("groq" in local.sites), "status: an expired override doesn't");
+
+    // search counts
+    const hit = async (body: string) => {
+      const r = await fetch(`${BASE}/v1/search`, { method: "POST", body });
+      await r.body?.cancel();
+      return r.status;
+    };
+    const codes = [
+      await hit("/get/openai/"),
+      await hit("/get/openai/"),
+      await hit("no-result"),
+      await hit("what I typed"),
+    ];
+    check(
+      codes.join() === "204,204,204,400",
+      `search: pages and no-result counted, anything else refused (${codes.join()})`,
+    );
+    const counts = await sql(persist, "SELECT target, n FROM search_counts ORDER BY target");
+    check(
+      JSON.stringify(counts) === JSON.stringify([{ target: "/get/openai/", n: 2 }, { target: "no-result", n: 1 }]),
+      "search: one number per day and target",
+    );
+    const tables = await sql(persist, "SELECT name FROM sqlite_master WHERE name = 'install_counts'");
+    check(tables.length === 1, "installer downloads: the table is there for keystand-installs");
+    await sql(persist, "UPDATE events SET received_hour = '2020-01-01T00' WHERE id = 1000");
+    await sql(persist, `DELETE FROM events WHERE id > 1000 AND id < ${n}`);
 
     // the 180-day purge: the daily cron (wrangler dev --test-scheduled exposes it at /__scheduled)
     await sql(
@@ -379,7 +489,9 @@ async function main() {
       cron.ok && left.map((r) => r.id).join() === "12" && leftB.length === 0,
       "the purge deleted the rows older than 180 days only",
     );
-    check(after[0].n === 9, `the recent rows stay (${after[0].n} events)`);
+    check(after[0].n === 10, `the recent rows stay (${after[0].n} events)`);
+    const old = await sql(persist, "SELECT COUNT(*) AS n FROM events WHERE id = 1000 AND received_hour IS NULL");
+    check(old[0].n === 1, "the daily job erased an arrival hour older than 48 hours");
 
     console.log("\n---- deno run -A tools/telemetry_report.ts --persist-to <the local D1>\n");
     const rep = await report({ remote: false, days: 30, persist });

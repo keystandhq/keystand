@@ -14,9 +14,9 @@ from the README on 2026-12-12. Every command and flag: [cli.md](cli.md); approva
   quickly: the command, an official site's name, how it ended, Keystand's fixed error code, the kinds of page a run went
   through, how it signed in and why that stopped, step and retry counts, rough timings, whether it was your first key,
   plus the Keystand version, OS, browser kind, store type and a rough install age. No keys, accounts, URLs, page text,
-  IP address or any id. Only the `keystand` command sends it, at most once a day. See it: `keystand telemetry show`.
-  Off: `keystand settings set anonymous_telemetry off`, `KEYSTAND_TELEMETRY=0` or `DO_NOT_TRACK=1`. Details:
-  [docs/telemetry.md](telemetry.md).
+  IP address or any id. Only the `keystand` command sends it, when a command finishes. See it:
+  `keystand telemetry show`. Off: `keystand settings set anonymous_telemetry off`, `KEYSTAND_TELEMETRY=0` or
+  `DO_NOT_TRACK=1`. Details: [docs/telemetry.md](telemetry.md).
 - **You gate the browser.** Keystand does nothing in Chrome until you agree: **I agree** on the Keystand extension's
   setup page, or Enter for yes at `keystand consent` (or `keystand setup`) if you use Microsoft's Playwright Extension.
   After that it does only what your settings allow ([docs/settings.md](settings.md)). "Asks you" below means the

@@ -229,7 +229,7 @@ export const PLAIN: Record<string, readonly [string, string, string]> = {
     "Save flagged recipes",
     "without review; never after hidden instructions to an AI",
   ],
-  "anonymous_telemetry=on": ["Privacy", "Send anonymous usage counts", "once a day; see what: keystand telemetry show"],
+  "anonymous_telemetry=on": ["Privacy", "Send anonymous usage counts", "see what: keystand telemetry show"],
 };
 
 /** `keystand settings` (text): every setting as [group, what it lets Keystand do], in plain words like PLAIN's.
@@ -509,7 +509,7 @@ export function loosenedFor(before: Obj, after: Obj, name: Name): (string | null
 export function describe(name: Name, value: Value): string {
   if (name === "anonymous_telemetry") {
     return "anonymous_telemetry = on: Keystand may send anonymous usage events (command, site, outcome; no keys, " +
-      "accounts, IP or ID) once a day. See exactly what: keystand telemetry show.";
+      "accounts, IP or ID). See exactly what: keystand telemetry show.";
   }
   if (isEnum(name)) return `${name} = ${value}: ` + (VALUE_HELP[`${name}=${value}`] ?? HELP[name]) + ".";
   if (name === "sso_providers") {

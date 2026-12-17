@@ -1,5 +1,6 @@
 // Anonymous telemetry (docs/telemetry.md): the setting (default on, off by anyone, on only at a TTY, env only turns
-// it off), event and batch validation (shared with the Worker), the queue (once a day, cap, never blocks or throws),
+// it off), event and batch validation (shared with the Worker), one send as each command finishes (also when it throws
+// or is stopped; never blocks or throws),
 // redaction (nothing free-form gets in: fuzzed), the first-run notice, --json stdout, and the Worker as pure
 // functions. Never touches the network: every send goes to an injected transport.
 import { assert, assertEquals } from "./_assert.ts";
@@ -43,6 +44,8 @@ const good = (o: Partial<S.Event> = {}): S.Event => ({
   failed_step: null,
   account: null,
   test: false,
+  recipe: "2026-12-05",
+  first: false,
   ...o,
 });
 
@@ -282,6 +285,16 @@ function capture(): { sent: Sent[]; restore: () => void } {
   });
   return { sent, restore: () => T.setTransportForTests(null) };
 }
+/** The events sent by `fn`, in order. */
+async function sending(fn: () => Promise<unknown>): Promise<S.Event[]> {
+  const { sent, restore } = capture();
+  try {
+    await fn();
+  } finally {
+    restore();
+  }
+  return sent.flatMap((x) => JSON.parse(x.body).events as S.Event[]);
+}
 async function runCmd(home: string, action: string, now: number, code = 0, o: Partial<T.Ctx> = {}, notes = {}) {
   T.begin(action);
   T.note(notes);
@@ -294,78 +307,135 @@ async function runCmd(home: string, action: string, now: number, code = 0, o: Pa
   return warns;
 }
 
-Deno.test("queue: recorded locally (0600), the first batch a day after install, then at most once a day", async () => {
+Deno.test("send: every command sends its own event as it finishes, from the first run, after the notice", async () => {
   const home = await tempHome();
-  const { sent, restore } = capture();
+  const log: string[] = [];
+  const sent: { body: string; now: boolean }[] = [];
+  T.setTransportForTests((body, now) => {
+    log.push("sent");
+    sent.push({ body, now });
+    return Promise.resolve();
+  });
+  const warn = (s: string) => void log.push(s);
   try {
-    await runCmd(home, "list", T0);
+    T.begin("get");
+    T.note({ site: "openai" });
+    await T.announce({ home, version: "2.0.0", now: T0, env: noEnv });
+    assertEquals(log.length, 0, "announce without a warn stream of its own prints to stderr");
+    await T.finish({ home, version: "2.0.0-phase4", now: T0, env: noEnv, os: "darwin", warn }, 0, 1500);
+    assertEquals(sent.length, 1, "the first run's event goes out, on the first day");
     assertEquals((await Deno.stat(`${home}/${T.FILE}`)).mode! & 0o777, 0o600);
-    await runCmd(home, "doctor", T0 + 3_600_000, 1);
-    assertEquals(sent.length, 0, "nothing goes out on the first day");
-    await runCmd(home, "get", T0 + DAY + 5, 0, {}, { site: "openai" });
-    assertEquals(sent.length, 1);
-    const b = JSON.parse(sent[0].body);
-    assertEquals(S.batchProblem(b), null);
-    assertEquals(b.events.map((e: S.Event) => e.action), ["list", "doctor", "get"]);
-    assertEquals(b.events[1].outcome, "error");
-    assertEquals(b.events[2].site, "openai");
-    assertEquals(b.events[2].install_age, "1-7");
-    assertEquals(b.events.map((e: S.Event) => e.version), ["2.0.0", "2.0.0", "2.0.0"], "the release, never a tag");
-    assertEquals(b.events.map((e: S.Event) => e.ts), ["2026-12-07", "2026-12-07", "2026-12-08"], "the day only");
-    for (const e of b.events) assertEquals(Object.keys(e), [...S.FIELDS], "no id of any kind");
-    await runCmd(home, "list", T0 + DAY + 3_600_000);
-    assertEquals(sent.length, 1, "once a day at most");
-    assertEquals((await T.preview(home, T0)).queued.length, 1);
-    await runCmd(home, "list", T0 + 2 * DAY + 10);
-    assertEquals(sent.length, 2);
+    await runCmd(home, "list", T0 + 1000);
+    await runCmd(home, "doctor", T0 + 2000, 1);
+    await runCmd(home, "tour", T0 + DAY + 5);
+    const events = sent.map((x) => JSON.parse(x.body).events);
+    assertEquals(events.map((e) => e.length), [1, 1, 1, 1], "one event per send, nothing waits");
+    assertEquals(events.map((e) => e[0].action), ["get", "list", "doctor", "tour"]);
+    assertEquals(events[2][0].outcome, "error");
+    assertEquals(events.map((e) => e[0].version), ["2.0.0", "2.0.0", "2.0.0", "2.0.0"], "the release, never a tag");
+    assertEquals(events[3][0].ts, "2026-12-08", "the day only");
+    for (const e of events) assertEquals(Object.keys(e[0]), [...S.FIELDS], "no id of any kind");
+    assertEquals(sent.map((x) => x.now), [false, true, true, false], "the first send of a day is the counted one");
+    assertEquals((await T.preview(home, T0)).queued, []);
+    assertEquals((await T.preview(home, T0)).last, sent[3].body, "telemetry show has the last one, exactly");
     const st = JSON.parse(await Deno.readTextFile(`${home}/${T.FILE}`));
     assert(!JSON.stringify(sent).includes(String(st.installed)), "the install date is never sent");
   } finally {
-    restore();
+    T.setTransportForTests(null);
   }
 });
 
-Deno.test("queue: past the cap it is dropped; a failing transport or a broken file never throws", async () => {
+Deno.test("send: the notice is printed before the command runs, and before the first send", async () => {
   const home = await tempHome();
-  for (let i = 0; i < T.QUEUE_MAX; i++) await runCmd(home, "list", T0 + i);
-  assertEquals((await T.preview(home, T0)).queued.length, T.QUEUE_MAX);
-  await runCmd(home, "list", T0 + T.QUEUE_MAX);
-  assertEquals((await T.preview(home, T0)).queued.length, 1, "dropped, then the new one");
-  T.setTransportForTests(() => Promise.reject(new Error("offline")));
+  const log: string[] = [];
+  T.setTransportForTests(() => Promise.resolve(void log.push("sent")));
+  const warn = (s: string) => void log.push(s);
   try {
-    await runCmd(home, "list", T0 + DAY + 1000); // sends (and fails) without throwing
-    assertEquals((await T.preview(home, T0)).queued.length, 0, "sent once or dropped: never retried");
-    await runCmd(home, "list", T0 + DAY + 2000);
-    assertEquals((await T.preview(home, T0)).queued.length, 1);
+    T.begin("get");
+    await T.announce({ home, version: "2.0.0", now: T0, env: noEnv, warn });
+    assertEquals(log, [T.NOTICE]);
+    log.push("the command runs");
+    await T.finish({ home, version: "2.0.0", now: T0, env: noEnv, os: "darwin", warn }, 0, 10);
+    assertEquals(log, [T.NOTICE, "the command runs", "sent"]);
+  } finally {
+    T.setTransportForTests(null);
+  }
+});
+
+Deno.test("send: a failing or hanging transport, or a broken file, never throws or holds the command up", async () => {
+  const home = await tempHome();
+  try {
+    T.setTransportForTests(() => Promise.reject(new Error("offline")));
+    await runCmd(home, "list", T0);
+    T.setTransportForTests(() => new Promise<void>(() => {}));
+    const t0 = performance.now();
+    await runCmd(home, "get", T0 + 1);
+    assert(performance.now() - t0 < T.SEND_TIMEOUT_MS + 700, "bounded by the timeout");
+    assertEquals((await T.preview(home, T0)).queued, [], "never retried");
   } finally {
     T.setTransportForTests(null);
   }
   await Deno.writeTextFile(`${home}/${T.FILE}`, "{not json");
-  await runCmd(home, "list", T0); // repaired, never thrown
-  assertEquals((await T.preview(home, T0)).queued.length, 1);
+  assertEquals((await sending(() => runCmd(home, "list", T0))).length, 1); // repaired, never thrown
   await T.finish({ home: "/nonexistent/dir/that/is/not/allowed", version: "2.0.0-phase4" }, 0, 1); // no begin: no-op
   T.begin("list");
   await T.finish({ home: "/nonexistent/dir/that/is/not/allowed", version: "2.0.0-phase4", env: noEnv }, 0, 1);
 });
 
-Deno.test("queue: off means nothing recorded, written or sent; turning it off drops the queue", async () => {
+Deno.test("send: off means nothing recorded, written or sent (env, setting, project, a broken config)", async () => {
   const { c, home } = await ctx();
-  const { sent, restore } = capture();
-  try {
-    await runCmd(home, "list", T0, 0, { env: (n) => n === "DO_NOT_TRACK" ? "1" : undefined });
-    assert(!(await exists(`${home}/${T.FILE}`)), "DO_NOT_TRACK: no file at all");
-    await runCmd(home, "list", T0);
-    assertEquals((await T.preview(home, T0)).queued.length, 1);
-    assertEquals(await cmdSettings(c, ["set", "anonymous_telemetry", "off"], {}, term(false)), 0);
-    assertEquals((await T.preview(home, T0)).queued.length, 0, "turning it off drops what was queued");
-    await runCmd(home, "list", T0 + 3 * DAY);
-    assertEquals((await T.preview(home, T0)).queued.length, 0);
-    assertEquals(sent.length, 0);
-    T.begin("serve"); // not an action: nothing recorded even when on
-    assert(!T.active());
-  } finally {
-    restore();
+  const off: Partial<T.Ctx>[] = [
+    { env: (n) => n === "DO_NOT_TRACK" ? "1" : undefined },
+    { env: (n) => n === "KEYSTAND_TELEMETRY" ? "0" : undefined },
+    { projectPolicy: { anonymous_telemetry: false } },
+    { projectPolicy: "broken" },
+  ];
+  for (const o of off) {
+    for (const a of ["get", "revoke", "rotate", "list", "setup", "tour"]) {
+      const sent = await sending(async () => {
+        T.begin(a);
+        const x = { home, version: "2.0.0", now: T0, env: noEnv, os: "darwin", warn: () => {}, ...o };
+        await T.announce(x);
+        await T.finish(x, 1, 10);
+      });
+      assertEquals(sent, [], a);
+    }
+    assert(!(await exists(`${home}/${T.FILE}`)), "no file at all");
   }
+  assertEquals(await cmdSettings(c, ["set", "anonymous_telemetry", "off"], {}, term(false)), 0);
+  assertEquals(await sending(() => runCmd(home, "get", T0)), []);
+  assert(!(await exists(`${home}/${T.FILE}`)));
+  T.begin("serve"); // not an action: nothing recorded even when on
+  assert(!T.active());
+  for (const a of ["serve", "telemetry", "mcp", "open", "click", "fill"]) {
+    assert(!(S.ACTIONS as readonly string[]).includes(a), a);
+  }
+  for (const a of ["tour", "setup", "init", "consent", "update"]) {
+    assert((S.ACTIONS as readonly string[]).includes(a), a);
+  }
+});
+
+Deno.test("send: what an older version queued goes once, after the day it promised; turning it off drops it", async () => {
+  const { c, home } = await ctx();
+  const old = () =>
+    Deno.writeTextFile(
+      `${home}/${T.FILE}`,
+      JSON.stringify({ format: 1, installed: T0, lastSent: T0, notified: true, queue: [good({ action: "doctor" })] }),
+    );
+  await old();
+  assertEquals((await sending(() => runCmd(home, "list", T0 + 1000))).map((e) => e.action), ["list"]);
+  assertEquals((await T.preview(home, T0)).queued.length, 1);
+  assertEquals((await sending(() => runCmd(home, "list", T0 + DAY))).map((e) => e.action), ["doctor", "list"]);
+  assertEquals((await T.preview(home, T0)).queued.length, 0);
+  await old();
+  assertEquals(await cmdSettings(c, ["set", "anonymous_telemetry", "off"], {}, term(false)), 0);
+  assertEquals((await T.preview(home, T0)).queued.length, 0, "turning it off drops what was queued");
+});
+
+Deno.test("send: a teardown that removed Keystand's files sends without writing them back", async () => {
+  const home = await tempHome();
+  assertEquals(await sending(() => runCmd(home, "teardown", T0)), [], "no notice was ever shown: nothing is sent");
+  assert(!(await exists(`${home}/${T.FILE}`)));
 });
 
 async function exists(p: string) {
@@ -379,10 +449,14 @@ async function exists(p: string) {
 
 Deno.test("first run notice: once, to the warn stream; first_key only on the first delivered mint", async () => {
   const home = await tempHome();
-  const w1 = await runCmd(home, "list", T0);
-  assertEquals(w1, [T.NOTICE]);
-  assert(T.NOTICE.includes("keystand telemetry show") && T.NOTICE.includes("settings set anonymous_telemetry off"));
-  assertEquals(await runCmd(home, "list", T0 + 1), []);
+  const { restore } = capture();
+  try {
+    assertEquals(await runCmd(home, "list", T0), [T.NOTICE]);
+    assert(T.NOTICE.includes("keystand telemetry show") && T.NOTICE.includes("settings set anonymous_telemetry off"));
+    assertEquals(await runCmd(home, "list", T0 + 1), []);
+  } finally {
+    restore();
+  }
   const mint = {
     schema: "keystand.result/1",
     status: "ok",
@@ -391,14 +465,15 @@ Deno.test("first run notice: once, to the warn stream; first_key only on the fir
     delivered: [{ store: "keychain", to: "Keychain" }, { store: "env", to: "/Users/me/app/.env" }],
     pending: [],
   };
-  for (let i = 0; i < 2; i++) {
-    T.begin("get");
-    T.noteResult(mint);
-    await T.finish({ home, version: "2.0.0-phase4", now: T0 + 2 + i, env: noEnv, os: "linux" }, 0, 70_000);
-  }
-  const q = (await T.preview(home, T0)).queued;
-  assertEquals(q.map((e) => e.first_key), [false, false, true, false]);
-  assertEquals([q[2].step, q[2].store, q[2].site, q[2].os, q[2].duration], [
+  const q = await sending(async () => {
+    for (let i = 0; i < 2; i++) {
+      T.begin("get");
+      T.noteResult(mint);
+      await T.finish({ home, version: "2.0.0-phase4", now: T0 + 2 + i, env: noEnv, os: "linux" }, 0, 70_000);
+    }
+  });
+  assertEquals(q.map((e) => e.first_key), [true, false]);
+  assertEquals([q[0].step, q[0].store, q[0].site, q[0].os, q[0].duration], [
     "mint",
     "keychain",
     "openai",
@@ -407,6 +482,126 @@ Deno.test("first run notice: once, to the warn stream; first_key only on the fir
   ]);
   assert(!JSON.stringify(q).includes("/Users/me"), "a delivered location never gets in");
 });
+
+// ---------------------------------------------------------------- the status page's two fields
+Deno.test("status fields: first is the day's first failure of a site, page faults apart; only get/revoke/rotate have it", async () => {
+  const home = await tempHome();
+  const fail = (action: string, now: number, site: string, kind: string) =>
+    runCmd(home, action, now, 1, {}, { site, kind });
+  const q = await sending(async () => {
+    await fail("get", T0, "openai", "needs-login");
+    await fail("get", T0 + 1, "openai", "step-failed"); // the first page fault, after a sign-in failure
+    await fail("get", T0 + 2, "openai", "step-failed"); // a retry
+    await fail("rotate", T0 + 3, "openai", "selector-miss"); // same site, same day, another command
+    await fail("revoke", T0 + 4, "groq", "selector-miss"); // another site
+    await runCmd(home, "get", T0 + 5, 0, {}, { site: "openai" }); // a success
+    await fail("get", T0 + DAY, "openai", "step-failed"); // the next day
+    await fail("check", T0 + DAY + 1, "openai", "step-failed"); // not a status command
+  });
+  assertEquals(q.map((e) => e.first), [true, true, false, false, true, false, true, null]);
+});
+
+Deno.test("status fields: recipe is the official recipe's verified date; never for a user's recipe or a private site", async () => {
+  const dir = await tempHome();
+  const places = { userRecipes: `${dir}/recipes`, devRecipes: null, feedDir: `${dir}/feed`, bundled: null };
+  assertEquals(await T.recipeDate("openai", places), null, "no recipe at all");
+  assertEquals(await T.recipeDate("other", places), null);
+  assertEquals(await T.recipeDate(null, places), null);
+  await Deno.mkdir(places.userRecipes);
+  await Deno.copyFile(`${ROOT}/recipes/openai.json`, `${places.userRecipes}/openai.json`);
+  assertEquals(await T.recipeDate("openai", places), null, "the person's own recipe wins and gives no date");
+  assertEquals(
+    await T.recipeDate("openai", { ...places, userRecipes: `${dir}/none`, devRecipes: `${ROOT}/recipes` }),
+    null,
+  );
+  const o = { code: 0, ms: 5, now: T0, version: "1.0.19", os: "macos", browser: "chrome", installed: T0 };
+  const notes = (site: string): T.Notes => ({
+    site,
+    step: null,
+    store: null,
+    kind: null,
+    delivered: false,
+    trace: null,
+  });
+  assertEquals(T.buildEvent("get", notes("openai"), { ...o, recipe: "2026-12-05" }, false)?.recipe, "2026-12-05");
+  assertEquals(T.buildEvent("get", notes("acme-admin"), { ...o, recipe: "2026-12-05" }, false)?.recipe, null);
+  assertEquals(T.buildEvent("list", notes("openai"), { ...o, recipe: "2026-12-05" }, false)?.recipe, null);
+  assertEquals(T.buildEvent("get", notes("openai"), { ...o, recipe: "v2 of my recipe" }, false), null);
+});
+
+// ---------------------------------------------------------------- however a command ends
+Deno.test("ending: a command that threw or timed out sends its event with the fixed kind", async () => {
+  const home = await tempHome();
+  const q = await sending(async () => {
+    for (const kind of ["exception", "timeout"]) {
+      await runCmd(home, "get", T0, 1, {}, { site: "openai", kind });
+    }
+    await runCmd(home, "setup", T0, 0, {}, { kind: "cancelled" }); // said no to consent: exits 0, still cancelled
+  });
+  assertEquals(q.map((e) => [e.action, e.outcome, e.kind]), [
+    ["get", "error", "exception"],
+    ["get", "error", "timeout"],
+    ["setup", "needs_human", "cancelled"],
+  ]);
+  for (const e of q) assert(!S.pageFault(e), "none of these counts against a site");
+});
+
+Deno.test("ending: saying no to the consent question is noted as cancelled", async () => {
+  const { askConsent } = await import("../../src/cli/consent.ts");
+  const { c } = await ctx();
+  T.begin("setup");
+  assertEquals(await askConsent(c, term(true, "n")), false);
+  assertEquals(T.notesForTests()?.kind, "cancelled");
+  T.begin("serve");
+});
+
+for (const hang of [false, true]) {
+  Deno.test({
+    name: `ending: Ctrl-C sends the event as cancelled and exits at once${hang ? ", also when the network hangs" : ""}`,
+    ignore: Deno.build.os === "windows",
+    fn: async () => {
+      const home = await tempHome();
+      const out = `${home}/sent.txt`;
+      const script = `${home}/driver.ts`;
+      const src = new URL("../../src/core/", import.meta.url).href;
+      await Deno.writeTextFile(
+        script,
+        `import * as fs from ${JSON.stringify(src + "fs.ts")};
+import * as T from ${JSON.stringify(src + "telemetry.ts")};
+fs.allow(${JSON.stringify(home)});
+T.setTransportForTests(async (body) => {
+  Deno.writeTextFileSync(${JSON.stringify(out)}, body);
+  ${hang ? "await new Promise(() => {});" : ""}
+});
+const ctx = () => Promise.resolve({ home: ${
+          JSON.stringify(home)
+        }, version: "1.0.19", env: () => undefined, warn: () => {} });
+T.begin("get");
+T.note({ site: "openai", kind: "step-failed" });
+T.watchStop(ctx, Date.now());
+console.log("ready");
+setInterval(() => {}, 1000); // a get that hangs
+`,
+      );
+      const p = new Deno.Command(Deno.execPath(), {
+        args: ["run", "-A", "--config", `${ROOT}/deno.json`, script],
+        stdout: "piped",
+        stderr: "null",
+      }).spawn();
+      const reader = p.stdout.getReader();
+      await reader.read(); // "ready"
+      const t0 = performance.now();
+      p.kill("SIGINT");
+      const st = await p.status;
+      await reader.cancel();
+      assertEquals(st.code, 130);
+      assert(performance.now() - t0 < 2500, `took ${Math.round(performance.now() - t0)} ms to exit`);
+      const [e] = JSON.parse(await Deno.readTextFile(out)).events as S.Event[];
+      assertEquals([e.action, e.site, e.outcome, e.kind], ["get", "openai", "error", "cancelled"]);
+      assert(!S.pageFault(e), "a cancel doesn't count against the site");
+    },
+  });
+}
 
 // ---------------------------------------------------------------- redaction fuzz
 Deno.test("redaction: no secret, path, email or URL can enter an event (fuzzed)", async () => {
@@ -434,10 +629,11 @@ Deno.test("redaction: no secret, path, email or URL can enter an event (fuzzed)"
   const alpha = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-./@:";
   const rnd = (n: number) => Array.from({ length: n }, () => alpha[Math.floor(Math.random() * alpha.length)]).join("");
   const secrets: string[] = [];
+  const { sent, restore } = capture();
   for (let i = 0; i < 300; i++) {
     const s = pieces[i % pieces.length] + rnd(8 + (i % 40));
     secrets.push(s);
-    T.begin(["get", "revoke", "sync", "copy"][i % 4]);
+    T.begin(["check", "import", "sync", "copy"][i % 4]);
     T.note({ site: s, store: s, kind: s, step: s });
     T.noteResult({
       status: "error",
@@ -451,14 +647,15 @@ Deno.test("redaction: no secret, path, email or URL can enter an event (fuzzed)"
     });
     await T.finish({ home, version: "2.0.0-phase4", now: T0 + i, env: noEnv, os: "darwin", warn: () => {} }, 1, 10);
   }
-  const q = (await T.preview(home, T0)).queued;
-  assertEquals(q.length, 300 - T.QUEUE_MAX, "the cap dropped the first 200");
-  const all = (await T.preview(home, T0)).next ?? "";
+  restore();
+  const q: S.Event[] = sent.flatMap((x) => JSON.parse(x.body).events);
+  assertEquals(q.length, 300);
+  const all = JSON.stringify(sent);
   for (const s of secrets) assert(!all.includes(s), "a fuzzed value got into the batch");
   for (const e of q) {
     assertEquals(S.eventProblem(e), null);
     assert(e.site === null || e.site === "other");
-    assert(e.store === null && e.step === null && e.kind === "other");
+    assert(e.store === null && e.step === null && e.kind === "other" && e.recipe === null);
   }
   for (const e of q) {
     for (const [k, v] of Object.entries(e)) {
@@ -591,26 +788,28 @@ Deno.test("run details (fuzzed): a value outside a list is dropped; no string fi
   }
   // and through the CLI: note() -> the queued event
   const home = await tempHome();
+  const fz = capture();
   for (let i = 0; i < 40; i++) {
-    T.begin("get");
+    T.begin("signin");
     T.note({
       trace: { pages: [strs[i], "captcha"], route: strs[i], stop: strs[i], signin_ms: strs[i], steps: strs[i] },
     });
     await T.finish({ home, version: "2.0.0-phase4", now: T0 + i, env: noEnv, os: "darwin", warn: () => {} }, 2, 10);
   }
-  const p = await T.preview(home, T0);
-  const sent = JSON.parse(p.next!).events.flatMap((e: Record<string, unknown>) =>
-    Object.values(e).flatMap((x) => Array.isArray(x) ? x : [x])
-  );
+  fz.restore();
+  const events: S.Event[] = fz.sent.flatMap((x) => JSON.parse(x.body).events);
+  assertEquals(events.length, 40);
+  const sent = events.flatMap((e) => Object.values(e).flatMap((x) => Array.isArray(x) ? x : [x]));
   for (let i = 0; i < 40; i++) assert(!sent.includes(strs[i]), strs[i]);
-  for (const e of p.queued) {
+  for (const e of events) {
     assertEquals([e.pages, e.route, e.stop, e.t_signin, e.steps], [["captcha"], null, null, null, null]);
   }
 });
 
 Deno.test("run details: a get's trace goes into its event; old queued events and old clients read as empty", async () => {
   const home = await tempHome();
-  T.begin("get");
+  const rd = capture();
+  T.begin("signin");
   T.note({ site: "openai" });
   T.note({
     trace: {
@@ -626,7 +825,7 @@ Deno.test("run details: a get's trace goes into its event; old queued events and
   });
   T.noteResult({ status: "ok", action: "minted", site: "openai", delivered: [{ store: "env" }] });
   await T.finish({ home, version: "2.0.0-phase4", now: T0, env: noEnv, os: "darwin", warn: () => {} }, 0, 45_000);
-  const [e] = (await T.preview(home, T0)).queued;
+  const e = JSON.parse(rd.sent[0].body).events[0] as S.Event;
   assertEquals(
     [e.pages, e.route, e.stop, e.t_run, e.t_signin, e.t_mail, e.t_human, e.steps, e.retries, e.duration],
     [
@@ -645,12 +844,13 @@ Deno.test("run details: a get's trace goes into its event; old queued events and
   // a command with no browser job: empty run details, its own time only
   T.begin("list");
   await T.finish({ home, version: "2.0.0-phase4", now: T0, env: noEnv, os: "darwin", warn: () => {} }, 0, 200);
-  const l = (await T.preview(home, T0)).queued[1];
+  rd.restore();
+  const l = JSON.parse(rd.sent[1].body).events[0] as S.Event;
   assertEquals([l.pages, l.route, l.stop, l.t_run, l.t_signin, l.steps], [[], null, null, "<1s", null, null]);
   // an event an older version queued (no run details) is kept, read as empty
   const f = `${home}/${T.FILE}`;
   const st = JSON.parse(await Deno.readTextFile(f));
-  const old: Record<string, unknown> = { ...st.queue[0] };
+  const old: Record<string, unknown> = { ...e };
   for (const k of S.RUN_FIELDS) delete old[k];
   st.queue = [old];
   await Deno.writeTextFile(f, JSON.stringify(st));
@@ -662,12 +862,19 @@ Deno.test("run details: a get's trace goes into its event; old queued events and
   const r = await W.handle(post(JSON.stringify({ schema: S.SCHEMA, events: [old] })), { DB: db }, T0);
   assertEquals(r.status, 204);
   // (the last three: this event was queued with an account word and test, which are kept)
-  assertEquals(db.rows[0].args.slice(15), [null, null, null, null, null, null, null, null, null, null, "signed_in", 0]);
+  assertEquals(db.rows[0].args.slice(15), [
+    ...Array(10).fill(null),
+    "signed_in",
+    0,
+    null, // recipe
+    null, // first: not a get, revoke or rotate
+    null, // no arrival hour
+  ]);
 });
 
 Deno.test("run details: the CLI takes the trace off the helper's answer before printing", async () => {
   const { noteTrace } = await import("../../src/cli/phase4.ts");
-  T.begin("revoke");
+  T.begin("signin");
   const body: Record<string, unknown> = {
     status: "ok",
     trace: { pages: ["keys-page", "revoke-dialog"], route: null, stop: null, steps: 3, retries: 0 },
@@ -675,8 +882,9 @@ Deno.test("run details: the CLI takes the trace off the helper's answer before p
   noteTrace(body);
   assert(!("trace" in body), "never printed");
   const home = await tempHome();
-  await T.finish({ home, version: "2.0.0-phase4", now: T0, env: noEnv, os: "darwin", warn: () => {} }, 0, 5000);
-  const [e] = (await T.preview(home, T0)).queued;
+  const [e] = await sending(() =>
+    T.finish({ home, version: "2.0.0-phase4", now: T0, env: noEnv, os: "darwin", warn: () => {} }, 0, 5000)
+  );
   assertEquals([e.pages, e.steps, e.t_run], [["keys-page", "revoke-dialog"], 3, "3-10s"]);
   // the helper puts it on the answer's top level only after checking it
   const { withTrace } = await import("../../src/helper/phase4.ts");
@@ -695,7 +903,7 @@ Deno.test("run details: the CLI takes the trace off the helper's answer before p
 });
 
 // ---------------------------------------------------------------- the CLI: notice on stderr, --json stdout clean
-Deno.test("cli: the notice goes to stderr once; --json stdout stays JSON; telemetry show prints the exact batch", async () => {
+Deno.test("cli: the notice goes to stderr once; --json stdout stays JSON; telemetry show prints the exact event", async () => {
   const home = await tempHome();
   await Deno.mkdir(`${home}/.keystand`);
   const env = { DO_NOT_TRACK: "" }; // the harness sets it: this test is the one that wants telemetry on
@@ -708,11 +916,11 @@ Deno.test("cli: the notice goes to stderr once; --json stdout stays JSON; teleme
   assert(!r2.stderr.includes(T.NOTICE), "only once");
   const show = await tsCli(["telemetry", "show", "--json"], home, ROOT, { env });
   const d = JSON.parse(show.stdout);
-  assertEquals(d.queued.length, 2);
-  assertEquals(S.batchProblem(JSON.parse(d.next)), null);
-  assertEquals(Object.keys(d.queued[0]), [...S.FIELDS], "telemetry show prints every field that is sent, in order");
+  assertEquals(d.queued, []);
+  assertEquals(S.batchProblem(JSON.parse(d.last)), null);
+  assertEquals(Object.keys(JSON.parse(d.last).events[0]), [...S.FIELDS], "every field that is sent, in order");
   const plain = await tsCli(["telemetry", "show"], home, ROOT, { env });
-  assert(plain.stdout.includes(d.next), "the exact batch JSON");
+  assert(plain.stdout.includes(d.last), "the exact JSON");
   const st = await tsCli(["telemetry", "status"], home, ROOT, { env: { DO_NOT_TRACK: "1" } });
   assert(st.stdout.includes("off: DO_NOT_TRACK=1 is set"), st.stdout);
   const quiet = await tempHome();
@@ -730,7 +938,7 @@ class FakeDb implements W.D1 {
       sql,
       args: [] as unknown[],
       bind(...v: unknown[]) {
-        return { ...st, args: v, bind: st.bind } as W.D1Stmt;
+        return { ...st, args: v, bind: st.bind } as unknown as W.D1Stmt;
       },
     };
     return st as unknown as W.D1Stmt;
@@ -755,7 +963,7 @@ Deno.test("worker: valid batch -> 204 and rows; anything bad -> refused whole; o
   assertEquals(r.status, 204);
   assertEquals(db.rows.length, 3);
   assertEquals(db.rows[0].args[1], "2026-12-07");
-  assertEquals(db.rows[0].args.length, 27);
+  assertEquals(db.rows[0].args.length, 30);
   assert(db.rows[0].sql.startsWith("INSERT INTO events (id, received_day, ts,"));
   assert(!/\brun\b/.test(db.rows[0].sql), "no run column");
   assertEquals(db.rows[0].args.slice(15, 24), [
@@ -807,8 +1015,8 @@ Deno.test("worker: valid batch -> 204 and rows; anything bad -> refused whole; o
   assertEquals((await W.handle(post(JSON.stringify(batch), {}, "/v1/other"), env, T0)).status, 404);
   assertEquals(db.rows.length, n, "nothing inserted for a refused batch");
   const cl = W.cleanupStatements(db, T0) as unknown as { sql: string; args: unknown[] }[];
-  assertEquals(cl.map((s) => s.args[0]), ["2026-06-10", "2026-06-10"]);
-  assert(cl.every((s) => s.sql.startsWith("DELETE FROM")));
+  assertEquals(cl.slice(0, 2).map((s) => s.args[0]), ["2026-06-10", "2026-06-10"]);
+  assert(cl.slice(0, 2).every((s) => s.sql.startsWith("DELETE FROM")));
 });
 
 /** Every source file of the Worker, joined. */
@@ -831,7 +1039,7 @@ Deno.test("worker: the entry point exports the handlers only (the Workers runtim
 
 Deno.test("worker: never reads the IP or other headers", async () => {
   const src = await workerSource();
-  const headers = [...src.matchAll(/headers\.get\("([^"]+)"\)/g)].map((m) => m[1].toLowerCase()).sort();
+  const headers = [...new Set([...src.matchAll(/headers\.get\("([^"]+)"\)/g)].map((m) => m[1].toLowerCase()))].sort();
   assertEquals(headers, ["content-length", "content-type"]);
   assert(!/cf-connecting-ip|x-forwarded-for|request\.cf|req\.cf/i.test(src));
   const toml = await Deno.readTextFile(`${ROOT}/telemetry/worker/wrangler.toml`);
@@ -845,19 +1053,23 @@ Deno.test("worker: never reads the IP or other headers", async () => {
 // ---------------------------------------------------------------- anonymous in fact (2026-12-08)
 Deno.test("anonymity: a private recipe's site goes out as other; official and verified-feed sites by name", async () => {
   const home = await tempHome();
-  for (const site of ["acme-admin", "openai", "newsite"]) {
-    T.begin("get");
-    T.note({ site });
-    await T.finish({ home, version: "2.0.0-phase4", now: T0, env: noEnv, os: "darwin", warn: () => {} }, 0, 10);
-  }
-  assertEquals((await T.preview(home, T0)).queued.map((e) => e.site), ["other", "openai", "other"]);
+  const q = await sending(async () => {
+    for (const site of ["acme-admin", "openai", "newsite"]) {
+      T.begin("check");
+      T.note({ site });
+      await T.finish({ home, version: "2.0.0-phase4", now: T0, env: noEnv, os: "darwin", warn: () => {} }, 0, 10);
+    }
+  });
+  assertEquals(q.map((e) => e.site), ["other", "openai", "other"]);
   // a site the verified feed added (not yet in this binary's registry) is official too
   const h2 = await tempHome();
-  T.begin("get");
+  T.begin("check");
   T.note({ site: "newsite" });
   const official = new Set([...S.OFFICIAL_SITES, "newsite"]);
-  await T.finish({ home: h2, version: "2.0.0", now: T0, env: noEnv, os: "darwin", official, warn: () => {} }, 0, 10);
-  assertEquals((await T.preview(h2, T0, official)).queued.map((e) => e.site), ["newsite"]);
+  const q2 = await sending(() =>
+    T.finish({ home: h2, version: "2.0.0", now: T0, env: noEnv, os: "darwin", official, warn: () => {} }, 0, 10)
+  );
+  assertEquals(q2.map((e) => e.site), ["newsite"]);
   // no places: the registry alone (the user's own recipes never count)
   assertEquals(await T.officialSites(null), S.OFFICIAL_SITES);
   // an event an older version queued with a private site, an hour, a tagged version and a run id is cleaned on load
@@ -877,14 +1089,26 @@ Deno.test("anonymity: a private recipe's site goes out as other; official and ve
 Deno.test("anonymity: two installs' events for the same thing are byte-identical (no id, no finer time)", async () => {
   const one = async () => {
     const home = await tempHome();
-    T.begin("get");
+    T.begin("copy");
     T.noteResult({ status: "ok", action: "minted", site: "openai", delivered: [{ store: "op" }] });
-    await T.finish(
-      { home, version: "2.0.0-rc.1", now: T0 + Math.floor(Math.random() * 3_600_000), env: noEnv, os: "darwin" },
-      0,
-      4000,
-    );
-    return (await T.preview(home, T0)).next;
+    const { sent, restore } = capture();
+    try {
+      await T.finish(
+        {
+          home,
+          version: "2.0.0-rc.1",
+          now: T0 + Math.floor(Math.random() * 3_600_000),
+          env: noEnv,
+          os: "darwin",
+          warn: () => {},
+        },
+        0,
+        4000,
+      );
+    } finally {
+      restore();
+    }
+    return sent[0].body;
   };
   const a = await one(), b = await one();
   assertEquals(a, b);
@@ -934,28 +1158,11 @@ Deno.test("anonymity: the Worker never logs; the CLI's request carries no versio
   assert(!/analytics_engine|tail_consumers/.test(toml.replace(/^#.*$/gm, "")));
   const cli = await Deno.readTextFile(`${ROOT}/src/core/telemetry.ts`);
   assert(cli.includes(`"user-agent": "keystand" }`), "the user agent names no version");
+  assert(cli.includes('fetch(S.ENDPOINT + (now ? S.NOW_SUFFIX : ""), {'), "the only two addresses");
   const m = await Deno.readTextFile(`${ROOT}/telemetry/worker/migrations/0003_anonymous.sql`);
   assert(m.includes("ALTER TABLE events DROP COLUMN run;"));
   const listed = [...m.slice(m.indexOf("NOT IN (")).matchAll(/'([a-z0-9-]+)'/g)].map((x) => x[1]);
   assert(listed.length > 50 && listed.every((x) => S.OFFICIAL_SITES.has(x)), "0003's site list is the registry's");
-});
-
-Deno.test("anonymity: nothing goes out until a full day after the first-run notice", async () => {
-  const home = await tempHome();
-  // a state file without the notice yet (hand-made, or from an interrupted run) and an old lastSent
-  await Deno.writeTextFile(
-    `${home}/${T.FILE}`,
-    JSON.stringify({ format: 1, installed: T0 - 9 * DAY, lastSent: T0 - 9 * DAY, notified: false, queue: [good()] }),
-  );
-  const { sent, restore } = capture();
-  try {
-    assertEquals(await runCmd(home, "list", T0), [T.NOTICE]);
-    assertEquals(sent.length, 0, "not on the notice's day");
-    await runCmd(home, "list", T0 + DAY);
-    assertEquals(sent.length, 1);
-  } finally {
-    restore();
-  }
 });
 
 Deno.test("get health: kind is never empty on a stopped get, revoke or rotate; step and account only where they belong", () => {
@@ -1023,9 +1230,11 @@ Deno.test("get health: test is true only while the dev test log file exists", as
   const home = await tempHome();
   const official = S.OFFICIAL_SITES;
   const run = async () => {
-    T.begin("list");
-    await T.finish({ home, version: "1.0.17", now: T0, env: noEnv, os: "darwin", official, warn: () => {} }, 0, 5);
-    return (await T.loadState(home, T0)).queue.at(-1)?.test;
+    const [e] = await sending(async () => {
+      T.begin("list");
+      await T.finish({ home, version: "1.0.17", now: T0, env: noEnv, os: "darwin", official, warn: () => {} }, 0, 5);
+    });
+    return e.test;
   };
   assertEquals(await run(), false);
   await Deno.writeTextFile(`${home}/devlog.jsonl`, "");
@@ -1042,20 +1251,21 @@ Deno.test("get health: the Worker stores an older client's event with the three 
   const now = good({ outcome: "error", kind: "step-failed", failed_step: 4, account: "already_in", test: true });
   const r = await W.handle(post(JSON.stringify({ schema: S.SCHEMA, events: [old, bad, now] })), { DB: db }, T0);
   assertEquals(r.status, 204);
-  assertEquals(db.rows.slice(0, 3).map((x) => x.args.slice(-3)), [
+  assertEquals(db.rows.slice(0, 3).map((x) => x.args.slice(-6, -3)), [
     [null, null, null],
     [null, null, null],
     [4, "already_in", 1],
   ]);
-  assert(W.INSERT_EVENT.includes("failed_step, account, test)"));
-  const m = await Deno.readTextFile(`${ROOT}/telemetry/worker/migrations/0004_get_health.sql`);
+  assert(W.INSERT_EVENT.includes("failed_step, account, test, recipe, first, received_hour)"));
+  const m = await Deno.readTextFile(`${ROOT}/telemetry/worker/migrations/0004_get_health.sql`) +
+    await Deno.readTextFile(`${ROOT}/telemetry/worker/migrations/0005_status.sql`);
   for (const f of S.LATE_FIELDS) assert(m.includes(`ALTER TABLE events ADD COLUMN ${f} `), f);
 });
 
 Deno.test("anonymity: the docs and the privacy policy list exactly the fields sent", async () => {
   const doc = await Deno.readTextFile(`${ROOT}/docs/telemetry.md`);
   const table = doc.slice(doc.indexOf("## What is sent"), doc.indexOf("The run details ("));
-  const rows = [...table.matchAll(/^\| `([a-z_]+)` \|/gm)].map((m) => m[1]);
+  const rows = [...table.matchAll(/^\| `([a-z_]+)` +\|/gm)].map((m) => m[1]);
   assertEquals(rows, [...S.FIELDS]);
   const ex = doc.slice(doc.indexOf("```json\n") + 8);
   const b = JSON.parse(ex.slice(0, ex.indexOf("\n```")));
@@ -1063,9 +1273,145 @@ Deno.test("anonymity: the docs and the privacy policy list exactly the fields se
   for (const e of b.events) assertEquals(Object.keys(e), [...S.FIELDS]);
   for (const f of ["legal/privacy.md", "extension/privacy.html"]) {
     const t = await Deno.readTextFile(`${ROOT}/${f}`);
-    const s4 = t.slice(t.indexOf("4. Anonymous usage events"), t.indexOf("5. When you choose"));
+    const s4 = t.slice(t.indexOf("4. Anonymous usage events"), t.indexOf("5. When you choose")).replace(/\s+/g, " ");
     assert(s4.includes("the day it ran (UTC)") && s4.includes("finer than the day"), f);
     assert(!/random id|the hour it ran|finer than the hour/.test(s4), `${f} no longer mentions a run id or the hour`);
     assert(s4.includes("`other`") || s4.includes("<code>other</code>"), `${f}: a private site is other`);
   }
+});
+
+// ---------------------------------------------------------------- the status endpoint
+Deno.test("status: states, buckets, and nothing for a site with too few runs", async () => {
+  const St = await import("../../telemetry/worker/src/status.ts");
+  assertEquals([St.stateOf(0, 0), St.stateOf(0, 2), St.stateOf(0, 3), St.stateOf(2, 3)], [
+    "quiet",
+    "quiet",
+    "broken",
+    "broken",
+  ]);
+  assertEquals([St.stateOf(3, 3), St.stateOf(5, 0), St.stateOf(2, 1), St.stateOf(40, 3)], [
+    "working",
+    "working",
+    "quiet",
+    "working",
+  ]);
+  assertEquals([0, 2, 3, 9, 10, 24, 25, 99, 100].map(St.bucket), [
+    "0-2",
+    "0-2",
+    "3-9",
+    "3-9",
+    "10-24",
+    "10-24",
+    "25-99",
+    "25-99",
+    "100+",
+  ]);
+  const db = (counts: unknown[], receiving: boolean, overrides: unknown[]) =>
+    ({
+      prepare(sql: string) {
+        const results = sql === St.COUNTS_SQL ? counts : sql === St.OVERRIDES_SQL ? overrides : receiving ? [{}] : [];
+        const st = { bind: () => st, all: () => Promise.resolve({ results }) };
+        return st;
+      },
+      batch: () => Promise.resolve([]),
+    }) as unknown as W.D1;
+  const body = await St.statusBody(
+    db(
+      [
+        { site: "openai", successes: 31, failures: 1 },
+        { site: "groq", successes: 0, failures: 4 },
+        { site: "tavily", successes: 2, failures: 1 },
+        { site: "exa", successes: 1, failures: 0 },
+        { site: "not-official", successes: 50, failures: 0 },
+      ],
+      true,
+      [{ site: "resend", state: "broken" }, { site: "nope", state: "working" }],
+    ),
+    T0,
+  );
+  assertEquals(body, {
+    schema: "keystand.status/1",
+    updated: "2026-12-07T12:34Z",
+    window_hours: 24,
+    receiving: true,
+    sites: {
+      openai: { state: "working", runs: "25-99", successes: "25-99", failures: "0-2" },
+      groq: { state: "broken", runs: null, successes: null, failures: null },
+      resend: { state: "broken", runs: null, successes: null, failures: null, override: true },
+    },
+  });
+  assertEquals((await St.statusBody(db([], false, []), T0)).receiving, false);
+  const ok = await W.handle(post("", {}, "/v1/status", "GET"), { DB: db([], true, []) }, T0);
+  assertEquals([ok.status, ok.headers.get("access-control-allow-origin"), ok.headers.get("cache-control")], [
+    200,
+    "*",
+    "public, max-age=300",
+  ]);
+  const broken = {
+    prepare() {
+      throw new Error("no such column");
+    },
+    batch: () => Promise.resolve([]),
+  } as unknown as W.D1;
+  const down = await W.handle(post("", {}, "/v1/status", "GET"), { DB: broken }, T0);
+  assertEquals([down.status, down.headers.get("cache-control")], [503, "no-store"]);
+  assertEquals((await W.handle(post("{}", {}, "/v1/status", "POST"), { DB: db([], true, []) }, T0)).status, 404);
+});
+
+Deno.test("status: the arrival hour is kept for get, revoke and rotate only, and /now adds no batch row", async () => {
+  const db = new FakeDb();
+  const events = [good(), good({ action: "list", first: null, recipe: null }), good({ first: null })];
+  const body = JSON.stringify({ schema: S.SCHEMA, events });
+  assertEquals((await W.handle(post(body, {}, "/v1/events/now"), { DB: db }, T0)).status, 204);
+  assertEquals(db.rows.length, 3);
+  assert(db.rows.every((r) => r.sql.startsWith("INSERT INTO events")));
+  assertEquals(db.rows.map((r) => r.args.slice(-3)), [
+    ["2026-12-05", 0, "2026-12-07T12"],
+    [null, null, null],
+    ["2026-12-05", null, null], // an older client's get: no `first`, so no hour
+  ]);
+  const cl = W.cleanupStatements(db, T0) as unknown as { sql: string; args: unknown[] }[];
+  assertEquals([cl[2].sql, cl[2].args], [
+    "UPDATE events SET received_hour = NULL WHERE received_hour < ?",
+    ["2026-12-05T12"],
+  ]);
+  const later: Promise<unknown>[] = [];
+  const r = await W.handle(post(body), { DB: db }, T0, { waitUntil: (p) => void later.push(p) });
+  assertEquals([r.status, later.length], [204, 1]);
+});
+
+// ---------------------------------------------------------------- website search counts
+Deno.test("search: only a count of one of our pages or no-result is kept; typed text never is", async () => {
+  const { searchTarget } = await import("../../telemetry/worker/src/search.ts");
+  for (const ok of ["no-result", "/get/openai/", "/get/", "/setup/", "/pricing/", "/docs/", "/docs/telemetry/"]) {
+    assertEquals(searchTarget(ok), ok);
+  }
+  assertEquals(searchTarget("/docs/concepts/stores/"), "/docs/concepts/stores/");
+  assertEquals(searchTarget("/docs/commands/get/"), "/docs/commands/");
+  assertEquals(
+    searchTarget("/docs/sk-proj-" + "a".repeat(24) + "/"),
+    "/docs/",
+    "an unknown docs path keeps nothing of itself",
+  );
+  for (
+    const bad of [
+      "openai key",
+      "sk-proj-" + "a".repeat(24),
+      "/get/acme-admin/",
+      "/get/?q=hf_abcd",
+      "me@example.com",
+      "",
+    ]
+  ) {
+    assertEquals(searchTarget(bad), null, bad);
+  }
+  const db = new FakeDb();
+  const hit = (body: string, type = "text/plain;charset=UTF-8") =>
+    W.handle(post(body, { "content-type": type }, "/v1/search"), { DB: db }, T0);
+  assertEquals((await hit("/get/openai/")).status, 204);
+  assertEquals(db.rows.map((r) => r.args), [["2026-12-07", "/get/openai/"]]);
+  assertEquals((await hit("sk-proj-" + "a".repeat(24))).status, 400);
+  assertEquals((await hit("x".repeat(500))).status, 413);
+  assertEquals((await hit("no-result", "application/json")).status, 415);
+  assertEquals(db.rows.length, 1);
 });

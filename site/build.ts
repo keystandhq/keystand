@@ -54,6 +54,9 @@ type Fact<T = any> = { value: T; source?: string; fetchedAt?: string; confidence
 /** The homepage headline: two lines, both bold, the second in brand blue. A one-line change. */
 export const HERO_LINES = ["Stop copy-pasting API keys.", "Let your agents fetch them."] as const;
 const HERO = HERO_LINES.join(" ");
+/** The public status data (telemetry/worker/src/status.ts). */
+const STATUS_URL = "https://telemetry.keystand.dev/v1/status";
+
 /** The homepage <title>: the brand plus what people search for (the headline stays the H1). */
 export const HOME_TITLE = "Keystand: API keys for AI agents, fetched from your browser";
 /** The one-liner (messaging, final). */
@@ -1287,6 +1290,29 @@ function renderPricing(): string {
   });
 }
 
+/** /status/: whether Keystand works on each site, filled in by site.js from the public status endpoint. The page as
+ * built says nothing is known: a state only ever comes from data. */
+function renderStatus(pages: Page[]): string {
+  const rows = pages.filter(live).map((p) =>
+    `<li data-status-site="${esc(p.site)}" data-name="${esc(short(p))}" data-state="unknown">${
+      tile(p, "sm")
+    }<a href="/get/${p.site}/">${
+      esc(short(p))
+    }</a><span class="st-note"></span><span class="st-chip">Unknown</span></li>`
+  );
+  return layout({
+    title: `${BRAND} status: which sites are working`,
+    desc: `Whether ${BRAND} is getting API keys from each site right now, from anonymous runs in the last 24 hours.`,
+    url: `${SITE_URL}/status/`,
+    body: `<div class="wrap" data-status-url="${STATUS_URL}"><header class="page-head st-head"><h1>Status</h1>
+<p class="lede">Is ${BRAND} getting keys from each site right now?</p></header>
+<p class="st-line" data-status-line role="status" aria-live="polite">We don't know yet. This page needs JavaScript to load the status.</p>
+<p class="st-when" data-status-when>Last updated: unknown</p>
+<ul class="st-list" data-status-list>${rows.join("\n")}</ul>
+<p class="st-how">This comes from the anonymous results ${BRAND} sends when it gets, rotates or deletes a key, over the last 24 hours. A site is marked not working when several people's runs fail because its pages changed. Signing in, a CAPTCHA or a cancelled run doesn't count against it. <a href="/docs/telemetry/">How it works, and how to turn it off</a></p></div>`,
+  });
+}
+
 function renderPricingMd(): string {
   return `# ${BRAND} pricing: completely free\n\n${PRICING.map(([q, a]) => `## ${q}\n\n${a}`).join("\n\n")}\n`;
 }
@@ -1887,6 +1913,7 @@ export async function build(out = OUT): Promise<string[]> {
   }
   await put("setup/index.html", renderSetup());
   await put("setup.md", renderSetupMd());
+  await put("status/index.html", renderStatus(pages));
   await put("pricing/index.html", renderPricing());
   await put("pricing.md", renderPricingMd());
   await put("free-ai-api-keys/index.html", renderFreeHtml(pages));
@@ -2040,6 +2067,7 @@ export async function build(out = OUT): Promise<string[]> {
         `  <url><loc>${SITE_URL}/pricing/</loc>${lm(newest)}</url>`,
         `  <url><loc>${SITE_URL}/free-ai-api-keys/</loc><lastmod>${newest}</lastmod></url>`,
         ...docsUrls(pages.length).map((u) => `  <url><loc>${SITE_URL}${u}</loc>${lm(docsDate)}</url>`),
+        `  <url><loc>${SITE_URL}/status/</loc>${lm(newest)}</url>`,
         `  <url><loc>${SITE_URL}/terms/</loc>${lm(termsDate)}</url>`,
         `  <url><loc>${SITE_URL}/privacy/</loc>${lm(privacyDate)}</url>`,
         ...cats.flatMap(([c, ps]) =>

@@ -11,6 +11,7 @@ import {
   withdrawTerminalConsent,
 } from "../helper/consent.ts";
 import type { Ctx } from "./next.ts";
+import * as T from "../core/telemetry.ts";
 import { readText } from "../core/fs.ts";
 import { join } from "../core/path.ts";
 import type { Term } from "./settings.ts";
@@ -55,7 +56,10 @@ export function enterForYes(term: Term, pad = "     ", ui: Ui | null = null, yes
     : `Press Enter for ${yes}, or n for no:`;
   for (let i = 0; i < 3; i++) {
     const raw = term.ask(pad + q);
-    if (raw === null) return false;
+    if (raw === null) {
+      T.note({ kind: "cancelled" }); // Ctrl-C or Ctrl-D at the question: prompt() answers null
+      return false;
+    }
     const a = raw.trim().toLowerCase();
     if (a === "" || a === "y" || a === "yes") return true;
     if (a === "n" || a === "no") return false;
@@ -153,7 +157,10 @@ export async function askConsent(c: Ctx, term: Term, now = () => Date.now(), ste
   c.out("");
   for (const l of DISCLOSURE) c.out(l ? pad + l : "");
   c.out("");
-  if (!enterForYes(term, pad, c.ui ?? null, "yes to all three")) return false;
+  if (!enterForYes(term, pad, c.ui ?? null, "yes to all three")) {
+    T.note({ kind: "cancelled" }); // for the anonymous usage event: they backed out
+    return false;
+  }
   await recordTerminalConsent(c.home, TERMS_VERSION, now());
   return true;
 }

@@ -84,8 +84,19 @@ async function usage(env: Env) {
     env.TELE,
     `SELECT store, COUNT(*) AS n FROM events WHERE store IS NOT NULL AND received_day >= ${since} GROUP BY store ORDER BY n DESC LIMIT 8`,
   );
+  // installer downloads and website search counts (telemetry migration 0005); empty until those tables exist
+  const installs = await q<{ day: string; sh: number; ps1: number }>(
+    env.TELE,
+    `SELECT day, SUM(CASE WHEN file = 'install.sh' THEN n ELSE 0 END) AS sh, SUM(CASE WHEN file = 'install.ps1' THEN n ELSE 0 END) AS ps1 FROM install_counts WHERE day >= ${since} GROUP BY day ORDER BY day DESC`,
+  ).catch(() => []);
+  const searches = await q<{ target: string; n: number }>(
+    env.TELE,
+    `SELECT target, SUM(n) AS n FROM search_counts WHERE day >= ${since} GROUP BY target ORDER BY n DESC LIMIT 10`,
+  ).catch(() => []);
   return {
     days: 14,
+    installs,
+    searches,
     daily,
     outcomes,
     actions,
