@@ -191,9 +191,12 @@ Deno.test("setup without a terminal: a short report, nothing asked, nothing writ
   assertEquals(code, 2);
   assertEquals(asked, [], "never asks");
   const text = w.outs.join("\n");
-  assert(text.includes("Nothing was changed"), text);
-  assert(text.includes("keystand start") && text.includes("keystand consent"), text);
-  assert(w.outs.length <= 6, text);
+  assert(text.includes("nothing was changed"), text);
+  assert(
+    text.includes("isn't running") && text.includes("allowed Keystand") && text.includes("Next: keystand setup"),
+    text,
+  );
+  assert(w.outs.length <= 7, text);
   assert(!(await exists(`${w.home}/.claude/settings.json`)));
   assert(!(await exists(`${w.proj}/.claude`)));
   assert(!(await exists(`${w.kr}/consents.json`)), "no consent without a human");
@@ -233,9 +236,8 @@ Deno.test("setup at a terminal, user scope: yes adds exactly our rule (never key
   assertEquals(await Deno.readTextFile(`${w.home}/.claude/settings.json${BACKUP_SUFFIX}`), '{\n  "model": "opus"\n}\n');
   assert(!(await exists(`${w.proj}/.claude`)), "the project is untouched");
   const text = w.outs.join("\n");
-  assert(text.includes("Added Bash(keystand:*) to ~/.claude/settings.json"), text);
-  assert(text.includes("old file: .keystand-bak"), text);
-  assert(text.includes("Done. Next:"), "the next step");
+  assert(text.includes("Claude Code won't ask before keystand commands now."), text);
+  assert(/\n[✓✗…] .+\nNext: /.test(text), "the outcome and the next step");
   const rec = JSON.parse(await Deno.readTextFile(`${w.kr}/setup.json`));
   assertEquals(Object.keys(rec).sort(), ["at", "schema", "version"], "nothing personal");
   assertEquals(rec.at, "2026-12-08T10:00:00.000Z");
@@ -355,11 +357,11 @@ Deno.test("setup: with no extension and no Playwright on this OS it opens the we
   assert(w.outs.join("\n").includes(SETUP_URL), "but it says where the steps are");
   await cmdSetup(w.c, [], {}, io(w, yes(), { open, os: "linux" }));
   assertEquals(opened, [SETUP_URL]);
-  assert(w.outs.join("\n").includes("(the steps just opened)"));
+  assert(w.outs.join("\n").includes("Next: follow the steps in the page that just opened"));
   // a Mac goes the Playwright way: nothing opened
   w.outs.length = 0;
   await cmdSetup(w.c, [], {}, io(w, yes(), { open, os: "darwin" }));
-  assert(w.outs.join("\n").includes("Done. Next: keystand pair playwright"));
+  assert(w.outs.join("\n").includes("Next: keystand "));
   // already paired: nothing to add, nothing opened
   const call = (_m: string, p: string) =>
     Promise.resolve([

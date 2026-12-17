@@ -317,7 +317,12 @@ Deno.test("keystand update: a curl install gets the signed release, the helper r
     assertEquals(await Deno.readTextFile(`${d}/bin/keystand`), "new cli\n");
     assertEquals(await Deno.readTextFile(`${d}/share/keystand/extension/manifest.json`), '{"version":"9.9.9"}\n');
     assertEquals(calls, ["restart", "reload"]);
-    assert(lines.join("\n").includes(`Keystand ${VERSION} installed`), lines.join("\n"));
+    assert(
+      lines.join("\n").includes(
+        `Keystand ${VERSION} is up to date`.replace(`${VERSION} is up to date`, `is up to date (${VERSION})`),
+      ),
+      lines.join("\n"),
+    );
   } finally {
     await Deno.remove(d, { recursive: true });
   }
@@ -341,7 +346,12 @@ Deno.test("keystand update: already up to date, or latest unknown -> report only
   const d = await Deno.makeTempDir({ prefix: "keystand-install-" });
   fs.allow(d);
   try {
-    for (const [latest, says] of [["1.0.0", "Up to date"], [null, "latest versions unknown"]] as const) {
+    for (
+      const [latest, says] of [["1.0.0", "✓ Keystand is up to date (1.0.0)\nNext: nothing to do"], [
+        null,
+        "… Couldn't check for a newer Keystand",
+      ]] as const
+    ) {
       const { deps, asked } = await installDeps(d, { report: reportFor("curl", latest) });
       const { c, lines } = ctx(d);
       assertEquals(await cmdUpdate(c, {}, deps), 0, lines.join("\n"));

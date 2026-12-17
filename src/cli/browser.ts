@@ -14,6 +14,9 @@ import { realVault } from "../helper/pwvault.ts";
 import { resolveBin } from "../helper/stores/runner.ts";
 import { TERMINAL_CONSENT_REQUIRED, terminalConsent } from "../helper/consent.ts";
 import { CONSENT_FIRST } from "./consent.ts";
+import { done, failed } from "./outcome.ts";
+
+const AGAIN = "keystand pair playwright";
 import { clipIO, openInChrome, tokenFromCopy } from "../helper/pwclip.ts";
 import {
   type ChromeFound,
@@ -103,6 +106,8 @@ export interface PwIO {
     say: (s: string) => void,
     paste?: () => Promise<string | null>,
   ) => Promise<string | null>;
+  /** this build has its own Playwright runner beside it (a release): a re-pair doesn't keep a recorded checkout */
+  shipsRunner?: () => Promise<boolean>;
   /** does that Chrome answer with this token (null: with the one saved for it)? null = could not be tried */
   ping?: (
     runner: { dir: string; deno: string } | null,
@@ -150,6 +155,8 @@ export function realPwIO(): PwIO {
         openStore: (p: string, dir: string | null) => openInChrome(PW_STORE_URL, p, dir),
       }
       : {}),
+    shipsRunner: async () =>
+      import.meta.url.includes("/deno-compile-") && !!(await resolveBin("keystand-playwright").catch(() => null)),
     ping: async (runner, profile, chromeDir, token) => {
       try {
         const bin = runner ? null : await resolveBin("keystand-playwright");
@@ -228,6 +235,13 @@ export async function readBrowser(home: string): Promise<BrowserConfig> {
     return { backend: "keystand" };
   }
 }
+/** Which browser this person uses, for what Keystand says to them: null = nothing chosen yet, or both are paired. */
+export async function usesBrowser(home: string): Promise<"keystand" | "playwright" | null> {
+  if (!(await fs.exists(join(home, BROWSER_FILE)).catch(() => false))) return null;
+  const b = await readBrowser(home);
+  if (pickBackend(b) === "playwright") return "playwright";
+  return b.backend === "keystand" && !b.playwright ? "keystand" : null;
+}
 async function writeBrowser(home: string, b: BrowserConfig) {
   await fs.mkdirp(home);
   await fs.writeAtomic0600(join(home, BROWSER_FILE), JSON.stringify(b, null, 2) + "\n");
@@ -301,18 +315,20 @@ async function pickToInstall(c: Ctx, io: PwIO, chromeDir: string | null): Promis
   const all = await io.profiles!(chromeDir);
   if (all.length < 2) return all[0];
   if (!io.term.ask) return undefined;
-  c.out("The Playwright Extension isn't in any Chrome yet. Which one should Keystand use?");
+  c.out("You have more than one Chrome. Which one should Keystand use?");
   chromeLabels(all).forEach((l, i) => c.out(`  ${i + 1}. ${l}`));
   return all[Number((io.term.ask(`Type 1-${all.length}:`) ?? "").trim()) - 1] ?? null;
 }
 
 /** Wait for the Playwright Extension's folder to appear in that profile (about 3 minutes; Ctrl+C ends the process). */
 async function installInto(c: Ctx, io: PwIO, profile: string, chromeDir: string | null): Promise<boolean> {
+  c.out("First, Chrome needs a free extension called Playwright Extension.");
   c.out(
     (await io.openStore!(profile, chromeDir))
-      ? 'Click "Add to Chrome" on the page that just opened.'
-      : `Open this in that Chrome and click "Add to Chrome": ${PW_STORE_URL}`,
+      ? 'In the Chrome window that just opened, click "Add to Chrome".'
+      : `Open this in Chrome and click "Add to Chrome": ${PW_STORE_URL}`,
   );
+  c.out("Waiting for your click... (Ctrl+C to stop)");
   for (let s = 0; s < 180; s += 2) {
     await io.sleep?.(2000);
     const now = await io.profiles!(chromeDir);
@@ -321,7 +337,8 @@ async function installInto(c: Ctx, io: PwIO, profile: string, chromeDir: string 
       return true;
     }
   }
-  c.err(`keystand: not installed yet. Install it (${PW_STORE_URL}) and run this again.`);
+  c.err(`If no page opened, the extension is here: ${PW_STORE_URL}`);
+  failed(c, "Not paired: the extension wasn't added within 3 minutes. Nothing was saved", AGAIN);
   return false;
 }
 
@@ -347,60 +364,57 @@ export async function cmdPairPlaywright(c: Ctx, flags: Flags, io: PwIO = realPwI
     if (hits.length > 1) {
       const labels = chromeLabels(hits);
       if (io.term.stdinTty() && io.term.ask && !flags["--stdin"] && !flags["--json"]) {
-        c.out("The Playwright Extension is in more than one Chrome. Which one should Keystand use?");
+        c.out("You have more than one Chrome. Which one should Keystand use?");
         labels.forEach((l, i) => c.out(`  ${i + 1}. ${l}`));
         const n = Number((io.term.ask(`Type 1-${hits.length}:`) ?? "").trim());
         pick = hits[n - 1] ?? null;
         if (!pick) {
-          c.err("keystand: that is not one of the numbers. Nothing was paired.");
+          failed(c, "Not paired: that wasn't one of the numbers. Nothing was saved", AGAIN);
           return 2;
         }
       } else {
         c.err(
-          "keystand: the Playwright Extension is in more than one Chrome. Run the one you mean:\n" +
+          "You have more than one Chrome with the extension. The command for each:\n" +
             hits.map((f) =>
               `  keystand pair playwright --profile "${f.profile}" --chrome-dir "${f.dir}"   (${
                 f.account ?? f.profile
               })`
             ).join("\n"),
         );
+        failed(c, "Not paired: Keystand doesn't know which Chrome you mean", "run one of the commands above");
         return 2;
       }
     }
     if (pick) {
       profile = pick.profile;
       chromeDir = pick.stock && chromeDir === null ? null : pick.dir;
-      if (!flags["--json"]) {
-        c.out(`Chrome: ${pick.account ?? pick.profile} (${pick.profile} in ${pick.dir})`);
-      }
+      if (!flags["--json"]) c.out(`Pairing with ${pick.account ?? "your Chrome"}`);
     } else if (named === null && interactive && (pick = await pickToInstall(c, io, chromeDir)) !== undefined) {
       if (!pick) {
-        c.err("keystand: that is not one of the numbers. Nothing was paired.");
+        failed(c, "Not paired: that wasn't one of the numbers. Nothing was saved", AGAIN);
         return 2;
       }
       profile = pick.profile;
       chromeDir = pick.stock && chromeDir === null ? null : pick.dir;
-      c.out(`Chrome: ${pick.account ?? pick.profile} (${pick.profile} in ${pick.dir})`);
+      c.out(`Pairing with ${pick.account ?? "your Chrome"}`);
     } else if (named === null) {
       if (asJson) {
         c.out(JSON.stringify({ paired: false, installed: false, url: PW_STORE_URL }, null, 2));
         return 2;
       }
-      c.err(
-        `keystand: no Chrome ${
-          chromeDir ? `profile in ${chromeDir}` : "on this computer"
-        } has the Playwright Extension. ` +
-          `Install it in the Chrome you use, then run this again:\n  ${PW_STORE_URL}\n` +
-          "(a Chrome with its own folder: open it first, or add --chrome-dir <its user-data folder>)",
-      );
+      c.err(`Chrome needs a free extension called Playwright Extension. Add it here:\n  ${PW_STORE_URL}`);
+      c.err("(Already added it? Open that Chrome first.)");
+      failed(c, "Not paired: no Chrome here has the extension yet", AGAIN);
       return 2;
     }
   }
   if (profile.includes("@")) {
     const folder = (await io.folderOf?.(profile, chromeDir)) ?? null;
     if (!folder) {
-      c.err(
-        'keystand: no single Chrome profile is signed in with that address: give the folder instead (--profile "Profile 2"; chrome://version shows it)',
+      failed(
+        c,
+        `Not paired: couldn't find one Chrome signed in as ${profile}`,
+        `${AGAIN}   (it finds your Chrome for you)`,
       );
       return 2;
     }
@@ -439,33 +453,39 @@ export async function cmdPairPlaywright(c: Ctx, flags: Flags, io: PwIO = realPwI
   }
   // The Playwright way has no setup page to click on: the consent to automation is given in a terminal first
   if (TERMINAL_CONSENT_REQUIRED && !(await terminalConsent(c.home))) {
-    say({ paired: false, consent: false, human: CONSENT_FIRST }, `keystand: ${CONSENT_FIRST}, then pair again`);
+    if (asJson) say({ paired: false, consent: false, human: CONSENT_FIRST }, "");
+    else failed(c, "Not paired: first you need to allow Keystand to use your Chrome", "keystand consent");
     return 2;
   }
   const useStdin = !!flags["--stdin"];
   // People only, like `keystand add`: an agent has no terminal and no token to give
   if (!io.term.stdinTty() && !useStdin) {
     if (missing) {
-      say(
-        { paired: false, installed: false, url: PW_STORE_URL },
-        `keystand: the Playwright Extension isn't installed in that Chrome profile: ${PW_STORE_URL}`,
-      );
+      if (asJson) say({ paired: false, installed: false, url: PW_STORE_URL }, "");
+      else {
+        c.err(`Chrome needs a free extension called Playwright Extension. Add it here:\n  ${PW_STORE_URL}`);
+        failed(c, "Not paired: that Chrome doesn't have the extension yet", `${AGAIN}   (in your own terminal)`);
+      }
       return 2;
     }
-    say(
-      { paired: false, human: "pair playwright is for the human at a terminal: ask them to run it" },
-      "keystand: `pair playwright` is for you at a terminal (it asks for the extension's token with nothing shown). Run it yourself, not through an agent.",
-    );
+    if (asJson) say({ paired: false, human: "pair playwright is for the human at a terminal: ask them to run it" }, "");
+    else {failed(
+        c,
+        "Not paired: pairing needs you, typing in your own terminal (an agent can't do it)",
+        `${AGAIN}   (in your own terminal)`,
+      );}
     return 2;
   }
   const prev = await readBrowser(c.home);
-  runner ??= prev.playwright?.runner ?? null; // re-pairing to move the token keeps the runner
+  // A checkout recorded before is kept only where there is no shipped runner: a release would run that old code forever.
+  if (!runner && !(await io.shipsRunner?.())) runner = prev.playwright?.runner ?? null;
   // a pairing is this one only if it is the same profile folder of the same Chrome
   const before = pwPairings(prev).find((p) => p.profile === profile && sameChromeDir(p.chromeDir, chromeDir));
   // with --to the human is choosing where the token lives, so it is asked for (or piped) rather than looked up
   // Google Chrome's standard folder is "no folder", however it was named
   const dir = chromeDir !== null && !sameChromeDir(chromeDir, null) ? chromeDir : null;
   let found = to ? null : await findPwToken(profile, io, c.home, true, dir);
+  let answered = false; // that Chrome answered to the token we will use
   if (found) {
     // The environment and Doppler hold a token with no Chrome's name on it, and a saved one may be another Chrome's
     // "Default". It is bound to this profile only if it was paired or saved for this Chrome, or this Chrome answers to it.
@@ -474,41 +494,24 @@ export async function cmdPairPlaywright(c: Ctx, flags: Flags, io: PwIO = realPwI
       ? !!before || dir !== null || !otherChrome
       : found.where !== "environment" && found.where !== "doppler" &&
         (before ? true : dir === null && !otherChrome);
-    if (!own && (await io.ping?.(runner, profile, chromeDir, found.token)) !== true) {
-      if (!asJson) {
-        c.out(
-          `The token in ${
-            found.where === "environment" ? `the environment (${PW_TOKEN_ENV})` : found.where
-          } isn't confirmed to be this Chrome's, so it isn't used. This Chrome's own token is needed.`,
-        );
-      }
+    // A person's run tries even this Chrome's own saved token first: it may have been replaced in the extension.
+    const up = !own || !asJson ? (await io.ping?.(runner, profile, chromeDir, found.token)) ?? null : null;
+    answered = up === true;
+    if (own ? up === false : up !== true) {
+      if (!asJson) c.out("Keystand has a token for this Chrome, but it doesn't work any more. Let's get the new one.");
       found = null;
     }
   }
   if (!found && io.kind === "none" && to === "keychain") {
-    say(
-      { paired: false, error: "no Keychain on this system" },
-      `keystand: no Keychain on this system for the token. Leave out --to (a file), or use --to file:PATH or --to doppler:project=NAME,config=NAME.`,
-    );
+    if (asJson) say({ paired: false, error: "no Keychain on this system" }, "");
+    else failed(c, "Not paired: this computer has no Keychain to keep the token in. Nothing was saved", AGAIN);
     return 2;
   }
   let fresh: PwPlace | null = null; // the default file this run chooses for a token it is about to save
   let token: string | null = found?.token ?? null;
   let where: PwPairing["where"] | null = found?.where ?? null;
   if (found) {
-    if (!asJson) {
-      c.out(
-        `Found the Playwright Extension token in ${
-          where === "keychain"
-            ? "your Keychain"
-            : where === "file" || where === "user"
-            ? "its file"
-            : where === "environment"
-            ? `the environment (${PW_TOKEN_ENV})`
-            : "Doppler"
-        }. Using it.`,
-      );
-    }
+    if (!asJson) c.out("Keystand already has the token for this Chrome, so there's nothing to copy.");
   } else {
     if (missing) {
       if (interactive) {
@@ -517,7 +520,7 @@ export async function cmdPairPlaywright(c: Ctx, flags: Flags, io: PwIO = realPwI
         say({ paired: false, installed: false, url: PW_STORE_URL }, "");
         return 2;
       } else if (useStdin) {
-        c.err(`keystand: the Playwright Extension isn't installed in that Chrome profile: ${PW_STORE_URL}`);
+        c.err(`Note: that Chrome doesn't have the Playwright Extension yet. Add it here: ${PW_STORE_URL}`);
       }
     }
     let raw: string | null = null;
@@ -530,24 +533,30 @@ export async function cmdPairPlaywright(c: Ctx, flags: Flags, io: PwIO = realPwI
         profile,
         chromeDir,
         (s) => c.out(s),
-        offered ? () => io.term.hidden("token: ") : undefined,
+        offered ? () => io.term.hidden("(or paste it here, it stays invisible): ") : undefined,
       );
       if (offered) io.term.release?.();
     }
     if (!raw && !useStdin && !offered) {
       if (!asJson) {
-        c.out(
-          "In Chrome open the Playwright Extension, press its Copy button for the token, and paste it here (nothing shows):",
-        );
+        c.out("In Chrome, click the puzzle-piece icon, then Playwright Extension, then click Copy.");
+        c.out("Then come back here, paste, and press Enter. What you paste stays invisible.");
       }
-      raw = await io.term.hidden("token: ");
+      raw = await io.term.hidden("paste here: ");
     }
     token = parsePwToken(raw ?? "");
     if (!token) {
-      say(
-        { paired: false, error: "that is not a Playwright Extension token (43 letters, digits, - or _)" },
-        "keystand: that is not shaped like the Playwright Extension's token (43 letters, digits, - or _; the extension's Copy button copies the whole PLAYWRIGHT_MCP_EXTENSION_TOKEN=... line, which is fine). Nothing was stored.",
-      );
+      if (asJson) {
+        say({ paired: false, error: "that is not a Playwright Extension token (43 letters, digits, - or _)" }, "");
+      } else {
+        failed(
+          c,
+          raw?.trim()
+            ? "Not paired: what you pasted isn't the token. Nothing was saved"
+            : "Not paired: stopped before a token came in. Nothing was saved",
+          `${AGAIN}   (then click Copy in Chrome)`,
+        );
+      }
       raw = null;
       return 1;
     }
@@ -556,21 +565,28 @@ export async function cmdPairPlaywright(c: Ctx, flags: Flags, io: PwIO = realPwI
     if (dest) {
       const why = await io.place.write(dest, token);
       if (why) {
-        say({ paired: false, error: why }, `keystand: ${why}`);
+        if (asJson) say({ paired: false, error: why }, "");
+        else {
+          c.err(why);
+          failed(c, "Not paired: the token couldn't be saved", AGAIN);
+        }
         return 1;
       }
       where = dest.kind;
     } else {
       if (!(await io.keychain.set(profile, token))) {
-        say(
-          { paired: false, error: "could not write the Keychain" },
-          "keystand: could not write to the Keychain (is it unlocked?). Nothing was stored.",
-        );
+        if (asJson) say({ paired: false, error: "could not write the Keychain" }, "");
+        else {failed(
+            c,
+            "Not paired: your Mac's Keychain is locked, so nothing was saved",
+            `${AGAIN}   (after unlocking it)`,
+          );}
         return 1;
       }
       where = "keychain";
     }
   }
+  const saved = found !== null; // the token was already here: nobody copied one just now
   found = null;
   const home = c.home;
   const place = to && to !== "keychain"
@@ -606,31 +622,41 @@ export async function cmdPairPlaywright(c: Ctx, flags: Flags, io: PwIO = realPwI
   });
   const dsc = describePwToken(token!);
   token = null;
-  const who = account ? `${profile} (${account})` : profile;
-  if (!asJson && io.ping) {
-    const up = await io.ping(pairing.runner ?? null, profile, chromeDir, null);
-    if (up === true) c.out("Connected to Chrome.");
-    else if (up === false) c.out("Saved, but Chrome didn't answer with this token. Is Chrome open on that profile?");
+  if (asJson) {
+    say({ paired: true, profile, ...(account ? { account } : {}), where, backend, token: dsc }, "");
+    return 0;
   }
-  say(
-    { paired: true, profile, ...(account ? { account } : {}), where, backend, token: dsc },
-    `paired: the Playwright Extension in Chrome profile ${who} (token ${dsc}, in ${
-      pairing.place ? placeWords(pairing.place) : where
-    }; never shown)\n` +
-      `browser: ${backend}${
-        backend === "both"
-          ? " (the Keystand extension stays the default)"
-          : ": keystand get uses Playwright from now on"
-      }\nKeep that token secret: it can control your whole Chrome.\n` +
-      (same && !before
-        ? `this replaces the pairing for "${profile}" in ${same.chromeDir ?? "your standard Chrome"}\n`
-        : "") +
-      (runner ? `runner: ${runner.dir} (deno ${runner.deno})\n` : "") +
-      (isDefault ? "" : `beside ${list[0].account ?? list[0].profile}, which stays the default: use this one with ` +
-        `keystand get <site> --profile ${account?.includes("@") ? account : `"${profile}"`}\n`) +
-      `a project can choose with "browser": "keystand" or "playwright" in its .keystand.json\n` +
-      `switch back: pair a Keystand extension (keystand pair <code>)   remove it: keystand pair revoke playwright`,
-  );
+  if (io.ping && !answered) c.out("Checking that Chrome answers...");
+  // ✓ only when that Chrome answered to the token just now
+  const up = answered ? true : io.ping ? await io.ping(pairing.runner ?? null, profile, chromeDir, null) : null;
+  const name = account ?? "your Chrome";
+  if (same && !before) c.out(`This replaces the other Chrome you had paired in that spot.`);
+  if (up === false) {
+    c.out("The token is saved, but Chrome didn't answer to it.");
+    if (saved) {
+      const which = list.length > 1 ? ` --profile ${account?.includes("@") ? account : `"${profile}"`}` : "";
+      failed(
+        c,
+        `Not working: ${name} didn't answer. If Chrome is open, the saved token is out of date`,
+        `keystand pair revoke playwright${which}   (then pair again)`,
+      );
+    } else {
+      failed(c, `Not working yet: ${name} didn't answer`, `open that Chrome, then run  ${AGAIN}`);
+    }
+    return 0;
+  }
+  const def = list[0].account ?? "your first Chrome";
+  let next = "keystand init   (in your project folder)";
+  if (backend === "both") c.out("Keystand keeps using its own extension by default.");
+  else if (!isDefault) {
+    c.out(`Keystand will still use ${def} by default.`);
+    next = `${AGAIN} --use --profile ${account?.includes("@") ? account : `"${profile}"`}   (to use this one instead)`;
+  } else if (list.length > 1) c.out(`Keystand will use ${name} from now on.`);
+  if (up === true) {
+    const which = list.length > 1 ? ` --profile ${account?.includes("@") ? account : `"${profile}"`}` : "";
+    c.out(`Keystand can now work in this Chrome. To stop that: keystand pair revoke playwright${which}`);
+    done(c, `Paired with ${name}`, next);
+  } else done(c, `Token saved for ${name}, but not tested yet. Your first key will test it`, next, "wait");
   return 0;
 }
 

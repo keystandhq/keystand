@@ -44,7 +44,8 @@ import * as pick from "./pick.ts";
 import { cmdSettings } from "./settings.ts";
 import { cmdPlan } from "./plan.ts";
 import { renderAbout, START_HERE } from "./about.ts";
-import { helpJson, index, lookup, renderHelp, summaries } from "./help.ts";
+import { helpFor, helpJson, index, lookup, refFor, renderHelp, summaries } from "./help.ts";
+import { usesBrowser } from "./browser.ts";
 import * as screens from "./screens.ts";
 import { detect } from "./ui.ts";
 import { cmdAdd } from "./add.ts";
@@ -667,8 +668,11 @@ async function dispatch(argv: string[]): Promise<number> {
         else out(`${HELP}\n\nEvery command (keystand help <command> for one):\n${index()}`);
         return 0;
       }
-      const r = word ? lookup(word) : null;
+      // what a person reads about pairing and updates depends on which way they paired
+      const uses = a.flags["--json"] ? null : await world().then((x) => usesBrowser(x.home)).catch(() => null);
+      let r = word ? lookup(word) : null;
       if (r) {
+        r = refFor(word!, r, uses);
         if (ui) show(screens.commandHelp(ui, word!, r));
         else out(a.flags["--json"] ? helpJson(word!, r) : renderHelp(word!, r));
         return 0;
@@ -677,8 +681,8 @@ async function dispatch(argv: string[]): Promise<number> {
         err(`keystand: no help for '${word}'. All commands: keystand help --all`);
         return 1;
       }
-      if (ui) show(screens.home(ui, VERSION));
-      else out(shortHelp());
+      if (ui) show(screens.home(ui, VERSION, uses));
+      else out(helpFor(shortHelp(), uses));
       return cmd ? 0 : 2;
     }
     if (cmd === "licenses") {

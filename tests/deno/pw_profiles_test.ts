@@ -64,7 +64,7 @@ Deno.test("a second profile is paired beside the first, by its email, with its o
   assertEquals(b.playwright?.profile, "Default");
   assertEquals(b.others?.map((p) => [p.profile, p.account]), [["Profile 2", "jane@work.example"]]);
   assertEquals([kc.get("Default"), kc.get("Profile 2")], [HOME_TOKEN, WORK]);
-  assert(out.join("\n").includes("stays the default"));
+  assert(out.join("\n").includes("will still use"));
 });
 
 Deno.test("--use makes a paired profile the default and keeps the other", async () => {

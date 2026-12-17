@@ -26,6 +26,8 @@ import {
   UpdateError,
 } from "../core/self_update.ts";
 import { realAutostart } from "./autostart.ts";
+import { usesBrowser } from "./browser.ts";
+import { done as ending } from "./outcome.ts";
 
 type Flags = Record<string, string | true>;
 type Ext = Side & { profile: string; engine: number | null; incompatible: Incompatible };
@@ -152,10 +154,19 @@ async function install(c: Ctx, d: UpdateDeps, rep: VersionReport): Promise<numbe
     if (!/not installing/.test((e as Error).message)) c.err("keystand: nothing was changed; not installing");
     return 1;
   }
-  if (await d.restartHelper(latest)) c.out("The helper was restarted and runs the new version.");
-  else c.out("Restart the helper so it runs the new version: keystand start (or restart keystand-helper serve).");
-  if (await d.reloadExtension()) c.out("The extension was asked to reload.");
-  else c.out("Reload the extension: keystand reload, or its reload button in chrome://extensions.");
+  const restarted = await d.restartHelper(latest);
+  // someone who paired the Playwright way has no Keystand extension to hear about
+  if ((await usesBrowser(c.home)) !== "playwright") {
+    if (await d.reloadExtension()) c.out("The Keystand extension was asked to reload.");
+    else c.out("If you loaded the Keystand extension yourself, press its reload button in chrome://extensions.");
+  }
+  if (restarted) ending(c, `Keystand is up to date (${latest})`, "nothing to do");
+  else {ending(
+      c,
+      `Keystand ${latest} is installed, but the old one is still running`,
+      "keystand stop && keystand start",
+      "wait",
+    );}
   return 0;
 }
 
@@ -166,6 +177,7 @@ export async function cmdUpdate(c: Ctx, f: Flags, deps: Partial<UpdateDeps> = {}
     return await install(c, d, rep);
   }
   const hv = await d.helper();
+  const playwright = (await usesBrowser(c.home)) === "playwright";
   const exts = hv?.extensions ?? [];
   const incompatible = exts.find((x) => x.incompatible)?.incompatible ?? null;
   const notes: string[] = [];
@@ -194,23 +206,33 @@ export async function cmdUpdate(c: Ctx, f: Flags, deps: Partial<UpdateDeps> = {}
     c.out(dumps({ ...doc, versions }, { indent: 2 }));
     return 0;
   }
-  c.out(`Keystand CLI: ${side(rep.cli)}`);
-  for (const x of exts) c.out(`Extension (${x.profile}): ${side(x)}`);
-  if (!exts.length && rep.extension.latest) c.out(`Extension: latest ${rep.extension.latest}`);
-  for (const n of notes) c.out(`  note: ${n}`);
-  if (cliUpdate || staleHelper) {
-    if (cliUpdate) {
-      c.out(`Update the CLI (installed with ${rep.channel}):`);
-      c.out(`  ${rep.command}`);
-    }
-    c.out(rep.restart);
+  // for a person: what there is, then one outcome line and one Next line; nothing about the other browser's way
+  const shown = playwright ? [] : exts;
+  for (const x of shown) c.out(`Keystand extension (${x.profile}): ${side(x)}`);
+  const extNow = !playwright && extUpdate;
+  const dev = rep.channel === "checkout" || rep.channel === "source";
+  if (!hv) c.out("Keystand isn't running right now.");
+  if (cliUpdate) {
+    if (rep.cli.latest) c.out(`You have ${rep.cli.current}. ${rep.cli.latest} is out.`);
+    c.out("Once it's upgraded, restart it with: keystand stop && keystand start");
   }
-  if (extUpdate) {
-    c.out(
-      "Update the extension: press Update now in the Keystand popup (Chrome Web Store copy), " +
-        "or for a developer copy run git pull, then keystand reload.",
+  if (extNow && incompatible === "extension-old") c.out(INCOMPATIBLE[incompatible]);
+  if (cliUpdate) ending(c, "A newer Keystand is out", rep.command, "wait");
+  else if (staleHelper) ending(c, "Almost done: Keystand needs a restart", "keystand stop && keystand start", "wait");
+  else if (extNow) {
+    ending(
+      c,
+      "The Keystand extension needs an update",
+      dev ? "git pull, then keystand reload" : "click Update now in the Keystand popup in Chrome",
+      "wait",
     );
-  }
-  if (!cliUpdate && !extUpdate && !staleHelper && rep.cli.latest !== null) c.out("Up to date.");
+  } else if (rep.cli.latest === null) {
+    ending(
+      c,
+      `Couldn't check for a newer Keystand (you have ${rep.cli.current})`,
+      hv ? "keystand feed pull" : "keystand start",
+      "wait",
+    );
+  } else ending(c, `Keystand is up to date (${rep.cli.current})`, "nothing to do");
   return 0;
 }

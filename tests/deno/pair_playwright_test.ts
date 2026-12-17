@@ -72,7 +72,7 @@ Deno.test("pair playwright: no terminal and no pipe is refused and stores nothin
   assertEquals(await cmdPairPlaywright(c, {}, io), 2);
   assertEquals(kc.size, 0);
   assertEquals((await readBrowser(home)).playwright, undefined);
-  assert(/at a terminal/.test(text()));
+  assert(/your own terminal/.test(text()));
 });
 
 Deno.test("pair playwright: typed at the hidden prompt (the copied env line is fine), kept in the Keychain, never printed or written to a file", async () => {

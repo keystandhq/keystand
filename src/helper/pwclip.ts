@@ -113,15 +113,13 @@ export async function tokenFromCopy(
   const clip = (await io.read()) !== null;
   if (!clip && !paste) return null;
   const opened = await io.open(profile);
-  const where = opened
-    ? "Opened the Playwright Extension in Chrome."
-    : "In Chrome open the Playwright Extension (its icon in the toolbar).";
   say(
-    clip && paste
-      ? `${where} Press Copy next to the token: Keystand picks it up from the clipboard by itself. Or paste it here (nothing shows).`
-      : clip
-      ? `${where} Press Copy next to the token. Keystand picks it up from the clipboard by itself. Waiting...`
-      : `${where} Press Copy next to the token and paste it here (nothing shows).`,
+    (opened
+      ? "In the Chrome window that just opened, click Copy.\n"
+      : "In Chrome, click the puzzle-piece icon, then Playwright Extension, then click Copy.\n") +
+      (clip
+        ? "Waiting for your click... Keystand takes only what that button copies, then clears it from the clipboard."
+        : "Then come back here, paste, and press Enter. What you paste stays invisible."),
   );
   let typed: string | null | undefined; // undefined: still waiting at the prompt
   const p = paste?.().then((t) => (typed = t ?? ""), () => (typed = ""));

@@ -11,7 +11,19 @@ import {
   withdrawTerminalConsent,
 } from "../helper/consent.ts";
 import type { Ctx } from "./next.ts";
+import { readText } from "../core/fs.ts";
+import { join } from "../core/path.ts";
 import type { Term } from "./settings.ts";
+import { done, failed } from "./outcome.ts";
+
+/** What to run once the yes is there. */
+async function nextStep(c: Ctx): Promise<string> {
+  try {
+    const d = JSON.parse(await readText(join(c.home, "browser.json")));
+    if (d?.playwright?.profile) return "keystand init   (in your project folder)";
+  } catch { /* nothing paired yet */ }
+  return Deno.build.os === "darwin" || Deno.build.os === "windows" ? "keystand pair playwright" : "keystand setup";
+}
 
 type Flags = Record<string, string | true>;
 
@@ -51,10 +63,12 @@ export async function cmdConsent(
       return 2;
     }
     const gone = await withdrawTerminalConsent(c.home);
-    c.out(
+    done(
+      c,
       gone
-        ? "Consent withdrawn. Playwright runs stop until you give it again: keystand consent"
-        : "No consent was recorded.",
+        ? "Done: you took back your yes. Keystand won't use your Chrome this way until you say yes again"
+        : "Nothing to take back: you never said yes here",
+      "keystand consent   (only if you want to allow it again)",
     );
     return 0;
   }
@@ -68,9 +82,12 @@ export async function cmdConsent(
       human: have ? null : "consent is given by the human at a terminal: ask them to run keystand consent",
     };
     if (asJson) c.out(JSON.stringify(out, null, 2));
-    else {
-      c.out(have ? `Consent given ${have.agreedAt.slice(0, 10)} (${have.version}).` : CONSENT_FIRST);
-    }
+    else if (have) done(c, `You already said yes, on ${have.agreedAt.slice(0, 10)}`, await nextStep(c));
+    else {failed(
+        c,
+        "Keystand can't use your Chrome yet: only you can say yes",
+        "keystand consent   (in your own terminal)",
+      );}
     return have ? 0 : 2;
   }
   if (have && !TERMINAL_AGE_VERSIONS.includes(have.version)) {
@@ -81,14 +98,29 @@ export async function cmdConsent(
       } (${have.version}). The text changed: it now says you are 18 or older, ` +
         `so Keystand may confirm that on a site's sign-up for you. Until you agree again, it stops there for you.`,
     );
-    await askConsent(c, term, now); // declining keeps the older consent as it was
+    // declining keeps the older consent as it was
+    const yes = await askConsent(c, term, now);
+    done(
+      c,
+      yes ? "Done: you said yes to the new text" : "Nothing changed: your earlier yes still counts",
+      await nextStep(c),
+    );
     return 0;
   }
   if (have) {
-    c.out(`You agreed on ${have.agreedAt.slice(0, 10)}.`);
+    done(c, `You already said yes, on ${have.agreedAt.slice(0, 10)}. Nothing to do here`, await nextStep(c));
     return 0;
   }
-  return (await askConsent(c, term, now)) ? 0 : 2;
+  if (await askConsent(c, term, now)) {
+    done(c, "Done: Keystand is allowed to use your Chrome", await nextStep(c));
+    return 0;
+  }
+  failed(
+    c,
+    "Not allowed: you didn't type yes, so nothing changed",
+    "keystand consent   (only if you want to allow it)",
+  );
+  return 2;
 }
 
 /** Show the disclosure and record a typed yes. The caller has checked there is a terminal.
@@ -101,11 +133,7 @@ export async function askConsent(c: Ctx, term: Term, now = () => Date.now(), ste
   if (!step) c.out(pad + TERMS_LINE);
   c.out("");
   const a = (term.ask(`${pad}Type yes:`) ?? "").trim().toLowerCase();
-  if (a !== "yes") {
-    c.out(`${pad}Not recorded. Later: keystand consent`);
-    return false;
-  }
+  if (a !== "yes") return false;
   await recordTerminalConsent(c.home, TERMS_VERSION, now());
-  if (!step) c.out(`${pad}Done.`);
   return true;
 }

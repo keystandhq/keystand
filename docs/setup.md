@@ -27,8 +27,10 @@ Keystand setup
 
      Type yes, or Enter to skip:
 
-Done. Next: keystand pair playwright
 Anonymous usage stats are on. Turn off: keystand settings set anonymous_telemetry off
+
+… Not finished yet: Chrome still has to be paired
+Next: keystand pair playwright
 ```
 
 1. **Chrome.** The same agreement the extension asks for on its setup page, recorded only on a typed `yes`
@@ -45,7 +47,23 @@ Anonymous usage stats are on. Turn off: keystand settings set anonymous_telemetr
 Before the questions, only when needed: one line if the helper isn't running (`keystand start`), one question for
 starting it at login, and the 6-digit code if the Keystand extension is waiting to pair. The last line is the next
 command; where there is no Playwright way (Linux) it opens <https://keystand.dev/setup/>. Anonymous telemetry is on by
-default and stated in the last line ([telemetry.md](telemetry.md)).
+default and stated just above the outcome ([telemetry.md](telemetry.md)).
+
+## What every run ends with
+
+`setup`, `consent`, `pair playwright`, `pair list`, `pair revoke playwright` and `update` end, for a person, with one
+outcome line and one `Next:` line (`src/cli/outcome.ts`; colour only on a terminal without `NO_COLOR`):
+
+```
+✓ Paired with jane.doe@example.com
+Next: keystand init   (in your project folder)
+```
+
+`✓` done, `✗` not done (and why), `…` waiting for something. `pair playwright` prints `✓` only when that Chrome answered
+to the token just then. The happy path names no paths, profile folders or places a token is kept. Someone whose browser
+is the Playwright Extension reads nothing about the Keystand extension, its popup or `keystand reload` in these
+commands, `doctor` or their help, and someone on the Keystand extension reads nothing about Playwright tokens. `--json`
+is unchanged.
 
 ## Why allowing `keystand` in Claude Code is safe
 

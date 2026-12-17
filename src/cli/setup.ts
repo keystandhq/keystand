@@ -22,6 +22,7 @@ import { cmdSettings, type Term } from "./settings.ts";
 import { TERMINAL_CONSENT_REQUIRED, terminalConsent } from "../helper/consent.ts";
 import { askConsent } from "./consent.ts";
 import { projectPolicy } from "./telemetry.ts";
+import { done, failed } from "./outcome.ts";
 import { type AutostartApi, realAutostart } from "./autostart.ts";
 
 // deno-lint-ignore no-explicit-any
@@ -338,15 +339,17 @@ export async function cmdSetup(c: Ctx, rest: string[], flags: Flags, io: SetupIO
   if (autostart === "on") autostartChoice = "on";
 
   if (!tty) {
-    c.out("Keystand setup is for you, at a terminal. Nothing was changed.");
-    if (s.helper !== "running") c.out("  Keystand isn't running: keystand start");
-    if (!s.consent) c.out("  Chrome isn't allowed yet: keystand consent");
-    if (!pw && !s.paired.length) {
-      c.out(
-        playwrightOs ? "  Chrome isn't connected: keystand pair playwright" : `  Chrome isn't connected: ${SETUP_URL}`,
+    if (s.helper !== "running") c.out("- Keystand isn't running");
+    if (!s.consent) c.out("- You haven't allowed Keystand to use your Chrome");
+    if (!pw && !s.paired.length) c.out(playwrightOs ? "- Chrome isn't paired" : `- Chrome isn't paired: ${SETUP_URL}`);
+    if (s.claude.detected && !s.claude.allowed) c.out("- Claude Code asks before every keystand command");
+    if (left) {
+      failed(
+        c,
+        "Not set up yet, and nothing was changed: only you can do this",
+        "keystand setup   (in your own terminal)",
       );
-    }
-    if (s.claude.detected && !s.claude.allowed) c.out("  Claude Code asks before every keystand command");
+    } else done(c, "Keystand is already set up", "keystand init   (in your project folder)");
     return left ? 2 : 0;
   }
 
@@ -422,7 +425,7 @@ export async function cmdSetup(c: Ctx, rest: string[], flags: Flags, io: SetupIO
       try {
         const r = await writeAllow(path, cl.rules);
         if (r.added.length) {
-          c.out(`${pad}Added ${r.added.join(", ")} to ${shown}` + (r.backup ? ` (old file: ${BACKUP_SUFFIX})` : ""));
+          c.out(`${pad}Claude Code won't ask before keystand commands now.`);
         }
       } catch (e) {
         if (!(e instanceof SettingsJsonError)) throw e;
@@ -432,15 +435,24 @@ export async function cmdSetup(c: Ctx, rest: string[], flags: Flags, io: SetupIO
     c.out("");
   }
 
-  if (!(await terminalConsent(c.home)) && !s.paired.length) c.out("Done. Next: keystand consent");
-  else if (pw || s.paired.length) c.out("Done. Next: keystand init, in your project");
-  else if (playwrightOs) c.out("Done. Next: keystand pair playwright");
-  else {
-    const opened = io.open ? await io.open(SETUP_URL) : false;
-    c.out(`Done. Next: add the Chrome extension${opened ? " (the steps just opened)" : `: ${SETUP_URL}`}`);
-  }
   if ((await T.status(c.home, await projectPolicy(io.cwd))).on) {
     c.out("Anonymous usage stats are on. Turn off: keystand settings set anonymous_telemetry off");
+  }
+  // the website's steps (no Playwright way here) come first: they include starting Keystand
+  const steps_elsewhere = !playwrightOs && !pw && !s.paired.length;
+  if (s.helper !== "running" && !steps_elsewhere) failed(c, "Not ready: Keystand isn't running", "keystand start");
+  else if (!(await terminalConsent(c.home)) && !s.paired.length) {
+    failed(c, "Not set up: you didn't allow Keystand to use your Chrome", "keystand consent");
+  } else if (pw || s.paired.length) done(c, "Keystand is set up", "keystand init   (in your project folder)");
+  else if (playwrightOs) done(c, "Not finished yet: Chrome still has to be paired", "keystand pair playwright", "wait");
+  else {
+    const opened = io.open ? await io.open(SETUP_URL) : false;
+    done(
+      c,
+      "Not finished yet: Chrome still needs the Keystand extension",
+      opened ? "follow the steps in the page that just opened" : `follow the steps at ${SETUP_URL}`,
+      "wait",
+    );
   }
   await fs.mkdirp(c.home, 0o700);
   await fs.writeAtomic0600(

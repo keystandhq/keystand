@@ -364,8 +364,7 @@ Deno.test("keystand update: reports, prints the fixed command or 'latest unknown
     };
     assertEquals(await cmdUpdate(c, {}), 0);
     const text = lines.join("\n");
-    assert(text.includes(`Keystand CLI: ${VERSION}`), text);
-    assert(text.includes("latest unknown"), text);
+    assert(text.includes(`Couldn't check for a newer Keystand (you have ${VERSION})`), text);
     assert(text.includes("Keystand isn't running"), text);
     lines.length = 0;
     assertEquals(await cmdUpdate(c, { "--json": true }), 0);
