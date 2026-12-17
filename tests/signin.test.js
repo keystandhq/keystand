@@ -885,7 +885,7 @@ test("magic link: the Gmail readers return the newest row's sender and date (no 
     ["tr", { class: "zA" }, ["td", ["div", { class: "yW" }, ["span", { email: SENDER }, "Example"]]], ["td", "Your sign-in link - Click to sign in"], ["td", { class: "xW" }, ["span", { title: "Mon, Dec 7, 2026, 11:58 AM" }, "11:58"]]],
     ["tr", { class: "zA" }, ["td", ["div", { class: "yW" }, ["span", { email: "older@example.com" }, "Older"]]]]]]], { url: "https://mail.google.com/mail/u/0/#search/placeholder" });
   const top = S.signInGmailNewest();
-  assert.deepStrictEqual(Object.keys(top).sort(), ["at", "email", "rows", "signedIn"], "never the row's text");
+  assert.deepStrictEqual(Object.keys(top).sort(), ["at", "email", "rows", "signedIn", "thread"], "never the row's text");
   assert.strictEqual(top.email, SENDER);
   assert.strictEqual(top.rows, 2);
   assert.ok(Number.isFinite(top.at));
@@ -949,7 +949,7 @@ test("background magic link: one valid link -> opened in the run's tab, the Gmai
   assert.ok(r.calls.some((c) => c[0] === "create" && c[1] === false), "Gmail opened in a background tab");
   assert.ok(!JSON.stringify(r.log).includes("token"), "the link is never in the events");
   const gm = r.calls.filter((c) => c[1] === 9).map((c) => c[3]);
-  assert.deepStrictEqual([...new Set(gm)], ["signInGmailNewest", "gmailOpenRow", "signInGmailLinks"], "only the minimal Gmail reads and the one row click");
+  assert.deepStrictEqual([...new Set(gm)], ["signInGmailNewest", "gmailOpenRow", "gmailOpenedSender", "signInGmailLinks"], "only the minimal Gmail reads and the one row click");
 });
 
 test("background magic link: two links, wrong sender, stale, off-domain landing -> stopped with a fixed reason", async () => {

@@ -28,6 +28,15 @@ You can expect an acknowledgement within 7 days and a status update within 30 da
 
 A `.env` file is readable by anything that can read your files, including your AI agent, with or without Keystand. Keystand never shows a key to the agent, but it can't stop an agent from opening a file. If that matters to you, use a vault as the store.
 
+
+## The macOS Keychain is not a wall against your own agent
+
+Keystand writes to the Keychain with Apple's `security` tool, so `security find-generic-password -w` can read those
+items back without a prompt. An agent that can run shell commands as you can therefore read a key from the Keychain,
+just as it can read one from `.env`. The same is true of `secret-tool` on Linux and the Credential Manager on Windows.
+"The agent never sees the key" means Keystand never hands the key to the agent. If you want a key that your agent
+cannot fetch, use a store that asks you before every read, and don't leave that store unlocked for the agent.
+
 ## Recipes and trust
 
 Only recipes verified and signed by the maintainer are shipped in the feed. Recipe submissions are leads: they are re-verified and re-signed, never merged or signed as-is. If you believe a published recipe is malicious or unsafe, report it privately as above.

@@ -103,6 +103,8 @@ export interface HelperOpts {
   trusted?: Record<string, string>; // feed keys (tests)
   feedEverySeconds?: number | null; // null = no background pulls (tests)
   approvalSeconds?: number; // how long a popup approval waits (default 120)
+  /** Tests only: skip the once-per-site question before a drive session on a supported site. */
+  askKnownSites?: boolean;
   log?: (m: string) => void;
 }
 
@@ -605,24 +607,27 @@ export class Helper {
 
   // ---------- sessions ----------
   /** null when every host may be driven; otherwise why not. Asks in the Keystand popup, and remembers a yes. */
-  async allowHosts(site: string, hosts: string[], profile: string | null): Promise<string | null> {
+  async allowHosts(site: string, hosts: string[], profile: string | null, known: boolean): Promise<string | null> {
     const path = join(this.o.home, "next", "allowed-hosts.json");
     let allowed: string[] = [];
     try {
       const d = JSON.parse(await fs.readText(path));
       if (Array.isArray(d)) allowed = d.filter((x) => typeof x === "string");
     } catch { /* none yet */ }
-    const need = hosts.filter((h) => !allowed.some((a) => h === a || h.endsWith("." + a)));
+    // a yes is for this site's sessions only: entries are "<site> <host>"
+    const need = hosts.filter((h) => !allowed.some((a) => a === `${site} ${h}`));
     if (!need.length) return null;
     const ok = await p3.approve(this, {
       kind: "new-site",
       site,
-      title: `Your agent wants to use ${need.join(", ")} in your browser. Keystand has no recipe for it.`,
+      title: known
+        ? `Your agent wants to browse ${site} with your account (not just get a key).`
+        : `Your agent wants to use ${need.join(", ")} in your browser. Keystand has no recipe for it.`,
       detail: "It will be able to read and click on that site. Approve only if you asked for a key from it.",
     }, profile);
     if (!ok.ok) return `${need.join(", ")} needs your OK first (${ok.why}); nothing was opened`;
     await fs.mkdirp(join(this.o.home, "next"), 0o700);
-    await fs.writeAtomic0600(path, JSON.stringify([...allowed, ...need], null, 2) + "\n");
+    await fs.writeAtomic0600(path, JSON.stringify([...allowed, ...need.map((h) => `${site} ${h}`)], null, 2) + "\n");
     return null;
   }
 
@@ -673,7 +678,13 @@ export class Helper {
     // a host no recipe, registry entry or brief gave us (a new site to learn, or one tacked on with --domains) is
     // used only after the human says so, once per host
     if (added.length) {
-      const no = await this.allowHosts(site, added, rt.target ?? null);
+      const no = await this.allowHosts(site, added, rt.target ?? null, false);
+      if (no) return no;
+    }
+    // a site we do support is still the user's logged-in account: the first session on it asks too, once
+    const known = domains.filter((d) => !added.includes(d));
+    if (known.length && this.o.askKnownSites !== false) {
+      const no = await this.allowHosts(site, known, rt.target ?? null, true);
       if (no) return no;
     }
     const today = new Date().toISOString().slice(0, 10).replaceAll("-", "");

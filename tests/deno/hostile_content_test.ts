@@ -99,6 +99,7 @@ async function boot() {
   await Deno.mkdir(kr, { recursive: true });
   const logs: string[] = [];
   const h = await startHelper({
+    askKnownSites: false,
     home: kr,
     places: { userRecipes: `${kr}/recipes`, devRecipes: null, feedDir: `${kr}/feed`, bundled: null },
     registry: REG,

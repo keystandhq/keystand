@@ -49,6 +49,7 @@ async function setup(reply: Reply) {
   Deno.env.set("PATH", fake.path);
   Deno.env.set("HOME", home);
   const h = await startHelper({
+    askKnownSites: false,
     home: kr,
     places: { userRecipes: `${kr}/recipes`, devRecipes: null, feedDir: `${kr}/feed`, bundled: null },
     registry: REG,

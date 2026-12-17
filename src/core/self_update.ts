@@ -173,7 +173,8 @@ export const httpsFetch: FetchBytes = async (url) => {
     await r.body?.cancel();
     throw new UpdateError(`couldn't download ${url}: HTTP ${r.status}`);
   }
-  const host = new URL(r.url).hostname;
+  const { hostname: host, protocol } = new URL(r.url);
+  if (protocol !== "https:") throw new UpdateError(`the download was sent over ${protocol} not https; not installing`);
   if (!RELEASE_HOSTS.includes(host)) throw new UpdateError(`the download was sent to ${host}; not installing`);
   const b = new Uint8Array(await r.arrayBuffer());
   if (b.length > MAX_DOWNLOAD) throw new UpdateError(`${url} is larger than expected; not installing`);

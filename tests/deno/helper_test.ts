@@ -20,6 +20,7 @@ async function boot(extra: Record<string, unknown> = {}) {
   await Deno.mkdir(`${home}/.keyrack`, { recursive: true });
   const kr = `${home}/.keyrack`;
   const h = await startHelper({
+    askKnownSites: false,
     home: kr,
     places: { userRecipes: `${kr}/recipes`, devRecipes: `${ROOT}/recipes`, feedDir: `${kr}/feed`, bundled: null },
     registry: REG,
