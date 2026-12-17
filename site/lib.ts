@@ -79,6 +79,28 @@ export interface LayoutOpts {
 export const SEARCH_ICON =
   `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>`;
 
+/** Header icons: 24px grid, 2px strokes, round caps (the same drawing language as SEARCH_ICON). */
+const ico = (d: string, w = 20) =>
+  `<svg width="${w}" height="${w}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const ICON = {
+  home: ico(`<path d="M4 10.5 12 4l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5.5h-5V20H5a1 1 0 0 1-1-1z"/>`),
+  key: ico(`<circle cx="8" cy="15" r="4"/><path d="m11 12 8.5-8.5M16 7l2.5 2.5M14 9l2 2"/>`),
+  book: ico(
+    `<path d="M4 5.5A1.5 1.5 0 0 1 5.5 4H11v16H5.5A1.5 1.5 0 0 1 4 18.5zM20 5.5A1.5 1.5 0 0 0 18.5 4H13v16h5.5a1.5 1.5 0 0 0 1.5-1.5z"/>`,
+  ),
+  bot: ico(`<rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 4v4M9 13v1M15 13v1M9.5 17h5"/>`),
+  tag: ico(
+    `<path d="M3.5 12.5V5a1.5 1.5 0 0 1 1.5-1.5h7.5l8 8a1.5 1.5 0 0 1 0 2.1l-6.4 6.4a1.5 1.5 0 0 1-2.1 0z"/><circle cx="8.5" cy="8.5" r="1.3"/>`,
+  ),
+  install: ico(
+    `<path d="M12 3.5v11M7.5 10l4.5 4.5 4.5-4.5"/><path d="M4.5 15.5v2.5a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-2.5"/>`,
+    18,
+  ),
+  close: ico(`<path d="M6 6l12 12M18 6 6 18"/>`, 18),
+};
+const GH_ICON =
+  `<svg width="19" height="19" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>`;
+
 export function layout(o: LayoutOpts): string {
   const cur = (k: string) => (o.nav === k ? ' aria-current="page"' : "");
   return `<!doctype html>
@@ -118,20 +140,26 @@ ${
 <a class="skip" href="#main">Skip to content</a>
 <header class="nav"><div class="nav-in">
   <a class="brand" href="/" aria-label="${BRAND} home">${BRAND_HTML}</a>
-  <form class="hsearch" action="/get/" method="get" role="search" data-site-search>
+  <nav class="tabs" aria-label="Main">
+    <a href="/"${cur("home")} class="tab-home">${ICON.home}<span>Home</span></a>
+    <a href="/get/"${cur("sites")}>${ICON.key}<span>${SECTION}</span></a>
+    <a href="/docs/"${cur("docs")}>${ICON.book}<span>Docs</span></a>
+    <a href="/docs/agents/"${cur("agents")}>${ICON.bot}<span>For agents</span></a>
+    <a href="/pricing/"${cur("pricing")}>${ICON.tag}<span>Pricing</span></a>
+  </nav>
+  <div class="nav-act">
+    <a class="ibtn hs-toggle" href="/get/" aria-controls="hsearch" aria-expanded="false" aria-label="Search API keys" title="Search (/)">${SEARCH_ICON}</a>
+    <a class="ibtn nav-gh" href="${GITHUB_URL}" aria-label="${BRAND} on GitHub" title="GitHub">${GH_ICON}</a>
+    <a class="install" href="${INSTALL_PATH}"${
+    cur("setup")
+  } aria-label="Install ${BRAND}" title="Install">${ICON.install}<span>Install</span></a>
+  </div>
+  <form class="hsearch" action="/get/" method="get" role="search" data-site-search id="hsearch">
     <label class="search-row">${SEARCH_ICON}<input type="search" name="q" data-search-input placeholder="Search ${
     o.sites ?? SITE_COUNT.n
-  } API keys…" aria-label="Search API key pages by name, category or alias" autocomplete="off"><kbd aria-hidden="true">/</kbd></label>
+  } API keys…" aria-label="Search API key pages by name, category or alias" autocomplete="off"><kbd aria-hidden="true">esc</kbd></label>
+    <button type="button" class="ibtn hs-close" aria-label="Close search" title="Close (Esc)">${ICON.close}</button>
   </form>
-  <nav class="nav-links" aria-label="Main">
-    <a href="/get/"${cur("sites")}>${SECTION}</a>
-    <a href="/setup/"${cur("setup")}>Setup</a>
-    <a href="/pricing/"${cur("pricing")}>Pricing</a>
-    <a href="/docs/"${cur("docs")}>Docs</a>
-    <a href="/docs/agents/"${cur("agents")}>For agents</a>
-    <a href="${GITHUB_URL}">GitHub</a>
-  </nav>
-  <a class="btn btn-sm" href="${INSTALL_PATH}">Set up</a>
 </div></header>
 <main id="main">${o.body}</main>
 <footer class="foot"><div class="wrap foot-in">
@@ -174,10 +202,26 @@ $$("pre.code,.cmd,.pill").forEach(box=>{
   });
   box.append(b);
 });
-// "/" focuses the page's search box
+// header search: an icon that opens the box over the header row; Escape, the close button or a click elsewhere
+// (with the box empty) closes it and gives focus back to the icon. With JS off the icon is a link to /get/.
+const nav=$(".nav"),hs=$(".hsearch"),tog=$(".hs-toggle");
+const hsInput=hs&&$("input",hs);
+const hsOpen=(focus=true)=>{if(!hs)return;nav.classList.add("hs-open");tog.setAttribute("aria-expanded","true");if(focus)setTimeout(()=>hsInput.focus(),0)};
+const hsClose=(back=true)=>{if(!nav.classList.contains("hs-open"))return;nav.classList.remove("hs-open");tog.setAttribute("aria-expanded","false");if(back)tog.focus()};
+if(hs&&tog){
+  nav.classList.add("hs-ready");
+  tog.addEventListener("click",e=>{e.preventDefault();hsOpen()});
+  $(".hs-close",hs).addEventListener("click",()=>{hsInput.value="";hsInput.dispatchEvent(new Event("input"));hsClose()});
+  hs.addEventListener("keydown",e=>{if(e.key==="Escape"){e.preventDefault();hsInput.value="";hsInput.dispatchEvent(new Event("input"));hsClose()}});
+  document.addEventListener("pointerdown",e=>{if(!hs.contains(e.target)&&!tog.contains(e.target)&&!hsInput.value.trim())hsClose(false)});
+  // a search already in the address bar (/get/?q=groq) arrives open
+  if(new URLSearchParams(location.search).get("q"))hsOpen(false);
+}
+// "/" opens the header search (the docs page's own box first, when it has one)
 document.addEventListener("keydown",e=>{
-  if(e.key!=="/"||/INPUT|TEXTAREA/.test(document.activeElement.tagName))return;
-  const s=$("[data-search-input]");if(s){e.preventDefault();s.focus()}
+  if(e.key!=="/"||e.metaKey||e.ctrlKey||/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)||document.activeElement.isContentEditable)return;
+  const d=$("[data-docs-search]:not([hidden]) input");
+  if(d){e.preventDefault();d.focus()}else if(hs){e.preventDefault();hsOpen()}
 });
 // site search (the header box): on a page with a directory it filters the cards in place by name, category
 // and aliases (from get/index.json); Enter opens the first match. Elsewhere, and with JS off, it's a GET
@@ -204,7 +248,6 @@ if(box&&cards.length){
     if(a&&input.value.trim()){e.preventDefault();location.href=a.href}
   });
   input.addEventListener("input",run);
-  input.addEventListener("keydown",e=>{if(e.key==="Escape"){input.value="";run()}});
   const q=new URLSearchParams(location.search).get("q");if(q)input.value=q;
   run();
 }
@@ -286,27 +329,8 @@ if(ds){
   const set=()=>document.documentElement.style.setProperty("--hdr",nav.offsetHeight+"px");
   set();addEventListener("resize",set);
 })();
-// phones, home page: the header slides away while reading down, so a value prop gets the whole screen for its video.
-// A scroll up brings it back for about 2 seconds, then it goes again (it would sit on the value prop's first line).
-// The countdown is only ever restarted by scrolling, never cancelled; never hidden while the search box has focus.
-(()=>{
-  const nav=$(".nav");
-  if(!nav||!$(".prop"))return;
-  const phone=matchMedia("(max-width:859px)");
-  let last=scrollY,timer=0;
-  const hide=()=>{if(phone.matches&&scrollY>nav.offsetHeight&&!nav.contains(document.activeElement))nav.classList.add("nav-hide")};
-  const show=()=>nav.classList.remove("nav-hide");
-  const arm=()=>{clearTimeout(timer);timer=setTimeout(hide,2000)};
-  addEventListener("scroll",()=>{
-    const y=scrollY,dy=y-last;
-    last=y;
-    if(!phone.matches){show();return}
-    if(y<=nav.offsetHeight){show();clearTimeout(timer);return}
-    if(dy>6){clearTimeout(timer);hide()}
-    else if(dy<-6){show();arm()}
-    else if(!nav.classList.contains("nav-hide"))arm();
-  },{passive:true});
-})();
+// The header never slides over the page: on phones it is one slim row that stays put, every section starts below
+// it (--hdr), and the tabs sit at the bottom of the screen (--tabbar), where a thumb reaches them.
 // value-prop videos: play (with sound, if the browser allows) while in view, pause when out of view.
 // A blocked autoplay is never worked around by muting: the native play button stays, and a tap plays with sound.
 (()=>{
@@ -380,9 +404,29 @@ p{margin:0 0 12px}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .glyph{display:none}:root:not([data-theme="light"]) .glyph-r{display:block}}
 :root[data-theme="dark"] .glyph{display:none}:root[data-theme="dark"] .glyph-r{display:block}
 .wordmark{font:800 21px/1 var(--ks-font);letter-spacing:-.035em;color:var(--ks-ink)}
-.nav-links{display:flex;gap:22px;margin-left:auto;font-size:15px;font-weight:600}
-.nav-links a{color:var(--ks-muted);text-decoration:none}
-.nav-links a:hover,.nav-links a[aria-current]{color:var(--ks-ink)}
+.nav-in{position:relative}
+/* tabs: a segmented track on wide screens; current tab is a raised chip with a blue key-light underneath */
+.tabs{display:flex;align-items:center;gap:2px;padding:4px;margin-left:8px;background:var(--ks-surface-1);border:1px solid var(--ks-line);border-radius:var(--ks-radius-pill)}
+.tabs a{position:relative;display:inline-flex;align-items:center;gap:7px;height:34px;padding:0 14px;border-radius:var(--ks-radius-pill);color:var(--ks-muted);font:600 14.5px/1 var(--ks-font);text-decoration:none;white-space:nowrap;transition:color .15s,background .15s}
+.tabs a svg{width:17px;height:17px;flex:none;opacity:.8}
+.tabs a:hover{color:var(--ks-ink);background:color-mix(in srgb,var(--ks-surface-0) 60%,transparent)}
+.tabs a[aria-current]{color:var(--ks-ink);background:var(--ks-surface-0);box-shadow:0 1px 2px rgba(15,27,61,.08),0 0 0 1px var(--ks-line)}
+.tabs a[aria-current] svg{color:var(--ks-blue);opacity:1}
+.tabs a[aria-current]::after{content:"";position:absolute;left:50%;bottom:3px;width:14px;height:2px;margin-left:-7px;border-radius:2px;background:var(--ks-blue)}
+.tabs .tab-home{display:none}
+.tabs a:focus-visible,.ibtn:focus-visible,.install:focus-visible{outline:2px solid var(--ks-blue);outline-offset:2px}
+/* actions: round icon buttons, then the one blue Install button */
+.nav-act{display:flex;align-items:center;gap:6px;margin-left:auto}
+.ibtn{display:inline-grid;place-items:center;width:40px;height:40px;flex:none;border-radius:50%;border:1px solid transparent;background:transparent;color:var(--ks-muted);cursor:pointer;text-decoration:none;transition:color .15s,background .15s,border-color .15s}
+.ibtn:hover{color:var(--ks-ink);background:var(--ks-surface-1);border-color:var(--ks-line)}
+.ibtn svg{width:19px;height:19px}
+.hs-toggle{border-color:var(--ks-line);background:var(--ks-surface-1)}
+.install{display:inline-flex;align-items:center;gap:8px;height:40px;padding:0 16px 0 13px;margin-left:4px;border-radius:var(--ks-radius-pill);background:var(--ks-blue);color:var(--ks-on-blue);font:700 14.5px/1 var(--ks-font);text-decoration:none;box-shadow:0 1px 0 rgba(255,255,255,.25) inset,0 4px 14px -6px var(--ks-blue);transition:filter .15s,transform .15s}
+.install:hover{filter:brightness(1.08)}
+.install:active{transform:translateY(1px)}
+.install svg{flex:none}
+@media (prefers-reduced-motion:no-preference){.install:hover svg{animation:drop .6s ease}}
+@keyframes drop{0%{transform:none}40%{transform:translateY(3px)}100%{transform:none}}
 /* buttons (pill) */
 .btn{display:inline-flex;align-items:center;gap:8px;background:var(--ks-blue);color:var(--ks-on-blue);text-decoration:none;font:600 15px/1 var(--ks-font);padding:13px 22px;border-radius:var(--ks-radius-pill);border:1px solid var(--ks-blue);cursor:pointer}
 .btn:hover{filter:brightness(1.07)}
@@ -523,11 +567,38 @@ pre.code code{white-space:pre}
 :root{--hdr:84px}
 html{scroll-padding-top:var(--hdr)}
 /* Phones (the golf site's paging): each value prop is exactly one screen (svh, not dvh: dvh moves with
-   the address bar; the header slides away so the video gets all of it), the video takes what the text leaves, and on touch the browser snaps to a whole section, never
+   the address bar; less the slim header and the tab bar, which never cover it), the video takes what the text leaves, and on touch the browser snaps to a whole section, never
    skipping one (scroll-snap-stop). A mouse wheel gets no snapping (it fought mandatory snapping), and a section that
    can't fit a very small screen is taller than it and scrolls freely, as the spec allows. */
+/* Phones: the header is one slim row that stays put (brand, search, GitHub, Install) and the tabs are a bar at
+   the bottom of the screen. Nothing slides over a heading, so every section can start right under the header. */
+:root{--tabbar:0px}
 @media(max-width:859px){
-  .prop{height:100svh;min-height:520px;box-sizing:border-box;padding:12px 0 10px;overflow:hidden}
+  :root{--hdr:57px;--tabbar:64px}
+  body{padding-bottom:var(--tabbar)}
+  .nav{backdrop-filter:none;background:var(--ks-surface-0)}
+  .nav-in{gap:8px;padding:8px 12px 8px 16px;min-height:56px;box-sizing:border-box}
+  .wordmark{font-size:19.5px}
+  .glyph{height:22px}
+  .nav-act{gap:4px}
+  .install{width:40px;padding:0;justify-content:center;margin-left:2px}
+  .install span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .hsearch{left:10px;right:10px;width:auto}
+  .hsearch kbd{display:none}
+  .nav.hs-open .brand{opacity:0;pointer-events:none}
+  .tabs{position:fixed;left:0;right:0;bottom:0;z-index:11;margin:0;padding:6px 4px 8px;gap:0;height:var(--tabbar);box-sizing:border-box;display:grid;grid-template-columns:repeat(5,1fr);border:0;border-top:1px solid var(--ks-line);border-radius:0;background:color-mix(in srgb,var(--ks-surface-0) 94%,transparent);backdrop-filter:blur(12px);box-shadow:0 -6px 20px -14px rgba(15,27,61,.35)}
+  .tabs .tab-home{display:flex}
+  .tabs a{flex-direction:column;justify-content:center;gap:3px;height:100%;min-height:44px;padding:0 2px;font-size:11.5px;font-weight:600;letter-spacing:-.005em;border-radius:14px;background:none!important;box-shadow:none!important}
+  .tabs a svg{width:22px;height:22px;opacity:1;padding:3px 14px;box-sizing:content-box;border-radius:var(--ks-radius-pill);transition:background .2s,color .2s}
+  .tabs a[aria-current]{color:var(--ks-ink);font-weight:800}
+  .tabs a[aria-current] svg{color:var(--ks-blue);background:var(--ks-blue-tint)}
+  .tabs a[aria-current]::after{display:none}
+  .tabs a:active svg{transform:scale(.92)}
+  .tabs a span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+}
+@media(max-width:340px){.nav-gh{display:none}}
+@media(max-width:859px){
+  .prop{height:calc(100svh - var(--hdr) - var(--tabbar));min-height:480px;box-sizing:border-box;padding:12px 0 10px;overflow:hidden}
   .prop>.wrap{height:100%}
   .prop-grid{height:100%;grid-template-rows:auto auto auto minmax(120px,1fr) auto}
   .prop-tag{margin-bottom:8px}
@@ -537,16 +608,10 @@ html{scroll-padding-top:var(--hdr)}
   .prop-video{width:min(100cqw,calc(100cqh * .8));flex:none}
   .prop .prop-cap{font-size:13px;line-height:1.4}
 }
-@media(max-width:859px){
-  html:has(.prop){scroll-padding-top:0}
-  .nav{transition:transform .25s ease}
-  .nav.nav-hide{transform:translateY(-110%)}
-}
 @media(max-width:859px) and (pointer:coarse){
   html:has(.prop){scroll-snap-type:y mandatory}
   html:has(.prop) :is(.hero,.prop,.home-dir){scroll-snap-align:start}
   html:has(.prop) .prop{scroll-snap-stop:always}
-  html:has(.prop) .hero{scroll-margin-top:var(--hdr)}
   html:has(.prop) .foot{scroll-snap-align:end}
 }
 @media(min-width:860px){
@@ -787,11 +852,17 @@ th{font:var(--ks-text-label);text-transform:uppercase;letter-spacing:.08em;color
 .foot-in span{margin-right:auto}
 .foot a{color:var(--ks-muted);text-decoration:none}
 .foot a:hover{color:var(--ks-ink);text-decoration:underline}
-/* header search */
-.hsearch{flex:1 1 260px;min-width:0;max-width:440px;margin:0}
-.hsearch .search-row{background:var(--ks-surface-1);border-color:var(--ks-line);padding:2px 12px 2px 14px;max-width:none}
-.hsearch input{flex:1;min-width:0;border:0;background:transparent;color:var(--ks-ink);font:500 14.5px/1.4 var(--ks-font);padding:7px 0;outline:none}
+/* header search: closed it is the round icon; open, the box slides over the right of the header row (all of it
+   on phones), so nothing else in the row moves */
+.hsearch{position:absolute;top:50%;right:20px;width:min(460px,calc(100% - 260px));margin:0;display:flex;align-items:center;gap:6px;transform:translateY(-50%) scaleX(.6);transform-origin:right center;opacity:0;visibility:hidden;pointer-events:none;transition:opacity .16s,transform .2s cubic-bezier(.2,.8,.2,1),visibility 0s .2s}
+.nav.hs-open .hsearch{opacity:1;visibility:visible;pointer-events:auto;transform:translateY(-50%);transition:opacity .16s,transform .2s cubic-bezier(.2,.8,.2,1)}
+.nav.hs-open .nav-act,.nav.hs-open .tabs{transition:opacity .12s}
+.nav.hs-open .nav-act{opacity:0;pointer-events:none}
+.hsearch .search-row{flex:1;background:var(--ks-surface-0);border-color:var(--ks-blue);box-shadow:0 0 0 3px var(--ks-blue-tint),0 8px 24px -12px rgba(15,27,61,.35);padding:2px 10px 2px 14px;max-width:none}
+.hsearch input{flex:1;min-width:0;border:0;background:transparent;color:var(--ks-ink);font:500 15px/1.4 var(--ks-font);padding:8px 0;outline:none}
 .hsearch input::placeholder{color:var(--ks-muted)}
+.hsearch input::-webkit-search-cancel-button{display:none}
+@media (prefers-reduced-motion:reduce){.hsearch,.nav.hs-open .hsearch{transition:none}}
 .cmd code,.pill code{background:none;border:0;padding:0;color:inherit;font-size:inherit;border-radius:0}
 .hsearch kbd{flex:none}
 /* responsive */
@@ -806,13 +877,8 @@ th{font:var(--ks-text-label);text-transform:uppercase;letter-spacing:.08em;color
  .dir-cats a{border:1px solid var(--ks-line);border-radius:var(--ks-radius-pill);gap:8px;padding:5px 12px;font-size:14px}
  .docs{grid-template-columns:1fr;gap:16px;padding-top:16px}
  .docs-side{position:static;max-height:none;border:1px solid var(--ks-line);border-radius:var(--ks-radius-lg);padding:8px;overflow:visible}
- .nav-in{flex-wrap:wrap}
- .nav-links{order:4;flex-basis:100%;margin:0;gap:4px 18px;flex-wrap:wrap;font-size:14px}
 }
 @media (max-width:600px){
- .nav-in{gap:10px;padding:10px 16px;flex-wrap:wrap}
- .hsearch{order:3;flex-basis:100%;max-width:none}
- .nav .btn{margin-left:auto}
  .wrap{padding:0 16px}
  .hero{padding:36px 0 0}
  .term{font-size:12px;padding:14px}
