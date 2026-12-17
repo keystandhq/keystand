@@ -570,6 +570,8 @@ html{scroll-padding-top:var(--hdr)}
    the address bar; less the slim header and the tab bar, which never cover it), the video takes what the text leaves, and on touch the browser snaps to a whole section, never
    skipping one (scroll-snap-stop). A mouse wheel gets no snapping (it fought mandatory snapping), and a section that
    can't fit a very small screen is taller than it and scrolls freely, as the spec allows. */
+.prop{--gut:20px}
+@media(max-width:600px){.prop{--gut:16px}}
 /* Phones: the header is one slim row that stays put (brand, search, GitHub, Install) and the tabs are a bar at
    the bottom of the screen. Nothing slides over a heading, so every section can start right under the header. */
 :root{--tabbar:0px}
@@ -604,9 +606,13 @@ html{scroll-padding-top:var(--hdr)}
   .prop-tag{margin-bottom:8px}
   .prop h2{font-size:clamp(22px,6.4vw,28px);margin-bottom:8px}
   .prop .prop-copy{font-size:clamp(14px,3.9vw,15.5px);line-height:1.45;margin-bottom:8px}
-  .prop-stage{container-type:size;min-height:0;display:flex;justify-content:center;align-items:center;margin:2px 0 8px}
-  .prop-video{width:min(100cqw,calc(100cqh * .8));flex:none}
-  .prop .prop-cap{font-size:13px;line-height:1.4}
+  /* the video runs edge to edge (the stage cancels the text gutter) at the clip's own 4:5, as big as the space left
+     allows. Never cropped: checked frame by frame, the clips zoom in until the key list's row numbers sit 3px from
+     the frame's edge, so even a 4% side crop cut content. On short screens the box is height-bound, centred, and
+     keeps its rounded corners. Any height left over sits above the video, so the caption is always right under it. */
+  .prop-stage{container-type:size;min-height:0;display:flex;justify-content:center;align-items:flex-end;margin:4px calc(-1 * var(--gut)) 6px}
+  .prop-video{width:min(100cqw,calc(100cqh * .8));flex:none;border-left:0;border-right:0;border-radius:min(var(--ks-radius-lg),max(0px,calc((100cqw - 100cqh * .8) * 100)));box-shadow:none}
+  .prop .prop-cap{font-size:13px;line-height:1.4;margin-top:2px}
   .prop-links{margin-top:6px;font-size:14px}
 }
 @media(max-width:859px) and (pointer:coarse){
