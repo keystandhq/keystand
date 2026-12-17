@@ -55,6 +55,7 @@ export const LEGACY_KEYS: Record<string, string> = { sinks: "stores", sink_optio
 GLOBAL_KEYS.add("policy");
 GLOBAL_KEYS.add("profilePolicy"); // per Chrome profile; global config only
 GLOBAL_KEYS.add("default_profile"); // which Chrome profile runs a command that names none (src/core/defaultprofile.ts)
+GLOBAL_KEYS.add("background_tabs"); // Playwright runs in background tabs (src/core/backgroundtabs.ts)
 PROJECT_KEYS.add("policy");
 PROJECT_KEYS.add("browser"); // "keystand" | "playwright": which paired browser this project uses (it pairs nothing)
 

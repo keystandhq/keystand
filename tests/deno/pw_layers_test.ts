@@ -2,7 +2,7 @@
 // consent banners, promo modals, frames, frame chains, and the report of what covered a control. Live Chromium on stand-in
 // pages (no network, no real site); skipped without a browser (KEYSTAND_PW_LIVE=1).
 import { pwTest } from "./_pw_tier.ts";
-import { declineBanners } from "../../src/playwright/layers.ts";
+import { declineBanners, keepInTab, type LayerPage, watchLayers } from "../../src/playwright/layers.ts";
 import { assert, assertEquals } from "./_assert.ts";
 import { planRecipe } from "../../src/playwright/plan.ts";
 import { runPlan } from "../../src/playwright/run.ts";
@@ -109,6 +109,83 @@ pwTest({
       assertEquals(r2.status, "error"); // the evil tab was closed, and the page has no create button
       assert(!ctx.pages().some((p: Any) => p.url().includes("evil.test")), "the off-domain tab is closed");
     });
+  },
+});
+
+// no browser needed: what is asked of the page, and when
+Deno.test("layers: a press that would open a new tab on the recipe's domains is aimed at this tab; any other is left", async () => {
+  const cur = { url: () => "https://demo.test/keys", on: () => {} } as unknown as LayerPage;
+  const off = watchLayers(cur, { domains: ["demo.test"], engine: null, background: false });
+  let asked = false;
+  await off.sameTab({ evaluate: () => Promise.resolve(void (asked = true)) } as Any);
+  assert(!asked, "with background tabs off the page is left as it is");
+  const w = watchLayers(cur, { domains: ["demo.test"], engine: null, background: true });
+  for (
+    const [to, changed] of [
+      ["https://demo.test/keys/new", true],
+      ["https://app.demo.test/keys", true],
+      ["https://evil.test/keys", false],
+      ["http://demo.test/keys", false],
+      ["javascript:void(0)", false],
+      [null, false],
+    ] as const
+  ) {
+    let kept = false;
+    const el = {
+      evaluate: (fn: unknown) => {
+        if (fn === keepInTab) kept = true;
+        return Promise.resolve(fn === keepInTab ? undefined : to);
+      },
+    };
+    await w.sameTab(el as Any);
+    assertEquals(kept, changed, String(to));
+  }
+});
+
+Deno.test("layers: a followed tab is brought to the front, except with background tabs on", async () => {
+  for (const background of [false, true]) {
+    let fronted = 0;
+    let popup: (p: unknown) => void = () => {};
+    const first = {
+      url: () => "https://demo.test/keys",
+      on: (ev: string, fn: (p: unknown) => void) => {
+        if (ev === "popup") popup = fn;
+      },
+    } as unknown as LayerPage;
+    const w = watchLayers(first, { domains: ["demo.test"], engine: null, background });
+    popup({ url: () => "https://demo.test/second", on: () => {}, bringToFront: () => Promise.resolve(void fronted++) });
+    await w.settle();
+    assertEquals(w.counts().followed, 1);
+    assertEquals(fronted, background ? 0 : 1);
+  }
+});
+
+pwTest({
+  name: "layers: a target=_blank link and form on the recipe's domains open in the run's own tab",
+  ignore: !HAVE,
+  async fn() {
+    const home = await Deno.makeTempDir(), had = Deno.env.get("KEYSTAND_HOME");
+    await Deno.writeTextFile(`${home}/config.json`, JSON.stringify({ background_tabs: true }));
+    for (
+      const opener of [
+        `<a href="/second" target="_blank">Open second</a>`,
+        `<base target="_blank"><a href="/second">Open second</a>`,
+        `<form action="/second" target="_blank"><button>Open second</button></form>`,
+      ]
+    ) {
+      await withSite({
+        "demo.test/keys": opener,
+        "demo.test/second": `<h1>second</h1>${DONE}`,
+      }, async (page, ctx) => {
+        let opened = 0;
+        ctx.on("page", () => opened++);
+        Deno.env.set("KEYSTAND_HOME", home);
+        const r = await runPlan(page, plan([click("Open second"), mint("Go create")]), { mode: "canary" });
+        assertEquals(r.status, "canary-ok", String(r.error));
+        assertEquals(opened, 0, opener);
+      }).finally(() => had === undefined ? Deno.env.delete("KEYSTAND_HOME") : Deno.env.set("KEYSTAND_HOME", had));
+    }
+    await Deno.remove(home, { recursive: true });
   },
 });
 
