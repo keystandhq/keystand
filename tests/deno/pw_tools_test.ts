@@ -1,6 +1,7 @@
 import { assert, assertEquals } from "./_assert.ts";
 import { ROOT } from "./_helpers.ts";
 import { checkKey } from "../../tools/pw_check.ts";
+import { checkNewKey } from "../../tools/pw_check.ts";
 import { codeFromRows } from "../../tools/pw_gmail.ts";
 import { getKey } from "../../tools/pw_get.ts";
 import { launchFresh } from "../../tools/pw_connect.ts";
@@ -174,4 +175,47 @@ Deno.test("pw welcome: nothing is pressed on a waitlist or access application", 
   // deno-lint-ignore no-explicit-any
   const did = await answerWelcome(page as any, ["example.test"], "someone@example.test");
   if (pressed || did.join() !== "stopped: a waitlist or access application") throw new Error(`${pressed} ${did}`);
+});
+
+Deno.test("pw check: the recipe's fixed extra headers go with the check; the key's header wins and no placeholder is filled", async () => {
+  let sent: Record<string, string> = {};
+  const fetchFn = ((_u: unknown, init: RequestInit) => {
+    sent = init.headers as Record<string, string>;
+    return Promise.resolve(new Response("{}", { status: 200 }));
+  }) as typeof fetch;
+  const v = await checkKey(
+    {
+      domains: ["api.x.com"],
+      check: {
+        url: "https://api.x.com/v1/models",
+        header: "x-api-key",
+        value: "{key}",
+        headers: { "x-api-version": "2023-06-01", "x-api-key": "other", "x-odd": "{key}" },
+      },
+    },
+    "k",
+    fetchFn,
+  );
+  assertEquals(v, "valid");
+  assertEquals(sent, { "x-api-version": "2023-06-01", "x-api-key": "k" });
+});
+
+Deno.test("pw check: a key that answers 401 right after it is made is asked again; other answers stand at once", async () => {
+  const recipe = { domains: ["demo.test"], check: { url: "https://demo.test/me", header: "X-Key" } };
+  const answers = (codes: number[]) => {
+    let n = 0;
+    const f = (() => Promise.resolve(new Response(null, { status: codes[n++] }))) as typeof fetch;
+    return { f, asked: () => n };
+  };
+  const slept: number[] = [];
+  const sleep = (ms: number) => (slept.push(ms), Promise.resolve());
+  const late = answers([401, 401, 200]);
+  assertEquals(await checkNewKey(recipe, "placeholder", late.f, [1, 2, 3], sleep), "valid");
+  assertEquals([late.asked(), slept], [3, [1, 2]]);
+  const never = answers([401, 401, 401, 401]);
+  assertEquals(await checkNewKey(recipe, "placeholder", never.f, [1, 2, 3], sleep), "invalid");
+  assertEquals(never.asked(), 4);
+  const down = answers([500]);
+  assertEquals(await checkNewKey(recipe, "placeholder", down.f, [1, 2, 3], sleep), "unknown");
+  assertEquals(down.asked(), 1);
 });

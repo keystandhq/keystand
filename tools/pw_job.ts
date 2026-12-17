@@ -250,7 +250,14 @@ export async function main(): Promise<void> {
       },
     });
     if (key) {
-      out({ ok: true, key, check: r.check ?? "unknown", steps: r.steps, ...(r.pin ? { pin: r.pin } : {}) });
+      out({
+        ok: true,
+        key,
+        check: r.check ?? "unknown",
+        steps: r.steps,
+        ...(r.account ? { account: r.account } : {}),
+        ...(r.pin ? { pin: r.pin } : {}),
+      });
       Deno.exit(0);
     }
     out(

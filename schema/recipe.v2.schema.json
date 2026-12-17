@@ -273,6 +273,10 @@
                 }
               ]
             },
+            "listSelector": {
+              "type": ["string", "null"],
+              "maxLength": 120
+            },
             "openVia": {
               "type": "string",
               "maxLength": 60,

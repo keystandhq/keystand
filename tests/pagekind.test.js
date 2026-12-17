@@ -56,7 +56,7 @@ function harness(page, urls = null) {
       const name = x.func && x.func.name, arg = x.args && x.args[0];
       if (name === "signInPage") {
         if (arg && arg.probe) return [{ result: {} }];
-        calls.push({ url: run.url, signup: arg.signup });
+        calls.push({ url: run.url, signup: arg.signup, signupFallback: arg.signupFallback === true });
         return [{ result: page(run, arg, w) }];
       }
       return [{ result: null }];
@@ -110,8 +110,10 @@ test("signed in only once the address settles: a callback that shows the app and
   });
   const { ok } = await w.sign();
   assert.strictEqual(ok, false, "not reported as signed in");
-  assert.strictEqual(w.calls.length, 2, "the sign-in page was looked at again");
-  assert.strictEqual(w.calls[1].url, LOGIN);
+  const looks = w.calls.filter((c) => !c.signupFallback);
+  assert.strictEqual(looks.length, 2, "the sign-in page was looked at again");
+  assert.strictEqual(looks[1].url, LOGIN);
+  assert.ok(w.calls.length - looks.length <= 1, "the sign-up page is asked for at most once");
 });
 
 test("signed in when the app stays: one look, success", async () => {

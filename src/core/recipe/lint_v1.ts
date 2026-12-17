@@ -156,6 +156,7 @@ export const REVOKE_KEYS = new Set([
   "confirmType",
   "nativeConfirm",
   "openVia",
+  "listSelector",
   "mode",
   "confirmPageText",
   "note",
@@ -904,6 +905,12 @@ export function lintTail(c: Ctx): void {
       }
       if (rv.nativeConfirm !== undefined && rv.nativeConfirm !== null && !isStr(rv.nativeConfirm)) {
         E.push("revoke.nativeConfirm: must be a string or null");
+      }
+      if (
+        rv.listSelector !== undefined && rv.listSelector !== null &&
+        !(isStr(rv.listSelector) && rv.listSelector.length > 0 && rv.listSelector.length <= 120)
+      ) {
+        E.push("revoke.listSelector: a CSS selector for the keys list itself (max 120), or leave it out");
       }
       if (
         rv.openVia !== undefined && rv.openVia !== null &&

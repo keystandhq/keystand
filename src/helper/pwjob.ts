@@ -10,6 +10,7 @@ import { v1ToV2 } from "../core/recipe/convert.ts";
 import { isV2 } from "../core/recipe/types.ts";
 import { cleanLayers } from "../core/layers.ts";
 import { PW_TOKEN_ENV } from "../core/pwtoken.ts";
+import { ACCOUNT_WORDS } from "../core/signin.ts";
 
 type Obj = Record<string, any>;
 
@@ -302,6 +303,10 @@ export async function pwMint(
       key: d.key,
       ...(d.check ? { pwCheck: d.check } : {}),
       pw: true,
+      // signed up, signed in, already had a session or unknown: for the key's history (core/signin.ts)
+      ...(typeof d.account === "string" && Object.hasOwn(ACCOUNT_WORDS, d.account)
+        ? { signin: [{ event: "account", how: d.account }] }
+        : {}),
       ...(pin
         ? {
           newRows: rows.slice(0, 5),

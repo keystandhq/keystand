@@ -685,8 +685,14 @@ function signInPage(arg) {
   const signupPage = heads.some((h) => /\b(sign ?up|create (an |your )?account|register|get started|join)\b/.test(h)) || signupUrl;
   // A provider button's words without a "Last used" badge drawn inside it (Clerk marks the provider this browser used
   // last: "Last used Continue with Google"). Unstripped, that button isn't recognised and the next listed provider is pressed.
-  const ssoLabel = (b) => label(b).replace(/^last used:? +| +\(?last used\)?$/i, "");
+  // A button that draws its words twice for a hover effect reads "Sign up with Google Sign up with Google" (New Relic).
+  const ssoLabel = (b) => label(b).replace(/^last used:? +| +\(?last used\)?$/i, "").replace(/^(.{6,}?)\s+\1$/i, "$1");
   const ssoOf = (b) => {
+    // A provider button drawn as its logo alone, under "or continue with" (VLM Run): Google's four colours, no words at all.
+    if (b.tagName === "BUTTON" && !label(b) && /\b(continue|sign ?in|sign ?up|log ?in) with\b/.test(bodyText)) {
+      const fills = new Set(all("[fill]", b).map((x) => String(x.getAttribute("fill")).toLowerCase()));
+      if (["#4285f4", "#34a853", "#fbbc05", "#ea4335"].every((c) => fills.has(c))) return "google";
+    }
     for (const p of SSO_ALL) {
       const name = p === "microsoft" ? "(microsoft|azure|outlook)" : p;
       if (new RegExp(`^((continue|sign ?in|log ?in|login|sign ?up|signup|register|connect|authenticate|join) (with|using|via) )?${name}( account)?$`, "i").test(ssoLabel(b))) return p;
@@ -1061,7 +1067,32 @@ function signInPage(arg) {
   // found."; others: "No account found", "Account does not exist"): with sign_up, follow the page's own sign-up link,
   // once (an <a> outside the page chrome, on the recipe's domains, whose words are only "Sign up"/"Create an
   // account"/"Register"). The sign-up page's own SSO button is then pressed like any sign-up's (recorded as a sign-up).
-  const NO_ACCOUNT = /\b(external account was not found|no account (was )?found|(this |that |your )?account (does not|doesn't) exist|(couldn't|could not|can't|cannot) find (an |your |that )?account|no (user|account) (exists )?with th(is|at) email|(email|account|user) (is )?not (yet )?registered)\b/;
+  // a.signupFallback (the loop asks only when signing in with the provider did not get the run in: a password form, no
+  // route, no effect after its waits, or no link beside a no-account message): with sign_up, go to the site's sign-up
+  // page once. Already on it: nothing is pressed now, and the next look presses its provider button. Otherwise the one
+  // sign-up address the page links to on the recipe's domains. Having an account is better than none; whether the run
+  // then signed up or signed in is recorded by the caller.
+  if (a.where === "site" && a.signupFallback === true) {
+    if (!(pol.sign_in && pol.sign_up)) return stop("sso", "policy");
+    if (tried.signupLink) return stop("sso", "sso-no-effect");
+    if (signupPage) return { route: "signup-link", outcome: "clicked", fallback: true };
+    const words = /^(sign ?up( (for )?free| now)?|create (an? |your )?(free )?(new )?account|register( now)?|get started( (for )?free)?|start (for )?free|don['\u2019]t have an account\??)$/i;
+    const to = (x) => {
+      try {
+        const u = new URL(x.getAttribute("href"), url);
+        if (u.protocol !== "https:" || u.username || u.password || u.port) return null;
+        return (a.domains || []).some((d) => u.hostname === d || u.hostname.endsWith("." + d)) ? u : null;
+      } catch (_) { return null; }
+    };
+    const all = vis("a[href]").filter((x) => words.test(label(x).trim()) && to(x));
+    let c = all.filter((x) => /(^|[\/_-])(sign-?up|register|join)([\/_-]|$)/i.test(to(x).pathname));
+    if (!c.length) c = all.filter((x) => !chrome_(x) && !/start/i.test(label(x)));
+    const where = new Set(c.map((x) => to(x).origin + to(x).pathname));
+    if (where.size !== 1) return stop("sso", where.size ? "links-several" : "no-link");
+    click(c.find((x) => !chrome_(x)) || c[0]);
+    return { route: "signup-link", outcome: "clicked", fallback: true };
+  }
+  const NO_ACCOUNT = /\b(external account was not found|no (account|user) (was )?found(?! (in|for|matching|on) )|(this |that |your )?account (does not|doesn't) exist|(couldn't|could not|can't|cannot) find (an |your |that )?account|no (user|account) (exists )?with th(is|at) email|(email|account|user) (is )?not (yet )?registered)\b/;
   // only after this run's own provider press came back here: a login page's standing "Not registered yet? Create an
   // account" invitation is not the site saying so (Hyperbolic, 2026-12-15: the Google button was never pressed)
   if (a.where === "site" && !signupPage && tried.sso && NO_ACCOUNT.test(bodyText)) {
@@ -1075,6 +1106,14 @@ function signInPage(arg) {
     })());
     if (ups.length !== 1) return stop("sso", ups.length ? "links-several" : "no-link");
     click(ups[0]);
+    return { route: "signup-link", outcome: "clicked" };
+  }
+  // Or the site has already taken this run to its sign-up page to say so (Render: Google on /login comes back on
+  // /register, "Google account does not exist. Please sign up."): there is no link to follow, and the same rule holds.
+  // Nothing is pressed now; the next look presses this page's own provider button once, as a sign-up. Without it the
+  // page's password form reads as a password wall.
+  if (a.where === "site" && signupPage && tried.sso && !tried.signupLink && NO_ACCOUNT.test(bodyText)) {
+    if (!pol.sign_up) return stop("sso", "policy");
     return { route: "signup-link", outcome: "clicked" };
   }
   const pwAttrs = (el) => [el.name, el.id, el.getAttribute("autocomplete"), el.placeholder, el.getAttribute("aria-label")].join(" ").toLowerCase();
@@ -1108,7 +1147,12 @@ function signInPage(arg) {
   // organization itself; 2026-12-15): press its one Create/Continue. Never typed in: an empty required field stops.
   const orgPage = /(^|\/)(create-(default-)?org(anization)?|organizations?\/(new|create))(\/|$)/.test(path)
     || heads.some((h) => /^create (a new |your )?(organization|org|workspace)\b/.test(h));
-  if (a.where === "site" && orgPage && !vis('input[type="password"]').length) {
+  // The same for a "please provide the following details" step between the provider and the new account (New Relic's
+  // Azure B2C page: a display name and an account region, both already filled; 2026-12-17). Only right after this run's
+  // provider press, and only when there is nothing left to type or pick.
+  const detailsPage = tried.sso === true && a.signup === true
+    && /\bplease (provide|confirm) the following (details|information)\b/.test(lower(document.body.innerText || ""));
+  if (a.where === "site" && (orgPage || detailsPage) && !vis('input[type="password"]').length) {
     if (!pol.sign_up) return stop("onboarding", "policy");
     if ((tried.onboard || 0) >= 4) return stop("onboarding", "too-many-steps");
     const req = vis("input, select, textarea").filter((el) => !["hidden", "submit", "button"].includes(el.type)
@@ -1137,8 +1181,11 @@ function signInPage(arg) {
       return { route: "onboarding", outcome: "clicked", filled: 0 };
     }
   }
+  // (a login page that says "Welcome to <site>" over its provider buttons and offers Skip for guest use is not one: Z.ai)
+  const providerBtn = vis("button, [role=button], a[href]").some((b) =>
+    /^(continue|sign ?in|sign ?up|log ?in) with (google|github|microsoft)$/i.test(norm(label(b))));
   if (a.where === "site" && (aboutUrl || heads.some((h) => ABOUT.test(h))) && !vis('input[type="password"]').length
-    && (nameField || skipBtn) && !boxes.some((el) => TERMS.test(labelOf(el))) && !termsUpdate) {
+    && !providerBtn && (nameField || skipBtn) && !boxes.some((el) => TERMS.test(labelOf(el))) && !termsUpdate) {
     if (!pol.sign_up) return stop("onboarding", "policy");
     if ((tried.onboard || 0) >= 4) return stop("onboarding", "too-many-steps");
     const fieldText = (el) => lower([el.name, el.id, el.placeholder, el.getAttribute("aria-label"), el.getAttribute("autocomplete"),
@@ -1225,13 +1272,34 @@ function signInPage(arg) {
     click(acceptTerms[0]);
     return { route: "terms", outcome: "clicked", termsUrl };
   }
+  // The site's own "Create your account" confirmation after a provider press (Atlassian's /login/social/confirmation,
+  // 2026-12-17): nothing to type, the agreement in a sentence, one button that makes the account. Only in a sign-up this run
+  // started, with sign_up + accept_terms; a marketing box stays as it is, and a required box is the human's.
+  if (a.where === "site" && a.signup && !termsUpdate
+    && heads.some((h) => /^create (your|an) account$/.test(h))
+    && /\b(agreement|terms of (service|use))\b/.test(bodyText)
+    && !vis('input[type=password]').length
+    && !vis('input[type=text], input[type=email], input:not([type])').some((el) => !el.value && !el.readOnly)
+    && !boxes.some((el) => el.hasAttribute("required") && el.checked !== true)) {
+    const go = vis("button, input[type=submit], [role=button]").filter((b) => b.tagName !== "A" && !chrome_(b) && !cookieBanner(b)
+      && /^(sign up|continue|create (my |your )?account|agree and sign up)$/i.test(label(b)));
+    if (go.length === 1 && !disabled(go[0]) && !ageGate) {
+      if (!(pol.sign_up && pol.accept_terms)) return stop("terms", "policy");
+      if ((tried.terms || 0) >= 2) return stop("terms", "needs-gesture");
+      const l = all("a[href]").find((x) => /agreement|terms/i.test(x.innerText || ""));
+      let termsUrl = null;
+      if (l) { try { termsUrl = new URL(l.getAttribute("href"), url).href; } catch (_) {} }
+      click(go[0]);
+      return { route: "terms", outcome: "clicked", combined: true, termsUrl };
+    }
+  }
   // (a) provider SSO
   if (ageGate) return ageGate();
   if (allow("sso") && !tried.sso && (a.providers || []).length) {
     for (const p of a.providers) {
       const name = p === "microsoft" ? "(microsoft|azure|outlook)" : p;
       const re = new RegExp(`^((continue|sign ?in|log ?in|login|sign ?up|signup|register|connect|authenticate|join) (with|using|via) )?${name}( account)?$`, "i");
-      const named0 = ssoCandidates().filter((b) => !chrome_(b) && re.test(ssoLabel(b)) && (() => {
+      const named0 = ssoCandidates().filter((b) => !chrome_(b) && (re.test(ssoLabel(b)) || (!label(b) && ssoOf(b) === p)) && (() => {
         if (b.tagName !== "A" || !b.hasAttribute("href")) return true;
         const href = b.getAttribute("href") || "";
         if (href.startsWith("/") && !href.startsWith("//")) return true;
@@ -1244,8 +1312,13 @@ function signInPage(arg) {
       // On a combined log-in / sign-up page with its terms box still unticked, the button may stay disabled until the
       // box is ticked.
       const unticked = ssoCombined ? combinedBoxes.filter((el) => el.checked !== true) : [];
-      const hits = named.filter((b) => !disabled(b) || unticked.length);
+      let hits = named.filter((b) => !disabled(b) || unticked.length);
       if (!hits.length) continue;
+      // the same button twice, once on the page and once in the sign-in dialog drawn over it (Pollinations): the dialog's
+      if (hits.length > 1) {
+        const over = hits.filter((b) => b.closest("dialog[open], [role=dialog], [role=alertdialog], [aria-modal=true]"));
+        if (over.length === 1) hits = over;
+      }
       if (hits.length > 1) return stop("sso", "sso-ambiguous");
       if (!pol.sign_in) return stop("sso", "policy");
       // A provider the recipe doesn't list may belong to an account made with a password: clicking it can create a

@@ -22,7 +22,9 @@ const p = await read(out).catch(async () => {
 });
 if (!p) throw new Error(`no recipe for ${site}: start one with deno task recipe-phases --new ${site}`);
 const ph = p.phases, did: string[] = [];
-if (!ph.signUp.screens?.length && d.signUp.screens.length) (ph.signUp.screens = d.signUp.screens, did.push("signUp.screens"));
+if (!ph.signUp.screens?.length && d.signUp.screens.length) {
+  (ph.signUp.screens = d.signUp.screens, did.push("signUp.screens"));
+}
 if (!ph.onboarding?.length && d.onboarding.length) (ph.onboarding = d.onboarding, did.push("onboarding"));
 if (!ph.create?.length && d.create.length) (ph.create = d.create, did.push("create"));
 if (!ph.revoke && d.revoke) (ph.revoke = d.revoke, did.push("revoke"));

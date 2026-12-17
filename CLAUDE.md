@@ -280,7 +280,8 @@ labels, perms, Cloudflare, `init`/`up`, `where`, `rotate`).
 - **Hard limits, never settings:** CAPTCHAs are never solved or bypassed; a password is never typed, read or stored;
   payment details and paid plans are never entered or accepted; the agent never sees a key value. Phone/SMS codes,
   passkeys and authenticator codes stay with the human too.
-- **Agents may sign in and sign up** (decided 2026-12-06) when it's needed for a key the human asked for: provider
+- **Agents may sign in and sign up** (decided 2026-12-06; with `sign_up` on, a sign-in that doesn't get in tries the site's
+  own sign-up page once, and the run records signed up / signed in / already signed in / unknown, decided 2026-12-17) when it's needed for a key the human asked for: provider
   SSO, email codes, magic links (only with the `magic_links` setting on, default off: exactly one https sign-in link
   on the recipe's domains, from the recipe's sender, opened in the run's tab), Chrome-filled passwords, and accepting
   a site's terms or a basic-identity consent (name, email; GitHub App and Microsoft offline-access boilerplate only

@@ -1133,6 +1133,17 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
     // Any stop on the site's page: a CAPTCHA that came up meanwhile is the real reason (DeepSeek's Google press brought
     // up an hCaptcha; the routine then fell to the password form and said "password-empty", 2026-12-15).
     if (r.outcome === "stopped" && where === "site" && r.reason !== "captcha" && await captchaAfterPress(cur, where, 0)) return captchaStop(r.route);
+    // Signing in did not get us in: with sign_up, the site's own sign-up page gets one try (signInPage decides where).
+    if (r.outcome === "stopped" && where === "site" && !popup && ssoOk && only !== "popup" && !tried.signupLink && pol.sign_in && pol.sign_up
+      && /^(password-empty|password-signup|sso-no-effect|no-route|no-link)$/.test(r.reason || "")) {
+      const f = await inSignIn(cur, { where, provider, profile, providers, listed, domains, signup, tried: { ...tried }, only, signupFallback: true,
+        policy: { sign_in: pol.sign_in, sign_up: pol.sign_up, accept_terms: pol.accept_terms, consent: pol.consent } }).catch(() => null);
+      if (f && f.route === "signup-link" && f.outcome === "clicked") {
+        tried.signupLink = true; tried.sso = false; signup = true;
+        await waitUrlChange(cur, t.url, 4000);
+        continue;
+      }
+    }
     if (r.outcome === "stopped") { say(r.route, "stopped", r.reason, r.signal); return false; }
     // One trace line per step (fixed codes only), so a run that loops shows what it did on each page.
     { const rt = SIGNIN_ROUTES.includes(r.route) ? r.route : "none", oc = /^(clicked|filled|need-code|need-link|trusted)$/.test(r.outcome) ? r.outcome : "other";

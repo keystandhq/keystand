@@ -233,3 +233,14 @@ Deno.test("welcome: Skip to console is a skip; Continue to <product> is a way on
     throw new Error("provider");
   }
 });
+
+Deno.test("a Skip with an arrow drawn in it is still a Skip", () => {
+  assertEquals(nextMove({ options: [], buttons: ["Build yourself", "Skip →"] }), { kind: "skip", text: "Skip →" });
+});
+
+Deno.test("Finish Set Up ends a setup questionnaire", () => {
+  assertEquals(nextMove({ options: [], buttons: ["Sign out", "Finish Set Up"] }), {
+    kind: "advance",
+    text: "Finish Set Up",
+  });
+});

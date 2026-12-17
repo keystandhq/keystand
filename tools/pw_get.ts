@@ -7,13 +7,15 @@ import { runPlan, type RunResult } from "../src/playwright/run.ts";
 import { connectExtension, endSession, launchFresh, type Session } from "./pw_connect.ts";
 import {
   acceptTermsGate,
+  accountOf,
+  type AccountOutcome,
   ageGateSteps,
   cleanPolicy,
   loadSigninFns,
   type SigninPolicy,
   signInSSO,
 } from "./pw_signin.ts";
-import { checkKey, type CheckVerdict } from "./pw_check.ts";
+import { checkNewKey, type CheckVerdict } from "./pw_check.ts";
 import { emailCodeReader } from "./pw_gmail.ts";
 import { jobPolicy } from "../src/helper/policy.ts";
 import { ADVANCE, isApplication, isWaitlist, nextMove, SKIP, STAY, welcomeValues } from "../src/playwright/welcome.ts";
@@ -65,6 +67,8 @@ export interface GetResult {
   where?: string;
   /** the sign-in routine's fixed-word steps ("site -> sso/stopped (no-route)"), when it stopped */
   signin?: string[];
+  /** whether this run signed up, signed in, found a session, or can't tell (fixed words) */
+  account?: AccountOutcome;
   site: string;
   label: string;
   status: RunResult["status"] | "signin-stopped";
@@ -192,6 +196,7 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
           providers: recipe.signIn?.sso ?? ["google"],
           policy: o.policy,
           signup: true,
+          signupDone: si.steps.some((x) => x.includes("signup-link/clicked")),
         });
         signin = [...signin, ...again.steps];
         if (again.ok) r = await run();
@@ -216,10 +221,26 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
     // an onboarding can be several screens with a redirect between them: look again, as long as each round did something
     for (let round = 0; round < 3 && o.profileEmail; round++) {
       // a recipe whose login patterns cover the onboarding address reads the next setup screen as signed out
-      const setup = r.status === "needs-login" && !!signin?.some((x) => x.startsWith("welcome: ")) &&
+      // or the sign-in itself came to rest on one, which the recipe also reads as signed out (Anthropic's /onboarding)
+      const setup = r.status === "needs-login" &&
+        !!signin?.some((x) => /^welcome: |^signed in at [^/]+\/(onboarding|welcome|getting-started)(\/|$)/.test(x)) &&
         // deno-lint-ignore no-explicit-any
         await firstTimePage(s.page as any);
       if (!setup && !(r.status === "error" && r.untouched)) break;
+      if (setup) {
+        // the setup page's own "I am 18 or over and agree to the terms" box, which holds its Continue disabled (Anthropic)
+        const signup = !!signin?.some((x) => /sso\/(clicked|native-click)/.test(x));
+        const age = await ageGateSteps(s.page, plan.domains, fns, {
+          profile: o.profileEmail,
+          policy: o.policy,
+          signup,
+        });
+        if (age.length) {
+          signin = [...(signin ?? []), ...age];
+          r = await run();
+          continue;
+        }
+      }
       // deno-lint-ignore no-explicit-any
       const moves = await answerWelcome(
         s.page as any,
@@ -248,6 +269,7 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
       site: o.site,
       label,
       status: r.status,
+      ...(r.status === "needs-login" ? {} : { account: accountOf(signin) }),
       ...(r.error ? { detail: r.error } : {}),
       steps: r.log.length,
       // what the sign-in routine and the welcome answers did, in fixed words: the evidence that a run signed in or up itself
@@ -259,7 +281,7 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
     if (r.prompt) out.prompt = r.prompt;
     const key = r.status === "minted" ? r.takeKey() : null;
     if (key) {
-      out.check = await checkKey(recipe, key, o.fetchFn);
+      out.check = await checkNewKey(recipe, key, o.fetchFn, o.fetchFn ? [] : undefined);
       const rk = plan.steps.find((x) => x.op === "readKey");
       const d = o.deliver
         ? await o.deliver(o.site, label, key)
@@ -536,6 +558,19 @@ export async function answerWelcome(
     const said = await page.evaluate(() => (document.body?.innerText ?? "").slice(0, 4000)).catch(() => "");
     if (isApplication(page.url(), String(said ?? "")) || isWaitlist(page.url(), String(said ?? ""))) {
       done.push("stopped: a waitlist or access application");
+      break;
+    }
+    // a question about the person age or birth date is theirs to answer (OpenAI): nothing is pressed on that screen
+    const asksAge = await page.evaluate(() =>
+      Array.from(document.querySelectorAll<HTMLInputElement>("input, select")).some((e) =>
+        e.getClientRects().length > 0 && !/checkbox|radio|hidden/.test(e.type) &&
+        /^\s*(your )?(age|birth ?(day|date)|date of birth)\b/i.test(
+          e.labels?.[0]?.innerText || e.getAttribute("aria-label") || e.placeholder || e.name || "",
+        )
+      )
+    ).catch(() => false);
+    if (asksAge === true) {
+      done.push("stopped: an age question");
       break;
     }
     if (email && terms && await tickTerms(page)) {

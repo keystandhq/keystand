@@ -19,6 +19,22 @@ none.
 | Password already filled by Chrome | If Chrome's password manager has filled the form on its own, click the sign-in button. Keystand never types, reads or stores a password (extensions can't read saved passwords, by design). |
 | Anything else | Wait for the human, as today: passkeys, authenticator-app 2FA codes, CAPTCHAs, SMS codes, unknown forms. |
 
+## When signing in doesn't get in
+
+Decided 2026-12-17: having an account is better than having none. With `sign_up` on (and `sign_in`), a run whose
+provider sign-in doesn't get it in goes to the site's sign-up page and presses the provider button there, once per
+run. That covers a site that says there is no account (on its login page with a sign-up link, or by sending the press
+back to its own sign-up page), a login page that is only a password form, a page with no provider button, and a press
+that still did nothing after the usual waits. The sign-up page is reached by the site's own link, on the recipe's
+domains. No password is typed, and every stop line (CAPTCHA, phone, payment, passkey, broad consent) still stops. With
+`sign_up` off, none of this happens.
+
+What the run did about the account is kept, in fixed words: in the get's result, the printed summary and the key's
+history (`account`). `signed up (new account)` needs evidence: a consent screen, the site saying there was no account,
+or a new account's terms or welcome questions. `signed in (existing account)` is a provider press that came straight
+back. `already signed in` is a session that was there. A sign-up page's provider button with none of that evidence is
+`signed up or signed in (could not tell which)`.
+
 ## Allowed during sign-up
 
 - "Sign up with Google / GitHub" and the provider's consent for **basic identity only** (name, email, profile).

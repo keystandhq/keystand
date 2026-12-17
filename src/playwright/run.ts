@@ -156,12 +156,13 @@ export function locator(page: Root, l: Loc, scopes: Record<string, string> = {},
 }
 
 /** A control's label that the page hides at this window width (`sr-only`: a 1 px clipped span inside the button) is not
- * what a person presses: the button, link or menu item around it is (Daytona's "Create API Key" at a narrow width). */
+ * what a person presses: the button, link or menu item around it is (Daytona's "Create API Key" at a narrow width). The
+ * same for a radio or tick box drawn by its label, the control itself a clipped 1 px span (Cloudflare's "7 days"). */
 async function pressable(el: PwLocator): Promise<PwLocator> {
   const box = await el.boundingBox?.().catch(() => null);
   if (!box || (box.width > 3 && box.height > 3)) return el;
   const up = el.locator(
-    "xpath=ancestor::*[self::button or self::a or @role='button' or @role='menuitem' or @role='tab'][1]",
+    "xpath=ancestor::*[self::button or self::a or self::label or @role='button' or @role='menuitem' or @role='tab'][1]",
   );
   return (await up.count().catch(() => 0)) === 1 ? up : el;
 }
@@ -265,13 +266,11 @@ async function hookClipboard(page: PwPage, nonce: string): Promise<void> {
         return Promise.resolve();
       };
     }
-    // the newer route: navigator.clipboard.write([new ClipboardItem({"text/plain": ...})]) (Upstage)
-    const rich = navigator.clipboard as unknown as
-      | { write?: (items: { types: readonly string[]; getType(t: string): Promise<Blob> }[]) => Promise<void> }
-      | undefined;
+    // a key fetched on the press is often written as a ClipboardItem, so the copy keeps its user gesture (Upstage)
+    const rich = navigator.clipboard as unknown as { write?: (items: unknown[]) => Promise<void> } | undefined;
     if (rich && typeof rich.write === "function") {
-      rich.write = async (items) => {
-        for (const it of items ?? []) {
+      rich.write = async (items: unknown[]) => {
+        for (const it of items as { types: string[]; getType(t: string): Promise<Blob> }[]) {
           if (it.types?.includes("text/plain")) keep(await (await it.getType("text/plain")).text());
         }
       };
@@ -563,7 +562,9 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
   /** readKey.reveal.scope "row": the key is behind an eye or Show button in a list of keys. Only the row that shows our
    * key's name may be revealed or read: every other row's button uncovers a key the account already had, which is "new"
    * to the page too (Webshare: the first eye on the page was the account's own key, delivered as the new one). The row
-   * is the smallest box around our name that holds a reveal control, and it must hold exactly one. */
+   * is the smallest box around our name that holds a reveal control, and it must hold exactly one. A row that never shows
+   * its key and hands it over only when its masked cell is pressed (AssemblyAI) is read from what that one press wrote to
+   * the run's clipboard hook: one new key-like string, and only what was written after the press. */
   async function readOwnRow(s: Extract<PwStep, { op: "readKey" }>, i: number): Promise<string> {
     const r = s.reveal!;
     const words = [(r.text ?? "") as string | string[]].flat()
@@ -599,7 +600,6 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
         ].join(" ");
       }, { label, tag, sel: r.selector ?? null, words, press });
     let pressed = false;
-    // a row's Copy button shows nothing: what it writes after OUR press is the key (Upstage). Earlier writes never count.
     let copiedBefore = new Set<string>();
     const t0 = Date.now();
     while (Date.now() - t0 < 25000) {
@@ -614,8 +614,14 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
           pressed = true;
         }
       } else if (text !== null) {
-        const wrote = (await copied(page, clipNonce, s.prefix)).filter((k) => !copiedBefore.has(k));
-        const found = [...new Set([...(text.match(KEYISH) ?? []), ...wrote])].filter((k) =>
+        const clip = [...new Set(await copied(page, clipNonce, s.prefix))].filter((k) =>
+          k !== label && !copiedBefore.has(k) && !before!.has(k)
+        );
+        if (clip.length === 1) return clip[0];
+        if (clip.length > 1) {
+          throw new Error(`step ${i}: the key's row copied ${clip.length} key-like strings; not guessing`);
+        }
+        const found = [...new Set(text.match(KEYISH) ?? [])].filter((k) =>
           k !== label && (!s.prefix || k.startsWith(s.prefix)) && !before!.has(k)
         );
         if (found.length === 1) return found[0];
