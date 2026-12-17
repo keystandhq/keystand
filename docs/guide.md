@@ -69,7 +69,7 @@ keystand doctor
   if it still holds that key).
 - **Config:** `~/.keystand/config.json` decides which stores exist and their settings (vaults, endpoints, which auth
   variables to forward). A project's `.keystand.json` can only pick among those and make things stricter, so a cloned
-  repo can't redirect your keys. Format and rules: CLAUDE.md "Stores".
+  repo can't redirect your keys. Format and rules: [stores.md](stores.md) and [invariants.md](invariants.md).
 
 ```json
 {

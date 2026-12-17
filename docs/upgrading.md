@@ -2,7 +2,7 @@
 
 Keystand was called Keysmith (renamed 2026-12-03: the name was taken on npm/PyPI), then KeyGal (renamed 2026-12-05),
 then Keyrack (renamed to Keystand 2026-12-06). Every old name is still read; the code is `src/core/compat.ts`, the
-short table is in CLAUDE.md "Renamed (compat)". Moved here from the README on 2026-12-12.
+short table is in [invariants.md](invariants.md) "Renamed (compat)". Moved here from the README on 2026-12-12.
 
 ## Renamed from Keyrack (2026-12-06)
 
