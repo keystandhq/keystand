@@ -81,6 +81,12 @@ test("before consent: no pairing or job polling, runs and Gmail refused", async 
   // automation-2 added the debugger-bar line (2026-12-12): every earlier consent asks once more
   const v1 = load({ consent: { version: "automation-1" } });
   assert.strictEqual(await vm.runInContext("consented", v1.ctx)(), false);
+  // automation-2 stays valid (no new prompt); automation-3 is the current one, with the age statement
+  for (const v of ["automation-2", "automation-3"]) {
+    const ok = load({ consent: { version: v } });
+    assert.strictEqual(await vm.runInContext("consented", ok.ctx)(), true, v);
+  }
+  assert.strictEqual(vm.runInContext("CONSENT_VERSION", load().ctx), "automation-3");
   const split = load({ consent: { version: "disclosure-1" }, gmailConsent: { version: "gmail-1", on: true } });
   assert.strictEqual(await vm.runInContext("consented", split.ctx)(), false);
 });
@@ -204,6 +210,7 @@ test("welcome.js and background.js agree on the consent version; the setup page 
   const html = fs.readFileSync(path.join(EXT, "welcome.html"), "utf8");
   for (const s of ["Install and start Keystand", "install.sh", "Do it yourself", "Give instructions to your agent", "Allow automation", "Allow automation",
     "Automation includes signing in, signing up, and reading email codes to sign up.", "never a password",
+    "You are 18 or older. When a site asks during sign-up, Keystand confirms that for you.",
     "Keys go into your project's .env file by default, which any agent on this computer can read;",
     "Your keys never come to us. Only anonymous usage counts from the command-line tool.",
     "keystand settings set anonymous_telemetry off", "Signing up stays off until you turn it on.",

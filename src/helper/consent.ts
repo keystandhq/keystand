@@ -87,7 +87,16 @@ export function autonomyOf(p: P.Policy): "full" | "ask" | "custom" {
  * version of the text printed there. It is the consent the Playwright way of driving Chrome needs (that way has no
  * setup page to click on). The extension's own page keeps its own rows. */
 export const TERMINAL_PROFILE = "terminal";
-export const TERMINAL_VERSION = "terminal-1";
+export const TERMINAL_VERSION = "terminal-2";
+/** Every terminal consent version that still counts as the consent. "terminal-1" (before 2026-12-17) allowed everything
+ * the text then said; it does not carry the age statement. */
+export const TERMINAL_VERSIONS: readonly string[] = ["terminal-1", "terminal-2"];
+/** The terminal versions whose text includes "You are 18 or older" (2026-12-17). */
+export const TERMINAL_AGE_VERSIONS: readonly string[] = ["terminal-2"];
+/** The extension's consent versions that still count ("automation-2" is the same consent without the age statement),
+ * and the ones that carry it. extension/background.js `consented()` keeps the same list. */
+export const EXT_VERSIONS: readonly string[] = ["automation-2", "automation-3"];
+export const EXT_AGE_VERSIONS: readonly string[] = ["automation-3"];
 
 /** `pair playwright` and a Playwright `get` refuse without the terminal consent, and setup reports it as left to do.
  * Decided in code (on since 1.0.9). Never an env var. */
@@ -95,9 +104,23 @@ export const TERMINAL_CONSENT_REQUIRED = true;
 
 export async function terminalConsent(home: string): Promise<ConsentRow | null> {
   const rows = (await readConsents(home)).filter((r) =>
-    r.profile === TERMINAL_PROFILE && r.version === TERMINAL_VERSION
+    r.profile === TERMINAL_PROFILE && TERMINAL_VERSIONS.includes(r.version)
   );
   return rows[rows.length - 1] ?? null;
+}
+
+/** True only when a terminal consent whose text has the age statement is recorded (terminal-2 or later). */
+export async function terminalAgeConfirmed(home: string): Promise<boolean> {
+  return (await readConsents(home)).some((r) =>
+    r.profile === TERMINAL_PROFILE && TERMINAL_AGE_VERSIONS.includes(r.version)
+  );
+}
+
+/** True only when this Chrome profile's extension recorded a consent whose text has the age statement (automation-3).
+ * The profile is the one from the pairing, never from a request body. */
+export async function extensionAgeConfirmed(home: string, profile: string | null): Promise<boolean> {
+  if (!profile) return false;
+  return (await readConsents(home)).some((r) => r.profile === profile && EXT_AGE_VERSIONS.includes(r.version));
 }
 
 export async function recordTerminalConsent(home: string, termsVersion: string, now = Date.now()): Promise<ConsentRow> {
@@ -114,7 +137,7 @@ export async function recordTerminalConsent(home: string, termsVersion: string, 
 /** Take the terminal consent back. true when there was one. */
 export async function withdrawTerminalConsent(home: string): Promise<boolean> {
   const all = await readConsents(home);
-  const keep = all.filter((r) => !(r.profile === TERMINAL_PROFILE && r.version === TERMINAL_VERSION));
+  const keep = all.filter((r) => !(r.profile === TERMINAL_PROFILE && TERMINAL_VERSIONS.includes(r.version)));
   if (keep.length === all.length) return false;
   await fs.writeAtomic0600(
     join(home, CONSENTS_FILE),

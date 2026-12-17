@@ -68,7 +68,7 @@ function tracePageOf(where, r, hint = {}) {
       "chooser-none": "provider-chooser", "chooser-several": "provider-chooser", "chooser-no-effect": "provider-chooser",
       "no-profile": prov ? "provider-chooser" : null,
       "consent-not-basic": "provider-consent", "consent-unknown": "provider-consent",
-      "no-accept-button": prov ? "provider-consent" : "terms", "terms-not-signup": "terms",
+      "no-accept-button": prov ? "provider-consent" : "terms", "terms-not-signup": "terms", "age-statement": "terms",
       "code-rejected": code, "code-field-unknown": code, "no-code": code,
     };
     if (byReason[r.reason]) return byReason[r.reason];

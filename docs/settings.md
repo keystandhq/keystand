@@ -23,6 +23,7 @@ Code: `src/core/policy.ts` (values and rules), `src/cli/settings.ts` (the comman
 | `recipe_review` | `popup`, `trusted` | `popup` | saving a learned or healed recipe the injection check flags for review |
 | `sso_popups` | off, on | off | a site whose "Sign in with ..." opens a pop-up window: on = Chrome allows pop-ups from that site's own address for the one provider press, then your own pop-up setting comes back ([agent-sign-in.md](agent-sign-in.md), "Popup sign-in") |
 | `trusted_clicks` | `delete_only`, `chooser` | `delete_only` | trusted input (CDP) beyond a revoke's delete click: `chooser` = one click on a provider's sign-in page (Google/GitHub/Microsoft), on this profile's own exact-email account row or that page's single Continue/Accept |
+| _(not a setting)_ `age_confirmed` | | false | set by the helper from the person's own consent (extension `automation-3`, terminal `terminal-2`: "You are 18 or older. When a site asks during sign-up, Keystand confirms that for you."), never by config, project file or env. Without it a sign-up's "I am 18 or over" control is left to the human (stop `age-statement`) |
 | `consent` | `basic_only`, `any` | `basic_only` | which OAuth consent screens a sign-up may accept (still needs `sign_up` and `accept_terms`) |
 | `anonymous_telemetry` | off, on | on | the `keystand` CLI's anonymous usage events ([telemetry.md](telemetry.md)); per machine: never per Chrome profile, never part of a job's policy |
 

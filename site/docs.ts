@@ -825,20 +825,20 @@ ${pre(`<span class="t-dim">$</span> ${CLI} get groq --to op:vault=Dev\n<span cla
         ]) + from("docs/telemetry.md"),
     },
     {
-      path: "uninstall",
-      nav: "Uninstall",
+      path: "teardown",
+      nav: "Tear down",
       section: "Concepts",
-      title: "Uninstall",
+      title: "Tear down Keystand",
       desc:
         `Take ${BRAND} off a computer: revoke the keys it made on their sites, remove its files and login start, then the program and the Chrome extension.`,
       body: () =>
-        `<p class="lede">${CLI} uninstall lists what ${BRAND} made and changes nothing until you ask for it and type yes at a terminal. Keys it can't revoke safely are handed back to you, never forced.</p>` +
-        mdSections("docs/uninstall.md", [
+        `<p class="lede">${CLI} teardown revokes the keys ${BRAND} made and removes its data. By default it lists what ${BRAND} made and changes nothing until you ask for it and type yes at a terminal. Keys it can't revoke safely are handed back to you, never forced.</p>` +
+        mdSections("docs/teardown.md", [
           "See what would go",
           "Revoke the keys Keystand made",
           "Remove Keystand's own files",
-          "Remove the program",
-        ]) + from("docs/uninstall.md"),
+          "Uninstall the program",
+        ]) + from("docs/teardown.md"),
     },
     {
       path: "concepts/multi-machine",

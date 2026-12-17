@@ -4,7 +4,11 @@
 // uncommitted or unpushed changes can't reach the live site. Steps: fetch, worktree, recipes at the lock, the site
 // and install tests, `deno task site`, `wrangler pages deploy` (wrangler's own login: `wrangler login` once), then a
 // check that keystand.dev serves this build's /install.sh. --dry-run stops before the deploy.
+// After a successful deploy it tells IndexNow (Bing and others) about pages whose sitemap lastmod is within the last
+// day (tools/indexnow.ts; a failed ping only warns). Never on --dry-run.
 // Part of a release: .claude/skills/keystand-release/SKILL.md; docs/release.md.
+
+import { changedUrls, pingIndexNow } from "./indexnow.ts";
 
 const ROOT = new URL("..", import.meta.url).pathname.replace(/\/$/, "");
 const PROJECT = "keystand-site";
@@ -106,8 +110,16 @@ try {
       if (i) await new Promise((r) => setTimeout(r, 5000));
       live = (await get("/")) === wantHome && (await get("/install.sh")) === wantInstall;
     }
-    if (live) say(`deployed ${sha.slice(0, 7)}: ${SITE} serves this build. Next: deno task ship`);
-    else {
+    if (live) {
+      say(`deployed ${sha.slice(0, 7)}: ${SITE} serves this build. Next: deno task ship`);
+      try {
+        const urls = changedUrls(await Deno.readTextFile(`${tree}/site/dist/sitemap.xml`));
+        const r = await pingIndexNow(urls);
+        say(r.ok ? `IndexNow: ${r.note}` : `warning: ${r.note} (the deploy is fine)`);
+      } catch (e) {
+        say(`warning: IndexNow skipped: ${(e as Error).message} (the deploy is fine)`);
+      }
+    } else {
       say(`deployed ${sha.slice(0, 7)}, but ${SITE} doesn't serve this exact build after a minute.`);
       say("check the keystand-site deployment in the Cloudflare Pages dashboard, then deno task ship");
       Deno.exit(1);

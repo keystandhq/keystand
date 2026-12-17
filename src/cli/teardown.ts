@@ -1,13 +1,13 @@
-// `keystand uninstall`: take Keystand off this machine, and (only when you ask) revoke what it made first.
-//   keystand uninstall                 a dry run: lists every live key Keystand made, what else would go, changes nothing
-//   keystand uninstall --revoke-keys   after one `yes` at a terminal: revokes each Keystand-made key on its site, one
+// `keystand teardown`: tear down Keystand on this machine: revoke the keys it made and remove its data (only when you ask).
+//   keystand teardown                 a dry run: lists every live key Keystand made, what else would go, changes nothing
+//   keystand teardown --revoke-keys   after one `yes` at a terminal: revokes each Keystand-made key on its site, one
 //                                      at a time, through the normal `revoke` path (every gate it has), which also
 //                                      clears that key's store copies by the usual rules (marker + ledger id, hash)
-//   keystand uninstall --remove-data   after a second `yes`: the login start, Playwright token and ~/.keystand files
+//   keystand teardown --remove-data   after a second `yes`: the login start, Playwright token and ~/.keystand files
 //                                      Keystand wrote (anything else in that folder stays)
 // Never forced: a key `revoke` refuses is listed as "revoke by hand" with its keys page and left as it is; a key Keystand
 // only found (discovered) or was given (imported) is never revoked; a revoke is never retried. Never --json or an agent
-// for the destructive parts (exit 2, nothing done). Docs: docs/uninstall.md.
+// for the destructive parts (exit 2, nothing done). Docs: docs/teardown.md.
 import * as fs from "../core/fs.ts";
 import { dirname, join } from "../core/path.ts";
 import { homeDir } from "../core/platform.ts";
@@ -116,7 +116,7 @@ async function dataPlan(c: Ctx): Promise<{ remove: string[]; keep: string[]; lin
   return { remove, keep, links };
 }
 
-/** How to take off the program itself, per install route. */
+/** How to uninstall the program itself, per install route (the one place that word belongs). */
 export const BINARY_HELP = [
   "Homebrew:  brew uninstall keystand",
   "npm:       npm uninstall -g keystand",
@@ -126,12 +126,12 @@ export const BINARY_HELP = [
   "Check:     macOS: security find-generic-password -s keystand   (no 'keystand' item should be left)",
 ];
 
-export async function cmdUninstall(c: Ctx, pos: string[], f: Flags): Promise<number> {
-  if (pos.length) throw new UsageError("uninstall [--revoke-keys] [--remove-data] [--json]");
+export async function cmdTeardown(c: Ctx, pos: string[], f: Flags): Promise<number> {
+  if (pos.length) throw new UsageError("teardown [--revoke-keys] [--remove-data] [--json]");
   const asJson = !!f["--json"];
   const wantKeys = !!f["--revoke-keys"], wantData = !!f["--remove-data"];
   const finish = (status: "ok" | "partial" | "needs_human" | "error", o: Obj, extra: Obj, text: string[]): number => {
-    const res = Object.assign(result(status, { action: o.action ?? "uninstall", ...o }), { uninstall: extra });
+    const res = Object.assign(result(status, { action: o.action ?? "teardown", ...o }), { teardown: extra });
     if (asJson) c.out(dumps(forAgent(res), { indent: 2 }));
     else {
       for (const t of text) c.out(t);
@@ -192,7 +192,7 @@ export async function cmdUninstall(c: Ctx, pos: string[], f: Flags): Promise<num
         notes: [],
         human: human(
           "Nothing was changed. To revoke the keys, then remove everything",
-          "keystand uninstall --revoke-keys --remove-data",
+          "keystand teardown --revoke-keys --remove-data",
         ),
       },
       summary(),
@@ -200,8 +200,8 @@ export async function cmdUninstall(c: Ctx, pos: string[], f: Flags): Promise<num
         ...plan().keys,
         ...plan().data,
         "",
-        "Nothing was changed. To go on: keystand uninstall --revoke-keys [--remove-data]",
-        "Then remove the program itself:",
+        "Nothing was changed. To go on: keystand teardown --revoke-keys [--remove-data]",
+        "Then uninstall the program itself:",
         ...BINARY_HELP.map((l) => `  ${l}`),
       ],
     );
@@ -213,8 +213,8 @@ export async function cmdUninstall(c: Ctx, pos: string[], f: Flags): Promise<num
       "needs_human",
       {
         action: "refused",
-        error: "uninstall revokes keys and deletes files: it needs a person at a terminal (not --json, not an agent)",
-        human: human("Run it yourself in a terminal", "keystand uninstall --revoke-keys --remove-data"),
+        error: "teardown revokes keys and deletes files: it needs a person at a terminal (not --json, not an agent)",
+        human: human("Run it yourself in a terminal", "keystand teardown --revoke-keys --remove-data"),
       },
       summary(),
       [],
@@ -318,13 +318,13 @@ export async function cmdUninstall(c: Ctx, pos: string[], f: Flags): Promise<num
   }
 
   c.out("");
-  c.out("Now remove the program itself:");
+  c.out("Now uninstall the program itself:");
   for (const l of BINARY_HELP) c.out(`  ${l}`);
   const status = failed ? "error" : anyHand ? "needs_human" : "ok";
   return finish(
     status,
     {
-      action: "uninstall",
+      action: "teardown",
       notes,
       error: failed ? "something couldn't be done; see above" : null,
       human: anyHand ? human("Delete the keys listed under 'revoke by hand' on their sites' keys pages") : null,

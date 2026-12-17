@@ -32,6 +32,8 @@ export interface SigninPolicy {
   email_codes: boolean;
   magic_links: boolean;
   consent: "basic_only" | "any";
+  /** the person's own consent says "You are 18 or older" (terminal-2): the helper computes it, never a setting */
+  age_confirmed?: boolean;
 }
 /** No policy = the strictest (CLAUDE.md): nothing may sign in, sign up or accept anything. The helper's `jobPolicy` is the
  * only source of a looser one, computed for the profile that runs the job from the user's own settings. */
@@ -42,6 +44,7 @@ export const DENY_POLICY: SigninPolicy = {
   email_codes: false,
   magic_links: false,
   consent: "basic_only",
+  age_confirmed: false,
 };
 
 /** The six sign-in fields of a policy that crossed a process boundary; anything malformed is the strictest. */
@@ -56,6 +59,7 @@ export function cleanPolicy(x: unknown): SigninPolicy {
     email_codes: b("email_codes"),
     magic_links: b("magic_links"),
     consent: o.consent === "any" ? "any" : "basic_only",
+    age_confirmed: b("age_confirmed"),
   };
 }
 

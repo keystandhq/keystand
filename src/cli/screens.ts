@@ -485,7 +485,9 @@ export function stores(ui: Ui, rows: Obj[], all: boolean): string[] {
   const rest = rows.filter((r) => !r.ready && !broken.includes(r));
   const L = head(ui, "Stores", "(where keys can be saved)");
   const one = (r: Obj, m: Mark) => {
-    const tags = [r.default && "default", r.recovery && "recovery", r.experimental && "experimental"].filter(Boolean);
+    const tags = [r.default && "default", r.recovery && "recovery", r.experimental && "experimental", r.label].filter(
+      Boolean,
+    );
     const name = `${clean(r.store)} ${DOT} ${r.mode}${tags.length ? ` [${tags.join(", ")}]` : ""}`;
     L.push(...wrap(ui, name, { first: `${mark(ui, m)} `, rest: "    " }));
     const note = r.ready ? (r.consumes || r.detail) : r.detail;

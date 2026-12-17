@@ -179,6 +179,7 @@ Deno.test({
       assert(/^[0-9a-f]{32}$/.test(jobToken), "the job carries a single-use token");
       // docs/agent-sign-in.md#settings: every get job carries the effective sign-in policy (here: the defaults)
       assertEquals(t.jobs[0].args.policy, {
+        age_confirmed: false,
         sign_in: true,
         sign_up: false,
         accept_terms: false,
@@ -335,6 +336,7 @@ Deno.test({
       await t.get();
       assertEquals(t.jobs[0].profile, "me@example.com");
       assertEquals(t.jobs[0].args.policy, {
+        age_confirmed: false,
         sign_in: false,
         sign_up: false,
         accept_terms: false,
@@ -392,6 +394,7 @@ for (
         t.go();
         await g;
         assertEquals(t.jobs[0].args.policy, {
+          age_confirmed: false,
           sign_in: want.sign_in,
           sign_up: want.sign_up,
           accept_terms: false,

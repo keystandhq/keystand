@@ -20,6 +20,7 @@ const SIGNIN_REASONS = [
   "sso-ambiguous", "sso-no-effect",
   "email-code-unconfigured", "no-code", "code-rejected", "code-field-unknown",
   "password-empty", "password-signup", "needs-gesture", "no-submit", "signup-form", "terms-not-signup",
+  "age-statement", // a sign-up asks "I am 18 or over" and the person's consent has no age statement: the human answers it
   "no-route", "page-error", "too-many-steps", "chooser-no-effect",
   // an SSO button that opens the provider in a popup window (Jina): Chrome blocked it, or it closed before sign-in
   "popup-blocked", "popup-closed",
@@ -35,14 +36,15 @@ const SIGNIN_REASONS = [
 // The policy a job carries (`keystand settings`; docs/agent-sign-in.md#settings). No policy (an older helper) is
 // a default deny: no sign-in and no sign-up, the human signs in as before.
 // consent (docs/settings.md): basic_only (default, and without a policy) or any (broader OAuth consent screens too).
-const SIGNIN_DENY = Object.freeze({ sign_in: false, sign_up: false, accept_terms: false, email_codes: false, magic_links: false, sso_providers: [], consent: "basic_only" });
+const SIGNIN_DENY = Object.freeze({ sign_in: false, sign_up: false, accept_terms: false, email_codes: false, magic_links: false, sso_providers: [], consent: "basic_only", age_confirmed: false });
 function signInPolicy(p) {
   if (!p || typeof p !== "object" || Array.isArray(p)) return { ...SIGNIN_DENY, sso_providers: [] };
   const on = (k) => p[k] === true;
   const sso = Array.isArray(p.sso_providers) ? p.sso_providers.filter((x) => SIGNIN_PROVIDERS.includes(x)) : [];
   return { sign_in: on("sign_in"), sign_up: on("sign_up"), accept_terms: on("accept_terms"), email_codes: on("email_codes"),
     magic_links: on("magic_links"), sso_providers: [...new Set(sso)], consent: p.consent === "any" ? "any" : "basic_only",
-    trusted_clicks: p.trusted_clicks === "chooser" ? "chooser" : "delete_only", sso_popups: p.sso_popups === "on" ? "on" : "off" };
+    trusted_clicks: p.trusted_clicks === "chooser" ? "chooser" : "delete_only", sso_popups: p.sso_popups === "on" ? "on" : "off",
+    age_confirmed: p.age_confirmed === true }; // the person's own consent has "You are 18 or older" (helper-computed; never a setting)
 }
 
 // The SSO providers to try, in order: the recipe's signIn.sso (else all known), narrowed by the policy.
@@ -65,12 +67,18 @@ function signInProvider(url) {
   return null;
 }
 
+// Roots where anyone can get a subdomain (same list as background.js): never "a subdomain of the site".
+const SIGNIN_SHARED_ROOTS = ["atlassian.net", "fal.run", "railway.app", "weaviate.cloud", "amazonaws.com", "appspot.com", "azurewebsites.net", "cloudfront.net", "deno.dev", "firebaseapp.com", "fly.dev", "herokuapp.com", "hf.space", "modal.run", "netlify.app", "ngrok-free.app", "ngrok.io", "onrender.com", "pages.dev", "repl.co", "replit.app", "supabase.co", "vercel.app", "web.app", "workers.dev"];
+function signInUnder(h, d) {
+  return h === d || (h.endsWith("." + d) && !SIGNIN_SHARED_ROOTS.some((m) => d === m || d.endsWith("." + m)));
+}
+
 // Where the tab is for sign-in: "site" (on the recipe's domains), "provider", or null (refuse: off-domain).
 function signInWhere(url, domains) {
   try {
     const u = new URL(url);
     const h = u.hostname.toLowerCase();
-    if (u.protocol === "https:" && !u.username && !u.password && !u.port && (domains || []).some((d) => h === d || h.endsWith("." + d))) return "site";
+    if (u.protocol === "https:" && !u.username && !u.password && !u.port && (domains || []).some((d) => signInUnder(h, d))) return "site";
   } catch (_) { return null; }
   return signInProvider(url) ? "provider" : null;
 }
@@ -176,7 +184,7 @@ function trackedDest(u, domains) {
       const d = new URL(s);
       if (d.protocol !== "https:" || d.username || d.password) return null;
       const h = d.hostname.toLowerCase();
-      return (domains || []).some((x) => h === x || h.endsWith("." + x)) ? d : null;
+      return (domains || []).some((x) => signInUnder(h, x)) ? d : null;
     } catch (_) { return null; }
   };
   const cands = [...u.searchParams.values()];
@@ -203,7 +211,7 @@ function signInMagicPick(links, domains) {
     try { u = new URL(l.href); } catch (_) { continue; }
     const text = String(l.text || "").slice(0, 200);
     const h = u.hostname.toLowerCase();
-    let onDomain = (domains || []).some((d) => h === d || h.endsWith("." + d));
+    let onDomain = (domains || []).some((d) => signInUnder(h, d));
     let href = u.href;
     let checkPath = u.pathname;
     // Unwrap both off-domain ESP click-trackers and on-domain click-trackers (e.g. Rails Ahoy
@@ -764,6 +772,7 @@ function signInPage(arg) {
       const btn = !ageBoxes.length && btns.length === 1 ? btns[0] : null;
       if (box || btn) ageGate = () => {
         if (!(pol.sign_up && pol.accept_terms)) return stop("terms", "policy");
+        if (pol.age_confirmed !== true) return stop("terms", "age-statement"); // nothing pressed: the human answers it
         click(box || btn);
         return { route: "terms", outcome: "clicked", age: true, termsUrl: null };
       };

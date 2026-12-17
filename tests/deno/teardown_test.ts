@@ -1,10 +1,10 @@
-// `keystand uninstall`: the dry run changes nothing, the revoke goes through the normal revoke seam and skips keys
+// `keystand teardown`: the dry run changes nothing, the revoke goes through the normal revoke seam and skips keys
 // Keystand never revokes, the destructive parts refuse without a person at a terminal, a typed yes is required.
 // Fakes only: a temp data folder, a temp ledger, no helper, no browser, no real ~/.keystand.
 import { assert, assertEquals } from "./_assert.ts";
 import { fakeTest } from "./_fakes.ts";
 import { LedgerDb } from "../../src/core/db.ts";
-import { cmdUninstall, io, OURS, planKeys } from "../../src/cli/uninstall.ts";
+import { cmdTeardown, io, OURS, planKeys } from "../../src/cli/teardown.ts";
 
 type Obj = Record<string, any>;
 const E = (id: string, o: Obj = {}): Obj => ({
@@ -61,7 +61,7 @@ async function rig(f: { home: string }, entries: Obj[]) {
     lines.length = 0;
     errs.length = 0;
     try {
-      const code = await cmdUninstall(ctx as any, [], flags);
+      const code = await cmdTeardown(ctx as any, [], flags);
       const text = lines.join("\n");
       let json: Obj | null = null;
       if (flags["--json"]) json = JSON.parse(text);
@@ -105,9 +105,9 @@ fakeTest("dry run lists the keys and changes nothing; an agent (--json) may run 
   assert(!h.text.includes("mk_abcd"), "no hint in the dry run");
   const j = await r.run({ "--json": true }, { human: false });
   assertEquals(j.code, 0);
-  assertEquals(j.json!.uninstall.dry_run, true);
-  assertEquals(j.json!.uninstall.keys.length, 3);
-  assertEquals(j.json!.uninstall.data_dir.left_in_place, ["my-notes.txt"]);
+  assertEquals(j.json!.teardown.dry_run, true);
+  assertEquals(j.json!.teardown.keys.length, 3);
+  assertEquals(j.json!.teardown.data_dir.left_in_place, ["my-notes.txt"]);
   assertEquals(r.calls.revoked, []);
   assertEquals([r.calls.asked, r.calls.autostartOff, r.calls.pw], [[], 0, 0]);
   assert(await r.exists("config.json") && await r.exists("recipes") && await r.exists("keystand.db"));

@@ -5,6 +5,7 @@
 // (profile "terminal", version TERMINAL_VERSION, the terms version): no page content, no browser details.
 import {
   recordTerminalConsent,
+  TERMINAL_AGE_VERSIONS,
   TERMINAL_VERSION,
   terminalConsent,
   withdrawTerminalConsent,
@@ -23,6 +24,7 @@ export const DISCLOSURE: readonly string[] = [
   "             read sign-in codes from your email",
   "It won't     see your passwords, solve captchas, pay for anything",
   "Good to know keys are saved in .env, which your agents can read",
+  "You confirm  you are 18 or older, and Keystand says so if a site asks",
 ];
 export const TERMS_LINE = "Terms: https://keystand.dev/terms/";
 export const QUESTION = "Let Keystand use your Chrome?";
@@ -60,15 +62,27 @@ export async function cmdConsent(
     const out = {
       schema: "keystand.consent/1",
       consented: !!have,
-      version: TERMINAL_VERSION,
+      version: have?.version ?? TERMINAL_VERSION,
+      age_confirmed: !!have && TERMINAL_AGE_VERSIONS.includes(have.version),
       agreedAt: have?.agreedAt ?? null,
       human: have ? null : "consent is given by the human at a terminal: ask them to run keystand consent",
     };
     if (asJson) c.out(JSON.stringify(out, null, 2));
     else {
-      c.out(have ? `Consent given ${have.agreedAt.slice(0, 10)} (${TERMINAL_VERSION}).` : CONSENT_FIRST);
+      c.out(have ? `Consent given ${have.agreedAt.slice(0, 10)} (${have.version}).` : CONSENT_FIRST);
     }
     return have ? 0 : 2;
+  }
+  if (have && !TERMINAL_AGE_VERSIONS.includes(have.version)) {
+    // an older text (terminal-1): still valid for everything it allowed, but it has no age statement
+    c.out(
+      `You agreed on ${
+        have.agreedAt.slice(0, 10)
+      } (${have.version}). The text changed: it now says you are 18 or older, ` +
+        `so Keystand may confirm that on a site's sign-up for you. Until you agree again, it stops there for you.`,
+    );
+    await askConsent(c, term, now); // declining keeps the older consent as it was
+    return 0;
   }
   if (have) {
     c.out(`You agreed on ${have.agreedAt.slice(0, 10)}.`);

@@ -338,6 +338,7 @@ export async function pwRows(
 export function signinPart(p: Record<string, unknown>): Record<string, unknown> {
   const o: Record<string, unknown> = {};
   for (const k of ["sign_in", "sign_up", "accept_terms", "email_codes", "magic_links", "consent"]) o[k] = p[k];
+  o.age_confirmed = p.age_confirmed === true;
   return o;
 }
 

@@ -20,6 +20,7 @@ import * as screens from "./screens.ts";
 import { wrap } from "./ui.ts";
 import { storeStatuses } from "./phase4.ts";
 import { STORES } from "../helper/stores/registry.ts";
+import { storeLabel } from "../helper/stores/verified.ts";
 import { userHome } from "../core/compat.ts";
 import { isWindows } from "../core/platform.ts";
 import { claudeFiles } from "./setup.ts";
@@ -328,9 +329,10 @@ const HELPER = "It is Keystand's background program that talks to Chrome.";
 /** A store's doctor line in everyday words. */
 function storeText(cls: Obj, st: Obj, backup: boolean): string {
   const name = String(cls.title || cls.storeName);
-  if (!st.ready) return `${name} isn't ready: ${st.detail}`;
+  if (!st.ready) return `${name} isn't ready (${storeLabel(cls.storeName)}): ${st.detail}`;
   if (cls.storeName === "env") return `The .env file store is ready. ${screens.SAFETY}`;
-  return `${name} is ready` + (backup ? ". It also keeps a backup copy of each key" : "");
+  return `${name} is ready (${storeLabel(cls.storeName)})` +
+    (backup ? ". It also keeps a backup copy of each key" : "");
 }
 
 /** What is waiting for `keystand sync`, and what goes without until it runs (nothing else retries it). */
@@ -516,7 +518,7 @@ export async function cmdDoctor(c: Ctx, f: Flags): Promise<number> {
       const role = cls.storeName === rec ? " (recovery store)" : "";
       lines.push([
         st.ready ? "ok" : (cls.storeName === rec ? "fail" : "warn"),
-        `store ${cls.storeName}${role}: ${st.detail}`,
+        `store ${cls.storeName}${role} [${storeLabel(cls.storeName)}]: ${st.detail}`,
         st.ready ? null : st.fix,
         [storeText(cls, st, cls.storeName === rec), st.ready ? null : st.fix],
       ]);

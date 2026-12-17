@@ -9,7 +9,7 @@
 const $ = (id) => document.getElementById(id);
 const ext = typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.id ? chrome : null;
 
-const CONSENT_VERSION = "automation-2"; // keep in step with background.js
+const CONSENT_VERSION = "automation-3"; // keep in step with background.js (automation-2 still counts, without the age statement)
 const TERMS_VERSION = "2026-12-14"; // legal/terms.md "Version:"
 
 // Step 1 shows the one-liner for this computer: macOS and Linux (sh) or Windows (PowerShell). The page above it
@@ -67,10 +67,19 @@ function done(id, yes) {
   $(id).classList.toggle("done", !!yes);
 }
 
+// An earlier agreement (automation-2) stays valid; the page offers the added age statement until it is given.
+async function showAgeAdd() {
+  try {
+    const r = await ext.storage.local.get("consent");
+    $("age-add").hidden = !!(r && r.consent && r.consent.version === CONSENT_VERSION);
+  } catch (_) { /* no storage here (a static page): nothing to offer */ }
+}
+
 function show(s) {
   const agreed = !!(s && s.consent);
   $("ask").hidden = agreed;
   $("agreed").hidden = !agreed;
+  if (agreed) showAgeAdd();
   done("step-consent", agreed);
   const up = !!(s && s.nextServer);
   $("install-ok").hidden = !up;
@@ -143,6 +152,13 @@ $("agree").addEventListener("click", async () => {
   if (!ext) return;
   await ext.storage.local.set({ consent: { version: CONSENT_VERSION, at: new Date().toISOString(), termsVersion: TERMS_VERSION } });
   await ext.storage.local.remove("gmailConsent").catch(() => {}); // the old, separate Gmail switch: merged into this consent
+  refresh();
+});
+
+// An earlier agreement (automation-2) stays valid; this adds the age statement to it, only when the person presses it.
+$("age-yes").addEventListener("click", async () => {
+  if (!ext) return;
+  await ext.storage.local.set({ consent: { version: CONSENT_VERSION, at: new Date().toISOString(), termsVersion: TERMS_VERSION } });
   refresh();
 });
 

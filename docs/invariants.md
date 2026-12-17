@@ -203,7 +203,7 @@ does them; the Playwright runner keeps the same recipe rules itself ([browser-ba
   that saw hidden instructions to an AI agent always asks in the popup.
 - **Terminal consent** (2026-12-16): `keystand consent` (and `keystand setup` step 1) records the same agreement the extension's
   setup page asks for, as a typed `yes` at a real terminal (never `--json`, never an agent): one row in `consents.json`
-  (profile `terminal`, version `terminal-1`). The Playwright way has no page, so `pair playwright` and a Playwright `get`
+  (profile `terminal`, version `terminal-2`; `terminal-1` rows stay valid but carry no age statement). The Playwright way has no page, so `pair playwright` and a Playwright `get`
   refuse (kind `consent`) until it exists. The extension's own page stays: the Chrome Web Store wants the disclosure in the
   extension. Docs: [docs/playwright-ux-plan.md](playwright-ux-plan.md).
 - **Hard limits, never settings:** CAPTCHAs are never solved or bypassed; a password is never typed, read or stored;
@@ -214,7 +214,7 @@ does them; the Playwright runner keeps the same recipe rules itself ([browser-ba
   SSO, email codes, magic links (only with the `magic_links` setting on, default off: exactly one https sign-in link
   on the recipe's domains, from the recipe's sender, opened in the run's tab), Chrome-filled passwords, and accepting
   a site's terms or a basic-identity consent (name, email; GitHub App and Microsoft offline-access boilerplate only
-  alongside basic identity; broader consent only with `consent any`) during sign-up. An unambiguous "I am 18 or over" box or button is part of accepting the terms (2026-12-16; never a birth date). Each accepted terms page or
+  alongside basic identity; broader consent only with `consent any`) during sign-up. An unambiguous "I am 18 or over" box or button is part of accepting the terms (2026-12-16; never a birth date) and is pressed only when the person's own consent includes the age statement ("You are 18 or older. When a site asks during sign-up, Keystand confirms that for you."; extension `automation-3`, terminal `terminal-2`): the helper puts `age_confirmed` in the job policy from that consent row, it is not a setting, and without it the run stops at that control (`age-statement`). Each accepted terms page or
   consent is recorded in the key's history. A site's updated terms on an existing account are accepted too, with
   `sign_in` and `accept_terms` (decided 2026-12-07). Always the human's: an account chooser without exactly one match for this
   profile. Design: [docs/agent-sign-in.md](agent-sign-in.md) (built in the

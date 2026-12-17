@@ -100,7 +100,7 @@ The extension makes no other request and runs no code the helper sends: the key 
 nothing on the page is a key. The popup shows a one-line banner while the tour isn't done.
 
 Until it is clicked the extension takes no job, doesn't pair with (or even look for) the helper, handles no key, opens
-no page and never opens Gmail (`consented()` in `background.js`; `CONSENT_VERSION` `automation-2`). `automation-2` (2026-12-12) added the debugger-bar line; the earlier versions (`automation-1`, and the split
+no page and never opens Gmail (`consented()` in `background.js`; `CONSENT_VERSION` `automation-3`). `automation-3` (2026-12-17) adds one statement, "You are 18 or older. When a site asks during sign-up, Keystand confirms that for you."; an `automation-2` agreement stays valid for everything else and the setup page offers the added statement. `automation-2` (2026-12-12) added the debugger-bar line; the earlier versions (`automation-1`, and the split
 `disclosure-1` plus a separate Gmail switch) no longer count, so the update asks once more. What automation may do
 afterwards is the CLI's `keystand settings` (`sign_in`, `sign_up`, `email_codes`, `magic_links`, ...). Once paired,
 the extension sends the record (`{version, at, termsVersion}`) to the helper's `POST /consent` (paired extension only),

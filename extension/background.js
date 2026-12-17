@@ -163,10 +163,14 @@ function onDomain(url, domains) {
 // confirms, "Leave site?") so a run never hangs. Everyone who agreed to "automation-1" or the older "disclosure-1"
 // plus the Gmail switch sees the page once more. Bump CONSENT_VERSION only when the disclosure materially changes
 // (see CLAUDE.md).
-const CONSENT_VERSION = "automation-2";
+// "automation-3" (2026-12-17) adds the statement "You are 18 or older": only with it may a sign-up's "I am 18 or over"
+// control be pressed for the person (the helper's job policy carries age_confirmed). "automation-2" stays valid for
+// everything else, so nobody is asked again; the setup page offers the added statement.
+const CONSENT_VERSION = "automation-3";
+const CONSENT_VERSIONS = ["automation-2", "automation-3"]; // every version that still counts as the consent
 async function consented() {
   const c = await get("consent");
-  if (c && c.version === CONSENT_VERSION) return true;
+  if (c && CONSENT_VERSIONS.includes(c.version)) return true;
   return false;
 }
 async function needConsent() {
@@ -738,6 +742,7 @@ async function signInMagicLinkFetch(emailCode, domains) {
     if (top && !top.rows && top.signedIn === false) return { reason: "gmail-signed-out" };
     const why = signInMagicMessage(top, cfg);
     if (why) return { reason: why };
+    if (!codeFitsRecipe(top.email, domains)) return { reason: "wrong-sender" }; // a sign-in link only from the site itself
     // the row that passed the sender check, by its thread id (or that sender's row), never "the first row"
     await inPage(tab.id, KR6.gmailOpenRow, { thread: top.thread || "", email: top.email }).catch(() => {});
     let links = null;
@@ -1963,6 +1968,7 @@ async function inGmail(tabId, func, arg) {
 function codeFitsPage(sender, pageUrl) {
   try {
     const h = new URL(pageUrl).hostname;
+    if (MULTI_TENANT.some((m) => h.endsWith("." + m))) return false; // anyone's page on a shared platform
     return !!sender && baseDomain(h) === baseDomain(String(sender).split("@").pop());
   } catch (_) { return false; }
 }
@@ -2101,7 +2107,7 @@ async function runRecipeV2(site, recipe, opts, onMint) {
       if (!String(op.from || "").trim()) throw new RunError("bad-recipe", "This recipe reads an email without naming who sends it; nothing was read", where);
       let gop = { ...op, domains };
       if (op.want === "link") { // an emailed link is opened only on the recipe's own domains
-        const hosts = op.hosts && op.hosts.length ? op.hosts.filter((h) => domains.some((d) => h === d || String(h).endsWith("." + d))) : domains;
+        const hosts = op.hosts && op.hosts.length ? op.hosts.filter((h) => domains.some((d) => h === d || (String(h).endsWith("." + d) && !multiTenant(d)))) : domains;
         if (!hosts.length) throw new RunError("off-domain", "This recipe would open an emailed link off its own domains; nothing was read", where);
         gop = { ...op, hosts };
       }
@@ -3726,7 +3732,7 @@ async function handleNextJob(job, trace = null) {
               inPage(t.id, KR6.clearMark, mark).catch(() => {});
               throw new RunError("signin-refused", `fill ${a.ref} {code} refused: no sender (the recipe's signIn.emailCode.from); use keystand signin --route email (it presses send-code itself and finds the sender), or --email-from SENDER`);
             } else {
-              const out = await gmailFetch({ from: ec.from, since: ec.since || 10, want: "code" }, {}, t.id).catch(() => null);
+              const out = await gmailFetch({ from: ec.from, since: ec.since || 10, want: "code", domains: s.domains || [] }, {}, t.id).catch(() => null);
               value = out && out.code ? String(out.code) : null;
             }
             if (!value) {
@@ -3837,7 +3843,7 @@ async function handleNextJob(job, trace = null) {
             for (let i = 0; i < 10 && !landed; i++) {
               await sleep(1500);
               const host = await inSignIn(t.id, null, () => String((location.host || "")).toLowerCase()).catch(() => "");
-              landed = (s.domains || []).some((d) => host === d || host.endsWith("." + d));
+              landed = (s.domains || []).some((d) => host === d || (host.endsWith("." + d) && !multiTenant(d)));
             }
             if (!landed) return { data: { status: "stopped", route: "magic-link", events: log, ...(await tabBlock(t.id, sid)) } };
             const landedPath = await inSignIn(t.id, null, () => String(location.pathname || "").slice(0, 60)).catch(() => "");

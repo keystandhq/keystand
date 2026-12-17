@@ -784,7 +784,7 @@ test("events: fixed kinds only, never page text", () => {
 });
 
 test("policy: a job without one is a default deny; unknown providers are dropped", () => {
-  assert.deepStrictEqual(S.signInPolicy(undefined), { sign_in: false, sign_up: false, accept_terms: false, email_codes: false, magic_links: false, sso_providers: [], consent: "basic_only" });
+  assert.deepStrictEqual(S.signInPolicy(undefined), { sign_in: false, sign_up: false, accept_terms: false, email_codes: false, magic_links: false, sso_providers: [], consent: "basic_only", age_confirmed: false });
   assert.strictEqual(S.signInPolicy({ consent: "everything" }).consent, "basic_only", "only the exact 'any' loosens consent");
   assert.strictEqual(S.signInPolicy({ consent: "any" }).consent, "any");
   assert.deepStrictEqual(S.signInPolicy({ sign_in: "yes", sso_providers: ["google", "evil", "google"] }).sso_providers, ["google"]);
@@ -1321,9 +1321,12 @@ const finishPage = (button) => ["body", ["h1", "Terms and privacy policy"],
   ["button", { id: "go" }, button]];
 test("a Complete signup page is a sign-up for its age box, without a sign-up address or this run's provider press", () => {
   const url = "https://console.example.com/term";
-  const r = run(finishPage("Complete signup"), url);
+  const aged = { ...ALL, age_confirmed: true }; // the consent carries "You are 18 or older"
+  const r = run(finishPage("Complete signup"), url, { policy: aged });
   assert.deepStrictEqual([r.res.route, r.res.outcome, r.res.age, r.clicks], ["terms", "clicked", true, ["age"]]);
-  const off = run(finishPage("Complete signup"), url, { policy: { ...ALL, accept_terms: false } });
+  const noAge = run(finishPage("Complete signup"), url); // no age statement in the consent: the human answers it
+  assert.deepStrictEqual([noAge.res.reason, noAge.clicks], ["age-statement", []]);
+  const off = run(finishPage("Complete signup"), url, { policy: { ...aged, accept_terms: false } });
   assert.deepStrictEqual([off.res.reason, off.clicks], ["policy", []]);
   const other = run(finishPage("Continue"), url);
   assert.ok(!other.clicks.includes("age") && !other.clicks.includes("tos"));

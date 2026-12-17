@@ -44,6 +44,7 @@ export const REASONS = [
   "no-submit",
   "signup-form",
   "terms-not-signup",
+  "age-statement",
   "no-route",
   "page-error",
   "too-many-steps",
