@@ -76,7 +76,7 @@ try {
     ...(envFile && recipe.check ? { works: () => checkStatus(recipe, key) } : {}),
   });
 } finally {
-  await endSession(s, r?.status === "revoked" || !a.includes("--yes"), !dir);
+  await endSession(s, r?.status === "revoked" || !a.includes("--yes"), !dir && r?.status === "needs-login");
   if (dir) await Deno.remove(dir, { recursive: true }).catch(() => {});
 }
 console.log(JSON.stringify(r, null, 2));

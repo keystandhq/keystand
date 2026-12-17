@@ -137,6 +137,7 @@ export async function revokeCommand(
   }
   let s;
   let ok = false;
+  let forPerson = false;
   try {
     s = await connect({
       site: siteOf(raw),
@@ -145,7 +146,10 @@ export async function revokeCommand(
     });
     // deno-lint-ignore no-explicit-any
     const r = await revokeRow(s.page as any, engine, args);
-    if ("error" in r) return { out: r, code: 1 };
+    if ("error" in r) {
+      forPerson = r.errorInfo.kind === "needs-login";
+      return { out: r, code: 1 };
+    }
     ok = true;
     return { out: { ok: true, data: r }, code: 0 };
   } catch (e) {
@@ -158,8 +162,8 @@ export async function revokeCommand(
       code: 1,
     };
   } finally {
-    // closed; left open when the revoke failed, for the person to look at
-    if (s) await endSession(s, ok, true).catch(() => {});
+    // closed; left open only when the site wants a sign-in there
+    if (s) await endSession(s, ok, forPerson).catch(() => {});
   }
 }
 
@@ -185,7 +189,8 @@ async function runRows(raw: Record<string, unknown>): Promise<void> {
   }
   let s;
   let code = 1;
-  let done = false; // the list was read; anything else leaves the page for a person
+  let done = false; // the list was read
+  let forPerson = false; // the site wants a sign-in: that page is left for the person
   try {
     s = await connectExtension({
       site: siteOf(raw),
@@ -206,8 +211,10 @@ async function runRows(raw: Record<string, unknown>): Promise<void> {
       named,
     );
     if (!urlOn(page.url(), domains)) {
+      forPerson = true; // sent off the site: a provider's sign-in
       out({ ok: true, data: { status: "off" } });
     } else if (await callEngine<boolean>(page as never, engine, "looksLikeLogin", null).catch(() => false)) {
+      forPerson = true;
       out({ ok: true, data: { status: "needs-login" } });
     } else {
       out({ ok: true, data: { status: "ok", complete: !!rows, rows: rows ?? [] } });
@@ -224,7 +231,7 @@ async function runRows(raw: Record<string, unknown>): Promise<void> {
     code = 1;
     return;
   } finally {
-    if (s) await endSession(s, done, true).catch(() => {}); // Deno.exit skips a finally: exit only after the tabs are dealt with
+    if (s) await endSession(s, done, forPerson).catch(() => {}); // Deno.exit skips a finally: exit only after the tabs are dealt with
     Deno.exit(code);
   }
 }

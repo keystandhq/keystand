@@ -31,13 +31,18 @@ export interface Session {
   page: PwPage;
   /** end the run: every tab it opened is closed, popups and tabs those opened included */
   close(): Promise<void>;
-  /** end a run that stopped: every tab it opened is closed but the one it stopped on, left for a person to see */
+  /** end a run a person has to finish: every tab it opened is closed but the one it stopped on */
   detach?(): Promise<void>;
+  /** from here the page may be needed by a person whatever happens (the create click: a key can be on it, shown once),
+   * so a run that is told to stop keeps the tab it is on */
+  hold?(): void;
 }
 
-/** How a run's tabs end: all closed when the run did its job; when it failed, the one it stopped on is left open. */
-export async function endSession(s: Session, ok: boolean, keepTabOnFailure: boolean): Promise<void> {
-  if (!ok && keepTabOnFailure && s.detach) await s.detach();
+/** How a run's tabs end: all closed, unless it did not do its job AND a person has something to do in the page (a
+ * sign-in, a native prompt, a key that may be showing). Then the one tab it stopped on is left open. An error or a
+ * timeout with nothing for a person to do leaves nothing. */
+export async function endSession(s: Session, ok: boolean, forPerson: boolean): Promise<void> {
+  if (!ok && forPerson && s.detach) await s.detach();
   else await s.close();
 }
 
@@ -153,8 +158,60 @@ export function pingJob(stdin: string): { profileDirectory: string; userDataDir?
   };
 }
 
-/** The tab group a site's runs use. A group left behind by a run that stopped is found again by this name. */
-export const groupTitle = (site: string): string => `keystand: ${site}`;
+/** The tab group one run uses. The extension gives a later connect a left-behind (grey) group only when EXACTLY ONE grey
+ * group has the title it asks for, so every run's title is its own: with one title per site, two runs that both left a
+ * tab made that site's tabs unreachable for good, and every later one piled up beside them. */
+export const groupTitle = (site: string, id: string): string => `keystand: ${site} ${id}`;
+/** What builds before per-run titles called the group: asked for once per site and profile, to close what they left. */
+const oldGroupTitle = (site: string): string => `keystand: ${site}`;
+
+// One small file per run that has, or may have left, tabs: whose it is, its group's title and the process that owns it
+// (0: nobody, a tab was left for a person). It is written before the connect, so a run that is killed is still known.
+interface Left {
+  profile: string;
+  site: string;
+  title: string;
+  pid: number;
+  at: number;
+}
+const leftDir = () => `${keystandHome()}/playwright-tabs`;
+function writeLeft(name: string, l: Left): void {
+  try {
+    Deno.mkdirSync(leftDir(), { recursive: true });
+    Deno.writeTextFileSync(`${leftDir()}/${name}`, JSON.stringify(l), { mode: 0o600 });
+  } catch { /* no home to write in: a tab this run leaves won't be found again */ }
+}
+function dropLeft(name: string): void {
+  try {
+    Deno.removeSync(`${leftDir()}/${name}`);
+  } catch { /* gone */ }
+}
+function alive(pid: number): boolean {
+  if (pid === Deno.pid) return true;
+  if (pid <= 0 || Deno.build.os === "windows") return false;
+  try {
+    Deno.kill(pid, "SIGCONT"); // does nothing to a running process
+    return true;
+  } catch {
+    return false;
+  }
+}
+/** The runs for this site and profile that are over and may have left tabs. A run still going is not among them. */
+function leftBy(profile: string, site: string): { name: string; title: string }[] {
+  const out: { name: string; title: string }[] = [];
+  try {
+    for (const f of Deno.readDirSync(leftDir())) {
+      try {
+        const l = JSON.parse(Deno.readTextFileSync(`${leftDir()}/${f.name}`)) as Left;
+        if (Date.now() - l.at > 30 * 86400_000) dropLeft(f.name);
+        else if (l.profile === profile && l.site === site && !alive(l.pid) && typeof l.title === "string") {
+          out.push({ name: f.name, title: l.title });
+        }
+      } catch { /* half written, or not ours */ }
+    }
+  } catch { /* none yet */ }
+  return out;
+}
 
 // a process that is told to stop (the helper's deadline, Ctrl-C, a runner's alarm) still ends its sessions' tabs
 const live = new Set<() => Promise<void>>();
@@ -281,17 +338,19 @@ export async function connectExtension(
     (await findPwToken(o.profileDirectory ?? "Default", realPwIO(), keystandHome(), false, o.userDataDir ?? null))
       ?.token; // where it was paired to, else the vault
   const headers: Record<string, string> = { "x-playwright-extension-client-name": "keystand" };
+  const profile = `${o.userDataDir ?? ""}|${o.profileDirectory ?? "Default"}`;
+  const site = o.site ?? "no-site";
+  const runId = crypto.randomUUID().slice(0, 8);
   // Only with the `background_tabs` setting on (and a token: without one the person has to see the connect page to press
   // Connect): Chrome opens the run's tabs behind whatever they are doing. Otherwise a run works in the foreground.
   const background = !!token && (o.background ?? backgroundTabs());
   if (token) headers["x-playwright-extension-token"] = token;
   if (background) headers["x-playwright-extension-background"] = "true";
-  if (o.site) {
-    // The extension gives a run only its own tabs (the connect tab, tabs it opens, tabs those open). When a run lets go
-    // of a tab, the extension greys its group; asking to resume that title hands the tab to the next run, to close.
-    headers["x-playwright-extension-tab-group-title"] = groupTitle(o.site);
-    if (token) headers["x-playwright-extension-resume-session"] = "true";
-  }
+  // The extension gives a run only its own tabs (the connect tab, tabs it opens, tabs those open). When a run lets go
+  // of a tab, or is killed, the extension greys its group; asking to resume that title hands the tabs to the next run
+  // for the site, to close.
+  headers["x-playwright-extension-tab-group-title"] = groupTitle(site, runId);
+  if (token) headers["x-playwright-extension-resume-session"] = "true";
   const print = token ? await fingerprint(o.profileDirectory ?? "Default", token) : null;
   if (print && !o.retry && refusedBefore(print)) {
     throw new Error(
@@ -302,8 +361,9 @@ export async function connectExtension(
   // a Chrome started with its own --user-data-dir (not the standard folder) says where, so the extension is found there
   const where = o.userDataDir ? `?userDataDir=${encodeURIComponent(o.userDataDir)}` : "";
   const closeTab = o.closeTab ?? closeConnectTab;
-  const attempt = () =>
-    core.chromium.connectOverCDP(`extension://chrome/${o.profileDirectory ?? "Default"}${where}`, {
+  const attemptAs = (title: string) => {
+    headers["x-playwright-extension-tab-group-title"] = title;
+    return core.chromium.connectOverCDP(`extension://chrome/${o.profileDirectory ?? "Default"}${where}`, {
       headers,
       // without a token a person has to find the page and press Connect; with one it takes a second or it won't happen
       timeout: o.timeoutMs ?? (token ? 25_000 : 90_000),
@@ -312,6 +372,35 @@ export async function connectExtension(
       if (id) await closeTab(id);
       throw e;
     });
+  };
+  // What earlier runs for this site and profile left. This run takes over the first one's group (closing its tabs as
+  // it starts); any others are each connected to for a moment and closed. A live run's group is never asked for.
+  const left = token ? leftBy(profile, site) : [];
+  const oldMark = `.asked-${site}-${(await fingerprint(profile, site)).slice(0, 16)}`;
+  if (token && o.site) {
+    let asked = true;
+    try {
+      Deno.statSync(`${leftDir()}/${oldMark}`);
+    } catch {
+      asked = false;
+    }
+    if (!asked) left.push({ name: "", title: oldGroupTitle(site) });
+  }
+  const first = left.shift();
+  const title = first?.title ?? groupTitle(site, runId);
+  const mine = first?.name || runId;
+  const record = (pid: number) => writeLeft(mine, { profile, site, title, pid, at: Date.now() });
+  if (token) record(Deno.pid);
+  const asked = (name: string) => {
+    if (!name && o.site) writeLeft(oldMark, { profile: "", site: "", title: "", pid: 0, at: Date.now() });
+  };
+  const attempt = () => attemptAs(title);
+  // told to stop while still connecting: the connect page may be open, and nothing else would ever close it
+  const onStopWhileConnecting = async () => {
+    if (token) await closeTab(encodeURIComponent(title).replaceAll("%20", "+"));
+  };
+  live.add(onStopWhileConnecting);
+  onStopSignals();
   // One more try, for the connect and nothing else: there is no page yet, so no step, mint or revoke can have run. It
   // covers the extension hanging up while it claims the run's tabs ("Target … has been closed", a race with the last
   // run's tabs still closing) and the extension never reaching us in time. Never without a token: there, a hang-up is a
@@ -325,6 +414,7 @@ export async function connectExtension(
     await new Promise((r) => setTimeout(r, CONNECT_RETRY_MS));
     return await attempt();
   }).catch((e: unknown) => {
+    if (mine === runId) dropLeft(mine); // no connection, so no group of this run's
     if (!notReached(e)) throw e;
     // a try that got as far as the socket says nothing against the token
     if (print && !hungUp) setRefused(print, true);
@@ -333,7 +423,25 @@ export async function connectExtension(
         ? "Keystand couldn't connect to your Chrome. Try again. If it keeps happening, run  keystand pair playwright"
         : "Keystand has no token for this Chrome's Playwright Extension: run  keystand pair playwright",
     );
-  }).finally(() => void held?.release());
+  }).finally(() => {
+    void held?.release();
+    live.delete(onStopWhileConnecting);
+    offStopSignals();
+  });
+  if (first) asked(first.name);
+  // (not in a Chrome that wasn't running: closing the last tab of one of these would quit it)
+  for (const l of wasRunning ? left : []) {
+    // best effort: one that can't be reached now is asked again by the next run
+    const b = await attemptAs(l.title).catch(() => null);
+    if (!b) continue;
+    const c = b.contexts()[0];
+    await closeTabs(() => c.pages(), null);
+    const clean = !openOf(c.pages()).length;
+    await b.close().catch(() => {});
+    if (!clean) continue;
+    if (l.name) dropLeft(l.name);
+    else asked("");
+  }
   if (print && refusedBefore(print)) setRefused(print, false);
   const ctx = browser.contexts()[0];
   // every page of this context is the run's own: the extension shows it no other tab
@@ -347,6 +455,7 @@ export async function connectExtension(
     await closeTabs(() => had, page);
   }
   let ended: Promise<void> | null = null;
+  let keepOnStop = false;
   const end = (keepOne: boolean): Promise<void> =>
     ended ??= (async () => {
       try {
@@ -357,14 +466,18 @@ export async function connectExtension(
           await Promise.resolve(keep?.goto?.("about:blank")).catch(() => {});
         }
         await closeTabs(pages, keep);
+        if (token) {
+          if (openOf(pages()).length) record(0);
+          else dropLeft(mine);
+        }
       } finally {
         await browser.close().catch(() => {});
         live.delete(onSignal);
         offStopSignals();
       }
     })();
-  const onSignal = () => end(true);
+  const onSignal = () => end(keepOnStop);
   live.add(onSignal);
   onStopSignals();
-  return { page, close: () => end(false), detach: () => end(true) };
+  return { page, close: () => end(false), detach: () => end(true), hold: () => void (keepOnStop = true) };
 }
