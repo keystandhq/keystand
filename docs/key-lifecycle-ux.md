@@ -788,7 +788,7 @@ Names never identify a key. Discover keeps duplicates as separate rows (by `site
 created). Matching uses the mask; if masks can't tell them apart → AMBIGUOUS with all of them as candidates
 (`choose` per candidate, showing display, created, last used). Keyrack refuses to *create* a duplicate name
 (`label_taken` against `siteLabel`s it has seen), so its own keys stay distinguishable, and the default label
-carries a date.
+ends in four random characters.
 
 ### 6.2 Several accounts or orgs on one site
 Identity is (site, account, org/workspace/project). Discover runs per account and never compares rows across

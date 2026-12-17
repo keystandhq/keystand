@@ -137,6 +137,7 @@ in that area.** Shortening here never loosens a rule there.
   twice unless nothing at all happened after the first click. A failure at or after the mint may have made a key: no
   retry.
 - Never fall back to another recipe mid-run. A working key is reused; several matches go to the human.
+- A new key's name is unique on its site, decided before the create click (`src/core/labels.ts`); a taken `--label` is refused, never minted.
 
 **Revoke**
 

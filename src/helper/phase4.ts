@@ -396,7 +396,7 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }): Promise<Res> {
     b.to = rec;
   }
   try {
-    let label = labels.defaultLabel(site, env.slice(0, env.lastIndexOf("/")));
+    let label = "";
     let pickLabel = b.label != null ? b.label : null;
     const pickId = b.key_id != null ? b.key_id : null;
     if (pickLabel !== null && !labels.shapeOk(pickLabel)) {
@@ -410,7 +410,14 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }): Promise<Res> {
     const snaked = recipe.labelFormat === "snake";
     if (snaked && pickLabel !== null) pickLabel = labels.snake(pickLabel);
     if (pickLabel !== null) label = pickLabel;
-    else if (snaked) label = labels.snake(label);
+    else {
+      // `name_as`: the word the CLI names this key after instead of the folder (tour)
+      const project = typeof b.name_as === "string" && b.name_as ? b.name_as : env.slice(0, env.lastIndexOf("/"));
+      label = labels.freeLabel(await fl.ledger.load(), site, labels.nameAlone(recipe), () => {
+        const n = labels.defaultLabel(project);
+        return snaked ? labels.snake(n) : n;
+      });
+    }
     const keyRegex = await keyRegexFor(h, site, recipe);
     const need = jobNeed(recipe, keyRegex);
     const eerr = pwBrowser ? null : h.engineError(target, need);
@@ -1454,7 +1461,7 @@ export async function learnTestFull(
   meta: Obj | null,
   profile: string | null,
 ): Promise<Obj> {
-  const label = `keystand-learntest-${new Date().toISOString().slice(0, 10).replaceAll("-", "")}`;
+  const label = labels.defaultLabel("learntest");
   const out: Obj = { schema: "keystand.learntest/2", site, label, create: null, check: null, revoke: null };
   const keyRegex = await keyRegexFor(h, site, recipe);
   h.inflightMint++;

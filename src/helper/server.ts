@@ -715,7 +715,6 @@ export class Helper {
       const no = await this.allowHosts(site, known, rt.target ?? null, true, cwd);
       if (no) return no;
     }
-    const today = new Date().toISOString().slice(0, 10).replaceAll("-", "");
     const s: Session = {
       id: name ?? randomHex(12), // a named session (--session NAME) lets parallel agents keep their own tab
       site,
@@ -723,7 +722,7 @@ export class Helper {
       domains,
       loginPatterns: Array.isArray(recipe?.loginPatterns) ? recipe!.loginPatterns : [],
       ...(signInOf(recipe?.signIn) ? { signIn: signInOf(recipe?.signIn)! } : {}),
-      label: label ?? `keystand-${site}-${today}`,
+      label: label ?? labels.defaultLabel(cwd ?? ""),
       typed: [],
       expires: Date.now() + SESSION_SECONDS * 1000,
       keyMask: await p4.keyRegexFor(this, site, null).catch(() => null),

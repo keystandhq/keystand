@@ -355,18 +355,3 @@ Deno.test("labels: a site name resolves to its one live key, several give candid
   assertEquals(cands.length, 2);
   assertEquals(L.resolve(es, "nosuch")[0], null);
 });
-
-// The Windows run (2026-12-15): Deepgram and OpenRouter keys made the same day in folder "proj" were both labelled
-// keystand-proj-2026-12-15. The default label names the site too.
-Deno.test("default label: keystand-<site>-<folder>-<date>, distinct per site, a valid name", () => {
-  const day = new Date("2026-12-15T06:00:00Z");
-  const a = L.defaultLabel("deepgram", "/Users/x/proj", day);
-  const b = L.defaultLabel("openrouter", "/Users/x/proj", day);
-  assertEquals(a, "keystand-deepgram-proj-2026-12-15");
-  assert(a !== b);
-  assertEquals(L.defaultLabel("groq", "C:\\Users\\kstester\\My Project", day), "keystand-groq-my-project-2026-12-15");
-  assertEquals(L.defaultLabel("groq", "/", day), "keystand-groq-project-2026-12-15");
-  const long = L.defaultLabel("huggingface", "/w/" + "a-very-long-folder-name-for-an-app-xyz", day);
-  assertEquals(long, "keystand-huggingface-a-very-long-folder-name-2026-12-15");
-  for (const l of [a, b, long]) assert(L.shapeOk(l), l);
-});

@@ -16,7 +16,7 @@ import { Config, ConfigError, loadProject, plan } from "../core/config.ts";
 import { InvalidIdent } from "../core/idents.ts";
 import { Ledger } from "../core/ledger.ts";
 import * as perms from "../core/perms.ts";
-import { ID_REF_RE, shapeOk } from "../core/labels.ts";
+import { ID_REF_RE, nameAlone, nameClash, shapeOk } from "../core/labels.ts";
 import * as sites from "../core/siteprofiles.ts";
 import { readDefaultProfile } from "../core/defaultprofile.ts";
 import { pyMatch, SITE_RE } from "../core/patterns.ts";
@@ -386,7 +386,9 @@ export async function dryGetReport(o: DryOpts): Promise<Obj> {
     return rep;
   }
   if (label !== null && !reuse) {
-    const taken = every.filter((e) => e.label === label);
+    let taken = every.filter((e) => e.label === label);
+    const clash = taken.length ? null : nameClash(ents, site, label, nameAlone(recipe));
+    if (clash) taken = [clash];
     if (taken.length) {
       rep.wouldDo = "refuse: the label is taken by a live key";
       rep.status = "needs_human";
