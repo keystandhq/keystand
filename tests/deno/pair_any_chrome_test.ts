@@ -129,6 +129,30 @@ Deno.test("one Chrome has the extension: it is used, named, and its folder and a
   assert(!t.text().includes(TOKEN));
 });
 
+Deno.test("a dev checkout's runner stays with its own pairing: another Chrome's pairing doesn't inherit it", async () => {
+  const t = await setup([ember], { copied: TOKEN });
+  const runner = { dir: "/opt/ks", deno: "/opt/deno" };
+  await Deno.writeTextFile(
+    `${t.home}/browser.json`,
+    JSON.stringify({
+      backend: "playwright",
+      playwright: { profile: "Profile 5", at: "2026-12-15T00:00:00Z", where: "environment", runner },
+    }),
+  );
+  assertEquals(await cmdPairPlaywright(t.c, {}, t.io), 0, t.text());
+  let b = await readBrowser(t.home);
+  assertEquals(b.playwright?.runner, runner);
+  assertEquals(b.others?.map((p) => [p.profile, p.runner]), [["Default", undefined]]);
+  // the same Chrome profile paired again keeps the runner it was given
+  await Deno.writeTextFile(
+    `${t.home}/browser.json`,
+    JSON.stringify({ backend: "playwright", playwright: { ...b.others![0], runner } }),
+  );
+  assertEquals(await cmdPairPlaywright(t.c, {}, t.io), 0, t.text());
+  b = await readBrowser(t.home);
+  assertEquals(b.playwright?.runner, runner);
+});
+
 Deno.test("several at a terminal: a numbered choice; a wrong number pairs nothing", async () => {
   const t = await setup([stock, ember], { answer: "2", copied: TOKEN });
   assertEquals(await cmdPairPlaywright(t.c, {}, t.io), 0, t.text());

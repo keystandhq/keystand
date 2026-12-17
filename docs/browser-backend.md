@@ -15,7 +15,8 @@ following the pairing (next section).
   compiled in, shipped beside the helper on macOS and found on the helper's PATH) with the job on stdin and a cleared
   environment, and reads one JSON line back (`src/helper/pwjob.ts`). `keystand` and `keystand-helper` contain no
   playwright-core. For development, `keystand pair playwright --runner <checkout>` runs `tools/pw_job.ts` under deno
-  from that checkout instead.
+  from that checkout instead, for that pairing only; if the helper can't start that (the installed helper isn't allowed
+  to run your deno, or the checkout moved), it uses `keystand-playwright`.
 - **The job carries the recipe the helper resolved** (user or signed feed, domain ceiling, block list). The runner
   refuses a job without one and never reads a recipe file of its own.
 - **Approvals without a popup.** With Playwright as the browser and no Keystand extension connected, whatever would be a

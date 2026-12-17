@@ -3,7 +3,7 @@
 import { assert, assertEquals } from "./_assert.ts";
 import { type BrowserConfig, pickBackend, readBrowser, setBackend } from "../../src/cli/browser.ts";
 import { checkProject, ConfigError } from "../../src/core/config.ts";
-import { childEnv, pwMint, pwRevoke, pwRows, type Spawn } from "../../src/helper/pwjob.ts";
+import { childEnv, pwMint, pwRevoke, pwRows, realSpawn, type Spawn } from "../../src/helper/pwjob.ts";
 import { errorFor } from "../../tools/pw_job.ts";
 import * as fs from "../../src/core/fs.ts";
 
@@ -126,6 +126,74 @@ Deno.test("pwMint: the job goes in on stdin, the key comes back once, the child 
   assertEquals(job.profileEmail, "jane.doe@example.com");
   assert(!seen.args!.join(" ").includes(KEY) && !seen.stdin!.includes(KEY), "no key on a command line or in the job");
   assertEquals(Object.keys(seen.env!).sort(), ["HOME", "PATH", "PLAYWRIGHT_MCP_EXTENSION_TOKEN"]); // nothing else of ours
+});
+
+// A pairing made from a dev checkout records `runner`; the installed helper has no --allow-run for that deno.
+Deno.test("a recorded checkout runner this helper can't start: the bundled keystand-playwright runs the job", async () => {
+  const home = await homeWith();
+  const BIN = "/opt/keystand/bin/keystand-playwright";
+  const why: Record<string, Spawn> = {
+    "not allowed": () => Promise.reject(new Deno.errors.NotCapable('Requires run access to "/usr/bin/deno"')),
+    "not there": (_cmd, args, o) => realSpawn(`${home}/no-such-deno`, args, { ...o, cwd: home }),
+    "checkout gone": (_cmd, args, o) => realSpawn(Deno.execPath(), args, { ...o, cwd: `${home}/no-such-checkout` }),
+  };
+  for (const [name, broken] of Object.entries(why)) {
+    const ran: string[][] = [];
+    const spawn: Spawn = (cmd, args, o) => {
+      if (cmd !== BIN) return broken(cmd, args, o);
+      ran.push([cmd, ...args, o.cwd]);
+      return Promise.resolve({
+        out: JSON.stringify({ ok: true, key: "sk_live_FAKEFAKEFAKEFAKE" }),
+        err: "",
+        code: 0,
+        timedOut: false,
+      });
+    };
+    const r = await pwMint(home, { site: "groq", label: "l", recipe: R }, {
+      spawn,
+      findBin: () => Promise.resolve(BIN),
+    });
+    assertEquals(r.error, undefined, name);
+    assertEquals(r.key, "sk_live_FAKEFAKEFAKEFAKE", name);
+    assertEquals(ran, [[BIN, home]], name);
+  }
+});
+
+Deno.test("neither the checkout runner nor keystand-playwright can start: one clear line with the fix", async () => {
+  const home = await homeWith();
+  const denied: Spawn = () => Promise.reject(new Deno.errors.NotCapable("Requires run access"));
+  for (const bin of [null, "/opt/keystand/bin/keystand-playwright"]) {
+    const o = { spawn: denied, findBin: () => Promise.resolve(bin) };
+    for (
+      const r of [
+        await pwMint(home, { site: "groq", label: "l", recipe: R }, o),
+        await pwRevoke(home, {}, o),
+        await pwRows(home, { url: "https://x.example", domains: [] }, o),
+      ]
+    ) {
+      assertEquals(r.errorInfo.kind, "no-runner");
+      assert(r.error.includes("reinstall Keystand") && !r.error.includes("\n"), r.error);
+      assert(!r.error.includes("/usr/bin/deno") && !r.error.includes("Requires run access"), r.error);
+    }
+  }
+});
+
+Deno.test("a runner that started and then failed is not run again by the other one", async () => {
+  const home = await homeWith();
+  let calls = 0;
+  let threw = false;
+  try {
+    await pwMint(home, { site: "groq", label: "l", recipe: R }, {
+      findBin: () => Promise.resolve("/opt/keystand/bin/keystand-playwright"),
+      spawn: () => {
+        calls++;
+        return Promise.reject(new Error("lost the child after it started"));
+      },
+    });
+  } catch {
+    threw = true;
+  }
+  assertEquals([calls, threw], [1, true]);
 });
 
 Deno.test("pwMint: failures come back in the helper's own error kinds, never a key", async () => {

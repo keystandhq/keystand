@@ -477,10 +477,11 @@ export async function cmdPairPlaywright(c: Ctx, flags: Flags, io: PwIO = realPwI
     return 2;
   }
   const prev = await readBrowser(c.home);
-  // A checkout recorded before is kept only where there is no shipped runner: a release would run that old code forever.
-  if (!runner && !(await io.shipsRunner?.())) runner = prev.playwright?.runner ?? null;
   // a pairing is this one only if it is the same profile folder of the same Chrome
   const before = pwPairings(prev).find((p) => p.profile === profile && sameChromeDir(p.chromeDir, chromeDir));
+  // Re-pairing the same Chrome profile keeps the checkout it recorded, only where there is no shipped runner (a release
+  // would run that old code forever). No other pairing inherits one.
+  if (!runner && !(await io.shipsRunner?.())) runner = before?.runner ?? null;
   // with --to the human is choosing where the token lives, so it is asked for (or piped) rather than looked up
   // Google Chrome's standard folder is "no folder", however it was named
   const dir = chromeDir !== null && !sameChromeDir(chromeDir, null) ? chromeDir : null;

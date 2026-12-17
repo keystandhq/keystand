@@ -1,7 +1,7 @@
 // A get through Playwright instead of the Keystand extension (docs/browser-backend.md). The helper does everything it does
 // for an extension mint (reuse, approval, ledger, stores, check); only the browser step differs: this starts the runner
-// (tools/pw_job.ts under deno, in the checkout `keystand pair playwright --runner` recorded) with one job on stdin and
-// reads one JSON line back. The runner needs playwright-core, which the compiled binaries do not carry (zero dependencies).
+// (keystand-playwright, or tools/pw_job.ts under deno in the checkout `keystand pair playwright --runner` recorded, when
+// this process may run that) with one job on stdin and reads one JSON line back. The runner needs playwright-core, which the compiled binaries do not carry (zero dependencies).
 // The key comes back on the pipe once, into this process's memory: never a command line, never the child's environment,
 // never a log. The child's environment is built from scratch (a short allowlist), not inherited.
 import { type BrowserConfig, chromeAccount, pwPairings, readBrowser } from "../cli/browser.ts";
@@ -62,6 +62,10 @@ export function childEnv(get: (n: string) => string | undefined): Record<string,
   }
   return e;
 }
+
+/** The OS or this process's permissions refused to start the program (not allowed, not there, its folder gone). */
+const neverStarted = (e: unknown) =>
+  e instanceof Deno.errors.NotCapable || e instanceof Deno.errors.PermissionDenied || e instanceof Deno.errors.NotFound;
 
 const fail = (error: string, kind: string): Obj => ({ error, errorInfo: { kind, step: null, action: null } });
 
@@ -213,41 +217,55 @@ async function pwRun(
   const cfg = await readBrowser(home);
   const pw = o.profile ? pwPairings(cfg).find((p) => p.profile === o.profile) : cfg.playwright;
   if (o.profile && !pw) return { fail: fail("that Chrome profile is not paired (keystand pair list)", "bad-job") };
-  // a checkout recorded at pairing (development), else the keystand-playwright binary installed beside the helper
-  const bin = pw && !pw.runner ? await (o.findBin ?? findRunnerBin)() : null;
-  if (!pw || (!pw.runner && !bin)) {
-    return {
-      fail: fail(
-        "the browser is Playwright but keystand-playwright was not found: reinstall Keystand (it ships beside `keystand`), " +
-          "then run `keystand start`",
-        "no-runner",
-      ),
-    };
-  }
-  const stdin = JSON.stringify({
+  const stdin = pw && JSON.stringify({
     ...payload,
     profileDirectory: pw.profile,
     ...(pw.chromeDir ? { chromeDir: pw.chromeDir } : {}),
   });
-  const r = await (o.spawn ?? realSpawn)(
-    pw.runner ? pw.runner.deno : bin!,
-    pw.runner ? ["run", "-A", "--no-prompt", "tools/pw_job.ts"] : [],
-    {
-      cwd: pw.runner ? pw.runner.dir : home,
-      // a name the helper's own permissions don't list reads as absent, never an error
-      env: childEnv(
-        o.env ?? ((n) => {
-          try {
-            return Deno.env.get(n);
-          } catch {
-            return undefined;
-          }
-        }),
+  const start = async (cmd: string, args: string[], cwd: string) => {
+    try {
+      return await (o.spawn ?? realSpawn)(cmd, args, {
+        cwd,
+        // a name the helper's own permissions don't list reads as absent, never an error
+        env: childEnv(
+          o.env ?? ((n) => {
+            try {
+              return Deno.env.get(n);
+            } catch {
+              return undefined;
+            }
+          }),
+        ),
+        stdin: stdin!,
+        ms,
+      });
+    } catch (e) {
+      if (neverStarted(e)) return null;
+      throw e;
+    }
+  };
+  // A checkout recorded at pairing (development), else the keystand-playwright binary installed beside the helper. The
+  // installed helper may not run a recorded deno (no --allow-run for it), and a checkout can move: only when the process
+  // never started, so nothing has run yet, the job goes to the binary.
+  let r = pw?.runner
+    ? await start(pw.runner.deno, ["run", "-A", "--no-prompt", "tools/pw_job.ts"], pw.runner.dir)
+    : null;
+  if (pw && !r) {
+    const bin = await (o.findBin ?? findRunnerBin)();
+    if (bin) r = await start(bin, [], home);
+  }
+  if (!r) {
+    return {
+      fail: fail(
+        pw?.runner
+          ? "this Playwright pairing runs from a Keystand checkout, which this helper can't start, and keystand-playwright " +
+            "could not be run: reinstall Keystand (it ships beside `keystand`), then run `keystand start`"
+          : "the browser is Playwright but keystand-playwright was not found: reinstall Keystand (it ships beside `keystand`), " +
+            "then run `keystand start`",
+        "no-runner",
       ),
-      stdin,
-      ms,
-    },
-  );
+    };
+  }
   if (r.timedOut) {
     return {
       fail: {
