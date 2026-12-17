@@ -701,6 +701,7 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }): Promise<Res> {
       res.siteRecord = pinned || existingPin;
       // docs/agent-sign-in.md: sign-in, terms and consent events go in the key's history
       for (const [kind, det] of signinHistory(seen.signin, site, recipe.domains ?? [])) {
+        if (kind === "account") res.notes = [...(res.notes ?? []), `${site}: ${det}`];
         await fl.addEvent(res.key_id, kind, det);
       }
     }

@@ -12,6 +12,7 @@ import {
   type SigninPolicy,
   signInSSO,
 } from "../../tools/pw_signin.ts";
+import { accountOf } from "../../tools/pw_signin.ts";
 
 const HAVE = !!(Deno.env.get("KEYSTAND_PW_CORE") || Deno.env.get("KEYSTAND_PW_LIVE"));
 const plan = {
@@ -441,12 +442,13 @@ Deno.test({
   },
 });
 
-// A sign-up link can make an account for someone who only meant to sign in: it is followed only on the site's own word.
+// With sign_up on, the site's sign-up link is tried once per run when signing in does not get in, whether the site said
+// there is no account or said nothing at all (the person's decision, 2026-12-17: an account is better than none).
 for (const said of [null, "No account found"]) {
   Deno.test({
     name: said
       ? "playwright sign-in: 'no account found' after the Google press presses the site's sign-up link once"
-      : "playwright sign-in: a slow login page that says nothing about a missing account never gets its sign-up link pressed",
+      : "playwright sign-in: a login page where the Google press does nothing gets its sign-up link pressed once, never twice",
     ignore: !HAVE,
     async fn() {
       const login = `<!doctype html><title>Sign in</title><h1>Sign in</h1><div id=m></div>
@@ -468,8 +470,8 @@ for (const said of [null, "No account found"]) {
           policy: ALLOW,
         });
         assertEquals(r.ok, false, JSON.stringify(r));
-        assertEquals(asked, said ? 1 : 0, JSON.stringify(r));
-        assertEquals(r.steps.filter((x) => /signup-link\/clicked/.test(x)).length, said ? 1 : 0);
+        assertEquals(asked, 1, JSON.stringify(r));
+        assertEquals(r.steps.filter((x) => /signup-link\/clicked/.test(x)).length, 1);
       });
     },
   });
@@ -749,3 +751,172 @@ for (
     },
   });
 }
+
+// "You have no account here yet" must not read as a password wall (Render, New Relic; 2026-12-17). Two shapes: the site
+// sends the provider press back to its own sign-up page with the sentence on it, or back to its login page with the
+// sentence and an inline "sign up" link. Both sign-up pages make the account with their Google button and no password.
+const PW = `<input type=email placeholder=Email><input type=password placeholder=Password>`;
+function noAccountSite(shape: "register" | "login-link", said: boolean) {
+  const g = (to: string, words = "Continue with Google") =>
+    `<button onclick="location.href='https://accounts.google.com/v3/signin/accountchooser?to=${to}'">${words}</button>`;
+  const register = `<!doctype html><title>Start building</title><h1>Start building</h1>
+    ${said ? "<div>Google account does not exist. Please sign up.</div>" : ""}
+    <form onsubmit="document.title='submitted';return false">${PW}<button>Create account</button></form>${g("new")}`;
+  const login = `<!doctype html><title>Log in</title><h1>Log in to see your data</h1>
+    ${
+    said
+      ? '<p>No user found. Contact your administrator to grant you access, or you can <a href="https://demo.test/signup">sign up</a> for a new organization.</p>'
+      : '<p>New here? You can <a href="https://demo.test/signup">sign up</a> for a new organization.</p>'
+  }
+    <form onsubmit="return false">${PW}<button>Log in</button></form>${g("back", "Sign in with Google")}
+    <a href="https://demo.test/signup">Create a free account</a>`;
+  const signup =
+    `<!doctype html><title>Sign up</title><h1>Create your free account.</h1><input type=email placeholder="Company Email">
+    ${g("new", "<span>Sign up with Google</span> <span>Sign up with Google</span>")}`;
+  return { register, login, signup, back: shape === "register" ? "/register" : "/login" };
+}
+for (const shape of ["register", "login-link"] as const) {
+  for (const [said, signUp] of [[true, true], [true, false], [false, true]] as const) {
+    Deno.test({
+      name: `playwright sign-in: no account yet (${shape}), ${said ? "the site says so" : "nothing said"}, sign_up ${
+        signUp ? "on: the sign-up's Google button makes the account" : "off: nothing more is pressed"
+      }`,
+      ignore: !HAVE,
+      async fn() {
+        const site = noAccountSite(shape, said);
+        const dir = await Deno.makeTempDir({ prefix: "keystand-pw-signin-" });
+        const s = await launchFresh(dir);
+        try {
+          // deno-lint-ignore no-explicit-any
+          const page = s.page as any;
+          let made = 0, asked = 0;
+          const html = (body: string) => ({ status: 200, contentType: "text/html", body });
+          // deno-lint-ignore no-explicit-any
+          await page.context().route("https://accounts.google.com/**", (r: any) => {
+            const to = new URL(r.request().url()).searchParams.get("to");
+            if (to === "new") made++;
+            asked++;
+            const next = to === "new"
+              ? "https://demo.test/keys"
+              : `https://demo.test${site.back}${shape === "register" ? "" : "?again=1"}`;
+            return r.fulfill(
+              html(
+                chooser("me@example.org").replace(
+                  /https:\/\/accounts\.google\.com\/signin\/oauth\/consent[^"']*/g,
+                  next,
+                ),
+              ),
+            );
+          });
+          // deno-lint-ignore no-explicit-any
+          await page.context().route("https://demo.test/**", (r: any) => {
+            const u = new URL(r.request().url());
+            if (u.pathname === "/keys") return r.fulfill(html(KEYS));
+            if (u.pathname === "/signup") return r.fulfill(html(site.signup));
+            if (u.pathname === "/register") return r.fulfill(html(site.register));
+            if (shape === "register") {
+              return r.fulfill(html(`<!doctype html><title>Sign in</title><h1>Sign in</h1>${PW}
+                <button onclick="location.href='https://accounts.google.com/v3/signin/accountchooser?to=back'">Continue with Google</button>`));
+            }
+            // before the press the login page says nothing
+            return r.fulfill(html(u.searchParams.has("again") ? site.login : noAccountSite(shape, false).login));
+          });
+          await page.goto("https://demo.test/login");
+          const fns = await loadSigninFns(`${ROOT}/extension`);
+          const r = await signInSSO(page, { ...plan, loginPatterns: ["/login", "/register", "/signup"] }, fns, {
+            profile: "me@example.org",
+            providers: ["google"],
+            policy: { ...ALLOW, sign_up: signUp },
+          });
+          const note = JSON.stringify(r);
+          if (signUp) {
+            assert(r.ok, note);
+            assertEquals(made, 1, note);
+            assertEquals(r.steps.filter((x) => /signup-link\/clicked/.test(x)).length, 1, note);
+            assertEquals(accountOf(r.steps), said ? "signed_up" : "unknown", note);
+          } else {
+            assertEquals(r.ok, false, note);
+            assertEquals(made, 0, note);
+            assertEquals(r.steps.filter((x) => /signup-link\/clicked/.test(x)).length, 0, note);
+          }
+          assert(asked >= 1, note);
+          assert(await page.title() !== "submitted", note);
+        } finally {
+          await s.close();
+          await Deno.remove(dir, { recursive: true }).catch(() => {});
+        }
+      },
+    });
+  }
+}
+
+Deno.test("pw sign-in: what a run did about the account, from its fixed-word steps", () => {
+  assertEquals(accountOf(null), "session");
+  assertEquals(accountOf(["signed in at demo.test/keys"]), "session");
+  assertEquals(accountOf(["site -> sso/clicked", "provider:google -> chooser/clicked", "signed in at x"]), "signed_in");
+  assertEquals(accountOf(["site -> sso/clicked", "provider:google -> consent/clicked"]), "signed_up");
+  assertEquals(accountOf(["site -> sso/clicked", "site -> signup-link/clicked", "site -> sso/clicked"]), "signed_up");
+  assertEquals(accountOf(["site -> signup-link/clicked (tried sign-up)", "site -> sso/clicked"]), "unknown");
+  assertEquals(
+    accountOf(["site -> signup-link/clicked (tried sign-up)", "site -> sso/clicked", "site -> onboarding/clicked"]),
+    "signed_up",
+  );
+  assertEquals(accountOf(["site -> sso/clicked", "welcome: skip"]), "signed_up");
+});
+
+Deno.test({
+  name:
+    "playwright sign-in: a sign-up's 'please provide the following details' page, everything already filled, is continued (New Relic)",
+  ignore: !HAVE,
+  async fn() {
+    const email = "jane.doe@example.org";
+    const toDetails = consent("To continue, Google will share your name, email address with Demo.").replace(
+      "https://demo.test/keys",
+      "https://demo.test/oauth2/authresp",
+    );
+    await withSite({ chooser: chooser(email), consent: toDetails }, async (page, fns) => {
+      // deno-lint-ignore no-explicit-any
+      await page.context().route("https://demo.test/oauth2/authresp", (r: any) =>
+        r.fulfill({
+          status: 200,
+          contentType: "text/html",
+          body: `<!doctype html><div>Please provide the following details.</div>
+            <label for=dn>Display Name</label><input id=dn value="Jane">
+            <label for=rg>Account Region</label><select id=rg><option value="" disabled>Account Region</option>
+            <option value=us01 selected>United States</option><option value=eu01>Europe</option></select>
+            <button onclick="location = '/keys'">Continue</button><button>Cancel</button>
+            <a href="/register">Create account</a> <a href="/login">Log in</a>`,
+        }));
+      const r = await signInSSO(page, plan, fns, { profile: email, providers: ["google"], policy: ALLOW });
+      assert(r.ok, JSON.stringify(r));
+      assert(r.steps.some((x) => x.includes("onboarding/clicked")), JSON.stringify(r));
+      assertEquals(accountOf(r.steps), "signed_up");
+      assertEquals(page.url(), "https://demo.test/keys");
+    });
+  },
+});
+
+Deno.test({
+  name: "playwright sign-in: 'Welcome to <site>' over provider buttons with Skip for now is the login page (Z.ai)",
+  ignore: !HAVE,
+  async fn() {
+    const email = "jane.doe@example.org";
+    const login = `<!doctype html><h1>Welcome to Demo</h1><p>Unlock all features by logging in</p>
+      <button onclick="location = 'https://accounts.google.com/v3/signin/accountchooser'">Continue with Google</button>
+      <button>Continue with Email</button>
+      <button onclick="location = 'https://demo.test/guest'">Skip for now</button>`;
+    await withSite(
+      {
+        chooser: chooser(email),
+        consent: consent("To continue, Google will share your name, email address with Demo."),
+        login,
+      },
+      async (page, fns) => {
+        const r = await signInSSO(page, plan, fns, { profile: email, providers: ["google"], policy: ALLOW });
+        assert(!r.steps.some((x) => x.includes("onboarding/clicked")), JSON.stringify(r));
+        assert(r.ok, JSON.stringify(r));
+        assertEquals(page.url(), "https://demo.test/keys");
+      },
+    );
+  },
+});
