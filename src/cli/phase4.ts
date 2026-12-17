@@ -17,7 +17,7 @@ import { InvalidIdent } from "../core/idents.ts";
 import { forAgent, human, result } from "../core/result.ts";
 import { exportJson, importJson, ledgerStatus } from "../core/db.ts";
 import { resolveRecipe, userRecipeProblem } from "../core/resolve.ts";
-import { closeFlow, flowFor } from "../helper/phase4.ts";
+import { browserIsPlaywright, closeFlow, flowFor } from "../helper/phase4.ts";
 import { type Flow, Project, projectRoot, setOn, storeEnv } from "../helper/flow.ts";
 import { Secret, StoreError, StoreStatus } from "../helper/stores/base.ts";
 import { STORES } from "../helper/stores/registry.ts";
@@ -583,6 +583,13 @@ export const revokeUi = { ask: (q: string): string | null => prompt(q) };
 
 /** opts.confirmedAtTty: the caller (`revoke --site S --discovered`) already asked this person about this key at a real
  * terminal. Not reachable from the command line. */
+/** The line `revoke --yes` prints before the run. Not on Playwright, which has no popup, except for a key `discover`
+ * found: that one is only ever approved in the popup (or by a typed yes). Words only; the helper decides who asks. */
+export async function revokePopupAdvice(home: string, cwd: string, e: Obj): Promise<string | null> {
+  if (!isFoundKey(e) && await browserIsPlaywright(home, cwd)) return null;
+  return "keystand: if Keystand asks, approve it in the Keystand popup (Chrome toolbar)";
+}
+
 export async function cmdRevoke(
   c: Ctx,
   pos: string[],
@@ -681,7 +688,8 @@ export async function cmdRevoke(
     }
   }
   if (driverOf(f) === "human" && !ttyYes) {
-    c.err("keystand: if Keystand asks, approve it in the Keystand popup (Chrome toolbar)");
+    const advice = await revokePopupAdvice(c.home, Deno.cwd(), e);
+    if (advice) c.err(advice);
   }
   let st: number, r: any;
   try {

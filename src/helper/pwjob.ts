@@ -300,15 +300,20 @@ async function pwRun(
     if (bin) r = await start(bin, [], home);
   }
   if (!r) {
+    // `neverRan`: no process was started at all, so nothing was clicked. A get drops its pending row on this and on
+    // nothing a runner says: errorOf() below never copies the field from the runner's answer.
     return {
-      fail: fail(
-        pw?.runner
-          ? "this Playwright pairing runs from a Keystand checkout, which this helper can't start, and keystand-playwright " +
-            "could not be run: reinstall Keystand (it ships beside `keystand`), then run `keystand start`"
-          : "the browser is Playwright but keystand-playwright was not found: run `keystand pair playwright` in your terminal " +
-            "and it will offer to add it",
-        "no-runner",
-      ),
+      fail: {
+        neverRan: true,
+        ...fail(
+          pw?.runner
+            ? "this Playwright pairing runs from a Keystand checkout, which this helper can't start, and keystand-playwright " +
+              "could not be run: reinstall Keystand (it ships beside `keystand`), then run `keystand start`"
+            : "the browser is Playwright but keystand-playwright was not found: run `keystand pair playwright` in your terminal " +
+              "and it will offer to add it",
+          "no-runner",
+        ),
+      },
     };
   }
   if (r.timedOut) {
