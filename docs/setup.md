@@ -15,6 +15,7 @@ Keystand setup
                   read sign-in codes from your email
      Good to know keys are saved in .env, which your agents can read
      You confirm  you are 18 or older. If a site asks, Keystand confirms that for you
+     Terms: https://keystand.dev/terms/
 
      Press Enter for yes, or n for no:
 

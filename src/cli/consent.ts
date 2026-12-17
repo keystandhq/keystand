@@ -145,13 +145,13 @@ export async function cmdConsent(
 }
 
 /** Show the disclosure and record a yes (Enter, y or yes). The caller has checked there is a terminal.
- * `step` is setup's "1/3  " in front of the question; without it (`keystand consent`) the terms line is shown. */
+ * `step` is setup's "1/3  " in front of the question. The terms link is always shown: a yes accepts them. */
 export async function askConsent(c: Ctx, term: Term, now = () => Date.now(), step = ""): Promise<boolean> {
   const pad = "     ";
   c.out(step + (c.ui ? paint(c.ui, QUESTION, "bold") : QUESTION));
   c.out("");
   for (const l of DISCLOSURE) c.out(pad + l);
-  if (!step) c.out(pad + TERMS_LINE);
+  c.out(pad + (c.ui ? paint(c.ui, TERMS_LINE, "dim") : TERMS_LINE));
   c.out("");
   if (!enterForYes(term, pad, c.ui ?? null)) return false;
   await recordTerminalConsent(c.home, TERMS_VERSION, now());
