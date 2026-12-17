@@ -24,7 +24,7 @@ export const DISCLOSURE: readonly string[] = [
   "             read sign-in codes from your email",
   "It won't     see your passwords, solve captchas, pay for anything",
   "Good to know keys are saved in .env, which your agents can read",
-  "You confirm  you are 18 or older, and Keystand says so if a site asks",
+  "You confirm  you are 18 or older. If a site asks, Keystand confirms that for you",
 ];
 export const TERMS_LINE = "Terms: https://keystand.dev/terms/";
 export const QUESTION = "Let Keystand use your Chrome?";

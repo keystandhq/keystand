@@ -450,6 +450,7 @@ fakeTest(
         if (extra.length) assertEquals(a.perms, [...RECIPES[s].perms].sort(), `${s}: the default perms`);
         assertEquals(Object.keys(a.policy).sort(), [
           "accept_terms",
+          "age_confirmed",
           "consent",
           "delete_click_approval",
           "email_codes",
