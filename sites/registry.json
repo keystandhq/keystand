@@ -1733,6 +1733,17 @@
       "evidence": [
         "recipes/cal.json (maintainer-verified: key)"
       ]
+    },
+    "sambanova": {
+      "domains": [
+        "sambanova.ai",
+        "cloud.sambanova.ai",
+        "api.sambanova.ai"
+      ],
+      "reviewed": "2026-12-17",
+      "evidence": [
+        "recipes/sambanova.json (maintainer-verified: key)"
+      ]
     }
   }
 }
