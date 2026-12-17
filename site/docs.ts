@@ -680,7 +680,7 @@ ${pre(`${CLI} stores\n${CLI} get groq --to op:vault=Dev`)}
 <h2 id="first-key">Your first key</h2>
 <p>Log in to the site in Chrome (say, <a href="/get/groq/">Groq</a>). Then, from your project folder:</p>
 ${pre(`<span class="t-dim">$</span> ${CLI} get groq --to op:vault=Dev\n<span class="t-dim">  opening console.groq.com in your browser…</span>\n<span class="t-ok">ok</span>  GROQ_API_KEY saved to 1Password (vault Dev)`)}
-<p>Run it again and ${BRAND} reuses the same key instead of making a new one. Each <a href="/get/">API key page</a> has the exact command for its site. Comparing sites: <a href="/free-ai-api-keys/">free tiers</a> for all ${sites}.</p>
+<p>Run it again and ${BRAND} reuses the same key instead of making a new one. Each <a href="/get/">API key page</a> has the exact command for its site. Comparing sites: <a href="/free-ai-api-keys/">which of the ${sites} have a free tier</a>.</p>
 <h2 id="next">Next</h2>
 <ul>
 <li>The whole first run, step by step: <a href="/docs/guides/first-key/">Get your first key</a>.</li>

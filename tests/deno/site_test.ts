@@ -1,7 +1,7 @@
 // The public site: builds from repo data, leaks nothing key- or person-shaped, every page has its SEO basics,
 // key pages follow the content rules (site/STYLE.md), and the docs cover every command the CLI has.
 import { assert, assertEquals } from "./_assert.ts";
-import { build, MAX_STEPS, PROPS, WORKS_WITH } from "../../site/build.ts";
+import { build, freeLead, freePeriod, MAX_STEPS, PROPS, WORKS_WITH } from "../../site/build.ts";
 import {
   cmdUrl,
   COMMANDS,
@@ -78,14 +78,64 @@ Deno.test("site builds, and no page carries an email or a key-shaped string", ()
     }
   }));
 
-Deno.test("the free-tier hub lists every site, has a markdown twin, and home and docs link it", () =>
+/** site/data by site id, for checking the free hub against the facts. */
+// deno-lint-ignore no-explicit-any
+const sitePages: Record<string, any> = Object.fromEntries(
+  [...Deno.readDirSync(new URL("../../site/data", import.meta.url))]
+    .filter((e) => e.name.endsWith(".json"))
+    .map((e) => JSON.parse(Deno.readTextFileSync(new URL(`../../site/data/${e.name}`, import.meta.url))))
+    .map((d) => [d.site, d]),
+);
+
+Deno.test("the free-tier hub: grouped cards with a logo tile, the command and only the badges the data supports", () =>
+  withSite(async (out) => {
+    const html = await read(out, "free-ai-api-keys/index.html");
+    const md = await read(out, "free-ai-api-keys.md");
+    const groups = [...html.matchAll(/<section class="fk-g[^"]*" id="([a-z-]+)"/g)].map((m) => m[1]);
+    assertEquals(groups[0], "llm-tokens", "LLM tokens first");
+    const jump = html.match(/<nav class="fk-jump"[^>]*>([\s\S]*?)<\/nav>/)?.[1] ?? "";
+    assertEquals([...jump.matchAll(/href="#([a-z-]+)"/g)].map((m) => m[1]), groups, "one chip per group");
+    const cards = [...html.matchAll(/<li class="fk-card"[\s\S]*?<\/li>/g)].map((m) => m[0]);
+    const free = Object.values(sitePages).filter((d) => d.pricing?.value?.freeTier === true);
+    assertEquals(cards.length, free.length, "one card per free tier, each site once");
+    for (const d of free) {
+      const card = cards.find((c) => c.includes(`data-site="${d.site}"`));
+      assert(card, `card for ${d.site}`);
+      assert(/class="tile tile-lg/.test(card), `logo tile for ${d.site}`);
+      assert(card.includes(`data-copy="keystand get ${d.site}"`), `command for ${d.site}`);
+      const need = d.pricing.value.cardRequired ?? d.signup?.value?.card ?? null;
+      assertEquals(card.includes("No card needed"), need === false, `no-card badge for ${d.site}`);
+      assertEquals(card.includes("Card needed"), need === true, `card badge for ${d.site}`);
+      assert(md.includes(`\`keystand get ${d.site}\``), `${d.site} in the markdown twin`);
+      // the big figure is a number from the site's own facts
+      const lead = card.match(/<p class="fk-lead"><b>([^<]+)<\/b>/)?.[1];
+      for (const n of lead?.replace(/,/g, "").match(/\d+/g) ?? []) {
+        assert(String(d.pricing.value.free ?? "").replace(/,/g, "").includes(n), `${d.site}: ${n} is in its facts`);
+      }
+    }
+  }));
+
+Deno.test("the free-tier hub: a renewing or credits badge only when the pricing text says which", () => {
+  assertEquals(freePeriod("1,000 free API credits per month"), "month");
+  assertEquals(freePeriod("Free models allow 50 requests a day"), "day");
+  assertEquals(freePeriod("A one-time $5 promotional credit"), "once");
+  assertEquals(freePeriod("Free for up to 50,000 monthly retained users"), null);
+  assertEquals(freePeriod("Free at $0 per seat / month with 512 MB of file storage"), null);
+  assertEquals(freePeriod("The Starter plan has no monthly fee"), null);
+  assertEquals(freePeriod("$100 in free credits with 2 concurrent sessions"), null);
+  assertEquals(freeLead("tavily", "1,000 free API credits per month"), ["1,000", "credits / month"]);
+  assertEquals(freeLead("tavily", "500 free API credits per month"), null);
+});
+
+Deno.test("the free-tier hub lists every site with a free tier, has a markdown twin, and home and docs link it", () =>
   withSite(async (out, files) => {
     assert(files.includes("free-ai-api-keys/index.html") && files.includes("free-ai-api-keys.md"));
     const free = await read(out, "free-ai-api-keys/index.html");
     assert(free.includes('rel="alternate"'), "alternate markdown link in the free hub");
     for (const rel of keyPages(files)) {
       const site = rel.split("/")[1];
-      assert(free.includes(`href="/get/${site}/"`), `row for ${site} in the free hub`);
+      const isFree = sitePages[site].pricing?.value?.freeTier === true;
+      assertEquals(free.includes(`href="/get/${site}/"`), isFree, `${site} is on the free hub iff its data says free`);
       assert((await read(out, `get/${site}.md`)).includes("/free-ai-api-keys/"), `free-tier link in ${site}.md`);
     }
     for (const page of ["index.html", "docs/index.html"]) {

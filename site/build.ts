@@ -994,7 +994,7 @@ function renderMd(p: Page, all: Page[]): string {
       ...changes.map((c) => `- ${c.date}: ${c.text}${c.source ? ` (${c.source})` : ""}`),
     );
   }
-  out.push("", `Free tiers for all ${all.length} sites, compared: ${SITE_URL}/free-ai-api-keys/`);
+  out.push("", `Every site with a free tier, compared: ${SITE_URL}/free-ai-api-keys/`);
   return out.join("\n").replace(/\n{3,}/g, "\n\n").trim() + "\n";
 }
 
@@ -1409,58 +1409,321 @@ ${directory(pages)}
 
 // ---------- the free-tier comparison hub ----------
 
-// Everything here is computed from the per-site facts: no invented numbers, the lede is arithmetic.
+// Everything here is computed from the per-site facts: no invented numbers, the counts are arithmetic.
+
+/** Only sites whose data says there is a free tier are on the page. */
+const isFree = (p: Page) => facts(p).pricing.freeTier === true;
+
+/** true / false only when the data says so (pricing, or a sign-up we watched); null when nobody wrote it down. */
+function cardNeeded(p: Page): boolean | null {
+  return facts(p).pricing.cardRequired ?? p.data.signup?.value?.card ?? null;
+}
+const noCard = (p: Page) => cardNeeded(p) === false;
+
+type FreePeriod = "day" | "month" | "once";
+const PERIOD_BADGE: Record<FreePeriod, string> = {
+  day: "Free every day",
+  month: "Free every month",
+  once: "Free credits to start",
+};
+/** Renewing or a one-off, only when the pricing text itself says which. A price ("$0 / month") and a user cap
+ * ("monthly active users") say nothing about the allowance. */
+export function freePeriod(text: string): FreePeriod | null {
+  const t = text.replace(/\$0[^,.]*?\/\s*mo(nth|\.)?/gi, "").replace(/no monthly fee/gi, "")
+    .replace(/monthly (active|retained)[^,.]*/gi, "");
+  if (/\bmonthly\b|\b(a|per|every|each) month\b|\/\s*month\b/i.test(t)) return "month";
+  if (/\bdaily\b|\b(a|per|every|each) day\b/i.test(t)) return "day";
+  if (/\bone-time\b|\bfirst [\d,.]+ (million )?tokens\b|\bcredits? with no expiration\b/i.test(t)) return "once";
+  return null;
+}
+const freeText = (p: Page): string => {
+  const t = facts(p).pricing.free;
+  return typeof t === "string" && t ? t : "Has a free tier.";
+};
+const periodRank = (p: Page) => ["day", "month", "once", null].indexOf(freePeriod(freeText(p)));
+
+/** Renewing first, then credits to start, then the rest; no-card first inside each. */
 function freeRows(pages: Page[]): Page[] {
-  const rank = (p: Page) => (facts(p).pricing.freeTier === true ? 0 : facts(p).pricing.freeTier === null ? 1 : 2);
-  return [...pages].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
+  const rank = (p: Page) => Math.max(periodRank(p), 1) * 2 + (noCard(p) ? 0 : 1);
+  return pages.filter(isFree).sort((a, b) => rank(a) - rank(b) || short(a).localeCompare(short(b)));
+}
+
+/** The number people scan for, big on the card: [amount, unit]. Picked from the site's `pricing.value.free`; it is
+ * shown only while every number in it still appears in that text, so an edited fact drops it. */
+const FREE_LEAD: Record<string, [string, string]> = {
+  openrouter: ["50", "requests / day"],
+  cerebras: ["$5", "credit, once"],
+  algolia: ["10K", "searches / month"],
+  apify: ["$5", "usage / month"],
+  exa: ["$10", "credits / month"],
+  firecrawl: ["1,000", "credits / month"],
+  parallel: ["$5", "/ month"],
+  tavily: ["1,000", "credits / month"],
+  webshare: ["1GB", "bandwidth / month"],
+  assemblyai: ["185", "hours of transcription"],
+  cartesia: ["20,000", "credits / month"],
+  deepgram: ["$200", "in credits"],
+  elevenlabs: ["10,000", "characters"],
+  speechmatics: ["$100", "in credits"],
+  voyage: ["200M", "tokens"],
+  pinecone: ["2 GB", "of vectors"],
+  composio: ["10,000", "tool calls / month"],
+  e2b: ["$100", "credit, once"],
+  "trigger-dev": ["$5", "compute / month"],
+  clerk: ["50,000", "users"],
+  cloudflare: ["100,000", "requests / day"],
+  neon: ["100", "projects"],
+  netlify: ["300", "credits / month"],
+  railway: ["$5", "usage / month"],
+  supabase: ["500 MB", "database"],
+  upstash: ["500K", "commands / month"],
+  vercel: ["100 GB", "transfer / month"],
+  mailgun: ["100", "emails / day"],
+  postmark: ["100", "emails / month"],
+  resend: ["3,000", "emails / month"],
+  braintrust: ["10k", "scores"],
+  langfuse: ["50k", "units / month"],
+  logfire: ["10M", "records / month"],
+  posthog: ["1M", "events / month"],
+  sentry: ["5,000", "errors / month"],
+  airtable: ["1,000", "API calls / month"],
+  atlassian: ["10", "users"],
+  doppler: ["3", "users"],
+  github: ["2,000", "CI minutes / month"],
+  gitlab: ["400", "CI minutes / month"],
+  linear: ["250", "issues"],
+  notion: ["512 MB", "file storage"],
+  slack: ["90 days", "of history"],
+};
+export function freeLead(site: string, text: string): [string, string] | null {
+  const lead = FREE_LEAD[site];
+  if (!lead) return null;
+  const flat = text.replace(/,/g, "");
+  const nums = lead[0].replace(/,/g, "").match(/\d+/g) ?? [];
+  return nums.every((n) => new RegExp(`(?<!\\d)${n}(?!\\d)`).test(flat)) ? lead : null;
+}
+
+/** What you get for free, in the words a person would say. A site sits in one group: its own entry in `sites`, else
+ * its category's group, else the last one. LLM tokens first. */
+const FREE_GROUPS: {
+  id: string;
+  name: string;
+  chip: string;
+  line: string;
+  cats: string[];
+  sites?: string[];
+  hue: number;
+  icon: string;
+}[] = [
+  {
+    id: "llm-tokens",
+    name: "Free LLM tokens",
+    chip: "LLM tokens",
+    line: "Chat and code models to build on.",
+    cats: ["llm-inference"],
+    hue: 226,
+    icon: '<path d="M21 12a8 8 0 0 1-8 8H4l2.2-2.6A8 8 0 1 1 21 12Z"/><path d="M9 12h.01M13 12h.01M17 12h.01"/>',
+  },
+  {
+    id: "web-search",
+    name: "Free web search and scraping",
+    chip: "Web search",
+    line: "Let your agent look things up and read pages.",
+    cats: ["search", "social-data"],
+    sites: ["apify", "webshare"],
+    hue: 190,
+    icon: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/>',
+  },
+  {
+    id: "voice",
+    name: "Free voice",
+    chip: "Voice",
+    line: "Speech to text and text to speech.",
+    cats: ["speech"],
+    hue: 280,
+    icon: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',
+  },
+  {
+    id: "images-video",
+    name: "Free images and video",
+    chip: "Images and video",
+    line: "Generate pictures and clips.",
+    cats: ["image-video"],
+    hue: 326,
+    icon: '<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.6"/><path d="m21 16-5-5-9 9"/>',
+  },
+  {
+    id: "memory",
+    name: "Free embeddings and vector search",
+    chip: "Agent memory",
+    line: "Memory for your agent.",
+    cats: ["embeddings", "vector-db"],
+    hue: 256,
+    icon:
+      '<circle cx="6" cy="18" r="2.2"/><circle cx="18" cy="15" r="2.2"/><circle cx="11" cy="6" r="2.2"/><path d="m7.2 16.2 2.8-8.3m2.3-.3 4.6 5.7M8.1 17.6l7.7-2"/>',
+  },
+  {
+    id: "agent-tools",
+    name: "Free agent tools",
+    chip: "Agent tools",
+    line: "Sandboxes, tool calls and background jobs.",
+    cats: [],
+    sites: ["composio", "e2b", "trigger-dev"],
+    hue: 24,
+    icon: '<rect x="4" y="8" width="16" height="12" rx="4"/><path d="M12 8V4m-3 9h.01M15 13h.01M9.5 16.5h5"/>',
+  },
+  {
+    id: "backend",
+    name: "Free databases and hosting",
+    chip: "Database and hosting",
+    line: "Somewhere to put the app and its data.",
+    cats: ["database", "hosting", "auth"],
+    hue: 152,
+    icon:
+      '<ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
+  },
+  {
+    id: "email",
+    name: "Free email and texts",
+    chip: "Email and texts",
+    line: "Send from your app.",
+    cats: ["email"],
+    sites: ["twilio"],
+    hue: 350,
+    icon: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="m4 7 8 6 8-6"/>',
+  },
+  {
+    id: "logs",
+    name: "Free logs and analytics",
+    chip: "Logs and analytics",
+    line: "See what broke and who showed up.",
+    cats: ["observability"],
+    hue: 42,
+    icon: '<path d="M3 12h4l3-8 4 16 3-8h4"/>',
+  },
+  {
+    id: "work",
+    name: "Free apps to work in",
+    chip: "Work apps",
+    line: "Code, docs, issues, secrets and payments.",
+    cats: ["devtools", "productivity", "payments", "messaging"],
+    sites: ["airtable"],
+    hue: 210,
+    icon: '<rect x="3" y="7" width="18" height="13" rx="3"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 13h18"/>',
+  },
+];
+function freeGroups(pages: Page[]) {
+  const rows = freeRows(pages);
+  const group = (p: Page) =>
+    FREE_GROUPS.find((g) => g.sites?.includes(p.site)) ??
+      FREE_GROUPS.find((g) => g.cats.includes(p.data.category)) ?? FREE_GROUPS.at(-1)!;
+  return FREE_GROUPS.map((g) => ({ ...g, pages: rows.filter((p) => group(p) === g) })).filter((g) => g.pages.length);
+}
+
+/** The company tile. Brands without a vendored logo get their initial on their own colour (stable per site). */
+function freeTile(p: Page): string {
+  if (ICONS[p.site]?.kind === "simple-icons") return tile(p, "lg");
+  let h = 0;
+  for (const c of p.site) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return `<span class="tile tile-lg fk-mono" style="--h:${h % 360}" aria-hidden="true">${
+    esc(short(p).replace(/^[^A-Za-z0-9]+/, "").slice(0, 1).toUpperCase())
+  }</span>`;
+}
+
+const FK_CHECK =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg>';
+
+function freeCard(p: Page): string {
+  const cmd = `${CLI} get ${p.site}`;
+  const text = freeText(p), lead = freeLead(p.site, text), period = freePeriod(text), card = cardNeeded(p);
+  const badges = [
+    period && `<span class="fk-badge fk-b-${period === "once" ? "once" : "renews"}">${PERIOD_BADGE[period]}</span>`,
+    card === false && `<span class="fk-badge fk-b-nocard">${FK_CHECK}No card needed</span>`,
+    card === true && `<span class="fk-badge fk-b-card">Card needed</span>`,
+  ].filter(Boolean).join("");
+  return `<li class="fk-card"${card === false ? " data-nocard" : ""} data-site="${esc(p.site)}" data-search="${
+    esc(searchHay(p))
+  }">
+    <div class="fk-top">${freeTile(p)}<h3><a href="/get/${p.site}/">${esc(short(p))}</a></h3></div>
+    ${lead ? `<p class="fk-lead"><b>${esc(lead[0])}</b> <span>${esc(lead[1])}</span></p>` : ""}
+    <p class="fk-what">${esc(text)}</p>
+    ${badges ? `<div class="fk-badges">${badges}</div>` : ""}
+    <div class="cmd" data-copy="${esc(cmd)}"><code>${esc(cmd)}</code></div>
+  </li>`;
 }
 
 function renderFreeHtml(pages: Page[]): string {
   const rows = freeRows(pages);
-  const freeN = pages.filter((p) => facts(p).pricing.freeTier === true).length;
-  const cardFreeN = pages.filter((p) => facts(p).pricing.freeTier === true && facts(p).pricing.cardRequired === true)
-    .length;
+  const groups = freeGroups(pages);
+  const freeN = rows.length;
+  const noCardN = rows.filter(noCard).length;
   const total = pages.length;
   const url = `${SITE_URL}/free-ai-api-keys/`;
   const title = `Free API keys: ${freeN} of ${total} sites have one (${new Date().getFullYear()}) · ${BRAND}`;
-  const cardBit = cardFreeN === 0
-    ? "none of them needs a card first"
-    : `${cardFreeN} of them ${cardFreeN === 1 ? "asks" : "ask"} for a card first`;
   const desc =
-    `${freeN} of the ${total} sites we have checked have a free tier; ${cardBit}. The env var for each, and one command that gets the key.`;
-  const cell = (v: boolean | null) => (v === true ? "yes" : v === false ? "no" : "not checked");
-  const links = (ps: Page[]) => ps.map((p) => `<a href="/get/${p.site}/">${esc(short(p))}</a>`).join(", ");
-  const noCard = rows.filter((p) => facts(p).pricing.freeTier === true && facts(p).pricing.cardRequired !== true);
-  const withCard = rows.filter((p) => facts(p).pricing.freeTier === true && facts(p).pricing.cardRequired === true);
-  const noFree = rows.filter((p) => facts(p).pricing.freeTier === false);
-  const unchecked = rows.filter((p) => facts(p).pricing.freeTier === null);
-  const groups = [
-    noCard.length &&
-    `<h2 id="no-card">Free API keys with no card needed (${noCard.length})</h2><p>${links(noCard)}.</p>`,
-    withCard.length &&
-    `<h2 id="card-first">Free tier, but a card first (${withCard.length})</h2><p>${links(withCard)}.</p>`,
-    noFree.length && `<h2 id="paid-only">No free tier (${noFree.length})</h2><p>${links(noFree)}.</p>`,
-    unchecked.length && `<h2 id="not-checked">Not checked yet (${unchecked.length})</h2><p>${links(unchecked)}.</p>`,
-  ].filter(Boolean).join("\n  ");
-  const body = `<div class="wrap">
-  <nav class="crumbs" aria-label="Breadcrumb"><a href="/get/">${SECTION}</a><span aria-hidden="true">›</span>Free tiers</nav>
-  <header class="page-head">
-    <h1>Free API keys, compared</h1>
-    <p class="lede">${freeN} of the ${total} sites below have a free tier; ${cardBit}. Each row links to that site's page: what the API does, pricing, limits and the one command that gets the key.</p>
-  </header>
-  ${groups}
-  <h2 id="table">All ${total} sites in one table</h2>
-  <div class="table-wrap"><table><thead><tr><th>Site</th><th>Free tier</th><th>Card needed</th><th>Paid from</th><th>Env var</th><th>Pricing read</th></tr></thead><tbody>${
+    `Free LLM tokens, web search, voice, databases and more: ${freeN} APIs with a free tier, ${noCardN} with no card needed. One command gets each key.`;
+  const counts = (ps: Page[]) => `<i class="n-all">${ps.length}</i><i class="n-nocard">${ps.filter(noCard).length}</i>`;
+  const svg = (icon: string) =>
+    `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icon}</svg>`;
+  // the header's scatter of logos: marks we have vendored, from sites on this page
+  const art = rows.filter((p) => ICONS[p.site]?.kind === "simple-icons");
+  const pick = [
+    "google-ai-studio",
+    "openrouter",
+    "github",
+    "supabase",
+    "elevenlabs",
+    "posthog",
+    "vercel",
+    "algolia",
+    "cloudflare",
+    "resend",
+    "deepgram",
+    "neon",
+  ].map((id) => art.find((p) => p.site === id)).filter((p): p is Page => !!p);
+  for (const p of art) if (pick.length < 12 && !pick.includes(p)) pick.push(p);
+  const filter = (id: string, label: string, on = false) =>
+    `<label for="fk-${id}"><input type="radio" name="fk" id="fk-${id}"${on ? " checked" : ""}>${label}</label>`;
+  const body = `<div class="wrap fk">
+  <header class="fk-head"><div class="fk-head-copy">
+    <nav class="crumbs" aria-label="Breadcrumb"><a href="/get/">${SECTION}</a><span aria-hidden="true">›</span>Free tiers</nav>
+    <h1><span>Free API keys.</span> <span>Build something tonight.</span></h1>
+    <p class="lede">${freeN} free tiers, ${noCardN} with no card needed. Pick one and copy the command.</p>
+  </div>
+  <div class="fk-art" aria-hidden="true">${pick.map((p) => tile(p, "lg")).join("")}</div></header>
+  <div class="fk-bar">
+    <div class="fk-bar-top"><p class="fk-want">I want free&hellip;</p>
+    <fieldset class="fk-filter"><legend class="fk-sr">Show</legend>${filter("all", "All", true)}${
+    filter("nocard", `${FK_CHECK}No card needed`)
+  }</fieldset></div>
+    <nav class="fk-jump" aria-label="I want free">${
+    groups.map((g) =>
+      `<a href="#${g.id}" style="--h:${g.hue}"${g.pages.some(noCard) ? " data-nocard" : ""}>${svg(g.icon)}${
+        esc(g.chip)
+      }${counts(g.pages)}</a>`
+    ).join("")
+  }</nav>
+  </div>
+  ${
+    groups.map((g, i) =>
+      `<section class="fk-g${i ? "" : " fk-first"}" id="${g.id}" style="--h:${g.hue}" data-cat-group>
+  <div class="fk-gh"><span class="fk-gi">${svg(g.icon)}</span><div><h2>${esc(g.name)}<small>${
+        counts(g.pages)
+      }</small></h2><p>${esc(g.line)}</p></div></div>
+  <ul class="fk-grid">${g.pages.map(freeCard).join("\n")}</ul>
+</section>`
+    ).join("\n  ")
+  }
+  <details class="fk-table" id="table"><summary>All ${freeN} in one table</summary>
+  <div class="table-wrap"><table><thead><tr><th>Site</th><th>Card needed</th><th>Paid from</th><th>Env var</th><th>Pricing read</th></tr></thead><tbody>${
     rows.map((p) => {
       const f = facts(p);
-      return `<tr><td><a href="/get/${p.site}/">${esc(short(p))}</a></td><td>${cell(f.pricing.freeTier)}</td><td>${
-        cell(f.pricing.cardRequired)
-      }</td><td>${esc(pricedFrom(p) ?? "see its page")}</td><td>${
-        f.env ? `<code>${esc(f.env)}</code>` : "not stated"
-      }</td><td>${f.checked ?? "not yet"}</td></tr>`;
+      return `<tr><td><a href="/get/${p.site}/">${esc(short(p))}</a></td><td>${cardCell(p)}</td><td>${
+        esc(pricedFrom(p) ?? "see its page")
+      }</td><td>${f.env ? `<code>${esc(f.env)}</code>` : "not stated"}</td><td>${f.checked ?? "not yet"}</td></tr>`;
     }).join("")
-  }</tbody></table></div>
-  <p class="cat-others">Dates are when we last checked the site's own pages. <a href="/get/">Every site</a>, page by page. Get any of them: <code>${CLI} get &lt;site&gt;</code>.</p>
+  }</tbody></table></div></details>
+  <p class="fk-foot">From each provider's own pages; dates are in the table. <a href="/get/">Every site, free or not</a>.</p>
 </div>`;
   const ld = [
     {
@@ -1472,31 +1735,52 @@ function renderFreeHtml(pages: Page[]): string {
         { "@type": "ListItem", position: 3, name: "Free API keys", item: url },
       ],
     },
+    {
+      "@context": "https://schema.org",
+      "@type": "ItemList",
+      name: "API keys with a free tier",
+      itemListElement: groups.flatMap((g) => g.pages).filter(live).map((p, i) => ({
+        "@type": "ListItem",
+        position: i + 1,
+        name: keyTitle(p),
+        url: `${SITE_URL}/get/${p.site}/`,
+      })),
+    },
   ];
   return layout({ title, desc, url, body, ld, nav: "sites", alternate: `${SITE_URL}/free-ai-api-keys.md` });
 }
 
+function cardCell(p: Page): string {
+  const card = cardNeeded(p);
+  return card === true ? "yes" : card === false ? "no" : "not checked";
+}
+
 function renderFreeMd(pages: Page[]): string {
   const rows = freeRows(pages);
-  const freeN = pages.filter((p) => facts(p).pricing.freeTier === true).length;
   const out: string[] = [
     `# Free API keys, compared`,
     "",
-    `${freeN} of the ${pages.length} sites we have checked have a free tier. Each row links to that site's page: what the API does, pricing, limits and the one command that gets the key.`,
-    "",
-    "| Site | Free tier | Card needed | Paid from | Env var |",
-    "|---|---|---|---|---|",
+    `${rows.length} of the ${pages.length} sites we have checked have a free tier, ${
+      rows.filter(noCard).length
+    } with no card needed. Each row links to that site's page. Get any of them: \`${CLI} get <site>\`.`,
   ];
-  const cell = (v: boolean | null) => (v === true ? "yes" : v === false ? "no" : "not checked");
-  for (const p of rows) {
-    const f = facts(p);
+  for (const g of freeGroups(pages)) {
     out.push(
-      `| [${short(p)}](${SITE_URL}/get/${p.site}/) | ${cell(f.pricing.freeTier)} | ${cell(f.pricing.cardRequired)} | ${
-        pricedFrom(p) ?? "see its page"
-      } | ${f.env ?? "not stated"} |`,
+      "",
+      `## ${g.name}`,
+      "",
+      "| Site | What you get | Card needed | Paid from | Env var | Command |",
+      "|---|---|---|---|---|---|",
     );
+    for (const p of g.pages) {
+      out.push(
+        `| [${short(p)}](${SITE_URL}/get/${p.site}/) | ${freeText(p).replace(/\|/g, "\\|")} | ${cardCell(p)} | ${
+          pricedFrom(p) ?? "see its page"
+        } | ${facts(p).env ?? "not stated"} | \`${CLI} get ${p.site}\` |`,
+      );
+    }
   }
-  out.push("", `Dates for each site's last check are on its page. Get any of them: \`${CLI} get <site>\`.`);
+  out.push("", `Dates for each site's last check are on its page. Sites with no free tier: ${SITE_URL}/get/`);
   return out.join("\n").replace(/\n{3,}/g, "\n\n").trim() + "\n";
 }
 
@@ -1670,7 +1954,7 @@ export async function build(out = OUT): Promise<string[]> {
       "",
       "## Compare",
       "",
-      `- [Free API keys, compared](${SITE_URL}/free-ai-api-keys.md): which of the ${pages.length} sites have a free tier, which want a card, and the env var each key goes in`,
+      `- [Free API keys, compared](${SITE_URL}/free-ai-api-keys.md): the sites with a free tier, grouped by what you get free, which want a card, and the env var each key goes in`,
       "",
       "## Data",
       "",
