@@ -11,13 +11,16 @@ Keystand setup
 
 1/3  Let Keystand use your Chrome?
 
-     It will      sign in, make API keys, delete them,
-                  read sign-in codes from your email
-     Keys go to   1Password
-     You confirm  you are 18 or older. If a site asks, Keystand confirms that for you
-     Terms: https://keystand.dev/terms/
+     You're saying yes to three things:
 
-     Press Enter for yes, or n for no:
+     • That Keystand can sign in for you, make and delete API keys,
+       and read sign-in codes from your email
+     • That you are 18 or older. If a site asks, Keystand confirms that for you
+     • That you accept the terms: https://keystand.dev/terms/
+
+     Keys go to 1Password
+
+     Press Enter for yes to all three, or n for no:
 
 2/3  How much should Keystand do for you?
 

@@ -34,7 +34,7 @@ Deno.test("consent: a typed yes at a terminal is recorded once, with the version
   assertEquals(await cmdConsent(c, [], {}, term(true, "yes", asked), () => Date.parse("2026-12-16T10:00:00Z")), 0);
   assertEquals(asked.length, 1);
   assert(text().includes("Let Keystand use your Chrome?"), text());
-  assert(text().includes("Terms: https://keystand.dev/terms/"), text());
+  assert(text().includes("That you accept the terms: https://keystand.dev/terms/"), text());
   for (const l of DISCLOSURE) assert(text().includes(l), l);
   const row = await terminalConsent(home);
   assertEquals(row?.profile, TERMINAL_PROFILE);
@@ -153,8 +153,8 @@ Deno.test("consent: it says where keys will go: the vault in use, a vault it can
   const { home } = await ctx();
   const none = () => Promise.resolve(null);
   const op = (b: string) => Promise.resolve(b === "op" ? "/usr/local/bin/op" : null);
-  assertEquals(await keysLine(home, none), "Keys go to   .env");
-  assertEquals(await keysLine(home, op), "Keys go to   1Password");
+  assertEquals(await keysLine(home, none), "Keys go to .env");
+  assertEquals(await keysLine(home, op), "Keys go to 1Password");
   await Deno.writeTextFile(`${home}/config.json`, JSON.stringify({ default: ["env", "doppler"] }));
-  assertEquals(await keysLine(home, op), "Keys go to   Doppler");
+  assertEquals(await keysLine(home, op), "Keys go to Doppler");
 });

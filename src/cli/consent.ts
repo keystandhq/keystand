@@ -34,9 +34,12 @@ export const TERMS_VERSION = "2026-12-17";
 
 /** What the person agrees to. Short on purpose: it must be read before the yes. */
 export const DISCLOSURE: readonly string[] = [
-  "It will      sign in, make API keys, delete them,",
-  "             read sign-in codes from your email",
-  "You confirm  you are 18 or older. If a site asks, Keystand confirms that for you",
+  "You're saying yes to three things:",
+  "",
+  "• That Keystand can sign in for you, make and delete API keys,",
+  "  and read sign-in codes from your email",
+  "• That you are 18 or older. If a site asks, Keystand confirms that for you",
+  "• That you accept the terms: https://keystand.dev/terms/",
 ];
 const VAULTS: [store: string, bin: string, name: string][] = [
   ["op", "op", "1Password"],
@@ -54,27 +57,26 @@ export async function keysLine(home: string, which = resolveBin): Promise<string
     if (Array.isArray(d?.default)) chosen = d.default;
   } catch { /* no config yet */ }
   const using = VAULTS.find(([store]) => chosen.includes(store));
-  if (using) return `Keys go to   ${using[2]}`;
+  if (using) return `Keys go to ${using[2]}`;
   for (const [, bin, name] of VAULTS) {
-    if (await which(bin).catch(() => null)) return `Keys go to   ${name}`;
+    if (await which(bin).catch(() => null)) return `Keys go to ${name}`;
   }
-  return "Keys go to   .env";
+  return "Keys go to .env";
 }
 
-export const TERMS_LINE = "Terms: https://keystand.dev/terms/";
 export const QUESTION = "Let Keystand use your Chrome?";
 
 /** The one way setup and consent ask yes or no: Enter or y is yes, n is no. No answer at all (Ctrl-D) is no. */
-export function enterForYes(term: Term, pad = "     ", ui: Ui | null = null): boolean {
+export function enterForYes(term: Term, pad = "     ", ui: Ui | null = null, yes = "yes"): boolean {
   const q = ui
     ? [
       paint(ui, "Press", "dim"),
       paint(ui, "Enter", "cyan"),
-      paint(ui, "for yes, or", "dim"),
+      paint(ui, `for ${yes}, or`, "dim"),
       paint(ui, "n", "cyan"),
       paint(ui, "for no:", "dim"),
     ].join(" ")
-    : "Press Enter for yes, or n for no:";
+    : `Press Enter for ${yes}, or n for no:`;
   for (let i = 0; i < 3; i++) {
     const raw = term.ask(pad + q);
     if (raw === null) return false;
@@ -173,12 +175,12 @@ export async function askConsent(c: Ctx, term: Term, now = () => Date.now(), ste
   const pad = "     ";
   c.out(step + (c.ui ? paint(c.ui, QUESTION, "bold") : QUESTION));
   c.out("");
-  const lines = [...DISCLOSURE];
-  lines.splice(2, 0, await keysLine(c.home));
-  for (const l of lines) c.out(pad + l);
-  c.out(pad + (c.ui ? paint(c.ui, TERMS_LINE, "dim") : TERMS_LINE));
+  for (const l of DISCLOSURE) c.out(l ? pad + l : "");
   c.out("");
-  if (!enterForYes(term, pad, c.ui ?? null)) return false;
+  const keys = await keysLine(c.home);
+  c.out(pad + (c.ui ? paint(c.ui, keys, "dim") : keys));
+  c.out("");
+  if (!enterForYes(term, pad, c.ui ?? null, "yes to all three")) return false;
   await recordTerminalConsent(c.home, TERMS_VERSION, now());
   return true;
 }
