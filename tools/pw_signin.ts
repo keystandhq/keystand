@@ -316,7 +316,17 @@ export async function signInSSO(
       // site's own sign-in page is named for a provider we may use ("Continue with Google"); nothing else is clicked.
       nativeTried = true;
       // deno-lint-ignore no-explicit-any
-      const loc = (cur as any).getByRole("button", { name: new RegExp(`\\b(${providers.join("|")})\\b`, "i") });
+      const c = cur as any;
+      // An <a> with no href has no role at all (Auth0 Lock's "Continue with Google", on Zilliz): it is the button too,
+      // but only when its whole text is the provider's button words. An <a href> stays a link and is not pressed here.
+      const loc = c.getByRole("button", { name: new RegExp(`\\b(${providers.join("|")})\\b`, "i") }).or(
+        c.locator("a:not([href])", {
+          hasText: new RegExp(
+            `^\\s*((continue|sign ?in|log ?in|sign ?up) with )(${providers.join("|")})\\s*$`,
+            "i",
+          ),
+        }),
+      ).filter({ visible: true });
       if ((await loc.count().catch(() => 0)) === 1) {
         await loc.first().click({ timeout: 5000 }).catch(() => {});
         steps.push(`${where} -> sso/native-click`);

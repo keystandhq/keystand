@@ -252,3 +252,50 @@ pwTest({
     });
   },
 });
+
+// Zilliz (Auth0 Lock): the provider button is an <a> with no href, drawn after the password form.
+for (
+  const [name, button, pressed] of [
+    [
+      "an <a> with no href that takes only a real click is pressed",
+      `<a id=g type=button>Continue with Google</a>`,
+      true,
+    ],
+    [
+      "an <a href> with the same words is not given the real click",
+      `<a id=g href="#docs">Continue with Google</a>`,
+      false,
+    ],
+    [
+      "an <a> with no href that only mentions Google is not pressed",
+      `<a id=g>How to continue with Google Cloud</a>`,
+      false,
+    ],
+  ] as const
+) {
+  pwTest({
+    name: `sign-in: under a password form, ${name}`,
+    ignore: !HAVE,
+    async fn() {
+      const pages = signupPages("", `<!doctype html><h1>API Keys</h1>`);
+      pages[`${G}/signin/oauth/consent`] = pages[`${G}/signin/oauth/consent`].replace("/organizations/new", "/keys");
+      pages["https://demo.test/login"] = `<!doctype html><h1>Log in</h1>
+        <form onsubmit="return false"><input type=email name=email><input type=password><button>Log In</button></form>
+        <div id=w></div><script>setTimeout(() => {
+          document.getElementById("w").innerHTML = ${JSON.stringify(button)};
+          document.getElementById("g").addEventListener("click", (e) => {
+            if (e.isTrusted) location = "${G}/v3/signin/accountchooser"; else e.preventDefault(); }); }, 2500);</script>`;
+      await withPages(pages, async (page) => {
+        await page.goto("https://demo.test/login");
+        const r = await signInSSO(page, ssoPlan, await loadSigninFns(`${ROOT}/extension`), {
+          profile: "me@example.org",
+          providers: ["google"],
+          policy: ALLOW,
+        });
+        assertEquals(r.ok, pressed, JSON.stringify(r));
+        assertEquals(new URL(page.url()).hostname === "demo.test", true);
+        if (pressed) assertEquals(r.steps.at(-1), "signed in at demo.test/keys");
+      });
+    },
+  });
+}

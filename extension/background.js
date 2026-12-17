@@ -1150,6 +1150,15 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
       await sleep(500);
       continue;
     }
+    // A login form whose provider buttons come a moment after it (Auth0 Lock on Zilliz, ~2 s) reads as a password form
+    // with nothing filled in: look again for up to 8 s before calling it that. Nothing is pressed.
+    if (r.outcome === "stopped" && /^password-(empty|signup)$/.test(r.reason || "") && where === "site" && !route && ssoOk && !tried.sso
+      && (tried.formAt == null || Date.now() - tried.formAt < 8000)) {
+      if (tried.formAt == null) tried.formAt = Date.now();
+      n--;
+      await sleep(500);
+      continue;
+    }
     // Any stop on the site's page: a CAPTCHA that came up meanwhile is the real reason (DeepSeek's Google press brought
     // up an hCaptcha; the routine then fell to the password form and said "password-empty", 2026-12-15).
     if (r.outcome === "stopped" && where === "site" && r.reason !== "captcha" && await captchaAfterPress(cur, where, 0)) return captchaStop(r.route);
