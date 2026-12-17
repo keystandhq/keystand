@@ -79,7 +79,7 @@ keystand perms <key_id|site> [--set p1,p2] [--add p] [--rm p] [--scope k=v] [--u
                                      # show/record a key's perms and scope (not checked with the site)
 keystand consent [withdraw] [--json]  # allow Keystand to automate Chrome (a typed yes at a terminal; the Playwright way needs it)
 keystand terms <site> [--json]        # what signing up for the site means agreeing to (from a recorded sign-up)
-keystand pair playwright --profile "Profile 1"   # the token goes to a gitignored .env.pw in the project, else ~/.keystand/playwright/<profile>.env
+keystand pair playwright --profile "Profile 1"   # the token goes to ~/.keystand/playwright.json (user-wide, 0600)
 keystand pair playwright --to file:PATH|doppler:project=P,config=C|keychain   # or choose where
 keystand setup [--json]               # once per machine: helper + pairing, consent, approvals, telemetry, and
                                      # Bash(keystand:*) in Claude Code's permissions.allow after a TTY yes

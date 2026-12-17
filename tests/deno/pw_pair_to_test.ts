@@ -68,27 +68,22 @@ Deno.test("pair --to: the token goes there and not to the Keychain, is never pri
   await Deno.remove(home, { recursive: true });
 });
 
-import { defaultPlace } from "../../src/helper/pwplace.ts";
+import { removeUserToken, userPlace } from "../../src/helper/pwplace.ts";
 
-Deno.test("default place: .env.pw in a project that ignores it, else a file under the home folder", async () => {
-  const git = (d: string, ...a: string[]) => new Deno.Command("git", { args: ["-C", d, ...a] }).output();
-  const home = await Deno.makeTempDir(), proj = await Deno.makeTempDir();
+Deno.test("user file: profiles side by side, 0600 in a 0700 folder, removable one at a time", async () => {
+  const home = (await Deno.makeTempDir()) + "/ks";
   fs.allow(home);
-  fs.allow(proj);
-  await git(proj, "init", "-q");
-  // not ignored: the home folder, never the project
-  const a = await defaultPlace("Profile 2", proj, home);
-  assertEquals(a, { kind: "file", path: `${home}/playwright/Profile-2.env` });
-  assertEquals((await Deno.stat(`${home}/playwright`)).mode! & 0o777, 0o700);
-  // ignored: the project's .env.pw
-  await Deno.writeTextFile(`${proj}/.gitignore`, ".env.pw\n");
-  const real = await Deno.realPath(proj);
-  assertEquals(await defaultPlace("Default", proj, home), { kind: "file", path: `${real}/.env.pw` });
-  // no project at all: the home folder
-  const bare = await Deno.makeTempDir();
-  fs.allow(bare);
-  assertEquals((await defaultPlace("Default", bare, home) as { path: string }).path, `${home}/playwright/Default.env`);
-  for (const d of [home, proj, bare]) await Deno.remove(d, { recursive: true });
+  const a = userPlace(home, "Default"), b = userPlace(home, "Profile 2"), t2 = "y".repeat(43);
+  assertEquals(await writePlace(a, TOKEN), null);
+  assertEquals(await writePlace(b, t2), null);
+  assertEquals(await readPlace(a), TOKEN);
+  assertEquals(await readPlace(b), t2);
+  assertEquals((await Deno.stat(`${home}/playwright.json`)).mode! & 0o777, 0o600);
+  assertEquals((await Deno.stat(home)).mode! & 0o777, 0o700);
+  assert(typeof (await writePlace(userPlace(home, "../x"), TOKEN)) === "string");
+  await removeUserToken(`${home}/playwright.json`, "Default");
+  assertEquals(await readPlace(a), null);
+  assertEquals(await readPlace(b), t2);
 });
 
 Deno.test("pair without --to saves to the default file, not the Keychain, and the runner finds it", async () => {
@@ -107,7 +102,7 @@ Deno.test("pair without --to saves to the default file, not the Keychain, and th
     },
     doppler: () => Promise.resolve(null),
     place: { read: readPlace, write: writePlace },
-    defaultPlace: (profile, _cwd, h) => defaultPlace(profile, home, h), // home has no project: the home folder
+    userFile: true,
     term: { stdinTty: () => false, hidden: () => Promise.resolve(null), stdin: () => Promise.resolve(TOKEN) },
     now: () => new Date(),
   };
@@ -116,13 +111,13 @@ Deno.test("pair without --to saves to the default file, not the Keychain, and th
   // deno-lint-ignore no-explicit-any
   assertEquals(await cmdPairPlaywright(c as any, { "--stdin": true }, io), 0);
   assertEquals(kc.size, 0);
-  const file = `${home}/playwright/Default.env`;
-  assertEquals(await Deno.readTextFile(file), `PLAYWRIGHT_MCP_EXTENSION_TOKEN=${TOKEN}\n`);
+  const file = `${home}/playwright.json`;
+  assertEquals(JSON.parse(await Deno.readTextFile(file)), { Default: TOKEN });
   assertEquals((await Deno.stat(file)).mode! & 0o777, 0o600);
   assert(!said.join("\n").includes(TOKEN));
   const b = await readBrowser(home);
-  assertEquals(b.playwright?.where, "file");
-  assertEquals(b.playwright?.place, { kind: "file", path: file });
+  assertEquals(b.playwright?.where, "user");
+  assertEquals(b.playwright?.place, { kind: "user", path: file, profile: "Default" });
   assertEquals((await findPwToken("Default", io, home))?.token, TOKEN);
   // a token kept in the Keychain by an older pairing is still found
   const old = fakeLegacy(io, "Profile 9", "k".repeat(43));

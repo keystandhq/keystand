@@ -63,7 +63,7 @@ Playwright Extension: checking Chrome profile "Default"... not found.
 Install it: https://chromewebstore.google.com/detail/playwright-extension/mmlmfjhmonkocbjadbfplnigmagldckm
 Press Enter when it is installed (s to skip):
 Open the extension, copy its token, paste it here (nothing shows):
-Connecting... connected (3 tabs). The token is in a file (`.env.pw` in a project that gitignores it, else `~/.keystand/playwright/Default.env`); Keystand never prints it.
+Connecting... connected (3 tabs). The token is in `~/.keystand/playwright.json`; Keystand never prints it.
 Browser: playwright (Chrome profile Default).  Change it any time: keystand pair playwright | keystand settings set browser keystand
 ```
 
@@ -71,7 +71,7 @@ The same step is `keystand pair playwright [--profile Default]` for people who s
 `keystand pair <code>`:
 
 ```
-keystand pair playwright           pair the Playwright Extension (token prompt, connection test, a gitignored file)
+keystand pair playwright           pair the Playwright Extension (token prompt, connection test, `~/.keystand/playwright.json`)
 keystand pair list                 both kinds: "keystand  Default  engine 12" / "playwright  Default  token stored"
 keystand pair revoke playwright    forget the token (the extension can also regenerate it)
 ```
@@ -104,7 +104,7 @@ touch the helper's authentication, so they need their own review.
 ## Security notes
 
 - The Playwright token is as strong as a logged-in browser. It is asked for at a prompt that shows nothing, kept in a
-  0600 file (`.env.pw` only where git ignores it, else under `~/.keystand/playwright/`), never on a command line, in `.env`, in a log or in an agent's view. `pair revoke playwright` and
+  0600 file, `~/.keystand/playwright.json` (user-wide, any folder: the token only works against Playwright on this machine, so that is an acceptable trade-off), never on a command line, in `.env`, in a log or in an agent's view. `pair revoke playwright` and
   regenerating it in the extension both cut it off.
 - Only one client can hold the Playwright Extension at a time. `keystand-pw` waits or fails with a clear line when
   another tool (a Playwright MCP session) has it.

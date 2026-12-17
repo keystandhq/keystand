@@ -41,7 +41,7 @@ of its own, but each step is one Playwright call, so the mapping is direct:
 - `tools/` (not in the compiled CLI: they load playwright-core and the extension's own sign-in routine):
   - `pw_connect.ts`: `launchFresh(dir)` (a signed-out Chrome profile) and `connectExtension()` (the Playwright
     Extension, `extension://chrome/<profile>`, playwright-core 1.66 or later). The token that skips the extension's
-    connect click comes from the environment (`PLAYWRIGHT_MCP_EXTENSION_TOKEN`), the place saved at pairing (a `.env.pw` file or `~/.keystand/playwright/<profile>.env`, Doppler or another file), then the Keychain for older pairings and
+    connect click comes from the environment (`PLAYWRIGHT_MCP_EXTENSION_TOKEN`), `~/.keystand/playwright.json` (the default, read from any folder) or the place saved at pairing (Doppler or a file from `--to`), then the Keychain for older pairings and
     is paired with `keystand pair playwright`; it lets a local program drive the signed-in Chrome, so it is a secret.
   - `pw_signin.ts`: Google, GitHub or Microsoft sign-in with the extension's own `signInPage` (extension/signin.js)
     doing the looking and deciding: the profile's own account, basic-identity consent only, stops on a passkey, CAPTCHA,

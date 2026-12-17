@@ -1,7 +1,7 @@
 // `keystand pair playwright`: pair Keystand with the Playwright Extension in a Chrome profile, as the alternative to the Keystand
 // extension's 6-digit code (docs/browser-backend.md). The extension's token is looked for in the vault first (the environment, the
 // Keychain, Doppler) and used if found; otherwise it is asked for at a prompt that shows nothing (or read from a pipe), checked for
-// shape, and kept in a file (a gitignored .env.pw in the project, else ~/.keystand/playwright/<profile>.env; --to chooses the
+// shape, and kept in a file (~/.keystand/playwright.json, one user-level file for every folder; --to chooses the
 // Keychain, Doppler or another file). It is never printed, never on a command line, never shown to an agent.
 // The non-secret record of the pairing (which profile, when, where the token was found) is ~/.keystand/browser.json.
 import * as fs from "../core/fs.ts";
@@ -15,7 +15,15 @@ import { resolveBin } from "../helper/stores/runner.ts";
 import { TERMINAL_CONSENT_REQUIRED, terminalConsent } from "../helper/consent.ts";
 import { CONSENT_FIRST } from "./consent.ts";
 import { tokenFromCopy } from "../helper/pwclip.ts";
-import { defaultPlace, parsePlace, placeWords, type PwPlace, readPlace, writePlace } from "../helper/pwplace.ts";
+import {
+  parsePlace,
+  placeWords,
+  type PwPlace,
+  readPlace,
+  removeUserToken,
+  userPlace,
+  writePlace,
+} from "../helper/pwplace.ts";
 
 export const BROWSER_FILE = "browser.json";
 export type Backend = "keystand" | "playwright" | "both";
@@ -23,7 +31,7 @@ export type Backend = "keystand" | "playwright" | "both";
 export interface PwPairing {
   profile: string;
   at: string;
-  where: "keychain" | "environment" | "doppler" | "file";
+  where: "keychain" | "environment" | "doppler" | "file" | "user";
   /** the Google account that Chrome profile is signed in to, as Chrome named it at pairing (`get --profile <email>`) */
   account?: string;
   /** where `--to` put the token, when that is not the OS vault; read first for this profile */
@@ -68,9 +76,10 @@ export interface PwIO {
   };
   doppler: () => Promise<string | null>;
   place: { read(p: PwPlace): Promise<string | null>; write(p: PwPlace, token: string): Promise<string | null> };
-  /** where a new pairing's token goes when --to is not given (a gitignored .env.pw in the project, else a file under ~/.keystand);
-   * absent = the Keychain, as before */
-  defaultPlace?: (profile: string, cwd: string, home: string) => Promise<PwPlace>;
+  /** forget a profile's token in the user-level file */
+  forget?: (p: PwPlace) => Promise<void>;
+  /** where a new pairing's token goes when --to is not given: the user-level file in Keystand's folder; absent = the Keychain */
+  userFile?: boolean;
   /** wait for the human to press Copy in the extension (macOS); absent = ask them to paste */
   copyClick?: (profile: string, say: (s: string) => void) => Promise<string | null>;
   /** does Chrome answer with the token just saved? null = could not be tried */
@@ -88,7 +97,10 @@ export function realPwIO(): PwIO {
     keychain: { get: v.get, has: v.has, set: v.set, del: v.del },
     doppler: v.doppler,
     place: { read: readPlace, write: writePlace },
-    defaultPlace,
+    userFile: true,
+    forget: async (p) => {
+      if (p.kind === "user") await removeUserToken(p.path, p.profile);
+    },
     kind: v.kind,
     ...(Deno.build.os === "darwin" ? { copyClick: tokenFromCopy } : {}),
     ping: async (runner, profile) => {
@@ -168,6 +180,11 @@ export async function findPwToken(
 ): Promise<{ token: string; where: PwPairing["where"] } | null> {
   const all = home ? pwPairings(await readBrowser(home)) : [];
   const paired = all.find((p) => p.profile === profile);
+  // the user-level file answers for every folder, even with no pairing record
+  if (home && io.userFile) {
+    const u = parsePwToken((await io.place.read(userPlace(home, profile))) ?? "");
+    if (u && !paired?.place) return { token: u, where: "user" };
+  }
   if (paired?.place) {
     const t = parsePwToken((await io.place.read(paired.place)) ?? "");
     if (t) return { token: t, where: paired.place.kind };
@@ -285,7 +302,7 @@ export async function cmdPairPlaywright(c: Ctx, flags: Flags, io: PwIO = realPwI
         `Found the Playwright Extension token in ${
           where === "keychain"
             ? "your Keychain"
-            : where === "file"
+            : where === "file" || where === "user"
             ? "its file"
             : where === "environment"
             ? `the environment (${PW_TOKEN_ENV})`
@@ -314,7 +331,7 @@ export async function cmdPairPlaywright(c: Ctx, flags: Flags, io: PwIO = realPwI
       raw = null;
       return 1;
     }
-    if (to === null && io.defaultPlace) fresh = await io.defaultPlace(profile, Deno.cwd(), c.home);
+    if (to === null && io.userFile) fresh = userPlace(c.home, profile);
     const dest = to && to !== "keychain" ? to : fresh;
     if (dest) {
       const why = await io.place.write(dest, token);
@@ -465,7 +482,8 @@ export async function revokePlaywright(c: Ctx, io: PwIO = realPwIO(), which: str
   const gone = one ? [one] : all;
   for (const p of gone) {
     await io.keychain.del(p.profile);
-    if (p.place) c.out(`the token is still in ${placeWords(p.place)}: delete it there if you want it gone`);
+    if (p.place?.kind === "user") await io.forget?.(p.place);
+    else if (p.place) c.out(`the token is still in ${placeWords(p.place)}: delete it there if you want it gone`);
   }
   const left = all.filter((p) => !gone.includes(p));
   await writeBrowser(
