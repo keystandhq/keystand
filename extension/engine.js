@@ -9,12 +9,17 @@
 // at least one letter and one digit. A "." may sit inside a key when 8+ key characters follow it,
 // so z.ai's {32hex}.{secret} reads whole, while "...", sentence dots and "example.com" don't join.
 
-const KEY_SOURCE = "(?=[A-Za-z0-9_\\-.]*\\d)(?=[A-Za-z0-9_\\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\\-]|\\.(?=[A-Za-z0-9_\\-]{8})){23,}";
+const KEY_SOURCE =
+  "(?=[A-Za-z0-9_\\-.]*\\d)(?=[A-Za-z0-9_\\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\\-]|\\.(?=[A-Za-z0-9_\\-]{8})){23,}";
 const keyRegExp = (flags = "g") => new RegExp(KEY_SOURCE, flags);
 // Key-like strings never reach the agent: refusal diagnostics and error text use the same mask as `look`
 // (describePage). A page can carry secrets in surprising places (a project switcher button, a confirm dialog
 // listing the row), and the refusal's "what I saw" is exactly where they would leak into the CLI.
-const maskKeys = (s) => String(s || "").replace(keyRegExp(), (k) => `[KEY-LIKE ${(k.match(/^[A-Za-z]+[_\-]/) || [""])[0]}… ${k.length} chars]`);
+const maskKeys = (s) =>
+  String(s || "").replace(
+    keyRegExp(),
+    (k) => `[KEY-LIKE ${(k.match(/^[A-Za-z]+[_\-]/) || [""])[0]}… ${k.length} chars]`,
+  );
 
 // Does a pasted string look like this site's key? {ok} or {ok: false, why} (why never echoes the value).
 // shortOk: the caller checked (KRI.shortKeyFits) that a strict site key regex vouches for this shorter-than-generic key.
@@ -23,14 +28,18 @@ function validateKey(key, prefix, shortOk) {
   if (!k) return { ok: false, why: "empty" };
   if (k.length > 1024 || /\s/.test(k)) return { ok: false, why: "not a single key (spaces or too long)" };
   if (prefix && !k.startsWith(prefix)) return { ok: false, why: `should start with ${prefix}` };
-  if (!new RegExp(`^(?:${KEY_SOURCE})$`).test(k) && shortOk !== true) return { ok: false, why: "doesn't look like an API key" };
+  if (!new RegExp(`^(?:${KEY_SOURCE})$`).test(k) && shortOk !== true) {
+    return { ok: false, why: "doesn't look like an API key" };
+  }
   return { ok: true, key: k };
 }
 
 // Click, then wait for `present()`; re-click with backoff if it doesn't show up.
 // A mints step is re-clicked only if *nothing* changed (fingerprint equal, no request started):
 // minting twice is the worst failure, so any sign of life means stop and let a human finish.
-async function clickUntil({ click, present, fingerprint, sleep, mints = false, tries = 4, waitMs = 1500, backoff = [500, 1000, 2000] }) {
+async function clickUntil(
+  { click, present, fingerprint, sleep, mints = false, tries = 4, waitMs = 1500, backoff = [500, 1000, 2000] },
+) {
   const waitFor = async () => {
     for (let t = 0; t < waitMs; t += 250) {
       if (await present()) return true;
@@ -69,18 +78,26 @@ function looksLikeLogin() {
   const norm = (s) => String(s || "").replace(/\s+/g, " ").trim();
   const label = (b) => norm(b.innerText || b.value || b.getAttribute("aria-label") || b.title);
   const url = String(location.href).toLowerCase();
-  const loginUrl = /\/(log-?in|sign-?in|signin|auth|sso|session|oauth2?|authorize|realms)(?=[\/?#.]|$)|accounts\.google\.com/.test(url);
-  const ctrls = [...document.querySelectorAll("button, a, [role=button], [role=menuitem], input[type=submit]")].filter(visible);
+  const loginUrl =
+    /\/(log-?in|sign-?in|signin|auth|sso|session|oauth2?|authorize|realms)(?=[\/?#.]|$)|accounts\.google\.com/.test(
+      url,
+    );
+  const ctrls = [...document.querySelectorAll("button, a, [role=button], [role=menuitem], input[type=submit]")].filter(
+    visible,
+  );
   const signedIn = ctrls.some((b) => /^(sign ?out|log ?out|logout|signout)\b/i.test(label(b)));
-  const navLinks = [...document.querySelectorAll("nav a, [role=navigation] a, aside a, nav button, aside button")].filter(visible).length;
+  const navLinks =
+    [...document.querySelectorAll("nav a, [role=navigation] a, aside a, nav button, aside button")].filter(visible)
+      .length;
   const appPage = !loginUrl && (signedIn || navLinks >= 4);
   // A page whose path IS a sign-in path (/signin, /sign-in, /login, /log-in, /auth; after a locale or an auth/account
   // folder at most; any query: Weaviate's /signin?next=...) is a login page even when its form isn't in the page's own
   // DOM (drawn in a same-origin frame, or not drawn yet), unless it shows a signed-in app (Sign out, app navigation).
   let loginPath = false;
   try {
-    loginPath = /^(?:\/[a-z]{2}(?:-[a-z]{2})?)?(?:\/(?:auth|account|accounts|u|users?|identity|id))?\/(?:log-?in|sign-?in|auth)\/?$/i
-      .test(new URL(String(location.href)).pathname);
+    loginPath =
+      /^(?:\/[a-z]{2}(?:-[a-z]{2})?)?(?:\/(?:auth|account|accounts|u|users?|identity|id))?\/(?:log-?in|sign-?in|auth)\/?$/i
+        .test(new URL(String(location.href)).pathname);
   } catch (_) { /* no URL */ }
   if (loginPath && !signedIn && navLinks < 4) return true;
   // A sign-in dialog over an app page (Jina: "Log in" opens a modal with "Continue with Google" and an email field).
@@ -90,13 +107,19 @@ function looksLikeLogin() {
   // to sign in, so it isn't one. Since 2026-12-08 the dialog may also be a plain fixed overlay with no role at all, or
   // sit in an open shadow root; the provider control may be a div or span with a click handler; icon-font glyph names
   // inside a control ("login", "arrow_forward") are not part of its label.
-  const SSO_D = /^(continue|sign ?in|log ?in|login|sign ?up) (with|using|via) (google|github|gitlab|email|sso|microsoft|apple|azure|passkey)( account)?$/i;
-  const ASK_D = /^(log ?in|sign ?in|login|sign ?up|create (an|your) account|welcome( back)?)\b|\b(log ?in|sign ?in|sign ?up) to\b/i;
-  const NEXT_D = /^(continue|next|sign ?in|log ?in|login|continue with email|sign ?in with email|log ?in with email|send (code|link|magic link))$/i;
-  const ICON = '[aria-hidden="true"], svg, .material-icons, .material-icons-outlined, .material-icons-round, .material-symbols-outlined, .material-symbols-rounded, .q-icon, i[class*=icon], i[class*="fa-"]';
+  const SSO_D =
+    /^(continue|sign ?in|log ?in|login|sign ?up) (with|using|via) (google|github|gitlab|email|sso|microsoft|apple|azure|passkey)( account)?$/i;
+  const ASK_D =
+    /^(log ?in|sign ?in|login|sign ?up|create (an|your) account|welcome( back)?)\b|\b(log ?in|sign ?in|sign ?up) to\b/i;
+  const NEXT_D =
+    /^(continue|next|sign ?in|log ?in|login|continue with email|sign ?in with email|log ?in with email|send (code|link|magic link))$/i;
+  const ICON =
+    '[aria-hidden="true"], svg, .material-icons, .material-icons-outlined, .material-icons-round, .material-symbols-outlined, .material-symbols-rounded, .q-icon, i[class*=icon], i[class*="fa-"]';
   const plain = (el) => { // the control's own words, icon-font glyph names left out
     let icon = null;
-    try { icon = el.querySelector(ICON); } catch (_) { /* old engine */ }
+    try {
+      icon = el.querySelector(ICON);
+    } catch (_) { /* old engine */ }
     if (!icon) return el.innerText;
     const parts = [];
     const walk = (n) => {
@@ -113,7 +136,11 @@ function looksLikeLogin() {
   const deep = (sel, root) => {
     const out = [];
     const visit = (r, depth) => {
-      try { out.push(...r.querySelectorAll(sel)); } catch (_) { return; }
+      try {
+        out.push(...r.querySelectorAll(sel));
+      } catch (_) {
+        return;
+      }
       if (depth > 6) return;
       for (const x of r.querySelectorAll("*")) if (x.shadowRoot) visit(x.shadowRoot, depth + 1);
     };
@@ -123,7 +150,13 @@ function looksLikeLogin() {
   const up = (el) => el.parentElement || (el.getRootNode && el.getRootNode() !== el && el.getRootNode().host) || null;
   const CTL_D = "button, a, [role=button], [role=link], input[type=submit], [onclick], [tabindex]:not([tabindex^='-'])";
   const DIALOG_SEL = '[role=dialog], [role=alertdialog], [aria-modal="true"], dialog[open]';
-  const cs = (el) => { try { return typeof getComputedStyle === "function" ? getComputedStyle(el) : null; } catch (_) { return null; } };
+  const cs = (el) => {
+    try {
+      return typeof getComputedStyle === "function" ? getComputedStyle(el) : null;
+    } catch (_) {
+      return null;
+    }
+  };
   // the controls under root: real ones, and a div / span / li a script made clickable (where a pointer cursor starts)
   // whose short text names a provider or Continue (Vue/React click handlers leave no attribute behind)
   const ctls = (root) => {
@@ -143,9 +176,15 @@ function looksLikeLogin() {
     for (let n = up(el), i = 0; n && n !== document.body && n !== document.documentElement && i < 25; n = up(n), i++) {
       const st = cs(n);
       if (!st || st.position !== "fixed") continue;
-      if (n.closest && n.closest("header, nav, footer, [role=banner], [role=navigation], [role=contentinfo]")) return null;
+      if (n.closest && n.closest("header, nav, footer, [role=banner], [role=navigation], [role=contentinfo]")) {
+        return null;
+      }
       let r = null;
-      try { r = n.getBoundingClientRect(); } catch (_) { return null; }
+      try {
+        r = n.getBoundingClientRect();
+      } catch (_) {
+        return null;
+      }
       return r && r.width >= 200 && r.height >= 120 ? n : null;
     }
     return null;
@@ -164,10 +203,22 @@ function looksLikeLogin() {
     const heads = deep("h1, h2, h3, h4, [role=heading], legend", d).filter(visible).map((h) => norm(h.innerText));
     const lines = deep("p, div, span, label", d).filter((x) => visible(x) && !(x.children || []).length)
       .map((x) => norm(x.innerText)).filter((t) => t && t.length <= 80);
-    const asks = heads.some((t) => ASK_D.test(t)) || lines.some((t) => ASK_D.test(t)) || ASK_D.test(norm(d.getAttribute("aria-label") || ""))
-      || dc.some((b) => /^(sign ?in|log ?in|login|sign ?up)$/i.test(name(b)) || /^(sign ?in|log ?in|login|sign ?up) (with|using|via) /i.test(name(b)));
-    if (!asks || deep('input[type="password"]', d).filter(visible).some((el) => /new-password|\bnew\b|old|confirm|change/i.test([el.name, el.id, el.getAttribute("autocomplete")].join(" ")))) continue;
-    const em = deep('input[type=email], input[autocomplete~=email], input[autocomplete~=username], input[name=email]', d).filter(visible);
+    const asks = heads.some((t) => ASK_D.test(t)) || lines.some((t) => ASK_D.test(t)) ||
+      ASK_D.test(norm(d.getAttribute("aria-label") || "")) ||
+      dc.some((b) =>
+        /^(sign ?in|log ?in|login|sign ?up)$/i.test(name(b)) ||
+        /^(sign ?in|log ?in|login|sign ?up) (with|using|via) /i.test(name(b))
+      );
+    if (
+      !asks ||
+      deep('input[type="password"]', d).filter(visible).some((el) =>
+        /new-password|\bnew\b|old|confirm|change/i.test([el.name, el.id, el.getAttribute("autocomplete")].join(" "))
+      )
+    ) continue;
+    const em = deep(
+      "input[type=email], input[autocomplete~=email], input[autocomplete~=username], input[name=email]",
+      d,
+    ).filter(visible);
     if (dc.some((b) => SSO_D.test(name(b))) || (em.length === 1 && dc.some((b) => NEXT_D.test(name(b))))) return true;
   }
   // A sign-in screen drawn in the page itself at an app URL (Groq's /keys when signed out, 2026-12-15: "Continue with
@@ -190,10 +241,14 @@ function looksLikeLogin() {
     const scopeEl = pw[0].closest("form") || document.body;
     const creates = [...scopeEl.querySelectorAll("button, input[type=submit], [role=button]")].filter(visible)
       .some((b) => /^(create( an| my| your)?( free)? account|sign ?up|register)\b/i.test(label(b)));
-    const elsewhere = /^(((continue|sign ?in|log ?in|sign ?up) with )?(google|github|gitlab|microsoft)|log ?in|sign ?in|login)$/i;
+    const elsewhere =
+      /^(((continue|sign ?in|log ?in|sign ?up) with )?(google|github|gitlab|microsoft)|log ?in|sign ?in|login)$/i;
     if (creates && !signedIn && ctrls.some((b) => elsewhere.test(label(b)))) return true;
-    const attrs = (el) => [el.name, el.id, el.getAttribute("autocomplete"), el.placeholder, el.getAttribute("aria-label")].join(" ").toLowerCase();
-    const changeForm = pw.length > 1 || pw.some((el) => /new-password|\bnew\b|old|confirm|repeat|change|update/.test(attrs(el)));
+    const attrs = (el) =>
+      [el.name, el.id, el.getAttribute("autocomplete"), el.placeholder, el.getAttribute("aria-label")].join(" ")
+        .toLowerCase();
+    const changeForm = pw.length > 1 ||
+      pw.some((el) => /new-password|\bnew\b|old|confirm|repeat|change|update/.test(attrs(el)));
     const scope = pw[0].closest("form") || document.body;
     const submit = /^(sign ?in|log ?in|login|continue|next|submit)\b/i;
     const signIn = [...scope.querySelectorAll("button, input[type=submit], [role=button]")].filter(visible)
@@ -201,12 +256,20 @@ function looksLikeLogin() {
     return signIn && !changeForm;
   }
   if (appPage) return false;
-  const sso = /^(continue|sign in|log in|login|sign up) with (google|github|gitlab|email|sso|microsoft|apple|azure|passkey)$/i;
+  const sso =
+    /^(continue|sign in|log in|login|sign up) with (google|github|gitlab|email|sso|microsoft|apple|azure|passkey)$/i;
   const bare = /^(google|github|gitlab|microsoft)$/i;
   const prompt = /^(log ?in|sign ?in|login|sign ?up|create an account|welcome back)\b|\b(log ?in|sign ?in) to\b/i;
-  const headings = [...document.querySelectorAll("h1, h2, h3, [role=heading], legend")].filter(visible).map((h) => norm(h.innerText));
-  const signInPrompt = headings.some((t) => prompt.test(t)) || ctrls.some((b) => /^(sign ?in|log ?in|login|sign ?up)$/i.test(label(b)));
-  const email = [...document.querySelectorAll('input[type=email], input[autocomplete~=email], input[autocomplete~=username], input[name=email], input[name=identifier], input[name=username]')].filter(visible);
+  const headings = [...document.querySelectorAll("h1, h2, h3, [role=heading], legend")].filter(visible).map((h) =>
+    norm(h.innerText)
+  );
+  const signInPrompt = headings.some((t) => prompt.test(t)) ||
+    ctrls.some((b) => /^(sign ?in|log ?in|login|sign ?up)$/i.test(label(b)));
+  const email = [
+    ...document.querySelectorAll(
+      "input[type=email], input[autocomplete~=email], input[autocomplete~=username], input[name=email], input[name=identifier], input[name=username]",
+    ),
+  ].filter(visible);
   if (ctrls.some((b) => sso.test(label(b)))) return signInPrompt || email.length > 0;
   if (ctrls.some((b) => bare.test(label(b)))) return signInPrompt && email.length > 0;
   if (loginUrl && email.length > 0 && signInPrompt) return true;
@@ -219,7 +282,12 @@ function looksLikeLogin() {
     for (let n = email[0].parentElement, i = 0; !scope && n && i < 5; n = n.parentElement, i++) {
       if ([...n.querySelectorAll("button, input[type=submit], [role=button]")].some(visible)) scope = n;
     }
-    if (scope && [...scope.querySelectorAll("button, input[type=submit], [role=button]")].filter(visible).some((b) => NEXT.test(label(b)))) return true;
+    if (
+      scope &&
+      [...scope.querySelectorAll("button, input[type=submit], [role=button]")].filter(visible).some((b) =>
+        NEXT.test(label(b))
+      )
+    ) return true;
   }
   return false;
 }
@@ -230,19 +298,38 @@ function looksLikeLogin() {
 function domSettled(o) {
   const quiet = (o && o.quiet) || 400, max = (o && o.max) || 1500, minAge = (o && o.minAge) || 0;
   // a page loaded moments ago may still be fetching what its bars show: not before it is minAge ms old (or max)
-  const age = () => { try { return performance.now(); } catch (_) { return Infinity; } };
+  const age = () => {
+    try {
+      return performance.now();
+    } catch (_) {
+      return Infinity;
+    }
+  };
   return new Promise((resolve) => {
     const t0 = Date.now();
     let last = t0, mo = null;
     try {
       mo = new MutationObserver((recs) => {
-        for (const r of recs) for (const n of r.addedNodes || []) if (n.nodeType === 1) { last = Date.now(); return; }
+        for (const r of recs) {
+          for (const n of r.addedNodes || []) {
+            if (n.nodeType === 1) {
+              last = Date.now();
+              return;
+            }
+          }
+        }
       });
       mo.observe(document.documentElement || document, { childList: true, subtree: true });
-    } catch (_) { resolve(0); return; }
+    } catch (_) {
+      resolve(0);
+      return;
+    }
     const tick = () => {
       const now = Date.now();
-      if ((now - last >= quiet && age() >= minAge) || now - t0 >= max) { mo.disconnect(); resolve(now - t0); } else setTimeout(tick, 100);
+      if ((now - last >= quiet && age() >= minAge) || now - t0 >= max) {
+        mo.disconnect();
+        resolve(now - t0);
+      } else setTimeout(tick, 100);
     };
     setTimeout(tick, 100);
   });
@@ -250,7 +337,8 @@ function domSettled(o) {
 
 // A cheap picture of the page, to tell "the click did nothing" from "something happened".
 function pageFingerprint() {
-  const dialogs = document.querySelectorAll('[role=dialog], [role=alertdialog], [aria-modal="true"], dialog[open]').length;
+  const dialogs =
+    document.querySelectorAll('[role=dialog], [role=alertdialog], [aria-modal="true"], dialog[open]').length;
   return {
     url: location.href,
     nodes: document.getElementsByTagName("*").length,
@@ -262,7 +350,11 @@ function pageFingerprint() {
 
 function hasSelector(sel) {
   const visible = (el) => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
-  try { return [...document.querySelectorAll(sel)].some(visible); } catch (_) { return false; }
+  try {
+    return [...document.querySelectorAll(sel)].some(visible);
+  } catch (_) {
+    return false;
+  }
 }
 
 // Which re-auth ("sudo mode") pattern is on screen, if any: URL substring or visible text.
@@ -277,7 +369,8 @@ function reauthHit(patterns) {
 }
 
 function doStep(step) {
-  const KEY_RE = /(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/g;
+  const KEY_RE =
+    /(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/g;
   // Visible = has a box AND isn't skipped content: a control inside a closed <details> (content-visibility: hidden)
   // still reports an offsetWidth, so offsetWidth alone took such a hidden copy of the label over the real menu item
   // further down the page (click lab fuzz seeds 1376589562, 956886973, 956934487). checkVisibility() is false
@@ -311,8 +404,9 @@ function doStep(step) {
     } catch (_) {}
     return false;
   };
-  const visible = (el) => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length)
-    && (typeof el.checkVisibility !== "function" || el.checkVisibility()) && !clipped(el);
+  const visible = (el) =>
+    !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length) &&
+    (typeof el.checkVisibility !== "function" || el.checkVisibility()) && !clipped(el);
   const norm = (s) => (s || "").replace(/\s+/g, " ").trim().toLowerCase();
   const textOf = (el) => norm(el.innerText || el.value || el.getAttribute("aria-label") || el.title);
   // Shadow-aware selector: the light DOM's matches, then the matches inside every open shadow root (in one list,
@@ -325,14 +419,24 @@ function doStep(step) {
   // a frame of another origin has no readable document and is never entered.
   const deepQuery = (sel) => {
     const out = [];
-    try { out.push(...document.querySelectorAll(sel)); } catch (_) { return []; }
+    try {
+      out.push(...document.querySelectorAll(sel));
+    } catch (_) {
+      return [];
+    }
     const frames = [];
     const walk = (r) => {
       let all = [];
-      try { all = r.querySelectorAll("*"); } catch (_) { return; }
+      try {
+        all = r.querySelectorAll("*");
+      } catch (_) {
+        return;
+      }
       for (const el of all) {
         if (el.shadowRoot) {
-          try { out.push(...el.shadowRoot.querySelectorAll(sel)); } catch (_) {}
+          try {
+            out.push(...el.shadowRoot.querySelectorAll(sel));
+          } catch (_) {}
           walk(el.shadowRoot);
         }
         if (el.tagName === "IFRAME" || el.tagName === "FRAME") frames.push(el);
@@ -341,16 +445,24 @@ function doStep(step) {
     walk(document);
     for (let i = 0; i < frames.length && i < 20; i++) {
       let d = null;
-      try { d = frames[i].contentDocument; } catch (_) {}
+      try {
+        d = frames[i].contentDocument;
+      } catch (_) {}
       if (!d || !d.documentElement) continue;
-      try { out.push(...d.querySelectorAll(sel)); } catch (_) { continue; }
+      try {
+        out.push(...d.querySelectorAll(sel));
+      } catch (_) {
+        continue;
+      }
       walk(d);
     }
     return out;
   };
   // Remember key-like strings already on the page so readKey can spot the new one.
   window.__ksBaseline = window.__ksBaseline || [];
-  deepQuery("input, textarea").forEach((el) => window.__ksBaseline.push(...(String(el.value || "").match(KEY_RE) || [])));
+  deepQuery("input, textarea").forEach((el) =>
+    window.__ksBaseline.push(...(String(el.value || "").match(KEY_RE) || []))
+  );
   document.querySelectorAll("code, pre, kbd, span, td, p").forEach((el) => {
     if (el.children.length <= 2) window.__ksBaseline.push(...(el.textContent.match(KEY_RE) || []));
   });
@@ -358,45 +470,75 @@ function doStep(step) {
   // Cookie/consent banners: always decline (never accept), and never treat them as "the" dialog.
   const CONSENT_TXT = /cookie|consent|privacy (preferences|choices)|tracking technologies/i;
   const isConsent = (box) => !!box && CONSENT_TXT.test(box.innerText || "") && (box.innerText || "").length < 4000;
-  const consentBox = (el) => { for (let n = el, i = 0; n && i < 10; n = n.parentElement, i++) if (isConsent(n) && n.querySelectorAll("button, a, [role=button]").length <= 12) return n; return null; };
+  const consentBox = (el) => {
+    for (let n = el, i = 0; n && i < 10; n = n.parentElement, i++) {
+      if (isConsent(n) && n.querySelectorAll("button, a, [role=button]").length <= 12) return n;
+    }
+    return null;
+  };
   (function rejectCookies() {
     if (window.__ksConsentDone) return;
-    const known = document.querySelector("#onetrust-reject-all-handler, #CybotCookiebotDialogBodyButtonDecline, .cky-btn-reject, [data-cookiefirst-action=reject], .fc-cta-do-not-consent, [data-testid=uc-deny-all-button]");
-    const REJECT = /^(reject all( cookies)?|reject( cookies)?|reject (all )?(non-essential|optional)( cookies)?|decline( all)?( optional| non-essential)?( cookies)?|deny( all)?|refuse( all)?|(use )?(only|strictly)? ?necessary( cookies)?( only)?|only (essential|necessary|required)( cookies)?|(essential|required) (cookies )?only|necessary only|continue without accepting|disagree|i (do not|don't) agree)$/i;
+    const known = document.querySelector(
+      "#onetrust-reject-all-handler, #CybotCookiebotDialogBodyButtonDecline, .cky-btn-reject, [data-cookiefirst-action=reject], .fc-cta-do-not-consent, [data-testid=uc-deny-all-button]",
+    );
+    const REJECT =
+      /^(reject all( cookies)?|reject( cookies)?|reject (all )?(non-essential|optional)( cookies)?|decline( all)?( optional| non-essential)?( cookies)?|deny( all)?|refuse( all)?|(use )?(only|strictly)? ?necessary( cookies)?( only)?|only (essential|necessary|required)( cookies)?|(essential|required) (cookies )?only|necessary only|continue without accepting|disagree|i (do not|don't) agree)$/i;
     const btns = [...document.querySelectorAll("button, a, [role=button]")].filter(visible);
-    let btn = known && visible(known) ? known : btns.find((b) => REJECT.test(norm(b.innerText || b.value || "")) && consentBox(b));
+    let btn = known && visible(known)
+      ? known
+      : btns.find((b) => REJECT.test(norm(b.innerText || b.value || "")) && consentBox(b));
     // No decline button: close the banner with its own explicit close control (never "accept").
-    if (!btn) btn = btns.find((b) => /^(close|dismiss|×|✕|x)$/i.test(norm(b.getAttribute("aria-label") || b.innerText || "")) && consentBox(b)
-      && !/accept|agree|allow|ok\b|got it/i.test(norm(b.innerText || "")));
-    if (btn) { btn.click(); window.__ksConsentDone = true; }
+    if (!btn) {
+      btn = btns.find((b) =>
+        /^(close|dismiss|×|✕|x)$/i.test(norm(b.getAttribute("aria-label") || b.innerText || "")) && consentBox(b) &&
+        !/accept|agree|allow|ok\b|got it/i.test(norm(b.innerText || ""))
+      );
+    }
+    if (btn) {
+      btn.click();
+      window.__ksConsentDone = true;
+    }
   })();
 
   // Promo / onboarding / "what's new" modals (Pinecone): a modal with an explicit close control, no form fields,
   // and none of this step's target in it. Only ever its close button is clicked; nothing inside it counts as a target.
   const DLG = '[role=dialog], [role=alertdialog], [aria-modal="true"], dialog[open]';
-  const closeOf = (box) => [...box.querySelectorAll("button, [role=button], a")].filter(visible).find((b) =>
-    /^(close|dismiss|close (modal|dialog|banner|popup)|×|✕|x|no,? thanks|skip|maybe later|not now)$/i.test(norm(b.getAttribute("aria-label") || b.innerText || b.title || "")));
-  const PROMO_TXT = /\b(new|introducing|announc\w*|what'?s new|welcome|try|upgrade|tour|get started|webinar|launch\w*|discover|feature\w*|offer|free trial|onboarding|survey|feedback|tips?)\b/i;
+  const closeOf = (box) =>
+    [...box.querySelectorAll("button, [role=button], a")].filter(visible).find((b) =>
+      /^(close|dismiss|close (modal|dialog|banner|popup)|×|✕|x|no,? thanks|skip|maybe later|not now)$/i.test(
+        norm(b.getAttribute("aria-label") || b.innerText || b.title || ""),
+      )
+    );
+  const PROMO_TXT =
+    /\b(new|introducing|announc\w*|what'?s new|welcome|try|upgrade|tour|get started|webinar|launch\w*|discover|feature\w*|offer|free trial|onboarding|survey|feedback|tips?)\b/i;
   const promos = [];
   for (const box of [...document.querySelectorAll(DLG)].filter(visible)) {
     if (isConsent(box) || box.querySelector("input:not([type=hidden]), textarea, select, code, pre")) continue;
     if (!PROMO_TXT.test(box.innerText || "")) continue;
     let mine = false;
-    try { mine = !!(step.selector && box.querySelector(step.selector)); } catch (_) {}
+    try {
+      mine = !!(step.selector && box.querySelector(step.selector));
+    } catch (_) {}
     if (!mine && step.action === "click") {
       const want = (Array.isArray(step.text) ? step.text : step.text ? [step.text] : []).map(norm).filter(Boolean);
-      mine = [...box.querySelectorAll("button, a, [role=button], [role=menuitem], [role=option]")].some((b) => want.includes(textOf(b)));
+      mine = [...box.querySelectorAll("button, a, [role=button], [role=menuitem], [role=option]")].some((b) =>
+        want.includes(textOf(b))
+      );
     }
     const close = !mine && closeOf(box);
     if (close) promos.push([box, close]);
   }
-  if (promos.length && !step.dryRun) for (const [, close] of promos) close.click();
+  if (promos.length && !step.dryRun) { for (const [, close] of promos) close.click(); }
   const inPromo = (el) => promos.some(([box]) => box.contains(el));
 
   // Labels: one string, a list of alternatives, and/or an anchored case-insensitive regex.
   const alts = (Array.isArray(step.text) ? step.text : step.text ? [step.text] : []).map(norm).filter(Boolean);
   let re = null;
-  try { re = step.textRe ? new RegExp(`^(?:${step.textRe})$`, "i") : null; } catch (_) { return { ok: false, why: "bad textRe" }; }
+  try {
+    re = step.textRe ? new RegExp(`^(?:${step.textRe})$`, "i") : null;
+  } catch (_) {
+    return { ok: false, why: "bad textRe" };
+  }
   const labelled = alts.length > 0 || !!re;
   const rank1 = (t) => (alts.includes(t) ? 3 : re && re.test(t) ? 2 : alts.some((a) => t.includes(a)) ? 1 : 0);
   // step.attrs (the drive surface only): also match account pickers by data-identifier / data-email and aria-labels
@@ -406,7 +548,12 @@ function doStep(step) {
     let best = 0;
     for (const a of ["data-identifier", "data-email", "aria-label"]) {
       const t = norm(el.getAttribute(a));
-      if (t) best = Math.max(best, alts.includes(t) ? 3 : re && re.test(t) ? 2 : alts.some((x) => t.includes(x)) ? 1 : 0);
+      if (t) {
+        best = Math.max(
+          best,
+          alts.includes(t) ? 3 : re && re.test(t) ? 2 : alts.some((x) => t.includes(x)) ? 1 : 0,
+        );
+      }
     }
     return best;
   };
@@ -422,10 +569,14 @@ function doStep(step) {
 
   let el = null;
   if (step.action === "select") {
-    try { el = step.selector ? deepQuery(step.selector)[0] || null : null; } catch (_) {}
+    try {
+      el = step.selector ? deepQuery(step.selector)[0] || null : null;
+    } catch (_) {}
     if (!el || !visible(el) || !el.options) return { ok: false, why: el ? "not a visible select" : "not found" };
     const opts = [...el.options].filter((o) => !o.disabled);
-    const want = (Array.isArray(step.option) ? step.option : step.option ? [step.option] : []).map(norm).filter(Boolean);
+    const want = (Array.isArray(step.option) ? step.option : step.option ? [step.option] : []).map(norm).filter(
+      Boolean,
+    );
     const exact = opts.filter((o) => want.includes(norm(o.text)));
     const part = opts.filter((o) => want.some((w) => norm(o.text).includes(w)));
     const opt = want.length ? choose(exact.length ? exact : part) : choose(opts);
@@ -443,7 +594,9 @@ function doStep(step) {
     // selector + --pick = an explicit positional pick of the selector's Nth visible match. Works for
     // unlabeled icon controls (replicate's row dialog triggers: no aria-label, no text) where the
     // text tiers below would refuse.
-    try { el = choose(deepQuery(step.selector).filter(visible)); } catch (_) {}
+    try {
+      el = choose(deepQuery(step.selector).filter(visible));
+    } catch (_) {}
   } else if (step.action === "click" && step.text && !step.selector) {
     // For dialogs that re-render (Radix/React Aria): if the text is found in multiple places,
     // prefer the one inside a [role=dialog]/[role=alertdialog] that appeared recently (post-mint).
@@ -452,10 +605,15 @@ function doStep(step) {
       // Never a promo modal (only its close control is ever clicked) or a consent banner, and never for a click that
       // must match exactly one element (step.unique: delete/revoke-like drive clicks): those take the ranked path below.
       const dlg = document.querySelector('[role=dialog], [role=alertdialog], dialog[open], [aria-modal="true"]');
-      if (dlg && visible(dlg) && !step.unique && !isConsent(dlg) && !promos.some(([box]) => box === dlg || box.contains(dlg) || dlg.contains(box))) {
+      if (
+        dlg && visible(dlg) && !step.unique && !isConsent(dlg) &&
+        !promos.some(([box]) => box === dlg || box.contains(dlg) || dlg.contains(box))
+      ) {
         // the best label match only (exact over contains), as the ranked path: "Generate" never wins over a button
         // labelled exactly as the step says, and a nested match keeps its outermost control
-        const cands = [...dlg.querySelectorAll("button, [role=button], [role=option], [role=menuitem]")].filter((b) => visible(b) && rank(b) > 0);
+        const cands = [...dlg.querySelectorAll("button, [role=button], [role=option], [role=menuitem]")].filter((b) =>
+          visible(b) && rank(b) > 0
+        );
         const top = Math.max(0, ...cands.map(rank));
         const tier = cands.filter((b) => rank(b) === top);
         const inDialog = tier.filter((b) => !tier.some((o) => o !== b && o.contains(b)));
@@ -463,35 +621,53 @@ function doStep(step) {
       }
     } catch (_) {}
   } else {
-    try { el = step.selector ? deepQuery(step.selector).find((x) => !inPromo(x)) || null : null; } catch (_) {}
+    try {
+      el = step.selector ? deepQuery(step.selector).find((x) => !inPromo(x)) || null : null;
+    } catch (_) {}
     if (el && step.action === "click" && labelled && !rank(el)) el = null;
   }
   // step.strictSelector (drive `click --selector`): a selector that matches nothing (or nothing with the text) fails;
   // it never falls back to matching the text alone (that clicked an unrelated link, GoDaddy 2026-12-07).
   if (!el && step.strictSelector && step.selector && step.action === "click") {
-    return { ok: false, why: labelled ? "the selector matched nothing with that text" : "the selector matched nothing", selectorMiss: true };
+    return {
+      ok: false,
+      why: labelled ? "the selector matched nothing with that text" : "the selector matched nothing",
+      selectorMiss: true,
+    };
   }
   if (!el && step.action === "click" && labelled) {
-    const sel = "button, a, [role=button], [role=menuitem], [role=tab], [role=option], input[type=submit], label, summary" + (step.attrs ? ", [data-identifier], [data-email], [role=link]" : "");
+    const sel =
+      "button, a, [role=button], [role=menuitem], [role=tab], [role=option], input[type=submit], label, summary" +
+      (step.attrs ? ", [data-identifier], [data-email], [role=link]" : "");
     const all = deepQuery(sel).filter((c) => visible(c) && !inPromo(c));
     // A link that only names the action is not the control (CLAUDE.md): an <a href> that leaves the app (another
     // origin, or a docs/help path) labelled exactly "Create API key" tied with the real button and the first in the
     // page won (a nav link, or one before a portal menu item; click lab 2026-12-07). Real controls are tried first,
     // at every rank; such a link is chosen only when no other control matches the label at all (an SSO link to the
     // provider's sign-in page, a "Go to console" link on a marketing site).
-    const DOCS_PATH = /^\/(?:[\w-]+\/)?(?:docs?|documentation|guides?|help|support|learn|reference|api-reference|kb|knowledge-?base|faq|tutorials?)(?:[\/.?#]|$)/i;
+    const DOCS_PATH =
+      /^\/(?:[\w-]+\/)?(?:docs?|documentation|guides?|help|support|learn|reference|api-reference|kb|knowledge-?base|faq|tutorials?)(?:[\/.?#]|$)/i;
     const leavesApp = (c) => {
       if (c.tagName !== "A" || c.matches("[role=button], [role=menuitem], [role=tab], [role=option]")) return false;
       const h = (c.getAttribute("href") || "").trim();
       if (!h || h.startsWith("#") || /^javascript:/i.test(h)) return false;
       let u = null, here = null;
-      try { here = new URL(location.href); u = new URL(h, document.baseURI || here); } catch (_) { return false; }
+      try {
+        here = new URL(location.href);
+        u = new URL(h, document.baseURI || here);
+      } catch (_) {
+        return false;
+      }
       if (!/^https?:$/.test(u.protocol)) return false;
       return u.origin !== here.origin || DOCS_PATH.test(u.pathname);
     };
     const controls = all.filter((c) => !leavesApp(c)), links = all.filter(leavesApp);
     // If a dialog is open, its buttons win (e.g. "Generate Key" on the page vs in the modal).
-    const dialogOnly = (list) => list.filter((c) => { const d = c.closest(DLG); return d && !isConsent(d); });
+    const dialogOnly = (list) =>
+      list.filter((c) => {
+        const d = c.closest(DLG);
+        return d && !isConsent(d);
+      });
     for (const cands of [dialogOnly(controls), controls, dialogOnly(links), links]) {
       for (const r of [3, 2, 1]) {
         // nested matches (a span inside a matching button): keep the outermost
@@ -499,13 +675,25 @@ function doStep(step) {
         // step.unique (drive clicks on delete/revoke-like labels): more than one equally good match is a refusal,
         // never "the first one" (that is how a drive click can hit another key's row).
         const outer = tier.filter((c) => !tier.some((o) => o !== c && o.contains(c))); // a span inside a matching button
-        if (outer.length > 1 && step.unique && step.pick == null) return { ok: false, why: `${outer.length} elements match; use rowclick for a row's button`, ambiguous: true };
-        if (tier.length) { el = choose(tier); break; }
+        if (outer.length > 1 && step.unique && step.pick == null) {
+          return { ok: false, why: `${outer.length} elements match; use rowclick for a row's button`, ambiguous: true };
+        }
+        if (tier.length) {
+          el = choose(tier);
+          break;
+        }
       }
       if (el) break;
     }
   }
-  if (!el || !visible(el)) return { ok: false, why: el ? "not visible" : "not found", consent: !!window.__ksConsentDone, seen: deepQuery("button").filter(visible).map((b) => maskKeys(textOf(b))).slice(0, 15) };
+  if (!el || !visible(el)) {
+    return {
+      ok: false,
+      why: el ? "not visible" : "not found",
+      consent: !!window.__ksConsentDone,
+      seen: deepQuery("button").filter(visible).map((b) => maskKeys(textOf(b))).slice(0, 15),
+    };
+  }
   if (step.dryRun) return { ok: true, found: maskKeys((el.innerText || el.value || "").trim().slice(0, 40)) }; // canary: locate only
   if (step.action === "click") {
     // SSO popups ("Continue with Google") need the user activation a synthetic click doesn't carry: the
@@ -514,8 +702,17 @@ function doStep(step) {
     // after, so the page keeps its normal behavior for everything else.
     if (step.sameTab) {
       const orig = window.open;
-      window.open = (u) => { try { if (u) window.location.href = String(u); } catch (_) {} return null; };
-      setTimeout(() => { try { window.open = orig; } catch (_) {} }, 5000);
+      window.open = (u) => {
+        try {
+          if (u) window.location.href = String(u);
+        } catch (_) {}
+        return null;
+      };
+      setTimeout(() => {
+        try {
+          window.open = orig;
+        } catch (_) {}
+      }, 5000);
     }
     el.scrollIntoView({ block: "center" });
     // Links that open a new tab would leave our work tab behind: open them here instead.
@@ -526,7 +723,8 @@ function doStep(step) {
     if (step.autoConfirm != null) window.__ksAutoConfirm = step.autoConfirm;
     // What this click visibly opens (menus/popovers/dialogs): diagnostics for a press that opens and
     // instantly closes again (Base UI row menus toggle on click), and the guard for the plain branch below.
-    const OPENABLE = '[role=menu], [role=listbox], [role=dialog], [role=alertdialog], [aria-modal="true"], dialog[open], .ant-dropdown, [data-radix-popper-content-wrapper]';
+    const OPENABLE =
+      '[role=menu], [role=listbox], [role=dialog], [role=alertdialog], [aria-modal="true"], dialog[open], .ant-dropdown, [data-radix-popper-content-wrapper]';
     const openNow = () => [...document.querySelectorAll(OPENABLE)].filter(visible).length;
     const openBefore = openNow();
     // The dialog the create click sits in: readKey/revealKey look there when the dialog shows the new key in place
@@ -535,19 +733,33 @@ function doStep(step) {
     if (step.mints) {
       let box = el.closest('[role=dialog], [role=alertdialog], [aria-modal="true"], dialog[open]');
       for (let p = el.parentElement; !box && p && p !== document.body; p = p.parentElement) {
-        if ((() => { try { return getComputedStyle(p).position === "fixed"; } catch (_) { return false; } })()) box = p;
+        if (
+          (() => {
+            try {
+              return getComputedStyle(p).position === "fixed";
+            } catch (_) {
+              return false;
+            }
+          })()
+        ) box = p;
       }
       window.__ksMintBox = box || null;
     }
     // Popup triggers (Radix/Headless UI selects and menus) open on pointerdown and ignore a bare click().
     // Their options (role=option/menuitem) select on pointerup, so they get the same pointer sequence.
     const item = el.closest('[role="option"], [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"]');
-    const trigger = item || el.closest('[aria-haspopup], [role="combobox"]') || (el.matches("[aria-expanded]") ? el : null);
+    const trigger = item || el.closest('[aria-haspopup], [role="combobox"]') ||
+      (el.matches("[aria-expanded]") ? el : null);
     // Real coordinates (the element's centre): Radix Select ignores the first pointerup after it opened unless the
     // pointer moved more than 10px from where the trigger was pressed. With every synthetic event at (0,0) the option's
     // pointerup was swallowed and the select silently kept its old value (Langfuse "No expiration").
     const at = (n) => {
-      try { const r = n.getBoundingClientRect(); return { clientX: Math.round(r.left + r.width / 2), clientY: Math.round(r.top + r.height / 2) }; } catch (_) { return {}; }
+      try {
+        const r = n.getBoundingClientRect();
+        return { clientX: Math.round(r.left + r.width / 2), clientY: Math.round(r.top + r.height / 2) };
+      } catch (_) {
+        return {};
+      }
     };
     if (trigger && (item || trigger.getAttribute("aria-expanded") !== "true")) {
       // Menu items (an already-open row menu): dispatch like revokeStep does — every event at (0,0), no
@@ -555,14 +767,24 @@ function doStep(step) {
       // (the item never saw the pointer approach), and the move reads as a drag-away (Fireworks "Delete").
       // Select options keep the real coordinates + pointermove: there the trigger was just pressed and
       // Radix Select needs the pointer to have travelled (Langfuse "No expiration").
-      const o = { bubbles: true, cancelable: true, composed: true, view: window, button: 0, buttons: 1,
-        ...(item && item.matches('[role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"]') ? {}
+      const o = {
+        bubbles: true,
+        cancelable: true,
+        composed: true,
+        view: window,
+        button: 0,
+        buttons: 1,
+        ...(item && item.matches('[role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"]')
+          ? {}
           // Menu triggers (Base UI row menus, Anthropic console overflow): the dispatch shape that provably
           // opens them is the arming click's — every event at (0,0), no leading pointermove. A centre-
           // coordinate pointermove before the press reads as a pointer that teleports in, and Base UI
           // treats the press as a drag-away: the menu never opens. (Select/combobox triggers keep the
           // real coordinates: there the pointer travel is required — Langfuse.)
-          : !item && trigger.matches('[aria-haspopup], button[aria-controls]') ? {} : at(trigger)) };
+          : !item && trigger.matches("[aria-haspopup], button[aria-controls]")
+          ? {}
+          : at(trigger)),
+      };
       const p = { pointerId: 1, pointerType: "mouse", isPrimary: true };
       if ("clientX" in o) trigger.dispatchEvent(new PointerEvent("pointermove", { ...o, ...p, buttons: 0 }));
       trigger.dispatchEvent(new PointerEvent("pointerdown", { ...o, ...p }));
@@ -603,10 +825,17 @@ function doStep(step) {
     if (item && item.matches('[role="option"]')) {
       const list = item.closest('[role="listbox"]');
       let trig = null;
-      if (list && list.id) trig = [...document.querySelectorAll("[aria-controls], [aria-owns]")].find((t) => t !== list && !list.contains(t) &&
-        [t.getAttribute("aria-controls"), t.getAttribute("aria-owns")].join(" ").split(/\s+/).includes(list.id)) || null;
+      if (list && list.id) {
+        trig = [...document.querySelectorAll("[aria-controls], [aria-owns]")].find((t) =>
+          t !== list && !list.contains(t) &&
+          [t.getAttribute("aria-controls"), t.getAttribute("aria-owns")].join(" ").split(/\s+/).includes(list.id)
+        ) || null;
+      }
       const last = window.__ksLastTrigger;
-      if (!trig && last && last.isConnected && last.matches('[role="combobox"], [aria-haspopup="listbox"], [aria-haspopup="true"], [aria-haspopup="menu"]')) trig = last;
+      if (
+        !trig && last && last.isConnected &&
+        last.matches('[role="combobox"], [aria-haspopup="listbox"], [aria-haspopup="true"], [aria-haspopup="menu"]')
+      ) trig = last;
       if (trig) {
         const want = [textOf(item), ...alts].filter(Boolean);
         pending = { trig, want, triggerId: trig.id || null };
@@ -615,14 +844,27 @@ function doStep(step) {
     window.__ksPendingSelect = pending;
     if (step.autoConfirm != null) window.__ksAutoConfirm = null;
     // (self-contained mask: module globals don't survive inPage serialization)
-    const KM = /(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/g;
+    const KM =
+      /(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/g;
     const mk = (s) => String(s || "").replace(KM, "[KEY]");
-    const hitDesc = `${el.tagName.toLowerCase()}${el.getAttribute("aria-label") ? `[${mk(el.getAttribute("aria-label"))}]` : `[${mk((el.innerText || "").trim().slice(0, 30))}]`}`;
-    return { ok: true, dialogs: (window.__ksDialogs || []).slice(seen), opened: Math.max(0, openNow() - openBefore), hit: hitDesc, ...(pending ? { select: true } : {}) };
+    const hitDesc = `${el.tagName.toLowerCase()}${
+      el.getAttribute("aria-label")
+        ? `[${mk(el.getAttribute("aria-label"))}]`
+        : `[${mk((el.innerText || "").trim().slice(0, 30))}]`
+    }`;
+    return {
+      ok: true,
+      dialogs: (window.__ksDialogs || []).slice(seen),
+      opened: Math.max(0, openNow() - openBefore),
+      hit: hitDesc,
+      ...(pending ? { select: true } : {}),
+    };
   } else {
     // {date} = today, {date+N} = N days from today (an expiry date field).
-    const value = String(step.value || "").replace(/\{date(?:\+(\d{1,4}))?\}/g, (_, n) =>
-      new Date(Date.now() + (n ? Number(n) : 0) * 86400000).toISOString().slice(0, 10));
+    const value = String(step.value || "").replace(
+      /\{date(?:\+(\d{1,4}))?\}/g,
+      (_, n) => new Date(Date.now() + (n ? Number(n) : 0) * 86400000).toISOString().slice(0, 10),
+    );
     const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value").set;
     setter.call(el, value); // works with React-controlled inputs
     el.dispatchEvent(new Event("input", { bubbles: true }));
@@ -658,21 +900,35 @@ function checkPerms(a) {
   let root = document;
   if (a.scope) {
     let hits = [];
-    try { hits = [...document.querySelectorAll(a.scope)].filter(visible); } catch (_) { return { ok: false, why: "bad scope selector" }; }
-    if (hits.length !== 1) return { ok: false, why: hits.length ? `the scope matches ${hits.length} elements` : "the permission list isn't on the page" };
+    try {
+      hits = [...document.querySelectorAll(a.scope)].filter(visible);
+    } catch (_) {
+      return { ok: false, why: "bad scope selector" };
+    }
+    if (hits.length !== 1) {
+      return {
+        ok: false,
+        why: hits.length ? `the scope matches ${hits.length} elements` : "the permission list isn't on the page",
+      };
+    }
     root = hits[0];
   }
   const safeId = (id) => typeof id === "string" && /^[\w:.-]{1,100}$/.test(id);
   const textOf = (n) => norm(n && (n.innerText || n.textContent));
   const labelEl = (box) => {
     const id = box.getAttribute("id");
-    if (safeId(id)) { const l = document.querySelector(`label[for="${id}"]`); if (l) return l; }
+    if (safeId(id)) {
+      const l = document.querySelector(`label[for="${id}"]`);
+      if (l) return l;
+    }
     return box.closest("label");
   };
   const labelOf = (box) => {
     const by = box.getAttribute("aria-labelledby");
     if (by) {
-      const t = norm(by.split(/\s+/).filter(safeId).map((id) => textOf(document.querySelector(`[id="${id}"]`))).join(" "));
+      const t = norm(
+        by.split(/\s+/).filter(safeId).map((id) => textOf(document.querySelector(`[id="${id}"]`))).join(" "),
+      );
       if (t) return t;
     }
     const l = labelEl(box);
@@ -682,7 +938,9 @@ function checkPerms(a) {
   };
   const native = (b) => b.tagName === "INPUT";
   const isOn = (b) => (native(b) ? !!b.checked : b.getAttribute("aria-checked") === "true");
-  const isOff = (b) => (native(b) ? b.disabled || b.hasAttribute("disabled") : b.getAttribute("aria-disabled") === "true");
+  const isOff = (
+    b,
+  ) => (native(b) ? b.disabled || b.hasAttribute("disabled") : b.getAttribute("aria-disabled") === "true");
   // Styled checkboxes often hide the native input and show its label: either being visible counts.
   const boxes = [...root.querySelectorAll("input[type=checkbox], [role=checkbox]")]
     .filter((b) => b.getAttribute("aria-hidden") !== "true" && (visible(b) || visible(labelEl(b))));
@@ -710,7 +968,9 @@ function checkPerms(a) {
     return { ok: false, why: "a checkbox not in permsAllowed is ticked in the permission list" };
   }
   for (const b of plan) {
-    try { b.scrollIntoView({ block: "center" }); } catch (_) {}
+    try {
+      b.scrollIntoView({ block: "center" });
+    } catch (_) {}
     b.click(); // native: toggles and fires click/input/change (React listens to click); role=checkbox: its click handler
   }
   return { ok: true, done: plan.length === 0, changed: plan.length };
@@ -724,20 +984,30 @@ function checkPerms(a) {
 // lists what was seen (masked), never picks "the first one".
 function findLink(step) {
   // self-contained: inPage serializes the function alone, so no module globals here
-  const KEY_RE = /(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/g;
+  const KEY_RE =
+    /(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/g;
   const visible = (el) => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
   const norm = (s) => (s || "").replace(/\s+/g, " ").trim().toLowerCase();
   const textOf = (el) => norm(el.innerText || el.getAttribute("aria-label") || el.title);
-  const maskKeys = (s) => String(s || "").replace(KEY_RE, (k) => `[KEY-LIKE ${(k.match(/^[A-Za-z]+[_\-]/) || [""])[0]}… ${k.length} chars]`);
+  const maskKeys = (s) =>
+    String(s || "").replace(KEY_RE, (k) => `[KEY-LIKE ${(k.match(/^[A-Za-z]+[_\-]/) || [""])[0]}… ${k.length} chars]`);
   const want = norm(step.text);
   if (!want) return { ok: false, why: "no text given" };
   const links = [...document.querySelectorAll("a[href]")].filter(visible);
   const label = (a) => textOf(a) || norm(a.textContent);
   const hits = links.filter((a) => label(a) === want || label(a).includes(want));
   if (!hits.length) return { ok: false, why: "not found", seen: links.slice(0, 15).map((a) => maskKeys(label(a))) };
-  if (hits.length > 1) return { ok: false, why: `${hits.length} links match`, seen: hits.slice(0, 15).map((a) => maskKeys(label(a))) };
+  if (hits.length > 1) {
+    return {
+      ok: false,
+      why: `${hits.length} links match`,
+      seen: hits.slice(0, 15).map((a) => maskKeys(label(a))),
+    };
+  }
   const href = hits[0].href || hits[0].getAttribute("href"); // the property resolves relative hrefs; the attribute is minidom's only channel
-  if (!href || !/^https?:/i.test(href)) return { ok: false, why: "link is not an http(s) URL", seen: [maskKeys(String(href || "(empty)"))] };
+  if (!href || !/^https?:/i.test(href)) {
+    return { ok: false, why: "link is not an http(s) URL", seen: [maskKeys(String(href || "(empty)"))] };
+  }
   return { ok: true, href };
 }
 
@@ -751,7 +1021,9 @@ function selectApplied() {
   const norm = (s) => String(s || "").replace(/\s+/g, " ").trim().toLowerCase();
   if (p.el) {
     if (!p.el.isConnected) return { ok: false, why: "the select left the page" };
-    if (String(p.el.value) !== String(p.value)) return { ok: false, why: `the select went back to another value, not "${p.want[0]}"` };
+    if (String(p.el.value) !== String(p.value)) {
+      return { ok: false, why: `the select went back to another value, not "${p.want[0]}"` };
+    }
     window.__ksPendingSelect = null;
     return { ok: true };
   }
@@ -763,7 +1035,10 @@ function selectApplied() {
     window.__ksPendingSelect = null;
     return { ok: true };
   }
-  return { ok: false, why: `the select shows "${maskKeys(shown.slice(0, 40))}", not "${maskKeys((p.want || [""])[0])}"` };
+  return {
+    ok: false,
+    why: `the select shows "${maskKeys(shown.slice(0, 40))}", not "${maskKeys((p.want || [""])[0])}"`,
+  };
 }
 
 // step.from === "response": take what net-hook.js captured for this run (step.nonce), then fall back to the page.
@@ -786,19 +1061,26 @@ function selectApplied() {
 // combine them. The step's `role` field determines which slot the value goes into.
 function readKey(step) {
   const role = typeof step.role === "string" && step.role ? step.role : "secret";
-  const KEY_RE = /(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/g;
+  const KEY_RE =
+    /(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/g;
   const DLG = '[role=dialog], [role=alertdialog], [aria-modal="true"], dialog[open]';
   const visible = (el) => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
   const prefix = typeof step.prefix === "string" ? step.prefix : "";
   const rxs = [];
   for (const src of [step.regex, step.keyRegex]) {
     if (typeof src !== "string" || !src) continue;
-    try { rxs.push(new RegExp(`^(?:${src})$`)); } catch (_) { return null; }
+    try {
+      rxs.push(new RegExp(`^(?:${src})$`));
+    } catch (_) {
+      return null;
+    }
   }
   // never the key's own name: the label this run gave it, or any keystand-made default label (WeatherAPI shows the
   // label in the new row, and "keystand-proj-2026-12-15" is key-shaped to the generic rule; 2026-12-15)
   const label = typeof step.label === "string" ? step.label : "";
-  const ownLabel = (k) => /^keystand-/i.test(k) || (!!label && (k === label || (label.length >= 8 && (k.includes(label) || label.includes(k)))));
+  const ownLabel = (k) =>
+    /^keystand-/i.test(k) ||
+    (!!label && (k === label || (label.length >= 8 && (k.includes(label) || label.includes(k)))));
   const fits = (k) => (!prefix || k.startsWith(prefix)) && rxs.every((r) => r.test(k)) && !ownLabel(k);
   // Extractors beyond the generic KEY_RE: the pattern itself when attached (exact shape — HF's
   // fine-grained tokens carry underscores and may carry NO digits at all, which KEY_RE's digit
@@ -807,16 +1089,22 @@ function readKey(step) {
   const scanRe = [];
   for (const src of [step.regex, step.keyRegex]) {
     if (typeof src !== "string" || !src) continue;
-    try { scanRe.push(new RegExp(src, "g")); } catch (_) {}
+    try {
+      scanRe.push(new RegExp(src, "g"));
+    } catch (_) {}
   }
   if (!scanRe.length && prefix) {
-    try { scanRe.push(new RegExp(prefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "[A-Za-z0-9_\\-.]{23,}", "g")); } catch (_) {}
+    try {
+      scanRe.push(new RegExp(prefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "[A-Za-z0-9_\\-.]{23,}", "g"));
+    } catch (_) {}
   }
   // Engine 11, short keys: background sets step.shortKeyMin (KRI.shortKeyRegexMin) only when the job's keyRegex is
   // strict (anchored, bounded, 16+ characters). Then a regex match under the generic shape counts only as a WHOLE token
   // (no key character right before or after it: never a 20-character window of a longer string). Without it, nothing
   // changes (and keyProblem refuses such a match after the run anyway).
-  const shortMin = Number.isInteger(step.shortKeyMin) && step.shortKeyMin >= 16 && step.shortKeyMin <= 1024 ? step.shortKeyMin : 0;
+  const shortMin = Number.isInteger(step.shortKeyMin) && step.shortKeyMin >= 16 && step.shortKeyMin <= 1024
+    ? step.shortKeyMin
+    : 0;
   const GENERIC_FULL = new RegExp(`^(?:${KEY_RE.source})$`);
   const TOK = /[A-Za-z0-9_~+/=-]/;
   const wholeToken = (t, i, m) => {
@@ -827,7 +1115,10 @@ function readKey(step) {
     const t = String(s == null ? "" : s);
     const out = [];
     for (const sr of scanRe) {
-      if (!shortMin) { for (const m of t.match(sr) || []) out.push(m); continue; }
+      if (!shortMin) {
+        for (const m of t.match(sr) || []) out.push(m);
+        continue;
+      }
       for (const mm of t.matchAll(sr)) {
         const m = mm[0];
         if (!m) continue;
@@ -849,7 +1140,9 @@ function readKey(step) {
   const seenKey = window.__ksKeyWatch;
   if (seenKey && prefix && step.selector && seenKey.nonce === step.nonce && Date.now() < seenKey.until) {
     let there = true;
-    try { there = !!document.querySelector(step.selector); } catch (_) {}
+    try {
+      there = !!document.querySelector(step.selector);
+    } catch (_) {}
     if (!there) {
       const ks = [...new Set(seenKey.vals.flatMap((v) => extract(v)).filter(fits))];
       const whole = ks.filter((k) => !ks.some((o) => o !== k && o.includes(k)));
@@ -862,8 +1155,15 @@ function readKey(step) {
     const out = [];
     const walk = (r) => {
       let all = [];
-      try { all = r.querySelectorAll("*"); } catch (_) { return; }
-      for (const el of all) { out.push(el); if (el.shadowRoot) walk(el.shadowRoot); }
+      try {
+        all = r.querySelectorAll("*");
+      } catch (_) {
+        return;
+      }
+      for (const el of all) {
+        out.push(el);
+        if (el.shadowRoot) walk(el.shadowRoot);
+      }
     };
     if (root && root.nodeType === 1) out.push(root);
     if (root && root.shadowRoot) walk(root.shadowRoot);
@@ -873,12 +1173,15 @@ function readKey(step) {
   const SKIP_ATTR = /^(class|style|href|src|srcset|d|points|viewbox|transform|xmlns(:\w+)?|on\w+)$/i;
   // A short element's whole text: a key split over inline spans joins up, but a button or block next to the key is
   // kept apart ("fc-...Show API key" must not read as one string).
-  const SEP = /^(BUTTON|A|INPUT|SELECT|TEXTAREA|LABEL|SVG|IMG|BR|HR|DIV|P|PRE|CODE|LI|UL|OL|TD|TH|TR|TABLE|H[1-6]|SECTION|HEADER|FOOTER|DT|DD)$/i;
+  const SEP =
+    /^(BUTTON|A|INPUT|SELECT|TEXTAREA|LABEL|SVG|IMG|BR|HR|DIV|P|PRE|CODE|LI|UL|OL|TD|TH|TR|TABLE|H[1-6]|SECTION|HEADER|FOOTER|DT|DD)$/i;
   const joined = (el) => {
     let s = "";
     for (const n of el.childNodes || []) {
       if (n.nodeType === 3) s += n.textContent;
-      else if (n.nodeType === 1 && !/^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/i.test(n.tagName)) s += SEP.test(n.tagName) ? ` ${joined(n)} ` : joined(n);
+      else if (n.nodeType === 1 && !/^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/i.test(n.tagName)) {
+        s += SEP.test(n.tagName) ? ` ${joined(n)} ` : joined(n);
+      }
     }
     return s;
   };
@@ -888,7 +1191,11 @@ function readKey(step) {
   const credential = (el) => {
     if (String(el.type || "").toLowerCase() !== "password") return false;
     if (/password/i.test(String(el.getAttribute("autocomplete") || ""))) return true;
-    for (const sel of [":autofill", ":-webkit-autofill"]) { try { if (el.matches(sel)) return true; } catch (_) {} }
+    for (const sel of [":autofill", ":-webkit-autofill"]) {
+      try {
+        if (el.matches(sel)) return true;
+      } catch (_) {}
+    }
     return false;
   };
   const collect = (root) => {
@@ -924,8 +1231,10 @@ function readKey(step) {
   };
   // step.pageBaseline === false: the drive readkey after `click --mint` compares only with step.baseline (the page
   // right before the mint click); window.__ksBaseline is re-taken by every drive step and would hide a revealed key
-  const base = new Set([...(step.pageBaseline === false && Array.isArray(step.baseline) ? [] : window.__ksBaseline || []),
-    ...(Array.isArray(step.baseline) ? step.baseline : [])]);
+  const base = new Set([
+    ...(step.pageBaseline === false && Array.isArray(step.baseline) ? [] : window.__ksBaseline || []),
+    ...(Array.isArray(step.baseline) ? step.baseline : []),
+  ]);
   const AMBIGUOUS = {};
   const pick = (list) => {
     const c = [...new Set(list)].filter((k) => !base.has(k) && fits(k));
@@ -945,7 +1254,11 @@ function readKey(step) {
     const cands = [];
     if (step.selector) {
       let els = [];
-      try { els = document.querySelectorAll(step.selector); } catch (_) { return null; }
+      try {
+        els = document.querySelectorAll(step.selector);
+      } catch (_) {
+        return null;
+      }
       if (els.length !== 1) return null;
       cands.push(...collect(els[0]));
     }
@@ -969,13 +1282,27 @@ function readKey(step) {
   const fromDialog = () => {
     if (!pre) return null;
     const all = deepAll(document);
-    const dlgs = all.filter((d) => { try { return d.matches(DLG); } catch (_) { return false; } });
+    const dlgs = all.filter((d) => {
+      try {
+        return d.matches(DLG);
+      } catch (_) {
+        return false;
+      }
+    });
     const fresh = dlgs.filter((d) => visible(d) && !pre.includes(d) && !pre.some((p) => p.contains(d)));
     let boxes = fresh.filter((d) => !fresh.some((o) => o !== d && o.contains(d)));
     const mb = window.__ksMintBox;
     if (!boxes.length && mb && mb.isConnected && visible(mb)) boxes = [mb];
     if (!boxes.length && preEls) { // a role-less overlay (as revealKey): the one new visible position:fixed element
-      const fx = all.filter((el) => !preEls.has(el) && visible(el) && (() => { try { return getComputedStyle(el).position === "fixed"; } catch (_) { return false; } })());
+      const fx = all.filter((el) =>
+        !preEls.has(el) && visible(el) && (() => {
+          try {
+            return getComputedStyle(el).position === "fixed";
+          } catch (_) {
+            return false;
+          }
+        })()
+      );
       const top = fx.filter((el) => !fx.some((o) => o !== el && o.contains(el)));
       if (top.length === 1) boxes = top;
     }
@@ -987,19 +1314,25 @@ function readKey(step) {
     const scope = [...boxes];
     const inScope = (el) => scope.some((s) => s === el || s.contains(el));
     const ids = new Set();
-    for (const b of boxes) for (const el of deepAll(b)) {
-      if (el.id) ids.add(el.id);
-      for (const a of ["aria-controls", "aria-owns", "aria-describedby", "aria-details"]) {
-        for (const id of String(el.getAttribute(a) || "").split(/\s+/)) {
-          const t = id && byId.get(id);
-          if (t && !inScope(t) && !pre.some((p) => p.contains(t))) scope.push(t);
+    for (const b of boxes) {
+      for (const el of deepAll(b)) {
+        if (el.id) ids.add(el.id);
+        for (const a of ["aria-controls", "aria-owns", "aria-describedby", "aria-details"]) {
+          for (const id of String(el.getAttribute(a) || "").split(/\s+/)) {
+            const t = id && byId.get(id);
+            if (t && !inScope(t) && !pre.some((p) => p.contains(t))) scope.push(t);
+          }
         }
       }
     }
     if (preEls && ids.size) {
       for (const el of all) {
         if (preEls.has(el) || inScope(el)) continue;
-        if (["aria-labelledby", "aria-describedby", "aria-controls"].some((a) => String(el.getAttribute(a) || "").split(/\s+/).some((id) => ids.has(id)))) scope.push(el);
+        if (
+          ["aria-labelledby", "aria-describedby", "aria-controls"].some((a) =>
+            String(el.getAttribute(a) || "").split(/\s+/).some((id) => ids.has(id))
+          )
+        ) scope.push(el);
       }
     }
     return pick(scope.flatMap(collect));
@@ -1047,21 +1380,41 @@ function readKey(step) {
 // step.baseline. It also remembers which dialogs were already open (window.__ksPreMint) and every element that exists
 // (window.__ksPreEls), so the dialog and elements the mint makes are known. a = { prefix } (the readKey prefix).
 function markPreMint(a) {
-  const KEY_RE = /(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/g;
+  const KEY_RE =
+    /(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/g;
   const DLG = '[role=dialog], [role=alertdialog], [aria-modal="true"], dialog[open]';
   const prefix = a && typeof a.prefix === "string" ? a.prefix : "";
   const els = [];
   const walk = (r) => {
     let all = [];
-    try { all = r.querySelectorAll("*"); } catch (_) { return; }
-    for (const el of all) { els.push(el); if (el.shadowRoot) walk(el.shadowRoot); }
+    try {
+      all = r.querySelectorAll("*");
+    } catch (_) {
+      return;
+    }
+    for (const el of all) {
+      els.push(el);
+      if (el.shadowRoot) walk(el.shadowRoot);
+    }
   };
   walk(document);
-  window.__ksPreMint = els.filter((d) => { try { return d.matches(DLG); } catch (_) { return false; } });
+  window.__ksPreMint = els.filter((d) => {
+    try {
+      return d.matches(DLG);
+    } catch (_) {
+      return false;
+    }
+  });
   window.__ksPreEls = new WeakSet(els);
   // Elements hidden before the mint: some sites pre-render the created-key dialog and just un-hide it,
   // so no element is "new" after the mint (AssemblyAI). revealKey's un-hide fallback needs this.
-  const hiddenNow = (el) => { try { return el.checkVisibility ? !el.checkVisibility() : getComputedStyle(el).display === "none"; } catch (_) { return false; } };
+  const hiddenNow = (el) => {
+    try {
+      return el.checkVisibility ? !el.checkVisibility() : getComputedStyle(el).display === "none";
+    } catch (_) {
+      return false;
+    }
+  };
   window.__ksPreHidden = new WeakSet(els.filter(hiddenNow));
   window.__ksMintBox = null;
   window.__ksNewRow = null;
@@ -1069,16 +1422,24 @@ function markPreMint(a) {
   window.__ksRevealCopy = false;
   window.__ksClipMark = (window.__keystandClip || []).length;
   // from here (the create click) a page's copy stays out of the OS clipboard for 3 minutes (clipboard-hook.js)
-  try { if (typeof window.__ksClipHold === "function") window.__ksClipHold(180000); } catch (_) {}
+  try {
+    if (typeof window.__ksClipHold === "function") window.__ksClipHold(180000);
+  } catch (_) {}
   const all = [];
   // Prefix-anchored scan alongside KEY_RE: a token with no digit anywhere (HF fine-grained) is
   // invisible to KEY_RE's digit lookahead, and a baseline that misses it can't mark it "seen".
-  const PFX_SCAN = prefix ? new RegExp(prefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "[A-Za-z0-9_\\-.]{23,}", "g") : null;
+  const PFX_SCAN = prefix
+    ? new RegExp(prefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "[A-Za-z0-9_\\-.]{23,}", "g")
+    : null;
   // Engine 11, short keys (a.shortKeyMin from KRI.shortKeyRegexMin of the job's keyRegex): every match of that regex is
   // in the picture too (a 20-character key already on the page is not new), windows of longer strings included.
   let SHORT_SCAN = null;
   if (a && Number.isInteger(a.shortKeyMin) && a.shortKeyMin >= 16 && typeof a.keyRegex === "string" && a.keyRegex) {
-    try { SHORT_SCAN = new RegExp(a.keyRegex, "g"); } catch (_) { SHORT_SCAN = null; }
+    try {
+      SHORT_SCAN = new RegExp(a.keyRegex, "g");
+    } catch (_) {
+      SHORT_SCAN = null;
+    }
   }
   const add = (s) => {
     const t = String(s == null ? "" : s);
@@ -1087,14 +1448,18 @@ function markPreMint(a) {
       const i = prefix ? m.indexOf(prefix) : -1;
       if (i > 0) all.push(m.slice(i));
     }
-    if (PFX_SCAN) for (const m of t.match(PFX_SCAN) || []) all.push(m);
-    if (SHORT_SCAN) for (const m of t.match(SHORT_SCAN) || []) if (m) all.push(m);
+    if (PFX_SCAN) { for (const m of t.match(PFX_SCAN) || []) all.push(m); }
+    if (SHORT_SCAN) { for (const m of t.match(SHORT_SCAN) || []) if (m) all.push(m); }
   };
   add(document.body.innerText);
   const credential = (el) => { // a sign-in password field: never read (as readKey)
     if (String(el.type || "").toLowerCase() !== "password") return false;
     if (/password/i.test(String(el.getAttribute("autocomplete") || ""))) return true;
-    for (const sel of [":autofill", ":-webkit-autofill"]) { try { if (el.matches(sel)) return true; } catch (_) {} }
+    for (const sel of [":autofill", ":-webkit-autofill"]) {
+      try {
+        if (el.matches(sel)) return true;
+      } catch (_) {}
+    }
     return false;
   };
   for (const el of els) {
@@ -1128,8 +1493,15 @@ function revealKey(r) {
     const out = [];
     const walk = (x) => {
       let all = [];
-      try { all = x.querySelectorAll("*"); } catch (_) { return; }
-      for (const el of all) { out.push(el); if (el.shadowRoot) walk(el.shadowRoot); }
+      try {
+        all = x.querySelectorAll("*");
+      } catch (_) {
+        return;
+      }
+      for (const el of all) {
+        out.push(el);
+        if (el.shadowRoot) walk(el.shadowRoot);
+      }
     };
     if (root && root.nodeType === 1) out.push(root);
     if (root) walk(root);
@@ -1145,7 +1517,13 @@ function revealKey(r) {
     if (!row || !row.isConnected || !visible(row)) return { ok: false, why: "no unique new key row" };
     scope = [row];
   } else {
-    const dlgs = all.filter((d) => { try { return d.matches(DLG); } catch (_) { return false; } });
+    const dlgs = all.filter((d) => {
+      try {
+        return d.matches(DLG);
+      } catch (_) {
+        return false;
+      }
+    });
     const fresh = dlgs.filter((d) => visible(d) && !pre.includes(d) && !pre.some((p) => p.contains(d)));
     let top = fresh.filter((d) => !fresh.some((o) => o !== d && o.contains(d)));
     if (top.length > 1) return { ok: false, why: `${top.length} new dialogs` };
@@ -1155,7 +1533,17 @@ function revealKey(r) {
       // A dialog without dialog roles (Firecrawl: a plain position:fixed overlay div): the ONE visible fixed
       // element that appeared after the mint, outermost only.
       const preEls = window.__ksPreEls;
-      const fx = preEls ? all.filter((el) => !preEls.has(el) && visible(el) && (() => { try { return getComputedStyle(el).position === "fixed"; } catch (_) { return false; } })()) : [];
+      const fx = preEls
+        ? all.filter((el) =>
+          !preEls.has(el) && visible(el) && (() => {
+            try {
+              return getComputedStyle(el).position === "fixed";
+            } catch (_) {
+              return false;
+            }
+          })()
+        )
+        : [];
       top = fx.filter((el) => !fx.some((o) => o !== el && o.contains(el)));
       if (top.length > 1) return { ok: false, why: `${top.length} new overlays` };
     }
@@ -1166,25 +1554,51 @@ function revealKey(r) {
       if (ph) {
         const was = all.filter((el) => ph.has(el) && visible(el));
         top = was.filter((el) => !was.some((o) => o !== el && o.contains(el)));
-        if (top.length > 1) return { ok: false, why: `${top.length} containers un-hid after the mint (pre-rendered dialog is ambiguous)` };
+        if (top.length > 1) {
+          return {
+            ok: false,
+            why: `${top.length} containers un-hid after the mint (pre-rendered dialog is ambiguous)`,
+          };
+        }
       }
     }
     if (!top.length) {
       // An in-flow success toast (ARIA live region; not an overlay, hosts no labeled copy control):
       // the ONE new visible element that announces itself. Outermost only.
       const pe0 = window.__ksPreEls;
-      const TOAST = '[role=status], [role=alert], [aria-live], [data-slot=alert], [data-testid*=toast i], [class*=toast i]';
-      const ts = pe0 ? all.filter((el) => !pe0.has(el) && visible(el) && (() => { try { return el.matches(TOAST); } catch (_) { return false; } })()) : [];
+      const TOAST =
+        "[role=status], [role=alert], [aria-live], [data-slot=alert], [data-testid*=toast i], [class*=toast i]";
+      const ts = pe0
+        ? all.filter((el) =>
+          !pe0.has(el) && visible(el) && (() => {
+            try {
+              return el.matches(TOAST);
+            } catch (_) {
+              return false;
+            }
+          })()
+        )
+        : [];
       top = ts.filter((el) => !ts.some((o) => o !== el && o.contains(el)));
       if (top.length > 1) return { ok: false, why: `${top.length} new status/toast regions` };
     }
     if (!top.length) {
       // Still nothing: maybe a new non-overlay container that hosts a copy control (what reveal clicks).
       const pe = window.__ksPreEls;
-      const hostsCopy = (el) => { try { return deepAll(el).some((c) => { try {
-        return c.matches("button, [role=button], a, [aria-label], [title]") &&
-          /copy/i.test((c.innerText || "") + " " + [...c.attributes].map((at) => at.value).join(" "));
-      } catch (_) { return false; } }); } catch (_) { return false; } };
+      const hostsCopy = (el) => {
+        try {
+          return deepAll(el).some((c) => {
+            try {
+              return c.matches("button, [role=button], a, [aria-label], [title]") &&
+                /copy/i.test((c.innerText || "") + " " + [...c.attributes].map((at) => at.value).join(" "));
+            } catch (_) {
+              return false;
+            }
+          });
+        } catch (_) {
+          return false;
+        }
+      };
       const cp = pe ? all.filter((el) => !pe.has(el) && visible(el) && hostsCopy(el)) : [];
       top = cp.filter((el) => !cp.some((o) => o !== el && o.contains(el)));
       if (top.length > 1) return { ok: false, why: `${top.length} new copy-hosting containers` };
@@ -1192,12 +1606,28 @@ function revealKey(r) {
     if (!top.length) {
       // Name what actually appeared so one run fixes the recipe or the engine.
       const pe = window.__ksPreEls;
-      const desc = (el) => `<${el.tagName.toLowerCase()}${[...el.attributes].slice(0, 3).map((at) =>
-        ` ${at.name}=${String(at.value || "").replace(/(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/g, "[KEY]")}`).join("")}>`;
+      const desc = (el) =>
+        `<${el.tagName.toLowerCase()}${
+          [...el.attributes].slice(0, 3).map((at) =>
+            ` ${at.name}=${
+              String(at.value || "").replace(
+                /(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/g,
+                "[KEY]",
+              )
+            }`
+          ).join("")
+        }>`;
       const fresh = pe ? all.filter((el) => !pe.has(el) && visible(el)) : [];
       const roots = fresh.filter((el) => !fresh.some((o) => o !== el && o.contains(el)));
       const inv = roots.slice(0, 8).map(desc).join(" ");
-      return { ok: false, why: `no new dialog after the mint${inv ? `; new visible elements: ${inv}` : "; nothing new is visible (hidden containers may have un-hid without this engine)"}` };
+      return {
+        ok: false,
+        why: `no new dialog after the mint${
+          inv
+            ? `; new visible elements: ${inv}`
+            : "; nothing new is visible (hidden containers may have un-hid without this engine)"
+        }`,
+      };
     }
     const box = top[0];
     scope = [box];
@@ -1215,28 +1645,50 @@ function revealKey(r) {
     if (preEls && ids.size) {
       for (const el of all) {
         if (preEls.has(el) || scope.some((s) => s.contains(el))) continue;
-        if (["aria-labelledby", "aria-describedby", "aria-controls"].some((a) => String(el.getAttribute(a) || "").split(/\s+/).some((id) => ids.has(id)))) scope.push(el);
+        if (
+          ["aria-labelledby", "aria-describedby", "aria-controls"].some((a) =>
+            String(el.getAttribute(a) || "").split(/\s+/).some((id) => ids.has(id))
+          )
+        ) scope.push(el);
       }
     }
   }
   const inScope = scope.flatMap(deepAll).filter((el, i, arr) => arr.indexOf(el) === i);
   const labels = (b) => {
     const out = [b.innerText, b.getAttribute("aria-label"), b.title, b.getAttribute("data-tooltip")];
-    for (const id of String(b.getAttribute("aria-labelledby") || "").split(/\s+/)) { const t = id && byId.get(id); if (t) out.push(t.textContent); }
-    for (const s of b.querySelectorAll ? b.querySelectorAll(".sr-only, .visually-hidden, title") : []) out.push(s.textContent);
+    for (const id of String(b.getAttribute("aria-labelledby") || "").split(/\s+/)) {
+      const t = id && byId.get(id);
+      if (t) out.push(t.textContent);
+    }
+    for (const s of b.querySelectorAll ? b.querySelectorAll(".sr-only, .visually-hidden, title") : []) {
+      out.push(s.textContent);
+    }
     return out.map(norm).filter(Boolean);
   };
   let els = [];
   let maskPick = false; // a click-to-copy control picked by its masked-value label (no "copy" in any label)
   // The inventory scan always runs: a refusal must name what the scope holds even when the recipe
   // matched by selector (the 2026-12-06 AssemblyAI loop - "2 reveal controls; it has: no controls").
-  const cands = inScope.filter((el) => { try { return el.matches("button, [role=button], a, [aria-label], [title], [data-slot], [data-testid]") && visible(el); } catch (_) { return false; } });
+  const cands = inScope.filter((el) => {
+    try {
+      return el.matches("button, [role=button], a, [aria-label], [title], [data-slot], [data-testid]") && visible(el);
+    } catch (_) {
+      return false;
+    }
+  });
   if (r.selector) {
-    try { els = inScope.filter((el) => el.matches(r.selector) && visible(el)); } catch (_) { return { ok: false, why: "bad reveal selector" }; }
+    try {
+      els = inScope.filter((el) => el.matches(r.selector) && visible(el));
+    } catch (_) {
+      return { ok: false, why: "bad reveal selector" };
+    }
     if (els.length > 1) { // one control labeled with the masked value itself = click-to-copy (AssemblyAI's row);
       const MASK_LBL = /^[^\s]{1,14}(?:\.{2,}|…|•{2,})[^\s]{1,14}$/; // pick it among transient siblings
       const masked = els.filter((b) => labels(b).some((l) => MASK_LBL.test(l)));
-      if (masked.length === 1) { els = masked; maskPick = true; }
+      if (masked.length === 1) {
+        els = masked;
+        maskPick = true;
+      }
     } else if (els.length === 1) {
       const MASK_LBL = /^[^\s]{1,14}(?:\.{2,}|…|•{2,})[^\s]{1,14}$/;
       if (labels(els[0]).some((l) => MASK_LBL.test(l))) maskPick = true; // the masked value IS the button
@@ -1255,7 +1707,8 @@ function revealKey(r) {
   if (els.length !== 1 && !twins) { // name what the scope actually holds so the recipe is fixable from one run
     // a control labelled with the key itself (a publishable key shown in its row) is never named: key-like text is hidden
     const safeLbl = (t) => (/[A-Za-z0-9_-]{20,}/.test(t) ? "(key-like text)" : t);
-    const inv = cands.slice(0, 8).map((b) => `"${safeLbl(labels(b)[0] || "(unlabeled)")}"<${b.tagName.toLowerCase()}>`).join(" ");
+    const inv = cands.slice(0, 8).map((b) => `"${safeLbl(labels(b)[0] || "(unlabeled)")}"<${b.tagName.toLowerCase()}>`)
+      .join(" ");
     return { ok: false, why: `${els.length} reveal controls in ${where}; it has: ${inv || "no controls"}` };
   }
   if (isCopy && !Array.isArray(window.__keystandClip)) return { ok: false, why: "copy button but no clipboard hook" };
@@ -1272,8 +1725,21 @@ function revealKey(r) {
 // can swallow the new key into "already seen" and readKey then refuses it as not new.
 function clearRunState() {
   const gone = [];
-  for (const k of ["__ksBaseline", "__ksPreMint", "__ksPreEls", "__ksMintBox", "__ksMaskedEls", "__ksPendingSelect", "__ksRevealCopy"]) {
-    if (k in window) { delete window[k]; gone.push(k); }
+  for (
+    const k of [
+      "__ksBaseline",
+      "__ksPreMint",
+      "__ksPreEls",
+      "__ksMintBox",
+      "__ksMaskedEls",
+      "__ksPendingSelect",
+      "__ksRevealCopy",
+    ]
+  ) {
+    if (k in window) {
+      delete window[k];
+      gone.push(k);
+    }
   }
   return { cleared: gone };
 }
@@ -1282,10 +1748,17 @@ function clearRunState() {
 // opts.maskRegex: the session site's own key regex (full match; src/core/patterns.ts siteKeyMasker): a whole token
 // matching it is masked too, however short (MapTiler's 20 characters are under the generic 24).
 function describePage(opts) {
-  const KEY_RE = /(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/g;
+  const KEY_RE =
+    /(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/g;
   let SITE_RE = null;
   const mr = opts && typeof opts.maskRegex === "string" && opts.maskRegex.length <= 1200 ? opts.maskRegex : "";
-  if (mr) { try { SITE_RE = new RegExp(`(?<![A-Za-z0-9_\\-])(?:${mr})(?![A-Za-z0-9_\\-])`, "g"); } catch (_) { SITE_RE = null; } }
+  if (mr) {
+    try {
+      SITE_RE = new RegExp(`(?<![A-Za-z0-9_\\-])(?:${mr})(?![A-Za-z0-9_\\-])`, "g");
+    } catch (_) {
+      SITE_RE = null;
+    }
+  }
   // A Cloudflare account id is public (src/core/patterns.ts publicCfAccountId): kept right after
   // dash.cloudflare.com/, and on dash.cloudflare.com when labelled "Account ID"; every other key-like string is masked.
   const cfDash = location.hostname === "dash.cloudflare.com";
@@ -1296,29 +1769,56 @@ function describePage(opts) {
         (cfDash && /account id[^\w\n]{0,4}\n?[ \t]*$/i.test(t.slice(Math.max(0, off - 40), off))));
       return keep ? k : `[KEY-LIKE ${(k.match(/^[A-Za-z]+[_\-]/) || [""])[0]}… ${k.length} chars]`;
     });
-    return SITE_RE ? m.replace(SITE_RE, (k) => `[KEY-LIKE ${(k.match(/^[A-Za-z]+[_\-]/) || [""])[0]}… ${k.length} chars]`) : m;
+    return SITE_RE
+      ? m.replace(SITE_RE, (k) => `[KEY-LIKE ${(k.match(/^[A-Za-z]+[_\-]/) || [""])[0]}… ${k.length} chars]`)
+      : m;
   };
   const visible = (el) => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
-  const label = (el) => (el.innerText || el.value || el.getAttribute("aria-label") || el.title || "").replace(/\s+/g, " ").trim().slice(0, 80);
+  const label = (el) =>
+    (el.innerText || el.value || el.getAttribute("aria-label") || el.title || "").replace(/\s+/g, " ").trim().slice(
+      0,
+      80,
+    );
   // Tag + disabled state, so a dead click is diagnosable from look alone (a disabled control still looks clickable).
-  const tag = (el) => el.tagName.toLowerCase().replace(/^(\w*)$/, "<$1>") + (el.getAttribute("role") ? `[${el.getAttribute("role")}]` : "");
-  const dead = (el) => { try { return el.disabled || el.getAttribute("aria-disabled") === "true" || el.closest("[aria-disabled=true], [data-disabled=true]") != null; } catch (_) { return false; } };
-  const clickables = [...new Set([...document.querySelectorAll("button, a, [role=button], [role=menuitem], [role=menuitemradio], [role=menuitemcheckbox], [role=tab], input[type=submit], summary, .ant-dropdown-menu-item, [data-radix-collection-item], [class*=dropdown-menu-item], [class*=dropdown-item], [class*=dropdown-option]")]
-    .filter(visible).map((el) => (dead(el) ? `${label(el)} ${tag(el)} DISABLED` : `${label(el)} ${tag(el)}`)).filter((l) => l.replace(/<\w+>(\[\w+\])?/, "").trim())
-  )].slice(0, 120).map(mask);
-  const inputs = [...document.querySelectorAll("input:not([type=hidden]), textarea, select")].filter(visible).map((el) => ({
+  const tag = (el) =>
+    el.tagName.toLowerCase().replace(/^(\w*)$/, "<$1>") +
+    (el.getAttribute("role") ? `[${el.getAttribute("role")}]` : "");
+  const dead = (el) => {
+    try {
+      return el.disabled || el.getAttribute("aria-disabled") === "true" ||
+        el.closest("[aria-disabled=true], [data-disabled=true]") != null;
+    } catch (_) {
+      return false;
+    }
+  };
+  const clickables = [
+    ...new Set(
+      [...document.querySelectorAll(
+        "button, a, [role=button], [role=menuitem], [role=menuitemradio], [role=menuitemcheckbox], [role=tab], input[type=submit], summary, .ant-dropdown-menu-item, [data-radix-collection-item], [class*=dropdown-menu-item], [class*=dropdown-item], [class*=dropdown-option]",
+      )]
+        .filter(visible).map((el) => (dead(el) ? `${label(el)} ${tag(el)} DISABLED` : `${label(el)} ${tag(el)}`))
+        .filter((l) => l.replace(/<\w+>(\[\w+\])?/, "").trim()),
+    ),
+  ].slice(0, 120).map(mask);
+  const inputs = [...document.querySelectorAll("input:not([type=hidden]), textarea, select")].filter(visible).map((
+    el,
+  ) => ({
     type: el.type || el.tagName.toLowerCase(),
-    name: el.name || "", placeholder: el.placeholder || "",
-    label: (el.labels && el.labels[0] ? el.labels[0].innerText.trim() : el.getAttribute("aria-label") || ""),
+    name: el.name || "",
+    placeholder: el.placeholder || "",
+    label: el.labels && el.labels[0] ? el.labels[0].innerText.trim() : el.getAttribute("aria-label") || "",
     id: el.id || "",
   }));
   // Form diagnostics: what would actually submit, and what gates it (disabled attr vs aria-disabled,
   // CSRF token present). Self-contained + masked: inPage serialization means no module globals here.
   const forms = [...document.querySelectorAll("form")].filter(visible).map((f) => ({
-    action: f.getAttribute("action") || "", method: (f.method || "get").toUpperCase(),
+    action: f.getAttribute("action") || "",
+    method: (f.method || "get").toUpperCase(),
     buttons: [...f.querySelectorAll("button, input[type=submit]")].map((b) => ({
-      label: mask(label(b)), type: b.getAttribute("type") || "submit",
-      disabled: !!b.disabled, ariaDisabled: b.getAttribute("aria-disabled") || "",
+      label: mask(label(b)),
+      type: b.getAttribute("type") || "submit",
+      disabled: !!b.disabled,
+      ariaDisabled: b.getAttribute("aria-disabled") || "",
       name: b.name || "",
     })),
     hiddenFields: [...f.querySelectorAll("input[type=hidden]")].map((h) => h.name).slice(0, 12),
@@ -1332,13 +1832,27 @@ function describePage(opts) {
       const t = String(s == null ? "" : s);
       const m = t.match(/^[A-Za-z][A-Za-z0-9_\-]{1,7}_/);
       const pre = m ? m[0] : t.slice(0, 2);
-      return `${pre}… (len ${t.length}, ${/^[A-Za-z0-9]+$/.test(t) ? "alnum" : /^[A-Za-z0-9_\-]+$/.test(t) ? "alnum+dash/under" : "mixed"})`;
+      return `${pre}… (len ${t.length}, ${
+        /^[A-Za-z0-9]+$/.test(t) ? "alnum" : /^[A-Za-z0-9_\-]+$/.test(t) ? "alnum+dash/under" : "mixed"
+      })`;
     };
     clip = {
       hooked: !!window.__keystandHooked,
       entries: (window.__keystandClip || []).map(shape).slice(0, 8),
-      writeWrapped: (() => { try { return String(navigator.clipboard.write).includes("origWrite"); } catch (_) { return false; } })(),
-      writeTextWrapped: (() => { try { return String(navigator.clipboard.writeText).includes("remember"); } catch (_) { return false; } })(),
+      writeWrapped: (() => {
+        try {
+          return String(navigator.clipboard.write).includes("origWrite");
+        } catch (_) {
+          return false;
+        }
+      })(),
+      writeTextWrapped: (() => {
+        try {
+          return String(navigator.clipboard.writeText).includes("remember");
+        } catch (_) {
+          return false;
+        }
+      })(),
     };
   } catch (_) {}
   // Roleless overlays (menus, confirm popovers) the dialog selectors can't see: sites keep building
@@ -1346,11 +1860,25 @@ function describePage(opts) {
   // Described by shape only, so a recipe/engine fix can name the right handle from one run.
   let overlays = null;
   try {
-    const pos = (el) => { try { return getComputedStyle(el).position; } catch (_) { return "static"; } };
+    const pos = (el) => {
+      try {
+        return getComputedStyle(el).position;
+      } catch (_) {
+        return "static";
+      }
+    };
     const floating = [...document.querySelectorAll("div, section, [role], ul, nav")]
-      .filter((el) => { try { return visible(el) && (pos(el) === "fixed" || pos(el) === "absolute"); } catch (_) { return false; } })
+      .filter((el) => {
+        try {
+          return visible(el) && (pos(el) === "fixed" || pos(el) === "absolute");
+        } catch (_) {
+          return false;
+        }
+      })
       .filter((el) => { // topmost floating: no ANCESTOR that is itself floating (the portal root, not its children)
-        for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) if (pos(p) === "fixed" || pos(p) === "absolute") return false;
+        for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+          if (pos(p) === "fixed" || pos(p) === "absolute") return false;
+        }
         return true;
       })
       .filter((el) => el.offsetWidth + el.offsetHeight > 20 && [...el.querySelectorAll("*")].length < 400)
@@ -1362,11 +1890,27 @@ function describePage(opts) {
       class: (el.className && typeof el.className === "string" ? el.className : "").slice(0, 90) || null,
       role: el.getAttribute("role"),
       dataState: el.getAttribute("data-state"),
-      parentChain: (() => { const c = []; for (let p = el.parentElement; p && p !== document.body && c.length < 3; p = p.parentElement) c.push(`<${p.tagName.toLowerCase()}${p.id ? "#" + p.id : ""}>`); return c; })(),
-      buttons: [...el.querySelectorAll("button, [role=button], a")].filter((b) => visible(b)).map((b) => mask(label(b))).slice(0, 8),
+      parentChain: (() => {
+        const c = [];
+        for (let p = el.parentElement; p && p !== document.body && c.length < 3; p = p.parentElement) {
+          c.push(`<${p.tagName.toLowerCase()}${p.id ? "#" + p.id : ""}>`);
+        }
+        return c;
+      })(),
+      buttons: [...el.querySelectorAll("button, [role=button], a")].filter((b) => visible(b)).map((b) => mask(label(b)))
+        .slice(0, 8),
     }));
   } catch (_) {}
-  return { url: location.href, title: document.title, clickables, inputs, forms, clip, overlays, text: mask(document.body.innerText).slice(0, 4000) };
+  return {
+    url: location.href,
+    title: document.title,
+    clickables,
+    inputs,
+    forms,
+    clip,
+    overlays,
+    text: mask(document.body.innerText).slice(0, 4000),
+  };
 }
 
 // Finds each key row on a "your API keys" list: the site's masked display (e.g. virlo_tkn_03uM••••),
@@ -1376,7 +1920,9 @@ function describePage(opts) {
 // The visible "you have no keys" messages on the page. A revoke of the only row is proven by one of these that was not
 // there before the press: zero rows alone is also what a spinner or a list that failed to draw looks like.
 function emptyListMessages() {
-  const RE = /^(no (?:\w+ ){0,3}(?:api |access )?(?:keys?|tokens?|credentials?)\b|you (?:don['’]t|do not) have any\b.{0,40}\b(?:keys?|tokens?)\b|you have no\b.{0,40}\b(?:keys?|tokens?)\b)/i;
+  // the whole line: "No API keys could be loaded" is a failure, not an empty list
+  const RE =
+    /^(?:no (?:[\w-]+ ){0,3}(?:api |access )?(?:keys?|tokens?|credentials?)(?: (?:yet|found|to display|created|exist))?|you (?:don['’]t|do not) have any (?:[\w-]+ ){0,3}(?:keys?|tokens?)(?: yet)?|you have no (?:[\w-]+ ){0,3}(?:keys?|tokens?)(?: yet)?)[.!]?$/i;
   const out = new Set();
   for (const el of document.body ? document.body.querySelectorAll("*") : []) {
     if (!(el.offsetWidth || el.offsetHeight || el.getClientRects().length)) continue;
@@ -1390,15 +1936,24 @@ async function listKeyRows(opts) {
   // A word ending in "..." / "…" ("Search everything...", "Checking status…") is UI text, not a mask:
   // a dotted mask needs 2+ shown characters after the dots ("sk-...WxYz"); bullets may end the display.
   // "•••••••• Key ending in W12x" (Tavily) is a mask too; its display is kept as "••••••••W12x".
-  const MASK_RE = /[•*·●]{3,}\s*(?:key\s+)?ending\s+in\s*[A-Za-z0-9_\-]{3,8}|[A-Za-z0-9_\-]{2,}(?:[•*·●]{3,}[A-Za-z0-9_\-]{0,8}|(?:\.{3,}|…)[A-Za-z0-9_\-]{2,8})|(?:[•*·●]{3,}|\.{3,}|…)[A-Za-z0-9_\-]{3,8}/gi;
-  const KEY_RE = /(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/g;
-  const masks = (s) => (String(s || "").match(MASK_RE) || []).map((m) => m.replace(/\s*(?:key\s+)?ending\s+in\s*/i, ""));
+  const MASK_RE =
+    /[•*·●]{3,}\s*(?:key\s+)?ending\s+in\s*[A-Za-z0-9_\-]{3,8}|[A-Za-z0-9_\-]{2,}(?:[•*·●]{3,}[A-Za-z0-9_\-]{0,8}|(?:\.{3,}|…)[A-Za-z0-9_\-]{2,8})|(?:[•*·●]{3,}|\.{3,}|…)[A-Za-z0-9_\-]{3,8}/gi;
+  const KEY_RE =
+    /(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/g;
+  const masks = (s) =>
+    (String(s || "").match(MASK_RE) || []).map((m) => m.replace(/\s*(?:key\s+)?ending\s+in\s*/i, ""));
   // opts.keyRe: the site's own key regex (full match; src/core/patterns.ts siteKeyMasker): a whole token of that shape
   // is replaced by [KEY] in every text this function returns (MapTiler shows its 20-character key in plain text in
   // the row, under the generic 24+ rule). Ids that are UUIDs have hyphens inside, so they are never cut.
   let SITE_RE = null;
   const kr = opts && typeof opts.keyRe === "string" && opts.keyRe.length <= 1200 ? opts.keyRe : "";
-  if (kr) { try { SITE_RE = new RegExp(`(?<![A-Za-z0-9_\\-])(?:${kr})(?![A-Za-z0-9_\\-])`, "g"); } catch (_) { SITE_RE = null; } }
+  if (kr) {
+    try {
+      SITE_RE = new RegExp(`(?<![A-Za-z0-9_\\-])(?:${kr})(?![A-Za-z0-9_\\-])`, "g");
+    } catch (_) {
+      SITE_RE = null;
+    }
+  }
   const siteMask = (s) => (SITE_RE ? String(s).replace(SITE_RE, "[KEY]") : String(s));
   const siteKeyed = (s) => SITE_RE !== null && siteMask(s) !== String(s);
   const visible = (el) => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
@@ -1425,7 +1980,8 @@ async function listKeyRows(opts) {
   // (the prefix and the dots are often in separate text nodes).
   const hits = [...document.body.querySelectorAll("*")].filter((el) =>
     el.offsetParent !== null && masks(el.innerText).length === 1 &&
-    ![...el.children].some((c) => masks(c.innerText).length) && !inDialog(el));
+    ![...el.children].some((c) => masks(c.innerText).length) && !inDialog(el)
+  );
   const reactKey = (el) => {
     const f = Object.keys(el).find((k) => k.startsWith("__reactFiber$"));
     for (let fib = f && el[f], i = 0; fib && i < 12; fib = fib.return, i++) {
@@ -1440,23 +1996,31 @@ async function listKeyRows(opts) {
     // key on the page the climb would otherwise swallow the whole page (and its nav links' ids).
     // ...nor into an ancestor that holds the page's own navigation (a lone key shown as a card has no row element to stop
     // at: AgentMail's climb took the sidebar and its Sign out button along, so the row had two matching buttons).
-    const chrome = (el) => !!el.querySelector('nav, aside, header, footer, [role=navigation], [role=banner], [data-sidebar]');
-    while (!row.matches("tr, [role=row], li") && row.parentElement && row.parentElement !== document.body && masks(row.parentElement.innerText).length === 1 && !chrome(row.parentElement)) row = row.parentElement;
+    const chrome = (el) =>
+      !!el.querySelector("nav, aside, header, footer, [role=navigation], [role=banner], [data-sidebar]");
+    while (
+      !row.matches("tr, [role=row], li") && row.parentElement && row.parentElement !== document.body &&
+      masks(row.parentElement.innerText).length === 1 && !chrome(row.parentElement)
+    ) row = row.parentElement;
     if (!found.some(([r]) => r === row)) found.push([row, hit]);
   }
   if (!found.length) {
     // No masked keys: generic table/grid rows. Header rows and empty rows are skipped; when rows
     // nest (a [role=row] inside a tr), the innermost wins.
     // Empty-state rows ("No tokens yet", a single cell spanning the table) are not key rows (Sentry).
-    const EMPTY = /^(no\b.{0,60}\b(yet|found|results?|available|to (show|display))\b|nothing (here|to show|yet)|empty|no data|no (api )?(keys?|tokens?|items?|records?|rows?)\b)/i;
+    const EMPTY =
+      /^(no\b.{0,60}\b(yet|found|results?|available|to (show|display))\b|nothing (here|to show|yet)|empty|no data|no (api )?(keys?|tokens?|items?|records?|rows?)\b)/i;
     const emptyRow = (el) => {
       const cells = [...el.children].filter(visible);
-      const span = cells.length === 1 && (Number(cells[0].getAttribute("colspan")) > 1 || cells[0].getAttribute("aria-colspan"));
+      const span = cells.length === 1 &&
+        (Number(cells[0].getAttribute("colspan")) > 1 || cells[0].getAttribute("aria-colspan"));
       const t = (el.innerText || "").replace(/\s+/g, " ").trim();
       return !!span || (EMPTY.test(t) && t.length < 200 && !el.querySelector("button, [role=button], a[href]"));
     };
     const cands = [...document.body.querySelectorAll("tbody > tr, [role=row]")].filter((el) =>
-      visible(el) && !el.querySelector("th, [role=columnheader]") && (el.innerText || "").trim() && !emptyRow(el) && !inDialog(el));
+      visible(el) && !el.querySelector("th, [role=columnheader]") && (el.innerText || "").trim() && !emptyRow(el) &&
+      !inDialog(el)
+    );
     for (const el of cands) if (!cands.some((o) => o !== el && el.contains(o))) found.push([el, null]);
   }
   // A responsive table can hide its masked-key column below a window width (Groq: `hidden lg:table-cell`, under 1024px):
@@ -1480,7 +2044,11 @@ async function listKeyRows(opts) {
     const ids = new Set();
     [row, ...row.querySelectorAll("*")].forEach((el) => {
       for (const at of el.attributes) {
-        if (/^(data-|id$|value$|href$|aria-controls$)/.test(at.name) && !/^data-[\w-]*tooltip/.test(at.name) && /[A-Za-z0-9]{6,}/.test(at.value) && !/^(radix|headlessui|:r)/.test(at.value) && !/_r_[0-9a-z]+_|:r[0-9a-z]+:/.test(at.value)) ids.add(`${at.name}=${at.value}`);
+        if (
+          /^(data-|id$|value$|href$|aria-controls$)/.test(at.name) && !/^data-[\w-]*tooltip/.test(at.name) &&
+          /[A-Za-z0-9]{6,}/.test(at.value) && !/^(radix|headlessui|:r)/.test(at.value) &&
+          !/_r_[0-9a-z]+_|:r[0-9a-z]+:/.test(at.value)
+        ) ids.add(`${at.name}=${at.value}`);
       }
     });
     const rk = reactKey(row) || (hit && reactKey(hit));
@@ -1491,29 +2059,53 @@ async function listKeyRows(opts) {
     const hrefIds = new Set();
     for (const an of row.querySelectorAll("a[href]")) {
       let u = null;
-      try { u = new URL(an.getAttribute("href"), location.href); } catch (_) { continue; }
+      try {
+        u = new URL(an.getAttribute("href"), location.href);
+      } catch (_) {
+        continue;
+      }
       if (u.origin !== location.origin) continue;
-      for (const seg of u.pathname.split("/")) if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(seg)) hrefIds.add(`hrefId=${seg}`);
+      for (const seg of u.pathname.split("/")) {
+        if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(seg)) hrefIds.add(`hrefId=${seg}`);
+      }
     }
     rows.push({
       el: row,
       display: hit ? masks(hit.innerText)[0] : hiddenMask(row),
-      text: siteMask(row.innerText.replace(KEY_RE, (k) => (/^[a-z0-9]+(?:[-\/][a-z0-9]+){2,}$/.test(k) ? k : "[KEY]"))).replace(/\s+/g, " ").trim().slice(0, 240),
+      text: siteMask(row.innerText.replace(KEY_RE, (k) => (/^[a-z0-9]+(?:[-\/][a-z0-9]+){2,}$/.test(k) ? k : "[KEY]")))
+        .replace(/\s+/g, " ").trim().slice(0, 240),
       // Internal IDs that look like UUIDs are kept (they're anchors, not secrets).
       // Anything else key-like is replaced by a description of its shape.
-      ids: [...[...ids].slice(0, Math.max(0, 12 - hrefIds.size)), ...hrefIds].map((x) => siteMask(x.replace(KEY_RE, (k) =>
-        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(k) ? k
-          : `[KEY-LIKE ${k.length} chars, starts ${k.slice(0, 4)}…]`))),
+      ids: [...[...ids].slice(0, Math.max(0, 12 - hrefIds.size)), ...hrefIds].map((x) =>
+        siteMask(
+          x.replace(KEY_RE, (k) =>
+            /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(k)
+              ? k
+              : `[KEY-LIKE ${k.length} chars, starts ${k.slice(0, 4)}…]`),
+        )
+      ),
       // Row buttons with no visible label (icon-only controls, Anthropic/Voyage): their aria-label / title,
       // masked like everything else. This is what a recipe's revoke.rowButton has to match.
-      buttons: [...row.querySelectorAll("button, [role=button], [aria-controls]")].filter(visible).slice(0, 8).map((b) =>
-        siteMask(String(b.getAttribute("aria-label") || b.title || b.innerText || "").replace(KEY_RE, (k) => `[KEY-LIKE ${k.length} chars]`))
-          .replace(/\s+/g, " ").trim().slice(0, 60)).filter((s) => s),
+      buttons: [...row.querySelectorAll("button, [role=button], [aria-controls]")].filter(visible).slice(0, 8).map((
+        b,
+      ) =>
+        siteMask(
+          String(b.getAttribute("aria-label") || b.title || b.innerText || "").replace(KEY_RE, (k) =>
+            `[KEY-LIKE ${k.length} chars]`),
+        )
+          .replace(/\s+/g, " ").trim().slice(0, 60)
+      ).filter((s) => s),
       // Controls present in the row but not visible (hover-gated rows). Tells a failed revoke whether a
       // hover pass (synthetic pointerover) can conjure the control or it simply doesn't exist unhovered.
-      hiddenButtons: [...row.querySelectorAll("button, [role=button], [aria-controls], a, [onclick]")].filter((b) => !visible(b)).slice(0, 8).map((b) =>
-        siteMask(String(b.getAttribute("aria-label") || b.title || b.innerText || "").replace(KEY_RE, (k) => `[KEY-LIKE ${k.length} chars]`))
-          .replace(/\s+/g, " ").trim().slice(0, 60)).filter((s) => s),
+      hiddenButtons: [...row.querySelectorAll("button, [role=button], [aria-controls], a, [onclick]")].filter((b) =>
+        !visible(b)
+      ).slice(0, 8).map((b) =>
+        siteMask(
+          String(b.getAttribute("aria-label") || b.title || b.innerText || "").replace(KEY_RE, (k) =>
+            `[KEY-LIKE ${k.length} chars]`),
+        )
+          .replace(/\s+/g, " ").trim().slice(0, 60)
+      ).filter((s) => s),
     });
   }
   // The site's own key id shown only as text (Cartesia's shortened internal id): tokens of the row's text that look
@@ -1521,23 +2113,31 @@ async function listKeyRows(opts) {
   // that no other row shows. Kept apart from `ids` (attribute ids): the helper decides whether one may pin the row
   // (never our own label, never any piece of the key), and a revoke by it also needs our key's name in the row.
   const TOKEN = /^[A-Za-z0-9][A-Za-z0-9_\-]*(?:…|\.{3})?[A-Za-z0-9_\-]*$/;
-  const tokensOf = (t) => [...new Set(String(t || "").split(/[\s()\[\],;:|"'<>]+/).map((x) => x.replace(/[.]+$/, "")))]
-    .filter((x) => x.length >= 6 && x.length <= 40 && TOKEN.test(x) && /[A-Za-z]/.test(x) && (x.match(/\d/g) || []).length >= 2
-      && !/^\d{4}-\d{2}/.test(x) && !/^\d+(?:[a-z]{1,4})$/i.test(x) && !/\[KEY/.test(x));
+  const tokensOf = (t) =>
+    [...new Set(String(t || "").split(/[\s()\[\],;:|"'<>]+/).map((x) => x.replace(/[.]+$/, "")))]
+      .filter((x) =>
+        x.length >= 6 && x.length <= 40 && TOKEN.test(x) && /[A-Za-z]/.test(x) && (x.match(/\d/g) || []).length >= 2 &&
+        !/^\d{4}-\d{2}/.test(x) && !/^\d+(?:[a-z]{1,4})$/i.test(x) && !/\[KEY/.test(x)
+      );
   for (const r of rows) r.textIds = tokensOf(r.text);
-  for (const r of rows) r.textIds = r.textIds.filter((x) => rows.filter((o) => o.text.includes(x)).length === 1).slice(0, 4);
+  for (const r of rows) {
+    r.textIds = r.textIds.filter((x) => rows.filter((o) => o.text.includes(x)).length === 1).slice(0, 4);
+  }
   if (opts && opts.newRow) {
     // After a mint: mark the ONE row that isn't in the pre-mint list (opts.newRow.before, background.js's "before"
     // rows) as window.__ksNewRow, for revealKey {scope: "row"} and
     // readKey's rowScope. More than one new row is narrowed by our label; still not exactly one = refuse.
     // Only an id carried by this one row identifies it (as background.js newRowsOf).
     const prev = Array.isArray(opts.newRow.before) ? opts.newRow.before : [];
-    const own = (r) => r.ids.filter((i) => !i.includes("[KEY-LIKE") && rows.filter((o) => o.ids.includes(i)).length === 1);
+    const own = (r) =>
+      r.ids.filter((i) => !i.includes("[KEY-LIKE") && rows.filter((o) => o.ids.includes(i)).length === 1);
     // relative times tick between two looks ("2 minutes ago"): not a new row (background.js rowStable, same rule)
-    const VOL = /\b(?:just now|right now|(?:about |almost |over |less than )?(?:a few|an?|one|\d+)\s*(?:s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?|d|days?|w|wks?|weeks?|mo|mos|months?|y|yrs?|years?)\s+ago)\b/gi;
+    const VOL =
+      /\b(?:just now|right now|(?:about |almost |over |less than )?(?:a few|an?|one|\d+)\s*(?:s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?|d|days?|w|wks?|weeks?|mo|mos|months?|y|yrs?|years?)\s+ago)\b/gi;
     const stable = (t) => String(t || "").replace(VOL, "~");
-    const same = (p, r) => own(r).some((i) => (p.ids || []).includes(i)) || (p.display === r.display && stable(p.text) === stable(r.text))
-      || (r.textIds || []).some((t) => (p.textIds || []).includes(t));
+    const same = (p, r) =>
+      own(r).some((i) => (p.ids || []).includes(i)) || (p.display === r.display && stable(p.text) === stable(r.text)) ||
+      (r.textIds || []).some((t) => (p.textIds || []).includes(t));
     let fresh = rows.filter((r) => !prev.some((p) => same(p, r)));
     fresh = fresh.filter((r) => !fresh.some((o) => o !== r && r.el.contains(o.el)));
     const label = String(opts.newRow.label || "").replace(/\s+/g, "");
@@ -1553,7 +2153,8 @@ async function listKeyRows(opts) {
     const want = opts.click;
     const squash = (x) => String(x || "").replace(/\s+/g, "");
     // Same rule as the helper's site_id(): skip UI-state/styling/analytics attributes and key-like values.
-    const NOISE = /^(?:data-(?:state|color|variant|size|theme|side|align|orientation|disabled|selected|checked|highlighted|active|open|statsig[\w-]*|testid|test-id|test|cy|qa|e2e[\w-]*|component|source[\w-]*|element|sentry[\w-]*|part|scope|slot|index|[\w-]*tooltip[\w-]*|tracking[\w-]*|analytics[\w-]*|radix[\w-]*)|aria-[\w-]+|class|style|role|type|tabindex)=/i;
+    const NOISE =
+      /^(?:data-(?:state|color|variant|size|theme|side|align|orientation|disabled|selected|checked|highlighted|active|open|statsig[\w-]*|testid|test-id|test|cy|qa|e2e[\w-]*|component|source[\w-]*|element|sentry[\w-]*|part|scope|slot|index|[\w-]*tooltip[\w-]*|tracking[\w-]*|analytics[\w-]*|radix[\w-]*)|aria-[\w-]+|class|style|role|type|tabindex)=/i;
     const idOf = (r) => {
       for (const i of r.ids) {
         if (i.includes("[KEY-LIKE") || NOISE.test(i)) continue;
@@ -1561,32 +2162,61 @@ async function listKeyRows(opts) {
         if (i.startsWith("reactKey=") && v.includes(":")) v = v.slice(v.lastIndexOf(":") + 1);
         // Component names ("TableRow", "ApiKeyName") and source file names describe the markup, not a key.
         // digits alone aren't an id, except a 6+ digit React row key: a database id (Webshare)
-        if (/^[\w:.\-]{6,}$/.test(v) && (!/^\d+$/.test(v) || i.startsWith("reactKey=")) && !/^[A-Z][A-Za-z]+$/.test(v) && !/\.(t|j)sx?$/.test(v)) return v;
+        if (
+          /^[\w:.\-]{6,}$/.test(v) && (!/^\d+$/.test(v) || i.startsWith("reactKey=")) && !/^[A-Z][A-Za-z]+$/.test(v) &&
+          !/\.(t|j)sx?$/.test(v)
+        ) return v;
       }
       return "";
     };
-    const by = want.siteKeyId ? "siteKeyId" : want.display ? "display" : want.rowText ? "rowText" : want.textId ? "textId" : null;
+    const by = want.siteKeyId
+      ? "siteKeyId"
+      : want.display
+      ? "display"
+      : want.rowText
+      ? "rowText"
+      : want.textId
+      ? "textId"
+      : null;
     if (!by) return { clicked: false, reason: "no row identity" };
     // textId (the site's key id shown only as text) never pins a row alone: our key's name must be in that row too
     if (by === "textId" && !want.name) return { clicked: false, reason: "a text id needs the key's name" };
-    const matches = rows.filter((r) => (by === "siteKeyId" ? idOf(r) === want.siteKeyId
-      : by === "display" ? r.display === want.display : by === "textId" ? (r.textIds || []).includes(want.textId)
-      : squash(r.text).includes(squash(want.rowText))));
+    const matches = rows.filter((
+      r,
+    ) => (by === "siteKeyId"
+      ? idOf(r) === want.siteKeyId
+      : by === "display"
+      ? r.display === want.display
+      : by === "textId"
+      ? (r.textIds || []).includes(want.textId)
+      : squash(r.text).includes(squash(want.rowText)))
+    );
     if (matches.length !== 1) return { clicked: false, reason: `${matches.length} rows match` };
     const row = matches[0];
     // A "row" that holds or sits inside another row is not one key's row (an over-wide climb).
-    if (rows.some((r) => r !== row && (r.el.contains(row.el) || row.el.contains(r.el)))) return { clicked: false, reason: "that row overlaps another row" };
+    if (rows.some((r) => r !== row && (r.el.contains(row.el) || row.el.contains(r.el)))) {
+      return { clicked: false, reason: "that row overlaps another row" };
+    }
     // Every other identity the ledger knows must agree BEFORE anything is clicked (Cohere: a shared component
     // attribute once pinned the only row left, which was another key's).
-    if (want.expectDisplay && row.display !== want.expectDisplay) return { clicked: false, reason: "the matched row shows a different masked key" };
-    if (want.expectRowText && !squash(row.text).includes(squash(want.expectRowText))) return { clicked: false, reason: "the matched row doesn't show our row text" };
-    if (by === "siteKeyId" && rows.filter((r) => r.ids.some((x) => x.endsWith("=" + want.siteKeyId))).length !== 1) return { clicked: false, reason: "the site key ID isn't unique to one row" };
+    if (want.expectDisplay && row.display !== want.expectDisplay) {
+      return { clicked: false, reason: "the matched row shows a different masked key" };
+    }
+    if (want.expectRowText && !squash(row.text).includes(squash(want.expectRowText))) {
+      return { clicked: false, reason: "the matched row doesn't show our row text" };
+    }
+    if (by === "siteKeyId" && rows.filter((r) => r.ids.some((x) => x.endsWith("=" + want.siteKeyId))).length !== 1) {
+      return { clicked: false, reason: "the site key ID isn't unique to one row" };
+    }
     // The key's name on the site: if another row shows it and ours doesn't, we're on the wrong row.
     const leafName = (el) => {
       for (const n of el.querySelectorAll("*")) {
         if (n.children.length || n.closest("button, [role=button], a")) continue;
         const t = (n.textContent || "").replace(/\s+/g, " ").trim();
-        if (t.length >= 2 && t.length <= 80 && !masks(t).length && !(t.match(KEY_RE) || []).length && !siteKeyed(t) && /[A-Za-z]/.test(t)) return t;
+        if (
+          t.length >= 2 && t.length <= 80 && !masks(t).length && !(t.match(KEY_RE) || []).length && !siteKeyed(t) &&
+          /[A-Za-z]/.test(t)
+        ) return t;
       }
       return null;
     };
@@ -1598,13 +2228,23 @@ async function listKeyRows(opts) {
       return !/[A-Za-z0-9_\-]/.test(b) && !/[A-Za-z0-9_\-]/.test(a) ? true : has(hay.slice(i + 1), needle);
     };
     // row text is a substring match: once ours is gone, "name" is found in "name-2". Our name must be there whole.
-    if (by === "rowText" && want.name && squash(want.rowText).includes(squash(want.name)) && !has(row.el.innerText || row.text, want.name)) {
+    if (
+      by === "rowText" && want.name && squash(want.rowText).includes(squash(want.name)) &&
+      !has(row.el.innerText || row.text, want.name)
+    ) {
       return { clicked: false, reason: "the matched row shows a longer name than our key's" };
     }
-    if (want.name && !has(row.el.innerText || row.text, want.name) && rows.some((r) => r !== row && has(r.el.innerText || r.text, want.name))) {
+    if (
+      want.name && !has(row.el.innerText || row.text, want.name) &&
+      rows.some((r) => r !== row && has(r.el.innerText || r.text, want.name))
+    ) {
       return { clicked: false, reason: "another row shows our key's name" };
     }
-    if (by === "textId" && (!has(row.el.innerText || row.text, want.name) || rows.some((r) => r !== row && has(r.el.innerText || r.text, want.name)))) {
+    if (
+      by === "textId" &&
+      (!has(row.el.innerText || row.text, want.name) ||
+        rows.some((r) => r !== row && has(r.el.innerText || r.text, want.name)))
+    ) {
       return { clicked: false, reason: "the row with that id doesn't show our key's name (alone)" };
     }
     // want.dry (the Playwright revoke): every check above has passed; mark that one row and click nothing.
@@ -1621,13 +2261,23 @@ async function listKeyRows(opts) {
     // controls behind them; the plain query finds nothing). Self-contained: runs injected.
     const deepAll = (root, sel) => {
       let out = [];
-      try { out = [...root.querySelectorAll(sel)]; } catch (_) { return []; }
+      try {
+        out = [...root.querySelectorAll(sel)];
+      } catch (_) {
+        return [];
+      }
       const walk = (r) => {
         let all = [];
-        try { all = r.querySelectorAll("*"); } catch (_) { return; }
+        try {
+          all = r.querySelectorAll("*");
+        } catch (_) {
+          return;
+        }
         for (const el of all) {
           if (el.shadowRoot) {
-            try { out.push(...el.shadowRoot.querySelectorAll(sel)); } catch (_) {}
+            try {
+              out.push(...el.shadowRoot.querySelectorAll(sel));
+            } catch (_) {}
             walk(el.shadowRoot);
           }
         }
@@ -1637,8 +2287,10 @@ async function listKeyRows(opts) {
     };
     let btn = null;
     // Compact element description for refusal messages; attribute values are masked like row ids.
-    const desc = (el) => `<${el.tagName.toLowerCase()}${[...el.attributes].slice(0, 4).map((a) =>
-      ` ${a.name}=${(a.value || "").replace(KEY_RE, "[KEY]")}`).join("")}>`;
+    const desc = (el) =>
+      `<${el.tagName.toLowerCase()}${
+        [...el.attributes].slice(0, 4).map((a) => ` ${a.name}=${(a.value || "").replace(KEY_RE, "[KEY]")}`).join("")
+      }>`;
     // Hover-gated controls (replicate's trash icon) must be conjured before any scan below: one hover
     // pass + beat, then both branches search a settled row.
     hoverRow(row.el);
@@ -1649,10 +2301,20 @@ async function listKeyRows(opts) {
       if (!els.length) {
         // Say what the row actually has, so the recipe can be fixed from one run (see voyage's trigger).
         const cand = deepAll(row.el, "button, [role=button], [aria-haspopup], [aria-expanded]");
-        return { clicked: false, reason: `bad rowButtonSelector (0 matched); the row has: ${cand.map(desc).join(" ") || "no controls"}` };
+        return {
+          clicked: false,
+          reason: `bad rowButtonSelector (0 matched); the row has: ${cand.map(desc).join(" ") || "no controls"}`,
+        };
       }
-      if (els.length !== 1) return { clicked: false, reason: `${els.length} match rowButtonSelector in that row: ${els.slice(0, 4).map(desc).join(" ")}` };
-      if (alts.length && !fits(els[0])) return { clicked: false, reason: "rowButtonSelector element doesn't carry the rowButton label" };
+      if (els.length !== 1) {
+        return {
+          clicked: false,
+          reason: `${els.length} match rowButtonSelector in that row: ${els.slice(0, 4).map(desc).join(" ")}`,
+        };
+      }
+      if (alts.length && !fits(els[0])) {
+        return { clicked: false, reason: "rowButtonSelector element doesn't carry the rowButton label" };
+      }
       btn = els[0];
     } else {
       if (!alts.length) return { clicked: false, reason: "no rowButton label" };
@@ -1666,7 +2328,12 @@ async function listKeyRows(opts) {
       // shadows the aria-label in label(), so match on the aria-label/title when text found nothing.
       if (!tier.length) {
         const al = (b) => norm(b.getAttribute("aria-label") || b.title);
-        tier = btns.filter((b) => alts.some((x) => { const l = al(b); return l && (alts.includes(l) || l.includes(x)); }));
+        tier = btns.filter((b) =>
+          alts.some((x) => {
+            const l = al(b);
+            return l && (alts.includes(l) || l.includes(x));
+          })
+        );
       }
       tier = tier.filter((b) => !tier.some((o) => o !== b && o.contains(b)));
       // A responsive page draws the same control twice, one copy at zero size for the other layout (AgentMail's Delete):
@@ -1684,21 +2351,41 @@ async function listKeyRows(opts) {
       // clicked here: the link's OWN href (never one we build) goes back to the caller, which checks the recipe's
       // domains (background.js: onDomain), opens it and runs revokePage there. https only, no credentials, no fragment
       // (the path is what names the key), and the control must be an <a> of that one row.
-      if (!btn.matches("a[href]") || !row.el.contains(btn)) return { clicked: false, reason: "the row's control is not a link" };
+      if (!btn.matches("a[href]") || !row.el.contains(btn)) {
+        return { clicked: false, reason: "the row's control is not a link" };
+      }
       let u = null;
-      try { u = new URL(btn.getAttribute("href"), location.href); } catch (_) { u = null; }
-      if (!u || u.protocol !== "https:" || u.username || u.password) return { clicked: false, reason: "the row's link isn't a plain https address" };
-      return { clicked: true, pageLink: u.origin + u.pathname + u.search, by, display: row.display, rowText: by === "rowText" ? want.rowText : null,
-        rowId: idOf(row) || null, rowName: leafName(row.el),
-        others: rows.filter((r) => r !== row).map((r) => ({ display: r.display, name: leafName(r.el) })) };
+      try {
+        u = new URL(btn.getAttribute("href"), location.href);
+      } catch (_) {
+        u = null;
+      }
+      if (!u || u.protocol !== "https:" || u.username || u.password) {
+        return { clicked: false, reason: "the row's link isn't a plain https address" };
+      }
+      return {
+        clicked: true,
+        pageLink: u.origin + u.pathname + u.search,
+        by,
+        display: row.display,
+        rowText: by === "rowText" ? want.rowText : null,
+        rowId: idOf(row) || null,
+        rowName: leafName(row.el),
+        others: rows.filter((r) => r !== row).map((r) => ({ display: r.display, name: leafName(r.el) })),
+      };
     }
     // Context for revokeStep: our row, its name and display, every other row's name/display, the dialogs and
     // menus already open (so the confirmation this click opens is told apart from anything stale).
     // (the menu containers UI kits draw: kept the same as revokeStep's MENU_SEL)
-    const DSEL = '[role=dialog], [role=alertdialog], [aria-modal="true"], dialog[open], .ant-popconfirm, .ant-popover, .ant-modal-confirm, [role=menu], [role=listbox], .r8-dialog, '
-      + '[data-radix-popper-content-wrapper], .ant-dropdown, [class*=dropdown-menu], [class*=DropdownMenu], [class*=dropdown__menu], [class*=dropdown-content]';
+    const DSEL =
+      '[role=dialog], [role=alertdialog], [aria-modal="true"], dialog[open], .ant-popconfirm, .ant-popover, .ant-modal-confirm, [role=menu], [role=listbox], .r8-dialog, ' +
+      "[data-radix-popper-content-wrapper], .ant-dropdown, [class*=dropdown-menu], [class*=DropdownMenu], [class*=dropdown__menu], [class*=dropdown-content]";
     window.__ksRevoke = {
-      row: row.el, trigger: btn, display: row.display, name: want.name || leafName(row.el), rowName: leafName(row.el),
+      row: row.el,
+      trigger: btn,
+      display: row.display,
+      name: want.name || leafName(row.el),
+      rowName: leafName(row.el),
       others: rows.filter((r) => r !== row).map((r) => ({ display: r.display, name: leafName(r.el) })),
       // Pre-click dialogs/menus WITH their visibility: replicate pre-renders every row's confirm dialog
       // hidden and UNHIDES the same node on click — a pre-existing node isn't stale if it was hidden
@@ -1736,8 +2423,13 @@ async function listKeyRows(opts) {
       // once (kits that open on pointerdown/mousedown and have no aria-haspopup). Never for a plain row button: that
       // one acts on its click, and a second gesture could act twice.
       if (want.menu) {
-        const menuOpen = () => [...document.querySelectorAll(DSEL)].some((d) => visible(d) && !window.__ksRevoke.pre.some((x) => x.d === d && x.was))
-          || (document.body ? [...document.body.children] : []).some((d) => visible(d) && !window.__ksRevoke.preBody.some((x) => x.d === d && x.was));
+        const menuOpen = () =>
+          [...document.querySelectorAll(DSEL)].some((d) =>
+            visible(d) && !window.__ksRevoke.pre.some((x) => x.d === d && x.was)
+          ) ||
+          (document.body ? [...document.body.children] : []).some((d) =>
+            visible(d) && !window.__ksRevoke.preBody.some((x) => x.d === d && x.was)
+          );
         await new Promise((r) => setTimeout(r, 400));
         if (!menuOpen() && btn.isConnected) {
           btn.dispatchEvent(new P("pointerdown", { ...o, ...p, buttons: 1 }));
@@ -1753,13 +2445,19 @@ async function listKeyRows(opts) {
     await new Promise((r) => setTimeout(r, 400));
     const openBoxes = '[role=dialog], [role=alertdialog], [aria-modal="true"], dialog[open], .r8-dialog';
     window.__ksAutoConfirm = null;
-    return { clicked: true, by, display: row.display, rowText: by === "rowText" ? want.rowText : null,
+    return {
+      clicked: true,
+      by,
+      display: row.display,
+      rowText: by === "rowText" ? want.rowText : null,
       armed: {
         expanded: trig ? trig.getAttribute("aria-expanded") : null,
         open: [...document.querySelectorAll(openBoxes)].filter(visible).length,
         openAll: document.querySelectorAll(openBoxes).length,
       },
-      hooked: !!window.__ksDialogs, dialogs: (window.__ksDialogs || []).slice(seen) };
+      hooked: !!window.__ksDialogs,
+      dialogs: (window.__ksDialogs || []).slice(seen),
+    };
   }
   return rows.map(({ el, ...r }) => r);
 }
@@ -1773,198 +2471,262 @@ async function listKeyRows(opts) {
 //    otherwise refuse. a.typeValue is typed into the dialog's one text field (revoke.confirmType). The confirm
 //    button is looked for inside that dialog only, never on the page behind it (Sentry: "Revoke" on the page).
 // Returns {ok} | {ok: false, why, refuse?}: refuse = never retry, nothing was clicked.
-async function revokeStep(a) { try { // self-contained wrapper (no module refs inside): an error in the page must
-  // come back as data — executeScript can lose a thrown error's message in transit (HF live, 2026-12-06).
-  const visible = (el) => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
-  const norm = (x) => (x || "").replace(/\s+/g, " ").trim().toLowerCase();
-  const MASK_RE = /[•*·●]{3,}\s*(?:key\s+)?ending\s+in\s*[A-Za-z0-9_\-]{3,8}|[A-Za-z0-9_\-]{2,}(?:[•*·●]{3,}[A-Za-z0-9_\-]{0,8}|(?:\.{3,}|…)[A-Za-z0-9_\-]{2,8})|(?:[•*·●]{3,}|\.{3,}|…)[A-Za-z0-9_\-]{3,8}/gi;
-  const KEY_RE = /(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/g;
-  const masks = (x) => (String(x || "").match(MASK_RE) || []).map((m) => m.replace(/\s*(?:key\s+)?ending\s+in\s*/i, ""));
-  const CONSENT_TXT = /cookie|consent|privacy (preferences|choices)|tracking technologies/i;
-  const ctx = window.__ksRevoke;
-  if (!ctx || !ctx.pre) return { ok: false, refuse: true, why: "no row was clicked first" };
-  const alts = (Array.isArray(a.text) ? a.text : [a.text]).map(norm).filter(Boolean);
-  if (!alts.length) return { ok: false, refuse: true, why: "no label" };
-  const label = (b) => norm(b.innerText || b.value || b.getAttribute("aria-label") || b.title);
-  const best = (cands) => {
-    let t = cands.filter((b) => alts.includes(label(b)));
-    if (!t.length) t = cands.filter((b) => alts.some((x) => label(b).includes(x)));
-    return t.filter((b) => !t.some((o) => o !== b && o.contains(b)));
-  };
-  // .r8-dialog: replicate's dialog carries no dialog role at all — class-only (learned live 2026-12-06).
-  const BOX = '[role=dialog], [role=alertdialog], [aria-modal="true"], dialog[open], .ant-popconfirm, .ant-popover, .ant-modal-confirm, .r8-dialog';
-  const fresh = (sel) => {
-    const was = new Map((ctx.pre || []).filter((x) => x.d && x.d.isConnected).map((x) => [x.d, x.was]));
-    const open = [...document.querySelectorAll(sel)].filter((d) => {
-      if (!visible(d) || CONSENT_TXT.test(d.innerText || "")) return false;
-      const p = was.get(d);
-      return p === undefined ? true : !p; // new node, or a pre-existing node hidden before our click
-    });
-    return open.filter((d) => !open.some((o) => o !== d && o.contains(d)));
-  };
-  // opened (the menu step only): what counts as "this click opened something". Default (the confirm click, unchanged):
-  // any fresh dialog/menu, i.e. one that wasn't open before the row click.
-  const click = async (el, opened) => {
-    const seen = (window.__ksDialogs || []).length;
-    if (a.autoConfirm != null) window.__ksAutoConfirm = a.autoConfirm;
-    // In-menu treatment for menu-step clicks and roleless/roleful items alike is decided by ESCALATION, not
-    // by role: 1) bare click() — untrusted and coordinate-less, but the least invasive gesture; HF acts on
-    // it while a synthetic pointer sequence actively closes its menu without acting (live 2026-12-06).
-    // 2) full pointer sequence — Radix/Headless kits gate on real pointerdown/up and ignore bare clicks.
-    // Escalation is judged by effect: the element detaching/visually disappearing, or something opening.
-    const item = el.closest('[role="menuitem"], [role="option"], [role="menuitemradio"], [role="menuitemcheckbox"]');
-    const o = { bubbles: true, cancelable: true, composed: true, view: window, button: 0, buttons: 1 };
-    const P = typeof PointerEvent === "function" ? PointerEvent : MouseEvent;
-    const p = { pointerId: 1, pointerType: "mouse", isPrimary: true };
-    const at = (() => { try { const r = el.getBoundingClientRect(); return { clientX: Math.round(r.left + r.width / 2), clientY: Math.round(r.top + r.height / 2) }; } catch (_) { return {}; } })();
-    const settle = (ms) => new Promise((r) => setTimeout(r, ms));
-    const effected = () => !el.isConnected || !visible(el)
-      || (window.__ksDialogs || []).length > seen
-      || (opened ? opened() : !!fresh(BOX + ", [role=menu], [role=listbox]").length);
-    const done = () => { window.__ksAutoConfirm = null; return { ok: true, dialogs: (window.__ksDialogs || []).slice(seen) }; };
-    el.click();
-    await settle(350);
-    if (effected()) return done();
-    if (item) {
-      // In-menu items: every event at (0,0), no leading pointermove — a pointer that "teleports" to the
-      // item's centre is one Radix menus ignore, and the move reads as a drag-away (Fireworks "Delete").
-      item.dispatchEvent(new P("pointerdown", { ...o, ...p }));
-      item.dispatchEvent(new MouseEvent("mousedown", o));
-      item.dispatchEvent(new P("pointerup", { ...o, buttons: 0, ...p }));
-      item.dispatchEvent(new MouseEvent("mouseup", { ...o, buttons: 0 }));
-    } else {
-      // Dialog buttons and page-level controls: events at the element's centre (a hidden element's rect is
-      // empty; that lands at 0,0 too, which is what those kits see for a real click on a just-revealed node).
-      el.dispatchEvent(new P("pointermove", { ...o, ...at, ...p, buttons: 0 }));
-      el.dispatchEvent(new P("pointerdown", { ...o, ...at, ...p }));
-      el.dispatchEvent(new MouseEvent("mousedown", { ...o, ...at }));
-      el.dispatchEvent(new P("pointerup", { ...o, ...at, ...p, buttons: 0 }));
-      el.dispatchEvent(new MouseEvent("mouseup", { ...o, ...at, buttons: 0 }));
-    }
-    await settle(350);
-    if (effected()) return done();
-    if (el.isConnected) el.click(); // some kits need the click after the pointer events
-    await settle(150);
-    if (effected()) return done();
-    // Every synthetic gesture was a no-op: some kits gate on isTrusted (HF's Token actions menu ignores
-    // bare clicks AND pointer sequences entirely, live 2026-12-06). Hand the real coordinates back so the
-    // background can click through chrome.debugger (CDP input is trusted at the same level as the user's mouse).
-    const c2 = (() => { try { const r = el.getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; } catch (_) { return null; } })();
-    window.__ksAutoConfirm = null;
-    return c2 ? { ok: false, needTrusted: c2, why: "found the target but no synthetic gesture had an effect" }
-              : { ok: true, dialogs: (window.__ksDialogs || []).slice(seen) };
-  };
-  const ITEMS = "[role=menuitem], [role=option], [role=menuitemradio], button, a, [role=button], li";
-  // Inside a menu the row button opened (never in the row itself): the items UI kits draw without a control role too
-  // (Ant Design li.ant-dropdown-menu-item, Radix [data-radix-collection-item], a roleless div.x-dropdown-menu-item).
-  const MENU_ITEMS = ITEMS + ", .ant-dropdown-menu-item, [data-radix-collection-item], [class*=menu-item], [class*=menuitem], [class*=MenuItem], "
-    + "[class*=dropdown-item], [class*=dropdown-option], [class*=menu-option], [tabindex], div, span";
-  // The menu containers UI kits draw (kept the same as listKeyRows' DSEL)
-  const MENU_SEL = "[role=menu], [role=listbox], [data-radix-popper-content-wrapper], .ant-dropdown, [class*=dropdown-menu], [class*=DropdownMenu], "
-    + "[class*=dropdown__menu], [class*=dropdown-content]";
-  if (a.kind === "menu") {
-    let scopes = [];
-    const id = ctx.trigger && ctx.trigger.getAttribute && ctx.trigger.getAttribute("aria-controls");
-    if (id) { const m = document.querySelector(`[id="${id.replace(/"/g, "")}"]`); if (m && visible(m)) scopes = [m]; }
-    // (an item whose class merely contains "dropdown-menu", e.g. x-dropdown-menu-item, is not a menu of its own)
-    if (!scopes.length) scopes = fresh(MENU_SEL + ", " + BOX).filter((d) => !/(menu|dropdown)[-_]*(item|option)/i.test(String(d.className || "")));
-    // A portal the click appended to <body> (or showed again): the newest open menu, when it has no role or kit class
-    // we know (Kimi's console, 2026-12-08). Only one that holds the item's label counts; two of them is a refusal.
-    if (!scopes.length && Array.isArray(ctx.preBody) && document.body) {
-      const was = new Map(ctx.preBody.filter((x) => x.d && x.d.isConnected).map((x) => [x.d, x.was]));
-      scopes = [...document.body.children].filter((d) => {
-        if (!visible(d) || was.get(d) === true || CONSENT_TXT.test(d.innerText || "")) return false;
-        if (/^(SCRIPT|STYLE|LINK|META|NOSCRIPT|TEMPLATE)$/i.test(d.tagName)) return false;
-        return best([...d.querySelectorAll(MENU_ITEMS)].filter(visible)).length > 0;
-      });
-    }
-    const inRow = !scopes.length && ctx.row.isConnected;
-    if (inRow) scopes = [ctx.row];
-    if (scopes.length > 1) return { ok: false, refuse: true, why: `${scopes.length} menus opened` };
-    if (!scopes.length) return { ok: false, why: "no menu opened" };
-    const t = best([...scopes[0].querySelectorAll(inRow ? ITEMS : MENU_ITEMS)].filter(visible));
-    if (t.length > 1) return { ok: false, refuse: true, why: `${t.length} menu items match` };
-    if (!t.length) return { ok: false, why: "menu item not found" };
-    // The item's effect is judged against what was open BEFORE the item click: the menu the row button opened is
-    // itself "fresh", so counting it made a no-op first click look like it worked, and an item that acts only on
-    // pointerup never got the pointer sequence (the revoke then failed safely; click lab 2026-12-07). Effect = the
-    // item went away (base check), a native dialog, a dialog/menu that wasn't open before this click, the menu
-    // closed, or the row went away or changed. This decides escalation of the MENU ITEM only; the confirm click
-    // below keeps its own rules (pressed once, inside the one dialog that opened).
-    const scope = scopes[0];
-    const MENUS = BOX + ", [role=menu], [role=listbox]";
-    const openBefore = new Set(fresh(MENUS));
-    const rowBefore = ctx.row.isConnected ? String(ctx.row.innerText || "") : null;
-    const opened = () => fresh(MENUS).some((d) => !openBefore.has(d))
-      || (scope !== ctx.row && (!scope.isConnected || !visible(scope)))
-      || (rowBefore != null && (!ctx.row.isConnected || String(ctx.row.innerText || "") !== rowBefore));
-    const r = await click(t[0], opened);
-    ctx.pre = (ctx.pre || []).filter((x) => x.d.isConnected); // the menu closes; whatever opens next is the confirmation
-    for (const d of fresh("[role=menu], [role=listbox], [data-radix-popper-content-wrapper], .ant-dropdown")) ctx.pre.push({ d, was: true });
-    return r;
-  }
-  // confirm
-  let boxes = fresh(BOX);
-  if (!boxes.length) {
-    if (!ctx.row.isConnected) return { ok: false, why: "no confirm dialog" };
-    boxes = [ctx.row]; // an inline "Are you sure? Confirm" inside the row
-  }
-  if (boxes.length > 1) return { ok: false, refuse: true, why: `${boxes.length} dialogs opened` };
-  const box = boxes[0];
-  if (box !== ctx.row) {
-    const text = String(box.innerText || "");
-    const has = (hay, needle) => {
-      if (!needle) return false;
-      for (let i = hay.indexOf(needle); i >= 0; i = hay.indexOf(needle, i + 1)) {
-        const b = hay[i - 1] || " ", c = hay[i + needle.length] || " ";
-        if (!/[A-Za-z0-9_\-]/.test(b) && !/[A-Za-z0-9_\-]/.test(c)) return true;
-      }
-      return false;
+async function revokeStep(a) {
+  try { // self-contained wrapper (no module refs inside): an error in the page must
+    // come back as data — executeScript can lose a thrown error's message in transit (HF live, 2026-12-06).
+    const visible = (el) => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
+    const norm = (x) => (x || "").replace(/\s+/g, " ").trim().toLowerCase();
+    const MASK_RE =
+      /[•*·●]{3,}\s*(?:key\s+)?ending\s+in\s*[A-Za-z0-9_\-]{3,8}|[A-Za-z0-9_\-]{2,}(?:[•*·●]{3,}[A-Za-z0-9_\-]{0,8}|(?:\.{3,}|…)[A-Za-z0-9_\-]{2,8})|(?:[•*·●]{3,}|\.{3,}|…)[A-Za-z0-9_\-]{3,8}/gi;
+    const KEY_RE =
+      /(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/g;
+    const masks = (x) =>
+      (String(x || "").match(MASK_RE) || []).map((m) => m.replace(/\s*(?:key\s+)?ending\s+in\s*/i, ""));
+    const CONSENT_TXT = /cookie|consent|privacy (preferences|choices)|tracking technologies/i;
+    const ctx = window.__ksRevoke;
+    if (!ctx || !ctx.pre) return { ok: false, refuse: true, why: "no row was clicked first" };
+    const alts = (Array.isArray(a.text) ? a.text : [a.text]).map(norm).filter(Boolean);
+    if (!alts.length) return { ok: false, refuse: true, why: "no label" };
+    const label = (b) => norm(b.innerText || b.value || b.getAttribute("aria-label") || b.title);
+    const best = (cands) => {
+      let t = cands.filter((b) => alts.includes(label(b)));
+      if (!t.length) t = cands.filter((b) => alts.some((x) => label(b).includes(x)));
+      return t.filter((b) => !t.some((o) => o !== b && o.contains(b)));
     };
-    const ourNames = [a.name, ctx.name, ctx.rowName].filter(Boolean);
-    const shownMasks = masks(text);
-    const shownKeys = text.match(KEY_RE) || [];
-    const tail = (m) => String(m || "").replace(/^.*[•*·●.…]/, "");
-    const oursMask = (m) => !!ctx.display && (m === ctx.display || (tail(m).length >= 3 && tail(m) === tail(ctx.display)));
-    for (const o of ctx.others || []) {
-      const otherName = o.name && !ourNames.some((n) => n === o.name || has(n, o.name)) && has(text, o.name);
-      const otherMask = o.display && o.display !== ctx.display && shownMasks.some((m) => m === o.display || (tail(m).length >= 3 && tail(m) === tail(o.display) && !oursMask(m)));
-      if (otherName || otherMask) return { ok: false, refuse: true, why: "the confirm dialog names another key" };
+    // .r8-dialog: replicate's dialog carries no dialog role at all — class-only (learned live 2026-12-06).
+    const BOX =
+      '[role=dialog], [role=alertdialog], [aria-modal="true"], dialog[open], .ant-popconfirm, .ant-popover, .ant-modal-confirm, .r8-dialog';
+    const fresh = (sel) => {
+      const was = new Map((ctx.pre || []).filter((x) => x.d && x.d.isConnected).map((x) => [x.d, x.was]));
+      const open = [...document.querySelectorAll(sel)].filter((d) => {
+        if (!visible(d) || CONSENT_TXT.test(d.innerText || "")) return false;
+        const p = was.get(d);
+        return p === undefined ? true : !p; // new node, or a pre-existing node hidden before our click
+      });
+      return open.filter((d) => !open.some((o) => o !== d && o.contains(d)));
+    };
+    // opened (the menu step only): what counts as "this click opened something". Default (the confirm click, unchanged):
+    // any fresh dialog/menu, i.e. one that wasn't open before the row click.
+    const click = async (el, opened) => {
+      const seen = (window.__ksDialogs || []).length;
+      if (a.autoConfirm != null) window.__ksAutoConfirm = a.autoConfirm;
+      // In-menu treatment for menu-step clicks and roleless/roleful items alike is decided by ESCALATION, not
+      // by role: 1) bare click() — untrusted and coordinate-less, but the least invasive gesture; HF acts on
+      // it while a synthetic pointer sequence actively closes its menu without acting (live 2026-12-06).
+      // 2) full pointer sequence — Radix/Headless kits gate on real pointerdown/up and ignore bare clicks.
+      // Escalation is judged by effect: the element detaching/visually disappearing, or something opening.
+      const item = el.closest('[role="menuitem"], [role="option"], [role="menuitemradio"], [role="menuitemcheckbox"]');
+      const o = { bubbles: true, cancelable: true, composed: true, view: window, button: 0, buttons: 1 };
+      const P = typeof PointerEvent === "function" ? PointerEvent : MouseEvent;
+      const p = { pointerId: 1, pointerType: "mouse", isPrimary: true };
+      const at = (() => {
+        try {
+          const r = el.getBoundingClientRect();
+          return { clientX: Math.round(r.left + r.width / 2), clientY: Math.round(r.top + r.height / 2) };
+        } catch (_) {
+          return {};
+        }
+      })();
+      const settle = (ms) => new Promise((r) => setTimeout(r, ms));
+      const effected = () =>
+        !el.isConnected || !visible(el) ||
+        (window.__ksDialogs || []).length > seen ||
+        (opened ? opened() : !!fresh(BOX + ", [role=menu], [role=listbox]").length);
+      const done = () => {
+        window.__ksAutoConfirm = null;
+        return { ok: true, dialogs: (window.__ksDialogs || []).slice(seen) };
+      };
+      el.click();
+      await settle(350);
+      if (effected()) return done();
+      if (item) {
+        // In-menu items: every event at (0,0), no leading pointermove — a pointer that "teleports" to the
+        // item's centre is one Radix menus ignore, and the move reads as a drag-away (Fireworks "Delete").
+        item.dispatchEvent(new P("pointerdown", { ...o, ...p }));
+        item.dispatchEvent(new MouseEvent("mousedown", o));
+        item.dispatchEvent(new P("pointerup", { ...o, buttons: 0, ...p }));
+        item.dispatchEvent(new MouseEvent("mouseup", { ...o, buttons: 0 }));
+      } else {
+        // Dialog buttons and page-level controls: events at the element's centre (a hidden element's rect is
+        // empty; that lands at 0,0 too, which is what those kits see for a real click on a just-revealed node).
+        el.dispatchEvent(new P("pointermove", { ...o, ...at, ...p, buttons: 0 }));
+        el.dispatchEvent(new P("pointerdown", { ...o, ...at, ...p }));
+        el.dispatchEvent(new MouseEvent("mousedown", { ...o, ...at }));
+        el.dispatchEvent(new P("pointerup", { ...o, ...at, ...p, buttons: 0 }));
+        el.dispatchEvent(new MouseEvent("mouseup", { ...o, ...at, buttons: 0 }));
+      }
+      await settle(350);
+      if (effected()) return done();
+      if (el.isConnected) el.click(); // some kits need the click after the pointer events
+      await settle(150);
+      if (effected()) return done();
+      // Every synthetic gesture was a no-op: some kits gate on isTrusted (HF's Token actions menu ignores
+      // bare clicks AND pointer sequences entirely, live 2026-12-06). Hand the real coordinates back so the
+      // background can click through chrome.debugger (CDP input is trusted at the same level as the user's mouse).
+      const c2 = (() => {
+        try {
+          const r = el.getBoundingClientRect();
+          return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
+        } catch (_) {
+          return null;
+        }
+      })();
+      window.__ksAutoConfirm = null;
+      return c2
+        ? { ok: false, needTrusted: c2, why: "found the target but no synthetic gesture had an effect" }
+        : { ok: true, dialogs: (window.__ksDialogs || []).slice(seen) };
+    };
+    const ITEMS = "[role=menuitem], [role=option], [role=menuitemradio], button, a, [role=button], li";
+    // Inside a menu the row button opened (never in the row itself): the items UI kits draw without a control role too
+    // (Ant Design li.ant-dropdown-menu-item, Radix [data-radix-collection-item], a roleless div.x-dropdown-menu-item).
+    const MENU_ITEMS = ITEMS +
+      ", .ant-dropdown-menu-item, [data-radix-collection-item], [class*=menu-item], [class*=menuitem], [class*=MenuItem], " +
+      "[class*=dropdown-item], [class*=dropdown-option], [class*=menu-option], [tabindex], div, span";
+    // The menu containers UI kits draw (kept the same as listKeyRows' DSEL)
+    const MENU_SEL =
+      "[role=menu], [role=listbox], [data-radix-popper-content-wrapper], .ant-dropdown, [class*=dropdown-menu], [class*=DropdownMenu], " +
+      "[class*=dropdown__menu], [class*=dropdown-content]";
+    if (a.kind === "menu") {
+      let scopes = [];
+      const id = ctx.trigger && ctx.trigger.getAttribute && ctx.trigger.getAttribute("aria-controls");
+      if (id) {
+        const m = document.querySelector(`[id="${id.replace(/"/g, "")}"]`);
+        if (m && visible(m)) scopes = [m];
+      }
+      // (an item whose class merely contains "dropdown-menu", e.g. x-dropdown-menu-item, is not a menu of its own)
+      if (!scopes.length) {
+        scopes = fresh(MENU_SEL + ", " + BOX).filter((d) =>
+          !/(menu|dropdown)[-_]*(item|option)/i.test(String(d.className || ""))
+        );
+      }
+      // A portal the click appended to <body> (or showed again): the newest open menu, when it has no role or kit class
+      // we know (Kimi's console, 2026-12-08). Only one that holds the item's label counts; two of them is a refusal.
+      if (!scopes.length && Array.isArray(ctx.preBody) && document.body) {
+        const was = new Map(ctx.preBody.filter((x) => x.d && x.d.isConnected).map((x) => [x.d, x.was]));
+        scopes = [...document.body.children].filter((d) => {
+          if (!visible(d) || was.get(d) === true || CONSENT_TXT.test(d.innerText || "")) return false;
+          if (/^(SCRIPT|STYLE|LINK|META|NOSCRIPT|TEMPLATE)$/i.test(d.tagName)) return false;
+          return best([...d.querySelectorAll(MENU_ITEMS)].filter(visible)).length > 0;
+        });
+      }
+      const inRow = !scopes.length && ctx.row.isConnected;
+      if (inRow) scopes = [ctx.row];
+      if (scopes.length > 1) return { ok: false, refuse: true, why: `${scopes.length} menus opened` };
+      if (!scopes.length) return { ok: false, why: "no menu opened" };
+      const t = best([...scopes[0].querySelectorAll(inRow ? ITEMS : MENU_ITEMS)].filter(visible));
+      if (t.length > 1) return { ok: false, refuse: true, why: `${t.length} menu items match` };
+      if (!t.length) return { ok: false, why: "menu item not found" };
+      // The item's effect is judged against what was open BEFORE the item click: the menu the row button opened is
+      // itself "fresh", so counting it made a no-op first click look like it worked, and an item that acts only on
+      // pointerup never got the pointer sequence (the revoke then failed safely; click lab 2026-12-07). Effect = the
+      // item went away (base check), a native dialog, a dialog/menu that wasn't open before this click, the menu
+      // closed, or the row went away or changed. This decides escalation of the MENU ITEM only; the confirm click
+      // below keeps its own rules (pressed once, inside the one dialog that opened).
+      const scope = scopes[0];
+      const MENUS = BOX + ", [role=menu], [role=listbox]";
+      const openBefore = new Set(fresh(MENUS));
+      const rowBefore = ctx.row.isConnected ? String(ctx.row.innerText || "") : null;
+      const opened = () =>
+        fresh(MENUS).some((d) => !openBefore.has(d)) ||
+        (scope !== ctx.row && (!scope.isConnected || !visible(scope))) ||
+        (rowBefore != null && (!ctx.row.isConnected || String(ctx.row.innerText || "") !== rowBefore));
+      const r = await click(t[0], opened);
+      ctx.pre = (ctx.pre || []).filter((x) => x.d.isConnected); // the menu closes; whatever opens next is the confirmation
+      for (const d of fresh("[role=menu], [role=listbox], [data-radix-popper-content-wrapper], .ant-dropdown")) {
+        ctx.pre.push({ d, was: true });
+      }
+      return r;
     }
-    const namesOurs = ourNames.some((n) => has(text, n)) || shownMasks.some(oursMask);
-    if ((shownMasks.length || shownKeys.length) && !namesOurs) return { ok: false, refuse: true, why: "the confirm dialog shows a key that isn't ours" };
-    // a quoted or emphasised name-like token (keystand-x-1, prod_key) that isn't ours
-    const emph = [...box.querySelectorAll("strong, b, code, em, kbd, q")].map((e) => (e.textContent || "").trim());
-    const quoted = [...text.matchAll(/["“'‘]([^"”'’\n]{2,80})["”'’]/g)].map((m) => m[1].trim());
-    const nameLike = [...emph, ...quoted].filter((t) => /^[\w.@-]{2,80}$/.test(t) && /[-_\d]/.test(t) && !masks(t).length);
-    if (nameLike.length && !namesOurs && !nameLike.some((t) => ourNames.includes(t))) return { ok: false, refuse: true, why: "the confirm dialog names a key that isn't ours" };
-  }
-  if (a.typeValue != null) {
-    const fields = [...box.querySelectorAll("input:not([type]), input[type=text], input[type=search], textarea")].filter((el) => visible(el) && !el.disabled);
-    if (fields.length !== 1) return { ok: false, refuse: fields.length > 1, why: `${fields.length} text fields in the confirm dialog` };
-    const f = fields[0];
-    if (f.value !== String(a.typeValue)) {
-      const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(f), "value").set;
-      setter.call(f, String(a.typeValue));
-      f.dispatchEvent(new Event("input", { bubbles: true }));
-      f.dispatchEvent(new Event("change", { bubbles: true }));
-      return { ok: false, why: "typed the confirmation; clicking next time" }; // let the page enable its button
+    // confirm
+    let boxes = fresh(BOX);
+    if (!boxes.length) {
+      if (!ctx.row.isConnected) return { ok: false, why: "no confirm dialog" };
+      boxes = [ctx.row]; // an inline "Are you sure? Confirm" inside the row
     }
+    if (boxes.length > 1) return { ok: false, refuse: true, why: `${boxes.length} dialogs opened` };
+    const box = boxes[0];
+    if (box !== ctx.row) {
+      const text = String(box.innerText || "");
+      const has = (hay, needle) => {
+        if (!needle) return false;
+        for (let i = hay.indexOf(needle); i >= 0; i = hay.indexOf(needle, i + 1)) {
+          const b = hay[i - 1] || " ", c = hay[i + needle.length] || " ";
+          if (!/[A-Za-z0-9_\-]/.test(b) && !/[A-Za-z0-9_\-]/.test(c)) return true;
+        }
+        return false;
+      };
+      const ourNames = [a.name, ctx.name, ctx.rowName].filter(Boolean);
+      const shownMasks = masks(text);
+      const shownKeys = text.match(KEY_RE) || [];
+      const tail = (m) => String(m || "").replace(/^.*[•*·●.…]/, "");
+      const oursMask = (m) =>
+        !!ctx.display && (m === ctx.display || (tail(m).length >= 3 && tail(m) === tail(ctx.display)));
+      for (const o of ctx.others || []) {
+        const otherName = o.name && !ourNames.some((n) => n === o.name || has(n, o.name)) && has(text, o.name);
+        const otherMask = o.display && o.display !== ctx.display &&
+          shownMasks.some((m) =>
+            m === o.display || (tail(m).length >= 3 && tail(m) === tail(o.display) && !oursMask(m))
+          );
+        if (otherName || otherMask) return { ok: false, refuse: true, why: "the confirm dialog names another key" };
+      }
+      const namesOurs = ourNames.some((n) => has(text, n)) || shownMasks.some(oursMask);
+      if ((shownMasks.length || shownKeys.length) && !namesOurs) {
+        return { ok: false, refuse: true, why: "the confirm dialog shows a key that isn't ours" };
+      }
+      // a quoted or emphasised name-like token (keystand-x-1, prod_key) that isn't ours
+      const emph = [...box.querySelectorAll("strong, b, code, em, kbd, q")].map((e) => (e.textContent || "").trim());
+      const quoted = [...text.matchAll(/["“'‘]([^"”'’\n]{2,80})["”'’]/g)].map((m) => m[1].trim());
+      const nameLike = [...emph, ...quoted].filter((t) =>
+        /^[\w.@-]{2,80}$/.test(t) && /[-_\d]/.test(t) && !masks(t).length
+      );
+      if (nameLike.length && !namesOurs && !nameLike.some((t) => ourNames.includes(t))) {
+        return { ok: false, refuse: true, why: "the confirm dialog names a key that isn't ours" };
+      }
+    }
+    if (a.typeValue != null) {
+      const fields = [...box.querySelectorAll("input:not([type]), input[type=text], input[type=search], textarea")]
+        .filter((el) => visible(el) && !el.disabled);
+      if (fields.length !== 1) {
+        return { ok: false, refuse: fields.length > 1, why: `${fields.length} text fields in the confirm dialog` };
+      }
+      const f = fields[0];
+      if (f.value !== String(a.typeValue)) {
+        const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(f), "value").set;
+        setter.call(f, String(a.typeValue));
+        f.dispatchEvent(new Event("input", { bubbles: true }));
+        f.dispatchEvent(new Event("change", { bubbles: true }));
+        return { ok: false, why: "typed the confirmation; clicking next time" }; // let the page enable its button
+      }
+    }
+    // never the row button again (an inline confirm in the row, or a dialog label equal to the row button's)
+    const t = best(
+      [...box.querySelectorAll("button, [role=button], input[type=submit], a")].filter((b) =>
+        visible(b) && b !== ctx.trigger && !b.contains(ctx.trigger)
+      ),
+    );
+    if (t.length > 1) return { ok: false, refuse: true, why: `${t.length} confirm buttons match` };
+    if (!t.length) { // name the dialog's actual buttons so the recipe can be fixed from one run
+      // maskKeys is module-scope; this function runs ALONE in the page MAIN world. Referencing it here threw
+      // ReferenceError inside the page and the injection lost its result entirely (HF live, 2026-12-06) —
+      // so this branch carries its own local masker.
+      const mk = (s) => String(s || "").replace(/[A-Za-z0-9_\-]{16,}/g, (k) => k.slice(0, 4) + "…");
+      const all = [...box.querySelectorAll("button, [role=button], input[type=submit], a")].filter((b) =>
+        visible(b) && b !== ctx.trigger && !b.contains(ctx.trigger)
+      );
+      return {
+        ok: false,
+        why: `confirm button not found in the dialog; it has: ${
+          all.map((b) => `"${mk(norm(label(b))) || "(unlabeled)"}"`).join(", ") || "no buttons"
+        }`,
+      };
+    }
+    if (t[0].disabled || t[0].hasAttribute("disabled") || t[0].getAttribute("aria-disabled") === "true") {
+      return { ok: false, why: "confirm button disabled" };
+    }
+    return await click(t[0]);
+  } catch (e) {
+    return { ok: false, why: "threw-in-page: " + (e && e.message ? e.message : String(e)) };
   }
-  // never the row button again (an inline confirm in the row, or a dialog label equal to the row button's)
-  const t = best([...box.querySelectorAll("button, [role=button], input[type=submit], a")].filter((b) => visible(b) && b !== ctx.trigger && !b.contains(ctx.trigger)));
-  if (t.length > 1) return { ok: false, refuse: true, why: `${t.length} confirm buttons match` };
-  if (!t.length) { // name the dialog's actual buttons so the recipe can be fixed from one run
-    // maskKeys is module-scope; this function runs ALONE in the page MAIN world. Referencing it here threw
-    // ReferenceError inside the page and the injection lost its result entirely (HF live, 2026-12-06) —
-    // so this branch carries its own local masker.
-    const mk = (s) => String(s || "").replace(/[A-Za-z0-9_\-]{16,}/g, (k) => k.slice(0, 4) + "…");
-    const all = [...box.querySelectorAll("button, [role=button], input[type=submit], a")].filter((b) => visible(b) && b !== ctx.trigger && !b.contains(ctx.trigger));
-    return { ok: false, why: `confirm button not found in the dialog; it has: ${all.map((b) => `"${mk(norm(label(b))) || "(unlabeled)"}"`).join(", ") || "no buttons"}` };
-  }
-  if (t[0].disabled || t[0].hasAttribute("disabled") || t[0].getAttribute("aria-disabled") === "true") return { ok: false, why: "confirm button disabled" };
-  return await click(t[0]);
-  } catch (e) { return { ok: false, why: "threw-in-page: " + (e && e.message ? e.message : String(e)) }; }
 }
 
 // revoke.mode "page" (engine 12): the confirm page a row's own link opened (listKeyRows click.pageLink). ONE attempt per
@@ -1976,121 +2738,175 @@ async function revokeStep(a) { try { // self-contained wrapper (no module refs i
 //   { ok: true, clicked: true } | { ok: false, refuse: true, why } (nothing was clicked, never retry) |
 //   { ok: false, why } (nothing was clicked: the page isn't ready yet) | { ok: false, needTrusted: {x, y} }.
 // Self-contained (serialised into the page); never returns page text, only fixed reasons.
-async function revokePage(a) { try {
-  const visible = (el) => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
-  const norm = (x) => (x || "").replace(/\s+/g, " ").trim().toLowerCase();
-  const MASK_RE = /[•*·●]{3,}\s*(?:key\s+)?ending\s+in\s*[A-Za-z0-9_\-]{3,8}|[A-Za-z0-9_\-]{2,}(?:[•*·●]{3,}[A-Za-z0-9_\-]{0,8}|(?:\.{3,}|…)[A-Za-z0-9_\-]{2,8})|(?:[•*·●]{3,}|\.{3,}|…)[A-Za-z0-9_\-]{3,8}/gi;
-  const KEY_RE = /(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/g;
-  const masks = (x) => (String(x || "").match(MASK_RE) || []).map((m) => m.replace(/\s*(?:key\s+)?ending\s+in\s*/i, ""));
-  const CONSENT_TXT = /cookie|consent|privacy (preferences|choices)|tracking technologies/i;
-  const settle = (ms) => new Promise((r) => setTimeout(r, ms));
-  let SITE_RE = null;
-  if (typeof a.keyRe === "string" && a.keyRe && a.keyRe.length <= 1200) {
-    try { SITE_RE = new RegExp(`(?<![A-Za-z0-9_\\-])(?:${a.keyRe})(?![A-Za-z0-9_\\-])`, "g"); } catch (_) { SITE_RE = null; }
-  }
-  const refuse = (why) => ({ ok: false, refuse: true, why });
-  const alts = (Array.isArray(a.text) ? a.text : [a.text]).map(norm).filter(Boolean);
-  if (!alts.length) return refuse("no confirm label");
-  const body = document.body;
-  if (!body) return { ok: false, why: "the page has no body yet" };
-  const text = String(body.innerText || "");
-  if (!text.trim()) return { ok: false, why: "the page is still empty" };
-  const has = (hay, needle) => { // whole-token, case-sensitive
-    if (!needle) return false;
-    for (let i = hay.indexOf(needle); i >= 0; i = hay.indexOf(needle, i + 1)) {
-      const b = hay[i - 1] || " ", c = hay[i + needle.length] || " ";
-      if (!/[A-Za-z0-9_\-]/.test(b) && !/[A-Za-z0-9_\-]/.test(c)) return true;
+async function revokePage(a) {
+  try {
+    const visible = (el) => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
+    const norm = (x) => (x || "").replace(/\s+/g, " ").trim().toLowerCase();
+    const MASK_RE =
+      /[•*·●]{3,}\s*(?:key\s+)?ending\s+in\s*[A-Za-z0-9_\-]{3,8}|[A-Za-z0-9_\-]{2,}(?:[•*·●]{3,}[A-Za-z0-9_\-]{0,8}|(?:\.{3,}|…)[A-Za-z0-9_\-]{2,8})|(?:[•*·●]{3,}|\.{3,}|…)[A-Za-z0-9_\-]{3,8}/gi;
+    const KEY_RE =
+      /(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/g;
+    const masks = (x) =>
+      (String(x || "").match(MASK_RE) || []).map((m) => m.replace(/\s*(?:key\s+)?ending\s+in\s*/i, ""));
+    const CONSENT_TXT = /cookie|consent|privacy (preferences|choices)|tracking technologies/i;
+    const settle = (ms) => new Promise((r) => setTimeout(r, ms));
+    let SITE_RE = null;
+    if (typeof a.keyRe === "string" && a.keyRe && a.keyRe.length <= 1200) {
+      try {
+        SITE_RE = new RegExp(`(?<![A-Za-z0-9_\\-])(?:${a.keyRe})(?![A-Za-z0-9_\\-])`, "g");
+      } catch (_) {
+        SITE_RE = null;
+      }
     }
-    return false;
-  };
-  // 1. what the page is: some short visible block says what the recipe expects, in full (anchored, like textRe)
-  if (a.pageText) {
-    let re = null;
-    try { re = new RegExp(`^(?:${a.pageText})$`, "i"); } catch (_) { return refuse("bad confirmPageText"); }
-    const hit = [...body.querySelectorAll("*")].slice(0, 3000).some((el) => {
-      if (!visible(el)) return false;
-      const t = String(el.innerText || "").replace(/\s+/g, " ").trim();
-      return t.length > 0 && t.length <= 300 && re.test(t);
-    });
-    if (!hit) return { ok: false, why: "the page doesn't say what the recipe expects yet" };
+    const refuse = (why) => ({ ok: false, refuse: true, why });
+    const alts = (Array.isArray(a.text) ? a.text : [a.text]).map(norm).filter(Boolean);
+    if (!alts.length) return refuse("no confirm label");
+    const body = document.body;
+    if (!body) return { ok: false, why: "the page has no body yet" };
+    const text = String(body.innerText || "");
+    if (!text.trim()) return { ok: false, why: "the page is still empty" };
+    const has = (hay, needle) => { // whole-token, case-sensitive
+      if (!needle) return false;
+      for (let i = hay.indexOf(needle); i >= 0; i = hay.indexOf(needle, i + 1)) {
+        const b = hay[i - 1] || " ", c = hay[i + needle.length] || " ";
+        if (!/[A-Za-z0-9_\-]/.test(b) && !/[A-Za-z0-9_\-]/.test(c)) return true;
+      }
+      return false;
+    };
+    // 1. what the page is: some short visible block says what the recipe expects, in full (anchored, like textRe)
+    if (a.pageText) {
+      let re = null;
+      try {
+        re = new RegExp(`^(?:${a.pageText})$`, "i");
+      } catch (_) {
+        return refuse("bad confirmPageText");
+      }
+      const hit = [...body.querySelectorAll("*")].slice(0, 3000).some((el) => {
+        if (!visible(el)) return false;
+        const t = String(el.innerText || "").replace(/\s+/g, " ").trim();
+        return t.length > 0 && t.length <= 300 && re.test(t);
+      });
+      if (!hit) return { ok: false, why: "the page doesn't say what the recipe expects yet" };
+    }
+    // 2. whose key it is. The address must carry the site key id when that is the row identity; else the page must show
+    // our name or our masked display. Another row's name or mask, or several different keys, refuse.
+    const ourNames = [a.name, a.rowName].filter((n) => typeof n === "string" && n);
+    const tail = (m) => String(m || "").replace(/^.*[•*·●.…]/, "");
+    const shownMasks = masks(text);
+    const oursMask = (m) => !!a.display && (m === a.display || (tail(m).length >= 3 && tail(m) === tail(a.display)));
+    if (a.siteKeyId && !String(location.href).includes(String(a.siteKeyId))) {
+      return refuse("the confirm page isn't this key's (its address lacks the key id)");
+    }
+    const posId = !!a.siteKeyId;
+    const posName = ourNames.some((n) => has(text, n));
+    const posDisplay = shownMasks.some(oursMask);
+    if (!posId && !posName && !posDisplay) return refuse("the confirm page doesn't show our key");
+    for (const o of a.others || []) {
+      const otherName = o && o.name && !ourNames.some((n) => n === o.name || has(n, o.name)) && has(text, o.name);
+      const otherMask = o && o.display && o.display !== a.display &&
+        shownMasks.some((m) => m === o.display || (tail(m).length >= 3 && tail(m) === tail(o.display) && !oursMask(m)));
+      if (otherName || otherMask) return refuse("the confirm page names another key");
+    }
+    const strange = shownMasks.filter((m) => !oursMask(m));
+    const longKeys = new Set(
+      (text.match(KEY_RE) || []).filter((k) =>
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(k)
+      ),
+    );
+    const siteKeys = new Set(SITE_RE ? (text.match(SITE_RE) || []) : []);
+    if (!posName && !posDisplay && strange.length) return refuse("the confirm page shows a key that isn't ours");
+    if (siteKeys.size > 1 || longKeys.size > 1) return refuse("the confirm page shows more than one key");
+    // 3. the ONE confirm control: a button (never a link), not in the page's header/nav/footer, not in a cookie banner
+    const cands = [...body.querySelectorAll("button, input[type=submit], input[type=button], [role=button]")].filter(
+      (b) => {
+        if (!visible(b) || b.closest("nav, header, footer, [role=navigation], [role=banner]")) return false;
+        const box = b.closest("[role=dialog], [role=alertdialog], dialog");
+        return !(box && CONSENT_TXT.test(box.innerText || ""));
+      },
+    );
+    const lab = (b) => norm(b.innerText || b.value || b.getAttribute("aria-label") || b.title);
+    let t = cands.filter((b) => alts.includes(lab(b)));
+    if (!t.length) t = cands.filter((b) => alts.some((x) => lab(b).includes(x)));
+    t = t.filter((b) => !t.some((o) => o !== b && o.contains(b)));
+    if (t.length > 1) return refuse(`${t.length} confirm buttons match`);
+    if (!t.length) {
+      const mk = (x) => String(x || "").replace(/[A-Za-z0-9_\-]{16,}/g, (k) => k.slice(0, 4) + "…");
+      return {
+        ok: false,
+        why: `confirm button not found; the page has: ${
+          cands.slice(0, 6).map((b) => `"${mk(lab(b)) || "(unlabeled)"}"`).join(", ") || "no buttons"
+        }`,
+      };
+    }
+    const btn = t[0];
+    if (btn.disabled || btn.hasAttribute("disabled") || btn.getAttribute("aria-disabled") === "true") {
+      return { ok: false, why: "confirm button disabled" };
+    }
+    // the button belongs to ONE form or dialog; a second form on the page that also holds a matching button is ambiguity
+    const scope = btn.closest("form, [role=dialog], [role=alertdialog], dialog");
+    if (scope) {
+      const more = [...body.querySelectorAll("form, [role=dialog], [role=alertdialog], dialog")].filter((f) =>
+        f !== scope && visible(f) && !f.contains(scope) && !scope.contains(f) &&
+        [...f.querySelectorAll("button, input[type=submit], [role=button]")].some((b) =>
+          visible(b) && alts.includes(lab(b))
+        )
+      );
+      if (more.length) return refuse("more than one form has that button");
+    }
+    // 4. one click, judged by its effect; the next gesture only when nothing at all happened (never a second submit)
+    const before = { url: location.href, text: text.replace(/\s+/g, ""), seen: (window.__ksDialogs || []).length };
+    if (a.autoConfirm != null) window.__ksAutoConfirm = a.autoConfirm;
+    const effected = () =>
+      !btn.isConnected || !visible(btn) || location.href !== before.url ||
+      String(document.body ? document.body.innerText : "").replace(/\s+/g, "") !== before.text ||
+      (window.__ksDialogs || []).length > before.seen;
+    const o = { bubbles: true, cancelable: true, composed: true, view: window, button: 0, buttons: 1 };
+    const P = typeof PointerEvent === "function" ? PointerEvent : MouseEvent;
+    const p = { pointerId: 1, pointerType: "mouse", isPrimary: true };
+    const at = (() => {
+      try {
+        const r = btn.getBoundingClientRect();
+        return { clientX: Math.round(r.left + r.width / 2), clientY: Math.round(r.top + r.height / 2) };
+      } catch (_) {
+        return {};
+      }
+    })();
+    btn.click();
+    await settle(500);
+    if (effected()) return { ok: true, clicked: true };
+    btn.dispatchEvent(new P("pointermove", { ...o, ...at, ...p, buttons: 0 }));
+    btn.dispatchEvent(new P("pointerdown", { ...o, ...at, ...p }));
+    btn.dispatchEvent(new MouseEvent("mousedown", { ...o, ...at }));
+    btn.dispatchEvent(new P("pointerup", { ...o, ...at, ...p, buttons: 0 }));
+    btn.dispatchEvent(new MouseEvent("mouseup", { ...o, ...at, buttons: 0 }));
+    await settle(500);
+    if (effected()) return { ok: true, clicked: true };
+    const c2 = (() => {
+      try {
+        const r = btn.getBoundingClientRect();
+        return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
+      } catch (_) {
+        return null;
+      }
+    })();
+    window.__ksAutoConfirm = null;
+    return c2
+      ? { ok: false, needTrusted: c2, why: "found the button but no synthetic gesture had an effect" }
+      : { ok: true, clicked: true };
+  } catch (e) {
+    return { ok: false, why: "threw-in-page: " + (e && e.message ? e.message : String(e)) };
   }
-  // 2. whose key it is. The address must carry the site key id when that is the row identity; else the page must show
-  // our name or our masked display. Another row's name or mask, or several different keys, refuse.
-  const ourNames = [a.name, a.rowName].filter((n) => typeof n === "string" && n);
-  const tail = (m) => String(m || "").replace(/^.*[•*·●.…]/, "");
-  const shownMasks = masks(text);
-  const oursMask = (m) => !!a.display && (m === a.display || (tail(m).length >= 3 && tail(m) === tail(a.display)));
-  if (a.siteKeyId && !String(location.href).includes(String(a.siteKeyId))) return refuse("the confirm page isn't this key's (its address lacks the key id)");
-  const posId = !!a.siteKeyId;
-  const posName = ourNames.some((n) => has(text, n));
-  const posDisplay = shownMasks.some(oursMask);
-  if (!posId && !posName && !posDisplay) return refuse("the confirm page doesn't show our key");
-  for (const o of a.others || []) {
-    const otherName = o && o.name && !ourNames.some((n) => n === o.name || has(n, o.name)) && has(text, o.name);
-    const otherMask = o && o.display && o.display !== a.display && shownMasks.some((m) => m === o.display || (tail(m).length >= 3 && tail(m) === tail(o.display) && !oursMask(m)));
-    if (otherName || otherMask) return refuse("the confirm page names another key");
-  }
-  const strange = shownMasks.filter((m) => !oursMask(m));
-  const longKeys = new Set((text.match(KEY_RE) || []).filter((k) => !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(k)));
-  const siteKeys = new Set(SITE_RE ? (text.match(SITE_RE) || []) : []);
-  if (!posName && !posDisplay && strange.length) return refuse("the confirm page shows a key that isn't ours");
-  if (siteKeys.size > 1 || longKeys.size > 1) return refuse("the confirm page shows more than one key");
-  // 3. the ONE confirm control: a button (never a link), not in the page's header/nav/footer, not in a cookie banner
-  const cands = [...body.querySelectorAll("button, input[type=submit], input[type=button], [role=button]")].filter((b) => {
-    if (!visible(b) || b.closest("nav, header, footer, [role=navigation], [role=banner]")) return false;
-    const box = b.closest("[role=dialog], [role=alertdialog], dialog");
-    return !(box && CONSENT_TXT.test(box.innerText || ""));
-  });
-  const lab = (b) => norm(b.innerText || b.value || b.getAttribute("aria-label") || b.title);
-  let t = cands.filter((b) => alts.includes(lab(b)));
-  if (!t.length) t = cands.filter((b) => alts.some((x) => lab(b).includes(x)));
-  t = t.filter((b) => !t.some((o) => o !== b && o.contains(b)));
-  if (t.length > 1) return refuse(`${t.length} confirm buttons match`);
-  if (!t.length) {
-    const mk = (x) => String(x || "").replace(/[A-Za-z0-9_\-]{16,}/g, (k) => k.slice(0, 4) + "…");
-    return { ok: false, why: `confirm button not found; the page has: ${cands.slice(0, 6).map((b) => `"${mk(lab(b)) || "(unlabeled)"}"`).join(", ") || "no buttons"}` };
-  }
-  const btn = t[0];
-  if (btn.disabled || btn.hasAttribute("disabled") || btn.getAttribute("aria-disabled") === "true") return { ok: false, why: "confirm button disabled" };
-  // the button belongs to ONE form or dialog; a second form on the page that also holds a matching button is ambiguity
-  const scope = btn.closest("form, [role=dialog], [role=alertdialog], dialog");
-  if (scope) {
-    const more = [...body.querySelectorAll("form, [role=dialog], [role=alertdialog], dialog")].filter((f) => f !== scope && visible(f) && !f.contains(scope) && !scope.contains(f)
-      && [...f.querySelectorAll("button, input[type=submit], [role=button]")].some((b) => visible(b) && alts.includes(lab(b))));
-    if (more.length) return refuse("more than one form has that button");
-  }
-  // 4. one click, judged by its effect; the next gesture only when nothing at all happened (never a second submit)
-  const before = { url: location.href, text: text.replace(/\s+/g, ""), seen: (window.__ksDialogs || []).length };
-  if (a.autoConfirm != null) window.__ksAutoConfirm = a.autoConfirm;
-  const effected = () => !btn.isConnected || !visible(btn) || location.href !== before.url
-    || String(document.body ? document.body.innerText : "").replace(/\s+/g, "") !== before.text || (window.__ksDialogs || []).length > before.seen;
-  const o = { bubbles: true, cancelable: true, composed: true, view: window, button: 0, buttons: 1 };
-  const P = typeof PointerEvent === "function" ? PointerEvent : MouseEvent;
-  const p = { pointerId: 1, pointerType: "mouse", isPrimary: true };
-  const at = (() => { try { const r = btn.getBoundingClientRect(); return { clientX: Math.round(r.left + r.width / 2), clientY: Math.round(r.top + r.height / 2) }; } catch (_) { return {}; } })();
-  btn.click();
-  await settle(500);
-  if (effected()) return { ok: true, clicked: true };
-  btn.dispatchEvent(new P("pointermove", { ...o, ...at, ...p, buttons: 0 }));
-  btn.dispatchEvent(new P("pointerdown", { ...o, ...at, ...p }));
-  btn.dispatchEvent(new MouseEvent("mousedown", { ...o, ...at }));
-  btn.dispatchEvent(new P("pointerup", { ...o, ...at, ...p, buttons: 0 }));
-  btn.dispatchEvent(new MouseEvent("mouseup", { ...o, ...at, buttons: 0 }));
-  await settle(500);
-  if (effected()) return { ok: true, clicked: true };
-  const c2 = (() => { try { const r = btn.getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; } catch (_) { return null; } })();
-  window.__ksAutoConfirm = null;
-  return c2 ? { ok: false, needTrusted: c2, why: "found the button but no synthetic gesture had an effect" } : { ok: true, clicked: true };
-  } catch (e) { return { ok: false, why: "threw-in-page: " + (e && e.message ? e.message : String(e)) }; }
 }
 
 // How many dialogs/confirm popovers are open and visible (modal, alertdialog, Ant Design popconfirm).
 // Revoke uses it to notice a confirmation that the recipe doesn't know how to answer.
 function openDialogs() {
   const visible = (el) => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
-  const sel = '[role=dialog], [role=alertdialog], [aria-modal="true"], dialog[open], .ant-popconfirm, .ant-modal-confirm';
+  const sel =
+    '[role=dialog], [role=alertdialog], [aria-modal="true"], dialog[open], .ant-popconfirm, .ant-modal-confirm';
   const CONSENT_TXT = /cookie|consent|privacy (preferences|choices)|tracking technologies/i;
-  return [...document.querySelectorAll(sel)].filter((el) => visible(el) && !CONSENT_TXT.test(el.innerText || "")).length;
+  return [...document.querySelectorAll(sel)].filter((el) => visible(el) && !CONSENT_TXT.test(el.innerText || ""))
+    .length;
 }
 
 // What is open right now that a click could have opened (menus, popovers, dialogs, and <body>'s own visible children,
@@ -2099,8 +2915,12 @@ function openDialogs() {
 // only; self-contained (serialised into the page).
 function openPopups() {
   const visible = (el) => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
-  const sel = '[role=menu], [role=listbox], [role=dialog], [role=alertdialog], [aria-modal="true"], dialog[open], .ant-dropdown, [data-radix-popper-content-wrapper]';
-  return { open: [...document.querySelectorAll(sel)].filter(visible).length, kids: document.body ? [...document.body.children].filter(visible).length : 0 };
+  const sel =
+    '[role=menu], [role=listbox], [role=dialog], [role=alertdialog], [aria-modal="true"], dialog[open], .ant-dropdown, [data-radix-popper-content-wrapper]';
+  return {
+    open: [...document.querySelectorAll(sel)].filter(visible).length,
+    kids: document.body ? [...document.body.children].filter(visible).length : 0,
+  };
 }
 
 // What layers are on the page right now, as counts and yes/no only (no page text, no URLs): a failed step's report, so
@@ -2113,23 +2933,34 @@ function openPopups() {
 // first-time pages), else "app". A sign-in word beats a first-time word (/welcome/login is a sign-in). The auth-host rule
 // never applies to the recipe's own start or keys page host. Checked against tests/fixtures/page-kinds.json.
 // A site's first-time pages count by a path SEGMENT anywhere in the path (/app/onboarding: ElevenLabs, AI Studio).
-const SETUP_PATH = /(^|\/)(onboarding|welcome|getting-started|about-you|profile-setup|survey|registration|signup-questions|sign-up-questions)(\/|$)/;
-const LOGIN_PATH = /(^|\/)(login|log-in|signin|sign-in|sign_in|signup|sign-up|sign_up|register|authenticate|sso-callback|protect-check|oauth|users\/sign_in|u\/login|__\/auth)(\/|$)/;
+const SETUP_PATH =
+  /(^|\/)(onboarding|welcome|getting-started|about-you|profile-setup|survey|registration|signup-questions|sign-up-questions)(\/|$)/;
+const LOGIN_PATH =
+  /(^|\/)(login|log-in|signin|sign-in|sign_in|signup|sign-up|sign_up|register|authenticate|sso-callback|protect-check|oauth|users\/sign_in|u\/login|__\/auth)(\/|$)/;
 const TERMS_PATH = /(^|\/)(accept-tos|accept-terms|terms\/accept)(\/|$)/;
 const AUTH_HOST = /^(auth|accounts?|login|sso|signin)\.|\.auth0\.com$/;
 function urlSays(url, recipe = null) {
   let u;
-  try { u = new URL(url); } catch (_) { return "app"; }
+  try {
+    u = new URL(url);
+  } catch (_) {
+    return "app";
+  }
   const host = u.hostname.toLowerCase(), path = u.pathname.toLowerCase();
-  const provider = typeof signInProvider === "function"
-    ? signInProvider(url)
-    : u.protocol === "https:" && (host === "accounts.google.com" || host === "login.microsoftonline.com" || host === "login.live.com" ||
+  const provider = typeof signInProvider === "function" ? signInProvider(url) : u.protocol === "https:" &&
+    (host === "accounts.google.com" || host === "login.microsoftonline.com" || host === "login.live.com" ||
       (host === "github.com" && (path === "/login" || path.startsWith("/login/oauth/authorize"))));
   if (provider) return "provider";
   if (LOGIN_PATH.test(path)) return "login";
   if (TERMS_PATH.test(path)) return "terms";
   if (SETUP_PATH.test(path)) return "setup";
-  const own = [recipe && recipe.startUrl, recipe && recipe.keysPage].some((x) => { try { return new URL(x).hostname.toLowerCase() === host; } catch (_) { return false; } });
+  const own = [recipe && recipe.startUrl, recipe && recipe.keysPage].some((x) => {
+    try {
+      return new URL(x).hostname.toLowerCase() === host;
+    } catch (_) {
+      return false;
+    }
+  });
   if (!own && AUTH_HOST.test(host)) return "login";
   return "app";
 }
@@ -2156,8 +2987,14 @@ function pageKindOf(url, recipe, screen) {
 // with `page` replaced by pageKindOf's, plus `url`, what the address alone said.
 function classifyPage(recipe) {
   let screen = null;
-  try { screen = describeLayers(); } catch (_) { /* unreadable: the address decides */ }
-  return { ...(screen || {}), page: pageKindOf(location.href, recipe || null, screen), url: urlSays(location.href, recipe || null) };
+  try {
+    screen = describeLayers();
+  } catch (_) { /* unreadable: the address decides */ }
+  return {
+    ...(screen || {}),
+    page: pageKindOf(location.href, recipe || null, screen),
+    url: urlSays(location.href, recipe || null),
+  };
 }
 
 function describeLayers() {
@@ -2168,22 +3005,33 @@ function describeLayers() {
   const vw = innerWidth, vh = innerHeight;
   const cover = (el) => {
     const r = el.getBoundingClientRect();
-    return Math.max(0, Math.min(r.right, vw) - Math.max(r.left, 0)) * Math.max(0, Math.min(r.bottom, vh) - Math.max(r.top, 0)) / Math.max(1, vw * vh);
+    return Math.max(0, Math.min(r.right, vw) - Math.max(r.left, 0)) *
+      Math.max(0, Math.min(r.bottom, vh) - Math.max(r.top, 0)) / Math.max(1, vw * vh);
   };
   const dialogs = [...document.querySelectorAll(DIALOG)].filter(visible);
   const consentDialogs = dialogs.filter((d) => CONSENT_TXT.test(d.innerText || ""));
-  const attr = (el) => `${el.id || ""} ${typeof el.className === "string" ? el.className : ""} ${el.getAttribute("aria-label") || ""}`;
+  const attr = (el) =>
+    `${el.id || ""} ${typeof el.className === "string" ? el.className : ""} ${el.getAttribute("aria-label") || ""}`;
   let banners = 0, overlays = 0;
   for (const el of [...document.body.querySelectorAll("*")].slice(0, 4000)) {
     if (!visible(el)) continue;
     const pos = getComputedStyle(el).position;
     if (pos !== "fixed" && pos !== "sticky" && pos !== "absolute") continue;
     if (el.closest(DIALOG)) continue;
-    if (BANNER.test(attr(el))) { banners++; continue; }
+    if (BANNER.test(attr(el))) {
+      banners++;
+      continue;
+    }
     if (pos === "fixed" && cover(el) >= 0.6 && !el.querySelector("iframe")) overlays++;
   }
   const frames = [...document.querySelectorAll("iframe")].filter(visible);
-  const offFrames = frames.filter((f) => { try { return new URL(f.src, location.href).origin !== location.origin; } catch (_) { return false; } });
+  const offFrames = frames.filter((f) => {
+    try {
+      return new URL(f.src, location.href).origin !== location.origin;
+    } catch (_) {
+      return false;
+    }
+  });
   const lock = (el) => !!el && getComputedStyle(el).overflow === "hidden";
   // Which page this is, from what is on screen, as ONE fixed word (never the text it was read from). An address can't
   // see a dialog over the keys page, which is what most first-time failures are. Order matters: what blocks comes first.
@@ -2191,31 +3039,64 @@ function describeLayers() {
     const shown = (sel, root = document) => [...root.querySelectorAll(sel)].filter(visible);
     const txt = (els) => els.map((e) => e.innerText || "").join(" ").replace(/\s+/g, " ").slice(0, 4000).toLowerCase();
     const open = dialogs.filter((d) => !consentDialogs.includes(d));
-    const inChrome = (e) => !!e.closest("nav, aside, footer, [role=navigation], [role=contentinfo]") || consentDialogs.some((d) => d.contains(e));
+    const inChrome = (e) =>
+      !!e.closest("nav, aside, footer, [role=navigation], [role=contentinfo]") ||
+      consentDialogs.some((d) => d.contains(e));
     const heads = txt(shown("h1, h2, h3, [role=heading]").filter((e) => !inChrome(e)));
     const dlg = txt(open);
     const main = txt(shown("h1, h2, h3, [role=heading], p, label, button").filter((e) => !inChrome(e)));
     const fields = shown("input:not([type=hidden]), select, textarea").filter((e) => !inChrome(e));
     const has = (sel) => shown(sel).length > 0;
     if (/verify (that )?you are (a )?human|checking your browser|are you a robot/.test(main)) return "bot-check";
-    if (/check your (email|inbox)|verify your email|confirm your email|we (just )?sent (you )?a(n)? (link|email|code)/.test(main)) return "verify-email";
-    if (/two[- ]factor|2-step verification|authenticator app|authentication code/.test(main) && fields.length) return "two-factor";
-    if (has("input[autocomplete^='cc-']") || /add (a )?(payment method|credit card|card)\b|enter your card/.test(heads + " " + dlg)) return "paywall";
-    if (/waitlist|wait list|request access|not available in your (country|region)|account (has been |is )?(suspended|disabled)/.test(heads + " " + dlg)) return "blocked";
-    if (/(accept|agree to)\b.{0,80}(terms|privacy policy)|(terms|privacy policy).{0,80}\b(accept|agree)/.test(dlg || heads)) return "terms";
-    if (/(fill in|complete) (the )?(missing|remaining)|missing (fields|details|information)|complete your (profile|details)/.test(main) && fields.length) return "missing-field";
-    const signButtons = /(continue|sign in|log in|sign up) with (google|github|microsoft)/.test(txt(shown("button, [role=button], a")));
-    if (has("input[type=password]:not([autocomplete=new-password])") && /sign in|log in|continue/.test(main)) return "login";
+    if (
+      /check your (email|inbox)|verify your email|confirm your email|we (just )?sent (you )?a(n)? (link|email|code)/
+        .test(main)
+    ) return "verify-email";
+    if (/two[- ]factor|2-step verification|authenticator app|authentication code/.test(main) && fields.length) {
+      return "two-factor";
+    }
+    if (
+      has("input[autocomplete^='cc-']") ||
+      /add (a )?(payment method|credit card|card)\b|enter your card/.test(heads + " " + dlg)
+    ) return "paywall";
+    if (
+      /waitlist|wait list|request access|not available in your (country|region)|account (has been |is )?(suspended|disabled)/
+        .test(heads + " " + dlg)
+    ) return "blocked";
+    if (
+      /(accept|agree to)\b.{0,80}(terms|privacy policy)|(terms|privacy policy).{0,80}\b(accept|agree)/.test(
+        dlg || heads,
+      )
+    ) return "terms";
+    if (
+      /(fill in|complete) (the )?(missing|remaining)|missing (fields|details|information)|complete your (profile|details)/
+        .test(main) && fields.length
+    ) return "missing-field";
+    const signButtons = /(continue|sign in|log in|sign up) with (google|github|microsoft)/.test(
+      txt(shown("button, [role=button], a")),
+    );
+    if (has("input[type=password]:not([autocomplete=new-password])") && /sign in|log in|continue/.test(main)) {
+      return "login";
+    }
     if (signButtons && !open.length) return "login";
-    if (/welcome to |get(ting)? started|create (your|an?) (first )?(organi[sz]ation|workspace|team|project|inbox)|(select|choose) (a |your )?(region|organi[sz]ation|workspace|team)|default region|what kind of work|how (do|will) you (plan to |want to )?use|step \d+ of \d+|tell us about/.test(dlg + " " + heads + " " + (/step \d+ of \d+/.test(main) ? "step 1 of 2" : ""))) return "onboarding";
+    if (
+      /welcome to |get(ting)? started|create (your|an?) (first )?(organi[sz]ation|workspace|team|project|inbox)|(select|choose) (a |your )?(region|organi[sz]ation|workspace|team)|default region|what kind of work|how (do|will) you (plan to |want to )?use|step \d+ of \d+|tell us about/
+        .test(dlg + " " + heads + " " + (/step \d+ of \d+/.test(main) ? "step 1 of 2" : ""))
+    ) return "onboarding";
     if (/\b(api keys?|access tokens?|api tokens?|secret keys?|personal access tokens?)\b/.test(heads)) return "keys";
     return "unknown";
   };
   // for pageKindOf: is the app itself drawn (its own navigation), and is there a form to fill in outside it?
-  const appNav = [...document.querySelectorAll("nav, aside, [role=navigation]")].some((n) => visible(n) && n.querySelector("a, button") && !n.closest(DIALOG));
-  const formFields = [...document.querySelectorAll("input:not([type=hidden]), select, textarea")].filter((e) => visible(e) && !e.closest("nav, aside, footer"));
+  const appNav = [...document.querySelectorAll("nav, aside, [role=navigation]")].some((n) =>
+    visible(n) && n.querySelector("a, button") && !n.closest(DIALOG)
+  );
+  const formFields = [...document.querySelectorAll("input:not([type=hidden]), select, textarea")].filter((e) =>
+    visible(e) && !e.closest("nav, aside, footer")
+  );
   let pageIs = "unknown";
-  try { pageIs = pageWord(); } catch (_) { /* a page that can't be read is unknown */ }
+  try {
+    pageIs = pageWord();
+  } catch (_) { /* a page that can't be read is unknown */ }
   return {
     page: pageIs,
     appNav,
@@ -2240,9 +3121,19 @@ function cfAccountLinks() {
   const links = [];
   for (const a of document.querySelectorAll("a[href]")) {
     let p = "";
-    try { const u = new URL(a.getAttribute("href"), location.href); if (u.hostname === location.hostname) p = u.pathname; } catch (_) { continue; }
+    try {
+      const u = new URL(a.getAttribute("href"), location.href);
+      if (u.hostname === location.hostname) p = u.pathname;
+    } catch (_) {
+      continue;
+    }
     const hit = p.match(ID);
-    if (hit) links.push({ id: hit[1], text: String(a.innerText || a.getAttribute("aria-label") || "").replace(/\s+/g, " ").trim().slice(0, 120) });
+    if (hit) {
+      links.push({
+        id: hit[1],
+        text: String(a.innerText || a.getAttribute("aria-label") || "").replace(/\s+/g, " ").trim().slice(0, 120),
+      });
+    }
     if (links.length >= 200) break;
   }
   return { host: location.hostname, current: m ? m[1] : null, links };
@@ -2279,12 +3170,38 @@ function signInSignals() {
   return ctrls.some((b) => {
     const t = label(b);
     return /^(log ?in|sign ?in|login|signin|sign ?up|create (an |your )?account)$/i.test(t) ||
-      /^(continue|sign ?in|log ?in|sign ?up) (with|using|via) (google|github|gitlab|microsoft|apple|email|sso)\b/i.test(t);
+      /^(continue|sign ?in|log ?in|sign ?up) (with|using|via) (google|github|gitlab|microsoft|apple|email|sso)\b/i.test(
+        t,
+      );
   });
 }
 
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { KEY_SOURCE, keyRegExp, validateKey, clickUntil, looksLikeLogin, signInSignals, domSettled, pageFingerprint, hasSelector, reauthHit,
-    doStep, checkPerms, readKey, markPreMint, revealKey, describePage, listKeyRows, revokeStep, revokePage, openDialogs, openPopups, describeLayers, findLink,
-    cfAccountLinks, cfAccountsFrom };
+  module.exports = {
+    KEY_SOURCE,
+    keyRegExp,
+    validateKey,
+    clickUntil,
+    looksLikeLogin,
+    signInSignals,
+    domSettled,
+    pageFingerprint,
+    hasSelector,
+    reauthHit,
+    doStep,
+    checkPerms,
+    readKey,
+    markPreMint,
+    revealKey,
+    describePage,
+    listKeyRows,
+    revokeStep,
+    revokePage,
+    openDialogs,
+    openPopups,
+    describeLayers,
+    findLink,
+    cfAccountLinks,
+    cfAccountsFrom,
+  };
 }
