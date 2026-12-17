@@ -591,6 +591,11 @@ Deno.test("the /get/ section is labelled 'APIs' (nav, crumbs, BreadcrumbList, he
   withSite(async (out, files) => {
     const idx = await read(out, "get/index.html");
     assert(idx.includes("<h1>APIs</h1>"), "index heading");
+    assert(idx.indexOf('class="free-line" href="/free-ai-api-keys/"') > 0, "free keys link on the APIs page");
+    assert(
+      idx.indexOf('class="free-line"') < idx.indexOf('class="dir-cats"'),
+      "the free keys link is above the categories",
+    );
     for (const rel of [...keyPages(files), "index.html", "get/index.html", "free-ai-api-keys/index.html"]) {
       const html = await read(out, rel);
       assert(html.includes('<a href="/get/"') && />APIs(<\/span>)?<\/a>/.test(html), `nav label in ${rel}`);
