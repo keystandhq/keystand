@@ -1,7 +1,7 @@
 // `keystand consent` and its place in setup and in the Playwright way (src/cli/consent.ts, src/helper/consent.ts).
 import { assert, assertEquals } from "./_assert.ts";
 import * as fs from "../../src/core/fs.ts";
-import { cmdConsent, DISCLOSURE, keysLine, TERMS_VERSION } from "../../src/cli/consent.ts";
+import { cmdConsent, DISCLOSURE, TERMS_VERSION } from "../../src/cli/consent.ts";
 import {
   readConsents,
   TERMINAL_CONSENT_REQUIRED,
@@ -147,14 +147,4 @@ Deno.test("setup without a terminal reports the consent as missing and gives non
   assertEquals(code, 2, "exit 2 here is the helper not running");
   assertEquals(JSON.parse(out.join("\n")).consent, null);
   assertEquals(await terminalConsent(home), null);
-});
-
-Deno.test("consent: it says where keys will go: the vault in use, a vault it can see, or .env", async () => {
-  const { home } = await ctx();
-  const none = () => Promise.resolve(null);
-  const op = (b: string) => Promise.resolve(b === "op" ? "/usr/local/bin/op" : null);
-  assertEquals(await keysLine(home, none), "Keys go to .env");
-  assertEquals(await keysLine(home, op), "Keys go to 1Password");
-  await Deno.writeTextFile(`${home}/config.json`, JSON.stringify({ default: ["env", "doppler"] }));
-  assertEquals(await keysLine(home, op), "Keys go to Doppler");
 });

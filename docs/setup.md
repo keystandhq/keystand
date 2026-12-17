@@ -18,8 +18,6 @@ Keystand setup
      • That you are 18 or older. If a site asks, Keystand confirms that for you
      • That you accept the terms: https://keystand.dev/terms/
 
-     Keys go to 1Password
-
      Press Enter for yes to all three, or n for no:
 
 2/3  How much should Keystand do for you?

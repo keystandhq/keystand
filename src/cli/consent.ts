@@ -16,7 +16,6 @@ import { join } from "../core/path.ts";
 import type { Term } from "./settings.ts";
 import { done, failed } from "./outcome.ts";
 import { paint, type Ui } from "./ui.ts";
-import { resolveBin } from "../helper/stores/runner.ts";
 
 /** What to run once the yes is there. */
 async function nextStep(c: Ctx): Promise<string> {
@@ -41,29 +40,6 @@ export const DISCLOSURE: readonly string[] = [
   "• That you are 18 or older. If a site asks, Keystand confirms that for you",
   "• That you accept the terms: https://keystand.dev/terms/",
 ];
-const VAULTS: [store: string, bin: string, name: string][] = [
-  ["op", "op", "1Password"],
-  ["bitwarden", "bw", "Bitwarden"],
-  ["doppler", "doppler", "Doppler"],
-  ["infisical", "infisical", "Infisical"],
-];
-
-/** Where keys will go, in a few words: the vault the config already uses, else .env and any vault seen on this
- * machine. Looks only at config.json and whether a program exists; no vault is opened or contacted. */
-export async function keysLine(home: string, which = resolveBin): Promise<string> {
-  let chosen: unknown[] = [];
-  try {
-    const d = JSON.parse(await readText(join(home, "config.json")));
-    if (Array.isArray(d?.default)) chosen = d.default;
-  } catch { /* no config yet */ }
-  const using = VAULTS.find(([store]) => chosen.includes(store));
-  if (using) return `Keys go to ${using[2]}`;
-  for (const [, bin, name] of VAULTS) {
-    if (await which(bin).catch(() => null)) return `Keys go to ${name}`;
-  }
-  return "Keys go to .env";
-}
-
 export const QUESTION = "Let Keystand use your Chrome?";
 
 /** The one way setup and consent ask yes or no: Enter or y is yes, n is no. No answer at all (Ctrl-D) is no. */
@@ -176,9 +152,6 @@ export async function askConsent(c: Ctx, term: Term, now = () => Date.now(), ste
   c.out(step + (c.ui ? paint(c.ui, QUESTION, "bold") : QUESTION));
   c.out("");
   for (const l of DISCLOSURE) c.out(l ? pad + l : "");
-  c.out("");
-  const keys = await keysLine(c.home);
-  c.out(pad + (c.ui ? paint(c.ui, keys, "dim") : keys));
   c.out("");
   if (!enterForYes(term, pad, c.ui ?? null, "yes to all three")) return false;
   await recordTerminalConsent(c.home, TERMS_VERSION, now());
