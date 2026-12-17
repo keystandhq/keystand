@@ -8,6 +8,7 @@
 //   * readKey takes only ONE key-like string that was not on the page before the mint click and fits the prefix
 //   * the key never leaves memory through this module's results: only length and a masked form are returned; the caller
 //     takes the value once with result.takeKey()
+import { findKeyRow } from "./row_finder.ts";
 import { DESTRUCTIVE_RE } from "../core/patterns.ts";
 import { urlOn } from "../core/pyurl.ts";
 import { defaultLabel } from "../core/labels.ts";
@@ -100,6 +101,8 @@ export interface RunResult {
   keyMask?: string;
   /** the new key's row on the site's keys page (masked display and ids the site shows; never a key), when one was seen */
   pin?: RowPin | null;
+  /** report only, after a mint: could the new key's row and delete control be found by its name? */
+  rehearsal?: { found: boolean; url: string } | null;
   /** what was in the way when the run failed (counts and fixed words only; src/core/layers.ts) */
   layers?: Layers | null;
   /** shadow comparison: the runner's own sign-in verdict beside the classifier's answer, fixed words only */
@@ -608,7 +611,12 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
         plan.rowFind ? { label, ...plan.rowFind } : null,
       ).catch(() => null);
     }
-    return done(minted ? "minted" : "ran", key ? { keyLength: key.length, keyMask: mask(key), pin } : {});
+    let rehearsal: { found: boolean; url: string } | null = null;
+    if (minted && key && engine && label) rehearsal = await rehearse(page, label, plan).catch(() => null);
+    return done(
+      minted ? "minted" : "ran",
+      key ? { keyLength: key.length, keyMask: mask(key), pin, ...(rehearsal ? { rehearsal } : {}) } : {},
+    );
   } catch (e) {
     if (e instanceof NativeStop) {
       return done("error", {
@@ -1183,4 +1191,24 @@ export function needsLogin(url: string, plan: PwPlan): boolean {
     onKeys = a.hostname === b.hostname && a.pathname.startsWith(b.pathname.replace(/\/$/, ""));
   } catch { /* not a URL */ }
   return !onKeys && plan.loginPatterns.some((p) => url.includes(p));
+}
+
+/** After a mint, with the key in hand: can the new key's row and its delete control be found by the key's name? Looks at
+ * the page the run ended on, then once at the recipe's keys page. Nothing is clicked; the answer changes nothing here. */
+async function rehearse(
+  page: PwPage,
+  label: string,
+  plan: { keysPage?: string | null; domains: string[] },
+): Promise<{ found: boolean; url: string } | null> {
+  const look = async (tries: number) => {
+    for (let i = 0; i < tries; i++) {
+      if (urlOn(page.url(), plan.domains) && (await findKeyRow(page, label)).ok) return true;
+      await page.waitForTimeout(800);
+    }
+    return false;
+  };
+  if (await look(3)) return { found: true, url: page.url() };
+  if (!plan.keysPage || !urlOn(plan.keysPage, plan.domains)) return { found: false, url: page.url() };
+  await page.goto(plan.keysPage, { waitUntil: "domcontentloaded" }).catch(() => {});
+  return { found: await look(8), url: page.url() };
 }

@@ -81,6 +81,7 @@ export interface GetResult {
   steps: number;
   /** the new key's row on the site's keys page (what the site shows; never a key) */
   pin?: RunResult["pin"];
+  rehearsal?: RunResult["rehearsal"];
   /** what was in the way when the run failed (counts and fixed words); a native prompt's kind */
   layers?: RunResult["layers"];
   prompt?: string;
@@ -315,6 +316,7 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
     };
     if (where) out.where = where;
     if (r.pin) out.pin = r.pin;
+    if (r.rehearsal) out.rehearsal = r.rehearsal;
     if (r.layers) out.layers = r.layers;
     if (r.prompt) out.prompt = r.prompt;
     if (r.terms) out.terms = r.terms;

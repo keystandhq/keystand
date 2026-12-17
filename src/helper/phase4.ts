@@ -759,6 +759,11 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }, onKey: (kid: string
         const pinned = !!(seen.sawBefore && newRows.length === 1);
         await fl.ledger.update(res.key_id, (e) => {
           if (vu) e.validUntil = vu;
+          // report only: could the runner find this key's row and delete control by its name, right after making it?
+          if (seen.rehearsal && typeof seen.rehearsal === "object") {
+            const lu = listUrlOf(seen.rehearsal.url, recipe, key);
+            e.rehearsal = { found: seen.rehearsal.found === true, ...(lu ? { listUrl: lu } : {}) };
+          }
           if (pinned) {
             e.siteRecord = siteRecord(newRows[0], "diff-at-creation", "certain", {
               rows: rowMatch || byId ? null : after,
@@ -784,6 +789,12 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }, onKey: (kid: string
           if (typeof seen.account === "string" && seen.account) e.ownerAccountId ??= seen.account;
         });
         res.siteRecord = pinned || existingPin;
+        if (seen.rehearsal && seen.rehearsal.found !== true) {
+          res.notes = [
+            ...(res.notes ?? []),
+            `${site}: the key is made, but Keystand could not find its row and delete button on the keys page, so revoking it later may need you`,
+          ];
+        }
         // docs/agent-sign-in.md: sign-in, terms and consent events go in the key's history
         for (const [kind, det] of signinHistory(seen.signin, site, recipe.domains ?? [])) {
           if (kind === "account") res.notes = [...(res.notes ?? []), `${site}: ${det}`];
