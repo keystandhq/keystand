@@ -76,8 +76,10 @@ deno task recipe-phases                 # compile into recipes/<site>.json, then
 deno task recipe-phases --check         # valid, and the flat recipes are up to date
 ```
 
-What signing up means agreeing to goes in `signUp.terms` (`keystand terms <site>` shows it). It is only ever written
-from a watched sign-up: `deno task recipe-phases --terms <site> <learn-muse recording.jsonl>`.
+What signing up means agreeing to goes in `signUp.terms` (`keystand terms <site>` shows it in brief, in our own words;
+`--full` prints the recorded wording). `asked: {card, phone}` says whether it asked for those; leave a key out if
+unknown. It is only ever written from a watched sign-up:
+`deno task recipe-phases --terms <site> <learn-muse recording.jsonl>`.
 
 The raw recording stays private (`learn-muse` saves it in `keystand-internal/recordings/muse/`, or
 `~/.keystand/recordings/muse/`); only what is written into the phases file goes to the public keystand-recipes.
@@ -91,10 +93,10 @@ Sites without one still work as they are.
   `envVar` (`*_KEY|_TOKEN|_SECRET`, not reserved like `GITHUB_TOKEN`, unique in the library), `startUrl`, `steps`,
   `learnedBy` (`agent|human|maintainer`), `verified {level, at, notes}`.
 - `verified.level`: `docs-only` (never replayed; never ships), `canary` (replayed up to the mint), `minted` (a real key
-  was made), `key` (signed in, made a key, deleted it), `start-to-revoke` (the same from a brand-new account: sign up, make
-  a key, delete it), `lifecycle` (sign up all the way to deleting our test account, so it can be retested from zero).
-  Claim only what was run: a sign-in is not a sign-up. All three ship in the feed as `lifecycle`, the word installed
-  copies know; the site shows them separately. Closing an account is only ever done to our own test accounts.
+  was made), `key` (signed in, made a key, deleted it), `start-to-revoke` (the same from a brand-new account: sign up,
+  make a key, delete it), `lifecycle` (sign up all the way to deleting our test account, so it can be retested from
+  zero). Claim only what was run: a sign-in is not a sign-up. All three ship in the feed as `lifecycle`, the word
+  installed copies know; the site shows them separately. Closing an account is only ever done to our own test accounts.
 - Steps: `click {text, textRe?, selector, pick?, expect?, mints, capturePrompt?}`, `fill {selector, value}` (`{label}`,
   `{date}`, `{date+N}` or a short literal), `select {selector, option?, pick?}`, `goto {url}`,
   `gmailCode {from?, since?, want?, timeout?, hosts?}`, `checkPerms {scope?}`,

@@ -20,6 +20,15 @@ export interface SignUpTerms {
   google: string[];
   agreements: { text: string; links: string[] }[];
   boxes: { question: string; tickedByDefault: boolean; required: boolean; links: string[] }[];
+  /** whether the sign-up asked for a card or a phone number; a missing key is unknown, never "not asked" */
+  asked?: { card?: boolean; phone?: boolean };
+}
+
+function askedFrom(x: unknown): SignUpTerms["asked"] {
+  if (!isObj(x)) return undefined;
+  const a: NonNullable<SignUpTerms["asked"]> = {};
+  for (const k of ["card", "phone"] as const) if (typeof x[k] === "boolean") a[k] = x[k] as boolean;
+  return Object.keys(a).length ? a : undefined;
 }
 
 /** The terms in a recording's summary (tools/muse/asks.ts), or null when it saw none: that is "unknown", never "nothing". */
@@ -46,7 +55,9 @@ export function termsFrom(asks: Obj, seen: string): SignUpTerms | null {
       links: links(b.links),
     })),
   };
-  return t.google.length || t.agreements.length || t.boxes.length ? t : null;
+  const asked = askedFrom(asks.asked);
+  if (asked) t.asked = asked;
+  return t.google.length || t.agreements.length || t.boxes.length || asked ? t : null;
 }
 
 /** Terms read back from a file or the feed, re-made field by field (text capped, links https only); null if unusable. */
@@ -57,6 +68,7 @@ export function parseTerms(x: unknown, from?: "page"): SignUpTerms | null {
     google: list(x.google).map((g: unknown) => String(g).slice(0, 200)),
     agreements: list(x.agreements).filter(isObj),
     boxes: list(x.boxes).filter(isObj),
+    asked: x.asked,
   }, x.seen);
   return t && (from ?? x.from) === "page" ? { ...t, from: "page" } : t;
 }
@@ -77,6 +89,11 @@ function termsProblem(t: unknown): string | null {
       link(b.links)
     )
   ) return "boxes: [{question, tickedByDefault, required, links}]";
+  if (
+    "asked" in t &&
+    (!isObj(t.asked) ||
+      !Object.entries(t.asked).every(([k, v]) => (k === "card" || k === "phone") && typeof v === "boolean"))
+  ) return "asked: {card?: boolean, phone?: boolean}";
   return null;
 }
 

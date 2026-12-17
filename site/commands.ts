@@ -304,8 +304,8 @@ export const REF: Record<string, Ref> = {
   terms: {
     group: "list",
     summary:
-      "What signing up for a site's API key means agreeing to: the terms and privacy policy it asks you to accept, any checkboxes, and what it gets from Google. From a recorded sign-up; a site nobody has recorded says so.",
-    flags: [["<site>", "The site."], J],
+      "What signing up for a site's API key means agreeing to: the terms and privacy policy it asks you to accept, any checkboxes, and what it gets from Google. The default view is brief and in Keystand's own words; what nobody watched is `not checked yet`, and a site nobody has recorded says so.",
+    flags: [["<site>", "The site."], ["--full", "The site's own recorded wording, links and checkboxes."], J],
     examples: [["keystand terms groq"]],
     related: ["info", "get"],
   },
