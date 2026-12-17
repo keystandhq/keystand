@@ -97,3 +97,23 @@ function graphqlVerdict(body: string): CheckVerdict {
     return "unknown";
   }
 }
+
+/** The raw status the recipe's check answers with this key, or null (no check, off-domain, no answer). What an expiry is
+ * proved by: a verdict folds 403 into "invalid", and a 403 is not a dead key. */
+export async function checkStatus(
+  recipe: Parameters<typeof checkKey>[0],
+  key: string,
+  fetchFn: typeof fetch = fetch,
+): Promise<number | null> {
+  let status: number | null = null;
+  await checkKey(
+    recipe,
+    key,
+    (async (u: string | URL | Request, i?: RequestInit) => {
+      const r = await fetchFn(u, i);
+      status = r.status;
+      return r;
+    }) as typeof fetch,
+  );
+  return status;
+}

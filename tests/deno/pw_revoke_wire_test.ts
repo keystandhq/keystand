@@ -1,0 +1,346 @@
+// `keystand revoke` on the Playwright backend, end to end without a site: the helper's /revoke route (ledger, revokeGate,
+// revokeJobArgs, the answer's checks, cleanup), the runner's own revoke job (tools/pw_job.ts revokeCommand, which is what
+// the keystand-playwright binary runs) and a real Chromium on fake pages. Only the Chrome connection and the process
+// boundary are replaced. Skipped without playwright-core (KEYSTAND_PW_CORE). Placeholder keys only.
+import { assert, assertEquals } from "./_assert.ts";
+import { allowTestRoots, ROOT } from "./_helpers.ts";
+import * as fs from "../../src/core/fs.ts";
+import { startHelper } from "../../src/helper/server.ts";
+import { revokeRoute } from "../../src/helper/phase4.ts";
+import { Flow } from "../../src/helper/flow.ts";
+import { ledgerFor } from "../../src/core/db.ts";
+import { Secret } from "../../src/helper/stores/base.ts";
+import { expiredProof } from "../../src/core/expire.ts";
+import { launchFresh } from "../../tools/pw_connect.ts";
+import { revokeCommand } from "../../tools/pw_job.ts";
+import { recipeMinEngine } from "../../src/core/recipe/features.ts";
+import { lintV1 } from "../../src/core/recipe/lint_v1.ts";
+
+// deno-lint-ignore no-explicit-any
+type Obj = Record<string, any>;
+const HAVE = !!(Deno.env.get("KEYSTAND_PW_CORE") || Deno.env.get("KEYSTAND_PW_LIVE"));
+allowTestRoots();
+const NAME = "ks-test-ours";
+
+interface Case {
+  site: string;
+  host: string;
+  html: string;
+  revoke: Obj;
+  siteRecord: Obj;
+  /** the check endpoint's answers, in order (the last one repeats) */
+  statuses?: number[];
+}
+
+async function keystandRevoke(c: Case) {
+  const home = await Deno.makeTempDir({ prefix: "keystand-pwwire-" });
+  fs.allow(home);
+  const kr = `${home}/.keystand`;
+  await Deno.mkdir(`${kr}/recipes`, { recursive: true });
+  await Deno.writeTextFile(`${kr}/config.json`, JSON.stringify({ keychain: false }));
+  await Deno.writeTextFile(
+    `${kr}/browser.json`,
+    JSON.stringify({
+      backend: "playwright",
+      playwright: {
+        profile: "Default",
+        at: "2026-12-17T00:00:00Z",
+        where: "environment",
+        runner: { dir: ROOT, deno: Deno.execPath() },
+      },
+    }),
+  );
+  const recipe = JSON.parse(await Deno.readTextFile(`${ROOT}/recipes/${c.site}.json`));
+  recipe.keysPage = `https://${c.host}/keys`;
+  recipe.revoke = c.revoke;
+  await Deno.writeTextFile(`${kr}/recipes/${c.site}.json`, JSON.stringify(recipe));
+  const lg = ledgerFor(kr);
+  await lg.edit((es: Obj[]) => {
+    es.push({
+      v: 2,
+      id: "a1b2c3d4e5f6",
+      site: c.site,
+      label: NAME,
+      account: null,
+      status: "active",
+      origin: "created",
+      owner: "yours",
+      source: "extension",
+      sha256: "0".repeat(64),
+      pointers: [],
+      siteRecord: { confidence: "certain", ...c.siteRecord },
+    });
+  });
+
+  const dir = await Deno.makeTempDir({ prefix: "keystand-pw-" });
+  const s = await launchFresh(dir);
+  // deno-lint-ignore no-explicit-any
+  const page = s.page as any;
+  await page.context().route(
+    `https://${c.host}/**`,
+    // deno-lint-ignore no-explicit-any
+    (r: any) => r.fulfill({ status: 200, contentType: "text/html", body: c.html }),
+  );
+  let jobs = 0;
+  let checks = 0;
+  const statuses = c.statuses ?? [];
+  const readKey = Flow.prototype.readKey;
+  if (c.statuses) Flow.prototype.readKey = () => Promise.resolve(new Secret("sk_" + "placeholder".repeat(2) + "wxyz"));
+  const h = await startHelper({
+    home: kr,
+    places: { userRecipes: `${kr}/recipes`, devRecipes: `${ROOT}/recipes`, feedDir: `${kr}/feed`, bundled: null },
+    registry: JSON.parse(await Deno.readTextFile(`${ROOT}/sites/registry.json`)),
+    repo: ROOT,
+    port: 0,
+    pollSeconds: 1,
+    ackSeconds: 3,
+    jobSeconds: 5,
+    approvalSeconds: 1,
+    feedEverySeconds: null,
+    log: () => {},
+    sleep: () => Promise.resolve(),
+    fetchFn: () => {
+      const status = statuses[Math.min(checks++, statuses.length - 1)] ?? 500;
+      return Promise.resolve(new Response('{"ok":1}', { status, headers: { "Content-Type": "application/json" } }));
+    },
+    pwSpawn: async (_cmd, _args, o) => {
+      jobs++;
+      const r = await revokeCommand(
+        JSON.parse(o.stdin),
+        () => Promise.resolve({ page, close: () => Promise.resolve() }) as never,
+      );
+      return { out: JSON.stringify(r.out), err: "", code: r.code, timedOut: false };
+    },
+  });
+  try {
+    // what `keystand revoke <id> --yes` posts, after the person typed yes at the terminal
+    const [code, body] = await revokeRoute(h, { id: "a1b2c3d4e5f6", yes: true, terminal_yes: true });
+    const stored = (await lg.load()).find((e: Obj) => e.id === "a1b2c3d4e5f6");
+    const pressed: string | null = jobs ? await page.evaluate(() => localStorage.getItem("pressed")) : null;
+    return { code, body: body as Obj, stored: stored as Obj, pressed, jobs, checks };
+  } finally {
+    Flow.prototype.readKey = readKey;
+    await h.stop();
+    (lg as Obj).close?.();
+    await s.close();
+    await Deno.remove(dir, { recursive: true }).catch(() => {});
+    await Deno.remove(home, { recursive: true }).catch(() => {});
+  }
+}
+
+// ---- a plain dialog revoke, the row pinned by the site's masked display
+const PLAIN = `<!doctype html><title>keys</title><table><tbody>
+<tr id=theirs><td>production</td><td>dg_...abcd</td><td><button>Delete</button></td></tr>
+<tr id=ours><td>${NAME}</td><td>dg_...wxyz</td><td><button id=del>Delete</button></td></tr></tbody></table>
+<div id=dlg role=dialog style="display:none"><p>Delete this key?</p><button id=cf>Delete key</button></div>
+<script>del.onclick=()=>{dlg.style.display='block'}; cf.onclick=()=>{dlg.style.display='none'; localStorage.pressed='ours'; ours.remove()};
+theirs.querySelector('button').onclick=()=>{localStorage.pressed='theirs'}; if(localStorage.pressed==='ours') ours.remove();</script>`;
+const plain: Case = {
+  site: "deepgram",
+  host: "console.deepgram.com",
+  html: PLAIN,
+  revoke: { rowButton: "Delete", confirmButton: "Delete key" },
+  siteRecord: { display: "dg_...wxyz", rowBy: "display" },
+};
+
+Deno.test({
+  name: "keystand revoke (playwright): a plain dialog revoke, pinned by the ledger's masked display",
+  ignore: !HAVE,
+  async fn() {
+    const r = await keystandRevoke(plain);
+    assertEquals(r.body.status, "ok", JSON.stringify(r.body));
+    assertEquals([r.pressed, r.jobs, r.stored.status], ["ours", 1, "revoked"]);
+  },
+});
+
+Deno.test({
+  name: "keystand revoke (playwright): the ledger's display on no row presses nothing",
+  ignore: !HAVE,
+  async fn() {
+    const r = await keystandRevoke({ ...plain, siteRecord: { display: "dg_...zzzz", rowBy: "display" } });
+    assert(r.body.status !== "ok", JSON.stringify(r.body));
+    assertEquals([r.pressed, r.stored.status], [null, "active"]);
+  },
+});
+
+Deno.test({
+  name:
+    "keystand revoke (playwright): a site key id whose row shows another masked key than the ledger's presses nothing",
+  ignore: !HAVE,
+  async fn() {
+    const html = PLAIN.replace("<tr id=ours>", '<tr id=ours data-key-id="key_fake01xyz">');
+    const no = await keystandRevoke({
+      ...plain,
+      html,
+      siteRecord: { siteKeyId: "key_fake01xyz", display: "dg_...nope", rowBy: "siteKeyId" },
+    });
+    assertEquals(no.body.errorInfo?.kind, "revoke-refused", JSON.stringify(no.body));
+    assertEquals([no.pressed, no.stored.status], [null, "active"]);
+    const yes = await keystandRevoke({
+      ...plain,
+      html,
+      siteRecord: { siteKeyId: "key_fake01xyz", display: "dg_...wxyz", rowBy: "siteKeyId" },
+    });
+    assertEquals(yes.body.status, "ok", JSON.stringify(yes.body));
+    assertEquals([yes.pressed, yes.stored.status], ["ours", "revoked"]);
+  },
+});
+
+Deno.test({
+  name: "keystand revoke (playwright): a Delete that was on the page before the row's menu opened is not the menu item",
+  ignore: !HAVE,
+  async fn() {
+    const html = `<!doctype html><title>keys</title><button id=page>Remove key</button><table><tbody>
+<tr id=theirs><td>production</td><td>dg_...abcd</td><td><button>More</button></td></tr>
+<tr id=ours><td>${NAME}</td><td>dg_...wxyz</td><td><button>More</button></td></tr></tbody></table>
+<script>document.getElementById('page').onclick=()=>{localStorage.pressed='page'};</script>`;
+    const r = await keystandRevoke({ ...plain, html, revoke: { rowButton: "More", menuItem: "Remove key" } });
+    assert(r.body.status !== "ok", JSON.stringify(r.body));
+    assertEquals([r.pressed, r.stored.status], [null, "active"]);
+  },
+});
+
+// ---- Deepgram's confirm: a fixed box with no dialog role, the row found by its text
+const SENTENCE = "Delete this API key? This will remove access for all apps and integrations that use this key.";
+const OVERLAY = (sentence: string) =>
+  `<!doctype html><title>keys</title><table><tbody>
+<tr id=theirs><td>production</td><td><button>Delete API key</button></td></tr>
+<tr id=ours><td>${NAME}</td><td><button id=del>Delete API key</button></td></tr></tbody></table>
+<div id=out></div>
+<script>del.onclick=()=>{out.innerHTML='<div style="position:fixed;top:20%;left:20%;background:#fff"><p>${sentence}</p><button id=cf>Delete key</button></div>';
+cf.onclick=()=>{localStorage.pressed='ours'; out.innerHTML=''; ours.remove()}}; if(localStorage.pressed==='ours') ours.remove();</script>`;
+const overlay: Case = {
+  site: "deepgram",
+  host: "console.deepgram.com",
+  html: OVERLAY(SENTENCE),
+  revoke: { rowText: "{label}", rowButton: "Delete API key", confirmButton: "Delete key", overlayConfirm: SENTENCE },
+  siteRecord: { rowBy: "rowText", rowMatch: NAME },
+};
+
+Deno.test({
+  name: "keystand revoke (playwright): Deepgram's overlay confirm",
+  ignore: !HAVE,
+  async fn() {
+    const r = await keystandRevoke(overlay);
+    assertEquals(r.body.status, "ok", JSON.stringify(r.body));
+    assertEquals([r.pressed, r.stored.status], ["ours", "revoked"]);
+  },
+});
+
+Deno.test({
+  name: "keystand revoke (playwright): an overlay that says something else is not confirmed",
+  ignore: !HAVE,
+  async fn() {
+    const r = await keystandRevoke({ ...overlay, html: OVERLAY("Delete this project?") });
+    assertEquals(r.body.errorInfo?.kind, "revoke-refused", JSON.stringify(r.body));
+    assertEquals([r.pressed, r.stored.status], [null, "active"]);
+  },
+});
+
+// ---- a site that keeps the row and marks it
+const KEEPS = (after: string) =>
+  `<!doctype html><title>keys</title><table><tbody>
+<tr><td>production</td><td>dg_...abcd</td><td>Active</td><td><button>Delete</button></td></tr>
+<tr id=ours><td>${NAME}</td><td>dg_...wxyz</td><td id=os>Active</td><td><button id=del>Delete</button></td></tr></tbody></table>
+<div id=dlg role=dialog style="display:none"><p>Delete this key?</p><button id=cf>Delete key</button></div>
+<script>const end=()=>{${after}}; del.onclick=()=>{dlg.style.display='block'};
+cf.onclick=()=>{dlg.style.display='none'; localStorage.pressed='ours'; end()}; if(localStorage.pressed) end();</script>`;
+const keeps = (after: string): Case => ({
+  ...plain,
+  html: KEEPS(after),
+  revoke: { rowButton: "Delete", confirmButton: "Delete key", goneStatus: "Revoked" },
+});
+
+for (
+  const [what, after, ok] of [
+    ["our row says Revoked", "os.textContent='Revoked'; del.remove()", true],
+    ["our row still says Active", "", false],
+    ["our row is missing, never seen ended", "ours.remove()", false],
+  ] as const
+) {
+  Deno.test({
+    name: `keystand revoke (playwright): goneStatus, ${what}: ${ok ? "revoked" : "not revoked"}`,
+    ignore: !HAVE,
+    async fn() {
+      const r = await keystandRevoke(keeps(after));
+      assertEquals(r.body.status === "ok", ok, JSON.stringify(r.body));
+      assertEquals([r.pressed, r.stored.status], ["ours", ok ? "revoked" : "active"]);
+    },
+  });
+}
+
+// ---- a site with no delete, only an expiry: the helper proves it with the key
+const EXPIRE = `<!doctype html><title>keys</title><table><tbody>
+<tr><td>${NAME}</td><td>sk_...wxyz</td><td><button id=ed aria-label="Edit expiration">e</button></td></tr>
+<tr><td>production</td><td>sk_...abcd</td><td><button aria-label="Edit expiration">e</button></td></tr></tbody></table>
+<div id=host></div>
+<script>ed.onclick = () => {
+  host.innerHTML = '<div role=alertdialog><p>Set the expiration for <b>${NAME}</b>.</p><button role=combobox type=button id=cb>in 1 hour</button><button type=button id=go>Set expiration</button></div><div id=opts></div>';
+  cb.onclick = () => {
+    opts.innerHTML = '<div role=listbox><div role=option id=now>Immediately</div></div>';
+    now.onclick = () => { cb.textContent = 'Immediately'; opts.innerHTML = ''; };
+  };
+  go.onclick = () => { if (cb.textContent === 'Immediately') { localStorage.pressed = 'ours'; host.innerHTML = ''; } };
+};</script>`;
+const expire = (statuses: number[]): Case => ({
+  site: "workos",
+  host: "dashboard.workos.com",
+  html: EXPIRE,
+  revoke: { rowButton: "Edit expiration", confirmButton: "Set expiration", expire: { option: "Immediately" } },
+  siteRecord: { display: "sk_...wxyz", rowBy: "display" },
+  statuses,
+});
+
+for (
+  const [what, statuses, pressed, ok] of [
+    ["the key answers 401 twice", [200, 401, 401], "ours", true],
+    ["the key answers 403", [200, 403], "ours", false],
+    ["the key keeps working", [200], "ours", false],
+    ["the key did not work before", [403], null, false],
+  ] as const
+) {
+  Deno.test({
+    name: `keystand revoke (playwright): expiry, ${what}: ${ok ? "revoked" : "not revoked"}`,
+    ignore: !HAVE,
+    async fn() {
+      const r = await keystandRevoke(expire([...statuses]));
+      assertEquals(r.body.status === "ok", ok, JSON.stringify(r.body));
+      assertEquals([r.pressed, r.stored.status], [pressed, ok ? "revoked" : "active"]);
+    },
+  });
+}
+
+Deno.test("an expiry's proof is two 401s in a row: not a 403, not one 401", async () => {
+  const run = (answers: Array<number | null>) => {
+    let i = 0;
+    return expiredProof(() => Promise.resolve(answers[Math.min(i++, answers.length - 1)]), () => Promise.resolve());
+  };
+  assert(await run([200, 401, 401]));
+  assert(!await run([403]));
+  assert(!await run([401, 200]));
+  assert(!await run([401, 403, 401, 403, 401, 403, 401, 403, 401, 403, 401, 403, 401, 403]));
+  assert(!await run([null]));
+});
+
+Deno.test("engine 14: the new revoke proofs are gated, linted, and refused by the extension before a tab opens", async () => {
+  const base = JSON.parse(await Deno.readTextFile(`${ROOT}/recipes/workos.json`));
+  const of = (revoke: Obj) => ({ ...base, revoke });
+  const ex = { rowButton: "Edit expiration", confirmButton: "Set expiration", expire: { option: "Immediately" } };
+  for (
+    const rv of [
+      ex,
+      { rowButton: "Delete", goneStatus: "Revoked" },
+      { rowButton: "Delete", confirmButton: "Delete key", inlineConfirm: true },
+      { rowButton: "Delete API key", confirmButton: "Delete key", overlayConfirm: SENTENCE },
+    ]
+  ) assertEquals(recipeMinEngine(of(rv)), 14, JSON.stringify(rv));
+  const errs = (r: Obj) => JSON.stringify(lintV1(r, "workos")).includes("revoke.expire");
+  assert(!errs(of(ex)));
+  assert(!JSON.stringify(lintV1(of(ex), "workos")).includes("unknown field 'expire'"));
+  assert(errs(of({ ...ex, expire: { option: "" } })));
+  assert(errs(of({ ...ex, menuItem: "Delete" })));
+  assert(errs({ ...of(ex), check: null }));
+  const js = await Deno.readTextFile(`${ROOT}/extension/background.js`);
+  const gate = js.indexOf('for (const f of ["expire", "goneStatus", "inlineConfirm", "overlayConfirm"])');
+  assert(gate > 0 && gate < js.indexOf("revokeBusy = revokeToken"), "refused before the revoke takes a tab");
+});

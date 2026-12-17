@@ -22,13 +22,13 @@ following the pairing (next section).
   a click in the popup is a `yes` typed where `keystand get` or `keystand revoke` runs (the helper answers
   `needs-terminal`; never with `--json`). A connected extension keeps the popup. A terminal prompt is weaker than the
   popup: a program that allocates a pty can answer it.
-- **Revoke follows the pairing too** (`pwRevoke` -> `tools/pw_job.ts` with `cmd: "revoke"` -> `src/playwright/revoke_row.ts`).
-  The helper builds the same job as for the extension (`revokeJobArgs`) and the runner applies the extension's own page
-  rules: `listKeyRows({click})` pins exactly one row by the ledger's identity (site key id, masked display, row text, text
-  id) and checks `expectDisplay` and the key's name before it clicks, `revokeStep` presses the menu item and confirm inside
-  what that click opened, and the row must be absent from a fresh load. A masked-key column that a narrow window hides
-  (Groq) still counts as the row's display. Not built: `revoke.mode: "page"` (refused with a clear reason).
-- **Not yet:** `revoke.mode: "page"`, drive and learn through Playwright, Linux and Windows builds of the runner.
+- **Revoke follows the pairing too** (`pwRevoke` -> `tools/pw_job.ts` with `cmd: "revoke"` -> `src/playwright/revoke_row.ts`
+  -> `src/playwright/revoke.ts`). The helper's gate, job arguments and cleanup are the extension's. The row is pinned by the
+  ledger's identity with the extension's own checks (`engine.js` `listKeyRows`, `click.dry`); the press, the confirm and the
+  proof on a fresh load are `runRevoke`'s, the same code `deno task pw-revoke` runs. `revoke.expire`, `goneStatus`,
+  `inlineConfirm` and `overlayConfirm` (engine 14) run only here: the extension refuses them. An expiry is proved by the
+  helper, which has the key: 2xx before the press, 401 twice in a row after it.
+- **Not yet:** drive and learn through Playwright, Linux and Windows builds of the runner.
 
 ## The choice
 

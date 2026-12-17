@@ -160,6 +160,7 @@ export const REVOKE_KEYS = new Set([
   "goneStatus",
   "inlineConfirm",
   "overlayConfirm",
+  "expire",
   "mode",
   "confirmPageText",
   "note",
@@ -929,6 +930,24 @@ export function lintTail(c: Ctx): void {
         !(isStr(rv.goneStatus) && /^(revoked|deleted|disabled)$/i.test(rv.goneStatus as string))
       ) {
         E.push("revoke.goneStatus: Revoked, Deleted or Disabled (what our row says once the site has ended the key)");
+      }
+      if (rv.expire !== undefined && rv.expire !== null) {
+        const ex = rv.expire;
+        if (
+          !isObj(ex) || Object.keys(ex).join() !== "option" || !isStr(ex.option) || !ex.option.trim() ||
+          (ex.option as string).length > 40
+        ) {
+          E.push('revoke.expire: { "option": "<the dropdown entry that ends the key at once, max 40>" }');
+        }
+        if (
+          !truthy(rv.confirmButton) || rv.menuItem || rv.nativeConfirm || rv.inlineConfirm || rv.overlayConfirm ||
+          rv.goneStatus || (rv.mode !== undefined && rv.mode !== null)
+        ) {
+          E.push(
+            "revoke.expire: goes with rowButton and confirmButton (and confirmType) alone: no menuItem, nativeConfirm, inlineConfirm, overlayConfirm, goneStatus or mode",
+          );
+        }
+        if (!isObj(r.check)) E.push("revoke.expire: needs a check (only the key answering 401 proves an expiry)");
       }
       if (
         rv.listSelector !== undefined && rv.listSelector !== null &&

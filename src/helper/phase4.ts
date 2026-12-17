@@ -18,6 +18,8 @@ import { Config, ConfigError, loadProject } from "../core/config.ts";
 import { pickBackend, readBrowser } from "../cli/browser.ts";
 import { cleanLayers, layersWords } from "../core/layers.ts";
 import { pwMint, pwProfileFor, pwRevoke, pwRows } from "./pwjob.ts";
+import { checkKey as recipeCheck } from "./check.ts";
+import { expiredProof } from "../core/expire.ts";
 import { JSON_FILE, ledgerFor } from "../core/db.ts";
 import { migrateV1 } from "../core/ledger.ts";
 import { make as makeStore } from "./stores/registry.ts";
@@ -929,19 +931,77 @@ async function revokeOnSiteRun(
     pwProfile = p.profile;
   }
   if (!pwBrowser) {
+    const only = ["expire", "goneStatus", "inlineConfirm", "overlayConfirm"].filter((f) => rargs![f]);
+    if (only.length) {
+      return [409, {
+        error: `this site's revoke (${
+          only[0]
+        }) runs only through Playwright: keystand pair playwright. Nothing was clicked`,
+      }];
+    }
     const rt = await h.route(want, e.site, null);
     if (rt.error) return [409, { error: rt.error, kind: rt.kind, profiles: rt.candidates }];
     want = rt.target;
     const eerr = h.engineError(want, need!);
     if (eerr) return [409, { error: eerr }];
   }
+  // A revoke that is an expiry is proved by the key itself, so the proof runs here (the runner never gets the key):
+  // the key must answer 2xx before anything is pressed and 401 twice in a row afterwards. No key, no press.
+  let keyStatus: (() => Promise<number | null>) | null = null;
+  if (rargs!.expire) {
+    const held = secret ?? (e.sha256 ? await fl.readKey(e.id) : null);
+    const url = String(recipe?.check?.url ?? "");
+    const cannot = !held
+      ? "no readable copy of this key"
+      : !checkHostBaked(url)
+      ? "the recipe's check can't run in the helper"
+      : (await h.blockedFor(e.site, { recipe: recipe! }))
+      ? `${e.site} is blocked`
+      : null;
+    if (!cannot) {
+      keyStatus = async () => {
+        let status: number | null = null;
+        const f = h.o.fetchFn ?? fetch;
+        await recipeCheck(
+          recipe!,
+          held!.revealStr(),
+          (async (u: string | URL | Request, i?: RequestInit) => {
+            const res = await f(u, i);
+            status = res.status;
+            return res;
+          }) as typeof fetch,
+        );
+        return status;
+      };
+    }
+    const before = keyStatus ? await keyStatus() : null;
+    if (before === null || before < 200 || before > 299) {
+      return [200, {
+        ...result("error", {
+          entry: e,
+          site: e.site,
+          error: `this site has no delete, only an expiry, which is proved by the key itself: ${
+            cannot ?? "the key does not check as working now"
+          }. Nothing was clicked`,
+        }),
+        reason: "site_failed",
+        key: flags,
+      }];
+    }
+  }
   // the site's own key shape: masked in the rows the revoke tab reads (engine 12), never in what comes back
   const keyRegex = await keyRegexFor(h, e.site, recipe).catch(() => null);
-  const r = pwBrowser ? await pwRevoke(h.o.home, rargs!, { seconds: 180, profile: pwProfile }) : await h.dispatch(
-    "revoke",
-    { ...rargs, ...(keyRegex ? { keyRegex } : {}), recipeMeta: meta },
-    { profile: want, site: e.site, minEngine: need!, seconds: 120 },
-  );
+  const r = pwBrowser
+    ? await pwRevoke(h.o.home, { ...rargs, site: e.site }, {
+      seconds: 240,
+      profile: pwProfile,
+      spawn: h.o.pwSpawn,
+    })
+    : await h.dispatch(
+      "revoke",
+      { ...rargs, ...(keyRegex ? { keyRegex } : {}), recipeMeta: meta },
+      { profile: want, site: e.site, minEngine: need!, seconds: 120 },
+    );
   tr.v = r.trace ?? null;
   if (r.error) {
     return [200, {
@@ -975,6 +1035,24 @@ async function revokeOnSiteRun(
     }
   } else if ((d.display ?? null) !== (sr.display ?? null)) { // as Python: even a row pinned by the site's own id
     return [500, { error: `clicked row shows ${d.display}, expected ${sr.display}. Check the site!` }];
+  }
+  if (keyStatus) {
+    // the runner's word is never enough for an expiry: only the key answering 401 twice counts
+    d.revoked = d.expireSet === true &&
+      await expiredProof(keyStatus, h.o.sleep ?? ((ms) => new Promise<void>((done) => setTimeout(done, ms))));
+    if (!d.revoked) {
+      return [200, {
+        ...result("error", {
+          entry: e,
+          site: e.site,
+          error:
+            "the expiry was confirmed on the site, but the key has not answered 401 twice, so it is not proven revoked; nothing deleted",
+        }),
+        reason: "not_confirmed",
+        display: d.display ?? null,
+        key: flags,
+      }];
+    }
   }
   if (!d.revoked) {
     return [200, {

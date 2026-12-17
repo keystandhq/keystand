@@ -27,7 +27,9 @@ const NEXT = "http://127.0.0.1:8798"; // the helper (keystand serve): paired, ha
 // revokePage) and the site key id in a row link's path (hrefId); the site's own key shape is masked in the rows
 // listKeyRows returns (keyRe, bound per tab by bindKeyRe); a one-key site's row is recorded for a readKey.existing run.
 // 13: step.optional (a first-time setup step before the mint: run when its control is there, skipped when it isn't).
-const ENGINE = 13;
+// 14: revoke.expire, goneStatus, inlineConfirm, overlayConfirm are known and REFUSED here: only the Playwright runner
+// implements them.
+const ENGINE = 14;
 // Both header spellings are sent for one release so old helpers (X-Keyrack*) and new ones (X-Keystand*) both accept us.
 const HDR = { "X-Keystand": "1", "X-Keyrack": "1", "Content-Type": "application/json" };
 const DEFAULT_LOGIN = ["/login", "/signin", "/sign-in", "/signup", "/sign-up", "/auth", "accounts.google.com"];
@@ -2730,6 +2732,10 @@ async function handleJob(job, opt = {}) {
       // The menu item and the confirm button are looked for only in what that click opened (revokeStep); a confirm
       // dialog that names another key is refused. A refusal is final: nothing here retries a revoke.
       const where = { action: "revoke" };
+      // engine 14: confirms and proofs this extension does not implement. Refused before a tab opens, never guessed at.
+      for (const f of ["expire", "goneStatus", "inlineConfirm", "overlayConfirm"]) {
+        if (a[f] !== undefined && a[f] !== null && a[f] !== false) throw new RunError("revoke-refused", `Refused to revoke: this site's revoke (${f}) runs only through Playwright (keystand pair playwright); nothing was clicked`, where);
+      }
       if (a.domains && !onDomain(a.url, a.domains)) throw new RunError("off-domain", "The keys page isn't on the recipe's domains", where);
       // textId: the site's key id shown only as text; never alone (listKeyRows also needs our key's name in that one row)
       const ident = a.siteKeyId ? { siteKeyId: a.siteKeyId } : a.display ? { display: a.display } : a.rowText ? { rowText: a.rowText } : a.textId && a.name ? { textId: a.textId } : null;

@@ -1590,6 +1590,12 @@ async function listKeyRows(opts) {
     if (by === "textId" && (!has(row.el.innerText || row.text, want.name) || rows.some((r) => r !== row && has(r.el.innerText || r.text, want.name)))) {
       return { clicked: false, reason: "the row with that id doesn't show our key's name (alone)" };
     }
+    // want.dry (the Playwright revoke): every check above has passed; mark that one row and click nothing.
+    if (want.dry) {
+      for (const old of document.querySelectorAll("[data-ks-pinned]")) old.removeAttribute("data-ks-pinned");
+      row.el.setAttribute("data-ks-pinned", "");
+      return { clicked: false, pinned: true, by, display: row.display };
+    }
     const norm = (x) => (x || "").replace(/\s+/g, " ").trim().toLowerCase();
     const alts = (Array.isArray(want.text) ? want.text : [want.text]).map(norm).filter(Boolean);
     const label = (b) => norm(b.innerText || b.getAttribute("aria-label") || b.title);

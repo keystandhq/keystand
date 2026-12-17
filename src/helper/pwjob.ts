@@ -243,6 +243,7 @@ export async function pwRevoke(
         rowText: typeof t.rowText === "string" ? t.rowText : null,
         ...(typeof t.by === "string" ? { by: t.by } : {}),
         confirmLost: t.confirmLost === true,
+        ...(t.expireSet === true ? { expireSet: true } : {}),
       },
     };
   }

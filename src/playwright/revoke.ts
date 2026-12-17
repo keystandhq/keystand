@@ -7,7 +7,8 @@
 //   * the key value is only used to compare with what the page shows; it is never printed
 import { revokesMany } from "../core/patterns.ts";
 import { declineBanners, type LayerPage } from "./layers.ts";
-import { matchRows, squash } from "../core/rows.ts";
+import { type How, matchRows, squash } from "../core/rows.ts";
+import { expiredProof } from "../core/expire.ts";
 import { renderRowText } from "../core/recipe/lint_v1.ts";
 import { urlOn } from "../core/pyurl.ts";
 import { rowStable } from "./rows.ts";
@@ -53,7 +54,9 @@ export interface RevokeTarget {
   revoke: RevokeSpec;
 }
 
-export type RevokeStatus = "revoked" | "needs-human" | "needs-login" | "refused" | "error";
+/** "expire-set": only with opts.expireByCaller. The expiry dialog was confirmed; the caller, who has the key, still has to
+ * prove it (core/expire.ts). Never a revoke by itself. */
+export type RevokeStatus = "revoked" | "expire-set" | "needs-human" | "needs-login" | "refused" | "error";
 export interface RevokeResult {
   status: RevokeStatus;
   reason?: string;
@@ -69,8 +72,29 @@ export interface RevokeOpts {
   /** the caller's yes (revoke_approval). Without it nothing is clicked. */
   approve?: (site: string, how: string) => Promise<boolean>;
   timeoutMs?: number;
-  /** asks the site's API whether the key works (the recipe's check); needed by a revoke that is an expiry */
-  works?: () => Promise<"valid" | "invalid" | "unknown" | "none">;
+  /** the raw HTTP status of the recipe's check with the key (null: no answer); needed by a revoke that is an expiry */
+  works?: () => Promise<number | null>;
+  /** the key is not here (the helper has it): press the expiry and hand the proof back as "expire-set" */
+  expireByCaller?: boolean;
+  /** the ledger's row identity (`keystand revoke`): it replaces matching by label and key. `label` is then the key's name on
+   * the site ("" when the ledger has none) and `key` is "". */
+  pin?: RowPin;
+}
+
+export interface Found {
+  /** our one row, pinned, or null */
+  row: PageRow | null;
+  how: How;
+  /** false only when nothing on the page is our row; true with row null = it is there and cannot be told apart */
+  present: boolean;
+}
+
+export interface RowPin {
+  /** the text the ledger finds the row by, when that is its identity */
+  rowText: string | null;
+  /** `strict`: before a press, every other fact the ledger has must agree too. Without it: is our row on this page? */
+  find(page: PwPage, rows: PageRow[], strict: boolean): Promise<Found>;
+  loggedOut(page: PwPage): Promise<boolean>;
 }
 
 const MASK_RE =
@@ -91,7 +115,7 @@ type DialogPage = {
   off(ev: "dialog", fn: (d: NativeDialog) => void): unknown;
 };
 
-interface PageRow {
+export interface PageRow {
   n: number;
   text: string;
   display: string | null;
@@ -226,6 +250,7 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
   };
   const dp = page as unknown as DialogPage;
   let listening = false;
+  const pin = o.pin ?? null;
   try {
     if (!urlOn(t.keysPage, t.domains)) {
       return { status: "refused", reason: "the keys page is not on the recipe's own domains" };
@@ -234,12 +259,16 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
       return { status: "refused", reason: "the recipe's nativeConfirm text is too short to identify the prompt" };
     }
     if (!rv.rowButton && !rv.rowButtonSelector) return need("the recipe names no row button");
-    if (rv.expire) {
+    if ((rv.expire || rv.overlayConfirm || rv.inlineConfirm) && !o.label) {
+      return need("this site's confirm is checked against the key's name, and there is none; nothing was pressed");
+    }
+    if (rv.expire && !o.expireByCaller) {
       // a 401 afterwards proves the expiry only if the key answered before
       if (!o.works) {
         return need("an expiry is proved by the key itself, which this run does not have; nothing was pressed");
       }
-      if (await o.works() !== "valid") {
+      const before = await o.works();
+      if (before === null || before < 200 || before > 299) {
         return need("the key does not check as working now, so an expiry could not be proved; nothing was pressed");
       }
     }
@@ -266,35 +295,49 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
     }
     // the key list loads late on some sites: wait for it to hold the same rows twice in a row. A menu's <li>s hold still
     // long before that, so when the row is found by its text, stable rows without it are waited on for up to 25 s
-    const rowText = renderRowText(rv.rowText, o.label, o.key);
-    const collect = () => collectRows(page, rv.rowButton, rv.rowButtonSelector, rowText);
+    const rowText = pin ? pin.rowText : renderRowText(rv.rowText, o.label, o.key);
+    const collect = () => collectRows(page, rv.rowButton, rv.rowButtonSelector, pin ? pin.rowText ?? o.label : rowText);
+    const find = async (rows: PageRow[], strict: boolean): Promise<Found> => {
+      if (pin) return await pin.find(page, rows, strict);
+      const [hit, how] = matchRows(
+        rows.map((r) => ({ display: r.display, text: r.text })),
+        o.key,
+        o.prefix ?? "",
+        o.label,
+        rowText,
+      );
+      return {
+        row: (hit && rows.find((r) => r.text === hit.text && r.display === hit.display)) || null,
+        how,
+        present: !!hit,
+      };
+    };
+    const strong = (f: Found) => !!f.row && (f.how[1] === "strong" || f.how[1] === "certain");
     let rows: PageRow[] = [];
     for (let i = 0, last = ""; i < 36; i++) {
       rows = await collect();
       const sig = rows.map((r) => r.text).join("|");
-      const ours = !rowText || rows.some((r) => squash(r.text).includes(squash(rowText)));
+      const ours = pin
+        ? rows.length > 0 && sig === last && (await pin.find(page, rows, false)).present
+        : !rowText || rows.some((r) => squash(r.text).includes(squash(rowText)));
       if (rows.length && sig === last && (ours || i >= 35)) break;
       if (!rows.length && i >= 13) break;
       last = sig;
       await page.waitForTimeout(700);
     }
+    if (pin && await pin.loggedOut(page)) return { status: "needs-login", reason: "signed out" };
     if (!rows.length) return need("the key list did not load");
 
-    const [hit, how] = matchRows(
-      rows.map((r) => ({ display: r.display, text: r.text })),
-      o.key,
-      o.prefix ?? "",
-      o.label,
-      rowText,
-    );
-    if (!hit || (how[1] !== "strong" && how[1] !== "certain")) {
+    const first = await find(rows, true);
+    const how = first.how;
+    if (!strong(first)) {
       return {
         status: "needs-human",
         reason: `cannot pin the key to one row (${how[0]}, ${how[1]})`,
         rows: rows.length,
       };
     }
-    let row = rows.find((r) => r.text === hit.text && r.display === hit.display)!;
+    let row = first.row!;
     const how2 = `${how[0]} (${how[1]})`;
     if (!(await (o.approve ?? (() => Promise.resolve(false)))(t.site, how2))) {
       return { status: "refused", reason: "revoke was not approved", matchedBy: how2 };
@@ -312,18 +355,15 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
       if (await probe.count().catch(() => 0)) break;
       await page.waitForTimeout(1500);
       rows = await collect();
-      const [again, why] = matchRows(
-        rows.map((r) => ({ display: r.display, text: r.text })),
-        o.key,
-        o.prefix ?? "",
-        o.label,
-        rowText,
-      );
-      if (again && (why[1] === "strong" || why[1] === "certain")) {
-        row = rows.find((r) => r.text === again.text && r.display === again.display)!;
-      }
+      const again = await find(rows, true);
+      if (strong(again)) row = again.row!;
     }
     const inRow = page.locator(sel(row.n));
+    // a row control that is only drawn under the pointer (Replicate's trash icon)
+    if (pin) {
+      const h = inRow as unknown as { hover?(o: { timeout: number }): Promise<void> };
+      await h.hover?.({ timeout: 2000 }).catch(() => {});
+    }
     let btn: PwLocator;
     if (rv.rowButtonSelector) {
       btn = inRow.locator(rv.rowButtonSelector);
@@ -370,15 +410,9 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
     // the last look before the press: a list that drew itself again while we waited (for the yes, for the overlay) may
     // have put another key into the element we tagged
     const now = await collect();
-    const [last] = matchRows(
-      now.map((r) => ({ display: r.display, text: r.text })),
-      o.key,
-      o.prefix ?? "",
-      o.label,
-      rowText,
-    );
-    const nowRow = last && now.find((r) => r.text === last.text && r.display === last.display);
-    if (!nowRow || nowRow.n !== row.n || nowRow.display !== row.display) {
+    const nowFound = await find(now, true);
+    const nowRow = nowFound.row;
+    if (!nowRow || (pin && !strong(nowFound)) || nowRow.n !== row.n || nowRow.display !== row.display) {
       return need("the key's row changed before the click; nothing was pressed");
     }
     // the address our row is on, which openVia may have led to (Friendli: it carries the team's id): the proof loads this
@@ -426,8 +460,15 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
         }
       }
       if (rv.inlineConfirm) await pinInline(page, row.n);
+      if (rv.menuItem) await markShown(page);
       await btn.click({ timeout: 5000 });
       await page.waitForTimeout(400);
+      if (!urlOn(page.url(), t.domains)) {
+        return {
+          status: "refused",
+          reason: "the row control sent us off the recipe's domains; nothing more was pressed",
+        };
+      }
 
       // 2. a menu item, if the control opens a menu
       if (rv.menuItem) {
@@ -438,7 +479,11 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
             page.getByRole("button", { name, exact: false }),
           ).or(page.getByText(name, { exact: true }));
           for (let i = 0, n = await mi.count(); i < Math.min(n, 6); i++) {
-            if (await mi.nth(i).isVisible().catch(() => false)) visible.push(mi.nth(i));
+            // only what our press opened: never a control of the same name that was already on the page
+            if (
+              await mi.nth(i).isVisible().catch(() => false) &&
+              (await mi.nth(i).getAttribute(SHOWN).catch(() => "")) === null
+            ) visible.push(mi.nth(i));
           }
           if (visible.length) break;
         }
@@ -458,9 +503,12 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
         await page.waitForTimeout(400);
       }
 
+      if (!urlOn(page.url(), t.domains)) {
+        return { status: "refused", reason: "the revoke's tab left the recipe's domains; nothing was confirmed" };
+      }
       // 3. the confirm dialog: it must not be about another key. Then type the name if asked, and press its button
       if (!rv.inlineConfirm && !rv.overlayConfirm && (rv.confirmType || rv.confirmButton || rv.expire)) {
-        await adoptPlainModal(page, o.label);
+        if (o.label) await adoptPlainModal(page, o.label);
         const wrong = await dialogNamesAnother(page, row.n);
         if (wrong) {
           return {
@@ -591,10 +639,8 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
     }
     // some lists drop the row a few seconds after the confirm (Clerk): look for up to 15 s before calling it still there
     if (rv.expire) {
-      for (let i = 0; i < 13; i++) {
-        if (i) await page.waitForTimeout(5000);
-        if (await o.works!() === "invalid") return { status: "revoked", matchedBy: how2 };
-      }
+      if (o.expireByCaller) return { status: "expire-set", matchedBy: how2 };
+      if (await expiredProof(o.works!, (ms) => page.waitForTimeout(ms))) return { status: "revoked", matchedBy: how2 };
       return {
         status: "error",
         reason: "the expiry was set but the key has not stopped working, so it is not proven revoked",
@@ -605,16 +651,15 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
     let ended = false;
     const there = async () => {
       ended = false;
-      const view = after.map((r) => ({ display: r.display, text: r.text }));
-      const [hit, how] = matchRows(view, o.key, o.prefix ?? "", o.label, rowText);
+      const f = await find(after, false);
       if (
-        hit && rv.goneStatus && how[1] === "strong" &&
-        await rowSaysGone(page, (view as unknown[]).indexOf(hit), rv.goneStatus, rv.rowButton ?? "")
+        f.row && rv.goneStatus && f.how[1] === "strong" &&
+        await rowSaysGone(page, f.row.n, rv.goneStatus, rv.rowButton ?? "")
       ) {
         ended = true;
-        return null;
+        return false;
       }
-      return hit;
+      return f.present;
     };
     let still = await there();
     for (let w = 0; still && w < 9; w++) {
@@ -665,6 +710,12 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
         continue;
       }
       seen = false;
+      // a site that keeps a revoked key's row: success only when our row was seen saying it has ended. Our row missing
+      // from this look (a list half drawn, another page of it) is no proof.
+      if (rv.goneStatus && !ended) {
+        clean = 0;
+        continue;
+      }
       // with no other row but the column headings, those are what says the list is back, once nothing is still loading.
       // An overlay confirm does not say which key it deletes: every other row that was here must still be here.
       const known = others.length ? others : headers;
@@ -770,7 +821,7 @@ async function revokeOnPage(
     !rows.some((r) => r.n !== row.n && r.text.includes(w))
   );
   const ours = own.some((w) => seen.text.split(/\s+/).includes(w)) ||
-    (o.key.length >= 16 && seen.text.includes(o.key)) || squash(seen.text).includes(squash(o.label)) ||
+    (o.key.length >= 16 && seen.text.includes(o.key)) || (!!o.label && squash(seen.text).includes(squash(o.label))) ||
     (!!row.display && masks.includes(row.display));
   if (!ours) return no("the confirm page does not show our key");
   // a word of another row that our row doesn't have and that is a name's length: the page is about that key too
@@ -848,6 +899,21 @@ async function dialogNamesAnother(page: unknown, ours: number): Promise<string |
 }
 
 const OLD = "data-ks-dialog-before";
+const SHOWN = "data-ks-shown-before";
+
+/** Before a row control that opens a menu is pressed: mark everything already drawn, so only what the press opens can be
+ * taken for the menu item. */
+async function markShown(page: unknown): Promise<void> {
+  const p = page as { evaluate(f: (a: string) => void, a: string): Promise<unknown> };
+  await p.evaluate((attr: string) => {
+    for (const e of document.querySelectorAll("body *")) {
+      e.removeAttribute(attr);
+      const drawn = e.getClientRects().length > 0 &&
+        (e as HTMLElement).checkVisibility?.({ opacityProperty: true, visibilityProperty: true } as never) !== false;
+      if (drawn) e.setAttribute(attr, "");
+    }
+  }, SHOWN);
+}
 const NEW_DIALOG = [`[role=dialog]:not([${OLD}])`, `[role=alertdialog]:not([${OLD}])`, `dialog[open]:not([${OLD}])`]
   .join(",");
 

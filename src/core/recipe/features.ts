@@ -36,6 +36,10 @@ export const PAGE_REVOKE_ENGINE = 12;
 /** The engine that skips a first-time setup step (step.optional) whose control isn't on the page. */
 export const OPTIONAL_STEP_ENGINE = 13;
 
+/** The engine that knows a revoke which confirms or proves itself another way (expire, goneStatus, inlineConfirm,
+ * overlayConfirm). The Playwright runner implements them; the extension at this engine refuses such a job unstarted. */
+export const REVOKE_PROOF_ENGINE = 14;
+
 /** ENGINE_FEATURES in keystand-py: which engine a v1 recipe needs. Behavior-identical to the old feed.ts table. */
 export const ENGINE_FEATURES: FeatureRow[] = [
   {
@@ -210,6 +214,37 @@ export const ENGINE_FEATURES: FeatureRow[] = [
     paths: ["steps[].optional"],
     test: (r) => steps(r).some((s) => "optional" in s),
   },
+  {
+    // Engine 14: a site with no delete, only an expiry. Engine 13 would press the row's control and the confirm as if
+    // they deleted the key, and look for the row to go.
+    engine: REVOKE_PROOF_ENGINE,
+    name: "revoke.expire",
+    paths: ["revoke.expire"],
+    test: (r) => revoke(r).expire !== undefined && revoke(r).expire !== null,
+  },
+  {
+    // Engine 14: the site keeps a revoked key's row. Engine 13 takes any row saying "revoked", "inactive" or "disabled"
+    // anywhere in its text as proof, and knows nothing of having to see OUR row ended.
+    engine: REVOKE_PROOF_ENGINE,
+    name: "revoke.goneStatus",
+    paths: ["revoke.goneStatus"],
+    test: (r) => revoke(r).goneStatus !== undefined && revoke(r).goneStatus !== null,
+  },
+  {
+    // Engine 14: the confirm is drawn in the key's row, not in a dialog. Engine 13 presses the row's control and then
+    // looks for a dialog.
+    engine: REVOKE_PROOF_ENGINE,
+    name: "revoke.inlineConfirm",
+    paths: ["revoke.inlineConfirm"],
+    test: (r) => truthy(revoke(r).inlineConfirm),
+  },
+  {
+    // Engine 14: Deepgram's confirm, an overlay with no dialog role. Its rules live in the Playwright runner alone.
+    engine: REVOKE_PROOF_ENGINE,
+    name: "revoke.overlayConfirm",
+    paths: ["revoke.overlayConfirm"],
+    test: (r) => revoke(r).overlayConfirm !== undefined && revoke(r).overlayConfirm !== null,
+  },
 ];
 
 export function recipeMinEngine(r: Obj): number {
@@ -260,9 +295,6 @@ export const UNGATED: string[] = [
   // Playwright runner only; an engine that does not know it opens keysPage, finds no row and refuses the revoke
   "revoke.openVia",
   "revoke.listSelector",
-  "revoke.goneStatus",
-  "revoke.inlineConfirm",
-  "revoke.overlayConfirm",
   // v1 step fields every engine reads (action itself is core; a value gate may still apply)
   "steps[].action",
   "steps[].note",

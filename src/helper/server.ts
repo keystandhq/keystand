@@ -98,6 +98,8 @@ export interface HelperOpts {
   ackSeconds?: number;
   jobSeconds?: number; // how long a drive command waits for the extension
   fetchFn?: typeof fetch; // check endpoints and feed (tests)
+  pwSpawn?: import("./pwjob.ts").Spawn; // starts the Playwright runner (tests run it in-process)
+  sleep?: (ms: number) => Promise<void>; // the waits between an expiry's proof checks (tests)
   trusted?: Record<string, string>; // feed keys (tests)
   feedEverySeconds?: number | null; // null = no background pulls (tests)
   approvalSeconds?: number; // how long a popup approval waits (default 120)

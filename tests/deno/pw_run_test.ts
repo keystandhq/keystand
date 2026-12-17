@@ -2307,7 +2307,7 @@ Deno.test({
   ignore: !HAVE,
   async fn() {
     // cases: the site expires our key; the key keeps working anyway; the dialog opens for the other row's key
-    for (const kind of ["works", "still-valid", "wrong-dialog", "no-key"] as const) {
+    for (const kind of ["works", "still-valid", "forbidden", "wrong-dialog", "no-key"] as const) {
       const html = `<!doctype html><title>keys</title><table><tbody>
         <tr><td>ks-test-mine</td><td><button aria-label="Edit expiration" data-k="${
         kind === "wrong-dialog" ? "production" : "ks-test-mine"
@@ -2333,9 +2333,12 @@ Deno.test({
       await withPage("expire.test", { "/**": html }, async (page) => {
         const expired = () =>
           (page as unknown as { evaluate(s: string): Promise<string[]> }).evaluate("window.expired || []");
+        // the raw status of the check: only a 401 proves an expiry, never a 403
         const works = async () =>
-          kind !== "still-valid" && (await expired()).includes("ks-test-mine") ? "invalid" as const : "valid" as const;
-        const quick = kind === "still-valid"
+          kind !== "still-valid" && (await expired()).includes("ks-test-mine")
+            ? (kind === "forbidden" ? 403 : 401)
+            : 200;
+        const quick = kind === "still-valid" || kind === "forbidden"
           ? new Proxy(page, {
             get: (t, p) =>
               p === "waitForTimeout"
@@ -2364,9 +2367,15 @@ Deno.test({
         });
         const got = await expired();
         assert(!got.includes("production"), `${kind}: another row was expired`);
-        const want = { works: "revoked", "still-valid": "error", "wrong-dialog": "refused", "no-key": "needs-human" };
+        const want = {
+          works: "revoked",
+          "still-valid": "error",
+          forbidden: "error",
+          "wrong-dialog": "refused",
+          "no-key": "needs-human",
+        };
         assertEquals(r.status, want[kind], `${kind}: ${r.reason}`);
-        assertEquals(got, kind === "works" || kind === "still-valid" ? ["ks-test-mine"] : [], kind);
+        assertEquals(got, ["works", "still-valid", "forbidden"].includes(kind) ? ["ks-test-mine"] : [], kind);
       });
     }
   },

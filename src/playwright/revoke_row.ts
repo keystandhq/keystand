@@ -1,13 +1,15 @@
-// The extension's row-scoped revoke, run through Playwright (docs/browser-backend.md). The helper builds the same job
-// arguments for both (revokeJobArgs: row identity, expectDisplay, the key's name, the recipe's buttons, the domains) and
-// takes the same answer back ({revoked, display, rowText}), so every gate and cleanup after it is shared.
+// `keystand revoke` through Playwright (docs/browser-backend.md). The helper builds the same job arguments as for the
+// extension (revokeJobArgs: row identity, expectDisplay, the key's name, the recipe's revoke, the domains) and takes the
+// same answer back ({revoked, display, rowText}), so every gate and cleanup around it is shared.
 //
-// The page work is the extension's own: listKeyRows({click}) finds exactly ONE row by the ledger's identity and presses
-// its delete control, revokeStep presses the menu item and the confirm button inside what that click opened, and the
-// row must then be gone from a fresh load. The rules are those of CLAUDE.md "Revoke": nothing is clicked off the
-// recipe's domains; a refusal is final; nothing is ever retried after a click (the confirm is one attempt window, and a
-// lost answer is settled by the gone-check, not by pressing again).
+// Which row is ours is decided by the ledger's identity, with the extension's own rules (engine.js listKeyRows, asked
+// with click.dry: every check before the click, and no click) or, for a row found by its text, by that text in exactly
+// one row. The page work after that is runRevoke's (revoke.ts): the press, menu, confirm (dialog, inline, Deepgram's
+// overlay, typed, native, a confirm page, an expiry) and the proof on a fresh load. There is one implementation of it.
 import { urlOn } from "../core/pyurl.ts";
+import { squash } from "../core/rows.ts";
+import { type Found, type PageRow, type RevokeSpec, type RowPin, runRevoke } from "./revoke.ts";
+import type { PwPage } from "./run.ts";
 
 /** Just what is used of a page. */
 export interface RevokePage {
@@ -44,17 +46,33 @@ export interface RevokeArgs {
   confirmValue?: string | null;
   nativeConfirm?: string | null;
   mode?: string | null;
+  confirmPageText?: string | null;
+  openVia?: string | null;
+  listSelector?: string | null;
+  goneStatus?: string | null;
+  inlineConfirm?: boolean | null;
+  overlayConfirm?: string | null;
+  expire?: { option: string } | null;
+  /** the ledger row's site (an overlay confirm is one site's alone) */
+  site?: string;
 }
 
 export type RevokeOutcome =
-  | { revoked: boolean; display: string | null; rowText: string | null; by?: string; confirmLost?: boolean }
+  | {
+    revoked: boolean;
+    display: string | null;
+    rowText: string | null;
+    by?: string;
+    confirmLost?: boolean;
+    /** an expiry was confirmed: revoked is false until the helper has seen the key answer 401 twice */
+    expireSet?: boolean;
+  }
   | { error: string; errorInfo: { kind: string; step: number | null; action: string } };
 
 const fail = (kind: string, error: string): RevokeOutcome => ({
   error,
   errorInfo: { kind, step: null, action: "revoke" },
 });
-const squash = (x: unknown) => String(x ?? "").replace(/\s+/g, "");
 
 /** Runs one engine function (extension/engine.js) in the page. A string is an expression to Playwright, so the call is
  * built here; it goes through the debugger, not as eval in the page, so the page's CSP does not apply. */
@@ -67,17 +85,84 @@ export async function callEngine<T>(page: RevokePage, engine: string, fn: string
 // deno-lint-ignore no-explicit-any
 type Row = any;
 
+type Ident = { siteKeyId: string } | { display: string } | { rowText: string } | { textId: string };
+
+const wholeIn = (text: string, name: string) =>
+  new RegExp(`(^|[^A-Za-z0-9_\\-])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^A-Za-z0-9_\\-]|$)`).test(text);
+
+/** The ledger's identity as runRevoke's row finder. `seen` keeps what the pinned row showed at the last strict look: the
+ * helper compares it with the ledger's display afterwards. */
+function ledgerPin(
+  engine: string,
+  a: RevokeArgs,
+  ident: Ident,
+  seen: { display: string | null; why: string | null },
+): RowPin {
+  const none = (why: string, present: boolean, strict: boolean): Found => {
+    if (strict) seen.why = why;
+    return { row: null, how: [why, present ? "ambiguous" : "none"], present };
+  };
+  const ok = (row: PageRow, display: string | null, strict: boolean): Found => {
+    if (strict) {
+      seen.display = display;
+      seen.why = null;
+    }
+    return { row, how: [Object.keys(ident)[0], "strong"], present: true };
+  };
+  return {
+    rowText: "rowText" in ident ? ident.rowText : null,
+    loggedOut: (page) =>
+      callEngine<boolean>(page as unknown as RevokePage, engine, "looksLikeLogin", null).catch(() => false),
+    async find(page: PwPage, rows: PageRow[], strict: boolean): Promise<Found> {
+      if ("rowText" in ident) {
+        const hits = rows.filter((r) => squash(r.text).includes(squash(ident.rowText)));
+        if (hits.length !== 1) return none(`${hits.length} rows match`, hits.length > 0, strict);
+        const row = hits[0];
+        if (strict) {
+          if (a.expectDisplay && row.display !== a.expectDisplay) {
+            return none("the matched row shows a different masked key", true, strict);
+          }
+          if (a.name && !wholeIn(row.text, a.name) && rows.some((r) => r !== row && wholeIn(r.text, a.name!))) {
+            return none("another row shows our key's name", true, strict);
+          }
+        }
+        return ok(row, row.display, strict);
+      }
+      const r = await callEngine<Row>(page as unknown as RevokePage, engine, "listKeyRows", {
+        click: {
+          ...ident,
+          dry: true,
+          name: a.name || null,
+          ...(strict ? { expectDisplay: a.expectDisplay || null, expectRowText: a.expectRowText || null } : {}),
+        },
+      }).catch(() => null);
+      if (!r) return none("the page could not be read", true, strict);
+      if (r.pinned !== true) {
+        const why = String(r.reason || "page error");
+        // a display the page shows in a row the engine did not list is still our key on the page
+        const shown = "display" in ident && rows.some((x) => x.display === ident.display);
+        return none(why, shown || !/^0 rows match$/.test(why), strict);
+      }
+      // the engine's row and ours are the same key's row when one holds the other; anything but exactly one is refused
+      const at = await (page as unknown as { evaluate<T>(f: () => T): Promise<T> }).evaluate(() => {
+        const p = document.querySelector("[data-ks-pinned]");
+        if (!p) return [];
+        return Array.from(document.querySelectorAll("[data-ks-row]"))
+          .filter((e) => e === p || e.contains(p) || p.contains(e))
+          .map((e) => Number(e.getAttribute("data-ks-row")));
+      }).catch(() => [] as number[]);
+      const row = at.length === 1 ? rows.find((x) => x.n === at[0]) : undefined;
+      if (!row) return none("the pinned row could not be told apart on the page", true, strict);
+      return ok(row, r.display ?? null, strict);
+    },
+  };
+}
+
 export async function revokeRow(page: RevokePage, engine: string, a: RevokeArgs): Promise<RevokeOutcome> {
   if (!Array.isArray(a.domains) || !a.domains.length || !urlOn(a.url, a.domains)) {
     return fail("off-domain", "The keys page isn't on the recipe's domains");
   }
-  if (a.mode === "page") {
-    return fail(
-      "revoke-refused",
-      "Refused to revoke: this site's revoke opens a confirm page, which isn't built for Playwright yet",
-    );
-  }
-  const ident = a.siteKeyId
+  const ident: Ident | null = a.siteKeyId
     ? { siteKeyId: a.siteKeyId }
     : a.display
     ? { display: a.display }
@@ -87,116 +172,48 @@ export async function revokeRow(page: RevokePage, engine: string, a: RevokeArgs)
     ? { textId: a.textId }
     : null;
   if (!ident) return fail("revoke-refused", "Refused to revoke: no row identity");
-  const onSite = () => urlOn(page.url(), a.domains);
-  const confirmText = a.confirmButton ?? a.confirm ?? null;
-  // a native confirm is accepted only when its text names the recipe's nativeConfirm; anything else is cancelled
-  page.on("dialog", (d) => {
-    const ok = d.type() === "confirm" && !!a.nativeConfirm &&
-      d.message().toLowerCase().includes(a.nativeConfirm.toLowerCase());
-    (ok ? d.accept() : d.dismiss()).catch(() => {});
-  });
-
-  await page.goto(a.url, { waitUntil: "domcontentloaded", timeout: 30000 });
-  if (!onSite()) return fail("off-domain", "The revoke's tab left the recipe's domains; nothing was clicked");
-  // wait for the list to draw (a slow app's first row can take ~8 s); waiting clicks nothing
-  let ready = false;
-  for (let i = 0, last = -1; i < 40 && !ready; i++) {
-    await page.waitForTimeout(500);
-    const rows = await callEngine<Row[] | null>(page, engine, "listKeyRows", { pageOnly: true }).catch(() => null);
-    const n = Array.isArray(rows) ? rows.length : -1;
-    ready = n > 0 && n === last;
-    last = n;
-  }
-  if (!onSite()) return fail("off-domain", "The revoke's tab left the recipe's domains; nothing was clicked");
-  if (await callEngine<boolean>(page, engine, "looksLikeLogin", null).catch(() => false)) {
-    return fail("needs-login", "Got sent to a login page mid-flow");
-  }
-  if (!ready) return fail("step-failed", "Key list didn't load");
-
-  const r = await callEngine<Row>(page, engine, "listKeyRows", {
-    click: {
-      ...ident,
-      text: a.rowButton,
-      selector: a.rowButtonSelector,
-      autoConfirm: a.nativeConfirm,
-      menu: !!a.menuItem,
-      pageLink: false,
-      expectDisplay: a.expectDisplay || null,
-      expectRowText: a.expectRowText || null,
-      name: a.name || null,
-    },
-  });
-  if (!r || !r.clicked) return fail("revoke-refused", `Refused to revoke: ${(r && r.reason) || "page error"}`);
-  await page.waitForTimeout(800);
-
-  let confirmLost = false;
-  const stages: Array<[string, unknown, string]> = [
-    ["menu", a.menuItem, "menu item"],
-    ["confirm", confirmText, "confirmation"],
-  ];
-  for (const [kind, text, what] of stages) {
-    if (!text) continue;
-    let ok = false;
-    for (const t0 = Date.now(); Date.now() - t0 < 8000 && !ok;) {
-      if (!onSite()) return fail("off-domain", "The revoke's tab left the recipe's domains; nothing more was clicked");
-      const last = await callEngine<Row>(page, engine, "revokeStep", {
-        kind,
-        text,
-        name: a.name || null,
-        autoConfirm: a.nativeConfirm || null,
-        typeValue: kind === "confirm" && a.confirmValue != null ? String(a.confirmValue) : null,
-      }).catch((e) => ({ ok: false, why: `threw: ${String((e as Error)?.message ?? e).slice(0, 80)}` }));
-      if (last?.needTrusted) {
-        // the last escalation, as the extension's trusted click: a real pointer press at the spot the page function found
-        await page.mouse.click(last.needTrusted.x, last.needTrusted.y);
-        ok = true;
-        break;
-      }
-      if (last?.ok) {
-        ok = true;
-        break;
-      }
-      if (last?.refuse) return fail("revoke-refused", `Refused to revoke: ${last.why}`);
-      await page.waitForTimeout(500);
-    }
-    if (!ok) {
-      const msg = `Couldn't find the "${[text].flat()[0]}" ${what}`;
-      // the confirm press can land while the page tears down: the gone-check below is the only real proof
-      if (kind !== "confirm") return fail("step-failed", msg);
-      confirmLost = true;
-    }
-    await page.waitForTimeout(800);
-  }
-
-  // proof: the row with that identity is absent from a fresh load of the keys list
-  const ours = (x: Row) =>
-    ident.siteKeyId
-      ? (x.ids ?? []).some((i: string) => i.endsWith("=" + ident.siteKeyId))
-      : ident.display
-      ? x.display === ident.display
-      : ident.textId
-      ? (x.textIds ?? []).includes(ident.textId) || squash(x.text).includes(ident.textId)
-      : squash(x.text).includes(squash(ident.rowText));
-  const gone = async (): Promise<boolean> => {
-    if (!onSite() || await callEngine<boolean>(page, engine, "looksLikeLogin", null).catch(() => true)) return false;
-    const rows = await callEngine<Row[] | null>(page, engine, "listKeyRows", null).catch(() => null);
-    if (!Array.isArray(rows)) return false;
-    const still = rows.filter(ours);
-    return !still.length || still.every((x: Row) => /revoked|inactive|disabled|deleted/i.test(x.text));
+  if (a.mode != null && a.mode !== "page") return fail("revoke-refused", "Refused to revoke: unknown revoke mode");
+  const revoke: RevokeSpec = {
+    rowButton: a.rowButton,
+    rowButtonSelector: a.rowButtonSelector,
+    menuItem: a.menuItem,
+    confirmButton: a.confirmButton ?? a.confirm ?? null,
+    // the helper filled the template in; what arrives is the word to type
+    confirmType: a.confirmValue != null ? String(a.confirmValue) : null,
+    nativeConfirm: a.nativeConfirm,
+    mode: a.mode,
+    confirmPageText: a.confirmPageText,
+    openVia: a.openVia,
+    listSelector: a.listSelector,
+    goneStatus: a.goneStatus,
+    inlineConfirm: a.inlineConfirm,
+    overlayConfirm: a.overlayConfirm,
+    expire: a.expire,
   };
-  let proved = false;
-  for (let i = 0; i < 10 && !proved; i++) {
-    proved = await gone();
-    if (!proved) await page.waitForTimeout(500);
-  }
-  if (!proved) {
-    // a list cached client-side keeps showing a deleted row: one read-only reload, then look again
-    await page.reload({ waitUntil: "domcontentloaded", timeout: 30000 }).catch(() => {});
-    await page.waitForTimeout(2500);
-    proved = await gone();
-  }
-  if (!proved && confirmLost) {
-    return fail("step-failed", "The confirm answered nothing after the press, and the row is still on the page");
-  }
-  return { revoked: proved, by: r.by, display: r.display ?? null, rowText: r.rowText ?? null, confirmLost };
+  // any other native prompt is cancelled by runRevoke, or by Playwright itself while no handler is set
+  const seen = { display: null as string | null, why: null as string | null };
+  const r = await runRevoke(
+    page as unknown as PwPage,
+    { site: a.site ?? "", domains: a.domains, keysPage: a.url, revoke },
+    {
+      label: a.name ?? "",
+      key: "",
+      pin: ledgerPin(engine, a, ident, seen),
+      // the helper's revokeGate is the consent: a job is only built after it
+      approve: () => Promise.resolve(true),
+      expireByCaller: true,
+    },
+  );
+  const out = {
+    display: seen.display,
+    rowText: "rowText" in ident ? ident.rowText : null,
+    by: Object.keys(ident)[0],
+  };
+  if (r.status === "revoked") return { revoked: true, ...out };
+  if (r.status === "expire-set") return { revoked: false, expireSet: true, ...out };
+  if (r.status === "needs-login") return fail("needs-login", "Got sent to a login page mid-flow");
+  if (r.status === "refused") return fail("revoke-refused", `Refused to revoke: ${r.reason}`);
+  if (r.status === "needs-human" && seen.why) return fail("revoke-refused", `Refused to revoke: ${seen.why}`);
+  // runRevoke's reasons are fixed words; anything else is a browser error, cut short
+  return fail("step-failed", String(r.reason ?? "the revoke did not finish").replace(/\s+/g, " ").slice(0, 200));
 }

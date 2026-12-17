@@ -104,51 +104,60 @@ export function errorFor(
   };
 }
 
-/** One row-scoped revoke (src/playwright/revoke_row.ts): the extension's own page rules, through the paired Chrome. */
-async function runRevoke(raw: Record<string, unknown>): Promise<void> {
+/** One `keystand revoke` job (the helper's `{cmd: "revoke", args}`): the one JSON answer and the exit code. `connect` is
+ * the paired Chrome; tests hand in a page of their own and run everything else as it is. */
+export async function revokeCommand(
+  raw: Record<string, unknown>,
+  connect: typeof connectExtension = connectExtension,
+): Promise<{ out: Record<string, unknown>; code: number }> {
   const args = raw.args as RevokeArgs | undefined;
   if (!args || typeof args.url !== "string") {
-    out({ error: "bad job: no revoke arguments", errorInfo: { kind: "bad-job", step: null, action: "revoke" } });
-    Deno.exit(2);
+    return {
+      out: { error: "bad job: no revoke arguments", errorInfo: { kind: "bad-job", step: null, action: "revoke" } },
+      code: 2,
+    };
   }
   const engine = await loadEngineSource();
   if (!engine) {
-    out({
-      error: "the runner's checkout has no extension/engine.js",
-      errorInfo: { kind: "step-failed", step: null, action: "revoke" },
-    });
-    Deno.exit(1);
+    return {
+      out: {
+        error: "the runner's checkout has no extension/engine.js",
+        errorInfo: { kind: "step-failed", step: null, action: "revoke" },
+      },
+      code: 1,
+    };
   }
   let s;
-  let code = 1;
+  let ok = false;
   try {
-    s = await connectExtension({
+    s = await connect({
       userDataDir: typeof raw.chromeDir === "string" ? raw.chromeDir : undefined,
       profileDirectory: await pairedProfile(raw.profileDirectory),
     });
     // deno-lint-ignore no-explicit-any
     const r = await revokeRow(s.page as any, engine, args);
-    if ("error" in r) {
-      out(r);
-      code = 1;
-      return;
-    }
-    out({ ok: true, data: r });
-    code = 0;
-    return;
+    if ("error" in r) return { out: r, code: 1 };
+    ok = true;
+    return { out: { ok: true, data: r }, code: 0 };
   } catch (e) {
     const m = String((e as Error)?.message ?? e).replace(/\s+/g, " ").slice(0, 160);
-    out({
-      error: `the Playwright revoke failed: ${m}`,
-      errorInfo: { kind: "step-failed", step: null, action: "revoke" },
-    });
-    code = 1;
-    return;
+    return {
+      out: {
+        error: `the Playwright revoke failed: ${m}`,
+        errorInfo: { kind: "step-failed", step: null, action: "revoke" },
+      },
+      code: 1,
+    };
   } finally {
-    // Deno.exit skips a finally: exit only after the tab is dealt with (closed; left open when the revoke failed)
-    if (s) await endSession(s, code === 0, true).catch(() => {});
-    Deno.exit(code);
+    // closed; left open when the revoke failed, for the person to look at
+    if (s) await endSession(s, ok, true).catch(() => {});
   }
+}
+
+async function runRevoke(raw: Record<string, unknown>): Promise<void> {
+  const r = await revokeCommand(raw);
+  out(r.out);
+  Deno.exit(r.code);
 }
 
 /** The site's own key list as the page shows it (what `keystand match` reads): masked displays, ids and row text, no key.
