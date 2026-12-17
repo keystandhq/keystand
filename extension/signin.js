@@ -688,6 +688,11 @@ function signInPage(arg) {
   // A button that draws its words twice for a hover effect reads "Sign up with Google Sign up with Google" (New Relic).
   const ssoLabel = (b) => label(b).replace(/^last used:? +| +\(?last used\)?$/i, "").replace(/^(.{6,}?)\s+\1$/i, "$1");
   const ssoOf = (b) => {
+    // A provider button drawn as its logo alone, under "or continue with" (VLM Run): Google's four colours, no words at all.
+    if (b.tagName === "BUTTON" && !label(b) && /\b(continue|sign ?in|sign ?up|log ?in) with\b/.test(bodyText)) {
+      const fills = new Set(all("[fill]", b).map((x) => String(x.getAttribute("fill")).toLowerCase()));
+      if (["#4285f4", "#34a853", "#fbbc05", "#ea4335"].every((c) => fills.has(c))) return "google";
+    }
     for (const p of SSO_ALL) {
       const name = p === "microsoft" ? "(microsoft|azure|outlook)" : p;
       if (new RegExp(`^((continue|sign ?in|log ?in|login|sign ?up|signup|register|connect|authenticate|join) (with|using|via) )?${name}( account)?$`, "i").test(ssoLabel(b))) return p;
@@ -1263,13 +1268,34 @@ function signInPage(arg) {
     click(acceptTerms[0]);
     return { route: "terms", outcome: "clicked", termsUrl };
   }
+  // The site's own "Create your account" confirmation after a provider press (Atlassian's /login/social/confirmation,
+  // 2026-12-17): nothing to type, the agreement in a sentence, one button that makes the account. Only in a sign-up this run
+  // started, with sign_up + accept_terms; a marketing box stays as it is, and a required box is the human's.
+  if (a.where === "site" && a.signup && !termsUpdate
+    && heads.some((h) => /^create (your|an) account$/.test(h))
+    && /\b(agreement|terms of (service|use))\b/.test(bodyText)
+    && !vis('input[type=password]').length
+    && !vis('input[type=text], input[type=email], input:not([type])').some((el) => !el.value && !el.readOnly)
+    && !boxes.some((el) => el.hasAttribute("required") && el.checked !== true)) {
+    const go = vis("button, input[type=submit], [role=button]").filter((b) => b.tagName !== "A" && !chrome_(b) && !cookieBanner(b)
+      && /^(sign up|continue|create (my |your )?account|agree and sign up)$/i.test(label(b)));
+    if (go.length === 1 && !disabled(go[0]) && !ageGate) {
+      if (!(pol.sign_up && pol.accept_terms)) return stop("terms", "policy");
+      if ((tried.terms || 0) >= 2) return stop("terms", "needs-gesture");
+      const l = all("a[href]").find((x) => /agreement|terms/i.test(x.innerText || ""));
+      let termsUrl = null;
+      if (l) { try { termsUrl = new URL(l.getAttribute("href"), url).href; } catch (_) {} }
+      click(go[0]);
+      return { route: "terms", outcome: "clicked", combined: true, termsUrl };
+    }
+  }
   // (a) provider SSO
   if (ageGate) return ageGate();
   if (allow("sso") && !tried.sso && (a.providers || []).length) {
     for (const p of a.providers) {
       const name = p === "microsoft" ? "(microsoft|azure|outlook)" : p;
       const re = new RegExp(`^((continue|sign ?in|log ?in|login|sign ?up|signup|register|connect|authenticate|join) (with|using|via) )?${name}( account)?$`, "i");
-      const named0 = ssoCandidates().filter((b) => !chrome_(b) && re.test(ssoLabel(b)) && (() => {
+      const named0 = ssoCandidates().filter((b) => !chrome_(b) && (re.test(ssoLabel(b)) || (!label(b) && ssoOf(b) === p)) && (() => {
         if (b.tagName !== "A" || !b.hasAttribute("href")) return true;
         const href = b.getAttribute("href") || "";
         if (href.startsWith("/") && !href.startsWith("//")) return true;
@@ -1282,8 +1308,13 @@ function signInPage(arg) {
       // On a combined log-in / sign-up page with its terms box still unticked, the button may stay disabled until the
       // box is ticked.
       const unticked = ssoCombined ? combinedBoxes.filter((el) => el.checked !== true) : [];
-      const hits = named.filter((b) => !disabled(b) || unticked.length);
+      let hits = named.filter((b) => !disabled(b) || unticked.length);
       if (!hits.length) continue;
+      // the same button twice, once on the page and once in the sign-in dialog drawn over it (Pollinations): the dialog's
+      if (hits.length > 1) {
+        const over = hits.filter((b) => b.closest("dialog[open], [role=dialog], [role=alertdialog], [aria-modal=true]"));
+        if (over.length === 1) hits = over;
+      }
       if (hits.length > 1) return stop("sso", "sso-ambiguous");
       if (!pol.sign_in) return stop("sso", "policy");
       // A provider the recipe doesn't list may belong to an account made with a password: clicking it can create a

@@ -221,10 +221,26 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
     // an onboarding can be several screens with a redirect between them: look again, as long as each round did something
     for (let round = 0; round < 3 && o.profileEmail; round++) {
       // a recipe whose login patterns cover the onboarding address reads the next setup screen as signed out
-      const setup = r.status === "needs-login" && !!signin?.some((x) => x.startsWith("welcome: ")) &&
+      // or the sign-in itself came to rest on one, which the recipe also reads as signed out (Anthropic's /onboarding)
+      const setup = r.status === "needs-login" &&
+        !!signin?.some((x) => /^welcome: |^signed in at [^/]+\/(onboarding|welcome|getting-started)(\/|$)/.test(x)) &&
         // deno-lint-ignore no-explicit-any
         await firstTimePage(s.page as any);
       if (!setup && !(r.status === "error" && r.untouched)) break;
+      if (setup) {
+        // the setup page's own "I am 18 or over and agree to the terms" box, which holds its Continue disabled (Anthropic)
+        const signup = !!signin?.some((x) => /sso\/(clicked|native-click)/.test(x));
+        const age = await ageGateSteps(s.page, plan.domains, fns, {
+          profile: o.profileEmail,
+          policy: o.policy,
+          signup,
+        });
+        if (age.length) {
+          signin = [...(signin ?? []), ...age];
+          r = await run();
+          continue;
+        }
+      }
       // deno-lint-ignore no-explicit-any
       const moves = await answerWelcome(
         s.page as any,
@@ -542,6 +558,19 @@ export async function answerWelcome(
     const said = await page.evaluate(() => (document.body?.innerText ?? "").slice(0, 4000)).catch(() => "");
     if (isApplication(page.url(), String(said ?? "")) || isWaitlist(page.url(), String(said ?? ""))) {
       done.push("stopped: a waitlist or access application");
+      break;
+    }
+    // a question about the person age or birth date is theirs to answer (OpenAI): nothing is pressed on that screen
+    const asksAge = await page.evaluate(() =>
+      Array.from(document.querySelectorAll<HTMLInputElement>("input, select")).some((e) =>
+        e.getClientRects().length > 0 && !/checkbox|radio|hidden/.test(e.type) &&
+        /^\s*(your )?(age|birth ?(day|date)|date of birth)\b/i.test(
+          e.labels?.[0]?.innerText || e.getAttribute("aria-label") || e.placeholder || e.name || "",
+        )
+      )
+    ).catch(() => false);
+    if (asksAge === true) {
+      done.push("stopped: an age question");
       break;
     }
     if (email && terms && await tickTerms(page)) {

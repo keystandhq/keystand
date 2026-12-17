@@ -205,6 +205,35 @@ Deno.test({
 });
 
 // ---- revoke ----
+Deno.test({
+  name: "playwright run: a row-scoped reveal that only copies takes what our row's own button copied, no other row's",
+  ignore: !HAVE,
+  async fn() {
+    const html = `<!doctype html><title>Keys</title><body><button id=mk>Create</button>
+<table><tbody id=tb><tr><td>production</td><td>up_••••</td><td><button onclick="window.wrong=true;navigator.clipboard.writeText('up_'+'OtherKeyOtherKey9911')">Copy full key</button></td></tr></tbody></table>
+<script>window.wrong=false; mk.onclick=()=>{const tr=document.createElement('tr');tr.innerHTML='<td>ks-test-ours</td><td>up_••••</td><td><button>Copy full key</button></td>';
+tr.querySelector('button').onclick=()=>navigator.clipboard.write([new ClipboardItem({'text/plain':new Promise(r=>setTimeout(()=>r(new Blob(['up_'+'Zq9XvB3nT7mLpR2sKd8W'],{type:'text/plain'})),300))})]); tb.prepend(tr)};</script>`;
+    const plan = mini("copyrow", [
+      { type: "customStep", name: "keystand.mint", parameters: { selectors: sel("#mk") } },
+      {
+        type: "customStep",
+        name: "keystand.readKey",
+        parameters: { prefix: "up_", reveal: { scope: "row", text: "copy full key" } },
+      },
+    ]);
+    await withPage("copyrow.test", { "/**": html }, async (page) => {
+      const r = await runPlan(page, plan, {
+        label: "ks-test-ours",
+        mode: "mint",
+        approveMint: () => Promise.resolve(true),
+      });
+      assertEquals(r.status, "minted", JSON.stringify(r.error));
+      assertEquals(r.takeKey(), "up_" + "Zq9XvB3nT7mLpR2sKd8W");
+      assertEquals(await page.evaluate(() => (globalThis as any).wrong), false);
+    });
+  },
+});
+
 import { runRevoke } from "../../src/playwright/revoke.ts";
 
 const REVOKE_HTML = (names: string[]) =>
@@ -830,6 +859,104 @@ Deno.test({
       const r = await runRevoke(page, target, divOpts);
       assertEquals(r.status, "revoked", JSON.stringify(r));
       assertEquals(await page.evaluate(() => (globalThis as any).wrong), false);
+    });
+  },
+});
+
+const ACL_ROWS = (oursButton: boolean) =>
+  `<!doctype html><title>keys</title><table><tbody>
+<tr><td>production</td><td><ul><li>search</li><li>browse</li></ul></td><td><button id=other>Delete</button></td></tr>
+<tr id=ours><td>ks-test-ours</td><td><ul><li>search</li></ul></td><td>${
+    oursButton ? "<button id=del>Delete</button>" : ""
+  }</td></tr></tbody></table>
+<div id=dlg role=dialog style="display:none"><p>Delete ks-test-ours?</p><button id=cf>Delete key</button></div>
+<script>window.wrong=false; other.onclick=()=>{window.wrong=true}; const d=document.getElementById('del'); if(d) d.onclick=()=>{dlg.style.display='block'}; cf.onclick=()=>{ours.remove();dlg.style.display='none'; localStorage.gone=1}; if(localStorage.gone) ours.remove();</script>`;
+
+Deno.test({
+  name: "playwright revoke: a key's permissions drawn as a list inside its table row are not rows of their own",
+  ignore: !HAVE,
+  async fn() {
+    const target = { ...divTarget, revoke: { ...divTarget.revoke, confirmButton: "Delete key" } };
+    await withPage("divs.test", { "/**": ACL_ROWS(true) }, async (page) => {
+      const r = await runRevoke(page, target, divOpts);
+      assertEquals(r.status, "revoked", JSON.stringify(r));
+      assertEquals(await page.evaluate(() => (globalThis as any).wrong), false);
+    });
+    // our row has no button and the other key's has: nothing is pressed
+    await withPage("divs.test", { "/**": ACL_ROWS(false) }, async (page) => {
+      const r = await runRevoke(page, target, divOpts);
+      assert(r.status !== "revoked", JSON.stringify(r));
+      assertEquals(await page.evaluate(() => (globalThis as any).wrong), false);
+    });
+  },
+});
+
+Deno.test({
+  name: "playwright revoke: a typed confirm is typed into the shown dialog, not a create dialog the page keeps hidden",
+  ignore: !HAVE,
+  async fn() {
+    const html = `<!doctype html><title>keys</title>
+<div role=dialog style="display:none"><p>New key</p><input type=text id=hid><input id=hid2></div>
+<table><tbody><tr id=ours><td>ks-test-ours</td><td><button id=del>Delete</button></td></tr></tbody></table>
+<div id=dlg role=dialog style="display:none"><p>Enter DELETE to confirm</p><input type=text id=w><button id=cf>Confirm</button></div>
+<script>window.wrong=false; del.onclick=()=>{dlg.style.display='block'}; cf.onclick=()=>{ if(hid.value||hid2.value) window.wrong=true; if(w.value!=='DELETE') return; ours.remove();dlg.style.display='none'; localStorage.gone=1}; if(localStorage.gone) ours.remove();</script>`;
+    await withPage("divs.test", { "/**": html }, async (page) => {
+      const target = { ...divTarget, revoke: { ...divTarget.revoke, confirmType: "DELETE", confirmButton: "Confirm" } };
+      const r = await runRevoke(page, target, divOpts);
+      assertEquals(r.status, "revoked", JSON.stringify(r));
+      assertEquals(await page.evaluate(() => (globalThis as any).wrong), false);
+    });
+  },
+});
+
+const PLAIN_MODAL = (says: string) =>
+  `<!doctype html><title>keys</title>
+<table><tbody><tr id=ours><td>ks-test-ours</td><td><button id=del>Delete</button></td></tr></tbody></table>
+<div id=dlg class="tk-modal" style="display:none;position:fixed;inset:20% 30%;background:#fff"><p>Delete API key. Key: ${says}</p><button id=cf>Delete key</button></div>
+<script>window.pressed=false; del.onclick=()=>{dlg.style.display='block'}; cf.onclick=()=>{window.pressed=true; ours.remove();dlg.style.display='none'; localStorage.gone=1}; if(localStorage.gone) ours.remove();</script>`;
+
+Deno.test({
+  name: "playwright revoke: a confirm box with no dialog role is used only when it floats and names our key",
+  ignore: !HAVE,
+  async fn() {
+    const target = { ...divTarget, revoke: { ...divTarget.revoke, confirmButton: "Delete key" } };
+    await withPage("divs.test", { "/**": PLAIN_MODAL("production") }, async (page) => {
+      const r = await runRevoke(page, target, divOpts);
+      assert(r.status !== "revoked", JSON.stringify(r));
+      assertEquals(await page.evaluate(() => (globalThis as any).pressed), false);
+    });
+    await withPage("divs.test", { "/**": PLAIN_MODAL("ks-test-ours") }, async (page) => {
+      const r = await runRevoke(page, target, divOpts);
+      assertEquals(r.status, "revoked", JSON.stringify(r));
+    });
+  },
+});
+
+const WITH_LOG = (deletes: boolean) =>
+  `<!doctype html><title>keys</title>
+<table id=keys><tbody><tr><td>production</td><td><button id=other>Delete</button></td></tr><tr id=ours><td>ks-test-ours</td><td><button id=del>Delete</button></td></tr></tbody></table>
+<div id=log>Activity</div>
+<div id=dlg role=dialog style="display:none"><p>Delete ks-test-ours?</p><button id=cf>Delete key</button></div>
+<script>del.onclick=()=>{dlg.style.display='block'}; const gone=()=>{ours.remove(); log.textContent='Activity: deleted key ks-test-ours'}; cf.onclick=()=>{dlg.style.display='none'; ${
+    deletes ? "gone(); localStorage.gone=1" : ""
+  }}; if(localStorage.gone) gone();</script>`;
+
+Deno.test({
+  name:
+    "playwright revoke: with listSelector a deleted key's name in an activity log is not the key; still in the key table is",
+  ignore: !HAVE,
+  async fn() {
+    const target = {
+      ...divTarget,
+      revoke: { ...divTarget.revoke, confirmButton: "Delete key", listSelector: "#keys" },
+    };
+    await withPage("divs.test", { "/**": WITH_LOG(true) }, async (page) => {
+      const r = await runRevoke(page, target, divOpts);
+      assertEquals(r.status, "revoked", JSON.stringify(r));
+    });
+    await withPage("divs.test", { "/**": WITH_LOG(false) }, async (page) => {
+      const r = await runRevoke(page, target, divOpts);
+      assertEquals(r.status, "error", JSON.stringify(r));
     });
   },
 });

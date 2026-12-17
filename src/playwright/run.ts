@@ -266,6 +266,15 @@ async function hookClipboard(page: PwPage, nonce: string): Promise<void> {
         return Promise.resolve();
       };
     }
+    // a key fetched on the press is often written as a ClipboardItem, so the copy keeps its user gesture (Upstage)
+    const rich = navigator.clipboard as unknown as { write?: (items: unknown[]) => Promise<void> } | undefined;
+    if (rich && typeof rich.write === "function") {
+      rich.write = async (items: unknown[]) => {
+        for (const it of items as { types: string[]; getType(t: string): Promise<Blob> }[]) {
+          if (it.types?.includes("text/plain")) keep(await (await it.getType("text/plain")).text());
+        }
+      };
+    }
     // the older route: select the text, then document.execCommand("copy")
     document.addEventListener("copy", () => {
       const a = document.activeElement as HTMLInputElement | null;

@@ -24,6 +24,9 @@ export interface RevokeSpec {
   nativeConfirm?: string | null;
   /** text of the link that opens the key list when keysPage alone does not reach it (a per-account URL) */
   openVia?: string | null;
+  /** CSS for the keys list itself, on a page that also names deleted keys elsewhere (WeatherAPI's activity log). The proof
+   * reads only this element, which must be there after the reload */
+  listSelector?: string | null;
 }
 
 export interface RevokeTarget {
@@ -110,7 +113,10 @@ async function readRows(
       return th.length > 0 && !(th.length === 1 && el.firstElementChild === th[0] && !!el.querySelector("td"));
     };
     const cands = Array.from(document.body.querySelectorAll("tbody > tr, [role=row], li")).filter((el) =>
-      vis(el) && !header(el) && ((el as HTMLElement).innerText || "").trim()
+      vis(el) && !header(el) && ((el as HTMLElement).innerText || "").trim() &&
+      // a list of words inside a table row (a key's permissions, drawn as <li>s: Algolia) is that row's text, not a row
+      !(el.tagName === "LI" && !el.querySelector("button, [role=button], a, [role=menuitem]") &&
+        el.parentElement?.closest("tbody > tr, [role=row]"))
     );
     // A list built from plain divs has no row element (Convex). The row is the nearest box around one of the recipe's row
     // buttons that says anything besides the button. The button's own cell may say something too ("Created 2m ago
@@ -219,6 +225,10 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
 
     if (rv.openVia) {
       const link = page.getByText(rv.openVia, { exact: true }).first();
+      // a single-page app draws that link seconds after the address loads (Friendli)
+      for (let t = 0; t < 12 && !await link.isVisible().catch(() => false); t++) await page.waitForTimeout(1000);
+      await page.waitForTimeout(1500);
+      await closePromo(page);
       if (await link.isVisible().catch(() => false)) {
         await link.click({ timeout: 8000 }).catch(() => {});
         await page.waitForTimeout(2500);
@@ -326,6 +336,7 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
       const kb = (page as unknown as { keyboard?: { press?(k: string): Promise<void> } }).keyboard;
       await kb?.press?.("Escape").catch(() => {});
       await page.waitForTimeout(800);
+      if (!await tb.click({ trial: true, timeout: 2000 }).then(() => true, () => false)) await closePromo(page);
     }
     // a consent banner can lie over the row's menu or the confirm (Airtable): declined, never accepted, before anything is pressed
     await declineBanners(page as unknown as LayerPage);
@@ -343,6 +354,8 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
     if (!nowRow || nowRow.n !== row.n || nowRow.display !== row.display) {
       return need("the key's row changed before the click; nothing was pressed");
     }
+    // the address our row is on, which openVia may have led to (Friendli: it carries the team's id): the proof loads this
+    const listUrl = rv.openVia ? (page.url() || t.keysPage) : t.keysPage;
     // what is on the list besides our row, to know the list again when it is loaded for the proof
     // (column headings drawn as a plain row are not one: an empty list often drops them, Upstash)
     const others = now.filter((r) => r.n !== row.n && !COLUMNS_RE.test(r.text.trim())).map((r) => rowStable(r.text));
@@ -392,6 +405,7 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
 
     // 3. the confirm dialog: it must not be about another key. Then type the name if asked, and press its button
     if (rv.confirmType || rv.confirmButton) {
+      await adoptPlainModal(page, o.label);
       const wrong = await dialogNamesAnother(page, row.n);
       if (wrong) {
         return {
@@ -405,7 +419,9 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
       // {siteLabel} is the name the site shows for the key; here the row was found by our label, so it is the same words
       const typed = rv.confirmType === "{label}" || rv.confirmType === "{siteLabel}" ? o.label : rv.confirmType;
       const field = page.locator(
-        NEW_DIALOG.split(",").flatMap((d) => [`${d} input[type=text]`, `${d} input:not([type])`]).join(", "),
+        // shown ones only: a site can keep its create dialog, fields and all, hidden in the page (Algolia)
+        NEW_DIALOG.split(",").flatMap((d) => [`${d} input[type=text]:visible`, `${d} input:not([type]):visible`])
+          .join(", "),
       );
       if ((await field.count()) !== 1) {
         return {
@@ -464,7 +480,7 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
     // A row that left the page proves nothing yet: a spinner, a sign-in page and a list that dropped it before the
     // server answered all look the same. Load the keys list again: it must come back, on the recipe's domains, signed
     // in, without our row for several looks in a row.
-    await page.goto(t.keysPage, { waitUntil: "domcontentloaded" });
+    await page.goto(listUrl, { waitUntil: "domcontentloaded" });
     // Some sites serve the list from a cache for a while after a delete (WeatherAPI): our row still there is loaded again
     // every few looks, for longer. Only the list is loaded again; nothing is pressed twice.
     let clean = 0, seen = false, stale = 0;
@@ -479,11 +495,24 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
       after = await collect();
       still = there();
       const text = await bodyText(page);
-      const listText = listId ? await listTextOf(page, listId) : null;
+      let listText = listId ? await listTextOf(page, listId) : null;
+      if (rv.listSelector) {
+        listText =
+          await (page as unknown as { evaluate(f: (s: string) => string | null, s: string): Promise<string | null> })
+            .evaluate((s: string) => {
+              const all = document.querySelectorAll<HTMLElement>(s);
+              return all.length === 1 ? all[0].innerText : null;
+            }, rv.listSelector).catch(() => null);
+        // the recipe's list is not on the page: that is no proof the key is gone
+        if (listText === null) {
+          clean = 0;
+          continue;
+        }
+      }
       if (still || (rowText && squash(listText ?? text).includes(squash(rowText)))) {
         seen = true;
         clean = 0;
-        if (++stale % 6 === 0) await page.goto(t.keysPage, { waitUntil: "domcontentloaded" });
+        if (++stale % 6 === 0) await page.goto(listUrl, { waitUntil: "domcontentloaded" });
         continue;
       }
       seen = false;
@@ -561,10 +590,49 @@ const OLD = "data-ks-dialog-before";
 const NEW_DIALOG = [`[role=dialog]:not([${OLD}])`, `[role=alertdialog]:not([${OLD}])`, `dialog[open]:not([${OLD}])`]
   .join(",");
 
+/** A confirm drawn as a plain modal box with no dialog role (OrcaRouter). It counts as the dialog that opened only if no
+ * dialog with a role did, it was not shown before the press, it floats over the page, it names our key whole, and it is
+ * the only such box. Otherwise nothing is marked and no confirm button is found. */
+async function adoptPlainModal(page: unknown, label: string): Promise<void> {
+  const p = page as { evaluate?: (f: (a: string[]) => void, a: string[]) => Promise<unknown> };
+  await p.evaluate?.(([attr, fresh, label]: string[]) => {
+    const shown = (e: Element) => e.getClientRects().length > 0 && getComputedStyle(e).visibility !== "hidden";
+    if (Array.from(document.querySelectorAll(fresh)).some(shown)) return;
+    const esc = label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const whole = new RegExp(`(^|[^\\p{L}\\p{N}_-])${esc}($|[^\\p{L}\\p{N}_-])`, "u");
+    const floats = (e: Element | null) => {
+      for (; e && e !== document.body; e = e.parentElement) if (getComputedStyle(e).position === "fixed") return true;
+      return false;
+    };
+    const boxes = Array.from(document.querySelectorAll("[class*=modal i]")).filter((e) =>
+      shown(e) && !e.hasAttribute(attr) && floats(e) && !e.closest("[data-ks-row]") &&
+      !e.querySelector("[data-ks-row]") && whole.test((e as HTMLElement).innerText || "")
+    );
+    const outer = boxes.filter((e) => !boxes.some((o) => o !== e && o.contains(e)));
+    if (outer.length === 1) outer[0].setAttribute("role", "alertdialog");
+  }, [OLD, NEW_DIALOG, label]).catch(() => {});
+}
+
+/** A promo or welcome modal over the page (Friendli: "add a payment method to get credit") is closed with its own
+ * "Skip for now" / "Maybe later" / "Not now", when there is exactly one such button. Nothing else in it is pressed. */
+async function closePromo(page: PwPage): Promise<void> {
+  const p = page as unknown as {
+    getByRole?: (r: string, o: { name: RegExp }) => {
+      count(): Promise<number>;
+      first(): { click(o: { timeout: number }): Promise<void> };
+    };
+  };
+  const b = p.getByRole?.("button", { name: /^(skip for now|maybe later|not now)$/i });
+  if (b && await b.count().catch(() => 0) === 1) {
+    await b.first().click({ timeout: 3000 }).catch(() => {});
+    await page.waitForTimeout(1200);
+  }
+}
+
 async function markDialogs(page: unknown): Promise<void> {
   const p = page as { evaluate?: (f: (a: string) => void, a: string) => Promise<unknown> };
   await p.evaluate?.((attr: string) => {
-    for (const d of document.querySelectorAll("[role=dialog], [role=alertdialog], dialog[open]")) {
+    for (const d of document.querySelectorAll("[role=dialog], [role=alertdialog], dialog[open], [class*=modal i]")) {
       const r = d.getBoundingClientRect();
       if (r.width && r.height) d.setAttribute(attr, "");
     }

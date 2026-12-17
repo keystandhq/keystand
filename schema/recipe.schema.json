@@ -319,6 +319,10 @@
               "pattern": "^(\\{label\\}|\\{siteLabel\\}|[A-Za-z]{1,20})$",
               "description": "Typed into the confirm dialog's one text field before confirmButton (engine 7)"
             },
+            "listSelector": {
+              "type": ["string", "null"],
+              "maxLength": 120
+            },
             "openVia": {
               "type": "string",
               "maxLength": 60,
@@ -398,6 +402,10 @@
               "type": "string",
               "pattern": "^(\\{label\\}|\\{siteLabel\\}|[A-Za-z]{1,20})$",
               "description": "Typed into the confirm dialog's one text field before confirmButton (engine 7)"
+            },
+            "listSelector": {
+              "type": ["string", "null"],
+              "maxLength": 120
             },
             "openVia": {
               "type": "string",
