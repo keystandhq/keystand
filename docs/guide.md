@@ -7,20 +7,20 @@ from the README on 2026-12-12. Every command and flag: [cli.md](cli.md); approva
 
 ## Privacy and safety
 
-- **Keys go safely into your chosen vault**, through the helper on your computer, and to the issuing site's own API to
+- **Keys go safely into your chosen vault**, through Keystand on your computer, and to the issuing site's own API to
   check the key works. Your agent gets the variable name, never the value. `.env`: supported, but any agent that can
   read files can read it. Prefer the Keychain or a vault.
 - **Telemetry is anonymous and never touches a key.** It reports what broke and where it failed, so it can be fixed
   quickly: the command, an official site's name, how it ended, Keystand's fixed error code, the kinds of page a run went
   through, how it signed in and why that stopped, step and retry counts, rough timings, whether it was your first key,
   plus the Keystand version, OS, browser kind, store type and a rough install age. No keys, accounts, URLs, page text,
-  IP address or any id. Only the `keystand` CLI sends it, at most once a day; the extension and the helper send nothing.
-  See it: `keystand telemetry show`. Off: `keystand settings set anonymous_telemetry off`, `KEYSTAND_TELEMETRY=0` or
-  `DO_NOT_TRACK=1`. Details: [docs/telemetry.md](telemetry.md).
+  IP address or any id. Only the `keystand` command sends it, at most once a day. See it: `keystand telemetry show`.
+  Off: `keystand settings set anonymous_telemetry off`, `KEYSTAND_TELEMETRY=0` or `DO_NOT_TRACK=1`. Details:
+  [docs/telemetry.md](telemetry.md).
 - **You gate the browser.** Keystand does nothing in Chrome until you agree: **I agree** on the Keystand extension's
-  setup page, or a typed `yes` at `keystand consent` if you use Microsoft's Playwright Extension. After that it does
-  only what your settings allow ([docs/settings.md](settings.md)). "Asks you" below means the Keystand popup, or your
-  terminal with Playwright. Defaults for a new install:
+  setup page, or Enter for yes at `keystand consent` (or `keystand setup`) if you use Microsoft's Playwright Extension.
+  After that it does only what your settings allow ([docs/settings.md](settings.md)). "Asks you" below means the
+  Keystand popup, or your terminal with Playwright. Defaults for a new install:
 
   | Keystand may...                                             | Setting                                   | Default                      |
   | ----------------------------------------------------------- | ----------------------------------------- | ---------------------------- |
@@ -156,17 +156,12 @@ your framework's own `.env` loading (Next, Vite, python-dotenv, …), or GitHub 
 1. **Your own** (taught in the popup or drive mode; `~/.keystand/recipes/`). Always used first.
    `keystand recipe rm <site>` drops yours.
 2. **A checkout's fetched `recipes/`** (the keystand-recipes clone `deno task recipes` makes) when `keystand` runs from
-   a git checkout (dev mode; `KEYSTAND_DEV=0/1` to force).
+   a git checkout with `KEYSTAND_DEV=1` set (dev mode, off otherwise).
 3. **The signed feed** (`https://recipes.keystand.dev/v1/recipes.json`): only recipes the maintainer verified in their
    own account, signed with Ed25519 in CI, checked by the helper against pinned keys, refused if older than the last one
-   seen. The extension never fetches it: a verified snapshot ships inside the extension, and helper jobs carry the
-   recipe they resolved.
+   seen. Keystand fetches it every hour; `keystand recipe pull` fetches it now.
 
 `keystand recipe list` shows which copy wins for each site; `keystand recipe show <site>` prints it.
-
-**Status:** the feed code is built but switched off until the maintainer creates the signing key, GitHub Pages for the
-`keystand-recipes` repo and the CI secrets. Until then Keystand uses your own and (in a checkout) the fetched recipes,
-exactly as before.
 
 **Contributing:** share a recipe you taught (popup **Share** / `keystand recipe submit`), report a broken one (popup
 **Report broken** / the link a failed `get` prints) or request a site. All three are prefilled GitHub issues; shares are
@@ -272,7 +267,8 @@ keystand revoke <id> --yes                           # DELETE /user/tokens/{id},
   `d1`, `dns`, `kv`, `pages`, `queues`, `r2`, `r2-objects`, `ssl`, `workers`, `workers-routes`, `workers-ai`, `zone`,
   `zone-settings`, ... or the exact Cloudflare name (`"Workers R2 Storage Write"`), or `cf:<slug>`. The list is fetched
   live with the creator and cached in `~/.keystand/cloudflare.json` (names, ids and scopes only) for 7 days. Unknown
-  names are an error with close matches. User-level groups are refused.
+  names are an error with close matches. User-level groups (API Tokens, memberships) are granted on your own user, and
+  only when you ask for them.
 - **Scope.** `account=<name|id>` (default: the only account; several = refuse), `zone=<domain|id>` (else all zones in
   the account), `bucket=<name>` (+ `jurisdiction=eu|fedramp`; maps `r2:read/edit` to the bucket-item groups
   `r2-objects:read/edit`, as Cloudflare scopes only those per bucket:
@@ -296,9 +292,10 @@ keystand revoke <id> --yes                           # DELETE /user/tokens/{id},
 
 ## Chrome profiles
 
-Load Keystand in each Chrome profile you use. Each copy tells the helper its Chrome profile (the Google account it is
-signed in to), and Keystand tracks which profile is signed in to which **site**, and as which **site account** (the
-login on the site, which can differ from the Chrome profile).
+Pair each Chrome profile you use (`keystand pair playwright --profile "Profile 1"`). With the Keystand extension, load
+it in each profile instead: each copy tells Keystand its Chrome profile (the Google account it is signed in to), and
+Keystand tracks which profile is signed in to which **site**, and as which **site account** (the login on the site,
+which can differ from the Chrome profile).
 
 ```
 keystand profiles                      # profiles, and a table: site, profile, site account, state, checked, source
@@ -499,11 +496,10 @@ Gmail (on), signing up and accepting a site's terms (off), and opening an emaile
 something Keystand may not do, it waits or stops and says what. `keystand plan <site>` tells you beforehand.
 
 If a run fails at or after the "create" click, a key may already exist, so Keystand never retries by itself:
-`keystand get` exits 2 with "finish by hand in the Keystand popup", and the popup (badge KEY) shows the keys page link
-and a paste box. The pasted key is checked and stored exactly like an automated one.
+`keystand get` exits 2 and says to look on the site's keys page. Add the key with `keystand add <site>`, or, with the
+Keystand extension, paste it in the popup (badge KEY). It is checked and stored exactly like an automated one.
 
-**How do I add a key by hand without my AI agent seeing it?** Paste it in the Keystand popup (safest:
-`keystand add <site> --browser` opens the paste box; the key never passes through a terminal), or run
-`keystand add <site>` yourself in a separate terminal window: it asks with echo off and shows nothing. Never paste a key
-into the chat, and don't run it through Claude Code's `!`: the command and its output land in the conversation (and
-`keystand add` refuses without a real terminal).
+**How do I add a key by hand without my AI agent seeing it?** Run `keystand add <site>` yourself in a separate terminal
+window: it asks with echo off and shows nothing. With the Keystand extension, `keystand add <site> --browser` opens a
+paste box in its popup instead. Never paste a key into the chat, and don't run it through Claude Code's `!`: the command
+and its output land in the conversation (and `keystand add` refuses without a real terminal).

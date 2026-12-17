@@ -332,7 +332,7 @@ Deno.test("a get Keystand can't do names both by-hand routes; a rerun-fixable fa
   );
   assert(nh.notes.includes(byHand("mockdash")));
   assertEquals(nh.byHand, { popup: "keystand add mockdash --browser", terminal: "keystand add mockdash" });
-  assert(byHand("mockdash").includes("Keystand popup (safest"));
+  assert(byHand("mockdash").includes("in their own terminal (with the Keystand extension"));
   assert(byHand("mockdash").includes("`keystand add mockdash` in their own terminal"));
   const er = withByHand(result("error", { site: "mockdash", error: "boom" }), "mockdash", true);
   assert(er.notes.includes(byHand("mockdash")));

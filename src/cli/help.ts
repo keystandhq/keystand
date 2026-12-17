@@ -79,13 +79,13 @@ export function refFor(cmd: string, r: Ref, uses: Uses): Ref {
       setup: "Once per machine: allow Keystand to use your Chrome and choose what agents may do without asking.",
       update: "Update Keystand to the latest release. --check only reports.",
       doctor: "Check that everything works, with one next step for each problem.",
-      consent: "Allow Keystand to use your Chrome, with a typed `yes` at a terminal.",
+      consent: "Allow Keystand to use your Chrome. It asks once, at a terminal: Enter for yes.",
     }
     : {
       pair:
         "Connect Keystand to your Chrome, once: type `keystand pair <code>` with the 6 digits the Keystand popup shows.",
       update: "Update Keystand to the latest release. --check only reports.",
-      consent: "Allow Keystand to automate Chrome, with a typed `yes` at a terminal.",
+      consent: "Allow Keystand to use your Chrome. It asks once, at a terminal: Enter for yes.",
     };
   const about = cmd === "update" || cmd === "setup" && pw
     ? undefined

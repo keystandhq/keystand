@@ -160,7 +160,8 @@ export function parseArgs(argv: string[]): Args {
       }
       a.flags[k] = v;
       if (typeof v === "string") (a.multi[k] ??= []).push(v);
-    } else a.pos.push(x);
+    } else if (x === "-h") a.flags["--help"] = true; // never a site name: `get -h` is help
+    else a.pos.push(x);
   }
   return a;
 }
@@ -560,14 +561,14 @@ usage:
   keystand adopt --from <store> [--json]   track the keys a vault holds, from their key facts (no row identity)
   keystand facts export <file> | facts import <file> [--json]   key facts + history between machines (no values)
   keystand consent [--json]             allow Keystand to automate Chrome (a human at a terminal; Playwright needs it)
-  keystand setup [--json]             once per machine: helper + extension, approvals, telemetry, let your coding agent run keystand (a human at a terminal)
+  keystand setup [--json]             once per machine: allow Keystand to use your Chrome, choose what agents may do without asking, let your coding agent run keystand (a human at a terminal)
   keystand tour [deepgram|weather] [--city NAME] [--profile EMAIL] [--json] [--reset]   first run: get a first key and use it once (Deepgram says a line, WeatherAPI gives the weather); an agent gets the steps
   keystand init [path] [--yes] [--json] [--store S] [--wiring runner|env] [--apply-wiring] [--op-vault V]   (a repo or app folder)
   keystand get [--dry-run] [--json] [--new] [--account A]   (no site: every key this project needs; up is the same, for scripts)
   keystand up [--dry-run] [--json] [--new] [--account A]   (get every key .keystand.json lists)
   keystand copy <id|label|VAR|--all> --from S --to T [--migrate] [--include-untracked] [--site S] [--yes] [--json]
-  keystand doctor [--json]            helper, extension, config, stores, ledger
-  keystand autostart on|off|status [--json] [--helper PATH]   start the helper when you sign in (LaunchAgent, systemd user unit, or a Windows Scheduled Task)
+  keystand doctor [--json]            is Keystand running, is Chrome paired, are your stores ready
+  keystand autostart on|off|status [--json] [--helper PATH]   start Keystand when you sign in (LaunchAgent, systemd user unit, or a Windows Scheduled Task)
   keystand teardown [--revoke-keys] [--remove-data] [--json]   a dry run that lists what Keystand made and what would go; --revoke-keys revokes its keys on their sites, --remove-data removes its files (each needs you to type yes at a terminal)
   keystand update [--check] [--json]  update Keystand (install-script installs); --check/--json: only report
   keystand settings [--json] [--profile EMAIL] | settings set <name> <value> [--profile EMAIL] | settings set --all trusted-defaults | settings unset <name> --profile EMAIL|--all-profiles   sign-in and approval settings (mint_approval, revoke_approval, ...), globally or per Chrome profile (only you can loosen one); settings set default_profile <email>: the Chrome profile used when none is named
@@ -664,7 +665,9 @@ async function dispatch(argv: string[]): Promise<number> {
     const uiErr = a.flags["--json"] ? null : detect("stderr");
     const show = (lines: string[]) => lines.forEach((l) => out(l));
     if (!cmd || a.flags["--help"] || cmd === "help") {
-      const word = cmd === "help" ? sub : cmd; // `help get`, `get --help`
+      const words = cmd === "help" ? a.pos.slice(1) : a.pos; // `help get`, `get --help`, `recipe test --help`
+      const two = words.slice(0, 2).join(" ");
+      const word = lookup(two) ? two : words[0];
       if (cmd === "help" && a.flags["--all"]) {
         if (ui) show(screens.helpIndex(ui, summaries()));
         else out(`${HELP}\n\nEvery command (keystand help <command> for one):\n${index()}`);

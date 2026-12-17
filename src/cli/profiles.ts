@@ -183,7 +183,7 @@ export async function cmdProfiles(c: Ctx, pos: string[], f: Flags): Promise<numb
     wrap(c.ui, s).forEach((l) => c.out(l));
   };
   if (live === null) say("(Keystand isn't running: keystand start; showing what was saved)");
-  else if (!live.length) say("(no Keystand connected)");
+  else if (!live.length) say("(no Chrome connected; to pair one: keystand pair playwright)");
   if (pick) {
     printProfiles(c, rep.profiles.filter((x: Obj) => x.profile === pick), rows);
     if (rows.length) {
@@ -325,8 +325,6 @@ async function unsetProfile(c: Ctx, pos: string[]): Promise<number> {
 }
 
 // ---------------------------------------------------------------- doctor
-const HELPER = "It is Keystand's background program that talks to Chrome.";
-
 /** A store's doctor line in everyday words. */
 function storeText(cls: Obj, st: Obj, backup: boolean): string {
   const name = String(cls.title || cls.storeName);
@@ -409,7 +407,7 @@ export function ledgerLines(entries: Obj[], now = Date.now()): Line[] {
 export async function forThisBrowser(home: string, lines: Line[]): Promise<void> {
   if ((await usesBrowser(home)) !== "playwright") return;
   const theirs =
-    /extension (connected|is out of date)|no Keystand extension connected|no extension is paired|in .* is out of date|^Consent: agreed .*automation-/;
+    /extension (connected|is out of date)|no Keystand extension connected|no Chrome is paired yet|in .* is out of date|^Consent: agreed .*automation-/;
   const b = await readBrowser(home);
   const who = b.playwright?.account ?? "your Chrome";
   const kept = lines.filter((l) => !theirs.test(l[1]));
@@ -421,12 +419,15 @@ export async function forThisBrowser(home: string, lines: Line[]): Promise<void>
 export async function cmdDoctor(c: Ctx, f: Flags): Promise<number> {
   const lines: Line[] = [];
   const HOST = "127.0.0.1", PORT = Number(env("NEXT_PORT") || 8798) || 8798;
+  const pairCmd = Deno.build.os === "darwin" || Deno.build.os === "windows"
+    ? "keystand pair playwright"
+    : "keystand setup";
   try {
     const [code, health] = await call(c.home, "GET", "/health", undefined, 3000);
     lines.push(
       code === 200
-        ? ["ok", `helper running on ${HOST}:${PORT}`, null, [`The helper is running. ${HELPER}`, null]]
-        : ["fail", `helper answered ${code}`, "restart it: keystand stop, then keystand start"],
+        ? ["ok", `Keystand is running on ${HOST}:${PORT}`, null, ["Keystand is running", null]]
+        : ["fail", `Keystand answered ${code}`, "restart it: keystand stop, then keystand start"],
     );
     let live: Obj[] = [];
     try {
@@ -441,23 +442,13 @@ export async function cmdDoctor(c: Ctx, f: Flags): Promise<number> {
           `Chrome is connected (profiles: ${live.length})`,
           null,
         ]]
+        : code === 200 && health && health.paired === 0
+        ? ["warn", "no Chrome is paired yet", pairCmd, ["Chrome isn't paired yet", `run \`${pairCmd}\``]]
         : ["warn", "no Keystand extension connected", "open Chrome with the Keystand extension loaded", [
-          "Chrome isn't connected to the helper",
+          "Chrome isn't connected to Keystand",
           "open Chrome with the Keystand extension loaded",
         ]],
     );
-    // keystand only: the pairing and engine of what connected (an extension talks to 8798 only when paired)
-    if (code === 200 && health && health.paired === 0) {
-      lines.push([
-        "warn",
-        "no extension is paired with this helper",
-        "keystand pair <the code the extension shows>",
-        [
-          "The Keystand extension isn't paired with the helper yet",
-          "run `keystand pair <code>` with the code the extension shows",
-        ],
-      ]);
-    }
     for (const x of live) {
       if ((x.engine || 1) < ENGINE) {
         lines.push([
@@ -476,7 +467,7 @@ export async function cmdDoctor(c: Ctx, f: Flags): Promise<number> {
   } catch (e) {
     if (!(e instanceof HelperDown) && (e as Error).name !== "TimeoutError") throw e;
     lines.push(["fail", "Keystand is not running", "keystand start", [
-      `The Keystand isn't running. ${HELPER}`,
+      "Keystand isn't running",
       "run `keystand start` once; it also starts when you log in",
     ]]);
   }

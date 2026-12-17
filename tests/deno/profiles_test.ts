@@ -412,7 +412,7 @@ Deno.test("cli: profiles (live), scan, set, unset and doctor against a real keys
     r = await kr(["doctor", "--json"]);
     j = JSON.parse(r.stdout);
     assertEquals(r.code, 0, r.stdout + r.stderr);
-    assertEquals(j.checks[0], { level: "ok", text: `helper running on 127.0.0.1:${t.h.port}`, next: null });
+    assertEquals(j.checks[0], { level: "ok", text: `Keystand is running on 127.0.0.1:${t.h.port}`, next: null });
     assertEquals(j.checks[1].text, "extension connected (3 Chrome profile(s))");
     const eng = j.checks.find((x: any) => x.text.includes("is out of date (engine 3;"));
     assertEquals(eng.level, "warn");
@@ -434,7 +434,7 @@ Deno.test("doctor: an unpaired helper says so; a broken config and a pending led
     let j = JSON.parse(r.stdout);
     assertEquals(r.code, 0, r.stdout + r.stderr);
     assertEquals(j.checks[1].level, "warn");
-    assert(j.checks.some((x: any) => x.text === "no extension is paired with this helper" && x.level === "warn"));
+    assert(j.checks.some((x: any) => x.text === "no Chrome is paired yet" && x.level === "warn"));
     assert(!j.checks.some((x: any) => x.text.startsWith("Consent:")), "no record, no line");
     // the extension's consent, recorded by the helper once paired (src/helper/consent.ts)
     await Deno.writeTextFile(

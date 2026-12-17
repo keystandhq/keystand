@@ -464,7 +464,7 @@ async function dryProfiles(o: DryOpts, site: string, need: number): Promise<Obj>
   const out: Obj = { helper: "running", connected: names, target: rt.target, ok: !rt.error && names.length > 0 };
   if (rt.error) out.error = rt.error;
   else if (!names.length) {
-    out.human = "Open Chrome with the Keystand extension (engine 6) and pair it: keystand pair <code>";
+    out.human = "Pair Chrome: keystand pair playwright (already paired? open Chrome)";
   }
   const eng = rt.target
     ? live.find((x) => x.profile === rt.target)?.engine ?? null

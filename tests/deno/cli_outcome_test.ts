@@ -329,15 +329,15 @@ Deno.test("outcome: update for an extension user; git pull and reload only for a
 Deno.test("doctor text for a Playwright user drops the Keystand extension's checks; others keep them", async () => {
   type L = Parameters<typeof forThisBrowser>[1];
   const make = (): L => [
-    ["ok", "helper running on 127.0.0.1:8798", null],
+    ["ok", "Keystand is running on 127.0.0.1:8798", null],
     ["warn", "no Keystand extension connected", "open Chrome with the Keystand extension loaded"],
-    ["warn", "no extension is paired with this helper", "keystand pair <the code the extension shows>"],
+    ["warn", "no Chrome is paired yet", "keystand pair playwright"],
     ["warn", "the Keystand extension in x is out of date (engine 12)", "keystand reload"],
   ];
   const pw = make();
   await forThisBrowser((await ctx(true, [E])).home, pw);
   assertEquals(pw.map((l) => l[1]), [
-    "helper running on 127.0.0.1:8798",
+    "Keystand is running on 127.0.0.1:8798",
     `Chrome is paired (${E}; not tested by doctor)`,
   ]);
   const none = make();

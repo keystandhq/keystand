@@ -79,7 +79,7 @@ keystand add <site> --browser [--profile EMAIL] [--wait SEC]
 keystand label <id|prefix> NEW [--json]  # rename in the ledger (keystand.label/1); unique per site+account among live keys
 keystand perms <key_id|site> [--set p1,p2] [--add p] [--rm p] [--scope k=v] [--unscope k] [--json]
                                      # show/record a key's perms and scope (not checked with the site)
-keystand consent [withdraw] [--json]  # allow Keystand to automate Chrome (Enter for yes at a terminal; the Playwright way needs it)
+keystand consent [withdraw] [--json]  # allow Keystand to use your Chrome (Enter for yes at a terminal; the Playwright way needs it)
 keystand terms <site> [--full] [--json]   # what signing up for the site means agreeing to, in Keystand's own words; what
                                       # nobody watched is "not checked yet". --full: the site's recorded wording and links
 keystand pair playwright   # finds the Chromes that have the Playwright Extension (Chrome, Beta, Canary, Chromium, any running --user-data-dir); several: asks which
@@ -87,7 +87,7 @@ keystand pair playwright   # finds the Chromes that have the Playwright Extensio
 keystand pair playwright --profile Default --chrome-dir "C:\chromes\work"   # or name the Chrome: its profile folder and its user-data folder
 keystand pair playwright --profile "Profile 1"   # the token goes to the Keychain / Credential Manager / secret-tool
 keystand pair playwright --to file:PATH|doppler:project=P,config=C|keychain   # or choose where
-keystand setup [--json]               # once per machine: helper + pairing, consent, approvals, telemetry, and
+keystand setup [--json]               # once per machine: consent, what agents may do without asking, and
                                      # Bash(keystand:*) in Claude Code's permissions.allow after a TTY yes
                                      # (--json / no terminal: report + snippet, writes nothing; docs/setup.md)
 keystand tour [deepgram|weather] [--city NAME] [--profile EMAIL] [--json] [--reset]
@@ -113,7 +113,7 @@ keystand up [--dry-run] [--json] [--new]   # get every site in .keystand.json: r
                                      # (results carry read_with[]: how the app reads each store; a store that isn't
                                      # ready -> action store_not_ready with store, reason, nothing_created)
 keystand stores [--json]                # every store: installed / ready / mode, one next action per line
-keystand doctor [--json]               # helper, extension, config, Keychain, stores, pending work
+keystand doctor [--json]               # is Keystand running, is Chrome paired, config, Keychain, stores, pending work
                                      # (+ one warning when a newer CLI is released, with the update command).
                                      # The ledger line counts keys, not pending rows; an interrupted mint (a
                                      # pending row older than 10 minutes: the run may have made a key) is one
@@ -141,7 +141,7 @@ keystand settings set <name> <value> [--profile EMAIL]   # sign_in, sign_up, acc
                                      # revoke_approval popup|trusted_own|trusted; delete_click_approval, recipe_review
                                      # popup|trusted; consent basic_only|any. --profile: that Chrome profile only
 keystand settings set --all trusted-defaults [--profile EMAIL]   # sign-in/up, terms, codes, links on; mint trusted,
-                                     # revoke trusted, delete clicks trusted: one yes (not consent any)
+                                     # revoke trusted_own, delete clicks trusted: one yes (not consent any)
 keystand settings unset <name> --profile EMAIL | --all-profiles   # drop a profile's own value (follows global again)
 keystand settings set anonymous_telemetry off   # no anonymous usage events from this machine (per machine; on again:
                                      # you at a terminal). Also KEYSTAND_TELEMETRY=0 or DO_NOT_TRACK=1 (docs/telemetry.md)
@@ -230,7 +230,7 @@ keystand get cloudflare [--preset wrangler | --perm p,...] [--scope account=,zon
                                      # account lacks are skipped and named in notes); 90 days; also writes
                                      # CLOUDFLARE_ACCOUNT_ID (public) next to CLOUDFLARE_API_TOKEN in the .env
 keystand reload                        # reload the extension after code changes (the helper asks it)
-keystand autostart on|off|status       # start the helper at sign-in (LaunchAgent, systemd user unit, Windows Scheduled Task); setup asks once
+keystand autostart on|off|status       # start Keystand at sign-in (LaunchAgent, systemd user unit, Windows Scheduled Task); setup asks once
 # drive mode (an agent learns a site; inside `session start <site>`, by snapshot refs):
 keystand info | open <url> | snapshot | look | rows | click <ref> [--mint] | fill <ref> <value>
                                      # a plain click on a create-key control ("Create API Key", "+ New" on a keys
@@ -273,6 +273,9 @@ keystand discover | identify | link | track | replace   # keys you made yourself
 keystand match <id> [--pick] | resolve <id> | forget <id|label> [--yes] [--revoked-by-hand] [--json]
 keystand ledger …                      # the SQLite ledger: status and its sync with ledger.json
 keystand telemetry show [--json] | telemetry status [--json]   # the anonymous usage events queued here
+keystand teardown [--revoke-keys] [--remove-data] [--json]   # dry run: what Keystand made and what would go (docs/teardown.md)
+keystand unstick [--now] [--profile EMAIL]   # free a Keystand extension stuck on a job
+keystand help <command> | <command> --help   # what a command does, its flags and examples
 keystand licenses | permissions | --version
 ```
 

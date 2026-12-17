@@ -107,7 +107,7 @@ export const REF: Record<string, Ref> = {
     summary:
       "Before a batch of gets: which sites are ready, which need a sign-up or a payment method, and exactly what you must do first. It reads only what Keystand already knows: it never visits a site, never opens a tab and never makes a key.",
     about:
-      "Each site lands in one group. **Ready**: a key Keystand already tracks is reused, or it signs in the way your settings allow and makes one. **You first**: steps only you can take, like adding a payment method, signing in yourself, or a setting only you can change. **Can't**: the site needs something Keystand never does (a phone code, a review by hand). **Not learned yet**: an agent has to learn the site first. Then one checklist, with nothing repeated: start the helper, the settings to change, the keys you'll approve.",
+      "Each site lands in one group. **Ready**: a key Keystand already tracks is reused, or it signs in the way your settings allow and makes one. **You first**: steps only you can take, like adding a payment method, signing in yourself, or a setting only you can change. **Can't**: the site needs something Keystand never does (a phone code, a review by hand). **Not learned yet**: an agent has to learn the site first. Then one checklist, with nothing repeated: start Keystand, the settings to change, the keys you'll approve.",
     flags: [
       ["<site|VAR>…", "Sites (`openai`) or the env var names your app reads (`FAL_KEY`, `OPENAI_API_KEY`)."],
       ["--file F", "Read the list from a file: one site or variable name per line, `#` comments allowed."],
@@ -158,7 +158,7 @@ export const REF: Record<string, Ref> = {
     group: "get",
     summary: "Add a key you already have when Keystand can't get it for you, without your AI agent ever seeing it.",
     about:
-      "The key is typed or pasted at a prompt that shows nothing (not even dots), read from the clipboard, or pasted in the Keystand popup. It is never taken from the command line or an environment variable. Keystand checks it with the site where it can, then stores it like a key it made and records it, so `list`, `check`, `rotate` and `revoke` know it.",
+      "The key is typed or pasted at a prompt that shows nothing (not even dots), read from the clipboard, or (with the Keystand extension) pasted in its popup. It is never taken from the command line or an environment variable. Keystand checks it with the site where it can, then stores it like a key it made and records it, so `list`, `check`, `rotate` and `revoke` know it.",
     flags: [
       ["<site>", "The site the key belongs to."],
       ["--label L", "A name for the key."],
@@ -170,13 +170,16 @@ export const REF: Record<string, Ref> = {
       ["--from-clipboard", "Read the key from the clipboard instead of the prompt."],
       ["--clear-clipboard", "Clear the clipboard afterwards without asking (`--keep-clipboard`: keep it)."],
       ["--stdin", "Read the key from a pipe, for example from your password manager's CLI."],
-      ["--browser", "Paste the key in the Keystand popup instead (safest: it never passes through a terminal)."],
+      [
+        "--browser",
+        "With the Keystand extension: paste the key in its popup instead, so it never passes through a terminal.",
+      ],
       ["--wait SEC", "With `--browser`: how long to wait for the paste (default 600)."],
       J,
     ],
     examples: [
       ["keystand add openai", "then paste at the prompt; nothing shows"],
-      ["keystand add openai --browser", "paste it in the Keystand popup"],
+      ["keystand add openai --browser", "with the Keystand extension: paste it in its popup"],
       ["op read op://Dev/openai/credential | keystand add openai --stdin"],
     ],
     exit: RESULT_EXIT,
@@ -202,7 +205,7 @@ export const REF: Record<string, Ref> = {
     about:
       "Keys that another machine made and left facts about in a shared vault are listed too, marked with the vault they were read from.",
     flags: [
-      ["--check", "Check every key first (through the helper), then list."],
+      ["--check", "Check every key first, then list."],
       ["--perm p", "Only keys recorded with these permissions."],
       ["--scope k=v", "Only keys recorded with this scope."],
       ["--label glob", "Only keys whose label matches (`'ci-*'`)."],
@@ -226,7 +229,7 @@ export const REF: Record<string, Ref> = {
     exit: [
       ["0", "Checked."],
       ["2", "The reference matched several keys: say which (by id)."],
-      ["1", "Error (the helper isn't running, no such key)."],
+      ["1", "Error (Keystand isn't running, no such key)."],
     ],
     related: ["list", "rotate", "track"],
   },
@@ -359,7 +362,7 @@ export const REF: Record<string, Ref> = {
     summary:
       "Revoke a key on the website itself, then delete every stored copy, the recovery copy last. Only after Keystand matched the exact row on the site's keys page; never retried.",
     about:
-      "It can't be undone, so it needs `--yes`. A key Keystand didn't make, or one still in use, also needs a click in the Keystand popup (or, at a terminal, your typed yes). A key Keystand didn't make that the site shows used in the last 30 days always needs that click or yes for that one key; the `revoke_approval` setting never covers it. A key known only from a vault needs a person to confirm its row once (`keystand match <id> --pick`).",
+      "It can't be undone, so it needs `--yes`. A key Keystand didn't make, or one still in use, also needs your yes: typed at a terminal, or a click in the popup if you use the Keystand extension. A key Keystand didn't make that the site shows used in the last 30 days always needs that click or yes for that one key; the `revoke_approval` setting never covers it. A key known only from a vault needs a person to confirm its row once (`keystand match <id> --pick`).",
     flags: [
       ["<id|prefix|label>", "The key."],
       ["--yes", "Confirm. Without it nothing happens."],
@@ -384,9 +387,9 @@ export const REF: Record<string, Ref> = {
   setup: {
     group: "init",
     summary:
-      "Once per machine: check the helper and pair the extension, choose what agents may do without asking, see the anonymous telemetry, and let your coding agent run `keystand` without a prompt each time.",
+      "Once per machine: allow Keystand to use your Chrome, choose what agents may do without asking, and let Claude Code run `keystand` without a prompt each time. Then pair Chrome with `keystand pair playwright`.",
     about:
-      "Six short steps; Enter skips any of them. For Claude Code, if you press Enter for yes, it adds exactly `Bash(keystand:*)` to `permissions.allow` in `~/.claude/settings.json` (or `.claude/settings.json` in this repo), keeps everything else in the file and saves a copy as `settings.json.keystand-bak` first. That is safe because loosening a setting still needs you at a terminal, mint and revoke approvals still apply, and no command shows an agent a key. Claude Code still asks when `keystand` is chained, piped or inside `$(...)`. Other agents (Cursor, Codex CLI, Gemini CLI) get a pointer to their own allowlist docs; Keystand doesn't edit them.",
+      "Up to three questions, and only the ones still open: allow Keystand to use your Chrome (Enter for yes), how much it may do without asking (Enter for everything, 2 or 3 for less), and Claude Code. For Claude Code, if you press Enter for yes, it adds exactly `Bash(keystand:*)` to `permissions.allow` in `~/.claude/settings.json` (or `.claude/settings.json` in this repo), keeps everything else in the file and saves a copy as `settings.json.keystand-bak` first. That is safe because loosening a setting still needs you at a terminal, mint and revoke approvals still apply, and no command shows an agent a key. Claude Code still asks when `keystand` is chained, piped or inside `$(...)`. Other agents (Cursor, Codex CLI, Gemini CLI) get a pointer to their own allowlist docs; Keystand doesn't edit them.",
     flags: [["--json", "Report where this machine stands (and the snippet to add by hand). Changes nothing."]],
     examples: [["keystand setup"], [
       "keystand setup --json",
@@ -403,9 +406,9 @@ export const REF: Record<string, Ref> = {
   consent: {
     group: "init",
     summary:
-      "Allow Keystand to automate Chrome, with a typed `yes` at a terminal. The Keystand extension asks for the same agreement on its own setup page; the Playwright way has no page, so it needs this first.",
+      "Allow Keystand to use your Chrome. It asks once, at a terminal: Enter for yes. The Keystand extension asks for the same agreement on its own setup page; the Playwright way has no page, so it needs this first.",
     about:
-      "It prints what you are agreeing to (what Keystand does, what it reads, what leaves your computer, and that the Playwright token reaches any site in the tabs it opens), then asks you to type `yes`. The answer is one line in `~/.keystand/consents.json`. `keystand setup` asks the same question as its second step. An agent or `--json` only gets the status and records nothing.",
+      "It prints what you are agreeing to (what Keystand does, what it reads, what leaves your computer, and that the Playwright token reaches any site in the tabs it opens), then asks: Enter for yes, n for no. The answer is one line in `~/.keystand/consents.json`. `keystand setup` asks the same question as its second step. An agent or `--json` only gets the status and records nothing.",
     subs: [
       ["consent", "Show the agreement and ask for it, or say when you gave it."],
       ["consent withdraw", "Take it back. Playwright runs stop until you give it again."],
@@ -424,7 +427,7 @@ export const REF: Record<string, Ref> = {
     summary:
       "First run: get your first key, then use it once so you see what it was for. Deepgram says a line out loud, or WeatherAPI tells you the weather where you are.",
     about:
-      "Keystand picks for you: a tour whose site already has a key (instant), else the first of Deepgram and WeatherAPI that your Chrome profile can use, and says why. The key comes from `keystand get`, so your approvals apply, and with no account on the site it stops and tells you the one thing to do (it never signs up unless `sign_up` is on). Then Keystand itself makes one call with the key, sent only in a request header, never printed. Deepgram's audio is saved under `~/.keystand/tour` and the Keystand setup page in Chrome shows a Play button. WeatherAPI finds you by your IP address; if it can't, give a city. A failed demo call is one plain line that says your key was delivered. An agent (`--json`, or no terminal) gets the steps to follow.",
+      "Keystand picks for you: a tour whose site already has a key (instant), else the first of Deepgram and WeatherAPI that your Chrome profile can use, and says why. The key comes from `keystand get`, so your approvals apply, and with no account on the site it stops and tells you the one thing to do (it never signs up unless `sign_up` is on). Then Keystand itself makes one call with the key, sent only in a request header, never printed. Deepgram's audio is saved under `~/.keystand/tour` (with the Keystand extension, its setup page shows a Play button). WeatherAPI finds you by your IP address; if it can't, give a city. A failed demo call is one plain line that says your key was delivered. An agent (`--json`, or no terminal) gets the steps to follow.",
     flags: [
       ["deepgram|weather", "Which tour. Left out, Keystand chooses and says why."],
       ["--city NAME", "Weather for this city instead of finding you by IP address."],
@@ -557,11 +560,11 @@ export const REF: Record<string, Ref> = {
       ["settings set sso_providers google,github", "Which sign-in buttons may be clicked (`none` for none)."],
       [
         "settings set mint_approval popup|terminal|trusted",
-        "Who approves creating a key: the Keystand popup (default), you at the terminal, or nobody (recorded in the key's history).",
+        "Who approves creating a key: you, in the Keystand popup (the default; with Playwright, at your terminal), you at the terminal only, or nobody (recorded in the key's history).",
       ],
       [
         "settings set revoke_approval popup|trusted_own|trusted",
-        "Who approves an agent's revoke: the popup (default), nobody for keys Keystand made, or nobody for any key.",
+        "Who approves an agent's revoke: you (the default), nobody for keys Keystand made, or nobody for any key.",
       ],
       [
         "settings set --all trusted-defaults",
@@ -594,7 +597,7 @@ export const REF: Record<string, Ref> = {
     summary:
       "The anonymous usage events this machine's `keystand` sends (command, site, outcome, kinds of page seen, timings; no keys, accounts, URLs, IP or ID), at most once a day. On by default; off with `keystand settings set anonymous_telemetry off`, `KEYSTAND_TELEMETRY=0` or `DO_NOT_TRACK=1`.",
     about:
-      "Every field and the server's source: [telemetry](/docs/telemetry/). The Chrome extension and the helper send nothing.",
+      "Every field and the server's source: [telemetry](/docs/telemetry/). Only the `keystand` command sends them.",
     subs: [
       ["telemetry show", "The queued events and the exact JSON the next batch would send."],
       ["telemetry status", "On or off, and why (the setting, a project, or an environment variable)."],
@@ -691,10 +694,10 @@ export const REF: Record<string, Ref> = {
   click: {
     group: "drive",
     summary:
-      "Click the element with that ref. A delete- or revoke-like label must match exactly one element. `--mint` marks the create-key click: a person approves it in the Keystand popup.",
+      "Click the element with that ref. A delete- or revoke-like label must match exactly one element. `--mint` marks the create-key click: a person approves it first.",
     flags: [
       ["<ref>", "A ref from the latest `snapshot`."],
-      ["--mint", "This click creates a key. Needs the human's Approve in the popup; then run `readkey`."],
+      ["--mint", "This click creates a key. Needs the human's approval; then run `readkey`."],
       ["--prefix P", "With `--mint`: the new key's prefix, to recognise it."],
       ["--epoch E", "The snapshot the ref came from (refuses a stale ref)."],
       PROFILE,
@@ -1061,7 +1064,7 @@ export const REF: Record<string, Ref> = {
   },
   feed: {
     group: "recipes",
-    summary: "`feed pull`: fetch and verify the signed recipe feed now. The helper also pulls it every hour.",
+    summary: "`feed pull`: fetch and verify the signed recipe feed now. Keystand also pulls it every hour.",
     flags: [J],
     examples: [["keystand feed pull"]],
     related: ["recipe pull", "recipe list"],
@@ -1271,7 +1274,7 @@ export const REF: Record<string, Ref> = {
   start: {
     group: "doctor",
     summary:
-      "Run Keystand in the background, now and every time you log in. The Chrome extension needs it. You only do this once; the installer already does it.",
+      "Run Keystand in the background, now and every time you log in. `keystand get` needs it. You only do this once; the installer already does it.",
     flags: [],
     examples: [["keystand start"]],
     exit: [["0", "It is running."], ["1", "It could not be started; the text says why."]],
@@ -1296,7 +1299,7 @@ export const REF: Record<string, Ref> = {
   pair: {
     group: "doctor",
     summary:
-      "Connect Keystand to your Chrome, once. Two ways: Microsoft's Playwright Extension (`keystand pair playwright`, on a Mac), or the Keystand extension (`keystand pair <code>`).",
+      "Connect Keystand to your Chrome, once. Two ways: Microsoft's Playwright Extension (`keystand pair playwright`), or the Keystand extension (`keystand pair <code>`).",
     about:
       "**Playwright Extension**: install it from the Chrome Web Store, run `keystand consent` (or `keystand setup`), then `keystand pair playwright` and click Copy on the page it opens. New keys ask for a `yes` in your terminal.\n**Keystand extension**: its setup page (or its popup) shows a 6-digit code; type it here as `keystand pair <code>`. New keys ask for a click in its popup.",
     subs: [
@@ -1338,7 +1341,7 @@ export const REF: Record<string, Ref> = {
   doctor: {
     group: "doctor",
     summary:
-      "Check the helper, the extension, the config, the Keychain, every store and pending work, with one next step for each problem.",
+      "Check that Keystand is running, Chrome is paired and your stores are ready, with one next step for each problem.",
     flags: [J],
     examples: [["keystand doctor"]],
     exit: [["0", "Nothing failed (warnings may remain)."], ["1", "Something failed."]],
@@ -1367,7 +1370,7 @@ export const REF: Record<string, Ref> = {
   autostart: {
     group: "doctor",
     summary:
-      "Start the Keystand helper when you sign in to this computer, so the extension finds it without a terminal. `on` sets it up, `off` removes exactly what `on` made, `status` says which.",
+      "Start Keystand when you sign in to this computer, so `keystand get` works with no terminal left open. `on` sets it up, `off` removes exactly what `on` made, `status` says which.",
     about:
       "macOS: a LaunchAgent in `~/Library/LaunchAgents`. Linux: a systemd user unit in `~/.config/systemd/user` (needs a user session). Windows: a per-user Scheduled Task at logon, or, when your account can't create one, your own Run entry in the registry. It writes only under your own folders and never needs an administrator. `keystand setup` asks once and the default is yes.",
     flags: [
@@ -1385,15 +1388,15 @@ export const REF: Record<string, Ref> = {
   update: {
     group: "doctor",
     summary:
-      "Update Keystand to the latest release: one command. For an install made by the install script it downloads, verifies and installs the new release, restarts the helper and reloads the extension. Homebrew, npm and git checkouts get their own command printed. --check only reports.",
+      "Update Keystand to the latest release. An install made by the install script is downloaded, verified, installed and restarted. Homebrew, npm and git checkouts get their own command printed. --check only reports.",
     about:
-      "The latest versions come from the signed recipe feed the helper already checks; the running helper adds the extensions connected to it. The extension's popup shows the same as a card. For an install made by the install script (Homebrew, npm and a checkout keep their own command), when a newer release exists Keystand downloads that release from GitHub, checks it the way install.sh does (both signatures over SHA256SUMS by the pinned release key, then the archive's checksum; any failure changes nothing), swaps in keystand, keystand-helper and the unpacked extension in ~/.local/share/keystand/extension, restarts the helper if it runs at login, and asks the extension to reload.",
+      "The latest version comes from the signed recipe feed. For an install made by the install script (Homebrew, npm and a checkout keep their own command), when a newer release exists Keystand downloads that release from GitHub, checks it the way install.sh does (both signatures over SHA256SUMS by the pinned release key, then the archive's checksum; any failure changes nothing), swaps in the programs and the Keystand extension's files, restarts Keystand if it runs at login, and asks the Keystand extension (if you use it) to reload.",
     flags: [
       ["--check", "Only report: this version, the latest, what would be updated. Downloads and changes nothing."],
       ["--json", "Report only, as machine-readable JSON (keystand.result/1 with a versions object)."],
     ],
     examples: [
-      ["keystand update", "verify and install the latest release, restart the helper, reload the extension"],
+      ["keystand update", "verify and install the latest release, then restart Keystand"],
       ["keystand update --check", "is there a newer release? (changes nothing)"],
       ["keystand update --json", "keystand.result/1 with a versions object"],
     ],
@@ -1457,6 +1460,6 @@ export const REF: Record<string, Ref> = {
 
 /** Flags every command accepts. */
 export const GLOBAL_FLAGS: [string, string][] = [
-  ["--help", "Print the usage text."],
+  ["--help", "What the command does, its flags and examples (`-h` works too)."],
   ["--version", "Print the version."],
 ];

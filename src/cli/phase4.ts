@@ -291,7 +291,7 @@ export async function requestGet(c: Ctx, fl: Flow, site: string, o: Obj, quiet: 
     return result("needs_human", {
       site,
       human: human(
-        "Start Keystand: keystand start (and keep Chrome open with the extension paired)",
+        "Start Keystand: keystand start (and keep Chrome open)",
         `keystand get ${site}`,
       ),
     });
@@ -509,8 +509,8 @@ const byHandFits = new WeakSet<Obj>();
  * candidates. The finish-by-hand result (action "manual", a run that stopped at or after the create click) already
  * says both. */
 export const byHand = (site: string) =>
-  `If Keystand can't get it, the human adds the key themselves: paste it in the Keystand popup (safest; ` +
-  `\`keystand add ${site} --browser\` opens the paste box), or run \`keystand add ${site}\` in their own terminal. ` +
+  `If Keystand can't get it, the human adds the key themselves: run \`keystand add ${site}\` in their own terminal ` +
+  `(with the Keystand extension, \`keystand add ${site} --browser\` opens a paste box in its popup). ` +
   "Never paste a key into an AI chat.";
 
 export function withByHand(res: Obj, site: string, fits = byHandFits.has(res)): Obj {

@@ -2,6 +2,10 @@
 // This puts today's words back to the frozen ones, so those comparisons still check everything else.
 export const oldWords = (s: string): string =>
   [
+    [
+      "Start Keystand: keystand start (and keep Chrome open)",
+      "Start the keystand helper in a terminal: keystand serve (and keep Chrome open with the extension paired)",
+    ],
     ["Start Keystand: keystand start (and", "Start the keystand helper in a terminal: keystand serve (and"],
     [
       "Run keystand start, with Chrome open and the extension paired",
