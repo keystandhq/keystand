@@ -183,6 +183,7 @@ ${
 <main id="main">${o.body}</main>
 <footer class="foot"><div class="wrap foot-in">
   <span>© ${BRAND} · open source (Apache 2.0)</span>
+  <a href="/faq/">FAQ</a>
   <a href="/pricing/">Pricing</a>
   <a href="/terms/">Terms</a>
   <a href="/privacy/">Privacy</a>
@@ -332,7 +333,7 @@ document.addEventListener("click",e=>{const a=e.target.closest&&e.target.closest
 if(hs&&hsInput){
   const list=el("div",{className:"hs-results",hidden:true});hs.append(list);
   hsInput.setAttribute("autocomplete","off");
-  const PAGES=[["Install and set up","/setup/","install setup download start pair chrome"],["Pricing","/pricing/","pricing price cost free paid"],["Free API keys","/free-ai-api-keys/","free tier api keys no card"],["All API keys","/get/","apis sites directory list"],["For agents","/docs/agents/","agents mcp skill claude cursor codex"],["Terms","/terms/","terms legal"]];
+  const PAGES=[["Install and set up","/setup/","install setup download start pair chrome"],["Pricing","/pricing/","pricing price cost free paid"],["Free API keys","/free-ai-api-keys/","free tier api keys no card"],["All API keys","/get/","apis sites directory list"],["For agents","/docs/agents/","agents mcp skill claude cursor codex"],["FAQ","/faq/","faq questions safe secure passwords browser agent"],["Terms","/terms/","terms legal"]];
   let data=null,sel=-1,seq=0;
   const json=u=>fetch(u).then(r=>r.ok?r.json():null).catch(()=>null);
   const load=()=>data||(data=Promise.all([json("/get/index.json"),json("/docs/search.json")]));

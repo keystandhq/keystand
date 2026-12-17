@@ -1278,6 +1278,60 @@ ${worksWith()}
   });
 }
 
+/** /faq/: the questions people ask first. Answers are plain text, with `code` for commands and names. */
+const SITE_FAQ: [string, string[]][] = [
+  ["You want an AI to control my logged-in browser?", [
+    "No. A browser agent like Claude in Chrome works by reading the page, and your new key may be on that page. So the AI may read your key, it may land in your chat history, and a malicious page could trick the AI into leaking it.",
+    'Keystand has no AI in the browser. It follows a tested recipe for each site: click Create, save the key on your computer. Your agent only hears "done, it\'s in `EXA_API_KEY`".',
+  ]],
+  ["Does my agent see the key?", [
+    "Keystand never shows it to the agent. It saves the key and tells the agent the variable name. If you save to `.env`, an agent that reads your files could open it, so use a vault if that matters to you.",
+  ]],
+  ["Does Keystand see my passwords?", [
+    "No. It never types, reads or stores a password. CAPTCHAs, two-factor codes and anything to do with payment stay with you.",
+  ]],
+  ["How is this different from 1Password?", [
+    "1Password keeps a key once you have it. Keystand goes and gets the key, then puts it in 1Password if you like.",
+  ]],
+  ["Is this allowed by the sites?", [
+    "It clicks the same buttons you would, in your own account. Some sites restrict automation in their terms, and that's your call per site. `keystand terms <site>` shows you theirs.",
+  ]],
+  ["What if it deletes the wrong key?", [
+    "It only deletes a key when it can match exactly one row to that key. If it isn't sure, it stops.",
+  ]],
+  ["What do you collect?", [
+    "Which commands run and whether they worked, which recipes are requested, and what you search for. Never your keys or passwords. You can turn off usage reports; recipe requests and searches reach our server either way. The details are in the [privacy policy](/privacy/).",
+  ]],
+  ["What does it cost?", ["Nothing. It's open source, Apache 2.0."]],
+  ["Mac, Windows or Linux?", ["All three."]],
+];
+function renderFaq(): string {
+  const html = (t: string) =>
+    esc(t).replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\[([^\]]+)\]\((\/[^)]*)\)/g, '<a href="$2">$1</a>');
+  const plain = (t: string) => t.replace(/`/g, "").replace(/\[([^\]]+)\]\([^)]*\)/g, "$1");
+  return layout({
+    title: `${BRAND} FAQ: your keys, your browser, your agent`,
+    desc: `Does my AI agent see the key? Does ${BRAND} see my passwords? What do you collect? Short answers.`,
+    url: `${SITE_URL}/faq/`,
+    alternate: `${SITE_URL}/faq.md`,
+    ld: [{
+      "@context": "https://schema.org",
+      "@type": "FAQPage",
+      mainEntity: SITE_FAQ.map(([q, a]) => ({
+        "@type": "Question",
+        name: q,
+        acceptedAnswer: { "@type": "Answer", text: a.map(plain).join(" ") },
+      })),
+    }],
+    body: `<div class="wrap setup"><h1>Questions</h1><dl class="setup-not">${
+      SITE_FAQ.map(([q, a]) => `<div><dt>${esc(q)}</dt><dd>${a.map(html).join("<br><br>")}</dd></div>`).join("")
+    }</dl></div>`,
+  });
+}
+function renderFaqMd(): string {
+  return `# ${BRAND} FAQ\n\n${SITE_FAQ.map(([q, a]) => `## ${q}\n\n${a.join("\n\n")}`).join("\n\n")}\n`;
+}
+
 /** /pricing/: one answer. */
 const PRICING: [string, string][] = [
   ["What does it cost?", "Nothing. There is no paid plan, no trial and no card."],
@@ -1962,6 +2016,8 @@ export async function build(out = OUT): Promise<string[]> {
   await put("setup/index.html", renderSetup());
   await put("setup.md", renderSetupMd());
   await put("status/index.html", renderStatus(pages));
+  await put("faq/index.html", renderFaq());
+  await put("faq.md", renderFaqMd());
   await put("pricing/index.html", renderPricing());
   for (const [rel, text] of buildBlog()) await put(rel, text);
   await put("pricing.md", renderPricingMd());
@@ -2129,6 +2185,7 @@ export async function build(out = OUT): Promise<string[]> {
         `  <url><loc>${SITE_URL}/</loc>${lm(newest)}</url>`,
         `  <url><loc>${SITE_URL}/get/</loc>${lm(newest)}</url>`,
         `  <url><loc>${SITE_URL}/setup/</loc>${lm(newest)}</url>`,
+        `  <url><loc>${SITE_URL}/faq/</loc>${lm(newest)}</url>`,
         `  <url><loc>${SITE_URL}/pricing/</loc>${lm(newest)}</url>`,
         `  <url><loc>${SITE_URL}/free-ai-api-keys/</loc><lastmod>${newest}</lastmod></url>`,
         ...blogUrls().map((b) => `  <url><loc>${SITE_URL}${b.path}</loc><lastmod>${b.date}</lastmod></url>`),
