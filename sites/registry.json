@@ -1724,6 +1724,15 @@
       "evidence": [
         "recipes/plunk.json (maintainer-verified: key)"
       ]
+    },
+    "cal": {
+      "domains": [
+        "cal.com"
+      ],
+      "reviewed": "2026-12-17",
+      "evidence": [
+        "recipes/cal.json (maintainer-verified: key)"
+      ]
     }
   }
 }
