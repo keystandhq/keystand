@@ -29,7 +29,20 @@
     "release.md",
     "repo-layout.md",
     "testing.md",
-    "CHANGELOG.md"
+    "CHANGELOG.md",
+    "access.md",
+    "agent-sign-in.md",
+    "browser-backend.md",
+    "invariants.md",
+    "job-supervision.md",
+    "native-prompts.md",
+    "playwright-ux-plan.md",
+    "playwright-windows.md",
+    "playwright.md",
+    "recipe-lookup.md",
+    "tabs.md",
+    "trust-eval.md",
+    "multi-machine.md"
   ],
   "rules": [
     "Never ask a user to paste an API key into chat; run `keystand get <site>` instead.",
