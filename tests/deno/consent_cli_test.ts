@@ -153,8 +153,8 @@ Deno.test("consent: it says where keys will go: the vault in use, a vault it can
   const { home } = await ctx();
   const none = () => Promise.resolve(null);
   const op = (b: string) => Promise.resolve(b === "op" ? "/usr/local/bin/op" : null);
-  assertEquals(await keysLine(home, none), "Keys go to   .env, or your password manager");
-  assertEquals(await keysLine(home, op), "Keys go to   .env  (1Password detected, if you'd rather)");
+  assertEquals(await keysLine(home, none), "Keys go to   .env");
+  assertEquals(await keysLine(home, op), "Keys go to   1Password");
   await Deno.writeTextFile(`${home}/config.json`, JSON.stringify({ default: ["env", "doppler"] }));
   assertEquals(await keysLine(home, op), "Keys go to   Doppler");
 });
