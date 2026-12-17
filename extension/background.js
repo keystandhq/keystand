@@ -2780,6 +2780,9 @@ async function handleJob(job, opt = {}) {
         const pageMode = a.mode === "page";
         const confirmText = a.confirmButton || a.confirm;
         if (pageMode && (!confirmText || a.menuItem || a.nativeConfirm)) throw new RunError("revoke-refused", "Refused to revoke: a page-mode revoke needs a confirmButton and no menu or native confirm", where);
+        // What the list shows before anything is pressed: the proof afterwards is judged against it.
+        const rowsBefore = await inPage(t.id, listKeyRows).catch(() => null);
+        const emptyBefore = await inPage(t.id, emptyListMessages).catch(() => null);
         const r = await inPage(t.id, listKeyRows, { click: { ...ident, text: a.rowButton, selector: a.rowButtonSelector, autoConfirm: a.nativeConfirm, menu: !!a.menuItem, pageLink: pageMode,
           expectDisplay: a.expectDisplay || null, expectRowText: a.expectRowText || null, name: a.name || null } });
         if (!r || !r.clicked) throw new RunError("revoke-refused", `Refused to revoke: ${(r && r.reason) || "page error"}`, where);
@@ -2893,7 +2896,14 @@ async function handleJob(job, opt = {}) {
           const rows = await inPage(t.id, listKeyRows);
           if (!Array.isArray(rows)) return null;
           const still = rows.filter(ours);
-          return !still.length || still.every((x) => /revoked|inactive|disabled|deleted/i.test(x.text)) ? { ok: true } : null;
+          if (still.length) return still.every((x) => /revoked|inactive|disabled|deleted/i.test(x.text)) ? { ok: true } : null;
+          // No row of ours. After a lost confirm, or on a list that had other rows, that alone proves nothing (the list
+          // may not have drawn): one of the other rows must be back, or, for the only row, a new empty-list message.
+          const others = Array.isArray(rowsBefore) ? rowsBefore.filter((x) => !ours(x)) : [];
+          if (!confirmUncertain && Array.isArray(rowsBefore) && !others.length) return { ok: true };
+          if (others.length) return rows.some((x) => others.some((o) => (o.display ? x.display === o.display : !!o.text && x.text === o.text))) ? { ok: true } : null;
+          const empty = await inPage(t.id, emptyListMessages);
+          return Array.isArray(emptyBefore) && Array.isArray(empty) && empty.some((m) => !emptyBefore.includes(m)) ? { ok: true } : null;
         }, 5000);
         let gone = await goneCheck();
         if (!gone) {
@@ -2904,7 +2914,7 @@ async function handleJob(job, opt = {}) {
           await stableRows(t.id, 10000).catch(() => {});
           gone = await goneCheck();
         }
-        if (!gone && confirmUncertain) throw new RunError("step-failed", confirmUncertain + " — and the row is still on the page", where);
+        if (!gone && confirmUncertain) throw new RunError("step-failed", confirmUncertain + " — and the keys list doesn't prove the row is gone", where);
         if (!gone && await unhandled()) throw new RunError("confirm-unhandled", UNHANDLED, where);
         // Tab hygiene: a successful revoke closes its own tab (the row is gone, copies are cleaned);
         // a refusal keeps it — the human may want to see the dialog the recipe wouldn't answer.

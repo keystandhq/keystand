@@ -2371,3 +2371,47 @@ Deno.test({
     }
   },
 });
+
+// zero matching rows is not proof unless the list drew: what the list becomes when the confirm is (or is not) answered
+for (
+  const [title, rows, confirm, after, revoked] of [
+    ["confirm lost, the list re-renders as a spinner", 2, null, "<p>Loading...</p>", false],
+    ["confirm lost, the only row's list re-renders empty", 1, null, "", false],
+    ["confirm pressed, the other rows never draw again", 2, "Delete", "", false],
+    ["confirm pressed, only an empty message but there were other rows", 2, "Delete", "<p>No API keys yet</p>", false],
+    ["confirm lost, the only row gives way to a new empty-list message", 1, null, "<p>No API keys yet</p>", true],
+  ] as const
+) {
+  Deno.test({
+    name: `playwright revoke (helper job) proof: ${title}`,
+    ignore: !HAVE,
+    async fn() {
+      const engine = await loadEngineSource();
+      const row = (n: string, m: string) =>
+        `<tr><td>${n}</td><td>sk-...${m}</td><td><button class=del>Delete</button></td></tr>`;
+      const list = row("ks-test-a", "wxyz") + (rows > 1 ? row("other-key", "abcd") : "");
+      // the site keeps the result across the reload the proof may do
+      const html = `<!doctype html><title>keys</title><div id=list><table><tbody>${list}</tbody></table></div>
+<div id=dlg role=dialog style="display:none"><button id=cf>${confirm ?? "Close"}</button></div>
+<script>
+ const done=()=>{list.innerHTML=${JSON.stringify(after)}; dlg.style.display='none'};
+ if (sessionStorage.getItem('x')) done();
+ const go=()=>{sessionStorage.setItem('x','1'); done()};
+ document.querySelectorAll('.del').forEach((b)=>b.onclick=()=>{ if(${
+        confirm === null
+      }) go(); else dlg.style.display='block' });
+ cf.onclick=go;
+</script>`;
+      await withPage("demo.test", { "/**": html }, async (page) => {
+        const r = await revokeRow(page, engine!, {
+          url: "https://demo.test/keys",
+          domains: ["demo.test"],
+          display: "sk-...wxyz",
+          rowButton: "Delete",
+          confirmButton: "Delete",
+        });
+        assertEquals("revoked" in r && r.revoked, revoked, JSON.stringify(r));
+      });
+    },
+  });
+}

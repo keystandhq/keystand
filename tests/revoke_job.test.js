@@ -148,3 +148,43 @@ test("after the confirm the site sends the tab to a sign-in page: an empty page 
   assert.ok(!(out.data && out.data.revoked), JSON.stringify(out)); // a stop or revoked:false, never true
   assert.deepStrictEqual(hits, ["del-ours", "confirm:Delete"]);
 });
+
+// ---- zero matching rows is not proof unless the list drew ----
+// What the page does when the confirm is pressed (or, with no confirm button in the dialog, right after the row click).
+function afterPress(effect, { lost = false, only = false } = {}) {
+  const hits = page(["div", { role: "dialog" }, ["button", lost ? "Close" : "Delete"]]);
+  const ours = document.querySelector("#row-ours"), other = document.querySelector("#row-default");
+  const drop = { ours: ours.remove.bind(ours), other: other.remove.bind(other) };
+  if (only) drop.other();
+  const run = () => effect({ ours: drop.ours, clear: () => { drop.ours(); if (!only) drop.other(); } });
+  if (lost) document.querySelector("#del-ours").addEventListener("click", run);
+  else ours.remove = run;
+  return hits;
+}
+const outcome = () => handleJob(job({ display: B + "a12B", name: "keyrack-test" })).then((r) => r, (e) => ({ error: e.kind || e.message }));
+const say = (text) => document.querySelector("#portal").append(mini.build(["p", text]));
+
+test("confirm lost and the list re-renders empty or as a spinner: not revoked", async () => {
+  for (const [only, text] of [[false, null], [false, "Loading..."], [true, null], [true, "Loading..."], [false, "No API keys yet"]]) {
+    afterPress(({ clear }) => { clear(); if (text) say(text); }, { lost: true, only });
+    assert.deepStrictEqual(await outcome(), { error: "step-failed" }, `only=${only} ${text}`);
+  }
+});
+
+test("other rows existed and none is drawn after the press: not revoked", async () => {
+  afterPress(({ clear }) => clear());
+  const out = await outcome();
+  assert.strictEqual(out.data && out.data.revoked, false, JSON.stringify(out));
+});
+
+test("confirm lost, the only row gone and a new empty-list message: revoked", async () => {
+  afterPress(({ clear }) => { clear(); say("No API keys yet"); }, { lost: true, only: true });
+  const out = await outcome();
+  assert.strictEqual(out.data && out.data.revoked, true, JSON.stringify(out));
+});
+
+test("confirm lost, our row gone and the other row still drawn: revoked", async () => {
+  afterPress(({ ours }) => ours(), { lost: true });
+  const out = await outcome();
+  assert.strictEqual(out.data && out.data.revoked, true, JSON.stringify(out));
+});
