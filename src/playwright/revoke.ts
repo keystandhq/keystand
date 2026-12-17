@@ -35,7 +35,7 @@ export interface RevokeSpec {
    * reads only this element, which must be there after the reload */
   listSelector?: string | null;
   /** a site that keeps a revoked key's row (Luma, Runway): the word our own row shows once the key has ended. Our row,
-   * pinned as for the revoke, must show it as a cell of its own and no longer offer the row button */
+   * pinned as for the revoke, must show it as a cell of its own and not say Active */
   goneStatus?: string | null;
   /** the confirm is drawn inside the key's own row instead of a dialog (Deepgram): confirmButton is looked for only in our
    * pinned row, among buttons that were not there before our press, and must be exactly one */
@@ -609,7 +609,7 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
       const [hit, how] = matchRows(view, o.key, o.prefix ?? "", o.label, rowText);
       if (
         hit && rv.goneStatus && how[1] === "strong" &&
-        await rowSaysGone(page, (view as unknown[]).indexOf(hit), rv.goneStatus, rv.rowButton ?? "")
+        await rowSaysGone(page, (view as unknown[]).indexOf(hit), rv.goneStatus)
       ) {
         ended = true;
         return null;
@@ -894,10 +894,11 @@ async function closePromo(page: PwPage): Promise<void> {
 const EMPTY_LIST_RE =
   /^[ \t]*no ([\w-]+ ){0,3}(api |access )?(keys|tokens)( (yet|found|to display|created|exist))?[.!]?[ \t]*$/im;
 
-/** Our row (data-ks-row=n) shows `status` as the whole text of one shown element, and offers no live row button. */
-async function rowSaysGone(page: unknown, n: number, status: string, button: string): Promise<boolean> {
+/** Our row (data-ks-row=n) shows `status` as the whole text of one shown element, and nowhere says Active. A menu button
+ * the row keeps after the key has ended (Runway's "Options for <name>") is not evidence either way. */
+async function rowSaysGone(page: unknown, n: number, status: string): Promise<boolean> {
   const p = page as { evaluate(f: (a: string[]) => boolean, a: string[]): Promise<boolean> };
-  return await p.evaluate(([n, status, button]: string[]) => {
+  return await p.evaluate(([n, status]: string[]) => {
     const row = document.querySelector(`[data-ks-row="${n}"]`);
     if (!row) return false;
     const shown = (e: Element) => e.getClientRects().length > 0;
@@ -905,12 +906,8 @@ async function rowSaysGone(page: unknown, n: number, status: string, button: str
     const says = Array.from(row.querySelectorAll("*")).filter((e) =>
       !e.children.length && shown(e) && (e.textContent ?? "").trim().toLowerCase() === want
     );
-    if (says.length !== 1 || /\bactive\b/i.test((row as HTMLElement).innerText)) return false;
-    return !Array.from(row.querySelectorAll<HTMLButtonElement>("button, [role=button], a")).some((b) =>
-      shown(b) && !b.disabled && b.getAttribute("aria-disabled") !== "true" && !!button &&
-      `${b.innerText} ${b.getAttribute("aria-label") ?? ""}`.toLowerCase().includes(button.toLowerCase())
-    );
-  }, [String(n), status, button]).catch(() => false);
+    return says.length === 1 && !/\bactive\b/i.test((row as HTMLElement).innerText);
+  }, [String(n), status]).catch(() => false);
 }
 
 /** Before the row button is pressed: keep hold of our row's element, and note every control already on the page. */

@@ -996,12 +996,17 @@ for (
   });
 }
 
-const KEEPS_ROW = (ends: "ours" | "other" | "none") =>
+const KEEPS_ROW = (ends: "ours" | "ours-menu" | "other" | "none") =>
   `<!doctype html><title>keys</title>
 <table><tbody><tr><td>production</td><td id=ps>Active</td><td><button>Delete</button></td></tr><tr id=ours><td>ks-test-ours</td><td id=os>Active</td><td><button id=del>Delete</button></td></tr></tbody></table>
 <div id=dlg role=dialog style="display:none"><p>Delete ks-test-ours?</p><button id=cf>Delete key</button></div>
 <script>const end=()=>{${
-    ends === "ours" ? "os.textContent='Revoked'; del.remove()" : ends === "other" ? "ps.textContent='Revoked'" : ""
+    {
+      ours: "os.textContent='Revoked'; del.remove()",
+      "ours-menu": "os.textContent='Revoked'", // Runway: the ended row keeps its menu button
+      other: "ps.textContent='Revoked'",
+      none: "",
+    }[ends]
   }}; del.onclick=()=>{dlg.style.display='block'}; cf.onclick=()=>{dlg.style.display='none'; localStorage.gone=1; end()}; if(localStorage.gone) end();</script>`;
 
 Deno.test({
@@ -1013,7 +1018,12 @@ Deno.test({
       ...divTarget,
       revoke: { ...divTarget.revoke, confirmButton: "Delete key", goneStatus: "Revoked" },
     };
-    for (const [ends, want] of [["ours", "revoked"], ["none", "error"], ["other", "error"]] as const) {
+    for (
+      const [ends, want] of [["ours", "revoked"], ["ours-menu", "revoked"], ["none", "error"], [
+        "other",
+        "error",
+      ]] as const
+    ) {
       await withPage("divs.test", { "/**": KEEPS_ROW(ends) }, async (page) => {
         const r = await runRevoke(page, target, divOpts);
         assertEquals(r.status, want, `${ends}: ${JSON.stringify(r)}`);
