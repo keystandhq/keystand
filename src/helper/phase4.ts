@@ -261,6 +261,10 @@ export function jobNeed(recipe: any, keyRegex: string | null): number {
 /** keyRegexFor, only when it vouches for keys under the generic 24+ shape (strict, minimum under 24), else null: what
  * the CLI's paste paths (add, link/replace) hand validateKey and checkManualKey, so nothing changes for other sites. */
 export async function shortKeyRegexFor(h: KeyRegexSrc, site: string, recipe: any): Promise<string | null> {
+  // a site with a dotted key format (Doppler, Soniox): all its key types, not only the recipe's prefix (a pasted
+  // Doppler service token is as good as the personal one the recipe makes)
+  const all = await keyRegexFor(h, site, null).catch(() => null);
+  if (all && /dp\\\.|snx_proj_/.test(all)) return all;
   const rx = await keyRegexFor(h, site, recipe).catch(() => null);
   const m = shortKeyRegexMin(rx);
   return (m !== null && m < 24) || rx?.replaceAll("(?:", "(").includes(":") ? rx : null; // or an id:secret pair's format (fal)
@@ -1419,7 +1423,11 @@ export async function checkValueRoute(h: Helper, b: Obj): Promise<Res> {
   const site = String(b.site ?? "");
   if (!pyMatch(SITE_RE, site)) return [400, { error: "bad site name" }];
   const [recipe] = await resolveRecipe(site, { ...h.o.places, warn: () => {} });
-  const [k, why] = validateKey(b.key, "", await keyRegexFor(h, site, recipe));
+  const [k, why] = validateKey(
+    b.key,
+    "",
+    (await shortKeyRegexFor(h, site, recipe)) ?? await keyRegexFor(h, site, recipe),
+  );
   if (!k) return [400, { error: `not a key: ${why}` }];
   return [200, { valid: await checkWith(h, recipe, k, site) }];
 }

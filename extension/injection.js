@@ -5,6 +5,7 @@ var KRI = (() => {
   var B_START = `(?<!${W})`;
   var B_END = `(?!${W})`;
   var KEY_SOURCE = "(?=[A-Za-z0-9_\\-.]*\\d)(?=[A-Za-z0-9_\\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\\-]|\\.(?=[A-Za-z0-9_\\-]{8})){23,}";
+  var DOTTED_KEY_SOURCE = "(?:dp\\.(?:pt|st)\\.|snx_proj_)[A-Za-z0-9_.\\-]{22,}[A-Za-z0-9_\\-]";
   var KEY_RE = new RegExp(KEY_SOURCE);
   var EMAIL_RE = new RegExp(`[\\p{L}\\p{N}_.+-]+@[\\p{L}\\p{N}_-]+(?:\\.[\\p{L}\\p{N}_-]+)+`, "u");
   var DESTRUCTIVE_RE = new RegExp(`${B_START}(?:delete|revok|remov|destroy|deactivat|disabl|eras|wipe|purg|terminat|invalidat|regenerat|rotat|reset|unsubscrib|downgrad|transfer)`, "iu");
@@ -1294,9 +1295,19 @@ var KRI = (() => {
     }
   }
   function shortKeyFits(k, regex) {
+    if (dottedKeyFits(k, regex)) return true;
     if (shortKeyRegexMin(regex) === null || !SHORT_KEY_TOKEN.test(k)) return false;
     if (!new RegExp(`^(?:${regexCore(regex)})$`).test(k)) return false;
     return /\d/.test(k) || /[a-z]/.test(k) && /[A-Z]/.test(k.slice(1));
+  }
+  var DOTTED_KEY_FULL = new RegExp(`^(?:${DOTTED_KEY_SOURCE})$`);
+  function dottedKeyFits(k, regex) {
+    if (typeof regex !== "string" || !regex || !DOTTED_KEY_FULL.test(k)) return false;
+    try {
+      return new RegExp(`^(?:${regex})$`).test(k);
+    } catch {
+      return false;
+    }
   }
   function keyProblem(candidate, o = {}) {
     const k = isStr(candidate) ? candidate.trim() : "";
@@ -1313,7 +1324,7 @@ var KRI = (() => {
       }
       if (!pair || !pair.test(k)) return "not key-shaped";
     }
-    if (o.prefix && !k.startsWith(o.prefix)) return `does not start with ${o.prefix}`;
+    if (o.prefix && !k.startsWith(o.prefix) && !dottedKeyFits(k, o.regex)) return `does not start with ${o.prefix}`;
     if (o.regex) {
       let re = null;
       try {
@@ -1429,7 +1440,7 @@ var KRI = (() => {
     const doc = g.document;
     const root = o.root || doc && doc.body;
     const MAX = o.max || 120, MAXT = o.maxText || 400;
-    const KEY_RE2 = /(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/g;
+    const KEY_RE2 = /(?:dp\.(?:pt|st)\.|snx_proj_)[A-Za-z0-9_.\-]{22,}[A-Za-z0-9_\-]|(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/g;
     const mask = (s) => String(s || "").replace(KEY_RE2, (k) => `[KEY-LIKE ${k.length} chars]`);
     const squash = (s) => String(s || "").replace(/\s+/g, " ").trim();
     const clip = (s) => s.length > MAXT ? s.slice(0, MAXT - 1) + "\u2026" : s;

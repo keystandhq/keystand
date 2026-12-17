@@ -3290,6 +3290,129 @@
           }
         ]
       }
+    },
+    {
+      "id": "doppler.personal",
+      "site": "doppler",
+      "displayName": "Doppler personal token",
+      "secret": true,
+      "regex": "dp\\.pt\\.[A-Za-z0-9]{40,44}",
+      "prefixes": [
+        "dp.pt."
+      ],
+      "length": {
+        "min": 46,
+        "max": 50
+      },
+      "alphabet": "base62",
+      "prefixCollisions": [],
+      "envVars": [
+        "DOPPLER_TOKEN"
+      ],
+      "brief": null,
+      "recipe": "recipes/doppler.json",
+      "display": {
+        "shape": "UNKNOWN",
+        "confidence": "unverified"
+      },
+      "shownOnce": true,
+      "listApi": null,
+      "regexFrom": "format facts from Doppler's docs (Auth Token Formats)",
+      "confidence": "docs",
+      "sources": [
+        "https://docs.doppler.com/reference/auth-token-formats"
+      ],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 49
+          }
+        ]
+      }
+    },
+    {
+      "id": "doppler.service",
+      "site": "doppler",
+      "displayName": "Doppler service token",
+      "secret": true,
+      "regex": "dp\\.st\\.(?:[a-z0-9_\\-]{2,35}\\.)?[A-Za-z0-9]{40,44}",
+      "prefixes": [
+        "dp.st."
+      ],
+      "length": {
+        "min": 46,
+        "max": 86
+      },
+      "alphabet": "base62",
+      "prefixCollisions": [],
+      "envVars": [
+        "DOPPLER_TOKEN"
+      ],
+      "brief": null,
+      "recipe": null,
+      "display": {
+        "shape": "UNKNOWN",
+        "confidence": "unverified"
+      },
+      "shownOnce": true,
+      "listApi": null,
+      "regexFrom": "format facts from Doppler's docs (Auth Token Formats)",
+      "confidence": "docs",
+      "sources": [
+        "https://docs.doppler.com/reference/auth-token-formats"
+      ],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 49
+          },
+          {
+            "len": 53,
+            "head": "dev."
+          }
+        ]
+      }
+    },
+    {
+      "id": "soniox.project",
+      "site": "soniox",
+      "displayName": "Soniox project API key",
+      "secret": true,
+      "regex": "snx_proj_[A-Za-z0-9_.\\-]{59,249}[A-Za-z0-9_\\-]",
+      "prefixes": [
+        "snx_proj_"
+      ],
+      "length": {
+        "min": 69,
+        "max": 259
+      },
+      "alphabet": "base64url",
+      "prefixCollisions": [],
+      "envVars": [
+        "SONIOX_API_KEY"
+      ],
+      "brief": null,
+      "recipe": null,
+      "display": {
+        "shape": "UNKNOWN",
+        "confidence": "unverified"
+      },
+      "shownOnce": true,
+      "listApi": null,
+      "regexFrom": "format as reported by the maintainer: prefix snx_proj_, about 147 characters, dots allowed; the length bounds are deliberately loose",
+      "confidence": "verified",
+      "sources": [],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 147
+          },
+          {
+            "len": 147,
+            "tail": ".fake.0"
+          }
+        ]
+      }
     }
   ]
 }

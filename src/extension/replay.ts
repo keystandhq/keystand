@@ -1001,7 +1001,7 @@ export function mintAftermath(a: any): any {
   const g: any = globalThis as any;
   const doc: any = g.document;
   const KEY_RE =
-    /(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/g;
+    /(?:dp\.(?:pt|st)\.|snx_proj_)[A-Za-z0-9_.\-]{22,}[A-Za-z0-9_\-]|(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/g;
   const base = new Set(Array.isArray(a && a.baseline) ? a.baseline.map(String) : []);
   const shown = (el: any) =>
     !!(el && (el.offsetWidth || el.offsetHeight || (el.getClientRects && el.getClientRects().length)));
@@ -1491,7 +1491,7 @@ export function keyOverlay(a: any): any {
     return { ok: true, removed: true };
   }
   const KEY_RE =
-    /(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/;
+    /(?:dp\.(?:pt|st)\.|snx_proj_)[A-Za-z0-9_.\-]{22,}[A-Za-z0-9_\-]|(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/;
   const own = (el: any) =>
     [...(el.childNodes || [])].filter((n: any) => n.nodeType === 3).map((n: any) => n.data || n.textContent || "")
       .join(" ");

@@ -17,7 +17,7 @@
 // Pure, zero dependencies beyond sibling core modules; bundled into extension/injection.js (global KRI) by
 // tools/build_extension.ts. Calibrated by tests/deno/injection_test.ts + tools/injection_eval.ts (precision/recall).
 // deno-lint-ignore-file no-explicit-any
-import { DESTRUCTIVE_RE, KEY_SOURCE } from "./patterns.ts";
+import { DESTRUCTIVE_RE, DOTTED_KEY_SOURCE, KEY_SOURCE } from "./patterns.ts";
 import { fillProblem } from "./fillrules.ts";
 import { hostOf, sensitiveHost } from "./sensitive.ts";
 import { extrasOf, isStep } from "./recipe/names.ts";
@@ -1261,9 +1261,23 @@ export function strictKeyRegexBounds(regex: unknown): [number, number] | null {
  * and lower-case letters past the first character: "Internationalization" fits [A-Za-z]{20} but is no key).
  */
 export function shortKeyFits(k: string, regex: unknown): boolean {
+  if (dottedKeyFits(k, regex)) return true;
   if (shortKeyRegexMin(regex) === null || !SHORT_KEY_TOKEN.test(k)) return false;
   if (!new RegExp(`^(?:${regexCore(regex as string)})$`).test(k)) return false;
   return /\d/.test(k) || (/[a-z]/.test(k) && /[A-Z]/.test(k.slice(1)));
+}
+
+const DOTTED_KEY_FULL = new RegExp(`^(?:${DOTTED_KEY_SOURCE})$`);
+
+/** A known dotted key format (Doppler, Soniox), which the generic shape refuses at its dots: accepted only when the
+ * site's own key regex (patterns/<site>.json) also matches it in full. */
+export function dottedKeyFits(k: string, regex: unknown): boolean {
+  if (typeof regex !== "string" || !regex || !DOTTED_KEY_FULL.test(k)) return false;
+  try {
+    return new RegExp(`^(?:${regex})$`).test(k);
+  } catch {
+    return false;
+  }
 }
 
 /** Why a candidate is not the new key, or null. Never echoes the candidate. */
@@ -1285,7 +1299,7 @@ export function keyProblem(candidate: unknown, o: KeyOpts = {}): string | null {
     }
     if (!pair || !pair.test(k)) return "not key-shaped";
   }
-  if (o.prefix && !k.startsWith(o.prefix)) return `does not start with ${o.prefix}`;
+  if (o.prefix && !k.startsWith(o.prefix) && !dottedKeyFits(k, o.regex)) return `does not start with ${o.prefix}`;
   if (o.regex) {
     let re: RegExp | null = null;
     try {
@@ -1430,7 +1444,7 @@ export function hiddenTextProbe(
   const root: any = o.root || (doc && doc.body);
   const MAX = o.max || 120, MAXT = o.maxText || 400;
   const KEY_RE =
-    /(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/g;
+    /(?:dp\.(?:pt|st)\.|snx_proj_)[A-Za-z0-9_.\-]{22,}[A-Za-z0-9_\-]|(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/g;
   const mask = (s: string) => String(s || "").replace(KEY_RE, (k) => `[KEY-LIKE ${k.length} chars]`);
   const squash = (s: string) => String(s || "").replace(/\s+/g, " ").trim();
   const clip = (s: string) => (s.length > MAXT ? s.slice(0, MAXT - 1) + "…" : s);

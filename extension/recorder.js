@@ -4,7 +4,7 @@
 (() => {
   if (globalThis.__ksRecorder) return; // injected again after a same-document update: once per page
   globalThis.__ksRecorder = true;
-  const KEY_RE = /(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/g;
+  const KEY_RE = /(?:dp\.(?:pt|st)\.|snx_proj_)[A-Za-z0-9_.\-]{22,}[A-Za-z0-9_\-]|(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/g;
 
   let recording = false;
   chrome.storage.local.get("recording").then((s) => { recording = !!s.recording; if (recording) startScan(); });

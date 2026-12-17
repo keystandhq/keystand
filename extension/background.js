@@ -505,7 +505,7 @@ async function saveManual(site, recipe, token, kind, keyRegex) {
   const url = (recipe && (recipe.keysPage || recipe.startUrl)) || null;
   // kind "add": `keystand add <site> --browser` asked for this box (no run failed); else a run stopped after the mint.
   // keyRegex: the job's, kept only when strict (KRI.shortKeyRegexMin), so the paste box takes a short key (MapTiler).
-  const shortRe = typeof keyRegex === "string" && KRI.shortKeyRegexMin(keyRegex) ? keyRegex : null;
+  const shortRe = typeof keyRegex === "string" && (KRI.shortKeyRegexMin(keyRegex) || /dp\\\.|snx_proj_/.test(keyRegex)) ? keyRegex : null;
   items[site] = { site, token, url: url && onDomain(url, recipeDomains(recipe)) ? url : null, prefix: read.prefix || "", at: Date.now(), ...(kind === "add" ? { kind } : {}), ...(shortRe ? { keyRegex: shortRe } : {}) };
   await set("manual", items);
   paint();

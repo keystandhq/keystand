@@ -46,7 +46,7 @@ export function snapshotPage(opts?: SnapshotOpts): Snapshot {
   const MAX = o.maxNodes || 3000, MAXT = o.maxText || 300;
   const show = new Set((o.showValues || []).map((v) => String(v).replace(/\s+/g, " ").trim()));
   const KEY_RE =
-    /(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/g;
+    /(?:dp\.(?:pt|st)\.|snx_proj_)[A-Za-z0-9_.\-]{22,}[A-Za-z0-9_\-]|(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/g;
   // A Cloudflare account id is public (src/core/patterns.ts publicCfAccountId): kept right after
   // dash.cloudflare.com/, and on dash.cloudflare.com when labelled "Account ID" (same text or the text just before).
   const host = o.host !== undefined ? o.host : g.location ? String(g.location.hostname || "") : "";

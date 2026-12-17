@@ -2,7 +2,7 @@
 // tests/fixtures/scrub). Keeps the structure (steps, selectors, button text) and drops or masks anything
 // personal. v2 recipes (written in the keystand spelling, whatever they came in) get the same treatment for their selectors and custom-step parameters.
 // Pure: bundled into the extension too.
-import { keyRe, PLACEHOLDER_RE_G } from "./patterns.ts";
+import { maskRe, PLACEHOLDER_RE_G } from "./patterns.ts";
 import { isObj, isStr, type Obj, safeLiteral, STEP_KEYS } from "./recipe/lint_v1.ts";
 import { CUSTOM_PARAMS, STEP_KEYS_V2 } from "./recipe/lint_v2.ts";
 import { FORMAT_V2 } from "./recipe/types.ts";
@@ -54,7 +54,7 @@ const pick = (o: Obj, keys: Iterable<string>) => {
 const fillOk = (v: unknown) => isStr(v) && safeLiteral(v.replace(PLACEHOLDER_RE_G, ""));
 
 export const scrubStr = (s: string) =>
-  s.replace(SCRUB_EMAIL_RE, "[email]").replace(SCRUB_UUID_RE, "[id]").replace(keyRe("g"), "[key]")
+  s.replace(SCRUB_EMAIL_RE, "[email]").replace(SCRUB_UUID_RE, "[id]").replace(maskRe(), "[key]")
     .replace(SCRUB_DIGITS_RE, "[digits]");
 
 export function scrubDeep(x: unknown): unknown {

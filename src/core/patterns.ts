@@ -10,6 +10,11 @@ const B_END = `(?!${W})`; // Python \b after a word character
 /** Key-like strings: 24+ of [A-Za-z0-9_-] with a letter and a digit; an inner "." when 8+ key chars follow. */
 export const KEY_SOURCE =
   "(?=[A-Za-z0-9_\\-.]*\\d)(?=[A-Za-z0-9_\\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\\-]|\\.(?=[A-Za-z0-9_\\-]{8})){23,}";
+/** Dotted key formats whose random part KEY_SOURCE can split or miss at a "." (Doppler, Soniox). Masking only: the
+ * whole token goes, dots included. Accepting one as a key stays with the site's patterns/<site>.json regex. Inline
+ * copies of this alternative lead the self-contained mask literals (engine.js, snapshot.ts, scrub.js, ...). */
+export const DOTTED_KEY_SOURCE = "(?:dp\\.(?:pt|st)\\.|snx_proj_)[A-Za-z0-9_.\\-]{22,}[A-Za-z0-9_\\-]";
+export const maskRe = () => new RegExp(`${DOTTED_KEY_SOURCE}|${KEY_SOURCE}`, "g");
 export const keyRe = (flags = "g") => new RegExp(KEY_SOURCE, flags);
 export const KEY_RE = new RegExp(KEY_SOURCE);
 
@@ -36,7 +41,7 @@ export function publicCfAccountId(s: string, off: number, k: string, cfDash: boo
  * the text is from dash.cloudflare.com (default: the string itself names that host). */
 export function maskKeyLike(s: string, cfDash: boolean = s.includes("dash.cloudflare.com")): string {
   return s.replace(
-    keyRe("g"),
+    maskRe(),
     (k: string, off: number) =>
       publicCfAccountId(s, off, k, cfDash)
         ? k
