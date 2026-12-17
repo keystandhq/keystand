@@ -2846,8 +2846,8 @@ pwTest({
     // Honeycomb's shape: the steps walk from the home page to the keys list, and the list draws the new row only on a load
     const home = `<!doctype html><title>home</title><a href="/env/keys">View API keys</a>`;
     const keys = `<!doctype html><title>keys</title><button id=mk>Create</button><div id=out></div>
-      <table><tbody id=tb></tbody></table>
-      <script>if(localStorage.k) tb.innerHTML='<tr><td>'+localStorage.k+'</td><td><button>Delete</button></td></tr>';
+      <table><tbody id=tb></tbody></table><p id=none>No API keys yet</p>
+      <script>if(localStorage.k) none.remove(), tb.innerHTML='<tr><td>'+localStorage.k+'</td><td><button>Delete</button></td></tr>';
       mk.onclick=()=>{localStorage.k='ks-test-pin';out.innerHTML='<code>hcaik_'+'Zq9XvB3nT7mLpR2sKd8WcwXyZ'+'</code>'}</script>`;
     const plan = mini("walk", [
       { type: "click", selectors: [["text/View API keys"]] },
@@ -2873,6 +2873,183 @@ pwTest({
     });
   },
 });
+
+// An account's very first key: the list is empty before the create click, and only a list that said so is a "before".
+const FIRST = {
+  row: `tb.innerHTML=row(name,'wXyZ'); list.hidden=false; none.remove()`,
+  second: `tb.innerHTML=row(name,'wXyZ')+row('someone-else','q9Rt'); list.hidden=false; none.remove()`,
+  feed: `feed.innerHTML='<li>Created API key '+name+'</li>'`,
+};
+const firstKeyList = (empty: string, after: string, o: { form?: "page"; path?: string } = {}) => (r: any) => {
+  const path = new URL(r.request().url()).pathname;
+  const keys = o.path ?? "/keys";
+  const create = `<input name=name><button id=mk>Create key</button><div id=out></div>`;
+  const body = o.form && path === `${keys}/new`
+    ? `<!doctype html><title>new</title>${create}<a id=done href="${keys}">Done</a>
+<script>mk.onclick=()=>{localStorage.made=document.querySelector('input').value;out.innerHTML='<code>fk_'+'Zq9XvB3nT7mLpR2sKd8WcwXyZ'+'</code>'}</script>`
+    : path === keys
+    ? `<!doctype html><title>keys</title><h1>API keys</h1>
+${o.form ? `<a href="${keys}/new">New key</a>` : create}
+<table id=list><thead><tr><th>Name</th><th>Key</th><th></th></tr></thead><tbody id=tb></tbody></table>
+<div id=none>${empty}</div><ul id=feed></ul>
+<script>
+ const row=(n,t)=>'<tr><td>'+n+'</td><td>fk_...'+t+'</td><td><button>Delete</button></td></tr>';
+ const show=(name)=>{${after}};
+ if (localStorage.made) show(localStorage.made);
+ ${
+      o.form
+        ? ""
+        : "mk.onclick=()=>{out.innerHTML='<code>fk_'+'Zq9XvB3nT7mLpR2sKd8WcwXyZ'+'</code>'; show(document.querySelector('input').value)};"
+    }
+</script>`
+    : `<!doctype html><title>home</title><h1>Projects</h1><a href="${keys}">Open API keys</a>`;
+  return r.fulfill({ status: 200, contentType: "text/html", body });
+};
+const fillMint: unknown[] = [
+  { type: "customStep", name: "keystand.fill", parameters: { selectors: sel("input"), value: "{label}" } },
+  { type: "customStep", name: "keystand.mint", parameters: { selectors: [["text/Create key"]] } },
+  { type: "customStep", name: "keystand.readKey", parameters: { prefix: "fk_" } },
+];
+const firstRevoke = { rowText: "{label}", rowButton: "Delete", confirmButton: "Delete" };
+const TRIGGER_EMPTY = `<table><tbody><tr><td colspan=3><h2>Create an API key for your backend</h2>
+<p>Create an API key so your backend can authenticate.</p><button>Create API key</button></td></tr></tbody></table>`;
+
+const firstKeyCases: Array<{
+  title: string;
+  pinned: boolean;
+  empty: string;
+  after: string;
+  keysPage: string;
+  startUrl?: string;
+  path?: string;
+  form?: "page";
+  steps?: unknown[];
+}> = [
+  {
+    title: "the keys page is the front door and the run walks to an empty list (Trigger.dev)",
+    pinned: true,
+    empty: TRIGGER_EMPTY,
+    after: FIRST.row,
+    keysPage: "https://first.test/",
+    path: "/o/acme/p/one/apikeys",
+    steps: [{ type: "click", selectors: [["text/Open API keys"]] }, ...fillMint],
+  },
+  {
+    title: "a create page of its own, from a list that says it is empty (Axiom, Mistral)",
+    pinned: true,
+    empty: "<p>No API keys yet</p>",
+    after: FIRST.row,
+    keysPage: "https://first.test/keys",
+    startUrl: "https://first.test/keys",
+    form: "page",
+    steps: [
+      { type: "click", selectors: [["text/New key"]] },
+      ...fillMint,
+      { type: "click", selectors: [["text/Done"]] },
+    ],
+  },
+  {
+    title: "a create page of its own, from an empty list on an address the recipe doesn't name (Sanity)",
+    pinned: true,
+    empty: "<h3>No API tokens yet</h3>",
+    after: FIRST.row,
+    keysPage: "https://first.test/manage",
+    startUrl: "https://first.test/manage",
+    path: "/o/acme/tokens",
+    form: "page",
+    steps: [
+      { type: "click", selectors: [["text/Open API keys"]] },
+      { type: "click", selectors: [["text/New key"]] },
+      ...fillMint,
+      { type: "click", selectors: [["text/Done"]] },
+    ],
+  },
+  {
+    title: "the list failed to load before the create click",
+    pinned: false,
+    empty: "<p>We could not load your API keys. Try again</p>",
+    after: FIRST.row,
+    keysPage: "https://first.test/keys",
+  },
+  {
+    title: "the list was still loading at the create click",
+    pinned: false,
+    empty: '<p>No API keys yet</p><div role=progressbar style="width:40px;height:8px"></div>',
+    after: FIRST.row,
+    keysPage: "https://first.test/keys",
+  },
+  {
+    title: "the list showed nothing at all, not even that it is empty",
+    pinned: false,
+    empty: "",
+    after: FIRST.row,
+    keysPage: "https://first.test/keys",
+  },
+  {
+    title: "a create page of its own, and the list never said it was empty",
+    pinned: false,
+    empty: "",
+    after: FIRST.row,
+    keysPage: "https://first.test/keys",
+    startUrl: "https://first.test/keys",
+    form: "page",
+    steps: [
+      { type: "click", selectors: [["text/New key"]] },
+      ...fillMint,
+      { type: "click", selectors: [["text/Done"]] },
+    ],
+  },
+  {
+    title: "a second unknown key appeared beside ours",
+    pinned: false,
+    empty: "<p>No API keys yet</p>",
+    after: FIRST.second,
+    keysPage: "https://first.test/keys",
+  },
+  {
+    title: "our name is only in an activity feed, the list still says it is empty",
+    pinned: false,
+    empty: "<p>No API keys yet</p>",
+    after: FIRST.feed,
+    keysPage: "https://first.test/keys",
+  },
+  {
+    title: "our name is only in an activity feed, and the list says nothing",
+    pinned: false,
+    empty: "",
+    after: FIRST.feed,
+    keysPage: "https://first.test/keys",
+  },
+];
+
+for (const c of firstKeyCases) {
+  pwTest({
+    name: `playwright pin, first key: ${c.title}: ${c.pinned ? "pinned" : "not pinned"}`,
+    ignore: !HAVE,
+    async fn() {
+      const path = c.path ?? "/keys";
+      const plan = mini("first", c.steps ?? fillMint, {
+        startUrl: c.startUrl ?? (c.path ? "https://first.test/" : "https://first.test/keys"),
+        keysPage: c.keysPage,
+        revoke: firstRevoke,
+      });
+      await withPage("first.test", { "/**": firstKeyList(c.empty, c.after, { form: c.form, path }) }, async (page) => {
+        const made = await runPlan(page, plan, {
+          mode: "mint",
+          label: "ks-test-first",
+          approveMint: () => Promise.resolve(true),
+        });
+        assertEquals(made.status, "minted", made.error);
+        made.takeKey();
+        if (!c.pinned) return void assertEquals(made.pin, null);
+        assertEquals(made.pin?.sawBefore, true);
+        assertEquals(made.pin?.newRows.map((r) => r.display), ["fk_...wXyZ"]);
+        assert(made.pin?.newRows[0].text?.includes("ks-test-first"));
+        assertEquals(made.pin?.listUrl, `https://first.test${path}`);
+      });
+    },
+  });
+}
 
 // Netlify's shape, seen live 2026-12-17: the keys list is one page, "New access token" goes to a create page of its own,
 // and the list draws the name in an <h4> with an inline-block "Expires Soon" badge straight after it (no space).
