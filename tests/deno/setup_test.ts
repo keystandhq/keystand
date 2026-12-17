@@ -275,7 +275,7 @@ Deno.test("setup: a fresh run at a terminal fits one screen (at most 25 non-empt
   const lines = w.outs.join("\n").split("\n").filter((l) => l.trim());
   assert(lines.length <= 25, lines.join("\n"));
   const text = lines.join("\n");
-  for (const h of ["1/3  Let Keystand use your Chrome?", "2/3  How much can your agent", "3/3  Let Claude Code run"]) {
+  for (const h of ["1/3  Let Keystand use your Chrome?", "2/3  How much should Keystand", "3/3  Let Claude Code run"]) {
     assert(text.includes(h), text);
   }
   assert(!/permissions|Cursor|Codex|\/docs\//.test(text), text);
@@ -298,7 +298,7 @@ Deno.test("setup: no Claude Code here (no ~/.claude, no claude on PATH): no ques
   const asked: string[] = [];
   assertEquals(await cmdSetup(w.c, [], {}, io(w, term(true, [["n to skip", "n"]], asked))), 0);
   const text = w.outs.join("\n");
-  assert(text.includes("2/2  How much can your agent"), text);
+  assert(text.includes("2/2  How much should Keystand"), text);
   assert(!text.includes("Claude Code"), text);
   assert(!(await exists(`${w.home}/.claude`)));
   // claude on PATH alone counts as Claude Code

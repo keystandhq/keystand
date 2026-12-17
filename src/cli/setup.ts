@@ -410,7 +410,7 @@ export async function cmdSetup(c: Ctx, rest: string[], flags: Flags, io: SetupIO
     c.out("");
   }
   if (steps[1]) {
-    c.out(`${head()}How much can your agent do on its own?`);
+    c.out(`${head()}How much should Keystand do for you?`);
     c.out("");
     c.out(`${pad}1  Everything: sign up and accept sites' terms, make keys, delete the keys it made`);
     c.out(`${pad}2  Make keys, but ask me before signing up or deleting`);
