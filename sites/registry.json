@@ -1706,6 +1706,24 @@
       "evidence": [
         "recipes/checkly.json (maintainer-verified: key)"
       ]
+    },
+    "smallest": {
+      "domains": [
+        "smallest.ai"
+      ],
+      "reviewed": "2026-12-17",
+      "evidence": [
+        "recipes/smallest.json (maintainer-verified: key)"
+      ]
+    },
+    "plunk": {
+      "domains": [
+        "useplunk.com"
+      ],
+      "reviewed": "2026-12-17",
+      "evidence": [
+        "recipes/plunk.json (maintainer-verified: key)"
+      ]
     }
   }
 }

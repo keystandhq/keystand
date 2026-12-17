@@ -4393,6 +4393,46 @@
           "result": "Recipe verified at level key with Google SSO (recipes/supermemory.json verified.notes)"
         }
       ]
+    },
+    "smallest": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to the site with Google (Keystand signs in through your browser)"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-17",
+          "result": "Recipe verified at level key with Google SSO (recipes/smallest.json verified.notes)"
+        }
+      ]
+    },
+    "plunk": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to the site with Google (Keystand signs in through your browser)"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-17",
+          "result": "Recipe verified at level key with Google SSO (recipes/plunk.json verified.notes)"
+        }
+      ]
     }
   }
 }
