@@ -786,6 +786,36 @@ Deno.test({
   },
 });
 
+// Appwrite's shape: the whole row is a div with role=button (it opens the key), so its text holds the row button's word too
+const CLICKABLE_LIST = (rows: Array<{ name: string; button: boolean }>) =>
+  DIV_LIST(rows).replace(
+    `'<div><div>'+r.name+'</div><div>Never used</div></div>'+(r.button?'<button>Delete</button>':'')`,
+    `'<div role=button style="display:flex;align-items:center;justify-content:space-between;height:44px"><div>'+r.name+'</div><span>Never used</span>'+(r.button?'<div><button>Delete</button></div>':'')+'</div>'`,
+  );
+
+Deno.test({
+  name: "playwright revoke: rows that are themselves role=button: only the button inside our row is pressed",
+  ignore: !HAVE,
+  async fn() {
+    await withPage("divs.test", { "/**": CLICKABLE_LIST([{ name: "ks-test-ours", button: true }]) }, async (page) => {
+      const r = await runRevoke(page, divTarget, divOpts);
+      assertEquals(r.status, "revoked", r.reason);
+    });
+    const two = [{ name: "production", button: true }, { name: "ks-test-ours", button: true }];
+    await withPage("divs.test", { "/**": CLICKABLE_LIST(two) }, async (page) => {
+      const r = await runRevoke(page, divTarget, divOpts);
+      assertEquals(r.status, "revoked", r.reason);
+      assertEquals(await page.evaluate(() => JSON.parse(sessionStorage.rows)), [two[0]]);
+    });
+    const bare = [{ name: "ks-test-ours", button: false }, { name: "production", button: true }];
+    await withPage("divs.test", { "/**": CLICKABLE_LIST(bare) }, async (page) => {
+      const r = await runRevoke(page, divTarget, divOpts);
+      assert(r.status !== "revoked", JSON.stringify(r));
+      assertEquals(await page.evaluate(() => (globalThis as any).pressed), []);
+    });
+  },
+});
+
 Deno.test({
   name:
     "playwright run: a new key shown masked behind the dialog's one Show button is revealed and read; two such buttons are not guessed between",
