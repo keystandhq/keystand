@@ -29,6 +29,7 @@ import { projectPolicy } from "./telemetry.ts";
 import { call, type Ctx, UsageError } from "./next.ts";
 import { loadTerms } from "./terms.ts";
 import { scan } from "../helper/projectscan.ts";
+import { browserIsPlaywright } from "../helper/phase4.ts";
 
 type Obj = Record<string, any>;
 export const SCHEMA = "keystand.plan/1";
@@ -108,6 +109,8 @@ export interface PlanData {
   projectPolicy: unknown;
   profile: string | null; // --profile
   helper: Obj[] | null; // the helper's /profiles answer; null = not running
+  /** this run's browser is Playwright: nothing about the Keystand extension (its pairing, profile or engine) applies */
+  playwright?: boolean;
   ledger: Obj[];
   sitesDoc: sites.SitesDoc;
   manual: sites.Manual;
@@ -351,7 +354,7 @@ export async function buildPlan(inputs: string[], d: PlanData): Promise<Obj> {
     // 4. Keystand knows the site: what stands between the human and a new key
     row.mints = true;
     let target: string | null = d.profile;
-    if (d.helper && live.length) {
+    if (d.helper && live.length && !d.playwright) {
       const rt = sites.route(
         d.sitesDoc,
         d.manual,
@@ -494,7 +497,7 @@ export async function buildPlan(inputs: string[], d: PlanData): Promise<Obj> {
         order: 0,
         sites: minting.map((x) => x.site!),
       });
-    } else if (!live.length) {
+    } else if (!live.length && !d.playwright) {
       items.set("pair", {
         id: "pair",
         text:
@@ -662,6 +665,7 @@ export interface PlanDeps {
   projectPolicy?: unknown;
   access?: A.Loaded;
   domains?: Record<string, string[]>;
+  playwright?: boolean;
 }
 
 /** Everything plan reads, from disk (and the helper's /profiles when it answers). */
@@ -689,6 +693,7 @@ export async function gather(c: Ctx, profile: string | null, deps: PlanDeps = {}
     projectPolicy: "projectPolicy" in deps ? deps.projectPolicy : await projectPolicy(),
     profile,
     helper: await helper(),
+    playwright: deps.playwright ?? await browserIsPlaywright(c.home, Deno.cwd()),
     ledger: led,
     sitesDoc: sites.normalize(await readJson(join(c.home, "sites.json"))),
     manual: manual && typeof manual === "object" && !Array.isArray(manual) ? manual as sites.Manual : {},

@@ -556,3 +556,13 @@ Deno.test("plan text: READY is one line per method; every checklist step printed
   const n = p.beforeYouStart.findIndex((c: Obj) => c.blocking && c.sites.includes("bravo")) + 1;
   assert(new RegExp(`\\n  bravo +after step ${n} below`).test(t), t);
 });
+
+Deno.test("plan: with Playwright as the browser, the Keystand extension's age or absence blocks nothing", async () => {
+  const w = await world();
+  const old = () => Promise.resolve([{ profile: "me@example.com", engine: 1 }]);
+  let p = await plan(w, ["alpha"], { helper: old, playwright: true });
+  assert(!JSON.stringify(p).includes("Update the Keystand extension"));
+  assertEquals(row(p, "alpha").steps, []);
+  p = await plan(w, ["alpha"], { helper: () => Promise.resolve([]), playwright: true });
+  assert(!JSON.stringify(p).includes('"pair"'));
+});
