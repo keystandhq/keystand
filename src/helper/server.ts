@@ -14,6 +14,7 @@
 // Nothing here writes profiles.json (manual and authoritative: only `keystand profiles set|unset` does); sites.json
 // (what each Chrome profile is signed in to) is learned here: a poll, a probe, a canary, a mint, a revoke. `check`
 // writes validity to the ledger under its flock.
+import { MULTI_TENANT } from "../core/pyurl.ts";
 import * as fs from "../core/fs.ts";
 import { isAbsolute, join } from "../core/path.ts";
 import { dumps } from "../core/pyjson.ts";
@@ -163,6 +164,7 @@ const json = (status: number, body?: unknown) =>
     headers: { "Content-Type": "application/json" },
   });
 
+const multiTenantRoot = (d: string) => MULTI_TENANT.some((m) => d === m || d.endsWith("." + m));
 export const tokenPath = (home: string) => join(home, "next", "cli.token");
 const pairingsPath = (home: string) => join(home, "next", "pairings.json");
 
@@ -1390,7 +1392,7 @@ export class Helper {
             `${p.hostname} is a provider sign-in page: never an open target (it comes as the site's own redirect; ` +
             "then `keystand signin` acts there)";
         } else if (sensitiveHost(u)) why = `${p.hostname} is a sensitive site (mail, calendar, banking, passwords)`;
-        else if (!s.domains.some((d) => p.hostname === d || p.hostname.endsWith("." + d))) {
+        else if (!s.domains.some((d) => p.hostname === d || (p.hostname.endsWith("." + d) && !multiTenantRoot(d)))) {
           why = `${p.hostname} is not one of ${s.site}'s domains (${s.domains.join(", ")})`;
         }
       } catch {

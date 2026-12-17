@@ -570,12 +570,44 @@ export function doStepFor(op: Op, mark: string, label: string | null, extra: Rec
 
 // ---------------------------------------------------------------- pure: the session-bound drive surface
 /** https, no userinfo or port, host equal to or under one of the domains (the recipe engine's rule). */
+// Roots where anyone can get a subdomain (same list as extension/background.js): never "a subdomain of the site".
+const SHARED_ROOTS = [
+  "atlassian.net",
+  "fal.run",
+  "railway.app",
+  "weaviate.cloud",
+  "amazonaws.com",
+  "appspot.com",
+  "azurewebsites.net",
+  "cloudfront.net",
+  "deno.dev",
+  "firebaseapp.com",
+  "fly.dev",
+  "herokuapp.com",
+  "hf.space",
+  "modal.run",
+  "netlify.app",
+  "ngrok-free.app",
+  "ngrok.io",
+  "onrender.com",
+  "pages.dev",
+  "repl.co",
+  "replit.app",
+  "supabase.co",
+  "vercel.app",
+  "web.app",
+  "workers.dev",
+];
 export function onDomains(url: unknown, domains: unknown): boolean {
   try {
     const u = new URL(String(url));
     const h = u.hostname.toLowerCase();
     return u.protocol === "https:" && !u.username && !u.password && !u.port &&
-      Array.isArray(domains) && domains.some((d: any) => typeof d === "string" && (h === d || h.endsWith("." + d)));
+      Array.isArray(domains) && domains.some((d: any) =>
+        typeof d === "string" && (h === d || (h.endsWith("." + d) && !SHARED_ROOTS.some((m) =>
+          d === m || d.endsWith("." + m)
+        )))
+      );
   } catch {
     return false;
   }

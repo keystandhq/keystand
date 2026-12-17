@@ -67,12 +67,18 @@ function signInProvider(url) {
   return null;
 }
 
+// Roots where anyone can get a subdomain (same list as background.js): never "a subdomain of the site".
+const SIGNIN_SHARED_ROOTS = ["atlassian.net", "fal.run", "railway.app", "weaviate.cloud", "amazonaws.com", "appspot.com", "azurewebsites.net", "cloudfront.net", "deno.dev", "firebaseapp.com", "fly.dev", "herokuapp.com", "hf.space", "modal.run", "netlify.app", "ngrok-free.app", "ngrok.io", "onrender.com", "pages.dev", "repl.co", "replit.app", "supabase.co", "vercel.app", "web.app", "workers.dev"];
+function signInUnder(h, d) {
+  return h === d || (h.endsWith("." + d) && !SIGNIN_SHARED_ROOTS.some((m) => d === m || d.endsWith("." + m)));
+}
+
 // Where the tab is for sign-in: "site" (on the recipe's domains), "provider", or null (refuse: off-domain).
 function signInWhere(url, domains) {
   try {
     const u = new URL(url);
     const h = u.hostname.toLowerCase();
-    if (u.protocol === "https:" && !u.username && !u.password && !u.port && (domains || []).some((d) => h === d || h.endsWith("." + d))) return "site";
+    if (u.protocol === "https:" && !u.username && !u.password && !u.port && (domains || []).some((d) => signInUnder(h, d))) return "site";
   } catch (_) { return null; }
   return signInProvider(url) ? "provider" : null;
 }
@@ -178,7 +184,7 @@ function trackedDest(u, domains) {
       const d = new URL(s);
       if (d.protocol !== "https:" || d.username || d.password) return null;
       const h = d.hostname.toLowerCase();
-      return (domains || []).some((x) => h === x || h.endsWith("." + x)) ? d : null;
+      return (domains || []).some((x) => signInUnder(h, x)) ? d : null;
     } catch (_) { return null; }
   };
   const cands = [...u.searchParams.values()];
@@ -205,7 +211,7 @@ function signInMagicPick(links, domains) {
     try { u = new URL(l.href); } catch (_) { continue; }
     const text = String(l.text || "").slice(0, 200);
     const h = u.hostname.toLowerCase();
-    let onDomain = (domains || []).some((d) => h === d || h.endsWith("." + d));
+    let onDomain = (domains || []).some((d) => signInUnder(h, d));
     let href = u.href;
     let checkPath = u.pathname;
     // Unwrap both off-domain ESP click-trackers and on-domain click-trackers (e.g. Rails Ahoy

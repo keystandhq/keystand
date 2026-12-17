@@ -852,11 +852,38 @@ var KR6 = (() => {
       ...extra
     };
   }
+  var SHARED_ROOTS = [
+    "atlassian.net",
+    "fal.run",
+    "railway.app",
+    "weaviate.cloud",
+    "amazonaws.com",
+    "appspot.com",
+    "azurewebsites.net",
+    "cloudfront.net",
+    "deno.dev",
+    "firebaseapp.com",
+    "fly.dev",
+    "herokuapp.com",
+    "hf.space",
+    "modal.run",
+    "netlify.app",
+    "ngrok-free.app",
+    "ngrok.io",
+    "onrender.com",
+    "pages.dev",
+    "repl.co",
+    "replit.app",
+    "supabase.co",
+    "vercel.app",
+    "web.app",
+    "workers.dev"
+  ];
   function onDomains(url, domains) {
     try {
       const u = new URL(String(url));
       const h = u.hostname.toLowerCase();
-      return u.protocol === "https:" && !u.username && !u.password && !u.port && Array.isArray(domains) && domains.some((d) => typeof d === "string" && (h === d || h.endsWith("." + d)));
+      return u.protocol === "https:" && !u.username && !u.password && !u.port && Array.isArray(domains) && domains.some((d) => typeof d === "string" && (h === d || h.endsWith("." + d) && !SHARED_ROOTS.some((m) => d === m || d.endsWith("." + m))));
     } catch {
       return false;
     }
