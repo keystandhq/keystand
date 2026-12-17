@@ -605,7 +605,7 @@ Deno.test("muse phases: every click Playwright made in the create phase is a ste
     click({ text: "Create key", creates_key: true }),
     click({ text: "Copy" }),
     click({ text: "I have stored this somewhere safe" }),
-    click({ selector: "[data-testid=\"ack\"]", selectorOk: "ok", el: { tag: "div" } }),
+    click({ selector: '[data-testid="ack"]', selectorOk: "ok", el: { tag: "div" } }),
     click({ el: { tag: "div" } }),
     click({ text: "Take me back" }),
   ] as RecRow[]);
