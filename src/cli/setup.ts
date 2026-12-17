@@ -382,7 +382,9 @@ export async function cmdSetup(c: Ctx, rest: string[], flags: Flags, io: SetupIO
       }
       const [pc, r] = await io.call("POST", "/pair/confirm", { code }, 10000);
       if (pc === 200) {
-        c.out(`Connected: ${r?.profile ?? "?"}\n`);
+        c.out(`Connected: ${r?.profile ?? "?"}`);
+        if (r?.extension) c.out(`Extension id ${r.extension} (it should be Keystand in chrome://extensions)`);
+        c.out("");
         s = await gather(c, io);
         break;
       }

@@ -328,7 +328,12 @@ Deno.test("helper: drive - fill follows the lint fill rules; snapshot shows only
 
 Deno.test("helper: no screenshot route for agents; the human-only debug path refuses during a mint", async () => {
   const t = await boot();
-  const fake = await pairFake(t, () => ({ data: { png: "data:image/png;base64,AAAA", masked: 2 } }));
+  let allow = false;
+  const fake = await pairFake(
+    t,
+    (j: { cmd?: string }) =>
+      j.cmd === "approve" ? { data: { approved: allow } } : { data: { png: "data:image/png;base64,AAAA", masked: 2 } },
+  );
   try {
     for (const p of ["/screenshot", "/drive/screenshot", "/drive/capture"]) {
       assertEquals((await t.asCli("POST", p, {})).status, 404, p);
@@ -339,6 +344,9 @@ Deno.test("helper: no screenshot route for agents; the human-only debug path ref
     t.h.inflightMint = 1;
     assertEquals((await t.asCli("POST", "/debug/screenshot", { confirm: "human" })).status, 409);
     t.h.inflightMint = 0;
+    assertEquals((await t.asCli("POST", "/debug/screenshot", { confirm: "human" })).status, 403, "denied in the popup");
+    assert(!fake.jobs.some((j: { cmd?: string }) => j.cmd === "debug-screenshot"));
+    allow = true;
     const ok = await t.asCli("POST", "/debug/screenshot", { confirm: "human" });
     assertEquals([ok.status, ok.body.masked], [200, 2]);
     assertEquals(fake.jobs.at(-1).cmd, "debug-screenshot");

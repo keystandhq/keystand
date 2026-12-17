@@ -241,6 +241,9 @@ export async function cmdPair(c: Ctx, pos: string[], flags: Record<string, strin
   if (r[0] < 300) await setBackend(c.home, "keystand").catch(() => {}); // the last pairing decides the browser
   return report(c, r[0], r[1], asJson, (d) => [
     `paired: the Keystand extension in Chrome profile ${d.profile} (engine ${d.engine}, extension ${d.version})`,
+    ...(d.extension
+      ? [`extension id: ${d.extension}`, "Not Keystand in chrome://extensions? Undo it: keystand pair revoke --all"]
+      : []),
   ]);
 }
 
@@ -269,6 +272,7 @@ export async function cmdSession(c: Ctx, pos: string[], flags: Record<string, st
     if (!site) throw new UsageError("session start <site> [--label L] [--domains a.com,b.com] [--profile EMAIL]");
     const profile = typeof flags["--profile"] === "string" ? flags["--profile"] : env("PROFILE");
     const r = await req(c, "POST", "/session/start", {
+      cwd: Deno.cwd(),
       site,
       ...(profile ? { profile } : {}),
       ...(typeof flags["--session"] === "string" ? { session: flags["--session"] } : {}),

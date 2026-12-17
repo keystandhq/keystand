@@ -28,6 +28,17 @@ RELEASE_SSH_KEY="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIN9031sJ4Uh/YFAnk6u4xsjV8Cs
 RELEASE_SPKI="MCowBQYDK2VwAyEA33TfWwnhSH9gUCeTq7jGyNXwKzpF2leg4d+7BRv5XRg="
 HELP_VERIFY="https://github.com/$REPO/blob/main/SECURITY.md#verifying-keystand"
 
+MIN_VERSION="1.0.11" # raised with each release
+
+# older_than A B: is dotted version A lower than B?
+older_than() {
+  awk -v a="$1" -v b="$2" 'BEGIN {
+    split(a, x, "."); split(b, y, ".")
+    for (i = 1; i <= 3; i++) { if (x[i] + 0 < y[i] + 0) exit 0; if (x[i] + 0 > y[i] + 0) exit 1 }
+    exit 1
+  }'
+}
+
 say() { printf '%s\n' "$*"; }
 die() {
   printf 'keystand install: %s\n' "$*" >&2
@@ -68,6 +79,10 @@ main() {
   version=${version#v}
   if [ -z "$version" ]; then
     version=$(latest_version)
+    # "latest" comes from an unsigned redirect: an old release is validly signed, so refuse to be sent back to one
+    if [ -z "${KEYSTAND_INSTALL_TEST:-}" ] && older_than "$version" "$MIN_VERSION"; then
+      die "GitHub says the latest Keystand is $version, but this installer expects $MIN_VERSION or newer; not installing"
+    fi
   fi
   case "$version" in
     [0-9]*) ;;

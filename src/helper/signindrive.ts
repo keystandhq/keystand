@@ -1,3 +1,4 @@
+import { MULTI_TENANT } from "../core/pyurl.ts";
 // Drive on sign-in pages and `keystand signin` (docs/agent-sign-in.md "Driving sign-in pages"). The extension runs
 // the get job's policy-gated sign-in routine (extension/signin.js, background.js trySignIn) on the session's tab with
 // the policy the helper computes for the pulling profile; these helpers shape what goes back to the agent: fixed
@@ -119,6 +120,9 @@ function baseDomain(host: string): string {
 /** May a caller name this sender for a session on these domains? Only mail from the site itself. A recipe may name
  *  another sender (it is signed or reviewed); a caller, which may be a steered agent, may not. */
 export function senderFitsSite(sender: string, domains: unknown): boolean {
+  // on a shared platform the neighbours are other people: no caller-named sender at all
+  const given = Array.isArray(domains) ? domains.map(String) : [];
+  if (given.some((d) => MULTI_TENANT.some((r) => d === r || d.endsWith("." + r)))) return false;
   if (!SENDER_RE.test(sender) || !Array.isArray(domains)) return false;
   const base = baseDomain(sender.slice(sender.indexOf("@") + 1));
   return domains.some((d) => typeof d === "string" && baseDomain(d) === base);

@@ -37,6 +37,12 @@ just as it can read one from `.env`. The same is true of `secret-tool` on Linux 
 "The agent never sees the key" means Keystand never hands the key to the agent. If you want a key that your agent
 cannot fetch, use a store that asks you before every read, and don't leave that store unlocked for the agent.
 
+## What same-user programs can do
+
+Keystand's approvals hold against an agent that uses Keystand's commands. A program that runs as you with full shell
+access can read Keystand's files, edit its settings and listen on its local port, as it could for any app of yours. If
+you don't want that, sandbox the agent.
+
 ## Recipes and trust
 
 Only recipes verified and signed by the maintainer are shipped in the feed. Recipe submissions are leads: they are re-verified and re-signed, never merged or signed as-is. If you believe a published recipe is malicious or unsafe, report it privately as above.

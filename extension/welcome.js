@@ -10,7 +10,7 @@ const $ = (id) => document.getElementById(id);
 const ext = typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.id ? chrome : null;
 
 const CONSENT_VERSION = "automation-3"; // keep in step with background.js (automation-2 still counts, without the age statement)
-const TERMS_VERSION = "2026-12-14"; // legal/terms.md "Version:"
+const TERMS_VERSION = "2026-12-17"; // legal/terms.md "Version:"
 
 // Step 1 shows the one-liner for this computer: macOS and Linux (sh) or Windows (PowerShell). The page above it
 // (welcome.html) carries the macOS/Linux text, so a page that never runs this script is still right for most people.

@@ -5,7 +5,7 @@
 //                TRUSTED_KEYS holds the placeholder, exactly as in the Python build)
 // Every candidate, whatever its source, runs capped by the domain ceiling (src/core/ceiling.ts): its domains are the
 // declared ones under the baked registry's domains for the site, and `site` is the name it was resolved under.
-import { clampRecipe } from "./ceiling.ts";
+import { clampRecipe, unlistedFeedProblem } from "./ceiling.ts";
 import * as fs from "./fs.ts";
 import { join, stem } from "./path.ts";
 import { recipeHash } from "./pyjson.ts";
@@ -115,6 +115,11 @@ export async function recipeCandidates(site: string, p: Places): Promise<[Obj, M
   for (const [source, b] of await officialBundles(p)) {
     const e = b.recipes[site];
     if (e && (e.minEngine ?? 1) <= ENGINE) {
+      const bad = unlistedFeedProblem(site, e.recipe?.domains);
+      if (bad) {
+        warn(`keystand: warning: the ${source} recipe for ${site} was skipped: ${bad}`);
+        continue;
+      }
       out.push([clampRecipe(site, e.recipe), { source, version: b.version, hash: e.hash, level: e.verified ?? null }]);
     }
   }

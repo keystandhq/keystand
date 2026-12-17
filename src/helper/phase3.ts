@@ -183,7 +183,9 @@ export async function gatedApprove(
   }
   // Playwright with no Keystand extension connected: there is no popup to click, so the person says yes at the terminal
   const noPopup = o.pw === true && !h.connected().length;
-  if (!o.hostile && (mode === "terminal" || noPopup)) {
+  // A typed yes comes in as a field of the request, which any program holding the CLI token can set. With the extension
+  // connected there is a popup, which it can't click, so terminal mode asks there.
+  if (!o.hostile && (noPopup || (mode === "terminal" && !h.connected().length))) {
     if (o.terminalYes === true) return { ok: true, why: `${what} approved at the terminal` };
     return {
       ok: false,

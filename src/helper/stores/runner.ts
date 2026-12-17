@@ -50,10 +50,10 @@ export class Result {
   }
   safeErr(secrets: SecretLike[] = [], limit = 200): string {
     const src = this.err.length ? this.err : this.out;
-    const t = dec.decode(src).trim();
+    // redact before cutting to one line: the last line of a multi-line secret would not match the whole value
+    const t = redact(dec.decode(src), [...secrets, ...this.secrets]).trim();
     const lines = t ? t.split(/\r\n|\n|\r/) : [];
-    const msg = lines.length ? lines[lines.length - 1] : `exit ${this.rc}`;
-    return redact(msg, [...secrets, ...this.secrets]).slice(0, limit);
+    return (lines.length ? lines[lines.length - 1] : `exit ${this.rc}`).slice(0, limit);
   }
 }
 

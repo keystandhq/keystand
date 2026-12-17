@@ -297,24 +297,24 @@ Deno.test({
       await cfg({ policy: {}, profilePolicy: { "me@example.com": { mint_approval: "trusted" } } });
       r = await t.post("/drive/click", { ref: "e4", mint: true });
       assertEquals([r.status, asked(), clicks()], [200, 4, 3], r.text);
-      // terminal: refused before anything is clicked unless the CLI asked a person at its TTY
+      // terminal with the extension connected: it asks in the popup, and a terminal_yes in the request doesn't count
       await cfg({ policy: { mint_approval: "terminal" } });
       r = await t.post("/drive/click", { ref: "e4", mint: true });
-      assertEquals([r.status, r.body.kind, asked(), clicks()], [403, "needs-terminal", 4, 3], r.text);
+      assertEquals([r.status, asked(), clicks()], [403, 5, 3], r.text);
       r = await t.post("/drive/click", { ref: "e4", mint: true, terminal_yes: true });
-      assertEquals([r.status, asked(), clicks()], [200, 4, 4], r.text);
+      assertEquals([r.status, asked(), clicks()], [403, 6, 3], r.text);
       // a broken config fails closed: the popup
       await Deno.writeTextFile(`${t.kr}/config.json`, JSON.stringify({ policy: { mint_approval: "yolo" } }));
       r = await t.post("/drive/click", { ref: "e4", mint: true });
-      assertEquals([r.status, asked(), clicks()], [403, 5, 4], r.text);
+      assertEquals([r.status, asked(), clicks()], [403, 7, 3], r.text);
       // delete_click_approval: popup by default (denied: nothing clicked); trusted: no popup
       await cfg({ policy: {} });
       r = await t.post("/drive/rowclick", { siteKeyId: "key_123", text: "Delete" });
-      assertEquals([r.status, asked()], [403, 6], r.text);
+      assertEquals([r.status, asked()], [403, 8], r.text);
       assert(!t.jobs.some((j) => j.cmd === "rowclick"));
       await cfg({ policy: { delete_click_approval: "trusted" } });
       r = await t.post("/drive/rowclick", { siteKeyId: "key_123", text: "Delete" });
-      assertEquals([r.status, asked()], [200, 6], r.text);
+      assertEquals([r.status, asked()], [200, 8], r.text);
       assertEquals(t.jobs.filter((j) => j.cmd === "rowclick").length, 1);
     } finally {
       await t.close();
