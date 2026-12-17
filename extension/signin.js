@@ -702,6 +702,10 @@ function signInPage(arg) {
   // An existing account asked to accept changed terms: a heading says so (never body or footer text alone), there is
   // exactly one accept button, and the page is not a sign-in form.
   const TERMS_CHANGED = /\b(updated|new|changes? to|we('ve| have) (updated|changed))\b.{0,40}\b(terms|privacy (policy|notice))\b|\b(terms( of (service|use))?|privacy (policy|notice))\b.{0,30}\b(updated|changed)\b/;
+  // A new account's last step, on an address that says nothing about it: its own button reads "Complete signup" (Upstage's
+  // /term, with an 18+ box beside the terms boxes). That is a sign-up page for the age box and the terms boxes below.
+  const signupFinish = a.where === "site" && vis("button, input[type=submit], [role=button]").filter((b) => !chrome_(b) && !cookieBanner(b)
+    && /^complete (your )?(sign ?up|registration)$/i.test(label(b))).length === 1 && !vis('input[type=password]').length;
   // Or a click-to-agree terms step (Voyage's /accept-tos after a Google sign-up, 2026-12-15): an accept-terms address and
   // the page's own "by clicking ..., you agree to the Terms" sentence; the same one-button, no-empty-field rules below.
   const clickAgree = /(^|\/)accept[-_]?(tos|terms)(\/|$)/.test(path)
@@ -744,7 +748,7 @@ function signInPage(arg) {
     const agePath = (() => { try { return new URL(url).pathname.toLowerCase(); } catch (_) { return ""; } })();
     const newName = /(^|\/)(onboarding|welcome|getting-started|about-you|profile-setup)(\/|$)/.test(agePath)
       && vis("input").some((el) => ["text", ""].includes(el.type || "") && /\b(first ?name|last ?name|full ?name|your name|name|firstname|given-name)\b/.test(lower([el.name, el.id, el.placeholder, el.getAttribute("aria-label"), el.getAttribute("autocomplete")].join(" "))));
-    const signing = a.signup || newName || /(^|[\/_-])(sign-?up|register|join)([\/_-]|$)/.test(agePath);
+    const signing = a.signup || newName || signupFinish || /(^|[\/_-])(sign-?up|register|join)([\/_-]|$)/.test(agePath);
     const birth = vis("input, select, [role=combobox], [role=spinbutton]").some((el) => el.type === "date"
       || /\b(date of birth|birth ?(date|day|year)?|bday|dob|year you were born)\b/.test(lower([el.name, el.id, el.placeholder, el.getAttribute("aria-label"), el.getAttribute("autocomplete"), el.id && (all(`label[for="${el.id.replace(/"/g, "")}"]`)[0] || {}).innerText].filter(Boolean).join(" ").replace(/[_-]/g, " "))));
     if (a.where === "site" && signing && !birth && !vis('input[type="password"]').length) {
@@ -1289,6 +1293,38 @@ function signInPage(arg) {
       return { route: "terms", outcome: "clicked", combined: true, termsUrl };
     }
   }
+  // The provider was fine and the site says it has no account for it, with one button that starts one (Sentry's "We couldn't
+  // find a Sentry account ... New Organization"). Only with sign_up; the form it opens is the next look's.
+  if (a.where === "site" && !termsUpdate && /\bcould(n['\u2019]t| not) find an? [\w .-]{0,30}account\b/.test(bodyText)
+    && !vis('input[type=password]').length) {
+    const go = vis("button, input[type=submit], [role=button]").filter((b) => b.tagName !== "A" && !chrome_(b)
+      && /^(new organization|create (a |an |new )?(account|organization))$/i.test(label(b)));
+    if (go.length === 1 && !disabled(go[0])) {
+      if (!pol.sign_up) return stop("sso", "policy");
+      if ((tried.newAccount || 0) < 2) {
+        click(go[0]);
+        return { route: "sso", outcome: "clicked" };
+      }
+    }
+  }
+  // A new account's own terms step on the sign-up address: "I accept ... Terms" and one I Agree button, no box to tick
+  // (Algolia's /signup/get_started, 2026-12-17). With sign_up + accept_terms; anything about age or mail is not this.
+  if (a.where === "site" && !termsUpdate && /(^|\/)(sign[-_]?up|onboarding)(\/|$)/.test(path)
+    && /\bi accept\b[^.]{0,140}\bterms\b/.test(bodyText)
+    && !/\b(1[368]\b|years (old|of age)|consent to receive|marketing)\b/.test(bodyText)
+    && !vis('input[type=password], input[type=checkbox], [role=checkbox]').length) {
+    const go = vis("button, input[type=submit], [role=button]").filter((b) => b.tagName !== "A" && !chrome_(b) && !cookieBanner(b)
+      && /^i (agree|accept)$/i.test(label(b)));
+    if (go.length === 1 && !disabled(go[0])) {
+      if (!(pol.sign_up && pol.accept_terms)) return stop("terms", "policy");
+      if ((tried.terms || 0) >= 2) return stop("terms", "needs-gesture");
+      const l = all("a[href]").find((x) => /terms/i.test(x.innerText || ""));
+      let termsUrl = null;
+      if (l) { try { termsUrl = new URL(l.getAttribute("href"), url).href; } catch (_) {} }
+      click(go[0]);
+      return { route: "terms", outcome: "clicked", combined: true, termsUrl };
+    }
+  }
   // (a) provider SSO
   if (ageGate) return ageGate();
   if (allow("sso") && !tried.sso && (a.providers || []).length) {
@@ -1426,7 +1462,7 @@ function signInPage(arg) {
     // terms wall, which stays the human's unless this run signed up)
     const nameAsked = setupUrl && vis("input", termsBoxes[0].closest("form") || document.body).some((el) => ["text", ""].includes(el.type || "") && !norm(el.value)
       && /\b(full ?name|your name|first ?name|last ?name|name)\b/.test(lower([el.name, el.id, el.placeholder, el.getAttribute("aria-label"), el.id && (all(`label[for="${el.id.replace(/"/g, "")}"]`)[0] || {}).innerText].filter(Boolean).join(" "))));
-    if (!a.signup && !signupUrl && !nameAsked) return stop("terms", "terms-not-signup");
+    if (!a.signup && !signupUrl && !nameAsked && !signupFinish) return stop("terms", "terms-not-signup");
     if (!(pol.sign_up && pol.accept_terms)) return stop("terms", "policy");
     const form = termsBoxes[0].closest("form") || document.body;
     // A sign-up form that wants a password is a password account: never ours to create, and never read the field.

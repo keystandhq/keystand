@@ -932,6 +932,31 @@ Deno.test({
   },
 });
 
+const LAST_KEY = (after: string) =>
+  `<!doctype html><title>keys</title><div id=main>
+<table><tbody><tr><td>Ingest keys send telemetry</td></tr><tr id=ours><td>ks-test-ours</td><td><button id=del>Delete</button></td></tr></tbody></table></div>
+<div id=dlg role=dialog style="display:none"><p>Delete ks-test-ours?</p><button id=cf>Delete key</button></div>
+<script>const gone=()=>{main.innerHTML=${
+    JSON.stringify(after)
+  }}; del.onclick=()=>{dlg.style.display='block'}; cf.onclick=()=>{dlg.style.display='none'; localStorage.gone=1; gone()}; if(localStorage.gone) gone();</script>`;
+
+Deno.test({
+  name:
+    "playwright revoke: the last key is proven gone by the list saying it is empty; a page that only lost its rows is not",
+  ignore: !HAVE,
+  async fn() {
+    const target = { ...divTarget, revoke: { ...divTarget.revoke, confirmButton: "Delete key" } };
+    await withPage("divs.test", { "/**": LAST_KEY("<p>No Ingest API Keys</p>") }, async (page) => {
+      const r = await runRevoke(page, target, divOpts);
+      assertEquals(r.status, "revoked", JSON.stringify(r));
+    });
+    await withPage("divs.test", { "/**": LAST_KEY("<p>Loading your workspace</p>") }, async (page) => {
+      const r = await runRevoke(page, target, divOpts);
+      assertEquals(r.status, "error", JSON.stringify(r));
+    });
+  },
+});
+
 const WITH_LOG = (deletes: boolean) =>
   `<!doctype html><title>keys</title>
 <table id=keys><tbody><tr><td>production</td><td><button id=other>Delete</button></td></tr><tr id=ours><td>ks-test-ours</td><td><button id=del>Delete</button></td></tr></tbody></table>
@@ -1883,5 +1908,151 @@ Deno.test({
         assertEquals(r.status, want, String(r.reason));
       });
     }
+  },
+});
+
+// revoke.mode "page" (MapTiler): the row's link opens a page with one confirm button
+const PAGE_KEY = "Aa1Bb2Cc3Dd4Ee5Ff6Gg";
+const pageSite = (confirm: string, o: { keep?: boolean; href?: string } = {}) => {
+  const state = { gone: false, presses: 0 };
+  const html = (body: string) => ({ status: 200, contentType: "text/html", body: `<!doctype html>${body}` });
+  const handler = (r: any) => {
+    const path = new URL(r.request().url()).pathname;
+    if (path === "/keys/1/revoke") return r.fulfill(html(confirm));
+    if (path === "/did") {
+      state.presses++;
+      state.gone = !o.keep;
+      return r.fulfill(html("<p>done</p>"));
+    }
+    const row = (n: string, id: string, href: string) =>
+      `<tr><td>${n}</td><td><a href="/keys/${id}/edit">Edit</a> <a href="${href}">Revoke</a></td></tr>`;
+    return r.fulfill(html(
+      `<table><thead><tr><th>Name</th><th></th></tr></thead><tbody>${
+        state.gone ? "" : row("ks-test-page", "1", o.href ?? "/keys/1/revoke")
+      }${row("production-site", "2", "/keys/2/revoke")}</tbody></table>`,
+    ));
+  };
+  return { state, handler };
+};
+const askPage = (name: string, buttons = `<input type=submit value="Revoke">`) =>
+  `<h1>Revoke key</h1><p>Key ${name}</p><p>Are you sure you want to revoke this key?</p><form action="/did">${buttons}</form>`;
+for (
+  const c of [
+    { what: "pressed once and proven gone", page: askPage("ks-test-page"), status: "revoked", presses: 1 },
+    { what: "a page that shows the key itself", page: askPage(PAGE_KEY), status: "revoked", presses: 1 },
+    {
+      what: "a row that stays is not a revoke",
+      page: askPage("ks-test-page"),
+      keep: true,
+      status: "error",
+      presses: 1,
+    },
+    {
+      what: "another row's name on the page",
+      page: askPage("ks-test-page</p><p>production-site"),
+      status: "refused",
+      presses: 0,
+    },
+    { what: "a page that does not show our key", page: askPage("something"), status: "refused", presses: 0 },
+    {
+      what: "a page that asks something else",
+      page: `<p>ks-test-page</p><form action="/did"><button>Revoke</button></form>`,
+      status: "refused",
+      presses: 0,
+    },
+    {
+      what: "two confirm buttons",
+      page: askPage("ks-test-page", "<button>Revoke</button><button>Revoke</button>"),
+      status: "refused",
+      presses: 0,
+    },
+    {
+      what: "a row link off the domains",
+      page: askPage("ks-test-page"),
+      href: "https://elsewhere.test/keys/1/revoke",
+      status: "refused",
+      presses: 0,
+    },
+  ]
+) {
+  Deno.test({
+    name: `playwright revoke, confirm page: ${c.what}`,
+    ignore: !HAVE,
+    async fn() {
+      const site = pageSite(c.page, { keep: c.keep, href: c.href });
+      const target = {
+        site: "demo",
+        domains: ["page.test"],
+        keysPage: "https://page.test/keys",
+        revoke: {
+          mode: "page",
+          rowText: "{label}",
+          rowButton: "Revoke",
+          confirmButton: "Revoke",
+          confirmPageText: "Are you sure you want to revoke this key\\??",
+        },
+      };
+      await withPage("page.test", { "/**": site.handler }, async (page) => {
+        const r = await runRevoke(page, target, {
+          label: "ks-test-page",
+          key: PAGE_KEY,
+          approve: () => Promise.resolve(true),
+        });
+        assertEquals(r.status, c.status, String(r.reason));
+        assertEquals(site.state.presses, c.presses);
+      });
+    },
+  });
+}
+
+Deno.test({
+  name: "playwright run: a Copy button that writes a ClipboardItem gives the key, and nothing reaches the clipboard",
+  ignore: !HAVE,
+  async fn() {
+    const html = `<!doctype html><title>t</title><button id=mk>Create key</button><div id=o></div>
+      <script>mk.onclick=()=>{o.innerHTML='<button id=cp>Copy full key</button><span>shown once</span>';
+        cp.onclick=()=>navigator.clipboard.write([new ClipboardItem({'text/plain': new Blob(['up_'+'Zz9Yy8Xx7Ww6Vv5Uu4Tt3Ss2Rr1Qq0Pp'],{type:'text/plain'})})])};</script>`;
+    const plan = mini("item", [
+      { type: "customStep", name: "keystand.mint", parameters: { selectors: [["aria/Create key"]] } },
+      {
+        type: "customStep",
+        name: "keystand.readKey",
+        parameters: { prefix: "up_", reveal: { text: "Copy full key" } },
+      },
+    ]);
+    await withPage("item.test", { "/**": html }, async (page) => {
+      const r = await runPlan(page, plan, { mode: "mint", approveMint: () => Promise.resolve(true) });
+      assertEquals(r.status, "minted", String(r.error));
+      assertEquals(r.keyLength, 35);
+      assert(!JSON.stringify(r).includes("Zz9Yy8Xx"));
+    });
+  },
+});
+
+Deno.test({
+  name: "playwright run: a row-scoped reveal reads what our row's Copy button writes, not the other row's",
+  ignore: !HAVE,
+  async fn() {
+    const html = `<!doctype html><title>t</title><button id=mk>Create key</button>
+      <table><tbody id=tb><tr><td>old</td><td><button onclick="navigator.clipboard.writeText('up_'+'Aa1Bb2Cc3Dd4Ee5Ff6Gg7Hh8Ii9Jj0Kk')">Copy full key</button></td></tr></tbody></table>
+      <script>mk.onclick=()=>{const tr=document.createElement('tr');tr.innerHTML='<td>ks-test</td><td><button id=cp>Copy full key</button></td>';tb.appendChild(tr);
+        cp.onclick=()=>setTimeout(()=>navigator.clipboard.write([new ClipboardItem({'text/plain': new Blob(['up_'+'Zz9Yy8Xx7Ww6Vv5Uu4Tt3Ss2Rr1Qq0Pp123'],{type:'text/plain'})})]),600)};</script>`;
+    const plan = mini("rowcopy", [
+      { type: "customStep", name: "keystand.mint", parameters: { selectors: [["aria/Create key"]] } },
+      {
+        type: "customStep",
+        name: "keystand.readKey",
+        parameters: { prefix: "up_", reveal: { text: "copy full key", scope: "row" } },
+      },
+    ]);
+    await withPage("rowcopy.test", { "/**": html }, async (page) => {
+      const r = await runPlan(page, plan, {
+        mode: "mint",
+        label: "ks-test",
+        approveMint: () => Promise.resolve(true),
+      });
+      assertEquals(r.status, "minted", String(r.error));
+      assertEquals(r.keyLength, 38);
+    });
   },
 });

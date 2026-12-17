@@ -244,3 +244,13 @@ Deno.test("Finish Set Up ends a setup questionnaire", () => {
     text: "Finish Set Up",
   });
 });
+
+Deno.test("a bare keysPage gets the address the key was made on as its list; anything else gets none", async () => {
+  const { keysListUrl } = await import("../../tools/pw_get.ts");
+  const d = ["doppler.com"], key = "zzqqxx99887766";
+  const at = "https://dashboard.doppler.com/workplace/w/projects/p/configs/dev/access";
+  assertEquals(keysListUrl(at + "?x=1#y", "https://dashboard.doppler.com/", d, key), at);
+  assertEquals(keysListUrl(at, "https://dashboard.doppler.com/tokens", d, key), null);
+  assertEquals(keysListUrl("https://elsewhere.test/a", "https://dashboard.doppler.com/", d, key), null);
+  assertEquals(keysListUrl(`https://dashboard.doppler.com/k/${key}`, "https://dashboard.doppler.com/", d, key), null);
+});

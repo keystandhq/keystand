@@ -1259,6 +1259,21 @@ test("a 'Create your account' confirmation after this run's provider press: its 
   assert.deepStrictEqual(r.clicks, []);
 });
 
+test("'We couldn't find a Sentry account': its one New Organization button is pressed with sign_up, not without", () => {
+  const page = ["body", ["p", "We couldn't find a Sentry account with a verified email matching your Google email."], ["button", { id: "new" }, "New Organization"]];
+  const url = "https://example.com/extensions/google/setup/";
+  assert.deepStrictEqual(run(page, url).clicks, ["new"]);
+  assert.deepStrictEqual(run(page, url, { policy: { ...ALL, sign_up: false } }).clicks, []);
+  assert.deepStrictEqual(run(["body", ["p", "Your organizations"], ["button", { id: "new" }, "New Organization"]], url).clicks.includes("new"), false);
+});
+
+test("a sign-up's own 'I accept ... Terms' step with one I Agree button: pressed with accept_terms, not without, not off the sign-up path", () => {
+  const page = ["body", ["p", "I accept Acme's Terms of Service and have read Acme's Privacy Policy"], ["button", { id: "ok" }, "I Agree"]];
+  assert.deepStrictEqual(run(page, "https://example.com/signup/get_started").clicks, ["ok"]);
+  assert.deepStrictEqual(run(page, "https://example.com/signup/get_started", { policy: { ...ALL, accept_terms: false } }).clicks, []);
+  assert.deepStrictEqual(run(page, "https://example.com/billing").clicks.includes("ok"), false);
+});
+
 // ---- a new account's terms wall: one dialog, one agree button (Mistral, Railway; 2026-12-17) ----
 const wall = (text, extra = [], button = "Accept and continue") => ["body", ["main", ["h1", "API keys"], ["button", "New key"]],
   ["div", { role: "dialog" }, ["h2", "Terms of Service"], ["p", text], ...extra,
@@ -1297,4 +1312,19 @@ test("terms wall: a dialog that asks for more, or does not demand the terms, is 
     const { clicks } = run(t, "https://app.example.com/keys", { signup: true });
     assert.ok(!clicks.includes("agree") && !clicks.includes("Agree"), JSON.stringify(t));
   }
+});
+
+// Upstage's /term: separate 18+, terms and privacy boxes, and a button that says Complete signup (2026-12-17).
+const finishPage = (button) => ["body", ["h1", "Terms and privacy policy"],
+  ["label", ["input", { type: "checkbox", id: "age" }], "I am 18 years of age or older."],
+  ["label", ["input", { type: "checkbox", id: "tos" }], "I agree to Upstage's Terms of use"],
+  ["button", { id: "go" }, button]];
+test("a Complete signup page is a sign-up for its age box, without a sign-up address or this run's provider press", () => {
+  const url = "https://console.example.com/term";
+  const r = run(finishPage("Complete signup"), url);
+  assert.deepStrictEqual([r.res.route, r.res.outcome, r.res.age, r.clicks], ["terms", "clicked", true, ["age"]]);
+  const off = run(finishPage("Complete signup"), url, { policy: { ...ALL, accept_terms: false } });
+  assert.deepStrictEqual([off.res.reason, off.clicks], ["policy", []]);
+  const other = run(finishPage("Continue"), url);
+  assert.ok(!other.clicks.includes("age") && !other.clicks.includes("tos"));
 });

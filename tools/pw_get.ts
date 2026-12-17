@@ -63,6 +63,7 @@ export interface GetOpts {
   fetchFn?: typeof fetch;
 }
 export interface GetResult {
+  listUrl?: string;
   /** KEYSTAND_PW_WHERE only: the screen a failed run ended on */
   where?: string;
   /** the sign-in routine's fixed-word steps ("site -> sso/stopped (no-route)"), when it stopped */
@@ -281,6 +282,11 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
     if (r.prompt) out.prompt = r.prompt;
     const key = r.status === "minted" ? r.takeKey() : null;
     if (key) {
+      // a site whose keysPage is only its front door (Doppler: the list is under a workplace and a config): the address the
+      // key was made on is where its row is, for pw_revoke --url. Origin and path only, on the recipe's domains
+      // deno-lint-ignore no-explicit-any
+      const at = keysListUrl((s.page as any).url?.() ?? "", recipe.keysPage, plan.domains, key);
+      if (at) out.listUrl = at;
       out.check = await checkNewKey(recipe, key, o.fetchFn, o.fetchFn ? [] : undefined);
       const rk = plan.steps.find((x) => x.op === "readKey");
       const d = o.deliver
@@ -295,6 +301,19 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
       await endSession(s, ok, o.keepTabOnFailure === true);
       if (dir) await Deno.remove(dir, { recursive: true }).catch(() => {});
     }
+  }
+}
+
+/** Where a new key's row is, when the recipe's keysPage is a bare front door; null otherwise. Never a part of the key. */
+export function keysListUrl(at: string, keysPage: unknown, domains: string[], key: string): string | null {
+  try {
+    const k = new URL(String(keysPage)), u = new URL(at);
+    if (k.pathname !== "/" || u.pathname === "/" || u.protocol !== "https:" || !urlOn(at, domains)) return null;
+    const out = u.origin + u.pathname;
+    for (let i = 0; i + 5 <= key.length; i++) if (decodeURIComponent(out).includes(key.slice(i, i + 5))) return null;
+    return out;
+  } catch {
+    return null;
   }
 }
 
