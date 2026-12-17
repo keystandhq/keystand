@@ -153,6 +153,9 @@ export async function launchFresh(profileDir: string, o: { headless?: boolean } 
   return { page, close: () => ctx.close() };
 }
 
+/** How long after the extension hung up on a connect the one retry waits: its tab and group changes settle. */
+const CONNECT_RETRY_MS = 750;
+
 /**
  * The user's own Chrome profile through the Playwright Extension (installed from the Chrome Web Store). Without a token
  * the extension's connect page asks the user to click Connect; with the token (the extension shows it) it connects
@@ -197,12 +200,28 @@ export async function connectExtension(
   const wasRunning = chromeRunning(o.userDataDir, o.os);
   // a Chrome started with its own --user-data-dir (not the standard folder) says where, so the extension is found there
   const where = o.userDataDir ? `?userDataDir=${encodeURIComponent(o.userDataDir)}` : "";
-  const browser = await core.chromium.connectOverCDP(`extension://chrome/${o.profileDirectory ?? "Default"}${where}`, {
-    headers,
-    timeout: o.timeoutMs ?? 90_000,
+  const attempt = () =>
+    core.chromium.connectOverCDP(`extension://chrome/${o.profileDirectory ?? "Default"}${where}`, {
+      headers,
+      timeout: o.timeoutMs ?? 90_000,
+    });
+  let retried = false;
+  // The extension opens its socket to us first and only then claims the run's tabs (the grey group to resume, the blank
+  // tab). When that claim loses a race, say to the previous run's tabs still closing, it hangs up and the connect fails
+  // with "Target … has been closed"; the same connect works a moment later. So the connect, and nothing else, gets one
+  // more try: there is no page yet, so no step, mint or revoke can have run. The second try resumes the group by the
+  // same title, which takes over a blank tab the first one left. Never without a token: there, a hang-up is a person
+  // closing the connect page.
+  const browser = await attempt().catch(async (e: unknown) => {
+    if (!token || !/Target page, context or browser has been closed/.test(String((e as Error)?.message ?? e))) throw e;
+    retried = true;
+    await new Promise((r) => setTimeout(r, CONNECT_RETRY_MS));
+    return await attempt();
   }).catch((e: unknown) => {
     if (!/did not connect|Timeout .*exceeded/i.test(String((e as Error)?.message ?? e))) throw e;
-    if (print) setRefused(print, true);
+    // a first try that got as far as the socket says nothing against the token
+    if (print && !retried) setRefused(print, true);
+    if (retried) throw e;
     throw new Error(
       token
         ? "Chrome didn't let Keystand in. Usually the Playwright Extension's token changed: run  keystand pair playwright"
