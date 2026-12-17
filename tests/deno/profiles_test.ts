@@ -94,14 +94,20 @@ Deno.test("diff: doctor (json and text) with no helper: config, stores, ledger",
   // the ledger lines changed on purpose (D-doctor-ledger, 2026-12-15): keys are counted without pending rows, and the
   // interrupted mint names its site, date and row id with `forget`; the rest is still the frozen answer
   const ledgerLine = (t: string) => /^(ledger: |\d+ interrupted mint)/.test(t);
+  // store lines gained a ` [verified]`/` [beta]` label (2026-12-17, src/helper/stores/verified.ts); the label is dropped here
+  const noLabel = (t: string) =>
+    t.replace(/^(\s*(?:(?:ok|warn|fail)\s+)?store [\w-]+(?: \(recovery store\))?) \[(?:verified|beta)\]:/, "$1:");
   const cut = (run: { code: number; stdout: string; stderr: string }, json: boolean) => ({
     ...run,
     stdout: json
       ? JSON.stringify({
         ...JSON.parse(run.stdout),
-        checks: JSON.parse(run.stdout).checks.filter((c: { text: string }) => !ledgerLine(c.text)),
+        checks: JSON.parse(run.stdout).checks.filter((c: { text: string }) => !ledgerLine(c.text)).map((
+          c: { text: string },
+        ) => ({ ...c, text: noLabel(c.text) })),
       })
-      : run.stdout.split("\n").filter((l) => !ledgerLine(l.replace(/^ {2}(ok|warn|fail) +/, ""))).join("\n"),
+      : run.stdout.split("\n").filter((l) => !ledgerLine(l.replace(/^ {2}(ok|warn|fail) +/, ""))).map(noLabel)
+        .join("\n"),
   });
   compare(steps, {
     ...r,
@@ -411,7 +417,7 @@ Deno.test("cli: profiles (live), scan, set, unset and doctor against a real keys
     const eng = j.checks.find((x: any) => x.text.includes("is out of date (engine 3;"));
     assertEquals(eng.level, "warn");
     assert(/^reload the Keystand extension in \S+@\S+ /.test(eng.next), eng.next); // the stale profile, by name
-    assert(j.checks.some((x: any) => x.text.startsWith("store keychain (recovery store)") && x.level === "ok"));
+    assert(j.checks.some((x: any) => x.text.startsWith("store keychain (recovery store) [beta]:") && x.level === "ok"));
     assert(j.checks.some((x: any) => x.text.startsWith("ledger: ")));
   } finally {
     await ea.stop();

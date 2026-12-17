@@ -384,3 +384,20 @@ fakeTest("onecli and authsome: status probes (store, delete: stores_onecli_auths
     "--json",
   ]]);
 });
+
+Deno.test("every store has a verified/beta label, and every verified entry is a real store", async () => {
+  const { storeLabel, storeEvidence, VERIFIED } = await import("../../src/helper/stores/verified.ts");
+  for (const name of Object.keys(STORES)) {
+    assert(["verified", "beta"].includes(storeLabel(name)), name);
+    assertEquals(storeLabel(name) === "verified", storeEvidence(name) !== null, name);
+  }
+  for (const name of Object.keys(VERIFIED)) assert(name in STORES, `${name} is not a store`);
+  assertEquals(storeLabel("not-a-store"), "beta");
+  // docs/stores.md carries the same label for each store
+  const doc = await Deno.readTextFile(new URL("../../docs/stores.md", import.meta.url));
+  for (const name of Object.keys(STORES)) {
+    const row = doc.split("\n").find((l) => l.startsWith(`| \`${name}\` `));
+    assert(row, `docs/stores.md has no row for ${name}`);
+    assert(row.includes(`| ${storeLabel(name)} `), `${name}: docs label differs from verified.ts`);
+  }
+});

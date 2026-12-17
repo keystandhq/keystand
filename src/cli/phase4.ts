@@ -30,6 +30,7 @@ import { keyFlags, recipePrefix, rotateGate } from "../helper/sitekeys.ts";
 import * as where from "../helper/where.ts";
 import { call, type Ctx, HelperDown, UsageError } from "./next.ts";
 import * as screens from "./screens.ts";
+import { storeLabel } from "../helper/stores/verified.ts";
 import { wrap } from "./ui.ts";
 import * as T from "../core/telemetry.ts";
 
@@ -969,6 +970,7 @@ export async function cmdStores(c: Ctx, f: Flags): Promise<number> {
         mode: k.detect_only ? "detect-only" : k.write_only ? "write-only" : "read-write",
         verified_docs: cls.verifiedDocs,
         experimental: cls.experimental,
+        label: storeLabel(cls.storeName),
         enabled: cfg.listed().has(cls.storeName) || dflt.includes(cls.storeName),
         default: dflt.includes(cls.storeName),
         recovery: cls.storeName === cfg.recovery(),
@@ -988,7 +990,7 @@ export async function cmdStores(c: Ctx, f: Flags): Promise<number> {
     c.out(`${"STORE".padEnd(12)} ${"INSTALLED".padEnd(9)} ${"READY".padEnd(5)} ${"MODE".padEnd(11)} NEXT`);
     for (const r of rows) {
       const tags = (r.default ? " [default]" : "") + (r.recovery ? " [recovery]" : "") +
-        (r.experimental ? " [experimental]" : "");
+        (r.experimental ? " [experimental]" : "") + ` [${r.label}]`;
       const nxt = r.next || (r.consumes || (r.ready ? r.detail : "")) || "";
       c.out(
         `${r.store.padEnd(12)} ${(r.installed ? "yes" : "no").padEnd(9)} ${(r.ready ? "yes" : "no").padEnd(5)} ${

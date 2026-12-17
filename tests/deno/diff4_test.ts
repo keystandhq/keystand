@@ -23,7 +23,15 @@ Deno.test("diff4: list --json (+filters) on the Phase 4 fixture ledger", async (
 
 Deno.test("diff4: stores --json with the fake CLIs", async () => {
   const steps: Step[] = [{ args: ["stores", "--json"] }];
-  compare(steps, await both(steps));
+  const r = await both(steps);
+  // each store row gained `label` (verified|beta, 2026-12-17, src/helper/stores/verified.ts); the frozen answer lacks it
+  const run = r.ts.runs[0];
+  const j = JSON.parse(run.stdout);
+  for (const s of j.stores) {
+    if (s.label !== "verified" && s.label !== "beta") throw new Error(`store ${s.store} has no label`);
+    delete s.label;
+  }
+  compare(steps, { ...r, ts: { ...r.ts, runs: [{ ...run, stdout: JSON.stringify(j) }] } });
 });
 
 Deno.test("diff4: perms <id|site> --json: show, ambiguous, unknown; edits and the ledger after", async () => {
