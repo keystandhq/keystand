@@ -46,7 +46,19 @@ export function findKeyRowInPage([label, opts]) {
   };
   const describe = (b) => kindOf(b) + ":" + (name(b).replace(label, "{label}").slice(0, 40) || "(no name)");
   // 1. where our name is drawn, whole
-  // by text node: a badge glued to the name ("<name><span>Read Only</span>" reads "<name>Read Only") is another node
+  // by text node, for a name beside an icon or an avatar; the row must still show it whole (below)
+  const longer = (t) => {
+    for (let i = t.indexOf(label); i >= 0; i = t.indexOf(label, i + 1)) {
+      const b = t[i - 1] || "", rest = t.slice(i + label.length);
+      if (
+        /[\p{L}\p{N}\p{M}\p{Cf}\p{Pd}_]/u.test(b) ||
+        /^(?:[\p{L}\p{N}\p{M}\p{Cf}\p{Pd}_]|[.:/@+~]+[\p{L}\p{N}]|…|\.\.)/u.test(rest)
+      ) {
+        return true;
+      }
+    }
+    return false;
+  };
   const own = (e) => [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim() === label);
   let at = [...document.body.querySelectorAll("*")].filter((e) =>
     vis(e) &&
@@ -78,6 +90,10 @@ export function findKeyRowInPage([label, opts]) {
     // our name is the row's name: the first text the row shows (a note or "created by" cell that says it is not)
     if (!txt(row).replace(/^\S /, "").startsWith(label)) {
       no.push("our name is not the row's first text");
+      continue;
+    }
+    if (longer(txt(row))) {
+      no.push("the row shows a longer name than ours");
       continue;
     }
     if (row.querySelector("nav, h1, h2, table, form") || row.closest("body") === null) {

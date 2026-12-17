@@ -7,7 +7,7 @@
 // one row. The page work after that is runRevoke's (revoke.ts): the press, menu, confirm (dialog, inline, Deepgram's
 // overlay, typed, native, a confirm page, an expiry) and the proof on a fresh load. There is one implementation of it.
 import { urlOn } from "../core/pyurl.ts";
-import { squash } from "../core/rows.ts";
+import { nameWhole, squash } from "../core/rows.ts";
 import { type Found, type PageRow, type RevokeSpec, type RowPin, runRevoke } from "./revoke.ts";
 import type { PwPage } from "./run.ts";
 
@@ -87,17 +87,53 @@ type Row = any;
 
 type Ident = { siteKeyId: string } | { display: string } | { rowText: string } | { textId: string };
 
-const wholeIn = (text: string, name: string) =>
-  new RegExp(`(^|[^A-Za-z0-9_\\-])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^A-Za-z0-9_\\-]|$)`).test(text);
-
-async function ownText(page: PwPage, n: number, name: string): Promise<boolean> {
+/** Is our name whole as the row DRAWS it? innerText says nothing of that: two flex children that touch read as two
+ * words. So every place the name is in the row's text nodes is looked at: a letter, digit, dash or `_` drawn against it
+ * on the same line, or an invisible format character next to it, makes it part of a longer name. No place at all, or a
+ * row that can't be read, is not whole. */
+async function drawnWhole(page: PwPage, n: number, name: string): Promise<boolean> {
   const p = page as unknown as { evaluate(f: (a: [number, string]) => boolean, a: [number, string]): Promise<boolean> };
   return await p.evaluate(([n, name]: [number, string]) => {
     const row = document.querySelector(`[data-ks-row="${n}"]`);
     if (!row) return false;
+    let text = "";
+    const at: Array<[Node, number]> = [];
     const w = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
-    for (let t = w.nextNode(); t; t = w.nextNode()) if ((t.textContent ?? "").trim() === name) return true;
-    return false;
+    for (let t = w.nextNode(); t; t = w.nextNode()) {
+      const v = t.textContent ?? "";
+      for (let i = 0; i < v.length; i++) at.push([t, i]);
+      text += v;
+    }
+    const box = (i: number) => {
+      const r = document.createRange();
+      r.setStart(at[i][0], at[i][1]);
+      r.setEnd(at[i][0], at[i][1] + 1);
+      return Array.from(r.getClientRects()).find((x) => x.width > 0 && x.height > 0) ?? null;
+    };
+    const joins = (i: number, step: -1 | 1, edge: DOMRect): boolean => {
+      for (let j = i; j >= 0 && j < text.length; j += step) {
+        const c = text[j];
+        if (/\p{Cf}/u.test(c)) return true;
+        const b = box(j);
+        if (!b) continue; // collapsed or hidden: not drawn, look further
+        if (/\s/.test(c)) return false;
+        if (!(b.top < edge.bottom && edge.top < b.bottom)) return false; // another line
+        if ((step > 0 ? b.left - edge.right : edge.left - b.right) >= 3) {
+          // drawn apart: a badge is another word, but a tail such as "-2" is the rest of a name
+          return step > 0 ? /[\p{Pd}_.]/u.test(c) : /[\p{Pd}_.]/u.test(c);
+        }
+        return /[\p{L}\p{N}\p{M}\p{Pd}_]/u.test(c);
+      }
+      return false;
+    };
+    let seen = false;
+    for (let i = text.indexOf(name); i >= 0; i = text.indexOf(name, i + 1)) {
+      const first = box(i), last = box(i + name.length - 1);
+      if (!first || !last) continue; // a copy of the name that is not drawn
+      if (joins(i - 1, -1, first) || joins(i + name.length, 1, last)) return false;
+      seen = true;
+    }
+    return seen;
   }, [n, name] as [number, string]).catch(() => false) === true;
 }
 
@@ -139,15 +175,15 @@ function ledgerPin(
           if (a.expectDisplay && row.display !== a.expectDisplay && !halfOf(row.display, a.expectDisplay)) {
             return none("the matched row shows a different masked key", true, strict);
           }
-          // row text is a substring match: once ours is gone, "name" is found in "name-2". Our name must be there whole.
-          // a badge glued to the name reads "<name>Read Only" (Upstash): the name as a text of its own is whole too
+          // Row text is a substring match: once ours is gone, "name" is found in "name-2". Our name must be there whole,
+          // as text and as drawn. No exception for a badge glued to it: that looks the same as a longer name.
           if (
-            a.name && squash(ident.rowText).includes(squash(a.name)) && !wholeIn(row.text, a.name) &&
-            !await ownText(page, row.n, a.name)
+            a.name && squash(ident.rowText).includes(squash(a.name)) &&
+            (!nameWhole(row.text, a.name) || !await drawnWhole(page, row.n, a.name))
           ) {
             return none("the matched row shows a longer name than our key's", true, strict);
           }
-          if (a.name && !wholeIn(row.text, a.name) && rows.some((r) => r !== row && wholeIn(r.text, a.name!))) {
+          if (a.name && !nameWhole(row.text, a.name) && rows.some((r) => r !== row && nameWhole(r.text, a.name!))) {
             return none("another row shows our key's name", true, strict);
           }
         }
@@ -179,6 +215,10 @@ function ledgerPin(
       }).catch(() => [] as number[]);
       const row = at.length === 1 ? rows.find((x) => x.n === at[0]) : undefined;
       if (!row) return none("the pinned row could not be told apart on the page", true, strict);
+      // an id shown only as text pins nothing without our name in the row: whole, by the same rule
+      if (strict && "textId" in ident && a.name && !await drawnWhole(page, row.n, a.name)) {
+        return none("the matched row shows a longer name than our key's", true, strict);
+      }
       return ok(row, r.display ?? null, strict);
     },
   };

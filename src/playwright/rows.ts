@@ -12,6 +12,7 @@
 // listKeyRows knows table rows and masked keys only. A list of plain <li>s or divs that shows a name (Netlify) has
 // neither, so it is read a second way: with the reader the revoke itself uses (revoke.ts readRows), and then only the
 // rows that show our own key's name, whole.
+import { nameWhole } from "../core/rows.ts";
 import { readRows } from "./revoke.ts";
 import type { PwPage } from "./run.ts";
 
@@ -88,12 +89,9 @@ export async function namedRows(page: RowsPage, n: Named, withControl = false): 
       n.selector,
       n.label.replace(/\s+/g, ""),
     );
-    const whole = new RegExp(
-      `(^|[^A-Za-z0-9_\\-])${n.label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^A-Za-z0-9_\\-]|$)`,
-    );
     // for a pin, only a row that holds the recipe's own row control: our name in an activity feed is not our key's row
     const held = withControl ? await heldRows(page, n) : null;
-    return rows.filter((r) => whole.test(r.text) && (!held || held.includes(r.n))).map((r) => ({
+    return rows.filter((r) => nameWhole(r.text, n.label) && (!held || held.includes(r.n))).map((r) => ({
       ...(r.display ? { display: r.display } : {}),
       text: r.text.replace(KEY_LIKE, (k) => k === n.label ? k : "[KEY]").slice(0, 240),
       ids: [],

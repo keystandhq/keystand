@@ -30,7 +30,7 @@ const cases: Array<[string, string, string | null, Record<string, string>?]> = [
   [
     "badge glued to the name (upstash)",
     T(`<tr><td>${X}<span>Read Only</span></td><td><button id=ok>Delete</button></td></tr>`),
-    "ok",
+    null,
   ],
   ["badge glued to X-2", T(`<tr><td>${X}-2<span>Read Only</span></td><td><button>Delete</button></td></tr>`), null],
   [

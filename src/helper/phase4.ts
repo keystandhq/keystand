@@ -29,7 +29,7 @@ import type { KeychainStore } from "./stores/keychain.ts";
 import * as labels from "../core/labels.ts";
 import { InvalidIdent, valid } from "../core/idents.ts";
 import { renderScope, scopeMissingError } from "../core/scope.ts";
-import { maskFits, matchRows, siteId, squash } from "../core/rows.ts";
+import { maskFits, matchRows, nameWhole, siteId } from "../core/rows.ts";
 import { CONFIRM_TYPE_RE, renderRowText } from "../core/recipe/lint_v1.ts";
 import { human, result } from "../core/result.ts";
 import { Flow, MintFailed, Project, projectRoot } from "./flow.ts";
@@ -55,6 +55,7 @@ import {
   revokeGate,
   revokeJobArgs,
   revokeTrusted,
+  rowTextIs,
   scrubKey,
   siteRecord,
   textIdFor,
@@ -728,7 +729,7 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }, onKey: (kid: string
         let rowMatch: string | null = null;
         if (!newRows.length) {
           rowMatch = renderRowText(recipe.revoke?.rowText, seen._label || label, key);
-          newRows = news.filter((x: Obj) => rowMatch && squash(x.text).includes(squash(rowMatch)));
+          newRows = news.filter((x: Obj) => rowMatch && rowTextIs(x.text, rowMatch, seen._label || label));
         }
         let byId = false;
         const lab = seen._label || label;
@@ -751,7 +752,7 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }, onKey: (kid: string
         }
         if (
           !newRows.length && !rowMatch && news.length === 1 && siteId(news[0]) && lab &&
-          String(news[0].text ?? "").includes(lab)
+          nameWhole(news[0].text, lab)
         ) {
           // no masked key and no key text in the row (Webshare): the one new row, by the site's own id
           newRows = news;
@@ -1612,7 +1613,7 @@ export async function learnTestFull(
   }
   if (!ident) {
     const rm = renderRowText(recipe.revoke?.rowText, label, key);
-    const hit = rm ? news.filter((x: Obj) => squash(x.text).includes(squash(rm))) : [];
+    const hit = rm ? news.filter((x: Obj) => rowTextIs(x.text, rm, label)) : [];
     if (rm && hit.length === 1) ident = { rowText: rm };
   }
   key = null;

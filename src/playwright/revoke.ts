@@ -8,7 +8,7 @@
 import { listPageOf } from "./rows.ts";
 import { revokesMany } from "../core/patterns.ts";
 import { declineBanners, type LayerPage } from "./layers.ts";
-import { type How, matchRows, squash } from "../core/rows.ts";
+import { type How, matchRows, nameWhole, squash } from "../core/rows.ts";
 import { expiredProof } from "../core/expire.ts";
 import { renderRowText } from "../core/recipe/lint_v1.ts";
 import { urlOn } from "../core/pyurl.ts";
@@ -281,9 +281,7 @@ export function findRow(
   if (
     strict && hit && rowText && label && how[0] === "label+key-suffix" &&
     squash(rowText).includes(squash(label)) &&
-    !new RegExp(`(^|[^A-Za-z0-9_\\-])${label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^A-Za-z0-9_\\-]|$)`).test(
-      hit.text ?? "",
-    )
+    !nameWhole(hit.text, label)
   ) return { row: null, how: ["row-text-longer-name", "none"], present: true };
   return {
     row: (hit && rows.find((r) => r.text === hit.text && r.display === hit.display)) || null,

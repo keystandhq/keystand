@@ -17,6 +17,11 @@ export const SMOKE: Array<[file: string, name: string]> = [
   ["pw_run_test.ts", "playwright revoke: our row has no delete button and another row has one: nothing is pressed"],
   // the wrong-name "-2" row
   ["pw_run_test.ts", "playwright revoke: a button labelled for a key whose name starts like ours is not ours"],
+  // nor a key whose name only starts like ours, however the rest of its name is drawn
+  [
+    "pw_run_test.ts",
+    "playwright pin: text in an inline-block with no gap after our name is part of a longer name: never revoked",
+  ],
   // the last key: an empty list is proof, a failed load is not
   [
     "pw_run_test.ts",

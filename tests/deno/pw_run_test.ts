@@ -3184,3 +3184,69 @@ pwTest({
     });
   },
 });
+
+// A revoke by the key's name: a row whose name only starts (or ends) like ours is another key's, however the rest of its
+// name is drawn. The one row on the list is that other key, so a press of its button would delete it.
+const NAME_ROWS: Array<[what: string, cell: string, ours: boolean]> = [
+  ["our name alone", "ks-test-pin", true],
+  [
+    "our name, then a badge drawn apart",
+    'ks-test-pin<span style="display:inline-block;margin-left:8px">Expires Soon</span>',
+    true,
+  ],
+  ["our name, then a space and a note", "ks-test-pin (wXyZ)", true],
+  ["suffix: digits", "ks-test-pin2", false],
+  ["suffix: -2", "ks-test-pin-2", false],
+  ["suffix: _old", "ks-test-pin_old", false],
+  ["suffix: .bak", "ks-test-pin.bak", false],
+  ["suffix: a letter outside ASCII", "ks-test-pin\u00e9", false],
+  ["suffix: a non-breaking hyphen", "ks-test-pin‑2", false],
+  ["prefix: old-", "old-ks-test-pin", false],
+  ["prefix: letters", "myks-test-pin", false],
+  ["prefix: a letter outside ASCII", "\u00e9ks-test-pin", false],
+  ["badge element, inline, no gap", "ks-test-pin<span>Read Only</span>", false],
+  ["badge element holding -2", "ks-test-pin<b>-2</b>", false],
+  ["badge element before the name", "<span>prod</span>ks-test-pin", false],
+  ["inline-block, no gap, words", 'ks-test-pin<span style="display:inline-block">Expires Soon</span>', false],
+  ["inline-block, no gap, a digit", 'ks-test-pin<span style="display:inline-block">2</span>', false],
+  ["inline-block, a gap, then -2", 'ks-test-pin<span style="display:inline-block;margin-left:8px">-2</span>', false],
+  ["flex children, no gap", '<div style="display:flex"><span>ks-test-pin</span><span>-2</span></div>', false],
+  ["flex children, no gap, before", '<div style="display:flex"><span>old-</span><span>ks-test-pin</span></div>', false],
+  ["zero-width space, then 2", "ks-test-pin​2", false],
+  ["zero-width joiner at the end", "ks-test-pin‍", false],
+  ["zero-width space in its own element", "ks-test-pin<span>​</span><span>2</span>", false],
+  ["a word joiner before", "x⁠ks-test-pin", false],
+  ["a longer name, and ours in its note", "ks-test-pin-2 copied from ks-test-pin", false],
+];
+
+for (const [what, cell, ours] of NAME_ROWS) {
+  pwTest({
+    name: `playwright revoke by name, ${what}: ${ours ? "revoked" : "never pressed"}`,
+    ignore: !HAVE,
+    async fn() {
+      const html = `<!doctype html><meta charset=utf-8><title>keys</title><h1>API keys</h1><div id=list></div>
+<div id=dlg role=dialog style="display:none"><button id=cf>Delete</button></div>
+<script>
+ const draw=()=>{list.innerHTML=localStorage.gone?'<p>No API keys yet</p>':'<table><tbody><tr><td>'+${
+        JSON.stringify(cell)
+      }+'</td><td><button id=del>Delete</button></td></tr></tbody></table>';
+  if(!localStorage.gone) del.onclick=()=>{localStorage.pressed='1';dlg.style.display='block'}};
+ cf.onclick=()=>{localStorage.gone='1';dlg.style.display='none';draw()};
+ draw();
+</script>`;
+      await withPage("names.test", { "/**": html }, async (page) => {
+        const out = await revokeRow(page, (await loadEngineSource())!, {
+          url: "https://names.test/keys",
+          domains: ["names.test"],
+          rowText: "ks-test-pin",
+          name: "ks-test-pin",
+          rowButton: "Delete",
+          confirmButton: "Delete",
+        });
+        const did = await page.evaluate(() => [localStorage.pressed ?? "", localStorage.gone ?? ""]);
+        assertEquals(did, ours ? ["1", "1"] : ["", ""], JSON.stringify(out));
+        assertEquals("revoked" in out && out.revoked, ours, JSON.stringify(out));
+      });
+    },
+  });
+}

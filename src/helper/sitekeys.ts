@@ -5,7 +5,7 @@
 // deno-lint-ignore-file no-explicit-any
 import { KEY_RE, pyFull } from "../core/patterns.ts";
 import { dottedKeyFits, shortKeyFits } from "../core/injection.ts";
-import { maskFits, siteId, squash, structuralId } from "../core/rows.ts";
+import { maskFits, nameWhole, siteId, squash, structuralId } from "../core/rows.ts";
 import { CONFIRM_TYPE_RE, isObj, renderRowText } from "../core/recipe/lint_v1.ts";
 import { minEngineFor, stripFreeText } from "../core/feed.ts";
 import { siteLabel } from "../core/labels.ts";
@@ -192,7 +192,7 @@ export function textIdFor(
   label: string | null,
   pairSep: string | null = null,
 ): string | null {
-  if (!row || !label || !String(row.text ?? "").includes(label)) return null;
+  if (!row || !label || !nameWhole(row.text, label)) return null;
   const lab = label.toLowerCase();
   const parts = keyParts(key, pairSep);
   const secret = parts ? parts[1] : key;
@@ -692,4 +692,10 @@ export function scrubKey<T>(x: T, key: string | null): T {
     return o as T;
   }
   return x;
+}
+
+/** Does a row's text hold the recipe's row text for our key? A substring, and our name in it whole when it names us. */
+export function rowTextIs(text: unknown, rowMatch: string, label: unknown): boolean {
+  if (!squash(text as string).includes(squash(rowMatch))) return false;
+  return typeof label !== "string" || !label || !squash(rowMatch).includes(squash(label)) || nameWhole(text, label);
 }
