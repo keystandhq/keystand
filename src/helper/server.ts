@@ -1454,7 +1454,7 @@ export class Helper {
       const no = await drive.mintClickPre(this, s, b, args);
       if (no) return no;
     }
-    if (cmd === "click" && b.mint !== true && !s.snap?.signin) {
+    if (cmd === "click" && b.mint !== true) {
       const name = String(s.snap?.refs?.[String(b.ref)]?.name ?? "");
       if (drive.GRANT.test(name)) {
         const ok = await p3.approve(this, {

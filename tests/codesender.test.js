@@ -121,8 +121,8 @@ test("signInPage: with discover and email_codes, the email route runs without a 
 });
 
 // background.js trySignIn with a fake chrome: the run's tab answers from a script, the Gmail tab is a minidom page.
-async function discoverRun({ rows, policy, recipeSignIn, gmailFetchRows }) {
-  const runTab = { id: 7, windowId: 1, url: "https://platform.kimi.test/login", status: "complete" };
+async function discoverRun({ rows, policy, recipeSignIn, gmailFetchRows, host = "platform.moonshot.test" }) {
+  const runTab = { id: 7, windowId: 1, url: `https://${host}/login`, status: "complete" };
   const gmailTab = { id: 9, windowId: 1, url: "", status: "complete" };
   const created = [], removed = [], gmailCalls = [], typed = [];
   let step = 0, pressAt = 0;
@@ -157,7 +157,7 @@ async function discoverRun({ rows, policy, recipeSignIn, gmailFetchRows }) {
       if (name === "signInPage") {
         const a = o.args[0];
         step++;
-        if (a.code) { typed.push(a.code); runTab.url = "https://platform.kimi.test/console/api-keys"; return [{ result: { route: "email-code", outcome: "filled" } }]; }
+        if (a.code) { typed.push(a.code); runTab.url = `https://${host}/console/api-keys`; return [{ result: { route: "email-code", outcome: "filled" } }]; }
         if (!a.tried.email) { pressAt = Date.now(); return [{ result: a.emailCode || a.discover ? { route: "email-code", outcome: "clicked" } : { route: "none", outcome: "stopped", reason: "no-route" } }]; }
         return [{ result: { route: "email-code", outcome: "need-code" } }];
       }
@@ -203,4 +203,9 @@ test("background discover: the named sender showed nothing -> discovery after th
   assert.ok(named.lines.includes("sender: mail.moonshot.test"));
   const off = await discoverRun({ policy: { sign_in: true, sign_up: true, accept_terms: true, email_codes: false, magic_links: false, sso_providers: [] }, rows: (at) => [{ at: at + 1000 }] });
   assert.deepStrictEqual([off.ok, off.typed, off.created], [false, [], []]);
+});
+
+test("background discover: a code from another domain than the page's is never typed", async () => {
+  const r = await discoverRun({ host: "platform.kimi.test", rows: (at) => [{ at: at + 1000 }] });
+  assert.deepStrictEqual([r.ok, r.typed], [false, []]);
 });
