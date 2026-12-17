@@ -1,5 +1,5 @@
 import { DEFAULTS, PRESETS } from "../../src/core/policy.ts";
-// The drive-surface fixes from the 2026-12-07 learning runs (Hyperbolic, NVIDIA, Novita, example), helper side:
+// The drive-surface fixes from the 2026-12-07 learning runs (Hyperbolic, NVIDIA, Novita), helper side:
 //   1. the mint gate on plain clicks (mintLikeClick; a create-key control needs `click --mint` / `learn mint`)
 //   6. `open` landing off the session's domains names the host it was redirected to
 //   7. `session start <site> --domains` for a site with no registry entry or recipe
