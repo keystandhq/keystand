@@ -6,8 +6,8 @@ only with `keystand help --all`, which also lists every command). `--to` takes a
 `--to 1password` is `op`, `--to bitwarden` is `bw`. `--to onecli:vault=V` and `--to authsome` deliver to OneCLI's
 gateway and to authsome (write-only, experimental: list them in the global config first; [stores](stores.md)). The
 Python build (`keystand-py`) was removed on 2026-12-08; its Gmail API commands (`gmail`, D27) were not carried over
-(emailed codes are read by the extension, only to type them on a sign-in page), nor its unscoped legacy drive (any tab, CSS selectors, agent
-`screenshot`): the drive surface is session-bound and works by snapshot refs.
+(emailed codes are read by the extension, only to type them on a sign-in page), nor its unscoped legacy drive (any tab,
+CSS selectors, agent `screenshot`): the drive surface is session-bound and works by snapshot refs.
 
 ## At a terminal
 
@@ -79,6 +79,8 @@ keystand perms <key_id|site> [--set p1,p2] [--add p] [--rm p] [--scope k=v] [--u
                                      # show/record a key's perms and scope (not checked with the site)
 keystand consent [withdraw] [--json]  # allow Keystand to automate Chrome (a typed yes at a terminal; the Playwright way needs it)
 keystand terms <site> [--json]        # what signing up for the site means agreeing to (from a recorded sign-up)
+keystand pair playwright   # finds the Chromes that have the Playwright Extension (Chrome, Beta, Canary, Chromium, any running --user-data-dir); several: asks which
+keystand pair playwright --profile Default --chrome-dir "C:\chromes\work"   # or name the Chrome: its profile folder and its user-data folder
 keystand pair playwright --profile "Profile 1" --to file:.env.pw   # keep the extension's token in a gitignored file (or doppler:project=P,config=C, or keychain)
 keystand setup [--json]               # once per machine: helper + pairing, consent, approvals, telemetry, and
                                      # Bash(keystand:*) in Claude Code's permissions.allow after a TTY yes

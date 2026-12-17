@@ -105,6 +105,7 @@ Deno.test("pair playwright: a token already in the vault is used without asking 
   ) {
     const { c, home } = await ctx();
     const { io, asked } = fakeIO(o);
+    io.ping = () => Promise.resolve(true); // Chrome answers to it: a token from the environment or Doppler is only used then
     assertEquals(await cmdPairPlaywright(c, {}, io), 0);
     assertEquals(asked.length, 0, `${where}: no prompt`);
     assertEquals((await readBrowser(home)).playwright?.where, where);

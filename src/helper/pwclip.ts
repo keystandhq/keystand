@@ -1,6 +1,7 @@
 // `keystand pair playwright` without pasting (macOS): open the Playwright Extension's own token page, wait for the human to press its
 // Copy button, take the token off the clipboard and clear it. Keystand never presses the button or reads the extension's storage:
 // the human's click is what hands the token over. Only the exact line that button copies is taken.
+import { powershellPath } from "../core/platform.ts";
 import { parsePwToken, PW_TOKEN_ENV } from "../core/pwtoken.ts";
 
 export const PW_TOKEN_PAGE = "chrome-extension://mmlmfjhmonkocbjadbfplnigmagldckm/manage.html";
@@ -23,9 +24,63 @@ async function run(cmd: string, args: string[]): Promise<{ ok: boolean; out: str
   }
 }
 
+/** The macOS app that owns a user-data folder. */
+function macApp(chromeDir: string | null): string {
+  const name = chromeDir?.replace(/\/+$/, "").split("/").pop();
+  return name === "Chrome Beta" || name === "Chrome Canary"
+    ? `Google ${name}`
+    : name === "Chromium"
+    ? name
+    : "Google Chrome";
+}
+
+/** What opens the extension's token page in one Chrome: that profile, of that user-data folder (null = the standard one). */
+export function openArgs(os: string, profile: string, chromeDir: string | null): string[] {
+  if (os === "windows") {
+    const q = (s: string) => `'${s.replace(/['\u2018\u2019]/g, "$&$&")}'`;
+    const args = [
+      ...(chromeDir ? [`--user-data-dir="${chromeDir.replace(/[\\/]+$/, "")}"`] : []),
+      `--profile-directory="${profile}"`,
+      PW_TOKEN_PAGE,
+    ];
+    return [
+      "-NoProfile",
+      "-NonInteractive",
+      "-Command",
+      `Start-Process chrome.exe -ArgumentList ${args.map(q).join(",")}`,
+    ];
+  }
+  return [
+    "-na",
+    macApp(chromeDir),
+    "--args",
+    ...(chromeDir ? [`--user-data-dir=${chromeDir}`] : []),
+    `--profile-directory=${profile}`,
+    PW_TOKEN_PAGE,
+  ];
+}
+
+/** The clipboard and the opener of this computer, for one Chrome. */
+export function clipIO(chromeDir: string | null, os: string = Deno.build.os): ClipIO {
+  const time = { sleep: (ms: number) => new Promise<void>((f) => setTimeout(f, ms)), now: () => Date.now() };
+  if (os === "windows") {
+    const ps = powershellPath() ?? "powershell";
+    const sh = (command: string) => run(ps, ["-NoProfile", "-NonInteractive", "-Command", command]);
+    return {
+      ...time,
+      open: async (profile) => (await run(ps, openArgs(os, profile, chromeDir))).ok,
+      read: async () => {
+        const r = await sh("Get-Clipboard -Raw");
+        return r.ok ? r.out : null;
+      },
+      clear: async () => void (await sh("Set-Clipboard -Value $null")),
+    };
+  }
+  return { ...realClipIO, open: async (profile) => (await run("open", openArgs(os, profile, chromeDir))).ok };
+}
+
 export const realClipIO: ClipIO = {
-  open: async (profile) =>
-    (await run("open", ["-na", "Google Chrome", "--args", `--profile-directory=${profile}`, PW_TOKEN_PAGE])).ok,
+  open: async (profile) => (await run("open", openArgs("darwin", profile, null))).ok,
   read: async () => {
     const r = await run("pbpaste", []);
     return r.ok ? r.out : null;

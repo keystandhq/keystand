@@ -379,7 +379,13 @@ export async function cmdSetup(c: Ctx, rest: string[], flags: Flags, io: SetupIO
   }
   if (s.helper === "running") {
     c.out("   helper: running on 127.0.0.1:8798");
-    if (pw) c.out(`   browser: Microsoft's Playwright Extension, Chrome profile "${pw.profile}"`);
+    if (pw) {
+      c.out(
+        `   browser: Microsoft's Playwright Extension, Chrome profile "${pw.profile}"` +
+          (pw.account ? ` (${pw.account})` : "") + (pw.chromeDir ? ` in ${pw.chromeDir}` : ""),
+      );
+    }
+    if (pw) c.out("   Not that Chrome? keystand pair playwright finds the others.");
     else if (!s.paired.length) {
       c.out("   No extension is connected yet. The last step shows how to add one.");
       c.out("   If you already have the Keystand extension, its popup shows a 6-digit code.");
@@ -524,7 +530,7 @@ export async function cmdSetup(c: Ctx, rest: string[], flags: Flags, io: SetupIO
     c.out(
       `   Add the extension to Chrome. ${opened ? "The steps just opened in your browser" : "The steps"}: ${SETUP_URL}`,
     );
-    if (Deno.build.os === "darwin") {
+    if (Deno.build.os === "darwin" || Deno.build.os === "windows") {
       if (!(await terminalConsent(c.home))) {
         c.out("   You skipped step 2. Before connecting, allow it: keystand consent");
       }

@@ -13,7 +13,15 @@ import { realVault } from "../helper/pwvault.ts";
 import { resolveBin } from "../helper/stores/runner.ts";
 import { TERMINAL_CONSENT_REQUIRED, terminalConsent } from "../helper/consent.ts";
 import { CONSENT_FIRST } from "./consent.ts";
-import { tokenFromCopy } from "../helper/pwclip.ts";
+import { clipIO, tokenFromCopy } from "../helper/pwclip.ts";
+import {
+  type ChromeFound,
+  chromeLabels,
+  findPlaywrightChromes,
+  PW_STORE_URL,
+  sameChromeDir,
+  standardChromeDirs,
+} from "./chromes.ts";
 import { parsePlace, placeWords, type PwPlace, readPlace, writePlace } from "../helper/pwplace.ts";
 
 export const BROWSER_FILE = "browser.json";
@@ -56,6 +64,8 @@ export interface PwIO {
   folderOf?: (email: string, chromeDir: string | null) => Promise<string | null>;
   /** whose Chrome profile a folder is, for the messages */
   account?: (profile: string, chromeDir: string | null) => Promise<string | null>;
+  /** the Chrome profiles that have the Playwright Extension (in `chromeDir` only, when given) */
+  discover?: (chromeDir: string | null) => Promise<ChromeFound[]>;
   /** which OS vault the token can be written to here (none on Windows: the environment or Doppler holds it) */
   kind?: "keychain" | "secret-tool" | "none";
   env: (name: string) => string | undefined;
@@ -67,11 +77,21 @@ export interface PwIO {
   };
   doppler: () => Promise<string | null>;
   place: { read(p: PwPlace): Promise<string | null>; write(p: PwPlace, token: string): Promise<string | null> };
-  /** wait for the human to press Copy in the extension (macOS); absent = ask them to paste */
-  copyClick?: (profile: string, say: (s: string) => void) => Promise<string | null>;
-  /** does Chrome answer with the token just saved? null = could not be tried */
-  ping?: (runner: { dir: string; deno: string } | null, profile: string) => Promise<boolean | null>;
-  term: { stdinTty(): boolean; hidden(prompt: string): Promise<string | null>; stdin(): Promise<string> };
+  /** wait for the human to press Copy in that Chrome's extension (macOS, Windows); absent = ask them to paste */
+  copyClick?: (profile: string, chromeDir: string | null, say: (s: string) => void) => Promise<string | null>;
+  /** does that Chrome answer with this token (null: with the one saved for it)? null = could not be tried */
+  ping?: (
+    runner: { dir: string; deno: string } | null,
+    profile: string,
+    chromeDir: string | null,
+    token: string | null,
+  ) => Promise<boolean | null>;
+  term: {
+    stdinTty(): boolean;
+    hidden(prompt: string): Promise<string | null>;
+    stdin(): Promise<string>;
+    ask?(q: string): string | null;
+  };
   now: () => Date;
 }
 
@@ -80,13 +100,16 @@ export function realPwIO(): PwIO {
   return {
     account: chromeAccount,
     folderOf: chromeFolder,
+    discover: (dir) => findPlaywrightChromes(dir),
     env: (n) => cenv(n) ?? Deno.env.get(n),
     keychain: { get: v.get, has: v.has, set: v.set, del: v.del },
     doppler: v.doppler,
     place: { read: readPlace, write: writePlace },
     kind: v.kind,
-    ...(Deno.build.os === "darwin" ? { copyClick: tokenFromCopy } : {}),
-    ping: async (runner, profile) => {
+    ...(Deno.build.os === "darwin" || Deno.build.os === "windows"
+      ? { copyClick: (p: string, dir: string | null, say: (s: string) => void) => tokenFromCopy(p, say, clipIO(dir)) }
+      : {}),
+    ping: async (runner, profile, chromeDir, token) => {
       try {
         const bin = runner ? null : await resolveBin("keystand-playwright");
         if (!runner && !bin) return null;
@@ -98,7 +121,12 @@ export function realPwIO(): PwIO {
           stderr: "null",
         }).spawn();
         const w = p.stdin.getWriter();
-        await w.write(new TextEncoder().encode(profile));
+        // the token, when one is being tried, goes on stdin only
+        await w.write(new TextEncoder().encode(JSON.stringify({
+          profile,
+          ...(chromeDir ? { chromeDir } : {}),
+          ...(token ? { token } : {}),
+        })));
         await w.close();
         return (await p.status).success;
       } catch {
@@ -112,6 +140,7 @@ export function realPwIO(): PwIO {
         return sec ? new TextDecoder().decode(sec.reveal()) : null;
       },
       stdin: async () => new TextDecoder().decode(await new Response(Deno.stdin.readable).arrayBuffer()),
+      ask: (q) => prompt(q),
     },
     now: () => new Date(),
   };
@@ -167,6 +196,11 @@ export async function findPwToken(
     const t = parsePwToken((await io.place.read(paired.place)) ?? "");
     if (t) return { token: t, where: paired.place.kind };
   }
+  // paired into the OS vault: that token is this Chrome's, whatever the environment happens to hold
+  if (paired?.where === "keychain") {
+    const t = parsePwToken((await io.keychain.get(profile)) ?? "");
+    if (t) return { token: t, where: "keychain" };
+  }
   // The environment and Doppler hold one token with no profile on it. Once there are pairings it belongs to the one
   // that was paired with it; handing it to another profile would be the wrong Chrome's token.
   const shared = !all.length || (paired !== undefined && (all.length === 1 || paired.where === "environment" ||
@@ -204,11 +238,60 @@ async function isFile(path: string): Promise<boolean> {
 /** keystand pair playwright [--profile Default] [--to keychain|doppler:…|file:…] [--stdin] [--use] [--json] */
 export async function cmdPairPlaywright(c: Ctx, flags: Flags, io: PwIO = realPwIO()): Promise<number> {
   const asJson = !!flags["--json"];
-  let profile = typeof flags["--profile"] === "string" ? flags["--profile"] : "Default";
-  const chromeDir = typeof flags["--chrome-dir"] === "string" ? flags["--chrome-dir"] : null;
+  const named = typeof flags["--profile"] === "string" ? flags["--profile"] : null;
+  let profile = named ?? "Default";
+  let chromeDir = typeof flags["--chrome-dir"] === "string" ? flags["--chrome-dir"] : null;
   if (chromeDir !== null && !CHROME_DIR_RE.test(chromeDir)) {
     c.err("keystand: --chrome-dir is Chrome's user-data folder, a full path (C:\\...\\ or /...)");
     return 2;
+  }
+  // which Chrome: unless both the folder and the profile were given, look for the ones that have the extension
+  const folderGiven = named !== null && !named.includes("@");
+  if (io.discover && !(chromeDir !== null && folderGiven) && (named === null || folderGiven || named.includes("@"))) {
+    const all = await io.discover(chromeDir);
+    const hits = named === null
+      ? all
+      : all.filter((f) => folderGiven ? f.profile === named : f.account?.toLowerCase() === named.toLowerCase());
+    let pick: ChromeFound | null = hits.length === 1 ? hits[0] : null;
+    if (hits.length > 1) {
+      const labels = chromeLabels(hits);
+      if (io.term.stdinTty() && io.term.ask && !flags["--stdin"] && !flags["--json"]) {
+        c.out("The Playwright Extension is in more than one Chrome. Which one should Keystand use?");
+        labels.forEach((l, i) => c.out(`  ${i + 1}. ${l}`));
+        const n = Number((io.term.ask(`Type 1-${hits.length}:`) ?? "").trim());
+        pick = hits[n - 1] ?? null;
+        if (!pick) {
+          c.err("keystand: that is not one of the numbers. Nothing was paired.");
+          return 2;
+        }
+      } else {
+        c.err(
+          "keystand: the Playwright Extension is in more than one Chrome. Run the one you mean:\n" +
+            hits.map((f) =>
+              `  keystand pair playwright --profile "${f.profile}" --chrome-dir "${f.dir}"   (${
+                f.account ?? f.profile
+              })`
+            ).join("\n"),
+        );
+        return 2;
+      }
+    }
+    if (pick) {
+      profile = pick.profile;
+      chromeDir = pick.stock && chromeDir === null ? null : pick.dir;
+      if (!flags["--json"]) {
+        c.out(`Chrome: ${pick.account ?? pick.profile} (${pick.profile} in ${pick.dir})`);
+      }
+    } else if (named === null) {
+      c.err(
+        `keystand: no Chrome ${
+          chromeDir ? `profile in ${chromeDir}` : "on this computer"
+        } has the Playwright Extension. ` +
+          `Install it in the Chrome you use, then run this again:\n  ${PW_STORE_URL}\n` +
+          "(a Chrome with its own folder: open it first, or add --chrome-dir <its user-data folder>)",
+      );
+      return 2;
+    }
   }
   if (profile.includes("@")) {
     const folder = (await io.folderOf?.(profile, chromeDir)) ?? null;
@@ -262,8 +345,35 @@ export async function cmdPairPlaywright(c: Ctx, flags: Flags, io: PwIO = realPwI
     );
     return 2;
   }
+  const prev = await readBrowser(c.home);
+  runner ??= prev.playwright?.runner ?? null; // re-pairing to move the token keeps the runner
+  // a pairing is this one only if it is the same profile folder of the same Chrome
+  const before = pwPairings(prev).find((p) => p.profile === profile && sameChromeDir(p.chromeDir, chromeDir));
   // with --to the human is choosing where the token lives, so it is asked for (or piped) rather than looked up
   let found = to ? null : await findPwToken(profile, io, c.home, true);
+  if (found) {
+    // The environment and Doppler hold a token with no Chrome's name on it, and a saved one may be another Chrome's
+    // "Default". It is bound to this profile only if it was paired to it, or this Chrome answers to it.
+    const stdDir = chromeDir === null || sameChromeDir(chromeDir, null);
+    const saved = found.where !== "environment" && found.where !== "doppler";
+    const own = saved && (before ? true : stdDir && !pwPairings(prev).some((p) => p.profile === profile));
+    if (!own && (await io.ping?.(runner, profile, chromeDir, found.token)) !== true) {
+      if (!asJson) {
+        c.out(
+          `The token in ${
+            found.where === "environment" ? `the environment (${PW_TOKEN_ENV})` : found.where
+          } isn't confirmed to be this Chrome's, so it isn't used. This Chrome's own token is needed.`,
+        );
+      }
+      found = null;
+    }
+  }
+  if (!found && io.kind === "none" && to === null && !useStdin && !asJson && io.term.ask) {
+    // Windows has no vault Keystand can write: offer a file in Keystand's folder
+    const path = join(c.home, `playwright-token-${await shortId(`${chromeDir ?? ""}\n${profile}`)}.env`);
+    const a = (io.term.ask(`Keep this Chrome's token in ${path}? [Y/n]`) ?? "").trim().toLowerCase();
+    if (a === "" || a === "y" || a === "yes") to = { kind: "file", path };
+  }
   if (!found && io.kind === "none" && (to === null || to === "keychain")) {
     // Windows: Keystand has no vault of its own to write the token to; the environment or Doppler holds it
     say(
@@ -289,7 +399,7 @@ export async function cmdPairPlaywright(c: Ctx, flags: Flags, io: PwIO = realPwI
   } else {
     let raw: string | null = null;
     if (useStdin) raw = await io.term.stdin();
-    else if (io.copyClick && !asJson && !chromeDir) raw = await io.copyClick(profile, (s) => c.out(s));
+    else if (io.copyClick && !asJson) raw = await io.copyClick(profile, chromeDir, (s) => c.out(s));
     if (!raw && !useStdin) {
       if (!asJson) {
         c.out(
@@ -327,11 +437,8 @@ export async function cmdPairPlaywright(c: Ctx, flags: Flags, io: PwIO = realPwI
   }
   found = null;
   const home = c.home;
-  const prev = await readBrowser(home);
-  const before = pwPairings(prev).find((p) => p.profile === profile);
-  const place = to && to !== "keychain" ? to : to === null ? before?.place : undefined;
-  const account = (await io.account?.(profile, chromeDir || null)) ?? null;
-  runner ??= prev.playwright?.runner ?? null; // re-pairing to move the token keeps the runner
+  const place = to && to !== "keychain" ? to : to === null && where !== "keychain" ? before?.place : undefined;
+  const account = (await io.account?.(profile, chromeDir)) ?? null;
   // The last pairing decides the browser: pairing Playwright makes Playwright the browser (--keep leaves it as it was)
   const backend: Backend = flags["--keep"] ? (prev.backend === "playwright" ? "playwright" : "both") : "playwright";
   const pairing: PwPairing = {
@@ -344,11 +451,12 @@ export async function cmdPairPlaywright(c: Ctx, flags: Flags, io: PwIO = realPwI
     ...(runner ? { runner } : {}),
   };
   // The first pairing is the default. Another profile is added beside it; --use makes it the default.
+  const same = pwPairings(prev).find((p) => p.profile === profile);
   const rest = pwPairings(prev).filter((p) => p.profile !== profile);
   const isDefault = !prev.playwright || prev.playwright.profile === profile || !!flags["--use"];
   const list = isDefault
     ? [pairing, ...rest]
-    : pwPairings(prev).map((p) => p.profile === profile ? pairing : p).concat(before ? [] : [pairing]);
+    : pwPairings(prev).map((p) => p.profile === profile ? pairing : p).concat(same ? [] : [pairing]);
   await writeBrowser(home, {
     backend,
     playwright: list[0],
@@ -358,7 +466,7 @@ export async function cmdPairPlaywright(c: Ctx, flags: Flags, io: PwIO = realPwI
   token = null;
   const who = account ? `${profile} (${account})` : profile;
   if (!asJson && io.ping) {
-    const up = await io.ping(pairing.runner ?? null, profile);
+    const up = await io.ping(pairing.runner ?? null, profile, chromeDir, null);
     if (up === true) c.out("Connected to Chrome.");
     else if (up === false) c.out("Saved, but Chrome didn't answer with this token. Is Chrome open on that profile?");
   }
@@ -372,6 +480,9 @@ export async function cmdPairPlaywright(c: Ctx, flags: Flags, io: PwIO = realPwI
           ? " (the Keystand extension stays the default)"
           : ": keystand get uses Playwright from now on"
       }\n` +
+      (same && !before
+        ? `this replaces the pairing for "${profile}" in ${same.chromeDir ?? "your standard Chrome"}\n`
+        : "") +
       (runner ? `runner: ${runner.dir} (deno ${runner.deno})\n` : "") +
       (isDefault ? "" : `beside ${list[0].account ?? list[0].profile}, which stays the default: use this one with ` +
         `keystand get <site> --profile ${account?.includes("@") ? account : `"${profile}"`}\n`) +
@@ -379,6 +490,11 @@ export async function cmdPairPlaywright(c: Ctx, flags: Flags, io: PwIO = realPwI
       `switch back: pair a Keystand extension (keystand pair <code>)   remove it: keystand pair revoke playwright`,
   );
   return 0;
+}
+
+async function shortId(s: string): Promise<string> {
+  const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
+  return [...new Uint8Array(h)].slice(0, 4).map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 /** The one Chrome profile folder signed in as this email; null when none is, or more than one. */
@@ -400,12 +516,7 @@ export async function chromeFolder(email: string, chromeDir: string | null): Pro
 }
 
 function chromeDataDir(chromeDir: string | null): string | null {
-  if (chromeDir) return chromeDir;
-  const home = Deno.env.get("HOME");
-  if (!home) return null;
-  if (Deno.build.os === "darwin") return `${home}/Library/Application Support/Google/Chrome`;
-  if (Deno.build.os === "linux") return `${home}/.config/google-chrome`;
-  return null;
+  return chromeDir || (standardChromeDirs(Deno.build.os, (n) => Deno.env.get(n))[0] ?? null);
 }
 
 /** Whose Chrome profile a folder is ("Default", "Profile 3"): the signed-in email, else the name Chrome shows. */

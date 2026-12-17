@@ -285,13 +285,15 @@ export const PHASE4_CLI: Profile = {
   name: "phase4-cli",
   why: "read and write ~/.keystand (ledger, keystand.db) and your project's .env files, only through Keystand's " +
     "folder guard; network: the keystand helper, the recipes' check endpoints, Cloudflare's API, the REST " +
-    "stores, GitHub's release downloads (keystand update, only when you run it) and the anonymous telemetry endpoint (once a day at most; keystand telemetry status); run only the store CLIs, git and the clipboard tools (keystand add --from-clipboard); system info: the hostname only (the default machine label in key facts)",
+    "stores, GitHub's release downloads (keystand update, only when you run it) and the anonymous telemetry endpoint (once a day at most; keystand telemetry status); run only the store CLIs, git and the clipboard tools (keystand add --from-clipboard), and ps to find which Chromes are running (keystand pair playwright); system info: the hostname only (the default machine label in key facts)",
   flags: [
     "--no-prompt",
     "--allow-read",
     "--allow-write",
     `--allow-net=${[...NET4, TELEMETRY_HOST, ...RELEASE_HOSTS].join(",")}`,
-    `--allow-run=${[...STORE_CLIS, "keystand-playwright", "open", ...CLIPBOARD_CLIS, ...AUTOSTART_CLIS].join(",")}`,
+    `--allow-run=${
+      [...STORE_CLIS, "keystand-playwright", "open", "ps", ...CLIPBOARD_CLIS, ...AUTOSTART_CLIS].join(",")
+    }`,
     `${ENV4},${CLIPBOARD_ENV.join(",")},${PLAYWRIGHT_ENV[0]}`,
     "--allow-sys=hostname",
   ],
@@ -339,7 +341,15 @@ export const PROFILES: Record<string, Profile> = {
 // tools are dropped, the Windows ones added, every program also by its .exe and .cmd name (Windows resolves a bare name
 // by PATHEXT; how Deno matches --allow-run names there is unverified on hardware), and the environment variables a
 // Windows console program needs. Everything else (read, write, net, sys) is the same.
-const POSIX_ONLY_RUN = [...AUTOSTART_CLIS, "security", "secret-tool", ...CLIPBOARD_CLIS, "keystand-playwright", "open"];
+const POSIX_ONLY_RUN = [
+  ...AUTOSTART_CLIS,
+  "security",
+  "secret-tool",
+  ...CLIPBOARD_CLIS,
+  "keystand-playwright",
+  "open",
+  "ps",
+];
 /** System32 tools Keystand runs on Windows: PowerShell 5.1 (the wincred recovery store, the clipboard, nothing else),
  * icacls (restrict ~/.keystand files to you), taskkill (end a timed-out child's tree), schtasks (the login item). Each is
  * started by its absolute path under %SystemRoot%, never found through PATH (src/core/platform.ts system32()). */

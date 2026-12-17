@@ -1,0 +1,246 @@
+// keystand pair playwright with more than one Chrome on the computer: fake user-data folders and a fake process list.
+import { assert, assertEquals } from "./_assert.ts";
+import { recordTerminalConsent } from "../../src/helper/consent.ts";
+import { cmdPairPlaywright, findPwToken, type PwIO, readBrowser } from "../../src/cli/browser.ts";
+import { type ChromeFound, findPlaywrightChromes, PW_EXTENSION_ID, userDataDirsIn } from "../../src/cli/chromes.ts";
+import { openArgs } from "../../src/helper/pwclip.ts";
+import { pwMint, pwRevoke, pwRows } from "../../src/helper/pwjob.ts";
+import type { Ctx } from "../../src/cli/next.ts";
+import * as fs from "../../src/core/fs.ts";
+
+const TOKEN = "a".repeat(43), STALE = "b".repeat(43);
+
+async function userDataDir(dir: string, profiles: Record<string, { email: string; ext: boolean }>) {
+  await Deno.mkdir(dir, { recursive: true });
+  const info_cache: Record<string, unknown> = {};
+  for (const [p, v] of Object.entries(profiles)) {
+    info_cache[p] = { user_name: v.email };
+    await Deno.mkdir(v.ext ? `${dir}/${p}/Extensions/${PW_EXTENSION_ID}` : `${dir}/${p}/Extensions`, {
+      recursive: true,
+    });
+  }
+  await Deno.writeTextFile(`${dir}/Local State`, JSON.stringify({ profile: { info_cache } }));
+}
+
+Deno.test("--user-data-dir is read from mac, Linux and Windows command lines", () => {
+  assertEquals(
+    userDataDirsIn(
+      [
+        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome --user-data-dir=/Users/x/My Chromes/work --no-first-run",
+        "/opt/google/chrome/chrome --type=renderer --user-data-dir=/home/x/.alt",
+        "/usr/bin/vim --user-data-dir=/not/a/browser",
+        '"C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe" --user-data-dir=C:\\kstest\\chrome-ember --flag',
+        '"C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe" "--user-data-dir=C:\\two words\\ud"',
+        '"C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe" --user-data-dir="C:\\three\\u d" about:blank',
+      ].join("\r\n"),
+    ),
+    ["/Users/x/My Chromes/work", "/home/x/.alt", "C:\\kstest\\chrome-ember", "C:\\two words\\ud", "C:\\three\\u d"],
+  );
+});
+
+Deno.test("discovery: standard folders of each channel plus a running Chrome's own, only profiles with the extension", async () => {
+  const home = await Deno.makeTempDir({ prefix: "keystand-chromes-" });
+  const sup = `${home}/Library/Application Support`;
+  await userDataDir(`${sup}/Google/Chrome`, {
+    Default: { email: "stock@example.com", ext: true },
+    "Profile 2": { email: "no-ext@example.com", ext: false },
+  });
+  await userDataDir(`${sup}/Google/Chrome Canary`, { Default: { email: "canary@example.com", ext: true } });
+  await userDataDir(`${sup}/Chromium`, { Default: { email: "plain@example.com", ext: false } });
+  await userDataDir(`${home}/ember`, { "Profile 1": { email: "ember@example.com", ext: true } });
+  const sys = {
+    os: "darwin",
+    env: (n: string) => (n === "HOME" ? home : undefined),
+    processes: () =>
+      Promise.resolve(
+        `Google Chrome --user-data-dir=${home}/ember --x\nGoogle Chrome --user-data-dir=${sup}/Google/Chrome\n`,
+      ),
+  };
+  const got = await findPlaywrightChromes(null, sys);
+  assertEquals(got.map((f) => [f.account, f.profile, f.stock]), [
+    ["stock@example.com", "Default", true],
+    ["canary@example.com", "Default", false],
+    ["ember@example.com", "Profile 1", false],
+  ]);
+  assertEquals((await findPlaywrightChromes(`${home}/ember`, sys)).length, 1);
+  assertEquals(await findPlaywrightChromes(`${home}/nope`, sys), []);
+  await Deno.remove(home, { recursive: true });
+});
+
+const stock: ChromeFound = { dir: "/fake/stock", stock: true, profile: "Default", account: "me@example.com" };
+const ember: ChromeFound = { dir: "/fake/ember", stock: false, profile: "Default", account: "ember@example.com" };
+
+async function setup(
+  found: ChromeFound[],
+  o: { env?: string; tty?: boolean; answer?: string; copied?: string; ping?: boolean | null } = {},
+) {
+  const home = await Deno.makeTempDir({ prefix: "keystand-pwany-" });
+  fs.allow(home);
+  await recordTerminalConsent(home, "2026-12-16");
+  const out: string[] = [], err: string[] = [], kc = new Map<string, string>();
+  const calls = { copy: [] as (string | null)[], ping: [] as [string, string | null, boolean][] };
+  const c = { home, out: (s = "") => out.push(s), err: (s: string) => err.push(s) } as unknown as Ctx;
+  const io: PwIO = {
+    kind: "keychain",
+    discover: (dir) => Promise.resolve(dir ? found.filter((f) => f.dir === dir) : found),
+    account: (p, dir) =>
+      Promise.resolve(found.find((f) => f.profile === p && (f.stock ? !dir : f.dir === dir))?.account ?? null),
+    env: (n) => (n === "PLAYWRIGHT_MCP_EXTENSION_TOKEN" ? o.env : undefined),
+    keychain: {
+      get: (a) => Promise.resolve(kc.get(a) ?? null),
+      has: (a) => Promise.resolve(kc.has(a)),
+      set: (a, t) => Promise.resolve(!!kc.set(a, t)),
+      del: (a) => Promise.resolve(kc.delete(a)),
+    },
+    doppler: () => Promise.resolve(null),
+    place: { read: () => Promise.resolve(null), write: () => Promise.resolve(null) },
+    copyClick: (_p, dir) => {
+      calls.copy.push(dir);
+      return Promise.resolve(o.copied ?? null);
+    },
+    ping: (_r, p, dir, token) => {
+      calls.ping.push([p, dir, token !== null]);
+      return Promise.resolve(o.ping ?? null);
+    },
+    term: {
+      stdinTty: () => o.tty ?? true,
+      hidden: () => Promise.resolve(null),
+      stdin: () => Promise.resolve(""),
+      ask: () => o.answer ?? null,
+    },
+    now: () => new Date("2026-12-17T00:00:00Z"),
+  };
+  return { c, home, io, kc, calls, text: () => [...out, ...err].join("\n") };
+}
+
+Deno.test("one Chrome has the extension: it is used, named, and its folder and account are recorded", async () => {
+  const t = await setup([ember], { copied: TOKEN });
+  assertEquals(await cmdPairPlaywright(t.c, {}, t.io), 0, t.text());
+  assert(t.text().includes("Chrome: ember@example.com (Default in /fake/ember)"));
+  assertEquals(t.calls.copy, ["/fake/ember"]);
+  const p = (await readBrowser(t.home)).playwright!;
+  assertEquals([p.profile, p.chromeDir, p.account, p.where], [
+    "Default",
+    "/fake/ember",
+    "ember@example.com",
+    "keychain",
+  ]);
+  assert(!t.text().includes(TOKEN));
+});
+
+Deno.test("several at a terminal: a numbered choice; a wrong number pairs nothing", async () => {
+  const t = await setup([stock, ember], { answer: "2", copied: TOKEN });
+  assertEquals(await cmdPairPlaywright(t.c, {}, t.io), 0, t.text());
+  assert(t.text().includes("1. me@example.com") && t.text().includes("2. ember@example.com"));
+  assertEquals((await readBrowser(t.home)).playwright?.chromeDir, "/fake/ember");
+  const bad = await setup([stock, ember], { answer: "7", copied: TOKEN });
+  assertEquals(await cmdPairPlaywright(bad.c, {}, bad.io), 2);
+  assertEquals((await readBrowser(bad.home)).playwright, undefined);
+  const twins = await setup([stock, { ...ember, account: "me@example.com" }], { answer: "1", copied: TOKEN });
+  await cmdPairPlaywright(twins.c, {}, twins.io);
+  assert(twins.text().includes("me@example.com  (Default in /fake/ember)"));
+});
+
+Deno.test("several without a terminal: refused with the exact flags", async () => {
+  const t = await setup([stock, ember], { tty: false });
+  assertEquals(await cmdPairPlaywright(t.c, {}, t.io), 2);
+  assert(t.text().includes('keystand pair playwright --profile "Default" --chrome-dir "/fake/ember"'));
+  assert(t.text().includes('--chrome-dir "/fake/stock"'));
+  assertEquals((await readBrowser(t.home)).playwright, undefined);
+});
+
+Deno.test("none: said so, with the Web Store link", async () => {
+  const t = await setup([]);
+  assertEquals(await cmdPairPlaywright(t.c, {}, t.io), 2);
+  assert(t.text().includes(`https://chromewebstore.google.com/detail/playwright-extension/${PW_EXTENSION_ID}`));
+});
+
+Deno.test("--profile <email> picks that Chrome; --chrome-dir picks the one in it; the standard Chrome records no folder", async () => {
+  const a = await setup([stock, ember], { copied: TOKEN });
+  assertEquals(await cmdPairPlaywright(a.c, { "--profile": "EMBER@example.com" }, a.io), 0, a.text());
+  assertEquals((await readBrowser(a.home)).playwright?.chromeDir, "/fake/ember");
+  const b = await setup([stock, ember], { copied: TOKEN });
+  assertEquals(await cmdPairPlaywright(b.c, { "--chrome-dir": "/fake/ember" }, b.io), 0, b.text());
+  assertEquals((await readBrowser(b.home)).playwright?.account, "ember@example.com");
+  const s = await setup([stock, ember], { copied: TOKEN });
+  assertEquals(await cmdPairPlaywright(s.c, { "--profile": "me@example.com" }, s.io), 0, s.text());
+  assertEquals((await readBrowser(s.home)).playwright?.chromeDir, undefined);
+});
+
+Deno.test("a token in the environment is not bound to a Chrome that doesn't answer to it: that Chrome's Copy is used", async () => {
+  for (const ping of [false, null]) {
+    const t = await setup([ember], { env: STALE, ping, copied: TOKEN });
+    assertEquals(await cmdPairPlaywright(t.c, {}, t.io), 0, t.text());
+    assertEquals(t.calls.ping[0], ["Default", "/fake/ember", true]);
+    assertEquals(t.calls.copy, ["/fake/ember"]);
+    assertEquals(t.kc.get("Default"), TOKEN);
+    assertEquals((await readBrowser(t.home)).playwright?.where, "keychain");
+    assert(!t.text().includes(STALE) && !t.text().includes(TOKEN));
+    // and a run uses the paired token, not the stale one still in the environment
+    assertEquals(await findPwToken("Default", t.io, t.home), { token: TOKEN, where: "keychain" });
+  }
+  const none = await setup([ember], { env: STALE, ping: false });
+  assertEquals(await cmdPairPlaywright(none.c, {}, none.io), 1);
+  assertEquals((await readBrowser(none.home)).playwright, undefined);
+});
+
+Deno.test("a token in the environment that the Chrome answers to is used without asking", async () => {
+  const t = await setup([ember], { env: TOKEN, ping: true });
+  assertEquals(await cmdPairPlaywright(t.c, {}, t.io), 0, t.text());
+  assertEquals(t.calls.copy, []);
+  assertEquals((await readBrowser(t.home)).playwright?.where, "environment");
+});
+
+Deno.test("another Chrome's saved Default token is not taken for this Chrome's Default", async () => {
+  const t = await setup([ember], { ping: false, copied: TOKEN });
+  t.kc.set("Default", STALE);
+  await Deno.writeTextFile(
+    `${t.home}/browser.json`,
+    JSON.stringify({ backend: "playwright", playwright: { profile: "Default", at: "x", where: "keychain" } }),
+  );
+  assertEquals(await cmdPairPlaywright(t.c, {}, t.io), 0, t.text());
+  assertEquals(t.calls.copy, ["/fake/ember"]);
+  assertEquals(t.kc.get("Default"), TOKEN);
+  assert(t.text().includes('this replaces the pairing for "Default" in your standard Chrome'));
+});
+
+Deno.test("no vault (Windows): a file in Keystand's folder is offered for the copied token", async () => {
+  const t = await setup([ember], { env: STALE, ping: false, answer: "", copied: TOKEN });
+  t.io.kind = "none";
+  let path = "";
+  t.io.place = {
+    read: () => Promise.resolve(null),
+    write: (p) => {
+      path = p.kind === "file" ? p.path : "";
+      return Promise.resolve(null);
+    },
+  };
+  assertEquals(await cmdPairPlaywright(t.c, {}, t.io), 0, t.text());
+  assert(path.startsWith(t.home) && /playwright-token-[0-9a-f]{8}\.env$/.test(path), path);
+  assertEquals((await readBrowser(t.home)).playwright?.place, { kind: "file", path });
+});
+
+Deno.test("get, revoke and rows hand the runner the paired chromeDir", async () => {
+  const t = await setup([ember], { copied: TOKEN });
+  await cmdPairPlaywright(t.c, {}, t.io);
+  const seen: unknown[] = [];
+  const o = {
+    findBin: () => Promise.resolve("/fake/keystand-playwright"),
+    spawn: (_c: string, _a: string[], x: { stdin: string }) => {
+      seen.push(JSON.parse(x.stdin).chromeDir);
+      return Promise.resolve({ out: '{"ok":false}', err: "", code: 0, timedOut: false });
+    },
+  };
+  await pwMint(t.home, { site: "x", label: "l", recipe: { steps: [] } }, o);
+  await pwRevoke(t.home, {}, o);
+  await pwRows(t.home, { url: "https://x.example", domains: [] }, o);
+  assertEquals(seen, ["/fake/ember", "/fake/ember", "/fake/ember"]);
+});
+
+Deno.test("the token page is opened in that Chrome, on macOS and Windows", () => {
+  const mac = openArgs("darwin", "Default", "/fake/ember");
+  assert(mac.includes("--user-data-dir=/fake/ember") && mac.includes("--profile-directory=Default"));
+  assertEquals(openArgs("darwin", "Default", "/x/Google/Chrome Canary")[1], "Google Chrome Canary");
+  const win = openArgs("windows", "Default", "C:\\kstest\\chrome-ember").at(-1)!;
+  assert(win.startsWith("Start-Process chrome.exe -ArgumentList '--user-data-dir=\"C:\\kstest\\chrome-ember\"'"), win);
+});

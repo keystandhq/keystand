@@ -79,6 +79,18 @@ export function chromeRunning(userDataDir?: string, os: string = Deno.build.os):
   }
 }
 
+/** What a ping is for, from its stdin: a profile folder, or JSON naming the Chrome and the token to try. */
+export function pingJob(stdin: string): { profileDirectory: string; userDataDir?: string; token?: string } {
+  const t = stdin.trim();
+  if (!t.startsWith("{")) return { profileDirectory: t };
+  const o = JSON.parse(t);
+  return {
+    profileDirectory: String(o.profile),
+    ...(typeof o.chromeDir === "string" ? { userDataDir: o.chromeDir } : {}),
+    ...(typeof o.token === "string" ? { token: o.token } : {}),
+  };
+}
+
 /** The tab group a site's runs use. A group left behind by a run that stopped is found again by this name. */
 export const groupTitle = (site: string): string => `keystand: ${site}`;
 
