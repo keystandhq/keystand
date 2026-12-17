@@ -455,23 +455,27 @@ export function phasesFromRecording(rows: RecRow[]): MusePhases {
       });
       for (let i = mintAt + 1; i < (delAt < 0 ? steps.length : delAt); i++) {
         const s = steps[i];
-        // "I've saved my key": the close button stays disabled until the box is ticked
-        if (s.do === "click" && s.el?.type === "checkbox" && s.selectorOk === "ok" && s.selector) {
-          out.create.push({
-            action: "click",
-            selector: s.selector,
-            note: "ticks the box the created-key dialog wants before it can be closed",
-          });
+        // Muse names the step, Playwright presses it, and the press is the recipe: a click in the create phase is never
+        // left out for what it is called (Deepgram's "I know I can't access this key's secret again" box was). Only Copy
+        // and Show are not steps (Show is the readKey's reveal), nor a second create press.
+        if (s.do !== "click" || s.creates_key || /^(copy|show|reveal|view)\b/i.test(s.text ?? "")) continue;
+        const closes = /^(done|close|ok|got it)$/i.test(s.text ?? "");
+        const box = s.el?.type === "checkbox";
+        // an older recording has no phases, so only what is surely part of the dialog can be told from looking around
+        if (s.phase !== "create" && !closes && !box) continue;
+        const sel = (box || !s.text) && s.selectorOk === "ok" && s.selector ? s.selector : null;
+        if (!sel && !s.text) {
+          out.notes.push("a click after the create click has no text and no selector: it could not be written");
           continue;
         }
-        if (s.do === "click" && /^(done|close|ok|got it)$/i.test(s.text ?? "")) {
-          out.create.push({
-            action: "click",
-            selector: null,
-            text: s.text,
-            note: "closes the created-key dialog after the key is read",
-          });
-        }
+        out.create.push({
+          action: "click",
+          selector: sel,
+          ...(sel ? {} : { text: s.text }),
+          note: closes
+            ? "closes the created-key dialog after the key is read"
+            : `pressed after the key was made, as recorded (${host(s.page)})`,
+        });
       }
     }
   }

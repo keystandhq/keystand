@@ -594,3 +594,26 @@ Deno.test("muse phases: a checkbox the created-key dialog wants ticked before Go
     ["click", null, "Got it"],
   ]);
 });
+
+Deno.test("muse phases: every click Playwright made in the create phase is a step, whatever it is called; Copy is not", () => {
+  const page = "console.example.dev/keys";
+  const click = (extra: Record<string, unknown>) => ({ kind: "step", do: "click", phase: "create", page, ...extra });
+  const d = phasesFromRecording([
+    { kind: "run", label: "ks-muse-ab12" },
+    click({ text: "Create a new API key" }),
+    { kind: "step", do: "fill", phase: "create", value: "ks-muse-ab12", el: { id: "key-name" }, page },
+    click({ text: "Create key", creates_key: true }),
+    click({ text: "Copy" }),
+    click({ text: "I have stored this somewhere safe" }),
+    click({ selector: "[data-testid=\"ack\"]", selectorOk: "ok", el: { tag: "div" } }),
+    click({ el: { tag: "div" } }),
+    click({ text: "Take me back" }),
+  ] as RecRow[]);
+  const after = d.create.slice(d.create.findIndex((s) => s.action === "readKey") + 1);
+  assertEquals(after.map((s) => s.text ?? s.selector), [
+    "I have stored this somewhere safe",
+    '[data-testid="ack"]',
+    "Take me back",
+  ]);
+  assert(d.notes.some((n) => n.includes("could not be written")));
+});
