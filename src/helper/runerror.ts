@@ -18,6 +18,10 @@ export const OWN_RUN_ERRORS: ReadonlySet<string> = new Set([
   "that Chrome profile is not paired (keystand pair list)",
   "the browser is Playwright but keystand-playwright was not found: run `keystand pair playwright` in your terminal " +
   "and it will offer to add it",
+  // tools/pw_connect.ts
+  "Keystand couldn't connect to your Chrome a few minutes ago, so it isn't opening more tabs for now. Try again in 10 minutes, or run  keystand pair playwright",
+  "Keystand couldn't connect to your Chrome. Try again. If it keeps happening, run  keystand pair playwright",
+  "Keystand has no token for this Chrome's Playwright Extension: run  keystand pair playwright",
 ]);
 
 /** How the Playwright runner starts what it says about a run that threw (tools/pw_job.ts). */

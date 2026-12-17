@@ -344,7 +344,6 @@ const POSIX_ONLY_RUN = [
   "security",
   "secret-tool",
   ...CLIPBOARD_CLIS,
-  "keystand-playwright",
   "open",
   "ps",
 ];

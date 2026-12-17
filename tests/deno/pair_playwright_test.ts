@@ -159,3 +159,24 @@ Deno.test("pair playwright: the Chrome profile is named by its account, from Chr
   assertEquals(await chromeAccount("Profile 9", dir), null);
   assertEquals(await chromeAccount("Default", `${dir}/nope`), null);
 });
+
+Deno.test("pair playwright --stdin: the token piped in replaces one that is already saved", async () => {
+  const right = "B".repeat(43);
+  const f = fakeIO({ tty: false, piped: right });
+  const written: string[] = [];
+  f.io.keychain.set = (_p: string, t: string) => Promise.resolve(written.push(t) > 0);
+  const place = f.io.place.write;
+  f.io.place.write = (d, t) => (written.push(t), place(d, t));
+  f.io.ping = () => Promise.resolve(null); // no runner to ask: the saved token used to be kept
+  const { c } = await ctx();
+  assertEquals(await cmdPairPlaywright(c, { "--stdin": true }, f.io), 0);
+  assertEquals(written.at(-1), right);
+});
+
+Deno.test("Keystand's own Playwright connection errors reach the person, not the AI-text filter", async () => {
+  const { runErrorText } = await import("../../src/helper/runerror.ts");
+  const src = await Deno.readTextFile(new URL("../../tools/pw_connect.ts", import.meta.url));
+  const own = [...src.matchAll(/"((?:Keystand|Chrome)[^"\n]*run  keystand pair playwright)"/g)].map((m) => m[1]);
+  assertEquals(own.length, 3);
+  for (const m of own) assertEquals(runErrorText(m), m);
+});
