@@ -28,6 +28,8 @@
   } catch (_) {}
   const remember = (text) => {
     if (typeof text !== "string" || !text) return;
+    // only during a Keystand run or a learn recording: at any other time what you copy on this site is not kept
+    if (!held() && window.__ksLearnClip !== true) return;
     window.__keystandClip.push(text);
     if (window.__ksLearnClip !== true) return;
     const m = text.match(KEY_RE);

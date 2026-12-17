@@ -82,6 +82,8 @@ export interface GetResult {
   /** what was in the way when the run failed (counts and fixed words); a native prompt's kind */
   layers?: RunResult["layers"];
   prompt?: string;
+  /** the terms page the run accepted with its create press */
+  terms?: string;
 }
 
 export async function deliverViaKeystand(
@@ -149,7 +151,12 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
         perms: o.perms,
         scopes: o.scopes,
         emailCode,
+        acceptTerms: !!(o.policy?.sign_up && o.policy.accept_terms),
       });
+    const signupForm = async (page: unknown): Promise<string[]> =>
+      o.policy?.sign_up && o.policy.accept_terms && o.profileEmail
+        ? await finishSignupForm(page as FormPage, plan.domains, o.profileEmail)
+        : [];
     let r = await run();
     let signin: string[] | null = null;
     if (r.status === "needs-login" && o.profileEmail) {
@@ -186,8 +193,9 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
           ...(where ? { where } : {}),
         };
       }
+      const made = await signupForm(s.page);
       r = await run();
-      signin = [...si.steps, ...form.map((m) => `welcome: ${m}`)];
+      signin = [...si.steps, ...form.map((m) => `welcome: ${m}`), ...made];
       // some sites draw the keys page for a moment and only then send a new account to their terms (Voyage): the same
       // routine gets one more look, still as this run's sign-up. Nothing has been created: a run is never signed out after its create click
       if (r.status === "needs-login" && si.steps.some((x) => /sso\/(clicked|native-click)/.test(x))) {
@@ -200,7 +208,10 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
           signupDone: si.steps.some((x) => x.includes("signup-link/clicked")),
         });
         signin = [...signin, ...again.steps];
-        if (again.ok) r = await run();
+        if (again.ok) {
+          signin = [...signin, ...await signupForm(s.page)];
+          r = await run();
+        }
       }
     }
     // the site's terms, asked for on top of the keys page itself
@@ -280,6 +291,7 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
     if (r.pin) out.pin = r.pin;
     if (r.layers) out.layers = r.layers;
     if (r.prompt) out.prompt = r.prompt;
+    if (r.terms) out.terms = r.terms;
     const key = r.status === "minted" ? r.takeKey() : null;
     if (key) {
       // a site whose keysPage is only its front door (Doppler: the list is under a workplace and a config): the address the
@@ -302,6 +314,78 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
       if (dir) await Deno.remove(dir, { recursive: true }).catch(() => {});
     }
   }
+}
+
+type FormPage = {
+  url(): string;
+  waitForTimeout(ms: number): Promise<void>;
+  evaluate(f: (a: string[]) => boolean, a: string[]): Promise<boolean>;
+};
+
+/** A site's own "finish creating your organization" form after a provider sign-up (Sentry): the person's name, a test
+ * organization name, a US data location, the terms box, "no" to email updates, Continue once. Only for a run whose
+ * settings allow sign-up and accepting terms. Anything else the form requires (a phone, a card, a password, an age, a
+ * field not listed here) and nothing at all is touched. */
+export async function finishSignupForm(page: FormPage, domains: string[], email: string): Promise<string[]> {
+  if (!urlOn(page.url(), domains)) return [];
+  const n = namesFrom(email);
+  const done = await page.evaluate(([first, last]: string[]) => {
+    const shown = (e: Element) => e.getClientRects().length > 0;
+    const text = (document.body?.innerText ?? "").replace(/\s+/g, " ");
+    if (!/\bto finish creating your (organi[sz]ation|(user )?account)\b/i.test(text)) return false;
+    const words = (e: Element) =>
+      `${(e as HTMLInputElement).name ?? ""} ${e.id} ${e.getAttribute("placeholder") ?? ""} ${
+        Array.from((e as HTMLInputElement).labels ?? []).map((l) => l.innerText).join(" ")
+      }`.replace(/[_-]+/g, " ").replace(/\s+/g, " ");
+    const fields = Array.from(document.querySelectorAll<HTMLInputElement>("input, select, textarea")).filter((e) =>
+      e.type !== "hidden" && shown(e)
+    );
+    const plan: (() => void)[] = [];
+    const set = (e: HTMLInputElement | HTMLSelectElement, v: string) => () => {
+      e.value = v;
+      e.dispatchEvent(new Event("input", { bubbles: true }));
+      e.dispatchEvent(new Event("change", { bubbles: true }));
+    };
+    let terms = 0;
+    const radios = new Map<string, HTMLInputElement[]>();
+    for (const e of fields) {
+      const w = words(e);
+      if (/password|phone|tel\b|card|cvc|\bage\b|birth/i.test(`${w} ${e.type}`)) return false;
+      if (e.type === "checkbox") {
+        if (/\bi agree to the terms\b/i.test(w) && !/marketing|updates|emails?|years|older/i.test(w)) {
+          terms++;
+          if (!e.checked) plan.push(() => e.click());
+        } else if (e.required) return false;
+      } else if (e.type === "radio") {
+        radios.set(e.name, [...(radios.get(e.name) ?? []), e]);
+      } else if (e instanceof HTMLSelectElement) {
+        const us = Array.from(e.options).filter((o) => /united states/i.test(o.text));
+        if (us.length !== 1) return false;
+        plan.push(set(e, us[0].value));
+      } else if (e.value || e.readOnly) {
+        continue;
+      } else if (/organi[sz]ation|company/i.test(w)) {
+        plan.push(set(e, `${first} ${last} test`));
+      } else if (/\bname\b/i.test(w) && !/user ?name/i.test(w)) {
+        plan.push(set(e, `${first} ${last}`));
+      } else return false;
+    }
+    for (const group of radios.values()) {
+      if (group.some((r) => r.checked)) continue;
+      const no = group.filter((r) => /(^|\s)no\b/i.test(words(r)));
+      if (no.length !== 1) return false;
+      plan.push(() => no[0].click());
+    }
+    const go = Array.from(document.querySelectorAll<HTMLButtonElement>("button[type=submit], input[type=submit]"))
+      .filter((b) => shown(b) && /^(continue|create (organization|account))$/i.test((b.innerText || b.value).trim()));
+    if (terms !== 1 || go.length !== 1) return false;
+    plan.forEach((f) => f());
+    go[0].click();
+    return true;
+  }, [n.first, n.last]).catch(() => false);
+  if (!done) return [];
+  await page.waitForTimeout(6000);
+  return ["terms/clicked", "welcome: finished the site's sign-up form"];
 }
 
 /** Where a new key's row is, when the recipe's keysPage is a bare front door; null otherwise. Never a part of the key. */

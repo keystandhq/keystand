@@ -188,9 +188,9 @@ Deno.test("homepage: the HERO_LINES headline, bold not italic, three value props
     assert(home.includes("<title>Keystand: API keys for AI agents, fetched from your browser</title>"));
     for (
       const h of [
-        "Don&#39;t let API keys be your bottleneck.",
-        "Manage your keys securely, from fetching to rotation to revoking.",
-        "An open-source tool for fetching your API keys.",
+        "Never wait on an API key.",
+        "From fetch to revoke.",
+        "Open source, end to end.",
       ]
     ) {
       assert(home.includes(`<h2>${h}</h2>`), `value prop: ${h}`);
@@ -223,7 +223,10 @@ Deno.test("search: a GET form to /get/ on every page, cards carry their search t
   withSite(async (out) => {
     for (const rel of ["index.html", "get/index.html", "get/openai/index.html"]) {
       const html = await read(out, rel);
-      assert(/<form class="hsearch" action="\/get\/" method="get" role="search" data-site-search>/.test(html), rel);
+      assert(
+        /<form class="hsearch" action="\/get\/" method="get" role="search" data-site-search id="hsearch">/.test(html),
+        rel,
+      );
     }
     const keys = await read(out, "get/index.html");
     assert(/data-site="openai" data-search="[^"]*OPENAI_API_KEY/.test(keys), "the directory card is searchable");
@@ -536,7 +539,7 @@ Deno.test("the /get/ section is labelled 'APIs' (nav, crumbs, BreadcrumbList, he
     assert(idx.includes("<h1>APIs</h1>"), "index heading");
     for (const rel of [...keyPages(files), "index.html", "get/index.html", "free-ai-api-keys/index.html"]) {
       const html = await read(out, rel);
-      assert(html.includes('<a href="/get/"') && />APIs<\/a>/.test(html), `nav label in ${rel}`);
+      assert(html.includes('<a href="/get/"') && />APIs(<\/span>)?<\/a>/.test(html), `nav label in ${rel}`);
       assert(!/>Keys<\/a>/.test(html), `old "Keys" label in ${rel}`);
     }
     for (const rel of keyPages(files)) {
@@ -650,8 +653,8 @@ Deno.test("homepage value props: phone sections are one screen (svh) with touch-
   withSite(async (out) => {
     const css = await read(out, "style.css");
     assert(
-      /\.prop\{height:100svh/.test(css),
-      "a phone section is one full screen (svh); the header slides away",
+      /\.prop\{height:calc\(100svh - var\(--hdr\) - var\(--tabbar\)\)/.test(css),
+      "a phone section is one screen (svh) less the slim header and the tab bar, which never cover it",
     );
     assert(!/\.prop\{[^}]*100dvh/.test(css), "no dvh (it moves with the address bar)");
     assert(
@@ -665,11 +668,44 @@ Deno.test("homepage value props: phone sections are one screen (svh) with touch-
       "the desktop video is capped by width and screen height",
     );
     const js = await read(out, "site.js");
+    assert(js.includes('"--hdr"'), "the header measures itself (the scroll offset for anchors)");
+    assert(!js.includes("nav-hide") && !/nav-hide/.test(css), "the header never slides back over a heading");
+  }));
+
+Deno.test("header: tabs (a bottom bar on phones), a search icon that opens the box, an Install icon button to /setup/", () =>
+  withSite(async (out) => {
+    const css = await read(out, "style.css"), js = await read(out, "site.js");
+    for (const rel of ["index.html", "get/openai/index.html", "docs/index.html", "setup/index.html"]) {
+      const html = await read(out, rel);
+      const head = html.slice(html.indexOf('<header class="nav">'), html.indexOf("</header>"));
+      assert(/<nav class="tabs" aria-label="Main">/.test(head), `${rel}: main tabs`);
+      for (const href of ["/", "/get/", "/docs/", "/docs/agents/", "/pricing/"]) {
+        assert(head.includes(`<a href="${href}"`), `${rel}: tab ${href}`);
+      }
+      assert(
+        /<a class="ibtn hs-toggle" href="\/get\/" aria-controls="hsearch" aria-expanded="false" aria-label="Search API keys"/
+          .test(head),
+        `${rel}: search is an icon (a link to /get/ without JS)`,
+      );
+      assert(
+        /<a class="install" href="\/setup\/"[^>]*aria-label="Install Keystand" title="Install">/.test(head),
+        `${rel}: install icon`,
+      );
+      assert(!/>Set up</.test(head), `${rel}: no "Set up" button in the header`);
+      assert(/aria-label="Close search"/.test(head), `${rel}: the open search has a close button`);
+    }
     assert(
-      js.includes('"--hdr"') && js.includes("nav-hide"),
-      "the header measures itself and slides away while reading down",
+      /<a class="install" href="\/setup\/" aria-current="page"/.test(await read(out, "setup/index.html")),
+      "Install is current on /setup/",
     );
-    assert(/\.nav\.nav-hide\{transform:translateY/.test(css), "the hidden header slides up out of view");
+    assert(
+      /<a href="\/" aria-current="page" class="tab-home">/.test(await read(out, "index.html")),
+      "Home tab is current on /",
+    );
+    assert(/\.tabs\{position:fixed;left:0;right:0;bottom:0/.test(css), "phones: the tabs are a bar at the bottom");
+    assert(/\.tabs a\{[^}]*min-height:44px/.test(css), "phones: tab targets are at least 44px");
+    assert(/body\{padding-bottom:var\(--tabbar\)\}/.test(css), "the tab bar never covers the end of a page");
+    assert(js.includes('e.key==="Escape"') && js.includes("hs-open"), "Escape closes the search");
   }));
 
 Deno.test("homepage headline: on phones the font scales so each sentence stays on one line (two lines, not four)", () =>
@@ -695,7 +731,6 @@ Deno.test("assets are versioned: /style.css?v=<hash> and /site.js?v=<hash> chang
       assert(html.includes(`href="/style.css?v=${await h(css)}"`), `${rel}: versioned stylesheet`);
       assert(html.includes(`src="/site.js?v=${await h(js)}"`), `${rel}: versioned script`);
     }
-    assert(js.includes("setTimeout(hide,2000)"), "the header comes back for 2 seconds, then goes");
   }));
 
 Deno.test("social preview: every page carries og:image and a large twitter card; the 1200x630 PNG is built", () =>

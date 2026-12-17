@@ -81,7 +81,8 @@ keystand consent [withdraw] [--json]  # allow Keystand to automate Chrome (a typ
 keystand terms <site> [--json]        # what signing up for the site means agreeing to (from a recorded sign-up)
 keystand pair playwright   # finds the Chromes that have the Playwright Extension (Chrome, Beta, Canary, Chromium, any running --user-data-dir); several: asks which
 keystand pair playwright --profile Default --chrome-dir "C:\chromes\work"   # or name the Chrome: its profile folder and its user-data folder
-keystand pair playwright --profile "Profile 1" --to file:.env.pw   # keep the extension's token in a gitignored file (or doppler:project=P,config=C, or keychain)
+keystand pair playwright --profile "Profile 1"   # the token goes to ~/.keystand/playwright.json (user-wide, 0600)
+keystand pair playwright --to file:PATH|doppler:project=P,config=C|keychain   # or choose where
 keystand setup [--json]               # once per machine: helper + pairing, consent, approvals, telemetry, and
                                      # Bash(keystand:*) in Claude Code's permissions.allow after a TTY yes
                                      # (--json / no terminal: report + snippet, writes nothing; docs/setup.md)

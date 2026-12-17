@@ -24,9 +24,9 @@ $env:PLAYWRIGHT_MCP_EXTENSION_TOKEN = Read-Host -MaskInput "token line"   # or j
 $env:KEYSTAND_PW_LIVE = "1"
 ```
 
-The token is the only secret. Windows has no vault Keystand writes to, so `keystand pair playwright` there only checks
-that the token is in the environment (or in Doppler as `PLAYWRIGHT_MCP_EXTENSION_TOKEN`) and records the pairing in
-`browser.json`. Never print it, put it in a file, or paste it into a chat.
+The token is the only secret. `keystand pair playwright` keeps it in `%USERPROFILE%\.keystand\playwright.json` (Chrome profile to token; owner-only, set
+with icacls), like on every other system. It first uses a token already in the environment or in Doppler (`PLAYWRIGHT_MCP_EXTENSION_TOKEN`), and
+`--to file:PATH` or `--to doppler:...` choose another place. Never print it or paste it into a chat.
 
 ## 1. The tests (no real site, no token)
 

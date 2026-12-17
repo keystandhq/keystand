@@ -786,6 +786,36 @@ Deno.test({
   },
 });
 
+// Appwrite's shape: the whole row is a div with role=button (it opens the key), so its text holds the row button's word too
+const CLICKABLE_LIST = (rows: Array<{ name: string; button: boolean }>) =>
+  DIV_LIST(rows).replace(
+    `'<div><div>'+r.name+'</div><div>Never used</div></div>'+(r.button?'<button>Delete</button>':'')`,
+    `'<div role=button style="display:flex;align-items:center;justify-content:space-between;height:44px"><div>'+r.name+'</div><span>Never used</span>'+(r.button?'<div><button>Delete</button></div>':'')+'</div>'`,
+  );
+
+Deno.test({
+  name: "playwright revoke: rows that are themselves role=button: only the button inside our row is pressed",
+  ignore: !HAVE,
+  async fn() {
+    await withPage("divs.test", { "/**": CLICKABLE_LIST([{ name: "ks-test-ours", button: true }]) }, async (page) => {
+      const r = await runRevoke(page, divTarget, divOpts);
+      assertEquals(r.status, "revoked", r.reason);
+    });
+    const two = [{ name: "production", button: true }, { name: "ks-test-ours", button: true }];
+    await withPage("divs.test", { "/**": CLICKABLE_LIST(two) }, async (page) => {
+      const r = await runRevoke(page, divTarget, divOpts);
+      assertEquals(r.status, "revoked", r.reason);
+      assertEquals(await page.evaluate(() => JSON.parse(sessionStorage.rows)), [two[0]]);
+    });
+    const bare = [{ name: "ks-test-ours", button: false }, { name: "production", button: true }];
+    await withPage("divs.test", { "/**": CLICKABLE_LIST(bare) }, async (page) => {
+      const r = await runRevoke(page, divTarget, divOpts);
+      assert(r.status !== "revoked", JSON.stringify(r));
+      assertEquals(await page.evaluate(() => (globalThis as any).pressed), []);
+    });
+  },
+});
+
 Deno.test({
   name:
     "playwright run: a new key shown masked behind the dialog's one Show button is revealed and read; two such buttons are not guessed between",
@@ -996,12 +1026,17 @@ for (
   });
 }
 
-const KEEPS_ROW = (ends: "ours" | "other" | "none") =>
+const KEEPS_ROW = (ends: "ours" | "ours-menu" | "other" | "none") =>
   `<!doctype html><title>keys</title>
 <table><tbody><tr><td>production</td><td id=ps>Active</td><td><button>Delete</button></td></tr><tr id=ours><td>ks-test-ours</td><td id=os>Active</td><td><button id=del>Delete</button></td></tr></tbody></table>
 <div id=dlg role=dialog style="display:none"><p>Delete ks-test-ours?</p><button id=cf>Delete key</button></div>
 <script>const end=()=>{${
-    ends === "ours" ? "os.textContent='Revoked'; del.remove()" : ends === "other" ? "ps.textContent='Revoked'" : ""
+    {
+      ours: "os.textContent='Revoked'; del.remove()",
+      "ours-menu": "os.innerHTML='<span><span aria-hidden=true></span>Revoked</span>'", // Runway: the ended row keeps its menu button
+      other: "ps.textContent='Revoked'",
+      none: "",
+    }[ends]
   }}; del.onclick=()=>{dlg.style.display='block'}; cf.onclick=()=>{dlg.style.display='none'; localStorage.gone=1; end()}; if(localStorage.gone) end();</script>`;
 
 Deno.test({
@@ -1013,7 +1048,12 @@ Deno.test({
       ...divTarget,
       revoke: { ...divTarget.revoke, confirmButton: "Delete key", goneStatus: "Revoked" },
     };
-    for (const [ends, want] of [["ours", "revoked"], ["none", "error"], ["other", "error"]] as const) {
+    for (
+      const [ends, want] of [["ours", "revoked"], ["ours-menu", "revoked"], ["none", "error"], [
+        "other",
+        "error",
+      ]] as const
+    ) {
       await withPage("divs.test", { "/**": KEEPS_ROW(ends) }, async (page) => {
         const r = await runRevoke(page, target, divOpts);
         assertEquals(r.status, want, `${ends}: ${JSON.stringify(r)}`);
@@ -1124,6 +1164,38 @@ for (
     },
   });
 }
+
+const ORG_FORM = (extra: string) =>
+  `<!doctype html><title>setup</title><p>Tell us a bit about yourself to finish creating your organization and user account.</p>
+<form id=f><label>Name <input name=name required></label><label>Organization Name <input name=org required></label>
+<select name=region><option value="">Choose a data storage location</option><option value=de>European Union (EU)</option><option value=us>United States of America (US)</option></select>
+<label><input type=checkbox name=i_agree> I agree to the Terms of Service and the Privacy Policy</label>
+<label><input type=radio name=subscribe value=1 required> Yes, I would like to receive updates via email</label>
+<label><input type=radio name=subscribe value=0 required> No, I'd prefer not to receive these updates</label>
+${extra}<button type=submit>Continue</button></form>
+<script>f.onsubmit=(e)=>{e.preventDefault(); const d=new FormData(f); window.sent=[d.get('region'),d.get('i_agree'),d.get('subscribe'),!!d.get('name'),!!d.get('org')].join()}</script>`;
+
+Deno.test({
+  name:
+    "playwright sign-up form: an organization form is finished with terms and no email updates; one with a phone field is left alone",
+  ignore: !HAVE,
+  async fn() {
+    const { finishSignupForm } = await import("../../tools/pw_get.ts");
+    for (
+      const [extra, sent] of [["", "us,on,0,true,true"], [
+        "<label>Phone <input name=phone type=tel></label>",
+        null,
+      ]] as const
+    ) {
+      await withPage("divs.test", { "/**": ORG_FORM(extra) }, async (page) => {
+        await page.goto("https://divs.test/setup");
+        const did = await finishSignupForm(page, ["divs.test"], "jane.doe@example.com");
+        assertEquals(did.length > 0, sent !== null);
+        assertEquals(await page.evaluate(() => (window as unknown as { sent?: string }).sent ?? null), sent);
+      });
+    }
+  },
+});
 
 const WITH_LOG = (deletes: boolean) =>
   `<!doctype html><title>keys</title>
@@ -2411,6 +2483,111 @@ for (
           confirmButton: "Delete",
         });
         assertEquals("revoked" in r && r.revoked, revoked, JSON.stringify(r));
+      });
+    },
+  });
+}
+
+// TERMS_MINTS: AI Studio's first-time page, where Continue under one required box is what makes the key
+const AI_WORDS =
+  "I acknowledge that I am at least 18 years old, and that I am a developer using the service for professional or business purposes to build products for users 18+";
+const aiPage = (words: string) =>
+  `<!doctype html><title>t</title><div id=o><p>Before you start building. Accept the terms to continue.</p>
+  <label><input type=checkbox id=t> * ${words}.</label><br>
+  <label><input type=checkbox id=m> I'd like to receive emails for model updates and offers.</label><br>
+  <button id=c>Continue</button></div>
+  <script>window.presses=0;c.onclick=()=>{window.presses++;window.state=[t.checked,m.checked];if(t.checked)o.innerHTML='<input value="'+'AQ.'+'Zz9Yy8Xx7Ww6Vv5Uu4Tt3Ss2Rr1Qq0Pp'+'">'};</script>`;
+for (
+  const c of [
+    {
+      what: "both settings on: ticks that box only and Continue is the create press",
+      words: AI_WORDS,
+      on: true,
+      ok: true,
+    },
+    { what: "accept_terms off: nothing ticked, nothing pressed", words: AI_WORDS, on: false, ok: false },
+    {
+      what: "different wording is not ticked",
+      words: AI_WORDS + ", and I will pay for any usage",
+      on: true,
+      ok: false,
+    },
+    { what: "no mint approval: nothing ticked", words: AI_WORDS, on: true, approve: false, ok: false },
+  ]
+) {
+  Deno.test({
+    name: `playwright run, AI Studio terms: ${c.what}`,
+    ignore: !HAVE,
+    async fn() {
+      const plan = mini("google-ai-studio", [
+        { type: "click", selectors: [["aria/Get started"]], keystand: { optional: true } },
+        { type: "customStep", name: "keystand.mint", parameters: { selectors: [["aria/Create key"]] } },
+        { type: "customStep", name: "keystand.readKey", parameters: { prefix: "AQ." } },
+      ], {
+        domains: ["aistudio.google.com"],
+        startUrl: "https://aistudio.google.com/app/onboarding",
+      });
+      await withPage("aistudio.google.com", { "/**": aiPage(c.words) }, async (page) => {
+        let asked = 0;
+        const r = await runPlan(page, plan, {
+          mode: "mint",
+          acceptTerms: c.on,
+          approveMint: () => (asked++, Promise.resolve(c.approve !== false)),
+          stepTimeoutMs: 2000,
+        });
+        const state = await page.evaluate(() => ({
+          // deno-lint-ignore no-explicit-any
+          presses: (window as any).presses,
+          // deno-lint-ignore no-explicit-any
+          at: (window as any).state ?? null,
+          ticked: document.querySelectorAll("input[type=checkbox]:checked").length,
+        }));
+        if (c.ok) {
+          assertEquals(r.status, "minted", String(r.error));
+          assertEquals(state.presses, 1);
+          assertEquals(state.at, [true, false]);
+          assertEquals(asked, 1);
+          assertEquals(r.terms, "https://aistudio.google.com/app/onboarding");
+          assert(!JSON.stringify(r).includes("Zz9Yy8Xx"));
+        } else {
+          assertEquals(r.status, "error");
+          assertEquals(state.presses, 0);
+          assertEquals(state.ticked, 0);
+          assert(!r.untouched, "a stop at the terms box is not handed to the welcome answers");
+          assertEquals(r.terms, undefined);
+        }
+      });
+    },
+  });
+}
+
+for (
+  const c of [
+    { what: "its Delete is the confirm", says: "Delete API key?", status: "revoked", presses: 1 },
+    { what: "it names another row's key", says: "Delete production-site?", status: "refused", presses: 0 },
+  ]
+) {
+  Deno.test({
+    name: `playwright revoke, a mat-dialog-container with no role: ${c.what}`,
+    ignore: !HAVE,
+    async fn() {
+      const html = `<!doctype html><table><thead><tr><th>Name</th><th></th></tr></thead><tbody>
+        <tr id=ours><td>ks-test-mat</td><td><button onclick="ask()">Delete key</button></td></tr>
+        <tr><td>production-site</td><td><button>Delete key</button></td></tr></tbody></table>
+        <button onclick="window.wrong=1">Delete</button>
+        <script>window.presses=0;if(localStorage.gone)ours.remove();
+        function ask(){const d=document.createElement('mat-dialog-container');
+          d.innerHTML='<p>${c.says}</p><button>Cancel</button><button id=ok>Delete</button>';document.body.appendChild(d);
+          d.querySelector('#ok').onclick=()=>{window.presses++;localStorage.gone=1;localStorage.presses=1;ours.remove();d.remove()}}</script>`;
+      await withPage("mat.test", { "/**": html }, async (page) => {
+        const r = await runRevoke(page, {
+          site: "demo",
+          domains: ["mat.test"],
+          keysPage: "https://mat.test/keys",
+          revoke: { rowText: "{label}", rowButton: "Delete key", confirmButton: "Delete" },
+        }, { label: "ks-test-mat", key: "placeholder-not-used", approve: () => Promise.resolve(true) });
+        assertEquals(r.status, c.status, String(r.reason));
+        assertEquals(await page.evaluate(() => Number(localStorage.presses ?? 0)), c.presses);
       });
     },
   });

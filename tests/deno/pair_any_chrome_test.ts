@@ -3,6 +3,7 @@ import { assert, assertEquals } from "./_assert.ts";
 import { recordTerminalConsent } from "../../src/helper/consent.ts";
 import { cmdPairPlaywright, findPwToken, type PwIO, readBrowser } from "../../src/cli/browser.ts";
 import { type ChromeFound, findPlaywrightChromes, PW_EXTENSION_ID, userDataDirsIn } from "../../src/cli/chromes.ts";
+import { readPlace, writePlace } from "../../src/helper/pwplace.ts";
 import { openArgs } from "../../src/helper/pwclip.ts";
 import { pwMint, pwRevoke, pwRows } from "../../src/helper/pwjob.ts";
 import type { Ctx } from "../../src/cli/next.ts";
@@ -204,20 +205,28 @@ Deno.test("another Chrome's saved Default token is not taken for this Chrome's D
   assert(t.text().includes('this replaces the pairing for "Default" in your standard Chrome'));
 });
 
-Deno.test("no vault (Windows): a file in Keystand's folder is offered for the copied token", async () => {
-  const t = await setup([ember], { env: STALE, ping: false, answer: "", copied: TOKEN });
+Deno.test("two Chromes that both have a Default keep their own tokens in the user file", async () => {
+  const t = await setup([stock, ember], { env: STALE, ping: false, answer: "1", copied: STALE.replace(/b/g, "c") });
+  const first = STALE.replace(/b/g, "c");
   t.io.kind = "none";
-  let path = "";
-  t.io.place = {
-    read: () => Promise.resolve(null),
-    write: (p) => {
-      path = p.kind === "file" ? p.path : "";
-      return Promise.resolve(null);
-    },
-  };
+  t.io.userFile = true;
+  t.io.place = { read: readPlace, write: writePlace };
   assertEquals(await cmdPairPlaywright(t.c, {}, t.io), 0, t.text());
-  assert(path.startsWith(t.home) && /playwright-token-[0-9a-f]{8}\.env$/.test(path), path);
-  assertEquals((await readBrowser(t.home)).playwright?.place, { kind: "file", path });
+  assertEquals((await findPwToken("Default", t.io, t.home))?.token, first);
+  t.io.copyClick = () => Promise.resolve(TOKEN);
+  t.io.term.ask = () => "2";
+  assertEquals(await cmdPairPlaywright(t.c, {}, t.io), 0, t.text());
+  assertEquals(JSON.parse(await Deno.readTextFile(`${t.home}/playwright.json`)), {
+    Default: first,
+    "Default @ /fake/ember": TOKEN,
+  });
+  assertEquals(await findPwToken("Default", t.io, t.home), { token: TOKEN, where: "user" });
+  // back to the standard Chrome: its own saved token, not ember's, and nothing to copy again
+  t.io.copyClick = () => Promise.reject(new Error("no copy expected"));
+  t.io.ping = () => Promise.resolve(true);
+  t.io.term.ask = () => "1";
+  assertEquals(await cmdPairPlaywright(t.c, {}, t.io), 0, t.text());
+  assertEquals((await findPwToken("Default", t.io, t.home))?.token, first);
 });
 
 Deno.test("get, revoke and rows hand the runner the paired chromeDir", async () => {

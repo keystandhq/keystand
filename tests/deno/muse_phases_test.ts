@@ -509,3 +509,62 @@ Deno.test("what a sign-up asks you to agree to is kept, with its links", () => {
   const none = rows.filter((r) => !/Terms/.test(r.text ?? ""));
   assertEquals(phasesFromRecording(none).signUp.terms, undefined);
 });
+
+Deno.test("a create button that opens a confirm dialog: the press inside the dialog mints; a wordy confirm is kept", () => {
+  // GitHub's fine-grained token form: "Generate token" opens a summary dialog with its own "Generate token"; the delete
+  // confirm says "I understand, delete this token". Both presses were marked creates_key by Muse.
+  const pg = "github.com/settings/personal-access-tokens";
+  const p = phasesFromRecording([
+    { kind: "run", label: L, domain: "github.com" },
+    { kind: "step", do: "click", role: "link", text: "Generate new token", page: pg },
+    { kind: "step", do: "fill", role: "textbox", text: "Token name", value: L, page: pg },
+    {
+      kind: "step",
+      do: "click",
+      role: "button",
+      text: "Generate token",
+      creates_key: true,
+      el: { inDialog: false },
+      page: pg,
+    },
+    {
+      kind: "step",
+      do: "click",
+      role: "button",
+      text: "Generate token",
+      creates_key: true,
+      el: { inDialog: true },
+      page: pg,
+    },
+    { kind: "step", do: "click", role: "button", text: "Delete", row: L, page: pg },
+    {
+      kind: "step",
+      do: "click",
+      role: "button",
+      text: "I understand, delete this token",
+      el: { inDialog: true },
+      page: pg,
+    },
+    { kind: "done", page: pg },
+  ] as RecRow[]);
+  const clicks = p.create.filter((s) => s.action === "click");
+  assertEquals(clicks.map((s) => [s.text, !!s.mints]), [
+    ["Generate new token", false],
+    ["Generate token", false],
+    ["Generate token", true],
+  ]);
+  assertEquals(p.create.filter((s) => s.mints).length, 1);
+  assertEquals(p.revoke?.confirmButton, "I understand, delete this token");
+});
+
+Deno.test("two marked create presses, the second NOT in a dialog: only the first mints", () => {
+  const pg = "dash.example.dev/tokens";
+  const p = phasesFromRecording([
+    { kind: "run", label: L, domain: "example.dev" },
+    { kind: "step", do: "fill", role: "textbox", text: "Token name", value: L, page: pg },
+    { kind: "step", do: "click", role: "button", text: "Create", creates_key: true, el: { inDialog: false }, page: pg },
+    { kind: "step", do: "click", role: "button", text: "Create", creates_key: true, el: { inDialog: false }, page: pg },
+    { kind: "done", page: pg },
+  ] as RecRow[]);
+  assertEquals(p.create.filter((s) => s.action === "click").map((s) => !!s.mints), [true]);
+});
