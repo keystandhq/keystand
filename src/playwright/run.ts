@@ -10,6 +10,7 @@
 //     takes the value once with result.takeKey()
 import { DESTRUCTIVE_RE } from "../core/patterns.ts";
 import { urlOn } from "../core/pyurl.ts";
+import { defaultLabel } from "../core/labels.ts";
 import { type KeyRow, listPageOf, loadEngineSource, pinRows, type RowPin, rowsBeforeMint } from "./rows.ts";
 import type { Layers } from "../core/layers.ts";
 import { type LayerPage, type LayerWatch, type Root, watchLayers } from "./layers.ts";
@@ -442,7 +443,7 @@ export const WANTS_SIGN_IN_AGAIN =
 
 export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Promise<RunResult> {
   let page = page0;
-  const label = o.label ?? `ks-test-${plan.site}`;
+  const label = o.label ?? defaultLabel("test");
   const mode = o.mode ?? "canary";
   // an optional step is judged absent only on a page that has drawn: an app still on its splash shows none of its
   // controls (Weaviate's console), and skipping there skips the first-time setup the account needs

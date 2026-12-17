@@ -54,6 +54,7 @@ import { InvalidIdent, now, Secret, StoreError, valid } from "../stores/base.ts"
 import { redact } from "../stores/runner.ts";
 import { checkEnvPath, writeEnv } from "../stores/env_file.ts";
 import { KEY_RE } from "../../core/patterns.ts";
+import { defaultLabel } from "../../core/labels.ts";
 import { type Entry, type Flow, human, MintFailed, Project, result, setOn, type Target } from "../flow.ts";
 
 export const SITE = "cloudflare";
@@ -1292,7 +1293,7 @@ export class Cloudflare {
     }
     const minted: { id?: string; tok?: Record<string, any> } = {};
     const mint = async (lbl: string | null) => {
-      const name = lbl || label || `keystand-${this.clock().toISOString().slice(0, 10)}`;
+      const name = lbl || label || defaultLabel("");
       let tok: Record<string, any>;
       try {
         tok = await this.create(cf, name, req);

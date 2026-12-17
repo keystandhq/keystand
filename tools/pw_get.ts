@@ -20,6 +20,7 @@ import { emailCodeReader } from "./pw_gmail.ts";
 import { jobPolicy } from "../src/helper/policy.ts";
 import { ADVANCE, isApplication, isWaitlist, nextMove, SKIP, STAY, welcomeValues } from "../src/playwright/welcome.ts";
 import { urlOn } from "../src/core/pyurl.ts";
+import { defaultLabel } from "../src/core/labels.ts";
 import * as fs from "../src/core/fs.ts";
 import { saveTermsRecord, type TermsRecord, termsWatch } from "../src/playwright/terms_record.ts";
 
@@ -128,7 +129,7 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
   const recipe: any = o.recipe ??
     JSON.parse(await Deno.readTextFile(new URL(`recipes/v2/${o.site}.json`, ROOT)));
   const plan = planRecipe(recipe);
-  const label = o.label ?? `ks-test-${o.site}`;
+  const label = o.label ?? defaultLabel("test");
   const own = !o.session;
   const dir = o.mode === "fresh" && own ? await Deno.makeTempDir({ prefix: "keystand-pw-" }) : null;
   const s = o.session ??

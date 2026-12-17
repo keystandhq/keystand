@@ -82,8 +82,8 @@
   "pending": [],
   "human": {
    "who": "human",
-   "action": "The example key named svc (aaaa11111111) doesn't have write, and labels are unique per site. Use another --label, rename it (keystand-py label aaaa11111111 NEW) or revoke it.",
-   "then": "keystand-py get example --label <other>"
+   "action": "The example key named svc (aaaa11111111) doesn't have write, and labels are unique per site. Use another --label (svc-2 is free), rename it (keystand-py label aaaa11111111 NEW) or revoke it.",
+   "then": "keystand-py get example --label svc-2"
   },
   "error": null,
   "notes": [],
@@ -117,8 +117,8 @@
   "pending": [],
   "human": {
    "who": "human",
-   "action": "The example key named svc (aaaa11111111) already has that name, and labels are unique per site. Use another --label, rename it (keystand-py label aaaa11111111 NEW) or revoke it.",
-   "then": "keystand-py get example --label <other>"
+   "action": "The example key named svc (aaaa11111111) already has that name, and labels are unique per site. Use another --label (svc-2 is free), rename it (keystand-py label aaaa11111111 NEW) or revoke it.",
+   "then": "keystand-py get example --label svc-2"
   },
   "error": null,
   "notes": [],

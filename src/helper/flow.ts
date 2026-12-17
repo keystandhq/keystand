@@ -821,8 +821,15 @@ export class Flow {
         );
         if (r) return r;
       }
-      named = (await this.ledger.load()).filter((x) => labels.isLive(x) && x.site === site && x.label === pick);
+      // reuse looked at live keys; a mint also minds every key that may still be listed on the site under that name
+      const known = await this.ledger.load();
+      named = known.filter((x) => labels.isLive(x) && x.site === site && x.label === pick);
+      if (!named.length) {
+        const clash = labels.nameClash(known, site, pick, labels.nameAlone(o.recipe));
+        if (clash) named = [clash];
+      }
       if (named.length) {
+        const free = labels.suggestLabel(known, site, pick, o.recipe);
         const lack = !isNew ? permsMod.missing(named[0], ...want).join(", ") : "";
         return result("needs_human", {
           action: "label_taken",
@@ -832,9 +839,9 @@ export class Flow {
           human: human(
             `The ${site} key named ${pick} (${named[0].id}) ` +
               (lack ? `doesn't have ${lack}` : "already has that name") +
-              `, and labels are unique per site. Use another --label, rename it ` +
+              `, and labels are unique per site. Use another --label (${free} is free), rename it ` +
               `(keystand label ${named[0].id} NEW) or revoke it.`,
-            `keystand get ${site} --label <other>`,
+            `keystand get ${site} --label ${free}`,
           ),
         });
       }
