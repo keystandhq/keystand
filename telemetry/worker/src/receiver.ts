@@ -59,6 +59,10 @@ const EVENT_COLS = [
   "t_human",
   "steps",
   "retries",
+  // migrations/0004_get_health.sql
+  "failed_step",
+  "account",
+  "test",
 ] as const;
 export const INSERT_EVENT = `INSERT INTO events (${EVENT_COLS.join(", ")}) VALUES (${
   EVENT_COLS.map(() => "?").join(", ")
@@ -119,6 +123,9 @@ export function statements(db: D1, events: Event[], day: string, id: () => numbe
       e.t_human,
       e.steps,
       e.retries,
+      e.failed_step,
+      e.account,
+      e.test === null ? null : e.test ? 1 : 0,
     )
   );
   const last = events[events.length - 1];

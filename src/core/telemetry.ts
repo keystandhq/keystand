@@ -132,6 +132,7 @@ export interface Notes {
   kind: string | null;
   delivered: boolean; // a key minted and delivered (first_key)
   trace: S.Trace | null; // a browser run's page kinds, route, stop reason, timings and counts (S.cleanTrace)
+  failedStep?: number | null; // the recipe step a failed run stopped at
   keyId?: string | null; // the result's ledger id: the maintainers' dev log only (devlog.ts), never in an event
 }
 let cur: { action: string; notes: Notes } | null = null;
@@ -143,15 +144,31 @@ export function begin(command: string): void {
     : null;
 }
 
+/** Tests only: what the running command has noted so far. */
+export const notesForTests = (): Notes | null => cur && { ...cur.notes };
+
 /** Whether this command records an event. */
 export const active = (): boolean => cur !== null;
 
 /** What the command learned. Every value is coerced to the allowlists here; anything else is dropped. */
 export function note(
-  o: Partial<{ site: unknown; step: unknown; store: unknown; kind: unknown; delivered: boolean; trace: unknown }>,
+  o: Partial<
+    {
+      site: unknown;
+      step: unknown;
+      failedStep: unknown;
+      store: unknown;
+      kind: unknown;
+      delivered: boolean;
+      trace: unknown;
+    }
+  >,
 ) {
   if (!cur) return;
   const n = cur.notes;
+  if (Number.isInteger(o.failedStep) && (o.failedStep as number) >= 0) {
+    n.failedStep = Math.min(o.failedStep as number, S.MAX_STEPS);
+  }
   // the slug for now; finish() keeps it only when it names an official site (else "other")
   if (o.site !== undefined && o.site !== null && o.site !== "" && n.site === null) {
     n.site = S.siteOk(o.site) ? o.site as string : "other";
@@ -195,6 +212,48 @@ const RESULT_STEPS: Record<string, string> = {
   copied: "copy",
 };
 
+/** A needs_human or error result with no run error: its fixed `reason` or `action` as a kind (S.KINDS). */
+const WHY_KINDS: Record<string, string> = {
+  // revoke and rotate reasons
+  ambiguous: "ambiguous",
+  not_found: "not_found",
+  needs_confirmation: "needs-confirmation",
+  confirm_row: "confirm-row",
+  declined: "denied",
+  denied: "denied",
+  helper_down: "helper-down",
+  no_extension: "no-extension",
+  engine: "engine",
+  site_failed: "site-failed",
+  signed_out: "needs-login",
+  native_prompt: "native-prompt",
+  no_row_identity: "no-row-identity",
+  not_confirmed: "not-confirmed",
+  status: "key-status",
+  approval_timeout: "needs-approval",
+  needs_approval: "needs-approval",
+  in_use: "needs-approval",
+  unknown_usage: "needs-approval",
+  "needs-terminal": "needs-terminal",
+  blocked: "blocked",
+  locked_store: "locked",
+  // store status reasons (get's store_not_ready)
+  locked: "locked",
+  timeout: "timeout",
+  no_safety_net: "not_ready",
+  not_configured: "not_ready",
+  // get actions
+  label_taken: "label-taken",
+  store_not_ready: "not_ready",
+  name_taken: "conflict",
+  mint_needed: "mint-needed",
+  minting_elsewhere: "minting-elsewhere",
+  manual: "step-failed",
+  "needs-login": "needs-login",
+  "native-prompt": "native-prompt",
+};
+const why = (v: unknown): string | null => typeof v === "string" && Object.hasOwn(WHY_KINDS, v) ? WHY_KINDS[v] : null;
+
 /** Notes from a keystand.result/1 (its action, site, delivered/pending stores and error kinds; never its text). */
 export function noteResult(res: unknown): void {
   try {
@@ -209,7 +268,12 @@ export function noteResult(res: unknown): void {
     }
     if (r.status === "partial" && !step) note({ step: "deliver" });
     if (pending.length && typeof pending[0]?.kind === "string") note({ kind: pending[0].kind });
-    if (r.errorInfo && typeof r.errorInfo.kind === "string") note({ kind: r.errorInfo.kind });
+    if (r.errorInfo && typeof r.errorInfo.kind === "string") {
+      note({ kind: r.errorInfo.kind, failedStep: r.errorInfo.step });
+    }
+    if (cur.notes.kind === null && (r.status === "needs_human" || r.status === "error")) {
+      note({ kind: why(r.reason) ?? why(r.action) });
+    }
     if (step === "mint" && delivered.length && (r.status === "ok" || r.status === "partial")) note({ delivered: true });
     if (typeof r.key_id === "string") cur.notes.keyId = r.key_id;
   } catch { /* telemetry never breaks a command */ }
@@ -259,18 +323,30 @@ export interface Ctx {
 export function buildEvent(
   action: string,
   notes: Notes,
-  o: { code: number; ms: number; now: number; version: string; os: string | null; browser: string; installed: number },
+  o: {
+    code: number;
+    ms: number;
+    now: number;
+    version: string;
+    os: string | null;
+    browser: string;
+    installed: number;
+    test?: boolean;
+  },
   firstKey: boolean,
   official: ReadonlySet<string> = S.OFFICIAL_SITES,
 ): S.Event | null {
   const version = S.releaseVersion(o.version);
   if (!o.os || !version) return null;
+  const outcome = outcomeOf(o.code);
+  // a get, revoke or rotate that didn't go through always says why, if only "other"
+  const stopped = ["get", "revoke", "rotate"].includes(action) && (outcome === "needs_human" || outcome === "error");
   const e: S.Event = {
     ts: S.dayOf(o.now),
     action,
     step: notes.step,
-    outcome: outcomeOf(o.code),
-    kind: notes.kind,
+    outcome,
+    kind: notes.kind ?? (stopped ? "other" : null),
     site: S.siteName(notes.site, official),
     store: notes.store,
     duration: S.durationBucket(o.ms),
@@ -288,6 +364,9 @@ export function buildEvent(
     t_human: notes.trace?.t_human ?? null,
     steps: notes.trace?.steps ?? null,
     retries: notes.trace?.retries ?? null,
+    failed_step: stopped ? notes.failedStep ?? null : null,
+    account: action === "get" || action === "signin" ? notes.trace?.account ?? null : null,
+    test: o.test === true,
   };
   return S.eventProblem(e) === null ? e : null;
 }
@@ -328,6 +407,7 @@ export async function finish(c: Ctx, code: number, ms: number): Promise<void> {
     const st = await status(c.home, c.projectPolicy, c.env);
     if (!st.on) return;
     const br = await browser(c.home);
+    const test = (await DL.settings(c.home)).on; // a maintainer's machine: its dev test log is on
     const official = c.official ?? await officialSites(c.places);
     let due: S.Batch | null = null;
     await locked(c.home, async () => {
@@ -344,6 +424,7 @@ export async function finish(c: Ctx, code: number, ms: number): Promise<void> {
           os: osName(c.os),
           browser: br,
           installed: s.installed,
+          test,
         },
         first,
         official,

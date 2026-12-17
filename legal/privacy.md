@@ -1,6 +1,6 @@
 # Keystand Privacy Policy
 
-Version: 2026-12-16
+Version: 2026-12-17
 
 This policy covers Keystand: the command-line tool and helper (including its Playwright runner), the Keystand Chrome extension, the signed recipe feed, the
 anonymous usage receiver and the website at keystand.dev (together, "Keystand"). Keystand is made by an individual
@@ -150,7 +150,10 @@ Keystand's fixed error code, the site's name when it is one of the sites in Keys
 such as one you taught Keystand yourself for an internal tool, is sent as `other`), the type of store a key went to
 (for example `keychain` or `op`), a duration bucket, the Keystand release number (without any pre-release or build
 tag), the operating system, the browser family, how long ago Keystand was first used on the computer (as a bucket:
-the first day, up to a week, up to a month, longer), and whether this was the first key ever delivered on it.
+the first day, up to a week, up to a month, longer), whether this was the first key ever delivered on it, and whether
+the computer is one of the maintainers' own (it has Keystand's developer test log turned on), so our tests can be left
+out of the numbers. When a get, revoke or rotate didn't go through, the event also has the number of the recipe step it
+stopped at (0 to 40) if there was one.
 
 When the command ran a job in your browser (getting, revoking or signing in), the event also has these run details,
 each taken only from a fixed list:
@@ -163,7 +166,9 @@ each taken only from a fixed list:
 - why the sign-in stopped, if it did, as Keystand's fixed reason (for example `captcha`, `passkey` or `no-code`);
 - time buckets (under 1 second, 1-3 s, 3-10 s, 10-30 s, 30-120 s, over 120 s) for the whole command, the time until
   you were signed in, the time spent waiting for an email, and the time spent waiting for you;
-- the number of steps the job took (0 to 40) and of repeated clicks (0 to 10).
+- the number of steps the job took (0 to 40) and of repeated clicks (0 to 10);
+- for a get or a sign-in, whether it signed up for the site, signed in, or was already signed in, when the job could
+  tell (`signed_up`, `signed_in`, `already_in`).
 
 The Keystand extension or the Playwright runner works out these words and numbers while it does the job and gives them only to the helper on your
 computer; the `keystand` command-line tool sends them with the event. The events don't include keys or any part of

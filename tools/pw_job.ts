@@ -289,6 +289,7 @@ export async function main(): Promise<void> {
         layers: r.layers,
         prompt: r.prompt,
       }),
+      ...(r.account ? { account: r.account } : {}),
       ...(r.termsSeen ? { termsSeen: r.termsSeen } : {}),
     });
     Deno.exit(1);

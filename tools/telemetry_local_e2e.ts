@@ -48,6 +48,9 @@ export const EVENT_COLUMNS = [
   "t_human",
   "steps",
   "retries",
+  "failed_step",
+  "account",
+  "test",
 ];
 export const BATCH_COLUMNS = ["id", "received_day", "version", "os", "install_age", "events"];
 
@@ -175,7 +178,7 @@ async function main() {
   try {
     await legacyMigration(tmp);
     await wrangler(["d1", "migrations", "apply", "keystand_telemetry", "--local", "--persist-to", persist]);
-    check(true, "migrations 0001-0003 apply to an empty local D1");
+    check(true, "migrations 0001-0004 apply to an empty local D1");
 
     dev = new Deno.Command("npx", {
       args: [
@@ -279,6 +282,9 @@ async function main() {
       t_human: null,
       steps: null,
       retries: null,
+      failed_step: null,
+      account: null,
+      test: false,
     };
     const bad = await post(JSON.stringify({ ...good, events: [ev, { ...ev, site: "someone@example.com" }] }));
     check(bad.status === 400, `a batch with one bad event is refused whole (${bad.status})`);
