@@ -5,7 +5,7 @@
 import { assert, assertEquals } from "./_assert.ts";
 import { allowTestRoots, ROOT, tempHome } from "./_helpers.ts";
 import { TRUSTED_KEYS } from "../../src/core/feed.ts";
-import { ENGINE, listRecipes, type Places, resolveRecipe } from "../../src/core/resolve.ts";
+import { ENGINE, listRecipes, type Places, resolveRecipe, userRecipeProblem } from "../../src/core/resolve.ts";
 import { recipeHash } from "../../src/core/pyjson.ts";
 
 allowTestRoots();
@@ -132,5 +132,7 @@ Deno.test("resolve: a user recipe that fails lint is refused (said once), and a 
   const n = said.length;
   await resolveRecipe("example", q);
   assertEquals(said.length, n, "said once per file version");
+  assert((await userRecipeProblem("example", q))!.includes(`${p.userRecipes}/example.json doesn't load`));
+  assertEquals(await userRecipeProblem("nothere", q), null);
   assertEquals(await resolveRecipe("../etc/passwd", q), [null, null]);
 });

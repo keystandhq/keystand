@@ -16,7 +16,7 @@ import { ConfigError } from "../core/config.ts";
 import { InvalidIdent } from "../core/idents.ts";
 import { forAgent, human, result } from "../core/result.ts";
 import { exportJson, importJson, ledgerStatus } from "../core/db.ts";
-import { resolveRecipe } from "../core/resolve.ts";
+import { resolveRecipe, userRecipeProblem } from "../core/resolve.ts";
 import { closeFlow, flowFor } from "../helper/phase4.ts";
 import { type Flow, Project, projectRoot, setOn, storeEnv } from "../helper/flow.ts";
 import { Secret, StoreError, StoreStatus } from "../helper/stores/base.ts";
@@ -1534,6 +1534,12 @@ export async function cmdRotate(c: Ctx, pos: string[], f: Flags, m: Multi): Prom
     if (repo) fs.allow(repo);
     let worst = 0;
     for (let old of olds) {
+      // a one-key site revokes before it mints: a broken recipe of the user's own stops here, not after the revoke
+      const own = await userRecipeProblem(String(old.site), c.places);
+      if (own) {
+        worst = emitRotate(c, rt.result("error", { old, action: "refused", reason: "recipe", error: own }), asJson);
+        continue;
+      }
       // §3.1: may it start? (agents need a popup approval for keys Keystand didn't make)
       // the driver is never taken on trust: keys Keystand didn't make always need the popup (as an agent would)
       let gate = rotateGate(old, { driver: "agent", yes: true, replaceOnly: !!f["--replace-only"] });

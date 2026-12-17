@@ -27,6 +27,7 @@ Deno.test("short keys: shortKeyRegexMin accepts only strict, bounded regexes of 
       ["[A-Za-z0-9_\\-]{20}", 20],
       ["\\w{20}", 20],
       ["key-\\d{16}", 20],
+      ["ak_[A-Za-z0-9_-]{20}", 23], // Composio project keys
       ["[A-Za-z0-9]{12}(?:-[A-Za-z0-9]{8})?", null], // min 12
     ] as [string, number | null][]
   ) assertEquals(shortKeyRegexMin(rx), want, rx);

@@ -92,6 +92,12 @@ const wholeIn = (text: string, name: string) =>
 
 /** The ledger's identity as runRevoke's row finder. `seen` keeps what the pinned row showed at the last strict look: the
  * helper compares it with the ledger's display afterwards. */
+/** The ledger kept one half of a `<head>****...<tail>` mask, from before that was read as one display (engine.js oldForm). */
+function halfOf(shown: string | null, kept: string): boolean {
+  const m = /^([A-Za-z0-9_-]*[•*·●]{3,})(?:\.{3}|…)([A-Za-z0-9_-]+)$/.exec(shown ?? "");
+  return !!m && (kept === m[1] || kept === "..." + m[2] || kept === "…" + m[2]);
+}
+
 function ledgerPin(
   engine: string,
   a: RevokeArgs,
@@ -119,7 +125,7 @@ function ledgerPin(
         if (hits.length !== 1) return none(`${hits.length} rows match`, hits.length > 0, strict);
         const row = hits[0];
         if (strict) {
-          if (a.expectDisplay && row.display !== a.expectDisplay) {
+          if (a.expectDisplay && row.display !== a.expectDisplay && !halfOf(row.display, a.expectDisplay)) {
             return none("the matched row shows a different masked key", true, strict);
           }
           // row text is a substring match: once ours is gone, "name" is found in "name-2". Our name must be there whole.
@@ -144,7 +150,8 @@ function ledgerPin(
       if (r.pinned !== true) {
         const why = String(r.reason || "page error");
         // a display the page shows in a row the engine did not list is still our key on the page
-        const shown = "display" in ident && rows.some((x) => x.display === ident.display);
+        const shown = "display" in ident &&
+          rows.some((x) => x.display === ident.display || halfOf(x.display, ident.display));
         return none(why, shown || !/^0 rows match$/.test(why), strict);
       }
       // the engine's row and ours are the same key's row when one holds the other; anything but exactly one is refused

@@ -258,8 +258,8 @@ fakeTest("get: an unknown store in --to or a bad recipe envVar is an error, neve
   const t2 = await helper(f2, minted(), { recipe: { ...RECIPE, envVar: "PATH" } });
   try {
     const [code, body] = await t2.get(); // a user recipe that fails lint is refused outright
-    assertEquals(code, 404, JSON.stringify(body));
-    assert(body.error.includes("no recipe"), body.error);
+    assertEquals([code, body.kind], [409, "recipe"], JSON.stringify(body));
+    assert(body.error.includes("mockdash.json doesn't load"), body.error);
     assertEquals(t2.sent, []);
   } finally {
     await t2.h.stop();

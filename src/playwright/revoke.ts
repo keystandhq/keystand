@@ -99,7 +99,7 @@ export interface RowPin {
 }
 
 const MASK_RE =
-  /[•*·●]{3,}\s*(?:key\s+)?ending\s+in\s*[A-Za-z0-9_\-]{3,8}|[A-Za-z0-9_\-]{2,}(?:[•*·●]{3,}[A-Za-z0-9_\-]{0,8}|(?:\.{3,}|…)[A-Za-z0-9_\-]{2,8})|(?:[•*·●]{3,}|\.{3,}|…)[A-Za-z0-9_\-]{3,8}/gi;
+  /[•*·●]{3,}\s*(?:key\s+)?ending\s+in\s*[A-Za-z0-9_\-]{3,8}|[A-Za-z0-9_\-]{2,}(?:[•*·●]{3,}(?:\.{3}|…)?[A-Za-z0-9_\-]{0,8}|(?:\.{3,}|…)[A-Za-z0-9_\-]{2,8})|(?:[•*·●]{3,}|\.{3,}|…)[A-Za-z0-9_\-]{3,8}/gi;
 
 /** A row that says nothing but column headings. */
 const COLUMNS_RE =
@@ -402,6 +402,32 @@ function listData(page: unknown, domains: string[], name: string) {
   };
 }
 
+/** An input whose effective type is text: no type, type=text, or a value the browser doesn't know and so treats as
+ * text (Polar's `type="input"`). CSS sees only the attribute, so every other type a browser knows is excluded. */
+const TEXT_INPUT = "input" + [
+  "button",
+  "checkbox",
+  "color",
+  "date",
+  "datetime-local",
+  "email",
+  "file",
+  "hidden",
+  "image",
+  "month",
+  "number",
+  "password",
+  "radio",
+  "range",
+  "reset",
+  "search",
+  "submit",
+  "tel",
+  "time",
+  "url",
+  "week",
+].map((t) => `:not([type=${t} i])`).join("");
+
 export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): Promise<RevokeResult> {
   const names = [t.revoke.rowButton ?? []].flat();
   if (names.length > 1) return { status: "needs-human", reason: "the recipe names several row buttons; one is needed" };
@@ -637,7 +663,16 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
         }
       }
       if (rv.inlineConfirm) await pinInline(page, row.n);
-      if (rv.menuItem) await markShown(page);
+      if (rv.menuItem) {
+        // a menu that opens on hover (Kimi) is open from the trial click's hover: let it close, or its items are marked
+        // as already drawn and never taken for what our press opened
+        const mouse = (page as unknown as { mouse?: { move(x: number, y: number): Promise<void> } }).mouse;
+        if (mouse) {
+          await mouse.move(1, 1);
+          await page.waitForTimeout(1200);
+        }
+        await markShown(page);
+      }
       await btn.click({ timeout: 5000 });
       await page.waitForTimeout(400);
       if (!urlOn(page.url(), t.domains)) {
@@ -725,8 +760,7 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
         const typed = rv.confirmType === "{label}" || rv.confirmType === "{siteLabel}" ? o.label : rv.confirmType;
         const field = page.locator(
           // shown ones only: a site can keep its create dialog, fields and all, hidden in the page (Algolia)
-          NEW_DIALOG.split(",").flatMap((d) => [`${d} input[type=text]:visible`, `${d} input:not([type]):visible`])
-            .join(", "),
+          NEW_DIALOG.split(",").map((d) => `${d} ${TEXT_INPUT}:visible`).join(", "),
         );
         if ((await field.count()) !== 1) {
           return {

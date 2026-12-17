@@ -11,7 +11,7 @@ import { apiMint } from "./apimint.ts";
 import { isAbsolute, join } from "../core/path.ts";
 import { keyRegexOf } from "../learn/hooks.ts";
 import { pyMatch, SITE_RE } from "../core/patterns.ts";
-import { type Places, resolveRecipe } from "../core/resolve.ts";
+import { type Places, resolveRecipe, userRecipeProblem } from "../core/resolve.ts";
 import { isStep } from "../core/recipe/names.ts";
 import { allowedOf } from "../core/perms.ts";
 import { Config, ConfigError, loadProject } from "../core/config.ts";
@@ -351,6 +351,8 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }, onKey: (kid: string
   const site = String(b.site ?? "");
   const env = typeof b.env === "string" ? b.env : "";
   if (!pyMatch(SITE_RE, site)) return [400, { error: "bad site name" }];
+  const own = await userRecipeProblem(site, h.o.places);
+  if (own) return [409, { error: own, kind: "recipe" }];
   const wantAccount = b.account;
   if (
     wantAccount != null && !(typeof wantAccount === "string" && wantAccount.length > 0 && wantAccount.length <= 200)

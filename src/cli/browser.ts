@@ -40,6 +40,7 @@ import {
 } from "../helper/pwplace.ts";
 
 export const BROWSER_FILE = "browser.json";
+const PASTE_PROMPT = "Paste the token and press Enter (it won't show): ";
 export type Backend = "keystand" | "playwright" | "both";
 
 export interface PwPairing {
@@ -556,16 +557,15 @@ export async function cmdPairPlaywright(c: Ctx, flags: Flags, io: PwIO = realPwI
         profile,
         chromeDir,
         (s) => s.split("\n").forEach((l, i) => c.out(c.ui ? paint(c.ui, l, i ? "dim" : "bold") : l)),
-        offered ? () => io.term.hidden("If nothing happens, paste here: ") : undefined,
+        offered ? () => io.term.hidden(PASTE_PROMPT) : undefined,
       );
       if (offered) io.term.release?.();
     }
     if (!raw && !useStdin && !offered) {
       if (!asJson) {
         c.out("In Chrome, click the puzzle-piece icon, then Playwright Extension, then click Copy.");
-        c.out("Then come back here, paste, and press Enter. What you paste stays invisible.");
       }
-      raw = await io.term.hidden("paste here: ");
+      raw = await io.term.hidden(PASTE_PROMPT);
     }
     token = parsePwToken(raw ?? "");
     if (!token) {
@@ -695,7 +695,7 @@ export async function cmdPairPlaywright(c: Ctx, flags: Flags, io: PwIO = realPwI
   if (up === true) {
     const which = list.length > 1 ? ` --profile ${account?.includes("@") ? account : `"${profile}"`}` : "";
     c.out(`Keystand can now work in this Chrome. To stop that: keystand pair revoke playwright${which}`);
-    done(c, `Paired with ${name}`, next);
+    done(c, `Paired with ${account ?? `your Chrome profile "${profile}"`}`, next);
   } else done(c, `Token saved for ${name}, but not tested yet. Your first key will test it`, next, "wait");
   return 0;
 }

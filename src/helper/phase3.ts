@@ -11,7 +11,7 @@ import { env } from "../core/compat.ts";
 import * as fs from "../core/fs.ts";
 import { isAbsolute, join } from "../core/path.ts";
 import { keyRe, maskKeyLike, pyMatch, SITE_RE } from "../core/patterns.ts";
-import { resolveRecipe } from "../core/resolve.ts";
+import { resolveRecipe, userRecipeProblem } from "../core/resolve.ts";
 import { lintBrief } from "../core/brief.ts";
 import { isV2 } from "../core/recipe/types.ts";
 import { isStep } from "../core/recipe/names.ts";
@@ -748,6 +748,8 @@ export async function learnUndo(h: Helper, b: Obj): Promise<Res> {
 export async function learnTest(h: Helper, b: Obj): Promise<Res> {
   const site = String(b.site ?? "");
   if (!pyMatch(SITE_RE, site)) return [400, { error: "bad site name" }];
+  const own = await userRecipeProblem(site, h.o.places);
+  if (own) return [409, { error: own, kind: "recipe" }];
   let [recipe, meta] = await resolveRecipe(site, { ...h.o.places, warn: (m) => h.log(m) });
   if (!recipe) return [404, { error: `no recipe for ${site}` }];
   if (!isV2(recipe)) recipe = v1ToV2(recipe);

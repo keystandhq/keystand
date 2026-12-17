@@ -221,6 +221,28 @@ fakeTest(
   },
 );
 
+// ---------- the user's own recipe
+for (
+  const [name, text, why] of [
+    ["fails lint", JSON.stringify({ site: "maptiler" }), "missing 'startUrl'"],
+    ["isn't JSON", "{ nope", "can't be read as JSON"],
+  ]
+) {
+  fakeTest(`get: a user recipe that ${name} stops the get before any job; the official one doesn't run`, async (f) => {
+    const s = await setup(f.home);
+    await Deno.writeTextFile(`${s.kr}/recipes/maptiler.json`, text);
+    try {
+      const [code, body] = await s.get();
+      assertEquals([code, body.kind], [409, "recipe"], JSON.stringify(body));
+      assert(body.error.includes(`${s.kr}/recipes/maptiler.json`) && body.error.includes(why), body.error);
+      assertEquals(s.jobs.length, 0);
+      assertEquals((await s.rows()).length, 0);
+    } finally {
+      await s.h.stop();
+    }
+  });
+}
+
 // ---------- Keystand's own words, and a page's
 /** What the fake runner answers a get with instead of a key, when set. */
 const runnerError = { v: null as string | null };
