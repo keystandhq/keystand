@@ -190,7 +190,9 @@ Deno.test("key pages: '<Site> API key', the how-to answer is short steps then th
     }
     const llms = await read(out, "llms.txt");
     for (const line of llms.split("\n").filter((l) => /^- \[.*\/get\/[a-z0-9-]+\.md\)/.test(l))) {
-      assert(/By hand: .*Or: `keystand get [a-z0-9-]+`/.test(line), `llms.txt line: steps, then keystand: ${line}`);
+      // the index line carries the free/paid facts and the command; the steps live in the twin it links
+      assert(/Or: `keystand get [a-z0-9-]+`/.test(line), `llms.txt line ends with the keystand command: ${line}`);
+      assert(!line.includes("By hand:"), `llms.txt line has no inline steps: ${line}`);
     }
   }));
 
@@ -439,6 +441,93 @@ Deno.test("SEO: titles fit 60 characters before the brand, descriptions 155; a c
       assert(/ API key/.test(title), `title says "API key": ${title}`);
       assert(desc.length <= 155 && desc.length >= 50, `description length ${desc.length}: ${desc}`);
     }
+  }));
+
+Deno.test("SEO audit fixes: unique titles, the 155 cap on every page, hub ItemList, describedby, dated articles, llms-full contents", () =>
+  withSite(async (out, files) => {
+    // every title unique (the two "Several machines" docs pages were the one duplicate), and the concept page
+    // is the one renamed to tell them apart
+    const titles = new Map<string, string>();
+    for (const rel of files.filter((f) => f.endsWith(".html"))) {
+      const html = await read(out, rel);
+      const title = html.match(/<title>([^<]*)<\/title>/)![1];
+      assert(!titles.has(title), `duplicate title "${title}" in ${rel} and ${titles.get(title)}`);
+      titles.set(title, rel);
+    }
+    assert(
+      (await read(out, "docs/concepts/multi-machine/index.html")).includes("<h1>Several machines: the design</h1>"),
+      "the concept page is the design page",
+    );
+    assert(
+      (await read(out, "docs/guides/several-machines/index.html")).includes("<h1>Several machines</h1>"),
+      "the guide keeps the plain title",
+    );
+    // the description cap holds on every page (docs and category pages ran past it before the layout clamp)
+    for (const rel of files.filter((f) => f.endsWith(".html"))) {
+      const html = await read(out, rel);
+      const desc = html.match(/<meta name="description" content="([^"]*)">/)![1]
+        .replace(/&amp;/g, "&").replace(/&#39;/g, "'");
+      assert(desc.length <= 155, `${rel}: description is ${desc.length} chars`);
+    }
+    // category descriptions: the verb agrees with the count ("1 has", "5 have")
+    for (const rel of files.filter((f) => /^get\/category\//.test(f))) {
+      const html = await read(out, rel);
+      const m = html.match(/content="API keys for the \d+ [^"]*? sites we checked; (\d+) (has|have) a free tier\./);
+      assert(m, `counted category description in ${rel}`);
+      assertEquals(m![2], Number(m![1]) === 1 ? "has" : "have", `verb agrees with the count in ${rel}`);
+    }
+    // the names people search for are in the two titles that need them
+    assert(
+      (await read(out, "get/anthropic/index.html")).includes("<h1>Is the Claude (Anthropic) API key free?</h1>"),
+      "claude api key",
+    );
+    assert(
+      (await read(out, "get/google-ai-studio/index.html")).includes(
+        "<h1>Is the Gemini (Google AI Studio) API key free?</h1>",
+      ),
+      "gemini api key",
+    );
+    // the /get/ hub ships an ItemList over the live pages, like the free-tier hub
+    const hub = await read(out, "get/index.html");
+    const lds = [...hub.matchAll(/<script type="application\/ld\+json">([^<]+)<\/script>/g)].map((m) =>
+      JSON.parse(m[1])
+    );
+    const list = lds.find((x) => x["@type"] === "ItemList");
+    assert(list && list.name === "API key pages", "ItemList on the hub");
+    const live: string[] = [];
+    for (const rel of keyPages(files)) {
+      if (!(await read(out, rel)).includes('content="noindex"')) live.push(rel);
+    }
+    assertEquals(list.itemListElement.length, live.length, "one entry per live key page");
+    assert(
+      list.itemListElement.every((i: { url: string }) => /^https:\/\/keystand\.dev\/get\/[a-z0-9-]+\/$/.test(i.url)),
+      "each entry is a key page URL",
+    );
+    assertEquals(lds.find((x) => x["@type"] === "BreadcrumbList").itemListElement[1].name, "APIs", "hub breadcrumb");
+    // llms.txt v2.1 discovery: the head link and the HTTP Link header
+    assert(hub.includes('<link rel="describedby" href="/llms.txt">'), "describedby in the head");
+    assert((await read(out, "_headers")).includes('Link: </llms.txt>; rel="describedby"'), "Link header");
+    // TechArticle carries datePublished (the page's oldest fact or test date), never after dateModified
+    for (const rel of keyPages(files)) {
+      const site = rel.split("/")[1];
+      const html = await read(out, rel);
+      const ld = [...html.matchAll(/<script type="application\/ld\+json">([^<]+)<\/script>/g)]
+        .map((m) => JSON.parse(m[1])).find((x) => x["@type"] === "TechArticle");
+      assert(/^\d{4}-\d{2}-\d{2}$/.test(ld.datePublished), `datePublished in ${site}`);
+      assert(ld.datePublished <= ld.dateModified, `${site}: published before modified`);
+    }
+    // llms-full: a contents index up top, then every live site twin whole
+    const full = await read(out, "llms-full.txt");
+    assert(full.startsWith("# Keystand: everything in one file"), "the file opens with its index");
+    assert(full.includes("## Contents") && full.includes("# Sites: how to get each API key"), "contents and sites");
+    for (const rel of files.filter((f) => /^get\/[^/]+\.md$/.test(f))) {
+      const pending = (await read(out, rel.replace(/\.md$/, "/index.html"))).includes('content="noindex"');
+      assertEquals(full.includes((await read(out, rel)).trim()), !pending, `llms-full holds ${rel}`);
+    }
+    // the blog post is linked from the home page and the why-keystand guide, not just /blog/
+    const post = "/blog/nightly-claude-runs-api-keys/";
+    assert(/href="\/blog\/[a-z0-9-]+\/"/.test(await read(out, "index.html")), "home links the newest post");
+    assert((await read(out, "docs/guides/why-keystand/index.html")).includes(`href="${post}"`), "guide links the post");
   }));
 
 Deno.test("pricing: a free-vs-paid block on every key page, dated when sourced; no price without a date", () =>
@@ -705,7 +794,9 @@ Deno.test("key page: 'What is X?' first, topic tags, a neutral safety label that
     assertEquals(label(none), "No tested recipe yet");
     assert(none.includes("No recipe for Stripe yet"), "no recipe says so");
     const redirects = await read(out, "_redirects");
+    // no slash after :splat: the splat already carries one for /keys/<site>/, and files like <site>.md must not get one
     assert(redirects.includes("/keys/* /get/:splat 301"), "old key-page URLs redirect to /get/");
+    assert(redirects.includes("/keys /get/ 301"), "the bare /keys redirect ends in a slash too");
   }));
 
 Deno.test("homepage value props: phone sections are one screen (dvh) with touch-only mandatory snapping that can't skip; desktop video is capped", () =>

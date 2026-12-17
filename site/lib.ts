@@ -16,6 +16,18 @@ export const INSTALL_URL = `${SITE_URL}${INSTALL_PATH}`;
 /** How many API key pages exist (set by build() before rendering), for the header search placeholder. */
 export const SITE_COUNT = { n: 0 };
 
+/** Meta descriptions longer than this are cut off in search results. Key pages compute to fit (build.ts seoOf);
+ * every other page is clamped at this boundary in layout(), so the cap holds site-wide. */
+export const MAX_DESC = 155;
+
+/** A description that runs past MAX_DESC, cut at the last word boundary (never mid-word). */
+export const clampDesc = (s: string): string => {
+  if (s.length <= MAX_DESC) return s;
+  const cut = s.slice(0, MAX_DESC + 1);
+  const at = cut.lastIndexOf(" ");
+  return (at > 0 ? cut.slice(0, at) : s.slice(0, MAX_DESC)).trimEnd();
+};
+
 // deno-lint-ignore no-explicit-any
 export type Obj = Record<string, any>;
 
@@ -105,18 +117,20 @@ const GH_ICON =
 
 export function layout(o: LayoutOpts): string {
   const cur = (k: string) => (o.nav === k ? ' aria-current="page"' : "");
+  const desc = clampDesc(o.desc); // the cap holds for every page, not just the computed key-page ones
   return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(o.title)}</title>
-<meta name="description" content="${esc(o.desc)}">
+<meta name="description" content="${esc(desc)}">
 ${o.noindex ? '<meta name="robots" content="noindex">' : `<link rel="canonical" href="${esc(o.url)}">`}
 ${o.alternate ? `<link rel="alternate" type="text/markdown" href="${esc(o.alternate)}">` : ""}
+<link rel="describedby" href="/llms.txt">
 <meta property="og:type" content="article">
 <meta property="og:title" content="${esc(o.title)}">
-<meta property="og:description" content="${esc(o.desc)}">
+<meta property="og:description" content="${esc(desc)}">
 <meta property="og:url" content="${esc(o.url)}">
 <meta property="og:site_name" content="${BRAND}">
 <meta property="og:image" content="${esc(o.image ?? OG_IMAGE)}">

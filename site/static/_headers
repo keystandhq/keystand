@@ -10,6 +10,8 @@
   # anonymous search counts). The pages carry inline style attributes (no inline script
   # except JSON-LD data blocks, which CSP does not govern).
   Content-Security-Policy: default-src 'self'; script-src 'self' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; media-src 'self'; connect-src 'self' https://cloudflareinsights.com https://telemetry.keystand.dev; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'
+  # llms.txt v2.1 discovery: the HTTP Link route, beside the <link rel="describedby"> in every page head
+  Link: </llms.txt>; rel="describedby"
 
 # Fonts and anything named with a content hash (?v=) never change under the same URL
 /fonts/*

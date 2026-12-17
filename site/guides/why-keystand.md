@@ -42,3 +42,5 @@ dashboard and a button. It also keeps a record of every key it made, so you can 
 - It never solves CAPTCHAs, enters payment details or picks a paid plan for you.
 
 Start with [Get your first key](/docs/guides/first-key/).
+
+The post that started this: [My nightly Claude runs kept getting stuck on API keys](/blog/nightly-claude-runs-api-keys/).

@@ -35,6 +35,7 @@ import {
   INSTALL_PATH,
   INSTALL_URL,
   layout,
+  MAX_DESC,
   type Obj,
   REVIEW_PROMPT,
   reviewBox,
@@ -45,8 +46,10 @@ import {
   SITE_URL,
   slug,
 } from "./lib.ts";
-import { blogUrls, buildBlog } from "./blog.ts";
+import { blogUrls, buildBlog, posts } from "./blog.ts";
 import { buildDocs, docsUrls, guideLinks, md } from "./docs.ts";
+
+export { MAX_DESC };
 
 const OUT = `${ROOT}site/dist`;
 
@@ -275,7 +278,8 @@ function useText(p: Page): string {
 }
 const useTextPlain = (p: Page) => useText(p).replace(/<[^>]+>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">");
 
-/** One line about the site for llms.txt: the free tier, then the Keystand command. */
+/** One line about the site for llms.txt: the free tier, then the Keystand command. The manual steps stay in the
+ * twin the line links, so the index stays small enough for an agent to hold whole. */
 function answer(p: Page): string {
   const f = facts(p);
   const free = f.pricing.freeTier === true ? "Free tier." : f.pricing.freeTier === false ? "No free tier." : "";
@@ -283,7 +287,6 @@ function answer(p: Page): string {
   return [
     free,
     paid ? `Paid from ${paid.replace(/^from /i, "")} (prices as of ${p.data.pricing?.fetchedAt}).` : "",
-    `By hand: ${manualSteps(p).map(plainMd).join(" ")}`,
     `Or: \`${CLI} get ${p.site}\`${f.env ? ` saves ${f.env}` : ""} to your vault.`,
   ].filter(Boolean).join(" ");
 }
@@ -340,8 +343,6 @@ function freeFact(p: Page): [string, string] {
 
 // ---------- SEO, pricing, questions ----------
 
-/** Meta descriptions longer than this are cut off in search results. */
-export const MAX_DESC = 155;
 /** Titles longer than this (before " · Keystand") are cut off in search results. */
 export const MAX_TITLE = 60;
 
@@ -370,7 +371,9 @@ export function freeAnswer(p: Page): string | null {
  * fits MAX_TITLE; a name too long for any tail gets the bare question. Never cut mid-word. */
 function freeQuestion(p: Page): { h1: string; titles: string[] } | null {
   if (!freeAnswer(p)) return null;
-  const h1 = `Is the ${keyTitle(p)} free?`;
+  // `seo.alias`: the name people search for when it isn't the company's ("Claude" for Anthropic)
+  const alias = ((p.data.seo ?? {}) as Obj).alias;
+  const h1 = `Is the ${alias ? `${alias} (${short(p)}) API key` : keyTitle(p)} free?`;
   return { h1, titles: [`${h1} Pricing and how to get one`, `${h1} Pricing and setup`, h1] };
 }
 
@@ -601,6 +604,16 @@ function renderPage(p: Page, all: Page[]): string {
   const catHasPage = all.filter((x) => category(x) === cat).length >= 2;
   const related = relatedOf(p, all);
   const modified = [f.checked, f.verifiedAt].filter(Boolean).sort().at(-1);
+  // the page's first date in the data: the oldest fact read or recipe test (published; dateModified is the newest)
+  const published = [
+    f.verifiedAt,
+    d.pricing?.fetchedAt,
+    d.signup?.fetchedAt,
+    d.steps?.fetchedAt,
+    d.errors?.fetchedAt,
+    d.rateLimits?.fetchedAt,
+    d.story?.fetchedAt,
+  ].filter(Boolean).sort().at(0);
   const { title, desc, h1 } = seoOf(p);
   const steps = manualSteps(p);
 
@@ -611,6 +624,7 @@ function renderPage(p: Page, all: Page[]): string {
       headline: h1,
       description: desc,
       inLanguage: "en",
+      datePublished: published,
       dateModified: modified,
       ...(exists(`${STATIC}/og/${p.site}.png`) ? { image: `${SITE_URL}/og/${p.site}.png` } : {}),
       about: { "@type": "SoftwareApplication", name: `${short(p)} API`, applicationCategory: cat },
@@ -867,8 +881,9 @@ function renderCat(cat: string, members: Page[], cats: [string, Page[]][]): stri
   const names = members.slice(0, 2).map((p) => short(p)).join(", ");
   const rest = members.length - 2;
   const title = `${cat} API keys: ${rest > 0 ? `${names} and ${rest} more` : names} · ${BRAND}`;
-  const desc =
-    `API keys for the ${members.length} ${cat} sites we have checked; ${freeN} have a free tier. Each page: what the API does, pricing, limits, and the one ${BRAND} command that gets the key.`;
+  const desc = `API keys for the ${members.length} ${cat} sites we checked; ${
+    freeN === 1 ? `${freeN} has` : `${freeN} have`
+  } a free tier. What each API does, its pricing, limits, and the command that gets the key.`;
   const others = cats.filter(([c]) => c !== cat).map(([c]) => `<a href="/get/category/${slug(c)}/">${esc(c)}</a>`);
   const ld = [
     {
@@ -1365,6 +1380,7 @@ function worksWith(): string {
 function renderIndex(pages: Page[]): string {
   const listed = pages.filter(live);
   const more = pages.length - listed.length;
+  const latestPost = posts()[0] ?? null; // one blog link on the home page, so a post never launches orphaned
   const chip = (p: Page) =>
     `<a data-site="${esc(p.site)}" data-search="${esc(searchHay(p))}" href="/get/${p.site}/">${tile(p, "sm")}${
       esc(short(p))
@@ -1400,11 +1416,15 @@ ${
   <div class="chips">${listed.map(chip).join("\n")}\n<a class="more" data-search-more href="/get/">${
     more > 0 ? `+${more} more` : "All sites"
   } →</a></div>
-  <p class="links-line">Hunting a free tier? <a href="/free-ai-api-keys/">Free API keys, compared</a>.</p>
+  <p class="links-line">Hunting a free tier? <a href="/free-ai-api-keys/">Free API keys, compared</a>.</p>${
+    latestPost
+      ? `<p class="links-line">From the blog: <a href="/blog/${latestPost.slug}/">${esc(latestPost.title)}</a>.</p>`
+      : ""
+  }
 </div></section>`;
   return layout({
     title: HOME_TITLE,
-    desc: `Get API keys for AI agents from your own browser. ${META_SUB} Open source.`,
+    desc: `${META_SUB} Open source.`,
     url: `${SITE_URL}/`,
     body,
     nav: "home",
@@ -1419,13 +1439,40 @@ ${
 }
 
 function renderKeysIndex(pages: Page[]): string {
+  // the description fits MAX_DESC with as many of the first ten names as leave room for the tail
+  const lead = "How to get API keys for ";
+  const tail = " and more: free tiers, pricing, limits, and the one command that gets each key.";
+  let names = pages.slice(0, 10).map((p) => short(p)).join(", ");
+  while (`${lead}${names}${tail}`.length > MAX_DESC && names.includes(", ")) {
+    names = names.replace(/,[^,]*$/, "");
+  }
+  const ld = [
+    {
+      "@context": "https://schema.org",
+      "@type": "BreadcrumbList",
+      itemListElement: [
+        { "@type": "ListItem", position: 1, name: BRAND, item: `${SITE_URL}/` },
+        { "@type": "ListItem", position: 2, name: SECTION, item: `${SITE_URL}/get/` },
+      ],
+    },
+    {
+      "@context": "https://schema.org",
+      "@type": "ItemList",
+      name: "API key pages",
+      itemListElement: pages.filter(live).map((p, i) => ({
+        "@type": "ListItem",
+        position: i + 1,
+        name: keyTitle(p),
+        url: `${SITE_URL}/get/${p.site}/`,
+      })),
+    },
+  ];
   return layout({
     title: `API keys for ${pages.length} AI and developer services · ${BRAND}`,
-    desc: `How to get API keys for ${
-      pages.slice(0, 10).map((p) => short(p)).join(", ")
-    } and more: free tiers, pricing, limits, and the one command that gets each key.`,
+    desc: `${lead}${names}${tail}`,
     url: `${SITE_URL}/get/`,
     nav: "sites",
+    ld,
     body:
       `<div class="wrap"><header class="page-head" style="margin-top:36px"><h1>${SECTION}</h1><p class="lede">What each API does, what it costs, its limits, and the one command that gets the key. Search with the box at the top (press <kbd>/</kbd>).</p></header>
 <a class="free-line" href="/free-ai-api-keys/"><b>Get free API keys</b><span>${
@@ -1963,7 +2010,7 @@ export async function build(out = OUT): Promise<string[]> {
       "## Install",
       "",
       `- [Set up, step by step](${SITE_URL}/setup.md): install (\`curl -fsSL ${SITE_URL}/install.sh | sh\`, macOS and Linux), connect Chrome through the Playwright Extension or the Keystand extension (coming soon), and what is and isn't supported. Installing, pairing and \`${CLI} setup\` are for the human.`,
-      `- [Everything in one file](${SITE_URL}/llms-full.txt): setup, the agent guide, commands, stores and settings.`,
+      `- [Everything in one file](${SITE_URL}/llms-full.txt): setup, the agent guide, commands, stores, settings, and every site's how-to-get-a-key page.`,
       `- [Agent skill](${SITE_URL}/skill.md): the rules for an agent, ready to install.`,
       "",
       "## Commands",
@@ -2008,20 +2055,36 @@ export async function build(out = OUT): Promise<string[]> {
       "",
     ].join("\n"),
   );
-  // one file for agents and doc indexers: the pages above, whole, from the same sources as the site
+  // one file for agents and doc indexers: the mechanics docs and every site's page, whole, from the same sources
+  // as the site, with a contents index up top (llms.txt stays the short index)
   const skill = await Deno.readTextFile(`${ROOT}skills/keystand/SKILL.md`);
   const doc = (f: string) => Deno.readTextFile(`${ROOT}docs/${f}`);
   await put("skill.md", skill);
+  const twins = pages.filter(live).map((p) => renderMd(p, pages).trim());
+  const sitesPart = [
+    `# Sites: how to get each API key`,
+    "",
+    `One section per site (${twins.length} sites), each the same as its ${SITE_URL}/get/<site>.md twin: the free tier, the dated pricing, the short manual steps and the one command.`,
+  ].join("\n") + "\n\n" + twins.join("\n\n---\n\n");
+  const parts = [
+    renderSetupMd(),
+    skill.replace(/^---\n[\s\S]*?\n---\n/, ""),
+    await doc("cli.md"),
+    await doc("stores.md"),
+    await doc("settings.md"),
+    sitesPart,
+  ].map((t) => t.trim());
   await put(
     "llms-full.txt",
     [
-      renderSetupMd(),
-      skill.replace(/^---\n[\s\S]*?\n---\n/, ""),
-      await doc("cli.md"),
-      await doc("stores.md"),
-      await doc("settings.md"),
-    ]
-      .map((t) => t.trim()).join("\n\n---\n\n") + "\n",
+      `# ${BRAND}: everything in one file`,
+      "",
+      `> Setup, the agent skill, every command, the stores, the settings, and how to get each site's API key. One line per thing: ${SITE_URL}/llms.txt`,
+      "",
+      "## Contents",
+      "",
+      ...parts.map((t, i) => `${i + 1}. ${t.match(/^# (.+)$/m)?.[1] ?? ""}`),
+    ].join("\n") + "\n\n---\n\n" + parts.join("\n\n---\n\n") + "\n",
   );
   // AUDIT.md and the claims register, as published for agents that fetch the site (llms.txt links them)
   await put(
