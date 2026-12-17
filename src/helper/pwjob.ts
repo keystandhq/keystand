@@ -114,7 +114,7 @@ export const realSpawn: Spawn = async (cmd, args, o) => {
  * no recorded account never matches an email. Anything else is refused: never another Chrome, never "the only one". */
 export async function pwProfileFor(
   cfg: BrowserConfig,
-  o: { named?: string | null; made?: string | null },
+  o: { named?: string | null; made?: string | null; account?: string | null },
   signedIn: (profile: string, chromeDir: string | null) => Promise<string | null> = chromeAccount,
 ): Promise<{ profile: string | null } | { error: string }> {
   const all = pwPairings(cfg);
@@ -135,6 +135,28 @@ export async function pwProfileFor(
     }
     return hits.length === 1 ? hits[0] : null;
   };
+  if (o.account) {
+    // `get --account`: the run may only happen in the Chrome that is verifiably that account
+    if (!o.account.includes("@")) {
+      return {
+        error: "with Playwright, --account can only be checked as the email a paired Chrome profile is signed in as, " +
+          "so nothing was run: keystand get <site> --profile <email>",
+      };
+    }
+    const p = await find(o.account);
+    if (!p) {
+      return {
+        error:
+          `no Playwright pairing is verifiably signed in as that account (paired: ${list()}), so nothing was run: ${
+            pairWith(o.account)
+          }`,
+      };
+    }
+    if (o.named && (await find(o.named))?.profile !== p.profile) {
+      return { error: "--profile and --account are not the same paired Chrome, so nothing was run" };
+    }
+    return { profile: p.profile };
+  }
   let made: string | null = null;
   if (o.made) {
     const p = await find(o.made);

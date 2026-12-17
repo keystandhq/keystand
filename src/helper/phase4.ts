@@ -419,6 +419,15 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }): Promise<Res> {
       let r: Obj;
       try {
         const isApi = recipe.kind === "api" && Array.isArray(recipe.apiSteps);
+        if (pwBrowser && !isApi && typeof wantAccount === "string") {
+          // before the approval and before any Chrome is touched: a refusal makes nothing, so fl.get drops the row
+          const p = await pwProfileFor(await readBrowser(h.o.home), {
+            named: typeof b.profile === "string" && b.profile ? b.profile : null,
+            account: wantAccount,
+          });
+          if ("error" in p) throw new MintFailed(409, { error: p.error, kind: "profile" }, false);
+          pwProfile = p.profile;
+        }
         // A new key is about to be made (reuse and adopt found none; they never get here): mint_approval decides who
         // approves it (popup / terminal / trusted), for a browser mint and a kind: "api" one alike. The pending row is
         // already written; a refusal clicks nothing, so fl.get drops it.

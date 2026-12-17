@@ -141,6 +141,24 @@ Deno.test("a revoke or match runs in the Chrome the key was made in, or not at a
   });
 });
 
+Deno.test("get --account runs only in the paired Chrome that is verifiably that account", async () => {
+  const { home } = await two();
+  const b = await readBrowser(home);
+  const pick = (o: { named?: string; account: string }) => pwProfileFor(b, o, signedIn);
+  assertEquals(await pick({ account: "jane@work.example" }), { profile: "Profile 2" });
+  assertEquals(await pick({ account: "jane@work.example", named: "Profile 2" }), { profile: "Profile 2" });
+  assert("error" in await pick({ account: "jane@work.example", named: "Default" }));
+  assert("error" in await pick({ account: "someone@else.example" }));
+  assert("error" in await pick({ account: "octocat" }));
+  assert("error" in await pick({ account: "Profile 2" }));
+  assert("error" in await pwProfileFor(b, { account: "jane@work.example" }, () => Promise.resolve("x@else.example")));
+  const bare = {
+    backend: "playwright" as const,
+    playwright: { profile: "Default", at: "x", where: "keychain" as const },
+  };
+  assert("error" in await pwProfileFor(bare, { account: "jane@example.com" }, signedIn));
+});
+
 Deno.test("the runner is told the profile folder", async () => {
   const { home } = await two();
   const seen: unknown[] = [];
