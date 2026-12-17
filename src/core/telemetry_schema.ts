@@ -70,6 +70,7 @@ export const ACTIONS = [
   "stop",
   "autostart",
   "teardown",
+  "search",
   "sites",
   "recipes",
   "unstick",

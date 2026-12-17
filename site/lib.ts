@@ -195,6 +195,9 @@ export const reviewBox = (): string =>
 /** One small script, no libraries. Everything it adds is an enhancement: with JS off every page still works
  * (the directory is a plain list, code blocks are plain text, the docs sidebar is plain links). It builds
  * results with DOM methods only (textContent), never from HTML strings. */
+// the search box's guard is the same function the CLI and the Worker run
+import { cleanTerm, keyShapes } from "../src/core/search_term.ts";
+
 export const SCRIPT = `(()=>{
 "use strict";
 const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
@@ -283,15 +286,27 @@ if(box&&cards.length){
   const q=new URLSearchParams(location.search).get("q");if(q)input.value=q;
   run();
 }
-// anonymous search counts (docs/telemetry.md "The website"): the path of the page a search led to, or "no-result".
-// Never what was typed.
-let missed=0;
-const counted=t=>{try{if(location.hostname!=="keystand.dev"||navigator.globalPrivacyControl||navigator.doNotTrack==="1")return;
-  navigator.sendBeacon("https://telemetry.keystand.dev/v1/search",t)}catch{}};
-const miss=(none)=>{clearTimeout(missed);if(none)missed=setTimeout(()=>counted("no-result"),1500)};
-const went=h=>{clearTimeout(missed);const u=new URL(h,location.href);if(u.origin===location.origin)counted(u.pathname)};
+// what people search for (docs/telemetry.md "What people search for"): the settled query (on opening a result, on Enter,
+// or on leaving the box), never each keystroke, and the page it led to or "no-result". A query that could hold a key,
+// an email address or a URL leaves as "[redacted]".
+const cleanTerm=${cleanTerm.toString()},keyShapes=${JSON.stringify(keyShapes())};
+let typed=null;
+const counted=t=>{const f=typed;typed=null;if(!f)return;
+  const term=cleanTerm(f.value,keyShapes);if(!term)return;
+  try{if(location.hostname!=="keystand.dev"||navigator.globalPrivacyControl||navigator.doNotTrack==="1")return;
+  navigator.sendBeacon("https://telemetry.keystand.dev/v1/search",JSON.stringify({term,target:t}))}catch{}};
+const went=h=>{const u=new URL(h,location.href);if(u.origin===location.origin)counted(u.pathname)};
+const settled=()=>{if(!typed)return;
+  let t;
+  if(typed.closest("[data-site-search]")&&cards.length){const c=cards.find(x=>!x.hidden),a=c&&(c.matches("a")?c:c.querySelector("a"));t=a?new URL(a.href).pathname:"no-result"}
+  else{const a=$(typed.closest("[data-docs-search]")?"[data-docs-results] a":".hs-results a");t=a?new URL(a.href).pathname:"no-result"}
+  if(t)counted(t)};
+const isSearch=f=>f&&f.matches&&f.matches("[data-site-search] input, [data-docs-search] input");
+document.addEventListener("input",e=>{if(isSearch(e.target))typed=e.target.value.trim()?e.target:null},true);
+document.addEventListener("focusout",e=>{if(isSearch(e.target))setTimeout(()=>{if(typed===e.target)settled()},400)},true);
+addEventListener("pagehide",settled);
 document.addEventListener("click",e=>{const a=e.target.closest&&e.target.closest(".hs-results a, [data-docs-results] a, [data-site] a, a[data-site]");
-  if(a&&(a.closest(".hs-results, [data-docs-results]")||(hsInput&&hsInput.value.trim())))went(a.href)},true);
+  if(a&&(a.closest(".hs-results, [data-docs-results]")||typed))went(a.href)},true);
 // header search results, as you type: API key pages, docs sections and the site's own pages
 if(hs&&hsInput){
   const list=el("div",{className:"hs-results",hidden:true});hs.append(list);
@@ -306,7 +321,7 @@ if(hs&&hsInput){
     .sort((a,b)=>b[1]-a[1]).slice(0,n).map(x=>x[0]);
   const run=async()=>{
     const me=++seq,words=hsInput.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    if(!words.length){miss(false);list.hidden=true;list.replaceChildren();return}
+    if(!words.length){list.hidden=true;list.replaceChildren();return}
     const[sites,docs]=await load();if(me!==seq)return;
     const apis=Object.entries(sites&&sites.sites||{}).map(([id,s])=>({t:s.name||id,u:"/get/"+id+"/",s:s.envVar||"",k:[id,s.category,s.envVar,...(s.aliases||[])].join(" ")}));
     const groups=[["APIs",pick(apis,words,6)],["Docs",pick((docs||[]).map(d=>({t:d.title,u:d.url,s:d.page,k:d.page+" "+d.text})),words,5)],["Pages",pick(PAGES.map(([t,u,k])=>({t,u,s:"",k})),words,3)]];
@@ -316,7 +331,6 @@ if(hs&&hsInput){
     for(const[name,items]of groups){if(!items.length)continue;
       list.append(el("p",{textContent:name}));
       for(const d of items)list.append(el("a",{href:d.u},el("strong",{textContent:d.t}),el("span",{textContent:d.s||""})))}
-    miss(!list.children.length);
     if(!list.children.length)list.append(el("p",{className:"none",textContent:"No results"}));
     list.hidden=false;
   };
@@ -375,13 +389,12 @@ if(ds){
   const load=()=>idx||(idx=fetch("/docs/search.json").then(r=>r.json()));
   const run=async()=>{
     const q=input.value.trim().toLowerCase();sel=-1;list.replaceChildren();
-    if(!q){miss(false);list.hidden=true;return}
+    if(!q){list.hidden=true;return}
     const words=q.split(/\\s+/),all=await load();
     const hits=all.map(d=>{const t=d.title.toLowerCase(),b=d.text.toLowerCase();
       if(!words.every(w=>t.includes(w)||b.includes(w)))return null;
       return[d,words.reduce((s,w)=>s+(t.includes(w)?10:0)+(b.includes(w)?1:0),0)]}).filter(Boolean)
       .sort((a,b)=>b[1]-a[1]).slice(0,8);
-    miss(!hits.length);
     if(!hits.length)list.append(el("li",{className:"none",textContent:"No results"}));
     for(const[d]of hits)list.append(el("li",{},el("a",{href:d.url},el("strong",{textContent:d.title}),el("span",{textContent:d.page}))));
     list.hidden=false;

@@ -848,9 +848,12 @@ Deno.test("the status page is built knowing nothing, takes its states from data,
     assert((await read(out, "sitemap.xml")).includes("/status/"));
     assert(/connect-src [^;]*https:\/\/telemetry\.keystand\.dev/.test(await read(out, "_headers")));
     const js = await read(out, "site.js");
-    assert(
-      js.includes('counted("no-result")') && js.includes("counted(u.pathname)"),
-      "search counts: a path or no-result",
-    );
-    assertEquals([...js.matchAll(/counted\(/g)].length, 2, "nothing else is counted, so nothing typed can be");
+    // the search box sends one settled term, through the same guard as the CLI and the Worker
+    assert(!/input[^\n]*sendBeacon/.test(js), "nothing is sent per keystroke");
+    assertEquals([...js.matchAll(/sendBeacon\(/g)].length, 1);
+    const from = js.indexOf("const cleanTerm="), to = js.indexOf("let typed=null");
+    const [clean, shapes] = new Function(js.slice(from, to) + ";return [cleanTerm,keyShapes]")();
+    assertEquals(clean("  Speech to TEXT ", shapes), "speech to text");
+    assertEquals(clean("sk-proj-" + "a1B2".repeat(12), shapes), "[redacted]", "a pasted key never leaves the page");
+    assertEquals(clean("me@example.com", shapes), "[redacted]");
   }));

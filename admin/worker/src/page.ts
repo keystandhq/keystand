@@ -177,7 +177,9 @@ async function loadUsage(){const d=await api("/api/usage");const last=d.daily[d.
    h("div",{class:"panel"},h("h3",{},"Most requested sites (get)"),d.sites.length?table(["site","runs","ok"],d.sites.map(a=>[a.site,num(a.n),pct(a.ok,a.n)])):h("p",{class:"muted"},"None yet.")),
    h("div",{class:"panel"},h("h3",{},"Where runs fail"),d.failures.length?table(["site","kind","step","n"],d.failures.map(a=>[a.site,a.kind,a.step,num(a.n)])):h("p",{class:"muted"},"No failures reported.")),
    h("div",{class:"panel"},h("h3",{},"Installer downloads"),d.installs.length?table(["day","install.sh","install.ps1"],[["14 days",num(d.installs.reduce((a,x)=>a+x.sh,0)),num(d.installs.reduce((a,x)=>a+x.ps1,0))],...d.installs.map(a=>[a.day,num(a.sh),num(a.ps1)])]):h("p",{class:"muted"},"No downloads counted yet.")),
-   h("div",{class:"panel"},h("h3",{},"Website searches led to"),d.searches.length?table(["page","n"],d.searches.map(a=>[a.target,num(a.n)])):h("p",{class:"muted"},"No searches counted yet.")),
+   h("div",{class:"panel",style:"grid-column:1/-1"},h("h3",{},"Recipes requested"),d.recipes.length?table(["site","get","tour","search","gets reported back","gets ok"],d.recipes.map(a=>[a.site,num(a.get),num(a.tour),num(a.search),num(a.reported),a.reported?pct(a.ok,a.reported):"-"])):h("p",{class:"muted"},"No requests counted yet.")),
+   h("div",{class:"panel"},h("h3",{},"Top searches"),d.terms.length?table(["term","n"],d.terms.map(a=>[a.term,num(a.n)])):h("p",{class:"muted"},"No searches yet.")),
+   h("div",{class:"panel"},h("h3",{},"Searches that found nothing"),d.noResult.length?table(["term","n"],d.noResult.map(a=>[a.term,num(a.n)])):h("p",{class:"muted"},"None yet.")),
    h("div",{class:"panel"},h("h3",{},"Versions"),bars(d.versions,"version","n")),h("div",{class:"panel"},h("h3",{},"Systems and stores"),bars(d.os,"os","n"),h("div",{style:"height:8px"}),bars(d.stores,"store","n"))))}
 
 /* ---- Traffic over time ----

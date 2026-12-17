@@ -11,6 +11,7 @@
 import * as fs from "./fs.ts";
 import * as DL from "./devlog.ts";
 import { join } from "./path.ts";
+import { deps as latestDeps } from "./latest.ts";
 import { denoEnv, env, type EnvGet } from "./compat.ts";
 import * as P from "./policy.ts";
 import * as S from "./telemetry_schema.ts";
@@ -23,9 +24,31 @@ export const DAY_MS = 86_400_000;
 export const SEND_TIMEOUT_MS = 1_200;
 /** ...and a command stopped with Ctrl-C waits at most this long before it exits. */
 export const STOP_TIMEOUT_MS = 500;
+/** The part that doesn't depend on the telemetry setting (src/core/latest.ts). */
+export const COUNTED = "we count which recipes are requested, even with telemetry off, and we keep what you search " +
+  "for (no IP or ID with either)";
 export const NOTICE = "Keystand sends an anonymous usage event when a command finishes (command name, official " +
   "site name, outcome, kinds of page seen, timings; no keys, accounts, URLs, IP or any ID). " +
-  "See exactly what: keystand telemetry show. Turn off: keystand settings set anonymous_telemetry off";
+  "See exactly what: keystand telemetry show. Turn off: keystand settings set anonymous_telemetry off. " +
+  `Separately, ${COUNTED}.`;
+/** Said once, before a get, tour or search, to someone who wasn't shown NOTICE (telemetry off, or an older notice). */
+export const COUNT_NOTICE = `Keystand: ${COUNTED}. Details: keystand telemetry status`;
+async function countNotice(c: Ctx, on: boolean): Promise<void> {
+  const p = join(c.home, "notices.json");
+  const read = async (): Promise<Obj> => await fs.exists(p) ? JSON.parse(await fs.readText(p)) : {};
+  if ((await read()).recipe_count) return;
+  const mark = async () => {
+    await fs.mkdirp(c.home, 0o700);
+    await fs.writeAtomic0600(p, JSON.stringify({ ...await read(), recipe_count: true }, null, 2) + "\n");
+  };
+  if (on && !(await loadState(c.home, c.now ?? Date.now())).notified) return await mark(); // NOTICE is about to say it
+  latestDeps.before = async () => {
+    delete latestDeps.before;
+    if ((await read()).recipe_count) return;
+    (c.warn ?? console.error)(COUNT_NOTICE);
+    await mark();
+  };
+}
 
 // deno-lint-ignore no-explicit-any
 type Obj = Record<string, any>;
@@ -442,7 +465,9 @@ export async function recipeDate(site: string | null, places?: Places | null): P
 export async function announce(c: Ctx): Promise<void> {
   try {
     if (!cur) return;
-    if (!(await status(c.home, c.projectPolicy, c.env)).on) return;
+    const on = (await status(c.home, c.projectPolicy, c.env)).on;
+    await countNotice(c, on).catch(() => {});
+    if (!on) return;
     const now = c.now ?? Date.now();
     await locked(c.home, async () => {
       const s = await loadState(c.home, now);

@@ -9,7 +9,7 @@
 // finishes, from the first day, the day's first to /v1/events and the rest to /v1/events/now; rows hold exactly the
 // documented columns, with an arrival hour for get/revoke/rotate only; a bad batch is refused (400) and stores nothing;
 // unknown fields and an older client's run id, hour and version tag are dropped; a private site is "other";
-// GET /v1/status (thresholds, `first`, maintainers' runs left out, an override); POST /v1/search (counts only); the
+// GET /v1/status (thresholds, `first`, maintainers' runs left out, an override); POST /v1/search and /v1/latest (counters); the
 // daily purge (the cron, via /__scheduled) deletes old rows and erases old hours; tools/telemetry_report.ts reads the
 // result. Needs node/npx (wrangler@4 is fetched by npx).
 import * as fs from "../src/core/fs.ts";
@@ -429,12 +429,15 @@ async function main() {
       "INSERT INTO status_overrides VALUES ('mistral', 'broken', '2999-01-01T00:00'), ('groq', 'broken', '2000-01-01T00:00')",
     );
     // the endpoint's answer is cached for five minutes, so the override is read through the same code on the same rows
+    let turn: Promise<unknown> = Promise.resolve(); // one wrangler at a time: two on one local database is SQLITE_BUSY
+    const inTurn = <T>(f: () => Promise<T>): Promise<T> => (turn = turn.then(f)) as Promise<T>;
     const local = await statusBody({
       prepare(q: string) {
         let bound: string[] = [];
         const st = {
           bind: (...v: string[]) => (bound = v, st),
-          all: async () => ({ results: await sql(persist, bound.reduce((a, v) => a.replace("?", `'${v}'`), q)) }),
+          all: () =>
+            inTurn(async () => ({ results: await sql(persist, bound.reduce((a, v) => a.replace("?", `'${v}'`), q)) })),
         };
         return st;
       },
@@ -446,27 +449,48 @@ async function main() {
     );
     check(!("groq" in local.sites), "status: an expired override doesn't");
 
-    // search counts
-    const hit = async (body: string) => {
-      const r = await fetch(`${BASE}/v1/search`, { method: "POST", body });
-      await r.body?.cancel();
-      return r.status;
-    };
-    const codes = [
-      await hit("/get/openai/"),
-      await hit("/get/openai/"),
-      await hit("no-result"),
-      await hit("what I typed"),
-    ];
-    check(
-      codes.join() === "204,204,204,400",
-      `search: pages and no-result counted, anything else refused (${codes.join()})`,
-    );
-    const counts = await sql(persist, "SELECT target, n FROM search_counts ORDER BY target");
-    check(
-      JSON.stringify(counts) === JSON.stringify([{ target: "/get/openai/", n: 2 }, { target: "no-result", n: 1 }]),
-      "search: one number per day and target",
-    );
+    // search terms and recipe requests
+    {
+      const post = async (path: string, body: unknown) => {
+        const r = await fetch(`${BASE}${path}`, { method: "POST", body: JSON.stringify(body) });
+        await r.body?.cancel();
+        return r.status;
+      };
+      const fake = "sk-proj-" + "a1B2".repeat(12);
+      const codes = [
+        await post("/v1/search", { term: "Speech To Text", target: "/get/deepgram/" }),
+        await post("/v1/search", { term: "speech to text", target: "/get/deepgram/" }),
+        await post("/v1/search", { term: fake, target: "no-result" }),
+        await post("/v1/search", { term: "x", target: "/elsewhere/" }),
+        await post("/v1/latest", { command: "get", site: "openai" }),
+        await post("/v1/latest", { command: "get", site: "openai" }),
+        await post("/v1/latest", { command: "tour", site: "deepgram" }),
+        await post("/v1/latest", { command: "search", site: "no-result", term: "stripe payouts" }),
+        await post("/v1/latest", { command: "get", site: "acme-internal-tool" }),
+      ];
+      check(
+        codes.join() === "204,204,204,400,200,200,200,200,400",
+        `search and latest: ours accepted, anything else refused (${codes.join()})`,
+      );
+      const terms = await sql(persist, "SELECT source, term, target, n FROM search_terms ORDER BY source, term");
+      check(
+        JSON.stringify(terms) === JSON.stringify([
+          { source: "cli", term: "stripe payouts", target: "no-result", n: 1 },
+          { source: "web", term: "[redacted]", target: "no-result", n: 1 },
+          { source: "web", term: "speech to text", target: "/get/deepgram/", n: 2 },
+        ]),
+        "search: one number per day, source, term and target; a pasted key is stored as [redacted]",
+      );
+      const req = await sql(persist, "SELECT command, site, n FROM recipe_requests ORDER BY command, site");
+      check(
+        JSON.stringify(req) === JSON.stringify([
+          { command: "get", site: "openai", n: 2 },
+          { command: "search", site: "no-result", n: 1 },
+          { command: "tour", site: "deepgram", n: 1 },
+        ]),
+        "latest: get, tour and search counted separately, per site; an unlisted site isn't stored",
+      );
+    }
     const tables = await sql(persist, "SELECT name FROM sqlite_master WHERE name = 'install_counts'");
     check(tables.length === 1, "installer downloads: the table is there for keystand-installs");
     await sql(persist, "UPDATE events SET received_hour = '2020-01-01T00' WHERE id = 1000");

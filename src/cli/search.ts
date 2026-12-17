@@ -2,6 +2,7 @@
 // src/core/search.ts. With no words it lists the categories. Exit 0, also when nothing matches.
 import { dumps } from "../core/pyjson.ts";
 import type { Places } from "../core/resolve.ts";
+import { freshen } from "../core/latest.ts";
 import { categoriesDoc, gettableSites, searchDoc, type SearchResult } from "../core/search.ts";
 import { cols, paint, type Ui } from "./ui.ts";
 
@@ -63,7 +64,10 @@ export async function cmdSearch(words: string[], json: boolean, io: Io): Promise
     else for (const l of categoryLines(io.ui ?? null)) io.out(l);
     return 0;
   }
-  const doc = searchDoc(query, await gettableSites(io.places));
+  let doc = searchDoc(query, await gettableSites(io.places));
+  // has the library changed? (also the count of searches: the term, cleaned, and the first site we can get a key from)
+  await freshen({ command: "search", words: query, top: doc.results.find((r) => r.gettable)?.site ?? null }, io.places);
+  doc = searchDoc(query, await gettableSites(io.places)); // a pull may have added what was asked for
   if (json) io.out(dumps(doc, { indent: 2, ensureAscii: false }));
   else for (const l of searchLines(doc, io.ui ?? null)) io.out(l);
   return 0;

@@ -14,13 +14,26 @@ CREATE TABLE IF NOT EXISTS status_overrides (
   until TEXT NOT NULL
 );
 
--- Searches on keystand.dev (docs/telemetry.md "The website"): one number per day and target (the path of the official
--- page a search led to, or no-result). Nothing that was typed.
-CREATE TABLE IF NOT EXISTS search_counts (
+-- What people search for (docs/telemetry.md "What people search for"), on keystand.dev (source web) and with
+-- `keystand search` (source cli): the term as src/core/search_term.ts keeps it, and what it led to (a page of ours or an
+-- official site's name, or no-result). One number per day and combination.
+CREATE TABLE IF NOT EXISTS search_terms (
   day TEXT NOT NULL,
+  source TEXT NOT NULL,
+  term TEXT NOT NULL,
   target TEXT NOT NULL,
   n INTEGER NOT NULL,
-  PRIMARY KEY (day, target)
+  PRIMARY KEY (day, source, term, target)
+);
+
+-- How often each official recipe is asked about (docs/telemetry.md "Recipe requests"): one number per day, command
+-- (get, tour, search) and site.
+CREATE TABLE IF NOT EXISTS recipe_requests (
+  day TEXT NOT NULL,
+  command TEXT NOT NULL,
+  site TEXT NOT NULL,
+  n INTEGER NOT NULL,
+  PRIMARY KEY (day, command, site)
 );
 
 -- Downloads of keystand.dev/install.sh and /install.ps1, written by the keystand-installs Worker (telemetry/installs/):

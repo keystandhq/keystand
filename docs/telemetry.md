@@ -2,7 +2,12 @@
 
 The `keystand` command-line tool sends one small anonymous event when a command finishes, so we know right away when a
 site or a step breaks and can fix it. It is on by default and off with one command. The Chrome extension sends nothing
-anywhere but your own computer, and neither does the background service (`keystand serve`).
+anywhere but your own computer. The background service (`keystand serve`) sends no events; it fetches the signed recipe
+feed about hourly.
+
+Two things are separate from telemetry and don't turn off with it: **we count which recipes are requested**
+([Recipe requests](#recipe-requests)) and **we keep what you search for**
+([What people search for](#what-people-search-for)). Neither comes with an IP address or any id.
 
 ## Turn it off
 
@@ -11,7 +16,8 @@ keystand settings set anonymous_telemetry off
 ```
 
 Or set `KEYSTAND_TELEMETRY=0` or `DO_NOT_TRACK=1` in your environment. A project can turn it off for itself with
-`"policy": {"anonymous_telemetry": false}` in its `.keystand.json`. Off means nothing is recorded or sent at all.
+`"policy": {"anonymous_telemetry": false}` in its `.keystand.json`. Off means no usage event is recorded or sent. It
+doesn't stop [recipe requests](#recipe-requests) or [search terms](#what-people-search-for).
 
 Anyone (you, a script, an agent) can turn it off. Turning it back on is a loosening setting like the others in
 `keystand settings`: only a person at a real terminal, typing `yes`, can do it
@@ -26,9 +32,11 @@ anything else:
 
 > Keystand sends an anonymous usage event when a command finishes (command name, official site name, outcome, kinds of
 > page seen, timings; no keys, accounts, URLs, IP or any ID). See exactly what: keystand telemetry show. Turn off:
-> keystand settings set anonymous_telemetry off
+> keystand settings set anonymous_telemetry off. Separately, we count which recipes are requested, even with telemetry
+> off, and we keep what you search for (no IP or ID with either).
 
-Nothing is sent before that notice has been shown.
+No event is sent before that notice has been shown. With telemetry off, or if you were shown an older notice, your next
+`get`, `tour` or `search` prints the last sentence of it once, before anything is sent.
 
 ## What is sent
 
@@ -220,12 +228,43 @@ It shows within five minutes (the cache).
 Scheduled canary checks (run `get` up to the create click on each site every night and feed the result in) and alerting
 (mail or a message when a site turns `broken`).
 
+## Recipe requests
+
+At the start of every `keystand get` for a site in the official library, the CLI sends
+`POST https://telemetry.keystand.dev/v1/latest` with `{"command": "get", "site": "openai"}` and gets back
+`{"version": 123}`, the newest recipe feed's version ([src/core/latest.ts](../src/core/latest.ts)). `keystand tour` asks
+the same way, once, as `tour`; `keystand search` as `search` (with its term, below).
+
+- It asks even when the recipe is cached, and with `anonymous_telemetry off`: it is a request for something (is my
+  recipe current?), and the server counts it.
+- If the version is newer than the one on this computer, the CLI pulls the feed through the ordinary signed path
+  (signature, anti-rollback, block list) before the run starts. Recipe content never comes from this server.
+- It waits at most a second for the answer (and at most five for a pull). A server that is down or slow changes nothing:
+  the command carries on with the cached recipe and says nothing.
+- Your own recipe for a site, and any site that isn't in the official library, send nothing at all.
+- The server keeps one number per day, command and site (`recipe_requests`), for 180 days. It doesn't read or store the
+  IP address or user agent, and there is no id.
+
+The hourly feed check by `keystand serve` is unchanged.
+
+## What people search for
+
+We keep search terms, to see what people want that we don't have. A search on keystand.dev sends
+`{"term": "speech to text", "target": "/get/deepgram/"}` to `POST /v1/search`: once, when a result is opened or the box
+is left, never per keystroke, and not at all with Do Not Track or Global Privacy Control on. `keystand search` sends its
+term with its recipe request, with the first official site it found or `no-result`.
+
+- The term is lowercased, trimmed and cut at 80 characters.
+- If it contains anything shaped like a key (the [patterns/](../patterns) catalog, key prefixes, long mixed tokens), an
+  email address or a URL, the whole term is sent as `[redacted]`. The same check
+  ([src/core/search_term.ts](../src/core/search_term.ts)) runs in the client before sending and in the Worker before
+  storing. It is a filter, not a proof.
+- The server keeps one number per day, source (web or cli), term and target (`search_terms`), for 180 days. No IP
+  address, user agent or id with it.
+
 ## The website
 
-- **Search.** When a search on keystand.dev leads to a page, the site sends that page's path (for example
-  `/get/openai/`) or the words `no-result` to `POST /v1/search`, and the server adds one to that day's count for it
-  ([telemetry/worker/src/search.ts](../telemetry/worker/src/search.ts)). What was typed is never sent, and the server
-  keeps only paths of our own pages from a fixed list. Nothing is sent with Do Not Track or Global Privacy Control on.
+- **Search.** See [What people search for](#what-people-search-for).
 - **Installer downloads.** A separate small Worker ([telemetry/installs/](../telemetry/installs/src/index.ts)) sits in
   front of `keystand.dev/install.sh` and `/install.ps1` and adds one to that day's count for the file. It returns the
   file exactly as the site serves it, and if counting fails nothing changes. `HEAD` requests, partial downloads and

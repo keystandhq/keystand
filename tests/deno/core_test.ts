@@ -112,6 +112,7 @@ async function* srcFiles(dir: string): AsyncGenerator<string> {
 // Phase 2: processes and sockets only where the plan puts them: the helper (server, feed pull, check, recovery-store
 // read), the CLI's helper client and the dry-run's recovery-store readiness probe. Everything else stays pure.
 const NET_OK = [
+  "/src/core/latest.ts", // "has this recipe changed?" before a get, tour or search (docs/telemetry.md)
   "/src/helper/server.ts",
   "/src/helper/feedpull.ts",
   "/src/helper/check.ts",
