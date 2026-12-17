@@ -77,7 +77,7 @@ class Element extends Node_ {
   get innerText() {
     if (!this.isVisible) return "";
     const block = /^(DIV|P|LI|TR|H\d|DIALOG|SECTION|UL|OL|TABLE|TBODY)$/;
-    return this.childNodes.map((n) => (n instanceof Element ? (n.hiddenHere ? "" : n.innerText + (block.test(n.tagName) ? "\n" : "")) : n.textContent)).join("");
+    return this.childNodes.map((n) => (n instanceof Element ? (n.hiddenHere ? "" : n.innerText + (block.test(n.tagName) ? "\n" : /^(TD|TH)$/.test(n.tagName) ? "\t" : "")) : n.textContent)).join("");
   }
   get offsetWidth() { return this.isVisible ? 10 : 0; }
   get offsetHeight() { return this.isVisible ? 10 : 0; }
@@ -215,6 +215,50 @@ function build(tree) {
   return el;
 }
 
+// Text nodes and character boxes for the revoke's drawn-name check. A crude layout: a character is 5px wide, text in
+// inline elements touches, a table cell starts 10px on, a block element starts a new line. Real layout: real Chromium.
+function layout() {
+  const place = (node) => {
+    let root = node;
+    while (root.parentElement || root._host) root = root.parentElement || root._host;
+    let x = 0, y = 0, found = null;
+    const walk = (n) => {
+      for (const c of n.childNodes) {
+        if (found) return;
+        if (c === node) { found = { x, y }; return; }
+        if (c instanceof Element) {
+          if (/^(TD|TH)$/.test(c.tagName)) x += 10;
+          if (/^(DIV|P|LI|TR|H\d)$/.test(c.tagName)) { x = 0; y += 20; }
+          walk(c);
+        } else x += c.data.length * 5;
+      }
+    };
+    walk(root);
+    return found;
+  };
+  return {
+    createTreeWalker(el) {
+      const nodes = [];
+      const walk = (n) => { for (const c of n.childNodes) if (c instanceof Element) walk(c); else nodes.push(c); };
+      walk(el);
+      let i = 0;
+      return { nextNode: () => nodes[i++] || null };
+    },
+    createRange() {
+      let node = null, at = 0;
+      return {
+        setStart(n, i) { node = n; at = i; },
+        setEnd() {},
+        getClientRects() {
+          if (!node.parentElement || !node.parentElement.isVisible) return [];
+          const p = place(node), left = p.x + at * 5;
+          return [{ left, right: left + 5, top: p.y, bottom: p.y + 16, width: 5, height: 16 }];
+        },
+      };
+    },
+  };
+}
+
 // Install a page as the global document/window. Returns the document.
 function install(tree, { url = "https://app.example.com/keys" } = {}) {
   const html = new Element("html");
@@ -226,6 +270,7 @@ function install(tree, { url = "https://app.example.com/keys" } = {}) {
     querySelectorAll: (s) => html.querySelectorAll(s),
     getElementsByTagName: (t) => html.getElementsByTagName(t),
     title: "",
+    ...layout(),
   };
   for (const k of Object.keys(globalThis).filter((k) => k.startsWith("__ks") || k.startsWith("__keystand") || k.startsWith("__keyrack"))) delete globalThis[k];
   globalThis.document = document;
