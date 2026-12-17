@@ -272,6 +272,8 @@ Deno.test("permissions: the Windows build runs only System32 tools and the store
   // the helper never gets the clipboard or the login item tools; on Windows it still gets powershell (the recovery store)
   const hrun = flagsFor(PHASE4_HELPER, "windows").find((f) => f.startsWith("--allow-run="))!;
   assert(hrun.includes("powershell.exe") && hrun.includes("icacls.exe") && !hrun.includes("schtasks"), hrun);
+  // the helper starts the Playwright runner: without this every get on Windows says the runner "was not found"
+  assert(hrun.split(",").includes("keystand-playwright.exe"), hrun);
   // macOS and Linux: unchanged (plus the login item tools for the CLI)
   assertEquals(flagsFor(PHASE4_CLI, "darwin"), PHASE4_CLI.flags);
   assertEquals(flagsFor(PHASE4_CLI, "linux"), PHASE4_CLI.flags);
