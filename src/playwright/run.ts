@@ -1085,7 +1085,9 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
         for (const label of allowed) {
           const box = page.getByRole("checkbox", { name: label, exact: true });
           if (!(await box.count().catch(() => 0))) throw new Error(`step ${i}: no checkbox named ${label}`);
-          await (want.includes(label) ? box.first().check({ timeout: 15000 }) : box.first().uncheck({ timeout: 15000 }));
+          await (want.includes(label)
+            ? box.first().check({ timeout: 15000 })
+            : box.first().uncheck({ timeout: 15000 }));
           if ((await box.first().isChecked()) !== want.includes(label)) {
             throw new Error(`step ${i}: ${label} did not ${want.includes(label) ? "tick" : "untick"}`);
           }
