@@ -129,7 +129,7 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
   const s = o.session ??
     (o.mode === "fresh"
       ? await launchFresh(dir!)
-      : await connectExtension({ userDataDir: o.chromeDir, profileDirectory: o.profileDirectory }));
+      : await connectExtension({ site: o.site, userDataDir: o.chromeDir, profileDirectory: o.profileDirectory }));
   let ok = false;
   try {
     const fns = await loadSigninFns(new URL("extension/", ROOT));
@@ -358,6 +358,7 @@ if (import.meta.main) {
     perms: perms.length ? perms : undefined,
     scopes: Object.keys(scopes).length ? scopes : undefined,
     mint: a.includes("--yes"),
+    keepTabOnFailure: a.includes("--extension"),
   });
   console.log(JSON.stringify(r, null, 2));
   Deno.exit(r.status === "minted" || r.status === "canary-ok" ? 0 : 1);

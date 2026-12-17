@@ -82,17 +82,24 @@ export const realSpawn: Spawn = async (cmd, args, o) => {
     stderr: "piped",
   }).spawn();
   let timedOut = false;
+  let hard: ReturnType<typeof setTimeout> | undefined;
+  const kill = (sig: Deno.Signal) => {
+    try {
+      p.kill(sig);
+    } catch { /* gone */ }
+  };
   const timer = setTimeout(() => {
     timedOut = true;
-    try {
-      p.kill("SIGKILL");
-    } catch { /* gone */ }
+    // asked to stop first, so the runner can close its tabs; killed if it hasn't gone in a few seconds
+    kill(Deno.build.os === "windows" ? "SIGKILL" : "SIGTERM");
+    hard = setTimeout(() => kill("SIGKILL"), 8000);
   }, o.ms);
   const w = p.stdin.getWriter();
   await w.write(new TextEncoder().encode(o.stdin));
   await w.close();
   const r = await p.output();
   clearTimeout(timer);
+  clearTimeout(hard);
   return {
     out: new TextDecoder().decode(r.stdout),
     err: new TextDecoder().decode(r.stderr),
@@ -135,6 +142,8 @@ export function pwProfileFor(
 type PwOpts = {
   /** the paired Chrome profile folder to run in; absent = the default pairing */
   profile?: string | null;
+  /** the site a revoke or rows read is for: its run closes the tab an earlier run for that site stopped on */
+  site?: string;
   seconds?: number;
   spawn?: Spawn;
   env?: (n: string) => string | undefined;
@@ -231,7 +240,12 @@ export async function pwRevoke(
   args: Obj,
   o: PwOpts = {},
 ): Promise<Obj> {
-  const x = await pwRun(home, { cmd: "revoke", args }, o, (o.seconds ?? 180) * 1000);
+  const x = await pwRun(
+    home,
+    { cmd: "revoke", args, ...(o.site ? { site: o.site } : {}) },
+    o,
+    (o.seconds ?? 180) * 1000,
+  );
   if ("fail" in x) return x.fail;
   const d = x.d;
   if (d.ok === true && d.data && typeof d.data === "object") {
@@ -256,7 +270,12 @@ export async function pwRows(
   args: { url: string; domains: string[]; keyRe?: string },
   o: PwOpts = {},
 ): Promise<Obj> {
-  const x = await pwRun(home, { cmd: "rows", ...args }, o, (o.seconds ?? 120) * 1000);
+  const x = await pwRun(
+    home,
+    { cmd: "rows", ...args, ...(o.site ? { site: o.site } : {}) },
+    o,
+    (o.seconds ?? 120) * 1000,
+  );
   if ("fail" in x) return x.fail;
   const d = x.d;
   if (d.ok === true && d.data && typeof d.data === "object") return { data: d.data };

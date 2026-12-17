@@ -107,8 +107,8 @@ export interface LayerWatch {
   /** run a navigation of Keystand's own: a beforeunload "Leave" is accepted only inside it */
   navigate<T>(f: () => Promise<T>): Promise<T>;
   counts(): { followed: number; closed: number; bannersDeclined: number; promosClosed: number };
-  /** close the pages this run opened or followed (never the first page: its owner closes that) */
-  close(): Promise<void>;
+  /** close the pages this run opened or followed (never the first page: its owner closes that, nor `keep`) */
+  close(keep?: unknown): Promise<void>;
 }
 
 /** Decline or close the consent banners showing on a page (never accept one); how many went. */
@@ -344,8 +344,8 @@ export function watchLayers(first: LayerPage, o: WatchOpts): LayerWatch {
       }
     },
     counts: () => ({ ...n }),
-    async close() {
-      for (const p of mine) if (p !== first) await p.close?.().catch(() => {});
+    async close(keep) {
+      for (const p of mine) if (p !== first && p !== keep) await p.close?.().catch(() => {});
     },
   };
 }

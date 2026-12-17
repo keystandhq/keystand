@@ -937,11 +937,13 @@ async function revokeOnSiteRun(
   }
   // the site's own key shape: masked in the rows the revoke tab reads (engine 12), never in what comes back
   const keyRegex = await keyRegexFor(h, e.site, recipe).catch(() => null);
-  const r = pwBrowser ? await pwRevoke(h.o.home, rargs!, { seconds: 180, profile: pwProfile }) : await h.dispatch(
-    "revoke",
-    { ...rargs, ...(keyRegex ? { keyRegex } : {}), recipeMeta: meta },
-    { profile: want, site: e.site, minEngine: need!, seconds: 120 },
-  );
+  const r = pwBrowser
+    ? await pwRevoke(h.o.home, rargs!, { seconds: 180, profile: pwProfile, site: e.site })
+    : await h.dispatch(
+      "revoke",
+      { ...rargs, ...(keyRegex ? { keyRegex } : {}), recipeMeta: meta },
+      { profile: want, site: e.site, minEngine: need!, seconds: 120 },
+    );
   tr.v = r.trace ?? null;
   if (r.error) {
     return [200, {
@@ -1053,7 +1055,7 @@ export async function matchRoute(h: Helper, b: Obj): Promise<Res> {
         url: listUrl ?? recipe.keysPage,
         domains: Array.isArray(recipe.domains) ? recipe.domains : [],
         ...(keyRegex ? { keyRe: keyRegex } : {}),
-      }, { seconds: 120, profile: pwp.profile })
+      }, { seconds: 120, profile: pwp.profile, site: e.site })
       : await h.dispatch("keyrows", {
         url: listUrl ?? recipe.keysPage,
         recipe,
