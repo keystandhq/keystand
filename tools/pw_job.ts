@@ -10,7 +10,7 @@ import { connectExtension, endSession } from "./pw_connect.ts";
 import { callEngine, type RevokeArgs, revokeRow } from "../src/playwright/revoke_row.ts";
 import { urlOn } from "../src/core/pyurl.ts";
 import { cleanLayers, layersWords } from "../src/core/layers.ts";
-import { loadEngineSource } from "../src/playwright/rows.ts";
+import { loadEngineSource, type Named, settledList } from "../src/playwright/rows.ts";
 import { cleanPolicy } from "./pw_signin.ts";
 
 interface Job {
@@ -175,6 +175,9 @@ async function runRows(raw: Record<string, unknown>): Promise<void> {
   const url = typeof raw.url === "string" ? raw.url : "";
   const domains = Array.isArray(raw.domains) ? raw.domains.filter((d): d is string => typeof d === "string") : [];
   const keyRe = typeof raw.keyRe === "string" && raw.keyRe.length <= 1200 ? raw.keyRe : undefined;
+  const str = (v: unknown) => typeof v === "string" && v && v.length <= 400 ? v : null;
+  const button = str(raw.rowButton), selector = str(raw.rowButtonSelector), label = str(raw.label);
+  const named: Named | null = label && (button || selector) ? { label, button, selector } : null;
   const engine = await loadEngineSource();
   if (!url || !domains.length || !urlOn(url, domains) || !engine) {
     out({ error: "bad rows job", errorInfo: { kind: "bad-job", step: null, action: "rows" } });
@@ -193,17 +196,15 @@ async function runRows(raw: Record<string, unknown>): Promise<void> {
     await page.goto(url, { waitUntil: "domcontentloaded", timeout: 30000 });
     // deno-lint-ignore no-explicit-any
     const call = (o: unknown) => callEngine<any>(page as any, engine, "listKeyRows", o).catch(() => null);
-    let rows: unknown[] | null = null;
-    for (let i = 0, last = -1; i < 40; i++) {
-      await page.waitForTimeout(500);
-      const r = await call({ pageOnly: true, ...(keyRe ? { keyRe } : {}) });
-      const n = Array.isArray(r) ? r.length : -1;
-      if (n > 0 && n === last) {
-        rows = r;
-        break;
-      }
-      last = n;
-    }
+    const rows = await settledList(
+      // deno-lint-ignore no-explicit-any
+      page as any,
+      async () => {
+        const r = await call({ pageOnly: true, ...(keyRe ? { keyRe } : {}) });
+        return Array.isArray(r) ? r : null;
+      },
+      named,
+    );
     if (!urlOn(page.url(), domains)) {
       out({ ok: true, data: { status: "off" } });
     } else if (await callEngine<boolean>(page as never, engine, "looksLikeLogin", null).catch(() => false)) {

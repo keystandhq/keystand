@@ -1138,6 +1138,18 @@ async function revokeOnSiteRun(
 }
 
 // ---------------------------------------------------------------- match
+function rowFindArgs(recipe: Obj, label: string | null): Obj {
+  const b = Array.isArray(recipe.revoke?.rowButton) && recipe.revoke.rowButton.length === 1
+    ? recipe.revoke.rowButton[0]
+    : recipe.revoke?.rowButton;
+  const s = recipe.revoke?.rowButtonSelector;
+  const out: Obj = {
+    ...(typeof b === "string" && b ? { rowButton: b } : {}),
+    ...(typeof s === "string" && s ? { rowButtonSelector: s } : {}),
+  };
+  return label && Object.keys(out).length ? { label, ...out } : {};
+}
+
 export async function matchRoute(h: Helper, b: Obj): Promise<Res> {
   const fl = await flowFor(h.o.home, { places: h.o.places, fetchFn: h.o.fetchFn });
   try {
@@ -1178,6 +1190,8 @@ export async function matchRoute(h: Helper, b: Obj): Promise<Res> {
         url: listUrl ?? recipe.keysPage,
         domains: Array.isArray(recipe.domains) ? recipe.domains : [],
         ...(keyRegex ? { keyRe: keyRegex } : {}),
+        // never when the ledger pins a site key id: rows read by name carry no ids, and a missing id means "gone" below
+        ...(e.siteRecord?.siteKeyId ? {} : rowFindArgs(recipe, labels.siteLabel(e))),
       }, { seconds: 120, profile: pwp.profile, site: e.site })
       : await h.dispatch("keyrows", {
         url: listUrl ?? recipe.keysPage,

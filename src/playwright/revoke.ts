@@ -139,7 +139,8 @@ async function collectRows(
   }
 }
 
-async function readRows(
+/** The rows exactly as a revoke will see them (table rows, list items, or the boxes around the recipe's row button). */
+export async function readRows(
   page: PwPage,
   rowButton?: string | null,
   selector?: string | null,

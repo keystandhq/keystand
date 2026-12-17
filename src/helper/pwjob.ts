@@ -374,7 +374,15 @@ export async function pwRevoke(
  * {error, errorInfo}. Nothing is clicked; rows hold masked displays and ids the site shows, never a key. */
 export async function pwRows(
   home: string,
-  args: { url: string; domains: string[]; keyRe?: string },
+  args: {
+    url: string;
+    domains: string[];
+    keyRe?: string;
+    /** our key's name on the site and the recipe's row control: a keys list with no table and no masks is read by them */
+    label?: string;
+    rowButton?: string;
+    rowButtonSelector?: string;
+  },
   o: PwOpts = {},
 ): Promise<Obj> {
   const x = await pwRun(
