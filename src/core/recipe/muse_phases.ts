@@ -455,6 +455,15 @@ export function phasesFromRecording(rows: RecRow[]): MusePhases {
       });
       for (let i = mintAt + 1; i < (delAt < 0 ? steps.length : delAt); i++) {
         const s = steps[i];
+        // "I've saved my key": the close button stays disabled until the box is ticked
+        if (s.do === "click" && s.el?.type === "checkbox" && s.selectorOk === "ok" && s.selector) {
+          out.create.push({
+            action: "click",
+            selector: s.selector,
+            note: "ticks the box the created-key dialog wants before it can be closed",
+          });
+          continue;
+        }
         if (s.do === "click" && /^(done|close|ok|got it)$/i.test(s.text ?? "")) {
           out.create.push({
             action: "click",

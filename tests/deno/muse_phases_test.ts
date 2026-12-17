@@ -568,3 +568,29 @@ Deno.test("two marked create presses, the second NOT in a dialog: only the first
   ] as RecRow[]);
   assertEquals(p.create.filter((s) => s.action === "click").map((s) => !!s.mints), [true]);
 });
+
+Deno.test("muse phases: a checkbox the created-key dialog wants ticked before Got it is a step, after the key is read", () => {
+  const page = "console.example.dev/keys";
+  const d = phasesFromRecording([
+    { kind: "run", label: "ks-muse-ab12" },
+    { kind: "step", do: "click", text: "Create a new API key", page },
+    { kind: "step", do: "fill", value: "ks-muse-ab12", el: { id: "key-name" }, page },
+    { kind: "step", do: "click", text: "Create key", creates_key: true, page },
+    {
+      kind: "step",
+      do: "click",
+      role: "textbox",
+      selector: "#key-creation-confirmation",
+      selectorOk: "ok",
+      el: { tag: "input", type: "checkbox", id: "key-creation-confirmation" },
+      page,
+    },
+    { kind: "step", do: "click", role: "button", text: "Got it", page },
+  ] as RecRow[]);
+  assertEquals(d.create.slice(-4).map((s) => [s.action, s.selector ?? null, s.text ?? null]), [
+    ["click", null, "Create key"],
+    ["readKey", null, null],
+    ["click", "#key-creation-confirmation", null],
+    ["click", null, "Got it"],
+  ]);
+});
