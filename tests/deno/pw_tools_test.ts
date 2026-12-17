@@ -219,3 +219,14 @@ Deno.test("pw check: a key that answers 401 right after it is made is asked agai
   assertEquals(await checkNewKey(recipe, "placeholder", down.f, [1, 2, 3], sleep), "unknown");
   assertEquals(down.asked(), 1);
 });
+
+Deno.test("pw check: a JSON 'not enough credits' answer is a working key; any other 403 is not", async () => {
+  const recipe = { domains: ["demo.test"], check: { url: "https://demo.test/me", header: "X-Key" } };
+  const ask = (status: number, body: string) =>
+    checkKey(recipe, "placeholder", (() => Promise.resolve(new Response(body, { status }))) as typeof fetch);
+  assertEquals(await ask(403, '{"detail":"Your team doesn\'t have enough credits for this request."}'), "valid");
+  assertEquals(await ask(402, '{"error":"insufficient balance"}'), "valid");
+  assertEquals(await ask(403, '{"detail":"Forbidden"}'), "invalid");
+  assertEquals(await ask(403, "<html>insufficient credits</html>"), "invalid");
+  assertEquals(await ask(401, '{"error":"insufficient balance"}'), "invalid");
+});

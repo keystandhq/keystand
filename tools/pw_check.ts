@@ -40,10 +40,26 @@ export async function checkKey(
       signal: AbortSignal.timeout(15000),
     });
     if (r.ok && /\/graphql\b/i.test(c.url)) return graphqlVerdict(await r.text().catch(() => ""));
+    if (r.status === 402 || r.status === 403) {
+      if (saysNoCredits(await r.text().catch(() => ""))) return "valid";
+      return r.status === 403 ? "invalid" : "unknown";
+    }
     await r.body?.cancel();
     return r.ok ? "valid" : r.status === 401 || r.status === 403 ? "invalid" : "unknown";
   } catch {
     return "unknown";
+  }
+}
+
+/** An API's own JSON answer that the account has no credits (Friendli's new accounts: 403 "Your team doesn't have enough
+ * credits"): it knew the key and refused the spend. A page, or any other 403, is not this. */
+function saysNoCredits(body: string): boolean {
+  try {
+    const j = JSON.parse(body);
+    return !!j && typeof j === "object" &&
+      /\b(not have enough|doesn't have enough|don't have enough|insufficient) (credits?|balance|funds)\b/i.test(body);
+  } catch {
+    return false;
   }
 }
 
