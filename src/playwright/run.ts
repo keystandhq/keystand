@@ -427,6 +427,15 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
   let page = page0;
   const label = o.label ?? `ks-test-${plan.site}`;
   const mode = o.mode ?? "canary";
+  // an optional step is judged absent only on a page that has drawn: an app still on its splash shows none of its
+  // controls (Weaviate's console), and skipping there skips the first-time setup the account needs
+  const rendered = async () => {
+    for (const t0 = Date.now(); Date.now() - t0 < 25_000;) {
+      const n = await page.evaluate(() => (document.body?.innerText ?? "").trim().length).catch(() => 999);
+      if (typeof n !== "number" || n >= 40) return;
+      await page.waitForTimeout(800);
+    }
+  };
   const timeoutMs = o.stepTimeoutMs ?? 8000;
   const scopes = o.scopes ?? {};
   const log: StepLog[] = [];
@@ -691,6 +700,7 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
         }
       case "click": {
         for (let attempt = 0; attempt < (s.expect ? 3 : 1); attempt++) {
+          if (s.optional) await rendered();
           const el = await look(s.locs, {
             ...pickOf(s),
             timeoutMs: s.optional ? Math.min(timeoutMs, 5000) : timeoutMs,
@@ -698,6 +708,13 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
           });
           if (!el && s.optional) return skipped++, ok(); // not there on this account: nothing to skip
           if (!el) throw new Error(`step ${i}: click target not found`);
+          // a button the site holds disabled until something is ready (Weaviate: "+ New key" until a new database is up)
+          // is waited for; nothing is pressed meanwhile
+          const off = el as unknown as { isEnabled?(): Promise<boolean> };
+          for (
+            const t0 = Date.now();
+            off.isEnabled && !(await off.isEnabled().catch(() => true)) && Date.now() - t0 < 180_000;
+          ) await page.waitForTimeout(1500);
           await refuseDestructive(el, i);
           const to = s.expect ? null : await linkTo(el);
           await press(el, !!s.dbl, i, false);
