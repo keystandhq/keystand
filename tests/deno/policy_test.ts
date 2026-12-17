@@ -152,7 +152,7 @@ Deno.test("jobPolicy: global + project; a broken project file fails closed", asy
   assertEquals((await jobPolicy(home, proj)).email_codes, false);
   assertEquals((await jobPolicy(home, proj)).sign_in, true);
   await Deno.writeTextFile(`${proj}/.keystand.json`, "{bad");
-  assertEquals(await jobPolicy(home, proj), P.deny());
+  assertEquals(await jobPolicy(home, proj), { ...P.deny(), age_confirmed: false });
 });
 
 /** x cut down to the keys the frozen answer has (settings added after the Python build are not in it); every one of

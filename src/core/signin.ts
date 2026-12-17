@@ -44,6 +44,7 @@ export const REASONS = [
   "no-submit",
   "signup-form",
   "terms-not-signup",
+  "age-statement",
   "no-route",
   "page-error",
   "too-many-steps",
@@ -78,13 +79,6 @@ export function codeSender(events: unknown): string | null {
   }
   return null;
 }
-/** What a get did about the site account, in the words the history and the summary use. */
-export const ACCOUNT_WORDS: Record<string, string> = {
-  signed_up: "signed up (new account)",
-  signed_in: "signed in (existing account)",
-  session: "already signed in",
-  unknown: "signed up or signed in (could not tell which)",
-};
 const SITE_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 const URL_RE = /^https:\/\/[A-Za-z0-9.-]+(\/[A-Za-z0-9._~/-]*)?$/;
 const MAX_EVENTS = 20;
@@ -148,10 +142,6 @@ export function history(events: unknown, site: unknown, domains: string[]): [str
         ? `: ${ev.signal}`
         : "";
       out.push(["signin", `${route} ${outcome}` + (outcome === "stopped" ? ` (${reason}${sig})` : "")]);
-    } else if (kind === "account") {
-      if (typeof ev.how === "string" && Object.hasOwn(ACCOUNT_WORDS, ev.how)) {
-        out.push(["account", ACCOUNT_WORDS[ev.how]]);
-      }
     } else if (kind === "terms accepted") {
       const url = termsUrl(ev.url, domains);
       out.push(["terms accepted", url ? `${s} ${url}` : s]);

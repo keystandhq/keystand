@@ -113,6 +113,7 @@ Deno.test("pwMint: the job goes in on stdin, the key comes back once, the child 
   // only the sign-in part of the policy goes to the runner (no approvals, no provider lists)
   assertEquals(Object.keys(job.policy).sort(), [
     "accept_terms",
+    "age_confirmed",
     "consent",
     "email_codes",
     "magic_links",
