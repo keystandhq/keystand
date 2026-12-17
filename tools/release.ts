@@ -191,9 +191,9 @@ export function archiveReadme(version: string, target: string): string {
   return `Keystand ${version} (${target})\n\n` +
     (win
       ? "Easier: irm https://keystand.dev/install.ps1 | iex   (PowerShell; it also checks the release signature).\n" +
-        "By hand: put keystand.exe and keystand-helper.exe in a folder on your PATH, then run: keystand start\n"
+        "By hand: put keystand.exe, keystand-helper.exe and keystand-playwright.exe in a folder on your PATH, then run: keystand start\n"
       : "Easier: curl -fsSL https://keystand.dev/install.sh | sh   (it also checks the release signature).\n" +
-        "By hand: put keystand and keystand-helper (on a Mac also keystand-playwright) on your PATH, then run: keystand start\n") +
+        "By hand: put keystand, keystand-helper and keystand-playwright on your PATH, then run: keystand start\n") +
     (TARGETS[target].os === "darwin"
       ? "\nNo extension from us needed: install Microsoft's Playwright Extension in Chrome and run: keystand pair playwright\n" +
         "Guide: https://keystand.dev/docs/playwright/\n\nOr, with the Keystand extension:\n"

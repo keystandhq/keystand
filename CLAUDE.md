@@ -19,7 +19,7 @@ A browser side does the clicking.
 3. `keystand get <site>`: the helper reuses a working key if there is one. Otherwise it resolves the recipe (the user's
    own, else the signed feed from recipes.keystand.dev), applies the domain ceiling, block list, settings and approvals,
    checks the stores are ready and writes a pending ledger row.
-4. It starts the runner (`keystand-playwright`, shipped on macOS) with that one recipe on stdin. The runner signs in or
+4. It starts the runner (`keystand-playwright`, shipped in every release) with that one recipe on stdin. The runner signs in or
    up as policy allows, clicks create once and returns the key on a pipe. With no extension connected, an approval is a
    `yes` typed where the command runs.
 5. The helper delivers the key to the stores (`.env` by default, plus the Keychain) and records it in the ledger
