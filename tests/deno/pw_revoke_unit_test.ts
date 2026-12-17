@@ -160,3 +160,34 @@ for (
     assertEquals(await expiry([...answers]), ok);
   });
 }
+
+Deno.test("goneLook: the last key took the header row with it: the keys list saying it is empty proves it, nothing else does", async () => {
+  const look = {
+    pinned: true,
+    overlay: false,
+    goneStatus: false,
+    ended: false,
+    others: ["Key label Secret Options"],
+    headers: [],
+    left: [],
+    emptyCanProve: true,
+    samePage: true,
+    text: "API Keys\nNo API keys yet\nCreate",
+  };
+  const see = async (over: Partial<Parameters<typeof goneLook>[0]>) =>
+    (await goneLook({ ...look, ...over }, () => Promise.resolve(false))).empty;
+  const cases: Array<[string, Partial<Parameters<typeof goneLook>[0]>, boolean]> = [
+    ["the list says it is empty", {}, true],
+    ["an empty page elsewhere", { samePage: false }, false],
+    ["no word of where we are", { samePage: undefined }, false],
+    ["a blank list", { text: "API Keys" }, false],
+    ["it said so before the press, or another row had the delete control", { emptyCanProve: false }, false],
+    ["two other rows were there", { others: ["prod a", "staging b"] }, false],
+    ["the other row is still there", { left: ["Key label Secret Options"] }, false],
+    ["an overlay confirm", { overlay: true }, false],
+  ];
+  for (const [what, over, want] of cases) {
+    const got = await see(over);
+    if (got !== want) throw new Error(`${what}: expected ${want}, got ${got}`);
+  }
+});

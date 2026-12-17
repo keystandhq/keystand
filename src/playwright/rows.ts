@@ -232,6 +232,7 @@ export async function pinRows(
   onDomain: (url: string) => boolean,
   named: Named | null = null,
   list: ListBefore | null = null,
+  ours: Named | null = null,
 ): Promise<RowPin | null> {
   if (!before) return null;
   const nowPage = listPageOf(page.url());
@@ -265,6 +266,34 @@ export async function pinRows(
     newRows: fresh,
     sawBefore: true,
     rowDisplays: rows.map((r) => r.display).filter((d): d is string => typeof d === "string" && d.length > 0),
-    listUrl: page.url(),
+    listUrl: await reopenableList(page, engine, fresh, ours ?? (got.byName ? named : null), keysPage, onDomain),
   };
+}
+
+/**
+ * The address a revoke can open to see the new row again: the one the row was found on, except on a site that draws its
+ * keys list as an overlay and rewrites the address to the page underneath (Linear: keysPage opens Settings and the
+ * address becomes /<workspace>/agent, which in a new tab has no rows). So a list found on another address than keysPage
+ * has keysPage opened once: when that lands on this very address and shows our one new row (by our key's name when the
+ * recipe says how rows are read: what was diffed may have been the created-key panel), keysPage is kept. Nothing is
+ * clicked. (The address itself can't be tried here: such a site keeps the overlay open in the tab that had it.)
+ */
+async function reopenableList(
+  page: RowsPage,
+  engine: string,
+  fresh: KeyRow[],
+  named: Named | null,
+  keysPage: string | null,
+  onDomain: (url: string) => boolean,
+): Promise<string> {
+  const seen = page.url();
+  if (fresh.length !== 1 || !keysPage || !onDomain(keysPage) || listPageOf(seen) === listPageOf(keysPage)) return seen;
+  await page.goto(keysPage, { waitUntil: "domcontentloaded" }).catch(() => {});
+  for (let i = 0; i < 30; i++) {
+    await page.waitForTimeout(500);
+    if (listPageOf(page.url()) !== listPageOf(seen)) continue;
+    const rows = named ? await namedRows(page, named) : await listRows(page, engine);
+    if (named ? rows?.length === 1 : rows?.length && newRowsOf(rows, fresh).length === 0) return keysPage;
+  }
+  return seen;
 }

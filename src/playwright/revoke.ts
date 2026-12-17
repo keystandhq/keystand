@@ -5,6 +5,7 @@
 //   * every page is on the recipe's own https domains
 //   * the click happens once, never retried; the revoke needs the caller's approval (revoke_approval)
 //   * the key value is only used to compare with what the page shows; it is never printed
+import { listPageOf } from "./rows.ts";
 import { revokesMany } from "../core/patterns.ts";
 import { declineBanners, type LayerPage } from "./layers.ts";
 import { type How, matchRows, squash } from "../core/rows.ts";
@@ -304,6 +305,8 @@ export async function goneLook(
     /** the rows on the list now */
     left: string[];
     emptyCanProve: boolean;
+    /** the page is still the one our row was pressed on (origin and path): an empty page elsewhere is not the list */
+    samePage?: boolean;
     text: string;
   },
   loading: () => Promise<boolean>,
@@ -321,7 +324,12 @@ export async function goneLook(
   // whatever headings or lack of a spinner: only our row seen ended (goneStatus) or a "no keys" message that was
   // not there before the press (emptyCanProve) proves it.
   if (l.pinned && !others.length) drawn = l.goneStatus && l.ended;
-  const empty = !drawn && l.emptyCanProve && (!(l.overlay || l.pinned) || !others.length) &&
+  // the one row beside ours may have been the column headings in words COLUMNS_RE doesn't know, and an empty list drops
+  // them with the last key (Tavily): the keys list itself, at its own address, saying it is empty is the proof then.
+  const onlyHeadings = !l.overlay && others.length === 1 && l.samePage === true &&
+    !others.some((x) => left.includes(x));
+  const empty = !drawn && l.emptyCanProve &&
+    (!(l.overlay || l.pinned) || !others.length || onlyHeadings) &&
     EMPTY_LIST_RE.test(l.text);
   return { drawn, empty };
 }
@@ -601,6 +609,7 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
       if (await c.count()) emptyCanProve = alone = false;
     }
     if (alone) await data?.before();
+    const pressedOn = listPageOf(page.url());
     if (await pressRevokesMany(btn)) {
       return { status: "refused", reason: "the row control revokes more than one key; nothing was pressed" };
     }
@@ -897,6 +906,7 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
         headers,
         left: after.map((r) => rowStable(r.text)),
         emptyCanProve,
+        samePage: listPageOf(page.url()) === pressedOn,
         text: listText ?? text,
       }, () => stillLoading(page));
       // or the list's own data came back without it: the only key, on a list whose empty state we have no words for
