@@ -561,3 +561,149 @@ export async function pressPrefilledSetup(page: PwPage): Promise<boolean> {
     return true;
   }).catch(() => false) === true;
 }
+
+interface FinishLook {
+  found: boolean;
+  stop?: "policy" | "age-statement" | "signup-form" | "no-submit";
+  /** the next required box still unticked, tagged data-ks-finish */
+  next?: "terms" | "age";
+}
+
+/** One look at a new account's last step, told by its one "Complete signup" button (Upstage's /term). A box can be in the
+ * page twice (the drawn one, and a native input labelled "* <same words>"): the two are one box, ticked when either says
+ * so, so the second is never pressed and the answer never toggled back off. Ticks nothing itself: it tags the next
+ * required box that is still off, or the button once none is. "Accept all" and marketing boxes are never tagged. */
+function finishLook(a: { signUp: boolean; terms: boolean; age: boolean }): FinishLook {
+  const shown = (e: Element) => e.getClientRects().length > 0 && getComputedStyle(e).visibility !== "hidden";
+  const norm = (t: string) => t.replace(/\s+/g, " ").trim();
+  document.querySelectorAll("[data-ks-finish]").forEach((e) => e.removeAttribute("data-ks-finish"));
+  const go = Array.from(document.querySelectorAll<HTMLElement>("button, input[type=submit], [role=button]")).filter((
+    b,
+  ) =>
+    shown(b) && !b.closest("footer, nav, header") &&
+    /^complete (your )?(sign ?up|registration)$/i.test(norm(b.innerText || (b as HTMLInputElement).value || ""))
+  );
+  const SEL = "input[type=checkbox], [role=checkbox]";
+  const all = Array.from(document.querySelectorAll<HTMLElement>(SEL));
+  if (go.length !== 1 || !all.length) return { found: false };
+  if (Array.from(document.querySelectorAll("input[type=password]")).some(shown)) return { found: false };
+  if (!a.signUp || !a.terms) return { found: true, stop: "policy" };
+  const wordsOf = (b: HTMLElement) => {
+    const i = b as HTMLInputElement;
+    const by = (b.getAttribute("aria-labelledby") ?? "").split(/\s+/).map((id) =>
+      id ? document.getElementById(id)?.innerText ?? "" : ""
+    ).join(" ");
+    let t = norm(i.labels?.[0]?.innerText || b.closest("label")?.innerText || b.getAttribute("aria-label") || by);
+    // a drawn checkbox: its words are in the nearest box that holds no other drawn one
+    for (let p = b.parentElement, up = 0; !t && p && up < 3; p = p.parentElement, up++) {
+      if (p.querySelectorAll(SEL).length > 1) break;
+      t = norm(p.innerText);
+    }
+    return t;
+  };
+  const key = (t: string) => t.toLowerCase().replace(/^[*\s]+|[*.\s]+$|\(required\)/g, "").trim();
+  const boxes = new Map<string, { els: HTMLElement[]; required: boolean }>();
+  for (const b of all) {
+    const w = wordsOf(b);
+    const g = boxes.get(key(w)) ?? { els: [], required: false };
+    g.els.push(b);
+    g.required ||= b.hasAttribute("required") || b.getAttribute("aria-required") === "true" ||
+      /^\*|\*$|\(required\)/i.test(w);
+    boxes.set(key(w), g);
+  }
+  const AGE =
+    /\b(18 or (over|older|above)|at least 18|18 years( old| of age)? or (over|older|above)|over (the age of )?18)\b/;
+  const TERMS = /\b(terms|privacy (policy|notice|statement)|user agreement|eula)\b/;
+  const NEVER =
+    /\b(newsletters?|marketing|promotions?|promotional|offers?|news|updates|tips|communications?|partners?|third[- ]part(y|ies)|surveys?|sms|subscribe|share|e-?mails?|receive|under 18|parent|guardian)\b/;
+  const ours: { els: HTMLElement[]; kind: "terms" | "age" }[] = [];
+  for (const [w, g] of boxes) {
+    const age = AGE.test(w) && /^(i am|i'm|i (hereby )?(confirm|certify))\b/.test(w);
+    const terms = TERMS.test(w) && /\b(i (agree|accept|have read)|agree to)\b/.test(w);
+    if (!NEVER.test(w) && (age || terms)) ours.push({ els: g.els, kind: age ? "age" : "terms" });
+    else if (g.required && !/^(accept|agree to|select) all$/.test(w)) return { found: true, stop: "signup-form" };
+  }
+  if (!ours.some((g) => g.kind === "terms")) return { found: true, stop: "signup-form" };
+  const birth = Array.from(document.querySelectorAll<HTMLInputElement>("input, select")).some((e) =>
+    shown(e) &&
+    (e.type === "date" || /birth|\bdob\b|bday/i.test(`${e.name} ${e.id} ${e.placeholder} ${e.labels?.[0]?.innerText}`))
+  );
+  const empty = Array.from(document.querySelectorAll<HTMLInputElement>("input, select, textarea")).some((e) =>
+    shown(e) && !/checkbox|radio|hidden|submit|button/.test(e.type) &&
+    (e.required || e.getAttribute("aria-required") === "true") && !e.value.trim()
+  );
+  if (birth || empty) return { found: true, stop: "signup-form" };
+  if (!a.age && (ours.some((g) => g.kind === "age") || /\b18 (years|or (over|older))/i.test(document.body.innerText))) {
+    return { found: true, stop: "age-statement" };
+  }
+  const on = (e: HTMLElement) => (e as HTMLInputElement).checked === true || e.getAttribute("aria-checked") === "true";
+  const off = ours.find((g) => !g.els.some(on));
+  if (off) {
+    const el = off.els.find((e) => !e.matches("input") && shown(e)) ?? off.els.find(shown) ?? off.els[0];
+    el.setAttribute("data-ks-finish", "box");
+    return { found: true, next: off.kind };
+  }
+  const b = go[0];
+  if ((b as HTMLButtonElement).disabled || b.getAttribute("aria-disabled") === "true") {
+    return { found: true, stop: "no-submit" };
+  }
+  b.setAttribute("data-ks-finish", "go");
+  return { found: true };
+}
+
+/** pages whose "Complete signup" this process pressed, by the address it was pressed on: never pressed there again */
+const finishPressed = new WeakMap<object, string>();
+
+export type FinishResult =
+  | { found: false }
+  | { found: true; steps: string[]; stop?: NonNullable<FinishLook["stop"]> | "needs-gesture" };
+
+/** A sign-up's last step with separate terms and age boxes and a "Complete signup" button: with sign_up and accept_terms
+ * (and, for the age box, the age statement in the person's consent) each required box is ticked once and the button is
+ * pressed once. `found: false` = not such a page, nothing was touched. */
+export async function finishTermsPage(
+  page: PwPage,
+  domains: string[],
+  fns: Pick<SigninFns, "signInWhere">,
+  policy: SigninPolicy = DENY_POLICY,
+): Promise<FinishResult> {
+  // deno-lint-ignore no-explicit-any
+  const p = page as any;
+  const steps: string[] = [];
+  const arg = { signUp: policy.sign_up, terms: policy.accept_terms, age: policy.age_confirmed === true };
+  const clicked = new Set<string>();
+  for (let n = 0; n < 8; n++) {
+    if (fns.signInWhere(page.url(), domains) !== "site") break;
+    const r: FinishLook = await p.evaluate(finishLook, arg).catch(() => ({ found: false }));
+    if (!r.found) return steps.length ? { found: true, steps, stop: "needs-gesture" } : { found: false };
+    // the button can stay disabled for a moment after the last tick
+    if (r.stop === "no-submit" && !clicked.has("wait")) {
+      clicked.add("wait");
+      await page.waitForTimeout(1500);
+      continue;
+    }
+    if (r.stop) return { found: true, steps, stop: r.stop };
+    if (!r.next) {
+      // once: whatever the page does with it, this is not pressed again, by this look or a later one
+      if (finishPressed.get(p) === page.url()) return { found: true, steps, stop: "needs-gesture" };
+      finishPressed.set(p, page.url());
+      const ok = await p.locator('[data-ks-finish="go"]').click({ timeout: 5000 }).then(() => true, () => false);
+      if (!ok) return { found: true, steps, stop: "needs-gesture" };
+      if (!steps.includes("site -> terms/clicked")) steps.push("site -> terms/clicked");
+      await page.waitForTimeout(4000);
+      return { found: true, steps };
+    }
+    const tag = p.locator('[data-ks-finish="box"]');
+    const id = `${r.next} ${await tag.evaluate((e: Element) =>
+      Array.from(document.querySelectorAll("input[type=checkbox], [role=checkbox]")).indexOf(e)
+    ).catch(() => -1)}`;
+    if (clicked.has(id)) return { found: true, steps, stop: "needs-gesture" }; // the tick did not hold
+    clicked.add(id);
+    // a box with no size of its own gets the script's click
+    if (await tag.isVisible().catch(() => false)) await tag.click({ timeout: 3000 }).catch(() => {});
+    else await tag.evaluate((e: HTMLElement) => e.click()).catch(() => {});
+    steps.push(r.next === "age" ? "site -> terms/clicked (age 18+)" : "site -> terms/clicked");
+    await page.waitForTimeout(600);
+  }
+  return { found: true, steps, stop: "needs-gesture" };
+}

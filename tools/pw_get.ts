@@ -3,7 +3,7 @@
 //   ->  the recipe's check  ->  hand the key to `keystand add --stdin` (ledger, stores, label) through a pipe.
 // Without --yes it is a canary: it replays up to the create button and stops. The key is never printed or put on a command line.
 import { planRecipe } from "../src/playwright/plan.ts";
-import { runPlan, type RunResult, setupPath } from "../src/playwright/run.ts";
+import { type PwPage, runPlan, type RunResult, setupPath } from "../src/playwright/run.ts";
 import { connectExtension, endSession, launchFresh, type Session } from "./pw_connect.ts";
 import {
   acceptTermsGate,
@@ -11,6 +11,8 @@ import {
   type AccountOutcome,
   ageGateSteps,
   cleanPolicy,
+  DENY_POLICY,
+  finishTermsPage,
   loadSigninFns,
   pressPrefilledSetup,
   type SigninPolicy,
@@ -195,7 +197,7 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
               // deno-lint-ignore no-explicit-any
               await firstTimePage(s.page as any))
         // deno-lint-ignore no-explicit-any
-        ? await answerWelcome(s.page as any, plan.domains, o.profileEmail, !!o.policy.accept_terms, observe)
+        ? await answerWelcome(s.page as any, plan.domains, o.profileEmail, !!o.policy.accept_terms, observe, o.policy)
         : [];
       if (!si.ok && !form.length) {
         // for people working on recipes, like a failed run below: the screen sign-in gave up on
@@ -235,6 +237,28 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
           signin = [...signin, ...await signupForm(s.page)];
           r = await run();
         }
+      }
+    }
+    // a new account's last step, terms boxes over a "Complete signup" button (Upstage's /term): before anything below
+    // that knows only one box, or one press, can touch it
+    if ((r.status === "needs-login" || (r.status === "error" && r.untouched && !r.prompt)) && o.profileEmail) {
+      await observe(s.page);
+      const fin = await finishTermsPage(s.page, plan.domains, fns, o.policy);
+      if (fin.found) {
+        signin = [...(signin ?? []), ...fin.steps];
+        if (fin.stop) {
+          forPerson = true;
+          return {
+            site: o.site,
+            label,
+            status: "signin-stopped",
+            detail: fin.stop,
+            steps: r.log.length,
+            signin,
+            termsSeen: watch.record(signin, false) ?? undefined,
+          };
+        }
+        r = await run();
       }
     }
     // the site's terms, asked for on top of the keys page itself
@@ -288,6 +312,7 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
         o.policy?.sign_up ? o.profileEmail : undefined,
         !!(o.policy?.sign_up && o.policy.accept_terms),
         observe,
+        o.policy,
       );
       if (!moves.length) {
         // nothing to answer, right after a first-time sign-up: a new account's page can take longer to draw its button
@@ -726,6 +751,8 @@ export async function answerWelcome(
   terms = false,
   /** looks at each screen before anything on it is ticked or pressed; read-only */
   observe?: (page: unknown) => Promise<void>,
+  /** for a "Complete signup" page, which also needs the age statement; without it such a page is left alone */
+  policy: SigninPolicy = DENY_POLICY,
 ): Promise<string[]> {
   const done: string[] = [];
   // an app that has only just drawn its form wipes what is typed or ticked before it has taken over the page (Fireworks)
@@ -757,6 +784,21 @@ export async function answerWelcome(
     if (asksAge === true) {
       done.push("stopped: an age question");
       break;
+    }
+    // a sign-up's last step has its own rules for every box and its one button; nothing below touches that page
+    const fin = await finishTermsPage(
+      page as unknown as PwPage,
+      domains,
+      { signInWhere: () => "site" },
+      email && terms ? policy : DENY_POLICY,
+    );
+    if (fin.found) {
+      done.push(...fin.steps.map((x) => x.replace(/^site -> /, "")));
+      if (fin.stop) {
+        done.push(`stopped: ${fin.stop}`);
+        break;
+      }
+      continue;
     }
     if (email && terms && await tickTerms(page)) {
       done.push("terms/clicked");
