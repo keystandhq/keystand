@@ -4,6 +4,8 @@ import { pwTest } from "./_pw_tier.ts";
 import { assert, assertEquals } from "./_assert.ts";
 import { launchFresh } from "../../tools/pw_connect.ts";
 import { findKeyRow } from "../../src/playwright/row_finder.ts";
+import { revokeRow } from "../../src/playwright/revoke_row.ts";
+import { loadEngineSource } from "../../src/playwright/rows.ts";
 
 const HAVE = !!(Deno.env.get("KEYSTAND_PW_CORE") || Deno.env.get("KEYSTAND_PW_LIVE"));
 const X = "ks-test-ab12";
@@ -112,6 +114,42 @@ pwTest({
           );
         }
       }
+    } finally {
+      await s.close();
+      await Deno.remove(dir, { recursive: true }).catch(() => {});
+    }
+  },
+});
+
+pwTest({
+  name: "playwright revoke by name alone: two rows with the name at revoke time: nothing is pressed",
+  ignore: !HAVE,
+  async fn() {
+    const dir = await Deno.makeTempDir({ prefix: "keystand-pw-" });
+    const s = await launchFresh(dir);
+    try {
+      // deno-lint-ignore no-explicit-any
+      const page = s.page as any;
+      const row = `<tr><td>${X}</td><td><button onclick="document.title='pressed'">Delete</button></td></tr>`;
+      // deno-lint-ignore no-explicit-any
+      await page.context().route("https://demo.test/**", (r: any) =>
+        r.fulfill({
+          status: 200,
+          contentType: "text/html; charset=utf-8",
+          body: `<!doctype html><title>keys</title><body>${T(row + row)}</body>`,
+        }));
+      const engine = (await loadEngineSource())!;
+      const res = await revokeRow(page, engine, {
+        url: "https://demo.test/keys",
+        domains: ["demo.test"],
+        rowText: X,
+        name: X,
+        rowButton: "Delete",
+        confirmButton: "Delete",
+        // deno-lint-ignore no-explicit-any
+      } as any);
+      assert(!("revoked" in res && res.revoked), JSON.stringify(res));
+      assertEquals(await page.title(), "keys");
     } finally {
       await s.close();
       await Deno.remove(dir, { recursive: true }).catch(() => {});

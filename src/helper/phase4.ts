@@ -759,7 +759,9 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }, onKey: (kid: string
         const pinned = !!(seen.sawBefore && newRows.length === 1);
         await fl.ledger.update(res.key_id, (e) => {
           if (vu) e.validUntil = vu;
-          // report only: could the runner find this key's row and delete control by its name, right after making it?
+          // a name Keystand made up itself (no --label, no name from a caller): one condition of a revoke by name alone
+          if (pickLabel === null && (seen._label || label) === label) e.labelGenerated = true;
+          // could the runner find this key's row and delete control by its name, right after making it?
           if (seen.rehearsal && typeof seen.rehearsal === "object") {
             const lu = listUrlOf(seen.rehearsal.url, recipe, key);
             e.rehearsal = { found: seen.rehearsal.found === true, ...(lu ? { listUrl: lu } : {}) };

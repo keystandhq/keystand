@@ -231,10 +231,21 @@ export function pairIdRow(rows: Obj[], key: string, pairSep: string | null): [Ob
 }
 
 /** [identity for the revoke job, problem]. Never a row position or a name alone. */
+/** May `e`'s row be found by its name alone? Only when nothing else pins it and BOTH hold: Keystand generated the name
+ * itself, at random, at the mint (`labelGenerated`; never a --label), and the rehearsal right after that mint found exactly
+ * one row with that name and a delete control (`rehearsal.found`). Only a key Keystand made and holds: never a discovered,
+ * imported or adopted one, and never once the name on the site may have changed. The revoke still needs exactly one row. */
+export function nameAlonePin(e: Obj): boolean {
+  return e?.labelGenerated === true && e?.rehearsal?.found === true && !e.siteRecord && !e.row &&
+    originOf(e) === "created" && valueKnownOf(e) && !needsRowConfirm(e) &&
+    typeof e.label === "string" && e.label.length >= 8 && siteLabel(e) === e.label;
+}
+
 export function revokeIdentity(e: Obj, recipe: any, key: string | null = null): [Obj | null, string | null] {
   if (needsRowConfirm(e)) { // a vault's facts (even its site key id) are never a row identity
     return [null, `this key came from a vault; confirm its row first: keystand match ${e.id} --pick (in a terminal)`];
   }
+  if (nameAlonePin(e)) return [{ rowText: e.label }, null];
   const sr = e.siteRecord ?? {};
   // a discovered row revoked by its own id (§3.4); never a structural "id" (that pins no row at all)
   const discoveredPin = e.origin === "discovered" && sr.siteKeyId && !structuralId(sr.siteKeyId);
@@ -272,7 +283,7 @@ export function revokeJobArgs(
   key: string | null = null,
 ): [Obj | null, number | null, string | null] {
   // the list the row was seen on, when the ledger kept one (per-account ids in the path), else the recipe's keysPage
-  const listUrl = listUrlOf(e.siteRecord?.listUrl, recipe, key);
+  const listUrl = listUrlOf(e.siteRecord?.listUrl ?? (nameAlonePin(e) ? e.rehearsal.listUrl : null), recipe, key);
   if (!recipe?.revoke || !(listUrl || recipe.keysPage)) {
     return [null, null, "recipe doesn't know how to revoke on this site yet"];
   }
@@ -511,6 +522,11 @@ export function revokeGate(e: Obj, c: RevokeCtx): Gate {
   if (e.status === "orphan") return consent("yes", "needs_confirmation", `${name} is an orphan (never delivered)`);
   if (!["yours", "team"].includes(owner)) {
     return human("not_owner", null, `${name} isn't known to be yours (owner ${owner}); establish the owner first`);
+  }
+  // no pinned row, but a random name of ours that the rehearsal at the mint found in exactly one row: asked for as any
+  // revoke is. Its grade stays NONE, so `revoke_approval trusted_own` does not cover it.
+  if (g === "NONE" && nameAlonePin(e)) {
+    return consent("yes", "needs_confirmation", `revoke ${name} (found by its name)`);
   }
   if (["PROBABLE", "AMBIGUOUS", "NONE"].includes(g)) {
     return human(
