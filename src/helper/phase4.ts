@@ -293,9 +293,42 @@ export function withTrace(out: Res, raw: unknown): Res {
   return out;
 }
 
+/** How long a get may go on after its key is in hand (storing it, the ledger, the key's row) before it answers anyway. */
+export const POST_MINT_WAIT_MS = { v: 90_000 };
+
 export async function getRoute(h: Helper, b: Obj): Promise<Res> {
   const tr: { v: unknown } = { v: null };
-  return withTrace(await getRun(h, b, tr), tr.v);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let late: (kid: string) => void = () => {};
+  const overdue = new Promise<string>((r) => late = r);
+  const run = getRun(h, b, tr, (kid) => {
+    timer = setTimeout(() => late(kid), POST_MINT_WAIT_MS.v);
+  });
+  try {
+    const first = await Promise.race([run, overdue]);
+    if (typeof first !== "string") return withTrace(first, tr.v);
+    // the work is left running (it closes its own flow); only the answer stops waiting for it
+    run.catch((x) => h.log(`get: after the answer for ${first}: ${(x as Error)?.name ?? "Error"}`));
+    h.log(`get: ${first} was made; what follows the mint is still running after ${POST_MINT_WAIT_MS.v / 1000} s`);
+    return withTrace(stillStoring(String(b.site ?? ""), first), tr.v);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** The answer for a get whose key exists but whose storing hasn't finished. */
+function stillStoring(site: string, kid: string): Res {
+  const res = result("needs_human", {
+    action: "minted",
+    site,
+    human: human(
+      `A new ${site} key was made (id ${kid}), but Keystand is still storing it and hasn't finished. Don't make ` +
+        `another one. Look in a minute with \`keystand where ${kid}\`; if a place is missing, run \`keystand sync\``,
+      `keystand where ${kid}`,
+    ),
+  });
+  Object.assign(res, { key_id: kid, key_exists: true, nothing_created: false, safe_to_rerun: false });
+  return [200, { ok: false, result: res }];
 }
 
 /** Playwright, when the last pairing chose it (browser.json) or the project's .keystand.json says "playwright" and a
@@ -313,7 +346,7 @@ export async function browserIsPlaywright(home: string, cwd: string | null): Pro
   return pickBackend(await readBrowser(home), project) === "playwright";
 }
 
-async function getRun(h: Helper, b: Obj, tr: { v: unknown }): Promise<Res> {
+async function getRun(h: Helper, b: Obj, tr: { v: unknown }, onKey: (kid: string) => void): Promise<Res> {
   const site = String(b.site ?? "");
   const env = typeof b.env === "string" ? b.env : "";
   if (!pyMatch(SITE_RE, site)) return [400, { error: "bad site name" }];
@@ -503,7 +536,7 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }): Promise<Res> {
               string,
               unknown
             >,
-          }, { seconds: 360, profile: pwProfile });
+          }, { seconds: 360, profile: pwProfile, spawn: h.o.pwSpawn });
         } else {
           r = await h.dispatch("get", {
             site,
@@ -582,6 +615,7 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }): Promise<Res> {
         }, mayHaveMinted(r.errorInfo ?? null, mintAt));
       }
       Object.assign(seen, r);
+      if (typeof r.key === "string" && r.key) onKey((await new Secret(r.key.trim()).sha256()).slice(0, 12));
       // the key is in hand and not stored yet: a failed sites.json write must not throw it away
       await h.learnSite(site, r.profile || h.runProfile(target), r.account, "signed-in", "mint").catch(() =>
         h.log(`${site}: the signed-in state wasn't recorded`)
@@ -915,7 +949,8 @@ export async function revokeWith(
     if (ttyYes) {
       await fl.addEvent(e.id, "revoke approved at the terminal", "(a key Keystand didn't make)").catch(() => {});
     }
-    const out = await revokeOnSite(h, fl, e, typeof b.cwd === "string" ? b.cwd : null, flags, blast, replaceOk);
+    const named = typeof b.profile === "string" && b.profile ? b.profile : null; // revoke --profile
+    const out = await revokeOnSite(h, fl, e, typeof b.cwd === "string" ? b.cwd : null, flags, blast, replaceOk, named);
     if (bySetting) out[1].approval = `revoke approved by setting (${bySetting})`;
     return out;
   } finally {
@@ -939,9 +974,10 @@ export async function revokeOnSite(
   flags: Obj = keyFlags(e),
   blast: Obj = {},
   siteOnly = false,
+  named: string | null = null,
 ): Promise<Res> {
   const tr: { v: unknown } = { v: null };
-  return withTrace(await revokeOnSiteRun(h, fl, e, cwd, flags, blast, tr, siteOnly), tr.v);
+  return withTrace(await revokeOnSiteRun(h, fl, e, cwd, flags, blast, tr, siteOnly, named), tr.v);
 }
 
 async function revokeOnSiteRun(
@@ -953,6 +989,7 @@ async function revokeOnSiteRun(
   blast: Obj,
   tr: { v: unknown },
   siteOnly = false,
+  named: string | null = null,
 ): Promise<Res> {
   const [recipe, meta] = await resolveRecipe(e.site, { ...h.o.places, warn: () => {} });
   const sr = e.siteRecord ?? {};
@@ -970,7 +1007,9 @@ async function revokeOnSiteRun(
   let want = revokeProfile(h, e);
   let pwProfile: string | null = null;
   if (pwBrowser) {
+    // --profile names the Chrome for a record that doesn't say; for one that does, it can only agree
     const p = await pwProfileFor(await readBrowser(h.o.home), {
+      named,
       made: typeof e.profile === "string" ? e.profile : null,
     });
     if ("error" in p) return [409, { error: p.error, kind: "profile" }];
@@ -1185,7 +1224,7 @@ export async function matchRoute(h: Helper, b: Obj): Promise<Res> {
         url: listUrl ?? recipe.keysPage,
         domains: Array.isArray(recipe.domains) ? recipe.domains : [],
         ...(keyRegex ? { keyRe: keyRegex } : {}),
-      }, { seconds: 120, profile: pwp.profile, site: e.site })
+      }, { seconds: 120, profile: pwp.profile, site: e.site, spawn: h.o.pwSpawn })
       : await h.dispatch("keyrows", {
         url: listUrl ?? recipe.keysPage,
         recipe,
@@ -1248,6 +1287,14 @@ export async function matchRoute(h: Helper, b: Obj): Promise<Res> {
         x.siteRecord = rec;
       });
     } else if (how[1] === "gone") {
+      // a record that doesn't say which Chrome made it, read in one of several: a list without the row proves nothing
+      if (pwBrowser && typeof e.profile !== "string" && pwPairings(await readBrowser(h.o.home)).length > 1) {
+        return [409, {
+          error: "this key isn't in that Chrome's list, and its record doesn't say which Chrome made it, so nothing " +
+            "was changed. If another paired Chrome made it: keystand match <id> --profile <email>",
+          kind: "profile",
+        }];
+      }
       await fl.ledger.update(e.id, (x) => {
         x.status = "revoked-on-site";
       });

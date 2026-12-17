@@ -177,6 +177,10 @@ interface PendingOut {
 }
 type Marker = [string, Record<string, any>, Pointer, KeyCtx];
 
+/** What a ledger row's `profile` may hold: an extension profile's name (an account) or a paired Chrome's folder name,
+ * as a Playwright mint records it ("Profile 3" has a space, which an account may not). */
+const profileOk = (v: unknown): boolean => valid("account", v ?? "") || /^Profile \d{1,3}$/.test(String(v ?? ""));
+
 function errKind(x: unknown): string {
   return x instanceof StoreError ? x.kind : "invalid";
 }
@@ -746,7 +750,7 @@ export class Flow {
     const varName = o.varName;
     validate("site", site);
     this.wantAccount = valid("account", o.account ?? "") ? o.account! : null;
-    this.wantProfile = valid("account", o.profile ?? "") ? o.profile! : null;
+    this.wantProfile = profileOk(o.profile) ? o.profile! : null;
     validate("var", varName);
     let want: [string[], Record<string, string>];
     try {
@@ -1466,7 +1470,7 @@ export class Flow {
       status: "active",
       label: valid("label", o.label ?? "") ? o.label : null,
       account,
-      profile: valid("account", o.profile ?? "") ? o.profile : null,
+      profile: profileOk(o.profile) ? o.profile : null,
       hint: keyHint(secret.revealStr(), o.prefix ?? ""),
       sha256: sha,
       createdAt: now(),

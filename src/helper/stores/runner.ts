@@ -183,6 +183,50 @@ async function killTree(child: Deno.ChildProcess): Promise<void> {
   } catch { /* already gone */ }
 }
 
+/** How long a child's pipes may stay open after the child itself has ended (tests shorten it). */
+export const pipes = { graceMs: 2000 };
+
+/** `child.output()`, bounded: that waits for stdout and stderr to close, and a program the child started inherits both,
+ * so a child that had exited (or been killed at its deadline) could keep a get waiting for as long as its own child
+ * lived. Waits for the child, then gives the pipes a short grace and takes what has arrived. */
+export async function outputOf(
+  child: Deno.ChildProcess,
+): Promise<{ code: number; stdout: Uint8Array; stderr: Uint8Array }> {
+  const take = (s: ReadableStream<Uint8Array>) => {
+    const rd = s.getReader();
+    const parts: Uint8Array[] = [];
+    const done = (async () => {
+      for (;;) {
+        const { done, value } = await rd.read();
+        if (done) return;
+        parts.push(value);
+      }
+    })().catch(() => {});
+    return {
+      done,
+      bytes: () => {
+        rd.cancel().catch(() => {});
+        const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+        let i = 0;
+        for (const p of parts) {
+          out.set(p, i);
+          i += p.length;
+        }
+        return out;
+      },
+    };
+  };
+  const out = take(child.stdout), err = take(child.stderr);
+  const st = await child.status;
+  let t: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([
+    Promise.all([out.done, err.done]),
+    new Promise<void>((r) => t = setTimeout(r, pipes.graceMs)),
+  ]);
+  clearTimeout(t);
+  return { code: st.code, stdout: out.bytes(), stderr: err.bytes() };
+}
+
 // src/core/fs.ts may not spawn a process; on Windows it asks this to run icacls (restrict a file to its owner).
 fs.setAclRunner(async (exe, args) => {
   try {
@@ -252,7 +296,7 @@ export const runCli: RunFn = async (argv, o = {}) => {
         await w.close();
       } catch { /* the child closed stdin early */ }
     }
-    const r = await child.output();
+    const r = await outputOf(child);
     // a store's own auth token is in env: a tool that echoes it in an error must not show it
     const auth = Object.entries(o.env ?? {}).filter(([k, v]) =>
       /TOKEN|SECRET|PASSWORD|KEY|SESSION|CREDENTIAL/i.test(k) && String(v).length >= 8
