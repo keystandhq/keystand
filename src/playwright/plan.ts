@@ -49,6 +49,8 @@ export interface PwPlan {
   startUrl: string;
   keysPage?: string;
   loginPatterns: string[];
+  /** the recipe's revoke row control: how a keys list without a table or masks is read when the new row is pinned */
+  rowFind?: { button: string | null; selector: string | null };
   /** the permission labels a get may ask for, and the default set (checkPerms) */
   permsAllowed: string[];
   perms: string[];
@@ -199,11 +201,19 @@ export function planRecipe(r: RecipeV2): PwPlan {
     startUrl: r.startUrl,
     ...(r.keysPage ? { keysPage: r.keysPage } : {}),
     loginPatterns: r.loginPatterns ?? [],
+    ...rowFindOf((r as any).revoke),
     permsAllowed: ((r as any).permsAllowed as string[] | undefined) ?? [],
     perms: ((r as any).perms as string[] | undefined) ?? [],
     steps,
     unsupported,
   };
+}
+
+function rowFindOf(v: any): Pick<PwPlan, "rowFind"> {
+  const b = Array.isArray(v?.rowButton) && v.rowButton.length === 1 ? v.rowButton[0] : v?.rowButton;
+  const button = typeof b === "string" && b ? b : null;
+  const selector = typeof v?.rowButtonSelector === "string" && v.rowButtonSelector ? v.rowButtonSelector : null;
+  return button || selector ? { rowFind: { button, selector } } : {};
 }
 
 // ---- the same plan as Playwright source ----

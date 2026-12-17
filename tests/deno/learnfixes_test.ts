@@ -132,6 +132,31 @@ Deno.test("listUrlOf: https on the recipe's domains, origin + path only, nothing
   assertEquals(listUrlOf("not a url", RECIPE), null);
 });
 
+Deno.test("listUrlOf: a keysPage that names its list by a query or fragment is opened as named, never cut to its path", () => {
+  for (const tail of ["?tab=settings", "#api-keys"]) {
+    const r = { ...RECIPE, keysPage: "https://dashboard.bfl.ai/dashboard" + tail };
+    assertEquals(listUrlOf("https://dashboard.bfl.ai/dashboard" + tail, r), null);
+    // a row recorded by an older version, already cut: not opened either
+    assertEquals(listUrlOf("https://dashboard.bfl.ai/dashboard/", r), null);
+    const e = {
+      site: "bfl",
+      label: "ks-test-q",
+      row: { grade: "EXACT" },
+      siteRecord: {
+        display: `${KEY.slice(0, 4)}...${KEY.slice(-4)}`,
+        rowBy: "display",
+        confidence: "certain",
+        listUrl: "https://dashboard.bfl.ai/dashboard",
+      },
+    };
+    const [args, , prob] = revokeJobArgs(e, { ...r, revoke: { rowButton: "Delete" } }, KEY);
+    assertEquals(prob, null);
+    assertEquals(args?.url, r.keysPage);
+    // another path is still the list the row was seen on
+    assertEquals(listUrlOf("https://dashboard.bfl.ai/org1/keys", r), "https://dashboard.bfl.ai/org1/keys");
+  }
+});
+
 Deno.test("revoke job opens the row's listUrl (validated again) instead of the recipe's keysPage", () => {
   const e = {
     id: "k1",

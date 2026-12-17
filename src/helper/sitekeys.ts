@@ -150,6 +150,13 @@ export function listUrlOf(raw: unknown, recipe: any, key: string | null = null):
   const out = u.origin + u.pathname;
   if (out.length > 300 || /@|%40/i.test(u.pathname) || /\s/.test(out)) return null;
   if (!urlOn(out, recipeDomains(recipe))) return null;
+  // a keysPage that names its list by a query or fragment (context7: /dashboard?tab=settings): origin + path alone is
+  // another view of the dashboard, with no keys on it. Nothing is kept, so the recipe's keysPage is what gets opened.
+  try {
+    const k = new URL(String(recipe?.keysPage));
+    const bare = (p: string) => p.replace(/\/+$/, "");
+    if ((k.search || k.hash) && k.origin === u.origin && bare(k.pathname) === bare(u.pathname)) return null;
+  } catch { /* no keysPage */ }
   if (key) {
     for (let i = 0; i + 8 <= key.length; i++) if (out.includes(key.slice(i, i + 8))) return null;
   }

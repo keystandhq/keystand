@@ -11,7 +11,16 @@
 import { DESTRUCTIVE_RE } from "../core/patterns.ts";
 import { urlOn } from "../core/pyurl.ts";
 import { defaultLabel } from "../core/labels.ts";
-import { type KeyRow, listPageOf, loadEngineSource, pinRows, type RowPin, rowsBeforeMint } from "./rows.ts";
+import {
+  type KeyRow,
+  listPageOf,
+  loadEngineSource,
+  type Named,
+  namedRows,
+  pinRows,
+  type RowPin,
+  rowsBeforeMint,
+} from "./rows.ts";
 import type { Layers } from "../core/layers.ts";
 import { type LayerPage, type LayerWatch, type Root, watchLayers } from "./layers.ts";
 import { type Loc, type PwPlan, type PwStep } from "./plan.ts";
@@ -463,6 +472,11 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
   let prompted: string | null = null; // capturePrompt: the create click's prompt() text, dropped once read
   let rowsBefore = null as KeyRow[] | null; // the keys list as it was at the create click
   let mintPage = "";
+  let named = null as Named | null; // set at the create click when no row showed the new key's name yet
+  const namedBefore = async () => {
+    const n: Named = { label, button: plan.rowFind?.button ?? null, selector: plan.rowFind?.selector ?? null };
+    named = plan.rowFind && (await namedRows(page, n))?.length === 0 ? n : null;
+  };
   let code = null as string | null; // the emailed code, for {code} in a later fill
   let noCodeAsked = false;
   const clipNonce = "__ks" +
@@ -562,8 +576,15 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
     }
     let pin: RowPin | null = null;
     if (minted && key && engine) {
-      pin = await pinRows(page, engine, rowsBefore, mintPage, plan.keysPage ?? null, (u) => urlOn(u, plan.domains))
-        .catch(() => null);
+      pin = await pinRows(
+        page,
+        engine,
+        rowsBefore,
+        mintPage,
+        plan.keysPage ?? null,
+        (u) => urlOn(u, plan.domains),
+        named,
+      ).catch(() => null);
     }
     return done(minted ? "minted" : "ran", key ? { keyLength: key.length, keyMask: mask(key), pin } : {});
   } catch (e) {
@@ -659,6 +680,7 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
     if (engine) {
       mintPage = listPageOf(page.url());
       rowsBefore = await rowsBeforeMint(page, engine);
+      await namedBefore();
     }
     mintTried = true;
     minted = true; // whatever the press does, it is not repeated
@@ -897,6 +919,7 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
         if (engine) {
           mintPage = listPageOf(page.url());
           rowsBefore = await rowsBeforeMint(page, engine);
+          await namedBefore();
         }
         mintTried = true;
         if (s.capturePrompt) {

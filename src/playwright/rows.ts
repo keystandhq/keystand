@@ -8,6 +8,12 @@
 //
 // What comes out is what the helper already takes from the extension: newRows, sawBefore, rowDisplays, listUrl.
 // Masked displays and ids the site itself shows; never a key.
+//
+// listKeyRows knows table rows and masked keys only. A list of plain <li>s or divs that shows a name (Netlify) has
+// neither, so it is read a second way: with the reader the revoke itself uses (revoke.ts readRows), and then only the
+// rows that show our own key's name, whole.
+import { readRows } from "./revoke.ts";
+import type { PwPage } from "./run.ts";
 
 export interface KeyRow {
   ids?: string[];
@@ -62,6 +68,40 @@ export function newRowsOf(prev: KeyRow[], cur: KeyRow[]): KeyRow[] {
   return cur.filter((y) => !prev.some((x) => same(x, y)));
 }
 
+/** How to read the rows that show our key's name, on a list listKeyRows does not know. */
+export interface Named {
+  label: string;
+  button: string | null;
+  selector: string | null;
+}
+
+const KEY_LIKE =
+  /(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/g;
+
+/** The rows that show `n.label` as a whole name, read as the revoke reads them, key-like text masked. null: unreadable. */
+export async function namedRows(page: RowsPage, n: Named): Promise<KeyRow[] | null> {
+  if (!n.label) return null;
+  try {
+    const rows = await readRows(
+      page as unknown as PwPage,
+      (n.button ?? "").toLowerCase(),
+      n.selector,
+      n.label.replace(/\s+/g, ""),
+    );
+    const whole = new RegExp(
+      `(^|[^A-Za-z0-9_\\-])${n.label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^A-Za-z0-9_\\-]|$)`,
+    );
+    return rows.filter((r) => whole.test(r.text)).map((r) => ({
+      ...(r.display ? { display: r.display } : {}),
+      text: r.text.replace(KEY_LIKE, (k) => k === n.label ? k : "[KEY]").slice(0, 240),
+      ids: [],
+      textIds: [],
+    }));
+  } catch {
+    return null;
+  }
+}
+
 /** The extension's in-page code, read from the checkout the runner runs in; null when it is not there (no row is pinned). */
 export async function loadEngineSource(): Promise<string | null> {
   try {
@@ -69,6 +109,33 @@ export async function loadEngineSource(): Promise<string | null> {
   } catch {
     return null;
   }
+}
+
+/** What `keystand match` reads: the list once it holds still, or (a list listKeyRows does not know) the one set of rows
+ * that show our key's name. null when neither settled. */
+export async function settledList(
+  page: RowsPage,
+  look: () => Promise<KeyRow[] | null>,
+  named: Named | null,
+): Promise<KeyRow[] | null> {
+  let last = -1, lastNamed = "";
+  for (let i = 0; i < 40; i++) {
+    await page.waitForTimeout(500);
+    const r = await look();
+    const n = r ? r.length : -1;
+    const steady = n > 0 && n === last;
+    last = n;
+    if (steady && (!named || r!.some((x) => String(x.text ?? "").includes(named.label)))) return r;
+    if (named) {
+      const mine = await namedRows(page, named);
+      const sig = mine?.length ? JSON.stringify(mine) : "";
+      if (sig && sig === lastNamed) return [...(r ?? []), ...mine!];
+      lastNamed = sig;
+    }
+    // rows that never show our name are still the list (a masked key, another key's rows): taken after a while
+    if (steady && i >= 12) return r;
+  }
+  return null;
 }
 
 /** One look at the page's own key list (never rows inside an open dialog); null when the page has none to read. */
@@ -103,14 +170,23 @@ export async function rowsBeforeMint(page: RowsPage, engine: string): Promise<Ke
   return rows;
 }
 
-/** The "after" picture: the list once a row that was not before is on it and its size holds still. */
+/** The "after" picture: the list once a row that was not before is on it and its size holds still. With `named`, a row
+ * that shows our key's name ends the wait too (`byName`: the list is one listKeyRows does not know). */
 async function rowsAfter(
   page: RowsPage,
   engine: string,
   prev: KeyRow[],
   timeoutMs: number,
-): Promise<KeyRow[] | null> {
+  named: Named | null,
+): Promise<{ rows: KeyRow[]; byName: boolean } | null> {
   const t0 = Date.now();
+  const mine = async () => {
+    const n = named ? await namedRows(page, named) : null;
+    if (n?.length !== 1) return null;
+    await page.waitForTimeout(600);
+    const n2 = await namedRows(page, named!);
+    return n2?.length === 1 && n2[0].text === n[0].text ? { rows: n2, byName: true } : null;
+  };
   do {
     const r = await listRows(page, engine);
     if (r) {
@@ -118,9 +194,15 @@ async function rowsAfter(
       if (fresh.length && (r.length > prev.length || fresh.length === 1)) {
         await page.waitForTimeout(600);
         const r2 = await listRows(page, engine);
-        if (r2 && r2.length === r.length) return r2;
+        if (r2 && r2.length === r.length) {
+          // a new row that doesn't show our name may be some other table drawing late: ours by name goes first
+          const named2 = named && !fresh.some((x) => String(x.text ?? "").includes(named.label)) ? await mine() : null;
+          return named2 ?? { rows: r2, byName: false };
+        }
       }
     }
+    const found = await mine();
+    if (found) return found;
     await page.waitForTimeout(500);
   } while (Date.now() - t0 < timeoutMs);
   return null;
@@ -129,7 +211,8 @@ async function rowsAfter(
 /**
  * After the key is in hand: where the run ended, or else on the recipe's keys page (a site that creates on a page of
  * its own ends elsewhere, where no "before" was seen), find the row that was not there before.
- * `before` is the picture taken on `mintPage` at the mint click. Nothing is clicked.
+ * `before` is the picture taken on `mintPage` at the mint click. Nothing is clicked. `named` is given only when no row
+ * showed the new key's name at that click, so a row that shows it now is the new one.
  */
 export async function pinRows(
   page: RowsPage,
@@ -138,21 +221,27 @@ export async function pinRows(
   mintPage: string,
   keysPage: string | null,
   onDomain: (url: string) => boolean,
+  named: Named | null = null,
 ): Promise<RowPin | null> {
   if (!before) return null;
   const nowPage = listPageOf(page.url());
   const sameList = nowPage === mintPage || nowPage.startsWith(mintPage + "/") || mintPage.startsWith(nowPage + "/");
-  let rows = sameList ? await rowsAfter(page, engine, before, 8000) : null;
-  if (!rows && keysPage && onDomain(keysPage) && listPageOf(keysPage) === mintPage) {
-    // back on the page the "before" was taken on, loaded afresh: a list behind the created-key dialog may not redraw
-    // until that closes (Exa), and a site that ends elsewhere has no "before" there (the key is already in hand;
-    // nothing is clicked)
-    await page.goto(keysPage, { waitUntil: "domcontentloaded" }).catch(() => {});
+  let got = sameList ? await rowsAfter(page, engine, before, 8000, named) : null;
+  // back on the page the "before" was taken on, loaded afresh: a list behind the created-key dialog may not redraw
+  // until that closes (Exa), and a site that ends elsewhere has no "before" there (the key is already in hand; nothing
+  // is clicked). That page is the recipe's keysPage (opened as named, query and all) or, when the steps walked to the
+  // list from somewhere else (Honeycomb's keysPage is its home page), the address the mint was on, without its query.
+  const again = keysPage && listPageOf(keysPage) === mintPage ? keysPage : mintPage;
+  if (!got && onDomain(again)) {
+    await page.goto(again, { waitUntil: "domcontentloaded" }).catch(() => {});
     await page.waitForTimeout(800);
-    if (onDomain(page.url())) rows = await rowsAfter(page, engine, before, 15000);
+    if (onDomain(page.url()) && listPageOf(page.url()) === mintPage) {
+      got = await rowsAfter(page, engine, before, 15000, named);
+    }
   }
-  if (!rows) return null;
-  const fresh = newRowsOf(before, rows);
+  if (!got) return null;
+  const rows = got.rows;
+  const fresh = got.byName ? rows : newRowsOf(before, rows);
   return {
     newRows: fresh,
     sawBefore: true,

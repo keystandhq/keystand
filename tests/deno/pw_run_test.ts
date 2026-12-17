@@ -422,7 +422,7 @@ cp.onclick=()=>{navigator.clipboard.writeText(KEY)};
 
 // ---- the helper's revoke (revokeRow: the extension's page rules through Playwright) ----
 import { revokeRow } from "../../src/playwright/revoke_row.ts";
-import { loadEngineSource } from "../../src/playwright/rows.ts";
+import { loadEngineSource, namedRows } from "../../src/playwright/rows.ts";
 
 // the masked-key column is `display:none` below a width (Groq's `hidden lg:table-cell`): the row shows only its name
 const GROQ_LIKE = (rows: string[][]) =>
@@ -2681,3 +2681,149 @@ for (
     },
   });
 }
+
+// ---- pinning the new key's row where the extension's table-or-mask reader sees nothing ----
+import { type KeyRow, listRows, settledList } from "../../src/playwright/rows.ts";
+
+// Netlify's shape: an empty account, and after the create a list of <li>s that show "name (last 4)", no mask, no table
+const LI_LIST = `<!doctype html><title>tokens</title><h2>Personal access tokens</h2>
+<button id=newt>New access token</button>
+<div id=form style="display:none"><input name=description><button id=gen>Generate token</button></div>
+<div id=out></div><p id=empty>You have no tokens</p><ul id=list></ul>
+<div id=dlg role=dialog style="display:none"><p>Delete personal access token</p><button id=cf>Delete</button></div>
+<script>
+ const KEY='nfp_'+'Zq9XvB3nT7mLpR2sKd8WcwXyZ'; let cur=null;
+ const load=()=>JSON.parse(localStorage.rows||'[]'), save=(r)=>localStorage.rows=JSON.stringify(r);
+ const draw=()=>{const rows=load(); empty.style.display=rows.length?'none':'block'; list.innerHTML='';
+  rows.forEach((r,i)=>{const li=document.createElement('li'); li.innerHTML='<span>'+r[0]+' ('+r[1]+')</span><button aria-label="Open menu">...</button>';
+   li.querySelector('button').onclick=()=>{const b=document.createElement('button'); b.setAttribute('role','menuitem'); b.textContent='Delete personal token';
+    b.onclick=()=>{cur=i; b.parentElement.remove(); dlg.style.display='block'};
+    const m=document.createElement('div'); m.setAttribute('role','menu'); m.appendChild(b); document.body.appendChild(m)}; list.appendChild(li)})};
+ newt.onclick=()=>{form.style.display='block'};
+ gen.onclick=()=>{form.style.display='none'; out.innerHTML='<code>'+KEY+'</code>'; setTimeout(()=>{const r=load(); r.push([document.querySelector('input').value,KEY.slice(-4)]); save(r); draw()},1500)};
+ cf.onclick=()=>{const r=load(); r.splice(cur,1); save(r); dlg.style.display='none'; draw()};
+ draw();
+</script>`;
+
+pwTest({
+  name:
+    "playwright pin: a first key in a list of <li>s with no table and no mask is pinned, matched and revoked by its row",
+  ignore: !HAVE,
+  async fn() {
+    const revoke = {
+      rowText: "{label} ({last4})",
+      rowButton: "Open menu",
+      rowButtonSelector: "button[aria-label*='Open menu']",
+      menuItem: "Delete personal token",
+      confirmButton: "Delete",
+    };
+    const plan = mini("lists", [
+      { type: "click", selectors: [["text/New access token"]] },
+      { type: "customStep", name: "keystand.fill", parameters: { selectors: sel("input"), value: "{label}" } },
+      { type: "customStep", name: "keystand.mint", parameters: { selectors: [["text/Generate token"]] } },
+      { type: "customStep", name: "keystand.readKey", parameters: { prefix: "nfp_" } },
+    ], { keysPage: "https://lists.test/keys", revoke });
+    assertEquals(plan.rowFind, { button: "Open menu", selector: revoke.rowButtonSelector });
+    await withPage("lists.test", { "/**": LI_LIST }, async (page) => {
+      const made = await runPlan(page, plan, {
+        mode: "mint",
+        label: "ks-test-pin",
+        approveMint: () => Promise.resolve(true),
+      });
+      assertEquals(made.status, "minted", made.error);
+      const key = made.takeKey()!;
+      assertEquals(made.pin?.sawBefore, true);
+      assertEquals(made.pin?.newRows.map((r) => r.text?.includes("ks-test-pin (wXyZ)")), [true]);
+      assert(!JSON.stringify(made.pin).includes(key.slice(4, 20)), "no key in the pin");
+
+      // `keystand match`: the table-or-mask reader alone sees no row at all; with the name it sees ours
+      const engine = (await loadEngineSource())!;
+      await page.goto("https://lists.test/keys");
+      assertEquals(await listRows(page, engine), []);
+      const rows = await settledList(page, () => listRows(page, engine), {
+        label: "ks-test-pin",
+        button: "Open menu",
+        selector: revoke.rowButtonSelector,
+      });
+      assertEquals(rows?.length, 1);
+      // a name that only starts like ours is not ours
+      assertEquals(
+        await namedRows(page, { label: "ks-test-pi", button: "Open menu", selector: revoke.rowButtonSelector }),
+        [],
+      );
+
+      // and the revoke, by that row text, with its own rules unchanged: another row stays
+      await page.evaluate(() =>
+        localStorage.setItem("rows", JSON.stringify([...JSON.parse(localStorage.getItem("rows")!), ["other", "abcd"]]))
+      );
+      const out = await revokeRow(page, engine, {
+        url: "https://lists.test/keys",
+        domains: ["lists.test"],
+        ...revoke,
+        rowText: `ks-test-pin (${key.slice(-4)})`,
+        name: "ks-test-pin",
+      });
+      assertEquals("revoked" in out && out.revoked, true, JSON.stringify(out));
+      assertEquals(await page.evaluate(() => JSON.parse(localStorage.getItem("rows")!)), [["other", "abcd"]]);
+    });
+  },
+});
+
+pwTest({
+  name: "playwright pin: a row that showed our key's name before the create click is never taken for the new one",
+  ignore: !HAVE,
+  async fn() {
+    const html = `<!doctype html><title>t</title><button id=mk>Generate token</button><div id=out></div>
+      <ul><li><span>ks-test-pin (old1)</span><button aria-label="Open menu">...</button></li></ul>
+      <script>mk.onclick=()=>{out.innerHTML='<code>nfp_'+'Zq9XvB3nT7mLpR2sKd8WcwXyZ'+'</code>'}</script>`;
+    const plan = mini("lists", [
+      { type: "customStep", name: "keystand.mint", parameters: { selectors: [["text/Generate token"]] } },
+      { type: "customStep", name: "keystand.readKey", parameters: { prefix: "nfp_" } },
+    ], { revoke: { rowText: "{label}", rowButton: "Open menu" } });
+    await withPage("lists.test", { "/**": html }, async (page) => {
+      const made = await runPlan(page, plan, {
+        mode: "mint",
+        label: "ks-test-pin",
+        approveMint: () => Promise.resolve(true),
+      });
+      assertEquals(made.status, "minted", made.error);
+      assertEquals(made.pin, null);
+    });
+  },
+});
+
+pwTest({
+  name:
+    "playwright pin: a keysPage that is not the list: the page the mint was on is loaded again for a list that did not redraw",
+  ignore: !HAVE,
+  async fn() {
+    // Honeycomb's shape: the steps walk from the home page to the keys list, and the list draws the new row only on a load
+    const home = `<!doctype html><title>home</title><a href="/env/keys">View API keys</a>`;
+    const keys = `<!doctype html><title>keys</title><button id=mk>Create</button><div id=out></div>
+      <table><tbody id=tb></tbody></table>
+      <script>if(localStorage.k) tb.innerHTML='<tr><td>'+localStorage.k+'</td><td><button>Delete</button></td></tr>';
+      mk.onclick=()=>{localStorage.k='ks-test-pin';out.innerHTML='<code>hcaik_'+'Zq9XvB3nT7mLpR2sKd8WcwXyZ'+'</code>'}</script>`;
+    const plan = mini("walk", [
+      { type: "click", selectors: [["text/View API keys"]] },
+      { type: "customStep", name: "keystand.mint", parameters: { selectors: [["text/Create"]] } },
+      { type: "customStep", name: "keystand.readKey", parameters: { prefix: "hcaik_" } },
+    ], { startUrl: "https://walk.test/", keysPage: "https://walk.test/" });
+    await withPage("walk.test", {
+      "/**": (r: any) =>
+        r.fulfill({
+          status: 200,
+          contentType: "text/html",
+          body: new URL(r.request().url()).pathname === "/env/keys" ? keys : home,
+        }),
+    }, async (page) => {
+      const made = await runPlan(page, plan, {
+        mode: "mint",
+        label: "ks-test-pin",
+        approveMint: () => Promise.resolve(true),
+      });
+      assertEquals(made.status, "minted", made.error);
+      assertEquals(made.pin?.newRows.map((r: KeyRow) => r.text), ["ks-test-pin Delete"]);
+      assertEquals(made.pin?.listUrl, "https://walk.test/env/keys");
+    });
+  },
+});
