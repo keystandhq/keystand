@@ -731,13 +731,23 @@ var KR6 = (() => {
       probe
     };
   }
-  function gmailOpenRow(n) {
+  function gmailOpenRow(q) {
     const all = Array.from(document.querySelectorAll("tr.zA, div[role=link]")).filter((r) => r.querySelector("span[email]"));
-    const tr = all[Math.max(0, Math.min(all.length - 1, Number(n) || 0))];
+    const id = String(q && q.thread || ""), email = String(q && q.email || "").toLowerCase();
+    const tr = id ? all.find((r) => {
+      const t2 = r.querySelector("[data-legacy-thread-id]");
+      return !!t2 && t2.getAttribute("data-legacy-thread-id") === id;
+    }) : all.find((r) => !!email && String(r.querySelector("span[email]").getAttribute("email")).toLowerCase() === email);
     if (!tr) return false;
     const t = tr.querySelector("div[role=link], .xS") || tr;
     t.click();
     return true;
+  }
+  function gmailOpenedSender(_arg) {
+    const items = Array.from(document.querySelectorAll("[role=listitem]")).filter((e) => !!e.querySelector(".a3s, .kv, .kQ, .adn"));
+    const last = items.length ? items[items.length - 1] : null;
+    const who = last ? last.querySelector("span.gD[email]") : null;
+    return who ? String(who.getAttribute("email") || "") || null : null;
   }
   function gmailOpenThread(id) {
     const t = String(id || "");
@@ -782,7 +792,9 @@ var KR6 = (() => {
   }
   function gmailLinks(_arg) {
     const out = [];
-    for (const a of Array.from(document.querySelectorAll("div.a3s a[href], div.ii a[href]"))) {
+    const items = Array.from(document.querySelectorAll("[role=listitem]")).filter((e) => !!e.querySelector(".a3s, .kv, .kQ, .adn"));
+    const scope = items.length ? items[items.length - 1] : document;
+    for (const a of Array.from(scope.querySelectorAll("div.a3s a[href], div.ii a[href]"))) {
       const h = String(a.href || "");
       if (/^https:\/\//i.test(h)) out.push(h);
     }
@@ -1910,7 +1922,7 @@ var KR6 = (() => {
       masked: n
     };
   }
-  return { FORMAT_V2, isV2Recipe, stepOp, mintIndexV2, readOpV2, locateArgs, doStepFor, onDomains, driveOpenProblem, tabState, fillProblem, renderFill, sensitiveHost, loginOnlyHost, hostOf, v2Locate, refTarget, clearMark, pageEvent, keyOverlay, healable, webmcpScan, webmcpCall, webmcpVet, CREATE_KEY_SOURCE, gmailSearchUrl, gmailSearchRows, gmailOpenRow, gmailLinks, gmailBodyText, gmailOpenThread, gmailExpandNewest, pickGmailRow, pickGmailLink, extractGmailCode, substituteCode, permsToTick, mintLikeClick, mintGateMessage, hoverReveal, hoverRuleReveals, settleTarget, declineConsent, createFormOpen, mintAftermath, markMasked };
+  return { FORMAT_V2, isV2Recipe, stepOp, mintIndexV2, readOpV2, locateArgs, doStepFor, onDomains, driveOpenProblem, tabState, fillProblem, renderFill, sensitiveHost, loginOnlyHost, hostOf, v2Locate, refTarget, clearMark, pageEvent, keyOverlay, healable, webmcpScan, webmcpCall, webmcpVet, CREATE_KEY_SOURCE, gmailSearchUrl, gmailSearchRows, gmailOpenRow, gmailLinks, gmailBodyText, gmailOpenThread, gmailExpandNewest, senderMatches, gmailOpenedSender, pickGmailRow, pickGmailLink, extractGmailCode, substituteCode, permsToTick, mintLikeClick, mintGateMessage, hoverReveal, hoverRuleReveals, settleTarget, declineConsent, createFormOpen, mintAftermath, markMasked };
 })();
 
 if (typeof module !== "undefined") {

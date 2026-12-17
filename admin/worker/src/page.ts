@@ -124,7 +124,16 @@ async function loadUsage(){const d=await api("/api/usage");const last=d.daily[d.
    h("div",{class:"panel"},h("h3",{},"Where runs fail"),d.failures.length?table(["site","kind","step","n"],d.failures.map(a=>[a.site,a.kind,a.step,num(a.n)])):h("p",{class:"muted"},"No failures reported.")),
    h("div",{class:"panel"},h("h3",{},"Versions"),bars(d.versions,"version","n")),h("div",{class:"panel"},h("h3",{},"Systems and stores"),bars(d.os,"os","n"),h("div",{style:"height:8px"}),bars(d.stores,"store","n"))))}
 
-async function loadTraffic(){const [t,s]=await Promise.all([api("/api/traffic"),api("/api/signals")]);let tp;
+function ghPanel(g){if(!g.connected)return h("div",{class:"panel",style:"grid-column:1/-1"},h("h3",{},"GitHub repo traffic"),h("p",{class:"muted err"},"Not connected: "+g.why+"."));
+ return h("div",{class:"panel",style:"grid-column:1/-1"},h("h3",{},"GitHub repo traffic, keystandhq/keystand (last 14 days)"),
+  h("div",{class:"cards"},card(num(g.views.count),"repo views"),card(num(g.views.uniques),"unique visitors"),card(num(g.clones.count),"clones"),card(num(g.clones.uniques),"unique cloners")),
+  h("div",{class:"grid2",style:"margin-top:12px"},
+   h("div",{},h("h3",{},"Views per day"),g.views.days.length?spark(g.views.days.map(x=>x.count),g.views.days.map(x=>x.day.slice(5))):h("p",{class:"muted"},"No views yet."),
+    h("h3",{style:"margin-top:14px"},"Clones per day"),g.clones.days.length?spark(g.clones.days.map(x=>x.count),g.clones.days.map(x=>x.day.slice(5))):h("p",{class:"muted"},"No clones yet.")),
+   h("div",{},h("h3",{},"Where visitors came from"),g.referrers.length?table(["referrer","views","unique"],g.referrers.map(r=>[r.referrer,num(r.count),num(r.uniques)])):h("p",{class:"muted"},"None yet."),
+    h("h3",{style:"margin-top:14px"},"Most viewed repo pages"),g.paths.length?table(["path","views","unique"],g.paths.map(r=>[r.path,num(r.count),num(r.uniques)])):h("p",{class:"muted"},"None yet."))))}
+
+async function loadTraffic(){const [t,s,g]=await Promise.all([api("/api/traffic"),api("/api/signals"),api("/api/ghtraffic").catch(()=>({connected:false,why:"couldn't load"}))]);let tp;
  if(!t.connected)tp=h("div",{class:"panel"},h("h3",{},"keystand.dev traffic"),h("p",{class:"muted err"},"Not connected: "+t.why+"."));
  else{const B=t.buckets,tot=Math.max(1,t.total.pages),cols={people:"var(--ok)",suspect:"var(--warn)",bot:"var(--danger)",other:"var(--line2)"},names={people:"Likely people",suspect:"Suspect (old or odd browsers)",bot:"Known bots and crawlers",other:"Unclassified tail"};
   const stack=h("div",{class:"stack"},Object.keys(names).map(k=>B[k].pages?h("i",{style:"width:"+(100*B[k].pages/tot)+"%;background:"+cols[k]}):null));
@@ -135,7 +144,7 @@ async function loadTraffic(){const [t,s]=await Promise.all([api("/api/traffic"),
    h("div",{class:"grid2",style:"margin-top:14px"},h("div",{},h("h3",{},"Top browsers and bots"),table(["who","type","pages","visits"],t.topAgents.map(a=>[a.ua,a.bucket,num(a.pages),num(a.visits)]))),
     h("div",{},h("h3",{},"Top pages"),table(["path","views"],t.topPaths.map(x=>[x.path,num(x.pages)])),h("h3",{style:"margin-top:14px"},"All requests per day (raw, includes bots)"),spark(t.days.map(x=>x.pageViews),t.days.map(x=>x.day.slice(5)))))) }
  $("main").replaceChildren(h("div",{class:"cards"},card(num(s.stars),"GitHub stars"),card(num(s.forks),"forks"),card(num(s.issues),"open issues"),card(num(s.npmWeek),"npm downloads, week"),card(num(s.recipeStars),"recipes stars")),
-  h("div",{class:"grid2",style:"margin-top:12px"},tp,h("div",{class:"panel"},h("h3",{},"Release downloads"),s.releases.length?table(["release","downloads"],s.releases.map(r=>[r.tag,num(r.downloads)])):h("p",{class:"muted"},"None yet."))),
+  h("div",{class:"grid2",style:"margin-top:12px"},ghPanel(g),tp,h("div",{class:"panel"},h("h3",{},"Release downloads"),s.releases.length?table(["release","downloads"],s.releases.map(r=>[r.tag,num(r.downloads)])):h("p",{class:"muted"},"None yet."))),
   h("p",{class:"muted",style:"margin-top:12px"},"Chrome Web Store installs and weekly users are in the store dashboard; the store has no public API for them."))}
 
 const views={board:loadBoard,usage:loadUsage,traffic:loadTraffic};

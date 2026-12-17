@@ -24,7 +24,7 @@ const listPage = (rows) => ["body", ["table", ["tbody", ...rows.map(listRow)]]];
 const threadPage = (msgs) => ["body", ["div", { role: "main" }, ["div", { role: "list" },
   ...msgs.map((m) => m.collapsed
     ? ["div", { role: "listitem" }, ["div", { class: "kv" }, "Sender  Use the code to sign in"]]
-    : ["div", { role: "listitem" }, ["div", { class: "adn" }, ["div", { class: "ii gt" }, ["div", { class: "a3s" }, ...m.body]]]])]]];
+    : ["div", { role: "listitem" }, ["div", { class: "adn" }, ["span", { class: "gD", email: m.email || SENDER }, "Sender"], ["div", { class: "ii gt" }, ["div", { class: "a3s" }, ...m.body]]]])]]];
 
 // The sign-in email whose list snippet has no code: the code sits in its own table cell (textContent would glue it
 // to the words around it).
@@ -114,7 +114,7 @@ test("gmail code: only in the body -> that one conversation opened, the code rea
   const out = await g.fetch({ from: "sender", since: 20 });
   assert.strictEqual(out.code, "615204");
   assert.ok(!/480-505|Order 7730|color|This code expires/.test(JSON.stringify(out)), "no body or row text in the answer");
-  assert.deepStrictEqual([...new Set(g.execs)], ["gmailSearchRows", "gmailOpenRow", "gmailBodyText"], "the one row click and reads only");
+  assert.deepStrictEqual([...new Set(g.execs)], ["gmailSearchRows", "gmailOpenRow", "gmailOpenedSender", "gmailBodyText"], "the one row click and reads only");
   assert.deepStrictEqual(g.removed, [9], "the Gmail tab is closed afterwards");
 });
 
@@ -169,4 +169,14 @@ test("gmailcode job: refused whatever the sender; Gmail is never opened for a ca
     await assert.rejects(g.job({ from }), (e) => e.kind === "refused" && !/482913/.test(e.message), JSON.stringify(from));
     assert.deepStrictEqual(g.execs, [], "no Gmail tab was read");
   }
+});
+
+test("gmail code: the conversation that opened is from someone else -> refused, its body never read", async () => {
+  const g = fakeGmail({
+    rows: [{ subject: "Here's your one-time sign-in code", snippet: "Use the code to sign in." }],
+    thread: [{ email: "attacker@evil.example", body: signInBody("999111") }],
+  });
+  await assert.rejects(g.fetch({ from: "sender" }), (e) => e.kind === "no-email" && /someone else/.test(e.message));
+  assert.ok(!g.execs.includes("gmailBodyText"), "the body was not read");
+  assert.deepStrictEqual(g.removed, [9]);
 });

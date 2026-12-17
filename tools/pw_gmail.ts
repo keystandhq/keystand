@@ -2,6 +2,7 @@
 // snippet, return a 4-8 digit code. Read-only: nothing is typed or clicked in Gmail, nothing but the code leaves this function.
 // `rows` is the extension's own Gmail list reader (extension/signin.js signInGmailRows), run in the Gmail page.
 import type { PwPage } from "../src/playwright/run.ts";
+import { senderMatches } from "../src/extension/replay.ts";
 
 interface GmailPage extends PwPage {
   close(): Promise<void>;
@@ -14,13 +15,22 @@ export interface MailRow {
   at: number | null;
 }
 
-/** The newest row from `from` (address, domain or name part) within `sinceMin` minutes that carries a code. Pure. */
+/** The code in the newest row from `from` within `sinceMin` minutes. `from` is matched against the sender's address
+ *  (exact, or its domain or a subdomain), never the display name: anyone can call themselves anything. Mail from two
+ *  different addresses that both match is ambiguous: no code, the person enters it. Pure. */
 export function codeFromRows(rows: MailRow[], q: { from?: string; since?: number }, now = Date.now()): string | null {
   const from = (q.from ?? "").toLowerCase();
+  if (!from) return null;
+  const senders = new Set<string>();
   const newest = [...rows]
-    .filter((r) => !from || r.name.toLowerCase().includes(from) || r.emails.some((e) => e.toLowerCase().includes(from)))
     .filter((r) => r.at === null || now - r.at <= (q.since ?? 10) * 60_000)
+    .filter((r) => {
+      const e = r.emails.find((x) => senderMatches(x, from));
+      if (e) senders.add(e.toLowerCase());
+      return !!e;
+    })
     .sort((a, b) => (b.at ?? now) - (a.at ?? now));
+  if (senders.size > 1) return null;
   for (const r of newest) {
     const m = `${r.subject} ${r.snippet}`.match(/\b(\d{6,8}|\d{4})\b/);
     if (m) return m[1];
@@ -38,7 +48,9 @@ export function emailCodeReader(
     if (!sender) return null; // never search the whole inbox: with no sender named, the person enters the code
     const page = await openPage();
     try {
-      const search = `from:${sender} newer_than:${Math.max(1, Math.ceil((q.since ?? 10) / 1))}m in:anywhere`;
+      // inbox only, never Spam or Trash; after: takes epoch seconds (newer_than:10m would mean ten months)
+      const after = Math.floor(Date.now() / 1000) - Math.max(1, Math.ceil(q.since ?? 10)) * 60;
+      const search = `from:${sender} in:inbox -in:spam -in:trash after:${after}`;
       await page.goto(`https://mail.google.com/mail/u/${u}/#search/${encodeURIComponent(search)}`, {
         waitUntil: "domcontentloaded",
       });

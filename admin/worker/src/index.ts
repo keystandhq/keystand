@@ -23,6 +23,9 @@ interface Env {
   ALLOWED_EMAIL: string;
   ZONE_ID: string;
   CF_API_TOKEN?: string; // a read-only analytics token (secret); the traffic section says "not connected" without it
+  // A GitHub fine-grained token, keystandhq/keystand only, "Administration: read-only" (what GitHub's traffic API
+  // needs), delivered by Keystand straight into this secret. Without it the GitHub traffic panel says "not connected".
+  GH_TRAFFIC_TOKEN?: string;
 }
 
 const STATUS = ["todo", "doing", "done", "decide", "blocked"];
@@ -205,6 +208,46 @@ async function traffic(env: Env) {
   };
 }
 
+// GitHub's own traffic numbers for the repo (last 14 days; GitHub keeps no more). Only counts, paths and referrer
+// domains leave this function; a failure is reported by HTTP status, never with GitHub's response text.
+export async function ghTraffic(env: Env) {
+  if (!env.GH_TRAFFIC_TOKEN) return { connected: false, why: "no GH_TRAFFIC_TOKEN secret on the Worker" };
+  const base = "https://api.github.com/repos/keystandhq/keystand/traffic/";
+  const h = {
+    authorization: `Bearer ${env.GH_TRAFFIC_TOKEN}`,
+    accept: "application/vnd.github+json",
+    "x-github-api-version": "2022-11-28",
+    "user-agent": "keystand-admin",
+  };
+  const res = await Promise.all(
+    ["views", "clones", "popular/referrers", "popular/paths"].map((p) => fetch(base + p, { headers: h })),
+  );
+  const bad = res.find((r) => !r.ok);
+  if (bad) {
+    const why = bad.status === 401
+      ? "GitHub refused the token (expired or revoked)"
+      : bad.status === 403
+      ? "the token lacks Administration: read-only on keystandhq/keystand"
+      : `GitHub answered ${bad.status}`;
+    return { connected: false, why };
+  }
+  type Day = { timestamp: string; count: number; uniques: number };
+  const [views, clones, refs, paths] = await Promise.all(res.map((r) => r.json())) as [
+    { count: number; uniques: number; views: Day[] },
+    { count: number; uniques: number; clones: Day[] },
+    { referrer: string; count: number; uniques: number }[],
+    { path: string; count: number; uniques: number }[],
+  ];
+  const day = (d: Day) => ({ day: String(d.timestamp).slice(0, 10), count: d.count, uniques: d.uniques });
+  return {
+    connected: true,
+    views: { count: views.count, uniques: views.uniques, days: views.views.map(day) },
+    clones: { count: clones.count, uniques: clones.uniques, days: clones.clones.map(day) },
+    referrers: refs.slice(0, 10).map((r) => ({ referrer: r.referrer, count: r.count, uniques: r.uniques })),
+    paths: paths.slice(0, 10).map((p) => ({ path: p.path, count: p.count, uniques: p.uniques })),
+  };
+}
+
 async function signals() {
   const h = { "user-agent": "keystand-admin", accept: "application/json" };
   const get = async (u: string) => {
@@ -283,6 +326,7 @@ export default {
       if (req.method === "GET" && p === "/api/usage") return json(await usage(env));
       if (req.method === "GET" && p === "/api/traffic") return json(await traffic(env));
       if (req.method === "GET" && p === "/api/signals") return json(await signals());
+      if (req.method === "GET" && p === "/api/ghtraffic") return json(await ghTraffic(env));
       if (req.method === "PATCH" && p.startsWith("/api/items/")) {
         return await patchItem(
           env,

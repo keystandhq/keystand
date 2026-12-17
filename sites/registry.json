@@ -825,6 +825,16 @@
         "https://dashboard.composio.dev/"
       ]
     },
+    "github": {
+      "domains": [
+        "api.github.com",
+        "github.com"
+      ],
+      "reviewed": "2026-12-17",
+      "evidence": [
+        "https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens"
+      ]
+    },
     "gitlab": {
       "domains": [
         "api.gitlab.com",
