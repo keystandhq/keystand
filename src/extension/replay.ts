@@ -423,18 +423,35 @@ export function gmailSearchRows(_arg: null): {
   return { rows, signedIn, probe };
 }
 
-/** IN-PAGE (Gmail tab): open the n-th search row (the conversation) and say so. Self-contained. */
-export function gmailOpenRow(n: number | null): boolean {
+/** IN-PAGE (Gmail tab): open the search row that was picked, found again by its thread id (by its sender's address
+ *  when the row had no id), never by position: the list can change between the read and the click. Self-contained. */
+export function gmailOpenRow(q: { thread?: string; email?: string } | null): boolean {
   // classic Gmail rows are tr.zA; the refreshed UI renders div[role=link] rows - both carry the
   // sender chip (span[email]), which filters out random role=link controls.
-  const all = Array.from(document.querySelectorAll("tr.zA, div[role=link]")).filter((r) =>
-    (r as HTMLElement).querySelector("span[email]")
-  ) as HTMLElement[];
-  const tr = all[Math.max(0, Math.min(all.length - 1, Number(n) || 0))];
+  const all = (Array.from(document.querySelectorAll("tr.zA, div[role=link]")) as HTMLElement[]).filter((r) =>
+    r.querySelector("span[email]")
+  );
+  const id = String((q && q.thread) || ""), email = String((q && q.email) || "").toLowerCase();
+  const tr = id
+    ? all.find((r) => {
+      const t = r.querySelector("[data-legacy-thread-id]");
+      return !!t && t.getAttribute("data-legacy-thread-id") === id;
+    })
+    : all.find((r) => !!email && String(r.querySelector("span[email]")!.getAttribute("email")).toLowerCase() === email);
   if (!tr) return false;
   const t = (tr.querySelector("div[role=link], .xS") || tr) as HTMLElement;
   t.click();
   return true;
+}
+
+/** IN-PAGE (Gmail tab, a conversation open): the address the NEWEST message says it is from, or null. Self-contained. */
+export function gmailOpenedSender(_arg: null): string | null {
+  const items = Array.from(document.querySelectorAll("[role=listitem]")).filter((e) =>
+    !!e.querySelector(".a3s, .kv, .kQ, .adn")
+  );
+  const last = items.length ? items[items.length - 1] : null;
+  const who = last ? last.querySelector("span.gD[email]") : null;
+  return who ? String(who.getAttribute("email") || "") || null : null;
 }
 
 /** IN-PAGE (Gmail tab, the search open): open one conversation by its thread id without a click: the
@@ -499,7 +516,12 @@ export function gmailBodyText(_arg: null): string | null {
 /** IN-PAGE (Gmail tab, a conversation open): the https links in the message. Self-contained. */
 export function gmailLinks(_arg: null): string[] {
   const out: string[] = [];
-  for (const a of Array.from(document.querySelectorAll("div.a3s a[href], div.ii a[href]")) as HTMLAnchorElement[]) {
+  // the newest message only: an older message in the thread may be someone else's
+  const items = Array.from(document.querySelectorAll("[role=listitem]")).filter((e) =>
+    !!e.querySelector(".a3s, .kv, .kQ, .adn")
+  );
+  const scope: Element | Document = items.length ? items[items.length - 1] : document;
+  for (const a of Array.from(scope.querySelectorAll("div.a3s a[href], div.ii a[href]")) as HTMLAnchorElement[]) {
     const h = String(a.href || "");
     if (/^https:\/\//i.test(h)) out.push(h);
   }

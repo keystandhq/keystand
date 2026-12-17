@@ -42,6 +42,8 @@ export const TARGETS: [string, string, string[], string | null][] = [
     "gmailBodyText",
     "gmailOpenThread",
     "gmailExpandNewest",
+    "senderMatches",
+    "gmailOpenedSender",
     "pickGmailRow",
     "pickGmailLink",
     "extractGmailCode",

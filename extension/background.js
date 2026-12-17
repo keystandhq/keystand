@@ -1936,6 +1936,14 @@ async function inGmail(tabId, func, arg) {
   return res && res.result;
 }
 
+// The open conversation is checked again before anything in it is read: its newest message must be from the sender.
+async function refuseOtherSender(tabId, from, where) {
+  const who = await inGmail(tabId, KR6.gmailOpenedSender).catch(() => null);
+  if (who && from && !KR6.senderMatches(who, from)) {
+    throw new RunError("no-email", "The opened message is from someone else; nothing was read", where);
+  }
+}
+
 async function gmailFetch(op, where = {}, intoTab = null) {
   await needConsent();
   const url = KR6.gmailSearchUrl({ from: op.from, sinceMinutes: op.since, u: op.u });
@@ -1971,10 +1979,14 @@ async function gmailFetch(op, where = {}, intoTab = null) {
     const row = rows[pick];
     if (op.want === "link") { // confirmation link: open the conversation, choose from the real hrefs
       const hosts = Array.isArray(op.hosts) && op.hosts.length ? op.hosts : null;
-      await inGmail(tab.id, KR6.gmailOpenRow, pick >= 0 ? pick : 0).catch(() => {});
+      const clicked = await inGmail(tab.id, KR6.gmailOpenRow, { thread: row.thread, email: row.email }).catch(() => false);
+      if (!clicked && !(row.thread && await inGmail(tab.id, KR6.gmailOpenThread, row.thread).catch(() => false))) {
+        throw new RunError("no-email", "The sign-in message moved before it could be opened; nothing was read", where);
+      }
       let hrefs = null;
       for (let i = 0; i < 6 && !hrefs; i++) {
         await sleep(900);
+        await refuseOtherSender(tab.id, from, where);
         const ls = await inGmail(tab.id, KR6.gmailLinks).catch(() => null);
         if (ls && ls.length) hrefs = ls;
       }
@@ -1993,12 +2005,13 @@ async function gmailFetch(op, where = {}, intoTab = null) {
     let code = KR6.extractGmailCode(row.text);
     if (!code) { // not in the list preview: open THAT conversation and read its newest message's body
       // The body text stays in this function: only the extracted code leaves it (never logged, never returned).
-      await inGmail(tab.id, KR6.gmailOpenRow, pick).catch(() => {});
+      await inGmail(tab.id, KR6.gmailOpenRow, { thread: row.thread, email: row.email }).catch(() => {});
       let expanded = false;
       for (let i = 0; i < 10 && !code; i++) {
         await sleep(900);
         const t = await chrome.tabs.get(tab.id).catch(() => null);
         if (!t || !/^https:\/\/mail\.google\.com\//.test(t.url || "")) break; // left Gmail: read nothing more
+        await refuseOtherSender(tab.id, from, where);
         const body = await inGmail(tab.id, KR6.gmailBodyText).catch(() => null);
         if (body) { code = KR6.extractGmailCode(body); continue; } // no code yet: it may still be loading
         // The row click didn't open it: the same conversation by its thread id (no click at all).

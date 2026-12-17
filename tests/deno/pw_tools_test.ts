@@ -71,6 +71,25 @@ Deno.test("playwright gmail: the newest message from the sender, within the wind
   assertEquals(codeFromRows(rows, { from: "vercel", since: 5 }, now), "482913");
   assertEquals(codeFromRows(rows, { from: "vercel", since: 1 }, now), null);
   assertEquals(codeFromRows(rows, { from: "nobody", since: 5 }, now), null);
+  const mail = (email: string, name: string, code: string) => ({
+    emails: [email],
+    name,
+    subject: `Your code is ${code}`,
+    snippet: "",
+    at: now - 1000,
+  });
+  // the display name never counts, nor a look-alike domain
+  for (const e of ["x@evil.example", "x@example.com.evil.example", "x@evil-example.example"]) {
+    assertEquals(codeFromRows([mail(e, "example", "111222")], { from: "example.com", since: 5 }, now), null, e);
+    assertEquals(codeFromRows([mail(e, "example.com", "111222")], { from: "example.com", since: 5 }, now), null, e);
+  }
+  assertEquals(
+    codeFromRows([mail("a@mail.example.com", "x", "111222")], { from: "example.com", since: 5 }, now),
+    "111222",
+  );
+  // two different matching senders: no guess
+  const two = [mail("a@example.com", "a", "111222"), mail("b@example.com", "b", "333444")];
+  assertEquals(codeFromRows(two, { from: "example.com", since: 5 }, now), null);
 });
 
 const HTML = `<!doctype html><title>Keys</title><button id=open>Create API Key</button>
