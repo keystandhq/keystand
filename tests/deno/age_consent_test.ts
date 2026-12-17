@@ -73,7 +73,7 @@ Deno.test("keystand consent with only terminal-1 says the text changed and offer
   // declining keeps the old consent, no age
   const h2 = await home();
   await put(h2, TERMINAL_PROFILE, "terminal-1");
-  assertEquals(await cmdConsent(ctx(h2).c, [], {}, term("")), 0);
+  assertEquals(await cmdConsent(ctx(h2).c, [], {}, term("n")), 0);
   assertEquals([(await terminalConsent(h2))?.version, await terminalAgeConfirmed(h2)], ["terminal-1", false]);
   // --json reports the flag and never asks
   const h3 = await home();

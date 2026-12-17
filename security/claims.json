@@ -274,7 +274,7 @@
     {
       "id": "settings-gate",
       "title": "You decide what automation may do",
-      "statement": "Signing in, signing up, reading emailed codes, opening magic links, real (debugger) clicks on sign-in pages, allowing pop-ups, and creating or revoking keys without asking are settings; keystand settings loosens them only for a person typing 'yes' at a terminal, projects and environment variables can only tighten them, and the defaults are the cautious ones.",
+      "statement": "Signing in, signing up, reading emailed codes, opening magic links, real (debugger) clicks on sign-in pages, allowing pop-ups, and creating or revoking keys without asking are settings; keystand settings loosens them only for a person at a terminal (typing 'yes', or answering keystand setup's one first-run question), projects and environment variables can only tighten them, and the defaults are the cautious ones.",
       "scope": ["cli", "helper", "extension"],
       "verify": {
         "read": [

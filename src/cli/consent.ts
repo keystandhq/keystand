@@ -40,6 +40,18 @@ export const DISCLOSURE: readonly string[] = [
 export const TERMS_LINE = "Terms: https://keystand.dev/terms/";
 export const QUESTION = "Let Keystand use your Chrome?";
 
+/** The one way setup and consent ask yes or no: Enter or y is yes, n is no. No answer at all (Ctrl-D) is no. */
+export function enterForYes(term: Term, pad = "     "): boolean {
+  for (let i = 0; i < 3; i++) {
+    const raw = term.ask(`${pad}Press Enter for yes, or n for no:`);
+    if (raw === null) return false;
+    const a = raw.trim().toLowerCase();
+    if (a === "" || a === "y" || a === "yes") return true;
+    if (a === "n" || a === "no") return false;
+  }
+  return false;
+}
+
 export const CONSENT_FIRST = "Keystand has your consent to automate Chrome only once you give it: keystand consent";
 
 export async function cmdConsent(
@@ -116,13 +128,13 @@ export async function cmdConsent(
   }
   failed(
     c,
-    "Not allowed: you didn't type yes, so nothing changed",
+    "Not allowed: you said no, so nothing changed",
     "keystand consent   (only if you want to allow it)",
   );
   return 2;
 }
 
-/** Show the disclosure and record a typed yes. The caller has checked there is a terminal.
+/** Show the disclosure and record a yes (Enter, y or yes). The caller has checked there is a terminal.
  * `step` is setup's "1/3  " in front of the question; without it (`keystand consent`) the terms line is shown. */
 export async function askConsent(c: Ctx, term: Term, now = () => Date.now(), step = ""): Promise<boolean> {
   const pad = "     ";
@@ -131,8 +143,7 @@ export async function askConsent(c: Ctx, term: Term, now = () => Date.now(), ste
   for (const l of DISCLOSURE) c.out(pad + l);
   if (!step) c.out(pad + TERMS_LINE);
   c.out("");
-  const a = (term.ask(`${pad}Type yes:`) ?? "").trim().toLowerCase();
-  if (a !== "yes") return false;
+  if (!enterForYes(term, pad)) return false;
   await recordTerminalConsent(c.home, TERMS_VERSION, now());
   return true;
 }

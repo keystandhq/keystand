@@ -2,14 +2,14 @@
 
 ## 1. What Keystand is
 
-Keystand gets an API key from a website, in the user's own Chrome, with one command, and puts it where the app reads
-it. It can sign in or sign up first, if the user's settings allow. It remembers every key it made, so it can check it,
+Keystand gets an API key from a website, in the user's own Chrome, with one command, and puts it where the app reads it.
+It can sign in or sign up first, if the user's settings allow. It remembers every key it made, so it can check it,
 rotate it and revoke it on the site. The agent never sees the key value.
 
 ## 2. How it works
 
-A CLI (`keystand`) talks to a helper on `127.0.0.1:8798` (`keystand-helper`). The helper decides and records
-everything. A browser side does the clicking.
+A CLI (`keystand`) talks to a helper on `127.0.0.1:8798` (`keystand-helper`). The helper decides and records everything.
+A browser side does the clicking.
 
 **Playwright path** ([docs/browser-backend.md](docs/browser-backend.md), [docs/playwright.md](docs/playwright.md))
 
@@ -39,9 +39,10 @@ stores, ledger, check, revoke rules) is the same. Engine 14 revoke modes run onl
 - **While working:** unit tests. `tools/test_quick.sh [touched slow test files]` (about 45 s), or one file.
 - **Before a release:** `tools/test_release.sh` (about 6 minutes: unit tests, static checks, a browser smoke set). It
   comes from the `fast-tests` branch; on a checkout that doesn't have it yet, run `tools/test_full.sh`.
-- Unit tests never need real keys, real vaults or the real `~/.keystand`. Suites and tiers: [docs/testing.md](docs/testing.md).
-- **Recipes and engine changes need a real run** on the site, with the effect checked independently (the site's key
-  list or API, the ledger, the store). Unit tests don't prove browser behaviour.
+- Unit tests never need real keys, real vaults or the real `~/.keystand`. Suites and tiers:
+  [docs/testing.md](docs/testing.md).
+- **Recipes and engine changes need a real run** on the site, with the effect checked independently (the site's key list
+  or API, the ledger, the store). Unit tests don't prove browser behaviour.
 - **A site counts as working only if all of this happened, on the published version, with an account new to that site:**
   1. Keystand signed up,
   2. `keystand get` made the key,
@@ -55,16 +56,17 @@ stores, ledger, check, revoke rules) is the same. Engine 14 revoke modes run onl
 
 ## 4. How we work
 
-- Branch off `dev` and merge back to `dev`. **Never push to `main` except as part of a release.** One exception: a change that only touches the website (`site/`, admin) can
-  go to `main`, because the site deploys from there. Merge `main` back into `dev` afterwards.
+- Branch off `dev` and merge back to `dev`. **Never push to `main` except as part of a release.** One exception: a
+  change that only touches the website (`site/`, admin) can go to `main`, because the site deploys from there. Merge
+  `main` back into `dev` afterwards.
 - Other sessions share checkouts. Never stash, reset, commit or discard files you didn't change.
 - Once per clone: `git config core.hooksPath tools/git-hooks` (the PII and key check on commits).
-- After editing `src/`, restart the helper (`deno task serve`; CLI from a checkout: `deno run -A src/cli/main.ts`). After
-  `extension/*`: `keystand reload`. After `src/extension/*.ts`: `deno task build`.
+- After editing `src/`, restart the helper (`deno task serve`; CLI from a checkout: `deno run -A src/cli/main.ts`).
+  After `extension/*`: `keystand reload`. After `src/extension/*.ts`: `deno task build`.
 - **Recipes** live in `keystandhq/keystand-recipes`; `deno task recipes` clones them into `recipes/`. Edit them on a
   branch there. **Its `main` is what gets signed and shipped to every user**: nothing lands on it unproven.
-- **`recipes.lock.json` pins a commit and its git tree.** After pushing recipe work, `deno task recipes update` and commit
-  the lock. Never hand-edit it or let `recipes/` float ([docs/recipes.md](docs/recipes.md#where-recipes-live)).
+- **`recipes.lock.json` pins a commit and its git tree.** After pushing recipe work, `deno task recipes update` and
+  commit the lock. Never hand-edit it or let `recipes/` float ([docs/recipes.md](docs/recipes.md#where-recipes-live)).
 - The Deno build has zero dependencies; only the Playwright runner compiles one in. No Python. In-page functions must be
   self-contained.
 - While exploring a site, **stop before the final create click** unless the human approved a key on that account (or
@@ -78,13 +80,17 @@ outward-facing step (push, release, deploy, npm, feed, tap, store) needs the mai
 one is not a yes to the next.
 
 1. `tools/test_release.sh` passes. `deno task ship` (read-only) shows what is behind.
-2. Bump `version` in `deno.json` and `extension/manifest.json`, `deno task compile`, commit, merge to main: `git push origin main`.
+2. Bump `version` in `deno.json` and `extension/manifest.json`, `deno task compile`, commit, merge to main:
+   `git push origin main`.
 3. `deno task release build`, then `deno task release sign && deno task release verify` (offline key, never on GitHub).
 4. GitHub release: `gh release create v<version> dist/release/* --generate-notes`.
-5. Website: `doppler run -p keystand -c dev --only-secrets CLOUDFLARE_API_TOKEN,CLOUDFLARE_ACCOUNT_ID -- deno task deploy:site` (`--dry-run` first).
+5. Website:
+   `doppler run -p keystand -c dev --only-secrets CLOUDFLARE_API_TOKEN,CLOUDFLARE_ACCOUNT_ID -- deno task deploy:site`
+   (`--dry-run` first).
 6. npm: `deno task publish:npm --dry-run`, then `deno task publish:npm` (the maintainer taps a passkey per package).
 7. Recipe feed: `deno task deploy:feed --dry-run`, then `deno task deploy:feed` (signs keystand-recipes `main`).
-8. Only when 4, 5 and 6 are live: `deno task release latest`, commit, feed again (this tells installed copies to update).
+8. Only when 4, 5 and 6 are live: `deno task release latest`, commit, feed again (this tells installed copies to
+   update).
 9. Homebrew tap, Context7, Chrome Web Store: steps 10 to 10c in the skill.
 10. `deno task ship` until nothing is red.
 
@@ -99,7 +105,8 @@ ps -o command= -p <pid>                            # must be the installed keyst
 grep -n -A3 '"runner"' ~/.keystand/browser.json    # no output = shipped keystand-playwright; a dir = a dev checkout
 ```
 
-Also look in `~/.keystand/recipes/`: a recipe there beats the feed. `keystand doctor` and `keystand pair list` say the rest.
+Also look in `~/.keystand/recipes/`: a recipe there beats the feed. `keystand doctor` and `keystand pair list` say the
+rest.
 
 ## 6. Rules that must never break
 
@@ -107,26 +114,32 @@ Short form. The full text is [docs/invariants.md](docs/invariants.md): **read th
 in that area.** Shortening here never loosens a rule there.
 
 **Secrets**
+
 - The agent never sees a key value. There is no reveal command; `look` and `rows` mask key-like text.
 - Never echo, log or commit a key, or put one on a command line or in a child's env.
 - Never write any part of a real key (first/last characters and masked displays included) into recipes, notes, briefs,
   docs, fixtures or commits.
-- Keys travel as `Secret`; revealed only into stdin, a request body or a 0600 temp file that is deleted. Stores run
-  only through `src/helper/stores/runner.ts`. Errors carry a fixed kind and step, never page text.
+- Keys travel as `Secret`; revealed only into stdin, a request body or a 0600 temp file that is deleted. Stores run only
+  through `src/helper/stores/runner.ts`. Errors carry a fixed kind and step, never page text.
 
 **Ledger and stores**
+
 - The ledger holds no secrets and no file paths.
 - Built-in store adapters only: no webhook, http, exec or script store, no plugins. Only the global config defines
   stores, endpoints or binaries; no env var redirects one.
-- No plaintext-file fallback. Every target store is ready before a mint; with nowhere safe to keep the key, refuse to mint.
+- No plaintext-file fallback. Every target store is ready before a mint; with nowhere safe to keep the key, refuse to
+  mint.
 - Delete from a store only what carries our marker and matching id (or a `.env` line that still hashes to ours).
 
 **Mint once**
+
 - A pending ledger row is written first. **A mint is never retried automatically**, and a `mints` step is never clicked
-  twice unless nothing at all happened after the first click. A failure at or after the mint may have made a key: no retry.
+  twice unless nothing at all happened after the first click. A failure at or after the mint may have made a key: no
+  retry.
 - Never fall back to another recipe mid-run. A working key is reused; several matches go to the human.
 
 **Revoke**
+
 - Only with certain or strong confidence, and confidence is never upgraded (sole exception: a human's `match --pick`).
 - Exactly one row, pinned by the ledger's identity and checked before the click. Never a row position or a name alone.
 - Confirm only in the dialog or page that belongs to that row and shows no other key. Native confirms: OK only on the
@@ -136,43 +149,49 @@ in that area.** Shortening here never loosens a rule there.
   30 days (or undated) takes a person's explicit yes for that key, never a setting.
 
 **Recipes and pages**
+
 - Recipes are declarative data. **No remote code, ever.** Only signed, verified feed data reaches users; the block list
   has no local override.
 - A recipe acts only on its own `domains`, capped by the baked registry (the domain ceiling). A key is never sent to a
   check URL off those domains.
-- Consent banners are declined or closed, never accepted. Native prompts are answered Cancel unless a rule says otherwise.
+- Consent banners are declined or closed, never accepted. Native prompts are answered Cancel unless a rule says
+  otherwise.
 - Trusted (CDP) input only for a revoke's delete click and, if the human enabled it, one provider chooser click.
 
 **Humans decide**
-- Consent and any loosening of a setting: only a human at a real TTY typing `yes`. Never an agent, `--json`, a flag or
-  an env var. `.keystand.json` only tightens. No policy or a broken one means the strictest.
-- Sign-in, sign-up, accepting terms, emailed codes and magic links happen only for a key the human asked for and only
-  as their settings allow (`sign_up`, `accept_terms` and `magic_links` are off by default). Provider pages get no raw
-  drive actions. An ambiguous account chooser is the human's.
+
+- Consent and any loosening of a setting: only a human at a real TTY. Never an agent, `--json`, a flag or an env var.
+  `keystand consent` and `keystand setup` take Enter as yes (and setup's 1/2/3 autonomy question defaults to 1, asked
+  once; decided 2026-12-17 by the maintainer); `keystand settings` takes a typed `yes`. `.keystand.json` only tightens.
+  No policy or a broken one means the strictest.
+- Sign-in, sign-up, accepting terms, emailed codes and magic links happen only for a key the human asked for and only as
+  their settings allow (`sign_up`, `accept_terms` and `magic_links` are off by default). Provider pages get no raw drive
+  actions. An ambiguous account chooser is the human's.
 - **Hard limits, never settings:** no solving or bypassing CAPTCHAs; no typing, reading or storing passwords; no payment
   details or paid plans; phone/SMS codes, passkeys and authenticator codes stay with the human.
 - Never drive mail, banking, brokerage or calendar tabs, beyond the narrow read of a verification code or sign-in link.
 
 **Helper and extension**
+
 - The helper binds to localhost, requires pairing and its header, and rejects web origins. Drive never clicks
   delete/revoke-like controls or creates a key outside the mint gate.
-- Chrome Web Store invariants: the extension fetches nothing but the helper on 127.0.0.1 (never a recipe or the feed), has
-  no always-on content scripts, does nothing before the one consent, and its permissions match
+- Chrome Web Store invariants: the extension fetches nothing but the helper on 127.0.0.1 (never a recipe or the feed),
+  has no always-on content scripts, does nothing before the one consent, and its permissions match
   [docs/store-listing.md](docs/store-listing.md).
 - Data written under the old names (Keyrack, KeyGal) must keep reading.
 
 ## 7. Where things are
 
-| Path | What |
-|---|---|
-| `src/cli/`, `src/helper/`, `src/core/` | the CLI, the 8798 helper (flow, stores, revoke), shared logic |
-| `src/playwright/`, `tools/pw_*.ts` | the Playwright runner |
-| `extension/`, `src/extension/` | the Keystand extension; the TS sources built into it |
-| `recipes/`, `recipes.lock.json` | clone of keystand-recipes at the locked commit (not tracked here) |
-| `sites/`, `patterns/`, `briefs/` | domain registry, key patterns (mirror changes in `tests/fixtures/masks/patterns.seed.json`), per-site facts |
-| `site/` | keystand.dev; `deno task site` builds it, voice in `site/STYLE.md` |
-| `tests/`, `tools/` | tests; test, release and deploy scripts |
-| `docs/` | start at [repo-layout](docs/repo-layout.md), [cli](docs/cli.md), [settings](docs/settings.md), [recipes](docs/recipes.md), [stores](docs/stores.md), [invariants](docs/invariants.md) |
+| Path                                   | What                                                                                                                                                                                  |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/cli/`, `src/helper/`, `src/core/` | the CLI, the 8798 helper (flow, stores, revoke), shared logic                                                                                                                         |
+| `src/playwright/`, `tools/pw_*.ts`     | the Playwright runner                                                                                                                                                                 |
+| `extension/`, `src/extension/`         | the Keystand extension; the TS sources built into it                                                                                                                                  |
+| `recipes/`, `recipes.lock.json`        | clone of keystand-recipes at the locked commit (not tracked here)                                                                                                                     |
+| `sites/`, `patterns/`, `briefs/`       | domain registry, key patterns (mirror changes in `tests/fixtures/masks/patterns.seed.json`), per-site facts                                                                           |
+| `site/`                                | keystand.dev; `deno task site` builds it, voice in `site/STYLE.md`                                                                                                                    |
+| `tests/`, `tools/`                     | tests; test, release and deploy scripts                                                                                                                                               |
+| `docs/`                                | start at [repo-layout](docs/repo-layout.md), [cli](docs/cli.md), [settings](docs/settings.md), [recipes](docs/recipes.md), [stores](docs/stores.md), [invariants](docs/invariants.md) |
 
 Private maintainer notes: a gitignored `CLAUDE.local.md` beside this file, and the private `keystand-internal` repo.
 After a test against a real site or store, upload the dev test log as `CLAUDE.local.md` says.

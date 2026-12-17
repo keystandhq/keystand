@@ -47,8 +47,22 @@ Deno.test("consent: a typed yes at a terminal is recorded once, with the version
   assertEquals((await readConsents(home)).length, 1);
 });
 
-Deno.test("consent: anything but yes records nothing and exits 2", async () => {
-  for (const a of ["", "y", "no", "YES please"]) {
+Deno.test("consent: Enter and y are yes", async () => {
+  for (const a of ["", "y", "YES"]) {
+    const { c, home } = await ctx();
+    assertEquals(await cmdConsent(c, [], {}, term(true, a)), 0, a);
+    assert(await terminalConsent(home), a);
+  }
+});
+
+Deno.test("consent: Ctrl-D (no answer at all) records nothing", async () => {
+  const { c, home } = await ctx();
+  assertEquals(await cmdConsent(c, [], {}, { ...term(true, ""), ask: () => null }), 2);
+  assertEquals(await terminalConsent(home), null);
+});
+
+Deno.test("consent: n or anything unclear records nothing and exits 2", async () => {
+  for (const a of ["n", "no", "what", "YES please"]) {
     const { c, home } = await ctx();
     assertEquals(await cmdConsent(c, [], {}, term(true, a)), 2, a);
     assertEquals(await terminalConsent(home), null, a);
@@ -97,14 +111,14 @@ Deno.test("the terms version in the consent text is legal/terms.md's", async () 
 });
 
 Deno.test("setup asks for the consent as its own step, and a no leaves it off", async () => {
-  for (const [answer, recorded] of [["yes", true], ["", false]] as const) {
+  for (const [answer, recorded] of [["", true], ["n", false]] as const) {
     const { c, home, out } = await ctx();
     const asked: string[] = [];
     const io: SetupIO = {
       term: {
         stdinTty: () => true,
         stdoutTty: () => true,
-        ask: (q) => (asked.push(q), q.includes("Type yes:") ? answer : ""),
+        ask: (q) => (asked.push(q), q.includes("Press Enter for yes") ? answer : ""),
       },
       home,
       cwd: `${home}/proj`,
@@ -114,7 +128,7 @@ Deno.test("setup asks for the consent as its own step, and a no leaves it off", 
     };
     await cmdSetup(c, [], {}, io);
     assert(out.join("\n").includes("Let Keystand use your Chrome?"), out.join("\n"));
-    assert(asked.some((q) => q.includes("Type yes:")));
+    assert(asked.some((q) => q.includes("Press Enter for yes")));
     assertEquals(!!(await terminalConsent(home)), recorded, answer);
   }
 });

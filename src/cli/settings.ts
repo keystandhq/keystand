@@ -237,6 +237,8 @@ interface Change {
   force: boolean;
   asJson: boolean;
   again: string;
+  /** the person at this terminal already answered the question that says what this allows (setup's 1/2/3) */
+  confirmed?: boolean;
   after: (d: Obj, key: string | null) => Obj | null;
   done: (key: string | null) => void | Promise<void>;
 }
@@ -276,21 +278,61 @@ async function change(c: Ctx, term: Term, ch: Change): Promise<number> {
       );
       return 2;
     }
-    const pa = P.checkProfiles(after.profilePolicy);
-    const items = loose.map(([n, who]) => {
-      const w = who[0];
-      return { name: n, value: P.effective(after.policy, undefined, w ? pa[w] : undefined)[0][n], who };
-    });
-    for (const l of confirmLines(items, detect("stdout"))) c.out(l);
-    const q = items.length === 1 ? "Type yes to allow it:" : `Type yes to allow these ${items.length}:`;
-    if ((term.ask(q) ?? "").trim() !== "yes") {
-      c.out("Not changed.");
-      return 1;
+    if (!ch.confirmed) {
+      const pa = P.checkProfiles(after.profilePolicy);
+      const items = loose.map(([n, who]) => {
+        const w = who[0];
+        return { name: n, value: P.effective(after.policy, undefined, w ? pa[w] : undefined)[0][n], who };
+      });
+      for (const l of confirmLines(items, detect("stdout"))) c.out(l);
+      const q = items.length === 1 ? "Type yes to allow it:" : `Type yes to allow these ${items.length}:`;
+      if ((term.ask(q) ?? "").trim() !== "yes") {
+        c.out("Not changed.");
+        return 1;
+      }
     }
   }
   await fs.writeAtomic0600(join(c.home, "config.json"), dumps(after, { indent: 2 }) + "\n");
   await ch.done(key);
   return 0;
+}
+
+/** What `keystand setup` offers as "how much can your agent do on its own?". */
+export const AUTONOMY: Record<"1" | "2" | "3", Partial<P.Policy>> = {
+  "1": P.PRESETS["trusted-defaults"],
+  "2": {
+    sign_up: false,
+    accept_terms: false,
+    mint_approval: "trusted",
+    revoke_approval: "popup",
+    delete_click_approval: "popup",
+  },
+  "3": {
+    sign_up: false,
+    accept_terms: false,
+    mint_approval: "popup",
+    revoke_approval: "popup",
+    delete_click_approval: "popup",
+  },
+};
+
+/** Save setup's answer. The numbered question is the confirmation, so there is no second "type yes"; it still takes a
+ * real terminal, and no command-line flag reaches this. */
+export function setAutonomy(c: Ctx, term: Term, choice: "1" | "2" | "3"): Promise<number> {
+  const vals = AUTONOMY[choice];
+  return change(c, term, {
+    name: Object.keys(vals),
+    profile: null,
+    force: false,
+    asJson: false,
+    again: "setup",
+    confirmed: true,
+    after: (d) => {
+      d.policy = { ...(d.policy ?? {}), ...vals };
+      return d;
+    },
+    done: () => {},
+  });
 }
 
 /** The Chrome profile spellings Keystand knows: sites/profiles files, per-profile settings, Playwright pairings. */

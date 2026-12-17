@@ -77,7 +77,7 @@ keystand add <site> --browser [--profile EMAIL] [--wait SEC]
 keystand label <id|prefix> NEW [--json]  # rename in the ledger (keystand.label/1); unique per site+account among live keys
 keystand perms <key_id|site> [--set p1,p2] [--add p] [--rm p] [--scope k=v] [--unscope k] [--json]
                                      # show/record a key's perms and scope (not checked with the site)
-keystand consent [withdraw] [--json]  # allow Keystand to automate Chrome (a typed yes at a terminal; the Playwright way needs it)
+keystand consent [withdraw] [--json]  # allow Keystand to automate Chrome (Enter for yes at a terminal; the Playwright way needs it)
 keystand terms <site> [--full] [--json]   # what signing up for the site means agreeing to, in Keystand's own words; what
                                       # nobody watched is "not checked yet". --full: the site's recorded wording and links
 keystand pair playwright   # finds the Chromes that have the Playwright Extension (Chrome, Beta, Canary, Chromium, any running --user-data-dir); several: asks which
@@ -338,11 +338,13 @@ printed or put in a URL, argv or env.
   session, takes `--profile`/`KEYSTAND_PROFILE` per call; `info --session NAME` asks about that session's own profile (a
   `--profile` still wins), so several connected profiles need no `--profile` there. `revoke` prefers the profile the
   ledger says made the key.
-- **Default profile:** `keystand settings set default_profile <email>` (a human at a terminal) makes a command that names no `--profile` run in that profile when several are connected, so agents never need to
-  name one. It comes after `--profile`, `--account` and the site's `profiles set` pin, before the "one signed in"
-  inference, and is only consulted with more than one connected profile. If it isn't connected: 409 `kind:
-  default-not-connected` (`get` exits 2), never another profile. Playwright: with several pairings and no `--profile`,
-  the default picks the pairing (not paired: kind `profile`). Clear it: `keystand settings unset default_profile`.
+- **Default profile:** `keystand settings set default_profile <email>` (a human at a terminal) makes a command that
+  names no `--profile` run in that profile when several are connected, so agents never need to name one. It comes after
+  `--profile`, `--account` and the site's `profiles set` pin, before the "one signed in" inference, and is only
+  consulted with more than one connected profile. If it isn't connected: 409 `kind:
+  default-not-connected` (`get`
+  exits 2), never another profile. Playwright: with several pairings and no `--profile`, the default picks the pairing
+  (not paired: kind `profile`). Clear it: `keystand settings unset default_profile`.
 - `keystand profiles scan [site...]` (default: every recipe) sends a **`probe` job** (engine 5) to each connected
   profile, one profile and one site at a time. `probeSite` in `background.js` never creates or clicks anything: recipe
   `loginCookie` presence first (no tab); else one background tab on `keysPage` (or `startUrl`), closed afterwards,

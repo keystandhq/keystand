@@ -128,11 +128,11 @@ does them; the Playwright runner keeps the same recipe rules itself ([browser-ba
   `siteKeyId` only pins the row and is never consent to revoke it. `revokeGate` allows revoking one only pinned by the
   site's own key id (never a name alone), exactly one row, every Revoke check below unchanged, and only with consent
   (D30, rewritten 2026-12-17, decided by the maintainer): unused 30+ days (or never used) = a popup click, or
-  `revoke_approval trusted`; used in the last 30 days, or undated by the site = a **warning, not a refusal**, but only
-  a person's explicit yes covers it: the popup card for that one key (name, the mask as the site shows it, last-used
-  date, "used N days ago; apps using it will stop working"), or a human typing yes at a real TTY in the CLI (never
-  `--json`, an agent or MCP). `revoke_approval trusted` never covers a recently used or undated found key
-  (`revokeTrusted`, and `revokeGate` refuses an approval `bySetting`); `trusted_own` never covers a found key.
+  `revoke_approval trusted`; used in the last 30 days, or undated by the site = a **warning, not a refusal**, but only a
+  person's explicit yes covers it: the popup card for that one key (name, the mask as the site shows it, last-used date,
+  "used N days ago; apps using it will stop working"), or a human typing yes at a real TTY in the CLI (never `--json`,
+  an agent or MCP). `revoke_approval trusted` never covers a recently used or undated found key (`revokeTrusted`, and
+  `revokeGate` refuses an approval `bySetting`); `trusted_own` never covers a found key.
   `keystand revoke --site S --discovered` is the walk-through (docs/cli.md). Checked before any other shortcut.
 - Clicks prefer elements inside an open dialog. Links with `target` open in the same tab.
 - Login detection: a password field alone isn't a login page; it takes a login-like URL, or a password field with a
@@ -214,13 +214,14 @@ does them; the Playwright runner keeps the same recipe rules itself ([browser-ba
   `mint_approval trusted` (set by the human) agents may create keys without asking; with `popup`/`terminal` they ask the
   user first. With `revoke_approval trusted_own` agents may autonomously revoke a Keystand-made key whose row they can
   pinpoint (by site key id, or label plus key suffix); anything else they ask about unless it is `trusted`. Same rules
-  for every setting: loosening only by a human at a real TTY typing `yes` (never `--json`, no flag); per-profile
+  for every setting: loosening only by a human at a real TTY typing `yes` (never `--json`, no flag; the one exception is
+  `keystand setup`'s first-run 1/2/3 question, where Enter is 1 = `trusted-defaults`, decided 2026-12-17); per-profile
   `profilePolicy`; `.keystand.json` only tightens; no env var loosens; computed at hand-out for the profile that runs
   the job; no policy or a broken one = the strictest. `settings set --all trusted-defaults` loosens the usual set with
   one yes. A setting only changes who consents: every row, domain, mint-once and injection check still runs, and a
   session that saw hidden instructions to an AI agent always asks in the popup.
 - **Terminal consent** (2026-12-16): `keystand consent` (and `keystand setup` step 1) records the same agreement the
-  extension's setup page asks for, as a typed `yes` at a real terminal (never `--json`, never an agent): one row in
+  extension's setup page asks for, as Enter or `y` at a real terminal (never `--json`, never an agent): one row in
   `consents.json` (profile `terminal`, version `terminal-2`; `terminal-1` rows stay valid but carry no age statement).
   The Playwright way has no page, so `pair playwright` and a Playwright `get` refuse (kind `consent`) until it exists.
   The extension's own page stays: the Chrome Web Store wants the disclosure in the extension. Docs:

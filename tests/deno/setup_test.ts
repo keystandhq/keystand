@@ -228,7 +228,7 @@ Deno.test("setup --json: where the machine stands, the snippet, nothing written,
 Deno.test("setup at a terminal, user scope: yes adds exactly our rule (never keystand-py's, even when one is on PATH)", async () => {
   const w = await world();
   await Deno.writeTextFile(`${w.home}/.claude/settings.json`, '{\n  "model": "opus"\n}\n');
-  const t = term(true, [["s to skip", "s"], ["or Enter to skip", "yes"]]);
+  const t = term(true, [["n to skip", "n"]]);
   const which = (n: string) => Promise.resolve(n === "keystand-py" ? "/usr/local/bin/keystand-py" : null);
   assertEquals(await cmdSetup(w.c, [], {}, io(w, t, { which })), 0);
   const s = JSON.parse(await Deno.readTextFile(`${w.home}/.claude/settings.json`));
@@ -239,28 +239,28 @@ Deno.test("setup at a terminal, user scope: yes adds exactly our rule (never key
   assert(text.includes("Claude Code won't ask before keystand commands now."), text);
   assert(/\n[✓✗…] .+\nNext: /.test(text), "the outcome and the next step");
   const rec = JSON.parse(await Deno.readTextFile(`${w.kr}/setup.json`));
-  assertEquals(Object.keys(rec).sort(), ["at", "schema", "version"], "nothing personal");
+  assertEquals(Object.keys(rec).sort(), ["at", "autonomy", "schema", "version"], "nothing personal");
   assertEquals(rec.at, "2026-12-08T10:00:00.000Z");
   // run again: already allowed, nothing asked about it
   w.outs.length = 0;
   const asked: string[] = [];
-  assertEquals(await cmdSetup(w.c, [], {}, io(w, term(true, [["s to skip", "s"]], asked), { which })), 0);
+  assertEquals(await cmdSetup(w.c, [], {}, io(w, term(true, [["n to skip", "n"]], asked), { which })), 0);
   assert(!w.outs.join("\n").includes("Let Claude Code"), "a step already done is not shown");
-  assert(!asked.some((q) => q.includes("or Enter to skip")));
+  assert(!asked.some((q) => q.includes("Press Enter")), "no question left");
 });
 
-Deno.test("setup at a terminal: only the user settings, from any folder; not yes: nothing", async () => {
+Deno.test("setup at a terminal: only the user settings, from any folder; n or anything unclear: nothing", async () => {
   const w = await world();
   await Deno.mkdir(`${w.proj}/sub`);
-  const t = term(true, [["s to skip", "s"], ["or Enter to skip", "yes"]]);
+  const t = term(true, [["n to skip", "n"]]);
   assertEquals(await cmdSetup(w.c, [], {}, io(w, t, { cwd: `${w.proj}/sub` })), 0);
   assertEquals(JSON.parse(await Deno.readTextFile(`${w.home}/.claude/settings.json`)), {
     permissions: { allow: [RULE] },
   });
   assert(!(await exists(`${w.proj}/.claude`)), "the project is untouched");
-  for (const a of ["", "y", "YES", "u"]) {
+  for (const a of ["n", "NO", "what"]) {
     const v = await world();
-    const t2 = term(true, [["s to skip", "s"], ["or Enter to skip", a]]);
+    const t2 = term(true, [["n to skip", "n"], ["Press Enter for yes", a]]);
     assertEquals(await cmdSetup(v.c, [], {}, io(v, t2)), 0);
     assert(!(await exists(`${v.home}/.claude/settings.json`)), a);
   }
@@ -268,14 +268,14 @@ Deno.test("setup at a terminal: only the user settings, from any folder; not yes
 
 Deno.test("setup: a fresh run at a terminal fits one screen (at most 25 non-empty lines)", async () => {
   const w = await world();
-  const t = term(true, [["s to skip", "s"]]);
+  const t = term(true, [["n to skip", "n"]]);
   const ask = t.ask;
   t.ask = (q) => (w.outs.push(q), ask(q)); // the questions are on the screen too
   await cmdSetup(w.c, [], {}, io(w, t, { os: "darwin" }));
   const lines = w.outs.join("\n").split("\n").filter((l) => l.trim());
   assert(lines.length <= 25, lines.join("\n"));
   const text = lines.join("\n");
-  for (const h of ["1/3  Let Keystand use your Chrome?", "2/3  What can your agent", "3/3  Let Claude Code run"]) {
+  for (const h of ["1/3  Let Keystand use your Chrome?", "2/3  How much can your agent", "3/3  Let Claude Code run"]) {
     assert(text.includes(h), text);
   }
   assert(!/permissions|Cursor|Codex|\/docs\//.test(text), text);
@@ -284,7 +284,7 @@ Deno.test("setup: a fresh run at a terminal fits one screen (at most 25 non-empt
 Deno.test("setup: invalid settings.json is refused with a message and the snippet; the file stays", async () => {
   const w = await world();
   await Deno.writeTextFile(`${w.home}/.claude/settings.json`, "{oops");
-  const t = term(true, [["s to skip", "s"], ["or Enter to skip", "yes"]]);
+  const t = term(true, [["n to skip", "n"]]);
   assertEquals(await cmdSetup(w.c, [], {}, io(w, t)), 0);
   assertEquals(await Deno.readTextFile(`${w.home}/.claude/settings.json`), "{oops");
   assert(!(await exists(`${w.home}/.claude/settings.json${BACKUP_SUFFIX}`)));
@@ -296,9 +296,9 @@ Deno.test("setup: invalid settings.json is refused with a message and the snippe
 Deno.test("setup: no Claude Code here (no ~/.claude, no claude on PATH): no question, two steps", async () => {
   const w = await world(false);
   const asked: string[] = [];
-  assertEquals(await cmdSetup(w.c, [], {}, io(w, term(true, [["s to skip", "s"]], asked))), 0);
+  assertEquals(await cmdSetup(w.c, [], {}, io(w, term(true, [["n to skip", "n"]], asked))), 0);
   const text = w.outs.join("\n");
-  assert(text.includes("2/2  What can your agent"), text);
+  assert(text.includes("2/2  How much can your agent"), text);
   assert(!text.includes("Claude Code"), text);
   assert(!(await exists(`${w.home}/.claude`)));
   // claude on PATH alone counts as Claude Code
@@ -350,7 +350,7 @@ Deno.test("setup: with no extension and no Playwright on this OS it opens the we
     opened.push(u);
     return Promise.resolve(true);
   };
-  const yes = () => term(true, [["s to skip", "s"], ["Type yes:", "yes"]]);
+  const yes = () => term(true, [["n to skip", "n"]]);
   const w = await world(false);
   await cmdSetup(w.c, [], {}, io(w, term(false), { open, os: "linux" }));
   assertEquals(opened, [], "an agent's shell opens nothing");
@@ -372,21 +372,38 @@ Deno.test("setup: with no extension and no Playwright on this OS it opens the we
   assertEquals(opened, [SETUP_URL]);
 });
 
-Deno.test("setup: approvals go through settings' own TTY yes; telemetry is a line, not a question", async () => {
-  const w = await world(false);
+Deno.test("setup: how much the agent can do is one numbered question, Enter is everything, no second yes", async () => {
+  const run = async (answer: string | null) => {
+    const w = await world(false);
+    const asked: string[] = [];
+    const t = term(true, [["n to skip", "n"]], asked);
+    const ask = t.ask;
+    t.ask = (q) => q.includes("Press Enter for 1") ? (asked.push(q), answer) : ask(q);
+    assertEquals(await cmdSetup(w.c, [], {}, io(w, t)), 0);
+    assert(!asked.some((q) => /type yes|telemetry/i.test(q)), asked.join("\n"));
+    const cfg = JSON.parse(await Deno.readTextFile(`${w.kr}/config.json`).catch(() => "{}"));
+    return { w, policy: cfg.policy ?? {} };
+  };
+  const all = (await run("")).policy;
+  assertEquals([all.sign_up, all.mint_approval, all.revoke_approval], [true, "trusted", "trusted_own"]);
+  assertEquals((await run("1")).policy, all);
+  const some = await run("2");
+  assertEquals([some.policy.sign_up, some.policy.mint_approval, some.policy.revoke_approval], [
+    false,
+    "trusted",
+    "popup",
+  ]);
+  const every = (await run("3")).policy;
+  assertEquals([every.sign_up, every.mint_approval, every.revoke_approval], [false, "popup", "popup"]);
+  // Ctrl-D and nonsense change nothing
+  assertEquals((await run(null)).policy, {});
+  assertEquals((await run("7")).policy, {});
+  // answered once: running setup again never asks, so a stray Enter can't loosen it
   const asked: string[] = [];
-  const t = term(true, [["s to skip", "s"], [">", "t"], ["Type yes to allow", "yes"]], asked);
-  assertEquals(await cmdSetup(w.c, [], {}, io(w, t)), 0);
-  const cfg = JSON.parse(await Deno.readTextFile(`${w.kr}/config.json`));
-  assertEquals(cfg.policy.mint_approval, "trusted");
-  assert(w.outs.join("\n").includes("Accept terms"), "the confirmation says what is loosened");
-  assert(!asked.some((q) => /telemetry|\boff\b/i.test(q)));
-  // without the settings' yes, nothing loosens
-  const v = await world(false);
-  const t2 = term(true, [["s to skip", "s"], [">", "t"], ["Type yes to allow", "no"]]);
-  await cmdSetup(v.c, [], {}, io(v, t2));
-  const c2 = await Deno.readTextFile(`${v.kr}/config.json`).catch(() => "{}");
-  assertEquals(JSON.parse(c2).policy?.mint_approval, undefined);
+  await cmdSetup(some.w.c, [], {}, io(some.w, term(true, [["n to skip", "n"]], asked)));
+  assert(!asked.some((q) => q.includes("Press Enter for 1")));
+  const after = JSON.parse(await Deno.readTextFile(`${some.w.kr}/config.json`));
+  assertEquals(after.policy.revoke_approval, "popup");
 });
 
 // ---------------------------------------------------------------- doctor and init (the real CLI, a temp HOME)

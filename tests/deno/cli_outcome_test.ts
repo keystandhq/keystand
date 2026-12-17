@@ -258,7 +258,7 @@ Deno.test("outcome: setup fresh, said no, helper down, all done", async () => {
   const run = async (o: { consent?: boolean; yes?: boolean; up?: boolean; pairs?: string[] }) => {
     const t = await ctx(o.consent ?? false, o.pairs);
     const io: SetupIO = {
-      term: { stdinTty: () => true, stdoutTty: () => true, ask: (q) => (q.includes("yes") && o.yes ? "yes" : "") },
+      term: { stdinTty: () => true, stdoutTty: () => true, ask: (q) => (q.includes("for yes") && !o.yes ? "n" : "") },
       home: `${t.home}/user`,
       cwd: t.home,
       which: () => Promise.resolve(null),

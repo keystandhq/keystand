@@ -14,17 +14,21 @@ Keystand setup
      It will      sign in, make API keys, delete them,
                   read sign-in codes from your email
      Good to know keys are saved in .env, which your agents can read
+     You confirm  you are 18 or older. If a site asks, Keystand confirms that for you
 
-     Type yes:
+     Press Enter for yes, or n for no:
 
-2/3  What can your agent do on its own?
+2/3  How much can your agent do on its own?
 
-     Enter   Ask me before every new key or delete
-     t       Sign up, make keys and delete them without asking me
+     1  Everything: sign up and accept sites' terms, make keys, delete the keys it made
+     2  Make keys, but ask me before signing up or deleting
+     3  Ask me every time
+
+     Press Enter for 1, or type 2 or 3:
 
 3/3  Let Claude Code run keystand without asking you each time?
 
-     Type yes, or Enter to skip:
+     Press Enter for yes, or n for no:
 
 Anonymous usage stats are on. Turn off: keystand settings set anonymous_telemetry off
 
@@ -32,13 +36,15 @@ Anonymous usage stats are on. Turn off: keystand settings set anonymous_telemetr
 Next: keystand pair playwright
 ```
 
-1. **Chrome.** The same agreement the extension asks for on its setup page, recorded only on a typed `yes`
-   (`keystand consent` does the same alone, with the terms link; `keystand consent withdraw` takes it back). One line
-   goes in `~/.keystand/consents.json`.
-2. **Approvals.** Enter keeps what is set (the safe defaults on a new install). `t` runs
-   `keystand settings set --all trusted-defaults`, which lists everything it loosens (accepting sites' terms included)
-   and asks for its own `yes` ([settings.md](settings.md)).
-3. **Claude Code**, only when `~/.claude/` exists or `claude` is on `PATH` and it doesn't allow keystand yet. `yes` adds
+Every yes/no question is the same: Enter or `y` is yes, `n` is no, and no answer at all (Ctrl-D) is no.
+
+1. **Chrome.** The same agreement the extension asks for on its setup page (`keystand consent` asks it alone, with the
+   terms link; `keystand consent withdraw` takes it back). One line goes in `~/.keystand/consents.json`.
+2. **Approvals.** Enter or `1` is `trusted-defaults`, the same as `keystand settings set --all trusted-defaults`. `2`
+   lets agents make keys and keeps sign-up and deleting on ask. `3` asks for all of it. This answer is the confirmation,
+   so there is no second `yes`. It is asked once: a later `keystand setup` never changes it
+   ([settings.md](settings.md)).
+3. **Claude Code**, only when `~/.claude/` exists or `claude` is on `PATH` and it doesn't allow keystand yet. Yes adds
    exactly `Bash(keystand:*)` to `permissions.allow` in `~/.claude/settings.json`. The old file is copied to
    `settings.json.keystand-bak` first; indent, key order and trailing newline are kept; a symlink is written through;
    invalid JSON is refused. Undo: delete that entry. Other agents' settings are never touched.
