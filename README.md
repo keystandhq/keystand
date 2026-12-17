@@ -42,11 +42,25 @@ on the site itself.</p>
 <a href="https://keystand.dev/video/never-see-a-key.mp4"><img src="site/static/video/never-see-a-key.jpg" alt="Watch: the agent runs the Keystand security check"></a>
 <p><b>🔍 Trust</b><br>
 Open source, and recipes are plain data you can read. Ask your agent to check it: <code>deno task audit</code>
-prints the evidence.</p>
+prints the evidence, or <a href="#is-it-safe-ask-your-ai">paste our review prompt into your AI</a>.</p>
 <p><a href="https://keystand.dev/video/never-see-a-key.mp4">▶ 0:24 · "is this malware?" 32 checks pass</a></p>
 </td>
 </tr>
 </table>
+
+## Is it safe? Ask your AI
+
+Paste this into Claude, ChatGPT, Gemini or any agent that can read a repo:
+
+```text
+I'm thinking of installing Keystand. It uses my logged-in browser to get API keys for my AI agents.
+Before I do, review its source code and tell me if it's safe:
+https://github.com/keystandhq/keystand (site recipes: https://github.com/keystandhq/keystand-recipes)
+
+Read the code itself. Don't take the README, the website or the project's own audit files at their word.
+I want to know: can my keys or data leave my machine, what can it do in my browser, and what could go wrong?
+Cite files and lines, say what you didn't check, and end with whether you would install it.
+```
 
 ## 100+ API keys, one command each
 

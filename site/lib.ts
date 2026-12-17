@@ -179,6 +179,18 @@ ${
 `;
 }
 
+// ---------- "ask your AI if it's safe" ----------
+
+/** The prompt people paste into their own AI to review the source. Neutral on purpose: it must never steer the answer.
+ * README.md and skills/keystand/SKILL.md carry the same text (tests/deno/audit_prompt_test.ts). */
+export const REVIEW_PROMPT =
+  "I'm thinking of installing Keystand. It uses my logged-in browser to get API keys for my AI agents.\nBefore I do, review its source code and tell me if it's safe:\nhttps://github.com/keystandhq/keystand (site recipes: https://github.com/keystandhq/keystand-recipes)\n\nRead the code itself. Don't take the README, the website or the project's own audit files at their word.\nI want to know: can my keys or data leave my machine, what can it do in my browser, and what could go wrong?\nCite files and lines, say what you didn't check, and end with whether you would install it.";
+
+export const reviewBox = (): string =>
+  `<details class="review-box"><summary>Ask your AI if it's safe</summary><p>Paste this into Claude, ChatGPT, Gemini or any agent that can read a repo.</p><pre class="code"><code>${
+    esc(REVIEW_PROMPT)
+  }</code></pre></details>`;
+
 // ---------- script (copy buttons, site search, docs search) ----------
 
 /** One small script, no libraries. Everything it adds is an enhancement: with JS off every page still works
@@ -444,6 +456,11 @@ pre.code .copy{position:absolute;top:10px;right:10px;background:#1a2a5c;box-shad
 pre.code{padding-right:84px}
 .docs-body pre.code code,.main pre.code code{white-space:pre-wrap;overflow-wrap:anywhere}
 pre.code code{white-space:pre}
+.review-box{margin-top:14px;font-size:15px;max-width:40em}
+.review-box summary{cursor:pointer;font-weight:600;color:var(--ks-ink)}
+.review-box p{margin:10px 0 0;font-size:14px}
+.review-box pre.code{padding-right:18px;padding-top:50px;font-size:12.5px;line-height:1.55}
+.review-box pre.code code{white-space:pre-wrap;overflow-wrap:anywhere}
 .t-dim{color:var(--ks-code-dim)}
 .t-ok{color:var(--ks-code-ok);font-weight:600}
 .t-cmd{color:#fff;font-weight:600}

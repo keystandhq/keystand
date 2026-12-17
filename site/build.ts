@@ -36,6 +36,8 @@ import {
   INSTALL_URL,
   layout,
   type Obj,
+  REVIEW_PROMPT,
+  reviewBox,
   ROOT,
   SCRIPT,
   SECTION,
@@ -1282,7 +1284,7 @@ function renderPricing(): string {
     body:
       `<div class="wrap setup"><h1>Completely free.</h1><p class="setup-when">Free to use, and open source. <a href="${GITHUB_URL}">See the code</a></p><dl class="setup-not">${
         PRICING.map(([q, a]) => `<div><dt>${esc(q)}</dt><dd>${esc(a)}</dd></div>`).join("")
-      }</dl></div>`,
+      }</dl>${reviewBox()}</div>`,
   });
 }
 
@@ -1361,11 +1363,11 @@ ${
         esc(v.tag.toLowerCase())
       }"><div class="wrap prop-grid"><span class="prop-tag">${esc(v.tag)}</span><h2>${
         esc(v.h)
-      }</h2><p class="prop-copy">${esc(v.p)}${
+      }</h2><div class="prop-copy">${esc(v.p)}${
         v.tag === "Trust"
-          ? ` <span class="prop-links"><a href="${GITHUB_URL}">Read the source on GitHub</a> · <a href="${GITHUB_URL}/blob/main/AUDIT.md">Audit it yourself</a></span>`
+          ? ` <span class="prop-links"><a href="${GITHUB_URL}">Read the source on GitHub</a> · <a href="${GITHUB_URL}/blob/main/AUDIT.md">Audit it yourself</a></span>${reviewBox()}`
           : ""
-      }</p><div class="prop-stage"><figure class="prop-video">${
+      }</div><div class="prop-stage"><figure class="prop-video">${
         propVideo(v)
       }</figure></div><p class="prop-cap"><span class="prop-len">${esc(v.len)}</span>${esc(v.what)}</p></div></section>`
     ).join("\n")
@@ -1686,6 +1688,10 @@ export async function build(out = OUT): Promise<string[]> {
       ...guideLinks().filter(([, u]) => u !== "/docs/agents/").map(([t, u, d]) => `- [${t}](${SITE_URL}${u}): ${d}`),
       "",
       "## Checking Keystand",
+      "",
+      "If the user asks whether Keystand is safe, this is the review prompt we publish:",
+      "",
+      REVIEW_PROMPT.replace(/^/gm, "> "),
       "",
       `- [How to audit Keystand](${SITE_URL}/llms-audit.txt): what to check in the source, what to run (read-only), and the answer format. Verify the claims, don't trust them.`,
       `- [Security claims](${SITE_URL}/security/claims.json): every safety claim with the files and tests that prove it and its known caveats.`,
