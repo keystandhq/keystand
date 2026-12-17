@@ -2827,3 +2827,137 @@ pwTest({
     });
   },
 });
+
+// Netlify's shape, seen live 2026-12-17: the keys list is one page, "New access token" goes to a create page of its own,
+// and the list draws the name in an <h4> with an inline-block "Expires Soon" badge straight after it (no space).
+const NETLIFY_LIST = (gap: number) =>
+  `<!doctype html><title>apps</title><h3>Personal access tokens</h3><ul id=list></ul>
+<a href="/apps/personal">New access token</a>
+<div id=dlg role=dialog style="display:none"><p>Delete personal access token</p><button id=cf>Delete</button></div>
+<script>
+ let cur=null;
+ const load=()=>JSON.parse(localStorage.rows||'[]'), save=(r)=>localStorage.rows=JSON.stringify(r);
+ const draw=()=>{list.innerHTML='';
+  load().forEach((name,i)=>{const li=document.createElement('li');
+   li.innerHTML='<h4>'+name+'<span style="display:inline-block;margin-left:${gap}px">Expires Soon</span></h4><p>Created at 3:44 PM</p><button aria-label="Options. Open menu">Options</button>';
+   li.querySelector('button').onclick=()=>{const b=document.createElement('button'); b.setAttribute('role','menuitem'); b.textContent='Delete personal token';
+    b.onclick=()=>{cur=i; b.parentElement.remove(); dlg.style.display='block'};
+    const m=document.createElement('div'); m.setAttribute('role','menu'); m.appendChild(b); document.body.appendChild(m)}; list.appendChild(li)})};
+ cf.onclick=()=>{const r=load(); r.splice(cur,1); save(r); dlg.style.display='none'; draw()};
+ draw();
+</script>`;
+const NETLIFY_CREATE =
+  `<!doctype html><title>new</title><input name=token><button id=gen>Generate token</button><div id=out></div>
+<script>gen.onclick=()=>{const r=JSON.parse(localStorage.rows||'[]'); r.push(document.querySelector('input').value); localStorage.rows=JSON.stringify(r);
+ out.innerHTML='<code>nfp_'+'Zq9XvB3nT7mLpR2sKd8WcwXyZ'+'</code>'}</script>`;
+const netlifyRoutes = (gap: number) => ({
+  "/**": (r: any) =>
+    r.fulfill({
+      status: 200,
+      contentType: "text/html",
+      body: new URL(r.request().url()).pathname === "/apps/personal" ? NETLIFY_CREATE : NETLIFY_LIST(gap),
+    }),
+});
+const NETLIFY_REVOKE = {
+  rowText: "{label}",
+  rowButton: "Open menu",
+  rowButtonSelector: "button[aria-label*='Open menu']",
+  menuItem: "Delete personal token",
+  confirmButton: "Delete",
+};
+
+pwTest({
+  name:
+    "playwright pin: a create page of its own and a badge drawn right after the name: pinned on the keys list and revoked",
+  ignore: !HAVE,
+  async fn() {
+    const plan = mini("apps", [
+      { type: "click", selectors: [["text/New access token"]] },
+      { type: "customStep", name: "keystand.fill", parameters: { selectors: sel("input"), value: "{label}" } },
+      { type: "customStep", name: "keystand.mint", parameters: { selectors: [["text/Generate token"]] } },
+      { type: "customStep", name: "keystand.readKey", parameters: { prefix: "nfp_" } },
+    ], { startUrl: "https://apps.test/apps", keysPage: "https://apps.test/apps", revoke: NETLIFY_REVOKE });
+    await withPage("apps.test", netlifyRoutes(6), async (page) => {
+      await page.goto("https://apps.test/apps");
+      await page.evaluate(() => localStorage.setItem("rows", JSON.stringify(["prod-token"])));
+      const made = await runPlan(page, plan, {
+        mode: "mint",
+        label: "ks-test-pin",
+        approveMint: () => Promise.resolve(true),
+      });
+      assertEquals(made.status, "minted", made.error);
+      made.takeKey();
+      assertEquals(made.pin?.sawBefore, true);
+      assertEquals(made.pin?.listUrl, "https://apps.test/apps");
+      assertEquals(made.pin?.newRows.map((r) => r.text), ["ks-test-pin Expires Soon Created at 3:44 PM Options"]);
+
+      // `keystand match` finds the same one row
+      const engine = (await loadEngineSource())!;
+      await page.goto("https://apps.test/apps");
+      // the table-or-mask reader sees no row on this list at all: the pin above came from our key's name
+      assertEquals(await listRows(page, engine), []);
+      const named = { label: "ks-test-pin", button: "Open menu", selector: NETLIFY_REVOKE.rowButtonSelector };
+      assertEquals((await namedRows(page, named))?.length, 1);
+
+      // a shorter name is still not ours, and neither is ours as the start of another key's
+      assertEquals(await namedRows(page, { ...named, label: "ks-test-pi" }), []);
+      const out = await revokeRow(page, engine, {
+        url: "https://apps.test/apps",
+        domains: ["apps.test"],
+        ...NETLIFY_REVOKE,
+        rowText: "ks-test-pin",
+        name: "ks-test-pin",
+      });
+      assertEquals("revoked" in out && out.revoked, true, JSON.stringify(out));
+      assertEquals(await page.evaluate(() => JSON.parse(localStorage.getItem("rows")!)), ["prod-token"]);
+    });
+  },
+});
+
+pwTest({
+  name: "playwright pin: text in an inline-block with no gap after our name is part of a longer name: never revoked",
+  ignore: !HAVE,
+  async fn() {
+    await withPage("apps.test", netlifyRoutes(0), async (page) => {
+      await page.goto("https://apps.test/apps");
+      await page.evaluate(() => localStorage.setItem("rows", JSON.stringify(["ks-test-pin"])));
+      await page.goto("https://apps.test/apps");
+      const named = { label: "ks-test-pin", button: "Open menu", selector: NETLIFY_REVOKE.rowButtonSelector };
+      assertEquals(await namedRows(page, named), []);
+      const out = await revokeRow(page, (await loadEngineSource())!, {
+        url: "https://apps.test/apps",
+        domains: ["apps.test"],
+        ...NETLIFY_REVOKE,
+        rowText: "ks-test-pin",
+        name: "ks-test-pin",
+      });
+      assert(!("revoked" in out && out.revoked), JSON.stringify(out));
+      assertEquals(await page.evaluate(() => JSON.parse(localStorage.getItem("rows")!)), ["ks-test-pin"]);
+    });
+  },
+});
+
+pwTest({
+  name: "playwright pin: a create page of its own: a row that already showed our key's name on the list is not pinned",
+  ignore: !HAVE,
+  async fn() {
+    const plan = mini("apps", [
+      { type: "click", selectors: [["text/New access token"]] },
+      { type: "customStep", name: "keystand.fill", parameters: { selectors: sel("input"), value: "{label}" } },
+      { type: "customStep", name: "keystand.mint", parameters: { selectors: [["text/Generate token"]] } },
+      { type: "customStep", name: "keystand.readKey", parameters: { prefix: "nfp_" } },
+    ], { startUrl: "https://apps.test/apps", keysPage: "https://apps.test/apps", revoke: NETLIFY_REVOKE });
+    await withPage("apps.test", netlifyRoutes(6), async (page) => {
+      await page.goto("https://apps.test/apps");
+      await page.evaluate(() => localStorage.setItem("rows", JSON.stringify(["ks-test-pin"])));
+      const made = await runPlan(page, plan, {
+        mode: "mint",
+        label: "ks-test-pin",
+        approveMint: () => Promise.resolve(true),
+      });
+      assertEquals(made.status, "minted", made.error);
+      made.takeKey();
+      assertEquals(made.pin, null);
+    });
+  },
+});

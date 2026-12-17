@@ -13,6 +13,7 @@ import { urlOn } from "../core/pyurl.ts";
 import { defaultLabel } from "../core/labels.ts";
 import {
   type KeyRow,
+  type ListBefore,
   listPageOf,
   loadEngineSource,
   type Named,
@@ -473,9 +474,21 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
   let rowsBefore = null as KeyRow[] | null; // the keys list as it was at the create click
   let mintPage = "";
   let named = null as Named | null; // set at the create click when no row showed the new key's name yet
-  const namedBefore = async () => {
+  const nameUnseen = async (): Promise<Named | null> => {
     const n: Named = { label, button: plan.rowFind?.button ?? null, selector: plan.rowFind?.selector ?? null };
-    named = plan.rowFind && (await namedRows(page, n))?.length === 0 ? n : null;
+    return plan.rowFind && (await namedRows(page, n))?.length === 0 ? n : null;
+  };
+  const namedBefore = async () => {
+    named = await nameUnseen();
+  };
+  // the recipe's keys list, pictured once while the run is on it and before the create click: a site that creates on a
+  // page of its own has no rows there to compare with
+  let listBefore = null as ListBefore | null;
+  const noteList = async () => {
+    if (listBefore || mintTried || mode !== "mint" || !engine || !plan.keysPage) return;
+    if (!urlOn(page.url(), plan.domains) || listPageOf(page.url()) !== listPageOf(plan.keysPage)) return;
+    const rows = await rowsBeforeMint(page, engine);
+    if (rows) listBefore = { url: plan.keysPage, rows, named: await nameUnseen() };
   };
   let code = null as string | null; // the emailed code, for {code} in a later fill
   let noCodeAsked = false;
@@ -548,6 +561,7 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
     let toRead = false; // the create press was the terms page's Continue: the recipe's own create steps are not run
     for (const [i, s] of plan.steps.entries()) {
       cur = i;
+      await noteList();
       if (!mintTried) {
         const g = await termsMint(i);
         if (g === "canary") return done("canary-ok");
@@ -584,6 +598,7 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
         plan.keysPage ?? null,
         (u) => urlOn(u, plan.domains),
         named,
+        listBefore,
       ).catch(() => null);
     }
     return done(minted ? "minted" : "ran", key ? { keyLength: key.length, keyMask: mask(key), pin } : {});
