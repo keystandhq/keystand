@@ -458,6 +458,14 @@ export async function pwMint(
       // signed up, signed in, already had a session or unknown: for the key's history (core/signin.ts)
       ...signinEvents(d),
       ...traceOf(d),
+      ...(d.rehearsal && typeof d.rehearsal === "object"
+        ? {
+          rehearsal: {
+            found: (d.rehearsal as Obj).found === true,
+            url: typeof (d.rehearsal as Obj).url === "string" ? (d.rehearsal as Obj).url : null,
+          },
+        }
+        : {}),
       ...(pin
         ? {
           newRows: rows.slice(0, 5),

@@ -141,8 +141,15 @@ in that area.** Shortening here never loosens a rule there.
 
 **Revoke**
 
-- Only with certain or strong confidence, and confidence is never upgraded (sole exception: a human's `match --pick`).
-- Exactly one row, pinned by the ledger's identity and checked before the click. Never a row position or a name alone.
+- Only with certain or strong confidence, and confidence is never upgraded (sole exceptions: a human's `match --pick`;
+  and the name-alone case below, which is revoked without upgrading anything).
+- Exactly one row, pinned by the ledger's identity and checked before the click. Never a row position. Never a name
+  alone, with one exception (decided 2026-12-17 by the maintainer): a key with no pinned row may be found by its label
+  when BOTH (1) Keystand generated that label itself, at random, recorded at the mint (`labelGenerated`; a user's or
+  agent's `--label` never qualifies) and (2) the rehearsal right after that mint, which clicks nothing, found exactly
+  one row with that name, recorded on the key (`rehearsal.found`). Never a discovered, imported or adopted key. At revoke
+  it is still exactly one row, every other identity the ledger has is checked, any ambiguity refuses, and
+  `revoke_approval trusted_own` does not cover it (`nameAlonePin`, `src/helper/sitekeys.ts`).
 - Confirm only in the dialog or page that belongs to that row and shows no other key. Native confirms: OK only on the
   recipe's exact `nativeConfirm` text.
 - Never retried; one at a time. Verified gone afterwards. Site first, then stores (a `oneKey` rotate has its own order).

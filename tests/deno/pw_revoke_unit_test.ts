@@ -230,3 +230,36 @@ Deno.test('goneLook: an empty list that goes on to invite a new key, or says "yo
   assertEquals(await see(tavily, { emptyCanProve: false }), false, "it said so before the press");
   assertEquals(await see(tavily, { others: ["a", "b"], left: [] }), false, "other keys were on the list");
 });
+
+Deno.test("goneLook: a list with no empty sentence proves the last key by its own counter going from 1 to 0, and nothing less", async () => {
+  const page = (n: string) =>
+    `Keys\nAPI keys ${n}\nA key acts as the user it's linked to.\nCreate an API key\nCreate key`;
+  const see = async (text: string, over: Partial<Parameters<typeof goneLook>[0]> = {}, loading = false) =>
+    (await goneLook({
+      pinned: true,
+      overlay: false,
+      goneStatus: false,
+      ended: false,
+      others: [],
+      headers: [],
+      left: [],
+      emptyCanProve: true,
+      samePage: true,
+      countBefore: 1,
+      text,
+      ...over,
+    }, () => Promise.resolve(loading))).empty;
+  assertEquals(await see(page("0")), true);
+  assertEquals(await see("API keys\n0\nCreate key"), true, "over two lines");
+  assertEquals(await see(page("1")), false, "still counts our key");
+  assertEquals(await see(page("10")), false);
+  assertEquals(await see("API keys\nCreate key"), false, "no counter: a list that did not load");
+  assertEquals(await see("API keys 0\nTokens 2"), false, "two counters that disagree");
+  assertEquals(await see(page("0"), {}, true), false, "a skeleton counts 0 while it loads");
+  assertEquals(await see(page("0"), { samePage: false }), false, "another page");
+  assertEquals(await see(page("0"), { countBefore: null }), false, "it never counted our key");
+  assertEquals(await see(page("0"), { countBefore: 0 }), false, "it said 0 with our row on it");
+  assertEquals(await see(page("0"), { countBefore: 2 }), false, "there was another key");
+  assertEquals(await see(page("0"), { others: ["prod", "ci"] }), false, "other rows were on the list");
+  assertEquals(await see(page("0"), { overlay: true }), false);
+});

@@ -13,6 +13,7 @@ import { expiredProof } from "../core/expire.ts";
 import { renderRowText } from "../core/recipe/lint_v1.ts";
 import { urlOn } from "../core/pyurl.ts";
 import { rowStable } from "./rows.ts";
+import { findKeyRow, nameDrawn } from "./row_finder.ts";
 import { needsLogin, type PwLocator, type PwPage } from "./run.ts";
 import type { PwPlan } from "./plan.ts";
 
@@ -307,6 +308,8 @@ export async function goneLook(
     emptyCanProve: boolean;
     /** the page is still the one our row was pressed on (origin and path): an empty page elsewhere is not the list */
     samePage?: boolean;
+    /** what the list's own counter ("API keys 1") read with our row on it, before the press; null: it has none */
+    countBefore?: number | null;
     text: string;
   },
   loading: () => Promise<boolean>,
@@ -331,7 +334,22 @@ export async function goneLook(
   const empty = !drawn && l.emptyCanProve &&
     (!(l.overlay || l.pinned) || !others.length || onlyHeadings) &&
     (EMPTY_LIST_RE.test(l.text) || (l.samePage === true && EMPTY_LIST_MORE_RE.test(l.text)));
-  return { drawn, empty };
+  // or the list counts itself and draws nothing when empty (Anthropic: "API keys 0" over a create button, no sentence):
+  // the counter read 1 beside our row and reads 0 now, at the list's own address, with no other key's row before
+  const counted = !drawn && !empty && !l.overlay && !l.goneStatus && !others.length && l.samePage === true &&
+    l.countBefore === 1 && keyCount(l.text) === 0 && !await loading();
+  return { drawn, empty: empty || counted };
+}
+
+/** The number a keys list's heading gives for itself ("API keys 3", also over two lines); null when there is none, or
+ * several that disagree. */
+export function keyCount(text: string): number | null {
+  const found = new Set(
+    [...text.matchAll(/^[ \t]*(?:api |access )?(?:keys|tokens)[ \t]*\n?[ \t]*(\d+)[ \t]*$/gim)].map((m) =>
+      Number(m[1])
+    ),
+  );
+  return found.size === 1 ? [...found][0] : null;
 }
 
 type DataResponse = {
@@ -500,7 +518,14 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
     // the key list loads late on some sites: wait for it to hold the same rows twice in a row. A menu's <li>s hold still
     // long before that, so when the row is found by its text, stable rows without it are waited on for up to 25 s
     const rowText = pin ? pin.rowText : renderRowText(rv.rowText, o.label, o.key);
-    const collect = () => collectRows(page, rv.rowButton, rv.rowButtonSelector, pin ? pin.rowText ?? o.label : rowText);
+    // A list this reader has no rows for (plain divs behind a stale row selector): the finder's row joins them as one
+    // more candidate, and the ledger's identity decides about it as about any other. It is never a match by itself.
+    let found = false;
+    const collect = async () => {
+      const read = await collectRows(page, rv.rowButton, rv.rowButtonSelector, pin ? pin.rowText ?? o.label : rowText);
+      if (!pin || !o.label || !found) return read;
+      return await withFoundRow(page, read, o.label);
+    };
     const find = async (rows: PageRow[], strict: boolean): Promise<Found> => {
       if (pin) return await pin.find(page, rows, strict);
       return findRow(rows, o.key, o.prefix ?? "", o.label, rowText, strict);
@@ -519,6 +544,10 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
       await page.waitForTimeout(700);
     }
     if (pin && await pin.loggedOut(page)) return { status: "needs-login", reason: "signed out" };
+    if (pin && o.label && !strong(await find(rows, false)) && (await findKeyRow(page, o.label)).ok) {
+      found = true;
+      rows = await collect();
+    }
     if (!rows.length) return need("the key list did not load");
 
     const first = await find(rows, true);
@@ -560,10 +589,13 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
     let btn: PwLocator;
     if (rv.rowButtonSelector) {
       btn = inRow.locator(rv.rowButtonSelector);
+      let byFinder: PwLocator | null = null;
       if ((await btn.count()) !== 1) {
-        return need(`the row button selector matched ${await btn.count()} elements, not one`);
+        byFinder = await controlByFinder(page, row.n, o.label, !!rv.menuItem);
+        if (!byFinder) return need(`the row button selector matched ${await btn.count()} elements, not one`);
+        btn = byFinder;
       }
-      if (rv.rowButton) {
+      if (rv.rowButton && !byFinder) {
         let name = `${await btn.innerText().catch(() => "")} ${
           await btn.getAttribute("aria-label").catch(() => "") ??
             ""
@@ -579,8 +611,11 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
       const b = inRow.getByRole("button", { name: rv.rowButton!, exact: false }).or(
         inRow.getByRole("link", { name: rv.rowButton!, exact: false }),
       ).or(inRow.locator(byLabel(rv.rowButton!)));
-      if ((await b.count()) !== 1) return need(`${await b.count()} controls named ${rv.rowButton} in the row, not one`);
-      btn = b;
+      if ((await b.count()) !== 1) {
+        const f = await controlByFinder(page, row.n, o.label, !!rv.menuItem);
+        if (!f) return need(`${await b.count()} controls named ${rv.rowButton} in the row, not one`);
+        btn = f;
+      } else btn = b;
     }
     if (rv.nativeConfirm) {
       dp.on("dialog", onDialog);
@@ -624,6 +659,7 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
     // the page did not already say so beside our row (another section's "No Configuration Keys")
     const beforeText = await bodyText(page);
     let emptyCanProve = !EMPTY_LIST_RE.test(beforeText) && !EMPTY_LIST_MORE_RE.test(beforeText);
+    const countBefore = keyCount(beforeText);
     let alone = true;
     for (const r of now) {
       if (r.n === row.n || !alone) continue;
@@ -871,7 +907,8 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
         ended = true;
         return false;
       }
-      return f.present;
+      // a row only the finder could see is gone only when our name is no longer drawn either
+      return f.present || (found && await nameDrawn(page, o.label));
     };
     let still = await there();
     for (let w = 0; still && w < 9; w++) {
@@ -942,6 +979,7 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
         left: after.map((r) => rowStable(r.text)),
         emptyCanProve,
         samePage: listPageOf(page.url()) === pressedOn,
+        countBefore,
         text: listText ?? text,
       }, () => stillLoading(page));
       // or the list's own data came back without it: the only key, on a list whose empty state we have no words for
@@ -1104,6 +1142,43 @@ async function stillLoading(page: PwPage): Promise<boolean> {
 async function bodyText(page: PwPage): Promise<string> {
   const p = page as unknown as { evaluate(f: () => string): Promise<string> };
   return await p.evaluate(() => document.body?.innerText ?? "").catch(() => "");
+}
+
+/** `read`, plus the row the finder sees for `label` when none of them is it. */
+async function withFoundRow(page: PwPage, read: PageRow[], label: string): Promise<PageRow[]> {
+  if (!(await findKeyRow(page, label)).ok) return read;
+  const text = await (page as unknown as {
+    evaluate(f: (n: number) => string | null, n: number): Promise<string | null>;
+  }).evaluate((n: number) => {
+    const row = document.querySelector<HTMLElement>("[data-ks-found-row]");
+    if (!row) return null;
+    const rows = Array.from(document.querySelectorAll("[data-ks-row]"));
+    if (rows.some((r) => r === row || r.contains(row) || row.contains(r))) return null;
+    row.setAttribute("data-ks-row", String(n));
+    return row.innerText.replace(/\s+/g, " ").trim().slice(0, 300);
+  }, read.length).catch(() => null);
+  if (!text) return read;
+  return [...read, {
+    n: read.length,
+    text,
+    display: (text.match(MASK_RE) ?? [])[0]?.replace(/\s*(?:key\s+)?ending\s+in\s*/i, "") ?? null,
+  }];
+}
+
+/** The finder's control, only when its row is the row already pinned as ours (data-ks-row=n). A control that only opens
+ * something (a menu, an unnamed icon) is taken only when the recipe then names the menu item. */
+async function controlByFinder(page: PwPage, n: number, label: string, menu: boolean): Promise<PwLocator | null> {
+  const f = await findKeyRow(page, label);
+  if (!f.ok || (f.kind !== "delete" && !menu)) return null;
+  const same = await (page as unknown as { evaluate(f: (n: number) => boolean, n: number): Promise<boolean> })
+    .evaluate((n: number) => {
+      const mine = document.querySelector(`[data-ks-row="${n}"]`);
+      const row = document.querySelector("[data-ks-found-row]");
+      const ctl = document.querySelector("[data-ks-found-ctl]");
+      if (!mine || !row || !ctl || !mine.contains(ctl)) return false;
+      return mine === row || mine.contains(row) || row.contains(mine);
+    }, n).catch(() => false);
+  return same ? page.locator("[data-ks-found-ctl]") : null;
 }
 
 /** What a newly opened confirm dialog says that belongs to another row of the list: that row's name, or a masked key

@@ -90,6 +90,17 @@ type Ident = { siteKeyId: string } | { display: string } | { rowText: string } |
 const wholeIn = (text: string, name: string) =>
   new RegExp(`(^|[^A-Za-z0-9_\\-])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^A-Za-z0-9_\\-]|$)`).test(text);
 
+async function ownText(page: PwPage, n: number, name: string): Promise<boolean> {
+  const p = page as unknown as { evaluate(f: (a: [number, string]) => boolean, a: [number, string]): Promise<boolean> };
+  return await p.evaluate(([n, name]: [number, string]) => {
+    const row = document.querySelector(`[data-ks-row="${n}"]`);
+    if (!row) return false;
+    const w = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+    for (let t = w.nextNode(); t; t = w.nextNode()) if ((t.textContent ?? "").trim() === name) return true;
+    return false;
+  }, [n, name] as [number, string]).catch(() => false) === true;
+}
+
 /** The ledger's identity as runRevoke's row finder. `seen` keeps what the pinned row showed at the last strict look: the
  * helper compares it with the ledger's display afterwards. */
 /** The ledger kept one half of a `<head>****...<tail>` mask, from before that was read as one display (engine.js oldForm). */
@@ -129,7 +140,11 @@ function ledgerPin(
             return none("the matched row shows a different masked key", true, strict);
           }
           // row text is a substring match: once ours is gone, "name" is found in "name-2". Our name must be there whole.
-          if (a.name && squash(ident.rowText).includes(squash(a.name)) && !wholeIn(row.text, a.name)) {
+          // a badge glued to the name reads "<name>Read Only" (Upstash): the name as a text of its own is whole too
+          if (
+            a.name && squash(ident.rowText).includes(squash(a.name)) && !wholeIn(row.text, a.name) &&
+            !await ownText(page, row.n, a.name)
+          ) {
             return none("the matched row shows a longer name than our key's", true, strict);
           }
           if (a.name && !wholeIn(row.text, a.name) && rows.some((r) => r !== row && wholeIn(r.text, a.name!))) {
