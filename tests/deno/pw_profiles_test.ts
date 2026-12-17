@@ -89,16 +89,56 @@ Deno.test("the token in the environment is never paired or stored as another pro
   assertEquals((await findPwToken("Default", s.io, x.home))?.token, HOME_TOKEN);
 });
 
+const signedIn = (p: string) => Promise.resolve(EMAILS[p] ?? null);
+
 Deno.test("which Chrome a run uses: the named one, else the one that made the key, else the default", async () => {
   const { home } = await two();
   const b = await readBrowser(home);
-  assertEquals(pwProfileFor(b, {}), { profile: "Default" });
-  assertEquals(pwProfileFor(b, { named: "JANE@work.example" }), { profile: "Profile 2" });
-  assertEquals(pwProfileFor(b, { named: "Profile 2" }), { profile: "Profile 2" });
-  assertEquals(pwProfileFor(b, { made: "Profile 2" }), { profile: "Profile 2" });
-  assertEquals(pwProfileFor(b, { made: null }), { profile: "Default" });
-  assert("error" in pwProfileFor(b, { named: "someone@else.example" }));
-  assert("error" in pwProfileFor(b, { made: "Profile 9" }));
+  const pick = (o: { named?: string; made?: string | null }) => pwProfileFor(b, o, signedIn);
+  assertEquals(await pick({}), { profile: "Default" });
+  assertEquals(await pick({ named: "JANE@work.example" }), { profile: "Profile 2" });
+  assertEquals(await pick({ named: "Profile 2" }), { profile: "Profile 2" });
+  assertEquals(await pick({ made: "Profile 2" }), { profile: "Profile 2" });
+  assert("error" in await pick({ named: "someone@else.example" }));
+  assert("error" in await pick({ named: "Profile 9" }));
+  assert("error" in await pick({ made: "Profile 9" }));
+});
+
+Deno.test("a named email never falls back to the only pairing when that pairing has no recorded account", async () => {
+  const b = { backend: "playwright" as const, playwright: { profile: "Default", at: "x", where: "keychain" as const } };
+  const r = await pwProfileFor(b, { named: "jane@example.com" }, signedIn);
+  assert("error" in r);
+  assert((r as { error: string }).error.includes('keystand pair playwright --profile "jane@example.com"'));
+  // not even when that Chrome happens to be signed in as the email: the pairing has to have recorded it
+  assert("error" in await pwProfileFor(b, { named: "jane@example.com" }, signedIn));
+  assertEquals(await pwProfileFor(b, { named: "Default" }, signedIn), { profile: "Default" });
+  assert("error" in await pwProfileFor(b, { named: "Profile 3" }, signedIn));
+});
+
+Deno.test("a named email needs the paired Chrome to be signed in as it now", async () => {
+  const { home } = await two();
+  const b = await readBrowser(home);
+  const named = { named: "jane@work.example" };
+  assert("error" in await pwProfileFor(b, named, () => Promise.resolve("someone@else.example")));
+  assert("error" in await pwProfileFor(b, named, () => Promise.resolve(null)));
+});
+
+Deno.test("a revoke or match runs in the Chrome the key was made in, or not at all", async () => {
+  const { home } = await two();
+  const b = await readBrowser(home);
+  const pick = (o: { named?: string; made?: string | null }) => pwProfileFor(b, o, signedIn);
+  // made by an account no pairing has: not the default
+  assert("error" in await pick({ made: "someone@else.example" }));
+  assertEquals(await pick({ made: "jane@work.example" }), { profile: "Profile 2" });
+  // naming another paired profile doesn't move it
+  assert("error" in await pick({ made: "Profile 2", named: "Default" }));
+  assert("error" in await pick({ made: "Profile 2", named: "jane@example.com" }));
+  assertEquals(await pick({ made: "Profile 2", named: "jane@work.example" }), { profile: "Profile 2" });
+  // a row that doesn't say, with several paired: refused; with one there is nothing else it could be
+  assert("error" in await pick({ made: null }));
+  assertEquals(await pwProfileFor({ backend: "playwright", playwright: b.playwright }, { made: null }, signedIn), {
+    profile: "Default",
+  });
 });
 
 Deno.test("the runner is told the profile folder", async () => {
