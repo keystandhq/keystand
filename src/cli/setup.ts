@@ -1,12 +1,11 @@
 // `keystand setup [--json]`: the one-time first run on a machine (docs/setup.md). Then `keystand init` per project.
-// Six short steps, each skippable: 1. helper + extension (running? paired? which Chrome profiles), 2. approvals
-// (keep the safe defaults or the trusted-defaults preset, through `settings set --all` and its own TTY yes),
-// 3. anonymous telemetry (on by default, `off` turns it off), 4. coding-agent permissions (Claude Code: add exactly
-// Bash(keystand:*) to permissions.allow, user or project scope, only after a human types yes at a real terminal;
-// other agents get a pointer to their docs, never an edit), 5. the next step.
+// At a terminal it is up to three one-screen questions, only the ones still open, numbered as shown: 1. the consent
+// to automation, 2. approvals (keep, or the trusted-defaults preset through `settings set --all` and its own TTY yes),
+// 3. Claude Code: add exactly Bash(keystand:*) to permissions.allow of the user settings, only on a typed yes. A helper
+// that isn't running, start at sign-in and an extension waiting to pair get one short question each before them.
 // Without a terminal (an agent's shell) or with --json it changes nothing: it reports where the machine stands and
-// prints the snippet to add by hand, and exits 2 while something is left for the human.
-// Writes: ~/.keystand/setup.json (when it ran and which version; nothing personal), and, on yes, one Claude Code
+// exits 2 while something is left for the human.
+// Writes: ~/.keystand/setup.json (when it ran and which version; nothing personal), and, on yes, the user's Claude Code
 // settings file (after a copy to settings.json.keystand-bak). Never the agent's other settings, never anything broader.
 import { readBrowser } from "./browser.ts";
 import * as fs from "../core/fs.ts";
@@ -44,6 +43,8 @@ export interface SetupIO {
   now: () => Date;
   /** start the helper at sign-in (src/cli/autostart.ts); absent in tests that don't exercise it */
   autostart?: AutostartApi | null;
+  /** Deno.build.os unless a test says otherwise */
+  os?: string;
   /** open a web page in the default browser; false when it couldn't. Absent: the address is only printed. */
   open?: (url: string) => Promise<boolean>;
 }
@@ -232,19 +233,6 @@ export async function setupRecord(home: string): Promise<Obj | null> {
   }
 }
 
-// ---------------------------------------------------------------- other agents (no edits, just where to look)
-export const OTHER_AGENTS: [string, string][] = [
-  ["Cursor", "add keystand to the agent's command allowlist (https://cursor.com/docs/agent/tools/terminal)"],
-  [
-    "Codex CLI",
-    'a prefix_rule(pattern=["keystand"]) in ~/.codex/rules/ (https://developers.openai.com/codex/rules)',
-  ],
-  [
-    "Gemini CLI",
-    'a policy rule for run_shell_command with commandPrefix "keystand" (https://geminicli.com/docs/reference/policy-engine)',
-  ],
-];
-
 // ---------------------------------------------------------------- the command
 const PRESET = "trusted-defaults";
 
@@ -302,29 +290,6 @@ async function gather(c: Ctx, io: SetupIO): Promise<State> {
   };
 }
 
-const SAFE = [
-  "Why this is safe: an allowed keystand command still can't loosen a setting (that needs you at a terminal",
-  "typing yes), mint and revoke approvals still apply, and no keystand command shows an agent a key value",
-  "(keystand add refuses without a terminal).",
-];
-const CHAINS = "Claude Code still asks when keystand is chained (&&, ;), piped, or inside $(...): agents should " +
-  "call keystand on its own.";
-
-function short(v: P.Value | undefined): string {
-  return v === undefined
-    ? "?"
-    : Array.isArray(v)
-    ? (v.join(",") || "none")
-    : typeof v === "boolean"
-    ? (v ? "on" : "off")
-    : v;
-}
-
-function approvalsLine(s: Record<string, P.Value>): string {
-  return ["mint_approval", "revoke_approval", "sign_in", "sign_up", "accept_terms"]
-    .map((k) => `${k} ${short(s[k])}`).join(", ");
-}
-
 const tilde = (p: string, home: string) => p.startsWith(home + "/") ? "~" + p.slice(home.length) : p;
 
 export async function cmdSetup(c: Ctx, rest: string[], flags: Flags, io: SetupIO = realIO(c)): Promise<number> {
@@ -362,200 +327,133 @@ export async function cmdSetup(c: Ctx, rest: string[], flags: Flags, io: SetupIO
     ));
     return left ? 2 : 0;
   }
-  const ask = (q: string) => tty ? (io.term.ask(q) ?? "").trim() : "";
-  const H = (n: number, t: string) => c.out(`\n${n}. ${t}`);
-  c.out("Keystand setup: once per machine. Then run keystand init in each project. Press Enter to skip any step.");
-  if (!tty) c.out("(No terminal: nothing will be changed. Showing where this machine stands.)");
-
-  // 1. helper + extension
-  H(1, "Your browser and the helper");
+  const ask = (q: string) => (io.term.ask(q) ?? "").trim();
+  const os = io.os ?? Deno.build.os;
+  const playwrightOs = os === "darwin" || os === "windows";
   let s = st;
   const br = await readBrowser(c.home);
   const pw = br.backend === "playwright" && br.playwright ? br.playwright : null;
-  if (s.helper !== "running") {
-    c.out("   Keystand isn't running. Start it:");
-    c.out("     keystand start      (from a checkout: deno task serve)");
-    if (tty && ask("   Press Enter once it's running (s to skip):").toLowerCase() !== "s") s = await gather(c, io);
-  }
-  if (s.helper === "running") {
-    c.out("   helper: running on 127.0.0.1:8798");
-    if (pw) {
-      c.out(
-        `   browser: Microsoft's Playwright Extension, Chrome profile "${pw.profile}"` +
-          (pw.account ? ` (${pw.account})` : "") + (pw.chromeDir ? ` in ${pw.chromeDir}` : ""),
-      );
-    }
-    if (pw) c.out("   Not that Chrome? keystand pair playwright finds the others.");
-    else if (!s.paired.length) {
-      c.out("   No extension is connected yet. The last step shows how to add one.");
-      c.out("   If you already have the Keystand extension, its popup shows a 6-digit code.");
-      if (tty) {
-        for (let i = 0; i < 3; i++) {
-          const code = ask("   Type the code (Enter to skip):");
-          if (!code) break;
-          if (!/^\d{6}$/.test(code)) {
-            c.out("   That isn't 6 digits.");
-            continue;
-          }
-          const [pc, r] = await io.call("POST", "/pair/confirm", { code }, 10000);
-          if (pc === 200) {
-            c.out(`   paired: Chrome profile ${r?.profile ?? "?"}`);
-            s = await gather(c, io);
-            break;
-          }
-          c.out(`   ${r?.error ?? `the helper said ${pc}`}`);
-        }
-      } else c.out("   Then: keystand pair <code>");
-    }
-    for (const p of s.paired) c.out(`   paired: ${p.profile}` + (s.profiles.includes(p.profile) ? " (connected)" : ""));
-  } else if (!tty) c.out("   Then pair the extension: keystand pair <the code its popup shows>");
-  // start at sign-in: asked once (the answer is kept in setup.json), the default is yes
   let autostartChoice: string | undefined = (await setupRecord(c.home))?.autostart;
-  if (io.autostart) {
-    const now = await io.autostart.status();
-    if (now === "on") autostartChoice = "on";
-    else if (!tty) c.out("   Start the helper when you sign in: keystand autostart on");
-    else if (autostartChoice !== "declined" && autostartChoice !== "on") {
-      const a = ask("   Start the helper when you sign in to this computer? [Y/n]:").toLowerCase();
-      if (a === "n" || a === "no") {
-        autostartChoice = "declined";
-        c.out("   Not set up. Later: keystand autostart on");
-      } else {
-        try {
-          c.out(`   Done (${await io.autostart.on()}). Remove it any time: keystand autostart off`);
-          autostartChoice = "on";
-        } catch (e) {
-          c.out(`   Couldn't set it up (${(e as Error).message}). Try later: keystand autostart on`);
-        }
-      }
-    }
-  }
+  const autostart = io.autostart ? await io.autostart.status() : null;
+  if (autostart === "on") autostartChoice = "on";
 
-  // 2. consent: the same agreement the extension's setup page asks for; the Playwright way has no page, so it is given here
-  H(2, "Allow automation");
-  s = { ...s, consent: await terminalConsent(c.home) };
-  if (s.consent) c.out(`   Allowed on ${s.consent.agreedAt.slice(0, 10)}.`);
-  else if (tty) {
-    c.out("   The Keystand extension asks on its own setup page. The Playwright way has no page, so you give it here.");
-    await askConsent(c, io.term, () => io.now().getTime(), "   ");
-  } else c.out("   Not given yet. At a terminal: keystand consent");
-
-  // 3. approvals
-  H(3, "What agents may do without asking");
-  c.out(`   now: ${approvalsLine(s.settings)}`);
-  if (s.preset) c.out(`   ${PRESET} is already on. Change one: keystand settings set <name> <value>`);
-  else {
-    c.out(
-      pw
-        ? "   Safe defaults: each new key or revoke needs your yes (you run the command at a terminal); agents never sign up."
-        : "   Safe defaults: agents ask you (in the Keystand popup) before each new key or revoke and never sign up.",
-    );
-    c.out(
-      `   ${PRESET}: agents sign in and up, accept terms, make keys and revoke the ones Keystand made, without asking.`,
-    );
-    if (tty && ask(`   Type t to see and confirm ${PRESET}, Enter to keep the safe defaults:`).toLowerCase() === "t") {
-      await cmdSettings(c, ["set", PRESET], { "--all": true }, io.term);
-    } else if (!tty) c.out(`   You can switch later: keystand settings set --all ${PRESET}`);
-  }
-
-  // 4. telemetry
-  H(4, "Anonymous telemetry");
-  if (s.telemetry.on) {
-    c.out(
-      "   On: once a day, the command, site and outcome (no keys, accounts, IP or ID). See it: keystand telemetry show",
-    );
-    if (tty && ask("   Type off to turn it off, Enter to keep it:").toLowerCase() === "off") {
-      await cmdSettings(c, ["set", "anonymous_telemetry", "off"], {}, io.term);
-    } else if (!tty) c.out("   Off: keystand settings set anonymous_telemetry off");
-  } else c.out(`   Off (${s.telemetry.why}).`);
-
-  // 5. coding agents
-  H(5, "Your coding agent");
-  const cl = s.claude;
-  if (!cl.detected) c.out("   Claude Code: not found here.");
-  else if (cl.allowed) {
-    const f = cl.files.find((x) => x.covers)!;
-    c.out(`   Claude Code: already allows keystand commands (${tilde(f.path, io.home)}).`);
-  } else {
-    c.out("   Claude Code asks you before every shell command, so each keystand get needs a click.");
-    c.out(`   Allow Keystand's commands (${cl.rules.join(", ")}) and nothing else?`);
-    for (const l of SAFE) c.out(`   ${l}`);
-    const uPath = userSettings(io.home), pPath = projectSettings(await projectDir(io.cwd));
-    let path: string | null = null;
-    if (tty) {
-      const a = ask(
-        `   u = every project (${tilde(uPath, io.home)}), p = this repo only (${
-          tilde(pPath, io.home)
-        }), Enter to skip:`,
-      ).toLowerCase();
-      path = a === "u" ? uPath : a === "p" ? pPath : null;
-    }
-    if (path) {
-      const shown = tilde(path, io.home);
-      if (ask(`   Type yes to add ${cl.rules.join(" and ")} to permissions.allow in ${shown}:`) !== "yes") {
-        c.out("   Not changed.");
-      } else {
-        try {
-          const r = await writeAllow(path, cl.rules);
-          if (!r.added.length) c.out(`   Already there: nothing changed in ${shown}.`);
-          else {
-            c.out(
-              `   Added ${r.added.join(", ")} to ${shown}` + (r.backup ? ` (before: ${tilde(r.backup, io.home)})` : ""),
-            );
-            c.out(`   Undo: delete ${r.added.map((x) => `"${x}"`).join(", ")} from permissions.allow in ${shown}.`);
-          }
-        } catch (e) {
-          if (!(e instanceof SettingsJsonError)) throw e;
-          c.out(`   Not changed: ${shown} can't be read safely (${e.message}). Fix it, or add this yourself:`);
-          for (const l of snippet(cl.rules).split("\n")) c.out(`     ${l}`);
-        }
-      }
-    } else {
+  if (!tty) {
+    c.out("Keystand setup is for you, at a terminal. Nothing was changed.");
+    if (s.helper !== "running") c.out("  Keystand isn't running: keystand start");
+    if (!s.consent) c.out("  Chrome isn't allowed yet: keystand consent");
+    if (!pw && !s.paired.length) {
       c.out(
-        tty
-          ? "   Skipped. To add it yourself, put this in ~/.claude/settings.json (or .claude/settings.json in a repo):"
-          : "   Add this yourself to ~/.claude/settings.json (or .claude/settings.json in a repo), or run keystand setup in a terminal:",
+        playwrightOs ? "  Chrome isn't connected: keystand pair playwright" : `  Chrome isn't connected: ${SETUP_URL}`,
       );
-      for (const l of snippet(cl.rules).split("\n")) c.out(`     ${l}`);
     }
-    c.out(`   ${CHAINS}`);
+    if (s.claude.detected && !s.claude.allowed) c.out("  Claude Code asks before every keystand command");
+    return left ? 2 : 0;
   }
-  c.out("   Other agents (Keystand doesn't edit their settings):");
-  for (const [n, t] of OTHER_AGENTS) c.out(`     ${n}: ${t}`);
 
-  // 5. next
-  H(6, "Next");
-  if (!pw && !s.paired.length) {
-    const opened = tty && io.open ? await io.open(SETUP_URL) : false;
-    c.out(
-      `   Add the extension to Chrome. ${opened ? "The steps just opened in your browser" : "The steps"}: ${SETUP_URL}`,
-    );
-    if (Deno.build.os === "darwin" || Deno.build.os === "windows") {
-      if (!(await terminalConsent(c.home))) {
-        c.out("   You skipped step 2. Before connecting, allow it: keystand consent");
-      }
-      c.out("   Then connect it: keystand pair playwright");
+  c.out("Keystand setup");
+  c.out("");
+  if (s.helper !== "running") {
+    if (ask("Keystand isn't running. Run keystand start, then press Enter (s to skip):").toLowerCase() !== "s") {
+      s = await gather(c, io);
     }
   }
-  c.out("   In each project: keystand init");
-  c.out("   Then, before getting keys: keystand plan <site> [<site>...]");
-  if (tty) {
-    await fs.mkdirp(c.home, 0o700);
-    await fs.writeAtomic0600(
-      join(c.home, SETUP_FILE),
-      JSON.stringify(
-        {
-          ...(await setupRecord(c.home) ?? {}), // keep what else lives here (the first-run tour state)
-          schema: SETUP_SCHEMA,
-          at: io.now().toISOString(),
-          version: VERSION,
-          ...(autostartChoice ? { autostart: autostartChoice } : {}),
-        },
-        null,
-        2,
-      ) + "\n",
-    );
-    return 0;
+  // start at sign-in: asked once (the answer is kept in setup.json), the default is yes
+  if (io.autostart && autostart !== "on" && autostartChoice !== "declined" && autostartChoice !== "on") {
+    const a = ask("Start Keystand when you log in? [Y/n]:").toLowerCase();
+    if (a === "n" || a === "no") autostartChoice = "declined";
+    else {
+      try {
+        await io.autostart.on();
+        autostartChoice = "on";
+      } catch (e) {
+        c.out(`Couldn't (${(e as Error).message}). Later: keystand autostart on`);
+      }
+    }
   }
-  return left ? 2 : 0;
+  // the Keystand extension, only when it is waiting to pair (its popup shows the code then)
+  if (s.helper === "running" && !pw && !s.paired.length && s.pending.length) {
+    c.out("The Keystand extension wants to connect.");
+    for (let i = 0; i < 3; i++) {
+      const code = ask("Type the 6-digit code from its popup (Enter to skip):");
+      if (!code) break;
+      if (!/^\d{6}$/.test(code)) {
+        c.out("That isn't 6 digits.");
+        continue;
+      }
+      const [pc, r] = await io.call("POST", "/pair/confirm", { code }, 10000);
+      if (pc === 200) {
+        c.out(`Connected: ${r?.profile ?? "?"}\n`);
+        s = await gather(c, io);
+        break;
+      }
+      c.out(String(r?.error ?? `the helper said ${pc}`));
+    }
+  }
+
+  // the questions still open, numbered as they are shown
+  const cl = s.claude;
+  const steps = [!s.consent, !s.preset, cl.detected && !cl.allowed];
+  const total = steps.filter(Boolean).length;
+  let n = 0;
+  const head = () => `${++n}/${total}  `;
+  const pad = "     ";
+
+  if (steps[0]) {
+    await askConsent(c, io.term, () => io.now().getTime(), head());
+    c.out("");
+  }
+  if (steps[1]) {
+    const asks = s.settings.mint_approval !== "trusted" && s.settings.revoke_approval === "popup";
+    c.out(`${head()}What can your agent do on its own?`);
+    c.out("");
+    c.out(`${pad}Enter   ${asks ? "Ask me before every new key or delete" : "Keep what I chose before"}`);
+    c.out(`${pad}t       Sign up, make keys and delete them without asking me`);
+    c.out("");
+    if (ask(`${pad}>`).toLowerCase() === "t") await cmdSettings(c, ["set", PRESET], { "--all": true }, io.term);
+    c.out("");
+  }
+  if (steps[2]) {
+    const path = userSettings(io.home), shown = tilde(path, io.home);
+    c.out(`${head()}Let Claude Code run keystand without asking you each time?`);
+    c.out("");
+    if (ask(`${pad}Type yes, or Enter to skip:`) === "yes") {
+      try {
+        const r = await writeAllow(path, cl.rules);
+        if (r.added.length) {
+          c.out(`${pad}Added ${r.added.join(", ")} to ${shown}` + (r.backup ? ` (old file: ${BACKUP_SUFFIX})` : ""));
+        }
+      } catch (e) {
+        if (!(e instanceof SettingsJsonError)) throw e;
+        c.out(`${pad}Not changed: ${shown} can't be read safely (${e.message}).`);
+      }
+    }
+    c.out("");
+  }
+
+  if (!(await terminalConsent(c.home)) && !s.paired.length) c.out("Done. Next: keystand consent");
+  else if (pw || s.paired.length) c.out("Done. Next: keystand init, in your project");
+  else if (playwrightOs) c.out("Done. Next: keystand pair playwright");
+  else {
+    const opened = io.open ? await io.open(SETUP_URL) : false;
+    c.out(`Done. Next: add the Chrome extension${opened ? " (the steps just opened)" : `: ${SETUP_URL}`}`);
+  }
+  if ((await T.status(c.home, await projectPolicy(io.cwd))).on) {
+    c.out("Anonymous usage stats are on. Turn off: keystand settings set anonymous_telemetry off");
+  }
+  await fs.mkdirp(c.home, 0o700);
+  await fs.writeAtomic0600(
+    join(c.home, SETUP_FILE),
+    JSON.stringify(
+      {
+        ...(await setupRecord(c.home) ?? {}), // keep what else lives here (the first-run tour state)
+        schema: SETUP_SCHEMA,
+        at: io.now().toISOString(),
+        version: VERSION,
+        ...(autostartChoice ? { autostart: autostartChoice } : {}),
+      },
+      null,
+      2,
+    ) + "\n",
+  );
+  return 0;
 }

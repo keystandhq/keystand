@@ -549,7 +549,7 @@ export async function cmdPairPlaywright(c: Ctx, flags: Flags, io: PwIO = realPwI
         backend === "both"
           ? " (the Keystand extension stays the default)"
           : ": keystand get uses Playwright from now on"
-      }\n` +
+      }\nKeep that token secret: it can control your whole Chrome.\n` +
       (same && !before
         ? `this replaces the pairing for "${profile}" in ${same.chromeDir ?? "your standard Chrome"}\n`
         : "") +

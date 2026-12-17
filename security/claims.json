@@ -457,10 +457,7 @@
       { "host": "manpages.debian.org", "contacted": false, "files": ["src/helper/stores/secret_tool.ts"], "why": "store docs link" },
       { "host": "supabase.com", "contacted": false, "files": ["src/helper/stores/supabase.ts"], "why": "store docs link" },
       { "host": "vercel.com", "contacted": false, "files": ["src/helper/stores/vercel.ts"], "why": "store docs link" },
-      { "host": "www.1password.dev", "contacted": false, "files": ["src/helper/stores/op.ts"], "why": "store docs link" },
-      { "host": "cursor.com", "contacted": false, "files": ["src/cli/setup.ts"], "why": "setup hint link for agent tools" },
-      { "host": "developers.openai.com", "contacted": false, "files": ["src/cli/setup.ts"], "why": "setup hint link for agent tools" },
-      { "host": "geminicli.com", "contacted": false, "files": ["src/cli/setup.ts"], "why": "setup hint link for agent tools" }
+      { "host": "www.1password.dev", "contacted": false, "files": ["src/helper/stores/op.ts"], "why": "store docs link" }
     ],
     "networkCalls": [
       { "file": "src/cli/next.ts", "match": "fetch(`http://127.0.0.1:${port()}${path}`", "why": "CLI -> local helper", "to": "127.0.0.1:8798", "claim": "net-cli-helper" },

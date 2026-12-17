@@ -184,19 +184,20 @@ function io(w: World, t: Term, o: Partial<SetupIO> = {}): SetupIO {
   };
 }
 
-Deno.test("setup without a terminal: the report and the snippet, nothing written, exit 2", async () => {
+Deno.test("setup without a terminal: a short report, nothing asked, nothing written, exit 2", async () => {
   const w = await world();
   const asked: string[] = [];
   const code = await cmdSetup(w.c, [], {}, io(w, term(false, [["yes", "yes"]], asked)));
   assertEquals(code, 2);
   assertEquals(asked, [], "never asks");
   const text = w.outs.join("\n");
-  assert(text.includes("No terminal: nothing will be changed"), text);
-  assert(text.includes('"Bash(keystand:*)"'), "prints the snippet");
-  assert(text.includes("keystand start"), text);
-  assert(text.includes("Codex CLI"), text);
+  assert(text.includes("Nothing was changed"), text);
+  assert(text.includes("keystand start") && text.includes("keystand consent"), text);
+  assert(w.outs.length <= 6, text);
   assert(!(await exists(`${w.home}/.claude/settings.json`)));
   assert(!(await exists(`${w.proj}/.claude`)));
+  assert(!(await exists(`${w.kr}/consents.json`)), "no consent without a human");
+  assert(!(await exists(`${w.kr}/config.json`)), "no setting without a human");
   assert(!(await exists(`${w.kr}/setup.json`)), "no setup record without a human");
 });
 
@@ -224,7 +225,7 @@ Deno.test("setup --json: where the machine stands, the snippet, nothing written,
 Deno.test("setup at a terminal, user scope: yes adds exactly our rule (never keystand-py's, even when one is on PATH)", async () => {
   const w = await world();
   await Deno.writeTextFile(`${w.home}/.claude/settings.json`, '{\n  "model": "opus"\n}\n');
-  const t = term(true, [["s to skip", "s"], ["u = every project", "u"], ["Type yes to add", "yes"]]);
+  const t = term(true, [["s to skip", "s"], ["or Enter to skip", "yes"]]);
   const which = (n: string) => Promise.resolve(n === "keystand-py" ? "/usr/local/bin/keystand-py" : null);
   assertEquals(await cmdSetup(w.c, [], {}, io(w, t, { which })), 0);
   const s = JSON.parse(await Deno.readTextFile(`${w.home}/.claude/settings.json`));
@@ -233,10 +234,8 @@ Deno.test("setup at a terminal, user scope: yes adds exactly our rule (never key
   assert(!(await exists(`${w.proj}/.claude`)), "the project is untouched");
   const text = w.outs.join("\n");
   assert(text.includes("Added Bash(keystand:*) to ~/.claude/settings.json"), text);
-  assert(text.includes("Undo: delete"), text);
-  assert(text.includes("can't loosen a setting"), "says why it is safe");
-  assert(text.includes("chained"), "warns about chained commands");
-  assert(text.includes("keystand init") && text.includes("keystand plan"), "the next step");
+  assert(text.includes("old file: .keystand-bak"), text);
+  assert(text.includes("Done. Next:"), "the next step");
   const rec = JSON.parse(await Deno.readTextFile(`${w.kr}/setup.json`));
   assertEquals(Object.keys(rec).sort(), ["at", "schema", "version"], "nothing personal");
   assertEquals(rec.at, "2026-12-08T10:00:00.000Z");
@@ -244,63 +243,79 @@ Deno.test("setup at a terminal, user scope: yes adds exactly our rule (never key
   w.outs.length = 0;
   const asked: string[] = [];
   assertEquals(await cmdSetup(w.c, [], {}, io(w, term(true, [["s to skip", "s"]], asked), { which })), 0);
-  assert(w.outs.join("\n").includes("already allows keystand commands (~/.claude/settings.json)"));
-  assert(!asked.some((q) => q.includes("every project")));
+  assert(!w.outs.join("\n").includes("Let Claude Code"), "a step already done is not shown");
+  assert(!asked.some((q) => q.includes("or Enter to skip")));
 });
 
-Deno.test("setup at a terminal, project scope: only <repo>/.claude/settings.json; not yes: nothing", async () => {
+Deno.test("setup at a terminal: only the user settings, from any folder; not yes: nothing", async () => {
   const w = await world();
   await Deno.mkdir(`${w.proj}/sub`);
-  const t = term(true, [["s to skip", "s"], ["u = every project", "p"], ["Type yes to add", "yes"]]);
+  const t = term(true, [["s to skip", "s"], ["or Enter to skip", "yes"]]);
   assertEquals(await cmdSetup(w.c, [], {}, io(w, t, { cwd: `${w.proj}/sub` })), 0);
-  assertEquals(JSON.parse(await Deno.readTextFile(`${w.proj}/.claude/settings.json`)), {
+  assertEquals(JSON.parse(await Deno.readTextFile(`${w.home}/.claude/settings.json`)), {
     permissions: { allow: [RULE] },
   });
-  assert(!(await exists(`${w.home}/.claude/settings.json`)), "the user file is untouched");
-  // another machine state: the human says something other than yes
-  const v = await world();
-  const t2 = term(true, [["s to skip", "s"], ["u = every project", "u"], ["Type yes to add", "y"]]);
-  assertEquals(await cmdSetup(v.c, [], {}, io(v, t2)), 0);
-  assert(v.outs.join("\n").includes("Not changed."));
-  assert(!(await exists(`${v.home}/.claude/settings.json`)));
+  assert(!(await exists(`${w.proj}/.claude`)), "the project is untouched");
+  for (const a of ["", "y", "YES", "u"]) {
+    const v = await world();
+    const t2 = term(true, [["s to skip", "s"], ["or Enter to skip", a]]);
+    assertEquals(await cmdSetup(v.c, [], {}, io(v, t2)), 0);
+    assert(!(await exists(`${v.home}/.claude/settings.json`)), a);
+  }
+});
+
+Deno.test("setup: a fresh run at a terminal fits one screen (at most 25 non-empty lines)", async () => {
+  const w = await world();
+  const t = term(true, [["s to skip", "s"]]);
+  const ask = t.ask;
+  t.ask = (q) => (w.outs.push(q), ask(q)); // the questions are on the screen too
+  await cmdSetup(w.c, [], {}, io(w, t, { os: "darwin" }));
+  const lines = w.outs.join("\n").split("\n").filter((l) => l.trim());
+  assert(lines.length <= 25, lines.join("\n"));
+  const text = lines.join("\n");
+  for (const h of ["1/3  Let Keystand use your Chrome?", "2/3  What can your agent", "3/3  Let Claude Code run"]) {
+    assert(text.includes(h), text);
+  }
+  assert(!/permissions|Cursor|Codex|\/docs\//.test(text), text);
 });
 
 Deno.test("setup: invalid settings.json is refused with a message and the snippet; the file stays", async () => {
   const w = await world();
   await Deno.writeTextFile(`${w.home}/.claude/settings.json`, "{oops");
-  const t = term(true, [["s to skip", "s"], ["u = every project", "u"], ["Type yes to add", "yes"]]);
+  const t = term(true, [["s to skip", "s"], ["or Enter to skip", "yes"]]);
   assertEquals(await cmdSetup(w.c, [], {}, io(w, t)), 0);
   assertEquals(await Deno.readTextFile(`${w.home}/.claude/settings.json`), "{oops");
   assert(!(await exists(`${w.home}/.claude/settings.json${BACKUP_SUFFIX}`)));
   const text = w.outs.join("\n");
   assert(text.includes("can't be read safely (it isn't valid JSON)"), text);
-  assert(text.includes('"Bash(keystand:*)"'), text);
+  assert(!text.includes("permissions"), "no JSON snippet at a terminal");
 });
 
-Deno.test("setup: no Claude Code here (no ~/.claude, no claude on PATH): no question, pointers for others", async () => {
+Deno.test("setup: no Claude Code here (no ~/.claude, no claude on PATH): no question, two steps", async () => {
   const w = await world(false);
   const asked: string[] = [];
   assertEquals(await cmdSetup(w.c, [], {}, io(w, term(true, [["s to skip", "s"]], asked))), 0);
   const text = w.outs.join("\n");
-  assert(text.includes("Claude Code: not found here."), text);
-  assert(text.includes("Cursor") && text.includes("Gemini CLI"), text);
-  assert(!asked.some((q) => q.includes("every project")));
+  assert(text.includes("2/2  What can your agent"), text);
+  assert(!text.includes("Claude Code"), text);
   assert(!(await exists(`${w.home}/.claude`)));
   // claude on PATH alone counts as Claude Code
   const v = await world(false);
   const which = (n: string) => Promise.resolve(n === "claude" ? "/opt/bin/claude" : null);
   await cmdSetup(v.c, [], {}, io(v, term(false), { which }));
-  assert(v.outs.join("\n").includes("Claude Code asks you before every shell command"));
+  assert(v.outs.join("\n").includes("Claude Code asks before every keystand command"));
 });
 
-Deno.test("setup step 1: a running helper with no pairing asks for the popup's code and pairs", async () => {
+Deno.test("setup: a running helper with a waiting extension asks for the popup's code and pairs", async () => {
   const w = await world(false);
   let paired: Obj[] = [];
   const calls: string[] = [];
   const call = (m: string, p: string, b?: unknown) => {
     calls.push(`${m} ${p}`);
     if (p === "/health") return Promise.resolve([200, { paired: paired.length }] as [number, Obj]);
-    if (p === "/pair/list") return Promise.resolve([200, { paired, pending: [] }] as [number, Obj]);
+    if (p === "/pair/list") {
+      return Promise.resolve([200, { paired, pending: paired.length ? [] : [{}] }] as [number, Obj]);
+    }
     if (p === "/profiles") {
       return Promise.resolve([200, paired.map((x) => ({ profile: x.profile }))] as unknown as [number, Obj]);
     }
@@ -317,52 +332,56 @@ Deno.test("setup step 1: a running helper with no pairing asks for the popup's c
   const t: Term = {
     stdinTty: () => true,
     stdoutTty: () => true,
-    ask: (q) => q.includes("Type the code") ? ["12", "999999", "123456"][n++] : "",
+    ask: (q) => q.includes("6-digit code") ? ["12", "999999", "123456"][n++] : "",
   };
   assertEquals(await cmdSetup(w.c, [], {}, io(w, t, { call })), 0);
   const text = w.outs.join("\n");
-  assert(text.includes("helper: running"), text);
   assert(text.includes("That isn't 6 digits."), text);
   assert(text.includes("no pairing request with that code"), text);
-  assert(text.includes("paired: Chrome profile PROFILE_EMAIL"), text);
-  assert(text.includes("paired: PROFILE_EMAIL (connected)"), text);
+  assert(text.includes("Connected: PROFILE_EMAIL"), text);
   assertEquals(calls.filter((x) => x === "POST /pair/confirm").length, 2);
 });
 
-Deno.test("setup: with no extension connected it opens the website's steps, at a terminal only", async () => {
+Deno.test("setup: with no extension and no Playwright on this OS it opens the website's steps, at a terminal only", async () => {
   const opened: string[] = [];
   const open = (u: string) => {
     opened.push(u);
     return Promise.resolve(true);
   };
+  const yes = () => term(true, [["s to skip", "s"], ["Type yes:", "yes"]]);
   const w = await world(false);
-  await cmdSetup(w.c, [], {}, io(w, term(false), { open }));
+  await cmdSetup(w.c, [], {}, io(w, term(false), { open, os: "linux" }));
   assertEquals(opened, [], "an agent's shell opens nothing");
   assert(w.outs.join("\n").includes(SETUP_URL), "but it says where the steps are");
-  await cmdSetup(w.c, [], {}, io(w, term(true, [["s to skip", "s"]]), { open }));
+  await cmdSetup(w.c, [], {}, io(w, yes(), { open, os: "linux" }));
   assertEquals(opened, [SETUP_URL]);
-  assert(w.outs.join("\n").includes("The steps just opened in your browser"));
+  assert(w.outs.join("\n").includes("(the steps just opened)"));
+  // a Mac goes the Playwright way: nothing opened
+  w.outs.length = 0;
+  await cmdSetup(w.c, [], {}, io(w, yes(), { open, os: "darwin" }));
+  assert(w.outs.join("\n").includes("Done. Next: keystand pair playwright"));
   // already paired: nothing to add, nothing opened
   const call = (_m: string, p: string) =>
     Promise.resolve([
       200,
       p === "/pair/list" ? { paired: [{ profile: "PROFILE_EMAIL" }], pending: [] } : p === "/profiles" ? [] : {},
     ] as [number, Obj]);
-  await cmdSetup(w.c, [], {}, io(w, term(true), { open, call }));
+  await cmdSetup(w.c, [], {}, io(w, term(true), { open, call, os: "linux" }));
   assertEquals(opened, [SETUP_URL]);
 });
 
-Deno.test("setup step 2/3: approvals go through settings' own TTY yes; telemetry off works", async () => {
+Deno.test("setup: approvals go through settings' own TTY yes; telemetry is a line, not a question", async () => {
   const w = await world(false);
-  const t = term(true, [["s to skip", "s"], ["Type t to see", "t"], ["Type yes to allow", "yes"], ["Type off", "off"]]);
+  const asked: string[] = [];
+  const t = term(true, [["s to skip", "s"], [">", "t"], ["Type yes to allow", "yes"]], asked);
   assertEquals(await cmdSetup(w.c, [], {}, io(w, t)), 0);
   const cfg = JSON.parse(await Deno.readTextFile(`${w.kr}/config.json`));
   assertEquals(cfg.policy.mint_approval, "trusted");
-  // telemetry is asked only when it's on (the test env may set DO_NOT_TRACK)
-  if (w.outs.join("\n").includes("Type off")) assertEquals(cfg.policy.anonymous_telemetry, false);
+  assert(w.outs.join("\n").includes("Accept terms"), "the confirmation says what is loosened");
+  assert(!asked.some((q) => /telemetry|\boff\b/i.test(q)));
   // without the settings' yes, nothing loosens
   const v = await world(false);
-  const t2 = term(true, [["s to skip", "s"], ["Type t to see", "t"], ["Type yes to allow", "no"]]);
+  const t2 = term(true, [["s to skip", "s"], [">", "t"], ["Type yes to allow", "no"]]);
   await cmdSetup(v.c, [], {}, io(v, t2));
   const c2 = await Deno.readTextFile(`${v.kr}/config.json`).catch(() => "{}");
   assertEquals(JSON.parse(c2).policy?.mint_approval, undefined);
@@ -389,7 +408,7 @@ Deno.test("doctor: a Claude Code line only with ~/.claude: warn without our rule
   assertEquals(await line(), {
     level: "warn",
     text: "Claude Code asks before every keystand command",
-    next: "keystand setup (step 5)",
+    next: "keystand setup",
   });
   await Deno.mkdir(`${proj}/.claude`);
   await Deno.writeTextFile(`${proj}/.claude/settings.local.json`, JSON.stringify({ permissions: { allow: [RULE] } }));

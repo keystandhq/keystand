@@ -483,7 +483,7 @@ export async function cmdDoctor(c: Ctx, f: Flags): Promise<number> {
     lines.push(
       hit
         ? ["ok", `Claude Code may run keystand commands (${hit.path.replace(home + "/", "~/")})`, null]
-        : ["warn", "Claude Code asks before every keystand command", "keystand setup (step 5)"],
+        : ["warn", "Claude Code asks before every keystand command", "keystand setup"],
     );
   }
 

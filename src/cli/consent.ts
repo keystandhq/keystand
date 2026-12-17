@@ -17,26 +17,15 @@ type Flags = Record<string, string | true>;
 /** legal/terms.md "Version:" (tests/deno/consent_cli_test.ts keeps the two in step). */
 export const TERMS_VERSION = "2026-12-16";
 
-/** What the person agrees to. Same substance as the extension's setup page, plus the Playwright token. */
+/** What the person agrees to. Short on purpose: it must be read before the yes. */
 export const DISCLOSURE: readonly string[] = [
-  "It will",
-  "  - sign in to the sites you ask for keys from (and sign up, if you turn that on)",
-  "  - create, check and delete API keys there",
-  "  - read sign-in codes from your email",
-  "",
-  "It won't",
-  "  - see or store your passwords",
-  "  - solve CAPTCHAs or pay for anything",
-  "  - send your keys to us",
-  "",
-  "Good to know",
-  "  - keys are saved to .env, which any agent on this computer can read",
-  "  - the Playwright token can control your whole Chrome, so keep it secret",
-  "  - anonymous usage counts are on",
-  "",
-  "Change any of this: keystand settings",
-  "Terms: https://keystand.dev/terms/",
+  "It will      sign in, make API keys, delete them,",
+  "             read sign-in codes from your email",
+  "It won't     see your passwords, solve captchas, pay for anything",
+  "Good to know keys are saved in .env, which your agents can read",
 ];
+export const TERMS_LINE = "Terms: https://keystand.dev/terms/";
+export const QUESTION = "Let Keystand use your Chrome?";
 
 export const CONSENT_FIRST = "Keystand has your consent to automate Chrome only once you give it: keystand consent";
 
@@ -88,18 +77,21 @@ export async function cmdConsent(
   return (await askConsent(c, term, now)) ? 0 : 2;
 }
 
-/** Show the disclosure and record a typed yes. The caller has checked there is a terminal. */
-export async function askConsent(c: Ctx, term: Term, now = () => Date.now(), indent = ""): Promise<boolean> {
-  c.out(`${indent}Allow Keystand to automate your browser?`);
+/** Show the disclosure and record a typed yes. The caller has checked there is a terminal.
+ * `step` is setup's "1/3  " in front of the question; without it (`keystand consent`) the terms line is shown. */
+export async function askConsent(c: Ctx, term: Term, now = () => Date.now(), step = ""): Promise<boolean> {
+  const pad = "     ";
+  c.out(step + QUESTION);
   c.out("");
-  for (const l of DISCLOSURE) c.out(l ? `${indent}  ${l}` : "");
+  for (const l of DISCLOSURE) c.out(pad + l);
+  if (!step) c.out(pad + TERMS_LINE);
   c.out("");
-  const a = (term.ask(`${indent}Type yes to allow it, Enter to leave it off: `) ?? "").trim().toLowerCase();
+  const a = (term.ask(`${pad}Type yes:`) ?? "").trim().toLowerCase();
   if (a !== "yes") {
-    c.out(`${indent}Not recorded. Later: keystand consent`);
+    c.out(`${pad}Not recorded. Later: keystand consent`);
     return false;
   }
   await recordTerminalConsent(c.home, TERMS_VERSION, now());
-  c.out(`${indent}Done.`);
+  if (!step) c.out(`${pad}Done.`);
   return true;
 }

@@ -33,7 +33,8 @@ Deno.test("consent: a typed yes at a terminal is recorded once, with the version
   const asked: string[] = [];
   assertEquals(await cmdConsent(c, [], {}, term(true, "yes", asked), () => Date.parse("2026-12-16T10:00:00Z")), 0);
   assertEquals(asked.length, 1);
-  assert(text().includes("Allow Keystand to automate your browser?"), text());
+  assert(text().includes("Let Keystand use your Chrome?"), text());
+  assert(text().includes("Terms: https://keystand.dev/terms/"), text());
   for (const l of DISCLOSURE) assert(text().includes(l), l);
   const row = await terminalConsent(home);
   assertEquals(row?.profile, TERMINAL_PROFILE);
@@ -103,7 +104,7 @@ Deno.test("setup asks for the consent as its own step, and a no leaves it off", 
       term: {
         stdinTty: () => true,
         stdoutTty: () => true,
-        ask: (q) => (asked.push(q), q.includes("allow it") ? answer : ""),
+        ask: (q) => (asked.push(q), q.includes("Type yes:") ? answer : ""),
       },
       home,
       cwd: `${home}/proj`,
@@ -112,8 +113,8 @@ Deno.test("setup asks for the consent as its own step, and a no leaves it off", 
       now: () => new Date("2026-12-16T10:00:00Z"),
     };
     await cmdSetup(c, [], {}, io);
-    assert(out.join("\n").includes("2. Allow automation"), out.join("\n"));
-    assert(asked.some((q) => q.includes("allow it")));
+    assert(out.join("\n").includes("Let Keystand use your Chrome?"), out.join("\n"));
+    assert(asked.some((q) => q.includes("Type yes:")));
     assertEquals(!!(await terminalConsent(home)), recorded, answer);
   }
 });

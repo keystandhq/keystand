@@ -201,7 +201,7 @@ does them; the Playwright runner keeps the same recipe rules itself ([browser-ba
   policy or a broken one = the strictest. `settings set --all trusted-defaults` loosens the usual set with one yes.
   A setting only changes who consents: every row, domain, mint-once and injection check still runs, and a session
   that saw hidden instructions to an AI agent always asks in the popup.
-- **Terminal consent** (2026-12-16): `keystand consent` (and `keystand setup` step 2) records the same agreement the extension's
+- **Terminal consent** (2026-12-16): `keystand consent` (and `keystand setup` step 1) records the same agreement the extension's
   setup page asks for, as a typed `yes` at a real terminal (never `--json`, never an agent): one row in `consents.json`
   (profile `terminal`, version `terminal-1`). The Playwright way has no page, so `pair playwright` and a Playwright `get`
   refuse (kind `consent`) until it exists. The extension's own page stays: the Chrome Web Store wants the disclosure in the
