@@ -460,6 +460,7 @@ fakeTest(
           "revoke_approval",
           "sign_in",
           "sign_up",
+          "site_approval",
           "sso_popups",
           "sso_providers",
           "trusted_clicks",

@@ -275,6 +275,7 @@ export async function learnStart(h: Helper, b: Obj): Promise<Res> {
     typeof b.session === "string" && b.session ? b.session : undefined,
     b.domains === undefined ? undefined : b.domains,
     typeof b.profile === "string" ? b.profile : null, // the learn session runs in one Chrome profile, like any session
+    typeof b.cwd === "string" && isAbsolute(b.cwd) ? b.cwd : null,
   );
   if (typeof s === "string") return [400, { error: s }];
   const brief = await loadBrief(h, site);

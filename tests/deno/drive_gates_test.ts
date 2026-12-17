@@ -1,3 +1,4 @@
+import { DEFAULTS, PRESETS } from "../../src/core/policy.ts";
 // The drive-surface fixes from the 2026-12-07 learning runs (Hyperbolic, NVIDIA, Novita, example), helper side:
 //   1. the mint gate on plain clicks (mintLikeClick; a create-key control needs `click --mint` / `learn mint`)
 //   6. `open` landing off the session's domains names the host it was redirected to
@@ -621,6 +622,36 @@ Deno.test({
       t.h.sessions.get(r.body.session)!.hostile = "hidden text";
       r = await t.asCli("POST", "/session/start", { site: "mockdash" });
       assertEquals([r.status, t.h.sessions.get(r.body.session)!.hostile], [200, "hidden text"]);
+    } finally {
+      await t.stop();
+    }
+  },
+});
+
+Deno.test("site_approval is off by default and part of trusted-defaults", () => {
+  assertEquals(DEFAULTS.site_approval, "popup");
+  assertEquals(PRESETS["trusted-defaults"].site_approval, "trusted");
+});
+
+Deno.test({
+  name: "helper: site_approval trusted starts a session without asking, except after hidden instructions",
+  sanitizeOps: false,
+  sanitizeResources: false,
+  fn: async () => {
+    const t = await boot();
+    const asked = () => t.jobs.filter((j: Obj) => j.cmd === "approve" && j.args.kind === "new-site").length;
+    try {
+      t.human.newSites = false;
+      let r = await t.asCli("POST", "/session/start", { site: "mockdash" });
+      assertEquals([r.status, asked()], [400, 1], "asks by default");
+      await Deno.writeTextFile(`${t.kr}/config.json`, JSON.stringify({ policy: { site_approval: "trusted" } }), {
+        mode: 0o600,
+      });
+      r = await t.asCli("POST", "/session/start", { site: "mockdash" });
+      assertEquals([r.status, asked()], [200, 1], JSON.stringify(r.body));
+      t.h.sessions.get(r.body.session)!.hostile = "hidden text";
+      r = await t.asCli("POST", "/session/start", { site: "mockdash" });
+      assertEquals([r.status, asked()], [400, 2], "a page hid instructions: the setting no longer counts");
     } finally {
       await t.stop();
     }
