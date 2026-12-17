@@ -610,7 +610,6 @@ html{scroll-padding-top:var(--hdr)}
   .nav-act{gap:4px}
   .install{width:40px;padding:0;justify-content:center;margin-left:2px}
   .install span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
-  .hsearch{left:10px;right:10px;width:auto}
   .hsearch kbd{display:none}
   .nav.hs-open .brand{opacity:0;pointer-events:none}
   .tabs{position:fixed;left:0;right:0;bottom:0;z-index:11;margin:0;padding:6px 4px 8px;gap:0;height:var(--tabbar);box-sizing:border-box;display:grid;grid-template-columns:repeat(5,1fr);border:0;border-top:1px solid var(--ks-line);border-radius:0;background:color-mix(in srgb,var(--ks-surface-0) 94%,transparent);backdrop-filter:blur(12px);box-shadow:0 -6px 20px -14px rgba(15,27,61,.35)}
@@ -902,6 +901,7 @@ th{font:var(--ks-text-label);text-transform:uppercase;letter-spacing:.08em;color
 .nav.hs-open .hsearch{opacity:1;visibility:visible;pointer-events:auto;transform:translateY(-50%);transition:opacity .16s,transform .2s cubic-bezier(.2,.8,.2,1)}
 .nav.hs-open .nav-act,.nav.hs-open .tabs{transition:opacity .12s}
 .nav.hs-open .nav-act{opacity:0;pointer-events:none}
+@media(max-width:859px){.hsearch{left:10px;right:10px;width:auto;max-width:520px;margin:0 auto;transform-origin:center}}
 .hsearch .search-row{flex:1;background:var(--ks-surface-0);border-color:var(--ks-blue);box-shadow:0 0 0 3px var(--ks-blue-tint),0 8px 24px -12px rgba(15,27,61,.35);padding:2px 10px 2px 14px;max-width:none}
 .hsearch input{flex:1;min-width:0;border:0;background:transparent;color:var(--ks-ink);font:500 15px/1.4 var(--ks-font);padding:8px 0;outline:none}
 .hsearch input::placeholder{color:var(--ks-muted)}
