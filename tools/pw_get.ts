@@ -141,6 +141,8 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
         // deno-lint-ignore no-explicit-any
         async () => await (s.page as any).context().newPage(),
         fns.signInGmailRows.toString(),
+        0,
+        plan.domains,
       )
       : undefined;
     const run = () =>

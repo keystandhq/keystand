@@ -254,3 +254,10 @@ Deno.test("pw check: a JSON 'not enough credits' answer is a working key; any ot
     assertEquals(await ask(402, body), "unknown", why);
   }
 });
+
+Deno.test("pw gmail: a code is taken only from a sender on the recipe's own domains", () => {
+  const now = Date.now();
+  const rows = [{ emails: ["noreply@other.example"], name: "", subject: "Your code 111222", snippet: "", at: now }];
+  assertEquals(codeFromRows(rows, { from: "other.example", domains: ["app.kimi.test"] }, now), null);
+  assertEquals(codeFromRows(rows, { from: "other.example", domains: ["app.other.example"] }, now), "111222");
+});

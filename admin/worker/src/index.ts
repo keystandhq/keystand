@@ -140,7 +140,7 @@ function shortUA(ua: string): string {
   return [br || ua.slice(0, 24), os].filter(Boolean).join(" · ");
 }
 
-async function traffic(env: Env) {
+export async function traffic(env: Env) {
   if (!env.CF_API_TOKEN) return { connected: false, why: "no analytics token yet" };
   const now = new Date(), from = new Date(Date.now() - 13 * 864e5);
   const gql = async (query: string, variables: Record<string, unknown>) => {
@@ -154,7 +154,9 @@ async function traffic(env: Env) {
   const F = `filter:{datetime_geq:$a,datetime_leq:$b,edgeResponseContentTypeName:"html",requestSource:"eyeball"}`;
   const vars = { a: from.toISOString().slice(0, 10) + "T00:00:00Z", b: now.toISOString() };
   const hdr = "query($z:String!,$a:Time!,$b:Time!){viewer{zones(filter:{zoneTag:$z}){";
-  const [tot, uas, paths, daily] = await Promise.all([
+  // Page requests per hour for the last 7 days (the heat strip). Optional: if this one query fails the rest still shows.
+  const hourVars = { a: new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 13) + ":00:00Z", b: now.toISOString() };
+  const [tot, uas, paths, daily, hourly] = await Promise.all([
     gql(`${hdr}g:httpRequestsAdaptiveGroups(limit:1,${F}){count sum{visits}}}}}`, vars),
     gql(
       `${hdr}g:httpRequestsAdaptiveGroups(limit:300,orderBy:[count_DESC],${F}){count sum{visits} dimensions{userAgent}}}}}`,
@@ -168,6 +170,10 @@ async function traffic(env: Env) {
       `query($z:String!,$from:Date!){viewer{zones(filter:{zoneTag:$z}){g:httpRequests1dGroups(limit:20,orderBy:[date_ASC],filter:{date_geq:$from}){dimensions{date} sum{pageViews}}}}}`,
       { from: from.toISOString().slice(0, 10) },
     ),
+    gql(
+      `${hdr}g:httpRequestsAdaptiveGroups(limit:200,orderBy:[datetimeHour_ASC],${F}){count dimensions{datetimeHour}}}}}`,
+      hourVars,
+    ).catch(() => ({ errors: ["failed"] }) as Awaited<ReturnType<typeof gql>>),
   ]);
   if ([tot, uas, paths, daily].some((x) => x.errors?.length || !x.data)) {
     return { connected: false, why: "the token can't read zone analytics" };
@@ -205,6 +211,12 @@ async function traffic(env: Env) {
       day: x.dimensions.date,
       pageViews: x.sum.pageViews,
     })),
+    hours: hourly.errors?.length || !hourly.data
+      ? []
+      : g<{ count: number; dimensions: { datetimeHour: string } }>(hourly).map((x) => ({
+        hour: x.dimensions.datetimeHour,
+        pages: x.count,
+      })),
   };
 }
 
@@ -248,7 +260,7 @@ export async function ghTraffic(env: Env) {
   };
 }
 
-async function signals() {
+export async function signals() {
   const h = { "user-agent": "keystand-admin", accept: "application/json" };
   const get = async (u: string) => {
     try {
@@ -265,9 +277,15 @@ async function signals() {
     get("https://api.github.com/repos/keystandhq/keystand-recipes"),
   ]) as Record<string, unknown>[];
   const downloads = Array.isArray(rels)
-    ? (rels as unknown as { tag_name: string; assets: { download_count: number }[] }[]).map((r) => ({
+    ? (rels as unknown as {
+      tag_name: string;
+      published_at?: string | null;
+      assets: { download_count: number }[];
+    }[]).map((r) => ({
       tag: r.tag_name,
       downloads: r.assets.reduce((a, x) => a + x.download_count, 0),
+      // The day it was published (UTC), for the release markers on the traffic chart; null for a draft.
+      published: /^\d{4}-\d{2}-\d{2}/.test(String(r.published_at ?? "")) ? String(r.published_at).slice(0, 10) : null,
     }))
     : [];
   return {

@@ -70,7 +70,14 @@ if (!adminDb) {
 type App = { id: string; aud: string; domain: string };
 const apps = await cf<App[]>("GET", `/accounts/${account}/access/apps?per_page=100`);
 let app = apps.find((a) => a.domain === HOST);
-if (!app) {
+// A token without Access read sees no apps at all. When the gate already exists, name it instead of making a second:
+// ACCESS_AUD (the app's AUD tag) and ACCESS_TEAM_DOMAIN (e.g. team.cloudflareaccess.com); its policy is then not checked.
+const knownAud = Deno.env.get("ACCESS_AUD");
+if (!app && knownAud) {
+  if (!/^[0-9a-f]{64}$/.test(knownAud)) throw new Error("ACCESS_AUD is not a 64-character AUD tag");
+  say(`using the existing Access app (AUD from ACCESS_AUD); its one-email policy is not re-checked`);
+  app = { id: "", aud: knownAud, domain: HOST };
+} else if (!app) {
   say(`creating the Access app for ${HOST}, allowing only ${email}`);
   if (!dry) {
     app = await cf<App>("POST", `/accounts/${account}/access/apps`, {
