@@ -13,7 +13,7 @@ Keystand setup
 
      It will      sign in, make API keys, delete them,
                   read sign-in codes from your email
-     Keys go to   .env  (1Password detected, if you'd rather)
+     Keys go to   1Password
      You confirm  you are 18 or older. If a site asks, Keystand confirms that for you
      Terms: https://keystand.dev/terms/
 

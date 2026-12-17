@@ -56,9 +56,9 @@ export async function keysLine(home: string, which = resolveBin): Promise<string
   const using = VAULTS.find(([store]) => chosen.includes(store));
   if (using) return `Keys go to   ${using[2]}`;
   for (const [, bin, name] of VAULTS) {
-    if (await which(bin).catch(() => null)) return `Keys go to   .env  (${name} detected, if you'd rather)`;
+    if (await which(bin).catch(() => null)) return `Keys go to   ${name}`;
   }
-  return "Keys go to   .env, or your password manager";
+  return "Keys go to   .env";
 }
 
 export const TERMS_LINE = "Terms: https://keystand.dev/terms/";
