@@ -113,11 +113,54 @@ Deno.test("outcome: no ✓ unless Chrome answered", async () => {
   r = await pair({ ping: null });
   ends(r.text, /^… Token saved .* not tested yet/, /^Next: keystand init/);
   assert(!/✓|can now work/.test(r.text), r.text);
-  const t = await ctx();
-  const { io, kc } = pio({ ping: false });
-  kc.set("Default", TOKEN);
-  assertEquals(await cmdPairPlaywright(t.c, {}, io), 0);
-  ends(t.text(), /^✗ Not working: .*out of date/, /^Next: keystand pair revoke playwright/);
+});
+
+Deno.test("a saved token that Chrome no longer answers to is not reported as paired: the Copy flow runs", async () => {
+  const OLD = "a".repeat(43);
+  const t = await ctx(true, [E]);
+  const { io, kc } = pio();
+  kc.set("Default", OLD);
+  const tried: (string | null)[] = [];
+  io.ping = (_r, p, _d, token) => (tried.push(token), Promise.resolve((token ?? kc.get(p)) === TOKEN));
+  let asked = 0;
+  io.copyClick = () => (asked++, Promise.resolve(TOKEN));
+  assertEquals(await cmdPairPlaywright(t.c, {}, io), 0, t.text());
+  assertEquals([asked, tried[0], kc.get("Default")], [1, OLD, TOKEN]);
+  assert(t.text().includes("doesn't work any more. Let's get the new one."), t.text());
+  ends(t.text(), /^✓ Paired with jane\.doe@example\.com$/, /^Next: keystand init/);
+  assert(!t.text().includes(OLD) && !t.text().includes(TOKEN));
+  // and one that does answer is used as it is: no Copy, one try
+  tried.length = 0;
+  const u = await ctx(true, [E]);
+  assertEquals(await cmdPairPlaywright(u.c, {}, io), 0);
+  assertEquals([asked, tried], [1, [TOKEN]]);
+  // nothing copied: not paired
+  kc.set("Default", OLD);
+  io.copyClick = () => Promise.resolve(null);
+  io.term.hidden = () => Promise.resolve(null);
+  const v = await ctx(true, [E]);
+  assertEquals(await cmdPairPlaywright(v.c, {}, io), 1);
+  assert(!/✓/.test(v.text()), v.text());
+});
+
+Deno.test("re-pairing drops a recorded checkout runner when this build ships its own, and keeps it otherwise", async () => {
+  const runner = { dir: "/old/checkout", deno: "/usr/bin/deno" };
+  for (const ships of [true, false]) {
+    const t = await ctx();
+    await Deno.writeTextFile(
+      `${t.home}/browser.json`,
+      JSON.stringify({ backend: "playwright", playwright: { profile: "Default", at: "x", where: "keychain", runner } }),
+    );
+    const { io, kc } = pio();
+    kc.set("Default", TOKEN);
+    io.shipsRunner = () => Promise.resolve(ships);
+    const ran: unknown[] = [];
+    io.ping = (r) => (ran.push(r), Promise.resolve(true));
+    assertEquals(await cmdPairPlaywright(t.c, {}, io), 0, t.text());
+    assertEquals(ran, [ships ? null : runner]);
+    const saved = JSON.parse(await Deno.readTextFile(`${t.home}/browser.json`)).playwright.runner;
+    assertEquals(saved, ships ? undefined : runner);
+  }
 });
 Deno.test("outcome: every way pair can refuse", async () => {
   let r = await pair({ typed: "hello123" });

@@ -106,6 +106,8 @@ export interface PwIO {
     say: (s: string) => void,
     paste?: () => Promise<string | null>,
   ) => Promise<string | null>;
+  /** this build has its own Playwright runner beside it (a release): a re-pair doesn't keep a recorded checkout */
+  shipsRunner?: () => Promise<boolean>;
   /** does that Chrome answer with this token (null: with the one saved for it)? null = could not be tried */
   ping?: (
     runner: { dir: string; deno: string } | null,
@@ -153,6 +155,8 @@ export function realPwIO(): PwIO {
         openStore: (p: string, dir: string | null) => openInChrome(PW_STORE_URL, p, dir),
       }
       : {}),
+    shipsRunner: async () =>
+      import.meta.url.includes("/deno-compile-") && !!(await resolveBin("keystand-playwright").catch(() => null)),
     ping: async (runner, profile, chromeDir, token) => {
       try {
         const bin = runner ? null : await resolveBin("keystand-playwright");
@@ -473,13 +477,15 @@ export async function cmdPairPlaywright(c: Ctx, flags: Flags, io: PwIO = realPwI
     return 2;
   }
   const prev = await readBrowser(c.home);
-  runner ??= prev.playwright?.runner ?? null; // re-pairing to move the token keeps the runner
+  // A checkout recorded before is kept only where there is no shipped runner: a release would run that old code forever.
+  if (!runner && !(await io.shipsRunner?.())) runner = prev.playwright?.runner ?? null;
   // a pairing is this one only if it is the same profile folder of the same Chrome
   const before = pwPairings(prev).find((p) => p.profile === profile && sameChromeDir(p.chromeDir, chromeDir));
   // with --to the human is choosing where the token lives, so it is asked for (or piped) rather than looked up
   // Google Chrome's standard folder is "no folder", however it was named
   const dir = chromeDir !== null && !sameChromeDir(chromeDir, null) ? chromeDir : null;
   let found = to ? null : await findPwToken(profile, io, c.home, true, dir);
+  let answered = false; // that Chrome answered to the token we will use
   if (found) {
     // The environment and Doppler hold a token with no Chrome's name on it, and a saved one may be another Chrome's
     // "Default". It is bound to this profile only if it was paired or saved for this Chrome, or this Chrome answers to it.
@@ -488,10 +494,11 @@ export async function cmdPairPlaywright(c: Ctx, flags: Flags, io: PwIO = realPwI
       ? !!before || dir !== null || !otherChrome
       : found.where !== "environment" && found.where !== "doppler" &&
         (before ? true : dir === null && !otherChrome);
-    if (!own && (await io.ping?.(runner, profile, chromeDir, found.token)) !== true) {
-      if (!asJson) {
-        c.out("Keystand has an older token, but it doesn't open this Chrome, so it won't be used.");
-      }
+    // A person's run tries even this Chrome's own saved token first: it may have been replaced in the extension.
+    const up = !own || !asJson ? (await io.ping?.(runner, profile, chromeDir, found.token)) ?? null : null;
+    answered = up === true;
+    if (own ? up === false : up !== true) {
+      if (!asJson) c.out("Keystand has a token for this Chrome, but it doesn't work any more. Let's get the new one.");
       found = null;
     }
   }
@@ -619,9 +626,9 @@ export async function cmdPairPlaywright(c: Ctx, flags: Flags, io: PwIO = realPwI
     say({ paired: true, profile, ...(account ? { account } : {}), where, backend, token: dsc }, "");
     return 0;
   }
-  if (io.ping) c.out("Checking that Chrome answers...");
+  if (io.ping && !answered) c.out("Checking that Chrome answers...");
   // ✓ only when that Chrome answered to the token just now
-  const up = io.ping ? await io.ping(pairing.runner ?? null, profile, chromeDir, null) : null;
+  const up = answered ? true : io.ping ? await io.ping(pairing.runner ?? null, profile, chromeDir, null) : null;
   const name = account ?? "your Chrome";
   if (same && !before) c.out(`This replaces the other Chrome you had paired in that spot.`);
   if (up === false) {
