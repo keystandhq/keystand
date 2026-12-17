@@ -612,7 +612,17 @@ export function learnStepProblem(purpose: Purpose, el: ElementInfo, ctx: LearnCt
   const cn = canon(e.name), ct = canon(e.text);
   if (cn.suspicious || ct.suspicious) notes.push("zero-width characters in the label (removed before matching)");
   if (cn.mixed.length || ct.mixed.length) notes.push(`mixed-script label: ${[...cn.mixed, ...ct.mixed].join(" ")}`);
-  const labels = [cn.text, ct.text].filter(Boolean);
+  // Our own placeholder for removed agent-directed text is not the control's wording ("removed" is not a delete), so
+  // the words are judged on what is left; a control with no words of its own left is not clicked.
+  const own = (s: string) =>
+    s.replace(new RegExp(AGENT_TEXT_REMOVED.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"), " ")
+      .replace(/\[untrusted-instruction:[^\]]*\]/gi, " ")
+      .replace(/\s+/g, " ").trim();
+  const placeholder = [cn.text, ct.text].some((t) => t && own(t) !== t);
+  const labels = [cn.text, ct.text].map(own).filter(Boolean);
+  if (placeholder && !labels.length && (purpose === "click" || purpose === "mint" || purpose === "select")) {
+    return { block: `${purpose}: the control's only words are page text addressed to an AI agent`, notes };
+  }
   if (purpose === "click" || purpose === "mint" || purpose === "select") {
     for (const l of labels) {
       const d = l.match(DESTRUCTIVE_RE);
