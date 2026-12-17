@@ -957,6 +957,45 @@ Deno.test({
   },
 });
 
+for (
+  const c of [
+    {
+      what: "other keys existed and the reload shows an empty placeholder while it fetches",
+      html: (LAST_KEY("<p>No API keys found</p>")).replace(
+        "<tr id=ours>",
+        "<tr><td>production</td><td><button>Delete</button></td></tr><tr id=ours>",
+      ),
+    },
+    {
+      what: "another section always says it has no keys",
+      html: LAST_KEY("<p>Fetching your workspace</p>") + "<p>No Configuration Keys</p>",
+    },
+    {
+      what: "only column headings besides our row, and the reload shows a spinner",
+      html: LAST_KEY("<div role=progressbar>...</div>").replace("Ingest keys send telemetry", "Name"),
+    },
+    {
+      what: "only column headings besides our row, and the reload shows the headings over a spinner",
+      html: LAST_KEY(
+        "<table><tbody><tr><td>Name</td></tr></tbody></table><div role=progressbar>...</div>",
+      ).replace("Ingest keys send telemetry", "Name"),
+    },
+  ]
+) {
+  Deno.test({
+    name: `playwright revoke: not proven gone when ${c.what}`,
+    ignore: !HAVE,
+    async fn() {
+      const target = { ...divTarget, revoke: { ...divTarget.revoke, confirmButton: "Delete key" } };
+      await withPage("divs.test", { "/**": c.html }, async (page) => {
+        const r = await runRevoke(page, target, divOpts);
+        assertEquals(r.status, "error", JSON.stringify(r));
+        assert(/not proven gone/.test(r.reason!), String(r.reason));
+      });
+    },
+  });
+}
+
 const WITH_LOG = (deletes: boolean) =>
   `<!doctype html><title>keys</title>
 <table id=keys><tbody><tr><td>production</td><td><button id=other>Delete</button></td></tr><tr id=ours><td>ks-test-ours</td><td><button id=del>Delete</button></td></tr></tbody></table>
@@ -1913,7 +1952,7 @@ Deno.test({
 
 // revoke.mode "page" (MapTiler): the row's link opens a page with one confirm button
 const PAGE_KEY = "Aa1Bb2Cc3Dd4Ee5Ff6Gg";
-const pageSite = (confirm: string, o: { keep?: boolean; href?: string } = {}) => {
+const pageSite = (confirm: string, o: { keep?: boolean; href?: string; cell?: string } = {}) => {
   const state = { gone: false, presses: 0 };
   const html = (body: string) => ({ status: 200, contentType: "text/html", body: `<!doctype html>${body}` });
   const handler = (r: any) => {
@@ -1925,7 +1964,9 @@ const pageSite = (confirm: string, o: { keep?: boolean; href?: string } = {}) =>
       return r.fulfill(html("<p>done</p>"));
     }
     const row = (n: string, id: string, href: string) =>
-      `<tr><td>${n}</td><td><a href="/keys/${id}/edit">Edit</a> <a href="${href}">Revoke</a></td></tr>`;
+      `<tr><td>${n}</td><td>${
+        id === "1" ? o.cell ?? "" : ""
+      }</td><td><a href="/keys/${id}/edit">Edit</a> <a href="${href}">Revoke</a></td></tr>`;
     return r.fulfill(html(
       `<table><thead><tr><th>Name</th><th></th></tr></thead><tbody>${
         state.gone ? "" : row("ks-test-page", "1", o.href ?? "/keys/1/revoke")
@@ -1955,6 +1996,37 @@ for (
     },
     { what: "a page that does not show our key", page: askPage("something"), status: "refused", presses: 0 },
     {
+      what: "our row's owner email is not the key",
+      page: askPage("owned by someone@example.org"),
+      cell: "someone@example.org",
+      href: "/keys/1/revoke?owner=someone@example.org",
+      status: "refused",
+      presses: 0,
+    },
+    {
+      what: "our row's timestamp is not the key",
+      page: askPage("made 2026-12-17T08:44:21Z"),
+      cell: "2026-12-17T08:44:21Z",
+      href: "/keys/1/revoke?at=2026-12-17T08:44:21Z",
+      status: "refused",
+      presses: 0,
+    },
+    {
+      what: "a long word of our row that the link does not carry is not the key",
+      page: askPage("kid_0123456789abcdef"),
+      cell: "kid_0123456789abcdef",
+      status: "refused",
+      presses: 0,
+    },
+    {
+      what: "our row's key id, which the link carries",
+      page: askPage("kid_0123456789abcdef"),
+      cell: "kid_0123456789abcdef",
+      href: "/keys/1/revoke?id=kid_0123456789abcdef",
+      status: "revoked",
+      presses: 1,
+    },
+    {
       what: "a page that asks something else",
       page: `<p>ks-test-page</p><form action="/did"><button>Revoke</button></form>`,
       status: "refused",
@@ -1979,7 +2051,7 @@ for (
     name: `playwright revoke, confirm page: ${c.what}`,
     ignore: !HAVE,
     async fn() {
-      const site = pageSite(c.page, { keep: c.keep, href: c.href });
+      const site = pageSite(c.page, { keep: c.keep, href: c.href, cell: c.cell });
       const target = {
         site: "demo",
         domains: ["page.test"],

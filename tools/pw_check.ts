@@ -57,6 +57,7 @@ function saysNoCredits(body: string): boolean {
   try {
     const j = JSON.parse(body);
     return !!j && typeof j === "object" &&
+      !/invalid|unauthori[sz]ed|incorrect|unknown[\s_-]*(api[\s_-]*)?key|not[\s_-]*found/i.test(body) &&
       /\b(not have enough|doesn't have enough|don't have enough|insufficient) (credits?|balance|funds)\b/i.test(body);
   } catch {
     return false;

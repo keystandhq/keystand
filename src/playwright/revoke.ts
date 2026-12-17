@@ -363,6 +363,20 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
     // what is on the list besides our row, to know the list again when it is loaded for the proof
     // (column headings drawn as a plain row are not one: an empty list often drops them, Upstash)
     const others = now.filter((r) => r.n !== row.n && !COLUMNS_RE.test(r.text.trim())).map((r) => rowStable(r.text));
+    const headers = now.filter((r) => r.n !== row.n && COLUMNS_RE.test(r.text.trim())).map((r) => rowStable(r.text));
+    // "the list says it is empty" can prove anything only if ours was the last key (no other row had the row control) and
+    // the page did not already say so beside our row (another section's "No Configuration Keys")
+    let emptyCanProve = !EMPTY_LIST_RE.test(await bodyText(page));
+    for (const r of now) {
+      if (r.n === row.n || !emptyCanProve) continue;
+      const w = page.locator(sel(r.n));
+      const c = rv.rowButtonSelector
+        ? w.locator(rv.rowButtonSelector)
+        : w.getByRole("button", { name: rv.rowButton!, exact: false }).or(
+          w.getByRole("link", { name: rv.rowButton!, exact: false }),
+        ).or(w.locator(byLabel(rv.rowButton!)));
+      if (await c.count()) emptyCanProve = false;
+    }
     if (await pressRevokesMany(btn)) {
       return { status: "refused", reason: "the row control revokes more than one key; nothing was pressed" };
     }
@@ -525,9 +539,12 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
         continue;
       }
       seen = false;
-      const drawn = !others.length || after.some((r) => others.includes(rowStable(r.text)));
+      // with no other row but the column headings, those are what says the list is back, once nothing is still loading
+      const known = others.length ? others : headers;
+      const drawn = !known.length ||
+        (after.some((r) => known.includes(rowStable(r.text))) && (others.length > 0 || !await stillLoading(page)));
       // deleting the last key takes the list's own furniture with it (Honeycomb): the list saying it has no keys is the list
-      const empty = !drawn && EMPTY_LIST_RE.test(listText ?? text);
+      const empty = !drawn && emptyCanProve && EMPTY_LIST_RE.test(listText ?? text);
       clean = text.trim() && (drawn || empty) ? clean + 1 : 0;
       // with no other row to know the list by, it is given longer to draw our row if it is going to
       if (clean >= (others.length && !empty ? 2 : 5)) return { status: "revoked", matchedBy: how2, rows: after.length };
@@ -611,9 +628,16 @@ async function revokeOnPage(
   } catch { /* a pattern that is not one matches nothing */ }
   if (!asks) return no("the confirm page does not say what the recipe expects");
   const masks: string[] = seen.text.match(MASK_RE) ?? [];
-  // or a long value our row shows and no other row does (MapTiler shows the key itself, in the row and on this page)
+  // or a key-shaped id that our row shows, no other row does, and the row's own link carries. Any other long word (an
+  // owner's email, a timestamp) says nothing about which key the page is about
+  let address = url.href;
+  try {
+    address = decodeURIComponent(address);
+  } catch { /* compared as it is */ }
+  const parts = new Set(address.split(/[/?#&=]+/));
   const own = row.text.split(/\s+/).filter((w) =>
-    w.length >= 16 && !rows.some((r) => r.n !== row.n && r.text.includes(w))
+    /^[\w.-]{16,}$/.test(w) && !/^\d{4}-\d{2}-\d{2}/.test(w) && parts.has(w) &&
+    !rows.some((r) => r.n !== row.n && r.text.includes(w))
   );
   const ours = own.some((w) => seen.text.split(/\s+/).includes(w)) ||
     (o.key.length >= 16 && seen.text.includes(o.key)) || squash(seen.text).includes(squash(o.label)) ||
@@ -637,6 +661,18 @@ async function revokeOnPage(
   await target.click({ timeout: 5000 }).catch(() => {});
   await page.waitForTimeout(1500);
   return null;
+}
+
+async function stillLoading(page: PwPage): Promise<boolean> {
+  const p = page as unknown as { evaluate(f: () => boolean): Promise<boolean> };
+  return await p.evaluate(() =>
+    /\bloading\b/i.test(document.body?.innerText ?? "") ||
+    Array.from(
+      document.querySelectorAll<HTMLElement>(
+        "[aria-busy=true], [role=progressbar], [class*=spinner i], [class*=skeleton i], [class*=loading i]",
+      ),
+    ).some((e) => e.getClientRects().length > 0)
+  ).catch(() => true);
 }
 
 async function bodyText(page: PwPage): Promise<string> {

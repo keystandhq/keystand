@@ -1164,8 +1164,14 @@ function signInPage(arg) {
     const go = vis("button, input[type=submit]").filter((b) => !chrome_(b) && !cookieBanner(b) && !disabled(b)
       && /^(create|create organization|create workspace|continue|next|get started|done)$/i.test(label(b)));
     if (go.length !== 1) return stop("onboarding", "no-submit");
+    // "By clicking Continue you agree to the Terms", or a terms box: the press accepts them, so accept_terms too, recorded
+    const agrees = boxes.some((el) => TERMS.test(labelOf(el)))
+      || /\b(agree|accept)\b[^.]{0,140}\b(terms|privacy (policy|notice|statement)|user agreement|eula)\b/.test(lower(document.body.innerText || ""));
+    if (agrees && !pol.accept_terms) return stop("terms", "policy");
+    let termsUrl = null;
+    if (agrees) { const l = all("a[href]").find((x) => /terms/i.test(x.innerText || "")); if (l) { try { termsUrl = new URL(l.getAttribute("href"), url).href; } catch (_) {} } }
     click(go[0]);
-    return { route: "onboarding", outcome: "clicked", filled: 0 };
+    return { route: "onboarding", outcome: "clicked", filled: 0, ...(agrees ? { terms: true, termsUrl } : {}) };
   }
   // A first-time splash that asks nothing (no field, no box, no choice): its one start button (Google AI Studio's
   // /app/onboarding "Welcome to Google AI Studio ... Get started", Windows run 2026-12-15). It tells the site nothing;
@@ -1303,7 +1309,7 @@ function signInPage(arg) {
       if (!pol.sign_up) return stop("sso", "policy");
       if ((tried.newAccount || 0) < 2) {
         click(go[0]);
-        return { route: "sso", outcome: "clicked" };
+        return { route: "sso", outcome: "clicked", newAccount: true };
       }
     }
   }

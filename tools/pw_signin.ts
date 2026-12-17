@@ -107,6 +107,7 @@ export async function signInSSO(
   const steps: string[] = [];
   const tried = {
     sso: false,
+    newAccount: 0,
     signupLink: o.signupDone === true,
     onboard: 0,
     autofill: false,
@@ -335,6 +336,7 @@ export async function signInSSO(
     }
     route = route ?? r.route;
     if (r.route === "sso") tried.sso = signup = true;
+    if (r.newAccount === true) tried.newAccount++;
     // as in the extension's loop: the site said this provider account has no account yet and its own sign-up link was
     // followed, so the sign-up page's provider button gets its one press (signInPage checked sign_up)
     if (r.route === "signup-link" && r.outcome === "clicked") {

@@ -1328,3 +1328,59 @@ test("a Complete signup page is a sign-up for its age box, without a sign-up add
   const other = run(finishPage("Continue"), url);
   assert.ok(!other.clicks.includes("age") && !other.clicks.includes("tos"));
 });
+
+test("a details or organization page whose Continue accepts the terms: pressed only with accept_terms, and recorded", () => {
+  const url = "https://id.example.com/oauth2/authresp";
+  const arg = { signup: true, tried: { sso: true } };
+  const form = (...extra) => ["body", ["p", "Please provide the following details."], ["input", { id: "dn", value: "Jane", required: "" }], ...extra, ["button", { id: "go" }, "Continue"]];
+  for (const extra of [
+    [["p", "By clicking Continue you agree to the Terms of Service."]],
+    [["p", "I accept the Privacy Policy by continuing."]],
+    [["label", ["input", { type: "checkbox", id: "tos" }], "Terms of Service"]],
+  ]) {
+    let r = run(form(...extra), url, { ...arg, policy: { ...ALL, accept_terms: false } });
+    assert.deepStrictEqual(r.res, { route: "terms", outcome: "stopped", reason: "policy" }, JSON.stringify(extra));
+    assert.deepStrictEqual(r.clicks, [], JSON.stringify(extra));
+    r = run(form(...extra), url, arg);
+    assert.ok(r.clicks.includes("go") && r.res.terms === true, JSON.stringify(extra));
+  }
+  const plain = run(form(), url, { ...arg, policy: { ...ALL, accept_terms: false } });
+  assert.deepStrictEqual(plain.clicks, ["go"]);
+});
+
+test("background: a New Organization button that leads nowhere is pressed at most twice in a run", async () => {
+  const tab = { id: 7, windowId: 1, url: "https://app.example.com/login", status: "complete" };
+  let presses = 0, looks = 0;
+  const page = ["body", ["p", "We couldn't find a Sentry account with a verified email matching your Google email."], ["button", { id: "new" }, "New Organization"]];
+  const chrome = {
+    storage: { local: { get: async (k) => ({ [k]: ({ consent: { version: "automation-2" } })[k] }), set: async () => {}, remove: async () => {} } },
+    action: { setBadgeText: () => {}, setBadgeBackgroundColor: () => {} },
+    alarms: { create: () => {}, onAlarm: { addListener: () => {} } },
+    debugger: { onEvent: { addListener: () => {} }, onDetach: { addListener: () => {} }, attach: async () => {}, detach: async () => {}, sendCommand: async () => ({}) },
+    runtime: { onStartup: { addListener: () => {} }, onInstalled: { addListener: () => {} }, onMessage: { addListener: () => {} }, getManifest: () => ({ version: "0.2.0" }), id: "fakeid" },
+    identity: { getProfileUserInfo: async () => ({ email: ME }) },
+    cookies: { getAll: async () => [] },
+    tabs: { get: async () => tab, update: async () => tab, create: async () => tab, query: async () => [tab] },
+    windows: { update: async () => ({}) },
+    scripting: { executeScript: async (o) => {
+      if (!o.func || o.func.name !== "signInPage") return [{ result: null }];
+      const a = (o.args || [])[0];
+      if (!a || a.signupFallback) return [{ result: null }];
+      looks++;
+      const r = run(page, tab.url, { tried: a.tried });
+      presses += r.clicks.filter((c) => c === "new").length;
+      return [{ result: JSON.parse(JSON.stringify(r.res)) }];
+    } },
+    permissions: { contains: async () => false },
+  };
+  const ctx = vm.createContext({ chrome, console, URL, TextEncoder, TextDecoder, setTimeout: (f) => setImmediate(f), clearTimeout, Uint8Array, Uint32Array, atob, btoa,
+    crypto: globalThis.crypto, navigator: { userAgent: "test" }, fetch: async () => { throw new Error("down"); } });
+  ctx.self = ctx;
+  ctx.importScripts = (...files) => { for (const f of files) vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "extension", f), "utf8"), ctx, { filename: f }); };
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "extension", "background.js"), "utf8"), ctx, { filename: "background.js" });
+  ctx.captchaAfterPress = async () => false;
+  ctx.ssoAfterClick = async () => ({ nav: true });
+  await vm.runInContext("trySignIn", ctx)(7, { site: "example", domains: ["example.com"], startUrl: "https://app.example.com/keys" }, ALL, []);
+  assert.ok(looks > 2, `looks ${looks}`);
+  assert.strictEqual(presses, 2);
+});

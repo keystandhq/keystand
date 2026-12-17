@@ -920,3 +920,24 @@ Deno.test({
     );
   },
 });
+
+Deno.test({
+  name: "playwright sign-in: a New Organization button that leads nowhere is pressed at most twice",
+  ignore: !HAVE,
+  async fn() {
+    const login =
+      `<!doctype html><p>We couldn't find a Sentry account with a verified email matching your Google email.</p>
+      <button onclick="fetch('/pressed')">New Organization</button>`;
+    await withSite({ login, chooser: "", consent: "" }, async (page, fns) => {
+      let presses = 0;
+      // deno-lint-ignore no-explicit-any
+      await page.context().route("https://demo.test/pressed", (r: any) => {
+        presses++;
+        return r.fulfill({ status: 200, body: "" });
+      });
+      const r = await signInSSO(page, plan, fns, { profile: "me@example.org", providers: ["google"], policy: ALLOW });
+      assertEquals(r.ok, false, JSON.stringify(r));
+      assertEquals(presses, 2, JSON.stringify(r));
+    });
+  },
+});

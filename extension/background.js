@@ -964,7 +964,7 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
   const providers = signInProviders(recipe, pol);
   const profile = await profileEmail();
   let accountName = runAccountName.get(tabId) || null;
-  const tried = { sso: false, signupLink: false, settle: 0, onboard: 0, autofill: false, email: false, code: false, link: false, terms: 0, provUrl: null, provSame: 0 };
+  const tried = { sso: false, newAccount: 0, signupLink: false, settle: 0, onboard: 0, autofill: false, email: false, code: false, link: false, terms: 0, provUrl: null, provSame: 0 };
   let code = null, signup = signupThisRun(tabId), route = null, sentAt = 0; // sentAt: when this run pressed the site's send-code button
   // the run's trace (traced jobs only: extension/trace.js): route, stop reason, page kinds, mail time
   const tr = traceAt(tabId);
@@ -1217,6 +1217,7 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
       continue;
     }
     if (r.route === "sso") { tried.sso = true; signup = true; }
+    if (r.newAccount === true) tried.newAccount++;
     // the provider account's display name from its chooser row: memory only, this run only, for first-time name fields
     if (r.route === "chooser" && typeof r.name === "string") { accountName = r.name.slice(0, 60); runAccountName.set(tabId, accountName); }
     if (r.route === "onboarding" && r.outcome === "clicked") {

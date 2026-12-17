@@ -229,4 +229,9 @@ Deno.test("pw check: a JSON 'not enough credits' answer is a working key; any ot
   assertEquals(await ask(403, '{"detail":"Forbidden"}'), "invalid");
   assertEquals(await ask(403, "<html>insufficient credits</html>"), "invalid");
   assertEquals(await ask(401, '{"error":"insufficient balance"}'), "invalid");
+  for (const why of ["Invalid API key", "unauthorized", "Incorrect API key", "unknown key", "key not found"]) {
+    const body = JSON.stringify({ error: `${why}, or insufficient balance` });
+    assertEquals(await ask(403, body), "invalid", why);
+    assertEquals(await ask(402, body), "unknown", why);
+  }
 });
