@@ -57,8 +57,7 @@ const HERO = HERO_LINES.join(" ");
 /** The homepage <title>: the brand plus what people search for (the headline stays the H1). */
 export const HOME_TITLE = "Keystand: API keys for AI agents, fetched from your browser";
 /** The one-liner (messaging, final). */
-const HERO_SUB =
-  "Keystand is an open-source CLI and browser extension that lets your agents securely fetch your API keys, straight into your vault.";
+const HERO_SUB = "Open-source CLI tool that lets agents securely fetch your API keys.";
 /** The longer line for search results and link previews (the hero itself stays short). */
 const META_SUB =
   "Keystand gets API keys from the sites you're already signed in to and hands them to your vault. Your agent never sees a key.";
@@ -1347,7 +1346,7 @@ function renderIndex(pages: Page[]): string {
   const body = `
 <section class="hero"><div class="wrap hero-grid"><div class="hero-copy">
   <h1>${HERO_LINES.map((l) => `<span>${esc(l)}</span>`).join("")}</h1>
-  <p class="hero-sub">${esc(HERO_SUB).replace("open-source", `<a href="${GITHUB_URL}">open-source</a>`)}</p>
+  <p class="hero-sub">${esc(HERO_SUB).replace("Open-source", `<a href="${GITHUB_URL}">Open-source</a>`)}</p>
   <div class="hero-cta"><div class="pill" data-copy="${esc(install)}"><code><b>$</b> ${
     esc(install)
   }</code><a class="pill-ic" href="${GITHUB_URL}" aria-label="Keystand on GitHub" title="GitHub">${GITHUB_MARK}</a></div></div>
