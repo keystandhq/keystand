@@ -983,6 +983,58 @@ Deno.test({
   },
 });
 
+// a list whose delete confirm is drawn inline; `where` says where the page draws it after our Delete is pressed
+const INLINE = (where: "ours" | "other-row" | "outside" | "two") =>
+  `<!doctype html><title>keys</title>
+<table><tbody><tr id=theirs><td>production</td><td id=tc><button>Delete</button></td></tr><tr id=ours><td>ks-test-ours</td><td id=oc><button id=del>Delete</button></td></tr></tbody></table>
+<div id=out></div>
+<script>window.pressed=0; const end=()=>{ours.remove()};
+const mk=(into)=>{const b=document.createElement('button'); b.textContent='Delete key'; b.onclick=()=>{localStorage.pressed=1; localStorage.gone=1; end()}; into.appendChild(b)};
+del.onclick=()=>{${
+    { ours: "mk(oc)", "other-row": "mk(tc)", outside: "mk(out)", two: "mk(oc); mk(oc)" }[where]
+  }}; if(localStorage.gone) end();</script>`;
+
+for (
+  const [where, want, why] of [
+    ["ours", "revoked", "the confirm in our own row is pressed"],
+    ["other-row", "error", "a confirm that appears in another row is not pressed"],
+    ["outside", "error", "a confirm that appears outside any row is not pressed"],
+    ["two", "refused", "two confirms in our row are refused"],
+  ] as const
+) {
+  Deno.test({
+    name: `playwright revoke: inline confirm: ${why}`,
+    ignore: !HAVE,
+    async fn() {
+      const target = {
+        ...divTarget,
+        revoke: { ...divTarget.revoke, confirmButton: "Delete key", inlineConfirm: true },
+      };
+      await withPage("divs.test", { "/**": INLINE(where) }, async (page) => {
+        const r = await runRevoke(page, target, divOpts);
+        assertEquals(r.status, want, JSON.stringify(r));
+        const p = page as unknown as { evaluate(f: () => string | null): Promise<string | null> };
+        const pressed = await p.evaluate(() => localStorage.getItem("pressed"));
+        assertEquals(pressed, where === "ours" ? "1" : null);
+      });
+    },
+  });
+}
+
+Deno.test({
+  name: "playwright revoke: inline confirm: without the recipe's opt-in the button in our row is not pressed",
+  ignore: !HAVE,
+  async fn() {
+    const target = { ...divTarget, revoke: { ...divTarget.revoke, confirmButton: "Delete key" } };
+    await withPage("divs.test", { "/**": INLINE("ours") }, async (page) => {
+      const r = await runRevoke(page, target, divOpts);
+      assertEquals(r.status === "revoked", false, JSON.stringify(r));
+      const p = page as unknown as { evaluate(f: () => string | null): Promise<string | null> };
+      assertEquals(await p.evaluate(() => localStorage.getItem("pressed")), null);
+    });
+  },
+});
+
 const WITH_LOG = (deletes: boolean) =>
   `<!doctype html><title>keys</title>
 <table id=keys><tbody><tr><td>production</td><td><button id=other>Delete</button></td></tr><tr id=ours><td>ks-test-ours</td><td><button id=del>Delete</button></td></tr></tbody></table>

@@ -34,6 +34,9 @@ export interface RevokeSpec {
   /** a site that keeps a revoked key's row (Luma, Runway): the word our own row shows once the key has ended. Our row,
    * pinned as for the revoke, must show it as a cell of its own and no longer offer the row button */
   goneStatus?: string | null;
+  /** the confirm is drawn inside the key's own row instead of a dialog (Deepgram): confirmButton is looked for only in our
+   * pinned row, among buttons that were not there before our press, and must be exactly one */
+  inlineConfirm?: boolean | null;
 }
 
 export interface RevokeTarget {
@@ -382,6 +385,7 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
       if (stop) return { ...stop, matchedBy: how2 };
     } else {
       await markDialogs(page);
+      if (rv.inlineConfirm) await pinInline(page, row.n);
       await btn.click({ timeout: 5000 });
       await page.waitForTimeout(400);
 
@@ -415,7 +419,7 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
       }
 
       // 3. the confirm dialog: it must not be about another key. Then type the name if asked, and press its button
-      if (rv.confirmType || rv.confirmButton) {
+      if (!rv.inlineConfirm && (rv.confirmType || rv.confirmButton)) {
         await adoptPlainModal(page, o.label);
         const wrong = await dialogNamesAnother(page, row.n);
         if (wrong) {
@@ -443,7 +447,37 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
         }
         await field.fill(typed, { timeout: 5000 });
       }
-      if (rv.confirmButton) {
+      if (rv.confirmButton && rv.inlineConfirm) {
+        const names = [rv.confirmButton].flat();
+        let found = await inlineConfirmIn(page, names, o.label, row.display);
+        for (let w = 0; found.inRow === 0 && w < 10; w++) {
+          await page.waitForTimeout(500);
+          found = await inlineConfirmIn(page, names, o.label, row.display);
+        }
+        const pressed = "nothing was confirmed (the row control was pressed once)";
+        if (!found.ours) {
+          return { status: "refused", reason: `our key's row is no longer the row we pressed; ${pressed}` };
+        }
+        if (found.inRow > 1) {
+          return {
+            status: "refused",
+            reason: `${found.inRow} confirm buttons appeared in our row, not one; ${pressed}`,
+          };
+        }
+        if (found.inRow !== 1) {
+          return {
+            status: "error",
+            reason: `no confirm button appeared in our key's row${
+              found.outside ? ` (${found.outside} appeared outside it, not pressed)` : ""
+            }; ${pressed}`,
+          };
+        }
+        const b = page.locator("[data-ks-inline]");
+        if ((await b.count()) !== 1 || await pressRevokesMany(b)) {
+          return { status: "refused", reason: `the confirm button in our row could not be told apart; ${pressed}` };
+        }
+        await b.click({ timeout: 5000 });
+      } else if (rv.confirmButton) {
         const scope = page.locator(NEW_DIALOG);
         const vis: PwLocator[] = [];
         for (const name of [rv.confirmButton].flat()) {
@@ -762,6 +796,52 @@ async function rowSaysGone(page: unknown, n: number, status: string, button: str
       `${b.innerText} ${b.getAttribute("aria-label") ?? ""}`.toLowerCase().includes(button.toLowerCase())
     );
   }, [String(n), status, button]).catch(() => false);
+}
+
+/** Before the row button is pressed: keep hold of our row's element, and note every control already on the page. */
+async function pinInline(page: unknown, n: number): Promise<void> {
+  const p = page as { evaluate(f: (n: number) => void, n: number): Promise<unknown> };
+  await p.evaluate((n: number) => {
+    document.querySelectorAll("[data-ks-pin]").forEach((e) => e.removeAttribute("data-ks-pin"));
+    document.querySelectorAll("button, [role=button], input[type=submit]").forEach((e) =>
+      e.setAttribute("data-ks-before", "")
+    );
+    document.querySelector(`[data-ks-row="${n}"]`)?.setAttribute("data-ks-pin", "");
+  }, n);
+}
+
+/** After the press: the shown, enabled buttons named exactly like the recipe's confirm that were not there before. `ours`
+ * is false unless the pinned element is still in the page and still shows our key's name or masked display. The one
+ * button in our row is tagged data-ks-inline; with any other count nothing is tagged. */
+function inlineConfirmIn(
+  page: unknown,
+  names: string[],
+  label: string,
+  display: string | null,
+): Promise<{ ours: boolean; inRow: number; outside: number }> {
+  const p = page as {
+    evaluate(
+      f: (a: [string[], string, string]) => { ours: boolean; inRow: number; outside: number },
+      a: [string[], string, string],
+    ): Promise<{ ours: boolean; inRow: number; outside: number }>;
+  };
+  return p.evaluate(([names, label, display]: [string[], string, string]) => {
+    document.querySelectorAll("[data-ks-inline]").forEach((e) => e.removeAttribute("data-ks-inline"));
+    const sq = (s: string) => s.replace(/\s+/g, " ").trim();
+    const row = document.querySelector<HTMLElement>("[data-ks-pin]");
+    const text = row ? sq(row.innerText) : "";
+    const ours = !!row && ((!!label && text.includes(label)) || (!!display && text.includes(sq(display))));
+    const want = names.map((x) => sq(x).toLowerCase());
+    const fresh = Array.from(document.querySelectorAll<HTMLButtonElement>("button, [role=button], input[type=submit]"))
+      .filter((b) =>
+        !b.hasAttribute("data-ks-before") && b.getClientRects().length > 0 && !b.disabled &&
+        b.getAttribute("aria-disabled") !== "true" &&
+        want.includes(sq(b.innerText || b.getAttribute("aria-label") || b.value || "").toLowerCase())
+      );
+    const mine = ours ? fresh.filter((b) => row!.contains(b)) : [];
+    if (mine.length === 1) mine[0].setAttribute("data-ks-inline", "");
+    return { ours, inRow: mine.length, outside: fresh.length - mine.length };
+  }, [names, label, display ?? ""]);
 }
 
 async function markDialogs(page: unknown): Promise<void> {

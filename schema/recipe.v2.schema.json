@@ -281,6 +281,9 @@
               "type": ["string", "null"],
               "maxLength": 20
             },
+            "inlineConfirm": {
+              "type": ["boolean", "null"]
+            },
             "openVia": {
               "type": "string",
               "maxLength": 60,

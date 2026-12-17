@@ -158,6 +158,7 @@ export const REVOKE_KEYS = new Set([
   "openVia",
   "listSelector",
   "goneStatus",
+  "inlineConfirm",
   "mode",
   "confirmPageText",
   "note",
@@ -906,6 +907,12 @@ export function lintTail(c: Ctx): void {
       }
       if (rv.nativeConfirm !== undefined && rv.nativeConfirm !== null && !isStr(rv.nativeConfirm)) {
         E.push("revoke.nativeConfirm: must be a string or null");
+      }
+      if (rv.inlineConfirm !== undefined && rv.inlineConfirm !== null) {
+        if (rv.inlineConfirm !== true && rv.inlineConfirm !== false) E.push("revoke.inlineConfirm: true or false");
+        else if (rv.inlineConfirm && (!rv.confirmButton || rv.menuItem || rv.confirmType || rv.nativeConfirm)) {
+          E.push("revoke.inlineConfirm: goes with confirmButton alone (no menuItem, confirmType or nativeConfirm)");
+        }
       }
       if (
         rv.goneStatus !== undefined && rv.goneStatus !== null &&
