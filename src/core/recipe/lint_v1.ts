@@ -157,6 +157,7 @@ export const REVOKE_KEYS = new Set([
   "nativeConfirm",
   "openVia",
   "listSelector",
+  "goneStatus",
   "mode",
   "confirmPageText",
   "note",
@@ -905,6 +906,12 @@ export function lintTail(c: Ctx): void {
       }
       if (rv.nativeConfirm !== undefined && rv.nativeConfirm !== null && !isStr(rv.nativeConfirm)) {
         E.push("revoke.nativeConfirm: must be a string or null");
+      }
+      if (
+        rv.goneStatus !== undefined && rv.goneStatus !== null &&
+        !(isStr(rv.goneStatus) && /^(revoked|deleted|disabled)$/i.test(rv.goneStatus as string))
+      ) {
+        E.push("revoke.goneStatus: Revoked, Deleted or Disabled (what our row says once the site has ended the key)");
       }
       if (
         rv.listSelector !== undefined && rv.listSelector !== null &&

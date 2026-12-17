@@ -34,6 +34,9 @@ export interface RevokeSpec {
   /** CSS for the keys list itself, on a page that also names deleted keys elsewhere (WeatherAPI's activity log). The proof
    * reads only this element, which must be there after the reload */
   listSelector?: string | null;
+  /** a site that keeps a revoked key's row (Luma, Runway): the word our own row shows once the key has ended. Our row,
+   * pinned as for the revoke, must show it as a cell of its own and no longer offer the row button */
+  goneStatus?: string | null;
 }
 
 export interface RevokeTarget {
@@ -540,13 +543,25 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
       };
     }
     let after = await collect();
-    const there = () =>
-      matchRows(after.map((r) => ({ display: r.display, text: r.text })), o.key, o.prefix ?? "", o.label, rowText)[0];
-    let still = there();
+    let ended = false;
+    const there = async () => {
+      ended = false;
+      const view = after.map((r) => ({ display: r.display, text: r.text }));
+      const [hit, how] = matchRows(view, o.key, o.prefix ?? "", o.label, rowText);
+      if (
+        hit && rv.goneStatus && how[1] === "strong" &&
+        await rowSaysGone(page, (view as unknown[]).indexOf(hit), rv.goneStatus, rv.rowButton ?? "")
+      ) {
+        ended = true;
+        return null;
+      }
+      return hit;
+    };
+    let still = await there();
     for (let w = 0; still && w < 9; w++) {
       await page.waitForTimeout(1500);
       after = await collect();
-      still = there();
+      still = await there();
     }
     if (still) return { status: "error", reason: "the row is still on the page after the confirm", matchedBy: how2 };
 
@@ -566,7 +581,7 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
         };
       }
       after = await collect();
-      still = there();
+      still = await there();
       const text = await bodyText(page);
       let listText = listId ? await listTextOf(page, listId) : null;
       if (rv.listSelector) {
@@ -582,7 +597,9 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
           continue;
         }
       }
-      if (still || (rowText && squash(listText ?? text).includes(squash(rowText)))) {
+      // our row saying it has ended still shows our name: that one showing is not the key
+      const said = rowText ? squash(listText ?? text).split(squash(rowText)).length - 1 : 0;
+      if (still || said > (ended ? 1 : 0)) {
         seen = true;
         clean = 0;
         if (++stale % 6 === 0) await page.goto(listUrl, { waitUntil: "domcontentloaded" });
@@ -813,6 +830,25 @@ async function closePromo(page: PwPage): Promise<void> {
 /** A keys list that says it is empty, as a line of its own: "No Ingest API Keys", "No tokens yet". */
 const EMPTY_LIST_RE =
   /^[ \t]*no ([\w-]+ ){0,3}(api |access )?(keys|tokens)( (yet|found|to display|created|exist))?[.!]?[ \t]*$/im;
+
+/** Our row (data-ks-row=n) shows `status` as the whole text of one shown element, and offers no live row button. */
+async function rowSaysGone(page: unknown, n: number, status: string, button: string): Promise<boolean> {
+  const p = page as { evaluate(f: (a: string[]) => boolean, a: string[]): Promise<boolean> };
+  return await p.evaluate(([n, status, button]: string[]) => {
+    const row = document.querySelector(`[data-ks-row="${n}"]`);
+    if (!row) return false;
+    const shown = (e: Element) => e.getClientRects().length > 0;
+    const want = status.trim().toLowerCase();
+    const says = Array.from(row.querySelectorAll("*")).filter((e) =>
+      !e.children.length && shown(e) && (e.textContent ?? "").trim().toLowerCase() === want
+    );
+    if (says.length !== 1 || /\bactive\b/i.test((row as HTMLElement).innerText)) return false;
+    return !Array.from(row.querySelectorAll<HTMLButtonElement>("button, [role=button], a")).some((b) =>
+      shown(b) && !b.disabled && b.getAttribute("aria-disabled") !== "true" && !!button &&
+      `${b.innerText} ${b.getAttribute("aria-label") ?? ""}`.toLowerCase().includes(button.toLowerCase())
+    );
+  }, [String(n), status, button]).catch(() => false);
+}
 
 async function markDialogs(page: unknown): Promise<void> {
   const p = page as { evaluate?: (f: (a: string) => void, a: string) => Promise<unknown> };

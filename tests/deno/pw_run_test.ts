@@ -996,6 +996,32 @@ for (
   });
 }
 
+const KEEPS_ROW = (ends: "ours" | "other" | "none") =>
+  `<!doctype html><title>keys</title>
+<table><tbody><tr><td>production</td><td id=ps>Active</td><td><button>Delete</button></td></tr><tr id=ours><td>ks-test-ours</td><td id=os>Active</td><td><button id=del>Delete</button></td></tr></tbody></table>
+<div id=dlg role=dialog style="display:none"><p>Delete ks-test-ours?</p><button id=cf>Delete key</button></div>
+<script>const end=()=>{${
+    ends === "ours" ? "os.textContent='Revoked'; del.remove()" : ends === "other" ? "ps.textContent='Revoked'" : ""
+  }}; del.onclick=()=>{dlg.style.display='block'}; cf.onclick=()=>{dlg.style.display='none'; localStorage.gone=1; end()}; if(localStorage.gone) end();</script>`;
+
+Deno.test({
+  name:
+    "playwright revoke: goneStatus counts only our own row saying Revoked; an active row still fails, whatever another row says",
+  ignore: !HAVE,
+  async fn() {
+    const target = {
+      ...divTarget,
+      revoke: { ...divTarget.revoke, confirmButton: "Delete key", goneStatus: "Revoked" },
+    };
+    for (const [ends, want] of [["ours", "revoked"], ["none", "error"], ["other", "error"]] as const) {
+      await withPage("divs.test", { "/**": KEEPS_ROW(ends) }, async (page) => {
+        const r = await runRevoke(page, target, divOpts);
+        assertEquals(r.status, want, `${ends}: ${JSON.stringify(r)}`);
+      });
+    }
+  },
+});
+
 const WITH_LOG = (deletes: boolean) =>
   `<!doctype html><title>keys</title>
 <table id=keys><tbody><tr><td>production</td><td><button id=other>Delete</button></td></tr><tr id=ours><td>ks-test-ours</td><td><button id=del>Delete</button></td></tr></tbody></table>
