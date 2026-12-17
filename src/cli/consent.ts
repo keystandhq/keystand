@@ -34,7 +34,6 @@ export const TERMS_VERSION = "2026-12-17";
 export const DISCLOSURE: readonly string[] = [
   "It will      sign in, make API keys, delete them,",
   "             read sign-in codes from your email",
-  "It won't     see your passwords, solve captchas, pay for anything",
   "Good to know keys are saved in .env, which your agents can read",
   "You confirm  you are 18 or older. If a site asks, Keystand confirms that for you",
 ];
