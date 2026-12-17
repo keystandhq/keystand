@@ -400,13 +400,20 @@ export async function acceptTermsGate(
     trustedAt: false,
     policy,
   };
-  // deno-lint-ignore no-explicit-any
-  const r: any = await (page as any).evaluate(`(${fns.signInPage.toString()})(${JSON.stringify(arg)})`).catch(() =>
-    null
-  );
-  if (r?.route !== "terms" || r.outcome !== "clicked") return false;
-  await page.waitForTimeout(2500);
-  return true;
+  // A gate can take more than one look: its box is ticked by the first and its button, live only then, pressed by the next
+  // (AssemblyAI's "Complete your signup"). All on the page as it is: a reload between the two loses the tick.
+  let pressed = false;
+  for (let n = 0; n < 3; n++) {
+    if (n && fns.signInWhere(page.url(), domains) !== "site") break;
+    // deno-lint-ignore no-explicit-any
+    const r: any = await (page as any).evaluate(`(${fns.signInPage.toString()})(${JSON.stringify(arg)})`).catch(() =>
+      null
+    );
+    if (r?.route !== "terms" || r.outcome !== "clicked") break;
+    pressed = true;
+    await page.waitForTimeout(2500);
+  }
+  return pressed;
 }
 
 /** A sign-up's "I am 18 or over" box on the site's own first-time page, which no sign-in page leads to (ElevenLabs).
