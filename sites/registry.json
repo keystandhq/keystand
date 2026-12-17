@@ -1679,6 +1679,24 @@
         "https://context7.com/docs/api-guide",
         "recipes/context7.json (maintainer-verified: minted)"
       ]
+    },
+    "supermemory": {
+      "domains": [
+        "supermemory.ai"
+      ],
+      "reviewed": "2026-12-17",
+      "evidence": [
+        "recipes/supermemory.json (maintainer-verified: key)"
+      ]
+    },
+    "steel": {
+      "domains": [
+        "steel.dev"
+      ],
+      "reviewed": "2026-12-17",
+      "evidence": [
+        "recipes/steel.json (maintainer-verified: key)"
+      ]
     }
   }
 }
