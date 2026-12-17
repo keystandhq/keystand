@@ -4333,6 +4333,66 @@
           "result": "Signed-in profile; key minted through the dashboard, check valid"
         }
       ]
+    },
+    "checkly": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to the site with Google (Keystand signs in through your browser)"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-17",
+          "result": "Recipe verified at level key with Google SSO (recipes/checkly.json verified.notes)"
+        }
+      ]
+    },
+    "steel": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to the site with Google (Keystand signs in through your browser)"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-17",
+          "result": "Recipe verified at level key with Google SSO (recipes/steel.json verified.notes)"
+        }
+      ]
+    },
+    "supermemory": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to the site with Google (Keystand signs in through your browser)"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-17",
+          "result": "Recipe verified at level key with Google SSO (recipes/supermemory.json verified.notes)"
+        }
+      ]
     }
   }
 }
