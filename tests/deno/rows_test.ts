@@ -69,3 +69,16 @@ Deno.test("rows: mask_fits / visible_random / site_id / match_rows / gone agree 
   assertEquals(ts[7], "rowfake01", "UI-state attributes are never an id");
   assertEquals(ts[18], false, "a live row (mask still shown) is never gone");
 });
+
+Deno.test("newRowsOf: a tooltip state that moves between rows is not a row's id (Trigger.dev's first pin)", async () => {
+  const { newRowsOf } = await import("../../src/playwright/rows.ts");
+  const row = (name: string, ids: string[]) => ({ text: name, display: "", ids, textIds: [] }) as never;
+  const before = [row("Root API key", ["data-state=delayed-open"]), row("older", ["data-state=closed"])];
+  const after = [
+    row("Root API key", ["data-state=closed"]),
+    row("older", ["data-state=closed"]),
+    row("ours", ["data-state=delayed-open"]),
+  ];
+  const fresh = newRowsOf(before, after) as { text: string }[];
+  assertEquals(fresh.map((r) => r.text), ["ours"]);
+});

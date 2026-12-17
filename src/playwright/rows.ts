@@ -12,7 +12,7 @@
 // listKeyRows knows table rows and masked keys only. A list of plain <li>s or divs that shows a name (Netlify) has
 // neither, so it is read a second way: with the reader the revoke itself uses (revoke.ts readRows), and then only the
 // rows that show our own key's name, whole.
-import { nameWhole } from "../core/rows.ts";
+import { nameWhole, SITE_ID_NOISE } from "../core/rows.ts";
 import { readRows } from "./revoke.ts";
 import type { PwPage } from "./run.ts";
 
@@ -59,7 +59,7 @@ export function listPageOf(url: string): string {
 export function newRowsOf(prev: KeyRow[], cur: KeyRow[]): KeyRow[] {
   const own = (y: KeyRow) =>
     (y.ids ?? []).filter((i) =>
-      !i.includes("[KEY-LIKE") && !/^reactKey=\d+(?:_|$)/.test(i) &&
+      !i.includes("[KEY-LIKE") && !/^reactKey=\d+(?:_|$)/.test(i) && !SITE_ID_NOISE.test(i) &&
       cur.filter((o) => (o.ids ?? []).includes(i)).length === 1
     );
   const same = (x: KeyRow, y: KeyRow) =>

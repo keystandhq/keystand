@@ -2450,7 +2450,7 @@ function optionalStep(step, i, mintAt, found) {
 }
 
 function newRowsOf(prev, cur) {
-  const own = (y) => (y.ids || []).filter((i) => !i.includes("[KEY-LIKE") && !/^reactKey=\d+(?:_|$)/.test(i) && cur.filter((o) => (o.ids || []).includes(i)).length === 1);
+  const own = (y) => (y.ids || []).filter((i) => !i.includes("[KEY-LIKE") && !/^reactKey=\d+(?:_|$)/.test(i) && !/^(?:data-(?:state|color|variant|size|theme|side|align|orientation|disabled|selected|checked|highlighted|active|open|testid|test-id|test|cy|qa|component|element|part|scope|slot|index)|aria-[\p{L}\p{N}_-]+|class|style|role|type|tabindex)=/iu.test(i) && cur.filter((o) => (o.ids || []).includes(i)).length === 1);
   const same = (x, y) => own(y).some((i) => (x.ids || []).includes(i)) || (x.display === y.display && rowStable(x.text) === rowStable(y.text))
     // the site's own id shown as text (tokens only one row shows: listKeyRows textIds) is the same row's
     || (y.textIds || []).some((t) => (x.textIds || []).includes(t));
