@@ -137,6 +137,8 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
       ? await launchFresh(dir!)
       : await connectExtension({ site: o.site, userDataDir: o.chromeDir, profileDirectory: o.profileDirectory }));
   let ok = false;
+  let forPerson = false; // the page has something for a person: a sign-in, a native prompt, a key that may be showing
+  let createPressed = false;
   const watch = termsWatch(plan.domains, o.profileEmail);
   const observe = (p: unknown) => watch.look(p);
   try {
@@ -155,7 +157,14 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
       runPlan(s.page, plan, {
         label,
         mode: o.mint ? "mint" : "canary",
-        approveMint: () => Promise.resolve(o.mint),
+        approveMint: () => {
+          // asked for right before the create click: from here the page may be the only place the key is
+          if (o.mint) {
+            createPressed = true;
+            s.hold?.();
+          }
+          return Promise.resolve(o.mint);
+        },
         perms: o.perms,
         scopes: o.scopes,
         emailCode,
@@ -192,6 +201,7 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
           // deno-lint-ignore no-explicit-any
           ? await whereAmI(s.page as any)
           : null;
+        forPerson = true;
         return {
           site: o.site,
           label,
@@ -292,6 +302,7 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
       ? await whereAmI(s.page as any)
       : null;
     ok = r.status === "minted" || r.status === "ran" || r.status === "canary-ok";
+    forPerson = r.status === "needs-login" || !!r.prompt;
     const out: GetResult = {
       site: o.site,
       label,
@@ -322,12 +333,13 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
         ? await o.deliver(o.site, label, key)
         : await deliverViaKeystand(o.site, label, key, rk?.op === "readKey" ? rk.prefix ?? "" : "");
       out.delivered = d.ok;
+      if (!d.ok) ok = false; // nobody has the key: the page that shows it stays
       if (!d.ok && d.note) out.detail = d.note;
     }
     return out;
   } finally {
     if (own) {
-      await endSession(s, ok, o.keepTabOnFailure === true);
+      await endSession(s, ok, o.keepTabOnFailure === true && (forPerson || createPressed));
       if (dir) await Deno.remove(dir, { recursive: true }).catch(() => {});
     }
   }

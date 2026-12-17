@@ -68,7 +68,7 @@ try {
 } catch (e) {
   err = String(e).split("\n")[0];
 } finally {
-  await endSession(s, !err, !dir);
+  await endSession(s, !err, false);
   if (dir) await Deno.remove(dir, { recursive: true }).catch(() => {});
 }
 console.log(
