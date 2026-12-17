@@ -16,6 +16,7 @@ import { join } from "../core/path.ts";
 import type { Term } from "./settings.ts";
 import { done, failed } from "./outcome.ts";
 import { paint, type Ui } from "./ui.ts";
+import { resolveBin } from "../helper/stores/runner.ts";
 
 /** What to run once the yes is there. */
 async function nextStep(c: Ctx): Promise<string> {
@@ -35,9 +36,31 @@ export const TERMS_VERSION = "2026-12-17";
 export const DISCLOSURE: readonly string[] = [
   "It will      sign in, make API keys, delete them,",
   "             read sign-in codes from your email",
-  "Good to know keys are saved in .env, which your agents can read",
   "You confirm  you are 18 or older. If a site asks, Keystand confirms that for you",
 ];
+const VAULTS: [store: string, bin: string, name: string][] = [
+  ["op", "op", "1Password"],
+  ["bitwarden", "bw", "Bitwarden"],
+  ["doppler", "doppler", "Doppler"],
+  ["infisical", "infisical", "Infisical"],
+];
+
+/** Where keys will go, in a few words: the vault the config already uses, else .env and any vault seen on this
+ * machine. Looks only at config.json and whether a program exists; no vault is opened or contacted. */
+export async function keysLine(home: string, which = resolveBin): Promise<string> {
+  let chosen: unknown[] = [];
+  try {
+    const d = JSON.parse(await readText(join(home, "config.json")));
+    if (Array.isArray(d?.default)) chosen = d.default;
+  } catch { /* no config yet */ }
+  const using = VAULTS.find(([store]) => chosen.includes(store));
+  if (using) return `Keys go to   ${using[2]}`;
+  for (const [, bin, name] of VAULTS) {
+    if (await which(bin).catch(() => null)) return `Keys go to   .env  (${name} detected, if you'd rather)`;
+  }
+  return "Keys go to   .env, or your password manager";
+}
+
 export const TERMS_LINE = "Terms: https://keystand.dev/terms/";
 export const QUESTION = "Let Keystand use your Chrome?";
 
@@ -145,13 +168,15 @@ export async function cmdConsent(
 }
 
 /** Show the disclosure and record a yes (Enter, y or yes). The caller has checked there is a terminal.
- * `step` is setup's "1/3  " in front of the question; without it (`keystand consent`) the terms line is shown. */
+ * `step` is setup's "1/3  " in front of the question. The terms link is always shown: a yes accepts them. */
 export async function askConsent(c: Ctx, term: Term, now = () => Date.now(), step = ""): Promise<boolean> {
   const pad = "     ";
   c.out(step + (c.ui ? paint(c.ui, QUESTION, "bold") : QUESTION));
   c.out("");
-  for (const l of DISCLOSURE) c.out(pad + l);
-  if (!step) c.out(pad + TERMS_LINE);
+  const lines = [...DISCLOSURE];
+  lines.splice(2, 0, await keysLine(c.home));
+  for (const l of lines) c.out(pad + l);
+  c.out(pad + (c.ui ? paint(c.ui, TERMS_LINE, "dim") : TERMS_LINE));
   c.out("");
   if (!enterForYes(term, pad, c.ui ?? null)) return false;
   await recordTerminalConsent(c.home, TERMS_VERSION, now());
