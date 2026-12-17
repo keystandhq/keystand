@@ -24,6 +24,8 @@ export interface Deps {
   askMs?: number;
   /** how a KEYSTAND_* variable is read (tests) */
   env?: (name: string) => string | undefined | null;
+  /** runs when a request is about to go (the one-time notice, set by telemetry.ts) */
+  before?: () => Promise<void>;
 }
 export const deps: Deps = { fetch: (i, o) => fetch(i, o) };
 
@@ -54,6 +56,7 @@ export async function freshen(q: Ask, p: Places, d: Deps = deps): Promise<void> 
   try {
     const b = await body(q, p, d);
     if (b === null) return;
+    await d.before?.().catch(() => {});
     const ms = d.askMs ?? ASK_TIMEOUT_MS;
     let t: ReturnType<typeof setTimeout> | undefined;
     const ask = (async () => {

@@ -703,9 +703,6 @@ async function dispatch(argv: string[]): Promise<number> {
       out(SKILL_MD.trimEnd());
       return 0;
     }
-    if (cmd === "search") {
-      return await cmdSearch(a.pos.slice(1), !!a.flags["--json"], { places: (await world()).places, out, ui });
-    }
     T.begin(cmd);
     const w = await world();
     telemetryHome = w.home;
@@ -770,6 +767,8 @@ async function dispatch(argv: string[]): Promise<number> {
           undefined,
           !!a.flags["--full"],
         );
+      case "search":
+        return await cmdSearch(a.pos.slice(1), !!a.flags["--json"], { places: w.places, out, ui });
       case "check":
         return await next.cmdCheck(c, rest1, a.flags);
       case "get":

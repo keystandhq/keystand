@@ -11,6 +11,7 @@
 import * as fs from "./fs.ts";
 import * as DL from "./devlog.ts";
 import { join } from "./path.ts";
+import { deps as latestDeps } from "./latest.ts";
 import { denoEnv, env, type EnvGet } from "./compat.ts";
 import * as P from "./policy.ts";
 import * as S from "./telemetry_schema.ts";
@@ -32,19 +33,21 @@ export const NOTICE = "Keystand sends an anonymous usage event when a command fi
   `Separately, ${COUNTED}.`;
 /** Said once, before a get, tour or search, to someone who wasn't shown NOTICE (telemetry off, or an older notice). */
 export const COUNT_NOTICE = `Keystand: ${COUNTED}. Details: keystand telemetry status`;
-const COUNTED_ACTIONS = ["get", "tour", "search", "up"];
-
-async function countNotice(c: Ctx, action: string, on: boolean): Promise<void> {
+async function countNotice(c: Ctx, on: boolean): Promise<void> {
   const p = join(c.home, "notices.json");
-  let seen: Obj = {};
-  if (await fs.exists(p)) seen = JSON.parse(await fs.readText(p));
-  if (seen.recipe_count) return;
-  if (on && !(await loadState(c.home, c.now ?? Date.now())).notified) {
-    // NOTICE is about to say it
-  } else if (COUNTED_ACTIONS.includes(action)) (c.warn ?? console.error)(COUNT_NOTICE);
-  else return;
-  await fs.mkdirp(c.home, 0o700);
-  await fs.writeAtomic0600(p, JSON.stringify({ ...seen, recipe_count: true }, null, 2) + "\n");
+  const read = async (): Promise<Obj> => await fs.exists(p) ? JSON.parse(await fs.readText(p)) : {};
+  if ((await read()).recipe_count) return;
+  const mark = async () => {
+    await fs.mkdirp(c.home, 0o700);
+    await fs.writeAtomic0600(p, JSON.stringify({ ...await read(), recipe_count: true }, null, 2) + "\n");
+  };
+  if (on && !(await loadState(c.home, c.now ?? Date.now())).notified) return await mark(); // NOTICE is about to say it
+  latestDeps.before = async () => {
+    delete latestDeps.before;
+    if ((await read()).recipe_count) return;
+    (c.warn ?? console.error)(COUNT_NOTICE);
+    await mark();
+  };
 }
 
 // deno-lint-ignore no-explicit-any
@@ -463,7 +466,7 @@ export async function announce(c: Ctx): Promise<void> {
   try {
     if (!cur) return;
     const on = (await status(c.home, c.projectPolicy, c.env)).on;
-    await countNotice(c, cur.action, on).catch(() => {});
+    await countNotice(c, on).catch(() => {});
     if (!on) return;
     const now = c.now ?? Date.now();
     await locked(c.home, async () => {
