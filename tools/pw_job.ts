@@ -92,6 +92,14 @@ export function errorFor(
       errorInfo: { kind: "needs-login", step: null, action: null },
     };
   }
+  if (status === "signin-stopped" && (d === "phone" || d === "onboarding")) {
+    return {
+      error: d === "phone"
+        ? "the site asks for a phone number before it shows its keys (phone): do that in the open Chrome tab, then run the same command again"
+        : "the site's first-time setup for a new account is in the way (onboarding): finish it in the open Chrome tab, then run the same command again",
+      errorInfo: { kind: "needs-login", step: null, action: d },
+    };
+  }
   if (status === "signin-stopped") {
     return {
       error: `Keystand's sign-in stopped (${d || "needs you"}): finish it in Chrome, then run the same command again`,

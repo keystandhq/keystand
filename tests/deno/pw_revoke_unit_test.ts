@@ -104,9 +104,31 @@ for (
   });
 }
 
-for (const text of ["No API keys", "No tokens yet", "API keys\n  No keys found.\nCreate key", "No Ingest API Keys"]) {
+for (
+  const text of [
+    "No API keys",
+    "No tokens yet",
+    "API keys\n  No keys found.\nCreate key",
+    "No Ingest API Keys",
+    "No API keys configured.",
+  ]
+) {
   Deno.test(`gone: last key, a list that says it is empty is proof (${JSON.stringify(text)})`, async () => {
     assertEquals(await look({ text }), { drawn: false, empty: true });
+  });
+}
+
+for (
+  const text of [
+    "No access to API keys configured",
+    "You have no access to API keys configured.",
+    "No permission to see API keys configured",
+    "No API keys configured for this region could be loaded",
+    "No API keys configured. Failed to load.",
+  ]
+) {
+  Deno.test(`gone: last key, "configured" in another sentence is not proof (${JSON.stringify(text)})`, async () => {
+    assertEquals(await look({ text, samePage: true }), { drawn: false, empty: false });
   });
 }
 
