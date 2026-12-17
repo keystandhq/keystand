@@ -38,24 +38,13 @@ class Keystand < Formula
   end
 
   def caveats
-    playwright = <<~EOS
-      With Microsoft's Playwright Extension:
-        1. Add it to Chrome: https://chromewebstore.google.com/detail/playwright-extension/mmlmfjhmonkocbjadbfplnigmagldckm
-        2. keystand setup
-        3. keystand pair playwright   (click Copy on the page that opens)
-        4. keystand get groq   (type yes when it asks)
-      The Keystand extension is coming soon to the Chrome Web Store.
-    EOS
-    return playwright if OS.mac?
-
     <<~EOS
-      Start it (now and at every login): keystand start
       Next:
-        1. Add the extension to Chrome: open chrome://extensions, turn on Developer mode (top right),
-           click Load unpacked and pick this folder: #{opt_pkgshare}/extension
-        2. On the Keystand setup page that opens, click Allow automation.
-        3. Pair: keystand pair <code>   (the code is on the setup page)
-        4. Your first key: keystand tour
+        1. Add the Playwright Extension to Chrome:
+           https://keystand.dev/setup/
+        2. Set up: keystand setup
+        3. Connect Chrome: keystand pair playwright   (click Copy on the page that opens)
+        4. Your first key: keystand get groq
         Stuck? keystand doctor
     EOS
   end

@@ -194,15 +194,12 @@ export function archiveReadme(version: string, target: string): string {
         "By hand: put keystand.exe, keystand-helper.exe and keystand-playwright.exe in a folder on your PATH, then run: keystand start\n"
       : "Easier: curl -fsSL https://keystand.dev/install.sh | sh   (it also checks the release signature).\n" +
         "By hand: put keystand, keystand-helper and keystand-playwright on your PATH, then run: keystand start\n") +
-    (TARGETS[target].os === "darwin"
-      ? "\nNo extension from us needed: install Microsoft's Playwright Extension in Chrome and run: keystand pair playwright\n" +
-        "Guide: https://keystand.dev/docs/playwright/\n\nOr, with the Keystand extension:\n"
-      : "\nThen:\n") +
-    "  1. Add the extension to Chrome: open chrome://extensions, turn on Developer mode (top right),\n" +
-    "     click Load unpacked and pick the extension folder next to this file.\n" +
-    "  2. On the Keystand setup page that opens, click Allow automation.\n" +
-    "  3. Pair: keystand pair <code>   (the code is on the setup page)\n" +
-    "  4. Your first key: keystand tour\n" +
+    "\nThen:\n" +
+    "  1. Add the Playwright Extension to Chrome:\n" +
+    "     https://keystand.dev/setup/\n" +
+    "  2. Set up: keystand setup\n" +
+    "  3. Connect Chrome: keystand pair playwright   (click Copy on the page that opens)\n" +
+    "  4. Your first key: keystand get groq\n" +
     `\nDocs: https://keystand.dev/docs/${win ? " (Windows: docs/windows.md)" : ""}\n`;
 }
 

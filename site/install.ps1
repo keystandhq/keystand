@@ -45,7 +45,6 @@ function Install-Keystand {
   $dir = if ($env:KEYSTAND_INSTALL_DIR) { $env:KEYSTAND_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA 'Keystand\bin' }
   $dir = [IO.Path]::GetFullPath($dir)
   $extDir = Join-Path $env:LOCALAPPDATA 'Keystand\extension'
-  $haveExt = $false
 
   # ---- which release
   $version = if ($env:KEYSTAND_VERSION) { $env:KEYSTAND_VERSION } else { '' }
@@ -160,8 +159,6 @@ function Install-Keystand {
       Copy-Item -Recurse -Force $extSrc $extNew
       if (Test-Path $extDir) { Remove-Item -Recurse -Force $extDir }
       Move-Item -Force $extNew $extDir
-      $haveExt = $true
-      Say "Chrome extension (unpacked): $extDir"
     }
   } finally {
     Remove-Item -Recurse -Force -Path $tmp -ErrorAction SilentlyContinue
@@ -232,24 +229,15 @@ function Install-Keystand {
     Say 'Start it: keystand start'
   }
 
-  # ---- the same four steps the setup page and README.txt show (tests/deno/install_test.ts keeps them in step)
+  # ---- the same four steps everywhere a new user reads them (tests/deno/install_test.ts keeps them in step)
   Say ''
   Say 'Next:'
-  if ($haveExt) {
-    Say '  1. Add the extension to Chrome: open chrome://extensions, turn on Developer mode (top right),'
-    Say "     click Load unpacked and pick this folder: $extDir"
-    Say '     (paste that path into the folder box of the picker)'
-  } else {
-    Say '  1. Add the Keystand extension to Chrome: https://keystand.dev/docs/#install'
-  }
-  Say '  2. On the Keystand setup page that opens, click Allow automation.'
-  Say '  3. Pair: keystand pair <code>   (the code is on the setup page)'
-  Say '  4. Your first key: keystand tour'
+  Say '  1. Add the Playwright Extension to Chrome:'
+  Say '     https://keystand.dev/setup/'
+  Say '  2. Set up: keystand setup'
+  Say '  3. Connect Chrome: keystand pair playwright   (click Copy on the page that opens)'
+  Say '  4. Your first key: keystand get groq'
   Say '  Stuck? keystand doctor   (open a new terminal first if keystand is not found yet)'
-  if ($haveExt -and -not $env:KEYSTAND_NO_START) {
-    # Chrome opens chrome:// pages only from its own command line; "chrome" resolves through Windows' App Paths
-    try { Start-Process -FilePath 'chrome' -ArgumentList 'chrome://extensions' -ErrorAction Stop } catch { }
-  }
 }
 
 try {

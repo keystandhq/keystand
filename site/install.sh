@@ -149,7 +149,6 @@ main() {
     cp -R "$tmp/x/$name/extension" "$ext.new.$$" || die "could not write $ext"
     rm -rf "$ext"
     mv "$ext.new.$$" "$ext" || die "could not write $ext"
-    say "Chrome extension (unpacked): $ext"
   fi
 
   case ":${PATH:-}:" in
@@ -182,33 +181,13 @@ main() {
     say "Start it: $cmd start"
   fi
   say ""
-  # macOS: the Playwright Extension is the way that needs nothing of ours in the Web Store, so it comes first.
-  if [ -f "$tmp/x/$name/keystand-playwright" ]; then
-    say "Next, with Microsoft's Playwright Extension:"
-    say "  1. Add it to Chrome (link on https://keystand.dev/setup/)"
-    say "  2. Allow Keystand to work in Chrome: $cmd setup"
-    say "  3. Connect: $cmd pair playwright   (click Copy on the page that opens)"
-    say "  4. Get a key: $cmd get groq   (type yes when it asks)"
-    say ""
-    say "The Keystand extension is coming soon to the Chrome Web Store."
-    return 0
-  else
-    say "Next:"
-  fi
-  # The same four steps the setup page and README.txt show (tests/deno/install_test.ts keeps them in step).
-  if [ -n "$ext" ]; then
-    say "  1. Add the extension to Chrome: open chrome://extensions, turn on Developer mode (top right),"
-    say "     click Load unpacked and pick this folder: $ext"
-    case "$(uname -s)" in
-      Darwin) say "     (in the folder picker, Cmd+Shift+G and paste that path)" ;;
-      *) say "     (in the folder picker, Ctrl+L and paste that path)" ;;
-    esac
-  else
-    say "  1. Add the Keystand extension to Chrome: https://keystand.dev/docs/#install"
-  fi
-  say "  2. On the Keystand setup page that opens, click Allow automation."
-  say "  3. Pair: $cmd pair <code>   (the code is on the setup page)"
-  say "  4. Your first key: $cmd tour"
+  # The same four steps everywhere a new user reads them (tests/deno/install_test.ts keeps them in step).
+  say "Next:"
+  say "  1. Add the Playwright Extension to Chrome:"
+  say "     https://keystand.dev/setup/"
+  say "  2. Set up: $cmd setup"
+  say "  3. Connect Chrome: $cmd pair playwright   (click Copy on the page that opens)"
+  say "  4. Your first key: $cmd get groq"
   say "  Stuck? $cmd doctor"
   return 0
 }

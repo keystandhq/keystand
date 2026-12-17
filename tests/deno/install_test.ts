@@ -176,7 +176,14 @@ Deno.test({
       }
       assert(r.stdout.includes(`keystand ${VERSION} (fake)`), "runs the installed binary");
       for (
-        const next of ["doctor", "pair <code>", "keystand start", "extension to Chrome", "Allow automation", "tour"]
+        const next of [
+          "doctor",
+          "Playwright Extension to Chrome",
+          "setup",
+          "pair playwright",
+          "get groq",
+          "keystand start",
+        ]
       ) {
         assert(r.stdout.includes(next), `next step ${next}: ${r.stdout}`);
       }
@@ -200,7 +207,7 @@ Deno.test({
 });
 
 Deno.test({
-  name: "install.sh: the bundled extension goes to ~/.local/share/keystand/extension and the next steps name it",
+  name: "install.sh: the bundled extension goes to ~/.local/share/keystand/extension, and nobody is told to load it",
   ignore: !supported || !(SSH_KEYGEN || OPENSSL),
 }, async () => {
   const rel = await fakeRelease({ ext: true });
@@ -216,8 +223,7 @@ Deno.test({
       const ext = `${home}/.local/share/keystand/extension`;
       assert((await Deno.stat(`${ext}/manifest.json`)).isFile, `round ${round}`);
       assert((await Deno.stat(`${ext}/icons/16.png`)).isFile);
-      assert(r.stdout.includes(`click Load unpacked and pick this folder: ${ext}`), r.stdout);
-      assert(r.stdout.includes("open chrome://extensions, turn on Developer mode"), r.stdout);
+      assert(!/unpacked|Developer mode|pair <code>/.test(r.stdout), r.stdout);
       const left = [];
       for await (const e of Deno.readDir(`${home}/.local/share/keystand`)) left.push(e.name);
       assertEquals(left, ["extension"], "no temporary copy left behind");
@@ -613,21 +619,23 @@ Deno.test("install.ps1: Keystand is 'running' only when the helper it installed 
   assert(!/Stop-Process[^\n]*\$others/.test(code), "another install's helper is never stopped behind your back");
 });
 
-// One sequence everywhere a new user reads it (UX review 29): extension, Allow automation, pair, tour.
-Deno.test("install.sh, install.ps1, the archive README and the setup page print the same four steps", async () => {
+// One sequence everywhere a new user reads it: Playwright Extension, setup, pair, first key. On every OS.
+Deno.test("install.sh, install.ps1, the archive README and Homebrew print the same four steps", async () => {
   const { archiveReadme } = await import("../../tools/release.ts");
   const texts: Record<string, string> = {
     "install.sh": await Deno.readTextFile(SCRIPT),
     "install.ps1": await Deno.readTextFile(PS1),
     "README.txt (windows)": archiveReadme("1.2.3", "windows-x64"),
     "README.txt (linux)": archiveReadme("1.2.3", "linux-x64"),
+    "README.txt (mac)": archiveReadme("1.2.3", "darwin-arm64"),
     "homebrew": await Deno.readTextFile(`${ROOT}/packaging/homebrew/keystand.rb`),
   };
   const steps = [
-    "1. Add the extension to Chrome: open chrome://extensions, turn on Developer mode (top right),",
-    "click Load unpacked and pick",
-    "2. On the Keystand setup page that opens, click Allow automation.",
-    "pair <code>   (the code is on the setup page)",
+    "1. Add the Playwright Extension to Chrome:",
+    "https://keystand.dev/setup/",
+    "2. Set up: ",
+    "3. Connect Chrome: ",
+    "pair playwright   (click Copy on the page that opens)",
     "4. Your first key: ",
   ];
   for (const [where, t] of Object.entries(texts)) {
@@ -637,23 +645,7 @@ Deno.test("install.sh, install.ps1, the archive README and the setup page print 
       assert(i > last, `${where}: "${s}" missing or out of order`);
       last = i;
     }
-    assert(/4\. Your first key: (\$cmd |keystand )tour/.test(t), `${where}: step 4 is keystand tour`);
-  }
-  const page = await Deno.readTextFile(`${ROOT}/extension/welcome.html`);
-  const order = ['id="step-install"', "Allow automation", "keystand pair", "keystand tour"];
-  let last = -1;
-  for (const s of order) {
-    const i = page.indexOf(s, last + 1);
-    assert(i > last, `welcome.html: ${s} missing or out of order`);
-    last = i;
-  }
-});
-
-Deno.test("install.sh and the formula put the Playwright steps first where the runner is installed", async () => {
-  for (const f of [SCRIPT, `${ROOT}/packaging/homebrew/keystand.rb`]) {
-    const t = await Deno.readTextFile(f);
-    const pw = t.indexOf("pair playwright"), ours = t.indexOf("pair <code>   (the code is on the setup page)");
-    assert(pw > 0 && pw < ours, String(f));
+    assert(!t.includes("pair <code>"), `${where}: still sends people to the Keystand extension`);
   }
 });
 
