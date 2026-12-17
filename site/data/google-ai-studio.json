@@ -88,7 +88,7 @@
   "seo": {
     "alias": "Gemini",
     "title": "Google AI Studio API key: free tier, pricing and setup",
-    "description": "Get a Gemini API key from Google AI Studio. Free tier, then from $0.10 per 1M tokens. One command: keystand get google-ai-studio.",
+    "description": "Yes, the Gemini API has a free tier, but image models are paid only and free-tier data trains Google. Limits, prices, and how to get a key (Dec 2026).",
     "h1": "Google AI Studio API key"
   }
 }

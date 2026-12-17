@@ -1323,9 +1323,25 @@ function renderFaq(): string {
         acceptedAnswer: { "@type": "Answer", text: a.map(plain).join(" ") },
       })),
     }],
-    body: `<div class="wrap setup"><h1>Questions</h1><dl class="setup-not">${
-      SITE_FAQ.map(([q, a]) => `<div><dt>${esc(q)}</dt><dd>${a.map(html).join("<br><br>")}</dd></div>`).join("")
-    }</dl></div>`,
+    body: `<div class="wrap faq"><h1>Questions</h1><p class="faq-sub">The things people ask first, word for word.</p>
+<section class="faq-hero" aria-labelledby="faq-q0">
+<div class="msg me"><span class="who">skeptical dev</span><h2 id="faq-q0">${esc(SITE_FAQ[0][0])}</h2></div>
+<div class="msg ks"><span class="who">${BRAND}</span><div>${SITE_FAQ[0][1].map((t) => `<p>${html(t)}</p>`).join("")}</div></div>
+<figure class="flow" aria-label="Your agent asks Keystand. Keystand works your browser and saves the key on your computer. The agent only hears done.">
+<div class="node"><b>Your agent</b><span>asks for a key</span></div>
+<div class="arrow" aria-hidden="true"><i></i><em>keystand get</em></div>
+<div class="node mid"><b>Keystand</b><span>follows a recipe in your browser</span></div>
+<div class="arrow" aria-hidden="true"><i></i><em>saves key</em></div>
+<div class="node"><b>Your computer</b><span>.env or your vault</span></div>
+<p class="back">The agent only hears &ldquo;done&rdquo;. It never touches the browser or the key.</p>
+</figure></section>
+<div class="faq-list">${
+      SITE_FAQ.slice(1).map(([q, a]) =>
+        `<details class="qa2"><summary><span class="who">you</span><span class="q">${esc(q)}</span></summary><div class="msg ks"><span class="who">${BRAND}</span><div>${
+          a.map((t) => `<p>${html(t)}</p>`).join("")
+        }</div></div></details>`
+      ).join("")
+    }</div></div>`,
   });
 }
 function renderFaqMd(): string {
