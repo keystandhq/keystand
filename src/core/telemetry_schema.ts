@@ -11,6 +11,9 @@ export const SCHEMA = "keystand.telemetry/1";
 /** The only endpoint. Baked in: no env var or config redirects it (tests inject a transport instead). */
 export const HOST = "telemetry.keystand.dev";
 export const ENDPOINT = `https://${HOST}/v1/events`;
+/** A send that isn't this install's first of the day goes to ENDPOINT + NOW_SUFFIX: the same batch, and the Worker adds
+ * no `batches` row for it (those count daily active installs). */
+export const NOW_SUFFIX = "/now";
 /** At most this many events per batch (the Worker refuses more) and bytes per body. */
 export const MAX_EVENTS = 500;
 export const MAX_BODY = 256 * 1024;
@@ -55,7 +58,46 @@ export const ACTIONS = [
   "recipe",
   "cloudflare",
   "ledger",
+  "add",
+  "plan",
+  "terms",
+  "setup",
+  "tour",
+  "consent",
+  "update",
+  "settings",
+  "start",
+  "stop",
+  "autostart",
+  "teardown",
+  "sites",
+  "recipes",
+  "unstick",
 ] as const;
+/** The commands the status page is made from: only their events carry `recipe` and `first`, and only for them does the
+ * Worker keep the arrival hour. */
+export const STATUS_ACTIONS: readonly string[] = ["get", "revoke", "rotate"];
+/** The error codes that mean the site's page didn't match the recipe. Only these count against a site on the status
+ * page; a sign-in, a CAPTCHA, an approval or a locked store doesn't. */
+export const PAGE_FAULT_KINDS: readonly string[] = [
+  "bad-recipe",
+  "confirm-mismatch",
+  "confirm-unhandled",
+  "expect-missing",
+  "mint-no-effect",
+  "mint-uncertain",
+  "no-key",
+  "no-mint",
+  "no-row-identity",
+  "not-confirmed",
+  "reveal-failed",
+  "selector-miss",
+  "step-failed",
+];
+/** A failure the site's page or our recipe for it could be to blame for (and the sign-in didn't stop for a reason). */
+export function pageFault(e: { kind: string | null; stop: string | null }): boolean {
+  return e.kind !== null && PAGE_FAULT_KINDS.includes(e.kind) && e.stop === null;
+}
 /** Where the command ended up (the result's action, mapped). */
 export const STEPS = [
   "reuse",
@@ -163,7 +205,8 @@ export const KINDS = [
   "error",
   // the CLI itself
   "usage",
-  "exception",
+  "exception", // it threw
+  "cancelled", // stopped with Ctrl-C (or a SIGTERM) before it finished
   "other",
 ] as const;
 /** Store types (src/core/stores_table.json "order"; tests/deno/telemetry_test.ts keeps them in step). Never a vault,
@@ -383,6 +426,11 @@ export interface Event {
   account: string | null;
   /** true: a maintainer's machine (the dev test log is on). Null only for events from clients before 1.0.17. */
   test: boolean | null;
+  /** get/revoke/rotate on an official site: the day its official recipe was last verified. Null otherwise. */
+  recipe: string | null;
+  /** get/revoke/rotate: true on the first failure of that site on this computer that day (page faults and other
+   * failures counted apart), else false. Null for other commands and for events from older clients. */
+  first: boolean | null;
 }
 export interface Batch {
   schema: string;
@@ -415,9 +463,11 @@ export const FIELDS = [
   "failed_step",
   "account",
   "test",
+  "recipe",
+  "first",
 ] as const;
-/** Fields added in 1.0.17: like the run details, the Worker reads a missing or bad one as empty. */
-export const LATE_FIELDS = ["failed_step", "account", "test"] as const;
+/** Fields added in 1.0.17 (failed_step, account, test) and after it (recipe, first): like the run details, the Worker reads a missing or bad one as empty. */
+export const LATE_FIELDS = ["failed_step", "account", "test", "recipe", "first"] as const;
 /** Fields older clients sent that are no longer kept: the Worker drops them (cleanEvent), never stores them. */
 export const RETIRED_FIELDS = ["run"] as const;
 /** The run-detail fields (added 2026-12-08). An older client's event has none of them: the Worker reads a missing
@@ -466,6 +516,8 @@ const CHECKS: Record<typeof FIELDS[number], (v: unknown) => boolean> = {
   failed_step: nullOr(count(MAX_STEPS)),
   account: nullOr((v) => inList(ACCOUNTS, v)),
   test: nullOr((v) => typeof v === "boolean"),
+  recipe: nullOr(grammar(DAY_RE, 10)),
+  first: nullOr((v) => typeof v === "boolean"),
 };
 
 /** Why `e` isn't a valid event (the field name only, never its value), or null when it is. */

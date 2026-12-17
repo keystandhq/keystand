@@ -291,7 +291,7 @@ export const PHASE4_CLI: Profile = {
   name: "phase4-cli",
   why: "read and write ~/.keystand (ledger, keystand.db) and your project's .env files, only through Keystand's " +
     "folder guard; network: the keystand helper, the recipes' check endpoints, Cloudflare's API, the REST " +
-    "stores, GitHub's release downloads (keystand update, only when you run it) and the anonymous telemetry endpoint (once a day at most; keystand telemetry status); run only the store CLIs, git and the clipboard tools (keystand add --from-clipboard), and ps to find which Chromes are running (keystand pair playwright); system info: the hostname only (the default machine label in key facts)",
+    "stores, GitHub's release downloads (keystand update, only when you run it) and the anonymous telemetry endpoint (one event as a command finishes; keystand telemetry status); run only the store CLIs, git and the clipboard tools (keystand add --from-clipboard), and ps to find which Chromes are running (keystand pair playwright); system info: the hostname only (the default machine label in key facts)",
   flags: [
     "--no-prompt",
     "--allow-read",

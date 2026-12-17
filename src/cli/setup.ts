@@ -329,7 +329,11 @@ export async function cmdSetup(c: Ctx, rest: string[], flags: Flags, io: SetupIO
     ));
     return left ? 2 : 0;
   }
-  const ask = (q: string) => (io.term.ask(q) ?? "").trim();
+  const ask = (q: string) => {
+    const raw = io.term.ask(q);
+    if (raw === null) T.note({ kind: "cancelled" }); // Ctrl-C or Ctrl-D at the question
+    return (raw ?? "").trim();
+  };
   const os = io.os ?? Deno.build.os;
   const playwrightOs = os === "darwin" || os === "windows";
   let s = st;
@@ -420,7 +424,10 @@ export async function cmdSetup(c: Ctx, rest: string[], flags: Flags, io: SetupIO
     c.out("");
     for (let i = 0; i < 3 && !autonomy; i++) {
       const raw = io.term.ask(`${pad}Press Enter for 1, or type 2 or 3:`);
-      if (raw === null) break; // Ctrl-D: nothing is changed, asked again next time
+      if (raw === null) { // Ctrl-C or Ctrl-D: nothing is changed, asked again next time
+        T.note({ kind: "cancelled" });
+        break;
+      }
       const a = raw.trim() || "1";
       if ((a === "1" || a === "2" || a === "3") && (await setAutonomy(c, io.term, a)) === 0) autonomy = a;
     }

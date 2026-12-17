@@ -633,16 +633,14 @@ export async function main(argv: string[]): Promise<number> {
     T.note({ kind: "exception" });
     throw e;
   } finally {
-    if (telemetryHome && T.active()) {
-      try {
-        await T.finish(
-          { home: telemetryHome, version: VERSION, projectPolicy: await projectPolicy(), places: telemetryPlaces },
-          code,
-          Date.now() - started,
-        );
-      } catch { /* never */ }
-    }
+    await T.end(telemetryCtx, code, Date.now() - started);
+    T.unwatchStop();
   }
+}
+
+async function telemetryCtx(): Promise<T.Ctx | null> {
+  if (!telemetryHome) return null;
+  return { home: telemetryHome, version: VERSION, projectPolicy: await projectPolicy(), places: telemetryPlaces };
 }
 
 let telemetryHome: string | null = null;
@@ -707,6 +705,13 @@ async function dispatch(argv: string[]): Promise<number> {
     const w = await world();
     telemetryHome = w.home;
     telemetryPlaces = w.places;
+    if (T.active()) {
+      // the event goes out as the command finishes: the first-run notice comes before it starts
+      try {
+        await T.announce({ home: w.home, version: VERSION, projectPolicy: await projectPolicy() });
+      } catch { /* never */ }
+      T.watchStop(telemetryCtx, Date.now());
+    }
     const c: next.Ctx = {
       home: w.home,
       places: w.places,

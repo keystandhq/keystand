@@ -1,7 +1,8 @@
 // Anonymous usage events (docs/telemetry.md; the Deno build only). One event per command from the ACTIONS allowlist,
-// each field validated against src/core/telemetry_schema.ts before it is queued. Events wait in ~/.keystand/
-// telemetry.json (0600, with the local install date, which is never sent) and go out in one batch at most once a day
-// (the first a day after install), fire-and-forget: a short timeout, no retry, a failure only drops the batch.
+// each field validated against src/core/telemetry_schema.ts, sent as the command finishes, however it finishes (an
+// error, a timeout, a Ctrl-C). Fire-and-forget: a short timeout, no retry, a failure only drops the event. Nothing is
+// sent before the first-run notice was shown. ~/.keystand/telemetry.json (0600) holds what that takes locally: the
+// install date (never sent), whether the notice was shown, today's first failures and the last event sent.
 //
 // Off when the `anonymous_telemetry` setting is off (keystand settings; a project's .keystand.json may turn it off),
 // when KEYSTAND_TELEMETRY=0 or DO_NOT_TRACK=1 (env can only turn it off), and when a config file is broken (fails
@@ -13,17 +14,17 @@ import { join } from "./path.ts";
 import { denoEnv, env, type EnvGet } from "./compat.ts";
 import * as P from "./policy.ts";
 import * as S from "./telemetry_schema.ts";
-import { officialBundles, type Places } from "./resolve.ts";
+import { officialBundles, type Places, resolveRecipe } from "./resolve.ts";
 
 export const FILE = "telemetry.json";
 export const BROWSER_FILE = join("next", "browser.json");
-/** Past this many queued events the queue is dropped (not trimmed): a day's batch never grows without bound. */
-export const QUEUE_MAX = 200;
 export const DAY_MS = 86_400_000;
-export const SEND_TIMEOUT_MS = 2_000;
-export const NOTICE =
-  "Keystand sends anonymous usage events once a day (command, official site name, outcome, kinds of page seen, " +
-  "timings; no keys, accounts, URLs, IP or any ID). " +
+/** A command waits at most this long for its event to leave, after its own output is printed. */
+export const SEND_TIMEOUT_MS = 1_200;
+/** ...and a command stopped with Ctrl-C waits at most this long before it exits. */
+export const STOP_TIMEOUT_MS = 500;
+export const NOTICE = "Keystand sends an anonymous usage event when a command finishes (command name, official " +
+  "site name, outcome, kinds of page seen, timings; no keys, accounts, URLs, IP or any ID). " +
   "See exactly what: keystand telemetry show. Turn off: keystand settings set anonymous_telemetry off";
 
 // deno-lint-ignore no-explicit-any
@@ -32,10 +33,13 @@ type Obj = Record<string, any>;
 export interface State {
   format: 1;
   installed: number; // ms, local only: install_age is computed from it; never sent
-  lastSent: number; // ms: the next batch goes at lastSent + a day
+  lastSent: number; // ms: events an older version queued go at lastSent + a day
   notified: boolean; // the first-run notice was shown
   firstKey: boolean; // the first-ever delivered key was already reported
-  queue: S.Event[];
+  queue: S.Event[]; // only what an older version queued for its daily batch; nothing is added
+  activeDay: string | null; // the day this install last sent to ENDPOINT itself (the Worker counts those); local only
+  failed: { day: string; seen: string[] }; // which sites already had their first failure today (`first`); local only
+  last: S.Event | null; // the last event sent, for `keystand telemetry show`
 }
 
 // ---------------------------------------------------------------- on or off
@@ -82,7 +86,17 @@ export async function status(home: string, projectPolicy: unknown, get: EnvGet =
 // ---------------------------------------------------------------- the local file
 
 function fresh(now: number): State {
-  return { format: 1, installed: now, lastSent: now, notified: false, firstKey: false, queue: [] };
+  return {
+    format: 1,
+    installed: now,
+    lastSent: now,
+    notified: false,
+    firstKey: false,
+    queue: [],
+    activeDay: null,
+    failed: { day: S.dayOf(now), seen: [] },
+    last: null,
+  };
 }
 
 /** The state, repaired: anything malformed is replaced (a bad event is dropped, a bad date is reset). An event an
@@ -102,6 +116,9 @@ export async function loadState(
   if (typeof d !== "object" || d === null || Array.isArray(d)) return fresh(now);
   const num = (v: unknown) => typeof v === "number" && Number.isFinite(v) && v > 0 && v <= now + DAY_MS;
   const installed = num(d.installed) ? d.installed : now;
+  const day = (v: unknown): v is string => typeof v === "string" && S.DAY_RE.test(v);
+  const seen: unknown = d.failed?.seen;
+  const last = d.last ? S.cleanEvent(d.last, official) as S.Event : null;
   return {
     format: 1,
     installed,
@@ -112,6 +129,11 @@ export async function loadState(
     queue: Array.isArray(d.queue)
       ? d.queue.map((e: unknown) => S.cleanEvent(e, official) as S.Event).filter((e) => S.eventProblem(e) === null)
       : [],
+    activeDay: day(d.activeDay) ? d.activeDay : null,
+    failed: day(d.failed?.day) && Array.isArray(seen)
+      ? { day: d.failed.day, seen: seen.filter((x): x is string => typeof x === "string").slice(0, 500) }
+      : { day: S.dayOf(now), seen: [] },
+    last: last !== null && S.eventProblem(last) === null ? last : null,
   };
 }
 
@@ -317,6 +339,7 @@ export interface Ctx {
   env?: EnvGet;
   os?: string;
   warn?: (s: string) => void;
+  stopping?: boolean; // the command is being stopped: a shorter send, and no daily batch
 }
 
 /** The event for this command (validated), or null. */
@@ -332,13 +355,15 @@ export function buildEvent(
     browser: string;
     installed: number;
     test?: boolean;
+    recipe?: string | null;
   },
   firstKey: boolean,
   official: ReadonlySet<string> = S.OFFICIAL_SITES,
 ): S.Event | null {
   const version = S.releaseVersion(o.version);
   if (!o.os || !version) return null;
-  const outcome = outcomeOf(o.code);
+  // a command the person backed out of isn't a success, whatever it exited with
+  const outcome = notes.kind === "cancelled" && o.code === 0 ? "needs_human" : outcomeOf(o.code);
   // a get, revoke or rotate that didn't go through always says why, if only "other"
   const stopped = ["get", "revoke", "rotate"].includes(action) && (outcome === "needs_human" || outcome === "error");
   const e: S.Event = {
@@ -367,7 +392,10 @@ export function buildEvent(
     failed_step: stopped ? notes.failedStep ?? null : null,
     account: action === "get" || action === "signin" ? notes.trace?.account ?? null : null,
     test: o.test === true,
+    recipe: S.STATUS_ACTIONS.includes(action) ? o.recipe ?? null : null,
+    first: S.STATUS_ACTIONS.includes(action) ? false : null, // finish() sets true on the day's first failure
   };
+  if (e.site === null || e.site === "other") e.recipe = null;
   return S.eventProblem(e) === null ? e : null;
 }
 
@@ -396,7 +424,38 @@ async function devlogLine(c: Ctx, it: { action: string; notes: Notes }, code: nu
   });
 }
 
-/** Record the command that just finished (begin() named it) and send the day's batch if one is due. Never throws. */
+/** The day the official recipe for `site` was last verified, or null: the person's own recipe, a dev one, or none. */
+export async function recipeDate(site: string | null, places?: Places | null): Promise<string | null> {
+  if (!places || !site || site === "other" || !S.siteOk(site)) return null;
+  try {
+    const [r, m] = await resolveRecipe(site, { ...places, warn: () => {} });
+    if (!r || !m || (m.source !== "feed" && m.source !== "bundled")) return null;
+    const at = (r.verified as Obj | undefined)?.at;
+    return typeof at === "string" && S.DAY_RE.test(at) ? at : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Show the first-run notice before the command starts: its event goes out as it finishes, so the notice (and the off
+ * switch in it) comes first. Nothing when off or once shown. Never throws. */
+export async function announce(c: Ctx): Promise<void> {
+  try {
+    if (!cur) return;
+    if (!(await status(c.home, c.projectPolicy, c.env)).on) return;
+    const now = c.now ?? Date.now();
+    await locked(c.home, async () => {
+      const s = await loadState(c.home, now);
+      if (s.notified) return;
+      s.notified = true;
+      s.lastSent = now;
+      (c.warn ?? console.error)(NOTICE);
+      await saveState(c.home, s);
+    });
+  } catch { /* telemetry never breaks a command */ }
+}
+
+/** Record the command that just finished (begin() named it) and send its event. Never throws. */
 export async function finish(c: Ctx, code: number, ms: number): Promise<void> {
   const it = cur;
   cur = null;
@@ -409,10 +468,15 @@ export async function finish(c: Ctx, code: number, ms: number): Promise<void> {
     const br = await browser(c.home);
     const test = (await DL.settings(c.home)).on; // a maintainer's machine: its dev test log is on
     const official = c.official ?? await officialSites(c.places);
-    let due: S.Batch | null = null;
-    await locked(c.home, async () => {
+    const statused = S.STATUS_ACTIONS.includes(it.action);
+    const recipe = statused ? await recipeDate(it.notes.site, c.places) : null;
+    // a teardown may have just removed Keystand's files: send, and write nothing back
+    const keep = it.action !== "teardown" || await fs.exists(join(c.home, FILE));
+    let out: { batch: S.Batch; now: boolean } | null = null;
+    const record = async () => {
       const s = await loadState(c.home, now, official);
-      const first = it.notes.delivered && !s.firstKey;
+      const today = S.dayOf(now);
+      const firstKey = it.notes.delivered && !s.firstKey;
       const ev = buildEvent(
         it.action,
         it.notes,
@@ -425,60 +489,152 @@ export async function finish(c: Ctx, code: number, ms: number): Promise<void> {
           browser: br,
           installed: s.installed,
           test,
+          recipe,
         },
-        first,
+        firstKey,
         official,
       );
-      if (ev) {
-        if (s.queue.length >= QUEUE_MAX) s.queue = [];
-        s.queue.push(ev);
-        if (first) s.firstKey = true;
-        if (!s.notified) {
-          s.notified = true;
-          s.lastSent = now; // nothing goes out until a full day after the notice: time to turn it off first
-          (c.warn ?? console.error)(NOTICE);
+      if (!ev) return;
+      if (!s.notified) {
+        if (!keep) return; // the notice was never shown: nothing is sent
+        s.notified = true;
+        s.lastSent = now;
+        (c.warn ?? console.error)(NOTICE);
+      }
+      if (firstKey) s.firstKey = true;
+      if (statused && ev.site !== null && (ev.outcome === "error" || ev.outcome === "needs_human")) {
+        if (s.failed.day !== today) s.failed = { day: today, seen: [] };
+        const k = `${ev.site}|${S.pageFault(ev) ? "page" : "other"}`;
+        if (!s.failed.seen.includes(k)) {
+          s.failed.seen.push(k);
+          ev.first = true;
         }
       }
-      if (s.queue.length && now - s.lastSent >= DAY_MS) {
-        const b = batchOf(s.queue);
-        if (S.batchProblem(b) === null) due = b;
+      let events = [ev];
+      // events an older version queued for its daily batch go with the first send after the day it promised
+      if (s.queue.length && now - s.lastSent >= DAY_MS && !c.stopping) {
+        events = [...s.queue, ev];
         s.queue = []; // sent once or dropped: never retried
-        s.lastSent = now;
       }
-      await saveState(c.home, s);
-    });
-    if (due) await send(due);
+      const batch = batchOf(events);
+      if (S.batchProblem(batch) !== null) return;
+      // to ENDPOINT once a day (the Worker counts it as one active install), to ENDPOINT + NOW_SUFFIX after that
+      out = { batch, now: s.activeDay === today };
+      s.activeDay = today;
+      s.last = ev;
+      if (keep) await saveState(c.home, s);
+    };
+    if (keep) await locked(c.home, record);
+    else await record();
+    const o = out as { batch: S.Batch; now: boolean } | null;
+    if (o) await send(o.batch, o.now, c.stopping ? STOP_TIMEOUT_MS : SEND_TIMEOUT_MS);
   } catch { /* telemetry never breaks a command */ }
 }
 
-export const batchOf = (events: S.Event[]): S.Batch => ({ schema: S.SCHEMA, events: events.slice(0, S.MAX_EVENTS) });
+let ending: Promise<void> | null = null;
+let unwatch: (() => void) | null = null;
 
-export type Transport = (body: string) => Promise<void>;
+/** The end of a command, however it ended: finish() once, and everyone who asks gets the same promise, so whichever
+ * of the normal path and a Ctrl-C comes second waits for the send instead of exiting over it. Never throws. */
+export function end(ctx: () => Promise<Ctx | null>, code: number, ms: number): Promise<void> {
+  if (ending) return ending;
+  if (!cur) return Promise.resolve();
+  return ending = (async () => {
+    try {
+      const c = await ctx();
+      if (c) await finish(c, code, ms);
+    } catch { /* telemetry never breaks a command */ }
+  })();
+}
+
+/** For a command that is starting: a Ctrl-C (or SIGTERM) sends its event, kind `cancelled`, and then
+ * exits with the usual code, within STOP_TIMEOUT_MS and a little. A second Ctrl-C exits at once. Commands that record
+ * nothing keep the default handling. */
+export function watchStop(ctx: () => Promise<Ctx | null>, started: number, exit: (code: number) => void = Deno.exit) {
+  if (!cur || unwatch) return;
+  const signals: [Deno.Signal, number][] = Deno.build.os === "windows"
+    ? [["SIGINT", 130]]
+    : [["SIGINT", 130], ["SIGTERM", 143]];
+  let stopped = false;
+  const undo: (() => void)[] = [];
+  for (const [sig, code] of signals) {
+    const h = () => {
+      if (stopped) return exit(code);
+      stopped = true;
+      note({ kind: "cancelled" });
+      const sent = end(
+        async () => {
+          const c = await ctx();
+          return c && { ...c, stopping: true };
+        },
+        code,
+        Date.now() - started,
+      );
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const late = new Promise<void>((done) => timer = setTimeout(done, STOP_TIMEOUT_MS + 300));
+      Promise.race([sent, late]).finally(() => {
+        clearTimeout(timer);
+        exit(code);
+      });
+    };
+    try {
+      Deno.addSignalListener(sig, h);
+      undo.push(() => Deno.removeSignalListener(sig, h));
+    } catch { /* no signals here */ }
+  }
+  unwatch = () => undo.forEach((f) => f());
+}
+
+/** After a command's event is dealt with: the default Ctrl-C handling is back (main() runs more than once in tests). */
+export function unwatchStop(): void {
+  unwatch?.();
+  unwatch = null;
+  ending = null;
+}
+
+export const batchOf = (events: S.Event[]): S.Batch => ({ schema: S.SCHEMA, events: events.slice(-S.MAX_EVENTS) });
+
+/** `now`: not this install's first send of the day (it goes to ENDPOINT + NOW_SUFFIX). */
+export type Transport = (body: string, now: boolean, signal: AbortSignal) => Promise<void>;
 let testTransport: Transport | null = null;
 /** Tests only: where batches go instead of the network (null restores the real one). */
 export function setTransportForTests(t: Transport | null): void {
   testTransport = t;
 }
 
-const realTransport: Transport = async (body) => {
+const realTransport: Transport = async (body, now, signal) => {
   // only when this process may reach the host (never prompts; a test runner without it sends nothing)
   if (Deno.permissions.querySync({ name: "net", host: S.HOST }).state !== "granted") return;
-  const r = await fetch(S.ENDPOINT, {
+  const r = await fetch(S.ENDPOINT + (now ? S.NOW_SUFFIX : ""), {
     method: "POST",
     // no version or anything else in the user agent: the Worker reads no header but the content type and length
     headers: { "content-type": "application/json", "user-agent": "keystand" },
     body,
-    signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
+    signal,
   });
   await r.body?.cancel();
 };
 
-async function send(b: S.Batch): Promise<void> {
+/** One POST, awaited so the process's exit can't cut it off, and never for longer than `timeout` (the race covers a
+ * DNS lookup or connect that doesn't notice the abort). */
+async function send(b: S.Batch, now: boolean, timeout: number): Promise<void> {
+  const ac = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const body = JSON.stringify(b);
     if (body.length > S.MAX_BODY) return;
-    await (testTransport ?? realTransport)(body);
-  } catch { /* fire and forget */ }
+    const late = new Promise<void>((done) => {
+      timer = setTimeout(() => {
+        ac.abort();
+        done();
+      }, timeout);
+    });
+    await Promise.race([(testTransport ?? realTransport)(body, now, ac.signal).catch(() => {}), late]);
+  } catch {
+    /* fire and forget */
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** Turning telemetry off drops what was queued (nothing already queued is sent later). */
@@ -488,6 +644,7 @@ export async function dropQueue(home: string): Promise<void> {
     await locked(home, async () => {
       const s = await loadState(home, Date.now());
       s.queue = [];
+      s.last = null;
       await saveState(home, s);
     });
   } catch { /* best effort */ }
@@ -498,9 +655,10 @@ export async function preview(
   home: string,
   now = Date.now(),
   official: ReadonlySet<string> = S.OFFICIAL_SITES,
-): Promise<{ queued: S.Event[]; next: string | null; due: number }> {
+): Promise<{ queued: S.Event[]; next: string | null; due: number; last: string | null }> {
   const s = await loadState(home, now, official);
   return {
+    last: s.last ? JSON.stringify(batchOf([s.last])) : null,
     queued: s.queue,
     next: s.queue.length ? JSON.stringify(batchOf(s.queue)) : null,
     due: s.lastSent + DAY_MS,
