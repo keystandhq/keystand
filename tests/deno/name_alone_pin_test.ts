@@ -1,7 +1,15 @@
 // The one revoke identity that is a name alone: a random name Keystand made up, found in exactly one row by the rehearsal
 // right after the mint. Each condition missing is a refusal. Plain data, no browser.
 import { assertEquals } from "./_assert.ts";
-import { nameAlonePin, revokeGate, revokeIdentity, revokeJobArgs, revokeTrusted } from "../../src/helper/sitekeys.ts";
+import {
+  nameAlonePin,
+  revokeGate,
+  revokeIdentity,
+  revokeJobArgs,
+  revokeTrusted,
+  rowTextIs,
+} from "../../src/helper/sitekeys.ts";
+import { nameWhole } from "../../src/core/rows.ts";
 
 const LABEL = "keystand-app-k7f2";
 const LIST = "https://app.example.test/o1/keys";
@@ -82,4 +90,38 @@ Deno.test("name alone: a conflict stays a conflict, and it still needs a yes", (
 
 Deno.test("name alone: revoke_approval trusted_own does not cover it", () => {
   assertEquals(revokeTrusted(key(), "trusted_own"), false);
+});
+
+Deno.test("a row's text is ours only with our name whole in it", () => {
+  const n = "ks-test-pin";
+  for (const t of [n, `${n} Created today`, `${n} (wXyZ) Delete`, `${n}: read only`, `Name ${n}. Delete`]) {
+    assertEquals(nameWhole(t, n), true, t);
+    assertEquals(rowTextIs(t, n, n), true, t);
+  }
+  const not = [
+    `${n}2`,
+    `${n}-2`,
+    `${n}_old`,
+    `${n}.bak`,
+    `${n}:2`,
+    `${n}é`,
+    `${n}‑2`,
+    `${n}​2`,
+    `${n}‍`,
+    `${n}…`,
+    `old-${n}`,
+    `team/${n}`,
+    `é${n}`,
+    `x⁠${n}`,
+    `${n}Read Only`,
+    `${n}-2 copied from ${n}`,
+  ];
+  for (const t of not) {
+    assertEquals(nameWhole(t, n), false, t);
+    assertEquals(rowTextIs(t, n, n), false, t);
+  }
+  assertEquals(rowTextIs(`${n}-2 (wXyZ)`, `${n} (wXyZ)`, n), false);
+  assertEquals(rowTextIs(`${n} (wXyZ)`, `${n} (wXyZ)`, n), true);
+  // row text that doesn't name the key is a plain match, as before
+  assertEquals(rowTextIs("production ends wXyZ", "ends wXyZ", n), true);
 });

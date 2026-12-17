@@ -13,16 +13,18 @@ import { DESTRUCTIVE_RE } from "../core/patterns.ts";
 import { urlOn } from "../core/pyurl.ts";
 import { defaultLabel } from "../core/labels.ts";
 import {
+  emptyListShown,
   isKeysList,
   type KeyRow,
   type ListBefore,
   listPageOf,
+  listPicture,
+  type ListSeen,
   loadEngineSource,
   type Named,
   namedRows,
   pinRows,
   type RowPin,
-  rowsBeforeMint,
 } from "./rows.ts";
 import type { Layers } from "../core/layers.ts";
 import { type LayerPage, type LayerWatch, type Root, watchLayers } from "./layers.ts";
@@ -476,6 +478,7 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
   let minted = false;
   let prompted: string | null = null; // capturePrompt: the create click's prompt() text, dropped once read
   let rowsBefore = null as KeyRow[] | null; // the keys list as it was at the create click
+  let rowsSeen: ListSeen = null; // what that picture read of the list, if anything
   let mintPage = "";
   let named = null as Named | null; // set at the create click when no row showed the new key's name yet
   const nameUnseen = async (): Promise<Named | null> => {
@@ -489,15 +492,20 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
   // page of its own has no rows there to compare with
   let listBefore = null as ListBefore | null;
   const noteList = async () => {
-    if (mintTried || mode !== "mint" || !engine || !plan.keysPage) return;
+    if (mintTried || mode !== "mint" || !engine) return;
     const at = page.url();
-    if (!urlOn(at, plan.domains) || !isKeysList(at, plan.keysPage)) return;
+    if (!urlOn(at, plan.domains)) return;
+    // the recipe's keys list, or a page that says it is an empty list of keys (a new account's list, on an address
+    // only this account has)
+    const onList = !!plan.keysPage && isKeysList(at, plan.keysPage);
+    if (!onList && !(await emptyListShown(page))) return;
     // taken again before each step while the run is on the list: the last look before the create form opened is the one
     // that counts (the first may be of a list still loading)
-    const rows = await rowsBeforeMint(page, engine);
-    if (!rows || (listBefore?.rows.length && !rows.length)) return;
-    const url = listPageOf(at) === listPageOf(plan.keysPage) ? plan.keysPage : listPageOf(at);
-    listBefore = { url, rows, named: await nameUnseen() };
+    const pic = await listPicture(page, engine, plan.rowFind ?? null);
+    if (!pic || (!onList && pic.seen !== "empty")) return;
+    if ((listBefore?.rows.length && !pic.rows.length) || (listBefore?.seen && !pic.seen)) return;
+    const url = plan.keysPage && listPageOf(at) === listPageOf(plan.keysPage) ? plan.keysPage : listPageOf(at);
+    listBefore = { url, ...pic, named: await nameUnseen() };
   };
   let code = null as string | null; // the emailed code, for {code} in a later fill
   let noCodeAsked = false;
@@ -610,6 +618,7 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
         named,
         listBefore,
         plan.rowFind ? { label, ...plan.rowFind } : null,
+        rowsSeen,
       ).catch(() => null);
     }
     let rehearsal: { found: boolean; url: string } | null = null;
@@ -711,7 +720,9 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
     await hookClipboard(page, clipNonce).catch(() => {});
     if (engine) {
       mintPage = listPageOf(page.url());
-      rowsBefore = await rowsBeforeMint(page, engine);
+      const pic = await listPicture(page, engine, plan.rowFind ?? null);
+      rowsBefore = pic?.rows ?? null;
+      rowsSeen = pic?.seen ?? null;
       await namedBefore();
     }
     mintTried = true;
@@ -956,7 +967,9 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
         if (css.length) await watchReveal(page, clipNonce + "w", css, rk!.prefix!).catch(() => {});
         if (engine) {
           mintPage = listPageOf(page.url());
-          rowsBefore = await rowsBeforeMint(page, engine);
+          const pic = await listPicture(page, engine, plan.rowFind ?? null);
+          rowsBefore = pic?.rows ?? null;
+          rowsSeen = pic?.seen ?? null;
           await namedBefore();
         }
         mintTried = true;

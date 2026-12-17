@@ -101,3 +101,27 @@ export function provenGone(rows: Row[], knownId: string, display: string | null,
   if (display && rows.some((x) => x.display === display)) return false;
   return !rows.some((x) => x.display && maskFits(x.display, key));
 }
+
+const NAME_CHAR = /[\p{L}\p{N}\p{M}\p{Cf}\p{Pd}_]/u;
+
+/** Is `name` in `text` as a whole name, and nowhere as part of a longer one? For deciding that a row IS our key's (a pin,
+ * a press), never that our key is gone. Letters and digits of any script, marks, any dash, `_` and invisible format
+ * characters (zero-width space, joiners) continue a name, as do `.:/@+~` when a letter or digit follows and a
+ * truncating ellipsis. One occurrence inside a longer name refuses the text, whatever the others look like. */
+export function nameWhole(text: unknown, name: string): boolean {
+  const t = String(text ?? "");
+  if (!name) return false;
+  let seen = false;
+  for (let i = t.indexOf(name); i >= 0; i = t.indexOf(name, i + 1)) {
+    const before = [...t.slice(Math.max(0, i - 4), i)];
+    const after = t.slice(i + name.length, i + name.length + 4);
+    const b = before.at(-1) ?? "";
+    if (b && NAME_CHAR.test(b)) return false;
+    if (/[.:/@+~]/.test(b) && /[\p{L}\p{N}]/u.test(before.at(-2) ?? "")) return false;
+    const a = [...after][0] ?? "";
+    if (a && NAME_CHAR.test(a)) return false;
+    if (/^(?:[.:/@+~]+[\p{L}\p{N}]|…|\.\.)/u.test(after)) return false;
+    seen = true;
+  }
+  return seen;
+}
