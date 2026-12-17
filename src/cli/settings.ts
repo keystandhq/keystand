@@ -119,7 +119,6 @@ export function confirmLines(
     }
   }
   L.push("");
-  L.push("  Always yours, whatever you allow: CAPTCHAs, passwords, payment, and seeing a key.");
   if ([...byWho.keys()].includes(whoShort(null))) {
     L.push(dim("  Applies to every Chrome profile; a profile with its own setting keeps it."));
   }

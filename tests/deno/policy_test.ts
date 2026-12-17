@@ -598,7 +598,6 @@ Deno.test("settings: the yes-confirmation is a numbered list in plain words, sai
   for (let i = 1; i <= items.length; i++) assert(L.some((l) => l.trimStart().startsWith(`${i}  `)), `item ${i}`);
   assert(!/without its own value/.test(text.replace("a profile with its own setting keeps it", "")), "no repeats");
   assertEquals(text.split("every Chrome profile").length - 1, 1, "whom it applies to, once");
-  assert(text.includes("CAPTCHAs, passwords, payment, and seeing a key"), "what stays the human's");
   assert(L.every((l) => l.length <= 100), "every line fits 100 columns");
   for (const [name, value] of Object.entries(P.PRESETS["trusted-defaults"])) {
     assert(P.plain(name as P.Name, value as P.Value)[0] !== "Other", `${name} has plain words`);

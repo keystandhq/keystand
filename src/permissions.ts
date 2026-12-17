@@ -291,9 +291,7 @@ export const PHASE4_CLI: Profile = {
     "--allow-read",
     "--allow-write",
     `--allow-net=${[...NET4, TELEMETRY_HOST, ...RELEASE_HOSTS].join(",")}`,
-    `--allow-run=${
-      [...STORE_CLIS, "keystand-playwright", "open", "ps", ...CLIPBOARD_CLIS, ...AUTOSTART_CLIS].join(",")
-    }`,
+    `--allow-run=${[...STORE_CLIS, "open", "ps", ...CLIPBOARD_CLIS, ...AUTOSTART_CLIS].join(",")}`,
     `${ENV4},${CLIPBOARD_ENV.join(",")},${PLAYWRIGHT_ENV[0]}`,
     "--allow-sys=hostname",
   ],

@@ -116,6 +116,7 @@ export interface PwIO {
     profile: string,
     chromeDir: string | null,
     token: string | null,
+    home?: string,
   ) => Promise<boolean | null>;
   term: {
     stdinTty(): boolean;
@@ -159,13 +160,19 @@ export function realPwIO(): PwIO {
       : {}),
     shipsRunner: async () =>
       import.meta.url.includes("/deno-compile-") && !!(await resolveBin("keystand-playwright").catch(() => null)),
-    ping: async (runner, profile, chromeDir, token) => {
+    ping: async (runner, profile, chromeDir, token, home) => {
       try {
-        const bin = runner ? null : await resolveBin("keystand-playwright");
-        if (!runner && !bin) return null;
-        const p = new Deno.Command(runner ? runner.deno : bin!, {
-          args: runner ? ["run", "-A", "--no-prompt", "tools/pw_ping.ts"] : ["ping"],
-          ...(runner ? { cwd: runner.dir } : {}),
+        // The installed keystand-playwright is started by the helper. This program must not be allowed to run it: Deno
+        // refuses to overwrite a program it may run, and `keystand update` has to overwrite it.
+        if (!runner) {
+          if (!home) return null;
+          const { call } = await import("./next.ts");
+          const [st, r] = await call(home, "POST", "/p4/pwping", { profile, chromeDir, token }, 60_000);
+          return st === 200 && typeof r?.ok === "boolean" ? r.ok : null;
+        }
+        const p = new Deno.Command(runner.deno, {
+          args: ["run", "-A", "--no-prompt", "tools/pw_ping.ts"],
+          cwd: runner.dir,
           stdin: "piped",
           stdout: "null",
           stderr: "null",
@@ -498,7 +505,7 @@ export async function cmdPairPlaywright(c: Ctx, flags: Flags, io: PwIO = realPwI
       : found.where !== "environment" && found.where !== "doppler" &&
         (before ? true : dir === null && !otherChrome);
     // A person's run tries even this Chrome's own saved token first: it may have been replaced in the extension.
-    const up = !own || !asJson ? (await io.ping?.(runner, profile, chromeDir, found.token)) ?? null : null;
+    const up = !own || !asJson ? (await io.ping?.(runner, profile, chromeDir, found.token, c.home)) ?? null : null;
     answered = up === true;
     if (own ? up === false : up !== true) {
       if (!asJson) c.out("Keystand has a token for this Chrome, but it doesn't work any more. Let's get the new one.");
@@ -648,7 +655,7 @@ export async function cmdPairPlaywright(c: Ctx, flags: Flags, io: PwIO = realPwI
   }
   if (io.ping && !answered) c.out("Checking that Chrome answers...");
   // ✓ only when that Chrome answered to the token just now
-  const up = answered ? true : io.ping ? await io.ping(pairing.runner ?? null, profile, chromeDir, null) : null;
+  const up = answered ? true : io.ping ? await io.ping(pairing.runner ?? null, profile, chromeDir, null, c.home) : null;
   const name = account ?? "your Chrome";
   if (same && !before) c.out(`This replaces the other Chrome you had paired in that spot.`);
   if (up === false) {

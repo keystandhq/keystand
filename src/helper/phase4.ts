@@ -18,7 +18,8 @@ import { Config, ConfigError, loadProject } from "../core/config.ts";
 import { pickBackend, pwPairings, readBrowser } from "../cli/browser.ts";
 import { cleanLayers, layersWords } from "../core/layers.ts";
 import { readDefaultProfile } from "../core/defaultprofile.ts";
-import { pwMint, pwProfileFor, pwRevoke, pwRows } from "./pwjob.ts";
+import { pwMint, pwPing, pwProfileFor, pwRevoke, pwRows } from "./pwjob.ts";
+import { parsePwToken } from "../core/pwtoken.ts";
 import { checkKey as recipeCheck } from "./check.ts";
 import { expiredProof } from "../core/expire.ts";
 import { JSON_FILE, ledgerFor } from "../core/db.ts";
@@ -1518,6 +1519,17 @@ export async function learnTestFull(
   return out;
 }
 
+/** CLI only (as every /p4 route): the "does Chrome answer?" check of `keystand pair playwright`. */
+export async function pwPingRoute(h: Helper, b: Obj): Promise<Res> {
+  const profile = String(b.profile ?? "");
+  if (!/^(Default|Profile \d{1,3})$/.test(profile)) return [400, { error: "bad profile" }];
+  const dir = b.chromeDir ?? null;
+  if (dir !== null && !(typeof dir === "string" && isAbsolute(dir))) return [400, { error: "bad chromeDir" }];
+  const token = b.token == null ? null : parsePwToken(String(b.token));
+  if (b.token != null && !token) return [400, { error: "bad token" }];
+  return [200, { ok: await pwPing({ profile, chromeDir: dir, token }, h.o.home) }];
+}
+
 export const P4_ROUTES: Record<string, (h: Helper, b: Obj) => Promise<Res>> = {
   "/p4/get": getRoute,
   "/p4/revoke": revokeRoute,
@@ -1525,6 +1537,7 @@ export const P4_ROUTES: Record<string, (h: Helper, b: Obj) => Promise<Res>> = {
   "/p4/keyrows": keyRowsRoute,
   "/p4/cloudflare-accounts": cloudflareAccountsRoute,
   "/p4/checkvalue": checkValueRoute,
+  "/p4/pwping": pwPingRoute,
   "/p4/approve": approveRoute,
   "/p4/manual-open": manualOpenRoute,
 };

@@ -207,6 +207,43 @@ type PwOpts = {
 
 const findRunnerBin = () => resolveBin("keystand-playwright");
 
+/** Does that Chrome answer to its token (or to `token`)? For `keystand pair playwright`. null: no runner to ask with. */
+export async function pwPing(
+  o: { profile: string; chromeDir: string | null; token: string | null },
+  home: string,
+): Promise<boolean | null> {
+  try {
+    const bin = await findRunnerBin();
+    if (!bin) return null;
+    const p = new Deno.Command(bin, {
+      args: ["ping"],
+      cwd: home,
+      clearEnv: true,
+      env: childEnv((n) => {
+        try {
+          return Deno.env.get(n);
+        } catch {
+          return undefined;
+        }
+      }),
+      stdin: "piped",
+      stdout: "null",
+      stderr: "null",
+      signal: AbortSignal.timeout(45_000),
+    }).spawn();
+    const w = p.stdin.getWriter();
+    await w.write(new TextEncoder().encode(JSON.stringify({
+      profile: o.profile,
+      ...(o.chromeDir ? { chromeDir: o.chromeDir } : {}),
+      ...(o.token ? { token: o.token } : {}),
+    })));
+    await w.close();
+    return (await p.status).success;
+  } catch {
+    return null;
+  }
+}
+
 /** Starts the runner with one payload on stdin; its one JSON line back, or the failure result to return as is. */
 async function pwRun(
   home: string,
