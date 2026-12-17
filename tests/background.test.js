@@ -561,6 +561,32 @@ test("trusted path: a sign-in that lands on an onboarding page is done; the star
   assert.ok(r.signin.some((e) => e.line === "signin: sso ok"), JSON.stringify(r.signin.map((e) => e.line)));
 });
 
+test("trusted path: a login page with nothing drawn yet is looked at again, and its late Google button is pressed", async () => {
+  let looks = 0, signedIn = false;
+  const b = load({
+    script: {
+      looksLikeLogin: () => !signedIn,
+      signInNoControls: () => looks < 4,
+      signInPage: (arg) => {
+        if (arg && arg.probe) return {};
+        if (signedIn || ++looks < 4) return { route: "none", outcome: "stopped", reason: "no-route" };
+        signedIn = true;
+        b.tab.url = "https://platform.example.com/dashboard";
+        return { route: "sso", outcome: "clicked", provider: "google" };
+      },
+      listKeyRows: () => (b.minted ? [{ ids: ["data-key-id=k8f3a91"], display: "mk_ab...9z", text: "t" }] : []),
+      doStep: (step) => { if (!signedIn) return { ok: false, why: "not found" }; if (step && step.mints) b.minted = true; return { ok: true }; },
+      readKey: () => (b.minted ? FAKE : null),
+      markPreMint: () => [],
+      pageAccount: () => null,
+      pageFingerprint: () => ({ n: b.minted ? 2 : 1 }),
+    },
+  });
+  const r = await trustedGet(b);
+  assert.ok(r.key, JSON.stringify(r));
+  assert.strictEqual(looks, 4);
+});
+
 test("trusted path: the start page asks to sign in again after the first sign-in (a console subdomain): signed in once more, then the key", async () => {
   let presses = 0;
   const b = signInSite((url) => url.endsWith("/keys") && presses < 2, (b) => {

@@ -231,3 +231,24 @@ Deno.test("step 0 (c): phone and onboarding reach the person as needs-login with
     assert(e.error.includes(`(${d})`));
   }
 });
+
+pwTest({
+  name: "step 0: a login page with nothing on it for six seconds is waited for, and its late Google button is pressed",
+  ignore: !HAVE,
+  async fn() {
+    const pages = signupPages("", `<!doctype html><h1>API Keys</h1>`);
+    pages[`${G}/signin/oauth/consent`] = pages[`${G}/signin/oauth/consent`].replace("/organizations/new", "/keys");
+    pages["https://demo.test/login"] = `<!doctype html><div id=w></div><script>setTimeout(() => {
+      document.getElementById("w").innerHTML = '<button onclick="location=\\'${G}/v3/signin/accountchooser\\'">Continue with Google</button>'; }, 6000);</script>`;
+    await withPages(pages, async (page) => {
+      await page.goto("https://demo.test/login");
+      const r = await signInSSO(page, ssoPlan, await loadSigninFns(`${ROOT}/extension`), {
+        profile: "me@example.org",
+        providers: ["google"],
+        policy: ALLOW,
+      });
+      assert(r.ok, JSON.stringify(r));
+      assertEquals(r.steps.at(-1), "signed in at demo.test/keys");
+    });
+  },
+});
