@@ -155,6 +155,26 @@ export function script(op: Op, acct: string): string {
   return head.join("\n") + "\n" + PS_FIXED;
 }
 
+/** The same script for the Playwright Extension's token: its own target per Chrome profile (the name in hex, so any
+ * profile name is safe to embed), marked so `delete` removes only our item. */
+export function tokenPsArgs(op: Op, profile: string): string[] {
+  const id = [...new TextEncoder().encode(profile)].map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 120);
+  const head = [
+    `$Op = ${psq(op)}`,
+    `$Target = ${psq(`keystand-playwright-extension/${id || "00"}`)}`,
+    `$User = ${psq(SERVICE)}`,
+    `$Comment = ${psq(`${SERVICE}:playwright`)}`,
+    `$Markers = @(${psq(`${SERVICE}:playwright`)})`,
+  ];
+  return [
+    "-NoLogo",
+    "-NoProfile",
+    "-NonInteractive",
+    "-EncodedCommand",
+    encodeCommand(head.join("\n") + "\n" + PS_FIXED),
+  ];
+}
+
 /** `-EncodedCommand` takes base64 of UTF-16LE. */
 export function encodeCommand(text: string): string {
   const u = new Uint8Array(text.length * 2);

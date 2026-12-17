@@ -80,6 +80,11 @@ main() {
   if [ -z "$version" ]; then
     version=$(latest_version)
     # "latest" comes from an unsigned redirect: an old release is validly signed, so refuse to be sent back to one
+    if [ -z "${KEYSTAND_INSTALL_TEST:-}" ]; then
+      case "$version" in
+        *[!0-9.]*) die "GitHub says the latest Keystand is $version, which isn't a normal release; not installing" ;;
+      esac
+    fi
     if [ -z "${KEYSTAND_INSTALL_TEST:-}" ] && older_than "$version" "$MIN_VERSION"; then
       die "GitHub says the latest Keystand is $version, but this installer expects $MIN_VERSION or newer; not installing"
     fi

@@ -84,8 +84,8 @@ export interface PwIO {
   /** open the extension's Chrome Web Store page in that profile (macOS, Windows) */
   openStore?: (profile: string, chromeDir: string | null) => Promise<boolean>;
   sleep?: (ms: number) => Promise<void>;
-  /** which OS vault the token can be written to here (none on Windows: the environment or Doppler holds it) */
-  kind?: "keychain" | "secret-tool" | "none";
+  /** which OS vault the token can be written to here */
+  kind?: "keychain" | "secret-tool" | "wincred" | "none";
   env: (name: string) => string | undefined;
   keychain: {
     get(acct: string): Promise<string | null>;
@@ -97,7 +97,7 @@ export interface PwIO {
   place: { read(p: PwPlace): Promise<string | null>; write(p: PwPlace, token: string): Promise<string | null> };
   /** forget a profile's token in the user-level file */
   forget?: (p: PwPlace) => Promise<void>;
-  /** where a new pairing's token goes when --to is not given: the user-level file in Keystand's folder; absent = the Keychain */
+  /** a new pairing's token goes to the OS vault; where there is none, or it can't be written, to the user-level file in Keystand's folder */
   userFile?: boolean;
   /** wait for the human to press Copy in that Chrome's extension (macOS, Windows); absent = ask them to paste */
   copyClick?: (
@@ -561,7 +561,17 @@ export async function cmdPairPlaywright(c: Ctx, flags: Flags, io: PwIO = realPwI
       raw = null;
       return 1;
     }
-    if (to === null && io.userFile) fresh = userPlace(c.home, profile, dir);
+    // default: the OS vault. The file is for where there is none, for another Chrome folder (the vault knows a profile
+    // by name only), and for a vault that won't take it (locked, or an SSH session).
+    let inVault = false;
+    if (to === null && io.userFile && dir === null && io.kind && io.kind !== "none") {
+      inVault = await io.keychain.set(profile, token);
+      if (inVault) {
+        where = "keychain";
+        await io.forget?.(userPlace(c.home, profile, dir)); // an older token in the file must not shadow this one
+      }
+    }
+    if (to === null && io.userFile && !inVault) fresh = userPlace(c.home, profile, dir);
     const dest = to && to !== "keychain" ? to : fresh;
     if (dest) {
       const why = await io.place.write(dest, token);
@@ -574,7 +584,7 @@ export async function cmdPairPlaywright(c: Ctx, flags: Flags, io: PwIO = realPwI
         return 1;
       }
       where = dest.kind;
-    } else {
+    } else if (!inVault) {
       if (!(await io.keychain.set(profile, token))) {
         if (asJson) say({ paired: false, error: "could not write the Keychain" }, "");
         else {failed(
@@ -588,6 +598,13 @@ export async function cmdPairPlaywright(c: Ctx, flags: Flags, io: PwIO = realPwI
     }
   }
   const saved = found !== null; // the token was already here: nobody copied one just now
+  // a token an older Keystand left in the file moves to the OS vault when it is paired again
+  if (found && where === "user" && to === null && dir === null && io.kind && io.kind !== "none") {
+    if (await io.keychain.set(profile, found.token)) {
+      where = "keychain";
+      await io.forget?.(userPlace(c.home, profile, dir));
+    }
+  }
   found = null;
   const home = c.home;
   const place = to && to !== "keychain"

@@ -144,7 +144,7 @@ export async function driveExtraPre(h: Helper, s: Session, cmd: string, b: Obj, 
         setting: "delete_click_approval",
         trusted: (m) => m === "trusted",
         profile: sessionProfile(s, b),
-        cwd: typeof b.cwd === "string" && isAbsolute(b.cwd) ? b.cwd : null,
+        cwd: s.cwd ?? (typeof b.cwd === "string" && isAbsolute(b.cwd) ? b.cwd : null),
         hostile: !!s.hostile,
       });
       if (!ok.ok) return [403, { error: `rowclick not approved: ${ok.why}`, approved: false }];
@@ -198,7 +198,7 @@ export async function mintClickPre(h: Helper, s: Session, b: Obj, args: Obj): Pr
     setting: "mint_approval",
     trusted: (m) => m === "trusted",
     profile: sessionProfile(s, b),
-    cwd: typeof b.cwd === "string" && isAbsolute(b.cwd) ? b.cwd : null,
+    cwd: s.cwd ?? (typeof b.cwd === "string" && isAbsolute(b.cwd) ? b.cwd : null),
     hostile: !!s.hostile,
     terminalYes: b.terminal_yes === true,
   });

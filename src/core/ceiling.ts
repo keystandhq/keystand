@@ -1,4 +1,4 @@
-import { loginOnlyHost, sensitiveHost } from "./sensitive.ts";
+import { coversSensitive, loginOnlyHost, sensitiveHost } from "./sensitive.ts";
 // The domain ceiling (docs/recipes.md "The domain ceiling"): the site registry baked into this binary
 // (src/generated/sites.ts, from sites/registry.json) caps the domains of EVERY recipe at run time, whatever its
 // source (user, dev, official feed or bundled snapshot). A recipe's effective domains are its declared domains that
@@ -129,7 +129,9 @@ export function checkUrlAllowed(recipe: Obj | null | undefined, rawUrl: unknown,
  * provider, or mail/banking. A brand-new site still ships by feed; a stolen signing key can't use that to reach these. */
 export function unlistedFeedProblem(site: string, declared: unknown): string | null {
   if (registryDomains(site)) return null;
+  if (!strs(declared).length) return "it names no domains";
   for (const d of strs(declared)) {
+    if (!d.includes(".") || coversSensitive(d)) return `${d} is too wide: it covers mail, banking or sign-in hosts`;
     const url = `https://${d}/`;
     if (sensitiveHost(url) || loginOnlyHost(url)) return `${d} is a mail, banking or sign-in host`;
     for (const [other, ds] of Object.entries(REGISTRY_DOMAINS)) {

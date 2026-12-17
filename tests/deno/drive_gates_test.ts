@@ -608,3 +608,21 @@ Deno.test("drive: the buttons that can give another app access", () => {
     assert(!GRANT.test(s), s);
   }
 });
+
+Deno.test({
+  name: "helper: a new session on a site where a page hid instructions starts out locked",
+  sanitizeOps: false,
+  sanitizeResources: false,
+  fn: async () => {
+    const t = await boot();
+    try {
+      let r = await t.asCli("POST", "/session/start", { site: "mockdash" });
+      assertEquals(r.status, 200, JSON.stringify(r.body));
+      t.h.sessions.get(r.body.session)!.hostile = "hidden text";
+      r = await t.asCli("POST", "/session/start", { site: "mockdash" });
+      assertEquals([r.status, t.h.sessions.get(r.body.session)!.hostile], [200, "hidden text"]);
+    } finally {
+      await t.stop();
+    }
+  },
+});

@@ -63,7 +63,8 @@ function Install-Keystand {
     $version = $loc.Substring($prefix.Length)
     # "latest" comes from an unsigned redirect: an old release is validly signed, so refuse to be sent back to one
     $minVersion = [version]'1.0.11'
-    if ($version -match '^\d+\.\d+\.\d+$' -and [version]$version -lt $minVersion) {
+    if ($version -notmatch '^\d+\.\d+\.\d+$') { Die "GitHub says the latest Keystand is $version, which isn't a normal release; not installing" }
+    if ( [version]$version -lt $minVersion) {
       Die "GitHub says the latest Keystand is $version, but this installer expects $minVersion or newer; not installing"
     }
   }

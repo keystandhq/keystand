@@ -86,7 +86,7 @@ Deno.test("user file: profiles side by side, 0600 in a 0700 folder, removable on
   assertEquals(await readPlace(b), t2);
 });
 
-Deno.test("pair without --to saves to the default file, not the Keychain, and the runner finds it", async () => {
+Deno.test("pair without --to and with no OS vault saves to the default file, and the runner finds it", async () => {
   const home = await Deno.makeTempDir();
   fs.allow(home);
   await recordTerminalConsent(home, "2026-12-16");
@@ -127,4 +127,41 @@ Deno.test("pair without --to saves to the default file, not the Keychain, and th
 
 function fakeLegacy(io: PwIO, profile: string, token: string): PwIO {
   return { ...io, keychain: { ...io.keychain, get: (a) => Promise.resolve(a === profile ? token : null) } };
+}
+
+for (const had of [false, true]) {
+  const name = had
+    ? "re-pairing moves a token from the file into the OS vault"
+    : "pair saves the token in the OS vault where there is one";
+  Deno.test(name, async () => {
+    const home = await Deno.makeTempDir();
+    fs.allow(home);
+    await recordTerminalConsent(home, "2026-12-16");
+    if (had) assertEquals(await writePlace(userPlace(home, "Default"), TOKEN), null);
+    const kc = new Map<string, string>();
+    const io: PwIO = {
+      kind: "wincred",
+      env: () => undefined,
+      keychain: {
+        get: (a) => Promise.resolve(kc.get(a) ?? null),
+        has: (a) => Promise.resolve(kc.has(a)),
+        set: (a, t) => Promise.resolve(!!kc.set(a, t)),
+        del: () => Promise.resolve(true),
+      },
+      doppler: () => Promise.resolve(null),
+      place: { read: readPlace, write: writePlace },
+      userFile: true,
+      forget: (p) => p.kind === "user" ? removeUserToken(p) : Promise.resolve(),
+      term: { stdinTty: () => false, hidden: () => Promise.resolve(null), stdin: () => Promise.resolve(TOKEN) },
+      now: () => new Date(),
+    };
+    const c = { home, out: () => {}, err: () => {} };
+    // deno-lint-ignore no-explicit-any
+    assertEquals(await cmdPairPlaywright(c as any, { "--stdin": true }, io), 0);
+    assertEquals(kc.get("Default"), TOKEN);
+    assertEquals(await readPlace(userPlace(home, "Default")), null);
+    assertEquals((await readBrowser(home)).playwright?.where, "keychain");
+    assertEquals((await findPwToken("Default", io, home))?.where, "keychain");
+    await Deno.remove(home, { recursive: true });
+  });
 }
