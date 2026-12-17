@@ -277,7 +277,9 @@ export async function connectExtension(
   } = {},
 ): Promise<Session> {
   const core = await loadCore();
-  const token = o.token ?? (await findPwToken(o.profileDirectory ?? "Default", realPwIO(), keystandHome()))?.token; // where it was paired to, else the vault
+  const token = o.token ??
+    (await findPwToken(o.profileDirectory ?? "Default", realPwIO(), keystandHome(), false, o.userDataDir ?? null))
+      ?.token; // where it was paired to, else the vault
   const headers: Record<string, string> = { "x-playwright-extension-client-name": "keystand" };
   // Only with the `background_tabs` setting on (and a token: without one the person has to see the connect page to press
   // Connect): Chrome opens the run's tabs behind whatever they are doing. Otherwise a run works in the foreground.

@@ -374,3 +374,32 @@ Deno.test("the store page opens in that same Chrome profile", () => {
   assertEquals(a.at(-1), "https://store.example/x");
   assert(openArgs("windows", "Default", null, "https://store.example/x").at(-1)!.includes("'https://store.example/x'"));
 });
+
+// Windows, a Chrome with its own --user-data-dir: the runner asked for "Default" and never saw "Default @ <dir>".
+Deno.test("a run in a Chrome with its own folder finds that folder's token, record or no record", async () => {
+  const t = await setup([ember]);
+  t.io.userFile = true;
+  t.io.place = { read: readPlace, write: writePlace };
+  t.io.env = () => undefined;
+  const dir = "C:\\kstest\\chrome-ember";
+  const file = `${t.home}/playwright.json`;
+  await Deno.writeTextFile(file, JSON.stringify({ "Default @ c:\\kstest\\chrome-ember": TOKEN }));
+  assertEquals(await findPwToken("Default", t.io, t.home, false, dir), { token: TOKEN, where: "user" });
+  assertEquals(await findPwToken("Default", t.io, t.home, false, "C:\\kstest\\other"), null);
+  // the standard Chrome's Default is paired too, with its own token: still the named folder's
+  await Deno.writeTextFile(file, JSON.stringify({ Default: STALE, "Default @ c:\\kstest\\chrome-ember": TOKEN }));
+  await Deno.writeTextFile(
+    `${t.home}/browser.json`,
+    JSON.stringify({
+      backend: "playwright",
+      playwright: {
+        profile: "Default",
+        at: "",
+        where: "user",
+        place: { kind: "user", path: file, profile: "Default" },
+      },
+    }),
+  );
+  assertEquals((await findPwToken("Default", t.io, t.home, false, dir))?.token, TOKEN);
+  assertEquals((await findPwToken("Default", t.io, t.home))?.token, STALE);
+});
