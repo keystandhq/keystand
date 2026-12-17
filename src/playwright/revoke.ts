@@ -36,7 +36,7 @@ export interface RevokeSpec {
    * reads only this element, which must be there after the reload */
   listSelector?: string | null;
   /** a site that keeps a revoked key's row (Luma, Runway): the word our own row shows once the key has ended. Our row,
-   * pinned as for the revoke, must show it as a cell of its own and no longer offer the row button */
+   * pinned as for the revoke, must show it as a cell of its own and not say Active */
   goneStatus?: string | null;
   /** the confirm is drawn inside the key's own row instead of a dialog (Deepgram): confirmButton is looked for only in our
    * pinned row, among buttons that were not there before our press, and must be exactly one */
@@ -178,7 +178,12 @@ async function readRows(
           `${b.getAttribute("aria-label") ?? ""} ${(b as HTMLElement).innerText ?? ""}`.toLowerCase().includes(button)
         );
       }
-      const btns = found.filter((b) => vis(b) && !b.closest("[role=dialog], [role=alertdialog], dialog"));
+      const shown = found.filter((b) => vis(b) && !b.closest("[role=dialog], [role=alertdialog], dialog"));
+      // a row that is itself clickable (role=button on a div: Appwrite) says its button's word too: it is the row, not a
+      // second row button
+      const btns = shown.filter((b) =>
+        b.tagName === "BUTTON" || b.getAttribute("role") !== "button" || !shown.some((o) => o !== b && b.contains(o))
+      );
       const bare = (e: Element) => ((e as HTMLElement).innerText || "").replace(/\s+/g, "");
       const one = (e: Element) => btns.filter((x) => e.contains(x)).length === 1;
       const semantic = [...cands];
@@ -658,7 +663,7 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
       const f = await find(after, false);
       if (
         f.row && rv.goneStatus && f.how[1] === "strong" &&
-        await rowSaysGone(page, f.row.n, rv.goneStatus, rv.rowButton ?? "")
+        await rowSaysGone(page, f.row.n, rv.goneStatus)
       ) {
         ended = true;
         return false;
@@ -929,8 +934,13 @@ async function markShown(page: unknown): Promise<void> {
     }
   }, SHOWN);
 }
-const NEW_DIALOG = [`[role=dialog]:not([${OLD}])`, `[role=alertdialog]:not([${OLD}])`, `dialog[open]:not([${OLD}])`]
-  .join(",");
+const NEW_DIALOG = [
+  `[role=dialog]:not([${OLD}])`,
+  `[role=alertdialog]:not([${OLD}])`,
+  `dialog[open]:not([${OLD}])`,
+  // Angular Material's dialog element, which can carry no role (Google AI Studio)
+  `mat-dialog-container:not([${OLD}])`,
+].join(",");
 
 /** A confirm drawn as a plain modal box with no dialog role (OrcaRouter). It counts as the dialog that opened only if no
  * dialog with a role did, it was not shown before the press, it floats over the page, it names our key whole, and it is
@@ -975,23 +985,21 @@ async function closePromo(page: PwPage): Promise<void> {
 const EMPTY_LIST_RE =
   /^[ \t]*no ([\w-]+ ){0,3}(api |access )?(keys|tokens)( (yet|found|to display|created|exist))?[.!]?[ \t]*$/im;
 
-/** Our row (data-ks-row=n) shows `status` as the whole text of one shown element, and offers no live row button. */
-async function rowSaysGone(page: unknown, n: number, status: string, button: string): Promise<boolean> {
+/** Our row (data-ks-row=n) shows `status` as the whole text of one shown element, and nowhere says Active. A menu button
+ * the row keeps after the key has ended (Runway's "Options for <name>") is not evidence either way. */
+async function rowSaysGone(page: unknown, n: number, status: string): Promise<boolean> {
   const p = page as { evaluate(f: (a: string[]) => boolean, a: string[]): Promise<boolean> };
-  return await p.evaluate(([n, status, button]: string[]) => {
+  return await p.evaluate(([n, status]: string[]) => {
     const row = document.querySelector(`[data-ks-row="${n}"]`);
     if (!row) return false;
     const shown = (e: Element) => e.getClientRects().length > 0;
     const want = status.trim().toLowerCase();
     const says = Array.from(row.querySelectorAll("*")).filter((e) =>
-      !e.children.length && shown(e) && (e.textContent ?? "").trim().toLowerCase() === want
-    );
-    if (says.length !== 1 || /\bactive\b/i.test((row as HTMLElement).innerText)) return false;
-    return !Array.from(row.querySelectorAll<HTMLButtonElement>("button, [role=button], a")).some((b) =>
-      shown(b) && !b.disabled && b.getAttribute("aria-disabled") !== "true" && !!button &&
-      `${b.innerText} ${b.getAttribute("aria-label") ?? ""}`.toLowerCase().includes(button.toLowerCase())
-    );
-  }, [String(n), status, button]).catch(() => false);
+      shown(e) && (e.textContent ?? "").trim().toLowerCase() === want
+      // the innermost element that says it: a badge often holds a dot beside the word (Runway)
+    ).filter((e, _i, all) => !all.some((x) => x !== e && e.contains(x)));
+    return says.length === 1 && !/\bactive\b/i.test((row as HTMLElement).innerText);
+  }, [String(n), status]).catch(() => false);
 }
 
 /** Before the row button is pressed: keep hold of our row's element, and note every control already on the page. */
@@ -1096,7 +1104,11 @@ function overlayConfirmIn(page: unknown, label: string): Promise<{ open: boolean
 async function markDialogs(page: unknown): Promise<void> {
   const p = page as { evaluate?: (f: (a: string) => void, a: string) => Promise<unknown> };
   await p.evaluate?.((attr: string) => {
-    for (const d of document.querySelectorAll("[role=dialog], [role=alertdialog], dialog[open], [class*=modal i]")) {
+    for (
+      const d of document.querySelectorAll(
+        "[role=dialog], [role=alertdialog], dialog[open], mat-dialog-container, [class*=modal i]",
+      )
+    ) {
       const r = d.getBoundingClientRect();
       if (r.width && r.height) d.setAttribute(attr, "");
     }

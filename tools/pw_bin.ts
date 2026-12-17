@@ -3,13 +3,13 @@
 // `keystand pair playwright` runs `keystand-playwright ping` with the Chrome profile folder on stdin.
 import core from "npm:playwright-core@1.66.0";
 import { main } from "./pw_job.ts";
-import { connectExtension, useCore } from "./pw_connect.ts";
+import { connectExtension, pingJob, useCore } from "./pw_connect.ts";
 
 useCore(core);
 if (Deno.args[0] === "ping") {
-  const profile = (await new Response(Deno.stdin.readable).text()).trim();
+  const job = pingJob(await new Response(Deno.stdin.readable).text());
   try {
-    const s = await connectExtension({ profileDirectory: profile, timeoutMs: 25_000 });
+    const s = await connectExtension({ ...job, timeoutMs: 25_000 });
     await s.close();
     Deno.exit(0);
   } catch {

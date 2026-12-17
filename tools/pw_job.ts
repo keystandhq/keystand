@@ -44,12 +44,17 @@ async function pairedProfile(named?: unknown): Promise<string | undefined> {
 export async function pairedProfileEmail(chromeDir?: string, profile?: string): Promise<string | undefined> {
   try {
     const home = Deno.env.get("KEYSTAND_HOME") ?? `${Deno.env.get("HOME") ?? ""}/.keystand`;
-    const b = JSON.parse(await Deno.readTextFile(`${home}/browser.json`))?.playwright ?? {};
+    const all = JSON.parse(await Deno.readTextFile(`${home}/browser.json`)) ?? {};
+    const b = [all.playwright, ...(Array.isArray(all.others) ? all.others : [])].find((p) =>
+      p && (!profile || p.profile === profile)
+    ) ?? all.playwright ?? {}; // a profile nobody paired: the default pairing's Chrome
     const prof = profile ?? b.profile;
     const dir = chromeDir ?? (typeof b.chromeDir === "string" && b.chromeDir ? b.chromeDir : null) ??
       (Deno.build.os === "darwin" ? `${Deno.env.get("HOME")}/Library/Application Support/Google/Chrome` : null) ??
       null;
-    if (!dir || typeof prof !== "string") return undefined;
+    if (!dir || typeof prof !== "string") {
+      return undefined;
+    }
     const st = JSON.parse(await Deno.readTextFile(`${dir}/Local State`));
     const email = st?.profile?.info_cache?.[prof]?.user_name;
     return typeof email === "string" && /^[^@\s]{1,64}@[^@\s]{1,255}$/.test(email) ? email : undefined;
@@ -272,6 +277,7 @@ export async function main(): Promise<void> {
         check: r.check ?? "unknown",
         steps: r.steps,
         ...(r.account ? { account: r.account } : {}),
+        ...(r.terms ? { terms: r.terms } : {}),
         ...(r.pin ? { pin: r.pin } : {}),
       });
       Deno.exit(0);

@@ -63,7 +63,7 @@ Playwright Extension: checking Chrome profile "Default"... not found.
 Install it: https://chromewebstore.google.com/detail/playwright-extension/mmlmfjhmonkocbjadbfplnigmagldckm
 Press Enter when it is installed (s to skip):
 Open the extension, copy its token, paste it here (nothing shows):
-Connecting... connected (3 tabs). The token is in your Keychain; Keystand never prints it.
+Connecting... connected (3 tabs). The token is in `~/.keystand/playwright.json`; Keystand never prints it.
 Browser: playwright (Chrome profile Default).  Change it any time: keystand pair playwright | keystand settings set browser keystand
 ```
 
@@ -71,7 +71,7 @@ The same step is `keystand pair playwright [--profile Default]` for people who s
 `keystand pair <code>`:
 
 ```
-keystand pair playwright           pair the Playwright Extension (token prompt, connection test, Keychain)
+keystand pair playwright           pair the Playwright Extension (token prompt, connection test, `~/.keystand/playwright.json`)
 keystand pair list                 both kinds: "keystand  Default  engine 12" / "playwright  Default  token stored"
 keystand pair revoke playwright    forget the token (the extension can also regenerate it)
 ```
@@ -95,7 +95,7 @@ The least risky design keeps everything that decides and records inside the help
    mint, the key goes to the stores through the helper, and mint and revoke approvals, `consent`, `sign_in`/`sign_up`
    settings and the telemetry rules all apply unchanged.
 4. The runner enforces the recipe rules itself (domain guard, destructive clicks refused, one new key, the key never
-   printed). The Playwright token is read by `keystand-pw` only, from the Keychain.
+   printed). The Playwright token is read by `keystand-pw` only, from the saved place (a file by default; `--to keychain` and Doppler still work, and tokens kept in the Keychain before still read).
 
 Helper changes this needs: a runner pairing kind (a bearer token instead of the extension's origin check), the runner
 shown in `profiles` and `pair list`, and `connected()`/`dispatch()` treating a paired runner like an extension. Those
@@ -103,8 +103,8 @@ touch the helper's authentication, so they need their own review.
 
 ## Security notes
 
-- The Playwright token is as strong as a logged-in browser. It is asked for at a prompt that shows nothing, kept in the
-  Keychain, never on a command line, in `.env`, in a log or in an agent's view. `pair revoke playwright` and
+- The Playwright token is as strong as a logged-in browser. It is asked for at a prompt that shows nothing, kept in a
+  0600 file, `~/.keystand/playwright.json` (user-wide, any folder: the token only works against Playwright on this machine, so that is an acceptable trade-off), never on a command line, in `.env`, in a log or in an agent's view. `pair revoke playwright` and
   regenerating it in the extension both cut it off.
 - Only one client can hold the Playwright Extension at a time. `keystand-pw` waits or fails with a clear line when
   another tool (a Playwright MCP session) has it.

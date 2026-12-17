@@ -941,3 +941,26 @@ Deno.test({
     });
   },
 });
+
+Deno.test({
+  name: "playwright sign-in: a provider button that reads only 'With Google' is the provider button (Tomorrow.io)",
+  ignore: !HAVE,
+  async fn() {
+    const email = "jane.doe@example.org";
+    const login = `<!doctype html><h1>Create Account</h1><button>With SSO</button>
+      <button onclick="location = 'https://accounts.google.com/v3/signin/accountchooser'">With Google</button>
+      <button>With GitHub</button>`;
+    await withSite(
+      {
+        chooser: chooser(email),
+        consent: consent("To continue, Google will share your name, email address with Demo."),
+        login,
+      },
+      async (page, fns) => {
+        const r = await signInSSO(page, plan, fns, { profile: email, providers: ["google"], policy: ALLOW });
+        assert(r.ok, JSON.stringify(r));
+        assertEquals(page.url(), "https://demo.test/keys");
+      },
+    );
+  },
+});
