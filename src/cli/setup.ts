@@ -428,7 +428,7 @@ export async function cmdSetup(c: Ctx, rest: string[], flags: Flags, io: SetupIO
   // 2. consent: the same agreement the extension's setup page asks for; the Playwright way has no page, so it is given here
   H(2, "Allow automation");
   s = { ...s, consent: await terminalConsent(c.home) };
-  if (s.consent) c.out(`   Allowed on ${s.consent.agreedAt.slice(0, 10)}. Take it back: keystand consent withdraw`);
+  if (s.consent) c.out(`   Allowed on ${s.consent.agreedAt.slice(0, 10)}.`);
   else if (tty) {
     c.out("   The Keystand extension asks on its own setup page. The Playwright way has no page, so you give it here.");
     await askConsent(c, io.term, () => io.now().getTime(), "   ");
