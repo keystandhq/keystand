@@ -28,3 +28,13 @@ test("a recipe's named sender must be on one of the recipe's own domains", () =>
   assert.ok(!fits("noreply@example.com.evil.test", ["app.example.com"]));
   assert.ok(!fits("", ["app.example.com"]));
 });
+
+test("a site's subdomains are the same site: auth., work., mail.", () => {
+  for (const page of ["https://auth.brevo.com/login", "https://work.brevo.com/x", "https://app.brevo.com/", "https://brevo.com/"]) {
+    assert.ok(ctx.codeFitsPage("mail.brevo.com", page), page);
+    assert.ok(ctx.codeFitsPage("brevo.com", page), page);
+  }
+  for (const d of [["app.brevo.com"], ["brevo.com"], ["auth.brevo.com"]]) {
+    for (const from of ["brevo.com", "mail.brevo.com", "work.brevo.com"]) assert.ok(ctx.codeFitsRecipe(from, d), `${from} ${d}`);
+  }
+});
