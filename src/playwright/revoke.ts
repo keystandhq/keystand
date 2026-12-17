@@ -548,8 +548,14 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
     const listUrl = rv.openVia ? (page.url() || t.keysPage) : t.keysPage;
     // what is on the list besides our row, to know the list again when it is loaded for the proof
     // (column headings drawn as a plain row are not one: an empty list often drops them, Upstash)
-    const others = now.filter((r) => r.n !== row.n && !COLUMNS_RE.test(r.text.trim())).map((r) => rowStable(r.text));
-    const headers = now.filter((r) => r.n !== row.n && COLUMNS_RE.test(r.text.trim())).map((r) => rowStable(r.text));
+    // Only rows of the keys list itself count: a menu's <li>s are drawn whether or not the list loaded. None, with a
+    // ledger pin, leaves the proof to the list saying it is empty or to its own data.
+    const inList = await rowsOfSameList(page, row.n);
+    let beside = now.filter((r) => r.n !== row.n && inList.includes(r.n));
+    // without a pin no rows at all is itself taken as drawn (goneLook), so dropping every row here would loosen it
+    if (!pin && !beside.length) beside = now.filter((r) => r.n !== row.n);
+    const others = beside.filter((r) => !COLUMNS_RE.test(r.text.trim())).map((r) => rowStable(r.text));
+    const headers = beside.filter((r) => COLUMNS_RE.test(r.text.trim())).map((r) => rowStable(r.text));
     // "the list says it is empty" can prove anything only if ours was the last key (no other row had the row control) and
     // the page did not already say so beside our row (another section's "No Configuration Keys")
     let emptyCanProve = !EMPTY_LIST_RE.test(await bodyText(page));
@@ -891,6 +897,21 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
     if (listening) dp.off("dialog", onDialog);
     data?.off();
   }
+}
+
+/** The numbers of the tagged rows that are in the same list as row `ours`: for an <li> the same <ul>/<ol>, for a table or
+ * grid row the same table or grid, and between div boxes (each found around a row button) any box that is not an <li>. */
+async function rowsOfSameList(page: PwPage, ours: number): Promise<number[]> {
+  return await page.evaluate((n: number) => {
+    const rows = Array.from(document.querySelectorAll("[data-ks-row]"));
+    const mine = rows.find((r) => r.getAttribute("data-ks-row") === String(n));
+    if (!mine) return [];
+    const kind = (e: Element) => e.tagName === "LI" ? "li" : e.matches("tr, [role=row]") ? "row" : "box";
+    const list = (e: Element) =>
+      (kind(e) === "row" ? e.closest("table, [role=table], [role=grid], [role=treegrid]") : null) ?? e.parentElement;
+    return rows.filter((r) => kind(r) === kind(mine) && (kind(r) === "box" || list(r) === list(mine)))
+      .map((r) => Number(r.getAttribute("data-ks-row")));
+  }, ours).catch(() => [] as number[]);
 }
 
 /** The text of the one shown element with this id, or null (gone, hidden, several): then the whole page is read. */
