@@ -15,6 +15,7 @@ import * as fs from "../core/fs.ts";
 import { basename, join, resolve, stem } from "../core/path.ts";
 import { dataHome, DIRS, env, userHome } from "../core/compat.ts";
 import { dumps, prettyRecipe } from "../core/pyjson.ts";
+import { forAgent, human, result } from "../core/result.ts";
 import { lintFiles } from "../core/recipe/lint_files.ts";
 import type { Registry, Tier } from "../core/recipe/lint_v2.ts";
 import { lintV2 } from "../core/recipe/lint_v2.ts";
@@ -916,6 +917,10 @@ async function dispatch(argv: string[]): Promise<number> {
       err(e.message);
       return 1;
     }
+    if ((e as Error)?.name === "TimeoutError") { // any command that waited for the helper: never a stack trace
+      T.note({ kind: "timeout" });
+      return timedOutCommand(argv.includes("--json"), out, err);
+    }
     const denied = (Deno.errors as Record<string, unknown>).NotCapable ?? Deno.errors.PermissionDenied;
     if (e instanceof (denied as typeof Error) || e instanceof Deno.errors.PermissionDenied) {
       err(
@@ -929,3 +934,13 @@ async function dispatch(argv: string[]): Promise<number> {
 }
 
 if (import.meta.main) Deno.exit(await main(Deno.args));
+
+/** A command whose wait for the helper ran out (revoke, match, ...): the helper may still be doing it. */
+export function timedOutCommand(json: boolean, out: (s: string) => void, err: (s: string) => void): number {
+  const text = "Keystand didn't answer in time and may still be working: check `keystand list` (and the site's keys " +
+    "page) before running this again";
+  const res = result("needs_human", { action: "timeout", human: human(text, "keystand list") });
+  if (json) out(dumps(forAgent({ ...res, safe_to_rerun: false }), { indent: 2 }));
+  else err(`keystand: ${text}`);
+  return res.exit;
+}
