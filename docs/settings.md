@@ -20,6 +20,7 @@ Code: `src/core/policy.ts` (values and rules), `src/cli/settings.ts` (the comman
 | `mint_approval` | `popup`, `terminal`, `trusted` | `popup` | creating a key: `keystand get` when it has to make a new one (never for reuse or adopt), `keystand click <ref> --mint`, `learn mint`, `webmcp mint` |
 | `revoke_approval` | `popup`, `trusted_own`, `trusted` | `popup` | an agent revoking a key, and rotating / replacing / linking / owning a key Keystand didn't make |
 | `delete_click_approval` | `popup`, `trusted` | `popup` | a drive `rowclick` on a delete/revoke-like button |
+| `site_approval` | `popup`, `trusted` | `popup` | an agent clicking around a site itself (`session start`, `learn`; never `get` with a recipe): `popup` asks the first time per site. After a page hid instructions to an AI agent it always asks. Pressing an Authorize / Allow access button always asks, whatever this says |
 | `recipe_review` | `popup`, `trusted` | `popup` | saving a learned or healed recipe the injection check flags for review |
 | `sso_popups` | off, on | off | a site whose "Sign in with ..." opens a pop-up window: on = Chrome allows pop-ups from that site's own address for the one provider press, then your own pop-up setting comes back ([agent-sign-in.md](agent-sign-in.md), "Popup sign-in") |
 | `trusted_clicks` | `delete_only`, `chooser` | `delete_only` | trusted input (CDP) beyond a revoke's delete click: `chooser` = one click on a provider's sign-in page (Google/GitHub/Microsoft), on this profile's own exact-email account row or that page's single Continue/Accept |
@@ -106,7 +107,7 @@ Type yes to allow all of these: yes
 ```
 
 `trusted-defaults` (also `--all trusted`, the same set) turns on `sign_in`, `sign_up`, `accept_terms`, `email_codes`, `magic_links`, and sets
-`mint_approval trusted`, `revoke_approval trusted_own` (only keys Keystand made; `trusted`, any key, is its own yes), `delete_click_approval trusted`, `trusted_clicks chooser`,
+`mint_approval trusted`, `revoke_approval trusted_own` (only keys Keystand made; `trusted`, any key, is its own yes), `delete_click_approval trusted`, `site_approval trusted`, `trusted_clicks chooser`,
 `sso_popups on`. During the debug stage `trusted-defaults` collects every new permission (a test enforces it). It does not set
 `consent any` or `recipe_review trusted`; set those one by one if you want them. Add `--profile EMAIL` for one profile.
 

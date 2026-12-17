@@ -613,7 +613,13 @@ export class Helper {
 
   // ---------- sessions ----------
   /** null when every host may be driven; otherwise why not. Asks in the Keystand popup, and remembers a yes. */
-  async allowHosts(site: string, hosts: string[], profile: string | null, known: boolean): Promise<string | null> {
+  async allowHosts(
+    site: string,
+    hosts: string[],
+    profile: string | null,
+    known: boolean,
+    cwd: string | null,
+  ): Promise<string | null> {
     const path = join(this.o.home, "next", "allowed-hosts.json");
     let allowed: string[] = [];
     try {
@@ -622,17 +628,20 @@ export class Helper {
     } catch { /* none yet */ }
     // a yes is for this site's sessions only: entries are "<site> <host>"
     const mine = allowed.filter((a) => a.startsWith(`${site} `)).map((a) => a.slice(site.length + 1));
-    const need = hosts.filter((h) => !mine.some((a) => h === a || h.endsWith("." + a)));
+    // after a page on this site hid instructions to an agent, neither the setting nor an earlier yes counts
+    const hostile = !!this.hostileFor(site);
+    const need = hostile ? hosts : hosts.filter((h) => !mine.some((a) => h === a || h.endsWith("." + a)));
     if (!need.length) return null;
-    const ok = await p3.approve(this, {
+    const ok = await p3.gatedApprove(this, {
       kind: "new-site",
       site,
       title: known
         ? `Your agent wants to browse ${site} with your account (not just get a key).`
         : `Your agent wants to use ${need.join(", ")} in your browser. Keystand has no recipe for it.`,
       detail: "It will be able to read and click on that site. Approve only if you asked for a key from it.",
-    }, profile);
+    }, { setting: "site_approval", trusted: (m) => m === "trusted", profile, cwd, hostile });
     if (!ok.ok) return `${need.join(", ")} needs your OK first (${ok.why}); nothing was opened`;
+    if (ok.by === "trusted") return null; // allowed by the setting: not remembered, so tightening it asks again
     await fs.mkdirp(join(this.o.home, "next"), 0o700);
     await fs.writeAtomic0600(path, JSON.stringify([...allowed, ...need.map((h) => `${site} ${h}`)], null, 2) + "\n");
     return null;
@@ -655,6 +664,7 @@ export class Helper {
     name?: string,
     given?: unknown,
     want?: string | null,
+    cwd: string | null = null,
   ): Promise<Session | string> {
     if (!pyMatch(SITE_RE, site)) return "bad site name";
     if (name !== undefined) name = name.toLowerCase(); // --session Taylor-1 is taylor-1
@@ -696,13 +706,13 @@ export class Helper {
     // a host no recipe, registry entry or brief gave us (a new site to learn, or one tacked on with --domains) is
     // used only after the human says so, once per host
     if (added.length) {
-      const no = await this.allowHosts(site, added, rt.target ?? null, false);
+      const no = await this.allowHosts(site, added, rt.target ?? null, false, cwd);
       if (no) return no;
     }
     // a site we do support is still the user's logged-in account: the first session on it asks too, once
     const known = domains.filter((d) => !added.includes(d));
     if (known.length && this.o.askKnownSites !== false) {
-      const no = await this.allowHosts(site, known, rt.target ?? null, true);
+      const no = await this.allowHosts(site, known, rt.target ?? null, true, cwd);
       if (no) return no;
     }
     const today = new Date().toISOString().slice(0, 10).replaceAll("-", "");
@@ -1231,6 +1241,7 @@ export class Helper {
           typeof b.session === "string" && b.session ? b.session : undefined,
           b.domains === undefined ? undefined : b.domains,
           typeof b.profile === "string" ? b.profile : null,
+          typeof b.cwd === "string" && isAbsolute(b.cwd) ? b.cwd : null,
         );
         if (typeof s !== "string" && typeof b.cwd === "string" && isAbsolute(b.cwd)) s.cwd = b.cwd;
         return typeof s === "string" ? json(400, { error: s }) : json(200, this.sessionView(s));

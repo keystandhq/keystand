@@ -21,6 +21,7 @@ export const ENUMS = {
   mint_approval: ["popup", "terminal", "trusted"],
   revoke_approval: ["popup", "trusted_own", "trusted"],
   delete_click_approval: ["popup", "trusted"],
+  site_approval: ["popup", "trusted"],
   recipe_review: ["popup", "trusted"],
   consent: ["basic_only", "any"],
   trusted_clicks: ["delete_only", "chooser"],
@@ -34,6 +35,7 @@ export const NAMES = [
   "mint_approval",
   "revoke_approval",
   "delete_click_approval",
+  "site_approval",
   "recipe_review",
   "consent",
   "trusted_clicks",
@@ -51,6 +53,7 @@ export interface Policy {
   mint_approval: string;
   revoke_approval: string;
   delete_click_approval: string;
+  site_approval: string;
   recipe_review: string;
   consent: string;
   trusted_clicks: string;
@@ -101,6 +104,7 @@ export const PRESETS: Record<string, Partial<Policy>> = {
     mint_approval: "trusted",
     revoke_approval: "trusted_own", // keys Keystand made; "any key" stays a separate, deliberate yes
     delete_click_approval: "trusted",
+    site_approval: "trusted",
     trusted_clicks: "chooser",
     sso_popups: "on",
   },
@@ -135,6 +139,9 @@ export const HELP: Record<Name, string> = {
     "keys Keystand made go ahead without one; trusted = also keys Keystand didn't make (and " +
     "discovered rows pinned by the site's own id, unused 30+ days). Row identity checks always apply",
   delete_click_approval: "a drive rowclick on a delete/revoke-like button: popup or trusted",
+  site_approval: "an agent clicking around a site itself (learning a site, or no working recipe; not get with a " +
+    "recipe): popup = asks you the first time per site; trusted = no question (never after a page that hid " +
+    "instructions to an AI agent)",
   recipe_review: "save a learned or healed recipe the injection check flags for review: popup or trusted (a " +
     "session that saw hidden instructions to an AI agent always asks in the popup)",
   consent: "which OAuth consent screens a sign-up may accept (with sign_up and accept_terms): basic_only = basic " +
@@ -157,6 +164,9 @@ export const VALUE_HELP: Record<string, string> = {
     "including keys Keystand didn't make",
   "delete_click_approval=trusted": "an agent may click a delete/revoke-like button in a key row without a " +
     "popup click",
+  "site_approval=trusted":
+    "an agent may open, read and click on a site in your logged-in Chrome without asking first " +
+    "(mail and bank sites stay off limits)",
   "recipe_review=trusted": "a recipe the injection check flags is saved without a popup click (not after a " +
     "page that hid instructions to an AI agent)",
   "consent=any": "a sign-up may accept OAuth consent screens that ask for more than basic identity",
@@ -209,6 +219,11 @@ export const PLAIN: Record<string, readonly [string, string, string]> = {
     "Press delete in a key row",
     "only in the one row the agent pinned",
   ],
+  "site_approval=trusted": [
+    "Agent clicking by itself",
+    "Use a site without asking",
+    "to learn it or when a recipe breaks; never mail or bank sites",
+  ],
   "recipe_review=trusted": [
     "Recipes",
     "Save flagged recipes",
@@ -232,6 +247,7 @@ export const LABELS: Record<Name, readonly [string, string]> = {
   mint_approval: ["Keys", "Create new keys"],
   revoke_approval: ["Keys", "Revoke or rotate keys"],
   delete_click_approval: ["Keys", "Press delete in a key row"],
+  site_approval: ["Recipes", "Let the agent click around a site itself"],
   recipe_review: ["Recipes", "Save flagged recipes"],
   anonymous_telemetry: ["Privacy", "Send anonymous usage counts"],
 };
@@ -245,6 +261,8 @@ const VALUE_WORDS: Record<string, string> = {
   "revoke_approval=trusted": "without asking, any key",
   "delete_click_approval=popup": "asks you in the popup",
   "delete_click_approval=trusted": "without asking",
+  "site_approval=popup": "asks you in the popup, once per site",
+  "site_approval=trusted": "without asking",
   "recipe_review=popup": "asks you in the popup",
   "recipe_review=trusted": "without asking",
   "consent=basic_only": "no: name and email only",
