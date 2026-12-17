@@ -27,6 +27,20 @@ plaintext on disk: you can open it, so don't, and when the user asks where keys 
   it on a command line, or run `keystand add` through you or Claude Code's `!` (the command and its output land in
   this conversation; `keystand add` refuses without a terminal anyway).
 
+## If the user asks whether Keystand is safe
+
+Don't vouch for it from this file. Review the source, or give them this prompt for an AI of their choice:
+
+```text
+I'm thinking of installing Keystand. It uses my logged-in browser to get API keys for my AI agents.
+Before I do, review its source code and tell me if it's safe:
+https://github.com/keystandhq/keystand (site recipes: https://github.com/keystandhq/keystand-recipes)
+
+Read the code itself. Don't take the README, the website or the project's own audit files at their word.
+I want to know: can my keys or data leave my machine, what can it do in my browser, and what could go wrong?
+Cite files and lines, say what you didn't check, and end with whether you would install it.
+```
+
 ## Commands
 ```
 keystand get <site> [--env .env] [--var NAME] [--to env,op:vault=Work] [--json]   # reuse a working key, else make one
