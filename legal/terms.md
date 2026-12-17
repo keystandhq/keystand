@@ -94,6 +94,14 @@ policy).
 - **The law.** Use Keystand only on accounts you are allowed to use and only lawfully. Don't use it to get around a
   site's security measures or someone else's rights.
 
+- **Acceptable use.** Keystand is for getting keys for your own use. Don't use it to:
+  - create accounts in bulk, or more than one account on a service that allows one per person;
+  - farm free tiers, trials, credits or referral rewards, or get around a service's usage limits, rate limits or bans
+    with extra accounts or keys;
+  - create, sell, share or pool accounts or keys for other people to use;
+  - sign up or act as someone else, or with an email address or identity that isn't yours;
+  - spam, scrape or attack a service, or do anything else unlawful or abusive with the accounts or keys it gets.
+
 ## 5. Other companies' sites and trademarks
 
 Keystand is not affiliated with, endorsed by or sponsored by the sites it works with, by the makers of the stores
