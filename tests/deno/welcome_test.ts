@@ -164,7 +164,7 @@ Deno.test("welcome: a second question on the same screen is answered when nothin
 });
 
 Deno.test("welcome: a keyboard hint or arrow in Continue is still Continue", () => {
-  for (const b of ["Continue ⌘ ↵", "Next →"]) {
+  for (const b of ["Continue ⌘ ↵", "Next →", "Get started arrow_forward"]) {
     assertEquals(nextMove({ options: [], buttons: ["Back ESC", b], afterOption: true }), { kind: "advance", text: b });
   }
 });
