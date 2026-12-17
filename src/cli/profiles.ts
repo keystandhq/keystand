@@ -1,3 +1,4 @@
+import { readBrowser, usesBrowser } from "./browser.ts";
 // keystand `profiles` (list, scan, set, unset) and `doctor`: ports of cmd_profiles* and cmd_doctor in the Python
 // `keystand-py` (same keystand.profiles/1, keystand.profiles.scan/1 and keystand.doctor/1 JSON, same texts and exit codes;
 // the helper is keystand's own on 8798). profiles.json is hand-written and authoritative: only `profiles set|unset`
@@ -403,6 +404,20 @@ export function ledgerLines(entries: Obj[], now = Date.now()): Line[] {
   return lines;
 }
 
+/** A person who paired the Playwright way is told about that, never about the Keystand extension, its codes or
+ * `keystand reload`. Text only: `--json` keeps every check. */
+export async function forThisBrowser(home: string, lines: Line[]): Promise<void> {
+  if ((await usesBrowser(home)) !== "playwright") return;
+  const theirs =
+    /extension (connected|is out of date)|no Keystand extension connected|no extension is paired|in .* is out of date|^Consent: agreed .*automation-/;
+  const b = await readBrowser(home);
+  const who = b.playwright?.account ?? "your Chrome";
+  const kept = lines.filter((l) => !theirs.test(l[1]));
+  lines.splice(0, lines.length, ...kept);
+  const text = `Chrome is paired (${who}; not tested by doctor)`;
+  lines.splice(1, 0, ["ok", text, null, [text, null]]);
+}
+
 export async function cmdDoctor(c: Ctx, f: Flags): Promise<number> {
   const lines: Line[] = [];
   const HOST = "127.0.0.1", PORT = Number(env("NEXT_PORT") || 8798) || 8798;
@@ -550,6 +565,7 @@ export async function cmdDoctor(c: Ctx, f: Flags): Promise<number> {
     (lg as any).close?.();
   }
   lines.push(...ledgerLines(entries));
+  if (!f["--json"]) await forThisBrowser(c.home, lines);
   if (f["--json"]) {
     c.out(dumps({ schema: "keystand.doctor/1", checks: lines.map(([l, t, n]) => ({ level: l, text: t, next: n })) }, {
       indent: 2,

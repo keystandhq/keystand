@@ -2,7 +2,17 @@
 // check, recipe test (canary, v1 or v2), get --dry-run, and site briefs (brief lint|show, info <site>).
 // The CLI reaches the helper only on 127.0.0.1:8798 with the per-install CLI token (~/.keystand/next/cli.token).
 import * as fs from "../core/fs.ts";
-import { cmdPairPlaywright, pairListPlaywright, revokePlaywright, setBackend } from "./browser.ts";
+import {
+  cmdPairPlaywright,
+  pairListPlaywright,
+  type PwIO,
+  type PwPairing,
+  realPwIO,
+  revokePlaywright,
+  setBackend,
+  usesBrowser,
+} from "./browser.ts";
+import { done, failed } from "./outcome.ts";
 import { join, resolve, stem, withinFor } from "../core/path.ts";
 import { homeDir, isWindows } from "../core/platform.ts";
 import { env, schemaIs } from "../core/compat.ts";
@@ -173,51 +183,86 @@ export async function cmdServe(c: Ctx, flags: Record<string, string | true>): Pr
 }
 
 // ---------- pairing ----------
-export async function cmdPair(c: Ctx, pos: string[], flags: Record<string, string | true>): Promise<number> {
+export async function cmdPair(
+  c: Ctx,
+  pos: string[],
+  flags: Record<string, string | true>,
+  io: PwIO = realPwIO(),
+): Promise<number> {
   const sub = pos[0];
   const asJson = !!flags["--json"];
-  if (sub === "playwright") return await cmdPairPlaywright(c, flags);
+  const nameOf = async (p: PwPairing) => (await io.account?.(p.profile, p.chromeDir ?? null)) ?? p.account ?? p.profile;
+  if (sub === "playwright") return await cmdPairPlaywright(c, flags, io);
   if (sub === "list" || sub === undefined) {
     const r = await req(c, "GET", "/pair/list");
     if (!r) return 1;
-    const pw = await pairListPlaywright(c);
+    const pw = await pairListPlaywright(c, io);
     if (pw.json) r[1] = { ...r[1], playwright: pw.json, ...(pw.others.length ? { playwrightOthers: pw.others } : {}) };
-    return report(c, r[0], r[1], asJson, (d) => [
-      ...(d.paired.length
-        ? d.paired.map((p: Obj) => `paired   ${p.profile}  engine ${p.engine}  extension ${p.version}  since ${p.at}`)
-        : pw.lines.length
-        ? []
-        : ["(no paired extension)"]),
-      ...pw.lines,
-      ...d.pending.map((p: Obj) =>
-        `waiting  ${p.profile}  engine ${p.engine}: confirm with keystand pair <code shown in its popup>`
-      ),
-    ]);
+    if (asJson || r[0] >= 400) return report(c, r[0], r[1], asJson, () => []);
+    const all = pw.json ? [pw.json, ...pw.others] : [];
+    const rows: string[] = [];
+    for (const [i, p] of all.entries()) {
+      rows.push(`  ${await nameOf(p)}${i === 0 && all.length > 1 ? "   (the one Keystand uses)" : ""}`);
+    }
+    const uses = await usesBrowser(c.home);
+    const ext = uses === "playwright" ? [] : r[1].paired;
+    for (const p of ext) rows.push(uses === "keystand" ? `  ${p.profile}` : `  ${p.profile}   (Keystand extension)`);
+    for (const l of rows) c.out(l);
+    const waiting = uses === "playwright" ? 0 : r[1].pending.length;
+    if (rows.length) {
+      done(
+        c,
+        rows.length === 1 ? "1 Chrome is paired" : `${rows.length} Chromes are paired`,
+        "keystand init   (in your project folder)",
+      );
+    } else if (waiting) {
+      done(
+        c,
+        "The Keystand extension is waiting for you to finish pairing",
+        "keystand pair <the 6 digits it shows>",
+        "wait",
+      );
+    } else {
+      for (const l of ["", "✗ No Chrome is paired yet", "Next: keystand pair playwright"]) c.out(l);
+    }
+    return 0;
   }
   if (sub === "revoke") {
     const who = pos[1];
     if (!who && !flags["--all"]) throw new UsageError("pair revoke <profile|playwright|--all>");
     if (who === "playwright") {
       const which = typeof flags["--profile"] === "string" ? flags["--profile"] : null;
-      const have = await pairListPlaywright(c);
+      const have = await pairListPlaywright(c, io);
+      const all = have.json ? [have.json, ...have.others] : [];
+      const names: string[] = [];
+      for (const p of all) names.push(await nameOf(p));
       if (which === null && have.others.length && !flags["--all"]) {
-        c.err(
-          `keystand: several Chrome profiles are paired; say which (--profile <email or folder>) or all of them (--all):\n${
-            have.lines.join("\n")
-          }`,
+        c.err(`You have ${all.length} Chromes paired:\n${names.map((n) => `  ${n}`).join("\n")}`);
+        failed(
+          c,
+          "Nothing unpaired yet: Keystand doesn't know which one you mean",
+          `keystand pair revoke playwright --profile ${names[0]}   (or --all for every one)`,
         );
         return 2;
       }
-      const n = await revokePlaywright(c, undefined, which);
-      c.out(
-        n > 1
-          ? `removed ${n} Playwright pairings (their tokens are out of the Keychain)`
-          : n
-          ? "removed the Playwright pairing (its token is out of the Keychain)"
-          : which === null
-          ? "no Playwright pairing"
-          : "no Playwright pairing for that profile (keystand pair list)",
-      );
+      const n = await revokePlaywright(c, io, which);
+      const hit = which === null
+        ? 0
+        : all.findIndex((p, i) =>
+          [p.profile, p.account, names[i]].some((x) => x?.toLowerCase() === which.toLowerCase())
+        );
+      const gone = n > 1 ? `all ${n} Chromes` : names[hit] ?? "that Chrome";
+      if (n) {
+        const left = n > 1 ? 0 : all.length - 1;
+        if (left) c.out(`Still paired: ${names.filter((_, i) => i !== hit).join(", ")}`);
+        done(
+          c,
+          `Unpaired from ${gone}`,
+          left ? "keystand pair list" : "keystand pair playwright   (only if you want to pair again)",
+        );
+      } else if (which === null) {
+        done(c, "Nothing to unpair: no Chrome was paired", "keystand pair playwright   (if you want to pair one)");
+      } else failed(c, `Nothing unpaired: no paired Chrome is called ${which}`, "keystand pair list");
       return 0;
     }
     if (who === "--all" || flags["--all"]) await revokePlaywright(c);
@@ -231,20 +276,27 @@ export async function cmdPair(c: Ctx, pos: string[], flags: Record<string, strin
     return report(c, r[0], r[1], asJson, (d) => [`removed ${d.removed} pairing(s)`]);
   }
   if (!/^\d{6}$/.test(sub)) {
-    c.err(
-      "keystand: pair <6-digit code from the Keystand popup> | pair playwright | pair list | pair revoke <profile|playwright>",
+    const uses = await usesBrowser(c.home);
+    failed(
+      c,
+      "Not paired: that isn't something `keystand pair` knows",
+      uses === "keystand" ? "keystand pair <the 6 digits the Keystand popup shows>" : "keystand pair playwright",
     );
     return 2;
   }
   const r = await req(c, "POST", "/pair/confirm", { code: sub, ...(flags["--replace"] ? { replace: true } : {}) });
   if (!r) return 1;
   if (r[0] < 300) await setBackend(c.home, "keystand").catch(() => {}); // the last pairing decides the browser
-  return report(c, r[0], r[1], asJson, (d) => [
-    `paired: the Keystand extension in Chrome profile ${d.profile} (engine ${d.engine}, extension ${d.version})`,
-    ...(d.extension
-      ? [`extension id: ${d.extension}`, "Not Keystand in chrome://extensions? Undo it: keystand pair revoke --all"]
-      : []),
-  ]);
+  if (asJson || r[0] >= 400) return report(c, r[0], r[1], asJson, () => []);
+  if (r[1].extension) {
+    c.out(
+      `The extension's id is ${
+        r[1].extension
+      }. Not Keystand in chrome://extensions? Undo it: keystand pair revoke --all`,
+    );
+  }
+  done(c, `Paired with ${r[1].profile}`, "keystand init   (in your project folder)");
+  return 0;
 }
 
 // ---------- sessions and the drive surface ----------

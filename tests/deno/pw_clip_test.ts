@@ -50,7 +50,7 @@ Deno.test("clipboard and paste at once: the Copy click wins while the prompt wai
   const never = () => new Promise<string | null>(() => {});
   assertEquals(await tokenFromCopy("Default", (s) => void said.push(s), f.io, 2000, never), TOKEN);
   assertEquals(said.length, 1);
-  assertEquals(/clipboard by itself/.test(said[0]) && /paste it here/.test(said[0]), true);
+  assertEquals(/click Copy/.test(said[0]) && /clears it from the clipboard/.test(said[0]), true);
 });
 
 Deno.test("clipboard and paste at once: a paste wins, and it isn't timed out", async () => {

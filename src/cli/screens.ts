@@ -59,7 +59,7 @@ const rule = (ui: Ui, title: string): string => {
     : `${paint(ui, "──", "dim")} ${paint(ui, title, "bold")} ${paint(ui, "─".repeat(room), "dim")}`;
 };
 
-export function home(ui: Ui, version: string): string[] {
+export function home(ui: Ui, version: string, uses: "keystand" | "playwright" | null = null): string[] {
   const section = (title: string, rows: [string, string][]) => [
     "",
     rule(ui, title),
@@ -75,7 +75,7 @@ export function home(ui: Ui, version: string): string[] {
     ...wrap(ui, SAFETY),
     ...section("First time", [
       ["keystand setup", "once on this computer"],
-      ["keystand pair playwright", "connect your Chrome"],
+      [uses === "keystand" ? "keystand pair <code>" : "keystand pair playwright", "connect your Chrome"],
       ["keystand tour", "get a real free key and try it; asks before creating one (unless you turned asking off)"],
       ["keystand doctor", "is everything working?"],
     ]),

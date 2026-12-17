@@ -117,7 +117,7 @@ async function setup(
 Deno.test("one Chrome has the extension: it is used, named, and its folder and account are recorded", async () => {
   const t = await setup([ember], { copied: TOKEN });
   assertEquals(await cmdPairPlaywright(t.c, {}, t.io), 0, t.text());
-  assert(t.text().includes("Chrome: ember@example.com (Default in /fake/ember)"));
+  assert(t.text().includes("Pairing with ember@example.com"));
   assertEquals(t.calls.copy, ["/fake/ember"]);
   const p = (await readBrowser(t.home)).playwright!;
   assertEquals([p.profile, p.chromeDir, p.account, p.where], [
@@ -202,7 +202,7 @@ Deno.test("another Chrome's saved Default token is not taken for this Chrome's D
   assertEquals(await cmdPairPlaywright(t.c, {}, t.io), 0, t.text());
   assertEquals(t.calls.copy, ["/fake/ember"]);
   assertEquals(t.kc.get("Default"), TOKEN);
-  assert(t.text().includes('this replaces the pairing for "Default" in your standard Chrome'));
+  assert(t.text().includes("This replaces the other Chrome you had paired in that spot."));
 });
 
 Deno.test("two Chromes that both have a Default keep their own tokens in the user file", async () => {
@@ -283,7 +283,11 @@ Deno.test("not installed, --profile: the store opens in that profile, then the C
   );
   assertEquals(t.opened, [["Default", "/fake/ember"]]);
   assertEquals(t.calls.copy, ["/fake/ember"]);
-  assert(t.text().includes('Click "Add to Chrome" on the page that just opened.\nInstalled.'), t.text());
+  assert(
+    t.text().includes('In the Chrome window that just opened, click "Add to Chrome".') &&
+      t.text().includes("Installed."),
+    t.text(),
+  );
   const s = await missing([stock]);
   assertEquals(await cmdPairPlaywright(s.c, { "--profile": "Default" }, s.io), 0, s.text());
   assertEquals(s.opened, [["Default", null]]);
@@ -308,7 +312,7 @@ Deno.test("not installed: times out with the URL and exit 2, nothing paired", as
   t.io.sleep = (ms) => Promise.resolve(void (waited += ms));
   assertEquals(await cmdPairPlaywright(t.c, {}, t.io), 2);
   assertEquals(waited, 180_000);
-  assert(t.text().includes("run this again") && t.text().includes(PW_EXTENSION_ID));
+  assert(t.text().includes("Next: keystand pair playwright") && t.text().includes(PW_EXTENSION_ID));
   assertEquals(t.calls.copy, []);
   assertEquals((await readBrowser(t.home)).playwright, undefined);
 });
@@ -328,7 +332,7 @@ Deno.test("not installed: --json and non-TTY open nothing and report the URL; --
   s.io.term.stdin = () => Promise.resolve(TOKEN);
   assertEquals(await cmdPairPlaywright(s.c, { "--stdin": true, "--profile": "Default" }, s.io), 0, s.text());
   assertEquals(s.opened, []);
-  assert(s.text().includes("isn't installed"));
+  assert(s.text().includes("doesn't have the Playwright Extension"));
 });
 
 Deno.test("no page needed for a valid token; a profile that can't be inspected is not blocked", async () => {

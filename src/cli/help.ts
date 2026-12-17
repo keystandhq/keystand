@@ -64,3 +64,50 @@ export function index(): string {
 export function summaries(): [string, string][] {
   return Object.entries(REF).map(([k, v]) => [k, plain(v.summary).split(/(?<=\.)\s/)[0]] as [string, string]);
 }
+
+type Uses = "keystand" | "playwright" | null;
+
+/** The reference as this person should read it: someone who paired one way isn't told about the other. */
+export function refFor(cmd: string, r: Ref, uses: Uses): Ref {
+  if (!uses || !["pair", "setup", "update", "doctor", "consent"].includes(cmd)) return r;
+  const pw = uses === "playwright";
+  const other = pw ? /Keystand extension|the extension|popup|6-digit|<code>|123456|reload/i : /playwright/i;
+  const keep = (rows: [string, string][]) => rows.filter(([k, v]) => !other.test(`${k} ${v}`));
+  const summary: Record<string, string> = pw
+    ? {
+      pair: "Connect Keystand to your Chrome, once: `keystand pair playwright`, then click Copy in Chrome.",
+      setup: "Once per machine: allow Keystand to use your Chrome and choose what agents may do without asking.",
+      update: "Update Keystand to the latest release. --check only reports.",
+      doctor: "Check that everything works, with one next step for each problem.",
+      consent: "Allow Keystand to use your Chrome, with a typed `yes` at a terminal.",
+    }
+    : {
+      pair:
+        "Connect Keystand to your Chrome, once: type `keystand pair <code>` with the 6 digits the Keystand popup shows.",
+      update: "Update Keystand to the latest release. --check only reports.",
+      consent: "Allow Keystand to automate Chrome, with a typed `yes` at a terminal.",
+    };
+  const about = cmd === "update" || cmd === "setup" && pw
+    ? undefined
+    : r.about?.split("\n").filter((p) => !other.test(p)).join("\n") || undefined;
+  return {
+    ...r,
+    summary: summary[cmd] ?? r.summary,
+    about,
+    ...(r.subs ? { subs: keep(r.subs) } : {}),
+    ...(r.flags ? { flags: keep(r.flags) } : {}),
+    examples: r.examples.filter(([c, n]) => !other.test(`${c} ${n ?? ""}`)),
+    related: r.related.filter((x) => !(pw && x === "reload")),
+  };
+}
+
+/** The first-time lines of `keystand help`, without the other way of pairing. */
+export function helpFor(text: string, uses: Uses): string {
+  if (uses === "playwright") return text.split("\n").filter((l) => !/keystand pair <code>/.test(l)).join("\n");
+  if (uses === "keystand") {
+    return text.split("\n").filter((l) => !/^\s+keystand pair playwright/.test(l))
+      .map((l) => l.replace(/or with the Keystand extension: the 6-digit code/, "connect Chrome: the 6-digit code"))
+      .join("\n");
+  }
+  return text;
+}
