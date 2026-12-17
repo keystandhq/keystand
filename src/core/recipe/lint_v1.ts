@@ -159,6 +159,7 @@ export const REVOKE_KEYS = new Set([
   "listSelector",
   "goneStatus",
   "inlineConfirm",
+  "overlayConfirm",
   "mode",
   "confirmPageText",
   "note",
@@ -907,6 +908,15 @@ export function lintTail(c: Ctx): void {
       }
       if (rv.nativeConfirm !== undefined && rv.nativeConfirm !== null && !isStr(rv.nativeConfirm)) {
         E.push("revoke.nativeConfirm: must be a string or null");
+      }
+      if (rv.overlayConfirm !== undefined && rv.overlayConfirm !== null) {
+        if (
+          r.site !== "deepgram" || rv.overlayConfirm !==
+            "Delete this API key? This will remove access for all apps and integrations that use this key." ||
+          rv.confirmButton !== "Delete key" || rv.menuItem || rv.confirmType || rv.nativeConfirm || rv.inlineConfirm
+        ) {
+          E.push("revoke.overlayConfirm: deepgram only, with its exact confirm sentence and confirmButton Delete key");
+        }
       }
       if (rv.inlineConfirm !== undefined && rv.inlineConfirm !== null) {
         if (rv.inlineConfirm !== true && rv.inlineConfirm !== false) E.push("revoke.inlineConfirm: true or false");

@@ -330,6 +330,10 @@
             "inlineConfirm": {
               "type": ["boolean", "null"]
             },
+            "overlayConfirm": {
+              "type": ["string", "null"],
+              "maxLength": 200
+            },
             "openVia": {
               "type": "string",
               "maxLength": 60,
@@ -420,6 +424,10 @@
             },
             "inlineConfirm": {
               "type": ["boolean", "null"]
+            },
+            "overlayConfirm": {
+              "type": ["string", "null"],
+              "maxLength": 200
             },
             "openVia": {
               "type": "string",
