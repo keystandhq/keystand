@@ -639,12 +639,12 @@ Deno.test("key page: 'What is X?' first, topic tags, a neutral safety label that
     assertEquals(label(air), "Key tested");
     assert(/<p class="does-meta">\d{4}-\d{2}-\d{2} on /.test(air), "the recipe's own test date and its domains");
     assert(air.includes("<li>Relational database</li>"), "tags come from the site's own description");
-    const apify = await read(out, "get/apify/index.html");
-    assertEquals(await lvl("apify"), "minted");
+    const apify = await read(out, "get/tavily/index.html");
+    assertEquals(await lvl("tavily"), "minted");
     assertEquals(label(apify), "Steps tested");
-    const none = await read(out, "get/algolia/index.html");
+    const none = await read(out, "get/stripe/index.html");
     assertEquals(label(none), "No tested recipe yet");
-    assert(none.includes("No recipe for Algolia yet"), "no recipe says so");
+    assert(none.includes("No recipe for Stripe yet"), "no recipe says so");
     const redirects = await read(out, "_redirects");
     assert(redirects.includes("/keys/* /get/:splat 301"), "old key-page URLs redirect to /get/");
   }));
