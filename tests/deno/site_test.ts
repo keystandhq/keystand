@@ -181,7 +181,7 @@ Deno.test("recipe notes never reach the site (same rule as the feed)", () =>
     }
   }));
 
-Deno.test("homepage: the HERO_LINES headline, bold not italic, three value props with video slots, a vault terminal", () =>
+Deno.test("homepage: the HERO_LINES headline, bold not italic, three value props with video slots, a short hero", () =>
   withSite(async (out) => {
     const home = await read(out, "index.html");
     assert(home.includes("<span>Stop copy-pasting API keys.</span><span>Let your agents fetch them.</span>"));
@@ -209,9 +209,11 @@ Deno.test("homepage: the HERO_LINES headline, bold not italic, three value props
     }
     // the value props are vertical sections (one per prop, alternating sides), not a row of three cards
     assert((home.match(/<section class="prop prop-[ab]"/g) ?? []).length === 3, "three stacked value-prop sections");
-    assert(home.includes("curl -fsSL https://keystand.dev/install.sh | sh") && home.includes("keystand setup"));
-    assert(home.includes("ANTHROPIC_API_KEY saved to"), "terminal ends in a vault");
-    assert(home.includes('href="/terms/"') && home.includes("Provided as is, without warranty."), "terms line");
+    // the hero ends at the install line, which carries the GitHub icon (the copy icon is added by the script)
+    const hero = home.slice(home.indexOf('<section class="hero"'), home.indexOf("</section>"));
+    assert(hero.includes("curl -fsSL https://keystand.dev/install.sh | sh"));
+    assert(hero.includes('class="pill-ic" href="https://github.com/keystandhq/keystand"'), "GitHub icon in the line");
+    assert(!/class="btn|terms-line|class="term"/.test(hero), "no buttons, fine print or terminal in the hero");
     const css = await read(out, "style.css");
     assert(!/font-style:\s*italic/.test(css), "no italics in the stylesheet");
     for (const rel of ["index.html", "get/groq/index.html", "docs/index.html"]) {
