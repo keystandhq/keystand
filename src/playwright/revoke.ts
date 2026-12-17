@@ -848,8 +848,13 @@ async function dialogNamesAnother(page: unknown, ours: number): Promise<string |
 }
 
 const OLD = "data-ks-dialog-before";
-const NEW_DIALOG = [`[role=dialog]:not([${OLD}])`, `[role=alertdialog]:not([${OLD}])`, `dialog[open]:not([${OLD}])`]
-  .join(",");
+const NEW_DIALOG = [
+  `[role=dialog]:not([${OLD}])`,
+  `[role=alertdialog]:not([${OLD}])`,
+  `dialog[open]:not([${OLD}])`,
+  // Angular Material's dialog element, which can carry no role (Google AI Studio)
+  `mat-dialog-container:not([${OLD}])`,
+].join(",");
 
 /** A confirm drawn as a plain modal box with no dialog role (OrcaRouter). It counts as the dialog that opened only if no
  * dialog with a role did, it was not shown before the press, it floats over the page, it names our key whole, and it is
@@ -1015,7 +1020,11 @@ function overlayConfirmIn(page: unknown, label: string): Promise<{ open: boolean
 async function markDialogs(page: unknown): Promise<void> {
   const p = page as { evaluate?: (f: (a: string) => void, a: string) => Promise<unknown> };
   await p.evaluate?.((attr: string) => {
-    for (const d of document.querySelectorAll("[role=dialog], [role=alertdialog], dialog[open], [class*=modal i]")) {
+    for (
+      const d of document.querySelectorAll(
+        "[role=dialog], [role=alertdialog], dialog[open], mat-dialog-container, [class*=modal i]",
+      )
+    ) {
       const r = d.getBoundingClientRect();
       if (r.width && r.height) d.setAttribute(attr, "");
     }

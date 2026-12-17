@@ -2444,3 +2444,35 @@ for (
     },
   });
 }
+
+for (
+  const c of [
+    { what: "its Delete is the confirm", says: "Delete API key?", status: "revoked", presses: 1 },
+    { what: "it names another row's key", says: "Delete production-site?", status: "refused", presses: 0 },
+  ]
+) {
+  Deno.test({
+    name: `playwright revoke, a mat-dialog-container with no role: ${c.what}`,
+    ignore: !HAVE,
+    async fn() {
+      const html = `<!doctype html><table><thead><tr><th>Name</th><th></th></tr></thead><tbody>
+        <tr id=ours><td>ks-test-mat</td><td><button onclick="ask()">Delete key</button></td></tr>
+        <tr><td>production-site</td><td><button>Delete key</button></td></tr></tbody></table>
+        <button onclick="window.wrong=1">Delete</button>
+        <script>window.presses=0;if(localStorage.gone)ours.remove();
+        function ask(){const d=document.createElement('mat-dialog-container');
+          d.innerHTML='<p>${c.says}</p><button>Cancel</button><button id=ok>Delete</button>';document.body.appendChild(d);
+          d.querySelector('#ok').onclick=()=>{window.presses++;localStorage.gone=1;localStorage.presses=1;ours.remove();d.remove()}}</script>`;
+      await withPage("mat.test", { "/**": html }, async (page) => {
+        const r = await runRevoke(page, {
+          site: "demo",
+          domains: ["mat.test"],
+          keysPage: "https://mat.test/keys",
+          revoke: { rowText: "{label}", rowButton: "Delete key", confirmButton: "Delete" },
+        }, { label: "ks-test-mat", key: "placeholder-not-used", approve: () => Promise.resolve(true) });
+        assertEquals(r.status, c.status, String(r.reason));
+        assertEquals(await page.evaluate(() => Number(localStorage.presses ?? 0)), c.presses);
+      });
+    },
+  });
+}
