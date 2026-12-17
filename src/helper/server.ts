@@ -24,6 +24,7 @@ import { mintGateMessage, mintLikeClick } from "../core/mintgate.ts";
 import { jobMinEngine } from "./sitekeys.ts";
 import { recipeMinEngine } from "../core/feed.ts";
 import * as sites from "../core/siteprofiles.ts";
+import { readDefaultProfile } from "../core/defaultprofile.ts";
 import { jobPolicy } from "./policy.ts";
 import { ledgerFor } from "../core/db.ts";
 import * as labels from "../core/labels.ts";
@@ -606,6 +607,7 @@ export class Helper {
       site,
       account,
       this.connected(),
+      await readDefaultProfile(this.o.home),
     );
   }
 

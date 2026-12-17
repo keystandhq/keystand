@@ -15,8 +15,9 @@ import { type Places, resolveRecipe } from "../core/resolve.ts";
 import { isStep } from "../core/recipe/names.ts";
 import { allowedOf } from "../core/perms.ts";
 import { Config, ConfigError, loadProject } from "../core/config.ts";
-import { pickBackend, readBrowser } from "../cli/browser.ts";
+import { pickBackend, pwPairings, readBrowser } from "../cli/browser.ts";
 import { cleanLayers, layersWords } from "../core/layers.ts";
+import { readDefaultProfile } from "../core/defaultprofile.ts";
 import { pwMint, pwProfileFor, pwRevoke, pwRows } from "./pwjob.ts";
 import { checkKey as recipeCheck } from "./check.ts";
 import { expiredProof } from "../core/expire.ts";
@@ -38,8 +39,11 @@ import { checkHostBaked, checkJobRecipe, checkKey } from "./check.ts";
 import {
   createRecipe,
   type Driver,
+  foundKeyCard,
+  isFoundKey,
   jobMinEngine,
   keyFlags,
+  lastUsedMs,
   listUrlOf,
   pairIdRow,
   pairSepOf,
@@ -329,10 +333,15 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }): Promise<Res> {
   }
   let pwProfile: string | null = null;
   if (pwBrowser) {
-    const p = await pwProfileFor(await readBrowser(h.o.home), {
-      named: typeof b.profile === "string" && b.profile ? b.profile : null,
-    });
-    if ("error" in p) return [409, { error: p.error, kind: "profile" }];
+    const cfg = await readBrowser(h.o.home);
+    let named = typeof b.profile === "string" && b.profile ? b.profile : null;
+    // no --profile and several Playwright pairings: the human's default_profile (never another pairing instead)
+    const dflt = named || pwPairings(cfg).length < 2 ? null : await readDefaultProfile(h.o.home);
+    if (dflt) named = dflt;
+    const p = await pwProfileFor(cfg, { named });
+    if ("error" in p) {
+      return [409, { error: dflt ? `default_profile ${dflt}: ${p.error}` : p.error, kind: "profile" }];
+    }
     pwProfile = p.profile;
   }
   const rt = pwBrowser
@@ -763,13 +772,7 @@ export async function revokeWith(
         reason: amb ? "ambiguous" : "not_found",
       }];
     }
-    const lastUsed = (() => {
-      const lu = e.row?.lastUsed;
-      if (lu === null || lu === undefined) return null;
-      if (lu === "never" || lu?.at === null) return 0;
-      const t = Date.parse(typeof lu === "string" ? lu : lu.at);
-      return Number.isFinite(t) ? t : null;
-    })();
+    const lastUsed = lastUsedMs(e);
     const breaks: string[] = [];
     for (const p of e.pointers ?? []) {
       const cls = fl.registry[p.store];
@@ -789,9 +792,16 @@ export async function revokeWith(
     const replaceOk = b.replace === true && b.siteOnly === true && e.status === "retiring" &&
       rot.state === "replacing" &&
       rot.oneKey === true && valueKnownOf(e) && ["yours", "team", undefined].includes(e.owner);
+    // A person typed yes at a real terminal (the CLI sends this only after checking stdin/stdout are a TTY and never
+    // with --json): honoured for a key `discover` found and Keystand never held, instead of a popup click.
+    const ttyYes = b.terminal_yes === true && isFoundKey(e);
     let gate = finishOk || replaceOk
       ? { allow: true, status: "ok" as const, reason: null, need: null, message: "rotation finish" }
-      : revokeGate(e, { ...ctx, approved: approvedClick && driver === "agent" }); // only a popup click approves
+      : revokeGate(e, {
+        ...ctx,
+        approved: (approvedClick || ttyYes) && driver === "agent", // a popup click, or a person's typed yes (found keys)
+        bySetting: !!bySetting && !ttyYes,
+      });
     const flags = keyFlags(e);
     const blast = {
       deletes: (e.pointers ?? []).filter((p: Obj) => fl.registry[p.store]?.caps.delete).map((p: Obj) => p.store),
@@ -807,11 +817,12 @@ export async function revokeWith(
     }
     if (!gate.allow && gate.need === "approval" && b.approve !== false) {
       // revoke_approval (docs/settings.md) may stand in for the popup click; the row checks below are unchanged
+      const card = isFoundKey(e) ? foundKeyCard(e) : null; // name, the site's mask, last used, the warning
       const ok = await gatedApprove(h, {
         kind: "revoke",
         site: e.site,
-        title: `Revoke ${e.label || e.id} on ${e.site}${e.hint ? ` (${e.hint})` : ""}`,
-        detail: gate.message + (breaks.length ? `. Will break: ${breaks.join(", ")}` : ""),
+        title: card?.title ?? `Revoke ${e.label || e.id} on ${e.site}${e.hint ? ` (${e.hint})` : ""}`,
+        detail: (card?.detail ?? gate.message) + (breaks.length ? `. Will break: ${breaks.join(", ")}` : ""),
       }, {
         setting: "revoke_approval",
         trusted: (m) => revokeTrusted(e, m),
@@ -835,7 +846,7 @@ export async function revokeWith(
         }];
       }
       if (ok.ok) {
-        gate = revokeGate(e, { ...ctx, approved: true });
+        gate = revokeGate(e, { ...ctx, approved: true, bySetting: !!ok.by });
         if (ok.by) bySetting = ok.by;
       } else {
         return [200, {
@@ -879,6 +890,9 @@ export async function revokeWith(
     }
     if (bySetting) { // docs/settings.md: an approval a setting gave goes in the key's history and the output
       await fl.addEvent(e.id, "revoke approved by setting", `(${bySetting})`).catch(() => {});
+    }
+    if (ttyYes) {
+      await fl.addEvent(e.id, "revoke approved at the terminal", "(a key Keystand didn't make)").catch(() => {});
     }
     const out = await revokeOnSite(h, fl, e, typeof b.cwd === "string" ? b.cwd : null, flags, blast, replaceOk);
     if (bySetting) out[1].approval = `revoke approved by setting (${bySetting})`;

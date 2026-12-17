@@ -84,8 +84,23 @@ Deno.test("revoke decision table (§3.4): managed, in use, would break, linked, 
     siteRecord: { siteKeyId: "key_1", confidence: "strong" },
     siteLabel: "old laptop",
   });
-  assertEquals(gate(disc).reason, "unknown_usage");
-  assertEquals(gate(disc, { lastUsed: NOW - 3 * DAY }).reason, "in_use");
+  // used in the last 30 days (or undated) is a warning, not a refusal (maintainer, 2026-12-17), but only a person's
+  // explicit yes covers it: a popup click on this key, or a typed yes; a setting standing in never does
+  assertEquals([gate(disc).reason, gate(disc).need], ["unknown_usage", "approval"]);
+  assertEquals([gate(disc, { lastUsed: NOW - 3 * DAY }).reason, gate(disc, { lastUsed: NOW - 3 * DAY }).need], [
+    "in_use",
+    "approval",
+  ]);
+  assertEquals(gate(disc, { lastUsed: NOW - 3 * DAY, approved: true }).allow, true);
+  assertEquals(gate(disc, { lastUsed: NOW - 3 * DAY, approved: true, bySetting: true }).allow, false);
+  assertEquals(gate(disc, { lastUsed: NOW - 40 * DAY, approved: true, bySetting: true }).allow, true); // D30 quiet
+  assert(gate(disc, { lastUsed: NOW - 3 * DAY }).message.includes("used 3 days ago; apps using it will stop working"));
+  assertEquals(gate(disc, { lastUsed: NOW - 3 * DAY, driver: "human" }).need, "typed:old laptop");
+  assertEquals(gate(disc, { lastUsed: NOW - 3 * DAY, driver: "human", typed: "old laptop" }).allow, true);
+  assertEquals(
+    gate({ ...disc, siteRecord: { display: "x" } }, { lastUsed: NOW - 3 * DAY, approved: true }).reason,
+    "not_pinned",
+  );
   assertEquals(gate(disc, { lastUsed: NOW - 40 * DAY }).need, "approval");
   assertEquals(gate(disc, { lastUsed: 0, driver: "human", typed: "old laptop" }).allow, true);
   assertEquals(gate({ ...disc, siteRecord: { display: "x" } }, { lastUsed: 0 }).reason, "not_pinned");
@@ -93,6 +108,7 @@ Deno.test("revoke decision table (§3.4): managed, in use, would break, linked, 
   assertEquals(gate({ ...disc, status: "expired" }, { lastUsed: 0 }).need, "approval");
   assertEquals(gate({ ...disc, status: "orphan" }, { lastUsed: 0, yes: true }).allow, false);
   assertEquals(gate({ ...disc, status: "expired" }).reason, "unknown_usage");
+  assertEquals(gate({ ...disc, status: "expired" }, { approved: true }).allow, true); // a person's click, undated
   // a client claiming to be a human gets nothing: typed text is only read for the human driver
   assertEquals(gate(disc, { lastUsed: 0, typed: "old laptop" }).allow, false);
   // PROBABLE / AMBIGUOUS / NONE / CONFLICT / not ours / unattended: never

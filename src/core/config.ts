@@ -54,6 +54,7 @@ export const LEGACY_KEYS: Record<string, string> = { sinks: "stores", sink_optio
 // Sign-in settings (src/core/policy.ts): set globally; a project file may only tighten them.
 GLOBAL_KEYS.add("policy");
 GLOBAL_KEYS.add("profilePolicy"); // per Chrome profile; global config only
+GLOBAL_KEYS.add("default_profile"); // which Chrome profile runs a command that names none (src/core/defaultprofile.ts)
 PROJECT_KEYS.add("policy");
 PROJECT_KEYS.add("browser"); // "keystand" | "playwright": which paired browser this project uses (it pairs nothing)
 

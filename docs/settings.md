@@ -26,6 +26,7 @@ Code: `src/core/policy.ts` (values and rules), `src/cli/settings.ts` (the comman
 | _(not a setting)_ `age_confirmed` | | false | set by the helper from the person's own consent (extension `automation-3`, terminal `terminal-2`: "You are 18 or older. When a site asks during sign-up, Keystand confirms that for you."), never by config, project file or env. Without it a sign-up's "I am 18 or over" control is left to the human (stop `age-statement`) |
 | `consent` | `basic_only`, `any` | `basic_only` | which OAuth consent screens a sign-up may accept (still needs `sign_up` and `accept_terms`) |
 | `anonymous_telemetry` | off, on | on | the `keystand` CLI's anonymous usage events ([telemetry.md](telemetry.md)); per machine: never per Chrome profile, never part of a job's policy |
+| `default_profile` | an email or folder | none | which Chrome profile runs a command that names none, when several are connected (or several Playwright pairings exist): see below. Per machine: global config only, never `--profile`, a project file or an env var; not part of a job's policy |
 
 `keystand settings` (text) shows each one under a plain group (Signing in and up, Keys, Recipes, Privacy) in plain
 words ("Create accounts  no", "Create new keys  asks you in the popup"), with the raw name, value and source beside it,
@@ -47,7 +48,9 @@ The sign-in settings are described in detail in [agent-sign-in.md](agent-sign-in
   `mint approved by setting (trusted)`, `revoke approved by setting (trusted_own)`.
 - **`trusted_own`** (`revoke_approval`): keys Keystand made (created by Keystand, value known, pinned to their row at
   creation `EXACT` or at revoke time `STRONG` via label plus key suffix) are revoked without a popup; a key Keystand didn't make still needs the click. `trusted` covers those too,
-  including a `discovered` row pinned by the site's own id and unused for 30+ days (D30): no other discovered row.
+  including a `discovered` row (a key Keystand didn't make) pinned by the site's own id **and unused for 30+ days**
+  (D30). A discovered key the site shows used in the last 30 days, or doesn't date, is never covered by a standing
+  setting: see "Keys Keystand didn't make" below.
 - **`consent any`**: a sign-up may accept a consent screen that asks for more than basic identity; recorded as
   `consent accepted (broad, consent=any) <site> <provider>`.
 
@@ -70,6 +73,25 @@ the settings say.
 - **`anonymous_telemetry` is per machine**: global config and a project's `.keystand.json` (off only); `--profile`
   and `profilePolicy` refuse it. On by default, so turning it off is tightening (anyone may) and turning it on is
   loosening (a human at a terminal).
+- **`default_profile` is a choice of account, not an approval.** `settings set default_profile <email|folder>`
+  (a profile Keystand knows; `--force-unknown-profile` at a terminal otherwise) makes commands that name no
+  `--profile` run there when more than one profile is connected. Order: explicit `--profile` > the site's own
+  `profiles set` pin > `default_profile` > the one connected profile > stop and ask (`needs_human`). A default that isn't
+  connected stops with kind `default-not-connected`, never another profile. The same value picks the Playwright
+  pairing (`get`) when several are paired. It loosens no approval (each profile keeps its own settings, every row and
+  domain check still runs), but it decides which logged-in account an unattended agent acts in, so **setting or changing
+  it needs a human at a terminal typing `yes`** (refused with `--json`, without a TTY, or from an agent); clearing it
+  (`settings unset default_profile`) is back to "ask which" and works anywhere. `keystand setup` offers it when several
+  profiles are paired.
+- **Keys Keystand didn't make** (rows `keystand discover` recorded; decided by the maintainer 2026-12-17). The row must
+  still be pinned by the site's own key id (a name alone never revokes one), exactly one row matches, and every
+  row-identity check runs. What changed is the 30-day rule. Unused 30+ days (or never used): a popup click, or
+  `revoke_approval trusted`, as before. Used in the last 30 days, or the site says nothing about use: a **warning, not
+  a refusal**, answered only by a person's explicit yes for that one key: the popup card (it shows the key's name, the
+  mask as the site shows it, the last-used date and "this key was used N days ago; apps using it will stop working"),
+  or a typed yes at a real terminal in the CLI (never `--json`, never an agent, never MCP). `revoke_approval trusted`
+  does **not** cover that case (standing trust still needs the 30 days), and `trusted_own` never covers a key Keystand
+  didn't make. `keystand revoke --site <site> --discovered` walks the list ([cli.md](cli.md)).
 - **Computed at hand-out**: the helper computes the effective value when the approval is needed, for the Chrome profile
   the job is routed to and the project it was made for; a job pulled by an unknown profile gets the strictest value
   across all profiles. A broken config, or a job without a policy, gets the strictest: `popup` everywhere, sign-in off.

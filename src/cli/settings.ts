@@ -13,6 +13,8 @@ import { normalize as normalizeSites } from "../core/siteprofiles.ts";
 import { projectRoot } from "../helper/flow.ts";
 import * as P from "../core/policy.ts";
 import { dropQueue } from "../core/telemetry.ts";
+import { DEFAULT_PROFILE_RE } from "../core/defaultprofile.ts";
+import { pwPairings, readBrowser } from "./browser.ts";
 import type { Ctx } from "./next.ts";
 import { detect, paint, type Ui } from "./ui.ts";
 
@@ -161,13 +163,26 @@ async function show(c: Ctx, asJson: boolean, profile: string | null) {
     ]),
   );
   const who = profile ? (key ?? profile) : null;
+  const dp = typeof d.default_profile === "string" && DEFAULT_PROFILE_RE.test(d.default_profile)
+    ? d.default_profile
+    : null;
   if (asJson) {
-    const settings = Object.fromEntries(P.NAMES.map((k) => [k, { value: vals[k], source: src[k] }]));
+    const settings: Obj = Object.fromEntries(P.NAMES.map((k) => [k, { value: vals[k], source: src[k] }]));
+    settings.default_profile = { value: dp, source: dp ? "config" : "default" };
     c.out(JSON.stringify({ schema: P.SCHEMA, profile: who, settings, profiles: overrides }, null, 2));
     return 0;
   }
   if (who) c.out(`Chrome profile ${who}` + (key ? "" : " (no settings of its own: the global values apply)"));
   for (const l of settingsLines(vals, src, c.ui ?? null)) c.out(l);
+  {
+    const dim = (t: string) => c.ui ? paint(c.ui, t, "dim") : t;
+    c.out("\n" + (c.ui ? paint(c.ui, "Which Chrome profile", "bold") : "Which Chrome profile"));
+    c.out(
+      `  ${"Default when none is named".padEnd(LABEL_W)} ${(dp ?? "none: ask which").padEnd(VALUE_W)} ${
+        dim(`default_profile ${dp ?? "unset"} · ${dp ? "config" : "default"}`)
+      }`,
+    );
+  }
   if (!profile && Object.keys(overrides).length) {
     const dim = (t: string) => c.ui ? paint(c.ui, t, "dim") : t;
     c.out("\nPer Chrome profile (these replace the values above for jobs in that profile):");
@@ -186,6 +201,7 @@ async function show(c: Ctx, asJson: boolean, profile: string | null) {
     `\nChange one: ${CLI} settings set <name> <value> [--profile EMAIL]   (on|off; sso_providers google,github; ` +
       "mint_approval popup|terminal|trusted; ...)\n" +
       `Trust agents in one go: ${CLI} settings set --all trusted-defaults\n` +
+      `Pick the Chrome profile agents use when they name none: ${CLI} settings set default_profile <email>  (unset default_profile to clear)\n` +
       `Remove a profile's own value: ${CLI} settings unset <name> --profile EMAIL (or --all-profiles)\n` +
       "Loosening a setting needs you at a terminal; tightening works anywhere. A project's .keystand.json can " +
       "only tighten. Never settings: CAPTCHAs, passwords, payment, and an agent seeing a key.",
@@ -278,6 +294,105 @@ async function change(c: Ctx, term: Term, ch: Change): Promise<number> {
   return 0;
 }
 
+/** The Chrome profile spellings Keystand knows: sites/profiles files, per-profile settings, Playwright pairings. */
+async function knownForDefault(home: string, d: Obj): Promise<string[]> {
+  const pw = pwPairings(await readBrowser(home)).flatMap((p) => [p.profile, ...(p.account ? [p.account] : [])]);
+  return [
+    ...new Set([...await knownProfiles(home), ...Object.keys(P.checkProfiles(d.profilePolicy)), ...pw]),
+  ].sort();
+}
+
+/** `settings set default_profile <email|folder>` / `settings unset default_profile`. Choosing which connected profile
+ * runs a command that names none is not an approval, but it decides which logged-in account an unattended agent acts
+ * in, so SETTING (or changing) it needs a human at a terminal typing yes, like a loosening; clearing it (back to
+ * "ask which") works anywhere. It is a per-machine value: no --profile, no project file, no env var. */
+async function cmdDefaultProfile(
+  c: Ctx,
+  term: Term,
+  rest: string[],
+  o: { asJson: boolean; profile: string | null; force: boolean },
+): Promise<number> {
+  const set = rest[0] === "set";
+  if (o.profile) {
+    c.err("keystand: default_profile is per machine, not per Chrome profile: drop --profile");
+    return 2;
+  }
+  if (rest.length !== (set ? 3 : 2)) {
+    c.err("keystand: usage: settings set default_profile <email or folder> | settings unset default_profile");
+    return 2;
+  }
+  const d = await readConfig(c.home);
+  const before = typeof d.default_profile === "string" ? d.default_profile : null;
+  const say = (v: string | null) =>
+    c.out(
+      o.asJson
+        ? JSON.stringify({ schema: P.SCHEMA, set: { default_profile: v } })
+        : v
+        ? `default_profile = ${v}`
+        : "default_profile removed: a command that names no profile and finds several connected asks which",
+    );
+  const save = async (v: string | null) => {
+    const next = { ...d };
+    if (v) next.default_profile = v;
+    else delete next.default_profile;
+    await fs.writeAtomic0600(join(c.home, "config.json"), dumps(next, { indent: 2 }) + "\n");
+    say(v);
+    return 0;
+  };
+  if (!set) {
+    if (!before) {
+      c.out(
+        o.asJson
+          ? JSON.stringify({ schema: P.SCHEMA, set: { default_profile: null } })
+          : "Nothing to do: no default_profile.",
+      );
+      return 0;
+    }
+    return await save(null);
+  }
+  const want = rest[2];
+  if (!DEFAULT_PROFILE_RE.test(want)) {
+    c.err('keystand: default_profile is a Chrome profile: the email signed in to it, or its folder ("Profile 2")');
+    return 2;
+  }
+  const tty = term.stdinTty() && term.stdoutTty() && !o.asJson;
+  const known = await knownForDefault(c.home, d);
+  const k = P.profileKey(known, want);
+  if (!k && !o.force) {
+    c.err(
+      `keystand: unknown Chrome profile '${want}' (known: ${
+        known.join(", ") || "none yet"
+      }; see \`${CLI} profiles\`). ` +
+        "A human at a terminal can add --force-unknown-profile.",
+    );
+    return 1;
+  }
+  if (!k && !tty) {
+    c.err("keystand: --force-unknown-profile needs you at a terminal");
+    return 2;
+  }
+  const value = k ?? want;
+  if (value === before) {
+    say(value);
+    return 0;
+  }
+  if (!tty) {
+    c.err(
+      `keystand: choosing the default Chrome profile needs you at a terminal (agents would act in that account). ` +
+        `Run it yourself: ${CLI} settings set default_profile ${value}`,
+    );
+    return 2;
+  }
+  c.out("");
+  c.out(`Commands that name no Chrome profile will run in ${value} whenever several are connected.`);
+  c.out("An explicit --profile still wins. Which approvals apply is unchanged.");
+  if ((term.ask("Type yes to make it the default:") ?? "").trim() !== "yes") {
+    c.out("Not changed.");
+    return 1;
+  }
+  return await save(value);
+}
+
 export async function cmdSettings(c: Ctx, rest: string[], flags: Record<string, string | true>, term: Term = realTerm) {
   const asJson = !!flags["--json"];
   const profile = typeof flags["--profile"] === "string" ? flags["--profile"] as string : null;
@@ -316,6 +431,9 @@ export async function cmdSettings(c: Ctx, rest: string[], flags: Record<string, 
                 (key ? ` for Chrome profile ${key}` : ""),
           ),
       });
+    }
+    if ((rest[0] === "set" || rest[0] === "unset") && rest[1] === "default_profile") {
+      return await cmdDefaultProfile(c, term, rest, { asJson, profile, force });
     }
     if (rest[0] === "set") {
       const [, name, text] = rest;

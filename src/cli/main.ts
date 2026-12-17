@@ -567,7 +567,7 @@ usage:
   keystand autostart on|off|status [--json] [--helper PATH]   start the helper when you sign in (LaunchAgent, systemd user unit, or a Windows Scheduled Task)
   keystand teardown [--revoke-keys] [--remove-data] [--json]   a dry run that lists what Keystand made and what would go; --revoke-keys revokes its keys on their sites, --remove-data removes its files (each needs you to type yes at a terminal)
   keystand update [--check] [--json]  update Keystand (install-script installs); --check/--json: only report
-  keystand settings [--json] [--profile EMAIL] | settings set <name> <value> [--profile EMAIL] | settings set --all trusted-defaults | settings unset <name> --profile EMAIL|--all-profiles   sign-in and approval settings (mint_approval, revoke_approval, ...), globally or per Chrome profile (only you can loosen one)
+  keystand settings [--json] [--profile EMAIL] | settings set <name> <value> [--profile EMAIL] | settings set --all trusted-defaults | settings unset <name> --profile EMAIL|--all-profiles   sign-in and approval settings (mint_approval, revoke_approval, ...), globally or per Chrome profile (only you can loosen one); settings set default_profile <email>: the Chrome profile used when none is named
   keystand profiles [<email>] [--site NAME] [--json] | profiles scan [site...] [--json] | profiles set <site> <profile> | profiles unset <site> [profile]
   keystand telemetry show [--json] | telemetry status [--json]   the anonymous usage events queued here and the exact JSON sent next; on/off and why (off: keystand settings set anonymous_telemetry off)
   keystand help [<command>|--all] [--json]   the reference for a command (flags, examples, exit codes); <command> --help is the same
@@ -602,6 +602,7 @@ your keys
   keystand where <id>             every place a key is
   keystand rotate <id>            swap it for a new one, everywhere
   keystand revoke <id> --yes      delete it on the site, then every stored copy
+  keystand revoke --site <site> --discovered   walk through the keys Keystand didn't make, asking y/N for each (at a terminal)
   keystand sync                   finish copies that didn't go through
 
 settings
@@ -759,7 +760,9 @@ async function dispatch(argv: string[]): Promise<number> {
       case "plan":
         return await cmdPlan(c, rest1, a.flags);
       case "revoke":
-        return await p4.cmdRevoke(c, rest1, a.flags);
+        return a.flags["--discovered"]
+          ? await (await import("./revoke_found.ts")).cmdRevokeFound(c, rest1, a.flags)
+          : await p4.cmdRevoke(c, rest1, a.flags);
       case "match":
         return a.flags["--pick"] ? await pick.cmdMatchPick(c, rest1, a.flags) : await p4.cmdMatch(c, rest1, a.flags);
       case "resolve":

@@ -380,6 +380,8 @@ export interface RevokeCtx {
   yes: boolean;
   typed?: string | null; // the human's typed confirmation (TTY)
   approved?: boolean; // a click in the Keystand popup
+  /** `approved` came from a setting (revoke_approval), not a person: never enough for a discovered key used in the last 30 days */
+  bySetting?: boolean;
   now?: number;
 }
 
@@ -394,6 +396,51 @@ export interface Gate {
 }
 
 const DAYMS = 86400000;
+
+/** A key `discover` found and Keystand never held (origin discovered, no value). */
+export function isFoundKey(e: Obj): boolean {
+  return originOf(e) === "discovered" && !valueKnownOf(e);
+}
+
+/** ms of the site's last use of the key from the ledger row; null = the site doesn't say; 0 = never used. */
+export function lastUsedMs(e: Obj): number | null {
+  const lu = e.row?.lastUsed;
+  if (lu === null || lu === undefined) return null;
+  if (lu === "never" || lu?.at === null) return 0;
+  const t = Date.parse(typeof lu === "string" ? lu : lu.at);
+  return Number.isFinite(t) ? t : null;
+}
+
+/** unused 30+ days (or never): the only case a standing setting may cover for a found key. */
+export function quietFor30Days(lastUsed: number | null, now: number): boolean {
+  return lastUsed !== null && (lastUsed === 0 || now - lastUsed > 30 * DAYMS);
+}
+
+/** Plain words for the warning a person sees before approving a found key that is (or may be) in use. */
+export function usageWarning(lastUsed: number | null, now: number): string {
+  if (lastUsed === null) return "the site doesn't say when it was last used; apps using it will stop working";
+  if (lastUsed === 0) return "the site says it was never used";
+  const d = Math.max(0, Math.floor((now - lastUsed) / DAYMS));
+  return `this key was used ${
+    d === 0 ? "today" : d === 1 ? "1 day ago" : `${d} days ago`
+  }; apps using it will stop working`;
+}
+
+/** What the popup card (and the CLI prompt) show for one found key: its name, the mask as the site shows it, the
+ * site's last-used date and the warning. Names only; never a value. */
+export function foundKeyCard(e: Obj, now: number = Date.now()): { title: string; detail: string } {
+  const name = siteLabel(e) || e.label || e.id;
+  const lu = lastUsedMs(e);
+  const shown = e.siteRecord?.display ? String(e.siteRecord.display) : "(the site shows no mask)";
+  const when = lu === null ? "not shown by the site" : lu === 0 ? "never" : new Date(lu).toISOString().slice(0, 10);
+  return {
+    title: `Revoke ${name} on ${e.site}: a key Keystand didn't make`,
+    detail: `Name: ${name}. As the site shows it: ${shown}. Last used: ${when}. ` +
+      `${usageWarning(lu, now)[0].toUpperCase()}${
+        usageWarning(lu, now).slice(1)
+      }. Keystand never saw this key's value.`,
+  };
+}
 
 /** The revoke decision table (key-lifecycle-ux §3.4) + the never-revoke-blind rule (§3.5 items 2, 3, 5). */
 export function revokeGate(e: Obj, c: RevokeCtx): Gate {
@@ -436,15 +483,18 @@ export function revokeGate(e: Obj, c: RevokeCtx): Gate {
       return { ...human("not_pinned", null, `${name} has no site id to pin the row; revoke it on the site yourself`) };
     }
     const quiet = c.lastUsed !== null && (c.lastUsed === 0 || now - c.lastUsed > 30 * DAYMS);
+    const warn = quiet ? "" : `; ${usageWarning(c.lastUsed, now)}`;
+    const msg = `Keystand has never seen ${name}'s value; anything using it will break${warn}`;
     if (!quiet) {
-      return human(
-        c.lastUsed === null ? "unknown_usage" : "in_use",
-        null,
-        `${name}: ${c.lastUsed === null ? "the site doesn't say when it was last used" : "used in the last 30 days"}` +
-          "; revoke it on the site yourself if you're sure",
-      );
+      // Decided by the maintainer 2026-12-17: a key used in the last 30 days (or one the site doesn't date) is a
+      // warning, not a refusal, but only a PERSON's explicit yes covers it: a popup click on this one key, or a typed
+      // yes at a real terminal. A standing setting (revoke_approval trusted) never does.
+      const reason = c.lastUsed === null ? "unknown_usage" : "in_use";
+      if (c.driver === "agent") {
+        return c.approved && !c.bySetting ? ok(msg) : human(reason, "approval", msg);
+      }
+      return c.typed === name ? ok(msg) : human(reason, `typed:${name}`, msg);
     }
-    const msg = `Keystand has never seen ${name}'s value; anything using it will break`;
     if (c.driver === "agent") return c.approved ? ok(msg) : human("needs_approval", "approval", msg);
     return c.typed === name ? ok(msg) : human("needs_confirmation", `typed:${name}`, msg);
   }
@@ -483,7 +533,10 @@ export function revokeGate(e: Obj, c: RevokeCtx): Gate {
  * trusted_own: only keys Keystand made (managed: created by Keystand, value known, pinned EXACT); trusted: any key
  * the gate would let a popup click revoke (including a discovered row pinned by its own id and unused 30+ days, D30).
  * Only the consent changes: every row-identity check runs as before. */
-export function revokeTrusted(e: Obj, mode: string): boolean {
+export function revokeTrusted(e: Obj, mode: string, now: number = Date.now()): boolean {
+  // a key Keystand never held and the site shows used in the last 30 days (or doesn't date): a person's explicit
+  // yes only (decided 2026-12-17), never a standing setting
+  if (isFoundKey(e) && !quietFor30Days(lastUsedMs(e), now)) return false;
   if (mode === "trusted") return true;
   // trusted_own: keys Keystand made (managed: created by Keystand, value known, pinned EXACT); trusted: any key.
   // A created key whose row is pinned STRONG (label + key suffix in exactly one row) is also the owner's own

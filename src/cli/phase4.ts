@@ -26,7 +26,7 @@ import { confirmRowText, parseDuration, Rotator } from "../helper/rotate.ts";
 import { describeRewired, findRefs } from "../helper/oprefs.ts";
 import * as facts from "../core/facts.ts";
 import * as multi from "../helper/multi.ts";
-import { keyFlags, recipePrefix, rotateGate } from "../helper/sitekeys.ts";
+import { foundKeyCard, isFoundKey, keyFlags, recipePrefix, rotateGate } from "../helper/sitekeys.ts";
 import * as where from "../helper/where.ts";
 import { call, type Ctx, HelperDown, UsageError } from "./next.ts";
 import * as screens from "./screens.ts";
@@ -492,7 +492,17 @@ export async function staleOpRefs(e: Obj, dir = Deno.cwd()): Promise<string[]> {
   }
 }
 
-export async function cmdRevoke(c: Ctx, pos: string[], f: Flags): Promise<number> {
+/** The seam a test replaces: the question put to a person at a terminal (a found key's revoke). */
+export const revokeUi = { ask: (q: string): string | null => prompt(q) };
+
+/** opts.confirmedAtTty: the caller (`revoke --site S --discovered`) already asked this person about this key at a real
+ * terminal. Not reachable from the command line. */
+export async function cmdRevoke(
+  c: Ctx,
+  pos: string[],
+  f: Flags,
+  opts: { confirmedAtTty?: boolean } = {},
+): Promise<number> {
   const asJson = !!f["--json"];
   const ref = pos[0];
   if (!ref) throw new UsageError("revoke <id|prefix|label> --yes [--json]");
@@ -564,10 +574,38 @@ export async function cmdRevoke(c: Ctx, pos: string[], f: Flags): Promise<number
   }
   // The helper never takes "a human is here" from the request: anything beyond --yes (a key Keystand didn't make,
   // in use, would break) needs a click in the Keystand popup, which the helper asks for itself.
-  if (driverOf(f) === "human") c.err("keystand: if Keystand asks, approve it in the Keystand popup (Chrome toolbar)");
+  // A key `discover` found (Keystand never held it): a person at a real terminal says yes to this one key, after the
+  // card (name, the site's mask, last used, "apps using it will stop working"). Decided by the maintainer 2026-12-17.
+  // Never with --json or without a terminal: those take the popup path (the helper asks in the Keystand popup).
+  let ttyYes = false;
+  if (isFoundKey(e) && e.siteRecord?.siteKeyId && driverOf(f) === "human" && !asJson) {
+    if (opts.confirmedAtTty) ttyYes = true;
+    else {
+      const card = foundKeyCard(e);
+      c.out(card.title);
+      c.out(`  ${card.detail}`);
+      ttyYes = (revokeUi.ask("Type yes to revoke this key on the site: ") ?? "").trim() === "yes";
+      if (!ttyYes) {
+        return out("needs_human", {
+          entry: e,
+          reason: "declined",
+          error: "nothing was revoked (you didn't type yes)",
+        });
+      }
+    }
+  }
+  if (driverOf(f) === "human" && !ttyYes) {
+    c.err("keystand: if Keystand asks, approve it in the Keystand popup (Chrome toolbar)");
+  }
   let st: number, r: any;
   try {
-    [st, r] = await call(c.home, "POST", "/p4/revoke", { id: e.id, cwd: Deno.cwd(), yes: true }, 300_000);
+    [st, r] = await call(
+      c.home,
+      "POST",
+      "/p4/revoke",
+      { id: e.id, cwd: Deno.cwd(), yes: true, ...(ttyYes ? { terminal_yes: true } : {}) },
+      300_000,
+    );
   } catch (x) {
     if (!(x instanceof HelperDown)) throw x;
     return out("error", {

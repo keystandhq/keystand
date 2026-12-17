@@ -990,13 +990,14 @@ export async function revokeRoute(h: Helper, b: Obj): Promise<Res> {
       reason: "needs_confirmation",
     }];
   }
-  const { revokeTrusted } = await import("./sitekeys.ts");
+  const { revokeTrusted, isFoundKey, foundKeyCard } = await import("./sitekeys.ts");
   const { revokeProfile } = await import("./phase4.ts");
+  const card = isFoundKey(e) ? foundKeyCard(e) : null; // a key Keystand didn't make: name, mask, last used, warning
   const ok = await gatedApprove(h, {
     kind: "revoke",
     site: e.site,
-    title: `Revoke ${name}${e.hint ? ` (${e.hint})` : ""}`,
-    detail: "Anything still using this key will stop working.",
+    title: card?.title ?? `Revoke ${name}${e.hint ? ` (${e.hint})` : ""}`,
+    detail: card?.detail ?? "Anything still using this key will stop working.",
   }, {
     setting: "revoke_approval",
     trusted: (m) => revokeTrusted(e, m),

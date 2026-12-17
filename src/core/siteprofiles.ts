@@ -3,6 +3,7 @@
 // that picks the profile for a job. Pure functions over plain objects; the caller owns file I/O.
 import { schemaIs } from "./compat.ts";
 import { codePointCompare } from "./pyjson.ts";
+import { defaultNotConnected } from "./defaultprofile.ts";
 
 export const SCHEMA = "keystand.sites/1";
 export const STATES = ["signed-in", "signed-out", "unknown"];
@@ -182,6 +183,7 @@ export function route(
   site: string | null,
   account: string | null,
   live0: string[],
+  dflt: string | null = null,
 ): Route {
   const live = [...live0];
   const forSite: Record<string, Row> = {};
@@ -239,6 +241,13 @@ export function route(
     if (hit.length === 1) return out(hit[0]);
   }
   if (!live.length) return out();
+  // the human's default Chrome profile (settings default_profile): only when several are connected and nothing above
+  // named one; a default that isn't connected is said, never swapped for another profile
+  if (dflt && live.length > 1) {
+    const hit = matchProfile(dflt, live);
+    if (hit.length === 1) return out(hit[0]);
+    return out(null, defaultNotConnected(dflt, live), "default-not-connected", live);
+  }
   if (!site) {
     if (live.length > 1) {
       return out(

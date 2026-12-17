@@ -352,7 +352,15 @@ export async function buildPlan(inputs: string[], d: PlanData): Promise<Obj> {
     row.mints = true;
     let target: string | null = d.profile;
     if (d.helper && live.length) {
-      const rt = sites.route(d.sitesDoc, d.manual, d.profile, site, null, live);
+      const rt = sites.route(
+        d.sitesDoc,
+        d.manual,
+        d.profile,
+        site,
+        null,
+        live,
+        (d.config as Obj | null)?.default_profile as string | null ?? null,
+      );
       target = rt.target ?? (live.length === 1 ? live[0] : null);
       if (rt.error) {
         add(row, {

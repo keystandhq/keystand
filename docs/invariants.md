@@ -125,9 +125,15 @@ does them; the Playwright runner keeps the same recipe rules itself ([browser-ba
   exactly one row with at least 6 random characters visible. An internal-ID match only pins the row. (The one exception:
   a human's `match --pick` in a TTY may lift to STRONG, never to certain/EXACT.) A row `discover` wrote
   (`origin: "discovered"`, `valueKnown: false`, `matchedBy: "discover"`) is a key the user made: its `strong` /
-  `siteKeyId` only pins the row and is never consent to revoke it. `revokeGate` allows revoking one only with consent (a
-  popup click, or `revoke_approval trusted`, which the human set), pinned by the site's own id and unused 30+ days,
-  checked before any other shortcut (D30).
+  `siteKeyId` only pins the row and is never consent to revoke it. `revokeGate` allows revoking one only pinned by the
+  site's own key id (never a name alone), exactly one row, every Revoke check below unchanged, and only with consent
+  (D30, rewritten 2026-12-17, decided by the maintainer): unused 30+ days (or never used) = a popup click, or
+  `revoke_approval trusted`; used in the last 30 days, or undated by the site = a **warning, not a refusal**, but only
+  a person's explicit yes covers it: the popup card for that one key (name, the mask as the site shows it, last-used
+  date, "used N days ago; apps using it will stop working"), or a human typing yes at a real TTY in the CLI (never
+  `--json`, an agent or MCP). `revoke_approval trusted` never covers a recently used or undated found key
+  (`revokeTrusted`, and `revokeGate` refuses an approval `bySetting`); `trusted_own` never covers a found key.
+  `keystand revoke --site S --discovered` is the walk-through (docs/cli.md). Checked before any other shortcut.
 - Clicks prefer elements inside an open dialog. Links with `target` open in the same tab.
 - Login detection: a password field alone isn't a login page; it takes a login-like URL, or a password field with a
   sign-in button, no change-password fields and no app navigation.

@@ -18,6 +18,7 @@ import { Ledger } from "../core/ledger.ts";
 import * as perms from "../core/perms.ts";
 import { ID_REF_RE, shapeOk } from "../core/labels.ts";
 import * as sites from "../core/siteprofiles.ts";
+import { readDefaultProfile } from "../core/defaultprofile.ts";
 import { pyMatch, SITE_RE } from "../core/patterns.ts";
 import { pyRepr } from "../core/pyrepr.ts";
 
@@ -456,6 +457,7 @@ async function dryProfiles(o: DryOpts, site: string, need: number): Promise<Obj>
     site,
     null,
     names,
+    await readDefaultProfile(o.home),
   );
   const out: Obj = { helper: "running", connected: names, target: rt.target, ok: !rt.error && names.length > 0 };
   if (rt.error) out.error = rt.error;

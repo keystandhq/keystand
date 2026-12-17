@@ -123,7 +123,8 @@ contains the key; `hint` is always null for you (`--json`). Each `delivered[]` r
 
 ## Which Chrome profile (several profiles, several site accounts)
 Keystand knows which Chrome profile is signed in to which site, and as which site login (`keystand profiles`).
-- It picks the profile by itself when only one is signed in to the site (or the user saved a default). Don't pass `--profile` unless asked.
+- It picks the profile by itself when only one is signed in to the site, or the user saved a default (`keystand settings` shows `default_profile`; the user sets it, not you). Don't pass `--profile` unless asked.
+- A default that isn't connected exits 2 (`default-not-connected`): relay it; don't switch to another profile.
 - If several profiles are signed in, `get`/`up` exit 2 (`needs_human`) and list them as `profile (as site login)`,
   also in `result.profiles[]`. Choose with `--account <site login>` (the login the *task* needs, e.g. the user's
   work account on that site) or `--profile <email>`. If you can't tell which one the task needs, ask the user; never guess.

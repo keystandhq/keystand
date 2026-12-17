@@ -132,7 +132,8 @@ in that area.** Shortening here never loosens a rule there.
 - Confirm only in the dialog or page that belongs to that row and shows no other key. Native confirms: OK only on the
   recipe's exact `nativeConfirm` text.
 - Never retried; one at a time. Verified gone afterwards. Site first, then stores (a `oneKey` rotate has its own order).
-- A key the user made (discovered) is revoked only with their consent, pinned by the site's id and unused 30+ days.
+- A key the user made (discovered) is revoked only with their consent and pinned by the site's id; one used in the last
+  30 days (or undated) takes a person's explicit yes for that key, never a setting.
 
 **Recipes and pages**
 - Recipes are declarative data. **No remote code, ever.** Only signed, verified feed data reaches users; the block list
