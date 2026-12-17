@@ -259,7 +259,9 @@ function signInGmailNewest() {
     const n = Date.parse(String(dt.getAttribute("title") || "").replace(/[  ]/g, " ").replace(/ at /, " "));
     if (Number.isFinite(n)) at = n;
   }
-  return { signedIn, rows: rows.length, email: em ? String(em.getAttribute("email") || "") : "", at };
+  const th = tr.querySelector("[data-legacy-thread-id]");
+  const thread = th ? String(th.getAttribute("data-legacy-thread-id") || "") : "";
+  return { signedIn, rows: rows.length, email: em ? String(em.getAttribute("email") || "") : "", thread, at };
 }
 
 // IN-PAGE (the Gmail tab, the conversation open, ISOLATED world): the links of the newest open message only

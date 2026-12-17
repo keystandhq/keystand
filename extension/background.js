@@ -736,12 +736,15 @@ async function signInMagicLinkFetch(emailCode, domains) {
     if (top && !top.rows && top.signedIn === false) return { reason: "gmail-signed-out" };
     const why = signInMagicMessage(top, cfg);
     if (why) return { reason: why };
-    await inPage(tab.id, KR6.gmailOpenRow, 0).catch(() => {});
+    // the row that passed the sender check, by its thread id (or that sender's row), never "the first row"
+    await inPage(tab.id, KR6.gmailOpenRow, { thread: top.thread || "", email: top.email }).catch(() => {});
     let links = null;
     let dbg = null;
     for (let i = 0; i < 6 && !(links && links.length); i++) {
       await sleep(900);
       if (!(await onGmail())) return { reason: "gmail-signed-out" };
+      const who = await inPage(tab.id, KR6.gmailOpenedSender, null).catch(() => null);
+      if (typeof who === "string" && who && !signInSenderMatches(who, cfg.from)) return { reason: "wrong-sender" };
       const r = await inSignIn(tab.id, null, signInGmailLinks).catch(() => null);
       if (r && r.length) links = r; else if (r && r.none) dbg = r; // counts only (no content)
     }
@@ -2057,6 +2060,7 @@ async function runRecipeV2(site, recipe, opts, onMint) {
     if (found && !(op.kind === "act" && op.action === "click")) continue; // after the key: only tidy-up clicks
     if (op.kind === "skip") continue;
     if (op.kind === "gmailCode") { // fetch the emailed code (typed later via {code}) or open the emailed link
+      if (!String(op.from || "").trim()) throw new RunError("bad-recipe", "This recipe reads an email without naming who sends it; nothing was read", where);
       const gop = op.want === "link" && !(op.hosts && op.hosts.length) ? { ...op, hosts: domains } : op;
       const g0 = Date.now();
       const out = await gmailFetch(gop, where, tab.id);

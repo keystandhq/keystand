@@ -612,7 +612,8 @@ export class Helper {
       const d = JSON.parse(await fs.readText(path));
       if (Array.isArray(d)) allowed = d.filter((x) => typeof x === "string");
     } catch { /* none yet */ }
-    const need = hosts.filter((h) => !allowed.some((a) => h === a || h.endsWith("." + a)));
+    // a yes is for this site's sessions only: entries are "<site> <host>"
+    const need = hosts.filter((h) => !allowed.some((a) => a === `${site} ${h}`));
     if (!need.length) return null;
     const ok = await p3.approve(this, {
       kind: "new-site",
@@ -624,7 +625,7 @@ export class Helper {
     }, profile);
     if (!ok.ok) return `${need.join(", ")} needs your OK first (${ok.why}); nothing was opened`;
     await fs.mkdirp(join(this.o.home, "next"), 0o700);
-    await fs.writeAtomic0600(path, JSON.stringify([...allowed, ...need], null, 2) + "\n");
+    await fs.writeAtomic0600(path, JSON.stringify([...allowed, ...need.map((h) => `${site} ${h}`)], null, 2) + "\n");
     return null;
   }
 

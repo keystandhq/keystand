@@ -253,7 +253,7 @@ export const runCli: RunFn = async (argv, o = {}) => {
     const r = await child.output();
     // a store's own auth token is in env: a tool that echoes it in an error must not show it
     const auth = Object.entries(o.env ?? {}).filter(([k, v]) =>
-      /TOKEN|SECRET|PASSWORD|KEY/i.test(k) && String(v).length >= 8
+      /TOKEN|SECRET|PASSWORD|KEY|SESSION|CREDENTIAL/i.test(k) && String(v).length >= 8
     ).map(([, v]) => new Secret(String(v)));
     return new Result(timedOut ? -9 : r.code, r.stdout, r.stderr, timedOut, [...secrets, ...auth]);
   } finally {
