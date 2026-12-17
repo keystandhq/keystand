@@ -416,6 +416,23 @@ export function phasesFromRecording(rows: RecRow[]): MusePhases {
       });
     };
     for (let i = fillAt + 1; i < mintAt; i++) choice(steps[i]);
+    // A create button that only opens a confirm dialog (GitHub: "Generate token" twice): the press inside the dialog
+    // that opened right after it is the mint, and the first press is a plain click.
+    if (mintAt >= 0) {
+      const next = steps[mintAt + 1];
+      if (
+        mintAt + 1 < end && next?.do === "click" && !!next.creates_key && !!next.el?.inDialog &&
+        !steps[mintAt].el?.inDialog && next.page === steps[mintAt].page
+      ) {
+        out.create.push({
+          action: "click",
+          selector: null,
+          text: steps[mintAt].text,
+          note: `opens the confirm dialog; the mint is the press inside it (${host(steps[mintAt].page)})`,
+        });
+        mintAt++;
+      }
+    }
     if (mintAt < 0) out.notes.push("no create click found after the key name");
     else {
       out.create.push({
@@ -472,7 +489,11 @@ export function phasesFromRecording(rows: RecRow[]): MusePhases {
       else if (s.do === "fill" && /^[A-Za-z]{1,20}$/.test(v)) confirmType = v;
       else if (!(s.do === "click" && s.el?.type === "checkbox")) break;
     }
-    const confirm = isDelete(steps[at]) ? steps[at] : undefined;
+    // a confirm inside the dialog may say more than the verb ("I understand, delete this token")
+    const isDialogDelete = (s?: RecRow) =>
+      !!s && s.do === "click" && s.page === d.page && !!s.el?.inDialog &&
+      /\b(delete|revoke|remove)\b/i.test(s.text ?? "") && !/account/i.test(s.text ?? "");
+    const confirm = isDelete(steps[at]) || isDialogDelete(steps[at]) ? steps[at] : undefined;
     out.revoke = {
       rowText: "{label}",
       ...(delAt === wordless

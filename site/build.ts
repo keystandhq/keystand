@@ -66,31 +66,31 @@ const META_SUB =
 export const PROPS: { tag: string; h: string; p: string; video: string; label: string; what: string; len: string }[] = [
   {
     tag: "Fetch",
-    h: "Don't let API keys be your bottleneck.",
-    p: "Keystand signs in, creates the API key and stores it in your vault, so your agents can use hundreds of APIs, even when you're away.",
+    h: "Never wait on an API key.",
+    p: "Keystand signs in, makes the key and saves it to your vault.",
     video: "overnight-agent",
     label:
       "An agent asked to test 10 APIs overnight: stuck without the keys, then all 10 keys in the vault with Keystand.",
-    what: "Watch the video to see how Keystand can help you fetch hundreds of API keys with no sweat.",
+    what: "Watch an agent get 10 keys overnight.",
     len: "0:32",
   },
   {
     tag: "Manage",
-    h: "Manage your keys securely, from fetching to rotation to revoking.",
-    p: "One list of every key: where it came from, where it lives, when it expires. Rotate or revoke in one command.",
+    h: "From fetch to revoke.",
+    p: "Every key in one list; rotate or revoke with one command.",
     video: "every-key-accounted",
     label:
       "63 keys expired: rotating by hand deletes the wrong key and takes the app down; with Keystand all 63 rotate, the right key each time.",
-    what: "Watch the video to see how to manage your keys securely.",
+    what: "Watch 63 expired keys rotate.",
     len: "0:45",
   },
   {
     tag: "Trust",
-    h: "An open-source tool for fetching your API keys.",
-    p: "Raw browser navigation and black box tools put your API keys at risk. Keystand is open source, so you can read what it does, and its recipes are declarative data you can inspect.",
+    h: "Open source, end to end.",
+    p: "Read the code and the recipes: no black box touches your keys.",
     video: "never-see-a-key",
     label: "A developer asks if Keystand is malware; the agent runs the Keystand security check and 32 checks pass.",
-    what: "Watch the video to learn more about Keystand and its principles of transparency and open source.",
+    what: "Watch the security check: 32 checks pass.",
     len: "0:24",
   },
 ];

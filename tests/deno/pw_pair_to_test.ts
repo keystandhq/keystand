@@ -67,3 +67,64 @@ Deno.test("pair --to: the token goes there and not to the Keychain, is never pri
   assertEquals(await findPwToken("Profile 9", io, home), null);
   await Deno.remove(home, { recursive: true });
 });
+
+import { removeUserToken, userPlace } from "../../src/helper/pwplace.ts";
+
+Deno.test("user file: profiles side by side, 0600 in a 0700 folder, removable one at a time", async () => {
+  const home = (await Deno.makeTempDir()) + "/ks";
+  fs.allow(home);
+  const a = userPlace(home, "Default"), b = userPlace(home, "Profile 2"), t2 = "y".repeat(43);
+  assertEquals(await writePlace(a, TOKEN), null);
+  assertEquals(await writePlace(b, t2), null);
+  assertEquals(await readPlace(a), TOKEN);
+  assertEquals(await readPlace(b), t2);
+  assertEquals((await Deno.stat(`${home}/playwright.json`)).mode! & 0o777, 0o600);
+  assertEquals((await Deno.stat(home)).mode! & 0o777, 0o700);
+  assert(typeof (await writePlace(userPlace(home, "../x"), TOKEN)) === "string");
+  await removeUserToken(`${home}/playwright.json`, "Default");
+  assertEquals(await readPlace(a), null);
+  assertEquals(await readPlace(b), t2);
+});
+
+Deno.test("pair without --to saves to the default file, not the Keychain, and the runner finds it", async () => {
+  const home = await Deno.makeTempDir();
+  fs.allow(home);
+  await recordTerminalConsent(home, "2026-12-16");
+  const kc = new Map<string, string>();
+  const io: PwIO = {
+    kind: "none",
+    env: () => undefined,
+    keychain: {
+      get: (a) => Promise.resolve(kc.get(a) ?? null),
+      has: () => Promise.resolve(false),
+      set: (a, t) => Promise.resolve(!!kc.set(a, t)),
+      del: () => Promise.resolve(true),
+    },
+    doppler: () => Promise.resolve(null),
+    place: { read: readPlace, write: writePlace },
+    userFile: true,
+    term: { stdinTty: () => false, hidden: () => Promise.resolve(null), stdin: () => Promise.resolve(TOKEN) },
+    now: () => new Date(),
+  };
+  const said: string[] = [];
+  const c = { home, out: (s: string) => void said.push(s), err: (s: string) => void said.push(s) };
+  // deno-lint-ignore no-explicit-any
+  assertEquals(await cmdPairPlaywright(c as any, { "--stdin": true }, io), 0);
+  assertEquals(kc.size, 0);
+  const file = `${home}/playwright.json`;
+  assertEquals(JSON.parse(await Deno.readTextFile(file)), { Default: TOKEN });
+  assertEquals((await Deno.stat(file)).mode! & 0o777, 0o600);
+  assert(!said.join("\n").includes(TOKEN));
+  const b = await readBrowser(home);
+  assertEquals(b.playwright?.where, "user");
+  assertEquals(b.playwright?.place, { kind: "user", path: file, profile: "Default" });
+  assertEquals((await findPwToken("Default", io, home))?.token, TOKEN);
+  // a token kept in the Keychain by an older pairing is still found
+  const old = fakeLegacy(io, "Profile 9", "k".repeat(43));
+  assertEquals((await findPwToken("Profile 9", old, home))?.where, "keychain");
+  await Deno.remove(home, { recursive: true });
+});
+
+function fakeLegacy(io: PwIO, profile: string, token: string): PwIO {
+  return { ...io, keychain: { ...io.keychain, get: (a) => Promise.resolve(a === profile ? token : null) } };
+}

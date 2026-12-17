@@ -6,7 +6,8 @@ import { parsePwToken, PW_TOKEN_ENV } from "../core/pwtoken.ts";
 
 export type PwPlace =
   | { kind: "doppler"; project: string; config: string }
-  | { kind: "file"; path: string };
+  | { kind: "file"; path: string }
+  | { kind: "user"; path: string; profile: string };
 
 const NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
 
@@ -27,6 +28,7 @@ export function parsePlace(to: string, cwd: string): "keychain" | PwPlace | { er
 
 export const placeWords = (p: PwPlace): string =>
   p.kind === "doppler" ? `Doppler ${p.project}/${p.config} (${PW_TOKEN_ENV})` : p.path;
+const PROFILE_KEY = /^(Default|Profile \d{1,3})$/;
 
 async function run(cmd: string, args: string[], stdin?: string): Promise<{ code: number; out: string }> {
   try {
@@ -55,6 +57,7 @@ export async function readPlace(p: PwPlace): Promise<string | null> {
     const r = await run("doppler", ["secrets", "get", PW_TOKEN_ENV, "--plain", "-p", p.project, "-c", p.config]);
     return r.code === 0 ? parsePwToken(r.out.trim()) : null;
   }
+  if (p.kind === "user") return parsePwToken((await readUserFile(p.path))[p.profile] ?? "");
   fs.allow(p.path);
   const text = await fs.readText(p.path).catch(() => "");
   const line = text.split("\n").find((l) => LINE.test(l));
@@ -76,6 +79,17 @@ export async function writePlace(p: PwPlace, token: string): Promise<string | nu
       p.config,
     ], token);
     if (r.code !== 0) return `Doppler didn't take it (are you logged in, and does ${p.project}/${p.config} exist?)`;
+  } else if (p.kind === "user") {
+    if (!PROFILE_KEY.test(p.profile)) return "that is not a Chrome profile folder name";
+    try {
+      fs.allow(dirname(p.path));
+      await fs.mkdirp(dirname(p.path), 0o700);
+      const d = await readUserFile(p.path);
+      d[p.profile] = token;
+      await fs.writeAtomic0600(p.path, JSON.stringify(d, null, 2) + "\n");
+    } catch {
+      return "could not write Keystand's own token file";
+    }
   } else {
     // in a git checkout the file must be ignored (0 ignored, 1 not ignored, 128 not a checkout)
     const g = await run("git", ["-C", dirname(p.path), "check-ignore", "-q", p.path]);
@@ -93,4 +107,30 @@ export async function writePlace(p: PwPlace, token: string): Promise<string | nu
     }
   }
   return (await readPlace(p)) === token ? null : "it was written but didn't read back the same";
+}
+
+/** The default home of a new pairing's token on every OS: one user-level file, `<home>/playwright.json` (Chrome profile -> token,
+ * 0600, owner-only on Windows; the folder 0700), read by every command whatever folder it runs in. */
+export const userPlace = (home: string, profile: string): PwPlace => ({
+  kind: "user",
+  path: join(home, "playwright.json"),
+  profile,
+});
+
+async function readUserFile(path: string): Promise<Record<string, string>> {
+  try {
+    fs.allow(path);
+    const d = JSON.parse(await fs.readText(path));
+    return d && typeof d === "object" && !Array.isArray(d) ? d : {};
+  } catch {
+    return {};
+  }
+}
+
+/** Forget one profile's token in the user file (the other profiles stay). */
+export async function removeUserToken(path: string, profile: string): Promise<void> {
+  const d = await readUserFile(path);
+  if (!(profile in d)) return;
+  delete d[profile];
+  await fs.writeAtomic0600(path, JSON.stringify(d, null, 2) + "\n");
 }

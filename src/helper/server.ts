@@ -602,6 +602,28 @@ export class Helper {
   }
 
   // ---------- sessions ----------
+  /** null when every host may be driven; otherwise why not. Asks in the Keystand popup, and remembers a yes. */
+  async allowHosts(site: string, hosts: string[], profile: string | null): Promise<string | null> {
+    const path = join(this.o.home, "next", "allowed-hosts.json");
+    let allowed: string[] = [];
+    try {
+      const d = JSON.parse(await fs.readText(path));
+      if (Array.isArray(d)) allowed = d.filter((x) => typeof x === "string");
+    } catch { /* none yet */ }
+    const need = hosts.filter((h) => !allowed.some((a) => h === a || h.endsWith("." + a)));
+    if (!need.length) return null;
+    const ok = await p3.approve(this, {
+      kind: "new-site",
+      site,
+      title: `Your agent wants to use ${need.join(", ")} in your browser. Keystand has no recipe for it.`,
+      detail: "It will be able to read and click on that site. Approve only if you asked for a key from it.",
+    }, profile);
+    if (!ok.ok) return `${need.join(", ")} needs your OK first (${ok.why}); nothing was opened`;
+    await fs.mkdirp(join(this.o.home, "next"), 0o700);
+    await fs.writeAtomic0600(path, JSON.stringify([...allowed, ...need], null, 2) + "\n");
+    return null;
+  }
+
   async startSession(
     site: string,
     label?: string,
@@ -646,6 +668,12 @@ export class Helper {
     // unmatched choice stops the start with how to choose, instead of surfacing at some later command
     const rt = await this.route(want ?? null, site);
     if (rt.error) return rt.error;
+    // a host no recipe, registry entry or brief gave us (a new site to learn, or one tacked on with --domains) is
+    // used only after the human says so, once per host
+    if (added.length) {
+      const no = await this.allowHosts(site, added, rt.target ?? null);
+      if (no) return no;
+    }
     const today = new Date().toISOString().slice(0, 10).replaceAll("-", "");
     const s: Session = {
       id: name ?? randomHex(12), // a named session (--session NAME) lets parallel agents keep their own tab
@@ -1414,6 +1442,18 @@ export class Helper {
       if (typeof b.ref !== "string" || !/^e\d{1,5}$/.test(b.ref)) return tup(400, { error: "ref must look like e12" });
       const no = await drive.mintClickPre(this, s, b, args);
       if (no) return no;
+    }
+    if (cmd === "click" && b.mint !== true && !s.snap?.signin) {
+      const name = String(s.snap?.refs?.[String(b.ref)]?.name ?? "");
+      if (drive.GRANT.test(name)) {
+        const ok = await p3.approve(this, {
+          kind: "drive-grant",
+          site: s.site,
+          title: `Your agent wants to click "${name.slice(0, 80)}" on ${s.site}.`,
+          detail: "A button like this can give another app access to your account. Approve only if you asked for it.",
+        }, s.profile ?? null);
+        if (!ok.ok) return tup(403, { error: `click not approved: ${ok.why}`, kind: "needs-approval" });
+      }
     }
     if ((cmd === "snapshot" || cmd === "look") && s.keyMask) {
       args.maskRegex = s.keyMask; // masked in the page too, so a recorded selector never carries a key

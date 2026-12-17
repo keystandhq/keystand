@@ -9,6 +9,7 @@ import { allowTestRoots } from "./_helpers.ts";
 import { buildTree, evaluate, summary } from "../../tools/injection_eval.ts";
 import { snapshotPage } from "../../src/extension/snapshot.ts";
 import {
+  AGENT_TEXT_REMOVED,
   canon,
   classifyText,
   decodeRepeat,
@@ -296,4 +297,28 @@ Deno.test("webmcp: only create-key tools with harmless parameters; everything sh
     inputSchema: { properties: { name: {}, color: {} } },
   });
   assert(unknown.allow && unknown.notes.some((n) => n.includes("color")));
+});
+
+Deno.test("click guard: our own 'removed' placeholder is not destructive wording; a control left with no words is refused", () => {
+  // GitHub's repo picker: the option's description reads like an instruction, so its text becomes our placeholder
+  const opt = learnStepProblem("click", {
+    role: "option",
+    name: `keystandhq/keystand ${AGENT_TEXT_REMOVED}`,
+    text: `keystandhq/keystand ${AGENT_TEXT_REMOVED}`,
+    visible: true,
+  });
+  assertEquals(opt.block, null);
+  const only = learnStepProblem("click", {
+    name: AGENT_TEXT_REMOVED,
+    text: AGENT_TEXT_REMOVED,
+    visible: true,
+  });
+  assert(only.block?.includes("only words are page text addressed to an AI agent"), String(only.block));
+  // a list item (option/checkbox) with only the placeholder may be chosen; never as the mint, never a button
+  assertEquals(learnStepProblem("click", { role: "option", name: AGENT_TEXT_REMOVED, visible: true }).block, null);
+  assert(learnStepProblem("mint", { role: "option", name: AGENT_TEXT_REMOVED, visible: true }).block);
+  assert(learnStepProblem("click", { role: "button", name: AGENT_TEXT_REMOVED, visible: true }).block);
+  // a real delete next to the placeholder is still refused
+  const del = learnStepProblem("click", { name: `Delete ${AGENT_TEXT_REMOVED}`, visible: true });
+  assert(del.block?.includes("destructive"), String(del.block));
 });

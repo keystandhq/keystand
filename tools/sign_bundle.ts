@@ -2,8 +2,8 @@
 //
 //   deno task sign-bundle keygen --key-id k2026a [--out k2026a.seed]
 //       Make a signing key OFFLINE. Writes "keyId:<base64 seed>" to --out (0600) and prints the public key to paste
-//       into TRUSTED_KEYS (src/core/feed.ts and extension/bundled.js). Store the seed file's content in a password
-//       manager and in the KEYSTAND_FEED_SIGNING_KEY secret (GitHub Environment `publish`), then delete the file.
+//       into TRUSTED_KEYS (src/core/feed.ts and extension/bundled.js). The seed stays on the maintainer's machine
+//       (`deno task deploy:feed` signs there); it is not stored on GitHub.
 //
 //   KEYSTAND_FEED_SIGNING_KEY="k2026a:<seed>[,k2027a:<seed>]" deno task sign-bundle sign dist/recipes.json
 //       Writes dist/recipes.json.sig, one signature per key (rotation: sign with old and new).

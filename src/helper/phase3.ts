@@ -97,7 +97,9 @@ export interface Approval {
     | "drive-mint"
     | "drive-rowclick"
     | "api-mint"
-    | "get-mint";
+    | "get-mint"
+    | "new-site"
+    | "drive-grant";
   site: string | null;
   title: string; // what the human approves, in a sentence (helper-written; page text only inside quotes)
   detail?: string;

@@ -47,12 +47,11 @@ async function copyEveryWay(h) {
   await tick();
 }
 
-test("clipboard-hook: outside learn mode nothing is posted; the engine's list still gets the text", async () => {
+test("clipboard-hook: outside a run and outside learn mode, what the person copies is not kept or posted", async () => {
   const h = load();
   await copyEveryWay(h);
   assert.deepStrictEqual(h.posts, []);
-  assert.strictEqual(h.window.__keystandClip.length, 3);
-  assert.ok(h.window.__keystandClip.every((t) => t === FAKE));
+  assert.strictEqual(h.window.__keystandClip.length, 0);
 });
 
 test("clipboard-hook: in learn mode only the prefix is posted, to the page's own origin, never the key", async () => {

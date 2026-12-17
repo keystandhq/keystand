@@ -8,7 +8,7 @@
 import { assert, assertEquals } from "./_assert.ts";
 import { allowTestRoots, ROOT } from "./_helpers.ts";
 import { mintGateMessage, mintLikeClick } from "../../src/core/mintgate.ts";
-import { sessionDomains } from "../../src/helper/drive.ts";
+import { GRANT, sessionDomains } from "../../src/helper/drive.ts";
 import { startHelper } from "../../src/helper/server.ts";
 import { ENGINE } from "../../src/core/resolve.ts";
 
@@ -114,6 +114,7 @@ async function boot(engine = ENGINE) {
   await asCli("POST", "/pair/confirm", { code });
   const jobs: Obj[] = [];
   let answer: (j: Obj) => Obj | null = () => ({ data: {} });
+  const human = { newSites: true };
   let stop = false;
   const hdr = { "X-Keystand": "1", "X-Keystand-Token": token, "Content-Type": "application/json", ...EXT };
   const loop = (async () => {
@@ -129,7 +130,10 @@ async function boot(engine = ENGINE) {
       jobs.push(job);
       await (await fetch(`${base}/ack`, { method: "POST", headers: hdr, body: JSON.stringify({ id: job.id }) })).body
         ?.cancel();
-      const res = answer(job);
+      // the human's answer to "may the agent use a site with no recipe?" (approve jobs, kind new-site)
+      const res = job.cmd === "approve" && job.args?.kind === "new-site"
+        ? { data: { approved: human.newSites } }
+        : answer(job);
       if (res === null) continue;
       await (await fetch(`${base}/result`, {
         method: "POST",
@@ -145,6 +149,7 @@ async function boot(engine = ENGINE) {
     kr,
     asCli,
     jobs,
+    human,
     setAnswer: (f: typeof answer) => (answer = f),
     stop: async () => {
       stop = true;
@@ -536,4 +541,46 @@ Deno.test({
       await t.stop();
     }
   },
+});
+
+Deno.test({
+  name: "helper: a site with no recipe needs the human's yes, once; a hostname tacked onto a known site too",
+  sanitizeOps: false,
+  sanitizeResources: false,
+  fn: async () => {
+    const t = await boot();
+    const asked = () => t.jobs.filter((j: Obj) => j.cmd === "approve" && j.args.kind === "new-site").length;
+    try {
+      t.human.newSites = false;
+      let r = await t.asCli("POST", "/session/start", { site: "brandnewsite", domains: "brandnew.ai" });
+      assertEquals(r.status, 400, JSON.stringify(r.body));
+      assert(r.body.error.includes("needs your OK"), r.body.error);
+      r = await t.asCli("POST", "/session/start", { site: "mockdash", domains: "somewhere-else.ai" });
+      assert(r.status !== 200 && r.body.error.includes("needs your OK"), JSON.stringify(r.body));
+      r = await t.asCli("POST", "/learn/start", { site: "brandnewsite", domains: ["brandnew.ai"] });
+      assert(r.status !== 200, JSON.stringify(r.body));
+      let n = asked();
+      assertEquals(n, 3);
+      r = await t.asCli("POST", "/session/start", { site: "mockdash" });
+      assertEquals([r.status, asked()], [200, n], "a site with a recipe or registry entry is never asked about");
+      t.human.newSites = true;
+      r = await t.asCli("POST", "/session/start", { site: "brandnewsite", domains: "brandnew.ai" });
+      assertEquals(r.status, 200, JSON.stringify(r.body));
+      n = asked();
+      t.human.newSites = false;
+      r = await t.asCli("POST", "/session/start", { site: "brandnewsite", domains: "brandnew.ai" });
+      assertEquals([r.status, asked()], [200, n], "a yes is remembered");
+    } finally {
+      await t.stop();
+    }
+  },
+});
+
+Deno.test("drive: the buttons that can give another app access", () => {
+  for (const s of ["Authorize", "Authorise app", "Grant access", "Approve", "Install", "Allow access", " allow"]) {
+    assert(GRANT.test(s), s);
+  }
+  for (const s of ["Create key", "API keys", "Copy", "Continue", "Installation docs", "Authorization settings"]) {
+    assert(!GRANT.test(s), s);
+  }
 });

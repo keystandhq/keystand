@@ -34,6 +34,9 @@ type Res = [number, Obj];
 
 /** Labels whose click deletes or rotates something (the extension's DESTRUCTIVE). */
 export const DESTRUCTIVE = /\b(delete|revoke|remove|destroy|disable|deactivate|rotate|regenerate|roll)\b|i understand/i;
+/** Labels whose click can give another app access to the user's account. An agent clicks one only after the human
+ *  approves it in the popup. */
+export const GRANT = /^\s*(authori[sz]e|grant|approve|install|allow)\b/i;
 export const EXTRA_DRIVE = ["clear", "rowclick", "openlink", "readkey", "tabs", "closetabs", "tidytabs"];
 
 const HOST_RE = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/;
