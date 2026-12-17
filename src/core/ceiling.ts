@@ -1,3 +1,4 @@
+import { MULTI_TENANT } from "./pyurl.ts";
 import { coversSensitive, loginOnlyHost, sensitiveHost } from "./sensitive.ts";
 // The domain ceiling (docs/recipes.md "The domain ceiling"): the site registry baked into this binary
 // (src/generated/sites.ts, from sites/registry.json) caps the domains of EVERY recipe at run time, whatever its
@@ -132,6 +133,11 @@ export function unlistedFeedProblem(site: string, declared: unknown): string | n
   if (!strs(declared).length) return "it names no domains";
   for (const d of strs(declared)) {
     if (!d.includes(".") || coversSensitive(d)) return `${d} is too wide: it covers mail, banking or sign-in hosts`;
+    const l = d.toLowerCase();
+    if (
+      /^(co|com|net|org|gov|ac|edu|ne|or|go|gob|gouv|me|ltd|plc|id)\.[a-z]{2}$/.test(l) ||
+      MULTI_TENANT.some((r) => l === r || r.endsWith(`.${l}`)) || l === "github.io"
+    ) return `${d} is too wide: many unrelated sites live under it`;
     const url = `https://${d}/`;
     if (sensitiveHost(url) || loginOnlyHost(url)) return `${d} is a mail, banking or sign-in host`;
     for (const [other, ds] of Object.entries(REGISTRY_DOMAINS)) {

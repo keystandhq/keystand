@@ -81,7 +81,7 @@ export async function verifyBundle(
   } catch {
     throw new FeedError("bundle is not JSON");
   }
-  if (!isObj(b) || b.format !== FEED_FORMAT || !Number.isInteger(b.version) || !isObj(b.recipes)) {
+  if (!isObj(b) || b.format !== FEED_FORMAT || !Number.isSafeInteger(b.version) || !isObj(b.recipes)) {
     throw new FeedError("unknown bundle format");
   }
   for (const [site, e] of Object.entries(b.recipes as Obj)) {

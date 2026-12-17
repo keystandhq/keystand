@@ -39,7 +39,7 @@ async function verifyBundle(data, sigText, keys) {
   if (!ok) throw new Error("no valid signature from a trusted key");
   let b;
   try { b = JSON.parse(new TextDecoder().decode(bytes)); } catch (_) { throw new Error("bundle is not JSON"); }
-  if (!b || b.format !== FEED_FORMAT || !Number.isInteger(b.version) || typeof b.recipes !== "object" || !b.recipes) {
+  if (!b || b.format !== FEED_FORMAT || !Number.isSafeInteger(b.version) || typeof b.recipes !== "object" || !b.recipes) {
     throw new Error("unknown bundle format");
   }
   for (const [site, e] of Object.entries(b.recipes)) {

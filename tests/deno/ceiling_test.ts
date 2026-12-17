@@ -232,7 +232,21 @@ Deno.test("a feed recipe for an unlisted site may not reach a known site, a sign
   assertEquals(unlistedFeedProblem("brandnew-unlisted", ["brandnew-unlisted.ai"]), null);
   assertEquals(unlistedFeedProblem("openai", ["openai.com"]), null, "a listed site is the ceiling's business");
   assert(unlistedFeedProblem("brandnew-unlisted", []) !== null, "no domains");
-  for (const d of ["openai.com", "platform.openai.com", "mail.google.com", "accounts.google.com", "de", "google.com"]) {
+  for (
+    const d of [
+      "openai.com",
+      "platform.openai.com",
+      "mail.google.com",
+      "accounts.google.com",
+      "de",
+      "google.com",
+      "com.au",
+      "co.jp",
+      "gov.uk",
+      "github.io",
+      "vercel.app",
+    ]
+  ) {
     assert(unlistedFeedProblem("brandnew-unlisted", ["brandnew-unlisted.ai", d]) !== null, d);
   }
 });

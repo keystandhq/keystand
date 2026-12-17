@@ -116,7 +116,8 @@ export async function resolveBin(name: string, pinned: string | null = null): Pr
   if (pinned) return isAbsolute(pinned) ? await firstExecutable([pinned]) : null;
   if (name.includes("/") || (isWindows && name.includes("\\"))) return await firstExecutable([name]);
   for (const dir of (Deno.env.get("PATH") ?? DEFPATH).split(pathDelimiter())) {
-    if (!dir) continue;
+    // only absolute folders: a "." on PATH would let a project's own `op` or `gh` receive a key on stdin
+    if (!dir || !isAbsolute(dir)) continue;
     const hit = await firstExecutable(exeCandidates(name).map((n) => join(dir, n)));
     if (hit) return hit;
   }
