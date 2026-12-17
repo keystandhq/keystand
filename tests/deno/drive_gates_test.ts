@@ -562,8 +562,13 @@ Deno.test({
       let n = asked();
       assertEquals(n, 3);
       r = await t.asCli("POST", "/session/start", { site: "mockdash" });
-      assertEquals([r.status, asked()], [200, n], "a site with a recipe or registry entry is never asked about");
+      assertEquals(r.status, 400, "a supported site asks too, the first time");
+      assertEquals(asked(), ++n);
       t.human.newSites = true;
+      r = await t.asCli("POST", "/session/start", { site: "mockdash" });
+      assertEquals([r.status, asked()], [200, n + 1]);
+      r = await t.asCli("POST", "/session/start", { site: "mockdash" });
+      assertEquals([r.status, asked()], [200, n + 1], "once per site");
       r = await t.asCli("POST", "/session/start", { site: "brandnewsite", domains: "brandnew.ai" });
       assertEquals(r.status, 200, JSON.stringify(r.body));
       n = asked();

@@ -265,6 +265,7 @@ async function boot() {
   const dev = `${home}/dev-recipes`;
   await Deno.mkdir(dev);
   const h = await startHelper({
+    askKnownSites: false,
     home: kr,
     places: { userRecipes: `${kr}/recipes`, devRecipes: dev, feedDir: `${kr}/feed`, bundled: null },
     registry: REG,

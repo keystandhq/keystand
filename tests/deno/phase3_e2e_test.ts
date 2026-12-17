@@ -68,6 +68,7 @@ async function setup(answer = "approve") {
   const kr = `${home}/.keyrack`;
   await Deno.mkdir(kr, { recursive: true });
   const h = await startHelper({
+    askKnownSites: false,
     home: kr,
     places: { userRecipes: `${kr}/recipes`, devRecipes: null, feedDir: `${kr}/feed`, bundled: null },
     registry: REG,
