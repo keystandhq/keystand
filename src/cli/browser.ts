@@ -4,6 +4,7 @@
 // shape, and kept in a file (~/.keystand/playwright.json, one user-level file for every folder; --to chooses the
 // Keychain, Doppler or another file). It is never printed, never on a command line, never shown to an agent.
 // The non-secret record of the pairing (which profile, when, where the token was found) is ~/.keystand/browser.json.
+import { paint } from "./ui.ts";
 import * as fs from "../core/fs.ts";
 import { join } from "../core/path.ts";
 import { env as cenv } from "../core/compat.ts";
@@ -542,7 +543,7 @@ export async function cmdPairPlaywright(c: Ctx, flags: Flags, io: PwIO = realPwI
       raw = await io.copyClick(
         profile,
         chromeDir,
-        (s) => c.out(s),
+        (s) => s.split("\n").forEach((l, i) => c.out(c.ui ? paint(c.ui, l, i ? "dim" : "bold") : l)),
         offered ? () => io.term.hidden("If nothing happens, paste here: ") : undefined,
       );
       if (offered) io.term.release?.();

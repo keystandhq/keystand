@@ -38,7 +38,7 @@ Run `keystand` as its own command, not chained or piped. A get can take a minute
 | know whether a site is supported               | `keystand recipe list`                                                                |
 | see what a get would do, changing nothing      | `keystand get <site> --dry-run`                                                       |
 | get a key, or reuse one that works             | `keystand get <site> --json`                                                          |
-| get several keys for a project                 | `keystand plan <sites or VARs> --json`, then `keystand up --json`                     |
+| get several keys for a project                 | `keystand plan <sites or VARs> --json`, then `keystand get --json`                    |
 | see what a repo needs                          | `keystand init --json`                                                                |
 | save to a vault instead of `.env`              | `keystand get <site> --to op` (or `doppler`, `bw`, ...; `keystand stores` lists them) |
 | list the keys Keystand knows                   | `keystand list --json`                                                                |

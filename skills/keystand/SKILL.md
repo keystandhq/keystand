@@ -54,7 +54,7 @@ keystand get <site> --dry-run           # what would happen (recipe, Chrome prof
 keystand plan <site|VAR>... [--json]    # before several gets: what is ready, what needs a sign-up or the user first (no names: this project's env vars)
 keystand init [path] [--yes] [--json]   # scan the repo or app folder: keys, how secrets are stored/read, a store to use
 keystand copy <VAR|--all> --from env --to doppler [--migrate] [--yes] [--json]   # move keys between stores (plan first)
-keystand up [--dry-run] [--json] [--new]  # every key .keystand.json lists: reuse first, mint only what's missing
+keystand get [--dry-run] [--json] [--new]  # no site: every key this project needs (.keystand.json); reuse first, mint only what's missing
 keystand list [--json] [--perm p] [--scope k=v] [--label 'glob']   # keys: id, label, site, stores, perms
 keystand label <id> NEW                 # rename a key (ledger only; ask the user first)
 keystand perms <key_id|site> [--json]   # what a key may do and is limited to (as recorded)
@@ -113,7 +113,7 @@ contains the key; `hint` is always null for you (`--json`). Each `delivered[]` r
 1. `keystand list --json` (or `keystand list --label 'ci-*' --json`): each key's `id`, `label`, `site`, `account`, `profile` (the Chrome profile that made it, when known), `perms`, `scope`. With several profiles, pick by `profile`: `keystand get <site> --profile EMAIL` only reuses that profile's key.
 2. Pick it: `keystand get <site> --label <label> --json` or `keystand get <site> --id <id> --json`.
 3. Or describe it: `keystand get <site> --perm ... --scope ... --json`.
-- If more than one live key matches, `get`/`up` exit 2 with `action: "ambiguous"` and `candidates`
+- If more than one live key matches, `get` exits 2 with `action: "ambiguous"` and `candidates`
   (`key_id`, `label`, `account`, `perms`, `scope`, `hint`). Choose with `--id` or `--label`, or narrow with
   `--perm`/`--scope`. If you can't tell which one the task needs, ask the user; never guess.
 - `--id` never makes a key: missing/revoked/other site → exit 2; tell the user.
@@ -125,7 +125,7 @@ contains the key; `hint` is always null for you (`--json`). Each `delivered[]` r
 Keystand knows which Chrome profile is signed in to which site, and as which site login (`keystand profiles`).
 - It picks the profile by itself when only one is signed in to the site, or the user saved a default (`keystand settings` shows `default_profile`; the user sets it, not you). Don't pass `--profile` unless asked.
 - A default that isn't connected exits 2 (`default-not-connected`): relay it; don't switch to another profile.
-- If several profiles are signed in, `get`/`up` exit 2 (`needs_human`) and list them as `profile (as site login)`,
+- If several profiles are signed in, `get` exits 2 (`needs_human`) and list them as `profile (as site login)`,
   also in `result.profiles[]`. Choose with `--account <site login>` (the login the *task* needs, e.g. the user's
   work account on that site) or `--profile <email>`. If you can't tell which one the task needs, ask the user; never guess.
 - `keystand profiles --json` (`keystand.profiles/1`): `profiles[]` (`connected`, `firstSeen`) and `sites[]` (`site`, `profile`,
@@ -146,7 +146,7 @@ Keystand knows which Chrome profile is signed in to which site, and as which sit
   call fails with a permission error, tell the user; don't assume the record is right, and don't edit perms to
   make a request match. Recording perms (`keystand perms <id> --set ...`) is the user's call.
 - `keystand perms <site>` with several keys exits 2 and lists them: ask the user which key id they mean.
-- In a repo, `.keystand.json` sites may list `"perms"` and `"scope"`; `keystand up` asks for them.
+- In a repo, `.keystand.json` sites may list `"perms"` and `"scope"`; `keystand get` asks for them.
 
 ## Cloudflare tokens (real permissions, through Cloudflare's API)
 1. `keystand perms --known cloudflare --json`: pick the least you need from `aliases[].perm` (e.g. `r2:read`,
@@ -163,7 +163,11 @@ Keystand knows which Chrome profile is signed in to which site, and as which sit
 - Never ask for `--label keystand-token-creator`: that is Keystand's own token for making tokens.
 - `keystand revoke <id> --yes` deletes the token at Cloudflare (ask first); `keystand perms <id> --verify` re-reads it.
 
-## A whole repo (`keystand init`, `keystand up`)
+## A whole repo (`keystand get`)
+In a project with a `.keystand.json`, `keystand get --json` gets every key it lists. Without one, run
+`keystand init --yes` first (or ask the user to run `keystand get` in their terminal). `keystand up` is the old name
+for `keystand get` with no site.
+
 - `keystand init --json` scans `.env.example`/`.env.sample`/`.env.template`/`.env.tpl`, `.env*` names (never
   values), code (`process.env.X`, `os.environ[...]`, `os.getenv`, `ENV[...]`, `std::env::var`, `os.Getenv`)
   and `${{ secrets.X }}` in workflows; maps names to recipes; picks a vault only if the user's global config
@@ -181,7 +185,7 @@ Keystand knows which Chrome profile is signed in to which site, and as which sit
 - `keystand copy --all --from env --to doppler --json` prints the plan (`keystand.copy/1`, exit 2): show it and ask.
   `--yes` copies keys Keystand tracks; keys it didn't make need the user's yes (`--include-untracked --yes` only
   after they agree). `--migrate` removes the old copy only after the new one is verified. No values are ever shown.
-- `keystand up --json` prints a list of `keystand.result/1` (one per site). Exit 0 all ok, 3 partial, 2 needs a
+- `keystand get --json` (no site) prints a list of `keystand.result/1` (one per site). Exit 0 all ok, 3 partial, 2 needs a
   human (relay each `human.action`), 1 error. Nothing is minted if any store isn't ready.
 - Vaults deliver keys to the app, not Keystand: start the app with the printed run command
   (`doppler run -- …`, `op run --env-file .env.tpl -- …`, or the framework's own `.env` loading).
@@ -211,7 +215,7 @@ Keystand knows which Chrome profile is signed in to which site, and as which sit
   Never rotate `keystand-token-creator`.
 
 ## Several keys at once
-Before a batch of gets (a new project, `keystand up`, a list of env vars), run `keystand plan <sites or VARs> --json`
+Before a batch of gets (a new project, a bare `keystand get`, a list of env vars), run `keystand plan <sites or VARs> --json`
 once. It reads only what Keystand knows (no site, no tab, no key) and sorts the sites into `ready`, `you_first`,
 `cant` and `not_learned`, plus `beforeYouStart` (one checklist, no repeats). Exit 0 means some sites can start now
 (`startNow`; `status` is `ok` or `partly_ready`), exit 2 that none can without the user. Show the user the

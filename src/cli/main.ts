@@ -563,6 +563,7 @@ usage:
   keystand setup [--json]             once per machine: helper + extension, approvals, telemetry, let your coding agent run keystand (a human at a terminal)
   keystand tour [deepgram|weather] [--city NAME] [--profile EMAIL] [--json] [--reset]   first run: get a first key and use it once (Deepgram says a line, WeatherAPI gives the weather); an agent gets the steps
   keystand init [path] [--yes] [--json] [--store S] [--wiring runner|env] [--apply-wiring] [--op-vault V]   (a repo or app folder)
+  keystand get [--dry-run] [--json] [--new] [--account A]   (no site: every key this project needs; up is the same, for scripts)
   keystand up [--dry-run] [--json] [--new] [--account A]   (get every key .keystand.json lists)
   keystand copy <id|label|VAR|--all> --from S --to T [--migrate] [--include-untracked] [--site S] [--yes] [--json]
   keystand doctor [--json]            helper, extension, config, stores, ledger
@@ -596,7 +597,7 @@ get keys
   keystand get <site> --dry-run   what a get would do, without doing it
   keystand terms <site>           what signing up for the site means agreeing to
   keystand add <site>             save a key you already have, typed where nothing shows
-  keystand init | keystand up     set up a project, then get every key it needs
+  keystand get                    every key this project's code needs
 
 your keys
   keystand list                   every key Keystand knows
@@ -759,6 +760,7 @@ async function dispatch(argv: string[]): Promise<number> {
       case "check":
         return await next.cmdCheck(c, rest1, a.flags);
       case "get":
+        if (!rest1.length) return await (await import("./get_all.ts")).cmdGetAll(c, a.flags);
         return a.flags["--dry-run"]
           ? await next.cmdGetDry(c, rest1, a.flags, a.multi)
           : await p4.cmdGet(c, rest1, a.flags, a.multi);

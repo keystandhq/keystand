@@ -15,6 +15,7 @@ import { readText } from "../core/fs.ts";
 import { join } from "../core/path.ts";
 import type { Term } from "./settings.ts";
 import { done, failed } from "./outcome.ts";
+import { paint, type Ui } from "./ui.ts";
 
 /** What to run once the yes is there. */
 async function nextStep(c: Ctx): Promise<string> {
@@ -41,9 +42,18 @@ export const TERMS_LINE = "Terms: https://keystand.dev/terms/";
 export const QUESTION = "Let Keystand use your Chrome?";
 
 /** The one way setup and consent ask yes or no: Enter or y is yes, n is no. No answer at all (Ctrl-D) is no. */
-export function enterForYes(term: Term, pad = "     "): boolean {
+export function enterForYes(term: Term, pad = "     ", ui: Ui | null = null): boolean {
+  const q = ui
+    ? [
+      paint(ui, "Press", "dim"),
+      paint(ui, "Enter", "cyan"),
+      paint(ui, "for yes, or", "dim"),
+      paint(ui, "n", "cyan"),
+      paint(ui, "for no:", "dim"),
+    ].join(" ")
+    : "Press Enter for yes, or n for no:";
   for (let i = 0; i < 3; i++) {
-    const raw = term.ask(`${pad}Press Enter for yes, or n for no:`);
+    const raw = term.ask(pad + q);
     if (raw === null) return false;
     const a = raw.trim().toLowerCase();
     if (a === "" || a === "y" || a === "yes") return true;
@@ -138,12 +148,12 @@ export async function cmdConsent(
  * `step` is setup's "1/3  " in front of the question; without it (`keystand consent`) the terms line is shown. */
 export async function askConsent(c: Ctx, term: Term, now = () => Date.now(), step = ""): Promise<boolean> {
   const pad = "     ";
-  c.out(step + QUESTION);
+  c.out(step + (c.ui ? paint(c.ui, QUESTION, "bold") : QUESTION));
   c.out("");
   for (const l of DISCLOSURE) c.out(pad + l);
   if (!step) c.out(pad + TERMS_LINE);
   c.out("");
-  if (!enterForYes(term, pad)) return false;
+  if (!enterForYes(term, pad, c.ui ?? null)) return false;
   await recordTerminalConsent(c.home, TERMS_VERSION, now());
   return true;
 }
