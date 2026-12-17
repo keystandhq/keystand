@@ -598,7 +598,7 @@ html{scroll-padding-top:var(--hdr)}
 }
 @media(max-width:340px){.nav-gh{display:none}}
 @media(max-width:859px){
-  .prop{height:calc(100svh - var(--hdr) - var(--tabbar));min-height:480px;box-sizing:border-box;padding:12px 0 10px;overflow:hidden}
+  .prop{height:calc(100svh - var(--hdr) - var(--tabbar));min-height:480px;box-sizing:border-box;padding:14px 0 10px;overflow:hidden}
   .prop>.wrap{height:100%}
   .prop-grid{height:100%;grid-template-rows:auto auto auto minmax(120px,1fr) auto}
   .prop-tag{margin-bottom:8px}
@@ -607,6 +607,7 @@ html{scroll-padding-top:var(--hdr)}
   .prop-stage{container-type:size;min-height:0;display:flex;justify-content:center;align-items:center;margin:2px 0 8px}
   .prop-video{width:min(100cqw,calc(100cqh * .8));flex:none}
   .prop .prop-cap{font-size:13px;line-height:1.4}
+  .prop-links{margin-top:6px;font-size:14px}
 }
 @media(max-width:859px) and (pointer:coarse){
   html:has(.prop){scroll-snap-type:y mandatory}

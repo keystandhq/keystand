@@ -188,9 +188,9 @@ Deno.test("homepage: the HERO_LINES headline, bold not italic, three value props
     assert(home.includes("<title>Keystand: API keys for AI agents, fetched from your browser</title>"));
     for (
       const h of [
-        "Don&#39;t let API keys be your bottleneck.",
-        "Manage your keys securely, from fetching to rotation to revoking.",
-        "An open-source tool for fetching your API keys.",
+        "Never wait on an API key.",
+        "From fetch to revoke.",
+        "Open source, end to end.",
       ]
     ) {
       assert(home.includes(`<h2>${h}</h2>`), `value prop: ${h}`);
