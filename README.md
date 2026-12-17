@@ -147,6 +147,7 @@ problem, see [SECURITY.md](SECURITY.md) too.
 
 | | |
 | --- | --- |
+| 🤖 [For AI agents](docs/agents.md) | how an agent operates Keystand: the commands, exit codes, rules, MCP and the skill |
 | 📘 [Using Keystand](docs/guide.md) | privacy, where keys go, permissions, profiles, rotating, the ledger, revoking |
 | ⌨️ [Commands](docs/cli.md) | every command and flag |
 | ⚙️ [Settings](docs/settings.md) | what agents may do without asking |
