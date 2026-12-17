@@ -61,6 +61,11 @@ function Install-Keystand {
     $prefix = "https://github.com/$Repo/releases/tag/v"
     if (-not $loc.StartsWith($prefix)) { Die 'could not find the latest release (set KEYSTAND_VERSION)' }
     $version = $loc.Substring($prefix.Length)
+    # "latest" comes from an unsigned redirect: an old release is validly signed, so refuse to be sent back to one
+    $minVersion = [version]'1.0.11'
+    if ($version -match '^\d+\.\d+\.\d+$' -and [version]$version -lt $minVersion) {
+      Die "GitHub says the latest Keystand is $version, but this installer expects $minVersion or newer; not installing"
+    }
   }
   if ($version -notmatch '^[0-9][0-9A-Za-z.\-]*$') { Die "not a version: $version" }
 

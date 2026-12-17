@@ -128,6 +128,8 @@ export interface Session {
   mintAt?: number; // when this session's approved `click <ref> --mint` ran (readkey needs it; one key per mint)
   mintApproval?: string | null; // the mint_approval mode that approved that click without a person ("trusted")
   signinEvents?: Obj[];
+  /** The folder the session was started in: its .keystand.json applies for the whole session, whatever a later call says. */
+  cwd?: string | null;
   /** The site's own key regex (patterns/<site>.json via keyRegexFor): every string of agent-facing drive and learn
    * output that fully matches it is masked, however short (core/patterns.ts siteKeyMasker). Null: none known. */
   keyMask?: string | null;
@@ -1183,6 +1185,7 @@ export class Helper {
             kind: "other-extension",
           });
         }
+        const extension = p.extension;
         this.pending.delete(code);
         this.paired = this.paired.filter((x) => x.profile !== p.profile || p.profile === "unknown");
         this.paired.push({
@@ -1194,7 +1197,7 @@ export class Helper {
           version: p.version,
         });
         await this.savePairings();
-        return json(200, { ok: true, profile: p.profile, engine: p.engine, version: p.version });
+        return json(200, { extension, ok: true, profile: p.profile, engine: p.engine, version: p.version });
       }
       case "/pair/revoke": {
         const before = this.paired.length;
@@ -1214,6 +1217,7 @@ export class Helper {
           b.domains === undefined ? undefined : b.domains,
           typeof b.profile === "string" ? b.profile : null,
         );
+        if (typeof s !== "string" && typeof b.cwd === "string" && isAbsolute(b.cwd)) s.cwd = b.cwd;
         return typeof s === "string" ? json(400, { error: s }) : json(200, this.sessionView(s));
       }
       case "/session/end": {
@@ -1298,6 +1302,14 @@ export class Helper {
         }
         const target = await this.route(typeof b.profile === "string" ? b.profile : null, null);
         if (target.error) return json(409, { error: target.error, kind: target.kind });
+        // "confirm: human" is only a field in the request: the person says yes in the popup
+        const ok = await p3.approve(this, {
+          kind: "drive-grant",
+          site: "debug",
+          title: "A screenshot of Keystand's work tab was requested.",
+          detail: "Approve only if you just ran `keystand debug screenshot` yourself.",
+        }, target.target ?? null);
+        if (!ok.ok) return json(403, { error: `screenshot not approved: ${ok.why}`, kind: "needs-approval" });
         const r = await this.dispatch("debug-screenshot", {}, { profile: target.target, seconds: 30 });
         return r.error ? json(502, { error: r.error }) : json(200, r.data ?? {});
       }
@@ -1471,6 +1483,15 @@ export class Helper {
         if (!ok.ok) return tup(403, { error: `click not approved: ${ok.why}`, kind: "needs-approval" });
       }
     }
+    if ((cmd === "signin" || signinFill) && s.hostile) {
+      const ok = await p3.approve(this, {
+        kind: "drive-grant",
+        site: s.site,
+        title: `A page tried to give your agent instructions. Let it sign in to ${s.site} anyway?`,
+        detail: "Keystand saw hidden text addressed to AI agents in this session. Deny unless you know why.",
+      }, s.profile ?? null);
+      if (!ok.ok) return tup(403, { error: `sign-in not approved: ${ok.why}`, kind: "needs-approval" });
+    }
     if ((cmd === "snapshot" || cmd === "look") && s.keyMask) {
       args.maskRegex = s.keyMask; // masked in the page too, so a recorded selector never carries a key
     }
@@ -1504,7 +1525,7 @@ export class Helper {
           : cmd === "open" || cmd === "openlink" || cmd === "readkey" || signinFill
           ? 60
           : 30,
-        policyStart: typeof b.cwd === "string" && isAbsolute(b.cwd) ? b.cwd : null,
+        policyStart: s.cwd ?? (typeof b.cwd === "string" && isAbsolute(b.cwd) ? b.cwd : null),
       });
     } finally {
       if (args.mint) this.inflightMint--;

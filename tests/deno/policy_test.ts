@@ -447,11 +447,12 @@ Deno.test("gatedApprove: each approval setting stands in for the popup only in i
   const home = await Deno.makeTempDir();
   allowTestRoots(home);
   const popups: string[] = [];
+  let connected = ["me@example.com"];
   // deno-lint-ignore no-explicit-any
   const h: any = {
     o: { home, approvalSeconds: 1 },
     route: () => Promise.resolve({ target: "me@example.com" }),
-    connected: () => ["me@example.com"],
+    connected: () => connected,
     log: () => {},
     dispatch: (_cmd: string, a: { kind: string }) => {
       popups.push(a.kind);
@@ -531,10 +532,18 @@ Deno.test("gatedApprove: each approval setting stands in for the popup only in i
     assertEquals(popups.length, expect ? 0 : 1, label);
     if (expect) assert(r.by && r.why.includes("approved by setting"), label);
   }
-  // terminal: no popup, refused unless the CLI asked a person (terminal_yes)
+  // terminal with the extension connected: a typed yes is only a request field, so the popup decides
   await set({ mint_approval: "terminal" });
   popups.length = 0;
   const tr = (m: string) => m === "trusted";
+  assertEquals(
+    (await gatedApprove(h, card("drive-mint"), { setting: "mint_approval", trusted: tr, terminalYes: true })).ok,
+    false,
+  );
+  assertEquals(popups.length, 1);
+  // with no extension to ask in: refused unless the CLI asked a person (terminal_yes)
+  connected = [];
+  popups.length = 0;
   assertEquals((await gatedApprove(h, card("drive-mint"), { setting: "mint_approval", trusted: tr })).terminal, true);
   assertEquals(
     (await gatedApprove(h, card("drive-mint"), { setting: "mint_approval", trusted: tr, terminalYes: true })).ok,

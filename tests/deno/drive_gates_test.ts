@@ -589,7 +589,19 @@ Deno.test({
 });
 
 Deno.test("drive: the buttons that can give another app access", () => {
-  for (const s of ["Authorize", "Authorise app", "Grant access", "Approve", "Install", "Allow access", " allow"]) {
+  for (
+    const s of [
+      "Authorize",
+      "Authorise app",
+      "Grant access",
+      "Approve",
+      "Install",
+      "Allow access",
+      " allow",
+      "Yes, authorize",
+      "Continue and allow access",
+    ]
+  ) {
     assert(GRANT.test(s), s);
   }
   for (const s of ["Create key", "API keys", "Copy", "Continue", "Installation docs", "Authorization settings"]) {

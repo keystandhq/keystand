@@ -400,6 +400,7 @@ export async function cmdSetup(c: Ctx, rest: string[], flags: Flags, io: SetupIO
           const [pc, r] = await io.call("POST", "/pair/confirm", { code }, 10000);
           if (pc === 200) {
             c.out(`   paired: Chrome profile ${r?.profile ?? "?"}`);
+            if (r?.extension) c.out(`   extension id: ${r.extension} (it should be Keystand in chrome://extensions)`);
             s = await gather(c, io);
             break;
           }
