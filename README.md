@@ -76,8 +76,8 @@ Cite files and lines, say what you didn't check, and end with whether you would 
 curl -fsSL https://keystand.dev/install.sh | sh
 ```
 
-> It checks the release signature first. Windows 10/11 x64: `irm https://keystand.dev/install.ps1 | iex` (not yet run
-> on Windows hardware, [docs/windows.md](docs/windows.md)). From a checkout, with [Deno](https://deno.com) 2:
+> It checks the release signature first. Windows 10/11 x64: `irm https://keystand.dev/install.ps1 | iex` (not yet run on
+> Windows hardware, [docs/windows.md](docs/windows.md)). From a checkout, with [Deno](https://deno.com) 2:
 > `deno task compile`.
 
 **2. Connect it to Chrome.** Either way works; pick one.
@@ -91,7 +91,8 @@ curl -fsSL https://keystand.dev/install.sh | sh
   keystand pair playwright   # click Copy when the extension's page opens
   ```
 
-  New keys ask for a `yes` in your terminal. Step by step: [keystand.dev/docs/guides/playwright](https://keystand.dev/docs/guides/playwright/).
+  New keys ask for a `yes` in your terminal. Step by step:
+  [keystand.dev/docs/guides/playwright](https://keystand.dev/docs/guides/playwright/).
 
 - **With the Keystand extension** (approvals in a popup). Open `chrome://extensions`, turn on Developer mode, choose
   **Load unpacked** and pick the extension folder the installer printed (`extension/` in a checkout), then:
@@ -106,18 +107,18 @@ curl -fsSL https://keystand.dev/install.sh | sh
 keystand get groq        # GROQ_API_KEY goes to .env (and your Keychain)
 ```
 
-Keystand prints the name and where the key went, never the value. `keystand init` sets up a whole project, and
-`keystand tour` walks you through your first key: Deepgram reads you a welcome line out loud.
+Keystand prints the name and where the key went, never the value. `keystand get` on its own gets every key a project
+needs, and `keystand tour` walks you through your first key: Deepgram reads you a welcome line out loud.
 
 ## What it does, and what it never does
 
-| ✅ Keystand will | 🚫 Keystand never |
-| --- | --- |
-| open the site's key page in **your** browser, press the buttons a recipe lists, and read the new key | shows a key to the agent |
-| save it where you choose: `.env`, Keychain, 1Password, Bitwarden, Doppler, Vault, cloud secret managers, deploy secrets ([stores](docs/stores.md)) | types, reads or stores a password |
-| remember every key it made, reuse keys that still work, rotate them, and delete them on the site when you're done | solves or gets around a CAPTCHA |
-| sign in or sign up for you, only when [your settings](docs/settings.md) allow it | enters payment details or accepts a paid plan |
-| | clicks or types anywhere but the recipe's own site and its sign-in pages |
+| ✅ Keystand will                                                                                                                                   | 🚫 Keystand never                                                        |
+| -------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| open the site's key page in **your** browser, press the buttons a recipe lists, and read the new key                                               | shows a key to the agent                                                 |
+| save it where you choose: `.env`, Keychain, 1Password, Bitwarden, Doppler, Vault, cloud secret managers, deploy secrets ([stores](docs/stores.md)) | types, reads or stores a password                                        |
+| remember every key it made, reuse keys that still work, rotate them, and delete them on the site when you're done                                  | solves or gets around a CAPTCHA                                          |
+| sign in or sign up for you, only when [your settings](docs/settings.md) allow it                                                                   | enters payment details or accepts a paid plan                            |
+|                                                                                                                                                    | clicks or types anywhere but the recipe's own site and its sign-in pages |
 
 Phone codes, passkeys and authenticator codes stay with you too. Your job: stay logged in to the sites you use, and
 decide in `keystand settings` what agents may do without asking.
@@ -145,23 +146,24 @@ problem, see [SECURITY.md](SECURITY.md) too.
 
 ## Documentation
 
-| | |
-| --- | --- |
+|                                    |                                                                                    |
+| ---------------------------------- | ---------------------------------------------------------------------------------- |
 | 🤖 [For AI agents](docs/agents.md) | how an agent operates Keystand: the commands, exit codes, rules, MCP and the skill |
-| 📘 [Using Keystand](docs/guide.md) | privacy, where keys go, permissions, profiles, rotating, the ledger, revoking |
-| ⌨️ [Commands](docs/cli.md) | every command and flag |
-| ⚙️ [Settings](docs/settings.md) | what agents may do without asking |
-| 🗄️ [Stores](docs/stores.md) | where keys can go |
-| 📜 [Recipes](docs/recipes.md) | the format, the signed feed, teaching a new site |
-| 📊 [Telemetry](docs/telemetry.md) | the anonymous usage data and how to turn it off |
+| 📘 [Using Keystand](docs/guide.md) | privacy, where keys go, permissions, profiles, rotating, the ledger, revoking      |
+| ⌨️ [Commands](docs/cli.md)         | every command and flag                                                             |
+| ⚙️ [Settings](docs/settings.md)    | what agents may do without asking                                                  |
+| 🗄️ [Stores](docs/stores.md)        | where keys can go                                                                  |
+| 📜 [Recipes](docs/recipes.md)      | the format, the signed feed, teaching a new site                                   |
+| 📊 [Telemetry](docs/telemetry.md)  | the anonymous usage data and how to turn it off                                    |
 
 <details>
 <summary><b>More: upgrading, history, roadmap, contributing</b></summary>
 
-- [Teardown](docs/teardown.md), [Upgrading from Keyrack or KeyGal](docs/upgrading.md), [early notes](docs/history.md), [roadmap](docs/roadmap.md).
+- [Teardown](docs/teardown.md), [Upgrading from Keyrack or KeyGal](docs/upgrading.md), [early notes](docs/history.md),
+  [roadmap](docs/roadmap.md).
 - Working on Keystand: [CONTRIBUTING.md](CONTRIBUTING.md), [docs/repo-layout.md](docs/repo-layout.md),
-  [docs/testing.md](docs/testing.md). Run `tools/test_quick.sh` while you work and `tools/test_full.sh` before you
-  push; both fetch the recipes for you (`deno task recipes`).
+  [docs/testing.md](docs/testing.md). Run `tools/test_quick.sh` while you work and `tools/test_full.sh` before you push;
+  both fetch the recipes for you (`deno task recipes`).
 
 </details>
 

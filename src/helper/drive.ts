@@ -16,6 +16,8 @@
 //
 // No response here ever carries a key value (noKeys on everything that came from a page).
 import { resolveRecipe } from "../core/resolve.ts";
+import { ledgerFor } from "../core/db.ts";
+import * as labels from "../core/labels.ts";
 import { ConfigError } from "../core/config.ts";
 import { keyRe, pyMatch, SITE_RE } from "../core/patterns.ts";
 import { keyRegexOf } from "../learn/hooks.ts";
@@ -186,6 +188,8 @@ export async function driveExtraPre(h: Helper, s: Session, cmd: string, b: Obj, 
  * history at readkey. The job then carries mint: {prefix}. */
 export async function mintClickPre(h: Helper, s: Session, b: Obj, args: Obj): Promise<Res | null> {
   if (s.learn) return [409, { error: "while learning, the create click is `keystand learn mint <ref>`" }];
+  const taken = await nameTaken(h, s);
+  if (taken) return taken;
   const name = s.snap?.refs?.[String(b.ref)]?.name ?? "?";
   const ok = await gatedApprove(h, {
     kind: "drive-mint",
@@ -217,6 +221,28 @@ export async function mintClickPre(h: Helper, s: Session, b: Obj, args: Obj): Pr
   };
   s.mintApproval = ok.by ?? null; // readkey records "mint approved by setting (trusted)" in the key's history
   return null;
+}
+
+/** Before the create click: the session's {label} is the new key's name, and no two keys on a site may share one (a
+ * second key from the same session would). */
+async function nameTaken(h: Helper, s: Session): Promise<Res | null> {
+  if (!s.label) return null;
+  const lg = ledgerFor(h.o.home);
+  let known: Obj[];
+  try {
+    known = await lg.load();
+  } finally {
+    (lg as { close?: () => void }).close?.();
+  }
+  const [recipe] = await resolveRecipe(s.site, { ...h.o.places, warn: () => {} });
+  const clash = labels.nameClash(known, s.site, s.label, labels.nameAlone(recipe));
+  if (!clash) return null;
+  const free = labels.suggestLabel(known, s.site, s.label, recipe);
+  return [409, {
+    error: `a ${s.site} key may already be named ${s.label}; nothing was made. ${free} is free: ` +
+      `keystand session end, then keystand session start ${s.site} --label ${free}`,
+    kind: "label-taken",
+  }];
 }
 
 /** readkey's answer: the key goes to the stores (never back to the caller). */

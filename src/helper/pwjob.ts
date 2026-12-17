@@ -5,7 +5,7 @@
 // The key comes back on the pipe once, into this process's memory: never a command line, never the child's environment,
 // never a log. The child's environment is built from scratch (a short allowlist), not inherited.
 import { type BrowserConfig, chromeAccount, pwPairings, readBrowser } from "../cli/browser.ts";
-import { resolveBin } from "./stores/runner.ts";
+import { outputOf, resolveBin } from "./stores/runner.ts";
 import { v1ToV2 } from "../core/recipe/convert.ts";
 import { isV2 } from "../core/recipe/types.ts";
 import { cleanLayers } from "../core/layers.ts";
@@ -102,7 +102,7 @@ export const realSpawn: Spawn = async (cmd, args, o) => {
   const w = p.stdin.getWriter();
   await w.write(new TextEncoder().encode(o.stdin));
   await w.close();
-  const r = await p.output();
+  const r = await outputOf(p);
   clearTimeout(timer);
   clearTimeout(hard);
   return {
@@ -188,7 +188,8 @@ export async function pwProfileFor(
   if (o.made === null && all.length > 1) {
     return {
       error:
-        `this key's record doesn't say which Chrome made it, and several are paired (${list()}), so nothing was run`,
+        `this key's record doesn't say which Chrome made it, and several are paired (${list()}), so nothing was run. ` +
+        "If you know which one made it, say so: --profile <email>",
     };
   }
   return { profile: cfg.playwright?.profile ?? null };

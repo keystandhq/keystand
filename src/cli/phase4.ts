@@ -165,6 +165,9 @@ export function forwardedEnv(fl: Flow): Obj {
   return out;
 }
 
+/** revoke / match: only a --profile typed for this command names a Chrome (never the environment's). */
+const namedProfile = (f: Flags) => (str(f, "--profile") ? { profile: str(f, "--profile") } : {});
+
 const profile = (f: Flags) => str(f, "--profile") ?? env("PROFILE") ?? null;
 
 // ---------------------------------------------------------------- get
@@ -195,7 +198,71 @@ export async function withProgress<T>(c: Ctx, site: string, fn: () => Promise<T>
   }
 }
 
+/** How long the CLI waits for a get's answer: the browser's 6 minutes, what follows the mint in the helper (90 s) and
+ * a margin, so the helper's own answer comes first (tests shorten it). */
+export const getWait = { ms: 480_000 };
+
+async function ledgerRows(fl: Flow): Promise<Obj[] | null> {
+  let t: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      fl.ledger.load(),
+      new Promise<null>((r) => t = setTimeout(() => r(null), 5000)),
+    ]);
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(t);
+  }
+}
+
+/** A get the helper never answered. What the ledger gained for the site since the get began says whether a key was
+ * made; the advice never is to run the get again as it was, which could make a second key. */
+export function getTimedOut(
+  site: string,
+  label: string | null,
+  before: Obj[] | null,
+  after: Obj[] | null,
+): Obj {
+  const had = new Set((before ?? []).map((e) => e?.id));
+  const mine = before && after
+    ? after.filter((e) => e?.site === site && !had.has(e?.id) && (label === null || e?.label === label))
+    : [];
+  const made = mine.filter((e) => e?.status === "active");
+  const lead = `Keystand didn't answer in ${elapsedText(getWait.ms)}`;
+  let text: string, then: string, fields: Obj;
+  if (made.length === 1) {
+    const id = made[0].id;
+    text = `${lead}, but a new ${site} key was made (id ${id}). Don't make another one: see where it is with ` +
+      `\`keystand where ${id}\`, and if a place is missing run \`keystand sync\``;
+    then = `keystand where ${id}`;
+    fields = { key_id: id, label: made[0].label ?? null, key_exists: true, nothing_created: false };
+  } else if (mine.length) {
+    text = `${lead}, and a ${site} key may have been made. Don't run the get again yet: look at \`keystand list\` ` +
+      `and the keys page on ${site} first`;
+    then = "keystand list";
+    fields = { key_exists: null, nothing_created: false };
+  } else {
+    text = `${lead}. No new ${site} key is recorded so far, but the run may still be going in Chrome: wait a few ` +
+      `minutes and check \`keystand list\` and the keys page on ${site} before running a get again`;
+    then = "keystand list";
+    fields = { key_exists: null };
+  }
+  return {
+    ...result("needs_human", { action: "timeout", site, human: human(text, then) }),
+    ...fields,
+    safe_to_rerun: false,
+  };
+}
+
+const isTimeout = (x: unknown) => (x as Error)?.name === "TimeoutError";
+
 export async function requestGet(c: Ctx, fl: Flow, site: string, o: Obj, quiet: boolean): Promise<Obj> {
+  const before = await ledgerRows(fl);
+  const timedOut = async () => {
+    T.note({ kind: "timeout" });
+    return getTimedOut(site, o.label ?? null, before, await ledgerRows(fl));
+  };
   const body: Obj = {
     site,
     env: resolve(o.env ?? ".env"),
@@ -209,14 +276,16 @@ export async function requestGet(c: Ctx, fl: Flow, site: string, o: Obj, quiet: 
     ...(o.perms?.length ? { perms: [...o.perms] } : {}),
     ...(o.scope && Object.keys(o.scope).length ? { scope: { ...o.scope } } : {}),
     ...(o.label != null ? { label: o.label } : {}),
+    ...(o.nameAs ? { name_as: o.nameAs } : {}), // names a new key after this word, not the folder
     ...(o.keyId != null ? { key_id: o.keyId } : {}),
     ...(o.profile ? { profile: o.profile } : {}),
     ...(o.account ? { account: o.account } : {}),
   };
   let st: number, r: any;
   try {
-    [st, r] = await withProgress(c, site, () => call(c.home, "POST", "/p4/get", body, 400_000));
+    [st, r] = await withProgress(c, site, () => call(c.home, "POST", "/p4/get", body, getWait.ms));
   } catch (x) {
+    if (isTimeout(x)) return await timedOut();
     if (!(x instanceof HelperDown)) throw x;
     T.note({ kind: "helper-down" });
     return result("needs_human", {
@@ -239,9 +308,10 @@ export async function requestGet(c: Ctx, fl: Flow, site: string, o: Obj, quiet: 
         [st, r] = await withProgress(
           c,
           site,
-          () => call(c.home, "POST", "/p4/get", { ...body, terminal_yes: true }, 400_000),
+          () => call(c.home, "POST", "/p4/get", { ...body, terminal_yes: true }, getWait.ms),
         );
       } catch (x) {
+        if (isTimeout(x)) return await timedOut();
         if (!(x instanceof HelperDown)) throw x;
         [st, r] = [503, { error: "the helper stopped answering" }];
       }
@@ -603,7 +673,7 @@ export async function cmdRevoke(
       c.home,
       "POST",
       "/p4/revoke",
-      { id: e.id, cwd: Deno.cwd(), yes: true, ...(ttyYes ? { terminal_yes: true } : {}) },
+      { id: e.id, cwd: Deno.cwd(), yes: true, ...namedProfile(f), ...(ttyYes ? { terminal_yes: true } : {}) },
       300_000,
     );
   } catch (x) {
@@ -624,7 +694,7 @@ export async function cmdRevoke(
         c.home,
         "POST",
         "/p4/revoke",
-        { id: e.id, cwd: Deno.cwd(), yes: true, terminal_yes: true },
+        { id: e.id, cwd: Deno.cwd(), yes: true, ...namedProfile(f), terminal_yes: true },
         300_000,
       );
       r = r && typeof r === "object" ? r : {};
@@ -648,7 +718,7 @@ export async function cmdMatch(c: Ctx, pos: string[], f: Flags): Promise<number>
   if (!pos[0]) throw new UsageError("match <id>");
   let st: number, r: any;
   try {
-    [st, r] = await call(c.home, "POST", "/p4/match", { id: pos[0], cwd: Deno.cwd() }, 200_000);
+    [st, r] = await call(c.home, "POST", "/p4/match", { id: pos[0], cwd: Deno.cwd(), ...namedProfile(f) }, 200_000);
   } catch (x) {
     if (!(x instanceof HelperDown)) throw x;
     c.err("keystand: Keystand isn't running (keystand start)");
@@ -1154,20 +1224,11 @@ function rotator(c: Ctx, fl: Flow, f: Flags, recipes: Obj): Rotator {
   return new Rotator(fl, {
     recipes,
     mint: async (old, label, mo) => {
-      // The new key gets its own, short name on the site: some sites (npm) refuse a second key with the same name, and
-      // a recipe that finds a row by name needs exactly one row to show it. It must pass labels.check, which refuses
-      // 24+ characters mixing letters and digits (as the old key's automatic label does), so it is built short:
-      // keystand-<site>-r<time>. The rotation puts the old key's label back on the ledger row (adoptNew keeps this
-      // name as siteLabel, which the revoke finds the row by).
-      const t = Math.floor(Date.now() / 1000).toString(36);
-      let lbl: string | null = null;
-      for (const base of [`keystand-${old.site}-r${t}`, `ks-${String(old.site).slice(0, 10)}-r${t}`]) {
-        try {
-          labels.check(base);
-          lbl = base;
-          break;
-        } catch { /* too long or key-like: try the shorter */ }
-      }
+      // The new key gets its own name on the site, decided here, before anything is made (labels.rotatedLabel). The
+      // rotation puts the old key's label back on the ledger row (adoptNew keeps this name as siteLabel, which a
+      // revoke finds the row by).
+      const recipe = recipes[old.site] ?? (await resolveRecipe(old.site, { ...c.places, warn: () => {} }))[0];
+      const lbl = labels.rotatedLabel(await fl.ledger.load(), old, Deno.cwd(), recipe);
       void label;
       const [p, s] = perms.known(old) ? perms.of(old) : [[], {}];
       if (old.apiMinted === "cloudflare") {

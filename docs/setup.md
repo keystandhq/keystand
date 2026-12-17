@@ -18,7 +18,7 @@ Keystand setup
 
      Press Enter for yes, or n for no:
 
-2/3  How much can your agent do on its own?
+2/3  How much should Keystand do for you?
 
      1  Everything: sign up and accept sites' terms, make keys, delete the keys it made
      2  Make keys, but ask me before signing up or deleting

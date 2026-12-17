@@ -143,7 +143,7 @@ export function realIO(c: Ctx, profile: string | null = null, deps: PlanDeps = {
     get: async (site, quiet, fresh) => {
       const fl = await flowFor(c.home, { cwd: Deno.cwd(), places: c.places });
       try {
-        return await requestGet(c, fl, site, { env: ".env", profile, isNew: !!fresh }, quiet);
+        return await requestGet(c, fl, site, { env: ".env", profile, isNew: !!fresh, nameAs: "tour" }, quiet);
       } finally {
         closeFlow(fl);
       }

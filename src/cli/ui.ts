@@ -44,8 +44,8 @@ export function detect(stream: "stdout" | "stderr"): Ui | null {
   }
 }
 
-export type Style = "bold" | "dim" | "red" | "green" | "yellow" | "blue";
-const CODE: Record<Style, number> = { bold: 1, dim: 2, red: 31, green: 32, yellow: 33, blue: 34 };
+export type Style = "bold" | "dim" | "red" | "green" | "yellow" | "blue" | "cyan";
+const CODE: Record<Style, number> = { bold: 1, dim: 2, red: 31, green: 32, yellow: 33, blue: 34, cyan: 36 };
 
 export const paint = (ui: Ui, s: string, ...styles: Style[]) =>
   ui.color && s && styles.length ? `\x1b[${styles.map((x) => CODE[x]).join(";")}m${s}\x1b[0m` : s;

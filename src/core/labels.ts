@@ -22,14 +22,111 @@ export function check(label: unknown): string {
   return label;
 }
 
-/** The name a new key gets when none was asked for: keystand-<site>-<folder>-<date>, so two keys made the same day in
- * one folder (Deepgram and OpenRouter on the Windows run were both keystand-proj-2026-12-15) differ by site. The folder
- * is the .env's, lowercased to letters, digits and dashes, at most 24 characters ("project" when nothing is left). */
-export function defaultLabel(site: string, envDir: string, day: Date = new Date()): string {
-  const folder = (envDir.replace(/[\\/]+$/, "").split(/[\\/]/).pop() ?? "").toLowerCase().replace(/[^a-z0-9-]/g, "-")
-    .replace(/-+/g, "-").replace(/^-+|-+$/g, "").slice(0, 24).replace(/-+$/, "") || "project";
-  const s = site.toLowerCase().replace(/[^a-z0-9-]/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "site";
-  return `keystand-${s}-${folder}-${day.toISOString().slice(0, 10)}`.slice(0, 120);
+// ---------- the name of a new key ----------
+// A revoke may find the key's row on the site by its name, so no two keys on a site may share one. Every name Keystand
+// chooses is made here: keystand-<project>-<4 random characters> (keystand-myapp-k7f2). No site (it is that site's page),
+// no date (the site shows it). Everything is decided before the create click.
+
+/** `check` refuses 24+ characters that mix letters and digits, so a name with a random suffix stays under that. */
+const NAME_MAX = 23;
+const SUFFIX = "-xxxx".length;
+const SUFFIX_CHARS = "abcdefghjkmnpqrstuvwxyz23456789";
+/** At least one letter and one digit, so a later rotation can tell our suffix from a word (prod-east, keys-2026). */
+const isSuffix = (s: string) => /^[a-z0-9]{4}$/.test(s) && /[a-z]/.test(s) && /\d/.test(s);
+
+function suffix(): string {
+  for (;;) {
+    const b = crypto.getRandomValues(new Uint8Array(16));
+    let s = "";
+    for (const x of b) {
+      if (s.length < 4 && x < 8 * SUFFIX_CHARS.length) s += SUFFIX_CHARS[x % SUFFIX_CHARS.length];
+    }
+    if (isSuffix(s)) return s;
+  }
+}
+
+function slug(text: string, max: number): string {
+  return text.toLowerCase().replace(/[^a-z0-9-]/g, "-").replace(/-+/g, "-").replace(/^-+|-+$/g, "").slice(0, max)
+    .replace(/-+$/, "");
+}
+
+/** The name a new key gets when none was asked for. `project` is the project folder (a path, its last part counts) or
+ * a plain word ("tour"); nothing usable in it leaves that part out. */
+export function defaultLabel(project: string): string {
+  const folder = project.replace(/[\\/]+$/, "").split(/[\\/]/).pop() ?? "";
+  return ["keystand", slug(folder, NAME_MAX - "keystand-".length - SUFFIX), suffix()].filter(Boolean).join("-");
+}
+
+/** A key with one of these states is no longer listed on the site; with any other it may be. */
+const OFF_SITE = ["revoked", "gone"];
+
+/** Does this recipe find a key's row by the name alone? That match is a substring of the row's text. */
+export const nameAlone = (recipe: any): boolean => recipe?.revoke?.rowText === "{label}";
+
+/** The ledger row whose key may be on the site under `name` already (its label, or the name the site shows), or null.
+ * With `alone` (see nameAlone) a name inside the other one is a clash too: `prod` would match the row of `prod-2`. */
+export function nameClash<T>(entries: T[], site: string, name: string, alone: boolean): T | null {
+  const lc = name.toLowerCase();
+  for (const e of entries) {
+    const x = e as any;
+    if (!x || typeof x !== "object" || x.site !== site || OFF_SITE.includes(x.status)) continue;
+    if ([x.label, x.siteLabel].some((n) => typeof n === "string" && n.toLowerCase() === lc)) return e;
+    const shown = siteLabel(x);
+    if (alone && typeof shown === "string" && shown && (shown.includes(name) || name.includes(shown))) return e;
+  }
+  return null;
+}
+
+/** The first name from `make` that no key on the site may carry. Random names all but never need a second try. */
+export function freeLabel(entries: unknown[], site: string, alone: boolean, make: () => string): string {
+  let name = make();
+  for (let i = 0; i < 50 && nameClash(entries, site, name, alone); i++) name = make();
+  return name;
+}
+
+const shaped = (name: string, recipe: any) => recipe?.labelFormat === "snake" ? snake(name) : name;
+
+/** A free name to offer when `--label name` is taken: name-2 ... name-9, else a default one. */
+export function suggestLabel(entries: unknown[], site: string, name: string, recipe: any): string {
+  const alone = nameAlone(recipe);
+  for (let i = 2; i <= 9; i++) {
+    const c = shaped(`${name}-${i}`, recipe);
+    if (shapeOk(c) && !looksSecret(c) && !nameClash(entries, site, c, alone)) return c;
+  }
+  return freeLabel(entries, site, alone, () => shaped(defaultLabel(""), recipe));
+}
+
+/** The part of a key's name a rotation keeps, and whether Keystand chose the name. */
+function readable(name: string, site: string): [string, boolean] | null {
+  const tail = name.match(/^(.*?)[-_]([a-z0-9]{4})$/);
+  if (tail && isSuffix(tail[2])) {
+    const own = tail[1].match(/^keystand(?:[-_](.+))?$/);
+    return own ? [own[1] ?? "", true] : [tail[1], false];
+  }
+  const dated = name.match(/^(?:keystand|keyrack|keygal)[-_](.+)[-_]\d{4}[-_]?\d{2}[-_]?\d{2}$/);
+  if (dated) {
+    const pre = slug(site, 40) + "-", body = dated[1].replaceAll("_", "-");
+    return [body.startsWith(pre) ? body.slice(pre.length) : body, true];
+  }
+  if (/^(?:keystand|ks)-.+-r[0-9a-z]+$/.test(name)) return null; // an older rotation's name: nothing readable
+  return [name, false];
+}
+
+/** The new key's name in a rotation of `old`: the readable part of the old key's name on the site and a new suffix, so
+ * it never grows. The old key is still on the site when the new one is made: where the recipe finds a row by the name
+ * alone, a name that contains the old one (prod -> prod-k7f2) is skipped for a default one. */
+export function rotatedLabel(entries: unknown[], old: any, cwd: string, recipe: any): string {
+  const alone = nameAlone(recipe), site = String(old.site), name = siteLabel(old);
+  const kept = typeof name === "string" && name ? readable(name, site) : null;
+  if (kept) {
+    const [part, own] = kept;
+    const make = own ? () => defaultLabel(part) : () => `${part.slice(0, NAME_MAX - SUFFIX)}-${suffix()}`;
+    for (let i = 0; i < 20; i++) {
+      const c = make();
+      if (c !== name && shapeOk(c) && !looksSecret(c) && !nameClash(entries, site, shaped(c, recipe), alone)) return c;
+    }
+  }
+  return freeLabel(entries, site, alone, () => defaultLabel(cwd));
 }
 
 export const shapeOk = (label: unknown) => typeof label === "string" && valid("label", label);

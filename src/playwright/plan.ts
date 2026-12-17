@@ -252,7 +252,7 @@ export function toScript(plan: PwPlan): string {
     `// ${plan.site}: generated from the Keystand v2 recipe. The create button is located, not clicked, unless MINT=1.`,
   );
   L.push(`import { chromium } from "playwright";`);
-  L.push(`const LABEL = process.env.LABEL ?? "ks-test-${plan.site}";`);
+  L.push(`const LABEL = process.env.LABEL ?? "keystand-test-" + Math.random().toString(36).slice(2, 6);`);
   L.push(`// pick the first of several alternative locators that shows a visible element`);
   L.push(`async function find(page, alts) {`);
   L.push(`  for (let t = 0; t < 32; t++) {`);

@@ -522,3 +522,31 @@ Deno.test({
     }
   },
 });
+
+// Unique names, end to end through the helper: the name is in the job before anything is clicked.
+Deno.test({
+  name: "get: two new keys the same day in one folder are sent different names; a taken --label sends no job",
+  sanitizeResources: false,
+  sanitizeOps: false,
+  fn: async () => {
+    const t = await setup(3); // fails after the create click: each run leaves a pending row (a key may exist)
+    try {
+      await t.get({ new: true });
+      await t.get({ new: true });
+      const names = t.jobs.filter((j) => j.cmd === "get").map((j) => String(j.args.label));
+      assertEquals(names.length, 2);
+      for (const n of names) assert(/^keystand-proj-[a-z0-9]{4}$/.test(n), n);
+      assert(names[0] !== names[1], names.join(" "));
+      await t.get({ new: true, name_as: "tour" });
+      assert(/^keystand-tour-[a-z0-9]{4}$/.test(String(t.jobs.at(-1)!.args.label)), String(t.jobs.at(-1)!.args.label));
+      // --label: the name a key on the site may already carry
+      const n0 = t.jobs.length;
+      const r = await t.get({ new: true, label: names[0] });
+      assertEquals([r.status, r.body.result?.action], [200, "label_taken"], r.text);
+      assert(r.body.result.human.action.includes(`${names[0]}-2 is free`), r.text);
+      assertEquals(t.jobs.length, n0, "nothing went to the browser");
+    } finally {
+      await t.close();
+    }
+  },
+});

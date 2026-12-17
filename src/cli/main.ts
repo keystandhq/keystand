@@ -15,6 +15,7 @@ import * as fs from "../core/fs.ts";
 import { basename, join, resolve, stem } from "../core/path.ts";
 import { dataHome, DIRS, env, userHome } from "../core/compat.ts";
 import { dumps, prettyRecipe } from "../core/pyjson.ts";
+import { forAgent, human, result } from "../core/result.ts";
 import { lintFiles } from "../core/recipe/lint_files.ts";
 import type { Registry, Tier } from "../core/recipe/lint_v2.ts";
 import { lintV2 } from "../core/recipe/lint_v2.ts";
@@ -562,6 +563,7 @@ usage:
   keystand setup [--json]             once per machine: helper + extension, approvals, telemetry, let your coding agent run keystand (a human at a terminal)
   keystand tour [deepgram|weather] [--city NAME] [--profile EMAIL] [--json] [--reset]   first run: get a first key and use it once (Deepgram says a line, WeatherAPI gives the weather); an agent gets the steps
   keystand init [path] [--yes] [--json] [--store S] [--wiring runner|env] [--apply-wiring] [--op-vault V]   (a repo or app folder)
+  keystand get [--dry-run] [--json] [--new] [--account A]   (no site: every key this project needs; up is the same, for scripts)
   keystand up [--dry-run] [--json] [--new] [--account A]   (get every key .keystand.json lists)
   keystand copy <id|label|VAR|--all> --from S --to T [--migrate] [--include-untracked] [--site S] [--yes] [--json]
   keystand doctor [--json]            helper, extension, config, stores, ledger
@@ -595,7 +597,7 @@ get keys
   keystand get <site> --dry-run   what a get would do, without doing it
   keystand terms <site>           what signing up for the site means agreeing to
   keystand add <site>             save a key you already have, typed where nothing shows
-  keystand init | keystand up     set up a project, then get every key it needs
+  keystand get                    every key this project's code needs
 
 your keys
   keystand list                   every key Keystand knows
@@ -758,6 +760,7 @@ async function dispatch(argv: string[]): Promise<number> {
       case "check":
         return await next.cmdCheck(c, rest1, a.flags);
       case "get":
+        if (!rest1.length) return await (await import("./get_all.ts")).cmdGetAll(c, a.flags);
         return a.flags["--dry-run"]
           ? await next.cmdGetDry(c, rest1, a.flags, a.multi)
           : await p4.cmdGet(c, rest1, a.flags, a.multi);
@@ -916,6 +919,10 @@ async function dispatch(argv: string[]): Promise<number> {
       err(e.message);
       return 1;
     }
+    if ((e as Error)?.name === "TimeoutError") { // any command that waited for the helper: never a stack trace
+      T.note({ kind: "timeout" });
+      return timedOutCommand(argv.includes("--json"), out, err);
+    }
     const denied = (Deno.errors as Record<string, unknown>).NotCapable ?? Deno.errors.PermissionDenied;
     if (e instanceof (denied as typeof Error) || e instanceof Deno.errors.PermissionDenied) {
       err(
@@ -929,3 +936,13 @@ async function dispatch(argv: string[]): Promise<number> {
 }
 
 if (import.meta.main) Deno.exit(await main(Deno.args));
+
+/** A command whose wait for the helper ran out (revoke, match, ...): the helper may still be doing it. */
+export function timedOutCommand(json: boolean, out: (s: string) => void, err: (s: string) => void): number {
+  const text = "Keystand didn't answer in time and may still be working: check `keystand list` (and the site's keys " +
+    "page) before running this again";
+  const res = result("needs_human", { action: "timeout", human: human(text, "keystand list") });
+  if (json) out(dumps(forAgent({ ...res, safe_to_rerun: false }), { indent: 2 }));
+  else err(`keystand: ${text}`);
+  return res.exit;
+}

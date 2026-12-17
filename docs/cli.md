@@ -40,7 +40,9 @@ keystand get <site> [--new] [--env .env] [--var NAME] [--to env,op:vault=Work] [
                                      # While it waits on Chrome, one line on stderr every 30 s (also with --json).
                                      # A failure carries byHand / "add it by hand" only when Keystand can't make the
                                      # key (a broken or blocked recipe, no recipe), never on a safe_to_rerun failure.
-                                     # A new key's default label: keystand-<site>-<folder>-<date>
+                                     # A new key is named keystand-<project>-<4 random>, like keystand-myapp-k7f2
+                                     # (tour: keystand-tour-<4>; rotate keeps the readable part, new suffix). No two keys
+                                     # on a site share a name: a taken --label is refused before anything is made.
 keystand get <site> --label NAME | --id ID   # pick a key by name (none -> mint with that name) / by id (never mints)
 keystand plan [<site|VAR>...] [--file list.txt] [--profile EMAIL] [--json]
                                      # no names: the env vars this project's code and .env files name

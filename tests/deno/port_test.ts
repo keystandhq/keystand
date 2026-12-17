@@ -207,8 +207,13 @@ Deno.test({
       r = await t.post("/drive/readkey", { env: `${t.proj}/.env`, prefix: "mk_" });
       assertEquals(r.status, 200, r.text);
       const sessLabel = st.body.label;
-      assert(typeof sessLabel === "string" && sessLabel.startsWith("keystand-mockdash"), st.text);
+      assert(typeof sessLabel === "string" && /^keystand-([a-z0-9-]+-)?[a-z0-9]{4}$/.test(sessLabel), st.text);
       assert((await ledgerOf(t.kr)).some((x) => x.label === sessLabel), "the session label names the key");
+      // a second key from the same session would get the same name on the site: refused before the create click
+      const clicked = t.jobs.filter((j) => j.cmd === "click").length;
+      r = await t.post("/drive/click", { ref: "e4", mint: true, prefix: "mk_" });
+      assertEquals([r.status, r.body.kind], [409, "label-taken"], r.text);
+      assertEquals(t.jobs.filter((j) => j.cmd === "click").length, clicked);
       // rowclick: a delete-like label asks the popup first; denied -> nothing clicked
       approve = false;
       r = await t.post("/drive/rowclick", { siteKeyId: "key_123", text: "Delete" });

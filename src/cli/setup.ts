@@ -23,6 +23,7 @@ import { TERMINAL_CONSENT_REQUIRED, terminalConsent } from "../helper/consent.ts
 import { askConsent, enterForYes } from "./consent.ts";
 import { projectPolicy } from "./telemetry.ts";
 import { done, failed } from "./outcome.ts";
+import { paint, type Style } from "./ui.ts";
 import { type AutostartApi, realAutostart } from "./autostart.ts";
 
 // deno-lint-ignore no-explicit-any
@@ -365,7 +366,7 @@ export async function cmdSetup(c: Ctx, rest: string[], flags: Flags, io: SetupIO
   // start at sign-in: asked once (the answer is kept in setup.json), the default is yes
   if (io.autostart && autostart !== "on" && autostartChoice !== "declined" && autostartChoice !== "on") {
     c.out("Start Keystand when you log in?");
-    if (!enterForYes(io.term)) autostartChoice = "declined";
+    if (!enterForYes(io.term, "     ", c.ui ?? null)) autostartChoice = "declined";
     else {
       try {
         await io.autostart.on();
@@ -404,17 +405,18 @@ export async function cmdSetup(c: Ctx, rest: string[], flags: Flags, io: SetupIO
   let n = 0;
   const head = () => `${++n}/${total}  `;
   const pad = "     ";
+  const sty = (t: string, ...x: Style[]) => (c.ui ? paint(c.ui, t, ...x) : t);
 
   if (steps[0]) {
     await askConsent(c, io.term, () => io.now().getTime(), head());
     c.out("");
   }
   if (steps[1]) {
-    c.out(`${head()}How much can your agent do on its own?`);
+    c.out(`${head()}${sty("How much should Keystand do for you?", "bold")}`);
     c.out("");
-    c.out(`${pad}1  Everything: sign up and accept sites' terms, make keys, delete the keys it made`);
-    c.out(`${pad}2  Make keys, but ask me before signing up or deleting`);
-    c.out(`${pad}3  Ask me every time`);
+    c.out(`${pad}${sty("1", "cyan")}  Everything: sign up and accept sites' terms, make keys, delete the keys it made`);
+    c.out(`${pad}${sty("2", "cyan")}  Make keys, but ask me before signing up or deleting`);
+    c.out(`${pad}${sty("3", "cyan")}  Ask me every time`);
     c.out("");
     for (let i = 0; i < 3 && !autonomy; i++) {
       const raw = io.term.ask(`${pad}Press Enter for 1, or type 2 or 3:`);
@@ -427,9 +429,9 @@ export async function cmdSetup(c: Ctx, rest: string[], flags: Flags, io: SetupIO
   }
   if (steps[2]) {
     const path = userSettings(io.home), shown = tilde(path, io.home);
-    c.out(`${head()}Let Claude Code run keystand without asking you each time?`);
+    c.out(`${head()}${sty("Let Claude Code run keystand without asking you each time?", "bold")}`);
     c.out("");
-    if (enterForYes(io.term, pad)) {
+    if (enterForYes(io.term, pad, c.ui ?? null)) {
       try {
         const r = await writeAllow(path, cl.rules);
         if (r.added.length) {
