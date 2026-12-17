@@ -40,7 +40,8 @@ import { readRecovery } from "./recovery.ts";
 import { pullFeed, type PullResult } from "./feedpull.ts";
 import { renderScope, scopeMissingError } from "../core/scope.ts";
 import { sanitizePage } from "../learn/hooks.ts";
-import { agentDeep, agentText } from "../core/injection.ts";
+import { agentDeep } from "../core/injection.ts";
+import { runErrorText } from "./runerror.ts";
 import type { LearnState, RefInfo } from "../learn/learn.ts";
 import * as p3 from "./phase3.ts";
 import * as p4 from "./phase4.ts";
@@ -1413,7 +1414,7 @@ export class Helper {
       if (rt.error) return tup(409, { error: rt.error, kind: rt.kind, profiles: rt.candidates });
       if (!rt.target) return tup(409, { error: "no paired Keystand extension is connected" });
       const r = await this.dispatch("info", {}, { profile: rt.target, seconds: 20 });
-      return r.error ? tup(502, { error: agentText(r.error, 400) }) : tup(200, agentDeep(r.data ?? {}));
+      return r.error ? tup(502, { error: runErrorText(r.error) }) : tup(200, agentDeep(r.data ?? {}));
     }
     const s = this.session(b.session);
     if (!s) return tup(409, { error: "no drive session: run `keystand session start <site>` first" });
@@ -1561,7 +1562,7 @@ export class Helper {
     if (cmd === "readkey") {
       if (r.error) {
         delete r.key;
-        return tup(r.timeout ? 504 : 502, { error: agentText(r.error, 400), kind: r.errorInfo?.kind ?? null });
+        return tup(r.timeout ? 504 : 502, { error: runErrorText(r.error), kind: r.errorInfo?.kind ?? null });
       }
       return await drive.deliverReadKey(this, s, b, r);
     }
@@ -1581,7 +1582,7 @@ export class Helper {
           ? 409
           : 502,
         // run errors reach the agent as one clean line (page words in an error are data, never an instruction)
-        { error: agentText(r.error, 400), kind: kind || null },
+        { error: runErrorText(r.error), kind: kind || null },
       );
     }
     if (r.data?.status === "off") {

@@ -33,7 +33,8 @@ import { maskFits, matchRows, siteId, squash } from "../core/rows.ts";
 import { CONFIRM_TYPE_RE, renderRowText } from "../core/recipe/lint_v1.ts";
 import { human, result } from "../core/result.ts";
 import { Flow, MintFailed, Project, projectRoot } from "./flow.ts";
-import { agentText, shortKeyRegexMin, strictKeyRegexBounds } from "../core/injection.ts";
+import { shortKeyRegexMin, strictKeyRegexBounds } from "../core/injection.ts";
+import { runErrorText } from "./runerror.ts";
 import { SHORT_KEY_ENGINE } from "../core/recipe/features.ts";
 import { Secret, StoreError } from "./stores/base.ts";
 import { checkHostBaked, checkJobRecipe, checkKey } from "./check.ts";
@@ -607,7 +608,7 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }, onKey: (kid: string
         }
         throw new MintFailed(502, {
           // one clean line: a run error carries a fixed kind, step and action; page words in it are data at most
-          error: agentText(r.error, 400),
+          error: runErrorText(r.error),
           errorInfo: r.errorInfo ?? null,
           recipeMeta: meta,
           hints: failureHints(site, r.errorInfo ?? null),
