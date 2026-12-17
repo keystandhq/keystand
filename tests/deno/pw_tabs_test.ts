@@ -1,6 +1,6 @@
 // A Playwright run's own tabs (tools/pw_connect.ts), against a fake of what the Playwright Extension does: a run sees only
 // its own tabs, a tab it lets go of stays in a grey group under the run's title, and resuming that title hands it over.
-import { connectExtension, endSession, stoppedOn, useCore } from "../../tools/pw_connect.ts";
+import { connectExtension, endSession, holdFront, stoppedOn, useCore } from "../../tools/pw_connect.ts";
 import { assert, assertEquals } from "./_assert.ts";
 
 interface Tab {
@@ -175,3 +175,51 @@ if (Deno.build.os !== "windows") {
     assert(!out.includes("closed stopped"), out);
   });
 }
+
+/** A desktop: `now` is the app in front, `given` what Keystand brought back. */
+function desktop(now: string) {
+  const d = { now, given: [] as string[] };
+  const io = {
+    front: () => Promise.resolve(d.now),
+    activate: (id: string) => {
+      d.given.push(id);
+      d.now = id;
+      return Promise.resolve();
+    },
+  };
+  return { d, io };
+}
+const soon = () => new Promise((r) => setTimeout(r, 150));
+
+Deno.test("a connect gives the front back when Chrome takes it (a profile with no window), and stops watching after", async () => {
+  const { d, io } = desktop("com.example.editor");
+  const held = await holdFront(io);
+  await soon();
+  assertEquals(d.given, []);
+  d.now = "com.google.Chrome";
+  await soon();
+  assertEquals(d.given, ["com.example.editor"]);
+  await held.release(0);
+  d.now = "com.google.Chrome";
+  await soon();
+  assertEquals(d.given, ["com.example.editor"]);
+});
+
+Deno.test("a connect gives the front back to the app the person went to meanwhile", async () => {
+  const { d, io } = desktop("com.example.editor");
+  const held = await holdFront(io);
+  d.now = "com.example.mail";
+  await soon();
+  d.now = "com.google.Chrome";
+  await soon();
+  assertEquals(d.given, ["com.example.mail"]);
+  await held.release(0);
+});
+
+Deno.test("a connect leaves the front alone when the person is in Chrome already", async () => {
+  const { d, io } = desktop("com.google.Chrome");
+  const held = await holdFront(io);
+  await soon();
+  await held.release(0);
+  assertEquals(d.given, []);
+});

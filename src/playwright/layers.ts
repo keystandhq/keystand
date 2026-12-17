@@ -37,7 +37,6 @@ export interface LayerPage extends Root {
   evaluate<T, A = undefined>(fn: (arg: A) => T, arg?: A): Promise<T>;
   on(ev: string, fn: (x: Any) => void): unknown;
   close?(o?: Any): Promise<void>;
-  bringToFront?(): Promise<void>;
   frames?(): Any[];
 }
 
@@ -94,6 +93,9 @@ export interface LayerWatch {
   tidy(): Promise<void>;
   /** the control was not found for a while: close a promo modal or decline a banner; true if something was closed */
   clearOne(): Promise<boolean>;
+  /** before a press that isn't the create click: a link or form that would open a new tab on the recipe's domains opens in
+   * this tab instead (a new tab takes the person's active tab, and often the front, even for a background run) */
+  sameTab(el: PwLocator): Promise<void>;
   /** what covers this control, if anything */
   coveredBy(el: PwLocator): Promise<NonNullable<Layers["coveredBy"]> | null>;
   report(covered?: Layers["coveredBy"] | null): Promise<Layers | null>;
@@ -179,6 +181,27 @@ export async function declineBanners(page: LayerPage): Promise<number> {
     if (await b.click({ timeout: 2000 }).then(() => true, () => false)) return 1;
   }
   return 0;
+}
+
+/** In the page: the address a press on `e` would open in a new tab (a link or a form aimed at _blank, its own target or
+ * the page's <base>), else null. Self-contained. */
+export function newTabDestination(e: Element): string | null {
+  const base = e.ownerDocument.querySelector("base[target]")?.getAttribute("target") ?? "";
+  const blank = (t: string | null) => (t ?? base).toLowerCase() === "_blank";
+  const a = e.closest("a[href]") as HTMLAnchorElement | null;
+  if (a) return blank(a.getAttribute("target")) ? String(a.href) : null;
+  const b = e.closest("button, input") as HTMLButtonElement | null;
+  const f = b?.form;
+  if (!b || !f || !["submit", "image"].includes(b.type)) return null;
+  if (!blank(b.getAttribute("formtarget") ?? f.getAttribute("target"))) return null;
+  return b.hasAttribute("formaction") ? String(b.formAction) : String(f.action);
+}
+
+/** In the page: aim what newTabDestination found at this tab. Self-contained. */
+export function keepInTab(e: Element): void {
+  const a = e.closest("a[href]");
+  if (a) return a.setAttribute("target", "_self");
+  e.closest("button, input")?.setAttribute("formtarget", "_self");
 }
 
 export function watchLayers(first: LayerPage, o: WatchOpts): LayerWatch {
@@ -276,8 +299,8 @@ export function watchLayers(first: LayerPage, o: WatchOpts): LayerWatch {
           track(p);
           mine.push(p);
           cur = p;
+          // never brought to the front: it is driven where it is, behind whatever the person is doing
           n.followed++;
-          await p.bringToFront?.().catch?.(() => {});
         } else if (!PROVIDER_RE.test(hostOf(u))) {
           await p.close?.().catch(() => {});
           n.closed++;
@@ -289,6 +312,12 @@ export function watchLayers(first: LayerPage, o: WatchOpts): LayerWatch {
     },
     async clearOne() {
       return (await dismissBanners()) > 0 || await closePromo();
+    },
+    async sameTab(el) {
+      const to = await (el as Any).evaluate?.(newTabDestination).catch(() => null);
+      // any other address is left as it is: it must not take the run's own tab off the recipe's domains
+      if (typeof to !== "string" || !to.startsWith("https://") || !urlOn(to, o.domains)) return;
+      await (el as Any).evaluate(keepInTab).catch(() => {});
     },
     async coveredBy(el) {
       const r = await (el as Any).evaluate((e: Element) => {

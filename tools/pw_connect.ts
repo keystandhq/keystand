@@ -189,6 +189,63 @@ export async function launchFresh(profileDir: string, o: { headless?: boolean } 
   return { page, close: () => ctx.close() };
 }
 
+/** Which app is in front, and bringing one back. macOS only; tests pass a fake. */
+export interface FrontIO {
+  /** the frontmost app's bundle id, or null when it can't be told */
+  front(): Promise<string | null>;
+  activate(bundleId: string): Promise<void>;
+}
+
+const run = async (cmd: string, args: string[]): Promise<string> =>
+  new TextDecoder().decode(
+    (await new Deno.Command(cmd, { args, stdin: "null", stderr: "null", signal: AbortSignal.timeout(3000) }).output())
+      .stdout,
+  );
+export const macFront: FrontIO = {
+  async front() {
+    try {
+      const asn = (await run("/usr/bin/lsappinfo", ["front"])).trim();
+      if (!asn) return null;
+      return (await run("/usr/bin/lsappinfo", ["info", "-only", "bundleid", asn])).match(/="([^"]+)"/)?.[1] ?? null;
+    } catch {
+      return null;
+    }
+  },
+  async activate(bundleId) {
+    await run("/usr/bin/open", ["-b", bundleId]).catch(() => {});
+  },
+};
+
+/**
+ * Keep the person's app in front while a connect page opens. The extension's background mode and Chrome's
+ * --open-in-background hold only while the profile has a window open: with none, Chrome makes a new window for the page
+ * and activates itself, and no flag or header stops that (Chromium's StartupBrowserCreatorImpl::OpenTabsInBrowser). So
+ * the front is watched, and given back the moment the browser takes it. Nothing is done when the browser was in front
+ * already. `release` keeps watching a little longer (the window can come up late), then stops.
+ */
+export async function holdFront(
+  io: FrontIO,
+  browser = "com.google.Chrome",
+): Promise<{ release(afterMs?: number): Promise<void> }> {
+  let back = await io.front();
+  if (!back || back === browser) return { release: () => Promise.resolve() };
+  let until = Date.now() + 120_000;
+  const watching = (async () => {
+    while (Date.now() < until) {
+      const now = await io.front();
+      if (now === browser) await io.activate(back!);
+      else if (now) back = now; // the person went to another app meanwhile: that is the one to keep
+      await new Promise((r) => setTimeout(r, 30));
+    }
+  })();
+  return {
+    release(afterMs = 1500) {
+      until = Math.min(until, Date.now() + afterMs);
+      return watching;
+    },
+  };
+}
+
 /** How long after the extension hung up on a connect the one retry waits: its tab and group changes settle. */
 const CONNECT_RETRY_MS = 750;
 
@@ -212,6 +269,8 @@ export async function connectExtension(
     retry?: boolean;
     /** closes the connect page a failed try left behind (tests pass a fake) */
     closeTab?: (relayId: string) => Promise<void>;
+    /** how the front app is watched during a background connect (macOS; tests pass a fake, or their own browser's id) */
+    front?: { io: FrontIO; browser?: string };
   } = {},
 ): Promise<Session> {
   const core = await loadCore();
@@ -254,6 +313,8 @@ export async function connectExtension(
   // run's tabs still closing) and the extension never reaching us in time. Never without a token: there, a hang-up is a
   // person closing the connect page. A ping that just times out is not repeated: the person is waiting for the answer.
   let hungUp = false;
+  const watch = o.front ?? (!o.os && Deno.build.os === "darwin" ? { io: macFront } : null);
+  const held = token && watch ? await holdFront(watch.io, watch.browser) : null;
   const browser = await attempt().catch(async (e: unknown) => {
     hungUp = /Target page, context or browser has been closed/.test(String((e as Error)?.message ?? e));
     if (!token || !(hungUp || (notReached(e) && !o.retry))) throw e;
@@ -268,7 +329,7 @@ export async function connectExtension(
         ? "Keystand couldn't connect to your Chrome. Try again. If it keeps happening, run  keystand pair playwright"
         : "Keystand has no token for this Chrome's Playwright Extension: run  keystand pair playwright",
     );
-  });
+  }).finally(() => void held?.release());
   if (print && refusedBefore(print)) setRefused(print, false);
   const ctx = browser.contexts()[0];
   // every page of this context is the run's own: the extension shows it no other tab

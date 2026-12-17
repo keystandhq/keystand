@@ -839,6 +839,7 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
             off.isEnabled && !(await off.isEnabled().catch(() => true)) && Date.now() - t0 < 180_000;
           ) await page.waitForTimeout(1500);
           await refuseDestructive(el, i);
+          await watch.sameTab(el);
           const to = s.expect ? null : await linkTo(el);
           await press(el, !!s.dbl, i, false);
           if (to) await arrive(to, i);
