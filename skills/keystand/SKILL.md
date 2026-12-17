@@ -42,7 +42,11 @@ Cite files and lines, say what you didn't check, and end with whether you would 
 ```
 
 ## Commands
+When the task needs an API and you don't know which one (text to speech, web search, email, ...), search first:
+`keystand search <what it should do> --json` (keystand.search/1; `gettable: true` means `keystand get <site>` can get the key).
+
 ```
+keystand search text to speech [--json]  # which API to use: sites, what each does, free tier where known
 keystand get <site> [--env .env] [--var NAME] [--to env,op:vault=Work] [--json]   # reuse a working key, else make one
 keystand get <site> --perm r2:read --scope bucket=media   # only a key recorded with these perms/scope, else a new one
 keystand get <site> --label NAME        # the key with this name; none -> a new key with that name

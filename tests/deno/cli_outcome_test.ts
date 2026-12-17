@@ -279,7 +279,13 @@ Deno.test("outcome: setup fresh, said no, helper down, all done", async () => {
   );
   ends(await run({}), /^✗ Not set up: you didn't allow/, /^Next: keystand consent$/);
   ends(await run({ consent: true, up: false }), /^✗ Not ready: Keystand isn't running$/, /^Next: keystand start$/);
-  ends(await run({ consent: true, pairs: [E] }), /^✓ Keystand is set up$/, /^Next: keystand init/);
+  const all = await run({ consent: true, pairs: [E] });
+  ends(all, /^✓ Keystand is set up$/, /^Next: keystand init/);
+  assert(
+    all.includes(
+      'Need an API?  keystand search text to speech\nOr just ask your agent: "add text to speech to my app"',
+    ),
+  );
 });
 
 const oldExt = [{

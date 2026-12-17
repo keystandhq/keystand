@@ -44,6 +44,9 @@ keystand get <site> [--new] [--env .env] [--var NAME] [--to env,op:vault=Work] [
                                      # (tour: keystand-tour-<4>; rotate keeps the readable part, new suffix). No two keys
                                      # on a site share a name: a taken --label is refused before anything is made.
 keystand get <site> --label NAME | --id ID   # pick a key by name (none -> mint with that name) / by id (never mints)
+keystand search [words] [--json]     # which API to use: sites by what they do (text to speech, llm, email), free tier
+                                     # where known, and the get command; sites Keystand can't get a key from yet say so.
+                                     # No words: the categories. keystand.search/1
 keystand plan [<site|VAR>...] [--file list.txt] [--profile EMAIL] [--json]
                                      # no names: the env vars this project's code and .env files name
                                      # before a batch of gets: READY (reuse / sign in with ... and make one),

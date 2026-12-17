@@ -14,5 +14,6 @@ Deno.test("about --json is keystand.about/1 and starts with about, skill-md, pla
 
 Deno.test("about names no key value and the usage opens with the agent hint", () => {
   assert(!JSON.stringify(about("1", 9)).match(/sk-|hf_/));
-  assert(START_HERE[0].includes("about --json") && START_HERE[1].includes("plan"));
+  assert(START_HERE[0].includes("about --json") && START_HERE[2].includes("plan"));
+  assert(START_HERE[1].includes("keystand search"));
 });

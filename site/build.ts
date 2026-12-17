@@ -123,7 +123,7 @@ function propVideo(v: { video: string; label: string }): string {
   }" loading="lazy"><figcaption>Video soon</figcaption>`;
 }
 
-const CATEGORIES: Record<string, string> = {
+export const CATEGORIES: Record<string, string> = {
   "llm-inference": "LLM inference",
   "social-data": "Social and trend data",
   "search": "Search and scraping",

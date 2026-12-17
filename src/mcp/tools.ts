@@ -14,6 +14,7 @@ import * as labels from "../core/labels.ts";
 import { noKeys } from "../helper/phase3.ts";
 import { forAgent } from "../learn/hooks.ts";
 import { dryGetReport } from "../cli/dryrun.ts";
+import { gettableSites, searchDoc } from "../core/search.ts";
 import type { Places } from "../core/resolve.ts";
 
 type Obj = Record<string, any>;
@@ -216,6 +217,15 @@ export const TOOLS: Tool[] = [
       a.ref
         ? helper(c, "POST", "/heal/apply", { site: a.site, ref: a.ref, epoch: a.epoch })
         : helper(c, "POST", "/heal/run", { site: a.site, scope: a.scope, profile: c.profile ?? undefined }),
+  },
+  {
+    name: "keystand_search",
+    title: "Find an API",
+    description: "You need an API and don't know which: search Keystand's library by what it does (text to speech, " +
+      "web search, email). Sites, what each does, its free tier where known, and whether keystand_get can get the key.",
+    inputSchema: obj({ query: { type: "string", minLength: 1, maxLength: 200 } }, ["query"]),
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    run: async (c, a) => ok(searchDoc(a.query, await gettableSites(c.places))),
   },
   {
     name: "keystand_plan",

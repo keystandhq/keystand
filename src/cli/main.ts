@@ -11,6 +11,7 @@
 // Phase 3: learn start|mint|finish|test|undo|show | heal <site> | heal apply <ref> | mcp | webmcp mint <tool>
 // Output matches the Python `keystand-py` for the shared commands (tests/deno/diff_test.ts, dryrun_test.ts).
 import { cmdTerms } from "./terms.ts";
+import { cmdSearch } from "./search.ts";
 import * as fs from "../core/fs.ts";
 import { basename, join, resolve, stem } from "../core/path.ts";
 import { dataHome, DIRS, env, userHome } from "../core/compat.ts";
@@ -526,6 +527,7 @@ usage:
   keystand readkey [--prefix P] [--var V] [--env F] [--to T] [--label L]   the key the --mint click made -> stores
   keystand rowclick <site key id> <text> [--confirm T] [--name KEYNAME] | openlink <text> | tabs | closetabs [hosts] | tidytabs | clear
   keystand save <site> [--var V]      write the user recipe from the learn session (= learn finish)
+  keystand search [words] [--json]    which API to use: sites by what they do (search text to speech); no words: the categories
   keystand info <site> [--json]       what a key from the site can do (its brief)
   keystand terms <site> [--full] [--json]   what signing up for the site means agreeing to, in brief (--full: the site's own wording and links)
   keystand brief lint [files] [--json] | brief show <site>
@@ -700,6 +702,9 @@ async function dispatch(argv: string[]): Promise<number> {
     if (cmd === "skill-md") {
       out(SKILL_MD.trimEnd());
       return 0;
+    }
+    if (cmd === "search") {
+      return await cmdSearch(a.pos.slice(1), !!a.flags["--json"], { places: (await world()).places, out, ui });
     }
     T.begin(cmd);
     const w = await world();
