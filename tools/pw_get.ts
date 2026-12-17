@@ -21,6 +21,7 @@ import { jobPolicy } from "../src/helper/policy.ts";
 import { ADVANCE, isApplication, isWaitlist, nextMove, SKIP, STAY, welcomeValues } from "../src/playwright/welcome.ts";
 import { urlOn } from "../src/core/pyurl.ts";
 import * as fs from "../src/core/fs.ts";
+import { saveTermsRecord, type TermsRecord, termsWatch } from "../src/playwright/terms_record.ts";
 
 /** Classifier shadow log: on a machine where ~/.keystand/classifier-shadow.jsonl exists, one line per look, comparing what
  * decides today with what the combined classifier says. A site name and fixed words only; never an address or page text. */
@@ -84,6 +85,8 @@ export interface GetResult {
   prompt?: string;
   /** the terms page the run accepted with its create press */
   terms?: string;
+  /** what the sign-in or sign-up was seen to ask for, for ~/.keystand/terms/<site>.json */
+  termsSeen?: TermsRecord;
 }
 
 export async function deliverViaKeystand(
@@ -133,6 +136,8 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
       ? await launchFresh(dir!)
       : await connectExtension({ site: o.site, userDataDir: o.chromeDir, profileDirectory: o.profileDirectory }));
   let ok = false;
+  const watch = termsWatch(plan.domains, o.profileEmail);
+  const observe = (p: unknown) => watch.look(p);
   try {
     const fns = await loadSigninFns(new URL("extension/", ROOT));
     // Gmail is read only while the person's settings allow emailed codes (no policy = not allowed)
@@ -157,7 +162,7 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
       });
     const signupForm = async (page: unknown): Promise<string[]> =>
       o.policy?.sign_up && o.policy.accept_terms && o.profileEmail
-        ? await finishSignupForm(page as FormPage, plan.domains, o.profileEmail)
+        ? (await observe(page), await finishSignupForm(page as FormPage, plan.domains, o.profileEmail))
         : [];
     let r = await run();
     let signin: string[] | null = null;
@@ -167,6 +172,7 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
         profile: o.profileEmail,
         providers: recipe.signIn?.sso ?? ["google"], // a recipe that names none: the profile's own Google account, like the extension
         policy: o.policy,
+        observe,
       });
       // Google is done and the site shows its own form for a new account (name, organization): the welcome answers know those
       // The routine only knows sign-in pages, so the same page is "signup-form" to it on one site, "sso-no-effect" on the
@@ -177,7 +183,7 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
               // deno-lint-ignore no-explicit-any
               await firstTimePage(s.page as any))
         // deno-lint-ignore no-explicit-any
-        ? await answerWelcome(s.page as any, plan.domains, o.profileEmail, !!o.policy.accept_terms)
+        ? await answerWelcome(s.page as any, plan.domains, o.profileEmail, !!o.policy.accept_terms, observe)
         : [];
       if (!si.ok && !form.length) {
         // for people working on recipes, like a failed run below: the screen sign-in gave up on
@@ -192,6 +198,7 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
           detail: si.reason,
           steps: si.steps.length,
           signin: si.steps,
+          termsSeen: watch.record(si.steps, false) ?? undefined,
           ...(where ? { where } : {}),
         };
       }
@@ -208,6 +215,7 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
           policy: o.policy,
           signup: true,
           signupDone: si.steps.some((x) => x.includes("signup-link/clicked")),
+          observe,
         });
         signin = [...signin, ...again.steps];
         if (again.ok) {
@@ -219,6 +227,7 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
     // the site's terms, asked for on top of the keys page itself
     if (r.status === "error" && r.untouched && r.layers?.page === "terms" && o.profileEmail) {
       const signup = !!signin?.some((x) => /sso\/(clicked|native-click)/.test(x));
+      await observe(s.page);
       if (await acceptTermsGate(s.page, plan.domains, fns, { profile: o.profileEmail, policy: o.policy, signup })) {
         signin = [...(signin ?? []), "site -> terms/clicked"];
         r = await run();
@@ -227,6 +236,7 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
     // a sign-up's "I am 18 or over", which the welcome answers below never tick
     if (r.status === "error" && r.untouched && o.profileEmail) {
       const signup = !!signin?.some((x) => /sso\/(clicked|native-click)/.test(x));
+      await observe(s.page);
       const age = await ageGateSteps(s.page, plan.domains, fns, { profile: o.profileEmail, policy: o.policy, signup });
       if (age.length) signin = [...(signin ?? []), ...age];
     }
@@ -244,6 +254,7 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
       if (setup) {
         // the setup page's own "I am 18 or over and agree to the terms" box, which holds its Continue disabled (Anthropic)
         const signup = !!signin?.some((x) => /sso\/(clicked|native-click)/.test(x));
+        await observe(s.page);
         const age = await ageGateSteps(s.page, plan.domains, fns, {
           profile: o.profileEmail,
           policy: o.policy,
@@ -261,6 +272,7 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
         plan.domains,
         o.policy?.sign_up ? o.profileEmail : undefined,
         !!(o.policy?.sign_up && o.policy.accept_terms),
+        observe,
       );
       if (!moves.length) {
         // nothing to answer, right after a first-time sign-up: a new account's page can take longer to draw its button
@@ -294,6 +306,8 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
     if (r.layers) out.layers = r.layers;
     if (r.prompt) out.prompt = r.prompt;
     if (r.terms) out.terms = r.terms;
+    const termsSeen = watch.record(signin, r.status === "minted");
+    if (termsSeen) out.termsSeen = termsSeen;
     const key = r.status === "minted" ? r.takeKey() : null;
     if (key) {
       // a site whose keysPage is only its front door (Doppler: the list is under a workplace and a config): the address the
@@ -446,6 +460,7 @@ if (import.meta.main) {
     mint: a.includes("--yes"),
     keepTabOnFailure: a.includes("--extension"),
   });
+  if (r.termsSeen) await saveTermsRecord(home, site, r.termsSeen);
   console.log(JSON.stringify(r, null, 2));
   Deno.exit(r.status === "minted" || r.status === "canary-ok" ? 0 : 1);
 }
@@ -648,6 +663,8 @@ export async function answerWelcome(
   domains: string[],
   email?: string,
   terms = false,
+  /** looks at each screen before anything on it is ticked or pressed; read-only */
+  observe?: (page: unknown) => Promise<void>,
 ): Promise<string[]> {
   const done: string[] = [];
   // an app that has only just drawn its form wipes what is typed or ticked before it has taken over the page (Fireworks)
@@ -661,6 +678,7 @@ export async function answerWelcome(
   let lastSkip: { screen: string; text: string } | null = null;
   for (let i = 0; i < 6 + dead.size && dead.size < 5; i++) {
     if (!urlOn(page.url(), domains)) break;
+    await observe?.(page);
     const said = await page.evaluate(() => (document.body?.innerText ?? "").slice(0, 4000)).catch(() => "");
     if (isApplication(page.url(), String(said ?? "")) || isWaitlist(page.url(), String(said ?? ""))) {
       done.push("stopped: a waitlist or access application");

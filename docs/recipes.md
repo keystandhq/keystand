@@ -81,6 +81,13 @@ What signing up means agreeing to goes in `signUp.terms` (`keystand terms <site>
 unknown. It is only ever written from a watched sign-up:
 `deno task recipe-phases --terms <site> <learn-muse recording.jsonl>`.
 
+A recipe is not done from sign-up until its terms are recorded and collected. A Playwright `keystand get` that signs in
+or up writes what it was asked to agree to (agreement sentences and links, checkboxes, Google's scopes, whether a card
+or a phone number was asked for) to `~/.keystand/terms/<site>.json`, on that machine only. After proving a site on a
+fresh account, run `deno run -A tools/terms_collect.ts <site> --recipes <keystand-recipes clone>`: it writes a record
+from a real sign-up into `phases.signUp.terms` (or `signup-terms/<site>.json` for a site with no phases file) and
+refuses one that only saw a sign-in. Read the diff, then commit it there.
+
 The raw recording stays private (`learn-muse` saves it in `keystand-internal/recordings/muse/`, or
 `~/.keystand/recordings/muse/`); only what is written into the phases file goes to the public keystand-recipes.
 
