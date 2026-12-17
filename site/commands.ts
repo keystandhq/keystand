@@ -1335,6 +1335,26 @@ export const REF: Record<string, Ref> = {
     exit: [["0", "Nothing failed (warnings may remain)."], ["1", "Something failed."]],
     related: ["stores", "sync", "serve"],
   },
+  uninstall: {
+    group: "doctor",
+    summary:
+      "Take Keystand off this computer. By default only a dry run: it lists every live key Keystand made and what else would go, and changes nothing.",
+    about:
+      "`--revoke-keys` revokes each key Keystand made on its own site, one at a time, through the normal `revoke` (every check it has), then deletes that key's copies from the stores. A key that can't be revoked safely is listed as \"revoke by hand\" with its keys page and left as it is. A key Keystand only found, or that you imported, is never revoked. `--remove-data` removes the login start, the Playwright token and the files Keystand wrote in `~/.keystand`; anything else in that folder stays. It then lists how to remove the program and the Chrome extension for each way you installed. [Uninstall](/docs/uninstall/) has the whole list.",
+    flags: [
+      ["--revoke-keys", "Revoke the keys Keystand made (you type `yes` first). Nothing is retried."],
+      ["--remove-data", "Remove the login start, the Playwright token and Keystand's files (a second `yes`)."],
+      J,
+    ],
+    examples: [["keystand uninstall"], ["keystand uninstall --revoke-keys --remove-data"]],
+    exit: [
+      ["0", "Dry run listed, or everything was done."],
+      ["2", "Not run at a terminal, you didn't type yes, or some keys are left to revoke by hand."],
+      ["1", "Something couldn't be removed."],
+    ],
+    related: ["revoke", "stop", "autostart"],
+    humanOnly: "The parts that revoke or delete need you at a terminal; an agent only gets the dry run.",
+  },
   autostart: {
     group: "doctor",
     summary:

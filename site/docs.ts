@@ -825,6 +825,22 @@ ${pre(`<span class="t-dim">$</span> ${CLI} get groq --to op:vault=Dev\n<span cla
         ]) + from("docs/telemetry.md"),
     },
     {
+      path: "uninstall",
+      nav: "Uninstall",
+      section: "Concepts",
+      title: "Uninstall",
+      desc:
+        `Take ${BRAND} off a computer: revoke the keys it made on their sites, remove its files and login start, then the program and the Chrome extension.`,
+      body: () =>
+        `<p class="lede">${CLI} uninstall lists what ${BRAND} made and changes nothing until you ask for it and type yes at a terminal. Keys it can't revoke safely are handed back to you, never forced.</p>` +
+        mdSections("docs/uninstall.md", [
+          "See what would go",
+          "Revoke the keys Keystand made",
+          "Remove Keystand's own files",
+          "Remove the program",
+        ]) + from("docs/uninstall.md"),
+    },
+    {
       path: "concepts/multi-machine",
       nav: "Several machines",
       section: "Concepts",
