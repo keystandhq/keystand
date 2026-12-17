@@ -1259,6 +1259,21 @@ test("a 'Create your account' confirmation after this run's provider press: its 
   assert.deepStrictEqual(r.clicks, []);
 });
 
+test("'We couldn't find a Sentry account': its one New Organization button is pressed with sign_up, not without", () => {
+  const page = ["body", ["p", "We couldn't find a Sentry account with a verified email matching your Google email."], ["button", { id: "new" }, "New Organization"]];
+  const url = "https://example.com/extensions/google/setup/";
+  assert.deepStrictEqual(run(page, url).clicks, ["new"]);
+  assert.deepStrictEqual(run(page, url, { policy: { ...ALL, sign_up: false } }).clicks, []);
+  assert.deepStrictEqual(run(["body", ["p", "Your organizations"], ["button", { id: "new" }, "New Organization"]], url).clicks.includes("new"), false);
+});
+
+test("a sign-up's own 'I accept ... Terms' step with one I Agree button: pressed with accept_terms, not without, not off the sign-up path", () => {
+  const page = ["body", ["p", "I accept Acme's Terms of Service and have read Acme's Privacy Policy"], ["button", { id: "ok" }, "I Agree"]];
+  assert.deepStrictEqual(run(page, "https://example.com/signup/get_started").clicks, ["ok"]);
+  assert.deepStrictEqual(run(page, "https://example.com/signup/get_started", { policy: { ...ALL, accept_terms: false } }).clicks, []);
+  assert.deepStrictEqual(run(page, "https://example.com/billing").clicks.includes("ok"), false);
+});
+
 // ---- a new account's terms wall: one dialog, one agree button (Mistral, Railway; 2026-12-17) ----
 const wall = (text, extra = [], button = "Accept and continue") => ["body", ["main", ["h1", "API keys"], ["button", "New key"]],
   ["div", { role: "dialog" }, ["h2", "Terms of Service"], ["p", text], ...extra,

@@ -1293,6 +1293,38 @@ function signInPage(arg) {
       return { route: "terms", outcome: "clicked", combined: true, termsUrl };
     }
   }
+  // The provider was fine and the site says it has no account for it, with one button that starts one (Sentry's "We couldn't
+  // find a Sentry account ... New Organization"). Only with sign_up; the form it opens is the next look's.
+  if (a.where === "site" && !termsUpdate && /\bcould(n['\u2019]t| not) find an? [\w .-]{0,30}account\b/.test(bodyText)
+    && !vis('input[type=password]').length) {
+    const go = vis("button, input[type=submit], [role=button]").filter((b) => b.tagName !== "A" && !chrome_(b)
+      && /^(new organization|create (a |an |new )?(account|organization))$/i.test(label(b)));
+    if (go.length === 1 && !disabled(go[0])) {
+      if (!pol.sign_up) return stop("sso", "policy");
+      if ((tried.newAccount || 0) < 2) {
+        click(go[0]);
+        return { route: "sso", outcome: "clicked" };
+      }
+    }
+  }
+  // A new account's own terms step on the sign-up address: "I accept ... Terms" and one I Agree button, no box to tick
+  // (Algolia's /signup/get_started, 2026-12-17). With sign_up + accept_terms; anything about age or mail is not this.
+  if (a.where === "site" && !termsUpdate && /(^|\/)(sign[-_]?up|onboarding)(\/|$)/.test(path)
+    && /\bi accept\b[^.]{0,140}\bterms\b/.test(bodyText)
+    && !/\b(1[368]\b|years (old|of age)|consent to receive|marketing)\b/.test(bodyText)
+    && !vis('input[type=password], input[type=checkbox], [role=checkbox]').length) {
+    const go = vis("button, input[type=submit], [role=button]").filter((b) => b.tagName !== "A" && !chrome_(b) && !cookieBanner(b)
+      && /^i (agree|accept)$/i.test(label(b)));
+    if (go.length === 1 && !disabled(go[0])) {
+      if (!(pol.sign_up && pol.accept_terms)) return stop("terms", "policy");
+      if ((tried.terms || 0) >= 2) return stop("terms", "needs-gesture");
+      const l = all("a[href]").find((x) => /terms/i.test(x.innerText || ""));
+      let termsUrl = null;
+      if (l) { try { termsUrl = new URL(l.getAttribute("href"), url).href; } catch (_) {} }
+      click(go[0]);
+      return { route: "terms", outcome: "clicked", combined: true, termsUrl };
+    }
+  }
   // (a) provider SSO
   if (ageGate) return ageGate();
   if (allow("sso") && !tried.sso && (a.providers || []).length) {
