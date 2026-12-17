@@ -120,6 +120,7 @@ const VALUED = new Set([
   "--op-vault",
   // signin (docs/agent-sign-in.md)
   "--route",
+  "--replace",
   "--email-from",
   // session start / learn start for a site with no registry entry (docs/recipes.md)
   "--domains",
@@ -521,7 +522,6 @@ usage:
   keystand readkey [--prefix P] [--var V] [--env F] [--to T] [--label L]   the key the --mint click made -> stores
   keystand rowclick <site key id> <text> [--confirm T] [--name KEYNAME] | openlink <text> | tabs | closetabs [hosts] | tidytabs | clear
   keystand save <site> [--var V]      write the user recipe from the learn session (= learn finish)
-  keystand gmail-code [--from S] [--since MIN] [--u N] [--profile P]   read the newest emailed verification code (read-only; types nothing)
   keystand info <site> [--json]       what a key from the site can do (its brief)
   keystand terms <site> [--json]      what signing up for the site means agreeing to (terms, what Google shares)
   keystand brief lint [files] [--json] | brief show <site>
@@ -541,7 +541,7 @@ usage:
   keystand cloudflare setup [--paste] [--account LOGIN|ACCOUNT] [--json]   the token creator (one per Cloudflare login)
   keystand cloudflare ids [--account LOGIN] [--json]   the account ids Keystand can find; what the creator can read; pass ids with --scope account=ID zone=ID
   keystand get cloudflare [--preset wrangler | --perm p] [--scope k=v]   no --perm: the wrangler preset (+ CLOUDFLARE_ACCOUNT_ID)
-  keystand gmail          the Python build's Gmail-API commands are not ported: it points to gmail-code
+  keystand gmail          the Python build's Gmail-API commands are not ported: it points to signin --route email
   keystand learn start <site> [--start-url U] [--domains D] | learn mint <ref> [--prefix P] | learn finish [--env-var V]
   keystand learn test <site> [--done] | learn undo | learn show      (learning by recording)
   keystand heal <site> [--scope k=v] | heal apply <ref>              (replay up to the mint; fix a broken step)
@@ -732,7 +732,7 @@ async function dispatch(argv: string[]): Promise<number> {
         );
         return 2;
       case "gmail-code":
-        return await next.cmdGmailCode(c, rest1, a.flags);
+        return next.cmdGmailCode(c);
       case "info":
         return rest1.length
           ? await next.cmdInfoSite(c, rest1[0], a.flags)

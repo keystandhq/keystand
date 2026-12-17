@@ -349,8 +349,8 @@ export async function cmdUnstick(c: Ctx, f: Flags): Promise<number> {
  * verification code from the profile's own, already signed-in Gmail with no OAuth setup, no stored Google token and
  * no network permission for Google APIs in this binary. */
 export const GMAIL_POINTER = "keystand: there is no `gmail` command in this build (no Google OAuth client or " +
-  "stored Gmail token). Read an emailed verification code with `keystand gmail-code [--from SENDER] [--since MIN] " +
-  "[--profile P]` (the extension reads the profile's own Gmail, read-only), or a recipe's `gmailCode` step.";
+  "stored Gmail token). On a site's sign-in page, `keystand signin --route email` reads the emailed code and types " +
+  "it itself; a recipe's `gmailCode` step does the same.";
 
 export function cmdGmail(c: Ctx): number {
   c.err(GMAIL_POINTER);

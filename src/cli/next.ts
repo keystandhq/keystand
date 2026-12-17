@@ -236,7 +236,7 @@ export async function cmdPair(c: Ctx, pos: string[], flags: Record<string, strin
     );
     return 2;
   }
-  const r = await req(c, "POST", "/pair/confirm", { code: sub });
+  const r = await req(c, "POST", "/pair/confirm", { code: sub, ...(flags["--replace"] ? { replace: true } : {}) });
   if (!r) return 1;
   if (r[0] < 300) await setBackend(c.home, "keystand").catch(() => {}); // the last pairing decides the browser
   return report(c, r[0], r[1], asJson, (d) => [
@@ -427,27 +427,13 @@ export function loginLines(d: any): string[] {
   ];
 }
 
-/** The Gmail verification-code reader: the newest emailed code in this profile's inbox (read-only). */
-export async function cmdGmailCode(c: Ctx, pos: string[], flags: Record<string, string | true>): Promise<number> {
-  if (pos.length) throw new UsageError("gmail-code [--from SENDER] [--since MINUTES] [--u ACCOUNT] [--profile P]");
-  const asJson = !!flags["--json"];
-  const b: Obj = {};
-  if (typeof flags["--from"] === "string") b.from = flags["--from"];
-  if (typeof flags["--since"] === "string" && Number.isFinite(Number(flags["--since"]))) {
-    b.since = Number(flags["--since"]);
-  }
-  if (typeof flags["--u"] === "string" && Number.isInteger(Number(flags["--u"]))) b.u = Number(flags["--u"]);
-  if (typeof flags["--profile"] === "string") b.profile = flags["--profile"];
-  b.cwd = Deno.cwd(); // the project's .keystand.json may turn email_codes off
-  const r = await req(c, "POST", "/gmail/code", b);
-  if (!r) return 1;
-  // the message text is untrusted page content: it goes out inside the envelope (§5.3)
-  const body = r[0] < 400 ? forAgent(r[1], "page") : r[1];
-  return report(c, r[0], body, asJson, (d) => [
-    d.found
-      ? `code ${d.code} — from ${d.from || "(unknown sender)"}${d.text ? `: ${d.text}` : ""}`
-      : `no verification code found${d.error ? ` — ${d.error}` : ""}`,
-  ]);
+/** Removed: it printed the newest emailed code from any sender to whoever ran it, including a steered agent. */
+export function cmdGmailCode(c: Ctx): number {
+  c.err(
+    "keystand gmail-code was removed: Keystand doesn't hand emailed codes out. On a site's sign-in page, " +
+      "`keystand signin --route email` reads the code and types it itself.",
+  );
+  return 1;
 }
 
 /** Human-only: a screenshot for debugging, never for agents (no MCP tool, TTY confirmation, keys covered first). */

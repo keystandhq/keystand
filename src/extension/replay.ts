@@ -245,7 +245,7 @@ const numInRange = (v: unknown, lo: number, hi: number, dflt: number): number =>
 // ---------------------------------------------------------------- keystand.gmailCode (email verification codes)
 // A site that gates key creation behind an emailed code needs the inbox — and the session drive surface stays
 // out of mail on purpose (sensitiveHost). So this is its own narrow path instead, used only by the
-// keystand.gmailCode recipe step and the `gmail-code` command: open Gmail in the profile's own signed-in
+// keystand.gmailCode recipe step and `keystand signin`: open Gmail in the profile's own signed-in
 // session (no credentials, no OAuth, nothing Keystand stores), read the newest matching message, and return
 // ONLY the extracted code. Never the body, never typed anywhere by itself; multi-account = one Chrome
 // profile per Gmail, or the account index u/0..9 within a profile.

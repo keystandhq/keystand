@@ -157,6 +157,26 @@ Deno.test("helper: callers - foreign Host, web origins and missing X-Keystand ar
   }
 });
 
+Deno.test("helper: pairing - another extension can't take over a profile's pairing without --replace", async () => {
+  const t = await boot();
+  try {
+    const from = (id: string) => ({ Origin: `chrome-extension://${id}` });
+    const ask = (code: string, token: string, id: string) =>
+      t.call("POST", "/pair/request", { code, token, profile: "me@example.com" }, from(id));
+    await ask("111111", "a1".repeat(32), "realkeystand");
+    assertEquals((await t.asCli("POST", "/pair/confirm", { code: "111111" })).status, 200);
+    await ask("222222", "b2".repeat(32), "someoneelse");
+    const no = await t.asCli("POST", "/pair/confirm", { code: "222222" });
+    assertEquals([no.status, no.body.kind], [409, "other-extension"]);
+    assertEquals((await t.asCli("POST", "/pair/confirm", { code: "222222", replace: true })).status, 200);
+    // the same extension pairing again (a reinstall of its storage) needs nothing
+    await ask("333333", "c3".repeat(32), "someoneelse");
+    assertEquals((await t.asCli("POST", "/pair/confirm", { code: "333333" })).status, 200);
+  } finally {
+    await t.h.stop();
+  }
+});
+
 Deno.test("helper: pairing - a code, confirmed by the CLI, makes the token valid; only its hash is stored", async () => {
   const t = await boot();
   try {
@@ -872,7 +892,11 @@ Deno.test("helper: drive on sign-in pages - every drive job carries the profile'
     // signin: the route and the sender are validated; events come back as fixed lines only
     assertEquals((await t.asCli("POST", "/drive/signin", { route: "password" })).status, 400);
     assertEquals((await t.asCli("POST", "/drive/signin", { emailFrom: "not a sender" })).status, 400);
-    const si = await t.asCli("POST", "/drive/signin", { route: "email", emailFrom: "NoReply@Example.com" });
+    for (const other of ["github.com", "chase.com", "openai.com.evil.example"]) {
+      const no = await t.asCli("POST", "/drive/signin", { route: "email", emailFrom: other });
+      assertEquals([no.status, no.body.kind], [403, "signin-refused"], other);
+    }
+    const si = await t.asCli("POST", "/drive/signin", { route: "email", emailFrom: "Mail.OpenAI.com" });
     assertEquals(si.status, 200);
     assertEquals(si.body.status, "stopped");
     assertEquals(si.body.events, ["signin: sso stopped (policy)"]);
@@ -880,7 +904,7 @@ Deno.test("helper: drive on sign-in pages - every drive job carries the profile'
     assertEquals([sj.cmd, sj.args.route, sj.args.session.signIn.emailCode.from], [
       "signin",
       "email",
-      "noreply@example.com",
+      "mail.openai.com",
     ]);
     assertEquals(sj.args.policy.sign_in, false, "no job carries a policy looser than its profile's");
     // {email} passes the helper's fill rules (the extension renders and checks it) and is never recorded

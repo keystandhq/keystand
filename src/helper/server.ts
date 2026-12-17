@@ -48,7 +48,15 @@ import * as facts from "../core/facts.ts";
 import * as multi from "./multi.ts";
 import * as drive from "./drive.ts";
 import * as ext from "./extstate.ts";
-import { loginAnswer, SENDER_RE, SIGNIN_DRIVE_ROUTES, SIGNIN_FILLS, signInOf, signinResult } from "./signindrive.ts";
+import {
+  loginAnswer,
+  SENDER_RE,
+  senderFitsSite,
+  SIGNIN_DRIVE_ROUTES,
+  SIGNIN_FILLS,
+  signInOf,
+  signinResult,
+} from "./signindrive.ts";
 import { deny } from "../core/policy.ts";
 import { saveBrowser } from "../core/telemetry.ts";
 import { cleanTrace } from "../core/telemetry_schema.ts";
@@ -76,8 +84,8 @@ export const ENGINE_NEXT = 6; // the extension engine keystand needs (native v2 
 export const SESSION_SECONDS = 30 * 60;
 export const PAIR_SECONDS = 10 * 60;
 const MAX_PENDING = 8;
-/** `keystand gmail-code --since`: how far back the emailed-code reader may look, at most (minutes). */
-export const GMAIL_CODE_MAX_MINUTES = 60;
+export const GMAIL_CODE_REMOVED =
+  "Keystand doesn't hand emailed codes to callers. On a site's sign-in page, `keystand signin --route email` reads the code and types it itself.";
 export const STRIKE_GAP_MS = 10 * 60 * 1000;
 
 export interface HelperOpts {
@@ -131,6 +139,7 @@ interface Job {
 }
 
 interface Pending {
+  extension: string; // the asking extension's id, from its Origin
   hash: string;
   profile: string;
   at: number;
@@ -211,7 +220,7 @@ export class Helper {
   current: string | null = null; // the session drive commands use when none is named
   pending = new Map<string, Pending>(); // pairing code -> request
   private sockets = new Set<WebSocket>(); // open keepalive sockets (GET /ws)
-  paired: { hash: string; profile: string; at: string; engine: number; version: string }[] = [];
+  paired: { hash: string; extension?: string; profile: string; at: string; engine: number; version: string }[] = [];
   cliToken = "";
   inflightMint = 0; // jobs at or past a mint click (none in Phase 2; the debug screenshot checks it)
   lastFeed: PullResult | null = null;
@@ -862,6 +871,8 @@ export class Helper {
         const profile = typeof b.profile === "string" && b.profile.length <= 200 ? b.profile : "unknown";
         this.pending.set(b.code, {
           hash,
+          // Chrome sets Origin itself, so this names which extension is asking
+          extension: (req.headers.get("Origin") ?? "").slice("chrome-extension://".length).slice(0, 64),
           profile,
           at: Date.now(),
           engine: Number.isInteger(b.engine) ? b.engine : 0,
@@ -1118,10 +1129,21 @@ export class Helper {
         if (!p) {
           return json(404, { error: "no pairing request with that code (expired? the extension shows a new one)" });
         }
+        // another extension must not take over a profile's pairing (it would get its jobs, approvals included)
+        const held = this.paired.find((x) => x.profile === p.profile && p.profile !== "unknown");
+        if (held?.extension && p.extension && held.extension !== p.extension && b.replace !== true) {
+          return json(409, {
+            error: `this code is from a different extension (${p.extension}) than the one paired for ${p.profile} ` +
+              `(${held.extension}). If you did not just move or reinstall Keystand's extension, do not pair it. ` +
+              "If you did: keystand pair <code> --replace",
+            kind: "other-extension",
+          });
+        }
         this.pending.delete(code);
         this.paired = this.paired.filter((x) => x.profile !== p.profile || p.profile === "unknown");
         this.paired.push({
           hash: p.hash,
+          extension: p.extension,
           profile: p.profile,
           at: new Date().toISOString(),
           engine: p.engine,
@@ -1235,48 +1257,10 @@ export class Helper {
         const r = await this.dispatch("debug-screenshot", {}, { profile: target.target, seconds: 30 });
         return r.error ? json(502, { error: r.error }) : json(200, r.data ?? {});
       }
-      case "/gmail/code": {
-        // The gmail verification-code reader: read-only, its own narrow path (the drive surface stays out of mail).
-        const target = await this.route(typeof b.profile === "string" ? b.profile : null, null);
-        if (target.error) return json(409, { error: target.error, kind: target.kind });
-        // email_codes (docs/settings.md) governs every read of an emailed code, this command included: computed now
-        // for the profile whose Gmail would be read (unknown: the strictest), tightened by the project
-        const pol = await jobPolicy(
-          this.o.home,
-          typeof b.cwd === "string" && isAbsolute(b.cwd) ? b.cwd : null,
-          target.target ?? null,
-          true,
-        );
-        if (!pol.email_codes) {
-          return json(403, {
-            error: "the email_codes setting is off: Keystand doesn't read emailed codes (keystand settings)",
-            kind: "policy",
-          });
-        }
-        const r = await this.dispatch(
-          "gmailcode",
-          {
-            ...(typeof b.from === "string" ? { from: b.from.slice(0, 120) } : {}),
-            // a code that was just sent: never a look further back than an hour
-            ...(Number.isFinite(Number(b.since)) && Number(b.since) > 0
-              ? { since: Math.min(Number(b.since), GMAIL_CODE_MAX_MINUTES) }
-              : {}),
-            ...(Number.isInteger(Number(b.u)) ? { u: Number(b.u) } : {}),
-          },
-          { profile: target.target, seconds: 60 },
-        );
-        if (r.error) {
-          return json(r.timeout ? 504 : 502, { error: agentText(r.error, 300), kind: r.errorInfo?.kind ?? null });
-        }
-        const d = r.data ?? {};
-        // only the code and the sender's address: never the message's text (an older extension sent a snippet; it is
-        // dropped here), and a code / address of the expected shape only (mail text is untrusted)
-        const code = typeof d.code === "string" && /^[A-Za-z0-9-]{3,12}$/.test(d.code) ? d.code : null;
-        const from = typeof d.from === "string" && /^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,190}$/.test(d.from)
-          ? d.from
-          : null;
-        return json(200, { schema: "keystand.gmail-code/1", found: code != null, code, from });
-      }
+      case "/gmail/code":
+        // Removed: it handed the newest code from a caller-named sender to the caller, so an agent steered by a hostile
+        // page could read any account's sign-in code. A code is only ever typed by the extension, into the sign-in page.
+        return json(410, { error: GMAIL_CODE_REMOVED, kind: "removed" });
     }
     const dm = path.match(
       /^\/drive\/(open|snapshot|look|click|fill|rows|info|clear|rowclick|openlink|readkey|tabs|closetabs|tidytabs|signin|tab)$/,
@@ -1407,6 +1391,12 @@ export class Helper {
       if (b.emailFrom !== undefined) {
         if (typeof b.emailFrom !== "string" || !SENDER_RE.test(b.emailFrom)) {
           return tup(400, { error: "--email-from: a sender address (noreply@example.com) or domain (example.com)" });
+        }
+        if (!senderFitsSite(b.emailFrom, s.domains)) {
+          return tup(403, {
+            error: "--email-from: the sender must be on this site's own domain; another service's mail is never read",
+            kind: "signin-refused",
+          });
         }
         const sig = { ...(args.session.signIn ?? {}) };
         sig.emailCode = { ...(sig.emailCode ?? {}), from: b.emailFrom.toLowerCase() };

@@ -111,9 +111,8 @@ test("gmail code: only in the body -> that one conversation opened, the code rea
     rows: [{ subject: "Here's your one-time sign-in code", snippet: "Use the code to sign in. This code expires in 20 minutes" }],
     thread: [{ body: signInBody("615204") }],
   });
-  const out = await g.job({ from: "sender", since: 20 });
-  assert.strictEqual(out.data.code, "615204");
-  assert.deepStrictEqual(Object.keys(out.data).sort(), ["code", "from"], "the code and the sender only: no mail text for the caller");
+  const out = await g.fetch({ from: "sender", since: 20 });
+  assert.strictEqual(out.code, "615204");
   assert.ok(!/480-505|Order 7730|color|This code expires/.test(JSON.stringify(out)), "no body or row text in the answer");
   assert.deepStrictEqual([...new Set(g.execs)], ["gmailSearchRows", "gmailOpenRow", "gmailBodyText"], "the one row click and reads only");
   assert.deepStrictEqual(g.removed, [9], "the Gmail tab is closed afterwards");
@@ -164,10 +163,10 @@ test("gmail code: a message with no code -> code null (found:false), nothing of 
   assert.ok(!/aboard/.test(JSON.stringify(out)));
 });
 
-test("gmailcode job: a sender is required and is one search word (no operators, no 'any sender'); nothing is opened otherwise", async () => {
-  for (const from of ["", "  ", "x", "sender OR subject:password", "from:bank.example", "(bank)", "\"quoted\"", "OR"]) {
+test("gmailcode job: refused whatever the sender; Gmail is never opened for a caller", async () => {
+  for (const from of ["noreply@example.com", "github.com", "sender", ""]) {
     const g = fakeGmail({ rows: [{ subject: "Your code", snippet: "Your verification code is 482913" }], thread: [] });
-    await assert.rejects(g.job({ from }), (e) => e.kind === "refused", JSON.stringify(from));
+    await assert.rejects(g.job({ from }), (e) => e.kind === "refused" && !/482913/.test(e.message), JSON.stringify(from));
     assert.deepStrictEqual(g.execs, [], "no Gmail tab was read");
   }
 });

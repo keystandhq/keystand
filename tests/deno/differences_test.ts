@@ -327,7 +327,7 @@ Deno.test("D23: ledger status is a command (keyrack.ledger/1)", async () => {
 
 Deno.test("D27: emailed codes are read through the extension (gmail-code); no Gmail API host is baked in", async () => {
   const main = await Deno.readTextFile(`${ROOT}/src/cli/main.ts`);
-  assert(main.includes('"gmail-code"'), "keystand has gmail-code (extension path)");
+  assert(main.includes('"gmail-code"'), "keystand answers gmail-code with where it went");
   const perms = await Deno.readTextFile(`${ROOT}/src/permissions.ts`);
   assert(!/gmail\.googleapis\.com|oauth2\.googleapis\.com/.test(perms), "no Gmail API host in the baked permissions");
 });

@@ -104,3 +104,18 @@ export function loginAnswer(d: Obj, learning: boolean): Obj {
   }
   return out;
 }
+
+/** The part of a host that names its owner, roughly: the last two labels, or three under a two-part suffix (co.uk). */
+function baseDomain(host: string): string {
+  const l = host.toLowerCase().replace(/\.$/, "").split(".");
+  const two = l.length > 2 && l[l.length - 1].length === 2 && /^(co|com|net|org|gov|ac|edu)$/.test(l[l.length - 2]);
+  return l.slice(two ? -3 : -2).join(".");
+}
+
+/** May a caller name this sender for a session on these domains? Only mail from the site itself. A recipe may name
+ *  another sender (it is signed or reviewed); a caller, which may be a steered agent, may not. */
+export function senderFitsSite(sender: string, domains: unknown): boolean {
+  if (!SENDER_RE.test(sender) || !Array.isArray(domains)) return false;
+  const base = baseDomain(sender.slice(sender.indexOf("@") + 1));
+  return domains.some((d) => typeof d === "string" && baseDomain(d) === base);
+}

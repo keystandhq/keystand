@@ -5,7 +5,7 @@
 //   - drive: readkey needs an approved `click <ref> --mint`; the key goes to the stores, never back; rowclick with a
 //     delete-like label asks the popup first (denied: nothing clicked); closetabs only on the session's domains;
 //     reload reaches the extension
-//   - recipes, recipe rm, recipe submit = the golden; gmail points to gmail-code; recipe bundle is reproducible
+//   - recipes, recipe rm, recipe submit = the golden; gmail points to signin --route email; recipe bundle is reproducible
 import { assert, assertEquals } from "./_assert.ts";
 import { allowTestRoots, fakeTools, ROOT, tempHome, tsCli } from "./_helpers.ts";
 import { startHelper } from "../../src/helper/server.ts";
@@ -330,7 +330,7 @@ Deno.test("issue links: quote_plus and the prefilled form (urlencode's encoding,
   );
 });
 
-Deno.test("cli: recipes, recipe rm and recipe submit print what the golden says; gmail points to gmail-code", async () => {
+Deno.test("cli: recipes, recipe rm and recipe submit print what the golden says; gmail points to signin --route email", async () => {
   const home = await tempHome();
   const kr = `${home}/.keyrack`;
   await Deno.mkdir(`${kr}/recipes`, { recursive: true });
@@ -352,7 +352,7 @@ Deno.test("cli: recipes, recipe rm and recipe submit print what the golden says;
   assertEquals([tsRm.code, tsRm.stdout], g.rm);
   const gm = await tsCli(["gmail", "check", "me@example.com"], home);
   assertEquals(gm.code, 2);
-  assert(gm.stderr.includes("keystand gmail-code"), gm.stderr);
+  assert(gm.stderr.includes("keystand signin --route email"), gm.stderr);
 });
 
 Deno.test("cli: recipe bundle writes the feed file tools/feed_publish.ts builds, the same bytes every time", async () => {
