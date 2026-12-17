@@ -669,7 +669,7 @@ html{scroll-padding-top:var(--hdr)}
  .stats b{font-size:21px;color:var(--ks-blue-text)}
  .stats a:nth-child(2){animation-delay:3s}.stats a:nth-child(3){animation-delay:6s}.stats a:nth-child(4){animation-delay:9s}
 }
-@keyframes stat-turn{0%{opacity:0;visibility:visible;transform:translateY(70%)}3.5%,22%{opacity:1;visibility:visible;transform:none}25.5%{opacity:0;visibility:visible;transform:translateY(-70%)}26%,100%{opacity:0;visibility:hidden}}
+@keyframes stat-turn{0%{opacity:0;visibility:visible;transform:translateX(100%)}4%,23%{opacity:1;visibility:visible;transform:none}27%{opacity:0;visibility:visible;transform:translateX(-100%)}27.5%,100%{opacity:0;visibility:hidden}}
 @media (max-width:640px) and (prefers-reduced-motion:reduce){
  .stats .wrap{grid-template-columns:repeat(4,1fr);padding:8px 6px}
  .stats a{grid-area:auto;flex-direction:column;align-items:center;justify-content:flex-start;gap:0;padding:0;font-size:10.5px;line-height:1.2;opacity:1;visibility:visible;animation:none}
