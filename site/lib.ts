@@ -155,9 +155,7 @@ ${
   } aria-label="Install ${BRAND}" title="Install">${ICON.install}<span>Install</span></a>
   </div>
   <form class="hsearch" action="/get/" method="get" role="search" data-site-search id="hsearch">
-    <label class="search-row">${SEARCH_ICON}<input type="search" name="q" data-search-input placeholder="Search ${
-    o.sites ?? SITE_COUNT.n
-  } API keys…" aria-label="Search API key pages by name, category or alias" autocomplete="off"><kbd aria-hidden="true">esc</kbd></label>
+    <label class="search-row">${SEARCH_ICON}<input type="search" name="q" data-search-input placeholder="Search APIs and docs…" aria-label="Search API key pages by name, category or alias" autocomplete="off"><kbd aria-hidden="true">esc</kbd></label>
     <button type="button" class="ibtn hs-close" aria-label="Close search" title="Close (Esc)">${ICON.close}</button>
   </form>
 </div></header>
@@ -283,6 +281,44 @@ if(box&&cards.length){
   input.addEventListener("input",run);
   const q=new URLSearchParams(location.search).get("q");if(q)input.value=q;
   run();
+}
+// header search results, as you type: API key pages, docs sections and the site's own pages
+if(hs&&hsInput){
+  const list=el("div",{className:"hs-results",hidden:true});hs.append(list);
+  hsInput.setAttribute("autocomplete","off");
+  const PAGES=[["Install and set up","/setup/","install setup download start pair chrome"],["Pricing","/pricing/","pricing price cost free paid"],["Free API keys","/free-ai-api-keys/","free tier api keys no card"],["All API keys","/get/","apis sites directory list"],["For agents","/docs/agents/","agents mcp skill claude cursor codex"],["Terms","/terms/","terms legal"]];
+  let data=null,sel=-1,seq=0;
+  const json=u=>fetch(u).then(r=>r.ok?r.json():null).catch(()=>null);
+  const load=()=>data||(data=Promise.all([json("/get/index.json"),json("/docs/search.json")]));
+  const pick=(items,words,n)=>items.map(d=>{const t=d.t.toLowerCase(),b=(t+" "+d.k).toLowerCase();
+    if(!words.every(w=>b.includes(w)))return null;
+    return[d,words.reduce((s,w)=>s+(t.startsWith(w)?30:t.includes(w)?10:1),0)]}).filter(Boolean)
+    .sort((a,b)=>b[1]-a[1]).slice(0,n).map(x=>x[0]);
+  const run=async()=>{
+    const me=++seq,words=hsInput.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    if(!words.length){list.hidden=true;list.replaceChildren();return}
+    const[sites,docs]=await load();if(me!==seq)return;
+    const apis=Object.entries(sites&&sites.sites||{}).map(([id,s])=>({t:s.name||id,u:"/get/"+id+"/",s:s.envVar||"",k:[id,s.category,s.envVar,...(s.aliases||[])].join(" ")}));
+    const groups=[["APIs",pick(apis,words,6)],["Docs",pick((docs||[]).map(d=>({t:d.title,u:d.url,s:d.page,k:d.page+" "+d.text})),words,5)],["Pages",pick(PAGES.map(([t,u,k])=>({t,u,s:"",k})),words,3)]];
+    const q=words.join(" "),top=g=>g[1].length&&g[1][0].t.toLowerCase().startsWith(q)?1:0;
+    groups.sort((a,b)=>top(b)-top(a));
+    sel=-1;list.replaceChildren();
+    for(const[name,items]of groups){if(!items.length)continue;
+      list.append(el("p",{textContent:name}));
+      for(const d of items)list.append(el("a",{href:d.u},el("strong",{textContent:d.t}),el("span",{textContent:d.s||""})))}
+    if(!list.children.length)list.append(el("p",{className:"none",textContent:"No results"}));
+    list.hidden=false;
+  };
+  hsInput.addEventListener("input",run);
+  hsInput.addEventListener("focus",()=>{load();if(hsInput.value.trim())run()});
+  hsInput.addEventListener("keydown",e=>{
+    if(list.hidden)return;
+    const links=$$("a",list);if(!links.length)return;
+    if(e.key==="ArrowDown"||e.key==="ArrowUp"){e.preventDefault();
+      sel=(sel+(e.key==="ArrowDown"?1:-1)+links.length)%links.length;links.forEach((l,i)=>l.classList.toggle("on",i===sel));links[sel].scrollIntoView({block:"nearest"})}
+    else if(e.key==="Enter"){e.preventDefault();location.href=links[sel<0?0:sel].href}
+  });
+  document.addEventListener("pointerdown",e=>{if(!hs.contains(e.target))list.hidden=true});
 }
 // docs menu starts closed on phones
 if(matchMedia("(max-width:900px)").matches)$$(".docs-side details").forEach(d=>d.open=false);
@@ -928,6 +964,20 @@ th{font:var(--ks-text-label);text-transform:uppercase;letter-spacing:.08em;color
 .hsearch input::placeholder{color:var(--ks-muted)}
 .hsearch input::-webkit-search-cancel-button{display:none}
 @media (prefers-reduced-motion:reduce){.hsearch,.nav.hs-open .hsearch{transition:none}}
+.free-line{display:flex;align-items:center;gap:10px;margin:0 0 20px;padding:13px 18px;border-radius:var(--ks-radius-pill);background:var(--ks-ink);color:var(--ks-surface-0);text-decoration:none;box-shadow:0 10px 24px -14px rgba(15,27,61,.55);transition:transform .15s,box-shadow .2s}
+.free-line:hover{transform:translateY(-1px);box-shadow:0 14px 28px -14px rgba(15,27,61,.65)}
+.free-line b{font-weight:700}
+.free-line span{font-size:14px;opacity:.65;min-width:0}
+.free-line i{margin-left:auto;font-style:normal;font-weight:700}
+@media(max-width:420px){.free-line span{display:none}}
+.hs-results{position:absolute;top:calc(100% + 8px);left:0;right:0;z-index:20;max-height:min(70dvh,520px);overflow:auto;padding:6px;border:1px solid var(--ks-line);border-radius:var(--ks-radius-lg);background:var(--ks-surface-0);box-shadow:var(--ks-shadow-popup);text-align:left}
+.hs-results[hidden]{display:none}
+.hs-results p{margin:8px 10px 4px;font:var(--ks-text-label);text-transform:uppercase;letter-spacing:.08em;color:var(--ks-muted)}
+.hs-results p.none{margin:10px;font:500 15px/1.4 var(--ks-font);text-transform:none;letter-spacing:0}
+.hs-results a{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:9px 10px;border-radius:12px;color:var(--ks-ink);text-decoration:none;font-size:15px}
+.hs-results a strong{font-weight:600;min-width:0}
+.hs-results a span{font-size:12px;color:var(--ks-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:48%}
+.hs-results a.on,.hs-results a:hover{background:var(--ks-surface-2)}
 .cmd code,.pill code{background:none;border:0;padding:0;color:inherit;font-size:inherit;border-radius:0}
 .hsearch kbd{flex:none}
 /* responsive */

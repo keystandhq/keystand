@@ -1401,8 +1401,10 @@ function renderKeysIndex(pages: Page[]): string {
     nav: "sites",
     body:
       `<div class="wrap"><header class="page-head" style="margin-top:36px"><h1>${SECTION}</h1><p class="lede">What each API does, what it costs, its limits, and the one command that gets the key. Search with the box at the top (press <kbd>/</kbd>).</p></header>
-${directory(pages)}
-<p class="cat-others">Hunting a free tier? <a href="/free-ai-api-keys/">Free API keys, compared</a>.</p></div>`,
+<a class="free-line" href="/free-ai-api-keys/"><b>Get free API keys</b><span>${
+        pages.filter(isFree).length
+      } with a free tier</span><i aria-hidden="true">&rarr;</i></a>
+${directory(pages)}</div>`,
   });
 }
 
