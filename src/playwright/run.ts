@@ -265,6 +265,17 @@ async function hookClipboard(page: PwPage, nonce: string): Promise<void> {
         return Promise.resolve();
       };
     }
+    // the newer route: navigator.clipboard.write([new ClipboardItem({"text/plain": ...})]) (Upstage)
+    const rich = navigator.clipboard as unknown as
+      | { write?: (items: { types: readonly string[]; getType(t: string): Promise<Blob> }[]) => Promise<void> }
+      | undefined;
+    if (rich && typeof rich.write === "function") {
+      rich.write = async (items) => {
+        for (const it of items ?? []) {
+          if (it.types?.includes("text/plain")) keep(await (await it.getType("text/plain")).text());
+        }
+      };
+    }
     // the older route: select the text, then document.execCommand("copy")
     document.addEventListener("copy", () => {
       const a = document.activeElement as HTMLInputElement | null;
@@ -588,6 +599,8 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
         ].join(" ");
       }, { label, tag, sel: r.selector ?? null, words, press });
     let pressed = false;
+    // a row's Copy button shows nothing: what it writes after OUR press is the key (Upstage). Earlier writes never count.
+    let copiedBefore = new Set<string>();
     const t0 = Date.now();
     while (Date.now() - t0 < 25000) {
       const text = await look(!pressed).catch(() => null);
@@ -595,11 +608,14 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
         const el = page.locator(`[${tag}]`);
         if (await el.count().catch(() => 0) === 1) {
           await refuseDestructive(el, i);
+          await hookClipboard(page, clipNonce).catch(() => {});
+          copiedBefore = new Set(await copied(page, clipNonce, s.prefix));
           await el.click({ timeout: 5000 });
           pressed = true;
         }
       } else if (text !== null) {
-        const found = [...new Set(text.match(KEYISH) ?? [])].filter((k) =>
+        const wrote = (await copied(page, clipNonce, s.prefix)).filter((k) => !copiedBefore.has(k));
+        const found = [...new Set([...(text.match(KEYISH) ?? []), ...wrote])].filter((k) =>
           k !== label && (!s.prefix || k.startsWith(s.prefix)) && !before!.has(k)
         );
         if (found.length === 1) return found[0];

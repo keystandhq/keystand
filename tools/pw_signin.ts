@@ -411,6 +411,8 @@ export async function ageGateSteps(
     if (r?.outcome !== "clicked") break;
     if (r.age) steps.push("site -> terms/clicked (age 18+)");
     else if (steps.length && r.route === "onboarding") steps.push("site -> onboarding/clicked");
+    // the terms boxes beside the age box, and the button that finishes both (a drawn box takes a second look)
+    else if (steps.length && r.route === "terms") steps.push("site -> terms/clicked");
     else break;
     await page.waitForTimeout(2500);
   }

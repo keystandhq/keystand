@@ -1711,3 +1711,55 @@ for (
     },
   });
 }
+
+Deno.test({
+  name: "playwright run: a Copy button that writes a ClipboardItem gives the key, and nothing reaches the clipboard",
+  ignore: !HAVE,
+  async fn() {
+    const html = `<!doctype html><title>t</title><button id=mk>Create key</button><div id=o></div>
+      <script>mk.onclick=()=>{o.innerHTML='<button id=cp>Copy full key</button><span>shown once</span>';
+        cp.onclick=()=>navigator.clipboard.write([new ClipboardItem({'text/plain': new Blob(['up_'+'Zz9Yy8Xx7Ww6Vv5Uu4Tt3Ss2Rr1Qq0Pp'],{type:'text/plain'})})])};</script>`;
+    const plan = mini("item", [
+      { type: "customStep", name: "keystand.mint", parameters: { selectors: [["aria/Create key"]] } },
+      {
+        type: "customStep",
+        name: "keystand.readKey",
+        parameters: { prefix: "up_", reveal: { text: "Copy full key" } },
+      },
+    ]);
+    await withPage("item.test", { "/**": html }, async (page) => {
+      const r = await runPlan(page, plan, { mode: "mint", approveMint: () => Promise.resolve(true) });
+      assertEquals(r.status, "minted", String(r.error));
+      assertEquals(r.keyLength, 35);
+      assert(!JSON.stringify(r).includes("Zz9Yy8Xx"));
+    });
+  },
+});
+
+Deno.test({
+  name: "playwright run: a row-scoped reveal reads what our row's Copy button writes, not the other row's",
+  ignore: !HAVE,
+  async fn() {
+    const html = `<!doctype html><title>t</title><button id=mk>Create key</button>
+      <table><tbody id=tb><tr><td>old</td><td><button onclick="navigator.clipboard.writeText('up_'+'Aa1Bb2Cc3Dd4Ee5Ff6Gg7Hh8Ii9Jj0Kk')">Copy full key</button></td></tr></tbody></table>
+      <script>mk.onclick=()=>{const tr=document.createElement('tr');tr.innerHTML='<td>ks-test</td><td><button id=cp>Copy full key</button></td>';tb.appendChild(tr);
+        cp.onclick=()=>setTimeout(()=>navigator.clipboard.write([new ClipboardItem({'text/plain': new Blob(['up_'+'Zz9Yy8Xx7Ww6Vv5Uu4Tt3Ss2Rr1Qq0Pp123'],{type:'text/plain'})})]),600)};</script>`;
+    const plan = mini("rowcopy", [
+      { type: "customStep", name: "keystand.mint", parameters: { selectors: [["aria/Create key"]] } },
+      {
+        type: "customStep",
+        name: "keystand.readKey",
+        parameters: { prefix: "up_", reveal: { text: "copy full key", scope: "row" } },
+      },
+    ]);
+    await withPage("rowcopy.test", { "/**": html }, async (page) => {
+      const r = await runPlan(page, plan, {
+        mode: "mint",
+        label: "ks-test",
+        approveMint: () => Promise.resolve(true),
+      });
+      assertEquals(r.status, "minted", String(r.error));
+      assertEquals(r.keyLength, 38);
+    });
+  },
+});
