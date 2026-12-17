@@ -90,6 +90,8 @@ export interface TourIO {
   /** the helper; null when it isn't running (the tour still works, the setup page just won't show it) */
   helper: (method: string, path: string, body?: unknown) => Promise<[number, Obj] | null>;
   now: () => Date;
+  /** the folder the tour was run in: the mp3 goes in its test_keystand/. Absent or not writable: Keystand's own folder. */
+  folder?: () => string;
 }
 
 /** One place a key was delivered to: a get result's `delivered` row, or a ledger pointer described the same way. */
@@ -102,6 +104,7 @@ export interface Place {
 /** `profile`: the Chrome profile to use (--profile); null lets the pins and the helper decide, as `get` does. */
 export function realIO(c: Ctx, profile: string | null = null, deps: PlanDeps = {}): TourIO {
   return {
+    folder: () => Deno.cwd(),
     stdinTty: () => {
       try {
         return Deno.stdin.isTerminal();
@@ -451,20 +454,27 @@ export async function cmdTour(c: Ctx, pos: string[], flags: Flags, over?: TourIO
       if (r.audio.length > AUDIO_MAX) {
         fail = { ok: false, kind: "other", status: 200, message: "the audio was larger than the tour keeps" };
       } else {
-        const dir = join(c.home, TOUR_DIR);
-        audioPath = join(dir, AUDIO_FILE);
-        try {
-          fs.allow(dir);
-          await fs.mkdirp(dir, 0o700);
-          await fs.writeAtomic0600Bytes(audioPath, r.audio);
-        } catch (e) {
-          audioPath = null;
-          fail = {
-            ok: false,
-            kind: "other",
-            status: null,
-            message: `the audio couldn't be saved (${(e as Error).message.split("\n")[0]})`,
-          };
+        const places: [string, string][] = [
+          ...(io.folder ? [[join(io.folder(), "test_keystand"), "deepgram.mp3"] as [string, string]] : []),
+          [join(c.home, TOUR_DIR), AUDIO_FILE],
+        ];
+        for (const [dir, file] of places) {
+          try {
+            fs.allow(dir);
+            await fs.mkdirp(dir, 0o700);
+            fs.allow(join(dir, file));
+            await fs.writeAtomic0600Bytes(join(dir, file), r.audio);
+            audioPath = join(dir, file);
+            fail = null;
+            break;
+          } catch (e) {
+            fail = {
+              ok: false,
+              kind: "other",
+              status: null,
+              message: `the audio couldn't be saved (${(e as Error).message.split("\n")[0]})`,
+            };
+          }
         }
         if (audioPath) {
           let bin = "";

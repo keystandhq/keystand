@@ -845,3 +845,19 @@ Deno.test("tour: other accounts' keys don't change whether the site is ready for
   assert(!JSON.stringify(four.firstStep ?? "").includes("Say which"));
   assertEquals([four.group, four.firstStep, four.instant], [none.group, none.firstStep, null]);
 });
+
+Deno.test("tour deepgram: the mp3 is saved in test_keystand/ in the folder the tour runs in", async () => {
+  const h = harness();
+  const dir = await Deno.makeTempDir({ prefix: "keystand-deno-tourfolder-" });
+  const hm = await home();
+  try {
+    h.io.folder = () => dir;
+    await cmdTour(h.ctxFor(hm), ["deepgram"], { "--json": true }, h.io);
+    const r = JSON.parse(h.out.join("\n"));
+    assertEquals(r.audio.path, `${dir}/test_keystand/deepgram.mp3`);
+    assertEquals(await Deno.readFile(r.audio.path), MP3);
+  } finally {
+    await h.apis.stop();
+    await Deno.remove(dir, { recursive: true });
+  }
+});
