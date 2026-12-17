@@ -60,6 +60,7 @@ export const ACTIONS = [
   "ledger",
   "add",
   "plan",
+  "dry-run",
   "terms",
   "setup",
   "tour",

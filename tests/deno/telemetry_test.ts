@@ -1477,3 +1477,38 @@ Deno.test("latest: the Worker counts an official site per command and answers th
   assertEquals(await down.json(), { version: null });
   S2.forgetFeed();
 });
+
+Deno.test("dry run: its own action and recipe request, never a get; status and the old get still count as before", async () => {
+  const o = { code: 0, ms: 5, now: T0, version: "1.0.19", os: "macos", browser: "chrome", installed: T0 };
+  const n: T.Notes = { site: "deepgram", step: null, store: null, kind: null, delivered: false, trace: null };
+  const dry = T.buildEvent("dry-run", n, { ...o, recipe: "2026-12-05" }, false);
+  assertEquals([dry?.action, dry?.recipe, dry?.first, dry?.account], ["dry-run", null, null, null]);
+  assertEquals(T.buildEvent("get", n, { ...o, recipe: "2026-12-05" }, false)?.action, "get");
+  assert(!S.STATUS_ACTIONS.includes("dry-run"));
+  // the Worker takes the batch; a get event written before this change is still valid
+  assert(dry && S.eventProblem(dry) === null);
+  // status counts only get, revoke and rotate
+  const St = await import("../../telemetry/worker/src/status.ts");
+  assert(St.COUNTS_SQL.includes("action IN ('get', 'revoke', 'rotate')"));
+  // recipe requests: dry-run is a command the Worker counts, apart from get
+  const S2 = await import("../../telemetry/worker/src/search.ts");
+  S2.forgetFeed();
+  const stored: unknown[][] = [];
+  const db = {
+    prepare: (sql: string) => ({ bind: (...v: unknown[]) => ({ sql, v }) }),
+    batch: (xs: { sql: string; v: unknown[] }[]) => {
+      for (const x of xs) stored.push(x.v);
+      return Promise.resolve([]);
+    },
+  } as unknown as W.Env["DB"];
+  const feed: typeof fetch = () => Promise.resolve(Response.json({ version: 1, recipes: {} }));
+  const r = await S2.latest(
+    post(JSON.stringify({ command: "dry-run", site: "openai" }), { "content-type": "text/plain" }, "/v1/latest"),
+    db,
+    T0,
+    feed,
+  );
+  assertEquals(r.status, 200);
+  assertEquals(stored[0].slice(1), ["dry-run", "openai"]);
+  S2.forgetFeed();
+});

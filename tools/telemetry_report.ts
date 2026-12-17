@@ -21,13 +21,13 @@ export const QUERIES: [string, (since: string) => string][] = [
     (since) =>
       `SELECT site, COUNT(*) AS runs, SUM(outcome = 'ok') AS ok, SUM(outcome = 'needs_human') AS needs_human, ` +
       `SUM(outcome = 'partial') AS partial, SUM(outcome = 'error') AS error ` +
-      `FROM events WHERE ${since} AND site IS NOT NULL GROUP BY 1 ORDER BY runs DESC, site LIMIT 40`,
+      `FROM events WHERE ${since} AND action <> 'dry-run' AND site IS NOT NULL GROUP BY 1 ORDER BY runs DESC, site LIMIT 40`,
   ],
   [
     "Failure kinds per site (outcome not ok)",
     (since) =>
       `SELECT site, outcome, COALESCE(kind, '-') AS kind, COUNT(*) AS n FROM events ` +
-      `WHERE ${since} AND site IS NOT NULL AND outcome <> 'ok' GROUP BY 1, 2, 3 ORDER BY n DESC, site LIMIT 40`,
+      `WHERE ${since} AND action <> 'dry-run' AND site IS NOT NULL AND outcome <> 'ok' GROUP BY 1, 2, 3 ORDER BY n DESC, site LIMIT 40`,
   ],
   [
     "Top sign-in stop reasons",

@@ -54,7 +54,7 @@ export const COUNTS_SQL = `SELECT site,
   SUM(CASE WHEN outcome IN ('ok', 'partial') AND step IN ('mint', 'revoke', 'rotate') THEN 1 ELSE 0 END) AS successes,
   SUM(CASE WHEN outcome IN ('error', 'needs_human') AND first = 1 AND stop IS NULL AND kind IN (${kinds}) THEN 1 ELSE 0 END) AS failures
 FROM events
-WHERE received_hour >= ? AND test = 0 AND first IS NOT NULL AND site IS NOT NULL AND site != 'other'
+WHERE received_hour >= ? AND test = 0 AND action IN ('get', 'revoke', 'rotate') AND first IS NOT NULL AND site IS NOT NULL AND site != 'other'
 GROUP BY site`;
 export const RECEIVING_SQL = "SELECT 1 AS one FROM events WHERE received_hour >= ? LIMIT 1";
 export const OVERRIDES_SQL = "SELECT site, state FROM status_overrides WHERE until > ?";

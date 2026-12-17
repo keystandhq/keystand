@@ -30,7 +30,7 @@ export interface Deps {
 export const deps: Deps = { fetch: (i, o) => fetch(i, o) };
 
 export type Ask =
-  | { command: "get" | "tour"; site: string }
+  | { command: "get" | "tour" | "dry-run"; site: string }
   /** `top`: the first site the search returned, or null when it found nothing */
   | { command: "search"; top: string | null; words: string };
 

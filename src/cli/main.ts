@@ -703,7 +703,8 @@ async function dispatch(argv: string[]): Promise<number> {
       out(SKILL_MD.trimEnd());
       return 0;
     }
-    T.begin(cmd);
+    // a dry run changes nothing: its event is its own action, never a get, up, revoke or rotate
+    T.begin(a.flags["--dry-run"] && ["get", "up", "revoke", "rotate"].includes(cmd) ? "dry-run" : cmd);
     const w = await world();
     telemetryHome = w.home;
     telemetryPlaces = w.places;

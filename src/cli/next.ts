@@ -26,6 +26,7 @@ import { NEXT_PORT } from "../permissions.ts";
 import * as T from "../core/telemetry.ts";
 import { PROFILE } from "../generated/build_info.ts";
 import { dryGetReport } from "./dryrun.ts";
+import { freshen } from "../core/latest.ts";
 import { loadAccess } from "../core/access.ts";
 import { forAgent, untrusted, UNTRUSTED_NOTICE } from "../learn/hooks.ts";
 import type { Ui } from "./ui.ts";
@@ -633,6 +634,7 @@ export async function cmdGetDry(
     return 1;
   }
   const s = (k: string) => (typeof flags[k] === "string" ? flags[k] as string : null);
+  await freshen({ command: "dry-run", site }, c.places); // counted apart from a get
   const rep = await dryGetReport({
     access: (await loadAccess(c.repo)).access?.sites[site] ?? null,
     home: c.home,

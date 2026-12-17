@@ -54,7 +54,7 @@ async function usage(env: Env) {
   );
   const outcomes = await q<{ outcome: string; n: number }>(
     env.TELE,
-    `SELECT outcome, COUNT(*) AS n FROM events WHERE received_day >= ${since} GROUP BY outcome ORDER BY n DESC`,
+    `SELECT outcome, COUNT(*) AS n FROM events WHERE action <> 'dry-run' AND received_day >= ${since} GROUP BY outcome ORDER BY n DESC`,
   );
   const actions = await q<{ action: string; n: number; ok: number }>(
     env.TELE,
@@ -66,7 +66,7 @@ async function usage(env: Env) {
   );
   const failures = await q<{ site: string; kind: string; step: string; n: number }>(
     env.TELE,
-    `SELECT COALESCE(site,'-') AS site, COALESCE(kind,'-') AS kind, COALESCE(step,'-') AS step, COUNT(*) AS n FROM events WHERE outcome <> 'ok' AND received_day >= ${since} GROUP BY 1,2,3 ORDER BY n DESC LIMIT 10`,
+    `SELECT COALESCE(site,'-') AS site, COALESCE(kind,'-') AS kind, COALESCE(step,'-') AS step, COUNT(*) AS n FROM events WHERE outcome <> 'ok' AND action <> 'dry-run' AND received_day >= ${since} GROUP BY 1,2,3 ORDER BY n DESC LIMIT 10`,
   );
   const sites = await q<{ site: string; n: number; ok: number }>(
     env.TELE,
@@ -90,9 +90,9 @@ async function usage(env: Env) {
     `SELECT day, SUM(CASE WHEN file = 'install.sh' THEN n ELSE 0 END) AS sh, SUM(CASE WHEN file = 'install.ps1' THEN n ELSE 0 END) AS ps1 FROM install_counts WHERE day >= ${since} GROUP BY day ORDER BY day DESC`,
   ).catch(() => []);
   // recipe requests (counted by the server, telemetry on or off) beside what was reported back (telemetry on)
-  const requests = await q<{ site: string; get: number; tour: number; search: number }>(
+  const requests = await q<{ site: string; get: number; tour: number; search: number; dry: number }>(
     env.TELE,
-    `SELECT site, SUM(CASE WHEN command = 'get' THEN n ELSE 0 END) AS get, SUM(CASE WHEN command = 'tour' THEN n ELSE 0 END) AS tour, SUM(CASE WHEN command = 'search' THEN n ELSE 0 END) AS search FROM recipe_requests WHERE day >= ${since} GROUP BY site ORDER BY SUM(n) DESC LIMIT 30`,
+    `SELECT site, SUM(CASE WHEN command = 'get' THEN n ELSE 0 END) AS get, SUM(CASE WHEN command = 'tour' THEN n ELSE 0 END) AS tour, SUM(CASE WHEN command = 'search' THEN n ELSE 0 END) AS search, SUM(CASE WHEN command = 'dry-run' THEN n ELSE 0 END) AS dry FROM recipe_requests WHERE day >= ${since} GROUP BY site ORDER BY SUM(n) DESC LIMIT 30`,
   ).catch(() => []);
   const reported = await q<{ site: string; n: number; ok: number }>(
     env.TELE,

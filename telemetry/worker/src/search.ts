@@ -110,7 +110,7 @@ export async function latest(
     const term = termFor(b.term);
     if (term === null || !(known || site === "no-result")) return empty(400);
     stmts.push(db.prepare(TERM_SQL).bind(day(now), "cli", term, site));
-  } else if ((cmd !== "get" && cmd !== "tour") || !known) return empty(400);
+  } else if ((cmd !== "get" && cmd !== "tour" && cmd !== "dry-run") || !known) return empty(400);
   stmts.push(db.prepare(REQUEST_SQL).bind(day(now), cmd, site));
   // a count that can't be written doesn't cost the client its answer
   await db.batch(stmts).catch(() => {});
