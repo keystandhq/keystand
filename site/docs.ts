@@ -844,7 +844,7 @@ ${pre(`<span class="t-dim">$</span> ${CLI} get groq --to op:vault=Dev\n<span cla
       path: "concepts/multi-machine",
       nav: "Several machines",
       section: "Concepts",
-      title: "Several machines",
+      title: "Several machines: the design",
       desc:
         `Using ${BRAND} on a laptop, a desktop, a VM or a cloud agent: the key travels through your vault with its facts and history, and no machine mints a duplicate.`,
       body: () =>
