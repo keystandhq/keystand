@@ -1186,8 +1186,9 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
       // send-code press (none pressed: nothing to bound the search by, so stop).
       if (!sentAt || !pol.email_codes) { say("email-code", "stopped", "no-code", null, facts(from ? "none" : "not-searched")); return false; }
       const d0 = Date.now();
-      const d = await signInCodeDiscover(recipe.site, domains, sentAt, tabId).catch(() => ({ reason: "no-code" }));
+      let d = await signInCodeDiscover(recipe.site, domains, sentAt, tabId).catch(() => ({ reason: "no-code" }));
       traceAdd(tr, "mailMs", Date.now() - d0);
+      if (d && d.code && !codeFitsPage(d.sender, (await chrome.tabs.get(cur).catch(() => null))?.url)) d = { reason: "no-code", final: true };
       if (!d || !d.code) {
         const why = (d && d.reason) || "no-code";
         say("email-code", "stopped", why, null, why === "no-code" ? facts(d && d.final ? "no-code-in-message" : "none") : null);
@@ -1953,6 +1954,15 @@ async function inGmail(tabId, func, arg) {
   return res && res.result;
 }
 
+// A code found without a named sender is typed only into a page on the sender's own domain: otherwise a page could
+// have another service email a code and collect it.
+function codeFitsPage(sender, pageUrl) {
+  try {
+    const h = new URL(pageUrl).hostname;
+    return !!sender && baseDomain(h) === baseDomain(String(sender).split("@").pop());
+  } catch (_) { return false; }
+}
+
 // The open conversation is checked again before anything in it is read: its newest message must be from the sender.
 async function refuseOtherSender(tabId, from, where) {
   const who = await inGmail(tabId, KR6.gmailOpenedSender).catch(() => null);
@@ -2075,7 +2085,12 @@ async function runRecipeV2(site, recipe, opts, onMint) {
     if (op.kind === "skip") continue;
     if (op.kind === "gmailCode") { // fetch the emailed code (typed later via {code}) or open the emailed link
       if (!String(op.from || "").trim()) throw new RunError("bad-recipe", "This recipe reads an email without naming who sends it; nothing was read", where);
-      const gop = op.want === "link" && !(op.hosts && op.hosts.length) ? { ...op, hosts: domains } : op;
+      let gop = op;
+      if (op.want === "link") { // an emailed link is opened only on the recipe's own domains
+        const hosts = op.hosts && op.hosts.length ? op.hosts.filter((h) => domains.some((d) => h === d || String(h).endsWith("." + d))) : domains;
+        if (!hosts.length) throw new RunError("off-domain", "This recipe would open an emailed link off its own domains; nothing was read", where);
+        gop = { ...op, hosts };
+      }
       const g0 = Date.now();
       const out = await gmailFetch(gop, where, tab.id);
       traceAdd(tr, "mailMs", Date.now() - g0);
