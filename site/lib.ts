@@ -214,6 +214,27 @@ $$("pre.code,.cmd,.pill").forEach(box=>{
   });
   box.insertBefore(b,box.querySelector(".pill-ic"));
 });
+// free page: the category chips filter the page (without JS they are plain jump links)
+const fk=$(".fk-jump");
+if(fk){
+  const groups=$$(".fk-g"),chips=$$("a",fk);
+  const all=el("a",{href:"#",className:"fk-all",textContent:"All categories"});
+  all.style.setProperty("--h","222");fk.prepend(all);
+  const show=id=>{
+    if(!groups.some(g=>g.id===id))id="";
+    groups.forEach(g=>g.hidden=!!id&&g.id!==id);
+    for(const a of [all,...chips]){const on=a===all?!id:a.hash==="#"+id;a.setAttribute("aria-current",on?"true":"false")}
+    history.replaceState(null,"",id?"#"+id:location.pathname+location.search);
+  };
+  fk.addEventListener("click",e=>{
+    const a=e.target.closest("a");if(!a||e.metaKey||e.ctrlKey||e.shiftKey)return;
+    e.preventDefault();show(a===all||a.getAttribute("aria-current")==="true"?"":a.hash.slice(1));
+  });
+  const nc=$("#fk-nocard");
+  if(nc)nc.addEventListener("change",()=>{const g=groups.find(g=>!g.hidden);if(nc.checked&&!groups.some(g=>!g.hidden&&$("[data-nocard]",g)))show("")});
+  addEventListener("hashchange",()=>show(location.hash.slice(1)));
+  if(location.hash!=="#table")show(location.hash.slice(1));
+}
 // header search: an icon that opens the box over the header row; Escape, the close button or a click elsewhere
 // (with the box empty) closes it and gives focus back to the icon. With JS off the icon is a link to /get/.
 const nav=$(".nav"),hs=$(".hsearch"),tog=$(".hs-toggle");
@@ -1045,6 +1066,8 @@ th{font:var(--ks-text-label);text-transform:uppercase;letter-spacing:.08em;color
 .fk-jump a:hover{border-color:hsl(var(--h) 60% 55%);transform:translateY(-1px)}
 .fk-jump svg{width:19px;height:19px;flex:none;color:hsl(var(--h) 62% 44%)}
 .fk-jump i:first-of-type,.fk-jump i:last-of-type{margin-left:auto}
+.fk-jump a[aria-current="true"]{border-color:hsl(var(--h) 60% 48%);background:hsl(var(--h) 70% 50%/.16);box-shadow:inset 0 0 0 1px hsl(var(--h) 60% 48%)}
+.fk-jump a.fk-all{justify-content:center}
 .fk i[class^="n-"]{font:600 11.5px/1 var(--ks-mono);font-style:normal;min-width:14px;text-align:center;padding:5px 6px;border-radius:var(--ks-radius-pill);background:hsl(var(--h) 70% 50%/.12);color:var(--ks-muted)}
 .fk .n-nocard{display:none}
 .fk:has(#fk-nocard:checked) .n-all{display:none}

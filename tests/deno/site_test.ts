@@ -93,6 +93,8 @@ Deno.test("the free-tier hub: grouped cards with a logo tile, the command and on
     const md = await read(out, "free-ai-api-keys.md");
     const groups = [...html.matchAll(/<section class="fk-g[^"]*" id="([a-z-]+)"/g)].map((m) => m[1]);
     assertEquals(groups[0], "llm-tokens", "LLM tokens first");
+    const js = await read(out, "site.js");
+    assert(js.includes(".fk-jump") && js.includes("fk-all"), "the category chips filter the page");
     const jump = html.match(/<nav class="fk-jump"[^>]*>([\s\S]*?)<\/nav>/)?.[1] ?? "";
     assertEquals([...jump.matchAll(/href="#([a-z-]+)"/g)].map((m) => m[1]), groups, "one chip per group");
     const cards = [...html.matchAll(/<li class="fk-card"[\s\S]*?<\/li>/g)].map((m) => m[0]);
