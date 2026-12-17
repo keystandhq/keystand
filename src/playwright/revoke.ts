@@ -251,6 +251,9 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
   const dp = page as unknown as DialogPage;
   let listening = false;
   const pin = o.pin ?? null;
+  // with a ledger pin: no confirm button was found after the press. The press may have been the delete itself, or the
+  // confirm landed while the page tore down; only a stricter proof (below) can call that revoked.
+  let confirmLost = false;
   try {
     if (!urlOn(t.keysPage, t.domains)) {
       return { status: "refused", reason: "the keys page is not on the recipe's own domains" };
@@ -615,17 +618,18 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
           if (vis.length) break;
         }
         const target = vis.at(-1);
-        if (!target || !(await target.isVisible().catch(() => false))) {
+        const found = !!target && await target.isVisible().catch(() => false);
+        if (!found && (!pin || rv.expire)) {
           return { status: "error", reason: `no ${rv.confirmButton} button (the row control was pressed once)` };
         }
-        if (await pressRevokesMany(target)) {
+        if (!found) confirmLost = true;
+        else if (await pressRevokesMany(target!)) {
           return {
             status: "refused",
             reason:
               "the confirm button revokes more than one key; nothing was confirmed (the row control was pressed once)",
           };
-        }
-        await target.click({ timeout: 5000 });
+        } else await target!.click({ timeout: 5000 });
       }
     }
 
@@ -720,15 +724,26 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
       // An overlay confirm does not say which key it deletes: every other row that was here must still be here.
       const known = others.length ? others : headers;
       const left = after.map((r) => rowStable(r.text));
-      const drawn = rv.overlayConfirm && others.length
+      let drawn = rv.overlayConfirm && others.length
         ? others.every((x) => left.includes(x))
         : !known.length || (left.some((x) => known.includes(x)) && (others.length > 0 || !await stillLoading(page)));
       // deleting the last key takes the list's own furniture with it (Honeycomb): the list saying it has no keys is the list
-      const empty = !drawn && emptyCanProve && (!rv.overlayConfirm || !others.length) &&
+      // for `keystand revoke`: no row matching ours is not proof unless the list drew. With other rows, one of them must
+      // be back (an empty message is not enough); with none, the page must have finished loading; and after a confirm
+      // that was never found, the only row's proof is a "no keys" message that was not there before the press.
+      if (pin && !known.length) drawn = !confirmLost && !await stillLoading(page);
+      const empty = !drawn && emptyCanProve && (!(rv.overlayConfirm || pin) || !others.length) &&
         EMPTY_LIST_RE.test(listText ?? text);
       clean = text.trim() && (drawn || empty) ? clean + 1 : 0;
       // with no other row to know the list by, it is given longer to draw our row if it is going to
       if (clean >= (others.length && !empty ? 2 : 5)) return { status: "revoked", matchedBy: how2, rows: after.length };
+    }
+    if (confirmLost) {
+      return {
+        status: "error",
+        reason: "The confirm answered nothing after the press, and the keys list doesn't prove the row is gone",
+        matchedBy: how2,
+      };
     }
     return {
       status: "error",

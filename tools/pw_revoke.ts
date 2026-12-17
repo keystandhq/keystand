@@ -5,7 +5,7 @@
 // itself is never needed. Without --yes nothing is clicked. For a recipe that needs the key's tail, use `keystand revoke`.
 import { type RevokeResult, runRevoke } from "../src/playwright/revoke.ts";
 import { checkStatus } from "./pw_check.ts";
-import { connectExtension, launchFresh } from "./pw_connect.ts";
+import { connectExtension, endSession, launchFresh } from "./pw_connect.ts";
 
 const ROOT = new URL("../", import.meta.url);
 const a = Deno.args;
@@ -56,9 +56,10 @@ if (envFile) {
 }
 const dir = a.includes("--extension") ? null : await Deno.makeTempDir({ prefix: "keystand-pw-" });
 const s = dir ? await launchFresh(dir) : await connectExtension({
+  site,
   profileDirectory: a.indexOf("--profile-dir") >= 0 ? a[a.indexOf("--profile-dir") + 1] : undefined,
 });
-let r: RevokeResult;
+let r: RevokeResult | null = null;
 try {
   // deno-lint-ignore no-explicit-any
   r = await runRevoke(s.page as any, {
@@ -75,7 +76,7 @@ try {
     ...(envFile && recipe.check ? { works: () => checkStatus(recipe, key) } : {}),
   });
 } finally {
-  await s.close();
+  await endSession(s, r?.status === "revoked" || !a.includes("--yes"), !dir);
   if (dir) await Deno.remove(dir, { recursive: true }).catch(() => {});
 }
 console.log(JSON.stringify(r, null, 2));

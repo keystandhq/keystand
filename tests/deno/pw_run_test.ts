@@ -428,7 +428,9 @@ const GROQ_LIKE = (rows: string[][]) =>
   `<!doctype html><title>keys</title><style>.lg{display:none}</style><table><thead><tr><th>Name</th><th class=lg>Key</th><th></th></tr></thead><tbody id=tb></tbody></table>
 <div id=dlg role=dialog style="display:none"><p>Revoke API Key</p><button id=cf>Revoke Key</button></div>
 <script>
- const rows=JSON.parse(localStorage.rows||${JSON.stringify(JSON.stringify(rows))}); let cur=null; const tb=document.getElementById('tb');
+ const rows=JSON.parse(localStorage.rows||${
+    JSON.stringify(JSON.stringify(rows))
+  }); let cur=null; const tb=document.getElementById('tb');
  const draw=()=>{tb.innerHTML=''; rows.forEach((r)=>{const tr=document.createElement('tr'); tr.innerHTML='<td>'+r[0]+'</td><td class=lg>'+r[1]+'</td><td><button data-testid="delete-button">Revoke API Key</button></td>'; tr.querySelector('button').onclick=()=>{cur=r; dlg.style.display='block'}; tb.appendChild(tr)})};
  draw(); cf.onclick=()=>{rows.splice(rows.indexOf(cur),1); localStorage.rows=JSON.stringify(rows); dlg.style.display='none'; draw()};
 </script>`;
@@ -897,9 +899,9 @@ Deno.test({
   async fn() {
     const html = `<!doctype html><title>keys</title>
 <div role=dialog style="display:none"><p>New key</p><input type=text id=hid><input id=hid2></div>
-<table><tbody><tr id=ours><td>ks-test-ours</td><td><button id=del>Delete</button></td></tr></tbody></table>
+<table><tbody><tr id=ours><td>ks-test-ours</td><td><button id=del>Delete</button></td></tr></tbody></table><p id=none hidden>No API keys yet</p>
 <div id=dlg role=dialog style="display:none"><p>Enter DELETE to confirm</p><input type=text id=w><button id=cf>Confirm</button></div>
-<script>window.wrong=false; del.onclick=()=>{dlg.style.display='block'}; cf.onclick=()=>{ if(hid.value||hid2.value) window.wrong=true; if(w.value!=='DELETE') return; ours.remove();dlg.style.display='none'; localStorage.gone=1}; if(localStorage.gone) ours.remove();</script>`;
+<script>window.wrong=false; del.onclick=()=>{dlg.style.display='block'}; cf.onclick=()=>{ if(hid.value||hid2.value) window.wrong=true; if(w.value!=='DELETE') return; ours.remove();none.hidden=false;dlg.style.display='none'; localStorage.gone=1}; if(localStorage.gone){ours.remove();none.hidden=false}</script>`;
     await withPage("divs.test", { "/**": html }, async (page) => {
       const target = { ...divTarget, revoke: { ...divTarget.revoke, confirmType: "DELETE", confirmButton: "Confirm" } };
       const r = await runRevoke(page, target, divOpts);
@@ -911,9 +913,9 @@ Deno.test({
 
 const PLAIN_MODAL = (says: string) =>
   `<!doctype html><title>keys</title>
-<table><tbody><tr id=ours><td>ks-test-ours</td><td><button id=del>Delete</button></td></tr></tbody></table>
+<table><tbody><tr id=ours><td>ks-test-ours</td><td><button id=del>Delete</button></td></tr></tbody></table><p id=none hidden>No API keys yet</p>
 <div id=dlg class="tk-modal" style="display:none;position:fixed;inset:20% 30%;background:#fff"><p>Delete API key. Key: ${says}</p><button id=cf>Delete key</button></div>
-<script>window.pressed=false; del.onclick=()=>{dlg.style.display='block'}; cf.onclick=()=>{window.pressed=true; ours.remove();dlg.style.display='none'; localStorage.gone=1}; if(localStorage.gone) ours.remove();</script>`;
+<script>window.pressed=false; del.onclick=()=>{dlg.style.display='block'}; cf.onclick=()=>{window.pressed=true; ours.remove();none.hidden=false;dlg.style.display='none'; localStorage.gone=1}; if(localStorage.gone){ours.remove();none.hidden=false}</script>`;
 
 Deno.test({
   name: "playwright revoke: a confirm box with no dialog role is used only when it floats and names our key",
@@ -2034,7 +2036,7 @@ Deno.test({
         <div role=row><span>Name</span> <span>Created</span> <span>Expires</span></div>
         <div role=row><span>ks-test-only</span> <span>today</span> <button>Delete</button></div></div>
         <script>
-        const gone = () => { list.innerHTML = '<p>You can create a key.</p>'; };
+        const gone = () => { list.innerHTML = '<p>No API keys yet</p><p>You can create a key.</p>'; };
         if (sessionStorage.gone && ${!sticks}) gone();
         document.querySelector('button').onclick = () => { sessionStorage.gone = 1; gone(); };
         </script>`;
@@ -2380,3 +2382,47 @@ Deno.test({
     }
   },
 });
+
+// zero matching rows is not proof unless the list drew: what the list becomes when the confirm is (or is not) answered
+for (
+  const [title, rows, confirm, after, revoked] of [
+    ["confirm lost, the list re-renders as a spinner", 2, null, "<p>Loading...</p>", false],
+    ["confirm lost, the only row's list re-renders empty", 1, null, "", false],
+    ["confirm pressed, the other rows never draw again", 2, "Delete", "", false],
+    ["confirm pressed, only an empty message but there were other rows", 2, "Delete", "<p>No API keys yet</p>", false],
+    ["confirm lost, the only row gives way to a new empty-list message", 1, null, "<p>No API keys yet</p>", true],
+  ] as const
+) {
+  Deno.test({
+    name: `playwright revoke (helper job) proof: ${title}`,
+    ignore: !HAVE,
+    async fn() {
+      const engine = await loadEngineSource();
+      const row = (n: string, m: string) =>
+        `<tr><td>${n}</td><td>sk-...${m}</td><td><button class=del>Delete</button></td></tr>`;
+      const list = row("ks-test-a", "wxyz") + (rows > 1 ? row("other-key", "abcd") : "");
+      // the site keeps the result across the reload the proof may do
+      const html = `<!doctype html><title>keys</title><div id=list><table><tbody>${list}</tbody></table></div>
+<div id=dlg role=dialog style="display:none"><button id=cf>${confirm ?? "Close"}</button></div>
+<script>
+ const done=()=>{list.innerHTML=${JSON.stringify(after)}; dlg.style.display='none'};
+ if (sessionStorage.getItem('x')) done();
+ const go=()=>{sessionStorage.setItem('x','1'); done()};
+ document.querySelectorAll('.del').forEach((b)=>b.onclick=()=>{ if(${
+        confirm === null
+      }) go(); else dlg.style.display='block' });
+ cf.onclick=go;
+</script>`;
+      await withPage("demo.test", { "/**": html }, async (page) => {
+        const r = await revokeRow(page, engine!, {
+          url: "https://demo.test/keys",
+          domains: ["demo.test"],
+          display: "sk-...wxyz",
+          rowButton: "Delete",
+          confirmButton: "Delete",
+        });
+        assertEquals("revoked" in r && r.revoked, revoked, JSON.stringify(r));
+      });
+    },
+  });
+}

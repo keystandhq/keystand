@@ -4,7 +4,7 @@
 // only prints the steps. Every step stays on the recipe's own domains; ends when the last step is pressed and the page is signed out
 // or off the dashboard.
 import { urlOn } from "../src/core/pyurl.ts";
-import { connectExtension, launchFresh } from "./pw_connect.ts";
+import { connectExtension, endSession, launchFresh } from "./pw_connect.ts";
 
 const ROOT = new URL("../", import.meta.url), a = Deno.args;
 const site = a.find((x) => !x.startsWith("--") && a[a.indexOf(x) - 1] !== "--profile-dir");
@@ -29,6 +29,7 @@ if (!a.includes("--yes")) {
 }
 const dir = a.includes("--extension") ? null : await Deno.makeTempDir({ prefix: "keystand-pw-" });
 const s = dir ? await launchFresh(dir) : await connectExtension({
+  site,
   profileDirectory: a.indexOf("--profile-dir") >= 0 ? a[a.indexOf("--profile-dir") + 1] : undefined,
 });
 // deno-lint-ignore no-explicit-any
@@ -67,7 +68,7 @@ try {
 } catch (e) {
   err = String(e).split("\n")[0];
 } finally {
-  await s.close();
+  await endSession(s, !err, !dir);
   if (dir) await Deno.remove(dir, { recursive: true }).catch(() => {});
 }
 console.log(

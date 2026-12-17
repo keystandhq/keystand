@@ -556,7 +556,7 @@ usage:
   keystand list [--check] [--json] [--perm p] [--scope k=v] [--label glob] [--tag t] [--local]   (+ keys known only from vault facts)
   keystand adopt --from <store> [--json]   track the keys a vault holds, from their key facts (no row identity)
   keystand facts export <file> | facts import <file> [--json]   key facts + history between machines (no values)
-  keystand consent [withdraw] [--json]  allow Keystand to automate Chrome (a human at a terminal; Playwright needs it)
+  keystand consent [--json]             allow Keystand to automate Chrome (a human at a terminal; Playwright needs it)
   keystand setup [--json]             once per machine: helper + extension, approvals, telemetry, let your coding agent run keystand (a human at a terminal)
   keystand tour [deepgram|weather] [--city NAME] [--profile EMAIL] [--json] [--reset]   first run: get a first key and use it once (Deepgram says a line, WeatherAPI gives the weather); an agent gets the steps
   keystand init [path] [--yes] [--json] [--store S] [--wiring runner|env] [--apply-wiring] [--op-vault V]   (a repo or app folder)
@@ -604,7 +604,7 @@ your keys
 
 settings
   keystand settings               what agents may do without asking
-  keystand consent [withdraw]     allow Keystand to automate Chrome, or stop allowing it
+  keystand consent                allow Keystand to automate Chrome
   keystand start | stop           run Keystand in the background, or stop it
   keystand update                 install the newest version
 
