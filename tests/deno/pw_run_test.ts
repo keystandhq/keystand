@@ -1003,7 +1003,7 @@ const KEEPS_ROW = (ends: "ours" | "ours-menu" | "other" | "none") =>
 <script>const end=()=>{${
     {
       ours: "os.textContent='Revoked'; del.remove()",
-      "ours-menu": "os.textContent='Revoked'", // Runway: the ended row keeps its menu button
+      "ours-menu": "os.innerHTML='<span><span aria-hidden=true></span>Revoked</span>'", // Runway: the ended row keeps its menu button
       other: "ps.textContent='Revoked'",
       none: "",
     }[ends]

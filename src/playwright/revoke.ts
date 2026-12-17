@@ -904,8 +904,9 @@ async function rowSaysGone(page: unknown, n: number, status: string): Promise<bo
     const shown = (e: Element) => e.getClientRects().length > 0;
     const want = status.trim().toLowerCase();
     const says = Array.from(row.querySelectorAll("*")).filter((e) =>
-      !e.children.length && shown(e) && (e.textContent ?? "").trim().toLowerCase() === want
-    );
+      shown(e) && (e.textContent ?? "").trim().toLowerCase() === want
+      // the innermost element that says it: a badge often holds a dot beside the word (Runway)
+    ).filter((e, _i, all) => !all.some((x) => x !== e && e.contains(x)));
     return says.length === 1 && !/\bactive\b/i.test((row as HTMLElement).innerText);
   }, [String(n), status]).catch(() => false);
 }
