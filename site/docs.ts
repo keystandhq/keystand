@@ -907,10 +907,12 @@ export function buildDocs(sites: number): { files: [string, string][] } {
     }
     const side = `<aside class="docs-side" aria-label="Docs"><details open><summary>Docs menu</summary>
 <form class="search docs-search" data-docs-search role="search" hidden onsubmit="return false"><label class="search-row">${SEARCH_ICON}<input type="search" data-search-input placeholder="Search docs" aria-label="Search the docs" autocomplete="off"></label><ul class="docs-results" data-docs-results hidden></ul></form>
-<nav class="docs-nav">${
+<nav class="docs-nav">${`<a href="/docs/agents/"${
+      p.path === "agents" ? ' aria-current="page"' : ""
+    }>Set up your agent</a>`}${
       SECTIONS.map((s) =>
         `<p class="label">${s}</p>${
-          list.filter((x) => x.section === s).map((x) =>
+          list.filter((x) => x.section === s && x.path !== "agents").map((x) =>
             `<a href="${urlOf(x)}"${x === p ? ' aria-current="page"' : ""}>${esc(x.nav)}</a>`
           ).join("")
         }`
@@ -929,7 +931,7 @@ export function buildDocs(sites: number): { files: [string, string][] } {
       title: p.path ? `${p.title} · ${BRAND} docs` : `${BRAND} docs: quickstart, guides and commands`,
       desc: p.desc,
       url: `${SITE_URL}${urlOf(p)}`,
-      nav: p.path === "agents" ? "agents" : "docs",
+      nav: "docs",
       ld: [{
         "@context": "https://schema.org",
         "@type": "TechArticle",

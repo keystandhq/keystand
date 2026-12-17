@@ -738,7 +738,7 @@ Deno.test("header: tabs (a bottom bar on phones), a search icon that opens the b
       const html = await read(out, rel);
       const head = html.slice(html.indexOf('<header class="nav">'), html.indexOf("</header>"));
       assert(/<nav class="tabs" aria-label="Main">/.test(head), `${rel}: main tabs`);
-      for (const href of ["/", "/get/", "/docs/", "/docs/agents/", "/pricing/"]) {
+      for (const href of ["/", "/get/", "/docs/", "/blog/", "/pricing/", "/free-ai-api-keys/", "/docs/security/"]) {
         assert(head.includes(`<a href="${href}"`), `${rel}: tab ${href}`);
       }
       assert(
