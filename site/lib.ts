@@ -71,7 +71,7 @@ export interface LayoutOpts {
   image?: string;
   imageAlt?: string;
   /** Which top-nav item is current. */
-  nav?: "sites" | "docs" | "agents" | "home" | "setup" | "pricing";
+  nav?: "sites" | "docs" | "blog" | "home" | "setup" | "pricing";
   /** How many sites the header search covers ("Search 41 API keys…"). */
   sites?: number;
 }
@@ -88,6 +88,8 @@ const ICON = {
   book: ico(
     `<path d="M4 5.5A1.5 1.5 0 0 1 5.5 4H11v16H5.5A1.5 1.5 0 0 1 4 18.5zM20 5.5A1.5 1.5 0 0 0 18.5 4H13v16h5.5a1.5 1.5 0 0 0 1.5-1.5z"/>`,
   ),
+  pen: ico(`<path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/>`),
+  more: ico(`<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3"/>`),
   bot: ico(`<rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 4v4M9 13v1M15 13v1M9.5 17h5"/>`),
   tag: ico(
     `<path d="M3.5 12.5V5a1.5 1.5 0 0 1 1.5-1.5h7.5l8 8a1.5 1.5 0 0 1 0 2.1l-6.4 6.4a1.5 1.5 0 0 1-2.1 0z"/><circle cx="8.5" cy="8.5" r="1.3"/>`,
@@ -144,8 +146,13 @@ ${
     <a href="/"${cur("home")} class="tab-home">${ICON.home}<span>Home</span></a>
     <a href="/get/"${cur("sites")}>${ICON.key}<span>${SECTION}</span></a>
     <a href="/docs/"${cur("docs")}>${ICON.book}<span>Docs</span></a>
-    <a href="/docs/agents/"${cur("agents")}>${ICON.bot}<span>For agents</span></a>
-    <a href="/pricing/"${cur("pricing")}>${ICON.tag}<span>Pricing</span></a>
+    <a href="/blog/"${cur("blog")}>${ICON.pen}<span>Blog</span></a>
+    <details class="more"${o.nav === "pricing" ? " data-current" : ""}>
+      <summary>${ICON.more}<span>More</span></summary>
+      <div class="more-menu"><a href="/pricing/"${
+    cur("pricing")
+  }>Pricing</a><a href="/free-ai-api-keys/">Free tiers</a><a href="/docs/security/">Security</a></div>
+    </details>
   </nav>
   <div class="nav-act">
     <a class="ibtn hs-toggle" href="/get/" aria-controls="hsearch" aria-expanded="false" aria-label="Search API keys" title="Search (/)">${SEARCH_ICON}</a>
@@ -542,6 +549,22 @@ p{margin:0 0 12px}
 .tabs a[aria-current] svg{color:var(--ks-blue);opacity:1}
 .tabs a[aria-current]::after{content:"";position:absolute;left:50%;bottom:3px;width:14px;height:2px;margin-left:-7px;border-radius:2px;background:var(--ks-blue)}
 .tabs .tab-home{display:none}
+.more{position:relative;display:flex}
+.more summary{position:relative;display:inline-flex;align-items:center;gap:7px;height:34px;padding:0 14px;border-radius:var(--ks-radius-pill);color:var(--ks-muted);font:600 14.5px/1 var(--ks-font);white-space:nowrap;cursor:pointer;list-style:none;box-sizing:border-box}
+.more summary::-webkit-details-marker{display:none}
+.more summary svg{width:17px;height:17px;flex:none;opacity:.8}
+.more summary:hover,.more[open] summary,.more[data-current] summary{color:var(--ks-ink);background:var(--ks-surface-0)}
+.more summary:focus-visible{outline:2px solid var(--ks-blue);outline-offset:2px}
+.more-menu{position:absolute;top:calc(100% + 10px);right:0;z-index:12;min-width:180px;display:flex;flex-direction:column;gap:2px;padding:6px;background:var(--ks-surface-0);border:1px solid var(--ks-line);border-radius:var(--ks-radius-lg);box-shadow:0 12px 28px -16px rgba(15,27,61,.45)}
+.tabs .more-menu a{display:flex;flex-direction:row;justify-content:flex-start;align-items:center;height:40px;min-height:40px;padding:0 12px;border-radius:12px;font-size:14.5px}
+.tabs .more-menu a:hover{background:var(--ks-surface-1)!important}
+.tabs .more-menu a[aria-current]::after{display:none}
+.blog{max-width:720px;padding-top:40px;padding-bottom:64px}
+.blog-list{list-style:none;padding:0;margin:24px 0 0;display:flex;flex-direction:column;gap:12px}
+.blog-list a{display:flex;flex-direction:column;gap:6px;padding:18px 20px;border:1px solid var(--ks-line);border-radius:var(--ks-radius-lg);text-decoration:none;color:var(--ks-text)}
+.blog-list a:hover{border-color:var(--ks-blue);background:var(--ks-surface-1)}
+.blog-list strong{color:var(--ks-ink);font-size:19px}
+.blog-list span,.blog-list time,.blog-date{color:var(--ks-muted);font-size:14px}
 .tabs a:focus-visible,.ibtn:focus-visible,.install:focus-visible{outline:2px solid var(--ks-blue);outline-offset:2px}
 /* actions: round icon buttons, then the one blue Install button */
 .nav-act{display:flex;align-items:center;gap:6px;margin-left:auto}
@@ -730,6 +753,11 @@ html{scroll-padding-top:var(--hdr)}
   .nav.hs-open .brand{opacity:0;pointer-events:none}
   .tabs{position:fixed;left:0;right:0;bottom:0;z-index:11;margin:0;padding:6px 4px 8px;gap:0;height:var(--tabbar);box-sizing:border-box;display:grid;grid-template-columns:repeat(5,1fr);border:0;border-top:1px solid var(--ks-line);border-radius:0;background:color-mix(in srgb,var(--ks-surface-0) 94%,transparent);backdrop-filter:blur(12px);box-shadow:0 -6px 20px -14px rgba(15,27,61,.35)}
   .tabs .tab-home{display:flex}
+  .more{display:block}
+  .more summary{display:flex;flex-direction:column;justify-content:center;gap:3px;height:100%;min-height:44px;padding:0 2px;font-size:11.5px;border-radius:14px;background:none!important}
+  .more summary svg{width:22px;height:22px;opacity:1;padding:3px 14px;box-sizing:content-box;border-radius:var(--ks-radius-pill)}
+  .more[data-current] summary svg,.more[open] summary svg{color:var(--ks-blue);background:var(--ks-blue-tint)}
+  .more-menu{top:auto;bottom:calc(100% + 14px);right:6px}
   .tabs a{flex-direction:column;justify-content:center;gap:3px;height:100%;min-height:44px;padding:0 2px;font-size:11.5px;font-weight:600;letter-spacing:-.005em;border-radius:14px;background:none!important;box-shadow:none!important}
   .tabs a svg{width:22px;height:22px;opacity:1;padding:3px 14px;box-sizing:content-box;border-radius:var(--ks-radius-pill);transition:background .2s,color .2s}
   .tabs a[aria-current]{color:var(--ks-ink);font-weight:800}

@@ -45,6 +45,7 @@ import {
   SITE_URL,
   slug,
 } from "./lib.ts";
+import { blogUrls, buildBlog } from "./blog.ts";
 import { buildDocs, docsUrls, guideLinks, md } from "./docs.ts";
 
 const OUT = `${ROOT}site/dist`;
@@ -1915,6 +1916,7 @@ export async function build(out = OUT): Promise<string[]> {
   await put("setup.md", renderSetupMd());
   await put("status/index.html", renderStatus(pages));
   await put("pricing/index.html", renderPricing());
+  for (const [rel, text] of buildBlog()) await put(rel, text);
   await put("pricing.md", renderPricingMd());
   await put("free-ai-api-keys/index.html", renderFreeHtml(pages));
   await put("free-ai-api-keys.md", renderFreeMd(pages));
@@ -2066,6 +2068,7 @@ export async function build(out = OUT): Promise<string[]> {
         `  <url><loc>${SITE_URL}/setup/</loc>${lm(newest)}</url>`,
         `  <url><loc>${SITE_URL}/pricing/</loc>${lm(newest)}</url>`,
         `  <url><loc>${SITE_URL}/free-ai-api-keys/</loc><lastmod>${newest}</lastmod></url>`,
+        ...blogUrls().map((b) => `  <url><loc>${SITE_URL}${b.path}</loc><lastmod>${b.date}</lastmod></url>`),
         ...docsUrls(pages.length).map((u) => `  <url><loc>${SITE_URL}${u}</loc>${lm(docsDate)}</url>`),
         `  <url><loc>${SITE_URL}/status/</loc>${lm(newest)}</url>`,
         `  <url><loc>${SITE_URL}/terms/</loc>${lm(termsDate)}</url>`,
