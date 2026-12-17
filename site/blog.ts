@@ -1,5 +1,6 @@
 // The /blog/ section: one page per site/blog/<slug>.md (front matter: title, date, desc), newest first.
 import { md } from "./docs.ts";
+import { embed } from "./blog-embeds.ts";
 import { BRAND, esc, layout, ROOT, SITE_URL } from "./lib.ts";
 
 type Post = { slug: string; title: string; date: string; desc: string; src: string };
@@ -65,7 +66,9 @@ export function buildBlog(): [string, string][] {
         body:
           `<article class="wrap blog docs-body"><nav class="crumbs" aria-label="Breadcrumb"><a href="/blog/">Blog</a></nav><h1>${
             esc(p.title)
-          }</h1><p class="blog-date"><time datetime="${p.date}">${day(p.date)}</time></p>${md(p.src).html}</article>`,
+          }</h1><p class="blog-date"><time datetime="${p.date}">${day(p.date)}</time></p>${
+            embed(md(p.src).html).html
+          }</article>`,
       }),
     ]);
   }
