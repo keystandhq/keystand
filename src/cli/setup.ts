@@ -356,7 +356,11 @@ export async function cmdSetup(c: Ctx, rest: string[], flags: Flags, io: SetupIO
         "Not set up yet, and nothing was changed: only you can do this",
         "keystand setup   (in your own terminal)",
       );
-    } else done(c, "Keystand is already set up", "keystand init   (in your project folder)");
+    } else {
+      c.out("Need an API?  keystand search text to speech");
+      c.out('Or just ask your agent: "add text to speech to my app"');
+      done(c, "Keystand is already set up", "keystand init   (in your project folder)");
+    }
     return left ? 2 : 0;
   }
 
@@ -460,9 +464,13 @@ export async function cmdSetup(c: Ctx, rest: string[], flags: Flags, io: SetupIO
   if (s.helper !== "running" && !steps_elsewhere) failed(c, "Not ready: Keystand isn't running", "keystand start");
   else if (!(await terminalConsent(c.home)) && !s.paired.length) {
     failed(c, "Not set up: you didn't allow Keystand to use your Chrome", "keystand consent");
-  } else if (pw || s.paired.length) done(c, "Keystand is set up", "keystand init   (in your project folder)");
-  else if (playwrightOs) done(c, "Not finished yet: Chrome still has to be paired", "keystand pair playwright", "wait");
-  else {
+  } else if (pw || s.paired.length) {
+    c.out(`Need an API?  ${sty("keystand search text to speech", "blue")}`);
+    c.out('Or just ask your agent: "add text to speech to my app"');
+    done(c, "Keystand is set up", "keystand init   (in your project folder)");
+  } else if (playwrightOs) {
+    done(c, "Not finished yet: Chrome still has to be paired", "keystand pair playwright", "wait");
+  } else {
     const opened = io.open ? await io.open(SETUP_URL) : false;
     done(
       c,

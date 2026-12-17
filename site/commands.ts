@@ -102,6 +102,20 @@ export const REF: Record<string, Ref> = {
     exit: RESULT_EXIT,
     related: ["plan", "list", "up", "sync", "revoke"],
   },
+  search: {
+    group: "get",
+    summary:
+      "Find an API by what it does: the sites in Keystand's library that match, what each one does, its free tier where known, and the command that gets the key.",
+    about:
+      "It matches your words against a list built into keystand, the one behind the search on keystand.dev. A site Keystand can't get a key from yet is listed last and says so. With no words it lists the categories.",
+    flags: [["[words]", "What you need: `text to speech`, `llm`, `web search`, a site's name."], J],
+    examples: [
+      ["keystand search text to speech"],
+      ["keystand search email --json", "keystand.search/1, for an agent"],
+      ["keystand search", "the categories"],
+    ],
+    related: ["get", "info", "plan"],
+  },
   plan: {
     group: "get",
     summary:

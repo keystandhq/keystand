@@ -8,11 +8,13 @@ export const SCHEMA = "keystand.about/1";
 /** The first lines of the bare `keystand` usage (agents read those first). */
 export const START_HERE = [
   "new here? `keystand about` is the short start (agents: `keystand about --json`); `keystand help <command>` has the details.",
+  "need an API and don't know which? `keystand search <what it should do>`.",
   "before several keys, run `keystand plan <sites or VARs> --json`: it lists what needs the human first.",
 ];
 
 const COMMANDS: Record<string, string[]> = {
   "start here": ["about", "skill-md", "plan", "doctor", "tour"],
+  "find an API": ["search <what it should do> --json"],
   "get a key": ["get <site>", "get", "get <site> --dry-run", "add <site> --browser"],
   "track and clean up": ["list", "check", "rotate <id> --dry-run", "revoke <id> --dry-run", "sync"],
   "see what a site can do": ["info <site>", "sites --json", "plan --all --json"],
@@ -31,6 +33,7 @@ export function about(version: string, engine: number): Record<string, unknown> 
     start_here: [
       "keystand about --json   (this)",
       "keystand skill-md       (rules and commands for agents)",
+      "keystand search <what> --json   (when you need an API and don't know which)",
       "keystand plan <sites or VARs> --json   (before a batch: what is ready, what the human does first; read-only)",
       "keystand get <site> --dry-run --json   (one site: what would happen)",
       "keystand get <site> --json",
@@ -50,7 +53,7 @@ export function about(version: string, engine: number): Record<string, unknown> 
     },
     results: "Answers are JSON with --json: keystand.result/1, status ok|partial|needs_human|error. Never a key value.",
     commands: COMMANDS,
-    schemas: ["keystand.result/1", "keystand.plan/1", "keystand.about/1", "keystand.settings/1"],
+    schemas: ["keystand.result/1", "keystand.plan/1", "keystand.about/1", "keystand.settings/1", "keystand.search/1"],
     docs:
       "keystand help <command> (details, flags, examples); keystand help --all (every command); keystand skill-md (the agent skill)",
   };
