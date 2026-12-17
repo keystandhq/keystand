@@ -125,7 +125,8 @@ function looksLikeLogin() {
     const walk = (n) => {
       for (const c of n.childNodes || []) {
         if (c.nodeType === 3) parts.push(c.textContent);
-        else if (c.nodeType === 1 && !c.matches(ICON) && visible(c)) walk(c);
+        // a display:contents wrapper has no box of its own but its words are shown (Supermemory: Continue with Google)
+        else if (c.nodeType === 1 && !c.matches(ICON) && (visible(c) || (typeof getComputedStyle === "function" && getComputedStyle(c).display === "contents"))) walk(c);
       }
     };
     walk(el);

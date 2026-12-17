@@ -1283,14 +1283,14 @@ async function closePromo(page: PwPage): Promise<void> {
 
 /** A keys list that says it is empty, as a line of its own: "No Ingest API Keys", "No tokens yet". */
 const EMPTY_LIST_RE =
-  /^[ \t]*no (?!access to\b|permission)([\w-]+ ){0,3}(api |access )?(keys|tokens)( (yet|found|to display|created|configured|exist))?[.!]?[ \t]*$/im;
+  /^[ \t]*no (?!access to\b|permission)([\w-]+ ){0,3}(api |access )?(keys|tokens)( (yet|found|to display|created|configured|exist|for this (organi[sz]ation|workspace|project|team|account)))?[.!]?[ \t]*$/im;
 
 /** The other ways a keys list says it is empty: "You have no API key yet." (Mistral), and either form followed by one
  * more sentence that invites making a key ('No API keys found. Click "Create API key" above to create a new key.',
  * Tavily). The sentence must start with that invitation and say nothing of an error: "No API keys found. Failed to load"
  * is a list that did not load. Counted only on the keys list's own address. */
 const EMPTY_LIST_MORE_RE =
-  /^[ \t]*(?:you have no|you don['’]t have any|no) (?!access to\b|permission)(?:[\w-]+ ){0,3}(?:api |access )?(?:keys?|tokens?)(?: (?:yet|found|to display|created|configured|exist))?[.!]?(?:[ \t]+(?:click|create|generate|add)\b(?![^\n]*\b(?:error|fail\w*|unable|could ?n[o'’]t|try again|retry)\b)[^\n]*)?[ \t]*$/im;
+  /^[ \t]*(?:you have no|you don['’]t have any|no) (?!access to\b|permission)(?:[\w-]+ ){0,3}(?:api |access )?(?:keys?|tokens?)(?: (?:yet|found|to display|created|configured|exist|for this (?:organi[sz]ation|workspace|project|team|account)))?[.!]?(?:[ \t]+(?:click|create|generate|add)\b(?![^\n]*\b(?:error|fail\w*|unable|could ?n[o'’]t|try again|retry)\b)[^\n]*)?[ \t]*$/im;
 
 /** Our row (data-ks-row=n) shows `status` as the whole text of one shown element, and nowhere says Active. A menu button
  * the row keeps after the key has ended (Runway's "Options for <name>") is not evidence either way. */
