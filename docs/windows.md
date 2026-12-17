@@ -159,9 +159,10 @@ Not covered by the 2026-12-15 run (numbers 2, 3, 7 and 8 were checked in part; s
 7. The Scheduled Task (`/SC ONLOGON` without administrator rights; its 261-character `/TR` limit; the brief PowerShell
    window at logon) and the `reg add` fallback with the quoted command; that the helper started this way sees
    `%USERPROFILE%` as its working folder.
-8. The Chrome extension's pairing and every recipe on Windows: the extension is OS-neutral, but nothing was run.
-9. Antivirus or SmartScreen reactions to an unsigned `keystand.exe` (the binaries are not Authenticode-signed).
-10. `keystand setup`'s autostart question, the LaunchAgent and the systemd unit on their OS (the files and command lines are
+8. `keystand pair playwright` keeps the token in `%USERPROFILE%\.keystand\playwright\<profile>.env` (icacls owner-only) or a gitignored `.env.pw`: unverified on hardware.
+9. The Chrome extension's pairing and every recipe on Windows: the extension is OS-neutral, but nothing was run.
+10. Antivirus or SmartScreen reactions to an unsigned `keystand.exe` (the binaries are not Authenticode-signed).
+11. `keystand setup`'s autostart question, the LaunchAgent and the systemd unit on their OS (the files and command lines are
     tested; the login itself is not).
 
 ## Known limits

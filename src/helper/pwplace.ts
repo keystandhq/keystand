@@ -2,6 +2,7 @@
 // gitignored file the human names. The token goes in on stdin or into a 0600 file, never on a command line.
 import * as fs from "../core/fs.ts";
 import { dirname, isAbsolute, join } from "../core/path.ts";
+import { projectRoot } from "./flow.ts";
 import { parsePwToken, PW_TOKEN_ENV } from "../core/pwtoken.ts";
 
 export type PwPlace =
@@ -93,4 +94,19 @@ export async function writePlace(p: PwPlace, token: string): Promise<string | nu
     }
   }
   return (await readPlace(p)) === token ? null : "it was written but didn't read back the same";
+}
+
+/** The default home of a new pairing's token on every OS: `.env.pw` at the project root when `cwd` is inside a project and git
+ * says that file is ignored there, else `<home>/playwright/<profile>.env` (the folder 0700, the file 0600 or owner-only). */
+export async function defaultPlace(profile: string, cwd: string, home: string): Promise<PwPlace> {
+  try {
+    const root = await projectRoot(cwd);
+    const file = join(root, ".env.pw");
+    const g = await run("git", ["-C", root, "check-ignore", "-q", file]);
+    if (g.code === 0) return { kind: "file", path: file };
+  } catch { /* no usable project here: the home folder */ }
+  const dir = join(home, "playwright");
+  fs.allow(dir);
+  await fs.mkdirp(dir, 0o700);
+  return { kind: "file", path: join(dir, `${profile.replace(/[^A-Za-z0-9_.-]+/g, "-")}.env`) };
 }

@@ -7,7 +7,7 @@ sees or does around it: install, setup, approvals, consent, updates, the popup, 
 ## What already exists
 
 Built and tested on stand-in pages: the recipe-to-Playwright plan and runner (`src/playwright/`), sign-in using the
-extension's own routine, revoke, emailed codes, `keystand pair playwright` (token kept in the environment, Keychain,
+extension's own routine, revoke, emailed codes, `keystand pair playwright` (token kept in a file by default, or the environment, Keychain,
 secret-tool or Doppler), and the `tools/pw_*.ts` scripts. Not built: the `browser` setting wired into `get`/`revoke`,
 `keystand-pw` as a job-loop program, the helper's runner pairing, `setup` step 1, and a run on a real site through the
 user's own Chrome.
