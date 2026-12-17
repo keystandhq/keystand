@@ -35,21 +35,34 @@ export const realClipIO: ClipIO = {
   now: () => Date.now(),
 };
 
-/** The token once the human has pressed Copy, or null (no clipboard here, or nothing was copied in time). */
+/** The token once the human has pressed Copy, or null (no clipboard here, or nothing was copied in time).
+ * With `paste` (a hidden terminal prompt), both run at once: whichever answers first wins, and the prompt says so. */
 export async function tokenFromCopy(
   profile: string,
   say: (s: string) => void,
   io: ClipIO = realClipIO,
   ms = 120_000,
+  paste?: () => Promise<string | null>,
 ): Promise<string | null> {
-  if ((await io.read()) === null) return null;
+  const clip = (await io.read()) !== null;
+  if (!clip && !paste) return null;
+  const opened = await io.open(profile);
+  const where = opened
+    ? "Opened the Playwright Extension in Chrome."
+    : "In Chrome open the Playwright Extension (its icon in the toolbar).";
   say(
-    await io.open(profile)
-      ? "Opened the Playwright Extension in Chrome. Press Copy next to the token. Waiting..."
-      : "In Chrome open the Playwright Extension and press Copy next to the token. Waiting...",
+    clip && paste
+      ? `${where} Press Copy next to the token: Keystand picks it up from the clipboard by itself. Or paste it here (nothing shows).`
+      : clip
+      ? `${where} Press Copy next to the token. Keystand picks it up from the clipboard by itself. Waiting...`
+      : `${where} Press Copy next to the token and paste it here (nothing shows).`,
   );
-  const end = io.now() + ms;
+  let typed: string | null | undefined; // undefined: still waiting at the prompt
+  const p = paste?.().then((t) => (typed = t ?? ""), () => (typed = ""));
+  if (!clip) return (await p, typed) || null;
+  const end = paste ? Infinity : io.now() + ms;
   while (io.now() < end) {
+    if (typed !== undefined) return typed || null;
     const text = await io.read();
     if (text !== null && COPIED.test(text)) {
       if ((await io.read()) === text) await io.clear(); // only if the clipboard still holds the token

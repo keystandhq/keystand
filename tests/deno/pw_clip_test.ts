@@ -43,3 +43,35 @@ Deno.test("copied something else right after: the token is taken but the newer c
   assertEquals(await tokenFromCopy("Default", quiet, f.io), TOKEN);
   assertEquals(f.cleared(), 0);
 });
+
+Deno.test("clipboard and paste at once: the Copy click wins while the prompt waits, and the prompt says both", async () => {
+  const said: string[] = [];
+  const f = fake(["a", "a", LINE]);
+  const never = () => new Promise<string | null>(() => {});
+  assertEquals(await tokenFromCopy("Default", (s) => void said.push(s), f.io, 2000, never), TOKEN);
+  assertEquals(said.length, 1);
+  assertEquals(/clipboard by itself/.test(said[0]) && /paste it here/.test(said[0]), true);
+});
+
+Deno.test("clipboard and paste at once: a paste wins, and it isn't timed out", async () => {
+  const f = fake(["unrelated"]);
+  let ticks = 0;
+  f.io.sleep = () => new Promise((r) => setTimeout(() => r(void ticks++), 1));
+  const pasted = () => new Promise<string | null>((r) => setTimeout(() => r(LINE), 5));
+  assertEquals(await tokenFromCopy("Default", quiet, f.io, 1, pasted), LINE);
+  assertEquals(f.cleared(), 0);
+});
+
+Deno.test("no clipboard but a prompt: asks for the paste once", async () => {
+  const said: string[] = [];
+  assertEquals(
+    await tokenFromCopy("Default", (s) => void said.push(s), fake([null]).io, 2000, () => Promise.resolve(LINE)),
+    LINE,
+  );
+  assertEquals(said.length, 1);
+  assertEquals(/clipboard/.test(said[0]), false);
+});
+
+Deno.test("Ctrl-C at the prompt: null, nothing more asked", async () => {
+  assertEquals(await tokenFromCopy("Default", quiet, fake(["a"]).io, 2000, () => Promise.resolve(null)), null);
+});

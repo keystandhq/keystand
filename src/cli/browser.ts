@@ -81,14 +81,25 @@ export interface PwIO {
   /** where a new pairing's token goes when --to is not given: the user-level file in Keystand's folder; absent = the Keychain */
   userFile?: boolean;
   /** wait for the human to press Copy in the extension (macOS); absent = ask them to paste */
-  copyClick?: (profile: string, say: (s: string) => void) => Promise<string | null>;
+  copyClick?: (
+    profile: string,
+    say: (s: string) => void,
+    paste?: () => Promise<string | null>,
+  ) => Promise<string | null>;
   /** does Chrome answer with the token just saved? null = could not be tried */
   ping?: (runner: { dir: string; deno: string } | null, profile: string) => Promise<boolean | null>;
-  term: { stdinTty(): boolean; hidden(prompt: string): Promise<string | null>; stdin(): Promise<string> };
+  term: {
+    stdinTty(): boolean;
+    hidden(prompt: string): Promise<string | null>;
+    stdin(): Promise<string>;
+    /** Give the terminal back if a hidden prompt is still waiting (the clipboard answered first). */
+    release?(): void;
+  };
   now: () => Date;
 }
 
 export function realPwIO(): PwIO {
+  let waiting = false; // a hidden prompt is reading the terminal
   const v = realVault();
   return {
     account: chromeAccount,
@@ -102,7 +113,12 @@ export function realPwIO(): PwIO {
       if (p.kind === "user") await removeUserToken(p.path, p.profile);
     },
     kind: v.kind,
-    ...(Deno.build.os === "darwin" ? { copyClick: tokenFromCopy } : {}),
+    ...(Deno.build.os === "darwin"
+      ? {
+        copyClick: (p: string, say: (s: string) => void, paste?: () => Promise<string | null>) =>
+          tokenFromCopy(p, say, undefined, undefined, paste),
+      }
+      : {}),
     ping: async (runner, profile) => {
       try {
         const bin = runner ? null : await resolveBin("keystand-playwright");
@@ -125,8 +141,18 @@ export function realPwIO(): PwIO {
     term: {
       stdinTty: () => Deno.stdin.isTerminal(),
       hidden: async (p) => {
-        const sec = await readHidden(p);
-        return sec ? new TextDecoder().decode(sec.reveal()) : null;
+        waiting = true;
+        try {
+          const sec = await readHidden(p);
+          return sec ? new TextDecoder().decode(sec.reveal()) : null;
+        } finally {
+          waiting = false;
+        }
+      },
+      release: () => {
+        if (!waiting || !Deno.stdin.isTerminal()) return;
+        Deno.stdin.setRaw(false); // the pending read ends when the command exits
+        Deno.stderr.writeSync(new TextEncoder().encode("\n"));
       },
       stdin: async () => new TextDecoder().decode(await new Response(Deno.stdin.readable).arrayBuffer()),
     },
@@ -313,8 +339,14 @@ export async function cmdPairPlaywright(c: Ctx, flags: Flags, io: PwIO = realPwI
   } else {
     let raw: string | null = null;
     if (useStdin) raw = await io.term.stdin();
-    else if (io.copyClick && !asJson && !chromeDir) raw = await io.copyClick(profile, (s) => c.out(s));
-    if (!raw && !useStdin) {
+    let offered = false;
+    if (!useStdin && io.copyClick && !asJson && !chromeDir) {
+      // The clipboard and a hidden paste prompt at once: whichever the human uses first.
+      offered = io.term.stdinTty();
+      raw = await io.copyClick(profile, (s) => c.out(s), offered ? () => io.term.hidden("token: ") : undefined);
+      if (offered) io.term.release?.();
+    }
+    if (!raw && !useStdin && !offered) {
       if (!asJson) {
         c.out(
           "In Chrome open the Playwright Extension, press its Copy button for the token, and paste it here (nothing shows):",
