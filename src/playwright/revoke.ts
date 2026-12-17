@@ -220,9 +220,39 @@ export async function readRows(
       }
     }
     const inner = cands.filter((el) => !cands.some((o) => o !== el && el.contains(o)));
+    // innerText puts nothing between a name and an inline-block badge after it ("prod-key" + "Expires Soon" on Netlify
+    // reads as one word, and then the name is not there whole). They are two words only when the page draws them apart:
+    // same line, with a visible gap between the last letter of the one and the first letter of the other.
+    const rowWords = (el: Element) => {
+      let text = (el as HTMLElement).innerText;
+      for (const badge of Array.from(el.querySelectorAll("*"))) {
+        const prev = badge.previousSibling;
+        if (!prev || prev.nodeType !== 3 || !vis(badge)) continue;
+        if (!/^inline-/.test(getComputedStyle(badge).display)) continue;
+        const before = prev.textContent ?? "";
+        const said = (badge as HTMLElement).innerText;
+        if (!/\S$/.test(before) || !/^\S/.test(said)) continue;
+        const walk = document.createTreeWalker(badge, NodeFilter.SHOW_TEXT);
+        let first = walk.nextNode();
+        while (first && !first.textContent) first = walk.nextNode();
+        if (!first) continue;
+        const glyph = (n: Node, i: number) => {
+          const r = document.createRange();
+          r.setStart(n, i);
+          r.setEnd(n, i + 1);
+          return r.getBoundingClientRect();
+        };
+        const a = glyph(prev, before.length - 1), b = glyph(first, 0);
+        if (!(a.top < b.bottom && b.top < a.bottom && b.left - a.right >= 3)) continue;
+        const word = before.match(/\S+$/)![0];
+        const glued = text.split(word + said);
+        if (glued.length === 2) text = glued.join(`${word} ${said}`);
+      }
+      return text;
+    };
     return inner.map((el, n) => {
       el.setAttribute("data-ks-row", String(n));
-      return (el as HTMLElement).innerText.replace(/\s+/g, " ").trim().slice(0, 300);
+      return rowWords(el).replace(/\s+/g, " ").trim().slice(0, 300);
     });
   }, [(rowButton ?? "").toLowerCase(), selector ?? "", squash(rowText ?? "")]);
   return raw.map((text, n) => ({

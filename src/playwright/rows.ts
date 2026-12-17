@@ -208,11 +208,20 @@ async function rowsAfter(
   return null;
 }
 
+/** The recipe's keys list as it was before the create click, for a run that walks from the list to a create page of its
+ * own (Netlify: /user/applications, then /user/applications/personal). */
+export interface ListBefore {
+  url: string;
+  rows: KeyRow[];
+  named: Named | null;
+}
+
 /**
  * After the key is in hand: where the run ended, or else on the recipe's keys page (a site that creates on a page of
  * its own ends elsewhere, where no "before" was seen), find the row that was not there before.
  * `before` is the picture taken on `mintPage` at the mint click. Nothing is clicked. `named` is given only when no row
- * showed the new key's name at that click, so a row that shows it now is the new one.
+ * showed the new key's name at that click, so a row that shows it now is the new one. `list` is the keys list seen
+ * earlier in the run on another page than the mint's: only its own picture says what is new there.
  */
 export async function pinRows(
   page: RowsPage,
@@ -222,6 +231,7 @@ export async function pinRows(
   keysPage: string | null,
   onDomain: (url: string) => boolean,
   named: Named | null = null,
+  list: ListBefore | null = null,
 ): Promise<RowPin | null> {
   if (!before) return null;
   const nowPage = listPageOf(page.url());
@@ -231,6 +241,15 @@ export async function pinRows(
   // until that closes (Exa), and a site that ends elsewhere has no "before" there (the key is already in hand; nothing
   // is clicked). That page is the recipe's keysPage (opened as named, query and all) or, when the steps walked to the
   // list from somewhere else (Honeycomb's keysPage is its home page), the address the mint was on, without its query.
+  let prev = before;
+  if (!got && list && listPageOf(list.url) !== mintPage && onDomain(list.url)) {
+    await page.goto(list.url, { waitUntil: "domcontentloaded" }).catch(() => {});
+    await page.waitForTimeout(800);
+    if (onDomain(page.url()) && listPageOf(page.url()) === listPageOf(list.url)) {
+      got = await rowsAfter(page, engine, list.rows, 15000, list.named);
+      if (got) prev = list.rows;
+    }
+  }
   const again = keysPage && listPageOf(keysPage) === mintPage ? keysPage : mintPage;
   if (!got && onDomain(again)) {
     await page.goto(again, { waitUntil: "domcontentloaded" }).catch(() => {});
@@ -241,7 +260,7 @@ export async function pinRows(
   }
   if (!got) return null;
   const rows = got.rows;
-  const fresh = got.byName ? rows : newRowsOf(before, rows);
+  const fresh = got.byName ? rows : newRowsOf(prev, rows);
   return {
     newRows: fresh,
     sawBefore: true,
