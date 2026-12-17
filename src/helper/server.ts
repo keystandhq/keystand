@@ -615,7 +615,8 @@ export class Helper {
       if (Array.isArray(d)) allowed = d.filter((x) => typeof x === "string");
     } catch { /* none yet */ }
     // a yes is for this site's sessions only: entries are "<site> <host>"
-    const need = hosts.filter((h) => !allowed.some((a) => a === `${site} ${h}`));
+    const mine = allowed.filter((a) => a.startsWith(`${site} `)).map((a) => a.slice(site.length + 1));
+    const need = hosts.filter((h) => !mine.some((a) => h === a || h.endsWith("." + a)));
     if (!need.length) return null;
     const ok = await p3.approve(this, {
       kind: "new-site",

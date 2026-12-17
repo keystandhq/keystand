@@ -575,6 +575,11 @@ Deno.test({
       t.human.newSites = false;
       r = await t.asCli("POST", "/session/start", { site: "brandnewsite", domains: "brandnew.ai" });
       assertEquals([r.status, asked()], [200, n], "a yes is remembered");
+      r = await t.asCli("POST", "/session/start", {
+        site: "brandnewsite",
+        domains: "auth.brandnew.ai,work.brandnew.ai",
+      });
+      assertEquals([r.status, asked()], [200, n], "a yes for a domain covers its subdomains");
       r = await t.asCli("POST", "/session/start", { site: "othersite", domains: "brandnew.ai" });
       assertEquals([r.status, asked()], [400, n + 1], "a yes for one site is not a yes for another");
     } finally {
