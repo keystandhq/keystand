@@ -79,6 +79,31 @@ export function chromeRunning(userDataDir?: string, os: string = Deno.build.os):
   }
 }
 
+// A token Chrome refused. Every try with it opens one more "Invalid token provided" tab in the person's Chrome and
+// waits out the timeout, so after one refusal that token is not tried again until it changes or a ping succeeds.
+const refusedFile = () => `${keystandHome()}/playwright-refused`;
+async function fingerprint(profile: string, token: string): Promise<string> {
+  const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${profile}\0${token}`));
+  return Array.from(new Uint8Array(b), (x) => x.toString(16).padStart(2, "0")).join("");
+}
+function refusedBefore(print: string): boolean {
+  try {
+    return Deno.readTextFileSync(refusedFile()).split("\n").includes(print);
+  } catch {
+    return false;
+  }
+}
+function setRefused(print: string, on: boolean): void {
+  try {
+    let had: string[] = [];
+    try {
+      had = Deno.readTextFileSync(refusedFile()).split("\n").filter((l) => l && l !== print);
+    } catch { /* none yet */ }
+    if (on) had.push(print);
+    Deno.writeTextFileSync(refusedFile(), had.slice(-20).map((l) => `${l}\n`).join(""), { mode: 0o600 });
+  } catch { /* no home to write in: the next run just tries again */ }
+}
+
 /** What a ping is for, from its stdin: a profile folder, or JSON naming the Chrome and the token to try. */
 export function pingJob(stdin: string): { profileDirectory: string; userDataDir?: string; token?: string } {
   const t = stdin.trim();
@@ -144,17 +169,30 @@ export async function connectExtension(
      * Chrome profile) is closed before this one starts */
     site?: string;
     os?: string;
+    /** try the token even if Chrome refused it before (a ping: the person is pairing or asked for a test) */
+    retry?: boolean;
   } = {},
 ): Promise<Session> {
   const core = await loadCore();
   const token = o.token ?? (await findPwToken(o.profileDirectory ?? "Default", realPwIO(), keystandHome()))?.token; // where it was paired to, else the vault
   const headers: Record<string, string> = { "x-playwright-extension-client-name": "keystand" };
-  if (token) headers["x-playwright-extension-token"] = token;
+  if (token) {
+    headers["x-playwright-extension-token"] = token;
+    // Chrome opens the run's tabs behind whatever the person is doing (only possible with a token: without one they
+    // have to see the connect page to press Connect)
+    headers["x-playwright-extension-background"] = "true";
+  }
   if (o.site) {
     // The extension gives a run only its own tabs (the connect tab, tabs it opens, tabs those open). When a run lets go
     // of a tab, the extension greys its group; asking to resume that title hands the tab to the next run, to close.
     headers["x-playwright-extension-tab-group-title"] = groupTitle(o.site);
     if (token) headers["x-playwright-extension-resume-session"] = "true";
+  }
+  const print = token ? await fingerprint(o.profileDirectory ?? "Default", token) : null;
+  if (print && !o.retry && refusedBefore(print)) {
+    throw new Error(
+      "Chrome refused this Playwright Extension token last time, so Keystand didn't open Chrome again. Run  keystand pair playwright",
+    );
   }
   const wasRunning = chromeRunning(o.userDataDir, o.os);
   // a Chrome started with its own --user-data-dir (not the standard folder) says where, so the extension is found there
@@ -164,12 +202,14 @@ export async function connectExtension(
     timeout: o.timeoutMs ?? 90_000,
   }).catch((e: unknown) => {
     if (!/did not connect|Timeout .*exceeded/i.test(String((e as Error)?.message ?? e))) throw e;
+    if (print) setRefused(print, true);
     throw new Error(
       token
         ? "Chrome didn't let Keystand in. Usually the Playwright Extension's token changed: run  keystand pair playwright"
         : "Keystand has no token for this Chrome's Playwright Extension: run  keystand pair playwright",
     );
   });
+  if (print && refusedBefore(print)) setRefused(print, false);
   const ctx = browser.contexts()[0];
   // every page of this context is the run's own: the extension shows it no other tab
   const pages = (): TabPage[] => ctx.pages();

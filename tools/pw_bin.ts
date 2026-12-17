@@ -9,7 +9,7 @@ useCore(core);
 if (Deno.args[0] === "ping") {
   const job = pingJob(await new Response(Deno.stdin.readable).text());
   try {
-    const s = await connectExtension({ ...job, timeoutMs: 25_000 });
+    const s = await connectExtension({ ...job, timeoutMs: 25_000, retry: true });
     await s.close();
     Deno.exit(0);
   } catch {
