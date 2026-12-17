@@ -21,7 +21,6 @@ import type { Ctx } from "../../src/cli/next.ts";
 import type { Term } from "../../src/cli/settings.ts";
 
 allowTestRoots();
-const WORDS = "You are 18 or older. When a site asks during sign-up, Keystand confirms that for you.";
 
 async function home() {
   const h = await Deno.realPath(await Deno.makeTempDir({ prefix: "keystand-age-" }));
@@ -45,7 +44,8 @@ const term = (answer: string, asked: string[] = []): Term => ({
 
 Deno.test("terminal text carries the age line; the version is terminal-2", () => {
   assertEquals(TERMINAL_VERSION, "terminal-2");
-  assert(DISCLOSURE.some((l) => l.includes(WORDS)));
+  assert(DISCLOSURE.some((l) => l.includes("you are 18 or older")));
+  assert(DISCLOSURE.some((l) => l.includes("Keystand confirms that for you")));
 });
 
 Deno.test("terminal-1 stays a valid consent but has no age statement; terminal-2 has it", async () => {

@@ -27,7 +27,9 @@ const NEXT = "http://127.0.0.1:8798"; // the helper (keystand serve): paired, ha
 // revokePage) and the site key id in a row link's path (hrefId); the site's own key shape is masked in the rows
 // listKeyRows returns (keyRe, bound per tab by bindKeyRe); a one-key site's row is recorded for a readKey.existing run.
 // 13: step.optional (a first-time setup step before the mint: run when its control is there, skipped when it isn't).
-const ENGINE = 13;
+// 14: revoke.expire, goneStatus, inlineConfirm, overlayConfirm are known and REFUSED here: only the Playwright runner
+// implements them.
+const ENGINE = 14;
 // Both header spellings are sent for one release so old helpers (X-Keyrack*) and new ones (X-Keystand*) both accept us.
 const HDR = { "X-Keystand": "1", "X-Keyrack": "1", "Content-Type": "application/json" };
 const DEFAULT_LOGIN = ["/login", "/signin", "/sign-in", "/signup", "/sign-up", "/auth", "accounts.google.com"];
@@ -971,7 +973,7 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
   const providers = signInProviders(recipe, pol);
   const profile = await profileEmail();
   let accountName = runAccountName.get(tabId) || null;
-  const tried = { sso: false, signupLink: false, settle: 0, onboard: 0, autofill: false, email: false, code: false, link: false, terms: 0, provUrl: null, provSame: 0 };
+  const tried = { sso: false, newAccount: 0, signupLink: false, settle: 0, onboard: 0, autofill: false, email: false, code: false, link: false, terms: 0, provUrl: null, provSame: 0 };
   let code = null, signup = signupThisRun(tabId), route = null, sentAt = 0; // sentAt: when this run pressed the site's send-code button
   // the run's trace (traced jobs only: extension/trace.js): route, stop reason, page kinds, mail time
   const tr = traceAt(tabId);
@@ -1140,6 +1142,17 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
     // Any stop on the site's page: a CAPTCHA that came up meanwhile is the real reason (DeepSeek's Google press brought
     // up an hCaptcha; the routine then fell to the password form and said "password-empty", 2026-12-15).
     if (r.outcome === "stopped" && where === "site" && r.reason !== "captcha" && await captchaAfterPress(cur, where, 0)) return captchaStop(r.route);
+    // Signing in did not get us in: with sign_up, the site's own sign-up page gets one try (signInPage decides where).
+    if (r.outcome === "stopped" && where === "site" && !popup && ssoOk && only !== "popup" && !tried.signupLink && pol.sign_in && pol.sign_up
+      && /^(password-empty|password-signup|sso-no-effect|no-route|no-link)$/.test(r.reason || "")) {
+      const f = await inSignIn(cur, { where, provider, profile, providers, listed, domains, signup, tried: { ...tried }, only, signupFallback: true,
+        policy: { sign_in: pol.sign_in, sign_up: pol.sign_up, accept_terms: pol.accept_terms, consent: pol.consent } }).catch(() => null);
+      if (f && f.route === "signup-link" && f.outcome === "clicked") {
+        tried.signupLink = true; tried.sso = false; signup = true;
+        await waitUrlChange(cur, t.url, 4000);
+        continue;
+      }
+    }
     if (r.outcome === "stopped") { say(r.route, "stopped", r.reason, r.signal); return false; }
     // One trace line per step (fixed codes only), so a run that loops shows what it did on each page.
     { const rt = SIGNIN_ROUTES.includes(r.route) ? r.route : "none", oc = /^(clicked|filled|need-code|need-link|trusted)$/.test(r.outcome) ? r.outcome : "other";
@@ -1214,6 +1227,7 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
       continue;
     }
     if (r.route === "sso") { tried.sso = true; signup = true; }
+    if (r.newAccount === true) tried.newAccount++;
     // the provider account's display name from its chooser row: memory only, this run only, for first-time name fields
     if (r.route === "chooser" && typeof r.name === "string") { accountName = r.name.slice(0, 60); runAccountName.set(tabId, accountName); }
     if (r.route === "onboarding" && r.outcome === "clicked") {
@@ -2755,6 +2769,10 @@ async function handleJob(job, opt = {}) {
       // The menu item and the confirm button are looked for only in what that click opened (revokeStep); a confirm
       // dialog that names another key is refused. A refusal is final: nothing here retries a revoke.
       const where = { action: "revoke" };
+      // engine 14: confirms and proofs this extension does not implement. Refused before a tab opens, never guessed at.
+      for (const f of ["expire", "goneStatus", "inlineConfirm", "overlayConfirm"]) {
+        if (a[f] !== undefined && a[f] !== null && a[f] !== false) throw new RunError("revoke-refused", `Refused to revoke: this site's revoke (${f}) runs only through Playwright (keystand pair playwright); nothing was clicked`, where);
+      }
       if (a.domains && !onDomain(a.url, a.domains)) throw new RunError("off-domain", "The keys page isn't on the recipe's domains", where);
       // textId: the site's key id shown only as text; never alone (listKeyRows also needs our key's name in that one row)
       const ident = a.siteKeyId ? { siteKeyId: a.siteKeyId } : a.display ? { display: a.display } : a.rowText ? { rowText: a.rowText } : a.textId && a.name ? { textId: a.textId } : null;
@@ -2805,6 +2823,9 @@ async function handleJob(job, opt = {}) {
         const pageMode = a.mode === "page";
         const confirmText = a.confirmButton || a.confirm;
         if (pageMode && (!confirmText || a.menuItem || a.nativeConfirm)) throw new RunError("revoke-refused", "Refused to revoke: a page-mode revoke needs a confirmButton and no menu or native confirm", where);
+        // What the list shows before anything is pressed: the proof afterwards is judged against it.
+        const rowsBefore = await inPage(t.id, listKeyRows).catch(() => null);
+        const emptyBefore = await inPage(t.id, emptyListMessages).catch(() => null);
         const r = await inPage(t.id, listKeyRows, { click: { ...ident, text: a.rowButton, selector: a.rowButtonSelector, autoConfirm: a.nativeConfirm, menu: !!a.menuItem, pageLink: pageMode,
           expectDisplay: a.expectDisplay || null, expectRowText: a.expectRowText || null, name: a.name || null } });
         if (!r || !r.clicked) throw new RunError("revoke-refused", `Refused to revoke: ${(r && r.reason) || "page error"}`, where);
@@ -2918,7 +2939,13 @@ async function handleJob(job, opt = {}) {
           const rows = await inPage(t.id, listKeyRows);
           if (!Array.isArray(rows)) return null;
           const still = rows.filter(ours);
-          return !still.length || still.every((x) => /revoked|inactive|disabled|deleted/i.test(x.text)) ? { ok: true } : null;
+          if (still.length) return still.every((x) => /revoked|inactive|disabled|deleted/i.test(x.text)) ? { ok: true } : null;
+          // No row of ours. After a lost confirm, or on a list that had other rows, that alone proves nothing (the list
+          // may not have drawn, or failed to load): one of the other rows must be back, or, for the only row, a new empty-list message.
+          const others = Array.isArray(rowsBefore) ? rowsBefore.filter((x) => !ours(x)) : [];
+          if (others.length) return rows.some((x) => others.some((o) => (o.display ? x.display === o.display : !!o.text && x.text === o.text))) ? { ok: true } : null;
+          const empty = await inPage(t.id, emptyListMessages);
+          return Array.isArray(emptyBefore) && Array.isArray(empty) && empty.some((m) => !emptyBefore.includes(m)) ? { ok: true } : null;
         }, 5000);
         let gone = await goneCheck();
         if (!gone) {
@@ -2929,7 +2956,7 @@ async function handleJob(job, opt = {}) {
           await stableRows(t.id, 10000).catch(() => {});
           gone = await goneCheck();
         }
-        if (!gone && confirmUncertain) throw new RunError("step-failed", confirmUncertain + " — and the row is still on the page", where);
+        if (!gone && confirmUncertain) throw new RunError("step-failed", confirmUncertain + " — and the keys list doesn't prove the row is gone", where);
         if (!gone && await unhandled()) throw new RunError("confirm-unhandled", UNHANDLED, where);
         // Tab hygiene: a successful revoke closes its own tab (the row is gone, copies are cleaned);
         // a refusal keeps it — the human may want to see the dialog the recipe wouldn't answer.

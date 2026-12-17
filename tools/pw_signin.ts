@@ -70,6 +70,21 @@ export interface SigninResult {
   steps: string[];
 }
 
+/** What a run did about the account, from its fixed-word sign-in steps (null or no press = a session was already there).
+ * A consent screen, the site saying there was no account, or a new account's terms or welcome questions are evidence of
+ * a new account. A sign-up page's provider button alone is not: it may just sign in to an account that existed. */
+export type AccountOutcome = "signed_up" | "signed_in" | "session" | "unknown";
+export function accountOf(steps: readonly string[] | null | undefined): AccountOutcome {
+  const s = steps ?? [];
+  const any = (re: RegExp) => s.some((x) => re.test(x));
+  if (!any(/\/(clicked|native-click|filled)\b|^welcome: /)) return "session";
+  if (any(/-> signup-link\/clicked$|-> consent\/clicked$|-> (onboarding|terms)\/clicked$|^welcome: /)) {
+    return "signed_up";
+  }
+  if (any(/signup-link\/clicked \(tried sign-up\)$/)) return "unknown";
+  return "signed_in";
+}
+
 interface PageWithCtx extends PwPage {
   context(): { pages(): PageWithCtx[] };
   close(): Promise<void>;
@@ -87,6 +102,8 @@ export async function signInSSO(
     policy?: SigninPolicy;
     /** this run already pressed the provider (a second look after the site sent it to its terms page) */
     signup?: boolean;
+    /** this run already went to the site's sign-up page once: it does not go again */
+    signupDone?: boolean;
   },
 ): Promise<SigninResult> {
   const policy = o.policy ?? DENY_POLICY;
@@ -94,7 +111,8 @@ export async function signInSSO(
   const steps: string[] = [];
   const tried = {
     sso: false,
-    signupLink: false,
+    newAccount: 0,
+    signupLink: o.signupDone === true,
     onboard: 0,
     autofill: false,
     email: false,
@@ -129,9 +147,14 @@ export async function signInSSO(
     const where = fns.signInWhere(url, plan.domains);
     // a sign-up's "finish creating your account" step is the routine's to fill (name fields), not a signed-in page
     // so is a terms step the sign-up lands on (Logfire's /auth/accept-tos): holding still there is not being signed in
+    // and a "please provide the following details" step after the provider press (New Relic's B2C page)
     const unfinished = /\/(sign-?up|sign-?in\/create|create)\/continue(\/|$)|(^|\/)accept[-_]?(tos|terms)(\/|$)/i.test(
       new URL(url).pathname,
-    );
+    ) || (signup && where === "site" &&
+      // deno-lint-ignore no-explicit-any
+      await (cur as any).evaluate(
+          "/\\bplease (provide|confirm) the following (details|information)\\b/i.test(document.body?.innerText || '')",
+        ).catch(() => false) === true);
     // Some keys pages draw a signed-out version of themselves (Spider: sample keys, SIGN IN and REGISTER, no provider
     // button). While the site still offers to sign us in and nothing has been pressed for it, this is not signed in:
     // press that control once, and leave the rest to the routine.
@@ -290,12 +313,34 @@ export async function signInSSO(
         continue;
       }
     }
+    // Signing in did not get us in (after the waits above): with sign_up, the site's own sign-up page gets one try.
+    if (
+      r.outcome === "stopped" && where === "site" && !tried.signupLink && policy.sign_in && policy.sign_up &&
+      /^(password-empty|password-signup|sso-no-effect|no-route|no-link)$/.test(r.reason ?? "")
+    ) {
+      // deno-lint-ignore no-explicit-any
+      const f: any = await (cur as any).evaluate(
+        `(${fns.signInPage.toString()})(${JSON.stringify({ ...arg, signupFallback: true })})`,
+      ).catch(() => null);
+      if (f?.route === "signup-link" && f.outcome === "clicked") {
+        steps.push(`${where} -> signup-link/clicked (tried sign-up)`);
+        tried.signupLink = true;
+        tried.sso = false;
+        signup = true;
+        slow = 0;
+        looks = 1;
+        nativeTried = false;
+        await cur.waitForTimeout(2500).catch(() => {});
+        continue;
+      }
+    }
     if (r.outcome === "stopped") return { ok: false, route: r.route, reason: r.reason ?? "stopped", steps };
     if (r.outcome === "need-code" || r.outcome === "need-link") {
       return { ok: false, route: r.route, reason: r.outcome, steps };
     }
     route = route ?? r.route;
     if (r.route === "sso") tried.sso = signup = true;
+    if (r.newAccount === true) tried.newAccount++;
     // as in the extension's loop: the site said this provider account has no account yet and its own sign-up link was
     // followed, so the sign-up page's provider button gets its one press (signInPage checked sign_up)
     if (r.route === "signup-link" && r.outcome === "clicked") {
@@ -415,6 +460,8 @@ export async function ageGateSteps(
     if (r?.outcome !== "clicked") break;
     if (r.age) steps.push("site -> terms/clicked (age 18+)");
     else if (steps.length && r.route === "onboarding") steps.push("site -> onboarding/clicked");
+    // the terms boxes beside the age box, and the button that finishes both (a drawn box takes a second look)
+    else if (steps.length && r.route === "terms") steps.push("site -> terms/clicked");
     else break;
     await page.waitForTimeout(2500);
   }

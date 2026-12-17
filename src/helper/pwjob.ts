@@ -4,12 +4,13 @@
 // reads one JSON line back. The runner needs playwright-core, which the compiled binaries do not carry (zero dependencies).
 // The key comes back on the pipe once, into this process's memory: never a command line, never the child's environment,
 // never a log. The child's environment is built from scratch (a short allowlist), not inherited.
-import { type BrowserConfig, pairingFor, pwPairings, readBrowser } from "../cli/browser.ts";
+import { type BrowserConfig, chromeAccount, pwPairings, readBrowser } from "../cli/browser.ts";
 import { resolveBin } from "./stores/runner.ts";
 import { v1ToV2 } from "../core/recipe/convert.ts";
 import { isV2 } from "../core/recipe/types.ts";
 import { cleanLayers } from "../core/layers.ts";
 import { PW_TOKEN_ENV } from "../core/pwtoken.ts";
+import { ACCOUNT_WORDS } from "../core/signin.ts";
 
 type Obj = Record<string, any>;
 
@@ -81,17 +82,24 @@ export const realSpawn: Spawn = async (cmd, args, o) => {
     stderr: "piped",
   }).spawn();
   let timedOut = false;
+  let hard: ReturnType<typeof setTimeout> | undefined;
+  const kill = (sig: Deno.Signal) => {
+    try {
+      p.kill(sig);
+    } catch { /* gone */ }
+  };
   const timer = setTimeout(() => {
     timedOut = true;
-    try {
-      p.kill("SIGKILL");
-    } catch { /* gone */ }
+    // asked to stop first, so the runner can close its tabs; killed if it hasn't gone in a few seconds
+    kill(Deno.build.os === "windows" ? "SIGKILL" : "SIGTERM");
+    hard = setTimeout(() => kill("SIGKILL"), 8000);
   }, o.ms);
   const w = p.stdin.getWriter();
   await w.write(new TextEncoder().encode(o.stdin));
   await w.close();
   const r = await p.output();
   clearTimeout(timer);
+  clearTimeout(hard);
   return {
     out: new TextDecoder().decode(r.stdout),
     err: new TextDecoder().decode(r.stderr),
@@ -101,32 +109,82 @@ export const realSpawn: Spawn = async (cmd, args, o) => {
 };
 
 /** The paired Chrome profile a run uses. `named` is what the user said (`--profile`); `made` is the profile a key's
- * ledger row says made it. A name that isn't paired is refused, never swapped for another Chrome. */
-export function pwProfileFor(
+ * ledger row says made it (a revoke and `match` run there and nowhere else). A folder name means that pairing. An email
+ * means the one pairing that recorded it at pairing time AND whose Chrome profile is signed in as it now; a pairing with
+ * no recorded account never matches an email. Anything else is refused: never another Chrome, never "the only one". */
+export async function pwProfileFor(
   cfg: BrowserConfig,
-  o: { named?: string | null; made?: string | null },
-): { profile: string | null } | { error: string } {
+  o: { named?: string | null; made?: string | null; account?: string | null },
+  signedIn: (profile: string, chromeDir: string | null) => Promise<string | null> = chromeAccount,
+): Promise<{ profile: string | null } | { error: string }> {
   const all = pwPairings(cfg);
   const list = () => all.map((p) => p.account ?? p.profile).join(", ");
-  if (o.named) {
-    const p = pairingFor(cfg, o.named);
-    if (p) return { profile: p.profile };
-    // one pairing made before accounts were recorded: an email is, as before, the account to sign in with
-    if (all.length === 1 && !all[0].account && o.named.includes("@")) return { profile: all[0].profile };
-    return {
-      error:
-        `no Playwright pairing for that Chrome profile (paired: ${list()}): keystand pair playwright --profile <email or folder>`,
-    };
-  }
-  if (o.made) {
-    const p = pairingFor(cfg, o.made);
-    if (p) return { profile: p.profile };
-    if (/^(Default|Profile \d{1,3})$/.test(o.made)) {
+  const pairWith = (name: string) =>
+    `keystand pair playwright --profile ${
+      /^(Default|Profile \d{1,3}|[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,190})$/.test(name)
+        ? `"${name}"`
+        : "<email or folder>"
+    }`;
+  const find = async (name: string) => {
+    const n = name.toLowerCase();
+    if (!n.includes("@")) return all.find((p) => p.profile.toLowerCase() === n) ?? null;
+    const hits = [];
+    for (const p of all) {
+      if (p.account?.toLowerCase() !== n) continue;
+      if ((await signedIn(p.profile, p.chromeDir ?? null))?.toLowerCase() === n) hits.push(p);
+    }
+    return hits.length === 1 ? hits[0] : null;
+  };
+  if (o.account) {
+    // `get --account`: the run may only happen in the Chrome that is verifiably that account
+    if (!o.account.includes("@")) {
       return {
-        error:
-          `this key was made in Chrome ${o.made}, which isn't paired any more: keystand pair playwright --profile "${o.made}"`,
+        error: "with Playwright, --account can only be checked as the email a paired Chrome profile is signed in as, " +
+          "so nothing was run: keystand get <site> --profile <email>",
       };
     }
+    const p = await find(o.account);
+    if (!p) {
+      return {
+        error:
+          `no Playwright pairing is verifiably signed in as that account (paired: ${list()}), so nothing was run: ${
+            pairWith(o.account)
+          }`,
+      };
+    }
+    if (o.named && (await find(o.named))?.profile !== p.profile) {
+      return { error: "--profile and --account are not the same paired Chrome, so nothing was run" };
+    }
+    return { profile: p.profile };
+  }
+  let made: string | null = null;
+  if (o.made) {
+    const p = await find(o.made);
+    if (!p) {
+      return { error: `this key was made in Chrome ${o.made}, which isn't paired any more: ${pairWith(o.made)}` };
+    }
+    made = p.profile;
+  }
+  if (o.named) {
+    const p = await find(o.named);
+    if (!p) {
+      return {
+        error: `no Playwright pairing for that Chrome profile (paired: ${list()}), so nothing was run: ${
+          pairWith(o.named)
+        }`,
+      };
+    }
+    if (made && made !== p.profile) {
+      return { error: `this key was made in Chrome ${o.made}, not the profile named: leave --profile out` };
+    }
+    return { profile: p.profile };
+  }
+  if (made) return { profile: made };
+  if (o.made === null && all.length > 1) {
+    return {
+      error:
+        `this key's record doesn't say which Chrome made it, and several are paired (${list()}), so nothing was run`,
+    };
   }
   return { profile: cfg.playwright?.profile ?? null };
 }
@@ -134,6 +192,8 @@ export function pwProfileFor(
 type PwOpts = {
   /** the paired Chrome profile folder to run in; absent = the default pairing */
   profile?: string | null;
+  /** the site a revoke or rows read is for: its run closes the tab an earlier run for that site stopped on */
+  site?: string;
   seconds?: number;
   spawn?: Spawn;
   env?: (n: string) => string | undefined;
@@ -230,7 +290,12 @@ export async function pwRevoke(
   args: Obj,
   o: PwOpts = {},
 ): Promise<Obj> {
-  const x = await pwRun(home, { cmd: "revoke", args }, o, (o.seconds ?? 180) * 1000);
+  const x = await pwRun(
+    home,
+    { cmd: "revoke", args, ...(o.site ? { site: o.site } : {}) },
+    o,
+    (o.seconds ?? 180) * 1000,
+  );
   if ("fail" in x) return x.fail;
   const d = x.d;
   if (d.ok === true && d.data && typeof d.data === "object") {
@@ -242,6 +307,7 @@ export async function pwRevoke(
         rowText: typeof t.rowText === "string" ? t.rowText : null,
         ...(typeof t.by === "string" ? { by: t.by } : {}),
         confirmLost: t.confirmLost === true,
+        ...(t.expireSet === true ? { expireSet: true } : {}),
       },
     };
   }
@@ -255,7 +321,12 @@ export async function pwRows(
   args: { url: string; domains: string[]; keyRe?: string },
   o: PwOpts = {},
 ): Promise<Obj> {
-  const x = await pwRun(home, { cmd: "rows", ...args }, o, (o.seconds ?? 120) * 1000);
+  const x = await pwRun(
+    home,
+    { cmd: "rows", ...args, ...(o.site ? { site: o.site } : {}) },
+    o,
+    (o.seconds ?? 120) * 1000,
+  );
   if ("fail" in x) return x.fail;
   const d = x.d;
   if (d.ok === true && d.data && typeof d.data === "object") return { data: d.data };
@@ -303,6 +374,8 @@ export async function pwMint(
       key: d.key,
       ...(d.check ? { pwCheck: d.check } : {}),
       pw: true,
+      // signed up, signed in, already had a session or unknown: for the key's history (core/signin.ts)
+      ...signinEvents(d),
       ...(pin
         ? {
           newRows: rows.slice(0, 5),
@@ -316,4 +389,14 @@ export async function pwMint(
     };
   }
   return errorOf(d);
+}
+
+/** What the runner says about the account and any terms it accepted, as the extension's history events. */
+export function signinEvents(d: Obj): { signin?: Obj[] } {
+  const e: Obj[] = [];
+  if (typeof d.account === "string" && Object.hasOwn(ACCOUNT_WORDS, d.account)) {
+    e.push({ event: "account", how: d.account });
+  }
+  if (typeof d.terms === "string" && d.terms) e.push({ event: "terms accepted", url: d.terms });
+  return e.length ? { signin: e } : {};
 }

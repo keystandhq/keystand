@@ -20,18 +20,26 @@ export const TERMS_VERSION = "2026-12-16";
 
 /** What the person agrees to. Same substance as the extension's setup page, plus the Playwright token. */
 export const DISCLOSURE: readonly string[] = [
-  "What it does: Keystand signs in, signs up and reads sign-up email codes on the sites you ask it for, only as far as",
-  "  your settings allow (keystand settings). It never reads or stores a password.",
-  "What it reads: only the pages a key you asked for needs. Keys go into your project's .env file by default, which any",
-  "  agent on this computer can read; keystand init sets up a vault instead.",
-  "What leaves your computer: your keys never come to us. Only anonymous usage counts from the command-line tool.",
-  "  Turn them off: keystand settings set anonymous_telemetry off.",
-  "Your control: signing up stays off until you turn it on. See and change every switch (sign-in, sign-up, email",
-  "  codes, what agents may do without asking) with keystand settings, in a terminal.",
-  "The Playwright Extension: its token lets Keystand open and use tabs in your signed-in Chrome. Keystand keeps to a",
-  "  recipe's own sites, but the token itself is not limited that way. Keep it secret, and rotate it in the extension",
-  "  if it leaks.",
-  "Your age: You are 18 or older. When a site asks during sign-up, Keystand confirms that for you.",
+  "It will",
+  "  - sign in to the sites you ask for keys from (and sign up, if you turn that on)",
+  "  - create, check and delete API keys there",
+  "  - read sign-in codes from your email",
+  "",
+  "It won't",
+  "  - see or store your passwords",
+  "  - solve CAPTCHAs or pay for anything",
+  "  - send your keys to us",
+  "",
+  "Good to know",
+  "  - keys are saved to .env, which any agent on this computer can read",
+  "  - the Playwright token can control your whole Chrome, so keep it secret",
+  "  - anonymous usage counts are on",
+  "",
+  "Your age",
+  "  - you are 18 or older: when a site asks during sign-up, Keystand confirms that for you",
+  "",
+  "Change any of this: keystand settings",
+  "Terms: https://keystand.dev/terms/",
 ];
 
 export const CONSENT_FIRST = "Keystand has your consent to automate Chrome only once you give it: keystand consent";
@@ -45,7 +53,7 @@ export async function cmdConsent(
 ): Promise<number> {
   const asJson = !!flags["--json"];
   if (rest.length > 1 || (rest.length === 1 && rest[0] !== "withdraw")) {
-    c.err("usage: keystand consent [withdraw] [--json]");
+    c.err("usage: keystand consent [--json]");
     return 2;
   }
   const tty = !asJson && term.stdinTty() && term.stdoutTty();
@@ -90,7 +98,7 @@ export async function cmdConsent(
     return 0;
   }
   if (have) {
-    c.out(`You agreed on ${have.agreedAt.slice(0, 10)} (${TERMINAL_VERSION}). Take it back: keystand consent withdraw`);
+    c.out(`You agreed on ${have.agreedAt.slice(0, 10)}.`);
     return 0;
   }
   return (await askConsent(c, term, now)) ? 0 : 2;
@@ -99,13 +107,15 @@ export async function cmdConsent(
 /** Show the disclosure and record a typed yes. The caller has checked there is a terminal. */
 export async function askConsent(c: Ctx, term: Term, now = () => Date.now(), indent = ""): Promise<boolean> {
   c.out(`${indent}Allow Keystand to automate your browser?`);
-  for (const l of DISCLOSURE) c.out(`${indent}  ${l}`);
+  c.out("");
+  for (const l of DISCLOSURE) c.out(l ? `${indent}  ${l}` : "");
+  c.out("");
   const a = (term.ask(`${indent}Type yes to allow it, Enter to leave it off: `) ?? "").trim().toLowerCase();
   if (a !== "yes") {
     c.out(`${indent}Not recorded. Later: keystand consent`);
     return false;
   }
-  const row = await recordTerminalConsent(c.home, TERMS_VERSION, now());
-  c.out(`${indent}Recorded (${row.version}). Take it back any time: keystand consent withdraw`);
+  await recordTerminalConsent(c.home, TERMS_VERSION, now());
+  c.out(`${indent}Done.`);
   return true;
 }
