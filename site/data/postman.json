@@ -1,0 +1,75 @@
+{
+  "format": "keystand.page/1",
+  "site": "postman",
+  "name": "Postman",
+  "category": "devtools",
+  "what": "Postman is a developer tool for building, testing, and managing API collections and workspaces.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "Postman gives developers a shared workspace to design, test, and document their APIs. With a Postman API key, your scripts and coding tools can read collections, sync environments, and automate checks without clicking through the web app.",
+      "Run `keystand get postman` to open the keys page in your browser, create the key, and save it to `POSTMAN_API_KEY` while keeping it out of your AI agent's sight. Keystand can sign up for you if you allow it in settings; otherwise you make the account and handle any payment."
+    ],
+    "sources": [],
+    "fetchedAt": "2026-12-17"
+  },
+  "ideas": {
+    "value": [
+      "Sync your project's API spec with a Postman collection whenever a pull request merges.",
+      "Back up all Postman workspace collections and environments to a Git repository.",
+      "Audit a Postman collection to flag requests missing descriptions or example responses."
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-17"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": null,
+      "free": null,
+      "cardRequired": null,
+      "paidWhen": null,
+      "paidFrom": null,
+      "summary": null
+    },
+    "source": null,
+    "fetchedAt": null,
+    "confidence": "docs"
+  },
+  "faq": [
+    {
+      "q": "Is the Postman API free?",
+      "a": "We could not verify current free tier limits from Postman's pricing page today. Check Postman's official pricing page to see what is included without a paid plan."
+    },
+    {
+      "q": "How much does the Postman API cost?",
+      "a": "Current plan prices were not confirmed on Postman's pricing page today. Check Postman's official pricing page for up-to-date rates before choosing a plan."
+    },
+    {
+      "q": "How long does it take to get a Postman API key?",
+      "a": "Once you have an account, it is 6 short steps in the dashboard, or one command: `keystand get postman`."
+    }
+  ],
+  "seo": {
+    "title": "Postman API key: is it free? Pricing and how to get one",
+    "description": "Check Postman pricing for current plan limits and get a Postman API key in five short steps, or run one command with Keystand to save it locally.",
+    "h1": "Postman API key"
+  },
+  "steps": {
+    "value": [
+      "Open the [Postman API keys page](https://go.postman.co/settings/me/api-keys) and click **Generate API Key**.",
+      "Enter a name for the key.",
+      "Click **Generate API Key** to create it.",
+      "Copy the new key.",
+      "Click **Close modal**."
+    ],
+    "source": "keystand-recipe",
+    "fetchedAt": "2026-12-17",
+    "confidence": "recipe"
+  },
+  "related": [
+    "github",
+    "gitlab",
+    "linear"
+  ],
+  "review": "approved"
+}

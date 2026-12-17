@@ -1,0 +1,75 @@
+{
+  "format": "keystand.page/1",
+  "site": "synap",
+  "name": "Synap",
+  "category": "devtools",
+  "what": "Synap is a developer service you access with an API key from your Synap account dashboard.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "Synap gives developers API access managed through the Synap account dashboard. To connect your app, you open the keys page, create a key and store it as SYNAP_API_KEY. Pricing and any free allowance are not confirmed here, so check Synap's own site before you start.",
+      "Keystand handles the key setup for you: run `keystand get synap` to open the dashboard in your browser, create the key and save it to your .env file or vault so your AI agent never sees it. Keystand can sign up for you if you allow it in settings; otherwise you make the account and handle any payment."
+    ],
+    "sources": [
+      "https://synap402.com/ai/account.html#keys"
+    ],
+    "fetchedAt": "2026-12-17"
+  },
+  "ideas": {
+    "value": [
+      "Build a small script that loads SYNAP_API_KEY from .env and verifies your Synap connection.",
+      "Add a Synap client wrapper to your project that reads SYNAP_API_KEY from your local vault.",
+      "Create a command-line helper that calls your Synap account using SYNAP_API_KEY without hardcoding secrets."
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-17"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": null,
+      "free": null,
+      "cardRequired": null,
+      "paidWhen": null,
+      "paidFrom": null,
+      "summary": null
+    },
+    "source": null,
+    "fetchedAt": null,
+    "confidence": "docs"
+  },
+  "faq": [
+    {
+      "q": "Is the Synap API free?",
+      "a": "We could not confirm whether Synap offers a free tier or free credits. Check Synap's official site for current free access and limits."
+    },
+    {
+      "q": "How much does the Synap API cost?",
+      "a": "We could not confirm current pricing for Synap. Check Synap's official site for up-to-date plans and rates before you start."
+    },
+    {
+      "q": "How long does it take to get a Synap API key?",
+      "a": "Once you have an account, it is 4 short steps in the dashboard, or one command: `keystand get synap`."
+    }
+  ],
+  "seo": {
+    "title": "Synap API key: is it free? Pricing and how to get one",
+    "description": "Get a Synap API key in 3 steps from your account dashboard, or run one command with Keystand. Check Synap's site for current pricing and free access.",
+    "h1": "Synap API key"
+  },
+  "steps": {
+    "value": [
+      "Open the [Synap API keys page](https://synap402.com/ai/account.html#keys) and sign in.",
+      "Click **Create a new key**.",
+      "Copy the key."
+    ],
+    "source": "keystand-recipe",
+    "fetchedAt": "2026-12-17",
+    "confidence": "recipe"
+  },
+  "related": [
+    "openrouter",
+    "postman",
+    "doppler"
+  ],
+  "review": "approved"
+}
