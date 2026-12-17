@@ -4015,20 +4015,8 @@ async function handleNextJob(job, trace = null) {
       }
     }
     // ---- Phase 4: keystand mints, revokes and discovers (same code paths as the Python helper's jobs) ----
-    case "gmailcode": { // read-only: the newest verification code in this profile's inbox; types nothing anywhere
-      // The sender is required and is one search word (an address, a domain or a name: no spaces, colons, quotes or
-      // brackets), so a caller can't widen the Gmail search with operators ("x OR subject:...") or read the newest
-      // message of anyone. Only the code and the sender's address go back: never the message's text.
-      const from = typeof a.from === "string" ? a.from.trim() : "";
-      if (!/^[A-Za-z0-9._%+@-]{3,120}$/.test(from) || /^(or|and|around)$/i.test(from)) throw new RunError("refused", "gmailcode needs one sender (an address, a domain or a name; no search operators)");
-      const out = await gmailFetch({
-        from,
-        since: Number(a.since) || 15,
-        u: Number.isInteger(Number(a.u)) ? Number(a.u) : 0,
-        timeout: Math.min(Number(a.timeout) || 30000, 60000),
-      }, {});
-      return { data: { code: out.code || null, from: out.from || null } };
-    }
+    case "gmailcode": // removed: a code is never handed to a caller, whichever helper asks; it is only typed on a sign-in page
+      throw new RunError("refused", "Keystand doesn't hand emailed codes to callers: use keystand signin --route email");
     case "get": // finish by hand pastes back to 8798 with the job's token
       return handleJob(job, { next: true, trace });
     case "revoke":

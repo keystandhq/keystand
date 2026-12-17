@@ -24,6 +24,10 @@ You can expect an acknowledgement within 7 days and a status update within 30 da
 - Keys the user already stored somewhere else, or weaknesses in third-party stores (1Password, Doppler and so on).
 - Attacks that need an already-compromised machine or browser profile.
 
+## A note on `.env`
+
+A `.env` file is readable by anything that can read your files, including your AI agent, with or without Keystand. Keystand never shows a key to the agent, but it can't stop an agent from opening a file. If that matters to you, use a vault as the store.
+
 ## Recipes and trust
 
 Only recipes verified and signed by the maintainer are shipped in the feed. Recipe submissions are leads: they are re-verified and re-signed, never merged or signed as-is. If you believe a published recipe is malicious or unsafe, report it privately as above.
@@ -43,7 +47,7 @@ The public keys, base64 of the 32 raw bytes: release `33TfWwnhSH9gUCeTq7jGyNXwKz
 
 - **Signature.** The release key signs `SHA256SUMS`. That key is never on GitHub: the maintainer signs each release offline after the build. A compromised GitHub account or workflow can replace archives and `SHA256SUMS`, but cannot make a signature that verifies under the pinned key.
 - **Checksums.** `SHA256SUMS` then ties each archive to the signature.
-- **Provenance.** GitHub attests that each archive (and `SHA256SUMS`) was built by `.github/workflows/release.yml` from the tagged commit. This is independent of the release key: it shows *where* a file was built, the signature shows the maintainer *approved* it.
+- **No CI provenance yet.** Releases are built and signed on the maintainer's machine; GitHub Actions is off for this repository, so there is no GitHub build attestation. You can rebuild a release yourself and compare (below).
 - **The installer.** `curl -fsSL https://keystand.dev/install.sh | sh` checks the signature (with `ssh-keygen`, or `openssl` 1.1.1+ when OpenSSH is older than 8.1) before it reads `SHA256SUMS`, then the checksum, and installs nothing if either fails. It never runs the downloaded binary to check anything. On Windows, `irm https://keystand.dev/install.ps1 | iex` does the same with `ssh-keygen -Y verify` from Windows' OpenSSH Client (8.1 or later; there is no `openssl` fallback) against the same pinned key, and refuses to install when it can't verify; it needs no administrator rights and changes only your user PATH. The Windows binaries are not Authenticode-signed. Read the script before you pipe it to `sh`; it is short and its pinned key is the one above.
 - **Limit:** a signature proves a release is one the maintainer signed, not that it is the newest. Someone controlling the download host could serve an older signed release as "latest". The archive name carries the version, so set `KEYSTAND_VERSION` to the release you expect when that matters.
 - Homebrew pins each archive's SHA-256 in the formula, which is generated only from a signed `SHA256SUMS`. npm packages carry npm's own integrity hashes and are staged only from a signed release; npm does not re-check the release signature on your machine.
@@ -69,17 +73,6 @@ printf '%s\n' '-----BEGIN PUBLIC KEY-----' 'MCowBQYDK2VwAyEA33TfWwnhSH9gUCeTq7jG
 openssl pkeyutl -verify -pubin -inkey keystand-release.pem -rawin -in SHA256SUMS -sigfile SHA256SUMS.ed25519
 ```
 
-### Verify build provenance
-
-With the GitHub CLI (`gh`, logged in):
-
-```sh
-gh attestation verify "keystand-$v-$t.tar.gz" --repo keystandhq/keystand \
-  --source-ref "refs/tags/v$v" --signer-workflow keystandhq/keystand/.github/workflows/release.yml
-```
-
-It checks a Sigstore-signed SLSA provenance statement: the file's SHA-256, the repository, the workflow and the tag it ran on. It works for every archive, the extension zip and `SHA256SUMS`. It proves which workflow built the file, not that the code is good; the signature above is the maintainer's approval of the release.
-
 ### The recipe feed
 
 The helper (never the extension) pulls `recipes.json` and `recipes.json.sig` from `https://recipes.keystand.dev/v1/` every hour (`src/helper/feedpull.ts`) and keeps it only if all of these hold (`verifyBundle` and `versionOk` in `src/core/feed.ts`):
@@ -91,7 +84,7 @@ The helper (never the extension) pulls `recipes.json` and `recipes.json.sig` fro
 
 The feed can also carry a signed **block list** (`src/core/blocklist.ts`; [docs/recipes.md](docs/recipes.md#the-block-list)): entries naming a site, one recipe hash or a domain, with a fixed reason code. It shares the feed's signature and anti-rollback; the list in force is the one in the newest verified bundle that carries one, so a feed without the field never lifts a block. It is enforced by the helper (and by the CLI for the key checks it runs itself), never by the extension, which fetches nothing: a blocked site gets no job, no reuse check and no key sent to its check endpoint. It does not stop a popup run started with no helper running, or a recipe the user taught in that browser, and it deletes nothing. There is no expiry on the feed (re-signing is not automated), so a mirror can withhold a newer block list, just as it can withhold newer recipes. The block list is signed with the feed key, not an offline key: whoever holds the feed key can add or lift blocks. There is no local command to lift a block.
 
-The host is only transport: a mirror (or an attacker in the middle) can withhold updates but not change one. The feed key is used by the `publish` workflow (a GitHub Actions secret in a protected environment), so unlike the release key, a compromised maintainer GitHub account could sign a feed. What bounds such a recipe is the helper, not the signature: it caps every recipe's domains (feed, bundled, dev or your own) by the site registry baked into the binary (a multi-tenant root such as `atlassian.net` matches only itself), and a key check sends a stored key only to those domains and reads only two non-secret env vars, so a recipe for a registry site can't send a stored key off that site's registered domains through a check. It can still act anywhere on those domains in your logged-in browser; a recipe for a site the registry doesn't list acts on the domains it declares (and gets no key check); and the extension's popup runs use its bundled snapshot, which this cap doesn't cover. Anti-rollback stops replays, not new signatures. To check a feed yourself from a checkout: `curl -fsSLO https://recipes.keystand.dev/v1/recipes.json -O https://recipes.keystand.dev/v1/recipes.json.sig`, then `deno task sign-bundle verify recipes.json` or `node tools/verify_bundle.js recipes.json`.
+The host is only transport: a mirror (or an attacker in the middle) can withhold updates but not change one. The feed is signed on the maintainer's machine (`deno task deploy:feed`); the feed key is not stored on GitHub. It is a key on a working computer, so it is less protected than the offline release process. What bounds a recipe signed by someone who stole it is the helper, not the signature: it caps every recipe's domains (feed, bundled, dev or your own) by the site registry baked into the binary (a multi-tenant root such as `atlassian.net` matches only itself), and a key check sends a stored key only to those domains and reads only two non-secret env vars, so a recipe for a registry site can't send a stored key off that site's registered domains through a check. It can still act anywhere on those domains in your logged-in browser; a recipe for a site the registry doesn't list acts on the domains it declares (and gets no key check); and the extension's popup runs use its bundled snapshot, which this cap doesn't cover. Anti-rollback stops replays, not new signatures. To check a feed yourself from a checkout: `curl -fsSLO https://recipes.keystand.dev/v1/recipes.json -O https://recipes.keystand.dev/v1/recipes.json.sig`, then `deno task sign-bundle verify recipes.json` or `node tools/verify_bundle.js recipes.json`.
 
 ### Build from source and compare
 
@@ -101,10 +94,10 @@ deno task release build --targets "$t"           # dist/release/, the same comma
 shasum -a 256 dist/release/keystand-$v-$t.tar.gz
 ```
 
-Use the Deno version `release.yml` pins (`DENO_VERSION`, 2.9.8 today); a different Deno gives a different binary. Builds are reproducible, with limits stated plainly:
+Use the Deno version `.github/workflows/release.yml` pins (`DENO_VERSION`, 2.9.8 today); a different Deno gives a different binary. Builds are reproducible, with limits stated plainly:
 
 - `deno compile` records a modification time for every embedded source file, so two builds of the same commit used to differ. The release build now sets one fixed time on every embedded and archived file (`SOURCE_DATE_EPOCH`, else the commit time) and writes the archives itself (sorted, owner 0, fixed modes, no timestamps in the gzip header; zips with a sorted list, no extra fields, UTC). Tested 2026-12-09 on macOS: two full `deno task release build` runs, the second from a copy of the tree at another path with fresh file times, gave byte-identical `linux-x64`, `linux-arm64` and `windows-x64` archives and extension zip.
 - **macOS archives are not byte-identical**, and the reason is narrow: when Deno cross-compiles for macOS it ad-hoc signs the binary with an identifier that contains the builder's process id (`sui_sign_<pid>-…`). Strip the signature from both copies and compare the rest, which was identical in the same test: `codesign --remove-signature keystand` on each (macOS), then `shasum -a 256`. When the release is signed and notarized with an Apple Developer ID, the same applies: compare after removing the signature.
-- Not yet tested: a Linux build against the macOS one, and either against a CI-built release (no release has been made). The extension zip also includes the signed recipe snapshot the release workflow downloads at build time; take `extension/recipes.json(.sig)` from the released zip to compare.
+- Not yet tested: a Linux build against the macOS one. The extension zip also includes the signed recipe snapshot downloaded at build time; take `extension/recipes.json(.sig)` from the released zip to compare.
 
 If your build does not match a release, report it privately as above.

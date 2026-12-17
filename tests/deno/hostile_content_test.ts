@@ -246,30 +246,25 @@ Deno.test({
 });
 
 Deno.test({
-  name: "gmail-code: only a code and a sender address go back, never the message's text",
+  name: "gmail-code is gone: no caller gets an emailed code, and no job reaches the extension",
   sanitizeOps: false,
   sanitizeResources: false,
   fn: async () => {
     const t = await boot();
     const hdr = await t.pair("cd".repeat(32), "me@example.com");
-    const ext = poller(
-      t.base,
-      hdr,
-      "me@example.com",
-      (j) =>
-        j.cmd === "gmailcode"
-          ? { data: { code: "482913", from: "noreply@example.com", text: `Your code is 482913. ${INSTR}` } }
-          : { data: {} },
-    );
+    const seen: string[] = [];
+    const ext = poller(t.base, hdr, "me@example.com", (j) => {
+      seen.push(String(j.cmd));
+      return { data: { code: "482913", from: "noreply@example.com" } };
+    });
     try {
       for (let i = 0; i < 60 && !t.h.connected().length; i++) await new Promise((r) => setTimeout(r, 50));
-      const r = await t.asCli("POST", "/gmail/code", { from: "noreply@example.com" });
-      assertEquals(r.body, {
-        schema: "keystand.gmail-code/1",
-        found: true,
-        code: "482913",
-        from: "noreply@example.com",
-      });
+      for (const body of [{ from: "github.com" }, { from: "noreply@example.com", since: 5 }, {}]) {
+        const r = await t.asCli("POST", "/gmail/code", body);
+        assertEquals([r.status, r.body.kind], [410, "removed"]);
+        assert(!JSON.stringify(r.body).includes("482913"));
+      }
+      assert(!seen.includes("gmailcode"), "Gmail was not read");
     } finally {
       await ext.stop();
       await t.h.stop();

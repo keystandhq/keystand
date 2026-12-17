@@ -803,25 +803,14 @@ export const REF: Record<string, Ref> = {
       "Sign the session's Chrome profile in to the site, the way automatic runs do: provider sign-in (Google, GitHub, Microsoft) for the profile's own account, an emailed code read from its Gmail, or a password Chrome already filled in. Follows your sign-in settings; stops on CAPTCHAs, phone codes, passkeys and payment. Prints only fixed events, never page text.",
     flags: [
       ["--route R", "Only this route: `sso`, `email`, `autofill` or `auto` (the default: try them in order)."],
-      ["--email-from S", "The sender of the site's sign-in email, when the recipe doesn't name it."],
+      [
+        "--email-from S",
+        "The sender of the site's sign-in email, when the recipe doesn't name it. Must be on the site's own domain.",
+      ],
       J,
     ],
     examples: [["keystand signin"], ["keystand signin --route email --email-from example.com"]],
-    related: ["session", "gmail-code", "settings"],
-  },
-  "gmail-code": {
-    group: "drive",
-    summary:
-      "Read the newest emailed verification code from the profile's own Gmail search page. Read-only: it types nothing and changes nothing (Gmail marks an opened message read).",
-    flags: [
-      ["--from S", "Only mail from this sender (address or domain)."],
-      ["--since MIN", "Only mail from the last MIN minutes."],
-      ["--u N", "Which Gmail account in the browser (`/mail/u/N`)."],
-      PROFILE,
-      J,
-    ],
-    examples: [["keystand gmail-code --from example.com --since 10"]],
-    related: ["settings", "session"],
+    related: ["session", "settings"],
   },
   screenshot: {
     group: "drive",
@@ -1421,12 +1410,19 @@ export const REF: Record<string, Ref> = {
     examples: [["keystand permissions"]],
     related: ["licenses", "doctor"],
   },
+  "gmail-code": {
+    group: "doctor",
+    summary:
+      "Not a command any more: Keystand does not hand emailed codes out. On a site's sign-in page, `signin --route email` reads the code and types it itself.",
+    examples: [["keystand signin --route email"]],
+    related: ["signin"],
+  },
   gmail: {
     group: "doctor",
     summary:
-      "Not a command any more: the Gmail API commands were removed with the Python build. Use `gmail-code`, which reads the profile's own Gmail through the extension.",
-    examples: [["keystand gmail-code --from example.com"]],
-    related: ["gmail-code"],
+      "Not a command any more: the Gmail API commands were removed with the Python build. On a site's sign-in page, `signin --route email` reads the emailed code and types it itself.",
+    examples: [["keystand signin --route email"]],
+    related: ["signin"],
   },
 };
 

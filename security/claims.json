@@ -386,7 +386,7 @@
     {
       "id": "install-integrity",
       "title": "What you install is what was built",
-      "statement": "The install script downloads release binaries from GitHub and refuses them unless they match the release's signed checksums, and releases carry build attestations you can check.",
+      "statement": "The install script downloads release binaries from GitHub and refuses them unless they match the release's signed checksums.",
       "scope": ["install"],
       "verify": {
         "read": [
@@ -402,7 +402,7 @@
         "audit": []
       },
       "caveats": [
-        "The signature proves the checksums were signed by whoever holds the release key; it does not prove what source they built. The attestations tie each archive to a GitHub Actions run of this repo (`gh attestation verify`), which the install script does not check itself.",
+        "The signature proves the checksums were signed by whoever holds the release key; it does not prove what source they built. Releases are currently built and signed on the maintainer's machine, with no GitHub build attestation (Actions is off for the repo).",
         "`curl | sh` trusts keystand.dev's TLS and the script at that moment; read site/install.sh first if that matters to you."
       ]
     }

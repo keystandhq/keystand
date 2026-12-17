@@ -3,7 +3,7 @@
 //      the host at a backslash, so "https://evil.example\.groq.com/" passed as a groq.com URL and a key went to
 //      evil.example (checkKey, whoami).
 //   2. the helper handed a key to an extension `check` job without checking check.url was on the recipe's domains.
-//   3. `keystand gmail-code` read the profile's Gmail whatever the email_codes setting said (and as far back as asked).
+//   3. (`keystand gmail-code` was removed: hostile_content_test.ts.)
 //   4. a late /ack (after the requeue) left the requeued copy in the queue: the job could be handed out twice.
 //   5. MCP tool calls carried no project folder, so a project's .keystand.json never tightened their approvals.
 //   6. approvals were computed for the request's --profile / the routing's pick, not the profile running the job.
@@ -13,7 +13,7 @@ import { allowTestRoots, ROOT } from "./_helpers.ts";
 import { urlOn } from "../../src/core/pyurl.ts";
 import { checkKey, checkUrlOnDomains } from "../../src/helper/check.ts";
 import { whoami } from "../../src/helper/sitekeys.ts";
-import { GMAIL_CODE_MAX_MINUTES, startHelper } from "../../src/helper/server.ts";
+import { startHelper } from "../../src/helper/server.ts";
 import { sessionProfile } from "../../src/helper/phase3.ts";
 import { revokeProfile } from "../../src/helper/phase4.ts";
 import { McpServer } from "../../src/mcp/server.ts";
@@ -179,41 +179,6 @@ Deno.test({
       const on = { domains: ["mockdash.dev"], check: { url: "https://api.mockdash.dev/me" } };
       assertEquals(await checkWith(t.h, on, FAKE, "mockdash"), true);
       assertEquals(t.jobs.filter((j) => j.cmd === "check").length, 1);
-    } finally {
-      await t.stop();
-    }
-  },
-});
-
-// ---------------------------------------------------------------- 3. gmail-code obeys email_codes
-Deno.test({
-  ...T,
-  name:
-    "helper: gmail-code is refused when email_codes is off (global or the project's), and looks back an hour at most",
-  fn: async () => {
-    const t = await boot();
-    try {
-      t.setAnswer((j) => (j.cmd === "gmailcode" ? { data: { code: null } } : { data: {} }));
-      await Deno.writeTextFile(`${t.kr}/config.json`, JSON.stringify({ policy: { email_codes: false } }));
-      let r = await t.asCli("POST", "/gmail/code", { from: "noreply@mockdash.example" });
-      assertEquals([r.status, r.body.kind], [403, "policy"], JSON.stringify(r.body));
-      assertEquals(t.jobs.filter((j) => j.cmd === "gmailcode").length, 0, "Gmail was not read");
-      // on globally, off in the project the command ran in: the project tightens
-      await Deno.writeTextFile(`${t.kr}/config.json`, JSON.stringify({ policy: { email_codes: true } }));
-      const proj = await Deno.makeTempDir({ prefix: "keystand-deno-harden-proj-" });
-      allowTestRoots(proj);
-      await Deno.mkdir(`${proj}/.git`);
-      await Deno.writeTextFile(`${proj}/.keystand.json`, JSON.stringify({ policy: { email_codes: false } }));
-      r = await t.asCli("POST", "/gmail/code", { cwd: proj });
-      assertEquals([r.status, r.body.kind], [403, "policy"], JSON.stringify(r.body));
-      assertEquals(t.jobs.filter((j) => j.cmd === "gmailcode").length, 0);
-      // allowed: the look-back is capped, nonsense dropped
-      r = await t.asCli("POST", "/gmail/code", { since: 100000 });
-      assertEquals(r.status, 200, JSON.stringify(r.body));
-      assertEquals(t.jobs.at(-1)!.args.since, GMAIL_CODE_MAX_MINUTES);
-      r = await t.asCli("POST", "/gmail/code", { since: -5 });
-      assertEquals(r.status, 200);
-      assertEquals("since" in t.jobs.at(-1)!.args, false);
     } finally {
       await t.stop();
     }
