@@ -10,8 +10,8 @@
 // timeout kills the tree, output redacted). Reading prints the comment, a line break and the value in base64 on
 // stdout, which only this adapter reads.
 //
-// Nothing here has run on Windows yet (docs/windows.md "Unverified"): tests/deno/wincred_test.ts checks the command
-// construction and the adapter's logic against a fake runner that decodes the script.
+// tests/deno/wincred_test.ts checks the command construction and the adapter's logic against a fake runner that decodes
+// the script; the live lifecycle (tests/live/lifecycle.ts) passed on Windows on 2026-12-17.
 import {
   Caps,
   type KeyCtx,

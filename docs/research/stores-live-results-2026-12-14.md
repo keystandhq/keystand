@@ -55,29 +55,38 @@ name" guards it); GitHub compares `updatedAt` and leaves such a secret alone. Fl
 before it makes even an empty app. Supabase and Firebase were not run (a new project each; Firebase secrets need the
 paid plan).
 
+**2026-12-17: Keychain, .env and Windows Credential Manager live.** The three that only had unit tests. Keychain: fake
+keys in the real login Keychain under their own service name; a look-alike item under another service survives. `.env`:
+its own throwaway project, since the store is scoped to one; someone else's value under the same name is seen, not
+replaced and not deleted. Credential Manager: the test compiled for Windows
+(`deno compile --target x86_64-pc-windows-msvc tests/live/lifecycle.ts`), five runs in a row in a desktop session; a
+credential at the same target without Keystand's marker is refused and keeps its value.
+
 ## Matrix
 
 pass = ran and passed, n/a = the store can't do it, not run = see below.
 
-| Store                  | Tool and version                                                                              | place   | read back        | rotate          | revoke (store step)               | foreign-safe    | no-leak |
-| ---------------------- | --------------------------------------------------------------------------------------------- | ------- | ---------------- | --------------- | --------------------------------- | --------------- | ------- |
-| pass                   | pass 1.7.4 + gpg 2.4.7 (Debian container)                                                     | pass    | pass             | pass            | pass                              | pass            | pass    |
-| secret-tool (Linux)    | libsecret-tools 0.21.7 + gnome-keyring (Debian container)                                     | pass    | pass             | pass            | pass                              | pass            | pass    |
-| vault                  | Vault 2.2.2 `-dev`                                                                            | pass    | pass             | pass            | pass                              | pass            | pass    |
-| openbao                | OpenBao 2.7.3 `-dev`                                                                          | pass    | pass             | pass            | pass                              | pass            | pass    |
-| aws-sm                 | LocalStack 4.14 + aws-cli 2.43.2                                                              | pass    | pass             | pass            | pass                              | pass            | pass    |
-| bw                     | Vaultwarden (latest, `4fe17f415f90`) over TLS + bw 2026.11.1 (trash and `permanent` both run) | pass    | pass             | pass            | pass                              | pass            | pass    |
-| infisical              | self-hosted Infisical (`latest`, `373b80fd9fc3`) + postgres 16 + redis 7                      | pass    | pass             | pass (in place) | pass                              | pass            | pass    |
-| latchkey               | latchkey 3.30.1, throwaway store dir and encryption key                                       | pass    | n/a (write-only) | not run         | pass (clears the test's own item) | n/a (no marker) | pass    |
-| gcp-sm (2026-12-15)    | Google Cloud SDK 594.0.0, real account: throwaway project                                     | pass    | pass             | pass            | pass                              | pass            | pass    |
-| doppler (2026-12-15)   | Doppler CLI 3.77.1, real account: throwaway project, 30-minute scoped token                   | pass    | pass             | pass (in place) | pass                              | pass            | pass    |
-| vercel (2026-12-15)    | vercel CLI, real account: throwaway project                                                   | pass    | n/a (write-only) | not run         | pass                              | not run         | pass    |
-| wrangler (2026-12-15)  | wrangler 4.33, real account: throwaway Worker with no route                                   | pass    | n/a (write-only) | not run         | pass                              | not run         | pass    |
-| supabase (2026-12-15)  | supabase CLI 2.75.0, real account: one project, 24-hour token scoped to it                    | pass    | n/a (write-only) | not run         | pass                              | not run         | pass    |
-| gh-secret (2026-12-15) | gh, real account: throwaway private repo                                                      | pass    | n/a (write-only) | not run         | pass                              | pass            | pass    |
-| onecli (2026-12-15)    | OneCLI 3.15.0, real account: throwaway vault                                                  | pass    | n/a (write-only) | not run         | pass                              | pass            | pass    |
-| authsome (2026-12-15)  | authsome 0.7.2, claimed test install on its own port                                          | pass    | n/a (write-only) | not run         | pass                              | pass            | pass    |
-| keychain, env, wincred | not part of the live harness (covered by unit tests; the real Keychain is never touched here) | not run | not run          | not run         | not run                           | not run         | not run |
+| Store                  | Tool and version                                                                              | place | read back        | rotate          | revoke (store step)               | foreign-safe    | no-leak |
+| ---------------------- | --------------------------------------------------------------------------------------------- | ----- | ---------------- | --------------- | --------------------------------- | --------------- | ------- |
+| pass                   | pass 1.7.4 + gpg 2.4.7 (Debian container)                                                     | pass  | pass             | pass            | pass                              | pass            | pass    |
+| secret-tool (Linux)    | libsecret-tools 0.21.7 + gnome-keyring (Debian container)                                     | pass  | pass             | pass            | pass                              | pass            | pass    |
+| vault                  | Vault 2.2.2 `-dev`                                                                            | pass  | pass             | pass            | pass                              | pass            | pass    |
+| openbao                | OpenBao 2.7.3 `-dev`                                                                          | pass  | pass             | pass            | pass                              | pass            | pass    |
+| aws-sm                 | LocalStack 4.14 + aws-cli 2.43.2                                                              | pass  | pass             | pass            | pass                              | pass            | pass    |
+| bw                     | Vaultwarden (latest, `4fe17f415f90`) over TLS + bw 2026.11.1 (trash and `permanent` both run) | pass  | pass             | pass            | pass                              | pass            | pass    |
+| infisical              | self-hosted Infisical (`latest`, `373b80fd9fc3`) + postgres 16 + redis 7                      | pass  | pass             | pass (in place) | pass                              | pass            | pass    |
+| latchkey               | latchkey 3.30.1, throwaway store dir and encryption key                                       | pass  | n/a (write-only) | not run         | pass (clears the test's own item) | n/a (no marker) | pass    |
+| gcp-sm (2026-12-15)    | Google Cloud SDK 594.0.0, real account: throwaway project                                     | pass  | pass             | pass            | pass                              | pass            | pass    |
+| doppler (2026-12-15)   | Doppler CLI 3.77.1, real account: throwaway project, 30-minute scoped token                   | pass  | pass             | pass (in place) | pass                              | pass            | pass    |
+| vercel (2026-12-15)    | vercel CLI, real account: throwaway project                                                   | pass  | n/a (write-only) | not run         | pass                              | not run         | pass    |
+| wrangler (2026-12-15)  | wrangler 4.33, real account: throwaway Worker with no route                                   | pass  | n/a (write-only) | not run         | pass                              | not run         | pass    |
+| supabase (2026-12-15)  | supabase CLI 2.75.0, real account: one project, 24-hour token scoped to it                    | pass  | n/a (write-only) | not run         | pass                              | not run         | pass    |
+| gh-secret (2026-12-15) | gh, real account: throwaway private repo                                                      | pass  | n/a (write-only) | not run         | pass                              | pass            | pass    |
+| onecli (2026-12-15)    | OneCLI 3.15.0, real account: throwaway vault                                                  | pass  | n/a (write-only) | not run         | pass                              | pass            | pass    |
+| authsome (2026-12-15)  | authsome 0.7.2, claimed test install on its own port                                          | pass  | n/a (write-only) | not run         | pass                              | pass            | pass    |
+| keychain (2026-12-17)  | macOS login Keychain, under the service `keystand-live-test`                                  | pass  | pass             | pass            | pass                              | pass            | pass    |
+| env (2026-12-17)       | a throwaway git repo on macOS (gitignored and 0600 checked too)                               | pass  | pass             | pass (in place) | pass                              | pass            | pass    |
+| wincred (2026-12-17)   | Credential Manager on a Windows VM                                                            | pass  | pass             | pass            | pass                              | pass            | pass    |
 
 Columns, exactly what the run checks (`tests/live/lifecycle.ts`, steps named in the output):
 
@@ -126,17 +135,17 @@ harness drift from the Python port was found. Notes:
 
 ## What could not run, and why
 
-| Store                                                                          | Why                                                                                                | What a human would create |
-| ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------- | ------------------------- |
-| op (1Password)                                                                 | no local emulator; the CLI needs a real account (the desktop-app integration or a service account) | below                     |
-| doppler                                                                        | no emulator; needs a real workspace                                                                | below                     |
-| bw against Bitwarden cloud                                                     | Vaultwarden covers the CLI behaviour; cloud differs in rate limits and KDF cost only               | below                     |
-| infisical cloud                                                                | self-hosted covers the API; cloud adds secret approval and path folders                            | below                     |
-| aws-sm against real AWS                                                        | LocalStack covers the API; real IAM and KMS errors are not exercised                               | below                     |
-| gcp-sm                                                                         | no emulator for Secret Manager                                                                     | below                     |
-| azure-kv                                                                       | no emulator (experimental store)                                                                   | below                     |
-| fly, firebase, railway, render, netlify                                        | deploy targets: need a real project and token                                                      | not in this task          |
-| keychain, wincred                                                              | the real Keychain must not be touched; wincred needs Windows                                       | not in this task          |
+| Store                                   | Why                                                                                                | What a human would create |
+| --------------------------------------- | -------------------------------------------------------------------------------------------------- | ------------------------- |
+| op (1Password)                          | no local emulator; the CLI needs a real account (the desktop-app integration or a service account) | below                     |
+| doppler                                 | no emulator; needs a real workspace                                                                | below                     |
+| bw against Bitwarden cloud              | Vaultwarden covers the CLI behaviour; cloud differs in rate limits and KDF cost only               | below                     |
+| infisical cloud                         | self-hosted covers the API; cloud adds secret approval and path folders                            | below                     |
+| aws-sm against real AWS                 | LocalStack covers the API; real IAM and KMS errors are not exercised                               | below                     |
+| gcp-sm                                  | no emulator for Secret Manager                                                                     | below                     |
+| azure-kv                                | no emulator (experimental store)                                                                   | below                     |
+| fly, firebase, railway, render, netlify | deploy targets: need a real project and token                                                      | not in this task          |
+| keychain, wincred                       | the real Keychain must not be touched; wincred needs Windows                                       | not in this task          |
 
 ## Dummy accounts a human would create
 
@@ -175,21 +184,21 @@ planter".
 
 ## Supabase (2026-12-15)
 
-The store passed against one real project, using a
-24-hour token scoped to that project that Keystand made itself (`get supabase --scope preset=full-access --scope
-expiry=24-hours`), kept in Doppler `keystand/dev` as `SUPABASE_LIVE_TOKEN`, and revoked afterwards. The harness reads it
-from Doppler, moves `HOME` (so the CLI's own login is never used) and sets only `SUPABASE_ACCESS_TOKEN` for the child.
-The project had no Edge Function secrets before or after. Run it with
-`KEYSTAND_LIVE_SUPABASE_REF=<project ref> tools/live_stores.sh supabase`.
+The store passed against one real project, using a 24-hour token scoped to that project that Keystand made itself
+(`get supabase --scope preset=full-access --scope
+expiry=24-hours`), kept in Doppler `keystand/dev` as
+`SUPABASE_LIVE_TOKEN`, and revoked afterwards. The harness reads it from Doppler, moves `HOME` (so the CLI's own login
+is never used) and sets only `SUPABASE_ACCESS_TOKEN` for the child. The project had no Edge Function secrets before or
+after. Run it with `KEYSTAND_LIVE_SUPABASE_REF=<project ref> tools/live_stores.sh supabase`.
 
-The same session exercised the Supabase *site* lifecycle (get, check, match, revoke) three times, which found three
+The same session exercised the Supabase _site_ lifecycle (get, check, match, revoke) three times, which found three
 faults, all fixed: `match` read the wrong Chrome profile's keys page when several profiles were signed in to the site
 (it now uses the profile that made the key, as revoke does); a get from a folder under Desktop or Documents waited
-silently when macOS was asking whether the background helper may read it (now bounded, with a message); and the
-recipe had no way to pick the token's preset or expiry (`--scope preset=` and `--scope expiry=`, with defaults).
+silently when macOS was asking whether the background helper may read it (now bounded, with a message); and the recipe
+had no way to pick the token's preset or expiry (`--scope preset=` and `--scope expiry=`, with defaults).
 
-Project keys (2026-12-15): `supabase-publishable` and `supabase-secret` run the whole lifecycle (get, match by the site's
-key id, revoke with the typed-name confirm, store copy deleted) on a real project. Two things the walkthrough taught: the
-delete dialog asks for the key's name typed in (`revoke.confirmType`), and a publishable row already shows the key, so
-the two kinds are two recipes (`readKey.reveal` needs its button). The old `anon` and `service_role` JWT pair is not
-covered yet.
+Project keys (2026-12-15): `supabase-publishable` and `supabase-secret` run the whole lifecycle (get, match by the
+site's key id, revoke with the typed-name confirm, store copy deleted) on a real project. Two things the walkthrough
+taught: the delete dialog asks for the key's name typed in (`revoke.confirmType`), and a publishable row already shows
+the key, so the two kinds are two recipes (`readKey.reveal` needs its button). The old `anon` and `service_role` JWT
+pair is not covered yet.

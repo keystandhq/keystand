@@ -26,6 +26,7 @@ import { STORES } from "../../src/helper/stores/registry.ts";
 import { ceilingForTests } from "../../src/core/ceiling.ts";
 import { KeyCtx, now, Query, Secret, StoreError } from "../../src/helper/stores/base.ts";
 import { forms, runCli, type RunFn } from "../../src/helper/stores/runner.ts";
+import { encodeCommand, type Op, script } from "../../src/helper/stores/wincred.ts";
 
 const SITE = "kgtest";
 const VAR = "KGTEST_API_KEY";
@@ -42,8 +43,10 @@ class Sampler {
   async loop() {
     while (!this.stopped) {
       try {
-        const o = await new Deno.Command("ps", { args: ["-axww", "-o", "args="], stdout: "piped", stderr: "null" })
-          .output();
+        const [bin, args] = Deno.build.os === "windows"
+          ? ["powershell.exe", ["-NoProfile", "-Command", "(Get-CimInstance Win32_Process).CommandLine"]]
+          : ["ps", ["-axww", "-o", "args="]];
+        const o = await new Deno.Command(bin, { args, stdout: "piped", stderr: "null" }).output();
         const text = dec.decode(o.stdout);
         this.samples++;
         if (this.forms.some((f) => text.includes(f))) this.hits++;
@@ -92,7 +95,7 @@ async function lifecycle(store: string, opts: Record<string, any>, value: Uint8A
     install_salt: crypto.randomUUID().replaceAll("-", ""),
     stores: { [store]: { ...opts } },
     // never the user's Keychain: the store under test is the recovery store (write-only runs bypass plan())
-    recovery: cls.caps.read ? store : "secret-tool",
+    recovery: cls.caps.read && store !== "env" ? store : "secret-tool",
   };
   await Deno.writeTextFile(`${home}/config.json`, JSON.stringify(data));
   const cfg = await Config.load(home);
@@ -111,7 +114,9 @@ async function lifecycle(store: string, opts: Record<string, any>, value: Uint8A
       run.step("status", false, String(e));
     }
     if (!run.failed) {
-      if (cls.caps.read) {
+      if (store === "env") {
+        await envFile(run, secret, new Secret(valB), new Secret(valC), home);
+      } else if (cls.caps.read) {
         await readWrite(run, flow, cfg, home, store, secret, audit.run);
         await rotation(run, flow, store, new Secret(valB), new Secret(valC));
         await foreignSafety(run, flow, store, new Secret(valB), new Secret(valC));
@@ -499,6 +504,45 @@ async function plantForeign(store: string, s: any, ptr: any, value: string): Pro
         true,
       );
     }
+    case "keychain": {
+      // the service name is the Keychain's marker: the same account under another app's service must survive
+      const svc = "keystand-live-test-other-app";
+      const h = [...enc.encode(value)].map((x) => x.toString(16).padStart(2, "0")).join("");
+      await s.cli(["-i"], {
+        stdin: new Secret(enc.encode(`add-generic-password -U -s "${svc}" -a "${ptr.loc}" -X ${h}\n`)),
+      });
+      const there = async () => {
+        const r = await s.cli(["find-generic-password", "-s", svc, "-a", ptr.loc, "-w"], { ok: [0, 44] });
+        return r.rc === 0 && dec.decode(r.out).trim() === value;
+      };
+      return mk(
+        "look-alike item under another service",
+        there,
+        async () => void await s.cli(["delete-generic-password", "-s", svc, "-a", ptr.loc], { ok: [0, 44] }),
+        true,
+      );
+    }
+    case "wincred": {
+      // the adapter's own script with another comment: a credential at the same target that isn't marked as Keystand's
+      const THEIRS = "someone-elses";
+      const ps = async (op: Op, stdin: Secret | null = null) => {
+        const text = script(op, ptr.loc).replace(/^\$Comment = .*$/m, `$Comment = '${THEIRS}'`)
+          .replace(/^\$Markers = .*$/m, `$Markers = @('${THEIRS}')`);
+        const argv = ["-NoLogo", "-NoProfile", "-NonInteractive", "-EncodedCommand", encodeCommand(text)];
+        return await s.cli(argv, { exe: s.exe(), stdin, ok: [0, 44], timeout: 30 });
+      };
+      await ps("write", new Secret(enc.encode(value)));
+      const there = async () => {
+        const r = await ps("read");
+        const [comment, b64] = dec.decode(r.out).split(/\r?\n/);
+        return r.rc === 0 && comment === THEIRS && b64 === btoa(value);
+      };
+      if (!(await there())) return { ...mk("could not plant a foreign credential", there), ok: false };
+      return mk("credential at the same target, not marked as Keystand's", there, async () => {
+        await ps("delete");
+        if ((await ps("probe")).rc !== 44) throw new Error("the planted credential is still there after cleanup");
+      });
+    }
     default:
       return {
         ok: false,
@@ -507,6 +551,77 @@ async function plantForeign(store: string, s: any, ptr: any, value: string): Pro
         survives: () => Promise.resolve(false),
         clean: none,
       };
+  }
+}
+
+// The .env store is scoped to a project, so it gets a throwaway git repo instead of the recovery-store flow.
+async function envFile(run: Run, a: Secret, b: Secret, theirs: Secret, home: string) {
+  const made = await Deno.makeTempDir({ prefix: "kg-live-project-" });
+  fs.allow(made);
+  const root = await Deno.realPath(made);
+  fs.allow(root);
+  const path = `${root}/.env`;
+  const s = new STORES.env();
+  const ctx = async (k: Secret, owners: any[] = []) =>
+    new KeyCtx({
+      key_id: (await k.sha256()).slice(0, 12),
+      site: SITE,
+      var: VAR,
+      sha256: await k.sha256(),
+      env_file: path,
+      project_id: "p-12345678",
+      project_root: root,
+      owners,
+    } as any);
+  const kindOf = (x: unknown) => (x instanceof StoreError ? x.kind : String(x));
+  const read = async (p: any, k: Secret) => {
+    try {
+      return (await s.read(p, await ctx(k))).equals(k);
+    } catch {
+      return false;
+    }
+  };
+  try {
+    const git = (...args: string[]) => new Deno.Command("git", { args: ["-C", root, ...args] }).output();
+    await git("init", "-q");
+    await Deno.writeTextFile(path, "MINE=keep\n");
+    const p = await s.store(await ctx(a), a);
+    run.step("store", p.loc === `env:p-12345678:${VAR}`);
+    run.step("gitignored", (await git("check-ignore", "-q", ".env")).code === 0);
+    run.step("mode_0600", Deno.build.os === "windows" || ((await Deno.stat(path)).mode! & 0o777) === 0o600);
+    run.step("read", await read(p, a));
+    run.step("other_lines_kept", (await Deno.readTextFile(path)).includes("MINE=keep"));
+    const owners = [{ loc: p.loc, sha256: await a.sha256() }];
+    const p2 = await s.store(await ctx(b, owners), b);
+    run.step("rotate_new_reads_back", await read(p2, b));
+    run.step("rotate_old_value_gone", !(await Deno.readTextFile(path)).includes(a.revealStr()));
+    const old = await s.delete(p, await ctx(a));
+    run.step("foreign_other_id_left_alone", old === "left_alone" && (await read(p2, b)), old);
+    run.step("delete", (await s.delete(p2, await ctx(b))) === "deleted");
+    run.step("rotate_new_cleared", !(await Deno.readTextFile(path)).includes(b.revealStr()));
+    run.step("delete_again", (await s.delete(p2, await ctx(b))) === "absent");
+    await Deno.writeTextFile(path, `MINE=keep\n${VAR}=someone-elses-value\n`);
+    run.step("foreign_name_taken", !!(await s.nameTaken(VAR, [], path)));
+    let wrote = "written";
+    try {
+      await s.store(await ctx(theirs), theirs);
+    } catch (x) {
+      wrote = kindOf(x);
+    }
+    run.step("foreign_store_refused", wrote === "refused", wrote);
+    const res = await s.delete(p2, await ctx(b));
+    run.step(
+      "foreign_item_left_alone",
+      res === "left_alone" && (await Deno.readTextFile(path)) === `MINE=keep\n${VAR}=someone-elses-value\n`,
+      res,
+    );
+    const inHome: string[] = [];
+    for await (const f of walk(home)) inHome.push(f);
+    run.step("nothing_else_written", inHome.every((f) => !f.includes(".env")));
+  } catch (x) {
+    run.step("env", false, String(x));
+  } finally {
+    await Deno.remove(root, { recursive: true }).catch(() => {});
   }
 }
 

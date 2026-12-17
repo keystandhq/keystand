@@ -145,6 +145,17 @@ live("secret_tool_linux", async () => {
   await runLifecycle("secret-tool", { container: ctr });
 });
 
+// The .env file, in a throwaway git repo.
+live("env_file", async () => {
+  await runLifecycle("env");
+});
+
+// The real login Keychain, under its own service name (keystand-live-test), only fake keys, all deleted by the run.
+live("keychain", async () => {
+  if (Deno.build.os !== "darwin") return skip("not a Mac");
+  await runLifecycle("keychain", { opts: { service: "keystand-live-test" } });
+});
+
 live("latchkey", async () => {
   if (!((await which("latchkey")) && has("LATCHKEY_DIRECTORY") && has("LATCHKEY_ENCRYPTION_KEY"))) {
     return skip("latchkey + a throwaway LATCHKEY_DIRECTORY/LATCHKEY_ENCRYPTION_KEY not set up");

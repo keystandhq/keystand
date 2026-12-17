@@ -8,6 +8,9 @@ export type StoreLabel = "verified" | "beta";
 
 /** store name -> the evidence (what it was run against, when). */
 export const VERIFIED: Record<string, string> = {
+  "env": "a throwaway git repo on macOS, 2026-12-17",
+  "keychain": "the real macOS login Keychain, under a test service name, 2026-12-17",
+  "wincred": "the real Windows Credential Manager, Windows VM, five runs, 2026-12-17",
   "pass": "pass 1.7.4 + gpg in a Debian container, 2026-12-14",
   "secret-tool": "libsecret-tools + gnome-keyring in a Debian container, 2026-12-14",
   "vault": "Vault 2.2.2 -dev server (OpenBao 2.7.3 too), 2026-12-14",
