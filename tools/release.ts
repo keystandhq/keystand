@@ -162,8 +162,8 @@ async function build(out: string, targets: string[]) {
       await compileOne(profile, false, { target: TARGETS[t].deno, out: `${dir}/${OUT[profile]}`, mtime });
     }
   }
-  // keystand-playwright (tools/pw_bin.ts) ships for macOS only: that is where the Playwright route is verified
-  for (const t of targets.filter((t) => TARGETS[t].os === "darwin")) {
+  // keystand-playwright (tools/pw_bin.ts): in every archive, so pairing the Playwright Extension works however it was installed
+  for (const t of targets) {
     const dir = `${stage}/${archiveBase(VERSION, t)}`;
     await compileOne("playwright", false, { target: TARGETS[t].deno, out: `${dir}/${OUT.playwright}`, mtime });
   }
@@ -328,10 +328,10 @@ async function npm(out: string, unsigned: boolean) {
         await Deno.copyFile(`${src}/${b}${exe}`, `${pkgDir}/bin/${b}${exe}`);
         await Deno.chmod(`${pkgDir}/bin/${b}${exe}`, 0o755).catch(() => {});
       }
-      const pw = `${src}/keystand-playwright`;
+      const pw = `${src}/keystand-playwright${exe}`;
       if (await Deno.stat(pw).then(() => true, () => false)) {
-        await Deno.copyFile(pw, `${pkgDir}/bin/keystand-playwright`);
-        await Deno.chmod(`${pkgDir}/bin/keystand-playwright`, 0o755);
+        await Deno.copyFile(pw, `${pkgDir}/bin/keystand-playwright${exe}`);
+        await Deno.chmod(`${pkgDir}/bin/keystand-playwright${exe}`, 0o755).catch(() => {});
       }
       for (const f of ["LICENSE", "THIRD_PARTY_NOTICES"]) await Deno.copyFile(`${src}/${f}`, `${pkgDir}/${f}`);
     } finally {

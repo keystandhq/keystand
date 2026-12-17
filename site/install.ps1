@@ -134,6 +134,8 @@ function Install-Keystand {
     foreach ($b in $bins) {
       if (-not (Test-Path (Join-Path $x "$name\$b"))) { Die "$archive has no $b" }
     }
+    # the Playwright Extension's program, when the zip has it (older ones don't)
+    if (Test-Path (Join-Path $x "$name\keystand-playwright.exe")) { $bins += 'keystand-playwright.exe' }
     $extSrc = Join-Path $x "$name\extension"
 
     # ---- install (a running helper holds its file open: stop it, install, start it again below)

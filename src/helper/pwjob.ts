@@ -298,8 +298,8 @@ async function pwRun(
         pw?.runner
           ? "this Playwright pairing runs from a Keystand checkout, which this helper can't start, and keystand-playwright " +
             "could not be run: reinstall Keystand (it ships beside `keystand`), then run `keystand start`"
-          : "the browser is Playwright but keystand-playwright was not found: reinstall Keystand (it ships beside `keystand`), " +
-            "then run `keystand start`",
+          : "the browser is Playwright but keystand-playwright was not found: run `keystand pair playwright` in your terminal " +
+            "and it will offer to add it",
         "no-runner",
       ),
     };

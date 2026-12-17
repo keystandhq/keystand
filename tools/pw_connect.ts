@@ -162,6 +162,13 @@ export async function connectExtension(
   const browser = await core.chromium.connectOverCDP(`extension://chrome/${o.profileDirectory ?? "Default"}${where}`, {
     headers,
     timeout: o.timeoutMs ?? 90_000,
+  }).catch((e: unknown) => {
+    if (!/did not connect|Timeout .*exceeded/i.test(String((e as Error)?.message ?? e))) throw e;
+    throw new Error(
+      token
+        ? "Chrome didn't let Keystand in. Usually the Playwright Extension's token changed: run  keystand pair playwright"
+        : "Keystand has no token for this Chrome's Playwright Extension: run  keystand pair playwright",
+    );
   });
   const ctx = browser.contexts()[0];
   // every page of this context is the run's own: the extension shows it no other tab

@@ -11,6 +11,7 @@
 import { dumps } from "../core/pyjson.ts";
 import { result } from "../core/result.ts";
 import { VERSION } from "../generated/build_info.ts";
+import { ensureRunner, realRunnerDeps, runnerState } from "./pwrunner.ts";
 import type { Incompatible, Side, VersionReport } from "../core/update.ts";
 import { localVersionReport } from "../helper/versions.ts";
 import { call, type Ctx, HelperDown } from "./next.ts";
@@ -87,6 +88,8 @@ export interface UpdateDeps {
   restartHelper: (version: string) => Promise<boolean>;
   /** true: the extension was asked to reload */
   reloadExtension: () => Promise<boolean>;
+  /** keystand-playwright is missing or left behind by an older updater: offer to add it (src/cli/pwrunner.ts) */
+  fixRunner: () => Promise<void>;
 }
 
 function realDeps(c: Ctx): UpdateDeps {
@@ -113,6 +116,12 @@ function realDeps(c: Ctx): UpdateDeps {
         await new Promise((r) => setTimeout(r, 250));
       }
       return false;
+    },
+    fixRunner: async () => {
+      const r = realRunnerDeps(c.out, (q) => prompt(q));
+      if ((await runnerState(r)) === "ok") return;
+      if (Deno.stdin.isTerminal()) await ensureRunner(r);
+      else c.out("The Playwright part of Keystand needs adding: run  keystand update  in your own terminal.");
     },
     reloadExtension: async () => {
       try {
@@ -207,6 +216,7 @@ export async function cmdUpdate(c: Ctx, f: Flags, deps: Partial<UpdateDeps> = {}
     return 0;
   }
   // for a person: what there is, then one outcome line and one Next line; nothing about the other browser's way
+  if (!f["--check"] && !cliUpdate && rep.channel === "curl") await d.fixRunner();
   const shown = playwright ? [] : exts;
   for (const x of shown) c.out(`Keystand extension (${x.profile}): ${side(x)}`);
   const extNow = !playwright && extUpdate;

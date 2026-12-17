@@ -16,6 +16,7 @@ import { resolveBin } from "../helper/stores/runner.ts";
 import { TERMINAL_CONSENT_REQUIRED, terminalConsent } from "../helper/consent.ts";
 import { CONSENT_FIRST } from "./consent.ts";
 import { done, failed } from "./outcome.ts";
+import { ensureRunner, realRunnerDeps } from "./pwrunner.ts";
 
 const AGAIN = "keystand pair playwright";
 import { clipIO, openInChrome, tokenFromCopy } from "../helper/pwclip.ts";
@@ -111,6 +112,8 @@ export interface PwIO {
   ) => Promise<string | null>;
   /** this build has its own Playwright runner beside it (a release): a re-pair doesn't keep a recorded checkout */
   shipsRunner?: () => Promise<boolean>;
+  /** make sure keystand-playwright is installed and current, asking the person first; false = it isn't */
+  ensureRunner?: (say: (s: string) => void) => Promise<boolean>;
   /** does that Chrome answer with this token (null: with the one saved for it)? null = could not be tried */
   ping?: (
     runner: { dir: string; deno: string } | null,
@@ -159,6 +162,7 @@ export function realPwIO(): PwIO {
         openStore: (p: string, dir: string | null) => openInChrome(PW_STORE_URL, p, dir),
       }
       : {}),
+    ensureRunner: (say) => ensureRunner(realRunnerDeps(say, (q) => prompt(q))),
     shipsRunner: async () =>
       import.meta.url.includes("/deno-compile-") && !!(await resolveBin("keystand-playwright").catch(() => null)),
     ping: async (runner, profile, chromeDir, token, home) => {
@@ -486,8 +490,12 @@ export async function cmdPairPlaywright(c: Ctx, flags: Flags, io: PwIO = realPwI
       );}
     return 2;
   }
-  const prev = await readBrowser(c.home);
-  // a pairing is this one only if it is the same profile folder of the same Chrome
+  // before any token is asked for: the program that will use it has to be here
+  if (!runner && !asJson && !useStdin && io.ensureRunner && !(await io.ensureRunner((s) => c.out(s)))) {
+    failed(c, "Not paired yet: Keystand can't use the Playwright Extension without that program", AGAIN);
+    return 2;
+  }
+  const prev = await readBrowser(c.home); // a pairing is this one only if it is the same profile folder of the same Chrome
   const before = pwPairings(prev).find((p) => p.profile === profile && sameChromeDir(p.chromeDir, chromeDir));
   // Re-pairing the same Chrome profile keeps the checkout it recorded, only where there is no shipped runner (a release
   // would run that old code forever). No other pairing inherits one.
