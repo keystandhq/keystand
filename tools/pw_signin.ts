@@ -4,7 +4,7 @@
 // a passkey page, a CAPTCHA, broad consent, a password field, an off-domain page. Never types a password; never retries a stop.
 // Kept under tools/ because it builds functions from the extension's source text (the compiled CLI forbids dynamic code).
 import type { PwPage } from "../src/playwright/run.ts";
-import { needsLogin } from "../src/playwright/run.ts";
+import { atLogin, setupPath } from "../src/playwright/run.ts";
 import type { PwPlan } from "../src/playwright/plan.ts";
 
 export interface SigninFns {
@@ -134,6 +134,7 @@ export async function signInSSO(
   let blank = 0; // a provider's page draws its account list seconds after it opens
   let leaving = 0; // after its Continue is pressed, a consent page sits without the button until it redirects
   let route: string | undefined;
+  let orgPressed = false; // a setup page's one "Create organization", pressed at most once
   let termsAt = { url: "", n: 0 }; // a terms step that does not take is not pressed over and over (Novita, 29 times)
   // a sign-up this run may have started (its provider press, or the site's own sign-up link), as in the extension's loop:
   // the site's terms box on the page after it is ticked only then, and still only with sign_up and accept_terms
@@ -206,9 +207,12 @@ export async function signInSSO(
       }
       if (pressedNow) continue;
     }
+    // a new account's setup page (/onboarding, /organizations/new) holds still too, and is not signed in: the routine and
+    // the welcome answers get it
+    const inSetup = signup && where === "site" && setupPath(url);
     if (
-      cur === page && where === "site" && (route || looks > 0) && !signedOutHere && !unfinished &&
-      !needsLogin(url, plan as PwPlan)
+      cur === page && where === "site" && (route || looks > 0) && !signedOutHere && !unfinished && !inSetup &&
+      !atLogin(url, plan as PwPlan)
     ) {
       // Back on the site is not yet signed in: a callback page (Clerk's /sso-callback) sets the session first. The keys
       // page itself ends it; any other address must hold still for a few looks. Nothing is pressed meanwhile.
@@ -266,14 +270,42 @@ export async function signInSSO(
     // calling it the human's; nothing on the questions is answered or pressed.
     if (
       r.outcome === "stopped" && where === "site" && !setupTried && plan.keysPage && r.reason !== "captcha" &&
-      /(^|\/)(welcome|onboarding|getting-started|about-you|profile-setup|survey)(\/|$)/i.test(new URL(url).pathname)
+      (setupPath(url) || /(^|\/)survey(\/|$)/i.test(new URL(url).pathname))
     ) {
+      if (
+        inSetup && !orgPressed && policy.sign_up && ["signup-form", "no-route", "no-submit"].includes(r.reason ?? "") &&
+        await pressPrefilledSetup(cur)
+      ) {
+        orgPressed = true;
+        steps.push(`${where} -> onboarding/clicked`);
+        await cur.waitForTimeout(2500).catch(() => {});
+        continue;
+      }
       setupTried = true;
       steps.push(`${where} -> setup/try-keys-page`);
       // deno-lint-ignore no-explicit-any
       await (cur as any).goto(plan.keysPage).catch(() => {});
       route = route ?? "session";
       continue;
+    }
+    // Still on a setup page after the routine and the keys page's address: what is left is the welcome answers' (skip,
+    // continue) or the person's. Said as "setup at", never as "signed in at".
+    if (
+      r.outcome === "stopped" && inSetup && setupTried &&
+      ["signup-form", "no-route", "no-submit", "sso-no-effect", "password-empty"].includes(r.reason ?? "")
+    ) {
+      if (
+        !orgPressed && policy.sign_up && ["signup-form", "no-route", "no-submit"].includes(r.reason ?? "") &&
+        await pressPrefilledSetup(cur)
+      ) {
+        orgPressed = true;
+        steps.push(`${where} -> onboarding/clicked`);
+        await cur.waitForTimeout(2500).catch(() => {});
+        continue;
+      }
+      const u = new URL(url);
+      steps.push(`setup at ${u.hostname}${u.pathname}`);
+      return { ok: true, route: route ?? "session", steps };
     }
     // Right after the provider press, a login page that also has a password form reads as "password-empty": the press
     // has not taken us anywhere yet (Token Harbor). It is the same case as a press with no effect so far.
@@ -481,4 +513,41 @@ export async function ageGateSteps(
     await page.waitForTimeout(2500);
   }
   return steps;
+}
+
+/** A new account's "create your organization" page on which the site has already filled in everything and left nothing
+ * to answer (Logfire: organization, first project and the free plan as text, one submit). True = that one button was
+ * pressed. Any field, tick box or choice on the page, any price or card, any second submit: nothing is pressed. */
+export async function pressPrefilledSetup(page: PwPage): Promise<boolean> {
+  return await page.evaluate(() => {
+    const shown = (e: Element) => e.getClientRects().length > 0 && getComputedStyle(e).visibility !== "hidden";
+    const asks = Array.from(
+      document.querySelectorAll<HTMLInputElement>(
+        "input, select, textarea, [contenteditable=true], [role=radio], [role=checkbox], [role=combobox], [role=switch], [role=option]",
+      ),
+    ).filter((e) => e.type !== "hidden" && shown(e));
+    if (asks.length) return false;
+    const text = (document.body?.innerText ?? "").replace(/\s+/g, " ");
+    if (
+      /[$€£]\s?0*[1-9]|[1-9]\d*\s?(USD|EUR|GBP)\b|\b(trial|upgrade|subscribe|phone|checkout|payment method)\b/i.test(
+        text,
+      )
+    ) {
+      return false;
+    }
+    if (/\bcard\b/i.test(text.replace(/\bno (credit )?card (is )?required\b/gi, ""))) return false;
+    if (
+      document.querySelector(
+        'iframe[src*="stripe" i], iframe[src*="captcha" i], iframe[src*="challenges.cloudflare.com"]',
+      )
+    ) {
+      return false;
+    }
+    const submits = Array.from(document.querySelectorAll<HTMLButtonElement>("button[type=submit], button:not([type])"))
+      .filter((b) => shown(b) && !b.disabled && !!b.form);
+    if (submits.length !== 1) return false;
+    if (!/^create (organi[sz]ation|workspace)$/i.test(submits[0].innerText.replace(/\s+/g, " ").trim())) return false;
+    submits[0].click();
+    return true;
+  }).catch(() => false) === true;
 }

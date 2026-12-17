@@ -1576,3 +1576,12 @@ if (typeof module !== "undefined" && module.exports) {
     signInGmailNewest, signInGmailLinks, signInSenderDomain, signInSiteLabels, signInNamesSite, signInCodeSender,
     signInGmailRows, SIGNIN_FREEMAIL };
 }
+
+// Self-contained (serialised into the page): true while the page shows nothing a person could press or fill.
+function signInNoControls() {
+  return !Array.from(document.querySelectorAll('button, a[href], input:not([type=hidden]), select, textarea, iframe, [role=button], [role=link]'))
+    .some((e) => {
+      const r = e.getBoundingClientRect();
+      return r.width > 2 && r.height > 2 && getComputedStyle(e).visibility !== "hidden";
+    });
+}

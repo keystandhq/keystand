@@ -1140,6 +1140,16 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
       tried.settle = (tried.settle || 0) + 1;
       continue;
     }
+    // A login page that has not drawn yet has nothing to press (supermemory's button comes ~2 s after the first look):
+    // while the page shows no control at all, look again for up to 8 s. After that, or with any control up, no-route.
+    if (r.outcome === "stopped" && r.reason === "no-route" && where === "site" && !route
+      && (tried.blankAt == null || Date.now() - tried.blankAt < 8000)
+      && (await inSignIn(cur, null, signInNoControls).catch(() => null)) === true) {
+      if (tried.blankAt == null) tried.blankAt = Date.now();
+      n--;
+      await sleep(500);
+      continue;
+    }
     // Any stop on the site's page: a CAPTCHA that came up meanwhile is the real reason (DeepSeek's Google press brought
     // up an hCaptcha; the routine then fell to the password form and said "password-empty", 2026-12-15).
     if (r.outcome === "stopped" && where === "site" && r.reason !== "captcha" && await captchaAfterPress(cur, where, 0)) return captchaStop(r.route);
