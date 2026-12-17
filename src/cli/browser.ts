@@ -543,7 +543,7 @@ export async function cmdPairPlaywright(c: Ctx, flags: Flags, io: PwIO = realPwI
         profile,
         chromeDir,
         (s) => c.out(s),
-        offered ? () => io.term.hidden("(or paste it here, it stays invisible): ") : undefined,
+        offered ? () => io.term.hidden("If nothing happens, paste here: ") : undefined,
       );
       if (offered) io.term.release?.();
     }
