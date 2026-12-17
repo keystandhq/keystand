@@ -12,6 +12,7 @@ import { cleanLayers } from "../core/layers.ts";
 import { PW_TOKEN_ENV } from "../core/pwtoken.ts";
 import { ACCOUNT_WORDS } from "../core/signin.ts";
 import { saveTermsRecord } from "../playwright/terms_record.ts";
+import { accountWord } from "../core/telemetry_schema.ts";
 
 type Obj = Record<string, any>;
 
@@ -327,7 +328,14 @@ async function pwRun(
   return { d };
 }
 
+/** What the runner says it did about the account, as the job's trace for the anonymous usage event (one fixed word). */
+const traceOf = (d: Obj): { trace?: Obj } => {
+  const account = accountWord(d.account);
+  return account ? { trace: { account } } : {};
+};
+
 const errorOf = (d: Obj): Obj => ({
+  ...traceOf(d),
   error: typeof d.error === "string" ? d.error.slice(0, 240) : "the Playwright run failed",
   errorInfo: d.errorInfo && typeof d.errorInfo === "object"
     ? {
@@ -443,6 +451,7 @@ export async function pwMint(
       pw: true,
       // signed up, signed in, already had a session or unknown: for the key's history (core/signin.ts)
       ...signinEvents(d),
+      ...traceOf(d),
       ...(pin
         ? {
           newRows: rows.slice(0, 5),

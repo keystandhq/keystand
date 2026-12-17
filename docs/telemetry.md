@@ -42,7 +42,7 @@ perms, where, stores, profiles, info, pair, session, readkey, save, feed, recipe
 | `action` | the command name (never its arguments) | the list above |
 | `step` | how it ended up | `reuse`, `adopt`, `mint`, `deliver`, `check`, `revoke`, `rotate`, `sync`, `signin`, `import`, `copy`, `none`, or null |
 | `outcome` | the result | `ok`, `needs_human`, `partial`, `error` |
-| `kind` | Keystand's fixed error code, never an error message | e.g. `needs-login`, `step-failed`, `locked`, `helper-down`; any other code is `other`; or null |
+| `kind` | Keystand's fixed error code, never an error message. A get, revoke or rotate that ended `needs_human` or `error` always has one | e.g. `needs-login`, `step-failed`, `locked`, `helper-down`, `needs-approval`, `label-taken`; any other code is `other`; or null |
 | `site` | the site's name, only when it is in the official library (the sites in `sites/registry.json` built into Keystand, plus the verified recipe feed) | e.g. `openai`; any other site, such as a recipe you taught Keystand for an internal tool, is `other`; or null |
 | `store` | the store **type** a key went to | e.g. `keychain`, `op`, `env`, `doppler`; never a vault, item, project or path; or null |
 | `duration` | how long the command took | `<10s`, `10-60s`, `>60s` |
@@ -60,8 +60,12 @@ perms, where, stores, profiles, info, pair, session, readkey, save, feed, recipe
 | `t_human` | waiting for you (to sign in, or to confirm your password) | the same buckets, or null |
 | `steps` | steps the browser run took (recipe steps and sign-in pages acted on) | a whole number 0 to 40 (more is recorded as 40), or null |
 | `retries` | repeats in that run (a click tried again, a provider page pressed again) | a whole number 0 to 10 (more is recorded as 10), or null |
+| `failed_step` | the recipe step a get, revoke or rotate that didn't go through stopped at, when the run said | a whole number 0 to 40 (more is recorded as 40), or null |
+| `account` | what a `get` or `signin` did about the site account, when the run could tell (also when it failed) | `signed_up`, `signed_in`, `already_in`, or null |
+| `test` | true only on a maintainer's machine, one where the dev test log `~/.keystand/devlog.jsonl` exists, so our own test runs can be left out of the numbers | `true`, `false` (null in events from before 1.0.17) |
 
-The run details (`pages` to `retries`) come from browser runs: `get` (when it creates a key), `revoke` (on the site)
+`account` comes from the Playwright runner's own word for the run (the one in the key's history), or, with the Keystand
+extension, from the run's page kinds. The run details (`pages` to `retries`) come from browser runs: `get` (when it creates a key), `revoke` (on the site)
 and `signin`. The extension picks each page's kind from a fixed list while it works (what the sign-in routine found
 on the page, plus two yes/no checks: is it a sign-up page, is the code split over one box per digit), and hands the
 words, milliseconds and counts to the helper on `127.0.0.1` with the job's answer; the helper turns the times into
@@ -80,7 +84,7 @@ doesn't fit.
 An example batch, exactly as sent:
 
 ```json
-{"schema":"keystand.telemetry/1","events":[{"ts":"2026-12-07","action":"get","step":"mint","outcome":"ok","kind":null,"site":"openai","store":"keychain","duration":"10-60s","version":"2.0.0","os":"macos","browser":"chrome","install_age":"0","first_key":true,"pages":["login","provider-chooser","signed-in","keys-page","create-dialog","key-revealed"],"route":"sso-google","stop":null,"t_run":"30-120s","t_signin":"3-10s","t_mail":null,"t_human":null,"steps":9,"retries":0},{"ts":"2026-12-07","action":"get","step":null,"outcome":"needs_human","kind":"needs-login","site":"other","store":null,"duration":">60s","version":"2.0.0","os":"macos","browser":"chrome","install_age":"0","first_key":false,"pages":["login","email-code-form","captcha"],"route":"email-code","stop":"captcha","t_run":">120s","t_signin":null,"t_mail":"10-30s","t_human":">120s","steps":3,"retries":0},{"ts":"2026-12-07","action":"list","step":null,"outcome":"ok","kind":null,"site":null,"store":null,"duration":"<10s","version":"2.0.0","os":"macos","browser":"chrome","install_age":"0","first_key":false,"pages":[],"route":null,"stop":null,"t_run":"<1s","t_signin":null,"t_mail":null,"t_human":null,"steps":null,"retries":null}]}
+{"schema":"keystand.telemetry/1","events":[{"ts":"2026-12-07","action":"get","step":"mint","outcome":"ok","kind":null,"site":"openai","store":"keychain","duration":"10-60s","version":"2.0.0","os":"macos","browser":"chrome","install_age":"0","first_key":true,"pages":["login","provider-chooser","signed-in","keys-page","create-dialog","key-revealed"],"route":"sso-google","stop":null,"t_run":"30-120s","t_signin":"3-10s","t_mail":null,"t_human":null,"steps":9,"retries":0,"failed_step":null,"account":"signed_in","test":false},{"ts":"2026-12-07","action":"get","step":null,"outcome":"needs_human","kind":"needs-login","site":"other","store":null,"duration":">60s","version":"2.0.0","os":"macos","browser":"chrome","install_age":"0","first_key":false,"pages":["login","email-code-form","captcha"],"route":"email-code","stop":"captcha","t_run":">120s","t_signin":null,"t_mail":"10-30s","t_human":">120s","steps":3,"retries":0,"failed_step":2,"account":null,"test":false},{"ts":"2026-12-07","action":"list","step":null,"outcome":"ok","kind":null,"site":null,"store":null,"duration":"<10s","version":"2.0.0","os":"macos","browser":"chrome","install_age":"0","first_key":false,"pages":[],"route":null,"stop":null,"t_run":"<1s","t_signin":null,"t_mail":null,"t_human":null,"steps":null,"retries":null,"failed_step":null,"account":null,"test":false}]}
 ```
 
 ## How it is sent
@@ -101,7 +105,8 @@ The receiver is a small Cloudflare Worker, and its source is in this repository:
 [telemetry/worker/src/receiver.ts](../telemetry/worker/src/receiver.ts) (the entry point `src/index.ts` only exports
 its handlers), with the shared field rules in [src/core/telemetry_schema.ts](../src/core/telemetry_schema.ts) and the
 table in [telemetry/worker/migrations/](../telemetry/worker/migrations/) (`0001_init.sql`, `0002_run_details.sql` for
-the run details, `0003_anonymous.sql`, which removed the per-command id and the hour and made row ids random).
+the run details, `0003_anonymous.sql`, which removed the per-command id and the hour and made row ids random,
+`0004_get_health.sql` for `failed_step`, `account` and `test`).
 
 - It accepts only `POST /v1/events`, at most 256 KB and 500 events per batch. Everything else gets 404.
 - It drops every field it doesn't know (in the batch or an event) without storing it, and sets a run detail that is

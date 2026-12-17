@@ -122,12 +122,33 @@ export const KINDS = [
   "stale-ref",
   "ref-failed",
   "unknown",
+  "mint-uncertain",
+  "needs-mint",
+  "stopped",
   // helper job errors
   "revoke-not-acked",
   "needs-approval",
   "needs-terminal",
   "engine",
   "helper-down",
+  "blocked", // the signed block list
+  "profile", // no Chrome profile to run in, or several
+  "consent", // the person hasn't agreed to automation yet
+  "stale-extension",
+  "no-extension",
+  "other-extension",
+  "no-runner", // Playwright is chosen and its runner can't be started
+  "bad-job",
+  // why a get, revoke or rotate stopped without a run error (the result's fixed action or reason)
+  "label-taken",
+  "mint-needed",
+  "minting-elsewhere",
+  "needs-confirmation",
+  "confirm-row",
+  "site-failed",
+  "no-row-identity",
+  "not-confirmed",
+  "key-status",
   // store error kinds (src/helper/stores/base.ts KINDS)
   "unavailable",
   "not_ready",
@@ -284,6 +305,24 @@ export const TIMES = ["<1s", "1-3s", "3-10s", "10-30s", "30-120s", ">120s"] as c
 export const MAX_STEPS = 40;
 export const MAX_RETRIES = 10;
 
+/** What a get or signin did about the site account. Null: no browser run, or it can't be told. */
+export const ACCOUNTS = ["signed_up", "signed_in", "already_in"] as const;
+/** The account word from a run's page kinds (the extension reports no other). Null unless they say so: signed in during
+ * the run (with a sign-up page, terms or a provider's first-time consent on the way: signed up), or the run reached
+ * the site's keys without meeting anything but them. */
+export function accountFromPages(pages: readonly string[]): string | null {
+  const has = (...k: string[]) => k.some((x) => pages.includes(x));
+  if (has("signed-in")) return has("signup", "terms", "provider-consent") ? "signed_up" : "signed_in";
+  const keys = ["keys-page", "create-dialog", "key-revealed", "revoke-dialog"];
+  return pages.length && pages.every((x) => keys.includes(x) || x === "cookie-banner") && has(...keys)
+    ? "already_in"
+    : null;
+}
+/** The Playwright runner's word (tools/pw_signin.ts accountOf) as an event's word. */
+export function accountWord(how: unknown): string | null {
+  return how === "session" ? "already_in" : how === "signed_up" || how === "signed_in" ? how : null;
+}
+
 /** A recipe/registry site slug (src/core/patterns.ts SITE_RE), or "other"; siteOk narrows it further. */
 export const SITE_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 /** An event's site: the slug grammar, and short and plain enough that it can't be a key someone typed as a site
@@ -340,6 +379,10 @@ export interface Event {
   t_human: string | null;
   steps: number | null;
   retries: number | null;
+  failed_step: number | null;
+  account: string | null;
+  /** true: a maintainer's machine (the dev test log is on). Null only for events from clients before 1.0.17. */
+  test: boolean | null;
 }
 export interface Batch {
   schema: string;
@@ -369,7 +412,12 @@ export const FIELDS = [
   "t_human",
   "steps",
   "retries",
+  "failed_step",
+  "account",
+  "test",
 ] as const;
+/** Fields added in 1.0.17: like the run details, the Worker reads a missing or bad one as empty. */
+export const LATE_FIELDS = ["failed_step", "account", "test"] as const;
 /** Fields older clients sent that are no longer kept: the Worker drops them (cleanEvent), never stores them. */
 export const RETIRED_FIELDS = ["run"] as const;
 /** The run-detail fields (added 2026-12-08). An older client's event has none of them: the Worker reads a missing
@@ -415,6 +463,9 @@ const CHECKS: Record<typeof FIELDS[number], (v: unknown) => boolean> = {
   t_human: nullOr((v) => inList(TIMES, v)),
   steps: nullOr(count(MAX_STEPS)),
   retries: nullOr(count(MAX_RETRIES)),
+  failed_step: nullOr(count(MAX_STEPS)),
+  account: nullOr((v) => inList(ACCOUNTS, v)),
+  test: nullOr((v) => typeof v === "boolean"),
 };
 
 /** Why `e` isn't a valid event (the field name only, never its value), or null when it is. */
@@ -451,6 +502,7 @@ export function cleanEvent(e: unknown, official: ReadonlySet<string> = OFFICIAL_
       out.pages = Array.isArray(d.pages) ? d.pages.filter((x) => inList(PAGE_KINDS, x)).slice(0, MAX_PAGES) : [];
     } else if (!(f in d) || !CHECKS[f](d[f])) out[f] = null;
   }
+  for (const f of LATE_FIELDS) if (!(f in d) || !CHECKS[f](d[f])) out[f] = null;
   return out;
 }
 
@@ -502,6 +554,7 @@ export interface Trace {
   t_human: string | null;
   steps: number | null;
   retries: number | null;
+  account: string | null;
 }
 /** What the extension sent (extension/trace.js traceOut: page kinds, route, stop reason, milliseconds, counts), or
  * what the helper already cleaned (the same fields as an event), as a Trace. Every value is checked against its list
@@ -524,6 +577,7 @@ export function cleanTrace(raw: unknown): Trace | null {
     t_human: time(d.human_ms, d.t_human),
     steps: capped(d.steps, MAX_STEPS),
     retries: capped(d.retries, MAX_RETRIES),
+    account: inList(ACCOUNTS, d.account) ? d.account as string : accountFromPages(pages),
   };
 }
 

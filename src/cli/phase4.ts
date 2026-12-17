@@ -319,8 +319,20 @@ export async function requestGet(c: Ctx, fl: Flow, site: string, o: Obj, quiet: 
     }
   }
   noteTrace(r);
+  // a run that stopped for the person (sign in, finish by hand) answers 200 with its errorInfo beside the result
+  const info = r.errorInfo ?? r.result?.errorInfo ?? null;
+  T.note({
+    failedStep: info?.step,
+    kind: info?.kind ?? r.kind ??
+      (st === 504
+        ? "timeout"
+        : st === 404
+        ? "no-recipe"
+        : st === 403 && r.approved === false
+        ? "needs-approval"
+        : null),
+  });
   if (st === 200 && r.result) return withEnvPath(r.result, body.env);
-  T.note({ kind: r.errorInfo?.kind ?? r.kind ?? (st === 504 ? "timeout" : null) });
   let res: Obj = result("error", { site, error: String(r.error ?? st) });
   if (st === 409 || st === 504) {
     res = result("needs_human", { site, human: human(String(r.error ?? st), `keystand get ${site}`) });
@@ -702,6 +714,7 @@ export async function cmdRevoke(
   }
   noteTrace(r);
   if (st !== 200) {
+    T.note({ kind: r.errorInfo?.kind ?? r.kind, failedStep: r.errorInfo?.step });
     return out("error", {
       entry: e,
       reason: { 504: "no_extension", 409: "engine" }[st as 504 | 409] ?? "site_failed",

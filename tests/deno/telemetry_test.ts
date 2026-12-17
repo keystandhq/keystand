@@ -40,6 +40,9 @@ const good = (o: Partial<S.Event> = {}): S.Event => ({
   t_human: null,
   steps: 9,
   retries: 0,
+  failed_step: null,
+  account: null,
+  test: false,
   ...o,
 });
 
@@ -55,7 +58,6 @@ Deno.test("schema: a good event passes; every forbidden or extra field rejects i
       "batch",
       "run",
       "key",
-      "account",
       "email",
       "url",
       "path",
@@ -512,6 +514,7 @@ Deno.test("run details: cleanTrace keeps only listed words, buckets the times, c
     t_human: ">120s",
     steps: S.MAX_STEPS,
     retries: 3,
+    account: "signed_in",
   });
   assertEquals(S.cleanTrace({ pages: Array(50).fill(["login", "keys-page"]).flat() })!.pages.length, S.MAX_PAGES);
   assertEquals(S.cleanTrace({ route: "sso", stop: "Captcha", steps: -2, retries: "4", signin_ms: "4200" }), {
@@ -523,6 +526,7 @@ Deno.test("run details: cleanTrace keeps only listed words, buckets the times, c
     t_human: null,
     steps: null,
     retries: null,
+    account: null,
   });
   for (const x of [null, "login", ["login"], 4]) assertEquals(S.cleanTrace(x), null);
   // what the helper already cleaned passes through unchanged (the CLI checks it again)
@@ -657,7 +661,8 @@ Deno.test("run details: a get's trace goes into its event; old queued events and
   const db = new FakeDb();
   const r = await W.handle(post(JSON.stringify({ schema: S.SCHEMA, events: [old] })), { DB: db }, T0);
   assertEquals(r.status, 204);
-  assertEquals(db.rows[0].args.slice(15), [null, null, null, null, null, null, null, null, null]);
+  // (the last three: this event was queued with an account word and test, which are kept)
+  assertEquals(db.rows[0].args.slice(15), [null, null, null, null, null, null, null, null, null, null, "signed_in", 0]);
 });
 
 Deno.test("run details: the CLI takes the trace off the helper's answer before printing", async () => {
@@ -685,6 +690,7 @@ Deno.test("run details: the CLI takes the trace off the helper's answer before p
     t_human: null,
     steps: 2,
     retries: null,
+    account: null,
   });
 });
 
@@ -749,10 +755,10 @@ Deno.test("worker: valid batch -> 204 and rows; anything bad -> refused whole; o
   assertEquals(r.status, 204);
   assertEquals(db.rows.length, 3);
   assertEquals(db.rows[0].args[1], "2026-12-07");
-  assertEquals(db.rows[0].args.length, 24);
+  assertEquals(db.rows[0].args.length, 27);
   assert(db.rows[0].sql.startsWith("INSERT INTO events (id, received_day, ts,"));
   assert(!/\brun\b/.test(db.rows[0].sql), "no run column");
-  assertEquals(db.rows[0].args.slice(15), [
+  assertEquals(db.rows[0].args.slice(15, 24), [
     "login,provider-chooser,signed-in,keys-page,create-dialog,key-revealed",
     "sso-google",
     null,
@@ -950,6 +956,100 @@ Deno.test("anonymity: nothing goes out until a full day after the first-run noti
   } finally {
     restore();
   }
+});
+
+Deno.test("get health: kind is never empty on a stopped get, revoke or rotate; step and account only where they belong", () => {
+  const o = { code: 2, ms: 5, now: T0, version: "1.0.17", os: "macos", browser: "chrome", installed: T0 };
+  const notes = (res: unknown, action = "get", trace: unknown = null): T.Notes => {
+    T.begin(action);
+    const n: T.Notes = { site: null, step: null, store: null, kind: null, delivered: false, trace: null };
+    T.note({ trace });
+    T.noteResult(res);
+    return Object.assign(n, T.notesForTests());
+  };
+  const cases: [string, unknown, string][] = [
+    ["get", { status: "needs_human", action: "label_taken" }, "label-taken"],
+    ["get", { status: "needs_human", action: "store_not_ready", reason: "locked" }, "locked"],
+    ["get", { status: "needs_human", action: "mint_needed" }, "mint-needed"],
+    ["revoke", { status: "needs_human", action: "refused", reason: "needs_confirmation" }, "needs-confirmation"],
+    ["revoke", { status: "error", reason: "not_confirmed" }, "not-confirmed"],
+    [
+      "revoke",
+      { status: "error", reason: "site_failed", errorInfo: { kind: "selector-miss", step: 3 } },
+      "selector-miss",
+    ],
+    ["rotate", { status: "needs_human", reason: "locked_store" }, "locked"],
+    ["rotate", { status: "error", error: "something went wrong at https://x" }, "other"],
+  ];
+  for (const [action, res, kind] of cases) {
+    assertEquals(T.buildEvent(action, notes(res, action), o, false)?.kind, kind, JSON.stringify(res));
+  }
+  assertEquals(T.buildEvent("get", notes(null), { ...o, code: 1 }, false)?.kind, "other");
+  assertEquals(T.buildEvent("get", notes(null), { ...o, code: 0 }, false)?.kind, null);
+  assertEquals(T.buildEvent("list", notes(null, "list"), o, false)?.kind, null);
+  const failed = { status: "error", errorInfo: { kind: "step-failed", step: 99 } };
+  assertEquals(T.buildEvent("get", notes(failed), o, false)?.failed_step, S.MAX_STEPS);
+  assertEquals(T.buildEvent("get", notes(failed), { ...o, code: 3 }, false)?.failed_step, null);
+  for (const bad of [null, -1, 1.5, "3", "https://x"]) {
+    const n = notes({ status: "error", errorInfo: { kind: "step-failed", step: bad } });
+    assertEquals(T.buildEvent("get", n, o, false)?.failed_step, null);
+  }
+  const t = { account: "signed_up" };
+  assertEquals(T.buildEvent("get", notes(failed, "get", t), o, false)?.account, "signed_up");
+  assertEquals(T.buildEvent("signin", notes(null, "signin", t), o, false)?.account, "signed_up");
+  assertEquals(T.buildEvent("revoke", notes(null, "revoke", t), o, false)?.account, null);
+});
+
+Deno.test("get health: the account word comes from the runner or the page kinds, nothing else", () => {
+  const of = (raw: unknown) => S.cleanTrace(raw)?.account;
+  assertEquals(of({ account: "already_in" }), "already_in");
+  assertEquals(of({ account: "me@example.com" }), null);
+  assertEquals(of({ pages: ["login", "provider-chooser", "signed-in", "keys-page"] }), "signed_in");
+  assertEquals(of({ pages: ["signup", "signed-in"] }), "signed_up");
+  assertEquals(of({ pages: ["login", "provider-consent", "signed-in"] }), "signed_up");
+  assertEquals(of({ pages: ["keys-page", "create-dialog"] }), "already_in");
+  assertEquals(of({ pages: ["login", "captcha"] }), null);
+  assertEquals(of({ pages: [] }), null);
+  assertEquals(["session", "signed_up", "signed_in", "unknown", "x"].map(S.accountWord), [
+    "already_in",
+    "signed_up",
+    "signed_in",
+    null,
+    null,
+  ]);
+});
+
+Deno.test("get health: test is true only while the dev test log file exists", async () => {
+  const home = await tempHome();
+  const official = S.OFFICIAL_SITES;
+  const run = async () => {
+    T.begin("list");
+    await T.finish({ home, version: "1.0.17", now: T0, env: noEnv, os: "darwin", official, warn: () => {} }, 0, 5);
+    return (await T.loadState(home, T0)).queue.at(-1)?.test;
+  };
+  assertEquals(await run(), false);
+  await Deno.writeTextFile(`${home}/devlog.jsonl`, "");
+  assertEquals(await run(), true);
+  await Deno.remove(`${home}/devlog.jsonl`);
+  assertEquals(await run(), false);
+});
+
+Deno.test("get health: the Worker stores an older client's event with the three new fields empty, and cleans bad ones", async () => {
+  const db = new FakeDb();
+  const old = { ...good() } as Record<string, unknown>;
+  for (const f of S.LATE_FIELDS) delete old[f];
+  const bad = { ...good(), failed_step: "at https://x", account: "me@example.com", test: "yes" };
+  const now = good({ outcome: "error", kind: "step-failed", failed_step: 4, account: "already_in", test: true });
+  const r = await W.handle(post(JSON.stringify({ schema: S.SCHEMA, events: [old, bad, now] })), { DB: db }, T0);
+  assertEquals(r.status, 204);
+  assertEquals(db.rows.slice(0, 3).map((x) => x.args.slice(-3)), [
+    [null, null, null],
+    [null, null, null],
+    [4, "already_in", 1],
+  ]);
+  assert(W.INSERT_EVENT.includes("failed_step, account, test)"));
+  const m = await Deno.readTextFile(`${ROOT}/telemetry/worker/migrations/0004_get_health.sql`);
+  for (const f of S.LATE_FIELDS) assert(m.includes(`ALTER TABLE events ADD COLUMN ${f} `), f);
 });
 
 Deno.test("anonymity: the docs and the privacy policy list exactly the fields sent", async () => {

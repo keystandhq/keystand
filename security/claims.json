@@ -640,7 +640,7 @@
     },
     "telemetry": {
       "endpoint": "https://telemetry.keystand.dev/v1/events",
-      "fields": ["ts", "action", "step", "outcome", "kind", "site", "store", "duration", "version", "os", "browser", "install_age", "first_key", "pages", "route", "stop", "t_run", "t_signin", "t_mail", "t_human", "steps", "retries"]
+      "fields": ["ts", "action", "step", "outcome", "kind", "site", "store", "duration", "version", "os", "browser", "install_age", "first_key", "pages", "route", "stop", "t_run", "t_signin", "t_mail", "t_human", "steps", "retries", "failed_step", "account", "test"]
     },
     "tripwires": [
       { "id": "helper-loopback", "file": "src/helper/server.ts", "pattern": "hostname: \"127\\.0\\.0\\.1\"", "claim": "helper-local-only", "why": "the helper binds loopback only" },
