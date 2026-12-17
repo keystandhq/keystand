@@ -359,14 +359,23 @@ export const REF: Record<string, Ref> = {
     summary:
       "Revoke a key on the website itself, then delete every stored copy, the recovery copy last. Only after Keystand matched the exact row on the site's keys page; never retried.",
     about:
-      "It can't be undone, so it needs `--yes`. A key Keystand didn't make, or one still in use, also needs a click in the Keystand popup. A key known only from a vault needs a person to confirm its row once (`keystand match <id> --pick`).",
+      "It can't be undone, so it needs `--yes`. A key Keystand didn't make, or one still in use, also needs a click in the Keystand popup (or, at a terminal, your typed yes). A key Keystand didn't make that the site shows used in the last 30 days always needs that click or yes for that one key; the `revoke_approval` setting never covers it. A key known only from a vault needs a person to confirm its row once (`keystand match <id> --pick`).",
     flags: [
       ["<id|prefix|label>", "The key."],
       ["--yes", "Confirm. Without it nothing happens."],
       ["--dry-run", "Show the recipe, the Chrome profile and the stores it would touch. Does nothing."],
+      [
+        "--site <site> --discovered",
+        "Walk through the keys on <site> that Keystand didn't make: it lists them (name, the mask the site shows, last used), then at a terminal asks y/N for each one it can pin to its row by the site's own key id, and revokes the yes ones one at a time. An agent or `--json` gets the list and exit 2; nothing is revoked.",
+      ],
+      ["--account A", "With `--discovered`: only that account's keys."],
       J,
     ],
-    examples: [["keystand revoke 3f9a2c1d --dry-run"], ["keystand revoke 3f9a2c1d --yes --json"]],
+    examples: [
+      ["keystand revoke 3f9a2c1d --dry-run"],
+      ["keystand revoke 3f9a2c1d --yes --json"],
+      ["keystand revoke --site openai --discovered"],
+    ],
     exit: RESULT_EXIT,
     related: ["rotate", "match", "forget"],
   },
