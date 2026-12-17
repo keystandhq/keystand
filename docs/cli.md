@@ -83,7 +83,7 @@ keystand terms <site> [--full] [--json]   # what signing up for the site means a
 keystand pair playwright   # finds the Chromes that have the Playwright Extension (Chrome, Beta, Canary, Chromium, any running --user-data-dir); several: asks which
 # no extension in that profile: opens its Chrome Web Store page there, waits for "Add to Chrome", then goes on (macOS, Windows)
 keystand pair playwright --profile Default --chrome-dir "C:\chromes\work"   # or name the Chrome: its profile folder and its user-data folder
-keystand pair playwright --profile "Profile 1"   # the token goes to ~/.keystand/playwright.json (user-wide, 0600)
+keystand pair playwright --profile "Profile 1"   # the token goes to the Keychain / Credential Manager / secret-tool
 keystand pair playwright --to file:PATH|doppler:project=P,config=C|keychain   # or choose where
 keystand setup [--json]               # once per machine: helper + pairing, consent, approvals, telemetry, and
                                      # Bash(keystand:*) in Claude Code's permissions.allow after a TTY yes

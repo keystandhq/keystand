@@ -1,15 +1,16 @@
 // Where the Playwright Extension's token lives (docs/browser-backend.md): the environment, the OS vault (macOS Keychain, or the
-// Linux secret-tool store; Windows has none Keystand can write, so the environment or Doppler), then Doppler. This is the one place
+// Linux secret-tool store, or the Windows Credential Manager), then Doppler. This is the one place
 // that spawns the vault programs for it. The token goes to them on stdin only (hex encoded for the Keychain), never in argv, and
 // comes back in memory only.
-import { isWindows } from "../core/platform.ts";
+import { powershellPath } from "../core/platform.ts";
+import { tokenPsArgs } from "./stores/wincred.ts";
 import { PW_TOKEN_ENV } from "../core/pwtoken.ts";
 
 export const KC_SERVICE = "keystand-playwright-extension";
 
 export interface Vault {
   /** which OS vault Keystand can write the token to here */
-  kind: "keychain" | "secret-tool" | "none";
+  kind: "keychain" | "secret-tool" | "wincred" | "none";
   get(acct: string): Promise<string | null>;
   has(acct: string): Promise<boolean>;
   set(acct: string, token: string): Promise<boolean>;
@@ -40,7 +41,13 @@ const hex = (s: string) => [...new TextEncoder().encode(s)].map((b) => b.toStrin
 const acctOk = (a: string) => a.replace(/[^A-Za-z0-9 _.-]/g, "");
 
 export function realVault(os: string = Deno.build.os): Vault {
-  const kind: Vault["kind"] = os === "darwin" ? "keychain" : os === "linux" ? "secret-tool" : "none";
+  const kind: Vault["kind"] = os === "darwin"
+    ? "keychain"
+    : os === "linux"
+    ? "secret-tool"
+    : os === "windows"
+    ? "wincred"
+    : "none";
   const doppler = async () => {
     const r = await run("doppler", ["secrets", "get", PW_TOKEN_ENV, "--plain"]);
     return r.ok ? r.out.trim() || null : null;
@@ -87,7 +94,28 @@ export function realVault(os: string = Deno.build.os): Vault {
       del: async (a) => (await run("secret-tool", ["clear", "service", KC_SERVICE, "account", acctOk(a)])).ok,
     };
   }
-  void isWindows;
+  if (kind === "wincred") {
+    const ps = powershellPath() ?? "powershell";
+    const read = async (a: string) => {
+      const r = await run(ps, tokenPsArgs("read", a));
+      if (!r.ok) return null;
+      const b64 = r.out.slice(r.out.indexOf("\n") + 1).trim();
+      try {
+        return atob(b64).trim() || null;
+      } catch {
+        return null;
+      }
+    };
+    return {
+      kind,
+      doppler,
+      get: read,
+      has: async (a) => (await run(ps, tokenPsArgs("probe", a))).ok,
+      // written, then read back: a logon with no Credential Manager (SSH) must fall back to the file
+      set: async (a, t) => (await run(ps, tokenPsArgs("write", a), t)).ok && (await read(a)) === t,
+      del: async (a) => (await run(ps, tokenPsArgs("delete", a))).ok,
+    };
+  }
   return {
     kind,
     doppler,

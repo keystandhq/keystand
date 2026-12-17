@@ -114,3 +114,9 @@ export function loginOnlyHost(url: string): boolean {
   const h = hostOf(url);
   return !!h && LOGIN_ONLY_HOSTS.some((d) => under(h, d));
 }
+
+/** True when `domain` is a parent of a sensitive or sign-in host (a recipe for proton.me would reach mail.proton.me). */
+export function coversSensitive(domain: string): boolean {
+  const d = domain.toLowerCase();
+  return [...SENSITIVE_DOMAINS, ...LOGIN_ONLY_HOSTS].some((x) => x.endsWith("." + d));
+}

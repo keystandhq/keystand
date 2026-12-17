@@ -92,6 +92,7 @@ export function forms(s: Uint8Array): string[] {
     out.add(pyQuote(b, false));
     out.add(pyQuote(b, true));
     out.add(JSON.stringify(dec.decode(b)).slice(1, -1));
+    out.add(dec.decode(b)); // a tool that trims its input echoes the value without our trailing newline
   }
   return [...out].filter((f) => enc.encode(f).length >= 4).sort((a, b) => b.length - a.length);
 }

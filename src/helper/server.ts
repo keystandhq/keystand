@@ -636,6 +636,17 @@ export class Helper {
     return null;
   }
 
+  /** Sites where a page hid instructions to an agent, for a few hours: a new session on one starts out locked too. */
+  private hostileSites = new Map<string, { why: string; until: number }>();
+  private hostileFor(site: string): string | null {
+    for (const s of this.sessions.values()) {
+      if (s.hostile) this.hostileSites.set(s.site, { why: s.hostile, until: Date.now() + 6 * 3600_000 });
+    }
+    const h = this.hostileSites.get(site);
+    if (h && h.until < Date.now()) this.hostileSites.delete(site);
+    return this.hostileSites.get(site)?.why ?? null;
+  }
+
   async startSession(
     site: string,
     label?: string,
@@ -706,6 +717,8 @@ export class Helper {
       keyMask: await p4.keyRegexFor(this, site, null).catch(() => null),
     };
     if (added.length && s.domains.length > added.length) s.addedDomains = added;
+    const locked = this.hostileFor(site); // before a session of the same name replaces the one that saw it
+    if (locked) s.hostile = locked;
     this.sessions.set(s.id, s);
     if (!name) this.current = s.id; // a named session never becomes the shared default
     return s;
@@ -1483,6 +1496,7 @@ export class Helper {
         if (!ok.ok) return tup(403, { error: `click not approved: ${ok.why}`, kind: "needs-approval" });
       }
     }
+    if (s.hostile) this.hostileFor(s.site); // remembered even if this session is ended next
     if ((cmd === "signin" || signinFill) && s.hostile) {
       const ok = await p3.approve(this, {
         kind: "drive-grant",

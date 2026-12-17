@@ -577,6 +577,7 @@
       { "file": "src/helper/server.ts", "match": "Uint8Array.from(atob(b.audio)", "why": "the tour's mp3 from the CLI (base64, size-capped, checked to be an mp3), kept as data and played by the setup page (data)" },
       { "file": "extension/tour.js", "match": "const bin = atob(String(b64 || \"\"));", "why": "the tour's mp3 from the helper (base64) to bytes for an audio Blob (data)" },
       { "file": "src/cli/next.ts", "match": "atob(m[1])", "why": "decodes the PNG of a debug screenshot to write it to a file (data)" },
+      { "file": "src/helper/pwvault.ts", "match": "return atob(b64).trim() || null;", "why": "base64 of the Playwright Extension token the Credential Manager script printed (data)" },
       { "file": "src/core/feed.ts", "match": "const bin = atob(s);", "why": "base64 of the pinned key and signature (data)" },
       { "file": "extension/bundled.js", "match": "Uint8Array.from(atob(s)", "why": "base64 of the pinned key and signature (data)" },
       { "file": "src/helper/recovery.ts", "match": "Uint8Array.from(atob(b64)", "why": "base64 of a key the Windows Credential Manager script printed, to compare in memory (data)" },
