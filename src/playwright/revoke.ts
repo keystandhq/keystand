@@ -525,10 +525,12 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
         continue;
       }
       seen = false;
-      const known = !others.length || after.some((r) => others.includes(rowStable(r.text)));
-      clean = text.trim() && known ? clean + 1 : 0;
+      const drawn = !others.length || after.some((r) => others.includes(rowStable(r.text)));
+      // deleting the last key takes the list's own furniture with it (Honeycomb): the list saying it has no keys is the list
+      const empty = !drawn && EMPTY_LIST_RE.test(listText ?? text);
+      clean = text.trim() && (drawn || empty) ? clean + 1 : 0;
       // with no other row to know the list by, it is given longer to draw our row if it is going to
-      if (clean >= (others.length ? 2 : 5)) return { status: "revoked", matchedBy: how2, rows: after.length };
+      if (clean >= (others.length && !empty ? 2 : 5)) return { status: "revoked", matchedBy: how2, rows: after.length };
     }
     return {
       status: "error",
@@ -721,6 +723,10 @@ async function closePromo(page: PwPage): Promise<void> {
     await page.waitForTimeout(1200);
   }
 }
+
+/** A keys list that says it is empty, as a line of its own: "No Ingest API Keys", "No tokens yet". */
+const EMPTY_LIST_RE =
+  /^[ \t]*no ([\w-]+ ){0,3}(api |access )?(keys|tokens)( (yet|found|to display|created|exist))?[.!]?[ \t]*$/im;
 
 async function markDialogs(page: unknown): Promise<void> {
   const p = page as { evaluate?: (f: (a: string) => void, a: string) => Promise<unknown> };

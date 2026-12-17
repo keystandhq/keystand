@@ -932,6 +932,31 @@ Deno.test({
   },
 });
 
+const LAST_KEY = (after: string) =>
+  `<!doctype html><title>keys</title><div id=main>
+<table><tbody><tr><td>Ingest keys send telemetry</td></tr><tr id=ours><td>ks-test-ours</td><td><button id=del>Delete</button></td></tr></tbody></table></div>
+<div id=dlg role=dialog style="display:none"><p>Delete ks-test-ours?</p><button id=cf>Delete key</button></div>
+<script>const gone=()=>{main.innerHTML=${
+    JSON.stringify(after)
+  }}; del.onclick=()=>{dlg.style.display='block'}; cf.onclick=()=>{dlg.style.display='none'; localStorage.gone=1; gone()}; if(localStorage.gone) gone();</script>`;
+
+Deno.test({
+  name:
+    "playwright revoke: the last key is proven gone by the list saying it is empty; a page that only lost its rows is not",
+  ignore: !HAVE,
+  async fn() {
+    const target = { ...divTarget, revoke: { ...divTarget.revoke, confirmButton: "Delete key" } };
+    await withPage("divs.test", { "/**": LAST_KEY("<p>No Ingest API Keys</p>") }, async (page) => {
+      const r = await runRevoke(page, target, divOpts);
+      assertEquals(r.status, "revoked", JSON.stringify(r));
+    });
+    await withPage("divs.test", { "/**": LAST_KEY("<p>Loading your workspace</p>") }, async (page) => {
+      const r = await runRevoke(page, target, divOpts);
+      assertEquals(r.status, "error", JSON.stringify(r));
+    });
+  },
+});
+
 const WITH_LOG = (deletes: boolean) =>
   `<!doctype html><title>keys</title>
 <table id=keys><tbody><tr><td>production</td><td><button id=other>Delete</button></td></tr><tr id=ours><td>ks-test-ours</td><td><button id=del>Delete</button></td></tr></tbody></table>
