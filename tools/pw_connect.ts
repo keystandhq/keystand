@@ -79,29 +79,65 @@ export function chromeRunning(userDataDir?: string, os: string = Deno.build.os):
   }
 }
 
-// A token Chrome refused. Every try with it opens one more "Invalid token provided" tab in the person's Chrome and
-// waits out the timeout, so after one refusal that token is not tried again until it changes or a ping succeeds.
+// When the extension never calls back, its connect page stays behind with an error on it: "Invalid token provided", or
+// "Failed to connect to MCP relay: Connection timeout" (the extension gives our relay 5 seconds, and a busy computer can
+// miss that). From here the two look the same, so a connect gets one more try, and only after both fail is that token
+// left alone for a while, so a really wrong token doesn't open tabs forever.
+const REFUSED_FOR_MS = 10 * 60 * 1000;
 const refusedFile = () => `${keystandHome()}/playwright-refused`;
 async function fingerprint(profile: string, token: string): Promise<string> {
   const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${profile}\0${token}`));
   return Array.from(new Uint8Array(b), (x) => x.toString(16).padStart(2, "0")).join("");
 }
-function refusedBefore(print: string): boolean {
+function refusals(): string[] {
   try {
-    return Deno.readTextFileSync(refusedFile()).split("\n").includes(print);
+    return Deno.readTextFileSync(refusedFile()).split("\n").filter((l) =>
+      Date.now() - Number(l.split(" ")[1]) < REFUSED_FOR_MS
+    );
   } catch {
-    return false;
+    return [];
   }
 }
+const refusedBefore = (print: string): boolean => refusals().some((l) => l.startsWith(`${print} `));
 function setRefused(print: string, on: boolean): void {
   try {
-    let had: string[] = [];
-    try {
-      had = Deno.readTextFileSync(refusedFile()).split("\n").filter((l) => l && l !== print);
-    } catch { /* none yet */ }
-    if (on) had.push(print);
+    const had = refusals().filter((l) => !l.startsWith(`${print} `));
+    if (on) had.push(`${print} ${Date.now()}`);
     Deno.writeTextFileSync(refusedFile(), had.slice(-20).map((l) => `${l}\n`).join(""), { mode: 0o600 });
   } catch { /* no home to write in: the next run just tries again */ }
+}
+
+const notReached = (e: unknown): boolean =>
+  /did not connect|Timeout .*exceeded/i.test(String((e as Error)?.message ?? e));
+
+/** The id in the relay address of a connect that failed: it is in that connect page's URL and in no other tab's. */
+export function relayId(e: unknown): string | null {
+  return String((e as Error)?.message ?? e).match(/\/extension\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})/)?.[1] ??
+    null;
+}
+
+/** Close the one connect page a failed try left in Chrome. macOS only (Chrome is scriptable there); best effort. */
+async function closeConnectTab(id: string): Promise<void> {
+  if (Deno.build.os !== "darwin") return;
+  const script = `on run argv
+tell application "Google Chrome"
+repeat with w in windows
+repeat with i from (count of tabs of w) to 1 by -1
+set u to URL of tab i of w
+if u contains "mmlmfjhmonkocbjadbfplnigmagldckm/connect.html" and u contains (item 1 of argv) then close tab i of w
+end repeat
+end repeat
+end tell
+end run`;
+  try {
+    await new Deno.Command("/usr/bin/osascript", {
+      args: ["-e", script, id],
+      stdin: "null",
+      stdout: "null",
+      stderr: "null",
+      signal: AbortSignal.timeout(5000),
+    }).output();
+  } catch { /* not allowed to, or too slow: the tab stays */ }
 }
 
 /** What a ping is for, from its stdin: a profile folder, or JSON naming the Chrome and the token to try. */
@@ -174,6 +210,8 @@ export async function connectExtension(
     os?: string;
     /** try the token even if Chrome refused it before (a ping: the person is pairing or asked for a test) */
     retry?: boolean;
+    /** closes the connect page a failed try left behind (tests pass a fake) */
+    closeTab?: (relayId: string) => Promise<void>;
   } = {},
 ): Promise<Session> {
   const core = await loadCore();
@@ -194,37 +232,40 @@ export async function connectExtension(
   const print = token ? await fingerprint(o.profileDirectory ?? "Default", token) : null;
   if (print && !o.retry && refusedBefore(print)) {
     throw new Error(
-      "Chrome refused this Playwright Extension token last time, so Keystand didn't open Chrome again. Run  keystand pair playwright",
+      "Keystand couldn't connect to your Chrome a few minutes ago, so it isn't opening more tabs for now. Try again in 10 minutes, or run  keystand pair playwright",
     );
   }
   const wasRunning = chromeRunning(o.userDataDir, o.os);
   // a Chrome started with its own --user-data-dir (not the standard folder) says where, so the extension is found there
   const where = o.userDataDir ? `?userDataDir=${encodeURIComponent(o.userDataDir)}` : "";
+  const closeTab = o.closeTab ?? closeConnectTab;
   const attempt = () =>
     core.chromium.connectOverCDP(`extension://chrome/${o.profileDirectory ?? "Default"}${where}`, {
       headers,
-      timeout: o.timeoutMs ?? 90_000,
+      // without a token a person has to find the page and press Connect; with one it takes a second or it won't happen
+      timeout: o.timeoutMs ?? (token ? 25_000 : 90_000),
+    }).catch(async (e: unknown) => {
+      const id = token && notReached(e) ? relayId(e) : null;
+      if (id) await closeTab(id);
+      throw e;
     });
-  let retried = false;
-  // The extension opens its socket to us first and only then claims the run's tabs (the grey group to resume, the blank
-  // tab). When that claim loses a race, say to the previous run's tabs still closing, it hangs up and the connect fails
-  // with "Target … has been closed"; the same connect works a moment later. So the connect, and nothing else, gets one
-  // more try: there is no page yet, so no step, mint or revoke can have run. The second try resumes the group by the
-  // same title, which takes over a blank tab the first one left. Never without a token: there, a hang-up is a person
-  // closing the connect page.
+  // One more try, for the connect and nothing else: there is no page yet, so no step, mint or revoke can have run. It
+  // covers the extension hanging up while it claims the run's tabs ("Target … has been closed", a race with the last
+  // run's tabs still closing) and the extension never reaching us in time. Never without a token: there, a hang-up is a
+  // person closing the connect page. A ping that just times out is not repeated: the person is waiting for the answer.
+  let hungUp = false;
   const browser = await attempt().catch(async (e: unknown) => {
-    if (!token || !/Target page, context or browser has been closed/.test(String((e as Error)?.message ?? e))) throw e;
-    retried = true;
+    hungUp = /Target page, context or browser has been closed/.test(String((e as Error)?.message ?? e));
+    if (!token || !(hungUp || (notReached(e) && !o.retry))) throw e;
     await new Promise((r) => setTimeout(r, CONNECT_RETRY_MS));
     return await attempt();
   }).catch((e: unknown) => {
-    if (!/did not connect|Timeout .*exceeded/i.test(String((e as Error)?.message ?? e))) throw e;
-    // a first try that got as far as the socket says nothing against the token
-    if (print && !retried) setRefused(print, true);
-    if (retried) throw e;
+    if (!notReached(e)) throw e;
+    // a try that got as far as the socket says nothing against the token
+    if (print && !hungUp) setRefused(print, true);
     throw new Error(
       token
-        ? "Chrome didn't let Keystand in. Usually the Playwright Extension's token changed: run  keystand pair playwright"
+        ? "Keystand couldn't connect to your Chrome. Try again. If it keeps happening, run  keystand pair playwright"
         : "Keystand has no token for this Chrome's Playwright Extension: run  keystand pair playwright",
     );
   });
