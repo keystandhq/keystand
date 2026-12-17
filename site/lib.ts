@@ -591,8 +591,8 @@ pre.code code{white-space:pre}
 .prop-len::before{content:"\\25B6\\FE0E ";font-size:9px}
 :root{--hdr:84px}
 html{scroll-padding-top:var(--hdr)}
-/* Phones (the golf site's paging): each value prop is exactly one screen (svh, not dvh: dvh moves with
-   the address bar; less the slim header and the tab bar, which never cover it), the video takes what the text leaves, and on touch the browser snaps to a whole section, never
+/* Phones (the golf site's paging): each value prop is exactly one screen (dvh, the height there is right now: with
+   svh the next section peeked in by ~10% as soon as the address bar collapsed; svh is only the fallback; less the slim header and the tab bar, which never cover it), the video takes what the text leaves, and on touch the browser snaps to a whole section, never
    skipping one (scroll-snap-stop). A mouse wheel gets no snapping (it fought mandatory snapping), and a section that
    can't fit a very small screen is taller than it and scrolls freely, as the spec allows. */
 .prop{--gut:20px}
@@ -624,11 +624,11 @@ html{scroll-padding-top:var(--hdr)}
 }
 @media(max-width:340px){.nav-gh{display:none}}
 @media(max-width:859px){
-  .prop{height:calc(100svh - var(--hdr) - var(--tabbar));min-height:480px;box-sizing:border-box;padding:14px 0 10px;overflow:hidden}
+  .prop{height:calc(100svh - var(--hdr) - var(--tabbar));height:calc(100dvh - var(--hdr) - var(--tabbar));min-height:480px;box-sizing:border-box;padding:14px 0 10px;overflow:hidden}
   .prop>.wrap{height:100%}
-  .prop-grid{height:100%;grid-template-rows:auto auto auto minmax(120px,1fr) auto}
-  .prop-tag{margin-bottom:8px}
-  .prop h2{font-size:clamp(22px,6.4vw,28px);margin-bottom:8px}
+  .prop-grid{height:100%;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"h tag" "copy copy" "video video" "cap cap";grid-template-rows:auto auto minmax(120px,1fr) auto}
+  .prop-tag{justify-self:end;align-self:center;margin:0 0 8px 8px;font-size:10px;letter-spacing:.06em;padding:2px 7px}
+  .prop h2{font-size:clamp(19px,5.6vw,26px);margin-bottom:8px}
   .prop .prop-copy{font-size:clamp(14px,3.9vw,15.5px);line-height:1.45;margin-bottom:8px}
   /* the video runs edge to edge (the stage cancels the text gutter) at the clip's own 4:5, as big as the space left
      allows. Never cropped: checked frame by frame, the clips zoom in until the key list's row numbers sit 3px from
@@ -926,9 +926,9 @@ th{font:var(--ks-text-label);text-transform:uppercase;letter-spacing:.08em;color
  .wrap{padding:0 16px}
  .hero{padding:16px 0 0}
  .hero-sub{font-size:15.5px;line-height:1.45;margin:10px 0 14px}
- .hero-grid{gap:4px;grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr;min-height:calc(100svh - var(--hdr) - var(--tabbar) - 62px)}
+ .hero-grid{gap:4px;grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr;min-height:calc(100svh - var(--hdr) - var(--tabbar) - 62px);min-height:calc(100dvh - var(--hdr) - var(--tabbar) - 62px)}
  .hero{overflow-x:clip}
- .hero-art{width:auto;max-width:none;justify-self:center;height:clamp(150px,calc(100svh - var(--hdr) - var(--tabbar) - 246px),86vw)}
+ .hero-art{width:auto;max-width:none;justify-self:center;height:clamp(150px,calc(100svh - var(--hdr) - var(--tabbar) - 246px),86vw);height:clamp(150px,calc(100dvh - var(--hdr) - var(--tabbar) - 246px),86vw)}
  .term{font-size:12px;padding:14px}
  .pager{flex-direction:column}.pager a{max-width:none}
  .news div{grid-template-columns:1fr;gap:2px}
