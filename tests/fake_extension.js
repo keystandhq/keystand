@@ -104,6 +104,7 @@ globalThis.chrome = {
       return { ...tab };
     },
     query: async () => [{ ...tab }],
+    reload: async () => {},
     remove: async () => {},
   },
   windows: { update: async () => ({}) },

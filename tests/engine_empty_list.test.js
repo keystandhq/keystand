@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const src = fs.readFileSync(path.join(__dirname, "../extension/engine.js"), "utf8");
-const RE = eval(src.match(/function emptyListMessages\(\) \{[\s\S]*?const RE = (\/.*\/i);/)[1]);
+const RE = eval(src.match(/function emptyListMessages\(\) \{[\s\S]*?const RE =\s*(\/.*\/i);/)[1]);
 
 test("an empty keys list is recognised", () => {
   for (

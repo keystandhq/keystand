@@ -3,7 +3,7 @@
 // State's profile folders, names and signed-in emails, and whether the extension's folder is there.
 import * as fs from "../core/fs.ts";
 import { join } from "../core/path.ts";
-import { powershellPath } from "../core/platform.ts";
+import { processes } from "../helper/chromeprocs.ts";
 
 export const PW_EXTENSION_ID = "mmlmfjhmonkocbjadbfplnigmagldckm";
 export const PW_STORE_URL = `https://chromewebstore.google.com/detail/playwright-extension/${PW_EXTENSION_ID}`;
@@ -65,23 +65,6 @@ export function userDataDirsIn(commandLines: string): string[] {
     if (d && /^([A-Za-z]:[\\/]|\/)/.test(d)) out.add(d);
   }
   return [...out];
-}
-
-async function processes(os: string): Promise<string> {
-  const [cmd, args] = os === "windows"
-    ? [powershellPath() ?? "powershell", [
-      "-NoProfile",
-      "-NonInteractive",
-      "-Command",
-      `Get-CimInstance Win32_Process -Filter "Name='chrome.exe' OR Name='chromium.exe'" | ForEach-Object { $_.CommandLine }`,
-    ]]
-    : ["ps", ["-axww", "-o", "args="]];
-  try {
-    const o = await new Deno.Command(cmd, { args, stdin: "null", stdout: "piped", stderr: "null" }).output();
-    return o.success ? new TextDecoder().decode(o.stdout) : "";
-  } catch {
-    return ""; // the standard folders are still looked in
-  }
 }
 
 export function realChromeSystem(): ChromeSystem {
