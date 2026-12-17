@@ -327,7 +327,7 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }): Promise<Res> {
   }
   let pwProfile: string | null = null;
   if (pwBrowser) {
-    const p = pwProfileFor(await readBrowser(h.o.home), {
+    const p = await pwProfileFor(await readBrowser(h.o.home), {
       named: typeof b.profile === "string" && b.profile ? b.profile : null,
     });
     if ("error" in p) return [409, { error: p.error, kind: "profile" }];
@@ -924,7 +924,9 @@ async function revokeOnSiteRun(
   let want = revokeProfile(h, e);
   let pwProfile: string | null = null;
   if (pwBrowser) {
-    const p = pwProfileFor(await readBrowser(h.o.home), { made: typeof e.profile === "string" ? e.profile : null });
+    const p = await pwProfileFor(await readBrowser(h.o.home), {
+      made: typeof e.profile === "string" ? e.profile : null,
+    });
     if ("error" in p) return [409, { error: p.error, kind: "profile" }];
     pwProfile = p.profile;
   }
@@ -1044,7 +1046,10 @@ export async function matchRoute(h: Helper, b: Obj): Promise<Res> {
       typeof b.cwd === "string" && isAbsolute(b.cwd) ? b.cwd : null,
     );
     const pwp = pwBrowser
-      ? pwProfileFor(await readBrowser(h.o.home), { made: typeof e.profile === "string" ? e.profile : null })
+      ? await pwProfileFor(await readBrowser(h.o.home), {
+        named: typeof b.profile === "string" && b.profile ? b.profile : null,
+        made: typeof e.profile === "string" ? e.profile : null,
+      })
       : { profile: null };
     if ("error" in pwp) return [409, { error: pwp.error, kind: "profile" }];
     const rt = pwBrowser ? { target: null, error: null } as const : await h.route(revokeProfile(h, e), e.site, null);
