@@ -657,3 +657,32 @@ Deno.test({
     }
   },
 });
+
+Deno.test({
+  name: "helper: ending a session that saw hidden instructions doesn't unlock the site",
+  sanitizeOps: false,
+  sanitizeResources: false,
+  fn: async () => {
+    const t = await boot();
+    try {
+      let r = await t.asCli("POST", "/session/start", { site: "mockdash" });
+      assertEquals(r.status, 200, JSON.stringify(r.body));
+      t.h.sessions.get(r.body.session)!.hostile = "hidden text";
+      r = await t.asCli("POST", "/session/end", { session: r.body.session });
+      assertEquals(t.h.sessions.size, 0);
+      r = await t.asCli("POST", "/session/start", { site: "mockdash" });
+      assertEquals([r.status, t.h.sessions.get(r.body.session)!.hostile], [200, "hidden text"]);
+    } finally {
+      await t.stop();
+    }
+  },
+});
+
+Deno.test("an emailed code's sender must be the site's own domain, on two-part suffixes too", async () => {
+  const { senderFitsSite } = await import("../../src/helper/signindrive.ts");
+  for (const tld of ["ne.jp", "or.jp", "me.uk", "id.au", "co.uk"]) {
+    assert(!senderFitsSite(`noreply${"@"}victim.${tld}`, [`evil.${tld}`]), tld);
+    assert(senderFitsSite(`noreply${"@"}mail.ours.${tld}`, [`console.ours.${tld}`]), tld);
+  }
+  assert(senderFitsSite(`noreply${"@"}mail.groq.com`, ["console.groq.com"]));
+});

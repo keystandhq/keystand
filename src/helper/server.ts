@@ -1248,6 +1248,7 @@ export class Helper {
       }
       case "/session/end": {
         const s = this.session(b.session);
+        if (s?.hostile) this.hostileFor(s.site); // the site stays locked for the next session
         if (s) await this.closeSessionTab(s); // tab hygiene: the work tab goes with the session (docs/tabs.md §6)
         if (s) this.sessions.delete(s.id);
         if (s && this.current === s.id) this.current = null;
@@ -1622,7 +1623,10 @@ export class Helper {
     const paged = ["snapshot", "look", "open", "click", "fill", "openlink", "rowclick"].includes(cmd);
     // §5.2: sanitizeSnapshot / classifyText with the extension's hidden-text probe, BEFORE refs are kept for recording
     const data: Obj = paged ? sanitizePage(r.data ?? {}, cmd) : r.data ?? {};
-    if (cmd === "snapshot" || cmd === "look") p3.notePage(s, data);
+    if (cmd === "snapshot" || cmd === "look") {
+      p3.notePage(s, data);
+      if (s.hostile) this.hostileFor(s.site); // remembered now: ending this session next must not forget it
+    }
     if (cmd === "snapshot" && data.status === "ok") {
       s.snap = { epoch: data.epoch ?? null, url: data.url ?? null, refs: data.refs ?? {}, signin: !!data.signin };
     }

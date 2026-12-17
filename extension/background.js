@@ -1382,6 +1382,10 @@ async function inPage(tabId, func, arg) {
   if (func === listKeyRows && tabKeyRe.has(tabId)) arg = { ...(arg || {}), keyRe: tabKeyRe.get(tabId) };
   const [res] = await withDeadline(chrome.scripting.executeScript({ target: { tabId }, world: "MAIN", func, args: [arg ?? null] }), INPAGE_MS, "the page");
   if (res && res.error) throw new Error(String(res.error.message || res.error));
+  // the key has been read: what the page's Copy button gave clipboard-hook.js must not stay where page scripts can read it
+  if (func === readKey && res && res.result) {
+    await chrome.scripting.executeScript({ target: { tabId }, world: "MAIN", func: () => { if (Array.isArray(window.__keystandClip)) window.__keystandClip.length = 0; } }).catch(() => {});
+  }
   return res && res.result;
 }
 

@@ -125,3 +125,25 @@ test("readKey never reads a sign-in password field (Chrome-filled or autocomplet
   mini.install(["body", ["input", { type: "password", value: KEY, "is:autofill": true }]]);
   assert.ok(!engine.markPreMint({ prefix: "zz_" }).includes(KEY), "the before-mint picture doesn't read it either");
 });
+
+test("clipboard-hook: what was copied during a run is emptied when the hold ends", async () => {
+  const timers = [];
+  const window = { confirm: () => true, alert: () => {}, postMessage: () => {} };
+  const clipboard = { writeText: async () => {}, write: async () => {} };
+  let now = 1000;
+  const ctx = { window, navigator: { clipboard }, location: { origin: "https://app.example.com" },
+    Date: { now: () => now }, setTimeout: (f) => timers.push(f),
+    document: { addEventListener: () => {}, getSelection: () => "" } };
+  vm.createContext(ctx);
+  vm.runInContext(EXT("clipboard-hook.js"), ctx);
+  window.__ksClipHold(180000);
+  await clipboard.writeText(FAKE);
+  assert.strictEqual(window.__keystandClip.length, 1);
+  now += 180001;
+  timers.forEach((f) => f());
+  assert.strictEqual(window.__keystandClip.length, 0);
+});
+
+test("background: a successful readKey empties the page's copied-text list", () => {
+  assert.match(EXT("background.js"), /func === readKey && res && res\.result[\s\S]{0,260}__keystandClip\.length = 0/);
+});

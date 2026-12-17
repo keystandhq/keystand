@@ -113,7 +113,9 @@ export function loginAnswer(d: Obj, learning: boolean): Obj {
 /** The part of a host that names its owner, roughly: the last two labels, or three under a two-part suffix (co.uk). */
 function baseDomain(host: string): string {
   const l = host.toLowerCase().replace(/\.$/, "").split(".");
-  const two = l.length > 2 && l[l.length - 1].length === 2 && /^(co|com|net|org|gov|ac|edu)$/.test(l[l.length - 2]);
+  const two = l.length > 2 && l[l.length - 1].length === 2 &&
+    /^(co|com|net|org|gov|ac|edu|ne|or|go|gob|gouv|me|ltd|plc|id|in|sch|nom|res|gen|biz|info)$/
+      .test(l[l.length - 2]);
   return l.slice(two ? -3 : -2).join(".");
 }
 

@@ -22,7 +22,12 @@
   const held = () => Date.now() < holdUntil;
   try {
     Object.defineProperty(window, "__ksClipHold", {
-      value: (ms) => { holdUntil = Date.now() + Math.max(0, Math.min(Number(ms) || 0, 180000)); return true; },
+      value: (ms) => {
+        holdUntil = Date.now() + Math.max(0, Math.min(Number(ms) || 0, 180000));
+        // a run that never reads the key (it failed) still doesn't leave it here: emptied when the hold ends
+        if (typeof setTimeout === "function") setTimeout(() => { if (!held() && window.__ksLearnClip !== true) window.__keystandClip.length = 0; }, holdUntil - Date.now() + 50);
+        return true;
+      },
       writable: false, configurable: false, enumerable: false,
     });
   } catch (_) {}

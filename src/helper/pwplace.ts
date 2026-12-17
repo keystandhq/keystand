@@ -117,7 +117,8 @@ export async function writePlace(p: PwPlace, token: string): Promise<string | nu
   return (await readPlace(p)) === token ? null : "it was written but didn't read back the same";
 }
 
-/** The default home of a new pairing's token on every OS: one user-level file, `<home>/playwright.json` (Chrome profile -> token,
+/** Where a new pairing's token goes when there is no OS vault or it can't be written (the default is the Keychain,
+ * Windows Credential Manager or secret-tool): one user-level file, `<home>/playwright.json` (Chrome profile -> token,
  * 0600, owner-only on Windows; the folder 0700), read by every command whatever folder it runs in. */
 export const userPlace = (home: string, profile: string, chromeDir: string | null = null): PwPlace => ({
   kind: "user",
