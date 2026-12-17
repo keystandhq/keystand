@@ -21,11 +21,16 @@ function binaryPath(name) {
 
 module.exports = function run(name) {
   const bin = binaryPath(name);
-  let r = spawnSync(bin, process.argv.slice(2), { stdio: "inherit" });
+  // keystand-playwright ships beside these two and they find it by name, but npm only links the two into PATH
+  const path = require("node:path");
+  const env = { ...process.env };
+  const key = Object.keys(env).find((k) => k.toUpperCase() === "PATH") || "PATH";
+  env[key] = [env[key], path.dirname(bin)].filter(Boolean).join(path.delimiter);
+  let r = spawnSync(bin, process.argv.slice(2), { stdio: "inherit", env });
   if (r.error && r.error.code === "EACCES") {
     // some package managers drop the executable bit
     fs.chmodSync(bin, 0o755);
-    r = spawnSync(bin, process.argv.slice(2), { stdio: "inherit" });
+    r = spawnSync(bin, process.argv.slice(2), { stdio: "inherit", env });
   }
   if (r.error) {
     process.stderr.write(`keystand: could not start ${bin}: ${r.error.message}\n`);
