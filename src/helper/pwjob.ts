@@ -51,6 +51,12 @@ const ENV_ALLOW = [
   "USERNAME",
   "USER",
   "LANG",
+  // Linux: a runner that has to start Chrome (it was closed) needs the desktop session, or Chrome opens nothing
+  "DISPLAY",
+  "WAYLAND_DISPLAY",
+  "XAUTHORITY",
+  "XDG_RUNTIME_DIR",
+  "DBUS_SESSION_BUS_ADDRESS",
   PW_TOKEN_ENV,
   "DOPPLER_TOKEN",
   "DOPPLER_CONFIG_DIR",

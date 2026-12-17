@@ -1,3 +1,4 @@
+import { flagsFor, PROFILES } from "../../src/permissions.ts";
 // `keystand get` follows the pairing: the last pairing (browser.json) or a project's .keystand.json "browser" picks the
 // browser; Playwright runs as a child (tools/pw_job.ts under deno) that is given one job and answers one JSON line.
 import { assert, assertEquals } from "./_assert.ts";
@@ -370,5 +371,16 @@ Deno.test("pairedProfileEmail: the paired profile's Google account comes from Ch
     else Deno.env.set("KEYSTAND_HOME", old);
     await Deno.remove(home, { recursive: true }).catch(() => {});
     await Deno.remove(chrome, { recursive: true }).catch(() => {});
+  }
+});
+
+Deno.test("childEnv keeps the desktop session, so the runner can start a closed Chrome on Linux", () => {
+  const session = ["DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"];
+  const helper = flagsFor(PROFILES["phase4-helper"]).find((f) => f.startsWith("--allow-env=")) ?? "";
+  for (const n of session) {
+    const e = childEnv((k) => (k === n ? "x" : undefined));
+    if (e[n] !== "x") throw new Error(`${n} is not passed to the runner`);
+    // the compiled helper must also be allowed to read it, or it reads as absent
+    if (!helper.slice(12).split(",").includes(n)) throw new Error(`the helper may not read ${n}`);
   }
 });

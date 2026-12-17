@@ -276,7 +276,13 @@ const NET4 = [HELPER_NEXT, FEED_HOST, ...CHECK_HOSTS, ...API_MINT_HOSTS, ...STOR
  * playwright --runner` (tools/pw_job.ts, a cleared environment, the job on stdin) and passes it only these: the extension's
  * token, deno's cache folder and the system drive. The CLI reads the token only in `pair playwright` (to see it is there). */
 export const PLAYWRIGHT_RUN = ["deno", "keystand-playwright"];
-export const PLAYWRIGHT_ENV = ["PLAYWRIGHT_MCP_EXTENSION_TOKEN", "DENO_DIR", "SystemDrive"];
+export const PLAYWRIGHT_ENV = [
+  "PLAYWRIGHT_MCP_EXTENSION_TOKEN",
+  "DENO_DIR",
+  "SystemDrive",
+  "WAYLAND_DISPLAY",
+  "XAUTHORITY",
+];
 
 /** Phase 4 CLI (`keystand`): as in the Python build, the stores, the ledger (SQLite + ledger.json) and the
  * local scan run in this process; only browser jobs go to the helper. Exception to plan §0 until Phase 6 splits the
