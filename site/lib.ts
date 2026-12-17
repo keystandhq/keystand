@@ -167,6 +167,7 @@ ${
   <a href="/privacy/">Privacy</a>
   <a href="/docs/">Docs</a>
   <a href="/docs/security/">Security</a>
+  <a href="/status/">Status</a>
   <a href="/free-ai-api-keys/">Free tiers</a>
   <a href="/llms.txt">llms.txt</a>
   <a href="${GITHUB_URL}">GitHub</a>
@@ -276,12 +277,21 @@ if(box&&cards.length){
   }).catch(()=>{});
   box.addEventListener("submit",e=>{
     const first=cards.find(c=>!c.hidden),a=first&&(first.matches("a")?first:first.querySelector("a"));
-    if(a&&input.value.trim()){e.preventDefault();location.href=a.href}
+    if(a&&input.value.trim()){e.preventDefault();went(a.href);location.href=a.href}
   });
   input.addEventListener("input",run);
   const q=new URLSearchParams(location.search).get("q");if(q)input.value=q;
   run();
 }
+// anonymous search counts (docs/telemetry.md "The website"): the path of the page a search led to, or "no-result".
+// Never what was typed.
+let missed=0;
+const counted=t=>{try{if(location.hostname!=="keystand.dev"||navigator.globalPrivacyControl||navigator.doNotTrack==="1")return;
+  navigator.sendBeacon("https://telemetry.keystand.dev/v1/search",t)}catch{}};
+const miss=(none)=>{clearTimeout(missed);if(none)missed=setTimeout(()=>counted("no-result"),1500)};
+const went=h=>{clearTimeout(missed);const u=new URL(h,location.href);if(u.origin===location.origin)counted(u.pathname)};
+document.addEventListener("click",e=>{const a=e.target.closest&&e.target.closest(".hs-results a, [data-docs-results] a, [data-site] a, a[data-site]");
+  if(a&&(a.closest(".hs-results, [data-docs-results]")||(hsInput&&hsInput.value.trim())))went(a.href)},true);
 // header search results, as you type: API key pages, docs sections and the site's own pages
 if(hs&&hsInput){
   const list=el("div",{className:"hs-results",hidden:true});hs.append(list);
@@ -296,7 +306,7 @@ if(hs&&hsInput){
     .sort((a,b)=>b[1]-a[1]).slice(0,n).map(x=>x[0]);
   const run=async()=>{
     const me=++seq,words=hsInput.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    if(!words.length){list.hidden=true;list.replaceChildren();return}
+    if(!words.length){miss(false);list.hidden=true;list.replaceChildren();return}
     const[sites,docs]=await load();if(me!==seq)return;
     const apis=Object.entries(sites&&sites.sites||{}).map(([id,s])=>({t:s.name||id,u:"/get/"+id+"/",s:s.envVar||"",k:[id,s.category,s.envVar,...(s.aliases||[])].join(" ")}));
     const groups=[["APIs",pick(apis,words,6)],["Docs",pick((docs||[]).map(d=>({t:d.title,u:d.url,s:d.page,k:d.page+" "+d.text})),words,5)],["Pages",pick(PAGES.map(([t,u,k])=>({t,u,s:"",k})),words,3)]];
@@ -306,6 +316,7 @@ if(hs&&hsInput){
     for(const[name,items]of groups){if(!items.length)continue;
       list.append(el("p",{textContent:name}));
       for(const d of items)list.append(el("a",{href:d.u},el("strong",{textContent:d.t}),el("span",{textContent:d.s||""})))}
+    miss(!list.children.length);
     if(!list.children.length)list.append(el("p",{className:"none",textContent:"No results"}));
     list.hidden=false;
   };
@@ -316,9 +327,43 @@ if(hs&&hsInput){
     const links=$$("a",list);if(!links.length)return;
     if(e.key==="ArrowDown"||e.key==="ArrowUp"){e.preventDefault();
       sel=(sel+(e.key==="ArrowDown"?1:-1)+links.length)%links.length;links.forEach((l,i)=>l.classList.toggle("on",i===sel));links[sel].scrollIntoView({block:"nearest"})}
-    else if(e.key==="Enter"){e.preventDefault();location.href=links[sel<0?0:sel].href}
+    else if(e.key==="Enter"){e.preventDefault();const to=links[sel<0?0:sel].href;went(to);location.href=to}
   });
   document.addEventListener("pointerdown",e=>{if(!hs.contains(e.target))list.hidden=true});
+}
+// the status page: public totals from telemetry.keystand.dev. Nothing is green until fresh data says so.
+const stp=$("[data-status-url]");
+if(stp){
+  const line=$("[data-status-line]",stp),when=$("[data-status-when]",stp),ul=$("[data-status-list]",stp);
+  const WORD={working:"Working",broken:"Not working",quiet:"Not enough runs"},RANK={broken:0,working:1,quiet:2};
+  const ago=ms=>{const m=Math.round(ms/60000);return m<1?"just now":m<60?m+" min ago":m<2880?Math.round(m/60)+" hours ago":Math.round(m/1440)+" days ago"};
+  const paint=(sites,off)=>{
+    const rows=$$("[data-status-site]",ul);
+    for(const li of rows){const d=sites[li.dataset.statusSite];
+      const st=off?"unknown":d&&WORD[d.state]?d.state:"quiet";
+      li.dataset.state=st;
+      $(".st-chip",li).textContent=off?"Unknown":WORD[st];
+      $(".st-note",li).textContent=!off&&d&&d.runs?d.runs+" runs in 24 hours":""}
+    rows.sort((a,b)=>(RANK[a.dataset.state]??3)-(RANK[b.dataset.state]??3)||a.dataset.name.localeCompare(b.dataset.name)).forEach(li=>ul.append(li));
+  };
+  const down=()=>{stp.dataset.status="down";paint({},true);
+    line.textContent="We can't load the status right now, so we don't know how the sites are doing. Try again in a few minutes.";
+    when.textContent="Last updated: unknown"};
+  const load=()=>fetch(stp.dataset.statusUrl,{signal:AbortSignal.timeout(10000)}).then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>{
+    const t=Date.parse(j&&j.updated);
+    if(!j||j.schema!=="keystand.status/1"||!j.sites||!t)throw 0;
+    const age=Date.now()-t,stale=age>3600000;
+    when.textContent="Last updated "+ago(Math.max(age,0))+" ("+new Date(t).toLocaleString([],{dateStyle:"medium",timeStyle:"short"})+")";
+    const over=Object.fromEntries(Object.entries(j.sites).filter(([,d])=>d.override));
+    paint(stale?{}:j.receiving?j.sites:over,stale);
+    const n=$$('[data-state="broken"]',ul).length;
+    stp.dataset.status=stale?"stale":!j.receiving&&!n?"empty":n?"problems":"ok";
+    line.textContent=stale?"This status is out of date, so we don't know how the sites are doing right now."
+      :n?"Keystand isn't working on "+n+(n===1?" site":" sites")+" right now."
+      :!j.receiving?"No runs were reported in the last 24 hours, so there's nothing to say yet."
+      :"No problems reported in the last 24 hours.";
+  }).catch(down);
+  load();setInterval(load,300000);
 }
 // docs menu starts closed on phones
 if(matchMedia("(max-width:900px)").matches)$$(".docs-side details").forEach(d=>d.open=false);
@@ -330,12 +375,13 @@ if(ds){
   const load=()=>idx||(idx=fetch("/docs/search.json").then(r=>r.json()));
   const run=async()=>{
     const q=input.value.trim().toLowerCase();sel=-1;list.replaceChildren();
-    if(!q){list.hidden=true;return}
+    if(!q){miss(false);list.hidden=true;return}
     const words=q.split(/\\s+/),all=await load();
     const hits=all.map(d=>{const t=d.title.toLowerCase(),b=d.text.toLowerCase();
       if(!words.every(w=>t.includes(w)||b.includes(w)))return null;
       return[d,words.reduce((s,w)=>s+(t.includes(w)?10:0)+(b.includes(w)?1:0),0)]}).filter(Boolean)
       .sort((a,b)=>b[1]-a[1]).slice(0,8);
+    miss(!hits.length);
     if(!hits.length)list.append(el("li",{className:"none",textContent:"No results"}));
     for(const[d]of hits)list.append(el("li",{},el("a",{href:d.url},el("strong",{textContent:d.title}),el("span",{textContent:d.page}))));
     list.hidden=false;
@@ -346,7 +392,7 @@ if(ds){
     const links=$$("a",list);
     if(e.key==="ArrowDown"||e.key==="ArrowUp"){e.preventDefault();if(!links.length)return;
       sel=(sel+(e.key==="ArrowDown"?1:-1)+links.length)%links.length;links.forEach((l,i)=>l.classList.toggle("on",i===sel));links[sel].scrollIntoView({block:"nearest"})}
-    else if(e.key==="Enter"){e.preventDefault();const l=links[sel<0?0:sel];if(l)location.href=l.href}
+    else if(e.key==="Enter"){e.preventDefault();const l=links[sel<0?0:sel];if(l){went(l.href);location.href=l.href}}
     else if(e.key==="Escape"){input.value="";run()}
   });
 }
@@ -946,6 +992,24 @@ th{font:var(--ks-text-label);text-transform:uppercase;letter-spacing:.08em;color
 .callout-warn{background:var(--ks-warn-tint)}
 .from{font-size:13px;color:var(--ks-muted);margin:-4px 0 16px}
 .from a{color:var(--ks-muted)}
+/* status page */
+.st-head{margin-top:36px}
+.st-line{margin:20px 0 4px;padding:14px 18px;border-radius:var(--ks-radius-md);background:var(--ks-surface-1);color:var(--ks-ink);font-weight:600}
+[data-status="ok"] .st-line{background:var(--ks-ok-tint)}
+[data-status="problems"] .st-line{background:var(--ks-danger-tint)}
+[data-status="stale"] .st-line,[data-status="down"] .st-line{background:var(--ks-warn-tint)}
+.st-when{font-size:13px;color:var(--ks-muted);margin-bottom:20px}
+.st-list{list-style:none;margin:0;padding:0;border:1px solid var(--ks-line);border-radius:var(--ks-radius-lg);overflow:hidden}
+.st-list li{display:flex;align-items:center;gap:12px;padding:10px 14px;min-height:52px}
+.st-list li+li{border-top:1px solid var(--ks-line)}
+.st-list a{color:var(--ks-ink);font-weight:600;text-decoration:none;min-width:0;overflow-wrap:anywhere}
+.st-list a:hover{text-decoration:underline}
+.st-note{margin-left:auto;font-size:12.5px;color:var(--ks-muted);text-align:right}
+.st-chip{flex:none;padding:3px 10px;border-radius:var(--ks-radius-pill);font-size:12.5px;font-weight:600;background:var(--ks-surface-2);color:var(--ks-muted)}
+[data-state="working"] .st-chip{background:var(--ks-ok-tint);color:var(--ks-ok)}
+[data-state="broken"] .st-chip{background:var(--ks-danger-tint);color:var(--ks-danger)}
+.st-how{font-size:14px;color:var(--ks-muted);margin:20px 0 56px;max-width:46rem}
+@media(max-width:520px){.st-note{display:none}.st-chip{margin-left:auto}}
 /* footer */
 .foot{border-top:1px solid var(--ks-line);padding:20px 0 28px;color:var(--ks-muted);font-size:13.5px}
 .foot-in{display:flex;flex-wrap:wrap;gap:16px;align-items:center}

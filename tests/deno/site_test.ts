@@ -834,3 +834,23 @@ Deno.test("homepage: the works-with panel names every store Keystand can write t
   const missing = Object.keys(STORES).filter((n) => !listed.has(n) && n !== "wincred");
   assertEquals(missing, []);
 });
+
+Deno.test("the status page is built knowing nothing, takes its states from data, and the CSP lets it ask", () =>
+  withSite(async (out) => {
+    const html = await read(out, "status/index.html");
+    assert(html.includes('data-status-url="https://telemetry.keystand.dev/v1/status"'));
+    const rows = [...html.matchAll(/data-status-site="[^"]+" data-name="[^"]*" data-state="([a-z]+)"/g)];
+    assert(rows.length > 20);
+    assert(rows.every((m) => m[1] === "unknown"), "no state, and so no green, before the data arrives");
+    assert(html.includes("Last updated: unknown"));
+    const main = html.slice(html.indexOf("<main"), html.indexOf("</main>"));
+    assert(!/helper/i.test(main));
+    assert((await read(out, "sitemap.xml")).includes("/status/"));
+    assert(/connect-src [^;]*https:\/\/telemetry\.keystand\.dev/.test(await read(out, "_headers")));
+    const js = await read(out, "site.js");
+    assert(
+      js.includes('counted("no-result")') && js.includes("counted(u.pathname)"),
+      "search counts: a path or no-result",
+    );
+    assertEquals([...js.matchAll(/counted\(/g)].length, 2, "nothing else is counted, so nothing typed can be");
+  }));
