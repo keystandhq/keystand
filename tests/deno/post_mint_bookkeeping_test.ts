@@ -215,3 +215,18 @@ for (
     }
   });
 }
+
+fakeTest("get: a new row whose mask pins nothing is left unpinned, so the name-alone revoke can apply", async (f) => {
+  const row = { display: "fakeA0**************fa", text: "keystand-x me@example.com Revoke", ids: [], textIds: [] };
+  const s = await setup(f.home, [row]);
+  try {
+    const [code, body] = await s.get();
+    assertEquals(code, 200, JSON.stringify(body));
+    const e = (await s.rows())[0];
+    // a "certain" record with no siteKeyId and no rowBy would hide the key from nameAlonePin
+    assert(!e.siteRecord?.confidence || e.siteRecord.siteKeyId || e.siteRecord.rowBy, JSON.stringify(e.siteRecord));
+    assert(!e.row || e.siteRecord, "no EXACT grade without a pin");
+  } finally {
+    await s.h.stop();
+  }
+});

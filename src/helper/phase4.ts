@@ -783,19 +783,25 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }, onKey: (kid: string
             e.rehearsal = { found: seen.rehearsal.found === true, ...(lu ? { listUrl: lu } : {}) };
           }
           if (pinned) {
-            e.siteRecord = siteRecord(newRows[0], "diff-at-creation", "certain", {
+            const rec = siteRecord(newRows[0], "diff-at-creation", "certain", {
               rows: rowMatch || byId ? null : after,
               key,
               rowMatch,
             });
-            e.row = { grade: "EXACT", evidence: ["creation-diff"] };
-            if (!e.siteRecord.rowBy && textId) {
-              e.siteRecord.textId = textId;
-              e.siteRecord.rowBy = "textId";
+            if (!rec.rowBy && textId) {
+              rec.textId = textId;
+              rec.rowBy = "textId";
             }
-            // the list the new row was on (per-account ids in its path): a revoke opens it (listUrlOf validates)
-            const lu = listUrlOf(seen.listUrl, recipe, key);
-            if (lu) e.siteRecord.listUrl = lu;
+            // A "certain" record that pins nothing (no site id, no unique display, no row text) is no identity, and
+            // would keep the name-alone revoke (sitekeys.ts nameAlonePin) from ever applying. Leave the key unpinned:
+            // the rehearsal's listUrl and the random name then decide, under the same two conditions.
+            if (rec.siteKeyId || rec.rowBy) {
+              e.siteRecord = rec;
+              e.row = { grade: "EXACT", evidence: ["creation-diff"] };
+              // the list the new row was on (per-account ids in its path): a revoke opens it (listUrlOf validates)
+              const lu = listUrlOf(seen.listUrl, recipe, key);
+              if (lu) e.siteRecord.listUrl = lu;
+            }
           } else if (existingPin) {
             // The key was already there (readKey.existing), not made by a diff: the page's one row, read from, is its own.
             // Pinned by the site's own key id and graded STRONG (never certain: nothing was watched being created).
