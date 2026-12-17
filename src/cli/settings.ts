@@ -168,6 +168,10 @@ async function show(c: Ctx, asJson: boolean, profile: string | null) {
   if (asJson) {
     const settings: Obj = Object.fromEntries(P.NAMES.map((k) => [k, { value: vals[k], source: src[k] }]));
     settings.default_profile = { value: dp, source: dp ? "config" : "default" };
+    settings.background_tabs = {
+      value: d.background_tabs === true,
+      source: typeof d.background_tabs === "boolean" ? "config" : "default",
+    };
     c.out(JSON.stringify({ schema: P.SCHEMA, profile: who, settings, profiles: overrides }, null, 2));
     return 0;
   }
@@ -179,6 +183,15 @@ async function show(c: Ctx, asJson: boolean, profile: string | null) {
     c.out(
       `  ${"Default when none is named".padEnd(LABEL_W)} ${(dp ?? "none: ask which").padEnd(VALUE_W)} ${
         dim(`default_profile ${dp ?? "unset"} · ${dp ? "config" : "default"}`)
+      }`,
+    );
+  }
+  {
+    const dim = (t: string) => c.ui ? paint(c.ui, t, "dim") : t;
+    const on = d.background_tabs === true;
+    c.out(
+      `  ${"Playwright runs in background tabs".padEnd(LABEL_W)} ${(on ? "on" : "off").padEnd(VALUE_W)} ${
+        dim(`background_tabs ${on ? "on" : "off"} · ${typeof d.background_tabs === "boolean" ? "config" : "default"}`)
       }`,
     );
   }
@@ -335,6 +348,33 @@ export function setAutonomy(c: Ctx, term: Term, choice: "1" | "2" | "3"): Promis
   });
 }
 
+/** `settings set background_tabs on|off` / `settings unset background_tabs`. How a Playwright run shows itself, not an
+ * approval: it works anywhere. Per machine. */
+async function cmdBackgroundTabs(c: Ctx, rest: string[], asJson: boolean, profile: string | null): Promise<number> {
+  const set = rest[0] === "set";
+  if (profile) {
+    c.err("keystand: background_tabs is per machine, not per Chrome profile: drop --profile");
+    return 2;
+  }
+  if (rest.length !== (set ? 3 : 2) || (set && rest[2] !== "on" && rest[2] !== "off")) {
+    c.err("keystand: usage: settings set background_tabs on|off");
+    return 2;
+  }
+  const next = { ...await readConfig(c.home) };
+  if (set) next.background_tabs = rest[2] === "on";
+  else delete next.background_tabs;
+  await fs.writeAtomic0600(join(c.home, "config.json"), dumps(next, { indent: 2 }) + "\n");
+  const on = next.background_tabs === true;
+  c.out(
+    asJson
+      ? JSON.stringify({ schema: P.SCHEMA, set: { background_tabs: on } })
+      : on
+      ? "background_tabs = on (Playwright runs work in background tabs: slower, and more steps fail)"
+      : "background_tabs = off (Playwright runs work in the foreground)",
+  );
+  return 0;
+}
+
 /** The Chrome profile spellings Keystand knows: sites/profiles files, per-profile settings, Playwright pairings. */
 async function knownForDefault(home: string, d: Obj): Promise<string[]> {
   const pw = pwPairings(await readBrowser(home)).flatMap((p) => [p.profile, ...(p.account ? [p.account] : [])]);
@@ -475,6 +515,9 @@ export async function cmdSettings(c: Ctx, rest: string[], flags: Record<string, 
     }
     if ((rest[0] === "set" || rest[0] === "unset") && rest[1] === "default_profile") {
       return await cmdDefaultProfile(c, term, rest, { asJson, profile, force });
+    }
+    if ((rest[0] === "set" || rest[0] === "unset") && rest[1] === "background_tabs") {
+      return await cmdBackgroundTabs(c, rest, asJson, profile);
     }
     if (rest[0] === "set") {
       const [, name, text] = rest;

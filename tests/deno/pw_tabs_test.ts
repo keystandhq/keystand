@@ -223,3 +223,31 @@ Deno.test("a connect leaves the front alone when the person is in Chrome already
   await held.release(0);
   assertEquals(d.given, []);
 });
+
+Deno.test("background tabs are asked for only with the setting on; the default is the foreground", async () => {
+  const home = await Deno.makeTempDir(), had = Deno.env.get("KEYSTAND_HOME");
+  Deno.env.set("KEYSTAND_HOME", home);
+  try {
+    for (const [config, want] of [[null, undefined], [false, undefined], [true, "true"]] as const) {
+      if (config !== null) await Deno.writeTextFile(`${home}/config.json`, JSON.stringify({ background_tabs: config }));
+      let sent: Record<string, string> = {};
+      useCore({
+        chromium: {
+          connectOverCDP: (_u: string, o: { headers: Record<string, string> }) => {
+            sent = o.headers;
+            const page = { url: () => "about:blank", isClosed: () => false, close: () => Promise.resolve() };
+            return Promise.resolve({ contexts: () => [{ pages: () => [page] }], close: () => Promise.resolve() });
+          },
+        },
+      });
+      await (await connect("acme")).close();
+      assertEquals(sent["x-playwright-extension-background"], want, String(config));
+      assertEquals(sent["x-playwright-extension-token"], "fake");
+    }
+  } finally {
+    useCore(null);
+    if (had === undefined) Deno.env.delete("KEYSTAND_HOME");
+    else Deno.env.set("KEYSTAND_HOME", had);
+    await Deno.remove(home, { recursive: true });
+  }
+});

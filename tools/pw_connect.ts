@@ -3,6 +3,7 @@
 // KEYSTAND_PW_CORE for a local copy), so nothing else in Keystand depends on it.
 import type { PwPage } from "../src/playwright/run.ts";
 import { findPwToken, realPwIO } from "../src/cli/browser.ts";
+import { backgroundTabs } from "../src/core/backgroundtabs.ts";
 
 // the pinned npm version (joined, so the pii check does not read name@version as an email address)
 const CORE = ["npm:playwright-core", "1.66.0"].join("@");
@@ -269,6 +270,8 @@ export async function connectExtension(
     retry?: boolean;
     /** closes the connect page a failed try left behind (tests pass a fake) */
     closeTab?: (relayId: string) => Promise<void>;
+    /** work in background tabs; the `background_tabs` setting when not given */
+    background?: boolean;
     /** how the front app is watched during a background connect (macOS; tests pass a fake, or their own browser's id) */
     front?: { io: FrontIO; browser?: string };
   } = {},
@@ -276,12 +279,11 @@ export async function connectExtension(
   const core = await loadCore();
   const token = o.token ?? (await findPwToken(o.profileDirectory ?? "Default", realPwIO(), keystandHome()))?.token; // where it was paired to, else the vault
   const headers: Record<string, string> = { "x-playwright-extension-client-name": "keystand" };
-  if (token) {
-    headers["x-playwright-extension-token"] = token;
-    // Chrome opens the run's tabs behind whatever the person is doing (only possible with a token: without one they
-    // have to see the connect page to press Connect)
-    headers["x-playwright-extension-background"] = "true";
-  }
+  // Only with the `background_tabs` setting on (and a token: without one the person has to see the connect page to press
+  // Connect): Chrome opens the run's tabs behind whatever they are doing. Otherwise a run works in the foreground.
+  const background = !!token && (o.background ?? backgroundTabs());
+  if (token) headers["x-playwright-extension-token"] = token;
+  if (background) headers["x-playwright-extension-background"] = "true";
   if (o.site) {
     // The extension gives a run only its own tabs (the connect tab, tabs it opens, tabs those open). When a run lets go
     // of a tab, the extension greys its group; asking to resume that title hands the tab to the next run, to close.
@@ -314,7 +316,7 @@ export async function connectExtension(
   // person closing the connect page. A ping that just times out is not repeated: the person is waiting for the answer.
   let hungUp = false;
   const watch = o.front ?? (!o.os && Deno.build.os === "darwin" ? { io: macFront } : null);
-  const held = token && watch ? await holdFront(watch.io, watch.browser) : null;
+  const held = background && watch ? await holdFront(watch.io, watch.browser) : null;
   const browser = await attempt().catch(async (e: unknown) => {
     hungUp = /Target page, context or browser has been closed/.test(String((e as Error)?.message ?? e));
     if (!token || !(hungUp || (notReached(e) && !o.retry))) throw e;

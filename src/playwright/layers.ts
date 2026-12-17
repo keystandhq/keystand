@@ -16,6 +16,7 @@
 // Nothing here reads page text into a result: the report is counts and fixed words (src/core/layers.ts).
 import { cleanLayers, type Layers } from "../core/layers.ts";
 import { urlOn } from "../core/pyurl.ts";
+import { backgroundTabs } from "../core/backgroundtabs.ts";
 import { callEngine, type RevokePage } from "./revoke_row.ts";
 import type { PwLocator } from "./run.ts";
 
@@ -37,6 +38,7 @@ export interface LayerPage extends Root {
   evaluate<T, A = undefined>(fn: (arg: A) => T, arg?: A): Promise<T>;
   on(ev: string, fn: (x: Any) => void): unknown;
   close?(o?: Any): Promise<void>;
+  bringToFront?(): Promise<void>;
   frames?(): Any[];
 }
 
@@ -78,6 +80,8 @@ export interface WatchOpts {
   domains: string[];
   /** a native confirm whose text contains this is accepted (a recipe's nativeConfirm) */
   nativeConfirm?: string | null;
+  /** work in background tabs; the `background_tabs` setting when not given */
+  background?: boolean;
   /** extension/engine.js, for the report; null = no report */
   engine: string | null;
 }
@@ -93,7 +97,7 @@ export interface LayerWatch {
   tidy(): Promise<void>;
   /** the control was not found for a while: close a promo modal or decline a banner; true if something was closed */
   clearOne(): Promise<boolean>;
-  /** before a press that isn't the create click: a link or form that would open a new tab on the recipe's domains opens in
+  /** with background tabs on, before a press that isn't the create click: a link or form that would open a new tab on the recipe's domains opens in
    * this tab instead (a new tab takes the person's active tab, and often the front, even for a background run) */
   sameTab(el: PwLocator): Promise<void>;
   /** what covers this control, if anything */
@@ -206,6 +210,7 @@ export function keepInTab(e: Element): void {
 
 export function watchLayers(first: LayerPage, o: WatchOpts): LayerWatch {
   let cur = first;
+  const background = o.background ?? backgroundTabs();
   const mine: LayerPage[] = [];
   const pending: LayerPage[] = [];
   let stop: string | null = null;
@@ -299,8 +304,8 @@ export function watchLayers(first: LayerPage, o: WatchOpts): LayerWatch {
           track(p);
           mine.push(p);
           cur = p;
-          // never brought to the front: it is driven where it is, behind whatever the person is doing
           n.followed++;
+          if (!background) await p.bringToFront?.().catch?.(() => {});
         } else if (!PROVIDER_RE.test(hostOf(u))) {
           await p.close?.().catch(() => {});
           n.closed++;
@@ -314,6 +319,7 @@ export function watchLayers(first: LayerPage, o: WatchOpts): LayerWatch {
       return (await dismissBanners()) > 0 || await closePromo();
     },
     async sameTab(el) {
+      if (!background) return;
       const to = await (el as Any).evaluate?.(newTabDestination).catch(() => null);
       // any other address is left as it is: it must not take the run's own tab off the recipe's domains
       if (typeof to !== "string" || !to.startsWith("https://") || !urlOn(to, o.domains)) return;

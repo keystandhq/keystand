@@ -117,3 +117,19 @@ Deno.test("settings set default_profile: needs a human typing yes; unset works a
   await cmdSettings(c, [], { "--json": true });
   assertEquals(JSON.parse(outs.join("\n")).settings.default_profile, { value: null, source: "default" });
 });
+
+Deno.test("settings set background_tabs: off by default, on and off without a terminal, shown in --json", async () => {
+  const { c, home, outs } = await ctx();
+  const shown = async () => {
+    outs.length = 0;
+    assertEquals(await cmdSettings(c, [], { "--json": true }), 0);
+    return JSON.parse(outs.join("\n")).settings.background_tabs;
+  };
+  assertEquals(await shown(), { value: false, source: "default" });
+  assertEquals(await cmdSettings(c, ["set", "background_tabs", "on"], {}, term(false)), 0);
+  assertEquals(await shown(), { value: true, source: "config" });
+  await Config.load(home);
+  assertEquals(await cmdSettings(c, ["set", "background_tabs", "maybe"], {}, term(false)), 2);
+  assertEquals(await cmdSettings(c, ["unset", "background_tabs"], {}, term(false)), 0);
+  assertEquals(await shown(), { value: false, source: "default" });
+});

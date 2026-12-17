@@ -115,7 +115,11 @@ pwTest({
 // no browser needed: what is asked of the page, and when
 Deno.test("layers: a press that would open a new tab on the recipe's domains is aimed at this tab; any other is left", async () => {
   const cur = { url: () => "https://demo.test/keys", on: () => {} } as unknown as LayerPage;
-  const w = watchLayers(cur, { domains: ["demo.test"], engine: null });
+  const off = watchLayers(cur, { domains: ["demo.test"], engine: null, background: false });
+  let asked = false;
+  await off.sameTab({ evaluate: () => Promise.resolve(void (asked = true)) } as Any);
+  assert(!asked, "with background tabs off the page is left as it is");
+  const w = watchLayers(cur, { domains: ["demo.test"], engine: null, background: true });
   for (
     const [to, changed] of [
       ["https://demo.test/keys/new", true],
@@ -138,26 +142,30 @@ Deno.test("layers: a press that would open a new tab on the recipe's domains is 
   }
 });
 
-Deno.test("layers: a followed tab is never brought to the front", async () => {
-  let fronted = 0;
-  let popup: (p: unknown) => void = () => {};
-  const first = {
-    url: () => "https://demo.test/keys",
-    on: (ev: string, fn: (p: unknown) => void) => {
-      if (ev === "popup") popup = fn;
-    },
-  } as unknown as LayerPage;
-  const w = watchLayers(first, { domains: ["demo.test"], engine: null });
-  popup({ url: () => "https://demo.test/second", on: () => {}, bringToFront: () => Promise.resolve(void fronted++) });
-  await w.settle();
-  assertEquals(w.counts().followed, 1);
-  assertEquals(fronted, 0);
+Deno.test("layers: a followed tab is brought to the front, except with background tabs on", async () => {
+  for (const background of [false, true]) {
+    let fronted = 0;
+    let popup: (p: unknown) => void = () => {};
+    const first = {
+      url: () => "https://demo.test/keys",
+      on: (ev: string, fn: (p: unknown) => void) => {
+        if (ev === "popup") popup = fn;
+      },
+    } as unknown as LayerPage;
+    const w = watchLayers(first, { domains: ["demo.test"], engine: null, background });
+    popup({ url: () => "https://demo.test/second", on: () => {}, bringToFront: () => Promise.resolve(void fronted++) });
+    await w.settle();
+    assertEquals(w.counts().followed, 1);
+    assertEquals(fronted, background ? 0 : 1);
+  }
 });
 
 pwTest({
   name: "layers: a target=_blank link and form on the recipe's domains open in the run's own tab",
   ignore: !HAVE,
   async fn() {
+    const home = await Deno.makeTempDir(), had = Deno.env.get("KEYSTAND_HOME");
+    await Deno.writeTextFile(`${home}/config.json`, JSON.stringify({ background_tabs: true }));
     for (
       const opener of [
         `<a href="/second" target="_blank">Open second</a>`,
@@ -171,11 +179,13 @@ pwTest({
       }, async (page, ctx) => {
         let opened = 0;
         ctx.on("page", () => opened++);
+        Deno.env.set("KEYSTAND_HOME", home);
         const r = await runPlan(page, plan([click("Open second"), mint("Go create")]), { mode: "canary" });
         assertEquals(r.status, "canary-ok", String(r.error));
         assertEquals(opened, 0, opener);
-      });
+      }).finally(() => had === undefined ? Deno.env.delete("KEYSTAND_HOME") : Deno.env.set("KEYSTAND_HOME", had));
     }
+    await Deno.remove(home, { recursive: true });
   },
 });
 
