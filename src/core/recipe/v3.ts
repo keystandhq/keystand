@@ -181,6 +181,14 @@ export function lintV3(r: unknown, site: string | null = null): LintResult {
           "delete.path: an icon-only control needs a step after it (the confirm); one icon alone is not supported",
         );
       }
+      if (
+        d.typeConfirm !== undefined && !(path.length === 2 || path.length === 3) ||
+        path.some((w) => w.startsWith("icon:")) && d.typeConfirm !== undefined
+      ) {
+        E.push(
+          "delete.typeConfirm: only with a path of 2 or 3 words and no icon (row control, menu item, confirm button)",
+        );
+      }
       if (d.typeConfirm !== undefined) {
         if (!(isStr(d.typeConfirm) && /^(?:\{label\}|\{siteLabel\}|[A-Za-z]{1,20})$/.test(d.typeConfirm))) {
           E.push("delete.typeConfirm: {label}, {siteLabel} or one short word");
@@ -244,13 +252,17 @@ export interface V3Revoke {
   rowText?: string;
   rowOpen?: { text: string } | { name: string };
   after?: { click: { text: string } | { name: string } }[];
+  menuItem?: string;
+  confirmButton?: string;
   confirmType?: string;
   nativeConfirm?: string;
 }
 
-/** The existing revoke spec for a v3 `delete`. One entry: the control in our row (rowButton, or a rowOpen of its own when it
- * is an icon). More than one: path[0] is `rowOpen` and the rest `after` (revokeMultiPage in src/playwright/revoke.ts), so
- * every guard of the multi-hop revoke applies. null when the path is not usable (the linter refuses those). */
+/** The existing revoke spec for a v3 `delete`. More than one entry: `path[0]` is `rowOpen` and the rest `after`
+ * (revokeMultiPage in src/playwright/revoke.ts), so every guard of the multi-hop revoke applies. One entry: the control in
+ * our row (`rowButton`). With `typeConfirm` (the confirm asks for the key's name typed, which the multi-hop revoke does not
+ * do) a path of 2 or 3 words is the single-page form: row control, menu item, confirm button. null when the path is not
+ * usable (the linter refuses those). */
 export function v3RevokeSpec(d: unknown): V3Revoke | null {
   if (!isObj(d) || !Array.isArray(d.path) || d.path.length < 1 || d.path.length > PATH_MAX || !d.path.every(isStr)) {
     return null;
@@ -258,10 +270,18 @@ export function v3RevokeSpec(d: unknown): V3Revoke | null {
   const path: string[] = d.path;
   const out: V3Revoke = { rowText: "{label}" };
   if (isStr(d.nativeConfirm)) out.nativeConfirm = d.nativeConfirm;
-  if (isStr(d.typeConfirm)) out.confirmType = d.typeConfirm;
+  if (isStr(d.typeConfirm)) {
+    if ((path.length !== 2 && path.length !== 3) || path.some((w) => w.startsWith("icon:"))) return null;
+    return {
+      ...out,
+      confirmType: d.typeConfirm,
+      rowButton: path[0],
+      ...(path.length === 3 ? { menuItem: path[1] } : {}),
+      confirmButton: path[path.length - 1],
+    };
+  }
   if (path.length === 1) {
-    const h = hopForWord(path[0]);
-    if ("name" in h) return null;
+    if (path[0].startsWith("icon:")) return null;
     return { ...out, rowButton: path[0] };
   }
   out.rowOpen = hopForWord(path[0]);

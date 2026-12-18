@@ -417,6 +417,8 @@ reads v3 until the engine does.
   entry means `path[0]` is `rowOpen` and the rest `after`; every guard stays (one row pinned before the click, never
   retried, only our row's dialog or page, `nativeConfirm` exact text, the gone proof). `path[0]` may be the row's
   own Delete button that opens a confirm dialog; a bulk control ("delete all keys") is never allowed.
+- `delete.typeConfirm` (the confirm asks for the key's name typed) runs the single-page form (row control, menu item,
+  confirm button: a path of 2 or 3 words, no icon), because the multi-hop revoke does not type names.
 - `when`: unordered "when you see X press Y"; only reversible presses (no create, delete, accept, upgrade).
 - `nav`: words to press to get from the start to the keys page.
 - `legacy`: the v2 recipe it was made from, verbatim; the fallback for reach, read and find, never across a mint or

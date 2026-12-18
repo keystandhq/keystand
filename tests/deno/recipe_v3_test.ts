@@ -13,7 +13,7 @@ export const GOOD = (): Obj => ({
   keysPage: "https://app.mockdash.dev/keys",
   signIn: { route: ["github", "email code"], from: "mockdash.dev" },
   create: { press: ["Create API key", "Create"], name: ["Name"], key: ["API key"] },
-  delete: { path: ["View", "Edit", "Delete", "Confirm"], typeConfirm: "{label}", nativeConfirm: "Delete this key?" },
+  delete: { path: ["View", "Edit", "Delete", "Confirm"], nativeConfirm: "Delete this key?" },
   check: { url: "https://api.mockdash.dev/v1/me", header: "Authorization", value: "Bearer {key}" },
   when: [{ see: "Accept all cookies", press: "Reject all" }],
   nav: ["Settings", "API keys"],
@@ -147,7 +147,6 @@ Deno.test("v3: delete.path becomes the multi-hop revoke spec (path[0] = rowOpen,
   assertEquals(v3RevokeSpec(GOOD().delete), {
     rowText: "{label}",
     nativeConfirm: "Delete this key?",
-    confirmType: "{label}",
     rowOpen: { text: "View" },
     after: [{ click: { text: "Edit" } }, { click: { text: "Delete" } }, { click: { text: "Confirm" } }],
   });
@@ -155,4 +154,24 @@ Deno.test("v3: delete.path becomes the multi-hop revoke spec (path[0] = rowOpen,
   assertEquals(v3RevokeSpec({ path: ["icon:trash", "Delete"] })!.rowOpen, { name: "trash" });
   assertEquals(v3RevokeSpec({ path: ["icon:trash"] }), null);
   assertEquals(v3RevokeSpec({ path: [] }), null);
+});
+
+Deno.test("v3: typeConfirm keeps the single-page form (the multi-hop revoke cannot type the name)", () => {
+  assertEquals(v3RevokeSpec({ path: ["Actions", "Delete", "Delete key"], typeConfirm: "{label}" }), {
+    rowText: "{label}",
+    confirmType: "{label}",
+    rowButton: "Actions",
+    menuItem: "Delete",
+    confirmButton: "Delete key",
+  });
+  assertEquals(v3RevokeSpec({ path: ["Delete key", "Delete"], typeConfirm: "{label}" })!.menuItem, undefined);
+  assertEquals(v3RevokeSpec({ path: ["View", "Edit", "Delete", "Confirm"], typeConfirm: "{label}" }), null);
+  assertEquals(v3RevokeSpec({ path: ["icon:more", "Delete"], typeConfirm: "{label}" }), null);
+  const r = GOOD();
+  r.delete.typeConfirm = "{label}";
+  assert(errs(r).some((e) => e.includes("typeConfirm: only with a path of 2 or 3")));
+  r.delete.path = ["Actions", "Delete key"];
+  assertEquals(errs(r), []);
+  r.delete.path = ["icon:more", "Delete key"];
+  assert(errs(r).some((e) => e.includes("typeConfirm: only with")));
 });
