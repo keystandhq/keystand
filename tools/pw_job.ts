@@ -84,6 +84,15 @@ export function errorFor(
       errorInfo: { kind: "needs-login", step: null, action: screen },
     };
   }
+  if (extra.human === "banner-accept-only") {
+    // a banner that offers nothing but accept covers the control. Keystand never accepts one, and nothing was pressed on
+    // the covered control (the create button included), so running again is safe once a person has dealt with it.
+    return {
+      error:
+        "a banner that only offers accept covers the page (banner-accept-only): Keystand never accepts one; decide it in the open Chrome tab, then run the same command again",
+      errorInfo: { kind: "needs-login", step: null, action: "banner-accept-only" },
+    };
+  }
   if (extra.human) {
     // an emailed code the run may not read, could not find or was refused: the person's. The create press may already have
     // happened, so this is NOT a needs-login stop: a caller that treats that as "sign in and run get again" would mint twice.
