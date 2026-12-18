@@ -126,7 +126,10 @@ function looksLikeLogin() {
       for (const c of n.childNodes || []) {
         if (c.nodeType === 3) parts.push(c.textContent);
         // a display:contents wrapper has no box of its own but its words are shown (Supermemory: Continue with Google)
-        else if (c.nodeType === 1 && !c.matches(ICON) && (visible(c) || (typeof getComputedStyle === "function" && getComputedStyle(c).display === "contents"))) walk(c);
+        else if (
+          c.nodeType === 1 && !c.matches(ICON) &&
+          (visible(c) || (typeof getComputedStyle === "function" && getComputedStyle(c).display === "contents"))
+        ) walk(c);
       }
     };
     walk(el);
@@ -2036,6 +2039,39 @@ async function listKeyRows(opts) {
     }
     return ms.size === 1 ? [...ms][0] : null;
   };
+  // innerText puts nothing between a name and an inline badge drawn right after it ("ks-test-ab12" + an icon + "Read Only"
+  // on Upstash reads "ks-test-ab12Read Only", and then the name is not there whole). They are two words only when the
+  // page draws them apart: same line, a visible gap between the last letter of the one and the first of the other.
+  // (The same rule is in src/playwright/revoke.ts readRows: in-page functions are self-contained.)
+  const rowWords = (el) => {
+    let text = el.innerText;
+    try {
+      for (const badge of el.querySelectorAll("*")) {
+        const prev = badge.previousSibling;
+        if (!prev || prev.nodeType !== 3 || badge.offsetParent === null) continue;
+        if (!/^inline(-|$)/.test(getComputedStyle(badge).display)) continue;
+        const before = prev.textContent || "";
+        const said = badge.innerText || "";
+        if (!/\S$/.test(before) || !/^\S/.test(said)) continue;
+        const walk = document.createTreeWalker(badge, NodeFilter.SHOW_TEXT);
+        let first = walk.nextNode();
+        while (first && !first.textContent) first = walk.nextNode();
+        if (!first) continue;
+        const glyph = (n, i) => {
+          const r = document.createRange();
+          r.setStart(n, i);
+          r.setEnd(n, i + 1);
+          return r.getBoundingClientRect();
+        };
+        const a = glyph(prev, before.length - 1), b = glyph(first, 0);
+        if (!(a.top < b.bottom && b.top < a.bottom && b.left - a.right >= 3)) continue;
+        const word = before.match(/\S+$/)[0];
+        const glued = text.split(word + said);
+        if (glued.length === 2) text = glued.join(word + " " + said);
+      }
+    } catch (_) {}
+    return text;
+  };
   const rows = [];
   if (found.length) {
     for (const [row] of found) hoverRow(row); // conjure hover-gated controls on every row at once
@@ -2073,7 +2109,7 @@ async function listKeyRows(opts) {
     rows.push({
       el: row,
       display: hit ? masks(hit.innerText)[0] : hiddenMask(row),
-      text: siteMask(row.innerText.replace(KEY_RE, (k) => (/^[a-z0-9]+(?:[-\/][a-z0-9]+){2,}$/.test(k) ? k : "[KEY]")))
+      text: siteMask(rowWords(row).replace(KEY_RE, (k) => (/^[a-z0-9]+(?:[-\/][a-z0-9]+){2,}$/.test(k) ? k : "[KEY]")))
         .replace(/\s+/g, " ").trim().slice(0, 240),
       // Internal IDs that look like UUIDs are kept (they're anchors, not secrets).
       // Anything else key-like is replaced by a description of its shape.
@@ -2194,9 +2230,7 @@ async function listKeyRows(opts) {
     if (by === "textId" && !want.name) return { clicked: false, reason: "a text id needs the key's name" };
     const matches = rows.filter((
       r,
-    ) => (by === "siteKeyId"
-      ? idOf(r) === want.siteKeyId
-      : by === "display"
+    ) => (by === "siteKeyId" ? idOf(r) === want.siteKeyId : by === "display"
       ? r.display === want.display ||
         (oldForm(r.display, want.display) && wholeName(r.el.innerText || r.text, want.name))
       : by === "textId"

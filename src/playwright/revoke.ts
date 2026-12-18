@@ -222,7 +222,7 @@ export async function readRows(
       }
     }
     const inner = cands.filter((el) => !cands.some((o) => o !== el && el.contains(o)));
-    // innerText puts nothing between a name and an inline-block badge after it ("prod-key" + "Expires Soon" on Netlify
+    // innerText puts nothing between a name and an inline(-block) badge after it ("prod-key" + "Expires Soon" on Netlify
     // reads as one word, and then the name is not there whole). They are two words only when the page draws them apart:
     // same line, with a visible gap between the last letter of the one and the first letter of the other.
     const rowWords = (el: Element) => {
@@ -230,7 +230,7 @@ export async function readRows(
       for (const badge of Array.from(el.querySelectorAll("*"))) {
         const prev = badge.previousSibling;
         if (!prev || prev.nodeType !== 3 || !vis(badge)) continue;
-        if (!/^inline-/.test(getComputedStyle(badge).display)) continue;
+        if (!/^inline(-|$)/.test(getComputedStyle(badge).display)) continue;
         const before = prev.textContent ?? "";
         const said = (badge as HTMLElement).innerText;
         if (!/\S$/.test(before) || !/^\S/.test(said)) continue;

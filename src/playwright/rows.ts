@@ -194,6 +194,19 @@ export async function emptyListShown(page: RowsPage): Promise<boolean> {
       }
       const says =
         /^(?:you (?:currently )?(?:have no|don['’]t have any|haven['’]t (?:created|added|generated) any)|there are no|no)\s+(?:[\w-]+\s+){0,3}?(?:keys?|tokens?)(?:\s+(?:yet|found|created|added|available|here))*\s*(?:[.!](?:\s|$)|$)/i;
+      // A bare "No data" placeholder (AntD, Agnes) under a table whose own words name keys: the list is empty, but only
+      // while no other key table on the page has a real row (a second, always-empty table must not hold an answer open)
+      const bodies = all.filter((e) => e.tagName === "TBODY");
+      const keyBody = (b: Element) => /\b(keys?|tokens?|secrets?)\b/i.test(words(b.closest(".ant-table, table") ?? b));
+      const placeholder = (b: Element) => {
+        const rows = Array.from(b.children).filter(shown);
+        const cells = rows.length === 1 ? Array.from(rows[0].children).filter(shown) : [];
+        return cells.length === 1 && /^no data\.?$/i.test(words(cells[0]));
+      };
+      const keyed = bodies.filter(keyBody);
+      if (keyed.some(placeholder) && keyed.every((b) => placeholder(b) || !Array.from(b.children).some(shown))) {
+        return true;
+      }
       return all.some((e) => {
         const t = words(e);
         if (t.length > 240) return false;

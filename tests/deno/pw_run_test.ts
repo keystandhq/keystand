@@ -422,7 +422,7 @@ cp.onclick=()=>{navigator.clipboard.writeText(KEY)};
 
 // ---- the helper's revoke (revokeRow: the extension's page rules through Playwright) ----
 import { revokeRow } from "../../src/playwright/revoke_row.ts";
-import { loadEngineSource, namedRows } from "../../src/playwright/rows.ts";
+import { emptyListShown, loadEngineSource, namedRows } from "../../src/playwright/rows.ts";
 
 // the masked-key column is `display:none` below a width (Groq's `hidden lg:table-cell`): the row shows only its name
 const GROQ_LIKE = (rows: string[][]) =>
@@ -3088,6 +3088,55 @@ const NETLIFY_REVOKE = {
   menuItem: "Delete personal token",
   confirmButton: "Delete",
 };
+
+// Upstash's shape, seen live 2026-12-18: the name is a text node and a plain `inline` span (an icon, then "Read Only")
+// follows it with no space, so innerText reads "ks-test-pin Read Only" as one word and the name is not there whole.
+// A drawn gap makes two words (both readers); no gap stays one word.
+for (const [why, gap, whole] of [["a gap drawn (icon)", 14, true], ["no gap", 0, false]] as const) {
+  pwTest({
+    name: `playwright pin: name and an inline badge after it, ${why}: the row text says ${
+      whole ? "two words" : "one word"
+    }`,
+    ignore: !HAVE,
+    async fn() {
+      const page_ = `<!doctype html><title>k</title><table><tbody><tr><td>Name</td><td>Created</td></tr>
+<tr><td><span>ks-test-pin<span style="display:inline">${
+        gap ? `<svg width="${gap}" height="10"></svg>` : ""
+      }Read Only</span></span></td><td><button>Delete</button></td></tr></tbody></table>`;
+      await withPage("keys.test", { "/**": page_ }, async (page) => {
+        await page.goto("https://keys.test/k");
+        const engine = (await loadEngineSource())!;
+        const rows = (await listRows(page, engine)) ?? [];
+        const ours = rows.find((r) => String(r.text).includes("ks-test-pin"));
+        assertEquals(/ks-test-pin Read Only/.test(String(ours?.text)), whole, String(ours?.text));
+        const named = await namedRows(page, { label: "ks-test-pin", button: "delete", selector: null });
+        assertEquals(named?.length, whole ? 1 : 0);
+      });
+    },
+  });
+}
+
+// Agnes: AntD's "No data" placeholder under a "Secret Key" table says the list is empty, so a first key can be pinned
+for (
+  const [why, body, want] of [
+    ["a No data placeholder", "<tr><td colspan=3>No data</td></tr>", true],
+    ["a real row", "<tr><td>prod</td><td>sk-ab…cd</td><td>x</td></tr>", false],
+  ] as const
+) {
+  pwTest({
+    name: `playwright pin: the list shows ${why}: ${want ? "empty" : "not empty"}`,
+    ignore: !HAVE,
+    async fn() {
+      const html =
+        `<!doctype html><title>k</title><table class="ant-table"><thead><tr><th>Name</th><th>Secret Key</th><th>Created</th></tr></thead><tbody>${body}</tbody></table>
+<table class="ant-table"><thead><tr><th>Name</th><th>Secret Key</th><th>Created</th></tr></thead><tbody><tr><td colspan=3>No data</td></tr></tbody></table>`;
+      await withPage("keys.test", { "/**": html }, async (page) => {
+        await page.goto("https://keys.test/k");
+        assertEquals(await emptyListShown(page), want);
+      });
+    },
+  });
+}
 
 pwTest({
   name:
