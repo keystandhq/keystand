@@ -353,6 +353,8 @@ export async function requestGet(c: Ctx, fl: Flow, site: string, o: Obj, quiet: 
     });
     res.error = String(r.error ?? st);
   }
+  // a refusal before the run began (409: engine, browser or profile; 403 not approved; 400/404): nothing was pressed
+  if ([400, 403, 404, 409].includes(st)) res.unstarted = true;
   if (st === 409 && r.profiles) res.profiles = r.profiles;
   if (r.kind === "blocked") Object.assign(res, { reason: "blocked", blocked: r.blocked ?? null }); // signed block list
   // adding the key by hand is the way out only when Keystand can't make it: the recipe is known broken (a step it
@@ -1285,6 +1287,12 @@ function rotator(c: Ctx, fl: Flow, f: Flags, recipes: Obj): Rotator {
   const driver = driverOf(f);
   return new Rotator(fl, {
     recipes,
+    // a regenerate-only site presses its button through Playwright alone: the extension refuses, unstarted
+    regenerateReady: async () =>
+      (await browserIsPlaywright(c.home, Deno.cwd()))
+        ? null
+        : "this site's key can only be changed by its Regenerate button, which runs only through Playwright: " +
+          "keystand pair playwright. Nothing was clicked",
     mint: async (old, label, mo) => {
       // The new key gets its own name on the site, decided here, before anything is made (labels.rotatedLabel). The
       // rotation puts the old key's label back on the ledger row (adoptNew keeps this name as siteLabel, which a

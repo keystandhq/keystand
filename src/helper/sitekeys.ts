@@ -753,6 +753,26 @@ export function readsExisting(recipe: any): boolean {
  * create flow: go to the create page, type the new key's name ({label}), press the one create button (the mint click),
  * read the key that appeared. Same format as the recipe (a v2 recipe gets v2 steps). Only for a rotation (get --new). */
 export function createRecipe(recipe: any): [Obj | null, string | null] {
+  const rg = recipe?.regenerate;
+  if (recipe?.oneKey === true && isObj(rg)) {
+    // engine 14, a regenerate-only site: no name to type. With a `confirm`, the Regenerate button only opens the dialog
+    // and the dialog's confirm is the one mints click; without, the button itself is. Never two mints clicks.
+    const url = typeof rg.url === "string" && rg.url ? rg.url : recipe.keysPage ?? recipe.startUrl;
+    if (!rg.button || typeof url !== "string") return [null, "this recipe's regenerate block is incomplete"];
+    const steps: Obj[] = [{ action: "goto", url }];
+    if (rg.confirm) {
+      steps.push({ action: "click", text: rg.button });
+      steps.push({ action: "click", text: rg.confirm, mints: true });
+    } else steps.push({ action: "click", text: rg.button, mints: true });
+    steps.push({
+      action: "readKey",
+      prefix: null,
+      ...(typeof rg.keySelector === "string" && rg.keySelector ? { selector: rg.keySelector } : {}),
+    });
+    const v2 = recipe.format === FORMAT_V2;
+    // `regenerating` tells the runner this is the rotation's run: only then is the recipe's nativeConfirm answered OK
+    return [{ ...recipe, regenerating: true, steps: v2 ? steps.map(stepV1ToV2) : steps }, null];
+  }
   const c = recipe?.create;
   if (recipe?.oneKey !== true || !isObj(c) || typeof c.url !== "string" || !c.submit) {
     return [null, "this recipe has no create flow (oneKey + create)"];

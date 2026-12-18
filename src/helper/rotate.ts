@@ -55,6 +55,9 @@ export interface RotatorInit {
   revoke: (e: any) => Promise<any>;
   /** a one-key site's first step: revoke the old key ON THE SITE only; every store copy stays */
   revokeSite?: (e: any) => Promise<any>;
+  /** a regenerate-only site (recipe.regenerate): null when this machine can press Regenerate (Playwright is paired), else
+   * the reason it can't. Asked before anything is written or pressed. */
+  regenerateReady?: (e: any) => Promise<string | null>;
   lastUsed?: (e: any) => Promise<number | null>;
   recipes?: Record<string, any>;
   clock?: () => number;
@@ -69,6 +72,7 @@ export class Rotator {
   check: RotatorInit["check"];
   revoke: RotatorInit["revoke"];
   revokeSite: RotatorInit["revokeSite"];
+  regenerateReady: RotatorInit["regenerateReady"];
   lastUsed: NonNullable<RotatorInit["lastUsed"]>;
   ready: Ready;
   recipes: Record<string, any>;
@@ -79,6 +83,7 @@ export class Rotator {
     this.check = o.check;
     this.revoke = o.revoke;
     this.revokeSite = o.revokeSite;
+    this.regenerateReady = o.regenerateReady;
     this.lastUsed = o.lastUsed ?? (() => Promise.resolve(null));
     this.ready = o.ready ?? ((s, op) => this.storeReady(s, op));
     this.recipes = o.recipes ?? {};
@@ -340,7 +345,9 @@ export class Rotator {
         notes: [
           ...(oneKey
             ? [
-              `${old.site} allows one key per account: the old key is revoked on the site first, then the new one is made`,
+              this.recipes[old.site]?.regenerate
+                ? `${old.site} allows one key per account and has no delete: Regenerate is pressed once (that replaces the old key), then the new key is read`
+                : `${old.site} allows one key per account: the old key is revoked on the site first, then the new one is made`,
             ]
             : []),
           ...this.planNotes(plan, inc),
@@ -426,7 +433,20 @@ export class Rotator {
     writes: any[],
     publicPlan: any,
   ) {
-    if (!this.revokeSite) {
+    // a regenerate-only site (engine 14): no delete exists, so there is no site revoke. Pressing Regenerate is the one mint
+    // click and the site replaces the old key by its own rule.
+    const regen = !!this.recipes[old.site]?.regenerate;
+    if (regen) {
+      const no = this.regenerateReady ? await this.regenerateReady(old) : null;
+      if (no) {
+        return this.result("needs_human", {
+          old,
+          plan: publicPlan,
+          human: human(no, `keystand rotate ${old.id}`),
+          error: no,
+        });
+      }
+    } else if (!this.revokeSite) {
       return this.result("error", {
         old,
         plan: publicPlan,
@@ -452,6 +472,7 @@ export class Rotator {
         id: rid,
         state: "replacing",
         oneKey: true,
+        ...(regen ? { mode: "regenerate" } : {}),
         startedAt: iso(this.clock()),
         targets: storedTargets,
         unconfirmed: unconf,
@@ -462,11 +483,13 @@ export class Rotator {
       };
     });
     // 2. the old key, on the site only. A failure here changes nothing: the old key is active again, no key is made.
-    let rv: any;
-    try {
-      rv = await this.revokeSite(old);
-    } catch (x) {
-      rv = { status: "error", error: (x as Error)?.message ?? String(x) };
+    let rv: any = regen ? { status: "ok" } : null;
+    if (!regen) {
+      try {
+        rv = await this.revokeSite!(old);
+      } catch (x) {
+        rv = { status: "error", error: (x as Error)?.message ?? String(x) };
+      }
     }
     if (!["ok", "partial"].includes(rv?.status)) {
       await this.restore(old.id, "the old key couldn't be revoked on the site");
@@ -477,7 +500,7 @@ export class Rotator {
         error: rv?.error || "the old key couldn't be revoked on the site; no new key was made, nothing changed",
       });
     }
-    await this.setRot(old.id, { state: "creating", siteRevokedAt: iso(this.clock()) });
+    await this.setRot(old.id, regen ? { state: "creating" } : { state: "creating", siteRevokedAt: iso(this.clock()) });
     // 3. the new key, through the create flow (never retried here)
     let res: any;
     try {
@@ -486,17 +509,33 @@ export class Rotator {
       res = { status: "error", error: (x as Error)?.message ?? String(x) };
     }
     const nid = res?.key_id;
+    if (regen && !nid && res?.unstarted === true) {
+      // refused before the run began (no approval, wrong browser, a profile choice): Regenerate was never pressed
+      await this.restore(old.id, "Regenerate was not pressed");
+      return this.result(res?.status === "needs_human" ? "needs_human" : "error", {
+        old: await this.get(old.id),
+        plan: publicPlan,
+        human: res?.human ?? null,
+        error: res?.error || "Regenerate was not pressed; nothing changed",
+      });
+    }
     if (!nid || !["ok", "partial"].includes(res?.status) || nid === old.id) {
       await this.setRot(old.id, { state: "create-failed", failedAt: iso(this.clock()) });
       return this.result(res?.status === "needs_human" ? "needs_human" : "error", {
         old: await this.get(old.id),
         plan: publicPlan,
         human: res?.human ?? human(
-          `The old ${old.site} key is revoked on the site, but making the new one failed. Nothing was retried. ` +
-            `Create a key on ${old.site} by hand, then add it: keystand add ${old.site}`,
+          regen
+            ? `Regenerate was pressed once on ${old.site}, so the old key no longer works, but the new one couldn't be ` +
+              `read. Nothing was retried. Copy the new key from the site by hand, then add it: keystand add ${old.site}`
+            : `The old ${old.site} key is revoked on the site, but making the new one failed. Nothing was retried. ` +
+              `Create a key on ${old.site} by hand, then add it: keystand add ${old.site}`,
           `keystand add ${old.site}`,
         ),
-        error: res?.error || "the old key was revoked on the site, but no new key was made",
+        error: res?.error ||
+          (regen
+            ? "Regenerate was pressed, but no new key was read"
+            : "the old key was revoked on the site, but no new key was made"),
         notes: [
           "the old key's copies are still in your stores (it no longer works); the new key was NOT retried",
           `the ledger row ${old.id} stays "retiring" until a new key is delivered`,
@@ -521,13 +560,39 @@ export class Rotator {
         notes: [`the new key ${nw.id} is kept in the recovery store; the old key's copies are still where they were`],
       });
     }
+    // regenerate: the proof that the old key is gone is the old VALUE failing the site's own check, before its copies are
+    // cleared; with no check or no readable copy, the site's own rule (Regenerate replaces the key) is all there is
+    const proofNotes: string[] = [];
+    if (regen) {
+      let oldWorks: boolean | null = null;
+      try {
+        oldWorks = await this.check(old);
+      } catch {
+        oldWorks = null;
+      }
+      if (oldWorks === true) {
+        await this.setRot(old.id, { state: "create-failed", failedAt: iso(this.clock()), newId: nid });
+        return this.result("error", {
+          old: await this.get(old.id),
+          new: nw,
+          plan: publicPlan,
+          error: "the old key still works after Regenerate; its copies were not cleared and nothing more was done",
+          notes: [`the new key ${nw.id} is kept in the recovery store; the old key's copies are still where they were`],
+        });
+      }
+      proofNotes.push(
+        oldWorks === false
+          ? "the old key now fails the site's check: Regenerate replaced it"
+          : "the old key's end wasn't proved by a check (no check endpoint or no readable copy); the site's own rule is that Regenerate replaces the key",
+      );
+    }
     await this.setRot(old.id, { state: "writing", newId: nid });
     await this.fl.refreshFacts(old.id, { event: "rotated", detail: facts.detail("->", nid) });
     return await this.write(old.id, publicPlan, {
       redeploy: !!o.redeploy,
       cwd: o.repo ?? null,
       here: o.here ?? null,
-      notes: ok ? [] : ["the site has no check endpoint: the new key wasn't tested"],
+      notes: [...proofNotes, ...(ok ? [] : ["the site has no check endpoint: the new key wasn't tested"])],
     });
   }
 
@@ -788,7 +853,12 @@ export class Rotator {
         after,
         ...rwOut,
         read_with: reads,
-        notes: [...notes, `old key ${oid} was revoked on the site; ${nw.id} replaced it everywhere it was`],
+        notes: [
+          ...notes,
+          rot.mode === "regenerate"
+            ? `old key ${oid} was replaced on the site (Regenerate); ${nw.id} replaced it everywhere it was`
+            : `old key ${oid} was revoked on the site; ${nw.id} replaced it everywhere it was`,
+        ],
         human: hum,
       });
     }
