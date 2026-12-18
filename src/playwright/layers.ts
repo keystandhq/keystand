@@ -17,6 +17,7 @@
 import { cleanLayers, type Layers } from "../core/layers.ts";
 import { urlOn } from "../core/pyurl.ts";
 import { backgroundTabs } from "../core/backgroundtabs.ts";
+import { CLOSE_RE, type CoverResult, DECLINE_RE, pressIn, resolveCover } from "./cover.ts";
 import { callEngine, type RevokePage } from "./revoke_row.ts";
 import type { PwLocator } from "./run.ts";
 
@@ -59,10 +60,6 @@ const BANNER_SEL = [
   '[id*="osano" i]',
   "#transcend-shadow-root", // Transcend (Airtable): the banner is in this host's open shadow root
 ].join(", ");
-// declining wording only: never accept / allow / agree / ok / got it
-const DECLINE_RE =
-  /^(reject( all)?( cookies)?|decline( all)?( cookies)?|deny( all)?|refuse( all)?|disagree|necessary( cookies)?( only)?|only (necessary|essential)( cookies)?|essential( cookies)?( only)?|(reject|decline)( all)? (non[- ]?essential|optional)( cookies)?|(reject|decline)( all)?,? except (strictly )?(necessary|essential)( cookies)?|no,? thanks|continue without accepting)$/i;
-const CLOSE_RE = /^(close|dismiss|×|✕|x)$/i;
 // a sign-in provider's own window is not ours to close
 const PROVIDER_RE = /(^|\.)(accounts\.google\.com|github\.com|login\.microsoftonline\.com|appleid\.apple\.com)$/i;
 
@@ -100,6 +97,9 @@ export interface LayerWatch {
   /** with background tabs on, before a press that isn't the create click: a link or form that would open a new tab on the recipe's domains opens in
    * this tab instead (a new tab takes the person's active tab, and often the front, even for a background run) */
   sameTab(el: PwLocator): Promise<void>;
+  /** this control is covered: classify what covers it and clear it only by safe means (src/playwright/cover.ts), at most 3
+   * rounds. The caller presses the control itself, once. The outcome is carried by report(). */
+  resolveCover(el: PwLocator): Promise<CoverResult>;
   /** what covers this control, if anything */
   coveredBy(el: PwLocator): Promise<NonNullable<Layers["coveredBy"]> | null>;
   report(covered?: Layers["coveredBy"] | null): Promise<Layers | null>;
@@ -127,15 +127,7 @@ export async function declineBanners(page: LayerPage): Promise<number> {
   for (let i = 0, k = Math.min(await byWords.count().catch(() => 0), 4); i < k && !worded; i++) {
     const box = byWords.nth(i);
     if (!(await visible(box))) continue;
-    const btns = box.locator("button, [role=button]");
-    for (let j = 0, nb = Math.min(await btns.count().catch(() => 0), 8); j < nb && !worded; j++) {
-      const b = btns.nth(j);
-      if (!(await visible(b))) continue;
-      const t = (await b.innerText().catch(() => "")).replace(/\s+/g, " ").trim();
-      if (DECLINE_RE.test(t) && !/^no,? thanks$/i.test(t)) {
-        await b.click({ timeout: 2000 }).then(() => worded++, () => {});
-      }
-    }
+    if ((await pressIn(box, "banner", false, true)) === null) worded++;
   }
   if (worded) return worded;
   const boxes = page.locator(BANNER_SEL);
@@ -144,18 +136,7 @@ export async function declineBanners(page: LayerPage): Promise<number> {
   for (let i = 0; i < total && done < 2; i++) {
     const box = boxes.nth(i);
     if (!(await visible(box))) continue;
-    const btns = box.locator("button, a, [role=button], input[type=button], input[type=submit]");
-    const nb = Math.min(await btns.count().catch(() => 0), 12);
-    let clicked = false;
-    for (let j = 0; j < nb && !clicked; j++) {
-      const b = btns.nth(j);
-      if (!(await visible(b))) continue;
-      const t = ((await b.innerText().catch(() => "")) || (await b.getAttribute("aria-label").catch(() => "")) || "")
-        .replace(/\s+/g, " ").trim();
-      if (DECLINE_RE.test(t)) {
-        await b.click({ timeout: 2000 }).then(() => clicked = true, () => {});
-      }
-    }
+    let clicked = (await pressIn(box, "banner", true)) === null;
     if (!clicked) {
       const x = box.locator('[aria-label~="close" i], [aria-label~="dismiss" i]').first();
       if (await visible(x)) await x.click({ timeout: 2000 }).then(() => clicked = true, () => {});
@@ -247,6 +228,7 @@ export function watchLayers(first: LayerPage, o: WatchOpts): LayerWatch {
   track(first);
 
   const visible = (l: PwLocator) => l.isVisible().catch(() => false);
+  let resolved: CoverResult | null = null;
 
   async function dismissBanners(): Promise<number> {
     const done = await declineBanners(cur);
@@ -325,6 +307,13 @@ export function watchLayers(first: LayerPage, o: WatchOpts): LayerWatch {
       if (typeof to !== "string" || !to.startsWith("https://") || !urlOn(to, o.domains)) return;
       await (el as Any).evaluate(keepInTab).catch(() => {});
     },
+    async resolveCover(el) {
+      const r = await resolveCover(cur, el);
+      resolved = r;
+      if (r.cleared === "banner") n.bannersDeclined++;
+      if (r.cleared === "modal") n.promosClosed++;
+      return r;
+    },
     async coveredBy(el) {
       const r = await (el as Any).evaluate((e: Element) => {
         const b = e.getBoundingClientRect();
@@ -348,6 +337,8 @@ export function watchLayers(first: LayerPage, o: WatchOpts): LayerWatch {
         .catch(() => null);
       const l = cleanLayers(raw);
       if (l && covered) l.coveredBy = covered;
+      if (l && resolved?.cleared) l.coverCleared = resolved.cleared;
+      if (l && resolved?.refused) l.coverRefused = resolved.refused;
       return l;
     },
     async look() {
