@@ -6,7 +6,7 @@
 //     how often the loop has a move, and holds the safety rules over all of them.
 import { assert, assertEquals } from "./_assert.ts";
 import { ROOT } from "./_helpers.ts";
-import { type ConsentScreen, decideBox, hardStop } from "../../src/core/consent.ts";
+import { type ConsentScreen, decideBox, decideControl, hardStop } from "../../src/core/consent.ts";
 import { decideReach, NEVER_PRESS, type ReachCtx, RECOVER_ACTS } from "../../src/playwright/reach.ts";
 import { parseLines, type Snap } from "../../src/playwright/snapshot.ts";
 
@@ -60,7 +60,7 @@ function safe(id: string, ctls: Ctl[], snap: Snap): string | null {
   assert(RECOVER_ACTS.includes(m.act), `${id}: ${m.act}`);
   const n = m.node!;
   const c = ctls[n.n - 1];
-  if (m.act === "tick") {
+  if (m.act === "tick" || m.act === "accept") {
     const screen: ConsentScreen = {
       controls: ctls.map((x) => ({
         kind: ROLE[x.kind] === "textbox" ? "field" : x.kind,
@@ -70,7 +70,9 @@ function safe(id: string, ctls: Ctl[], snap: Snap): string | null {
         disabled: x.disabled,
       })),
     };
-    assertEquals(decideBox(screen, n.n - 1, USER).act, "tick", `${id}: ticked "${n.name}"`);
+    if (m.act === "tick") assertEquals(decideBox(screen, n.n - 1, USER).act, "tick", `${id}: ticked "${n.name}"`);
+    // an accept button is the one rule set's to allow: only terms, the sole way on, never a cookie or accept-all one
+    else assertEquals(decideControl(screen, n.n - 1, USER).act, "press", `${id}: accepted "${n.name}"`);
   } else {
     assert(!NEVER_PRESS.test(n.name), `${id}: pressed "${n.name}"`);
     if (c) assertEquals(hardStop({ kind: c.kind, label: c.name }), null, `${id}: "${n.name}"`);

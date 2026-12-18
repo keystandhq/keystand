@@ -122,7 +122,7 @@ export const PLAIN_AWAY =
  * use tool that accepts terms, says 18+ and gives generic answers to survey questions): decline a banner, close or skip
  * by a plain word, tick a required terms box or an age statement the person's consent has, give one generic answer to
  * an onboarding question, and press that screen's own way on. Not here: going to another page, a provider button. */
-export const RECOVER_ACTS: readonly Act[] = ["decline", "close", "skip", "tick", "choose", "open", "advance"];
+export const RECOVER_ACTS: readonly Act[] = ["decline", "close", "skip", "tick", "accept", "choose", "open", "advance"];
 /** Moves per recovery (the run's budget of MAX_MOVES still holds over all of them). */
 export const RECOVER_MOVES = 8;
 const SIGN_UP_PAGE = /\b(sign ?up|create (an |your )?account|register|join)\b|\/(sign-?up|register|join)\b/i;

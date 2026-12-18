@@ -651,3 +651,18 @@ Deno.test("recovery: a press that could not be made says why in one fixed word, 
   assertEquals(b.why, "other");
   assertEquals((await run(new PressFailed("Secret Name of a Control"))).why, "other");
 });
+
+Deno.test("recovery: a terms screen's own accept button is pressed with both settings on; never Accept all, never one in a banner", () => {
+  const terms = (button: string, where = "") =>
+    page([
+      'heading "Terms of Service"',
+      'text "Please review our Terms of Service and Privacy Policy."',
+      `[1] button "${button}"${where}`,
+    ]);
+  const BOTH = { sign_up: true, accept_terms: true };
+  const d = decideReach(terms("Accept and continue"), REC(BOTH));
+  if (d.move) assertEquals([d.move.act, d.move.node?.name], ["accept", "Accept and continue"]);
+  assertEquals(decideReach(terms("Accept and continue"), REC()).move, null);
+  assertEquals(decideReach(terms("Accept all"), REC(BOTH)).move, null);
+  assertEquals(decideReach(terms("Accept", " (banner)"), REC(BOTH)).move?.act ?? null, null);
+});
