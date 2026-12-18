@@ -3182,7 +3182,8 @@ pwTest({
 });
 
 pwTest({
-  name: "playwright pin: our name glued to an inline-block badge (no gap, Netlify) is our row: revoked, found by the whole name",
+  name:
+    "playwright pin: our name glued to an inline-block badge (no gap, Netlify) is our row: revoked, found by the whole name",
   ignore: !HAVE,
   async fn() {
     await withPage("apps.test", netlifyRoutes(0), async (page) => {
