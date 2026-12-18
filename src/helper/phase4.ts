@@ -331,7 +331,7 @@ export function withTrace(out: Res, raw: unknown): Res {
 }
 
 /** How long a get may go on after its key is in hand (storing it, the ledger, the key's row) before it answers anyway. */
-export const POST_MINT_WAIT_MS = { v: 90_000 };
+export const POST_MINT_WAIT_MS = { v: 240_000 };
 
 export async function getRoute(h: Helper, b: Obj): Promise<Res> {
   const tr: { v: unknown } = { v: null };

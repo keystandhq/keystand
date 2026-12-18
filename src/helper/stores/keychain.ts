@@ -68,7 +68,7 @@ export class KeychainStore extends Store {
   override async status(): Promise<StoreStatus> {
     if (!(await this.which())) return this.notInstalled();
     try {
-      await this.cli(["default-keychain"], { timeout: 5 });
+      await this.cli(["default-keychain"], { timeout: 20 });
     } catch (e) {
       if (!(e instanceof StoreError)) throw e;
       return new StoreStatus(true, false, e.message, this.cls.loginHint);
