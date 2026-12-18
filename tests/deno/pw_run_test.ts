@@ -114,7 +114,11 @@ pwTest({
       document.addEventListener('click',(e)=>{ if(e.target.id==='rv') document.getElementById('k').textContent='sk_'+'Zz9Yy8Xx7Ww6Vv5Uu4Tt3Ss2Rr1Qq0Pp'; });</script>`;
     const plan = mini("clerk", [
       { type: "customStep", name: "keystand.mint", parameters: { selectors: [["aria/Create Token"]] } },
-      { type: "customStep", name: "keystand.gmailCode", parameters: { from: "mail.clerk.test", since: 15, want: "code" } },
+      {
+        type: "customStep",
+        name: "keystand.gmailCode",
+        parameters: { from: "mail.clerk.test", since: 15, want: "code" },
+      },
       { type: "customStep", name: "keystand.fill", parameters: { selectors: sel("input"), value: "{code}" } },
       {
         type: "customStep",

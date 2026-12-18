@@ -538,7 +538,9 @@ async function recipesSection(root: string, R: Ctx): Promise<{ section: Obj; che
     if (v2) continue; // the v2 files are generated from the v1 sources: URLs and lint above, the summary from v1
     for (const d of domains) allDomains.add(d);
     const chk = r.check?.url ? String(r.check.url) : null;
-    if (chk && hostOn(chk, domains) && !chk.includes("$") && !chk.includes("{var:") && !chk.includes("{profileEmail}")) {
+    if (
+      chk && hostOn(chk, domains) && !chk.includes("$") && !chk.includes("{var:") && !chk.includes("{profileEmail}")
+    ) {
       // the same rule as the helper's baked CHECK_HOSTS (tests/deno/helper_test.ts): a per-key {key} in the path or query
       // leaves the host static; per-user hosts ($ENV, {var:..}) are checked by the extension, not baked
       checkHosts.add(new URL(chk).host);
