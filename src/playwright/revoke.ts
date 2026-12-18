@@ -1309,8 +1309,23 @@ async function dialogNamesAnother(page: unknown, ours: number): Promise<string |
       if (/^(api ?)?(keys?|tokens?|default|name|delete|revoke|remove|active|never|created)$/i.test(name)) continue;
       if (has(name)) return "another key's name";
     }
-    const masks = said.match(/[\w-]*(?:[•*…]{3,}|\.{3,})[\w-]+/g) ?? [];
-    if (masks.some((m) => !mineText.includes(m))) return "a masked key that isn't this row's";
+    // A masked key is ours when every visible end (first 4 / last 4 characters) is in our row, whatever the dots or
+    // bullets between them look like. With no other key row on the page the only candidate is ours.
+    const masks = said.match(/[\w-]*(?:[•*…·]{3,}|\.{3,})[\w-]+/g) ?? [];
+    const others = rows.filter((r) => {
+      if (r === mine) return false;
+      const link = r.querySelectorAll("a[href]");
+      return !(r.tagName === "LI" && r.parentElement !== mine.parentElement && link.length === 1 &&
+        !r.querySelector("button, [role=button], input") && lines(r).join(" ") === lines(link[0]).join(" "));
+    });
+    if (!others.length) return null;
+    const ends = (m: string) => {
+      const [a, b] = m.split(/[•*…·.]{3,}/);
+      return [(a ?? "").slice(0, 4), (b ?? "").slice(-4)].filter(Boolean);
+    };
+    if (masks.some((m) => !ends(m).every((f) => mineText.includes(f)))) {
+      return "a masked key whose mask fragments differ";
+    }
     return null;
   }, [NEW_DIALOG, ours] as [string, number]).catch(() => null);
 }

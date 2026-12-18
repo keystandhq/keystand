@@ -214,6 +214,41 @@ pwTest({
   },
 });
 
+// ---- the dialog's masked key, written another way than the row's (Hyperbolic)
+const withDialog = (said: string, one = false) => {
+  let h = PLAIN.replace("<p>Delete this key?</p>", `<p>Delete this key? ${said}</p>`);
+  if (one) {
+    h = h.replace("theirs.querySelector('button').onclick", "(0||{}).x").replace(/<tr id=theirs>.*?<\/tr>\n/s, "");
+  }
+  return h;
+};
+const maskCases: [string, string, boolean, boolean][] = [
+  ["one row, the dialog's mask is written another way: deleted", "dg_••••••wxyz", true, true],
+  ["two rows, the dialog shows the other row's mask: refused", "dg_...abcd", false, false],
+  ["two rows, the dialog shows our mask another way: deleted", "dg_••••••wxyz", false, true],
+  ["two rows, the dialog shows no mask: deleted", "", false, true],
+];
+for (const [what, said, one, deleted] of maskCases) {
+  pwTest({
+    name: `keystand revoke (playwright): ${what}`,
+    ignore: !HAVE,
+    async fn() {
+      const r = await keystandRevoke({ ...plain, html: withDialog(said, one) });
+      if (deleted && one) {
+        // the confirm was pressed; the proof reload of a now-empty list is the empty-list rule's, not this test's
+        assertEquals(r.pressed, "ours", JSON.stringify(r.body));
+        assert(r.body.errorInfo?.kind !== "revoke-refused", JSON.stringify(r.body));
+      } else if (deleted) {
+        assertEquals(r.body.status, "ok", JSON.stringify(r.body));
+        assertEquals([r.pressed, r.stored.status], ["ours", "revoked"]);
+      } else {
+        assert(r.body.status !== "ok", JSON.stringify(r.body));
+        assertEquals([r.pressed, r.stored.status], [null, "active"]);
+      }
+    },
+  });
+}
+
 // ---- Deepgram's confirm: a fixed box with no dialog role, the row found by its text
 const SENTENCE = "Delete this API key? This will remove access for all apps and integrations that use this key.";
 const OVERLAY = (sentence: string) =>
