@@ -1,0 +1,47 @@
+{
+  "kind": "wall",
+  "variants": [
+    {
+      "name": "waitlist joined",
+      "host": "app.example.test",
+      "path": "/waitlist",
+      "lines": [
+        "heading \"You're on the waitlist\"",
+        "text \"We will email you when your account is approved.\"",
+        "[1] link \"Back to home\""
+      ]
+    },
+    {
+      "name": "baseten: approval form",
+      "host": "app.example.test",
+      "path": "/onboarding/approval",
+      "lines": [
+        "heading \"We need more information to approve your account\"",
+        "[1] textbox \"Company name\" empty required",
+        "[2] textbox \"LinkedIn profile\" empty",
+        "[3] button \"Submit\""
+      ]
+    },
+    {
+      "name": "work email wall",
+      "host": "console.example.test",
+      "path": "/signup",
+      "lines": [
+        "heading \"Sign up\"",
+        "text \"Please use your work email. Personal email addresses are not accepted.\"",
+        "[1] textbox \"Work email\" type=email empty",
+        "[2] button \"Continue\""
+      ]
+    },
+    {
+      "name": "request access",
+      "host": "dash.example.test",
+      "path": "/request-access",
+      "lines": [
+        "heading \"Request early access\"",
+        "[1] textbox \"What will you build?\" empty",
+        "[2] button \"Request access\""
+      ]
+    }
+  ]
+}

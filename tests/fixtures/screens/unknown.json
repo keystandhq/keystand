@@ -1,0 +1,57 @@
+{
+  "kind": "unknown",
+  "variants": [
+    {
+      "name": "dashboard home",
+      "host": "app.example.test",
+      "path": "/home",
+      "lines": [
+        "heading \"Overview\"",
+        "heading \"Usage this month\"",
+        "[1] link \"API keys\"",
+        "[2] link \"Usage\"",
+        "[3] link \"Billing\"",
+        "[4] link \"Docs\"",
+        "[5] button \"Sam Example\""
+      ]
+    },
+    {
+      "name": "model catalogue",
+      "host": "app.example.test",
+      "path": "/models",
+      "lines": [
+        "heading \"Models\"",
+        "[1] link \"chat\"",
+        "[2] link \"text-to-image\"",
+        "[3] link \"summarization\"",
+        "[4] textbox \"Search models\" type=search empty",
+        "[5] button \"Go to page 2\"",
+        "[6] button \"Go to next page\""
+      ]
+    },
+    {
+      "name": "docs page",
+      "host": "docs.example.test",
+      "path": "/quickstart",
+      "lines": [
+        "heading \"Quickstart\"",
+        "heading \"Install the SDK\"",
+        "[1] link \"Authentication\"",
+        "[2] link \"Rate limits\"",
+        "[3] button \"Copy code\""
+      ]
+    },
+    {
+      "name": "playground",
+      "host": "console.example.test",
+      "path": "/playground",
+      "lines": [
+        "heading \"Playground\"",
+        "[1] textbox \"Enter a prompt\" empty",
+        "[2] combobox \"Model\" filled",
+        "[3] button \"Run\"",
+        "[4] slider \"Temperature\""
+      ]
+    }
+  ]
+}

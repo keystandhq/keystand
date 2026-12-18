@@ -1,0 +1,52 @@
+{
+  "kind": "terms",
+  "variants": [
+    {
+      "name": "reducto: terms box, names prefilled",
+      "host": "app.example.test",
+      "path": "/onboarding",
+      "lines": [
+        "[1] button \"Show testimonial from Sam Example\"",
+        "[2] button \"Show testimonial from Alex Example\"",
+        "[3] textbox \"First name\" filled",
+        "[4] textbox \"Last name\" filled",
+        "[5] checkbox \"I agree to the Terms of Service and Privacy Policy.\" unticked required",
+        "[6] link \"Terms of Service\"",
+        "[7] link \"Privacy Policy\"",
+        "[8] button \"Continue\" disabled"
+      ]
+    },
+    {
+      "name": "roboflow: confirm sign up",
+      "host": "app.example.test",
+      "path": "/signup/confirm",
+      "lines": [
+        "heading \"Confirm sign up\"",
+        "[1] checkbox \"I accept the Terms of Service\" unticked required",
+        "[2] checkbox \"Send me product updates and tips\" unticked",
+        "[3] button \"Confirm sign up\" disabled"
+      ]
+    },
+    {
+      "name": "soniox: complete sign up",
+      "host": "console.example.test",
+      "path": "/complete",
+      "lines": [
+        "heading \"Complete sign up\"",
+        "text \"Signed in as <email>\"",
+        "[1] checkbox \"I have read and agree to the Terms and Conditions and Privacy Policy\" unticked",
+        "[2] button \"Complete sign up\""
+      ]
+    },
+    {
+      "name": "terms dialog",
+      "host": "dash.example.test",
+      "path": "/home",
+      "lines": [
+        "heading \"Updated terms\" (dialog)",
+        "[1] checkbox \"I agree to the User Agreement and Acceptable Use Policy\" unticked required (dialog \"Updated terms\")",
+        "[2] button \"Continue\" disabled (dialog \"Updated terms\")"
+      ]
+    }
+  ]
+}

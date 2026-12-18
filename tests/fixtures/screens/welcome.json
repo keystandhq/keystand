@@ -1,0 +1,46 @@
+{
+  "kind": "welcome",
+  "variants": [
+    {
+      "name": "skip or continue",
+      "host": "app.example.test",
+      "path": "/welcome",
+      "lines": [
+        "heading \"Welcome to Example\"",
+        "text \"Let's take a quick tour of the dashboard.\"",
+        "[1] button \"Skip for now\"",
+        "[2] button \"Continue\""
+      ]
+    },
+    {
+      "name": "get started only",
+      "host": "console.example.test",
+      "path": "/onboarding/done",
+      "lines": [
+        "heading \"You're all set\"",
+        "[1] button \"Get started\""
+      ]
+    },
+    {
+      "name": "welcome dialog with one way on",
+      "host": "dash.example.test",
+      "path": "/home",
+      "lines": [
+        "heading \"Dashboard\"",
+        "heading \"Welcome aboard\" (dialog)",
+        "text \"Your account is ready.\"",
+        "[1] button \"Get started\" (dialog \"Welcome aboard\")"
+      ]
+    },
+    {
+      "name": "go to dashboard after verify",
+      "host": "app.example.test",
+      "path": "/verified",
+      "lines": [
+        "heading \"Thanks for signing up\"",
+        "text \"Your email is verified.\"",
+        "[1] button \"Go to dashboard\""
+      ]
+    }
+  ]
+}

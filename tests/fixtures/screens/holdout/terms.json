@@ -1,0 +1,54 @@
+{
+  "kind": "terms",
+  "variants": [
+    {
+      "name": "Sign-up completion with names filled and an unticked terms box",
+      "host": "studio.example.test",
+      "path": "/signup/complete",
+      "lines": [
+        "[1] button \"Show testimonial from Jo Placeholder\"",
+        "[2] button \"Show testimonial from Kit Sample\"",
+        "[3] button \"Show testimonial from Lee Nominal\"",
+        "heading \"Complete your account\"",
+        "[4] textbox \"First name\" filled",
+        "[5] textbox \"Last name\" filled",
+        "[6] checkbox \"I agree to the Terms of Service and Privacy Policy.\" unticked required",
+        "[7] link \"Terms of Service\"",
+        "[8] link \"Privacy Policy\"",
+        "[9] button \"Continue\" disabled"
+      ]
+    },
+    {
+      "name": "Updated terms dialog over the dashboard",
+      "host": "platform.example.test",
+      "path": "/dashboard",
+      "lines": [
+        "sign cover",
+        "[1] link \"Dashboard\"",
+        "[2] link \"API keys\"",
+        "[3] link \"Usage\"",
+        "[4] button \"Sam Example\"",
+        "heading \"Dashboard\"",
+        "heading \"We've updated our terms\" (dialog)",
+        "text \"Please review and accept the updated terms to keep using Example Platform.\"",
+        "[5] link \"Terms of Service\" (dialog \"We've updated our terms\")",
+        "[6] link \"Data Processing Addendum\" (dialog \"We've updated our terms\")",
+        "[7] checkbox \"I have read and agree to the Terms of Service\" unticked required (dialog \"We've updated our terms\")",
+        "[8] button \"Accept and continue\" disabled (dialog \"We've updated our terms\")"
+      ]
+    },
+    {
+      "name": "Finish creating account after provider sign-in",
+      "host": "accounts.example.test",
+      "path": "/sign-up/continue",
+      "lines": [
+        "heading \"Finish creating your account\"",
+        "text \"Signed in as <email>\"",
+        "[1] checkbox \"I agree to the Terms of Use and acknowledge the Privacy Policy\" unticked required",
+        "[2] checkbox \"Send me product updates and tips\" unticked",
+        "[3] button \"Create account\"",
+        "[4] link \"Use another account\""
+      ]
+    }
+  ]
+}

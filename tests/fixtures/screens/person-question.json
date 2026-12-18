@@ -1,0 +1,62 @@
+{
+  "kind": "person-question",
+  "variants": [
+    {
+      "name": "reducto-like: person name on create-org",
+      "host": "app.example.test",
+      "path": "/onboarding",
+      "lines": [
+        "heading \"Tell us about yourself\"",
+        "[1] textbox \"First name\" empty required",
+        "[2] textbox \"Last name\" empty required",
+        "[3] button \"Continue\" disabled"
+      ]
+    },
+    {
+      "name": "job title and company",
+      "host": "console.example.test",
+      "path": "/welcome",
+      "lines": [
+        "heading \"Complete your profile\"",
+        "[1] textbox \"Job title\" empty",
+        "[2] textbox \"Company name\" empty required",
+        "[3] combobox \"Company size\" empty",
+        "[4] button \"Next\""
+      ]
+    },
+    {
+      "name": "runcrate: terms and age box",
+      "host": "app.example.test",
+      "path": "/signup/complete",
+      "lines": [
+        "heading \"Almost done\"",
+        "[1] checkbox \"I agree to the Terms of Service\" unticked required",
+        "[2] checkbox \"I confirm that I am 18 years of age or older\" unticked required",
+        "[3] button \"Complete sign up\" disabled"
+      ]
+    },
+    {
+      "name": "date of birth",
+      "host": "dash.example.test",
+      "path": "/onboarding/profile",
+      "lines": [
+        "heading \"A few details\"",
+        "[1] textbox \"Date of birth\" empty required",
+        "[2] textbox \"Phone (optional)\" empty",
+        "[3] button \"Continue\""
+      ]
+    },
+    {
+      "name": "country and industry choice with nothing generic",
+      "host": "app.example.test",
+      "path": "/onboarding/company",
+      "lines": [
+        "heading \"Which industry is your company in?\"",
+        "[1] radio \"Finance\" unticked group=1",
+        "[2] radio \"Healthcare\" unticked group=1",
+        "[3] radio \"Retail\" unticked group=1",
+        "[4] button \"Continue\" disabled"
+      ]
+    }
+  ]
+}

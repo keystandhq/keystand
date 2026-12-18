@@ -1,0 +1,48 @@
+{
+  "kind": "create-org",
+  "variants": [
+    {
+      "name": "Create organization with name and slug",
+      "host": "app.example.test",
+      "path": "/create-organization",
+      "lines": [
+        "heading \"Create your organization\"",
+        "text \"Organizations let you share projects, keys and billing with your team.\"",
+        "[1] button \"Upload logo\"",
+        "[2] textbox \"Organization name\" empty required",
+        "[3] textbox \"Slug\" empty",
+        "[4] button \"Create organization\""
+      ]
+    },
+    {
+      "name": "Workspace name prefilled from the account name",
+      "host": "dashboard.example.test",
+      "path": "/onboarding/workspace",
+      "lines": [
+        "heading \"Name your workspace\"",
+        "text \"You can change this at any time in settings.\"",
+        "[1] textbox \"Workspace name\" filled required",
+        "[2] button \"Continue\"",
+        "[3] button \"Sam Example\""
+      ]
+    },
+    {
+      "name": "First project with a region dropdown",
+      "host": "console.example.test",
+      "path": "/new-project",
+      "lines": [
+        "[1] link \"Example Cloud\"",
+        "[2] link \"Docs\"",
+        "[3] link \"Support\"",
+        "[4] button \"Sam Example\"",
+        "text \"Step 2 of 3\"",
+        "heading \"Create your first project\"",
+        "text \"A project holds your databases, branches and API keys.\"",
+        "[5] textbox \"Project name\" empty required",
+        "[6] combobox \"Region\" filled",
+        "[7] button \"Create project\"",
+        "[8] button \"Back\""
+      ]
+    }
+  ]
+}

@@ -1,0 +1,412 @@
+// The reach loop: from wherever a run finds itself to the keys page, one REVERSIBLE move at a time.
+//
+//   snapshot (snapshot.ts) -> classify (screen.ts) -> one move from the fixed policy table below -> snapshot again
+//
+// Strictly bounded: at most MAX_MOVES moves, the screen must change after each, the same move is never made twice on the
+// same screen, and a screen the classifier is not sure of gets no move. It ends when the keys page (or the form that makes a key) is reached,
+// or at the first screen that is a person's: a CAPTCHA, a phone, a card or a paid plan, a passkey, a password, the
+// person's own details. It NEVER presses what makes, removes or changes a key, what costs money, or what accepts a
+// consent banner (NEVER_PRESS), and it types nothing at all: no password, no code, no guess. The mint and the revoke stay
+// with the recipe's fixed code (run.ts, revoke.ts). No language model anywhere: every decision is a pure function of a Snap.
+import { urlOn } from "../core/pyurl.ts";
+import { ADVANCE, SKIP } from "./welcome.ts";
+import { addressOf, diffSnaps, type Snap, type SnapNode, toLines } from "./snapshot.ts";
+import {
+  classifyScreen,
+  focusOf,
+  FORM_SUBMIT,
+  MIN_CONF,
+  NEVER_BOX,
+  PROVIDERS,
+  providersOf,
+  type Question,
+  readQuestions,
+  requiredTerms,
+  type ScreenKind,
+  SIGNUP_SUBMIT,
+  type Verdict,
+} from "./screen.ts";
+
+export const MAX_MOVES = 12;
+
+export type Act =
+  | "decline" // a cookie or consent banner: reject or close
+  | "close" // a dialog in the way: close, dismiss, not now
+  | "provider" // the site's own "Continue with <provider>" button
+  | "tick" // a required terms box
+  | "choose" // one generic answer to an onboarding question
+  | "open" // open a question's dropdown to read its choices
+  | "skip"
+  | "advance" // Continue, Next, Get started
+  | "goto-keys"; // go to the recipe's own keys page (an address on the recipe's domains)
+
+export type ReachStop =
+  | "reached-keys-page"
+  | "reached-create-dialog"
+  // a person's (needs_human names the kind)
+  | "captcha"
+  | "phone"
+  | "payment"
+  | "passkey"
+  | "password"
+  | "person-question"
+  | "wall"
+  | "account-picker"
+  // someone else's job in the run
+  | "emailed-wait"
+  | "sign-in"
+  | "key-shown"
+  | "create-org"
+  | "error"
+  // the loop's own ends
+  | "blocked-by-setting"
+  | "unsure"
+  | "no-safe-move"
+  | "never-press"
+  | "off-domain"
+  | "no-change"
+  | "move-limit"
+  | "press-failed"
+  | "unread";
+
+/** Stops that are a person's to act on: a run in `on` mode ends with needs_human naming the kind. */
+export const HUMAN_STOPS: ReadonlySet<ReachStop> = new Set<ReachStop>([
+  "captcha",
+  "phone",
+  "payment",
+  "passkey",
+  "password",
+  "person-question",
+  "wall",
+  "account-picker",
+]);
+
+/** Never pressed by the loop, whatever else matches: what makes, removes or changes a key; money and plans; people and
+ * integrations; signing out; and anything that accepts. */
+export const NEVER_PRESS =
+  /\b(create|generate|mint|issue|re-?generate|rotate|roll|reset|delete|remove|revoke|destroy|deactivate|keys?|secrets?|tokens?|new (project|organi[sz]ation|workspace|team|member)|pay|payment|upgrade|subscribe|subscription|billing|buy|purchase|checkout|trial|pricing|card|invite|add (a )?member|join|import|connect|deploy|publish|send|sign ?out|log ?out|accept|allow|authori[sz]e|approve)\b|\b(agree|enable|select|turn on)\b.*\ball\b|\ball cookies\b/i;
+
+const DECLINE =
+  /^(reject( all)?( cookies)?|decline( all)?( cookies)?|deny( all)?|refuse( all)?|necessary( only| cookies only)?|only (necessary|essential)( cookies)?|essential( only| cookies only)?|use necessary( cookies)?( only)?|no,? thanks|close|dismiss|×|✕|x)$/i;
+const ACCEPT = /\b(accept|agree|allow|ok|okay|got it|i understand|yes|enable|consent)\b/i;
+const CLOSE =
+  /^(close( dialog| modal| this)?|dismiss|not now|no,? thanks|maybe later|later|cancel|×|✕|x|skip( for now| tour| this)?)$/i;
+const SIGN_UP_PAGE = /\b(sign ?up|create (an |your )?account|register|join)\b|\/(sign-?up|register|join)\b/i;
+
+/** The fixed policy: what the loop may do on each kind of screen, or the stop it ends with. Nothing outside this table is
+ * ever done; `gate` names the settings that must all be on. */
+export const POLICY: Record<ScreenKind, { does: Act[]; stop?: ReachStop; gate?: Array<keyof ReachSettings> }> = {
+  "captcha": { does: [], stop: "captcha" },
+  "payment": { does: [], stop: "payment" },
+  "phone": { does: [], stop: "phone" },
+  "passkey": { does: [], stop: "passkey" },
+  "key-shown-once": { does: [], stop: "key-shown" },
+  "cookie-banner": { does: ["decline"] },
+  "account-picker": { does: [], stop: "account-picker" },
+  "wall": { does: [], stop: "wall" },
+  "emailed-wait": { does: [], stop: "emailed-wait" },
+  "password-only": { does: [], stop: "password" },
+  "sign-in-chooser": { does: ["provider"], stop: "sign-in", gate: ["sign_in"] },
+  "error": { does: [], stop: "error" },
+  "create-key-dialog": { does: [], stop: "reached-create-dialog" },
+  "person-question": { does: [], stop: "person-question" },
+  "terms": { does: ["tick"], gate: ["sign_up", "accept_terms"] },
+  "create-org": { does: ["skip"], stop: "create-org" },
+  "survey": { does: ["skip", "choose", "open", "advance"] },
+  "blocked-by-cover": { does: ["close"] },
+  "keys-page": { does: [], stop: "reached-keys-page" },
+  "welcome": { does: ["skip", "advance"] },
+  "unknown": { does: ["goto-keys"], stop: "no-safe-move" },
+};
+
+export interface ReachSettings {
+  sign_in?: boolean;
+  sign_up?: boolean;
+  accept_terms?: boolean;
+}
+
+export interface ReachCtx {
+  settings: ReachSettings;
+  /** the recipe's domains: the loop acts only there */
+  domains?: string[];
+  /** the recipe's keys page: where goto-keys goes (never anywhere else) */
+  keysPage?: string;
+  /** the recipe's sign-in providers, best first (default: google) */
+  providers?: string[];
+  /** may the loop press the site's provider button itself? Off: a sign-in screen ends the loop with `sign-in`, and the
+   * runner's own sign-in routine takes it (a provider's page is never driven by raw moves). */
+  providerPress?: boolean;
+}
+
+export interface ReachMove {
+  act: Act;
+  /** the control: its number, role and name in the snapshot the move was decided on (absent for goto-keys) */
+  node?: SnapNode;
+  /** the fixed name of the rule that chose it */
+  rule: string;
+}
+export interface ReachDecision {
+  kind: ScreenKind;
+  conf: number;
+  move: ReachMove | null;
+  stop: ReachStop | null;
+  /** which setting held the move back, when stop is blocked-by-setting */
+  setting?: string;
+}
+
+/** What the loop remembers between rounds: the answers it chose (a button drawn as an answer has no ticked state) and how
+ * often it went to the keys page. */
+export interface ReachMemo {
+  chosen: string[];
+  gotos: number;
+}
+export const newMemo = (): ReachMemo => ({ chosen: [], gotos: 0 });
+
+const clean = (s: string) => s.replace(/\s+/g, " ").trim().replace(/[\s⌘⌥⇧↵⏎→›»]+$/u, "");
+const usable = (n: SnapNode) => !n.disabled && !!n.name && !NEVER_PRESS.test(n.name);
+const pressable = (n: SnapNode) => n.role === "button" || n.role === "link" || n.role === "menuitem";
+
+// ---------- the generic answers (maintainer decision 2026-12-18) ----------
+// Skip where the page lets you. Else one generic answer, never the person's: a referral question takes Other, else a
+// search engine, else the first option; a use-case, goals or interest question takes a personal/other/exploring answer,
+// else the FIRST option; a role takes Developer, else Other, else Engineer; a team size takes "Just me"; an opinion takes
+// the neutral or the middle one; any other question that is not about the person takes a neutral answer, else the first
+// option. A question about the person with no generic answer is the person's. Never an age, never marketing.
+const A_OTHER = /^(other|others|none of (these|the above)|n\/a)$/i;
+const A_OTHERISH = /\b(other|something else|somewhere else|none of (these|the above))\b/i;
+const A_SEARCH = /\b(search( engine)?|google)\b/i;
+const A_NEUTRAL =
+  /\b(not sure|unsure|don['’]?t know|just (exploring|looking|browsing|curious)|exploring|prefer not|rather not|no opinion|neutral)\b/i;
+const A_PERSONAL = /\b(personal( project| use)?|hobby|side projects?|just for fun|learning)\b/i;
+const A_DEVELOPER = /\bdeveloper\b|^dev$/i;
+const A_ENGINEER = /\bengineer(ing)?\b/i;
+const A_JUST_ME = /^(just me|only me|myself|solo|1|individual|i['’]?m solo)$|\b(just me|only me)\b/i;
+/** Never an answer: marketing and contact consent, an age, money, giving something up. */
+const A_NEVER =
+  /\b(news ?letter|marketing|promotional|contact me|sales (team|call)|demo call|book a (call|demo)|years old|18\+?|over 1[368]|enterprise plan|paid)\b|\b(don['’]?t|do not) want\b/i;
+
+/** The one generic answer to a question, or null: nothing generic is on offer and the question is the person's. */
+export function pickAnswer(q: Question): SnapNode | null {
+  const opts = q.options.filter((o) => usable(o) && !A_NEVER.test(o.name) && !NEVER_BOX.test(o.name));
+  if (!opts.length) return null;
+  const first = (...res: RegExp[]) => {
+    for (const re of res) {
+      const hit = opts.find((o) => re.test(clean(o.name)));
+      if (hit) return hit;
+    }
+    return null;
+  };
+  switch (q.topic) {
+    case "referral":
+      return first(A_OTHER, A_SEARCH, A_OTHERISH) ?? opts[0];
+    case "use-case":
+      // not "Something else": on a use-case question it tends to open a box that wants text typed (Bytez)
+      return first(A_PERSONAL, A_OTHER, A_NEUTRAL) ?? opts[0];
+    case "role":
+      return first(A_DEVELOPER, A_OTHER, A_OTHERISH, A_ENGINEER);
+    case "team-size":
+      return first(A_JUST_ME);
+    case "experience":
+      return first(A_OTHER, A_NEUTRAL) ?? opts[Math.floor((opts.length - 1) / 2)];
+    case "opinion":
+      return first(A_NEUTRAL) ?? opts[Math.floor((opts.length - 1) / 2)];
+    case "person":
+      return null;
+    default:
+      return first(A_NEUTRAL, A_OTHER) ?? opts[0];
+  }
+}
+
+// ---------- decide ----------
+const stop = (vd: Verdict, s: ReachStop, setting?: string): ReachDecision => ({
+  kind: vd.kind,
+  conf: vd.conf,
+  move: null,
+  stop: s,
+  ...(setting ? { setting } : {}),
+});
+const move = (vd: Verdict, act: Act, rule: string, node?: SnapNode): ReachDecision => ({
+  kind: vd.kind,
+  conf: vd.conf,
+  move: { act, rule, ...(node ? { node } : {}) },
+  stop: null,
+});
+
+function wayOn(nodes: SnapNode[], want: "skip" | "advance"): SnapNode | null {
+  const re = want === "skip" ? SKIP : ADVANCE;
+  return nodes.find((n) =>
+    pressable(n) && usable(n) &&
+    (re.test(clean(n.name)) || want === "advance" && SIGNUP_SUBMIT.test(clean(n.name)))
+  ) ?? null;
+}
+
+/** The one move for this screen, or the fixed stop. Pure. Every move it returns passes `allowed`. */
+export function decideReach(
+  snap: Snap,
+  ctx: ReachCtx,
+  memo: ReachMemo = newMemo(),
+  vd: Verdict = classifyScreen(snap),
+): ReachDecision {
+  if (ctx.domains && !urlOn(addressOf(snap), ctx.domains)) return stop(vd, "off-domain");
+  const pol = POLICY[vd.kind];
+  if (!pol.does.length) return stop(vd, pol.stop ?? "no-safe-move");
+  if (vd.conf < MIN_CONF && vd.kind !== "unknown") return stop(vd, "unsure");
+  for (const g of pol.gate ?? []) {
+    if (ctx.settings[g] !== true && !(g === "sign_in" && ctx.settings.sign_in !== false)) {
+      return stop(vd, "blocked-by-setting", g);
+    }
+  }
+  const f = focusOf(snap);
+  const d = ((): ReachDecision => {
+    switch (vd.kind) {
+      case "cookie-banner": {
+        const no = f.banner.find((n) =>
+          pressable(n) && !n.disabled && DECLINE.test(clean(n.name)) && !ACCEPT.test(n.name)
+        );
+        return no ? move(vd, "decline", "banner-decline", no) : stop(vd, "no-safe-move");
+      }
+      case "blocked-by-cover": {
+        const x = f.nodes.find((n) => pressable(n) && usable(n) && CLOSE.test(clean(n.name)));
+        return x ? move(vd, "close", "cover-close", x) : stop(vd, "no-safe-move");
+      }
+      case "sign-in-chooser": {
+        if (!ctx.providerPress) return stop(vd, "sign-in");
+        const offered = providersOf(f).filter(usable);
+        const word = (n: SnapNode) => (n.name.match(PROVIDERS)?.[1] ?? "").toLowerCase();
+        const want = (ctx.providers?.length ? ctx.providers : ["google"]).map((p) => p.toLowerCase());
+        const hit = want.map((p) => offered.filter((n) => word(n) === p)).find((x) => x.length > 0);
+        // none of the recipe's providers, or two buttons for the same one: not the loop's to choose
+        if (!hit || hit.length !== 1) return stop(vd, "sign-in");
+        const signup = SIGN_UP_PAGE.test(snap.path) || SIGN_UP_PAGE.test(hit[0].name);
+        if (signup && ctx.settings.sign_up !== true) return stop(vd, "blocked-by-setting", "sign_up");
+        return move(vd, "provider", "provider-button", hit[0]);
+      }
+      case "terms": {
+        const box = f.nodes.find(requiredTerms);
+        return box ? move(vd, "tick", "terms-box", box) : stop(vd, "no-safe-move");
+      }
+      case "create-org": {
+        const s = wayOn(f.nodes, "skip");
+        return s ? move(vd, "skip", "org-skip", s) : stop(vd, "create-org");
+      }
+      case "survey": {
+        const s = wayOn(f.nodes, "skip");
+        if (s) return move(vd, "skip", "survey-skip", s);
+        for (const q of readQuestions(snap, f)) {
+          if (q.answered || q.options.some((o) => memo.chosen.includes(o.name))) continue;
+          if (q.style === "combobox") {
+            const box = q.options[0];
+            if (box.expanded || !usable(box)) return stop(vd, "no-safe-move");
+            return move(vd, "open", "question-open", box);
+          }
+          const a = pickAnswer(q);
+          if (!a) return stop(vd, q.topic === "other" || q.topic === "use-case" ? "no-safe-move" : "person-question");
+          return move(vd, "choose", `answer-${q.topic}`, a);
+        }
+        const on = wayOn(f.nodes, "advance");
+        return on ? move(vd, "advance", "survey-advance", on) : stop(vd, "no-safe-move");
+      }
+      case "welcome": {
+        // a form's own Submit or Save is not a way on here: it would send whatever the form holds
+        const plain = f.nodes.filter((n) => !FORM_SUBMIT.test(clean(n.name)));
+        const s = wayOn(plain, "skip") ?? wayOn(plain, "advance");
+        if (!s) return stop(vd, "no-safe-move");
+        // the submit of a sign-up form makes the account: only where the person allowed sign-ups
+        if (SIGNUP_SUBMIT.test(clean(s.name)) && ctx.settings.sign_up !== true) {
+          return stop(vd, "blocked-by-setting", "sign_up");
+        }
+        return move(vd, SKIP.test(clean(s.name)) ? "skip" : "advance", "way-on", s);
+      }
+      case "unknown": {
+        const at = addressOf(snap).replace(/\/+$/, "");
+        const to = (ctx.keysPage ?? "").split(/[?#]/)[0].replace(/\/+$/, "");
+        if (!to || at === to || memo.gotos >= 2) return stop(vd, "no-safe-move");
+        if (ctx.domains && !urlOn(ctx.keysPage!, ctx.domains)) return stop(vd, "no-safe-move");
+        return move(vd, "goto-keys", "goto-keys-page");
+      }
+      default:
+        return stop(vd, pol.stop ?? "no-safe-move");
+    }
+  })();
+  if (d.move && !allowed(vd.kind, d.move)) return stop(vd, "never-press");
+  return d;
+}
+
+/** The last gate before a move is made: the act is in the policy table for that kind, the control is not disabled, and its
+ * name is none of the never-pressed words (a terms box is judged by its own rule: a required terms box and nothing else). */
+export function allowed(kind: ScreenKind, m: ReachMove): boolean {
+  if (!POLICY[kind].does.includes(m.act)) return false;
+  if (m.act === "goto-keys") return !m.node;
+  const n = m.node;
+  if (!n || n.disabled || !n.name) return false;
+  if (m.act === "tick") return requiredTerms(n);
+  if (m.act === "decline") return DECLINE.test(clean(n.name)) && !ACCEPT.test(n.name) && n.in === "banner";
+  if (NEVER_PRESS.test(n.name)) return false;
+  if (m.act === "provider") return PROVIDERS.test(n.name);
+  if (m.act === "close") return CLOSE.test(clean(n.name));
+  return true;
+}
+
+// ---------- the loop ----------
+export interface ReachIO {
+  /** one look at the page (null: it could not be read in time) */
+  look(): Promise<Snap | null>;
+  /** make the move on the page. Only ever called with a move `decideReach` returned for the snapshot just taken. */
+  act(m: ReachMove, snap: Snap): Promise<void>;
+  /** wait for the page to settle after a move */
+  settle?(): Promise<void>;
+}
+export interface ReachStep {
+  kind: ScreenKind;
+  act: Act;
+  rule: string;
+}
+export interface ReachResult {
+  stop: ReachStop;
+  /** the kind of the screen the loop ended on */
+  kind: ScreenKind | "unread";
+  moves: ReachStep[];
+  /** how sure the classifier was of the screen the loop ended on (0..1) */
+  conf: number;
+  /** which setting held a move back */
+  setting?: string;
+}
+
+/** The loop. At most `max` moves (never more than MAX_MOVES); the screen must change after each; no move twice. */
+export async function runReach(io: ReachIO, ctx: ReachCtx, max = MAX_MOVES): Promise<ReachResult> {
+  const cap = Math.max(0, Math.min(max, MAX_MOVES));
+  const moves: ReachStep[] = [];
+  const memo = newMemo();
+  const done = new Set<string>();
+  let snap = await io.look();
+  for (;;) {
+    if (!snap) return { stop: "unread", kind: "unread", moves, conf: 0 };
+    const d = decideReach(snap, ctx, memo);
+    const end = (s: ReachStop): ReachResult => ({ stop: s, kind: d.kind, moves, conf: d.conf });
+    if (d.stop || !d.move) return { ...end(d.stop ?? "no-safe-move"), ...(d.setting ? { setting: d.setting } : {}) };
+    if (moves.length >= cap) return end("move-limit");
+    // the same move on the same screen a second time is a circle: stop (the same button on another screen is not)
+    const key = `${d.move.act}|${d.move.node?.n ?? ""}|${toLines(snap).join("\n")}|${snap.host}${snap.path}`;
+    if (done.has(key)) return end("no-change");
+    done.add(key);
+    try {
+      await io.act(d.move, snap);
+    } catch {
+      return end("press-failed");
+    }
+    moves.push({ kind: d.kind, act: d.move.act, rule: d.move.rule });
+    if (d.move.act === "choose" && d.move.node) memo.chosen.push(d.move.node.name);
+    if (d.move.act === "goto-keys") memo.gotos++;
+    await io.settle?.()?.catch(() => {});
+    const next = await io.look();
+    if (!next) return { stop: "unread", kind: "unread", moves, conf: 0 };
+    if (!diffSnaps(snap, next).changed) return end("no-change");
+    snap = next;
+  }
+}
+
+/** The dev log's words for a loop's run: fixed words and counts only. */
+export function reachDetail(where: "start" | "fallback", step: number, r: ReachResult): string {
+  const kinds = [...new Set(r.moves.map((m) => m.kind))].slice(0, 6).join("+") || "none";
+  return `where=${where} step=${step} moves=${r.moves.length} end=${r.stop} on=${r.kind} kinds=${kinds}`.slice(0, 200);
+}

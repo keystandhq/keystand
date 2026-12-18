@@ -34,7 +34,10 @@ import { buildCapsule, writeCapsule } from "../core/capsule.ts";
 import { settings as devlogSettings } from "../core/devlog.ts";
 import { snapshotPage } from "./capsule.ts";
 import { CAPTURE_MAX_BODIES, keepBody, keyFromCapture, siteIdFromCapture } from "./capture.ts";
-import { type LoopSettings, type ShadowLine, shadowOf, snapshotPage as loopSnapshotPage } from "./loop.ts";
+import { agreeWord, type LoopSettings, type ShadowLine, shadowLine } from "./loop.ts";
+import { HUMAN_STOPS, MAX_MOVES, type ReachDecision, reachDetail, type ReachResult, runReach } from "./reach.ts";
+import { pageIO, type ReachPage } from "./reach_page.ts";
+import { type SnapPage, takeSnapshot } from "./snapshot.ts";
 
 export interface PwLocator {
   count(): Promise<number>;
@@ -120,6 +123,8 @@ export interface RunResult {
   layers?: Layers | null;
   /** engine_loop shadow: one line per step boundary, fixed words and counts only (the caller writes them to the dev log) */
   engineShadow?: ShadowLine[];
+  /** engine_loop on: one line per time the reach loop ran (where, how many moves, how it ended): fixed words and counts */
+  engineReach?: string[];
   /** shadow comparison: the runner's own sign-in verdict beside the classifier's answer, fixed words only */
   shadow?: ShadowLook[];
   /** a native prompt (alert, confirm, prompt) stopped the run: its kind only */
@@ -152,7 +157,27 @@ export interface RunOpts {
   /** engine_loop shadow (src/playwright/loop.ts): at each step boundary classify the page and say what the loop would do.
    * Report only: nothing is clicked and the run is not changed. Off when absent. */
   engineShadow?: { settings: LoopSettings; email?: string };
+  /** engine_loop (src/core/engineloop.ts). `report`: write the shadow lines (what the loop WOULD do beside what the recipe
+   * did). `mode: "on"`: the reach loop (src/playwright/reach.ts) also acts, in two places only and never at or after the
+   * create click: before the first step of a recipe with no steps of its own for first-run screens (plainReach), and once
+   * for a step before the create click that failed with "click target not found", "covered" or "could not be pressed". */
+  engineLoop?: { mode: "shadow" | "on"; report?: boolean; settings: LoopSettings; email?: string };
 }
+
+/** A recipe with no steps of its own for getting there: everything before its create click is a goto, a wait, a plain
+ * click or a fill, none of them optional. Only such a recipe gets the reach loop before its first step; one that carries
+ * its own optional steps for first-run screens keeps them, and gets the loop only as the bounded recovery. */
+export function plainReach(plan: PwPlan): boolean {
+  const m = plan.steps.findIndex((s) => s.op === "mint");
+  if (m < 0) return false;
+  return plan.steps.slice(0, m).every((s) =>
+    s.op === "goto" || s.op === "waitFor" || s.op === "viewport" ||
+    ((s.op === "click" || s.op === "fill") && !s.optional)
+  );
+}
+
+/** The step failures the reach loop may try to recover from (and no others). */
+export const RECOVERABLE = /click target not found|covered|could not be pressed/;
 
 /** Sites whose create press for a new account is the Continue under one required terms box. The box is ticked only when
  * its whole text is the one the maintainer approved for that site, and only with sign_up and accept_terms on; any other
@@ -649,21 +674,89 @@ async function runPlanInner(
   const loopLines: ShadowLine[] = [];
   // engine_loop shadow: look at the page at a step boundary and note what the loop would do. Never throws, clicks nothing,
   // and takes at most 300 ms (snapshotPage gives up then); the run goes on the same whatever it finds.
-  const loopLook = async (i: number, op: string) => {
-    if (!o.engineShadow || loopLines.length >= 60) return;
+  const loopOpt = o.engineLoop ??
+    (o.engineShadow ? { mode: "shadow" as const, report: true, ...o.engineShadow } : null);
+  const loopReport = !!loopOpt && loopOpt.report !== false;
+  const loopOn = loopOpt?.mode === "on";
+  const mintAt = plan.steps.findIndex((s) => s.op === "mint");
+  type Looked = { line: ShadowLine; d: ReachDecision | null } | null;
+  const loopLook = async (i: number, op: string): Promise<Looked> => {
+    if (!loopOpt || !loopReport || loopLines.length >= 60) return null;
     try {
       const t0 = Date.now();
-      if (!urlOn(page.url(), plan.domains)) {
-        loopLines.push({ step: i, recipe: op, screen: "off-domain", move: "none", controls: 0, ms: Date.now() - t0 });
-        return;
-      }
-      const snap = await loopSnapshotPage(page, 300);
-      loopLines.push(
-        snap
-          ? shadowOf(snap, { ...o.engineShadow, domains: plan.domains }, i, op, Date.now() - t0)
-          : { step: i, recipe: op, screen: "unread", move: "none", controls: 0, ms: Date.now() - t0 },
+      const none = (screen: "off-domain" | "unread"): Looked => {
+        const line: ShadowLine = { step: i, recipe: op, screen, move: "none", controls: 0, ms: Date.now() - t0 };
+        line.kind = screen;
+        loopLines.push(line);
+        return { line, d: null };
+      };
+      if (!urlOn(page.url(), plan.domains)) return none("off-domain");
+      const snap = await takeSnapshot(page as unknown as SnapPage, { budgetMs: 300 });
+      if (!snap) return none("unread");
+      const got = shadowLine(
+        snap,
+        {
+          settings: loopOpt.settings,
+          email: loopOpt.email,
+          domains: plan.domains,
+          keysPage: plan.keysPage ?? plan.startUrl,
+        },
+        i,
+        op,
+        Date.now() - t0,
       );
+      loopLines.push(got.line);
+      return got;
     } catch { /* the loop is a bystander: nothing it hits may touch the run */ }
+    return null;
+  };
+  /** After the step: what the recipe did there, beside what the loop would have done. Compared in memory; only fixed words
+   * go into the line. */
+  const loopMark = (looked: Looked, s: PwStep, did: "ok" | "skip" | "fail") => {
+    if (!looked || looked.line.did) return;
+    try {
+      const want = "locs" in s
+        ? s.locs.flatMap((l) => l.kind === "name" || l.kind === "role" ? [l.name] : l.kind === "text" ? [l.text] : [])
+          .filter((x): x is string => !!x).map((x) => x.toLowerCase().trim())
+        : [];
+      const target = looked.d?.move?.node?.name.toLowerCase().trim() ?? "";
+      const same = looked.d?.move?.act === "goto-keys"
+        ? s.op === "goto"
+        : !!target && want.some((w) => w === target || w.includes(target) || target.includes(w));
+      looked.line.did = did;
+      looked.line.agree = agreeWord(looked.line, did, same);
+    } catch { /* a report only */ }
+  };
+  // engine_loop on: the reach loop's own runs. One budget of moves for the whole run; never at or after the create click.
+  const reachLines: string[] = [];
+  let reachLeft = MAX_MOVES;
+  const recovered = new Set<number>();
+  const reach = async (where: "start" | "fallback", i: number): Promise<ReachResult> => {
+    const keysPage = plan.keysPage ?? plan.startUrl;
+    // the loop is a helper, never a new way for a run to fail: whatever it throws, the recipe goes on as written
+    const r: ReachResult = await runReach(
+      pageIO(() => page as unknown as ReachPage, {
+        domains: plan.domains,
+        keysPage,
+        navigate: (go) => watch.navigate(go),
+        settle: async () => {
+          await watch.settle();
+          page = watch.page() as unknown as PwPage;
+        },
+      }),
+      { settings: loopOpt?.settings ?? {}, domains: plan.domains, keysPage, providerPress: false },
+      reachLeft,
+    ).catch((): ReachResult => ({ stop: "press-failed", kind: "unread", moves: [], conf: 0 }));
+    reachLeft -= r.moves.length;
+    if (reachLines.length < 8) reachLines.push(reachDetail(where, i, r));
+    log.push({ i, op: "reach", ok: true, note: `${where}: ${r.moves.length} moves, ended ${r.stop}` });
+    return r;
+  };
+  /** A screen that is a person's, seen by the loop with high confidence: the run ends there and names the kind. */
+  const personStop = (r: ReachResult, i: number) => {
+    if (HUMAN_STOPS.has(r.stop) && r.conf >= 0.85) {
+      throw new HumanStop(`step ${i}: a ${r.stop} screen is in the way (a person's to do)`, `screen-${r.stop}`);
+    }
   };
   let termsAccepted = null as string | null;
   let stopped = false; // the run did not do its job: the page it stopped on stays open for the session's owner to keep
@@ -678,6 +771,7 @@ async function runPlanInner(
       log,
       ...(shadow.length ? { shadow } : {}),
       ...(loopLines.length ? { engineShadow: loopLines } : {}),
+      ...(reachLines.length ? { engineReach: reachLines } : {}),
       ...(termsAccepted ? { terms: termsAccepted } : {}),
       ...extra,
       takeKey() {
@@ -726,11 +820,18 @@ async function runPlanInner(
       return done("needs-login", { error: `signed out (${hostOf(page.url())})`, layers: await watch.report() });
     }
 
+    // engine_loop on, and a recipe with no steps of its own for first-run screens: the reach loop clears what stands before
+    // the keys page (a banner, a cover, welcome and survey screens), bounded; the recipe then runs as written
+    if (loopOn && plainReach(plan) && urlOn(page.url(), plan.domains)) {
+      const r = await reach("start", 0);
+      personStop(r, 0);
+    }
     let toRead = false; // the create press was the terms page's Continue: the recipe's own create steps are not run
     for (const [i, s] of plan.steps.entries()) {
       cur = i;
       await noteList();
-      await loopLook(i, s.op);
+      const looked = await loopLook(i, s.op);
+      const skippedBefore = skipped;
       if (!mintTried) {
         const g = await termsMint(i);
         if (g === "canary") return done("canary-ok");
@@ -743,7 +844,27 @@ async function runPlanInner(
       }
       if (s.op === "click" || s.op === "fill" || s.op === "select" || s.op === "mint") await watch.tidy();
       try {
-        await runStep(s, i);
+        try {
+          await runStep(s, i);
+        } catch (e) {
+          loopMark(looked, s, "fail");
+          // the bounded recovery (engine_loop on): a plain click before the create click whose control was not there, or
+          // was covered. The loop makes its reversible moves, then the SAME step runs once more; never the create click.
+          const said = plain(String((e as Error).message ?? e));
+          if (
+            !(loopOn && s.op === "click" && !mintTried && !key && !inCodeFlow && mintAt >= 0 && i < mintAt &&
+              !recovered.has(i) && reachLeft > 0 && RECOVERABLE.test(said) && !(e instanceof HumanStop) &&
+              !(e instanceof NativeStop) && urlOn(page.url(), plan.domains))
+          ) throw e;
+          recovered.add(i);
+          const r = await reach("fallback", i);
+          personStop(r, i);
+          if (!r.moves.length) throw e;
+          await watch.tidy();
+          await runStep(s, i);
+          log.push({ i, op: "reach", ok: true, note: "fallback: the recipe's step went through after the loop" });
+        }
+        loopMark(looked, s, skipped > skippedBefore ? "skip" : "ok");
         if (codeTyped && (s.op === "click" || s.op === "press")) {
           // the submit has happened: judged again (the flag stays, so a later stop is still the person's)
           await page.waitForTimeout(1500);

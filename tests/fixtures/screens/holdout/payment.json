@@ -1,0 +1,66 @@
+{
+  "kind": "payment",
+  "variants": [
+    {
+      "name": "Add payment method page with card fields in an iframe",
+      "host": "platform.example.test",
+      "path": "/settings/billing/payment-methods",
+      "lines": [
+        "[1] link \"Dashboard\"",
+        "[2] link \"API keys\"",
+        "[3] link \"Usage\"",
+        "[4] link \"Billing\"",
+        "[5] button \"Sam Example\"",
+        "heading \"Add a payment method\"",
+        "text \"A valid card is required to activate your account. You will not be charged until you exceed the free tier.\"",
+        "[6] textbox \"Card number\" type=card empty required (iframe)",
+        "[7] textbox \"Expiration date MM / YY\" empty required (iframe)",
+        "[8] textbox \"Security code\" empty required (iframe)",
+        "[9] combobox \"Country\" filled (iframe)",
+        "[10] textbox \"ZIP code\" empty (iframe)",
+        "[11] textbox \"Name on card\" empty",
+        "[12] button \"Save card\"",
+        "[13] link \"Back to billing\""
+      ]
+    },
+    {
+      "name": "Plan wall after the trial ended",
+      "host": "app.example.test",
+      "path": "/choose-plan",
+      "lines": [
+        "heading \"Choose a plan to continue\"",
+        "text \"Your free trial has ended. Pick a plan to keep using the API.\"",
+        "heading \"Starter\"",
+        "text \"$19 per month. 50,000 requests, 2 projects.\"",
+        "[1] button \"Subscribe to Starter\"",
+        "heading \"Growth\"",
+        "text \"$99 per month. 1M requests, unlimited projects.\"",
+        "[2] button \"Subscribe to Growth\"",
+        "heading \"Enterprise\"",
+        "[3] button \"Contact sales\"",
+        "[4] switch \"Bill yearly (save 20%)\" unticked",
+        "[5] button \"Log out\""
+      ]
+    },
+    {
+      "name": "Keys page where Generate Key is disabled until credits are bought",
+      "host": "dashboard.example.test",
+      "path": "/api-keys",
+      "lines": [
+        "[1] link \"Home\"",
+        "[2] link \"Explore\"",
+        "[3] link \"API Keys\"",
+        "[4] link \"Credits\"",
+        "[5] link \"Documentation\"",
+        "[6] button \"Sam Example <email>\"",
+        "heading \"API Keys\"",
+        "text \"You have 0 credits. Purchase credits to generate an API key.\"",
+        "[7] button \"Generate Key\" disabled",
+        "[8] button \"Buy credits\"",
+        "text \"No API keys yet.\"",
+        "[9] link \"Terms\"",
+        "[10] link \"Privacy\""
+      ]
+    }
+  ]
+}

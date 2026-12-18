@@ -1,0 +1,57 @@
+{
+  "kind": "payment",
+  "variants": [
+    {
+      "name": "virlo: generate disabled until credits",
+      "host": "app.example.test",
+      "path": "/settings/api-keys",
+      "lines": [
+        "heading \"API Keys\"",
+        "text \"You have no credits. Buy credits to generate an API key.\"",
+        "[1] button \"Generate Key\" disabled",
+        "[2] button \"Buy credits\"",
+        "[3] link \"Dashboard\"",
+        "[4] link \"Billing\""
+      ]
+    },
+    {
+      "name": "add a card form",
+      "host": "console.example.test",
+      "path": "/billing/setup",
+      "lines": [
+        "heading \"Add a payment method\"",
+        "[1] textbox \"Card number\" type=card empty required",
+        "[2] textbox \"Expiry\" empty required",
+        "[3] textbox \"CVC\" empty required",
+        "[4] textbox \"Name on card\" empty",
+        "[5] button \"Save card\"",
+        "[6] link \"Back\""
+      ]
+    },
+    {
+      "name": "choose a plan wall",
+      "host": "app.example.test",
+      "path": "/onboarding/plan",
+      "lines": [
+        "heading \"Choose your plan\"",
+        "text \"Start building today. Cancel any time.\"",
+        "[1] button \"Start free trial\"",
+        "[2] button \"Subscribe to Pro\"",
+        "[3] button \"Contact sales\""
+      ]
+    },
+    {
+      "name": "upgrade dialog blocks the create",
+      "host": "dash.example.test",
+      "path": "/keys",
+      "lines": [
+        "heading \"API keys\"",
+        "heading \"Upgrade to continue\" (dialog)",
+        "text \"Your plan allows no API keys. Upgrade your plan to create one.\"",
+        "[1] button \"Upgrade\" (dialog \"Upgrade to continue\")",
+        "[2] button \"Maybe later\" (dialog \"Upgrade to continue\")",
+        "[3] button \"Create API key\""
+      ]
+    }
+  ]
+}

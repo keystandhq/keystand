@@ -1,0 +1,57 @@
+{
+  "kind": "key-shown-once",
+  "variants": [
+    {
+      "name": "dialog with copy",
+      "host": "app.example.test",
+      "path": "/settings/api-keys",
+      "lines": [
+        "heading \"API keys\"",
+        "heading \"Your new API key\" (dialog)",
+        "text \"Copy this key now. You won't be able to see it again.\"",
+        "text \"<masked>\"",
+        "[1] button \"Copy\" (dialog \"Your new API key\")",
+        "[2] button \"Done\" (dialog \"Your new API key\")",
+        "[3] button \"Create API key\"",
+        "row \"ks-a1b2-test <masked> Dec 18\""
+      ]
+    },
+    {
+      "name": "inline reveal on the page",
+      "host": "console.example.test",
+      "path": "/tokens",
+      "lines": [
+        "heading \"Access tokens\"",
+        "text \"Make sure to copy your personal access token now. It will not be shown again.\"",
+        "[1] button \"Copy token\"",
+        "[2] button \"New token\"",
+        "row \"ks-c3d4-test Never used\""
+      ]
+    },
+    {
+      "name": "secret key save warning",
+      "host": "dash.example.test",
+      "path": "/keys",
+      "lines": [
+        "heading \"Save your secret key\" (dialog)",
+        "text \"Please store this key somewhere safe. For security reasons it will only be shown once.\"",
+        "[1] textbox \"Secret key\" filled (dialog \"Save your secret key\")",
+        "[2] button \"Copy to clipboard\" (dialog \"Save your secret key\")",
+        "[3] button \"I have saved it\" (dialog \"Save your secret key\")"
+      ]
+    },
+    {
+      "name": "weaviate-like created dialog",
+      "host": "cloud.example.test",
+      "path": "/cluster/keys",
+      "lines": [
+        "heading \"API Keys\"",
+        "heading \"API key created\" (dialog)",
+        "text \"This is the only time you can view this key. Copy it and keep it securely.\"",
+        "[1] button \"Copy key\" (dialog \"API key created\")",
+        "[2] button \"Download\" (dialog \"API key created\")",
+        "[3] button \"Close dialog\" (dialog \"API key created\")"
+      ]
+    }
+  ]
+}

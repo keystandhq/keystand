@@ -7,10 +7,16 @@
 // Everything that decides is a pure function of a PageSnapshot (control names, roles, input types, counts; never an
 // input's value), so it is tested offline. Nothing here presses a create/mint or a delete control (those stay with the
 // recipe's mint and revoke code), types a password, solves a CAPTCHA, or accepts a consent banner. The settings
-// (sign_in, sign_up, accept_terms, email_codes, magic_links) gate each move. Today the loop only runs in SHADOW mode (see
-// shadowLook): it classifies and says what it would do; it clicks nothing. `engine_loop: on` is not wired.
+// (sign_in, sign_up, accept_terms, email_codes, magic_links) gate each move.
+//
+// 1.0.37: the page is now read by snapshot.ts (Playwright's aria snapshot, else the DOM walk with name_of.ts's nameOf), the
+// screen is named by screen.ts and the moves are made by reach.ts (the loop that `engine_loop: on` runs). The classify and
+// decide below are the first version: they still run in the shadow report, beside the new ones, so the two can be compared
+// on the same pages. The shadow report (shadowLine, shadowSummary) lives at the end of this file.
 import { urlOn } from "../core/pyurl.ts";
-import { nameOf, type NameParts } from "./loop_nameof.ts";
+import { type Snap, type SnapPage, takeSnapshot } from "./snapshot.ts";
+import { classifyScreen, type ScreenKind as Screen } from "./screen.ts";
+import { decideReach, HUMAN_STOPS, type ReachCtx, type ReachDecision, type ReachStop } from "./reach.ts";
 import { isWaitlist, nextMove } from "./welcome.ts";
 
 // ---------- the snapshot ----------
@@ -394,24 +400,85 @@ export async function runLoop(io: LoopIO, ctx: LoopCtx, maxMoves = 8): Promise<L
 }
 
 // ---------- shadow mode ----------
+/** How the loop's view of a step boundary compares with what the recipe then did. Fixed words. */
+export type Agree =
+  | "both-goal" // the loop says "the keys page (or its form) is reached", and the recipe's step worked there
+  | "same-target" // the loop would have pressed the control the recipe pressed
+  | "both-idle" // an optional step found nothing, and the loop had nothing to do either
+  | "both-stop" // the recipe's step failed, and the loop names a screen that is a person's
+  | "both-stuck" // the recipe's step failed, and the loop had no move
+  | "loop-extra" // the recipe's step worked; the loop would have pressed something else first
+  | "loop-false-stop" // the recipe's step worked; the loop would have stopped for a person
+  | "loop-missed" // the loop says the goal is reached, and the recipe's step failed
+  | "loop-would-help" // the recipe's step failed; the loop had a move to make
+  | "loop-blind" // the recipe's step worked; the loop did not know the screen
+  | "no-look"; // off the recipe's domains, or the page was not read in time
+export const AGREES: ReadonlySet<Agree> = new Set<Agree>([
+  "both-goal",
+  "same-target",
+  "both-idle",
+  "both-stop",
+  "both-stuck",
+]);
+export const DISAGREES: ReadonlySet<Agree> = new Set<Agree>(["loop-extra", "loop-false-stop", "loop-missed"]);
+
 /** One line per recipe step boundary: fixed words and counts, never a name, an address or page text. */
 export interface ShadowLine {
   /** the recipe step about to run */
   step: number;
   /** what the recipe does there: its op (click, fill, goto...) */
   recipe: string;
-  /** the screen kind the classifier sees */
+  /** the screen kind the first classifier sees (kept for comparison) */
   screen: ScreenKind | "off-domain" | "unread";
-  /** the move it would make: press, check, choose, fill, none; or stop-<fixed kind> */
+  /** the move the first loop would make: press, check, choose, fill, none; or stop-<fixed kind> */
   move: string;
-  /** how many controls and headings the snapshot held */
+  /** how many controls the snapshot held */
   controls: number;
   ms: number;
+  /** screen.ts: the kind, and how sure (0..100) */
+  kind?: Screen | "off-domain" | "unread";
+  conf?: number;
+  /** reach.ts: the act the loop WOULD make (decline, close, choose, advance...), or stop-<fixed stop> */
+  would?: string;
+  /** where the snapshot came from */
+  src?: "aria" | "dom" | "lines";
+  /** what the recipe's step then did: ok, skip (an optional step that was not there), fail */
+  did?: "ok" | "skip" | "fail";
+  agree?: Agree;
 }
 
 export const moveWord = (d: Decision): string => d.move ? d.move.act : `stop-${d.stop ?? "none"}`;
+export const wouldWord = (d: ReachDecision): string => d.move ? d.move.act : `stop-${d.stop ?? "none"}`;
 
-/** Report-only: what the loop would do on this snapshot. Clicks nothing. */
+/** The first snapshot shape, from the new one (the first classifier and its tests read this). */
+export function toLegacy(snap: Snap): PageSnapshot {
+  const role = (r: string): Role | null =>
+    r === "menuitem" ? "button" : r === "switch" ? "checkbox" : (ROLES.has(r) ? r as Role : null);
+  const controls: SnapControl[] = [];
+  for (const n of snap.nodes) {
+    const r = role(n.role);
+    if (!r) continue;
+    controls.push({
+      role: r,
+      name: n.name,
+      ...(n.type && n.type !== "otp" && n.type !== "card" ? { type: n.type } : {}),
+      ...(n.type === "otp" ? { autocomplete: "one-time-code" } : {}),
+      ...(n.required ? { required: true } : {}),
+      ...(n.ticked ? { checked: true } : {}),
+      ...(n.empty ? { empty: true } : {}),
+      zone: n.in === "banner" ? "banner" : n.in === "dialog" ? "dialog" : "page",
+    });
+  }
+  return {
+    host: snap.host,
+    path: snap.path,
+    headings: snap.headings.map((h) => h.text),
+    controls,
+    captchaFrame: snap.signs.captcha,
+  };
+}
+
+/** Report-only: what the first loop would do on this snapshot. Clicks nothing. */
 export function shadowOf(snap: PageSnapshot, ctx: LoopCtx, step: number, recipe: string, ms = 0): ShadowLine {
   const d = decideOn(snap, ctx);
   return {
@@ -424,152 +491,81 @@ export function shadowOf(snap: PageSnapshot, ctx: LoopCtx, step: number, recipe:
   };
 }
 
+/** Report-only: both classifiers and both loops on one snapshot. Clicks nothing. `d` is handed back so the caller can
+ * compare the control the loop would press with the one the recipe presses (in memory; no name goes into the line). */
+export function shadowLine(
+  snap: Snap,
+  ctx: LoopCtx & ReachCtx,
+  step: number,
+  recipe: string,
+  ms = 0,
+): { line: ShadowLine; d: ReachDecision } {
+  const vd = classifyScreen(snap);
+  const d = decideReach(snap, ctx, undefined, vd);
+  const line: ShadowLine = {
+    ...shadowOf(toLegacy(snap), ctx, step, recipe, ms),
+    kind: d.stop === "off-domain" ? "off-domain" : vd.kind,
+    conf: Math.round(vd.conf * 100),
+    would: wouldWord(d),
+    src: snap.source,
+  };
+  return { line, d };
+}
+
+/** How the loop's answer compares with what the recipe's step did. `same`: the control the loop would press carries one of
+ * the names the recipe's step looks for (or both go to an address). Pure. */
+export function agreeWord(line: ShadowLine, did: "ok" | "skip" | "fail", same: boolean): Agree {
+  if (!line.kind || line.kind === "unread" || line.kind === "off-domain") return "no-look";
+  const would = line.would ?? "stop-none";
+  const stop = would.startsWith("stop-") ? would.slice(5) as ReachStop : null;
+  const goal = stop === "reached-keys-page" || stop === "reached-create-dialog" || stop === "key-shown";
+  const human = stop !== null && HUMAN_STOPS.has(stop);
+  if (did === "fail") {
+    return !stop ? "loop-would-help" : goal ? "loop-missed" : human ? "both-stop" : "both-stuck";
+  }
+  if (goal) return "both-goal";
+  if (!stop) return same ? "same-target" : "loop-extra";
+  if (human) return "loop-false-stop";
+  return did === "skip" ? "both-idle" : "loop-blind";
+}
+
+/** A run's lines counted: how often the loop and the recipe agreed. Counts only. */
+export function shadowSummary(lines: ShadowLine[]) {
+  const judged = lines.filter((l) => l.agree);
+  const n = (f: (a: Agree) => boolean) => judged.filter((l) => f(l.agree!)).length;
+  return {
+    steps: judged.length,
+    agree: n((a) => AGREES.has(a)),
+    disagree: n((a) => DISAGREES.has(a)),
+    help: n((a) => a === "loop-would-help"),
+    blind: n((a) => a === "loop-blind"),
+    falsestop: n((a) => a === "loop-false-stop"),
+    nolook: n((a) => a === "no-look"),
+  };
+}
+export function summaryDetail(lines: ShadowLine[]): string {
+  const s = shadowSummary(lines);
+  return `steps=${s.steps} agree=${s.agree} disagree=${s.disagree} help=${s.help} blind=${s.blind} falsestop=${s.falsestop} nolook=${s.nolook}`;
+}
+
 /** The dev log's detail field for one line: fixed words and numbers only (src/core/devlog.ts DETAIL). */
 export function shadowDetail(l: ShadowLine): string {
-  return `step=${l.step} recipe=${
+  const base = `step=${l.step} recipe=${
     l.recipe.replace(/[^a-z0-9]/gi, "").slice(0, 20)
   } screen=${l.screen} move=${l.move} n=${l.controls}`;
-}
-
-/** The page side of a snapshot: raw parts of each visible control, collected in the page. Self-contained (it runs in the
- * page). It reads names, never an input's value. */
-export type RawControl = NameParts & {
-  tag: string;
-  role: string;
-  type: string;
-  autocomplete: string;
-  required: boolean;
-  checked: boolean;
-  empty: boolean;
-  zone: Zone;
-};
-export interface RawSnapshot {
-  host: string;
-  path: string;
-  headings: string[];
-  controls: RawControl[];
-  captchaFrame: boolean;
-}
-
-export function collectRaw(): RawSnapshot {
-  const BANNER = [
-    '[id*="cookie" i]',
-    '[class*="cookie" i]',
-    '[id*="consent" i]',
-    '[class*="consent" i]',
-    '[id*="gdpr" i]',
-    '[aria-label*="cookie" i]',
-    "#onetrust-banner-sdk",
-    '[id*="cookiebot" i]',
-    '[id*="didomi" i]',
-  ].join(",");
-  const DIALOG = '[role=dialog], [role=alertdialog], [aria-modal="true"], dialog[open]';
-  const clip = (s: string | null | undefined, n = 80) => (s ?? "").replace(/\s+/g, " ").trim().slice(0, n);
-  const visible = (el: Element) => {
-    const r = (el as HTMLElement).getBoundingClientRect();
-    const st = getComputedStyle(el as HTMLElement);
-    return r.width > 0 && r.height > 0 && st.visibility !== "hidden" && st.display !== "none";
-  };
-  const out: RawControl[] = [];
-  const sel =
-    "button, a[href], input, select, textarea, [role=button], [role=checkbox], [role=radio], [role=option], [role=link], [role=combobox], [role=textbox]";
-  for (const el of Array.from(document.querySelectorAll(sel))) {
-    if (out.length >= 80) break;
-    if (!visible(el)) continue;
-    const tag = el.tagName.toLowerCase();
-    const input = el as HTMLInputElement;
-    const type = tag === "input" ? (input.type || "text").toLowerCase() : "";
-    if (type === "hidden") continue;
-    const roleAttr = el.getAttribute("role") ?? "";
-    const role = roleAttr ||
-      (tag === "a"
-        ? "link"
-        : tag === "select"
-        ? "combobox"
-        : tag === "textarea"
-        ? "textbox"
-        : tag === "input"
-        ? (type === "checkbox"
-          ? "checkbox"
-          : type === "radio"
-          ? "radio"
-          : ["submit", "button", "image", "reset"].includes(type)
-          ? "button"
-          : "textbox")
-        : "button");
-    const id = el.getAttribute("id");
-    const lab = id ? document.querySelector(`label[for="${CSS.escape(id)}"]`) : el.closest("label");
-    const inner = el.querySelector("[aria-label],[title]");
-    const zone: Zone = el.closest(BANNER) && !el.closest("form") ? "banner" : el.closest(DIALOG) ? "dialog" : "page";
-    out.push({
-      tag,
-      role,
-      type,
-      autocomplete: (el.getAttribute("autocomplete") ?? "").toLowerCase(),
-      required: input.required === true || el.getAttribute("aria-required") === "true",
-      checked: input.checked === true || el.getAttribute("aria-checked") === "true",
-      empty: tag === "input" || tag === "textarea" ? (input.value ?? "") === "" : false,
-      zone,
-      text: tag === "input" || tag === "textarea" || tag === "select" ? "" : clip((el as HTMLElement).innerText),
-      ariaLabel: clip(el.getAttribute("aria-label")),
-      labelText: clip(lab?.textContent),
-      alt: clip(el.querySelector("img[alt]")?.getAttribute("alt")),
-      svgTitle: clip(el.querySelector("svg title")?.textContent),
-      innerLabel: clip(inner?.getAttribute("aria-label") ?? inner?.getAttribute("title")),
-      title: clip(el.getAttribute("title")),
-      placeholder: clip(el.getAttribute("placeholder")),
-      href: tag === "a" ? (el.getAttribute("href") ?? "").slice(0, 200) : "",
-      testid: clip(el.getAttribute("data-testid")),
-      nameAttr: clip(el.getAttribute("name")),
-      cls: clip(el.getAttribute("class"), 120),
-    });
-  }
-  const headings = Array.from(document.querySelectorAll("h1, h2, h3, [role=heading]")).filter(visible).slice(0, 8)
-    .map((h) => clip((h as HTMLElement).innerText, 120)).filter(Boolean);
-  const captchaFrame = !!document.querySelector(
-    'iframe[src*="captcha" i], iframe[src*="turnstile" i], iframe[src*="challenge" i], .g-recaptcha, .h-captcha, .cf-turnstile',
-  );
-  return { host: location.hostname, path: location.pathname, headings, controls: out, captchaFrame };
+  if (!l.kind) return base;
+  return `${base} kind=${l.kind} conf=${l.conf ?? 0} would=${l.would ?? "none"} src=${l.src ?? "none"}${
+    l.did ? ` did=${l.did}` : ""
+  }${l.agree ? ` agree=${l.agree}` : ""}`.slice(0, 200);
 }
 
 const ROLES: ReadonlySet<string> = new Set(["button", "link", "checkbox", "radio", "textbox", "combobox", "option"]);
 
-/** The snapshot the pure functions read, from what the page gave (names are made here, by nameOf). */
-export function toSnapshot(raw: RawSnapshot): PageSnapshot {
-  return {
-    host: raw.host,
-    path: raw.path,
-    headings: raw.headings,
-    captchaFrame: raw.captchaFrame,
-    controls: raw.controls.filter((c) => ROLES.has(c.role) || c.tag === "input").map((c) => ({
-      role: (ROLES.has(c.role) ? c.role : "textbox") as Role,
-      name: nameOf(c),
-      ...(c.type ? { type: c.type } : {}),
-      ...(c.autocomplete ? { autocomplete: c.autocomplete } : {}),
-      ...(c.required ? { required: true } : {}),
-      ...(c.checked ? { checked: true } : {}),
-      ...(c.empty ? { empty: true } : {}),
-      zone: c.zone,
-    })),
-  };
-}
+export type LookPage = SnapPage;
 
-export interface LookPage {
-  evaluate<T>(fn: () => T): Promise<T>;
-}
-
-/** A snapshot of the page, or null when it takes longer than `budgetMs` or throws. Reads only; clicks nothing. */
+/** A snapshot of the page in the first shape, or null when it takes longer than `budgetMs` or throws. Reads only; clicks
+ * nothing. (The runner itself uses takeSnapshot and shadowLine.) */
 export async function snapshotPage(page: LookPage, budgetMs = 300): Promise<PageSnapshot | null> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    const raw = await Promise.race([
-      page.evaluate(collectRaw),
-      new Promise<null>((r) => timer = setTimeout(() => r(null), budgetMs)),
-    ]);
-    return raw ? toSnapshot(raw) : null;
-  } catch {
-    return null;
-  } finally {
-    if (timer) clearTimeout(timer);
-  }
+  const snap = await takeSnapshot(page, { budgetMs });
+  return snap ? toLegacy(snap) : null;
 }

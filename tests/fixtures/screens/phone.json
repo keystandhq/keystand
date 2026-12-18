@@ -1,0 +1,52 @@
+{
+  "kind": "phone",
+  "variants": [
+    {
+      "name": "vercel: asks for a phone number",
+      "host": "app.example.test",
+      "path": "/signup/verify",
+      "lines": [
+        "heading \"Verify your phone number\"",
+        "text \"We will send you a text message with a code.\"",
+        "[1] combobox \"Country\" filled",
+        "[2] textbox \"Phone number\" type=tel empty required",
+        "[3] button \"Continue\" disabled"
+      ]
+    },
+    {
+      "name": "sms code",
+      "host": "console.example.test",
+      "path": "/verify",
+      "lines": [
+        "heading \"Enter the code we sent by SMS\"",
+        "text \"A text message with a 6-digit code was sent to your mobile ending in 42.\"",
+        "[1] textbox \"Code\" empty",
+        "[2] button \"Verify\"",
+        "[3] button \"Resend SMS\""
+      ]
+    },
+    {
+      "name": "phone field inside onboarding",
+      "host": "app.example.test",
+      "path": "/onboarding",
+      "lines": [
+        "heading \"Secure your account\"",
+        "[1] textbox \"Mobile number\" empty required",
+        "[2] button \"Send code\"",
+        "[3] link \"Why do we need this?\""
+      ]
+    },
+    {
+      "name": "phone in a dialog",
+      "host": "dash.example.test",
+      "path": "/home",
+      "lines": [
+        "heading \"Dashboard\"",
+        "heading \"Phone verification\" (dialog)",
+        "[1] textbox \"Phone\" type=tel empty (dialog \"Phone verification\")",
+        "[2] button \"Send verification\" (dialog \"Phone verification\")",
+        "[3] button \"Close\" (dialog \"Phone verification\")"
+      ]
+    }
+  ]
+}

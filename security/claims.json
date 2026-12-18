@@ -504,6 +504,7 @@
       { "file": "src/core/signin.ts", "match": "`https://${host}${u.pathname}`", "why": "normalises a sign-in URL (no request)" },
       { "file": "src/core/recipe/v3.ts", "match": "startUrl: r.keysPage ?? (Array.isArray(r.domains) && isStr(r.domains[0]) ? `https://${r.domains[0]}/` : undefined),", "why": "the lint shell for a v3 recipe's own domains and check gets a start URL built from its first domain (lint only, no request)" },
       { "file": "src/playwright/loop.ts", "match": "isWaitlist(`https://${snap.host}${snap.path}`", "why": "the page's own address put in URL form for the waitlist wording check (no request)" },
+      { "file": "src/playwright/snapshot.ts", "match": "`https://${snap.host}${snap.path}`", "why": "addressOf: the page's own address put in URL form for the reach loop's recipe-domain check and the classifier's waitlist wording check (no request)" },
       { "file": "src/playwright/loop.ts", "match": "urlOn(`https://${snap.host}${snap.path}`, ctx.domains)", "why": "the page's own address put in URL form for the recipe-domain check; a page off the domains stops the run (no request)" },
       { "file": "src/core/telemetry_schema.ts", "match": "`https://${HOST}/v1/events`", "why": "the one telemetry endpoint (HOST is a literal constant)", "claim": "telemetry-anonymous" },
       { "file": "src/helper/drive.ts", "match": "loginOnlyHost(`https://${d}/`)", "why": "host classification (no request)" },
