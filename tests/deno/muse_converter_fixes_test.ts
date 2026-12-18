@@ -74,8 +74,13 @@ Deno.test("a delete wording before any mint stays in create and is refused by th
 const phasedWith = (onboarding: string[], create: string[] = []) => ({
   ...head,
   phases: {
-    signUp: { screens: ["example.dev: button \"Google\"."] },
-    onboarding: onboarding.map((text) => ({ action: "click", selector: null, text, note: "recorded on app.example.dev" })),
+    signUp: { screens: ['example.dev: button "Google".'] },
+    onboarding: onboarding.map((text) => ({
+      action: "click",
+      selector: null,
+      text,
+      note: "recorded on app.example.dev",
+    })),
     create: [
       ...create.map((text) => ({ action: "click", selector: null, text, note: "a step" })),
       { action: "click", selector: null, text: "Create key", mints: true, note: "the create click" },
