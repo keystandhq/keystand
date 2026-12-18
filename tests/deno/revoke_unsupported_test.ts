@@ -223,3 +223,35 @@ fakeTest("helper: a recipe that can revoke is unaffected (no note, normal path)"
     await t.h.stop();
   }
 });
+
+fakeTest(
+  "helper: an api-kind recipe with no row control is needs_human before any browser step, ledger notes it",
+  async (f) => {
+    const t = await rig(f.home, {
+      ...RECIPE({ note: "self-expires" }),
+      kind: "api",
+      steps: [],
+      apiSteps: [{
+        action: "post",
+        url: "https://api.mockdash.dev/v1/identity",
+        body: { name: "{label}" },
+        capture: "token",
+        prefix: "mk_",
+      }],
+    });
+    try {
+      const [, body] = await revokeRoute(t.h, { id: "c0c0c0c0c0c0", yes: true });
+      assertEquals([body.status, body.reason, body.message], [
+        "needs_human",
+        "revoke_unsupported",
+        "no site-side delete: this key is an API identity that expires",
+      ]);
+      assertEquals(t.sent, [], "nothing dispatched to a browser");
+      const e = (await ledgerOf(t.kr))[0];
+      assertEquals([e.status, e.pointers.length], ["active", 1], "the stores are kept for a key that is not revoked");
+      assertEquals(e.revokeUnsupported, body.message);
+    } finally {
+      await t.h.stop();
+    }
+  },
+);

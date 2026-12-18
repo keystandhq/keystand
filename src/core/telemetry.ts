@@ -258,9 +258,12 @@ const RESULT_STEPS: Record<string, string> = {
 };
 
 /** A needs_human or error result with no run error: its fixed `reason` or `action` as a kind (S.KINDS). */
-const WHY_KINDS: Record<string, string> = {
+export const WHY_KINDS: Record<string, string> = {
   // revoke and rotate reasons
   ambiguous: "ambiguous",
+  confirm_match: "confirm-row",
+  match_tie: "ambiguous",
+  match_none: "not_found",
   not_found: "not_found",
   needs_confirmation: "needs-confirmation",
   confirm_row: "confirm-row",
@@ -275,6 +278,11 @@ const WHY_KINDS: Record<string, string> = {
   no_row_identity: "no-row-identity",
   not_confirmed: "not-confirmed",
   status: "key-status",
+  key_still_valid: "key-status",
+  could_not_verify: "not-confirmed",
+  revoke_unsupported: "unsupported",
+  no_delete_regenerate_only: "unsupported",
+  wrong_key: "confirm-mismatch",
   approval_timeout: "needs-approval",
   needs_approval: "needs-approval",
   in_use: "needs-approval",
@@ -317,7 +325,10 @@ export function noteResult(res: unknown): void {
       note({ kind: r.errorInfo.kind, failedStep: r.errorInfo.step });
     }
     if (cur.notes.kind === null && (r.status === "needs_human" || r.status === "error")) {
-      note({ kind: why(r.reason) ?? why(r.action) });
+      note({
+        kind: why(r.reason) ?? why(r.action) ??
+          (typeof r.reason === "string" && r.reason !== "" ? "unmapped-reason" : null),
+      });
     }
     if (step === "mint" && delivered.length && (r.status === "ok" || r.status === "partial")) note({ delivered: true });
     if (typeof r.key_id === "string") cur.notes.keyId = r.key_id;

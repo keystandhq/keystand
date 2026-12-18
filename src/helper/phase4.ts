@@ -47,7 +47,7 @@ import {
   checkNeedsEmail,
   cleanCheckVars,
 } from "./check.ts";
-import { decideProof } from "../playwright/revoke_proof.ts";
+import { decideProof, RECHECK_DELAYS_MS } from "../playwright/revoke_proof.ts";
 import {
   createRecipe,
   type Driver,
@@ -1403,16 +1403,37 @@ async function revokeOnSiteRun(
   // The proof (docs/revoke-simple.md, decided 2026-12-18): the confirm press's own request (the runner's `proof`), then an
   // immediate check of the stored key, then the reloaded list (the runner's too). A key that still checks valid is a
   // failure: never retried, never deleted from the stores. Only the unverified fallback waits for a later check.
+  let afterRecheck = false;
   let proofHow: string | null = d.revoked === true || d.unverified === true ? String(d.proof ?? "list") : null;
   if ((d.revoked === true || d.unverified === true) && !keyStatus && !d.expireSet) {
     let ck: boolean | null = null;
-    try {
-      const held = secret ?? (e.sha256 ? await fl.readKey(e.id) : null);
-      if (held && recipe?.check) ck = (await h.verdictFor(recipe, held.revealStr(), e.site, checkCtxOf(e)))[0];
-    } catch { /* no clear answer */ }
-    const dec = decideProof({ revoked: d.revoked === true, proof: d.proof }, ck);
+    let rechecked = false;
+    // the immediate check; if it says "still works" (the press went through, the dialog closed, but the site may answer 2xx
+    // for a few seconds more), ask again after each wait in RECHECK_DELAYS_MS. Only the check repeats, nothing is pressed.
+    for (let i = 0;; i++) {
+      ck = null;
+      try {
+        const held = secret ?? (e.sha256 ? await fl.readKey(e.id) : null);
+        if (held && recipe?.check) ck = (await h.verdictFor(recipe, held.revealStr(), e.site, checkCtxOf(e)))[0];
+      } catch { /* no clear answer */ }
+      if (ck !== true || i >= RECHECK_DELAYS_MS.length) break;
+      rechecked = true;
+      await (h.o.sleep ?? ((ms) => new Promise<void>((done) => setTimeout(done, ms))))(RECHECK_DELAYS_MS[i]);
+    }
+    const dec = rechecked && ck === false
+      ? { done: true, failure: false, proof: "check" as const }
+      : decideProof({ revoked: d.revoked === true, proof: d.proof }, ck);
     proofHow = dec.proof;
-    await fl.addEvent(e.id, "revoke proof", dec.failure ? "check: the key still works" : dec.proof).catch(() => {});
+    afterRecheck = rechecked && ck === false;
+    await fl.addEvent(
+      e.id,
+      "revoke proof",
+      dec.failure
+        ? `check: the key still works${rechecked ? " after rechecks" : ""}`
+        : rechecked && ck === false
+        ? "check: after recheck"
+        : dec.proof,
+    ).catch(() => {});
     if (dec.failure) {
       return [200, {
         ...result("error", {
@@ -1504,6 +1525,7 @@ async function revokeOnSiteRun(
     entry: e,
     delivered: deleted,
     pending,
+    ...(afterRecheck ? { notes: ["the key answered 401 after recheck"] } : {}),
     human: pending.length
       ? human(`${pending[0].store}: ${pending[0].fix || pending[0].message}`, "keystand sync")
       : null,

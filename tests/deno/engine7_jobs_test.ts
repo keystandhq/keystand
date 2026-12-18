@@ -13,7 +13,7 @@ import { asPython } from "./_assert.ts";
 import { allowTestRoots, ROOT } from "./_helpers.ts";
 import { canonical, sha256Hex } from "../../src/core/pyjson.ts";
 import { fakeTest } from "./_fakes.ts";
-import { jobMinEngine, revokeJobArgs, siteRecord } from "../../src/helper/sitekeys.ts";
+import { apiIdentityRevoke, jobMinEngine, revokeJobArgs, siteRecord } from "../../src/helper/sitekeys.ts";
 import { keyHint } from "../../src/helper/flow.ts";
 import { siteId } from "../../src/core/rows.ts";
 import { v1ToV2 } from "../../src/core/recipe/convert.ts";
@@ -151,7 +151,8 @@ Deno.test("engine 7: revoke job args == Python revoke_job_args (frozen) for ever
         return r;
       }),
     });
-  for (const s of WITH_REVOKE) {
+  // an api-identity recipe (polar) has no job any more (2026-12-18: nothing to press); the frozen Python answer was a job
+  for (const s of WITH_REVOKE.filter((x) => !apiIdentityRevoke(RECIPES[x]))) {
     [RECIPES[s], ...confirmVariants(RECIPES[s])].forEach((r, v) =>
       group(`${s} variant ${v}`, entries(s).map((e) => ({ entry: e, recipe: r, key: null })))
     );

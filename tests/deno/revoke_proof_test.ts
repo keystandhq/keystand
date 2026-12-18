@@ -16,6 +16,7 @@ import {
   uniquePart,
 } from "../../src/playwright/revoke_proof.ts";
 import { startHelper } from "../../src/helper/server.ts";
+import { RECHECK_DELAYS_MS } from "../../src/playwright/revoke_proof.ts";
 import { revokeRoute } from "../../src/helper/phase4.ts";
 import { Flow } from "../../src/helper/flow.ts";
 import { Secret } from "../../src/helper/stores/base.ts";
@@ -201,7 +202,10 @@ const HAVE_RECIPES = (() => {
   }
 })();
 
-async function helperRun(runnerData: Obj, check: boolean | null | "none", siteRecord?: Obj) {
+/** `check` is the answer of every check, or a list of answers one after another (the last repeats). */
+async function helperRun(runnerData: Obj, checkIn: boolean | null | "none" | (boolean | null)[], siteRecord?: Obj) {
+  const seq = Array.isArray(checkIn) ? [...checkIn] : null;
+  const check = seq ? seq[0] : checkIn;
   const home = await Deno.makeTempDir({ prefix: "keystand-proof-" });
   fs.allow(home);
   const kr = `${home}/.keystand`;
@@ -259,7 +263,10 @@ async function helperRun(runnerData: Obj, check: boolean | null | "none", siteRe
     pwSpawn: () => Promise.resolve({ out: JSON.stringify(runnerData), err: "", code: 0, timedOut: false }),
   });
   // deno-lint-ignore no-explicit-any
-  (h as any).verdictFor = () => Promise.resolve([check === "none" ? null : check, null]);
+  (h as any).verdictFor = () => {
+    const a = seq ? (seq.length > 1 ? seq.shift()! : seq[0]) : check;
+    return Promise.resolve([a === "none" ? null : a, null]);
+  };
   try {
     const [, body] = await revokeRoute(h, { id: "a1b2c3d4e5f6", yes: true, terminal_yes: true });
     const stored = (await lg.load()).find((e: Obj) => e.id === "a1b2c3d4e5f6");
@@ -355,4 +362,41 @@ pwTest({
     assertEquals(r.stored.siteRecord.matchedBy, "create-response");
     assertEquals(r.stored.siteRecord.siteKeyId, ID);
   },
+});
+
+Deno.test({
+  name: "proof helper: check valid at once, 401 after a recheck => revoked, proof 'check', stores cleared",
+  ignore: !HAVE_RECIPES,
+  async fn() {
+    const r = await helperRun(ok({ revoked: true, proof: "request" }), [true, true, false]);
+    assertEquals([r.body.action, r.body.proof, r.stored.status], ["revoked", "check", "revoked"]);
+    assert(String(r.body.notes).includes("after recheck"), JSON.stringify(r.body.notes));
+  },
+});
+
+Deno.test({
+  name: "proof helper: valid through every recheck => key_still_valid, stores and ledger kept",
+  ignore: !HAVE_RECIPES,
+  async fn() {
+    const r = await helperRun(ok({ revoked: true, proof: "request" }), [true]);
+    assertEquals([r.body.status, r.body.reason, r.body.proof, r.stored.status], [
+      "error",
+      "key_still_valid",
+      "check",
+      "active",
+    ]);
+  },
+});
+
+Deno.test({
+  name: "proof helper: DELETE 204 + immediate valid + later 401 => revoked",
+  ignore: !HAVE_RECIPES,
+  async fn() {
+    const r = await helperRun(ok({ revoked: true, proof: "request" }), [true, false]);
+    assertEquals([r.body.action, r.stored.status], ["revoked", "revoked"]);
+  },
+});
+
+Deno.test("recheck: waits 3, 8, 15 s, 26 s in all", () => {
+  assertEquals([...RECHECK_DELAYS_MS], [3000, 8000, 15000]);
 });
