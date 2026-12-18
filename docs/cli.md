@@ -185,13 +185,14 @@ keystand check [<id>|<site>] [--json]  # validity via the recipe's check endpoin
                                      # also keys known only from vault facts (readFrom); writes back only invalid -> live
 keystand get|revoke … --dry-run        # keystand.dryrun/1: recipe, profile routing, stores, ledger; no job, nothing done
 keystand skill-md                      # print skills/keystand/SKILL.md
-keystand match <id>                    # find this key's row on the site (mask fit / site key ID / rowText); shows each row's similarity score and signals
+keystand match <id>                    # find this key's row on the site (mask fit / site key ID / rowText); shows the finder's tools for the best row and what a revoke would do
 keystand match <id> --pick [--json]    # a human at a terminal picks the row (strong, never certain); pre-selects
                                      # the row with the vault's site key id; needed once per key adopted
                                      # from a vault before rotate/revoke (else needs_human, reason confirm_row)
-keystand revoke <id> --yes [--json]    # row-scoped revoke on the site; the row is chosen by a similarity score (docs/invariants.md "Revoke"):
-                                       # 0.85+ and 0.25 ahead deletes; unsure asks a person at a terminal "Are you sure?" (never --yes/--json/an
-                                       # agent: they get needs_human naming `keystand revoke <id>`); a tie goes to `match --pick`; keystand.result/1
+keystand revoke <id> --yes [--sure] [--json]    # revoke on the site; the row is found by the simple finder (docs/revoke-simple.md):
+                                       # a clear match deletes with no question; a low-probability best row asks once ("are you sure":
+                                       # a typed yes at a terminal, or --sure); a tie lists the candidates for `match --pick`; a key
+                                       # already gone from the site is recorded as revoked; keystand.result/1
 keystand revoke --site <site> --discovered [--account A] [--json]
                                      # keys Keystand didn't make (decided 2026-12-17): runs `discover <site>` (read-only), lists the
                                      # live found keys (name, the mask as the site shows it, created / last used when

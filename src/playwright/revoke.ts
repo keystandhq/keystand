@@ -58,7 +58,17 @@ export interface RevokeTarget {
 
 /** "expire-set": only with opts.expireByCaller. The expiry dialog was confirmed; the caller, who has the key, still has to
  * prove it (core/expire.ts). Never a revoke by itself. */
-export type RevokeStatus = "revoked" | "expire-set" | "needs-human" | "needs-login" | "refused" | "error";
+/** "already-gone": the keys list loaded and no row looks like our key (an empty list too). "unverified": the delete was
+ * pressed and confirmed, and the list never loaded again to prove it; `keystand check` settles it. */
+export type RevokeStatus =
+  | "revoked"
+  | "expire-set"
+  | "needs-human"
+  | "needs-login"
+  | "refused"
+  | "error"
+  | "already-gone"
+  | "unverified";
 export interface RevokeResult {
   status: RevokeStatus;
   reason?: string;
@@ -94,8 +104,10 @@ export interface Found {
 export interface RowPin {
   /** the text the ledger finds the row by, when that is its identity */
   rowText: string | null;
-  /** the row is chosen by the similarity rule (no finder detour; the pin scores every row itself) */
-  similar?: boolean;
+  /** the row is chosen by the simple finder (src/core/rowfind.ts) */
+  simple?: boolean;
+  /** what the last strict look decided, when nothing was chosen: "none" = no row looks like our key */
+  verdict?(): string | null;
   /** `strict`: before a press, every other fact the ledger has must agree too. Without it: is our row on this page? */
   find(page: PwPage, rows: PageRow[], strict: boolean): Promise<Found>;
   loggedOut(page: PwPage): Promise<boolean>;
@@ -105,7 +117,7 @@ const MASK_RE =
   /[•*·●]{3,}\s*(?:key\s+)?ending\s+in\s*[A-Za-z0-9_\-]{3,8}|[A-Za-z0-9_\-]{2,}(?:[•*·●]{3,}(?:\.{3}|…)?[A-Za-z0-9_\-]{0,8}|(?:\.{3,}|…)[A-Za-z0-9_\-]{2,8})|(?:[•*·●]{3,}|\.{3,}|…)[A-Za-z0-9_\-]{3,8}/gi;
 
 /** A row that says nothing but column headings. */
-const COLUMNS_RE =
+export const COLUMNS_RE =
   /^(?:(?:name|key|token|secret|api key|created(?: at| by| on)?|expires(?: at| on)?|expiration|last used(?: at)?|status|scopes?|permissions?|actions?|description|type|owner|id)(?:\s+|$))+$/i;
 
 interface NativeDialog {
@@ -541,7 +553,7 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
       rows = await collect();
       const sig = rows.map((r) => r.text).join("|");
       const ours = pin
-        ? rows.length > 0 && sig === last && (await pin.find(page, rows, false)).present
+        ? rows.length > 0 && sig === last && (pin.simple || (await pin.find(page, rows, false)).present)
         : !rowText || rows.some((r) => squash(r.text).includes(squash(rowText)));
       if (rows.length && sig === last && (ours || i >= 35)) break;
       if (!rows.length && i >= 13) break;
@@ -549,14 +561,35 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
       await page.waitForTimeout(700);
     }
     if (pin && await pin.loggedOut(page)) return { status: "needs-login", reason: "signed out" };
-    if (pin && !pin.similar && o.label && !strong(await find(rows, false)) && (await findKeyRow(page, o.label)).ok) {
+    if (pin && o.label && !strong(await find(rows, false)) && (await findKeyRow(page, o.label)).ok) {
       found = true;
       rows = await collect();
+    }
+    if (pin?.simple && !rows.length) {
+      // an empty list says so in words: our key is already gone. A list that drew nothing is not that.
+      if (await listSaysEmpty(page)) return { status: "already-gone", reason: "the keys list is empty" };
+      return need("the key list did not load");
     }
     if (!rows.length) return need("the key list did not load");
 
     const first = await find(rows, true);
     const how = first.how;
+    if (pin?.simple && !strong(first) && pin.verdict?.() === "none") {
+      // no row looks like our key: gone, if this is the keys list and it is drawn (a row with the recipe's control, or the
+      // list says it is empty); twice, a beat apart
+      // a row whose words a masker blanked ("[KEY...") proves nothing: never "gone" from text we could not read
+      if (rows.some((r) => /\[KEY/.test(r.text))) return need("a row's words were masked; nothing was pressed");
+      if (
+        await listDrawn(page, rv, rows) && (await page.waitForTimeout(1500), await listDrawn(page, rv, await collect()))
+      ) {
+        return {
+          status: "already-gone",
+          reason: "no row on the loaded keys list looks like our key",
+          rows: rows.length,
+        };
+      }
+      return need("the key list did not load, and no row looks like our key; nothing was pressed");
+    }
     if (!strong(first)) {
       return {
         status: "needs-human",
@@ -922,6 +955,42 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
       still = await there();
     }
     if (still) return { status: "error", reason: "the row is still on the page after the confirm", matchedBy: how2 };
+
+    if (pin?.simple) {
+      // Verify: load the list again. Gone = our row is no longer on it and the list is drawn (other rows, the empty list,
+      // "No API keys", a loaded table without our row). A list that never comes back is "could not verify", not a
+      // failed delete: `keystand check` settles it.
+      data?.again();
+      await page.goto(listUrl, { waitUntil: "domcontentloaded" });
+      let clean = 0, stale = 0, back = false;
+      for (let i = 0; i < 16; i++) {
+        await page.waitForTimeout(1200);
+        if (!urlOn(page.url(), t.domains) || needsLogin(page.url(), plan)) break;
+        after = await collect();
+        still = await there();
+        if (still) {
+          clean = 0;
+          if (++stale >= 10) {
+            return { status: "error", reason: "the row is still on the keys list after a reload", matchedBy: how2 };
+          }
+          if (stale % 5 === 0) await page.goto(listUrl, { waitUntil: "domcontentloaded" });
+          continue;
+        }
+        if (rv.goneStatus && !ended) {
+          clean = 0;
+          continue;
+        }
+        const drawn = await listBack(page, rv, after, others, headers);
+        back = back || drawn;
+        clean = drawn ? clean + 1 : 0;
+        if (clean >= 2) return { status: "revoked", matchedBy: how2, rows: after.length };
+      }
+      return {
+        status: "unverified",
+        reason: "the keys list did not load again, so the delete could not be verified",
+        matchedBy: how2,
+      };
+    }
 
     // A row that left the page proves nothing yet: a spinner, a sign-in page and a list that dropped it before the
     // server answered all look the same. Load the keys list again: it must come back, on the recipe's domains, signed
@@ -1436,4 +1505,46 @@ async function markDialogs(page: unknown): Promise<void> {
 async function pressRevokesMany(el: PwLocator): Promise<boolean> {
   const labels = [await el.innerText().catch(() => ""), await el.getAttribute("aria-label").catch(() => "")];
   return labels.some(revokesMany);
+}
+
+const EMPTY_WORDS = (text: string) =>
+  EMPTY_LIST_RE.test(text) || EMPTY_LIST_MORE_RE.test(text) || EMPTY_TABLE_RE.test(text) || keyCount(text) === 0;
+
+/** Does the page say the keys list is empty ("No API keys", an empty data table, a counter at 0), with nothing loading? */
+async function listSaysEmpty(page: PwPage): Promise<boolean> {
+  const text = await bodyText(page);
+  return !!text.trim() && EMPTY_WORDS(text) && !await stillLoading(page);
+}
+
+/** Is a keys list drawn: some row holds the recipe's row control, or the list says it is empty? */
+async function listDrawn(page: PwPage, rv: RevokeSpec, rows: PageRow[]): Promise<boolean> {
+  if (await stillLoading(page)) return false;
+  const btn = [rv.rowButton ?? []].flat()[0] ?? null;
+  for (const r of rows) {
+    const w = page.locator(sel(r.n));
+    const c = rv.rowButtonSelector
+      ? w.locator(rv.rowButtonSelector)
+      : btn
+      ? w.getByRole("button", { name: btn, exact: false }).or(w.getByRole("link", { name: btn, exact: false }))
+        .or(w.locator(byLabel(btn)))
+      : null;
+    if (c && await c.count().catch(() => 0)) return true;
+  }
+  return await listSaysEmpty(page);
+}
+
+/** The list came back after the delete: one of the other rows (or its headings) is there again, or a row with the recipe's
+ * control, or it says it is empty. */
+async function listBack(
+  page: PwPage,
+  rv: RevokeSpec,
+  rows: PageRow[],
+  others: string[],
+  headers: string[],
+): Promise<boolean> {
+  const text = await bodyText(page);
+  if (!text.trim() || await stillLoading(page)) return false;
+  const left = rows.map((r) => rowStable(r.text));
+  if (others.some((x) => left.includes(x)) || headers.some((x) => left.includes(x))) return true;
+  return await listDrawn(page, rv, rows);
 }
