@@ -287,45 +287,55 @@ does them; the Playwright runner keeps the same recipe rules itself ([browser-ba
 ### Human in the loop
 
 - **Approvals are settings** (decided 2026-12-07; [docs/settings.md](settings.md)). `keystand settings` shows them
-  (`--json` for agents); a bare install is the safe one: `sign_in` on, `sign_up` off, `accept_terms` off,
-  `email_codes` on, `magic_links` off, until the person's yes in `keystand setup` (Enter = yes, decided 2026-12-18: one
-  yes turns sign-in, sign-up, accept-terms, emailed codes and magic links on together, whatever 1/2/3 they pick; no
-  setup, no yes, nothing changes), `sso_providers` all, `mint_approval popup` (popup|terminal|trusted),
-  `revoke_approval popup` (popup|trusted_own|trusted), `delete_click_approval popup`, `recipe_review popup`,
-  `consent basic_only` (basic_only|any), `sso_popups off` (on: a site's pop-ups allowed for one provider press). With
-  `mint_approval trusted` (set by the human) agents may create keys without asking; with `popup`/`terminal` they ask the
-  user first. With `revoke_approval trusted_own` agents may autonomously revoke a Keystand-made key whose row they can
-  pinpoint (by site key id, or label plus key suffix); anything else they ask about unless it is `trusted`. Same rules
-  for every setting: loosening only by a human at a real TTY typing `yes` (never `--json`, no flag; the one exception is
-  `keystand setup`'s first-run 1/2/3 question, where Enter is 1 = `trusted-defaults`, decided 2026-12-17); per-profile
-  `profilePolicy`; `.keystand.json` only tightens; no env var loosens; computed at hand-out for the profile that runs
-  the job; no policy or a broken one = the strictest. `settings set --all trusted-defaults` loosens the usual set with
-  one yes. A setting only changes who consents: every row, domain, mint-once and injection check still runs, and a
-  session that saw hidden instructions to an AI agent always asks in the popup.
+  (`--json` for agents); a bare install is the safe one: `sign_in` on, `sign_up` off, `accept_terms` off, `email_codes`
+  on, `magic_links` off, until the person's yes in `keystand setup` (Enter = yes, decided 2026-12-18: one yes turns
+  sign-in, sign-up, accept-terms, emailed codes and magic links on together, whatever 1/2/3 they pick; no setup, no yes,
+  nothing changes), `sso_providers` all, `mint_approval popup` (popup|terminal|trusted), `revoke_approval popup`
+  (popup|trusted_own|trusted), `delete_click_approval popup`, `recipe_review popup`, `consent basic_only`
+  (basic_only|any), `sso_popups off` (on: a site's pop-ups allowed for one provider press). With `mint_approval trusted`
+  (set by the human) agents may create keys without asking; with `popup`/`terminal` they ask the user first. With
+  `revoke_approval trusted_own` agents may autonomously revoke a Keystand-made key whose row they can pinpoint (by site
+  key id, or label plus key suffix); anything else they ask about unless it is `trusted`. Same rules for every setting:
+  loosening only by a human at a real TTY typing `yes` (never `--json`, no flag; the one exception is `keystand setup`'s
+  first-run 1/2/3 question, where Enter is 1 = `trusted-defaults`, decided 2026-12-17); per-profile `profilePolicy`;
+  `.keystand.json` only tightens; no env var loosens; computed at hand-out for the profile that runs the job; no policy
+  or a broken one = the strictest. `settings set --all trusted-defaults` loosens the usual set with one yes. A setting
+  only changes who consents: every row, domain, mint-once and injection check still runs, and a session that saw hidden
+  instructions to an AI agent always asks in the popup.
 - **Terminal consent** (2026-12-16): `keystand consent` (and `keystand setup` step 1) records the same agreement the
   extension's setup page asks for, as Enter or `y` at a real terminal (never `--json`, never an agent): one row in
   `consents.json` (profile `terminal`, version `terminal-2`; `terminal-1` rows stay valid but carry no age statement).
   The Playwright way has no page, so `pair playwright` and a Playwright `get` refuse (kind `consent`) until it exists.
   The extension's own page stays: the Chrome Web Store wants the disclosure in the extension. Docs:
   [docs/playwright-ux-plan.md](playwright-ux-plan.md).
+- **What a sign-up asks** (decided 2026-12-18 by the maintainer: "ease of use tool to do the terms accepting etc. We
+  only avoid if it asks to type password or something personal relevant. But we try to build names from email, we say
+  18+, we say random stuff for survey things"; and "magic links and verification codes the system should work with and
+  allow"): terms, privacy and API-terms boxes and accept buttons are accepted; 18+ is said (never a birth date); names
+  come from the email; survey, onboarding, company, role, team-size and use-case questions get a generic answer;
+  optional marketing and data-sharing boxes stay off unless required to go on; a cookie banner that only offers Accept
+  is still a stop; emailed codes and magic links are used (one sign-in link, from the recipe's sender, as above). Where
+  an older line below says role, company or a survey is "the human's", this paragraph wins. One rule set
+  (`src/core/consent.ts`) serves the Playwright loop, the extension and the Muse guide.
 - **Hard limits, never settings:** CAPTCHAs are never solved or bypassed; a password is never typed, read or stored;
-  payment details and paid plans are never entered or accepted; the agent never sees a key value. Phone/SMS codes,
-  passkeys and authenticator codes stay with the human too.
+  payment details and paid plans are never entered or accepted (a trial that asks for no card is not a paid plan: the
+  run says so in one line after `get`); the agent never sees a key value. Phone/SMS codes, passkeys and authenticator
+  codes stay with the human too, and so does real personal data (birth date, street address, government id, real phone).
 - **Agents may sign in and sign up** (decided 2026-12-06; with `sign_up` on, a sign-in that doesn't get in tries the
   site's own sign-up page once, and the run records signed up / signed in / already signed in / unknown, decided
   2026-12-17) when it's needed for a key the human asked for: provider SSO, email codes, magic links (only with the
-  `magic_links` setting on (the setup yes turns it on): exactly one https sign-in link on the recipe's domains, from the recipe's
-  sender, opened in the run's tab), Chrome-filled passwords, and accepting a site's terms or a basic-identity consent
-  (name, email; GitHub App and Microsoft offline-access boilerplate only alongside basic identity; broader consent only
-  with `consent any`) during sign-up. An unambiguous "I am 18 or over" box or button is part of accepting the terms
-  (2026-12-16; never a birth date) and is pressed only when the person's own consent includes the age statement ("You
-  are 18 or older. When a site asks during sign-up, Keystand confirms that for you."; extension `automation-3`, terminal
-  `terminal-2`): the helper puts `age_confirmed` in the job policy from that consent row, it is not a setting, and
-  without it the run stops at that control (`age-statement`). Each accepted terms page or consent is recorded in the
-  key's history. A site's updated terms on an existing account are accepted too, with `sign_in` and `accept_terms`
-  (decided 2026-12-07). Always the human's: an account chooser without exactly one match for this profile. Design:
-  [docs/agent-sign-in.md](agent-sign-in.md) (built in the extension, `extension/signin.js`, 2026-12-07; live test
-  pending).
+  `magic_links` setting on (the setup yes turns it on): exactly one https sign-in link on the recipe's domains, from the
+  recipe's sender, opened in the run's tab), Chrome-filled passwords, and accepting a site's terms or a basic-identity
+  consent (name, email; GitHub App and Microsoft offline-access boilerplate only alongside basic identity; broader
+  consent only with `consent any`) during sign-up. An unambiguous "I am 18 or over" box or button is part of accepting
+  the terms (2026-12-16; never a birth date) and is pressed only when the person's own consent includes the age
+  statement ("You are 18 or older. When a site asks during sign-up, Keystand confirms that for you."; extension
+  `automation-3`, terminal `terminal-2`): the helper puts `age_confirmed` in the job policy from that consent row, it is
+  not a setting, and without it the run stops at that control (`age-statement`). Each accepted terms page or consent is
+  recorded in the key's history. A site's updated terms on an existing account are accepted too, with `sign_in` and
+  `accept_terms` (decided 2026-12-07). Always the human's: an account chooser without exactly one match for this
+  profile. Design: [docs/agent-sign-in.md](agent-sign-in.md) (built in the extension, `extension/signin.js`, 2026-12-07;
+  live test pending).
 - Sign-in/sign-up are gated by `policy` settings; only a human at a TTY can loosen them; projects and env can only
   tighten. A job without a policy (an older helper) gets none: the extension just waits.
 - Per Chrome profile: global-config `profilePolicy` overrides `policy` for jobs that profile runs (looser or tighter;

@@ -2,9 +2,9 @@
 
 ## 1. What Keystand is
 
-Keystand is an ease-of-use tool: it clicks accept on terms, says 18+, builds names from the email, gives generic answers to
-survey questions, uses emailed codes and magic links. It stops only for passwords, CAPTCHAs, payment, phone/SMS codes,
-passkeys/authenticator codes and real personal data. A person says yes to that once, in `keystand setup`.
+Keystand is an ease-of-use tool: it clicks accept on terms, says 18+, builds names from the email, gives generic answers
+to survey questions, uses emailed codes and magic links. It stops only for passwords, CAPTCHAs, payment, phone/SMS
+codes, passkeys/authenticator codes and real personal data. A person says yes to that once, in `keystand setup`.
 
 Keystand gets an API key from a website, in the user's own Chrome, with one command, and puts it where the app reads it.
 It can sign in or sign up first, if the user's settings allow. It remembers every key it made, so it can check it,
@@ -201,10 +201,20 @@ in that area.** Shortening here never loosens a rule there.
   once; decided 2026-12-17 by the maintainer); `keystand settings` takes a typed `yes`. `.keystand.json` only tightens.
   No policy or a broken one means the strictest.
 - Sign-in, sign-up, accepting terms, emailed codes and magic links happen only for a key the human asked for and only as
-  their settings allow (`keystand setup`'s one yes, Enter = yes, turns `sign_up`, `accept_terms` and `magic_links` on together with sign-in and emailed codes, decided 2026-12-18; nobody who never ran setup has them on). Provider pages get no raw drive
-  actions. An ambiguous account chooser is the human's.
+  their settings allow (`keystand setup`'s one yes, Enter = yes, turns `sign_up`, `accept_terms` and `magic_links` on
+  together with sign-in and emailed codes, decided 2026-12-18; nobody who never ran setup has them on). Provider pages
+  get no raw drive actions. An ambiguous account chooser is the human's.
+- **What a sign-up asks (decided 2026-12-18 by the maintainer):** "This is an ease of use tool to do the terms accepting
+  etc. We only avoid if it asks to type password or something personal relevant. But we try to build names from email,
+  we say 18+, we say random stuff for survey things." So terms, privacy and API-terms boxes and accept buttons are
+  accepted; 18+ is said (never a birth date); names come from the email; survey, onboarding, company, role, team-size
+  and use-case questions get a generic answer; optional marketing and data-sharing boxes stay off; emailed codes and
+  magic links are used. A card-free trial of a paid plan is fine: `keystand get` prints one line saying a trial started.
+  The stop list below is the only list. The Muse guide and the product use the same rule set (`src/core/consent.ts`).
 - **Hard limits, never settings:** no solving or bypassing CAPTCHAs; no typing, reading or storing passwords; no payment
-  details or paid plans; phone/SMS codes, passkeys and authenticator codes stay with the human.
+  details or paid plans (a trial that asks for no card is not a paid plan); phone/SMS codes, passkeys and authenticator
+  codes stay with the human; real personal data (birth date, street address, government id, real phone) stays with the
+  human.
 - Never drive mail, banking, brokerage or calendar tabs, beyond the narrow read of a verification code or sign-in link.
 
 **Helper and extension**
