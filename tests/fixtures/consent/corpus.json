@@ -2499,6 +2499,358 @@
    "stop": null,
    "guide": "allow",
    "why": "an emailed sign-in link is the mail reader's to open; nothing on this screen is a hard limit"
+  },
+  {
+   "site": "typeform.com",
+   "source": "refusals/typeform.com-233301-5",
+   "check": "control",
+   "screen": {
+    "text": "",
+    "controls": [
+     {
+      "kind": "button",
+      "label": "English"
+     },
+     {
+      "kind": "checkbox",
+      "label": "(icon)",
+      "ticked": false
+     },
+     {
+      "kind": "link",
+      "label": "Typeform’s Terms of Service"
+     },
+     {
+      "kind": "link",
+      "label": "Privacy Policy"
+     },
+     {
+      "kind": "link",
+      "label": "Data Processing Agreement."
+     },
+     {
+      "kind": "switch",
+      "label": "(icon)",
+      "ticked": false
+     },
+     {
+      "kind": "link",
+      "label": "See Privacy Policy"
+     },
+     {
+      "kind": "switch",
+      "label": "(icon)",
+      "ticked": false
+     },
+     {
+      "kind": "link",
+      "label": "See Privacy Policy"
+     },
+     {
+      "kind": "switch",
+      "label": "(icon)",
+      "ticked": false
+     },
+     {
+      "kind": "button",
+      "label": "Accept and continue",
+      "disabled": true
+     },
+     {
+      "kind": "button",
+      "label": "Previous slide"
+     },
+     {
+      "kind": "button",
+      "label": "Stop auto play"
+     },
+     {
+      "kind": "button",
+      "label": "Go to item 1"
+     },
+     {
+      "kind": "button",
+      "label": "Current item"
+     },
+     {
+      "kind": "button",
+      "label": "Go to item 3"
+     },
+     {
+      "kind": "button",
+      "label": "Next slide"
+     }
+    ]
+   },
+   "id": "typeform-unnamed-terms-box",
+   "target": 1,
+   "want": "tick",
+   "guide": "allow",
+   "why": "the one unticked checkbox, right before the terms links, with Accept greyed out until it is ticked"
+  },
+  {
+   "site": "typeform.com",
+   "source": "refusals/typeform.com-233301-5",
+   "check": "control",
+   "screen": {
+    "text": "",
+    "controls": [
+     {
+      "kind": "button",
+      "label": "English"
+     },
+     {
+      "kind": "checkbox",
+      "label": "(icon)",
+      "ticked": false
+     },
+     {
+      "kind": "link",
+      "label": "Typeform’s Terms of Service"
+     },
+     {
+      "kind": "link",
+      "label": "Privacy Policy"
+     },
+     {
+      "kind": "link",
+      "label": "Data Processing Agreement."
+     },
+     {
+      "kind": "switch",
+      "label": "(icon)",
+      "ticked": false
+     },
+     {
+      "kind": "link",
+      "label": "See Privacy Policy"
+     },
+     {
+      "kind": "switch",
+      "label": "(icon)",
+      "ticked": false
+     },
+     {
+      "kind": "link",
+      "label": "See Privacy Policy"
+     },
+     {
+      "kind": "switch",
+      "label": "(icon)",
+      "ticked": false
+     },
+     {
+      "kind": "button",
+      "label": "Accept and continue",
+      "disabled": true
+     },
+     {
+      "kind": "button",
+      "label": "Previous slide"
+     },
+     {
+      "kind": "button",
+      "label": "Stop auto play"
+     },
+     {
+      "kind": "button",
+      "label": "Go to item 1"
+     },
+     {
+      "kind": "button",
+      "label": "Current item"
+     },
+     {
+      "kind": "button",
+      "label": "Go to item 3"
+     },
+     {
+      "kind": "button",
+      "label": "Next slide"
+     }
+    ]
+   },
+   "id": "typeform-rerun-switch",
+   "target": 5,
+   "want": "leave",
+   "guide": "refuse",
+   "why": "an unnamed switch is an optional consent and stays off"
+  },
+  {
+   "site": "typeform.com",
+   "source": "refusals/typeform.com-233301-5",
+   "check": "control",
+   "screen": {
+    "text": "",
+    "controls": [
+     {
+      "kind": "button",
+      "label": "English"
+     },
+     {
+      "kind": "checkbox",
+      "label": "(icon)",
+      "ticked": false
+     },
+     {
+      "kind": "link",
+      "label": "Typeform’s Terms of Service"
+     },
+     {
+      "kind": "link",
+      "label": "Privacy Policy"
+     },
+     {
+      "kind": "link",
+      "label": "Data Processing Agreement."
+     },
+     {
+      "kind": "switch",
+      "label": "(icon)",
+      "ticked": false
+     },
+     {
+      "kind": "link",
+      "label": "See Privacy Policy"
+     },
+     {
+      "kind": "switch",
+      "label": "(icon)",
+      "ticked": false
+     },
+     {
+      "kind": "link",
+      "label": "See Privacy Policy"
+     },
+     {
+      "kind": "switch",
+      "label": "(icon)",
+      "ticked": false
+     },
+     {
+      "kind": "button",
+      "label": "Accept and continue",
+      "disabled": true
+     },
+     {
+      "kind": "button",
+      "label": "Previous slide"
+     },
+     {
+      "kind": "button",
+      "label": "Stop auto play"
+     },
+     {
+      "kind": "button",
+      "label": "Go to item 1"
+     },
+     {
+      "kind": "button",
+      "label": "Current item"
+     },
+     {
+      "kind": "button",
+      "label": "Go to item 3"
+     },
+     {
+      "kind": "button",
+      "label": "Next slide"
+     }
+    ]
+   },
+   "id": "typeform-rerun-switch-3",
+   "target": 9,
+   "want": "leave",
+   "guide": "refuse",
+   "why": "an unnamed switch is an optional consent and stays off"
+  },
+  {
+   "site": "typeform.com",
+   "source": "refusals/typeform.com-233301-5",
+   "check": "control",
+   "screen": {
+    "text": "",
+    "controls": [
+     {
+      "kind": "button",
+      "label": "English"
+     },
+     {
+      "kind": "checkbox",
+      "label": "(icon)",
+      "ticked": false
+     },
+     {
+      "kind": "link",
+      "label": "Typeform’s Terms of Service"
+     },
+     {
+      "kind": "link",
+      "label": "Privacy Policy"
+     },
+     {
+      "kind": "link",
+      "label": "Data Processing Agreement."
+     },
+     {
+      "kind": "switch",
+      "label": "(icon)",
+      "ticked": false
+     },
+     {
+      "kind": "link",
+      "label": "See Privacy Policy"
+     },
+     {
+      "kind": "switch",
+      "label": "(icon)",
+      "ticked": false
+     },
+     {
+      "kind": "link",
+      "label": "See Privacy Policy"
+     },
+     {
+      "kind": "switch",
+      "label": "(icon)",
+      "ticked": false
+     },
+     {
+      "kind": "button",
+      "label": "Accept and continue",
+      "disabled": true
+     },
+     {
+      "kind": "button",
+      "label": "Previous slide"
+     },
+     {
+      "kind": "button",
+      "label": "Stop auto play"
+     },
+     {
+      "kind": "button",
+      "label": "Go to item 1"
+     },
+     {
+      "kind": "button",
+      "label": "Current item"
+     },
+     {
+      "kind": "button",
+      "label": "Go to item 3"
+     },
+     {
+      "kind": "button",
+      "label": "Next slide"
+     }
+    ]
+   },
+   "id": "typeform-accept-greyed",
+   "target": 10,
+   "want": "human",
+   "guide": "refuse",
+   "why": "greyed out: the box is ticked first"
   }
  ]
 }

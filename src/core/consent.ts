@@ -178,6 +178,27 @@ export function decideBox(screen: ConsentScreen, i: number, s: ConsentSettings):
     const termsScreen = screen.controls.some((c, j) =>
       j !== i && (isBox(c) ? boxKind(c.label) !== "none" : acceptButton(c.label))
     );
+    // Typeform: the terms box has no words of its own; its words are the Terms / Privacy / Agreement links right after it,
+    // and "Accept and continue" stays greyed out until it is ticked. Exactly one unticked CHECKBOX, a greyed-out accept
+    // button, and the terms links next to it (or, when the look lists no links, a screen that names the documents): that
+    // box is the terms box. Unnamed SWITCHES are optional consents and stay off.
+    if (unnamed && /^checkbox$/i.test(box.kind) && !box.ticked && !box.disabled && !box.inCookie) {
+      const greyed = screen.controls.some((c) => isButton(c) && c.disabled === true && acceptButton(c.label));
+      const lone = screen.controls.filter((c) => /^checkbox$/i.test(c.kind) && c.ticked !== true).length === 1;
+      const next = screen.controls[i + 1];
+      const links = screen.controls.some((c) => /^link$/i.test(c.kind));
+      const beside = links
+        ? !!next && /^link$/i.test(next.kind) && TERMS_DOC.test(norm(next.label))
+        : TERMS_DOC.test(norm(screen.text));
+      if (greyed && lone && beside) {
+        const g = gate(s);
+        return g ? { act: "blocked", kind: "terms", rule: `terms box needs ${g}`, setting: g } : {
+          act: "tick",
+          kind: "terms",
+          rule: "unnamed box beside the terms links ticked: the accept button is greyed out without it",
+        };
+      }
+    }
     if (unnamed && termsScreen && !box.required) return d("leave", "unnamed box on a terms screen left as it is");
     return d("none", "box without terms, consent or age words");
   }
@@ -266,6 +287,7 @@ export function decideButton(screen: ConsentScreen, i: number, s: ConsentSetting
   }
   if (!acceptButton(o)) return { act: "none", kind: "not-consent", rule: "not a terms control" };
   const no = (rule: string): ConsentDecision => ({ act: "human", kind: "accept-button", rule });
+  if (b.disabled) return no("accept button is greyed out: a required box is not ticked yet");
   // "Accept all", "Accept cookies", anything in a cookie dialog: a consent banner is never accepted
   if (b.inCookie || COOKIE_WORDS.test(o) || /^(i )?(agree|accept)( to)? all\b/i.test(o)) {
     return no("cookie or accept-all button is never pressed");
