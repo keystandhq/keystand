@@ -1083,7 +1083,7 @@ function readKey(step) {
   // label in the new row, and "keystand-proj-2026-12-15" is key-shaped to the generic rule; 2026-12-15)
   const label = typeof step.label === "string" ? step.label : "";
   const ownLabel = (k) =>
-    /^keystand-/i.test(k) ||
+    /^keystand-/i.test(k) || /^ks[-_](?=[a-z0-9]*\d)(?=[a-z0-9]*[a-z])[a-z0-9]{4}(?:[-_]|$)/i.test(k) ||
     (!!label && (k === label || (label.length >= 8 && (k.includes(label) || label.includes(k)))));
   const fits = (k) => (!prefix || k.startsWith(prefix)) && rxs.every((r) => r.test(k)) && !ownLabel(k);
   // Extractors beyond the generic KEY_RE: the pattern itself when attached (exact shape — HF's

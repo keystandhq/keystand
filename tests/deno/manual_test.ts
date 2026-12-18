@@ -535,10 +535,10 @@ Deno.test({
       await t.get({ new: true });
       const names = t.jobs.filter((j) => j.cmd === "get").map((j) => String(j.args.label));
       assertEquals(names.length, 2);
-      for (const n of names) assert(/^keystand-proj-[a-z0-9]{4}$/.test(n), n);
+      for (const n of names) assert(/^ks-[a-z0-9]{4}-proj$/.test(n), n);
       assert(names[0] !== names[1], names.join(" "));
       await t.get({ new: true, name_as: "tour" });
-      assert(/^keystand-tour-[a-z0-9]{4}$/.test(String(t.jobs.at(-1)!.args.label)), String(t.jobs.at(-1)!.args.label));
+      assert(/^ks-[a-z0-9]{4}-tour$/.test(String(t.jobs.at(-1)!.args.label)), String(t.jobs.at(-1)!.args.label));
       // --label: the name a key on the site may already carry
       const n0 = t.jobs.length;
       const r = await t.get({ new: true, label: names[0] });

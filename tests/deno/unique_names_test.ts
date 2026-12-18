@@ -21,13 +21,13 @@ const row = (label: string, o: Record<string, any> = {}) => ({
 Deno.test("default name: keystand-<project>-<4 random>, no site, no date, passes the label check", () => {
   for (let i = 0; i < 300; i++) {
     const n = L.defaultLabel("/Users/x/myapp");
-    assert(/^keystand-myapp-[a-z0-9]{4}$/.test(n), n);
+    assert(/^ks-[a-z0-9]{4}-myapp$/.test(n), n);
     assertEquals(L.check(n), n);
   }
-  assert(/^keystand-my-proj-[a-z0-9]{4}$/.test(L.defaultLabel("C:\\Users\\kstester\\My Proj")));
-  assert(/^keystand-[a-z0-9]{4}$/.test(L.defaultLabel("/")));
-  assert(/^keystand-[a-z0-9]{4}$/.test(L.defaultLabel("")));
-  assert(/^keystand-tour-[a-z0-9]{4}$/.test(L.defaultLabel("tour")));
+  assert(/^ks-[a-z0-9]{4}-my-proj$/.test(L.defaultLabel("C:\\Users\\kstester\\My Proj")));
+  assert(/^ks-[a-z0-9]{4}$/.test(L.defaultLabel("/")));
+  assert(/^ks-[a-z0-9]{4}$/.test(L.defaultLabel("")));
+  assert(/^ks-[a-z0-9]{4}-tour$/.test(L.defaultLabel("tour")));
   for (
     const dir of ["/w/a-very-long-folder-name-for-an-app-xyz", "/w/app2", "/w/2026-12-17", "/w/ÜBER app!!", "/w/x_1"]
   ) {
@@ -37,7 +37,7 @@ Deno.test("default name: keystand-<project>-<4 random>, no site, no date, passes
       assert(n.length <= 32 && /^[a-z0-9-]+$/.test(n) && !n.includes("--"), n);
       const s = L.snake(n);
       assertEquals(L.check(s), s);
-      assert(s.endsWith("_" + n.slice(-4)), s);
+      assert(s.startsWith("ks_" + n.slice(3, 7)), s);
     }
   }
 });
@@ -88,19 +88,19 @@ Deno.test("rotate: the readable part stays, the suffix is new, and the name neve
   let name = "keystand-myapp-k7f2";
   for (let i = 0; i < 40; i++) {
     const next = L.rotatedLabel([row(name)], row(name), "/w/elsewhere", { revoke: { rowText: "{label}" } });
-    assert(/^keystand-myapp-[a-z0-9]{4}$/.test(next) && next !== name, next);
+    assert(/^ks-[a-z0-9]{4}-myapp$/.test(next) && next !== name, next);
     name = next;
   }
-  assert(/^keystand-[a-z0-9]{4}$/.test(L.rotatedLabel([], row("keystand-k7f2"), "/w/x", null)));
-  assert(/^keystand_myapp_[a-z0-9]{4}$/.test(L.snake(L.rotatedLabel([], row("keystand_myapp_k7f2"), "/w/x", null))));
+  assert(/^ks-[a-z0-9]{4}$/.test(L.rotatedLabel([], row("keystand-k7f2"), "/w/x", null)));
+  assert(/^ks_[a-z0-9]{4}_myapp$/.test(L.snake(L.rotatedLabel([], row("keystand_myapp_k7f2"), "/w/x", null))));
   // the name on the site is what counts (the previous rotation's), not the ledger label it kept
   const r2 = row("prod", { siteLabel: "keystand-shop-k7f2" });
-  assert(/^keystand-shop-[a-z0-9]{4}$/.test(L.rotatedLabel([r2], r2, "/w/x", null)));
+  assert(/^ks-[a-z0-9]{4}-shop$/.test(L.rotatedLabel([r2], r2, "/w/x", null)));
   // names from before this rule: the folder is the readable part
   const old = row("keystand-example-myapp-2026-12-17");
-  assert(/^keystand-myapp-[a-z0-9]{4}$/.test(L.rotatedLabel([old], old, "/w/x", null)));
+  assert(/^ks-[a-z0-9]{4}-myapp$/.test(L.rotatedLabel([old], old, "/w/x", null)));
   const oldRot = row("keystand-example-rsw3k2a");
-  assert(/^keystand-shop-[a-z0-9]{4}$/.test(L.rotatedLabel([oldRot], oldRot, "/w/shop", null)));
+  assert(/^ks-[a-z0-9]{4}-shop$/.test(L.rotatedLabel([oldRot], oldRot, "/w/shop", null)));
 });
 
 Deno.test("rotate: a name the human chose is kept where rows carry a key suffix, and never contained where they don't", () => {
@@ -111,7 +111,7 @@ Deno.test("rotate: a name the human chose is kept where rows carry a key suffix,
   assert(/^prod-[a-z0-9]{4}$/.test(b) && b !== a, b);
   // rowText "{label}" is a substring match: "prod-k7f2" beside "prod" would make the old key impossible to revoke
   const c = L.rotatedLabel([row("prod")], row("prod"), "/w/shop", { revoke: { rowText: "{label}" } });
-  assert(/^keystand-shop-[a-z0-9]{4}$/.test(c), c);
+  assert(/^ks-[a-z0-9]{4}-shop$/.test(c), c);
 });
 
 both("get --label: a name a key on the site may carry is refused before the mint, with a free one", async (w) => {
@@ -141,4 +141,36 @@ both("get --label: a name a key on the site may carry is refused before the mint
   }
   assertEquals(minted, []);
   assertEquals((await w.ledger.load()).length, 2);
+});
+
+Deno.test("two formats: new names put the random part first; old names (keystand-...) keep matching everywhere", async () => {
+  const { isOwnLabel } = await import("../../src/helper/sitekeys.ts");
+  const fresh = L.defaultLabel("/w/myapp");
+  // truncating or trimming a name keeps the random part (a site that shows 'ks-k7f2-…', or cuts to 8 characters)
+  assert(/^ks-[a-z0-9]{4}-myapp$/.test(fresh), fresh);
+  assertEquals(new Set([fresh.slice(0, 7), fresh.slice(0, 8)]).size, 2);
+  assert(
+    fresh.slice(0, 7).slice(3) === fresh.slice(3, 7) && /[a-z]/.test(fresh.slice(3, 7)) && /\d/.test(fresh.slice(3, 7)),
+  );
+  // both formats pass the label check, resolve by exact label, and count as our own name
+  for (const name of ["ks-k7f2-myapp", "ks_k7f2_myapp", "keystand-myapp-k7f2", "keystand-example-myapp-2026-12-17"]) {
+    if (name.length < 24) assertEquals(L.check(name), name); // the oldest dated names predate the length rule
+    const r = row(name);
+    assertEquals(L.resolve([r], name)[0], r);
+    assert(isOwnLabel(name), name);
+  }
+  assert(!isOwnLabel("ks-prod-east") && !isOwnLabel("ks-abcd-x") && !isOwnLabel("ks12-ab"));
+  // name clash and free name see both formats
+  const old = row("keystand-myapp-k7f2"), cur = row("ks-k7f2-myapp");
+  assertEquals(L.nameClash([old], "example", "KEYSTAND-myapp-k7f2", false), old);
+  assertEquals(L.nameClash([cur], "example", "ks-k7f2-myapp", false), cur);
+  assertEquals(L.nameClash([old], "example", "ks-k7f2-myapp", true), null);
+  // rotation reads either format and writes the new one, keeping the readable part; the name never grows
+  for (const from of ["ks-k7f2-myapp", "keystand-myapp-k7f2", "ks_k7f2_myapp"]) {
+    const next = L.rotatedLabel([], row(from), "/w/x", null);
+    assert(/^ks-[a-z0-9]{4}-myapp$/.test(next) && next !== from, `${from} -> ${next}`);
+  }
+  assert(/^ks-[a-z0-9]{4}$/.test(L.rotatedLabel([], row("ks-k7f2"), "/w/x", null)));
+  // a name the human chose that merely starts with ks- is theirs (no digit in the four characters)
+  assert(/^ks-east-[a-z0-9]{4}$/.test(L.rotatedLabel([], row("ks-east"), "/w/x", null)));
 });

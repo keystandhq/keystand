@@ -34,9 +34,9 @@ export function recipePrefix(recipe: any): string {
  * `keyRegex`: the site's own key regex (phase4 keyRegexFor); a strict one (injection.ts shortKeyRegexMin) lets a key
  * under the generic 24+ shape through when it matches that regex in full (MapTiler's 20 characters). */
 /** A string that is a key's name rather than the key: the label Keystand gave it, or any keystand-made default label
- * (keystand-<site>-...). No site's key starts with "keystand-". */
+ * (keystand-<site>-... or ks-<random>-...). No site's key starts with "keystand-" or "ks-<4 letters and digits>-". */
 export function isOwnLabel(k: string, label: string | null = null): boolean {
-  return /^keystand-/i.test(k) ||
+  return /^keystand-/i.test(k) || /^ks[-_](?=[a-z0-9]*\d)(?=[a-z0-9]*[a-z])[a-z0-9]{4}(?:[-_]|$)/i.test(k) ||
     (!!label && (k === label || (label.length >= 8 && (k.includes(label) || label.includes(k)))));
 }
 
