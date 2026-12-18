@@ -100,11 +100,16 @@ const COOKIES = /^(essential|necessary) (only|cookies)|^(reject|decline|accept)(
 const OPENER = /(create|new|generate|add)\b/i;
 const MINT = /^(create|save|generate|add|submit|continue|done)/i;
 // the recipe lint refuses an attribute value of 20 characters or more (it may be per-account): a long one is matched by its start
+const q = (v: string) => v.replace(/[\\"]/g, "\\$&");
 const attr = (name: string, value: string) => {
-  if (value.length < 20) return `[${name}="${value}"]`;
+  if (value.length < 20) return `[${name}="${q(value)}"]`;
   const cut = value.slice(0, 19);
-  return `[${name}^="${(cut.match(/^.{6,}(?=[\s_-])/)?.[0] ?? cut).trimEnd()}"]`;
+  return `[${name}^="${q((cut.match(/^.{6,}(?=[\s_-])/)?.[0] ?? cut).trimEnd())}"]`;
 };
+/** An element id as a selector. `#id` only when the id is a plain CSS identifier; a dot, colon, bracket, space or a leading
+ * digit would read as a class, pseudo-class or error (posthog's `lib.components.X.label` became id plus classes). */
+export const idSelector = (id: string) =>
+  /^-?[A-Za-z_\u00a0-\uffff][\w\u00a0-\uffff-]*$/.test(id) ? `#${id}` : attr("id", id);
 const anyAccount = (page: string) =>
   page.split("/").map((p, i) =>
     i && (/[0-9a-f]{8}-[0-9a-f]{4}-/i.test(p) || (/\d/.test(p) && p.length >= 12)) ? "*" : p
@@ -317,7 +322,7 @@ export function phasesFromRecording(rows: RecRow[]): MusePhases {
       : s.selectorOk === "ok" && s.selector
       ? s.selector
       : stableId(e.id)
-      ? `#${e.id}`
+      ? idSelector(e.id as string)
       : e.testid
       ? attr("data-testid", e.testid)
       : e.name
@@ -369,7 +374,7 @@ export function phasesFromRecording(rows: RecRow[]): MusePhases {
     const f = steps[fillAt];
     const e = f.el ?? {};
     const sel = stableId(e.id)
-      ? `#${e.id}`
+      ? idSelector(e.id as string)
       : e.name
       ? attr("name", e.name)
       : e.testid

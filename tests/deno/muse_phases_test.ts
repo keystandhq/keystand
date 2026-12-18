@@ -1,5 +1,5 @@
 import { assert, assertEquals } from "./_assert.ts";
-import { phasesFromRecording, type RecRow } from "../../src/core/recipe/muse_phases.ts";
+import { idSelector, phasesFromRecording, type RecRow } from "../../src/core/recipe/muse_phases.ts";
 
 const L = "ks-muse-ab12cd34";
 const rows: RecRow[] = [
@@ -616,4 +616,34 @@ Deno.test("muse phases: every click Playwright made in the create phase is a ste
     "Take me back",
   ]);
   assert(d.notes.some((n) => n.includes("could not be written")));
+});
+
+Deno.test("idSelector: plain ids stay #id; ids with dots, colons, brackets, spaces or a leading digit become [id=...]", () => {
+  assertEquals(idSelector("api-key_name"), "#api-key_name");
+  assertEquals(idSelector("lib.components.PersonalAPIKeys.editingKey.label"), '[id^="lib.components.Pers"]');
+  assertEquals(idSelector("a.b"), '[id="a.b"]');
+  assertEquals(idSelector(":r1:"), '[id=":r1:"]');
+  assertEquals(idSelector("1abc"), '[id="1abc"]');
+  assertEquals(idSelector("a[0]"), '[id="a[0]"]');
+  assertEquals(idSelector("my key"), '[id="my key"]');
+  assertEquals(idSelector('a"b'), '[id="a\\"b"]');
+});
+
+Deno.test("a dotted id on the key-name field compiles to an attribute selector, not id plus classes", () => {
+  const d = phasesFromRecording([
+    { kind: "run", label: L, domain: "example.dev" },
+    { kind: "step", do: "click", role: "button", text: "Create personal API key", page: "example.dev/settings" },
+    {
+      kind: "step",
+      do: "fill",
+      role: "textbox",
+      text: "Label",
+      value: L,
+      page: "example.dev/settings",
+      el: { tag: "input", id: "lib.components.PersonalAPIKeys.editingKey.label" },
+    },
+    { kind: "step", do: "click", role: "button", text: "Create key", page: "example.dev/settings" },
+  ] as RecRow[]);
+  const fill = d.create.find((s: { action: string }) => s.action === "fill");
+  assertEquals(fill?.selector, '[id^="lib.components.Pers"]');
 });
