@@ -14,6 +14,7 @@
 // decide below are the first version: they still run in the shadow report, beside the new ones, so the two can be compared
 // on the same pages. The shadow report (shadowLine, shadowSummary) lives at the end of this file.
 import { urlOn } from "../core/pyurl.ts";
+import { termsBoxLabel } from "../core/consent.ts";
 import { type Snap, type SnapPage, takeSnapshot } from "./snapshot.ts";
 import { classifyScreen, type ScreenKind as Screen } from "./screen.ts";
 import { decideReach, HUMAN_STOPS, type ReachCtx, type ReachDecision, type ReachStop } from "./reach.ts";
@@ -112,10 +113,6 @@ const SIGN_UP_PAGE =
 const PERSON_Q =
   /\b(job title|your role|what('?s| is) your (role|job)|role|company( name| size)?|organi[sz]ation size|phone|mobile|birth ?(day|date)|date of birth|dob|address|zip|postal|street)\b/i;
 const REFERRAL = /\b(hear about|how did you (hear|find|discover)|where did you (hear|find)|referr|heard (of|about))\b/i;
-const TERMS = /\b(terms|privacy|conditions|policy|policies|eula|user agreement|i agree|i accept)\b/i;
-/** A box that is never ticked: marketing, age, robot and the like. */
-const NEVER_BOX =
-  /\b(news ?letter|marketing|promotion|promotional|updates?|offers?|e-?mails?|sms|text messages?|product news|tips|18|age|years old|robot|human|remember|trust|keep me|stay signed|subscribe|research|survey|share)\b/i;
 const KEYS_PAGE = /\b(api[- _]?keys?|access tokens?|tokens?|credentials|secret keys?)\b/i;
 const CREATE_WORDS = /\b(create|generate|new|add|make)\b/i;
 const DECLINE =
@@ -140,7 +137,7 @@ const providerWord = (c: SnapControl) => (c.name.match(PROVIDERS)?.[1] ?? "").to
 
 /** A box whose words say it is a required terms/privacy box: unticked, and none of the never-ticked words. */
 export function requiredTerms(c: SnapControl): boolean {
-  return c.role === "checkbox" && c.checked !== true && TERMS.test(c.name) && !NEVER_BOX.test(c.name);
+  return c.role === "checkbox" && c.checked !== true && termsBoxLabel(c.name);
 }
 
 function personQuestion(snap: PageSnapshot): boolean {

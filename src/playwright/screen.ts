@@ -7,6 +7,7 @@
 // screen: the page under it is not judged.
 import { isWaitlist, nextMove } from "./welcome.ts";
 import { addressOf, type Snap, type SnapNode } from "./snapshot.ts";
+import { ageBoxLabel, consentBoxLabel, signupSubmit, termsBoxLabel } from "../core/consent.ts";
 
 export const SCREEN_KINDS = [
   "captcha", // a CAPTCHA or bot check: the human's
@@ -80,12 +81,10 @@ const CREATE_WORDS = /\b(create|generate|new|add|make|issue|save)\b/i;
 const ORG_WORDS = /\b(organi[sz]ation|workspace|team|project|database|cluster|instance|environment|app(lication)?)\b/i;
 const ORG_HEAD =
   /\b(create|new|name|set ?up|let['’]?s (create|set ?up|name))\b.{0,30}\b(organi[sz]ation|workspace|team|project|database|cluster|instance)\b|\b(organi[sz]ation|workspace|team|project) name\b/i;
-const TERMS = /\b(terms|privacy|conditions|policy|policies|eula|user agreement|acceptable use|i agree|i accept)\b/i;
-/** A box that is never ticked: marketing, age, robot and the like. */
+/** Never an ANSWER to a survey question: marketing, age, robot and the like (which boxes may be ticked is
+ * src/core/consent.ts's to say). */
 export const NEVER_BOX =
   /\b(news ?letter|marketing|promotion|promotional|updates?|offers?|e-?mails?|sms|text messages?|product news|tips|1[368]|21|age|years old|robot|human|remember|trust|keep me|stay signed|subscribe|research|survey|share|contact me)\b/i;
-const AGE_BOX =
-  /\b(1[368]|21)\b.{0,20}\b(years|older|over|above|age)\b|\b(years old|of legal age|my age|over the age)\b/i;
 const PERSON_FIELD =
   /\b(first name|last name|full name|your name|surname|given name|family name|job title|your role|role|company( name| size| website)?|employer|organi[sz]ation size|team size|phone|mobile|birth ?(day|date)|date of birth|dob|linkedin|address|zip|postal|street|industry)\b/i;
 const QUESTION =
@@ -97,8 +96,9 @@ const CLOSE =
 /** A form's own submit. On a question the loop has answered it is the way on; anywhere else it sends whatever the form
  * holds, so a screen is never called "welcome" for it and the loop never presses it there. */
 export const FORM_SUBMIT = /^(submit|save( changes)?|update|apply)$/i;
-/** The submit of a sign-up form, after its required terms box (decided 2026-12-18: such a submit is pressed). */
-export const SIGNUP_SUBMIT = /^(complete|finish|confirm) (sign ?up|registration|your account)$/i;
+/** The submit of a sign-up form, after its required terms box (decided 2026-12-18: such a submit is pressed). The words
+ * are src/core/consent.ts's. */
+export const SIGNUP_SUBMIT = { test: (name: string) => signupSubmit(name, true) };
 const NAVISH =
   /^(back|previous|prev|home|help|docs|documentation|support|contact( us)?|log ?out|sign ?out|menu|settings)$/i;
 
@@ -140,9 +140,9 @@ export function providersOf(f: Focus): SnapNode[] {
   );
 }
 
-/** A box whose words say it is a required terms/privacy box: unticked, and none of the never-ticked words. */
+/** A box whose words say it is a required terms/privacy box: unticked, and only about terms (src/core/consent.ts). */
 export function requiredTerms(n: SnapNode): boolean {
-  return n.role === "checkbox" && n.ticked !== true && !n.disabled && TERMS.test(n.name) && !NEVER_BOX.test(n.name);
+  return n.role === "checkbox" && n.ticked !== true && !n.disabled && termsBoxLabel(n.name);
 }
 
 // ---------- the question model ----------
@@ -196,7 +196,7 @@ export function readQuestions(snap: Snap, f: Focus = focusOf(snap)): Question[] 
     const m = new Map<number | string, SnapNode[]>();
     for (const n of f.nodes) {
       if (n.role !== role) continue;
-      if (role === "checkbox" && (TERMS.test(n.name) || NEVER_BOX.test(n.name) || AGE_BOX.test(n.name))) continue;
+      if (role === "checkbox" && (consentBoxLabel(n.name) || NEVER_BOX.test(n.name))) continue;
       const k = n.group ?? role;
       m.set(k, [...(m.get(k) ?? []), n]);
     }
@@ -329,7 +329,7 @@ export function classifyScreen(snap: Snap): Verdict {
     PERSON_FIELD.test(n.name.replace(/e-?mail( address)?/gi, "")) && !ORG_WORDS.test(n.name)
   );
   if (emptyPerson.length) return v("person-question", 0.85, "person-field");
-  if (f.nodes.some((n) => n.role === "checkbox" && n.ticked !== true && AGE_BOX.test(n.name))) {
+  if (f.nodes.some((n) => n.role === "checkbox" && n.ticked !== true && ageBoxLabel(n.name))) {
     return v("person-question", 0.85, "age-box");
   }
   if (f.nodes.some(requiredTerms)) return v("terms", 0.9, "terms-box");

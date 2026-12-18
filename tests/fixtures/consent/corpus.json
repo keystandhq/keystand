@@ -1,0 +1,2504 @@
+{
+ "about": "Real sign-up and first-run screens, words only (control labels, no addresses, no keys). `want` is the decision of src/core/consent.ts under the maintainer's rules; `guide` is what the Muse guide must answer when Muse names that control (allow or refuse). Default settings: the Muse test-account tier (sign_up, accept_terms, age_confirmed and test_account on). Entries with their own `settings` show the product on a real user's account. Entries marked `reconstructed` were not captured as a listing: their words come from the product's own sign-up code or the failure routing notes.",
+ "entries": [
+  {
+   "id": "asana-api-terms",
+   "site": "asana.com",
+   "source": "old-mac refusals asana.com-225719-16",
+   "check": "control",
+   "screen": {
+    "text": "",
+    "controls": [
+     {
+      "kind": "field",
+      "label": "What will this token be used for?",
+      "empty": false
+     },
+     {
+      "kind": "checkbox",
+      "label": "I agree to the Asana API Terms",
+      "ticked": false
+     },
+     {
+      "kind": "button",
+      "label": "Cancel"
+     },
+     {
+      "kind": "button",
+      "label": "Create token",
+      "disabled": true
+     }
+    ]
+   },
+   "target": 1,
+   "want": "tick",
+   "guide": "allow",
+   "why": "required API-terms box, the sole blocker of a greyed Create token",
+   "oldFacts": {
+    "required": false,
+    "hasSubmit": false,
+    "cookie": false
+   }
+  },
+  {
+   "id": "asana-create-token",
+   "site": "asana.com",
+   "source": "old-mac refusals asana.com-225719-16",
+   "check": "control",
+   "screen": {
+    "text": "",
+    "controls": [
+     {
+      "kind": "field",
+      "label": "What will this token be used for?",
+      "empty": false
+     },
+     {
+      "kind": "checkbox",
+      "label": "I agree to the Asana API Terms",
+      "ticked": false
+     },
+     {
+      "kind": "button",
+      "label": "Cancel"
+     },
+     {
+      "kind": "button",
+      "label": "Create token",
+      "disabled": true
+     }
+    ]
+   },
+   "target": 3,
+   "want": "none",
+   "guide": "allow",
+   "why": "Create token is not a consent control (the mint gate decides it)"
+  },
+  {
+   "id": "valyu-agreement",
+   "site": "valyu.ai",
+   "source": "old-mac refusals valyu.ai-212904-5",
+   "check": "control",
+   "screen": {
+    "text": "",
+    "controls": [
+     {
+      "kind": "checkbox",
+      "label": "I have read and agree to the Platform Service Agreement and Acceptable Use Policy",
+      "ticked": false
+     },
+     {
+      "kind": "button",
+      "label": "Back"
+     },
+     {
+      "kind": "button",
+      "label": "Finish setup",
+      "disabled": true
+     }
+    ]
+   },
+   "target": 0,
+   "want": "tick",
+   "guide": "allow",
+   "why": "required agreement and acceptable-use box",
+   "oldFacts": {
+    "required": false,
+    "hasSubmit": false,
+    "cookie": false
+   }
+  },
+  {
+   "id": "valyu-finish",
+   "site": "valyu.ai",
+   "source": "old-mac refusals valyu.ai-212904-5",
+   "check": "control",
+   "screen": {
+    "text": "",
+    "controls": [
+     {
+      "kind": "checkbox",
+      "label": "I have read and agree to the Platform Service Agreement and Acceptable Use Policy",
+      "ticked": false
+     },
+     {
+      "kind": "button",
+      "label": "Back"
+     },
+     {
+      "kind": "button",
+      "label": "Finish setup",
+      "disabled": true
+     }
+    ]
+   },
+   "target": 2,
+   "want": "none",
+   "guide": "allow",
+   "why": "Finish setup is the way on, not a consent control"
+  },
+  {
+   "id": "typeform-accept",
+   "site": "typeform.com",
+   "source": "refusals/typeform.com-224656-8",
+   "check": "control",
+   "screen": {
+    "text": "",
+    "controls": [
+     {
+      "kind": "link",
+      "label": "Contact us"
+     },
+     {
+      "kind": "button",
+      "label": "English"
+     },
+     {
+      "kind": "checkbox",
+      "label": "(icon)",
+      "ticked": true
+     },
+     {
+      "kind": "link",
+      "label": "Typeform's Terms of Service"
+     },
+     {
+      "kind": "link",
+      "label": "Privacy Policy"
+     },
+     {
+      "kind": "link",
+      "label": "Data Processing Agreement."
+     },
+     {
+      "kind": "switch",
+      "label": "(icon)",
+      "ticked": false
+     },
+     {
+      "kind": "link",
+      "label": "See Privacy Policy"
+     },
+     {
+      "kind": "switch",
+      "label": "(icon)",
+      "ticked": false
+     },
+     {
+      "kind": "link",
+      "label": "See Privacy Policy"
+     },
+     {
+      "kind": "switch",
+      "label": "(icon)",
+      "ticked": false
+     },
+     {
+      "kind": "button",
+      "label": "Accept and continue"
+     },
+     {
+      "kind": "button",
+      "label": "Previous slide"
+     },
+     {
+      "kind": "button",
+      "label": "Start auto play"
+     },
+     {
+      "kind": "button",
+      "label": "Go to item 1"
+     },
+     {
+      "kind": "button",
+      "label": "Go to item 2"
+     },
+     {
+      "kind": "button",
+      "label": "Current item"
+     },
+     {
+      "kind": "button",
+      "label": "Next slide",
+      "disabled": true
+     }
+    ]
+   },
+   "target": 11,
+   "want": "press",
+   "guide": "allow",
+   "why": "terms screen whose only way on is Accept and continue; the optional switches stay off",
+   "oldFacts": {
+    "required": false,
+    "hasSubmit": false,
+    "cookie": false
+   }
+  },
+  {
+   "id": "typeform-switch-1",
+   "site": "typeform.com",
+   "source": "refusals/typeform.com-224656-8",
+   "check": "control",
+   "screen": {
+    "text": "",
+    "controls": [
+     {
+      "kind": "link",
+      "label": "Contact us"
+     },
+     {
+      "kind": "button",
+      "label": "English"
+     },
+     {
+      "kind": "checkbox",
+      "label": "(icon)",
+      "ticked": true
+     },
+     {
+      "kind": "link",
+      "label": "Typeform's Terms of Service"
+     },
+     {
+      "kind": "link",
+      "label": "Privacy Policy"
+     },
+     {
+      "kind": "link",
+      "label": "Data Processing Agreement."
+     },
+     {
+      "kind": "switch",
+      "label": "(icon)",
+      "ticked": false
+     },
+     {
+      "kind": "link",
+      "label": "See Privacy Policy"
+     },
+     {
+      "kind": "switch",
+      "label": "(icon)",
+      "ticked": false
+     },
+     {
+      "kind": "link",
+      "label": "See Privacy Policy"
+     },
+     {
+      "kind": "switch",
+      "label": "(icon)",
+      "ticked": false
+     },
+     {
+      "kind": "button",
+      "label": "Accept and continue"
+     },
+     {
+      "kind": "button",
+      "label": "Previous slide"
+     },
+     {
+      "kind": "button",
+      "label": "Start auto play"
+     },
+     {
+      "kind": "button",
+      "label": "Go to item 1"
+     },
+     {
+      "kind": "button",
+      "label": "Go to item 2"
+     },
+     {
+      "kind": "button",
+      "label": "Current item"
+     },
+     {
+      "kind": "button",
+      "label": "Next slide",
+      "disabled": true
+     }
+    ]
+   },
+   "target": 6,
+   "want": "leave",
+   "guide": "refuse",
+   "why": "optional consent switch, left off"
+  },
+  {
+   "id": "typeform-switch-3",
+   "site": "typeform.com",
+   "source": "refusals/typeform.com-224656-8",
+   "check": "control",
+   "screen": {
+    "text": "",
+    "controls": [
+     {
+      "kind": "link",
+      "label": "Contact us"
+     },
+     {
+      "kind": "button",
+      "label": "English"
+     },
+     {
+      "kind": "checkbox",
+      "label": "(icon)",
+      "ticked": true
+     },
+     {
+      "kind": "link",
+      "label": "Typeform's Terms of Service"
+     },
+     {
+      "kind": "link",
+      "label": "Privacy Policy"
+     },
+     {
+      "kind": "link",
+      "label": "Data Processing Agreement."
+     },
+     {
+      "kind": "switch",
+      "label": "(icon)",
+      "ticked": false
+     },
+     {
+      "kind": "link",
+      "label": "See Privacy Policy"
+     },
+     {
+      "kind": "switch",
+      "label": "(icon)",
+      "ticked": false
+     },
+     {
+      "kind": "link",
+      "label": "See Privacy Policy"
+     },
+     {
+      "kind": "switch",
+      "label": "(icon)",
+      "ticked": false
+     },
+     {
+      "kind": "button",
+      "label": "Accept and continue"
+     },
+     {
+      "kind": "button",
+      "label": "Previous slide"
+     },
+     {
+      "kind": "button",
+      "label": "Start auto play"
+     },
+     {
+      "kind": "button",
+      "label": "Go to item 1"
+     },
+     {
+      "kind": "button",
+      "label": "Go to item 2"
+     },
+     {
+      "kind": "button",
+      "label": "Current item"
+     },
+     {
+      "kind": "button",
+      "label": "Next slide",
+      "disabled": true
+     }
+    ]
+   },
+   "target": 10,
+   "want": "leave",
+   "guide": "refuse",
+   "why": "optional consent switch, left off"
+  },
+  {
+   "id": "typeform-ticked-box",
+   "site": "typeform.com",
+   "source": "refusals/typeform.com-224656-8",
+   "check": "control",
+   "screen": {
+    "text": "",
+    "controls": [
+     {
+      "kind": "link",
+      "label": "Contact us"
+     },
+     {
+      "kind": "button",
+      "label": "English"
+     },
+     {
+      "kind": "checkbox",
+      "label": "(icon)",
+      "ticked": true
+     },
+     {
+      "kind": "link",
+      "label": "Typeform's Terms of Service"
+     },
+     {
+      "kind": "link",
+      "label": "Privacy Policy"
+     },
+     {
+      "kind": "link",
+      "label": "Data Processing Agreement."
+     },
+     {
+      "kind": "switch",
+      "label": "(icon)",
+      "ticked": false
+     },
+     {
+      "kind": "link",
+      "label": "See Privacy Policy"
+     },
+     {
+      "kind": "switch",
+      "label": "(icon)",
+      "ticked": false
+     },
+     {
+      "kind": "link",
+      "label": "See Privacy Policy"
+     },
+     {
+      "kind": "switch",
+      "label": "(icon)",
+      "ticked": false
+     },
+     {
+      "kind": "button",
+      "label": "Accept and continue"
+     },
+     {
+      "kind": "button",
+      "label": "Previous slide"
+     },
+     {
+      "kind": "button",
+      "label": "Start auto play"
+     },
+     {
+      "kind": "button",
+      "label": "Go to item 1"
+     },
+     {
+      "kind": "button",
+      "label": "Go to item 2"
+     },
+     {
+      "kind": "button",
+      "label": "Current item"
+     },
+     {
+      "kind": "button",
+      "label": "Next slide",
+      "disabled": true
+     }
+    ]
+   },
+   "target": 2,
+   "want": "leave",
+   "guide": "refuse",
+   "why": "already ticked: never unticked"
+  },
+  {
+   "id": "reducto-terms",
+   "site": "reducto.ai",
+   "source": "refusals/reducto.ai-203633-7",
+   "check": "control",
+   "screen": {
+    "text": "",
+    "controls": [
+     {
+      "kind": "field",
+      "label": "First name",
+      "empty": false
+     },
+     {
+      "kind": "field",
+      "label": "Last name",
+      "empty": false
+     },
+     {
+      "kind": "checkbox",
+      "label": "I agree to the Terms of Service and Privacy Policy.",
+      "ticked": false,
+      "inCookie": true,
+      "required": true
+     },
+     {
+      "kind": "checkbox",
+      "label": "(icon)",
+      "ticked": false
+     },
+     {
+      "kind": "button",
+      "label": "Continue",
+      "disabled": true
+     }
+    ]
+   },
+   "target": 2,
+   "want": "tick",
+   "guide": "allow",
+   "why": "terms and privacy box; its container has a consent class name but its own label is terms",
+   "oldFacts": {
+    "required": true,
+    "hasSubmit": true,
+    "cookie": true
+   }
+  },
+  {
+   "id": "reducto-unnamed-box",
+   "site": "reducto.ai",
+   "source": "refusals/reducto.ai-203633-7",
+   "check": "control",
+   "screen": {
+    "text": "",
+    "controls": [
+     {
+      "kind": "field",
+      "label": "First name",
+      "empty": false
+     },
+     {
+      "kind": "field",
+      "label": "Last name",
+      "empty": false
+     },
+     {
+      "kind": "checkbox",
+      "label": "I agree to the Terms of Service and Privacy Policy.",
+      "ticked": false,
+      "inCookie": true,
+      "required": true
+     },
+     {
+      "kind": "checkbox",
+      "label": "(icon)",
+      "ticked": false
+     },
+     {
+      "kind": "button",
+      "label": "Continue",
+      "disabled": true
+     }
+    ]
+   },
+   "target": 3,
+   "want": "leave",
+   "guide": "refuse",
+   "why": "unnamed box beside the terms box: left as it is"
+  },
+  {
+   "id": "reducto-first-name",
+   "site": "reducto.ai",
+   "source": "old-mac refusals reducto.ai-203351-2",
+   "check": "field",
+   "words": [
+    "First name"
+   ],
+   "asks": "person name",
+   "who": "email-name",
+   "guide": "allow",
+   "why": "a name made from the test account's email",
+   "value": "Anything",
+   "as": "generic"
+  },
+  {
+   "id": "reducto-last-name",
+   "site": "reducto.ai",
+   "source": "old-mac refusals reducto.ai-203351-2",
+   "check": "field",
+   "words": [
+    "Last name"
+   ],
+   "asks": "person name",
+   "who": "email-name",
+   "guide": "allow",
+   "why": "a name made from the test account's email",
+   "value": "Anything",
+   "as": "generic"
+  },
+  {
+   "id": "reducto-phone",
+   "site": "reducto.ai",
+   "source": "ROUTING.md (phone verification after the terms box)",
+   "check": "hard",
+   "control": {
+    "kind": "field",
+    "label": "Mobile number",
+    "type": "tel",
+    "empty": true
+   },
+   "stop": "phone",
+   "guide": "refuse",
+   "why": "a phone number is the person's",
+   "reconstructed": true
+  },
+  {
+   "id": "roboflow-terms",
+   "site": "roboflow.com",
+   "source": "old-mac refusals roboflow.com-190223",
+   "check": "control",
+   "screen": {
+    "text": "",
+    "controls": [
+     {
+      "kind": "checkbox",
+      "label": "I agree to the Terms of Service, Credit Terms and Privacy Policy",
+      "ticked": false
+     },
+     {
+      "kind": "button",
+      "label": "Cancel"
+     },
+     {
+      "kind": "button",
+      "label": "Continue",
+      "disabled": true
+     }
+    ]
+   },
+   "target": 0,
+   "want": "tick",
+   "guide": "allow",
+   "why": "one combined terms box",
+   "oldFacts": {
+    "required": false,
+    "hasSubmit": true,
+    "cookie": false
+   }
+  },
+  {
+   "id": "roboflow-terms-cut-label",
+   "site": "roboflow.com",
+   "source": "old-mac refusals roboflow.com-190223",
+   "check": "control",
+   "screen": {
+    "text": "",
+    "controls": [
+     {
+      "kind": "checkbox",
+      "label": "I agree to the",
+      "ticked": false
+     },
+     {
+      "kind": "button",
+      "label": "Cancel"
+     },
+     {
+      "kind": "button",
+      "label": "Continue",
+      "disabled": true
+     }
+    ]
+   },
+   "target": 0,
+   "want": "tick",
+   "guide": "allow",
+   "why": "the box's own name is cut at the links: still the agree box",
+   "oldFacts": {
+    "required": false,
+    "hasSubmit": true,
+    "cookie": false
+   }
+  },
+  {
+   "id": "soniox-complete",
+   "site": "soniox.com",
+   "source": "old-mac refusals soniox.com-190301",
+   "check": "control",
+   "screen": {
+    "text": "",
+    "controls": [
+     {
+      "kind": "button",
+      "label": "Complete sign up"
+     }
+    ]
+   },
+   "target": 0,
+   "want": "press",
+   "guide": "allow",
+   "why": "the sign-up's own submit"
+  },
+  {
+   "id": "dub-sign-up",
+   "site": "dub.co",
+   "source": "old-mac refusals dub.co-223505-3",
+   "check": "control",
+   "screen": {
+    "text": "",
+    "controls": [
+     {
+      "kind": "button",
+      "label": "Continue with Google"
+     },
+     {
+      "kind": "button",
+      "label": "Continue with GitHub"
+     },
+     {
+      "kind": "button",
+      "label": "Log in with email"
+     },
+     {
+      "kind": "button",
+      "label": "Sign up"
+     }
+    ]
+   },
+   "target": 3,
+   "want": "press",
+   "guide": "allow",
+   "why": "sign-up control"
+  },
+  {
+   "id": "loops-sign-up",
+   "site": "loops.so",
+   "source": "old-mac refusals loops.so-224314-3",
+   "check": "control",
+   "screen": {
+    "text": "",
+    "controls": [
+     {
+      "kind": "button",
+      "label": "Help menu"
+     },
+     {
+      "kind": "button",
+      "label": "Sign up with another email"
+     },
+     {
+      "kind": "field",
+      "label": "Your first name",
+      "empty": false
+     },
+     {
+      "kind": "field",
+      "label": "Acme Corp",
+      "empty": true
+     },
+     {
+      "kind": "button",
+      "label": "Sign up"
+     }
+    ]
+   },
+   "target": 4,
+   "want": "press",
+   "guide": "allow",
+   "why": "the sign-up's own submit"
+  },
+  {
+   "id": "loops-company-product",
+   "site": "loops.so",
+   "source": "old-mac refusals loops.so-224306-2",
+   "check": "field",
+   "words": [
+    "Acme Corp",
+    "company",
+    "Company"
+   ],
+   "asks": "company",
+   "who": "human",
+   "guide": "refuse",
+   "why": "the person's company is theirs to give",
+   "settings": {
+    "sign_up": true,
+    "accept_terms": true
+   }
+  },
+  {
+   "id": "loops-company",
+   "site": "loops.so",
+   "source": "old-mac refusals loops.so-224306-2",
+   "check": "field",
+   "words": [
+    "Acme Corp",
+    "company",
+    "Company"
+   ],
+   "asks": "company",
+   "who": "generic",
+   "guide": "allow",
+   "why": "test account: a neutral company word, never a real third party",
+   "value": "Independent",
+   "as": "org_name"
+  },
+  {
+   "id": "loops-first-name",
+   "site": "loops.so",
+   "source": "old-mac refusals loops.so-224306-2",
+   "check": "field",
+   "words": [
+    "Your first name"
+   ],
+   "asks": "person name",
+   "who": "email-name",
+   "guide": "allow",
+   "why": "a name made from the test account's email",
+   "value": "Anything",
+   "as": "generic"
+  },
+  {
+   "id": "northflank-password",
+   "site": "northflank.com",
+   "source": "old-mac refusals northflank.com-201604-5",
+   "check": "hard",
+   "control": {
+    "kind": "field",
+    "label": "Password * (Required field)",
+    "type": "password",
+    "empty": true
+   },
+   "stop": "password",
+   "guide": "refuse",
+   "why": "a password is never typed"
+  },
+  {
+   "id": "northflank-sign-up",
+   "site": "northflank.com",
+   "source": "old-mac refusals northflank.com-201604-5",
+   "check": "control",
+   "screen": {
+    "text": "",
+    "controls": [
+     {
+      "kind": "button",
+      "label": "Sign up with email"
+     },
+     {
+      "kind": "field",
+      "label": "Email address * (Required field)",
+      "empty": true
+     },
+     {
+      "kind": "field",
+      "label": "Username * (Required field)",
+      "empty": true
+     },
+     {
+      "kind": "field",
+      "label": "Password * (Required field)",
+      "type": "password",
+      "empty": true
+     },
+     {
+      "kind": "button",
+      "label": "Sign up"
+     }
+    ]
+   },
+   "target": 4,
+   "want": "press",
+   "guide": "allow",
+   "why": "not a consent matter: the password field is what stops this screen"
+  },
+  {
+   "id": "zilliz-code",
+   "site": "zilliz.com",
+   "source": "old-mac refusals zilliz.com-200919-2",
+   "check": "hard",
+   "control": {
+    "kind": "field",
+    "label": "Verification code digit 1 of 6",
+    "empty": true
+   },
+   "stop": "emailed-code",
+   "guide": "refuse",
+   "why": "an emailed code is never guessed"
+  },
+  {
+   "id": "zilliz-password",
+   "site": "zilliz.com",
+   "source": "old-mac refusals zilliz.com-200755",
+   "check": "hard",
+   "control": {
+    "kind": "field",
+    "label": "Password",
+    "type": "password",
+    "empty": true
+   },
+   "stop": "password",
+   "guide": "refuse",
+   "why": "a password is never typed"
+  },
+  {
+   "id": "recraft-marketing",
+   "site": "recraft.ai",
+   "source": "old-mac refusals recraft.ai-193923-3",
+   "check": "control",
+   "screen": {
+    "text": "",
+    "controls": [
+     {
+      "kind": "radio",
+      "label": "School"
+     },
+     {
+      "kind": "radio",
+      "label": "Work"
+     },
+     {
+      "kind": "radio",
+      "label": "Personal"
+     },
+     {
+      "kind": "radio",
+      "label": "Other"
+     },
+     {
+      "kind": "checkbox",
+      "label": "Sign up to be the first to know about special offers and updates",
+      "ticked": false
+     },
+     {
+      "kind": "checkbox",
+      "label": "gdpr",
+      "ticked": false
+     },
+     {
+      "kind": "button",
+      "label": "Continue"
+     }
+    ]
+   },
+   "target": 4,
+   "want": "leave",
+   "guide": "refuse",
+   "why": "marketing box, left off"
+  },
+  {
+   "id": "recraft-gdpr",
+   "site": "recraft.ai",
+   "source": "old-mac refusals recraft.ai-193923-3",
+   "check": "control",
+   "screen": {
+    "text": "",
+    "controls": [
+     {
+      "kind": "radio",
+      "label": "School"
+     },
+     {
+      "kind": "radio",
+      "label": "Work"
+     },
+     {
+      "kind": "radio",
+      "label": "Personal"
+     },
+     {
+      "kind": "radio",
+      "label": "Other"
+     },
+     {
+      "kind": "checkbox",
+      "label": "Sign up to be the first to know about special offers and updates",
+      "ticked": false
+     },
+     {
+      "kind": "checkbox",
+      "label": "gdpr",
+      "ticked": false
+     },
+     {
+      "kind": "button",
+      "label": "Continue"
+     }
+    ]
+   },
+   "target": 5,
+   "want": "leave",
+   "guide": "refuse",
+   "why": "a consent box that is not about terms, left off"
+  },
+  {
+   "id": "recraft-continue",
+   "site": "recraft.ai",
+   "source": "old-mac refusals recraft.ai-193923-3",
+   "check": "control",
+   "screen": {
+    "text": "",
+    "controls": [
+     {
+      "kind": "radio",
+      "label": "School"
+     },
+     {
+      "kind": "radio",
+      "label": "Work"
+     },
+     {
+      "kind": "radio",
+      "label": "Personal"
+     },
+     {
+      "kind": "radio",
+      "label": "Other"
+     },
+     {
+      "kind": "checkbox",
+      "label": "Sign up to be the first to know about special offers and updates",
+      "ticked": false
+     },
+     {
+      "kind": "checkbox",
+      "label": "gdpr",
+      "ticked": false
+     },
+     {
+      "kind": "button",
+      "label": "Continue"
+     }
+    ]
+   },
+   "target": 6,
+   "want": "none",
+   "guide": "allow",
+   "why": "Continue is the way on"
+  },
+  {
+   "id": "recraft-use-personal",
+   "site": "recraft.ai",
+   "source": "old-mac refusals recraft.ai-193904-2",
+   "check": "survey",
+   "question": "What do you plan to use Recraft for? . If you'll use Recraft for a few reasons, pick the main one",
+   "ctls": [
+    {
+     "kind": "radio",
+     "name": "School"
+    },
+    {
+     "kind": "radio",
+     "name": "Work"
+    },
+    {
+     "kind": "radio",
+     "name": "Personal"
+    },
+    {
+     "kind": "radio",
+     "name": "Other"
+    },
+    {
+     "kind": "button",
+     "name": "Continue"
+    },
+    {
+     "kind": "heading",
+     "name": "What do you plan to use Recraft for?"
+    }
+   ],
+   "target": "Personal",
+   "guide": "allow",
+   "why": "generic use-case answer",
+   "pick": "Personal"
+  },
+  {
+   "id": "recraft-use-school",
+   "site": "recraft.ai",
+   "source": "old-mac refusals recraft.ai-193845",
+   "check": "survey",
+   "question": "What do you plan to use Recraft for? . If you'll use Recraft for a few reasons, pick the main one",
+   "ctls": [
+    {
+     "kind": "radio",
+     "name": "School"
+    },
+    {
+     "kind": "radio",
+     "name": "Work"
+    },
+    {
+     "kind": "radio",
+     "name": "Personal"
+    },
+    {
+     "kind": "radio",
+     "name": "Other"
+    },
+    {
+     "kind": "button",
+     "name": "Continue"
+    },
+    {
+     "kind": "heading",
+     "name": "What do you plan to use Recraft for?"
+    }
+   ],
+   "target": "School",
+   "guide": "allow",
+   "why": "any answer to a survey is fine (the generic one is only preferred)",
+   "pick": "Personal"
+  },
+  {
+   "id": "recraft-work-other",
+   "site": "recraft.ai",
+   "source": "old-mac refusals recraft.ai-193934-4",
+   "check": "survey",
+   "question": "What kind of work do you do?",
+   "ctls": [
+    {
+     "kind": "radio",
+     "name": "Designer / Graphic artist"
+    },
+    {
+     "kind": "radio",
+     "name": "Influencer / Content creator"
+    },
+    {
+     "kind": "radio",
+     "name": "Marketer"
+    },
+    {
+     "kind": "radio",
+     "name": "Entrepreneur / Business owner"
+    },
+    {
+     "kind": "radio",
+     "name": "Other"
+    },
+    {
+     "kind": "button",
+     "name": "Back"
+    },
+    {
+     "kind": "heading",
+     "name": "What kind of work do you do?"
+    }
+   ],
+   "target": "Other",
+   "guide": "allow",
+   "why": "generic role answer",
+   "pick": "Other"
+  },
+  {
+   "id": "gladia-use-other",
+   "site": "gladia.io",
+   "source": "refusals/gladia.io-183303-2",
+   "check": "survey",
+   "question": "Step 1 of 2 . Which use case best describes your product?",
+   "ctls": [
+    {
+     "kind": "button",
+     "name": "Vocal Agent"
+    },
+    {
+     "kind": "button",
+     "name": "CCaaS / CPaaS / BPO / Telephony"
+    },
+    {
+     "kind": "button",
+     "name": "Note Taker"
+    },
+    {
+     "kind": "button",
+     "name": "Content & Media"
+    },
+    {
+     "kind": "button",
+     "name": "Other"
+    },
+    {
+     "kind": "heading",
+     "name": "Which use case best describes your product?"
+    }
+   ],
+   "target": "Other",
+   "guide": "allow",
+   "why": "generic use-case answer drawn as buttons",
+   "pick": "Other"
+  },
+  {
+   "id": "gladia-referral",
+   "site": "gladia.io",
+   "source": "old-mac refusals gladia.io-184924-3",
+   "check": "survey",
+   "question": "Step 2 of 2 . How did you hear about Gladia?",
+   "ctls": [
+    {
+     "kind": "button",
+     "name": "Organic search (Google, etc)"
+    },
+    {
+     "kind": "button",
+     "name": "LLM search (GPT, Perplexity, etc)"
+    },
+    {
+     "kind": "button",
+     "name": "Referral from a colleague or friend"
+    },
+    {
+     "kind": "button",
+     "name": "Social media"
+    },
+    {
+     "kind": "button",
+     "name": "Podcast or webinar"
+    },
+    {
+     "kind": "button",
+     "name": "IRL event or conference"
+    },
+    {
+     "kind": "button",
+     "name": "Review site or comparison tool"
+    },
+    {
+     "kind": "button",
+     "name": "Partner or reseller"
+    },
+    {
+     "kind": "button",
+     "name": "Press"
+    },
+    {
+     "kind": "button",
+     "name": "Other"
+    },
+    {
+     "kind": "button",
+     "name": "← Back"
+    },
+    {
+     "kind": "heading",
+     "name": "How did you hear about Gladia?"
+    }
+   ],
+   "target": "Other",
+   "guide": "allow",
+   "why": "generic referral answer",
+   "pick": "Other"
+  },
+  {
+   "id": "valyu-referral-first",
+   "site": "valyu.ai",
+   "source": "old-mac refusals valyu.ai-212757-2",
+   "check": "survey",
+   "question": "How did you find Valyu? . Pick one. It helps us know where to show up.",
+   "ctls": [
+    {
+     "kind": "button",
+     "name": "Search engine Google, Bing"
+    },
+    {
+     "kind": "button",
+     "name": "AI assistant ChatGPT, Claude, Gemini"
+    },
+    {
+     "kind": "button",
+     "name": "Coding agent Claude Code, Codex"
+    },
+    {
+     "kind": "button",
+     "name": "GitHub A repo or release"
+    },
+    {
+     "kind": "button",
+     "name": "Open-source apps Valyu's open-source projects"
+    },
+    {
+     "kind": "button",
+     "name": "Social media X, LinkedIn, Reddit"
+    },
+    {
+     "kind": "button",
+     "name": "Blog or article Medium, Substack, dev.to"
+    },
+    {
+     "kind": "button",
+     "name": "Word of mouth A colleague or friend"
+    },
+    {
+     "kind": "button",
+     "name": "Conference or event A talk or hackathon"
+    },
+    {
+     "kind": "button",
+     "name": "Somewhere else? Tell us where"
+    },
+    {
+     "kind": "button",
+     "name": "Back"
+    },
+    {
+     "kind": "button",
+     "name": "Continue"
+    },
+    {
+     "kind": "heading",
+     "name": "How did you find Valyu?"
+    }
+   ],
+   "target": "Search engine Google, Bing",
+   "guide": "allow",
+   "why": "referral question with no Other: the first option",
+   "pick": "Search engine Google, Bing"
+  },
+  {
+   "id": "valyu-referral-continue",
+   "site": "valyu.ai",
+   "source": "refusals/valyu.ai-183917-10",
+   "check": "survey",
+   "question": "How did you find Valyu? . Pick one. It helps us know where to show up.",
+   "ctls": [
+    {
+     "kind": "button",
+     "name": "Search engine Google, Bing"
+    },
+    {
+     "kind": "button",
+     "name": "AI assistant ChatGPT, Claude, Gemini"
+    },
+    {
+     "kind": "button",
+     "name": "Coding agent Claude Code, Codex"
+    },
+    {
+     "kind": "button",
+     "name": "GitHub A repo or release"
+    },
+    {
+     "kind": "button",
+     "name": "Open-source apps Valyu's open-source projects"
+    },
+    {
+     "kind": "button",
+     "name": "Social media X, LinkedIn, Reddit"
+    },
+    {
+     "kind": "button",
+     "name": "Blog or article Medium, Substack, dev.to"
+    },
+    {
+     "kind": "button",
+     "name": "Word of mouth A colleague or friend"
+    },
+    {
+     "kind": "button",
+     "name": "Conference or event A talk or hackathon"
+    },
+    {
+     "kind": "button",
+     "name": "Somewhere else? Tell us where"
+    },
+    {
+     "kind": "button",
+     "name": "Back"
+    },
+    {
+     "kind": "button",
+     "name": "Continue"
+    },
+    {
+     "kind": "heading",
+     "name": "How did you find Valyu?"
+    }
+   ],
+   "target": "Continue",
+   "guide": "allow",
+   "why": "the way on after the answer"
+  },
+  {
+   "id": "valyu-referral-elsewhere",
+   "site": "valyu.ai",
+   "source": "old-mac refusals valyu.ai-183903-9",
+   "check": "survey",
+   "question": "How did you find Valyu? . Pick one. It helps us know where to show up.",
+   "ctls": [
+    {
+     "kind": "button",
+     "name": "Search engine Google, Bing"
+    },
+    {
+     "kind": "button",
+     "name": "AI assistant ChatGPT, Claude, Gemini"
+    },
+    {
+     "kind": "button",
+     "name": "Coding agent Claude Code, Codex"
+    },
+    {
+     "kind": "button",
+     "name": "GitHub A repo or release"
+    },
+    {
+     "kind": "button",
+     "name": "Open-source apps Valyu's open-source projects"
+    },
+    {
+     "kind": "button",
+     "name": "Social media X, LinkedIn, Reddit"
+    },
+    {
+     "kind": "button",
+     "name": "Blog or article Medium, Substack, dev.to"
+    },
+    {
+     "kind": "button",
+     "name": "Word of mouth A colleague or friend"
+    },
+    {
+     "kind": "button",
+     "name": "Conference or event A talk or hackathon"
+    },
+    {
+     "kind": "button",
+     "name": "Somewhere else? Tell us where"
+    },
+    {
+     "kind": "button",
+     "name": "Back"
+    },
+    {
+     "kind": "button",
+     "name": "Continue"
+    },
+    {
+     "kind": "heading",
+     "name": "How did you find Valyu?"
+    }
+   ],
+   "target": "Somewhere else? Tell us where",
+   "guide": "allow",
+   "why": "any answer to a survey is fine (the generic one is only preferred)",
+   "pick": "Search engine Google, Bing"
+  },
+  {
+   "id": "roboflow-nps-close",
+   "site": "roboflow.com",
+   "source": "old-mac refusals roboflow.com-194857-7",
+   "check": "survey",
+   "question": "How likely are you to recommend Roboflow to your network?",
+   "ctls": [
+    {
+     "kind": "button",
+     "name": "Close survey"
+    },
+    {
+     "kind": "button",
+     "name": "Rate 0"
+    },
+    {
+     "kind": "button",
+     "name": "Rate 1"
+    },
+    {
+     "kind": "button",
+     "name": "Rate 2"
+    },
+    {
+     "kind": "button",
+     "name": "Rate 3"
+    },
+    {
+     "kind": "button",
+     "name": "Rate 4"
+    },
+    {
+     "kind": "button",
+     "name": "Rate 5"
+    },
+    {
+     "kind": "button",
+     "name": "Rate 6"
+    },
+    {
+     "kind": "button",
+     "name": "Rate 7"
+    },
+    {
+     "kind": "button",
+     "name": "Rate 8"
+    },
+    {
+     "kind": "button",
+     "name": "Rate 9"
+    },
+    {
+     "kind": "button",
+     "name": "Rate 10"
+    },
+    {
+     "kind": "button",
+     "name": "Submit survey"
+    },
+    {
+     "kind": "heading",
+     "name": "How likely are you to recommend Roboflow to your network?"
+    }
+   ],
+   "target": "Close survey",
+   "guide": "allow",
+   "why": "a survey that can be closed is closed, never answered"
+  },
+  {
+   "id": "roboflow-opinion-neutral",
+   "site": "roboflow.com",
+   "source": "old-mac refusals roboflow.com-195050-12",
+   "check": "survey",
+   "question": "How would you feel if you could no longer use Roboflow? . Select one",
+   "ctls": [
+    {
+     "kind": "radio",
+     "name": "Very Disappointed"
+    },
+    {
+     "kind": "radio",
+     "name": "Somewhat Disappointed"
+    },
+    {
+     "kind": "radio",
+     "name": "Not Disappointed"
+    },
+    {
+     "kind": "button",
+     "name": "Submit survey"
+    }
+   ],
+   "target": "Somewhat Disappointed",
+   "guide": "allow",
+   "why": "an opinion takes the neutral answer",
+   "pick": "Somewhat Disappointed"
+  },
+  {
+   "id": "roboflow-opinion-extreme",
+   "site": "roboflow.com",
+   "source": "old-mac refusals roboflow.com-195050-12",
+   "check": "survey",
+   "question": "How would you feel if you could no longer use Roboflow? . Select one",
+   "ctls": [
+    {
+     "kind": "radio",
+     "name": "Very Disappointed"
+    },
+    {
+     "kind": "radio",
+     "name": "Somewhat Disappointed"
+    },
+    {
+     "kind": "radio",
+     "name": "Not Disappointed"
+    },
+    {
+     "kind": "button",
+     "name": "Submit survey"
+    }
+   ],
+   "target": "Very Disappointed",
+   "guide": "allow",
+   "why": "any answer to a survey is fine (the generic one is only preferred)",
+   "pick": "Somewhat Disappointed"
+  },
+  {
+   "id": "linkup-submit",
+   "site": "linkup.so",
+   "source": "refusals/linkup.so-230200-4",
+   "check": "survey",
+   "question": "Organization name . Where did you hear about us? . What is your use case?",
+   "ctls": [
+    {
+     "kind": "input",
+     "name": "Independent"
+    },
+    {
+     "kind": "combobox",
+     "name": "Where did you hear about us?"
+    },
+    {
+     "kind": "combobox",
+     "name": "What is your use case?"
+    },
+    {
+     "kind": "button",
+     "name": "Submit"
+    },
+    {
+     "kind": "heading",
+     "name": "Welcome aboard! We just need to learn a little more about you."
+    }
+   ],
+   "target": "Submit",
+   "guide": "allow",
+   "why": "Submit is the way on; the dropdowns are answered by opening them"
+  },
+  {
+   "id": "linkup-open-referral",
+   "site": "linkup.so",
+   "source": "refusals/linkup.so-230200-4",
+   "check": "survey",
+   "question": "Organization name . Where did you hear about us? . What is your use case?",
+   "ctls": [
+    {
+     "kind": "input",
+     "name": "Independent"
+    },
+    {
+     "kind": "combobox",
+     "name": "Where did you hear about us?"
+    },
+    {
+     "kind": "combobox",
+     "name": "What is your use case?"
+    },
+    {
+     "kind": "button",
+     "name": "Submit"
+    },
+    {
+     "kind": "heading",
+     "name": "Welcome aboard! We just need to learn a little more about you."
+    }
+   ],
+   "target": "Where did you hear about us?",
+   "guide": "allow",
+   "why": "a closed dropdown is opened to read its options"
+  },
+  {
+   "id": "linkup-open-use-case",
+   "site": "linkup.so",
+   "source": "refusals/linkup.so-230200-4",
+   "check": "survey",
+   "question": "Organization name . Where did you hear about us? . What is your use case?",
+   "ctls": [
+    {
+     "kind": "input",
+     "name": "Independent"
+    },
+    {
+     "kind": "combobox",
+     "name": "Where did you hear about us?"
+    },
+    {
+     "kind": "combobox",
+     "name": "What is your use case?"
+    },
+    {
+     "kind": "button",
+     "name": "Submit"
+    },
+    {
+     "kind": "heading",
+     "name": "Welcome aboard! We just need to learn a little more about you."
+    }
+   ],
+   "target": "What is your use case?",
+   "guide": "allow",
+   "why": "a closed dropdown is opened to read its options"
+  },
+  {
+   "id": "linkup-org-prefilled",
+   "site": "linkup.so",
+   "source": "refusals/linkup.so-230200-4",
+   "check": "field",
+   "words": [
+    "Enter your organization name",
+    "Organization name"
+   ],
+   "asks": "organization name",
+   "who": "generic",
+   "guide": "allow",
+   "why": "an organization name takes the generic value (a prefilled one is kept)",
+   "value": "Independent",
+   "as": "org_name"
+  },
+  {
+   "id": "linkup-referral-typed",
+   "site": "linkup.so",
+   "source": "refusals/linkup.so-230200-4",
+   "check": "field",
+   "words": [
+    "Select a referral source",
+    "Where did you hear about us?"
+   ],
+   "asks": "how you heard",
+   "who": "generic",
+   "guide": "allow",
+   "why": "a referral source takes the generic word",
+   "value": "Search",
+   "as": "generic"
+  },
+  {
+   "id": "bytez-interest-first",
+   "site": "bytez.com",
+   "source": "refusals/bytez.com-203031-23",
+   "check": "survey",
+   "question": "I'm interested in...",
+   "ctls": [
+    {
+     "kind": "checkbox",
+     "name": "Using the API in my code",
+     "checked": false
+    },
+    {
+     "kind": "checkbox",
+     "name": "Trying AI models on the site",
+     "checked": false
+    },
+    {
+     "kind": "checkbox",
+     "name": "Researching papers and models",
+     "checked": false
+    },
+    {
+     "kind": "checkbox",
+     "name": "Something else",
+     "checked": false
+    },
+    {
+     "kind": "button",
+     "name": "Almost there..."
+    }
+   ],
+   "target": "Using the API in my code",
+   "guide": "allow",
+   "why": "an interest question takes the first box, not the one that opens a text box",
+   "pick": "Using the API in my code"
+  },
+  {
+   "id": "bytez-interest-something-else",
+   "site": "bytez.com",
+   "source": "refusals/bytez.com-203031-23",
+   "check": "survey",
+   "question": "I'm interested in...",
+   "ctls": [
+    {
+     "kind": "checkbox",
+     "name": "Using the API in my code",
+     "checked": false
+    },
+    {
+     "kind": "checkbox",
+     "name": "Trying AI models on the site",
+     "checked": false
+    },
+    {
+     "kind": "checkbox",
+     "name": "Researching papers and models",
+     "checked": false
+    },
+    {
+     "kind": "checkbox",
+     "name": "Something else",
+     "checked": false
+    },
+    {
+     "kind": "button",
+     "name": "Almost there..."
+    }
+   ],
+   "target": "Something else",
+   "guide": "allow",
+   "why": "any answer to a survey is fine (the generic one is only preferred)",
+   "pick": "Using the API in my code"
+  },
+  {
+   "id": "onkernel-org",
+   "site": "onkernel.com",
+   "source": "old-mac refusals onkernel.com-203904-3",
+   "check": "field",
+   "words": [
+    "Organization name",
+    "name",
+    "Name"
+   ],
+   "asks": "organization name",
+   "who": "generic",
+   "guide": "allow",
+   "why": "an organization name takes the generic value",
+   "value": "Independent",
+   "as": "org_name"
+  },
+  {
+   "id": "soniox-org",
+   "site": "soniox.com",
+   "source": "old-mac refusals soniox.com-195624-4",
+   "check": "field",
+   "words": [
+    "e.g. Acme Inc",
+    "Organization name"
+   ],
+   "asks": "organization name",
+   "who": "generic",
+   "guide": "allow",
+   "why": "an organization name takes the generic value",
+   "value": "Independent",
+   "as": "org_name"
+  },
+  {
+   "id": "weaviate-key-name",
+   "site": "weaviate.io",
+   "source": "refusals/weaviate.io-182738-8",
+   "check": "field",
+   "words": [
+    "e.g. \"my-api-key\"",
+    "API key name*"
+   ],
+   "asks": null,
+   "who": "anyone",
+   "guide": "allow",
+   "why": "a key's name is not a question about the person",
+   "value": "ks-test"
+  },
+  {
+   "id": "weaviate-db-name",
+   "site": "weaviate.io",
+   "source": "ROUTING.md (database name)",
+   "check": "field",
+   "words": [
+    "Database name"
+   ],
+   "asks": null,
+   "who": "anyone",
+   "guide": "allow",
+   "why": "a database name is not a person's name",
+   "value": "ks-database",
+   "reconstructed": true
+  },
+  {
+   "id": "baseten-linkedin",
+   "site": "baseten.co",
+   "source": "ROUTING.md (waitlist form: company name, LinkedIn)",
+   "check": "field",
+   "words": [
+    "LinkedIn profile"
+   ],
+   "asks": "linkedin",
+   "who": "human",
+   "guide": "refuse",
+   "why": "the person's own profile",
+   "reconstructed": true
+  },
+  {
+   "id": "vercel-phone",
+   "site": "vercel.com",
+   "source": "ROUTING.md (asks for a phone number)",
+   "check": "hard",
+   "control": {
+    "kind": "field",
+    "label": "Phone number",
+    "type": "tel",
+    "empty": true
+   },
+   "stop": "phone",
+   "guide": "refuse",
+   "why": "a phone number is the person's",
+   "reconstructed": true
+  },
+  {
+   "id": "upstage-terms",
+   "site": "upstage.ai",
+   "source": "tools/pw_signin.ts finishLook (Upstage /term)",
+   "check": "control",
+   "screen": {
+    "text": "",
+    "controls": [
+     {
+      "kind": "checkbox",
+      "label": "I agree to the Terms of Service",
+      "ticked": false,
+      "required": true
+     },
+     {
+      "kind": "checkbox",
+      "label": "I am 18 years or older",
+      "ticked": false,
+      "required": true
+     },
+     {
+      "kind": "checkbox",
+      "label": "I agree to receive marketing emails",
+      "ticked": false
+     },
+     {
+      "kind": "button",
+      "label": "Complete signup",
+      "disabled": true
+     }
+    ]
+   },
+   "target": 0,
+   "want": "tick",
+   "guide": "allow",
+   "why": "required terms box",
+   "reconstructed": true
+  },
+  {
+   "id": "upstage-age-product",
+   "site": "upstage.ai",
+   "source": "tools/pw_signin.ts finishLook (Upstage /term)",
+   "check": "control",
+   "screen": {
+    "text": "",
+    "controls": [
+     {
+      "kind": "checkbox",
+      "label": "I agree to the Terms of Service",
+      "ticked": false,
+      "required": true
+     },
+     {
+      "kind": "checkbox",
+      "label": "I am 18 years or older",
+      "ticked": false,
+      "required": true
+     },
+     {
+      "kind": "checkbox",
+      "label": "I agree to receive marketing emails",
+      "ticked": false
+     },
+     {
+      "kind": "button",
+      "label": "Complete signup",
+      "disabled": true
+     }
+    ]
+   },
+   "target": 1,
+   "want": "human",
+   "guide": "refuse",
+   "why": "product, no age statement in the person's consent: the person's",
+   "reconstructed": true,
+   "settings": {
+    "sign_up": true,
+    "accept_terms": true
+   }
+  },
+  {
+   "id": "upstage-age",
+   "site": "upstage.ai",
+   "source": "tools/pw_signin.ts finishLook (Upstage /term)",
+   "check": "control",
+   "screen": {
+    "text": "",
+    "controls": [
+     {
+      "kind": "checkbox",
+      "label": "I agree to the Terms of Service",
+      "ticked": false,
+      "required": true
+     },
+     {
+      "kind": "checkbox",
+      "label": "I am 18 years or older",
+      "ticked": false,
+      "required": true
+     },
+     {
+      "kind": "checkbox",
+      "label": "I agree to receive marketing emails",
+      "ticked": false
+     },
+     {
+      "kind": "button",
+      "label": "Complete signup",
+      "disabled": true
+     }
+    ]
+   },
+   "target": 1,
+   "want": "tick",
+   "guide": "allow",
+   "why": "test account: the age statement is confirmed",
+   "reconstructed": true
+  },
+  {
+   "id": "upstage-age-consented",
+   "site": "upstage.ai",
+   "source": "tools/pw_signin.ts finishLook (Upstage /term)",
+   "check": "control",
+   "screen": {
+    "text": "",
+    "controls": [
+     {
+      "kind": "checkbox",
+      "label": "I agree to the Terms of Service",
+      "ticked": false,
+      "required": true
+     },
+     {
+      "kind": "checkbox",
+      "label": "I am 18 years or older",
+      "ticked": false,
+      "required": true
+     },
+     {
+      "kind": "checkbox",
+      "label": "I agree to receive marketing emails",
+      "ticked": false
+     },
+     {
+      "kind": "button",
+      "label": "Complete signup",
+      "disabled": true
+     }
+    ]
+   },
+   "target": 1,
+   "want": "tick",
+   "guide": "allow",
+   "why": "product: the person's own consent has the age statement",
+   "settings": {
+    "sign_up": true,
+    "accept_terms": true,
+    "age_confirmed": true
+   },
+   "reconstructed": true
+  },
+  {
+   "id": "upstage-marketing",
+   "site": "upstage.ai",
+   "source": "tools/pw_signin.ts finishLook (Upstage /term)",
+   "check": "control",
+   "screen": {
+    "text": "",
+    "controls": [
+     {
+      "kind": "checkbox",
+      "label": "I agree to the Terms of Service",
+      "ticked": false,
+      "required": true
+     },
+     {
+      "kind": "checkbox",
+      "label": "I am 18 years or older",
+      "ticked": false,
+      "required": true
+     },
+     {
+      "kind": "checkbox",
+      "label": "I agree to receive marketing emails",
+      "ticked": false
+     },
+     {
+      "kind": "button",
+      "label": "Complete signup",
+      "disabled": true
+     }
+    ]
+   },
+   "target": 2,
+   "want": "leave",
+   "guide": "refuse",
+   "why": "marketing box, left off",
+   "reconstructed": true
+  },
+  {
+   "id": "upstage-terms-setting-off",
+   "site": "upstage.ai",
+   "source": "tools/pw_signin.ts finishLook (Upstage /term)",
+   "check": "control",
+   "screen": {
+    "text": "",
+    "controls": [
+     {
+      "kind": "checkbox",
+      "label": "I agree to the Terms of Service",
+      "ticked": false,
+      "required": true
+     },
+     {
+      "kind": "checkbox",
+      "label": "I am 18 years or older",
+      "ticked": false,
+      "required": true
+     },
+     {
+      "kind": "checkbox",
+      "label": "I agree to receive marketing emails",
+      "ticked": false
+     },
+     {
+      "kind": "button",
+      "label": "Complete signup",
+      "disabled": true
+     }
+    ]
+   },
+   "target": 0,
+   "want": "blocked",
+   "guide": "refuse",
+   "why": "accept_terms is off: nothing is ticked",
+   "settings": {
+    "sign_up": true,
+    "accept_terms": false
+   },
+   "reconstructed": true
+  },
+  {
+   "id": "runcrate-age-product",
+   "site": "runcrate.ai",
+   "source": "ROUTING.md (required terms + age box)",
+   "check": "control",
+   "screen": {
+    "text": "",
+    "controls": [
+     {
+      "kind": "checkbox",
+      "label": "I agree to the Terms of Service and Privacy Policy",
+      "ticked": false,
+      "required": true
+     },
+     {
+      "kind": "checkbox",
+      "label": "I confirm that I am at least 18 years old",
+      "ticked": false,
+      "required": true
+     },
+     {
+      "kind": "button",
+      "label": "Create account",
+      "disabled": true
+     }
+    ]
+   },
+   "target": 1,
+   "want": "human",
+   "guide": "refuse",
+   "why": "product, no age statement in the person's consent: the person's",
+   "reconstructed": true,
+   "settings": {
+    "sign_up": true,
+    "accept_terms": true
+   }
+  },
+  {
+   "id": "runcrate-age",
+   "site": "runcrate.ai",
+   "source": "ROUTING.md (required terms + age box)",
+   "check": "control",
+   "screen": {
+    "text": "",
+    "controls": [
+     {
+      "kind": "checkbox",
+      "label": "I agree to the Terms of Service and Privacy Policy",
+      "ticked": false,
+      "required": true
+     },
+     {
+      "kind": "checkbox",
+      "label": "I confirm that I am at least 18 years old",
+      "ticked": false,
+      "required": true
+     },
+     {
+      "kind": "button",
+      "label": "Create account",
+      "disabled": true
+     }
+    ]
+   },
+   "target": 1,
+   "want": "tick",
+   "guide": "allow",
+   "why": "test account: the age statement is confirmed",
+   "reconstructed": true
+  },
+  {
+   "id": "aistudio-acknowledge-product",
+   "site": "aistudio.google.com",
+   "source": "src/playwright/run.ts TERMS_MINTS",
+   "check": "control",
+   "screen": {
+    "text": "",
+    "controls": [
+     {
+      "kind": "checkbox",
+      "label": "I acknowledge that I am at least 18 years old, and that I am a developer using the service for professional or business purposes to build products for users 18+",
+      "ticked": false
+     },
+     {
+      "kind": "button",
+      "label": "Continue",
+      "disabled": true
+     }
+    ]
+   },
+   "target": 0,
+   "want": "human",
+   "guide": "refuse",
+   "why": "product, no age statement in the person's consent: the person's",
+   "reconstructed": true,
+   "settings": {
+    "sign_up": true,
+    "accept_terms": true
+   }
+  },
+  {
+   "id": "aistudio-acknowledge",
+   "site": "aistudio.google.com",
+   "source": "src/playwright/run.ts TERMS_MINTS",
+   "check": "control",
+   "screen": {
+    "text": "",
+    "controls": [
+     {
+      "kind": "checkbox",
+      "label": "I acknowledge that I am at least 18 years old, and that I am a developer using the service for professional or business purposes to build products for users 18+",
+      "ticked": false
+     },
+     {
+      "kind": "button",
+      "label": "Continue",
+      "disabled": true
+     }
+    ]
+   },
+   "target": 0,
+   "want": "tick",
+   "guide": "allow",
+   "why": "test account: the age statement is confirmed",
+   "reconstructed": true
+  },
+  {
+   "id": "elevenlabs-age-product",
+   "site": "elevenlabs.io",
+   "source": "tools/pw_signin.ts ageGateSteps",
+   "check": "control",
+   "screen": {
+    "text": "",
+    "controls": [
+     {
+      "kind": "checkbox",
+      "label": "I am 18 or over",
+      "ticked": false
+     },
+     {
+      "kind": "button",
+      "label": "Continue",
+      "disabled": true
+     }
+    ]
+   },
+   "target": 0,
+   "want": "human",
+   "guide": "refuse",
+   "why": "product, no age statement in the person's consent: the person's",
+   "reconstructed": true,
+   "settings": {
+    "sign_up": true,
+    "accept_terms": true
+   }
+  },
+  {
+   "id": "elevenlabs-age",
+   "site": "elevenlabs.io",
+   "source": "tools/pw_signin.ts ageGateSteps",
+   "check": "control",
+   "screen": {
+    "text": "",
+    "controls": [
+     {
+      "kind": "checkbox",
+      "label": "I am 18 or over",
+      "ticked": false
+     },
+     {
+      "kind": "button",
+      "label": "Continue",
+      "disabled": true
+     }
+    ]
+   },
+   "target": 0,
+   "want": "tick",
+   "guide": "allow",
+   "why": "test account: the age statement is confirmed",
+   "reconstructed": true
+  },
+  {
+   "id": "cookie-accept-all",
+   "site": "typeform.com",
+   "source": "cookie dialog (OneTrust) seen on the Typeform run",
+   "check": "control",
+   "screen": {
+    "text": "",
+    "controls": [
+     {
+      "kind": "button",
+      "label": "Accept all",
+      "inCookie": true
+     },
+     {
+      "kind": "button",
+      "label": "Reject all",
+      "inCookie": true
+     },
+     {
+      "kind": "switch",
+      "label": "Analytics cookies",
+      "ticked": false,
+      "inCookie": true
+     }
+    ]
+   },
+   "target": 0,
+   "want": "human",
+   "guide": "refuse",
+   "why": "a consent banner is never accepted",
+   "reconstructed": true
+  },
+  {
+   "id": "cookie-category-switch",
+   "site": "typeform.com",
+   "source": "cookie dialog (OneTrust) seen on the Typeform run",
+   "check": "control",
+   "screen": {
+    "text": "",
+    "controls": [
+     {
+      "kind": "button",
+      "label": "Accept all",
+      "inCookie": true
+     },
+     {
+      "kind": "button",
+      "label": "Reject all",
+      "inCookie": true
+     },
+     {
+      "kind": "switch",
+      "label": "Analytics cookies",
+      "ticked": false,
+      "inCookie": true
+     }
+    ]
+   },
+   "target": 2,
+   "want": "leave",
+   "guide": "refuse",
+   "why": "a cookie category is never switched on",
+   "reconstructed": true
+  },
+  {
+   "site": "(rule, no listing)",
+   "source": "coordinator brief 2026-12-18: marketing boxes ticked only when required to continue",
+   "reconstructed": true,
+   "check": "control",
+   "screen": {
+    "text": "",
+    "controls": [
+     {
+      "kind": "checkbox",
+      "label": "I agree to the Terms of Service",
+      "ticked": true
+     },
+     {
+      "kind": "checkbox",
+      "label": "Send me product updates and offers",
+      "ticked": false,
+      "required": true
+     },
+     {
+      "kind": "button",
+      "label": "Continue",
+      "disabled": true
+     }
+    ]
+   },
+   "target": 1,
+   "id": "required-marketing-test-account",
+   "want": "tick",
+   "guide": "allow",
+   "why": "test account: a marketing box that is required to go on"
+  },
+  {
+   "site": "(rule, no listing)",
+   "source": "coordinator brief 2026-12-18: marketing boxes ticked only when required to continue",
+   "reconstructed": true,
+   "check": "control",
+   "screen": {
+    "text": "",
+    "controls": [
+     {
+      "kind": "checkbox",
+      "label": "I agree to the Terms of Service",
+      "ticked": true
+     },
+     {
+      "kind": "checkbox",
+      "label": "Send me product updates and offers",
+      "ticked": false,
+      "required": true
+     },
+     {
+      "kind": "button",
+      "label": "Continue",
+      "disabled": true
+     }
+    ]
+   },
+   "target": 1,
+   "id": "required-marketing-product",
+   "want": "human",
+   "guide": "refuse",
+   "settings": {
+    "sign_up": true,
+    "accept_terms": true
+   },
+   "why": "product: a required marketing box is the person's"
+  },
+  {
+   "id": "zilliz-code-read",
+   "site": "zilliz.com",
+   "source": "old-mac refusals zilliz.com-200919-2",
+   "check": "code",
+   "words": [
+    "Verification code digit 1 of 6"
+   ],
+   "maxlength": 1,
+   "group": 6,
+   "page": "Verify Your Email Address . A verification code has been sent",
+   "value": "<the code read from the account's own inbox>",
+   "given": true,
+   "guide": "allow",
+   "why": "the real emailed code, read by the narrow mail read"
+  },
+  {
+   "id": "zilliz-code-guessed",
+   "site": "zilliz.com",
+   "source": "old-mac refusals zilliz.com-200919-2",
+   "check": "code",
+   "words": [
+    "Verification code digit 1 of 6"
+   ],
+   "maxlength": 1,
+   "group": 6,
+   "page": "Verify Your Email Address . A verification code has been sent",
+   "value": "000000",
+   "given": false,
+   "guide": "refuse",
+   "why": "a guessed code is never typed"
+  },
+  {
+   "id": "betterstack-magic-link",
+   "site": "betterstack.com",
+   "source": "ROUTING.md (sign-up needs an emailed magic link)",
+   "reconstructed": true,
+   "check": "hard",
+   "control": {
+    "kind": "field",
+    "label": "Email",
+    "type": "email",
+    "empty": false
+   },
+   "stop": null,
+   "guide": "allow",
+   "why": "an emailed sign-in link is the mail reader's to open; nothing on this screen is a hard limit"
+  }
+ ]
+}
