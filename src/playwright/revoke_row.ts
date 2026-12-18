@@ -8,7 +8,15 @@
 // overlay, typed, native, a confirm page, an expiry) and the proof on a fresh load. There is one implementation of it.
 import { urlOn } from "../core/pyurl.ts";
 import { decide, type Known, type Pick, type RowEvidence, stillOurs, words } from "../core/rowfind.ts";
-import { COLUMNS_RE, type Found, type PageRow, type RevokeSpec, type RowPin, runRevoke } from "./revoke.ts";
+import {
+  COLUMNS_RE,
+  type Found,
+  isEmptyMessage,
+  type PageRow,
+  type RevokeSpec,
+  type RowPin,
+  runRevoke,
+} from "./revoke.ts";
 import type { PwPage } from "./run.ts";
 
 /** Just what is used of a page. */
@@ -146,7 +154,7 @@ async function evidence(page: PwPage, rows: PageRow[]): Promise<RowEvidence[]> {
     index: r.n,
     pieces: [r.text, ...(got[i]?.pieces ?? [])],
     display: r.display,
-    head: !!got[i]?.head || COLUMNS_RE.test(r.text.trim()),
+    head: !!got[i]?.head || COLUMNS_RE.test(r.text.trim()) || isEmptyMessage(r.text),
   }))
     .filter((r) => !r.head);
 }

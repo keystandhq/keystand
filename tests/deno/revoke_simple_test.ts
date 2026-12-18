@@ -451,3 +451,62 @@ for (
     },
   });
 }
+
+// ------------------------------------------------------------------------------------------------ empty lists, real shapes
+const E2B_EMPTY = `<!doctype html><title>keys</title><nav><a href="#">Dashboard</a></nav><main><h1>Team API keys</h1>
+<table><thead><tr><th>Label</th><th>Key</th><th>ID</th><th>Last used</th><th>Added</th></tr></thead>
+<tbody><tr><td colspan=5>No keys added yet</td></tr></tbody></table></main>`;
+const E2B_EMPTY_NOWORDS = E2B_EMPTY.replace("No keys added yet", "");
+const ELEVEN_EMPTY =
+  `<!doctype html><title>keys</title><nav><a href="#">Home</a></nav><main><h1>API Keys</h1><p>An API key lets you connect to the service from your own code.</p><button>Create Key</button></main>`;
+
+pwTest({
+  name: "simple revoke: an empty keys table (headings, one 'No keys added yet' cell) is already gone, nothing pressed",
+  ignore: !HAVE,
+  async fn() {
+    for (const html of [E2B_EMPTY, E2B_EMPTY_NOWORDS]) {
+      const { out, pressed } = await run(html);
+      assert("alreadyGone" in out && out.alreadyGone === true, JSON.stringify(out));
+      assertEquals(pressed, null);
+    }
+  },
+});
+
+pwTest({
+  name: "simple revoke: no table at all, an intro and a Create button (zero keys) is already gone, nothing pressed",
+  ignore: !HAVE,
+  async fn() {
+    const { out, pressed } = await run(ELEVEN_EMPTY);
+    assert("alreadyGone" in out && out.alreadyGone === true, JSON.stringify(out));
+    assertEquals(pressed, null);
+  },
+});
+
+pwTest({
+  name: "simple revoke: a signed-out page, or a page that never draws a list, is still 'did not load'",
+  ignore: !HAVE,
+  async fn() {
+    const signedOut =
+      `<!doctype html><title>x</title><main><h1>Sign in</h1><input type=password><button>Create account</button></main>`;
+    const blank = `<!doctype html><title>x</title><main><h1>API Keys</h1></main>`;
+    const loading =
+      `<!doctype html><title>x</title><main><h1>API Keys</h1><div class="skeleton" style="height:20px">...</div><button>Create Key</button></main>`;
+    for (const html of [signedOut, blank, loading]) {
+      const { out, pressed } = await run(html);
+      assert(!("alreadyGone" in out), JSON.stringify(out));
+      assertEquals(pressed, null);
+    }
+  },
+});
+
+pwTest({
+  name: "simple revoke: a list that says it failed beside a Create button is not an empty list",
+  ignore: !HAVE,
+  async fn() {
+    const { out, pressed } = await run(
+      `<!doctype html><title>x</title><main><h1>API Keys</h1><p>Failed to load keys.</p><button>Create Key</button></main>`,
+    );
+    assert(!("alreadyGone" in out), JSON.stringify(out));
+    assertEquals(pressed, null);
+  },
+});

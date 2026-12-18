@@ -580,7 +580,7 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
     }
     if (pin?.simple && !rows.length) {
       // an empty list says so in words: our key is already gone. A list that drew nothing is not that.
-      if (await listSaysEmpty(page)) return { status: "already-gone", reason: "the keys list is empty" };
+      if (await listDrawnEmpty(page)) return { status: "already-gone", reason: "the keys list is empty" };
       return need("the key list did not load");
     }
     if (!rows.length) return need("the key list did not load");
@@ -593,7 +593,8 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
       // a row whose words a masker blanked ("[KEY...") proves nothing: never "gone" from text we could not read
       if (rows.some((r) => /\[KEY/.test(r.text))) return need("a row's words were masked; nothing was pressed");
       if (
-        await listDrawn(page, rv, rows) && (await page.waitForTimeout(1500), await listDrawn(page, rv, await collect()))
+        await listDrawn(page, rv, rows, true) &&
+        (await page.waitForTimeout(1500), await listDrawn(page, rv, await collect(), true))
       ) {
         return {
           status: "already-gone",
@@ -1380,20 +1381,20 @@ async function closePromo(page: PwPage): Promise<void> {
 
 /** A keys list that says it is empty, as a line of its own: "No Ingest API Keys", "No tokens yet". */
 const EMPTY_LIST_RE =
-  /^[ \t]*no (?!access to\b|permission)([\w-]+ ){0,3}(api |access )?(keys|tokens)( (yet|found|to display|created|configured|exist|for this (organi[sz]ation|workspace|project|team|account)))?[.!]?[ \t]*$/im;
+  /^[ \t]*no (?!access to\b|permission)([\w-]+ ){0,3}(api |access )?(keys|tokens)( (yet|found|to display|created|configured|exist|added( yet)?|available|here( yet)?|for this (organi[sz]ation|workspace|project|team|account)))?[.!]?[ \t]*$/im;
 
 /** The other ways a keys list says it is empty: "You have no API key yet." (Mistral), and either form followed by one
  * more sentence that invites making a key ('No API keys found. Click "Create API key" above to create a new key.',
  * Tavily). The sentence must start with that invitation and say nothing of an error: "No API keys found. Failed to load"
  * is a list that did not load. Counted only on the keys list's own address. */
 const EMPTY_LIST_MORE_RE =
-  /^[ \t]*(?:you have no|you don['’]t have any|no) (?!access to\b|permission)(?:[\w-]+ ){0,3}(?:api |access )?(?:keys?|tokens?)(?: (?:yet|found|to display|created|configured|exist|for this (?:organi[sz]ation|workspace|project|team|account)))?[.!]?(?:[ \t]+(?:click|create|generate|add)\b(?![^\n]*\b(?:error|fail\w*|unable|could ?n[o'’]t|try again|retry)\b)[^\n]*)?[ \t]*$/im;
+  /^[ \t]*(?:you have no|you don['’]t have any|no) (?!access to\b|permission)(?:[\w-]+ ){0,3}(?:api |access )?(?:keys?|tokens?)(?: (?:yet|found|to display|created|configured|exist|added(?: yet)?|available|here(?: yet)?|for this (?:organi[sz]ation|workspace|project|team|account)))?[.!]?(?:[ \t]+(?:click|create|generate|add)\b(?![^\n]*\b(?:error|fail\w*|unable|could ?n[o'’]t|try again|retry)\b)[^\n]*)?[ \t]*$/im;
 
 /** An empty keys table in the words of a data table or of a first-time page: "No results." (ElevenLabs, Voyage), "You
  * haven't created any API keys." Only a whole line, nothing of an error beside it, on the list's own address, and not
  * while anything is loading (goneLook). */
 const EMPTY_TABLE_RE =
-  /^[ \t]*(?:no results?(?: found)?|you (?:haven['’]t|have not) (?:created|added|generated|made) any (?:[\w-]+ ){0,2}(?:keys?|tokens?)(?: yet)?)[.!]?[ \t]*$/im;
+  /^[ \t]*(?:no results?(?: found)?|nothing (?:here|to show|to display)(?: yet)?|(?:you (?:haven['’]t|have not) (?:created|added|generated|made) any|get started by (?:creating|adding|generating)(?: your (?:first|own))?(?: an?)?) (?:[\w-]+ ){0,2}(?:keys?|tokens?)(?: yet)?)[.!]?[ \t]*$/im;
 
 /** Our row (data-ks-row=n) shows `status` as the whole text of one shown element, and nowhere says Active. A menu button
  * the row keeps after the key has ended (Runway's "Options for <name>") is not evidence either way. */
@@ -1530,8 +1531,59 @@ async function pressRevokesMany(el: PwLocator): Promise<boolean> {
   return labels.some(revokesMany);
 }
 
+/** A row whose whole text is the list's empty message ("No keys added yet" in a colspan cell) is not a key's row. */
+export const isEmptyMessage = (text: string): boolean =>
+  text.trim().length <= 120 && (EMPTY_LIST_RE.test(text) || EMPTY_LIST_MORE_RE.test(text) || EMPTY_TABLE_RE.test(text));
+
 const EMPTY_WORDS = (text: string) =>
   EMPTY_LIST_RE.test(text) || EMPTY_LIST_MORE_RE.test(text) || EMPTY_TABLE_RE.test(text) || keyCount(text) === 0;
+
+/** One look at the page for a list drawn and empty, with no words: true when signed in (no password field), nothing is
+ * loading, no error words, and the main content holds either a table with headings and no data row (a row of one cell,
+ * a message, counts as none), or no table, list or row at all beside a visible Create/Add/New/Generate control.
+ * Navigation, header, footer and side bars are not the content. In-page: self-contained. */
+async function drawnEmptyLook(page: PwPage): Promise<boolean> {
+  const p = page as unknown as { evaluate(f: () => boolean): Promise<boolean> };
+  return await p.evaluate(() => {
+    const shown = (e: Element) => (e as HTMLElement).getClientRects().length > 0;
+    if (Array.from(document.querySelectorAll("input[type=password]")).some(shown)) return false;
+    if (
+      /\bloading\b/i.test(document.body?.innerText ?? "") ||
+      Array.from(document.querySelectorAll(
+        "[aria-busy=true], [role=progressbar], [class*=spinner i], [class*=skeleton i], [class*=loading i]",
+      )).some(shown)
+    ) return false;
+    const root = document.querySelector("main, [role=main]") ?? document.body;
+    const out = (e: Element) => !!e.closest("nav, header, footer, aside, [role=navigation], [role=banner]");
+    const inside = (sel: string) => Array.from(root.querySelectorAll(sel)).filter((e) => shown(e) && !out(e));
+    const text = ((root as HTMLElement).innerText ?? "").toLowerCase();
+    if (/\b(error|failed|something went wrong|try again|unable to|couldn['\u2019]t|could not)\b/.test(text)) {
+      return false;
+    }
+    const tables = inside("table, [role=table], [role=grid]");
+    if (tables.length) {
+      return tables.every((t) => {
+        const heads = t.querySelectorAll("th, [role=columnheader]").length;
+        const data = Array.from(t.querySelectorAll("tr, [role=row]"))
+          .filter((r) => !r.querySelector("th, [role=columnheader]") && !r.closest("thead"))
+          .filter((r) => r.querySelectorAll("td, [role=cell], [role=gridcell]").length > 1);
+        return heads >= 2 && data.length === 0;
+      });
+    }
+    if (inside("[role=row], [role=listitem], li").length) return false;
+    return inside("button, a[href], [role=button]").some((b) =>
+      /^\+?\s*(create|add|new|generate)\b/i.test(((b as HTMLElement).innerText ?? "").trim())
+    );
+  }).catch(() => false);
+}
+
+/** The keys list drawn and empty: by its words, or by its shape on two looks a second apart. Before a press only. */
+async function listDrawnEmpty(page: PwPage): Promise<boolean> {
+  if (await listSaysEmpty(page)) return true;
+  if (!await drawnEmptyLook(page)) return false;
+  await page.waitForTimeout(1000);
+  return await drawnEmptyLook(page);
+}
 
 /** Does the page say the keys list is empty ("No API keys", an empty data table, a counter at 0), with nothing loading? */
 async function listSaysEmpty(page: PwPage): Promise<boolean> {
@@ -1540,7 +1592,7 @@ async function listSaysEmpty(page: PwPage): Promise<boolean> {
 }
 
 /** Is a keys list drawn: some row holds the recipe's row control, or the list says it is empty? */
-async function listDrawn(page: PwPage, rv: RevokeSpec, rows: PageRow[]): Promise<boolean> {
+async function listDrawn(page: PwPage, rv: RevokeSpec, rows: PageRow[], shape = false): Promise<boolean> {
   if (await stillLoading(page)) return false;
   const btn = [rv.rowButton ?? []].flat()[0] ?? null;
   for (const r of rows) {
@@ -1553,7 +1605,7 @@ async function listDrawn(page: PwPage, rv: RevokeSpec, rows: PageRow[]): Promise
       : null;
     if (c && await c.count().catch(() => 0)) return true;
   }
-  return await listSaysEmpty(page);
+  return shape ? await listDrawnEmpty(page) : await listSaysEmpty(page);
 }
 
 /** The list came back after the delete: one of the other rows (or its headings) is there again, or a row with the recipe's
