@@ -5,6 +5,7 @@
 // deno-lint-ignore-file no-explicit-any
 import { KEY_RE, pyFull } from "../core/patterns.ts";
 import { dottedKeyFits, shortKeyFits } from "../core/injection.ts";
+import { SITE_KEY_ID_RE } from "../core/facts.ts";
 import { maskFits, nameWhole, siteId, squash, structuralId } from "../core/rows.ts";
 import { type Known, type RowFacts } from "../core/similarity.ts";
 import type { Known as FinderKnown } from "../core/rowfind.ts";
@@ -230,6 +231,29 @@ export function pairIdRow(rows: Obj[], key: string, pairSep: string | null): [Ob
     if (t) hits.push([r, t]);
   }
   return hits.length === 1 ? hits[0] : null;
+}
+
+/** The site's own key id from the create response's record that holds OUR generated label counts as a `certain` row identity
+ * (decided 2026-12-18 by the maintainer). Kept as `siteKeyId` with matchedBy "create-response": added to a record the diff
+ * at creation made (certain) when that has no id of its own, or made the record when nothing pinned the key. A record that
+ * already has an id, or that is only strong (an existing key), is left as it is. A structural id (the markup's, not a key's)
+ * is never taken. */
+export function withCreateId(sr: Obj | null | undefined, id: unknown): Obj | null | undefined {
+  if (typeof id !== "string" || !SITE_KEY_ID_RE.test(id) || id.length < 6 || structuralId(id)) return sr;
+  const at = new Date().toISOString().replace(/\.\d{3}Z$/, "+00:00");
+  if (!sr) {
+    return {
+      display: null,
+      siteKeyId: id,
+      rowText: null,
+      matchedBy: "create-response",
+      confidence: "certain",
+      rowBy: "siteKeyId",
+      checkedAt: at,
+    };
+  }
+  if (sr.siteKeyId || sr.confidence !== "certain") return sr;
+  return { ...sr, siteKeyId: id, rowBy: "siteKeyId", idFrom: "create-response" };
 }
 
 /** [identity for the revoke job, problem]. Never a row position or a name alone. */

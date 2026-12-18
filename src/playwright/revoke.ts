@@ -116,6 +116,10 @@ export interface RowPin {
   simple?: boolean;
   /** what the last strict look decided, when nothing was chosen: "none" = no row looks like our key */
   verdict?(): string | null;
+  /** what the list responses said (src/playwright/listtrace.ts): ours = the site's list holds our key; absent = a list
+   * without it; unseen = none was read. `settled` reads the answers already received first. */
+  listVerdict?(): "ours" | "absent" | "unseen";
+  listSettled?(): Promise<"ours" | "absent" | "unseen">;
   /** `strict`: before a press, every other fact the ledger has must agree too. Without it: is our row on this page? */
   find(page: PwPage, rows: PageRow[], strict: boolean): Promise<Found>;
   loggedOut(page: PwPage): Promise<boolean>;
@@ -597,7 +601,7 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
     // a row drawn before its words (a skeleton, "Loading...") is not a row yet: scoring it alone would call it the "only row"
     const blank = (r: PageRow) => !r.text.trim() || /^[\s.\u2026\u2022\-]*$|^loading\W*$/i.test(r.text.trim());
     let blanks = false;
-    for (let i = 0, last = ""; i < 36; i++) {
+    for (let i = 0, last = ""; i < (pin?.listVerdict?.() === "ours" ? 110 : 36); i++) {
       rows = await collect();
       blanks = !!pin?.simple && rows.some(blank);
       const sig = rows.map((r) => r.text).join("|");
@@ -613,7 +617,8 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
         : !rowText || rows.some((r) => squash(r.text).includes(squash(rowText)));
       if (rows.length && sig === last && (ours || i >= 35)) break;
       // the simple finder looks every 300 ms: about 8 s for the list to draw before it says it did not
-      if (!rows.length && i >= (pin?.simple ? 27 : 13)) break;
+      // the site's own list answer holds our key: the row is coming, wait up to ~30 s for it (not "the list did not load")
+      if (!rows.length && i >= (pin?.simple ? (pin.listVerdict?.() === "ours" ? 99 : 27) : 13)) break;
       last = sig;
       await page.waitForTimeout(pin?.simple ? 300 : 700);
     }
@@ -624,14 +629,40 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
       rows = await collect();
     }
     if (pin?.simple && !rows.length) {
+      // the list answers decide first (docs/revoke-simple.md): a list without our key is the key gone; one with it is a
+      // row that has not drawn; none seen falls back to the words below
+      const lv = await pin.listSettled?.();
+      if (lv === "absent") {
+        return { status: "already-gone", reason: "the site's list holds no key of ours", matchedBy: "list-response" };
+      }
+      if (lv === "ours") return need("the key is on the site's list but its row did not draw; nothing was pressed");
       // an empty list says so in words: our key is already gone. A list that drew nothing is not that.
       if (await listDrawnEmpty(page)) return { status: "already-gone", reason: "the keys list is empty" };
       return need("the key list did not load");
     }
     if (!rows.length) return need("the key list did not load");
 
-    const first = await find(rows, true);
+    let first = await find(rows, true);
+    if (pin?.simple && !strong(first) && pin.verdict?.() === "none" && (await pin.listSettled?.()) === "ours") {
+      // the site's list holds our key and the page shows other rows: the row draws late. Nothing is pressed meanwhile.
+      for (let w = 0; w < 25 && !strong(first); w++) {
+        await page.waitForTimeout(1000);
+        rows = await collect();
+        if (rows.length) first = await find(rows, true);
+      }
+      if (!strong(first) && pin.verdict?.() === "none") {
+        return need("the key is on the site's list but no row shows it; nothing was pressed");
+      }
+    }
     const how = first.how;
+    if (pin?.simple && !strong(first) && pin.verdict?.() === "none" && (await pin.listSettled?.()) === "absent") {
+      return {
+        status: "already-gone",
+        reason: "the site's list holds no key of ours",
+        rows: rows.length,
+        matchedBy: "list-response",
+      };
+    }
     if (pin?.simple && !strong(first) && pin.verdict?.() === "none") {
       // no row looks like our key: gone, if this is the keys list and it is drawn (a row with the recipe's control, or the
       // list says it is empty); twice, a beat apart

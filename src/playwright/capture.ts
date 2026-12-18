@@ -93,3 +93,38 @@ export function keyFromCapture(
   if (keys.size !== 1) return null;
   return found.find((f) => f.id) ?? found[0];
 }
+
+/** The site's own key id from the record that holds OUR generated label, whether or not the page showed the key: the one
+ * id (id, keyId, key_id, ...) in that record. Several different ids, or none, give null. It is a certain row identity
+ * for a revoke (decided 2026-12-18): the create answer names the key it just made, next to our random label. Never the key
+ * itself (`key`, when given, is never an id). Bodies are only read here. */
+export function siteIdFromCapture(bodies: string[], label: string, key: string | null = null): string | null {
+  if (!label) return null;
+  const ids = new Set<string>();
+  const holds = (x: Obj) => Object.values(x).some((v) => typeof v === "string" && v.includes(label) && v.length < 300);
+  const walk = (v: unknown) => {
+    if (Array.isArray(v)) v.forEach(walk);
+    else if (isObj(v)) {
+      if (holds(v)) {
+        for (const f of ID_FIELDS) {
+          const raw = v[f];
+          const s = typeof raw === "number" ? String(raw) : typeof raw === "string" ? raw : "";
+          if (
+            s && SITE_KEY_ID_RE.test(s) && s.length >= 6 && !s.includes(label) &&
+            !(key && (s === key || key.includes(s)))
+          ) {
+            ids.add(s);
+            break;
+          }
+        }
+      }
+      for (const x of Object.values(v)) if (isObj(x) || Array.isArray(x)) walk(x);
+    }
+  };
+  for (const b of bodies) {
+    try {
+      walk(JSON.parse(b));
+    } catch { /* not JSON: nothing */ }
+  }
+  return ids.size === 1 ? [...ids][0] : null;
+}

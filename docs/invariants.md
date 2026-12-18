@@ -170,6 +170,23 @@ does them; the Playwright runner keeps the same recipe rules itself ([browser-ba
     characters ignored); (c) the masked display; (d) the only new row since the mint; (e) the only row on the page.
     Several rows on one tool: the one with the most tools agreeing; a real tie is refused and the candidates are listed
     (`keystand match <id> --pick`).
+  - **Site key id is certain (decided 2026-12-18 by the maintainer).** The site's own key id taken from the create
+    response, from the same JSON record that holds OUR generated label (`siteIdFromCapture`,
+    `src/playwright/capture.ts`), is kept in the ledger as the key's `siteKeyId` (`withCreateId`,
+    `src/helper/sitekeys.ts`; `matchedBy` `create-response`, `confidence` `certain`), and counts as a `certain` identity
+    for revoke; so does a row whose own element, links or data attributes carry that id (whole word; a longer id around
+    it is another key's). Pick order: (1) that id; (2) our full random-first name in exactly one row, or its unique
+    random part (`ks-k7f2`) in exactly one row when the site cut the rest (`name-rand`, clear); (3) the tools above,
+    unchanged. Two rows holding the id or the random part are a tie, never a pick by score. Old ledger rows (no site id,
+    old-format names) behave as before.
+  - **List answers (`src/playwright/listtrace.ts`).** While the keys list loads, the runner reads the JSON answers from
+    the recipe's domains in memory and keeps only a summary (holds our label or id, number of entries, keys-call,
+    paged); bodies are never stored, logged or put in a result. Ours in a successful answer: the key is on the site, the
+    row is waited for (about 30 s), never "list did not load". A successful keys-list answer (path names keys, tokens,
+    secrets or credentials; not paged) that lists other keys, or none, and not ours: already gone, `matchedBy`
+    `list-response`. No usable answer: as before (the words on the page decide, else the list did not load, a person
+    decides). Paged answers prove nothing. Unchanged: exactly one row, pinned and checked before the click; the dialog
+    check; never retried; one at a time.
   - Ask: **a clear match deletes with no question**: the site's id, our name whole or cut with an ellipsis in the row,
     or the mask agreed. Only a low-probability best row (our name only inside a longer name, or only "the only row", or
     the only new row) asks **once**: "are you sure", answered by a person at a terminal, by `--sure`, or skipped by a
@@ -185,12 +202,12 @@ does them; the Playwright runner keeps the same recipe rules itself ([browser-ba
     with the history note "not found on the site, assumed already deleted", and the stored copies are cleared by the
     usual marker and id rule.
   - Closed dead (the one case where no row was seen, let alone pressed): when the keys list never loads (or shows no
-    row) and the ledger's last `keystand check` left the key `invalid` (the check's own two answers, 10 or more
-    minutes apart) with that check made at least 10 minutes after the mint, the ledger row is closed as `revoked` with
-    the note "the site's own check says this key is dead; the row was not seen (list did not load)", the stored copies
-    are cleared by the same marker and id rule, and the action is `closed-dead`, with `matchedBy` `dead-check`. It is
-    not a deletion claim and not a proof of one. The normal row search always runs first; an unknown or valid check
-    never qualifies.
+    row) and the ledger's last `keystand check` left the key `invalid` (the check's own two answers, 10 or more minutes
+    apart) with that check made at least 10 minutes after the mint, the ledger row is closed as `revoked` with the note
+    "the site's own check says this key is dead; the row was not seen (list did not load)", the stored copies are
+    cleared by the same marker and id rule, and the action is `closed-dead`, with `matchedBy` `dead-check`. It is not a
+    deletion claim and not a proof of one. The normal row search always runs first; an unknown or valid check never
+    qualifies.
   - Every result carries what was used: `matchedBy` (tool names and score), `score` and `confirmed` (`none`, `person`,
     `flag` or `setting`), so reports can label proofs made under this rule. Metadata only, never a key.
   - Gates in the helper that refused a delete by row grade, owner, conflict or a vault's facts are gone; a key still
@@ -214,12 +231,12 @@ does them; the Playwright runner keeps the same recipe rules itself ([browser-ba
   must show our name or masked display), never another row's name or mask or several keys; exactly one confirm button
   (not a link, not in the nav) inside one form is pressed once (a lost answer after the press is uncertain, never
   repeated); the row must then be gone from the keys list itself (an empty page elsewhere proves nothing).
-- `revoke.rowOpen` + `revoke.after` (engine 14, Playwright only; the extension refuses it by name): our row is found
-  and approved by exactly the rules above; `rowOpen` (never destructive wording) is pressed once in THAT row. Before
-  every click in `after` the page must show our key (name, mask or an id its row showed) and no other row's name or mask
-  (in the open dialog, when there is one), each click is the one visible control of that name, a native confirm is OK
-  only on `nativeConfirm`'s text, nothing is retried, and a refusal or missing control stops with nothing more pressed.
-  The keys list is loaded again and the same gone proof applies.
+- `revoke.rowOpen` + `revoke.after` (engine 14, Playwright only; the extension refuses it by name): our row is found and
+  approved by exactly the rules above; `rowOpen` (never destructive wording) is pressed once in THAT row. Before every
+  click in `after` the page must show our key (name, mask or an id its row showed) and no other row's name or mask (in
+  the open dialog, when there is one), each click is the one visible control of that name, a native confirm is OK only
+  on `nativeConfirm`'s text, nothing is retried, and a refusal or missing control stops with nothing more pressed. The
+  keys list is loaded again and the same gone proof applies.
 - `revoke`: the website first (stop if it fails), then every store pointer, recovery store last. A one-key site
   (`oneKey`) `rotate`s the other way round: pending ledger row, the site row only (every store copy stays), then the new
   key through `create`, its check, its delivery, and only then the old key's copies are cleared. A failed revoke makes

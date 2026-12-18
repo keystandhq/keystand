@@ -64,6 +64,7 @@ import {
   textIdFor,
   validateKey,
   valueKnownOf,
+  withCreateId,
 } from "./sitekeys.ts";
 import { gatedApprove } from "./phase3.ts";
 import { decide } from "../core/rowfind.ts";
@@ -808,7 +809,8 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }, onKey: (kid: string
         const pinned = !!(seen.sawBefore && newRows.length === 1);
         await fl.ledger.update(res.key_id, (e) => {
           if (vu) e.validUntil = vu;
-          // the site's own id from the create response (read only when the page showed no key): a hint, never a row identity
+          // the site's own id from the create response, from the record that holds OUR generated label (decided 2026-12-18):
+          // kept as a hint, and as the certain row identity when nothing pins the key yet or the pin has no id of its own
           if (typeof seen.siteKeyIdHint === "string" && SITE_KEY_ID_RE.test(seen.siteKeyIdHint) && !e.siteKeyIdHint) {
             e.siteKeyIdHint = seen.siteKeyIdHint;
           }
@@ -846,6 +848,10 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }, onKey: (kid: string
             e.row = { grade: "STRONG", evidence: ["only-row"] };
             const lu = listUrlOf(seen.listUrl, recipe, key);
             if (lu) e.siteRecord.listUrl = lu;
+          }
+          e.siteRecord = withCreateId(e.siteRecord, seen.siteKeyIdHint);
+          if (e.siteRecord?.matchedBy === "create-response") {
+            e.row ??= { grade: "EXACT", evidence: ["create-response"] };
           }
           if (typeof seen.account === "string" && seen.account) e.ownerAccountId ??= seen.account;
           // non-secret facts the recipe's check needs (docs/recipes.md "Per-key values in checks"): the values the run

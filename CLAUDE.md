@@ -148,6 +148,14 @@ in that area.** Shortening here never loosens a rule there.
   only row); the first tool that points at one row wins, several go to the one with most tools agreeing, a real tie is
   listed for `keystand match <id> --pick`. This replaces the pins, the name-whole veto, fingerprints, the mask-mismatch
   cap, the nonce and TTY-only yes, and the ask bands.
+- **Site key id is certain (decided 2026-12-18 by the maintainer):** the site's own key id taken from the create
+  response (the JSON record that holds OUR generated label) is stored in the ledger as `siteKeyId`, a `certain`
+  identity, and so is a row whose own element, links or data attributes carry that id. Row pick order: that id, then our
+  full random-first label inside exactly one row (or its unique random part, when the site cut the rest, in exactly one
+  row), then the other tools as before. Two rows with the id or the random part are a tie: refused. The keys list's own
+  JSON answers (read in memory, never kept) say whether the key exists: ours in a list answer means wait for the row; a
+  successful keys-list answer without ours means gone (`matchedBy` `list-response`); none read means the list did not
+  load. The one-row pin before the click, the dialog check, one press and no retry are unchanged.
 - **Are you sure only when unsure:** "Are you sure only matters if key choice is low probability. If very sure it is the
   intended key, no are-you-sure needed." A clear match (the site's id, our name whole or cut, the mask) deletes with no
   question. A low-probability best row asks once: a typed yes at a terminal, `--sure`, or `revoke_approval`
