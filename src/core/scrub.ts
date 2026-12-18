@@ -42,6 +42,8 @@ const SUB_KEYS: Record<string, string[]> = {
     "confirmType",
     "nativeConfirm",
     "openVia",
+    "rowOpen",
+    "after",
   ],
   account: ["page", "url", "field"],
   expiry: ["days"],

@@ -231,6 +231,14 @@ export const ENGINE_FEATURES: FeatureRow[] = [
     test: (r) => revoke(r).expire !== undefined && revoke(r).expire !== null,
   },
   {
+    // Engine 14: a revoke through several pages (the row's View, the key's own page, Edit, Delete, a confirm). Engine 13
+    // finds no row button and refuses; the extension refuses it by name. The Playwright runner alone implements it.
+    engine: REVOKE_PROOF_ENGINE,
+    name: "revoke.rowOpen / after",
+    paths: ["revoke.rowOpen", "revoke.after"],
+    test: (r) => truthy(revoke(r).rowOpen) || truthy(revoke(r).after),
+  },
+  {
     // Engine 14: the site keeps a revoked key's row. Engine 13 takes any row saying "revoked", "inactive" or "disabled"
     // anywhere in its text as proof, and knows nothing of having to see OUR row ended.
     engine: REVOKE_PROOF_ENGINE,

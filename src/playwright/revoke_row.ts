@@ -63,6 +63,8 @@ export interface RevokeArgs {
   inlineConfirm?: boolean | null;
   overlayConfirm?: string | null;
   expire?: { option: string } | null;
+  rowOpen?: RevokeSpec["rowOpen"];
+  after?: RevokeSpec["after"];
   /** the ledger row's site (an overlay confirm is one site's alone) */
   site?: string;
   /** a person (or --sure, or a setting) said yes to a low-probability row: the one "are you sure" (docs/revoke-simple.md) */
@@ -250,6 +252,8 @@ export async function revokeRow(page: RevokePage, engine: string, a: RevokeArgs)
     inlineConfirm: a.inlineConfirm,
     overlayConfirm: a.overlayConfirm,
     expire: a.expire,
+    rowOpen: a.rowOpen,
+    after: a.after,
   };
   const seen: Seen = { display: null, verdict: null, pick: null, clear: false, candidates: [], rows: 0 };
   const once = (url: string) =>

@@ -323,6 +323,34 @@ page with one confirm button). Both are engine 12 (`ENGINE_FEATURES`: `revoke.mo
   failed create after the revoke is reported (`keystand add <site>`), never retried. `get` of such a site never uses
   `create`.
 
+### A revoke through several pages
+
+Some sites delete a key only on its own page (searchapi: the list row has the key's name link and a View button, then the
+key's page, Edit, Delete (a link that opens a dialog), and a Confirm dialog). Engine 14, Playwright only: a paired
+extension refuses it before a tab opens (`runs only through Playwright`), as it does `expire` and `goneStatus`.
+
+```json
+"revoke": {
+  "rowText": "{label}",
+  "rowOpen": { "text": "View" },
+  "after": [{ "click": "Edit" }, { "click": "Delete" }, { "click": "Confirm" }]
+}
+```
+
+- `rowOpen {text | textRe | selector}`: the control inside OUR row (a link, a View button, the name link). The row is found
+  and approved by the usual rules first (id, name, mask, only row); `rowOpen` replaces `rowButton` and is never
+  destructive wording. It is pressed once.
+- `after`: 1 to 4 single clicks, in order, each `{"click": "<label>"}` or `{"click": {text | textRe | selector}}`, the
+  last one the confirm. Each must be the one visible control of that name on the key's page (in the open dialog, when
+  there is one). Not with `rowButton`, `menuItem`, `confirmButton`, `confirmType`, `mode`, `inlineConfirm`,
+  `overlayConfirm`, `expire`, `goneStatus`. `nativeConfirm` still works.
+- Before every click in `after` the page must show our key (its name, mask or a long id its row showed) and no other
+  row's name or mask (in the open dialog, when there is one); otherwise the revoke refuses and nothing more is pressed. A
+  missing control is an `error` naming the step; nothing is retried. The keys list is loaded again and the usual gone
+  proof applies.
+- Muse does not compile this form yet: a recording with more than one hop after the row press still writes a
+  single-page revoke (or none) and a note; write `rowOpen` and `after` by hand.
+
 ### Regenerate-only sites (regenerate is rotate)
 
 Decided 2026-12-18: for a site with ONE key per account whose only way to change the key is a Regenerate or Roll button
