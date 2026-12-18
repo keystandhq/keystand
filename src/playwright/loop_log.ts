@@ -26,7 +26,7 @@ export function shadowRecord(site: string, l: ShadowLine, at = new Date(), versi
  * `engine-reach` (one time the reach loop ran in `on` mode: where, how many moves, how it ended). Fixed words and counts. */
 export function loopRecord(
   site: string,
-  action: "engine-shadow-run" | "engine-reach",
+  action: "engine-shadow-run" | "engine-reach" | "press-why",
   detail: string,
   at = new Date(),
   version = VERSION,
@@ -48,8 +48,9 @@ export async function logEngineShadow(
   lines: ShadowLine[] | undefined,
   home?: string,
   reach?: string[],
+  press?: string[],
 ): Promise<void> {
-  if (!lines?.length && !reach?.length) return;
+  if (!lines?.length && !reach?.length && !press?.length) return;
   try {
     const dir = home ?? Deno.env.get("KEYSTAND_HOME") ?? `${Deno.env.get("HOME") ?? ""}/.keystand`;
     allow(dir); // Keystand's own data folder (or the one the caller names), so the guarded append may reach the log
@@ -64,6 +65,10 @@ export async function logEngineShadow(
     }
     for (const d of reach ?? []) {
       const rec = loopRecord(site, "engine-reach", d, at);
+      if (rec) await append(dir, { ...rec });
+    }
+    for (const d of press ?? []) {
+      const rec = loopRecord(site, "press-why", d, at);
       if (rec) await append(dir, { ...rec });
     }
   } catch { /* the log is off, or full: nothing to say */ }

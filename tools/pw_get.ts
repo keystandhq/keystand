@@ -222,6 +222,10 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
                 age_confirmed: o.policy?.age_confirmed === true,
               },
               email: o.profileEmail,
+              // for people working on recipes only (never in a job): the screens the loop saw, to the terminal
+              ...(Deno.env.get("KEYSTAND_PW_WHERE") === "1"
+                ? { dump: (lines: string[]) => console.error(lines.join("\n")) }
+                : {}),
             },
           }
           : {}),
@@ -450,7 +454,7 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
       r = await run();
     }
     await logShadow(o.site, r.shadow);
-    await logEngineShadow(o.site, r.engineShadow, undefined, r.engineReach);
+    await logEngineShadow(o.site, r.engineShadow, undefined, r.engineReach, r.pressWhy);
     // the first controls never showed because the page is a new account's setup: the person is told which, not "step 0"
     if (r.status === "error" && r.untouched && !r.prompt && !r.human && !createPressed) {
       const block = await setupBlock(s.page as unknown as WPage, plan.domains);

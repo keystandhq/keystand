@@ -572,3 +572,41 @@ ${
     });
   },
 });
+
+pwTest({
+  name:
+    "recovery (shadow): a terms dialog over the keys page whose Dismiss does nothing (Railway, 2026-12-19): Agree and continue is pressed with sign_up and accept_terms, then the recipe's step; without them neither button is pressed",
+  ignore: !HAVE,
+  async fn() {
+    const TOS = FULL(
+      "tos",
+      "Terms of Service",
+      `<h2>Terms of Service and Acceptable Use Policy</h2><p>You must accept the <a href="/tos">Terms of Service</a> and <a href="/aup">Acceptable Use Policy</a> before you can use Demo.</p>
+<button>Dismiss</button><button onclick="document.getElementById('tos').remove()">Agree and continue</button>`,
+    );
+    const recipe = () => plan([click("Create API Key"), mint("Submit")]);
+    await withSite({ "/keys": `${REC}${KEYS}${TOS}` }, async (page) => {
+      const r = await runPlan(page, recipe(), {
+        mode: "canary",
+        stepTimeoutMs: 3000,
+        engineLoop: { mode: "shadow", report: false, settings: { sign_up: true, accept_terms: true } },
+      });
+      assertEquals([r.status, r.error], ["canary-ok", undefined]);
+      // the layer watcher (layers.ts) tries the dialog's Dismiss first, which does nothing here; the loop's accept is what
+      // clears it, once, and then the recipe's own step is pressed once
+      const clicks = await clicksOf(page);
+      assertEquals(clicks.filter((c) => c !== "Dismiss"), ["Agree and continue", "Create API Key"]);
+      assert(r.terms, "the acceptance is recorded");
+    });
+    await withSite({ "/keys": `${REC}${KEYS}${TOS}` }, async (page) => {
+      const r = await runPlan(page, recipe(), {
+        mode: "canary",
+        stepTimeoutMs: 3000,
+        engineLoop: { mode: "shadow", report: false, settings: {} },
+      });
+      assertEquals(r.status, "error");
+      const clicks = await clicksOf(page);
+      assert(!clicks.includes("Agree and continue") && !clicks.includes("Create API Key"), JSON.stringify(clicks));
+    });
+  },
+});
