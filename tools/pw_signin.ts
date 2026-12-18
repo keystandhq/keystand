@@ -94,7 +94,7 @@ export function accountOf(steps: readonly string[] | null | undefined): AccountO
   if (any(/-> signup-link\/clicked$|-> consent\/clicked$|-> (onboarding|terms)\/clicked$|^welcome: /)) {
     return "signed_up";
   }
-  if (any(/signup-link\/clicked \(tried sign-up\)$/)) return "unknown";
+  if (any(/signup-link\/clicked \(tried sign-up\)$|sso\/native-click \(sign-up page\)$/)) return "unknown";
   return "signed_in";
 }
 
@@ -376,7 +376,9 @@ export async function signInSSO(
       const pick = none ? c.locator("[data-ks-named-ctl]") : loc;
       if (none || (noEffect && (await loc.count().catch(() => 0)) === 1)) {
         await pick.first().click({ timeout: 5000 }).catch(() => {});
-        steps.push(`${where} -> sso/native-click`);
+        // On the site's own sign-up page the real click makes an account: say so, as the signup-link step would have
+        const onSignup = /(^|[\/_.-])(sign-?up|register|join)([\/_.?-]|$)/i.test(new URL(url).pathname);
+        steps.push(`${where} -> sso/native-click${onSignup ? " (sign-up page)" : ""}`);
         tried.sso = signup = true;
         await cur.waitForTimeout(2500).catch(() => {});
         const pop = page.context().pages().find((p) =>
