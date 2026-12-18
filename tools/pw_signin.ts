@@ -6,6 +6,7 @@
 import type { PwPage } from "../src/playwright/run.ts";
 import { atLogin, setupPath } from "../src/playwright/run.ts";
 import type { PwPlan } from "../src/playwright/plan.ts";
+import type { MagicFns } from "./pw_gmail.ts";
 
 export interface SigninFns {
   signInPage: (a: unknown) => unknown;
@@ -13,6 +14,20 @@ export interface SigninFns {
   signInProvider: (url: string) => string | null;
   signInPasskeyPage: (url: string) => boolean;
   signInGmailRows: () => unknown;
+  signInGmailNewest: () => unknown;
+  signInGmailLinks: () => unknown;
+  signInMagicMessage: MagicFns["signInMagicMessage"];
+  signInMagicPick: MagicFns["signInMagicPick"];
+  signInSenderMatches: (email: string, from: string) => boolean;
+}
+
+/** Mail for a sign-in that needs it: the recipe's own sender, and the readers (tools/pw_gmail.ts). A reader is given
+ * only when the person's settings allow it (email_codes / magic_links); with none, the routine stops at that page. */
+export interface SigninMail {
+  from: string;
+  since?: number;
+  code?: (q: { from?: string; since?: number; after?: number }) => Promise<string | null>;
+  link?: (q: { from?: string; since?: number; after?: number }) => Promise<{ url?: string; reason?: string }>;
 }
 
 /** The extension's sign-in functions, from its source file. */
@@ -21,7 +36,7 @@ export async function loadSigninFns(extensionDir: string | URL): Promise<SigninF
     typeof extensionDir === "string" ? `${extensionDir}/signin.js` : new URL("signin.js", extensionDir),
   );
   return new Function(
-    `${src}\nreturn { signInPage, signInWhere, signInProvider, signInPasskeyPage, signInGmailRows };`,
+    `${src}\nreturn { signInPage, signInWhere, signInProvider, signInPasskeyPage, signInGmailRows,\n    signInGmailNewest, signInGmailLinks, signInMagicMessage, signInMagicPick, signInSenderMatches };`,
   )() as SigninFns;
 }
 
@@ -106,6 +121,10 @@ export async function signInSSO(
     signupDone?: boolean;
     /** looks at the page before the routine may press anything on it (terms_record.ts); read-only */
     observe?: (page: unknown) => Promise<void>;
+    /** the recipe names an emailed code / sign-in link route (signIn.emailCode) and its sender; readers per setting */
+    mail?: SigninMail;
+    /** the recipe lists no provider (signIn.sso: []): the email route is the sign-in, not a fallback */
+    emailRoute?: boolean;
   },
 ): Promise<SigninResult> {
   const policy = o.policy ?? DENY_POLICY;
@@ -125,6 +144,8 @@ export async function signInSSO(
     provSame: 0,
   };
   let cur = page;
+  let code: string | null = null; // an emailed code, memory only, typed once
+  let sentAt = 0; // when this run pressed the site's send-code / send-link button
   let nativeTried = false;
   let setupTried = false;
   let looks = 0; // a login widget a script draws is not there yet on the first look
@@ -245,10 +266,10 @@ export async function signInSSO(
       listed: providers,
       domains: plan.domains,
       signup,
-      code: null,
+      code,
       tried: { ...tried },
-      only: "sso",
-      emailCode: false,
+      only: o.mail && o.emailRoute ? "auto" : "sso",
+      emailCode: o.mail ? { from: o.mail.from, ...(o.mail.since ? { since: o.mail.since } : {}) } : false,
       discover: false,
       trustedAt: false,
       policy,
@@ -392,8 +413,55 @@ export async function signInSSO(
       }
     }
     if (r.outcome === "stopped") return { ok: false, route: r.route, reason: r.reason ?? "stopped", steps };
+    if (r.route === "email-code" && r.outcome === "clicked") sentAt = Date.now(); // the send button: mail before it is not ours
+    if (r.route === "email-code" && r.outcome === "filled") {
+      tried.code = true;
+      code = null; // typed once, gone
+    }
     if (r.outcome === "need-code" || r.outcome === "need-link") {
-      return { ok: false, route: r.route, reason: r.outcome, steps };
+      const link = r.outcome === "need-link";
+      const read = link ? o.mail?.link : o.mail?.code;
+      // the routine already stopped at "policy" when the setting is off; no reader (setting off, no sender) = the person's
+      if (!read || !o.mail || !(link ? policy.magic_links : policy.email_codes)) {
+        return { ok: false, route: r.route, reason: r.outcome, steps };
+      }
+      // never wait for mail behind a CAPTCHA: the code isn't sent until the person solves it
+      if (await captchaShown(cur)) return { ok: false, route: r.route, reason: "captcha", steps };
+      const q = { from: o.mail.from, since: o.mail.since, after: sentAt || undefined };
+      if (link) {
+        if (tried.link) return { ok: false, route: r.route, reason: "link-rejected", steps };
+        const m = await o.mail.link!(q).catch(() => ({ reason: "page-error" } as { url?: string; reason?: string }));
+        if (!m.url) {
+          steps.push(`mail -> magic-link/stopped (${m.reason ?? "no-link"})`);
+          return { ok: false, route: r.route, reason: m.reason ?? "no-link", steps };
+        }
+        tried.link = true;
+        route = route ?? "magic-link";
+        // the one link goes into this run's own tab
+        await page.goto(m.url, { waitUntil: "domcontentloaded" }).catch(() => {});
+        cur = page;
+        let landed2: string | null = null;
+        for (let k = 0; k < 20 && !landed2; k++) {
+          await page.waitForTimeout(500);
+          const u2 = page.url();
+          if (fns.signInWhere(u2, plan.domains) === "site") landed2 = u2;
+        }
+        if (!landed2) {
+          steps.push("mail -> magic-link/stopped (off-domain)");
+          return { ok: false, route: r.route, reason: "off-domain", steps };
+        }
+        steps.push("mail -> magic-link/clicked");
+        slow = 0;
+        continue;
+      }
+      if (tried.code) return { ok: false, route: r.route, reason: "code-rejected", steps };
+      const c = await o.mail.code!(q).catch(() => null);
+      if (!c || !/^[A-Za-z0-9]{4,10}$/.test(c)) {
+        steps.push("mail -> email-code/stopped (no-code)");
+        return { ok: false, route: r.route, reason: "no-code", steps };
+      }
+      code = c;
+      continue; // the routine types it on the next look
     }
     route = route ?? r.route;
     if (r.route === "sso") tried.sso = signup = true;
@@ -706,4 +774,13 @@ export async function finishTermsPage(
     await page.waitForTimeout(600);
   }
   return { found: true, steps, stop: "needs-gesture" };
+}
+
+/** A CAPTCHA on the page: no mail is waited for behind one (a hard limit: it is never solved or bypassed). */
+async function captchaShown(page: PwPage): Promise<boolean> {
+  return await page.evaluate(() =>
+    !!document.querySelector(
+      'iframe[src*="captcha" i], iframe[src*="challenges.cloudflare.com"], iframe[title*="captcha" i], .g-recaptcha, .h-captcha, .cf-turnstile, [data-sitekey]',
+    )
+  ).catch(() => false);
 }

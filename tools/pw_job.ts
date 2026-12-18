@@ -71,7 +71,7 @@ export function errorFor(
   detail: string | undefined,
   steps: number,
   minted: boolean,
-  extra: { layers?: unknown; prompt?: string } = {},
+  extra: { layers?: unknown; prompt?: string; human?: string } = {},
 ): { error: string; errorInfo: { kind: string; step: number | null; action: string | null; [k: string]: unknown } } {
   const d = (detail ?? "").slice(0, 200);
   if (extra.prompt) {
@@ -79,6 +79,15 @@ export function errorFor(
     return {
       error: d || "a native prompt stopped the run",
       errorInfo: { kind: "native-prompt", step: steps ? steps - 1 : null, action: null, prompt: extra.prompt },
+    };
+  }
+  if (extra.human) {
+    // an emailed code the run may not read, could not find or was refused: the person's. The create press already happened,
+    // so the message says to look at the site's key list before anything is run again (a mint is never retried).
+    return {
+      error:
+        `the site asked for an emailed code Keystand could not use (${extra.human}): the create button was already pressed, so look at the site's key list in the open Chrome tab and finish the code there; do not run get again until you have`,
+      errorInfo: { kind: "needs-login", step: steps ? steps - 1 : null, action: extra.human },
     };
   }
   if (status === "needs-login") {
@@ -304,6 +313,7 @@ export async function main(): Promise<void> {
       ...errorFor(r.status, r.detail, r.steps, r.status === "minted" || r.status === "ran", {
         layers: r.layers,
         prompt: r.prompt,
+        human: r.human,
       }),
       ...(r.account ? { account: r.account } : {}),
       ...(r.termsSeen ? { termsSeen: r.termsSeen } : {}),

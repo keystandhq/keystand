@@ -111,6 +111,8 @@ export interface RunResult {
   shadow?: ShadowLook[];
   /** a native prompt (alert, confirm, prompt) stopped the run: its kind only */
   prompt?: string;
+  /** an emailed code is needed and the run can't read or use it (fixed words: email-code, email-code-rejected); the create press may already have happened */
+  human?: string;
   /** the run accepted the site's terms on this page as part of its create press (TERMS_MINTS) */
   terms?: string;
   /** hands the key over once; afterwards it is gone from memory */
@@ -444,6 +446,13 @@ class NativeStop extends Error {
   }
 }
 
+/** The run needs a person for an emailed code (settings off, no reader, no code came, the site refused it). Fixed words only. */
+class HumanStop extends Error {
+  constructor(msg: string, readonly why: string) {
+    super(msg);
+  }
+}
+
 class CoverError extends Error {
   constructor(msg: string, readonly cover: Layers["coveredBy"] | null) {
     super(msg);
@@ -637,6 +646,9 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
       });
     }
     const msg = plain(String((e as Error).message ?? e));
+    if (e instanceof HumanStop) {
+      return done("error", { error: msg, failedAt: cur, human: e.why, layers: await watch.report() });
+    }
     const seen = await watch.look();
     if (seen) shadow.push({ at: "failed", old: needsLogin(page.url(), plan) ? "login" : "not-login", ...seen });
     if (e instanceof CoverError) cover = e.cover;
@@ -911,6 +923,17 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
         if (/@|:\/\//.test(v)) throw new Error(`step ${i}: refused to type text that looks like an email or a URL`);
         pressed = true;
         await el.fill(v, { timeout: 15000 });
+        if (s.value.includes("{code}")) {
+          // a refused code is the person's: never typed again, never another create press
+          await page.waitForTimeout(2500);
+          const bad = await page.evaluate(() => {
+            const t = Array.from(document.querySelectorAll("[role=alert], [aria-live=assertive], [class*=error i]"))
+              .map((e) => (e as HTMLElement).innerText ?? "").join(" ");
+            return !!document.querySelector("[aria-invalid=true]") ||
+              /\b(invalid|incorrect|wrong|expired|did(n't| not) match|try again)\b/i.test(t);
+          }).catch(() => false);
+          if (bad) throw new HumanStop(`step ${i}: the site refused the emailed code`, "email-code-rejected");
+        }
         return ok();
       }
       case "select": {
@@ -1116,9 +1139,12 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
           noCodeAsked = true;
           return ok("no code asked");
         }
-        if (!o.emailCode) throw new Error(`step ${i}: this recipe needs an emailed code and no reader was given`);
-        const c = await o.emailCode({ from: s.from, since: s.since, want: s.want });
-        if (!c || !/^[A-Za-z0-9]{4,10}$/.test(c)) throw new Error(`step ${i}: no emailed code found`);
+        // no reader = the person's settings keep mail closed (email_codes off): nothing was read, the person types it
+        if (!o.emailCode) {
+          throw new HumanStop(`step ${i}: this recipe needs an emailed code and no reader was given`, "email-code");
+        }
+        const c = await o.emailCode({ from: s.from, since: s.since, want: s.want }).catch(() => null);
+        if (!c || !/^[A-Za-z0-9]{4,10}$/.test(c)) throw new HumanStop(`step ${i}: no emailed code found`, "email-code");
         code = c;
         return ok("code read");
       }

@@ -19,7 +19,8 @@ import {
   signInSSO,
 } from "./pw_signin.ts";
 import { checkNewKey, type CheckVerdict } from "./pw_check.ts";
-import { emailCodeReader } from "./pw_gmail.ts";
+import { emailCodeReader, magicLinkReader } from "./pw_gmail.ts";
+import type { SigninMail } from "./pw_signin.ts";
 import { jobPolicy } from "../src/helper/policy.ts";
 import { ADVANCE, isApplication, isWaitlist, nextMove, SKIP, STAY, welcomeValues } from "../src/playwright/welcome.ts";
 import { urlOn } from "../src/core/pyurl.ts";
@@ -88,6 +89,8 @@ export interface GetResult {
   /** what was in the way when the run failed (counts and fixed words); a native prompt's kind */
   layers?: RunResult["layers"];
   prompt?: string;
+  /** an emailed code is the person's (the create press may already have happened): fixed words */
+  human?: string;
   /** the terms page the run accepted with its create press */
   terms?: string;
   /** what the sign-in or sign-up was seen to ask for, for ~/.keystand/terms/<site>.json */
@@ -157,6 +160,24 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
         plan.domains,
       )
       : undefined;
+    // the site's sign-in by emailed code or link: only the recipe's named sender, and each reader only while its own setting
+    // is on (no policy = none); the runner holds no mail credentials, it reads the person's own Gmail tab like the extension
+    const mailFrom = String((recipe.signIn as { emailCode?: { from?: string } } | undefined)?.emailCode?.from ?? "")
+      .toLowerCase();
+    const mailSince = Number((recipe.signIn as { emailCode?: { since?: number } } | undefined)?.emailCode?.since) || 10;
+    // deno-lint-ignore no-explicit-any
+    const gmailTab = async () => await (s.page as any).context().newPage();
+    const mail: SigninMail | undefined = mailFrom && o.profileEmail
+      ? {
+        from: mailFrom,
+        since: mailSince,
+        ...(o.policy?.email_codes === true
+          ? { code: emailCodeReader(gmailTab, fns.signInGmailRows.toString(), 0, plan.domains) }
+          : {}),
+        ...(o.policy?.magic_links === true ? { link: magicLinkReader(gmailTab, fns, 0, plan.domains) } : {}),
+      }
+      : undefined;
+    const emailRoute = Array.isArray(recipe.signIn?.sso) && recipe.signIn!.sso!.length === 0;
     const run = () =>
       runPlan(s.page, plan, {
         label,
@@ -187,6 +208,8 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
         providers: recipe.signIn?.sso ?? ["google"], // a recipe that names none: the profile's own Google account, like the extension
         policy: o.policy,
         observe,
+        mail,
+        emailRoute,
       });
       // Google is done and the site shows its own form for a new account (name, organization): the welcome answers know those
       // The routine only knows sign-in pages, so the same page is "signup-form" to it on one site, "sso-no-effect" on the
@@ -358,7 +381,7 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
       ? await whereAmI(s.page as any)
       : null;
     ok = r.status === "minted" || r.status === "ran" || r.status === "canary-ok";
-    forPerson = r.status === "needs-login" || !!r.prompt;
+    forPerson = r.status === "needs-login" || !!r.prompt || !!r.human;
     const out: GetResult = {
       site: o.site,
       label,
@@ -374,6 +397,7 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
     if (r.rehearsal) out.rehearsal = r.rehearsal;
     if (r.layers) out.layers = r.layers;
     if (r.prompt) out.prompt = r.prompt;
+    if (r.human) out.human = r.human;
     if (r.terms) out.terms = r.terms;
     const termsSeen = watch.record(signin, r.status === "minted");
     if (termsSeen) out.termsSeen = termsSeen;
