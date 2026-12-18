@@ -132,6 +132,28 @@ refused".
     selector rule (`if (els.length !== 1)` in `extension/engine.js`); docs/trust-eval.md follows.
   - `security/claims.json`: the revoke job's key reveal now lists the `, true)` call.
 
+## Method auto
+
+Decided 2026-12-19 by the maintainer, for recipes that say `revoke.method: "auto"` and for no other. The row is found as
+above. What changes is who names the controls: the engine, not the recipe.
+
+- Code: `src/playwright/revoke_auto.ts` (the flow), `src/core/revoke_auto_pick.ts` (the chooser, pure),
+  `src/core/icon_shapes.ts` (icon classes and path starts), `src/playwright/row_controls_page.ts` (in-page readers),
+  `src/core/revoke_why.ts` (reason codes). `src/playwright/revoke.ts` (the named method) is not touched; the dispatch is
+  one `if` in `src/playwright/revoke_row.ts`.
+- Our row's controls are read after the pointer is moved over the row (a hover is not a press), so controls drawn only
+  on hover count. A control with no name is hovered once more to read its tooltip.
+- Pick order in the row: the one delete, else the one menu, else the one control with no name. Our key's own name and
+  mask never name a control. Copy, show, edit, regenerate and the like are never candidates.
+- Before the press everything drawn is marked. After it, only what is new is read: that is "the layer our press opened",
+  whether it is a dialog, a menu in a portal, a popover or two buttons inside the row.
+- Proof (c) for auto: the list loaded again and drawn (another row, the table's headers, the site's "no keys" words, or
+  our key gone from the list's own JSON answer) without our row. With `proof {gone: "reload"}` from a recording, a drawn
+  keys page (not loading, not an error, not a sign-in) without our key's name anywhere is also route (c), on
+  `proof.list` when the recipe names it. Muse's guide proves a delete the same way.
+- Not in auto yet: `goneStatus` rows (a row that stays, marked revoked), `mode: "page"`, several pages (`rowOpen`,
+  `after`), `expire`. Those sites keep the named method.
+
 ## Tests
 
 `tests/deno/revoke_proof_test.ts`: the request judgement, the decision table, the runner on fake pages (DELETE naming

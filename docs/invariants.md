@@ -291,6 +291,32 @@ does them; the Playwright runner keeps the same recipe rules itself ([browser-ba
   the open dialog, when there is one), each click is the one visible control of that name, a native confirm is OK only
   on `nativeConfirm`'s text, nothing is retried, and a refusal or missing control stops with nothing more pressed. The
   keys list is loaded again and the same gone proof applies.
+- **Method auto (decided 2026-12-19 by the maintainer: method auto).** "Just allow keystand to delete keys." A recipe
+  with `revoke.method: "auto"` (engine 15, Playwright only; the extension answers `needs_human`, `needs_playwright`,
+  before any job) names no control: the engine picks them. The recipe picks the method, never a run-time guess and never
+  a fallback from one method to the other; a recipe without `method` runs the named method unchanged, and `method`
+  beside a named-control field is refused. For auto only, the maintainer said yes to:
+  1. the engine picks the delete control in OUR row, by its name, tooltip, svg title or icon (a fixed table);
+  2. it may press one unnamed control when that is the only unnamed control left in our row, and if what opens is not a
+     delete it presses Escape and stops;
+  3. it presses the one delete-like confirm in the layer our press opened;
+  4. it types our key's name, or the word the dialog quotes (letters only), into that dialog's one field;
+  5. it answers a native prompt OK when our press opened it and it says delete, revoke or remove (any other: Cancel, and
+     the revoke stops);
+  6. it ticks one "I understand" box inside the delete dialog;
+  7. a dialog stops the revoke only when it names another key that is on the list (our own mask in another format does
+     not);
+  8. the row is chosen by `src/core/rowfind.ts` alone;
+  9. every stop carries a reason code from a closed list (`src/core/revoke_why.ts`), for both methods, in the dev log.
+
+  Unchanged, and tested for auto as for the named method: one pinned row; only our row's controls (a control in another
+  row is never pressed, also when ours has none); never a bulk control (select-all, delete selected, revoke all); never
+  a regenerate, rotate, reset or roll control; each press made once and never retried; two candidates at any step stop
+  with nothing more pressed; one revoke at a time; site first, then stores; the proof rules above (the recipe's `proof`
+  hint only says which list page to load again for route (c); a check answering 2xx still beats it); the unsupported and
+  regenerate-only answers; a discovered key needs its person's yes; a low-probability row asks; trusted input only for
+  the delete click; no remote code; the domain ceiling. `recorded` in such a recipe is documentation and reaches no
+  engine.
 - `revoke`: the website first (stop if it fails), then every store pointer, recovery store last. A one-key site
   (`oneKey`) `rotate`s the other way round: pending ledger row, the site row only (every store copy stays), then the new
   key through `create`, its check, its delivery, and only then the old key's copies are cleared. A failed revoke makes

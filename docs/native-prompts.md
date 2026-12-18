@@ -22,7 +22,10 @@ Measured 2026-12-12 in the native-prompt lab ([testing.md](testing.md#native-pro
    - `alert`: closed (it has only OK); the run goes on.
    - `confirm`: Cancel, unless the recipe's `revoke.nativeConfirm` (or a drive click's `nativeConfirm`) is text of at
      least 3 characters, not "ok"/"true"/"yes", that the message contains. Then OK, once. An unexpected confirm stops
-     the run.
+     the run. On the Playwright runner, a recipe with `revoke.method: "auto"` (decided 2026-12-19) answers OK without
+     that text, once, only when the confirm opened from the delete press made in our key's row and its message says
+     delete, revoke or remove and not all, every or selected. Any other is Cancel and the revoke stops
+     (`native_prompt`).
    - `prompt`: Cancel, never filled. An unexpected one stops the run. One exception reads (never fills) it: a mints
      click with `capturePrompt` (engine 10, [recipes.md](recipes.md#recipe-format-lint-enforced)) arms the guard for
      that one click; the first `prompt` from a frame on the recipe's domains (https) has its default text kept as the

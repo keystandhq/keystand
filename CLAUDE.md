@@ -177,6 +177,13 @@ in that area.** Shortening here never loosens a rule there.
 - A key the user made (discovered) is revoked only with their consent; one used in the last 30 days (or undated) takes a
   person's explicit yes for that key, never a setting.
 - Never retried; one at a time. Site first, then stores (a `oneKey` rotate has its own order).
+- **Method auto (decided 2026-12-19 by the maintainer):** "Just allow keystand to delete keys." A recipe with
+  `revoke.method: "auto"` (engine 15, Playwright only) names no control: the engine picks the delete control in our row
+  (name, tooltip, icon), may press the row's one unnamed control (Escape and stop if what opens is not a delete),
+  presses the one delete-like confirm in the layer our press opened, types our name or the dialog's quoted word, ticks
+  one "I understand" box, and answers OK to a native prompt our press opened that says delete. The recipe picks the
+  method, never a run-time guess; a recipe without `method` runs as before. Everything else in this section holds: only
+  our one row, never a bulk or regenerate control, each press once, proof rules. Every stop has a reason code.
 - **Revoke unsupported:** a recipe with `revoke.unsupported` (the site can't delete its keys, only expire them) answers
   `needs_human`, reason `revoke_unsupported`, with its sentence, before any approval, job, browser or store; the ledger
   row is untouched. A `oneKey` + `regenerate` site refuses with `no_delete_regenerate_only` the same way (Regenerate

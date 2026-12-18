@@ -345,6 +345,48 @@ page with one confirm button). Both are engine 12 (`ENGINE_FEATURES`: `revoke.mo
   failed create after the revoke is reported (`keystand add <site>`), never retried. `get` of such a site never uses
   `create`.
 
+### Method auto: the engine reads the row (engine 15, Playwright only)
+
+Decided 2026-12-19 by the maintainer. `"revoke": {"method": "auto"}` names no control. The recipe picks the method,
+never a run-time guess: a recipe without `method` runs the named method above exactly as before, and `method` beside any
+named-control field (`rowButton`, `rowButtonSelector`, `menuItem`, `confirmButton`, `mode`, `rowOpen`, `after`, ...) is
+a lint error and a refused job. Full rules: [invariants.md](invariants.md#revoke-row-scoped-every-check-must-pass) and
+[revoke-simple.md](revoke-simple.md#method-auto).
+
+What the engine does, in order (`src/playwright/revoke_auto.ts`, the chooser in `src/core/revoke_auto_pick.ts`):
+
+1. Finds our key's one row with the simple finder (`src/core/rowfind.ts`), nothing else. Table rows, list items and
+   lists built from plain boxes.
+2. Reads the controls inside that row only: visible text, `aria-label`, `title`, the `<svg><title>`, a tooltip shown on
+   hover, the test id, the icon's class, the icon's shape (`src/core/icon_shapes.ts`). Delete words: delete, revoke,
+   remove, trash, bin, destroy, erase. Never regenerate, rotate, roll, reset, renew or restore. Never a bulk control
+   (all, selected, every).
+3. Presses one control, once: the one delete; else the one menu ("more", three dots, `aria-haspopup`); else the row's
+   one control with no name at all. Two candidates at any step stop with nothing pressed.
+4. Reads only what that press opened. A menu: its one delete item is pressed. Something that is not a delete (a rename
+   dialog): Escape, stop.
+5. In the layer our press opened: stops if it names another key that is on the list; types our key's name or the word
+   the dialog quotes (letters only) into its one field; ticks one "I understand" box; presses the one delete-like
+   confirm. A native prompt our press opened that says delete, revoke or remove is answered OK; any other is Cancel.
+6. Proves it by the usual rules: the delete request, else the list loaded again without our row, else "pressed,
+   unverified".
+
+Optional fields (all others are refused): `rowText` (as above), `openVia` (the tab to open first), `words` (up to 8 more
+delete words for this site, 1 to 3 words of letters each, e.g. `["Deactivate"]` or a translation; never a regenerate or
+bulk word), `confirmType` (a fixed word the dialog wants), `nativeConfirm`, `proof`, `recorded`, `note`.
+
+- `proof {gone: "reload", list?, request?}`: how the recording saw the delete proved. `list` is a path on the keys
+  page's host (no host, query or id) to load again when the page after the delete is not the list; there, a drawn keys
+  page without our key's name is the list proof. `request` is the method of the delete request, for the record.
+- `recorded {rowButton?, rowButtonSelector?, menuItem?, confirmButton?, confirmType?, nativeConfirm?, note?}`: what a
+  recording pressed, as words. Documentation only: the helper strips it from the job and no engine reads it.
+
+`deno run -A tools/muse_to_phases.ts <recording.jsonl> <site>` writes a Muse recording's delete this way
+(`--named-revoke` for the old form). The extension answers `needs_human`, reason `needs_playwright`, before any job.
+Every stop carries one reason code from a closed list (`src/core/revoke_why.ts`: `no_delete_control`, `two_controls`,
+`menu_no_delete`, `no_confirm`, `dialog_other_key`, `still_there`, `unverified`, ...), for both methods, in the result's
+`why` and the dev test log.
+
 ### A revoke through several pages
 
 Some sites delete a key only on its own page (searchapi: the list row has the key's name link and a View button, then
@@ -450,6 +492,10 @@ reads v3 until the engine does.
 
 ## ENGINE
 
+- **15** (built, not served yet: `NEXT_ENGINE_FEATURES` in `src/core/recipe/features.ts`; `ENGINE` stays 14 until the
+  release that ships it, which moves the row into `ENGINE_FEATURES` and raises both numbers and their pin tests):
+  `revoke.method: "auto"` with `words`, `proof`, `recorded`. Until then the feed skips such a recipe and `publishGate`
+  refuses it; a recipe in `~/.keystand/recipes/` runs on the Playwright runner.
 - An integer in `extension/background.js` and `ENGINE` in `src/core/resolve.ts`: both at **12** (the helper serves
   engine-12 recipes; job payloads: `tests/deno/engine7_jobs_test.ts`). 12: `revoke.mode: "page"`,
   `revoke.confirmPageText`, `oneKey`/`create`, the row-link uuid as a site key id, site-shaped keys masked in reported
