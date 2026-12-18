@@ -332,11 +332,16 @@ export async function goneLook(
   const empty = !drawn && l.emptyCanProve &&
     (!(l.overlay || l.pinned) || !others.length || onlyHeadings) &&
     (EMPTY_LIST_RE.test(l.text) || (l.samePage === true && EMPTY_LIST_MORE_RE.test(l.text)));
+  // the data-table words ("No results." in a shadcn/TanStack table) are also what such a table shows while it fetches:
+  // counted only on the keys list's own address, and only once nothing on the page is still loading
+  const emptyTable = !drawn && !empty && l.emptyCanProve && l.samePage === true &&
+    (!(l.overlay || l.pinned) || !others.length || onlyHeadings) &&
+    EMPTY_TABLE_RE.test(l.text) && !await loading();
   // or the list counts itself and draws nothing when empty (Anthropic: "API keys 0" over a create button, no sentence):
   // the counter read 1 beside our row and reads 0 now, at the list's own address, with no other key's row before
   const counted = !drawn && !empty && !l.overlay && !l.goneStatus && !others.length && l.samePage === true &&
     l.countBefore === 1 && keyCount(l.text) === 0 && !await loading();
-  return { drawn, empty: empty || counted };
+  return { drawn, empty: empty || counted || emptyTable };
 }
 
 /** The number a keys list's heading gives for itself ("API keys 3", also over two lines); null when there is none, or
@@ -1289,6 +1294,12 @@ const EMPTY_LIST_RE =
  * is a list that did not load. Counted only on the keys list's own address. */
 const EMPTY_LIST_MORE_RE =
   /^[ \t]*(?:you have no|you don['’]t have any|no) (?!access to\b|permission)(?:[\w-]+ ){0,3}(?:api |access )?(?:keys?|tokens?)(?: (?:yet|found|to display|created|configured|exist|for this (?:organi[sz]ation|workspace|project|team|account)))?[.!]?(?:[ \t]+(?:click|create|generate|add)\b(?![^\n]*\b(?:error|fail\w*|unable|could ?n[o'’]t|try again|retry)\b)[^\n]*)?[ \t]*$/im;
+
+/** An empty keys table in the words of a data table or of a first-time page: "No results." (ElevenLabs, Voyage), "You
+ * haven't created any API keys." Only a whole line, nothing of an error beside it, on the list's own address, and not
+ * while anything is loading (goneLook). */
+const EMPTY_TABLE_RE =
+  /^[ \t]*(?:no results?(?: found)?|you (?:haven['’]t|have not) (?:created|added|generated|made) any (?:[\w-]+ ){0,2}(?:keys?|tokens?)(?: yet)?)[.!]?[ \t]*$/im;
 
 /** Our row (data-ks-row=n) shows `status` as the whole text of one shown element, and nowhere says Active. A menu button
  * the row keeps after the key has ended (Runway's "Options for <name>") is not evidence either way. */
