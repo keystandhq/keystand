@@ -148,3 +148,7 @@ export function decideProof(runner: { revoked: boolean; proof?: Proof | null }, 
   if (runner.revoked) return { done: true, failure: false, proof: "list" };
   return { done: false, failure: false, proof: "unverified" };
 }
+
+/** Waits before each recheck of a key that still answered 2xx right after a delete that looked successful (the site's own
+ * propagation or cache lag). Total 26 s. Only used by the helper; tests may pass their own. */
+export const RECHECK_DELAYS_MS: readonly number[] = [3000, 8000, 15000];

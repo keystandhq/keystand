@@ -493,7 +493,29 @@ export function managementOf(e: Obj): "managed" | "linked" | "tracked" {
  * that passes lint is ever shown. */
 export function revokeUnsupportedOf(recipe: any): string | null {
   const v = recipe?.revoke?.unsupported;
-  return typeof v === "string" && unsupportedProblem(v) === null ? v : null;
+  if (typeof v === "string" && unsupportedProblem(v) === null) return v;
+  return apiIdentityRevoke(recipe) ? API_IDENTITY_SENTENCE : null;
+}
+
+export const API_IDENTITY_SENTENCE = "no site-side delete: this key is an API identity that expires";
+
+/** An api-kind recipe (no browser, its keysPage is a JSON endpoint, e.g. polar) whose revoke names no row control, expiry or
+ * mode has nothing to press: a browser revoke would only open the JSON endpoint and fail. Answered before any browser step. */
+export function apiIdentityRevoke(recipe: any): boolean {
+  if (recipe?.kind !== "api") return false;
+  const rv = recipe.revoke ?? {};
+  const controls = [
+    "rowButton",
+    "rowButtonSelector",
+    "menuItem",
+    "rowText",
+    "rowOpen",
+    "listSelector",
+    "openVia",
+    "mode",
+    "expire",
+  ];
+  return !controls.some((k) => rv[k] != null && rv[k] !== false);
 }
 
 /** The flags `list --json` and the lifecycle envelopes carry (never a value). */

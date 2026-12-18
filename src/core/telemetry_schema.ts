@@ -193,6 +193,7 @@ export const KINDS = [
   "no-row-identity",
   "not-confirmed",
   "key-status",
+  "unmapped-reason", // a helper reason with no entry in WHY_KINDS (tests/deno/telemetry_why_test.ts keeps none unmapped)
   // store error kinds (src/helper/stores/base.ts KINDS)
   "unavailable",
   "not_ready",
