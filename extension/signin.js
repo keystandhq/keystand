@@ -1247,15 +1247,31 @@ function signInPage(arg) {
   // anything about money or age, more than one such dialog or more than one agree button: not this.
   if (a.where === "site" && !termsUpdate) {
     const MUST = /\byou (must|need to) (accept|agree to)\b.{0,140}\b(terms( of (service|use))?|privacy policy)\b.{0,100}\b(before (you (can )?)?(use|using|continu|start)|to (start|continue|use|get started))/;
-    const walls = vis('[role=dialog], [role=alertdialog], [aria-modal="true"], dialog[open]').filter((d) => !cookieBanner(d) && MUST.test(lower(d.innerText || "")));
+    // The wall is the dialog that says the terms are required before use, wherever other layers sit with it (Railway, 2026-12-18:
+    // a cookie dialog, the terms dialog and a passing overlay). A cookie dialog is never it; a terms dialog inside a box
+    // whose own class or id says "consent" is, when its words are not about cookies.
+    const DLG = '[role=dialog], [role=alertdialog], [aria-modal="true"], dialog[open]';
+    const walls = vis(DLG).filter((d) => MUST.test(lower(d.innerText || "")) && (!cookieBanner(d) || !/\bcookies?\b/.test(lower(d.innerText || ""))));
     const inner = walls.filter((d) => !walls.some((o) => o !== d && d.contains(o)));
-    if (inner.length === 1) {
-      const d = inner[0], said = lower(d.innerText || "");
+    // each inner wall must be the plain one: one agree button, nothing to fill or tick, nothing about money or age
+    const plain = inner.map((d) => {
+      const said = lower(d.innerText || "");
       const agree = vis("button, input[type=submit], [role=button]", d).filter((b) => b.tagName !== "A"
         && /^(accept|agree|i (agree|accept)|(accept|agree) (and|&) continue|accept (the )?terms)$/i.test(label(b)));
       const asks = vis("input, select, textarea, [role=checkbox], [role=switch], [role=radio]", d).filter((el) => el.type !== "hidden");
       if (agree.length === 1 && !asks.length && said.length < 1500 && !AGE.test(said) && !MARKETING.test(said)
-        && !/\b(payment|credit card|debit card|billing|subscription|subscribe|per month|free trial)\b|[$€£]\s?\d/.test(said)) {
+        && !/\b(payment|credit card|debit card|billing|subscription|subscribe|per month|free trial)\b|[$€£]\s?\d/.test(said)) return { d, said, agree };
+      return null;
+    }).filter(Boolean);
+    // one wall, or the same wall drawn twice: the topmost (the one its agree button's own point belongs to; else the last drawn)
+    let wall = plain.length === 1 ? plain[0] : null;
+    if (plain.length > 1 && plain.length === inner.length) {
+      const top = plain.filter((w) => { try { const r = w.agree[0].getBoundingClientRect(); const h = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!h && w.d.contains(h); } catch (_) { return false; } });
+      wall = top.length === 1 ? top[0] : top.length ? top[top.length - 1] : plain[plain.length - 1];
+    }
+    if (wall) {
+      const d = wall.d, agree = wall.agree;
+      {
         // this run's own sign-up needs sign_up + accept_terms; an account that was already there (the site's terms came
         // round again, Railway) is the changed-terms case: sign_in + accept_terms, the same one button
         if (!(a.signup ? pol.sign_up && pol.accept_terms : pol.sign_in && pol.accept_terms)) return stop("terms", "policy");

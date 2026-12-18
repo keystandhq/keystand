@@ -1288,6 +1288,19 @@ test("terms wall after this run's sign-up: the dialog's one agree button is pres
     assert.deepStrictEqual(clicks.filter((c) => c !== "div"), ["agree"], text); // a click bubbles to the dialog
   }
 });
+test("terms wall drawn twice, or inside a consent-named box, beside a cookie dialog: the topmost one's agree button is pressed once", () => {
+  const dlg = (id) => ["div", { role: "dialog" }, ["h2", "Terms of Service"], ["p", RAILWAY],
+    ["a", { href: "https://app.example.com/legal/terms" }, "Terms of Service"], ["button", { id }, "Agree and continue"]];
+  const cookie = ["div", { role: "dialog", "aria-label": "Cookie consent" }, ["p", "We use cookies."], ["button", { id: "deny" }, "Deny"]];
+  for (const layers of [[dlg("a"), cookie, dlg("b")], [cookie, ["div", { class: "consent-root" }, dlg("a")]]]) {
+    const { res, clicks } = run(["body", ["main", ["h1", "API keys"]], ...layers], "https://app.example.com/keys", { signup: true });
+    assert.strictEqual(res.route, "terms");
+    assert.strictEqual(res.outcome, "clicked");
+    const pressed = clicks.filter((c) => c !== "div");
+    assert.strictEqual(pressed.length, 1);
+    assert.ok(["a", "b"].includes(pressed[0]), "never the cookie dialog's Deny");
+  }
+});
 test("terms wall on an account that was already there: pressed with sign_in + accept_terms (sign_up not needed), nothing else", () => {
   for (const [text, button] of [[MISTRAL, "Accept and continue"], [RAILWAY, "Agree and continue"]]) {
     const { res, clicks } = run(wall(text, [], button), "https://app.example.com/keys");
