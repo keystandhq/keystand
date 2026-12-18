@@ -606,6 +606,27 @@ Deno.test("helper: check - recovery store read in memory, baked hosts called by 
     assertEquals(r2.body.checks[0].validity, "invalid");
     l2 = JSON.parse(await Deno.readTextFile(`${t.kr}/ledger.json`));
     assertEquals([l2[0].status, l2[0].checkFailedAt], ["invalid", undefined]);
+    // invalid sticks: a later unauthorised, or an unclear answer, never downgrades it (the ledger is re-read on
+    // every check, as after a helper restart); only a valid answer changes it
+    for (
+      const f of [
+        deny,
+        (() =>
+          Promise.resolve(new Response("{}", { status: 500 }))) as typeof fetch,
+      ]
+    ) {
+      (t.h.o as any).fetchFn = f;
+      r2 = await t.asCli("POST", "/check", { id: "c3d4" });
+      assertEquals(r2.body.checks[0].validity, "invalid", "stays invalid");
+      l2 = JSON.parse(await Deno.readTextFile(`${t.kr}/ledger.json`));
+      assertEquals([l2[0].status, l2[0].validity, l2[0].checkFailedAt], ["invalid", "invalid", undefined]);
+    }
+    (t.h.o as any).fetchFn = ((u: string | URL | Request) =>
+      Promise.resolve(new Response("{}", { status: 200, headers: { "x-url": String(u) } }))) as typeof fetch;
+    r2 = await t.asCli("POST", "/check", { id: "c3d4" });
+    assertEquals(r2.body.checks[0].validity, "valid");
+    l2 = JSON.parse(await Deno.readTextFile(`${t.kr}/ledger.json`));
+    assertEquals([l2[0].status, l2[0].validity], ["active", "valid"]);
     assert(typeof led[0].checkedAt === "string");
     assert(!JSON.stringify(led).includes(key));
   } finally {

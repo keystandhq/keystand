@@ -1778,7 +1778,12 @@ export class Helper {
           if (unsup) x.revokeUnsupported = unsup;
           else if (unsupported.has(x.id)) delete x.revokeUnsupported;
           let ok = v[0];
-          if (ok === false) {
+          // Once invalid (two answers 10+ minutes apart), only a clear "valid" changes it: a later unauthorised, or
+          // an unclear answer, leaves it invalid and never restarts the strike count.
+          if (ok !== true && (x.validity === "invalid" || x.status === "invalid")) {
+            ok = false;
+            delete x.checkFailedAt;
+          } else if (ok === false) {
             const first = Date.parse(String(x.checkFailedAt ?? ""));
             if (Number.isFinite(first) && now - first >= STRIKE_GAP_MS) {
               delete x.checkFailedAt;
