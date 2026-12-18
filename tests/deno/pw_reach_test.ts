@@ -180,7 +180,8 @@ pwTest({
     const recipe = () =>
       plan([{ ...click("Dismiss tour"), keystand: { optional: true } }, click("Create API Key"), mint("Submit")]);
     assertEquals(plainReach(recipe()), false);
-    // shadow: the run fails as it does today, and the report says the loop had a move
+    // shadow: answering a question is not in the recovery's narrow table, so nothing is pressed and the step's own
+    // failure stands; the report says the full loop had a move
     await withSite({ "/keys": `${REC}${KEYS}${SURVEY}` }, async (page) => {
       const r = await runPlan(page, recipe(), {
         mode: "canary",
@@ -193,7 +194,7 @@ pwTest({
       const at = r.engineShadow!.find((l) => l.step === 1)!;
       assertEquals([at.kind, at.would, at.did, at.agree], ["survey", "choose", "fail", "loop-would-help"]);
       assertEquals(shadowSummary(r.engineShadow!).help, 1);
-      assert(!r.engineReach, "shadow never runs the loop");
+      assertEquals(r.engineReach, ["where=fallback step=1 moves=0 end=no-safe-move on=survey kinds=none"]);
     });
     // on: the loop answers the survey (first option, Continue), then the SAME step runs once more and the canary ends
     // before the create click
@@ -370,6 +371,163 @@ pwTest({
       const e = errorFor(r.status, r.error, 1, false, { human: r.human });
       assertEquals(e.errorInfo, { kind: "needs-login", step: null, action: "banner-accept-only" });
       assert(!/emailed code|already have been pressed/.test(e.error), e.error);
+    });
+  },
+});
+
+// ---- 1.0.38: the loop acts as a recovery in the default mode (shadow), with its narrow table ----
+// Stand-in pages shaped like what the shadow report said of three real 1.0.37 runs. The words are made up.
+const SHADOW = (settings: Record<string, boolean> = {}) => ({
+  mode: "shadow" as const,
+  report: true,
+  settings: { sign_in: true, ...settings },
+});
+const FULL = (id: string, label: string, inner: string) =>
+  `<div id=${id} role=dialog aria-modal=true aria-label="${label}" style="position:fixed;inset:0;background:#fff;z-index:9">${inner}</div>`;
+const MADE = "gsk_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6";
+const readKey = { type: "customStep", name: "keystand.readKey", parameters: { prefix: "gsk_" } };
+
+pwTest({
+  name:
+    "recovery (shadow, the default): a first-run dialog that comes up over the create button is skipped by its plain word BEFORE the create press; create is pressed once and the key is read",
+  ignore: !HAVE,
+  async fn() {
+    // the dialog appears when the form opens, so it is the CREATE button that is covered (a tokens page after sign-up)
+    // clicks are kept across a reload here (the run looks at the list again after the key is made)
+    const KEEP =
+      `<script>document.addEventListener('click',e=>{const a=JSON.parse(sessionStorage.c||'[]');a.push((e.target.innerText||e.target.id||'').trim().slice(0,40));sessionStorage.c=JSON.stringify(a)},true);</script>`;
+    const kept = (page: Any): Promise<string[]> => page.evaluate(() => JSON.parse(sessionStorage.c || "[]"));
+    const html = `${KEEP}<h1>API Keys</h1><button id=open>Create API Key</button>
+<div id=form style="display:none"><input name=keyName placeholder="Key name"><button id=submit>Submit</button></div><div id=out></div>
+<script>let n=0;document.getElementById('open').onclick=()=>{document.getElementById('form').style.display='block';
+document.body.insertAdjacentHTML('beforeend', ${
+      JSON.stringify(
+        FULL(
+          "fr",
+          "Welcome",
+          `<h2>Welcome to your new workspace</h2><p>Take a quick look around.</p><button onclick="document.getElementById('fr').remove()">Skip for now</button><button>Take the tour</button>`,
+        ),
+      )
+    })};
+document.getElementById('submit').onclick=()=>{n++;document.getElementById('out').innerHTML='<p>Your key (shown once): <code>${MADE}</code></p><i id=n>'+n+'</i>'};</script>`;
+    const recipe = () => plan([click("Create API Key"), mint("Submit"), readKey]);
+    // engine_loop off (no option): the run fails as 1.0.37 did, and Submit is never pressed
+    await withSite({ "/keys": html }, async (page) => {
+      const r = await runPlan(page, recipe(), {
+        mode: "mint",
+        stepTimeoutMs: 3000,
+        approveMint: () => Promise.resolve(true),
+      });
+      assertEquals(r.status, "error");
+      assert(/could not be pressed \(covered/.test(r.error ?? ""), r.error);
+      assertEquals(await kept(page), ["Create API Key"]);
+    });
+    await withSite({ "/keys": html }, async (page) => {
+      const r = await runPlan(page, recipe(), {
+        mode: "mint",
+        stepTimeoutMs: 3000,
+        approveMint: () => Promise.resolve(true),
+        engineLoop: SHADOW(),
+      });
+      assertEquals([r.status, r.error], ["minted", undefined]);
+      assertEquals(await kept(page), ["Create API Key", "Skip for now", "Submit"]); // created once
+      assertEquals(r.engineReach?.length, 1);
+      assert(/^where=fallback step=1 moves=1 end=\S+ on=\S+ kinds=\S+$/.test(r.engineReach![0]), r.engineReach![0]);
+      assert(!JSON.stringify(r).includes(MADE.slice(4, 20)), "the key is not in the result");
+    });
+  },
+});
+
+pwTest({
+  name:
+    "recovery (shadow): a terms dialog over the create button: the one required box is ticked and Continue pressed only with sign_up and accept_terms; the marketing and age boxes are never ticked",
+  ignore: !HAVE,
+  async fn() {
+    const html = `${REC}${KEYS.replace('style="display:none"', "")}${
+      FULL(
+        "t",
+        "Terms",
+        `<h2>Before you continue</h2>
+<label><input type=checkbox id=tos required onchange="document.getElementById('tgo').disabled=!this.checked"> I agree to the Terms of Service and Privacy Policy</label>
+<label><input type=checkbox id=mkt> Send me product news and offers</label>
+<label><input type=checkbox id=age> I am over 18</label>
+<button id=tgo disabled onclick="document.getElementById('t').remove()">Continue</button>`,
+      )
+    }`;
+    const recipe = () => plan([mint("Submit")]);
+    const boxes = (page: Any) =>
+      page.evaluate(() =>
+        ["tos", "mkt", "age"].map((i) => (document.getElementById(i) as HTMLInputElement | null)?.checked)
+      );
+    // the settings are off: nothing is ticked, nothing is pressed, the run stops where it stopped before
+    await withSite({ "/keys": html }, async (page) => {
+      const r = await runPlan(page, recipe(), { mode: "canary", stepTimeoutMs: 3000, engineLoop: SHADOW() });
+      assertEquals(await boxes(page), [false, false, false]);
+      assertEquals(await clicksOf(page), []);
+      assertEquals(r.engineReach, ["where=fallback step=0 moves=0 end=blocked-by-setting on=terms kinds=none"]);
+    });
+    await withSite({ "/keys": html }, async (page) => {
+      const r = await runPlan(page, recipe(), {
+        mode: "canary",
+        stepTimeoutMs: 3000,
+        engineLoop: SHADOW({ sign_up: true, accept_terms: true }),
+      });
+      assertEquals(r.status, "canary-ok", JSON.stringify(r.log));
+      assertEquals(await boxes(page), [undefined, undefined, undefined]); // the dialog is gone
+      const clicks = await clicksOf(page);
+      assertEquals(clicks.length, 2, JSON.stringify(clicks)); // the terms box, then Continue: nothing else, never Submit
+      assert(/^I agree to the Terms/.test(clicks[0]) && clicks[1] === "Continue", JSON.stringify(clicks));
+      assert(/^where=fallback step=0 moves=2 /.test(r.engineReach![0]), r.engineReach![0]);
+    });
+  },
+});
+
+pwTest({
+  name:
+    "recovery (shadow): a cookie banner that only offers accept over the first control stops for a person; a welcome screen with only Continue, and a question, get no move",
+  ignore: !HAVE,
+  async fn() {
+    const banner =
+      `<div id="cookie-banner" style="position:fixed;inset:0;z-index:99;background:#fff"><p>We use cookies.</p><button>Accept all</button></div>`;
+    await withSite({ "/keys": `${REC}${KEYS}${banner}` }, async (page) => {
+      const r = await runPlan(page, RECIPE(), { mode: "canary", stepTimeoutMs: 3000, engineLoop: SHADOW() });
+      assertEquals([r.status === "canary-ok", r.human], [false, "banner-accept-only"]);
+      assertEquals(await clicksOf(page), []);
+    });
+    const onward = FULL(
+      "w",
+      "Welcome",
+      `<h2>Welcome to Demo</h2><button onclick="document.getElementById('w').remove()">Continue</button>`,
+    );
+    for (const cover of [onward, SURVEY]) {
+      await withSite({ "/keys": `${REC}${KEYS}${cover}` }, async (page) => {
+        const r = await runPlan(page, RECIPE(), { mode: "canary", stepTimeoutMs: 3000, engineLoop: SHADOW() });
+        assertEquals(r.status, "error");
+        assertEquals(await clicksOf(page), []);
+        assert(r.engineReach?.every((l) => /moves=0/.test(l)), JSON.stringify(r.engineReach));
+      });
+    }
+  },
+});
+
+pwTest({
+  name:
+    "recovery (shadow): a person's screen gets no move and does not change how the run ends (the step's own failure stands); only mode on names the kind",
+  ignore: !HAVE,
+  async fn() {
+    const html =
+      `${REC}<h1>Add a payment method</h1><form><input autocomplete="cc-number" placeholder="Card number"><button>Save card</button></form>`;
+    await withSite({ "/keys": html }, async (page) => {
+      const r = await runPlan(page, RECIPE(), { mode: "canary", stepTimeoutMs: 2000, engineLoop: SHADOW() });
+      assertEquals([r.status, r.human], ["error", undefined]);
+      assert(/click target not found/.test(r.error ?? ""), r.error);
+      assertEquals(await clicksOf(page), []);
+      assertEquals(r.engineReach, ["where=fallback step=0 moves=0 end=payment on=payment kinds=none"]);
+    });
+    await withSite({ "/keys": html }, async (page) => {
+      const r = await runPlan(page, RECIPE(), { mode: "canary", stepTimeoutMs: 2000, engineLoop: ON });
+      assertEquals(r.human, "screen-payment");
+      assertEquals(await clicksOf(page), []);
     });
   },
 });

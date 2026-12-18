@@ -39,11 +39,11 @@ Deno.test("engine_loop: the shadow run happens only where the dev log file exist
   await Deno.writeTextFile(`${d}/config.json`, '{"engine_loop":"on"}');
   assertEquals(shadowOn(d), true); // on: the shadow line is still written
   assertEquals(loopMode(d), { mode: "on", report: true });
-  // on works without a dev log (nothing is reported then); shadow without one has nothing to do; off is off
+  // on and shadow both work without a dev log (nothing is reported then; the loop still recovers a stuck step); off is off
   const bare = await home('{"engine_loop":"on"}');
   assertEquals(loopMode(bare), { mode: "on", report: false });
-  assertEquals(loopMode(await home('{"engine_loop":"shadow"}')), null);
-  assertEquals(loopMode(await home()), null);
+  assertEquals(loopMode(await home('{"engine_loop":"shadow"}')), { mode: "shadow", report: false });
+  assertEquals(loopMode(await home()), { mode: "shadow", report: false });
   await Deno.writeTextFile(`${bare}/config.json`, '{"engine_loop":"off"}');
   assertEquals(loopMode(bare), null);
   // a broken setting is the strictest: off

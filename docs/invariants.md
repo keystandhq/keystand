@@ -158,8 +158,13 @@ does them; the Playwright runner keeps the same recipe rules itself ([browser-ba
   account chooser. It runs only before the create click: never at it, never after it, never across a delete. Sign-in
   screens go to the sign-in routine; a provider's page gets no move from it. A press it could not make because the
   control is covered goes to the covered-control resolver (`src/playwright/cover.ts`) and is then tried once more at
-  most; a banner that only offers accept is never accepted and ends the run for a person (`banner-accept-only`). No
-  language model decides anything in a run. The mint and the revoke stay the fixed code they are.
+  most; a banner that only offers accept is never accepted and ends the run for a person (`banner-accept-only`). Since
+  1.0.38 it also acts in the default mode (`engine_loop shadow`), only as a recovery for a step that could not target or
+  press its control, or for a create button seen to be covered before anything is pressed on it, and then with a
+  narrower table: decline a banner, close or skip only by a plain word (close, dismiss, skip, not now, later, no thanks)
+  and never on a screen that asks about the person, a required terms box as above and that form's own Continue; no
+  answer chosen, no Continue elsewhere, no navigation. Once the create click was tried it never runs: a mint is still
+  never retried. No language model decides anything in a run. The mint and the revoke stay the fixed code they are.
 - **A snapshot is words only** (`src/playwright/snapshot.ts`): what was typed into a field (a password too) is dropped
   when the page is read; key-like text and emails are masked in every name and text; the shadow and reach records in the
   dev log carry fixed words and counts, never a control's name, an address or page text.

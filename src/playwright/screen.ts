@@ -86,7 +86,7 @@ export const NEVER_BOX =
   /\b(news ?letter|marketing|promotion|promotional|updates?|offers?|e-?mails?|sms|text messages?|product news|tips|1[368]|21|age|years old|robot|human|remember|trust|keep me|stay signed|subscribe|research|survey|share|contact me)\b/i;
 const AGE_BOX =
   /\b(1[368]|21)\b.{0,20}\b(years|older|over|above|age)\b|\b(years old|of legal age|my age|over the age)\b/i;
-const PERSON_FIELD =
+export const PERSON_FIELD =
   /\b(first name|last name|full name|your name|surname|given name|family name|job title|your role|role|company( name| size| website)?|employer|organi[sz]ation size|team size|phone|mobile|birth ?(day|date)|date of birth|dob|linkedin|address|zip|postal|street|industry)\b/i;
 const QUESTION =
   /\?\s*$|^(what|which|how|where|who|why|tell us|select (your|the|a|one)|choose (your|the|a|one)|pick (your|the|a|one)|i['’]?m interested|i am interested|what best describes)\b/i;

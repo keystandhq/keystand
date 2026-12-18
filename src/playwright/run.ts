@@ -35,7 +35,16 @@ import { settings as devlogSettings } from "../core/devlog.ts";
 import { snapshotPage } from "./capsule.ts";
 import { CAPTURE_MAX_BODIES, keepBody, keyFromCapture, siteIdFromCapture } from "./capture.ts";
 import { agreeWord, type LoopSettings, type ShadowLine, shadowLine } from "./loop.ts";
-import { HUMAN_STOPS, MAX_MOVES, type ReachDecision, reachDetail, type ReachResult, runReach } from "./reach.ts";
+import {
+  HUMAN_STOPS,
+  MAX_MOVES,
+  type ReachDecision,
+  reachDetail,
+  type ReachResult,
+  RECOVER_ACTS,
+  RECOVER_MOVES,
+  runReach,
+} from "./reach.ts";
 import { pageIO, type ReachPage } from "./reach_page.ts";
 import { type SnapPage, takeSnapshot } from "./snapshot.ts";
 
@@ -158,10 +167,12 @@ export interface RunOpts {
    * Report only: nothing is clicked and the run is not changed. Off when absent. */
   engineShadow?: { settings: LoopSettings; email?: string };
   /** engine_loop (src/core/engineloop.ts). `report`: write the shadow lines (what the loop WOULD do beside what the recipe
-   * did). `mode: "on"`: the reach loop (src/playwright/reach.ts) also acts, in two places only and never at or after the
-   * create click: before the first step of a recipe with no steps of its own for first-run screens (plainReach), and once
-   * for a step before the create click that failed with "click target not found", "covered" or "could not be pressed". */
-  engineLoop?: { mode: "shadow" | "on"; report?: boolean; settings: LoopSettings; email?: string };
+   * did). `recover` (default true): the reach loop (src/playwright/reach.ts) ACTS as a bounded recovery, once per step,
+   * when a step before the create click could not target or press its control (RECOVERABLE), and once when the create
+   * button itself is seen to be covered BEFORE anything is pressed on it; never once the create click was tried. In mode
+   * `shadow` the recovery has the narrow table (RECOVER_ACTS); `mode: "on"` gives it the whole policy table and also
+   * runs the loop before the first step of a recipe with no steps of its own for first-run screens (plainReach). */
+  engineLoop?: { mode: "shadow" | "on"; report?: boolean; recover?: boolean; settings: LoopSettings; email?: string };
 }
 
 /** A recipe with no steps of its own for getting there: everything before its create click is a goto, a wait, a plain
@@ -177,7 +188,9 @@ export function plainReach(plan: PwPlan): boolean {
 }
 
 /** The step failures the reach loop may try to recover from (and no others). */
-export const RECOVERABLE = /click target not found|covered|could not be pressed/;
+export const RECOVERABLE =
+  /(click|fill|hover|select) target not found|covered|could not be pressed|did not appear|element never appeared/;
+const RECOVER_OPS: ReadonlySet<string> = new Set(["click", "fill", "hover", "select", "waitFor"]);
 
 /** Sites whose create press for a new account is the Continue under one required terms box. The box is ticked only when
  * its whole text is the one the maintainer approved for that site, and only with sign_up and accept_terms on; any other
@@ -675,9 +688,10 @@ async function runPlanInner(
   // engine_loop shadow: look at the page at a step boundary and note what the loop would do. Never throws, clicks nothing,
   // and takes at most 300 ms (snapshotPage gives up then); the run goes on the same whatever it finds.
   const loopOpt = o.engineLoop ??
-    (o.engineShadow ? { mode: "shadow" as const, report: true, ...o.engineShadow } : null);
+    (o.engineShadow ? { mode: "shadow" as const, report: true, recover: false, ...o.engineShadow } : null);
   const loopReport = !!loopOpt && loopOpt.report !== false;
   const loopOn = loopOpt?.mode === "on";
+  const loopRecover = !!loopOpt && loopOpt.recover !== false;
   const mintAt = plan.steps.findIndex((s) => s.op === "mint");
   type Looked = { line: ShadowLine; d: ReachDecision | null } | null;
   const loopLook = async (i: number, op: string): Promise<Looked> => {
@@ -745,8 +759,15 @@ async function runPlanInner(
           page = watch.page() as unknown as PwPage;
         },
       }),
-      { settings: loopOpt?.settings ?? {}, domains: plan.domains, keysPage, providerPress: false },
-      reachLeft,
+      {
+        settings: loopOpt?.settings ?? {},
+        domains: plan.domains,
+        keysPage,
+        providerPress: false,
+        // a recovery outside mode `on` has the narrow table: decline, close or skip by a plain word, a required terms box
+        ...(loopOn ? {} : { only: RECOVER_ACTS }),
+      },
+      loopOn ? reachLeft : Math.min(reachLeft, RECOVER_MOVES),
     ).catch((): ReachResult => ({ stop: "press-failed", kind: "unread", moves: [], conf: 0 }));
     reachLeft -= r.moves.length;
     if (reachLines.length < 8) reachLines.push(reachDetail(where, i, r));
@@ -761,7 +782,9 @@ async function runPlanInner(
         "banner-accept-only",
       );
     }
-    if (HUMAN_STOPS.has(r.stop) && r.conf >= 0.85) {
+    // only in mode `on`: in the default mode a recovery never turns a step's failure into another kind of stop, so the
+    // run's own answers (a signed-out page is needs-login and goes to the sign-in routine) stay what they were
+    if (loopOn && HUMAN_STOPS.has(r.stop) && r.conf >= 0.85) {
       throw new HumanStop(`step ${i}: a ${r.stop} screen is in the way (a person's to do)`, `screen-${r.stop}`);
     }
   };
@@ -855,11 +878,12 @@ async function runPlanInner(
           await runStep(s, i);
         } catch (e) {
           loopMark(looked, s, "fail");
-          // the bounded recovery (engine_loop on): a plain click before the create click whose control was not there, or
-          // was covered. The loop makes its reversible moves, then the SAME step runs once more; never the create click.
+          // the bounded recovery: a step before the create click whose control was not there, was covered or did nothing.
+          // The loop makes its reversible moves, then the SAME step runs once more. Never the create step (that one is
+          // looked at before its press, see "mint"), never once the create click was tried.
           const said = plain(String((e as Error).message ?? e));
           if (
-            !(loopOn && s.op === "click" && !mintTried && !key && !inCodeFlow && mintAt >= 0 && i < mintAt &&
+            !(loopRecover && RECOVER_OPS.has(s.op) && !mintTried && !key && !inCodeFlow && mintAt >= 0 && i < mintAt &&
               !recovered.has(i) && reachLeft > 0 && RECOVERABLE.test(said) && !(e instanceof HumanStop) &&
               !(e instanceof NativeStop) && urlOn(page.url(), plan.domains))
           ) throw e;
@@ -1288,6 +1312,26 @@ async function runPlanInner(
         // touched, and nothing is clicked until the button is there.
         const el = await look(s.locs, { ...pickOf(s), timeoutMs: Math.max(timeoutMs, MINT_WAIT_MS), scopes });
         if (!el) throw new Error(`step ${i}: the create button was not found`);
+        // The create button is there but something sits on it. Nothing has been pressed on it yet (this is a look), so
+        // this is still before the create click: the resolver clears what it safely can, and what it leaves goes to the
+        // bounded recovery, once. Afterwards the press below happens once, as always, and is never repeated.
+        if (loopRecover && !recovered.has(i) && !mintTried && !key && !inCodeFlow && reachLeft > 0) {
+          recovered.add(i);
+          if (await watch.coveredBy(el) && urlOn(page.url(), plan.domains)) {
+            const res = await watch.resolveCover(el);
+            if (res.refused === "only-accept") {
+              throw new HumanStop(
+                `step ${i}: the control was covered by a banner that only offers accept`,
+                "banner-accept-only",
+              );
+            }
+            if (await watch.coveredBy(el)) {
+              const r = await reach("fallback", i);
+              personStop(r, i);
+              if (r.moves.length) await watch.tidy();
+            }
+          }
+        }
         if (mode === "canary") {
           log.push({ i, op: "mint", ok: true, note: "canary-stop" });
           return;

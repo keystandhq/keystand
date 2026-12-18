@@ -4,7 +4,7 @@ import { assert, assertEquals } from "./_assert.ts";
 import { loadScreens } from "./_screens.ts";
 import { parseLines, type Snap } from "../../src/playwright/snapshot.ts";
 import { classifyScreen, SCREEN_KINDS } from "../../src/playwright/screen.ts";
-import { ReachRefused } from "../../src/playwright/reach.ts";
+import { PLAIN_AWAY, ReachRefused, RECOVER_ACTS } from "../../src/playwright/reach.ts";
 import { errorFor } from "../../tools/pw_job.ts";
 import {
   allowed,
@@ -457,4 +457,106 @@ Deno.test("reach: hands that refuse a press for a person's reason end the loop w
     step: null,
     action: "banner-accept-only",
   });
+});
+
+// ---- the recovery's narrow table (engine_loop shadow, 1.0.38) ----
+// The three screens below are shaped like what the shadow report said of real 1.0.37 runs (a first-run dialog over a
+// tokens page: blocked-by-cover, would close; a terms dialog over a create button: would tick; a cookie banner that
+// only offers accept: no safe move). The words are made up: nothing was copied from a site.
+const REC = (o: Partial<ReachCtx["settings"]> = {}) => ctx(o, { only: RECOVER_ACTS });
+const firstRun = (button: string, extra: string[] = []) =>
+  page([
+    'heading "Tokens"',
+    '[1] textbox "Token name" filled',
+    '[2] button "Create"',
+    'heading "Welcome to your new workspace" (dialog)',
+    'text "Take a quick look around."',
+    ...extra,
+    `[9] button "${button}" (dialog "Welcome")`,
+    '[10] button "Take the tour" (dialog "Welcome")',
+  ], { path: "/account/tokens" });
+const termsDialog = (ticked: boolean) =>
+  page([
+    'heading "API keys"',
+    '[1] button "Create API Key"',
+    'heading "Before you continue" (dialog)',
+    `[5] checkbox "I agree to the Terms of Service and Privacy Policy" ${
+      ticked ? "ticked" : "unticked"
+    } required (dialog "Terms")`,
+    '[6] checkbox "Send me product news and offers" unticked (dialog "Terms")',
+    '[7] checkbox "I am over 18" unticked (dialog "Terms")',
+    `[8] button "Continue"${ticked ? "" : " disabled"} (dialog "Terms")`,
+  ], { path: "/dashboard/api-keys" });
+
+Deno.test("recovery: a first-run dialog is closed or skipped only by a plain word, and never when it asks about the person", () => {
+  for (const b of ["Close", "Dismiss", "Skip", "Skip for now", "Not now", "Later", "Maybe later", "No thanks", "×"]) {
+    assert(PLAIN_AWAY.test(b), b);
+    const d = decideReach(firstRun(b), REC());
+    assertEquals([d.move?.node?.name, ["close", "skip"].includes(d.move?.act ?? "")], [b, true], b);
+  }
+  for (const b of ["Cancel", "Continue", "Next", "Get started", "Got it", "OK", "Done", "Let's go"]) {
+    assert(!PLAIN_AWAY.test(b), b);
+    assertEquals(decideReach(firstRun(b), REC()).move, null, b);
+  }
+  // the same dialog asking who the person is: left alone, even with a Skip on it
+  for (
+    const ask of ['[3] textbox "Company name" empty (dialog "Welcome")', '[3] combobox "Your role" (dialog "Welcome")']
+  ) {
+    const d = decideReach(firstRun("Skip", [ask]), REC());
+    assertEquals(d.move, null, ask);
+  }
+});
+
+Deno.test("recovery: only a required terms box is ticked, and only with sign_up and accept_terms; never the marketing or the age box", () => {
+  const off = decideReach(termsDialog(false), REC());
+  assertEquals([off.move, off.stop], [null, "blocked-by-setting"]);
+  assertEquals(decideReach(termsDialog(false), REC({ sign_up: true })).move, null);
+  const on = decideReach(termsDialog(false), REC({ sign_up: true, accept_terms: true }));
+  assertEquals([on.move?.act, on.move?.node?.n], ["tick", 5]);
+  // once ticked: the form's own way on, but only in a loop that ticked the box itself and with both settings on
+  const after = termsDialog(true);
+  assertEquals(decideReach(after, REC({ sign_up: true, accept_terms: true })).move, null);
+  const memo = { chosen: [], gotos: 0, ticked: 1 };
+  assertEquals(decideReach(after, REC({ sign_up: true, accept_terms: true }), memo).move?.node?.name, "Continue");
+  assertEquals(decideReach(after, REC({ sign_up: true }), memo).move, null);
+});
+
+Deno.test("recovery: a whole loop on the terms dialog ticks one box and presses one Continue; the other boxes are never touched", async () => {
+  let snap = termsDialog(false);
+  const acts: string[] = [];
+  const r = await runReach(
+    {
+      look: () => Promise.resolve(snap),
+      act: (m) => {
+        acts.push(`${m.act} ${m.node?.name}`);
+        snap = m.act === "tick"
+          ? termsDialog(true)
+          : page(['heading "API keys"', '[1] button "Create API Key"'], { path: "/dashboard/api-keys" });
+        return Promise.resolve();
+      },
+    },
+    REC({ sign_up: true, accept_terms: true }),
+    4,
+  );
+  assertEquals(acts, ["tick I agree to the Terms of Service and Privacy Policy", "advance Continue"]);
+  assertEquals(r.stop, "reached-keys-page");
+});
+
+Deno.test("recovery: a cookie banner is declined, never accepted; one that only offers accept gets no move", () => {
+  const banner = (...buttons: string[]) =>
+    page(['heading "API keys"', '[1] link "Add a key"', ...buttons.map((b, i) => `[${i + 5}] button "${b}" (banner)`)]);
+  assertEquals(word(banner("Accept all"), REC()), "stop-no-safe-move");
+  assertEquals(word(banner("Accept all", "Manage preferences"), REC()), "stop-no-safe-move");
+  assertEquals(word(banner("Accept all", "Reject all"), REC()), "decline Reject all");
+});
+
+Deno.test("recovery: no answer is chosen, nothing is opened, no Continue, no navigation; a person's screen still stops by name", () => {
+  for (const f of [...loadScreens("tuned"), ...loadScreens("holdout")]) {
+    const d = decideReach(f.snap, { ...ALL_ON, only: RECOVER_ACTS });
+    if (d.move) {
+      assert(RECOVER_ACTS.includes(d.move.act), `${f.name}: ${d.move.act}`);
+      if (d.move.act === "close" || d.move.act === "skip") assert(PLAIN_AWAY.test(d.move.node!.name.trim()), f.name);
+    }
+    if (f.kind === "captcha" || f.kind === "payment" || f.kind === "phone") assertEquals(d.stop, f.kind, f.name);
+  }
 });
