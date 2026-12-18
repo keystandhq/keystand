@@ -2160,6 +2160,187 @@ async function listKeyRows(opts) {
   for (const r of rows) {
     r.textIds = r.textIds.filter((x) => rows.filter((o) => o.text.includes(x)).length === 1).slice(0, 4);
   }
+  // ---- the simple row finder (docs/revoke-simple.md): src/core/rowfind.ts, mirrored. Pure: strings in, a decision out.
+  // tests/deno/rowfind_ext_test.ts runs this block and the core on the same vectors.
+  const RF = (() => {
+    /* ks-rowfind:begin */
+    const ORDER = ["id", "name-whole", "name-cut", "name", "mask", "new-row", "only-row"];
+    const WEIGHT = {
+      id: 1,
+      "name-whole": 0.6,
+      "name-cut": 0.45,
+      name: 0.3,
+      mask: 0.4,
+      "new-row": 0.2,
+      "only-row": 0.15,
+    };
+    const CLEAR = ["id", "name-whole", "name-cut", "mask"];
+    const STILL_OURS = ["id", "name-whole", "name-cut", "mask"];
+    const norm = (s) =>
+      String(s ?? "").normalize("NFKC").replace(/[\p{Cf}]/gu, "").toLowerCase().replace(/\s+/g, " ").trim();
+    const squash = (s) => norm(s).replace(/\s+/g, "");
+    const NAME_CHAR = /[\p{L}\p{N}\p{M}\p{Pd}_]/u;
+    const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const wholeIn = (piece, name) => {
+      const t = norm(piece), n = norm(name);
+      if (!n) return false;
+      for (let i = t.indexOf(n); i >= 0; i = t.indexOf(n, i + 1)) {
+        const b = t[i - 1] ?? "", a = t[i + n.length] ?? "";
+        if (b && NAME_CHAR.test(b)) continue;
+        if (a && NAME_CHAR.test(a)) continue;
+        if (/^[.:/@+~][\p{L}\p{N}]/u.test(t.slice(i + n.length, i + n.length + 2))) continue;
+        return true;
+      }
+      return false;
+    };
+    const cutIn = (piece, name) => {
+      const n = norm(name), t = norm(piece);
+      if (n.length < 8) return false;
+      for (const m of t.matchAll(/([^\s…]{8,}?)(?:…|\.{2,})/gu)) {
+        if (n.startsWith(m[1]) && m[1].length < n.length) return true;
+      }
+      return false;
+    };
+    const maskFits = (row, display) => {
+      const d = squash(display);
+      if (d.length < 5) return false;
+      if (row.display && squash(row.display) === d) return true;
+      if (row.display) {
+        const r = squash(row.display);
+        const m = /^(.*?[•*·●]{3,})(?:\.{3}|…)(.+)$/u.exec(r);
+        if (m && (d === m[1] || d === "..." + m[2] || d === "…" + m[2])) return true;
+      }
+      return row.pieces.some((p) => squash(p).includes(d));
+    };
+    const toolsFor = (rows, k) => {
+      const out = new Map();
+      const name = norm(k.name ?? "");
+      const id = String(k.siteKeyId ?? "").trim();
+      for (const r of rows) {
+        const t = [];
+        if (id.length >= 6 && r.pieces.some((p) => new RegExp(`(^|[^A-Za-z0-9])${esc(id)}($|[^A-Za-z0-9])`).test(p))) {
+          t.push("id");
+        }
+        if (name) {
+          const whole = r.pieces.some((p) => wholeIn(p, name));
+          const cut = r.pieces.some((p) => cutIn(p, name));
+          const any = whole || cut || r.pieces.some((p) => squash(p).includes(squash(name)));
+          if (whole) t.push("name-whole");
+          if (cut) t.push("name-cut");
+          if (any) t.push("name");
+        }
+        if (k.display && maskFits(r, k.display)) t.push("mask");
+        if (k.position && k.position.count === rows.length && k.position.index === r.index) t.push("new-row");
+        if (rows.length === 1) t.push("only-row");
+        out.set(r.index, ORDER.filter((x) => t.includes(x)));
+      }
+      return out;
+    };
+    const scoreOf = (tools) => Math.min(1, Math.round(tools.reduce((s, t) => s + WEIGHT[t], 0) * 100) / 100);
+    const decide = (rows, k) => {
+      const tools = toolsFor(rows, k);
+      const pick = (index, by) => {
+        const t = tools.get(index) ?? [];
+        return { index, tools: t, score: scoreOf(t), by };
+      };
+      for (const tool of ORDER) {
+        const hits = rows.filter((r) => tools.get(r.index).includes(tool));
+        if (!hits.length) continue;
+        if (hits.length === 1) {
+          const p = pick(hits[0].index, tool);
+          return { action: "pick", pick: p, clear: p.tools.some((x) => CLEAR.includes(x)) };
+        }
+        const ranked = hits.map((r) => pick(r.index, tool)).sort((a, b) => b.score - a.score);
+        const best = ranked.filter((p) => p.tools.length === ranked[0].tools.length && p.score === ranked[0].score);
+        if (best.length === 1) {
+          return { action: "pick", pick: best[0], clear: best[0].tools.some((x) => CLEAR.includes(x)) };
+        }
+        return { action: "tie", candidates: best };
+      }
+      return { action: "none" };
+    };
+    const stillOurs = (rows, k) => {
+      const tools = toolsFor(rows, k);
+      return rows.some((r) => tools.get(r.index).some((t) => STILL_OURS.includes(t)));
+    };
+    /* ks-rowfind:end */
+    return { decide, stillOurs, toolsFor, STILL_OURS };
+  })();
+  // What one row holds, each string on its own (as src/playwright/revoke_row.ts evidence): its text, every text node, and
+  // the labels, titles, values, data attributes and link targets of the elements in it. Read here; only tool names and a
+  // score ever leave the page.
+  const COLUMNS_RE =
+    /^(?:(?:name|key|token|secret|api key|created(?: at| by| on)?|expires(?: at| on)?|expiration|last used(?: at)?|status|scopes?|permissions?|actions?|description|type|owner|id)(?:\s+|$))+$/i;
+  const evidenceOf = (r) => {
+    const row = r.el;
+    const head = !!row.closest("thead") || !!row.querySelector("[role=columnheader], th[scope=col]") ||
+      row.getAttribute("role") === "columnheader" || COLUMNS_RE.test(String(r.text || "").trim());
+    const out = new Set();
+    const add = (s) => {
+      const t = String(s ?? "").replace(/\s+/g, " ").trim();
+      if (t && t.length <= 400) out.add(t);
+    };
+    add(r.text);
+    add(row.innerText);
+    add(row.textContent);
+    const w = document.createTreeWalker(row, 4); // NodeFilter.SHOW_TEXT
+    for (let t = w.nextNode(); t; t = w.nextNode()) add(t.textContent);
+    for (const el of [row, ...row.querySelectorAll("*")]) {
+      for (const at of el.attributes) {
+        if (
+          /^(aria-label|title|alt|value|href|id|name|data-.*)$/i.test(at.name) &&
+          !/^data-(?:ks-|radix|state|slot|orientation)/.test(at.name)
+        ) {
+          add(at.value);
+        }
+      }
+      if (el.dataset && el.dataset.tooltip) add(el.dataset.tooltip);
+    }
+    return { head, pieces: [...out] };
+  };
+  // the data rows only (a heading drawn as a row is never a key's), as the finder reads them: index = place in `data`
+  const finderRows = () => {
+    const data = [], ev = [];
+    for (const r of rows) {
+      const e = evidenceOf(r);
+      if (e.head) continue;
+      ev.push({ index: data.length, pieces: e.pieces, display: r.display || null });
+      data.push(r);
+    }
+    return { data, ev };
+  };
+  const finderKnown = (w) => ({
+    siteKeyId: w.siteKeyId || null,
+    name: w.name || w.rowText || null,
+    display: w.display || w.expectDisplay || null,
+    position: w.position && typeof w.position === "object" ? w.position : null,
+  });
+  // A row words cut short, anything key-like replaced: for a report, never a key.
+  const wordsOf = (s) =>
+    String(s ?? "").replace(/[A-Za-z0-9_\-.]{24,}/g, "[KEY]").replace(/\s+/g, " ").trim().slice(0, 80);
+  // opts.finder (no click): is our row (or one that still looks like it) on the list, and is a keys list drawn?
+  // The proof after a delete and the "already gone" look. `button`: the recipe's row control label, to tell a drawn list.
+  if (opts && opts.finder && typeof opts.finder === "object") {
+    const { data, ev } = finderRows();
+    const present = RF.stillOurs(ev, finderKnown(opts.finder));
+    const btn = String(opts.finder.button || "").replace(/\s+/g, " ").trim().toLowerCase();
+    const sel = typeof opts.finder.selector === "string" ? opts.finder.selector : "";
+    const drawn = data.filter((r) => {
+      if (sel) {
+        try {
+          return !!r.el.querySelector(sel);
+        } catch (_) {
+          return false;
+        }
+      }
+      return !!btn && [...(r.buttons || []), ...(r.hiddenButtons || [])].some((b) => b.toLowerCase().includes(btn));
+    }).length;
+    const ours = data.filter((_, i) =>
+      RF.toolsFor(ev, finderKnown(opts.finder)).get(i).some((t) => RF.STILL_OURS.includes(t))
+    )
+      .map((r) => r.text);
+    return { rows: data.length, present, drawn, ours, masked: data.some((r) => /\[KEY/.test(r.text)) };
+  }
   if (opts && opts.newRow) {
     // After a mint: mark the ONE row that isn't in the pre-mint list (opts.newRow.before, background.js's "before"
     // rows) as window.__ksNewRow, for revealKey {scope: "row"} and
@@ -2188,9 +2369,9 @@ async function listKeyRows(opts) {
     // exact masked display, or rowText (our label + a few key characters, e.g. "agent-1(d3f)",
     // compared without whitespace). Refuse if that doesn't pick exactly one row. Never by position.
     const want = opts.click;
-    // want.similar (2026-12-18, docs/invariants.md "Revoke"): the row is chosen by a score per row (src/core/similarity.ts),
-    // not by one identity that must match exactly one row. Everything after the row is chosen is unchanged.
-    const sim = want.similar && typeof want.similar === "object" ? want.similar : null;
+    // want.simple (2026-12-18, docs/revoke-simple.md): the row is chosen by the simple finder (src/core/rowfind.ts), not by one
+    // identity that must match exactly one row. Everything after the row is chosen is unchanged.
+    const simple = want.simple === true;
     const squash = (x) => String(x || "").replace(/\s+/g, "");
     // Same rule as the helper's site_id(): skip UI-state/styling/analytics attributes and key-like values.
     const NOISE =
@@ -2228,7 +2409,7 @@ async function listKeyRows(opts) {
       : want.textId
       ? "textId"
       : null;
-    if (!by && !sim) return { clicked: false, reason: "no row identity" };
+    if (!by && !simple) return { clicked: false, reason: "no row identity" };
     // textId (the site's key id shown only as text) never pins a row alone: our key's name must be in that row too
     if (by === "textId" && !want.name) return { clicked: false, reason: "a text id needs the key's name" };
     const matches = rows.filter((
@@ -2240,22 +2421,25 @@ async function listKeyRows(opts) {
       ? (r.textIds || []).includes(want.textId)
       : squash(r.text).includes(squash(want.rowText)))
     );
-    if (!sim && matches.length !== 1) return { clicked: false, reason: `${matches.length} rows match` };
+    if (!simple && matches.length !== 1) return { clicked: false, reason: `${matches.length} rows match` };
     let row = matches[0];
     // A "row" that holds or sits inside another row is not one key's row (an over-wide climb).
-    if (!sim && rows.some((r) => r !== row && (r.el.contains(row.el) || row.el.contains(r.el)))) {
+    if (!simple && rows.some((r) => r !== row && (r.el.contains(row.el) || row.el.contains(r.el)))) {
       return { clicked: false, reason: "that row overlaps another row" };
     }
     // Every other identity the ledger knows must agree BEFORE anything is clicked (Cohere: a shared component
     // attribute once pinned the only row left, which was another key's).
-    if (!sim && want.expectDisplay && row.display !== want.expectDisplay && !oldForm(row.display, want.expectDisplay)) {
+    if (
+      !simple && want.expectDisplay && row.display !== want.expectDisplay && !oldForm(row.display, want.expectDisplay)
+    ) {
       return { clicked: false, reason: "the matched row shows a different masked key" };
     }
-    if (!sim && want.expectRowText && !squash(row.text).includes(squash(want.expectRowText))) {
+    if (!simple && want.expectRowText && !squash(row.text).includes(squash(want.expectRowText))) {
       return { clicked: false, reason: "the matched row doesn't show our row text" };
     }
     if (
-      !sim && by === "siteKeyId" && rows.filter((r) => r.ids.some((x) => x.endsWith("=" + want.siteKeyId))).length !== 1
+      !simple && by === "siteKeyId" &&
+      rows.filter((r) => r.ids.some((x) => x.endsWith("=" + want.siteKeyId))).length !== 1
     ) {
       return { clicked: false, reason: "the site key ID isn't unique to one row" };
     }
@@ -2354,7 +2538,7 @@ async function listKeyRows(opts) {
     const LONGER = { clicked: false, reason: "the matched row shows a longer name than our key's" };
     // row text is a substring match: once ours is gone, "name" is found in "name-2". Our name must be there whole, as
     // text and as drawn. So must it where the row text we expect holds our name, and where only half a mask matched.
-    if (!sim && want.name && !showsOurs(row)) {
+    if (!simple && want.name && !showsOurs(row)) {
       const named = (t) => !!t && squash(t).includes(squash(want.name));
       if (
         (by === "rowText" && named(want.rowText)) || named(want.expectRowText) ||
@@ -2363,219 +2547,68 @@ async function listKeyRows(opts) {
     }
     // (our row by the strict rule, the other rows by the loose one: both ways can only refuse more)
     if (
-      !sim && want.name && !showsOurs(row) &&
+      !simple && want.name && !showsOurs(row) &&
       rows.some((r) => r !== row && has(r.el.innerText || r.text, want.name))
     ) {
       return { clicked: false, reason: "another row shows our key's name" };
     }
     if (
-      !sim && by === "textId" &&
+      !simple && by === "textId" &&
       (!showsOurs(row) ||
         rows.some((r) => r !== row && has(r.el.innerText || r.text, want.name)))
     ) {
       return { clicked: false, reason: "the row with that id doesn't show our key's name (alone)" };
     }
-    // ---- the similarity rule: score every row, delete the one that is clearly ahead, otherwise ask or refuse.
-    // scoreRows/decideMatch are src/core/similarity.ts' (tests/deno/similarity_test.ts runs both on the same vectors).
-    let simSnap = null, snapOf = null;
-    if (sim) {
-      /* ks-similarity:begin */
-      const scoreRows = (rows, known) => {
-        const named = (r) => r.nameExact === true || (r.nameWhole === true && r.nameDrawn === true);
-        const glued = (r) => !named(r) && r.nameDrawn === true;
-        const nameCount = rows.filter((r) => named(r) || glued(r)).length;
-        const near = (r) =>
-          typeof r.createdAt === "number" && typeof known.mintedAt === "number" &&
-          Math.abs(r.createdAt - known.mintedAt) <= 129600000;
-        const nearCount = rows.filter(near).length;
-        return rows.map((r) => {
-          const signals = [];
-          let s = 0;
-          const add = (w, why) => {
-            s += w;
-            signals.push(why);
-          };
-          let cap = 1;
-          if (known.siteKeyId && r.siteId) {
-            if (r.siteId === known.siteKeyId) {
-              if (
-                rows.filter((o) => o.siteId === r.siteId).length === 1 &&
-                !(known.display && r.display && r.display !== known.display && !r.displayHalf)
-              ) {
-                return { index: r.index, score: 1, signals: ["site-id"] };
-              }
-              add(0.4, "site-id-shared");
-            } else {
-              cap = 0.3;
-              signals.push("site-id-differs");
-            }
-          }
-          if (known.display && r.display) {
-            if (r.display === known.display) add(0.5, "display");
-            else if (r.displayHalf) add(0.3, "display-half");
-            else {
-              cap = Math.min(cap, 0.3);
-              signals.push("display-differs");
-            }
-          }
-          if (known.name) {
-            if (named(r) || glued(r)) {
-              add(named(r) ? 0.5 : 0.35, named(r) ? "name" : "name-glued");
-              if (nameCount === 1) add(0.2, "name-unique");
-              if (known.labelGenerated === true) add(0.1, "generated-name");
-              if (known.rehearsalFound === true) add(0.05, "rehearsal");
-            }
-          }
-          if (r.rowTextFits === true) add(0.3, "row-text");
-          if (near(r)) {
-            add(0.1, "created-near-mint");
-            if (nearCount === 1) add(0.05, "only-new-row");
-          }
-          if (r.lastUsed === 0) add(0.03, "never-used");
-          if (known.position && r.index === known.position.index && rows.length === known.position.count) {
-            add(0.05, "position");
-          }
-          return { index: r.index, score: Math.round(Math.min(s, cap, 1) * 100) / 100, signals };
-        });
-      };
-      const decideMatch = (scored) => {
-        const sorted = [...scored].sort((a, b) => b.score - a.score || a.index - b.index);
-        const top = sorted[0] || null, second = sorted[1] || null;
-        if (!top || top.score < 0.15) return { action: "none", top: null, second };
-        if (second && second.score >= 0.15 && top.score - second.score < 0.25 - 1e-9) {
-          return { action: "tie", top, second };
-        }
-        return { action: top.score >= 0.85 ? "delete" : "ask", top, second };
-      };
-      /* ks-similarity:end */
-      const VOLT =
-        /\b(?:just now|right now|(?:about |almost |over |less than )?(?:a few|an?|one|\d+)\s*(?:s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?|d|days?|w|wks?|weeks?|mo|mos|months?|y|yrs?|years?)\s+ago)\b/gi;
-      // a site that keeps a revoked key's row changes one word in it ("Revoked"): that word is not part of the row's identity
-      const GONE = typeof sim.goneWord === "string" && sim.goneWord
-        ? new RegExp(sim.goneWord.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi")
-        : null;
-      // the row's words without its controls' labels: a site that keeps a revoked key's row may drop the buttons
-      const fpText = (r) => {
-        // a site that keeps a revoked key's row changes its status column too: the row is then known by its mask and name
-        if (GONE) return `${r.display || ""}|${exactName(r) ? want.name : ""}`;
-        let t = String(r.el.innerText || r.text || "");
-        for (const b of r.el.querySelectorAll("button, [role=button]")) {
-          const w = String(b.innerText || "").trim();
-          if (w) t = t.replace(w, "");
-        }
-        return t;
-      };
-      const fpOf = (text, display) => {
-        const t = String(GONE ? String(text || "").replace(GONE, "") : text || "").replace(VOLT, "~").replace(/\s+/g, "") +
-          "|" + String(display || "");
-        let h = 0x811c9dc5;
-        for (let i = 0; i < t.length; i++) {
-          h ^= t.charCodeAt(i);
-          h = Math.imul(h, 0x01000193) >>> 0;
-        }
-        return h.toString(16).padStart(8, "0");
-      };
-      const MON = "jan feb mar apr may jun jul aug sep oct nov dec".split(" ");
-      const UNIT = { s: 1e3, m: 6e4, h: 36e5, d: 864e5, w: 6048e5 };
-      // when the row says it was made: an ISO date, "Dec 18, 2026", "18 Dec 2026", "5 minutes ago", "just now"
-      const dateOf = (t) => {
-        const s = String(t || "");
-        let m = /\b(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/.exec(s);
-        if (m) return Date.UTC(+m[1], +m[2] - 1, +m[3], m[4] ? +m[4] : 12, m[5] ? +m[5] : 0);
-        m = /\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+(\d{1,2}),?\s+(\d{4})/i.exec(s);
-        if (m) return Date.UTC(+m[3], MON.indexOf(m[1].toLowerCase()), +m[2], 12);
-        m = /\b(\d{1,2})\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?,?\s+(\d{4})/i.exec(s);
-        if (m) return Date.UTC(+m[3], MON.indexOf(m[2].toLowerCase()), +m[1], 12);
-        if (/\b(?:just now|right now)\b/i.test(s)) return Date.now();
-        m = /\b(an?|\d+)\s*(s|sec|second|m|min|minute|h|hr|hour|d|day|w|week)s?\s+ago\b/i.exec(s);
-        if (m) return Date.now() - (/^an?$/i.test(m[1]) ? 1 : +m[1]) * UNIT[m[2].toLowerCase()[0]];
-        return null;
-      };
-      // the rows' words and masks, how many siblings each has, and how many row-like elements the page holds: a row
-      // added, removed or redrawn since the scoring is a different list
-      snapOf = () => [
-        rows.map((r) => (r.el.isConnected ? fpOf(fpText(r), r.display) : "gone")),
-        rows.map((r) => (r.el.parentElement ? r.el.parentElement.children.length : -1)),
-        document.querySelectorAll("tr, [role=row], li").length,
-      ];
-      const exactName = (r) => {
-        const nm = String(want.name || "").normalize("NFC");
-        if (!nm) return false;
-        for (const n of [r.el, ...r.el.querySelectorAll("*")]) {
-          if (n.children.length) continue;
-          if ((n.textContent || "").replace(/\s+/g, " ").trim().normalize("NFC") === nm) return true;
-        }
-        return false;
-      };
-      const facts = rows.map((r, index) => {
-        const text = r.el.innerText || r.text;
-        const nm = want.name || "";
-        const whole = !!nm && has(text, nm) && nameWhole(text, nm);
-        const loose = !!nm && String(text).includes(nm);
-        return {
-          index,
-          siteId: idOf(r) || null,
-          display: r.display || null,
-          displayHalf: !!want.display && oldForm(r.display, want.display),
-          nameExact: exactName(r),
-          nameWhole: whole,
-          // the layout is only read for rows that show the name at all
-          nameDrawn: loose ? drawnWhole(r.el, nm) : null,
-          rowTextFits: !!sim.expectRowText && squash(text).includes(squash(sim.expectRowText)),
-          createdAt: dateOf(text),
-          lastUsed: /\b(?:last used|used)\b\W{0,3}never|\bnever used\b|\bnever\b/i.test(text) ? 0 : null,
-        };
-      });
-      const known = {
-        siteKeyId: want.siteKeyId || null,
-        display: want.display || sim.expectDisplay || null,
-        name: want.name || null,
-        labelGenerated: sim.labelGenerated === true,
-        rehearsalFound: sim.rehearsalFound === true,
-        mintedAt: typeof sim.mintedAt === "number" ? sim.mintedAt : null,
-        position: sim.position && typeof sim.position === "object" ? sim.position : null,
-      };
-      const scored = scoreRows(facts, known);
-      const dec = decideMatch(scored);
-      const fps = rows.map((r) => fpOf(fpText(r), r.display));
-      const shown = (i) => {
-        const r = rows[i];
-        const words = siteMask(
-          String(r.el.innerText || r.text || "").replace(KEY_RE, (k) => `[KEY-LIKE ${k.length} chars]`),
-        )
-          .replace(/\s+/g, " ").trim().slice(0, 140);
-        const d = dateOf(r.el.innerText || r.text);
-        return {
-          fp: fps[i],
-          words,
-          display: r.display || null,
-          date: d ? new Date(d).toISOString().slice(0, 10) : null,
-        };
-      };
-      const out = (x) => ({
-        score: x.score,
-        signals: x.signals,
-        ...shown(x.index),
-      });
-      const report = { action: dec.action, top: dec.top && out(dec.top), second: dec.second && out(dec.second) };
-      let pick = dec.top ? rows[dec.top.index] : null;
+    // ---- the simple finder (docs/revoke-simple.md): the tools in order, the first that points at one row wins; ties are
+    // listed; an unsure best row asks once (want.sure answers it); nothing found on a drawn list = already gone.
+    let foundBy = null;
+    {
+      const { data, ev } = finderRows();
+      const dec = RF.decide(ev, finderKnown(want));
+      const wordsAt = (i) => wordsOf(data[i] ? data[i].text : "");
       if (dec.action === "none") {
-        return { clicked: false, reason: "no row on the list resembles our key", similar: report };
+        const btn = String(Array.isArray(want.text) ? want.text[0] : want.text || "").replace(/\s+/g, " ").trim()
+          .toLowerCase();
+        const drawn = data.filter((r) =>
+          want.selector
+            ? (() => {
+              try {
+                return !!r.el.querySelector(want.selector);
+              } catch (_) {
+                return false;
+              }
+            })()
+            : !!btn && [...(r.buttons || []), ...(r.hiddenButtons || [])].some((b) => b.toLowerCase().includes(btn))
+        ).length;
+        return {
+          clicked: false,
+          none: true,
+          rows: data.length,
+          drawn,
+          masked: data.some((r) => /\[KEY/.test(r.text)),
+          reason: "no row looks like our key",
+        };
       }
       if (dec.action === "tie") {
-        return { clicked: false, reason: "two rows are about as likely to be our key", similar: report };
+        return {
+          clicked: false,
+          tie: true,
+          candidates: dec.candidates.map((c) => wordsAt(c.index)),
+          reason: "several rows match equally well",
+        };
       }
-      // a person's yes covers the one row they were shown (its fingerprint) and no other, and only while it is still on top
-      if (typeof sim.confirmFp === "string" && sim.confirmFp) {
-        if (fps[dec.top.index] !== sim.confirmFp || fps.filter((f) => f === sim.confirmFp).length !== 1) {
-          return { clicked: false, reason: "the row you were shown is not on the list now", similar: report };
-        }
-      } else if (dec.action === "ask") {
-        return { clicked: false, ask: true, reason: "not sure enough which row is our key", similar: report };
+      const rep = { tools: dec.pick.tools, by: dec.pick.by, score: dec.pick.score, clear: dec.clear };
+      if (!dec.clear && want.sure !== true) {
+        return {
+          clicked: false,
+          ask: true,
+          found: { ...rep, confirmed: "none" },
+          reason: "the best row is a low-probability match",
+        };
       }
-      row = pick;
-      simSnap = JSON.stringify(snapOf());
-      row.simReport = report;
+      row = data[dec.pick.index];
+      foundBy = dec.pick.by;
+      row.found = { ...rep, confirmed: dec.clear ? "none" : "flag" };
     }
     // want.dry (the Playwright revoke): every check above has passed; mark that one row and click nothing.
     if (want.dry) {
@@ -2584,9 +2617,9 @@ async function listKeyRows(opts) {
       return {
         clicked: false,
         pinned: true,
-        by: sim ? "similarity" : by,
+        by: simple ? foundBy : by,
         display: row.display,
-        ...(sim ? { similar: row.simReport } : {}),
+        ...(simple ? { found: row.found } : {}),
       };
     }
     const norm = (x) => (x || "").replace(/\s+/g, " ").trim().toLowerCase();
@@ -2631,8 +2664,8 @@ async function listKeyRows(opts) {
     // pass + beat, then both branches search a settled row.
     hoverRow(row.el);
     await new Promise((r) => setTimeout(r, 400));
-    // re-scored right before the press: the list must be the one that was scored (same rows, same text, same order)
-    if (sim && JSON.stringify(snapOf()) !== simSnap) {
+    // the row we chose must still be on the page (a list that redrew is not pressed blind)
+    if (simple && !row.el.isConnected) {
       return { clicked: false, reason: "the list changed before the click; nothing was pressed" };
     }
     if (want.selector) {
@@ -2707,7 +2740,7 @@ async function listKeyRows(opts) {
         clicked: true,
         pageLink: u.origin + u.pathname + u.search,
         by,
-        ...(sim ? { similar: row.simReport } : {}),
+        ...(simple ? { found: row.found } : {}),
         display: row.display,
         rowText: by === "rowText" ? want.rowText : null,
         rowId: idOf(row) || null,
@@ -2789,7 +2822,7 @@ async function listKeyRows(opts) {
     return {
       clicked: true,
       by,
-      ...(sim ? { similar: row.simReport } : {}),
+      ...(simple ? { found: row.found } : {}),
       display: row.display,
       rowText: by === "rowText" ? want.rowText : null,
       armed: {

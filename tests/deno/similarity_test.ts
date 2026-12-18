@@ -149,36 +149,3 @@ Deno.test("fingerprint ignores ticking times and whitespace, not the words", () 
   assert(fingerprint("ours", null) !== fingerprint("ours2", null));
   assert(/^[0-9a-f]{8}$/.test(fingerprint("x", null)));
 });
-
-Deno.test("the page side (engine.js) scores and decides exactly as the core does", async () => {
-  const src = await Deno.readTextFile(new URL("../../extension/engine.js", import.meta.url));
-  const a = src.indexOf("/* ks-similarity:begin */"), b = src.indexOf("/* ks-similarity:end */");
-  assert(a > 0 && b > a, "markers in engine.js");
-  const page = new Function(`${src.slice(a, b)}\nreturn { scoreRows, decideMatch };`)() as {
-    scoreRows: typeof scoreRows;
-    decideMatch: typeof decideMatch;
-  };
-  const rowSets: RowFacts[][] = [
-    [],
-    [ours],
-    [ours, look(1), look(2, { nameWhole: true, nameDrawn: false })],
-    [{ ...ours, index: 0 }, { ...ours, index: 1 }],
-    [look(0, { createdAt: known.mintedAt, lastUsed: 0 })],
-    [{ index: 0, siteId: "key_abc123" }, { ...ours, index: 1, siteId: "key_zzz999" }],
-    [{ index: 0, nameWhole: false, nameDrawn: true, createdAt: known.mintedAt }, look(1, { display: "x" })],
-    [{ index: 0, display: "sk-ab••••cd34", rowTextFits: true }, { index: 1, display: "q", displayHalf: true }],
-  ];
-  const ks: Known[] = [
-    known,
-    { ...known, siteKeyId: "key_abc123", display: "sk-ab••••cd34" },
-    { name: "prod", position: { index: 0, count: 3 } },
-    { ...known, labelGenerated: false, rehearsalFound: false, mintedAt: null },
-  ];
-  for (const rows of rowSets) {
-    for (const k of ks) {
-      const x = scoreRows(rows, k), y = page.scoreRows(rows, k);
-      assertEquals(y, x);
-      assertEquals(page.decideMatch(y), decideMatch(x));
-    }
-  }
-});
