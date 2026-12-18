@@ -71,9 +71,25 @@ export function errorFor(
   detail: string | undefined,
   steps: number,
   minted: boolean,
-  extra: { layers?: unknown; prompt?: string } = {},
+  extra: { layers?: unknown; prompt?: string; human?: string } = {},
 ): { error: string; errorInfo: { kind: string; step: number | null; action: string | null; [k: string]: unknown } } {
   const d = (detail ?? "").slice(0, 200);
+  if (extra.human) {
+    // an emailed code the run may not read, could not find or was refused: the person's. The create press may already have
+    // happened, so this is NOT a needs-login stop: a caller that treats that as "sign in and run get again" would mint twice.
+    const human = /^[a-z0-9-]{1,40}$/.test(extra.human) ? extra.human : "email-code";
+    return {
+      error:
+        `the site asked for an emailed code Keystand could not use (${human}): the create button may already have been pressed, so look at the site's key list in the open Chrome tab and finish the code there; do not run get again until you have`,
+      errorInfo: {
+        kind: "post-create-code",
+        step: steps ? steps - 1 : null,
+        action: human,
+        createPressed: true,
+        retry: false,
+      },
+    };
+  }
   if (extra.prompt) {
     // a native prompt the runner could not answer: the helper's own kind, the prompt's kind only
     return {
@@ -305,6 +321,7 @@ export async function main(): Promise<void> {
       ...errorFor(r.status, r.detail, r.steps, r.status === "minted" || r.status === "ran", {
         layers: r.layers,
         prompt: r.prompt,
+        human: r.human,
       }),
       ...(r.account ? { account: r.account } : {}),
       ...(r.termsSeen ? { termsSeen: r.termsSeen } : {}),

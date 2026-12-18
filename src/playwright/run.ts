@@ -121,6 +121,8 @@ export interface RunResult {
   shadow?: ShadowLook[];
   /** a native prompt (alert, confirm, prompt) stopped the run: its kind only */
   prompt?: string;
+  /** an emailed code is needed and the run can't read or use it (fixed words: email-code, email-code-rejected); the create press may already have happened */
+  human?: string;
   /** the run accepted the site's terms on this page as part of its create press (TERMS_MINTS) */
   terms?: string;
   /** hands the key over once; afterwards it is gone from memory */
@@ -134,7 +136,7 @@ export interface RunOpts {
   /** the permission labels wanted (checkPerms); default: the recipe's own `perms` */
   perms?: string[];
   /** reads the newest emailed code (gmailCode); null when none arrives. Returns only the code. */
-  emailCode?: (q: { from?: string; since?: number; want?: string }) => Promise<string | null>;
+  emailCode?: (q: { from?: string; since?: number; want?: string; after?: number }) => Promise<string | null>;
   /** values for {scope:name} placeholders in a recipe step (get --scope name=value) */
   scopes?: Record<string, string>;
   stepTimeoutMs?: number;
@@ -459,6 +461,35 @@ class NativeStop extends Error {
   }
 }
 
+/** A recipe's mail sender as a Gmail search term: an address or a domain with at least two labels, never a leading "-"
+ *  (that would negate the search) or a bare local part (that would search that name at every domain). */
+export const SENDER_OK =
+  /^([A-Za-z0-9][A-Za-z0-9._-]*@)?[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)+$/;
+
+/** A CAPTCHA the person can see on the page: no mail is waited for behind one (a hard limit: never solved or bypassed).
+ *  Invisible badges (reCAPTCHA v3, size=invisible) don't count; Arkose / FunCaptcha frames do. */
+export async function captchaShown(page: PwPage): Promise<boolean> {
+  return await page.evaluate(() => {
+    const vis = (e: Element) => {
+      const r = e.getBoundingClientRect();
+      const st = getComputedStyle(e);
+      return r.width > 1 && r.height > 1 && st.visibility !== "hidden" && st.display !== "none";
+    };
+    const sel =
+      'iframe[src*="captcha" i], iframe[src*="challenges.cloudflare.com"], iframe[title*="captcha" i], iframe[src*="arkoselabs" i], iframe[src*="funcaptcha" i], .g-recaptcha, .h-captcha, .cf-turnstile, [data-sitekey]';
+    return Array.from(document.querySelectorAll(sel)).some((e) =>
+      e.getAttribute("data-size") !== "invisible" && vis(e)
+    );
+  }).catch(() => false);
+}
+
+/** The run needs a person for an emailed code (settings off, no reader, no code came, the site refused it). Fixed words only. */
+class HumanStop extends Error {
+  constructor(msg: string, readonly why: string) {
+    super(msg);
+  }
+}
+
 class CoverError extends Error {
   constructor(msg: string, readonly cover: Layers["coveredBy"] | null) {
     super(msg);
@@ -564,7 +595,21 @@ async function runPlanInner(
     const url = plan.keysPage && listPageOf(at) === listPageOf(plan.keysPage) ? plan.keysPage : listPageOf(at);
     listBefore = { url, ...pic, named: await nameUnseen() };
   };
-  let code = null as string | null; // the emailed code, for {code} in a later fill
+  let code = null as string | null; // the emailed code, for {code} in a later fill: typed once, then cleared
+  const runStart = Date.now(); // mail from before this run is never ours
+  let inCodeFlow = false; // an emailed code was asked for: a create press may have happened, so a stop here is a person's
+  let mailAfter = runStart; // mail must be newer than this; moves on after each code read
+  let codeTyped = false; // a {code} was typed: the site's verdict is read after it and after the next step (submit)
+  // the site refused the code just typed (invalid, expired, ...): fixed words only, nothing of the page is kept
+  const codeRefused = async (): Promise<boolean> =>
+    await page.evaluate(() => {
+      // only what is drawn: a hidden error template is not the site's verdict
+      const shown = (e: Element) => e.getClientRects().length > 0 && getComputedStyle(e).visibility !== "hidden";
+      const t = Array.from(document.querySelectorAll("[role=alert], [aria-live=assertive], [class*=error i]"))
+        .filter(shown).map((e) => (e as HTMLElement).innerText ?? "").join(" ");
+      return Array.from(document.querySelectorAll("[aria-invalid=true]")).some(shown) ||
+        /\b(invalid|incorrect|wrong|expired|did(n't| not) match|try again)\b/i.test(t);
+    }).catch(() => false);
   let noCodeAsked = false;
   const clipNonce = "__ks" +
     Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, "0")).join("");
@@ -696,7 +741,23 @@ async function runPlanInner(
       if (s.op === "click" || s.op === "fill" || s.op === "select" || s.op === "mint") await watch.tidy();
       try {
         await runStep(s, i);
+        if (codeTyped && (s.op === "click" || s.op === "press")) {
+          // the submit has happened: judged again (the flag stays, so a later stop is still the person's)
+          await page.waitForTimeout(1500);
+          if (await codeRefused()) {
+            throw new HumanStop(`step ${i}: the site refused the emailed code`, "email-code-rejected");
+          }
+        }
       } catch (e) {
+        if (e instanceof HumanStop || e instanceof NativeStop) throw e;
+        code = null;
+        // any stop once an emailed code is in play and before the key is read is the person's: the create may be pressed
+        if (inCodeFlow && !key) {
+          if (codeTyped && await codeRefused()) {
+            throw new HumanStop(`step ${i}: the site refused the emailed code`, "email-code-rejected");
+          }
+          throw new HumanStop(`step ${i}: stopped after the emailed code`, "email-code");
+        }
         // a click after the key is read is tidy-up (close the dialog): if it isn't there, we still have the key
         if (!(key && s.op === "click")) throw e;
         log.push({ i, op: "click", ok: true, note: "tidy-up skipped" });
@@ -748,6 +809,9 @@ async function runPlanInner(
       });
     }
     const msg = plain(String((e as Error).message ?? e));
+    if (e instanceof HumanStop) {
+      return done("error", { error: msg, failedAt: cur, human: e.why, layers: await watch.report() });
+    }
     const seen = await watch.look();
     if (seen) shadow.push({ at: "failed", old: needsLogin(page.url(), plan) ? "login" : "not-login", ...seen });
     if (e instanceof CoverError) cover = e.cover;
@@ -1016,11 +1080,38 @@ async function runPlanInner(
         if (noCodeAsked && s.value.includes("{code}")) return ok();
         const el = await look(s.locs, { timeoutMs: s.optional ? Math.min(timeoutMs, 5000) : timeoutMs, scopes });
         if (!el && s.optional) return skipped++, ok(); // a first-time setup box, not there on this account
-        if (!el) throw new Error(`step ${i}: fill target not found`);
+        if (!el) {
+          if (s.value.includes("{code}")) {
+            code = null;
+            inCodeFlow = true;
+          }
+          throw new Error(`step ${i}: fill target not found`);
+        }
+        if (s.value.includes("{code}")) inCodeFlow = true;
         if (s.value.includes("{code}") && !code) throw new Error(`step ${i}: {code} before any emailed code was read`);
-        const v = s.value.replaceAll("{label}", label).replaceAll("{code}", code ?? "");
+        const usesCode = s.value.includes("{code}");
+        let v = s.value.replaceAll("{label}", label).replaceAll("{code}", code ?? "");
+        if (usesCode) code = null; // one use only: never typed twice, never kept
         if (/@|:\/\//.test(v)) throw new Error(`step ${i}: refused to type text that looks like an email or a URL`);
         pressed = true;
+        if (usesCode) {
+          // Playwright's own error text carries the typed value in its call log: it is never forwarded
+          try {
+            await el.fill(v, { timeout: 15000 });
+          } catch {
+            throw new HumanStop(`step ${i}: could not fill emailed code`, "email-code");
+          } finally {
+            v = "";
+          }
+          codeTyped = true;
+          // a refused code is the person's: never typed again, never another create press
+          await page.waitForTimeout(2500);
+          if (await codeRefused()) {
+            codeTyped = false;
+            throw new HumanStop(`step ${i}: the site refused the emailed code`, "email-code-rejected");
+          }
+          return ok();
+        }
         await el.fill(v, { timeout: 15000 });
         return ok();
       }
@@ -1257,9 +1348,21 @@ async function runPlanInner(
           noCodeAsked = true;
           return ok("no code asked");
         }
-        if (!o.emailCode) throw new Error(`step ${i}: this recipe needs an emailed code and no reader was given`);
-        const c = await o.emailCode({ from: s.from, since: s.since, want: s.want });
-        if (!c || !/^[A-Za-z0-9]{4,10}$/.test(c)) throw new Error(`step ${i}: no emailed code found`);
+        // no reader = the person's settings keep mail closed (email_codes off): nothing was read, the person types it
+        if (!o.emailCode) {
+          throw new HumanStop(`step ${i}: this recipe needs an emailed code and no reader was given`, "email-code");
+        }
+        const from = String(s.from ?? "").trim();
+        if (!SENDER_OK.test(from)) {
+          throw new HumanStop(`step ${i}: no usable sender named for the emailed code`, "email-code");
+        }
+        inCodeFlow = true;
+        // never wait for mail behind a CAPTCHA: the code isn't sent until the person solves it
+        if (await captchaShown(page)) throw new HumanStop(`step ${i}: a CAPTCHA is shown`, "email-code");
+        const asked = Date.now();
+        const c = await o.emailCode({ from, since: s.since, want: s.want, after: mailAfter }).catch(() => null);
+        mailAfter = asked; // a later code step wants mail newer than this one's request
+        if (!c || !/^[A-Za-z0-9]{4,10}$/.test(c)) throw new HumanStop(`step ${i}: no emailed code found`, "email-code");
         code = c;
         return ok("code read");
       }

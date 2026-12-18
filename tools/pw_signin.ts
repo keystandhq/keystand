@@ -4,8 +4,9 @@
 // a passkey page, a CAPTCHA, broad consent, a password field, an off-domain page. Never types a password; never retries a stop.
 // Kept under tools/ because it builds functions from the extension's source text (the compiled CLI forbids dynamic code).
 import type { PwPage } from "../src/playwright/run.ts";
-import { atLogin, setupPath } from "../src/playwright/run.ts";
+import { atLogin, captchaShown, SENDER_OK, setupPath } from "../src/playwright/run.ts";
 import type { PwPlan } from "../src/playwright/plan.ts";
+import type { MagicFns } from "./pw_gmail.ts";
 import { tagNamed } from "../src/playwright/name_of.ts";
 
 export interface SigninFns {
@@ -13,7 +14,18 @@ export interface SigninFns {
   signInWhere: (url: string, domains: string[]) => "site" | "provider" | null;
   signInProvider: (url: string) => string | null;
   signInPasskeyPage: (url: string) => boolean;
-  signInGmailRows: () => unknown;
+  signInMagicMessage: MagicFns["signInMagicMessage"];
+  signInMagicPick: MagicFns["signInMagicPick"];
+  signInSenderMatches: (email: string, from: string) => boolean;
+}
+
+/** Mail for a sign-in that needs it: the recipe's own sender, and the readers (tools/pw_gmail.ts). A reader is given
+ * only when the person's settings allow it (email_codes / magic_links); with none, the routine stops at that page. */
+export interface SigninMail {
+  from: string;
+  since?: number;
+  code?: (q: { from?: string; since?: number; after?: number }) => Promise<string | null>;
+  link?: (q: { from?: string; since?: number; after?: number }) => Promise<{ url?: string; reason?: string }>;
 }
 
 /** The extension's sign-in functions, from its source file. */
@@ -22,7 +34,7 @@ export async function loadSigninFns(extensionDir: string | URL): Promise<SigninF
     typeof extensionDir === "string" ? `${extensionDir}/signin.js` : new URL("signin.js", extensionDir),
   );
   return new Function(
-    `${src}\nreturn { signInPage, signInWhere, signInProvider, signInPasskeyPage, signInGmailRows };`,
+    `${src}\nreturn { signInPage, signInWhere, signInProvider, signInPasskeyPage,\n    signInMagicMessage, signInMagicPick, signInSenderMatches };`,
   )() as SigninFns;
 }
 
@@ -107,6 +119,10 @@ export async function signInSSO(
     signupDone?: boolean;
     /** looks at the page before the routine may press anything on it (terms_record.ts); read-only */
     observe?: (page: unknown) => Promise<void>;
+    /** the recipe names an emailed code / sign-in link route (signIn.emailCode) and its sender; readers per setting */
+    mail?: SigninMail;
+    /** the recipe lists no provider (signIn.sso: []): the email route is the sign-in, not a fallback */
+    emailRoute?: boolean;
   },
 ): Promise<SigninResult> {
   const policy = o.policy ?? DENY_POLICY;
@@ -126,6 +142,13 @@ export async function signInSSO(
     provSame: 0,
   };
   let cur = page;
+  let code: string | null = null; // an emailed code, memory only, typed once
+  const runStart = Date.now(); // mail from before this run is never ours: the floor for every read
+  let sentAt = runStart; // when this run last pressed the site's send-code / send-link button (taken before the press)
+  let codeReads = 0; // an emailed code is read once per run
+  // the mail route is open only with a named sender and a reader whose own setting is on; else the routine is the SSO one
+  const mailOk = !!o.mail && !!o.mail.from?.trim() && SENDER_OK.test(o.mail.from.trim()) &&
+    ((!!o.mail.code && policy.email_codes === true) || (!!o.mail.link && policy.magic_links === true));
   let nativeTried = false;
   let setupTried = false;
   let looks = 0; // a login widget a script draws is not there yet on the first look
@@ -246,21 +269,30 @@ export async function signInSSO(
       listed: providers,
       domains: plan.domains,
       signup,
-      code: null,
+      code: where === "site" ? code : null, // a code is typed only into the site's own page
       tried: { ...tried },
-      only: "sso",
-      emailCode: false,
+      only: mailOk && o.emailRoute ? "auto" : "sso",
+      emailCode: mailOk ? { from: o.mail!.from.trim(), ...(o.mail!.since ? { since: o.mail!.since } : {}) } : false,
       discover: false,
       trustedAt: false,
-      policy,
+      // each mail route is open only if its own reader is there: the routine can't start the other one
+      policy: {
+        ...policy,
+        email_codes: policy.email_codes === true && mailOk && !!o.mail?.code,
+        magic_links: policy.magic_links === true && mailOk && !!o.mail?.link,
+      },
     };
     // deno-lint-ignore no-explicit-any
     // a page that is navigating (the provider redirect) rejects the script: look again a few times before giving up
     let r: any = null;
-    for (let k = 0; k < 4 && !r; k++) {
+    const before = Date.now(); // taken before any press: the send button's mail can't be older than this
+    // a call that carries a code runs once: a page that dies mid-call is never given the code a second time
+    for (let k = 0; k < (arg.code ? 1 : 4) && !r; k++) {
       if (k) await cur.waitForTimeout(1500).catch(() => {});
       r = await (cur as any).evaluate(`(${fns.signInPage.toString()})(${JSON.stringify(arg)})`).catch(() => null);
     }
+    code = null; // the one typing is over, whatever came back
+    arg.code = null;
     if (!r) return { ok: false, reason: "page-error", steps };
     if (r.outcome === "clicked" || r.outcome === "filled") seen = "";
     else if (look(`${url} ${r.route}/${r.outcome}/${r.reason ?? ""}`)) n--;
@@ -407,8 +439,107 @@ export async function signInSSO(
       }
     }
     if (r.outcome === "stopped") return { ok: false, route: r.route, reason: r.reason ?? "stopped", steps };
+    // the send button (a code or a link): mail before this press is not ours
+    if ((r.route === "email-code" || r.route === "magic-link") && r.outcome === "clicked") sentAt = before;
+    if (r.route === "email-code" && r.outcome === "filled") tried.code = true;
     if (r.outcome === "need-code" || r.outcome === "need-link") {
-      return { ok: false, route: r.route, reason: r.outcome, steps };
+      const link = r.outcome === "need-link";
+      const read = link ? o.mail?.link : o.mail?.code;
+      // the routine already stopped at "policy" when the setting is off; no reader (setting off, no sender) = the person's
+      if (!read || !o.mail || !mailOk || !(link ? policy.magic_links === true : policy.email_codes === true)) {
+        return { ok: false, route: r.route, reason: r.outcome, steps };
+      }
+      // never wait for mail behind a CAPTCHA: the code isn't sent until the person solves it
+      if (await captchaShown(cur)) return { ok: false, route: r.route, reason: "captcha", steps };
+      const q = { from: o.mail.from.trim(), since: o.mail.since, after: sentAt };
+      if (link) {
+        if (tried.link) return { ok: false, route: r.route, reason: "link-rejected", steps };
+        const m = await o.mail.link!(q).catch(() => ({ reason: "page-error" } as { url?: string; reason?: string }));
+        if (!m.url) {
+          const why = safeReason(m.reason);
+          steps.push(`mail -> magic-link/stopped (${why})`);
+          return { ok: false, route: r.route, reason: why, steps };
+        }
+        // the link is opened only when it is https and on the recipe's own domains: judged before any navigation
+        let linkUrl: URL | null = null;
+        try {
+          const u = new URL(m.url);
+          if (
+            u.protocol === "https:" && !u.username && !u.password && fns.signInWhere(u.href, plan.domains) === "site"
+          ) {
+            linkUrl = u;
+          }
+        } catch { /* not a URL */ }
+        if (!linkUrl) {
+          steps.push("mail -> magic-link/stopped (link-off-domain)");
+          return { ok: false, route: r.route, reason: "link-off-domain", steps };
+        }
+        tried.link = true;
+        route = route ?? "magic-link";
+        // the one link goes into this run's own tab; every hop of the navigation must be https and on the recipe's domains
+        const hopOk = (u: string) => {
+          try {
+            return new URL(u).protocol === "https:" && fns.signInWhere(u, plan.domains) === "site";
+          } catch {
+            return false;
+          }
+        };
+        let blocked = false;
+        // deno-lint-ignore no-explicit-any
+        const pg = page as any;
+        const guardHop = async (route: any) => {
+          const req = route.request();
+          if (req.isNavigationRequest?.() && req.frame?.() === pg.mainFrame?.() && !hopOk(req.url())) {
+            blocked = true;
+            return await route.abort().catch(() => {});
+          }
+          return await (route.fallback ? route.fallback() : route.continue()).catch(() => {});
+        };
+        await pg.route?.("**/*", guardHop);
+        await page.goto(linkUrl.href, { waitUntil: "domcontentloaded" }).catch(() => {});
+        cur = page;
+        // the token is in the address until the site has taken it: nothing reads or logs the address before it is gone
+        const raw = (x: string) => x.replace(/^[?#]/, "").split(/[&=;]/).filter(Boolean);
+        const secrets = new Set<string>();
+        for (const x of [...linkUrl.searchParams.values(), ...raw(linkUrl.search), ...raw(linkUrl.hash)]) {
+          if (x.length >= 4) {
+            secrets.add(x);
+            secrets.add(encodeURIComponent(x));
+          }
+        }
+        // a long path segment is a token too (a short one is a page name)
+        for (const x of linkUrl.pathname.split("/")) if (x.length >= 16) secrets.add(x);
+        const token = (u: string) => {
+          let dec = u;
+          try {
+            dec = decodeURIComponent(u);
+          } catch { /* keep raw */ }
+          return u === linkUrl!.href || [...secrets].some((x) => u.includes(x) || dec.includes(x));
+        };
+        let landed2: string | null = null;
+        for (let k = 0; k < 30 && !landed2 && !blocked; k++) {
+          await page.waitForTimeout(500);
+          const u2 = page.url();
+          if (hopOk(u2) && !token(u2)) landed2 = "site";
+        }
+        await Promise.resolve(pg.unroute?.("**/*", guardHop)).catch(() => {});
+        if (!landed2) {
+          steps.push("mail -> magic-link/stopped (off-domain)");
+          return { ok: false, route: r.route, reason: "off-domain", steps };
+        }
+        steps.push("mail -> magic-link/clicked");
+        slow = 0;
+        continue;
+      }
+      if (tried.code || codeReads > 0) return { ok: false, route: r.route, reason: "code-rejected", steps };
+      codeReads++;
+      const c = await o.mail.code!(q).catch(() => null);
+      if (!c || !/^[A-Za-z0-9]{4,10}$/.test(c)) {
+        steps.push("mail -> email-code/stopped (no-code)");
+        return { ok: false, route: r.route, reason: "no-code", steps };
+      }
+      code = c;
+      continue; // the routine types it on the next look
     }
     route = route ?? r.route;
     if (r.route === "sso") tried.sso = signup = true;
@@ -738,4 +869,25 @@ export async function finishTermsPage(
     await page.waitForTimeout(600);
   }
   return { found: true, steps, stop: "needs-gesture" };
+}
+
+export { SENDER_OK };
+
+/** A mail reader's stop reason as fixed words only: nothing of a message or an address ever reaches a step or a result. */
+const REASONS = new Set([
+  "no-email",
+  "wrong-sender",
+  "message-stale",
+  "no-link",
+  "links-several",
+  "link-not-https",
+  "link-off-domain",
+  "gmail-signed-out",
+  "no-sender",
+  "wrong-account",
+  "no-start",
+  "page-error",
+]);
+export function safeReason(r: unknown): string {
+  return typeof r === "string" && REASONS.has(r) ? r : "no-link";
 }

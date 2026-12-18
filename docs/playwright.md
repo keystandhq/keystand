@@ -80,8 +80,13 @@ otherwise the live ones are skipped).
 ## Not done yet
 
 - Real-site runs through the user's own Chrome (needs the extension's connect page approved once, or the token).
-- GitHub and Microsoft consent pages on real sites; sign-in popups beyond the simple case; the email-code and magic-link
-  routes.
+- GitHub and Microsoft consent pages on real sites; sign-in popups beyond the simple case.
+- The emailed-code and sign-in-link routes are built (tools/pw_gmail.ts, tools/pw_signin.ts) and tested on stand-in
+  pages only: not yet on a real site. They read the person's own Gmail tab like the extension, only for the recipe's
+  `signIn.emailCode.from` sender, only with `email_codes` / `magic_links` on, never Spam, one link into the run's own
+  tab (an opaque click-tracker is refused). A code asked for after the create press is filled without a second create
+  press; no code or a refused one is the person's (`needs_human`, "the create button was already pressed"). A recipe
+  whose `signIn.sso` is `[]` signs in by email.
 - A revoke by native confirm dialog; a revoke needing the key's tail (use `keystand revoke`).
 - ~~Wiring `runPlan` into `keystand get`~~ done 2026-12-16
   ([browser-backend.md](browser-backend.md#which-browser-a-get-uses-built)): the helper runs `tools/pw_job.ts`; the

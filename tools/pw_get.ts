@@ -21,7 +21,8 @@ import {
   termsTextShown,
 } from "./pw_signin.ts";
 import { checkNewKey, type CheckVerdict } from "./pw_check.ts";
-import { emailCodeReader } from "./pw_gmail.ts";
+import { emailCodeReader, magicLinkReader } from "./pw_gmail.ts";
+import type { SigninMail } from "./pw_signin.ts";
 import { jobPolicy } from "../src/helper/policy.ts";
 import { ADVANCE, isApplication, isWaitlist, nextMove, SKIP, STAY, welcomeValues } from "../src/playwright/welcome.ts";
 import { urlOn } from "../src/core/pyurl.ts";
@@ -93,6 +94,8 @@ export interface GetResult {
   /** what was in the way when the run failed (counts and fixed words); a native prompt's kind */
   layers?: RunResult["layers"];
   prompt?: string;
+  /** an emailed code is the person's (the create press may already have happened): fixed words */
+  human?: string;
   /** the terms page the run accepted with its create press */
   terms?: string;
   /** what the sign-in or sign-up was seen to ask for, for ~/.keystand/terms/<site>.json */
@@ -157,11 +160,30 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
       ? emailCodeReader(
         // deno-lint-ignore no-explicit-any
         async () => await (s.page as any).context().newPage(),
-        fns.signInGmailRows.toString(),
-        0,
         plan.domains,
+        o.profileEmail,
       )
       : undefined;
+    // the site's sign-in by emailed code or link: only the recipe's named sender, and each reader only while its own setting
+    // is on (no policy = none); the runner holds no mail credentials, it reads the person's own Gmail tab like the extension
+    const mailFrom = String((recipe.signIn as { emailCode?: { from?: string } } | undefined)?.emailCode?.from ?? "")
+      .toLowerCase();
+    const mailSince = Number((recipe.signIn as { emailCode?: { since?: number } } | undefined)?.emailCode?.since) || 10;
+    // deno-lint-ignore no-explicit-any
+    const gmailTab = async () => await (s.page as any).context().newPage();
+    // both settings off (or unset) = no mail reader at all, so nothing can trigger or read a sign-in email
+    const mail: SigninMail | undefined =
+      mailFrom.trim() && o.profileEmail && (o.policy?.email_codes === true || o.policy?.magic_links === true)
+        ? {
+          from: mailFrom.trim(),
+          since: mailSince,
+          ...(o.policy?.email_codes === true ? { code: emailCodeReader(gmailTab, plan.domains, o.profileEmail) } : {}),
+          ...(o.policy?.magic_links === true
+            ? { link: magicLinkReader(gmailTab, fns, plan.domains, o.profileEmail) }
+            : {}),
+        }
+        : undefined;
+    const emailRoute = Array.isArray(recipe.signIn?.sso) && recipe.signIn!.sso!.length === 0;
     const run = () =>
       runPlan(s.page, plan, {
         label,
@@ -207,6 +229,8 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
         providers: recipe.signIn?.sso ?? ["google"], // a recipe that names none: the profile's own Google account, like the extension
         policy: o.policy,
         observe,
+        mail,
+        emailRoute,
       });
       // Google is done and the site shows its own form for a new account (name, organization): the welcome answers know those
       // The routine only knows sign-in pages, so the same page is "signup-form" to it on one site, "sso-no-effect" on the
@@ -261,7 +285,9 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
     }
     // a new account's last step, terms boxes over a "Complete signup" button (Upstage's /term): before anything below
     // that knows only one box, or one press, can touch it
-    if ((r.status === "needs-login" || (r.status === "error" && r.untouched && !r.prompt)) && o.profileEmail) {
+    if (
+      (r.status === "needs-login" || (r.status === "error" && r.untouched && !r.prompt && !r.human)) && o.profileEmail
+    ) {
       await observe(s.page);
       const fin = await finishTermsPage(s.page, plan.domains, fns, o.policy);
       if (fin.found) {
@@ -366,7 +392,7 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
     // an account an earlier run left on its "create your organization" page, everything filled in by the site: the same
     // one press the sign-in gives it, once, and the steps once more
     if (
-      r.status === "error" && r.untouched && !r.prompt && !createPressed && o.policy?.sign_up &&
+      r.status === "error" && r.untouched && !r.prompt && !r.human && !createPressed && o.policy?.sign_up &&
       setupPath((s.page as unknown as WPage).url()) && urlOn((s.page as unknown as WPage).url(), plan.domains) &&
       await pressPrefilledSetup(s.page)
     ) {
@@ -377,7 +403,7 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
     await logShadow(o.site, r.shadow);
     await logEngineShadow(o.site, r.engineShadow);
     // the first controls never showed because the page is a new account's setup: the person is told which, not "step 0"
-    if (r.status === "error" && r.untouched && !r.prompt && !createPressed) {
+    if (r.status === "error" && r.untouched && !r.prompt && !r.human && !createPressed) {
       const block = await setupBlock(s.page as unknown as WPage, plan.domains);
       if (block) {
         forPerson = true;
@@ -398,11 +424,12 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
       ? await whereAmI(s.page as any)
       : null;
     ok = r.status === "minted" || r.status === "ran" || r.status === "canary-ok";
-    forPerson = r.status === "needs-login" || !!r.prompt;
+    forPerson = r.status === "needs-login" || !!r.prompt || !!r.human;
     const out: GetResult = {
       site: o.site,
       label,
-      status: r.status,
+      // a stop for an emailed code is an error, never "needs-login": that one is retried and the create may be pressed
+      status: r.human && r.status === "needs-login" ? "error" : r.status,
       ...(r.status === "needs-login" ? {} : { account: accountOf(signin) }),
       ...(r.error ? { detail: r.error } : {}),
       steps: r.log.length,
@@ -415,6 +442,7 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
     if (r.siteKeyIdHint) out.siteKeyIdHint = r.siteKeyIdHint;
     if (r.layers) out.layers = r.layers;
     if (r.prompt) out.prompt = r.prompt;
+    if (r.human) out.human = r.human;
     if (r.terms) out.terms = r.terms;
     const termsSeen = watch.record(signin, r.status === "minted");
     if (termsSeen) out.termsSeen = termsSeen;
