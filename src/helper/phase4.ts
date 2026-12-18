@@ -1069,11 +1069,11 @@ async function revokeOnSiteRun(
   const [recipe, meta] = await resolveRecipe(e.site, { ...h.o.places, warn: () => {} });
   const sr = e.siteRecord ?? {};
   const secret = !sr.siteKeyId && e.sha256 ? await fl.readKey(e.id) : null;
-  // the paired browser decides (docs/browser-backend.md): Playwright finds the row with the simple finder
-  // (docs/revoke-simple.md); the extension's own page rule is the earlier, stricter one and is said so in the answer
+  // the paired browser decides who runs the job (docs/browser-backend.md); both engines find the row with the simple finder
+  // (docs/revoke-simple.md: src/core/rowfind.ts, mirrored in extension/engine.js)
   const pwBrowser = await browserIsPlaywright(h.o.home, cwd && isAbsolute(cwd) ? cwd : null);
-  const [rargs, need, prob] = revokeJobArgs(e, recipe ?? {}, secret ? secret.revealStr() : null, pwBrowser);
-  if (rargs && pwBrowser && sure) rargs.sure = true;
+  const [rargs, need, prob] = revokeJobArgs(e, recipe ?? {}, secret ? secret.revealStr() : null, true);
+  if (rargs && sure) rargs.sure = true;
   if (prob) {
     return [200, {
       ...result("error", { entry: e, site: e.site, error: prob }),
@@ -1225,7 +1225,7 @@ async function revokeOnSiteRun(
   const d = r.data ?? {};
   // the simple finder chose the row (docs/revoke-simple.md): what it used goes in the key's history and the answer. The
   // ledger's display and row text are only two of its tools, so no equality is demanded of them here.
-  const found = pwBrowser ? d.found ?? null : null;
+  const found = d.found ?? null;
   const confirmed = found && !found.clear ? (sure === "person" ? "person" : sure ? "flag" : "none") : "none";
   const foundMark = found
     ? `matched by ${(found.tools ?? []).join("+") || "finder"} (score ${found.score}${
@@ -1233,15 +1233,6 @@ async function revokeOnSiteRun(
     })`
     : null;
   if (foundMark) await fl.addEvent(e.id, "revoke row chosen", foundMark).catch(() => {});
-  if (!pwBrowser) {
-    if ("rowText" in rargs!) {
-      if (d.rowText !== rargs!.rowText) {
-        return [500, { error: "clicked row wasn't matched by our row text. Check the site!" }];
-      }
-    } else if ((d.display ?? null) !== (sr.display ?? null)) { // as Python: even a row pinned by the site's own id
-      return [500, { error: `clicked row shows ${d.display}, expected ${sr.display}. Check the site!` }];
-    }
-  }
   if (d.alreadyGone === true) {
     // the keys list loaded and no row looks like our key: it is gone from the site (deleted there, by hand or by another
     // run). Recorded as revoked with that note; the stored copies are cleared by the same marker+id rule as any revoke.
@@ -1361,11 +1352,6 @@ async function revokeOnSiteRun(
     key: { ...flags, status: "revoked" },
     blast,
     ...(found ? { found, matchedBy: foundMark, score: found.score, confirmed } : {}),
-    ...(!pwBrowser
-      ? {
-        notes: ["this Chrome extension still uses the earlier, stricter row rule; pair Playwright for the simple one"],
-      }
-      : {}),
   }];
 }
 
