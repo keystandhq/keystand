@@ -15,6 +15,122 @@ export function recipeDomains(r: Obj): string[] {
 
 export type Verdict = boolean | null;
 
+/** Non-secret, per-key facts a check template may use: `checkVars` captured at the mint (check.vars: `{var:appId}`)
+ * and the Chrome profile's email the get ran under (`{profileEmail}`). Never printed or logged. */
+export interface CheckCtx {
+  vars?: Record<string, string> | null;
+  profileEmail?: string | null;
+}
+
+/** A captured value is a short run of letters, digits, dash and underscore: it can't move a host, a path or a query. */
+export const CHECK_VAR_VALUE_RE = /^[A-Za-z0-9_-]{1,64}$/;
+export const CHECK_VAR_NAME_RE = /^[A-Za-z][A-Za-z0-9]{0,30}$/;
+const VAR_REF = /\{var:([A-Za-z][A-Za-z0-9]{0,30})\}/g;
+
+/** The check context of a ledger row: its captured `checkVars`, and the profile email recorded for it (else the
+ * extension's profile / account when that is an email). Values are checked again where they are used. */
+export function checkCtxOf(e: Obj | null | undefined): CheckCtx {
+  if (!e) return {};
+  const em = [e.checkEmail, e.profile, e.account].find((x) => typeof x === "string" && x.includes("@"));
+  return { vars: e.checkVars && typeof e.checkVars === "object" ? e.checkVars : null, profileEmail: em ?? null };
+}
+
+/** Only the vars the recipe declares (check.vars), each a short safe value; null when none. */
+export function cleanCheckVars(got: unknown, recipe: Obj | null | undefined): Record<string, string> | null {
+  const decl = recipe?.check?.vars;
+  if (!got || typeof got !== "object" || !decl || typeof decl !== "object") return null;
+  const out: Record<string, string> = {};
+  for (const n of Object.keys(decl)) {
+    const v = (got as Obj)[n];
+    if (CHECK_VAR_NAME_RE.test(n) && typeof v === "string" && CHECK_VAR_VALUE_RE.test(v)) out[n] = v;
+  }
+  return Object.keys(out).length ? out : null;
+}
+
+/** Does the recipe's check template use the profile's email? */
+export function checkNeedsEmail(recipe: Obj | null | undefined): boolean {
+  const c = recipe?.check;
+  return !!c && String(c.value ?? "").includes("{profileEmail}");
+}
+
+/** `{var:name}` and `{profileEmail}` in a template -> values, or [null, why] (names only in the why, never values). */
+function fillCtx(
+  text: string,
+  ctx: CheckCtx | undefined,
+  what: string,
+  encode = false,
+): [string, null] | [null, string] {
+  let why: string | null = null;
+  const enc = (v: string) => (encode ? encodeURIComponent(v) : v);
+  let out = text.replace(VAR_REF, (_w, name: string) => {
+    const v = ctx?.vars?.[name];
+    if (typeof v !== "string" || !CHECK_VAR_VALUE_RE.test(v)) {
+      why ??= `${what} needs the per-key value ${name} (none was captured at the mint)`;
+      return "";
+    }
+    return enc(v);
+  });
+  if (why) return [null, why];
+  if (out.includes("{profileEmail}")) {
+    const em = ctx?.profileEmail;
+    if (typeof em !== "string" || !/^[^\s@{}]{1,64}@[^\s@{}]{1,255}$/.test(em)) {
+      return [null, `${what} needs the profile email (this key's Chrome profile is not known)`];
+    }
+    out = out.replaceAll("{profileEmail}", enc(em));
+  }
+  return [out, null];
+}
+
+/** The scheme and authority of a URL template (`https://host:port`), to the first `/`, `?` or `#`. */
+export function urlAuthority(raw: string): string {
+  const m = raw.match(/^[a-z]+:\/\/[^/?#]*/i);
+  return m ? m[0] : raw;
+}
+
+/** check.url -> the URL to call. `{key}` only after the host, in the path or query (percent-encoded; MapTiler's
+ * `?key={key}`, Algolia's `/1/keys/{key}`); `{var:x}` and env refs anywhere. Never `{key}` in the scheme or host. */
+export function expandCheckUrl(
+  raw: string,
+  key: string,
+  ctx: CheckCtx | undefined,
+  env: EnvGet = denoEnvGet,
+): [string, null] | [null, string] {
+  const auth = urlAuthority(raw);
+  if (auth.includes("{key}")) return [null, "check.url: {key} may not sit in the host"];
+  const [a1, w1] = expandEnvVars(auth, env, "check.url");
+  if (a1 === null) return [null, w1!];
+  const [a2, w2] = fillCtx(a1, ctx, "check.url");
+  if (a2 === null) return [null, w2!];
+  const rest = raw.slice(auth.length);
+  const q = rest.indexOf("?");
+  const [p1, w3] = expandEnvVars(q < 0 ? rest : rest.slice(0, q), env, "check.url");
+  if (p1 === null) return [null, w3!];
+  const [p2, w4] = fillCtx(p1, ctx, "check.url");
+  if (p2 === null) return [null, w4!];
+  const [q1, w5] = expandEnvVars(q < 0 ? "" : rest.slice(q), env, "check.url");
+  if (q1 === null) return [null, w5!];
+  const [q2, w6] = fillCtx(q1, ctx, "check.url", true);
+  if (q2 === null) return [null, w6!];
+  return [a2 + (p2 + q2).replaceAll("{key}", encodeURIComponent(key)), null];
+}
+
+/** check.headers with `{var:x}` filled (nothing else is a template there). */
+export function expandCheckHeaders(chk: Obj, ctx: CheckCtx | undefined): [Obj, null] | [null, string] {
+  const h = chk?.headers;
+  if (!h || typeof h !== "object") return [chk, null];
+  const out: Record<string, unknown> = {};
+  for (const [n, v] of Object.entries(h)) {
+    if (typeof v !== "string" || !v.includes("{var:")) {
+      out[n] = v;
+      continue;
+    }
+    const [x, why] = fillCtx(v, ctx, `check.headers.${n}`);
+    if (x === null) return [null, why!];
+    out[n] = x;
+  }
+  return [{ ...chk, headers: out }, null];
+}
+
 export function checkHostBaked(url: string, hosts: readonly string[] = CHECK_HOSTS): boolean {
   try {
     return hosts.includes(new URL(url).hostname.toLowerCase());
@@ -82,20 +198,26 @@ export function expandCheckValue(
   template: string,
   key: string,
   env: EnvGet = denoEnvGet,
+  ctx?: CheckCtx,
 ): [string, null] | [null, string] {
   const matches = [...template.matchAll(B64_TPL)];
   if (template.includes("{b64(") && !matches.length) return [null, "check.value: {b64( template never closes"];
   let out = "";
   let pos = 0;
   for (const m of matches) {
-    out += template.slice(pos, m.index!);
-    const [resolved, why] = expandEnvVars(m[1].replaceAll("{key}", key), env, "check.value");
+    const [lit, w0] = fillCtx(template.slice(pos, m.index!), ctx, "check.value");
+    if (lit === null) return [null, w0!];
+    out += lit;
+    const [inner, w1] = fillCtx(m[1], ctx, "check.value");
+    if (inner === null) return [null, w1!];
+    const [resolved, why] = expandEnvVars(inner.replaceAll("{key}", key), env, "check.value");
     if (resolved === null) return [null, why!];
     out += b64Utf8(resolved);
     pos = m.index! + m[0].length;
   }
-  out += template.slice(pos);
-  return [out.replaceAll("{key}", key), null];
+  const [rest, w2] = fillCtx(template.slice(pos), ctx, "check.value");
+  if (rest === null) return [null, w2!];
+  return [(out + rest).replaceAll("{key}", key), null];
 }
 
 /** A check the extension runs (check host not baked into the helper): templates that need env vars or
@@ -106,17 +228,28 @@ export function preExpandForExtension(
   recipe: Obj,
   key: string,
   env: EnvGet = denoEnvGet,
+  ctx?: CheckCtx,
 ): [Obj, null] | [null, string] {
   const chk = recipe?.check;
   if (!chk) return [recipe, null];
   const rawUrl = String(chk.url ?? "");
   const raw = String(chk.value ?? "Bearer {key}");
-  if (!rawUrl.includes("$") && !raw.includes("$") && !raw.includes("{b64(")) return [recipe, null];
-  const [url, urlWhy] = expandEnvVars(rawUrl, env, "check.url");
+  const hv = JSON.stringify(chk.headers ?? "");
+  const tpl = (t: string) => t.includes("$") || t.includes("{var:") || t.includes("{profileEmail}");
+  if (!tpl(rawUrl) && !tpl(raw) && !tpl(hv) && !raw.includes("{b64(") && !rawUrl.includes("{key}")) {
+    return [recipe, null];
+  }
+  const [url, urlWhy] = expandCheckUrl(rawUrl, key, ctx, env);
   if (url === null) return [null, urlWhy!];
-  const [value, why] = raw.includes("{b64(") ? expandCheckValue(raw, key, env) : expandEnvVars(raw, env, "check.value");
+  const [envd, envWhy] = raw.includes("{b64(") ? [raw, null] : expandEnvVars(raw, env, "check.value");
+  if (envd === null) return [null, envWhy!];
+  const [value, why] = raw.includes("{b64(") || envd.includes("{var:") || envd.includes("{profileEmail}")
+    ? expandCheckValue(envd, key, env, ctx)
+    : [envd, null];
   if (value === null) return [null, why!];
-  return [{ ...recipe, check: { ...chk, url, value } }, null];
+  const [withH, hWhy] = expandCheckHeaders({ ...chk, url, value }, ctx);
+  if (!withH) return [null, hWhy!];
+  return [{ ...recipe, check: withH }, null];
 }
 
 /** Is the (already expanded) check.url on the recipe's own domains, as the domain ceiling caps them? The helper asks
@@ -132,8 +265,13 @@ export function checkUrlOnDomains(recipe: Obj | null | undefined, rawUrl?: strin
 /** The recipe a `check` job carries to the extension, or [null, why]: templates expanded here (preExpandForExtension),
  * the URL checked against the ceiling, and `domains` narrowed to the one host the check calls, so the extension's own
  * domain test (checkInExtension) can't be wider than the helper's. */
-export function checkJobRecipe(recipe: Obj, key: string, env: EnvGet = denoEnvGet): [Obj, null] | [null, string] {
-  const [pre, why] = preExpandForExtension(recipe, key, env);
+export function checkJobRecipe(
+  recipe: Obj,
+  key: string,
+  env: EnvGet = denoEnvGet,
+  ctx?: CheckCtx,
+): [Obj, null] | [null, string] {
+  const [pre, why] = preExpandForExtension(recipe, key, env, ctx);
   if (!pre) return [null, why!];
   if (!checkUrlOnDomains(pre, String(recipe?.check?.url ?? ""))) {
     return [null, "the recipe's check.url is not on the recipe's own domains"];
@@ -180,11 +318,15 @@ export async function checkKey(
   key: string,
   fetchFn: typeof fetch = fetch,
   madeUpKey = false,
+  ctx?: CheckCtx,
 ): Promise<Verdict> {
-  const chk = recipe?.check;
+  let chk = recipe?.check;
   if (!chk) return null;
   const rawUrl = String(chk.url ?? "");
-  const [url] = expandEnvVars(rawUrl, denoEnvGet, "check.url");
+  const [url] = expandCheckUrl(rawUrl, key, ctx, denoEnvGet);
+  const [chkH] = expandCheckHeaders(chk, ctx);
+  if (!chkH) return null; // a per-key header value that was never captured: no request, no verdict
+  chk = chkH;
   const ok = url !== null &&
     (checkUrlAllowed(recipe, rawUrl, url) || (madeUpKey && urlOn(url, recipeDomains(recipe!))));
   if (!ok) {
@@ -193,7 +335,7 @@ export async function checkKey(
   const method = chk.method ?? "GET";
   if (method !== "GET" && method !== "POST") return null;
   const raw = String(chk.value ?? "Bearer {key}");
-  const [value] = raw.includes("{b64(") ? expandCheckValue(raw, key) : [raw.replace("{key}", key)];
+  const [value] = expandCheckValue(raw, key, denoEnvGet, ctx);
   if (value === null) return null; // a template needed an env var that isn't set (or is malformed): no request, no verdict
   const headers: Record<string, string> = { ...checkExtraHeaders(chk), [chk.header ?? "Authorization"]: value };
   let body: string | undefined;

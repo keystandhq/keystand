@@ -38,7 +38,7 @@ import { shortKeyRegexMin, strictKeyRegexBounds } from "../core/injection.ts";
 import { runErrorText } from "./runerror.ts";
 import { SHORT_KEY_ENGINE } from "../core/recipe/features.ts";
 import { Secret, StoreError } from "./stores/base.ts";
-import { checkHostBaked, checkJobRecipe, checkKey } from "./check.ts";
+import { type CheckCtx, checkHostBaked, checkJobRecipe, checkKey, checkNeedsEmail, cleanCheckVars } from "./check.ts";
 import {
   createRecipe,
   type Driver,
@@ -138,14 +138,20 @@ export function closeFlow(fl: Flow) {
 const envvarOk = (v: unknown) => valid("var", v);
 
 /** The recipe's check, from the helper (baked host) or in the extension (other hosts). */
-export async function checkWith(h: Helper, recipe: any, key: string, site: string): Promise<boolean | null> {
+export async function checkWith(
+  h: Helper,
+  recipe: any,
+  key: string,
+  site: string,
+  ctx?: CheckCtx,
+): Promise<boolean | null> {
   if (!recipe?.check) return null;
-  if (checkHostBaked(recipe.check.url)) return await checkKey(recipe, key, h.o.fetchFn);
+  if (checkHostBaked(recipe.check.url)) return await checkKey(recipe, key, h.o.fetchFn, false, ctx);
   const rt = await h.route(null, site);
   if (!rt.target && !h.connected().length) return null;
   // {b64(...)} templates need env (the extension has none); never hand a key to a check off the recipe's own domains
   // (as the domain ceiling caps them); the job's domains are the one host the check calls
-  const [pre, preWhy] = checkJobRecipe(recipe, key);
+  const [pre, preWhy] = checkJobRecipe(recipe, key, undefined, ctx);
   if (!pre) {
     h.log(preWhy!);
     return null;
@@ -657,7 +663,11 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }, onKey: (kid: string
       seen._label = lbl;
       return r;
     };
-    const check = (rc: any, value: string) => checkWith(h, rc, value, site);
+    const check = (rc: any, value: string) =>
+      checkWith(h, rc, value, site, {
+        vars: seen.checkVars ?? null,
+        profileEmail: typeof b.profile === "string" && b.profile.includes("@") ? b.profile : null,
+      });
     let res: Obj;
     try {
       res = await fl.get(site, {
@@ -838,6 +848,13 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }, onKey: (kid: string
             if (lu) e.siteRecord.listUrl = lu;
           }
           if (typeof seen.account === "string" && seen.account) e.ownerAccountId ??= seen.account;
+          // non-secret facts the recipe's check needs (docs/recipes.md "Per-key values in checks"): the values the run
+          // read by the recipe's own labels (short, letters/digits/dash only), and the profile email a template names
+          const cv = cleanCheckVars(seen.checkVars, recipe);
+          if (cv) e.checkVars = cv;
+          if (checkNeedsEmail(recipe) && typeof b.profile === "string" && b.profile.includes("@")) {
+            e.checkEmail = b.profile;
+          }
         });
         res.siteRecord = pinned || existingPin;
         if (seen.rehearsal && seen.rehearsal.found !== true) {

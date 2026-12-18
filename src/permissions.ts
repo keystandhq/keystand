@@ -29,6 +29,10 @@ export const HELPER_NEXT = `127.0.0.1:${NEXT_PORT}`;
  * recipe whose check host isn't here is checked by the extension (a `check` job), never by the helper. */
 export const CHECK_HOSTS: readonly string[] = [
   "api.lmnr.ai",
+  "api.hyperbolic.xyz",
+  "api.upstash.com",
+  "api.maptiler.com",
+  "cloud.langfuse.com",
   "api.emailoctopus.com",
   "api.ngrok.com",
   "api.sambanova.ai",

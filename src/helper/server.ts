@@ -35,7 +35,7 @@ import { v1ToV2, v2ToV1 } from "../core/recipe/convert.ts";
 import type { Registry } from "../core/recipe/lint_v2.ts";
 import type { Obj } from "../core/recipe/lint_v1.ts";
 import { NEXT_PORT } from "../permissions.ts";
-import { checkHostBaked, checkJobRecipe, checkKey, type Verdict } from "./check.ts";
+import { type CheckCtx, checkCtxOf, checkHostBaked, checkJobRecipe, checkKey, type Verdict } from "./check.ts";
 import { readRecovery } from "./recovery.ts";
 import { pullFeed, type PullResult } from "./feedpull.ts";
 import { renderScope, scopeMissingError } from "../core/scope.ts";
@@ -1756,7 +1756,7 @@ export class Helper {
       else {
         const [key, err] = await this.readForCheck(e);
         if (key === null) why = err;
-        else [ok, why] = await this.verdictFor(recipe, key, site);
+        else [ok, why] = await this.verdictFor(recipe, key, site, checkCtxOf(e));
         if (ok === null && !why) why = "the check endpoint didn't give a clear answer";
       }
       verdicts.set(e.id, [ok, why]);
@@ -1824,14 +1824,14 @@ export class Helper {
   }
 
   /** One check verdict for a value: the helper's own fetch for a baked host, else the extension. */
-  async verdictFor(recipe: Obj, key: string, site: string): Promise<[Verdict, string | null]> {
+  async verdictFor(recipe: Obj, key: string, site: string, ctx?: CheckCtx): Promise<[Verdict, string | null]> {
     const blk = await this.blockedFor(site, { recipe });
     if (blk) return [null, `not checked: ${site} is blocked (${blk.reason})`]; // the key is never sent
-    if (checkHostBaked(recipe.check.url)) return [await checkKey(recipe, key, this.o.fetchFn), null];
+    if (checkHostBaked(recipe.check.url)) return [await checkKey(recipe, key, this.o.fetchFn, false, ctx), null];
     const rt = await this.route(null, site);
     // {b64(...)} templates need env (the extension has none); a check.url off the recipe's domains (as the domain
     // ceiling caps them) refuses: the key never leaves the helper
-    const [pre, preWhy] = checkJobRecipe(recipe, key);
+    const [pre, preWhy] = checkJobRecipe(recipe, key, undefined, ctx);
     const r = !pre
       ? { error: preWhy! }
       : rt.target || this.connected().length

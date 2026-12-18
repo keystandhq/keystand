@@ -119,13 +119,13 @@ export const STEP_KEYS: Record<string, Set<string>> = {
 export const REVEAL_KEYS = new Set(["text", "selector", "scope"]);
 export const CONFIRM_TYPE_RE = /^(?:\{label\}|\{siteLabel\}|[A-Za-z]{1,20})$/;
 export const EXPIRY_KEYS = new Set(["days", "note"]);
-export const CHECK_KEYS = new Set(["url", "header", "value", "method", "body", "bodyType", "headers", "note"]);
+export const CHECK_KEYS = new Set(["url", "header", "value", "method", "body", "bodyType", "headers", "vars", "note"]);
 
 // check.headers: a few extra, fixed, non-secret request headers some APIs require (Runway: X-Runway-Version). Names
 // from a narrow pattern, never one the client or the auth header owns; values literal (no {key}, no $ENV, no
 // template), short and plain. The key only ever goes in check.header / check.value.
 export const CHECK_HEADER_NAME_RE = /^[A-Za-z][A-Za-z0-9-]{1,40}$/;
-export const CHECK_HEADER_VALUE_RE = /^[A-Za-z0-9 ._:\/=,;+-]{1,100}$/;
+export const CHECK_HEADER_VALUE_RE = /^(?:[A-Za-z0-9 ._:\/=,;+-]|\{var:[A-Za-z][A-Za-z0-9]{0,30}\}){1,100}$/;
 const CHECK_HEADER_RESERVED =
   /^(authorization|proxy-.*|cookie|set-cookie|host|content-length|content-type|transfer-encoding|connection|user-agent|origin|referer|sec-.*|x-forwarded-.*|x-real-ip|forwarded|te|upgrade|keep-alive|expect)$/i;
 export function checkHeadersProblems(h: unknown, authHeader: string): string[] {
@@ -145,6 +145,47 @@ export function checkHeadersProblems(h: unknown, authHeader: string): string[] {
       );
     }
   }
+  return E;
+}
+/** check.vars: {name: {from: "page", near: "label words", match?: "regex"}} or {from: "url", match: "regex with a group"}: at most 3 non-secret values read from the
+ * page after the mint; every `{var:name}` the check uses is declared, and every declared var is used. */
+export function checkVarsProblems(v: unknown, used: Set<string>): string[] {
+  const E: string[] = [];
+  const names = isObj(v) ? Object.keys(v) : [];
+  if (v !== undefined && v !== null && !isObj(v)) return ["check.vars: an object of name -> {from, near}"];
+  if (names.length > 3) E.push("check.vars: at most 3");
+  for (const n of names) {
+    const d = (v as Obj)[n];
+    if (!/^[A-Za-z][A-Za-z0-9]{0,30}$/.test(n)) E.push(`check.vars: bad name '${n.slice(0, 40)}'`);
+    if (!isObj(d) || (d.from !== "page" && d.from !== "url")) {
+      E.push(`check.vars.${n.slice(0, 40)}: from must be "page" or "url"`);
+      continue;
+    }
+    for (const k of Object.keys(d)) {
+      if (!["from", "near", "match"].includes(k)) E.push(`check.vars.${n.slice(0, 40)}: unknown field '${k}'`);
+    }
+    if (d.from === "url") {
+      if (!isStr(d.match) || !/\((?!\?)/.test(d.match)) {
+        E.push(`check.vars.${n.slice(0, 40)}.match: a regex with one capture group, run on the page address`);
+      }
+      if ("near" in d) E.push(`check.vars.${n.slice(0, 40)}: near is only for from "page"`);
+    } else if (!isStr(d.near) || d.near.length < 3 || d.near.length > 40 || /[\r\n]/.test(d.near)) {
+      E.push(`check.vars.${n.slice(0, 40)}.near: the label words next to the value (3 to 40 characters)`);
+    }
+    if ("match" in d) {
+      if (!isStr(d.match) || d.match.length > 60) {
+        E.push(`check.vars.${n.slice(0, 40)}.match: a regex of at most 60 characters`);
+      } else {
+        try {
+          new RegExp(d.match);
+        } catch {
+          E.push(`check.vars.${n.slice(0, 40)}.match: not a valid regex`);
+        }
+      }
+    }
+  }
+  for (const u of used) if (!names.includes(u)) E.push(`check: {var:${u.slice(0, 40)}} is not declared in check.vars`);
+  for (const n of names) if (!used.has(n)) E.push(`check.vars.${n.slice(0, 40)}: declared but never used`);
   return E;
 }
 /** revoke.unsupported: one short plain sentence for the person (no URL, no line break, no second sentence). */
@@ -952,9 +993,19 @@ export function lintTail(c: Ctx): void {
       }
       for (const k of ["header", "value", "body"]) {
         for (const m of findAll(PLACEHOLDER_RE_G, pyStr(truthy(chk[k]) ? chk[k] : ""))) {
-          if (m[0] !== "{key}") W.push(`check.${k}: unsupported placeholder ${m[0]}`);
+          if (m[0] !== "{key}" && m[0] !== "{profileEmail}" && !m[0].startsWith("{var:")) {
+            W.push(`check.${k}: unsupported placeholder ${m[0]}`);
+          }
         }
       }
+      if (isStr(chk.url) && (chk.url.match(/^[a-z]+:\/\/[^/?#]*/i)?.[0] ?? chk.url).includes("{key}")) {
+        E.push("check.url: {key} may sit in the path or query, never in the host");
+      }
+      const usedVars = new Set<string>();
+      for (const t of [chk.url, chk.value, ...(isObj(chk.headers) ? Object.values(chk.headers) : [])]) {
+        if (isStr(t)) { for (const m of t.matchAll(/\{var:([A-Za-z0-9]*)\}/g)) usedVars.add(m[1]); }
+      }
+      E.push(...checkVarsProblems(chk.vars, usedVars));
       if ("headers" in chk) {
         E.push(...checkHeadersProblems(chk.headers, isStr(chk.header) ? chk.header : "Authorization"));
       }

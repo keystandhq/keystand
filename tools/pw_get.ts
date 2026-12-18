@@ -91,6 +91,7 @@ export interface GetResult {
   pin?: RunResult["pin"];
   rehearsal?: RunResult["rehearsal"];
   siteKeyIdHint?: RunResult["siteKeyIdHint"];
+  checkVars?: RunResult["checkVars"];
   /** what was in the way when the run failed (counts and fixed words); a native prompt's kind */
   layers?: RunResult["layers"];
   prompt?: string;
@@ -440,6 +441,7 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
     if (r.pin) out.pin = r.pin;
     if (r.rehearsal) out.rehearsal = r.rehearsal;
     if (r.siteKeyIdHint) out.siteKeyIdHint = r.siteKeyIdHint;
+    if (r.checkVars) out.checkVars = r.checkVars;
     if (r.layers) out.layers = r.layers;
     if (r.prompt) out.prompt = r.prompt;
     if (r.human) out.human = r.human;
