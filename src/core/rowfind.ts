@@ -1,0 +1,165 @@
+// Which row on a site's keys list is our key (docs/revoke-simple.md; decided 2026-12-18 by the maintainer).
+// Plain tools, in order; the first tool that points at exactly one row wins; several rows on one tool go to whichever has
+// the most tools agreeing; a tie is refused with the candidates listed. No veto, no similarity bands, no nonce.
+// Pure: strings in, a decision out. It never sees a key: only names, masks the site shows, ids and row words.
+
+/** What the page shows of one row: every string it holds, each on its own (text nodes, aria-labels, titles, data
+ * attributes, link targets), plus the row's whole text. */
+export interface RowEvidence {
+  index: number;
+  pieces: string[];
+  /** the masked display the page read from the row, if any */
+  display?: string | null;
+}
+
+/** What the ledger knows about the key. */
+export interface Known {
+  siteKeyId?: string | null;
+  name?: string | null;
+  display?: string | null;
+  /** where the new row was in the list at the mint: its index and the row count then */
+  position?: { index: number; count: number } | null;
+}
+
+export type Tool = "id" | "name-whole" | "name-cut" | "name" | "mask" | "new-row" | "only-row";
+/** The order the tools are tried in. */
+export const ORDER: Tool[] = ["id", "name-whole", "name-cut", "name", "mask", "new-row", "only-row"];
+const WEIGHT: Record<Tool, number> = {
+  id: 1,
+  "name-whole": 0.6,
+  "name-cut": 0.45,
+  name: 0.3,
+  mask: 0.4,
+  "new-row": 0.2,
+  "only-row": 0.15,
+};
+/** A match counts as clear (no question) when one of these agreed. A partial name alone (ours inside a longer name) and
+ * the position tools are below the bar. */
+export const CLEAR: Tool[] = ["id", "name-whole", "name-cut", "mask"];
+/** What says a row is still ours after a delete (a lookalike with a longer name is not). */
+export const STILL_OURS: Tool[] = ["id", "name-whole", "name-cut", "mask"];
+
+export interface Pick {
+  index: number;
+  tools: Tool[];
+  score: number;
+  /** the tool that chose it first */
+  by: Tool;
+}
+export type Decision =
+  | { action: "pick"; pick: Pick; clear: boolean }
+  | { action: "tie"; candidates: Pick[] }
+  | { action: "none" };
+
+/** Lower case, no zero-width or other invisible format characters, one space for any run of white space. */
+export function norm(s: string): string {
+  return String(s ?? "").normalize("NFKC").replace(/[\p{Cf}]/gu, "").toLowerCase().replace(/\s+/g, " ").trim();
+}
+const squash = (s: string) => norm(s).replace(/\s+/g, "");
+const NAME_CHAR = /[\p{L}\p{N}\p{M}\p{Pd}_]/u;
+const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** Is `name` in `piece` with no name character drawn against it (not "ours-2", not "xours")? */
+export function wholeIn(piece: string, name: string): boolean {
+  const t = norm(piece), n = norm(name);
+  if (!n) return false;
+  for (let i = t.indexOf(n); i >= 0; i = t.indexOf(n, i + 1)) {
+    const b = t[i - 1] ?? "", a = t[i + n.length] ?? "";
+    if (b && NAME_CHAR.test(b)) continue;
+    if (a && NAME_CHAR.test(a)) continue;
+    if (/^[.:/@+~][\p{L}\p{N}]/u.test(t.slice(i + n.length, i + n.length + 2))) continue;
+    return true;
+  }
+  return false;
+}
+
+/** The start of our name followed by an ellipsis ("keystand-k-dee…"): a truncated name. 8+ characters of it, or all of it. */
+export function cutIn(piece: string, name: string): boolean {
+  const n = norm(name), t = norm(piece);
+  if (n.length < 8) return false;
+  const re = /([^\s…]{8,}?)(?:…|\.{2,})/gu;
+  for (const m of t.matchAll(re)) {
+    const start = m[1];
+    if (n.startsWith(start) && start.length < n.length) return true;
+  }
+  return false;
+}
+
+/** The mask the ledger kept fits what the row shows (equal, half of a one-piece mask, or inside a piece). */
+function maskFits(row: RowEvidence, display: string): boolean {
+  const d = squash(display);
+  if (d.length < 5) return false;
+  if (row.display && squash(row.display) === d) return true;
+  if (row.display) {
+    const r = squash(row.display);
+    const m = /^(.*?[•*·●]{3,})(?:\.{3}|…)(.+)$/u.exec(r);
+    if (m && (d === m[1] || d === "..." + m[2] || d === "…" + m[2])) return true;
+  }
+  return row.pieces.some((p) => squash(p).includes(d));
+}
+
+/** Which tools point at each row. */
+export function toolsFor(rows: RowEvidence[], k: Known): Map<number, Tool[]> {
+  const out = new Map<number, Tool[]>();
+  const name = norm(k.name ?? "");
+  const id = String(k.siteKeyId ?? "").trim();
+  for (const r of rows) {
+    const t: Tool[] = [];
+    if (id.length >= 6 && r.pieces.some((p) => new RegExp(`(^|[^A-Za-z0-9])${esc(id)}($|[^A-Za-z0-9])`).test(p))) {
+      t.push("id");
+    }
+    if (name) {
+      const whole = r.pieces.some((p) => wholeIn(p, name));
+      const cut = r.pieces.some((p) => cutIn(p, name));
+      // anywhere: also glued to a prefix or suffix, or split by white space inside the row's text
+      const any = whole || cut || r.pieces.some((p) => squash(p).includes(squash(name)));
+      if (whole) t.push("name-whole");
+      if (cut) t.push("name-cut");
+      if (any) t.push("name");
+    }
+    if (k.display && maskFits(r, k.display)) t.push("mask");
+    if (k.position && k.position.count === rows.length && k.position.index === r.index) t.push("new-row");
+    if (rows.length === 1) t.push("only-row");
+    out.set(r.index, ORDER.filter((x) => t.includes(x)));
+  }
+  return out;
+}
+
+const scoreOf = (tools: Tool[]) => Math.min(1, Math.round(tools.reduce((s, t) => s + WEIGHT[t], 0) * 100) / 100);
+
+export function decide(rows: RowEvidence[], k: Known): Decision {
+  const tools = toolsFor(rows, k);
+  const pick = (index: number, by: Tool): Pick => {
+    const t = tools.get(index) ?? [];
+    return { index, tools: t, score: scoreOf(t), by };
+  };
+  for (const tool of ORDER) {
+    const hits = rows.filter((r) => tools.get(r.index)!.includes(tool));
+    if (!hits.length) continue;
+    // the name tools are one family: whole, cut or partial all say "our name is in the row"; a partial name in one row is
+    // not outranked by nothing, and a whole one outranks it through the count below
+    if (hits.length === 1) {
+      const p = pick(hits[0].index, tool);
+      return { action: "pick", pick: p, clear: p.tools.some((x) => CLEAR.includes(x)) };
+    }
+    const ranked = hits.map((r) => pick(r.index, tool)).sort((a, b) => b.score - a.score);
+    const best = ranked.filter((p) => p.tools.length === ranked[0].tools.length && p.score === ranked[0].score);
+    if (best.length === 1) {
+      return { action: "pick", pick: best[0], clear: best[0].tools.some((x) => CLEAR.includes(x)) };
+    }
+    return { action: "tie", candidates: best };
+  }
+  return { action: "none" };
+}
+
+/** Is our row (or a row that still looks like it) on the list? After a delete: only a row that shows our id, our name
+ * whole or cut, or our mask counts; a longer name beside it does not. */
+export function stillOurs(rows: RowEvidence[], k: Known): boolean {
+  const tools = toolsFor(rows, k);
+  return rows.some((r) => tools.get(r.index)!.some((t) => STILL_OURS.includes(t)));
+}
+
+/** Row words for a report: cut short, anything key-like replaced. Never a key. */
+export function words(s: string): string {
+  return String(s ?? "").replace(/[A-Za-z0-9_\-.]{24,}/g, "[KEY]").replace(/\s+/g, " ").trim().slice(0, 80);
+}

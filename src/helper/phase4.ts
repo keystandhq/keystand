@@ -41,6 +41,7 @@ import { checkHostBaked, checkJobRecipe, checkKey } from "./check.ts";
 import {
   createRecipe,
   type Driver,
+  finderKnown,
   foundKeyCard,
   isFoundKey,
   jobMinEngine,
@@ -55,17 +56,16 @@ import {
   revokeGate,
   revokeJobArgs,
   revokeTrusted,
+  revokeUnsupportedOf,
   rowTextIs,
   scrubKey,
-  similarKnown,
-  similarRows,
   siteRecord,
   textIdFor,
   validateKey,
   valueKnownOf,
 } from "./sitekeys.ts";
 import { gatedApprove } from "./phase3.ts";
-import { decideMatch, type Scored, scoreRows, similarityMarker } from "../core/similarity.ts";
+import { decide } from "../core/rowfind.ts";
 import { KEY_TYPES } from "../generated/sites.ts";
 import { manualOpenRoute, manualSlot, mintStepIndex, newToken, saveSlot } from "./manual.ts";
 import type { Helper } from "./server.ts";
@@ -406,6 +406,14 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }, onKey: (kid: string
     if (!b.new) return [400, { error: "create is only for a new key" }];
     const [cr, why] = createRecipe(recipe);
     if (!cr) return [400, { error: why }];
+    // a regenerate-only site's rotation is Playwright-only; the extension refuses it, unstarted (nothing was pressed)
+    if (recipe.regenerate && !pwBrowser) {
+      return [409, {
+        error:
+          `${site}: regenerating the key runs only through Playwright: keystand pair playwright. Nothing was clicked`,
+        kind: "regenerate_needs_playwright",
+      }];
+    }
     recipe = cr;
   }
   // The Cloudflare token creator goes only to the recovery store (Keychain / secret-tool), never to .env or another
@@ -848,6 +856,16 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }, onKey: (kid: string
 }
 
 // ---------------------------------------------------------------- revoke on the site
+/** Keep the ledger's `revokeUnsupported` note (the recipe's sentence) in step with the recipe, so `list` can say
+ * "cannot be revoked here" without resolving recipes. Writes only when it changes; touches nothing else. */
+export async function stampRevokeUnsupported(fl: Flow, e: Obj, sentence: string | null): Promise<void> {
+  if ((e.revokeUnsupported ?? null) === sentence) return;
+  await fl.ledger.update(e.id, (x) => {
+    if (sentence) x.revokeUnsupported = sentence;
+    else delete x.revokeUnsupported;
+  }).catch(() => {});
+}
+
 /** Revoke one key on its site: the decision table (§3.4), approvals, the row-scoped revoke job, then every copy. */
 export async function revokeRoute(h: Helper, b: Obj): Promise<Res> {
   return await revokeWith(h, b, false);
@@ -882,6 +900,36 @@ export async function revokeWith(
         }),
         reason: amb ? "ambiguous" : "not_found",
       }];
+    }
+    // Early answers, before any approval, job, browser or store; nothing else changes. Not for a key already revoked.
+    if (e.status !== "revoked") {
+      const [rrecipe] = await resolveRecipe(e.site, { ...h.o.places, warn: () => {} });
+      // A recipe that says the site can't delete its keys (`revoke.unsupported`): answer with its sentence. The
+      // ledger row stays as it is (only a note that `list` shows).
+      const sentence = revokeUnsupportedOf(rrecipe);
+      await stampRevokeUnsupported(fl, e, sentence);
+      if (sentence) {
+        return [200, {
+          ...result("needs_human", { entry: e, site: e.site, action: "refused", notes: [sentence] }),
+          reason: "revoke_unsupported",
+          message: sentence,
+          key: keyFlags(e),
+        }];
+      }
+      // a regenerate-only site (recipe.oneKey + regenerate): the site has no delete. Pressing Regenerate replaces the
+      // key, it doesn't remove one, so a revoke never presses it.
+      if (rrecipe?.oneKey === true && rrecipe.regenerate) {
+        return [200, {
+          ...result("error", {
+            entry: e,
+            site: e.site,
+            error: `${e.site} has no delete: its only way to change the key is Regenerate, which replaces the key ` +
+              `rather than removing it. Nothing was clicked. To replace it: keystand rotate ${e.id}`,
+          }),
+          reason: "no_delete_regenerate_only",
+          key: keyFlags(e),
+        }];
+      }
     }
     const lastUsed = lastUsedMs(e);
     const breaks: string[] = [];
@@ -1006,30 +1054,14 @@ export async function revokeWith(
       await fl.addEvent(e.id, "revoke approved at the terminal", "(a key Keystand didn't make)").catch(() => {});
     }
     const named = typeof b.profile === "string" && b.profile ? b.profile : null; // revoke --profile
-    // A person at a real terminal said yes to the one row they were shown (the CLI sends this only after asking them, never
-    // with --json, never from a flag or a setting): it covers the row with that fingerprint and no other.
-    // It needs the one-time nonce the helper handed to the terminal prompt for THIS key and THIS row (below), once.
-    let confirmFp: string | null = null;
-    if (b.terminal_confirm === true) {
-      confirmFp = takeNonce(e.id, b.confirm_fp, b.confirm_nonce);
-      if (!confirmFp) {
-        return [200, {
-          ...result("needs_human", {
-            entry: e,
-            site: e.site,
-            error:
-              "the yes for this row is not valid (no terminal prompt asked for it, or it was used or has expired). Nothing was deleted",
-            human: human(
-              "Run this yourself in a terminal; it shows the row and asks you to type yes",
-              `keystand revoke ${e.id}`,
-            ),
-          }),
-          reason: "confirm_invalid",
-          key: flags,
-          blast,
-        }];
-      }
-    }
+    // The one "are you sure" (docs/revoke-simple.md), asked only when the best row is a low-probability match: answered by a
+    // person at a terminal (sure_by person), by --sure (flag), or by a trusted revoke_approval setting. A popup click or
+    // plain --yes is the revoke's own consent, not this answer. Nothing else: no nonce, no terminal-only gate.
+    const sure: string | null = b.sure === true
+      ? (b.sure_by === "person" ? "person" : "flag")
+      : bySetting
+      ? "setting"
+      : null;
     const out = await revokeOnSite(
       h,
       fl,
@@ -1039,33 +1071,13 @@ export async function revokeWith(
       blast,
       replaceOk,
       named,
-      confirmFp,
-      b.tty === true,
+      sure,
     );
     if (bySetting) out[1].approval = `revoke approved by setting (${bySetting})`;
     return out;
   } finally {
     closeFlow(fl);
   }
-}
-
-// One-time yes tokens (nonces) for "Are you sure?" at a terminal: bound to one key and one row fingerprint, valid a few
-// minutes, used once. In memory only.
-const NONCES = new Map<string, { id: string; fp: string; exp: number }>();
-export function issueNonce(id: string, fp: string): string {
-  const now = Date.now();
-  for (const [k, v] of NONCES) if (v.exp < now) NONCES.delete(k);
-  const n = crypto.randomUUID();
-  NONCES.set(n, { id, fp, exp: now + 5 * 60_000 });
-  return n;
-}
-/** The row fingerprint a valid nonce covers, once; null for an unknown, used, expired or other key's/row's nonce. */
-export function takeNonce(id: string, fp: unknown, nonce: unknown): string | null {
-  if (typeof nonce !== "string" || typeof fp !== "string") return null;
-  const v = NONCES.get(nonce);
-  if (!v) return null;
-  NONCES.delete(nonce); // single use, even when it does not fit
-  return v.id === id && v.fp === fp && v.exp >= Date.now() ? fp : null;
 }
 
 /** The Chrome profile a key's revoke job is sent to: the one that made the key, while it is connected (else the
@@ -1085,11 +1097,10 @@ export async function revokeOnSite(
   blast: Obj = {},
   siteOnly = false,
   named: string | null = null,
-  confirmFp: string | null = null,
-  tty = false,
+  sure: string | null = null,
 ): Promise<Res> {
   const tr: { v: unknown } = { v: null };
-  return withTrace(await revokeOnSiteRun(h, fl, e, cwd, flags, blast, tr, siteOnly, named, confirmFp, tty), tr.v);
+  return withTrace(await revokeOnSiteRun(h, fl, e, cwd, flags, blast, tr, siteOnly, named, sure), tr.v);
 }
 
 async function revokeOnSiteRun(
@@ -1102,14 +1113,16 @@ async function revokeOnSiteRun(
   tr: { v: unknown },
   siteOnly = false,
   named: string | null = null,
-  confirmFp: string | null = null,
-  tty = false,
+  sure: string | null = null,
 ): Promise<Res> {
   const [recipe, meta] = await resolveRecipe(e.site, { ...h.o.places, warn: () => {} });
   const sr = e.siteRecord ?? {};
   const secret = !sr.siteKeyId && e.sha256 ? await fl.readKey(e.id) : null;
-  const [rargs, need, prob] = revokeJobArgs(e, recipe ?? {}, secret ? secret.revealStr() : null);
-  if (rargs?.similar && confirmFp) rargs.similar.confirmFp = confirmFp;
+  // the paired browser decides who runs the job (docs/browser-backend.md); both engines find the row with the simple finder
+  // (docs/revoke-simple.md: src/core/rowfind.ts, mirrored in extension/engine.js)
+  const pwBrowser = await browserIsPlaywright(h.o.home, cwd && isAbsolute(cwd) ? cwd : null);
+  const [rargs, need, prob] = revokeJobArgs(e, recipe ?? {}, secret ? secret.revealStr() : null, true);
+  if (rargs && sure) rargs.sure = true;
   if (prob) {
     return [200, {
       ...result("error", { entry: e, site: e.site, error: prob }),
@@ -1117,8 +1130,6 @@ async function revokeOnSiteRun(
       key: flags,
     }];
   }
-  // the paired browser decides (docs/browser-backend.md): Playwright revokes through its own runner, same job, same rules
-  const pwBrowser = await browserIsPlaywright(h.o.home, cwd && isAbsolute(cwd) ? cwd : null);
   let want = revokeProfile(h, e);
   let pwProfile: string | null = null;
   if (pwBrowser) {
@@ -1204,37 +1215,33 @@ async function revokeOnSiteRun(
       { profile: want, site: e.site, minEngine: need!, seconds: 120 },
     );
   tr.v = r.trace ?? null;
-  const sim = r.errorInfo?.similar ?? null;
-  if (r.error && sim && ["confirm-match", "match-tie", "match-none"].includes(r.errorInfo?.kind)) {
-    // Nothing was pressed. Below the threshold only a person at a real terminal, for this one key, can say yes (never
-    // --yes, --json, a flag, an env var, an agent or a setting); a tie goes to `keystand match --pick`; no like row stops.
-    const kind = r.errorInfo.kind as string;
-    if (sim.top) {
-      await fl.addEvent(e.id, "revoke row not chosen", similarityMarker(sim.top, `${kind}:`)).catch(() => {});
+  const kind0 = r.errorInfo?.kind as string | undefined;
+  if (r.error && ["confirm-match", "match-tie", "match-none"].includes(kind0 ?? "")) {
+    // Nothing was pressed. A low-probability best row asks once ("are you sure"); a tie lists the candidates for
+    // `keystand match <id> --pick`; no row on a list that did not load stops.
+    const f = r.errorInfo?.found;
+    if (f) {
+      await fl.addEvent(e.id, "revoke row not chosen", `${kind0}: ${(f.tools ?? []).join("+")} (${f.score})`).catch(
+        () => {},
+      );
     }
-    const ask = kind === "confirm-match";
+    const ask = kind0 === "confirm-match";
     return [200, {
       ...result("needs_human", {
         entry: e,
         site: e.site,
         error: ask
-          ? "not sure enough which row on the site is this key; a person must say yes to the row shown. Nothing was deleted"
-          : kind === "match-tie"
-          ? "two rows on the site are about as likely to be this key. Nothing was deleted"
-          : "no row on the site looks like this key. Nothing was deleted",
+          ? "the best row on the site is only a low-probability match for this key. Are you sure? Nothing was deleted"
+          : kind0 === "match-tie"
+          ? "several rows on the site match this key equally well. Nothing was deleted"
+          : "no row on the site looks like this key, and the list did not load. Nothing was deleted",
         human: ask
-          ? human(
-            "Run this yourself in a terminal; it shows the row and asks you to type yes",
-            `keystand revoke ${e.id}`,
-          )
+          ? human("Answer the one question: are you sure this row is the key", `keystand revoke ${e.id} --yes --sure`)
           : human("Pick the row yourself, in a terminal", `keystand match ${e.id} --pick`),
       }),
-      reason: ask ? "confirm_match" : kind === "match-tie" ? "match_tie" : "match_none",
-      // the row's fingerprint and the one-time nonce go only to the terminal prompt (the CLI asks for them with `tty`, a real
-      // TTY on both streams, a human driver, no --json); an agent's answer carries neither
-      similar: ask && tty && sim.top?.fp
-        ? { ...sim, confirm_nonce: issueNonce(e.id, sim.top.fp) }
-        : { ...sim, ...(sim.top ? { top: { ...sim.top, fp: null } } : {}) },
+      reason: ask ? "confirm_match" : kind0 === "match-tie" ? "match_tie" : "match_none",
+      ...(f ? { found: f } : {}),
+      ...(Array.isArray(r.errorInfo?.candidates) ? { candidates: r.errorInfo.candidates } : {}),
       key: flags,
       blast,
     }];
@@ -1265,23 +1272,69 @@ async function revokeOnSiteRun(
     }];
   }
   const d = r.data ?? {};
-  // the row was chosen by the similarity rule (or a person's yes to it): the score is not the ledger's display, so the
-  // display equality below does not apply; the marker goes in the key's history and the result
-  const simMark = rargs!.similar && d.similar?.top
-    ? similarityMarker(
-      d.similar.top,
-      confirmFp ? "matched by similarity, confirmed by a person at the terminal:" : "matched by similarity",
-    )
+  // the simple finder chose the row (docs/revoke-simple.md): what it used goes in the key's history and the answer. The
+  // ledger's display and row text are only two of its tools, so no equality is demanded of them here.
+  const found = d.found ?? null;
+  const confirmed = found && !found.clear ? (sure === "person" ? "person" : sure ? "flag" : "none") : "none";
+  const foundMark = found
+    ? `matched by ${(found.tools ?? []).join("+") || "finder"} (score ${found.score}${
+      found.clear ? "" : `, low probability, confirmed: ${confirmed}`
+    })`
     : null;
-  if (simMark) await fl.addEvent(e.id, "revoke row chosen", simMark).catch(() => {});
-  if (rargs!.similar?.confirmFp) {
-    // a person said yes to the row they were shown (its words are in the marker); it need not show the recorded display
-  } else if ("rowText" in rargs!) {
-    if (d.rowText !== rargs!.rowText) {
-      return [500, { error: "clicked row wasn't matched by our row text. Check the site!" }];
+  if (foundMark) await fl.addEvent(e.id, "revoke row chosen", foundMark).catch(() => {});
+  if (d.alreadyGone === true) {
+    // the keys list loaded and no row looks like our key: it is gone from the site (deleted there, by hand or by another
+    // run). Recorded as revoked with that note; the stored copies are cleared by the same marker+id rule as any revoke.
+    await fl.addEvent(e.id, "revoke row chosen", "not found on the site, assumed already deleted").catch(() => {});
+    if (siteOnly) {
+      return [200, {
+        ...result("ok", { action: "revoked-on-site", site: e.site, entry: e, delivered: [], pending: [] }),
+        reason: null,
+        alreadyGone: true,
+        key: flags,
+        blast,
+      }];
     }
-  } else if ((d.display ?? null) !== (sr.display ?? null)) { // as Python: even a row pinned by the site's own id
-    return [500, { error: `clicked row shows ${d.display}, expected ${sr.display}. Check the site!` }];
+    const proj0 = cwd ? await Project.at(fl.cfg, { start: cwd }) : new Project();
+    const [deleted0, pending0] = await fl.cleanup(e.id, proj0);
+    return [200, {
+      ...result(pending0.length ? "partial" : "ok", {
+        action: "revoked",
+        site: e.site,
+        entry: e,
+        delivered: deleted0,
+        pending: pending0,
+        notes: ["not found on the site, assumed already deleted"],
+        human: pending0.length
+          ? human(`${pending0[0].store}: ${pending0[0].fix || pending0[0].message}`, "keystand sync")
+          : null,
+      }),
+      reason: null,
+      alreadyGone: true,
+      matchedBy: "not found on the site, assumed already deleted",
+      confirmed: "none",
+      key: { ...flags, status: "revoked" },
+      blast,
+    }];
+  }
+  if (d.unverified === true) {
+    // the delete was pressed and confirmed; the list never loaded again. Not a failure of the delete: nothing local is
+    // deleted and the ledger is untouched; `keystand check` (key invalid) settles it.
+    return [200, {
+      ...result("partial", {
+        entry: e,
+        site: e.site,
+        action: "revoked-unverified",
+        notes: [
+          "the delete was confirmed on the site but the keys list did not load again to prove it: could not verify",
+        ],
+        human: human("Run the check: an invalid key means the delete worked", `keystand check ${e.id}`),
+      }),
+      reason: "could_not_verify",
+      ...(found ? { found, matchedBy: foundMark, confirmed } : {}),
+      key: flags,
+      blast,
+    }];
   }
   if (keyStatus) {
     // the runner's word is never enough for an expiry: only the key answering 401 twice counts
@@ -1347,14 +1400,7 @@ async function revokeOnSiteRun(
     display: d.display ?? null,
     key: { ...flags, status: "revoked" },
     blast,
-    ...(simMark
-      ? {
-        matchedBy: simMark,
-        similar: d.similar,
-        similarity: d.similar.top.score,
-        confirmed: confirmFp ? "person" : "none",
-      }
-      : {}),
+    ...(found ? { found, matchedBy: foundMark, score: found.score, confirmed } : {}),
   }];
 }
 
@@ -1488,22 +1534,32 @@ export async function matchRoute(h: Helper, b: Obj): Promise<Res> {
         x.status = "revoked-on-site";
       });
     }
-    // the similarity rule's view of the same rows (docs/invariants.md "Revoke"): a score per row, the best two, what would
-    // happen. Metadata only; recorded in the key's history. `keystand match` shows it.
-    const scored = scoreRows(similarRows(rows, e), similarKnown(e));
-    const dec = decideMatch(scored);
-    const seenAs = (x: Scored | null) =>
-      x ? { score: x.score, signals: x.signals, row: scrubKey(rows[x.index]?.text ?? null, key) } : null;
-    const similarity = { action: dec.action, top: seenAs(dec.top), second: seenAs(dec.second) };
-    if (dec.top) {
-      await fl.addEvent(e.id, "match scored by similarity", similarityMarker(dec.top, `${dec.action}:`)).catch(
-        () => {},
-      );
+    // the simple finder's view of the same rows (docs/revoke-simple.md): the tools that point at each row and what a
+    // revoke would do. Metadata only; recorded in the key's history. `keystand match` shows it.
+    const ev = rows.map((r, index) => ({ index, pieces: [String(r.text ?? "")], display: r.display ?? null }));
+    const dec = decide(ev, finderKnown(e));
+    const finder = dec.action === "pick"
+      ? {
+        action: dec.clear ? "delete" : "ask",
+        tools: dec.pick.tools,
+        score: dec.pick.score,
+        row: scrubKey(rows[dec.pick.index]?.text ?? null, key),
+      }
+      : dec.action === "tie"
+      ? { action: "tie", candidates: dec.candidates.map((c) => scrubKey(rows[c.index]?.text ?? null, key)) }
+      : { action: "none" };
+    if (dec.action === "pick") {
+      await fl.addEvent(
+        e.id,
+        "match scored by similarity",
+        `${finder.action}: ${dec.pick.tools.join("+")} (${dec.pick.score})`,
+      )
+        .catch(() => {});
     }
     return [200, {
       ok: true,
       data: {
-        similarity,
+        finder,
         rows: rows.length,
         matchedBy: how[0],
         confidence: how[1],

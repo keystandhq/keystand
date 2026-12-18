@@ -207,6 +207,14 @@ export const ENGINE_FEATURES: FeatureRow[] = [
     test: (r) => "oneKey" in r || "create" in r,
   },
   {
+    // Engine 14: a regenerate-only one-key site (recipe.regenerate). Rotation presses its button once; the Playwright
+    // runner implements it, the extension path refuses such a rotation unstarted (the helper says so).
+    engine: REVOKE_PROOF_ENGINE,
+    name: "oneKey / regenerate",
+    paths: ["regenerate"],
+    test: (r) => "regenerate" in r,
+  },
+  {
     // Engine 13: a first-time setup step (a new account's "create an organization" page) that runs when its control is
     // on the page and is skipped when it isn't. Engine 12 would fail the step on an account that has already done it.
     engine: OPTIONAL_STEP_ENGINE,
@@ -293,6 +301,8 @@ export function publishGate(r: Obj, cap: number): number {
  */
 export const UNGATED: string[] = [
   // Playwright runner only; an engine that does not know it opens keysPage, finds no row and refuses the revoke
+  // the helper answers a revoke with this sentence before any job exists: no engine runs it
+  "revoke.unsupported",
   "revoke.openVia",
   "revoke.listSelector",
   // v1 step fields every engine reads (action itself is core; a value gate may still apply)

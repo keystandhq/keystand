@@ -166,18 +166,19 @@ pwTest({
 });
 
 pwTest({
-  name: "keystand revoke (playwright): the ledger's display on no row presses nothing",
+  name: "keystand revoke (playwright): the ledger's display on no row: our name is in one row, so that row is deleted",
   ignore: !HAVE,
   async fn() {
+    // old rule refused (the mask is no row's); loosened 2026-12-18: the name tool finds the row (docs/revoke-simple.md)
     const r = await keystandRevoke({ ...plain, siteRecord: { display: "dg_...zzzz", rowBy: "display" } });
-    assert(r.body.status !== "ok", JSON.stringify(r.body));
-    assertEquals([r.pressed, r.stored.status], [null, "active"]);
+    assertEquals(r.body.status, "ok", JSON.stringify(r.body));
+    assertEquals([r.pressed, r.stored.status], ["ours", "revoked"]);
   },
 });
 
 pwTest({
   name:
-    "keystand revoke (playwright): a site key id whose row shows another masked key than the ledger's presses nothing",
+    "keystand revoke (playwright): a site key id whose row shows another masked key than the ledger's: the id and the name agree, so it is deleted",
   ignore: !HAVE,
   async fn() {
     const html = PLAIN.replace("<tr id=ours>", '<tr id=ours data-key-id="key_fake01xyz">');
@@ -186,10 +187,9 @@ pwTest({
       html,
       siteRecord: { siteKeyId: "key_fake01xyz", display: "dg_...nope", rowBy: "siteKeyId" },
     });
-    // the id is the row's but its mask is another key's: capped at 0.3, never deleted without a person (2026-12-18)
-    assertEquals(no.body.status, "needs_human", JSON.stringify(no.body));
-    assertEquals(no.body.reason, "confirm_match");
-    assertEquals([no.pressed, no.stored.status], [null, "active"]);
+    // old rule: the mask is another key's, capped, asked a person. Now the id and our name point at the row: deleted
+    assertEquals(no.body.status, "ok", JSON.stringify(no.body));
+    assertEquals([no.pressed, no.stored.status], ["ours", "revoked"]);
     const yes = await keystandRevoke({
       ...plain,
       html,
@@ -377,21 +377,22 @@ const simCase = (rows: string, body?: Obj): Case => ({
 });
 
 pwTest({
-  name: "keystand revoke (playwright, similarity): our exact name beside a lookalike is deleted, the lookalike never",
+  name:
+    "keystand revoke (playwright, simple): our exact name beside a lookalike is deleted with no question, the lookalike never",
   ignore: !HAVE,
   async fn() {
     const r = await keystandRevoke(simCase(simRow("look", NAME + ".bak") + simRow("ours", NAME)));
     assertEquals(r.body.status, "ok", JSON.stringify(r.body));
     assertEquals([r.pressed, r.stored.status], ["ours", "revoked"]);
-    assertEquals([r.body.confirmed, typeof r.body.similarity], ["none", "number"]);
-    assert(/matched by similarity [01]\.\d\d/.test(String(r.body.matchedBy)), String(r.body.matchedBy));
-    assert(r.stored.history?.some((x: Obj) => /matched by similarity/.test(String(x.detail ?? ""))), "history marker");
+    assertEquals([r.body.confirmed, typeof r.body.score], ["none", "number"]);
+    assert(/matched by .*name-whole/.test(String(r.body.matchedBy)), String(r.body.matchedBy));
+    assert(r.stored.history?.some((x: Obj) => /matched by/.test(String(x.detail ?? ""))), "history marker");
   },
 });
 
 pwTest({
   name:
-    "keystand revoke (playwright, similarity): a lookalike alone asks a person; --yes, --json and the terminal_yes of the gate do not answer it; a person's yes covers that row",
+    "keystand revoke (playwright, simple): a lookalike alone is a low-probability match: it asks once; --yes does not answer it; --sure or a person's yes does",
   ignore: !HAVE,
   async fn() {
     const rows = simRow("look", NAME + ".bak", "Created just now never");
@@ -399,71 +400,38 @@ pwTest({
     assertEquals(ask.body.status, "needs_human", JSON.stringify(ask.body));
     assertEquals(ask.body.reason, "confirm_match");
     assertEquals([ask.pressed, ask.stored.status], [null, "active"]);
-    assert(
-      /keystand revoke a1b2c3d4e5f6/.test(JSON.stringify(ask.body.human ?? {})),
-      "names the command a person runs",
-    );
-    // an agent's answer carries nothing that could answer the question
-    assertEquals(ask.body.similar.top.fp, null);
-    assertEquals(ask.body.similar.confirm_nonce, undefined);
-    // the terminal prompt (tty) is handed the row's fingerprint and a one-time nonce
-    const t = await keystandRevoke(simCase(rows, { tty: true }));
-    const fp = t.body.similar.top.fp, nonce = t.body.similar.confirm_nonce;
-    assert(/^[0-9a-f]{8}$/.test(fp) && typeof nonce === "string");
-    // terminal_confirm and the fingerprint without a valid nonce: refused, nothing pressed (no nonce, a made-up one)
-    for (
-      const body of [{ confirm_fp: fp }, { confirm_fp: fp, confirm_nonce: "00000000-0000-4000-8000-000000000000" }]
-    ) {
-      const bad = await keystandRevoke(simCase(rows, { terminal_confirm: true, ...body }));
-      assertEquals([bad.body.status, bad.body.reason, bad.pressed, bad.stored.status], [
-        "needs_human",
-        "confirm_invalid",
-        null,
-        "active",
-      ]);
-    }
-    // a nonce covers the row it was issued for: another row's fingerprint uses it up and is refused
-    const other = await keystandRevoke(simCase(rows, {
-      terminal_confirm: true,
-      confirm_fp: "deadbeef",
-      confirm_nonce: nonce,
-    }));
-    assertEquals([other.body.reason, other.pressed], ["confirm_invalid", null]);
-    // the person's yes, with a fresh nonce, for the row they were shown
-    const t2 = await keystandRevoke(simCase(rows, { tty: true }));
-    const body = {
-      terminal_confirm: true,
-      confirm_fp: t2.body.similar.top.fp,
-      confirm_nonce: t2.body.similar.confirm_nonce,
-    };
-    const yes = await keystandRevoke(simCase(rows, body));
-    assertEquals(yes.body.status, "ok", JSON.stringify(yes.body));
-    assertEquals([yes.pressed, yes.stored.status], ["look", "revoked"]);
-    assertEquals([yes.body.confirmed, typeof yes.body.similarity], ["person", "number"]);
-    assert(/confirmed by a person/.test(String(yes.body.matchedBy)), String(yes.body.matchedBy));
-    // replayed: used once
-    const again = await keystandRevoke(simCase(rows, body));
-    assertEquals([again.body.reason, again.pressed], ["confirm_invalid", null]);
+    assert(/--sure/.test(JSON.stringify(ask.body.human ?? {})), "names the command that answers it");
+    const flag = await keystandRevoke(simCase(rows, { sure: true }));
+    assertEquals(flag.body.status, "ok", JSON.stringify(flag.body));
+    assertEquals([flag.pressed, flag.stored.status, flag.body.confirmed], ["look", "revoked", "flag"]);
+    const person = await keystandRevoke(simCase(rows, { sure: true, sure_by: "person" }));
+    assertEquals([person.pressed, person.body.confirmed], ["look", "person"]);
   },
 });
 
 pwTest({
-  name: "keystand revoke (playwright, similarity): two rows with our name are a tie, none is pressed",
+  name:
+    "keystand revoke (playwright, simple): two rows with our name are a tie, none is pressed, the candidates are listed",
   ignore: !HAVE,
   async fn() {
     const r = await keystandRevoke(simCase(simRow("a", NAME) + simRow("b", NAME)));
     assertEquals(r.body.reason, "match_tie", JSON.stringify(r.body));
-    assertEquals([r.pressed, r.stored.status], [null, "active"]);
+    assertEquals([r.pressed, r.stored.status, r.body.candidates?.length], [null, "active", 2]);
     assert(/keystand match a1b2c3d4e5f6 --pick/.test(JSON.stringify(r.body.human ?? {})));
   },
 });
 
 pwTest({
-  name: "keystand revoke (playwright, similarity): no row like our key presses nothing",
+  name:
+    "keystand revoke (playwright, simple): a loaded list with no row like our key means already gone: recorded revoked, nothing pressed",
   ignore: !HAVE,
   async fn() {
-    const r = await keystandRevoke(simCase(simRow("x", "production", "Created 2020-01-01")));
-    assertEquals(r.body.reason, "match_none", JSON.stringify(r.body));
-    assertEquals([r.pressed, r.stored.status], [null, "active"]);
+    const r = await keystandRevoke(simCase(simRow("x", "staging", "Created 2020-01-01")));
+    assertEquals(r.body.status, "ok", JSON.stringify(r.body));
+    assertEquals([r.body.alreadyGone, r.pressed, r.stored.status], [true, null, "revoked"]);
+    assert(
+      r.stored.history?.some((x: Obj) => /assumed already deleted/.test(String(x.detail ?? ""))),
+      "history note",
+    );
   },
 });

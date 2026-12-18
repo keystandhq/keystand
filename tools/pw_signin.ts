@@ -435,6 +435,16 @@ export async function signInSSO(
   return { ok: false, reason: "too-many-steps", steps };
 }
 
+/** Read-only: does the page say the terms must be accepted? (words only; nothing is pressed or kept) */
+export async function termsTextShown(page: PwPage): Promise<boolean> {
+  // deno-lint-ignore no-explicit-any
+  return await (page as any).evaluate(() =>
+    /\b(you (must|need to) (accept|agree to)|(accept|review) (our|the) (updated |new |latest )?terms)\b/i.test(
+      document.body?.innerText ?? "",
+    )
+  ).catch(() => false) === true;
+}
+
 /** A terms gate drawn over the product itself, with no sign-in page in between (Luma: "Review our terms to continue" on
  * the keys page of a new account). One look by the extension's own routine and at most its terms route: nothing else
  * that routine knows is allowed (no provider press, no code). `signup`: this run pressed the provider; without it only
@@ -465,16 +475,23 @@ export async function acceptTermsGate(
   };
   // A gate can take more than one look: its box is ticked by the first and its button, live only then, pressed by the next
   // (AssemblyAI's "Complete your signup"). All on the page as it is: a reload between the two loses the tick.
+  // A first look can come too early: a passing overlay, a dialog still fading in (Railway, 2026-12-18). While the page says
+  // the terms are demanded, a look that pressed nothing is made again, a few times, 700 ms apart.
   let pressed = false;
-  for (let n = 0; n < 3; n++) {
-    if (n && fns.signInWhere(page.url(), domains) !== "site") break;
+  for (let n = 0, miss = 0; n < 3;) {
+    if (fns.signInWhere(page.url(), domains) !== "site") break;
     // deno-lint-ignore no-explicit-any
     const r: any = await (page as any).evaluate(`(${fns.signInPage.toString()})(${JSON.stringify(arg)})`).catch(() =>
       null
     );
-    if (r?.route !== "terms" || r.outcome !== "clicked") break;
-    pressed = true;
-    await page.waitForTimeout(2500);
+    if (r?.route === "terms" && r.outcome === "clicked") {
+      n++;
+      pressed = true;
+      await page.waitForTimeout(2500);
+      continue;
+    }
+    if (pressed || miss++ >= 3 || r?.reason === "policy" || !(await termsTextShown(page))) break;
+    await page.waitForTimeout(700);
   }
   return pressed;
 }

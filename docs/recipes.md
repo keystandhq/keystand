@@ -219,6 +219,7 @@ Sites without one still work as they are.
   User-Agent, Origin, Sec-_, ...), values literal (letters, digits, spaces and `. _ : / = , ; + -`, at most 100): no
   `{key}`, no `$ENV`; the key goes only in `header`/`value`),
   `revoke {rowButton, rowButtonSelector?, rowText?, menuItem?, confirmButton?, nativeConfirm?, mode?, confirmPageText?}`
+  (or alone `revoke {unsupported}`: [A site that cannot delete its keys](#a-site-that-cannot-delete-its-keys))
   (`mode: "page"` and `confirmPageText`, engine 12: [One-key sites and page revokes](#one-key-sites-and-page-revokes);
   also the top-level `oneKey` and `create`), (`rowButtonSelector`: a ≤ 100-char CSS selector run inside the matched row
   only, for icon-only delete controls; it must match exactly one element; then `rowButton` is optional. `rowText`: how a
@@ -281,6 +282,26 @@ serves popup runs. **The extension never fetches the feed or any recipe from the
 rule, [store-listing.md](store-listing.md)): newer official recipes reach it only inside helper jobs. **Never fall back
 to another recipe mid-run** (it could mint twice).
 
+### A site that cannot delete its keys
+
+`revoke: {"unsupported": "<one plain sentence for the person>"}` says the site only lets a key expire (WorkOS: "WorkOS
+API keys can only be expired in the dashboard, not deleted."). It stands alone in `revoke` (no `rowButton`,
+`confirmButton` or any other revoke field). The sentence is one line, at most 200 characters, with no URL and no second
+sentence; lint refuses anything else, and it is the only place a person-facing sentence ships in the feed (not stripped
+like `note`).
+
+- `keystand revoke <id>` answers with that sentence, word for word, before any approval, job, browser or store: status
+  `needs_human` (exit 2, as for any refusal by design), `reason: "revoke_unsupported"`, `message` and `notes` carry the
+  sentence, `error` and `human` are null. It never opens a browser or clicks, never touches a store, and leaves the
+  ledger row as it is. Both engines: the helper answers before a job exists. (Rotate or `rotate --finish` of such a key
+  gets the same answer, so its old key stays.)
+- `keystand check` works as for any key. `check`, `revoke` and `keystand list` note `revokeUnsupported` on the key's
+  ledger row; `list` shows `[cannot be revoked here]` (and `revoke: "unsupported"`, `revokeNote` in `--json`), so it is
+  not read as a leftover problem.
+- Proof: such a recipe can reach `verified.level: key` (signed in, made a key, `check` passed) and no further. Lint
+  refuses `start-to-revoke` and `lifecycle` with it: those mean a revoke was proved. A tool that counts keys as proven
+  or revoked counts these keys as made and checked, never as revoked.
+
 ### One-key sites and page revokes
 
 Two recipe features for a site like MapTiler (a free plan holds one key, and revoking is a link in the key's row to a
@@ -301,6 +322,29 @@ page with one confirm button). Both are engine 12 (`ENGINE_FEATURES`: `revoke.mo
   checks and delivers it to the same places and only then clears the old key's copies. A failed revoke makes no key; a
   failed create after the revoke is reported (`keystand add <site>`), never retried. `get` of such a site never uses
   `create`.
+
+### Regenerate-only sites (regenerate is rotate)
+
+Decided 2026-12-18: for a site with ONE key per account whose only way to change the key is a Regenerate or Roll button
+(no delete, no name field: Twelve Data, Comet, GNews), Keystand treats regenerate as rotate. Engine 14
+(`ENGINE_FEATURES`: `oneKey / regenerate`); the Playwright runner implements it, a paired extension refuses it before
+anything is clicked.
+
+- `oneKey: true` with `regenerate {url?, button, confirm?, nativeConfirm?, keySelector?}` and no `create`, no `revoke`.
+  `button` is the Regenerate control; with `confirm` it only opens a dialog and the dialog's `confirm` is the one mint
+  click, else the button is; `nativeConfirm` (instead of `confirm`) answers a native `confirm()` OK only when its text
+  contains that string, and only in this run; `keySelector` is the one element that shows the new key.
+- The recipe's own `steps` still only read the existing key (`readKey.existing`). `keystand get` never presses
+  Regenerate.
+- `keystand rotate <id>` writes the pending rotation row (mode `regenerate`), presses once (the mint click: the site
+  kills the old key by its own rule), reads the new key, checks it, then checks the OLD value fails the recipe's `check`
+  (the proof; with no check or no readable copy the site's rule is noted instead), delivers to the same stores and only
+  then clears the old key's copies. A read that fails after the press is reported and never retried
+  (`keystand add <site>`). A refusal before the run (no approval, extension browser, a profile choice) leaves the old
+  key active.
+- `keystand revoke <id>` refuses with `no_delete_regenerate_only` before any approval: regenerating replaces a key, it
+  doesn't remove one. It never presses Regenerate.
+
 - A `readKey.existing` run records the page's one row as the key's row (`siteRecord.rowBy: siteKeyId`, confidence
   `strong`, `matchedBy: existing-key`) when the page lists exactly one row with a site key id, so a revoke can find it
   and `revoke_approval trusted_own` can apply. The site's own key shape (the job's `keyRegex`) is masked in every row

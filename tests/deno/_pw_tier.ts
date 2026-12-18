@@ -27,14 +27,14 @@ export const SMOKE: Array<[file: string, name: string]> = [
     "pw_run_test.ts",
     "playwright revoke: the last key is proven gone by the list saying it is empty; a page that only lost its rows is not",
   ],
-  // the similarity rule: ours beside a lookalike is deleted and the lookalike is never pressed; a lookalike alone asks a person
+  // the simple finder: ours beside a lookalike is deleted and the lookalike is never pressed; a lookalike alone asks once
   [
     "pw_revoke_wire_test.ts",
-    "keystand revoke (playwright, similarity): our exact name beside a lookalike is deleted, the lookalike never",
+    "keystand revoke (playwright, simple): our exact name beside a lookalike is deleted with no question, the lookalike never",
   ],
   [
     "pw_revoke_wire_test.ts",
-    "keystand revoke (playwright, similarity): a lookalike alone asks a person; --yes, --json and the terminal_yes of the gate do not answer it; a person's yes covers that row",
+    "keystand revoke (playwright, simple): a lookalike alone is a low-probability match: it asks once; --yes does not answer it; --sure or a person's yes does",
   ],
   // a native confirm
   [

@@ -1068,3 +1068,55 @@ pwTest({
     });
   },
 });
+
+// Railway's /account/tokens for a new account (2026-12-18): a cookie dialog, the terms dialog and a full-screen overlay that
+// goes after a moment, all at once
+const THREE_LAYERS = `<!doctype html><h1>Tokens</h1><button>New Token</button>
+  <div role=dialog aria-label="Cookie consent" style="position:fixed;bottom:0;left:0;z-index:50"><p>We use cookies.</p>
+    <button onclick="this.closest('[role=dialog]').remove(); window.cookieAnswer = 'declined'">Deny</button>
+    <button onclick="window.cookieAnswer = 'ACCEPTED'">Accept all</button></div>
+  <div role=dialog id=terms style="position:fixed;top:20%;left:30%;z-index:60"><h2>Terms of Service</h2><h3>WELCOME TO RAILWAY</h3>
+    <p>Terms of Service and Acceptable Use Policy</p>
+    <p>You must accept the Terms of Service and Acceptable Use Policy before you can use Railway.</p>
+    <a href="/terms">Terms of Service</a> <a href="/aup">Acceptable Use Policy</a>
+    <button type=submit onclick="window.dismissed = 1">Dismiss</button>
+    <button onclick="this.closest('[role=dialog]').remove(); document.title = 'accepted'">Agree and continue</button></div>
+  <div id=veil role=dialog style="position:fixed;inset:0;z-index:100;background:rgba(0,0,0,.3)"></div>
+  <script>setTimeout(() => document.getElementById('veil').remove(), 300)</script>`;
+
+for (const accept of [true, false]) {
+  pwTest({
+    name: `playwright sign-in: a terms wall under a cookie banner and a passing overlay is ${
+      accept ? "accepted" : "left alone without accept_terms"
+    }`,
+    ignore: !HAVE,
+    async fn() {
+      const dir = await Deno.makeTempDir({ prefix: "keystand-pw-" });
+      const s = await launchFresh(dir);
+      try {
+        // deno-lint-ignore no-explicit-any
+        const page = s.page as any;
+        await page.context().route(
+          "https://demo.test/keys",
+          (r: any) => r.fulfill({ status: 200, contentType: "text/html", body: THREE_LAYERS }),
+        );
+        await page.goto("https://demo.test/keys");
+        const fns = await loadSigninFns(`${ROOT}/extension`);
+        const policy = { ...ALLOW, accept_terms: accept };
+        const got = await acceptTermsGate(page, ["demo.test"], fns, {
+          profile: "me@example.org",
+          policy,
+          signup: true,
+        });
+        assertEquals(got, accept);
+        assertEquals(await page.title() === "accepted", accept);
+        const w = page.evaluate(() => (window as unknown as { cookieAnswer?: string; dismissed?: number }));
+        assert((await w).cookieAnswer !== "ACCEPTED", "the banner is never accepted");
+        assert(!(await w).dismissed, "Dismiss is never pressed");
+      } finally {
+        await s.close();
+        await Deno.remove(dir, { recursive: true }).catch(() => {});
+      }
+    },
+  });
+}

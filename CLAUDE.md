@@ -19,9 +19,9 @@ A browser side does the clicking.
 3. `keystand get <site>`: the helper reuses a working key if there is one. Otherwise it resolves the recipe (the user's
    own, else the signed feed from recipes.keystand.dev), applies the domain ceiling, block list, settings and approvals,
    checks the stores are ready and writes a pending ledger row.
-4. It starts the runner (`keystand-playwright`, shipped in every release) with that one recipe on stdin. The runner signs in or
-   up as policy allows, clicks create once and returns the key on a pipe. With no extension connected, an approval is a
-   `yes` typed where the command runs.
+4. It starts the runner (`keystand-playwright`, shipped in every release) with that one recipe on stdin. The runner
+   signs in or up as policy allows, clicks create once and returns the key on a pipe. With no extension connected, an
+   approval is a `yes` typed where the command runs.
 5. The helper delivers the key to the stores (`.env` by default, plus the Keychain) and records it in the ledger
    (metadata and pointers, never the value).
 6. `keystand check [<id>]` asks whether stored keys still work (the recipe's `check`).
@@ -137,35 +137,37 @@ in that area.** Shortening here never loosens a rule there.
   twice unless nothing at all happened after the first click. A failure at or after the mint may have made a key: no
   retry.
 - Never fall back to another recipe mid-run. A working key is reused; several matches go to the human.
-- A new key's name is unique on its site, decided before the create click (`src/core/labels.ts`); a taken `--label` is refused, never minted.
+- A new key's name is unique on its site, decided before the create click (`src/core/labels.ts`); a taken `--label` is
+  refused, never minted.
 
 **Revoke**
 
-- **Which row is chosen (decided 2026-12-18 by the maintainer; replaces the confidence gates and the name rules for
-  the row choice).** The maintainer said: "Have a key similarity system, a probability based on the info there is. And
-  under a probability just have keystand ask are you sure, but which still just needs a yes" and "name matching rule is
-  ruining our life". Every row on the keys list gets a similarity score in [0,1] from what the ledger knows
-  (`src/core/similarity.ts`; the Playwright runner and `extension/engine.js` run the same scoring; weights in
-  [docs/invariants.md](docs/invariants.md#revoke-row-scoped-every-check-must-pass)). The best row is deleted without a
-  question only at 0.85 or more AND 0.25 ahead of the runner-up. Two rows within that margin: nothing is deleted
-  (`keystand match --pick`). Below 0.85 with no close rival: nothing is deleted, and a person, at a real terminal, for
-  that one key, is shown the row (its own words, date, never a key) and asked "Are you sure?"; their `yes` covers that one
-  row, pinned by what was shown, and no other. **Never `--yes`, `--json`, a flag, an env var, an agent or a setting
-  (`revoke_approval trusted_own` etc.) can give that yes**; agent and `--json` runs get `needs_human` naming the command a
-  person runs. The maintainer's words for the cost: "Loosened for every user". Partial or prefix names (`ab` inside `ab12`)
-  score nothing for the name. The score is computed once per attempt, recorded on the key's history with its signals
-  (`matched by similarity 0.xx`), never raised on a retry. Discovered, imported or adopted keys keep the site's own id plus
-  a person's consent: similarity never replaces either.
-  A name the user or an agent chose (`--label`) is a normal signal now, no longer a veto (decided 2026-12-18): with the
-  name unique and the dates fitting it can reach 0.88 and delete without a question; without the dates it asks.
-  The ask's yes needs a one-time nonce the helper hands only to the terminal prompt, bound to that key and row.
-- Exactly one row pressed per revoke, re-scored right before the click (a list that changed, or a row that moved, refuses).
-  No bulk control (select-all, delete selected, revoke all, a one-key site's regenerate) is ever pressed, at any score.
-- Confirm only in the dialog or page that belongs to that row and shows no other key. Native confirms: OK only on the
-  recipe's exact `nativeConfirm` text.
-- Never retried; one at a time. Verified gone afterwards. Site first, then stores (a `oneKey` rotate has its own order).
-- A key the user made (discovered) is revoked only with their consent and pinned by the site's id; one used in the last
-  30 days (or undated) takes a person's explicit yes for that key, never a setting.
+- **Simple finder (decided 2026-12-18 by the maintainer, [docs/revoke-simple.md](docs/revoke-simple.md)):** "Just allow
+  keystand to delete keys. Any keys in there. Period. And you just have multiple matching tools. Nothing strict." The
+  row is found by plain tools in order (the site's id, our name anywhere in the row, the mask, the only new row, the
+  only row); the first tool that points at one row wins, several go to the one with most tools agreeing, a real tie is
+  listed for `keystand match <id> --pick`. This replaces the pins, the name-whole veto, fingerprints, the mask-mismatch
+  cap, the nonce and TTY-only yes, and the ask bands.
+- **Are you sure only when unsure:** "Are you sure only matters if key choice is low probability. If very sure it is the
+  intended key, no are-you-sure needed." A clear match (the site's id, our name whole or cut, the mask) deletes with no
+  question. A low-probability best row asks once: a typed yes at a terminal, `--sure`, or `revoke_approval`
+  `trusted_own`/`trusted`.
+- The delete control inside that row is pressed once, never retried; the confirm is pressed in the dialog our press
+  opened. A dialog that visibly names a clearly different key stops. Never a bulk control (select-all, delete selected,
+  revoke all).
+- Verified gone on a fresh load (our row absent, list drawn, an empty list counts); a list that never loads is "could
+  not verify" (`keystand check` settles it). A list that loaded with no row like ours means already gone: recorded as
+  revoked ("not found on the site, assumed already deleted"), then the stored copies go by the marker-and-id rule below.
+- Results carry `matchedBy` (tools, score) and `confirmed` (`none`, `person`, `flag`, `setting`).
+- A key the user made (discovered) is revoked only with their consent; one used in the last 30 days (or undated) takes a
+  person's explicit yes for that key, never a setting.
+- Never retried; one at a time. Site first, then stores (a `oneKey` rotate has its own order).
+- **Revoke unsupported:** a recipe with `revoke.unsupported` (the site can't delete its keys, only expire them) answers
+  `needs_human`, reason `revoke_unsupported`, with its sentence, before any approval, job, browser or store; the ledger
+  row is untouched. A `oneKey` + `regenerate` site refuses with `no_delete_regenerate_only` the same way (Regenerate
+  replaces a key, it never removes one; `keystand rotate` is the way, and rotate is regenerate-as-mint). Both answers
+  come before the finder runs.
+- Playwright and the extension both use the simple finder (`src/core/rowfind.ts`, mirrored in the extension).
 
 **Recipes and pages**
 
