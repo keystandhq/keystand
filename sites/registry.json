@@ -1946,6 +1946,36 @@
       "evidence": [
         "https://docs.vapi.ai/api-reference/assistants/list"
       ]
+    },
+    "wavespeed": {
+      "domains": [
+        "wavespeed.ai"
+      ],
+      "reviewed": "2026-12-19",
+      "evidence": [
+        "https://wavespeed.ai/docs/docs-common-api/balance",
+        "recipes/wavespeed.json (docs-only; not yet replayed)"
+      ]
+    },
+    "prisma": {
+      "domains": [
+        "prisma.io"
+      ],
+      "reviewed": "2026-12-19",
+      "evidence": [
+        "https://www.prisma.io/docs/management-api",
+        "recipes/prisma.json (docs-only; not yet replayed)"
+      ]
+    },
+    "windmill": {
+      "domains": [
+        "windmill.dev"
+      ],
+      "reviewed": "2026-12-19",
+      "evidence": [
+        "https://app.windmill.dev/openapi.html",
+        "recipes/windmill.json (starter; needs a re-learn)"
+      ]
     }
   }
 }

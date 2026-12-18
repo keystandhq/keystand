@@ -597,7 +597,7 @@
         {
           "by": "live-run",
           "date": "2026-12-10",
-          "result": "Signed in with Google SSO. Cloud console -> API keys shows: 'API access isn\u2019t active yet. Add a payment method to start running requests and claim $5 in free credits.' Skipped per payment rule."
+          "result": "Signed in with Google SSO. Cloud console -> API keys shows: 'API access isn’t active yet. Add a payment method to start running requests and claim $5 in free credits.' Skipped per payment rule."
         }
       ]
     },
@@ -1807,7 +1807,7 @@
         {
           "by": "live-run",
           "date": "2026-12-10",
-          "result": "Signed in with Google SSO. Settings -> API keys shows 'Create key' [disabled]: 'API requests only run on purchased credits. Free credits can\u2019t be used with the API.' Skipped per payment rule."
+          "result": "Signed in with Google SSO. Settings -> API keys shows 'Create key' [disabled]: 'API requests only run on purchased credits. Free credits can’t be used with the API.' Skipped per payment rule."
         }
       ]
     },
@@ -2182,7 +2182,7 @@
         {
           "by": "live-run",
           "date": "2026-12-11",
-          "result": "Site states: 'Email ve tek kullan\u0131ml\u0131k do\u011frulama koduyla kay\u0131t olun' (register with email + one-time code)."
+          "result": "Site states: 'Email ve tek kullanımlık doğrulama koduyla kayıt olun' (register with email + one-time code)."
         }
       ]
     },
@@ -3142,6 +3142,28 @@
           "by": "second-check",
           "date": "2026-12-08",
           "result": "login: username + password; sign_up: password form with reCAPTCHA; conclusion password-only"
+        }
+      ]
+    },
+    "prisma": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "github",
+        "google"
+      ],
+      "signUp": [
+        "github",
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to GitHub or Google in the paired Chrome; Keystand signs up and creates the service token. Learned with Muse, not yet proven start to revoke."
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-19",
+          "result": "Muse signed up, made a service token and deleted it; the sign-in route used was not recorded; Keystand has not run it"
         }
       ]
     },
@@ -4626,6 +4648,26 @@
         }
       ]
     },
+    "wavespeed": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to Google in the paired Chrome; Keystand signs up and creates the key. Learned with Muse, not yet proven start to revoke."
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-19",
+          "result": "Muse recording: Google sign-in button on the login page, key created and deleted; Keystand has not run it"
+        }
+      ]
+    },
     "weatherapi": {
       "endToEnd": "yes",
       "signIn": [
@@ -4713,6 +4755,28 @@
           "by": "public-page",
           "date": "2026-12-08",
           "result": "login and register: Google, email + password"
+        }
+      ]
+    },
+    "windmill": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "github",
+        "google"
+      ],
+      "signUp": [
+        "github",
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Create a Windmill Cloud account and stay signed in, then create the token once by hand or after the recipe is re-learned. Recipe is a starter, not recorded."
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-19",
+          "result": "Muse made and deleted a token but the recipe did not compile; no Keystand run"
         }
       ]
     },
