@@ -275,6 +275,7 @@ export function list(ui: Ui, entries: Obj[], filtered: boolean, vault: VaultView
       const origin = ledger.originOf(e, vault?.titles ?? {});
       if (origin) sub(origin, ["dim"]);
       if (e.validity) sub(`last check: ${e.validity} ${String(e.checkedAt || "").slice(0, 10)}`, ["dim"]);
+      if (e.revokeUnsupported) sub(`cannot be revoked here: ${agentText(e.revokeUnsupported, 200)}`, ["dim"]);
       const pend = (e.pending ?? []).map((x: Obj) => named(x.store)).join(", ");
       if (pend) sub(`${WARN} waiting on: ${pend}`, ["yellow"]);
       if (exp) sub(`${soon ? WARN + " " : ""}${exp} (${e.validUntil})`, soon ? ["yellow"] : ["dim"]);

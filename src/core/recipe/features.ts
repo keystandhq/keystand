@@ -301,6 +301,8 @@ export function publishGate(r: Obj, cap: number): number {
  */
 export const UNGATED: string[] = [
   // Playwright runner only; an engine that does not know it opens keysPage, finds no row and refuses the revoke
+  // the helper answers a revoke with this sentence before any job exists: no engine runs it
+  "revoke.unsupported",
   "revoke.openVia",
   "revoke.listSelector",
   // v1 step fields every engine reads (action itself is core; a value gate may still apply)

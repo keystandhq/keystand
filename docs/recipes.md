@@ -219,6 +219,7 @@ Sites without one still work as they are.
   User-Agent, Origin, Sec-_, ...), values literal (letters, digits, spaces and `. _ : / = , ; + -`, at most 100): no
   `{key}`, no `$ENV`; the key goes only in `header`/`value`),
   `revoke {rowButton, rowButtonSelector?, rowText?, menuItem?, confirmButton?, nativeConfirm?, mode?, confirmPageText?}`
+  (or alone `revoke {unsupported}`: [A site that cannot delete its keys](#a-site-that-cannot-delete-its-keys))
   (`mode: "page"` and `confirmPageText`, engine 12: [One-key sites and page revokes](#one-key-sites-and-page-revokes);
   also the top-level `oneKey` and `create`), (`rowButtonSelector`: a ≤ 100-char CSS selector run inside the matched row
   only, for icon-only delete controls; it must match exactly one element; then `rowButton` is optional. `rowText`: how a
@@ -280,6 +281,26 @@ extension's own resolution (user → the local helper's `/recipes/<site>` → th
 serves popup runs. **The extension never fetches the feed or any recipe from the network** (Chrome Web Store remote-code
 rule, [store-listing.md](store-listing.md)): newer official recipes reach it only inside helper jobs. **Never fall back
 to another recipe mid-run** (it could mint twice).
+
+### A site that cannot delete its keys
+
+`revoke: {"unsupported": "<one plain sentence for the person>"}` says the site only lets a key expire (WorkOS: "WorkOS
+API keys can only be expired in the dashboard, not deleted."). It stands alone in `revoke` (no `rowButton`,
+`confirmButton` or any other revoke field). The sentence is one line, at most 200 characters, with no URL and no second
+sentence; lint refuses anything else, and it is the only place a person-facing sentence ships in the feed (not stripped
+like `note`).
+
+- `keystand revoke <id>` answers with that sentence, word for word, before any approval, job, browser or store: status
+  `needs_human` (exit 2, as for any refusal by design), `reason: "revoke_unsupported"`, `message` and `notes` carry the
+  sentence, `error` and `human` are null. It never opens a browser or clicks, never touches a store, and leaves the
+  ledger row as it is. Both engines: the helper answers before a job exists. (Rotate or `rotate --finish` of such a key
+  gets the same answer, so its old key stays.)
+- `keystand check` works as for any key. `check`, `revoke` and `keystand list` note `revokeUnsupported` on the key's
+  ledger row; `list` shows `[cannot be revoked here]` (and `revoke: "unsupported"`, `revokeNote` in `--json`), so it is
+  not read as a leftover problem.
+- Proof: such a recipe can reach `verified.level: key` (signed in, made a key, `check` passed) and no further. Lint
+  refuses `start-to-revoke` and `lifecycle` with it: those mean a revoke was proved. A tool that counts keys as proven
+  or revoked counts these keys as made and checked, never as revoked.
 
 ### One-key sites and page revokes
 

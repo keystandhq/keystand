@@ -56,8 +56,11 @@ and nonce yes, ask bands, `revokeGate`'s grade, owner, conflict and vault-facts 
 
 ## Engines
 
-Playwright runs the simple finder. The Chrome extension keeps its earlier similarity rule (`extension/engine.js`); a
-revoke through it says so in the result's `notes`. It is never silently stricter or looser than it says.
+Playwright and the Chrome extension both run the simple finder (the extension's copy is in `extension/engine.js`,
+checked against `src/core/rowfind.ts` by `tests/deno/rowfind_ext_test.ts`).
+
+A recipe with `revoke.unsupported`, or a `oneKey` + `regenerate` site, never reaches the finder: the revoke answers
+early (`revoke_unsupported`, `no_delete_regenerate_only`) before any approval or job.
 
 ## Compatibility (what the old rule did, what this does)
 

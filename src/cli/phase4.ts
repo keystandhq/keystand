@@ -632,6 +632,11 @@ export async function cmdRevoke(
   if (e.status === "revoked") {
     return out("ok", { entry: e, action: "revoked", already: true, notes: [`${name} was already revoked`] });
   }
+  if (!f["--yes"] && typeof e.revokeUnsupported === "string" && e.revokeUnsupported) {
+    // the recipe said so at the last check or revoke: no need to ask for a yes to hear that nothing can be revoked
+    // (with --yes the helper decides from the recipe itself)
+    return out("needs_human", { entry: e, reason: "revoke_unsupported", notes: [e.revokeUnsupported] });
+  }
   if (!f["--yes"]) {
     if (asJson) {
       return out("needs_human", {

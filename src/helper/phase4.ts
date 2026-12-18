@@ -56,6 +56,7 @@ import {
   revokeGate,
   revokeJobArgs,
   revokeTrusted,
+  revokeUnsupportedOf,
   rowTextIs,
   scrubKey,
   siteRecord,
@@ -855,6 +856,16 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }, onKey: (kid: string
 }
 
 // ---------------------------------------------------------------- revoke on the site
+/** Keep the ledger's `revokeUnsupported` note (the recipe's sentence) in step with the recipe, so `list` can say
+ * "cannot be revoked here" without resolving recipes. Writes only when it changes; touches nothing else. */
+export async function stampRevokeUnsupported(fl: Flow, e: Obj, sentence: string | null): Promise<void> {
+  if ((e.revokeUnsupported ?? null) === sentence) return;
+  await fl.ledger.update(e.id, (x) => {
+    if (sentence) x.revokeUnsupported = sentence;
+    else delete x.revokeUnsupported;
+  }).catch(() => {});
+}
+
 /** Revoke one key on its site: the decision table (§3.4), approvals, the row-scoped revoke job, then every copy. */
 export async function revokeRoute(h: Helper, b: Obj): Promise<Res> {
   return await revokeWith(h, b, false);
@@ -890,10 +901,23 @@ export async function revokeWith(
         reason: amb ? "ambiguous" : "not_found",
       }];
     }
-    // a regenerate-only site (recipe.oneKey + regenerate): the site has no delete. Pressing Regenerate replaces the key,
-    // it doesn't remove one, so a revoke never presses it. Refused before any approval is asked.
+    // Early answers, before any approval, job, browser or store; nothing else changes. Not for a key already revoked.
     if (e.status !== "revoked") {
       const [rrecipe] = await resolveRecipe(e.site, { ...h.o.places, warn: () => {} });
+      // A recipe that says the site can't delete its keys (`revoke.unsupported`): answer with its sentence. The
+      // ledger row stays as it is (only a note that `list` shows).
+      const sentence = revokeUnsupportedOf(rrecipe);
+      await stampRevokeUnsupported(fl, e, sentence);
+      if (sentence) {
+        return [200, {
+          ...result("needs_human", { entry: e, site: e.site, action: "refused", notes: [sentence] }),
+          reason: "revoke_unsupported",
+          message: sentence,
+          key: keyFlags(e),
+        }];
+      }
+      // a regenerate-only site (recipe.oneKey + regenerate): the site has no delete. Pressing Regenerate replaces the
+      // key, it doesn't remove one, so a revoke never presses it.
       if (rrecipe?.oneKey === true && rrecipe.regenerate) {
         return [200, {
           ...result("error", {
@@ -1525,7 +1549,11 @@ export async function matchRoute(h: Helper, b: Obj): Promise<Res> {
       ? { action: "tie", candidates: dec.candidates.map((c) => scrubKey(rows[c.index]?.text ?? null, key)) }
       : { action: "none" };
     if (dec.action === "pick") {
-      await fl.addEvent(e.id, "match scored by similarity", `${finder.action}: ${dec.pick.tools.join("+")} (${dec.pick.score})`)
+      await fl.addEvent(
+        e.id,
+        "match scored by similarity",
+        `${finder.action}: ${dec.pick.tools.join("+")} (${dec.pick.score})`,
+      )
         .catch(() => {});
     }
     return [200, {

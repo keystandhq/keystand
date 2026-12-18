@@ -269,6 +269,12 @@
                   "type": "string"
                 }
               }
+            },
+            {
+              "required": [
+                "unsupported"
+              ],
+              "maxProperties": 1
             }
           ],
           "properties": {
@@ -326,6 +332,12 @@
             "goneStatus": {
               "type": ["string", "null"],
               "maxLength": 20
+            },
+            "unsupported": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "This site's keys cannot be revoked here: one plain sentence for the person, shown instead of a revoke (alone in revoke)"
             },
             "expire": {
               "type": ["object", "null"],
@@ -427,6 +439,12 @@
             "goneStatus": {
               "type": ["string", "null"],
               "maxLength": 20
+            },
+            "unsupported": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "This site's keys cannot be revoked here: one plain sentence for the person, shown instead of a revoke (alone in revoke)"
             },
             "expire": {
               "type": ["object", "null"],

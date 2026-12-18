@@ -155,40 +155,42 @@ does them; the Playwright runner keeps the same recipe rules itself ([browser-ba
 
 ### Revoke (row-scoped, every check must pass)
 
-- **Row choice: the simple finder (decided 2026-12-18 by the maintainer; design in [revoke-simple.md](revoke-simple.md)).**
-  This replaces every strict row gate: pins and the "certain or strong" confidence, the name-whole and drawn-whole veto,
-  fingerprint uniqueness, the mask-mismatch cap, the terminal-only yes with its nonce, and the ask bands. The maintainer's
-  words: "I need that guard rethought completely. Our whole project is getting hurt because the way we delete keys is too
-  guarded to do anything. Come up with something way simpler and more direct, less guards"; "Just allow keystand to delete
-  keys. Any keys in there. Period. And you just have multiple matching tools. Nothing strict."; "It's just an are-you-sure
-  question: a double question."; and "Are you sure only matters if key choice is low probability. If very sure it is the
-  intended key, no are-you-sure needed." Code: `src/core/rowfind.ts`, used by the Playwright runner
-  (`src/playwright/revoke_row.ts`).
-  - Find: every row of the keys list is looked at with plain tools, in this order, and the first tool that points at exactly
-    one row wins: (a) the site's own key id from the ledger; (b) our name anywhere in the row (text, aria-label, title, data
-    attributes, glued to a badge, prefix or suffix, cut off with an ellipsis, any case, zero-width characters ignored);
-    (c) the masked display; (d) the only new row since the mint; (e) the only row on the page. Several rows on one tool:
-    the one with the most tools agreeing; a real tie is refused and the candidates are listed (`keystand match <id> --pick`).
-  - Ask: **a clear match deletes with no question**: the site's id, our name whole or cut with an ellipsis in the row, or the
-    mask agreed. Only a low-probability best row (our name only inside a longer name, or only "the only row", or the only
-    new row) asks **once**: "are you sure", answered by a person at a terminal, by `--sure`, or skipped by a
+- **Row choice: the simple finder (decided 2026-12-18 by the maintainer; design in
+  [revoke-simple.md](revoke-simple.md)).** This replaces every strict row gate: pins and the "certain or strong"
+  confidence, the name-whole and drawn-whole veto, fingerprint uniqueness, the mask-mismatch cap, the terminal-only yes
+  with its nonce, and the ask bands. The maintainer's words: "I need that guard rethought completely. Our whole project
+  is getting hurt because the way we delete keys is too guarded to do anything. Come up with something way simpler and
+  more direct, less guards"; "Just allow keystand to delete keys. Any keys in there. Period. And you just have multiple
+  matching tools. Nothing strict."; "It's just an are-you-sure question: a double question."; and "Are you sure only
+  matters if key choice is low probability. If very sure it is the intended key, no are-you-sure needed." Code:
+  `src/core/rowfind.ts`, used by the Playwright runner (`src/playwright/revoke_row.ts`).
+  - Find: every row of the keys list is looked at with plain tools, in this order, and the first tool that points at
+    exactly one row wins: (a) the site's own key id from the ledger; (b) our name anywhere in the row (text, aria-label,
+    title, data attributes, glued to a badge, prefix or suffix, cut off with an ellipsis, any case, zero-width
+    characters ignored); (c) the masked display; (d) the only new row since the mint; (e) the only row on the page.
+    Several rows on one tool: the one with the most tools agreeing; a real tie is refused and the candidates are listed
+    (`keystand match <id> --pick`).
+  - Ask: **a clear match deletes with no question**: the site's id, our name whole or cut with an ellipsis in the row,
+    or the mask agreed. Only a low-probability best row (our name only inside a longer name, or only "the only row", or
+    the only new row) asks **once**: "are you sure", answered by a person at a terminal, by `--sure`, or skipped by a
     `revoke_approval` of `trusted_own` or `trusted`. No nonce, no terminal-only rule, no bands.
-  - Press: the delete control inside that row (or its menu) is pressed once, never retried. The confirm button is pressed in
-    the one dialog that opens from our press; the dialog need not name the key. **One check stays: a dialog that visibly shows
-    a clearly different key's name than ours stops.** Never a bulk control (select-all, delete selected, revoke all).
-  - Verify: the list is loaded again. Gone = our row is no longer on it (a longer name beside it is not our row) and the list
-    is drawn: other rows, an empty list, "No API keys", a loaded table without ours. A list that never loads again is
-    "could not verify", not a failed delete: `keystand check` (key invalid) settles it.
-  - Already gone: when the list loaded (twice) and no row looks like our key, the ledger row is recorded as revoked, with the
-    history note "not found on the site, assumed already deleted", and the stored copies are cleared by the usual marker and
-    id rule.
+  - Press: the delete control inside that row (or its menu) is pressed once, never retried. The confirm button is
+    pressed in the one dialog that opens from our press; the dialog need not name the key. **One check stays: a dialog
+    that visibly shows a clearly different key's name than ours stops.** Never a bulk control (select-all, delete
+    selected, revoke all).
+  - Verify: the list is loaded again. Gone = our row is no longer on it (a longer name beside it is not our row) and the
+    list is drawn: other rows, an empty list, "No API keys", a loaded table without ours. A list that never loads again
+    is "could not verify", not a failed delete: `keystand check` (key invalid) settles it.
+  - Already gone: when the list loaded (twice) and no row looks like our key, the ledger row is recorded as revoked,
+    with the history note "not found on the site, assumed already deleted", and the stored copies are cleared by the
+    usual marker and id rule.
   - Every result carries what was used: `matchedBy` (tool names and score), `score` and `confirmed` (`none`, `person`,
     `flag` or `setting`), so reports can label proofs made under this rule. Metadata only, never a key.
-  - Gates in the helper that refused a delete by row grade, owner, conflict or a vault's facts are gone; a key still needs the
-    ordinary yes (`--yes` or the popup). **Kept:** a key Keystand never held (discovered, imported, adopted) used in the last
-    30 days (or undated) still needs that person's explicit yes for that key, never a setting.
-  - The Chrome extension's page rule is still the earlier similarity rule (`extension/engine.js`); its result says so in
-    `notes`. The simple finder runs only through Playwright.
+  - Gates in the helper that refused a delete by row grade, owner, conflict or a vault's facts are gone; a key still
+    needs the ordinary yes (`--yes` or the popup). **Kept:** a key Keystand never held (discovered, imported, adopted)
+    used in the last 30 days (or undated) still needs that person's explicit yes for that key, never a setting.
+  - The Chrome extension runs the same finder, mirrored in `extension/engine.js` (`tests/deno/rowfind_ext_test.ts`
+    checks both on the same vectors).
 - The row button is the only match in that row; the menu item is in the menu that button controls; the confirm button is
   looked for only in the one dialog that opened after the click, never on the page behind it. A dialog that shows a key
   name or a (masked) key must show ours and no other row's, else `revoke-refused`.
