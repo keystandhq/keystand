@@ -1842,6 +1842,110 @@
         "https://docs.roboflow.com/api-reference/authentication",
         "live look 2026-12-18: app.roboflow.com, API at api.roboflow.com; NEEDS MAINTAINER REVIEW"
       ]
+    },
+    "pulumi": {
+      "domains": [
+        "pulumi.com"
+      ],
+      "reviewed": "2026-12-19",
+      "evidence": [
+        "https://www.pulumi.com/docs/reference/service-rest-api/",
+        "recipes/pulumi.json (docs-only; not yet replayed)"
+      ]
+    },
+    "valyu": {
+      "domains": [
+        "valyu.ai"
+      ],
+      "reviewed": "2026-12-19",
+      "evidence": [
+        "https://docs.valyu.ai/api-reference/overview",
+        "recipes/valyu.json (docs-only; not yet replayed)"
+      ]
+    },
+    "asana": {
+      "domains": [
+        "asana.com"
+      ],
+      "reviewed": "2026-12-19",
+      "evidence": [
+        "https://developers.asana.com/docs/personal-access-token",
+        "recipes/asana.json (docs-only; not yet replayed)"
+      ]
+    },
+    "linkup": {
+      "domains": [
+        "linkup.so"
+      ],
+      "reviewed": "2026-12-19",
+      "evidence": [
+        "https://docs.linkup.so/pages/documentation/endpoints/account/balance",
+        "recipes/linkup.json (docs-only; not yet replayed)"
+      ]
+    },
+    "letta": {
+      "domains": [
+        "letta.com"
+      ],
+      "reviewed": "2026-12-19",
+      "evidence": [
+        "https://docs.letta.com/api-reference/overview"
+      ]
+    },
+    "loops": {
+      "domains": [
+        "loops.so"
+      ],
+      "reviewed": "2026-12-19",
+      "evidence": [
+        "https://loops.so/docs/api-reference/api-key"
+      ]
+    },
+    "mem0": {
+      "domains": [
+        "mem0.ai"
+      ],
+      "reviewed": "2026-12-19",
+      "evidence": [
+        "https://docs.mem0.ai/api-reference"
+      ]
+    },
+    "mux": {
+      "domains": [
+        "mux.com"
+      ],
+      "reviewed": "2026-12-19",
+      "evidence": [
+        "https://docs.mux.com/api-reference"
+      ]
+    },
+    "statsig": {
+      "domains": [
+        "statsig.com",
+        "statsigapi.net"
+      ],
+      "reviewed": "2026-12-19",
+      "evidence": [
+        "https://docs.statsig.com/console-api/introduction"
+      ]
+    },
+    "ultravox": {
+      "domains": [
+        "ultravox.ai"
+      ],
+      "reviewed": "2026-12-19",
+      "evidence": [
+        "https://docs.ultravox.ai/api-reference/introduction"
+      ]
+    },
+    "vapi": {
+      "domains": [
+        "vapi.ai"
+      ],
+      "reviewed": "2026-12-19",
+      "evidence": [
+        "https://docs.vapi.ai/api-reference/assistants/list"
+      ]
     }
   }
 }
