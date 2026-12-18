@@ -7,7 +7,15 @@
 // screen: the page under it is not judged.
 import { isWaitlist, nextMove } from "./welcome.ts";
 import { addressOf, type Snap, type SnapNode } from "./snapshot.ts";
-import { ageBoxLabel, consentBoxLabel, signupSubmit, termsBoxLabel } from "../core/consent.ts";
+import {
+  acceptButton,
+  ageBoxLabel,
+  consentBoxLabel,
+  type ConsentScreen,
+  decideButton,
+  signupSubmit,
+  termsBoxLabel,
+} from "../core/consent.ts";
 
 export const SCREEN_KINDS = [
   "captcha", // a CAPTCHA or bot check: the human's
@@ -67,6 +75,8 @@ const EMAIL_CODE =
   /\b(verification code|verify your (e-?mail|account)|confirm your e-?mail|enter (the |your )?(6|six)[- ]?digit|one[- ]time (code|password)|code (we|was) (sent|emailed)|we(['’]ve| have)? (just )?(sent|emailed) (you )?(a|an|the|your)? ?(\w+ )?(code|link|e-?mail)|check your (e-?mail|inbox)|resend (the )?(code|e-?mail|link))\b/i;
 const MAGIC_LINK = /\b(magic link|sign[- ]?in link|login link|click the link|link (we|has been|was) sent)\b/i;
 const WORK_EMAIL = /\b(work|business|company|corporate|professional) e-?mail\b/i;
+const WORK_ONLY =
+  /\b(not (accepted|allowed|supported)|no personal|personal e-?mails?|must (use|be)|only|required|please use|can(not|['’]t) (use|sign))\b/i;
 const PICK_ACCOUNT =
   /\b(choose|select|pick|switch)( an| your| a)? (account|workspace|organi[sz]ation|team)\b|\buse another account\b/i;
 const PROVIDER_HOST =
@@ -145,6 +155,32 @@ export function requiredTerms(n: SnapNode): boolean {
   return n.role === "checkbox" && n.ticked !== true && !n.disabled && termsBoxLabel(n.name);
 }
 
+/** The focus as the one consent rule set reads a screen (src/core/consent.ts). `at[i]` is the snapshot node of control i. */
+export function consentScreenOf(snap: Snap, f: Focus = focusOf(snap)): ConsentScreen & { at: SnapNode[] } {
+  const at = f.nodes.filter((n) => n.in !== "banner");
+  return {
+    text: [...f.heads, ...snap.texts, ...at.filter((n) => n.role === "link").map((n) => n.name)].join(" | "),
+    at,
+    controls: at.map((n) => ({
+      kind: n.role === "checkbox" || n.role === "switch"
+        ? n.role
+        : n.role === "textbox" || n.role === "combobox"
+        ? "field"
+        : n.role === "link"
+        ? "link"
+        : n.role === "button"
+        ? "button"
+        : "other",
+      label: n.name,
+      ticked: n.ticked === true,
+      required: n.required === true,
+      disabled: n.disabled === true,
+      ...(n.type ? { type: n.type } : {}),
+      ...(n.empty !== undefined ? { empty: n.empty !== false } : {}),
+    })),
+  };
+}
+
 // ---------- the question model ----------
 export type Topic = "referral" | "use-case" | "role" | "team-size" | "experience" | "opinion" | "person" | "other";
 export interface Question {
@@ -164,8 +200,9 @@ const T_EXPERIENCE = /\b(experience|how familiar|skill level|how (well|long) (do
 const T_OPINION = /\b(how (likely|satisfied)|rate (your|us|the)|would you recommend)\b/i;
 const T_USE =
   /\b(use case|what (will|would|do|are) you (use|build|building|plan|want|working|like to)|plan to (build|create|use)|goals?|interested in|i['’]?m interested|what brings you|how (will|do) you (plan to )?use|what are you (building|working on|looking)|which (product|use)|primary use)\b/i;
-const T_PERSON =
-  /\b(company|employer|phone|birth|your age|how old|linkedin|address|country|industry|your name|where (do you|are you) (work|live|based))\b/i;
+/** Real personal data only (decided 2026-12-18): a company, a country, an industry is a survey question like any other. */
+const T_PERSONAL =
+  /\b(phone|birth|your age|how old|linkedin|(home|street|postal) address|your name|where (do|are) you live)\b/i;
 const O_ROLE =
   /\b(developer|engineer|founder|student|designer|product manager|data scientist|researcher|cto|ceo|marketer)\b/i;
 const O_TEAM = /^(just me|only me|myself|solo|1|\d+\s?[-–]\s?\d+|\d+\+|2 ?- ?10|1 ?- ?10)$/i;
@@ -184,7 +221,7 @@ function topicOf(said: string, options: SnapNode[]): Topic {
   if (T_TEAM.test(said)) return "team-size";
   if (T_ROLE.test(said)) return "role";
   if (T_EXPERIENCE.test(said)) return "experience";
-  if (T_PERSON.test(said)) return "person";
+  if (T_PERSONAL.test(said)) return "person";
   return "other";
 }
 
@@ -269,8 +306,14 @@ export function classifyScreen(snap: Snap): Verdict {
   if (PAYMENT_HEAD.test(heads)) return v("payment", 0.8, "payment-heading");
   if (NO_CREDITS.test(f.said) && (!createBtn || createBtn.disabled)) return v("payment", 0.75, "no-credits");
   const providers = providersOf(f);
-  const phoneField = (n: SnapNode) =>
-    !/\boptional\b/i.test(n.name) && (n.type === "tel" || PHONE_FIELD.test(n.name)) && n.empty !== false;
+  // A box for an emailed code is often typed tel (Atlassian): it is a code box unless its own words ask for a phone
+  // NUMBER. And a phone field stops the run only when the page needs it: marked required, or the only thing to fill in.
+  const codeScreen = EMAIL_CODE.test(f.said) && !PHONE_HEAD.test(heads);
+  const phoneLike = (n: SnapNode) =>
+    !/\boptional\b/i.test(n.name) && n.empty !== false &&
+    (PHONE_FIELD.test(n.name) || n.type === "tel" && !codeScreen && !/\b(code|digit|otp|pin)\b/i.test(n.name));
+  const emptyFields = fields.filter((n) => n.role === "textbox" && n.empty !== false && !n.disabled);
+  const phoneField = (n: SnapNode) => phoneLike(n) && (n.required === true || emptyFields.every(phoneLike));
   if (fields.some(phoneField)) return v("phone", 0.92, "phone-field");
   if (PHONE_HEAD.test(heads) || /\b(sms|text message|texted you)\b/i.test(f.said)) {
     return v("phone", 0.85, "phone-words");
@@ -289,7 +332,8 @@ export function classifyScreen(snap: Snap): Verdict {
   if (PICK_ACCOUNT.test(heads) && !fields.some((n) => n.role === "textbox" && n.empty !== false)) {
     return v("account-picker", emails ? 0.9 : 0.75, "pick-account-heading");
   }
-  if (isWaitlist(url, f.said) || WORK_EMAIL.test(f.said) || anyName(WORK_EMAIL)) {
+  // "work email" as a field's label is not a wall; a page that says personal addresses are not taken is
+  if (isWaitlist(url, f.said) || snap.texts.concat(f.heads).some((t) => WORK_EMAIL.test(t) && WORK_ONLY.test(t))) {
     return v("wall", 0.85, "waitlist-words");
   }
   const password = f.nodes.some((n) => n.type === "password");
@@ -329,10 +373,16 @@ export function classifyScreen(snap: Snap): Verdict {
     PERSON_FIELD.test(n.name.replace(/e-?mail( address)?/gi, "")) && !ORG_WORDS.test(n.name)
   );
   if (emptyPerson.length) return v("person-question", 0.85, "person-field");
-  if (f.nodes.some((n) => n.role === "checkbox" && n.ticked !== true && ageBoxLabel(n.name))) {
-    return v("person-question", 0.85, "age-box");
+  if (f.nodes.some((n) => n.role === "checkbox" && n.ticked !== true && !n.disabled && ageBoxLabel(n.name))) {
+    return v("terms", 0.85, "age-box");
   }
   if (f.nodes.some(requiredTerms)) return v("terms", 0.9, "terms-box");
+  // a terms screen whose way on is one accept button ("Accept and continue"), nothing to fill in (src/core/consent.ts)
+  const cs = consentScreenOf(snap, f);
+  const acc = cs.controls.findIndex((c) => c.kind === "button" && !c.disabled && acceptButton(c.label));
+  if (acc >= 0 && decideButton(cs, acc, { sign_up: true, accept_terms: true }).act === "press") {
+    return v("terms", 0.8, "accept-button");
+  }
   const orgField = fields.find((n) =>
     n.role === "textbox" && ORG_WORDS.test(n.name) && /\b(name|id|slug)\b/i.test(n.name)
   );

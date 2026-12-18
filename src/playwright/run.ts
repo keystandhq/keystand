@@ -125,6 +125,8 @@ export interface RunResult {
   engineShadow?: ShadowLine[];
   /** engine_loop on: one line per time the reach loop ran (where, how many moves, how it ended): fixed words and counts */
   engineReach?: string[];
+  /** fixed kinds only (src/core/notices.ts): "trial" when a screen the reach loop passed said a card-free trial started */
+  notices?: string[];
   /** shadow comparison: the runner's own sign-in verdict beside the classifier's answer, fixed words only */
   shadow?: ShadowLook[];
   /** a native prompt (alert, confirm, prompt) stopped the run: its kind only */
@@ -749,6 +751,9 @@ async function runPlanInner(
       reachLeft,
     ).catch((): ReachResult => ({ stop: "press-failed", kind: "unread", moves: [], conf: 0 }));
     reachLeft -= r.moves.length;
+    if (r.trial) trialSeen = true;
+    // the loop accepted the site's terms (a box, an age statement or the accept button): recorded like any other acceptance
+    if (r.moves.some((m) => m.kind === "terms") && !termsAccepted) termsAccepted = page.url().split(/[?#]/)[0];
     if (reachLines.length < 8) reachLines.push(reachDetail(where, i, r));
     log.push({ i, op: "reach", ok: true, note: `${where}: ${r.moves.length} moves, ended ${r.stop}` });
     return r;
@@ -766,6 +771,7 @@ async function runPlanInner(
     }
   };
   let termsAccepted = null as string | null;
+  let trialSeen = false;
   let stopped = false; // the run did not do its job: the page it stopped on stays open for the session's owner to keep
   const done = (
     status: RunStatus,
@@ -780,6 +786,7 @@ async function runPlanInner(
       ...(loopLines.length ? { engineShadow: loopLines } : {}),
       ...(reachLines.length ? { engineReach: reachLines } : {}),
       ...(termsAccepted ? { terms: termsAccepted } : {}),
+      ...(trialSeen ? { notices: ["trial"] } : {}),
       ...extra,
       takeKey() {
         const k = key;

@@ -93,6 +93,18 @@
         "[1] combobox \"Select a use case\" empty",
         "[2] button \"Continue\" disabled"
       ]
+    },
+    {
+      "name": "country and industry choice with nothing generic",
+      "host": "app.example.test",
+      "path": "/onboarding/company",
+      "lines": [
+        "heading \"Which industry is your company in?\"",
+        "[1] radio \"Finance\" unticked group=1",
+        "[2] radio \"Healthcare\" unticked group=1",
+        "[3] radio \"Retail\" unticked group=1",
+        "[4] button \"Continue\" disabled"
+      ]
     }
   ]
 }

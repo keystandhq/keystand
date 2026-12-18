@@ -47,6 +47,17 @@
         "[1] checkbox \"I agree to the User Agreement and Acceptable Use Policy\" unticked required (dialog \"Updated terms\")",
         "[2] button \"Continue\" disabled (dialog \"Updated terms\")"
       ]
+    },
+    {
+      "name": "runcrate: terms and age box",
+      "host": "app.example.test",
+      "path": "/signup/complete",
+      "lines": [
+        "heading \"Almost done\"",
+        "[1] checkbox \"I agree to the Terms of Service\" unticked required",
+        "[2] checkbox \"I confirm that I am 18 years of age or older\" unticked required",
+        "[3] button \"Complete sign up\" disabled"
+      ]
     }
   ]
 }

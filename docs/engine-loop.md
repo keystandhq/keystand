@@ -70,29 +70,29 @@ used: tracing, HAR, video and screenshots (they would write page content to disk
 `classifyScreen(snap)` gives `{ kind, conf, rule }`. When a dialog is open the dialog is the screen. The order is the
 safety rule: what is a person's, and what must not be touched, is named before anything the loop could act on.
 
-| Kind                | What it is                                       | The loop                                      |
-| ------------------- | ------------------------------------------------ | --------------------------------------------- |
-| `captcha`           | a CAPTCHA or bot check                           | stops: a person's                             |
-| `payment`           | a card, a paid plan, credits to buy              | stops: a person's                             |
-| `phone`             | a phone number or an SMS code                    | stops: a person's                             |
-| `passkey`           | a passkey, a security key, an authenticator code | stops: a person's                             |
-| `key-shown-once`    | a new key is on show                             | stops: nothing is pressed                     |
-| `cookie-banner`     | a cookie or consent banner                       | declines or closes; never accepts             |
-| `account-picker`    | which account or organization                    | stops: a person's                             |
-| `wall`              | a waitlist, an application, a work-email wall    | stops: a person's                             |
-| `emailed-wait`      | a code or a link was emailed                     | stops: the mail reader's                      |
-| `password-only`     | a password and no provider button                | stops: a person's                             |
-| `sign-in-chooser`   | provider buttons and/or an email field           | stops: the sign-in routine's (see below)      |
-| `error`             | an error page, a rate limit                      | stops                                         |
-| `create-key-dialog` | the form that makes a key                        | stops: reached                                |
-| `person-question`   | the person's own details, an age box             | stops: a person's                             |
-| `terms`             | a required terms box                             | ticks it, with `sign_up` and `accept_terms`   |
-| `create-org`        | name a workspace, organization, project          | Skip if offered, else stops                   |
-| `survey`            | an onboarding question with choices              | one generic answer, then the way on           |
-| `blocked-by-cover`  | another dialog over the page                     | closes it by a close word                     |
-| `keys-page`         | the goal                                         | stops: reached                                |
-| `welcome`           | only a way on (Skip, Continue)                   | Skip, else Continue                           |
-| `unknown`           | none of those                                    | goes to the recipe's keys page, twice at most |
+| Kind                | What it is                                             | The loop                                                                                                                |
+| ------------------- | ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
+| `captcha`           | a CAPTCHA or bot check                                 | stops: a person's                                                                                                       |
+| `payment`           | a card, a paid plan, credits to buy                    | stops: a person's                                                                                                       |
+| `phone`             | a phone number or an SMS code                          | stops: a person's                                                                                                       |
+| `passkey`           | a passkey, a security key, an authenticator code       | stops: a person's                                                                                                       |
+| `key-shown-once`    | a new key is on show                                   | stops: nothing is pressed                                                                                               |
+| `cookie-banner`     | a cookie or consent banner                             | declines or closes; never accepts                                                                                       |
+| `account-picker`    | which account or organization                          | stops: a person's                                                                                                       |
+| `wall`              | a waitlist, an application, a work-email wall          | stops: a person's                                                                                                       |
+| `emailed-wait`      | a code or a link was emailed                           | stops: the mail reader's                                                                                                |
+| `password-only`     | a password and no provider button                      | stops: a person's                                                                                                       |
+| `sign-in-chooser`   | provider buttons and/or an email field                 | stops: the sign-in routine's (see below)                                                                                |
+| `error`             | an error page, a rate limit                            | stops                                                                                                                   |
+| `create-key-dialog` | the form that makes a key                              | stops: reached                                                                                                          |
+| `person-question`   | real personal data: a birth date, an address, a phone  | stops: a person's                                                                                                       |
+| `terms`             | a required terms box, an 18+ box, a lone accept button | ticks or presses, with `sign_up` and `accept_terms`; an 18+ box only with the person's own age statement, else it stops |
+| `create-org`        | name a workspace, organization, project                | Skip if offered, else stops                                                                                             |
+| `survey`            | an onboarding question with choices                    | one generic answer, then the way on                                                                                     |
+| `blocked-by-cover`  | another dialog over the page                           | closes it by a close word                                                                                               |
+| `keys-page`         | the goal                                               | stops: reached                                                                                                          |
+| `welcome`           | only a way on (Skip, Continue)                         | Skip, else Continue                                                                                                     |
+| `unknown`           | none of those                                          | goes to the recipe's keys page, twice at most                                                                           |
 
 ### Measured
 
@@ -108,6 +108,13 @@ safety rule: what is a person's, and what must not be touched, is named before a
   set now reads 63 of 63 and is no longer blind.
 
 Both sets are synthetic. Nothing here was measured on a live site: that is what the shadow report is for.
+
+Which box or button counts as terms, which is an optional consent that stays off (marketing, data sharing, cookies) and
+which is the person's (a robot check, real personal data) is decided by one rule set, `src/core/consent.ts`, shared with
+the Muse guide (decided 2026-12-18; corpus of real screens in `tests/fixtures/consent/corpus.json`). A code box typed
+`tel` on an emailed-code screen is a code box; a phone field stops the run only when the page requires it; a field
+merely labelled "Work email" is not a wall. A company, country or industry choice is a survey question like any other.
+When a screen the loop went on from says a card-free trial started, the run carries the `trial` notice.
 
 ## The reach loop
 

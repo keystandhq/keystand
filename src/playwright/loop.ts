@@ -86,6 +86,8 @@ export interface LoopSettings {
   accept_terms?: boolean;
   email_codes?: boolean;
   magic_links?: boolean;
+  /** not a setting: the person's own consent has the age statement */
+  age_confirmed?: boolean;
 }
 
 export interface LoopCtx {

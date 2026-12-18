@@ -82,6 +82,7 @@ import { manualOpenRoute, manualSlot, mintStepIndex, newToken, saveSlot } from "
 import type { Helper } from "./server.ts";
 import { jobPolicy } from "./policy.ts";
 import { history as signinHistory } from "../core/signin.ts";
+import { isNotice } from "../core/notices.ts";
 import { cleanTrace } from "../core/telemetry_schema.ts";
 /** A key is invalid only after two clear "unauthorised" answers at least this far apart (`keystand check`). */
 export const STRIKE_GAP_MS = 10 * 60 * 1000;
@@ -823,6 +824,8 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }, onKey: (kid: string
           if (typeof seen.siteKeyIdHint === "string" && SITE_KEY_ID_RE.test(seen.siteKeyIdHint) && !e.siteKeyIdHint) {
             e.siteKeyIdHint = seen.siteKeyIdHint;
           }
+          // the run passed a screen saying a card-free trial started: one fixed word on the row, one line after `get`
+          if (isNotice(seen.notice)) e.notice = seen.notice;
           // a name Keystand made up itself (no --label, no name from a caller): one condition of a revoke by name alone
           if (pickLabel === null && (seen._label || label) === label) e.labelGenerated = true;
           // could the runner find this key's row and delete control by its name, right after making it?

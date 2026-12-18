@@ -25,17 +25,6 @@
       ]
     },
     {
-      "name": "runcrate: terms and age box",
-      "host": "app.example.test",
-      "path": "/signup/complete",
-      "lines": [
-        "heading \"Almost done\"",
-        "[1] checkbox \"I agree to the Terms of Service\" unticked required",
-        "[2] checkbox \"I confirm that I am 18 years of age or older\" unticked required",
-        "[3] button \"Complete sign up\" disabled"
-      ]
-    },
-    {
       "name": "date of birth",
       "host": "dash.example.test",
       "path": "/onboarding/profile",
@@ -47,15 +36,14 @@
       ]
     },
     {
-      "name": "country and industry choice with nothing generic",
+      "name": "birth date and street address: real personal data",
       "host": "app.example.test",
-      "path": "/onboarding/company",
+      "path": "/onboarding/profile",
       "lines": [
-        "heading \"Which industry is your company in?\"",
-        "[1] radio \"Finance\" unticked group=1",
-        "[2] radio \"Healthcare\" unticked group=1",
-        "[3] radio \"Retail\" unticked group=1",
-        "[4] button \"Continue\" disabled"
+        "heading \"Complete your profile\"",
+        "[1] textbox \"Date of birth\" empty required",
+        "[2] textbox \"Street address\" empty required",
+        "[3] button \"Continue\" disabled"
       ]
     }
   ]
