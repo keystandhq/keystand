@@ -190,8 +190,9 @@ keystand match <id> --pick [--json]    # a human at a terminal picks the row (st
                                      # the row with the vault's site key id; needed once per key adopted
                                      # from a vault before rotate/revoke (else needs_human, reason confirm_row)
 keystand revoke <id> --yes [--json]    # row-scoped revoke on the site; the row is chosen by a similarity score (docs/invariants.md "Revoke"):
-                                       # 0.85+ and 0.25 ahead deletes; unsure asks a person at a terminal "Are you sure?" (never --yes/--json/an
-                                       # agent: they get needs_human naming `keystand revoke <id>`); a tie goes to `match --pick`; keystand.result/1
+                                       # 0.85+ and 0.25 ahead deletes; unsure asks "Are you sure?" (needs_human, confirm_match, shows the row);
+                                       # repeat it with `keystand revoke <id> --yes --confirm-match` (any caller, that row only, once, 5 min; a
+                                       # terminal prompts "Type yes:" instead); a tie goes to `match --pick`; keystand.result/1
 keystand revoke --site <site> --discovered [--account A] [--json]
                                      # keys Keystand didn't make (decided 2026-12-17): runs `discover <site>` (read-only), lists the
                                      # live found keys (name, the mask as the site shows it, created / last used when

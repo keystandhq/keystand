@@ -174,21 +174,24 @@ does them; the Playwright runner keeps the same recipe rules itself ([browser-ba
     (a runner-up under FLOOR does not count) = delete that row, no question. Top and runner-up within MARGIN, both at or
     above FLOOR = a tie: nothing is deleted, the row is picked with `keystand match --pick`. Otherwise top between FLOOR and
     HIGH = nothing is deleted and a person is asked. Top under FLOOR, or no rows = refused.
-  - **Who says yes: below the threshold, the yes comes from a person at a real TTY, for that one key. Never `--yes`,
-    `--json`, a flag, an env var, an agent or a setting (`revoke_approval trusted_own` and `trusted` do not cover it).**
-    Agent and `--json` runs get `needs_human` with the command a person runs (`keystand revoke <id>`). The terminal shows
-    the row's own words (masked), its date and the score, and asks "Are you sure?"; `yes` is sent with the row's
-    fingerprint (its text without ticking times, and its mask) and covers the row with that fingerprint and no other;
-    the page scores again and refuses if that row is no longer on top.
+  - **Who says yes: a double question (decided 2026-12-18; the maintainer: "It's not just a person who should answer.
+    It's just an are-you-sure question: a double question.").** Below the threshold the first answer is the ask:
+    `needs_human`, reason `confirm_match`, with the row's own words (masked), its date, the score, its fingerprint (its
+    text without ticking times, and its mask) and a single-use `confirm_token`. **Any caller (a person, an agent,
+    `--json`) may answer by repeating the question explicitly: `keystand revoke <id> --yes --confirm-match`**, or
+    `confirm_match: true` (optionally with `confirm_fp` and `confirm_token`) in the helper request. A plain `--yes` alone
+    never deletes below the threshold. At a terminal the prompt "Are you sure you want to revoke this row? Type yes:"
+    stays. No setting (`revoke_approval trusted_own` and `trusted`) covers it.
+  - The confirmation is bound to the key id and the fingerprint of the row the ask showed, valid 5 minutes, used once
+    (any answer, right or wrong, uses it up; a newer ask for the key replaces an older). With no ask before it, or with
+    another row's fingerprint, a replayed or made-up token, it is `needs_human` (`confirm_invalid`) and nothing is
+    pressed. The page scores again right before the click and refuses if that row is no longer on top. The extension path
+    goes through the same helper ask, so it gets the same `needs_human` with the two-flag command (an old extension that
+    ignores `similar` keeps the old strict rules). The revoke result carries `similarity` (the score), `matchedBy` and
+    `confirmed` (`person` for a typed yes at a terminal, `double-confirm` for `--confirm-match`, `none`).
   - A name chosen by the user or an agent (`--label`) is a normal signal, no longer a veto (decided 2026-12-18): name .5 +
     unique .2 + created near the mint .1 + only new row .05 + never used .03 = 0.88 deletes without a question
     (`tests/deno/similarity_test.ts` pins it); without the dates it is 0.7 and asks.
-  - The yes below the threshold needs a one-time nonce: the helper issues it, with the row's fingerprint, only to the
-    CLI's terminal prompt (`tty`: stdin and stdout are terminals, a human driver, no `--json`), bound to the key id and
-    that fingerprint, valid 5 minutes, used once. `terminal_confirm` with no valid nonce is `needs_human`
-    (`confirm_invalid`). `--json`/agent output carries neither the fingerprint nor the nonce (`forAgent`). A client that
-    sets `tty` itself is the same trust as `terminal_yes`: the helper cannot see a terminal. The revoke result carries
-    `similarity` (the score), `matchedBy` and `confirmed` (`person` or `none`).
   - The score is computed once per revoke attempt, never raised on a retry, and a failed revoke is not retried. The
     key's history (`revoke row chosen`, `revoke row not chosen`, `match scored by similarity`) and the revoke result's
     `matchedBy` carry `matched by similarity 0.xx (signals: ...)` so proofs made before and after this rule can be told

@@ -63,8 +63,7 @@ Deno.test("the job carries the ledger's facts for the score, and no setting stan
   assertEquals(args.similar.mintedAt, Date.parse("2026-12-18T10:00:00+00:00"));
   assertEquals(args.similar.confirmFp, undefined);
   // the gate's yes is the ordinary one; the below-threshold yes is never read from a setting at all (the helper takes
-  // it only from a request that carries terminal_confirm and the shown row's fingerprint, which only the CLI sends after
-  // asking a person at a TTY)
+  // it only from a request that repeats the question with confirm_match, after an ask showed the row)
   assertEquals(revokeTrusted(e, "trusted_own"), false);
   // never a key the user made, imported or adopted
   for (const over of [{ origin: "discovered" }, { origin: "imported" }, { valueKnown: false }, { owner: "unknown" }]) {
@@ -85,16 +84,24 @@ Deno.test("a nonce is for one key and one row, used once", () => {
   assertEquals(takeNonce("key-a", undefined, "x"), null);
 });
 
-Deno.test("--json output never carries the row's fingerprint or the nonce", () => {
+Deno.test("--confirm-match without a token covers only the key's pending ask, once", () => {
+  assertEquals(takeNonce("key-c", undefined, undefined), null); // no ask was shown
+  issueNonce("key-c", "0a1b2c3d");
+  issueNonce("key-c", "11223344"); // a newer ask replaces the older
+  assertEquals(takeNonce("key-d", undefined, undefined), null); // another key has none
+  assertEquals(takeNonce("key-c", undefined, undefined), "11223344");
+  assertEquals(takeNonce("key-c", undefined, undefined), null); // used
+});
+
+Deno.test("--json output carries the row, its fingerprint and the token, so a caller has seen the row", () => {
   const out = forAgent({
     hint: "x",
-    similar: { action: "ask", confirm_nonce: "n", top: { score: 0.5, fp: "0a1b2c3d", words: "w" } },
+    similar: { action: "ask", confirm_token: "n", top: { score: 0.5, fp: "0a1b2c3d", words: "w" } },
     matchedBy: "matched by similarity 0.91 (signals: name)",
     similarity: 0.91,
     confirmed: "none",
   });
-  assertEquals(out.similar.top.fp, null);
-  assert(!("confirm_nonce" in out.similar));
+  assertEquals([out.similar.top.fp, out.similar.confirm_token], ["0a1b2c3d", "n"]);
   assertEquals([out.matchedBy, out.similarity, out.confirmed], [
     "matched by similarity 0.91 (signals: name)",
     0.91,

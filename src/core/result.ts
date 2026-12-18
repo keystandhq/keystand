@@ -59,11 +59,6 @@ export function forAgent<T>(res: T): T {
   if (!res || typeof res !== "object" || Array.isArray(res)) return res;
   const out: Record<string, any> = { ...(res as Record<string, any>) };
   if ("hint" in out) out.hint = null;
-  // an agent never gets what could answer "Are you sure?": the shown row's fingerprint and the terminal's one-time nonce
-  if (out.similar && typeof out.similar === "object") {
-    const { confirm_nonce: _n, ...sim } = out.similar as Record<string, any>;
-    out.similar = sim.top && typeof sim.top === "object" ? { ...sim, top: { ...sim.top, fp: null } } : sim;
-  }
   if (Array.isArray(out.candidates)) {
     out.candidates = out.candidates.map((c: unknown) =>
       c && typeof c === "object" && "hint" in (c as object) ? { ...(c as object), hint: null } : c

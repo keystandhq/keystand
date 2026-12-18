@@ -1006,22 +1006,24 @@ export async function revokeWith(
       await fl.addEvent(e.id, "revoke approved at the terminal", "(a key Keystand didn't make)").catch(() => {});
     }
     const named = typeof b.profile === "string" && b.profile ? b.profile : null; // revoke --profile
-    // A person at a real terminal said yes to the one row they were shown (the CLI sends this only after asking them, never
-    // with --json, never from a flag or a setting): it covers the row with that fingerprint and no other.
-    // It needs the one-time nonce the helper handed to the terminal prompt for THIS key and THIS row (below), once.
+    // The second "Are you sure?" (decided 2026-12-18): whoever asked (a person at a terminal, an agent, --json) repeats the
+    // question explicitly with confirm_match for the one row the ask showed. It covers the row with that fingerprint and no
+    // other, and needs the single-use token the ask handed back for THIS key and THIS row (below), once.
     let confirmFp: string | null = null;
-    if (b.terminal_confirm === true) {
-      confirmFp = takeNonce(e.id, b.confirm_fp, b.confirm_nonce);
+    let confirmBy: "person" | "double-confirm" | null = null;
+    if (b.confirm_match === true) {
+      confirmFp = takeNonce(e.id, b.confirm_fp, b.confirm_token);
+      confirmBy = b.confirmed_by === "person" ? "person" : "double-confirm";
       if (!confirmFp) {
         return [200, {
           ...result("needs_human", {
             entry: e,
             site: e.site,
             error:
-              "the yes for this row is not valid (no terminal prompt asked for it, or it was used or has expired). Nothing was deleted",
+              "the confirmation for this row is not valid (no ask showed it, or it was used or has expired). Nothing was deleted",
             human: human(
-              "Run this yourself in a terminal; it shows the row and asks you to type yes",
-              `keystand revoke ${e.id}`,
+              "Ask again: this shows the row and the command that confirms it",
+              `keystand revoke ${e.id} --yes`,
             ),
           }),
           reason: "confirm_invalid",
@@ -1040,7 +1042,7 @@ export async function revokeWith(
       replaceOk,
       named,
       confirmFp,
-      b.tty === true,
+      confirmBy,
     );
     if (bySetting) out[1].approval = `revoke approved by setting (${bySetting})`;
     return out;
@@ -1049,23 +1051,28 @@ export async function revokeWith(
   }
 }
 
-// One-time yes tokens (nonces) for "Are you sure?" at a terminal: bound to one key and one row fingerprint, valid a few
+// Single-use confirm tokens for the second "Are you sure?" (any caller that saw the ask): bound to one key and one row fingerprint, valid a few
 // minutes, used once. In memory only.
 const NONCES = new Map<string, { id: string; fp: string; exp: number }>();
 export function issueNonce(id: string, fp: string): string {
   const now = Date.now();
-  for (const [k, v] of NONCES) if (v.exp < now) NONCES.delete(k);
+  for (const [k, v] of NONCES) if (v.exp < now || v.id === id) NONCES.delete(k); // one pending ask per key: the newest
   const n = crypto.randomUUID();
   NONCES.set(n, { id, fp, exp: now + 5 * 60_000 });
   return n;
 }
-/** The row fingerprint a valid nonce covers, once; null for an unknown, used, expired or other key's/row's nonce. */
-export function takeNonce(id: string, fp: unknown, nonce: unknown): string | null {
-  if (typeof nonce !== "string" || typeof fp !== "string") return null;
-  const v = NONCES.get(nonce);
-  if (!v) return null;
-  NONCES.delete(nonce); // single use, even when it does not fit
-  return v.id === id && v.fp === fp && v.exp >= Date.now() ? fp : null;
+/** The row fingerprint a valid confirmation covers, once; null for an unknown, used, expired or other key's/row's one.
+ * With a token it must be that token; without one (`keystand revoke <id> --yes --confirm-match`) it is the key's pending
+ * ask, which exists only because an ask for this key showed a row. A fingerprint given must be the asked row's. */
+export function takeNonce(id: string, fp: unknown, token: unknown): string | null {
+  let key: string | null = null;
+  if (typeof token === "string") key = NONCES.has(token) ? token : null;
+  else for (const [k, v] of NONCES) if (v.id === id) key = k;
+  const v = key ? NONCES.get(key) : undefined;
+  if (!key || !v) return null;
+  NONCES.delete(key); // single use, even when it does not fit
+  if (fp !== undefined && fp !== null && fp !== v.fp) return null;
+  return v.id === id && v.exp >= Date.now() ? v.fp : null;
 }
 
 /** The Chrome profile a key's revoke job is sent to: the one that made the key, while it is connected (else the
@@ -1086,10 +1093,10 @@ export async function revokeOnSite(
   siteOnly = false,
   named: string | null = null,
   confirmFp: string | null = null,
-  tty = false,
+  confirmBy: "person" | "double-confirm" | null = null,
 ): Promise<Res> {
   const tr: { v: unknown } = { v: null };
-  return withTrace(await revokeOnSiteRun(h, fl, e, cwd, flags, blast, tr, siteOnly, named, confirmFp, tty), tr.v);
+  return withTrace(await revokeOnSiteRun(h, fl, e, cwd, flags, blast, tr, siteOnly, named, confirmFp, confirmBy), tr.v);
 }
 
 async function revokeOnSiteRun(
@@ -1103,13 +1110,16 @@ async function revokeOnSiteRun(
   siteOnly = false,
   named: string | null = null,
   confirmFp: string | null = null,
-  tty = false,
+  confirmBy: "person" | "double-confirm" | null = null,
 ): Promise<Res> {
   const [recipe, meta] = await resolveRecipe(e.site, { ...h.o.places, warn: () => {} });
   const sr = e.siteRecord ?? {};
   const secret = !sr.siteKeyId && e.sha256 ? await fl.readKey(e.id) : null;
   const [rargs, need, prob] = revokeJobArgs(e, recipe ?? {}, secret ? secret.revealStr() : null);
-  if (rargs?.similar && confirmFp) rargs.similar.confirmFp = confirmFp;
+  if (rargs?.similar && confirmFp) {
+    rargs.similar.confirmFp = confirmFp;
+    rargs.similar.confirmBy = confirmBy;
+  }
   if (prob) {
     return [200, {
       ...result("error", { entry: e, site: e.site, error: prob }),
@@ -1224,16 +1234,16 @@ async function revokeOnSiteRun(
           : "no row on the site looks like this key. Nothing was deleted",
         human: ask
           ? human(
-            "Run this yourself in a terminal; it shows the row and asks you to type yes",
-            `keystand revoke ${e.id}`,
+            "Check the row below. If it is the key, repeat the question: add --confirm-match (valid for this row only, once)",
+            `keystand revoke ${e.id} --yes --confirm-match`,
           )
           : human("Pick the row yourself, in a terminal", `keystand match ${e.id} --pick`),
       }),
       reason: ask ? "confirm_match" : kind === "match-tie" ? "match_tie" : "match_none",
-      // the row's fingerprint and the one-time nonce go only to the terminal prompt (the CLI asks for them with `tty`, a real
-      // TTY on both streams, a human driver, no --json); an agent's answer carries neither
-      similar: ask && tty && sim.top?.fp
-        ? { ...sim, confirm_nonce: issueNonce(e.id, sim.top.fp) }
+      // the ask hands back the shown row's fingerprint and a single-use token for it: the caller must have seen the row to
+      // answer. Only an ask carries them (a tie or no match has nothing to confirm).
+      similar: ask && sim.top?.fp
+        ? { ...sim, confirm_token: issueNonce(e.id, sim.top.fp) }
         : { ...sim, ...(sim.top ? { top: { ...sim.top, fp: null } } : {}) },
       key: flags,
       blast,
@@ -1270,7 +1280,11 @@ async function revokeOnSiteRun(
   const simMark = rargs!.similar && d.similar?.top
     ? similarityMarker(
       d.similar.top,
-      confirmFp ? "matched by similarity, confirmed by a person at the terminal:" : "matched by similarity",
+      confirmFp
+        ? (confirmBy === "person"
+          ? "matched by similarity, confirmed by a person at the terminal:"
+          : "matched by similarity, confirmed a second time with --confirm-match:")
+        : "matched by similarity",
     )
     : null;
   if (simMark) await fl.addEvent(e.id, "revoke row chosen", simMark).catch(() => {});
@@ -1352,7 +1366,7 @@ async function revokeOnSiteRun(
         matchedBy: simMark,
         similar: d.similar,
         similarity: d.similar.top.score,
-        confirmed: confirmFp ? "person" : "none",
+        confirmed: confirmFp ? (confirmBy === "person" ? "person" : "double-confirm") : "none",
       }
       : {}),
   }];

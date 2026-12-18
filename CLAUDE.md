@@ -148,11 +148,7 @@ in that area.** Shortening here never loosens a rule there.
   (`src/core/similarity.ts`; the Playwright runner and `extension/engine.js` run the same scoring; weights in
   [docs/invariants.md](docs/invariants.md#revoke-row-scoped-every-check-must-pass)). The best row is deleted without a
   question only at 0.85 or more AND 0.25 ahead of the runner-up. Two rows within that margin: nothing is deleted
-  (`keystand match --pick`). Below 0.85 with no close rival: nothing is deleted, and a person, at a real terminal, for
-  that one key, is shown the row (its own words, date, never a key) and asked "Are you sure?"; their `yes` covers that one
-  row, pinned by what was shown, and no other. **Never `--yes`, `--json`, a flag, an env var, an agent or a setting
-  (`revoke_approval trusted_own` etc.) can give that yes**; agent and `--json` runs get `needs_human` naming the command a
-  person runs. The maintainer's words for the cost: "Loosened for every user". Partial or prefix names (`ab` inside `ab12`)
+  (`keystand match --pick`). Below 0.85 (above 0.15) with no close rival: nothing is deleted and Keystand asks "Are you sure?", showing the row (its own words, date, never a key) with a single-use token bound to the key and that row's fingerprint. **Any caller may answer, by repeating the question explicitly: `keystand revoke <id> --yes --confirm-match`** (or the same two flags in a `--json` request); a plain `--yes` alone only gets the ask (`needs_human`, `confirm_match`). Decided by the maintainer 2026-12-18: "It's not just a person who should answer. It's just an are-you-sure question: a double question." The second confirmation covers that one row (the page rescored, refused if another row is on top), once, within 5 minutes; at a terminal the prompt "Are you sure you want to revoke this row? Type yes:" stays and counts as `confirmed: "person"`, otherwise `"double-confirm"`. No setting (`revoke_approval trusted_own` etc.) gives that yes. The maintainer's words for the cost: "Loosened for every user". Partial or prefix names (`ab` inside `ab12`)
   score nothing for the name. The score is computed once per attempt, recorded on the key's history with its signals
   (`matched by similarity 0.xx`), never raised on a retry. Discovered, imported or adopted keys keep the site's own id plus
   a person's consent: similarity never replaces either.

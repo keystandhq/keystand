@@ -391,59 +391,60 @@ pwTest({
 
 pwTest({
   name:
-    "keystand revoke (playwright, similarity): a lookalike alone asks a person; --yes, --json and the terminal_yes of the gate do not answer it; a person's yes covers that row",
+    "keystand revoke (playwright, similarity): a lookalike with --yes alone is asked; the second explicit confirmation for the shown row deletes it; another row's or a replayed one is refused",
   ignore: !HAVE,
   async fn() {
     const rows = simRow("look", NAME + ".bak", "Created just now never");
+    // --yes alone: the ask, with the row's words, its fingerprint and a single-use token (an agent sees them too)
     const ask = await keystandRevoke(simCase(rows));
     assertEquals(ask.body.status, "needs_human", JSON.stringify(ask.body));
     assertEquals(ask.body.reason, "confirm_match");
     assertEquals([ask.pressed, ask.stored.status], [null, "active"]);
     assert(
-      /keystand revoke a1b2c3d4e5f6/.test(JSON.stringify(ask.body.human ?? {})),
-      "names the command a person runs",
+      /keystand revoke a1b2c3d4e5f6 --yes --confirm-match/.test(JSON.stringify(ask.body.human ?? {})),
+      "names the two-flag command",
     );
-    // an agent's answer carries nothing that could answer the question
-    assertEquals(ask.body.similar.top.fp, null);
-    assertEquals(ask.body.similar.confirm_nonce, undefined);
-    // the terminal prompt (tty) is handed the row's fingerprint and a one-time nonce
-    const t = await keystandRevoke(simCase(rows, { tty: true }));
-    const fp = t.body.similar.top.fp, nonce = t.body.similar.confirm_nonce;
-    assert(/^[0-9a-f]{8}$/.test(fp) && typeof nonce === "string");
-    // terminal_confirm and the fingerprint without a valid nonce: refused, nothing pressed (no nonce, a made-up one)
-    for (
-      const body of [{ confirm_fp: fp }, { confirm_fp: fp, confirm_nonce: "00000000-0000-4000-8000-000000000000" }]
-    ) {
-      const bad = await keystandRevoke(simCase(rows, { terminal_confirm: true, ...body }));
-      assertEquals([bad.body.status, bad.body.reason, bad.pressed, bad.stored.status], [
-        "needs_human",
-        "confirm_invalid",
-        null,
-        "active",
-      ]);
-    }
-    // a nonce covers the row it was issued for: another row's fingerprint uses it up and is refused
-    const other = await keystandRevoke(simCase(rows, {
-      terminal_confirm: true,
-      confirm_fp: "deadbeef",
-      confirm_nonce: nonce,
+    const fp = ask.body.similar.top.fp, token = ask.body.similar.confirm_token;
+    assert(/^[0-9a-f]{8}$/.test(fp) && typeof token === "string");
+    // another row's fingerprint, or a made-up token: refused, nothing pressed (each uses the pending ask up)
+    const other = await keystandRevoke(
+      simCase(rows, { confirm_match: true, confirm_fp: "deadbeef", confirm_token: token }),
+    );
+    assertEquals([other.body.reason, other.pressed, other.stored.status], ["confirm_invalid", null, "active"]);
+    const made = await keystandRevoke(simCase(rows, {
+      confirm_match: true,
+      confirm_fp: fp,
+      confirm_token: "00000000-0000-4000-8000-000000000000",
     }));
-    assertEquals([other.body.reason, other.pressed], ["confirm_invalid", null]);
-    // the person's yes, with a fresh nonce, for the row they were shown
-    const t2 = await keystandRevoke(simCase(rows, { tty: true }));
-    const body = {
-      terminal_confirm: true,
-      confirm_fp: t2.body.similar.top.fp,
-      confirm_nonce: t2.body.similar.confirm_nonce,
-    };
-    const yes = await keystandRevoke(simCase(rows, body));
+    assertEquals([made.body.reason, made.pressed], ["confirm_invalid", null]);
+    // ask again, then the second confirmation for the row shown (`--yes --confirm-match`, no token needed)
+    const ask2 = await keystandRevoke(simCase(rows));
+    assertEquals(ask2.body.reason, "confirm_match");
+    const yes = await keystandRevoke(simCase(rows, { confirm_match: true }));
     assertEquals(yes.body.status, "ok", JSON.stringify(yes.body));
     assertEquals([yes.pressed, yes.stored.status], ["look", "revoked"]);
-    assertEquals([yes.body.confirmed, typeof yes.body.similarity], ["person", "number"]);
-    assert(/confirmed by a person/.test(String(yes.body.matchedBy)), String(yes.body.matchedBy));
+    assertEquals([yes.body.confirmed, typeof yes.body.similarity], ["double-confirm", "number"]);
+    assert(/confirmed a second time/.test(String(yes.body.matchedBy)), String(yes.body.matchedBy));
     // replayed: used once
-    const again = await keystandRevoke(simCase(rows, body));
+    const again = await keystandRevoke(simCase(rows, { confirm_match: true, confirm_fp: fp, confirm_token: token }));
     assertEquals([again.body.reason, again.pressed], ["confirm_invalid", null]);
+  },
+});
+
+pwTest({
+  name:
+    "keystand revoke (playwright, similarity): a person's typed yes at the terminal is recorded as confirmed by a person",
+  ignore: !HAVE,
+  async fn() {
+    const rows = simRow("look", NAME + ".bak", "Created just now never");
+    const ask = await keystandRevoke(simCase(rows));
+    const yes = await keystandRevoke(simCase(rows, {
+      confirm_match: true,
+      confirmed_by: "person",
+      confirm_fp: ask.body.similar.top.fp,
+      confirm_token: ask.body.similar.confirm_token,
+    }));
+    assertEquals([yes.body.status, yes.body.confirmed, yes.pressed], ["ok", "person", "look"]);
   },
 });
 

@@ -703,10 +703,8 @@ export async function cmdRevoke(
         yes: true,
         ...namedProfile(f),
         ...(ttyYes ? { terminal_yes: true } : {}),
-        // a real terminal on both streams, a human driver, no --json: only then does the helper hand over what a yes needs
-        ...(!asJson && driverOf(f) === "human" && Deno.stdin.isTerminal() && Deno.stdout.isTerminal()
-          ? { tty: true }
-          : {}),
+        // the second "Are you sure?": `--confirm-match` repeats the question for the row the last ask showed (any caller)
+        ...(f["--confirm-match"] ? { confirm_match: true } : {}),
       },
       300_000,
     );
@@ -734,13 +732,14 @@ export async function cmdRevoke(
       r = r && typeof r === "object" ? r : {};
     }
   }
-  // Not sure enough which row is this key (the similarity rule, docs/invariants.md "Revoke"): nothing was deleted. Only a
-  // person at a real terminal can say yes, for this one row; an agent, --json or a pipe gets needs_human with the command.
-  if (st === 200 && r.reason === "confirm_match" && r.similar?.top?.fp && r.similar?.confirm_nonce) {
+  // Not sure enough which row is this key (the similarity rule, docs/invariants.md "Revoke"): nothing was deleted. The helper
+  // showed the one row. A person at a terminal types yes to it; any other caller repeats the question with --confirm-match.
+  if (st === 200 && r.reason === "confirm_match" && r.similar?.top?.fp && r.similar?.confirm_token) {
+    const t = r.similar.top;
+    const words = `${t.words || "(no text)"}${t.date ? `   [made ${t.date}]` : ""}`;
     if (!asJson && driverOf(f) === "human" && Deno.stdin.isTerminal() && Deno.stdout.isTerminal()) {
-      const t = r.similar.top;
       c.out(`Not sure which row on ${e.site} is this key (${Math.round(t.score * 100)}% alike). The row:`);
-      c.out(`  ${t.words || "(no text)"}${t.date ? `   [made ${t.date}]` : ""}`);
+      c.out(`  ${words}`);
       c.out("  If it is not the key you mean, nothing is lost by answering no.");
       if ((revokeUi.ask("Are you sure you want to revoke this row? Type yes: ") ?? "").trim() === "yes") {
         [st, r] = await call(
@@ -752,9 +751,10 @@ export async function cmdRevoke(
             cwd: Deno.cwd(),
             yes: true,
             ...namedProfile(f),
-            terminal_confirm: true,
+            confirm_match: true,
+            confirmed_by: "person",
             confirm_fp: t.fp,
-            confirm_nonce: r.similar.confirm_nonce,
+            confirm_token: r.similar.confirm_token,
           },
           300_000,
         );
@@ -762,6 +762,13 @@ export async function cmdRevoke(
       } else {
         return out("needs_human", { entry: e, reason: "declined", error: "nothing was revoked (you didn't type yes)" });
       }
+    } else {
+      // not a person at a terminal: say the row and the exact words that answer "Are you sure?" for it
+      r.error =
+        `Are you sure? The best match on ${e.site} is ${
+          Math.round(t.score * 100)
+        }% alike: ${words}. Nothing was deleted. ` +
+        `If that row is this key, repeat the question: keystand revoke ${e.id} --yes --confirm-match`;
     }
   }
   noteTrace(r);
