@@ -6,7 +6,7 @@
 // touched (a key shown once), is named before anything the reach loop could act on. When a dialog is open the dialog is the
 // screen: the page under it is not judged.
 import { isWaitlist, nextMove } from "./welcome.ts";
-import type { Snap, SnapNode } from "./snapshot.ts";
+import { addressOf, type Snap, type SnapNode } from "./snapshot.ts";
 
 export const SCREEN_KINDS = [
   "captcha", // a CAPTCHA or bot check: the human's
@@ -242,7 +242,7 @@ export function classifyScreen(snap: Snap): Verdict {
   const anyName = (re: RegExp) => names.some((n) => re.test(n));
   const buttons = f.nodes.filter(pressable);
   const fields = f.nodes.filter(isField);
-  const url = `https://${snap.host}${snap.path}`;
+  const url = addressOf(snap);
 
   // 1. the human's, and what must not be touched
   if (snap.signs.captcha) return v("captcha", 0.97, "captcha-frame");

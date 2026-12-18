@@ -82,6 +82,9 @@ export interface Snap {
   truncated: boolean;
 }
 
+/** The page's own address in URL form, for the recipe-domain check and the wording rules. Nothing is fetched. */
+export const addressOf = (snap: { host: string; path: string }): string => `https://${snap.host}${snap.path}`;
+
 export const CAPS = { nodes: 120, headings: 10, texts: 14, rows: 40, name: 80, text: 140, chars: 6000 } as const;
 
 // ---------- scrubbing ----------

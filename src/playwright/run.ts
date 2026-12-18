@@ -733,7 +733,8 @@ async function runPlanInner(
   const recovered = new Set<number>();
   const reach = async (where: "start" | "fallback", i: number): Promise<ReachResult> => {
     const keysPage = plan.keysPage ?? plan.startUrl;
-    const r = await runReach(
+    // the loop is a helper, never a new way for a run to fail: whatever it throws, the recipe goes on as written
+    const r: ReachResult = await runReach(
       pageIO(() => page as unknown as ReachPage, {
         domains: plan.domains,
         keysPage,
@@ -745,7 +746,7 @@ async function runPlanInner(
       }),
       { settings: loopOpt?.settings ?? {}, domains: plan.domains, keysPage, providerPress: false },
       reachLeft,
-    );
+    ).catch((): ReachResult => ({ stop: "press-failed", kind: "unread", moves: [], conf: 0 }));
     reachLeft -= r.moves.length;
     if (reachLines.length < 8) reachLines.push(reachDetail(where, i, r));
     log.push({ i, op: "reach", ok: true, note: `${where}: ${r.moves.length} moves, ended ${r.stop}` });

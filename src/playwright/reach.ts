@@ -10,7 +10,7 @@
 // with the recipe's fixed code (run.ts, revoke.ts). No language model anywhere: every decision is a pure function of a Snap.
 import { urlOn } from "../core/pyurl.ts";
 import { ADVANCE, SKIP } from "./welcome.ts";
-import { diffSnaps, type Snap, type SnapNode, toLines } from "./snapshot.ts";
+import { addressOf, diffSnaps, type Snap, type SnapNode, toLines } from "./snapshot.ts";
 import {
   classifyScreen,
   focusOf,
@@ -247,7 +247,7 @@ export function decideReach(
   memo: ReachMemo = newMemo(),
   vd: Verdict = classifyScreen(snap),
 ): ReachDecision {
-  if (ctx.domains && !urlOn(`https://${snap.host}${snap.path}`, ctx.domains)) return stop(vd, "off-domain");
+  if (ctx.domains && !urlOn(addressOf(snap), ctx.domains)) return stop(vd, "off-domain");
   const pol = POLICY[vd.kind];
   if (!pol.does.length) return stop(vd, pol.stop ?? "no-safe-move");
   if (vd.conf < MIN_CONF && vd.kind !== "unknown") return stop(vd, "unsure");
@@ -318,7 +318,7 @@ export function decideReach(
         return move(vd, SKIP.test(clean(s.name)) ? "skip" : "advance", "way-on", s);
       }
       case "unknown": {
-        const at = `https://${snap.host}${snap.path}`.replace(/\/+$/, "");
+        const at = addressOf(snap).replace(/\/+$/, "");
         const to = (ctx.keysPage ?? "").split(/[?#]/)[0].replace(/\/+$/, "");
         if (!to || at === to || memo.gotos >= 2) return stop(vd, "no-safe-move");
         if (ctx.domains && !urlOn(ctx.keysPage!, ctx.domains)) return stop(vd, "no-safe-move");
@@ -397,7 +397,7 @@ export async function runReach(io: ReachIO, ctx: ReachCtx, max = MAX_MOVES): Pro
     moves.push({ kind: d.kind, act: d.move.act, rule: d.move.rule });
     if (d.move.act === "choose" && d.move.node) memo.chosen.push(d.move.node.name);
     if (d.move.act === "goto-keys") memo.gotos++;
-    await io.settle?.();
+    await io.settle?.()?.catch(() => {});
     const next = await io.look();
     if (!next) return { stop: "unread", kind: "unread", moves, conf: 0 };
     if (!diffSnaps(snap, next).changed) return end("no-change");
