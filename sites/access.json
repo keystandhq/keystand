@@ -1,6 +1,28 @@
 {
   "version": 1,
   "sites": {
+    "abstractapi": {
+      "endToEnd": "no",
+      "signIn": [
+        "password"
+      ],
+      "signUp": [
+        "password"
+      ],
+      "blockers": [
+        "manual-review"
+      ],
+      "humanSteps": [
+        "Email, then 'Create a password' in a live run, no provider button; the human sets the password. One check only, so manual-review until docs and a second check confirm it"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-15",
+          "result": "app.abstractapi.com/users/signup: Email -> Continue -> 'Create a password' form; stopped before any password."
+        }
+      ]
+    },
     "agentmail": {
       "endToEnd": "yes",
       "signIn": [
@@ -21,6 +43,52 @@
           "by": "public-page",
           "date": "2026-12-15",
           "result": "console offers Google sign-in; onboarding dialog can be closed"
+        }
+      ]
+    },
+    "agnes": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to the site with Google (Keystand signs in through your browser)"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-11",
+          "result": "Recipe verified at level key with Google SSO (recipes/agnes.json verified.notes)"
+        }
+      ]
+    },
+    "aihubmix": {
+      "endToEnd": "no",
+      "signIn": [
+        "google",
+        "github",
+        "password"
+      ],
+      "signUp": [
+        "google",
+        "github",
+        "password"
+      ],
+      "blockers": [
+        "manual-review"
+      ],
+      "humanSteps": [
+        "Google OAuth completes at Google but the site rejects the callback ('The External Account was not found'); needs a human retry"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-11",
+          "result": "Two consented OAuth round-trips both landed on sso-callback with 'The External Account was not found'."
         }
       ]
     },
@@ -152,6 +220,26 @@
         }
       ]
     },
+    "asana": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to Google in the paired Chrome; Keystand signs up and creates the key. Learned with Muse, not yet proven start to revoke."
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-19",
+          "result": "Muse learned the flow with Google sign-in; Keystand's own real run made a key on a new account for some of these; start-to-revoke not yet proven"
+        }
+      ]
+    },
     "assemblyai": {
       "endToEnd": "yes",
       "signIn": [
@@ -224,6 +312,69 @@
           "result": "auth.axiom.co: Google, GitHub, SSO, email ('we'll create your account and email you a login link'); not run live yet"
         }
       ]
+    },
+    "baseten": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to the site with Google (Keystand signs in through your browser)"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-10",
+          "result": "Recipe verified at level key with Google SSO (recipes/baseten.json verified.notes)"
+        }
+      ]
+    },
+    "bazaarlink": {
+      "endToEnd": "no",
+      "signIn": [
+        "google",
+        "password"
+      ],
+      "signUp": [
+        "google",
+        "password"
+      ],
+      "blockers": [
+        "manual-review"
+      ],
+      "humanSteps": [
+        "Google SSO works but the site session drops within a minute; the /keys page bounces to the homepage before Create key completes"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-11",
+          "result": "Three SSO round-trips each reached /keys, but the Create key click navigated to the logged-out homepage every time; session is unstable. Retry later. Keys are sk-bl- prefixed; docs show Bearer auth at api.bazaarlink.ai/v1."
+        }
+      ]
+    },
+    "betterstack": {
+      "endToEnd": "yes",
+      "signIn": [
+        "magic-link",
+        "password"
+      ],
+      "signUp": [
+        "magic-link"
+      ],
+      "blockers": [],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-15",
+          "result": "Full live lifecycle proven: magic-link sign-up (authorization.betterstack.com, Ahoy ?url= unwrapped), global API token minted & captured via row Copy, check valid (HTTP 200 on uptime.betterstack.com/api/v2/monitors), revoked via ellipsis dropdown + native confirm and verified gone."
+        }
+      ],
+      "humanSteps": []
     },
     "bfl": {
       "endToEnd": "yes",
@@ -336,6 +487,70 @@
         }
       ]
     },
+    "browser-use": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to the site with Google (Keystand signs in through your browser)"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-18",
+          "result": "Muse recording, then a dev-runner Keystand get minted a key; revoke could not pin the row yet (keys list shows no mask, 9 rows; recipe pins by label). Recipe verified at level minted, Google SSO (recipes/browser-use.json verified.notes); not a published-version run"
+        }
+      ]
+    },
+    "bytez": {
+      "endToEnd": "no",
+      "signIn": [
+        "google",
+        "github"
+      ],
+      "signUp": [
+        "google",
+        "github"
+      ],
+      "blockers": [
+        "popup"
+      ],
+      "humanSteps": [
+        "Sign-in uses a popup-based Google/Discord/GitHub OAuth (Firebase auth); the extension cannot drive the popup, so the human signs in"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-11",
+          "result": "Clicking 'Sign in with Google' twice had no effect in the tab (popup OAuth, sso-no-effect); skipped."
+        }
+      ]
+    },
+    "cal": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to the site with Google (Keystand signs in through your browser)"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-17",
+          "result": "Recipe verified at level key with Google SSO (recipes/cal.json verified.notes)"
+        }
+      ]
+    },
     "cartesia": {
       "endToEnd": "yes",
       "signIn": [
@@ -382,7 +597,45 @@
         {
           "by": "live-run",
           "date": "2026-12-10",
-          "result": "Signed in with Google SSO. Cloud console -> API keys shows: 'API access isn’t active yet. Add a payment method to start running requests and claim $5 in free credits.' Skipped per payment rule."
+          "result": "Signed in with Google SSO. Cloud console -> API keys shows: 'API access isn\u2019t active yet. Add a payment method to start running requests and claim $5 in free credits.' Skipped per payment rule."
+        }
+      ]
+    },
+    "cheapllm": {
+      "endToEnd": "no",
+      "signIn": [],
+      "signUp": [],
+      "blockers": [
+        "manual-review"
+      ],
+      "humanSteps": [
+        "cheapllm.com serves an empty JS shell with no sign-in entry"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-11",
+          "result": "No usable sign-in surface; site appears abandoned."
+        }
+      ]
+    },
+    "checkly": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to the site with Google (Keystand signs in through your browser)"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-17",
+          "result": "Recipe verified at level key with Google SSO (recipes/checkly.json verified.notes)"
         }
       ]
     },
@@ -507,6 +760,27 @@
         }
       ]
     },
+    "comet": {
+      "endToEnd": "yes",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [],
+      "blockers": [],
+      "humanSteps": [],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-12",
+          "result": "Google SSO sign-in (account existed); key sits in a hidden input, Copy click armed; clipboard delivery not yet run end to end"
+        },
+        {
+          "by": "live-run",
+          "date": "2026-12-13",
+          "result": "keystand get (engine 10) in a signed-in profile: the Copy click's prompt was captured on comet.com and the account's one key delivered; its check answered 200 (sign-in from signed out: Google SSO via keystand signin, run separately on 2026-12-12)"
+        }
+      ]
+    },
     "composio": {
       "endToEnd": "yes",
       "signIn": [
@@ -561,6 +835,26 @@
           "by": "public-page",
           "date": "2026-12-08",
           "result": "login: Google, GitHub, SSO, email + password; sign-up: Google, GitHub, email + password, hCaptcha on the sign-up page"
+        }
+      ]
+    },
+    "context7": {
+      "endToEnd": "yes",
+      "signIn": [
+        "google",
+        "github"
+      ],
+      "signUp": [
+        "google",
+        "github"
+      ],
+      "blockers": [],
+      "humanSteps": [],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-15",
+          "result": "Signed-in profile; key minted through the dashboard, check valid"
         }
       ]
     },
@@ -743,6 +1037,30 @@
         }
       ]
     },
+    "deno-deploy": {
+      "endToEnd": "no",
+      "signIn": [
+        "google",
+        "github"
+      ],
+      "signUp": [
+        "google",
+        "github"
+      ],
+      "blockers": [
+        "captcha"
+      ],
+      "humanSteps": [
+        "A CAPTCHA appears on the login; Keystand never solves one, so the human signs in once and Keystand continues from the signed-in session"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-15",
+          "result": "Reported from the 2026-12-14/15 collection run: CAPTCHA on login, stopped."
+        }
+      ]
+    },
     "doppler": {
       "endToEnd": "yes",
       "signIn": [
@@ -832,6 +1150,30 @@
         }
       ]
     },
+    "emailoctopus": {
+      "endToEnd": "no",
+      "signIn": [
+        "google",
+        "password"
+      ],
+      "signUp": [
+        "google",
+        "password"
+      ],
+      "blockers": [
+        "manual-review"
+      ],
+      "humanSteps": [
+        "The setup onboarding requires a Website URL; the drive guard refuses typing domain names"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-14",
+          "result": "Google SSO signup ok; onboarding's Website field cannot be typed by the agent (anti-exfil guard). Human completes setup once."
+        }
+      ]
+    },
     "exa": {
       "endToEnd": "yes",
       "signIn": [
@@ -917,6 +1259,28 @@
         }
       ]
     },
+    "finnhub": {
+      "endToEnd": "no",
+      "signIn": [
+        "password"
+      ],
+      "signUp": [
+        "password"
+      ],
+      "blockers": [
+        "manual-review"
+      ],
+      "humanSteps": [
+        "Only Name/Email/Password in a live run, no provider button; the human types the password. One check only, so manual-review until docs and a second check confirm it"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-15",
+          "result": "finnhub.io/register (Name, Email, Password) and /login (Email, Password) show no provider sign-in; stopped before any password."
+        }
+      ]
+    },
     "firecrawl": {
       "endToEnd": "yes",
       "signIn": [
@@ -999,6 +1363,44 @@
         }
       ]
     },
+    "freeinference": {
+      "endToEnd": "no",
+      "signIn": [],
+      "signUp": [],
+      "blockers": [
+        "manual-review"
+      ],
+      "humanSteps": [
+        "freeinference.com redirects to a GoDaddy domain-for-sale page"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-11",
+          "result": "Domain parked for sale; dead."
+        }
+      ]
+    },
+    "friendli": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to the site with Google (Keystand signs in through your browser)"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-11",
+          "result": "Recipe verified at level key with Google SSO (recipes/friendli.json verified.notes)"
+        }
+      ]
+    },
     "github": {
       "endToEnd": "after-setup",
       "signIn": [
@@ -1048,6 +1450,32 @@
         }
       ]
     },
+    "gitpod": {
+      "endToEnd": "no",
+      "signIn": [
+        "google",
+        "github"
+      ],
+      "signUp": [],
+      "blockers": [
+        "signups-closed"
+      ],
+      "humanSteps": [
+        "Gitpod is now Ona, part of OpenAI, and new signups are closed; existing accounts can still sign in"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-15",
+          "result": "gitpod.io/login -> Ona; Continue with Google leads to 'Ona is now part of OpenAI. New signups are closed.'"
+        },
+        {
+          "by": "public-page",
+          "date": "2026-12-15",
+          "result": "ona.com announces 'Ona joins OpenAI' (stories/ona-joins-openai)."
+        }
+      ]
+    },
     "gladia": {
       "endToEnd": "no",
       "signIn": [
@@ -1067,6 +1495,22 @@
           "by": "live-run",
           "date": "2026-12-12",
           "result": "Consent ok, callback 403. Retry later or with a different Google account."
+        }
+      ]
+    },
+    "gnews": {
+      "endToEnd": "yes",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [],
+      "blockers": [],
+      "humanSteps": [],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-12",
+          "result": "Google SSO sign-in; the account's single key reveals on click; check valid"
         }
       ]
     },
@@ -1144,6 +1588,30 @@
         }
       ]
     },
+    "hanzo": {
+      "endToEnd": "no",
+      "signIn": [
+        "google",
+        "github"
+      ],
+      "signUp": [
+        "google",
+        "github"
+      ],
+      "blockers": [
+        "manual-review"
+      ],
+      "humanSteps": [
+        "Hanzo's IAM OAuth endpoint is broken ('no available server')"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-11",
+          "result": "OAuth authorize endpoint returns 'no available server'; auth backend down. Retry later."
+        }
+      ]
+    },
     "helicone": {
       "endToEnd": "no",
       "signIn": [
@@ -1163,6 +1631,30 @@
           "by": "live-run",
           "date": "2026-12-10",
           "result": "Google OAuth redirects to signin with error_code=signup_disabled ('Signups not allowed for this instance')."
+        }
+      ]
+    },
+    "honeybadger": {
+      "endToEnd": "no",
+      "signIn": [
+        "github",
+        "password"
+      ],
+      "signUp": [
+        "github",
+        "password"
+      ],
+      "blockers": [
+        "manual-review"
+      ],
+      "humanSteps": [
+        "GitHub OAuth requests scopes beyond basic identity"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-14",
+          "result": "GitHub OAuth consent stopped (consent-not-basic)."
         }
       ]
     },
@@ -1230,6 +1722,28 @@
         }
       ]
     },
+    "hunter": {
+      "endToEnd": "no",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [
+        "manual-review"
+      ],
+      "humanSteps": [
+        "Make the Hunter account yourself: its sign-up form wants a work email and a password"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-18",
+          "result": "Dev look, new Google account, nothing minted: Sign in with Google sends an unknown account to the sign-up form (email, names, password; no Google button). Sign-in with Google works for an existing account (Muse recording). No Keystand key yet."
+        }
+      ]
+    },
     "hyperbolic": {
       "endToEnd": "yes",
       "signIn": [
@@ -1257,6 +1771,24 @@
         }
       ]
     },
+    "hyperbrowser": {
+      "endToEnd": "yes",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-15",
+          "result": "Google SSO, basic consent; key minted through the recipe, check valid; no auto revoke yet (slow key list)"
+        }
+      ]
+    },
     "ideogram": {
       "endToEnd": "no",
       "signIn": [
@@ -1275,7 +1807,73 @@
         {
           "by": "live-run",
           "date": "2026-12-10",
-          "result": "Signed in with Google SSO. Settings -> API keys shows 'Create key' [disabled]: 'API requests only run on purchased credits. Free credits can’t be used with the API.' Skipped per payment rule."
+          "result": "Signed in with Google SSO. Settings -> API keys shows 'Create key' [disabled]: 'API requests only run on purchased credits. Free credits can\u2019t be used with the API.' Skipped per payment rule."
+        }
+      ]
+    },
+    "inception": {
+      "endToEnd": "no",
+      "signIn": [
+        "google",
+        "github",
+        "password"
+      ],
+      "signUp": [],
+      "blockers": [
+        "signups-closed"
+      ],
+      "humanSteps": [
+        "Only existing accounts can sign in; new API sign-ups are closed"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-11",
+          "result": "Login page: 'New sign-ups for the Inception API are closed. Existing accounts can still sign in.' Google login refused for a fresh account."
+        }
+      ]
+    },
+    "inferbase": {
+      "endToEnd": "no",
+      "signIn": [
+        "password"
+      ],
+      "signUp": [
+        "password"
+      ],
+      "blockers": [
+        "manual-review"
+      ],
+      "humanSteps": [
+        "Register looked email+password only with 'Continue with Google' disabled (one live run, 2026-12-11); unconfirmed against the site's docs and a second check, so treat as manual-review until verified"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-11",
+          "result": "'Continue with Google' [disabled] on /register; skipped per password rule."
+        }
+      ]
+    },
+    "ipinfo": {
+      "endToEnd": "no",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [
+        "manual-review"
+      ],
+      "humanSteps": [
+        "IPinfo's token is 14 lowercase hex chars (below Keystand's SHORT_KEY_MIN=16 security floor); paste via keystand add ipinfo --browser until/unless short-key floor is lowered"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-14",
+          "result": "Google SSO worked via ipinfo.io/login; dashboard/token shows a 14-hex token in the clear (api.ipinfo.io/lite/8.8.8.8 rejects bogus Bearer with 403), blocked only by SHORT_KEY_MIN=16."
         }
       ]
     },
@@ -1300,6 +1898,28 @@
           "by": "live-run",
           "date": "2026-12-11",
           "result": "Google SSO works (auto-generates a key at signup), but the key-manager route never renders in the driven tab (client-side bounce to /reader). Retry when their SPA changes; check endpoint POST api.jina.ai/v1/embeddings is 401 on bogus."
+        }
+      ]
+    },
+    "kilo": {
+      "endToEnd": "no",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [
+        "popup"
+      ],
+      "humanSteps": [
+        "Sign-in redirects to an authentication domain that is not in the site's registry (add it once identified)"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-11",
+          "result": "Sign-in flow: kilo.ai -> app.kilo.ai/api/auth/uts/start ('Continue to Kilo') -> opens auth on an unidentified host (popup/redirect outside known subdomains); extension refuses to drive unknown auth hosts. Human needed to identify the auth domain."
         }
       ]
     },
@@ -1358,6 +1978,26 @@
           "by": "live-run",
           "date": "2026-12-14",
           "result": "Google SSO + first-run wizard (org, Myself, Founder, Search engine, AI agents, Skip) all proven via label clicks; post-Mistral console shows only announcement banner with no API-tokens UI."
+        }
+      ]
+    },
+    "laminar": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to the site with Google (Keystand signs in through your browser)"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-17",
+          "result": "Recipe verified at level key with Google SSO (recipes/laminar.json verified.notes)"
         }
       ]
     },
@@ -1425,6 +2065,26 @@
         }
       ]
     },
+    "letta": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to Google in the paired Chrome; Keystand signs up and creates the key. Learned with Muse, not yet proven start to revoke."
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-19",
+          "result": "Muse learned the flow with Google sign-in; Keystand's own real run made a key on a new account for some of these; start-to-revoke not yet proven"
+        }
+      ]
+    },
     "linear": {
       "endToEnd": "yes",
       "signIn": [
@@ -1448,6 +2108,84 @@
         }
       ]
     },
+    "linkup": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to Google in the paired Chrome; Keystand signs up and creates the key. Learned with Muse, not yet proven start to revoke."
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-19",
+          "result": "Muse learned the flow with Google sign-in; Keystand's own real run made a key on a new account for some of these; start-to-revoke not yet proven"
+        }
+      ]
+    },
+    "llamacloud": {
+      "endToEnd": "yes",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-15",
+          "result": "Google SSO, basic consent; key minted through the recipe (30 days), check valid; no auto revoke (keys page address holds the org id)"
+        }
+      ]
+    },
+    "llmkiwi": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to the site with Google (Keystand signs in through your browser)"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-11",
+          "result": "Recipe verified at level key with Google SSO (recipes/llmkiwi.json verified.notes)"
+        }
+      ]
+    },
+    "llmtr": {
+      "endToEnd": "no",
+      "signIn": [
+        "email-code"
+      ],
+      "signUp": [
+        "email-code"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Sign-up is email + one-time code; the human must type their email (drive refuses typing emails) and read the code"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-11",
+          "result": "Site states: 'Email ve tek kullan\u0131ml\u0131k do\u011frulama koduyla kay\u0131t olun' (register with email + one-time code)."
+        }
+      ]
+    },
     "lmnt": {
       "endToEnd": "no",
       "signIn": [],
@@ -1463,6 +2201,24 @@
           "by": "live-run",
           "date": "2026-12-10",
           "result": "Service shut down: 'Our speech generation journey has come to an end. Thank you for being part of it.'"
+        }
+      ]
+    },
+    "logfare": {
+      "endToEnd": "no",
+      "signIn": [],
+      "signUp": [],
+      "blockers": [
+        "manual-review"
+      ],
+      "humanSteps": [
+        "logfare.com is a parked ad lander"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-11",
+          "result": "Domain parked; dead."
         }
       ]
     },
@@ -1612,6 +2368,64 @@
         }
       ]
     },
+    "maptiler": {
+      "endToEnd": "yes",
+      "signIn": [
+        "google",
+        "github",
+        "password"
+      ],
+      "signUp": [
+        "google",
+        "github",
+        "password"
+      ],
+      "blockers": [],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-15",
+          "result": "Full live lifecycle proven on engine 12: Google SSO, readKey.existing captured 20-char key (HTTP 200 on api.maptiler.com vs 403 bogus), revoke.mode='page' revoked on site (HTTP 403) and deleted Keychain + .env."
+        }
+      ],
+      "humanSteps": []
+    },
+    "meganova": {
+      "endToEnd": "no",
+      "signIn": [],
+      "signUp": [],
+      "blockers": [],
+      "humanSteps": [
+        "Console sign-up is email+password only; agents never type passwords"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-11",
+          "result": "console.meganova.ai shows an email+password form with no SSO option; skipped per password rule."
+        }
+      ]
+    },
+    "mem0": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to Google in the paired Chrome; Keystand signs up and creates the key. Learned with Muse, not yet proven start to revoke."
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-19",
+          "result": "Muse learned the flow with Google sign-in; Keystand's own real run made a key on a new account for some of these; start-to-revoke not yet proven"
+        }
+      ]
+    },
     "mistral": {
       "endToEnd": "yes",
       "signIn": [
@@ -1634,6 +2448,50 @@
           "by": "public-page",
           "date": "2026-12-08",
           "result": "auth.mistral.ai: Google, Microsoft, Apple, email field"
+        }
+      ]
+    },
+    "mixedbread": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to the site with Google (Keystand signs in through your browser)"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-11",
+          "result": "Recipe verified at level key with Google SSO (recipes/mixedbread.json verified.notes)"
+        }
+      ]
+    },
+    "mixlayer": {
+      "endToEnd": "no",
+      "signIn": [
+        "google",
+        "github"
+      ],
+      "signUp": [
+        "google",
+        "github"
+      ],
+      "blockers": [
+        "popup"
+      ],
+      "humanSteps": [
+        "Sign-up OAuth opens a popup the extension cannot drive"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-11",
+          "result": "Google button disables the dialog waiting on a popup; no navigation in the tab."
         }
       ]
     },
@@ -1663,6 +2521,42 @@
           "by": "public-page",
           "date": "2026-12-08",
           "result": "login: Google, GitHub, SSO, email; signup: Google, GitHub, SSO"
+        }
+      ]
+    },
+    "mux": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to Google in the paired Chrome; Keystand signs up and creates the key. Learned with Muse, not yet proven start to revoke."
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-19",
+          "result": "Muse learned the flow with Google sign-in; Keystand's own real run made a key on a new account for some of these; start-to-revoke not yet proven"
+        }
+      ]
+    },
+    "nango": {
+      "endToEnd": "after-setup",
+      "signIn": [],
+      "signUp": [],
+      "blockers": [],
+      "humanSteps": [
+        "Sign in to the site yourself and stay signed in; Keystand has no recipe for it yet"
+      ],
+      "checked": [
+        {
+          "by": "docs",
+          "date": "2026-12-18",
+          "result": "Registry lists the site with a check (GET /connections per the vendor docs) but no recipe has been published yet, so no sign-in route has been seen"
         }
       ]
     },
@@ -1717,6 +2611,86 @@
           "by": "public-page",
           "date": "2026-12-08",
           "result": "login: Google, GitHub, SSO, Log in with email; signup: Google, GitHub, Sign up with email"
+        }
+      ]
+    },
+    "newrelic": {
+      "endToEnd": "yes",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-14",
+          "result": "Google SSO signup (newrelic.com/signup -> newrelicb2c.b2clogin.com details page, display name prefilled); User key NRAK- minted live and read from the shown-once banner; NerdGraph check 401-on-bogus / 200 live."
+        }
+      ]
+    },
+    "ngrok": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to the site with Google (Keystand signs in through your browser)"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-17",
+          "result": "Recipe verified at level key with Google SSO (recipes/ngrok.json verified.notes)"
+        }
+      ]
+    },
+    "nlpcloud": {
+      "endToEnd": "no",
+      "signIn": [
+        "password"
+      ],
+      "signUp": [],
+      "blockers": [
+        "signups-closed"
+      ],
+      "humanSteps": [
+        "At capacity; join the waiting list by emailing support"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-11",
+          "result": "Register page: 'NLP Cloud is at maximum capacity and cannot accept new users for the moment' (waiting list by email)."
+        }
+      ]
+    },
+    "northflank": {
+      "endToEnd": "no",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [
+        "manual-review"
+      ],
+      "humanSteps": [
+        "Google consent asks for more than basic identity (blocked while settings consent is basic_only); the human accepts it once or sets consent to any"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-15",
+          "result": "Reported from the 2026-12-14/15 collection run: Google consent beyond basic identity, stopped."
         }
       ]
     },
@@ -1785,6 +2759,31 @@
           "by": "public-page",
           "date": "2026-12-08",
           "result": "login: Google, GitHub, email + password; Turnstile on the page"
+        }
+      ]
+    },
+    "npm": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "password"
+      ],
+      "signUp": [
+        "password"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Create an npm account with a password and stay signed in in this Chrome profile"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-15",
+          "result": "signed-in profile: a token was made through the form; no passkey or code was asked at creation"
+        },
+        {
+          "by": "public-page",
+          "date": "2026-12-15",
+          "result": "login: username and password, no provider buttons"
         }
       ]
     },
@@ -1876,6 +2875,42 @@
         }
       ]
     },
+    "orcarouter": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to the site with Google (Keystand signs in through your browser)"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-11",
+          "result": "Recipe verified at level minted with Google SSO (recipes/orcarouter.json verified.notes)"
+        }
+      ]
+    },
+    "ovh": {
+      "endToEnd": "no",
+      "signIn": [],
+      "signUp": [],
+      "blockers": [],
+      "humanSteps": [
+        "OVHcloud account is email+password (no SSO) and account creation requires a postal address"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-11",
+          "result": "auth.ca.ovhcloud.com shows Account ID/email + Password only; account creation requires address. Skipped."
+        }
+      ]
+    },
     "parallel": {
       "endToEnd": "yes",
       "signIn": [
@@ -1950,6 +2985,46 @@
         }
       ]
     },
+    "plugsky": {
+      "endToEnd": "no",
+      "signIn": [
+        "password"
+      ],
+      "signUp": [
+        "password"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Sign-up is work email + password (min 10 chars); no SSO"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-11",
+          "result": "?signin=1 opens a work-email + password form; skipped per password rule."
+        }
+      ]
+    },
+    "plunk": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to the site with Google (Keystand signs in through your browser)"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-17",
+          "result": "Recipe verified at level key with Google SSO (recipes/plunk.json verified.notes)"
+        }
+      ]
+    },
     "polar": {
       "endToEnd": "yes",
       "signIn": [
@@ -1970,8 +3045,8 @@
         }
       ]
     },
-    "postman": {
-      "endToEnd": "yes",
+    "pollinations": {
+      "endToEnd": "after-setup",
       "signIn": [
         "google"
       ],
@@ -1979,12 +3054,14 @@
         "google"
       ],
       "blockers": [],
-      "humanSteps": [],
+      "humanSteps": [
+        "Stay signed in to the site with Google (Keystand signs in through your browser)"
+      ],
       "checked": [
         {
           "by": "live-run",
-          "date": "2026-12-15",
-          "result": "Google SSO sign-in; key minted through the dashboard, check valid"
+          "date": "2026-12-11",
+          "result": "Recipe verified at level key with Google SSO (recipes/pollinations.json verified.notes)"
         }
       ]
     },
@@ -2010,6 +3087,24 @@
           "by": "public-page",
           "date": "2026-12-08",
           "result": "login and signup: Google, GitHub, email"
+        }
+      ]
+    },
+    "postman": {
+      "endToEnd": "yes",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-15",
+          "result": "Google SSO sign-in; key minted through the dashboard, check valid"
         }
       ]
     },
@@ -2047,6 +3142,26 @@
           "by": "second-check",
           "date": "2026-12-08",
           "result": "login: username + password; sign_up: password form with reCAPTCHA; conclusion password-only"
+        }
+      ]
+    },
+    "pulumi": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to Google in the paired Chrome; Keystand signs up and creates the key. Learned with Muse, not yet proven start to revoke."
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-19",
+          "result": "Muse learned the flow with Google sign-in; Keystand's own real run made a key on a new account for some of these; start-to-revoke not yet proven"
         }
       ]
     },
@@ -2101,6 +3216,49 @@
           "by": "public-page",
           "date": "2026-12-08",
           "result": "login: Google, GitHub, Log in using email"
+        }
+      ]
+    },
+    "recraft": {
+      "endToEnd": "no",
+      "signIn": [
+        "google",
+        "github",
+        "password"
+      ],
+      "signUp": [
+        "google",
+        "github"
+      ],
+      "blockers": [
+        "captcha"
+      ],
+      "humanSteps": [
+        "Keycloak login shows a CAPTCHA before the Google button"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-12",
+          "result": "id.recraft.ai login page shows a captcha stop line; skipped."
+        }
+      ]
+    },
+    "regolo": {
+      "endToEnd": "no",
+      "signIn": [],
+      "signUp": [],
+      "blockers": [
+        "manual-review"
+      ],
+      "humanSteps": [
+        "regolo.ai and console.regolo.ai are unreachable (connection timeout)"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-11",
+          "result": "Site unreachable; skipped."
         }
       ]
     },
@@ -2159,6 +3317,30 @@
         }
       ]
     },
+    "requesty": {
+      "endToEnd": "no",
+      "signIn": [
+        "google",
+        "github"
+      ],
+      "signUp": [
+        "google",
+        "github"
+      ],
+      "blockers": [
+        "captcha"
+      ],
+      "humanSteps": [
+        "Sign-in CAPTCHA must be solved by the human"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-11",
+          "result": "app.requesty.ai/sign-in shows a CAPTCHA stop line; skipped per human-in-the-loop rule."
+        }
+      ]
+    },
     "resend": {
       "endToEnd": "yes",
       "signIn": [
@@ -2182,6 +3364,99 @@
           "by": "public-page",
           "date": "2026-12-08",
           "result": "login: Google, GitHub, email; signup: Google, GitHub, email + password"
+        }
+      ]
+    },
+    "revai": {
+      "endToEnd": "no",
+      "signIn": [
+        "email-code",
+        "password"
+      ],
+      "signUp": [
+        "password"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Auth0 email-identifier flow lands on a password form for new accounts"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-14",
+          "result": "Email -> Next -> password field (no SSO); stopped on the password guard."
+        }
+      ]
+    },
+    "roboflow": {
+      "endToEnd": "no",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [
+        "manual-review"
+      ],
+      "humanSteps": [
+        "Delete the key on the site yourself: its confirm dialog has a box Keystand does not tick"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-18",
+          "result": "Dev look, new Google account, nothing minted: after Google a terms box over Continue (ticked only by the reach loop, engine_loop on). A dev run minted a key on an existing account; the revoke dialog needs a box ticked, which no recipe field does."
+        }
+      ]
+    },
+    "routeway": {
+      "endToEnd": "no",
+      "signIn": [
+        "google",
+        "github"
+      ],
+      "signUp": [
+        "google",
+        "github"
+      ],
+      "blockers": [
+        "popup"
+      ],
+      "humanSteps": [
+        "Sign-in buttons open an OAuth popup the extension cannot drive"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-11",
+          "result": "Continue with Google disables the dialog and waits on a popup; sso-no-effect in the tab."
+        }
+      ]
+    },
+    "runcrate": {
+      "endToEnd": "no",
+      "signIn": [
+        "google",
+        "github",
+        "password"
+      ],
+      "signUp": [
+        "google",
+        "github",
+        "password"
+      ],
+      "blockers": [
+        "popup"
+      ],
+      "humanSteps": [
+        "Continue with Google opens a popup OAuth the extension cannot drive (page URL never changes)"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-11",
+          "result": "Two Google-button clicks, no navigation; signin stopped on the password-signup guard. Popup OAuth."
         }
       ]
     },
@@ -2255,6 +3530,51 @@
         }
       ]
     },
+    "scaleway": {
+      "endToEnd": "no",
+      "signIn": [
+        "google",
+        "microsoft",
+        "github",
+        "email-code"
+      ],
+      "signUp": [
+        "email-code"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Sign-up is via email authentication code; the human must type their email (drive refuses typing emails) and read the code"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-11",
+          "result": "Google SSO rejected: 'Invalid code or no valid email associated with Google, Microsoft or GitHub'. Email-code flow requires typing the email address, which drive refuses; skipped."
+        }
+      ]
+    },
+    "scraperapi": {
+      "endToEnd": "no",
+      "signIn": [
+        "github"
+      ],
+      "signUp": [
+        "github"
+      ],
+      "blockers": [
+        "manual-review"
+      ],
+      "humanSteps": [
+        "GitHub OAuth requests scopes beyond basic identity; a human accepts the consent"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-12",
+          "result": "GitHub OAuth consent stopped (consent-unknown) per basic_only policy."
+        }
+      ]
+    },
     "scrapingbee": {
       "endToEnd": "after-setup",
       "signIn": [
@@ -2288,6 +3608,50 @@
           "by": "docs",
           "date": "2026-12-08",
           "result": "docs say only 'create an account' and confirm the email; no sign-in methods listed"
+        }
+      ]
+    },
+    "searchapi": {
+      "endToEnd": "no",
+      "signIn": [
+        "google",
+        "github"
+      ],
+      "signUp": [
+        "google",
+        "github"
+      ],
+      "blockers": [
+        "manual-review"
+      ],
+      "humanSteps": [
+        "The account > API keys nav click throws a client-side error in the SPA (page-error); retry later"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-12",
+          "result": "Google SSO ok; the API-keys page cannot be opened (SPA click error)."
+        }
+      ]
+    },
+    "segmind": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to the site with Google (Keystand signs in through your browser)"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-18",
+          "result": "One Muse recording created and deleted a key; a Keystand get failed at the read for want of a prefix. Recipe verified at level canary, Google SSO (recipes/segmind.json verified.notes); not a published-version run"
         }
       ]
     },
@@ -2414,6 +3778,24 @@
         }
       ]
     },
+    "simplellm": {
+      "endToEnd": "no",
+      "signIn": [],
+      "signUp": [],
+      "blockers": [
+        "manual-review"
+      ],
+      "humanSteps": [
+        "simplellm.xyz is parked for sale (GoDaddy lander)"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-11",
+          "result": "Domain parked for sale; dead."
+        }
+      ]
+    },
     "slack": {
       "endToEnd": "after-setup",
       "signIn": [
@@ -2438,6 +3820,46 @@
           "by": "public-page",
           "date": "2026-12-08",
           "result": "signin and get-started: Google, Microsoft, Apple, Sign In With Email"
+        }
+      ]
+    },
+    "smallest": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to the site with Google (Keystand signs in through your browser)"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-17",
+          "result": "Recipe verified at level key with Google SSO (recipes/smallest.json verified.notes)"
+        }
+      ]
+    },
+    "soniox": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to the site with Google (Keystand signs in through your browser)"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-18",
+          "result": "Dev look with the nearpass branch, new Google account, nothing minted: Google, Complete sign up, onboarding, the create form opened and named; stopped before the create click. Not a published-version run."
         }
       ]
     },
@@ -2518,6 +3940,70 @@
           "by": "live-run",
           "date": "2026-12-15",
           "result": "Google SSO on AuthKit tenant, basic consent; key minted and check valid; no revoke (rows show a mask only)"
+        }
+      ]
+    },
+    "stadiamaps": {
+      "endToEnd": "no",
+      "signIn": [
+        "github",
+        "email-code"
+      ],
+      "signUp": [
+        "github",
+        "email-code"
+      ],
+      "blockers": [
+        "manual-review"
+      ],
+      "humanSteps": [
+        "GitHub OAuth consent beyond basic identity (consent-unknown)"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-14",
+          "result": "GitHub OAuth consent stopped (consent-unknown)."
+        }
+      ]
+    },
+    "statsig": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to Google in the paired Chrome; Keystand signs up and creates the key. Learned with Muse, not yet proven start to revoke."
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-19",
+          "result": "Muse learned the flow with Google sign-in; Keystand's own real run made a key on a new account for some of these; start-to-revoke not yet proven"
+        }
+      ]
+    },
+    "steel": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to the site with Google (Keystand signs in through your browser)"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-17",
+          "result": "Recipe verified at level key with Google SSO (recipes/steel.json verified.notes)"
         }
       ]
     },
@@ -2610,6 +4096,64 @@
         }
       ]
     },
+    "supadata": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to the site with Google (Keystand signs in through your browser)"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-18",
+          "result": "Muse recording, then a dev-runner Keystand get minted a key and a Keystand revoke deleted it on an existing account; no check run yet. Recipe verified at level minted, Google SSO (recipes/supadata.json verified.notes); not a published-version run"
+        }
+      ]
+    },
+    "supermemory": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to the site with Google (Keystand signs in through your browser)"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-17",
+          "result": "Recipe verified at level key with Google SSO (recipes/supermemory.json verified.notes)"
+        }
+      ]
+    },
+    "synap": {
+      "endToEnd": "no",
+      "signIn": [],
+      "signUp": [],
+      "blockers": [
+        "manual-review"
+      ],
+      "humanSteps": [
+        "synap.xyz serves an empty JS shell with no sign-in entry"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-11",
+          "result": "No usable sign-in surface; site appears abandoned."
+        }
+      ]
+    },
     "tavily": {
       "endToEnd": "yes",
       "signIn": [
@@ -2661,6 +4205,44 @@
         }
       ]
     },
+    "tokenharbor": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to the site with Google (Keystand signs in through your browser)"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-11",
+          "result": "Recipe verified at level minted with Google SSO (recipes/tokenharbor.json verified.notes)"
+        }
+      ]
+    },
+    "tomorrowio": {
+      "endToEnd": "yes",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-14",
+          "result": "Google SSO sign-in; keystand get read the account's single key from the keys page row's masked input (input[name=api-key]) and the recipe check (GET /v4/timelines) verified it live."
+        }
+      ]
+    },
     "trigger-dev": {
       "endToEnd": "yes",
       "signIn": [
@@ -2684,6 +4266,51 @@
           "by": "public-page",
           "date": "2026-12-08",
           "result": "login: Google, GitHub, SSO, Continue with Email"
+        }
+      ]
+    },
+    "turso": {
+      "endToEnd": "no",
+      "signIn": [
+        "google",
+        "github"
+      ],
+      "signUp": [
+        "google",
+        "github"
+      ],
+      "blockers": [
+        "manual-review"
+      ],
+      "humanSteps": [
+        "After Google SSO the signup-continue form asks for a Username; drive may only type {email}/{code} on signup pages, so the human completes it"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-12",
+          "result": "Google SSO ok (Clerk); signup/continue username fill refused by drive guard; skipped."
+        }
+      ]
+    },
+    "twelvedata": {
+      "endToEnd": "yes",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [],
+      "blockers": [],
+      "humanSteps": [],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-12",
+          "result": "Google SSO sign-in; Reveal clicked, copy-button capture not yet verified so get stops for the human"
+        },
+        {
+          "by": "live-run",
+          "date": "2026-12-13",
+          "result": "keystand get (engine 10) in a signed-in profile: Reveal, the account's one key read from its row's input and delivered; keystand check valid"
         }
       ]
     },
@@ -2713,6 +4340,82 @@
           "by": "docs",
           "date": "2026-12-08",
           "result": "Twilio trial docs: sign-up includes verifying a personal phone number"
+        }
+      ]
+    },
+    "typhoon": {
+      "endToEnd": "no",
+      "signIn": [],
+      "signUp": [],
+      "blockers": [
+        "manual-review"
+      ],
+      "humanSteps": [
+        "open.typhoon.sc does not resolve (DNS NXDOMAIN)"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-11",
+          "result": "DNS dead; skipped."
+        }
+      ]
+    },
+    "ultravox": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to Google in the paired Chrome; Keystand signs up and creates the key. Learned with Muse, not yet proven start to revoke."
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-19",
+          "result": "Muse learned the flow with Google sign-in; Keystand's own real run made a key on a new account for some of these; start-to-revoke not yet proven"
+        }
+      ]
+    },
+    "uncensoredlabs": {
+      "endToEnd": "no",
+      "signIn": [],
+      "signUp": [],
+      "blockers": [
+        "manual-review"
+      ],
+      "humanSteps": [
+        "uncensoredlabs.com and api.uncensoredlabs.com do not resolve; www is an unrelated auctions site"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-11",
+          "result": "DNS dead / wrong site; skipped."
+        }
+      ]
+    },
+    "upstage": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to the site with Google (Keystand signs in through your browser)"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-11",
+          "result": "Recipe verified at level key with Google SSO (recipes/upstage.json verified.notes)"
         }
       ]
     },
@@ -2762,6 +4465,46 @@
           "by": "docs",
           "date": "2026-12-08",
           "result": "docs.val.town covers 'Sign in with Val Town' for apps, not how to sign in to Val Town itself"
+        }
+      ]
+    },
+    "valyu": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to Google in the paired Chrome; Keystand signs up and creates the key. Learned with Muse, not yet proven start to revoke."
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-19",
+          "result": "Muse learned the flow with Google sign-in; Keystand's own real run made a key on a new account for some of these; start-to-revoke not yet proven"
+        }
+      ]
+    },
+    "vapi": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to Google in the paired Chrome; Keystand signs up and creates the key. Learned with Muse, not yet proven start to revoke."
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-19",
+          "result": "Muse learned the flow with Google sign-in; Keystand's own real run made a key on a new account for some of these; start-to-revoke not yet proven"
         }
       ]
     },
@@ -2818,6 +4561,46 @@
         }
       ]
     },
+    "visualcrossing": {
+      "endToEnd": "no",
+      "signIn": [
+        "password"
+      ],
+      "signUp": [
+        "password"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Email+password only (no SSO)"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-14",
+          "result": "Sign-in and sign-up are email+password; skipped per password rule."
+        }
+      ]
+    },
+    "vlmrun": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to the site with Google (Keystand signs in through your browser)"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-11",
+          "result": "Recipe verified at level key with Google SSO (recipes/vlmrun.json verified.notes)"
+        }
+      ]
+    },
     "voyage": {
       "endToEnd": "yes",
       "signIn": [
@@ -2840,6 +4623,29 @@
           "by": "public-page",
           "date": "2026-12-08",
           "result": "auth0 login and signup: Google, email + password"
+        }
+      ]
+    },
+    "weatherapi": {
+      "endToEnd": "yes",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-15",
+          "result": "Windows, installed build: Google sign-in, key made, checked valid (API 200), reused, revoked (row gone)"
+        },
+        {
+          "by": "live-run",
+          "date": "2026-12-10",
+          "result": "Recipe verified at level key with Google SSO (recipes/weatherapi.json verified.notes)"
         }
       ]
     },
@@ -2960,6 +4766,22 @@
         }
       ]
     },
+    "xata": {
+      "endToEnd": "yes",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [],
+      "blockers": [],
+      "humanSteps": [],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-12",
+          "result": "Google SSO sign-in, key created, xau_ captured, delivered, revoked and row confirmed gone"
+        }
+      ]
+    },
     "zai": {
       "endToEnd": "yes",
       "signIn": [
@@ -3009,1628 +4831,6 @@
           "by": "public-page",
           "date": "2026-12-08",
           "result": "login and signup: Google, GitHub, email + password; reCAPTCHA notice"
-        }
-      ]
-    },
-    "requesty": {
-      "endToEnd": "no",
-      "signIn": [
-        "google",
-        "github"
-      ],
-      "signUp": [
-        "google",
-        "github"
-      ],
-      "blockers": [
-        "captcha"
-      ],
-      "humanSteps": [
-        "Sign-in CAPTCHA must be solved by the human"
-      ],
-      "checked": [
-        {
-          "by": "live-run",
-          "date": "2026-12-11",
-          "result": "app.requesty.ai/sign-in shows a CAPTCHA stop line; skipped per human-in-the-loop rule."
-        }
-      ]
-    },
-    "scaleway": {
-      "endToEnd": "no",
-      "signIn": [
-        "google",
-        "microsoft",
-        "github",
-        "email-code"
-      ],
-      "signUp": [
-        "email-code"
-      ],
-      "blockers": [],
-      "humanSteps": [
-        "Sign-up is via email authentication code; the human must type their email (drive refuses typing emails) and read the code"
-      ],
-      "checked": [
-        {
-          "by": "live-run",
-          "date": "2026-12-11",
-          "result": "Google SSO rejected: 'Invalid code or no valid email associated with Google, Microsoft or GitHub'. Email-code flow requires typing the email address, which drive refuses; skipped."
-        }
-      ]
-    },
-    "bytez": {
-      "endToEnd": "no",
-      "signIn": [
-        "google",
-        "github"
-      ],
-      "signUp": [
-        "google",
-        "github"
-      ],
-      "blockers": [
-        "popup"
-      ],
-      "humanSteps": [
-        "Sign-in uses a popup-based Google/Discord/GitHub OAuth (Firebase auth); the extension cannot drive the popup, so the human signs in"
-      ],
-      "checked": [
-        {
-          "by": "live-run",
-          "date": "2026-12-11",
-          "result": "Clicking 'Sign in with Google' twice had no effect in the tab (popup OAuth, sso-no-effect); skipped."
-        }
-      ]
-    },
-    "nlpcloud": {
-      "endToEnd": "no",
-      "signIn": [
-        "password"
-      ],
-      "signUp": [],
-      "blockers": [
-        "signups-closed"
-      ],
-      "humanSteps": [
-        "At capacity; join the waiting list by emailing support"
-      ],
-      "checked": [
-        {
-          "by": "live-run",
-          "date": "2026-12-11",
-          "result": "Register page: 'NLP Cloud is at maximum capacity and cannot accept new users for the moment' (waiting list by email)."
-        }
-      ]
-    },
-    "kilo": {
-      "endToEnd": "no",
-      "signIn": [
-        "google"
-      ],
-      "signUp": [
-        "google"
-      ],
-      "blockers": [
-        "popup"
-      ],
-      "humanSteps": [
-        "Sign-in redirects to an authentication domain that is not in the site's registry (add it once identified)"
-      ],
-      "checked": [
-        {
-          "by": "live-run",
-          "date": "2026-12-11",
-          "result": "Sign-in flow: kilo.ai -> app.kilo.ai/api/auth/uts/start ('Continue to Kilo') -> opens auth on an unidentified host (popup/redirect outside known subdomains); extension refuses to drive unknown auth hosts. Human needed to identify the auth domain."
-        }
-      ]
-    },
-    "meganova": {
-      "endToEnd": "no",
-      "signIn": [],
-      "signUp": [],
-      "blockers": [],
-      "humanSteps": [
-        "Console sign-up is email+password only; agents never type passwords"
-      ],
-      "checked": [
-        {
-          "by": "live-run",
-          "date": "2026-12-11",
-          "result": "console.meganova.ai shows an email+password form with no SSO option; skipped per password rule."
-        }
-      ]
-    },
-    "regolo": {
-      "endToEnd": "no",
-      "signIn": [],
-      "signUp": [],
-      "blockers": [
-        "manual-review"
-      ],
-      "humanSteps": [
-        "regolo.ai and console.regolo.ai are unreachable (connection timeout)"
-      ],
-      "checked": [
-        {
-          "by": "live-run",
-          "date": "2026-12-11",
-          "result": "Site unreachable; skipped."
-        }
-      ]
-    },
-    "hanzo": {
-      "endToEnd": "no",
-      "signIn": [
-        "google",
-        "github"
-      ],
-      "signUp": [
-        "google",
-        "github"
-      ],
-      "blockers": [
-        "manual-review"
-      ],
-      "humanSteps": [
-        "Hanzo's IAM OAuth endpoint is broken ('no available server')"
-      ],
-      "checked": [
-        {
-          "by": "live-run",
-          "date": "2026-12-11",
-          "result": "OAuth authorize endpoint returns 'no available server'; auth backend down. Retry later."
-        }
-      ]
-    },
-    "typhoon": {
-      "endToEnd": "no",
-      "signIn": [],
-      "signUp": [],
-      "blockers": [
-        "manual-review"
-      ],
-      "humanSteps": [
-        "open.typhoon.sc does not resolve (DNS NXDOMAIN)"
-      ],
-      "checked": [
-        {
-          "by": "live-run",
-          "date": "2026-12-11",
-          "result": "DNS dead; skipped."
-        }
-      ]
-    },
-    "inception": {
-      "endToEnd": "no",
-      "signIn": [
-        "google",
-        "github",
-        "password"
-      ],
-      "signUp": [],
-      "blockers": [
-        "signups-closed"
-      ],
-      "humanSteps": [
-        "Only existing accounts can sign in; new API sign-ups are closed"
-      ],
-      "checked": [
-        {
-          "by": "live-run",
-          "date": "2026-12-11",
-          "result": "Login page: 'New sign-ups for the Inception API are closed. Existing accounts can still sign in.' Google login refused for a fresh account."
-        }
-      ]
-    },
-    "uncensoredlabs": {
-      "endToEnd": "no",
-      "signIn": [],
-      "signUp": [],
-      "blockers": [
-        "manual-review"
-      ],
-      "humanSteps": [
-        "uncensoredlabs.com and api.uncensoredlabs.com do not resolve; www is an unrelated auctions site"
-      ],
-      "checked": [
-        {
-          "by": "live-run",
-          "date": "2026-12-11",
-          "result": "DNS dead / wrong site; skipped."
-        }
-      ]
-    },
-    "ovh": {
-      "endToEnd": "no",
-      "signIn": [],
-      "signUp": [],
-      "blockers": [],
-      "humanSteps": [
-        "OVHcloud account is email+password (no SSO) and account creation requires a postal address"
-      ],
-      "checked": [
-        {
-          "by": "live-run",
-          "date": "2026-12-11",
-          "result": "auth.ca.ovhcloud.com shows Account ID/email + Password only; account creation requires address. Skipped."
-        }
-      ]
-    },
-    "routeway": {
-      "endToEnd": "no",
-      "signIn": [
-        "google",
-        "github"
-      ],
-      "signUp": [
-        "google",
-        "github"
-      ],
-      "blockers": [
-        "popup"
-      ],
-      "humanSteps": [
-        "Sign-in buttons open an OAuth popup the extension cannot drive"
-      ],
-      "checked": [
-        {
-          "by": "live-run",
-          "date": "2026-12-11",
-          "result": "Continue with Google disables the dialog and waits on a popup; sso-no-effect in the tab."
-        }
-      ]
-    },
-    "mixlayer": {
-      "endToEnd": "no",
-      "signIn": [
-        "google",
-        "github"
-      ],
-      "signUp": [
-        "google",
-        "github"
-      ],
-      "blockers": [
-        "popup"
-      ],
-      "humanSteps": [
-        "Sign-up OAuth opens a popup the extension cannot drive"
-      ],
-      "checked": [
-        {
-          "by": "live-run",
-          "date": "2026-12-11",
-          "result": "Google button disables the dialog waiting on a popup; no navigation in the tab."
-        }
-      ]
-    },
-    "llmtr": {
-      "endToEnd": "no",
-      "signIn": [
-        "email-code"
-      ],
-      "signUp": [
-        "email-code"
-      ],
-      "blockers": [],
-      "humanSteps": [
-        "Sign-up is email + one-time code; the human must type their email (drive refuses typing emails) and read the code"
-      ],
-      "checked": [
-        {
-          "by": "live-run",
-          "date": "2026-12-11",
-          "result": "Site states: 'Email ve tek kullanımlık doğrulama koduyla kayıt olun' (register with email + one-time code)."
-        }
-      ]
-    },
-    "freeinference": {
-      "endToEnd": "no",
-      "signIn": [],
-      "signUp": [],
-      "blockers": [
-        "manual-review"
-      ],
-      "humanSteps": [
-        "freeinference.com redirects to a GoDaddy domain-for-sale page"
-      ],
-      "checked": [
-        {
-          "by": "live-run",
-          "date": "2026-12-11",
-          "result": "Domain parked for sale; dead."
-        }
-      ]
-    },
-    "plugsky": {
-      "endToEnd": "no",
-      "signIn": [
-        "password"
-      ],
-      "signUp": [
-        "password"
-      ],
-      "blockers": [],
-      "humanSteps": [
-        "Sign-up is work email + password (min 10 chars); no SSO"
-      ],
-      "checked": [
-        {
-          "by": "live-run",
-          "date": "2026-12-11",
-          "result": "?signin=1 opens a work-email + password form; skipped per password rule."
-        }
-      ]
-    },
-    "logfare": {
-      "endToEnd": "no",
-      "signIn": [],
-      "signUp": [],
-      "blockers": [
-        "manual-review"
-      ],
-      "humanSteps": [
-        "logfare.com is a parked ad lander"
-      ],
-      "checked": [
-        {
-          "by": "live-run",
-          "date": "2026-12-11",
-          "result": "Domain parked; dead."
-        }
-      ]
-    },
-    "aihubmix": {
-      "endToEnd": "no",
-      "signIn": [
-        "google",
-        "github",
-        "password"
-      ],
-      "signUp": [
-        "google",
-        "github",
-        "password"
-      ],
-      "blockers": [
-        "manual-review"
-      ],
-      "humanSteps": [
-        "Google OAuth completes at Google but the site rejects the callback ('The External Account was not found'); needs a human retry"
-      ],
-      "checked": [
-        {
-          "by": "live-run",
-          "date": "2026-12-11",
-          "result": "Two consented OAuth round-trips both landed on sso-callback with 'The External Account was not found'."
-        }
-      ]
-    },
-    "cheapllm": {
-      "endToEnd": "no",
-      "signIn": [],
-      "signUp": [],
-      "blockers": [
-        "manual-review"
-      ],
-      "humanSteps": [
-        "cheapllm.com serves an empty JS shell with no sign-in entry"
-      ],
-      "checked": [
-        {
-          "by": "live-run",
-          "date": "2026-12-11",
-          "result": "No usable sign-in surface; site appears abandoned."
-        }
-      ]
-    },
-    "synap": {
-      "endToEnd": "no",
-      "signIn": [],
-      "signUp": [],
-      "blockers": [
-        "manual-review"
-      ],
-      "humanSteps": [
-        "synap.xyz serves an empty JS shell with no sign-in entry"
-      ],
-      "checked": [
-        {
-          "by": "live-run",
-          "date": "2026-12-11",
-          "result": "No usable sign-in surface; site appears abandoned."
-        }
-      ]
-    },
-    "simplellm": {
-      "endToEnd": "no",
-      "signIn": [],
-      "signUp": [],
-      "blockers": [
-        "manual-review"
-      ],
-      "humanSteps": [
-        "simplellm.xyz is parked for sale (GoDaddy lander)"
-      ],
-      "checked": [
-        {
-          "by": "live-run",
-          "date": "2026-12-11",
-          "result": "Domain parked for sale; dead."
-        }
-      ]
-    },
-    "agnes": {
-      "endToEnd": "after-setup",
-      "signIn": [
-        "google"
-      ],
-      "signUp": [
-        "google"
-      ],
-      "blockers": [],
-      "humanSteps": [
-        "Stay signed in to the site with Google (Keystand signs in through your browser)"
-      ],
-      "checked": [
-        {
-          "by": "live-run",
-          "date": "2026-12-11",
-          "result": "Recipe verified at level key with Google SSO (recipes/agnes.json verified.notes)"
-        }
-      ]
-    },
-    "baseten": {
-      "endToEnd": "after-setup",
-      "signIn": [
-        "google"
-      ],
-      "signUp": [
-        "google"
-      ],
-      "blockers": [],
-      "humanSteps": [
-        "Stay signed in to the site with Google (Keystand signs in through your browser)"
-      ],
-      "checked": [
-        {
-          "by": "live-run",
-          "date": "2026-12-10",
-          "result": "Recipe verified at level key with Google SSO (recipes/baseten.json verified.notes)"
-        }
-      ]
-    },
-    "friendli": {
-      "endToEnd": "after-setup",
-      "signIn": [
-        "google"
-      ],
-      "signUp": [
-        "google"
-      ],
-      "blockers": [],
-      "humanSteps": [
-        "Stay signed in to the site with Google (Keystand signs in through your browser)"
-      ],
-      "checked": [
-        {
-          "by": "live-run",
-          "date": "2026-12-11",
-          "result": "Recipe verified at level key with Google SSO (recipes/friendli.json verified.notes)"
-        }
-      ]
-    },
-    "llmkiwi": {
-      "endToEnd": "after-setup",
-      "signIn": [
-        "google"
-      ],
-      "signUp": [
-        "google"
-      ],
-      "blockers": [],
-      "humanSteps": [
-        "Stay signed in to the site with Google (Keystand signs in through your browser)"
-      ],
-      "checked": [
-        {
-          "by": "live-run",
-          "date": "2026-12-11",
-          "result": "Recipe verified at level key with Google SSO (recipes/llmkiwi.json verified.notes)"
-        }
-      ]
-    },
-    "mixedbread": {
-      "endToEnd": "after-setup",
-      "signIn": [
-        "google"
-      ],
-      "signUp": [
-        "google"
-      ],
-      "blockers": [],
-      "humanSteps": [
-        "Stay signed in to the site with Google (Keystand signs in through your browser)"
-      ],
-      "checked": [
-        {
-          "by": "live-run",
-          "date": "2026-12-11",
-          "result": "Recipe verified at level key with Google SSO (recipes/mixedbread.json verified.notes)"
-        }
-      ]
-    },
-    "orcarouter": {
-      "endToEnd": "after-setup",
-      "signIn": [
-        "google"
-      ],
-      "signUp": [
-        "google"
-      ],
-      "blockers": [],
-      "humanSteps": [
-        "Stay signed in to the site with Google (Keystand signs in through your browser)"
-      ],
-      "checked": [
-        {
-          "by": "live-run",
-          "date": "2026-12-11",
-          "result": "Recipe verified at level minted with Google SSO (recipes/orcarouter.json verified.notes)"
-        }
-      ]
-    },
-    "pollinations": {
-      "endToEnd": "after-setup",
-      "signIn": [
-        "google"
-      ],
-      "signUp": [
-        "google"
-      ],
-      "blockers": [],
-      "humanSteps": [
-        "Stay signed in to the site with Google (Keystand signs in through your browser)"
-      ],
-      "checked": [
-        {
-          "by": "live-run",
-          "date": "2026-12-11",
-          "result": "Recipe verified at level key with Google SSO (recipes/pollinations.json verified.notes)"
-        }
-      ]
-    },
-    "tokenharbor": {
-      "endToEnd": "after-setup",
-      "signIn": [
-        "google"
-      ],
-      "signUp": [
-        "google"
-      ],
-      "blockers": [],
-      "humanSteps": [
-        "Stay signed in to the site with Google (Keystand signs in through your browser)"
-      ],
-      "checked": [
-        {
-          "by": "live-run",
-          "date": "2026-12-11",
-          "result": "Recipe verified at level minted with Google SSO (recipes/tokenharbor.json verified.notes)"
-        }
-      ]
-    },
-    "upstage": {
-      "endToEnd": "after-setup",
-      "signIn": [
-        "google"
-      ],
-      "signUp": [
-        "google"
-      ],
-      "blockers": [],
-      "humanSteps": [
-        "Stay signed in to the site with Google (Keystand signs in through your browser)"
-      ],
-      "checked": [
-        {
-          "by": "live-run",
-          "date": "2026-12-11",
-          "result": "Recipe verified at level key with Google SSO (recipes/upstage.json verified.notes)"
-        }
-      ]
-    },
-    "vlmrun": {
-      "endToEnd": "after-setup",
-      "signIn": [
-        "google"
-      ],
-      "signUp": [
-        "google"
-      ],
-      "blockers": [],
-      "humanSteps": [
-        "Stay signed in to the site with Google (Keystand signs in through your browser)"
-      ],
-      "checked": [
-        {
-          "by": "live-run",
-          "date": "2026-12-11",
-          "result": "Recipe verified at level key with Google SSO (recipes/vlmrun.json verified.notes)"
-        }
-      ]
-    },
-    "weatherapi": {
-      "endToEnd": "yes",
-      "signIn": [
-        "google"
-      ],
-      "signUp": [
-        "google"
-      ],
-      "blockers": [],
-      "humanSteps": [],
-      "checked": [
-        {
-          "by": "live-run",
-          "date": "2026-12-15",
-          "result": "Windows, installed build: Google sign-in, key made, checked valid (API 200), reused, revoked (row gone)"
-        },
-        {
-          "by": "live-run",
-          "date": "2026-12-10",
-          "result": "Recipe verified at level key with Google SSO (recipes/weatherapi.json verified.notes)"
-        }
-      ]
-    },
-    "inferbase": {
-      "endToEnd": "no",
-      "signIn": [
-        "password"
-      ],
-      "signUp": [
-        "password"
-      ],
-      "blockers": [
-        "manual-review"
-      ],
-      "humanSteps": [
-        "Register looked email+password only with 'Continue with Google' disabled (one live run, 2026-12-11); unconfirmed against the site's docs and a second check, so treat as manual-review until verified"
-      ],
-      "checked": [
-        {
-          "by": "live-run",
-          "date": "2026-12-11",
-          "result": "'Continue with Google' [disabled] on /register; skipped per password rule."
-        }
-      ]
-    },
-    "bazaarlink": {
-      "endToEnd": "no",
-      "signIn": [
-        "google",
-        "password"
-      ],
-      "signUp": [
-        "google",
-        "password"
-      ],
-      "blockers": [
-        "manual-review"
-      ],
-      "humanSteps": [
-        "Google SSO works but the site session drops within a minute; the /keys page bounces to the homepage before Create key completes"
-      ],
-      "checked": [
-        {
-          "by": "live-run",
-          "date": "2026-12-11",
-          "result": "Three SSO round-trips each reached /keys, but the Create key click navigated to the logged-out homepage every time; session is unstable. Retry later. Keys are sk-bl- prefixed; docs show Bearer auth at api.bazaarlink.ai/v1."
-        }
-      ]
-    },
-    "runcrate": {
-      "endToEnd": "no",
-      "signIn": [
-        "google",
-        "github",
-        "password"
-      ],
-      "signUp": [
-        "google",
-        "github",
-        "password"
-      ],
-      "blockers": [
-        "popup"
-      ],
-      "humanSteps": [
-        "Continue with Google opens a popup OAuth the extension cannot drive (page URL never changes)"
-      ],
-      "checked": [
-        {
-          "by": "live-run",
-          "date": "2026-12-11",
-          "result": "Two Google-button clicks, no navigation; signin stopped on the password-signup guard. Popup OAuth."
-        }
-      ]
-    },
-    "xata": {
-      "endToEnd": "yes",
-      "signIn": [
-        "google"
-      ],
-      "signUp": [],
-      "blockers": [],
-      "humanSteps": [],
-      "checked": [
-        {
-          "by": "live-run",
-          "date": "2026-12-12",
-          "result": "Google SSO sign-in, key created, xau_ captured, delivered, revoked and row confirmed gone"
-        }
-      ]
-    },
-    "gnews": {
-      "endToEnd": "yes",
-      "signIn": [
-        "google"
-      ],
-      "signUp": [],
-      "blockers": [],
-      "humanSteps": [],
-      "checked": [
-        {
-          "by": "live-run",
-          "date": "2026-12-12",
-          "result": "Google SSO sign-in; the account's single key reveals on click; check valid"
-        }
-      ]
-    },
-    "comet": {
-      "endToEnd": "yes",
-      "signIn": [
-        "google"
-      ],
-      "signUp": [],
-      "blockers": [],
-      "humanSteps": [],
-      "checked": [
-        {
-          "by": "live-run",
-          "date": "2026-12-12",
-          "result": "Google SSO sign-in (account existed); key sits in a hidden input, Copy click armed; clipboard delivery not yet run end to end"
-        },
-        {
-          "by": "live-run",
-          "date": "2026-12-13",
-          "result": "keystand get (engine 10) in a signed-in profile: the Copy click's prompt was captured on comet.com and the account's one key delivered; its check answered 200 (sign-in from signed out: Google SSO via keystand signin, run separately on 2026-12-12)"
-        }
-      ]
-    },
-    "twelvedata": {
-      "endToEnd": "yes",
-      "signIn": [
-        "google"
-      ],
-      "signUp": [],
-      "blockers": [],
-      "humanSteps": [],
-      "checked": [
-        {
-          "by": "live-run",
-          "date": "2026-12-12",
-          "result": "Google SSO sign-in; Reveal clicked, copy-button capture not yet verified so get stops for the human"
-        },
-        {
-          "by": "live-run",
-          "date": "2026-12-13",
-          "result": "keystand get (engine 10) in a signed-in profile: Reveal, the account's one key read from its row's input and delivered; keystand check valid"
-        }
-      ]
-    },
-    "turso": {
-      "endToEnd": "no",
-      "signIn": [
-        "google",
-        "github"
-      ],
-      "signUp": [
-        "google",
-        "github"
-      ],
-      "blockers": [
-        "manual-review"
-      ],
-      "humanSteps": [
-        "After Google SSO the signup-continue form asks for a Username; drive may only type {email}/{code} on signup pages, so the human completes it"
-      ],
-      "checked": [
-        {
-          "by": "live-run",
-          "date": "2026-12-12",
-          "result": "Google SSO ok (Clerk); signup/continue username fill refused by drive guard; skipped."
-        }
-      ]
-    },
-    "recraft": {
-      "endToEnd": "no",
-      "signIn": [
-        "google",
-        "github",
-        "password"
-      ],
-      "signUp": [
-        "google",
-        "github"
-      ],
-      "blockers": [
-        "captcha"
-      ],
-      "humanSteps": [
-        "Keycloak login shows a CAPTCHA before the Google button"
-      ],
-      "checked": [
-        {
-          "by": "live-run",
-          "date": "2026-12-12",
-          "result": "id.recraft.ai login page shows a captcha stop line; skipped."
-        }
-      ]
-    },
-    "betterstack": {
-      "endToEnd": "yes",
-      "signIn": [
-        "magic-link",
-        "password"
-      ],
-      "signUp": [
-        "magic-link"
-      ],
-      "blockers": [],
-      "checked": [
-        {
-          "by": "live-run",
-          "date": "2026-12-15",
-          "result": "Full live lifecycle proven: magic-link sign-up (authorization.betterstack.com, Ahoy ?url= unwrapped), global API token minted & captured via row Copy, check valid (HTTP 200 on uptime.betterstack.com/api/v2/monitors), revoked via ellipsis dropdown + native confirm and verified gone."
-        }
-      ],
-      "humanSteps": []
-    },
-    "searchapi": {
-      "endToEnd": "no",
-      "signIn": [
-        "google",
-        "github"
-      ],
-      "signUp": [
-        "google",
-        "github"
-      ],
-      "blockers": [
-        "manual-review"
-      ],
-      "humanSteps": [
-        "The account > API keys nav click throws a client-side error in the SPA (page-error); retry later"
-      ],
-      "checked": [
-        {
-          "by": "live-run",
-          "date": "2026-12-12",
-          "result": "Google SSO ok; the API-keys page cannot be opened (SPA click error)."
-        }
-      ]
-    },
-    "scraperapi": {
-      "endToEnd": "no",
-      "signIn": [
-        "github"
-      ],
-      "signUp": [
-        "github"
-      ],
-      "blockers": [
-        "manual-review"
-      ],
-      "humanSteps": [
-        "GitHub OAuth requests scopes beyond basic identity; a human accepts the consent"
-      ],
-      "checked": [
-        {
-          "by": "live-run",
-          "date": "2026-12-12",
-          "result": "GitHub OAuth consent stopped (consent-unknown) per basic_only policy."
-        }
-      ]
-    },
-    "honeybadger": {
-      "endToEnd": "no",
-      "signIn": [
-        "github",
-        "password"
-      ],
-      "signUp": [
-        "github",
-        "password"
-      ],
-      "blockers": [
-        "manual-review"
-      ],
-      "humanSteps": [
-        "GitHub OAuth requests scopes beyond basic identity"
-      ],
-      "checked": [
-        {
-          "by": "live-run",
-          "date": "2026-12-14",
-          "result": "GitHub OAuth consent stopped (consent-not-basic)."
-        }
-      ]
-    },
-    "stadiamaps": {
-      "endToEnd": "no",
-      "signIn": [
-        "github",
-        "email-code"
-      ],
-      "signUp": [
-        "github",
-        "email-code"
-      ],
-      "blockers": [
-        "manual-review"
-      ],
-      "humanSteps": [
-        "GitHub OAuth consent beyond basic identity (consent-unknown)"
-      ],
-      "checked": [
-        {
-          "by": "live-run",
-          "date": "2026-12-14",
-          "result": "GitHub OAuth consent stopped (consent-unknown)."
-        }
-      ]
-    },
-    "revai": {
-      "endToEnd": "no",
-      "signIn": [
-        "email-code",
-        "password"
-      ],
-      "signUp": [
-        "password"
-      ],
-      "blockers": [],
-      "humanSteps": [
-        "Auth0 email-identifier flow lands on a password form for new accounts"
-      ],
-      "checked": [
-        {
-          "by": "live-run",
-          "date": "2026-12-14",
-          "result": "Email -> Next -> password field (no SSO); stopped on the password guard."
-        }
-      ]
-    },
-    "emailoctopus": {
-      "endToEnd": "no",
-      "signIn": [
-        "google",
-        "password"
-      ],
-      "signUp": [
-        "google",
-        "password"
-      ],
-      "blockers": [
-        "manual-review"
-      ],
-      "humanSteps": [
-        "The setup onboarding requires a Website URL; the drive guard refuses typing domain names"
-      ],
-      "checked": [
-        {
-          "by": "live-run",
-          "date": "2026-12-14",
-          "result": "Google SSO signup ok; onboarding's Website field cannot be typed by the agent (anti-exfil guard). Human completes setup once."
-        }
-      ]
-    },
-    "visualcrossing": {
-      "endToEnd": "no",
-      "signIn": [
-        "password"
-      ],
-      "signUp": [
-        "password"
-      ],
-      "blockers": [],
-      "humanSteps": [
-        "Email+password only (no SSO)"
-      ],
-      "checked": [
-        {
-          "by": "live-run",
-          "date": "2026-12-14",
-          "result": "Sign-in and sign-up are email+password; skipped per password rule."
-        }
-      ]
-    },
-    "maptiler": {
-      "endToEnd": "yes",
-      "signIn": [
-        "google",
-        "github",
-        "password"
-      ],
-      "signUp": [
-        "google",
-        "github",
-        "password"
-      ],
-      "blockers": [],
-      "checked": [
-        {
-          "by": "live-run",
-          "date": "2026-12-15",
-          "result": "Full live lifecycle proven on engine 12: Google SSO, readKey.existing captured 20-char key (HTTP 200 on api.maptiler.com vs 403 bogus), revoke.mode='page' revoked on site (HTTP 403) and deleted Keychain + .env."
-        }
-      ],
-      "humanSteps": []
-    },
-    "tomorrowio": {
-      "endToEnd": "yes",
-      "signIn": [
-        "google"
-      ],
-      "signUp": [
-        "google"
-      ],
-      "blockers": [],
-      "humanSteps": [],
-      "checked": [
-        {
-          "by": "live-run",
-          "date": "2026-12-14",
-          "result": "Google SSO sign-in; keystand get read the account's single key from the keys page row's masked input (input[name=api-key]) and the recipe check (GET /v4/timelines) verified it live."
-        }
-      ]
-    },
-    "newrelic": {
-      "endToEnd": "yes",
-      "signIn": [
-        "google"
-      ],
-      "signUp": [
-        "google"
-      ],
-      "blockers": [],
-      "humanSteps": [],
-      "checked": [
-        {
-          "by": "live-run",
-          "date": "2026-12-14",
-          "result": "Google SSO signup (newrelic.com/signup -> newrelicb2c.b2clogin.com details page, display name prefilled); User key NRAK- minted live and read from the shown-once banner; NerdGraph check 401-on-bogus / 200 live."
-        }
-      ]
-    },
-    "ipinfo": {
-      "endToEnd": "no",
-      "signIn": [
-        "google"
-      ],
-      "signUp": [
-        "google"
-      ],
-      "blockers": [
-        "manual-review"
-      ],
-      "humanSteps": [
-        "IPinfo's token is 14 lowercase hex chars (below Keystand's SHORT_KEY_MIN=16 security floor); paste via keystand add ipinfo --browser until/unless short-key floor is lowered"
-      ],
-      "checked": [
-        {
-          "by": "live-run",
-          "date": "2026-12-14",
-          "result": "Google SSO worked via ipinfo.io/login; dashboard/token shows a 14-hex token in the clear (api.ipinfo.io/lite/8.8.8.8 rejects bogus Bearer with 403), blocked only by SHORT_KEY_MIN=16."
-        }
-      ]
-    },
-    "finnhub": {
-      "endToEnd": "no",
-      "signIn": [
-        "password"
-      ],
-      "signUp": [
-        "password"
-      ],
-      "blockers": [
-        "manual-review"
-      ],
-      "humanSteps": [
-        "Only Name/Email/Password in a live run, no provider button; the human types the password. One check only, so manual-review until docs and a second check confirm it"
-      ],
-      "checked": [
-        {
-          "by": "live-run",
-          "date": "2026-12-15",
-          "result": "finnhub.io/register (Name, Email, Password) and /login (Email, Password) show no provider sign-in; stopped before any password."
-        }
-      ]
-    },
-    "abstractapi": {
-      "endToEnd": "no",
-      "signIn": [
-        "password"
-      ],
-      "signUp": [
-        "password"
-      ],
-      "blockers": [
-        "manual-review"
-      ],
-      "humanSteps": [
-        "Email, then 'Create a password' in a live run, no provider button; the human sets the password. One check only, so manual-review until docs and a second check confirm it"
-      ],
-      "checked": [
-        {
-          "by": "live-run",
-          "date": "2026-12-15",
-          "result": "app.abstractapi.com/users/signup: Email -> Continue -> 'Create a password' form; stopped before any password."
-        }
-      ]
-    },
-    "gitpod": {
-      "endToEnd": "no",
-      "signIn": [
-        "google",
-        "github"
-      ],
-      "signUp": [],
-      "blockers": [
-        "signups-closed"
-      ],
-      "humanSteps": [
-        "Gitpod is now Ona, part of OpenAI, and new signups are closed; existing accounts can still sign in"
-      ],
-      "checked": [
-        {
-          "by": "live-run",
-          "date": "2026-12-15",
-          "result": "gitpod.io/login -> Ona; Continue with Google leads to 'Ona is now part of OpenAI. New signups are closed.'"
-        },
-        {
-          "by": "public-page",
-          "date": "2026-12-15",
-          "result": "ona.com announces 'Ona joins OpenAI' (stories/ona-joins-openai)."
-        }
-      ]
-    },
-    "deno-deploy": {
-      "endToEnd": "no",
-      "signIn": [
-        "google",
-        "github"
-      ],
-      "signUp": [
-        "google",
-        "github"
-      ],
-      "blockers": [
-        "captcha"
-      ],
-      "humanSteps": [
-        "A CAPTCHA appears on the login; Keystand never solves one, so the human signs in once and Keystand continues from the signed-in session"
-      ],
-      "checked": [
-        {
-          "by": "live-run",
-          "date": "2026-12-15",
-          "result": "Reported from the 2026-12-14/15 collection run: CAPTCHA on login, stopped."
-        }
-      ]
-    },
-    "northflank": {
-      "endToEnd": "no",
-      "signIn": [
-        "google"
-      ],
-      "signUp": [
-        "google"
-      ],
-      "blockers": [
-        "manual-review"
-      ],
-      "humanSteps": [
-        "Google consent asks for more than basic identity (blocked while settings consent is basic_only); the human accepts it once or sets consent to any"
-      ],
-      "checked": [
-        {
-          "by": "live-run",
-          "date": "2026-12-15",
-          "result": "Reported from the 2026-12-14/15 collection run: Google consent beyond basic identity, stopped."
-        }
-      ]
-    },
-    "npm": {
-      "endToEnd": "after-setup",
-      "signIn": [
-        "password"
-      ],
-      "signUp": [
-        "password"
-      ],
-      "blockers": [],
-      "humanSteps": [
-        "Create an npm account with a password and stay signed in in this Chrome profile"
-      ],
-      "checked": [
-        {
-          "by": "live-run",
-          "date": "2026-12-15",
-          "result": "signed-in profile: a token was made through the form; no passkey or code was asked at creation"
-        },
-        {
-          "by": "public-page",
-          "date": "2026-12-15",
-          "result": "login: username and password, no provider buttons"
-        }
-      ]
-    },
-    "hyperbrowser": {
-      "endToEnd": "yes",
-      "signIn": [
-        "google"
-      ],
-      "signUp": [
-        "google"
-      ],
-      "blockers": [],
-      "humanSteps": [],
-      "checked": [
-        {
-          "by": "live-run",
-          "date": "2026-12-15",
-          "result": "Google SSO, basic consent; key minted through the recipe, check valid; no auto revoke yet (slow key list)"
-        }
-      ]
-    },
-    "llamacloud": {
-      "endToEnd": "yes",
-      "signIn": [
-        "google"
-      ],
-      "signUp": [
-        "google"
-      ],
-      "blockers": [],
-      "humanSteps": [],
-      "checked": [
-        {
-          "by": "live-run",
-          "date": "2026-12-15",
-          "result": "Google SSO, basic consent; key minted through the recipe (30 days), check valid; no auto revoke (keys page address holds the org id)"
-        }
-      ]
-    },
-    "context7": {
-      "endToEnd": "yes",
-      "signIn": [
-        "google",
-        "github"
-      ],
-      "signUp": [
-        "google",
-        "github"
-      ],
-      "blockers": [],
-      "humanSteps": [],
-      "checked": [
-        {
-          "by": "live-run",
-          "date": "2026-12-15",
-          "result": "Signed-in profile; key minted through the dashboard, check valid"
-        }
-      ]
-    },
-    "checkly": {
-      "endToEnd": "after-setup",
-      "signIn": [
-        "google"
-      ],
-      "signUp": [
-        "google"
-      ],
-      "blockers": [],
-      "humanSteps": [
-        "Stay signed in to the site with Google (Keystand signs in through your browser)"
-      ],
-      "checked": [
-        {
-          "by": "live-run",
-          "date": "2026-12-17",
-          "result": "Recipe verified at level key with Google SSO (recipes/checkly.json verified.notes)"
-        }
-      ]
-    },
-    "steel": {
-      "endToEnd": "after-setup",
-      "signIn": [
-        "google"
-      ],
-      "signUp": [
-        "google"
-      ],
-      "blockers": [],
-      "humanSteps": [
-        "Stay signed in to the site with Google (Keystand signs in through your browser)"
-      ],
-      "checked": [
-        {
-          "by": "live-run",
-          "date": "2026-12-17",
-          "result": "Recipe verified at level key with Google SSO (recipes/steel.json verified.notes)"
-        }
-      ]
-    },
-    "supermemory": {
-      "endToEnd": "after-setup",
-      "signIn": [
-        "google"
-      ],
-      "signUp": [
-        "google"
-      ],
-      "blockers": [],
-      "humanSteps": [
-        "Stay signed in to the site with Google (Keystand signs in through your browser)"
-      ],
-      "checked": [
-        {
-          "by": "live-run",
-          "date": "2026-12-17",
-          "result": "Recipe verified at level key with Google SSO (recipes/supermemory.json verified.notes)"
-        }
-      ]
-    },
-    "smallest": {
-      "endToEnd": "after-setup",
-      "signIn": [
-        "google"
-      ],
-      "signUp": [
-        "google"
-      ],
-      "blockers": [],
-      "humanSteps": [
-        "Stay signed in to the site with Google (Keystand signs in through your browser)"
-      ],
-      "checked": [
-        {
-          "by": "live-run",
-          "date": "2026-12-17",
-          "result": "Recipe verified at level key with Google SSO (recipes/smallest.json verified.notes)"
-        }
-      ]
-    },
-    "plunk": {
-      "endToEnd": "after-setup",
-      "signIn": [
-        "google"
-      ],
-      "signUp": [
-        "google"
-      ],
-      "blockers": [],
-      "humanSteps": [
-        "Stay signed in to the site with Google (Keystand signs in through your browser)"
-      ],
-      "checked": [
-        {
-          "by": "live-run",
-          "date": "2026-12-17",
-          "result": "Recipe verified at level key with Google SSO (recipes/plunk.json verified.notes)"
-        }
-      ]
-    },
-    "cal": {
-      "endToEnd": "after-setup",
-      "signIn": [
-        "google"
-      ],
-      "signUp": [
-        "google"
-      ],
-      "blockers": [],
-      "humanSteps": [
-        "Stay signed in to the site with Google (Keystand signs in through your browser)"
-      ],
-      "checked": [
-        {
-          "by": "live-run",
-          "date": "2026-12-17",
-          "result": "Recipe verified at level key with Google SSO (recipes/cal.json verified.notes)"
-        }
-      ]
-    },
-    "ngrok": {
-      "endToEnd": "after-setup",
-      "signIn": [
-        "google"
-      ],
-      "signUp": [
-        "google"
-      ],
-      "blockers": [],
-      "humanSteps": [
-        "Stay signed in to the site with Google (Keystand signs in through your browser)"
-      ],
-      "checked": [
-        {
-          "by": "live-run",
-          "date": "2026-12-17",
-          "result": "Recipe verified at level key with Google SSO (recipes/ngrok.json verified.notes)"
-        }
-      ]
-    },
-    "laminar": {
-      "endToEnd": "after-setup",
-      "signIn": [
-        "google"
-      ],
-      "signUp": [
-        "google"
-      ],
-      "blockers": [],
-      "humanSteps": [
-        "Stay signed in to the site with Google (Keystand signs in through your browser)"
-      ],
-      "checked": [
-        {
-          "by": "live-run",
-          "date": "2026-12-17",
-          "result": "Recipe verified at level key with Google SSO (recipes/laminar.json verified.notes)"
-        }
-      ]
-    },
-    "browser-use": {
-      "endToEnd": "after-setup",
-      "signIn": [
-        "google"
-      ],
-      "signUp": [
-        "google"
-      ],
-      "blockers": [],
-      "humanSteps": [
-        "Stay signed in to the site with Google (Keystand signs in through your browser)"
-      ],
-      "checked": [
-        {
-          "by": "live-run",
-          "date": "2026-12-18",
-          "result": "Muse recording, then a dev-runner Keystand get minted a key; revoke could not pin the row yet (keys list shows no mask, 9 rows; recipe pins by label). Recipe verified at level minted, Google SSO (recipes/browser-use.json verified.notes); not a published-version run"
-        }
-      ]
-    },
-    "segmind": {
-      "endToEnd": "after-setup",
-      "signIn": [
-        "google"
-      ],
-      "signUp": [
-        "google"
-      ],
-      "blockers": [],
-      "humanSteps": [
-        "Stay signed in to the site with Google (Keystand signs in through your browser)"
-      ],
-      "checked": [
-        {
-          "by": "live-run",
-          "date": "2026-12-18",
-          "result": "One Muse recording created and deleted a key; a Keystand get failed at the read for want of a prefix. Recipe verified at level canary, Google SSO (recipes/segmind.json verified.notes); not a published-version run"
-        }
-      ]
-    },
-    "supadata": {
-      "endToEnd": "after-setup",
-      "signIn": [
-        "google"
-      ],
-      "signUp": [
-        "google"
-      ],
-      "blockers": [],
-      "humanSteps": [
-        "Stay signed in to the site with Google (Keystand signs in through your browser)"
-      ],
-      "checked": [
-        {
-          "by": "live-run",
-          "date": "2026-12-18",
-          "result": "Muse recording, then a dev-runner Keystand get minted a key and a Keystand revoke deleted it on an existing account; no check run yet. Recipe verified at level minted, Google SSO (recipes/supadata.json verified.notes); not a published-version run"
-        }
-      ]
-    },
-    "nango": {
-      "endToEnd": "after-setup",
-      "signIn": [],
-      "signUp": [],
-      "blockers": [],
-      "humanSteps": [
-        "Sign in to the site yourself and stay signed in; Keystand has no recipe for it yet"
-      ],
-      "checked": [
-        {
-          "by": "docs",
-          "date": "2026-12-18",
-          "result": "Registry lists the site with a check (GET /connections per the vendor docs) but no recipe has been published yet, so no sign-in route has been seen"
-        }
-      ]
-    },
-    "hunter": {
-      "endToEnd": "no",
-      "signIn": [
-        "google"
-      ],
-      "signUp": [
-        "google"
-      ],
-      "blockers": [
-        "manual-review"
-      ],
-      "humanSteps": [
-        "Make the Hunter account yourself: its sign-up form wants a work email and a password"
-      ],
-      "checked": [
-        {
-          "by": "live-run",
-          "date": "2026-12-18",
-          "result": "Dev look, new Google account, nothing minted: Sign in with Google sends an unknown account to the sign-up form (email, names, password; no Google button). Sign-in with Google works for an existing account (Muse recording). No Keystand key yet."
-        }
-      ]
-    },
-    "soniox": {
-      "endToEnd": "after-setup",
-      "signIn": [
-        "google"
-      ],
-      "signUp": [
-        "google"
-      ],
-      "blockers": [],
-      "humanSteps": [
-        "Stay signed in to the site with Google (Keystand signs in through your browser)"
-      ],
-      "checked": [
-        {
-          "by": "live-run",
-          "date": "2026-12-18",
-          "result": "Dev look with the nearpass branch, new Google account, nothing minted: Google, Complete sign up, onboarding, the create form opened and named; stopped before the create click. Not a published-version run."
-        }
-      ]
-    },
-    "roboflow": {
-      "endToEnd": "no",
-      "signIn": [
-        "google"
-      ],
-      "signUp": [
-        "google"
-      ],
-      "blockers": [
-        "manual-review"
-      ],
-      "humanSteps": [
-        "Delete the key on the site yourself: its confirm dialog has a box Keystand does not tick"
-      ],
-      "checked": [
-        {
-          "by": "live-run",
-          "date": "2026-12-18",
-          "result": "Dev look, new Google account, nothing minted: after Google a terms box over Continue (ticked only by the reach loop, engine_loop on). A dev run minted a key on an existing account; the revoke dialog needs a box ticked, which no recipe field does."
         }
       ]
     }
