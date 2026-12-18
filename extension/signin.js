@@ -432,7 +432,9 @@ function signInPage(arg) {
     walk(el);
     return parts.join(" ");
   };
-  const label = (b) => norm(b.getAttribute("aria-label") || plain(b) || b.value || b.getAttribute("title") || "");
+  // An icon button that is only an <img alt="Google"> has no words of its own: the image's alt is its name.
+  const imgAlt = (b) => { try { const i = b.querySelector && b.querySelector("img[alt]"); return i ? i.getAttribute("alt") : ""; } catch (_) { return ""; } };
+  const label = (b) => norm(b.getAttribute("aria-label") || plain(b) || b.value || b.getAttribute("title") || imgAlt(b) || "");
   const all = (sel, root) => { try { return [...(root || document).querySelectorAll(sel)]; } catch (_) { return []; } };
   // the light DOM and every open shadow root under it (a sign-in modal a web component draws: Jina)
   const deepAll = (sel, root) => {
@@ -1497,6 +1499,9 @@ function signInPage(arg) {
     const fb = vis("a, button, [role=button]").filter((b) => !disabled(b)
       && /send( me)?( a)?( (sign-?in|login|verification))? code|log ?in with (a )?(code|email|link)|email me a( (sign-?in|login))? code|magic (link|code)/i.test(label(b)));
     if (fb.length === 1 && pol.email_codes && !pwSignup) { click(fb[0]); return { route: "email-code", outcome: "clicked" }; }
+    // Our own provider press came back to this page and the password form is all that is left: the press did nothing
+    // (a popup flow, a blocked click), which is the truer reason than the form being in the way.
+    if (tried.sso) return stop("sso", "sso-no-effect");
     return stop("autofill", pwSignup ? "password-signup" : "password-empty");
   }
   // (e) sign-up: the site's terms checkbox, only in a sign-up this run started (SSO or the emailed code)

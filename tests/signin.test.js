@@ -1427,3 +1427,36 @@ test("email code: rejected by an error at the code field at once, or by the same
   const other = ["body", ["div", { role: "alert" }, "Invalid promo"], ...codePage.slice(1)];
   assert.strictEqual(run(other, LOGIN, { emailCode: true, tried: { code: true, codeMs: 500 } }).res.outcome, "waiting");
 });
+
+// ---- Google first on a sign-up page that also has a password form (Turso, 1.0.33: stopped password-signup) ----
+const SIGNUP = "https://app.example.com/signup";
+const pwForm = ["form", ["input", { type: "email", name: "email" }], ["input", { type: "password", autocomplete: "new-password" }], ["button", { id: "create" }, "Create account"]];
+const gVariants = {
+  "text button": ["button", { id: "g" }, "Continue with Google"],
+  "icon-only aria-label": ["button", { id: "g", "aria-label": "Google" }, ["svg", ["path"]]],
+  "icon with img alt": ["button", { id: "g" }, ["img", { alt: "Google", src: "/g.svg" }]],
+  "icon with title": ["button", { id: "g", title: "Google" }, ["svg", ["path"]]],
+  "link with text": ["a", { id: "g", href: "/auth/google" }, "Sign up with Google"],
+  "in a container": ["div", { class: "social" }, ["div", ["button", { id: "g" }, ["span", "Continue with Google"]]]],
+};
+for (const [name, btn] of Object.entries(gVariants)) {
+  test(`sign-up page with a password form and a Google button (${name}): Google is pressed, the password form is left alone`, () => {
+    const page = ["body", ["h1", "Create your account"], btn, ["p", "or"], pwForm];
+    const r = run(page, SIGNUP, { listed: ["google"], providers: ["google"] });
+    assert.deepStrictEqual(r.res, { route: "sso", outcome: "clicked", provider: "google" });
+    assert.ok(r.clicks.length >= 1 && !r.clicks.includes("create"), "pressed the Google control, never the password form's button");
+  });
+}
+
+test("sign-up page with only a password form: still stops password-signup (hard limit)", () => {
+  const r = run(["body", ["h1", "Create your account"], pwForm], SIGNUP, { listed: ["google"], providers: ["google"] });
+  assert.deepStrictEqual(r.res, { route: "autofill", outcome: "stopped", reason: "password-signup" });
+  assert.deepStrictEqual(r.clicks, []);
+});
+
+test("Google pressed, back on the sign-up page with only the password form: sso-no-effect, nothing else pressed", () => {
+  const page = ["body", ["h1", "Create your account"], gVariants["text button"], pwForm];
+  const r = run(page, SIGNUP, { listed: ["google"], providers: ["google"], tried: { sso: true } });
+  assert.deepStrictEqual(r.res, { route: "sso", outcome: "stopped", reason: "sso-no-effect" });
+  assert.deepStrictEqual(r.clicks, []);
+});
