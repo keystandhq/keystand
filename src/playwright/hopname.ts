@@ -1,64 +1,38 @@
 // A control named by words, for recipe format 3's `icon:<name>` entries in delete.path (an icon-only button has no text).
-// The page-side function below is a stand-in for the engine's shared nameOf (engine-step1); swap its body for that
-// one when it lands. It must stay self-contained: it is serialised into the page.
+// Uses the engine's one nameOf (name_of.ts): visible text, aria-label, <img alt>, svg <title>, inner aria-label/title, href
+// words, data-testid, class words last; the first tier that says something is the control's name.
 //
-// markNamed(page, scopes, word, tag): within the elements `scopes` (a CSS selector list) it tags each visible,
-// clickable control whose name has `word` as a whole word with data-ks-name-hit="<tag>" and returns how many. A name is,
-// in order of trust: visible text, aria-label, title, an inner <img alt>, an svg <title>, an inner aria-label/title,
-// data-testid; and only when none of those matches anywhere in scope, the link's path and the class words (last).
-// The caller presses it only when exactly one control carries the tag (never "the first").
+// markNamed(page, scopes, word, tag): within the elements `scopes` (a CSS selector list) it tags each visible, clickable
+// control whose nameOf has `word` as a whole word (case and punctuation ignored) with data-ks-name-hit="<tag>" and returns
+// how many. The caller presses it only when exactly one control carries the tag (never "the first"). Nothing is clicked.
+import { nameOf } from "./name_of.ts";
 import type { PwPage } from "./run.ts";
 
 export const NAME_HIT = "data-ks-name-hit";
 
 export async function markNamed(page: PwPage, scopes: string, word: string, tag: string): Promise<number> {
-  return await page.evaluate((a: [string, string, string]) => {
-    const [scopeSel, w0, tag] = a;
-    document.querySelectorAll(`[data-ks-name-hit="${tag}"]`).forEach((e) => e.removeAttribute("data-ks-name-hit"));
-    const norm = (s: string | null | undefined) => (s ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
-    const w = norm(w0);
+  const body = `(() => {
+    const nameOf = ${nameOf.toString()};
+    const o = ${JSON.stringify({ scopes, word, tag })};
+    document.querySelectorAll('[${NAME_HIT}="' + o.tag + '"]').forEach((e) => e.removeAttribute("${NAME_HIT}"));
+    const norm = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+    const w = norm(o.word);
     if (!w) return 0;
-    const has = (s: string | null | undefined) => (" " + norm(s) + " ").includes(" " + w + " ");
-    const shown = (e: Element) => {
-      const h = e as HTMLElement;
-      return h.getClientRects().length > 0 && getComputedStyle(h).visibility !== "hidden";
-    };
-    const strong = (e: Element): boolean => {
-      const h = e as HTMLElement;
-      const text = (h.innerText ?? "").trim();
-      if (text.length <= 60 && has(text)) return true;
-      if (has(h.getAttribute("aria-label")) || has(h.getAttribute("title")) || has(h.getAttribute("value"))) {
-        return true;
-      }
-      if (has(h.getAttribute("data-testid"))) return true;
-      for (const i of Array.from(h.querySelectorAll("img[alt]"))) if (has(i.getAttribute("alt"))) return true;
-      for (const t of Array.from(h.querySelectorAll("svg title"))) if (has(t.textContent)) return true;
-      for (const i of Array.from(h.querySelectorAll("[aria-label], [title], [data-testid]"))) {
-        if (has(i.getAttribute("aria-label")) || has(i.getAttribute("title")) || has(i.getAttribute("data-testid"))) {
-          return true;
-        }
-      }
-      return false;
-    };
-    const weak = (e: Element): boolean => {
-      const h = e as HTMLElement;
-      const href = h.getAttribute("href") ?? "";
-      if (href && has(href.replace(/^[a-z]+:\/\//i, "").split(/[?#]/)[0])) return true;
-      if (has(String(h.getAttribute("class") ?? ""))) return true;
-      for (const i of Array.from(h.querySelectorAll("[class]"))) if (has(String(i.getAttribute("class")))) return true;
-      return false;
-    };
-    const CLICK =
-      "button, a[href], [role=button], [role=link], [role=menuitem], summary, input[type=button], input[type=submit]";
-    const cands: Element[] = [];
-    for (const s of Array.from(document.querySelectorAll(scopeSel))) {
-      for (const e of Array.from(s.querySelectorAll(CLICK))) if (!cands.includes(e) && shown(e)) cands.push(e);
+    const shown = (e) => e.getClientRects().length > 0 && getComputedStyle(e).visibility !== "hidden";
+    const CLICK = "button, a[href], [role=button], [role=link], [role=menuitem], summary, input[type=button], input[type=submit]";
+    const cands = [];
+    for (const s of document.querySelectorAll(o.scopes)) {
+      for (const e of s.querySelectorAll(CLICK)) if (!cands.includes(e) && shown(e) && !e.disabled) cands.push(e);
     }
-    let hits = cands.filter(strong);
-    if (!hits.length) hits = cands.filter(weak);
+    let hits = cands.filter((e) => (" " + norm(nameOf(e)) + " ").includes(" " + w + " "));
     // a wrapper holding another hit is not a second control: the innermost one is the click target
-    hits = hits.filter((e) => !hits.some((o) => o !== e && e.contains(o)));
-    hits.forEach((e) => e.setAttribute("data-ks-name-hit", tag));
+    hits = hits.filter((e) => !hits.some((x) => x !== e && e.contains(x)));
+    hits.forEach((e) => e.setAttribute("${NAME_HIT}", o.tag));
     return hits.length;
-  }, [scopes, word, tag] as [string, string, string]);
+  })()`;
+  try {
+    return Number(await (page as unknown as { evaluate(expr: string): Promise<number> }).evaluate(body)) || 0;
+  } catch {
+    return 0;
+  }
 }
