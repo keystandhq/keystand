@@ -112,8 +112,12 @@ Deno.test("revoke decision table (§3.4): managed, in use, would break, linked, 
   // a client claiming to be a human gets nothing: typed text is only read for the human driver
   assertEquals(gate(disc, { lastUsed: 0, typed: "old laptop" }).allow, false);
   // PROBABLE / AMBIGUOUS / NONE / CONFLICT / not ours / unattended: never
-  assertEquals(gate(minted({ siteRecord: { confidence: "weak" } })).reason, "not_linked");
-  assertEquals(gate(minted({ siteRecord: { confidence: "ambiguous" } })).reason, "ambiguous");
+  // (2026-12-18: a made key with a weak or ambiguous record is found by similarity in the page; the gate asks for the
+  // ordinary yes, and a tie or an unsure match is refused or asked there. A key Keystand didn't make stays refused.)
+  assertEquals(gate(minted({ siteRecord: { confidence: "weak" } })).allow, true);
+  assertEquals(gate(minted({ siteRecord: { confidence: "weak" } }), { yes: false }).reason, "needs_confirmation");
+  assertEquals(gate(minted({ siteRecord: { confidence: "ambiguous" } })).allow, true);
+  assertEquals(gate(minted({ siteRecord: { confidence: "weak" }, origin: "imported" })).allow, false);
   assertEquals(gate(minted({ row: { grade: "CONFLICT" } })).reason, "conflict");
   assertEquals(gate(minted({ source: "import" })).reason, "not_owner");
   assertEquals(gate(minted(), { driver: "unattended" }).allow, false);

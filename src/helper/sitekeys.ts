@@ -6,6 +6,7 @@
 import { KEY_RE, pyFull } from "../core/patterns.ts";
 import { dottedKeyFits, shortKeyFits } from "../core/injection.ts";
 import { maskFits, nameWhole, siteId, squash, structuralId } from "../core/rows.ts";
+import { type Known, type RowFacts } from "../core/similarity.ts";
 import { CONFIRM_TYPE_RE, isObj, renderRowText } from "../core/recipe/lint_v1.ts";
 import { minEngineFor, stripFreeText } from "../core/feed.ts";
 import { siteLabel } from "../core/labels.ts";
@@ -241,7 +242,59 @@ export function nameAlonePin(e: Obj): boolean {
     typeof e.label === "string" && e.label.length >= 8 && siteLabel(e) === e.label;
 }
 
+/** May the row of `e` be chosen by similarity alone (docs/invariants.md "Revoke", decided 2026-12-18)? A key Keystand made
+ * and holds, owned by the user, whose row is not pinned by an id or a display. Never a discovered, imported or adopted
+ * key: those keep the site's own id and a person's consent. The score still decides whether anything is deleted. */
+export function similarityPin(e: Obj): boolean {
+  return originOf(e) === "created" && valueKnownOf(e) && !needsRowConfirm(e) && typeof siteLabel(e) === "string" &&
+    !!siteLabel(e) && ["yours", "team"].includes(ownerOf(e)) && !["EXACT", "STRONG", "CONFLICT"].includes(gradeOf(e));
+}
+
+/** What the ledger knows about the key, as the similarity rule's `Known` (names, a mask, an id, dates; never a key). */
+export function similarKnown(e: Obj): Known {
+  const sr = e.siteRecord ?? {};
+  const t = Date.parse(String(e.createdAt ?? ""));
+  return {
+    siteKeyId: sr.siteKeyId && !structuralId(sr.siteKeyId) ? sr.siteKeyId : null,
+    display: sr.display ?? null,
+    name: siteLabel(e) || null,
+    labelGenerated: e.labelGenerated === true,
+    rehearsalFound: e.rehearsal?.found === true,
+    mintedAt: Number.isFinite(t) ? t : null,
+    position: null,
+  };
+}
+
+/** The rows a keys page read (`keystand match`: id, mask and text, no layout) as the rule's facts. The page side reads the
+ * layout too (a badge drawn apart), so here a name that is whole in the text counts as whole as drawn. */
+export function similarRows(rows: Obj[], e: Obj): RowFacts[] {
+  const name = siteLabel(e) || "";
+  const rowText = e.siteRecord?.rowBy === "rowText" && e.siteRecord?.rowMatch ? String(e.siteRecord.rowMatch) : "";
+  return rows.map((r, index) => {
+    const text = String(r.text ?? "");
+    const whole = !!name && nameWhole(text, name);
+    return {
+      index,
+      siteId: siteId(r as any),
+      display: r.display ?? null,
+      nameExact: !!name && squash(text) === squash(name),
+      nameWhole: whole,
+      nameDrawn: name && text.includes(name) ? whole : null,
+      rowTextFits: !!rowText && squash(text).includes(squash(rowText)),
+      lastUsed: /\bnever\b/i.test(text) ? 0 : null,
+    };
+  });
+}
+
+/** The row identity for a revoke job: the pinned one (strict rules below), or for a made key with none, its name as the
+ * one hint the similarity rule starts from (it picks among ALL rows; this names nothing by itself). */
 export function revokeIdentity(e: Obj, recipe: any, key: string | null = null): [Obj | null, string | null] {
+  const r = revokeIdentityPinned(e, recipe, key);
+  if (r[1] && similarityPin(e) && !needsRowConfirm(e)) return [{ rowText: siteLabel(e) }, null];
+  return r;
+}
+
+function revokeIdentityPinned(e: Obj, recipe: any, key: string | null = null): [Obj | null, string | null] {
   if (needsRowConfirm(e)) { // a vault's facts (even its site key id) are never a row identity
     return [null, `this key came from a vault; confirm its row first: keystand match ${e.id} --pick (in a terminal)`];
   }
@@ -299,7 +352,18 @@ export function revokeJobArgs(
   const name = siteLabel(e);
   // Everything else we know about the row is checked by the engine BEFORE it clicks (a shared or stale site key ID
   // once pinned another key's row), and the key's name lets it refuse a confirm dialog that names another key.
-  const extra: Obj = { name: name || null };
+  const extra: Obj = {
+    name: name || null,
+    // the similarity rule's facts about the key (docs/invariants.md "Revoke"): names, a mask, dates; never a key
+    similar: {
+      expectDisplay: sr.display ?? null,
+      expectRowText: sr.rowBy === "rowText" && sr.rowMatch ? sr.rowMatch : null,
+      labelGenerated: e.labelGenerated === true,
+      rehearsalFound: e.rehearsal?.found === true,
+      mintedAt: Number.isFinite(Date.parse(String(e.createdAt ?? ""))) ? Date.parse(String(e.createdAt)) : null,
+      position: null,
+    },
+  };
   if (!("display" in ident!) && sr.display) extra.expectDisplay = sr.display;
   if (!("rowText" in ident!) && sr.rowBy === "rowText" && sr.rowMatch) extra.expectRowText = sr.rowMatch;
   const ct = recipe.revoke.confirmType;
@@ -527,6 +591,11 @@ export function revokeGate(e: Obj, c: RevokeCtx): Gate {
   // revoke is. Its grade stays NONE, so `revoke_approval trusted_own` does not cover it.
   if (g === "NONE" && nameAlonePin(e)) {
     return consent("yes", "needs_confirmation", `revoke ${name} (found by its name)`);
+  }
+  // 2026-12-18: a made key with no pinned row is found by similarity; the score decides, in the page, whether anything
+  // is deleted or a person at a terminal is asked
+  if (["PROBABLE", "AMBIGUOUS", "NONE"].includes(g) && similarityPin(e)) {
+    return consent("yes", "needs_confirmation", `revoke ${name} (its row is chosen by similarity)`);
   }
   if (["PROBABLE", "AMBIGUOUS", "NONE"].includes(g)) {
     return human(
