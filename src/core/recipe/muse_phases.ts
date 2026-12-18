@@ -93,8 +93,17 @@ export interface MusePhases {
 
 // ids a UI library makes up on each render are different next time
 // React's useId puts `_r_2l_` or `:r2l:` anywhere in an id (Base UI: `base-ui-_r_2l_`): it is another id on the next load
-const stableId = (id?: string) =>
-  id && !/^(_r_|radix-|headlessui-|react-aria|mui-|base-ui-)|:|_r_[0-9a-z]+_/i.test(id) ? id : undefined;
+// So do Mantine (`mantine-lgm3zq4mb`: Soniox's name field, whose recipe then found nothing, 2026-12-18), Chakra, Element,
+// Ember and Vuetify; and any id that ends in a made-up run of letters AND digits (six or more: `field-x7k2p9q`).
+// A word with a number is a name a person chose (`api-key-2`, `input1`, `step3`): at most three digits, no mix.
+const MADE_UP_TAIL = /(^|[-_])(?=[a-z0-9]*[a-z])(?=[a-z0-9]*\d)(?![a-z]+\d{1,3}$)[a-z0-9]{6,}$/i;
+export const stableId = (id?: string) =>
+  id &&
+    !/^(_r_|radix-|headlessui-|react-aria|mui-|base-ui-|mantine-|chakra-|el-id-|ember\d|v-\d|input-v-|rc[-_]|«)|:|_r_[0-9a-z]+_/i
+      .test(id) &&
+    !MADE_UP_TAIL.test(id)
+    ? id
+    : undefined;
 const host = (p?: string) => (p ?? "").split("/")[0];
 const isGoogle = (p?: string) => host(p) === "accounts.google.com";
 const wordsOf = (r: RecRow) =>
@@ -257,6 +266,26 @@ export function phasesFromRecording(rows: RecRow[]): MusePhases {
   if (label) {
     const names = steps.flatMap((s, i) => s.do === "fill" && s.value === label && !s.el?.inDialog ? [i] : []);
     const made = names.filter((i, k) => steps.slice(i + 1, names[k + 1] ?? steps.length).some((s) => s.creates_key));
+    // The name typed twice in the create phase with only one create press: the form was opened, left and opened again
+    // (Weaviate, 2026-12-18: "+ New key", name, role; then all of it once more and "Create key"). Replayed as recorded
+    // the second "+ New key" sits under the first dialog. Only a recording that names its phases says which fills are
+    // the create form's (a delete's confirm types the name too, in its own dialog).
+    const typed = steps.flatMap((s, i) => s.do === "fill" && s.value === label && s.phase === "create" ? [i] : []);
+    const delFirst = steps.findIndex((s) => s.phase === "delete" || s.objective === "delete_key");
+    const again = typed.filter((i) => delFirst < 0 || i < delFirst);
+    if (made.length <= 1 && again.length > 1) {
+      const opener = (before: number) => {
+        for (let i = before - 1; i >= 0; i--) {
+          if (steps[i].do === "click" && OPENER.test(steps[i].text ?? "") && !isGoogle(steps[i].page)) return i;
+        }
+        return before;
+      };
+      const a = opener(again[0]), b = opener(again.at(-1)!);
+      if (b > a) {
+        steps = [...steps.slice(0, a), ...steps.slice(b)];
+        retried.push(`the create form was opened ${again.length} times; the steps are the last time's`);
+      }
+    }
     if (made.length > 1) {
       const opener = (before: number) => {
         for (let i = before - 1; i >= 0; i--) {
@@ -295,18 +324,17 @@ export function phasesFromRecording(rows: RecRow[]): MusePhases {
     : steps.findIndex((s, i) =>
       i > Math.max(fillAt, 0) && s.do === "click" && !s.text && !iconSelector(s) && s.objective === "delete_key" &&
       s.el?.tag === "button" && s.el.inRow === label && !s.el.inDialog && steps[i + 1]?.do === "click" &&
-      steps[i + 1].page === s.page && /^(delete|revoke|remove)\b/i.test(steps[i + 1].text ?? "") &&
+      steps[i + 1].page === s.page &&
+      // the confirm: "Delete", or a dialog's button that says more than the verb ("Understood, revoke API key", Soniox:
+      // without this the confirm itself was written as the row's control, 2026-12-18)
+      (/^(delete|revoke|remove)\b/i.test(steps[i + 1].text ?? "") ||
+        !!steps[i + 1].el?.inDialog && /\b(delete|revoke|remove)\b/i.test(steps[i + 1].text ?? "")) &&
       !/account/i.test(steps[i + 1].text ?? "")
     );
-  const found = wordless >= 0
-    ? wordless
-    : icon >= 0
-    ? icon
-    : inRow >= 0
-    ? inRow
-    : named >= 0
+  const found = wordless >= 0 ? wordless : icon >= 0 ? icon : inRow >= 0 ? inRow : named >= 0
     ? named
-    : steps.findIndex(afterFill);
+    // never a button inside a dialog: that is a confirm, and a recipe that presses it as the row's control finds nothing
+    : steps.findIndex((s, i) => afterFill(s, i) && !s.el?.inDialog);
   // a menu button that has a name ("Actions for <key>") is neither an icon nor a delete: it is the row's control when
   // the delete that was found is an item in the menu it opened
   const prev = steps[found - 1];
@@ -543,7 +571,8 @@ export function phasesFromRecording(rows: RecRow[]): MusePhases {
     for (; steps[at] && steps[at].page === d.page; at++) {
       const s = steps[at], v = (s.value ?? "").trim();
       if (s.do === "fill" && label && v === label) confirmType = "{label}";
-      else if (s.do === "fill" && /^[A-Za-z]{1,20}$/.test(v)) confirmType = v;
+      // a word, or the few fixed words the dialog asks for (Gladia: type "revoke API key"); never anything with a digit
+      else if (s.do === "fill" && v.length <= 40 && /^[A-Za-z]+(?: [A-Za-z]+){0,5}$/.test(v)) confirmType = v;
       else if (!(s.do === "click" && s.el?.type === "checkbox")) break;
     }
     // a confirm inside the dialog may say more than the verb ("I understand, delete this token")

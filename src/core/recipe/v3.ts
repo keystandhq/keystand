@@ -3,7 +3,7 @@
 //   domains, envVar, keysPage, signIn{route}, create{press,name,key}, delete{path,typeConfirm,nativeConfirm},
 //   check, when[{see,press}], nav[]
 // Pure: no I/O. Nothing here runs a page; src/playwright/revoke.ts runs `delete.path` (v3RevokeSpec).
-import { CHECK_KEYS, isObj, isStr, type LintResult, lintV1, type Obj, plen } from "./lint_v1.ts";
+import { CHECK_KEYS, CONFIRM_TYPE_RE, isObj, isStr, type LintResult, lintV1, type Obj, plen } from "./lint_v1.ts";
 import { DESTRUCTIVE_RE, revokesMany } from "../patterns.ts";
 import { codePointCompare } from "../pyjson.ts";
 
@@ -190,8 +190,8 @@ export function lintV3(r: unknown, site: string | null = null): LintResult {
         );
       }
       if (d.typeConfirm !== undefined) {
-        if (!(isStr(d.typeConfirm) && /^(?:\{label\}|\{siteLabel\}|[A-Za-z]{1,20})$/.test(d.typeConfirm))) {
-          E.push("delete.typeConfirm: {label}, {siteLabel} or one short word");
+        if (!(isStr(d.typeConfirm) && CONFIRM_TYPE_RE.test(d.typeConfirm))) {
+          E.push("delete.typeConfirm: {label}, {siteLabel}, one short word or up to six words (max 40)");
         }
       }
       if (

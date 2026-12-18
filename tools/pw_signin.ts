@@ -4,7 +4,7 @@
 // a passkey page, a CAPTCHA, broad consent, a password field, an off-domain page. Never types a password; never retries a stop.
 // Kept under tools/ because it builds functions from the extension's source text (the compiled CLI forbids dynamic code).
 import type { PwPage } from "../src/playwright/run.ts";
-import { atLogin, captchaShown, SENDER_OK, setupPath } from "../src/playwright/run.ts";
+import { atLogin, captchaShown, loginPath, SENDER_OK, setupPath } from "../src/playwright/run.ts";
 import type { PwPlan } from "../src/playwright/plan.ts";
 import type { MagicFns } from "./pw_gmail.ts";
 import { tagNamed } from "../src/playwright/name_of.ts";
@@ -104,6 +104,33 @@ interface PageWithCtx extends PwPage {
   isClosed(): boolean;
 }
 
+/** In-page: no button, link or field is on screen, open shadow roots included. Read only. */
+export function drawnControls(): number {
+  const seen = (e: Element) => {
+    const r = e.getBoundingClientRect();
+    return r.width > 0 && r.height > 0;
+  };
+  let n = 0;
+  const visit = (root: Document | ShadowRoot, depth: number) => {
+    for (const e of Array.from(root.querySelectorAll("*"))) {
+      if (e.matches("button, a, input:not([type=hidden]), select, textarea, [role=button], [role=link]") && seen(e)) {
+        n++;
+      }
+      const sr = (e as HTMLElement).shadowRoot;
+      if (sr && depth < 6) visit(sr, depth + 1);
+    }
+  };
+  visit(document, 0);
+  return n;
+}
+
+/** True only when the page answered and says it has drawn nothing to press or fill. No answer = not known = false. */
+export async function nothingDrawn(page: unknown): Promise<boolean> {
+  // deno-lint-ignore no-explicit-any
+  const n = await (page as any).evaluate(drawnControls).catch(() => null);
+  return n === 0;
+}
+
 /** profile: the Chrome profile's own Google account email (the chooser entry that may be pressed). */
 export async function signInSSO(
   page: PageWithCtx,
@@ -152,6 +179,7 @@ export async function signInSSO(
   let nativeTried = false;
   let setupTried = false;
   let looks = 0; // a login widget a script draws is not there yet on the first look
+  let drawWait = 0; // looks at a page that has drawn no control yet (their own cap)
   let door = false; // the site's own "Sign in" control, pressed at most once
   let slow = 0; // a site can take seconds to send the browser to the provider after the press
   let landed = { url: "", looks: 0 };
@@ -236,7 +264,7 @@ export async function signInSSO(
     const inSetup = signup && where === "site" && setupPath(url);
     if (
       cur === page && where === "site" && (route || looks > 0) && !signedOutHere && !unfinished && !inSetup &&
-      !atLogin(url, plan as PwPlan)
+      !atLogin(url, plan as PwPlan) && !loginPath(url, plan)
     ) {
       // Back on the site is not yet signed in: a callback page (Clerk's /sso-callback) sets the session first. The keys
       // page itself ends it; any other address must hold still for a few looks. Nothing is pressed meanwhile.
@@ -244,8 +272,9 @@ export async function signInSSO(
       // "Sign up with Google" button is still on the page.
       // deno-lint-ignore no-explicit-any
       const loginShown = await (cur as any).getByRole?.("button", {
+        // a logo's alt text can lead the name ("Google Sign in with Google", Hunter)
         name:
-          /^(last used:? +)?(continue|sign ?in|sign ?up|log ?in) with (google|github|microsoft)( +\(?last used\)?)?$/i,
+          /^((google|github|microsoft) +)?(last used:? +)?(continue|sign ?in|sign ?up|log ?in) with (google|github|microsoft)( +\(?last used\)?)?$/i,
       }).first().isVisible().catch(() => false);
       const onKeys = !loginShown && !!plan.keysPage &&
         url.split(/[?#]/)[0] === plan.keysPage.split(/[?#]/)[0];
@@ -405,6 +434,16 @@ export async function signInSSO(
     }
     if (r.outcome === "stopped" && r.reason === "no-route" && where === "site" && looks < 5) {
       looks++; // the site's own page, no button yet: a Clerk or SPA login draws late; look again (about 8 s in all)
+      continue;
+    }
+    // Still nothing to press, and the page has drawn NO control at all (Weaviate's Descope sign-in widget took over 10 s
+    // on a first visit, 2026-12-18): that is a page still loading, not a page without a route. Looked at again, nothing
+    // pressed, for about 25 s more; a page that has drawn anything ends the wait.
+    if (
+      r.outcome === "stopped" && r.reason === "no-route" && where === "site" && drawWait < 16 && await nothingDrawn(cur)
+    ) {
+      drawWait++;
+      n--;
       continue;
     }
     // A login page with an email and password form draws its provider buttons a moment after the form (ElevenLabs), and
@@ -750,8 +789,28 @@ function finishLook(a: { signUp: boolean; terms: boolean; age: boolean }): Finis
   );
   const SEL = "input[type=checkbox], [role=checkbox]";
   const all = Array.from(document.querySelectorAll<HTMLElement>(SEL));
-  if (go.length !== 1 || !all.length) return { found: false };
+  if (go.length !== 1) return { found: false };
   if (Array.from(document.querySelectorAll("input[type=password]")).some(shown)) return { found: false };
+  if (!all.length) {
+    // No box at all: the page says the press itself is the agreement ("By clicking the 'Complete sign up' button, you
+    // will create a Soniox account and agree to Soniox's terms and conditions", 2026-12-18). Only that sentence, about
+    // that button, on a page with nothing to fill in; then the same two settings and the one press.
+    const said = norm(document.body?.innerText ?? "");
+    const clickwrap =
+      /\bby (clicking|pressing|selecting|tapping)\b[^.]{0,60}\bcomplete (your )?(sign ?up|registration)\b[^.]{0,160}\bagree\b[^.]{0,80}\b(terms|privacy)\b/i
+        .test(said);
+    const fields = Array.from(document.querySelectorAll<HTMLInputElement>("input, select, textarea")).some((e) =>
+      shown(e) && !/hidden|submit|button/.test(e.type)
+    );
+    if (!clickwrap || fields) return { found: false };
+    if (!a.signUp || !a.terms) return { found: true, stop: "policy" };
+    const b0 = go[0];
+    if ((b0 as HTMLButtonElement).disabled || b0.getAttribute("aria-disabled") === "true") {
+      return { found: true, stop: "no-submit" };
+    }
+    b0.setAttribute("data-ks-finish", "go");
+    return { found: true };
+  }
   if (!a.signUp || !a.terms) return { found: true, stop: "policy" };
   const wordsOf = (b: HTMLElement) => {
     const i = b as HTMLInputElement;

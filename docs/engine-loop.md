@@ -156,7 +156,7 @@ Never a marketing or contact box, never an age, never an option whose words are 
 
 - `off`: nothing.
 - `shadow` (default): report only, and only where `~/.keystand/devlog.jsonl` exists.
-- `on`: the loop also acts, in two places and never at or after the create click:
+- `on`: the loop also acts, in three places and never at or after the create click:
   1. **Before step 0, for a plain recipe** (`plainReach`): one whose steps before the create click are only goto, wait,
      plain click and fill, none optional. 83 of the 118 recipes at the locked commit. A recipe that carries its own
      optional steps for first-run screens keeps them and does not get this.
@@ -165,7 +165,17 @@ Never a marketing or contact box, never an age, never an option whose words are 
      goes on. If the loop made no move, the step's own failure stands. Never the create click, never after it, never
      once an emailed code is in play.
 
-  One budget of 12 moves covers the whole run. The run's log gets a `reach` line each time
+  3. **As the finisher of a sign-up** (`src/playwright/signup_reach.ts`, added 2026-12-18 after six near-passes): the
+     sign-in routine stopped on a page of the site's own with one of its soft reasons (`no-route`, `sso-no-effect`,
+     `signup-form`, `too-many-steps`, `no-submit`, `terms-not-signup`), and the welcome answers and the "Complete
+     signup" page had nothing for it. The loop gets that page, at most twice a run, 12 moves each: a required terms box
+     is ticked and the page's one Continue pressed (`terms-ticked`), a sign-up's own submit is pressed (`signup-submit`:
+     "Complete sign up"), a survey gets its generic answer. A terms tick, the Continue after it and a sign-up submit all
+     need `sign_up` AND `accept_terms`, and are written to the run's steps as `site -> terms/clicked`, so the terms
+     record and the account outcome read them. Never after a stop that is a person's (captcha, passkey, phone, password,
+     consent), never on a provider's page, nothing typed. Then the recipe runs again.
+
+  One budget of 12 moves covers places 1 and 2. The run's log gets a `reach` line each time
   (`start: 1 moves, ended
   reached-keys-page`), and the dev log an `engine-reach` record.
 

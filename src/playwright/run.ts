@@ -1657,6 +1657,20 @@ export function lateLogin(url: string, plan: Pick<PwPlan, "keysPage" | "startUrl
 
 export const atLogin = (url: string, plan: PwPlan): boolean => needsLogin(url, plan) || lateLogin(url, plan);
 
+/** An address whose path names a sign-in or sign-up page by a whole segment, whatever the recipe's own login patterns
+ * say ("/users/sign_in", "/users/sign_up": Hunter, whose recipe listed only the hyphen spellings, 2026-12-18). Used only
+ * to refuse the words "signed in at": nobody is signed in while standing on such a page. The recipe's keys page is never one. */
+export function loginPath(url: string, plan?: Pick<PwPlan, "keysPage" | "startUrl">): boolean {
+  try {
+    const u = new URL(url);
+    const keys = plan ? (plan.keysPage ?? plan.startUrl).split(/[?#]/)[0] : "";
+    if (keys && url.split(/[?#]/)[0] === keys) return false;
+    return /(^|\/)(sign[-_]?(in|up)|log[-_]?in|register|registration)(\/|$)/i.test(u.pathname);
+  } catch {
+    return false;
+  }
+}
+
 /** An address that is a new account's first-time setup, not the product: nobody is "signed in" for a recipe's purposes there. */
 export function setupPath(url: string): boolean {
   try {

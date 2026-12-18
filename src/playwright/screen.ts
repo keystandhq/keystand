@@ -145,6 +145,14 @@ export function requiredTerms(n: SnapNode): boolean {
   return n.role === "checkbox" && n.ticked !== true && !n.disabled && TERMS.test(n.name) && !NEVER_BOX.test(n.name);
 }
 
+/** The same box once it is ticked. */
+export function tickedTerms(n: SnapNode): boolean {
+  return n.role === "checkbox" && n.ticked === true && TERMS.test(n.name) && !NEVER_BOX.test(n.name);
+}
+/** The way on from a terms box that is ticked: a plain Continue, or the sign-up's own submit. Never "Accept all". */
+export const TERMS_ON =
+  /^(continue|next|confirm|done|finish|get started|(complete|finish|confirm) (sign ?up|registration|your account))$/i;
+
 // ---------- the question model ----------
 export type Topic = "referral" | "use-case" | "role" | "team-size" | "experience" | "opinion" | "person" | "other";
 export interface Question {
@@ -333,6 +341,11 @@ export function classifyScreen(snap: Snap): Verdict {
     return v("person-question", 0.85, "age-box");
   }
   if (f.nodes.some(requiredTerms)) return v("terms", 0.9, "terms-box");
+  // the same page one look later: the box is ticked and its Continue is live (Roboflow's "Confirm Your Account Info",
+  // 2026-12-18). Still the terms screen: the press is what agrees, so it keeps the terms screen's gates.
+  if (f.nodes.some(tickedTerms) && buttons.some((n) => !n.disabled && TERMS_ON.test(n.name.trim()))) {
+    return v("terms", 0.85, "terms-ticked");
+  }
   const orgField = fields.find((n) =>
     n.role === "textbox" && ORG_WORDS.test(n.name) && /\b(name|id|slug)\b/i.test(n.name)
   );

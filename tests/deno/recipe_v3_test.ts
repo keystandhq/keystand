@@ -93,7 +93,7 @@ Deno.test("v3: delete.path is one key's row: no bulk words, 1 to 5 entries", () 
   assert(errs(r).some((e) => e.includes("delete.path")));
   r.delete.path = ["a", "b", "c", "d", "e", "f"].map((x) => `Step ${x}`);
   assert(errs(r).some((e) => e.includes("delete.path")));
-  r.delete = { path: ["View", "Delete"], typeConfirm: "not a word list" };
+  r.delete = { path: ["View", "Delete"], typeConfirm: "delete 2 keys now" }; // a digit: never the fixed words of a confirm
   assert(errs(r).some((e) => e.includes("typeConfirm")));
 });
 

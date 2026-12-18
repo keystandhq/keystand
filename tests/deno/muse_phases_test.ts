@@ -782,3 +782,336 @@ Deno.test("replay: reports the screens where the loop would move differently; ne
   // report only: the recording is untouched
   assertEquals(REC[1].text, "Reject all");
 });
+
+// ---- what the 2026-12-18 near-passes showed (Soniox, Gladia, Weaviate): each recipe compiled, and failed on replay ----
+import { stableId } from "../../src/core/recipe/muse_phases.ts";
+import { CONFIRM_TYPE_RE } from "../../src/core/recipe/lint_v1.ts";
+
+Deno.test("an id a UI library made up is never a selector: the field's placeholder is (Soniox's mantine id)", () => {
+  for (
+    const id of [
+      "mantine-lgm3zq4mb",
+      "mantine-7vg3epiy9",
+      ":r16m:",
+      "radix-:r2:",
+      "chakra-input-3",
+      "field-x7k2p9q",
+      "ember1234",
+      "el-id-4821-7",
+    ]
+  ) {
+    assertEquals(stableId(id), undefined, id);
+  }
+  for (
+    const id of [
+      "new-api-key-name",
+      "key-name",
+      "confirm-revoke",
+      "confirmationValue",
+      "intent_discover",
+      "api-key-2",
+      "input1",
+      "tokenName",
+      "step3",
+    ]
+  ) {
+    assertEquals(stableId(id), id, id);
+  }
+  const p = phasesFromRecording([
+    { kind: "run", label: L, domain: "example.dev" },
+    {
+      kind: "step",
+      do: "click",
+      role: "button",
+      text: "Create API key",
+      page: "console.example.dev/keys",
+      phase: "create",
+    },
+    {
+      kind: "step",
+      do: "fill",
+      role: "textbox",
+      text: "Enter a descriptive API key name",
+      value: L,
+      page: "console.example.dev/keys",
+      phase: "create",
+      selector: 'input[placeholder="Enter a descriptive API key name"]',
+      selectorOk: "ok",
+      el: { tag: "input", id: "mantine-7vg3epiy9", placeholder: "Enter a descriptive API key name", inDialog: true },
+    },
+    {
+      kind: "step",
+      do: "click",
+      role: "button",
+      text: "Create API key",
+      page: "console.example.dev/keys",
+      phase: "create",
+      creates_key: true,
+      el: { tag: "button", inDialog: true },
+    },
+    { kind: "done", page: "console.example.dev/keys" },
+  ]);
+  const fill = p.create.find((s) => s.action === "fill")!;
+  assert(!/mantine/.test(fill.selector ?? ""), fill.selector ?? "");
+  assertEquals(fill.selector, '[placeholder^="Enter a"]');
+});
+
+Deno.test("a wordless delete icon in our row, then a dialog button that says more than the verb: the icon is the row's control, the button the confirm (Soniox)", () => {
+  const page = "console.example.dev/keys";
+  const p = phasesFromRecording([
+    { kind: "run", label: L, domain: "example.dev" },
+    { kind: "step", do: "click", role: "button", text: "Create API key", page, phase: "create" },
+    {
+      kind: "step",
+      do: "fill",
+      role: "textbox",
+      text: "Name",
+      value: L,
+      page,
+      phase: "create",
+      el: { tag: "input", name: "name", inDialog: true },
+    },
+    {
+      kind: "step",
+      do: "click",
+      role: "button",
+      text: "Create API key",
+      page,
+      phase: "create",
+      creates_key: true,
+      el: { tag: "button", inDialog: true },
+    },
+    {
+      kind: "step",
+      do: "click",
+      role: "button",
+      text: "Okay",
+      page,
+      phase: "create",
+      el: { tag: "button", inDialog: true },
+    },
+    {
+      kind: "step",
+      do: "click",
+      role: "button",
+      page,
+      phase: "delete",
+      objective: "delete_key",
+      el: { tag: "button", type: "button", inRow: L, inDialog: false },
+    },
+    {
+      kind: "step",
+      do: "click",
+      role: "button",
+      text: "Understood, revoke API key",
+      page,
+      phase: "delete",
+      objective: "delete_key",
+      el: { tag: "button", inDialog: true },
+    },
+    { kind: "done", page },
+  ]);
+  assertEquals(p.revoke?.rowButton, undefined);
+  assertEquals(p.revoke?.rowButtonSelector, "td:last-child button:has(svg)");
+  assertEquals(p.revoke?.confirmButton, "Understood, revoke API key");
+});
+
+Deno.test("a confirm that wants fixed words typed keeps them (Gladia: revoke API key), and the lint takes a few words, never a digit", () => {
+  const page = "eu.app.example.dev/ws/api-keys";
+  const p = phasesFromRecording([
+    { kind: "run", label: L, domain: "example.dev" },
+    { kind: "step", do: "click", role: "button", text: "Create API key", page, phase: "create" },
+    {
+      kind: "step",
+      do: "fill",
+      role: "textbox",
+      text: "API key name",
+      value: L,
+      page,
+      phase: "create",
+      el: { tag: "input", id: "key-name", inDialog: true },
+    },
+    {
+      kind: "step",
+      do: "click",
+      role: "button",
+      text: "Create API key",
+      page,
+      phase: "create",
+      creates_key: true,
+      el: { tag: "button", inDialog: true },
+    },
+    {
+      kind: "step",
+      do: "click",
+      role: "button",
+      text: "Done",
+      page,
+      phase: "create",
+      el: { tag: "button", inDialog: true },
+    },
+    {
+      kind: "step",
+      do: "click",
+      role: "button",
+      text: `Revoke ${L}`,
+      page,
+      phase: "delete",
+      objective: "delete_key",
+      el: { tag: "button", aria: `Revoke ${L}`, inRow: L, inDialog: false },
+    },
+    {
+      kind: "step",
+      do: "fill",
+      role: "textbox",
+      text: 'To confirm, please type "revoke API key" below.',
+      value: "revoke API key",
+      page,
+      phase: "delete",
+      objective: "delete_key",
+      el: { tag: "input", id: "confirm-revoke", inDialog: true },
+    },
+    {
+      kind: "step",
+      do: "click",
+      role: "button",
+      text: "Revoke",
+      page,
+      phase: "delete",
+      objective: "delete_key",
+      el: { tag: "button", inDialog: true },
+    },
+    { kind: "done", page },
+  ]);
+  assertEquals(p.create.find((s) => s.action === "fill")?.selector, "#key-name");
+  assertEquals([p.revoke?.rowButton, p.revoke?.confirmType, p.revoke?.confirmButton], [
+    "Revoke",
+    "revoke API key",
+    "Revoke",
+  ]);
+  for (const ok of ["{label}", "{siteLabel}", "DELETE", "revoke API key", "permanently delete"]) {
+    assert(CONFIRM_TYPE_RE.test(ok), ok);
+  }
+  for (
+    const bad of [
+      "",
+      "delete 2 keys",
+      "a  b",
+      "delete!",
+      "{key}",
+      "one two three four five six seven",
+      "x".repeat(21),
+      "revoke-key",
+      " revoke",
+    ]
+  ) {
+    assert(!CONFIRM_TYPE_RE.test(bad), bad);
+  }
+});
+
+Deno.test("a create form opened twice with one create press: the steps are the last time's (Weaviate)", () => {
+  const page = "console.example.dev/database/*/dashboard";
+  const open = (): RecRow[] => [
+    { kind: "step", do: "click", role: "button", text: "+ New key", page, phase: "create" },
+    {
+      kind: "step",
+      do: "fill",
+      role: "textbox",
+      text: "name",
+      value: L,
+      page,
+      phase: "create",
+      el: { tag: "input", name: "id", inDialog: true },
+    },
+    {
+      kind: "step",
+      do: "click",
+      role: "button",
+      text: "Select role(s)",
+      page,
+      phase: "create",
+      el: { tag: "button", inDialog: true },
+    },
+    {
+      kind: "step",
+      do: "click",
+      role: "option",
+      text: "viewer",
+      page,
+      phase: "create",
+      el: { tag: "div", inDialog: true },
+    },
+  ];
+  const p = phasesFromRecording([
+    { kind: "run", label: L, domain: "example.dev" },
+    {
+      kind: "step",
+      do: "click",
+      role: "button",
+      text: "Open",
+      page: "console.example.dev/overview",
+      phase: "navigate",
+    },
+    ...open(),
+    ...open(),
+    {
+      kind: "step",
+      do: "click",
+      role: "button",
+      text: "Create key",
+      page,
+      phase: "create",
+      creates_key: true,
+      el: { tag: "button", inDialog: true },
+    },
+    {
+      kind: "step",
+      do: "click",
+      role: "button",
+      text: "Delete API key",
+      page,
+      phase: "delete",
+      objective: "delete_key",
+      el: { tag: "button", inRow: L },
+    },
+    {
+      kind: "step",
+      do: "fill",
+      role: "textbox",
+      text: "Enter the name",
+      value: L,
+      page,
+      phase: "delete",
+      objective: "delete_key",
+      el: { tag: "input", id: "confirmationValue", inDialog: true },
+    },
+    {
+      kind: "step",
+      do: "click",
+      role: "button",
+      text: "Delete key",
+      page,
+      phase: "delete",
+      objective: "delete_key",
+      el: { tag: "button", inDialog: true },
+    },
+    { kind: "done", page },
+  ]);
+  assertEquals(p.create.filter((s) => s.text === "+ New key").length, 1);
+  assertEquals(p.create.filter((s) => s.action === "fill").length, 1);
+  assertEquals(p.create.map((s) => s.text ?? s.action), [
+    "Open",
+    "+ New key",
+    "fill",
+    "Select role(s)",
+    "viewer",
+    "Create key",
+    "readKey",
+  ]);
+  assertEquals([p.revoke?.rowButton, p.revoke?.confirmType, p.revoke?.confirmButton], [
+    "Delete API key",
+    "{label}",
+    "Delete key",
+  ]);
+  assert(p.notes.some((n) => n.includes("opened 2 times")), p.notes.join("|"));
+});

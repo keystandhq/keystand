@@ -24,6 +24,8 @@ import {
   requiredTerms,
   type ScreenKind,
   SIGNUP_SUBMIT,
+  TERMS_ON,
+  tickedTerms,
   type Verdict,
 } from "./screen.ts";
 
@@ -119,7 +121,7 @@ export const POLICY: Record<ScreenKind, { does: Act[]; stop?: ReachStop; gate?: 
   "error": { does: [], stop: "error" },
   "create-key-dialog": { does: [], stop: "reached-create-dialog" },
   "person-question": { does: [], stop: "person-question" },
-  "terms": { does: ["tick"], gate: ["sign_up", "accept_terms"] },
+  "terms": { does: ["tick", "advance"], gate: ["sign_up", "accept_terms"] },
   "create-org": { does: ["skip"], stop: "create-org" },
   "survey": { does: ["skip", "choose", "open", "advance"] },
   "blocked-by-cover": { does: ["close"] },
@@ -292,7 +294,12 @@ export function decideReach(
       }
       case "terms": {
         const box = f.nodes.find(requiredTerms);
-        return box ? move(vd, "tick", "terms-box", box) : stop(vd, "no-safe-move");
+        if (box) return move(vd, "tick", "terms-box", box);
+        // every terms box is ticked: the one way on, whose press is the agreement (the gates above are both on)
+        const on = f.nodes.filter((n) => n.role === "button" && usable(n) && TERMS_ON.test(clean(n.name)));
+        return f.nodes.some(tickedTerms) && on.length === 1
+          ? move(vd, "advance", "terms-continue", on[0])
+          : stop(vd, "no-safe-move");
       }
       case "create-org": {
         const s = wayOn(f.nodes, "skip");
@@ -320,9 +327,12 @@ export function decideReach(
         const plain = f.nodes.filter((n) => !FORM_SUBMIT.test(clean(n.name)));
         const s = wayOn(plain, "skip") ?? wayOn(plain, "advance");
         if (!s) return stop(vd, "no-safe-move");
-        // the submit of a sign-up form makes the account: only where the person allowed sign-ups
-        if (SIGNUP_SUBMIT.test(clean(s.name)) && ctx.settings.sign_up !== true) {
-          return stop(vd, "blocked-by-setting", "sign_up");
+        // the submit of a sign-up form makes the account and agrees to the site's terms ("By clicking Complete sign up
+        // you agree to...", Soniox): only where the person allowed sign-ups AND accepting terms
+        if (SIGNUP_SUBMIT.test(clean(s.name))) {
+          if (ctx.settings.sign_up !== true) return stop(vd, "blocked-by-setting", "sign_up");
+          if (ctx.settings.accept_terms !== true) return stop(vd, "blocked-by-setting", "accept_terms");
+          return move(vd, "advance", "signup-submit", s);
         }
         return move(vd, SKIP.test(clean(s.name)) ? "skip" : "advance", "way-on", s);
       }
