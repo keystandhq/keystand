@@ -4,6 +4,7 @@
 // extension. Output mirrors the Python CLI (emit / emit_rotate) so the differential suite compares them; nothing
 // printed ever holds a key value.
 // deno-lint-ignore-file no-explicit-any
+import { NOTICE_LINES, noticesOf } from "../core/notices.ts";
 import * as fs from "../core/fs.ts";
 import { dirname, join, resolve } from "../core/path.ts";
 import { env } from "../core/compat.ts";
@@ -128,6 +129,7 @@ function plainOut(c: Ctx, res: Obj) {
     for (const r of rw) c.err(`keystand:   ! ${r.store}: ${r.note}`);
   }
   for (const n of res.notes ?? []) c.out(`keystand: ${n}`);
+  for (const k of noticesOf(res.notices)) c.out(`keystand: Note: ${NOTICE_LINES[k]}`); // once, after the success lines
 }
 
 function plainErr(c: Ctx, res: Obj) {

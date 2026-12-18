@@ -1,6 +1,7 @@
 // The keystand.result/1 envelope (kgstores/flow.py `result` / `human`), used by revoke --json in the Python build
 // (G12) and by keystand's MCP tools. Never carries a key value. Pure.
 // deno-lint-ignore-file no-explicit-any
+import { noticesOf } from "./notices.ts";
 export const RESULT_SCHEMA = "keystand.result/1";
 export const EXIT: Record<string, number> = { ok: 0, partial: 3, needs_human: 2, error: 1 };
 
@@ -25,6 +26,7 @@ export function result(
     error?: string | null;
     notes?: string[];
     candidates?: unknown[] | null;
+    notices?: unknown[]; // fixed kinds only (src/core/notices.ts); the field is there only when there is one
   } = {},
 ): Record<string, any> {
   const e = o.entry ?? {};
@@ -48,6 +50,8 @@ export function result(
     scope: known ? e.scope ?? null : null,
   };
   if (o.candidates != null) r.candidates = [...o.candidates];
+  const notices = noticesOf(o.notices ?? [], e.notice);
+  if (notices.length) r.notices = notices;
   return r;
 }
 

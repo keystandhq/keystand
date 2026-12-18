@@ -19,8 +19,8 @@ CAPTCHAs and bot checks (waiting for a passive check to clear is fine, touching 
 passwords; payment details or paid plans; phone/SMS codes, passkeys, authenticator codes; any key value in a recipe,
 note, fixture or commit (use `hf_abcd…wxyz`-style placeholders, `jane.doe@example.com`); the final create click
 without a human's approval or `mint_approval trusted`; an onboarding "Skip" that forfeits credits (exa's role
-picker: the human decides). Questions about the person (role, company size, phone) stay the human's, and the run
-says so.
+picker: the human decides). Questions about the company, role, team or use case get a generic answer (Keystand is an
+ease-of-use tool); phone, birth date, address, password and other real personal data stay the human's, and the run says so.
 
 ## 1. Observe before writing anything
 
@@ -33,7 +33,7 @@ notes, never page text with secrets):
 | Entry | Which URL is right for a *new* account (not a deep link that only works after setup)? | `startUrl`, `keysPage`, `loginPatterns` |
 | Sign-in | Which routes exist: provider SSO (Google, GitHub, Microsoft), emailed code, magic link, password only? Does a CAPTCHA sit behind a button? Which route is first choice? | `signIn {sso?, emailCode? {from, since?}, note?}` (nothing else is allowed; a `gmailCode` step brings its own `emailVerify`). Prefer SSO over email. A recipe can't state a route order or a magic-link field |
 | Sign-up | Same screen as sign-in or separate? Terms or consent boxes? | policy settings (`sign_up`, `accept_terms`), noted in `verified.notes` |
-| Onboarding | Every first-time screen between login and the dashboard: create organisation, create project, welcome dialog, survey, role picker, plan choice, "invite your team". For each: is it skippable, does skipping cost anything, does it ask about the person? Is the create control present but disabled until a gate (team, terms, billing) is done? | `optional: true` on a `click` or `fill` only (not `goto`/`select`), before the mint (engine 13); fill values are `{label}`, `{date}` or a short literal. Questions about the person have no field: they go in `note` and stay the human's |
+| Onboarding | Every first-time screen between login and the dashboard: create organisation, create project, welcome dialog, survey, role picker, plan choice, "invite your team". For each: is it skippable, does skipping cost anything, does it ask about the person? Is the create control present but disabled until a gate (team, terms, billing) is done? | `optional: true` on a `click` or `fill` only (not `goto`/`select`), before the mint (engine 13); fill values are `{label}`, `{date}` or a short literal. Company/role/team/use-case questions get a generic answer; phone, birth date, address and password have no field: they go in `note` and stay the human's |
 | Navigate | The shortest honest route to the keys page, and what differs by account type (Individual vs Organization, region, plan)? | steps, `{scope:NAME}` for a choice the user makes |
 | Create | Is there a dialog? Name field? Permissions or expiry boxes? Does one click mint with no dialog? Is a bot check holding back Submit (it clears on its own, wait; the runner waits up to 60 s)? | `fill {label}`, `checkPerms`, the one `mints` click |
 | Read | Shown once in a dialog, behind an eye/Show button, only on the clipboard, returned by a response? | `readKey` (`reveal`, `from: "response"`, `existing`); `capturePrompt` goes on the mints *click* |

@@ -29,10 +29,13 @@ Each value is shown with where it came from: the default, your global config, a 
 
 {{include docs/agent-sign-in.md#Settings | table}}
 
-## Turn one on
+## Setup turns them on
 
-Only you, at a terminal, can loosen a setting. The prompt says what it allows and for which profiles, and only a typed
-`yes` applies it:
+`keystand setup` asks once, and Enter (yes) turns sign-in, sign-up, accepting terms, emailed codes and magic links on
+together: Keystand does the sign-up clicking for you, and stops only for passwords, CAPTCHAs, payment, phone codes,
+passkeys and real personal data. Until you run it, none of that is on. If one was turned off later (or you want to put
+one back), only you, at a terminal, can loosen a setting. The prompt says what it allows and for which profiles, and
+only a typed `yes` applies it:
 
 ```
 keystand settings set sign_up on
