@@ -37,6 +37,7 @@ import { DATE_PLUS_RE_G, findAll, HOST_RE, PLACEHOLDER_RE } from "../patterns.ts
 import { codePointCompare } from "../pyjson.ts";
 import { hostUnder } from "../pyurl.ts";
 import { FORMAT_V2, isV2 } from "./types.ts";
+import { isV3, lintV3 } from "./v3.ts";
 import { EXTRAS, extrasKey, extrasOf, isFormatV2, isStep, OLD_EXTRAS, stepName } from "./names.ts";
 
 export const TOP_KEYS_V2 = new Set([...TOP_KEYS, "format", "title"]);
@@ -455,6 +456,7 @@ export function lintV2(r: unknown, site: string | null = null, opts: V2Opts = {}
 
 /** Lint either format. v1 keeps Python's exact rules unless `strict` adds the trust rules. */
 export function lintAny(r: unknown, site: string | null = null, opts: V2Opts & { strict?: boolean } = {}): LintResult {
+  if (isV3(r)) return lintV3(r, site); // format 3 (v3.ts): optional, alongside v2
   if (isV2(r)) return lintV2(r, site, opts);
   const [E, W] = lintV1(r, site);
   if (!isObj(r)) return [E, W];

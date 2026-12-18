@@ -379,6 +379,51 @@ anything is clicked.
   the extension reports, and the helper takes the key's text out of them too: a key shown in plain text never reaches
   the ledger.
 
+### Recipe format 3 (optional, alongside v2)
+
+Step 3 of the recipe-engine rethink. A v3 recipe is nine fields of words and nothing else: no CSS selector, no generated
+id (`#x`, `.btn`, `[name=..]`, `:r1:`, uuids, hash suffixes: the linter refuses all of them), `src/core/recipe/v3.ts`.
+`"format": "keystand.recipe/3"`, `site` and `legacy` are the envelope. Needs engine 15 (not shipped yet: today's engines
+run v2 only, and the feed carries both forms for one release once v3 is published). v2 files stay as they are; nothing
+reads v3 until the engine does.
+
+```json
+{
+  "format": "keystand.recipe/3",
+  "site": "mockdash",
+  "domains": ["mockdash.dev"],
+  "envVar": "MOCKDASH_API_KEY",
+  "keysPage": "https://app.mockdash.dev/keys",
+  "signIn": { "route": ["github", "email code"], "from": "mockdash.dev" },
+  "create": { "press": ["Create API key"], "name": ["Name"], "key": ["API key"] },
+  "delete": {
+    "path": ["View", "Edit", "Delete", "Confirm"],
+    "typeConfirm": "{label}",
+    "nativeConfirm": "Delete this key?"
+  },
+  "check": { "url": "https://api.mockdash.dev/v1/me", "header": "Authorization", "value": "Bearer {key}" },
+  "when": [{ "see": "Accept all cookies", "press": "Reject all" }],
+  "nav": ["Settings", "API keys"],
+  "legacy": { "...": "the v2 recipe, verbatim" }
+}
+```
+
+- `domains`, `envVar`, `keysPage`, `check`: the same rules as v2. `signIn.route`: `github`, `google`, `microsoft`,
+  `email code` (the sender in `from`). Settings still decide whether a route may be used.
+- `create`: `press` the button words, `name` the name field's words, optional `key` hint words for where the key shows.
+- `delete.path`: 1 to 5 words. The first is pressed inside OUR row (after the usual ledger pin); each later one inside
+  what the previous press opened. An `icon:trash` entry is a control named by its icon (aria-label, `<img alt>`, svg
+  title, test id), for icon-only buttons; it needs a step after it. Run by the multi-hop revoke above: more than one
+  entry means `path[0]` is `rowOpen` and the rest `after`; every guard stays (one row pinned before the click, never
+  retried, only our row's dialog or page, `nativeConfirm` exact text, the gone proof). `path[0]` may be the row's
+  own Delete button that opens a confirm dialog; a bulk control ("delete all keys") is never allowed.
+- `when`: unordered "when you see X press Y"; only reversible presses (no create, delete, accept, upgrade).
+- `nav`: words to press to get from the start to the keys page.
+- `legacy`: the v2 recipe it was made from, verbatim; the fallback for reach, read and find, never across a mint or
+  delete.
+- There is no command for it yet: `convertV2ToV3` (`src/core/recipe/convert3.ts`) is the mechanical converter; it
+  reports what it cannot map.
+
 ## ENGINE
 
 - An integer in `extension/background.js` and `ENGINE` in `src/core/resolve.ts`: both at **12** (the helper serves
