@@ -380,9 +380,10 @@ Deno.test({
       assertEquals(r.body.reason, "denied");
       t.setAnswer((j) => (j.cmd === "approve" ? { data: { approved: true } } : { data: {} }));
       r = await t.asCli("POST", "/revoke", { key: "ci", confirm: "revoke ci" });
-      // Phase 4: approved, then the decision table: this entry has no row on the site pinned, so nothing is revoked
-      assertEquals([r.body.status, r.body.reason, r.body.key_id], ["needs_human", "not_linked", "c3d4e5f6a1b2"]);
-      assert(!t.jobs.some((j) => j.cmd === "revoke"), "no revoke job without a pinned row");
+      // Phase 4: approved, then the decision table. Since 2026-12-18 a made key with no pinned row passes the gate (its row
+      // is chosen by similarity in the page); this recipe has no revoke here, so the job is never built and nothing is sent
+      assertEquals([r.body.status, r.body.reason, r.body.key_id], ["error", "no_row_identity", "c3d4e5f6a1b2"]);
+      assert(!t.jobs.some((j) => j.cmd === "revoke"), "no revoke job without a revoke recipe");
       // G12/G13 shapes: ambiguous prefix, already revoked, wrong confirm, unknown
       r = await t.asCli("POST", "/revoke", { key: "c3d4", confirm: "revoke c3d4" });
       assertEquals([r.body.status, r.body.reason, r.body.candidates.length], ["needs_human", "ambiguous", 2]);

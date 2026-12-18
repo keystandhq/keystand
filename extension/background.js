@@ -307,6 +307,7 @@ class RunError extends Error {
     this.kind = kind;
     this.step = info.step ?? null;
     this.action = info.action ?? null;
+    this.similar = info.similar ?? null; // the similarity rule's report (a score, signal names, a row's own words): never a key
   }
 }
 // describeLayers' answer cut to its fixed shape: small counts and yes/no only (it reaches the CLI's JSON)
@@ -319,7 +320,8 @@ const layersInfo = (r, url = "", recipe = null) => {
 };
 const errorInfo = (e) => ({ kind: (e && e.kind) || "unknown", step: e && e.step != null ? e.step : null, action: (e && e.action) || null,
   ...(e && e.kind === "native-prompt" ? { prompt: NATIVE_PROMPTS.includes(e.prompt) ? e.prompt : "unresponsive" } : {}),
-  ...(e && e.layers ? { layers: e.layers } : {}) });
+  ...(e && e.layers ? { layers: e.layers } : {}),
+  ...(e && e.similar ? { similar: e.similar } : {}) });
 
 // Shape a recipe taught in this browser so it passes the helper's lint: no recorder-only
 // fields, the mint click marked, domains from the start URL, honest metadata.
@@ -2852,7 +2854,9 @@ async function handleJob(job, opt = {}) {
         const rowsBefore = await inPage(t.id, listKeyRows).catch(() => null);
         const emptyBefore = await inPage(t.id, emptyListMessages).catch(() => null);
         const r = await inPage(t.id, listKeyRows, { click: { ...ident, text: a.rowButton, selector: a.rowButtonSelector, autoConfirm: a.nativeConfirm, menu: !!a.menuItem, pageLink: pageMode,
-          expectDisplay: a.expectDisplay || null, expectRowText: a.expectRowText || null, name: a.name || null } });
+          expectDisplay: a.expectDisplay || null, expectRowText: a.expectRowText || null, name: a.name || null, similar: a.similar || null } });
+        // the similarity rule (docs/invariants.md "Revoke"): not sure (a person at a terminal is asked), a tie, or no like row
+        if (r && !r.clicked && r.similar && a.similar) throw new RunError(r.ask ? "confirm-match" : r.similar.action === "tie" ? "match-tie" : r.similar.action === "none" ? "match-none" : "revoke-refused", `Not deleted: ${r.reason || "the row is not certain"}`, { ...where, similar: r.similar });
         if (!r || !r.clicked) throw new RunError("revoke-refused", `Refused to revoke: ${(r && r.reason) || "page error"}`, where);
         const dialogs = [...(r.dialogs || [])];
         const sameList = (u) => { try { const x = new URL(u), y = new URL(a.url); return x.origin === y.origin && x.pathname.replace(/\/+$/, "") === y.pathname.replace(/\/+$/, ""); } catch (_) { return false; } };
@@ -2988,7 +2992,7 @@ async function handleJob(job, opt = {}) {
         // a refusal keeps it — the human may want to see the dialog the recipe wouldn't answer.
         leavingTab(t.id);
         await chrome.tabs.remove(t.id).catch(() => {});
-        return { data: { revoked: !!gone, by: r.by, display: r.display, rowText: r.rowText, confirmLost: !!confirmUncertain } };
+        return { data: { revoked: !!gone, by: r.by, display: r.display, rowText: r.rowText, confirmLost: !!confirmUncertain, ...(r.similar ? { similar: r.similar } : {}) } };
         })());
       } finally {
         if (revokeBusy === revokeToken) revokeBusy = false;

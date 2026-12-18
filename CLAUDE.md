@@ -141,15 +141,26 @@ in that area.** Shortening here never loosens a rule there.
 
 **Revoke**
 
-- Only with certain or strong confidence, and confidence is never upgraded (sole exceptions: a human's `match --pick`;
-  and the name-alone case below, which is revoked without upgrading anything).
-- Exactly one row, pinned by the ledger's identity and checked before the click. Never a row position. Never a name
-  alone, with one exception (decided 2026-12-17 by the maintainer): a key with no pinned row may be found by its label
-  when BOTH (1) Keystand generated that label itself, at random, recorded at the mint (`labelGenerated`; a user's or
-  agent's `--label` never qualifies) and (2) the rehearsal right after that mint, which clicks nothing, found exactly
-  one row with that name, recorded on the key (`rehearsal.found`). Never a discovered, imported or adopted key. At revoke
-  it is still exactly one row, every other identity the ledger has is checked, any ambiguity refuses, and
-  `revoke_approval trusted_own` does not cover it (`nameAlonePin`, `src/helper/sitekeys.ts`).
+- **Which row is chosen (decided 2026-12-18 by the maintainer; replaces the confidence gates and the name rules for
+  the row choice).** The maintainer said: "Have a key similarity system, a probability based on the info there is. And
+  under a probability just have keystand ask are you sure, but which still just needs a yes" and "name matching rule is
+  ruining our life". Every row on the keys list gets a similarity score in [0,1] from what the ledger knows
+  (`src/core/similarity.ts`; the Playwright runner and `extension/engine.js` run the same scoring; weights in
+  [docs/invariants.md](docs/invariants.md#revoke-row-scoped-every-check-must-pass)). The best row is deleted without a
+  question only at 0.85 or more AND 0.25 ahead of the runner-up. Two rows within that margin: nothing is deleted
+  (`keystand match --pick`). Below 0.85 with no close rival: nothing is deleted, and a person, at a real terminal, for
+  that one key, is shown the row (its own words, date, never a key) and asked "Are you sure?"; their `yes` covers that one
+  row, pinned by what was shown, and no other. **Never `--yes`, `--json`, a flag, an env var, an agent or a setting
+  (`revoke_approval trusted_own` etc.) can give that yes**; agent and `--json` runs get `needs_human` naming the command a
+  person runs. The maintainer's words for the cost: "Loosened for every user". Partial or prefix names (`ab` inside `ab12`)
+  score nothing for the name. The score is computed once per attempt, recorded on the key's history with its signals
+  (`matched by similarity 0.xx`), never raised on a retry. Discovered, imported or adopted keys keep the site's own id plus
+  a person's consent: similarity never replaces either.
+  A name the user or an agent chose (`--label`) is a normal signal now, no longer a veto (decided 2026-12-18): with the
+  name unique and the dates fitting it can reach 0.88 and delete without a question; without the dates it asks.
+  The ask's yes needs a one-time nonce the helper hands only to the terminal prompt, bound to that key and row.
+- Exactly one row pressed per revoke, re-scored right before the click (a list that changed, or a row that moved, refuses).
+  No bulk control (select-all, delete selected, revoke all, a one-key site's regenerate) is ever pressed, at any score.
 - Confirm only in the dialog or page that belongs to that row and shows no other key. Native confirms: OK only on the
   recipe's exact `nativeConfirm` text.
 - Never retried; one at a time. Verified gone afterwards. Site first, then stores (a `oneKey` rotate has its own order).

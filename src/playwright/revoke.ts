@@ -94,6 +94,8 @@ export interface Found {
 export interface RowPin {
   /** the text the ledger finds the row by, when that is its identity */
   rowText: string | null;
+  /** the row is chosen by the similarity rule (no finder detour; the pin scores every row itself) */
+  similar?: boolean;
   /** `strict`: before a press, every other fact the ledger has must agree too. Without it: is our row on this page? */
   find(page: PwPage, rows: PageRow[], strict: boolean): Promise<Found>;
   loggedOut(page: PwPage): Promise<boolean>;
@@ -547,7 +549,7 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
       await page.waitForTimeout(700);
     }
     if (pin && await pin.loggedOut(page)) return { status: "needs-login", reason: "signed out" };
-    if (pin && o.label && !strong(await find(rows, false)) && (await findKeyRow(page, o.label)).ok) {
+    if (pin && !pin.similar && o.label && !strong(await find(rows, false)) && (await findKeyRow(page, o.label)).ok) {
       found = true;
       rows = await collect();
     }

@@ -345,6 +345,37 @@ const traceOf = (d: Obj): { trace?: Obj } => {
   return account ? { trace: { account } } : {};
 };
 
+/** The similarity rule's report cut to its fixed shape (src/core/similarity.ts): an action word, scores, signal names, and
+ * for the top row its fingerprint, its own words (the page's text, a key-like token already masked there) and its date. */
+export function cleanSimilar(x: unknown): Obj | null {
+  if (!x || typeof x !== "object") return null;
+  const o = x as Obj;
+  const row = (r: unknown, full: boolean): Obj | null => {
+    if (!r || typeof r !== "object") return null;
+    const v = r as Obj;
+    const score = typeof v.score === "number" && v.score >= 0 && v.score <= 1 ? Math.round(v.score * 100) / 100 : null;
+    if (score === null) return null;
+    return {
+      score,
+      signals: (Array.isArray(v.signals) ? v.signals : []).filter((t) =>
+        typeof t === "string" && /^[a-z-]{1,24}$/.test(t)
+      )
+        .slice(0, 16),
+      ...(full
+        ? {
+          fp: typeof v.fp === "string" && /^[0-9a-f]{8}$/.test(v.fp) ? v.fp : null,
+          words: typeof v.words === "string" ? v.words.replace(/\s+/g, " ").slice(0, 140) : "",
+          display: typeof v.display === "string" ? v.display.slice(0, 60) : null,
+          date: typeof v.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v.date) ? v.date : null,
+        }
+        : {}),
+    };
+  };
+  const action = ["delete", "ask", "tie", "none"].includes(String(o.action)) ? String(o.action) : null;
+  const top = row(o.top, true);
+  return action ? { action, top, second: row(o.second, false) } : null;
+}
+
 const errorOf = (d: Obj): Obj => ({
   ...traceOf(d),
   error: typeof d.error === "string" ? d.error.slice(0, 240) : "the Playwright run failed",
@@ -355,6 +386,7 @@ const errorOf = (d: Obj): Obj => ({
       action: d.errorInfo.action ?? null,
       ...(cleanLayers(d.errorInfo.layers) ? { layers: cleanLayers(d.errorInfo.layers) } : {}),
       ...(typeof d.errorInfo.prompt === "string" ? { prompt: d.errorInfo.prompt.slice(0, 20) } : {}),
+      ...(cleanSimilar(d.errorInfo.similar) ? { similar: cleanSimilar(d.errorInfo.similar) } : {}),
     }
     : { kind: "step-failed", step: null, action: null },
 });
@@ -384,6 +416,7 @@ export async function pwRevoke(
         ...(typeof t.by === "string" ? { by: t.by } : {}),
         confirmLost: t.confirmLost === true,
         ...(t.expireSet === true ? { expireSet: true } : {}),
+        ...(cleanSimilar(t.similar) ? { similar: cleanSimilar(t.similar) } : {}),
       },
     };
   }

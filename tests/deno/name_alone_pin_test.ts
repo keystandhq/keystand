@@ -8,6 +8,7 @@ import {
   revokeJobArgs,
   revokeTrusted,
   rowTextIs,
+  similarityPin,
 } from "../../src/helper/sitekeys.ts";
 import { nameWhole } from "../../src/core/rows.ts";
 
@@ -60,26 +61,21 @@ const missing: Array<[string, Record<string, unknown>]> = [
   ["a name changed on the site", { siteLabel: "production" }],
   ["a name too short to be a generated one", { label: "prod" }],
 ];
+// Since 2026-12-18 (docs/invariants.md "Revoke") a made key with no pinned row is found by the similarity rule: the strict
+// name-alone pin is still false for each of these, but a key Keystand made and holds gets its name as the hint the score
+// starts from (the score decides in the page whether anything is deleted), and never a discovered/imported/unheld key.
 for (const [what, over] of missing) {
-  Deno.test(`name alone: ${what}: no identity, and no revoke`, () => {
+  Deno.test(`name alone: ${what}: no strict pin; similarity only for a made, held key`, () => {
     const e = key(over);
     assertEquals(nameAlonePin(e), false);
-    assertEquals(revokeIdentity(e, recipe)[0], null);
-    assertEquals(revokeJobArgs(e, recipe)[0], null);
-    if (over.origin !== "discovered") assertEquals(gate(e).allow, false);
+    const made = similarityPin(e);
+    assertEquals(made, !["discovered", "imported"].includes(String(over.origin)) && over.valueKnown !== false);
+    assertEquals(revokeIdentity(e, recipe)[0] !== null, made);
+    assertEquals(revokeJobArgs(e, recipe)[0] !== null, made);
+    if (made) assertEquals((revokeJobArgs(e, recipe)[0] as any).similar.labelGenerated, e.labelGenerated === true);
+    if (over.origin !== "discovered") assertEquals(gate(e).allow, made);
   });
 }
-
-Deno.test("name alone: a key that has a site record is judged by that record only", () => {
-  for (const confidence of ["weak", "ambiguous"]) {
-    const e = key({ siteRecord: { confidence, rowBy: null } });
-    assertEquals(nameAlonePin(e), false);
-    assertEquals(revokeIdentity(e, recipe)[0], null);
-    assertEquals(gate(e).allow, false);
-  }
-  const e = key({ siteRecord: { confidence: "certain", rowBy: "display", display: "ab...yz" } });
-  assertEquals(revokeIdentity(e, recipe)[0], { display: "ab...yz" });
-});
 
 Deno.test("name alone: a conflict stays a conflict, and it still needs a yes", () => {
   assertEquals(gate(key({ row: { grade: "CONFLICT" } })).allow, false);
