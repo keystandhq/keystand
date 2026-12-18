@@ -52,6 +52,8 @@ export interface RecRow {
   /** Muse's word for where in the flow the step is, and whether only a new account sees it */
   phase?: string;
   first_time?: boolean;
+  /** the screen this step was pressed on, as words (names, roles, input types), when the guide recorded it */
+  screen?: ScreenSnapshot;
 }
 type V1 = {
   action: string;
@@ -606,4 +608,82 @@ export function phasesFromRecording(rows: RecRow[]): MusePhases {
     out.notes.push("the recording has no 'done' line: it may have stopped early");
   }
   return out;
+}
+
+// ---------- replay through the loop classifier (report only) ----------
+// Step 2 of the engine rethink adds a look -> classify -> act loop: one reversible move per screen kind, decided from a
+// PageSnapshot (names, roles, input types, counts), never a create or delete press. This asks, offline and from a recording,
+// where that loop would have moved differently from the recorded press. It changes no phase and presses nothing. Until
+// engine-step2 exists the classifier is a stub that says it is not ready, and the report says so instead of comparing.
+export interface ScreenSnapshot {
+  url?: string;
+  controls: { name: string; role: string }[];
+  inputs?: { type: string; name?: string }[];
+  words?: string[];
+}
+/** One loop move: the screen kind it saw, the control it would press (null: none), and whether the kind stops the run. */
+export interface LoopMove {
+  kind: string;
+  press: string | null;
+  terminal?: boolean;
+}
+export interface LoopClassifier {
+  /** false for the stub: nothing is compared */
+  ready: boolean;
+  classify(snap: ScreenSnapshot): LoopMove;
+}
+/** What stands in until the step-2 classifier is imported: it moves nowhere and says it is not ready. */
+export const STUB_CLASSIFIER: LoopClassifier = {
+  ready: false,
+  classify: () => ({ kind: "other", press: null }),
+};
+export interface ReplayDifference {
+  /** the row's place among the recording's step rows */
+  step: number;
+  page?: string;
+  recorded: string;
+  engine: LoopMove;
+  /** press: the engine would press another control; none: it would press nothing; stop: its kind is terminal */
+  how: "press" | "none" | "stop";
+}
+export interface ReplayReport {
+  ready: boolean;
+  compared: number;
+  /** steps the loop never presses (the create click, a delete, fills) or that have no recorded screen */
+  skipped: { mint: number; delete: number; fill: number; noScreen: number };
+  differences: ReplayDifference[];
+}
+const squashName = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+const sameName = (a: string, b: string) => {
+  const x = squashName(a), y = squashName(b);
+  return !!x && !!y && (x === y || x.includes(y) || y.includes(x));
+};
+
+export function replayThroughLoop(rows: RecRow[], loop: LoopClassifier = STUB_CLASSIFIER): ReplayReport {
+  const report: ReplayReport = {
+    ready: loop.ready,
+    compared: 0,
+    skipped: { mint: 0, delete: 0, fill: 0, noScreen: 0 },
+    differences: [],
+  };
+  const steps = rows.filter((r) => r.kind === "step");
+  steps.forEach((r, step) => {
+    if (r.do !== "click") return void report.skipped.fill++;
+    // the create and delete presses stay with the mint and revoke code, never the loop
+    if (r.creates_key) return void report.skipped.mint++;
+    if (r.objective === "delete_key" || /^(delete|revoke|remove)\b/i.test(r.text ?? "") || r.el?.inRow) {
+      return void report.skipped.delete++;
+    }
+    if (!r.screen) return void report.skipped.noScreen++;
+    if (!loop.ready) return;
+    report.compared++;
+    const recorded = r.text ?? r.el?.aria ?? r.el?.title ?? r.el?.testid ?? "";
+    const move = loop.classify(r.screen);
+    const d = (how: ReplayDifference["how"]) =>
+      report.differences.push({ step, page: r.page, recorded, engine: move, how });
+    if (move.terminal) d("stop");
+    else if (move.press === null) d("none");
+    else if (!sameName(move.press, recorded)) d("press");
+  });
+  return report;
 }

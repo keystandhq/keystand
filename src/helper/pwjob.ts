@@ -12,6 +12,7 @@ import { cleanLayers } from "../core/layers.ts";
 import { PW_TOKEN_ENV } from "../core/pwtoken.ts";
 import { ACCOUNT_WORDS } from "../core/signin.ts";
 import { saveTermsRecord } from "../playwright/terms_record.ts";
+import { SITE_KEY_ID_RE } from "../core/facts.ts";
 import { accountWord } from "../core/telemetry_schema.ts";
 
 type Obj = Record<string, any>;
@@ -524,6 +525,9 @@ export async function pwMint(
             url: typeof (d.rehearsal as Obj).url === "string" ? (d.rehearsal as Obj).url : null,
           },
         }
+        : {}),
+      ...(typeof d.siteKeyIdHint === "string" && SITE_KEY_ID_RE.test(d.siteKeyIdHint)
+        ? { siteKeyIdHint: d.siteKeyIdHint }
         : {}),
       ...(pin
         ? {

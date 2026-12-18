@@ -692,3 +692,93 @@ Deno.test("an icon-only press is found by data-*, title, plain class or the row'
   assertEquals(nav.onboarding.length + nav.create.filter((x) => x.action === "click").length, 1);
   assert(nav.notes.some((n) => n.startsWith("step 2,")), nav.notes.join("; "));
 });
+
+// ---- replay through the loop classifier (report only; src/core/recipe/muse_phases.ts)
+import {
+  type LoopClassifier,
+  type RecRow as RR,
+  replayThroughLoop,
+  STUB_CLASSIFIER,
+} from "../../src/core/recipe/muse_phases.ts";
+
+const screen = (...names: string[]) => ({ controls: names.map((name) => ({ name, role: "button" })) });
+const REC: RR[] = [
+  { kind: "run", label: "ks-muse-ab12" },
+  {
+    kind: "step",
+    do: "click",
+    role: "button",
+    text: "Reject all",
+    page: "x.dev/",
+    after: "x.dev/",
+    screen: screen("Reject all", "Accept all"),
+  },
+  {
+    kind: "step",
+    do: "click",
+    role: "button",
+    text: "Skip",
+    page: "x.dev/welcome",
+    screen: screen("Skip", "Continue"),
+  },
+  {
+    kind: "step",
+    do: "click",
+    role: "button",
+    text: "Continue",
+    page: "x.dev/welcome",
+    screen: screen("Skip", "Continue"),
+  },
+  { kind: "step", do: "click", role: "button", text: "Next", page: "x.dev/captcha", screen: screen("Next") },
+  { kind: "step", do: "click", role: "button", text: "Something", page: "x.dev/odd" },
+  { kind: "step", do: "fill", text: "Name", value: "ks-muse-ab12", page: "x.dev/keys" },
+  {
+    kind: "step",
+    do: "click",
+    role: "button",
+    text: "Create key",
+    creates_key: true,
+    page: "x.dev/keys",
+    screen: screen("Create key"),
+  },
+  {
+    kind: "step",
+    do: "click",
+    role: "button",
+    text: "Delete key",
+    page: "x.dev/keys",
+    el: { inRow: "ks-muse-ab12" },
+    screen: screen("Delete key"),
+  },
+];
+// a stand-in for the step-2 classifier: cookie banner -> Reject all; welcome -> Skip; a captcha stops
+const FAKE: LoopClassifier = {
+  ready: true,
+  classify: (s) => {
+    const n = s.controls.map((c) => c.name);
+    if (n.includes("Reject all")) return { kind: "cookie-banner", press: "Reject all" };
+    if (n.includes("Skip")) return { kind: "welcome", press: "Skip" };
+    if (n.length === 1 && n[0] === "Next") return { kind: "captcha", press: null, terminal: true };
+    return { kind: "other", press: null };
+  },
+};
+
+Deno.test("replay: with the stub classifier nothing is compared, and the report says it is not ready", () => {
+  const r = replayThroughLoop(REC, STUB_CLASSIFIER);
+  assertEquals([r.ready, r.compared, r.differences.length], [false, 0, 0]);
+  assertEquals(r.skipped, { mint: 1, delete: 1, fill: 1, noScreen: 1 });
+});
+
+Deno.test("replay: reports the screens where the loop would move differently; never the create or delete press", () => {
+  const r = replayThroughLoop(REC, FAKE);
+  assertEquals(r.ready, true);
+  assertEquals(r.compared, 4);
+  // Reject all = same; Skip = same; Continue (loop would press Skip) = press; Next on a captcha = stop
+  assertEquals(r.differences.map((d) => [d.step, d.recorded, d.how, d.engine.kind]), [
+    [2, "Continue", "press", "welcome"],
+    [3, "Next", "stop", "captcha"],
+  ]);
+  assertEquals(r.skipped, { mint: 1, delete: 1, fill: 1, noScreen: 1 });
+  // report only: the recording is untouched
+  assertEquals(REC[1].text, "Reject all");
+});

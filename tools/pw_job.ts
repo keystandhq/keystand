@@ -311,6 +311,7 @@ export async function main(): Promise<void> {
         ...(r.account ? { account: r.account } : {}),
         ...(r.terms ? { terms: r.terms } : {}),
         ...(r.pin ? { pin: r.pin } : {}),
+        ...(r.siteKeyIdHint ? { siteKeyIdHint: r.siteKeyIdHint } : {}),
         ...(r.rehearsal ? { rehearsal: r.rehearsal } : {}),
         ...(r.termsSeen ? { termsSeen: r.termsSeen } : {}),
       });
