@@ -180,3 +180,111 @@ Deno.test("consent: the reach loop's sign-up submit is the strict wording only",
     signupSubmit("Sign up") && signupSubmit("Create account") && !signupSubmit("Sign in") && !signupSubmit("Continue"),
   );
 });
+
+// ---- the reach loop reads the same rule set (decided 2026-12-18: docs/invariants.md "What a sign-up asks") ----
+import { parseLines } from "../../src/playwright/snapshot.ts";
+import { classifyScreen } from "../../src/playwright/screen.ts";
+import { decideReach } from "../../src/playwright/reach.ts";
+const snapOf = (lines: string[], path = "/onboarding") => parseLines(lines, { host: "app.example.test", path });
+const ON = { sign_in: true, sign_up: true, accept_terms: true };
+const said = (lines: string[], settings: Record<string, boolean> = ON, path?: string) => {
+  const d = decideReach(snapOf(lines, path), { settings });
+  return d.move
+    ? `${d.move.act} ${d.move.node?.name ?? ""}`.trim()
+    : `stop ${d.stop}${d.setting ? ` ${d.setting}` : ""}`;
+};
+
+Deno.test("reach + consent (stability, openai): an age statement is ticked with the person's own age consent, and is theirs without it", () => {
+  const lines = [
+    'heading "Almost there"',
+    '[1] checkbox "I am 18 or over" unticked required',
+    '[2] button "Continue" disabled',
+  ];
+  assertEquals(classifyScreen(snapOf(lines)).kind, "terms");
+  assertEquals(said(lines, { ...ON, age_confirmed: true }), "tick I am 18 or over");
+  assertEquals(said(lines), "stop person-question");
+  assertEquals(said(lines, { sign_up: true, age_confirmed: true }), "stop blocked-by-setting accept_terms");
+  // a birth DATE is never an age statement
+  const birth = [
+    'heading "Almost there"',
+    '[1] textbox "Date of birth" empty required',
+    '[2] button "Continue" disabled',
+  ];
+  assertEquals(said(birth, { ...ON, age_confirmed: true }), "stop person-question");
+});
+
+Deno.test("reach + consent (typeform): a terms screen's one accept button is pressed; optional switches are never touched; a cookie accept never", () => {
+  const lines = [
+    'heading "Review our terms"',
+    '[1] link "Terms of Service"',
+    '[2] link "Privacy Policy"',
+    '[3] switch "Help improve the product with my data" unticked',
+    '[4] button "Accept and continue"',
+  ];
+  assertEquals(classifyScreen(snapOf(lines)).rule, "accept-button");
+  assertEquals(said(lines), "accept Accept and continue");
+  assertEquals(said(lines, { sign_up: true }), "stop blocked-by-setting accept_terms");
+  // a field to fill in, or another way on, and it is not the loop's press
+  assert(!said([...lines, '[5] textbox "Company" empty']).startsWith("accept"));
+  assert(!said([...lines, '[5] button "Skip for now"']).startsWith("accept"));
+  // "Accept all" is a cookie matter: never
+  const all = ['heading "We value your privacy"', '[1] link "Privacy Policy"', '[2] button "Accept all"'];
+  assert(!said(all).startsWith("accept"));
+});
+
+Deno.test("reach (atlassian): a code box typed tel on an emailed-code screen is a code box, not a phone step", () => {
+  const code = [
+    'heading "We\'ve emailed you a code"',
+    'text "Enter the 6-digit verification code we sent"',
+    '[1] textbox "" empty tel',
+    '[2] button "Verify"',
+  ];
+  assertEquals(classifyScreen(snapOf(code, "/verify")).kind, "emailed-wait");
+  const phone = [
+    'heading "Verify your phone"',
+    '[1] textbox "Phone number" empty tel required',
+    '[2] button "Send code"',
+  ];
+  assertEquals(classifyScreen(snapOf(phone, "/verify")).kind, "phone");
+});
+
+Deno.test("reach: a phone field stops only when the page needs it; a 'Work email' label is not a wall, a page refusing personal addresses is", () => {
+  const optional = [
+    'heading "Your profile"',
+    '[1] textbox "Display name" filled',
+    '[2] textbox "Phone" empty',
+    '[3] textbox "Website" empty',
+    '[4] button "Continue"',
+  ];
+  assert(classifyScreen(snapOf(optional)).kind !== "phone");
+  const required = [
+    'heading "Your profile"',
+    '[1] textbox "Display name" filled',
+    '[2] textbox "Phone" empty required',
+    '[3] button "Continue"',
+  ];
+  assertEquals(classifyScreen(snapOf(required)).kind, "phone");
+  const only = ['heading "Finish setting up"', '[1] textbox "Mobile number" empty', '[2] button "Continue"'];
+  assertEquals(classifyScreen(snapOf(only)).kind, "phone");
+  const label = ['heading "Sign in"', '[1] textbox "Work email" empty email', '[2] button "Continue with Google"'];
+  assert(classifyScreen(snapOf(label, "/login")).kind !== "wall");
+  const wall = [
+    'heading "Sign up"',
+    'text "Please use your work email. Personal email addresses are not accepted."',
+    '[1] textbox "Email" empty email',
+    '[2] button "Continue"',
+  ];
+  assertEquals(classifyScreen(snapOf(wall, "/signup")).kind, "wall");
+});
+
+Deno.test("reach (synap): a company, country or industry question is a survey like any other; phone or birth questions stay the person's", () => {
+  const q = [
+    'heading "Which industry are you in?"',
+    '[1] radio "Finance" unticked',
+    '[2] radio "Healthcare" unticked',
+    '[3] radio "Retail" unticked',
+    '[4] button "Continue" disabled',
+  ];
+  assertEquals(classifyScreen(snapOf(q)).kind, "survey");
+  assertEquals(said(q), "choose Finance");
+});

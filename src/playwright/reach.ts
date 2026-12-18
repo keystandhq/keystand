@@ -9,20 +9,13 @@
 // consent banner (NEVER_PRESS), and it types nothing at all: no password, no code, no guess. The mint and the revoke stay
 // with the recipe's fixed code (run.ts, revoke.ts). No language model anywhere: every decision is a pure function of a Snap.
 import { urlOn } from "../core/pyurl.ts";
-import {
-  ageBoxLabel,
-  type ConsentScreen,
-  type ConsentSettings,
-  decideBox,
-  fieldAsks,
-  nextTick,
-  whoAnswers,
-} from "../core/consent.ts";
+import { acceptButton, decideControl, fieldAsks, whoAnswers } from "../core/consent.ts";
+import { trialSignal } from "../core/notices.ts";
 import { ADVANCE, SKIP } from "./welcome.ts";
 import { addressOf, diffSnaps, type Snap, type SnapNode, toLines } from "./snapshot.ts";
 import {
   classifyScreen,
-  type Focus,
+  consentScreenOf,
   focusOf,
   FORM_SUBMIT,
   MIN_CONF,
@@ -45,7 +38,8 @@ export type Act =
   | "decline" // a cookie or consent banner: reject or close
   | "close" // a dialog in the way: close, dismiss, not now
   | "provider" // the site's own "Continue with <provider>" button
-  | "tick" // a required terms box
+  | "tick" // a required terms box, or an age statement the person's own consent has
+  | "accept" // the one accept button of a terms screen ("Accept and continue")
   | "choose" // one generic answer to an onboarding question
   | "open" // open a question's dropdown to read its choices
   | "skip"
@@ -149,8 +143,8 @@ export const POLICY: Record<ScreenKind, { does: Act[]; stop?: ReachStop; gate?: 
   "sign-in-chooser": { does: ["provider"], stop: "sign-in", gate: ["sign_in"] },
   "error": { does: [], stop: "error" },
   "create-key-dialog": { does: [], stop: "reached-create-dialog" },
-  "person-question": { does: ["tick"], stop: "person-question" },
-  "terms": { does: ["tick", "advance"], gate: ["sign_up", "accept_terms"] },
+  "person-question": { does: [], stop: "person-question" },
+  "terms": { does: ["tick", "accept", "advance"], stop: "person-question", gate: ["sign_up", "accept_terms"] },
   "create-org": { does: ["skip"], stop: "create-org" },
   "survey": { does: ["skip", "choose", "open", "advance"] },
   "blocked-by-cover": { does: ["close"] },
@@ -163,7 +157,7 @@ export interface ReachSettings {
   sign_in?: boolean;
   sign_up?: boolean;
   accept_terms?: boolean;
-  /** not a setting: the person's own recorded consent has the "I am 18 or older" statement (the job policy carries it) */
+  /** not a setting: the person's own consent has the age statement (docs/invariants.md) */
   age_confirmed?: boolean;
 }
 
@@ -209,28 +203,6 @@ export interface ReachMemo {
   ticked?: number;
 }
 export const newMemo = (): ReachMemo => ({ chosen: [], gotos: 0, ticked: 0 });
-
-/** The focus of a snapshot as the one rule set (src/core/consent.ts) reads a screen: control i is f.nodes[i]. */
-function consentScreen(f: Focus): ConsentScreen {
-  return {
-    text: f.said,
-    controls: f.nodes.map((n) => ({
-      kind: n.role === "textbox" ? "field" : n.role === "combobox" ? "select" : n.role,
-      label: n.name,
-      ticked: n.ticked === true,
-      required: n.required === true,
-      disabled: n.disabled === true,
-      inCookie: n.in === "banner",
-      type: n.type,
-      empty: n.empty,
-    })),
-  };
-}
-const consentOf = (s: ReachSettings): ConsentSettings => ({
-  sign_up: s.sign_up === true,
-  accept_terms: s.accept_terms === true,
-  age_confirmed: s.age_confirmed === true,
-});
 
 /** Does this screen ask for the person's own details (a phone, a birth date, an address, a company: whatever the rule
  * set says only the person answers)? Then a recovery does not close or skip it. */
@@ -362,32 +334,25 @@ export function decideReach(
         return move(vd, "provider", "provider-button", hit[0]);
       }
       case "terms": {
-        // which box may be ticked is the one rule set's to say (a terms box; an age statement the consent has)
-        const nt = nextTick(consentScreen(f), consentOf(ctx.settings));
-        if (nt?.decision.act === "tick" && !nt.decision.bundled) {
-          return move(vd, "tick", nt.decision.kind === "age" ? "age-statement" : "terms-box", f.nodes[nt.index]);
+        // one rule set decides (src/core/consent.ts): a terms box, an age statement the person's consent has, then the
+        // screen's one accept button. Marketing and data boxes are never touched. The product passes only the person's own settings.
+        const cs = consentScreenOf(snap, f);
+        const s = { sign_up: true, accept_terms: true, age_confirmed: ctx.settings.age_confirmed === true };
+        const ds = cs.controls.map((c, i) => c.kind === "checkbox" && !c.ticked ? decideControl(cs, i, s) : null);
+        // a REQUIRED age box the person's consent does not cover is theirs: nothing on the screen is touched (an optional
+        // one is simply left alone)
+        if (ds.some((d, j) => d?.kind === "age" && d.act !== "tick" && cs.controls[j].required)) {
+          return stop(vd, "person-question");
         }
-        if (nt?.decision.act === "blocked") return stop(vd, "blocked-by-setting", nt.decision.setting);
-        if (f.nodes.some(requiredTerms)) return stop(vd, "no-safe-move");
+        const i = ds.findIndex((d) => d?.act === "tick" && !d.bundled);
+        if (i >= 0) return move(vd, "tick", ds[i]!.kind === "age" ? "age-statement" : "terms-box", cs.at[i]);
+        const b = cs.controls.findIndex((c) => c.kind === "button" && !c.disabled && acceptButton(c.label));
+        if (b >= 0 && decideControl(cs, b, s).act === "press") return move(vd, "accept", "accept-button", cs.at[b]);
         // every terms box is ticked: the one way on, whose press is the agreement (the gates above are both on)
         const on = f.nodes.filter((n) => n.role === "button" && usable(n) && TERMS_ON.test(clean(n.name)));
         return f.nodes.some(tickedTerms) && on.length === 1
           ? move(vd, "advance", "terms-continue", on[0])
           : stop(vd, "no-safe-move");
-      }
-      case "person-question": {
-        // the one thing here that is not the person's to type: "I am 18 or over", when their own consent has it
-        if (vd.rule !== "age-box") return stop(vd, "person-question");
-        // every unticked age box must be one the rule set ticks; one it leaves to the person stops the run here, before
-        // anything else on the form is touched
-        const cs = consentScreen(f), cset = consentOf(ctx.settings);
-        const ages = f.nodes.map((n, k) => ({ n, k })).filter(({ n }) =>
-          n.role === "checkbox" && n.ticked !== true && ageBoxLabel(n.name)
-        ).map(({ n, k }) => ({ n, d: decideBox(cs, k, cset) }));
-        const held = ages.find((a) => a.d.act === "blocked");
-        if (held) return stop(vd, "blocked-by-setting", held.d.setting);
-        if (!ages.length || ages.some((a) => a.d.act !== "tick")) return stop(vd, "person-question");
-        return move(vd, "tick", "age-statement", ages[0].n);
       }
       case "create-org": {
         const s = wayOn(f.nodes, "skip");
@@ -455,7 +420,11 @@ export function allowed(kind: ScreenKind, m: ReachMove): boolean {
   if (m.act === "goto-keys") return !m.node;
   const n = m.node;
   if (!n || n.disabled || !n.name) return false;
-  if (m.act === "tick") return requiredTerms(n) || (n.role === "checkbox" && n.ticked !== true && ageBoxLabel(n.name));
+  if (m.act === "tick") {
+    return n.role === "checkbox" && n.ticked !== true && (requiredTerms(n) || m.rule === "age-statement");
+  }
+  // an accept button is judged by the consent rule set that chose it; never one in a banner, never "accept all" or cookies
+  if (m.act === "accept") return n.in !== "banner" && acceptButton(n.name) && !/\ball\b|cookie/i.test(n.name);
   if (m.act === "decline") return DECLINE.test(clean(n.name)) && !ACCEPT.test(n.name) && n.in === "banner";
   if (NEVER_PRESS.test(n.name)) return false;
   if (m.act === "provider") return PROVIDERS.test(n.name);
@@ -488,6 +457,9 @@ export interface ReachResult {
   setting?: string;
   /** press-failed: one fixed word for why (gone, changed, not-pressable, cover-has-form, cover-no-control...) */
   why?: string;
+  /** a screen the loop moved past said a free trial of a paid plan started, with no card asked (src/core/notices.ts):
+   * the run says so in one line after `get`. Only the fact; the page's words go nowhere. */
+  trial?: boolean;
 }
 
 /** The loop. At most `max` moves (never more than MAX_MOVES); the screen must change after each; no move twice. */
@@ -496,11 +468,18 @@ export async function runReach(io: ReachIO, ctx: ReachCtx, max = MAX_MOVES): Pro
   const moves: ReachStep[] = [];
   const memo = newMemo();
   const done = new Set<string>();
+  let trial = false;
   let snap = await io.look();
   for (;;) {
     if (!snap) return { stop: "unread", kind: "unread", moves, conf: 0 };
     const d = decideReach(snap, ctx, memo);
-    const end = (s: ReachStop): ReachResult => ({ stop: s, kind: d.kind, moves, conf: d.conf });
+    const end = (s: ReachStop): ReachResult => ({
+      stop: s,
+      kind: d.kind,
+      moves,
+      conf: d.conf,
+      ...(trial ? { trial } : {}),
+    });
     if (d.stop || !d.move) return { ...end(d.stop ?? "no-safe-move"), ...(d.setting ? { setting: d.setting } : {}) };
     if (moves.length >= cap) return end("move-limit");
     // the same move on the same screen a second time is a circle: stop (the same button on another screen is not)
@@ -515,6 +494,11 @@ export async function runReach(io: ReachIO, ctx: ReachCtx, max = MAX_MOVES): Pro
       return { ...end("press-failed"), why };
     }
     moves.push({ kind: d.kind, act: d.move.act, rule: d.move.rule });
+    // a welcome or plan screen the loop went on from: did it say a card-free trial started?
+    if (
+      (d.kind === "welcome" || d.kind === "survey" || d.kind === "blocked-by-cover") &&
+      trialSignal([...snap.headings.map((h) => h.text), ...snap.texts])
+    ) trial = true;
     if (d.move.act === "choose" && d.move.node) memo.chosen.push(d.move.node.name);
     if (d.move.act === "goto-keys") memo.gotos++;
     if (d.move.act === "tick") memo.ticked = (memo.ticked ?? 0) + 1;

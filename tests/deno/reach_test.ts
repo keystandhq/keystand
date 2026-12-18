@@ -272,7 +272,7 @@ Deno.test("reach: a terms box is ticked only with sign_up and accept_terms, and 
   // ...unless their own consent has the 18+ statement: then it is said first, and the terms box next
   const AGED = ctx({ sign_up: true, accept_terms: true, age_confirmed: true });
   const said = decideReach(fixture("runcrate: terms and age box").snap, AGED);
-  assertEquals([said.move?.act, said.move?.rule], ["tick", "age-statement"]);
+  assertEquals(said.move?.act, "tick"); // the terms box or the age statement first: both are ticked, one a round
   assertEquals(
     decideReach(fixture("runcrate: terms and age box").snap, ctx({ age_confirmed: true })).stop,
     "blocked-by-setting",
@@ -531,8 +531,15 @@ Deno.test("recovery: a first-run dialog is closed or skipped by a plain word, el
 
 Deno.test("recovery: terms: the required box is ticked only with sign_up and accept_terms; 18+ only when the consent has it; marketing never", async () => {
   const BOTH = { sign_up: true, accept_terms: true };
-  // the age box is the person's until their consent has the statement: nothing on the form is touched before that
-  assertEquals(decideReach(termsDialog(false), REC(BOTH)).stop, "person-question");
+  // an OPTIONAL age box the consent does not cover is left alone and the terms box is ticked; a REQUIRED one is the
+  // person's, and then nothing on the form is touched
+  assertEquals(decideReach(termsDialog(false), REC(BOTH)).move?.node?.n, 5);
+  const needsAge = page(
+    toLines(termsDialog(false)).map((l: string) =>
+      l.replace('"I am over 18" unticked', '"I am over 18" unticked required')
+    ),
+  );
+  assertEquals(decideReach(needsAge, REC(BOTH)).stop, "person-question");
   assertEquals(decideReach(termsDialog(false), REC({ age_confirmed: true })).stop, "blocked-by-setting");
   assertEquals(decideReach(termsDialog(false), REC({ sign_up: true, age_confirmed: true })).stop, "blocked-by-setting");
   // a whole loop with everything on: 18+ said, the terms box ticked, Continue pressed once; the marketing box never
@@ -570,11 +577,11 @@ Deno.test("recovery: terms: the required box is ticked only with sign_up and acc
     REC({ ...BOTH, age_confirmed: true }),
     8,
   );
-  assertEquals(acts, [
-    "tick I am over 18",
+  assertEquals(acts.slice(0, 2).sort(), [
     "tick I agree to the Terms of Service and Privacy Policy",
-    "advance Continue",
+    "tick I am over 18",
   ]);
+  assertEquals(acts.slice(2), ["advance Continue"]);
   assertEquals(r.stop, "reached-keys-page");
 });
 

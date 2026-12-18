@@ -102,6 +102,8 @@ export interface GetResult {
   /** an emailed code is the person's (the create press may already have happened): fixed words */
   human?: string;
   /** the terms page the run accepted with its create press */
+  /** fixed notice kinds from the run (src/core/notices.ts) */
+  notices?: string[];
   terms?: string;
   /** what the sign-in or sign-up was seen to ask for, for ~/.keystand/terms/<site>.json */
   termsSeen?: TermsRecord;
@@ -492,6 +494,7 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
     if (r.prompt) out.prompt = r.prompt;
     if (r.human) out.human = r.human;
     if (r.terms) out.terms = r.terms;
+    if (r.notices?.length) out.notices = r.notices;
     const termsSeen = watch.record(signin, r.status === "minted");
     if (termsSeen) out.termsSeen = termsSeen;
     const key = r.status === "minted" ? r.takeKey() : null;

@@ -12,6 +12,7 @@ import { cleanLayers } from "../core/layers.ts";
 import { PW_TOKEN_ENV } from "../core/pwtoken.ts";
 import { ACCOUNT_WORDS } from "../core/signin.ts";
 import { saveTermsRecord } from "../playwright/terms_record.ts";
+import { noticesOf } from "../core/notices.ts";
 import { SITE_KEY_ID_RE } from "../core/facts.ts";
 import { accountWord } from "../core/telemetry_schema.ts";
 
@@ -528,6 +529,8 @@ export async function pwMint(
         }
         : {}),
       ...(d.checkVars && typeof d.checkVars === "object" ? { checkVars: d.checkVars } : {}),
+      // a fixed notice kind from the runner (a card-free trial started): the kind only, never page words
+      ...(noticesOf(d.notices ?? []).length ? { notice: noticesOf(d.notices ?? [])[0] } : {}),
       ...(typeof d.siteKeyIdHint === "string" && SITE_KEY_ID_RE.test(d.siteKeyIdHint)
         ? { siteKeyIdHint: d.siteKeyIdHint }
         : {}),
