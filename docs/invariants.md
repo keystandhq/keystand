@@ -178,19 +178,27 @@ does them; the Playwright runner keeps the same recipe rules itself ([browser-ba
     pressed in the one dialog that opens from our press; the dialog need not name the key. **One check stays: a dialog
     that visibly shows a clearly different key's name than ours stops.** Never a bulk control (select-all, delete
     selected, revoke all).
-  - Verify: the list is loaded again. Gone = our row is no longer on it (a longer name beside it is not our row) and the
-    list is drawn: other rows, an empty list, "No API keys", a loaded table without ours. A list that never loads again
-    is "could not verify", not a failed delete: `keystand check` (key invalid) settles it.
+  - Prove (decided 2026-12-18 by the maintainer; [revoke-simple.md](revoke-simple.md),
+    `src/playwright/revoke_proof.ts`). After the confirm press and the closed dialog, the cheapest sufficient evidence
+    decides, with no 10-minute wait: (a) the press's own network request (kept in memory only, never a body): a 2xx
+    DELETE, POST, PATCH or PUT on the recipe's domains that names OUR site id, our name or its random part =
+    server-confirmed; a 2xx DELETE naming only another key's id is the wrong key (`needs_human`, nothing deleted); (b)
+    an immediate check of the stored key: 401 or 403 = dead, **a 2xx = the key still works = failure**, reported, never
+    retried, stores and ledger kept, and (b) saying valid beats (a) and (c); (c) the list loaded again without our row
+    (a longer name beside it is not our row) and drawn: other rows, an empty list, "No API keys", a loaded table without
+    ours; (d) otherwise "pressed, unverified": stores kept until a later `keystand check` sees 401 (the two-answer rule
+    stays only here). Any one of (a), (b), (c) is enough, and stores are deleted only after one of them. The result and
+    the key's history say which decided (`proof`: `request`, `check`, `list` or `unverified`).
   - Already gone: when the list loaded (twice) and no row looks like our key, the ledger row is recorded as revoked,
     with the history note "not found on the site, assumed already deleted", and the stored copies are cleared by the
     usual marker and id rule.
   - Closed dead (the one case where no row was seen, let alone pressed): when the keys list never loads (or shows no
-    row) and the ledger's last `keystand check` left the key `invalid` (the check's own two answers, 10 or more
-    minutes apart) with that check made at least 10 minutes after the mint, the ledger row is closed as `revoked` with
-    the note "the site's own check says this key is dead; the row was not seen (list did not load)", the stored copies
-    are cleared by the same marker and id rule, and the action is `closed-dead`, with `matchedBy` `dead-check`. It is
-    not a deletion claim and not a proof of one. The normal row search always runs first; an unknown or valid check
-    never qualifies.
+    row) and the ledger's last `keystand check` left the key `invalid` (the check's own two answers, 10 or more minutes
+    apart) with that check made at least 10 minutes after the mint, the ledger row is closed as `revoked` with the note
+    "the site's own check says this key is dead; the row was not seen (list did not load)", the stored copies are
+    cleared by the same marker and id rule, and the action is `closed-dead`, with `matchedBy` `dead-check`. It is not a
+    deletion claim and not a proof of one. The normal row search always runs first; an unknown or valid check never
+    qualifies.
   - Every result carries what was used: `matchedBy` (tool names and score), `score` and `confirmed` (`none`, `person`,
     `flag` or `setting`), so reports can label proofs made under this rule. Metadata only, never a key.
   - Gates in the helper that refused a delete by row grade, owner, conflict or a vault's facts are gone; a key still
@@ -214,12 +222,12 @@ does them; the Playwright runner keeps the same recipe rules itself ([browser-ba
   must show our name or masked display), never another row's name or mask or several keys; exactly one confirm button
   (not a link, not in the nav) inside one form is pressed once (a lost answer after the press is uncertain, never
   repeated); the row must then be gone from the keys list itself (an empty page elsewhere proves nothing).
-- `revoke.rowOpen` + `revoke.after` (engine 14, Playwright only; the extension refuses it by name): our row is found
-  and approved by exactly the rules above; `rowOpen` (never destructive wording) is pressed once in THAT row. Before
-  every click in `after` the page must show our key (name, mask or an id its row showed) and no other row's name or mask
-  (in the open dialog, when there is one), each click is the one visible control of that name, a native confirm is OK
-  only on `nativeConfirm`'s text, nothing is retried, and a refusal or missing control stops with nothing more pressed.
-  The keys list is loaded again and the same gone proof applies.
+- `revoke.rowOpen` + `revoke.after` (engine 14, Playwright only; the extension refuses it by name): our row is found and
+  approved by exactly the rules above; `rowOpen` (never destructive wording) is pressed once in THAT row. Before every
+  click in `after` the page must show our key (name, mask or an id its row showed) and no other row's name or mask (in
+  the open dialog, when there is one), each click is the one visible control of that name, a native confirm is OK only
+  on `nativeConfirm`'s text, nothing is retried, and a refusal or missing control stops with nothing more pressed. The
+  keys list is loaded again and the same gone proof applies.
 - `revoke`: the website first (stop if it fails), then every store pointer, recovery store last. A one-key site
   (`oneKey`) `rotate`s the other way round: pending ledger row, the site row only (every store copy stays), then the new
   key through `create`, its check, its delivery, and only then the old key's copies are cleared. A failed revoke makes

@@ -32,15 +32,30 @@ longer name", "keys list did not load again", "match_none" for keys already gone
    from our press; it need not name the key. One check stays, because it costs nothing: a dialog that visibly shows a
    clearly different key's name than ours stops. Native confirms: OK on the recipe's text. Never a bulk control. Never
    retried.
-4. **Verify.** Reload the list. Gone = our row is not on it (a longer name is not our row) and the list is drawn (other
-   rows, an empty list, "No API keys", a loaded table without ours). If the list never loads, the answer is "could not
-   verify", not a failed delete; `keystand check` settles it.
+4. **Prove** (maintainer decision 2026-12-18; `src/playwright/revoke_proof.ts`). After the delete press is confirmed and
+   the dialog is closed, the revoke counts as done by the cheapest sufficient evidence, in this order, without waiting
+   10 minutes:
+   - (a) **request**: the runner watches (memory only; bodies are never kept) the network request the press made. A 2xx
+     answer to a DELETE, POST, PATCH or PUT on the recipe's own domains whose URL or body names OUR site id, our whole
+     name or the random part of the name we made = the server confirmed the delete. A 2xx DELETE that names another
+     key's id and not ours is the wrong key: the answer is `needs_human` (`wrong_key`), nothing deleted.
+   - (b) **check**: right after, the helper checks the stored key with the recipe's check. 401/403 = dead. A 2xx = the
+     key still works = **failure** (`key_still_valid`): reported, never retried, the stores and the ledger row are kept.
+     (b) saying valid beats (a) and (c).
+   - (c) **list**: reload the list. Our row gone and the list drawn (other rows, an empty list, "No API keys", a loaded
+     table without ours) = gone.
+   - (d) otherwise `unverified` ("pressed, unverified"): the stores stay until a later `keystand check` sees 401 (the
+     two answers 10 minutes apart rule stays only here).
+
+   Any one of (a), (b), (c) is enough; stores are deleted only after one of them. The result and the key's history carry
+   `proof`: `request`, `check`, `list` or `unverified` (words only). The extension path has no request watcher: its
+   proof is (c) then (b).
 5. **Already gone.** The list loaded (twice, a beat apart) and no row looks like our key, or the list is empty: the
    ledger row becomes revoked with the note "not found on the site, assumed already deleted", then the stored copies are
    cleared by the usual marker-and-id rule. A page that merely failed to load is never taken for this: a row must carry
    the recipe's control, or the list must say it is empty.
-6. **Report.** Every result carries `matchedBy` (tool names and score), `score` and `confirmed` (`none`, `person`,
-   `flag`, `setting`).
+6. **Report.** Every result carries `matchedBy` (tool names and score), `score`, `confirmed` (`none`, `person`, `flag`,
+   `setting`) and `proof`.
 
 ## Kept
 
@@ -92,16 +107,18 @@ refused".
 - **Old tests changed (and why):** pw_revoke_wire (display-on-no-row, id+mask-mismatch, and the four similarity cases
   rewritten to the new outcomes); pw_run_test (one: the mask-veto steps); pw_revoke_reload (the "not proven gone" error
   text became `unverified`); found_revoke (`not_pinned` gate, then `no_row_identity`); name_alone_pin (gate and conflict
-  now allow with the yes); similarity_wire (nonce tests removed, Playwright job facts added); _pw_tier (smoke names); lifecycle and multi_machine (the gate no longer refuses not_pinned, conflict, unknown owner or a vault-adopted row; rotate still waits for a pick). No
-  test was loosened beyond these.
+  now allow with the yes); similarity_wire (nonce tests removed, Playwright job facts added); _pw_tier (smoke names);
+  lifecycle and multi_machine (the gate no longer refuses not_pinned, conflict, unknown owner or a vault-adopted row;
+  rotate still waits for a pick). No test was loosened beyond these.
 - **Old tests retired or flipped at the 1.0.32 release gate (2026-12-18), each encoding a removed gate:**
   - engine7_jobs "a clicked row showing another display is refused after the click": retired (the display check after
     the click is gone; the proof is the row being gone). "revokeOnSite queues revokeJobArgs' job": now compares with the
     simple job (`revokeJobArgs(..., true)`), which is what the helper hands the extension.
   - found_revoke "with nothing to find the row by, nothing is revoked": flipped; a found key with only a masked display
     is revoked on the person's yes (the finder looks for the row; `no_row_identity` is gone).
-  - pw_run_test (and the smoke set) "an inline-block with no gap after our name is part of a longer name: never revoked":
-    flipped to "our name glued to a badge is our row": revoked, found by the whole name, no ask (case 5 above).
+  - pw_run_test (and the smoke set) "an inline-block with no gap after our name is part of a longer name: never
+    revoked": flipped to "our name glued to a badge is our row": revoked, found by the whole name, no ask (case 5
+    above).
   - engine.test.js "rows without any masked key": the last bare-table click now reads as a low-probability match and
     asks; the test asserts the ask, then `sure` clicks.
   - trust canary `revoke-first-row` (the tie margin of the old similarity rule): re-aimed at the one-control-per-row
@@ -109,6 +126,11 @@ refused".
   - `security/claims.json`: the revoke job's key reveal now lists the `, true)` call.
 
 ## Tests
+
+`tests/deno/revoke_proof_test.ts`: the request judgement, the decision table, the runner on fake pages (DELETE naming
+our id, no request, a failed DELETE, a DELETE naming another key, a list that never loads) and the helper route with the
+runner and the check stubbed (request + check 401, request + check 200 = failure, check alone, list alone, nothing
+decisive, wrong key).
 
 `tests/deno/revoke_simple_test.ts`: the finder on plain data, and fake pages in a real Chromium for a single "Actions
 for

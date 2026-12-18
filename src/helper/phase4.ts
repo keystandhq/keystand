@@ -38,7 +38,16 @@ import { shortKeyRegexMin, strictKeyRegexBounds } from "../core/injection.ts";
 import { runErrorText } from "./runerror.ts";
 import { SHORT_KEY_ENGINE } from "../core/recipe/features.ts";
 import { Secret, StoreError } from "./stores/base.ts";
-import { type CheckCtx, checkHostBaked, checkJobRecipe, checkKey, checkNeedsEmail, cleanCheckVars } from "./check.ts";
+import {
+  type CheckCtx,
+  checkCtxOf,
+  checkHostBaked,
+  checkJobRecipe,
+  checkKey,
+  checkNeedsEmail,
+  cleanCheckVars,
+} from "./check.ts";
+import { decideProof } from "../playwright/revoke_proof.ts";
 import {
   createRecipe,
   type Driver,
@@ -1312,7 +1321,10 @@ async function revokeOnSiteRun(
   if (r.error) {
     return [200, {
       ...result(
-        r.errorInfo?.kind === "needs-login" || r.errorInfo?.kind === "native-prompt" ? "needs_human" : "error",
+        r.errorInfo?.kind === "needs-login" || r.errorInfo?.kind === "native-prompt" ||
+          r.errorInfo?.kind === "wrong-key"
+          ? "needs_human"
+          : "error",
         {
           entry: e,
           site: e.site,
@@ -1325,7 +1337,9 @@ async function revokeOnSiteRun(
             : null,
         },
       ),
-      reason: r.errorInfo?.kind === "needs-login"
+      reason: r.errorInfo?.kind === "wrong-key"
+        ? "wrong_key"
+        : r.errorInfo?.kind === "needs-login"
         ? "signed_out"
         : r.errorInfo?.kind === "native-prompt"
         ? "native_prompt"
@@ -1380,6 +1394,36 @@ async function revokeOnSiteRun(
       blast,
     }];
   }
+  // The proof (docs/revoke-simple.md, decided 2026-12-18): the confirm press's own request (the runner's `proof`), then an
+  // immediate check of the stored key, then the reloaded list (the runner's too). A key that still checks valid is a
+  // failure: never retried, never deleted from the stores. Only the unverified fallback waits for a later check.
+  let proofHow: string | null = d.revoked === true || d.unverified === true ? String(d.proof ?? "list") : null;
+  if ((d.revoked === true || d.unverified === true) && !keyStatus && !d.expireSet) {
+    let ck: boolean | null = null;
+    try {
+      const held = secret ?? (e.sha256 ? await fl.readKey(e.id) : null);
+      if (held && recipe?.check) ck = (await h.verdictFor(recipe, held.revealStr(), e.site, checkCtxOf(e)))[0];
+    } catch { /* no clear answer */ }
+    const dec = decideProof({ revoked: d.revoked === true, proof: d.proof }, ck);
+    proofHow = dec.proof;
+    await fl.addEvent(e.id, "revoke proof", dec.failure ? "check: the key still works" : dec.proof).catch(() => {});
+    if (dec.failure) {
+      return [200, {
+        ...result("error", {
+          entry: e,
+          site: e.site,
+          error:
+            "the delete was pressed on the site, but the key still works, so it is NOT revoked; nothing was deleted from the stores and nothing was retried",
+        }),
+        reason: "key_still_valid",
+        proof: "check",
+        key: flags,
+        blast,
+      }];
+    }
+    d.revoked = dec.done;
+    d.unverified = !dec.done;
+  }
   if (d.unverified === true) {
     // the delete was pressed and confirmed; the list never loaded again. Not a failure of the delete: nothing local is
     // deleted and the ledger is untouched; `keystand check` (key invalid) settles it.
@@ -1394,6 +1438,7 @@ async function revokeOnSiteRun(
         human: human("Run the check: an invalid key means the delete worked", `keystand check ${e.id}`),
       }),
       reason: "could_not_verify",
+      proof: "unverified",
       ...(found ? { found, matchedBy: foundMark, confirmed } : {}),
       key: flags,
       blast,
@@ -1463,6 +1508,7 @@ async function revokeOnSiteRun(
     display: d.display ?? null,
     key: { ...flags, status: "revoked" },
     blast,
+    ...(proofHow ? { proof: proofHow } : {}),
     ...(found ? { found, matchedBy: foundMark, score: found.score, confirmed } : {}),
   }];
 }

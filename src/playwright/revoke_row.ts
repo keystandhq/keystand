@@ -95,6 +95,8 @@ export type RevokeOutcome =
     alreadyGone?: boolean;
     /** the row was deleted but the list never loaded again to prove it: `keystand check` settles it */
     unverified?: boolean;
+    /** which evidence decided (src/playwright/revoke_proof.ts): request | list | unverified (the helper adds check) */
+    proof?: string;
     confirmLost?: boolean;
     /** an expiry was confirmed: revoked is false until the helper has seen the key answer 401 twice */
     expireSet?: boolean;
@@ -264,6 +266,7 @@ export async function revokeRow(page: RevokePage, engine: string, a: RevokeArgs)
         label: a.name ?? a.rowText ?? "",
         key: "",
         pin: ledgerPin(engine, a, seen),
+        proofIds: { siteId: a.siteKeyId ?? null, label: a.name ?? a.rowText ?? null },
         // the helper's revokeGate is the consent: a job is only built after it
         approve: () => Promise.resolve(true),
         expireByCaller: true,
@@ -297,9 +300,11 @@ export async function revokeRow(page: RevokePage, engine: string, a: RevokeArgs)
     by: seen.pick?.by ?? "finder",
     ...(found ? { found } : {}),
   };
-  if (r.status === "revoked") return { revoked: true, ...out };
+  const proof = r.proof ? { proof: r.proof } : {};
+  if (r.status === "revoked") return { revoked: true, ...proof, ...out };
+  if (r.status === "wrong-key") return fail("wrong-key", `Not confirmed: ${r.reason}`);
   if (r.status === "already-gone") return { revoked: false, alreadyGone: true, ...out };
-  if (r.status === "unverified") return { revoked: false, unverified: true, ...out };
+  if (r.status === "unverified") return { revoked: false, unverified: true, ...proof, ...out };
   if (r.status === "expire-set") return { revoked: false, expireSet: true, ...out };
   if (r.status === "needs-login") return fail("needs-login", "Got sent to a login page mid-flow");
   if (r.status === "refused") return fail("revoke-refused", `Refused to revoke: ${r.reason}`);

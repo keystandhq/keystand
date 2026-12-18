@@ -439,6 +439,7 @@ export async function pwRevoke(
         ...(cleanFound(t.found) ? { found: cleanFound(t.found) } : {}),
         ...(t.alreadyGone === true ? { alreadyGone: true } : {}),
         ...(t.unverified === true ? { unverified: true } : {}),
+        ...(["request", "list", "unverified"].includes(String(t.proof)) ? { proof: String(t.proof) } : {}),
       },
     };
   }
