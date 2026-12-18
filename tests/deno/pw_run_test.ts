@@ -114,7 +114,7 @@ pwTest({
       document.addEventListener('click',(e)=>{ if(e.target.id==='rv') document.getElementById('k').textContent='sk_'+'Zz9Yy8Xx7Ww6Vv5Uu4Tt3Ss2Rr1Qq0Pp'; });</script>`;
     const plan = mini("clerk", [
       { type: "customStep", name: "keystand.mint", parameters: { selectors: [["aria/Create Token"]] } },
-      { type: "customStep", name: "keystand.gmailCode", parameters: { from: "clerk", since: 15, want: "code" } },
+      { type: "customStep", name: "keystand.gmailCode", parameters: { from: "mail.clerk.test", since: 15, want: "code" } },
       { type: "customStep", name: "keystand.fill", parameters: { selectors: sel("input"), value: "{code}" } },
       {
         type: "customStep",
@@ -136,7 +136,11 @@ pwTest({
         },
       });
       assertEquals(r.status, "minted");
-      assertEquals(asked, [{ from: "clerk", since: 15, want: "code" }]);
+      // the reader is also told when this run began (`after`), so a code mailed before the run is never used
+      assertEquals(asked.length, 1);
+      const { after, ...q } = asked[0] as { after: unknown };
+      assertEquals(q, { from: "mail.clerk.test", since: 15, want: "code" });
+      assertEquals(typeof after, "number");
       assertEquals(r.keyLength, 35);
       assert(!JSON.stringify(r).includes("Zz9Yy8Xx"));
     });

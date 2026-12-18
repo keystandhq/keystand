@@ -1872,5 +1872,8 @@ async function listBack(
   if (!text.trim() || await stillLoading(page)) return false;
   const left = rows.map((r) => rowStable(r.text));
   if (others.some((x) => left.includes(x)) || headers.some((x) => left.includes(x))) return true;
+  // With other keys on the list before the press, one of them must be back: an empty message alone (they all vanished
+  // with ours) may be another view or a failed load, and proves nothing (goneLook says the same for the other path).
+  if (others.length) return false;
   return await listDrawn(page, rv, rows);
 }
