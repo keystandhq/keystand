@@ -605,13 +605,26 @@ const CSS_STATE_RE_G =
   /\[\s*(?:aria-)?disabled\s*(?:=\s*(?:"(?:true|false|disabled)?"|'(?:true|false|disabled)?'|true|false|disabled)\s*)?\]|:disabled(?![\w-])/giu;
 
 /** The checks on the words a step clicks/types (shared by v1 and v2 steps). */
-export function wordRules(c: Ctx, words: [string, string][], isSelector: (where: string) => boolean): void {
+// An optional onboarding button that only skips ("Skip and send invites later"): the words after Skip name what is NOT
+// done. Only the area words a skip label carries are let through; sign-out, ownership, security and the rest still refuse.
+const SKIP_ONLY_RE = /^\s*(?:skip|later|not now|maybe later|dismiss|close|no,? thanks?)(?![\p{L}\p{N}])/iu;
+const SKIP_AREA_RE_G = /invites?|members?|billing|payment|webhooks?/giu;
+export const skipOnly = (t: string) => SKIP_ONLY_RE.test(pyI(foldConfusables(t)));
+
+export function wordRules(
+  c: Ctx,
+  words: [string, string][],
+  isSelector: (where: string) => boolean,
+  skipOk = false,
+): void {
   for (const [where, t] of words) {
     if (INVISIBLE_RE.test(t)) c.E.push(`${where}: contains invisible or direction-changing characters`);
     const folded = pyI(foldConfusables(t));
     if (DESTRUCTIVE_RE.test(isSelector(where) ? folded.replace(CSS_STATE_RE_G, " ") : folded)) {
       c.E.push(`${where}: destructive wording ('${t}') outside revoke`);
-    } else if (RISKY_UI_RE.test(folded)) {
+    } else if (
+      RISKY_UI_RE.test(skipOk && !isSelector(where) && skipOnly(t) ? folded.replace(SKIP_AREA_RE_G, " ") : folded)
+    ) {
       c.E.push(
         `${where}: targets a risky area ('${t}': members, billing, webhooks, ownership, security, sign-out) outside revoke`,
       );
@@ -867,7 +880,8 @@ function lintStepsV1(c: Ctx): void {
         ...labelAlts(st.option).map((t): [string, string] => [`${p}.option`, t]),
         ...["selector", "textRe"].filter((k) => isStr(st[k])).map((k): [string, string] => [`${p}.${k}`, st[k]]),
       ];
-      wordRules(c, words, (w) => w.endsWith("selector"));
+      // only an optional (onboarding) click that just skips may carry an area word like "invites"
+      wordRules(c, words, (w) => w.endsWith("selector"), act === "click" && st.optional === true);
       if (act === "fill" && isStr(st.value) && noExpiry(st.value)) {
         c.W.push(`${p}.value: '${st.value}' looks like no expiry / no limit`);
       }
