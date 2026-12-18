@@ -4,11 +4,11 @@
 import type { PwPage } from "../src/playwright/run.ts";
 import { senderMatches } from "../src/extension/replay.ts";
 import { urlOn } from "../src/core/pyurl.ts";
-import { safeReason, SENDER_OK } from "./pw_signin.ts";
+import { safeReason } from "./pw_signin.ts";
+import { SENDER_OK } from "../src/playwright/run.ts";
 
 interface GmailPage extends PwPage {
   close(): Promise<void>;
-  reload?(o?: unknown): Promise<unknown>;
 }
 export interface MailRow {
   emails: string[];
@@ -30,7 +30,7 @@ export function codeFromRows(
 ): string | null {
   const own = (e: string) => {
     const d = e.toLowerCase().split("@").pop() ?? "";
-    return !q.domains || q.domains.some((x) => base(x) === base(d));
+    return !!d && !!q.domains?.length && q.domains.some((x) => base(x) === base(d));
   };
   const from = (q.from ?? "").toLowerCase();
   if (!from || !q.after || q.after <= 0) return null;
@@ -40,9 +40,10 @@ export function codeFromRows(
   const newest = [...rows]
     .filter((r) => r.at !== null && r.at >= floor && now - r.at <= since * 60_000)
     .filter((r) => {
-      const e = r.emails.find((x) => senderMatches(x, from) && own(x));
-      if (e) senders.add(e.toLowerCase());
-      return !!e;
+      // every participant of the row (a thread) must be the recipe's sender: a reply from anyone else spoils it
+      const ok = r.emails.length > 0 && r.emails.every((x) => senderMatches(x, from) && own(x));
+      if (ok) { for (const e of r.emails) senders.add(e.toLowerCase()); }
+      return ok;
     })
     .sort((a, b) => (b.at ?? 0) - (a.at ?? 0));
   if (senders.size > 1 || !newest.length) return null;
@@ -74,7 +75,7 @@ const gmailRowsSrc = `function(){${PANE}
   const rows = rowsOf().slice(0, 50).map((tr) => {
     const ems = Array.from(tr.querySelectorAll("span[email]"));
     return {
-      emails: ems.map((e) => String(e.getAttribute("email") || "")).filter(Boolean).slice(0, 5),
+      emails: ems.map((e) => String(e.getAttribute("email") || "")).filter(Boolean),
       name: "",
       subject: txt(tr.querySelector(".bog")).slice(0, 300),
       snippet: txt(tr.querySelector(".y2")).replace(/^[-\u2013\u2014\\s]+/, "").slice(0, 300),
@@ -90,16 +91,18 @@ const gmailNewestSrc = `function(){${PANE}
   const em = tr.querySelector(".yW span[email]") || tr.querySelector("span[email]");
   const th = tr.querySelector("[data-legacy-thread-id]");
   return { signedIn, rows: rows.length, email: em ? String(em.getAttribute("email") || "") : "",
+    emails: Array.from(tr.querySelectorAll("span[email]")).map((e) => String(e.getAttribute("email") || "")),
     thread: th ? String(th.getAttribute("data-legacy-thread-id") || "") : "",
     at: when(tr.querySelector("td.xW span[title]") || tr.querySelector(".xW span[title]")) };
 }`;
-// the signed-in Gmail account(s) this tab shows: the page title and the account button's label, lowercase addresses only
+// the signed-in Gmail account this slot shows: the address in the account button's label, "Google Account: Name (address)".
+// Never the page title (it can carry a search term, such as the sender's address).
 const gmailAccountSrc = `function(){
-  const out = [];
-  const add = (t) => { for (const m of String(t || "").toLowerCase().match(/[a-z0-9._%+-]+@[a-z0-9.-]+\\.[a-z]{2,}/g) || []) if (!out.includes(m)) out.push(m); };
-  add(document.title);
-  for (const a of Array.from(document.querySelectorAll("a[aria-label*='Google Account'], a[href*='SignOutOptions']")).slice(0, 5)) add(a.getAttribute("aria-label"));
-  return out;
+  for (const a of Array.from(document.querySelectorAll("a[aria-label*='Google Account']")).slice(0, 5)) {
+    const m = String(a.getAttribute("aria-label") || "").match(/\\(([^()\\s]+@[^()\\s]+)\\)\\s*$/);
+    if (m) return m[1].toLowerCase();
+  }
+  return null;
 }`;
 // open the one row: by thread id, else that sender's first visible row; the title cell (.xS) is clicked, never a chip
 const gmailOpenRowSrc = `function(q){${PANE}
@@ -114,43 +117,50 @@ const gmailOpenRowSrc = `function(q){${PANE}
   return true;
 }`;
 // the newest open message only (the last expanded [role=listitem]): its sender, its own date and its links
-const gmailOpenedSrc = `function(){
-  const items = Array.from(document.querySelectorAll("[role=listitem]")).filter((e) => !!e.querySelector(".a3s"));
+const gmailOpenedSrc = `function(){${PANE}
+  const items = mains.flatMap((m) => Array.from(m.querySelectorAll("[role=listitem]"))).filter(vis);
   const last = items.length ? items[items.length - 1] : null;
   if (!last) return null;
+  const bodies = Array.from(last.querySelectorAll("div.a3s")).filter(vis);
+  if (!bodies.length) return null; // the newest is not open yet: never the one before it
   const who = last.querySelector("span.gD[email]");
   const dt = last.querySelector("span.g3[title], .g3[title]");
   const n = dt ? Date.parse(String(dt.getAttribute("title") || "").replace(/[\\u202f\\u00a0]/g, " ").replace(/ at /, " ")) : NaN;
-  const bodies = Array.from(last.querySelectorAll("div.a3s")).slice(-1);
   const links = [];
-  for (const b of bodies) for (const a of Array.from(b.querySelectorAll("a[href]")).slice(0, 200))
+  for (const a of Array.from(bodies[bodies.length - 1].querySelectorAll("a[href]")).slice(0, 200)) {
+    if (a.closest(".gmail_quote, .im")) continue; // quoted text is an older message's
     links.push({ href: String(a.href || a.getAttribute("href") || ""), text: String(a.textContent || "").replace(/\\s+/g, " ").trim().slice(0, 200) });
+  }
   return { who: who ? String(who.getAttribute("email") || "") : "", at: Number.isFinite(n) ? n : null, links };
 }`;
 
-/** Open Gmail on the account the profile is signed in with (never blindly /u/0): the first of Gmail's account slots whose
- *  page names `profileEmail`. Null when none does or no email is known: nothing is searched or opened then. */
-async function openAccount(
+/** Find the Gmail account slot the profile is signed in with (never blindly /u/0): each slot's inbox is opened (no search, no
+ *  message) and its account button read; only then is anything searched. The slot number, or null (nothing is searched). */
+async function findAccount(
   page: GmailPage,
   ev: (f: unknown, a?: unknown) => Promise<any>, // deno-lint-ignore no-explicit-any
-  search: string,
   profileEmail: string | undefined,
-): Promise<boolean> {
+): Promise<number | null> {
   const want = (profileEmail ?? "").trim().toLowerCase();
-  if (!want) return false;
+  if (!want) return null;
   for (let u = 0; u < 4; u++) {
-    await page.goto(`https://mail.google.com/mail/u/${u}/#search/${encodeURIComponent(search)}`, {
-      waitUntil: "domcontentloaded",
-    });
-    let seen: string[] = [];
-    for (let i = 0; i < 8 && !seen.length; i++) {
+    await page.goto(`https://mail.google.com/mail/u/${u}/#inbox`, { waitUntil: "domcontentloaded" });
+    let seen: string | null = null;
+    for (let i = 0; i < 10 && !seen; i++) {
       await page.waitForTimeout(700);
-      seen = (await ev(gmailAccountSrc)) ?? [];
+      seen = await ev(gmailAccountSrc);
     }
-    if (seen.includes(want)) return true;
-    if (!seen.length) return false; // no account named on the page (signed out, or not Gmail's own page)
+    if (seen === want) return u;
+    if (!seen) return null; // no account named on the page (signed out, or not Gmail's own page)
   }
-  return false;
+  return null;
+}
+
+/** Show the search again (it is run afresh): the slot's search address; a reload when the tab is already there. */
+async function showSearch(page: GmailPage, u: number, search: string): Promise<void> {
+  const url = `https://mail.google.com/mail/u/${u}/#search/${encodeURIComponent(search)}`;
+  if (page.url() === url) await (page as any).reload({ waitUntil: "domcontentloaded" }).catch(() => {}); // deno-lint-ignore no-explicit-any
+  else await page.goto(url, { waitUntil: "domcontentloaded" });
 }
 
 const searchFor = (sender: string, since: number, afterMs: number) => {
@@ -175,15 +185,16 @@ export function emailCodeReader(
       (page as any).evaluate(`(${f})(${JSON.stringify(a ?? null)})`).catch(() => null);
     try {
       const search = searchFor(sender, since, q.after);
-      if (!await openAccount(page, ev, search, profileEmail)) return null;
+      const slot = await findAccount(page, ev, profileEmail);
+      if (slot === null) return null;
       for (let i = 0; i < 12; i++) {
+        await showSearch(page, slot, search);
         await page.waitForTimeout(1500);
         // deno-lint-ignore no-explicit-any
         const r: any = await ev(gmailRowsSrc);
         if (r && !r.signedIn) return null;
         const code = r ? codeFromRows(r.rows, { from: sender, since, after: q.after, domains }) : null;
         if (code) return code;
-        await page.reload?.({ waitUntil: "domcontentloaded" }).catch(() => {}); // the search is run again
       }
       return null;
     } finally {
@@ -228,10 +239,12 @@ export function magicLinkReader(
     };
     try {
       const search = searchFor(sender, since, q.after);
-      if (!await openAccount(page, ev, search, profileEmail)) return { reason: "wrong-account" };
+      const slot = await findAccount(page, ev, profileEmail);
+      if (slot === null) return { reason: "wrong-account" };
       let last = "no-email";
       const looked = new Set<string>();
       for (let i = 0; i < 16; i++) {
+        await showSearch(page, slot, search); // the search itself, not the thread a click left open
         await page.waitForTimeout(1500);
         // deno-lint-ignore no-explicit-any
         const top: any = await ev(gmailNewestSrc);
@@ -243,7 +256,10 @@ export function magicLinkReader(
             ? "message-stale" // a row with no date can't be shown to be this run's
             : fns.signInMagicMessage(top, { from: sender, since });
           if (why) last = safeReason(why);
-          else if (!own(String(top.email ?? ""))) last = "wrong-sender";
+          else if (
+            !Array.isArray(top.emails) || !top.emails.length ||
+            !top.emails.every((x: unknown) => own(String(x)) && fns.signInSenderMatches(String(x), sender))
+          ) last = "wrong-sender"; // every participant of the thread, before it is opened
           else {
             const key = `${top.thread}|${top.at}`;
             if (!looked.has(key)) {
@@ -265,7 +281,6 @@ export function magicLinkReader(
             }
           }
         }
-        await page.reload?.({ waitUntil: "domcontentloaded" }).catch(() => {}); // the search is run again
       }
       return { reason: safeReason(last) };
     } finally {

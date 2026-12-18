@@ -74,13 +74,6 @@ export function errorFor(
   extra: { layers?: unknown; prompt?: string; human?: string } = {},
 ): { error: string; errorInfo: { kind: string; step: number | null; action: string | null; [k: string]: unknown } } {
   const d = (detail ?? "").slice(0, 200);
-  if (extra.prompt) {
-    // a native prompt the runner could not answer: the helper's own kind, the prompt's kind only
-    return {
-      error: d || "a native prompt stopped the run",
-      errorInfo: { kind: "native-prompt", step: steps ? steps - 1 : null, action: null, prompt: extra.prompt },
-    };
-  }
   if (extra.human) {
     // an emailed code the run may not read, could not find or was refused: the person's. The create press may already have
     // happened, so this is NOT a needs-login stop: a caller that treats that as "sign in and run get again" would mint twice.
@@ -95,6 +88,13 @@ export function errorFor(
         createPressed: true,
         retry: false,
       },
+    };
+  }
+  if (extra.prompt) {
+    // a native prompt the runner could not answer: the helper's own kind, the prompt's kind only
+    return {
+      error: d || "a native prompt stopped the run",
+      errorInfo: { kind: "native-prompt", step: steps ? steps - 1 : null, action: null, prompt: extra.prompt },
     };
   }
   if (status === "needs-login") {

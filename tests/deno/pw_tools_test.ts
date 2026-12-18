@@ -70,9 +70,18 @@ Deno.test("playwright gmail: the newest message from the sender, within the wind
     row("vercel", "Your Vercel security code", "Your code is 111111", 40), // too old
     row("other", "Code 999999", "x", 1), // other sender
   ];
-  assertEquals(codeFromRows(rows, { from: "vercel", since: 5, after: now - 600_000 }, now), "482913");
-  assertEquals(codeFromRows(rows, { from: "vercel", since: 1, after: now - 600_000 }, now), null);
-  assertEquals(codeFromRows(rows, { from: "nobody", since: 5, after: now - 600_000 }, now), null);
+  assertEquals(
+    codeFromRows(rows, { from: "vercel", since: 5, after: now - 600_000, domains: ["vercel.com"] }, now),
+    "482913",
+  );
+  assertEquals(
+    codeFromRows(rows, { from: "vercel", since: 1, after: now - 600_000, domains: ["vercel.com"] }, now),
+    null,
+  );
+  assertEquals(
+    codeFromRows(rows, { from: "nobody", since: 5, after: now - 600_000, domains: ["vercel.com"] }, now),
+    null,
+  );
   const mail = (email: string, name: string, code: string) => ({
     emails: [email],
     name,
@@ -83,12 +92,22 @@ Deno.test("playwright gmail: the newest message from the sender, within the wind
   // the display name never counts, nor a look-alike domain
   for (const e of ["x@evil.example", "x@example.com.evil.example", "x@evil-example.example"]) {
     assertEquals(
-      codeFromRows([mail(e, "example", "111222")], { from: "example.com", since: 5, after: now - 600_000 }, now),
+      codeFromRows([mail(e, "example", "111222")], {
+        from: "example.com",
+        since: 5,
+        after: now - 600_000,
+        domains: ["example.com"],
+      }, now),
       null,
       e,
     );
     assertEquals(
-      codeFromRows([mail(e, "example.com", "111222")], { from: "example.com", since: 5, after: now - 600_000 }, now),
+      codeFromRows([mail(e, "example.com", "111222")], {
+        from: "example.com",
+        since: 5,
+        after: now - 600_000,
+        domains: ["example.com"],
+      }, now),
       null,
       e,
     );
@@ -96,14 +115,17 @@ Deno.test("playwright gmail: the newest message from the sender, within the wind
   assertEquals(
     codeFromRows(
       [mail("a@mail.example.com", "x", "111222")],
-      { from: "example.com", since: 5, after: now - 600_000 },
+      { from: "example.com", since: 5, after: now - 600_000, domains: ["example.com"] },
       now,
     ),
     "111222",
   );
   // two different matching senders: no guess
   const two = [mail("a@example.com", "a", "111222"), mail("b@example.com", "b", "333444")];
-  assertEquals(codeFromRows(two, { from: "example.com", since: 5, after: now - 600_000 }, now), null);
+  assertEquals(
+    codeFromRows(two, { from: "example.com", since: 5, after: now - 600_000, domains: ["example.com"] }, now),
+    null,
+  );
 });
 
 const HTML = `<!doctype html><title>Keys</title><button id=open>Create API Key</button>

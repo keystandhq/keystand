@@ -268,7 +268,9 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
     }
     // a new account's last step, terms boxes over a "Complete signup" button (Upstage's /term): before anything below
     // that knows only one box, or one press, can touch it
-    if ((r.status === "needs-login" || (r.status === "error" && r.untouched && !r.prompt)) && o.profileEmail) {
+    if (
+      (r.status === "needs-login" || (r.status === "error" && r.untouched && !r.prompt && !r.human)) && o.profileEmail
+    ) {
       await observe(s.page);
       const fin = await finishTermsPage(s.page, plan.domains, fns, o.policy);
       if (fin.found) {
@@ -373,7 +375,7 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
     // an account an earlier run left on its "create your organization" page, everything filled in by the site: the same
     // one press the sign-in gives it, once, and the steps once more
     if (
-      r.status === "error" && r.untouched && !r.prompt && !createPressed && o.policy?.sign_up &&
+      r.status === "error" && r.untouched && !r.prompt && !r.human && !createPressed && o.policy?.sign_up &&
       setupPath((s.page as unknown as WPage).url()) && urlOn((s.page as unknown as WPage).url(), plan.domains) &&
       await pressPrefilledSetup(s.page)
     ) {
@@ -383,7 +385,7 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
     }
     await logShadow(o.site, r.shadow);
     // the first controls never showed because the page is a new account's setup: the person is told which, not "step 0"
-    if (r.status === "error" && r.untouched && !r.prompt && !createPressed) {
+    if (r.status === "error" && r.untouched && !r.prompt && !r.human && !createPressed) {
       const block = await setupBlock(s.page as unknown as WPage, plan.domains);
       if (block) {
         forPerson = true;
@@ -408,7 +410,8 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
     const out: GetResult = {
       site: o.site,
       label,
-      status: r.status,
+      // a stop for an emailed code is an error, never "needs-login": that one is retried and the create may be pressed
+      status: r.human && r.status === "needs-login" ? "error" : r.status,
       ...(r.status === "needs-login" ? {} : { account: accountOf(signin) }),
       ...(r.error ? { detail: r.error } : {}),
       steps: r.log.length,

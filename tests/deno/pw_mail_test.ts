@@ -12,6 +12,7 @@ import { launchFresh } from "../../tools/pw_connect.ts";
 import { DENY_POLICY, loadSigninFns, type SigninPolicy, signInSSO } from "../../tools/pw_signin.ts";
 import { emailCodeReader, magicLinkReader } from "../../tools/pw_gmail.ts";
 import { errorFor } from "../../tools/pw_job.ts";
+import { captchaShown, SENDER_OK } from "../../src/playwright/run.ts";
 
 const HAVE = !!(Deno.env.get("KEYSTAND_PW_CORE") || Deno.env.get("KEYSTAND_PW_LIVE"));
 
@@ -139,13 +140,12 @@ const GMAIL = (
   opts: { at?: string; hidden?: boolean; inner?: string } = {},
 ) => {
   const at = opts.at ?? new Date().toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" });
-  return `<!doctype html><title>Inbox - me@example.org - Gmail</title><body>Inbox
+  return `<!doctype html><title>Inbox - Gmail</title><body>Inbox <a aria-label="Google Account: Me (me@example.org)" href="#">me</a>
   <div role=main id=hid style="display:none"><table><tr class="zA"><td class="yW"><span email="evil@demo.test">E</span></td>
   <td><div class="xS"><span data-legacy-thread-id="hidden1">hidden</span></div></td></tr></table></div>
   <div role=main><table><tr class="zA"><td class="yW"><span email="${from}">Demo</span></td>
   <td class="xW"><span title="${at}">now</span></td>
-  <td><div role=link id=chip>chip</div><div class="xS"><span data-legacy-thread-id="abc123">Sign in to Demo</span></div></td></tr></table></div>
-  <div id=msg></div>
+  <td><div role=link id=chip>chip</div><div class="xS"><span data-legacy-thread-id="abc123">Sign in to Demo</span></div></td></tr></table><div id=msg></div></div>
   <script>window.chips=0;window.hiddenClicks=0;
   document.getElementById('chip').onclick=()=>{window.chips++};
   document.querySelector('#hid .xS').onclick=()=>{window.hiddenClicks++};
@@ -272,7 +272,7 @@ pwTest({
     const r = await linkRun(
       "https://demo.test/magic?token=t1",
       { ...ALLOW, magic_links: true },
-      (l) => GMAIL(l).replace("me@example.org", "other@example.org"),
+      (l) => GMAIL(l).replace("(me@example.org)", "(other@example.org)"),
     );
     assertEquals(r.ok, false);
     assertEquals(r.reason, "wrong-account");
@@ -393,4 +393,161 @@ Deno.test("codeFromRows: only the newest message, never before the run, never un
   assertEquals(codeFromRows([row(null, "code 111111")], q, now), null);
   assertEquals(codeFromRows(rows, { ...q, after: undefined }, now), null);
   assertEquals(codeFromRows(rows, { ...q, after: 0 }, now), null);
+});
+
+Deno.test("codeFromRows: a thread with another participant, or no domains named, gives no code", () => {
+  const now = Date.parse("2026-12-18T15:10:00Z");
+  const q = { from: "demo.test", since: 10, after: now - 600_000, domains: ["demo.test"] };
+  const r = (emails: string[]) => ({ emails, name: "", subject: "Re: your code 654321", snippet: "", at: now - 1000 });
+  assertEquals(codeFromRows([r(["no-reply@demo.test"])], q, now), "654321");
+  assertEquals(codeFromRows([r(["no-reply@demo.test", "mallory@evil.test"])], q, now), null);
+  assertEquals(codeFromRows([r([])], q, now), null);
+  assertEquals(codeFromRows([r(["no-reply@demo.test"])], { ...q, domains: undefined }, now), null);
+  assertEquals(codeFromRows([r(["no-reply@demo.test"])], { ...q, domains: [] }, now), null);
+});
+
+Deno.test("SENDER_OK: an address or a multi-label domain only", () => {
+  for (const ok of ["demo.test", "no-reply@demo.test", "mail.demo.co.uk"]) assert(SENDER_OK.test(ok), ok);
+  for (
+    const bad of ["noreply", "-a.com", "a OR b", "-x@demo.test", "demo.test-", ".demo.test", "a@b", "x@-demo.test", ""]
+  ) {
+    assert(!SENDER_OK.test(bad), bad);
+  }
+});
+
+Deno.test("errorFor: a code stop beats a native prompt (never needs-login, never retried)", () => {
+  const e = errorFor("needs-login", "x", 3, false, { human: "email-code", prompt: "confirm" });
+  assertEquals(e.errorInfo.kind, "post-create-code");
+  assertEquals(e.errorInfo.retry, false);
+});
+
+pwTest({
+  name: "playwright mail: a missing code box, or a hidden error template, is the person's / not a refusal",
+  ignore: !HAVE,
+  async fn() {
+    // the code box is there when the code is asked for, then gone: HumanStop, not a plain error
+    await withPage({ "https://clerk.test/**": MINT_PAGE }, async (page) => {
+      await fresh(page);
+      const r = await runPlan(page, clerkPlan(), {
+        mode: "mint",
+        approveMint: () => Promise.resolve(true),
+        emailCode: async () => {
+          await page.evaluate(() => document.querySelector("input")?.remove());
+          return "123456";
+        },
+        stepTimeoutMs: 1500,
+      });
+      assertEquals(r.status, "error");
+      assertEquals(r.human, "email-code");
+      assert(!JSON.stringify(r).includes("123456"));
+      assertEquals(await presses(page), 1);
+    });
+    // a hidden "invalid" template must not read as a refusal of the good code
+    const tpl = MINT_PAGE.replace(
+      "<div id=o></div>",
+      '<div id=o></div><div class="error-tpl" style="display:none">Invalid code, try again</div>',
+    );
+    await withPage({ "https://clerk.test/**": tpl }, async (page) => {
+      await fresh(page);
+      const r = await runPlan(page, clerkPlan(), {
+        mode: "mint",
+        approveMint: () => Promise.resolve(true),
+        emailCode: () => Promise.resolve("123456"),
+      });
+      assertEquals(r.status, "minted");
+    });
+    // a sender that isn't an address or multi-label domain is never passed to the reader
+    let asked = 0;
+    const plan = clerkPlan();
+    // deno-lint-ignore no-explicit-any
+    for (const st of plan.steps as any[]) if (st.op === "gmailCode") st.from = "-evil";
+    await withPage({ "https://clerk.test/**": MINT_PAGE }, async (page) => {
+      await fresh(page);
+      const r = await runPlan(page, plan, {
+        mode: "mint",
+        approveMint: () => Promise.resolve(true),
+        emailCode: () => (asked++, Promise.resolve("123456")),
+      });
+      assertEquals([r.human, asked], ["email-code", 0]);
+    });
+  },
+});
+
+pwTest({
+  name: "playwright mail: captchaShown sees a visible Arkose frame, not an invisible badge",
+  ignore: !HAVE,
+  async fn() {
+    await withPage({
+      "https://demo.test/a":
+        `<!doctype html><div class=g-recaptcha data-size=invisible style="width:5px;height:5px"></div><div data-sitekey=x style="display:none"></div>`,
+      "https://demo.test/b":
+        `<!doctype html><iframe src="https://client-api.arkoselabs.com/x" width=300 height=200></iframe>`,
+    }, async (page) => {
+      await page.goto("https://demo.test/a");
+      assertEquals(await captchaShown(page), false);
+      await page.goto("https://demo.test/b");
+      assertEquals(await captchaShown(page), true);
+    });
+  },
+});
+
+pwTest({
+  name:
+    "playwright mail: a link that redirects to http or off-domain is stopped; a token left in the address is not read",
+  ignore: !HAVE,
+  async fn() {
+    for (const dest of ["http://demo.test/keys", "https://evil.test/x"]) {
+      const out: Any = await (async () => {
+        let o: Any = null;
+        await withPage({
+          "https://demo.test/login": LOGIN,
+          "https://demo.test/keys": KEYS,
+          "https://demo.test/magic*": `<!doctype html><script>location='${dest}'</script>`,
+          "https://evil.test/**": `<!doctype html><title>evil</title>`,
+          "http://demo.test/**": `<!doctype html><title>plain</title>`,
+          "https://mail.google.com/**": (r: Any) =>
+            r.fulfill({ status: 200, contentType: "text/html", body: GMAIL("https://demo.test/magic?token=abcd") }),
+        }, async (page) => {
+          await page.goto("https://demo.test/login");
+          const fns = await loadSigninFns(`${ROOT}/extension`);
+          const tab = () => page.context().newPage();
+          o = await signInSSO(page, plan, fns, {
+            profile: "me@example.org",
+            providers: [],
+            policy: { ...ALLOW, magic_links: true },
+            emailRoute: true,
+            mail: { from: "demo.test", since: 10, link: magicLinkReader(tab, fns, plan.domains, "me@example.org") },
+          });
+        });
+        return o;
+      })();
+      assertEquals(out.ok, false, dest);
+    }
+    // the short token (4 chars) and its encoded form stay in the address: not landed, not read
+    let o: Any = null;
+    await withPage({
+      "https://demo.test/login": LOGIN,
+      "https://demo.test/keys": KEYS,
+      "https://demo.test/magic*": `<!doctype html><script>location='https://demo.test/keys?t=ab%2Bcd%3D%3D'</script>`,
+      "https://mail.google.com/**": (r: Any) =>
+        r.fulfill({
+          status: 200,
+          contentType: "text/html",
+          body: GMAIL("https://demo.test/magic?token=ab%2Bcd%3D%3D"),
+        }),
+    }, async (page) => {
+      await page.goto("https://demo.test/login");
+      const fns = await loadSigninFns(`${ROOT}/extension`);
+      const tab = () => page.context().newPage();
+      o = await signInSSO(page, plan, fns, {
+        profile: "me@example.org",
+        providers: [],
+        policy: { ...ALLOW, magic_links: true },
+        emailRoute: true,
+        mail: { from: "demo.test", since: 10, link: magicLinkReader(tab, fns, plan.domains, "me@example.org") },
+      });
+    });
+    assertEquals(o.ok, false);
+    assertEquals(o.reason, "off-domain");
+  },
 });

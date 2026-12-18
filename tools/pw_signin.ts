@@ -4,7 +4,7 @@
 // a passkey page, a CAPTCHA, broad consent, a password field, an off-domain page. Never types a password; never retries a stop.
 // Kept under tools/ because it builds functions from the extension's source text (the compiled CLI forbids dynamic code).
 import type { PwPage } from "../src/playwright/run.ts";
-import { atLogin, setupPath } from "../src/playwright/run.ts";
+import { atLogin, captchaShown, SENDER_OK, setupPath } from "../src/playwright/run.ts";
 import type { PwPlan } from "../src/playwright/plan.ts";
 import type { MagicFns } from "./pw_gmail.ts";
 import { tagNamed } from "../src/playwright/name_of.ts";
@@ -269,19 +269,25 @@ export async function signInSSO(
       listed: providers,
       domains: plan.domains,
       signup,
-      code,
+      code: where === "site" ? code : null, // a code is typed only into the site's own page
       tried: { ...tried },
       only: mailOk && o.emailRoute ? "auto" : "sso",
       emailCode: mailOk ? { from: o.mail!.from.trim(), ...(o.mail!.since ? { since: o.mail!.since } : {}) } : false,
       discover: false,
       trustedAt: false,
-      policy,
+      // each mail route is open only if its own reader is there: the routine can't start the other one
+      policy: {
+        ...policy,
+        email_codes: policy.email_codes === true && mailOk && !!o.mail?.code,
+        magic_links: policy.magic_links === true && mailOk && !!o.mail?.link,
+      },
     };
     // deno-lint-ignore no-explicit-any
     // a page that is navigating (the provider redirect) rejects the script: look again a few times before giving up
     let r: any = null;
     const before = Date.now(); // taken before any press: the send button's mail can't be older than this
-    for (let k = 0; k < 4 && !r; k++) {
+    // a call that carries a code runs once: a page that dies mid-call is never given the code a second time
+    for (let k = 0; k < (arg.code ? 1 : 4) && !r; k++) {
       if (k) await cur.waitForTimeout(1500).catch(() => {});
       r = await (cur as any).evaluate(`(${fns.signInPage.toString()})(${JSON.stringify(arg)})`).catch(() => null);
     }
@@ -470,19 +476,53 @@ export async function signInSSO(
         }
         tried.link = true;
         route = route ?? "magic-link";
-        // the one link goes into this run's own tab
+        // the one link goes into this run's own tab; every hop of the navigation must be https and on the recipe's domains
+        const hopOk = (u: string) => {
+          try {
+            return new URL(u).protocol === "https:" && fns.signInWhere(u, plan.domains) === "site";
+          } catch {
+            return false;
+          }
+        };
+        let blocked = false;
+        // deno-lint-ignore no-explicit-any
+        const pg = page as any;
+        const guardHop = async (route: any) => {
+          const req = route.request();
+          if (req.isNavigationRequest?.() && req.frame?.() === pg.mainFrame?.() && !hopOk(req.url())) {
+            blocked = true;
+            return await route.abort().catch(() => {});
+          }
+          return await (route.fallback ? route.fallback() : route.continue()).catch(() => {});
+        };
+        await pg.route?.("**/*", guardHop);
         await page.goto(linkUrl.href, { waitUntil: "domcontentloaded" }).catch(() => {});
         cur = page;
         // the token is in the address until the site has taken it: nothing reads or logs the address before it is gone
-        const secrets = [...linkUrl.searchParams.values(), ...linkUrl.pathname.split("/"), linkUrl.hash.slice(1)]
-          .filter((x) => x.length >= 6);
-        const token = (u: string) => u === linkUrl!.href || secrets.some((x) => u.includes(x));
+        const raw = (x: string) => x.replace(/^[?#]/, "").split(/[&=;]/).filter(Boolean);
+        const secrets = new Set<string>();
+        for (const x of [...linkUrl.searchParams.values(), ...raw(linkUrl.search), ...raw(linkUrl.hash)]) {
+          if (x.length >= 4) {
+            secrets.add(x);
+            secrets.add(encodeURIComponent(x));
+          }
+        }
+        // a long path segment is a token too (a short one is a page name)
+        for (const x of linkUrl.pathname.split("/")) if (x.length >= 16) secrets.add(x);
+        const token = (u: string) => {
+          let dec = u;
+          try {
+            dec = decodeURIComponent(u);
+          } catch { /* keep raw */ }
+          return u === linkUrl!.href || [...secrets].some((x) => u.includes(x) || dec.includes(x));
+        };
         let landed2: string | null = null;
-        for (let k = 0; k < 30 && !landed2; k++) {
+        for (let k = 0; k < 30 && !landed2 && !blocked; k++) {
           await page.waitForTimeout(500);
           const u2 = page.url();
-          if (fns.signInWhere(u2, plan.domains) === "site" && !token(u2)) landed2 = "site";
+          if (hopOk(u2) && !token(u2)) landed2 = "site";
         }
+        await Promise.resolve(pg.unroute?.("**/*", guardHop)).catch(() => {});
         if (!landed2) {
           steps.push("mail -> magic-link/stopped (off-domain)");
           return { ok: false, route: r.route, reason: "off-domain", steps };
@@ -831,8 +871,7 @@ export async function finishTermsPage(
   return { found: true, steps, stop: "needs-gesture" };
 }
 
-/** The recipe's sender as a Gmail search term: an address, a domain, never a leading "-" (that would negate the search). */
-export const SENDER_OK = /^[A-Za-z0-9][A-Za-z0-9._-]*(@[A-Za-z0-9.-]+)?$/;
+export { SENDER_OK };
 
 /** A mail reader's stop reason as fixed words only: nothing of a message or an address ever reaches a step or a result. */
 const REASONS = new Set([
@@ -851,13 +890,4 @@ const REASONS = new Set([
 ]);
 export function safeReason(r: unknown): string {
   return typeof r === "string" && REASONS.has(r) ? r : "no-link";
-}
-
-/** A CAPTCHA on the page: no mail is waited for behind one (a hard limit: it is never solved or bypassed). */
-async function captchaShown(page: PwPage): Promise<boolean> {
-  return await page.evaluate(() =>
-    !!document.querySelector(
-      'iframe[src*="captcha" i], iframe[src*="challenges.cloudflare.com"], iframe[title*="captcha" i], .g-recaptcha, .h-captcha, .cf-turnstile, [data-sitekey]',
-    )
-  ).catch(() => false);
 }
