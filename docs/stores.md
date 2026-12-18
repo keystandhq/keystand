@@ -327,6 +327,14 @@ Precedence for the delivery set: `--to` > project (site, then default) > global 
   plus (additive) `read_with[]` on a delivery and `store`, `reason`, `nothing_created`, `safe_to_rerun` (and `where` for
   `name_taken`) on a preflight `needs_human`; exit 0 ok, 2 needs human, 3 partial delivery, 1 error.
 
+## Two-part keys
+
+A key that is an id and a secret ([two-part-keys.md](two-part-keys.md)) is stored as two items in each store: the secret
+as any key, the id as an item of its own with its own marker and id, under the site name `<site>_id`. Only `.env` and
+the recovery store take such a key for now; a get with any other target refuses before anything is made. A store never
+keeps half: when the id can't be written, the secret copy that call wrote is deleted again (by marker and id) and the
+store is pending. The ledger keeps where the id is and its hash, never its value.
+
 ## Adding a store
 
 1. Check the tool's real flags in its official docs; set `verified_docs` (False ⇒ `experimental = True`).
