@@ -28,7 +28,7 @@ export async function logEngineShadow(site: string, lines: ShadowLine[] | undefi
     const at = new Date();
     for (const l of lines) {
       const rec = shadowRecord(site, l, at);
-      if (rec) await append(dir, rec); // the log is off (no file), full or refused: append says false, nothing to say
+      if (rec) await append(dir, { ...rec }); // the log is off (no file), full or refused: append says false, nothing to say
     }
   } catch { /* the log is off, or full: nothing to say */ }
 }
