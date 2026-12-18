@@ -1,13 +1,15 @@
 // The `engine_loop` setting (docs/playwright.md "The engine loop, in shadow"): whether a Playwright run also classifies
 // each page it meets with the look -> classify -> act -> verify loop (src/playwright/loop.ts).
 //   off     the loop is not looked at
-//   shadow  (the default) at each recipe step boundary the loop classifies the page and says what it WOULD do. It clicks
-//           nothing and changes nothing about the run; one line of fixed words and counts goes to the dev log, and only
-//           where ~/.keystand/devlog.jsonl exists
-//   on      the reach loop (src/playwright/reach.ts) also ACTS, strictly bounded and only with reversible moves, in two
-//           places and never at or after the create click: before the first step of a recipe that has no steps of its own
-//           for first-run screens, and once to recover a step whose control was not found or was covered. The shadow line
-//           is still written where the dev log exists. docs/engine-loop.md
+//   shadow  (the default) at each recipe step boundary the loop classifies the page and says what it WOULD do: one line of
+//           fixed words and counts to the dev log, and only where ~/.keystand/devlog.jsonl exists. Since 1.0.38 it also
+//           ACTS as a bounded recovery, with or without a dev log: when a step before the create click could not target
+//           or press its control, or the create button is seen to be covered before anything is pressed on it, the reach
+//           loop (src/playwright/reach.ts) makes a few moves from its narrow table (decline a banner, close or skip by a
+//           plain word, tick a required terms box as the settings allow), then the recipe's step runs. Never once the
+//           create click was tried.
+//   on      the recovery has the loop's whole policy table (generic survey answers, Continue), and the loop also runs
+//           before the first step of a recipe that has no steps of its own for first-run screens. docs/engine-loop.md
 // It is read from the global ~/.keystand/config.json (a hand edit; no command sets it). Anything but those three words,
 // or an unreadable file, reads as `off`: a broken setting is the strictest one. The setting approves nothing.
 const home = () => Deno.env.get("KEYSTAND_HOME") ?? `${Deno.env.get("HOME") ?? Deno.env.get("USERPROFILE")}/.keystand`;
@@ -26,15 +28,15 @@ export function engineLoop(dir: string = home()): EngineLoop {
   return v === "off" || v === "shadow" || v === "on" ? v : "off";
 }
 
-/** What a Playwright run is told (RunOpts.engineLoop), or null when the loop has nothing to do on this machine: `off`, or
- * `shadow` with no dev log to report to. `report`: the dev log exists, so the shadow lines are worth taking. */
+/** What a Playwright run is told (RunOpts.engineLoop), or null when the loop is `off`. `report`: the dev log exists, so
+ * the shadow lines are worth taking; without it the loop still recovers a stuck step and looks at nothing else. */
 export function loopMode(dir?: string): { mode: "shadow" | "on"; report: boolean } | null {
   dir ??= home();
   const v = engineLoop(dir);
   if (v === "off") return null;
   const report = shadowOn(dir);
   if (v === "on") return { mode: "on", report };
-  return report ? { mode: "shadow", report } : null;
+  return { mode: "shadow", report };
 }
 
 /** True when this machine keeps the dev test log (the file exists) and the loop is not off: a run then also looks. */

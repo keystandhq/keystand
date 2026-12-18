@@ -95,7 +95,7 @@ const ORG_HEAD =
  * src/core/consent.ts's to say). */
 export const NEVER_BOX =
   /\b(news ?letter|marketing|promotion|promotional|updates?|offers?|e-?mails?|sms|text messages?|product news|tips|1[368]|21|age|years old|robot|human|remember|trust|keep me|stay signed|subscribe|research|survey|share|contact me)\b/i;
-const PERSON_FIELD =
+export const PERSON_FIELD =
   /\b(first name|last name|full name|your name|surname|given name|family name|job title|your role|role|company( name| size| website)?|employer|organi[sz]ation size|team size|phone|mobile|birth ?(day|date)|date of birth|dob|linkedin|address|zip|postal|street|industry)\b/i;
 const QUESTION =
   /\?\s*$|^(what|which|how|where|who|why|tell us|select (your|the|a|one)|choose (your|the|a|one)|pick (your|the|a|one)|i['’]?m interested|i am interested|what best describes)\b/i;
@@ -180,6 +180,14 @@ export function consentScreenOf(snap: Snap, f: Focus = focusOf(snap)): ConsentSc
     })),
   };
 }
+
+/** The same box once it is ticked. */
+export function tickedTerms(n: SnapNode): boolean {
+  return n.role === "checkbox" && n.ticked === true && termsBoxLabel(n.name);
+}
+/** The way on from a terms box that is ticked: a plain Continue, or the sign-up's own submit. Never "Accept all". */
+export const TERMS_ON =
+  /^(continue|next|confirm|done|finish|get started|(complete|finish|confirm) (sign ?up|registration|your account))$/i;
 
 // ---------- the question model ----------
 export type Topic = "referral" | "use-case" | "role" | "team-size" | "experience" | "opinion" | "person" | "other";
@@ -377,6 +385,11 @@ export function classifyScreen(snap: Snap): Verdict {
     return v("terms", 0.85, "age-box");
   }
   if (f.nodes.some(requiredTerms)) return v("terms", 0.9, "terms-box");
+  // the same page one look later: the box is ticked and its Continue is live (Roboflow's "Confirm Your Account Info",
+  // 2026-12-18). Still the terms screen: the press is what agrees, so it keeps the terms screen's gates.
+  if (f.nodes.some(tickedTerms) && buttons.some((n) => !n.disabled && TERMS_ON.test(n.name.trim()))) {
+    return v("terms", 0.85, "terms-ticked");
+  }
   // a terms screen whose way on is one accept button ("Accept and continue"), nothing to fill in (src/core/consent.ts)
   const cs = consentScreenOf(snap, f);
   const acc = cs.controls.findIndex((c) => c.kind === "button" && !c.disabled && acceptButton(c.label));

@@ -162,8 +162,46 @@ Never a marketing or contact box, never an age, never an option whose words are 
 `engine_loop` in `~/.keystand/config.json` (a hand edit; no command sets it; a bad value reads as `off`).
 
 - `off`: nothing.
+- `shadow` (default): the report, where `~/.keystand/devlog.jsonl` exists, **and the recovery** (since 1.0.38, with or
+  without a dev log).
+- `on`: the recovery has the loop's whole policy table, and the loop also runs before step 0 of a plain recipe.
+
+### The recovery (1.0.38)
+
+On real 1.0.37 runs the shadow report named the screen and the move while the run still failed with "the control was
+there but could not be pressed (covered by an overlay)". So the loop now acts where a recipe's step is stuck:
+
+1. **A step before the create click** (click, fill, hover, select, wait) that failed with `target not found`, `covered`,
+   `could not be pressed`, `did not appear` or `element never appeared`: the loop makes its moves, then the **same step
+   runs once more** and the recipe goes on. Once per step. If the loop made no move, the step's own failure stands.
+2. **The create button, seen to be covered before anything is pressed on it.** This is a look, not a press: the
+   covered-control resolver goes first, what it leaves goes to the loop, once. Then the create press happens once, as
+   always. Once the create click was tried, nothing here runs again: a failure at or after it is never recovered.
+
+Never once an emailed code is in play, never off the recipe's domains, never in a revoke.
+
+In `shadow` the recovery has a **narrow table** (`RECOVER_ACTS`), 4 moves a recovery, 12 a run:
+
+| Screen                                                    | The recovery                                                                                                                                                                                                                |
+| --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| cookie banner                                             | decline only; one that only offers accept ends the run as `banner-accept-only`                                                                                                                                              |
+| first-run, welcome, promo cover                           | close or skip, only by a plain word (`PLAIN_AWAY`: close, dismiss, skip, skip for now, not now, later, maybe later, no thanks, x) and only when the screen does not ask about the person (a name, role, company, team size) |
+| required terms box                                        | ticked only with `sign_up` and `accept_terms`; then that form's own Continue, once                                                                                                                                          |
+| a question, a Continue-only welcome, an unknown page      | nothing: no answer is chosen, no dropdown opened, no Continue, no navigation                                                                                                                                                |
+| CAPTCHA, phone, card, passkey, password, person's details | nothing: the step's own failure stands (in `on` the run ends for a person, naming the kind)                                                                                                                                 |
+
+Never a marketing box, an age box or a robot box; never Cancel; never a create, delete, pay or accept control.
+
+`on` adds, for the recovery and before step 0 of a plain recipe (`plainReach`: steps before the create click are only
+goto, wait, plain click and fill, none optional; 83 of 118 recipes when measured at 1.0.37's lock): the generic survey
+answers, Continue, and going to the recipe's keys page.
+
+The run's log gets a `reach` line each time (`fallback: 1 moves, ended reached-keys-page`), and the dev log an
+`engine-reach` record. The setting approves nothing: the create click still needs its approval, a terms box still needs
+`sign_up` and `accept_terms`.
+
 - `shadow` (default): report only, and only where `~/.keystand/devlog.jsonl` exists.
-- `on`: the loop also acts, in two places and never at or after the create click:
+- `on`: the loop also acts, in three places and never at or after the create click:
   1. **Before step 0, for a plain recipe** (`plainReach`): one whose steps before the create click are only goto, wait,
      plain click and fill, none optional. 83 of the 118 recipes at the locked commit. A recipe that carries its own
      optional steps for first-run screens keeps them and does not get this.
@@ -172,7 +210,17 @@ Never a marketing or contact box, never an age, never an option whose words are 
      goes on. If the loop made no move, the step's own failure stands. Never the create click, never after it, never
      once an emailed code is in play.
 
-  One budget of 12 moves covers the whole run. The run's log gets a `reach` line each time
+  3. **As the finisher of a sign-up** (`src/playwright/signup_reach.ts`, added 2026-12-18 after six near-passes): the
+     sign-in routine stopped on a page of the site's own with one of its soft reasons (`no-route`, `sso-no-effect`,
+     `signup-form`, `too-many-steps`, `no-submit`, `terms-not-signup`), and the welcome answers and the "Complete
+     signup" page had nothing for it. The loop gets that page, at most twice a run, 12 moves each: a required terms box
+     is ticked and the page's one Continue pressed (`terms-ticked`), a sign-up's own submit is pressed (`signup-submit`:
+     "Complete sign up"), a survey gets its generic answer. A terms tick, the Continue after it and a sign-up submit all
+     need `sign_up` AND `accept_terms`, and are written to the run's steps as `site -> terms/clicked`, so the terms
+     record and the account outcome read them. Never after a stop that is a person's (captcha, passkey, phone, password,
+     consent), never on a provider's page, nothing typed. Then the recipe runs again.
+
+  One budget of 12 moves covers places 1 and 2. The run's log gets a `reach` line each time
   (`start: 1 moves, ended
   reached-keys-page`), and the dev log an `engine-reach` record.
 
@@ -213,6 +261,8 @@ the next 50 runs the numbers to watch are `falsestop` (must be 0 before `on` is 
 
 - No live site and no paired Chrome was touched. Everything above is fake pages in a throwaway Chrome and fixtures.
 - The aria snapshot through the Playwright Extension bridge is unproven (see the table above).
-- `on` has never run on a real site. No site counts as working because of it.
+- The recovery and `on` have never acted on a real site: the three screens it was built for (a first-run dialog over a
+  tokens page, a terms dialog over a create button, an accept-only cookie banner) are stand-in pages shaped from the
+  shadow report's words, not the sites' own pages. No site counts as working because of it.
 - No network alarm during reach (a non-GET to a key or billing path), no `settle()` on quiet network: fixed short waits.
 - `create-org` is never answered (no name is typed). A survey answer that opens a required text box ends the loop.

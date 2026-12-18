@@ -28,7 +28,9 @@ import { ADVANCE, isApplication, isWaitlist, nextMove, SKIP, STAY, welcomeValues
 import { urlOn } from "../src/core/pyurl.ts";
 import { defaultLabel } from "../src/core/labels.ts";
 import * as fs from "../src/core/fs.ts";
-import { loopMode } from "../src/core/engineloop.ts";
+import { loopMode, shadowOn } from "../src/core/engineloop.ts";
+import { type FinishOut, finishSignUp, SOFT_STOP } from "../src/playwright/signup_reach.ts";
+import { pageIO, type ReachPage } from "../src/playwright/reach_page.ts";
 import { logEngineShadow } from "../src/playwright/loop_log.ts";
 import { saveTermsRecord, type TermsRecord, termsWatch } from "../src/playwright/terms_record.ts";
 
@@ -71,6 +73,8 @@ export interface GetOpts {
   session?: Session;
   /** the fetch the recipe check uses (tests inject a fake) */
   fetchFn?: typeof fetch;
+  /** dev tools and tests only: the engine_loop mode for this run instead of the one in ~/.keystand/config.json */
+  engineLoop?: "off" | "shadow" | "on";
 }
 export interface GetResult {
   listUrl?: string;
@@ -222,7 +226,33 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
           }
           : {}),
       });
-    const loop = loopMode();
+    const loop = o.engineLoop
+      ? (o.engineLoop === "off" ? null : { mode: o.engineLoop, report: shadowOn() })
+      : loopMode();
+    // engine_loop on: the sign-in routine stopped on a page of the site's own that it has no route for (a new account's
+    // "Complete sign up", a terms box over a Continue, a welcome question). The reach loop gets it, at most twice a run:
+    // the fixed policy table, the person's sign_up and accept_terms as gates, nothing typed, never the provider's page.
+    let finishLeft = 2;
+    const finish = async (): Promise<FinishOut | null> => {
+      // deno-lint-ignore no-explicit-any
+      const p = () => s.page as any as ReachPage;
+      if (loop?.mode !== "on" || finishLeft <= 0 || !o.profileEmail || !urlOn(p().url(), plan.domains)) return null;
+      finishLeft--;
+      await observe(s.page);
+      const keysPage = plan.keysPage ?? plan.startUrl;
+      return await finishSignUp(
+        pageIO(p, { domains: plan.domains, keysPage }),
+        {
+          settings: {
+            sign_in: o.policy?.sign_in === true,
+            sign_up: o.policy?.sign_up === true,
+            accept_terms: o.policy?.accept_terms === true,
+          },
+          domains: plan.domains,
+          keysPage,
+        },
+      );
+    };
     const signupForm = async (page: unknown): Promise<string[]> =>
       o.policy?.sign_up && o.policy.accept_terms && o.profileEmail
         ? (await observe(page), await finishSignupForm(page as FormPage, plan.domains, o.profileEmail))
@@ -250,7 +280,14 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
         // deno-lint-ignore no-explicit-any
         ? await answerWelcome(s.page as any, plan.domains, o.profileEmail, !!o.policy.accept_terms, observe, o.policy)
         : [];
-      if (!si.ok && !form.length) {
+      // a sign-up's last step that the routine has no route for: first the one page the default path knows (a "Complete
+      // sign up" button over its terms), then, with engine_loop on, the reach loop
+      const soft = !si.ok && !form.length && SOFT_STOP.test(si.reason ?? "");
+      const last = soft ? (await observe(s.page), await finishTermsPage(s.page, plan.domains, fns, o.policy)) : null;
+      const lastDone = !!last && last.found && !last.stop;
+      const fin0 = soft && !lastDone ? await finish() : null;
+      const fin = lastDone && last.found ? { moved: true, steps: last.steps } : fin0;
+      if (!si.ok && !form.length && !fin?.moved) {
         // for people working on recipes, like a failed run below: the screen sign-in gave up on
         const where = Deno.env.get("KEYSTAND_PW_WHERE") === "1"
           // deno-lint-ignore no-explicit-any
@@ -263,14 +300,14 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
           status: "signin-stopped",
           detail: si.reason,
           steps: si.steps.length,
-          signin: si.steps,
+          signin: [...si.steps, ...(fin?.steps ?? [])],
           termsSeen: watch.record(si.steps, false) ?? undefined,
           ...(where ? { where } : {}),
         };
       }
       const made = await signupForm(s.page);
       r = await run();
-      signin = [...si.steps, ...form.map((m) => `welcome: ${m}`), ...made];
+      signin = [...si.steps, ...form.map((m) => `welcome: ${m}`), ...(fin?.steps ?? []), ...made];
       // some sites draw the keys page for a moment and only then send a new account to their terms (Voyage): the same
       // routine gets one more look, still as this run's sign-up. Nothing has been created: a run is never signed out after its create click
       if (r.status === "needs-login" && si.steps.some((x) => /sso\/(clicked|native-click)/.test(x))) {
@@ -287,6 +324,11 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
         if (again.ok) {
           signin = [...signin, ...await signupForm(s.page)];
           r = await run();
+        } else if (SOFT_STOP.test(again.reason ?? "")) {
+          // the second look found no route either (Roboflow's "Confirm Your Account Info": one terms box over a Continue)
+          const fin2 = await finish();
+          if (fin2) signin = [...signin, ...fin2.steps];
+          if (fin2?.moved) r = await run();
         }
       }
     }
@@ -590,11 +632,11 @@ if (import.meta.main) {
   const site = a.find((x) =>
     !x.startsWith("--") && a[a.indexOf(x) - 1] !== "--label" && a[a.indexOf(x) - 1] !== "--profile" &&
     a[a.indexOf(x) - 1] !== "--perm" && a[a.indexOf(x) - 1] !== "--chrome-dir" &&
-    a[a.indexOf(x) - 1] !== "--profile-dir"
+    a[a.indexOf(x) - 1] !== "--profile-dir" && a[a.indexOf(x) - 1] !== "--engine-loop"
   );
   if (!site) {
     console.error(
-      "usage: pw_get.ts <site> [--label L] [--fresh|--extension] [--profile EMAIL] [--profile-dir FOLDER] [--chrome-dir DIR] [--perm P]... [--yes]",
+      "usage: pw_get.ts <site> [--label L] [--fresh|--extension] [--profile EMAIL] [--profile-dir FOLDER] [--chrome-dir DIR] [--perm P]... [--engine-loop on|shadow|off] [--yes]",
     );
     Deno.exit(2);
   }
@@ -623,6 +665,10 @@ if (import.meta.main) {
     scopes: Object.keys(scopes).length ? scopes : undefined,
     mint: a.includes("--yes"),
     keepTabOnFailure: a.includes("--extension"),
+    // --engine-loop on|shadow|off: this run only (working on a recipe); a helper job reads the person's own setting
+    ...(/^(on|shadow|off)$/.test(flag("--engine-loop") ?? "")
+      ? { engineLoop: flag("--engine-loop") as "on" | "shadow" | "off" }
+      : {}),
   });
   if (r.termsSeen) await saveTermsRecord(home, site, r.termsSeen);
   console.log(JSON.stringify(r, null, 2));

@@ -23,10 +23,22 @@ const withReveal = (rv: unknown) => {
 };
 
 Deno.test("confirmType: lint (a fixed word or the key's own name, needs a confirmButton) and engine 7", () => {
-  for (const ok of ["{label}", "{siteLabel}", "DELETE", "Delete"]) {
+  for (const ok of ["{label}", "{siteLabel}", "DELETE", "Delete", "delete it", "revoke API key"]) {
     assertEquals(errs(recipe({ confirmType: ok })), [], ok);
   }
-  for (const bad of ["delete it", "DELETE!", "x".repeat(21), "{name}", "", 3, "someone@example.com"]) {
+  for (
+    const bad of [
+      "delete 2 keys",
+      "a  b",
+      "one two three four five six seven",
+      "DELETE!",
+      "x".repeat(21),
+      "{name}",
+      "",
+      3,
+      "someone@example.com",
+    ]
+  ) {
     assert(errs(recipe({ confirmType: bad })).some((x: string) => x.includes("confirmType")), String(bad));
   }
   assert(

@@ -20,6 +20,7 @@ import {
   FORM_SUBMIT,
   MIN_CONF,
   NEVER_BOX,
+  PERSON_FIELD,
   PROVIDERS,
   providersOf,
   type Question,
@@ -27,6 +28,8 @@ import {
   requiredTerms,
   type ScreenKind,
   SIGNUP_SUBMIT,
+  TERMS_ON,
+  tickedTerms,
   type Verdict,
 } from "./screen.ts";
 
@@ -104,6 +107,15 @@ const DECLINE =
 const ACCEPT = /\b(accept|agree|allow|ok|okay|got it|i understand|yes|enable|consent)\b/i;
 const CLOSE =
   /^(close( dialog| modal| this)?|dismiss|not now|no,? thanks|maybe later|later|cancel|×|✕|x|skip( for now| tour| this)?)$/i;
+/** The plain words for "not this, not now": the only controls a recovery closes or skips with. No Cancel (it can undo
+ * the form under the cover), no Continue, nothing that answers. */
+export const PLAIN_AWAY =
+  /^(close( dialog| modal| this( dialog)?)?|dismiss|skip( for now| tour| this)?|not now|later|maybe later|no,? thanks|×|✕|x)$/i;
+/** What a recovery may do (RunOpts.engineLoop, mode shadow): decline a banner, close or skip by a plain word, tick a
+ * required terms box. No answer is chosen, nothing is opened, no Continue, no navigation. */
+export const RECOVER_ACTS: readonly Act[] = ["decline", "close", "skip", "tick"];
+/** Moves per recovery (the run's budget of MAX_MOVES still holds over all of them). */
+export const RECOVER_MOVES = 4;
 const SIGN_UP_PAGE = /\b(sign ?up|create (an |your )?account|register|join)\b|\/(sign-?up|register|join)\b/i;
 
 /** The fixed policy: what the loop may do on each kind of screen, or the stop it ends with. Nothing outside this table is
@@ -123,7 +135,7 @@ export const POLICY: Record<ScreenKind, { does: Act[]; stop?: ReachStop; gate?: 
   "error": { does: [], stop: "error" },
   "create-key-dialog": { does: [], stop: "reached-create-dialog" },
   "person-question": { does: [], stop: "person-question" },
-  "terms": { does: ["tick", "accept"], stop: "person-question", gate: ["sign_up", "accept_terms"] },
+  "terms": { does: ["tick", "accept", "advance"], stop: "person-question", gate: ["sign_up", "accept_terms"] },
   "create-org": { does: ["skip"], stop: "create-org" },
   "survey": { does: ["skip", "choose", "open", "advance"] },
   "blocked-by-cover": { does: ["close"] },
@@ -151,6 +163,10 @@ export interface ReachCtx {
   /** may the loop press the site's provider button itself? Off: a sign-in screen ends the loop with `sign-in`, and the
    * runner's own sign-in routine takes it (a provider's page is never driven by raw moves). */
   providerPress?: boolean;
+  /** the recovery's narrower table: only these acts, close and skip only by a plain word (PLAIN_AWAY) and never on a
+   * screen that asks about the person. One exception: after the loop itself ticked a required terms box (so `sign_up`
+   * and `accept_terms` are both on), that form's own way on may be pressed. */
+  only?: readonly Act[];
 }
 
 export interface ReachMove {
@@ -174,8 +190,17 @@ export interface ReachDecision {
 export interface ReachMemo {
   chosen: string[];
   gotos: number;
+  /** required terms boxes the loop ticked in this run of it */
+  ticked?: number;
 }
-export const newMemo = (): ReachMemo => ({ chosen: [], gotos: 0 });
+export const newMemo = (): ReachMemo => ({ chosen: [], gotos: 0, ticked: 0 });
+
+/** Is this screen asking about the person (a name, a role, a company, a team size)? Then a recovery leaves it alone. */
+function asksPerson(snap: Snap): boolean {
+  const f = focusOf(snap);
+  return f.nodes.some((n) => (n.role === "textbox" || n.role === "combobox") && PERSON_FIELD.test(n.name)) ||
+    readQuestions(snap, f).some((q) => q.topic === "person" || q.topic === "role" || q.topic === "team-size");
+}
 
 const clean = (s: string) => s.replace(/\s+/g, " ").trim().replace(/[\s⌘⌥⇧↵⏎→›»]+$/u, "");
 const usable = (n: SnapNode) => !n.disabled && !!n.name && !NEVER_PRESS.test(n.name);
@@ -302,13 +327,20 @@ export function decideReach(
         const cs = consentScreenOf(snap, f);
         const s = { sign_up: true, accept_terms: true, age_confirmed: ctx.settings.age_confirmed === true };
         const ds = cs.controls.map((c, i) => c.kind === "checkbox" && !c.ticked ? decideControl(cs, i, s) : null);
-        // an age box the person's consent does not cover is theirs: nothing on the screen is touched
-        if (ds.some((d) => d?.kind === "age" && d.act !== "tick")) return stop(vd, "person-question");
+        // a REQUIRED age box the person's consent does not cover is theirs: nothing on the screen is touched (an optional
+        // one is simply left alone)
+        if (ds.some((d, j) => d?.kind === "age" && d.act !== "tick" && cs.controls[j].required)) {
+          return stop(vd, "person-question");
+        }
         const i = ds.findIndex((d) => d?.act === "tick" && !d.bundled);
         if (i >= 0) return move(vd, "tick", ds[i]!.kind === "age" ? "age-statement" : "terms-box", cs.at[i]);
         const b = cs.controls.findIndex((c) => c.kind === "button" && !c.disabled && acceptButton(c.label));
         if (b >= 0 && decideControl(cs, b, s).act === "press") return move(vd, "accept", "accept-button", cs.at[b]);
-        return stop(vd, "no-safe-move");
+        // every terms box is ticked: the one way on, whose press is the agreement (the gates above are both on)
+        const on = f.nodes.filter((n) => n.role === "button" && usable(n) && TERMS_ON.test(clean(n.name)));
+        return f.nodes.some(tickedTerms) && on.length === 1
+          ? move(vd, "advance", "terms-continue", on[0])
+          : stop(vd, "no-safe-move");
       }
       case "create-org": {
         const s = wayOn(f.nodes, "skip");
@@ -336,9 +368,12 @@ export function decideReach(
         const plain = f.nodes.filter((n) => !FORM_SUBMIT.test(clean(n.name)));
         const s = wayOn(plain, "skip") ?? wayOn(plain, "advance");
         if (!s) return stop(vd, "no-safe-move");
-        // the submit of a sign-up form makes the account: only where the person allowed sign-ups
-        if (SIGNUP_SUBMIT.test(clean(s.name)) && ctx.settings.sign_up !== true) {
-          return stop(vd, "blocked-by-setting", "sign_up");
+        // the submit of a sign-up form makes the account and agrees to the site's terms ("By clicking Complete sign up
+        // you agree to...", Soniox): only where the person allowed sign-ups AND accepting terms
+        if (SIGNUP_SUBMIT.test(clean(s.name))) {
+          if (ctx.settings.sign_up !== true) return stop(vd, "blocked-by-setting", "sign_up");
+          if (ctx.settings.accept_terms !== true) return stop(vd, "blocked-by-setting", "accept_terms");
+          return move(vd, "advance", "signup-submit", s);
         }
         return move(vd, SKIP.test(clean(s.name)) ? "skip" : "advance", "way-on", s);
       }
@@ -354,6 +389,17 @@ export function decideReach(
     }
   })();
   if (d.move && !allowed(vd.kind, d.move)) return stop(vd, "never-press");
+  if (d.move && ctx.only) {
+    const a = d.move.act;
+    // the ticked terms screen is its own kind now ("terms", rule terms-ticked); a sign-up form reads as "welcome"
+    const afterTick = a === "advance" && (vd.kind === "welcome" || vd.kind === "terms") && (memo.ticked ?? 0) > 0 &&
+      ctx.settings.sign_up === true && ctx.settings.accept_terms === true;
+    if (!ctx.only.includes(a) && !afterTick) return stop(vd, "no-safe-move");
+    if (a === "close" || a === "skip") {
+      if (!PLAIN_AWAY.test(clean(d.move.node?.name ?? ""))) return stop(vd, "no-safe-move");
+      if (asksPerson(snap)) return stop(vd, "person-question");
+    }
+  }
   return d;
 }
 
@@ -441,6 +487,7 @@ export async function runReach(io: ReachIO, ctx: ReachCtx, max = MAX_MOVES): Pro
     ) trial = true;
     if (d.move.act === "choose" && d.move.node) memo.chosen.push(d.move.node.name);
     if (d.move.act === "goto-keys") memo.gotos++;
+    if (d.move.act === "tick") memo.ticked = (memo.ticked ?? 0) + 1;
     await io.settle?.()?.catch(() => {});
     const next = await io.look();
     if (!next) return { stop: "unread", kind: "unread", moves, conf: 0 };

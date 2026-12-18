@@ -58,6 +58,42 @@
         "[2] checkbox \"I confirm that I am 18 years of age or older\" unticked required",
         "[3] button \"Complete sign up\" disabled"
       ]
+    },
+    {
+      "name": "roboflow live 2026-12-18: confirm your account info, box unticked",
+      "host": "app.example.test",
+      "path": "/login",
+      "lines": [
+        "heading \"Confirm Your Account Info\"",
+        "text \"I agree to the\"",
+        "[1] link \"Example\"",
+        "[2] checkbox \"I agree to the Terms of Service, Credit Terms and Privacy Policy\" unticked",
+        "[3] link \"Terms of Service\"",
+        "[4] link \"Credit Terms\"",
+        "[5] link \"Privacy Policy\"",
+        "[6] button \"Cancel\"",
+        "[7] button \"Continue\" disabled",
+        "[8] link \"Forum\"",
+        "[9] link \"Status\""
+      ]
+    },
+    {
+      "name": "roboflow live 2026-12-18: the same page once the box is ticked",
+      "host": "app.example.test",
+      "path": "/login",
+      "lines": [
+        "heading \"Confirm Your Account Info\"",
+        "text \"I agree to the\"",
+        "[1] link \"Example\"",
+        "[2] checkbox \"I agree to the Terms of Service, Credit Terms and Privacy Policy\" ticked",
+        "[3] link \"Terms of Service\"",
+        "[4] link \"Credit Terms\"",
+        "[5] link \"Privacy Policy\"",
+        "[6] button \"Cancel\"",
+        "[7] button \"Continue\"",
+        "[8] link \"Forum\"",
+        "[9] link \"Status\""
+      ]
     }
   ]
 }

@@ -64,6 +64,22 @@
         "[3] button \"Close\" (dialog \"Sign in\")",
         "[4] link \"Docs\""
       ]
+    },
+    {
+      "name": "hunter live 2026-12-18: welcome back, the provider button led by its logo's alt",
+      "host": "example.test",
+      "path": "/users/sign_in",
+      "lines": [
+        "heading \"Welcome back\"",
+        "text \"New to Example?\"",
+        "[1] link \"Create a free account →\"",
+        "[2] button \"Google Sign in with Google\"",
+        "[3] textbox \"Email address\" type=email empty required",
+        "[4] textbox \"Password\" type=password empty required",
+        "[5] button \"Toggle password visibility\"",
+        "[6] button \"Sign in\"",
+        "[7] link \"Forgot your password?\""
+      ]
     }
   ]
 }

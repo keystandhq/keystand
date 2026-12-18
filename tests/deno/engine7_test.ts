@@ -68,10 +68,17 @@ async function variants(): Promise<[string | null, Obj][]> {
 Deno.test("engine 7 fields: TS lint_v1 == Python lint_recipe (frozen) on every variant", async () => {
   const c = await variants();
   const py = await frozenAll<[string[], string[]]>("engine7_test", "lintobj", c);
-  c.forEach(([site, r], i) => assertEquals(lintV1(r, site), py[i], JSON.stringify(r.revoke ?? r.steps)));
+  // One answer differs on purpose since 2026-12-18: a confirm may ask for a few fixed words ("revoke API key", Gladia),
+  // which the frozen Python lint, older than that, still refuses. Everything else is the same, word for word.
+  const words = (r: Obj) =>
+    typeof r.revoke?.confirmType === "string" && /^[A-Za-z]+( [A-Za-z]+)+$/.test(r.revoke.confirmType);
+  c.forEach(([site, r], i) =>
+    assertEquals(lintV1(r, site), words(r) ? [[], py[i][1]] : py[i], JSON.stringify(r.revoke ?? r.steps))
+  );
   // spot checks of the verdicts themselves
   assertEquals(lintV1(c[0][1])[0], []);
-  assert(lintV1(c[4][1])[0].some((e) => e.includes("revoke.confirmType")));
+  assertEquals(lintV1(c[4][1])[0], []); // "delete it": a few fixed words
+  assert(lintV1(c[5][1])[0].some((e) => e.includes("revoke.confirmType")));
 });
 
 Deno.test("engine 7 fields: minEngine 7 in TS and Python (frozen); nothing else moves", async () => {

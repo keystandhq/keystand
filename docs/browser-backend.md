@@ -148,9 +148,10 @@ from the environment or Doppler has no profile on it, so it is only used for the
 ## Tabs
 
 A Playwright run ends with its own tabs closed: the one it connected in, pop-ups, and any tab those opened, whether it
-finished, failed or timed out. Only a run that leaves the person something to do in the page (a sign-in, a native prompt,
-a failure or timeout at or after the create click, where the key may be showing) keeps one tab, the one it stopped on.
-Each run's tab group has its own title (`keystand: <site> <id>`: the extension hands a left-behind group over only when
-exactly one has the title asked for) and is noted in `~/.keystand/playwright-tabs/`, so the next run for that site in the
-same Chrome profile closes a kept tab, or everything a killed runner left, before it starts (with a paired token). Tabs
-the run didn't open are never shown to it. `tests/deno/pw_tabs_real_test.ts` runs this against the real extension.
+finished, failed or timed out. Only a run that leaves the person something to do in the page (a sign-in, a native
+prompt, a failure or timeout at or after the create click, where the key may be showing) keeps one tab, the one it
+stopped on. Each run's tab group has its own title (`keystand: <site> <id>`: the extension hands a left-behind group
+over only when exactly one has the title asked for) and is noted in `~/.keystand/playwright-tabs/`, so the next run for
+that site in the same Chrome profile closes a kept tab, or everything a killed runner left, before it starts (with a
+paired token). Tabs the run didn't open are never shown to it. `tests/deno/pw_tabs_real_test.ts` runs this against the
+real extension.
