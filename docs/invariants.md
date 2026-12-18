@@ -214,6 +214,12 @@ does them; the Playwright runner keeps the same recipe rules itself ([browser-ba
   must show our name or masked display), never another row's name or mask or several keys; exactly one confirm button
   (not a link, not in the nav) inside one form is pressed once (a lost answer after the press is uncertain, never
   repeated); the row must then be gone from the keys list itself (an empty page elsewhere proves nothing).
+- `revoke.rowOpen` + `revoke.after` (engine 14, Playwright only; the extension refuses it by name): our row is found
+  and approved by exactly the rules above; `rowOpen` (never destructive wording) is pressed once in THAT row. Before
+  every click in `after` the page must show our key (name, mask or an id its row showed) and no other row's name or mask
+  (in the open dialog, when there is one), each click is the one visible control of that name, a native confirm is OK
+  only on `nativeConfirm`'s text, nothing is retried, and a refusal or missing control stops with nothing more pressed.
+  The keys list is loaded again and the same gone proof applies.
 - `revoke`: the website first (stop if it fails), then every store pointer, recovery store last. A one-key site
   (`oneKey`) `rotate`s the other way round: pending ledger row, the site row only (every store copy stays), then the new
   key through `create`, its check, its delivery, and only then the old key's copies are cleared. A failed revoke makes

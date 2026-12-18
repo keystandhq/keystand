@@ -789,7 +789,15 @@ function selectorsOf(
     const x = isObj(extrasOf(s)) ? extrasOf(s) : holder;
     push(`${base}.expect`, x.expect, false, false);
   });
-  if (isObj(r.revoke)) push("revoke.rowButtonSelector", r.revoke.rowButtonSelector, true, false);
+  if (isObj(r.revoke)) {
+    push("revoke.rowButtonSelector", r.revoke.rowButtonSelector, true, false);
+    // a multi-page revoke's controls (rowOpen, after[].click): the same selectors, all in revoke
+    if (isObj(r.revoke.rowOpen)) push("revoke.rowOpen.selector", r.revoke.rowOpen.selector, true, false);
+    (Array.isArray(r.revoke.after) ? r.revoke.after : []).forEach((st: unknown, i: number) => {
+      const c = isObj(st) ? st.click : null;
+      if (isObj(c)) push(`revoke.after[${i}].click.selector`, c.selector, true, false);
+    });
+  }
   return out;
 }
 
@@ -825,6 +833,18 @@ function labelsOf(r: Obj): { path: string; value: string; revoke: boolean; mint:
     for (const k of ["rowButton", "menuItem", "confirmButton", "nativeConfirm", "rowText"]) {
       for (const t of alts(r.revoke[k])) out.push({ path: `revoke.${k}`, value: t, revoke: true, mint: false });
     }
+    const hop = (path: string, v: unknown) => {
+      if (isStr(v)) out.push({ path, value: v, revoke: true, mint: false });
+      else if (isObj(v)) {
+        for (const k of ["text", "textRe"]) {
+          if (isStr(v[k])) out.push({ path: `${path}.${k}`, value: v[k], revoke: true, mint: false });
+        }
+      }
+    };
+    hop("revoke.rowOpen", r.revoke.rowOpen);
+    (Array.isArray(r.revoke.after) ? r.revoke.after : []).forEach((st: unknown, i: number) =>
+      hop(`revoke.after[${i}].click`, isObj(st) ? st.click : null)
+    );
   }
   return out;
 }

@@ -156,6 +156,79 @@ export function unsupportedProblem(v: unknown): string | null {
   if (/[.!?]\s+\S/.test(v)) return "one sentence";
   return null;
 }
+/** A revoke that goes through several pages (engine 14, Playwright only): `rowOpen` is the control inside OUR row that opens
+ * the key's own page or panel (text, textRe or selector), `after` the 1 to 4 single clicks made there in order, the last of
+ * which confirms. Written as `{click: "Edit"}` (a label) or `{click: {text|textRe|selector}}`. Returns the problems. */
+export const MULTI_HOP_MAX = 4;
+export function hopTarget(v: unknown): { text?: string; textRe?: string; selector?: string } | null {
+  if (isStr(v)) return { text: v };
+  if (!isObj(v)) return null;
+  const ks = Object.keys(v);
+  if (ks.length !== 1 || !["text", "textRe", "selector"].includes(ks[0]) || !isStr(v[ks[0]])) return null;
+  return { [ks[0]]: v[ks[0]] } as { text?: string; textRe?: string; selector?: string };
+}
+export function multiHopProblems(rv: Obj): string[] {
+  const E: string[] = [];
+  const one = (where: string, v: unknown) => {
+    const t = hopTarget(v);
+    if (!t) {
+      E.push(`${where}: a label, or an object with exactly one of text, textRe or selector`);
+      return;
+    }
+    if (t.text !== undefined && (!t.text.trim() || plen(t.text) > 80)) E.push(`${where}.text: 1 to 80 characters`);
+    if (t.textRe !== undefined) {
+      const prob = regexProblem(t.textRe);
+      if (prob) E.push(`${where}.textRe: ${prob}`);
+    }
+    if (t.selector !== undefined) {
+      const prob = rowSelectorProblem(t.selector);
+      if (prob) E.push(`${where}.selector: ${prob}`);
+    }
+    for (const w of [t.text, t.textRe].filter(isStr)) {
+      if (revokesMany(w)) {
+        E.push(`${where}: '${w}' revokes or deletes more than one key; a revoke is one key's own row`);
+      }
+    }
+  };
+  const ro = rv.rowOpen;
+  if (!isObj(ro)) E.push("revoke.rowOpen: an object with exactly one of text, textRe or selector");
+  else {
+    one("revoke.rowOpen", ro);
+    // opening the key's page is never the delete itself: wording like that belongs in `after`
+    for (const w of [ro.text, ro.textRe].filter(isStr)) {
+      if (DESTRUCTIVE_RE.test(w)) E.push(`revoke.rowOpen: '${w}' is destructive wording; it only opens the key's page`);
+    }
+  }
+  const af = rv.after;
+  if (!Array.isArray(af) || af.length < 1 || af.length > MULTI_HOP_MAX) {
+    E.push(`revoke.after: 1 to ${MULTI_HOP_MAX} clicks, the last one the confirm`);
+  } else {
+    af.forEach((st, i) => {
+      if (!isObj(st) || Object.keys(st).join() !== "click") E.push(`revoke.after[${i}]: exactly {"click": ...}`);
+      else one(`revoke.after[${i}].click`, st.click);
+    });
+  }
+  for (
+    const k of [
+      "rowButton",
+      "rowButtonSelector",
+      "menuItem",
+      "confirmButton",
+      "confirmType",
+      "mode",
+      "confirmPageText",
+      "inlineConfirm",
+      "overlayConfirm",
+      "expire",
+      "goneStatus",
+    ]
+  ) {
+    if (rv[k] !== undefined && rv[k] !== null) {
+      E.push(`revoke.rowOpen: not with ${k} (the clicks of a multi-page revoke are rowOpen and after)`);
+    }
+  }
+  return E;
+}
 export const EMAIL_VERIFY_KEYS = new Set(["method", "from", "note"]);
 export const REVOKE_KEYS = new Set([
   "unsupported",
@@ -174,6 +247,8 @@ export const REVOKE_KEYS = new Set([
   "expire",
   "mode",
   "confirmPageText",
+  "rowOpen",
+  "after",
   "note",
 ]);
 /** `create` (engine 12): how a one-key site's key is made for a rotation (revoke first, then create). */
@@ -913,7 +988,12 @@ export function lintTail(c: Ctx): void {
           const prob = rowSelectorProblem(sel);
           if (prob) E.push(`revoke.rowButtonSelector: ${prob}`);
         }
-        if ((sel === undefined || sel === null) && (!truthy(rv.rowButton) || labelProblem(rv.rowButton))) {
+        const multiHop = rv.rowOpen !== undefined && rv.rowOpen !== null;
+        if (multiHop) E.push(...multiHopProblems(rv));
+        else if (rv.after !== undefined && rv.after !== null) E.push("revoke.after: only with revoke.rowOpen");
+        if (
+          !multiHop && (sel === undefined || sel === null) && (!truthy(rv.rowButton) || labelProblem(rv.rowButton))
+        ) {
           if (c.r.kind !== "api") {
             E.push("revoke.rowButton: required (a string or a list of strings) unless rowButtonSelector is given");
           }

@@ -1153,7 +1153,9 @@ async function revokeOnSiteRun(
     pwProfile = p.profile;
   }
   if (!pwBrowser) {
-    const only = ["expire", "goneStatus", "inlineConfirm", "overlayConfirm"].filter((f) => rargs![f]);
+    const only = ["expire", "goneStatus", "inlineConfirm", "overlayConfirm", "rowOpen", "after"].filter((f) =>
+      rargs![f]
+    );
     if (only.length) {
       return [409, {
         error: `this site's revoke (${

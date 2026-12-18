@@ -25,8 +25,13 @@ export interface Revoke {
   mode?: "page";
   /** engine 12: anchored regex a short block of the confirm page must match in full (mode page) */
   confirmPageText?: string;
+  /** engine 14 (Playwright only): the control in OUR row that opens the key's own page or panel (a link, View, the name) */
+  rowOpen?: HopTarget;
+  /** engine 14 (Playwright only): 1 to 4 single clicks made there in order; the last one confirms */
+  after?: { click: string | HopTarget }[];
   note?: string;
 }
+export type HopTarget = { text: string } | { textRe: string } | { selector: string };
 
 /** engine 12: how a one-key site's key is made for a rotation (the old one is revoked first) */
 /** engine 14: a one-key site whose only way to change the key is a Regenerate button (no delete, no name field).

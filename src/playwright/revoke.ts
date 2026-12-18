@@ -46,7 +46,12 @@ export interface RevokeSpec {
   /** Deepgram only: its confirm is a fixed overlay with no dialog role that does not name the key. This is the sentence it
    * must show (see OVERLAY_CONFIRM) */
   overlayConfirm?: string | null;
+  /** a revoke through several pages (searchapi): the control in OUR row that opens the key's own page or panel, then the
+   * clicks made there in order (the last one confirms). Each is a label or one of text, textRe, selector. */
+  rowOpen?: Hop | null;
+  after?: { click: string | Hop }[] | null;
 }
+export type Hop = { text?: string; textRe?: string; selector?: string };
 
 export interface RevokeTarget {
   site: string;
@@ -466,7 +471,43 @@ const TEXT_INPUT = "input" + [
 export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): Promise<RevokeResult> {
   const names = [t.revoke.rowButton ?? []].flat();
   if (names.length > 1) return { status: "needs-human", reason: "the recipe names several row buttons; one is needed" };
-  const rv = { ...t.revoke, rowButton: names[0] ?? null };
+  // a revoke through several pages: the control in our row that opens the key's own page, then the clicks made there
+  const ro = t.revoke.rowOpen ? hopOf(t.revoke.rowOpen) : null;
+  const hops = (t.revoke.after ?? []).map((a) => hopOf(a?.click));
+  if (t.revoke.rowOpen || t.revoke.after) {
+    const bad = !ro || !hops.length || hops.length > 4 || hops.some((h) => !h) ||
+      [
+        names[0],
+        t.revoke.rowButtonSelector,
+        t.revoke.menuItem,
+        t.revoke.confirmButton,
+        t.revoke.confirmType,
+        t.revoke.mode,
+        t.revoke.inlineConfirm,
+        t.revoke.overlayConfirm,
+        t.revoke.expire,
+        t.revoke.goneStatus,
+      ].some(
+        Boolean,
+      );
+    if (bad) {
+      return { status: "refused", reason: "the recipe's multi-page revoke is not well formed; nothing was pressed" };
+    }
+  }
+  const reOpen = ro?.textRe ? safeRe(ro.textRe) : null;
+  if (ro?.textRe && !reOpen) {
+    return { status: "refused", reason: "revoke.rowOpen.textRe is not a pattern; nothing was pressed" };
+  }
+  // the row control for a pattern is a button or a link whose name matches it
+  const reCtl = (scope: PwLocator) =>
+    scope.getByRole("button", { name: reOpen!, exact: false }).or(
+      scope.getByRole("link", { name: reOpen!, exact: false }),
+    );
+  const rv = {
+    ...t.revoke,
+    rowButton: ro ? ro.text ?? null : names[0] ?? null,
+    rowButtonSelector: ro ? ro.selector ?? null : t.revoke.rowButtonSelector,
+  };
   const plan = {
     domains: t.domains,
     startUrl: t.keysPage,
@@ -497,7 +538,7 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
     if (rv.nativeConfirm != null && (expected.length < 4 || expected === "okay")) {
       return { status: "refused", reason: "the recipe's nativeConfirm text is too short to identify the prompt" };
     }
-    if (!rv.rowButton && !rv.rowButtonSelector) return need("the recipe names no row button");
+    if (!rv.rowButton && !rv.rowButtonSelector && !reOpen) return need("the recipe names no row button");
     if ((rv.expire || rv.overlayConfirm || rv.inlineConfirm) && !o.label) {
       return need("this site's confirm is checked against the key's name, and there is none; nothing was pressed");
     }
@@ -621,7 +662,9 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
     // was found by: while the row shows no control, find and pin it again by the same rule. Nothing is pressed meanwhile.
     for (let t = 0; t < 4; t++) {
       const within = page.locator(sel(row.n));
-      const probe = rv.rowButtonSelector
+      const probe = reOpen
+        ? reCtl(within)
+        : rv.rowButtonSelector
         ? within.locator(rv.rowButtonSelector)
         : within.getByRole("button", { name: rv.rowButton!, exact: false }).or(
           within.getByRole("link", { name: rv.rowButton!, exact: false }),
@@ -639,7 +682,14 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
       await h.hover?.({ timeout: 2000 }).catch(() => {});
     }
     let btn: PwLocator;
-    if (rv.rowButtonSelector) {
+    if (reOpen) {
+      const b = reCtl(inRow);
+      if ((await b.count()) !== 1) {
+        const f = await controlByFinder(page, row.n, o.label, false);
+        if (!f) return need(`${await b.count()} controls match the recipe's rowOpen in the row, not one`);
+        btn = f;
+      } else btn = b;
+    } else if (rv.rowButtonSelector) {
       btn = inRow.locator(rv.rowButtonSelector);
       let byFinder: PwLocator | null = null;
       if ((await btn.count()) !== 1) {
@@ -716,7 +766,9 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
     for (const r of now) {
       if (r.n === row.n || !alone) continue;
       const w = page.locator(sel(r.n));
-      const c = rv.rowButtonSelector
+      const c = reOpen
+        ? reCtl(w)
+        : rv.rowButtonSelector
         ? w.locator(rv.rowButtonSelector)
         : w.getByRole("button", { name: rv.rowButton!, exact: false }).or(
           w.getByRole("link", { name: rv.rowButton!, exact: false }),
@@ -738,6 +790,9 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
     );
     if (rv.mode === "page") {
       const stop = await revokeOnPage(page, t, plan, btn, row, now, o);
+      if (stop) return { ...stop, matchedBy: how2 };
+    } else if (ro) {
+      const stop = await revokeMultiPage(page, t, plan, btn, row, now, o, hops as Hop[]);
       if (stop) return { ...stop, matchedBy: how2 };
     } else {
       await markDialogs(page);
@@ -1222,6 +1277,133 @@ async function revokeOnPage(
   // pressed once. An answer lost while the page tears down is not repeated: the keys list says whether it worked.
   await target.click({ timeout: 15000 }).catch(() => {});
   await page.waitForTimeout(1500);
+  return null;
+}
+
+/** One hop of a multi-page revoke as {text|textRe|selector}: a bare string is a label. Null when it is neither. */
+function hopOf(v: unknown): Hop | null {
+  if (typeof v === "string" && v.trim()) return { text: v };
+  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+  const ks = Object.keys(v);
+  const o = v as Record<string, unknown>;
+  return ks.length === 1 && ["text", "textRe", "selector"].includes(ks[0]) && typeof o[ks[0]] === "string" && o[ks[0]]
+    ? { [ks[0]]: o[ks[0]] } as Hop
+    : null;
+}
+function safeRe(src: string): RegExp | null {
+  try {
+    return new RegExp(src, "i");
+  } catch {
+    return null;
+  }
+}
+
+const DIALOGS = "[role=dialog], [role=alertdialog], dialog[open]";
+
+/** What our key's own page (or panel) says, and what a dialog over it says. */
+async function pageWords(page: PwPage): Promise<{ body: string; dialog: string }> {
+  const p = page as unknown as { evaluate<T, A>(f: (a: A) => T, a: A): Promise<T> };
+  return await p.evaluate((dlg: string) => {
+    const shown = Array.from(document.querySelectorAll<HTMLElement>(dlg)).filter((d) => d.getClientRects().length > 0);
+    return {
+      body: document.body?.innerText ?? "",
+      dialog: shown.map((d) => d.innerText || "").join("\n"),
+    };
+  }, DIALOGS);
+}
+
+/** Why the page (or a dialog over it) is not clearly about OUR key, or null. Ours: its name, its masked display, or a long id
+ * its row showed, drawn on the page; and no other row's name or mask in the page (in the dialog, when one is open). */
+function aboutOurKey(w: { body: string; dialog: string }, row: PageRow, rows: PageRow[], o: RevokeOpts): string | null {
+  const body = squash(w.body);
+  const masks: string[] = w.body.match(MASK_RE) ?? [];
+  const ids = row.text.split(/\s+/).filter((x) =>
+    /^[\w.-]{16,}$/.test(x) && !/^\d{4}-\d{2}-\d{2}/.test(x) && !rows.some((r) => r.n !== row.n && r.text.includes(x))
+  );
+  const ours = (!!o.label && body.includes(squash(o.label))) || (!!row.display && masks.includes(row.display)) ||
+    ids.some((x) => w.body.split(/\s+/).includes(x));
+  if (!ours) return "the page does not show our key's name or id";
+  const said = new Set((w.dialog.trim() ? w.dialog : w.body).split(/\s+/).filter((x) => x.length >= 6));
+  const saidMasks: string[] = (w.dialog.trim() ? w.dialog : w.body).match(MASK_RE) ?? [];
+  const mine = new Set(row.text.split(/\s+/).filter((x) => x.length >= 6));
+  for (const r of rows) {
+    if (r.n === row.n || COLUMNS_RE.test(r.text.trim())) continue;
+    if (
+      (r.display && r.display !== row.display && saidMasks.includes(r.display)) ||
+      r.text.split(/\s+/).some((x) => x.length >= 6 && !mine.has(x) && said.has(x))
+    ) return "the page shows another key's name or mask";
+  }
+  return null;
+}
+
+/** The one visible control a hop names, among buttons, links and menu items (in the open dialog when there is one). */
+async function hopControl(page: PwPage, h: Hop, inDialog: boolean): Promise<{ el: PwLocator | null; n: number }> {
+  const scope = inDialog ? page.locator(DIALOGS) : page.locator("body");
+  let cand: PwLocator;
+  if (h.selector) cand = scope.locator(h.selector);
+  else {
+    const name: string | RegExp = h.textRe ? new RegExp(h.textRe, "i") : h.text!;
+    const exact = !h.textRe;
+    cand = scope.getByRole("button", { name, exact }).or(scope.getByRole("link", { name, exact })).or(
+      scope.getByRole("menuitem", { name, exact }),
+    );
+  }
+  const vis: PwLocator[] = [];
+  for (let i = 0, n = Math.min(await cand.count(), 8); i < n; i++) {
+    if (await cand.nth(i).isVisible().catch(() => false)) vis.push(cand.nth(i));
+  }
+  return { el: vis.length === 1 ? vis[0] : null, n: vis.length };
+}
+
+/** A revoke through several pages. Our row was found and approved by the usual rules. Its `rowOpen` control is pressed once;
+ * then, for each of the recipe's `after` clicks in order, the page (or the dialog over it) must still be about our key and no
+ * other, and the click's one control must be there. Nothing is retried. The last click is the confirm; null means all were made
+ * and the caller proves the key gone by reloading the keys list. */
+async function revokeMultiPage(
+  page: PwPage,
+  t: RevokeTarget,
+  plan: PwPlan,
+  open: PwLocator,
+  row: PageRow,
+  rows: PageRow[],
+  o: RevokeOpts,
+  hops: Hop[],
+): Promise<RevokeResult | null> {
+  let pressed = 0;
+  const said = () =>
+    pressed ? ` (${pressed} click${pressed === 1 ? "" : "s"} made so far; none more)` : "; nothing was pressed";
+  const refuse = (reason: string): RevokeResult => ({ status: "refused", reason: reason + said() });
+  const off = () => !urlOn(page.url(), t.domains) || needsLogin(page.url(), plan);
+  if (await pressRevokesMany(open)) return refuse("the row control revokes more than one key");
+  await markDialogs(page);
+  await open.click({ timeout: 15000 });
+  pressed++;
+  await page.waitForTimeout(1500);
+  for (let i = 0; i < hops.length; i++) {
+    if (off()) return refuse("the key's page left the recipe's domains or signed out");
+    let why = aboutOurKey(await pageWords(page), row, rows, o);
+    // a page that draws its words late: looked at again for a few seconds, nothing pressed meanwhile
+    for (let w = 0; why && w < 6; w++) {
+      await page.waitForTimeout(700);
+      why = aboutOurKey(await pageWords(page), row, rows, o);
+    }
+    if (why) return refuse(why);
+    const dialog = (await pageWords(page)).dialog.trim() !== "";
+    const { el, n } = await hopControl(page, hops[i], dialog);
+    if (!el) {
+      return {
+        status: "error",
+        reason: n
+          ? `${n} controls match step ${i + 1} on the key's page, not one${said()}`
+          : `no control for step ${i + 1} on the key's page${said()}`,
+      };
+    }
+    if (await pressRevokesMany(el)) return refuse(`step ${i + 1} revokes more than one key`);
+    await el.click({ timeout: 15000 });
+    pressed++;
+    await page.waitForTimeout(1200);
+  }
+  if (off()) return refuse("the revoke's page left the recipe's domains or signed out; nothing was confirmed");
   return null;
 }
 
