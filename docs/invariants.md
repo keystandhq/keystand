@@ -179,6 +179,15 @@ does them; the Playwright runner keeps the same recipe rules itself ([browser-ba
   because the control is covered goes to the covered-control resolver (`src/playwright/cover.ts`) and is then tried once
   more at most; a banner that only offers accept is never accepted and ends the run for a person (`banner-accept-only`).
   No language model decides anything in a run. The mint and the revoke stay the fixed code they are.
+- **A press that could not be made**
+  ([docs/engine-loop.md](engine-loop.md#a-control-that-is-there-but-cannot-be-pressed-the-press-why); Playwright runner,
+  added 2026-12-19) adds to the rules above and loosens none. The create click is pressed once and gets no help after
+  the press was tried: no second press, no scripted click, no press of another control in its place. Before its press,
+  only looks: clear a cover, scroll, and one tick of a required terms or 18+ box by the consent rules and the person's
+  `sign_up` and `accept_terms`. For other steps the last resort is one scripted click (an ordinary untrusted event;
+  trusted input stays what the rule above says), never on a disabled or inert control, never under a banner, dialog,
+  frame or overlay, never in a rotate run, never on delete-like words. The reason is logged as one fixed word
+  (`src/playwright/press_why.ts`), never page text.
 - **A snapshot is words only** (`src/playwright/snapshot.ts`): what was typed into a field (a password too) is dropped
   when the page is read; key-like text and emails are masked in every name and text; the shadow and reach records in the
   dev log carry fixed words and counts, never a control's name, an address or page text.

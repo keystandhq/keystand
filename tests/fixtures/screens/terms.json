@@ -94,6 +94,30 @@
         "[8] link \"Forum\"",
         "[9] link \"Status\""
       ]
+    },
+    {
+      "name": "railway live 2026-12-19: a terms dialog over the tokens page, Dismiss and Agree and continue (Dismiss does not close it)",
+      "host": "app.example.test",
+      "path": "/account/tokens",
+      "lines": [
+        "sign cover",
+        "heading \"Terms of Service\" (dialog)",
+        "heading \"Terms of Service and Acceptable Use Policy\" (dialog)",
+        "text \"API Tokens\"",
+        "text \"You have no tokens yet\"",
+        "text \"Welcome to Example\"",
+        "text \"You must accept the Terms of Service and Acceptable Use Policy before you can use Example.\"",
+        "[1] link \"dashboard\"",
+        "[2] button \"\"",
+        "[3] link \"account\"",
+        "[4] textbox \"\" filled",
+        "[5] combobox \"\" empty",
+        "[6] button \"\"",
+        "[7] button \"Dismiss\" (dialog \"Terms of Service\")",
+        "[8] link \"Terms of Service\" (dialog \"Terms of Service\")",
+        "[9] link \"Acceptable Use Policy\" (dialog \"Terms of Service\")",
+        "[10] button \"Agree and continue\" (dialog \"Terms of Service\")"
+      ]
     }
   ]
 }

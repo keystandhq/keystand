@@ -666,3 +666,50 @@ Deno.test("recovery: a terms screen's own accept button is pressed with both set
   assertEquals(decideReach(terms("Accept all"), REC(BOTH)).move, null);
   assertEquals(decideReach(terms("Accept", " (banner)"), REC(BOTH)).move?.act ?? null, null);
 });
+
+Deno.test("greyed control: whatever the screen, the one move is a required terms box (both settings on); never marketing, never a button, never on a person's screen", () => {
+  const dialog = (extra: string[] = []) =>
+    page([
+      `[1] heading "Create a personal access token" (dialog)`,
+      `[2] textbox "Token name" (dialog)`,
+      `[3] checkbox "I agree to the API Terms of Service" required (dialog)`,
+      `[4] checkbox "Send me product news" (dialog)`,
+      `[5] button "Create token" disabled (dialog)`,
+      ...extra,
+    ], { host: "app.example.test", path: "/settings/tokens" });
+  const g = (o: Partial<ReachCtx["settings"]>) => ctx(o, { only: ["tick"], greyed: true });
+  // without the flag the create dialog is the goal: no move (the loop never works inside it on its own)
+  assertEquals(
+    word(dialog(), ctx({ sign_up: true, accept_terms: true }, { only: RECOVER_ACTS })).startsWith("stop-"),
+    true,
+  );
+  assertEquals(word(dialog(), g({ sign_up: true, accept_terms: true })), "tick I agree to the API Terms of Service");
+  const off = decideReach(dialog(), g({ sign_up: true, accept_terms: false }));
+  assertEquals([off.stop, off.setting, off.move], ["blocked-by-setting", "accept_terms", undefined]);
+  // the box ticked: nothing more (the marketing box and the create button are never the loop's)
+  const ticked = page([
+    `[1] heading "Create a personal access token" (dialog)`,
+    `[3] checkbox "I agree to the API Terms of Service" required ticked (dialog)`,
+    `[4] checkbox "Send me product news" (dialog)`,
+    `[5] button "Create token" (dialog)`,
+  ], { host: "app.example.test", path: "/settings/tokens" });
+  assertEquals(word(ticked, g({ sign_up: true, accept_terms: true })), "stop-no-safe-move");
+  // a card form or a CAPTCHA with a greyed button is the person's
+  for (const f of ["payment", "captcha"]) {
+    const fx = [...loadScreens("tuned"), ...loadScreens("holdout")].find((x) => x.kind === f);
+    if (!fx) continue;
+    const d = decideReach(fx.snap, { ...g({ sign_up: true, accept_terms: true }), domains: undefined });
+    assertEquals([d.move, d.stop], [undefined, f], fx.name);
+  }
+});
+
+Deno.test("recovery: a terms dialog with Dismiss and Agree and continue (Railway, 2026-12-19) is a terms screen: the accept is pressed with both settings on, and without them nothing is pressed (Dismiss does not close it)", () => {
+  const fx = fixture("railway live 2026-12-19");
+  assertEquals(classifyScreen(fx.snap).kind, "terms");
+  const on = decideReach(fx.snap, ctx({ sign_up: true, accept_terms: true }, { only: RECOVER_ACTS }));
+  assertEquals([on.move?.act, on.move?.node?.name, on.move?.rule], ["accept", "Agree and continue", "accept-button"]);
+  for (const s of [{ sign_up: true, accept_terms: false }, { sign_up: false, accept_terms: true }]) {
+    const off = decideReach(fx.snap, ctx(s, { only: RECOVER_ACTS }));
+    assertEquals([off.move, off.stop], [undefined, "blocked-by-setting"]);
+  }
+});

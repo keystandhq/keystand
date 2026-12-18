@@ -153,7 +153,7 @@ export function acceptButton(label: string | null | undefined): boolean {
 }
 /** Buttons that are no other way forward: leaving, help, language, a carousel's own. */
 const NEUTRAL_BUTTON =
-  /^(?:decline|cancel|back|close|log ?out|sign ?out|help|privacy|terms|terms of service|privacy policy|learn more|contact us|english|language|\(icon\))\b|slide|auto ?-?play|go to item|current item|carousel|^(?:previous|next|pause|play)\b|^[a-z]{2}(?:-[a-z]{2})?$|^(?:[×✕x←]|← back)$/i;
+  /^(?:decline|cancel|back|close|dismiss|log ?out|sign ?out|help|privacy|terms|terms of service|privacy policy|learn more|contact us|english|language|\(icon\))\b|slide|auto ?-?play|go to item|current item|carousel|^(?:previous|next|pause|play)\b|^[a-z]{2}(?:-[a-z]{2})?$|^(?:[×✕x←]|← back)$/i;
 
 const gate = (s: ConsentSettings): "sign_up" | "accept_terms" | null =>
   s.sign_up !== true ? "sign_up" : s.accept_terms !== true ? "accept_terms" : null;

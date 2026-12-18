@@ -11,6 +11,7 @@
 import { findKeyRow } from "./row_finder.ts";
 import { readCheckVars } from "./checkvars.ts";
 import { DESTRUCTIVE_RE } from "../core/patterns.ts";
+import { markAssociated, pressDetail, type PressWhy, whyNot } from "./press_why.ts";
 import { urlOn } from "../core/pyurl.ts";
 import { defaultLabel } from "../core/labels.ts";
 import {
@@ -36,6 +37,7 @@ import { snapshotPage } from "./capsule.ts";
 import { CAPTURE_MAX_BODIES, keepBody, keyFromCapture, siteIdFromCapture } from "./capture.ts";
 import { agreeWord, type LoopSettings, type ShadowLine, shadowLine } from "./loop.ts";
 import {
+  type Act,
   HUMAN_STOPS,
   MAX_MOVES,
   type ReachDecision,
@@ -46,7 +48,7 @@ import {
   runReach,
 } from "./reach.ts";
 import { pageIO, type ReachPage } from "./reach_page.ts";
-import { type SnapPage, takeSnapshot } from "./snapshot.ts";
+import { type Snap, type SnapPage, takeSnapshot, toLines } from "./snapshot.ts";
 
 export interface PwLocator {
   count(): Promise<number>;
@@ -134,6 +136,9 @@ export interface RunResult {
   engineShadow?: ShadowLine[];
   /** engine_loop on: one line per time the reach loop ran (where, how many moves, how it ended): fixed words and counts */
   engineReach?: string[];
+  /** one line per press that Playwright could not make at once: the step, the fixed reason (press_why.ts), what was tried
+   * and how it ended. Fixed words and counts only (the caller writes them to the dev log). */
+  pressWhy?: string[];
   /** fixed kinds only (src/core/notices.ts): "trial" when a screen the reach loop passed said a card-free trial started */
   notices?: string[];
   /** shadow comparison: the runner's own sign-in verdict beside the classifier's answer, fixed words only */
@@ -174,7 +179,16 @@ export interface RunOpts {
    * button itself is seen to be covered BEFORE anything is pressed on it; never once the create click was tried. In mode
    * `shadow` the recovery has its own table (RECOVER_ACTS: no navigation); `mode: "on"` gives it the whole policy table and also
    * runs the loop before the first step of a recipe with no steps of its own for first-run screens (plainReach). */
-  engineLoop?: { mode: "shadow" | "on"; report?: boolean; recover?: boolean; settings: LoopSettings; email?: string };
+  engineLoop?: {
+    mode: "shadow" | "on";
+    report?: boolean;
+    recover?: boolean;
+    settings: LoopSettings;
+    email?: string;
+    /** recipe work only (tools/pw_get.ts with KEYSTAND_PW_WHERE=1, never a job): each screen the reach loop saw, as
+     * snapshot lines (control names; typed values and key-like text are already left out by the snapshot) */
+    dump?: (lines: string[]) => void;
+  };
 }
 
 /** A recipe with no steps of its own for getting there: everything before its create click is a goto, a wait, a plain
@@ -745,13 +759,26 @@ async function runPlanInner(
   };
   // engine_loop on: the reach loop's own runs. One budget of moves for the whole run; never at or after the create click.
   const reachLines: string[] = [];
+  const pressLines: string[] = [];
+  const unblocked = new Set<number>();
   let reachLeft = MAX_MOVES;
   const recovered = new Set<number>();
-  const reach = async (where: "start" | "fallback", i: number): Promise<ReachResult> => {
+  // for people working on recipes (tools/pw_get.ts with KEYSTAND_PW_WHERE=1, never in a job): each screen the loop saw
+  const seen = <T extends { look(): Promise<Snap | null> }>(io: T): T => {
+    if (!loopOpt?.dump) return io;
+    const look0 = io.look.bind(io);
+    io.look = async () => {
+      const s = await look0();
+      if (s) loopOpt.dump!(["-- the loop looks --", ...toLines(s)]);
+      return s;
+    };
+    return io;
+  };
+  const reach = async (where: "start" | "fallback", i: number, only?: readonly Act[]): Promise<ReachResult> => {
     const keysPage = plan.keysPage ?? plan.startUrl;
     // the loop is a helper, never a new way for a run to fail: whatever it throws, the recipe goes on as written
     const r: ReachResult = await runReach(
-      pageIO(() => page as unknown as ReachPage, {
+      seen(pageIO(() => page as unknown as ReachPage, {
         domains: plan.domains,
         keysPage,
         navigate: (go) => watch.navigate(go),
@@ -760,14 +787,14 @@ async function runPlanInner(
           await watch.settle();
           page = watch.page() as unknown as PwPage;
         },
-      }),
+      })),
       {
         settings: loopOpt?.settings ?? {},
         domains: plan.domains,
         keysPage,
         providerPress: false,
         // a recovery outside mode `on` has its own table (RECOVER_ACTS): no navigation, no provider press
-        ...(loopOn ? {} : { only: RECOVER_ACTS }),
+        ...(only ? { only: [...only], greyed: true } : loopOn ? {} : { only: RECOVER_ACTS }),
       },
       loopOn ? reachLeft : Math.min(reachLeft, RECOVER_MOVES),
     ).catch((): ReachResult => ({ stop: "press-failed", kind: "unread", moves: [], conf: 0 }));
@@ -808,6 +835,7 @@ async function runPlanInner(
       ...(shadow.length ? { shadow } : {}),
       ...(loopLines.length ? { engineShadow: loopLines } : {}),
       ...(reachLines.length ? { engineReach: reachLines } : {}),
+      ...(pressLines.length ? { pressWhy: pressLines } : {}),
       ...(termsAccepted ? { terms: termsAccepted } : {}),
       ...(trialSeen ? { notices: ["trial"] } : {}),
       ...extra,
@@ -1164,6 +1192,27 @@ async function runPlanInner(
     );
   }
 
+  /** A control that stays greyed: the bounded recovery may tick the one required box its form waits on (a terms or 18+
+   * box, by the consent rules), once per step and only before the create click. Returns whether the loop moved. The
+   * control itself is not pressed here. */
+  async function unblock(el: PwLocator, i: number): Promise<boolean> {
+    if (
+      !loopRecover || unblocked.has(i) || mintTried || key || inCodeFlow || mintAt < 0 || i > mintAt ||
+      reachLeft <= 0 ||
+      !urlOn(page.url(), plan.domains)
+    ) return false;
+    if (await whyNot(el as unknown as Parameters<typeof whyNot>[0]) !== "disabled") return false;
+    unblocked.add(i);
+    const r = await reach("fallback", i, ["tick"]);
+    if (pressLines.length < 12) {
+      pressLines.push(
+        pressDetail(i, "disabled", ["wait", "tick"], r.moves.length ? "unblocked" : "failed", i === mintAt),
+      );
+    }
+    if (r.moves.length) await page.waitForTimeout(600);
+    return r.moves.length > 0;
+  }
+
   async function pressShow(i: number): Promise<boolean> {
     const b = page.locator("[role=dialog], [role=alertdialog], dialog[open], [aria-modal=true]")
       .getByRole("button", { name: /^(show|reveal)( (value|key|api key|token|secret|secret key))?$/i }) as unknown as {
@@ -1231,7 +1280,12 @@ async function runPlanInner(
           for (
             const t0 = Date.now();
             off.isEnabled && !(await off.isEnabled().catch(() => true)) && Date.now() - t0 < 180_000;
-          ) await page.waitForTimeout(1500);
+          ) {
+            // still greyed after 5 s: it may wait on a required box of its own form (the terms box beside it). The loop
+            // may tick that one box, once; then the wait goes on as before.
+            if (Date.now() - t0 >= 5000 && await unblock(el, i)) continue;
+            await page.waitForTimeout(1500);
+          }
           await refuseDestructive(el, i);
           pressed = true;
           await watch.sameTab(el);
@@ -1322,6 +1376,21 @@ async function runPlanInner(
         // The create button is there but something sits on it. Nothing has been pressed on it yet (this is a look), so
         // this is still before the create click: the resolver clears what it safely can, and what it leaves goes to the
         // bounded recovery, once. Afterwards the press below happens once, as always, and is never repeated.
+        // A create button that is greyed until a required box of its form is ticked (the terms box beside it): the loop
+        // may tick that box, once. Still a look: nothing is pressed on the create button here.
+        if (!mintTried && !key) {
+          const w0 = await whyNot(el as unknown as Parameters<typeof whyNot>[0]);
+          if (w0 === "disabled") {
+            for (const t0 = Date.now(); Date.now() - t0 < 5000;) {
+              await page.waitForTimeout(500);
+              if (await whyNot(el as unknown as Parameters<typeof whyNot>[0]) !== "disabled") break;
+            }
+            await unblock(el, i);
+          } else if (w0 === "offscreen") {
+            await (el as unknown as { scrollIntoViewIfNeeded?(o?: { timeout?: number }): Promise<void> })
+              .scrollIntoViewIfNeeded?.({ timeout: 2000 }).catch(() => {});
+          }
+        }
         if (loopRecover && !recovered.has(i) && !mintTried && !key && !inCodeFlow && reachLeft > 0) {
           recovered.add(i);
           if (await watch.coveredBy(el) && urlOn(page.url(), plan.domains)) {
@@ -1567,10 +1636,26 @@ async function runPlanInner(
     }
   }
 
-  /** One press. If it could not be made because something sits on the control, say what; for any step but the create click,
-   * close that one layer (a consent banner, a promo modal) and press once more. The create click is never retried. */
+  /** One press. When Playwright cannot make it, the reason is named in one fixed word (press_why.ts) and, for any step but
+   * the create click, the one thing that fits the reason is tried, in a fixed order and bounded: wait for a greyed
+   * control, scroll it into view, let an animation end, clear what covers it (cover.ts), press the real control behind a
+   * decoration, and last ONE scripted click on the control itself. The create click is pressed once and never helped
+   * after the press was tried: what can be done for it is done before, by looking (the "mint" step). */
   async function press(el: PwLocator, dbl: boolean, i: number, mint: boolean) {
-    const go = () => (dbl ? el.dblclick({ timeout: 15000 }) : el.click({ timeout: 15000 }));
+    const go = (ms: number, on: PwLocator = el) => (dbl ? on.dblclick({ timeout: ms }) : on.click({ timeout: ms }));
+    const any = el as unknown as {
+      evaluate(fn: (e: Element) => unknown): Promise<unknown>;
+      scrollIntoViewIfNeeded?(o?: { timeout?: number }): Promise<void>;
+      dispatchEvent?(type: string): Promise<void>;
+    };
+    const tried: string[] = [];
+    let first: PressWhy | null = null;
+    const note = (why: PressWhy, end: "pressed" | "failed") => {
+      if (pressLines.length < 12) pressLines.push(pressDetail(i, why, tried, end, mint));
+      log.push({ i, op: "press-why", ok: end === "pressed", note: `why=${why} tried=${tried.join("+") || "none"}` });
+    };
+    const acceptOnly = () =>
+      new HumanStop(`step ${i}: the control was covered by a banner that only offers accept`, "banner-accept-only");
     // The create click is never repeated, but looking first is not a press: when a banner or a promo modal sits on the
     // control (the page showed it after the form opened), close that one layer, then press once. Nothing is clicked on
     // the control until then, so a covered mint is never a second mint. (The extension does the same before a click.)
@@ -1578,30 +1663,104 @@ async function runPlanInner(
     if (mint) {
       const c0 = await watch.coveredBy(el);
       if (c0) res = await watch.resolveCover(el);
-    }
-    try {
-      await go();
-    } catch (e) {
-      const c = await watch.coveredBy(el);
-      if (!mint && c) {
-        res = await watch.resolveCover(el);
-        if (res.cleared) {
-          try {
-            return await go();
-          } catch { /* reported below */ }
-        }
-      }
-      if (c && res?.refused === "only-accept") {
-        throw new HumanStop(
-          `step ${i}: the control was covered by a banner that only offers accept`,
-          "banner-accept-only",
+      try {
+        return await go(15000);
+      } catch (e) {
+        const why = await whyNot(any);
+        const c = await watch.coveredBy(el);
+        note(why, "failed");
+        if (c && res?.refused === "only-accept") throw acceptOnly();
+        const said = c ? `covered by ${c === "element" ? "another element" : `a ${c}`}` : why !== "none" ? why : plain(
+          String((e as Error).message ?? e),
         );
+        throw new CoverError(`step ${i}: the control was there but could not be pressed (${said})`, c);
       }
-      const why = c
-        ? `covered by ${c === "element" ? "another element" : `a ${c}`}`
-        : plain(String((e as Error).message ?? e));
-      throw new CoverError(`step ${i}: the control was there but could not be pressed (${why})`, c);
     }
+    let last = "";
+    try {
+      return await go(8000);
+    } catch (e) {
+      last = plain(String((e as Error).message ?? e));
+    }
+    let why: PressWhy = "none", cover: Awaited<ReturnType<LayerWatch["coveredBy"]>> = null;
+    for (let round = 0; round < 4; round++) {
+      why = await whyNot(any);
+      first ??= why;
+      cover = why === "covered" ? await watch.coveredBy(el) : null;
+      if (why === "not-attached") break;
+      if (why === "disabled") {
+        // something else has to be done first (a required box, a field): wait a little, then leave it to the loop
+        tried.push("wait");
+        for (const t0 = Date.now(); Date.now() - t0 < 5000 && (await whyNot(any)) === "disabled";) {
+          await page.waitForTimeout(500);
+        }
+        if ((await whyNot(any)) === "disabled") break;
+      } else if (why === "offscreen") {
+        tried.push("scroll");
+        await any.scrollIntoViewIfNeeded?.({ timeout: 2000 }).catch(() => {});
+        await any.evaluate((x) => x.scrollIntoView({ block: "center", inline: "center" })).catch(() => {});
+        await page.waitForTimeout(300);
+      } else if (why === "unstable") {
+        tried.push("settle");
+        await page.waitForTimeout(1200);
+      } else if (why === "covered") {
+        tried.push("cover");
+        res = await watch.resolveCover(el);
+        if (res.refused === "only-accept") {
+          note(first, "failed");
+          throw acceptOnly();
+        }
+        if (!res.cleared) {
+          // a menu or a row's own controls that only show under the pointer
+          tried.push("hover");
+          await el.hover({ timeout: 1500 }).catch(() => {});
+        }
+      } else if (why === "pointer-events" || why === "hidden") {
+        // a decoration that cannot take the pointer: the real control it belongs to (a label's input, the button around
+        // an inert icon) is pressed instead, once
+        tried.push("control");
+        if (await any.evaluate(markAssociated).catch(() => false)) {
+          const real = page.locator('[data-ks-press="1"]');
+          if (await real.count().catch(() => 0) === 1) {
+            await refuseDestructive(real, i);
+            const ok = await go(4000, real).then(() => true, () => false);
+            await page.evaluate(() =>
+              document.querySelectorAll("[data-ks-press]").forEach((n) => n.removeAttribute("data-ks-press"))
+            ).catch(() => {});
+            if (ok) return note(first, "pressed");
+          }
+        }
+        if (why === "hidden") break;
+      }
+      const ok = await go(round === 0 ? 4000 : 2500).then(
+        () => true,
+        (e) => (last = plain(String(e?.message ?? e)), false),
+      );
+      if (ok) return note(first ?? why, "pressed");
+      if (tried.length >= 6) break;
+    }
+    why = await whyNot(any);
+    cover = why === "covered" ? await watch.coveredBy(el) : cover;
+    // Last, ONE scripted click on the control itself: only where the control is live (drawn, enabled, attached, taking
+    // the pointer) and what is on it is a plain neighbour in the page, never a banner, a dialog, a frame or any layer
+    // laid over the page (those want an answer or mean the page is busy), never a control the page made inert, never
+    // in a rotate run, never a control with destructive words.
+    const scripted = !dbl && !plan.regenerateLabels?.length && any.dispatchEvent &&
+      (why === "none" || why === "unstable" || why === "offscreen" || (why === "covered" && cover === "element"));
+    if (scripted) {
+      tried.push("scripted");
+      await refuseDestructive(el, i);
+      const ok = await any.dispatchEvent!("click").then(() => true, () => false);
+      if (ok) return note(first ?? why, "pressed");
+    }
+    note(first ?? why, "failed");
+    if (cover && res?.refused === "only-accept") throw acceptOnly();
+    const said = cover
+      ? `covered by ${cover === "element" ? "another element" : `a ${cover}`}`
+      : why !== "none"
+      ? why
+      : last || "timeout";
+    throw new CoverError(`step ${i}: the control was there but could not be pressed (${said})`, cover);
   }
 
   /** The address a link leads to, when pressing it should take this tab to another path; else null. */

@@ -202,3 +202,19 @@ pwTest({
 Deno.test("engine_loop: a known global config key (a bad value is not an error: it reads as off)", () => {
   for (const v of ["off", "shadow", "on", "junk"]) new Config("/nowhere", { version: 1, engine_loop: v });
 });
+
+Deno.test("press why: a run's lines reach the dev log as press-why records, fixed words only", async () => {
+  const d = await home();
+  await Deno.writeTextFile(`${d}/devlog.jsonl`, "");
+  await logEngineShadow("example", undefined, d, undefined, [
+    "step=6 why=disabled tried=wait+tick end=unblocked",
+    "step=1 why=covered tried=cover+hover end=failed mint=1",
+    "step=2 why=<b>Page text</b>",
+  ]);
+  const recs = (await Deno.readTextFile(`${d}/devlog.jsonl`)).trim().split("\n").map((x) => JSON.parse(x));
+  assertEquals(recs.map((r) => [r.action, r.outcome, r.detail ?? null]), [
+    ["press-why", "skipped", "step=6 why=disabled tried=wait+tick end=unblocked"],
+    ["press-why", "skipped", "step=1 why=covered tried=cover+hover end=failed mint=1"],
+    ["press-why", "skipped", null], // words that are not the fixed ones never reach the log
+  ]);
+});

@@ -176,6 +176,10 @@ export interface ReachCtx {
    * screen that asks about the person. One exception: after the loop itself ticked a required terms box (so `sign_up`
    * and `accept_terms` are both on), that form's own way on may be pressed. */
   only?: readonly Act[];
+  /** the recipe's own next control is there but greyed (press_why.ts `disabled`): whatever kind the screen is (a create
+   * dialog with a terms box beside its button), the one move is the terms screen's tick, by the same rules and behind
+   * the same two settings. Nothing else is done, and never a press of a button. */
+  greyed?: boolean;
 }
 
 export interface ReachMove {
@@ -300,6 +304,24 @@ export function decideReach(
   vd: Verdict = classifyScreen(snap),
 ): ReachDecision {
   if (ctx.domains && !urlOn(addressOf(snap), ctx.domains)) return stop(vd, "off-domain");
+  if (ctx.greyed) {
+    // a person's screen stays theirs (a CAPTCHA, a card form, a code): nothing is ticked there
+    const own = POLICY[vd.kind];
+    if (!own.does.length && own.stop && !own.stop.startsWith("reached-") && vd.conf >= MIN_CONF) {
+      return stop(vd, own.stop);
+    }
+    for (const g of POLICY.terms.gate ?? []) if (ctx.settings[g] !== true) return stop(vd, "blocked-by-setting", g);
+    const cs = consentScreenOf(snap);
+    const s = { sign_up: true, accept_terms: true, age_confirmed: ctx.settings.age_confirmed === true };
+    const ds = cs.controls.map((c, i) => c.kind === "checkbox" && !c.ticked ? decideControl(cs, i, s) : null);
+    if (ds.some((d, j) => d?.kind === "age" && d.act !== "tick" && cs.controls[j].required)) {
+      return stop(vd, "person-question");
+    }
+    const i = ds.findIndex((d) => d?.act === "tick" && !d.bundled);
+    if (i < 0) return stop(vd, "no-safe-move");
+    const m: ReachMove = { act: "tick", rule: ds[i]!.kind === "age" ? "age-statement" : "terms-box", node: cs.at[i] };
+    return allowed("terms", m) ? move(vd, m.act, m.rule, m.node) : stop(vd, "never-press");
+  }
   const pol = POLICY[vd.kind];
   if (!pol.does.length) return stop(vd, pol.stop ?? "no-safe-move");
   if (vd.conf < MIN_CONF && vd.kind !== "unknown") return stop(vd, "unsure");

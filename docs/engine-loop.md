@@ -238,6 +238,59 @@ The run's log gets a `reach` line each time (`fallback: 1 moves, ended reached-k
 The setting approves nothing: the create click still needs its approval, a terms box still needs `sign_up` and
 `accept_terms`.
 
+**Railway, 2026-12-19 (one read-only look, stopped before create).** The layer over its tokens page that the loop
+"closed" with no change is not a tour: it is a terms dialog with two buttons, Dismiss and "Agree and continue", and
+Dismiss does not close it. The consent rules now count Dismiss with Close and Cancel as no other way on
+(`src/core/consent.ts`), so the screen reads as `terms` and its accept button is pressed only with `sign_up` and
+`accept_terms`; without them nothing is pressed. Proven on a stand-in page; not rerun on Railway.
+
+### A control that is there but cannot be pressed (the press why)
+
+The most common failure on real runs after 1.0.38 was "the control was there but could not be pressed (locator.click:
+Timeout 15000ms exceeded)". Playwright waits for a control to be visible, stable, enabled and to take the pointer at its
+centre, and says only "timeout" when one of those never holds. `src/playwright/press_why.ts` looks at the control once
+and names the reason in one fixed word, checked in Playwright's own order:
+
+| Word             | What it means                                                        | What is done (any step but the create click)                                                         |
+| ---------------- | -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `not-attached`   | the element left the page                                            | nothing: the failure says so                                                                         |
+| `hidden`         | no box, or not drawn                                                 | the real control it belongs to is pressed, if there is exactly one                                   |
+| `disabled`       | disabled, `aria-disabled`, or in a disabled fieldset                 | wait up to 5 s; then the loop may tick the one required terms or 18+ box its form waits on           |
+| `unstable`       | it moves or resizes                                                  | wait 1.2 s, press again                                                                              |
+| `pointer-events` | the page made it inert (a drawn face over the real control)          | the real control is pressed: the label's control, the button around it, or the control under it      |
+| `offscreen`      | its centre is outside the window or clipped by a scrolling container | scroll it into view, press again                                                                     |
+| `covered`        | something else takes the pointer at its centre                       | the cover resolver (`cover.ts`); if that clears nothing, hover (a menu that shows under the pointer) |
+| `none`           | nothing stands in the way now                                        | press again                                                                                          |
+
+The order is fixed and bounded: the first press gets 8 s, then at most four rounds of "name the reason, do its one
+thing, press again" (about 15 s more), then **one scripted click** (`dispatchEvent("click")`, an ordinary untrusted
+event, not trusted input) on the control itself. The scripted click is made only when the control is drawn, enabled,
+attached and takes the pointer, and what is on it is a plain neighbour in the page: never under a banner, a dialog, a
+frame or any layer laid over the page, never on a control the page made inert or disabled, never in a rotate run, never
+a double click, and never a control with delete-like words (`refuseDestructive` runs before it, and before the real
+control behind a face is pressed).
+
+**The create click gets none of this.** It is pressed once. What can be done for it is done by looking, before the
+press: a cover is cleared (as before), a create button out of view is scrolled to, and a create button that is greyed
+gets the same one tick of a required terms box (Asana's "Create token" is greyed until its API terms box is ticked). The
+tick is the loop's own `tick` move with its two settings (`sign_up`, `accept_terms`) and the consent rules
+(`src/core/consent.ts`); a marketing box is never ticked, a button is never pressed, a person's screen (CAPTCHA, card,
+code) is left alone. Once the create press was tried, nothing more is pressed: the failure names the reason.
+
+A greyed control at a click step is still waited for up to 180 s as before (Weaviate's "+ New key"); the tick is tried
+once, after 5 s.
+
+The failure reads `step N: the control was there but could not be pressed (<word>)` (or `covered by a <layer>` as
+before). Each press that needed help adds one line to the run's `pressWhy`, written to the dev log as action
+`press-why`: `step=6 why=disabled tried=wait+tick end=unblocked`,
+`step=1 why=covered tried=cover+hover+scripted
+end=pressed`, `step=2 why=unstable tried=none end=failed mint=1`. Fixed
+words and numbers only.
+
+Not covered: a control inside a closed menu is not "found" at all (the runner finds only visible controls), so it still
+fails as `click target not found` and goes to the recovery above. Proven on stand-in pages only
+(`tests/deno/pw_press_why_test.ts`), not yet on a real site.
+
 ## The shadow report
 
 For each recipe step of a normal run, where the dev log is on: one `engine-shadow` record with what the loop **would**
