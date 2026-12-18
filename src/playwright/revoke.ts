@@ -549,17 +549,30 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
     };
     const strong = (f: Found) => !!f.row && (f.how[1] === "strong" || f.how[1] === "certain");
     let rows: PageRow[] = [];
+    // a row drawn before its words (a skeleton, "Loading...") is not a row yet: scoring it alone would call it the "only row"
+    const blank = (r: PageRow) => !r.text.trim() || /^[\s.\u2026\u2022\-]*$|^loading\W*$/i.test(r.text.trim());
+    let blanks = false;
     for (let i = 0, last = ""; i < 36; i++) {
       rows = await collect();
+      blanks = !!pin?.simple && rows.some(blank);
       const sig = rows.map((r) => r.text).join("|");
+      if (blanks) {
+        // up to ~4 s for the words to come; looked at again every 300 ms
+        if (i >= 13) break;
+        last = sig;
+        await page.waitForTimeout(300);
+        continue;
+      }
       const ours = pin
         ? rows.length > 0 && sig === last && (pin.simple || (await pin.find(page, rows, false)).present)
         : !rowText || rows.some((r) => squash(r.text).includes(squash(rowText)));
       if (rows.length && sig === last && (ours || i >= 35)) break;
-      if (!rows.length && i >= 13) break;
+      // the simple finder looks every 300 ms: about 8 s for the list to draw before it says it did not
+      if (!rows.length && i >= (pin?.simple ? 27 : 13)) break;
       last = sig;
-      await page.waitForTimeout(700);
+      await page.waitForTimeout(pin?.simple ? 300 : 700);
     }
+    if (blanks) return need("the keys list is still loading; nothing was pressed");
     if (pin && await pin.loggedOut(page)) return { status: "needs-login", reason: "signed out" };
     if (pin && o.label && !strong(await find(rows, false)) && (await findKeyRow(page, o.label)).ok) {
       found = true;
@@ -960,8 +973,16 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
       // Verify: load the list again. Gone = our row is no longer on it and the list is drawn (other rows, the empty list,
       // "No API keys", a loaded table without our row). A list that never comes back is "could not verify", not a
       // failed delete: `keystand check` settles it.
+      // First, the list as it stands now: the confirm is closed and the row is gone from the live list. Kept as a fallback
+      // for a reload that cannot bring the list back; the reload is still the proof when it can.
+      let liveGone = false;
+      if (await listBack(page, rv, after, others, headers)) {
+        await page.waitForTimeout(1200);
+        after = await collect();
+        liveGone = !await there() && await listBack(page, rv, after, others, headers);
+      }
       data?.again();
-      await page.goto(listUrl, { waitUntil: "domcontentloaded" });
+      await reachList(page, rv, listUrl, t.domains);
       let clean = 0, stale = 0, back = false;
       for (let i = 0; i < 16; i++) {
         await page.waitForTimeout(1200);
@@ -973,7 +994,7 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
           if (++stale >= 10) {
             return { status: "error", reason: "the row is still on the keys list after a reload", matchedBy: how2 };
           }
-          if (stale % 5 === 0) await page.goto(listUrl, { waitUntil: "domcontentloaded" });
+          if (stale % 5 === 0) await reachList(page, rv, listUrl, t.domains);
           continue;
         }
         if (rv.goneStatus && !ended) {
@@ -986,6 +1007,7 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
         clean = drawn ? clean + 1 : 0;
         if (clean >= 2) return { status: "revoked", matchedBy: how2, rows: after.length };
       }
+      if (liveGone) return { status: "revoked", matchedBy: how2, rows: after.length };
       return {
         status: "unverified",
         reason: "the keys list did not load again, so the delete could not be verified",
@@ -997,7 +1019,7 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
     // server answered all look the same. Load the keys list again: it must come back, on the recipe's domains, signed
     // in, without our row for several looks in a row.
     data?.again();
-    await page.goto(listUrl, { waitUntil: "domcontentloaded" });
+    await reachList(page, rv, listUrl, t.domains);
     // Some sites serve the list from a cache for a while after a delete (WeatherAPI): our row still there is loaded again
     // every few looks, for longer. Only the list is loaded again; nothing is pressed twice.
     let clean = 0, seen = false, stale = 0;
@@ -1033,7 +1055,7 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
         clean = 0;
         if (++stale % 6 === 0) {
           data?.again();
-          await page.goto(listUrl, { waitUntil: "domcontentloaded" });
+          await reachList(page, rv, listUrl, t.domains);
         }
         continue;
       }
@@ -1536,6 +1558,18 @@ async function listDrawn(page: PwPage, rv: RevokeSpec, rows: PageRow[]): Promise
 
 /** The list came back after the delete: one of the other rows (or its headings) is there again, or a row with the recipe's
  * control, or it says it is empty. */
+/** Load the keys list again for the proof after a delete: the address, then the same step the finder took to reach the list
+ * (the recipe's `openVia` link: a plain load of a console's root draws no list). Presses nothing but that one link. */
+async function reachList(page: PwPage, rv: RevokeSpec, url: string, _domains: string[]): Promise<void> {
+  await page.goto(url, { waitUntil: "domcontentloaded" });
+  if (!rv.openVia) return;
+  const link = page.getByText(rv.openVia, { exact: true }).first();
+  for (let i = 0; i < 8 && !await link.isVisible().catch(() => false); i++) await page.waitForTimeout(1000);
+  if (!await link.isVisible().catch(() => false)) return;
+  await link.click({ timeout: 8000 }).catch(() => {});
+  await page.waitForTimeout(1500);
+}
+
 async function listBack(
   page: PwPage,
   rv: RevokeSpec,
