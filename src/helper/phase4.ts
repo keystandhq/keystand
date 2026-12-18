@@ -28,6 +28,7 @@ import { make as makeStore } from "./stores/registry.ts";
 import type { KeychainStore } from "./stores/keychain.ts";
 import * as labels from "../core/labels.ts";
 import { InvalidIdent, valid } from "../core/idents.ts";
+import { SITE_KEY_ID_RE } from "../core/facts.ts";
 import { renderScope, scopeMissingError } from "../core/scope.ts";
 import { maskFits, matchRows, nameWhole, siteId } from "../core/rows.ts";
 import { CONFIRM_TYPE_RE, renderRowText } from "../core/recipe/lint_v1.ts";
@@ -797,6 +798,10 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }, onKey: (kid: string
         const pinned = !!(seen.sawBefore && newRows.length === 1);
         await fl.ledger.update(res.key_id, (e) => {
           if (vu) e.validUntil = vu;
+          // the site's own id from the create response (read only when the page showed no key): a hint, never a row identity
+          if (typeof seen.siteKeyIdHint === "string" && SITE_KEY_ID_RE.test(seen.siteKeyIdHint) && !e.siteKeyIdHint) {
+            e.siteKeyIdHint = seen.siteKeyIdHint;
+          }
           // a name Keystand made up itself (no --label, no name from a caller): one condition of a revoke by name alone
           if (pickLabel === null && (seen._label || label) === label) e.labelGenerated = true;
           // could the runner find this key's row and delete control by its name, right after making it?
