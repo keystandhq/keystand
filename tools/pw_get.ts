@@ -27,6 +27,8 @@ import { ADVANCE, isApplication, isWaitlist, nextMove, SKIP, STAY, welcomeValues
 import { urlOn } from "../src/core/pyurl.ts";
 import { defaultLabel } from "../src/core/labels.ts";
 import * as fs from "../src/core/fs.ts";
+import { shadowOn } from "../src/core/engineloop.ts";
+import { logEngineShadow } from "../src/playwright/loop_log.ts";
 import { saveTermsRecord, type TermsRecord, termsWatch } from "../src/playwright/terms_record.ts";
 
 /** Classifier shadow log: on a machine where ~/.keystand/classifier-shadow.jsonl exists, one line per look, comparing what
@@ -176,6 +178,21 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
         scopes: o.scopes,
         emailCode,
         acceptTerms: !!(o.policy?.sign_up && o.policy.accept_terms),
+        // engine_loop shadow: report only, and only where the dev log exists (src/core/engineloop.ts)
+        ...(shadowOn()
+          ? {
+            engineShadow: {
+              settings: {
+                sign_in: o.policy?.sign_in === true,
+                sign_up: o.policy?.sign_up === true,
+                accept_terms: o.policy?.accept_terms === true,
+                email_codes: o.policy?.email_codes === true,
+                magic_links: o.policy?.magic_links === true,
+              },
+              email: o.profileEmail,
+            },
+          }
+          : {}),
       });
     const signupForm = async (page: unknown): Promise<string[]> =>
       o.policy?.sign_up && o.policy.accept_terms && o.profileEmail
@@ -358,6 +375,7 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
       r = await run();
     }
     await logShadow(o.site, r.shadow);
+    await logEngineShadow(o.site, r.engineShadow);
     // the first controls never showed because the page is a new account's setup: the person is told which, not "step 0"
     if (r.status === "error" && r.untouched && !r.prompt && !createPressed) {
       const block = await setupBlock(s.page as unknown as WPage, plan.domains);

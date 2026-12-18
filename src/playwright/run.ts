@@ -33,6 +33,7 @@ import { buildCapsule, writeCapsule } from "../core/capsule.ts";
 import { settings as devlogSettings } from "../core/devlog.ts";
 import { snapshotPage } from "./capsule.ts";
 import { CAPTURE_MAX_BODIES, keepBody, keyFromCapture } from "./capture.ts";
+import { type LoopSettings, type ShadowLine, shadowOf, snapshotPage as loopSnapshotPage } from "./loop.ts";
 
 export interface PwLocator {
   count(): Promise<number>;
@@ -114,6 +115,8 @@ export interface RunResult {
   rehearsal?: { found: boolean; url: string } | null;
   /** what was in the way when the run failed (counts and fixed words only; src/core/layers.ts) */
   layers?: Layers | null;
+  /** engine_loop shadow: one line per step boundary, fixed words and counts only (the caller writes them to the dev log) */
+  engineShadow?: ShadowLine[];
   /** shadow comparison: the runner's own sign-in verdict beside the classifier's answer, fixed words only */
   shadow?: ShadowLook[];
   /** a native prompt (alert, confirm, prompt) stopped the run: its kind only */
@@ -141,6 +144,9 @@ export interface RunOpts {
   engineSource?: string | null;
   /** the data folder, for the failure record (default: KEYSTAND_HOME or ~/.keystand) */
   home?: string;
+  /** engine_loop shadow (src/playwright/loop.ts): at each step boundary classify the page and say what the loop would do.
+   * Report only: nothing is clicked and the run is not changed. Off when absent. */
+  engineShadow?: { settings: LoopSettings; email?: string };
 }
 
 /** Sites whose create press for a new account is the Continue under one required terms box. The box is ticked only when
@@ -592,6 +598,25 @@ async function runPlanInner(
   let pressed = false; // set before the first click, fill, select or key press on the page
   const untouched = () => !mintTried && cur - skipped <= 1;
   const shadow: ShadowLook[] = [];
+  const loopLines: ShadowLine[] = [];
+  // engine_loop shadow: look at the page at a step boundary and note what the loop would do. Never throws, clicks nothing,
+  // and takes at most 300 ms (snapshotPage gives up then); the run goes on the same whatever it finds.
+  const loopLook = async (i: number, op: string) => {
+    if (!o.engineShadow || loopLines.length >= 60) return;
+    try {
+      const t0 = Date.now();
+      if (!urlOn(page.url(), plan.domains)) {
+        loopLines.push({ step: i, recipe: op, screen: "off-domain", move: "none", controls: 0, ms: Date.now() - t0 });
+        return;
+      }
+      const snap = await loopSnapshotPage(page, 300);
+      loopLines.push(
+        snap
+          ? shadowOf(snap, { ...o.engineShadow, domains: plan.domains }, i, op, Date.now() - t0)
+          : { step: i, recipe: op, screen: "unread", move: "none", controls: 0, ms: Date.now() - t0 },
+      );
+    } catch { /* the loop is a bystander: nothing it hits may touch the run */ }
+  };
   let termsAccepted = null as string | null;
   let stopped = false; // the run did not do its job: the page it stopped on stays open for the session's owner to keep
   const done = (
@@ -604,6 +629,7 @@ async function runPlanInner(
       status,
       log,
       ...(shadow.length ? { shadow } : {}),
+      ...(loopLines.length ? { engineShadow: loopLines } : {}),
       ...(termsAccepted ? { terms: termsAccepted } : {}),
       ...extra,
       takeKey() {
@@ -656,6 +682,7 @@ async function runPlanInner(
     for (const [i, s] of plan.steps.entries()) {
       cur = i;
       await noteList();
+      await loopLook(i, s.op);
       if (!mintTried) {
         const g = await termsMint(i);
         if (g === "canary") return done("canary-ok");

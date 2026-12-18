@@ -24,12 +24,15 @@ export function check(label: unknown): string {
 
 // ---------- the name of a new key ----------
 // A revoke may find the key's row on the site by its name, so no two keys on a site may share one. Every name Keystand
-// chooses is made here: keystand-<project>-<4 random characters> (keystand-myapp-k7f2). No site (it is that site's page),
-// no date (the site shows it). Everything is decided before the create click.
+// chooses is made here: ks-<4 random characters>-<project> (ks-k7f2-myapp). The random part comes FIRST so a site that
+// truncates or trims the name keeps it. Names made before 2026-12-18 were keystand-<project>-<4 random> (keystand-myapp-k7f2)
+// and older ones keystand-<site>-<project>-<date>: they stay in ledgers and on sites and keep matching (readable, isOwnLabel).
+// No site (it is that site's page), no date (the site shows it). Everything is decided before the create click.
 
 /** `check` refuses 24+ characters that mix letters and digits, so a name with a random suffix stays under that. */
 const NAME_MAX = 23;
 const SUFFIX = "-xxxx".length;
+const PREFIX = "ks-";
 const SUFFIX_CHARS = "abcdefghjkmnpqrstuvwxyz23456789";
 /** At least one letter and one digit, so a later rotation can tell our suffix from a word (prod-east, keys-2026). */
 const isSuffix = (s: string) => /^[a-z0-9]{4}$/.test(s) && /[a-z]/.test(s) && /\d/.test(s);
@@ -54,7 +57,8 @@ function slug(text: string, max: number): string {
  * a plain word ("tour"); nothing usable in it leaves that part out. */
 export function defaultLabel(project: string): string {
   const folder = project.replace(/[\\/]+$/, "").split(/[\\/]/).pop() ?? "";
-  return ["keystand", slug(folder, NAME_MAX - "keystand-".length - SUFFIX), suffix()].filter(Boolean).join("-");
+  const rest = slug(folder, NAME_MAX - PREFIX.length - SUFFIX);
+  return `${PREFIX}${suffix()}${rest ? "-" + rest : ""}`;
 }
 
 /** A key with one of these states is no longer listed on the site; with any other it may be. */
@@ -98,6 +102,9 @@ export function suggestLabel(entries: unknown[], site: string, name: string, rec
 
 /** The part of a key's name a rotation keeps, and whether Keystand chose the name. */
 function readable(name: string, site: string): [string, boolean] | null {
+  // the current format: ks-<random>-<project> (or snake: ks_<random>_<project>)
+  const fresh = name.match(/^ks[-_]([a-z0-9]{4})(?:[-_](.+))?$/);
+  if (fresh && isSuffix(fresh[1])) return [fresh[2] ?? "", true];
   const tail = name.match(/^(.*?)[-_]([a-z0-9]{4})$/);
   if (tail && isSuffix(tail[2])) {
     const own = tail[1].match(/^keystand(?:[-_](.+))?$/);
