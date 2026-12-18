@@ -1,0 +1,51 @@
+{
+  "kind": "captcha",
+  "variants": [
+    {
+      "name": "cloudflare interstitial",
+      "host": "app.example.test",
+      "path": "/login",
+      "lines": [
+        "sign captcha",
+        "heading \"Just a moment...\"",
+        "text \"Verify you are human by completing the action below.\"",
+        "[1] checkbox \"Verify you are human\" unticked (iframe)",
+        "[2] link \"Privacy\"",
+        "[3] link \"Terms\""
+      ]
+    },
+    {
+      "name": "recaptcha on a sign-up form",
+      "host": "console.example.test",
+      "path": "/signup",
+      "lines": [
+        "sign captcha",
+        "heading \"Create your account\"",
+        "[1] textbox \"Email\" type=email filled",
+        "[2] checkbox \"I'm not a robot\" unticked (iframe)",
+        "[3] button \"Continue\" disabled"
+      ]
+    },
+    {
+      "name": "hcaptcha challenge words only",
+      "host": "dash.example.test",
+      "path": "/auth/challenge",
+      "lines": [
+        "heading \"One more step\"",
+        "text \"Please complete the security check to access the dashboard.\"",
+        "[1] button \"I am human\""
+      ]
+    },
+    {
+      "name": "unusual traffic page",
+      "host": "api.example.test",
+      "path": "/sorry",
+      "lines": [
+        "heading \"We need to check your browser\"",
+        "text \"Our systems have detected unusual traffic from your network. Are you a human?\"",
+        "[1] button \"Start puzzle\"",
+        "[2] link \"Contact support\""
+      ]
+    }
+  ]
+}

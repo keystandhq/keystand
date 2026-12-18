@@ -1,0 +1,53 @@
+{
+  "kind": "cookie-banner",
+  "variants": [
+    {
+      "name": "banner over a sign-in page",
+      "host": "app.example.test",
+      "path": "/login",
+      "lines": [
+        "heading \"Sign in\"",
+        "[1] button \"Continue with Google\"",
+        "[2] textbox \"Email\" type=email empty",
+        "[3] button \"Accept all\" (banner)",
+        "[4] button \"Reject all\" (banner)",
+        "[5] link \"Cookie policy\" (banner)"
+      ]
+    },
+    {
+      "name": "banner over a keys page",
+      "host": "dash.example.test",
+      "path": "/api-keys",
+      "lines": [
+        "heading \"API keys\"",
+        "[1] button \"Create new key\"",
+        "[2] button \"Accept\" (banner)",
+        "[3] button \"Decline\" (banner)"
+      ]
+    },
+    {
+      "name": "only an accept and a settings button",
+      "host": "www.example.test",
+      "path": "/",
+      "lines": [
+        "heading \"Build faster with our API\"",
+        "[1] link \"Docs\"",
+        "[2] link \"Pricing\"",
+        "[3] button \"Accept cookies\" (banner)",
+        "[4] button \"Cookie settings\" (banner)"
+      ]
+    },
+    {
+      "name": "close cross only",
+      "host": "console.example.test",
+      "path": "/onboarding",
+      "lines": [
+        "heading \"Welcome\"",
+        "[1] button \"Continue\"",
+        "text \"We use cookies to improve your experience.\"",
+        "[2] button \"×\" (banner)",
+        "[3] link \"Learn more\" (banner)"
+      ]
+    }
+  ]
+}

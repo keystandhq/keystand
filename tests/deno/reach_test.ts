@@ -1,0 +1,408 @@
+// The reach loop (src/playwright/reach.ts): the fixed policy table, the never-pressed words, the bounds and the stops. Pure
+// decisions on snapshots and a fake page; no browser (the browser side is tests/deno/pw_reach_test.ts).
+import { assert, assertEquals } from "./_assert.ts";
+import { loadScreens } from "./_screens.ts";
+import { parseLines, type Snap } from "../../src/playwright/snapshot.ts";
+import { classifyScreen, SCREEN_KINDS } from "../../src/playwright/screen.ts";
+import {
+  allowed,
+  decideReach,
+  HUMAN_STOPS,
+  MAX_MOVES,
+  NEVER_PRESS,
+  POLICY,
+  type ReachCtx,
+  reachDetail,
+  type ReachMove,
+  runReach,
+} from "../../src/playwright/reach.ts";
+
+const ctx = (o: Partial<ReachCtx["settings"]> = {}, rest: Partial<ReachCtx> = {}): ReachCtx => ({
+  settings: { sign_in: true, sign_up: false, accept_terms: false, ...o },
+  domains: ["example.test"],
+  keysPage: "https://app.example.test/settings/api-keys",
+  ...rest,
+});
+const ALL_ON = ctx({ sign_up: true, accept_terms: true }, { providerPress: true });
+const page = (lines: string[], at: { host?: string; path?: string } = {}) => parseLines(lines, at);
+const fixture = (name: string) =>
+  [...loadScreens("tuned"), ...loadScreens("holdout")].find((f) => f.name.startsWith(name))!;
+const word = (snap: Snap, c: ReachCtx = ctx()) => {
+  const d = decideReach(snap, c);
+  return d.move ? `${d.move.act} ${d.move.node?.name ?? ""}`.trim() : `stop-${d.stop}`;
+};
+
+Deno.test("reach: the never-pressed words cover what makes, removes or changes a key, money, and accepting", () => {
+  for (
+    const name of [
+      "Create key",
+      "Create API key",
+      "+ New key",
+      "Generate token",
+      "Delete",
+      "Remove key",
+      "Revoke",
+      "Regenerate",
+      "Re-generate secret",
+      "Rotate key",
+      "Roll key",
+      "Reset token",
+      "Subscribe",
+      "Buy credits",
+      "Purchase",
+      "Upgrade",
+      "Upgrade to Pro",
+      "Start free trial",
+      "Add card",
+      "Checkout",
+      "Accept all",
+      "Accept",
+      "Allow all cookies",
+      "Agree to all",
+      "Invite teammates",
+      "Join organization",
+      "Connect GitHub",
+      "Deploy",
+      "Publish",
+      "Send code",
+      "Sign out",
+      "Log out",
+      "Authorize",
+    ]
+  ) assert(NEVER_PRESS.test(name), name);
+  for (
+    const name of ["Continue", "Skip for now", "Other", "Developer", "Get started", "Close", "Next", "Just exploring"]
+  ) {
+    assert(!NEVER_PRESS.test(name), name);
+  }
+});
+
+Deno.test("reach: no move on any fixture, under any settings, presses a never-pressed control or leaves the policy table", () => {
+  const settings = [ctx(), ALL_ON, ctx({ sign_in: false }), ctx({ sign_up: true }), ctx({}, { providerPress: true })];
+  let moves = 0;
+  for (const f of [...loadScreens("tuned"), ...loadScreens("holdout")]) {
+    for (const c of settings) {
+      const d = decideReach(f.snap, c);
+      assert((d.move === null) !== (d.stop === null), `${f.name}: a move or a stop, never both or neither`);
+      if (!d.move) continue;
+      moves++;
+      assert(POLICY[d.kind].does.includes(d.move.act), `${f.name}: ${d.move.act} is not in the table for ${d.kind}`);
+      assert(allowed(d.kind, d.move), `${f.name}: ${JSON.stringify(d.move)}`);
+      const n = d.move.node;
+      if (!n) continue;
+      assert(!n.disabled, `${f.name}: a disabled control`);
+      if (d.move.act === "tick") assert(/terms|privacy|agreement|policy|conditions/i.test(n.name), n.name);
+      else if (d.move.act === "decline") assert(!/accept|agree|allow/i.test(n.name), n.name);
+      else assert(!NEVER_PRESS.test(n.name), `${f.name}: would press "${n.name}"`);
+      // nothing is typed: there is no fill act at all
+      assert(n.role !== "textbox", `${f.name}: a text field is never a target`);
+    }
+  }
+  assert(moves > 60, `only ${moves} moves were looked at`);
+});
+
+Deno.test("reach: when the only controls on an actable screen are never-pressed ones, nothing is pressed", () => {
+  const cases: Array<[string, string[]]> = [
+    ["welcome", ['heading "Welcome"', '[1] button "Create API key"', '[2] button "Upgrade"']],
+    ["cover", ['heading "Go Pro" (dialog)', '[1] button "Subscribe" (dialog)', '[2] button "Buy credits" (dialog)']],
+    ["banner", ['heading "Docs"', '[1] button "Accept all" (banner)', '[2] button "Allow all cookies" (banner)']],
+    ["survey", [
+      'heading "What will you do first?"',
+      '[1] radio "Create an API key" unticked group=1',
+      '[2] radio "Invite my team" unticked group=1',
+      '[3] radio "Upgrade my plan" unticked group=1',
+      '[4] button "Delete account"',
+    ]],
+  ];
+  for (const [name, lines] of cases) {
+    const d = decideReach(page(lines), ALL_ON);
+    // no control is pressed (going to the recipe's own keys page is an address, not a press)
+    assertEquals(d.move?.node ?? null, null, `${name}: ${JSON.stringify(d)}`);
+  }
+  // the last gate itself: a move the table does not hold, or a forbidden name, is refused whoever asks
+  const node = { n: 1, role: "button" as const, name: "Create key", in: "page" as const };
+  for (const act of ["advance", "skip", "close", "choose", "provider", "open"] as const) {
+    assertEquals(allowed("welcome", { act, node, rule: "x" } as ReachMove), false, act);
+    assertEquals(allowed("survey", { act, node, rule: "x" } as ReachMove), false, act);
+  }
+  assertEquals(allowed("keys-page", { act: "advance", node: { ...node, name: "Continue" }, rule: "x" }), false);
+  assertEquals(
+    allowed("welcome", { act: "advance", node: { ...node, name: "Continue", disabled: true }, rule: "x" }),
+    false,
+  );
+  assertEquals(
+    allowed("cookie-banner", { act: "decline", node: { ...node, name: "Accept all", in: "banner" }, rule: "x" }),
+    false,
+  );
+  assertEquals(
+    allowed("terms", { act: "tick", node: { ...node, role: "checkbox", name: "Send me marketing emails" }, rule: "x" }),
+    false,
+  );
+});
+
+Deno.test("reach: a CAPTCHA, a phone, a card or a paid plan, a passkey, a password and a person's details stop, naming the kind, with nothing pressed", async () => {
+  const want: Record<string, string> = {
+    "captcha": "captcha",
+    "phone": "phone",
+    "payment": "payment",
+    "passkey": "passkey",
+    "password-only": "password",
+    "person-question": "person-question",
+    "wall": "wall",
+    "account-picker": "account-picker",
+  };
+  for (const f of [...loadScreens("tuned"), ...loadScreens("holdout")]) {
+    if (!(f.kind in want)) continue;
+    const d = decideReach(f.snap, ALL_ON);
+    // a provider's own page is off the recipe's domains: nothing is done there either
+    const stop = /example\.test$/.test(f.snap.host) ? want[f.kind] : "off-domain";
+    assertEquals([d.move, d.stop], [null, stop], f.name);
+    if (stop !== "off-domain") assert(HUMAN_STOPS.has(d.stop!), f.name);
+    let acted = 0;
+    const r = await runReach({ look: () => Promise.resolve(f.snap), act: () => (acted++, Promise.resolve()) }, ALL_ON);
+    assertEquals([r.stop, r.moves.length, acted], [stop, 0, 0], f.name);
+  }
+  // the other no-move kinds end the loop too: the goal, a key on show, an emailed code, an error
+  assertEquals(word(fixture("empty list").snap), "stop-reached-keys-page");
+  assertEquals(word(fixture("simple name dialog").snap), "stop-reached-create-dialog");
+  assertEquals(word(fixture("dialog with copy").snap), "stop-key-shown");
+  assertEquals(word(fixture("check your email").snap), "stop-emailed-wait");
+  assertEquals(word(fixture("bytez: rate exceeded").snap), "stop-error");
+});
+
+Deno.test("reach: a key on show is never closed, even when the dialog offers Close", () => {
+  const s = page([
+    'heading "API key created" (dialog)',
+    'text "<masked>"',
+    '[1] button "Copy" (dialog "API key created")',
+    '[2] button "Close" (dialog "API key created")',
+  ]);
+  assertEquals(word(s, ALL_ON), "stop-key-shown");
+});
+
+Deno.test("reach: a banner is declined or closed, never accepted; a cover is closed by a close word only", () => {
+  assertEquals(word(fixture("banner over a sign-in page").snap), "decline Reject all");
+  assertEquals(word(fixture("only an accept and a settings button").snap), "stop-no-safe-move");
+  assertEquals(word(fixture("close cross only").snap), "decline ×");
+  assertEquals(word(page(['[1] button "Accept necessary only" (banner)'])), "stop-no-safe-move");
+  assertEquals(word(fixture("what's new modal").snap), "close Close");
+  assertEquals(word(fixture("promo with not now").snap), "close Not now");
+  assertEquals(
+    word(page(['heading "Heads up" (dialog)', '[1] button "OK" (dialog)', '[2] button "Confirm" (dialog)'])),
+    "stop-no-safe-move",
+  );
+});
+
+Deno.test("reach: the generic answers: Skip first; Other, a search engine, a personal use, Developer; else the first option; never the person's", () => {
+  assertEquals(word(fixture("gladia: use case buttons").snap), "choose Other");
+  assertEquals(word(fixture("kernel: how did you hear").snap), "choose other");
+  assertEquals(word(fixture("valyu: referral").snap), "choose Search engine Google, Bing");
+  assertEquals(word(fixture("role radios with a generic one").snap), "skip Skip");
+  assertEquals(word(fixture("closed dropdown under a question").snap), "open Select a use case");
+  const q = (head: string, opts: string[], extra: string[] = []) =>
+    page([`heading "${head}"`, ...opts.map((o, i) => `[${i + 1}] radio "${o}" unticked group=1`), ...extra]);
+  // a product or use-case question with nothing generic: the FIRST option
+  assertEquals(
+    word(q("What will you use Example for?", ["Meeting notes", "Voice agents", "Subtitles"])),
+    "choose Meeting notes",
+  );
+  assertEquals(
+    word(q("What are you building?", ["A chatbot", "Personal project", "Other"])),
+    "choose Personal project",
+  );
+  // a referral question: Other, else a search engine, else the first
+  assertEquals(word(q("How did you hear about us?", ["Twitter", "Google", "A friend"])), "choose Google");
+  assertEquals(word(q("How did you hear about us?", ["Twitter", "A friend", "Podcast"])), "choose Twitter");
+  // a role: Developer, else Other, else Engineer; with none of them it is the person's
+  assertEquals(word(q("What is your role?", ["Founder", "Developer", "Other"])), "choose Developer");
+  assertEquals(word(q("What is your role?", ["Founder", "Designer", "Other"])), "choose Other");
+  assertEquals(word(q("What is your role?", ["Founder", "Designer", "Student"])), "stop-person-question");
+  // a team size: "Just me", else the person's
+  assertEquals(word(q("How big is your team?", ["Just me", "2-10", "11-50"])), "choose Just me");
+  assertEquals(word(q("How big is your team?", ["2-10", "11-50", "51+"])), "stop-person-question");
+  // an opinion: the neutral one, else the middle
+  assertEquals(
+    word(q("How likely are you to recommend us?", ["Very likely", "Not sure", "Unlikely"])),
+    "choose Not sure",
+  );
+  // never an answer about marketing or an age; a never-pressed option is passed over for the next one
+  assertEquals(
+    word(q("What brings you here?", ["Send me the newsletter", "I am over 18", "Testing the API"])),
+    "choose Testing the API",
+  );
+  assertEquals(word(q("What will you do first?", ["Deploy a model", "Read the docs"])), "choose Read the docs");
+  // an answered question: on to the next one, then the way on; a disabled way on is not pressed
+  const bytez = fixture("bytez: welcome dialog with two questions").snap;
+  assertEquals(word(bytez), "choose Yes, I'm technical");
+  const one = { ...bytez, nodes: bytez.nodes.map((n) => n.name === "Yes, I'm technical" ? { ...n, ticked: true } : n) };
+  assertEquals(word(one), "choose Using the API in my code");
+  const two = {
+    ...one,
+    nodes: one.nodes.map((n) => n.name === "Using the API in my code" ? { ...n, ticked: true } : n),
+  };
+  assertEquals(word(two), "stop-no-safe-move"); // "Almost there..." is greyed out: nothing to press
+  const ready = {
+    ...two,
+    nodes: two.nodes.map((n) =>
+      n.role === "button" && n.in === "dialog" ? { ...n, name: "Continue", disabled: false } : n
+    ),
+  };
+  assertEquals(word(ready), "advance Continue");
+});
+
+Deno.test("reach: a terms box is ticked only with sign_up and accept_terms, and only the required terms box", () => {
+  const s = fixture("roboflow: confirm sign up").snap;
+  assertEquals(decideReach(s, ctx()).setting, "sign_up");
+  assertEquals(decideReach(s, ctx({ sign_up: true })).setting, "accept_terms");
+  assertEquals(word(s, ALL_ON), "tick I accept the Terms of Service");
+  // ticked: the sign-up's own submit is the way on; the marketing box stays as it is
+  const ticked = {
+    ...s,
+    nodes: s.nodes.map((n) =>
+      /Terms/.test(n.name) ? { ...n, ticked: true } : n.role === "button" ? { ...n, disabled: false } : n
+    ),
+  };
+  assertEquals(word(ticked, ALL_ON), "advance Confirm sign up");
+  // an age box beside the terms box is the person's
+  assertEquals(word(fixture("runcrate: terms and age box").snap, ALL_ON), "stop-person-question");
+});
+
+Deno.test("reach: sign-in: by default the screen is handed to the sign-in routine; with providerPress the recipe's provider is pressed as settings allow", () => {
+  const s = fixture("two providers and email").snap;
+  assertEquals(word(s), "stop-sign-in");
+  assertEquals(word(s, ctx({}, { providerPress: true })), "provider Continue with Google");
+  assertEquals(
+    word(s, ctx({}, { providerPress: true, providers: ["github", "google"] })),
+    "provider Continue with GitHub",
+  );
+  assertEquals(word(s, ctx({}, { providerPress: true, providers: ["microsoft"] })), "stop-sign-in");
+  assertEquals(decideReach(s, ctx({ sign_in: false }, { providerPress: true })).setting, "sign_in");
+  const up = fixture("turso: google first").snap;
+  assertEquals(decideReach(up, ctx({}, { providerPress: true })).setting, "sign_up");
+  assertEquals(word(up, ctx({ sign_up: true }, { providerPress: true })), "provider Sign up with Google");
+  assertEquals(word(fixture("only an email field").snap, ALL_ON), "stop-sign-in"); // an email is never typed
+});
+
+Deno.test("reach: off the recipe's domains nothing is done; an unknown page goes to the recipe's keys page, twice at most", async () => {
+  const s = page(['heading "Welcome"', '[1] button "Continue"'], { host: "accounts.google.com" });
+  assertEquals(word(s, ALL_ON), "stop-off-domain");
+  const home = fixture("dashboard home").snap;
+  assertEquals(word(home), "goto-keys");
+  assertEquals(word(home, ctx({}, { keysPage: "https://evil.test/keys" })), "stop-no-safe-move");
+  assertEquals(word(home, ctx({}, { keysPage: undefined })), "stop-no-safe-move");
+  // a goto that keeps landing on unknown pages is given up after two
+  let n = 0;
+  const r = await runReach({
+    look: () => Promise.resolve({ ...home, path: `/home/${n}` }),
+    act: () => (n++, Promise.resolve()),
+  }, ctx());
+  assertEquals([r.stop, r.moves.map((m) => m.act)], ["no-safe-move", ["goto-keys", "goto-keys"]]);
+});
+
+Deno.test("reach: the loop: banner, survey, continue, welcome, then the keys page; the moves are logged as fixed words", async () => {
+  const screens: Snap[] = [
+    page([
+      'heading "How did you hear about us?"',
+      '[1] button "A friend"',
+      '[2] button "Other"',
+      '[3] button "Continue" disabled',
+      '[4] button "Reject all" (banner)',
+    ]),
+    page([
+      'heading "How did you hear about us?"',
+      '[1] button "A friend"',
+      '[2] button "Other"',
+      '[3] button "Continue" disabled',
+    ]),
+    page([
+      'heading "How did you hear about us?"',
+      '[1] button "A friend"',
+      '[2] button "Other" ticked',
+      '[3] button "Continue"',
+    ]),
+    page(['heading "You\'re all set"', '[1] button "Go to dashboard"']),
+    page(['heading "API keys"', '[1] button "Create API key"'], { path: "/settings/api-keys" }),
+  ];
+  let at = 0;
+  const made: string[] = [];
+  const r = await runReach({
+    look: () => Promise.resolve(screens[at]),
+    act: (m) => (made.push(`${m.act} ${m.node?.name}`), at++, Promise.resolve()),
+  }, ctx());
+  assertEquals(made, ["decline Reject all", "choose Other", "advance Continue", "advance Go to dashboard"]);
+  assertEquals([r.stop, r.kind, r.moves.map((m) => m.kind)], [
+    "reached-keys-page",
+    "keys-page",
+    ["cookie-banner", "survey", "survey", "welcome"],
+  ]);
+  const detail = reachDetail("start", 0, r);
+  assertEquals(
+    detail,
+    "where=start step=0 moves=4 end=reached-keys-page on=keys-page kinds=cookie-banner+survey+welcome",
+  );
+  assert(/^[a-z0-9_ ,:=.+-]{1,200}$/i.test(detail)); // the dev log's own rule for a detail (src/core/devlog.ts)
+});
+
+Deno.test("reach: bounded: 12 moves at most, whatever is asked; the screen must change; no move is made twice", async () => {
+  assertEquals(MAX_MOVES, 12);
+  // endless different welcome screens
+  let n = 0;
+  const endless = {
+    look: () => Promise.resolve(page([`heading "Step ${n}"`, '[1] button "Continue"', `[2] link "Page ${n}"`])),
+    act: () => (n++, Promise.resolve()),
+  };
+  const r0 = await runReach(endless, ctx());
+  assertEquals([r0.stop, r0.moves.length], ["move-limit", 12]);
+  // two screens that lead to each other: the same move on the same screen a second time ends it
+  let flip = 0;
+  const circle = await runReach({
+    look: () => Promise.resolve(page([`heading "Step ${flip % 2}"`, '[1] button "Continue"'])),
+    act: () => (flip++, Promise.resolve()),
+  }, ctx());
+  assertEquals([circle.stop, circle.moves.length], ["no-change", 2]);
+  // the cap ends it, at 12, also when more is asked for
+  for (const max of [12, 50, 1000]) {
+    n = 0;
+    const r = await runReach(
+      {
+        look: () => Promise.resolve(page([`heading "Step ${n}"`, `[1] button "Skip" (dialog "Tour ${n}")`])),
+        act: () => (n++, Promise.resolve()),
+      },
+      ctx(),
+      max,
+    );
+    assertEquals([r.stop, r.moves.length, n], ["move-limit", 12, 12], String(max));
+  }
+  n = 0;
+  const r3 = await runReach(
+    {
+      look: () => Promise.resolve(page([`heading "Step ${n}"`, `[1] button "Skip" (dialog "Tour ${n}")`])),
+      act: () => (n++, Promise.resolve()),
+    },
+    ctx(),
+    3,
+  );
+  assertEquals([r3.stop, r3.moves.length], ["move-limit", 3]);
+  assertEquals((await runReach(endless, ctx(), 0)).moves.length, 0);
+  // a press that changes nothing
+  const stuck = page(['heading "Welcome"', '[1] button "Continue"']);
+  const r1 = await runReach({ look: () => Promise.resolve(stuck), act: () => Promise.resolve() }, ctx());
+  assertEquals([r1.stop, r1.moves.length], ["no-change", 1]);
+  // a press that fails, and a page that cannot be read
+  const r2 = await runReach(
+    { look: () => Promise.resolve(stuck), act: () => Promise.reject(new Error("covered")) },
+    ctx(),
+  );
+  assertEquals([r2.stop, r2.moves.length], ["press-failed", 0]);
+  assertEquals(
+    (await runReach({ look: () => Promise.resolve(null), act: () => Promise.resolve() }, ctx())).stop,
+    "unread",
+  );
+});
+
+Deno.test("reach: a screen the classifier is not sure of gets no move", () => {
+  const s = fixture("what's new modal").snap;
+  const sure = classifyScreen(s);
+  assertEquals(decideReach(s, ctx(), undefined, { ...sure, conf: 0.5 }).stop, "unsure");
+  for (const k of SCREEN_KINDS) assert(POLICY[k].does.length > 0 || POLICY[k].stop, k);
+});

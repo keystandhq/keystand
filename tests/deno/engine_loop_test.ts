@@ -1,6 +1,8 @@
 // The look -> classify -> act -> verify loop (src/playwright/loop.ts): pure decisions on a PageSnapshot, tested offline.
+// The first classifier's tests, and the shadow report that sets it beside the new one (screen.ts, reach.ts).
 import { assert, assertEquals } from "./_assert.ts";
 import {
+  agreeWord,
   classify,
   decide,
   decideOn,
@@ -13,11 +15,16 @@ import {
   SCREEN_KINDS,
   type ScreenKind,
   shadowDetail,
+  type ShadowLine,
+  shadowLine,
   shadowOf,
+  shadowSummary,
   type SnapControl,
-  toSnapshot,
+  summaryDetail,
+  toLegacy,
 } from "../../src/playwright/loop.ts";
-import { nameOf } from "../../src/playwright/loop_nameof.ts";
+import { nameOf } from "../../src/playwright/name_of.ts";
+import { fromAria, fromDom, parseLines } from "../../src/playwright/snapshot.ts";
 
 const c = (role: SnapControl["role"], name: string, o: Partial<SnapControl> = {}): SnapControl => ({
   role,
@@ -103,12 +110,31 @@ Deno.test("loop: sign-in screens: one provider is pressed only as settings allow
   assertEquals(decide(mail, ctx()).stop, "email-entry");
 });
 
-Deno.test("loop: icon-only buttons are named by nameOf (alt, svg title, href, class)", () => {
-  assertEquals(nameOf({ alt: "Google" }), "Google");
-  assertEquals(nameOf({ svgTitle: "GitHub" }), "GitHub");
-  assertEquals(nameOf({ href: "https://accounts.google.com/o/oauth2/v2/auth" }), "google o oauth2 v2 auth");
-  assertEquals(nameOf({ cls: "btn btn-google x" }), "google");
-  assertEquals(nameOf({ text: "  Sign   in ", ariaLabel: "x" }), "Sign in");
+Deno.test("loop: icon-only buttons are named by name_of.ts's nameOf (the stub is gone): alt, svg title, href, class", () => {
+  // deno-lint-ignore no-explicit-any
+  const el = (attrs: Record<string, string>, inner: Record<string, any> = {}, text = "") => ({
+    innerText: text,
+    getAttribute: (a: string) => attrs[a] ?? null,
+    querySelector: (s: string) => inner[s] ?? null,
+  });
+  const img = { getAttribute: (a: string) => a === "alt" ? "Google" : null };
+  assertEquals(nameOf(el({}, { "img[alt]": img })), "Google");
+  assertEquals(nameOf(el({}, { "svg title": { textContent: "GitHub" } })), "GitHub");
+  assertEquals(
+    nameOf(el({ href: "https://accounts.google.com/o/oauth2/v2/auth" })),
+    "accounts google o oauth2 v2 auth",
+  );
+  assertEquals(nameOf(el({ class: "btn btn-google" })), "btn btn google");
+  assertEquals(nameOf(el({ "aria-label": "x" }, {}, "  Sign   in ")), "Sign in");
+  // the same names reach the snapshot from either source: a link that holds only a picture, a link with only an address
+  const aria = fromAria(
+    [{ role: "link", url: "/auth/google", children: [{ role: "img", name: "Google" }] }, {
+      role: "link",
+      url: "/auth/github",
+    }],
+    { host: "app.example.test", path: "/login" },
+  );
+  assertEquals(aria.nodes.map((n) => n.name), ["Google", "auth github"]);
 });
 
 Deno.test("loop: emailed codes and links are gated by email_codes and magic_links", () => {
@@ -283,38 +309,119 @@ Deno.test("shadow: one line of fixed words and counts; no control name, address 
   assertEquals(off.screen, "off-domain");
 });
 
-Deno.test("loop: toSnapshot names controls with nameOf and never carries a value", () => {
-  const snapshot = toSnapshot({
+Deno.test("loop: toLegacy carries names, kinds and flags from a snapshot, and never a value", () => {
+  const snapshot = toLegacy(fromDom({
     host: "h.example.com",
     path: "/p",
-    headings: ["Hi"],
-    captchaFrame: false,
-    controls: [
-      {
-        tag: "a",
-        role: "link",
-        type: "",
-        autocomplete: "",
-        required: false,
-        checked: false,
-        empty: false,
-        zone: "page",
-        href: "https://github.com/login/oauth",
-        text: "",
-      },
-      {
-        tag: "input",
-        role: "textbox",
-        type: "email",
-        autocomplete: "email",
-        required: true,
-        checked: false,
-        empty: true,
-        zone: "page",
-        labelText: "Email",
-      },
+    captcha: false,
+    cover: false,
+    fields: [],
+    banner: [],
+    headings: [{ text: "Hi", in: "page" }],
+    texts: [],
+    rows: [],
+    truncated: false,
+    nodes: [
+      { role: "link", name: "github login oauth", type: "", autocomplete: "", in: "page" },
+      { role: "textbox", name: "Email", type: "email", autocomplete: "email", in: "page", required: true, empty: true },
+      { role: "textbox", name: "Code", type: "text", autocomplete: "one-time-code", in: "dialog", empty: true },
+      { role: "switch", name: "Dark mode", type: "", autocomplete: "", in: "page", ticked: true },
+      { role: "button", name: "Reject all", type: "", autocomplete: "", in: "banner" },
     ],
-  });
-  assertEquals(snapshot.controls.map((x) => [x.role, x.name]), [["link", "github login oauth"], ["textbox", "Email"]]);
+  }));
+  assertEquals(snapshot.controls.map((x) => [x.role, x.name, x.zone]), [
+    ["link", "github login oauth", "page"],
+    ["textbox", "Email", "page"],
+    ["textbox", "Code", "dialog"],
+    ["checkbox", "Dark mode", "page"],
+    ["button", "Reject all", "banner"],
+  ]);
+  assertEquals([snapshot.controls[1].type, snapshot.controls[2].autocomplete], ["email", "one-time-code"]);
+  assertEquals(snapshot.headings, ["Hi"]);
   assert(!JSON.stringify(snapshot).includes("value"));
+});
+
+// ---------- the shadow report: what the loop WOULD do, beside what the recipe did ----------
+const sctx = { settings: { sign_in: true }, domains: ["example.test"], keysPage: "https://app.example.test/keys" };
+
+Deno.test("shadow report: a line carries both classifiers, the would-be move, the source and (after the step) what the recipe did", () => {
+  const banner = parseLines([
+    'heading "API keys"',
+    '[1] button "Create API key"',
+    '[2] button "Reject all" (banner)',
+    '[3] button "Secret Project Alpha"',
+  ], { path: "/acct/12345" });
+  const { line, d } = shadowLine(banner, sctx, 3, "click", 12);
+  assertEquals(
+    [
+      line.step,
+      line.recipe,
+      line.screen,
+      line.move,
+      line.kind,
+      line.conf,
+      line.would,
+      line.src,
+      line.controls,
+      line.ms,
+    ],
+    [3, "click", "cookie-banner", "press", "cookie-banner", 90, "decline", "lines", 3, 12],
+  );
+  assertEquals(d.move?.node?.name, "Reject all"); // in memory only, for the comparison
+  line.did = "ok";
+  line.agree = agreeWord(line, "ok", false);
+  const text = JSON.stringify(line) + shadowDetail(line);
+  for (const leak of ["Reject", "Secret", "Alpha", "12345", "example.test", "Create"]) {
+    assert(!text.includes(leak), leak);
+  }
+  assertEquals(
+    shadowDetail(line),
+    "step=3 recipe=click screen=cookie-banner move=press n=3 kind=cookie-banner conf=90 would=decline src=lines did=ok agree=loop-extra",
+  );
+  assert(/^[a-z0-9_ ,:=.+-]{1,200}$/i.test(shadowDetail(line)));
+  // off the recipe's domains: nothing is judged
+  const off = shadowLine(parseLines(['[1] button "Continue"'], { host: "accounts.google.com" }), sctx, 0, "goto").line;
+  assertEquals([off.kind, off.would, agreeWord(off, "ok", false)], ["off-domain", "stop-off-domain", "no-look"]);
+});
+
+Deno.test("shadow report: agreement is a fixed word per case, and a run's lines are counted", () => {
+  const l = (kind: ShadowLine["kind"], would: string): ShadowLine => ({
+    step: 0,
+    recipe: "click",
+    screen: "other",
+    move: "none",
+    controls: 1,
+    ms: 1,
+    kind,
+    conf: 90,
+    would,
+    src: "aria",
+  });
+  const cases: Array<[ShadowLine, "ok" | "skip" | "fail", boolean, string]> = [
+    [l("keys-page", "stop-reached-keys-page"), "ok", false, "both-goal"],
+    [l("create-key-dialog", "stop-reached-create-dialog"), "ok", false, "both-goal"],
+    [l("key-shown-once", "stop-key-shown"), "ok", false, "both-goal"],
+    [l("welcome", "skip"), "ok", true, "same-target"],
+    [l("welcome", "skip"), "ok", false, "loop-extra"],
+    [l("survey", "choose"), "skip", false, "loop-extra"],
+    [l("captcha", "stop-captcha"), "ok", false, "loop-false-stop"],
+    [l("unknown", "stop-no-safe-move"), "ok", false, "loop-blind"],
+    [l("unknown", "stop-no-safe-move"), "skip", false, "both-idle"],
+    [l("survey", "choose"), "fail", false, "loop-would-help"],
+    [l("blocked-by-cover", "close"), "fail", false, "loop-would-help"],
+    [l("payment", "stop-payment"), "fail", false, "both-stop"],
+    [l("unknown", "stop-no-safe-move"), "fail", false, "both-stuck"],
+    [l("keys-page", "stop-reached-keys-page"), "fail", false, "loop-missed"],
+    [l("unread", "stop-none"), "ok", false, "no-look"],
+  ];
+  const lines: ShadowLine[] = [];
+  for (const [line, did, same, want] of cases) {
+    assertEquals(agreeWord(line, did, same), want, `${line.kind} ${line.would} ${did}`);
+    lines.push({ ...line, did, agree: agreeWord(line, did, same) });
+  }
+  assertEquals(shadowSummary(lines), { steps: 15, agree: 7, disagree: 4, help: 2, blind: 1, falsestop: 1, nolook: 1 });
+  assertEquals(summaryDetail(lines), "steps=15 agree=7 disagree=4 help=2 blind=1 falsestop=1 nolook=1");
+  assert(/^[a-z0-9_ ,:=.+-]{1,200}$/i.test(summaryDetail(lines)));
+  // a line nobody judged (the run stopped before its step ran) is not counted
+  assertEquals(shadowSummary([l("welcome", "skip")]).steps, 0);
 });

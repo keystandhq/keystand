@@ -1,0 +1,69 @@
+{
+  "kind": "create-key-dialog",
+  "variants": [
+    {
+      "name": "Dialog over a populated keys page",
+      "host": "dashboard.example.test",
+      "path": "/api-keys",
+      "lines": [
+        "sign cover",
+        "[1] link \"Overview\"",
+        "[2] link \"Playground\"",
+        "[3] link \"API Keys\"",
+        "[4] link \"Usage\"",
+        "[5] link \"Docs\"",
+        "[6] button \"Sam Example\"",
+        "heading \"API Keys\"",
+        "[7] button \"Create API Key\"",
+        "row \"default <masked> Nov 30, 2026 Active\"",
+        "heading \"Create API Key\" (dialog)",
+        "text \"Give your key a name so you can recognise it later.\"",
+        "[8] textbox \"Name\" empty required (dialog \"Create API Key\")",
+        "[9] combobox \"Expiration\" filled (dialog \"Create API Key\")",
+        "[10] button \"Cancel\" (dialog \"Create API Key\")",
+        "[11] button \"Create key\" disabled (dialog \"Create API Key\")",
+        "[12] button \"Close\" (dialog \"Create API Key\")"
+      ]
+    },
+    {
+      "name": "New token form on its own page with scope checkboxes",
+      "host": "app.example.test",
+      "path": "/settings/tokens/new",
+      "lines": [
+        "[1] link \"Profile\"",
+        "[2] link \"Tokens\"",
+        "[3] link \"Notifications\"",
+        "[4] link \"Teams\"",
+        "heading \"New personal access token\"",
+        "[5] textbox \"Token name\" empty required",
+        "[6] combobox \"Expiration\" filled",
+        "heading \"Scopes\"",
+        "[7] checkbox \"read:projects\" unticked group=1",
+        "[8] checkbox \"write:projects\" unticked group=1",
+        "[9] checkbox \"read:usage\" unticked group=1",
+        "[10] checkbox \"admin:org\" unticked group=1",
+        "[11] button \"Generate token\"",
+        "[12] link \"Cancel\""
+      ]
+    },
+    {
+      "name": "Dialog with a required role selector and filled name",
+      "host": "console.example.test",
+      "path": "/clusters/main/api-keys",
+      "lines": [
+        "sign cover",
+        "heading \"API Keys\"",
+        "text \"No API keys found.\"",
+        "[1] button \"New key\"",
+        "heading \"New API key\" (dialog)",
+        "[2] textbox \"Key name\" filled required (dialog)",
+        "[3] radio \"Admin\" unticked group=1 (dialog)",
+        "[4] radio \"Read only\" unticked group=1 (dialog)",
+        "[5] radio \"Custom\" ticked group=1 (dialog)",
+        "[6] combobox \"Role(s)\" empty required (dialog)",
+        "[7] button \"Cancel\" (dialog)",
+        "[8] button \"Create\" (dialog)"
+      ]
+    }
+  ]
+}

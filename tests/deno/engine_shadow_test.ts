@@ -4,9 +4,12 @@ import { assert, assertEquals } from "./_assert.ts";
 import { pwTest } from "./_pw_tier.ts";
 import { ROOT } from "./_helpers.ts";
 import { Config } from "../../src/core/config.ts";
-import { engineLoop, shadowOn } from "../../src/core/engineloop.ts";
+import { engineLoop, loopMode, shadowOn } from "../../src/core/engineloop.ts";
 import { logEngineShadow, shadowRecord } from "../../src/playwright/loop_log.ts";
-import { classify, collectRaw, type ShadowLine, snapshotPage, toSnapshot } from "../../src/playwright/loop.ts";
+import { shadowDetail } from "../../src/playwright/loop.ts";
+import { classify, type ShadowLine, snapshotPage, toLegacy } from "../../src/playwright/loop.ts";
+import { type SnapPage, takeSnapshot } from "../../src/playwright/snapshot.ts";
+import { classifyScreen } from "../../src/playwright/screen.ts";
 import { planRecipe } from "../../src/playwright/plan.ts";
 import { runPlan } from "../../src/playwright/run.ts";
 import { launchFresh } from "../../tools/pw_connect.ts";
@@ -34,7 +37,17 @@ Deno.test("engine_loop: the shadow run happens only where the dev log file exist
   await Deno.writeTextFile(`${d}/config.json`, '{"engine_loop":"off"}');
   assertEquals(shadowOn(d), false);
   await Deno.writeTextFile(`${d}/config.json`, '{"engine_loop":"on"}');
-  assertEquals(shadowOn(d), true); // on is not wired: it behaves as shadow
+  assertEquals(shadowOn(d), true); // on: the shadow line is still written
+  assertEquals(loopMode(d), { mode: "on", report: true });
+  // on works without a dev log (nothing is reported then); shadow without one has nothing to do; off is off
+  const bare = await home('{"engine_loop":"on"}');
+  assertEquals(loopMode(bare), { mode: "on", report: false });
+  assertEquals(loopMode(await home('{"engine_loop":"shadow"}')), null);
+  assertEquals(loopMode(await home()), null);
+  await Deno.writeTextFile(`${bare}/config.json`, '{"engine_loop":"off"}');
+  assertEquals(loopMode(bare), null);
+  // a broken setting is the strictest: off
+  assertEquals(loopMode(await home('{"engine_loop":"On"}')), null);
   // a link in place of the file is not the log
   const l = await home();
   await Deno.writeTextFile(`${l}/elsewhere`, "");
@@ -59,9 +72,10 @@ Deno.test("engine_loop: the dev log line is fixed words and counts, and is writt
 
 Deno.test("engine_loop: a snapshot that hangs or throws gives up inside its budget and never throws", async () => {
   const t0 = Date.now();
-  assertEquals(await snapshotPage({ evaluate: () => new Promise(() => {}) }, 120), null);
+  const url = () => "https://app.example.test/";
+  assertEquals(await snapshotPage({ url, evaluate: () => new Promise(() => {}) }, 120), null);
   assert(Date.now() - t0 < 1000);
-  assertEquals(await snapshotPage({ evaluate: () => Promise.reject(new Error("closed")) }), null);
+  assertEquals(await snapshotPage({ url, evaluate: () => Promise.reject(new Error("closed")) }), null);
 });
 
 // the stand-in keys page of pw_run_test.ts, with a consent banner and a click recorder added
@@ -99,10 +113,20 @@ pwTest({
         (r: any) => r.fulfill({ status: 200, contentType: "text/html", body: HTML }),
       );
       await s.page.goto("https://console.groq.com/keys", { waitUntil: "domcontentloaded" });
-      const snap = toSnapshot(await s.page.evaluate(collectRaw));
-      assertEquals(classify(snap), "cookie-banner");
-      assert(snap.controls.some((c) => c.zone === "banner" && c.name === "Reject all"), JSON.stringify(snap.controls));
-      assert(!JSON.stringify(snap).includes("gsk_"));
+      // both sources see the banner and name its controls; neither carries a value
+      for (const prefer of ["aria", "dom"] as const) {
+        const taken = await takeSnapshot(s.page as unknown as SnapPage, { prefer });
+        assert(taken, prefer);
+        assertEquals(taken.source, prefer);
+        assertEquals(classifyScreen(taken).kind, "cookie-banner", prefer);
+        const snap = toLegacy(taken);
+        assertEquals(classify(snap), "cookie-banner");
+        assert(
+          snap.controls.some((c) => c.zone === "banner" && c.name === "Reject all"),
+          JSON.stringify(snap.controls),
+        );
+        assert(!JSON.stringify(taken).includes("gsk_"));
+      }
 
       const plain = await runPlan(s.page, plan, { mode: "canary" });
       const shadow = await runPlan(s.page, plan, {
@@ -116,6 +140,11 @@ pwTest({
       assert(shadow.engineShadow && shadow.engineShadow.length >= 3, JSON.stringify(shadow.engineShadow));
       for (const l of shadow.engineShadow!) assert(l.ms < 2000, `${l.ms}`);
       assert(!JSON.stringify(shadow.engineShadow).includes("Reject"), "no control text in a line");
+      // each line says what the loop would do and what the recipe then did (step 0 is the recipe's goto: nothing to compare)
+      for (const l of shadow.engineShadow!) {
+        assert(l.kind && l.would && l.src && l.did && l.agree, JSON.stringify(l));
+        assert(/^[a-z0-9_ ,:=.+-]{1,200}$/i.test(shadowDetail(l)), shadowDetail(l));
+      }
       // the loop pressed nothing of its own: only the recipe's clicks (the recipe tidies the banner itself, never accepts it)
       const clicks: string[] = await s.page.evaluate(() => (window as any).__clicks);
       assert(!clicks.includes("Accept all"), clicks.join("|"));

@@ -1,0 +1,70 @@
+// The reach loop's hands on a real Playwright page (reach.ts decides; this only looks and makes the one move it is given).
+// A control is found again by what the snapshot recorded for it: the aria snapshot's ref, or the DOM walk's tag. A walked
+// control is looked at once more before the press and must still say the same words. Every move is on the recipe's own
+// domains; goto-keys goes to the recipe's keys page and nowhere else. Nothing is typed.
+import { urlOn } from "../core/pyurl.ts";
+import { nameOf } from "./name_of.ts";
+import { type ReachIO, type ReachMove } from "./reach.ts";
+import { type Snap, type SnapPage, takeSnapshot, words } from "./snapshot.ts";
+
+interface Loc {
+  count(): Promise<number>;
+  click(o?: { timeout?: number }): Promise<void>;
+  check(o?: { timeout?: number }): Promise<void>;
+  evaluate?<T>(fn: (el: unknown) => T): Promise<T>;
+}
+/** The parts of a Playwright page the loop's hands use. */
+export interface ReachPage extends SnapPage {
+  locator(sel: string): Loc;
+  getByRef?(ref: string): Loc;
+  goto(url: string, o?: { waitUntil?: string; timeout?: number }): Promise<unknown>;
+  waitForTimeout(ms: number): Promise<void>;
+}
+
+export interface PageIOOpts {
+  domains: string[];
+  keysPage?: string;
+  /** how a navigation is made (the runner's layer watcher wraps it); default: the page's own goto */
+  navigate?: (go: () => Promise<unknown>) => Promise<unknown>;
+  /** called after each move, once the page had a moment (the runner follows a new tab here) */
+  settle?: () => Promise<void>;
+  /** "dom": never ask for the aria snapshot */
+  prefer?: "aria" | "dom";
+  budgetMs?: number;
+}
+
+/** `page` is a function: a move may open the site in another tab of the run, and the runner then points at that one. */
+export function pageIO(page: () => ReachPage, o: PageIOOpts): ReachIO {
+  return {
+    look: () => takeSnapshot(page(), { tag: true, prefer: o.prefer, budgetMs: o.budgetMs ?? 2500 }),
+    async act(m: ReachMove, snap: Snap) {
+      const p = page();
+      if (!urlOn(p.url(), o.domains)) throw new Error("off the recipe's domains");
+      if (m.act === "goto-keys") {
+        if (!o.keysPage || !urlOn(o.keysPage, o.domains)) throw new Error("no keys page on the recipe's domains");
+        const go = () => p.goto(o.keysPage!, { waitUntil: "domcontentloaded" });
+        await (o.navigate ? o.navigate(go) : go());
+        return;
+      }
+      const n = m.node;
+      if (!n?.ref) throw new Error("the control has no handle");
+      // a ref or a tag is letters and digits only: nothing from the page is put into a selector
+      if (!/^[a-z0-9]{1,12}$/i.test(n.ref)) throw new Error("the control's handle is not one");
+      const el = snap.source === "aria"
+        ? (p.getByRef ? p.getByRef(n.ref) : p.locator(`aria-ref=${n.ref}`))
+        : p.locator(`[data-ks-snap="${n.ref}"]`);
+      if (await el.count() !== 1) throw new Error("the control is gone");
+      if (snap.source === "dom" && (n.role === "button" || n.role === "link" || n.role === "menuitem") && el.evaluate) {
+        // look again before the press: the same control, saying the same words
+        const said = words(await el.evaluate(nameOf as (el: unknown) => string));
+        if (said !== n.name) throw new Error("the control changed");
+      }
+      if (m.act === "tick") await el.check({ timeout: 5000 });
+      else await el.click({ timeout: 5000 });
+    },
+    async settle() {
+      await page().waitForTimeout(700).catch(() => {});
+      await o.settle?.();
+    },
+  };
+}

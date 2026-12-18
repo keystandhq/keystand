@@ -1,0 +1,69 @@
+{
+  "kind": "keys-page",
+  "variants": [
+    {
+      "name": "Keys table with rows and per-row menus inside a dashboard shell",
+      "host": "dashboard.example.test",
+      "path": "/settings/api-keys",
+      "lines": [
+        "[1] link \"Overview\"",
+        "[2] link \"Playground\"",
+        "[3] link \"Batches\"",
+        "[4] link \"API Keys\"",
+        "[5] link \"Usage\"",
+        "[6] link \"Billing\"",
+        "[7] link \"Docs\"",
+        "[8] button \"Sam Example\"",
+        "heading \"API Keys\"",
+        "text \"Your secret keys are listed below. Do not share them or expose them in client-side code.\"",
+        "[9] button \"Create API Key\"",
+        "row \"production <masked> Created Oct 4, 2026 Last used Dec 17, 2026\"",
+        "[10] button \"Actions for production\"",
+        "row \"ks-laptop-3f <masked> Created Dec 12, 2026 Never used\"",
+        "[11] button \"Actions for ks-laptop-3f\"",
+        "row \"ci <masked> Created Aug 21, 2026 Last used Dec 18, 2026\"",
+        "[12] button \"Actions for ci\"",
+        "[13] link \"Terms\"",
+        "[14] link \"Privacy\""
+      ]
+    },
+    {
+      "name": "Empty keys page",
+      "host": "platform.example.test",
+      "path": "/keys",
+      "lines": [
+        "[1] link \"Home\"",
+        "[2] link \"Keys\"",
+        "[3] link \"Logs\"",
+        "[4] button \"Account menu\"",
+        "heading \"API keys\"",
+        "text \"You don't have any API keys yet. Create one to start making requests.\"",
+        "[5] button \"Create new secret key\"",
+        "[6] link \"View API reference\""
+      ]
+    },
+    {
+      "name": "Access tokens tab in account settings with search and revoke buttons",
+      "host": "app.example.test",
+      "path": "/account/settings/tokens",
+      "lines": [
+        "[1] link \"Projects\"",
+        "[2] link \"Team\"",
+        "[3] link \"Settings\"",
+        "heading \"Settings\"",
+        "[4] tab \"General\"",
+        "[5] tab \"Members\"",
+        "[6] tab \"Access Tokens\"",
+        "[7] tab \"Webhooks\"",
+        "heading \"Access Tokens\"",
+        "[8] textbox \"Search tokens\" type=search empty",
+        "[9] button \"Generate new token\"",
+        "row \"deploy-bot read, write Expires Mar 1, 2027 Created by Sam Example\"",
+        "[10] button \"Revoke\"",
+        "row \"local read No expiry Created by Sam Example\"",
+        "[11] button \"Revoke\"",
+        "text \"Showing 2 of 2 tokens\""
+      ]
+    }
+  ]
+}

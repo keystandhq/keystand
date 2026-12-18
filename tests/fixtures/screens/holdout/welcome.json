@@ -1,0 +1,39 @@
+{
+  "kind": "welcome",
+  "variants": [
+    {
+      "name": "Account ready, one button forward",
+      "host": "app.example.test",
+      "path": "/welcome",
+      "lines": [
+        "heading \"Welcome to Example, Sam!\"",
+        "text \"Your account is ready. Let's take you to your dashboard.\"",
+        "[1] button \"Go to dashboard\""
+      ]
+    },
+    {
+      "name": "Free credits notice with get started",
+      "host": "console.example.test",
+      "path": "/onboarding/done",
+      "lines": [
+        "heading \"You're all set\"",
+        "text \"We've added $5 in free credits to your account so you can start building right away.\"",
+        "[1] button \"Get started\"",
+        "[2] link \"Read the quickstart\"",
+        "[3] link \"Join the community\""
+      ]
+    },
+    {
+      "name": "Intro page with continue and skip",
+      "host": "studio.example.test",
+      "path": "/intro",
+      "lines": [
+        "[1] link \"Example Studio\"",
+        "heading \"Build voice agents in minutes\"",
+        "text \"Connect a model, pick a voice and deploy to a phone number or the web.\"",
+        "[2] button \"Continue\"",
+        "[3] button \"Skip\""
+      ]
+    }
+  ]
+}
