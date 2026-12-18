@@ -33,7 +33,7 @@ import { type Loc, type PwPlan, type PwStep } from "./plan.ts";
 import { buildCapsule, writeCapsule } from "../core/capsule.ts";
 import { settings as devlogSettings } from "../core/devlog.ts";
 import { snapshotPage } from "./capsule.ts";
-import { CAPTURE_MAX_BODIES, keepBody, keyFromCapture } from "./capture.ts";
+import { CAPTURE_MAX_BODIES, keepBody, keyFromCapture, siteIdFromCapture } from "./capture.ts";
 import { type LoopSettings, type ShadowLine, shadowOf, snapshotPage as loopSnapshotPage } from "./loop.ts";
 
 export interface PwLocator {
@@ -109,8 +109,8 @@ export interface RunResult {
   keyMask?: string;
   /** the new key's row on the site's keys page (masked display and ids the site shows; never a key), when one was seen */
   pin?: RowPin | null;
-  /** the site's own id for the new key, read from the create response that carried our label (only when the page read
-   * failed and that response gave the key): a pointer for the ledger's siteKeyIdHint, never a row identity */
+  /** the site's own id for the new key, read from the create response's record that carried our label (decided 2026-12-18:
+   * the ledger keeps it as the certain siteKeyId; always read after a mint, not only when the page read failed) */
   siteKeyIdHint?: string;
   /** non-secret values read from the page for the recipe's check (check.vars): short letters/digits only */
   checkVars?: Record<string, string>;
@@ -794,6 +794,12 @@ async function runPlanInner(
         plan.rowFind ? { label, ...plan.rowFind } : null,
         rowsSeen,
       ).catch(() => null);
+    }
+    // the create answer's own id for the key it made (next to our label): the ledger's certain row identity, whether or not
+    // the page showed the key (docs/revoke-simple.md). Read from what was held in memory; nothing else is kept.
+    if (minted && key && label && !siteKeyIdHint) {
+      await Promise.allSettled(pendingReads);
+      siteKeyIdHint = siteIdFromCapture(captured, label, key);
     }
     let rehearsal: { found: boolean; url: string } | null = null;
     if (minted && key && engine && label) rehearsal = await rehearse(page, label, plan).catch(() => null);

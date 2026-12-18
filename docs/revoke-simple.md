@@ -14,7 +14,10 @@ longer name", "keys list did not load again", "match_none" for keys already gone
 1. **Find.** Read every row on the keys list. Each row is a set of strings: its text, each text node, and every
    aria-label, title, data attribute, value and link in it. Tools, tried in order; the first that points at exactly one
    row wins (`src/core/rowfind.ts`):
-   - the site's own key id from the ledger;
+   - the site's own key id from the ledger (taken from the create response at the mint, 2026-12-18: certain; found in
+     the row's text, links, data attributes, aria-labels or id; two rows with it are a tie);
+   - our full random-first name (`ks-k7f2-myapp`) in exactly one row, or, when the site cut the rest, its random part
+     (`ks-k7f2`) in exactly one row: clear (`name-rand`);
    - our name anywhere in the row: whole, cut off with an ellipsis, or glued to a badge, prefix or suffix; case and
      zero-width characters are ignored;
    - the masked display;
@@ -39,7 +42,11 @@ longer name", "keys list did not load again", "match_none" for keys already gone
    ledger row becomes revoked with the note "not found on the site, assumed already deleted", then the stored copies are
    cleared by the usual marker-and-id rule. A page that merely failed to load is never taken for this: a row must carry
    the recipe's control, or the list must say it is empty.
-6. **Report.** Every result carries `matchedBy` (tool names and score), `score` and `confirmed` (`none`, `person`,
+6. **List answers (2026-12-18).** While the list loads the runner reads its JSON answers in memory (summary only, never
+   the body: `src/playwright/listtrace.ts`). Ours in a successful answer: wait up to ~30 s for the row. A successful,
+   unpaged keys-list answer without ours (other keys, or none): already gone, `matchedBy` `list-response`, instead of
+   guessing from empty-state words. No answer read: the old rule (words on the page, else "did not load").
+7. **Report.** Every result carries `matchedBy` (tool names and score), `score` and `confirmed` (`none`, `person`,
    `flag`, `setting`).
 
 ## Kept
@@ -92,16 +99,18 @@ refused".
 - **Old tests changed (and why):** pw_revoke_wire (display-on-no-row, id+mask-mismatch, and the four similarity cases
   rewritten to the new outcomes); pw_run_test (one: the mask-veto steps); pw_revoke_reload (the "not proven gone" error
   text became `unverified`); found_revoke (`not_pinned` gate, then `no_row_identity`); name_alone_pin (gate and conflict
-  now allow with the yes); similarity_wire (nonce tests removed, Playwright job facts added); _pw_tier (smoke names); lifecycle and multi_machine (the gate no longer refuses not_pinned, conflict, unknown owner or a vault-adopted row; rotate still waits for a pick). No
-  test was loosened beyond these.
+  now allow with the yes); similarity_wire (nonce tests removed, Playwright job facts added); _pw_tier (smoke names);
+  lifecycle and multi_machine (the gate no longer refuses not_pinned, conflict, unknown owner or a vault-adopted row;
+  rotate still waits for a pick). No test was loosened beyond these.
 - **Old tests retired or flipped at the 1.0.32 release gate (2026-12-18), each encoding a removed gate:**
   - engine7_jobs "a clicked row showing another display is refused after the click": retired (the display check after
     the click is gone; the proof is the row being gone). "revokeOnSite queues revokeJobArgs' job": now compares with the
     simple job (`revokeJobArgs(..., true)`), which is what the helper hands the extension.
   - found_revoke "with nothing to find the row by, nothing is revoked": flipped; a found key with only a masked display
     is revoked on the person's yes (the finder looks for the row; `no_row_identity` is gone).
-  - pw_run_test (and the smoke set) "an inline-block with no gap after our name is part of a longer name: never revoked":
-    flipped to "our name glued to a badge is our row": revoked, found by the whole name, no ask (case 5 above).
+  - pw_run_test (and the smoke set) "an inline-block with no gap after our name is part of a longer name: never
+    revoked": flipped to "our name glued to a badge is our row": revoked, found by the whole name, no ask (case 5
+    above).
   - engine.test.js "rows without any masked key": the last bare-table click now reads as a low-probability match and
     asks; the test asserts the ask, then `sure` clicks.
   - trust canary `revoke-first-row` (the tie margin of the old similarity rule): re-aimed at the one-control-per-row
@@ -115,3 +124,7 @@ for
 <name>" row, a name with badge and suffix text, a cut name, two similar rows, two identical rows, an empty list, a list
 that never loads, a dialog naming another key, a low-probability match that asks once, and our row without a button (no
 other row's button is ever pressed).
+
+`tests/deno/row_identity_test.ts`: the id in a link among nine lookalikes, two rows with the id (refused), a name cut to
+its random part, a list answer with our id and rows drawn 13 s late, a list answer without ours, an empty list answer,
+no list answer, an old-format ledger row, and the create-response id's ledger pin.

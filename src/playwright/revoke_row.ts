@@ -6,6 +6,7 @@
 // name anywhere in the row, the mask, the only new row, the only row; the first tool that points at one row wins. The
 // page work after that is runRevoke's (revoke.ts): the press inside that row, menu, confirm (dialog, inline, Deepgram's
 // overlay, typed, native, a confirm page, an expiry) and the proof on a fresh load. There is one implementation of it.
+import { ListTracer } from "./listtrace.ts";
 import { urlOn } from "../core/pyurl.ts";
 import { decide, type Known, type Pick, type RowEvidence, stillOurs, words } from "../core/rowfind.ts";
 import {
@@ -171,7 +172,7 @@ interface Seen {
   rows: number;
 }
 
-function ledgerPin(engine: string, a: RevokeArgs, seen: Seen): RowPin {
+function ledgerPin(engine: string, a: RevokeArgs, seen: Seen, tracer?: ListTracer): RowPin {
   const known: Known = {
     siteKeyId: a.siteKeyId ?? null,
     name: a.name || a.rowText || null,
@@ -185,6 +186,7 @@ function ledgerPin(engine: string, a: RevokeArgs, seen: Seen): RowPin {
     loggedOut: (page) =>
       callEngine<boolean>(page as unknown as RevokeEngine, engine, "looksLikeLogin", null).catch(() => false),
     verdict: () => (seen.verdict === "none" ? "none" : null),
+    ...(tracer ? { listVerdict: () => tracer.verdict(), listSettled: () => tracer.settled() } : {}),
     async find(page: PwPage, rows: PageRow[], strict: boolean): Promise<Found> {
       const ev = await evidence(page, rows);
       const d = decide(ev, known);
@@ -256,20 +258,31 @@ export async function revokeRow(page: RevokePage, engine: string, a: RevokeArgs)
     after: a.after,
   };
   const seen: Seen = { display: null, verdict: null, pick: null, clear: false, candidates: [], rows: 0 };
-  const once = (url: string) =>
-    runRevoke(
+  // the keys list's own answers, read in memory while it loads (src/playwright/listtrace.ts); never kept
+  const tracer = new ListTracer(page, a.domains, { label: a.name ?? null, siteKeyId: a.siteKeyId ?? null });
+  tracer.start();
+  const once = (url: string) => {
+    tracer.reset();
+    return runRevoke(
       page as unknown as PwPage,
       { site: a.site ?? "", domains: a.domains, keysPage: url, revoke },
       {
         label: a.name ?? a.rowText ?? "",
         key: "",
-        pin: ledgerPin(engine, a, seen),
+        pin: ledgerPin(engine, a, seen, tracer),
         // the helper's revokeGate is the consent: a job is only built after it
         approve: () => Promise.resolve(true),
         expireByCaller: true,
       },
     );
-  let r = await once(a.url);
+  };
+  let r: Awaited<ReturnType<typeof once>>;
+  try {
+    r = await once(a.url);
+  } catch (e) {
+    tracer.stop();
+    throw e;
+  }
   // the ledger's own list address (a project page) may no longer show the keys: the recipe's keysPage is tried once, before
   // anything was pressed. A first look that found nothing (empty or unloaded) is followed by that second look.
   const fb = a.fallbackUrl;
@@ -282,6 +295,7 @@ export async function revokeRow(page: RevokePage, engine: string, a: RevokeArgs)
     r = await once(fb);
     if (first.status === "already-gone" && r.status === "needs-human") r = first;
   }
+  tracer.stop();
   const found: FoundReport | undefined = seen.pick
     ? {
       tools: seen.pick.tools,
@@ -294,7 +308,7 @@ export async function revokeRow(page: RevokePage, engine: string, a: RevokeArgs)
   const out = {
     display: seen.display,
     rowText: null,
-    by: seen.pick?.by ?? "finder",
+    by: r.matchedBy === "list-response" ? "list-response" : seen.pick?.by ?? "finder",
     ...(found ? { found } : {}),
   };
   if (r.status === "revoked") return { revoked: true, ...out };

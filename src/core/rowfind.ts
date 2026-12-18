@@ -21,13 +21,17 @@ export interface Known {
   position?: { index: number; count: number } | null;
 }
 
-export type Tool = "id" | "name-whole" | "name-cut" | "name" | "mask" | "new-row" | "only-row";
-/** The order the tools are tried in. */
-export const ORDER: Tool[] = ["id", "name-whole", "name-cut", "name", "mask", "new-row", "only-row"];
+export type Tool = "id" | "name-whole" | "name-cut" | "name-rand" | "name" | "mask" | "new-row" | "only-row";
+/** The order the tools are tried in. `id` (the site's own key id, from the create response or a row's own attributes) and
+ * `name-rand` (the unique random part of our generated name, when the site cut the rest) point at exactly one row or
+ * none: two rows are a tie, never a pick by score (decided 2026-12-18). */
+export const ORDER: Tool[] = ["id", "name-whole", "name-cut", "name-rand", "name", "mask", "new-row", "only-row"];
+const UNIQUE: Tool[] = ["id", "name-rand"];
 const WEIGHT: Record<Tool, number> = {
   id: 1,
   "name-whole": 0.6,
   "name-cut": 0.45,
+  "name-rand": 0.5,
   name: 0.3,
   mask: 0.4,
   "new-row": 0.2,
@@ -35,9 +39,9 @@ const WEIGHT: Record<Tool, number> = {
 };
 /** A match counts as clear (no question) when one of these agreed. A partial name alone (ours inside a longer name) and
  * the position tools are below the bar. */
-export const CLEAR: Tool[] = ["id", "name-whole", "name-cut", "mask"];
+export const CLEAR: Tool[] = ["id", "name-whole", "name-cut", "name-rand", "mask"];
 /** What says a row is still ours after a delete (a lookalike with a longer name is not). */
-export const STILL_OURS: Tool[] = ["id", "name-whole", "name-cut", "mask"];
+export const STILL_OURS: Tool[] = ["id", "name-whole", "name-cut", "name-rand", "mask"];
 
 export interface Pick {
   index: number;
@@ -85,6 +89,24 @@ export function cutIn(piece: string, name: string): boolean {
   return false;
 }
 
+/** The random part of a name Keystand generated (ks-k7f2-myapp, ks_k7f2_myapp): "ks-k7f2". Names of the older formats
+ * have none (they keep matching by the other tools). */
+export function randPart(name: string): string | null {
+  const m = /^ks([-_])([a-z0-9]{4})(?:[-_]|$)/.exec(norm(name));
+  return m && /[a-z]/.test(m[2]) && /\d/.test(m[2]) ? `ks${m[1]}${m[2]}` : null;
+}
+
+/** Is that random part in `piece`, with no letter or digit drawn against either side? */
+export function randIn(piece: string, part: string): boolean {
+  const t = norm(piece);
+  for (let i = t.indexOf(part); i >= 0; i = t.indexOf(part, i + 1)) {
+    const b = t[i - 1] ?? "", a = t[i + part.length] ?? "";
+    if (/[a-z0-9]/.test(b) || /[a-z0-9]/.test(a)) continue;
+    return true;
+  }
+  return false;
+}
+
 /** The mask the ledger kept fits what the row shows (equal, half of a one-piece mask, or inside a piece). */
 function maskFits(row: RowEvidence, display: string): boolean {
   const d = squash(display);
@@ -103,11 +125,15 @@ export function toolsFor(rows: RowEvidence[], k: Known): Map<number, Tool[]> {
   const out = new Map<number, Tool[]>();
   const name = norm(k.name ?? "");
   const id = String(k.siteKeyId ?? "").trim();
+  const rand = k.name ? randPart(k.name) : null;
   for (const r of rows) {
     const t: Tool[] = [];
-    if (id.length >= 6 && r.pieces.some((p) => new RegExp(`(^|[^A-Za-z0-9])${esc(id)}($|[^A-Za-z0-9])`).test(p))) {
+    // the id as a whole word: in text, a link, a data attribute, an aria-label or the row's own id. A longer id around it is
+    // another key's.
+    if (id.length >= 6 && r.pieces.some((p) => new RegExp(`(^|[^A-Za-z0-9_-])${esc(id)}($|[^A-Za-z0-9_-])`).test(p))) {
       t.push("id");
     }
+    if (rand && r.pieces.some((p) => randIn(p, rand))) t.push("name-rand");
     if (name) {
       const whole = r.pieces.some((p) => wholeIn(p, name));
       const cut = r.pieces.some((p) => cutIn(p, name));
@@ -142,6 +168,7 @@ export function decide(rows: RowEvidence[], k: Known): Decision {
       const p = pick(hits[0].index, tool);
       return { action: "pick", pick: p, clear: p.tools.some((x) => CLEAR.includes(x)) };
     }
+    if (UNIQUE.includes(tool)) return { action: "tie", candidates: hits.map((r) => pick(r.index, tool)) };
     const ranked = hits.map((r) => pick(r.index, tool)).sort((a, b) => b.score - a.score);
     const best = ranked.filter((p) => p.tools.length === ranked[0].tools.length && p.score === ranked[0].score);
     if (best.length === 1) {
