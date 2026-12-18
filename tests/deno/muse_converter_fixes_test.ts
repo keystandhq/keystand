@@ -176,3 +176,18 @@ Deno.test("a key-name field with a generated id takes its name, placeholder or l
   }
   assert(said.includes("no stable selector") && !said.includes("0.0543"), said);
 });
+
+Deno.test("a create pressed, a chip removed, then pressed again: one mint (the last), the chip left out, the row delete is the revoke (Vapi, real order)", () => {
+  const p = phasesFromRecording(recording([
+    st({ text: "Remove *", role: "button", phase: "create", el: { tag: "span", aria: "Remove *", inDialog: true } }),
+    st({ text: "Create Private Token", creates_key: true, el: { tag: "button", inDialog: true } }),
+    st({ text: "Close", el: { tag: "button", inDialog: true } }),
+    st({ text: undefined, phase: "delete", objective: "delete_key", el: { tag: "button", inDialog: false } }),
+    st({ text: "Delete API Key", phase: "delete", objective: "delete_key", el: { tag: "button", inDialog: true } }),
+  ]));
+  assertEquals(p.create.filter((s) => s.mints).length, 1);
+  assert(!p.create.some((s) => /remove/i.test(s.text ?? "")));
+  assert(p.notes.some((n) => n.includes("Remove *")));
+  assertEquals(p.revoke?.confirmButton, "Delete API Key");
+  assertEquals(p.revoke?.rowButtonSelector, "td:last-child button:has(svg)");
+});

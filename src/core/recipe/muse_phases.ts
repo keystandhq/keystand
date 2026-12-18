@@ -98,7 +98,7 @@ export interface MusePhases {
 // A word with a number is a name a person chose (`api-key-2`, `input1`, `step3`): at most three digits, no mix.
 const MADE_UP_TAIL = /(^|[-_])(?=[a-z0-9]*[a-z])(?=[a-z0-9]*\d)(?![a-z]+\d{1,3}$)[a-z0-9]{6,}$/i;
 // A digit run of five or more (React keys: `0.3623169`, `1703012345678`), a UUID, or a bare decimal is another id next load.
-const GENERATED_ID = /\d{5,}|^\d+(\.\d+)?$|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+const GENERATED_ID = /\d{5,}|^\d+(\.\d+)?$|^id[-_]?\d+$|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 export const stableId = (id?: string) =>
   id &&
     !GENERATED_ID.test(id) &&
@@ -331,7 +331,8 @@ export function phasesFromRecording(rows: RecRow[]): MusePhases {
     ? -1
     : steps.findIndex((s, i) =>
       i > Math.max(fillAt, 0) && s.do === "click" && !s.text && !iconSelector(s) && s.objective === "delete_key" &&
-      s.el?.tag === "button" && s.el.inRow === label && !s.el.inDialog && steps[i + 1]?.do === "click" &&
+      s.el?.tag === "button" && (!s.el.inRow || s.el.inRow === label) && !s.el.inDialog &&
+      steps[i + 1]?.do === "click" &&
       steps[i + 1].page === s.page &&
       // the confirm: "Delete", or a dialog's button that says more than the verb ("Understood, revoke API key", Soniox:
       // without this the confirm itself was written as the row's control, 2026-12-18)
@@ -346,9 +347,14 @@ export function phasesFromRecording(rows: RecRow[]): MusePhases {
   // A press AFTER the mint with delete/remove/revoke wording is Muse's own cleanup of its test key (Vapi: "Remove *",
   // 2026-12-18, the run never saw the key listed): it is the revoke's row action, never a create step. It is used only
   // when nothing better was found.
-  const mintedAt = steps.findIndex((s, i) => i > Math.max(fillAt, 0) && s.do === "click" && !!s.creates_key);
+  // The mint is the LAST create press before the delete phase (Vapi pressed it, removed a chip, pressed it again); a
+  // press the recording calls part of the create form (`phase: create`) is never the cleanup.
+  const delPhaseAt = steps.findIndex((s) => s.phase === "delete" || s.objective === "delete_key");
+  const mintedAt = steps.findLastIndex((s, i) =>
+    i > Math.max(fillAt, 0) && (delPhaseAt < 0 || i < delPhaseAt) && s.do === "click" && !!s.creates_key
+  );
   const cleanup = (s: RecRow, i: number) =>
-    mintedAt >= 0 && i > mintedAt && s.do === "click" && !s.creates_key && !isGoogle(s.page) &&
+    mintedAt >= 0 && i > mintedAt && s.phase !== "create" && s.do === "click" && !s.creates_key && !isGoogle(s.page) &&
     DELETE_WORDING.test(s.text ?? "") && !/account/i.test(s.text ?? "");
   const cleanupFirst = steps.findIndex((s, i) => cleanup(s, i) && !s.el?.inDialog);
   // with no revoke found, the cleanup press is it; with one found right after it (the confirm) and not in a row, the
@@ -495,13 +501,25 @@ export function phasesFromRecording(rows: RecRow[]): MusePhases {
         : `the key name field. SELECTOR GUESSED from the textbox's name "${f.text}": check it on a replay`,
     });
     const end = delAt < 0 ? steps.length : delAt;
-    let mintAt = steps.findIndex((s, i) => i > fillAt && i < end && s.do === "click" && !!s.creates_key);
+    const mintEnd = delPhaseAt > fillAt ? Math.min(end, delPhaseAt) : end;
+    let mintAt = steps.findLastIndex((s, i) =>
+      i > fillAt && i < mintEnd && s.do === "click" && !!s.creates_key && !steps[i - 1]?.creates_key
+    );
     for (let i = fillAt + 1; mintAt < 0 && i < end; i++) {
       if (steps[i].do === "click" && MINT.test(steps[i].text ?? "")) mintAt = i;
     }
     // what was chosen on the form (a key type, an expiry, a project, a permission) is pressed again
     const choice = (s: RecRow) => {
       if (s.do !== "click" || isGoogle(s.page) || /^(cancel|close|back)\b/i.test(s.text ?? "")) return;
+      // delete/remove wording is refused outside revoke: a chip taken off the form (Vapi's "Remove *") is left out, said
+      if (s.creates_key || DELETE_WORDING.test(s.text ?? "")) {
+        if (DELETE_WORDING.test(s.text ?? "")) {
+          out.notes.push(
+            `step ${steps.indexOf(s) + 1}, '${s.text}' on the create form is left out (remove wording): check a replay`,
+          );
+        }
+        return;
+      }
       const sel = s.text ? null : s.selectorOk === "ok" && s.selector ? s.selector : stableSelector(s.el) ?? null;
       if (!s.text && !sel) {
         return void out.notes.push(
