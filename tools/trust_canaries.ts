@@ -120,10 +120,10 @@ export const CANARIES: Canary[] = [
   },
   {
     id: "revoke-first-row",
-    title: "revoke deletes the first matching row when several match",
+    title: "revoke presses the first control when several in the row match the recipe's selector",
     file: "extension/engine.js",
-    find: "    if (matches.length !== 1) return { clicked: false, reason: `${matches.length} rows match` };",
-    replace: `    if (!matches.length) return { clicked: false, reason: "0 rows match" };`,
+    find: "if (els.length !== 1) {",
+    replace: "if (false) {",
     claim: "revoke-safety",
     auditCatches: false,
   },

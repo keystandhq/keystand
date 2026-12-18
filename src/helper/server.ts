@@ -21,7 +21,7 @@ import { dumps } from "../core/pyjson.ts";
 import { maskDeep, pyMatch, SITE_RE, siteKeyMasker } from "../core/patterns.ts";
 import { ENGINE, listRecipes, type Places, resolveRecipe } from "../core/resolve.ts";
 import { mintGateMessage, mintLikeClick } from "../core/mintgate.ts";
-import { jobMinEngine } from "./sitekeys.ts";
+import { jobMinEngine, revokeUnsupportedOf } from "./sitekeys.ts";
 import { recipeMinEngine } from "../core/feed.ts";
 import * as sites from "../core/siteprofiles.ts";
 import { readDefaultProfile } from "../core/defaultprofile.ts";
@@ -89,7 +89,7 @@ export const PAIR_SECONDS = 10 * 60;
 const MAX_PENDING = 8;
 export const GMAIL_CODE_REMOVED =
   "Keystand doesn't hand emailed codes to callers. On a site's sign-in page, `keystand signin --route email` reads the code and types it itself.";
-export const STRIKE_GAP_MS = 10 * 60 * 1000;
+export const STRIKE_GAP_MS = p4.STRIKE_GAP_MS;
 
 export interface HelperOpts {
   home: string; // ~/.keystand
@@ -1741,6 +1741,7 @@ export class Helper {
     const entries = await lg.load();
     const out: Obj[] = [];
     const verdicts = new Map<string, [Verdict, string | null]>();
+    const unsupported = new Map<string, string | null>(); // id -> the recipe's revoke.unsupported sentence (or none)
     for (const e of entries) {
       if (only && e.id !== only) continue;
       if (!["active", "invalid"].includes(e.status)) continue;
@@ -1759,6 +1760,7 @@ export class Helper {
         if (ok === null && !why) why = "the check endpoint didn't give a clear answer";
       }
       verdicts.set(e.id, [ok, why]);
+      if (recipe) unsupported.set(e.id, revokeUnsupportedOf(recipe)); // so `list` can say "cannot be revoked here"
     }
     // Two strikes (docs/key-lifecycle-ux.md §8 decision 6): a key is invalid only after two clear "unauthorised"
     // answers at least 10 minutes apart; the first one is "check failed, will retry" (checkFailedAt).
@@ -1772,8 +1774,16 @@ export class Helper {
           const v = verdicts.get(x.id);
           if (!v) continue;
           const before = facts.stateOf(x);
+          const unsup = unsupported.get(x.id) ?? null; // no recipe resolved: the note is left as it was
+          if (unsup) x.revokeUnsupported = unsup;
+          else if (unsupported.has(x.id)) delete x.revokeUnsupported;
           let ok = v[0];
-          if (ok === false) {
+          // Once invalid (two answers 10+ minutes apart), only a clear "valid" changes it: a later unauthorised, or
+          // an unclear answer, leaves it invalid and never restarts the strike count.
+          if (ok !== true && (x.validity === "invalid" || x.status === "invalid")) {
+            ok = false;
+            delete x.checkFailedAt;
+          } else if (ok === false) {
             const first = Date.parse(String(x.checkFailedAt ?? ""));
             if (Number.isFinite(first) && now - first >= STRIKE_GAP_MS) {
               delete x.checkFailedAt;
@@ -1804,6 +1814,7 @@ export class Helper {
         validity: v[0] === true ? "valid" : v[0] === false ? "invalid" : "unknown",
         checkedAt: at,
         validUntil: e.validUntil ?? null,
+        ...(unsupported.get(e.id) ? { revoke: "unsupported", revokeNote: unsupported.get(e.id) } : {}),
         ...(v[1] ? { why: v[1] } : {}),
       });
     }

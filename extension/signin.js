@@ -432,7 +432,9 @@ function signInPage(arg) {
     walk(el);
     return parts.join(" ");
   };
-  const label = (b) => norm(b.getAttribute("aria-label") || plain(b) || b.value || b.getAttribute("title") || "");
+  // An icon button that is only an <img alt="Google"> has no words of its own: the image's alt is its name.
+  const imgAlt = (b) => { try { const i = b.querySelector && b.querySelector("img[alt]"); return i ? i.getAttribute("alt") : ""; } catch (_) { return ""; } };
+  const label = (b) => norm(b.getAttribute("aria-label") || plain(b) || b.value || b.getAttribute("title") || imgAlt(b) || "");
   const all = (sel, root) => { try { return [...(root || document).querySelectorAll(sel)]; } catch (_) { return []; } };
   // the light DOM and every open shadow root under it (a sign-in modal a web component draws: Jina)
   const deepAll = (sel, root) => {
@@ -1242,22 +1244,39 @@ function signInPage(arg) {
   }
   // A new account's terms wall, drawn as one dialog over the product with a single agree button and no box to tick
   // (Mistral: "You must accept our Terms of Service and Privacy Policy to start using AI Studio", Railway: "... before
-  // you can use Railway"; 2026-12-17). Accepting terms during a sign-up: only in a sign-up this run started, with
-  // sign_up + accept_terms. The dialog's own words must demand the terms before use; anything to fill or tick in it,
+  // you can use Railway"; 2026-12-17). Accepting them: in a sign-up this run started with
+  // sign_up + accept_terms, on an account that was already there (the terms came round again) with sign_in + accept_terms. The dialog's own words must demand the terms before use; anything to fill or tick in it,
   // anything about money or age, more than one such dialog or more than one agree button: not this.
   if (a.where === "site" && !termsUpdate) {
     const MUST = /\byou (must|need to) (accept|agree to)\b.{0,140}\b(terms( of (service|use))?|privacy policy)\b.{0,100}\b(before (you (can )?)?(use|using|continu|start)|to (start|continue|use|get started))/;
-    const walls = vis('[role=dialog], [role=alertdialog], [aria-modal="true"], dialog[open]').filter((d) => !cookieBanner(d) && MUST.test(lower(d.innerText || "")));
+    // The wall is the dialog that says the terms are required before use, wherever other layers sit with it (Railway, 2026-12-18:
+    // a cookie dialog, the terms dialog and a passing overlay). A cookie dialog is never it; a terms dialog inside a box
+    // whose own class or id says "consent" is, when its words are not about cookies.
+    const DLG = '[role=dialog], [role=alertdialog], [aria-modal="true"], dialog[open]';
+    const walls = vis(DLG).filter((d) => MUST.test(lower(d.innerText || "")) && (!cookieBanner(d) || !/\bcookies?\b/.test(lower(d.innerText || ""))));
     const inner = walls.filter((d) => !walls.some((o) => o !== d && d.contains(o)));
-    if (inner.length === 1) {
-      const d = inner[0], said = lower(d.innerText || "");
+    // each inner wall must be the plain one: one agree button, nothing to fill or tick, nothing about money or age
+    const plain = inner.map((d) => {
+      const said = lower(d.innerText || "");
       const agree = vis("button, input[type=submit], [role=button]", d).filter((b) => b.tagName !== "A"
         && /^(accept|agree|i (agree|accept)|(accept|agree) (and|&) continue|accept (the )?terms)$/i.test(label(b)));
       const asks = vis("input, select, textarea, [role=checkbox], [role=switch], [role=radio]", d).filter((el) => el.type !== "hidden");
       if (agree.length === 1 && !asks.length && said.length < 1500 && !AGE.test(said) && !MARKETING.test(said)
-        && !/\b(payment|credit card|debit card|billing|subscription|subscribe|per month|free trial)\b|[$€£]\s?\d/.test(said)) {
-        if (!a.signup) return stop("terms", "terms-not-signup");
-        if (!(pol.sign_up && pol.accept_terms)) return stop("terms", "policy");
+        && !/\b(payment|credit card|debit card|billing|subscription|subscribe|per month|free trial)\b|[$€£]\s?\d/.test(said)) return { d, said, agree };
+      return null;
+    }).filter(Boolean);
+    // one wall, or the same wall drawn twice: the topmost (the one its agree button's own point belongs to; else the last drawn)
+    let wall = plain.length === 1 ? plain[0] : null;
+    if (plain.length > 1 && plain.length === inner.length) {
+      const top = plain.filter((w) => { try { const r = w.agree[0].getBoundingClientRect(); const h = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!h && w.d.contains(h); } catch (_) { return false; } });
+      wall = top.length === 1 ? top[0] : top.length ? top[top.length - 1] : plain[plain.length - 1];
+    }
+    if (wall) {
+      const d = wall.d, agree = wall.agree;
+      {
+        // this run's own sign-up needs sign_up + accept_terms; an account that was already there (the site's terms came
+        // round again, Railway) is the changed-terms case: sign_in + accept_terms, the same one button
+        if (!(a.signup ? pol.sign_up && pol.accept_terms : pol.sign_in && pol.accept_terms)) return stop("terms", "policy");
         if (disabled(agree[0])) return stop("terms", "no-submit");
         const l = all("a[href]", d).find((x) => /terms/i.test(x.innerText || ""));
         let termsUrl = null;
@@ -1480,6 +1499,9 @@ function signInPage(arg) {
     const fb = vis("a, button, [role=button]").filter((b) => !disabled(b)
       && /send( me)?( a)?( (sign-?in|login|verification))? code|log ?in with (a )?(code|email|link)|email me a( (sign-?in|login))? code|magic (link|code)/i.test(label(b)));
     if (fb.length === 1 && pol.email_codes && !pwSignup) { click(fb[0]); return { route: "email-code", outcome: "clicked" }; }
+    // Our own provider press came back to this page and the password form is all that is left: the press did nothing
+    // (a popup flow, a blocked click), which is the truer reason than the form being in the way.
+    if (tried.sso) return stop("sso", "sso-no-effect");
     return stop("autofill", pwSignup ? "password-signup" : "password-empty");
   }
   // (e) sign-up: the site's terms checkbox, only in a sign-up this run started (SSO or the emailed code)

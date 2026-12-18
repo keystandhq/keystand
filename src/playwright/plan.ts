@@ -51,6 +51,11 @@ export interface PwPlan {
   loginPatterns: string[];
   /** the recipe's revoke row control: how a keys list without a table or masks is read when the new row is pinned */
   rowFind?: { button: string | null; selector: string | null };
+  /** a regenerate-only site's native confirm(): answered OK on the mint click only for text containing this */
+  nativeConfirm?: string;
+  /** a regenerate run only: the exact labels of its Regenerate button and confirm, which the destructive-wording refusal
+   * lets through (a plain click on "Regenerate..." is refused everywhere else) */
+  regenerateLabels?: string[];
   /** the permission labels a get may ask for, and the default set (checkPerms) */
   permsAllowed: string[];
   perms: string[];
@@ -202,6 +207,16 @@ export function planRecipe(r: RecipeV2): PwPlan {
     ...(r.keysPage ? { keysPage: r.keysPage } : {}),
     loginPatterns: r.loginPatterns ?? [],
     ...rowFindOf((r as any).revoke),
+    ...((r as any).regenerating === true && (r as any).oneKey === true && (r as any).regenerate
+      ? {
+        regenerateLabels: [...labelList((r as any).regenerate.button), ...labelList((r as any).regenerate.confirm)]
+          .map((x) => x.replace(/\s+/g, " ").trim().toLowerCase()),
+      }
+      : {}),
+    ...(typeof (r as any).regenerate?.nativeConfirm === "string" && (r as any).oneKey === true &&
+        (r as any).regenerating === true
+      ? { nativeConfirm: (r as any).regenerate.nativeConfirm }
+      : {}),
     permsAllowed: ((r as any).permsAllowed as string[] | undefined) ?? [],
     perms: ((r as any).perms as string[] | undefined) ?? [],
     steps,

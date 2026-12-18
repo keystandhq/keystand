@@ -117,7 +117,38 @@ export class Project {
     public root: string | null = null,
     public id: string | null = null,
     public envFile: string | null = null,
+    /** the folder was named (`sync --repo`) but no longer exists: its .env copies are gone with it */
+    public gone = false,
   ) {}
+  /** The project ids a folder could have had: itself and every folder above it (the mint may have run with the
+   * git top or a parent as its project root). Same ids a mint from there records; no path is stored. */
+  static async candidates(cfg: config.Config, dir: string): Promise<Project[]> {
+    const out: Project[] = [];
+    let d = await fs.realPath(resolvePath(dir));
+    for (;;) {
+      out.push(new Project(d, await cfg.projectId(d)));
+      const up = dirname(d);
+      if (up === d || up === "/") break;
+      d = up;
+    }
+    return out;
+  }
+  /** A folder that may be gone: its id is that of its nearest existing parent's real path plus the rest. */
+  static async named(cfg: config.Config, dir: string): Promise<Project[]> {
+    const abs = resolvePath(dir);
+    if (await fs.exists(abs).catch(() => false)) return await Project.candidates(cfg, abs);
+    let up = abs;
+    const rest: string[] = [];
+    while (!(await fs.exists(up).catch(() => false))) {
+      const n = dirname(up);
+      if (n === up) return [];
+      rest.unshift(up.slice(n.length).replace(/^\/+/, ""));
+      up = n;
+    }
+    const base = await fs.realPath(up);
+    const real = rest.length ? join(base, ...rest) : base;
+    return [new Project(real, await cfg.projectId(real), null, true)];
+  }
   static async at(cfg: config.Config, o: { start?: string | null; envFile?: string | null } = {}): Promise<Project> {
     let root: string;
     let envFile: string | null = null;
@@ -1183,6 +1214,25 @@ export class Flow {
     return rows.filter((r): r is Row => r !== null);
   }
 
+  /** A Cloudflare token creator belongs to one Cloudflare login: when a login (--account) or a Chrome profile
+   * (--profile) was named, only a creator recorded for exactly that login/account (and made under that profile) is
+   * reusable. An unrecorded one never matches by default (unlike other keys, where a missing account is lenient). */
+  creatorMatches(x: Entry): boolean {
+    const isCreator = x.site === "cloudflare" && CREATOR_LABELS.includes(x.label);
+    if (!isCreator) return true;
+    if (this.wantAccount !== null) {
+      const w = this.wantAccount.trim().toLowerCase();
+      const names = [
+        x.account,
+        ...(Array.isArray(x.cloudflare?.accounts) ? x.cloudflare.accounts : [])
+          .flatMap((a: any) => [a?.id, a?.name]),
+      ]
+        .filter((v) => typeof v === "string").map((v) => v.trim().toLowerCase());
+      if (!names.includes(w)) return false;
+    }
+    return this.wantProfile === null || x.profile === this.wantProfile;
+  }
+
   async reuse(
     site: string,
     pl: config.Plan,
@@ -1193,13 +1243,14 @@ export class Flow {
     want: [string[], Record<string, string>] = [[], {}],
     only: Entry[] | null = null,
   ): Promise<Record<string, any> | null> {
-    const pool = only !== null
-      ? only
-      : (await this.ledger.load()).filter((x) =>
-        x.site === site && x.status === "active" && valid("key_id", x.id ?? "") && permsMod.matches(x, ...want) &&
-        x.valueKnown !== false && (this.wantAccount === null || sameAccount(x.account, this.wantAccount)) &&
-        (this.wantProfile === null || !x.profile || x.profile === this.wantProfile)
-      );
+    const pool =
+      (only !== null
+        ? only
+        : (await this.ledger.load()).filter((x) =>
+          x.site === site && x.status === "active" && valid("key_id", x.id ?? "") && permsMod.matches(x, ...want) &&
+          x.valueKnown !== false && (this.wantAccount === null || sameAccount(x.account, this.wantAccount)) &&
+          (this.wantProfile === null || !x.profile || x.profile === this.wantProfile)
+        )).filter((x) => this.creatorMatches(x));
     // sorted(..., key=createdAt, reverse=True): stable, ties keep reverse order like Python's reverse sort
     const entries = [...pool].map((x, i) => [x, i] as const).sort((a, b) => {
       const ka = a[0].createdAt || "", kb = b[0].createdAt || "";
@@ -1807,8 +1858,21 @@ export class Flow {
   }
 
   // ---------- sync ----------
-  async sync(proj: Project | null = null, only: string | null = null): Promise<Record<string, any>> {
-    const pj = proj ?? new Project();
+  async sync(
+    proj: Project | null = null,
+    only: string | null = null,
+    alts: Project[] = [],
+  ): Promise<Record<string, any>> {
+    const pj0 = proj ?? new Project();
+    // an env copy belongs to the project it was stored for: use whichever known folder has that id
+    const projFor = (p: Pointer | null | undefined): Project => {
+      const id = p?.store === "env" ? String(p.scope?.project ?? "") : "";
+      if (!id || id === pj0.id) return pj0;
+      const hit = alts.find((a) => a.id === id);
+      if (hit?.root && !hit.gone) fs.allow(hit.root);
+      return hit ?? pj0;
+    };
+    const pj = pj0;
     const done: any[] = [], left: any[] = [], attention: string[] = [];
     for (const e of await this.ledger.load()) {
       if (only && e?.id !== only) continue;
@@ -1836,9 +1900,11 @@ export class Flow {
             });
             continue;
           }
-          let how: string;
+          let how: string, goneNote = false;
           try {
-            how = await this.deleteOne(e, p, pj);
+            const pp = projFor(p);
+            how = pp.gone && p.store === "env" ? "absent" : await this.deleteOne(e, p, pp);
+            goneNote = pp.gone && p.store === "env";
           } catch (x) {
             if (!(x instanceof StoreError || x instanceof InvalidIdent)) throw x;
             left.push({ store: name, key_id: e.id, op: "delete", error: errKind(x), fix: errFix(x), message: msg(x) });
@@ -1848,7 +1914,13 @@ export class Flow {
             x.pointers = (x.pointers ?? []).filter((q: Pointer) => !(q.store === p.store && q.loc === p.loc));
             x.pending = (x.pending ?? []).filter((q: any) => !sameJson(q, it));
           });
-          done.push({ store: name, key_id: e.id, op: "delete", result: how });
+          done.push({
+            store: name,
+            key_id: e.id,
+            op: "delete",
+            result: how,
+            ...(goneNote ? { note: "the folder no longer exists: nothing to delete" } : {}),
+          });
           continue;
         }
         if (it.op === "facts") {
@@ -1930,6 +2002,9 @@ export function whyNone(
   const tail = unknown ? ` (${unknown} with no perms recorded: \`keystand perms <id> --set ...\`)` : "";
   return `${n} ${site} key${n !== 1 ? "s" : ""} exist${n === 1 ? "s" : ""} but none has ${what}${tail}`;
 }
+
+/** Cloudflare token creator labels (same list as apimint/cloudflare.ts CREATOR_LABELS: current + old names). */
+const CREATOR_LABELS = ["keystand-token-creator", "keyrack-token-creator", "keygal-token-creator"];
 
 export const sameAccount = (a: unknown, b: unknown) => a == null || b == null || a === b;
 

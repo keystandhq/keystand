@@ -232,6 +232,7 @@ export function listJson(entries: Entry[], today?: Date): Entry {
       ...permsFields(e),
       ...Object.fromEntries(ORIGIN_FIELDS.filter((k) => e[k]).map((k) => [k, e[k]])),
       ...(e.profile ? { profile: e.profile } : {}), // the Chrome profile that made the key
+      ...(e.revokeUnsupported ? { revoke: "unsupported", revokeNote: e.revokeUnsupported } : {}), // the site can't delete it
       ...(tagsOf(e).length ? { tags: tagsOf(e), displayTags: tagsOf(e).map(humanTag) } : {}),
     })),
   };
@@ -276,6 +277,7 @@ export function listText(entries: Entry[], filtered: boolean, today?: Date, vaul
           perms.describe(e, "not recorded")
         }]` +
         (pend ? `  [pending: ${pend}]` : "") + (exp ? `  [${exp}]` : "") +
+        (e.revokeUnsupported ? "  [cannot be revoked here]" : "") +
         (val ? `  [check: ${val} ${String(e.checkedAt || "").slice(0, 10)}]` : "") +
         (tagsOf(e).length ? `  [${historyText(tagsOf(e))}]` : "") +
         (originOf(e, vault?.titles ?? {}) ? `  [${originOf(e, vault?.titles ?? {})}]` : ""),

@@ -1100,3 +1100,110 @@ Deno.test("cloudflare: the user decides how powerful their token is: a user-leve
   assertEquals(r2.status, "error");
   assert(JSON.stringify(r2).includes("user id"), JSON.stringify(r2));
 });
+
+// ---------- a creator belongs to one login: setup/get --account never use another login's ----------
+const MAIN_LOGIN = "main@example.com", WORK_LOGIN = "work@example.com";
+
+async function twoNamedCreators() {
+  const env = await multiEnv();
+  await env.cf().importCreator(new Secret(env.two.main.creator), MAIN_LOGIN);
+  await env.cf().importCreator(new Secret(env.two.work.creator), WORK_LOGIN);
+  const rows = async () => (await env.t.ledger()).filter((e) => CF.CREATOR_LABELS.includes(e.label));
+  const mainRow = (await rows()).find((e) => e.account === MAIN_LOGIN)!;
+  const workRow = (await rows()).find((e) => e.account === WORK_LOGIN)!;
+  return { ...env, rows, mainRow, workRow };
+}
+const never = (what: string) =>
+  (() => {
+    throw new Error(what + " should not be called");
+  }) as any;
+
+Deno.test("cloudflare setup --account LOGIN reuses only that login's creator, and leaves the other untouched", async () => {
+  const { cf, rows, mainRow, workRow } = await twoNamedCreators();
+  const before = JSON.stringify(await rows());
+  const r = await CF.cliSetup(cf(), {
+    browser: never("browser"),
+    readToken: never("paste"),
+    account: WORK_LOGIN.toUpperCase(),
+    say: () => {},
+  });
+  assertEquals([r.status, r.action, r.key_id], ["ok", "ready", workRow.id], JSON.stringify(r));
+  const after = await rows();
+  assertEquals(after.find((e) => e.id === mainRow.id), JSON.parse(before).find((e: any) => e.id === mainRow.id));
+  assertEquals(after.find((e) => e.id === mainRow.id).perms, mainRow.perms);
+});
+
+Deno.test("cloudflare setup for an unknown login goes to the make path, never to another login's creator", async () => {
+  const { t, cf, rows, mainRow, workRow, two } = await twoNamedCreators();
+  const before = JSON.stringify(await rows());
+  let asked = 0;
+  // the browser step wrongly hands back another login's creator (the old flow reuse): refused, nothing recorded
+  let r = await CF.cliSetup(cf(), {
+    browser: () => {
+      asked++;
+      return Promise.resolve({ ...result("ok", { action: "reused" }), key_id: mainRow.id });
+    },
+    readToken: never("paste"),
+    account: "other@example.com",
+    say: () => {},
+  });
+  assertEquals(asked, 1);
+  assertEquals(r.status, "error", JSON.stringify(r));
+  assert(r.error.includes("other@example.com") && r.error.includes("nothing was changed"), r.error);
+  assertEquals(JSON.stringify(await rows()), before);
+  // the browser makes a new creator for that login: it is added; both existing creators stay live
+  const third = new FakeCloudflare([["11112222333344445555666677778888", "Third"]]);
+  const fetchFn: typeof fetch = (i, init = {}) =>
+    (((init.headers as any)?.Authorization ?? "").includes(third.creator) ? third : two.main).fetch(i, init);
+  const fl = t.flow();
+  r = await CF.cliSetup(new CF.Cloudflare(fl, { fetchFn, clock: CLOCK }), {
+    browser: () =>
+      fl.importKey("cloudflare", new Secret(third.creator), { varName: "CLOUDFLARE_TOKEN_CREATOR" }).then((x) => {
+        asked++;
+        return x;
+      }),
+    readToken: never("paste"),
+    account: "other@example.com",
+    say: () => {},
+  });
+  assertEquals([asked, r.status], [2, "ok"], JSON.stringify(r));
+  const live = (await rows()).filter((e) => e.status === "active");
+  assert(live.some((e) => e.id === mainRow.id) && live.some((e) => e.id === workRow.id), "an old creator was retired");
+  assertEquals(
+    JSON.stringify((await rows()).filter((e) => e.id === mainRow.id || e.id === workRow.id)),
+    JSON.stringify(
+      JSON.parse(before).filter((e: any) => e.id === mainRow.id || e.id === workRow.id),
+    ),
+  );
+  assert(!JSON.stringify(r).includes(third.creator));
+});
+
+Deno.test("cloudflare get --account LOGIN refuses a mismatch and never mints through another login's creator", async () => {
+  const { two, get, cf } = await twoNamedCreators();
+  const r = await get(["r2:read"], [], { account: "other@example.com" });
+  assertEquals(r.status, "needs_human", JSON.stringify(r));
+  assert(r.human.then.includes("cloudflare setup --account other@example.com"), r.human.then);
+  assertEquals([...two.main.created(), ...two.work.created()], []);
+  const ok = await get(["r2:read"], [], { account: MAIN_LOGIN });
+  assertEquals(ok.status, "ok", JSON.stringify(ok));
+  assertEquals([two.main.created().length, two.work.created().length], [1, 0]);
+  const none = await cf().creatorEntry(null, []).catch((x) => x);
+  assert(String(none?.message).includes("several Cloudflare token creators")); // no --account: refuse, list them
+});
+
+Deno.test("the flow's creator reuse is strict: login and profile must match, a missing one never does", async () => {
+  const { t, mainRow, workRow } = await twoNamedCreators();
+  const fl = t.flow();
+  fl.wantAccount = WORK_LOGIN;
+  assertEquals([fl.creatorMatches(mainRow), fl.creatorMatches(workRow)], [false, true]);
+  fl.wantAccount = "other@example.com";
+  assertEquals([fl.creatorMatches(mainRow), fl.creatorMatches(workRow)], [false, false]);
+  fl.wantAccount = WORK_LOGIN;
+  fl.wantProfile = "Profile 2"; // the creator was made under no recorded profile
+  assertEquals(fl.creatorMatches(workRow), false);
+  assertEquals(fl.creatorMatches({ ...workRow, profile: "Profile 2" }), true);
+  fl.wantAccount = null;
+  fl.wantProfile = null;
+  assertEquals(fl.creatorMatches(mainRow), true);
+  assertEquals(fl.creatorMatches({ site: "other", label: "x", account: "someone" }), true);
+});

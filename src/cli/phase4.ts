@@ -22,7 +22,7 @@ import { type Flow, Project, projectRoot, setOn, storeEnv } from "../helper/flow
 import { Secret, StoreError, StoreStatus } from "../helper/stores/base.ts";
 import { STORES } from "../helper/stores/registry.ts";
 import { checkKeyUnlessBlocked } from "../helper/blockguard.ts";
-import { confirmRowText, parseDuration, Rotator } from "../helper/rotate.ts";
+import { parseDuration, Rotator } from "../helper/rotate.ts";
 import { describeRewired, findRefs } from "../helper/oprefs.ts";
 import * as facts from "../core/facts.ts";
 import * as multi from "../helper/multi.ts";
@@ -353,6 +353,8 @@ export async function requestGet(c: Ctx, fl: Flow, site: string, o: Obj, quiet: 
     });
     res.error = String(r.error ?? st);
   }
+  // a refusal before the run began (409: engine, browser or profile; 403 not approved; 400/404): nothing was pressed
+  if ([400, 403, 404, 409].includes(st)) res.unstarted = true;
   if (st === 409 && r.profiles) res.profiles = r.profiles;
   if (r.kind === "blocked") Object.assign(res, { reason: "blocked", blocked: r.blocked ?? null }); // signed block list
   // adding the key by hand is the way out only when Keystand can't make it: the recipe is known broken (a step it
@@ -630,6 +632,11 @@ export async function cmdRevoke(
   if (e.status === "revoked") {
     return out("ok", { entry: e, action: "revoked", already: true, notes: [`${name} was already revoked`] });
   }
+  if (!f["--yes"] && typeof e.revokeUnsupported === "string" && e.revokeUnsupported) {
+    // the recipe said so at the last check or revoke: no need to ask for a yes to hear that nothing can be revoked
+    // (with --yes the helper decides from the recipe itself)
+    return out("needs_human", { entry: e, reason: "revoke_unsupported", notes: [e.revokeUnsupported] });
+  }
   if (!f["--yes"]) {
     if (asJson) {
       return out("needs_human", {
@@ -656,22 +663,13 @@ export async function cmdRevoke(
       );
     }
   }
-  if (facts.needsRowConfirm(e)) { // adopted from a vault: facts never authorise a revoke (docs/multi-machine.md)
-    return out("needs_human", {
-      entry: e,
-      reason: "confirm_row",
-      error: "this machine hasn't confirmed the key's row on the site",
-      human: human(confirmRowText(e), `keystand revoke ${e.id} --yes`),
-      siteKeyIdHint: e.siteKeyIdHint ?? null,
-    });
-  }
   // The helper never takes "a human is here" from the request: anything beyond --yes (a key Keystand didn't make,
   // in use, would break) needs a click in the Keystand popup, which the helper asks for itself.
   // A key `discover` found (Keystand never held it): a person at a real terminal says yes to this one key, after the
   // card (name, the site's mask, last used, "apps using it will stop working"). Decided by the maintainer 2026-12-17.
   // Never with --json or without a terminal: those take the popup path (the helper asks in the Keystand popup).
   let ttyYes = false;
-  if (isFoundKey(e) && e.siteRecord?.siteKeyId && driverOf(f) === "human" && !asJson) {
+  if (isFoundKey(e) && driverOf(f) === "human" && !asJson) {
     if (opts.confirmedAtTty) ttyYes = true;
     else {
       const card = foundKeyCard(e);
@@ -697,7 +695,18 @@ export async function cmdRevoke(
       c.home,
       "POST",
       "/p4/revoke",
-      { id: e.id, cwd: Deno.cwd(), yes: true, ...namedProfile(f), ...(ttyYes ? { terminal_yes: true } : {}) },
+      {
+        id: e.id,
+        cwd: Deno.cwd(),
+        yes: true,
+        ...namedProfile(f),
+        ...(ttyYes ? { terminal_yes: true } : {}),
+        ...(f["--sure"] ? { sure: true, sure_by: "flag" } : {}),
+        // a real terminal on both streams, a human driver, no --json: only then does the helper hand over what a yes needs
+        ...(!asJson && driverOf(f) === "human" && Deno.stdin.isTerminal() && Deno.stdout.isTerminal()
+          ? { tty: true }
+          : {}),
+      },
       300_000,
     );
   } catch (x) {
@@ -722,6 +731,30 @@ export async function cmdRevoke(
         300_000,
       );
       r = r && typeof r === "object" ? r : {};
+    }
+  }
+  // The one "are you sure" (docs/revoke-simple.md): only when the best row is a low-probability match, and nothing was
+  // deleted. A person at a terminal answers it here; --sure answers it in advance; an agent or --json gets the command.
+  if (
+    st === 200 && r.reason === "confirm_match" && !asJson && driverOf(f) === "human" && Deno.stdin.isTerminal() &&
+    Deno.stdout.isTerminal()
+  ) {
+    c.out(
+      `The best match for this key on ${e.site} is a low-probability one (${
+        (r.found?.tools ?? []).join(", ") || "no tool agreed"
+      }).`,
+    );
+    if ((revokeUi.ask("Are you sure you want to revoke it? Type yes: ") ?? "").trim() === "yes") {
+      [st, r] = await call(
+        c.home,
+        "POST",
+        "/p4/revoke",
+        { id: e.id, cwd: Deno.cwd(), yes: true, ...namedProfile(f), sure: true, sure_by: "person" },
+        300_000,
+      );
+      r = r && typeof r === "object" ? r : {};
+    } else {
+      return out("needs_human", { entry: e, reason: "declined", error: "nothing was revoked (you didn't type yes)" });
     }
   }
   noteTrace(r);
@@ -761,6 +794,17 @@ export async function cmdMatch(c: Ctx, pos: string[], f: Flags): Promise<number>
   c.out(
     `keystand: ${d.rows} rows; ${d.matchedBy} (${d.confidence})` + (d.row ? `: ${d.row.display ?? d.row.text}` : ""),
   );
+  const fd = d.finder;
+  if (fd?.action === "delete" || fd?.action === "ask") {
+    c.out(
+      `  finder: ${fd.action}; by ${fd.tools.join(", ")} (score ${Number(fd.score).toFixed(2)})` +
+        (fd.action === "ask"
+          ? ". A low-probability match: revoke asks once."
+          : ". A clear match: revoke asks nothing."),
+    );
+  } else if (fd?.action === "tie") {
+    c.out(`  finder: ${fd.candidates.length} rows match equally well; pick one with --pick`);
+  } else if (fd) c.out("  finder: no row looks like this key");
   return 0;
 }
 
@@ -792,7 +836,12 @@ export async function cmdSync(c: Ctx, pos: string[], f: Flags): Promise<number> 
       }
       only = e.id;
     }
-    const res = await fl.sync(await Project.at(fl.cfg, { start: Deno.cwd() }), only);
+    // a copy may belong to the folder above (the mint's project root), or to one named with --repo (maybe gone)
+    const alts = [
+      ...(await Project.candidates(fl.cfg, Deno.cwd()).catch(() => [])),
+      ...(str(f, "--repo") ? await Project.named(fl.cfg, str(f, "--repo")!).catch(() => []) : []),
+    ];
+    const res = await fl.sync(await Project.at(fl.cfg, { start: Deno.cwd() }), only, alts);
     if (!asJson && !res.delivered.length && !res.pending.length && !res.notes.length) {
       c.out("keystand: nothing pending");
       return 0;
@@ -1248,6 +1297,12 @@ function rotator(c: Ctx, fl: Flow, f: Flags, recipes: Obj): Rotator {
   const driver = driverOf(f);
   return new Rotator(fl, {
     recipes,
+    // a regenerate-only site presses its button through Playwright alone: the extension refuses, unstarted
+    regenerateReady: async () =>
+      (await browserIsPlaywright(c.home, Deno.cwd()))
+        ? null
+        : "this site's key can only be changed by its Regenerate button, which runs only through Playwright: " +
+          "keystand pair playwright. Nothing was clicked",
     mint: async (old, label, mo) => {
       // The new key gets its own name on the site, decided here, before anything is made (labels.rotatedLabel). The
       // rotation puts the old key's label back on the ledger row (adoptNew keeps this name as siteLabel, which a

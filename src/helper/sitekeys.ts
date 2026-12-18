@@ -6,10 +6,12 @@
 import { KEY_RE, pyFull } from "../core/patterns.ts";
 import { dottedKeyFits, shortKeyFits } from "../core/injection.ts";
 import { maskFits, nameWhole, siteId, squash, structuralId } from "../core/rows.ts";
-import { CONFIRM_TYPE_RE, isObj, renderRowText } from "../core/recipe/lint_v1.ts";
+import { type Known, type RowFacts } from "../core/similarity.ts";
+import type { Known as FinderKnown } from "../core/rowfind.ts";
+import { CONFIRM_TYPE_RE, isObj, renderRowText, unsupportedProblem } from "../core/recipe/lint_v1.ts";
 import { minEngineFor, stripFreeText } from "../core/feed.ts";
 import { siteLabel } from "../core/labels.ts";
-import { needsRowConfirm, viaOf } from "../core/facts.ts";
+import { needsRowConfirm } from "../core/facts.ts";
 import { isStep } from "../core/recipe/names.ts";
 import { stepV1ToV2 } from "../core/recipe/convert.ts";
 import { FORMAT_V2 } from "../core/recipe/types.ts";
@@ -241,7 +243,70 @@ export function nameAlonePin(e: Obj): boolean {
     typeof e.label === "string" && e.label.length >= 8 && siteLabel(e) === e.label;
 }
 
+/** May the row of `e` be chosen by similarity alone (docs/invariants.md "Revoke", decided 2026-12-18)? A key Keystand made
+ * and holds, owned by the user, whose row is not pinned by an id or a display. Never a discovered, imported or adopted
+ * key: those keep the site's own id and a person's consent. The score still decides whether anything is deleted. */
+export function similarityPin(e: Obj): boolean {
+  return originOf(e) === "created" && valueKnownOf(e) && !needsRowConfirm(e) && typeof siteLabel(e) === "string" &&
+    !!siteLabel(e) && ["yours", "team"].includes(ownerOf(e)) && !["EXACT", "STRONG", "CONFLICT"].includes(gradeOf(e));
+}
+
+/** What the ledger knows about the key, as the similarity rule's `Known` (names, a mask, an id, dates; never a key). */
+export function similarKnown(e: Obj): Known {
+  const sr = e.siteRecord ?? {};
+  const t = Date.parse(String(e.createdAt ?? ""));
+  return {
+    siteKeyId: sr.siteKeyId && !structuralId(sr.siteKeyId) ? sr.siteKeyId : null,
+    display: sr.display ?? null,
+    name: siteLabel(e) || null,
+    labelGenerated: e.labelGenerated === true,
+    rehearsalFound: e.rehearsal?.found === true,
+    mintedAt: Number.isFinite(t) ? t : null,
+    position: null,
+  };
+}
+
+/** What the ledger knows about the key, for the simple finder (src/core/rowfind.ts): a name, a mask, the site's id. */
+export function finderKnown(e: Obj): FinderKnown {
+  const sr = e.siteRecord ?? {};
+  return {
+    siteKeyId: sr.siteKeyId && !structuralId(sr.siteKeyId) ? sr.siteKeyId : null,
+    display: sr.display ?? null,
+    name: siteLabel(e) || null,
+    position: null,
+  };
+}
+
+/** The rows a keys page read (`keystand match`: id, mask and text, no layout) as the rule's facts. The page side reads the
+ * layout too (a badge drawn apart), so here a name that is whole in the text counts as whole as drawn. */
+export function similarRows(rows: Obj[], e: Obj): RowFacts[] {
+  const name = siteLabel(e) || "";
+  const rowText = e.siteRecord?.rowBy === "rowText" && e.siteRecord?.rowMatch ? String(e.siteRecord.rowMatch) : "";
+  return rows.map((r, index) => {
+    const text = String(r.text ?? "");
+    const whole = !!name && nameWhole(text, name);
+    return {
+      index,
+      siteId: siteId(r as any),
+      display: r.display ?? null,
+      nameExact: !!name && squash(text) === squash(name),
+      nameWhole: whole,
+      nameDrawn: name && text.includes(name) ? whole : null,
+      rowTextFits: !!rowText && squash(text).includes(squash(rowText)),
+      lastUsed: /\bnever\b/i.test(text) ? 0 : null,
+    };
+  });
+}
+
+/** The row identity for a revoke job: the pinned one (strict rules below), or for a made key with none, its name as the
+ * one hint the similarity rule starts from (it picks among ALL rows; this names nothing by itself). */
 export function revokeIdentity(e: Obj, recipe: any, key: string | null = null): [Obj | null, string | null] {
+  const r = revokeIdentityPinned(e, recipe, key);
+  if (r[1] && similarityPin(e) && !needsRowConfirm(e)) return [{ rowText: siteLabel(e) }, null];
+  return r;
+}
+
+function revokeIdentityPinned(e: Obj, recipe: any, key: string | null = null): [Obj | null, string | null] {
   if (needsRowConfirm(e)) { // a vault's facts (even its site key id) are never a row identity
     return [null, `this key came from a vault; confirm its row first: keystand match ${e.id} --pick (in a terminal)`];
   }
@@ -281,16 +346,25 @@ export function revokeJobArgs(
   e: Obj,
   recipe: any,
   key: string | null = null,
+  simple = false,
 ): [Obj | null, number | null, string | null] {
   // the list the row was seen on, when the ledger kept one (per-account ids in the path), else the recipe's keysPage
   const listUrl = listUrlOf(e.siteRecord?.listUrl ?? (nameAlonePin(e) ? e.rehearsal.listUrl : null), recipe, key);
+  if (revokeUnsupportedOf(recipe)) return [null, null, "this site's keys cannot be revoked here"]; // never a job
   if (!recipe?.revoke || !(listUrl || recipe.keysPage)) {
     return [null, null, "recipe doesn't know how to revoke on this site yet"];
   }
-  const [ident, prob] = revokeIdentity(e, recipe, key);
+  // the simple finder (Playwright, docs/revoke-simple.md) is given the facts and finds the row itself: no identity is
+  // pinned beforehand. It needs only something to look for.
+  const sr0 = e.siteRecord ?? {};
+  const [ident, prob] = simple
+    ? (siteLabel(e) || sr0.siteKeyId || sr0.display
+      ? [{} as Obj, null] as [Obj, null]
+      : [null, "nothing to find this key's row by (no name, site id or mask in the ledger)"] as [null, string])
+    : revokeIdentity(e, recipe, key);
   if (prob) return [null, null, prob];
   let need = jobMinEngine(recipe);
-  if (!("siteKeyId" in ident!)) need = Math.max(need, ROW_IDENTITY_ENGINE);
+  if (!simple && !("siteKeyId" in ident!)) need = Math.max(need, ROW_IDENTITY_ENGINE);
   const how: Obj = {}; // the templates (rowText, confirmType) stay here: the helper fills them
   for (const [k, v] of Object.entries(stripFreeText(recipe.revoke) as Obj)) {
     if (k !== "rowText" && k !== "confirmType") how[k] = v;
@@ -299,9 +373,28 @@ export function revokeJobArgs(
   const name = siteLabel(e);
   // Everything else we know about the row is checked by the engine BEFORE it clicks (a shared or stale site key ID
   // once pinned another key's row), and the key's name lets it refuse a confirm dialog that names another key.
-  const extra: Obj = { name: name || null };
-  if (!("display" in ident!) && sr.display) extra.expectDisplay = sr.display;
-  if (!("rowText" in ident!) && sr.rowBy === "rowText" && sr.rowMatch) extra.expectRowText = sr.rowMatch;
+  const extra: Obj = {
+    name: name || null,
+    // the extension's similarity rule's facts about the key: names, a mask, dates; never a key (Playwright's simple finder
+    // reads siteKeyId/display/name below instead)
+    ...(simple ? {} : {
+      similar: {
+        expectDisplay: sr.display ?? null,
+        expectRowText: sr.rowBy === "rowText" && sr.rowMatch ? sr.rowMatch : null,
+        labelGenerated: e.labelGenerated === true,
+        rehearsalFound: e.rehearsal?.found === true,
+        mintedAt: Number.isFinite(Date.parse(String(e.createdAt ?? ""))) ? Date.parse(String(e.createdAt)) : null,
+        position: null,
+      },
+    }),
+  };
+  if (simple) {
+    if (sr.siteKeyId && !structuralId(sr.siteKeyId)) extra.siteKeyId = sr.siteKeyId;
+    if (sr.display) extra.display = sr.display;
+    extra.simple = true;
+  }
+  if (!simple && !("display" in ident!) && sr.display) extra.expectDisplay = sr.display;
+  if (!simple && !("rowText" in ident!) && sr.rowBy === "rowText" && sr.rowMatch) extra.expectRowText = sr.rowMatch;
   const ct = recipe.revoke.confirmType;
   if (ct !== undefined && ct !== null) {
     if (typeof ct !== "string" || !CONFIRM_TYPE_RE.test(ct)) {
@@ -312,7 +405,14 @@ export function revokeJobArgs(
     if (!val) return [null, null, `revoke needs the key's name typed (${ct}) and the ledger doesn't have it`];
     extra.confirmValue = val;
   }
-  return [{ url: listUrl ?? recipe.keysPage, ...how, ...ident, ...extra, domains: recipeDomains(recipe) }, need, null];
+  const fallback = simple && listUrl && recipe.keysPage && listUrl !== recipe.keysPage
+    ? { fallbackUrl: recipe.keysPage }
+    : {};
+  return [
+    { url: listUrl ?? recipe.keysPage, ...how, ...ident, ...extra, ...fallback, domains: recipeDomains(recipe) },
+    need,
+    null,
+  ];
 }
 
 /** The engine a job running this recipe needs (Python recipe_min_engine; v2 recipes need the v2 engine, 6, and the
@@ -363,6 +463,13 @@ export function managementOf(e: Obj): "managed" | "linked" | "tracked" {
   if (originOf(e) === "created" && g === "EXACT") return "managed";
   if (g === "EXACT" || g === "STRONG") return "linked";
   return "tracked";
+}
+
+/** The recipe's `revoke.unsupported` sentence (the site cannot delete this key; docs/recipes.md), or null. Only a sentence
+ * that passes lint is ever shown. */
+export function revokeUnsupportedOf(recipe: any): string | null {
+  const v = recipe?.revoke?.unsupported;
+  return typeof v === "string" && unsupportedProblem(v) === null ? v : null;
 }
 
 /** The flags `list --json` and the lifecycle envelopes carry (never a value). */
@@ -476,16 +583,9 @@ export function revokeGate(e: Obj, c: RevokeCtx): Gate {
     return { ...ok(`${name} was already ${e.status === "gone" ? "gone from the site" : "revoked"}`), already: true };
   }
   if (c.driver === "unattended") return human("unattended", null, "the nightly job never revokes outside a rotation");
-  if (needsRowConfirm(e)) { // adopted from a vault (or a facts import): facts never authorise a revoke
-    return human(
-      "confirm_row",
-      null,
-      `${name} came from ${(viaOf(e) || "elsewhere").replace("vault:", "")}, so this machine hasn't seen its row on ` +
-        `the site; confirm the row yourself, in a terminal: keystand match ${e.id} --pick`,
-    );
-  }
+  // 2026-12-18 (docs/revoke-simple.md): no row-pin gate here. A key adopted from a vault, a conflict, a key with no pinned
+  // row: all are revoked through the simple finder, which asks once only when its best row is a low-probability match.
   const g = gradeOf(e), mg = managementOf(e), origin = originOf(e), owner = ownerOf(e);
-  if (g === "CONFLICT") return human("conflict", null, `conflicting evidence about ${name}: keystand resolve ${e.id}`);
   const consent = (need: string, reason: string, message: string): Gate => {
     if (need === "yes") return c.yes || c.approved ? ok(message) : human("needs_confirmation", "yes", message);
     if (c.driver === "agent") {
@@ -497,9 +597,6 @@ export function revokeGate(e: Obj, c: RevokeCtx): Gate {
   // a discovered row Keystand never held (decision 5): human only, pinned by its own id, unused 30+ days.
   // Checked before the expired/orphan shortcuts, so a plain --yes can never revoke a key the user made.
   if (!valueKnownOf(e) && origin === "discovered") {
-    if (!e.siteRecord?.siteKeyId) {
-      return { ...human("not_pinned", null, `${name} has no site id to pin the row; revoke it on the site yourself`) };
-    }
     const quiet = c.lastUsed !== null && (c.lastUsed === 0 || now - c.lastUsed > 30 * DAYMS);
     const warn = quiet ? "" : `; ${usageWarning(c.lastUsed, now)}`;
     const msg = `Keystand has never seen ${name}'s value; anything using it will break${warn}`;
@@ -521,19 +618,21 @@ export function revokeGate(e: Obj, c: RevokeCtx): Gate {
   }
   if (e.status === "orphan") return consent("yes", "needs_confirmation", `${name} is an orphan (never delivered)`);
   if (!["yours", "team"].includes(owner)) {
-    return human("not_owner", null, `${name} isn't known to be yours (owner ${owner}); establish the owner first`);
+    return consent(
+      "yes",
+      "needs_confirmation",
+      `revoke ${name} (owner ${owner}; its row is found by the simple finder)`,
+    );
   }
   // no pinned row, but a random name of ours that the rehearsal at the mint found in exactly one row: asked for as any
   // revoke is. Its grade stays NONE, so `revoke_approval trusted_own` does not cover it.
   if (g === "NONE" && nameAlonePin(e)) {
     return consent("yes", "needs_confirmation", `revoke ${name} (found by its name)`);
   }
-  if (["PROBABLE", "AMBIGUOUS", "NONE"].includes(g)) {
-    return human(
-      g === "AMBIGUOUS" ? "ambiguous" : "not_linked",
-      null,
-      `Keystand can't pin ${name} to one row on the site (${g.toLowerCase()}); pick the row first (keystand match)`,
-    );
+  // 2026-12-18: a made key with no pinned row is found by similarity; the score decides, in the page, whether anything
+  // is deleted or a person at a terminal is asked
+  if (["PROBABLE", "AMBIGUOUS", "NONE", "CONFLICT"].includes(g)) {
+    return consent("yes", "needs_confirmation", `revoke ${name} (its row is found by the simple finder)`);
   }
   if (mg === "managed") {
     const recent = c.lastUsed !== null && c.lastUsed !== 0 && now - c.lastUsed < 7 * DAYMS;
@@ -662,6 +761,26 @@ export function readsExisting(recipe: any): boolean {
  * create flow: go to the create page, type the new key's name ({label}), press the one create button (the mint click),
  * read the key that appeared. Same format as the recipe (a v2 recipe gets v2 steps). Only for a rotation (get --new). */
 export function createRecipe(recipe: any): [Obj | null, string | null] {
+  const rg = recipe?.regenerate;
+  if (recipe?.oneKey === true && isObj(rg)) {
+    // engine 14, a regenerate-only site: no name to type. With a `confirm`, the Regenerate button only opens the dialog
+    // and the dialog's confirm is the one mints click; without, the button itself is. Never two mints clicks.
+    const url = typeof rg.url === "string" && rg.url ? rg.url : recipe.keysPage ?? recipe.startUrl;
+    if (!rg.button || typeof url !== "string") return [null, "this recipe's regenerate block is incomplete"];
+    const steps: Obj[] = [{ action: "goto", url }];
+    if (rg.confirm) {
+      steps.push({ action: "click", text: rg.button });
+      steps.push({ action: "click", text: rg.confirm, mints: true });
+    } else steps.push({ action: "click", text: rg.button, mints: true });
+    steps.push({
+      action: "readKey",
+      prefix: null,
+      ...(typeof rg.keySelector === "string" && rg.keySelector ? { selector: rg.keySelector } : {}),
+    });
+    const v2 = recipe.format === FORMAT_V2;
+    // `regenerating` tells the runner this is the rotation's run: only then is the recipe's nativeConfirm answered OK
+    return [{ ...recipe, regenerating: true, steps: v2 ? steps.map(stepV1ToV2) : steps }, null];
+  }
   const c = recipe?.create;
   if (recipe?.oneKey !== true || !isObj(c) || typeof c.url !== "string" || !c.submit) {
     return [null, "this recipe has no create flow (oneKey + create)"];

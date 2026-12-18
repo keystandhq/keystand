@@ -28,6 +28,13 @@ export interface RecRow {
     type?: string;
     inRow?: string;
     inDialog?: boolean;
+    title?: string;
+    /** the element's class attribute, as recorded */
+    cls?: string;
+    /** its data-* attributes (name with or without the `data-` prefix), as recorded */
+    data?: Record<string, string>;
+    /** an svg or icon font is inside it */
+    hasIcon?: boolean;
   };
   domain?: string;
   /** a `seen` row: an agreement line the guide read on a page, and the links in it */
@@ -100,11 +107,54 @@ const COOKIES = /^(essential|necessary) (only|cookies)|^(reject|decline|accept)(
 const OPENER = /(create|new|generate|add)\b/i;
 const MINT = /^(create|save|generate|add|submit|continue|done)/i;
 // the recipe lint refuses an attribute value of 20 characters or more (it may be per-account): a long one is matched by its start
+const q = (v: string) => v.replace(/[\\"]/g, "\\$&");
 const attr = (name: string, value: string) => {
-  if (value.length < 20) return `[${name}="${value}"]`;
+  if (value.length < 20) return `[${name}="${q(value)}"]`;
   const cut = value.slice(0, 19);
-  return `[${name}^="${(cut.match(/^.{6,}(?=[\s_-])/)?.[0] ?? cut).trimEnd()}"]`;
+  return `[${name}^="${q((cut.match(/^.{6,}(?=[\s_-])/)?.[0] ?? cut).trimEnd())}"]`;
 };
+/** An element id as a selector. `#id` only when the id is a plain CSS identifier; a dot, colon, bracket, space or a leading
+ * digit would read as a class, pseudo-class or error (posthog's `lib.components.X.label` became id plus classes). */
+export const idSelector = (id: string) =>
+  /^-?[A-Za-z_\u00a0-\uffff][\w\u00a0-\uffff-]*$/.test(id) ? `#${id}` : attr("id", id);
+// A class a person named (`delete-btn`), not one a build tool made up (`css-1x2y3z`, `sc-bdVaJa`, `_3kd9f`, tailwind's `px-2`).
+const GENERIC_CLASS =
+  /^(btn|button|icon|svg|flex|grid|block|inline|hidden|active|disabled|primary|secondary|small|large|ghost|link|row|cell|item|menu|text|bold|group|trigger|inner|outer|wrapper|container|content)$/;
+export const stableClass = (cls?: string) =>
+  (cls ?? "").split(/\s+/).find((c) =>
+    /^[a-z][a-z]*(-[a-z]+)*$/.test(c) && c.length >= 6 && c.length <= 30 && !GENERIC_CLASS.test(c) &&
+    !/^(css|sc|jsx|svelte|tw|ng|mui|chakra|emotion)-/.test(c)
+  );
+// the analytics/test attributes a site puts on its own controls (their value is short; a long one is matched by its start)
+const DATA_ATTR =
+  /^(data-)?(testid|test-id|test|cy|qa|e2e|action|track|tracking|analytics|event|automation-id|ph-capture-attribute-\w+)$/i;
+const dataSelector = (d?: Record<string, string>) => {
+  for (const [k, v] of Object.entries(d ?? {})) {
+    if (v && v.length <= 80 && DATA_ATTR.test(k)) return attr(k.startsWith("data-") ? k : `data-${k}`, v);
+  }
+  return undefined;
+};
+/** A stable selector for a control with no words, from what the recording kept of it, best first: data-testid and the
+ * site's other data-* attributes, aria-label, title, a plain id, name, a class a person named. `rowIcon`: inside the key's
+ * row the last resort is where an action control sits (the button with an svg; else the last button): the runner looks
+ * only inside our pinned row and presses it only when exactly one is there. undefined = nothing stable. */
+export function stableSelector(e: NonNullable<RecRow["el"]> | undefined, rowIcon = false): string | undefined {
+  if (!e) return undefined;
+  if (e.testid) return attr("data-testid", e.testid);
+  const d = dataSelector(e.data);
+  if (d) return d;
+  // a name that holds this run's key name is another name on the next run
+  if (e.aria && !/ks-muse-/.test(e.aria)) return attr("aria-label", e.aria);
+  if (e.title && !/ks-muse-/.test(e.title)) return attr("title", e.title);
+  if (stableId(e.id)) return idSelector(e.id as string);
+  if (e.name) return attr("name", e.name);
+  const c = stableClass(e.cls);
+  if (c) return `${e.tag && /^[a-z]+$/.test(e.tag) ? e.tag : ""}.${c}`;
+  if (rowIcon && /^(button|svg|span|i|div|a)?$/.test(e.tag ?? "")) {
+    return e.hasIcon ? "button:has(svg)" : "button:last-of-type";
+  }
+  return undefined;
+}
 const anyAccount = (page: string) =>
   page.split("/").map((p, i) =>
     i && (/[0-9a-f]{8}-[0-9a-f]{4}-/i.test(p) || (/\d/.test(p) && p.length >= 12)) ? "*" : p
@@ -229,11 +279,13 @@ export function phasesFromRecording(rows: RecRow[]): MusePhases {
     /^(delete|revoke|remove)\b/i.test(s.text ?? "")
   );
   // a trash can has no words: it is found by its own attribute, inside the row
-  const iconSelector = (s: RecRow) =>
-    s.el?.testid ? attr("data-testid", s.el.testid) : s.el?.aria ? attr("aria-label", s.el.aria) : undefined;
+  const iconSelector = (s: RecRow, rowIcon = false) => stableSelector(s.el, rowIcon && !!s.el?.inRow);
   const icon = steps.findIndex((s, i) =>
     i > Math.max(fillAt, 0) && s.do === "click" && !s.text && !!s.el?.inRow && !s.el.inDialog && !!iconSelector(s) &&
-    (s.objective === "delete_key" || /delete|remove|revoke|trash/i.test(`${s.el.testid} ${s.el.aria}`))
+    (s.objective === "delete_key" ||
+      /delete|remove|revoke|trash/i.test(
+        `${s.el.testid} ${s.el.aria} ${s.el.title} ${s.el.cls} ${Object.values(s.el.data ?? {})}`,
+      ))
   );
   // without an attribute, only when Muse pressed it to delete the key, it sat in our key's row, and a confirm followed
   const wordless = icon >= 0 || !label
@@ -312,19 +364,9 @@ export function phasesFromRecording(rows: RecRow[]): MusePhases {
     if (s.phase === "signin" || /^(google|github|microsoft)$/i.test((s.text ?? "").trim())) continue;
     // a control with no words (a terms checkbox) is found by its selector or not at all
     const e = s.el ?? {};
-    const sel = s.text
-      ? null
-      : s.selectorOk === "ok" && s.selector
-      ? s.selector
-      : stableId(e.id)
-      ? `#${e.id}`
-      : e.testid
-      ? attr("data-testid", e.testid)
-      : e.name
-      ? attr("name", e.name)
-      : null;
+    const sel = s.text ? null : s.selectorOk === "ok" && s.selector ? s.selector : stableSelector(e) ?? null;
     if (!s.text && !sel) {
-      out.notes.push(`a click on ${s.page} has no text and no selector: left out`);
+      out.notes.push(`step ${steps.indexOf(s) + 1}, a click on ${s.page} has no text and no selector: left out`);
       continue;
     }
     const v: V1 = {
@@ -369,7 +411,7 @@ export function phasesFromRecording(rows: RecRow[]): MusePhases {
     const f = steps[fillAt];
     const e = f.el ?? {};
     const sel = stableId(e.id)
-      ? `#${e.id}`
+      ? idSelector(e.id as string)
       : e.name
       ? attr("name", e.name)
       : e.testid
@@ -396,17 +438,11 @@ export function phasesFromRecording(rows: RecRow[]): MusePhases {
     // what was chosen on the form (a key type, an expiry, a project, a permission) is pressed again
     const choice = (s: RecRow) => {
       if (s.do !== "click" || isGoogle(s.page) || /^(cancel|close|back)\b/i.test(s.text ?? "")) return;
-      const sel = s.text
-        ? null
-        : s.selectorOk === "ok" && s.selector
-        ? s.selector
-        : s.el?.testid
-        ? attr("data-testid", s.el.testid)
-        : s.el?.name
-        ? attr("name", s.el.name)
-        : null;
+      const sel = s.text ? null : s.selectorOk === "ok" && s.selector ? s.selector : stableSelector(s.el) ?? null;
       if (!s.text && !sel) {
-        return void out.notes.push(`a click on the create form has no text and no selector: left out`);
+        return void out.notes.push(
+          `step ${steps.indexOf(s) + 1}, a click on the create form has no text and no selector: left out`,
+        );
       }
       out.create.push({
         action: "click",
@@ -463,9 +499,15 @@ export function phasesFromRecording(rows: RecRow[]): MusePhases {
         const box = s.el?.type === "checkbox";
         // an older recording has no phases, so only what is surely part of the dialog can be told from looking around
         if (s.phase !== "create" && !closes && !box) continue;
-        const sel = (box || !s.text) && s.selectorOk === "ok" && s.selector ? s.selector : null;
+        const sel = box || !s.text
+          ? (s.selectorOk === "ok" && s.selector ? s.selector : stableSelector(s.el) ?? null)
+          : null;
         if (!sel && !s.text) {
-          out.notes.push("a click after the create click has no text and no selector: it could not be written");
+          out.notes.push(
+            `step ${
+              steps.indexOf(s) + 1
+            }, a click after the create click has no text and no selector: it could not be written`,
+          );
           continue;
         }
         out.create.push({
@@ -484,7 +526,7 @@ export function phasesFromRecording(rows: RecRow[]): MusePhases {
     // "Delete" found as a menu item: the row's own control is the trigger pressed just before it, whatever it is called
     const before = steps[delAt - 1];
     const trigger = steps[delAt].role === "menuitem" && before?.do === "click" && !!before.el?.inRow &&
-        !before.el.inDialog && before.page === steps[delAt].page && !!(before.text || iconSelector(before))
+        !before.el.inDialog && before.page === steps[delAt].page
       ? delAt - 1
       : delAt;
     const d = steps[trigger];
@@ -507,23 +549,27 @@ export function phasesFromRecording(rows: RecRow[]): MusePhases {
       !!s && s.do === "click" && s.page === d.page && !!s.el?.inDialog &&
       /\b(delete|revoke|remove)\b/i.test(s.text ?? "") && !/account/i.test(s.text ?? "");
     const confirm = isDelete(steps[at]) || isDialogDelete(steps[at]) ? steps[at] : undefined;
-    out.revoke = {
-      rowText: "{label}",
-      ...(delAt === wordless
-        ? { rowButtonSelector: LAST_CELL_ICON }
-        : delAt === icon || trigger && !d.text && iconSelector(d) && !d.el?.aria?.includes(label)
-        ? { rowButtonSelector: iconSelector(d) }
-        : trigger && d.el?.testid
-        ? { rowButtonSelector: attr("data-testid", d.el.testid) }
-        : { rowButton: unnamed(d.text || "Delete") }),
-      ...(item ? { menuItem: unnamed(item.text!) } : {}),
-      ...(confirm && confirmType ? { confirmType } : {}),
-      ...(confirm ? { confirmButton: unnamed(confirm.text!) } : {}),
-      ...nativeOf([d, item, confirm]),
-      note: `from the recording: ${wordsOf(d)}${
-        confirm ? `, then ${wordsOf(confirm)}` : ""
-      }. Found by the key's name alone; check it on a replay (a list that is not a table is not read by the runners yet).`,
-    };
+    if (!d.text && !stableSelector(d.el, !!d.el?.inRow) && delAt !== wordless) {
+      out.notes.push(
+        `step ${steps.indexOf(d) + 1}, the delete control has no text and no stable selector: revoke not written`,
+      );
+      out.revoke = null;
+    } else {
+      out.revoke = {
+        rowText: "{label}",
+        ...(delAt === wordless ? { rowButtonSelector: LAST_CELL_ICON } : delAt === icon ||
+            trigger && (!d.text || !!label && d.text.includes(label)) && iconSelector(d, !d.text)
+          ? { rowButtonSelector: iconSelector(d, !d.text) }
+          : { rowButton: unnamed(d.text || "Delete") }),
+        ...(item ? { menuItem: unnamed(item.text!) } : {}),
+        ...(confirm && confirmType ? { confirmType } : {}),
+        ...(confirm ? { confirmButton: unnamed(confirm.text!) } : {}),
+        ...nativeOf([d, item, confirm]),
+        note: `from the recording: ${wordsOf(d)}${
+          confirm ? `, then ${wordsOf(confirm)}` : ""
+        }. Found by the key's name alone; check it on a replay (a list that is not a table is not read by the runners yet).`,
+      };
+    }
     // account deletion: everything after the confirm that is about the account
     const rest = steps.slice(confirm ? at + 1 : delAt + 1).filter((s) => !isGoogle(s.page));
     const acct = rest.findIndex((s) => /(account|profile|settings|user menu)/i.test(`${s.text} ${s.page}`));

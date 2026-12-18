@@ -71,7 +71,8 @@ for (const [title, status, body, revoked, nofetch] of cases) {
           confirmButton: "Revoke Key",
         });
         assertEquals("revoked" in out && out.revoked, revoked, JSON.stringify(out));
-        if (!revoked) assert("error" in out && /not proven gone/.test(out.error), JSON.stringify(out));
+        // not proven: never "revoked"; the delete is reported as could-not-verify (the list never came back as a list)
+        if (!revoked) assert("unverified" in out && out.unverified === true, JSON.stringify(out));
         assertEquals(presses, 1, "the confirm is pressed exactly once");
       } finally {
         await s.close();
@@ -151,7 +152,7 @@ for (const [title, shape, keys, fails] of menuCases) {
           confirmButton: "Revoke Key",
         });
         assertEquals("revoked" in out && out.revoked, !fails, JSON.stringify(out));
-        if (fails) assert("error" in out && /not proven gone/.test(out.error), JSON.stringify(out));
+        if (fails) assert("unverified" in out && out.unverified === true, JSON.stringify(out));
         assertEquals(presses, 1, "the confirm is pressed exactly once");
       } finally {
         await s.close();

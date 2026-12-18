@@ -550,7 +550,7 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
   const watch: LayerWatch = watchLayers(page0 as unknown as LayerPage, {
     recipe: { startUrl: plan.startUrl, keysPage: plan.keysPage ?? null },
     domains: plan.domains,
-    nativeConfirm: null,
+    nativeConfirm: plan.nativeConfirm ?? null,
     engine,
   });
   const look = (locs: Loc[], f: Parameters<typeof find>[2]) =>
@@ -1213,6 +1213,9 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
 
   async function refuseDestructive(el: PwLocator, i: number) {
     const t = `${await el.innerText().catch(() => "")} ${await el.getAttribute("aria-label").catch(() => "")}`.trim();
+    // a regenerate run's own two controls, matched whole (never a longer label that merely contains the words)
+    const own = (await el.innerText().catch(() => "")).replace(/\s+/g, " ").trim().toLowerCase();
+    if (own && plan.regenerateLabels?.includes(own)) return;
     if (DESTRUCTIVE_RE.test(t)) throw new Error(`step ${i}: refused, destructive wording ('${t.slice(0, 30)}')`);
   }
 }

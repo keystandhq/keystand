@@ -2,13 +2,21 @@
 // extension (revokeJobArgs: row identity, expectDisplay, the key's name, the recipe's revoke, the domains) and takes the
 // same answer back ({revoked, display, rowText}), so every gate and cleanup around it is shared.
 //
-// Which row is ours is decided by the ledger's identity, with the extension's own rules (engine.js listKeyRows, asked
-// with click.dry: every check before the click, and no click) or, for a row found by its text, by that text in exactly
-// one row. The page work after that is runRevoke's (revoke.ts): the press, menu, confirm (dialog, inline, Deepgram's
+// Which row is ours is decided by the simple finder (src/core/rowfind.ts, docs/revoke-simple.md): the ledger's id, our
+// name anywhere in the row, the mask, the only new row, the only row; the first tool that points at one row wins. The
+// page work after that is runRevoke's (revoke.ts): the press inside that row, menu, confirm (dialog, inline, Deepgram's
 // overlay, typed, native, a confirm page, an expiry) and the proof on a fresh load. There is one implementation of it.
 import { urlOn } from "../core/pyurl.ts";
-import { nameWhole, squash } from "../core/rows.ts";
-import { type Found, type PageRow, type RevokeSpec, type RowPin, runRevoke } from "./revoke.ts";
+import { decide, type Known, type Pick, type RowEvidence, stillOurs, words } from "../core/rowfind.ts";
+import {
+  COLUMNS_RE,
+  type Found,
+  isEmptyMessage,
+  type PageRow,
+  type RevokeSpec,
+  type RowPin,
+  runRevoke,
+} from "./revoke.ts";
 import type { PwPage } from "./run.ts";
 
 /** Just what is used of a page. */
@@ -30,6 +38,8 @@ export interface PwDialog {
 
 export interface RevokeArgs {
   url: string;
+  /** the recipe's keysPage, when `url` is the ledger's own list address: tried once if that list does not load */
+  fallbackUrl?: string | null;
   domains: string[];
   siteKeyId?: string;
   display?: string;
@@ -53,8 +63,24 @@ export interface RevokeArgs {
   inlineConfirm?: boolean | null;
   overlayConfirm?: string | null;
   expire?: { option: string } | null;
+  rowOpen?: RevokeSpec["rowOpen"];
+  after?: RevokeSpec["after"];
   /** the ledger row's site (an overlay confirm is one site's alone) */
   site?: string;
+  /** a person (or --sure, or a setting) said yes to a low-probability row: the one "are you sure" (docs/revoke-simple.md) */
+  sure?: boolean;
+  /** where the new row was in the list at the mint (the diff-at-creation record), when the ledger kept it */
+  position?: { index: number; count: number } | null;
+}
+
+/** What the finder used for the row that was pressed (metadata only: tool names, a score). */
+export interface FoundReport {
+  tools: string[];
+  by: string;
+  score: number;
+  clear: boolean;
+  /** none | person | flag: who answered the one "are you sure" (none: a clear match needed no question) */
+  confirmed: string;
 }
 
 export type RevokeOutcome =
@@ -63,11 +89,20 @@ export type RevokeOutcome =
     display: string | null;
     rowText: string | null;
     by?: string;
+    /** the tools, score and confirmation behind the row that was pressed */
+    found?: FoundReport;
+    /** the list loaded and no row looks like our key (the empty list too): the key is already gone from the site */
+    alreadyGone?: boolean;
+    /** the row was deleted but the list never loaded again to prove it: `keystand check` settles it */
+    unverified?: boolean;
     confirmLost?: boolean;
     /** an expiry was confirmed: revoked is false until the helper has seen the key answer 401 twice */
     expireSet?: boolean;
   }
-  | { error: string; errorInfo: { kind: string; step: number | null; action: string } };
+  | {
+    error: string;
+    errorInfo: { kind: string; step: number | null; action: string; candidates?: string[]; found?: FoundReport };
+  };
 
 const fail = (kind: string, error: string): RevokeOutcome => ({
   error,
@@ -85,159 +120,121 @@ export async function callEngine<T>(page: RevokePage, engine: string, fn: string
 // deno-lint-ignore no-explicit-any
 type Row = any;
 
-type Ident = { siteKeyId: string } | { display: string } | { rowText: string } | { textId: string };
-
-/** Is our name whole as the row DRAWS it? innerText says nothing of that: two flex children that touch read as two
- * words. So every place the name is in the row's text nodes is looked at: a letter, digit, dash or `_` drawn against it
- * on the same line, or an invisible format character next to it, makes it part of a longer name. No place at all, or a
- * row that can't be read, is not whole. */
-async function drawnWhole(page: PwPage, n: number, name: string): Promise<boolean> {
-  const p = page as unknown as { evaluate(f: (a: [number, string]) => boolean, a: [number, string]): Promise<boolean> };
-  return await p.evaluate(([n, name]: [number, string]) => {
-    const row = document.querySelector(`[data-ks-row="${n}"]`);
-    if (!row) return false;
-    let text = "";
-    const at: Array<[Node, number]> = [];
-    const w = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
-    for (let t = w.nextNode(); t; t = w.nextNode()) {
-      const v = t.textContent ?? "";
-      for (let i = 0; i < v.length; i++) at.push([t, i]);
-      text += v;
-    }
-    const box = (i: number) => {
-      const r = document.createRange();
-      r.setStart(at[i][0], at[i][1]);
-      r.setEnd(at[i][0], at[i][1] + 1);
-      return Array.from(r.getClientRects()).find((x) => x.width > 0 && x.height > 0) ?? null;
-    };
-    const joins = (i: number, step: -1 | 1, edge: DOMRect): boolean => {
-      for (let j = i; j >= 0 && j < text.length; j += step) {
-        const c = text[j];
-        if (/\p{Cf}/u.test(c)) return true;
-        const b = box(j);
-        if (!b) continue; // collapsed or hidden: not drawn, look further
-        if (/\s/.test(c)) return false;
-        if (!(b.top < edge.bottom && edge.top < b.bottom)) return false; // another line
-        if ((step > 0 ? b.left - edge.right : edge.left - b.right) >= 3) {
-          // drawn apart: a badge is another word, but a tail such as "-2" is the rest of a name
-          return step > 0 ? /[\p{Pd}_.]/u.test(c) : /[\p{Pd}_.]/u.test(c);
+/** Everything one row holds, each piece on its own: its text, every text node, and the labels, titles, data attributes,
+ * values and link targets of the elements in it. Read in the page; nothing leaves the runner but tool names. */
+async function evidence(page: PwPage, rows: PageRow[]): Promise<RowEvidence[]> {
+  const p = page as unknown as { evaluate<T, A>(f: (a: A) => T, a: A): Promise<T> };
+  const got = await p.evaluate((ns: number[]) =>
+    ns.map((n) => {
+      const row = document.querySelector(`[data-ks-row="${n}"]`);
+      if (!row) return { head: true, pieces: [] as string[] };
+      // a column heading drawn as a row (thead, columnheader) is never a key's row
+      const head = !!row.closest("thead") || !!row.querySelector("[role=columnheader], th[scope=col]") ||
+        row.getAttribute("role") === "columnheader";
+      const out = new Set<string>();
+      const add = (s: string | null | undefined) => {
+        const t = String(s ?? "").replace(/\s+/g, " ").trim();
+        if (t && t.length <= 400) out.add(t);
+      };
+      add((row as HTMLElement).innerText);
+      add(row.textContent);
+      const w = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+      for (let t = w.nextNode(); t; t = w.nextNode()) add(t.textContent);
+      for (const el of [row, ...Array.from(row.querySelectorAll("*"))]) {
+        for (const at of Array.from(el.attributes)) {
+          if (/^(aria-label|title|alt|value|href|id|name|data-.*)$/i.test(at.name)) {
+            if (!/^data-(?:ks-|radix|state|slot|orientation)/.test(at.name)) add(at.value);
+          }
         }
-        return /[\p{L}\p{N}\p{M}\p{Pd}_]/u.test(c);
+        // a tooltip kept in the element it describes
+        if ((el as HTMLElement).dataset?.tooltip) add((el as HTMLElement).dataset.tooltip);
       }
-      return false;
-    };
-    let seen = false;
-    for (let i = text.indexOf(name); i >= 0; i = text.indexOf(name, i + 1)) {
-      const first = box(i), last = box(i + name.length - 1);
-      if (!first || !last) continue; // a copy of the name that is not drawn
-      if (joins(i - 1, -1, first) || joins(i + name.length, 1, last)) return false;
-      seen = true;
-    }
-    return seen;
-  }, [n, name] as [number, string]).catch(() => false) === true;
+      return { head, pieces: Array.from(out) };
+    }), rows.map((r) => r.n)).catch(() => rows.map(() => ({ head: false, pieces: [] as string[] })));
+  // only real data rows: not a heading row, not one that says nothing but column names
+  return rows.map((r, i) => ({
+    index: r.n,
+    pieces: [r.text, ...(got[i]?.pieces ?? [])],
+    display: r.display,
+    head: !!got[i]?.head || COLUMNS_RE.test(r.text.trim()) || isEmptyMessage(r.text),
+  }))
+    .filter((r) => !r.head);
 }
 
-/** The ledger's identity as runRevoke's row finder. `seen` keeps what the pinned row showed at the last strict look: the
- * helper compares it with the ledger's display afterwards. */
-/** The ledger kept one half of a `<head>****...<tail>` mask, from before that was read as one display (engine.js oldForm). */
-function halfOf(shown: string | null, kept: string): boolean {
-  const m = /^([A-Za-z0-9_-]*[•*·●]{3,})(?:\.{3}|…)([A-Za-z0-9_-]+)$/.exec(shown ?? "");
-  return !!m && (kept === m[1] || kept === "..." + m[2] || kept === "…" + m[2]);
+/** What the pin saw, for the answer: the decision on the last strict look. */
+interface Seen {
+  display: string | null;
+  verdict: "pick" | "ask" | "tie" | "none" | null;
+  pick: Pick | null;
+  clear: boolean;
+  candidates: string[];
+  rows: number;
 }
 
-function ledgerPin(
-  engine: string,
-  a: RevokeArgs,
-  ident: Ident,
-  seen: { display: string | null; why: string | null },
-): RowPin {
-  const none = (why: string, present: boolean, strict: boolean): Found => {
-    if (strict) seen.why = why;
-    return { row: null, how: [why, present ? "ambiguous" : "none"], present };
+function ledgerPin(engine: string, a: RevokeArgs, seen: Seen): RowPin {
+  const known: Known = {
+    siteKeyId: a.siteKeyId ?? null,
+    name: a.name || a.rowText || null,
+    display: a.display ?? a.expectDisplay ?? null,
+    position: a.position ?? null,
   };
-  const ok = (row: PageRow, display: string | null, strict: boolean): Found => {
-    if (strict) {
-      seen.display = display;
-      seen.why = null;
-    }
-    return { row, how: [Object.keys(ident)[0], "strong"], present: true };
-  };
+  const noRow = (present: boolean): Found => ({ row: null, how: ["finder", present ? "ambiguous" : "none"], present });
   return {
-    rowText: "rowText" in ident ? ident.rowText : null,
+    rowText: null,
+    simple: true,
     loggedOut: (page) =>
-      callEngine<boolean>(page as unknown as RevokePage, engine, "looksLikeLogin", null).catch(() => false),
+      callEngine<boolean>(page as unknown as RevokeEngine, engine, "looksLikeLogin", null).catch(() => false),
+    verdict: () => (seen.verdict === "none" ? "none" : null),
     async find(page: PwPage, rows: PageRow[], strict: boolean): Promise<Found> {
-      if ("rowText" in ident) {
-        const hits = rows.filter((r) => squash(r.text).includes(squash(ident.rowText)));
-        if (hits.length !== 1) return none(`${hits.length} rows match`, hits.length > 0, strict);
-        const row = hits[0];
-        if (strict) {
-          if (a.expectDisplay && row.display !== a.expectDisplay && !halfOf(row.display, a.expectDisplay)) {
-            return none("the matched row shows a different masked key", true, strict);
-          }
-          // Row text is a substring match: once ours is gone, "name" is found in "name-2". Our name must be there whole,
-          // as text and as drawn. No exception for a badge glued to it: that looks the same as a longer name.
-          if (
-            a.name && squash(ident.rowText).includes(squash(a.name)) &&
-            (!nameWhole(row.text, a.name) || !await drawnWhole(page, row.n, a.name))
-          ) {
-            return none("the matched row shows a longer name than our key's", true, strict);
-          }
-          if (a.name && !nameWhole(row.text, a.name) && rows.some((r) => r !== row && nameWhole(r.text, a.name!))) {
-            return none("another row shows our key's name", true, strict);
-          }
-        }
-        return ok(row, row.display, strict);
+      const ev = await evidence(page, rows);
+      const d = decide(ev, known);
+      if (!strict) {
+        // is our row still there? only an id, our name whole or cut, or our mask says so; a longer name beside it does not
+        const present = stillOurs(ev, known);
+        const row = d.action === "pick" && present && d.pick.tools.some((t) =>
+            t !== "name" && t !== "new-row" && t !== "only-row"
+          )
+          ? rows.find((r) => r.n === d.pick.index)
+          : undefined;
+        return row ? { row, how: ["finder", "strong"], present } : noRow(present);
       }
-      const r = await callEngine<Row>(page as unknown as RevokePage, engine, "listKeyRows", {
-        click: {
-          ...ident,
-          dry: true,
-          name: a.name || null,
-          ...(strict ? { expectDisplay: a.expectDisplay || null, expectRowText: a.expectRowText || null } : {}),
-        },
-      }).catch(() => null);
-      if (!r) return none("the page could not be read", true, strict);
-      if (r.pinned !== true) {
-        const why = String(r.reason || "page error");
-        // a display the page shows in a row the engine did not list is still our key on the page
-        const shown = "display" in ident &&
-          rows.some((x) => x.display === ident.display || halfOf(x.display, ident.display));
-        return none(why, shown || !/^0 rows match$/.test(why), strict);
+      seen.rows = rows.length;
+      if (d.action === "none") {
+        seen.verdict = "none";
+        return noRow(false);
       }
-      // the engine's row and ours are the same key's row when one holds the other; anything but exactly one is refused
-      const at = await (page as unknown as { evaluate<T>(f: () => T): Promise<T> }).evaluate(() => {
-        const p = document.querySelector("[data-ks-pinned]");
-        if (!p) return [];
-        return Array.from(document.querySelectorAll("[data-ks-row]"))
-          .filter((e) => e === p || e.contains(p) || p.contains(e))
-          .map((e) => Number(e.getAttribute("data-ks-row")));
-      }).catch(() => [] as number[]);
-      const row = at.length === 1 ? rows.find((x) => x.n === at[0]) : undefined;
-      if (!row) return none("the pinned row could not be told apart on the page", true, strict);
-      // an id shown only as text pins nothing without our name in the row: whole, by the same rule
-      if (strict && "textId" in ident && a.name && !await drawnWhole(page, row.n, a.name)) {
-        return none("the matched row shows a longer name than our key's", true, strict);
+      if (d.action === "tie") {
+        seen.verdict = "tie";
+        seen.candidates = d.candidates.map((c) => words(rows.find((r) => r.n === c.index)?.text ?? ""));
+        return noRow(true);
       }
-      return ok(row, r.display ?? null, strict);
+      seen.pick = d.pick;
+      seen.clear = d.clear;
+      const row = rows.find((r) => r.n === d.pick.index);
+      if (!row) {
+        seen.verdict = "none";
+        return noRow(false);
+      }
+      seen.display = row.display;
+      if (!d.clear && !a.sure) {
+        seen.verdict = "ask";
+        return noRow(true);
+      }
+      seen.verdict = "pick";
+      return { row, how: [d.pick.by, "strong"], present: true };
     },
   };
 }
+
+type RevokeEngine = RevokePage;
 
 export async function revokeRow(page: RevokePage, engine: string, a: RevokeArgs): Promise<RevokeOutcome> {
   if (!Array.isArray(a.domains) || !a.domains.length || !urlOn(a.url, a.domains)) {
     return fail("off-domain", "The keys page isn't on the recipe's domains");
   }
-  const ident: Ident | null = a.siteKeyId
-    ? { siteKeyId: a.siteKeyId }
-    : a.display
-    ? { display: a.display }
-    : a.rowText
-    ? { rowText: a.rowText }
-    : a.textId && a.name
-    ? { textId: a.textId }
-    : null;
-  if (!ident) return fail("revoke-refused", "Refused to revoke: no row identity");
+  if (!a.siteKeyId && !a.display && !a.rowText && !a.name) {
+    return fail("revoke-refused", "Refused to revoke: nothing to find the row by");
+  }
   if (a.mode != null && a.mode !== "page") return fail("revoke-refused", "Refused to revoke: unknown revoke mode");
   const revoke: RevokeSpec = {
     rowButton: a.rowButton,
@@ -255,31 +252,76 @@ export async function revokeRow(page: RevokePage, engine: string, a: RevokeArgs)
     inlineConfirm: a.inlineConfirm,
     overlayConfirm: a.overlayConfirm,
     expire: a.expire,
+    rowOpen: a.rowOpen,
+    after: a.after,
   };
-  // any other native prompt is cancelled by runRevoke, or by Playwright itself while no handler is set
-  const seen = { display: null as string | null, why: null as string | null };
-  const r = await runRevoke(
-    page as unknown as PwPage,
-    { site: a.site ?? "", domains: a.domains, keysPage: a.url, revoke },
-    {
-      label: a.name ?? "",
-      key: "",
-      pin: ledgerPin(engine, a, ident, seen),
-      // the helper's revokeGate is the consent: a job is only built after it
-      approve: () => Promise.resolve(true),
-      expireByCaller: true,
-    },
-  );
+  const seen: Seen = { display: null, verdict: null, pick: null, clear: false, candidates: [], rows: 0 };
+  const once = (url: string) =>
+    runRevoke(
+      page as unknown as PwPage,
+      { site: a.site ?? "", domains: a.domains, keysPage: url, revoke },
+      {
+        label: a.name ?? a.rowText ?? "",
+        key: "",
+        pin: ledgerPin(engine, a, seen),
+        // the helper's revokeGate is the consent: a job is only built after it
+        approve: () => Promise.resolve(true),
+        expireByCaller: true,
+      },
+    );
+  let r = await once(a.url);
+  // the ledger's own list address (a project page) may no longer show the keys: the recipe's keysPage is tried once, before
+  // anything was pressed. A first look that found nothing (empty or unloaded) is followed by that second look.
+  const fb = a.fallbackUrl;
+  if (
+    fb && fb !== a.url && urlOn(fb, a.domains) &&
+    ((r.status === "needs-human" && /did not load|masked/.test(String(r.reason))) || r.status === "already-gone")
+  ) {
+    const first = r;
+    Object.assign(seen, { display: null, verdict: null, pick: null, clear: false, candidates: [], rows: 0 });
+    r = await once(fb);
+    if (first.status === "already-gone" && r.status === "needs-human") r = first;
+  }
+  const found: FoundReport | undefined = seen.pick
+    ? {
+      tools: seen.pick.tools,
+      by: seen.pick.by,
+      score: seen.pick.score,
+      clear: seen.clear,
+      confirmed: seen.clear ? "none" : a.sure ? "flag" : "none",
+    }
+    : undefined;
   const out = {
     display: seen.display,
-    rowText: "rowText" in ident ? ident.rowText : null,
-    by: Object.keys(ident)[0],
+    rowText: null,
+    by: seen.pick?.by ?? "finder",
+    ...(found ? { found } : {}),
   };
   if (r.status === "revoked") return { revoked: true, ...out };
+  if (r.status === "already-gone") return { revoked: false, alreadyGone: true, ...out };
+  if (r.status === "unverified") return { revoked: false, unverified: true, ...out };
   if (r.status === "expire-set") return { revoked: false, expireSet: true, ...out };
   if (r.status === "needs-login") return fail("needs-login", "Got sent to a login page mid-flow");
   if (r.status === "refused") return fail("revoke-refused", `Refused to revoke: ${r.reason}`);
-  if (r.status === "needs-human" && seen.why) return fail("revoke-refused", `Refused to revoke: ${seen.why}`);
+  if (r.status === "needs-human" && seen.verdict && seen.verdict !== "pick") {
+    // nothing was pressed. A low-probability match asks once; a tie lists the candidates; no row at all means the list
+    // did not load (a loaded one is "already gone", above)
+    const kind = seen.verdict === "ask" ? "confirm-match" : seen.verdict === "tie" ? "match-tie" : "match-none";
+    return {
+      error: seen.verdict === "ask"
+        ? "Not deleted: the best row is a low-probability match; are you sure"
+        : seen.verdict === "tie"
+        ? "Not deleted: several rows match equally well"
+        : `Not deleted: ${r.reason ?? "no row looks like our key"}`,
+      errorInfo: {
+        kind,
+        step: null,
+        action: "revoke",
+        ...(seen.verdict === "tie" ? { candidates: seen.candidates } : {}),
+        ...(found ? { found } : {}),
+      },
+    };
+  }
   // runRevoke's reasons are fixed words; anything else is a browser error, cut short
   return fail("step-failed", String(r.reason ?? "the revoke did not finish").replace(/\s+/g, " ").slice(0, 200));
 }

@@ -1288,10 +1288,35 @@ test("terms wall after this run's sign-up: the dialog's one agree button is pres
     assert.deepStrictEqual(clicks.filter((c) => c !== "div"), ["agree"], text); // a click bubbles to the dialog
   }
 });
-test("terms wall: not without a sign-up in this run, not without accept_terms or sign_up", () => {
-  const no = run(wall(MISTRAL), "https://app.example.com/keys");
-  assert.deepStrictEqual(no.res, { route: "terms", outcome: "stopped", reason: "terms-not-signup" });
-  assert.deepStrictEqual(no.clicks, []);
+test("terms wall drawn twice, or inside a consent-named box, beside a cookie dialog: the topmost one's agree button is pressed once", () => {
+  const dlg = (id) => ["div", { role: "dialog" }, ["h2", "Terms of Service"], ["p", RAILWAY],
+    ["a", { href: "https://app.example.com/legal/terms" }, "Terms of Service"], ["button", { id }, "Agree and continue"]];
+  const cookie = ["div", { role: "dialog", "aria-label": "Cookie consent" }, ["p", "We use cookies."], ["button", { id: "deny" }, "Deny"]];
+  for (const layers of [[dlg("a"), cookie, dlg("b")], [cookie, ["div", { class: "consent-root" }, dlg("a")]]]) {
+    const { res, clicks } = run(["body", ["main", ["h1", "API keys"]], ...layers], "https://app.example.com/keys", { signup: true });
+    assert.strictEqual(res.route, "terms");
+    assert.strictEqual(res.outcome, "clicked");
+    const pressed = clicks.filter((c) => c !== "div");
+    assert.strictEqual(pressed.length, 1);
+    assert.ok(["a", "b"].includes(pressed[0]), "never the cookie dialog's Deny");
+  }
+});
+test("terms wall on an account that was already there: pressed with sign_in + accept_terms (sign_up not needed), nothing else", () => {
+  for (const [text, button] of [[MISTRAL, "Accept and continue"], [RAILWAY, "Agree and continue"]]) {
+    const { res, clicks } = run(wall(text, [], button), "https://app.example.com/keys");
+    assert.strictEqual(res.route, "terms", text);
+    assert.strictEqual(res.outcome, "clicked", text);
+    assert.deepStrictEqual(clicks.filter((c) => c !== "div"), ["agree"], text);
+  }
+  const noSignUp = run(wall(RAILWAY), "https://app.example.com/keys", { policy: { ...ALL, sign_up: false } });
+  assert.deepStrictEqual(noSignUp.clicks.filter((c) => c !== "div"), ["agree"]);
+});
+test("terms wall: not without accept_terms, not without sign_in (existing account) or sign_up (this run's sign-up)", () => {
+  for (const policy of [{ ...ALL, accept_terms: false }, { ...ALL, sign_in: false }]) {
+    const r = run(wall(MISTRAL), "https://app.example.com/keys", { policy });
+    assert.deepStrictEqual(r.res, { route: "terms", outcome: "stopped", reason: "policy" });
+    assert.deepStrictEqual(r.clicks, []);
+  }
   for (const policy of [{ ...ALL, accept_terms: false }, { ...ALL, sign_up: false }]) {
     const r = run(wall(MISTRAL), "https://app.example.com/keys", { signup: true, policy });
     assert.deepStrictEqual(r.res, { route: "terms", outcome: "stopped", reason: "policy" });
@@ -1401,4 +1426,37 @@ test("email code: rejected by an error at the code field at once, or by the same
   // an "invalid" text elsewhere on the page (outside the code form) is not a rejection
   const other = ["body", ["div", { role: "alert" }, "Invalid promo"], ...codePage.slice(1)];
   assert.strictEqual(run(other, LOGIN, { emailCode: true, tried: { code: true, codeMs: 500 } }).res.outcome, "waiting");
+});
+
+// ---- Google first on a sign-up page that also has a password form (Turso, 1.0.33: stopped password-signup) ----
+const SIGNUP = "https://app.example.com/signup";
+const pwForm = ["form", ["input", { type: "email", name: "email" }], ["input", { type: "password", autocomplete: "new-password" }], ["button", { id: "create" }, "Create account"]];
+const gVariants = {
+  "text button": ["button", { id: "g" }, "Continue with Google"],
+  "icon-only aria-label": ["button", { id: "g", "aria-label": "Google" }, ["svg", ["path"]]],
+  "icon with img alt": ["button", { id: "g" }, ["img", { alt: "Google", src: "/g.svg" }]],
+  "icon with title": ["button", { id: "g", title: "Google" }, ["svg", ["path"]]],
+  "link with text": ["a", { id: "g", href: "/auth/google" }, "Sign up with Google"],
+  "in a container": ["div", { class: "social" }, ["div", ["button", { id: "g" }, ["span", "Continue with Google"]]]],
+};
+for (const [name, btn] of Object.entries(gVariants)) {
+  test(`sign-up page with a password form and a Google button (${name}): Google is pressed, the password form is left alone`, () => {
+    const page = ["body", ["h1", "Create your account"], btn, ["p", "or"], pwForm];
+    const r = run(page, SIGNUP, { listed: ["google"], providers: ["google"] });
+    assert.deepStrictEqual(r.res, { route: "sso", outcome: "clicked", provider: "google" });
+    assert.ok(r.clicks.length >= 1 && !r.clicks.includes("create"), "pressed the Google control, never the password form's button");
+  });
+}
+
+test("sign-up page with only a password form: still stops password-signup (hard limit)", () => {
+  const r = run(["body", ["h1", "Create your account"], pwForm], SIGNUP, { listed: ["google"], providers: ["google"] });
+  assert.deepStrictEqual(r.res, { route: "autofill", outcome: "stopped", reason: "password-signup" });
+  assert.deepStrictEqual(r.clicks, []);
+});
+
+test("Google pressed, back on the sign-up page with only the password form: sso-no-effect, nothing else pressed", () => {
+  const page = ["body", ["h1", "Create your account"], gVariants["text button"], pwForm];
+  const r = run(page, SIGNUP, { listed: ["google"], providers: ["google"], tried: { sso: true } });
+  assert.deepStrictEqual(r.res, { route: "sso", outcome: "stopped", reason: "sso-no-effect" });
+  assert.deepStrictEqual(r.clicks, []);
 });

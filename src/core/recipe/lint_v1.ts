@@ -89,6 +89,7 @@ export const TOP_KEYS = new Set([
   "apiSteps",
   "oneKey",
   "create",
+  "regenerate",
   "labelFormat",
 ]);
 // docs/agent-sign-in.md: how an agent may sign in (no password routes)
@@ -146,8 +147,91 @@ export function checkHeadersProblems(h: unknown, authHeader: string): string[] {
   }
   return E;
 }
+/** revoke.unsupported: one short plain sentence for the person (no URL, no line break, no second sentence). */
+export function unsupportedProblem(v: unknown): string | null {
+  if (!isStr(v) || !v.trim()) return "a sentence (not empty)";
+  if (v.length > 200) return "at most 200 characters";
+  if (v !== v.trim() || /[\r\n\t]/.test(v)) return "one line, no leading or trailing space";
+  if (/https?:|www\.|:\/\//i.test(v)) return "no URL";
+  if (/[.!?]\s+\S/.test(v)) return "one sentence";
+  return null;
+}
+/** A revoke that goes through several pages (engine 14, Playwright only): `rowOpen` is the control inside OUR row that opens
+ * the key's own page or panel (text, textRe or selector), `after` the 1 to 4 single clicks made there in order, the last of
+ * which confirms. Written as `{click: "Edit"}` (a label) or `{click: {text|textRe|selector}}`. Returns the problems. */
+export const MULTI_HOP_MAX = 4;
+export function hopTarget(v: unknown): { text?: string; textRe?: string; selector?: string } | null {
+  if (isStr(v)) return { text: v };
+  if (!isObj(v)) return null;
+  const ks = Object.keys(v);
+  if (ks.length !== 1 || !["text", "textRe", "selector"].includes(ks[0]) || !isStr(v[ks[0]])) return null;
+  return { [ks[0]]: v[ks[0]] } as { text?: string; textRe?: string; selector?: string };
+}
+export function multiHopProblems(rv: Obj): string[] {
+  const E: string[] = [];
+  const one = (where: string, v: unknown) => {
+    const t = hopTarget(v);
+    if (!t) {
+      E.push(`${where}: a label, or an object with exactly one of text, textRe or selector`);
+      return;
+    }
+    if (t.text !== undefined && (!t.text.trim() || plen(t.text) > 80)) E.push(`${where}.text: 1 to 80 characters`);
+    if (t.textRe !== undefined) {
+      const prob = regexProblem(t.textRe);
+      if (prob) E.push(`${where}.textRe: ${prob}`);
+    }
+    if (t.selector !== undefined) {
+      const prob = rowSelectorProblem(t.selector);
+      if (prob) E.push(`${where}.selector: ${prob}`);
+    }
+    for (const w of [t.text, t.textRe].filter(isStr)) {
+      if (revokesMany(w)) {
+        E.push(`${where}: '${w}' revokes or deletes more than one key; a revoke is one key's own row`);
+      }
+    }
+  };
+  const ro = rv.rowOpen;
+  if (!isObj(ro)) E.push("revoke.rowOpen: an object with exactly one of text, textRe or selector");
+  else {
+    one("revoke.rowOpen", ro);
+    // opening the key's page is never the delete itself: wording like that belongs in `after`
+    for (const w of [ro.text, ro.textRe].filter(isStr)) {
+      if (DESTRUCTIVE_RE.test(w)) E.push(`revoke.rowOpen: '${w}' is destructive wording; it only opens the key's page`);
+    }
+  }
+  const af = rv.after;
+  if (!Array.isArray(af) || af.length < 1 || af.length > MULTI_HOP_MAX) {
+    E.push(`revoke.after: 1 to ${MULTI_HOP_MAX} clicks, the last one the confirm`);
+  } else {
+    af.forEach((st, i) => {
+      if (!isObj(st) || Object.keys(st).join() !== "click") E.push(`revoke.after[${i}]: exactly {"click": ...}`);
+      else one(`revoke.after[${i}].click`, st.click);
+    });
+  }
+  for (
+    const k of [
+      "rowButton",
+      "rowButtonSelector",
+      "menuItem",
+      "confirmButton",
+      "confirmType",
+      "mode",
+      "confirmPageText",
+      "inlineConfirm",
+      "overlayConfirm",
+      "expire",
+      "goneStatus",
+    ]
+  ) {
+    if (rv[k] !== undefined && rv[k] !== null) {
+      E.push(`revoke.rowOpen: not with ${k} (the clicks of a multi-page revoke are rowOpen and after)`);
+    }
+  }
+  return E;
+}
 export const EMAIL_VERIFY_KEYS = new Set(["method", "from", "note"]);
 export const REVOKE_KEYS = new Set([
+  "unsupported",
   "rowButton",
   "rowButtonSelector",
   "rowText",
@@ -163,10 +247,14 @@ export const REVOKE_KEYS = new Set([
   "expire",
   "mode",
   "confirmPageText",
+  "rowOpen",
+  "after",
   "note",
 ]);
 /** `create` (engine 12): how a one-key site's key is made for a rotation (revoke first, then create). */
 export const CREATE_KEYS = new Set(["url", "nameSelector", "submit", "keySelector", "note"]);
+/** `regenerate` (engine 14): a one-key site changed only by a Regenerate button. */
+export const REGENERATE_KEYS = new Set(["url", "button", "confirm", "nativeConfirm", "keySelector", "note"]);
 export const ACCOUNT_KEYS = new Set(["page", "url", "field", "note"]);
 export const VERIFIED_KEYS = new Set(["level", "at", "notes"]);
 
@@ -879,112 +967,136 @@ export function lintTail(c: Ctx): void {
       for (const k of sortedDiff(rv, REVOKE_KEYS)) {
         E.push(`revoke: unknown field '${k}'` + (k === "confirm" ? " (use confirmButton)" : ""));
       }
-      const sel = rv.rowButtonSelector;
-      if (sel !== undefined && sel !== null) {
-        const prob = rowSelectorProblem(sel);
-        if (prob) E.push(`revoke.rowButtonSelector: ${prob}`);
-      }
-      if ((sel === undefined || sel === null) && (!truthy(rv.rowButton) || labelProblem(rv.rowButton))) {
-        if (c.r.kind !== "api") {
-          E.push("revoke.rowButton: required (a string or a list of strings) unless rowButtonSelector is given");
-        }
-        // a kind: "api" recipe has no dashboard row: its note explains how the credential dies
-      } else if (rv.rowButton !== undefined && rv.rowButton !== null && labelProblem(rv.rowButton)) {
-        E.push("revoke.rowButton: must be a string, a list of strings, or null");
-      }
-      if (rv.rowText !== undefined && rv.rowText !== null) {
-        const prob = rowTextProblem(rv.rowText);
-        if (prob) E.push(`revoke.rowText: ${prob}`);
-      }
-      for (const k of ["menuItem", "confirmButton"]) {
-        if (rv[k] !== undefined && rv[k] !== null && labelProblem(rv[k])) {
-          E.push(`revoke.${k}: must be a string, a list of strings, or null`);
-        }
-      }
-      const ct = rv.confirmType;
-      if (ct !== undefined && ct !== null && !(isStr(ct) && CONFIRM_TYPE_RE.test(ct))) {
-        E.push('revoke.confirmType: "{label}", "{siteLabel}" or one word of letters (max 20)');
-      } else if (ct !== undefined && ct !== null && !truthy(rv.confirmButton)) {
-        E.push("revoke.confirmType: needs a confirmButton (typed, then that button is clicked)");
-      }
-      if (rv.nativeConfirm !== undefined && rv.nativeConfirm !== null && !isStr(rv.nativeConfirm)) {
-        E.push("revoke.nativeConfirm: must be a string or null");
-      }
-      if (rv.overlayConfirm !== undefined && rv.overlayConfirm !== null) {
-        if (
-          r.site !== "deepgram" || rv.overlayConfirm !==
-            "Delete this API key? This will remove access for all apps and integrations that use this key." ||
-          rv.confirmButton !== "Delete key" || rv.menuItem || rv.confirmType || rv.nativeConfirm || rv.inlineConfirm
-        ) {
-          E.push("revoke.overlayConfirm: deepgram only, with its exact confirm sentence and confirmButton Delete key");
-        }
-      }
-      if (rv.inlineConfirm !== undefined && rv.inlineConfirm !== null) {
-        if (rv.inlineConfirm !== true && rv.inlineConfirm !== false) E.push("revoke.inlineConfirm: true or false");
-        else if (rv.inlineConfirm && (!rv.confirmButton || rv.menuItem || rv.confirmType || rv.nativeConfirm)) {
-          E.push("revoke.inlineConfirm: goes with confirmButton alone (no menuItem, confirmType or nativeConfirm)");
-        }
-      }
-      if (
-        rv.goneStatus !== undefined && rv.goneStatus !== null &&
-        !(isStr(rv.goneStatus) && /^(revoked|deleted|disabled)$/i.test(rv.goneStatus as string))
-      ) {
-        E.push("revoke.goneStatus: Revoked, Deleted or Disabled (what our row says once the site has ended the key)");
-      }
-      if (rv.expire !== undefined && rv.expire !== null) {
-        const ex = rv.expire;
-        if (
-          !isObj(ex) || Object.keys(ex).join() !== "option" || !isStr(ex.option) || !ex.option.trim() ||
-          (ex.option as string).length > 40
-        ) {
-          E.push('revoke.expire: { "option": "<the dropdown entry that ends the key at once, max 40>" }');
-        }
-        if (
-          !truthy(rv.confirmButton) || rv.menuItem || rv.nativeConfirm || rv.inlineConfirm || rv.overlayConfirm ||
-          rv.goneStatus || (rv.mode !== undefined && rv.mode !== null)
-        ) {
+      if ("unsupported" in rv) {
+        // the site's keys cannot be deleted from here (WorkOS: only expired): the helper answers with this sentence and
+        // never opens a browser, so nothing else of a revoke may be in the block
+        const prob = unsupportedProblem(rv.unsupported);
+        if (prob) E.push(`revoke.unsupported: ${prob}`);
+        const others = Object.keys(rv).filter((k) => k !== "unsupported" && REVOKE_KEYS.has(k)).sort();
+        if (others.length) E.push(`revoke.unsupported: stands alone, not with ${others.join(", ")}`);
+        // a recipe that cannot delete its key never proves start to revoke: key (get + check) is its top level
+        const lvl = isObj(r.verified) ? r.verified.level : null;
+        if (lvl === "start-to-revoke" || lvl === "lifecycle") {
           E.push(
-            "revoke.expire: goes with rowButton and confirmButton (and confirmType) alone: no menuItem, nativeConfirm, inlineConfirm, overlayConfirm, goneStatus or mode",
+            "revoke.unsupported: verified.level can be at most key (a key that cannot be revoked never reaches " + lvl +
+              ")",
           );
         }
-        if (!isObj(r.check)) E.push("revoke.expire: needs a check (only the key answering 401 proves an expiry)");
-      }
-      if (
-        rv.listSelector !== undefined && rv.listSelector !== null &&
-        !(isStr(rv.listSelector) && rv.listSelector.length > 0 && rv.listSelector.length <= 120)
-      ) {
-        E.push("revoke.listSelector: a CSS selector for the keys list itself (max 120), or leave it out");
-      }
-      if (
-        rv.openVia !== undefined && rv.openVia !== null &&
-        !(isStr(rv.openVia) && rv.openVia.length > 0 && rv.openVia.length <= 60)
-      ) {
-        E.push("revoke.openVia: the text of the link that opens the key list (max 60), or leave it out");
-      }
-      // engine 12: the row's own link opens a page with one confirm button
-      if (rv.mode !== undefined && rv.mode !== null) {
-        if (rv.mode !== "page") E.push('revoke.mode: only "page" (or leave it out)');
-        else {
-          if (!truthy(rv.confirmButton)) {
-            E.push("revoke.mode page: needs a confirmButton (the one button on the confirm page)");
+      } else {
+        const sel = rv.rowButtonSelector;
+        if (sel !== undefined && sel !== null) {
+          const prob = rowSelectorProblem(sel);
+          if (prob) E.push(`revoke.rowButtonSelector: ${prob}`);
+        }
+        const multiHop = rv.rowOpen !== undefined && rv.rowOpen !== null;
+        if (multiHop) E.push(...multiHopProblems(rv));
+        else if (rv.after !== undefined && rv.after !== null) E.push("revoke.after: only with revoke.rowOpen");
+        if (
+          !multiHop && (sel === undefined || sel === null) && (!truthy(rv.rowButton) || labelProblem(rv.rowButton))
+        ) {
+          if (c.r.kind !== "api") {
+            E.push("revoke.rowButton: required (a string or a list of strings) unless rowButtonSelector is given");
           }
-          for (const k of ["menuItem", "nativeConfirm", "confirmType", "rowButtonSelector"]) {
-            if (rv[k] !== undefined && rv[k] !== null) {
-              E.push(`revoke.mode page: no ${k} (the row's link is the control)`);
+          // a kind: "api" recipe has no dashboard row: its note explains how the credential dies
+        } else if (rv.rowButton !== undefined && rv.rowButton !== null && labelProblem(rv.rowButton)) {
+          E.push("revoke.rowButton: must be a string, a list of strings, or null");
+        }
+        if (rv.rowText !== undefined && rv.rowText !== null) {
+          const prob = rowTextProblem(rv.rowText);
+          if (prob) E.push(`revoke.rowText: ${prob}`);
+        }
+        for (const k of ["menuItem", "confirmButton"]) {
+          if (rv[k] !== undefined && rv[k] !== null && labelProblem(rv[k])) {
+            E.push(`revoke.${k}: must be a string, a list of strings, or null`);
+          }
+        }
+        const ct = rv.confirmType;
+        if (ct !== undefined && ct !== null && !(isStr(ct) && CONFIRM_TYPE_RE.test(ct))) {
+          E.push('revoke.confirmType: "{label}", "{siteLabel}" or one word of letters (max 20)');
+        } else if (ct !== undefined && ct !== null && !truthy(rv.confirmButton)) {
+          E.push("revoke.confirmType: needs a confirmButton (typed, then that button is clicked)");
+        }
+        if (rv.nativeConfirm !== undefined && rv.nativeConfirm !== null && !isStr(rv.nativeConfirm)) {
+          E.push("revoke.nativeConfirm: must be a string or null");
+        }
+        if (rv.overlayConfirm !== undefined && rv.overlayConfirm !== null) {
+          if (
+            r.site !== "deepgram" || rv.overlayConfirm !==
+              "Delete this API key? This will remove access for all apps and integrations that use this key." ||
+            rv.confirmButton !== "Delete key" || rv.menuItem || rv.confirmType || rv.nativeConfirm || rv.inlineConfirm
+          ) {
+            E.push(
+              "revoke.overlayConfirm: deepgram only, with its exact confirm sentence and confirmButton Delete key",
+            );
+          }
+        }
+        if (rv.inlineConfirm !== undefined && rv.inlineConfirm !== null) {
+          if (rv.inlineConfirm !== true && rv.inlineConfirm !== false) E.push("revoke.inlineConfirm: true or false");
+          else if (rv.inlineConfirm && (!rv.confirmButton || rv.menuItem || rv.confirmType || rv.nativeConfirm)) {
+            E.push("revoke.inlineConfirm: goes with confirmButton alone (no menuItem, confirmType or nativeConfirm)");
+          }
+        }
+        if (
+          rv.goneStatus !== undefined && rv.goneStatus !== null &&
+          !(isStr(rv.goneStatus) && /^(revoked|deleted|disabled)$/i.test(rv.goneStatus as string))
+        ) {
+          E.push("revoke.goneStatus: Revoked, Deleted or Disabled (what our row says once the site has ended the key)");
+        }
+        if (rv.expire !== undefined && rv.expire !== null) {
+          const ex = rv.expire;
+          if (
+            !isObj(ex) || Object.keys(ex).join() !== "option" || !isStr(ex.option) || !ex.option.trim() ||
+            (ex.option as string).length > 40
+          ) {
+            E.push('revoke.expire: { "option": "<the dropdown entry that ends the key at once, max 40>" }');
+          }
+          if (
+            !truthy(rv.confirmButton) || rv.menuItem || rv.nativeConfirm || rv.inlineConfirm || rv.overlayConfirm ||
+            rv.goneStatus || (rv.mode !== undefined && rv.mode !== null)
+          ) {
+            E.push(
+              "revoke.expire: goes with rowButton and confirmButton (and confirmType) alone: no menuItem, nativeConfirm, inlineConfirm, overlayConfirm, goneStatus or mode",
+            );
+          }
+          if (!isObj(r.check)) E.push("revoke.expire: needs a check (only the key answering 401 proves an expiry)");
+        }
+        if (
+          rv.listSelector !== undefined && rv.listSelector !== null &&
+          !(isStr(rv.listSelector) && rv.listSelector.length > 0 && rv.listSelector.length <= 120)
+        ) {
+          E.push("revoke.listSelector: a CSS selector for the keys list itself (max 120), or leave it out");
+        }
+        if (
+          rv.openVia !== undefined && rv.openVia !== null &&
+          !(isStr(rv.openVia) && rv.openVia.length > 0 && rv.openVia.length <= 60)
+        ) {
+          E.push("revoke.openVia: the text of the link that opens the key list (max 60), or leave it out");
+        }
+        // engine 12: the row's own link opens a page with one confirm button
+        if (rv.mode !== undefined && rv.mode !== null) {
+          if (rv.mode !== "page") E.push('revoke.mode: only "page" (or leave it out)');
+          else {
+            if (!truthy(rv.confirmButton)) {
+              E.push("revoke.mode page: needs a confirmButton (the one button on the confirm page)");
+            }
+            for (const k of ["menuItem", "nativeConfirm", "confirmType", "rowButtonSelector"]) {
+              if (rv[k] !== undefined && rv[k] !== null) {
+                E.push(`revoke.mode page: no ${k} (the row's link is the control)`);
+              }
             }
           }
         }
-      }
-      if (rv.confirmPageText !== undefined && rv.confirmPageText !== null) {
-        const prob = regexProblem(rv.confirmPageText);
-        if (prob) E.push(`revoke.confirmPageText: ${prob}`);
-        else if (rv.mode !== "page") E.push("revoke.confirmPageText: only with mode page");
-      }
-      for (const k of ["rowButton", "menuItem", "confirmButton", "nativeConfirm"]) {
-        for (const alt of labelAlts(rv[k])) {
-          for (const m of findAll(PLACEHOLDER_RE_G, alt)) W.push(`revoke.${k}: unsupported placeholder ${m[0]}`);
-          if (k !== "nativeConfirm" && revokesMany(alt)) {
-            E.push(`revoke.${k}: '${alt}' revokes or deletes more than one key; a revoke is one key's own row`);
+        if (rv.confirmPageText !== undefined && rv.confirmPageText !== null) {
+          const prob = regexProblem(rv.confirmPageText);
+          if (prob) E.push(`revoke.confirmPageText: ${prob}`);
+          else if (rv.mode !== "page") E.push("revoke.confirmPageText: only with mode page");
+        }
+        for (const k of ["rowButton", "menuItem", "confirmButton", "nativeConfirm"]) {
+          for (const alt of labelAlts(rv[k])) {
+            for (const m of findAll(PLACEHOLDER_RE_G, alt)) W.push(`revoke.${k}: unsupported placeholder ${m[0]}`);
+            if (k !== "nativeConfirm" && revokesMany(alt)) {
+              E.push(`revoke.${k}: '${alt}' revokes or deletes more than one key; a revoke is one key's own row`);
+            }
           }
         }
       }
@@ -1017,7 +1129,32 @@ export function lintTail(c: Ctx): void {
       ], (w) => w.endsWith("Selector"));
     }
   }
-  if (r.oneKey === true) {
+  // engine 14: a site with no delete, only a Regenerate button (docs/recipes.md "Regenerate-only sites")
+  const rg = r.regenerate;
+  if (rg !== undefined && rg !== null) {
+    if (!isObj(rg)) E.push("regenerate: must be an object");
+    else {
+      for (const k of sortedDiff(rg, REGENERATE_KEYS)) E.push(`regenerate: unknown field '${k}'`);
+      needUrl(c, "regenerate.url", rg.url, false);
+      for (const k of ["button", "confirm"]) {
+        if (k === "confirm" && (rg.confirm === undefined || rg.confirm === null)) continue;
+        const prob = labelProblem(rg[k]);
+        if (!truthy(rg[k]) || prob) E.push(`regenerate.${k}: ${prob || "required (the button's label)"}`);
+      }
+      if (rg.nativeConfirm !== undefined && rg.nativeConfirm !== null) {
+        if (!isStr(rg.nativeConfirm) || plen(rg.nativeConfirm) < 4 || plen(rg.nativeConfirm) > 200) {
+          E.push("regenerate.nativeConfirm: the prompt's text (4 to 200 characters)");
+        } else if (truthy(rg.confirm)) E.push("regenerate.nativeConfirm: not with confirm (one or the other)");
+      }
+      if (rg.keySelector !== undefined && rg.keySelector !== null) {
+        const sp = rowSelectorProblem(rg.keySelector);
+        if (sp) E.push(`regenerate.keySelector: ${sp}`);
+      }
+    }
+    if (r.oneKey !== true) E.push("regenerate: only with oneKey: true");
+    if (isObj(cr)) E.push("regenerate: not with create (a site has one way to change its key)");
+    if (isObj(rv)) E.push("regenerate: not with a revoke block (a regenerate-only site has no delete)");
+  } else if (r.oneKey === true) {
     if (!isObj(cr)) E.push("oneKey: needs a create block (how the key is made after the old one is revoked)");
     if (!isObj(rv)) E.push("oneKey: needs a revoke block (the old key is revoked first)");
   } else if (isObj(cr)) {

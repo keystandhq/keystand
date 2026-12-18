@@ -161,6 +161,9 @@ ${
     <a href="/get/"${cur("sites")}>${ICON.key}<span>${SECTION}</span></a>
     <a href="/docs/"${cur("docs")}>${ICON.book}<span>Docs</span></a>
     <a href="/blog/"${cur("blog")}>${ICON.pen}<span>Blog</span></a>
+    <a href="/pricing/"${cur("pricing")} class="tab-x tab-first"><span>Pricing</span></a>
+    <a href="/free-ai-api-keys/" class="tab-x"><span>Free tiers</span></a>
+    <a href="/docs/security/" class="tab-x"><span>Security</span></a>
     <details class="more"${o.nav === "pricing" ? " data-current" : ""}>
       <summary>${ICON.more}<span>More</span></summary>
       <div class="more-menu"><a href="/pricing/"${
@@ -556,14 +559,17 @@ p{margin:0 0 12px}
 .wordmark{font:800 21px/1 var(--ks-font);letter-spacing:-.035em;color:var(--ks-ink)}
 .nav-in{position:relative}
 /* tabs: a segmented track on wide screens; current tab is a raised chip with a blue key-light underneath */
-.tabs{display:flex;align-items:center;gap:2px;padding:4px;margin-left:8px;background:var(--ks-surface-1);border:1px solid var(--ks-line);border-radius:var(--ks-radius-pill)}
-.tabs a{position:relative;display:inline-flex;align-items:center;gap:7px;height:34px;padding:0 14px;border-radius:var(--ks-radius-pill);color:var(--ks-muted);font:600 14.5px/1 var(--ks-font);text-decoration:none;white-space:nowrap;transition:color .15s,background .15s}
+.tabs{display:flex;align-items:center;gap:6px;padding:5px;margin-left:8px;background:var(--ks-surface-1);border:1px solid var(--ks-line);border-radius:var(--ks-radius-pill)}
+.tabs a{position:relative;display:inline-flex;align-items:center;gap:7px;height:34px;padding:0 16px;border-radius:var(--ks-radius-pill);color:var(--ks-muted);font:600 14.5px/1 var(--ks-font);text-decoration:none;white-space:nowrap;transition:color .15s,background .15s}
 .tabs a svg{width:17px;height:17px;flex:none;opacity:.8}
 .tabs a:hover{color:var(--ks-ink);background:color-mix(in srgb,var(--ks-surface-0) 60%,transparent)}
 .tabs a[aria-current]{color:var(--ks-ink);background:var(--ks-surface-0);box-shadow:0 1px 2px rgba(15,27,61,.08),0 0 0 1px var(--ks-line)}
 .tabs a[aria-current] svg{color:var(--ks-blue);opacity:1}
 .tabs a[aria-current]::after{content:"";position:absolute;left:50%;bottom:3px;width:14px;height:2px;margin-left:-7px;border-radius:2px;background:var(--ks-blue)}
 .tabs .tab-home{display:none}
+.tabs .tab-x{display:none}
+/* wide screens have room: Pricing, Free tiers and Security are tabs of their own, set apart by a thin divider, and More goes away */
+@media(min-width:1050px){.tabs .tab-x{display:inline-flex}.tabs .tab-first{margin-left:12px}.tabs .tab-first::before{content:"";position:absolute;left:-10px;top:9px;bottom:9px;width:1px;background:var(--ks-line)}.tabs .more{display:none}}
 .more{position:relative;display:flex}
 .more summary{position:relative;display:inline-flex;align-items:center;gap:7px;height:34px;padding:0 14px;border-radius:var(--ks-radius-pill);color:var(--ks-muted);font:600 14.5px/1 var(--ks-font);white-space:nowrap;cursor:pointer;list-style:none;box-sizing:border-box}
 .more summary::-webkit-details-marker{display:none}

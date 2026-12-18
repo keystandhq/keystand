@@ -25,10 +25,30 @@ export interface Revoke {
   mode?: "page";
   /** engine 12: anchored regex a short block of the confirm page must match in full (mode page) */
   confirmPageText?: string;
+  /** engine 14 (Playwright only): the control in OUR row that opens the key's own page or panel (a link, View, the name) */
+  rowOpen?: HopTarget;
+  /** engine 14 (Playwright only): 1 to 4 single clicks made there in order; the last one confirms */
+  after?: { click: string | HopTarget }[];
+  note?: string;
+}
+export type HopTarget = { text: string } | { textRe: string } | { selector: string };
+
+/** engine 12: how a one-key site's key is made for a rotation (the old one is revoked first) */
+/** engine 14: a one-key site whose only way to change the key is a Regenerate button (no delete, no name field).
+ * `keystand rotate` presses it once (the mint click); the old key dies by the site's own rule. */
+export interface Regenerate {
+  url?: string;
+  /** the Regenerate button (when `confirm` is set this only opens the dialog) */
+  button: Label;
+  /** the confirm button in the dialog the button opens: the one mint click */
+  confirm?: Label;
+  /** a native confirm()'s text, answered OK only for this exact text on the mint click */
+  nativeConfirm?: string;
+  /** the one element that holds the new key (else the page is read as a create run reads it) */
+  keySelector?: string;
   note?: string;
 }
 
-/** engine 12: how a one-key site's key is made for a rotation (the old one is revoked first) */
 export interface Create {
   url: string;
   nameSelector?: string;
@@ -58,6 +78,8 @@ export interface RecipeMeta {
   /** engine 12: one active key per account; rotate revokes the old key, then creates the new one (create) */
   oneKey?: true;
   create?: Create;
+  /** engine 14: one key per account, changed only by a Regenerate button; `keystand rotate` presses it, revoke refuses */
+  regenerate?: Regenerate;
   /** the helper makes the key's label fit a form that takes only lowercase letters, digits and underscore */
   labelFormat?: "snake";
   account?: { page?: string; url?: string; field?: string; note?: string } | null;

@@ -2,6 +2,7 @@
 //   sign in (the recipe's SSO, the profile's own account) if the page asks  ->  replay the recipe  ->  mint (only with --yes)
 //   ->  the recipe's check  ->  hand the key to `keystand add --stdin` (ledger, stores, label) through a pipe.
 // Without --yes it is a canary: it replays up to the create button and stops. The key is never printed or put on a command line.
+import { declineBanners } from "../src/playwright/layers.ts";
 import { planRecipe } from "../src/playwright/plan.ts";
 import { type PwPage, runPlan, type RunResult, setupPath } from "../src/playwright/run.ts";
 import { connectExtension, endSession, launchFresh, type Session } from "./pw_connect.ts";
@@ -17,6 +18,7 @@ import {
   pressPrefilledSetup,
   type SigninPolicy,
   signInSSO,
+  termsTextShown,
 } from "./pw_signin.ts";
 import { checkNewKey, type CheckVerdict } from "./pw_check.ts";
 import { emailCodeReader, magicLinkReader } from "./pw_gmail.ts";
@@ -284,13 +286,32 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
         r = await run();
       }
     }
-    // the site's terms, asked for on top of the keys page itself
-    if (r.status === "error" && r.untouched && r.layers?.page === "terms" && o.profileEmail) {
+    // the site's terms, asked for on top of the keys page itself. Also a step that was covered while the page asks for the
+    // terms (Railway: a cookie dialog, the terms dialog and a passing overlay, 2026-12-18): the banner is declined first (never
+    // accepted), then the same routine gets its look, once. Terms are never pressed by a recipe step.
+    if (
+      r.status === "error" && r.untouched && o.profileEmail &&
+      (r.layers?.page === "terms" || (!!r.layers?.coveredBy && await termsTextShown(s.page)))
+    ) {
       const signup = !!signin?.some((x) => /sso\/(clicked|native-click)/.test(x));
+      // deno-lint-ignore no-explicit-any
+      await declineBanners(s.page as any).catch(() => 0);
       await observe(s.page);
       if (await acceptTermsGate(s.page, plan.domains, fns, { profile: o.profileEmail, policy: o.policy, signup })) {
         signin = [...(signin ?? []), "site -> terms/clicked"];
         r = await run();
+      } else if (r.status === "error" && r.untouched && !o.policy?.accept_terms) {
+        // the user's settings do not allow accepting terms: nothing was pressed; the person does it
+        forPerson = true;
+        return {
+          site: o.site,
+          label,
+          status: "signin-stopped",
+          detail: "terms",
+          steps: r.log.length,
+          ...(signin ? { signin } : {}),
+          termsSeen: watch.record(signin ?? [], false) ?? undefined,
+        };
       }
     }
     // a sign-up's "I am 18 or over", which the welcome answers below never tick

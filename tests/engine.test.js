@@ -536,7 +536,11 @@ test("listKeyRows: rows without any masked key (tbody tr, role=row grid), picked
     ["tr", ["td", "agent-one (d3f)"], ["td", ["button", "Row actions"]]],
     ["tr", ["td", "agent-two (a01)"], ["td", ["button", "Row actions"]]]]]]);
   assert.strictEqual((await engine.listKeyRows()).length, 2);
-  assert.ok((await engine.listKeyRows({ click: { rowText: "agent-two(a01)", text: "Row actions" } })).clicked);
+  // 2026-12-18 (docs/revoke-simple.md): the simple finder reads this bare table row as a low-probability match (name text only,
+  // no mask or id): it asks once, and the person's yes (sure) answers it.
+  const ask = await engine.listKeyRows({ click: { rowText: "agent-two(a01)", text: "Row actions" } });
+  assert.ok(!ask.clicked && ask.ask, JSON.stringify(ask));
+  assert.ok((await engine.listKeyRows({ click: { rowText: "agent-two(a01)", text: "Row actions", sure: true } })).clicked);
 });
 
 test("listKeyRows: masked rows still win over the plain-row fallback", async () => {

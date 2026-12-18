@@ -285,3 +285,36 @@ Deno.test("goneLook: a list with no empty sentence proves the last key by its ow
   assertEquals(await see(page("0"), { others: ["prod", "ci"] }), false, "other rows were on the list");
   assertEquals(await see(page("0"), { overlay: true }), false);
 });
+
+Deno.test('goneLook: a data table\'s "No results." or "You haven\'t created any API keys" proves the last key only on the list, loaded, with nothing else in its text', async () => {
+  const see = async (text: string, over: Partial<Parameters<typeof goneLook>[0]> = {}, loading = false) =>
+    (await goneLook({
+      pinned: true,
+      overlay: false,
+      goneStatus: false,
+      ended: false,
+      others: [],
+      headers: [],
+      left: [],
+      emptyCanProve: true,
+      samePage: true,
+      text: `API Keys\nName Key Created\n${text}\nCreate Key`,
+      ...over,
+    }, () => Promise.resolve(loading))).empty;
+  for (
+    const t of ["No results.", "No results", "You haven't created any API keys yet.", "You haven’t created any keys."]
+  ) {
+    assertEquals(await see(t), true, t);
+  }
+  for (
+    const t of ["No results. Failed to load", "Something went wrong", "Loading…", "No results for your search term x"]
+  ) {
+    assertEquals(await see(t), false, t);
+  }
+  assertEquals(await see("No results.", {}, true), false, "still loading");
+  assertEquals(await see("No results.", { samePage: false }), false, "another page");
+  assertEquals(await see("No results.", { samePage: undefined }), false, "page unknown");
+  assertEquals(await see("No results.", { emptyCanProve: false }), false, "it said so before the press");
+  assertEquals(await see("No results.", { others: ["a", "b"] }), false, "other keys were on the list");
+  assertEquals(await see("No results.", { overlay: true, others: ["a"] }), false, "an overlay confirm");
+});

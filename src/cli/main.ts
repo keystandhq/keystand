@@ -607,7 +607,7 @@ your keys
   keystand check [<id>]           do they still work?
   keystand where <id>             every place a key is
   keystand rotate <id>            swap it for a new one, everywhere
-  keystand revoke <id> --yes      delete it on the site, then every stored copy
+  keystand revoke <id> --yes [--sure]  delete it on the site, then every stored copy (--sure answers the one "are you sure" for a low-probability row)
   keystand revoke --site <site> --discovered   walk through the keys Keystand didn't make, asking y/N for each (at a terminal)
   keystand sync                   finish copies that didn't go through
 

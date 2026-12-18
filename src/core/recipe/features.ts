@@ -207,6 +207,14 @@ export const ENGINE_FEATURES: FeatureRow[] = [
     test: (r) => "oneKey" in r || "create" in r,
   },
   {
+    // Engine 14: a regenerate-only one-key site (recipe.regenerate). Rotation presses its button once; the Playwright
+    // runner implements it, the extension path refuses such a rotation unstarted (the helper says so).
+    engine: REVOKE_PROOF_ENGINE,
+    name: "oneKey / regenerate",
+    paths: ["regenerate"],
+    test: (r) => "regenerate" in r,
+  },
+  {
     // Engine 13: a first-time setup step (a new account's "create an organization" page) that runs when its control is
     // on the page and is skipped when it isn't. Engine 12 would fail the step on an account that has already done it.
     engine: OPTIONAL_STEP_ENGINE,
@@ -221,6 +229,14 @@ export const ENGINE_FEATURES: FeatureRow[] = [
     name: "revoke.expire",
     paths: ["revoke.expire"],
     test: (r) => revoke(r).expire !== undefined && revoke(r).expire !== null,
+  },
+  {
+    // Engine 14: a revoke through several pages (the row's View, the key's own page, Edit, Delete, a confirm). Engine 13
+    // finds no row button and refuses; the extension refuses it by name. The Playwright runner alone implements it.
+    engine: REVOKE_PROOF_ENGINE,
+    name: "revoke.rowOpen / after",
+    paths: ["revoke.rowOpen", "revoke.after"],
+    test: (r) => truthy(revoke(r).rowOpen) || truthy(revoke(r).after),
   },
   {
     // Engine 14: the site keeps a revoked key's row. Engine 13 takes any row saying "revoked", "inactive" or "disabled"
@@ -293,6 +309,8 @@ export function publishGate(r: Obj, cap: number): number {
  */
 export const UNGATED: string[] = [
   // Playwright runner only; an engine that does not know it opens keysPage, finds no row and refuses the revoke
+  // the helper answers a revoke with this sentence before any job exists: no engine runs it
+  "revoke.unsupported",
   "revoke.openVia",
   "revoke.listSelector",
   // v1 step fields every engine reads (action itself is core; a value gate may still apply)

@@ -27,7 +27,7 @@ const NEXT = "http://127.0.0.1:8798"; // the helper (keystand serve): paired, ha
 // revokePage) and the site key id in a row link's path (hrefId); the site's own key shape is masked in the rows
 // listKeyRows returns (keyRe, bound per tab by bindKeyRe); a one-key site's row is recorded for a readKey.existing run.
 // 13: step.optional (a first-time setup step before the mint: run when its control is there, skipped when it isn't).
-// 14: revoke.expire, goneStatus, inlineConfirm, overlayConfirm are known and REFUSED here: only the Playwright runner
+// 14: revoke.expire, goneStatus, inlineConfirm, overlayConfirm, rowOpen/after (a revoke through several pages) are known and REFUSED here: only the Playwright runner
 // implements them.
 const ENGINE = 14;
 // Both header spellings are sent for one release so old helpers (X-Keyrack*) and new ones (X-Keystand*) both accept us.
@@ -307,6 +307,8 @@ class RunError extends Error {
     this.kind = kind;
     this.step = info.step ?? null;
     this.action = info.action ?? null;
+    this.found = info.found ?? null; // the simple finder's report (tool names, a score): never a key
+    this.candidates = info.candidates ?? null; // a tie: each row's own words, cut short and key-masked
   }
 }
 // describeLayers' answer cut to its fixed shape: small counts and yes/no only (it reaches the CLI's JSON)
@@ -319,7 +321,9 @@ const layersInfo = (r, url = "", recipe = null) => {
 };
 const errorInfo = (e) => ({ kind: (e && e.kind) || "unknown", step: e && e.step != null ? e.step : null, action: (e && e.action) || null,
   ...(e && e.kind === "native-prompt" ? { prompt: NATIVE_PROMPTS.includes(e.prompt) ? e.prompt : "unresponsive" } : {}),
-  ...(e && e.layers ? { layers: e.layers } : {}) });
+  ...(e && e.layers ? { layers: e.layers } : {}),
+  ...(e && e.found ? { found: e.found } : {}),
+  ...(e && Array.isArray(e.candidates) ? { candidates: e.candidates } : {}) });
 
 // Shape a recipe taught in this browser so it passes the helper's lint: no recorder-only
 // fields, the mint click marked, domains from the start URL, honest metadata.
@@ -2795,12 +2799,14 @@ async function handleJob(job, opt = {}) {
       // dialog that names another key is refused. A refusal is final: nothing here retries a revoke.
       const where = { action: "revoke" };
       // engine 14: confirms and proofs this extension does not implement. Refused before a tab opens, never guessed at.
-      for (const f of ["expire", "goneStatus", "inlineConfirm", "overlayConfirm"]) {
+      for (const f of ["expire", "goneStatus", "inlineConfirm", "overlayConfirm", "rowOpen", "after"]) {
         if (a[f] !== undefined && a[f] !== null && a[f] !== false) throw new RunError("revoke-refused", `Refused to revoke: this site's revoke (${f}) runs only through Playwright (keystand pair playwright); nothing was clicked`, where);
       }
       if (a.domains && !onDomain(a.url, a.domains)) throw new RunError("off-domain", "The keys page isn't on the recipe's domains", where);
       // textId: the site's key id shown only as text; never alone (listKeyRows also needs our key's name in that one row)
-      const ident = a.siteKeyId ? { siteKeyId: a.siteKeyId } : a.display ? { display: a.display } : a.rowText ? { rowText: a.rowText } : a.textId && a.name ? { textId: a.textId } : null;
+      // simple (docs/revoke-simple.md): the helper sends what the ledger knows (name, id, mask); the finder picks the row
+      const simple = a.simple === true;
+      const ident = simple ? (a.name || a.siteKeyId || a.display ? {} : null) : a.siteKeyId ? { siteKeyId: a.siteKeyId } : a.display ? { display: a.display } : a.rowText ? { rowText: a.rowText } : a.textId && a.name ? { textId: a.textId } : null;
       if (!ident) throw new RunError("revoke-refused", "Refused to revoke: no row identity", where);
       // fail closed: a revoke acts only on the recipe's own domains, so a job that names none acts nowhere
       if (!Array.isArray(a.domains) || !a.domains.length || !onDomain(a.url, a.domains)) throw new RunError("off-domain", "The keys page isn't on the recipe's domains", where);
@@ -2837,6 +2843,17 @@ async function handleJob(job, opt = {}) {
         // 20 s: a keys list on a slow app (Deepgram's, Airtable's: Windows run 2026-12-15) drew its first row after ~8 s
         // and the revoke gave up; waiting clicks nothing.
         const ready = await stableRows(t.id, 20000);
+        // An empty list that says so in words ("No API keys") is a list with nothing of ours on it: already gone (twice, a
+        // beat apart). A list that drew nothing is not that.
+        const goneAnswer = async (why) => {
+          leavingTab(t.id);
+          await chrome.tabs.remove(t.id).catch(() => {});
+          return { data: { revoked: false, alreadyGone: true, by: "finder", display: null, rowText: null, why } };
+        };
+        if (!ready && simple) {
+          const said = async () => { const m = await inPage(t.id, emptyListMessages).catch(() => null); return Array.isArray(m) && m.length > 0; };
+          if (await said()) { await sleep(1500); if (await said() && onDomain(await tabUrl(), a.domains) && !(await inPage(t.id, looksLikeLogin).catch(() => true))) return await goneAnswer("the keys list is empty"); }
+        }
         if (!ready) throw new RunError("step-failed", "Key list didn't load", where);
         await onSite();
         tracePage(tr, "keys-page");
@@ -2851,8 +2868,25 @@ async function handleJob(job, opt = {}) {
         // What the list shows before anything is pressed: the proof afterwards is judged against it.
         const rowsBefore = await inPage(t.id, listKeyRows).catch(() => null);
         const emptyBefore = await inPage(t.id, emptyListMessages).catch(() => null);
-        const r = await inPage(t.id, listKeyRows, { click: { ...ident, text: a.rowButton, selector: a.rowButtonSelector, autoConfirm: a.nativeConfirm, menu: !!a.menuItem, pageLink: pageMode,
+        const known = simple ? { siteKeyId: a.siteKeyId || null, display: a.display || null, name: a.name || null } : null;
+        const finderArg = simple ? { finder: { ...known, button: [].concat(a.rowButton || [])[0] || "", selector: a.rowButtonSelector || "" } } : null;
+        const r = await inPage(t.id, listKeyRows, { click: { ...ident, ...(simple ? { ...known, simple: true, sure: a.sure === true, position: a.position || null } : {}), text: a.rowButton, selector: a.rowButtonSelector, autoConfirm: a.nativeConfirm, menu: !!a.menuItem, pageLink: pageMode,
           expectDisplay: a.expectDisplay || null, expectRowText: a.expectRowText || null, name: a.name || null } });
+        if (simple && r && !r.clicked && r.none) {
+          // no row looks like our key: gone, if this is the keys list and it is drawn (a row with the recipe's control, or the
+          // list says it is empty), twice a beat apart. A masked row, or a list that did not draw, proves nothing.
+          if (r.masked) throw new RunError("revoke-refused", "Refused to revoke: a row's words were masked; nothing was pressed", where);
+          const drawn = async () => {
+            const f = await inPage(t.id, listKeyRows, finderArg).catch(() => null);
+            const m = await inPage(t.id, emptyListMessages).catch(() => null);
+            return !!f && !f.present && ((f.rows > 0 && f.drawn > 0) || (Array.isArray(m) && m.length > 0));
+          };
+          await onSite();
+          if (r.drawn > 0 && await drawn() && (await sleep(1500), await drawn()) && onDomain(await tabUrl(), a.domains)) return await goneAnswer("no row on the loaded keys list looks like our key");
+          throw new RunError("match-none", "Not deleted: no row looks like our key, and the keys list did not load", where);
+        }
+        // one are-you-sure for a low-probability best row, a tie listed; nothing was pressed (docs/revoke-simple.md)
+        if (simple && r && !r.clicked && (r.ask || r.tie)) throw new RunError(r.ask ? "confirm-match" : "match-tie", `Not deleted: ${r.reason || "the row is not certain"}`, { ...where, found: r.found || null, candidates: r.tie ? r.candidates : null });
         if (!r || !r.clicked) throw new RunError("revoke-refused", `Refused to revoke: ${(r && r.reason) || "page error"}`, where);
         const dialogs = [...(r.dialogs || [])];
         const sameList = (u) => { try { const x = new URL(u), y = new URL(a.url); return x.origin === y.origin && x.pathname.replace(/\/+$/, "") === y.pathname.replace(/\/+$/, ""); } catch (_) { return false; } };
@@ -2973,14 +3007,27 @@ async function handleJob(job, opt = {}) {
           const empty = await inPage(t.id, emptyListMessages);
           return Array.isArray(emptyBefore) && Array.isArray(empty) && empty.some((m) => !emptyBefore.includes(m)) ? { ok: true } : null;
         }, 5000);
-        let gone = await goneCheck();
+        // simple: our row (id, name whole or cut, mask; a longer name beside it is not ours) is off a list that is drawn
+        // (other rows with the recipe's control, or an empty-list message). A list that never comes back is "unverified".
+        const simpleGone = () => retry(async () => {
+          if (!onDomain(await tabUrl(), a.domains) || await inPage(t.id, looksLikeLogin).catch(() => true)) return null;
+          if (pageMode && !sameList(await tabUrl())) return null;
+          const f = await inPage(t.id, listKeyRows, finderArg).catch(() => null);
+          if (!f || typeof f !== "object") return null;
+          if (f.present) return f.ours.length && f.ours.every((x) => /revoked|inactive|disabled|deleted/i.test(x)) ? { ok: true } : null;
+          if (f.rows > 0 && f.drawn > 0) return { ok: true };
+          const m = await inPage(t.id, emptyListMessages).catch(() => null);
+          return Array.isArray(m) && m.length > 0 ? { ok: true } : null;
+        }, 5000);
+        const proof = simple ? simpleGone : goneCheck;
+        let gone = await proof();
         if (!gone) {
           leavingTab(t.id);
           await chrome.tabs.reload(t.id).catch(() => {});
           await sleep(500);
           await waitLoaded(t.id).catch(() => {});
           await stableRows(t.id, 10000).catch(() => {});
-          gone = await goneCheck();
+          gone = await proof();
         }
         if (!gone && confirmUncertain) throw new RunError("step-failed", confirmUncertain + " — and the keys list doesn't prove the row is gone", where);
         if (!gone && await unhandled()) throw new RunError("confirm-unhandled", UNHANDLED, where);
@@ -2988,7 +3035,7 @@ async function handleJob(job, opt = {}) {
         // a refusal keeps it — the human may want to see the dialog the recipe wouldn't answer.
         leavingTab(t.id);
         await chrome.tabs.remove(t.id).catch(() => {});
-        return { data: { revoked: !!gone, by: r.by, display: r.display, rowText: r.rowText, confirmLost: !!confirmUncertain } };
+        return { data: { revoked: !!gone, ...(simple && !gone ? { unverified: true } : {}), by: r.by, display: r.display, rowText: r.rowText, confirmLost: !!confirmUncertain, ...(r.found ? { found: { ...r.found, confirmed: r.found.clear ? "none" : a.sure === true ? "flag" : "none" } } : {}) } };
         })());
       } finally {
         if (revokeBusy === revokeToken) revokeBusy = false;

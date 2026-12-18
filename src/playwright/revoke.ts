@@ -46,7 +46,12 @@ export interface RevokeSpec {
   /** Deepgram only: its confirm is a fixed overlay with no dialog role that does not name the key. This is the sentence it
    * must show (see OVERLAY_CONFIRM) */
   overlayConfirm?: string | null;
+  /** a revoke through several pages (searchapi): the control in OUR row that opens the key's own page or panel, then the
+   * clicks made there in order (the last one confirms). Each is a label or one of text, textRe, selector. */
+  rowOpen?: Hop | null;
+  after?: { click: string | Hop }[] | null;
 }
+export type Hop = { text?: string; textRe?: string; selector?: string };
 
 export interface RevokeTarget {
   site: string;
@@ -58,7 +63,17 @@ export interface RevokeTarget {
 
 /** "expire-set": only with opts.expireByCaller. The expiry dialog was confirmed; the caller, who has the key, still has to
  * prove it (core/expire.ts). Never a revoke by itself. */
-export type RevokeStatus = "revoked" | "expire-set" | "needs-human" | "needs-login" | "refused" | "error";
+/** "already-gone": the keys list loaded and no row looks like our key (an empty list too). "unverified": the delete was
+ * pressed and confirmed, and the list never loaded again to prove it; `keystand check` settles it. */
+export type RevokeStatus =
+  | "revoked"
+  | "expire-set"
+  | "needs-human"
+  | "needs-login"
+  | "refused"
+  | "error"
+  | "already-gone"
+  | "unverified";
 export interface RevokeResult {
   status: RevokeStatus;
   reason?: string;
@@ -94,6 +109,10 @@ export interface Found {
 export interface RowPin {
   /** the text the ledger finds the row by, when that is its identity */
   rowText: string | null;
+  /** the row is chosen by the simple finder (src/core/rowfind.ts) */
+  simple?: boolean;
+  /** what the last strict look decided, when nothing was chosen: "none" = no row looks like our key */
+  verdict?(): string | null;
   /** `strict`: before a press, every other fact the ledger has must agree too. Without it: is our row on this page? */
   find(page: PwPage, rows: PageRow[], strict: boolean): Promise<Found>;
   loggedOut(page: PwPage): Promise<boolean>;
@@ -103,7 +122,7 @@ const MASK_RE =
   /[•*·●]{3,}\s*(?:key\s+)?ending\s+in\s*[A-Za-z0-9_\-]{3,8}|[A-Za-z0-9_\-]{2,}(?:[•*·●]{3,}(?:\.{3}|…)?[A-Za-z0-9_\-]{0,8}|(?:\.{3,}|…)[A-Za-z0-9_\-]{2,8})|(?:[•*·●]{3,}|\.{3,}|…)[A-Za-z0-9_\-]{3,8}/gi;
 
 /** A row that says nothing but column headings. */
-const COLUMNS_RE =
+export const COLUMNS_RE =
   /^(?:(?:name|key|token|secret|api key|created(?: at| by| on)?|expires(?: at| on)?|expiration|last used(?: at)?|status|scopes?|permissions?|actions?|description|type|owner|id)(?:\s+|$))+$/i;
 
 interface NativeDialog {
@@ -332,11 +351,16 @@ export async function goneLook(
   const empty = !drawn && l.emptyCanProve &&
     (!(l.overlay || l.pinned) || !others.length || onlyHeadings) &&
     (EMPTY_LIST_RE.test(l.text) || (l.samePage === true && EMPTY_LIST_MORE_RE.test(l.text)));
+  // the data-table words ("No results." in a shadcn/TanStack table) are also what such a table shows while it fetches:
+  // counted only on the keys list's own address, and only once nothing on the page is still loading
+  const emptyTable = !drawn && !empty && l.emptyCanProve && l.samePage === true &&
+    (!(l.overlay || l.pinned) || !others.length || onlyHeadings) &&
+    EMPTY_TABLE_RE.test(l.text) && !await loading();
   // or the list counts itself and draws nothing when empty (Anthropic: "API keys 0" over a create button, no sentence):
   // the counter read 1 beside our row and reads 0 now, at the list's own address, with no other key's row before
   const counted = !drawn && !empty && !l.overlay && !l.goneStatus && !others.length && l.samePage === true &&
     l.countBefore === 1 && keyCount(l.text) === 0 && !await loading();
-  return { drawn, empty: empty || counted };
+  return { drawn, empty: empty || counted || emptyTable };
 }
 
 /** The number a keys list's heading gives for itself ("API keys 3", also over two lines); null when there is none, or
@@ -447,7 +471,43 @@ const TEXT_INPUT = "input" + [
 export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): Promise<RevokeResult> {
   const names = [t.revoke.rowButton ?? []].flat();
   if (names.length > 1) return { status: "needs-human", reason: "the recipe names several row buttons; one is needed" };
-  const rv = { ...t.revoke, rowButton: names[0] ?? null };
+  // a revoke through several pages: the control in our row that opens the key's own page, then the clicks made there
+  const ro = t.revoke.rowOpen ? hopOf(t.revoke.rowOpen) : null;
+  const hops = (t.revoke.after ?? []).map((a) => hopOf(a?.click));
+  if (t.revoke.rowOpen || t.revoke.after) {
+    const bad = !ro || !hops.length || hops.length > 4 || hops.some((h) => !h) ||
+      [
+        names[0],
+        t.revoke.rowButtonSelector,
+        t.revoke.menuItem,
+        t.revoke.confirmButton,
+        t.revoke.confirmType,
+        t.revoke.mode,
+        t.revoke.inlineConfirm,
+        t.revoke.overlayConfirm,
+        t.revoke.expire,
+        t.revoke.goneStatus,
+      ].some(
+        Boolean,
+      );
+    if (bad) {
+      return { status: "refused", reason: "the recipe's multi-page revoke is not well formed; nothing was pressed" };
+    }
+  }
+  const reOpen = ro?.textRe ? safeRe(ro.textRe) : null;
+  if (ro?.textRe && !reOpen) {
+    return { status: "refused", reason: "revoke.rowOpen.textRe is not a pattern; nothing was pressed" };
+  }
+  // the row control for a pattern is a button or a link whose name matches it
+  const reCtl = (scope: PwLocator) =>
+    scope.getByRole("button", { name: reOpen!, exact: false }).or(
+      scope.getByRole("link", { name: reOpen!, exact: false }),
+    );
+  const rv = {
+    ...t.revoke,
+    rowButton: ro ? ro.text ?? null : names[0] ?? null,
+    rowButtonSelector: ro ? ro.selector ?? null : t.revoke.rowButtonSelector,
+  };
   const plan = {
     domains: t.domains,
     startUrl: t.keysPage,
@@ -478,7 +538,7 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
     if (rv.nativeConfirm != null && (expected.length < 4 || expected === "okay")) {
       return { status: "refused", reason: "the recipe's nativeConfirm text is too short to identify the prompt" };
     }
-    if (!rv.rowButton && !rv.rowButtonSelector) return need("the recipe names no row button");
+    if (!rv.rowButton && !rv.rowButtonSelector && !reOpen) return need("the recipe names no row button");
     if ((rv.expire || rv.overlayConfirm || rv.inlineConfirm) && !o.label) {
       return need("this site's confirm is checked against the key's name, and there is none; nothing was pressed");
     }
@@ -530,26 +590,61 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
     };
     const strong = (f: Found) => !!f.row && (f.how[1] === "strong" || f.how[1] === "certain");
     let rows: PageRow[] = [];
+    // a row drawn before its words (a skeleton, "Loading...") is not a row yet: scoring it alone would call it the "only row"
+    const blank = (r: PageRow) => !r.text.trim() || /^[\s.\u2026\u2022\-]*$|^loading\W*$/i.test(r.text.trim());
+    let blanks = false;
     for (let i = 0, last = ""; i < 36; i++) {
       rows = await collect();
+      blanks = !!pin?.simple && rows.some(blank);
       const sig = rows.map((r) => r.text).join("|");
+      if (blanks) {
+        // up to ~4 s for the words to come; looked at again every 300 ms
+        if (i >= 13) break;
+        last = sig;
+        await page.waitForTimeout(300);
+        continue;
+      }
       const ours = pin
-        ? rows.length > 0 && sig === last && (await pin.find(page, rows, false)).present
+        ? rows.length > 0 && sig === last && (pin.simple || (await pin.find(page, rows, false)).present)
         : !rowText || rows.some((r) => squash(r.text).includes(squash(rowText)));
       if (rows.length && sig === last && (ours || i >= 35)) break;
-      if (!rows.length && i >= 13) break;
+      // the simple finder looks every 300 ms: about 8 s for the list to draw before it says it did not
+      if (!rows.length && i >= (pin?.simple ? 27 : 13)) break;
       last = sig;
-      await page.waitForTimeout(700);
+      await page.waitForTimeout(pin?.simple ? 300 : 700);
     }
+    if (blanks) return need("the keys list is still loading; nothing was pressed");
     if (pin && await pin.loggedOut(page)) return { status: "needs-login", reason: "signed out" };
     if (pin && o.label && !strong(await find(rows, false)) && (await findKeyRow(page, o.label)).ok) {
       found = true;
       rows = await collect();
     }
+    if (pin?.simple && !rows.length) {
+      // an empty list says so in words: our key is already gone. A list that drew nothing is not that.
+      if (await listDrawnEmpty(page)) return { status: "already-gone", reason: "the keys list is empty" };
+      return need("the key list did not load");
+    }
     if (!rows.length) return need("the key list did not load");
 
     const first = await find(rows, true);
     const how = first.how;
+    if (pin?.simple && !strong(first) && pin.verdict?.() === "none") {
+      // no row looks like our key: gone, if this is the keys list and it is drawn (a row with the recipe's control, or the
+      // list says it is empty); twice, a beat apart
+      // a row whose words a masker blanked ("[KEY...") proves nothing: never "gone" from text we could not read
+      if (rows.some((r) => /\[KEY/.test(r.text))) return need("a row's words were masked; nothing was pressed");
+      if (
+        await listDrawn(page, rv, rows, true) &&
+        (await page.waitForTimeout(1500), await listDrawn(page, rv, await collect(), true))
+      ) {
+        return {
+          status: "already-gone",
+          reason: "no row on the loaded keys list looks like our key",
+          rows: rows.length,
+        };
+      }
+      return need("the key list did not load, and no row looks like our key; nothing was pressed");
+    }
     if (!strong(first)) {
       return {
         status: "needs-human",
@@ -567,7 +662,9 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
     // was found by: while the row shows no control, find and pin it again by the same rule. Nothing is pressed meanwhile.
     for (let t = 0; t < 4; t++) {
       const within = page.locator(sel(row.n));
-      const probe = rv.rowButtonSelector
+      const probe = reOpen
+        ? reCtl(within)
+        : rv.rowButtonSelector
         ? within.locator(rv.rowButtonSelector)
         : within.getByRole("button", { name: rv.rowButton!, exact: false }).or(
           within.getByRole("link", { name: rv.rowButton!, exact: false }),
@@ -585,7 +682,14 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
       await h.hover?.({ timeout: 2000 }).catch(() => {});
     }
     let btn: PwLocator;
-    if (rv.rowButtonSelector) {
+    if (reOpen) {
+      const b = reCtl(inRow);
+      if ((await b.count()) !== 1) {
+        const f = await controlByFinder(page, row.n, o.label, false);
+        if (!f) return need(`${await b.count()} controls match the recipe's rowOpen in the row, not one`);
+        btn = f;
+      } else btn = b;
+    } else if (rv.rowButtonSelector) {
       btn = inRow.locator(rv.rowButtonSelector);
       let byFinder: PwLocator | null = null;
       if ((await btn.count()) !== 1) {
@@ -662,7 +766,9 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
     for (const r of now) {
       if (r.n === row.n || !alone) continue;
       const w = page.locator(sel(r.n));
-      const c = rv.rowButtonSelector
+      const c = reOpen
+        ? reCtl(w)
+        : rv.rowButtonSelector
         ? w.locator(rv.rowButtonSelector)
         : w.getByRole("button", { name: rv.rowButton!, exact: false }).or(
           w.getByRole("link", { name: rv.rowButton!, exact: false }),
@@ -684,6 +790,9 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
     );
     if (rv.mode === "page") {
       const stop = await revokeOnPage(page, t, plan, btn, row, now, o);
+      if (stop) return { ...stop, matchedBy: how2 };
+    } else if (ro) {
+      const stop = await revokeMultiPage(page, t, plan, btn, row, now, o, hops as Hop[]);
       if (stop) return { ...stop, matchedBy: how2 };
     } else {
       await markDialogs(page);
@@ -916,11 +1025,57 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
     }
     if (still) return { status: "error", reason: "the row is still on the page after the confirm", matchedBy: how2 };
 
+    if (pin?.simple) {
+      // Verify: load the list again. Gone = our row is no longer on it and the list is drawn (other rows, the empty list,
+      // "No API keys", a loaded table without our row). A list that never comes back is "could not verify", not a
+      // failed delete: `keystand check` settles it.
+      // First, the list as it stands now: the confirm is closed and the row is gone from the live list. Kept as a fallback
+      // for a reload that cannot bring the list back; the reload is still the proof when it can.
+      let liveGone = false;
+      if (await listBack(page, rv, after, others, headers)) {
+        await page.waitForTimeout(1200);
+        after = await collect();
+        liveGone = !await there() && await listBack(page, rv, after, others, headers);
+      }
+      data?.again();
+      await reachList(page, rv, listUrl, t.domains);
+      let clean = 0, stale = 0, back = false;
+      for (let i = 0; i < 16; i++) {
+        await page.waitForTimeout(1200);
+        if (!urlOn(page.url(), t.domains) || needsLogin(page.url(), plan)) break;
+        after = await collect();
+        still = await there();
+        if (still) {
+          clean = 0;
+          if (++stale >= 10) {
+            return { status: "error", reason: "the row is still on the keys list after a reload", matchedBy: how2 };
+          }
+          if (stale % 5 === 0) await reachList(page, rv, listUrl, t.domains);
+          continue;
+        }
+        if (rv.goneStatus && !ended) {
+          clean = 0;
+          continue;
+        }
+        // or the page's own data came back without it (the only key, a list whose empty state has no words we know)
+        const drawn = await listBack(page, rv, after, others, headers) || (!!data && await data.emptied());
+        back = back || drawn;
+        clean = drawn ? clean + 1 : 0;
+        if (clean >= 2) return { status: "revoked", matchedBy: how2, rows: after.length };
+      }
+      if (liveGone) return { status: "revoked", matchedBy: how2, rows: after.length };
+      return {
+        status: "unverified",
+        reason: "the keys list did not load again, so the delete could not be verified",
+        matchedBy: how2,
+      };
+    }
+
     // A row that left the page proves nothing yet: a spinner, a sign-in page and a list that dropped it before the
     // server answered all look the same. Load the keys list again: it must come back, on the recipe's domains, signed
     // in, without our row for several looks in a row.
     data?.again();
-    await page.goto(listUrl, { waitUntil: "domcontentloaded" });
+    await reachList(page, rv, listUrl, t.domains);
     // Some sites serve the list from a cache for a while after a delete (WeatherAPI): our row still there is loaded again
     // every few looks, for longer. Only the list is loaded again; nothing is pressed twice.
     let clean = 0, seen = false, stale = 0;
@@ -956,7 +1111,7 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
         clean = 0;
         if (++stale % 6 === 0) {
           data?.again();
-          await page.goto(listUrl, { waitUntil: "domcontentloaded" });
+          await reachList(page, rv, listUrl, t.domains);
         }
         continue;
       }
@@ -1125,6 +1280,133 @@ async function revokeOnPage(
   return null;
 }
 
+/** One hop of a multi-page revoke as {text|textRe|selector}: a bare string is a label. Null when it is neither. */
+function hopOf(v: unknown): Hop | null {
+  if (typeof v === "string" && v.trim()) return { text: v };
+  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+  const ks = Object.keys(v);
+  const o = v as Record<string, unknown>;
+  return ks.length === 1 && ["text", "textRe", "selector"].includes(ks[0]) && typeof o[ks[0]] === "string" && o[ks[0]]
+    ? { [ks[0]]: o[ks[0]] } as Hop
+    : null;
+}
+function safeRe(src: string): RegExp | null {
+  try {
+    return new RegExp(src, "i");
+  } catch {
+    return null;
+  }
+}
+
+const DIALOGS = "[role=dialog], [role=alertdialog], dialog[open]";
+
+/** What our key's own page (or panel) says, and what a dialog over it says. */
+async function pageWords(page: PwPage): Promise<{ body: string; dialog: string }> {
+  const p = page as unknown as { evaluate<T, A>(f: (a: A) => T, a: A): Promise<T> };
+  return await p.evaluate((dlg: string) => {
+    const shown = Array.from(document.querySelectorAll<HTMLElement>(dlg)).filter((d) => d.getClientRects().length > 0);
+    return {
+      body: document.body?.innerText ?? "",
+      dialog: shown.map((d) => d.innerText || "").join("\n"),
+    };
+  }, DIALOGS);
+}
+
+/** Why the page (or a dialog over it) is not clearly about OUR key, or null. Ours: its name, its masked display, or a long id
+ * its row showed, drawn on the page; and no other row's name or mask in the page (in the dialog, when one is open). */
+function aboutOurKey(w: { body: string; dialog: string }, row: PageRow, rows: PageRow[], o: RevokeOpts): string | null {
+  const body = squash(w.body);
+  const masks: string[] = w.body.match(MASK_RE) ?? [];
+  const ids = row.text.split(/\s+/).filter((x) =>
+    /^[\w.-]{16,}$/.test(x) && !/^\d{4}-\d{2}-\d{2}/.test(x) && !rows.some((r) => r.n !== row.n && r.text.includes(x))
+  );
+  const ours = (!!o.label && body.includes(squash(o.label))) || (!!row.display && masks.includes(row.display)) ||
+    ids.some((x) => w.body.split(/\s+/).includes(x));
+  if (!ours) return "the page does not show our key's name or id";
+  const said = new Set((w.dialog.trim() ? w.dialog : w.body).split(/\s+/).filter((x) => x.length >= 6));
+  const saidMasks: string[] = (w.dialog.trim() ? w.dialog : w.body).match(MASK_RE) ?? [];
+  const mine = new Set(row.text.split(/\s+/).filter((x) => x.length >= 6));
+  for (const r of rows) {
+    if (r.n === row.n || COLUMNS_RE.test(r.text.trim())) continue;
+    if (
+      (r.display && r.display !== row.display && saidMasks.includes(r.display)) ||
+      r.text.split(/\s+/).some((x) => x.length >= 6 && !mine.has(x) && said.has(x))
+    ) return "the page shows another key's name or mask";
+  }
+  return null;
+}
+
+/** The one visible control a hop names, among buttons, links and menu items (in the open dialog when there is one). */
+async function hopControl(page: PwPage, h: Hop, inDialog: boolean): Promise<{ el: PwLocator | null; n: number }> {
+  const scope = inDialog ? page.locator(DIALOGS) : page.locator("body");
+  let cand: PwLocator;
+  if (h.selector) cand = scope.locator(h.selector);
+  else {
+    const name: string | RegExp = h.textRe ? new RegExp(h.textRe, "i") : h.text!;
+    const exact = !h.textRe;
+    cand = scope.getByRole("button", { name, exact }).or(scope.getByRole("link", { name, exact })).or(
+      scope.getByRole("menuitem", { name, exact }),
+    );
+  }
+  const vis: PwLocator[] = [];
+  for (let i = 0, n = Math.min(await cand.count(), 8); i < n; i++) {
+    if (await cand.nth(i).isVisible().catch(() => false)) vis.push(cand.nth(i));
+  }
+  return { el: vis.length === 1 ? vis[0] : null, n: vis.length };
+}
+
+/** A revoke through several pages. Our row was found and approved by the usual rules. Its `rowOpen` control is pressed once;
+ * then, for each of the recipe's `after` clicks in order, the page (or the dialog over it) must still be about our key and no
+ * other, and the click's one control must be there. Nothing is retried. The last click is the confirm; null means all were made
+ * and the caller proves the key gone by reloading the keys list. */
+async function revokeMultiPage(
+  page: PwPage,
+  t: RevokeTarget,
+  plan: PwPlan,
+  open: PwLocator,
+  row: PageRow,
+  rows: PageRow[],
+  o: RevokeOpts,
+  hops: Hop[],
+): Promise<RevokeResult | null> {
+  let pressed = 0;
+  const said = () =>
+    pressed ? ` (${pressed} click${pressed === 1 ? "" : "s"} made so far; none more)` : "; nothing was pressed";
+  const refuse = (reason: string): RevokeResult => ({ status: "refused", reason: reason + said() });
+  const off = () => !urlOn(page.url(), t.domains) || needsLogin(page.url(), plan);
+  if (await pressRevokesMany(open)) return refuse("the row control revokes more than one key");
+  await markDialogs(page);
+  await open.click({ timeout: 15000 });
+  pressed++;
+  await page.waitForTimeout(1500);
+  for (let i = 0; i < hops.length; i++) {
+    if (off()) return refuse("the key's page left the recipe's domains or signed out");
+    let why = aboutOurKey(await pageWords(page), row, rows, o);
+    // a page that draws its words late: looked at again for a few seconds, nothing pressed meanwhile
+    for (let w = 0; why && w < 6; w++) {
+      await page.waitForTimeout(700);
+      why = aboutOurKey(await pageWords(page), row, rows, o);
+    }
+    if (why) return refuse(why);
+    const dialog = (await pageWords(page)).dialog.trim() !== "";
+    const { el, n } = await hopControl(page, hops[i], dialog);
+    if (!el) {
+      return {
+        status: "error",
+        reason: n
+          ? `${n} controls match step ${i + 1} on the key's page, not one${said()}`
+          : `no control for step ${i + 1} on the key's page${said()}`,
+      };
+    }
+    if (await pressRevokesMany(el)) return refuse(`step ${i + 1} revokes more than one key`);
+    await el.click({ timeout: 15000 });
+    pressed++;
+    await page.waitForTimeout(1200);
+  }
+  if (off()) return refuse("the revoke's page left the recipe's domains or signed out; nothing was confirmed");
+  return null;
+}
+
 async function stillLoading(page: PwPage): Promise<boolean> {
   const p = page as unknown as { evaluate(f: () => boolean): Promise<boolean> };
   return await p.evaluate(() =>
@@ -1210,8 +1492,23 @@ async function dialogNamesAnother(page: unknown, ours: number): Promise<string |
       if (/^(api ?)?(keys?|tokens?|default|name|delete|revoke|remove|active|never|created)$/i.test(name)) continue;
       if (has(name)) return "another key's name";
     }
-    const masks = said.match(/[\w-]*(?:[•*…]{3,}|\.{3,})[\w-]+/g) ?? [];
-    if (masks.some((m) => !mineText.includes(m))) return "a masked key that isn't this row's";
+    // A masked key is ours when every visible end (first 4 / last 4 characters) is in our row, whatever the dots or
+    // bullets between them look like. With no other key row on the page the only candidate is ours.
+    const masks = said.match(/[\w-]*(?:[•*…·]{3,}|\.{3,})[\w-]+/g) ?? [];
+    const others = rows.filter((r) => {
+      if (r === mine) return false;
+      const link = r.querySelectorAll("a[href]");
+      return !(r.tagName === "LI" && r.parentElement !== mine.parentElement && link.length === 1 &&
+        !r.querySelector("button, [role=button], input") && lines(r).join(" ") === lines(link[0]).join(" "));
+    });
+    if (!others.length) return null;
+    const ends = (m: string) => {
+      const [a, b] = m.split(/[•*…·.]{3,}/);
+      return [(a ?? "").slice(0, 4), (b ?? "").slice(-4)].filter(Boolean);
+    };
+    if (masks.some((m) => !ends(m).every((f) => mineText.includes(f)))) {
+      return "a masked key whose mask fragments differ";
+    }
     return null;
   }, [NEW_DIALOG, ours] as [string, number]).catch(() => null);
 }
@@ -1281,14 +1578,20 @@ async function closePromo(page: PwPage): Promise<void> {
 
 /** A keys list that says it is empty, as a line of its own: "No Ingest API Keys", "No tokens yet". */
 const EMPTY_LIST_RE =
-  /^[ \t]*no (?!access to\b|permission)([\w-]+ ){0,3}(api |access )?(keys|tokens)( (yet|found|to display|created|configured|exist|for this (organi[sz]ation|workspace|project|team|account)))?[.!]?[ \t]*$/im;
+  /^[ \t]*no (?!access to\b|permission)([\w-]+ ){0,3}(api |access )?(keys|tokens)( (yet|found|to display|created|configured|exist|added( yet)?|available|here( yet)?|for this (organi[sz]ation|workspace|project|team|account)))?[.!]?[ \t]*$/im;
 
 /** The other ways a keys list says it is empty: "You have no API key yet." (Mistral), and either form followed by one
  * more sentence that invites making a key ('No API keys found. Click "Create API key" above to create a new key.',
  * Tavily). The sentence must start with that invitation and say nothing of an error: "No API keys found. Failed to load"
  * is a list that did not load. Counted only on the keys list's own address. */
 const EMPTY_LIST_MORE_RE =
-  /^[ \t]*(?:you have no|you don['’]t have any|no) (?!access to\b|permission)(?:[\w-]+ ){0,3}(?:api |access )?(?:keys?|tokens?)(?: (?:yet|found|to display|created|configured|exist|for this (?:organi[sz]ation|workspace|project|team|account)))?[.!]?(?:[ \t]+(?:click|create|generate|add)\b(?![^\n]*\b(?:error|fail\w*|unable|could ?n[o'’]t|try again|retry)\b)[^\n]*)?[ \t]*$/im;
+  /^[ \t]*(?:you have no|you don['’]t have any|no) (?!access to\b|permission)(?:[\w-]+ ){0,3}(?:api |access )?(?:keys?|tokens?)(?: (?:yet|found|to display|created|configured|exist|added(?: yet)?|available|here(?: yet)?|for this (?:organi[sz]ation|workspace|project|team|account)))?[.!]?(?:[ \t]+(?:click|create|generate|add)\b(?![^\n]*\b(?:error|fail\w*|unable|could ?n[o'’]t|try again|retry)\b)[^\n]*)?[ \t]*$/im;
+
+/** An empty keys table in the words of a data table or of a first-time page: "No results." (ElevenLabs, Voyage), "You
+ * haven't created any API keys." Only a whole line, nothing of an error beside it, on the list's own address, and not
+ * while anything is loading (goneLook). */
+const EMPTY_TABLE_RE =
+  /^[ \t]*(?:no results?(?: found)?|nothing (?:here|to show|to display)(?: yet)?|(?:you (?:haven['’]t|have not) (?:created|added|generated|made) any|get started by (?:creating|adding|generating)(?: your (?:first|own))?(?: an?)?) (?:[\w-]+ ){0,2}(?:keys?|tokens?)(?: yet)?)[.!]?[ \t]*$/im;
 
 /** Our row (data-ks-row=n) shows `status` as the whole text of one shown element, and nowhere says Active. A menu button
  * the row keeps after the key has ended (Runway's "Options for <name>") is not evidence either way. */
@@ -1423,4 +1726,109 @@ async function markDialogs(page: unknown): Promise<void> {
 async function pressRevokesMany(el: PwLocator): Promise<boolean> {
   const labels = [await el.innerText().catch(() => ""), await el.getAttribute("aria-label").catch(() => "")];
   return labels.some(revokesMany);
+}
+
+/** A row whose whole text is the list's empty message ("No keys added yet" in a colspan cell) is not a key's row. */
+export const isEmptyMessage = (text: string): boolean =>
+  text.trim().length <= 120 && (EMPTY_LIST_RE.test(text) || EMPTY_LIST_MORE_RE.test(text) || EMPTY_TABLE_RE.test(text));
+
+const EMPTY_WORDS = (text: string) =>
+  EMPTY_LIST_RE.test(text) || EMPTY_LIST_MORE_RE.test(text) || EMPTY_TABLE_RE.test(text) || keyCount(text) === 0;
+
+/** One look at the page for a list drawn and empty, with no words: true when signed in (no password field), nothing is
+ * loading, no error words, and the main content holds either a table with headings and no data row (a row of one cell,
+ * a message, counts as none), or no table, list or row at all beside a visible Create/Add/New/Generate control.
+ * Navigation, header, footer and side bars are not the content. In-page: self-contained. */
+async function drawnEmptyLook(page: PwPage): Promise<boolean> {
+  const p = page as unknown as { evaluate(f: () => boolean): Promise<boolean> };
+  return await p.evaluate(() => {
+    const shown = (e: Element) => (e as HTMLElement).getClientRects().length > 0;
+    if (Array.from(document.querySelectorAll("input[type=password]")).some(shown)) return false;
+    if (
+      /\bloading\b/i.test(document.body?.innerText ?? "") ||
+      Array.from(document.querySelectorAll(
+        "[aria-busy=true], [role=progressbar], [class*=spinner i], [class*=skeleton i], [class*=loading i]",
+      )).some(shown)
+    ) return false;
+    const root = document.querySelector("main, [role=main]") ?? document.body;
+    const out = (e: Element) => !!e.closest("nav, header, footer, aside, [role=navigation], [role=banner]");
+    const inside = (sel: string) => Array.from(root.querySelectorAll(sel)).filter((e) => shown(e) && !out(e));
+    const text = ((root as HTMLElement).innerText ?? "").toLowerCase();
+    if (/\b(error|failed|something went wrong|try again|unable to|couldn['\u2019]t|could not)\b/.test(text)) {
+      return false;
+    }
+    const tables = inside("table, [role=table], [role=grid]");
+    if (tables.length) {
+      return tables.every((t) => {
+        const heads = t.querySelectorAll("th, [role=columnheader]").length;
+        const data = Array.from(t.querySelectorAll("tr, [role=row]"))
+          .filter((r) => !r.querySelector("th, [role=columnheader]") && !r.closest("thead"))
+          .filter((r) => r.querySelectorAll("td, [role=cell], [role=gridcell]").length > 1);
+        return heads >= 2 && data.length === 0;
+      });
+    }
+    if (inside("[role=row], [role=listitem], li").length) return false;
+    return inside("button, a[href], [role=button]").some((b) =>
+      /^\+?\s*(create|add|new|generate)\b/i.test(((b as HTMLElement).innerText ?? "").trim())
+    );
+  }).catch(() => false);
+}
+
+/** The keys list drawn and empty: by its words, or by its shape on two looks a second apart. Before a press only. */
+async function listDrawnEmpty(page: PwPage): Promise<boolean> {
+  if (await listSaysEmpty(page)) return true;
+  if (!await drawnEmptyLook(page)) return false;
+  await page.waitForTimeout(1000);
+  return await drawnEmptyLook(page);
+}
+
+/** Does the page say the keys list is empty ("No API keys", an empty data table, a counter at 0), with nothing loading? */
+async function listSaysEmpty(page: PwPage): Promise<boolean> {
+  const text = await bodyText(page);
+  return !!text.trim() && EMPTY_WORDS(text) && !await stillLoading(page);
+}
+
+/** Is a keys list drawn: some row holds the recipe's row control, or the list says it is empty? */
+async function listDrawn(page: PwPage, rv: RevokeSpec, rows: PageRow[], shape = false): Promise<boolean> {
+  if (await stillLoading(page)) return false;
+  const btn = [rv.rowButton ?? []].flat()[0] ?? null;
+  for (const r of rows) {
+    const w = page.locator(sel(r.n));
+    const c = rv.rowButtonSelector
+      ? w.locator(rv.rowButtonSelector)
+      : btn
+      ? w.getByRole("button", { name: btn, exact: false }).or(w.getByRole("link", { name: btn, exact: false }))
+        .or(w.locator(byLabel(btn)))
+      : null;
+    if (c && await c.count().catch(() => 0)) return true;
+  }
+  return shape ? await listDrawnEmpty(page) : await listSaysEmpty(page);
+}
+
+/** The list came back after the delete: one of the other rows (or its headings) is there again, or a row with the recipe's
+ * control, or it says it is empty. */
+/** Load the keys list again for the proof after a delete: the address, then the same step the finder took to reach the list
+ * (the recipe's `openVia` link: a plain load of a console's root draws no list). Presses nothing but that one link. */
+async function reachList(page: PwPage, rv: RevokeSpec, url: string, _domains: string[]): Promise<void> {
+  await page.goto(url, { waitUntil: "domcontentloaded" });
+  if (!rv.openVia) return;
+  const link = page.getByText(rv.openVia, { exact: true }).first();
+  for (let i = 0; i < 8 && !await link.isVisible().catch(() => false); i++) await page.waitForTimeout(1000);
+  if (!await link.isVisible().catch(() => false)) return;
+  await link.click({ timeout: 8000 }).catch(() => {});
+  await page.waitForTimeout(1500);
+}
+
+async function listBack(
+  page: PwPage,
+  rv: RevokeSpec,
+  rows: PageRow[],
+  others: string[],
+  headers: string[],
+): Promise<boolean> {
+  const text = await bodyText(page);
+  if (!text.trim() || await stillLoading(page)) return false;
+  const left = rows.map((r) => rowStable(r.text));
+  if (others.some((x) => left.includes(x)) || headers.some((x) => left.includes(x))) return true;
+  return await listDrawn(page, rv, rows);
 }

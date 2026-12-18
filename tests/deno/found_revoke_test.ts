@@ -87,7 +87,8 @@ Deno.test("revokeGate: a found key used recently needs a person (popup click or 
   assertEquals(g(e, { approved: true, bySetting: true }).allow, false);
   assertEquals(g(e, { yes: true, typed: "old laptop" }).allow, false, "a client's claim of typed text proves nothing");
   const noId = found({ siteRecord: { display: "mk_cd••••yy", confidence: "strong" } });
-  assertEquals(g(noId, { approved: true }).reason, "not_pinned", "no name-only revokes");
+  // 2026-12-18 (docs/revoke-simple.md): no pin gate; the job refuses when there is nothing at all to find the row by
+  assertEquals(g(noId, { approved: true }).allow, true);
   const card = foundKeyCard(e);
   for (const w of ["old laptop", "mk_cd••••yy", "Last used: ", "used 3 days ago; apps using it will stop working"]) {
     assert(card.detail.includes(w), `${w} in ${card.detail}`);
@@ -191,17 +192,21 @@ fakeTest("helper: a typed yes at a terminal (terminal_yes) revokes a recent foun
   }
 });
 
-fakeTest("helper: without the site's own key id nothing is revoked, even with a yes", async (f) => {
-  const noId = found({ siteRecord: { display: "mk_cd••••yy", confidence: "strong", matchedBy: "discover" } });
-  const t = await withFound(f, { revoke_approval: "trusted" }, revoked, noId);
-  try {
-    const [, body] = await revokeRoute(t.h, { id: "f0f0f0f0f0f0", yes: true, terminal_yes: true });
-    assertEquals([body.status, body.reason], ["needs_human", "not_pinned"], JSON.stringify(body));
-    assert(!t.sent.some((s) => s.cmd === "revoke"));
-  } finally {
-    await t.h.stop();
-  }
-});
+fakeTest(
+  "helper: a found key with only its masked display is revoked on a yes (the simple finder looks for the row itself)",
+  async (f) => {
+    const noId = found({ siteRecord: { display: "mk_cd••••yy", confidence: "strong", matchedBy: "discover" } });
+    const t = await withFound(f, { revoke_approval: "trusted" }, revoked, noId);
+    try {
+      const [, body] = await revokeRoute(t.h, { id: "f0f0f0f0f0f0", yes: true, terminal_yes: true });
+      // 2026-12-18 (docs/revoke-simple.md): no pinned row is needed; the finder looks for the row, the person's yes stands
+      assertEquals(body.status, "ok", JSON.stringify(body));
+      assert(t.sent.some((s) => s.cmd === "revoke"));
+    } finally {
+      await t.h.stop();
+    }
+  },
+);
 
 fakeTest(
   "helper: terminal_yes never turns a key Keystand made, or a setting, into consent for something else",
