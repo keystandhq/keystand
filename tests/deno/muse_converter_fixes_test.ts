@@ -138,3 +138,41 @@ Deno.test("a row control named by the key's mask never puts the mask in the reci
   assertEquals(p.revoke?.rowButton, "API key options for");
   assertEquals(p.revoke?.menuItem, "Remove");
 });
+
+import { stableId } from "../../src/core/recipe/muse_phases.ts";
+
+Deno.test("generated ids are not selectors (Statsig's React ids), plain names are", () => {
+  for (
+    const id of [
+      "0.3623169221640370",
+      "0.05431627062901956",
+      "1703012345678",
+      "3f2b8c1e-9d4a-4e6b-8a7c-1b2c3d4e5f60",
+      ":r1:",
+      "mantine-lgm3zq4mb",
+      "headlessui-input-12",
+      "base-ui-_r_2l_",
+    ]
+  ) assertEquals(stableId(id), undefined, id);
+  for (const id of ["new-api-key-name", "company", "api-key-2", "input1"]) assertEquals(stableId(id), id, id);
+});
+
+Deno.test("a key-name field with a generated id takes its name, placeholder or label instead; with none the conversion says why", () => {
+  const rowsWith = (el: NonNullable<RecRow["el"]>, text?: string) =>
+    recording([st({ text: "Done" })]).map((r) =>
+      r.do === "fill" ? { ...r, text, el: { tag: "textarea", id: "0.05431627062901956", ...el } } : r
+    );
+  const sel = (el: NonNullable<RecRow["el"]>, text?: string) =>
+    phasesFromRecording(rowsWith(el, text)).create.find((s) => s.action === "fill")?.selector;
+  assertEquals(sel({ placeholder: "Key name" }), '[placeholder="Key name"]');
+  assertEquals(sel({ aria: "Key name" }), '[aria-label="Key name"]');
+  assertEquals(sel({ name: "keyName" }), '[name="keyName"]');
+  assertEquals(sel({}, "Key name"), '[placeholder="Key name"]'); // the textbox's accessible name
+  let said = "";
+  try {
+    sel({});
+  } catch (e) {
+    said = (e as Error).message;
+  }
+  assert(said.includes("no stable selector") && !said.includes("0.0543"), said);
+});

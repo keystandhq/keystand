@@ -97,8 +97,11 @@ export interface MusePhases {
 // Ember and Vuetify; and any id that ends in a made-up run of letters AND digits (six or more: `field-x7k2p9q`).
 // A word with a number is a name a person chose (`api-key-2`, `input1`, `step3`): at most three digits, no mix.
 const MADE_UP_TAIL = /(^|[-_])(?=[a-z0-9]*[a-z])(?=[a-z0-9]*\d)(?![a-z]+\d{1,3}$)[a-z0-9]{6,}$/i;
+// A digit run of five or more (React keys: `0.3623169`, `1703012345678`), a UUID, or a bare decimal is another id next load.
+const GENERATED_ID = /\d{5,}|^\d+(\.\d+)?$|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 export const stableId = (id?: string) =>
   id &&
+    !GENERATED_ID.test(id) &&
     !/^(_r_|radix-|headlessui-|react-aria|mui-|base-ui-|mantine-|chakra-|el-id-|ember\d|v-\d|input-v-|rc[-_]|«)|:|_r_[0-9a-z]+_/i
       .test(id) &&
     !MADE_UP_TAIL.test(id)
@@ -472,7 +475,16 @@ export function phasesFromRecording(rows: RecRow[]): MusePhases {
       ? attr("placeholder", e.placeholder)
       : e.aria
       ? attr("aria-label", e.aria)
-      : attr("placeholder", f.text ?? "");
+      : f.text
+      ? attr("placeholder", f.text)
+      : "";
+    if (!sel) {
+      throw new Error(
+        `the key name field has no stable selector: its id${
+          e.id ? ` is generated (${e.id.length} characters)` : " is missing"
+        } and the recording has no name, placeholder, aria-label, test id or words for it`,
+      );
+    }
     const exact = !!(stableId(e.id) || e.name || e.testid || e.placeholder || e.aria);
     out.create.push({
       action: "fill",
