@@ -1245,7 +1245,7 @@ async function revokeOnSiteRun(
   if (d.alreadyGone === true) {
     // the keys list loaded and no row looks like our key: it is gone from the site (deleted there, by hand or by another
     // run). Recorded as revoked with that note; the stored copies are cleared by the same marker+id rule as any revoke.
-    await fl.addEvent(e.id, "revoke", "not found on the site, assumed already deleted").catch(() => {});
+    await fl.addEvent(e.id, "revoke row chosen", "not found on the site, assumed already deleted").catch(() => {});
     if (siteOnly) {
       return [200, {
         ...result("ok", { action: "revoked-on-site", site: e.site, entry: e, delivered: [], pending: [] }),
@@ -1514,7 +1514,7 @@ export async function matchRoute(h: Helper, b: Obj): Promise<Res> {
       ? { action: "tie", candidates: dec.candidates.map((c) => scrubKey(rows[c.index]?.text ?? null, key)) }
       : { action: "none" };
     if (dec.action === "pick") {
-      await fl.addEvent(e.id, "match by finder", `${finder.action}: ${dec.pick.tools.join("+")} (${dec.pick.score})`)
+      await fl.addEvent(e.id, "match scored by similarity", `${finder.action}: ${dec.pick.tools.join("+")} (${dec.pick.score})`)
         .catch(() => {});
     }
     return [200, {

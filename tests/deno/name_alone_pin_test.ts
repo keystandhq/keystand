@@ -73,12 +73,14 @@ for (const [what, over] of missing) {
     assertEquals(revokeIdentity(e, recipe)[0] !== null, made);
     assertEquals(revokeJobArgs(e, recipe)[0] !== null, made);
     if (made) assertEquals((revokeJobArgs(e, recipe)[0] as any).similar.labelGenerated, e.labelGenerated === true);
-    if (over.origin !== "discovered") assertEquals(gate(e).allow, made);
+    // no row-pin gate any more (docs/revoke-simple.md): a yes is enough for any key but a found one
+    if (over.origin !== "discovered") assertEquals(gate(e).allow, true);
   });
 }
 
-Deno.test("name alone: a conflict stays a conflict, and it still needs a yes", () => {
-  assertEquals(gate(key({ row: { grade: "CONFLICT" } })).allow, false);
+Deno.test("name alone: a conflict no longer refuses, and it still needs a yes", () => {
+  // a conflict no longer refuses by itself (docs/revoke-simple.md); the yes is still needed
+  assertEquals(gate(key({ row: { grade: "CONFLICT" } })).allow, true);
   assertEquals(gate(key(), { yes: false }).allow, false);
   assertEquals(gate(key(), { yes: false, driver: "agent" }).allow, false);
   assertEquals(gate(key(), { driver: "unattended" }).allow, false);

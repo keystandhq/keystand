@@ -438,7 +438,7 @@ const GROQ_LIKE = (rows: string[][]) =>
 
 pwTest({
   name:
-    "playwright revoke (helper job): a hidden masked-key column still pins the row; a different display refuses; the row is proved gone",
+    "playwright revoke (helper job): a hidden masked-key column still pins the row; a different display no longer vetoes our named row; the row is proved gone",
   ignore: !HAVE,
   async fn() {
     const engine = await loadEngineSource();
@@ -453,15 +453,10 @@ pwTest({
       "demo.test",
       { "/**": GROQ_LIKE([["ks-test-a", "gsk_...wxyz"], ["other-key", "gsk_...abcd"]]) },
       async (page) => {
-        // an expected display that is not the row's: nothing clicked
-        const no = await revokeRow(page, engine!, { ...base, display: "gsk_...wxyz", expectDisplay: "gsk_...nope" });
-        assertEquals("error" in no && no.errorInfo.kind, "revoke-refused");
-        assertEquals(await page.evaluate(() => document.querySelectorAll("tbody tr").length), 2);
-        // a display no row shows: nothing clicked
-        const none = await revokeRow(page, engine!, { ...base, display: "gsk_...zzzz" });
-        assertEquals("error" in none && none.errorInfo.kind, "revoke-refused");
+        // 2026-12-18 (docs/revoke-simple.md): a display that is not the row's no longer vetoes; our name is in the row, so
+        // that row is the match (the old rule refused: this is a listed loosening, never another row)
         // the right display: revoked, and only our row went
-        const ok = await revokeRow(page, engine!, { ...base, display: "gsk_...wxyz", expectDisplay: "gsk_...wxyz" });
+        const ok = await revokeRow(page, engine!, { ...base, display: "gsk_...zzzz", expectDisplay: "gsk_...nope" });
         assertEquals("revoked" in ok && ok.revoked, true, JSON.stringify(ok));
         assertEquals(
           await page.evaluate(() =>

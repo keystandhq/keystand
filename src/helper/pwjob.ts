@@ -345,6 +345,20 @@ const traceOf = (d: Obj): { trace?: Obj } => {
   return account ? { trace: { account } } : {};
 };
 
+/** The simple finder's report cut to fixed words and a number (src/core/rowfind.ts): tool names, a score, a flag. */
+export function cleanFound(v: any): { tools: string[]; by: string; score: number; clear: boolean } | null {
+  if (!v || typeof v !== "object" || !Array.isArray(v.tools)) return null;
+  const tool = (x: unknown) =>
+    ["id", "name-whole", "name-cut", "name", "mask", "new-row", "only-row"].includes(String(x));
+  const score = Number(v.score);
+  return {
+    tools: v.tools.filter(tool).map(String),
+    by: tool(v.by) ? String(v.by) : "",
+    score: Number.isFinite(score) ? Math.min(1, Math.max(0, score)) : 0,
+    clear: v.clear === true,
+  };
+}
+
 /** The similarity rule's report cut to its fixed shape (src/core/similarity.ts): an action word, scores, signal names, and
  * for the top row its fingerprint, its own words (the page's text, a key-like token already masked there) and its date. */
 export function cleanSimilar(x: unknown): Obj | null {
@@ -387,6 +401,10 @@ const errorOf = (d: Obj): Obj => ({
       ...(cleanLayers(d.errorInfo.layers) ? { layers: cleanLayers(d.errorInfo.layers) } : {}),
       ...(typeof d.errorInfo.prompt === "string" ? { prompt: d.errorInfo.prompt.slice(0, 20) } : {}),
       ...(cleanSimilar(d.errorInfo.similar) ? { similar: cleanSimilar(d.errorInfo.similar) } : {}),
+      ...(cleanFound(d.errorInfo.found) ? { found: cleanFound(d.errorInfo.found) } : {}),
+      ...(Array.isArray(d.errorInfo.candidates)
+        ? { candidates: d.errorInfo.candidates.slice(0, 8).map((x: unknown) => String(x ?? "").slice(0, 80)) }
+        : {}),
     }
     : { kind: "step-failed", step: null, action: null },
 });
@@ -417,6 +435,9 @@ export async function pwRevoke(
         confirmLost: t.confirmLost === true,
         ...(t.expireSet === true ? { expireSet: true } : {}),
         ...(cleanSimilar(t.similar) ? { similar: cleanSimilar(t.similar) } : {}),
+        ...(cleanFound(t.found) ? { found: cleanFound(t.found) } : {}),
+        ...(t.alreadyGone === true ? { alreadyGone: true } : {}),
+        ...(t.unverified === true ? { unverified: true } : {}),
       },
     };
   }

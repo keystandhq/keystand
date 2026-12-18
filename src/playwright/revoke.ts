@@ -980,7 +980,8 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
           clean = 0;
           continue;
         }
-        const drawn = await listBack(page, rv, after, others, headers);
+        // or the page's own data came back without it (the only key, a list whose empty state has no words we know)
+        const drawn = await listBack(page, rv, after, others, headers) || (!!data && await data.emptied());
         back = back || drawn;
         clean = drawn ? clean + 1 : 0;
         if (clean >= 2) return { status: "revoked", matchedBy: how2, rows: after.length };
