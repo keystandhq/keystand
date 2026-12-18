@@ -92,6 +92,13 @@ export function errorFor(
       errorInfo: { kind: "needs-login", step: null, action: null },
     };
   }
+  if (status === "signin-stopped" && d === "terms") {
+    return {
+      error:
+        "the site's terms page is waiting and Keystand may not accept it (turn on sign_up and accept_terms in `keystand settings`, or accept them yourself): do that in the open Chrome tab, then run the same command again",
+      errorInfo: { kind: "needs-login", step: null, action: "terms" },
+    };
+  }
   if (status === "signin-stopped" && (d === "phone" || d === "onboarding")) {
     return {
       error: d === "phone"

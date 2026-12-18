@@ -114,6 +114,12 @@ Sites without one still work as they are.
     already did it). Never on the mints click and never after it (lint, and the engine checks again), so a skipped step
     can't stand in for a create click or repeat one. Fill values are a short literal or `{label}` (no personal data); a
     setup form that asks for more (a role, a phone number) stays the human's.
+  - `onlyIf: "<phrase>"` or a list of up to 4 (engine 14; on a `click` or `fill` before the mint; same places as
+    `optional`): the step runs only while the page's visible text shows one of the phrases (case and spacing ignored,
+    waited for about 6 seconds) and is skipped when none is. For a setup that exists only on some accounts although its
+    control is on every page: Google AI Studio's "Create a new project" is offered always, but the first project is
+    wanted only when the dialog says "No Cloud Projects Available". Plain words, no markup or placeholders; never on the
+    mints click, never after it. Playwright runner only: the helper refuses an extension job for such a recipe.
   - `{scope:NAME}` and `{scope:NAME|Default}` (in a click's `text`, `textRe` or v2 aria/text alternative): the user's
     own choice on the page, filled from `--scope NAME=value` (values are lowercase words joined by `-`, matched against
     the page's text ignoring case, spaces, `-` and `_`; never typed). A name with no value and no default stops the run

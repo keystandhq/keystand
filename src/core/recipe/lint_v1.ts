@@ -106,9 +106,10 @@ export const STEP_KEYS: Record<string, Set<string>> = {
     "mints",
     "capturePrompt",
     "optional",
+    "onlyIf",
     "note",
   ]),
-  fill: new Set(["action", "selector", "value", "optional", "note"]),
+  fill: new Set(["action", "selector", "value", "optional", "onlyIf", "note"]),
   select: new Set(["action", "selector", "option", "pick", "note"]),
   goto: new Set(["action", "url", "note"]),
   readKey: new Set(["action", "prefix", "selector", "from", "urlPrefix", "reveal", "existing", "note"]),
@@ -643,6 +644,30 @@ export function optionalRule(c: Ctx, optionals: number[], mints: number[]): void
   }
 }
 
+// Engine 14, step.onlyIf: a step (click or fill) that runs only while the page it is on says one of these phrases, and is
+// skipped when none is shown (a new account's "No Cloud Projects Available" dialog: the first project is made only when
+// there is none). Declarative data, a few plain words; never the mints click, and only before it.
+export function onlyIfProblem(v: unknown): string | null {
+  const list = Array.isArray(v) ? v : [v];
+  if (list.length < 1 || list.length > 4) return "one phrase, or a list of up to 4";
+  for (const t of list) {
+    if (
+      !isStr(t) || !(plen(t.trim()) >= 4 && plen(t) <= 80) || /[<>{}]/.test(t) ||
+      [...t].some((ch) => ch.charCodeAt(0) < 32)
+    ) {
+      return "plain phrases the page shows (4-80 characters, no markup or placeholders)";
+    }
+  }
+  return null;
+}
+export function onlyIfRule(c: Ctx, onlyIfs: number[], mints: number[]): void {
+  for (const i of onlyIfs) {
+    if (!mints.length || i > mints[0]) {
+      c.E.push(`steps[${i}].onlyIf: only steps before the mints click may be conditional`);
+    }
+  }
+}
+
 // A step note that describes a new account's first-time screen (an onboarding panel, a welcome dialog, a default-region
 // prompt) is a lesson a person reads and the engine ignores: it must also be a step, an `optional` one, or a recipe that
 // worked on an old account fails on a fresh one (recipes must work from sign-up).
@@ -668,9 +693,15 @@ function lintStepsV1(c: Ctx): void {
     E.push("steps: must be a non-empty list");
     steps = [];
   }
-  const mints: number[] = [], reads: number[] = [], optionals: number[] = [];
+  const mints: number[] = [], reads: number[] = [], optionals: number[] = [], onlyIfs: number[] = [];
   steps.forEach((st: unknown, i: number) => {
     const p = `steps[${i}]`;
+    if (isObj(st) && "onlyIf" in st) {
+      const prob = onlyIfProblem(st.onlyIf);
+      if (prob) E.push(`${p}.onlyIf: ${prob}`);
+      else if (st.mints === true) E.push(`${p}.onlyIf: never on the mints click`);
+      else onlyIfs.push(i);
+    }
     if (isObj(st) && "optional" in st) {
       if (st.optional !== true) E.push(`${p}.optional: must be true (or absent)`);
       else if (st.mints === true) E.push(`${p}.optional: never on the mints click`);
@@ -744,6 +775,7 @@ function lintStepsV1(c: Ctx): void {
   });
   mintOrderRules(c, mints, reads, steps.length, (i) => isObj(steps[i]) ? steps[i].action === "click" : null, isApi);
   optionalRule(c, optionals, mints);
+  onlyIfRule(c, onlyIfs, mints);
   firstTimeRule(c, steps, optionals);
   if (reads.length === 1 && mints.length === 1) {
     const rd = steps[reads[0]] as Obj, mt = steps[mints[0]] as Obj;

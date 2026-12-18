@@ -21,9 +21,9 @@ export interface Pickable {
 
 export type PwStep =
   | { op: "goto"; url: string }
-  | { op: "click"; locs: Loc[]; expect?: string; dbl?: boolean; optional?: boolean } & Pickable
+  | { op: "click"; locs: Loc[]; expect?: string; dbl?: boolean; optional?: boolean; onlyIf?: string[] } & Pickable
   | { op: "hover"; locs: Loc[] }
-  | { op: "fill"; locs: Loc[]; value: string; optional?: boolean }
+  | { op: "fill"; locs: Loc[]; value: string; optional?: boolean; onlyIf?: string[] }
   | { op: "press"; key: string; down: boolean }
   | { op: "scroll"; locs: Loc[]; x: number; y: number }
   | { op: "waitFor"; locs: Loc[]; visible: boolean }
@@ -86,6 +86,12 @@ export function toLocs(sels: SelectorAlt[] | undefined, textRe?: string): Loc[] 
   return !locs.length && textRe ? [{ kind: "textRe", re: textRe }] : locs;
 }
 
+/** step.onlyIf (engine 14): the phrases of which the page must show one for the step to run. */
+const onlyIfOf = (v: unknown): { onlyIf?: string[] } => {
+  const l = (Array.isArray(v) ? v : v == null ? [] : [v]).map(String).filter(Boolean);
+  return l.length ? { onlyIf: l } : {};
+};
+
 const labelList = (l: unknown): string[] => (Array.isArray(l) ? l.map(String) : l == null ? [] : [String(l)]);
 
 export function planRecipe(r: RecipeV2): PwPlan {
@@ -120,6 +126,7 @@ export function planRecipe(r: RecipeV2): PwPlan {
           ...(x.expect ? { expect: x.expect } : {}),
           ...(s.type === "doubleClick" ? { dbl: true } : {}),
           ...(x.optional ? { optional: true } : {}), // a first-time setup step: skipped when its control is not there (engine 13)
+          ...onlyIfOf(x.onlyIf),
           ...pk,
         });
       }
@@ -129,7 +136,13 @@ export function planRecipe(r: RecipeV2): PwPlan {
     } else if (s.type === "change") {
       const locs = need(s.selectors, "change");
       if (locs) {
-        steps.push({ op: "fill", locs, value: String(s.value ?? ""), ...(x.optional ? { optional: true } : {}) });
+        steps.push({
+          op: "fill",
+          locs,
+          value: String(s.value ?? ""),
+          ...(x.optional ? { optional: true } : {}),
+          ...onlyIfOf(x.onlyIf),
+        });
       }
     } else if (s.type === "keyDown" || s.type === "keyUp") {
       steps.push({ op: "press", key: String(s.key), down: s.type === "keyDown" });
@@ -150,6 +163,7 @@ export function planRecipe(r: RecipeV2): PwPlan {
             locs,
             value: String(p.value ?? ""),
             ...(x.optional || p.optional ? { optional: true } : {}),
+            ...onlyIfOf(p.onlyIf ?? x.onlyIf),
           });
         }
       } else if (s.name === "keystand.mint") {

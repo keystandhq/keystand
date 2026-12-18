@@ -215,6 +215,15 @@ export const ENGINE_FEATURES: FeatureRow[] = [
     test: (r) => steps(r).some((s) => "optional" in s),
   },
   {
+    // Engine 14: a click or fill that runs only while the page says one of its phrases (Google AI Studio: the first
+    // project is made only when the account has none). Engine 13 would run it every time. The Playwright runner alone
+    // implements it: the helper refuses an extension job for such a recipe.
+    engine: REVOKE_PROOF_ENGINE,
+    name: "step.onlyIf",
+    paths: ["steps[].onlyIf"],
+    test: (r) => steps(r).some((s) => "onlyIf" in s),
+  },
+  {
     // Engine 14: a site with no delete, only an expiry. Engine 13 would press the row's control and the confirm as if
     // they deleted the key, and look for the row to go.
     engine: REVOKE_PROOF_ENGINE,

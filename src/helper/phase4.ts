@@ -463,6 +463,14 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }, onKey: (kid: string
     const need = jobNeed(recipe, keyRegex);
     const eerr = pwBrowser ? null : h.engineError(target, need);
     if (eerr) return [409, { error: eerr }];
+    // engine 14, step.onlyIf: a conditional step (the first Cloud project only when the account has none) is run by the
+    // Playwright runner alone; the extension would run it every time. Refused before the pending row, nothing clicked.
+    if (!pwBrowser && JSON.stringify(recipe.steps ?? []).includes('"onlyIf"')) {
+      return [409, {
+        error: `this site's recipe has a conditional step (onlyIf) that runs only through Playwright: ` +
+          `keystand pair playwright. Nothing was clicked`,
+      }];
+    }
     const seen: Obj = {};
     // finish by hand: a single-use token the extension keeps with its paste box; the slot below is what POST /manual
     // delivers into (only created when the run failed at or after the mint click)

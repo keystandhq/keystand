@@ -437,6 +437,13 @@ site at a time, signed out of the site first. Watch the tab, then check the resu
 AI Studio asks a new account for one required box ("I acknowledge that I am at least 18 years old, and that I am a
 developer using the service for professional or business purposes to build products for users 18+") and makes a free key
 when Continue is pressed. By the maintainer's decision (2026-12-17) this is part of accepting terms on that one site:
-the Playwright runner ticks the box only when its whole text is exactly that, only with `sign_up` and `accept_terms` on,
-and never the marketing box. Continue is the run's create press (mint approval, once, never retried) and the acceptance
-goes in the key's history. Any other wording stops the run with nothing ticked (`TERMS_MINTS`, `src/playwright/run.ts`).
+the Playwright runner ticks the box only when its whole text is exactly that, only with `sign_up` and `accept_terms` on
+(and a mint run, so a person asked for a key), and never the marketing box. Since 2026-12-18 that page's Continue only
+accepts the terms (`mints: false` in `TERMS_MINTS`, `src/playwright/run.ts`): it is pressed once and the acceptance
+goes in the key's history, but it is not the mint. The key is made later, on the API keys page, by the recipe's own
+`mints` click, which stays the run's one create press (approval asked once for the run, never retried, pending row
+first). A new account has no Cloud project then, so the recipe makes the first one only when the Create-key dialog says
+none is available (`onlyIf`, [recipes](recipes.md)), naming it and any organization the dialog asks for "Independent".
+Any other wording on the terms page, or `accept_terms` off, stops the run with nothing ticked and the page left open
+for the person (`needs_human`, "terms"). A site whose Continue does make the key is marked `mints: true` and keeps the
+older rule: Continue is the create press.

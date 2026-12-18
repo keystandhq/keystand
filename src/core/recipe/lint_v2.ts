@@ -21,6 +21,8 @@ import {
   needUrl,
   noExpiry,
   type Obj,
+  onlyIfProblem,
+  onlyIfRule,
   optionalRule,
   permsScopeProblem,
   pickRule,
@@ -57,11 +59,11 @@ export const STEP_KEYS_V2: Record<string, Set<string>> = {
   customStep: new Set(["type", "name", "parameters", "target", "timeout"]),
 };
 const STEP_TYPES = Object.keys(STEP_KEYS_V2).sort(codePointCompare);
-export const EXTRA_KEYS = new Set(["note", "pick", "textRe", "expect", "optional"]);
+export const EXTRA_KEYS = new Set(["note", "pick", "textRe", "expect", "optional", "onlyIf"]);
 export const CUSTOM_PARAMS: Record<string, Set<string>> = {
   "keystand.mint": new Set(["selectors", "textRe", "pick", "expect", "capturePrompt", "note"]),
   "keystand.readKey": new Set(["prefix", "selectors", "from", "urlPrefix", "reveal", "existing", "note"]),
-  "keystand.fill": new Set(["selectors", "value", "optional", "note"]),
+  "keystand.fill": new Set(["selectors", "value", "optional", "onlyIf", "note"]),
   "keystand.select": new Set(["selectors", "option", "pick", "note"]),
   "keystand.gmailCode": new Set(["from", "since", "u", "want", "timeout", "hosts", "note"]),
   "keystand.checkPerms": new Set(["scope", "note"]),
@@ -276,6 +278,10 @@ function extrasRules(c: Ctx, p: string, x: Obj, allowed: Set<string>): void {
     c.E.push(`${p}.expect: a CSS selector (1-200 characters)`);
   }
   if ("note" in x && !isStr(x.note)) c.E.push(`${p}.note: must be a string`);
+  if ("onlyIf" in x) {
+    const prob = onlyIfProblem(x.onlyIf);
+    if (prob) c.E.push(`${p}.onlyIf: ${prob}`);
+  }
 }
 
 function lintStepsV2(c: Ctx): void {
@@ -287,7 +293,7 @@ function lintStepsV2(c: Ctx): void {
     E.push("steps: must be a non-empty list");
     steps = [];
   }
-  const mints: number[] = [], reads: number[] = [], optionals: number[] = [];
+  const mints: number[] = [], reads: number[] = [], optionals: number[] = [], onlyIfs: number[] = [];
   steps.forEach((st: unknown, i: number) => {
     const p = `steps[${i}]`;
     if (!isObj(st) || !isStr(st.type) || !Object.hasOwn(STEP_KEYS_V2, st.type)) {
@@ -320,6 +326,16 @@ function lintStepsV2(c: Ctx): void {
     } else if (opt && "optional" in opt) {
       if (opt.optional !== true) E.push(`${p}: optional must be true (or absent)`);
       else optionals.push(i);
+    }
+    // engine 14: a click, change or keystand.fill that runs only while the page says one of the phrases
+    if (opt && "onlyIf" in opt) {
+      if (t !== "customStep" && !["click", "change"].includes(t)) {
+        E.push(`${p}.${xn}.onlyIf: only a click, change or keystand.fill step may be conditional`);
+      } else if (t === "customStep") {
+        const prob = onlyIfProblem(opt.onlyIf);
+        if (prob) E.push(`${p}.parameters.onlyIf: ${prob}`);
+        else onlyIfs.push(i);
+      } else if (!onlyIfProblem(opt.onlyIf)) onlyIfs.push(i);
     }
     switch (t) {
       case "navigate":
@@ -427,6 +443,7 @@ function lintStepsV2(c: Ctx): void {
     return CLICKS.has(s.type) || isStep(s, "mint");
   }, isApi);
   optionalRule(c, optionals, mints);
+  onlyIfRule(c, onlyIfs, mints);
   if (reads.length === 1 && mints.length === 1) {
     const rp = (steps[reads[0]] as Obj).parameters as Obj, mp = (steps[mints[0]] as Obj).parameters as Obj;
     const words = [

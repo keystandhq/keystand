@@ -234,6 +234,10 @@ Deno.test("childEnv passes only the allowlist (the extension token and OS basics
 Deno.test("pw_job errorFor: a signed-out page and a stopped sign-in are the human's; a failed step is the recipe's; after a mint, no-key", () => {
   assertEquals(errorFor("needs-login", undefined, 2, false).errorInfo.kind, "needs-login");
   assertEquals(errorFor("signin-stopped", "captcha", 0, false).errorInfo.kind, "needs-login");
+  // a terms page the run may not accept (accept_terms off) is the person's too: needs_human, nothing was ticked
+  const t = errorFor("signin-stopped", "terms", 3, false);
+  assertEquals([t.errorInfo.kind, t.errorInfo.action], ["needs-login", "terms"]);
+  assert(t.error.includes("accept_terms"));
   const s = errorFor("error", "click not found", 3, false);
   assertEquals([s.errorInfo.kind, s.errorInfo.step], ["step-failed", 2]);
   assertEquals(errorFor("error", "no key", 5, true).errorInfo.kind, "no-key");

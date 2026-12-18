@@ -134,11 +134,18 @@ export interface RunOpts {
   engineSource?: string | null;
 }
 
-/** Sites whose create press for a new account is the Continue under one required terms box. The box is ticked only when
- * its whole text is the one the maintainer approved for that site, and only with sign_up and accept_terms on; any other
- * wording stops the run. Nothing else on the page (a marketing box) is touched, and Continue is the run's mint. */
-export const TERMS_MINTS: Record<string, { at: RegExp; words: string; button: string; terms: string }> = {
+/** Sites whose new-account terms page has one required box over a Continue. The box is ticked only when its whole text is
+ * the one the maintainer approved for that site, and only with sign_up and accept_terms on (and a mint run, so a person
+ * asked for a key); any other wording stops the run. Nothing else on the page (a marketing box) is touched. `mints` says
+ * what Continue is: true = the site makes the key by it, so it is the run's one create press (mint approval, never
+ * retried); false = it only accepts the terms (the key is made later by the recipe's own `mints` click, which stays the
+ * run's only mint). The terms are accepted at most once per run either way. */
+export const TERMS_MINTS: Record<
+  string,
+  { at: RegExp; words: string; button: string; terms: string; mints: boolean }
+> = {
   "google-ai-studio": {
+    mints: false, // 2026-12-18: Continue yields no key here; keys are made on the API keys page
     at: /^https:\/\/aistudio\.google\.com\/app\/onboarding/,
     words:
       "I acknowledge that I am at least 18 years old, and that I am a developer using the service for professional or business purposes to build products for users 18+",
@@ -517,9 +524,13 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
   let skipped = 0; // optional steps whose control wasn't there
   let mintTried = false; // set before the create click is pressed: from then on nothing is run again
   let pressed = false; // set before the first click, fill, select or key press on the page
-  const untouched = () => !mintTried && cur - skipped <= 1;
+  const untouched = () => !mintTried && !termsDone && cur - skipped <= 1;
   const shadow: ShadowLook[] = [];
   let termsAccepted = null as string | null;
+  let termsDone = false; // the terms page was dealt with this run: it is not looked for again
+  // the mint approval is asked once per run, however many steps want it (the terms page, then the create click)
+  let approval = null as Promise<boolean> | null;
+  const approved = () => approval ??= (o.approveMint ?? (() => Promise.resolve(false)))(plan.site);
   let stopped = false; // the run did not do its job: the page it stopped on stays open for the session's owner to keep
   const done = (
     status: RunStatus,
@@ -584,6 +595,7 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
         const g = await termsMint(i);
         if (g === "canary") return done("canary-ok");
         if (g === "minted") toRead = true;
+        else if (g === "accepted") { /* the terms only: the recipe's own steps go on, its create click is the mint */ }
         else if (g) return done("error", { error: `step ${i}: ${g}`, failedAt: i });
       }
       if (toRead && s.op !== "readKey") {
@@ -669,7 +681,7 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
    * why the run stops, with nothing pressed unless it says so. */
   async function termsMint(i: number): Promise<string | null> {
     const g = TERMS_MINTS[plan.site];
-    if (!g || !g.at.test(page.url())) return null;
+    if (!g || termsDone || !g.at.test(page.url())) return null;
     const p = page as unknown as { evaluate<T, A>(f: (a: A) => T, a: A): Promise<T> };
     const read = () =>
       p.evaluate((words: string) => {
@@ -706,15 +718,24 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
       return "terms: the site asks to accept its terms, and sign_up and accept_terms are not both on; nothing was ticked";
     }
     if (seen.others || seen.ticked) return "terms: a box on the page is already ticked; nothing was pressed";
-    if (!(await (o.approveMint ?? (() => Promise.resolve(false)))(plan.site))) {
-      return "minting was not approved; nothing was ticked";
-    }
+    if (!(await approved())) return "minting was not approved; nothing was ticked";
     guard("the terms box");
     await page.locator("[data-ks-terms-box]").check({ timeout: 15000 });
     seen = await read();
     if (!seen.ticked || seen.others) return "terms: the box did not tick by itself alone; Continue was not pressed";
     const btn = page.getByRole("button", { name: g.button, exact: false });
     if ((await btn.count()) !== 1) return "terms: not exactly one Continue button; it was not pressed";
+    if (!g.mints) {
+      // Continue only accepts the terms: pressed once (a press that failed is not repeated), then the run goes on from
+      // the recipe's next step. Not the mint: mintTried and minted stay as they were.
+      termsDone = true;
+      pressed = true;
+      termsAccepted = g.terms;
+      await press(btn, false, i, true);
+      log.push({ i, op: "terms", ok: true, note: "terms accepted; clicked once, not the mint" });
+      await page.waitForTimeout(2500);
+      return "accepted";
+    }
     const rk = plan.steps.find((x) => x.op === "readKey") as Extract<PwStep, { op: "readKey" }> | undefined;
     before = await candidates(page, rk?.prefix ?? null);
     await hookClipboard(page, clipNonce).catch(() => {});
@@ -727,6 +748,7 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
     }
     mintTried = true;
     minted = true; // whatever the press does, it is not repeated
+    termsDone = true;
     termsAccepted = g.terms;
     await press(btn, false, i, true);
     log.push({ i, op: "mint", ok: true, note: "terms accepted; clicked once, never retried" });
@@ -848,6 +870,22 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
     return true;
   }
 
+  /** step.onlyIf (engine 14): does the page's visible text hold one of the recipe's phrases? A conditional step is run
+   * only while it does (the account has no Cloud project: make the first one). An app that has not drawn yet says
+   * nothing, so the page is waited for first; a phrase that is not there means the step is not wanted, never an error. */
+  async function pageSays(phrases: string[]): Promise<boolean> {
+    await rendered();
+    const squash = (t: string) => t.replace(/\s+/g, " ").trim().toLowerCase();
+    const want = phrases.map(squash).filter(Boolean);
+    for (let n = 0; n < 9; n++) {
+      const text = await page.evaluate(() => document.body?.innerText ?? "").catch(() => "");
+      const said = squash(typeof text === "string" ? text : "");
+      if (want.some((w) => said.includes(w))) return true;
+      if (n < 8) await page.waitForTimeout(700);
+    }
+    return false;
+  }
+
   async function runStep(s: PwStep, i: number) {
     const ok = (note?: string) => log.push({ i, op: s.op, ok: true, ...(note ? { note } : {}) });
     if (s.op !== "goto") guard(`step ${i}`);
@@ -865,6 +903,7 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
           }
         }
       case "click": {
+        if (s.onlyIf && !(await pageSays(s.onlyIf))) return skipped++, ok("onlyIf: not shown, skipped");
         for (let attempt = 0; attempt < (s.expect ? 3 : 1); attempt++) {
           if (s.optional) await rendered();
           const el = await look(s.locs, {
@@ -902,6 +941,7 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
         return ok();
       }
       case "fill": {
+        if (s.onlyIf && !(await pageSays(s.onlyIf))) return skipped++, ok("onlyIf: not shown, skipped");
         if (noCodeAsked && s.value.includes("{code}")) return ok();
         const el = await look(s.locs, { timeoutMs: s.optional ? Math.min(timeoutMs, 5000) : timeoutMs, scopes });
         if (!el && s.optional) return skipped++, ok(); // a first-time setup box, not there on this account
@@ -945,9 +985,7 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
           log.push({ i, op: "mint", ok: true, note: "canary-stop" });
           return;
         }
-        if (!(await (o.approveMint ?? (() => Promise.resolve(false)))(plan.site))) {
-          throw new Error(`step ${i}: minting was not approved`);
-        }
+        if (!(await approved())) throw new Error(`step ${i}: minting was not approved`);
         const rk = plan.steps.find((x) => x.op === "readKey") as Extract<PwStep, { op: "readKey" }> | undefined;
         before = rk?.existing ? new Set<string>() : await candidates(page, rk?.prefix ?? null);
         if (rk?.from === "response") {

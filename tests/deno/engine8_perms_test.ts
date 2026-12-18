@@ -81,11 +81,13 @@ Deno.test("engine 8: minEngine 8 in TS and Python (v1, v2 jobs); nothing else in
     const ten = ['"capturePrompt"', '"existing"'].some((k) => JSON.stringify(rr).includes(k));
     // engine-13 field (step.optional: a new account's setup steps; axiom)
     const thirteen = JSON.stringify(rr).includes('"optional"');
+    // engine-14 field step.onlyIf (a click/fill run only while the page says so: google-ai-studio's first project)
+    const onlyIf = JSON.stringify(rr.steps ?? []).includes('"onlyIf"');
     const me = recipeMinEngine(rr);
     assert(
       me < 8 || (me === 9 && nine) || (me === 10 && ten) || (me === 12 && f.name === "maptiler.json") ||
         (me === 13 && thirteen) ||
-        (me === 14 && /"(expire|goneStatus|inlineConfirm|overlayConfirm)"/.test(JSON.stringify(rr))),
+        (me === 14 && (onlyIf || /"(expire|goneStatus|inlineConfirm|overlayConfirm)"/.test(JSON.stringify(rr)))),
       f.name,
     );
   }

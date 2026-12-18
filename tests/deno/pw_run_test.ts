@@ -2546,19 +2546,88 @@ for (
   });
 }
 
-// TERMS_MINTS: AI Studio's first-time page, where Continue under one required box is what makes the key
+// TERMS_MINTS: AI Studio's new-account terms page. Its Continue only accepts the terms (mints: false); the key is made on
+// the API keys page by the recipe's own create click, after a first Cloud project when the account has none.
 const AI_WORDS =
   "I acknowledge that I am at least 18 years old, and that I am a developer using the service for professional or business purposes to build products for users 18+";
-const aiPage = (words: string) =>
-  `<!doctype html><title>t</title><div id=o><p>Before you start building. Accept the terms to continue.</p>
-  <label><input type=checkbox id=t> * ${words}.</label><br>
-  <label><input type=checkbox id=m> I'd like to receive emails for model updates and offers.</label><br>
-  <button id=c>Continue</button></div>
-  <script>window.presses=0;c.onclick=()=>{window.presses++;window.state=[t.checked,m.checked];if(t.checked)o.innerHTML='<input value="'+'AQ.'+'Zz9Yy8Xx7Ww6Vv5Uu4Tt3Ss2Rr1Qq0Pp'+'">'};</script>`;
+// One stateful stand-in for the site. State lives in localStorage so a navigation keeps it; the counters are what the
+// tests read: terms presses, projects made, key creates.
+const aiSite = (words: string, o: { project?: boolean } = {}) =>
+  `<!doctype html><title>t</title><body><div id=o></div><script>
+const L=localStorage,n=(k)=>Number(L[k]||0),bump=(k)=>{L[k]=n(k)+1};
+const go=(p)=>{location.href=p};
+if(${o.project ? "true" : "false"}&&!L.seeded){L.seeded=1;L.project='existing';L.terms=1}
+const root=document.getElementById('o'),path=location.pathname;
+if(path.startsWith('/app/onboarding')){
+  if(L.terms){go('/app/api-keys')}
+  else if(!L.welcomed){root.innerHTML='<h1>What brings you to Google AI Studio?</h1><button id=sk>Skip</button>';
+    sk.onclick=()=>{L.welcomed=1;location.reload()}}
+  else{root.innerHTML='<p>Before you start building. Accept the terms to continue.</p>'+
+    '<label><input type=checkbox id=t> * ${words}.</label><br>'+
+    '<label><input type=checkbox id=m> I would like to receive emails for model updates and offers.</label><br>'+
+    '<button id=c>Continue</button>';
+    c.onclick=()=>{bump('termsPresses');L.marketing=m.checked?1:0;if(t.checked){L.terms=1;go('/app/api-keys')}}}
+}else{
+  if(!L.terms){go('/app/onboarding')}
+  else{
+    root.innerHTML='<h1>API keys</h1><p>Manage your Gemini API keys and the Google Cloud projects they belong to.</p><button id=ob>Create API key</button><div id=dlg></div>';
+    const draw=()=>{
+      if(L.project){dlg.innerHTML='<div role=dialog><p>Project: '+L.project+'. Keys made here belong to this Google Cloud project.</p><input placeholder="Name your key"><button id=mk>Create key</button></div>';
+        mk.onclick=()=>{bump('mints');dlg.innerHTML='<div role=dialog><input value="'+'AQ.'+'Zz9Yy8Xx7Ww6Vv5Uu4Tt3Ss2Rr1Qq0Pp'+'"></div>'}}
+      else{dlg.innerHTML='<div role=dialog><p>No Cloud Projects Available</p><button id=np>Create a new project</button><button id=mk disabled>Create key</button></div>';
+        np.onclick=()=>{dlg.innerHTML='<div role=dialog><p>New project: a Google Cloud project holds your Gemini API keys.</p><input aria-label="Project name"><input aria-label="Organization name"><button id=cp>Create project</button></div>';
+          cp.onclick=()=>{const v=dlg.querySelectorAll('input');bump('projects');L.project=v[0].value||'My First Project';L.org=v[1].value;draw()}}}};
+    ob.onclick=draw;
+  }
+}</script>`;
+const aiPlan = (extra: unknown[] = AI_PROJECT_STEPS) =>
+  mini("google-ai-studio", [
+    { type: "navigate", url: "https://aistudio.google.com/app/onboarding" },
+    { type: "click", selectors: [["aria/Skip"]], keystand: { optional: true } },
+    { type: "navigate", url: "https://aistudio.google.com/app/api-keys" },
+    { type: "click", selectors: [["aria/Create API key"]] },
+    ...extra,
+    { type: "customStep", name: "keystand.mint", parameters: { selectors: [["aria/Create key"]] } },
+    { type: "customStep", name: "keystand.readKey", parameters: { prefix: "AQ.", selectors: [["input"]] } },
+  ], {
+    domains: ["aistudio.google.com"],
+    startUrl: "https://aistudio.google.com/app/onboarding",
+  });
+const AI_PROJECT_STEPS = [
+  {
+    type: "click",
+    selectors: [["aria/Create a new project"]],
+    keystand: { onlyIf: "No Cloud Projects Available" },
+  },
+  {
+    type: "change",
+    selectors: sel("input[aria-label='Project name']"),
+    value: "Independent",
+    keystand: { optional: true },
+  },
+  {
+    type: "change",
+    selectors: sel("input[aria-label='Organization name']"),
+    value: "Independent",
+    keystand: { optional: true },
+  },
+  { type: "click", selectors: [["aria/Create project"]], keystand: { optional: true } },
+];
+const aiState = (page: any) =>
+  page.evaluate(() => ({
+    presses: Number(localStorage.termsPresses || 0),
+    marketing: localStorage.marketing ?? null,
+    terms: localStorage.terms ?? null,
+    projects: Number(localStorage.projects || 0),
+    project: localStorage.project ?? null,
+    org: localStorage.org ?? null,
+    mints: Number(localStorage.mints || 0),
+    ticked: document.querySelectorAll("input[type=checkbox]:checked").length,
+  }));
 for (
   const c of [
     {
-      what: "both settings on: ticks that box only and Continue is the create press",
+      what: "both settings on: ticks that box only, Continue accepts and is not the mint, a project is made, one mint",
       words: AI_WORDS,
       on: true,
       ok: true,
@@ -2577,47 +2646,94 @@ for (
     name: `playwright run, AI Studio terms: ${c.what}`,
     ignore: !HAVE,
     async fn() {
-      const plan = mini("google-ai-studio", [
-        { type: "click", selectors: [["aria/Get started"]], keystand: { optional: true } },
-        { type: "customStep", name: "keystand.mint", parameters: { selectors: [["aria/Create key"]] } },
-        { type: "customStep", name: "keystand.readKey", parameters: { prefix: "AQ." } },
-      ], {
-        domains: ["aistudio.google.com"],
-        startUrl: "https://aistudio.google.com/app/onboarding",
-      });
-      await withPage("aistudio.google.com", { "/**": aiPage(c.words) }, async (page) => {
+      await withPage("aistudio.google.com", { "/**": aiSite(c.words) }, async (page) => {
         let asked = 0;
-        const r = await runPlan(page, plan, {
+        const r = await runPlan(page, aiPlan(), {
           mode: "mint",
           acceptTerms: c.on,
           approveMint: () => (asked++, Promise.resolve(c.approve !== false)),
           stepTimeoutMs: 2000,
         });
-        const state = await page.evaluate(() => ({
-          // deno-lint-ignore no-explicit-any
-          presses: (window as any).presses,
-          // deno-lint-ignore no-explicit-any
-          at: (window as any).state ?? null,
-          ticked: document.querySelectorAll("input[type=checkbox]:checked").length,
-        }));
+        const state = await aiState(page);
         if (c.ok) {
           assertEquals(r.status, "minted", String(r.error));
-          assertEquals(state.presses, 1);
-          assertEquals(state.at, [true, false]);
-          assertEquals(asked, 1);
+          assertEquals(state.presses, 1, "Continue pressed once");
+          assertEquals(state.marketing, "0", "the marketing box was never ticked");
+          assertEquals(state.mints, 1, "exactly one create click");
+          assertEquals(state.projects, 1, "the first project was made once, because there was none");
+          assertEquals(state.org, "Independent");
+          assertEquals(state.project, "Independent");
+          assertEquals(asked, 1, "approval is asked once for the run");
+          assertEquals(r.log.filter((l) => l.op === "mint").length, 1, "one mint in the log");
           assertEquals(r.terms, "https://aistudio.google.com/app/onboarding");
           assert(!JSON.stringify(r).includes("Zz9Yy8Xx"));
         } else {
           assertEquals(r.status, "error");
           assertEquals(state.presses, 0);
           assertEquals(state.ticked, 0);
+          assertEquals(state.mints, 0);
+          assertEquals(state.projects, 0);
           assert(!r.untouched, "a stop at the terms box is not handed to the welcome answers");
           assertEquals(r.terms, undefined);
+          assert(/^step \d+: terms: |not approved/.test(String(r.error)), String(r.error));
         }
       });
     },
   });
 }
+
+pwTest({
+  name: "playwright run, AI Studio: an account that already has a project makes none and mints once",
+  ignore: !HAVE,
+  async fn() {
+    await withPage("aistudio.google.com", { "/**": aiSite(AI_WORDS, { project: true }) }, async (page) => {
+      const r = await runPlan(page, aiPlan(), {
+        mode: "mint",
+        acceptTerms: false, // the terms were accepted long ago: nothing to accept
+        approveMint: () => Promise.resolve(true),
+        stepTimeoutMs: 2000,
+      });
+      const state = await aiState(page);
+      assertEquals(r.status, "minted", String(r.error));
+      assertEquals(state.projects, 0, "no project is made when the dialog lists one");
+      assertEquals(state.mints, 1);
+      assertEquals(state.presses, 0);
+      assertEquals(r.terms, undefined);
+    });
+  },
+});
+
+pwTest({
+  name: "playwright run, AI Studio: a second run on the same account does not accept terms or make a project again",
+  ignore: !HAVE,
+  async fn() {
+    await withPage("aistudio.google.com", { "/**": aiSite(AI_WORDS) }, async (page) => {
+      const o = {
+        mode: "mint" as const,
+        acceptTerms: true,
+        approveMint: () => Promise.resolve(true),
+        stepTimeoutMs: 2000,
+      };
+      assertEquals((await runPlan(page, aiPlan(), o)).status, "minted");
+      assertEquals((await runPlan(page, aiPlan(), o)).status, "minted");
+      const state = await aiState(page);
+      assertEquals([state.presses, state.projects, state.mints], [1, 1, 2]);
+    });
+  },
+});
+
+pwTest({
+  name: "playwright run, AI Studio: a canary run ticks nothing, presses nothing and makes no project",
+  ignore: !HAVE,
+  async fn() {
+    await withPage("aistudio.google.com", { "/**": aiSite(AI_WORDS) }, async (page) => {
+      const r = await runPlan(page, aiPlan(), { mode: "canary", acceptTerms: true, stepTimeoutMs: 2000 });
+      const state = await aiState(page);
+      assertEquals(r.status, "canary-ok");
+      assertEquals([state.presses, state.ticked, state.projects, state.mints], [0, 0, 0, 0]);
+    });
+  },
+});
 
 for (
   const c of [

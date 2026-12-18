@@ -352,6 +352,20 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
         };
       }
     }
+    // the site's terms page, which this run was not allowed (accept_terms off) or not able (other wording) to accept: the
+    // person's, in the open tab. Nothing was ticked or pressed.
+    if (r.status === "error" && /^step \d+: terms: /.test(r.error ?? "") && !createPressed) {
+      forPerson = true;
+      return {
+        site: o.site,
+        label,
+        status: "signin-stopped",
+        detail: "terms",
+        steps: r.log.length,
+        ...(signin ? { signin } : {}),
+        termsSeen: watch.record(signin, false) ?? undefined,
+      };
+    }
     // for people working on recipes (KEYSTAND_PW_WHERE=1, never in a job): the screen a failed run is standing on
     const where = r.status === "error" && Deno.env.get("KEYSTAND_PW_WHERE") === "1"
       // deno-lint-ignore no-explicit-any

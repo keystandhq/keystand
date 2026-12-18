@@ -348,7 +348,11 @@ fakeTest("engine 7: revokeOnSite queues revokeJobArgs' job (+ recipeMeta) for ev
           continue;
         }
         // engine-14 revokes run in Playwright only: the extension is never handed one
-        if ((need ?? 0) >= 14) {
+        // (engine 14 for step.onlyIf alone is a get-side gate: its revoke has no 14 feature and the extension runs it)
+        if (
+          (need ?? 0) >= 14 &&
+          /"(expire|goneStatus|inlineConfirm|overlayConfirm)"/.test(JSON.stringify(cases[i].recipe.revoke))
+        ) {
           assertEquals(sent.length, 0, `${cases[i].recipe.site} #${i}`);
           continue;
         }
@@ -401,6 +405,32 @@ fakeTest(
 );
 
 fakeTest(
+  "engine 14: a recipe with a conditional step (onlyIf) is never handed to the extension: refused, nothing queued",
+  async (f) => {
+    const { h, sent } = await capturingHelper(
+      f.home,
+      () => ({ error: "stopped before the mint", errorInfo: { kind: "step-failed", step: 0, action: "click" } }),
+    );
+    try {
+      const proj = `${f.home}/proj`;
+      await Deno.mkdir(proj);
+      await new Deno.Command("git", { args: ["init", "-q", proj] }).output();
+      await Deno.writeTextFile(`${proj}/.gitignore`, ".env\n");
+      const withOnlyIf = SITES.filter((s) => JSON.stringify(RECIPES[s].steps).includes('"onlyIf"'));
+      for (const s of withOnlyIf) {
+        sent.length = 0;
+        const [code, body] = await getRoute(h, { site: s, env: `${proj}/.env`, cwd: proj, label: "keystand-t-get" });
+        assertEquals(code, 409, `${s}: ${JSON.stringify(body)}`);
+        assert(String(body.error).includes("onlyIf"), String(body.error));
+        assertEquals(sent.filter((x) => x.cmd === "get").length, 0, `${s}: nothing queued`);
+      }
+    } finally {
+      await h.stop();
+    }
+  },
+);
+
+fakeTest(
   "engine 7: getRoute queues the get job (key regex, manual url/prefix, minEngine) for engine-7 recipes",
   async (f) => {
     const { h, sent } = await capturingHelper(
@@ -417,7 +447,9 @@ fakeTest(
       const sites = [...new Set([...ENGINE7, "deepgram"])].filter((s) =>
         !RECIPES[s].apiMint && !RECIPES[s].steps?.[0]?.mints && RECIPES[s].kind !== "api" &&
         // a recipe that picks the user's own org/project ({scope:NAME}) needs --scope; scope.ts has its own tests
-        !JSON.stringify(RECIPES[s].steps).includes("{scope:")
+        !JSON.stringify(RECIPES[s].steps).includes("{scope:") &&
+        // a conditional step (step.onlyIf) runs only in Playwright: the extension get is refused (tested below)
+        !JSON.stringify(RECIPES[s].steps).includes('"onlyIf"')
       );
       // the get-job context is checked against the Python build's answers above
       const want: Obj[] = [];
