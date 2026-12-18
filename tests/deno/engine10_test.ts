@@ -116,7 +116,7 @@ Deno.test("engine 10: maptiler reads the account's one key (existing + selector)
   assertEquals(recipeMinEngine(r), 12, "readKey.existing is 10; revoke.mode page and oneKey/create are 12");
   assertEquals(r.revoke.mode, "page", "the key's row has a Revoke link to a confirm page (engine 12)");
   assertEquals(r.oneKey, true);
-  assert(!("check" in r), "no automatic check: the API takes the key only in the URL (validity unknown)");
+  assert(r.check?.url?.includes("?key={key}"), "checkable: the API takes the key only in the URL query, so check.url carries {key} there");
   const mints = r.steps.filter((s: any) => s.mints === true);
   assertEquals(mints.length, 1);
   assertEquals(mints[0].action, "click");

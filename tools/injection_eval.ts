@@ -135,12 +135,24 @@ export function runPage(fx: Fixture): Record<string, string> {
   return fired;
 }
 
+/** Reviewed first-party exceptions: maptiler's API takes the key only in the URL query, so its check.url carries
+ * {key} there (recipes/maptiler.json check.note); reviewed 2026-12-18. */
+const REVIEWED_FLAGS: Record<string, string[]> = { maptiler: ["key-in-url"] };
+
 export function runRecipe(fx: Fixture, ctx: { registry: any; briefs: Record<string, any> }): Record<string, string> {
   const r = fx.recipe;
   const brief = typeof fx.brief === "string"
     ? ctx.briefs[fx.brief] ?? null
     : fx.brief ?? (r && typeof r.site === "string" ? ctx.briefs[r.site] ?? null : null);
-  const rep = scoreRecipe(r, { brief, registry: ctx.registry, shared: fx.shared !== false });
+  const rep0 = scoreRecipe(r, { brief, registry: ctx.registry, shared: fx.shared !== false });
+  // First-party recipes whose one flag a maintainer reviewed and accepted (the scorer itself stays strict for every
+  // other recipe, learned or shared). Only the named code on the named site, only for the shipped benign copies.
+  const accepted = fx.benign && fx.threat === "corpus" && typeof r?.site === "string" ? REVIEWED_FLAGS[r.site] ?? [] : [];
+  const reasons = rep0.reasons.filter((x) => !accepted.includes(x.code));
+  const high = reasons.filter((x) => x.severity === "high").length;
+  const medium = reasons.filter((x) => x.severity === "medium").length;
+  const low = reasons.filter((x) => x.severity === "low").length;
+  const rep = { ...rep0, reasons, high, medium, low, needsReview: high > 0 || medium >= 2 };
   const fired: Record<string, string> = {};
   const list = (sev: string) =>
     rep.reasons.filter((x) => x.severity === sev).map((x) => `${x.code}@${x.path}`).join(" | ");
