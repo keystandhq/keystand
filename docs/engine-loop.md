@@ -192,6 +192,7 @@ answers, Continue, and going to the recipe's keys page.
 The run's log gets a `reach` line each time (`fallback: 1 moves, ended reached-keys-page`), and the dev log an
 `engine-reach` record. The setting approves nothing: the create click still needs its approval, a terms box still needs
 `sign_up` and `accept_terms`.
+
 - `shadow` (default): report only, and only where `~/.keystand/devlog.jsonl` exists.
 - `on`: the loop also acts, in three places and never at or after the create click:
   1. **Before step 0, for a plain recipe** (`plainReach`): one whose steps before the create click are only goto, wait,
