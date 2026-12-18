@@ -373,7 +373,8 @@ export function decideReach(
   if (d.move && !allowed(vd.kind, d.move)) return stop(vd, "never-press");
   if (d.move && ctx.only) {
     const a = d.move.act;
-    const afterTick = a === "advance" && vd.kind === "welcome" && (memo.ticked ?? 0) > 0 &&
+    // the ticked terms screen is its own kind now ("terms", rule terms-ticked); a sign-up form reads as "welcome"
+    const afterTick = a === "advance" && (vd.kind === "welcome" || vd.kind === "terms") && (memo.ticked ?? 0) > 0 &&
       ctx.settings.sign_up === true && ctx.settings.accept_terms === true;
     if (!ctx.only.includes(a) && !afterTick) return stop(vd, "no-safe-move");
     if (a === "close" || a === "skip") {
