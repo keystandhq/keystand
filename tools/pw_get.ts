@@ -367,7 +367,7 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
       };
     }
     // for people working on recipes (KEYSTAND_PW_WHERE=1, never in a job): the screen a failed run is standing on
-    const where = r.status === "error" && Deno.env.get("KEYSTAND_PW_WHERE") === "1"
+    const where = (r.status === "error" || r.status === "canary-ok") && Deno.env.get("KEYSTAND_PW_WHERE") === "1"
       // deno-lint-ignore no-explicit-any
       ? await whereAmI(s.page as any)
       : null;
@@ -384,6 +384,7 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
       ...(signin ? { signin } : {}),
     };
     if (where) out.where = where;
+    if (where) (out as unknown as Record<string, unknown>).log = r.log.map((l) => `${l.i}:${l.op}${l.ok ? "" : "!"}${l.note ? ":" + l.note : ""}`);
     if (r.pin) out.pin = r.pin;
     if (r.rehearsal) out.rehearsal = r.rehearsal;
     if (r.layers) out.layers = r.layers;
@@ -651,7 +652,16 @@ function whereAmI(page: WPage): Promise<string | null> {
       t.replace(/[\w.+-]+@[\w.-]+/g, "<email>").replace(/[A-Za-z0-9_\-.*•]{20,}/g, "<id>").replace(/\s+/g, " ").trim();
     const seen = Array.from(document.querySelectorAll<HTMLElement>("h1,h2,button,a,[role=button],label"))
       .filter((e) => e.offsetParent !== null).map((e) => clean(e.innerText || "").slice(0, 40)).filter(Boolean);
-    return `${location.host}${clean(location.pathname)} sees: ${[...new Set(seen)].slice(0, 18).join(" | ")}`;
+    const dlg = Array.from(document.querySelectorAll<HTMLElement>("[role=dialog],mat-dialog-container,.mat-mdc-dialog-container"))
+      .filter((e) => e.offsetParent !== null || e.getClientRects().length > 0).map((d) => {
+        const ctl = Array.from(d.querySelectorAll<HTMLElement>("button,input,select,[role=combobox],[role=checkbox],[role=listbox]"))
+          .map((e) => `${e.tagName.toLowerCase()}${(e as HTMLButtonElement).disabled || e.getAttribute("aria-disabled") === "true" ? "(disabled)" : ""}:${clean(e.innerText || e.getAttribute("aria-label") || e.getAttribute("placeholder") || "").slice(0, 40)}${e.tagName === "INPUT" && (e as HTMLInputElement).type === "text" ? "=" + clean((e as HTMLInputElement).value).slice(0, 24) : ""}`);
+        return `[dialog text: ${clean(d.innerText || "").slice(0, 300)} ; controls: ${ctl.join(", ")}]`;
+      });
+    const opts = Array.from(document.querySelectorAll<HTMLElement>("mat-option,[role=option]")).filter((e) => e.getClientRects().length > 0)
+      .map((e) => clean(e.innerText || "").slice(0, 60) + `{${e.tagName.toLowerCase()} dis=${e.getAttribute("aria-disabled")} cls=${(e.className + "").replace(/\s+/g, ".").slice(0, 80)}}`);
+    if (opts.length) dlg.push(`[options: ${opts.join(" | ")}]`);
+    return `${location.host}${clean(location.pathname)} sees: ${[...new Set(seen)].slice(0, 18).join(" | ")} ${dlg.join(" ")}`;
   }).catch(() => null);
 }
 

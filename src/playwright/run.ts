@@ -911,7 +911,7 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
             timeoutMs: s.optional ? Math.min(timeoutMs, 5000) : timeoutMs,
             scopes,
           });
-          if (!el && s.optional) return skipped++, ok(); // not there on this account: nothing to skip
+          if (!el && s.optional) return skipped++, ok("optional: not found, skipped"); // not there on this account: nothing to skip
           if (!el) throw new Error(`step ${i}: click target not found`);
           // a button the site holds disabled until something is ready (Weaviate: "+ New key" until a new database is up)
           // is waited for; nothing is pressed meanwhile
@@ -944,7 +944,7 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
         if (s.onlyIf && !(await pageSays(s.onlyIf))) return skipped++, ok("onlyIf: not shown, skipped");
         if (noCodeAsked && s.value.includes("{code}")) return ok();
         const el = await look(s.locs, { timeoutMs: s.optional ? Math.min(timeoutMs, 5000) : timeoutMs, scopes });
-        if (!el && s.optional) return skipped++, ok(); // a first-time setup box, not there on this account
+        if (!el && s.optional) return skipped++, ok("optional: not found, skipped"); // a first-time setup box, not there on this account
         if (!el) throw new Error(`step ${i}: fill target not found`);
         if (s.value.includes("{code}") && !code) throw new Error(`step ${i}: {code} before any emailed code was read`);
         const v = s.value.replaceAll("{label}", label).replaceAll("{code}", code ?? "");
