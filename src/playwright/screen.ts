@@ -7,7 +7,7 @@
 // screen: the page under it is not judged.
 import { isWaitlist, nextMove } from "./welcome.ts";
 import { addressOf, type Snap, type SnapNode } from "./snapshot.ts";
-import { ageBoxLabel, consentBoxLabel, signupSubmit, termsBoxLabel } from "../core/consent.ts";
+import { ageBoxLabel, consentBoxLabel, fieldAsks, signupSubmit, termsBoxLabel, whoAnswers } from "../core/consent.ts";
 
 export const SCREEN_KINDS = [
   "captcha", // a CAPTCHA or bot check: the human's
@@ -192,7 +192,12 @@ function topicOf(said: string, options: SnapNode[]): Topic {
   if (T_TEAM.test(said)) return "team-size";
   if (T_ROLE.test(said)) return "role";
   if (T_EXPERIENCE.test(said)) return "experience";
-  if (T_PERSON.test(said)) return "person";
+  // the person's own only where the one rule set says so (a company, a phone, a birth date, an address); an industry or
+  // a "tell us about you" with choices is a survey question
+  if (T_PERSON.test(said)) {
+    const ask = fieldAsks([said]);
+    return ask === null || whoAnswers(ask) === "human" ? "person" : "other";
+  }
   return "other";
 }
 

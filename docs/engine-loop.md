@@ -142,8 +142,8 @@ Skip where the page lets you. Else one answer, never the person's own:
 | ------------------------------------------ | --------------------------------------------------------------- |
 | how did you hear about us                  | Other; a search engine; "somewhere else"; the first option      |
 | use case, goals, interests, what you build | a personal project; Other; just exploring; **the first option** |
-| role                                       | Developer; Other; Engineer; else it is the person's             |
-| team size                                  | Just me; else it is the person's                                |
+| role                                       | Developer; Independent; Other; Engineer; else the first option  |
+| team size                                  | Just me; Independent or Solo; else the first option             |
 | experience, an opinion                     | Other or the neutral one; else the middle option                |
 | anything else not about the person         | not sure / just exploring; Other; the first option              |
 | the person (company, industry, age, phone) | never: the person's                                             |
@@ -173,21 +173,27 @@ there but could not be pressed (covered by an overlay)". So the loop now acts wh
 
 Never once an emailed code is in play, never off the recipe's domains, never in a revoke.
 
-In `shadow` the recovery has a **narrow table** (`RECOVER_ACTS`), 4 moves a recovery, 12 a run:
+In `shadow` the recovery has its own table (`RECOVER_ACTS`), 8 moves a recovery, 12 a run. It follows the maintainer's
+decision of 2026-12-18 ([invariants](invariants.md), "What a sign-up asks": an ease of use tool that accepts terms, says
+18+ and gives generic answers to survey questions), and every consent decision is `src/core/consent.ts`'s:
 
-| Screen                                                    | The recovery                                                                                                                                                                                                                |
-| --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| cookie banner                                             | decline only; one that only offers accept ends the run as `banner-accept-only`                                                                                                                                              |
-| first-run, welcome, promo cover                           | close or skip, only by a plain word (`PLAIN_AWAY`: close, dismiss, skip, skip for now, not now, later, maybe later, no thanks, x) and only when the screen does not ask about the person (a name, role, company, team size) |
-| required terms box                                        | ticked only with `sign_up` and `accept_terms`; then that form's own Continue, once                                                                                                                                          |
-| a question, a Continue-only welcome, an unknown page      | nothing: no answer is chosen, no dropdown opened, no Continue, no navigation                                                                                                                                                |
-| CAPTCHA, phone, card, passkey, password, person's details | nothing: the step's own failure stands (in `on` the run ends for a person, naming the kind)                                                                                                                                 |
+| Screen                                                                                   | The recovery                                                                                                                                                                                                                                                      |
+| ---------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| cookie banner                                                                            | decline only; one that only offers accept ends the run as `banner-accept-only`                                                                                                                                                                                    |
+| first-run, welcome, promo cover                                                          | close or skip by a plain word (`PLAIN_AWAY`), else the screen's own Continue / Next / Get started; never Cancel, never a form's Save or Submit; not closed over the person's own details                                                                          |
+| required terms box                                                                       | ticked with `sign_up` and `accept_terms`, then that form's own Continue                                                                                                                                                                                           |
+| "I am 18 or over" box                                                                    | ticked only when the person's own consent has the statement (`age_confirmed` in the job policy; not a setting) and both settings are on; never a birth date, an "under 18" or a parent's consent; without it the run stops there, before the terms box is touched |
+| marketing, research, data, remember-me boxes                                             | never ticked                                                                                                                                                                                                                                                      |
+| onboarding or survey question                                                            | Skip if offered; else one generic answer (below), then the screen's own Continue                                                                                                                                                                                  |
+| the person's own details (a field to type in: name, company, phone, birth date, address) | nothing: the loop types nothing                                                                                                                                                                                                                                   |
+| CAPTCHA, phone, card, passkey, password, emailed code                                    | nothing: the step's own failure stands (in `on` the run ends for a person, naming the kind)                                                                                                                                                                       |
+| an unknown page                                                                          | nothing (in `on`: go to the recipe's keys page)                                                                                                                                                                                                                   |
 
-Never a marketing box, an age box or a robot box; never Cancel; never a create, delete, pay or accept control.
+Never a create, delete, pay or accept-all control, in any mode.
 
-`on` adds, for the recovery and before step 0 of a plain recipe (`plainReach`: steps before the create click are only
-goto, wait, plain click and fill, none optional; 83 of 118 recipes when measured at 1.0.37's lock): the generic survey
-answers, Continue, and going to the recipe's keys page.
+`on` adds: going to the recipe's keys page from an unknown page, the stop that names a person's screen, and the loop
+before step 0 of a plain recipe (`plainReach`: steps before the create click are only goto, wait, plain click and fill,
+none optional; 83 of 118 recipes when measured at 1.0.37's lock).
 
 The run's log gets a `reach` line each time (`fallback: 1 moves, ended reached-keys-page`), and the dev log an
 `engine-reach` record. The setting approves nothing: the create click still needs its approval, a terms box still needs

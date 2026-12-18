@@ -9,15 +9,24 @@
 // consent banner (NEVER_PRESS), and it types nothing at all: no password, no code, no guess. The mint and the revoke stay
 // with the recipe's fixed code (run.ts, revoke.ts). No language model anywhere: every decision is a pure function of a Snap.
 import { urlOn } from "../core/pyurl.ts";
+import {
+  ageBoxLabel,
+  type ConsentScreen,
+  type ConsentSettings,
+  decideBox,
+  fieldAsks,
+  nextTick,
+  whoAnswers,
+} from "../core/consent.ts";
 import { ADVANCE, SKIP } from "./welcome.ts";
 import { addressOf, diffSnaps, type Snap, type SnapNode, toLines } from "./snapshot.ts";
 import {
   classifyScreen,
+  type Focus,
   focusOf,
   FORM_SUBMIT,
   MIN_CONF,
   NEVER_BOX,
-  PERSON_FIELD,
   PROVIDERS,
   providersOf,
   type Question,
@@ -107,11 +116,13 @@ const CLOSE =
  * the form under the cover), no Continue, nothing that answers. */
 export const PLAIN_AWAY =
   /^(close( dialog| modal| this( dialog)?)?|dismiss|skip( for now| tour| this)?|not now|later|maybe later|no,? thanks|×|✕|x)$/i;
-/** What a recovery may do (RunOpts.engineLoop, mode shadow): decline a banner, close or skip by a plain word, tick a
- * required terms box. No answer is chosen, nothing is opened, no Continue, no navigation. */
-export const RECOVER_ACTS: readonly Act[] = ["decline", "close", "skip", "tick"];
+/** What a recovery may do in the default mode (decided 2026-12-18, docs/invariants.md "What a sign-up asks": an ease of
+ * use tool that accepts terms, says 18+ and gives generic answers to survey questions): decline a banner, close or skip
+ * by a plain word, tick a required terms box or an age statement the person's consent has, give one generic answer to
+ * an onboarding question, and press that screen's own way on. Not here: going to another page, a provider button. */
+export const RECOVER_ACTS: readonly Act[] = ["decline", "close", "skip", "tick", "choose", "open", "advance"];
 /** Moves per recovery (the run's budget of MAX_MOVES still holds over all of them). */
-export const RECOVER_MOVES = 4;
+export const RECOVER_MOVES = 8;
 const SIGN_UP_PAGE = /\b(sign ?up|create (an |your )?account|register|join)\b|\/(sign-?up|register|join)\b/i;
 
 /** The fixed policy: what the loop may do on each kind of screen, or the stop it ends with. Nothing outside this table is
@@ -130,7 +141,7 @@ export const POLICY: Record<ScreenKind, { does: Act[]; stop?: ReachStop; gate?: 
   "sign-in-chooser": { does: ["provider"], stop: "sign-in", gate: ["sign_in"] },
   "error": { does: [], stop: "error" },
   "create-key-dialog": { does: [], stop: "reached-create-dialog" },
-  "person-question": { does: [], stop: "person-question" },
+  "person-question": { does: ["tick"], stop: "person-question" },
   "terms": { does: ["tick", "advance"], gate: ["sign_up", "accept_terms"] },
   "create-org": { does: ["skip"], stop: "create-org" },
   "survey": { does: ["skip", "choose", "open", "advance"] },
@@ -144,6 +155,8 @@ export interface ReachSettings {
   sign_in?: boolean;
   sign_up?: boolean;
   accept_terms?: boolean;
+  /** not a setting: the person's own recorded consent has the "I am 18 or older" statement (the job policy carries it) */
+  age_confirmed?: boolean;
 }
 
 export interface ReachCtx {
@@ -189,11 +202,35 @@ export interface ReachMemo {
 }
 export const newMemo = (): ReachMemo => ({ chosen: [], gotos: 0, ticked: 0 });
 
-/** Is this screen asking about the person (a name, a role, a company, a team size)? Then a recovery leaves it alone. */
+/** The focus of a snapshot as the one rule set (src/core/consent.ts) reads a screen: control i is f.nodes[i]. */
+function consentScreen(f: Focus): ConsentScreen {
+  return {
+    text: f.said,
+    controls: f.nodes.map((n) => ({
+      kind: n.role === "textbox" ? "field" : n.role === "combobox" ? "select" : n.role,
+      label: n.name,
+      ticked: n.ticked === true,
+      required: n.required === true,
+      disabled: n.disabled === true,
+      inCookie: n.in === "banner",
+      type: n.type,
+      empty: n.empty,
+    })),
+  };
+}
+const consentOf = (s: ReachSettings): ConsentSettings => ({
+  sign_up: s.sign_up === true,
+  accept_terms: s.accept_terms === true,
+  age_confirmed: s.age_confirmed === true,
+});
+
+/** Does this screen ask for the person's own details (a phone, a birth date, an address, a company: whatever the rule
+ * set says only the person answers)? Then a recovery does not close or skip it. */
 function asksPerson(snap: Snap): boolean {
   const f = focusOf(snap);
-  return f.nodes.some((n) => (n.role === "textbox" || n.role === "combobox") && PERSON_FIELD.test(n.name)) ||
-    readQuestions(snap, f).some((q) => q.topic === "person" || q.topic === "role" || q.topic === "team-size");
+  return f.nodes.some((n) =>
+    (n.role === "textbox" || n.role === "combobox") && whoAnswers(fieldAsks([n.name])) === "human"
+  ) || readQuestions(snap, f).some((q) => q.topic === "person");
 }
 
 const clean = (s: string) => s.replace(/\s+/g, " ").trim().replace(/[\s⌘⌥⇧↵⏎→›»]+$/u, "");
@@ -213,6 +250,7 @@ const A_NEUTRAL =
   /\b(not sure|unsure|don['’]?t know|just (exploring|looking|browsing|curious)|exploring|prefer not|rather not|no opinion|neutral)\b/i;
 const A_PERSONAL = /\b(personal( project| use)?|hobby|side projects?|just for fun|learning)\b/i;
 const A_DEVELOPER = /\bdeveloper\b|^dev$/i;
+const A_INDEPENDENT = /\b(independent|individual|freelanc\w*|self[- ]employed|solo)\b/i;
 const A_ENGINEER = /\bengineer(ing)?\b/i;
 const A_JUST_ME = /^(just me|only me|myself|solo|1|individual|i['’]?m solo)$|\b(just me|only me)\b/i;
 /** Never an answer: marketing and contact consent, an age, money, giving something up. */
@@ -237,9 +275,9 @@ export function pickAnswer(q: Question): SnapNode | null {
       // not "Something else": on a use-case question it tends to open a box that wants text typed (Bytez)
       return first(A_PERSONAL, A_OTHER, A_NEUTRAL) ?? opts[0];
     case "role":
-      return first(A_DEVELOPER, A_OTHER, A_OTHERISH, A_ENGINEER);
+      return first(A_DEVELOPER, A_INDEPENDENT, A_OTHER, A_OTHERISH, A_ENGINEER) ?? opts[0];
     case "team-size":
-      return first(A_JUST_ME);
+      return first(A_JUST_ME, A_INDEPENDENT) ?? opts[0];
     case "experience":
       return first(A_OTHER, A_NEUTRAL) ?? opts[Math.floor((opts.length - 1) / 2)];
     case "opinion":
@@ -316,13 +354,32 @@ export function decideReach(
         return move(vd, "provider", "provider-button", hit[0]);
       }
       case "terms": {
-        const box = f.nodes.find(requiredTerms);
-        if (box) return move(vd, "tick", "terms-box", box);
+        // which box may be ticked is the one rule set's to say (a terms box; an age statement the consent has)
+        const nt = nextTick(consentScreen(f), consentOf(ctx.settings));
+        if (nt?.decision.act === "tick" && !nt.decision.bundled) {
+          return move(vd, "tick", nt.decision.kind === "age" ? "age-statement" : "terms-box", f.nodes[nt.index]);
+        }
+        if (nt?.decision.act === "blocked") return stop(vd, "blocked-by-setting", nt.decision.setting);
+        if (f.nodes.some(requiredTerms)) return stop(vd, "no-safe-move");
         // every terms box is ticked: the one way on, whose press is the agreement (the gates above are both on)
         const on = f.nodes.filter((n) => n.role === "button" && usable(n) && TERMS_ON.test(clean(n.name)));
         return f.nodes.some(tickedTerms) && on.length === 1
           ? move(vd, "advance", "terms-continue", on[0])
           : stop(vd, "no-safe-move");
+      }
+      case "person-question": {
+        // the one thing here that is not the person's to type: "I am 18 or over", when their own consent has it
+        if (vd.rule !== "age-box") return stop(vd, "person-question");
+        // every unticked age box must be one the rule set ticks; one it leaves to the person stops the run here, before
+        // anything else on the form is touched
+        const cs = consentScreen(f), cset = consentOf(ctx.settings);
+        const ages = f.nodes.map((n, k) => ({ n, k })).filter(({ n }) =>
+          n.role === "checkbox" && n.ticked !== true && ageBoxLabel(n.name)
+        ).map(({ n, k }) => ({ n, d: decideBox(cs, k, cset) }));
+        const held = ages.find((a) => a.d.act === "blocked");
+        if (held) return stop(vd, "blocked-by-setting", held.d.setting);
+        if (!ages.length || ages.some((a) => a.d.act !== "tick")) return stop(vd, "person-question");
+        return move(vd, "tick", "age-statement", ages[0].n);
       }
       case "create-org": {
         const s = wayOn(f.nodes, "skip");
@@ -374,9 +431,7 @@ export function decideReach(
   if (d.move && ctx.only) {
     const a = d.move.act;
     // the ticked terms screen is its own kind now ("terms", rule terms-ticked); a sign-up form reads as "welcome"
-    const afterTick = a === "advance" && (vd.kind === "welcome" || vd.kind === "terms") && (memo.ticked ?? 0) > 0 &&
-      ctx.settings.sign_up === true && ctx.settings.accept_terms === true;
-    if (!ctx.only.includes(a) && !afterTick) return stop(vd, "no-safe-move");
+    if (!ctx.only.includes(a)) return stop(vd, "no-safe-move");
     if (a === "close" || a === "skip") {
       if (!PLAIN_AWAY.test(clean(d.move.node?.name ?? ""))) return stop(vd, "no-safe-move");
       if (asksPerson(snap)) return stop(vd, "person-question");
@@ -392,7 +447,7 @@ export function allowed(kind: ScreenKind, m: ReachMove): boolean {
   if (m.act === "goto-keys") return !m.node;
   const n = m.node;
   if (!n || n.disabled || !n.name) return false;
-  if (m.act === "tick") return requiredTerms(n);
+  if (m.act === "tick") return requiredTerms(n) || (n.role === "checkbox" && n.ticked !== true && ageBoxLabel(n.name));
   if (m.act === "decline") return DECLINE.test(clean(n.name)) && !ACCEPT.test(n.name) && n.in === "banner";
   if (NEVER_PRESS.test(n.name)) return false;
   if (m.act === "provider") return PROVIDERS.test(n.name);

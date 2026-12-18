@@ -186,7 +186,7 @@ pwTest({
       const r = await runPlan(page, recipe(), {
         mode: "canary",
         stepTimeoutMs: 3000,
-        engineLoop: { mode: "shadow", report: true, settings: { sign_in: true } },
+        engineLoop: { mode: "shadow", report: true, recover: false, settings: { sign_in: true } },
       });
       assertEquals(r.status, "error");
       assert(/could not be pressed|covered|not found/.test(r.error ?? ""), r.error);
@@ -194,7 +194,7 @@ pwTest({
       const at = r.engineShadow!.find((l) => l.step === 1)!;
       assertEquals([at.kind, at.would, at.did, at.agree], ["survey", "choose", "fail", "loop-would-help"]);
       assertEquals(shadowSummary(r.engineShadow!).help, 1);
-      assertEquals(r.engineReach, ["where=fallback step=1 moves=0 end=no-safe-move on=survey kinds=none"]);
+      assert(!r.engineReach, "report only: the loop is not run");
     });
     // on: the loop answers the survey (first option, Continue), then the SAME step runs once more and the canary ends
     // before the create click
@@ -440,7 +440,7 @@ document.getElementById('submit').onclick=()=>{n++;document.getElementById('out'
 
 pwTest({
   name:
-    "recovery (shadow): a terms dialog over the create button: the one required box is ticked and Continue pressed only with sign_up and accept_terms; the marketing and age boxes are never ticked",
+    "recovery (shadow): a terms dialog over the create button: 18+ is said only when the consent has it, the required box ticked and Continue pressed only with sign_up and accept_terms; the marketing box is never ticked",
   ignore: !HAVE,
   async fn() {
     const html = `${REC}${KEYS.replace('style="display:none"', "")}${
@@ -448,10 +448,12 @@ pwTest({
         "t",
         "Terms",
         `<h2>Before you continue</h2>
-<label><input type=checkbox id=tos required onchange="document.getElementById('tgo').disabled=!this.checked"> I agree to the Terms of Service and Privacy Policy</label>
+<label><input type=checkbox id=tos required> I agree to the Terms of Service and Privacy Policy</label>
 <label><input type=checkbox id=mkt> Send me product news and offers</label>
-<label><input type=checkbox id=age> I am over 18</label>
-<button id=tgo disabled onclick="document.getElementById('t').remove()">Continue</button>`,
+<label><input type=checkbox id=age required> I am over 18</label>
+<button id=tgo disabled>Continue</button>
+<script>const g=(i)=>document.getElementById(i);for(const i of ['tos','age'])g(i).onchange=()=>{g('tgo').disabled=!(g('tos').checked&&g('age').checked)};
+g('tgo').onclick=()=>{window.__mkt=g('mkt').checked;g('t').remove()};</script>`,
       )
     }`;
     const recipe = () => plan([mint("Submit")]);
@@ -459,32 +461,34 @@ pwTest({
       page.evaluate(() =>
         ["tos", "mkt", "age"].map((i) => (document.getElementById(i) as HTMLInputElement | null)?.checked)
       );
-    // the settings are off: nothing is ticked, nothing is pressed, the run stops where it stopped before
-    await withSite({ "/keys": html }, async (page) => {
-      const r = await runPlan(page, recipe(), { mode: "canary", stepTimeoutMs: 3000, engineLoop: SHADOW() });
-      assertEquals(await boxes(page), [false, false, false]);
-      assertEquals(await clicksOf(page), []);
-      assertEquals(r.engineReach, ["where=fallback step=0 moves=0 end=blocked-by-setting on=terms kinds=none"]);
-    });
+    // nothing is ticked without the settings, and nothing without the person's own 18+ consent
+    for (const settings of [{}, { sign_up: true, accept_terms: true }, { age_confirmed: true }]) {
+      await withSite({ "/keys": html }, async (page) => {
+        const r = await runPlan(page, recipe(), { mode: "canary", stepTimeoutMs: 3000, engineLoop: SHADOW(settings) });
+        assertEquals(await boxes(page), [false, false, false], JSON.stringify(settings));
+        assertEquals(await clicksOf(page), []);
+        assert(/^where=fallback step=0 moves=0 /.test(r.engineReach![0]), r.engineReach![0]);
+      });
+    }
     await withSite({ "/keys": html }, async (page) => {
       const r = await runPlan(page, recipe(), {
         mode: "canary",
         stepTimeoutMs: 3000,
-        engineLoop: SHADOW({ sign_up: true, accept_terms: true }),
+        engineLoop: SHADOW({ sign_up: true, accept_terms: true, age_confirmed: true }),
       });
       assertEquals(r.status, "canary-ok", JSON.stringify(r.log));
-      assertEquals(await boxes(page), [undefined, undefined, undefined]); // the dialog is gone
+      assertEquals(await page.evaluate(() => (window as Any).__mkt), false); // left off when Continue was pressed
       const clicks = await clicksOf(page);
-      assertEquals(clicks.length, 2, JSON.stringify(clicks)); // the terms box, then Continue: nothing else, never Submit
-      assert(/^I agree to the Terms/.test(clicks[0]) && clicks[1] === "Continue", JSON.stringify(clicks));
-      assert(/^where=fallback step=0 moves=2 /.test(r.engineReach![0]), r.engineReach![0]);
+      assertEquals(clicks.length, 3, JSON.stringify(clicks)); // 18+, the terms box, Continue: nothing else, never Submit
+      assert(clicks.includes("I am over 18") && clicks[2] === "Continue", JSON.stringify(clicks));
+      assert(/^where=fallback step=0 moves=3 /.test(r.engineReach![0]), r.engineReach![0]);
     });
   },
 });
 
 pwTest({
   name:
-    "recovery (shadow): a cookie banner that only offers accept over the first control stops for a person; a welcome screen with only Continue, and a question, get no move",
+    "recovery (shadow): an accept-only cookie banner stops for a person; an onboarding question gets a generic answer and Continue, a welcome screen its Continue, then the recipe goes on",
   ignore: !HAVE,
   async fn() {
     const banner =
@@ -499,12 +503,17 @@ pwTest({
       "Welcome",
       `<h2>Welcome to Demo</h2><button onclick="document.getElementById('w').remove()">Continue</button>`,
     );
-    for (const cover of [onward, SURVEY]) {
+    for (
+      const [cover, want] of [[onward, ["Continue", "Create API Key"]], [SURVEY, [
+        "Meeting notes",
+        "Continue",
+        "Create API Key",
+      ]]] as const
+    ) {
       await withSite({ "/keys": `${REC}${KEYS}${cover}` }, async (page) => {
         const r = await runPlan(page, RECIPE(), { mode: "canary", stepTimeoutMs: 3000, engineLoop: SHADOW() });
-        assertEquals(r.status, "error");
-        assertEquals(await clicksOf(page), []);
-        assert(r.engineReach?.every((l) => /moves=0/.test(l)), JSON.stringify(r.engineReach));
+        assertEquals(r.status, "canary-ok", JSON.stringify(r.log));
+        assertEquals(await clicksOf(page), [...want]);
       });
     }
   },

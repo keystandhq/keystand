@@ -170,7 +170,7 @@ export interface RunOpts {
    * did). `recover` (default true): the reach loop (src/playwright/reach.ts) ACTS as a bounded recovery, once per step,
    * when a step before the create click could not target or press its control (RECOVERABLE), and once when the create
    * button itself is seen to be covered BEFORE anything is pressed on it; never once the create click was tried. In mode
-   * `shadow` the recovery has the narrow table (RECOVER_ACTS); `mode: "on"` gives it the whole policy table and also
+   * `shadow` the recovery has its own table (RECOVER_ACTS: no navigation); `mode: "on"` gives it the whole policy table and also
    * runs the loop before the first step of a recipe with no steps of its own for first-run screens (plainReach). */
   engineLoop?: { mode: "shadow" | "on"; report?: boolean; recover?: boolean; settings: LoopSettings; email?: string };
 }
@@ -764,7 +764,7 @@ async function runPlanInner(
         domains: plan.domains,
         keysPage,
         providerPress: false,
-        // a recovery outside mode `on` has the narrow table: decline, close or skip by a plain word, a required terms box
+        // a recovery outside mode `on` has its own table (RECOVER_ACTS): no navigation, no provider press
         ...(loopOn ? {} : { only: RECOVER_ACTS }),
       },
       loopOn ? reachLeft : Math.min(reachLeft, RECOVER_MOVES),

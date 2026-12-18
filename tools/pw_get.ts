@@ -217,6 +217,7 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
                 accept_terms: o.policy?.accept_terms === true,
                 email_codes: o.policy?.email_codes === true,
                 magic_links: o.policy?.magic_links === true,
+                age_confirmed: o.policy?.age_confirmed === true,
               },
               email: o.profileEmail,
             },
