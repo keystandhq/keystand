@@ -34,6 +34,7 @@ export const CHECK_HOSTS: readonly string[] = [
   "api.supadata.ai",
   "api.lmnr.ai",
   "api.emailoctopus.com",
+  "api.hyperbolic.xyz",
   "api.ngrok.com",
   "api.sambanova.ai",
   "api.cal.com",
