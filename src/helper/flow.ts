@@ -1183,6 +1183,25 @@ export class Flow {
     return rows.filter((r): r is Row => r !== null);
   }
 
+  /** A Cloudflare token creator belongs to one Cloudflare login: when a login (--account) or a Chrome profile
+   * (--profile) was named, only a creator recorded for exactly that login/account (and made under that profile) is
+   * reusable. An unrecorded one never matches by default (unlike other keys, where a missing account is lenient). */
+  creatorMatches(x: Entry): boolean {
+    const isCreator = x.site === "cloudflare" && CREATOR_LABELS.includes(x.label);
+    if (!isCreator) return true;
+    if (this.wantAccount !== null) {
+      const w = this.wantAccount.trim().toLowerCase();
+      const names = [
+        x.account,
+        ...(Array.isArray(x.cloudflare?.accounts) ? x.cloudflare.accounts : [])
+          .flatMap((a: any) => [a?.id, a?.name]),
+      ]
+        .filter((v) => typeof v === "string").map((v) => v.trim().toLowerCase());
+      if (!names.includes(w)) return false;
+    }
+    return this.wantProfile === null || x.profile === this.wantProfile;
+  }
+
   async reuse(
     site: string,
     pl: config.Plan,
@@ -1193,13 +1212,14 @@ export class Flow {
     want: [string[], Record<string, string>] = [[], {}],
     only: Entry[] | null = null,
   ): Promise<Record<string, any> | null> {
-    const pool = only !== null
-      ? only
-      : (await this.ledger.load()).filter((x) =>
-        x.site === site && x.status === "active" && valid("key_id", x.id ?? "") && permsMod.matches(x, ...want) &&
-        x.valueKnown !== false && (this.wantAccount === null || sameAccount(x.account, this.wantAccount)) &&
-        (this.wantProfile === null || !x.profile || x.profile === this.wantProfile)
-      );
+    const pool =
+      (only !== null
+        ? only
+        : (await this.ledger.load()).filter((x) =>
+          x.site === site && x.status === "active" && valid("key_id", x.id ?? "") && permsMod.matches(x, ...want) &&
+          x.valueKnown !== false && (this.wantAccount === null || sameAccount(x.account, this.wantAccount)) &&
+          (this.wantProfile === null || !x.profile || x.profile === this.wantProfile)
+        )).filter((x) => this.creatorMatches(x));
     // sorted(..., key=createdAt, reverse=True): stable, ties keep reverse order like Python's reverse sort
     const entries = [...pool].map((x, i) => [x, i] as const).sort((a, b) => {
       const ka = a[0].createdAt || "", kb = b[0].createdAt || "";
@@ -1930,6 +1950,9 @@ export function whyNone(
   const tail = unknown ? ` (${unknown} with no perms recorded: \`keystand perms <id> --set ...\`)` : "";
   return `${n} ${site} key${n !== 1 ? "s" : ""} exist${n === 1 ? "s" : ""} but none has ${what}${tail}`;
 }
+
+/** Cloudflare token creator labels (same list as apimint/cloudflare.ts CREATOR_LABELS: current + old names). */
+const CREATOR_LABELS = ["keystand-token-creator", "keyrack-token-creator", "keygal-token-creator"];
 
 export const sameAccount = (a: unknown, b: unknown) => a == null || b == null || a === b;
 

@@ -1653,7 +1653,8 @@ export class Cloudflare {
       ),
     );
     if (same) return same;
-    if (live.length === 1 && !Array.isArray(live[0].cloudflare?.accounts)) return live[0]; // from before accounts were recorded
+    // from before accounts were recorded (never when a login was named: that creator may be another login's)
+    if (!want && live.length === 1 && !Array.isArray(live[0].cloudflare?.accounts)) return live[0]; // from before accounts were recorded
     return null;
   }
 
@@ -1862,7 +1863,16 @@ export async function cliSetup(cf: Cloudflare, o: {
     say("the recorded token creator doesn't work any more; making a new one");
   }
   if (browser && !paste) {
+    const before = new Set((await cf.liveCreators()).map((x) => x.id));
     const res = (await browser()) ?? {};
+    if (["ok", "partial"].includes(res.status) && res.key_id && before.has(res.key_id) && res.key_id !== e?.id) {
+      // a creator belongs to one Cloudflare login: never adopt, re-record or retire another login's creator
+      return result("error", {
+        site: SITE,
+        error: `the browser step returned an existing token creator (${res.key_id}) that is not ` +
+          `${want ? `for ${want}` : "the one asked for"}; nothing was changed`,
+      });
+    }
     if (["ok", "partial"].includes(res.status) && res.key_id) {
       const kid = res.key_id;
       try {
