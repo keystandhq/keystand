@@ -87,6 +87,7 @@ try {
     "--dir",
     `${tree}/dist/release`,
   ], ROOT);
+  await stream("deno", ["task", "recipes"], tree); // the recipes clone is not in git; the site build reads it
   await stream("deno", ["task", "release", "verify"], tree); // the signature, then every checksum
   await stream("deno", ["task", "release", "npm"], tree); // stages dist/release/npm/<pkg>
   const todo: { dir: string; name: string }[] = [];
