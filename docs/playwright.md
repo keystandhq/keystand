@@ -55,6 +55,22 @@ of its own, but each step is one Playwright call, so the mapping is direct:
   - `pw_revoke.ts`: a revoke for recipes whose row text is just the key's name (`--yes` to act).
   - `pw_canary.ts`: replay-only canary over sites (`--fresh` or `--extension`, `--all`).
 
+## The engine loop, in shadow
+
+`src/playwright/loop.ts` is the recipe-engine rethink's look, classify, act, verify loop as a library: a `PageSnapshot`
+(control names from `nameOf`, roles, input types, counts; never an input's value) goes in, one of 15 fixed screen kinds
+and the one reversible move for it come out, as pure functions (`classify`, `decide`, `runLoop` over a fake page in
+`tests/deno/engine_loop_test.ts`). Passwords, CAPTCHAs, phone and passkey steps, waitlists and work-email walls, and a
+person's own details (role, company, birth date) are terminal and the human's; consent banners are declined, never
+accepted; the sign_in, sign_up, accept_terms, email_codes and magic_links settings gate each move; no move ever presses
+a create or delete control. Today it only runs as a SHADOW: the global `engine_loop` setting (`off`, `shadow`, `on`;
+default `shadow`; `on` is not wired and behaves as shadow; a hand edit of `~/.keystand/config.json`, no command sets it,
+a bad value reads as `off`) makes `runPlan` classify the page at each recipe step boundary without clicking anything,
+wait more than 300 ms, or change the run. Where `~/.keystand/devlog.jsonl` exists, one line per boundary is appended to
+it (`action: engine-shadow`, detail `step=3 recipe=click screen=cookie-banner
+move=press n=7`: fixed words and counts,
+never page text); anywhere else nothing is looked at or written.
+
 ## Tested
 
 `tests/deno/pw_plan_test.ts` (all recipes map), `pw_run_test.ts`, `pw_signin_test.ts`, `pw_tools_test.ts`: stand-in
