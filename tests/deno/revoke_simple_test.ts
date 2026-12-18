@@ -416,3 +416,38 @@ pwTest({
     assertEquals(pressed, "ours,");
   },
 });
+
+for (
+  const words of [
+    "You have no API key yet",
+    "No API keys",
+    "You haven't created any API keys",
+    "Create your first API key",
+  ]
+) {
+  pwTest({
+    name:
+      `simple revoke: mistral: after the delete the page is only the empty-state words, no table ("${words}"): revoked`,
+    ignore: !HAVE,
+    async fn() {
+      // the delete takes the whole table with it; a reload shows just the words
+      const html = fake([["ours", NAME]]).replace(
+        "<script>",
+        `<script>if (JSON.parse(localStorage.gone||'[]').length) { document.body.innerHTML='<h1>API Keys</h1><div><p>${
+          words.replace("'", "\\'")
+        }</p><button>Create new key</button></div>'; }`,
+      ).replace(
+        "document.querySelectorAll('tr[data-k]').forEach(r=>{ if",
+        "document.querySelectorAll('tr[data-k]').forEach(r=>{ if",
+      );
+      const { out, pressed } = await run(
+        html.replace(
+          "sync(); });",
+          "sync(); document.body.innerHTML='<h1>API Keys</h1><p>" + words.replace("'", "\\'") + "</p>'; });",
+        ),
+      );
+      assert("revoked" in out && out.revoked, JSON.stringify(out));
+      assertEquals(pressed, "ours,");
+    },
+  });
+}
