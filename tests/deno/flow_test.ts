@@ -707,3 +707,49 @@ both("flow: a plain reuse does not rewrite the vault's facts, a new store does",
   await get(w, { to: "env,op:vault=Home" });
   assert((await writes()) > n0, "a new vault gets its facts");
 }, { git: true });
+
+// ---------------- revoke leaves an env copy in a project folder: sync finds it ----------------
+async function revokedElsewhere(w: FW) {
+  await Deno.writeTextFile(w.env, "X=1\n");
+  const r = await get(w, { to: "env,keychain" });
+  assertEquals(r.status, "ok", JSON.stringify(r));
+  // revoke runs from somewhere else: the .env copy can't be reached, so it stays pending
+  const [, pending] = await (await flowOf(w)).cleanup(r.key_id, await proj(w, w.home));
+  assert(pending.some((p: any) => p.store === "env" && p.error === "unreachable"), JSON.stringify(pending));
+  return r;
+}
+
+both("flow: sync inside a sub-folder with its own project file still reaches the parent project's .env", async (w0) => {
+  const w = fw(w0);
+  await revokedElsewhere(w);
+  const sub = `${w.proj}/sub`;
+  await Deno.mkdir(sub);
+  await Deno.writeTextFile(`${sub}/.keystand.json`, "{}");
+  let s = await (await flowOf(w)).sync(await proj(w, sub));
+  assertEquals(s.status, "partial"); // without the folders above, the id doesn't match
+  const fl = await flowOf(w), cfg = await Config.load(w.home);
+  s = await fl.sync(await proj(w, sub), null, await Project.candidates(cfg, sub));
+  assertEquals(s.status, "ok", JSON.stringify(s));
+  assert(!(await Deno.readTextFile(w.env)).includes(KEY));
+  assert((await Deno.readTextFile(w.env)).includes("X=1"));
+  assertEquals((await rows(w))[0].pending, []);
+}, { git: true });
+
+both("flow: sync --repo on a folder that is gone says so and clears the pending copy", async (w0) => {
+  const w = fw(w0);
+  const r = await revokedElsewhere(w);
+  const cfg = await Config.load(w.home);
+  const real = await Deno.realPath(w.proj);
+  const hidden = `${w.proj}.moved`;
+  await Deno.rename(w.proj, hidden);
+  const alts = await Project.named(cfg, real);
+  assertEquals(alts.length, 1);
+  assert(alts[0].gone);
+  const s = await (await flowOf(w)).sync(new Project(), null, alts);
+  assertEquals(s.status, "ok", JSON.stringify(s));
+  assert(s.delivered.some((d: any) => d.store === "env" && String(d.note).includes("no longer exists")));
+  const e = (await rows(w)).find((x) => x.id === r.key_id)!;
+  assert(!e.pointers.some((p: any) => p.store === "env"));
+  assertEquals(e.pending, []);
+  clean(w, e, s);
+}, { git: true });

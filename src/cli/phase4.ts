@@ -836,7 +836,12 @@ export async function cmdSync(c: Ctx, pos: string[], f: Flags): Promise<number> 
       }
       only = e.id;
     }
-    const res = await fl.sync(await Project.at(fl.cfg, { start: Deno.cwd() }), only);
+    // a copy may belong to the folder above (the mint's project root), or to one named with --repo (maybe gone)
+    const alts = [
+      ...(await Project.candidates(fl.cfg, Deno.cwd()).catch(() => [])),
+      ...(str(f, "--repo") ? await Project.named(fl.cfg, str(f, "--repo")!).catch(() => []) : []),
+    ];
+    const res = await fl.sync(await Project.at(fl.cfg, { start: Deno.cwd() }), only, alts);
     if (!asJson && !res.delivered.length && !res.pending.length && !res.notes.length) {
       c.out("keystand: nothing pending");
       return 0;
