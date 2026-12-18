@@ -50,9 +50,15 @@ export interface Layers {
   scrollLock: boolean;
   /** the control the step wanted was there but another layer sat on top of it */
   coveredBy?: "dialog" | "banner" | "overlay" | "frame" | "element";
+  /** the resolver cleared that cover before the press (src/playwright/cover.ts) */
+  coverCleared?: "banner" | "modal" | "menu" | "widget" | "scrolled";
+  /** the resolver left it, and why (fixed words) */
+  coverRefused?: "only-accept" | "has-form" | "no-control" | "frame" | "forbidden-name" | "still-covered";
 }
 
 const num = (v: unknown) => (Number.isInteger(v) && (v as number) >= 0 ? Math.min(v as number, 99) : 0);
+const CLEARED = ["banner", "modal", "menu", "widget", "scrolled"] as const;
+const REFUSED = ["only-accept", "has-form", "no-control", "frame", "forbidden-name", "still-covered"] as const;
 const COVER = ["dialog", "banner", "overlay", "frame", "element"] as const;
 
 /** The fixed shape, whatever came in (it crosses the extension / child-process boundary). */
@@ -60,6 +66,8 @@ export function cleanLayers(x: unknown): Layers | null {
   if (!x || typeof x !== "object") return null;
   const o = x as Record<string, unknown>;
   const cov = COVER.find((c) => c === o.coveredBy);
+  const clr = CLEARED.find((c) => c === o.coverCleared);
+  const ref = REFUSED.find((c) => c === o.coverRefused);
   const page = PAGES.find((p) => p === o.page);
   return {
     ...(page ? { page } : {}),
@@ -71,6 +79,8 @@ export function cleanLayers(x: unknown): Layers | null {
     offFrames: num(o.offFrames),
     scrollLock: o.scrollLock === true,
     ...(cov ? { coveredBy: cov } : {}),
+    ...(clr ? { coverCleared: clr } : {}),
+    ...(ref ? { coverRefused: ref } : {}),
   };
 }
 
@@ -81,6 +91,20 @@ export function layersWords(l: Layers | null | undefined): string | null {
   if (l.page) parts.push(PAGE_WORDS[l.page]);
   if (l.coveredBy) {
     parts.push(`the control was covered by ${l.coveredBy === "element" ? "another element" : `a ${l.coveredBy}`}`);
+  }
+  if (l.coverCleared) {
+    parts.push(
+      l.coverCleared === "scrolled"
+        ? "the control was scrolled into view"
+        : `a ${l.coverCleared} on top of it was cleared`,
+    );
+  }
+  if (l.coverRefused) {
+    parts.push(
+      l.coverRefused === "only-accept"
+        ? "the banner on top of it only offers accept, so it was left for a person"
+        : `the cover was left alone (${l.coverRefused.replace(/-/g, " ")})`,
+    );
   }
   if (l.dialogs) parts.push(l.dialogs > 1 ? `${l.dialogs} dialogs were open` : "a dialog was open");
   if (l.banners) parts.push("a cookie or consent banner was showing");
