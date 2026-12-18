@@ -1,4 +1,5 @@
 import { type SignUpTerms, termsFrom } from "./phases.ts";
+import { type Ctl, pickRowControl } from "../revoke_auto_pick.ts";
 // A guided recording (Muse named each control, Playwright pressed it: keystand-internal/tools/muse_guide.ts writes a .jsonl) turned
 // into the phases of a Keystand recipe (recipes/phases/<site>.json). Pure: rows in, phases out. It writes what the recording shows and
 // marks every guess in a note, so a person or Muse can check it on replay.
@@ -54,6 +55,26 @@ export interface RecRow {
   first_time?: boolean;
   /** the screen this step was pressed on, as words (names, roles, input types), when the guide recorded it */
   screen?: ScreenSnapshot;
+  /** a delete press: the row capsule, every control of our key's row as the guide listed it (names, roles, icon classes;
+   * no text of other rows, nothing key-like), and which of them was pressed */
+  rowControls?: Ctl[];
+  rowControl?: number;
+  /** a `verify` row: the guide loaded the keys list again (`page`) and our key's name was gone (`what`: "gone"). `request`:
+   * the method of the delete request it saw answer 2xx, if any */
+  request?: string;
+}
+/** How a recording's delete is written: the controls by name ("named", as before), or `method: "auto"` (engine 15,
+ * decided 2026-12-19): the engine reads the row itself and what the recording pressed is kept as documentation only. */
+export interface ConvertOpts {
+  revoke?: "named" | "auto";
+}
+export interface AutoRevoke {
+  method: "auto";
+  rowText: string;
+  confirmType?: string;
+  proof?: { gone: "reload"; list?: string; request?: string };
+  recorded: Record<string, string>;
+  note: string;
 }
 type V1 = {
   action: string;
@@ -232,7 +253,36 @@ function termsOf(rows: RecRow[]): SignUpTerms | null {
   return termsFrom({ agreements }, new Date(at ?? Date.now()).toISOString().slice(0, 10));
 }
 
-export function phasesFromRecording(rows: RecRow[]): MusePhases {
+/** The proof route the recording saw work, for `revoke.proof`: the guide reloaded the keys list and our key's name was
+ * gone. A path only, and only when no part of it is an id (an account's or a key's): otherwise the list page is the one
+ * the row was on, and no path is written. Never a host, a query or page text. */
+export function proofOf(rows: RecRow[]): AutoRevoke["proof"] | undefined {
+  const v = [...rows].reverse().find((r) => r.kind === "verify" && r.what === "gone");
+  if (!v) return undefined;
+  const path = "/" + (v.page ?? "").split(/[?#]/)[0].split("/").slice(1).join("/").replace(/\/+$/, "");
+  const idLike = (seg: string) =>
+    /\d{5,}|[0-9a-f]{8}-[0-9a-f]{4}-/i.test(seg) || (/[a-z]/i.test(seg) && /\d/.test(seg) && seg.length >= 12) ||
+    /^ks[-_]/i.test(seg);
+  const ok = /^\/[A-Za-z0-9_\-./]{1,119}$/.test(path) && !path.split("/").some(idLike);
+  const m = String(v.request ?? "").toUpperCase();
+  return {
+    gone: "reload",
+    ...(ok ? { list: path } : {}),
+    ...(["DELETE", "POST", "PATCH", "PUT"].includes(m) ? { request: m } : {}),
+  };
+}
+
+/** The same draft with the delete written as method auto (`phasesFromRecording(rows, { revoke: "auto" })`). */
+export type MusePhasesAuto = Omit<MusePhases, "revoke"> & { revoke: AutoRevoke | null };
+
+export function phasesFromRecording(rows: RecRow[]): MusePhases;
+export function phasesFromRecording(rows: RecRow[], opts: { revoke: "auto" }): MusePhasesAuto;
+export function phasesFromRecording(rows: RecRow[], opts: ConvertOpts): MusePhases | MusePhasesAuto;
+export function phasesFromRecording(rows: RecRow[], opts: ConvertOpts = {}): MusePhases | MusePhasesAuto {
+  return build(rows, opts);
+}
+
+function build(rows: RecRow[], opts: ConvertOpts): MusePhases | MusePhasesAuto {
   const label = rows.find((r) => r.kind === "run")?.label ?? "";
   // an address carries the account's own ids (/o/<uuid>/keys): pages end up in notes, and the lint refuses them there
   let steps = rows.filter((r) => r.kind === "step").map((r) => r.page ? { ...r, page: anyAccount(r.page) } : r);
@@ -654,6 +704,50 @@ export function phasesFromRecording(rows: RecRow[]): MusePhases {
           confirm ? `, then ${wordsOf(confirm)}` : ""
         }. Found by the key's name alone; check it on a replay (a list that is not a table is not read by the runners yet).`,
       };
+    }
+    if (opts.revoke === "auto") {
+      // Method auto: no control is named. What the recording pressed stays as words under `recorded`, which no engine
+      // reads. When the guide kept the row's controls, the auto chooser is run on them here, offline: if it would not
+      // press the control Muse pressed, the revoke is held back and the note says why.
+      const named = (out.revoke ?? {}) as Record<string, unknown>;
+      // a control with no words and no selector is what auto is for: the named method's "not written" note goes
+      out.notes = out.notes.map((n) =>
+        n.replace(
+          /no stable selector: revoke not written$/,
+          "no stable selector: left to method auto, which reads the row",
+        )
+      );
+      const recorded: Record<string, string> = {};
+      for (const k of ["rowButton", "rowButtonSelector", "menuItem", "confirmButton", "confirmType", "nativeConfirm"]) {
+        if (typeof named[k] === "string" && named[k]) recorded[k] = String(named[k]).slice(0, 300);
+      }
+      recorded.note = `${wordsOf(d)}${item ? `, then ${wordsOf(item)}` : ""}${
+        confirm ? `, then ${wordsOf(confirm)}` : ""
+      }`
+        .replace(/https?:\S+/g, "").slice(0, 300);
+      const press = steps[trigger];
+      const would = press.rowControls ? pickRowControl(press.rowControls, { label }) : null;
+      if (would && (!("pick" in would) || would.pick !== press.rowControl)) {
+        out.notes.push(
+          `method auto does not fit this site as recorded (${
+            "stop" in would ? would.stop : "it would press another control of the row"
+          }): revoke not written`,
+        );
+        out.revoke = null;
+      } else {
+        const proof = proofOf(rows);
+        (out as unknown as MusePhasesAuto).revoke = {
+          method: "auto",
+          rowText: "{label}",
+          // our key's name is what auto types by itself; a fixed word the dialog wants is kept
+          ...(confirm && confirmType && confirmType !== "{label}" ? { confirmType } : {}),
+          ...(proof ? { proof } : {}),
+          recorded,
+          note: "method auto: the engine finds the key's row and reads its controls itself. `recorded` is what the " +
+            "recording pressed, kept as documentation only." +
+            (would ? " The auto chooser picks the control the recording pressed." : ""),
+        };
+      }
     }
     // account deletion: everything after the confirm that is about the account
     const rest = steps.slice(confirm ? at + 1 : delAt + 1).filter((s) => !isGoogle(s.page));
