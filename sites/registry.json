@@ -1789,11 +1789,13 @@
     "browser-use": {
       "domains": [
         "browser-use.com",
-        "cloud.browser-use.com"
+        "cloud.browser-use.com",
+        "api.browser-use.com"
       ],
       "reviewed": "2026-12-18",
       "evidence": [
-        "recipes/browser-use.json (Muse recording 2026-12-18, sign-up and keys page on cloud.browser-use.com)"
+        "recipes/browser-use.json (Muse recording 2026-12-18, sign-up and keys page on cloud.browser-use.com)",
+        "check GET https://api.browser-use.com/api/v2/billing/account per https://docs.browser-use.com/cloud/guides/billing"
       ]
     }
   }
