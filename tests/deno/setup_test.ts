@@ -389,12 +389,20 @@ Deno.test("setup: how much the agent can do is one numbered question, Enter is e
   assertEquals((await run("1")).policy, all);
   const some = await run("2");
   assertEquals([some.policy.sign_up, some.policy.mint_approval, some.policy.revoke_approval], [
-    false,
+    true,
     "trusted",
     "popup",
   ]);
   const every = (await run("3")).policy;
-  assertEquals([every.sign_up, every.mint_approval, every.revoke_approval], [false, "popup", "popup"]);
+  assertEquals([every.sign_up, every.mint_approval, every.revoke_approval], [true, "popup", "popup"]);
+  // the setup yes turns the whole sign-in set on, whichever of 1/2/3 is picked; the approvals differ
+  for (const p of [all, some.policy, every]) {
+    assertEquals(
+      [p.sign_in, p.sign_up, p.accept_terms, p.email_codes, p.magic_links],
+      [true, true, true, true, true],
+    );
+    assertEquals(p.consent, undefined, "consent any is never part of the setup yes");
+  }
   // Ctrl-D and nonsense change nothing
   assertEquals((await run(null)).policy, {});
   assertEquals((await run("7")).policy, {});

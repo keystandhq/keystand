@@ -422,9 +422,13 @@ export async function cmdSetup(c: Ctx, rest: string[], flags: Flags, io: SetupIO
   if (steps[1]) {
     c.out(`${head()}${sty("How much should Keystand do for you?", "bold")}`);
     c.out("");
+    c.out(`${pad}Your yes means Keystand does the sign-up clicking for you: sign in, sign up, accept terms,`);
+    c.out(`${pad}use emailed codes and magic links. It stops for passwords, CAPTCHAs, payment, phone codes,`);
+    c.out(`${pad}passkeys and real personal data. This is about keys and deleting:`);
+    c.out("");
     c.out(`${pad}${sty("1", "cyan")}  Everything: sign up and accept sites' terms, make keys, delete the keys it made`);
-    c.out(`${pad}${sty("2", "cyan")}  Make keys, but ask me before signing up or deleting`);
-    c.out(`${pad}${sty("3", "cyan")}  Ask me every time`);
+    c.out(`${pad}${sty("2", "cyan")}  Make keys, but ask me before deleting`);
+    c.out(`${pad}${sty("3", "cyan")}  Ask me before every key and every delete`);
     c.out("");
     for (let i = 0; i < 3 && !autonomy; i++) {
       const raw = io.term.ask(`${pad}Press Enter for 1, or type 2 or 3:`);

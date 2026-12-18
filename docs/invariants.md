@@ -287,8 +287,10 @@ does them; the Playwright runner keeps the same recipe rules itself ([browser-ba
 ### Human in the loop
 
 - **Approvals are settings** (decided 2026-12-07; [docs/settings.md](settings.md)). `keystand settings` shows them
-  (`--json` for agents); defaults for a new install are the safe ones: `sign_in` on, `sign_up` off, `accept_terms` off,
-  `email_codes` on, `magic_links` off, `sso_providers` all, `mint_approval popup` (popup|terminal|trusted),
+  (`--json` for agents); a bare install is the safe one: `sign_in` on, `sign_up` off, `accept_terms` off,
+  `email_codes` on, `magic_links` off, until the person's yes in `keystand setup` (Enter = yes, decided 2026-12-18: one
+  yes turns sign-in, sign-up, accept-terms, emailed codes and magic links on together, whatever 1/2/3 they pick; no
+  setup, no yes, nothing changes), `sso_providers` all, `mint_approval popup` (popup|terminal|trusted),
   `revoke_approval popup` (popup|trusted_own|trusted), `delete_click_approval popup`, `recipe_review popup`,
   `consent basic_only` (basic_only|any), `sso_popups off` (on: a site's pop-ups allowed for one provider press). With
   `mint_approval trusted` (set by the human) agents may create keys without asking; with `popup`/`terminal` they ask the
@@ -312,7 +314,7 @@ does them; the Playwright runner keeps the same recipe rules itself ([browser-ba
 - **Agents may sign in and sign up** (decided 2026-12-06; with `sign_up` on, a sign-in that doesn't get in tries the
   site's own sign-up page once, and the run records signed up / signed in / already signed in / unknown, decided
   2026-12-17) when it's needed for a key the human asked for: provider SSO, email codes, magic links (only with the
-  `magic_links` setting on, default off: exactly one https sign-in link on the recipe's domains, from the recipe's
+  `magic_links` setting on (the setup yes turns it on): exactly one https sign-in link on the recipe's domains, from the recipe's
   sender, opened in the run's tab), Chrome-filled passwords, and accepting a site's terms or a basic-identity consent
   (name, email; GitHub App and Microsoft offline-access boilerplate only alongside basic identity; broader consent only
   with `consent any`) during sign-up. An unambiguous "I am 18 or over" box or button is part of accepting the terms

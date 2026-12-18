@@ -2,6 +2,10 @@
 
 ## 1. What Keystand is
 
+Keystand is an ease-of-use tool: it clicks accept on terms, says 18+, builds names from the email, gives generic answers to
+survey questions, uses emailed codes and magic links. It stops only for passwords, CAPTCHAs, payment, phone/SMS codes,
+passkeys/authenticator codes and real personal data. A person says yes to that once, in `keystand setup`.
+
 Keystand gets an API key from a website, in the user's own Chrome, with one command, and puts it where the app reads it.
 It can sign in or sign up first, if the user's settings allow. It remembers every key it made, so it can check it,
 rotate it and revoke it on the site. The agent never sees the key value.
@@ -197,7 +201,7 @@ in that area.** Shortening here never loosens a rule there.
   once; decided 2026-12-17 by the maintainer); `keystand settings` takes a typed `yes`. `.keystand.json` only tightens.
   No policy or a broken one means the strictest.
 - Sign-in, sign-up, accepting terms, emailed codes and magic links happen only for a key the human asked for and only as
-  their settings allow (`sign_up`, `accept_terms` and `magic_links` are off by default). Provider pages get no raw drive
+  their settings allow (`keystand setup`'s one yes, Enter = yes, turns `sign_up`, `accept_terms` and `magic_links` on together with sign-in and emailed codes, decided 2026-12-18; nobody who never ran setup has them on). Provider pages get no raw drive
   actions. An ambiguous account chooser is the human's.
 - **Hard limits, never settings:** no solving or bypassing CAPTCHAs; no typing, reading or storing passwords; no payment
   details or paid plans; phone/SMS codes, passkeys and authenticator codes stay with the human.
