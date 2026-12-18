@@ -106,8 +106,11 @@ export const stableId = (id?: string) =>
     : undefined;
 const host = (p?: string) => (p ?? "").split("/")[0];
 const isGoogle = (p?: string) => host(p) === "accounts.google.com";
+// A row's control can be named by the key's mask ("••••ab12, API key options for <name>"): those characters are the end of
+// a real key and are another value for every key, so they never go into a recipe or its notes.
+const unmask = (t: string) => t.replace(/^\s*[•·●*]{2,}\s*[A-Za-z0-9_-]{0,12}\s*[,:]?\s*/u, "");
 const wordsOf = (r: RecRow) =>
-  `${r.role ?? "control"} "${r.text ?? ""}"${
+  `${r.role ?? "control"} "${unmask(r.text ?? "")}"${
     r.row ? ` in the row "${r.row.replace(/ks-muse-[0-9a-f]+/g, "{label}")}"` : ""
   }`;
 const ONBOARD =
@@ -116,6 +119,8 @@ const ONBOARD =
 const WAY_IN = /\/(log-?in|sign-?(in|up)|auth|oauth|callback|sso|welcome|onboarding)(\/|$)/i;
 const COOKIES = /^(essential|necessary) (only|cookies)|^(reject|decline|accept)( all)?( cookies)?$|cookie/i;
 const OPENER = /(create|new|generate|add)\b/i;
+// wording of a press that removes something (a create phase never has one after the mint: it is the revoke's)
+const DELETE_WORDING = /\b(delete|remove|revoke)\b/i;
 const MINT = /^(create|save|generate|add|submit|continue|done)/i;
 // the recipe lint refuses an attribute value of 20 characters or more (it may be per-account): a long one is matched by its start
 const q = (v: string) => v.replace(/[\\"]/g, "\\$&");
@@ -230,7 +235,7 @@ export function phasesFromRecording(rows: RecRow[]): MusePhases {
   let steps = rows.filter((r) => r.kind === "step").map((r) => r.page ? { ...r, page: anyAccount(r.page) } : r);
   // a control named after the key ("Delete ks-muse-ab12") has another name on the next run
   const unnamed = (t: string) =>
-    label ? t.replaceAll(label, "").replace(/["'“”‘’`]/g, "").replace(/\s+/g, " ").trim() : t;
+    label ? unmask(t).replaceAll(label, "").replace(/["'“”‘’`]/g, "").replace(/\s+/g, " ").trim() : unmask(t);
   // Before the key's name is typed, clicks that left a page and came back to it were a look around (Settings, a tab,
   // Back), not the way to the keys. Nothing typed, no box ticked and no first-time screen is ever cut out this way.
   {
@@ -335,12 +340,29 @@ export function phasesFromRecording(rows: RecRow[]): MusePhases {
     ? named
     // never a button inside a dialog: that is a confirm, and a recipe that presses it as the row's control finds nothing
     : steps.findIndex((s, i) => afterFill(s, i) && !s.el?.inDialog);
+  // A press AFTER the mint with delete/remove/revoke wording is Muse's own cleanup of its test key (Vapi: "Remove *",
+  // 2026-12-18, the run never saw the key listed): it is the revoke's row action, never a create step. It is used only
+  // when nothing better was found.
+  const mintedAt = steps.findIndex((s, i) => i > Math.max(fillAt, 0) && s.do === "click" && !!s.creates_key);
+  const cleanup = (s: RecRow, i: number) =>
+    mintedAt >= 0 && i > mintedAt && s.do === "click" && !s.creates_key && !isGoogle(s.page) &&
+    DELETE_WORDING.test(s.text ?? "") && !/account/i.test(s.text ?? "");
+  const cleanupFirst = steps.findIndex((s, i) => cleanup(s, i) && !s.el?.inDialog);
+  // with no revoke found, the cleanup press is it; with one found right after it (the confirm) and not in a row, the
+  // cleanup press is the row's control and the found press its confirm
+  const cleanupAt = mintedAt < 0
+    ? -1
+    : found < 0
+    ? (cleanupFirst >= 0 ? cleanupFirst : steps.findIndex(cleanup))
+    : cleanupFirst >= 0 && cleanupFirst < found && found - cleanupFirst <= 2 && !steps[found].el?.inRow
+    ? cleanupFirst
+    : -1;
   // a menu button that has a name ("Actions for <key>") is neither an icon nor a delete: it is the row's control when
   // the delete that was found is an item in the menu it opened
   const prev = steps[found - 1];
   const trigger = found > 0 && steps[found].role === "menuitem" && prev.do === "click" && !!prev.el?.inRow &&
     !prev.el.inDialog && found - 1 > fillAt;
-  const delAt = trigger ? found - 1 : found;
+  const delAt = cleanupAt >= 0 ? cleanupAt : trigger ? found - 1 : found;
   if (fillAt < 0) out.notes.push("the recording never types the test key's name: no create steps could be written");
 
   // sign-up screens: the first visit to each page, in words
@@ -525,6 +547,8 @@ export function phasesFromRecording(rows: RecRow[]): MusePhases {
         // left out for what it is called (Deepgram's "I know I can't access this key's secret again" box was). Only Copy
         // and Show are not steps (Show is the readKey's reveal), nor a second create press.
         if (s.do !== "click" || s.creates_key || /^(copy|show|reveal|view)\b/i.test(s.text ?? "")) continue;
+        // delete/remove/revoke wording after the mint is the revoke's row action, never a create step
+        if (DELETE_WORDING.test(s.text ?? "")) continue;
         const closes = /^(done|close|ok|got it)$/i.test(s.text ?? "");
         const box = s.el?.type === "checkbox";
         // an older recording has no phases, so only what is surely part of the dialog can be told from looking around
