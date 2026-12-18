@@ -55,6 +55,7 @@ import {
   revokeGate,
   revokeJobArgs,
   revokeTrusted,
+  revokeUnsupportedOf,
   rowTextIs,
   scrubKey,
   similarKnown,
@@ -848,6 +849,16 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }, onKey: (kid: string
 }
 
 // ---------------------------------------------------------------- revoke on the site
+/** Keep the ledger's `revokeUnsupported` note (the recipe's sentence) in step with the recipe, so `list` can say
+ * "cannot be revoked here" without resolving recipes. Writes only when it changes; touches nothing else. */
+export async function stampRevokeUnsupported(fl: Flow, e: Obj, sentence: string | null): Promise<void> {
+  if ((e.revokeUnsupported ?? null) === sentence) return;
+  await fl.ledger.update(e.id, (x) => {
+    if (sentence) x.revokeUnsupported = sentence;
+    else delete x.revokeUnsupported;
+  }).catch(() => {});
+}
+
 /** Revoke one key on its site: the decision table (§3.4), approvals, the row-scoped revoke job, then every copy. */
 export async function revokeRoute(h: Helper, b: Obj): Promise<Res> {
   return await revokeWith(h, b, false);
@@ -882,6 +893,22 @@ export async function revokeWith(
         }),
         reason: amb ? "ambiguous" : "not_found",
       }];
+    }
+    // A recipe that says the site can't delete its keys (`revoke.unsupported`): answer with its sentence now, before
+    // any approval, job, browser or store. Nothing else changes; the ledger row stays as it is (only a note that
+    // `list` shows). Not for a key already revoked (that answer is unchanged below).
+    if (e.status !== "revoked") {
+      const [recipe] = await resolveRecipe(e.site, { ...h.o.places, warn: () => {} });
+      const sentence = revokeUnsupportedOf(recipe);
+      await stampRevokeUnsupported(fl, e, sentence);
+      if (sentence) {
+        return [200, {
+          ...result("needs_human", { entry: e, site: e.site, action: "refused", notes: [sentence] }),
+          reason: "revoke_unsupported",
+          message: sentence,
+          key: keyFlags(e),
+        }];
+      }
     }
     const lastUsed = lastUsedMs(e);
     const breaks: string[] = [];

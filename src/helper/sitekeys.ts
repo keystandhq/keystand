@@ -7,7 +7,7 @@ import { KEY_RE, pyFull } from "../core/patterns.ts";
 import { dottedKeyFits, shortKeyFits } from "../core/injection.ts";
 import { maskFits, nameWhole, siteId, squash, structuralId } from "../core/rows.ts";
 import { type Known, type RowFacts } from "../core/similarity.ts";
-import { CONFIRM_TYPE_RE, isObj, renderRowText } from "../core/recipe/lint_v1.ts";
+import { CONFIRM_TYPE_RE, isObj, renderRowText, unsupportedProblem } from "../core/recipe/lint_v1.ts";
 import { minEngineFor, stripFreeText } from "../core/feed.ts";
 import { siteLabel } from "../core/labels.ts";
 import { needsRowConfirm, viaOf } from "../core/facts.ts";
@@ -337,6 +337,7 @@ export function revokeJobArgs(
 ): [Obj | null, number | null, string | null] {
   // the list the row was seen on, when the ledger kept one (per-account ids in the path), else the recipe's keysPage
   const listUrl = listUrlOf(e.siteRecord?.listUrl ?? (nameAlonePin(e) ? e.rehearsal.listUrl : null), recipe, key);
+  if (revokeUnsupportedOf(recipe)) return [null, null, "this site's keys cannot be revoked here"]; // never a job
   if (!recipe?.revoke || !(listUrl || recipe.keysPage)) {
     return [null, null, "recipe doesn't know how to revoke on this site yet"];
   }
@@ -427,6 +428,13 @@ export function managementOf(e: Obj): "managed" | "linked" | "tracked" {
   if (originOf(e) === "created" && g === "EXACT") return "managed";
   if (g === "EXACT" || g === "STRONG") return "linked";
   return "tracked";
+}
+
+/** The recipe's `revoke.unsupported` sentence (the site cannot delete this key; docs/recipes.md), or null. Only a sentence
+ * that passes lint is ever shown. */
+export function revokeUnsupportedOf(recipe: any): string | null {
+  const v = recipe?.revoke?.unsupported;
+  return typeof v === "string" && unsupportedProblem(v) === null ? v : null;
 }
 
 /** The flags `list --json` and the lifecycle envelopes carry (never a value). */
