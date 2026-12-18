@@ -6,6 +6,7 @@
 //   * the click happens once, never retried; the revoke needs the caller's approval (revoke_approval)
 //   * the key value is only used to compare with what the page shows; it is never printed
 import { listPageOf } from "./rows.ts";
+import { markNamed } from "./hopname.ts";
 import { revokesMany } from "../core/patterns.ts";
 import { declineBanners, type LayerPage } from "./layers.ts";
 import { type How, matchRows, nameWhole, squash } from "../core/rows.ts";
@@ -52,7 +53,8 @@ export interface RevokeSpec {
   rowOpen?: Hop | null;
   after?: { click: string | Hop }[] | null;
 }
-export type Hop = { text?: string; textRe?: string; selector?: string };
+/** `name` (recipe format 3's `icon:<name>`, src/playwright/hopname.ts): a control found by what it is called, for icon-only buttons. */
+export type Hop = { text?: string; textRe?: string; selector?: string; name?: string };
 
 export interface RevokeTarget {
   site: string;
@@ -504,6 +506,7 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
     scope.getByRole("button", { name: reOpen!, exact: false }).or(
       scope.getByRole("link", { name: reOpen!, exact: false }),
     );
+  const nameOpen = ro?.name ?? null;
   const rv = {
     ...t.revoke,
     rowButton: ro ? ro.text ?? null : names[0] ?? null,
@@ -539,7 +542,7 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
     if (rv.nativeConfirm != null && (expected.length < 4 || expected === "okay")) {
       return { status: "refused", reason: "the recipe's nativeConfirm text is too short to identify the prompt" };
     }
-    if (!rv.rowButton && !rv.rowButtonSelector && !reOpen) return need("the recipe names no row button");
+    if (!rv.rowButton && !rv.rowButtonSelector && !reOpen && !nameOpen) return need("the recipe names no row button");
     if ((rv.expire || rv.overlayConfirm || rv.inlineConfirm) && !o.label) {
       return need("this site's confirm is checked against the key's name, and there is none; nothing was pressed");
     }
@@ -663,7 +666,10 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
     // was found by: while the row shows no control, find and pin it again by the same rule. Nothing is pressed meanwhile.
     for (let t = 0; t < 4; t++) {
       const within = page.locator(sel(row.n));
-      const probe = reOpen
+      if (nameOpen) await markNamed(page, sel(row.n), nameOpen, `r${row.n}`);
+      const probe = nameOpen
+        ? page.locator(`[data-ks-name-hit="r${row.n}"]`)
+        : reOpen
         ? reCtl(within)
         : rv.rowButtonSelector
         ? within.locator(rv.rowButtonSelector)
@@ -683,7 +689,12 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
       await h.hover?.({ timeout: 2000 }).catch(() => {});
     }
     let btn: PwLocator;
-    if (reOpen) {
+    if (nameOpen) {
+      // a control found by its name in OUR row: exactly one, else nothing is pressed
+      const n = await markNamed(page, sel(row.n), nameOpen, `r${row.n}`);
+      if (n !== 1) return need(`${n} controls named ${nameOpen} in the row, not one`);
+      btn = page.locator(`[data-ks-name-hit="r${row.n}"]`);
+    } else if (reOpen) {
       const b = reCtl(inRow);
       if ((await b.count()) !== 1) {
         const f = await controlByFinder(page, row.n, o.label, false) ??
@@ -770,7 +781,10 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
     for (const r of now) {
       if (r.n === row.n || !alone) continue;
       const w = page.locator(sel(r.n));
-      const c = reOpen
+      if (nameOpen) await markNamed(page, sel(r.n), nameOpen, `r${r.n}`);
+      const c = nameOpen
+        ? page.locator(`[data-ks-name-hit="r${r.n}"]`)
+        : reOpen
         ? reCtl(w)
         : rv.rowButtonSelector
         ? w.locator(rv.rowButtonSelector)
@@ -1290,7 +1304,8 @@ function hopOf(v: unknown): Hop | null {
   if (!v || typeof v !== "object" || Array.isArray(v)) return null;
   const ks = Object.keys(v);
   const o = v as Record<string, unknown>;
-  return ks.length === 1 && ["text", "textRe", "selector"].includes(ks[0]) && typeof o[ks[0]] === "string" && o[ks[0]]
+  return ks.length === 1 && ["text", "textRe", "selector", "name"].includes(ks[0]) && typeof o[ks[0]] === "string" &&
+      o[ks[0]]
     ? { [ks[0]]: o[ks[0]] } as Hop
     : null;
 }
@@ -1344,6 +1359,11 @@ function aboutOurKey(w: { body: string; dialog: string }, row: PageRow, rows: Pa
 async function hopControl(page: PwPage, h: Hop, inDialog: boolean): Promise<{ el: PwLocator | null; n: number }> {
   const scope = inDialog ? page.locator(DIALOGS) : page.locator("body");
   let cand: PwLocator;
+  if (h.name) {
+    const n = await markNamed(page, inDialog ? DIALOGS : "body", h.name, "hop");
+    if (n !== 1) return { el: null, n };
+    return { el: page.locator('[data-ks-name-hit="hop"]'), n: 1 };
+  }
   if (h.selector) cand = scope.locator(h.selector);
   else {
     const name: string | RegExp = h.textRe ? new RegExp(h.textRe, "i") : h.text!;
