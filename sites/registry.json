@@ -1774,6 +1774,27 @@
       "evidence": [
         "recipes/supadata.json (Muse recording 2026-12-18; check GET https://api.supadata.ai/v1/me per https://docs.supadata.ai/api-reference/endpoint/account/me.md)"
       ]
+    },
+    "segmind": {
+      "domains": [
+        "segmind.com",
+        "platform.segmind.com",
+        "api.segmind.com"
+      ],
+      "reviewed": "2026-12-18",
+      "evidence": [
+        "recipes/segmind.json (Muse recording 2026-12-18; check GET https://api.segmind.com/v1/get-user-credits per https://docs.segmind.com/docs/get-started/authentication)"
+      ]
+    },
+    "browser-use": {
+      "domains": [
+        "browser-use.com",
+        "cloud.browser-use.com"
+      ],
+      "reviewed": "2026-12-18",
+      "evidence": [
+        "recipes/browser-use.json (Muse recording 2026-12-18, sign-up and keys page on cloud.browser-use.com)"
+      ]
     }
   }
 }
