@@ -2398,7 +2398,10 @@ async function listKeyRows(opts) {
           let cap = 1;
           if (known.siteKeyId && r.siteId) {
             if (r.siteId === known.siteKeyId) {
-              if (rows.filter((o) => o.siteId === r.siteId).length === 1) {
+              if (
+                rows.filter((o) => o.siteId === r.siteId).length === 1 &&
+                !(known.display && r.display && r.display !== known.display && !r.displayHalf)
+              ) {
                 return { index: r.index, score: 1, signals: ["site-id"] };
               }
               add(0.4, "site-id-shared");
@@ -2447,8 +2450,24 @@ async function listKeyRows(opts) {
       /* ks-similarity:end */
       const VOLT =
         /\b(?:just now|right now|(?:about |almost |over |less than )?(?:a few|an?|one|\d+)\s*(?:s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?|d|days?|w|wks?|weeks?|mo|mos|months?|y|yrs?|years?)\s+ago)\b/gi;
+      // a site that keeps a revoked key's row changes one word in it ("Revoked"): that word is not part of the row's identity
+      const GONE = typeof sim.goneWord === "string" && sim.goneWord
+        ? new RegExp(sim.goneWord.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi")
+        : null;
+      // the row's words without its controls' labels: a site that keeps a revoked key's row may drop the buttons
+      const fpText = (r) => {
+        // a site that keeps a revoked key's row changes its status column too: the row is then known by its mask and name
+        if (GONE) return `${r.display || ""}|${exactName(r) ? want.name : ""}`;
+        let t = String(r.el.innerText || r.text || "");
+        for (const b of r.el.querySelectorAll("button, [role=button]")) {
+          const w = String(b.innerText || "").trim();
+          if (w) t = t.replace(w, "");
+        }
+        return t;
+      };
       const fpOf = (text, display) => {
-        const t = String(text || "").replace(VOLT, "~").replace(/\s+/g, "") + "|" + String(display || "");
+        const t = String(GONE ? String(text || "").replace(GONE, "") : text || "").replace(VOLT, "~").replace(/\s+/g, "") +
+          "|" + String(display || "");
         let h = 0x811c9dc5;
         for (let i = 0; i < t.length; i++) {
           h ^= t.charCodeAt(i);
@@ -2475,7 +2494,7 @@ async function listKeyRows(opts) {
       // the rows' words and masks, how many siblings each has, and how many row-like elements the page holds: a row
       // added, removed or redrawn since the scoring is a different list
       snapOf = () => [
-        rows.map((r) => (r.el.isConnected ? fpOf(r.el.innerText || r.text, r.display) : "gone")),
+        rows.map((r) => (r.el.isConnected ? fpOf(fpText(r), r.display) : "gone")),
         rows.map((r) => (r.el.parentElement ? r.el.parentElement.children.length : -1)),
         document.querySelectorAll("tr, [role=row], li").length,
       ];
@@ -2518,7 +2537,7 @@ async function listKeyRows(opts) {
       };
       const scored = scoreRows(facts, known);
       const dec = decideMatch(scored);
-      const fps = rows.map((r) => fpOf(r.el.innerText || r.text, r.display));
+      const fps = rows.map((r) => fpOf(fpText(r), r.display));
       const shown = (i) => {
         const r = rows[i];
         const words = siteMask(

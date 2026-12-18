@@ -90,7 +90,10 @@ export function scoreRows(rows: RowFacts[], known: Known): Scored[] {
     let cap = 1;
     if (known.siteKeyId && r.siteId) {
       if (r.siteId === known.siteKeyId) {
-        if (rows.filter((o) => o.siteId === r.siteId).length === 1) {
+        if (
+          rows.filter((o) => o.siteId === r.siteId).length === 1 &&
+          !(known.display && r.display && r.display !== known.display && !r.displayHalf)
+        ) {
           return { index: r.index, score: 1, signals: ["site-id"] };
         }
         add(0.4, "site-id-shared");

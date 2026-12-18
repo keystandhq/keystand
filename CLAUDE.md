@@ -156,6 +156,9 @@ in that area.** Shortening here never loosens a rule there.
   score nothing for the name. The score is computed once per attempt, recorded on the key's history with its signals
   (`matched by similarity 0.xx`), never raised on a retry. Discovered, imported or adopted keys keep the site's own id plus
   a person's consent: similarity never replaces either.
+  A name the user or an agent chose (`--label`) is a normal signal now, no longer a veto (decided 2026-12-18): with the
+  name unique and the dates fitting it can reach 0.88 and delete without a question; without the dates it asks.
+  The ask's yes needs a one-time nonce the helper hands only to the terminal prompt, bound to that key and row.
 - Exactly one row pressed per revoke, re-scored right before the click (a list that changed, or a row that moved, refuses).
   No bulk control (select-all, delete selected, revoke all, a one-key site's regenerate) is ever pressed, at any score.
 - Confirm only in the dialog or page that belongs to that row and shows no other key. Native confirms: OK only on the

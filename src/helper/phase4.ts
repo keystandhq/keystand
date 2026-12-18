@@ -1008,10 +1008,28 @@ export async function revokeWith(
     const named = typeof b.profile === "string" && b.profile ? b.profile : null; // revoke --profile
     // A person at a real terminal said yes to the one row they were shown (the CLI sends this only after asking them, never
     // with --json, never from a flag or a setting): it covers the row with that fingerprint and no other.
-    const confirmFp =
-      b.terminal_confirm === true && typeof b.confirm_fp === "string" && /^[0-9a-f]{8}$/.test(b.confirm_fp)
-        ? b.confirm_fp
-        : null;
+    // It needs the one-time nonce the helper handed to the terminal prompt for THIS key and THIS row (below), once.
+    let confirmFp: string | null = null;
+    if (b.terminal_confirm === true) {
+      confirmFp = takeNonce(e.id, b.confirm_fp, b.confirm_nonce);
+      if (!confirmFp) {
+        return [200, {
+          ...result("needs_human", {
+            entry: e,
+            site: e.site,
+            error:
+              "the yes for this row is not valid (no terminal prompt asked for it, or it was used or has expired). Nothing was deleted",
+            human: human(
+              "Run this yourself in a terminal; it shows the row and asks you to type yes",
+              `keystand revoke ${e.id}`,
+            ),
+          }),
+          reason: "confirm_invalid",
+          key: flags,
+          blast,
+        }];
+      }
+    }
     const out = await revokeOnSite(
       h,
       fl,
@@ -1022,12 +1040,32 @@ export async function revokeWith(
       replaceOk,
       named,
       confirmFp,
+      b.tty === true,
     );
     if (bySetting) out[1].approval = `revoke approved by setting (${bySetting})`;
     return out;
   } finally {
     closeFlow(fl);
   }
+}
+
+// One-time yes tokens (nonces) for "Are you sure?" at a terminal: bound to one key and one row fingerprint, valid a few
+// minutes, used once. In memory only.
+const NONCES = new Map<string, { id: string; fp: string; exp: number }>();
+export function issueNonce(id: string, fp: string): string {
+  const now = Date.now();
+  for (const [k, v] of NONCES) if (v.exp < now) NONCES.delete(k);
+  const n = crypto.randomUUID();
+  NONCES.set(n, { id, fp, exp: now + 5 * 60_000 });
+  return n;
+}
+/** The row fingerprint a valid nonce covers, once; null for an unknown, used, expired or other key's/row's nonce. */
+export function takeNonce(id: string, fp: unknown, nonce: unknown): string | null {
+  if (typeof nonce !== "string" || typeof fp !== "string") return null;
+  const v = NONCES.get(nonce);
+  if (!v) return null;
+  NONCES.delete(nonce); // single use, even when it does not fit
+  return v.id === id && v.fp === fp && v.exp >= Date.now() ? fp : null;
 }
 
 /** The Chrome profile a key's revoke job is sent to: the one that made the key, while it is connected (else the
@@ -1048,9 +1086,10 @@ export async function revokeOnSite(
   siteOnly = false,
   named: string | null = null,
   confirmFp: string | null = null,
+  tty = false,
 ): Promise<Res> {
   const tr: { v: unknown } = { v: null };
-  return withTrace(await revokeOnSiteRun(h, fl, e, cwd, flags, blast, tr, siteOnly, named, confirmFp), tr.v);
+  return withTrace(await revokeOnSiteRun(h, fl, e, cwd, flags, blast, tr, siteOnly, named, confirmFp, tty), tr.v);
 }
 
 async function revokeOnSiteRun(
@@ -1064,6 +1103,7 @@ async function revokeOnSiteRun(
   siteOnly = false,
   named: string | null = null,
   confirmFp: string | null = null,
+  tty = false,
 ): Promise<Res> {
   const [recipe, meta] = await resolveRecipe(e.site, { ...h.o.places, warn: () => {} });
   const sr = e.siteRecord ?? {};
@@ -1190,7 +1230,11 @@ async function revokeOnSiteRun(
           : human("Pick the row yourself, in a terminal", `keystand match ${e.id} --pick`),
       }),
       reason: ask ? "confirm_match" : kind === "match-tie" ? "match_tie" : "match_none",
-      similar: sim,
+      // the row's fingerprint and the one-time nonce go only to the terminal prompt (the CLI asks for them with `tty`, a real
+      // TTY on both streams, a human driver, no --json); an agent's answer carries neither
+      similar: ask && tty && sim.top?.fp
+        ? { ...sim, confirm_nonce: issueNonce(e.id, sim.top.fp) }
+        : { ...sim, ...(sim.top ? { top: { ...sim.top, fp: null } } : {}) },
       key: flags,
       blast,
     }];
@@ -1303,7 +1347,14 @@ async function revokeOnSiteRun(
     display: d.display ?? null,
     key: { ...flags, status: "revoked" },
     blast,
-    ...(simMark ? { matchedBy: simMark, similar: d.similar } : {}),
+    ...(simMark
+      ? {
+        matchedBy: simMark,
+        similar: d.similar,
+        similarity: d.similar.top.score,
+        confirmed: confirmFp ? "person" : "none",
+      }
+      : {}),
   }];
 }
 

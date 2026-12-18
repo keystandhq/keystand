@@ -2,6 +2,8 @@
 // carries the ledger's facts (never a key), and a made key's similarity yes is not covered by any setting.
 import { assert, assertEquals } from "./_assert.ts";
 import { cleanSimilar } from "../../src/helper/pwjob.ts";
+import { forAgent } from "../../src/core/result.ts";
+import { issueNonce, takeNonce } from "../../src/helper/phase4.ts";
 import { revokeJobArgs, revokeTrusted, similarityPin } from "../../src/helper/sitekeys.ts";
 
 Deno.test("cleanSimilar keeps an action, scores, signal names, a fingerprint, words and a date, and nothing else", () => {
@@ -68,4 +70,34 @@ Deno.test("the job carries the ledger's facts for the score, and no setting stan
   for (const over of [{ origin: "discovered" }, { origin: "imported" }, { valueKnown: false }, { owner: "unknown" }]) {
     assertEquals(similarityPin({ ...e, ...over }), false, JSON.stringify(over));
   }
+});
+
+Deno.test("a nonce is for one key and one row, used once", () => {
+  const n = issueNonce("key-a", "0a1b2c3d");
+  assertEquals(takeNonce("key-b", "0a1b2c3d", n), null); // another key; and it is used up
+  assertEquals(takeNonce("key-a", "0a1b2c3d", n), null);
+  const m = issueNonce("key-a", "0a1b2c3d");
+  assertEquals(takeNonce("key-a", "ffffffff", m), null); // another row
+  const k = issueNonce("key-a", "0a1b2c3d");
+  assertEquals(takeNonce("key-a", "0a1b2c3d", k), "0a1b2c3d");
+  assertEquals(takeNonce("key-a", "0a1b2c3d", k), null); // replay
+  assertEquals(takeNonce("key-a", "0a1b2c3d", undefined), null);
+  assertEquals(takeNonce("key-a", undefined, "x"), null);
+});
+
+Deno.test("--json output never carries the row's fingerprint or the nonce", () => {
+  const out = forAgent({
+    hint: "x",
+    similar: { action: "ask", confirm_nonce: "n", top: { score: 0.5, fp: "0a1b2c3d", words: "w" } },
+    matchedBy: "matched by similarity 0.91 (signals: name)",
+    similarity: 0.91,
+    confirmed: "none",
+  });
+  assertEquals(out.similar.top.fp, null);
+  assert(!("confirm_nonce" in out.similar));
+  assertEquals([out.matchedBy, out.similarity, out.confirmed], [
+    "matched by similarity 0.91 (signals: name)",
+    0.91,
+    "none",
+  ]);
 });

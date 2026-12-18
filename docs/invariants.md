@@ -180,6 +180,15 @@ does them; the Playwright runner keeps the same recipe rules itself ([browser-ba
     the row's own words (masked), its date and the score, and asks "Are you sure?"; `yes` is sent with the row's
     fingerprint (its text without ticking times, and its mask) and covers the row with that fingerprint and no other;
     the page scores again and refuses if that row is no longer on top.
+  - A name chosen by the user or an agent (`--label`) is a normal signal, no longer a veto (decided 2026-12-18): name .5 +
+    unique .2 + created near the mint .1 + only new row .05 + never used .03 = 0.88 deletes without a question
+    (`tests/deno/similarity_test.ts` pins it); without the dates it is 0.7 and asks.
+  - The yes below the threshold needs a one-time nonce: the helper issues it, with the row's fingerprint, only to the
+    CLI's terminal prompt (`tty`: stdin and stdout are terminals, a human driver, no `--json`), bound to the key id and
+    that fingerprint, valid 5 minutes, used once. `terminal_confirm` with no valid nonce is `needs_human`
+    (`confirm_invalid`). `--json`/agent output carries neither the fingerprint nor the nonce (`forAgent`). A client that
+    sets `tty` itself is the same trust as `terminal_yes`: the helper cannot see a terminal. The revoke result carries
+    `similarity` (the score), `matchedBy` and `confirmed` (`person` or `none`).
   - The score is computed once per revoke attempt, never raised on a retry, and a failed revoke is not retried. The
     key's history (`revoke row chosen`, `revoke row not chosen`, `match scored by similarity`) and the revoke result's
     `matchedBy` carry `matched by similarity 0.xx (signals: ...)` so proofs made before and after this rule can be told

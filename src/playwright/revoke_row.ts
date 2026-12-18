@@ -185,7 +185,8 @@ function ledgerPin(
     return { row, how: [Object.keys(ident)[0], "strong"], present: true };
   };
   return {
-    rowText: "rowText" in ident ? ident.rowText : null,
+    // with the similarity rule no substring of a name stands for our row (a lookalike still shows it after ours is gone)
+    rowText: !a.similar && "rowText" in ident ? ident.rowText : null,
     similar: !!a.similar,
     loggedOut: (page) =>
       callEngine<boolean>(page as unknown as RevokePage, engine, "looksLikeLogin", null).catch(() => false),
@@ -193,9 +194,38 @@ function ledgerPin(
       if (a.similar) {
         // the similarity rule (docs/invariants.md "Revoke"): every row is scored; nothing here vetoes by name. Before a
         // press the page scores them all again; the row must be the one first chosen, or nothing is pressed.
-        if (!strict) return { row: null, how: ["similarity", "none"], present: rows.length > 0 };
+        if (!strict) {
+          // before a row is chosen: is there a list to score. After: is the row that was chosen (its fingerprint) still the
+          // best match on the page; another row, even a lookalike, is not our row still being there
+          const chosen = seen.similar?.top?.fp;
+          if (!chosen || !rows.length) return { row: null, how: ["similarity", "none"], present: rows.length > 0 };
+          const l = await callEngine<Row>(page as unknown as RevokePage, engine, "listKeyRows", {
+            click: {
+              ...ident,
+              dry: true,
+              name: a.name || null,
+              similar: { ...a.similar, confirmFp: chosen, goneWord: a.goneStatus ?? null },
+            },
+          }).catch(() => null);
+          if (l?.pinned !== true) return { row: null, how: ["similarity", "none"], present: false };
+          // our row is still there (a site that keeps a revoked key's row says so in it: the caller reads that row)
+          const at = await (page as unknown as { evaluate<T>(f: () => T): Promise<T> }).evaluate(() => {
+            const p = document.querySelector("[data-ks-pinned]");
+            if (!p) return [];
+            return Array.from(document.querySelectorAll("[data-ks-row]"))
+              .filter((e) => e === p || e.contains(p) || p.contains(e))
+              .map((e) => Number(e.getAttribute("data-ks-row")));
+          }).catch(() => [] as number[]);
+          const row = at.length === 1 ? rows.find((x) => x.n === at[0]) : undefined;
+          return { row: row ?? null, how: ["similarity", "strong"], present: true };
+        }
         const r = await callEngine<Row>(page as unknown as RevokePage, engine, "listKeyRows", {
-          click: { ...ident, dry: true, name: a.name || null, similar: a.similar },
+          click: {
+            ...ident,
+            dry: true,
+            name: a.name || null,
+            similar: { ...a.similar, goneWord: a.goneStatus ?? null },
+          },
         }).catch(() => null);
         if (!r) return none("the page could not be read", true, strict);
         const rep = (r.similar ?? null) as SimilarReport | null;

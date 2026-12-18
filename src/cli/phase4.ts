@@ -697,7 +697,17 @@ export async function cmdRevoke(
       c.home,
       "POST",
       "/p4/revoke",
-      { id: e.id, cwd: Deno.cwd(), yes: true, ...namedProfile(f), ...(ttyYes ? { terminal_yes: true } : {}) },
+      {
+        id: e.id,
+        cwd: Deno.cwd(),
+        yes: true,
+        ...namedProfile(f),
+        ...(ttyYes ? { terminal_yes: true } : {}),
+        // a real terminal on both streams, a human driver, no --json: only then does the helper hand over what a yes needs
+        ...(!asJson && driverOf(f) === "human" && Deno.stdin.isTerminal() && Deno.stdout.isTerminal()
+          ? { tty: true }
+          : {}),
+      },
       300_000,
     );
   } catch (x) {
@@ -726,7 +736,7 @@ export async function cmdRevoke(
   }
   // Not sure enough which row is this key (the similarity rule, docs/invariants.md "Revoke"): nothing was deleted. Only a
   // person at a real terminal can say yes, for this one row; an agent, --json or a pipe gets needs_human with the command.
-  if (st === 200 && r.reason === "confirm_match" && r.similar?.top?.fp) {
+  if (st === 200 && r.reason === "confirm_match" && r.similar?.top?.fp && r.similar?.confirm_nonce) {
     if (!asJson && driverOf(f) === "human" && Deno.stdin.isTerminal() && Deno.stdout.isTerminal()) {
       const t = r.similar.top;
       c.out(`Not sure which row on ${e.site} is this key (${Math.round(t.score * 100)}% alike). The row:`);
@@ -737,7 +747,15 @@ export async function cmdRevoke(
           c.home,
           "POST",
           "/p4/revoke",
-          { id: e.id, cwd: Deno.cwd(), yes: true, ...namedProfile(f), terminal_confirm: true, confirm_fp: t.fp },
+          {
+            id: e.id,
+            cwd: Deno.cwd(),
+            yes: true,
+            ...namedProfile(f),
+            terminal_confirm: true,
+            confirm_fp: t.fp,
+            confirm_nonce: r.similar.confirm_nonce,
+          },
           300_000,
         );
         r = r && typeof r === "object" ? r : {};

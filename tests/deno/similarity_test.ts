@@ -42,6 +42,12 @@ Deno.test("the site's own id, one row, is decisive; another row's id caps the sc
   assert(two.every((x) => x.score < 1));
 });
 
+Deno.test("the site's id on a row whose mask is another key's is not decisive: capped at 0.3", () => {
+  const k = { ...known, siteKeyId: "key_abc123", display: "sk-ab••••cd34" };
+  const [s] = scoreRows([{ index: 0, siteId: "key_abc123", display: "sk-zz••••yy99" }], k);
+  assert(s.score <= 0.3 && !s.signals.includes("site-id"), JSON.stringify(s));
+});
+
 Deno.test("a mask the site shows: equal adds, different caps, half adds less", () => {
   const k = { ...known, display: "sk-ab••••cd34" };
   const [a, b, c] = scoreRows([
@@ -59,6 +65,23 @@ Deno.test("our name alone, random and rehearsed, is high; with a near mint date 
   assertEquals(s.score, 0.85);
   assertEquals(top([{ ...ours, createdAt: null }]).action, "delete");
   assert(scoreRows([ours], known)[0].score >= 0.95);
+});
+
+Deno.test("a name chosen by the user or an agent (--label) is a normal signal: with dates it deletes, without it asks", () => {
+  // decided 2026-12-18: no longer a veto; the same scoring as a generated name, minus the generated/rehearsal bonuses
+  const k: Known = { name: "prod-key", mintedAt: Date.UTC(2026, 11, 18, 12) };
+  const row: RowFacts = {
+    index: 0,
+    nameExact: true,
+    nameWhole: true,
+    nameDrawn: true,
+    createdAt: k.mintedAt,
+    lastUsed: 0,
+  };
+  const d = top([row], k);
+  assertEquals([d.action, d.top!.score], ["delete", 0.88]);
+  assertEquals(top([{ ...row, lastUsed: null }], k).top!.score, 0.85);
+  assertEquals(top([{ ...row, createdAt: null, lastUsed: null }], k).action, "ask");
 });
 
 Deno.test("a name the user chose and nothing else: asks, not deletes", () => {
