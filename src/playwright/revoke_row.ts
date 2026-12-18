@@ -6,6 +6,7 @@
 // name anywhere in the row, the mask, the only new row, the only row; the first tool that points at one row wins. The
 // page work after that is runRevoke's (revoke.ts): the press inside that row, menu, confirm (dialog, inline, Deepgram's
 // overlay, typed, native, a confirm page, an expiry) and the proof on a fresh load. There is one implementation of it.
+import { revokeAuto } from "./revoke_auto.ts";
 import { ListTracer } from "./listtrace.ts";
 import { urlOn } from "../core/pyurl.ts";
 import { decide, type Known, type Pick, type RowEvidence, stillOurs, words } from "../core/rowfind.ts";
@@ -19,6 +20,7 @@ import {
   runRevoke,
 } from "./revoke.ts";
 import type { PwPage } from "./run.ts";
+import { type RevokeWhy, whyOfReason } from "../core/revoke_why.ts";
 
 /** Just what is used of a page. */
 export interface RevokePage {
@@ -72,6 +74,13 @@ export interface RevokeArgs {
   sure?: boolean;
   /** where the new row was in the list at the mint (the diff-at-creation record), when the ledger kept it */
   position?: { index: number; count: number } | null;
+  /** the recipe's delete method. Absent: the recipe's named controls (runRevoke, below). "auto": the engine reads our row
+   * and picks the control itself (revoke_auto.ts; decided 2026-12-19). The recipe chooses; nothing here guesses. */
+  method?: string | null;
+  /** method auto: the site's own delete words, when they are not English */
+  words?: string[] | null;
+  /** method auto: the proof route a recording saw work (the list page it reloaded, our row gone, the delete request) */
+  proof?: { list?: string | null; gone?: string | null; request?: string | null } | null;
 }
 
 /** What the finder used for the row that was pressed (metadata only: tool names, a score). */
@@ -101,16 +110,32 @@ export type RevokeOutcome =
     confirmLost?: boolean;
     /** an expiry was confirmed: revoked is false until the helper has seen the key answer 401 twice */
     expireSet?: boolean;
+    /** why it is not (yet) revoked: one code of src/core/revoke_why.ts (logging only) */
+    why?: RevokeWhy;
   }
   | {
     error: string;
-    errorInfo: { kind: string; step: number | null; action: string; candidates?: string[]; found?: FoundReport };
+    errorInfo: {
+      kind: string;
+      step: number | null;
+      action: string;
+      candidates?: string[];
+      found?: FoundReport;
+      /** why it stopped: one code of src/core/revoke_why.ts (logging only) */
+      why?: RevokeWhy;
+      /** method auto: which method ran, and the names of the controls it saw (words only) */
+      method?: string;
+      controls?: string[];
+    };
   };
 
-const fail = (kind: string, error: string): RevokeOutcome => ({
+const fail = (kind: string, error: string, why?: RevokeWhy): RevokeOutcome => ({
   error,
-  errorInfo: { kind, step: null, action: "revoke" },
+  errorInfo: { kind, step: null, action: "revoke", ...(why ? { why } : {}) },
 });
+
+/** How many revokes each method ran in this process (tests: a recipe without `method` never loads the auto module). */
+export const DISPATCHED = { named: 0, auto: 0 };
 
 /** Runs one engine function (extension/engine.js) in the page. A string is an expression to Playwright, so the call is
  * built here; it goes through the debugger, not as eval in the page, so the page's CSP does not apply. */
@@ -125,7 +150,7 @@ type Row = any;
 
 /** Everything one row holds, each piece on its own: its text, every text node, and the labels, titles, data attributes,
  * values and link targets of the elements in it. Read in the page; nothing leaves the runner but tool names. */
-async function evidence(page: PwPage, rows: PageRow[]): Promise<RowEvidence[]> {
+export async function evidence(page: PwPage, rows: PageRow[]): Promise<RowEvidence[]> {
   const p = page as unknown as { evaluate<T, A>(f: (a: A) => T, a: A): Promise<T> };
   const got = await p.evaluate((ns: number[]) =>
     ns.map((n) => {
@@ -239,6 +264,13 @@ export async function revokeRow(page: RevokePage, engine: string, a: RevokeArgs)
   if (!a.siteKeyId && !a.display && !a.rowText && !a.name) {
     return fail("revoke-refused", "Refused to revoke: nothing to find the row by");
   }
+  // The recipe picks the method, before anything runs. No `method`: the recipe's named controls, below, as always.
+  if (a.method != null) {
+    if (a.method !== "auto") return fail("revoke-refused", "Refused to revoke: unknown revoke method", "refused");
+    DISPATCHED.auto++;
+    return await revokeAuto(page, engine, a);
+  }
+  DISPATCHED.named++;
   if (a.mode != null && a.mode !== "page") return fail("revoke-refused", "Refused to revoke: unknown revoke mode");
   const revoke: RevokeSpec = {
     rowButton: a.rowButton,
@@ -315,13 +347,15 @@ export async function revokeRow(page: RevokePage, engine: string, a: RevokeArgs)
     ...(found ? { found } : {}),
   };
   const proof = r.proof ? { proof: r.proof } : {};
+  // why it stopped, as one fixed code (src/core/revoke_why.ts): logging only, nothing below reads it
+  const why = whyOfReason(r.status, r.reason, seen.verdict);
   if (r.status === "revoked") return { revoked: true, ...proof, ...out };
-  if (r.status === "wrong-key") return fail("wrong-key", `Not confirmed: ${r.reason}`);
+  if (r.status === "wrong-key") return fail("wrong-key", `Not confirmed: ${r.reason}`, why);
   if (r.status === "already-gone") return { revoked: false, alreadyGone: true, ...out };
-  if (r.status === "unverified") return { revoked: false, unverified: true, ...proof, ...out };
+  if (r.status === "unverified") return { revoked: false, unverified: true, ...proof, ...out, why };
   if (r.status === "expire-set") return { revoked: false, expireSet: true, ...out };
-  if (r.status === "needs-login") return fail("needs-login", "Got sent to a login page mid-flow");
-  if (r.status === "refused") return fail("revoke-refused", `Refused to revoke: ${r.reason}`);
+  if (r.status === "needs-login") return fail("needs-login", "Got sent to a login page mid-flow", why);
+  if (r.status === "refused") return fail("revoke-refused", `Refused to revoke: ${r.reason}`, why);
   if (r.status === "needs-human" && seen.verdict && seen.verdict !== "pick") {
     // nothing was pressed. A low-probability match asks once; a tie lists the candidates; no row at all means the list
     // did not load (a loaded one is "already gone", above)
@@ -338,9 +372,10 @@ export async function revokeRow(page: RevokePage, engine: string, a: RevokeArgs)
         action: "revoke",
         ...(seen.verdict === "tie" ? { candidates: seen.candidates } : {}),
         ...(found ? { found } : {}),
+        why,
       },
     };
   }
   // runRevoke's reasons are fixed words; anything else is a browser error, cut short
-  return fail("step-failed", String(r.reason ?? "the revoke did not finish").replace(/\s+/g, " ").slice(0, 200));
+  return fail("step-failed", String(r.reason ?? "the revoke did not finish").replace(/\s+/g, " ").slice(0, 200), why);
 }
