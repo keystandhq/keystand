@@ -1842,6 +1842,46 @@
         "https://docs.roboflow.com/api-reference/authentication",
         "live look 2026-12-18: app.roboflow.com, API at api.roboflow.com; NEEDS MAINTAINER REVIEW"
       ]
+    },
+    "pulumi": {
+      "domains": [
+        "pulumi.com"
+      ],
+      "reviewed": "2026-12-19",
+      "evidence": [
+        "https://www.pulumi.com/docs/reference/service-rest-api/",
+        "recipes/pulumi.json (docs-only; not yet replayed)"
+      ]
+    },
+    "valyu": {
+      "domains": [
+        "valyu.ai"
+      ],
+      "reviewed": "2026-12-19",
+      "evidence": [
+        "https://docs.valyu.ai/api-reference/overview",
+        "recipes/valyu.json (docs-only; not yet replayed)"
+      ]
+    },
+    "asana": {
+      "domains": [
+        "asana.com"
+      ],
+      "reviewed": "2026-12-19",
+      "evidence": [
+        "https://developers.asana.com/docs/personal-access-token",
+        "recipes/asana.json (docs-only; not yet replayed)"
+      ]
+    },
+    "linkup": {
+      "domains": [
+        "linkup.so"
+      ],
+      "reviewed": "2026-12-19",
+      "evidence": [
+        "https://docs.linkup.so/pages/documentation/endpoints/account/balance",
+        "recipes/linkup.json (docs-only; not yet replayed)"
+      ]
     }
   }
 }
