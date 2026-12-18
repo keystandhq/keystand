@@ -787,8 +787,8 @@ Deno.test("key page: 'What is X?' first, topic tags, a neutral safety label that
     assertEquals(label(air), "Key tested");
     assert(/<p class="does-meta">\d{4}-\d{2}-\d{2} on /.test(air), "the recipe's own test date and its domains");
     assert(air.includes("<li>Relational database</li>"), "tags come from the site's own description");
-    const apify = await read(out, "get/tavily/index.html");
-    assertEquals(await lvl("tavily"), "minted");
+    const apify = await read(out, "get/comet/index.html");
+    assertEquals(await lvl("comet"), "minted");
     assertEquals(label(apify), "Steps tested");
     const none = await read(out, "get/stripe/index.html");
     assertEquals(label(none), "No tested recipe yet");
