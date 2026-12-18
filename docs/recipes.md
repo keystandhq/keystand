@@ -301,6 +301,29 @@ page with one confirm button). Both are engine 12 (`ENGINE_FEATURES`: `revoke.mo
   checks and delivers it to the same places and only then clears the old key's copies. A failed revoke makes no key; a
   failed create after the revoke is reported (`keystand add <site>`), never retried. `get` of such a site never uses
   `create`.
+
+### Regenerate-only sites (regenerate is rotate)
+
+Decided 2026-12-18: for a site with ONE key per account whose only way to change the key is a Regenerate or Roll button
+(no delete, no name field: Twelve Data, Comet, GNews), Keystand treats regenerate as rotate. Engine 14
+(`ENGINE_FEATURES`: `oneKey / regenerate`); the Playwright runner implements it, a paired extension refuses it before
+anything is clicked.
+
+- `oneKey: true` with `regenerate {url?, button, confirm?, nativeConfirm?, keySelector?}` and no `create`, no `revoke`.
+  `button` is the Regenerate control; with `confirm` it only opens a dialog and the dialog's `confirm` is the one mint
+  click, else the button is; `nativeConfirm` (instead of `confirm`) answers a native `confirm()` OK only when its text
+  contains that string, and only in this run; `keySelector` is the one element that shows the new key.
+- The recipe's own `steps` still only read the existing key (`readKey.existing`). `keystand get` never presses
+  Regenerate.
+- `keystand rotate <id>` writes the pending rotation row (mode `regenerate`), presses once (the mint click: the site
+  kills the old key by its own rule), reads the new key, checks it, then checks the OLD value fails the recipe's `check`
+  (the proof; with no check or no readable copy the site's rule is noted instead), delivers to the same stores and only
+  then clears the old key's copies. A read that fails after the press is reported and never retried
+  (`keystand add <site>`). A refusal before the run (no approval, extension browser, a profile choice) leaves the old
+  key active.
+- `keystand revoke <id>` refuses with `no_delete_regenerate_only` before any approval: regenerating replaces a key, it
+  doesn't remove one. It never presses Regenerate.
+
 - A `readKey.existing` run records the page's one row as the key's row (`siteRecord.rowBy: siteKeyId`, confidence
   `strong`, `matchedBy: existing-key`) when the page lists exactly one row with a site key id, so a revoke can find it
   and `revoke_approval trusted_own` can apply. The site's own key shape (the job's `keyRegex`) is masked in every row

@@ -29,6 +29,21 @@ export interface Revoke {
 }
 
 /** engine 12: how a one-key site's key is made for a rotation (the old one is revoked first) */
+/** engine 14: a one-key site whose only way to change the key is a Regenerate button (no delete, no name field).
+ * `keystand rotate` presses it once (the mint click); the old key dies by the site's own rule. */
+export interface Regenerate {
+  url?: string;
+  /** the Regenerate button (when `confirm` is set this only opens the dialog) */
+  button: Label;
+  /** the confirm button in the dialog the button opens: the one mint click */
+  confirm?: Label;
+  /** a native confirm()'s text, answered OK only for this exact text on the mint click */
+  nativeConfirm?: string;
+  /** the one element that holds the new key (else the page is read as a create run reads it) */
+  keySelector?: string;
+  note?: string;
+}
+
 export interface Create {
   url: string;
   nameSelector?: string;
@@ -58,6 +73,8 @@ export interface RecipeMeta {
   /** engine 12: one active key per account; rotate revokes the old key, then creates the new one (create) */
   oneKey?: true;
   create?: Create;
+  /** engine 14: one key per account, changed only by a Regenerate button; `keystand rotate` presses it, revoke refuses */
+  regenerate?: Regenerate;
   /** the helper makes the key's label fit a form that takes only lowercase letters, digits and underscore */
   labelFormat?: "snake";
   account?: { page?: string; url?: string; field?: string; note?: string } | null;

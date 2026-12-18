@@ -406,6 +406,14 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }, onKey: (kid: string
     if (!b.new) return [400, { error: "create is only for a new key" }];
     const [cr, why] = createRecipe(recipe);
     if (!cr) return [400, { error: why }];
+    // a regenerate-only site's rotation is Playwright-only; the extension refuses it, unstarted (nothing was pressed)
+    if (recipe.regenerate && !pwBrowser) {
+      return [409, {
+        error:
+          `${site}: regenerating the key runs only through Playwright: keystand pair playwright. Nothing was clicked`,
+        kind: "regenerate_needs_playwright",
+      }];
+    }
     recipe = cr;
   }
   // The Cloudflare token creator goes only to the recovery store (Keychain / secret-tool), never to .env or another
@@ -882,6 +890,23 @@ export async function revokeWith(
         }),
         reason: amb ? "ambiguous" : "not_found",
       }];
+    }
+    // a regenerate-only site (recipe.oneKey + regenerate): the site has no delete. Pressing Regenerate replaces the key,
+    // it doesn't remove one, so a revoke never presses it. Refused before any approval is asked.
+    if (e.status !== "revoked") {
+      const [rrecipe] = await resolveRecipe(e.site, { ...h.o.places, warn: () => {} });
+      if (rrecipe?.oneKey === true && rrecipe.regenerate) {
+        return [200, {
+          ...result("error", {
+            entry: e,
+            site: e.site,
+            error: `${e.site} has no delete: its only way to change the key is Regenerate, which replaces the key ` +
+              `rather than removing it. Nothing was clicked. To replace it: keystand rotate ${e.id}`,
+          }),
+          reason: "no_delete_regenerate_only",
+          key: keyFlags(e),
+        }];
+      }
     }
     const lastUsed = lastUsedMs(e);
     const breaks: string[] = [];

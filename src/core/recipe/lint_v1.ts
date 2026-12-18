@@ -89,6 +89,7 @@ export const TOP_KEYS = new Set([
   "apiSteps",
   "oneKey",
   "create",
+  "regenerate",
   "labelFormat",
 ]);
 // docs/agent-sign-in.md: how an agent may sign in (no password routes)
@@ -167,6 +168,8 @@ export const REVOKE_KEYS = new Set([
 ]);
 /** `create` (engine 12): how a one-key site's key is made for a rotation (revoke first, then create). */
 export const CREATE_KEYS = new Set(["url", "nameSelector", "submit", "keySelector", "note"]);
+/** `regenerate` (engine 14): a one-key site changed only by a Regenerate button. */
+export const REGENERATE_KEYS = new Set(["url", "button", "confirm", "nativeConfirm", "keySelector", "note"]);
 export const ACCOUNT_KEYS = new Set(["page", "url", "field", "note"]);
 export const VERIFIED_KEYS = new Set(["level", "at", "notes"]);
 
@@ -1017,7 +1020,32 @@ export function lintTail(c: Ctx): void {
       ], (w) => w.endsWith("Selector"));
     }
   }
-  if (r.oneKey === true) {
+  // engine 14: a site with no delete, only a Regenerate button (docs/recipes.md "Regenerate-only sites")
+  const rg = r.regenerate;
+  if (rg !== undefined && rg !== null) {
+    if (!isObj(rg)) E.push("regenerate: must be an object");
+    else {
+      for (const k of sortedDiff(rg, REGENERATE_KEYS)) E.push(`regenerate: unknown field '${k}'`);
+      needUrl(c, "regenerate.url", rg.url, false);
+      for (const k of ["button", "confirm"]) {
+        if (k === "confirm" && (rg.confirm === undefined || rg.confirm === null)) continue;
+        const prob = labelProblem(rg[k]);
+        if (!truthy(rg[k]) || prob) E.push(`regenerate.${k}: ${prob || "required (the button's label)"}`);
+      }
+      if (rg.nativeConfirm !== undefined && rg.nativeConfirm !== null) {
+        if (!isStr(rg.nativeConfirm) || plen(rg.nativeConfirm) < 4 || plen(rg.nativeConfirm) > 200) {
+          E.push("regenerate.nativeConfirm: the prompt's text (4 to 200 characters)");
+        } else if (truthy(rg.confirm)) E.push("regenerate.nativeConfirm: not with confirm (one or the other)");
+      }
+      if (rg.keySelector !== undefined && rg.keySelector !== null) {
+        const sp = rowSelectorProblem(rg.keySelector);
+        if (sp) E.push(`regenerate.keySelector: ${sp}`);
+      }
+    }
+    if (r.oneKey !== true) E.push("regenerate: only with oneKey: true");
+    if (isObj(cr)) E.push("regenerate: not with create (a site has one way to change its key)");
+    if (isObj(rv)) E.push("regenerate: not with a revoke block (a regenerate-only site has no delete)");
+  } else if (r.oneKey === true) {
     if (!isObj(cr)) E.push("oneKey: needs a create block (how the key is made after the old one is revoked)");
     if (!isObj(rv)) E.push("oneKey: needs a revoke block (the old key is revoked first)");
   } else if (isObj(cr)) {
