@@ -311,6 +311,9 @@ export const UNGATED: string[] = [
   // Playwright runner only; an engine that does not know it opens keysPage, finds no row and refuses the revoke
   // the helper answers a revoke with this sentence before any job exists: no engine runs it
   "revoke.unsupported",
+  // read by the Playwright runner at the mint and filled into the check by the helper; an extension is given the URL,
+  // value and headers already resolved, so no engine reads it
+  "check.vars",
   "revoke.openVia",
   "revoke.listSelector",
   // v1 step fields every engine reads (action itself is core; a value gate may still apply)

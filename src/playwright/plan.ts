@@ -59,6 +59,8 @@ export interface PwPlan {
   /** the permission labels a get may ask for, and the default set (checkPerms) */
   permsAllowed: string[];
   perms: string[];
+  /** check.vars: non-secret values read from the page after the mint by their label words */
+  checkVars?: Record<string, { from: "page" | "url"; near?: string; match?: string }>;
   steps: PwStep[];
   /** step numbers the Playwright runner cannot do yet (sign-in codes, permission checkboxes, frame chains...) */
   unsupported: { i: number; what: string }[];
@@ -219,9 +221,22 @@ export function planRecipe(r: RecipeV2): PwPlan {
       : {}),
     permsAllowed: ((r as any).permsAllowed as string[] | undefined) ?? [],
     perms: ((r as any).perms as string[] | undefined) ?? [],
+    ...checkVarsOf((r as any).check?.vars),
     steps,
     unsupported,
   };
+}
+
+function checkVarsOf(v: any): Pick<PwPlan, "checkVars"> {
+  if (!v || typeof v !== "object") return {};
+  const out: NonNullable<PwPlan["checkVars"]> = {};
+  for (const [n, d] of Object.entries(v as Record<string, any>)) {
+    const match = typeof d?.match === "string" && d.match ? d.match : undefined;
+    if (d?.from === "page" && typeof d.near === "string" && d.near) {
+      out[n] = { from: "page", near: d.near, ...(match ? { match } : {}) };
+    } else if (d?.from === "url" && match) out[n] = { from: "url", match };
+  }
+  return Object.keys(out).length ? { checkVars: out } : {};
 }
 
 function rowFindOf(v: any): Pick<PwPlan, "rowFind"> {

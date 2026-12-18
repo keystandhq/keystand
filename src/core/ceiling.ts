@@ -88,12 +88,21 @@ export function checkDomains(recipe: Obj | null | undefined): string[] {
 }
 
 const TENANT_TPL = /^https:\/\/(?:\$\{([A-Z_][A-Z0-9_]*)\}|\$([A-Z_][A-Z0-9_]*))\.([a-z0-9.-]+)(?=[/?#]|$)/;
+// `https://{var:ref}.supabase.co/...`: the one label is a per-key value read from the page at the mint (short letters,
+// digits, dash), under a root the recipe itself lists in `domains`
+const VAR_TENANT_TPL = /^https:\/\/\{var:[A-Za-z][A-Za-z0-9]*\}\.([a-z0-9.-]+)(?=[/?#]|$)/;
 const LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
 /** check.url's template names a tenant host: `https://$TENANT_VAR.<root>/...`, the var on TENANT_ENV for that root and
  * the root itself one of `domains`. Returns the root, else null. */
 export function tenantRoot(rawUrl: unknown, domains: string[]): string | null {
   if (typeof rawUrl !== "string") return null;
+  const vm = rawUrl.match(VAR_TENANT_TPL);
+  if (vm) {
+    const host = "x." + vm[1];
+    const stand = "https://" + host + rawUrl.slice(vm[0].length).replace(/\{key\}/g, "x0");
+    return domains.includes(vm[1]) && urlOn(stand, [host]) ? vm[1] : null;
+  }
   const m = rawUrl.match(TENANT_TPL);
   if (!m) return null;
   const name = m[1] || m[2], root = m[3];
@@ -105,7 +114,11 @@ export function tenantRoot(rawUrl: unknown, domains: string[]): string | null {
 
 /** Lint: check.url is on the domains, or a tenant template on one of them. */
 export function checkUrlTemplateOk(rawUrl: unknown, domains: string[]): boolean {
-  return urlOn(rawUrl, domains) || tenantRoot(rawUrl, domains) !== null;
+  if (urlOn(rawUrl, domains) || tenantRoot(rawUrl, domains) !== null) return true;
+  // a per-key value (`{var:appId}`) in the host: the captured value is letters, digits, dash and underscore, so it fills
+  // part of one label; with a stand-in there the host must still be on the recipe's own domains
+  return typeof rawUrl === "string" && /\{(?:var:[A-Za-z][A-Za-z0-9]*|key)\}/.test(rawUrl) &&
+    urlOn(rawUrl.replace(/\{var:[A-Za-z][A-Za-z0-9]*\}/g, "x0").replace(/\{key\}/g, "x0"), domains);
 }
 
 /** Run time: may a check send a key to `url` (already expanded from `rawUrl`)? On the ceiling-capped domains, or the

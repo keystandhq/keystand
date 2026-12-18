@@ -22,6 +22,7 @@ import { type Flow, Project, projectRoot, setOn, storeEnv } from "../helper/flow
 import { Secret, StoreError, StoreStatus } from "../helper/stores/base.ts";
 import { STORES } from "../helper/stores/registry.ts";
 import { checkKeyUnlessBlocked } from "../helper/blockguard.ts";
+import { checkCtxOf } from "../helper/check.ts";
 import { parseDuration, Rotator } from "../helper/rotate.ts";
 import { describeRewired, findRefs } from "../helper/oprefs.ts";
 import * as facts from "../core/facts.ts";
@@ -1376,7 +1377,7 @@ function rotator(c: Ctx, fl: Flow, f: Flags, recipes: Obj): Rotator {
       const recipe = recipes[e.site] ?? (await resolveRecipe(e.site, { ...c.places, warn: () => {} }))[0];
       if (!recipe?.check) return null;
       const s = await fl.readKey(e.id);
-      return s ? await checkKeyUnlessBlocked(c.places, e.site, recipe, s.revealStr()) : null;
+      return s ? await checkKeyUnlessBlocked(c.places, e.site, recipe, s.revealStr(), undefined, checkCtxOf(e)) : null;
     },
     revoke: async (e) => {
       if (e.apiMinted === "cloudflare") {

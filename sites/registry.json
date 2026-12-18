@@ -4,7 +4,8 @@
   "sites": {
     "algolia": {
       "domains": [
-        "algolia.com"
+        "algolia.com",
+        "algolia.net"
       ],
       "reviewed": "2026-12-05",
       "evidence": [
@@ -369,7 +370,8 @@
     },
     "supabase": {
       "domains": [
-        "supabase.com"
+        "supabase.com",
+        "supabase.co"
       ],
       "reviewed": "2026-12-05",
       "evidence": [
@@ -379,7 +381,8 @@
     },
     "supabase-publishable": {
       "domains": [
-        "supabase.com"
+        "supabase.com",
+        "supabase.co"
       ],
       "reviewed": "2026-12-15",
       "evidence": [
@@ -389,7 +392,8 @@
     },
     "supabase-secret": {
       "domains": [
-        "supabase.com"
+        "supabase.com",
+        "supabase.co"
       ],
       "reviewed": "2026-12-15",
       "evidence": [

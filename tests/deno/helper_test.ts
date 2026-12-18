@@ -711,7 +711,9 @@ Deno.test("CHECK_HOSTS (baked into the helper) = the static hosts of first-party
     const r = JSON.parse(await Deno.readTextFile(`${ROOT}/recipes/${e.name}`));
     // A check whose note starts PENDING names an endpoint that no longer resolves: no dead host is baked in.
     if (String(r.check?.note ?? "").startsWith("PENDING")) continue;
-    if (r.check?.url && !r.check.url.includes("$")) hosts.add(new URL(r.check.url).hostname);
+    if (r.check?.url && !r.check.url.includes("$") && !r.check.url.includes("{var:")) {
+      hosts.add(new URL(r.check.url).hostname);
+    }
   }
   assertEquals([...CHECK_HOSTS].sort(), [...hosts].sort());
 });

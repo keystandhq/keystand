@@ -211,12 +211,12 @@ Sites without one still work as they are.
   the library like `envVar`), `keysPage`, `loginPatterns`, `loginCookie` (name; presence only), `reauthPatterns` (≤ 10
   URL parts or page text), `signIn {sso?: [google|github|microsoft], emailCode?: {from, since?}}` (how an agent may sign
   in on a login page: [agent-sign-in.md](agent-sign-in.md); ignored by older engines, which wait for the human, so not
-  ENGINE-gated), `expiry {days}`, `check {url, header, value, method?, body?, headers?}` (a free validity endpoint, on
+  ENGINE-gated), `expiry {days}`, `check {url, header, value, method?, body?, headers?, vars?}` (a free validity endpoint, on
   `domains`; it must refuse a made-up key of the recipe's shape with 401/403: `learn finish` probes it and refuses to
   save one that answers 2xx, and `keystand recipe probe-check <site>` checks a saved one. `headers`: at most 4 extra
   fixed request headers an API requires, e.g. Runway's `{"X-Runway-Version": "2024-11-06"}`; names
   `[A-Za-z][A-Za-z0-9-]{1,40}` and never one the client or `check.header` sets (Authorization, Cookie, Host, Content-_,
-  User-Agent, Origin, Sec-_, ...), values literal (letters, digits, spaces and `. _ : / = , ; + -`, at most 100): no
+  User-Agent, Origin, Sec-_, ...), values literal (letters, digits, spaces and `. _ : / = , ; + -`, at most 100, or `{var:name}`): no
   `{key}`, no `$ENV`; the key goes only in `header`/`value`),
   `revoke {rowButton, rowButtonSelector?, rowText?, menuItem?, confirmButton?, nativeConfirm?, mode?, confirmPageText?}`
   (or alone `revoke {unsupported}`: [A site that cannot delete its keys](#a-site-that-cannot-delete-its-keys))
@@ -268,6 +268,27 @@ A **site the registry doesn't list** (a site you taught yourself) keeps the doma
 getting keys work, but it gets **no automatic key check**: a check sends a stored key, and only the registry says where
 a site's API really is. Its keys read as validity unknown. (The one exception is the probe before a learned recipe with
 a `check` is saved: it sends a made-up key, never a stored one.)
+
+**Per-key values in checks.** A check may need facts that differ per account. All of them are non-secret, never printed
+or logged, and the key still goes only to the recipe's own domains (the ceiling is checked on the filled-in URL).
+
+- `{key}` may sit in `check.url`'s path or query (MapTiler `?key={key}`, Algolia `/1/keys/{key}`), percent-encoded,
+  never in the scheme or host.
+- `{profileEmail}` in `check.value` (also inside `{b64(...)}`, e.g. Upstash's `Basic {b64({profileEmail}:{key})}`): the
+  email of the Chrome profile the get ran under. The helper records it on the key's ledger row (`checkEmail`) only when
+  the recipe's check names it; with none known the check sends nothing and says unknown.
+- `check.vars` (at most 3): `{appId: {from: "page", near: "Application ID", match?: "[A-Z0-9]{10}"}}` reads a short
+  value (letters, digits, `_`, `-`, 4 to 64 characters) from the page the mint left, as the word after the label words
+  `near` (with no `match` it must contain a digit); `{ref: {from: "url", match: "/project/([a-z]{20})(?:/|$)"}}` takes
+  the first capture group from the page address. The Playwright runner reads them right after the key is read; a
+  value it cannot read is left out, never guessed. The helper stores them on the row as `checkVars`. Use `{var:appId}`
+  in `check.url` (host label, path or query), in `check.value` and in `check.headers` values. Lint: every `{var:x}` is
+  declared, every declared var is used, and the host template (with a stand-in for each var) is on the recipe's
+  `domains`; under a multi-tenant root (`supabase.co`) the var is the whole one label before the root
+  (`https://{var:ref}.supabase.co/...`). The Keystand extension does not capture vars yet: a key it made has none,
+  and its check says unknown until `keystand check` finds the value (a Playwright get records it).
+- A host with a var in it is never baked into the helper (`CHECK_HOSTS`): the extension calls it, with the URL, value
+  and headers already filled in by the helper.
 
 **Env vars in checks.** `check.url`, `check.value` (also inside `{b64(...)}`), `check.body` and `check.headers` may name
 only the env vars on `CHECK_ENV_ALLOW` (`ATLASSIAN_SITE`, `ATLASSIAN_EMAIL`): non-secret values a person sets. Lint (v1

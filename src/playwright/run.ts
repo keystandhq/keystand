@@ -9,6 +9,7 @@
 //   * the key never leaves memory through this module's results: only length and a masked form are returned; the caller
 //     takes the value once with result.takeKey()
 import { findKeyRow } from "./row_finder.ts";
+import { readCheckVars } from "./checkvars.ts";
 import { DESTRUCTIVE_RE } from "../core/patterns.ts";
 import { urlOn } from "../core/pyurl.ts";
 import { defaultLabel } from "../core/labels.ts";
@@ -111,6 +112,8 @@ export interface RunResult {
   /** the site's own id for the new key, read from the create response that carried our label (only when the page read
    * failed and that response gave the key): a pointer for the ledger's siteKeyIdHint, never a row identity */
   siteKeyIdHint?: string;
+  /** non-secret values read from the page for the recipe's check (check.vars): short letters/digits only */
+  checkVars?: Record<string, string>;
   /** report only, after a mint: could the new key's row and delete control be found by its name? */
   rehearsal?: { found: boolean; url: string } | null;
   /** what was in the way when the run failed (counts and fixed words only; src/core/layers.ts) */
@@ -770,6 +773,13 @@ async function runPlanInner(
       if (stopped) throw new NativeStop(stopped);
       if (log.at(-1)?.note === "canary-stop") return done("canary-ok");
     }
+    // non-secret values the recipe's check needs (check.vars), read from the page the mint left: names of fields, never the key
+    let checkVars: Record<string, string> | null = null;
+    if (minted && key && plan.checkVars) {
+      const text = await (page as unknown as { evaluate(f: () => string): Promise<string> })
+        .evaluate(() => document.body?.innerText ?? "").catch(() => "");
+      checkVars = readCheckVars(text, plan.checkVars, page.url());
+    }
     let pin: RowPin | null = null;
     if (minted && key && engine) {
       pin = await pinRows(
@@ -796,6 +806,7 @@ async function runPlanInner(
           pin,
           ...(rehearsal ? { rehearsal } : {}),
           ...(siteKeyIdHint ? { siteKeyIdHint } : {}),
+          ...(checkVars ? { checkVars } : {}),
         }
         : {},
     );

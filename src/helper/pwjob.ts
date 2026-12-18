@@ -526,6 +526,7 @@ export async function pwMint(
           },
         }
         : {}),
+      ...(d.checkVars && typeof d.checkVars === "object" ? { checkVars: d.checkVars } : {}),
       ...(typeof d.siteKeyIdHint === "string" && SITE_KEY_ID_RE.test(d.siteKeyIdHint)
         ? { siteKeyIdHint: d.siteKeyIdHint }
         : {}),
