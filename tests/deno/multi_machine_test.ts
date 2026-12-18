@@ -286,7 +286,8 @@ both("multi: an adopted row needs a human pick before revoke or rotate", async (
   assertEquals(ident, null);
   assert(prob!.includes(`match ${e.id} --pick`));
   const gate = revokeGate(e, { driver: "human", lastUsed: null, breaks: [], yes: true, typed: "revoke" });
-  assertEquals([gate.allow, gate.reason], [false, "confirm_row"]);
+  // 2026-12-18 (docs/revoke-simple.md): revoke no longer waits for a human pick; rotate still does (below)
+  assertEquals(gate.allow, true);
   const rot = new Rotator(await flowOf(w), {
     mint: () => {
       throw new Error("no mint");
