@@ -4,7 +4,7 @@ import { assert, assertEquals } from "./_assert.ts";
 import { loadScreens } from "./_screens.ts";
 import { parseLines, type Snap, toLines } from "../../src/playwright/snapshot.ts";
 import { classifyScreen, SCREEN_KINDS } from "../../src/playwright/screen.ts";
-import { PLAIN_AWAY, ReachRefused, RECOVER_ACTS } from "../../src/playwright/reach.ts";
+import { PLAIN_AWAY, PressFailed, ReachRefused, RECOVER_ACTS } from "../../src/playwright/reach.ts";
 import { errorFor } from "../../tools/pw_job.ts";
 import {
   allowed,
@@ -628,4 +628,19 @@ Deno.test("recovery: over every fixture: only its own acts, no navigation, no pr
       assertEquals(d.move, null, f.name);
     }
   }
+});
+
+Deno.test("recovery: a press that could not be made says why in one fixed word, and nothing from the page reaches the log", async () => {
+  const snap = page(['heading "Welcome" (dialog)', '[1] button "Close" (dialog "Welcome")']);
+  const run = (e: Error) => runReach({ look: () => Promise.resolve(snap), act: () => Promise.reject(e) }, REC());
+  const a = await run(new PressFailed("cover-has-form"));
+  assertEquals([a.stop, a.why], ["press-failed", "cover-has-form"]);
+  assertEquals(
+    reachDetail("fallback", 1, a),
+    "where=fallback step=1 moves=0 end=press-failed on=blocked-by-cover kinds=none why=cover-has-form",
+  );
+  // anything that is not one of the fixed words (a Playwright message with a selector in it) is just "other"
+  const b = await run(new Error('locator("button >> text=Secret Name") timed out'));
+  assertEquals(b.why, "other");
+  assertEquals((await run(new PressFailed("Secret Name of a Control"))).why, "other");
 });

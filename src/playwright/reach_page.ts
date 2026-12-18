@@ -5,7 +5,7 @@
 import { urlOn } from "../core/pyurl.ts";
 import { nameOf } from "./name_of.ts";
 import type { CoverResult } from "./cover.ts";
-import { type ReachIO, type ReachMove, ReachRefused } from "./reach.ts";
+import { PressFailed, type ReachIO, type ReachMove, ReachRefused } from "./reach.ts";
 import { type Snap, type SnapPage, takeSnapshot, words } from "./snapshot.ts";
 
 interface Loc {
@@ -20,6 +20,7 @@ export interface ReachPage extends SnapPage {
   getByRef?(ref: string): Loc;
   goto(url: string, o?: { waitUntil?: string; timeout?: number }): Promise<unknown>;
   waitForTimeout(ms: number): Promise<void>;
+  keyboard?: { press(key: string): Promise<void> };
 }
 
 export interface PageIOOpts {
@@ -43,7 +44,7 @@ export function pageIO(page: () => ReachPage, o: PageIOOpts): ReachIO {
     look: () => takeSnapshot(page(), { tag: true, prefer: o.prefer, budgetMs: o.budgetMs ?? 2500 }),
     async act(m: ReachMove, snap: Snap) {
       const p = page();
-      if (!urlOn(p.url(), o.domains)) throw new Error("off the recipe's domains");
+      if (!urlOn(p.url(), o.domains)) throw new PressFailed("off-domain");
       if (m.act === "goto-keys") {
         if (!o.keysPage || !urlOn(o.keysPage, o.domains)) throw new Error("no keys page on the recipe's domains");
         const go = () => p.goto(o.keysPage!, { waitUntil: "domcontentloaded" });
@@ -51,29 +52,39 @@ export function pageIO(page: () => ReachPage, o: PageIOOpts): ReachIO {
         return;
       }
       const n = m.node;
-      if (!n?.ref) throw new Error("the control has no handle");
+      if (!n?.ref) throw new PressFailed("no-handle");
       // a ref or a tag is letters and digits only: nothing from the page is put into a selector
-      if (!/^[a-z0-9]{1,12}$/i.test(n.ref)) throw new Error("the control's handle is not one");
+      if (!/^[a-z0-9]{1,12}$/i.test(n.ref)) throw new PressFailed("no-handle");
       const el = snap.source === "aria"
         ? (p.getByRef ? p.getByRef(n.ref) : p.locator(`aria-ref=${n.ref}`))
         : p.locator(`[data-ks-snap="${n.ref}"]`);
-      if (await el.count() !== 1) throw new Error("the control is gone");
+      if (await el.count().catch(() => 0) !== 1) throw new PressFailed("gone");
       if (snap.source === "dom" && (n.role === "button" || n.role === "link" || n.role === "menuitem") && el.evaluate) {
         // look again before the press: the same control, saying the same words
         const said = words(await el.evaluate(nameOf as (el: unknown) => string));
-        if (said !== n.name) throw new Error("the control changed");
+        if (said !== n.name) throw new PressFailed("changed");
       }
       const press = () => (m.act === "tick" ? el.check({ timeout: 5000 }) : el.click({ timeout: 5000 }));
       try {
         await press();
-      } catch (e) {
+      } catch {
         // the press was not made (Playwright presses nothing on a control it cannot reach). Before giving up, ask the
         // resolver what covers it: a cover it cleared means ONE more try, so the control is still pressed once at most;
         // a banner that only offers accept is a person's.
         const r = o.cover ? await o.cover(el).catch(() => null) : null;
         if (r?.refused === "only-accept") throw new ReachRefused("banner-accept-only");
-        if (!r?.cleared) throw e;
-        await press();
+        if (r?.cleared) {
+          try {
+            return await press();
+          } catch { /* the fallback below, then the fixed word */ }
+        }
+        // a dialog's own close control that cannot be pressed (something of the dialog's lies on it, or it never holds
+        // still): Escape is the same request to the same dialog. The loop then looks again: no change ends it.
+        if (m.act === "close" && p.keyboard) {
+          await p.keyboard.press("Escape");
+          return;
+        }
+        throw new PressFailed(r ? `cover-${r.refused ?? "left"}` : "not-pressable");
       }
     },
     async settle() {

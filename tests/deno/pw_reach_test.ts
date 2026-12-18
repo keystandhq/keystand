@@ -462,7 +462,8 @@ g('tgo').onclick=()=>{window.__mkt=g('mkt').checked;g('t').remove()};</script>`,
         ["tos", "mkt", "age"].map((i) => (document.getElementById(i) as HTMLInputElement | null)?.checked)
       );
     // nothing is ticked without the settings, and nothing without the person's own 18+ consent
-    for (const settings of [{}, { sign_up: true, accept_terms: true }, { age_confirmed: true }]) {
+    const partial: Record<string, boolean>[] = [{}, { sign_up: true, accept_terms: true }, { age_confirmed: true }];
+    for (const settings of partial) {
       await withSite({ "/keys": html }, async (page) => {
         const r = await runPlan(page, recipe(), { mode: "canary", stepTimeoutMs: 3000, engineLoop: SHADOW(settings) });
         assertEquals(await boxes(page), [false, false, false], JSON.stringify(settings));
@@ -537,6 +538,37 @@ pwTest({
       const r = await runPlan(page, RECIPE(), { mode: "canary", stepTimeoutMs: 2000, engineLoop: ON });
       assertEquals(r.human, "screen-payment");
       assertEquals(await clicksOf(page), []);
+    });
+  },
+});
+
+pwTest({
+  name:
+    "recovery (shadow): a first-run dialog whose own close control cannot be pressed is closed with Escape; one that ignores Escape ends as press-failed with a fixed word, nothing else pressed",
+  ignore: !HAVE,
+  async fn() {
+    // shaped like a 1.0.38 run's words (welcome dialog over a tokens page: would close, the press failed). The dialog's
+    // backdrop is a sibling that also lies over the dialog's own X: nothing in it can be clicked.
+    const dialog = (esc: boolean) =>
+      `<div id=bd style="position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.4)"></div>
+<div id=wd role=dialog aria-modal=true aria-label="Welcome" style="position:fixed;left:80px;top:60px;width:420px;height:220px;z-index:50;background:#fff">
+<h2>Welcome to your new workspace</h2><p>Take a quick look around.</p><button aria-label="Close">×</button></div>
+${
+        esc
+          ? `<script>document.addEventListener('keydown',e=>{if(e.key==='Escape'){document.getElementById('wd').remove();document.getElementById('bd').remove()}})</script>`
+          : ""
+      }`;
+    await withSite({ "/keys": `${REC}${KEYS}${dialog(true)}` }, async (page) => {
+      const r = await runPlan(page, RECIPE(), { mode: "canary", stepTimeoutMs: 3000, engineLoop: SHADOW() });
+      assertEquals(r.status, "canary-ok", JSON.stringify(r.log));
+      assertEquals(await clicksOf(page), ["Create API Key"]);
+      assert(/^where=fallback step=0 moves=1 /.test(r.engineReach![0]), r.engineReach![0]);
+    });
+    await withSite({ "/keys": `${REC}${KEYS}${dialog(false)}` }, async (page) => {
+      const r = await runPlan(page, RECIPE(), { mode: "canary", stepTimeoutMs: 3000, engineLoop: SHADOW() });
+      assertEquals(r.status, "error");
+      assertEquals(await clicksOf(page), []);
+      assert(/ end=(no-change|press-failed) /.test(r.engineReach![0] + " "), r.engineReach![0]);
     });
   },
 });

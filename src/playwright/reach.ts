@@ -90,6 +90,14 @@ export class ReachRefused extends Error {
   }
 }
 
+/** Thrown by the loop's hands when a press could not be made: `why` is one fixed word for the dev log (never page text). */
+export class PressFailed extends Error {
+  constructor(readonly why: string) {
+    super(why);
+  }
+}
+const WHY = /^[a-z][a-z-]{1,30}$/;
+
 /** Stops that are a person's to act on: a run in `on` mode ends with needs_human naming the kind. */
 export const HUMAN_STOPS: ReadonlySet<ReachStop> = new Set<ReachStop>([
   "captcha",
@@ -478,6 +486,8 @@ export interface ReachResult {
   conf: number;
   /** which setting held a move back */
   setting?: string;
+  /** press-failed: one fixed word for why (gone, changed, not-pressable, cover-has-form, cover-no-control...) */
+  why?: string;
 }
 
 /** The loop. At most `max` moves (never more than MAX_MOVES); the screen must change after each; no move twice. */
@@ -500,7 +510,9 @@ export async function runReach(io: ReachIO, ctx: ReachCtx, max = MAX_MOVES): Pro
     try {
       await io.act(d.move, snap);
     } catch (e) {
-      return end(e instanceof ReachRefused ? e.stop : "press-failed");
+      if (e instanceof ReachRefused) return end(e.stop);
+      const why = e instanceof PressFailed && WHY.test(e.why) ? e.why : "other";
+      return { ...end("press-failed"), why };
     }
     moves.push({ kind: d.kind, act: d.move.act, rule: d.move.rule });
     if (d.move.act === "choose" && d.move.node) memo.chosen.push(d.move.node.name);
@@ -517,5 +529,7 @@ export async function runReach(io: ReachIO, ctx: ReachCtx, max = MAX_MOVES): Pro
 /** The dev log's words for a loop's run: fixed words and counts only. */
 export function reachDetail(where: "start" | "fallback", step: number, r: ReachResult): string {
   const kinds = [...new Set(r.moves.map((m) => m.kind))].slice(0, 6).join("+") || "none";
-  return `where=${where} step=${step} moves=${r.moves.length} end=${r.stop} on=${r.kind} kinds=${kinds}`.slice(0, 200);
+  return `where=${where} step=${step} moves=${r.moves.length} end=${r.stop} on=${r.kind} kinds=${kinds}${
+    r.why ? ` why=${r.why}` : ""
+  }`.slice(0, 200);
 }

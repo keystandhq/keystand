@@ -191,6 +191,11 @@ decision of 2026-12-18 ([invariants](invariants.md), "What a sign-up asks": an e
 
 Never a create, delete, pay or accept-all control, in any mode.
 
+A dialog's own close control that cannot be pressed (after the covered-control resolver had its turn) gets one Escape
+instead: the same request to the same dialog; if the screen does not change the loop ends. A press that could not be
+made is recorded with one fixed word (`why=gone`, `changed`, `not-pressable`, `cover-has-form`, `cover-no-control`,
+`cover-still-covered`, `off-domain`, `other`), never the control's name.
+
 `on` adds: going to the recipe's keys page from an unknown page, the stop that names a person's screen, and the loop
 before step 0 of a plain recipe (`plainReach`: steps before the create click are only goto, wait, plain click and fill,
 none optional; 83 of 118 recipes when measured at 1.0.37's lock).
