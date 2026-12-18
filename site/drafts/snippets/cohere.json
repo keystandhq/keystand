@@ -1,6 +1,0 @@
-{
-  "site": "cohere",
-  "snippet": null,
-  "errors": null,
-  "why": "Python list-models example shows cohere.Client() with no documented env var for Python; CO_API_KEY use only verified for Go."
-}

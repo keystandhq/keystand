@@ -90,7 +90,9 @@ const sync=()=>{ if (!document.querySelector('tr[data-k]') && document.getElemen
 sync();
 let cur=null;
 document.querySelectorAll('tr[data-k] button.del').forEach(b=>b.onclick=()=>{ cur=b.closest('tr').dataset.k; dlg.style.display='block'; });
-cf&&(cf.onclick=()=>{ localStorage.pressed=(localStorage.pressed||'')+cur+','; gone.push(cur); localStorage.gone=JSON.stringify(gone); dlg.style.display='none'; document.querySelector('tr[data-k="'+cur+'"]').remove(); sync(); });
+cf&&(cf.onclick=()=>{ localStorage.pressed=(localStorage.pressed||'')+cur+','; gone.push(cur); localStorage.gone=JSON.stringify(gone); dlg.style.display='none'; document.querySelector('tr[data-k="'+cur+'"]').remove(); sync(); if (${
+    o.broken ? "true" : "false"
+  }) document.body.innerHTML='<p>Something went wrong</p>'; });
 </script>`;
 
 async function run(html: string, extra: Record<string, unknown> = {}) {
@@ -322,5 +324,95 @@ pwTest({
       await s.close();
       await Deno.remove(dir, { recursive: true }).catch(() => {});
     }
+  },
+});
+
+// e2b: the keys list only draws after the sidebar link "API keys" is clicked from the console root; a plain load or reload
+// of that address shows no list. `stay`: the row is still there after the delete.
+const consoleHtml = (stay: boolean, delayMs = 0) =>
+  `<!doctype html><title>console</title><nav><a href=# id=side>API keys</a></nav><div id=main></div>
+<div id=dlg role=dialog style="display:none"><p>Delete this key?</p><button id=cf>Delete key</button></div>
+<script>
+const gone=JSON.parse(localStorage.gone||'[]');
+side.onclick=(e)=>{ e.preventDefault(); main.innerHTML='<h1>API Keys</h1><table><tbody>'+
+ (gone.length&&!${stay}?'':'<tr><td class=c></td><td><button class=del aria-label="Delete">Delete</button></td></tr>')+
+ '<tr><td>production</td><td><button class=del2 aria-label="Delete">Delete</button></td></tr></tbody></table>';
+ const c=main.querySelector('.c'); if(c){ setTimeout(()=>{c.textContent='${NAME}';}, ${delayMs}); }
+ const b=main.querySelector('.del'); if(b) b.onclick=()=>{ dlg.style.display='block'; };
+ const o=main.querySelector('.del2'); if(o) o.onclick=()=>{ localStorage.other='1'; };
+};
+cf.onclick=()=>{ localStorage.pressed=(localStorage.pressed||'')+'ours,'; gone.push('ours'); localStorage.gone=JSON.stringify(gone); dlg.style.display='none'; const tr=main.querySelector('.c')?.closest('tr'); if(tr&&!${stay}) tr.remove(); };
+</script>`;
+
+async function runConsole(html: string) {
+  const dir = await Deno.makeTempDir({ prefix: "keystand-pw-" });
+  const s = await launchFresh(dir);
+  try {
+    // deno-lint-ignore no-explicit-any
+    const page = s.page as any;
+    // deno-lint-ignore no-explicit-any
+    await page.context().route("https://demo.test/**", (r: any) => {
+      return r.fulfill({ status: 200, contentType: "text/html; charset=utf-8", body: html });
+    });
+    const out = await revokeRow(page, (await loadEngineSource())!, {
+      url: "https://demo.test/console",
+      domains: ["demo.test"],
+      name: NAME,
+      rowButton: "Delete",
+      confirmButton: "Delete key",
+      openVia: "API keys",
+    });
+    const pressed: string | null = await page.evaluate(() => localStorage.getItem("pressed")).catch(() => null);
+    const other: string | null = await page.evaluate(() => localStorage.getItem("other")).catch(() => null);
+    return { out, pressed, other };
+  } finally {
+    await s.close();
+    await Deno.remove(dir, { recursive: true }).catch(() => {});
+  }
+}
+
+pwTest({
+  name: "simple revoke: e2b: the keys list is reached by the sidebar link; the proof reload goes there again: revoked",
+  ignore: !HAVE,
+  async fn() {
+    const { out, pressed, other } = await runConsole(consoleHtml(false));
+    assert("revoked" in out && out.revoked, JSON.stringify(out));
+    assertEquals([pressed, other], ["ours,", null]);
+  },
+});
+
+pwTest({
+  name: "simple revoke: e2b: the row is still on the list after the delete: a failure, never 'revoked'",
+  ignore: !HAVE,
+  async fn() {
+    const { out, pressed } = await runConsole(consoleHtml(true));
+    assert(!("revoked" in out && out.revoked) && !("unverified" in out && out.unverified), JSON.stringify(out));
+    assertEquals(pressed, "ours,");
+  },
+});
+
+pwTest({
+  name: "simple revoke: linear: the row's words arrive 700 ms after the row: scored on the name, no question",
+  ignore: !HAVE,
+  async fn() {
+    const { out, pressed } = await runConsole(consoleHtml(false, 700));
+    assert("revoked" in out && out.revoked, JSON.stringify(out));
+    assertEquals(pressed, "ours,");
+    assert("found" in out && out.found?.clear === true && out.found.tools.includes("name-whole"), JSON.stringify(out));
+  },
+});
+
+pwTest({
+  name:
+    "simple revoke: deepinfra: the list draws 3 s late: waited for, then the row is deleted (never 'no row looks like it')",
+  ignore: !HAVE,
+  async fn() {
+    const html = fake([["theirs", "production"], ["ours", NAME]]).replace(
+      "</script>",
+      "box.style.display='none'; setTimeout(()=>{box.style.display='';},3000);</script>",
+    );
+    const { out, pressed } = await run(html);
+    assert("revoked" in out && out.revoked, JSON.stringify(out));
+    assertEquals(pressed, "ours,");
   },
 });

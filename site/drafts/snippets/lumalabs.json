@@ -1,6 +1,0 @@
-{
-  "site": "lumalabs",
-  "snippet": null,
-  "errors": null,
-  "why": "Only generation calls (paid) were shown in the Python SDK docs; no read-only call, and auth_token env handling was shown only as os.environ.get(LUMA_AGENTS_API_KEY) inside the constructor. Error classes shown (AuthenticationError for 401) but no literal text."
-}
