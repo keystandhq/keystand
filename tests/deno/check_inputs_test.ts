@@ -361,3 +361,10 @@ Deno.test("keystand check says valid for each site once its check can be built; 
     await Deno.remove(home, { recursive: true }).catch(() => {});
   }
 });
+
+Deno.test("readNear: a table header 'Public Key | Secret Key' before the dialog does not hide the value", () => {
+  const pk = "pk-lf-12345678-1234-1234-1234-123456789abc"; // made up
+  const m = "pk-lf-[A-Za-z0-9-]{20,60}";
+  const text = `Note\nPublic Key\nSecret Key\nks-test\n\nSecret Key\nsk-lf-made-up\nPublic Key\n${pk}\nHost`;
+  assertEquals(readNear(text, "Public Key", m), pk);
+});

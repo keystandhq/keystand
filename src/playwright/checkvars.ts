@@ -9,22 +9,30 @@ const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** The token that follows `near` (after spaces, colons or a line break): the first word, if it is a safe value and
  * (`match` anchored, else) has a digit in it. Null otherwise: never a guess. */
 export function readNear(text: string, near: string, match?: string): string | null {
-  let m: RegExpMatchArray | null;
+  let all: RegExpMatchArray[];
   try {
-    m = text.match(new RegExp(`${esc(near)}[\\s:=\\-]{0,12}([A-Za-z0-9][A-Za-z0-9_-]{3,63})(?![A-Za-z0-9_-])`, "i"));
+    // every occurrence of the label, not just the first: a table header ("Public Key | Secret Key") can come before the
+    // dialog that shows the value
+    all = [
+      ...text.matchAll(
+        new RegExp(`${esc(near)}[\\s:=\\-]{0,12}([A-Za-z0-9][A-Za-z0-9_-]{3,63})(?![A-Za-z0-9_-])`, "gi"),
+      ),
+    ];
   } catch {
     return null;
   }
-  const v = m?.[1] ?? null;
-  if (!v || !SAFE.test(v)) return null;
-  if (match) {
-    try {
-      return new RegExp(`^(?:${match})$`).test(v) ? v : null;
-    } catch {
-      return null;
-    }
+  for (const m of all) {
+    const v = m[1] ?? null;
+    if (!v || !SAFE.test(v)) continue;
+    if (match) {
+      try {
+        if (new RegExp(`^(?:${match})$`).test(v)) return v;
+      } catch {
+        return null;
+      }
+    } else if (/\d/.test(v)) return v;
   }
-  return /\d/.test(v) ? v : null;
+  return null;
 }
 
 /** The value in the page's address: the first capture group of `match`, if it is a safe value. */
