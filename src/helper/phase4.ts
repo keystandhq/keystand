@@ -1271,7 +1271,9 @@ async function revokeOnSiteRun(
           ? "the best row on the site is only a low-probability match for this key. Are you sure? Nothing was deleted"
           : kind0 === "match-tie"
           ? "several rows on the site match this key equally well. Nothing was deleted"
-          : "could not load the keys list on the site, so no row was looked at. Nothing was deleted",
+          : /did not load|still loading|masked/i.test(String(r.error ?? ""))
+          ? "could not load the keys list on the site, so no row was looked at. Nothing was deleted"
+          : "no row on the site looks like this key; the keys list was drawn, but nothing was matched. Nothing was deleted",
         human: ask
           ? human("Answer the one question: are you sure this row is the key", `keystand revoke ${e.id} --yes --sure`)
           : human("Pick the row yourself, in a terminal", `keystand match ${e.id} --pick`),
