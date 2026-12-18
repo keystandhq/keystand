@@ -70,9 +70,9 @@ Deno.test("playwright gmail: the newest message from the sender, within the wind
     row("vercel", "Your Vercel security code", "Your code is 111111", 40), // too old
     row("other", "Code 999999", "x", 1), // other sender
   ];
-  assertEquals(codeFromRows(rows, { from: "vercel", since: 5 }, now), "482913");
-  assertEquals(codeFromRows(rows, { from: "vercel", since: 1 }, now), null);
-  assertEquals(codeFromRows(rows, { from: "nobody", since: 5 }, now), null);
+  assertEquals(codeFromRows(rows, { from: "vercel", since: 5, after: now - 600_000 }, now), "482913");
+  assertEquals(codeFromRows(rows, { from: "vercel", since: 1, after: now - 600_000 }, now), null);
+  assertEquals(codeFromRows(rows, { from: "nobody", since: 5, after: now - 600_000 }, now), null);
   const mail = (email: string, name: string, code: string) => ({
     emails: [email],
     name,
@@ -82,16 +82,28 @@ Deno.test("playwright gmail: the newest message from the sender, within the wind
   });
   // the display name never counts, nor a look-alike domain
   for (const e of ["x@evil.example", "x@example.com.evil.example", "x@evil-example.example"]) {
-    assertEquals(codeFromRows([mail(e, "example", "111222")], { from: "example.com", since: 5 }, now), null, e);
-    assertEquals(codeFromRows([mail(e, "example.com", "111222")], { from: "example.com", since: 5 }, now), null, e);
+    assertEquals(
+      codeFromRows([mail(e, "example", "111222")], { from: "example.com", since: 5, after: now - 600_000 }, now),
+      null,
+      e,
+    );
+    assertEquals(
+      codeFromRows([mail(e, "example.com", "111222")], { from: "example.com", since: 5, after: now - 600_000 }, now),
+      null,
+      e,
+    );
   }
   assertEquals(
-    codeFromRows([mail("a@mail.example.com", "x", "111222")], { from: "example.com", since: 5 }, now),
+    codeFromRows(
+      [mail("a@mail.example.com", "x", "111222")],
+      { from: "example.com", since: 5, after: now - 600_000 },
+      now,
+    ),
     "111222",
   );
   // two different matching senders: no guess
   const two = [mail("a@example.com", "a", "111222"), mail("b@example.com", "b", "333444")];
-  assertEquals(codeFromRows(two, { from: "example.com", since: 5 }, now), null);
+  assertEquals(codeFromRows(two, { from: "example.com", since: 5, after: now - 600_000 }, now), null);
 });
 
 const HTML = `<!doctype html><title>Keys</title><button id=open>Create API Key</button>
@@ -150,10 +162,14 @@ pwTest({
 Deno.test("an emailed code is never looked for without a sender: Gmail is not even opened", async () => {
   const { emailCodeReader } = await import("../../tools/pw_gmail.ts");
   let opened = 0;
-  const read = emailCodeReader(() => {
-    opened++;
-    throw new Error("opened");
-  }, "() => null");
+  const read = emailCodeReader(
+    () => {
+      opened++;
+      throw new Error("opened");
+    },
+    ["x.test"],
+    "me@example.org",
+  );
   for (const q of [{}, { from: "" }, { from: "  " }]) if (await read(q) !== null) throw new Error("expected null");
   if (opened) throw new Error("Gmail was opened");
 });
@@ -259,6 +275,12 @@ Deno.test("pw check: a JSON 'not enough credits' answer is a working key; any ot
 Deno.test("pw gmail: a code is taken only from a sender on the recipe's own domains", () => {
   const now = Date.now();
   const rows = [{ emails: ["noreply@other.example"], name: "", subject: "Your code 111222", snippet: "", at: now }];
-  assertEquals(codeFromRows(rows, { from: "other.example", domains: ["app.kimi.test"] }, now), null);
-  assertEquals(codeFromRows(rows, { from: "other.example", domains: ["app.other.example"] }, now), "111222");
+  assertEquals(
+    codeFromRows(rows, { from: "other.example", after: now - 600_000, domains: ["app.kimi.test"] }, now),
+    null,
+  );
+  assertEquals(
+    codeFromRows(rows, { from: "other.example", after: now - 600_000, domains: ["app.other.example"] }, now),
+    "111222",
+  );
 });
