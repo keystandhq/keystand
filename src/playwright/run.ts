@@ -1516,18 +1516,28 @@ async function runPlanInner(
     // The create click is never repeated, but looking first is not a press: when a banner or a promo modal sits on the
     // control (the page showed it after the form opened), close that one layer, then press once. Nothing is clicked on
     // the control until then, so a covered mint is never a second mint. (The extension does the same before a click.)
+    let res: Awaited<ReturnType<LayerWatch["resolveCover"]>> | null = null;
     if (mint) {
       const c0 = await watch.coveredBy(el);
-      if (c0 && c0 !== "frame") await watch.clearOne();
+      if (c0) res = await watch.resolveCover(el);
     }
     try {
       await go();
     } catch (e) {
       const c = await watch.coveredBy(el);
-      if (!mint && c && c !== "frame" && (await watch.clearOne())) {
-        try {
-          return await go();
-        } catch { /* reported below */ }
+      if (!mint && c) {
+        res = await watch.resolveCover(el);
+        if (res.cleared) {
+          try {
+            return await go();
+          } catch { /* reported below */ }
+        }
+      }
+      if (c && res?.refused === "only-accept") {
+        throw new HumanStop(
+          `step ${i}: the control was covered by a banner that only offers accept`,
+          "banner-accept-only",
+        );
       }
       const why = c
         ? `covered by ${c === "element" ? "another element" : `a ${c}`}`
