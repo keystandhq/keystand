@@ -165,6 +165,19 @@ does them; the Playwright runner keeps the same recipe rules itself ([browser-ba
   and never on a screen that asks about the person, a required terms box as above and that form's own Continue; no
   answer chosen, no Continue elsewhere, no navigation. Once the create click was tried it never runs: a mint is still
   never retried. No language model decides anything in a run. The mint and the revoke stay the fixed code they are.
+  word, tick a required terms box and press the one Continue of that page or a sign-up's own "Complete sign up" (each
+  only with `sign_up` and `accept_terms`), one generic answer to an onboarding question, Skip or Continue, go to the
+  recipe's own keys page. It **never presses** a control named create, generate, new key, delete, remove, revoke,
+  regenerate, rotate, reset, pay, buy, upgrade, subscribe, invite, connect, send, sign out, accept or allow
+  (`NEVER_PRESS`), **types nothing** (no password, code, name or guess), and never touches a dialog that shows a key. It
+  is bounded: 12 moves a run, the screen must change after each, no move twice on the same screen, no move on a screen
+  it is not sure of. It **stops for a person**, naming the kind, on a CAPTCHA, a phone or SMS step, a card or paid plan,
+  a passkey or authenticator, a password, the person's own details or an age box, a waitlist, an account chooser. It
+  runs only before the create click: never at it, never after it, never across a delete. Sign-in screens go to the
+  sign-in routine; a provider's page gets no move from it. A press it could not make because the control is covered goes
+  to the covered-control resolver (`src/playwright/cover.ts`) and is then tried once more at most; a banner that only
+  offers accept is never accepted and ends the run for a person (`banner-accept-only`). No language model decides
+  anything in a run. The mint and the revoke stay the fixed code they are.
 - **A snapshot is words only** (`src/playwright/snapshot.ts`): what was typed into a field (a password too) is dropped
   when the page is read; key-like text and emails are masked in every name and text; the shadow and reach records in the
   dev log carry fixed words and counts, never a control's name, an address or page text.

@@ -117,7 +117,9 @@ export const STEP_KEYS: Record<string, Set<string>> = {
   checkPerms: new Set(["action", "scope", "note"]),
 };
 export const REVEAL_KEYS = new Set(["text", "selector", "scope"]);
-export const CONFIRM_TYPE_RE = /^(?:\{label\}|\{siteLabel\}|[A-Za-z]{1,20})$/;
+// the key's name, or the fixed words a confirm dialog asks to have typed: one word (max 20 letters), or up to six words
+// of letters, 40 characters in all (Gladia's "revoke API key"). Never a digit, never punctuation.
+export const CONFIRM_TYPE_RE = /^(?:\{label\}|\{siteLabel\}|[A-Za-z]{1,20}|(?=.{3,40}$)[A-Za-z]+(?: [A-Za-z]+){1,5})$/;
 export const EXPIRY_KEYS = new Set(["days", "note"]);
 export const CHECK_KEYS = new Set(["url", "header", "value", "method", "body", "bodyType", "headers", "vars", "note"]);
 
@@ -1063,6 +1065,7 @@ export function lintTail(c: Ctx): void {
         }
         const ct = rv.confirmType;
         if (ct !== undefined && ct !== null && !(isStr(ct) && CONFIRM_TYPE_RE.test(ct))) {
+          // the sentence stays word for word what the frozen Python lint says (tests/deno/engine7_test.ts compares them)
           E.push('revoke.confirmType: "{label}", "{siteLabel}" or one word of letters (max 20)');
         } else if (ct !== undefined && ct !== null && !truthy(rv.confirmButton)) {
           E.push("revoke.confirmType: needs a confirmButton (typed, then that button is clicked)");

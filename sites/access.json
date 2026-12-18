@@ -4569,6 +4569,70 @@
           "result": "Registry lists the site with a check (GET /connections per the vendor docs) but no recipe has been published yet, so no sign-in route has been seen"
         }
       ]
+    },
+    "hunter": {
+      "endToEnd": "no",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [
+        "manual-review"
+      ],
+      "humanSteps": [
+        "Make the Hunter account yourself: its sign-up form wants a work email and a password"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-18",
+          "result": "Dev look, new Google account, nothing minted: Sign in with Google sends an unknown account to the sign-up form (email, names, password; no Google button). Sign-in with Google works for an existing account (Muse recording). No Keystand key yet."
+        }
+      ]
+    },
+    "soniox": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to the site with Google (Keystand signs in through your browser)"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-18",
+          "result": "Dev look with the nearpass branch, new Google account, nothing minted: Google, Complete sign up, onboarding, the create form opened and named; stopped before the create click. Not a published-version run."
+        }
+      ]
+    },
+    "roboflow": {
+      "endToEnd": "no",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [
+        "manual-review"
+      ],
+      "humanSteps": [
+        "Delete the key on the site yourself: its confirm dialog has a box Keystand does not tick"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-18",
+          "result": "Dev look, new Google account, nothing minted: after Google a terms box over Continue (ticked only by the reach loop, engine_loop on). A dev run minted a key on an existing account; the revoke dialog needs a box ticked, which no recipe field does."
+        }
+      ]
     }
   }
 }

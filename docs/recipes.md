@@ -211,13 +211,13 @@ Sites without one still work as they are.
   the library like `envVar`), `keysPage`, `loginPatterns`, `loginCookie` (name; presence only), `reauthPatterns` (≤ 10
   URL parts or page text), `signIn {sso?: [google|github|microsoft], emailCode?: {from, since?}}` (how an agent may sign
   in on a login page: [agent-sign-in.md](agent-sign-in.md); ignored by older engines, which wait for the human, so not
-  ENGINE-gated), `expiry {days}`, `check {url, header, value, method?, body?, headers?, vars?}` (a free validity endpoint, on
-  `domains`; it must refuse a made-up key of the recipe's shape with 401/403: `learn finish` probes it and refuses to
-  save one that answers 2xx, and `keystand recipe probe-check <site>` checks a saved one. `headers`: at most 4 extra
-  fixed request headers an API requires, e.g. Runway's `{"X-Runway-Version": "2024-11-06"}`; names
+  ENGINE-gated), `expiry {days}`, `check {url, header, value, method?, body?, headers?, vars?}` (a free validity
+  endpoint, on `domains`; it must refuse a made-up key of the recipe's shape with 401/403: `learn finish` probes it and
+  refuses to save one that answers 2xx, and `keystand recipe probe-check <site>` checks a saved one. `headers`: at most
+  4 extra fixed request headers an API requires, e.g. Runway's `{"X-Runway-Version": "2024-11-06"}`; names
   `[A-Za-z][A-Za-z0-9-]{1,40}` and never one the client or `check.header` sets (Authorization, Cookie, Host, Content-_,
-  User-Agent, Origin, Sec-_, ...), values literal (letters, digits, spaces and `. _ : / = , ; + -`, at most 100, or `{var:name}`): no
-  `{key}`, no `$ENV`; the key goes only in `header`/`value`),
+  User-Agent, Origin, Sec-_, ...), values literal (letters, digits, spaces and `. _ : / = , ; + -`, at most 100, or
+  `{var:name}`): no `{key}`, no `$ENV`; the key goes only in `header`/`value`),
   `revoke {rowButton, rowButtonSelector?, rowText?, menuItem?, confirmButton?, nativeConfirm?, mode?, confirmPageText?}`
   (or alone `revoke {unsupported}`: [A site that cannot delete its keys](#a-site-that-cannot-delete-its-keys))
   (`mode: "page"` and `confirmPageText`, engine 12: [One-key sites and page revokes](#one-key-sites-and-page-revokes);
@@ -226,8 +226,9 @@ Sites without one still work as they are.
   row shows our key when the page has no masked display, `{label}` plus one `{lastN}` (N 3-8), e.g. OpenRouter's
   `"{label}({last3})"`; the helper fills it), `account ({page} | {url, field})`, and free text `note`/`docs` (stripped
   from the feed). `revoke.confirmType` (engine 7): `"{label}"` or `"{siteLabel}"` (both the name the site shows, i.e.
-  the label at creation, even after a local `keystand label` rename) or one word of letters (≤ 20), typed into the
-  confirm dialog's one text field before `confirmButton` (needs one); the helper fills it and sends `confirmValue`.
+  the label at creation, even after a local `keystand label` rename), one word of letters (≤ 20) or the fixed words the
+  dialog asks for (up to six words of letters, ≤ 40 characters: Gladia's `revoke API key`), typed into the confirm
+  dialog's one text field before `confirmButton` (needs one); the helper fills it and sends `confirmValue`.
 - Lint also rejects unknown fields/actions, recorder leftovers (`url`, `via`), delete/revoke-style wording outside
   `revoke` (every alternative and every `textRe`), and emails, keys, UUIDs or 8+ digit runs anywhere (UUIDs are fine in
   `docs` URLs). It warns on "no expiration" / "no limit" choices.
@@ -280,13 +281,13 @@ or logged, and the key still goes only to the recipe's own domains (the ceiling 
 - `check.vars` (at most 3): `{appId: {from: "page", near: "Application ID", match?: "[A-Z0-9]{10}"}}` reads a short
   value (letters, digits, `_`, `-`, 4 to 64 characters) from the page the mint left, as the word after the label words
   `near` (with no `match` it must contain a digit); `{ref: {from: "url", match: "/project/([a-z]{20})(?:/|$)"}}` takes
-  the first capture group from the page address. The Playwright runner reads them right after the key is read; a
-  value it cannot read is left out, never guessed. The helper stores them on the row as `checkVars`. Use `{var:appId}`
-  in `check.url` (host label, path or query), in `check.value` and in `check.headers` values. Lint: every `{var:x}` is
+  the first capture group from the page address. The Playwright runner reads them right after the key is read; a value
+  it cannot read is left out, never guessed. The helper stores them on the row as `checkVars`. Use `{var:appId}` in
+  `check.url` (host label, path or query), in `check.value` and in `check.headers` values. Lint: every `{var:x}` is
   declared, every declared var is used, and the host template (with a stand-in for each var) is on the recipe's
   `domains`; under a multi-tenant root (`supabase.co`) the var is the whole one label before the root
-  (`https://{var:ref}.supabase.co/...`). The Keystand extension does not capture vars yet: a key it made has none,
-  and its check says unknown until `keystand check` finds the value (a Playwright get records it).
+  (`https://{var:ref}.supabase.co/...`). The Keystand extension does not capture vars yet: a key it made has none, and
+  its check says unknown until `keystand check` finds the value (a Playwright get records it).
 - A host with a var in it is never baked into the helper (`CHECK_HOSTS`): the extension calls it, with the URL, value
   and headers already filled in by the helper.
 
@@ -346,8 +347,8 @@ page with one confirm button). Both are engine 12 (`ENGINE_FEATURES`: `revoke.mo
 
 ### A revoke through several pages
 
-Some sites delete a key only on its own page (searchapi: the list row has the key's name link and a View button, then the
-key's page, Edit, Delete (a link that opens a dialog), and a Confirm dialog). Engine 14, Playwright only: a paired
+Some sites delete a key only on its own page (searchapi: the list row has the key's name link and a View button, then
+the key's page, Edit, Delete (a link that opens a dialog), and a Confirm dialog). Engine 14, Playwright only: a paired
 extension refuses it before a tab opens (`runs only through Playwright`), as it does `expire` and `goneStatus`.
 
 ```json
@@ -358,19 +359,19 @@ extension refuses it before a tab opens (`runs only through Playwright`), as it 
 }
 ```
 
-- `rowOpen {text | textRe | selector}`: the control inside OUR row (a link, a View button, the name link). The row is found
-  and approved by the usual rules first (id, name, mask, only row); `rowOpen` replaces `rowButton` and is never
+- `rowOpen {text | textRe | selector}`: the control inside OUR row (a link, a View button, the name link). The row is
+  found and approved by the usual rules first (id, name, mask, only row); `rowOpen` replaces `rowButton` and is never
   destructive wording. It is pressed once.
 - `after`: 1 to 4 single clicks, in order, each `{"click": "<label>"}` or `{"click": {text | textRe | selector}}`, the
   last one the confirm. Each must be the one visible control of that name on the key's page (in the open dialog, when
   there is one). Not with `rowButton`, `menuItem`, `confirmButton`, `confirmType`, `mode`, `inlineConfirm`,
   `overlayConfirm`, `expire`, `goneStatus`. `nativeConfirm` still works.
 - Before every click in `after` the page must show our key (its name, mask or a long id its row showed) and no other
-  row's name or mask (in the open dialog, when there is one); otherwise the revoke refuses and nothing more is pressed. A
-  missing control is an `error` naming the step; nothing is retried. The keys list is loaded again and the usual gone
+  row's name or mask (in the open dialog, when there is one); otherwise the revoke refuses and nothing more is pressed.
+  A missing control is an `error` naming the step; nothing is retried. The keys list is loaded again and the usual gone
   proof applies.
-- Muse does not compile this form yet: a recording with more than one hop after the row press still writes a
-  single-page revoke (or none) and a note; write `rowOpen` and `after` by hand.
+- Muse does not compile this form yet: a recording with more than one hop after the row press still writes a single-page
+  revoke (or none) and a note; write `rowOpen` and `after` by hand.
 
 ### Regenerate-only sites (regenerate is rotate)
 
@@ -436,8 +437,8 @@ reads v3 until the engine does.
   what the previous press opened. An `icon:trash` entry is a control named by its icon (aria-label, `<img alt>`, svg
   title, test id), for icon-only buttons; it needs a step after it. Run by the multi-hop revoke above: more than one
   entry means `path[0]` is `rowOpen` and the rest `after`; every guard stays (one row pinned before the click, never
-  retried, only our row's dialog or page, `nativeConfirm` exact text, the gone proof). `path[0]` may be the row's
-  own Delete button that opens a confirm dialog; a bulk control ("delete all keys") is never allowed.
+  retried, only our row's dialog or page, `nativeConfirm` exact text, the gone proof). `path[0]` may be the row's own
+  Delete button that opens a confirm dialog; a bulk control ("delete all keys") is never allowed.
 - `delete.typeConfirm` (the confirm asks for the key's name typed) runs the single-page form (row control, menu item,
   confirm button: a path of 2 or 3 words, no icon), because the multi-hop revoke does not type names.
 - `when`: unordered "when you see X press Y"; only reversible presses (no create, delete, accept, upgrade).

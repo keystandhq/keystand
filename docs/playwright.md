@@ -74,6 +74,13 @@ Full page: [engine-loop.md](engine-loop.md).
   is covered before it is pressed (a narrow table: decline, close or skip by a plain word, a required terms box). `on`:
   the recovery has the whole table, and the loop also runs before the first step of a recipe with no first-run steps of
   its own. Never once the create click was tried.
+  no command sets it, a bad value reads as `off`). `shadow`: `runPlan` classifies the page at each recipe step boundary
+  without clicking anything, waiting more than 300 ms, or changing the run, and where `~/.keystand/devlog.jsonl` exists
+  one record per boundary says what the loop would have done and what the recipe did (`action: engine-shadow`, fixed
+  words and counts, never page text). `on`: the loop also acts, before the first step of a recipe with no first-run
+  steps of its own and once to recover a click that was not found or was covered, and as the finisher of a sign-up the
+  sign-in routine has no route for (a terms box over a Continue, "Complete sign up"; `signup_reach.ts`); never at or
+  after the create click. `tools/pw_get.ts --engine-loop on` sets it for one dev run.
 - `src/playwright/loop.ts` holds the first classifier (15 kinds). It still runs in the shadow line, beside the new one,
   so the two can be compared on the same pages.
 
