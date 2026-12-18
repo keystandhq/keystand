@@ -89,7 +89,7 @@ export const PAIR_SECONDS = 10 * 60;
 const MAX_PENDING = 8;
 export const GMAIL_CODE_REMOVED =
   "Keystand doesn't hand emailed codes to callers. On a site's sign-in page, `keystand signin --route email` reads the code and types it itself.";
-export const STRIKE_GAP_MS = 10 * 60 * 1000;
+export const STRIKE_GAP_MS = p4.STRIKE_GAP_MS;
 
 export interface HelperOpts {
   home: string; // ~/.keystand

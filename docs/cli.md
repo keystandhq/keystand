@@ -192,7 +192,10 @@ keystand match <id> --pick [--json]    # a human at a terminal picks the row (st
 keystand revoke <id> --yes [--sure] [--json]    # revoke on the site; the row is found by the simple finder (docs/revoke-simple.md):
                                        # a clear match deletes with no question; a low-probability best row asks once ("are you sure":
                                        # a typed yes at a terminal, or --sure); a tie lists the candidates for `match --pick`; a key
-                                       # already gone from the site is recorded as revoked; keystand.result/1
+                                       # already gone from the site is recorded as revoked; a list that never loads, for a key
+                                       # whose own `check` already says dead (invalid, two answers, made 10+ minutes after the mint),
+                                       # is closed as revoked with action "closed-dead" (no row was pressed or seen; not a deletion
+                                       # claim; matchedBy "dead-check"); unknown or valid never; keystand.result/1
 keystand revoke --site <site> --discovered [--account A] [--json]
                                      # keys Keystand didn't make (decided 2026-12-17): runs `discover <site>` (read-only), lists the
                                      # live found keys (name, the mask as the site shows it, created / last used when

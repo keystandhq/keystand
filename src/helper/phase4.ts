@@ -72,6 +72,17 @@ import type { Helper } from "./server.ts";
 import { jobPolicy } from "./policy.ts";
 import { history as signinHistory } from "../core/signin.ts";
 import { cleanTrace } from "../core/telemetry_schema.ts";
+/** A key is invalid only after two clear "unauthorised" answers at least this far apart (`keystand check`). */
+export const STRIKE_GAP_MS = 10 * 60 * 1000;
+
+/** The key's own site said it is dead: the last check left validity invalid, and that check was made at least 10 minutes
+ * after the key was minted (the check's two-answer rule). Unknown or valid, or no dates, is never dead. */
+export function deadByCheck(e: Obj): boolean {
+  if (e.validity !== "invalid") return false;
+  const made = Date.parse(String(e.createdAt ?? "")), seen = Date.parse(String(e.checkedAt ?? ""));
+  return Number.isFinite(made) && Number.isFinite(seen) && seen - made >= STRIKE_GAP_MS;
+}
+
 import { cleanAccounts, CREATOR_ONLY_NOTE, CREATOR_VAR, isCreatorRequest } from "./apimint/cloudflare.ts";
 
 type Obj = Record<string, any>;
@@ -1219,6 +1230,32 @@ async function revokeOnSiteRun(
   if (r.error && ["confirm-match", "match-tie", "match-none"].includes(kind0 ?? "")) {
     // Nothing was pressed. A low-probability best row asks once ("are you sure"); a tie lists the candidates for
     // `keystand match <id> --pick`; no row on a list that did not load stops.
+    if (kind0 === "match-none" && !siteOnly && deadByCheck(e)) {
+      // The one case where no row was pressed or even seen: the list never loaded, and the site's own check has said
+      // twice that this key is dead. Closed as revoked, stored copies cleared by the same marker+id rule. No deletion claim.
+      const note = "the site's own check says this key is dead; the row was not seen (list did not load)";
+      await fl.addEvent(e.id, "revoke closed", note).catch(() => {});
+      const proj1 = cwd ? await Project.at(fl.cfg, { start: cwd }) : new Project();
+      const [deleted1, pending1] = await fl.cleanup(e.id, proj1);
+      return [200, {
+        ...result(pending1.length ? "partial" : "ok", {
+          action: "closed-dead",
+          site: e.site,
+          entry: e,
+          delivered: deleted1,
+          pending: pending1,
+          notes: [note],
+          human: pending1.length
+            ? human(`${pending1[0].store}: ${pending1[0].fix || pending1[0].message}`, "keystand sync")
+            : null,
+        }),
+        reason: null,
+        matchedBy: "dead-check",
+        confirmed: "none",
+        key: { ...flags, status: "revoked" },
+        blast,
+      }];
+    }
     const f = r.errorInfo?.found;
     if (f) {
       await fl.addEvent(e.id, "revoke row not chosen", `${kind0}: ${(f.tools ?? []).join("+")} (${f.score})`).catch(

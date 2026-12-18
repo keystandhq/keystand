@@ -184,6 +184,13 @@ does them; the Playwright runner keeps the same recipe rules itself ([browser-ba
   - Already gone: when the list loaded (twice) and no row looks like our key, the ledger row is recorded as revoked,
     with the history note "not found on the site, assumed already deleted", and the stored copies are cleared by the
     usual marker and id rule.
+  - Closed dead (the one case where no row was seen, let alone pressed): when the keys list never loads (or shows no
+    row) and the ledger's last `keystand check` left the key `invalid` (the check's own two answers, 10 or more
+    minutes apart) with that check made at least 10 minutes after the mint, the ledger row is closed as `revoked` with
+    the note "the site's own check says this key is dead; the row was not seen (list did not load)", the stored copies
+    are cleared by the same marker and id rule, and the action is `closed-dead`, with `matchedBy` `dead-check`. It is
+    not a deletion claim and not a proof of one. The normal row search always runs first; an unknown or valid check
+    never qualifies.
   - Every result carries what was used: `matchedBy` (tool names and score), `score` and `confirmed` (`none`, `person`,
     `flag` or `setting`), so reports can label proofs made under this rule. Metadata only, never a key.
   - Gates in the helper that refused a delete by row grade, owner, conflict or a vault's facts are gone; a key still
