@@ -25,9 +25,12 @@ const tidy = (s: unknown): string => typeof s === "string" ? s.replace(/\s+/g, "
 /** The words in an address: host without www and its path segments ("accounts.google.com/o/oauth2" -> "google oauth2"). */
 function hrefWords(href: string): string {
   try {
-    const u = new URL(href, "https://x.invalid");
-    const host = u.hostname === "x.invalid" ? [] : u.hostname.replace(/^www\./, "").split(".").slice(-2, -1);
-    return [...host, ...u.pathname.split("/").filter((p) => p && !/^[0-9a-f-]{8,}$/i.test(p))].join(" ").slice(0, 80);
+    // an address with a host is parsed; a relative one has no host of its own, so only its path is read
+    const abs = /^([a-z][a-z0-9+.-]*:)?\/\//i.test(href);
+    const u = abs ? new URL(href.startsWith("//") ? "https:" + href : href) : null;
+    const host = u ? u.hostname.replace(/^www\./, "").split(".").slice(-2, -1) : [];
+    const path = u ? u.pathname : href.split(/[?#]/)[0];
+    return [...host, ...path.split("/").filter((p) => p && !/^[0-9a-f-]{8,}$/i.test(p))].join(" ").slice(0, 80);
   } catch {
     return "";
   }

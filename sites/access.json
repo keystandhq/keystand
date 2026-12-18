@@ -4493,6 +4493,82 @@
           "result": "Recipe verified at level key with Google SSO (recipes/laminar.json verified.notes)"
         }
       ]
+    },
+    "browser-use": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to the site with Google (Keystand signs in through your browser)"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-18",
+          "result": "Muse recording, then a dev-runner Keystand get minted a key; revoke could not pin the row yet (keys list shows no mask, 9 rows; recipe pins by label). Recipe verified at level minted, Google SSO (recipes/browser-use.json verified.notes); not a published-version run"
+        }
+      ]
+    },
+    "segmind": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to the site with Google (Keystand signs in through your browser)"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-18",
+          "result": "One Muse recording created and deleted a key; a Keystand get failed at the read for want of a prefix. Recipe verified at level canary, Google SSO (recipes/segmind.json verified.notes); not a published-version run"
+        }
+      ]
+    },
+    "supadata": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to the site with Google (Keystand signs in through your browser)"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-18",
+          "result": "Muse recording, then a dev-runner Keystand get minted a key and a Keystand revoke deleted it on an existing account; no check run yet. Recipe verified at level minted, Google SSO (recipes/supadata.json verified.notes); not a published-version run"
+        }
+      ]
+    },
+    "nango": {
+      "endToEnd": "after-setup",
+      "signIn": [],
+      "signUp": [],
+      "blockers": [],
+      "humanSteps": [
+        "Sign in to the site yourself and stay signed in; Keystand has no recipe for it yet"
+      ],
+      "checked": [
+        {
+          "by": "docs",
+          "date": "2026-12-18",
+          "result": "Registry lists the site with a check (GET /connections per the vendor docs) but no recipe has been published yet, so no sign-in route has been seen"
+        }
+      ]
     }
   }
 }
