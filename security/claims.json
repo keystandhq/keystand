@@ -531,6 +531,7 @@
       { "file": "src/helper/multi.ts", "match": "await check(recipe, secret.revealStr()", "why": "key check (provider API)" },
       { "file": "src/helper/phase4.ts", "match": "revokeJobArgs(e, recipe ?? {}, secret ? secret.revealStr() : null, true)", "why": "revoke job: the extension needs the key's suffix to pin its row (127.0.0.1)" },
       { "file": "src/helper/phase4.ts", "match": "held!.revealStr(),", "why": "revoke.expire: key check (provider API on a baked check host, through check.ts checkKey) before the expiry and to prove it; the Playwright runner never gets the key" },
+      { "file": "src/helper/phase4.ts", "match": "if (held && recipe?.check) ck = (await h.verdictFor(recipe, held.revealStr(), e.site, checkCtxOf(e)))[0];", "why": "revoke proof: key check (provider API on a baked check host, through check.ts) after the delete press; a still-valid key keeps its stored copies; the Playwright runner never gets the key" },
       { "file": "src/helper/phase4.ts", "match": "const key = secret ? secret.revealStr() : null;", "why": "learn-test revoke: same row pinning" },
       { "file": "src/helper/server.ts", "match": "if (s) return [s.revealStr(), null];", "why": "readForCheck: value for a key check, in memory" },
       { "file": "src/helper/stores/bw.ts", "match": "password: secret.revealStr()", "why": "Bitwarden item JSON on stdin" },

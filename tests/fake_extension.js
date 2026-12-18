@@ -140,7 +140,8 @@ globalThis.fetch = (url, init) => {
     const h = (init && init.headers) || {};
     // the minted key, or a key copied earlier (mk_ab12…); anything with "dead" in it is revoked
     const a = String(h.Authorization || "");
-    const ok = a === `Bearer ${mock.fakeKey()}` || (a.startsWith("Bearer mk_ab12") && !a.includes("dead"));
+    const ok = (a === `Bearer ${mock.fakeKey()}` && !mock.shared.dead) ||
+      (a.startsWith("Bearer mk_ab12") && !a.includes("dead") && !mock.shared.deadAb);
     return Promise.resolve(new Response(ok ? "{}" : '{"error":"unauthorized"}', { status: ok ? 200 : 401 }));
   }
   return Promise.reject(new Error("blocked in tests: " + u)); // never the web

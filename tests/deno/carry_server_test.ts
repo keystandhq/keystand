@@ -315,12 +315,13 @@ fakeTest(
 );
 
 fakeTest("revoke --json: each copy says deleted, absent or left_alone; left_alone deletes nothing", async (f) => {
+  let revoked = false; // the key stops working once the site deleted it (the revoke proof's check)
   const reply = (cmd: string, a: Obj) =>
     cmd === "revoke"
-      ? { data: { revoked: true, display: a.display ?? a.expectDisplay } }
+      ? (revoked = true, { data: { revoked: true, display: a.display ?? a.expectDisplay } })
       : cmd === "get"
       ? { key: KEY, account: "me@mockdash.example", profile: A }
-      : { data: { valid: true } };
+      : { data: { valid: !revoked } };
   const t = await helper(f.home, reply, {
     config: { version: 1, stores: { doppler: { project: "app", config: "dev_me" } } },
   });

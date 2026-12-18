@@ -12,7 +12,7 @@ const fakeKey = () => "mk_" + "fake0".repeat(8) + "9z";
 
 // Variant "lifecycle" (Phase 4: get -> check -> revoke): rows show head+tail ("mk_fake••••09z") and carry a Revoke
 // button that removes the row (state kept across navigations in `shared`, like a real server).
-const shared = { rows: null };
+const shared = { rows: null, dead: false }; // dead: the minted key was revoked, so its check answers 401
 
 function install(variant = "v1", url = URL_KEYS) {
   if (variant === "lifecycle") return installLifecycle(url);
@@ -106,6 +106,8 @@ function installLifecycle(url) {
         trace.push("revoke");
         const r = shared.rows[i];
         if (!r) return;
+        if (r[1].startsWith("mk_fake")) shared.dead = true;
+        if (r[1].startsWith("mk_ab12")) shared.deadAb = true;
         shared.rows = shared.rows.filter((x) => x !== r);
         const tr = doc.querySelectorAll("#rows tr")[i];
         if (tr && tr.remove) tr.remove();
@@ -120,6 +122,7 @@ function installLifecycle(url) {
     trace.push("mint");
     const name = doc.querySelector("#kname").value || "?";
     const k = fakeKey();
+    shared.dead = false;
     doc.querySelector("#out").append(mini.build(["div", ["p", "Copy your key now"], ["code", { id: "newkey" }, k]]));
     const disp = k.slice(0, 7) + "••••" + k.slice(-3);
     shared.rows.push([name, disp]);
@@ -129,6 +132,7 @@ function installLifecycle(url) {
     if (b) {
       b.addEventListener("click", () => {
         trace.push("revoke");
+        shared.dead = true;
         shared.rows = shared.rows.filter((x) => x[1] !== disp || x[0] !== name);
         if (tr.remove) tr.remove();
         else if (tr.parentNode) tr.parentNode.removeChild(tr);
