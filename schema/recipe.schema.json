@@ -218,6 +218,37 @@
             "json"
           ],
           "description": "form for token-exchange endpoints that need application/x-www-form-urlencoded"
+        },
+        "vars": {
+          "type": "object",
+          "maxProperties": 3,
+          "propertyNames": {
+            "pattern": "^[A-Za-z][A-Za-z0-9]{0,30}$"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "from"
+            ],
+            "properties": {
+              "from": {
+                "enum": [
+                  "page",
+                  "url"
+                ]
+              },
+              "near": {
+                "type": "string",
+                "maxLength": 80
+              },
+              "match": {
+                "type": "string",
+                "maxLength": 200
+              }
+            }
+          },
+          "description": "Values read from the keys page or its address (words near a label, or a regex group) and filled into the check as {var:name}"
         }
       },
       "allOf": [
@@ -326,11 +357,17 @@
               "description": "Typed into the confirm dialog's one text field before confirmButton (engine 7)"
             },
             "listSelector": {
-              "type": ["string", "null"],
+              "type": [
+                "string",
+                "null"
+              ],
               "maxLength": 120
             },
             "goneStatus": {
-              "type": ["string", "null"],
+              "type": [
+                "string",
+                "null"
+              ],
               "maxLength": 20
             },
             "unsupported": {
@@ -340,16 +377,33 @@
               "description": "This site's keys cannot be revoked here: one plain sentence for the person, shown instead of a revoke (alone in revoke)"
             },
             "expire": {
-              "type": ["object", "null"],
+              "type": [
+                "object",
+                "null"
+              ],
               "additionalProperties": false,
-              "required": ["option"],
-              "properties": { "option": { "type": "string", "minLength": 1, "maxLength": 40 } }
+              "required": [
+                "option"
+              ],
+              "properties": {
+                "option": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 40
+                }
+              }
             },
             "inlineConfirm": {
-              "type": ["boolean", "null"]
+              "type": [
+                "boolean",
+                "null"
+              ]
             },
             "overlayConfirm": {
-              "type": ["string", "null"],
+              "type": [
+                "string",
+                "null"
+              ],
               "maxLength": 200
             },
             "openVia": {
@@ -433,11 +487,17 @@
               "description": "Typed into the confirm dialog's one text field before confirmButton (engine 7)"
             },
             "listSelector": {
-              "type": ["string", "null"],
+              "type": [
+                "string",
+                "null"
+              ],
               "maxLength": 120
             },
             "goneStatus": {
-              "type": ["string", "null"],
+              "type": [
+                "string",
+                "null"
+              ],
               "maxLength": 20
             },
             "unsupported": {
@@ -447,16 +507,33 @@
               "description": "This site's keys cannot be revoked here: one plain sentence for the person, shown instead of a revoke (alone in revoke)"
             },
             "expire": {
-              "type": ["object", "null"],
+              "type": [
+                "object",
+                "null"
+              ],
               "additionalProperties": false,
-              "required": ["option"],
-              "properties": { "option": { "type": "string", "minLength": 1, "maxLength": 40 } }
+              "required": [
+                "option"
+              ],
+              "properties": {
+                "option": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 40
+                }
+              }
             },
             "inlineConfirm": {
-              "type": ["boolean", "null"]
+              "type": [
+                "boolean",
+                "null"
+              ]
             },
             "overlayConfirm": {
-              "type": ["string", "null"],
+              "type": [
+                "string",
+                "null"
+              ],
               "maxLength": 200
             },
             "openVia": {
