@@ -10,6 +10,7 @@
 // tests inject a transport (setTransportForTests). Nothing here may throw into a command: every entry point catches.
 import * as fs from "./fs.ts";
 import * as DL from "./devlog.ts";
+import { isRevokeWhy } from "./revoke_why.ts";
 import { join } from "./path.ts";
 import { deps as latestDeps } from "./latest.ts";
 import { denoEnv, env, type EnvGet } from "./compat.ts";
@@ -179,6 +180,7 @@ export interface Notes {
   trace: S.Trace | null; // a browser run's page kinds, route, stop reason, timings and counts (S.cleanTrace)
   failedStep?: number | null; // the recipe step a failed run stopped at
   keyId?: string | null; // the result's ledger id: the maintainers' dev log only (devlog.ts), never in an event
+  why?: string | null; // why a revoke stopped (revoke_why.ts, a closed list): the maintainers' dev log only
 }
 let cur: { action: string; notes: Notes } | null = null;
 
@@ -282,6 +284,7 @@ export const WHY_KINDS: Record<string, string> = {
   could_not_verify: "not-confirmed",
   revoke_unsupported: "unsupported",
   no_delete_regenerate_only: "unsupported",
+  needs_playwright: "engine",
   wrong_key: "confirm-mismatch",
   approval_timeout: "needs-approval",
   needs_approval: "needs-approval",
@@ -332,6 +335,7 @@ export function noteResult(res: unknown): void {
     }
     if (step === "mint" && delivered.length && (r.status === "ok" || r.status === "partial")) note({ delivered: true });
     if (typeof r.key_id === "string") cur.notes.keyId = r.key_id;
+    if (isRevokeWhy(r.why)) cur.notes.why = r.why;
   } catch { /* telemetry never breaks a command */ }
 }
 
@@ -455,6 +459,8 @@ async function devlogLine(c: Ctx, it: { action: string; notes: Notes }, code: nu
     version: c.version,
     route: n.trace?.route ?? null,
     stop: n.trace?.stop ?? null,
+    // why a revoke stopped: one fixed code (revoke_why.ts), both delete methods
+    ...(n.why ? { detail: `why=${n.why}` } : {}),
   });
 }
 
