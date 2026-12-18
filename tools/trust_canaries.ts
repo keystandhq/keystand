@@ -120,9 +120,9 @@ export const CANARIES: Canary[] = [
   },
   {
     id: "revoke-first-row",
-    title: "revoke deletes the top-scored row when several rows are about as likely (no tie margin)",
+    title: "revoke presses the first control when several in the row match the recipe's selector",
     file: "extension/engine.js",
-    find: "if (second && second.score >= 0.15 && top.score - second.score < 0.25 - 1e-9) {",
+    find: "if (els.length !== 1) {",
     replace: "if (false) {",
     claim: "revoke-safety",
     auditCatches: false,

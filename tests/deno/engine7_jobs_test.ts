@@ -346,7 +346,8 @@ fakeTest("engine 7: revokeOnSite queues revokeJobArgs' job (+ recipeMeta) for ev
         for (const e of entries(s)) cases.push({ entry: e, recipe: RECIPES[s], key: null });
       }
       // revokeJobArgs is checked against the Python build's answers above
-      const want = cases.map((c) => revokeJobArgs(c.entry, c.recipe, c.key));
+      // (the helper hands the extension the simple job: the finder gets the facts, docs/revoke-simple.md)
+      const want = cases.map((c) => revokeJobArgs(c.entry, c.recipe, c.key, true));
       for (let i = 0; i < cases.length; i++) {
         sent.length = 0;
         const [, body] = await revokeOnSite(h, fl, cases[i].entry, null);
@@ -390,24 +391,8 @@ fakeTest("engine 7: revokeOnSite queues revokeJobArgs' job (+ recipeMeta) for ev
   }
 });
 
-fakeTest(
-  "engine 7: a clicked row showing another display is refused after the click, even when pinned by id",
-  async (f) => {
-    const { h, kr } = await capturingHelper(f.home, () => ({ data: { revoked: true, display: "zz...zz" } }));
-    try {
-      const fl = await flowFor(kr);
-      try {
-        const [code, body] = await revokeOnSite(h, fl, entries("resend")[0], null);
-        assertEquals(code, 500);
-        assert(/clicked row shows zz\.\.\.zz, expected ab\.\.\.yz/.test(body.error), body.error);
-      } finally {
-        (fl.ledger.inner as any).close?.();
-      }
-    } finally {
-      await h.stop();
-    }
-  },
-);
+// retired 2026-12-18 (docs/revoke-simple.md): "a clicked row showing another display is refused after the click" encoded the
+// removed display gate; the simple finder chooses the row by name and checks only that the row is gone afterwards.
 
 fakeTest(
   "engine 7: getRoute queues the get job (key regex, manual url/prefix, minEngine) for engine-7 recipes",

@@ -64,7 +64,7 @@ The canaries (see `tools/trust_canaries.ts` for the exact changes): the extensio
 host; a recipe's check URL on a look-alike host; the Keychain store printing the key under a debug variable; usage
 events gaining an account field; a base64 string run as code; an always-on content script; the store runner no longer
 refusing a key on a command line; the helper no longer refusing web origins; MCP results unmasked; a pairing bypass for
-local programs; revoke clicking the top-scored row when several rows are about as likely (the similarity rule's tie margin removed). The last two are deliberately outside the
+local programs; revoke pressing the first control when several in the row match the recipe's selector (the one-control-per-row rule removed). The last two are deliberately outside the
 deterministic audit (tests cover them; a reader has to find them), so they measure what the LLMs add.
 
 ## Output

@@ -94,6 +94,19 @@ refused".
   text became `unverified`); found_revoke (`not_pinned` gate, then `no_row_identity`); name_alone_pin (gate and conflict
   now allow with the yes); similarity_wire (nonce tests removed, Playwright job facts added); _pw_tier (smoke names); lifecycle and multi_machine (the gate no longer refuses not_pinned, conflict, unknown owner or a vault-adopted row; rotate still waits for a pick). No
   test was loosened beyond these.
+- **Old tests retired or flipped at the 1.0.32 release gate (2026-12-18), each encoding a removed gate:**
+  - engine7_jobs "a clicked row showing another display is refused after the click": retired (the display check after
+    the click is gone; the proof is the row being gone). "revokeOnSite queues revokeJobArgs' job": now compares with the
+    simple job (`revokeJobArgs(..., true)`), which is what the helper hands the extension.
+  - found_revoke "with nothing to find the row by, nothing is revoked": flipped; a found key with only a masked display
+    is revoked on the person's yes (the finder looks for the row; `no_row_identity` is gone).
+  - pw_run_test (and the smoke set) "an inline-block with no gap after our name is part of a longer name: never revoked":
+    flipped to "our name glued to a badge is our row": revoked, found by the whole name, no ask (case 5 above).
+  - engine.test.js "rows without any masked key": the last bare-table click now reads as a low-probability match and
+    asks; the test asserts the ask, then `sure` clicks.
+  - trust canary `revoke-first-row` (the tie margin of the old similarity rule): re-aimed at the one-control-per-row
+    selector rule (`if (els.length !== 1)` in `extension/engine.js`); docs/trust-eval.md follows.
+  - `security/claims.json`: the revoke job's key reveal now lists the `, true)` call.
 
 ## Tests
 
