@@ -9,7 +9,7 @@
 import type { PwPage } from "./run.ts";
 
 // deno-lint-ignore no-explicit-any
-export function nameOf(el: any): string {
+export function nameOf(el: any, opt?: { noHref?: boolean }): string {
   const clean = (s: unknown) => String(s ?? "").replace(/\s+/g, " ").trim();
   const attr = (e: any, a: string) => {
     try {
@@ -38,7 +38,7 @@ export function nameOf(el: any): string {
   if (t) return t;
   t = attr(inner("[aria-label]"), "aria-label") || attr(inner("[title]"), "title") || attr(el, "title");
   if (t) return t;
-  const href = attr(el, "href");
+  const href = opt && opt.noHref ? "" : attr(el, "href");
   if (href) {
     const m = href.match(/^(?:[a-z][a-z0-9+.-]*:)?(?:\/\/)?([^/?#]*)([^?#]*)/i);
     if (m) {

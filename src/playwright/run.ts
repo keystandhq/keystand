@@ -29,6 +29,9 @@ import {
 import type { Layers } from "../core/layers.ts";
 import { type LayerPage, type LayerWatch, type Root, watchLayers } from "./layers.ts";
 import { type Loc, type PwPlan, type PwStep } from "./plan.ts";
+import { buildCapsule, writeCapsule } from "../core/capsule.ts";
+import { settings as devlogSettings } from "../core/devlog.ts";
+import { snapshotPage } from "./capsule.ts";
 import { CAPTURE_MAX_BODIES, keepBody, keyFromCapture } from "./capture.ts";
 
 export interface PwLocator {
@@ -136,6 +139,8 @@ export interface RunOpts {
   acceptTerms?: boolean;
   /** the extension's in-page code (extension/engine.js) used to read the keys list; default: read from this checkout */
   engineSource?: string | null;
+  /** the data folder, for the failure record (default: KEYSTAND_HOME or ~/.keystand) */
+  home?: string;
 }
 
 /** Sites whose create press for a new account is the Continue under one required terms box. The box is ticked only when
@@ -461,7 +466,49 @@ const plain = (m: string) => m.split("\n")[0].replace(/\s+/g, " ").trim().slice(
 export const WANTS_SIGN_IN_AGAIN =
   /sign out and (sign|log) ?in again|(sign|log) ?in again to (continue|create)|re-?authenticate to (continue|create)|verify your (email|identity) to continue/i;
 
+/** Runs the plan. When it stops (any result but minted, ran or canary-ok) and only where the dev log is on, one scrubbed
+ * failure record is written beside it (src/core/capsule.ts): never part of the result, never an error text. */
 export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Promise<RunResult> {
+  const track: { page: PwPage; step: number } = { page: page0, step: -1 };
+  const r = await runPlanInner(page0, plan, o, track);
+  if (r.status !== "minted" && r.status !== "ran" && r.status !== "canary-ok") {
+    try {
+      const home = o.home ?? Deno.env.get("KEYSTAND_HOME") ?? `${Deno.env.get("HOME") ?? ""}/.keystand`;
+      if ((await devlogSettings(home)).on) {
+        const at = r.failedAt ?? (track.step >= 0 ? track.step : null);
+        const step = at !== null ? plan.steps[at] : undefined;
+        const url = track.page.url();
+        const where = needsLogin(url, plan)
+          ? "login"
+          : !urlOn(url, plan.domains)
+          ? "off-domain"
+          : plan.keysPage && url.split(/[?#]/)[0] === plan.keysPage.split(/[?#]/)[0]
+          ? "keys"
+          : "other";
+        await writeCapsule(
+          home,
+          buildCapsule({
+            domain: plan.domains[0] ?? "unknown",
+            step: at,
+            goal: step?.op ?? null,
+            status: r.status,
+            where,
+            stop: r.error ?? null,
+            snap: await snapshotPage(track.page),
+          }),
+        );
+      }
+    } catch { /* the failure record never breaks a run */ }
+  }
+  return r;
+}
+
+async function runPlanInner(
+  page0: PwPage,
+  plan: PwPlan,
+  o: RunOpts,
+  track: { page: PwPage; step: number },
+): Promise<RunResult> {
   let page = page0;
   const label = o.label ?? defaultLabel("test");
   const mode = o.mode ?? "canary";
@@ -550,18 +597,21 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
   const done = (
     status: RunStatus,
     extra: Partial<RunResult> = {},
-  ): RunResult => (stopped = status !== "minted" && status !== "ran" && status !== "canary-ok", {
-    status,
-    log,
-    ...(shadow.length ? { shadow } : {}),
-    ...(termsAccepted ? { terms: termsAccepted } : {}),
-    ...extra,
-    takeKey() {
-      const k = key;
-      key = null;
-      return k;
-    },
-  });
+  ): RunResult => (track.page = page,
+    track.step = cur,
+    stopped = status !== "minted" && status !== "ran" && status !== "canary-ok",
+    {
+      status,
+      log,
+      ...(shadow.length ? { shadow } : {}),
+      ...(termsAccepted ? { terms: termsAccepted } : {}),
+      ...extra,
+      takeKey() {
+        const k = key;
+        key = null;
+        return k;
+      },
+    });
   const engine = o.engineSource !== undefined ? o.engineSource : await loadEngineSource();
   // popups, native prompts, dialogs, banners, frames (src/playwright/layers.ts)
   const watch: LayerWatch = watchLayers(page0 as unknown as LayerPage, {

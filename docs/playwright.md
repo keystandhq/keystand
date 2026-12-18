@@ -71,3 +71,26 @@ otherwise the live ones are skipped).
   ([browser-backend.md](browser-backend.md#which-browser-a-get-uses-built)): the helper runs `tools/pw_job.ts`; the
   ledger records a mint. Still open: pinning the new key's row on the site, a Playwright revoke through the helper, user
   recipes.
+
+## Failure records (capsules), the fallback name and the fallback key read
+
+Three additive helpers in the runner. None changes a recipe that works today; each acts only where the old rule found
+nothing.
+
+- **`nameOf()`** (`src/playwright/name_of.ts`) names a control from visible text, aria-label, `<img alt>`, svg
+  `<title>`, an inner aria-label or title, the href's host and path words, `data-testid`, and last the class words. It
+  is a last-resort tier: the sign-in provider button (an icon-only Google button) when no button matched, and a revoke's
+  row button or menu when the recipe's own row control matched nothing. A match found by the old rules is never
+  replaced.
+- **Create-response read** (`src/playwright/capture.ts`). From just before the create click until the key is read, the
+  runner holds (memory only) JSON responses from the recipe's domains that carry our generated label. Only when the
+  normal read ends in "no new key appeared" or "not guessing", the one key-shaped field in the record that holds our
+  label is the key (never a session, refresh or csrf token, never an id); zero or several is the same refusal as before.
+  The record's id goes to the ledger's `siteKeyIdHint` (a hint; revoke confidence is not changed). Bodies are never
+  written or logged.
+- **Capsule** (`src/core/capsule.ts`). When a run stops at a recipe step (any result but minted, ran or canary-ok) and
+  only where the dev log is on (`~/.keystand/devlog.jsonl` exists), one JSON file is written to
+  `~/.keystand/devlog-capsules/` (0600): site domain, step number, goal, a guess at the screen kind, where the run ended
+  up, counts, input kinds, and control names (`nameOf`, without hrefs). The scrubber drops key-like text, emails, digit
+  runs over 3, URLs, paths and queries. Never in a result, telemetry, the ledger or an error. Tests:
+  `tests/deno/capsule_test.ts` (a stopped run becomes an offline test case).
