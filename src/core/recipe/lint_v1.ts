@@ -1065,9 +1065,8 @@ export function lintTail(c: Ctx): void {
         }
         const ct = rv.confirmType;
         if (ct !== undefined && ct !== null && !(isStr(ct) && CONFIRM_TYPE_RE.test(ct))) {
-          E.push(
-            'revoke.confirmType: "{label}", "{siteLabel}", one word of letters (max 20) or up to six words (max 40)',
-          );
+          // the sentence stays word for word what the frozen Python lint says (tests/deno/engine7_test.ts compares them)
+          E.push('revoke.confirmType: "{label}", "{siteLabel}" or one word of letters (max 20)');
         } else if (ct !== undefined && ct !== null && !truthy(rv.confirmButton)) {
           E.push("revoke.confirmType: needs a confirmButton (typed, then that button is clicked)");
         }
