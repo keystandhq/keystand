@@ -2,7 +2,8 @@
 // maintainer, docs/revoke-simple.md). Cheapest sufficient evidence, no 10-minute wait:
 //   (a) request: the network request the confirm press made. A 2xx to a DELETE/POST/PATCH/PUT on the recipe's own domains
 //       whose URL or body names OUR site id or our label (whole, or its random part) = the server confirmed the delete.
-//       A 2xx DELETE that names another id and not ours = the wrong key (needs a person).
+//       A 2xx DELETE that names another id and not ours = the wrong key (needs a person); said only when the ledger
+//       holds the site's id for ours, since without it nobody knows whose id the request named.
 //   (b) check: an immediate `keystand check` of the stored key (the helper does it; the runner never has the key).
 //       401/403 = dead. 2xx = the key still works = FAILURE (reported, never retried, stores kept). Beats (a) and (c).
 //   (c) list: our row gone from a reloaded list that shows something (the existing rule, revoke.ts).
@@ -71,7 +72,7 @@ export function namesOurs(r: SeenRequest, ids: ProofIds): boolean {
 }
 
 /** What the requests the press made say. "ok": a 2xx mutating request names ours. "wrong-key": none does, but a 2xx DELETE
- * names another key's id (its last path segment is an id that is not ours). Otherwise "none". `onDomain` limits it to
+ * names another key's id (its last path segment is an id that is not ours, and ours is known). Otherwise "none". `onDomain` limits it to
  * the recipe's own hosts. */
 export function judgeRequests(
   seen: SeenRequest[],
@@ -83,6 +84,11 @@ export function judgeRequests(
   );
   if (mine.some((r) => namesOurs(r, ids))) return "ok";
   if (!ids.siteId && !uniquePart(ids.label) && !ids.label) return "none";
+  // "Another key" can only be said against the site's own id for ours. Without one (no id was read at creation) a
+  // DELETE to .../tokens/<id> says nothing about whose id that is (Pulumi: our own row's delete, called the wrong key):
+  // the check of the stored key and the reloaded list decide instead.
+  const ours = String(ids.siteId ?? "");
+  if (ours.length < 3 || !SITE_KEY_ID_RE.test(ours)) return "none";
   for (const r of mine) {
     if (r.method.toUpperCase() !== "DELETE") continue;
     const last = decoded(r.url.split("?")[0]).split("/").filter(Boolean).at(-1) ?? "";

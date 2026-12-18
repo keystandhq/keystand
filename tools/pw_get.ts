@@ -49,6 +49,11 @@ async function logShadow(site: string, looks: RunResult["shadow"]): Promise<void
 
 const ROOT = new URL("../", import.meta.url); // a URL, so it is right on Windows too
 
+/** What the sign-in routine calls a new account's own questions when it has no route for them: such a page, when it is
+ * a first-time page (`firstTimePage`), goes to the welcome answers. "no-submit": the page's Continue is greyed until its
+ * questions are answered (Mem0 serves them at /login). */
+export const FIRST_TIME_REASONS = /^(sso-no-effect|no-route|too-many-steps|no-submit)$/;
+
 export interface GetOpts {
   /** leave the tab open when the run fails, so a person can see the page it stopped on */
   keepTabOnFailure?: boolean;
@@ -275,10 +280,12 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
       });
       // Google is done and the site shows its own form for a new account (name, organization): the welcome answers know those
       // The routine only knows sign-in pages, so the same page is "signup-form" to it on one site, "sso-no-effect" on the
-      // next (Xata's "Update Account Information") and "no-route" on a third (Speechmatics' /onboarding, already signed in).
+      // next (Xata's "Update Account Information"), "no-route" on a third (Speechmatics' /onboarding, already signed in)
+      // and "no-submit" on a fourth (Mem0's "tell us a bit about yourself" at /login: its Continue is greyed until the
+      // questions are answered).
       const form = !si.ok && o.policy?.sign_up &&
           (si.reason === "signup-form" ||
-            /^(sso-no-effect|no-route|too-many-steps)$/.test(si.reason ?? "") &&
+            FIRST_TIME_REASONS.test(si.reason ?? "") &&
               // deno-lint-ignore no-explicit-any
               await firstTimePage(s.page as any))
         // deno-lint-ignore no-explicit-any
@@ -471,8 +478,9 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
         };
       }
     }
-    // for people working on recipes (KEYSTAND_PW_WHERE=1, never in a job): the screen a failed run is standing on
-    const where = r.status === "error" && Deno.env.get("KEYSTAND_PW_WHERE") === "1"
+    // for people working on recipes (KEYSTAND_PW_WHERE=1, never in a job): the screen a failed run, or a canary that
+    // stopped at the create button, is standing on
+    const where = (r.status === "error" || r.status === "canary-ok") && Deno.env.get("KEYSTAND_PW_WHERE") === "1"
       // deno-lint-ignore no-explicit-any
       ? await whereAmI(s.page as any)
       : null;
@@ -765,7 +773,40 @@ function whereAmI(page: WPage): Promise<string | null> {
       t.replace(/[\w.+-]+@[\w.-]+/g, "<email>").replace(/[A-Za-z0-9_\-.*•]{20,}/g, "<id>").replace(/\s+/g, " ").trim();
     const seen = Array.from(document.querySelectorAll<HTMLElement>("h1,h2,button,a,[role=button],label"))
       .filter((e) => e.offsetParent !== null).map((e) => clean(e.innerText || "").slice(0, 40)).filter(Boolean);
-    return `${location.host}${clean(location.pathname)} sees: ${[...new Set(seen)].slice(0, 18).join(" | ")}`;
+    // the form in front (a dialog, else the page): each field by its own name or placeholder, never its value, with what
+    // holds a submit back (required and empty, marked invalid, greyed); and the buttons that are greyed
+    const front =
+      document.querySelector<HTMLElement>("[role=dialog], [role=alertdialog], dialog[open], [aria-modal=true]") ??
+        document.body;
+    const fields = Array.from(
+      front.querySelectorAll<HTMLInputElement>(
+        "input,textarea,select,[role=combobox],[role=checkbox],[role=radio],[role=switch]",
+      ),
+    )
+      .filter((e) => e.getClientRects().length > 0 && e.type !== "hidden").slice(0, 24).map((e) => {
+        const name = clean(
+          e.getAttribute("aria-label") || e.getAttribute("name") || e.getAttribute("placeholder") || e.id || "",
+        ).slice(0, 30);
+        const boxed = e.type === "checkbox" || e.type === "radio" ||
+          /checkbox|radio|switch/.test(e.getAttribute("role") ?? "");
+        const flags = [
+          e.required || e.getAttribute("aria-required") === "true" ? "required" : "",
+          boxed
+            ? (e.checked || e.getAttribute("aria-checked") === "true" ? "ticked" : "unticked")
+            : (typeof e.value === "string" && !e.value.length ? "empty" : ""),
+          e.getAttribute("aria-invalid") === "true" ? "invalid" : "",
+          e.disabled ? "greyed" : "",
+        ].filter(Boolean).join(",");
+        return `${e.tagName.toLowerCase()}${e.type && e.tagName === "INPUT" ? ":" + e.type : ""}[${name}]${
+          flags ? "(" + flags + ")" : ""
+        }`;
+      });
+    const greyed = Array.from(document.querySelectorAll<HTMLButtonElement>("button,[role=button]"))
+      .filter((e) => e.offsetParent !== null && (e.disabled || e.getAttribute("aria-disabled") === "true"))
+      .map((e) => clean(e.innerText || e.getAttribute("aria-label") || "").slice(0, 40)).filter(Boolean).slice(0, 8);
+    return `${location.host}${clean(location.pathname)} sees: ${[...new Set(seen)].slice(0, 18).join(" | ")}` +
+      (fields.length ? ` ; fields${front === document.body ? "" : " (dialog)"}: ${fields.join(" | ")}` : "") +
+      (greyed.length ? ` ; greyed: ${[...new Set(greyed)].join(" | ")}` : "");
   }).catch(() => null);
 }
 

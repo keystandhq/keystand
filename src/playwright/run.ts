@@ -1290,7 +1290,21 @@ async function runPlanInner(
           pressed = true;
           await watch.sameTab(el);
           const to = s.expect ? null : await linkTo(el);
-          await press(el, !!s.dbl, i, false);
+          try {
+            await press(el, !!s.dbl, i, false);
+          } catch (e) {
+            // The control left the document before it could be pressed (the page re-rendered or moved on: Sanity's
+            // "All organizations" goes when a new project's page opens). Nothing was pressed, so look once more: the
+            // control drawn anew is pressed once; one that is gone is what an optional step calls "not there".
+            if (!(e instanceof CoverError) || !/\(not-attached\)$/.test(e.message) || s.expect) throw e;
+            await page.waitForTimeout(800);
+            const again = await look(s.locs, { ...pickOf(s), timeoutMs: Math.min(timeoutMs, 5000), scopes });
+            if (!again && s.optional) return skipped++, ok("gone");
+            if (!again) throw e;
+            await refuseDestructive(again, i);
+            await watch.sameTab(again);
+            await press(again, !!s.dbl, i, false);
+          }
           if (to) await arrive(to, i);
           if (!s.expect) break;
           const seen = await page.locator(s.expect).first().waitFor({ timeout: 1800 }).then(() => true, () => false);

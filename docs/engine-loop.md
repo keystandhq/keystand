@@ -251,16 +251,16 @@ Timeout 15000ms exceeded)". Playwright waits for a control to be visible, stable
 centre, and says only "timeout" when one of those never holds. `src/playwright/press_why.ts` looks at the control once
 and names the reason in one fixed word, checked in Playwright's own order:
 
-| Word             | What it means                                                        | What is done (any step but the create click)                                                         |
-| ---------------- | -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `not-attached`   | the element left the page                                            | nothing: the failure says so                                                                         |
-| `hidden`         | no box, or not drawn                                                 | the real control it belongs to is pressed, if there is exactly one                                   |
-| `disabled`       | disabled, `aria-disabled`, or in a disabled fieldset                 | wait up to 5 s; then the loop may tick the one required terms or 18+ box its form waits on           |
-| `unstable`       | it moves or resizes                                                  | wait 1.2 s, press again                                                                              |
-| `pointer-events` | the page made it inert (a drawn face over the real control)          | the real control is pressed: the label's control, the button around it, or the control under it      |
-| `offscreen`      | its centre is outside the window or clipped by a scrolling container | scroll it into view, press again                                                                     |
-| `covered`        | something else takes the pointer at its centre                       | the cover resolver (`cover.ts`); if that clears nothing, hover (a menu that shows under the pointer) |
-| `none`           | nothing stands in the way now                                        | press again                                                                                          |
+| Word             | What it means                                                        | What is done (any step but the create click)                                                                                                   |
+| ---------------- | -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `not-attached`   | the element left the page                                            | a plain click looks the control up once more: drawn anew it is pressed once; gone, an `optional` step is skipped and any other fails as before |
+| `hidden`         | no box, or not drawn                                                 | the real control it belongs to is pressed, if there is exactly one                                                                             |
+| `disabled`       | disabled, `aria-disabled`, or in a disabled fieldset                 | wait up to 5 s; then the loop may tick the one required terms or 18+ box its form waits on                                                     |
+| `unstable`       | it moves or resizes                                                  | wait 1.2 s, press again                                                                                                                        |
+| `pointer-events` | the page made it inert (a drawn face over the real control)          | the real control is pressed: the label's control, the button around it, or the control under it                                                |
+| `offscreen`      | its centre is outside the window or clipped by a scrolling container | scroll it into view, press again                                                                                                               |
+| `covered`        | something else takes the pointer at its centre                       | the cover resolver (`cover.ts`); if that clears nothing, hover (a menu that shows under the pointer)                                           |
+| `none`           | nothing stands in the way now                                        | press again                                                                                                                                    |
 
 The order is fixed and bounded: the first press gets 8 s, then at most four rounds of "name the reason, do its one
 thing, press again" (about 15 s more), then **one scripted click** (`dispatchEvent("click")`, an ordinary untrusted

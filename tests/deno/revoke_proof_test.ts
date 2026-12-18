@@ -62,6 +62,16 @@ Deno.test("proof (a): a failed answer, a GET, or a request naming nothing of our
 
 Deno.test("proof (a): a DELETE naming a different key's id is the wrong key", () => {
   assertEquals(judgeRequests([req("DELETE", "https://api.demo.test/v1/keys/key_zzz99999", 204)], ids), "wrong-key");
+  // no site id was read for ours at creation (Pulumi on a new account): the id in our own delete's address is not
+  // "another key"; the check and the reloaded list decide
+  assertEquals(
+    judgeRequests([req("DELETE", "https://api.demo.test/v1/keys/key_zzz99999", 204)], { label: NAME }),
+    "none",
+  );
+  assertEquals(
+    judgeRequests([req("DELETE", "https://api.demo.test/v1/keys/key_zzz99999", 204)], { siteId: null, label: NAME }),
+    "none",
+  );
   // ours also deleted in the same press: ours wins
   assertEquals(
     judgeRequests([
@@ -120,7 +130,7 @@ cf.onclick=async()=>{ ${o.fire ?? ""} gone.push(cur); localStorage.gone=JSON.str
   }) document.body.innerHTML='<p>Something went wrong</p>'; };
 </script>`;
 
-async function run(html: string, status = 204) {
+async function run(html: string, status = 204, siteKeyId: string | null = ID) {
   const dir = await Deno.makeTempDir({ prefix: "keystand-pw-" });
   const s = await launchFresh(dir);
   try {
@@ -135,7 +145,7 @@ async function run(html: string, status = 204) {
       url: "https://demo.test/keys",
       domains: ["demo.test"],
       name: NAME,
-      siteKeyId: ID,
+      ...(siteKeyId ? { siteKeyId } : {}),
       rowButton: "Delete",
       confirmButton: "Delete key",
     });
@@ -180,6 +190,16 @@ pwTest({
   async fn() {
     const out = await run(fake({ fire: `await fetch('/api/keys/key_zzz99999',{method:'DELETE'});` }));
     assert(out.error && out.errorInfo.kind === "wrong-key", JSON.stringify(out));
+  },
+});
+
+pwTest({
+  name:
+    "proof runner: no site id was read for our key (Pulumi, a new account): our own delete's DELETE to an id is not the wrong key; the reloaded list proves it",
+  ignore: !HAVE,
+  async fn() {
+    const out = await run(fake({ fire: `await fetch('/api/keys/key_zzz99999',{method:'DELETE'});` }), 204, null);
+    assert(!out.error && out.revoked === true && out.proof === "list", JSON.stringify(out));
   },
 });
 

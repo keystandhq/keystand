@@ -41,7 +41,9 @@ longer name", "keys list did not load again", "match_none" for keys already gone
    - (a) **request**: the runner watches (memory only; bodies are never kept) the network request the press made. A 2xx
      answer to a DELETE, POST, PATCH or PUT on the recipe's own domains whose URL or body names OUR site id, our whole
      name or the random part of the name we made = the server confirmed the delete. A 2xx DELETE that names another
-     key's id and not ours is the wrong key: the answer is `needs_human` (`wrong_key`), nothing deleted.
+     key's id and not ours is the wrong key: the answer is `needs_human` (`wrong_key`), nothing deleted. That is said
+     only when the ledger holds the site's own id for our key; without one, an id in the request says nothing about
+     whose it is, and (b) and (c) decide.
    - (b) **check**: right after, the helper checks the stored key with the recipe's check. 401/403 = dead. A 2xx = the
      key still works = **failure** (`key_still_valid`): reported, never retried, the stores and the ledger row are kept.
      (b) saying valid beats (a) and (c).

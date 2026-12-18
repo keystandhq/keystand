@@ -5,7 +5,7 @@ import { ROOT } from "./_helpers.ts";
 import { planRecipe } from "../../src/playwright/plan.ts";
 import { runPlan } from "../../src/playwright/run.ts";
 import { launchFresh } from "../../tools/pw_connect.ts";
-import { answerWelcome, firstTimePage } from "../../tools/pw_get.ts";
+import { answerWelcome, FIRST_TIME_REASONS, firstTimePage } from "../../tools/pw_get.ts";
 
 const HAVE = !!(Deno.env.get("KEYSTAND_PW_CORE") || Deno.env.get("KEYSTAND_PW_LIVE"));
 
@@ -1563,6 +1563,38 @@ pwTest({
         ]),
         [0, ""],
       );
+    });
+  },
+});
+
+pwTest({
+  name:
+    "playwright welcome: a new account's questions served at /login with Continue greyed until they are answered (Mem0, no-submit) are a first-time page the welcome answers finish",
+  ignore: !HAVE,
+  async fn() {
+    assert(FIRST_TIME_REASONS.test("no-submit") && FIRST_TIME_REASONS.test("no-route"));
+    assert(!FIRST_TIME_REASONS.test("captcha") && !FIRST_TIME_REASONS.test("password-empty"));
+    const html = `<!doctype html><h1>Welcome, tell us a bit about yourself</h1>
+<label>Company name <input id=co placeholder="Enter your company name" oninput="ok()"></label>
+<p>Where do you need memory?</p>
+<div role=radiogroup>
+<button role=radio aria-checked=false onclick="pick(this)">Within my Team</button>
+<button role=radio aria-checked=false onclick="pick(this)">Building a product (B2C)</button>
+<button role=radio aria-checked=false onclick="pick(this)">Personal usecase</button></div>
+<button id=go disabled onclick="document.body.innerHTML='<h1>API Keys</h1>';window.sent=1">Continue</button>
+<script>
+function pick(b){document.querySelectorAll('[role=radio]').forEach(x=>x.setAttribute('aria-checked','false'));b.setAttribute('aria-checked','true');ok()}
+function ok(){document.getElementById('go').disabled=!document.querySelector('[role=radio][aria-checked=true]')}
+</script>`;
+    await withPage("demo.test", { "/**": html }, async (page) => {
+      await page.goto("https://demo.test/login");
+      // deno-lint-ignore no-explicit-any
+      assertEquals(await firstTimePage(page as any), true);
+      // deno-lint-ignore no-explicit-any
+      const moves = await answerWelcome(page as any, ["demo.test"], "jane.doe@example.com", true);
+      assert(moves.some((m) => /^option "/.test(m)), JSON.stringify(moves));
+      assertEquals(moves.at(-1), 'advance "Continue"', JSON.stringify(moves));
+      assertEquals(await page.evaluate(() => (window as unknown as { sent?: number }).sent ?? 0), 1);
     });
   },
 });

@@ -260,3 +260,39 @@ pwTest({
     });
   },
 });
+
+pwTest({
+  name:
+    "press why not-attached: the control left before it could be pressed: an optional step is skipped (gone) and the run goes on; one drawn anew is looked up again and pressed once",
+  ignore: !HAVE,
+  async fn() {
+    const opt = (sel: string) => ({ type: "click", selectors: [[sel]], keystand: { optional: true } });
+    // a first-run control that goes when the page moves on (Sanity's "All organizations" as a new project opens)
+    await withSite({
+      "/keys":
+        `${REC}${MOVING}<h1>API Keys</h1><button id=org style="animation:ks .5s linear infinite alternate">All organizations</button>
+<button id=open onclick="${OPEN}">Create API Key</button>
+<script>setTimeout(()=>document.getElementById('org').remove(),3000)</script>${FORM}`,
+    }, async (page) => {
+      const r = await runPlan(page, plan([opt("#org"), click("#open"), mint("Submit")]), {
+        mode: "canary",
+        stepTimeoutMs: 4000,
+      });
+      assertEquals([r.status, r.error], ["canary-ok", undefined]);
+      assertEquals(await clicksOf(page), ["open"]);
+      assertEquals(r.pressWhy, ["step=0 why=not-attached tried=none end=failed"]);
+    });
+    // the same control, drawn anew after the first one left: found again, pressed once
+    await withSite({
+      "/keys":
+        `${REC}${MOVING}<h1>API Keys</h1><span id=slot><button id=open style="animation:ks .5s linear infinite alternate">Create API Key</button></span>
+<script>setTimeout(()=>document.getElementById('open').remove(),3000);
+setTimeout(()=>{document.getElementById('slot').innerHTML='<button id=open>Create API Key</button>';
+document.getElementById('open').onclick=()=>{${OPEN}}},10500)</script>${FORM}`,
+    }, async (page) => {
+      const r = await runPlan(page, plan([click("#open"), mint("Submit")]), { mode: "canary", stepTimeoutMs: 4000 });
+      assertEquals([r.status, r.error], ["canary-ok", undefined]);
+      assertEquals(await clicksOf(page), ["open"]);
+    });
+  },
+});

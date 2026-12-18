@@ -245,13 +245,14 @@ does them; the Playwright runner keeps the same recipe rules itself ([browser-ba
     `src/playwright/revoke_proof.ts`). After the confirm press and the closed dialog, the cheapest sufficient evidence
     decides, with no 10-minute wait: (a) the press's own network request (kept in memory only, never a body): a 2xx
     DELETE, POST, PATCH or PUT on the recipe's domains that names OUR site id, our name or its random part =
-    server-confirmed; a 2xx DELETE naming only another key's id is the wrong key (`needs_human`, nothing deleted); (b)
-    an immediate check of the stored key: 401 or 403 = dead, **a 2xx = the key still works = failure**, reported, never
-    retried, stores and ledger kept, and (b) saying valid beats (a) and (c); (c) the list loaded again without our row
-    (a longer name beside it is not our row) and drawn: other rows, an empty list, "No API keys", a loaded table without
-    ours; (d) otherwise "pressed, unverified": stores kept until a later `keystand check` sees 401 (the two-answer rule
-    stays only here). Any one of (a), (b), (c) is enough, and stores are deleted only after one of them. The result and
-    the key's history say which decided (`proof`: `request`, `check`, `list` or `unverified`).
+    server-confirmed; a 2xx DELETE naming only another key's id, when the ledger holds the site's id for ours, is the
+    wrong key (`needs_human`, nothing deleted); (b) an immediate check of the stored key: 401 or 403 = dead, **a 2xx =
+    the key still works = failure**, reported, never retried, stores and ledger kept, and (b) saying valid beats (a) and
+    (c); (c) the list loaded again without our row (a longer name beside it is not our row) and drawn: other rows, an
+    empty list, "No API keys", a loaded table without ours; (d) otherwise "pressed, unverified": stores kept until a
+    later `keystand check` sees 401 (the two-answer rule stays only here). Any one of (a), (b), (c) is enough, and
+    stores are deleted only after one of them. The result and the key's history say which decided (`proof`: `request`,
+    `check`, `list` or `unverified`).
   - Already gone: when the list loaded (twice) and no row looks like our key, the ledger row is recorded as revoked,
     with the history note "not found on the site, assumed already deleted", and the stored copies are cleared by the
     usual marker and id rule.
