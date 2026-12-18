@@ -123,6 +123,11 @@ Both sets are synthetic. Nothing here was measured on a live site: that is what 
 - **Nothing is typed.** There is no fill move: no password, no code, no name, no guess.
 - **Stops for a person** on `captcha`, `phone`, `payment`, `passkey`, `password-only`, `person-question`, `wall`,
   `account-picker`. In a run this is `needs_human` with `human: screen-<kind>`.
+- **A covered press** goes to the covered-control resolver (`src/playwright/cover.ts`) before the loop gives up: when
+  the press could not be made, the resolver says what covers the control and clears it by its own safe means (a banner's
+  decline, a promo's close, a chat widget's close, Escape for a menu, a scroll), then the control is tried once more: it
+  is pressed once at most. A banner that only offers accept ends the run for a person as `banner-accept-only`; anything
+  else the resolver refuses ends the loop with `press-failed`.
 - **Own domains only.** Off the recipe's domains nothing is done.
 - **Sign-in is not the loop's.** A `sign-in-chooser` ends the loop with `sign-in` and the runner's own sign-in routine
   takes it (`tools/pw_signin.ts`: the profile's own account, basic consent, never a raw move on a provider's page). The
@@ -202,7 +207,5 @@ the next 50 runs the numbers to watch are `falsestop` (must be 0 before `on` is 
 - No live site and no paired Chrome was touched. Everything above is fake pages in a throwaway Chrome and fixtures.
 - The aria snapshot through the Playwright Extension bridge is unproven (see the table above).
 - `on` has never run on a real site. No site counts as working because of it.
-- The covered-control resolver in `layers.ts` (branch `cover-resolver`) is not integrated: the loop presses with
-  Playwright's own click and gives up (`press-failed`) when that fails.
 - No network alarm during reach (a non-GET to a key or billing path), no `settle()` on quiet network: fixed short waits.
 - `create-org` is never answered (no name is typed). A survey answer that opens a required text box ends the loop.

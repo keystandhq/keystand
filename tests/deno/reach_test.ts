@@ -4,6 +4,7 @@ import { assert, assertEquals } from "./_assert.ts";
 import { loadScreens } from "./_screens.ts";
 import { parseLines, type Snap } from "../../src/playwright/snapshot.ts";
 import { classifyScreen, SCREEN_KINDS } from "../../src/playwright/screen.ts";
+import { ReachRefused } from "../../src/playwright/reach.ts";
 import { errorFor } from "../../tools/pw_job.ts";
 import {
   allowed,
@@ -442,4 +443,18 @@ Deno.test("reach: a person's screen reaches the helper as needs-login with the k
   }
   // the emailed-code stop is unchanged
   assertEquals(errorFor("error", "x", 3, false, { human: "email-code" }).errorInfo.kind, "post-create-code");
+});
+
+Deno.test("reach: hands that refuse a press for a person's reason end the loop with that reason; any other failure is press-failed", async () => {
+  const snap = page(['heading "Welcome"', '[1] button "Skip for now"']);
+  const io = (e: Error) => ({ look: () => Promise.resolve(snap), act: () => Promise.reject(e) });
+  const a = await runReach(io(new ReachRefused("banner-accept-only")), ctx());
+  assertEquals([a.stop, a.moves.length], ["banner-accept-only", 0]);
+  const b = await runReach(io(new Error("covered")), ctx());
+  assertEquals([b.stop, b.moves.length], ["press-failed", 0]);
+  assertEquals(errorFor("error", "x", 1, false, { human: "banner-accept-only" }).errorInfo, {
+    kind: "needs-login",
+    step: null,
+    action: "banner-accept-only",
+  });
 });

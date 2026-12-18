@@ -9,6 +9,8 @@ import { diffLines, diffSnaps, type SnapPage, takeSnapshot, toLines } from "../.
 import { classifyScreen } from "../../src/playwright/screen.ts";
 import { runReach } from "../../src/playwright/reach.ts";
 import { pageIO, type ReachPage } from "../../src/playwright/reach_page.ts";
+import { resolveCover } from "../../src/playwright/cover.ts";
+import { errorFor } from "../../tools/pw_job.ts";
 import { shadowSummary } from "../../src/playwright/loop.ts";
 import { launchFresh } from "../../tools/pw_connect.ts";
 
@@ -279,6 +281,95 @@ pwTest({
       assertEquals(r.status, "error");
       assertEquals(await clicksOf(page), []);
       assert(r.engineReach?.every((l) => /moves=0/.test(l)), JSON.stringify(r.engineReach));
+    });
+  },
+});
+
+// A welcome screen whose Skip sits under something else. The cover is drawn over the button's centre; its own control is clear.
+const WELCOME =
+  `<div id=w><h1>Welcome to Demo</h1><p>Take the tour.</p><button id=skip style="position:fixed;left:40px;top:120px;width:160px;height:40px" onclick="document.getElementById('w').remove();document.getElementById('k').style.display='block'">Skip for now</button></div>`;
+const LATER = `<div id=k style="display:none">${KEYS}</div>`;
+const OVER = (attrs: string, inner: string) =>
+  `<div ${attrs} style="position:fixed;left:20px;top:100px;width:400px;height:160px;z-index:50;background:#eee">${inner}</div>`;
+
+pwTest({
+  name:
+    "reach + cover resolver: a covered press is recovered (the cover is closed by its own control, the target is pressed once); without the resolver it is press-failed",
+  ignore: !HAVE,
+  async fn() {
+    const site = {
+      "/keys": `${REC}${LATER}${WELCOME}${
+        OVER(
+          'class="intercom-launcher"',
+          `<p>Chat with us</p><button id=wx aria-label="Close" onclick="this.parentNode.remove()" style="position:absolute;right:4px;bottom:4px">x</button>`,
+        )
+      }`,
+    };
+    const ctx = { settings: { sign_in: true }, domains: ["demo.test"], keysPage: "https://demo.test/keys" };
+    const io = (page: Any, withCover: boolean) =>
+      pageIO(() => page as ReachPage, {
+        domains: ["demo.test"],
+        keysPage: "https://demo.test/keys",
+        ...(withCover ? { cover: (el: unknown) => resolveCover(page, el as Any) } : {}),
+      });
+    await withSite(site, async (page) => {
+      await page.goto("https://demo.test/keys");
+      const r = await runReach(io(page, false), ctx);
+      assertEquals([r.stop, r.moves.length], ["press-failed", 0]);
+      assertEquals(await clicksOf(page), []);
+    });
+    await withSite(site, async (page) => {
+      await page.goto("https://demo.test/keys");
+      const r = await runReach(io(page, true), ctx);
+      assertEquals([r.stop, r.moves.map((m) => m.act)], ["reached-keys-page", ["skip"]]);
+      const clicks = await clicksOf(page);
+      assertEquals(clicks.filter((c) => c === "Skip for now").length, 1, JSON.stringify(clicks));
+      assertEquals(clicks.length, 2, JSON.stringify(clicks)); // the widget's own close, then the target: nothing else
+    });
+    // the same through a run (engine_loop on, a plain recipe): the loop clears the way, the recipe makes its key
+    await withSite(site, async (page) => {
+      const r = await runPlan(page, RECIPE(), { mode: "canary", stepTimeoutMs: 3000, engineLoop: ON });
+      const clicks = await clicksOf(page);
+      assertEquals(clicks.filter((c) => c === "Skip for now").length, 1, JSON.stringify(clicks));
+      assert(
+        r.engineReach?.[0]?.startsWith("where=start step=0 moves=1 end=reached-keys-page"),
+        JSON.stringify(r.engineReach),
+      );
+    });
+  },
+});
+
+pwTest({
+  name:
+    "reach + cover resolver: a banner that only offers accept over the control stops for a person (banner-accept-only); nothing is pressed, never the accept",
+  ignore: !HAVE,
+  async fn() {
+    // no banner markup the snapshot knows: only the resolver, asked when the press could not be made, sees what it is
+    const site = {
+      "/keys": `${REC}${LATER}${WELCOME}${
+        OVER("", `<p>We use cookies to improve your experience.</p><button>Accept all</button>`)
+      }`,
+    };
+    await withSite(site, async (page) => {
+      await page.goto("https://demo.test/keys");
+      const r = await runReach(
+        pageIO(() => page as ReachPage, {
+          domains: ["demo.test"],
+          keysPage: "https://demo.test/keys",
+          cover: (el: unknown) => resolveCover(page, el as Any),
+        }),
+        { settings: { sign_in: true }, domains: ["demo.test"], keysPage: "https://demo.test/keys" },
+      );
+      assertEquals([r.stop, r.moves.length], ["banner-accept-only", 0]);
+      assertEquals(await clicksOf(page), []);
+    });
+    await withSite(site, async (page) => {
+      const r = await runPlan(page, RECIPE(), { mode: "canary", stepTimeoutMs: 3000, engineLoop: ON });
+      assertEquals([r.status === "minted", r.human], [false, "banner-accept-only"]);
+      assertEquals(await clicksOf(page), []);
+      const e = errorFor(r.status, r.error, 1, false, { human: r.human });
+      assertEquals(e.errorInfo, { kind: "needs-login", step: null, action: "banner-accept-only" });
+      assert(!/emailed code|already have been pressed/.test(e.error), e.error);
     });
   },
 });

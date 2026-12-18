@@ -67,7 +67,16 @@ export type ReachStop =
   | "no-change"
   | "move-limit"
   | "press-failed"
+  // the control was covered by a banner that offers nothing but accept: a person's (never accepted here)
+  | "banner-accept-only"
   | "unread";
+
+/** Thrown by the loop's hands when a press could not be made for a reason that is a person's: the loop ends with it. */
+export class ReachRefused extends Error {
+  constructor(readonly stop: "banner-accept-only") {
+    super(stop);
+  }
+}
 
 /** Stops that are a person's to act on: a run in `on` mode ends with needs_human naming the kind. */
 export const HUMAN_STOPS: ReadonlySet<ReachStop> = new Set<ReachStop>([
@@ -391,8 +400,8 @@ export async function runReach(io: ReachIO, ctx: ReachCtx, max = MAX_MOVES): Pro
     done.add(key);
     try {
       await io.act(d.move, snap);
-    } catch {
-      return end("press-failed");
+    } catch (e) {
+      return end(e instanceof ReachRefused ? e.stop : "press-failed");
     }
     moves.push({ kind: d.kind, act: d.move.act, rule: d.move.rule });
     if (d.move.act === "choose" && d.move.node) memo.chosen.push(d.move.node.name);

@@ -4,7 +4,8 @@
 // domains; goto-keys goes to the recipe's keys page and nowhere else. Nothing is typed.
 import { urlOn } from "../core/pyurl.ts";
 import { nameOf } from "./name_of.ts";
-import { type ReachIO, type ReachMove } from "./reach.ts";
+import type { CoverResult } from "./cover.ts";
+import { type ReachIO, type ReachMove, ReachRefused } from "./reach.ts";
 import { type Snap, type SnapPage, takeSnapshot, words } from "./snapshot.ts";
 
 interface Loc {
@@ -31,6 +32,9 @@ export interface PageIOOpts {
   /** "dom": never ask for the aria snapshot */
   prefer?: "aria" | "dom";
   budgetMs?: number;
+  /** the covered-control resolver (cover.ts, through the runner's layer watcher): asked once when a press could not be
+   * made. It never presses the control itself and clears a cover only by its own safe means. */
+  cover?: (el: unknown) => Promise<CoverResult | null>;
 }
 
 /** `page` is a function: a move may open the site in another tab of the run, and the runner then points at that one. */
@@ -59,8 +63,18 @@ export function pageIO(page: () => ReachPage, o: PageIOOpts): ReachIO {
         const said = words(await el.evaluate(nameOf as (el: unknown) => string));
         if (said !== n.name) throw new Error("the control changed");
       }
-      if (m.act === "tick") await el.check({ timeout: 5000 });
-      else await el.click({ timeout: 5000 });
+      const press = () => (m.act === "tick" ? el.check({ timeout: 5000 }) : el.click({ timeout: 5000 }));
+      try {
+        await press();
+      } catch (e) {
+        // the press was not made (Playwright presses nothing on a control it cannot reach). Before giving up, ask the
+        // resolver what covers it: a cover it cleared means ONE more try, so the control is still pressed once at most;
+        // a banner that only offers accept is a person's.
+        const r = o.cover ? await o.cover(el).catch(() => null) : null;
+        if (r?.refused === "only-accept") throw new ReachRefused("banner-accept-only");
+        if (!r?.cleared) throw e;
+        await press();
+      }
     },
     async settle() {
       await page().waitForTimeout(700).catch(() => {});

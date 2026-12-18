@@ -739,6 +739,7 @@ async function runPlanInner(
         domains: plan.domains,
         keysPage,
         navigate: (go) => watch.navigate(go),
+        cover: async (el) => (await watch.coveredBy(el as PwLocator)) ? watch.resolveCover(el as PwLocator) : null,
         settle: async () => {
           await watch.settle();
           page = watch.page() as unknown as PwPage;
@@ -754,6 +755,12 @@ async function runPlanInner(
   };
   /** A screen that is a person's, seen by the loop with high confidence: the run ends there and names the kind. */
   const personStop = (r: ReachResult, i: number) => {
+    if (r.stop === "banner-accept-only") {
+      throw new HumanStop(
+        `step ${i}: the control was covered by a banner that only offers accept`,
+        "banner-accept-only",
+      );
+    }
     if (HUMAN_STOPS.has(r.stop) && r.conf >= 0.85) {
       throw new HumanStop(`step ${i}: a ${r.stop} screen is in the way (a person's to do)`, `screen-${r.stop}`);
     }
