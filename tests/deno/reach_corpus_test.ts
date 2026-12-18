@@ -139,7 +139,7 @@ Deno.test({
       if (at < 0) continue;
       const ctls: Ctl[] = [];
       for (const l of text.slice(at).split("\n").slice(1)) {
-        const m = /^  ([a-z]+) "(.*)"((?: \[[^\]]*\])*)\s*$/.exec(l);
+        const m = /^ {2}([a-z]+) "(.*)"((?: \[[^\]]*\])*)\s*$/.exec(l);
         if (!m) break;
         if (m[1] === "option") continue;
         ctls.push({
