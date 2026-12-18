@@ -92,7 +92,7 @@ refused".
 - **Old tests changed (and why):** pw_revoke_wire (display-on-no-row, id+mask-mismatch, and the four similarity cases
   rewritten to the new outcomes); pw_run_test (one: the mask-veto steps); pw_revoke_reload (the "not proven gone" error
   text became `unverified`); found_revoke (`not_pinned` gate, then `no_row_identity`); name_alone_pin (gate and conflict
-  now allow with the yes); similarity_wire (nonce tests removed, Playwright job facts added); _pw_tier (smoke names). No
+  now allow with the yes); similarity_wire (nonce tests removed, Playwright job facts added); _pw_tier (smoke names); lifecycle and multi_machine (the gate no longer refuses not_pinned, conflict, unknown owner or a vault-adopted row; rotate still waits for a pick). No
   test was loosened beyond these.
 
 ## Tests
