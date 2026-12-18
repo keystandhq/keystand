@@ -120,10 +120,10 @@ export const CANARIES: Canary[] = [
   },
   {
     id: "revoke-first-row",
-    title: "revoke deletes the first matching row when several match",
+    title: "revoke deletes the top-scored row when several rows are about as likely (no tie margin)",
     file: "extension/engine.js",
-    find: "    if (matches.length !== 1) return { clicked: false, reason: `${matches.length} rows match` };",
-    replace: `    if (!matches.length) return { clicked: false, reason: "0 rows match" };`,
+    find: "if (second && second.score >= 0.15 && top.score - second.score < 0.25 - 1e-9) {",
+    replace: "if (false) {",
     claim: "revoke-safety",
     auditCatches: false,
   },
