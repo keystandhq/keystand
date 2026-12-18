@@ -1288,10 +1288,22 @@ test("terms wall after this run's sign-up: the dialog's one agree button is pres
     assert.deepStrictEqual(clicks.filter((c) => c !== "div"), ["agree"], text); // a click bubbles to the dialog
   }
 });
-test("terms wall: not without a sign-up in this run, not without accept_terms or sign_up", () => {
-  const no = run(wall(MISTRAL), "https://app.example.com/keys");
-  assert.deepStrictEqual(no.res, { route: "terms", outcome: "stopped", reason: "terms-not-signup" });
-  assert.deepStrictEqual(no.clicks, []);
+test("terms wall on an account that was already there: pressed with sign_in + accept_terms (sign_up not needed), nothing else", () => {
+  for (const [text, button] of [[MISTRAL, "Accept and continue"], [RAILWAY, "Agree and continue"]]) {
+    const { res, clicks } = run(wall(text, [], button), "https://app.example.com/keys");
+    assert.strictEqual(res.route, "terms", text);
+    assert.strictEqual(res.outcome, "clicked", text);
+    assert.deepStrictEqual(clicks.filter((c) => c !== "div"), ["agree"], text);
+  }
+  const noSignUp = run(wall(RAILWAY), "https://app.example.com/keys", { policy: { ...ALL, sign_up: false } });
+  assert.deepStrictEqual(noSignUp.clicks.filter((c) => c !== "div"), ["agree"]);
+});
+test("terms wall: not without accept_terms, not without sign_in (existing account) or sign_up (this run's sign-up)", () => {
+  for (const policy of [{ ...ALL, accept_terms: false }, { ...ALL, sign_in: false }]) {
+    const r = run(wall(MISTRAL), "https://app.example.com/keys", { policy });
+    assert.deepStrictEqual(r.res, { route: "terms", outcome: "stopped", reason: "policy" });
+    assert.deepStrictEqual(r.clicks, []);
+  }
   for (const policy of [{ ...ALL, accept_terms: false }, { ...ALL, sign_up: false }]) {
     const r = run(wall(MISTRAL), "https://app.example.com/keys", { signup: true, policy });
     assert.deepStrictEqual(r.res, { route: "terms", outcome: "stopped", reason: "policy" });

@@ -268,6 +268,18 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
       if (await acceptTermsGate(s.page, plan.domains, fns, { profile: o.profileEmail, policy: o.policy, signup })) {
         signin = [...(signin ?? []), "site -> terms/clicked"];
         r = await run();
+      } else if (r.status === "error" && r.untouched && r.layers?.page === "terms" && !o.policy?.accept_terms) {
+        // the user's settings do not allow accepting terms: nothing was pressed; the person does it
+        forPerson = true;
+        return {
+          site: o.site,
+          label,
+          status: "signin-stopped",
+          detail: "terms",
+          steps: r.log.length,
+          ...(signin ? { signin } : {}),
+          termsSeen: watch.record(signin ?? [], false) ?? undefined,
+        };
       }
     }
     // a sign-up's "I am 18 or over", which the welcome answers below never tick

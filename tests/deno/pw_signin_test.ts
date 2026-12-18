@@ -331,7 +331,8 @@ pwTest({
 });
 
 pwTest({
-  name: "playwright sign-in: a terms wall over the keys page is accepted only in this run's sign-up",
+  name:
+    "playwright sign-in: a terms wall over the keys page is accepted only with the person's settings (sign-up, or sign_in for an existing account)",
   ignore: !HAVE,
   async fn() {
     const dir = await Deno.makeTempDir({ prefix: "keystand-pw-" });
@@ -351,10 +352,12 @@ pwTest({
       const fns = await loadSigninFns(`${ROOT}/extension`);
       const gate = (signup: boolean, policy: SigninPolicy) =>
         acceptTermsGate(page, ["demo.test"], fns, { profile: "me@example.org", policy, signup });
-      assertEquals(await gate(false, ALLOW), false);
+      assertEquals(await gate(false, { ...ALLOW, accept_terms: false }), false);
       assertEquals(await gate(true, { ...ALLOW, accept_terms: false }), false);
+      assertEquals(await gate(false, { ...ALLOW, sign_in: false }), false);
       assert((await page.title()) !== "accepted");
-      assertEquals(await gate(true, ALLOW), true);
+      // an account that was already there: sign_in + accept_terms, sign_up not needed
+      assertEquals(await gate(false, { ...ALLOW, sign_up: false }), true);
       assertEquals(await page.title(), "accepted");
     } finally {
       await s.close();
@@ -963,5 +966,105 @@ pwTest({
         assertEquals(page.url(), "https://demo.test/keys");
       },
     );
+  },
+});
+
+// An already signed-in account (Railway): the site's terms dialog over the keys page. Real Chromium, so the dialog really
+// covers the New key button; nothing here touches a real site.
+const COVERED = (dialog: string) =>
+  `<!doctype html><title>Keys</title><h1>API keys</h1><button id=new onclick="document.title='minted'">New key</button>
+   <div id=veil style="position:fixed;inset:0;background:#0008"></div>${dialog}`;
+const TERMS_DIALOG =
+  `<div role=dialog aria-modal=true style="position:fixed;top:20%;left:20%;z-index:9"><h2>Terms of Service and Acceptable Use Policy</h2>
+   <p>You must accept the Terms of Service and Acceptable Use Policy before you can use Demo.</p>
+   <button onclick="document.getElementById('veil').remove(); this.closest('[role=dialog]').remove(); document.title='accepted'">Agree and continue</button></div>`;
+
+// deno-lint-ignore no-explicit-any
+async function overKeys(body: string, fn: (page: any, fns: any) => Promise<void>) {
+  const dir = await Deno.makeTempDir({ prefix: "keystand-pw-" });
+  const s = await launchFresh(dir);
+  try {
+    // deno-lint-ignore no-explicit-any
+    const page = s.page as any;
+    await page.context().route(
+      "https://demo.test/keys",
+      (r: any) => r.fulfill({ status: 200, contentType: "text/html", body }),
+    );
+    await page.goto("https://demo.test/keys");
+    await fn(page, await loadSigninFns(`${ROOT}/extension`));
+  } finally {
+    await s.close();
+    await Deno.remove(dir, { recursive: true }).catch(() => {});
+  }
+}
+
+pwTest({
+  name:
+    "playwright sign-in: terms dialog over the keys page of a signed-in account: accepted with accept_terms, then the page is free",
+  ignore: !HAVE,
+  async fn() {
+    await overKeys(COVERED(TERMS_DIALOG), async (page, fns) => {
+      const pressed = await acceptTermsGate(page, ["demo.test"], fns, {
+        profile: "me@example.org",
+        policy: { ...ALLOW, sign_up: false },
+        signup: false,
+      });
+      assertEquals(pressed, true);
+      assertEquals(await page.title(), "accepted"); // the terms button, never the New key (mint) button
+      assertEquals(await page.locator("#veil").count(), 0);
+    });
+  },
+});
+
+pwTest({
+  name: "playwright sign-in: terms dialog with accept_terms off: nothing is pressed",
+  ignore: !HAVE,
+  async fn() {
+    await overKeys(COVERED(TERMS_DIALOG), async (page, fns) => {
+      const pressed = await acceptTermsGate(page, ["demo.test"], fns, {
+        profile: "me@example.org",
+        policy: { ...ALLOW, accept_terms: false },
+        signup: false,
+      });
+      assertEquals(pressed, false);
+      assertEquals(await page.title(), "Keys");
+      assertEquals(await page.locator("[role=dialog]").count(), 1);
+    });
+  },
+});
+
+pwTest({
+  name: "playwright sign-in: a cookie banner over the keys page is never accepted by the terms routine",
+  ignore: !HAVE,
+  async fn() {
+    const cookie =
+      `<div role=dialog id=cookie-banner style="position:fixed;bottom:0"><p>We use cookies and agree to the Terms and Privacy Policy.</p>
+      <button onclick="document.title='accepted'">Accept and continue</button><button onclick="document.title='declined'">Reject all</button></div>`;
+    await overKeys(COVERED(cookie), async (page, fns) => {
+      const pressed = await acceptTermsGate(page, ["demo.test"], fns, {
+        profile: "me@example.org",
+        policy: { ...ALLOW, sign_up: false },
+        signup: false,
+      });
+      assertEquals(pressed, false);
+      assertEquals(await page.title(), "Keys");
+    });
+  },
+});
+
+pwTest({
+  name: "playwright sign-in: a dialog about something else over the keys page is left alone",
+  ignore: !HAVE,
+  async fn() {
+    const other =
+      `<div role=dialog style="position:fixed;top:20%;left:20%;z-index:9"><h2>Welcome back</h2><p>Try our new dashboard.</p>
+      <button onclick="document.title='accepted'">Agree and continue</button></div>`;
+    await overKeys(COVERED(other), async (page, fns) => {
+      assertEquals(
+        await acceptTermsGate(page, ["demo.test"], fns, { profile: "me@example.org", policy: ALLOW, signup: false }),
+        false,
+      );
+      assertEquals(await page.title(), "Keys");
+    });
   },
 });

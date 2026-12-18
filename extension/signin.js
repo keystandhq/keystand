@@ -1242,8 +1242,8 @@ function signInPage(arg) {
   }
   // A new account's terms wall, drawn as one dialog over the product with a single agree button and no box to tick
   // (Mistral: "You must accept our Terms of Service and Privacy Policy to start using AI Studio", Railway: "... before
-  // you can use Railway"; 2026-12-17). Accepting terms during a sign-up: only in a sign-up this run started, with
-  // sign_up + accept_terms. The dialog's own words must demand the terms before use; anything to fill or tick in it,
+  // you can use Railway"; 2026-12-17). Accepting them: in a sign-up this run started with
+  // sign_up + accept_terms, on an account that was already there (the terms came round again) with sign_in + accept_terms. The dialog's own words must demand the terms before use; anything to fill or tick in it,
   // anything about money or age, more than one such dialog or more than one agree button: not this.
   if (a.where === "site" && !termsUpdate) {
     const MUST = /\byou (must|need to) (accept|agree to)\b.{0,140}\b(terms( of (service|use))?|privacy policy)\b.{0,100}\b(before (you (can )?)?(use|using|continu|start)|to (start|continue|use|get started))/;
@@ -1256,8 +1256,9 @@ function signInPage(arg) {
       const asks = vis("input, select, textarea, [role=checkbox], [role=switch], [role=radio]", d).filter((el) => el.type !== "hidden");
       if (agree.length === 1 && !asks.length && said.length < 1500 && !AGE.test(said) && !MARKETING.test(said)
         && !/\b(payment|credit card|debit card|billing|subscription|subscribe|per month|free trial)\b|[$€£]\s?\d/.test(said)) {
-        if (!a.signup) return stop("terms", "terms-not-signup");
-        if (!(pol.sign_up && pol.accept_terms)) return stop("terms", "policy");
+        // this run's own sign-up needs sign_up + accept_terms; an account that was already there (the site's terms came
+        // round again, Railway) is the changed-terms case: sign_in + accept_terms, the same one button
+        if (!(a.signup ? pol.sign_up && pol.accept_terms : pol.sign_in && pol.accept_terms)) return stop("terms", "policy");
         if (disabled(agree[0])) return stop("terms", "no-submit");
         const l = all("a[href]", d).find((x) => /terms/i.test(x.innerText || ""));
         let termsUrl = null;
