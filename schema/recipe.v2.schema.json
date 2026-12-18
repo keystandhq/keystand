@@ -357,6 +357,117 @@
               "description": "Anchored regex (textRe rules): a short block of the revoke page must match it in full (mode page, engine 12)"
             }
           }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "method"
+          ],
+          "description": "Method auto (engine 15, Playwright only; decided 2026-12-19): the recipe names no control. The engine finds our row, reads its controls by name, tooltip and icon, presses the one delete (or the one menu, then its one delete item) once, and confirms in what that press opened. None of the named-control fields goes with it.",
+          "properties": {
+            "method": {
+              "const": "auto"
+            },
+            "rowText": {
+              "type": "string",
+              "maxLength": 120,
+              "pattern": "\\{label\\}"
+            },
+            "openVia": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 60
+            },
+            "words": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 6,
+              "items": {
+                "type": "string",
+                "minLength": 2,
+                "maxLength": 30
+              },
+              "description": "The site's own delete words when they are not English (never regenerate, rotate, reset or roll)"
+            },
+            "confirmType": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 40
+            },
+            "nativeConfirm": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 200
+            },
+            "proof": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "gone"
+              ],
+              "description": "The proof route a recording saw work: the list page it reloaded (a path), our key's row gone, the delete request's method. Words and a path only.",
+              "properties": {
+                "gone": {
+                  "const": "reload"
+                },
+                "list": {
+                  "type": "string",
+                  "pattern": "^/[A-Za-z0-9_\\-./]{0,119}$"
+                },
+                "request": {
+                  "enum": [
+                    "DELETE",
+                    "POST",
+                    "PATCH",
+                    "PUT"
+                  ]
+                }
+              }
+            },
+            "recorded": {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "What a recording pressed, as words. Documentation only: no engine reads it.",
+              "properties": {
+                "rowButton": {
+                  "type": "string",
+                  "maxLength": 300
+                },
+                "rowButtonSelector": {
+                  "type": "string",
+                  "maxLength": 300
+                },
+                "menuItem": {
+                  "type": "string",
+                  "maxLength": 300
+                },
+                "confirmButton": {
+                  "type": "string",
+                  "maxLength": 300
+                },
+                "confirmType": {
+                  "type": "string",
+                  "maxLength": 300
+                },
+                "nativeConfirm": {
+                  "type": "string",
+                  "maxLength": 300
+                },
+                "note": {
+                  "type": "string",
+                  "maxLength": 300
+                }
+              }
+            },
+            "note": {
+              "type": "string"
+            }
+          }
         }
       ]
     },

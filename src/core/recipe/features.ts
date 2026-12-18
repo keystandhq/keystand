@@ -40,6 +40,10 @@ export const OPTIONAL_STEP_ENGINE = 13;
  * overlayConfirm). The Playwright runner implements them; the extension at this engine refuses such a job unstarted. */
 export const REVOKE_PROOF_ENGINE = 14;
 
+/** The engine that knows `revoke.method: "auto"` (decided 2026-12-19): the recipe names no control, the Playwright runner
+ * reads our row and picks the delete itself. An older engine would look for a row button the recipe does not name. */
+export const REVOKE_AUTO_ENGINE = 15;
+
 /** ENGINE_FEATURES in keystand-py: which engine a v1 recipe needs. Behavior-identical to the old feed.ts table. */
 export const ENGINE_FEATURES: FeatureRow[] = [
   {
@@ -263,8 +267,24 @@ export const ENGINE_FEATURES: FeatureRow[] = [
   },
 ];
 
+/** Features of the engine after the served one (`ENGINE` in src/core/resolve.ts): built and tested, not yet shipped.
+ * They gate exactly like the rows above (a recipe that uses one needs that engine, so the feed skips it and
+ * `publishGate` refuses it until then). At the release that raises ENGINE, move these rows into ENGINE_FEATURES and
+ * their paths off UNGATED. */
+export const NEXT_ENGINE_FEATURES: FeatureRow[] = [
+  {
+    // Engine 15: the recipe names no delete control (method auto). Engine 14 finds no row button and refuses. The
+    // Playwright runner alone implements it; the helper answers needs_human for the extension path before any job.
+    engine: REVOKE_AUTO_ENGINE,
+    name: "revoke.method",
+    paths: ["revoke.method", "revoke.words", "revoke.proof", "revoke.recorded"],
+    test: (r) => revoke(r).method !== undefined && revoke(r).method !== null,
+  },
+];
+
 export function recipeMinEngine(r: Obj): number {
-  return Math.max(1, ...ENGINE_FEATURES.filter((row) => row.test(r ?? {})).map((row) => row.engine));
+  const rows = [...ENGINE_FEATURES, ...NEXT_ENGINE_FEATURES];
+  return Math.max(1, ...rows.filter((row) => row.test(r ?? {})).map((row) => row.engine));
 }
 
 /**
@@ -316,6 +336,12 @@ export const UNGATED: string[] = [
   "check.vars",
   "revoke.openVia",
   "revoke.listSelector",
+  // NOT ungated: gated at engine 15 by NEXT_ENGINE_FEATURES above (tests/deno/revoke_auto_unit_test.ts). Listed here
+  // only until the release that raises ENGINE moves that row into ENGINE_FEATURES.
+  "revoke.method",
+  "revoke.words",
+  "revoke.proof",
+  "revoke.recorded",
   // v1 step fields every engine reads (action itself is core; a value gate may still apply)
   "steps[].action",
   "steps[].note",

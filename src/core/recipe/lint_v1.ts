@@ -293,7 +293,109 @@ export const REVOKE_KEYS = new Set([
   "rowOpen",
   "after",
   "note",
+  // engine 15, Playwright only: the engine reads our row and picks the delete control itself (docs/recipes.md)
+  "method",
+  "words",
+  "proof",
+  "recorded",
 ]);
+/** The revoke fields that name a control or a confirm shape: the recipe's own method. None goes with `method: "auto"`. */
+export const REVOKE_NAMED_KEYS = [
+  "rowButton",
+  "rowButtonSelector",
+  "menuItem",
+  "confirmButton",
+  "rowOpen",
+  "after",
+  "mode",
+  "confirmPageText",
+  "inlineConfirm",
+  "overlayConfirm",
+  "expire",
+  "goneStatus",
+  "listSelector",
+];
+/** What `revoke.recorded` may keep of a recording's delete, as documentation only: no engine reads it. */
+export const REVOKE_RECORDED_KEYS = new Set([
+  "rowButton",
+  "rowButtonSelector",
+  "menuItem",
+  "confirmButton",
+  "confirmType",
+  "nativeConfirm",
+  "note",
+]);
+const REVOKE_PROOF_KEYS = new Set(["list", "gone", "request"]);
+
+/** `revoke.method: "auto"` (engine 15; decided 2026-12-19): the recipe names no control. Only closed, declarative
+ * exceptions go with it: rowText, openVia, words, confirmType, nativeConfirm, proof, recorded, note. */
+export function autoRevokeProblems(rv: Obj): string[] {
+  const E: string[] = [];
+  const has = (k: string) => rv[k] !== undefined && rv[k] !== null;
+  if (rv.method !== "auto") return ['revoke.method: only "auto" (or leave it out)'];
+  for (const k of REVOKE_NAMED_KEYS) {
+    if (has(k)) E.push(`revoke.method auto: not with ${k} (one method per recipe: auto reads the row itself)`);
+  }
+  if (has("rowText")) {
+    const prob = rowTextProblem(rv.rowText);
+    if (prob) E.push(`revoke.rowText: ${prob}`);
+  }
+  if (has("words")) {
+    const w = rv.words;
+    if (
+      !Array.isArray(w) || !w.length || w.length > 6 || !w.every((x) => isStr(x) && /^[\p{L}][\p{L} ]{1,29}$/u.test(x))
+    ) {
+      E.push("revoke.words: 1 to 6 delete words in the site's language, letters only (max 30 each)");
+    } else {
+      for (const x of w as string[]) {
+        if (revokesMany(x)) E.push(`revoke.words: '${x}' revokes or deletes more than one key`);
+        if (/regenerat|rotat|reset|\broll|renew/i.test(x)) {
+          E.push(`revoke.words: '${x}' replaces a key, it does not delete one`);
+        }
+      }
+    }
+  }
+  if (has("confirmType") && !(isStr(rv.confirmType) && CONFIRM_TYPE_RE.test(rv.confirmType))) {
+    E.push('revoke.confirmType: "{label}", "{siteLabel}" or one word of letters (max 20)');
+  }
+  if (has("nativeConfirm") && !(isStr(rv.nativeConfirm) && rv.nativeConfirm.length <= 200)) {
+    E.push("revoke.nativeConfirm: must be a string or null");
+  }
+  if (has("openVia") && !(isStr(rv.openVia) && rv.openVia.length > 0 && rv.openVia.length <= 60)) {
+    E.push("revoke.openVia: the text of the link that opens the key list (max 60), or leave it out");
+  }
+  if (has("proof")) {
+    const p = rv.proof;
+    if (!isObj(p) || Object.keys(p).some((k) => !REVOKE_PROOF_KEYS.has(k)) || p.gone !== "reload") {
+      E.push('revoke.proof: { "gone": "reload", "list"?: "/path", "request"?: "DELETE" | "POST" | "PATCH" | "PUT" }');
+    } else {
+      // a path only: no host, no query, no fragment, nothing that could carry an id of an account or a key
+      if (
+        p.list !== undefined && !(isStr(p.list) && /^\/[A-Za-z0-9_\-./]{0,119}$/.test(p.list) && !/\/\//.test(p.list))
+      ) {
+        E.push("revoke.proof.list: the path of the list page that was reloaded (starts with /, max 120, no query)");
+      }
+      if (p.request !== undefined && !["DELETE", "POST", "PATCH", "PUT"].includes(p.request as string)) {
+        E.push("revoke.proof.request: DELETE, POST, PATCH or PUT");
+      }
+    }
+  }
+  if (has("recorded")) {
+    const rec = rv.recorded;
+    const okValue = (v: unknown) => isStr(v) && v.length <= 300 && !/https?:|:\/\//i.test(v);
+    if (
+      !isObj(rec) || Object.keys(rec).some((k) => !REVOKE_RECORDED_KEYS.has(k)) ||
+      !Object.values(rec).every(okValue)
+    ) {
+      E.push(
+        `revoke.recorded: what a recording pressed, as words (${
+          [...REVOKE_RECORDED_KEYS].join(", ")
+        }); documentation only`,
+      );
+    }
+  }
+  return E;
+}
 /** `create` (engine 12): how a one-key site's key is made for a rotation (revoke first, then create). */
 export const CREATE_KEYS = new Set(["url", "nameSelector", "submit", "keySelector", "note"]);
 /** `regenerate` (engine 14): a one-key site changed only by a Regenerate button. */
@@ -1049,7 +1151,12 @@ export function lintTail(c: Ctx): void {
               ")",
           );
         }
+      } else if (rv.method !== undefined && rv.method !== null) {
+        E.push(...autoRevokeProblems(rv));
       } else {
+        for (const k of ["words", "proof", "recorded"]) {
+          if (rv[k] !== undefined && rv[k] !== null) E.push(`revoke.${k}: only with method auto`);
+        }
         const sel = rv.rowButtonSelector;
         if (sel !== undefined && sel !== null) {
           const prob = rowSelectorProblem(sel);
