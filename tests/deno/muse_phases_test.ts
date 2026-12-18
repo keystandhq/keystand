@@ -647,3 +647,48 @@ Deno.test("a dotted id on the key-name field compiles to an attribute selector, 
   const fill = d.create.find((s: { action: string }) => s.action === "fill");
   assertEquals(fill?.selector, '[id^="lib.components.Pers"]');
 });
+
+Deno.test("an icon-only press is found by data-*, title, plain class or the row's icon button, else refused with its step number", () => {
+  const page = "dash.example.com/keys";
+  const rec = (el: NonNullable<RecRow["el"]>): RecRow[] => [
+    { kind: "run", label: "ks-muse-ab12" },
+    { kind: "step", do: "click", text: "Create API Key", page },
+    { kind: "step", do: "fill", value: "ks-muse-ab12", el: { name: "keyName" }, page },
+    { kind: "step", do: "click", text: "Submit", page },
+    { kind: "step", do: "click", text: "Done", page },
+    { kind: "step", do: "click", objective: "delete_key", el: { tag: "button", inRow: "ks-muse-ab12", ...el }, page },
+    { kind: "step", do: "click", text: "Delete", el: { inDialog: true }, page },
+  ];
+  const sel = (el: NonNullable<RecRow["el"]>) => phasesFromRecording(rec(el)).revoke?.rowButtonSelector;
+  assertEquals(sel({ data: { "data-action": "remove-key" } }), '[data-action="remove-key"]');
+  assertEquals(sel({ title: "Remove this key" }), '[title="Remove this key"]');
+  assertEquals(sel({ id: "base-ui-_r_2l_", cls: "css-1x2y3z delete-btn" }), "button.delete-btn");
+  // nothing stable and no attribute at all: the icon in the last cell, pressed only when exactly one is there
+  assertEquals(sel({ cls: "css-1x2y3z sc-bdVaJa", hasIcon: true }), "td:last-child button:has(svg)");
+  // a recording with no descriptor at all is refused, naming the step
+  const none = phasesFromRecording([
+    ...rec({}).slice(0, 4),
+    { kind: "step", do: "click", el: { tag: "li", inRow: "ks-muse-ab12" }, page },
+    { kind: "step", do: "click", role: "menuitem", text: "Delete", page },
+  ]);
+  assertEquals(none.revoke, null);
+  assert(none.notes.some((n) => n.startsWith("step 4,")), none.notes.join("; "));
+  // an unnamed menu trigger before a named Delete item is the row's control
+  const menu = phasesFromRecording([
+    ...rec({}).slice(0, 4),
+    { kind: "step", do: "click", el: { tag: "button", inRow: "ks-muse-ab12", hasIcon: true }, page },
+    { kind: "step", do: "click", role: "menuitem", text: "Delete", page },
+    { kind: "step", do: "click", text: "Delete", el: { inDialog: true }, page },
+  ]);
+  assertEquals(menu.revoke?.rowButtonSelector, "button:has(svg)");
+  assertEquals(menu.revoke?.menuItem, "Delete");
+  // unnamed controls elsewhere: a stable attribute is used, otherwise left out naming the step
+  const nav = phasesFromRecording([
+    { kind: "run", label: "ks-muse-ab12" },
+    { kind: "step", do: "click", el: { tag: "button", title: "Open menu" }, page: "dash.example.com/home" },
+    { kind: "step", do: "click", el: { tag: "div" }, page: "dash.example.com/home" },
+    { kind: "step", do: "fill", value: "ks-muse-ab12", el: { id: "name" }, page },
+  ]);
+  assertEquals(nav.onboarding.length + nav.create.filter((x) => x.action === "click").length, 1);
+  assert(nav.notes.some((n) => n.startsWith("step 2,")), nav.notes.join("; "));
+});
