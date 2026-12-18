@@ -112,9 +112,27 @@ function fixtures(quiet: boolean) {
     versions: [{ version: "1.0.11", n: 40 }, { version: "1.0.10", n: 22 }],
     os: [{ os: "darwin", n: 50 }, { os: "linux", n: 12 }],
     stores: [{ store: "env", n: 60 }, { store: "keychain", n: 30 }],
+    installs: installs.map((n, i) => ({ day: day(i), sh: n * 3, ps1: n })).reverse(),
+    recipes: [
+      { site: "openai", get: 120, tour: 14, search: 40, dry: 6, reported: 30, ok: 27 },
+      { site: "resend", get: 61, tour: 3, search: 12, dry: 2, reported: 18, ok: 18 },
+      { site: "anthropic", get: 44, tour: 0, search: 9, dry: 0, reported: 0, ok: 0 },
+    ],
+    terms: [{ term: "openai", n: 40 }, { term: "stripe", n: 12 }, { term: "supabase", n: 7 }],
+    noResult: [{ term: "twilio", n: 5 }, { term: "mailgun", n: 2 }],
   };
   return { traffic, ghtraffic, signals, usage };
 }
+const board = [
+  { id: "t1", kind: "task", area: "dev", title: "Ship 1.0.12", status: "doing", owner: "Claude", ord: 1 },
+  { id: "t2", kind: "task", area: "dev", title: "Fix the Windows installer path", status: "done", owner: "You" },
+  { id: "t3", kind: "task", area: "test", title: "Prove ten more recipes from sign-up", status: "todo", owner: "You + Claude", day: "2026-12-20" },
+  { id: "t4", kind: "task", area: "marketing", title: "Post the launch video", status: "todo", owner: "You", day: "2026-12-10" },
+  { id: "t5", kind: "task", area: "visibility", title: "Show HN post", status: "done", owner: "You" },
+  { id: "t6", kind: "task", area: "legal", title: "Trademark screen", status: "blocked", owner: "Taylor" },
+  { id: "d1", kind: "decision", title: "Price the team plan", status: "decide", rec: "Free until 50 users" },
+  { id: "r1", kind: "risk", title: "A site changes its sign-up page", status: "todo", mitigation: "Nightly recipe sweep" },
+];
 const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
 
 Deno.serve({ hostname: "127.0.0.1", port }, (req) => {
@@ -140,7 +158,7 @@ Deno.serve({ hostname: "127.0.0.1", port }, (req) => {
     case "/api/usage":
       return json(empty ? { ...f.usage, daily: [] } : f.usage);
     case "/api/board":
-      return json({ items: [], email: "preview@example.invalid" });
+      return json({ items: empty ? [] : board, email: "preview@example.invalid" });
   }
   return json({ error: "not found" });
 });

@@ -18,20 +18,21 @@ h1,h2,h3{color:var(--ink);margin:0;text-wrap:balance}h1{font:800 22px/1.2 var(--
 nav{display:flex;gap:6px;margin:16px 0 4px;flex-wrap:wrap}nav a{padding:7px 14px;border-radius:99px;border:1px solid var(--line2);background:var(--panel);color:var(--text);text-decoration:none;font-weight:600;font-size:14px}
 nav a[aria-current=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:14px}
-.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px 14px;min-width:0}
-.card .n{font:800 28px/1.1 var(--font);color:var(--ink);font-variant-numeric:tabular-nums}.card .l{font:600 11px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin-top:4px}
+.cards.c4{grid-template-columns:repeat(4,minmax(0,1fr))}@media (max-width:640px){.cards.c4{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px 14px;min-width:0;container-type:inline-size}
+.card .n{font:800 clamp(18px,17cqi,28px)/1.1 var(--font);color:var(--ink);font-variant-numeric:tabular-nums;white-space:nowrap;letter-spacing:-.02em}.card .l{font:600 11px/1.35 var(--mono);letter-spacing:.05em;text-transform:uppercase;color:var(--muted);margin-top:4px}
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:14px 16px;min-width:0}
-.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(330px,1fr));gap:12px;align-items:start}
-.bar{display:grid;grid-template-columns:minmax(80px,150px) 1fr 56px;gap:10px;align-items:center;font-size:13px;margin:5px 0}.bar .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:12px;align-items:start}
+.bar{display:grid;grid-template-columns:minmax(80px,150px) 1fr 64px;gap:10px;align-items:center;font-size:13px;margin:5px 0}.bar .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .track{height:8px;border-radius:99px;background:var(--line);overflow:hidden}.fill{height:100%;background:var(--blue)}.v{font:500 12px var(--mono);color:var(--muted);text-align:right}
-.muted{color:var(--muted);font-size:13px}table{width:100%;border-collapse:collapse;font-size:13px}td,th{text-align:left;padding:5px 6px;border-top:1px solid var(--line)}th{font:600 11px var(--mono);letter-spacing:.05em;text-transform:uppercase;color:var(--muted);border-top:0}td.r{text-align:right;font-family:var(--mono)}
+.muted{color:var(--muted);font-size:13px}table{width:100%;border-collapse:collapse;font-size:13px}td,th{text-align:left;padding:5px 6px;border-top:1px solid var(--line);vertical-align:baseline}td{overflow-wrap:anywhere}th{font:600 11px var(--mono);letter-spacing:.05em;text-transform:uppercase;color:var(--muted);border-top:0;white-space:nowrap}td.r,th.r{text-align:right;white-space:nowrap;overflow-wrap:normal;width:1%;padding-left:16px}td.r{font-family:var(--mono);font-variant-numeric:tabular-nums}
 .tools{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}.chip{border:1px solid var(--line2);background:var(--panel);border-radius:99px;padding:6px 12px;font:600 13px var(--font);cursor:pointer;color:var(--text)}.chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .lane{background:var(--panel);border:1px solid var(--line);border-radius:16px;overflow:hidden;min-width:0}.lane h3{font:700 15px var(--font);padding:12px 14px 4px;display:flex;justify-content:space-between}
 ul{list-style:none;margin:0;padding:4px 6px 8px}.item{display:grid;grid-template-columns:auto 1fr;gap:10px;padding:7px 8px;border-radius:10px}.item:hover{background:var(--panel2)}
 .dot{width:22px;height:22px;border-radius:50%;border:2px solid var(--line2);background:var(--panel);cursor:pointer;padding:0;margin-top:1px;display:grid;place-items:center;color:var(--panel);font-size:12px}
 .dot.doing{border-color:var(--blue);background:conic-gradient(var(--blue) 0 50%,var(--panel) 50% 100%)}.dot.done{border-color:var(--ok);background:var(--ok)}.dot.decide{border-color:var(--violet);background:var(--violettint)}.dot.blocked{border-color:var(--danger);background:var(--dangertint)}
 .body{cursor:pointer;min-width:0}.t{font-weight:500}.item.done .t{color:var(--muted);text-decoration:line-through}
-.meta{display:flex;gap:6px;flex-wrap:wrap;margin-top:3px}.tag{font:600 10px var(--mono);letter-spacing:.04em;padding:3px 6px;border-radius:6px;background:var(--panel2);color:var(--muted);text-transform:uppercase}.tag.you{background:var(--tint);color:var(--bluetext)}.tag.late{background:var(--dangertint);color:var(--danger)}
+.meta{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:3px}.tag{font:600 10px var(--mono);letter-spacing:.04em;padding:3px 6px;border-radius:6px;background:var(--panel2);color:var(--muted);text-transform:uppercase}.tag.you{background:var(--tint);color:var(--bluetext)}.tag.late{background:var(--dangertint);color:var(--danger)}
 .note{font-size:13px;color:var(--muted);white-space:pre-wrap;margin-top:4px}.edit{display:grid;gap:8px;margin-top:8px;cursor:default}
 textarea,input,select{font:400 14px var(--font);color:var(--text);background:var(--panel);border:1px solid var(--line2);border-radius:10px;padding:7px 10px;width:100%}select{width:auto}
 .row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}.btn{border:0;border-radius:99px;padding:7px 14px;font:600 13px var(--font);cursor:pointer;background:var(--blue);color:var(--onblue)}.btn.q{background:var(--panel2);color:var(--text)}
@@ -40,7 +41,7 @@ textarea,input,select{font:400 14px var(--font);color:var(--text);background:var
 .herobar{flex:1 1 240px;min-width:0;display:grid;gap:10px}.big{font:800 34px/1 var(--font);color:var(--ink)}
 .stack{display:flex;height:14px;border-radius:99px;overflow:hidden;background:var(--line)}.stack i{display:block;height:100%}
 .legend{display:flex;gap:6px 14px;flex-wrap:wrap;font-size:13px;color:var(--muted)}.legend span{display:inline-flex;align-items:center;gap:6px}.legend i{width:10px;height:10px;border-radius:50%;display:inline-block}
-.you{justify-self:start;border:1px solid var(--line2);background:var(--tint);color:var(--bluetext);border-radius:99px;padding:8px 16px;font:600 14px var(--font);cursor:pointer}.you b{font-size:18px}.you[aria-pressed=true]{background:var(--blue);color:var(--onblue);border-color:var(--blue)}
+button.you{justify-self:start;border:1px solid var(--line2);background:var(--tint);color:var(--bluetext);border-radius:99px;padding:8px 16px;font:600 14px var(--font);cursor:pointer}button.you b{font-size:18px}button.you[aria-pressed=true]{background:var(--blue);color:var(--onblue);border-color:var(--blue)}
 .tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:10px;margin-top:12px}
 .tile{display:grid;justify-items:center;gap:4px;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:12px 8px;cursor:pointer;color:var(--text);font:inherit}
 .tile:hover{border-color:var(--line2)}.tile[aria-pressed=true]{border-color:var(--blue);box-shadow:0 0 0 3px var(--tint)}.tn{font:600 13px/1.2 var(--font);text-align:center;color:var(--ink)}.tc{font:500 11px var(--mono);color:var(--muted)}
@@ -54,14 +55,14 @@ textarea,input,select{font:400 14px var(--font);color:var(--text);background:var
 .sect{display:flex;align-items:baseline;justify-content:space-between;gap:6px 14px;flex-wrap:wrap;margin:22px 0 0}.sect h2{margin:0}
 .kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:12px}
 @media (max-width:900px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
-.kpi{position:relative;display:flex;flex-direction:column;gap:2px;text-align:left;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:12px 14px 0;cursor:pointer;color:var(--text);font:inherit;min-width:0;overflow:hidden;transition:border-color .15s,box-shadow .15s}
+.kpi{position:relative;display:flex;flex-direction:column;gap:2px;text-align:left;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:12px 14px 0;cursor:pointer;color:var(--text);font:inherit;min-width:0;overflow:hidden;container-type:inline-size;transition:border-color .15s,box-shadow .15s}
 .kpi:hover{border-color:var(--line2)}.kpi[aria-pressed=true]{border-color:var(--sc);box-shadow:0 0 0 3px color-mix(in srgb,var(--sc) 22%,transparent)}
 .kpi:focus-visible,.tl:focus-visible,.seg button:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
 .kpi .k{display:flex;align-items:center;gap:7px;font:600 11px/16px var(--mono);letter-spacing:.07em;text-transform:uppercase;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .kpi .k i{flex:none;width:9px;height:9px;border-radius:3px;background:var(--sc)}
 .kpi .nrow{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:2px}
-.kpi .n{font:800 32px/1.05 var(--font);letter-spacing:-.025em;color:var(--ink);font-variant-numeric:tabular-nums}
-.kpi .sub{font-size:12px;line-height:16px;color:var(--muted);min-height:16px}.kpi .sub b{color:var(--text);font-weight:600}
+.kpi .n{font:800 clamp(22px,15cqi,32px)/1.05 var(--font);letter-spacing:-.025em;color:var(--ink);font-variant-numeric:tabular-nums;white-space:nowrap}
+.kpi .sub{font-size:12px;line-height:16px;color:var(--muted);min-height:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.kpi .sub b{color:var(--text);font-weight:600}
 .kpi svg{display:block;width:calc(100% + 28px);height:46px;margin:6px -14px 0}
 .kpi.off .n{color:var(--line2)}.kpi.off .sub{color:var(--muted)}
 .kpi .empty{height:46px;margin:6px -14px 0;background:repeating-linear-gradient(135deg,transparent 0 6px,var(--panel2) 6px 12px)}
@@ -101,7 +102,7 @@ details.nums{margin-top:8px}details.nums summary{cursor:pointer;font-size:13px;c
 .heat .hx{font:500 10px var(--mono);color:var(--muted);text-align:left;white-space:nowrap;overflow:visible}
 .hleg{display:inline-flex;align-items:center;gap:3px;font-size:12px;color:var(--muted)}.hleg i{width:12px;height:12px;border-radius:3px;display:inline-block}
 .hread{min-height:20px;margin-top:8px;font-size:13px;color:var(--text)}.hread b{color:var(--ink)}
-@media (max-width:480px){.kpi .n{font-size:27px}.kpi{padding:11px 12px 0}.kpi svg,.kpi .empty{width:calc(100% + 24px);margin:6px -12px 0}.heat{grid-template-columns:38px repeat(24,minmax(0,1fr));gap:2px}.seg{display:flex;width:100%}.seg button{flex:1;justify-content:center;padding:5px 4px;font-size:11.5px}.seg button i{display:none}.heat .c{height:16px;border-radius:3px}.chart{padding:12px 12px 10px}}
+@media (max-width:480px){.kpi{padding:11px 12px 0}.kpi svg,.kpi .empty{width:calc(100% + 24px);margin:6px -12px 0}.heat{grid-template-columns:38px repeat(24,minmax(0,1fr));gap:2px}.seg{display:flex;width:100%}.seg button{flex:1;justify-content:center;padding:5px 4px;font-size:11.5px}.seg button i{display:none}.heat .c{height:16px;border-radius:3px}.chart{padding:12px 12px 10px}}
 </style></head><body><div class="wrap">
 <div class="top"><div class="brand"><div class="logo">o&gt;&gt;</div><h1>Keystand Admin</h1></div><span class="who" id="who"></span></div>
 <nav id="nav"><a href="#board">Launch board</a><a href="#usage">Usage</a><a href="#traffic">Traffic and downloads</a></nav>
@@ -121,7 +122,9 @@ const num=(n)=>n==null?"–":Number(n).toLocaleString("en");
 const pct=(a,b)=>b?Math.round(100*a/b)+"%":"–";
 const card=(n,l)=>h("div",{class:"card"},h("div",{class:"n"},n),h("div",{class:"l"},l));
 function bars(rows,key,val,max){const m=max||Math.max(1,...rows.map(r=>r[val]));return rows.map(r=>h("div",{class:"bar"},h("span",{class:"nm"},r[key]??"–"),h("div",{class:"track"},h("div",{class:"fill",style:"width:"+Math.round(100*r[val]/m)+"%"})),h("span",{class:"v"},num(r[val]))))}
-function table(head,rows){return h("table",{},h("tr",{},head.map(x=>h("th",{},x))),rows.map(r=>h("tr",{},r.map((c,i)=>h("td",{class:i?"r":""},c)))))}
+const isNum=(c)=>/^[-–+▲▼ ]*[\d.,]+[%k]?$|^[–-]$/.test(String(c).trim());
+function table(head,rows){const right=head.map((_,i)=>i>0&&rows.length>0&&rows.every(r=>isNum(r[i]))&&rows.some(r=>!/^[–-]$/.test(String(r[i]).trim())));
+ return h("table",{},h("tr",{},head.map((x,i)=>h("th",{class:right[i]?"r":null},x))),rows.map(r=>h("tr",{},r.map((c,i)=>h("td",{class:right[i]?"r":null},c)))))}
 
 async function save(id,patch){const it=items.find(x=>x.id===id);Object.assign(it,patch);renderBoard();try{await api("/api/items/"+encodeURIComponent(id),{method:"PATCH",body:JSON.stringify(patch)})}catch{toast("Couldn't save. Reload and try again")}}
 function dot(r){return h("button",{class:"dot "+r.status,"aria-label":STATUS[r.status]+". Click to move along",onclick:(e)=>{e.stopPropagation();const s=NEXT[r.status]||"doing";save(r.id,{status:s});toast(STATUS[s])}},r.status==="done"?"✓":null)}
@@ -169,17 +172,17 @@ function renderBoard(){const T=items.filter(r=>r.kind==="task"),D=items.filter(r
 async function loadBoard(){const d=await api("/api/board");items=d.items;$("who").textContent=d.email;renderBoard()}
 
 async function loadUsage(){const d=await api("/api/usage");const last=d.daily[d.daily.length-1];const tot=d.outcomes.reduce((a,x)=>a+x.n,0),ok=(d.outcomes.find(x=>x.outcome==="ok")||{n:0}).n;
- $("main").replaceChildren(h("p",{class:"muted"},"Anonymous aggregates from the telemetry database, last "+d.days+" days. No install id exists, so this counts installs that reported, not people."),
-  h("div",{class:"cards"},card(num(last?last.installs:0),"installs reporting (latest day)"),card(num(tot),"commands run"),card(pct(ok,tot),"commands ok"),card(pct(d.firstKey.ok,d.firstKey.n),"first key ok ("+num(d.firstKey.n)+")")),
+ $("main").replaceChildren(h("p",{class:"muted"},"Telemetry, last "+d.days+" days. Counts installs, not people."),
+  h("div",{class:"cards c4"},card(num(last?last.installs:0),"Installs today"),card(num(tot),"Commands"),card(pct(ok,tot),"Commands OK"),card(pct(d.firstKey.ok,d.firstKey.n),"First key OK, of "+num(d.firstKey.n))),
   h("div",{class:"grid2",style:"margin-top:12px"},
-   h("div",{class:"panel chart",style:"grid-column:1/-1;margin-top:0"},h("h3",{},"Installs reporting, day by day"),...((S)=>sum(S.vals)?timeline(S,dayAxis(),[]):[nothingYet(S)])({k:"installs",short:"Installs",name:"Installs reporting",col:"var(--s4)",avg:true,on:true,vals:onAxis(dayAxis(),d.daily,"day","installs")})),
+   h("div",{class:"panel chart",style:"grid-column:1/-1;margin-top:0"},h("h3",{},"Installs, by day"),...((S)=>sum(S.vals)?timeline(S,dayAxis(),[]):[nothingYet(S)])({k:"installs",short:"Installs",name:"Installs reporting",col:"var(--s4)",avg:true,on:true,vals:onAxis(dayAxis(),d.daily,"day","installs")})),
    h("div",{class:"panel"},h("h3",{},"Commands"),d.actions.length?table(["action","runs","ok"],d.actions.map(a=>[a.action,num(a.n),pct(a.ok,a.n)])):h("p",{class:"muted"},"No events yet.")),
-   h("div",{class:"panel"},h("h3",{},"Most requested sites (get)"),d.sites.length?table(["site","runs","ok"],d.sites.map(a=>[a.site,num(a.n),pct(a.ok,a.n)])):h("p",{class:"muted"},"None yet.")),
+   h("div",{class:"panel"},h("h3",{},"Top sites (get)"),d.sites.length?table(["site","runs","ok"],d.sites.map(a=>[a.site,num(a.n),pct(a.ok,a.n)])):h("p",{class:"muted"},"None yet.")),
    h("div",{class:"panel"},h("h3",{},"Where runs fail"),d.failures.length?table(["site","kind","step","n"],d.failures.map(a=>[a.site,a.kind,a.step,num(a.n)])):h("p",{class:"muted"},"No failures reported.")),
-   h("div",{class:"panel"},h("h3",{},"Installer downloads"),d.installs.length?table(["day","install.sh","install.ps1"],[["14 days",num(d.installs.reduce((a,x)=>a+x.sh,0)),num(d.installs.reduce((a,x)=>a+x.ps1,0))],...d.installs.map(a=>[a.day,num(a.sh),num(a.ps1)])]):h("p",{class:"muted"},"No downloads counted yet.")),
-   h("div",{class:"panel",style:"grid-column:1/-1"},h("h3",{},"Recipes requested"),d.recipes.length?table(["site","get","tour","search","dry runs","gets reported back","gets ok"],d.recipes.map(a=>[a.site,num(a.get),num(a.tour),num(a.search),num(a.dry),num(a.reported),a.reported?pct(a.ok,a.reported):"-"])):h("p",{class:"muted"},"No requests counted yet.")),
-   h("div",{class:"panel"},h("h3",{},"Top searches"),d.terms.length?table(["term","n"],d.terms.map(a=>[a.term,num(a.n)])):h("p",{class:"muted"},"No searches yet.")),
-   h("div",{class:"panel"},h("h3",{},"Searches that found nothing"),d.noResult.length?table(["term","n"],d.noResult.map(a=>[a.term,num(a.n)])):h("p",{class:"muted"},"None yet.")),
+   h("div",{class:"panel"},h("h3",{},"Installer downloads"),(d.installs||[]).length?table(["day","install.sh","install.ps1"],[["14 days",num(d.installs.reduce((a,x)=>a+x.sh,0)),num(d.installs.reduce((a,x)=>a+x.ps1,0))],...d.installs.slice(0,7).map(a=>[fmtDay(a.day),num(a.sh),num(a.ps1)])]):h("p",{class:"muted"},"No downloads counted yet.")),
+   h("div",{class:"panel",style:"grid-column:1/-1"},h("h3",{},"Recipes requested"),(d.recipes||[]).length?table(["site","get","tour","search","dry runs","reported","ok"],d.recipes.map(a=>[a.site,num(a.get),num(a.tour),num(a.search),num(a.dry),num(a.reported),a.reported?pct(a.ok,a.reported):"-"])):h("p",{class:"muted"},"No requests counted yet.")),
+   h("div",{class:"panel"},h("h3",{},"Top searches"),(d.terms||[]).length?table(["term","n"],d.terms.map(a=>[a.term,num(a.n)])):h("p",{class:"muted"},"No searches yet.")),
+   h("div",{class:"panel"},h("h3",{},"Searches with no result"),(d.noResult||[]).length?table(["term","n"],d.noResult.map(a=>[a.term,num(a.n)])):h("p",{class:"muted"},"None yet.")),
    h("div",{class:"panel"},h("h3",{},"Versions"),bars(d.versions,"version","n")),h("div",{class:"panel"},h("h3",{},"Systems and stores"),bars(d.os,"os","n"),h("div",{style:"height:8px"}),bars(d.stores,"store","n"))))}
 
 /* ---- Traffic over time ----
@@ -219,7 +222,7 @@ function kpi(S,on,pick){const a={class:"kpi"+(S.on?"":" off"),style:"--sc:"+S.co
  if(!sum(S.vals))return h("button",a,h("span",{class:"k"},h("i"),S.short),h("span",{class:"nrow"},h("span",{class:"n"},"0")),h("span",{class:"sub"},"Nothing in 14 days yet"),h("div",{class:"empty"}));
  const M=momentum(S.vals,S.avg),val=S.avg?(M.value<10?M.value.toFixed(1):num(Math.round(M.value))):num(M.value);
  return h("button",a,h("span",{class:"k"},h("i"),S.short),h("span",{class:"nrow"},h("span",{class:"n"},val),delta(M.pct)),
-  h("span",{class:"sub"},S.avg?"a day, last 7 full days · ":"last 7 full days · ",h("b",{},num(M.today))," today"),sparkArea(S.vals.slice(0,-1),S.col))}
+  h("span",{class:"sub"},S.avg?"per day · ":"7 days · ",h("b",{},num(M.today))," today"),sparkArea(S.vals.slice(0,-1),S.col))}
 function barPath(x,y,w,ht,r){r=Math.min(r,w/2,ht);return "M"+x+","+(y+ht)+"V"+(y+r)+"Q"+x+","+y+" "+(x+r)+","+y+"H"+(x+w-r)+"Q"+(x+w)+","+y+" "+(x+w)+","+(y+r)+"V"+(y+ht)+"Z"}
 /* The main chart: daily bars, the 7-day average, the same day a week earlier as a ghost, release markers, today hatched. */
 function timeline(S,days,rels){const v=S.vals,n=v.length,last=n-1,avg=rolling(v),ghost=v.map((_,i)=>i>=7?v[i-7]:null);
@@ -274,11 +277,11 @@ function timeline(S,days,rels){const v=S.vals,n=v.length,last=n-1,avg=rolling(v)
  wrap.addEventListener("keydown",e=>{const k=e.key;if(k==="ArrowLeft"||k==="ArrowRight"||k==="Home"||k==="End"){e.preventDefault();show(k==="Home"?0:k==="End"?last:Math.max(0,Math.min(last,(cur<0?last:cur)+(k==="ArrowLeft"?-1:1))))}else if(k==="Escape")hide()});
  requestAnimationFrame(draw);if(typeof ResizeObserver!=="undefined"){let w0=0;new ResizeObserver(()=>{if(wrap.clientWidth!==w0){w0=wrap.clientWidth;draw()}}).observe(wrap)}
  const M=momentum(v,S.avg),before=(rels||[]).filter(r=>r.published&&r.published<days[0]).sort((a,b)=>a.published<b.published?1:-1)[0];
- const key=h("div",{class:"key",style:"--sc:"+S.col},h("span",{},h("i",{class:"kb"}),"Daily"),h("span",{},h("i",{class:"ka"}),"7-day average"),h("span",{},h("i",{class:"kg"}),"Same day, a week before"),
-  h("span",{},h("i",{class:"kt"}),"Today so far"),inWin.length?h("span",{},h("i",{class:"kr"}),"Release"):null,h("span",{},h("i",{class:"kw"}),"Weekend"));
- const foot=h("div",{class:"foot"},h("span",{class:"muted"},"Days are UTC. "+(before?"Last release before this window: "+before.tag+", "+fmtDay(before.published)+".":"")),
-  h("span",{class:"muted"},"Peak: "+fmtDay(days[v.indexOf(Math.max(...v))])+" ("+num(Math.max(...v))+")"));
- const nums=h("details",{class:"nums"},h("summary",{},"Show the numbers"),table(["day",S.short,"7-day avg","week before"],days.map((d,i)=>[fmtDay(d)+(i===last?" (so far)":""),num(v[i]),i<last?(avg[i]<10?avg[i].toFixed(1):num(Math.round(avg[i]))):"–",ghost[i]==null?"–":num(ghost[i])]).reverse()));
+ const key=h("div",{class:"key",style:"--sc:"+S.col},h("span",{},h("i",{class:"kb"}),"Daily"),h("span",{},h("i",{class:"ka"}),"7-day avg"),h("span",{},h("i",{class:"kg"}),"Week before"),
+  h("span",{},h("i",{class:"kt"}),"Today"),inWin.length?h("span",{},h("i",{class:"kr"}),"Release"):null,h("span",{},h("i",{class:"kw"}),"Weekend"));
+ const foot=h("div",{class:"foot"},h("span",{class:"muted"},"UTC days"+(before?" · previous release "+before.tag+", "+fmtDay(before.published):"")),
+  h("span",{class:"muted"},"Peak "+fmtDay(days[v.indexOf(Math.max(...v))])+": "+num(Math.max(...v))));
+ const nums=h("details",{class:"nums"},h("summary",{},"Numbers"),table(["day",S.short,"7-day avg","week before"],days.map((d,i)=>[fmtDay(d)+(i===last?" (so far)":""),num(v[i]),i<last?(avg[i]<10?avg[i].toFixed(1):num(Math.round(avg[i]))):"–",ghost[i]==null?"–":num(ghost[i])]).reverse()));
  void M;return [wrap,key,foot,nums]}
 function nothingYet(S){return h("div",{class:"nodata"},h("div",{},h("b",{},"No "+S.name.toLowerCase()+" in the last 14 days"),h("p",{class:"muted",style:"margin-top:6px"},"Connected and asking; nothing has been counted yet. The chart starts with the first one.")))}
 function notConnected(S){return h("div",{class:"nodata"},h("div",{},h("b",{},S.name+" aren't connected yet"),h("p",{class:"muted",style:"margin-top:6px"},"Why: "+S.why+"."),
@@ -295,8 +298,8 @@ function heatStrip(hours){const m=new Map(),now=new Date(),key=(d,hr)=>d.getFull
  let best=[0,0,-1];vals.forEach((r,i)=>r.forEach((q,hr)=>{if(q!=null&&q>best[2])best=[i,hr,q]}));
  const peakH=byHour.indexOf(Math.max(...byHour));
  const say=(i,hr)=>{const q=vals[i][hr];read.replaceChildren(h("b",{},dname(rows[i])+", "+hname(hr)+"–"+hname((hr+1)%24)),": "+(q==null?"not yet":num(q)+" page request"+(q===1?"":"s")))};
- const idle=()=>read.replaceChildren(best[2]>0?h("span",{},"Busiest hour: ",h("b",{},dname(rows[best[0]])+", "+hname(best[1])),
-  " ("+num(best[2])+"). Across the week, most requests come around ",h("b",{},hname(peakH)),". Tap a cell for its count."):"No page requests in the last 7 days.");
+ const idle=()=>read.replaceChildren(best[2]>0?h("span",{},"Busiest: ",h("b",{},dname(rows[best[0]])+", "+hname(best[1])),
+  " ("+num(best[2])+") · usual peak ",h("b",{},hname(peakH))):"No page requests in the last 7 days.");
  const g=h("div",{class:"heat",role:"grid","aria-label":"Page requests per hour, last 7 days, local time"});
  g.append(h("span",{class:"hl"},"all"),...byHour.map((q,hr)=>h("div",{class:"tot",title:hname(hr)+": "+num(q)},h("i",{style:"height:"+Math.max(4,Math.round(100*q/hmx))+"%"}))));
  rows.forEach((d,i)=>{g.append(h("span",{class:"hl"+(i===6?" now":"")},i===6?"Today":d.toLocaleDateString("en-US",{weekday:"short"})+(narrowHeat?"":" "+d.getDate())));
@@ -308,10 +311,10 @@ function heatStrip(hours){const m=new Map(),now=new Date(),key=(d,hr)=>d.getFull
  const leg=h("span",{class:"hleg"},"less",[0,1,2,3,4].map(l=>h("i",{class:"c l"+l,style:"background:"+(["var(--panel2)","color-mix(in srgb,var(--s1) 22%,var(--panel2))","color-mix(in srgb,var(--s1) 45%,var(--panel2))","color-mix(in srgb,var(--s1) 70%,var(--panel2))","var(--s1)"][l])})),"more");
  return [g,h("div",{class:"foot"},read,leg)]}
 function ghPanel(g){if(!g.connected)return h("div",{class:"panel"},h("h3",{},"GitHub repo traffic"),h("p",{class:"muted err"},"Not connected: "+g.why+"."));
- return h("div",{class:"panel"},h("h3",{},"GitHub, keystandhq/keystand (14 days)"),
-  h("div",{class:"cards"},card(num(g.views.count),"repo views"),card(num(g.views.uniques),"unique visitors"),card(num(g.clones.count),"clones"),card(num(g.clones.uniques),"unique cloners")),
-  h("h3",{style:"margin-top:14px"},"Where visitors came from"),g.referrers.length?table(["referrer","views","unique"],g.referrers.map(r=>[r.referrer,num(r.count),num(r.uniques)])):h("p",{class:"muted"},"None yet."),
-  h("h3",{style:"margin-top:14px"},"Most viewed repo pages"),g.paths.length?table(["path","views","unique"],g.paths.map(r=>[r.path,num(r.count),num(r.uniques)])):h("p",{class:"muted"},"None yet."))}
+ return h("div",{class:"panel"},h("h3",{},"GitHub repo, 14 days"),
+  h("div",{class:"cards c4"},card(num(g.views.count),"Views"),card(num(g.views.uniques),"Visitors"),card(num(g.clones.count),"Clones"),card(num(g.clones.uniques),"Cloners")),
+  h("h3",{style:"margin-top:14px"},"Referrers"),g.referrers.length?table(["from","views","unique"],g.referrers.map(r=>[r.referrer,num(r.count),num(r.uniques)])):h("p",{class:"muted"},"None yet."),
+  h("h3",{style:"margin-top:14px"},"Top repo pages"),g.paths.length?table(["path","views","unique"],g.paths.map(r=>[r.path,num(r.count),num(r.uniques)])):h("p",{class:"muted"},"None yet."))}
 let tsel=null;
 async function loadTraffic(){const [t,s,g,u]=await Promise.all([api("/api/traffic"),api("/api/signals"),api("/api/ghtraffic").catch(()=>({connected:false,why:"couldn't load"})),api("/api/usage").catch(()=>null)]);
  const days=dayAxis(),rels=s.releases||[];
@@ -324,28 +327,28 @@ async function loadTraffic(){const [t,s,g,u]=await Promise.all([api("/api/traffi
  const kpis=h("div",{class:"kpis"}),seg=h("div",{class:"seg",role:"group","aria-label":"Series"}),slot=h("div",{}),title=h("h3",{}),sub=h("div",{class:"muted"});
  function pick(k){tsel=k;const S=SER.find(x=>x.k===k);
   kpis.replaceChildren(...SER.map(x=>kpi(x,x.k===k,pick)));seg.replaceChildren(...SER.map(x=>h("button",{style:"--sc:"+x.col,"aria-pressed":String(x.k===k),onclick:()=>pick(x.k)},h("i"),x.short)));
-  title.textContent=S.name+", day by day";sub.textContent=S.k==="site"?"Every page request Cloudflare saw, bots included (who they are: below).":S.k==="installs"?"Installs that sent a telemetry report that day; no install id, so not people.":"GitHub's own counts; it keeps 14 days.";
+  title.textContent=S.name+", by day";sub.textContent=S.k==="site"?"Bots included.":S.k==="installs"?"Installs that reported. Not people.":"GitHub's counts.";
   slot.replaceChildren(...(!S.on?[notConnected(S)]:sum(S.vals)?timeline(S,days,rels):[nothingYet(S)]))}
  pick(tsel);
- const heatPanel=h("div",{class:"panel chart"},h("div",{class:"chead"},h("div",{},h("h3",{},"When people come, hour by hour"),h("div",{class:"muted"},"keystand.dev page requests, last 7 days, in your time zone. Bots included."))),
+ const heatPanel=h("div",{class:"panel chart"},h("div",{class:"chead"},h("div",{},h("h3",{},"By hour"),h("div",{class:"muted"},"Site requests, last 7 days, your time. Bots included."))),
   !t.connected?notConnected(SER[0]):t.hours&&t.hours.length?heatStrip(t.hours):h("div",{class:"nodata",style:"min-height:120px"},h("div",{},h("b",{},"No hourly data yet"),h("p",{class:"muted",style:"margin-top:6px"},"The Worker asks Cloudflare for hourly counts too; an older Worker or a token without that dataset sends none."))));
  let tp;
  if(!t.connected)tp=h("div",{class:"panel"},h("h3",{},"keystand.dev traffic"),h("p",{class:"muted err"},"Not connected: "+t.why+"."));
- else{const B=t.buckets,tot=Math.max(1,t.total.pages),cols={people:"var(--ok)",suspect:"var(--warn)",bot:"var(--danger)",other:"var(--line2)"},names={people:"Likely people",suspect:"Suspect (old or odd browsers)",bot:"Known bots and crawlers",other:"Unclassified tail"};
+ else{const B=t.buckets,tot=Math.max(1,t.total.pages),cols={people:"var(--ok)",suspect:"var(--warn)",bot:"var(--danger)",other:"var(--line2)"},names={people:"People",suspect:"Suspect",bot:"Bots",other:"Other"};
   const stack=h("div",{class:"stack"},Object.keys(names).map(k=>B[k].pages?h("i",{style:"width:"+(100*B[k].pages/tot)+"%;background:"+cols[k]}):null));
-  tp=h("div",{class:"panel",style:"grid-column:1/-1"},h("h3",{},"Who is asking for keystand.dev pages (14 days)"),
-   h("p",{class:"muted"},"Page requests by Cloudflare, sorted by what the browser says it is. An estimate: a user agent can lie, and your own agents and tests are counted too."),
-   h("div",{class:"cards"},card(num(B.people.visits),"likely-people visits"),card(num(B.people.pages),"likely-people page views"),card(num(B.suspect.pages+B.bot.pages),"suspect and bot page views"),card(num(t.total.visits),"all visits (Cloudflare)")),
+  tp=h("div",{class:"panel",style:"grid-column:1/-1"},h("h3",{},"Who visits keystand.dev, 14 days"),
+   h("p",{class:"muted"},"Sorted by user agent. An estimate: our own tests count too."),
+   h("div",{class:"cards c4"},card(num(B.people.visits),"People, visits"),card(num(B.people.pages),"People, views"),card(num(B.suspect.pages+B.bot.pages),"Bots, views"),card(num(t.total.visits),"All visits")),
    h("div",{style:"margin-top:12px"},stack),h("div",{class:"legend",style:"margin-top:8px"},Object.keys(names).map(k=>h("span",{},h("i",{style:"background:"+cols[k]}),names[k]+" "+num(B[k].pages)))),
-   h("div",{class:"grid2",style:"margin-top:14px"},h("div",{},h("h3",{},"Top browsers and bots"),table(["who","type","pages","visits"],t.topAgents.map(a=>[a.ua,a.bucket,num(a.pages),num(a.visits)]))),
+   h("div",{class:"grid2",style:"margin-top:14px"},h("div",{},h("h3",{},"Top agents"),table(["who","type","pages","visits"],t.topAgents.map(a=>[a.ua,a.bucket,num(a.pages),num(a.visits)]))),
     h("div",{},h("h3",{},"Top pages"),table(["path","views"],t.topPaths.map(x=>[x.path,num(x.pages)]))))) }
  $("main").replaceChildren(
-  h("div",{class:"sect"},h("h2",{},"Momentum"),h("span",{class:"muted"},"Last 7 full days against the week before · tap a number to chart it")),kpis,
+  h("div",{class:"sect"},h("h2",{},"Momentum"),h("span",{class:"muted"},"Last 7 days vs the week before")),kpis,
   h("div",{class:"panel chart"},h("div",{class:"chead"},h("div",{},title,sub),seg),slot),heatPanel,
-  h("div",{class:"sect"},h("h2",{},"Signals"),h("span",{class:"muted"},"Right now")),
-  h("div",{class:"cards"},card(num(s.stars),"GitHub stars"),card(num(s.forks),"forks"),card(num(s.issues),"open issues"),card(num(s.npmWeek),"npm downloads, week"),card(num(s.recipeStars),"recipes stars")),
+  h("div",{class:"sect"},h("h2",{},"Signals")),
+  h("div",{class:"cards"},card(num(s.stars),"Stars"),card(num(s.forks),"Forks"),card(num(s.issues),"Open issues"),card(num(s.npmWeek),"npm, 7 days"),card(num(s.recipeStars),"Recipe stars")),
   h("div",{class:"grid2",style:"margin-top:12px"},ghPanel(g),h("div",{class:"panel"},h("h3",{},"Release downloads"),rels.length?table(["release","published","downloads"],rels.map(r=>[r.tag,r.published?fmtDay(r.published):"–",num(r.downloads)])):h("p",{class:"muted"},"None yet.")),tp),
-  h("p",{class:"muted",style:"margin-top:12px"},"Chrome Web Store installs and weekly users are in the store dashboard; the store has no public API for them."))}
+  h("p",{class:"muted",style:"margin-top:12px"},"Chrome Web Store numbers: see the store dashboard."))}
 
 const views={board:loadBoard,usage:loadUsage,traffic:loadTraffic};
 async function route(){const k=(location.hash||"#board").slice(1);const f=views[k]||loadBoard;for(const a of $("nav").children)a.setAttribute("aria-current",String(a.getAttribute("href")==="#"+(views[k]?k:"board")));
