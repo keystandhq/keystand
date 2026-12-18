@@ -1756,7 +1756,8 @@
     },
     "laminar": {
       "domains": [
-        "laminar.sh"
+        "laminar.sh",
+        "lmnr.ai"
       ],
       "reviewed": "2026-12-17",
       "evidence": [
