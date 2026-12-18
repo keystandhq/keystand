@@ -163,9 +163,12 @@ in that area.** Shortening here never loosens a rule there.
 - The delete control inside that row is pressed once, never retried; the confirm is pressed in the dialog our press
   opened. A dialog that visibly names a clearly different key stops. Never a bulk control (select-all, delete selected,
   revoke all).
-- Verified gone on a fresh load (our row absent, list drawn, an empty list counts); a list that never loads is "could
-  not verify" (`keystand check` settles it). A list that loaded with no row like ours means already gone: recorded as
-  revoked ("not found on the site, assumed already deleted"), then the stored copies go by the marker-and-id rule below.
+- Proof (decided 2026-12-18): any ONE of (a) the delete request itself, 2xx, naming our site id or label (memory only),
+  (b) an immediate check of the stored key answering 401/403, (c) our row gone from a reloaded list that is drawn. A
+  check that still answers 2xx is a failure (never retried, stores kept) and beats (a) and (c). Nothing decisive is
+  "pressed, unverified", stores kept until a later check sees 401. The result says which (`proof`).
+- A list that loaded with no row like ours means already gone: recorded as revoked ("not found on the site, assumed
+  already deleted"), then the stored copies go by the marker-and-id rule below.
 - Results carry `matchedBy` (tools, score) and `confirmed` (`none`, `person`, `flag`, `setting`).
 - A key the user made (discovered) is revoked only with their consent; one used in the last 30 days (or undated) takes a
   person's explicit yes for that key, never a setting.

@@ -35,9 +35,24 @@ longer name", "keys list did not load again", "match_none" for keys already gone
    from our press; it need not name the key. One check stays, because it costs nothing: a dialog that visibly shows a
    clearly different key's name than ours stops. Native confirms: OK on the recipe's text. Never a bulk control. Never
    retried.
-4. **Verify.** Reload the list. Gone = our row is not on it (a longer name is not our row) and the list is drawn (other
-   rows, an empty list, "No API keys", a loaded table without ours). If the list never loads, the answer is "could not
-   verify", not a failed delete; `keystand check` settles it.
+4. **Prove** (maintainer decision 2026-12-18; `src/playwright/revoke_proof.ts`). After the delete press is confirmed and
+   the dialog is closed, the revoke counts as done by the cheapest sufficient evidence, in this order, without waiting
+   10 minutes:
+   - (a) **request**: the runner watches (memory only; bodies are never kept) the network request the press made. A 2xx
+     answer to a DELETE, POST, PATCH or PUT on the recipe's own domains whose URL or body names OUR site id, our whole
+     name or the random part of the name we made = the server confirmed the delete. A 2xx DELETE that names another
+     key's id and not ours is the wrong key: the answer is `needs_human` (`wrong_key`), nothing deleted.
+   - (b) **check**: right after, the helper checks the stored key with the recipe's check. 401/403 = dead. A 2xx = the
+     key still works = **failure** (`key_still_valid`): reported, never retried, the stores and the ledger row are kept.
+     (b) saying valid beats (a) and (c).
+   - (c) **list**: reload the list. Our row gone and the list drawn (other rows, an empty list, "No API keys", a loaded
+     table without ours) = gone.
+   - (d) otherwise `unverified` ("pressed, unverified"): the stores stay until a later `keystand check` sees 401 (the
+     two answers 10 minutes apart rule stays only here).
+
+   Any one of (a), (b), (c) is enough; stores are deleted only after one of them. The result and the key's history carry
+   `proof`: `request`, `check`, `list` or `unverified` (words only). The extension path has no request watcher: its
+   proof is (c) then (b).
 5. **Already gone.** The list loaded (twice, a beat apart) and no row looks like our key, or the list is empty: the
    ledger row becomes revoked with the note "not found on the site, assumed already deleted", then the stored copies are
    cleared by the usual marker-and-id rule. A page that merely failed to load is never taken for this: a row must carry
@@ -46,8 +61,8 @@ longer name", "keys list did not load again", "match_none" for keys already gone
    the body: `src/playwright/listtrace.ts`). Ours in a successful answer: wait up to ~30 s for the row. A successful,
    unpaged keys-list answer without ours (other keys, or none): already gone, `matchedBy` `list-response`, instead of
    guessing from empty-state words. No answer read: the old rule (words on the page, else "did not load").
-7. **Report.** Every result carries `matchedBy` (tool names and score), `score` and `confirmed` (`none`, `person`,
-   `flag`, `setting`).
+7. **Report.** Every result carries `matchedBy` (tool names and score), `score`, `confirmed` (`none`, `person`, `flag`,
+   `setting`) and `proof`.
 
 ## Kept
 
@@ -118,6 +133,11 @@ refused".
   - `security/claims.json`: the revoke job's key reveal now lists the `, true)` call.
 
 ## Tests
+
+`tests/deno/revoke_proof_test.ts`: the request judgement, the decision table, the runner on fake pages (DELETE naming
+our id, no request, a failed DELETE, a DELETE naming another key, a list that never loads) and the helper route with the
+runner and the check stubbed (request + check 401, request + check 200 = failure, check alone, list alone, nothing
+decisive, wrong key).
 
 `tests/deno/revoke_simple_test.ts`: the finder on plain data, and fake pages in a real Chromium for a single "Actions
 for

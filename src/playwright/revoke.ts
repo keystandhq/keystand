@@ -18,6 +18,7 @@ import { findKeyRow, nameDrawn } from "./row_finder.ts";
 import { tagNamed } from "./name_of.ts";
 import { needsLogin, type PwLocator, type PwPage } from "./run.ts";
 import type { PwPlan } from "./plan.ts";
+import { type Proof, type ProofIds, watchRequests } from "./revoke_proof.ts";
 
 export interface RevokeSpec {
   rowText?: string | null;
@@ -76,9 +77,13 @@ export type RevokeStatus =
   | "refused"
   | "error"
   | "already-gone"
-  | "unverified";
+  | "unverified"
+  /** the confirm press made a DELETE that names another key (src/playwright/revoke_proof.ts): a person decides */
+  | "wrong-key";
 export interface RevokeResult {
   status: RevokeStatus;
+  /** which evidence decided (revoke_proof.ts); "check" is the helper's, after this answer */
+  proof?: Proof;
   reason?: string;
   matchedBy?: string;
   rows?: number;
@@ -99,6 +104,8 @@ export interface RevokeOpts {
   /** the ledger's row identity (`keystand revoke`): it replaces matching by label and key. `label` is then the key's name on
    * the site ("" when the ledger has none) and `key` is "". */
   pin?: RowPin;
+  /** the ledger's site id and the key's name: what a delete request must name to count as ours (revoke_proof.ts) */
+  proofIds?: ProofIds;
 }
 
 export interface Found {
@@ -475,7 +482,27 @@ const TEXT_INPUT = "input" + [
   "week",
 ].map((t) => `:not([type=${t} i])`).join("");
 
+/** One revoke. The confirm press's own network request is watched (memory only) and tags the answer with the evidence
+ * that decided it (`proof`). */
 export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): Promise<RevokeResult> {
+  const ids = o.proofIds;
+  const watch = o.pin && ids && (ids.siteId || ids.label) ? watchRequests(page, ids, (u) => urlOn(u, t.domains)) : null;
+  try {
+    const r = await runRevokeInner(page, t, o, watch);
+    if (r.status === "revoked" && !r.proof) r.proof = "list";
+    if (r.status === "unverified") r.proof = "unverified";
+    return r;
+  } finally {
+    watch?.off();
+  }
+}
+
+async function runRevokeInner(
+  page: PwPage,
+  t: RevokeTarget,
+  o: RevokeOpts,
+  watch: ReturnType<typeof watchRequests> | null,
+): Promise<RevokeResult> {
   const names = [t.revoke.rowButton ?? []].flat();
   if (names.length > 1) return { status: "needs-human", reason: "the recipe names several row buttons; one is needed" };
   // a revoke through several pages: the control in our row that opens the key's own page, then the clicks made there
@@ -1075,6 +1102,17 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
     if (still) return { status: "error", reason: "the row is still on the page after the confirm", matchedBy: how2 };
 
     if (pin?.simple) {
+      // Evidence (a): the confirm press's own request. A 2xx naming our id or name is the server saying it deleted our key:
+      // no reload to wait for (revoke_proof.ts). A DELETE that named another key stops here. The helper still checks the key.
+      const said = watch?.verdict() ?? "none";
+      if (said === "wrong-key") {
+        return {
+          status: "wrong-key",
+          reason: "the delete request named a different key than ours; a person must look",
+          matchedBy: how2,
+        };
+      }
+      if (said === "ok") return { status: "revoked", proof: "request", matchedBy: how2, rows: after.length };
       // Verify: load the list again. Gone = our row is no longer on it and the list is drawn (other rows, the empty list,
       // "No API keys", a loaded table without our row). A list that never comes back is "could not verify", not a
       // failed delete: `keystand check` settles it.
