@@ -3,7 +3,7 @@
 import { assert, assertEquals } from "./_assert.ts";
 import { allowTestRoots, FIX } from "./_helpers.ts";
 import * as P from "../../src/core/policy.ts";
-import { cmdSettings, type Term } from "../../src/cli/settings.ts";
+import { AUTONOMY, cmdSettings, type Term } from "../../src/cli/settings.ts";
 import { jobPolicy } from "../../src/helper/policy.ts";
 import { gatedApprove } from "../../src/helper/phase3.ts";
 import { revokeTrusted } from "../../src/helper/sitekeys.ts";
@@ -668,4 +668,36 @@ Deno.test("help settings lists every setting, from the names list", async () => 
   const t = settingNames();
   for (const n of P.NAMES) assert(t.includes(`\`${n}\``), `${n} missing from help settings`);
   for (const n of P.ENUM_NAMES) assert(t.includes(`(${P.ENUMS[n].join("|")})`), n);
+});
+
+Deno.test("setup yes (2026-12-18): no setup = bare defaults; a stored value wins; broken = strictest; project only tightens", async () => {
+  // no setup, no config file: the bare install, nothing loosened silently
+  const { c, home } = await ctx();
+  allowTestRoots(home);
+  const bare = await jobPolicy(home, null, null);
+  assertEquals([bare.sign_up, bare.accept_terms, bare.magic_links], [false, false, false]);
+  // after the setup yes (AUTONOMY writes the set): all on, approvals untouched
+  const yes = AUTONOMY["3"];
+  await Deno.writeTextFile(`${home}/config.json`, JSON.stringify({ version: 1, policy: yes }));
+  const on = await jobPolicy(home, null, null);
+  assertEquals(
+    [on.sign_in, on.sign_up, on.accept_terms, on.email_codes, on.magic_links],
+    [true, true, true, true, true],
+  );
+  assertEquals([on.mint_approval, on.consent], ["popup", "basic_only"]);
+  // a person's explicit tightening afterwards is honoured, and a stored value is never rewritten by reading
+  await Deno.writeTextFile(
+    `${home}/config.json`,
+    JSON.stringify({ version: 1, policy: { ...yes, magic_links: false } }),
+  );
+  assertEquals((await jobPolicy(home, null, null)).magic_links, false);
+  // a project's .keystand.json can still switch each one off, never on
+  const [v] = P.effective(yes, { sign_up: false, accept_terms: false, magic_links: false });
+  assertEquals([v.sign_up, v.accept_terms, v.magic_links, v.email_codes], [false, false, false, true]);
+  assertEquals(P.effective({}, { sign_up: true })[0].sign_up, false);
+  // a broken file is the strictest
+  await Deno.writeTextFile(`${home}/config.json`, "{ not json");
+  const broken = await jobPolicy(home, null, null);
+  assertEquals([broken.sign_in, broken.sign_up, broken.email_codes], [false, false, false]);
+  void c;
 });

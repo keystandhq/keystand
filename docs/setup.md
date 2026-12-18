@@ -22,9 +22,13 @@ Keystand setup
 
 2/3  How much should Keystand do for you?
 
+     Your yes means Keystand does the sign-up clicking for you: sign in, sign up, accept terms,
+     use emailed codes and magic links. It stops for passwords, CAPTCHAs, payment, phone codes,
+     passkeys and real personal data. This is about keys and deleting:
+
      1  Everything: sign up and accept sites' terms, make keys, delete the keys it made
-     2  Make keys, but ask me before signing up or deleting
-     3  Ask me every time
+     2  Make keys, but ask me before deleting
+     3  Ask me before every key and every delete
 
      Press Enter for 1, or type 2 or 3:
 

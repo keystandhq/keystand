@@ -311,18 +311,25 @@ async function change(c: Ctx, term: Term, ch: Change): Promise<number> {
 }
 
 /** What `keystand setup` offers as "how much can your agent do on its own?". */
+/** The one yes in `keystand setup` (decided 2026-12-18): Keystand does the sign-up clicking for you. Written with every
+ * answer below; hard limits (passwords, CAPTCHAs, payment, phone codes, passkeys) are not settings and stay. */
+export const SETUP_YES: Partial<P.Policy> = {
+  sign_in: true,
+  sign_up: true,
+  accept_terms: true,
+  email_codes: true,
+  magic_links: true,
+};
 export const AUTONOMY: Record<"1" | "2" | "3", Partial<P.Policy>> = {
-  "1": P.PRESETS["trusted-defaults"],
+  "1": { ...SETUP_YES, ...P.PRESETS["trusted-defaults"] },
   "2": {
-    sign_up: false,
-    accept_terms: false,
+    ...SETUP_YES,
     mint_approval: "trusted",
     revoke_approval: "popup",
     delete_click_approval: "popup",
   },
   "3": {
-    sign_up: false,
-    accept_terms: false,
+    ...SETUP_YES,
     mint_approval: "popup",
     revoke_approval: "popup",
     delete_click_approval: "popup",
