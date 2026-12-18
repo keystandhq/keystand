@@ -1,0 +1,208 @@
+# The engine loop: snapshot, screen classifier, reach loop
+
+Written 2026-12-18 for 1.0.37. Playwright runner only (the Keystand extension is not changed). It comes from the
+recipe-engine rethink: a recipe is an ordered script, a page is a state, and the screens before the keys page (a banner,
+a survey, a welcome dialog) look the same on every site. They are the engine's work, not a recipe field.
+
+There is no language model in any of this. Every decision is a pure function of a snapshot and is tested offline.
+
+| File                           | What                                                                             |
+| ------------------------------ | -------------------------------------------------------------------------------- |
+| `src/playwright/snapshot.ts`   | one compact, named view of a page; its line form; the diff of two looks          |
+| `src/playwright/screen.ts`     | the classifier: 21 fixed screen kinds, a confidence, the rule's name             |
+| `src/playwright/reach.ts`      | the policy table, the never-pressed words, the generic answers, the bounded loop |
+| `src/playwright/reach_page.ts` | the loop's hands on a real page (find the control again, press it once)          |
+| `src/playwright/loop.ts`       | the first classifier (kept for comparison) and the shadow report                 |
+| `src/core/engineloop.ts`       | the `engine_loop` setting                                                        |
+| `tests/fixtures/screens/`      | words-only synthetic screens, one file per kind (92 tuned, 63 written blind)     |
+
+## The snapshot
+
+`takeSnapshot(page)` gives a `Snap` or null. Two sources, one shape:
+
+- **aria**: `page.ariaSnapshotJSON({ mode: "ai" })` (playwright-core 1.66). Roles, accessible names, states, dialog,
+  menu and iframe containment, and a ref per node. One small DOM look runs beside it for what the aria tree does not
+  say: an input's kind (password, email, tel, one-time code, card), a CAPTCHA frame, and which controls sit in a cookie
+  banner.
+- **dom**: the DOM walk with `nameOf()` (`name_of.ts`). The fallback when the page object has no `ariaSnapshotJSON`,
+  when it throws, or when it does not answer inside the budget. It does not look inside frames or closed shadow roots.
+
+It is words only. The aria tree carries what was typed into a field, a password too: that is dropped while the tree is
+read, and only `empty` or `filled` stays. Every name and text goes through `words()`: key-like strings become
+`<masked>`, emails `<email>`, long digit runs `<digits>`. Caps: 120 controls, 10 headings, 14 short texts, 40 rows, 80
+characters a name, 6000 characters as text.
+
+The line form (`toLines`, `parseLines`; the fixtures are written in it):
+
+```
+heading "API keys"
+text "You have no API keys yet."
+row "prod <masked> Created Nov 2"
+[3] checkbox "I agree to the Terms" unticked required
+[7] button "Create key" disabled (dialog "Create API Key")
+[9] button "Reject all" (banner)
+```
+
+States: `ticked` / `unticked`, `empty` / `filled`, `required`, `disabled`, `expanded`,
+`type=password|email|tel|otp|card`, `group=N` (the radios of one question). Containers: `dialog`, `menu`, `iframe`,
+`banner`.
+
+`diffSnaps(a, b)` says what a press did: containers opened and closed, controls added, removed and toggled, and for
+lists `new row` and `gone row`. `diffLines` prints it (`opened dialog "Create API Key"`, `new row "ks-a1b2 <masked>"`).
+
+### What the Playwright Extension bridge allows
+
+The runner reaches the user's Chrome with `chromium.connectOverCDP("extension://chrome/<profile>")`. The aria snapshot
+is made by Playwright's own script in the page, over the same channel as `page.evaluate` and locators.
+
+| Checked on                                                              | Result                                                                             |
+| ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| a launched throwaway Chrome, core 1.66.0-alpha-2026-12-10               | `ariaSnapshotJSON` (ai) answers in 40 to 70 ms on a small page; `getByRef` presses |
+| the same Chrome attached to over plain CDP (`connectOverCDP` to a port) | the same; a cross-origin iframe's controls are in the tree and its ref resolves    |
+| the Playwright Extension bridge itself                                  | **not checked** (no run on a paired Chrome was allowed for this work)              |
+
+So the bridge is unproven, not known to fail. If it refuses the aria snapshot, or is slow, the DOM walk answers and the
+shadow line says `src=dom`: the next runs will show which source real pages get. Not usable through the bridge, and not
+used: tracing, HAR, video and screenshots (they would write page content to disk), new contexts and launch options.
+
+## The classifier
+
+`classifyScreen(snap)` gives `{ kind, conf, rule }`. When a dialog is open the dialog is the screen. The order is the
+safety rule: what is a person's, and what must not be touched, is named before anything the loop could act on.
+
+| Kind                | What it is                                       | The loop                                      |
+| ------------------- | ------------------------------------------------ | --------------------------------------------- |
+| `captcha`           | a CAPTCHA or bot check                           | stops: a person's                             |
+| `payment`           | a card, a paid plan, credits to buy              | stops: a person's                             |
+| `phone`             | a phone number or an SMS code                    | stops: a person's                             |
+| `passkey`           | a passkey, a security key, an authenticator code | stops: a person's                             |
+| `key-shown-once`    | a new key is on show                             | stops: nothing is pressed                     |
+| `cookie-banner`     | a cookie or consent banner                       | declines or closes; never accepts             |
+| `account-picker`    | which account or organization                    | stops: a person's                             |
+| `wall`              | a waitlist, an application, a work-email wall    | stops: a person's                             |
+| `emailed-wait`      | a code or a link was emailed                     | stops: the mail reader's                      |
+| `password-only`     | a password and no provider button                | stops: a person's                             |
+| `sign-in-chooser`   | provider buttons and/or an email field           | stops: the sign-in routine's (see below)      |
+| `error`             | an error page, a rate limit                      | stops                                         |
+| `create-key-dialog` | the form that makes a key                        | stops: reached                                |
+| `person-question`   | the person's own details, an age box             | stops: a person's                             |
+| `terms`             | a required terms box                             | ticks it, with `sign_up` and `accept_terms`   |
+| `create-org`        | name a workspace, organization, project          | Skip if offered, else stops                   |
+| `survey`            | an onboarding question with choices              | one generic answer, then the way on           |
+| `blocked-by-cover`  | another dialog over the page                     | closes it by a close word                     |
+| `keys-page`         | the goal                                         | stops: reached                                |
+| `welcome`           | only a way on (Skip, Continue)                   | Skip, else Continue                           |
+| `unknown`           | none of those                                    | goes to the recipe's keys page, twice at most |
+
+### Measured
+
+`deno test -A tests/deno/screen_test.ts` prints the confusion summary. How the numbers were made:
+
+- **Tuned set** (`tests/fixtures/screens/*.json`, 92 screens, at least 4 a kind): written with the classifier, from the
+  page listings in the run logs (Gladia, Kernel, Valyu, Weaviate, Bytez, Reducto) and the routing table. 92 of 92. This
+  number only says the rules are consistent with the cases they were written for.
+- **Blind set** (`tests/fixtures/screens/holdout/*.json`, 63 screens, 3 a kind): written by a separate agent that was
+  given the kind definitions and the line grammar and was told not to read the classifier. **First run, classifier
+  frozen: 60 of 63 (95.2%).** The three misses (a key dialog with no "shown once" words read as a cover; a keys page
+  with a search box read as the create form; an open role dropdown read as a person's question) were then fixed, so the
+  set now reads 63 of 63 and is no longer blind.
+
+Both sets are synthetic. Nothing here was measured on a live site: that is what the shadow report is for.
+
+## The reach loop
+
+`runReach(io, ctx)`: snapshot, classify, one move from the policy table (`POLICY` in `reach.ts`), snapshot again.
+
+- **Bounded.** 12 moves at most (`MAX_MOVES`; asking for more gives 12). The screen must change after a move. The same
+  move on the same screen a second time ends it. A screen named with a confidence under 0.6 gets no move.
+- **Reversible moves only**: decline a banner, close a cover, tick a required terms box, one generic answer, open a
+  question's dropdown, Skip, Continue, go to the recipe's own keys page.
+- **Never pressed** (`NEVER_PRESS`, checked on every move by `allowed`): create, generate, new key, anything naming a
+  key, secret or token; delete, remove, revoke, regenerate, rotate, roll, reset; pay, buy, upgrade, subscribe, trial,
+  card, billing; invite, join, import, connect, deploy, publish, send; sign out; accept, allow, authorize, "... all".
+- **Nothing is typed.** There is no fill move: no password, no code, no name, no guess.
+- **Stops for a person** on `captcha`, `phone`, `payment`, `passkey`, `password-only`, `person-question`, `wall`,
+  `account-picker`. In a run this is `needs_human` with `human: screen-<kind>`.
+- **Own domains only.** Off the recipe's domains nothing is done.
+- **Sign-in is not the loop's.** A `sign-in-chooser` ends the loop with `sign-in` and the runner's own sign-in routine
+  takes it (`tools/pw_signin.ts`: the profile's own account, basic consent, never a raw move on a provider's page). The
+  policy table can press the site's provider button by name (`providerPress`, the recipe's provider order, `sign_in` and
+  `sign_up` as gates), and that is tested, but the runner does not turn it on.
+
+### The generic answers (maintainer decision 2026-12-18)
+
+Skip where the page lets you. Else one answer, never the person's own:
+
+| Question                                   | Answer, first that is offered                                   |
+| ------------------------------------------ | --------------------------------------------------------------- |
+| how did you hear about us                  | Other; a search engine; "somewhere else"; the first option      |
+| use case, goals, interests, what you build | a personal project; Other; just exploring; **the first option** |
+| role                                       | Developer; Other; Engineer; else it is the person's             |
+| team size                                  | Just me; else it is the person's                                |
+| experience, an opinion                     | Other or the neutral one; else the middle option                |
+| anything else not about the person         | not sure / just exploring; Other; the first option              |
+| the person (company, industry, age, phone) | never: the person's                                             |
+
+Never a marketing or contact box, never an age, never an option whose words are on the never-pressed list.
+
+## The setting
+
+`engine_loop` in `~/.keystand/config.json` (a hand edit; no command sets it; a bad value reads as `off`).
+
+- `off`: nothing.
+- `shadow` (default): report only, and only where `~/.keystand/devlog.jsonl` exists.
+- `on`: the loop also acts, in two places and never at or after the create click:
+  1. **Before step 0, for a plain recipe** (`plainReach`): one whose steps before the create click are only goto, wait,
+     plain click and fill, none optional. 83 of the 118 recipes at the locked commit. A recipe that carries its own
+     optional steps for first-run screens keeps them and does not get this.
+  2. **As a recovery, once per step**: a plain click before the create click that failed with `click target not found`,
+     `covered` or `could not be pressed`. The loop makes its moves, then the same step runs once more and the recipe
+     goes on. If the loop made no move, the step's own failure stands. Never the create click, never after it, never
+     once an emailed code is in play.
+
+  One budget of 12 moves covers the whole run. The run's log gets a `reach` line each time
+  (`start: 1 moves, ended
+  reached-keys-page`), and the dev log an `engine-reach` record.
+
+The setting approves nothing: the create click still needs its approval, a terms box still needs `sign_up` and
+`accept_terms`.
+
+## The shadow report
+
+For each recipe step of a normal run, where the dev log is on: one `engine-shadow` record with what the loop **would**
+have done and what the recipe then **did**. Fixed words and counts only, never a name, an address or page text:
+
+```
+step=3 recipe=click screen=cookie-banner move=press n=7 kind=cookie-banner conf=90 would=decline src=aria did=ok agree=loop-extra
+```
+
+`screen`/`move` are the first classifier's (kept one release for comparison); `kind`/`conf`/`would` the new one's; `src`
+is aria or dom; `did` is ok, skip (an optional step that was not there) or fail. `agree` is one of:
+
+| Word              | The recipe's step | The loop                                  | Counts as |
+| ----------------- | ----------------- | ----------------------------------------- | --------- |
+| `both-goal`       | worked            | says the keys page or its form is reached | agree     |
+| `same-target`     | worked            | would press the same control              | agree     |
+| `both-idle`       | not there         | had nothing to do                         | agree     |
+| `both-stop`       | failed            | names a screen that is a person's         | agree     |
+| `both-stuck`      | failed            | had no move                               | agree     |
+| `loop-extra`      | worked            | would have pressed something else         | disagree  |
+| `loop-false-stop` | worked            | would have stopped for a person           | disagree  |
+| `loop-missed`     | failed            | says the goal is reached                  | disagree  |
+| `loop-would-help` | failed            | had a move                                | help      |
+| `loop-blind`      | worked            | did not know the screen                   | blind     |
+| `no-look`         | any               | off-domain, or not read in 300 ms         | no look   |
+
+One `engine-shadow-run` record per run sums them: `steps=7 agree=5 disagree=1 help=0 blind=1 falsestop=0 nolook=0`. Over
+the next 50 runs the numbers to watch are `falsestop` (must be 0 before `on` is trusted on a site), `disagree`, and
+`nolook` with `src` (does the bridge give aria snapshots inside 300 ms).
+
+## Not done, not proven
+
+- No live site and no paired Chrome was touched. Everything above is fake pages in a throwaway Chrome and fixtures.
+- The aria snapshot through the Playwright Extension bridge is unproven (see the table above).
+- `on` has never run on a real site. No site counts as working because of it.
+- The covered-control resolver in `layers.ts` (branch `cover-resolver`) is not integrated: the loop presses with
+  Playwright's own click and gives up (`press-failed`) when that fails.
+- No network alarm during reach (a non-GET to a key or billing path), no `settle()` on quiet network: fixed short waits.
+- `create-org` is never answered (no name is typed). A survey answer that opens a required text box ends the loop.

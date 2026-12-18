@@ -14,6 +14,7 @@ import { diffSnaps, type Snap, type SnapNode, toLines } from "./snapshot.ts";
 import {
   classifyScreen,
   focusOf,
+  FORM_SUBMIT,
   MIN_CONF,
   NEVER_BOX,
   PROVIDERS,
@@ -306,7 +307,9 @@ export function decideReach(
         return on ? move(vd, "advance", "survey-advance", on) : stop(vd, "no-safe-move");
       }
       case "welcome": {
-        const s = wayOn(f.nodes, "skip") ?? wayOn(f.nodes, "advance");
+        // a form's own Submit or Save is not a way on here: it would send whatever the form holds
+        const plain = f.nodes.filter((n) => !FORM_SUBMIT.test(clean(n.name)));
+        const s = wayOn(plain, "skip") ?? wayOn(plain, "advance");
         if (!s) return stop(vd, "no-safe-move");
         // the submit of a sign-up form makes the account: only where the person allowed sign-ups
         if (SIGNUP_SUBMIT.test(clean(s.name)) && ctx.settings.sign_up !== true) {

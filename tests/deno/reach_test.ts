@@ -4,6 +4,7 @@ import { assert, assertEquals } from "./_assert.ts";
 import { loadScreens } from "./_screens.ts";
 import { parseLines, type Snap } from "../../src/playwright/snapshot.ts";
 import { classifyScreen, SCREEN_KINDS } from "../../src/playwright/screen.ts";
+import { errorFor } from "../../tools/pw_job.ts";
 import {
   allowed,
   decideReach,
@@ -400,9 +401,45 @@ Deno.test("reach: bounded: 12 moves at most, whatever is asked; the screen must 
   );
 });
 
+Deno.test("reach: a form's Save or Submit is not a way on, and a busy page with a Next on it is not a welcome screen", () => {
+  const form = page(['heading "Profile"', '[1] textbox "Display name" filled', '[2] button "Save"']);
+  assertEquals(decideReach(form, ctx()).move?.node ?? null, null);
+  const dlg = page([
+    'heading "Edit webhook" (dialog)',
+    '[1] button "Submit" (dialog)',
+    '[2] button "Save changes" (dialog)',
+  ]);
+  assertEquals(word(dlg), "stop-no-safe-move");
+  const busy = page([
+    'heading "Usage"',
+    ...["Export", "Filter", "Last 7 days", "Refresh", "Next"].map((b, i) => `[${i + 1}] button "${b}"`),
+  ]);
+  assertEquals([classifyScreen(busy).kind, word(busy)], ["unknown", "goto-keys"]);
+  // after an answer, a survey's own Submit is the way on
+  const answered = page([
+    'heading "How did you hear about us?"',
+    '[1] radio "Other" ticked group=1',
+    '[2] radio "A friend" unticked group=1',
+    '[3] button "Submit"',
+  ]);
+  assertEquals(word(answered), "advance Submit");
+});
+
 Deno.test("reach: a screen the classifier is not sure of gets no move", () => {
   const s = fixture("what's new modal").snap;
   const sure = classifyScreen(s);
   assertEquals(decideReach(s, ctx(), undefined, { ...sure, conf: 0.5 }).stop, "unsure");
   for (const k of SCREEN_KINDS) assert(POLICY[k].does.length > 0 || POLICY[k].stop, k);
+});
+
+Deno.test("reach: a person's screen reaches the helper as needs-login with the kind, never as an emailed-code stop", () => {
+  for (const stop of HUMAN_STOPS) {
+    const e = errorFor("error", `step 0: a ${stop} screen is in the way (a person's to do)`, 1, false, {
+      human: `screen-${stop}`,
+    });
+    assertEquals(e.errorInfo, { kind: "needs-login", step: null, action: stop });
+    assert(e.error.includes(`(${stop})`) && !/emailed code|already have been pressed/.test(e.error), e.error);
+  }
+  // the emailed-code stop is unchanged
+  assertEquals(errorFor("error", "x", 3, false, { human: "email-code" }).errorInfo.kind, "post-create-code");
 });

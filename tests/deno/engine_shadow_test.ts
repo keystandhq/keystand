@@ -70,6 +70,49 @@ Deno.test("engine_loop: the dev log line is fixed words and counts, and is writt
   assertEquals(lines[1].detail, "step=3 recipe=click screen=off-domain move=none n=7");
 });
 
+Deno.test("engine_loop: a run's dev log records: each step with what the recipe did, one summary, one line per reach run", async () => {
+  const d = await home();
+  await Deno.writeTextFile(`${d}/devlog.jsonl`, "");
+  const base: ShadowLine = { step: 0, recipe: "click", screen: "other", move: "none", controls: 4, ms: 20 };
+  const lines: ShadowLine[] = [
+    { ...base, kind: "survey", conf: 88, would: "choose", src: "aria", did: "fail", agree: "loop-would-help" },
+    {
+      ...base,
+      step: 1,
+      kind: "keys-page",
+      conf: 95,
+      would: "stop-reached-keys-page",
+      src: "dom",
+      did: "ok",
+      agree: "both-goal",
+    },
+  ];
+  await logEngineShadow("example", lines, d, [
+    "where=fallback step=0 moves=2 end=reached-keys-page on=keys-page kinds=survey",
+  ]);
+  const recs = (await Deno.readTextFile(`${d}/devlog.jsonl`)).trim().split("\n").map((x) => JSON.parse(x));
+  assertEquals(recs.map((r) => [r.action, r.outcome, r.target]), [
+    ["engine-shadow", "skipped", "example"],
+    ["engine-shadow", "skipped", "example"],
+    ["engine-shadow-run", "skipped", "example"],
+    ["engine-reach", "skipped", "example"],
+  ]);
+  assertEquals(
+    recs[0].detail,
+    "step=0 recipe=click screen=other move=none n=4 kind=survey conf=88 would=choose src=aria did=fail agree=loop-would-help",
+  );
+  assertEquals(recs[2].detail, "steps=2 agree=1 disagree=0 help=1 blind=0 falsestop=0 nolook=0");
+  assertEquals(recs[3].detail, "where=fallback step=0 moves=2 end=reached-keys-page on=keys-page kinds=survey");
+  // a detail that is not fixed words (a name, an address) never reaches the log: the record keeps no detail
+  await logEngineShadow("example", [], d, ["pressed https://example.com/Secret Button"]);
+  const last = JSON.parse((await Deno.readTextFile(`${d}/devlog.jsonl`)).trim().split("\n").at(-1)!);
+  assertEquals([last.action, last.detail], ["engine-reach", null]);
+  // a reach line alone (engine_loop on with the report off) and no dev log: nothing is written, nothing throws
+  const none = await home();
+  await logEngineShadow("example", undefined, none, ["where=start step=0 moves=0 end=unsure on=unknown kinds=none"]);
+  assertEquals(await Deno.stat(`${none}/devlog.jsonl`).catch(() => null), null);
+});
+
 Deno.test("engine_loop: a snapshot that hangs or throws gives up inside its budget and never throws", async () => {
   const t0 = Date.now();
   const url = () => "https://app.example.test/";

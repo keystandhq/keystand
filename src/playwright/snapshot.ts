@@ -716,7 +716,13 @@ const walkExpr = (mode: "all" | "signs", tag: boolean) =>
 export async function takeSnapshot(page: SnapPage, o: TakeOpts = {}): Promise<Snap | null> {
   const budget = o.budgetMs ?? 1500;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<null>((r) => timer = setTimeout(() => r(null), budget));
+  let expired = false;
+  const late = new Promise<null>((r) =>
+    timer = setTimeout(() => {
+      expired = true;
+      r(null);
+    }, budget)
+  );
   const work = (async (): Promise<Snap | null> => {
     if ((o.prefer ?? "aria") === "aria" && typeof page.ariaSnapshotJSON === "function") {
       try {
@@ -732,6 +738,7 @@ export async function takeSnapshot(page: SnapPage, o: TakeOpts = {}): Promise<Sn
         if (tree) return fromAria(tree, at, dom);
       } catch { /* the core or the bridge did not answer: the walk below */ }
     }
+    if (expired) return null; // too late to be of use: the page is not asked again
     try {
       const raw = await page.evaluate<DomRaw>(walkExpr("all", o.tag === true));
       return raw ? fromDom(raw) : null;

@@ -94,6 +94,9 @@ const WELCOME_HEAD =
   /\b(welcome|get(ting)? started|let['’]?s (go|get)|you['’]?re (all set|in)|thanks for (signing|joining)|onboarding|quick tour|what['’]?s new)\b/i;
 const CLOSE =
   /^(close( dialog| modal| this)?|dismiss|not now|no,? thanks|maybe later|later|cancel|×|✕|x|got it|skip( for now| tour| this)?)$/i;
+/** A form's own submit. On a question the loop has answered it is the way on; anywhere else it sends whatever the form
+ * holds, so a screen is never called "welcome" for it and the loop never presses it there. */
+export const FORM_SUBMIT = /^(submit|save( changes)?|update|apply)$/i;
 /** The submit of a sign-up form, after its required terms box (decided 2026-12-18: such a submit is pressed). */
 export const SIGNUP_SUBMIT = /^(complete|finish|confirm) (sign ?up|registration|your account)$/i;
 const NAVISH =
@@ -366,7 +369,13 @@ export function classifyScreen(snap: Snap): Verdict {
 
   // 8. only a way on
   if (buttons.some((n) => !n.disabled && SIGNUP_SUBMIT.test(n.name.trim()))) return v("welcome", 0.8, "signup-submit");
-  if (onward) return v("welcome", WELCOME_HEAD.test(heads) || buttons.length <= 4 ? 0.8 : 0.62, "way-on");
+  // a busy page with a Next or a Done somewhere on it is not a welcome screen: only a sparse one, or one that says so
+  const plainOn = nextMove({
+    options: [],
+    buttons: names1.filter((n) => !FORM_SUBMIT.test(n.trim())),
+    afterOption: true,
+  });
+  if (plainOn && (WELCOME_HEAD.test(heads) || buttons.length <= 4)) return v("welcome", 0.8, "way-on");
   if (keysPath) return v("keys-page", 0.6, "keys-path");
   return v("unknown", 0.3, "nothing-matched");
 }

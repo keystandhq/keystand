@@ -74,6 +74,16 @@ export function errorFor(
   extra: { layers?: unknown; prompt?: string; human?: string } = {},
 ): { error: string; errorInfo: { kind: string; step: number | null; action: string | null; [k: string]: unknown } } {
   const d = (detail ?? "").slice(0, 200);
+  const screen = /^screen-([a-z-]{1,30})$/.exec(extra.human ?? "")?.[1];
+  if (screen) {
+    // engine_loop on: the reach loop met a screen that is a person's (a CAPTCHA, a phone, a card, a passkey, a password,
+    // the person's own details). It stops before the create click, always: nothing was made, and running again is safe.
+    return {
+      error:
+        `a screen only you can do is in the way (${screen}): do it in the open Chrome tab, then run the same command again`,
+      errorInfo: { kind: "needs-login", step: null, action: screen },
+    };
+  }
   if (extra.human) {
     // an emailed code the run may not read, could not find or was refused: the person's. The create press may already have
     // happened, so this is NOT a needs-login stop: a caller that treats that as "sign in and run get again" would mint twice.
