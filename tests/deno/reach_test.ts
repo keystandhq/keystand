@@ -2,9 +2,9 @@
 // decisions on snapshots and a fake page; no browser (the browser side is tests/deno/pw_reach_test.ts).
 import { assert, assertEquals } from "./_assert.ts";
 import { loadScreens } from "./_screens.ts";
-import { parseLines, type Snap } from "../../src/playwright/snapshot.ts";
+import { parseLines, type Snap, toLines } from "../../src/playwright/snapshot.ts";
 import { classifyScreen, SCREEN_KINDS } from "../../src/playwright/screen.ts";
-import { PLAIN_AWAY, ReachRefused, RECOVER_ACTS } from "../../src/playwright/reach.ts";
+import { PLAIN_AWAY, PressFailed, ReachRefused, RECOVER_ACTS } from "../../src/playwright/reach.ts";
 import { errorFor } from "../../tools/pw_job.ts";
 import {
   allowed,
@@ -218,10 +218,12 @@ Deno.test("reach: the generic answers: Skip first; Other, a search engine, a per
   // a role: Developer, else Other, else Engineer; with none of them it is the person's
   assertEquals(word(q("What is your role?", ["Founder", "Developer", "Other"])), "choose Developer");
   assertEquals(word(q("What is your role?", ["Founder", "Designer", "Other"])), "choose Other");
-  assertEquals(word(q("What is your role?", ["Founder", "Designer", "Student"])), "stop-person-question");
+  // a role or a team size with nothing generic on offer: the first option (decided 2026-12-18: any answer to a survey)
+  assertEquals(word(q("What is your role?", ["Founder", "Designer", "Student"])), "choose Founder");
+  assertEquals(word(q("What is your role?", ["Founder", "Independent", "Student"])), "choose Independent");
   // a team size: "Just me", else the person's
   assertEquals(word(q("How big is your team?", ["Just me", "2-10", "11-50"])), "choose Just me");
-  assertEquals(word(q("How big is your team?", ["2-10", "11-50", "51+"])), "stop-person-question");
+  assertEquals(word(q("How big is your team?", ["2-10", "11-50", "51+"])), "choose 2-10");
   // an opinion: the neutral one, else the middle
   assertEquals(
     word(q("How likely are you to recommend us?", ["Very likely", "Not sure", "Unlikely"])),
@@ -267,6 +269,23 @@ Deno.test("reach: a terms box is ticked only with sign_up and accept_terms, and 
   assertEquals(word(ticked, ALL_ON), "advance Confirm sign up");
   // an age box beside the terms box is the person's
   assertEquals(word(fixture("runcrate: terms and age box").snap, ALL_ON), "stop-person-question");
+  // ...unless their own consent has the 18+ statement: then it is said first, and the terms box next
+  const AGED = ctx({ sign_up: true, accept_terms: true, age_confirmed: true });
+  const said = decideReach(fixture("runcrate: terms and age box").snap, AGED);
+  assertEquals(said.move?.act, "tick"); // the terms box or the age statement first: both are ticked, one a round
+  assertEquals(
+    decideReach(fixture("runcrate: terms and age box").snap, ctx({ age_confirmed: true })).stop,
+    "blocked-by-setting",
+  );
+  // a birth date, an "under 18" or a parent's consent is never said for anyone
+  for (const box of ["I am under 18", "My parent or guardian agrees", "I am 21 or older and agree to receive offers"]) {
+    const snap = page([
+      'heading "Create your account"',
+      `[1] checkbox "${box}" unticked required`,
+      '[2] button "Continue" disabled',
+    ]);
+    assertEquals(decideReach(snap, AGED).move, null, box);
+  }
 });
 
 Deno.test("reach: sign-in: by default the screen is handed to the sign-in routine; with providerPress the recipe's provider is pressed as settings allow", () => {
@@ -488,57 +507,110 @@ const termsDialog = (ticked: boolean) =>
     `[8] button "Continue"${ticked ? "" : " disabled"} (dialog "Terms")`,
   ], { path: "/dashboard/api-keys" });
 
-Deno.test("recovery: a first-run dialog is closed or skipped only by a plain word, and never when it asks about the person", () => {
+Deno.test("recovery: a first-run dialog is closed or skipped by a plain word, else its own way on; never Cancel; not closed over the person's own details", () => {
   for (const b of ["Close", "Dismiss", "Skip", "Skip for now", "Not now", "Later", "Maybe later", "No thanks", "×"]) {
     assert(PLAIN_AWAY.test(b), b);
     const d = decideReach(firstRun(b), REC());
     assertEquals([d.move?.node?.name, ["close", "skip"].includes(d.move?.act ?? "")], [b, true], b);
   }
-  for (const b of ["Cancel", "Continue", "Next", "Get started", "Got it", "OK", "Done", "Let's go"]) {
-    assert(!PLAIN_AWAY.test(b), b);
+  // an onboarding screen's own way on is pressed (decided 2026-12-18)
+  for (const b of ["Continue", "Next", "Get started"]) {
+    const d = decideReach(firstRun(b), REC());
+    assertEquals([d.move?.act, d.move?.node?.name], ["advance", b], b);
+  }
+  // Cancel can undo the form under the cover; a form's own Save or Submit sends what it holds
+  for (const b of ["Cancel", "Save", "Submit", "Create token", "Upgrade", "Accept all"]) {
     assertEquals(decideReach(firstRun(b), REC()).move, null, b);
   }
-  // the same dialog asking who the person is: left alone, even with a Skip on it
-  for (
-    const ask of ['[3] textbox "Company name" empty (dialog "Welcome")', '[3] combobox "Your role" (dialog "Welcome")']
-  ) {
-    const d = decideReach(firstRun("Skip", [ask]), REC());
+  // the person's own details (the rule set's: a phone, a birth date, an address, a company): left alone, Skip or not
+  for (const ask of ["Phone number", "Date of birth", "Street address", "Company"]) {
+    const d = decideReach(firstRun("Skip", [`[3] textbox "${ask}" empty (dialog "Welcome")`]), REC());
     assertEquals(d.move, null, ask);
   }
 });
 
-Deno.test("recovery: only a required terms box is ticked, and only with sign_up and accept_terms; never the marketing or the age box", () => {
-  const off = decideReach(termsDialog(false), REC());
-  assertEquals([off.move, off.stop], [null, "blocked-by-setting"]);
-  assertEquals(decideReach(termsDialog(false), REC({ sign_up: true })).move, null);
-  const on = decideReach(termsDialog(false), REC({ sign_up: true, accept_terms: true }));
-  assertEquals([on.move?.act, on.move?.node?.n], ["tick", 5]);
-  // once ticked: the form's own way on, but only in a loop that ticked the box itself and with both settings on
-  const after = termsDialog(true);
-  assertEquals(decideReach(after, REC({ sign_up: true, accept_terms: true })).move, null);
-  const memo = { chosen: [], gotos: 0, ticked: 1 };
-  assertEquals(decideReach(after, REC({ sign_up: true, accept_terms: true }), memo).move?.node?.name, "Continue");
-  assertEquals(decideReach(after, REC({ sign_up: true }), memo).move, null);
-});
-
-Deno.test("recovery: a whole loop on the terms dialog ticks one box and presses one Continue; the other boxes are never touched", async () => {
-  let snap = termsDialog(false);
+Deno.test("recovery: terms: the required box is ticked only with sign_up and accept_terms; 18+ only when the consent has it; marketing never", async () => {
+  const BOTH = { sign_up: true, accept_terms: true };
+  // an OPTIONAL age box the consent does not cover is left alone and the terms box is ticked; a REQUIRED one is the
+  // person's, and then nothing on the form is touched
+  assertEquals(decideReach(termsDialog(false), REC(BOTH)).move?.node?.n, 5);
+  const needsAge = page(
+    toLines(termsDialog(false)).map((l: string) =>
+      l.replace('"I am over 18" unticked', '"I am over 18" unticked required')
+    ),
+  );
+  assertEquals(decideReach(needsAge, REC(BOTH)).stop, "person-question");
+  assertEquals(decideReach(termsDialog(false), REC({ age_confirmed: true })).stop, "blocked-by-setting");
+  assertEquals(decideReach(termsDialog(false), REC({ sign_up: true, age_confirmed: true })).stop, "blocked-by-setting");
+  // a whole loop with everything on: 18+ said, the terms box ticked, Continue pressed once; the marketing box never
+  let state = { tos: false, age: false };
+  const snapOf = () =>
+    page([
+      'heading "API keys"',
+      '[1] button "Create API Key"',
+      'heading "Before you continue" (dialog)',
+      `[5] checkbox "I agree to the Terms of Service and Privacy Policy" ${
+        state.tos ? "ticked" : "unticked"
+      } required (dialog "Terms")`,
+      '[6] checkbox "Send me product news and offers" unticked (dialog "Terms")',
+      `[7] checkbox "I am over 18" ${state.age ? "ticked" : "unticked"} (dialog "Terms")`,
+      `[8] button "Continue"${state.tos && state.age ? "" : " disabled"} (dialog "Terms")`,
+    ], { path: "/dashboard/api-keys" });
+  let gone = false;
   const acts: string[] = [];
   const r = await runReach(
     {
-      look: () => Promise.resolve(snap),
+      look: () =>
+        Promise.resolve(
+          gone
+            ? page(['heading "API keys"', '[1] button "Create API Key"'], { path: "/dashboard/api-keys" })
+            : snapOf(),
+        ),
       act: (m) => {
         acts.push(`${m.act} ${m.node?.name}`);
-        snap = m.act === "tick"
-          ? termsDialog(true)
-          : page(['heading "API keys"', '[1] button "Create API Key"'], { path: "/dashboard/api-keys" });
+        if (m.node?.n === 5) state = { ...state, tos: true };
+        else if (m.node?.n === 7) state = { ...state, age: true };
+        else gone = true;
         return Promise.resolve();
       },
     },
-    REC({ sign_up: true, accept_terms: true }),
-    4,
+    REC({ ...BOTH, age_confirmed: true }),
+    8,
   );
-  assertEquals(acts, ["tick I agree to the Terms of Service and Privacy Policy", "advance Continue"]);
+  assertEquals(acts.slice(0, 2).sort(), [
+    "tick I agree to the Terms of Service and Privacy Policy",
+    "tick I am over 18",
+  ]);
+  assertEquals(acts.slice(2), ["advance Continue"]);
+  assertEquals(r.stop, "reached-keys-page");
+});
+
+Deno.test("recovery: an onboarding question gets one generic answer and its own Continue; then the next screen", async () => {
+  const q1 = page([
+    'heading "What will you use Example for?" (dialog)',
+    '[1] radio "Work" unticked group=1 (dialog "Welcome")',
+    '[2] radio "School" unticked group=1 (dialog "Welcome")',
+    '[3] radio "Personal" unticked group=1 (dialog "Welcome")',
+    '[4] checkbox "Email me tips and offers" unticked (dialog "Welcome")',
+    '[5] button "Continue" disabled (dialog "Welcome")',
+  ]);
+  const q1done = page(
+    toLines(q1).map((l: string) =>
+      l.replace('"Personal" unticked', '"Personal" ticked').replace('"Continue" disabled', '"Continue"')
+    ),
+  );
+  const keys = page(['heading "API keys"', '[1] button "Create API Key"'], { path: "/settings/api-keys" });
+  let at = 0;
+  const acts: string[] = [];
+  const r = await runReach(
+    {
+      look: () => Promise.resolve([q1, q1done, keys][at]),
+      act: (m) => (acts.push(`${m.act} ${m.node?.name}`), at++, Promise.resolve()),
+    },
+    REC(),
+    8,
+  );
+  assertEquals(acts, ["choose Personal", "advance Continue"]);
   assertEquals(r.stop, "reached-keys-page");
 });
 
@@ -550,13 +622,47 @@ Deno.test("recovery: a cookie banner is declined, never accepted; one that only 
   assertEquals(word(banner("Accept all", "Reject all"), REC()), "decline Reject all");
 });
 
-Deno.test("recovery: no answer is chosen, nothing is opened, no Continue, no navigation; a person's screen still stops by name", () => {
+Deno.test("recovery: over every fixture: only its own acts, no navigation, no provider press; the hard limits stop by name", () => {
   for (const f of [...loadScreens("tuned"), ...loadScreens("holdout")]) {
     const d = decideReach(f.snap, { ...ALL_ON, only: RECOVER_ACTS });
     if (d.move) {
       assert(RECOVER_ACTS.includes(d.move.act), `${f.name}: ${d.move.act}`);
       if (d.move.act === "close" || d.move.act === "skip") assert(PLAIN_AWAY.test(d.move.node!.name.trim()), f.name);
+      assert(!NEVER_PRESS.test(d.move.node!.name) || d.move.act === "tick", `${f.name}: ${d.move.node!.name}`);
     }
-    if (f.kind === "captcha" || f.kind === "payment" || f.kind === "phone") assertEquals(d.stop, f.kind, f.name);
+    if (["captcha", "payment", "phone", "passkey"].includes(f.kind)) assertEquals(d.stop, f.kind, f.name);
+    if (["password-only", "key-shown-once", "account-picker", "emailed-wait", "wall"].includes(f.kind)) {
+      assertEquals(d.move, null, f.name);
+    }
   }
+});
+
+Deno.test("recovery: a press that could not be made says why in one fixed word, and nothing from the page reaches the log", async () => {
+  const snap = page(['heading "Welcome" (dialog)', '[1] button "Close" (dialog "Welcome")']);
+  const run = (e: Error) => runReach({ look: () => Promise.resolve(snap), act: () => Promise.reject(e) }, REC());
+  const a = await run(new PressFailed("cover-has-form"));
+  assertEquals([a.stop, a.why], ["press-failed", "cover-has-form"]);
+  assertEquals(
+    reachDetail("fallback", 1, a),
+    "where=fallback step=1 moves=0 end=press-failed on=blocked-by-cover kinds=none why=cover-has-form",
+  );
+  // anything that is not one of the fixed words (a Playwright message with a selector in it) is just "other"
+  const b = await run(new Error('locator("button >> text=Secret Name") timed out'));
+  assertEquals(b.why, "other");
+  assertEquals((await run(new PressFailed("Secret Name of a Control"))).why, "other");
+});
+
+Deno.test("recovery: a terms screen's own accept button is pressed with both settings on; never Accept all, never one in a banner", () => {
+  const terms = (button: string, where = "") =>
+    page([
+      'heading "Terms of Service"',
+      'text "Please review our Terms of Service and Privacy Policy."',
+      `[1] button "${button}"${where}`,
+    ]);
+  const BOTH = { sign_up: true, accept_terms: true };
+  const d = decideReach(terms("Accept and continue"), REC(BOTH));
+  if (d.move) assertEquals([d.move.act, d.move.node?.name], ["accept", "Accept and continue"]);
+  assertEquals(decideReach(terms("Accept and continue"), REC()).move, null);
+  assertEquals(decideReach(terms("Accept all"), REC(BOTH)).move, null);
+  assertEquals(decideReach(terms("Accept", " (banner)"), REC(BOTH)).move?.act ?? null, null);
 });

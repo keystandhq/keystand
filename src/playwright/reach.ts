@@ -9,7 +9,7 @@
 // consent banner (NEVER_PRESS), and it types nothing at all: no password, no code, no guess. The mint and the revoke stay
 // with the recipe's fixed code (run.ts, revoke.ts). No language model anywhere: every decision is a pure function of a Snap.
 import { urlOn } from "../core/pyurl.ts";
-import { acceptButton, decideControl } from "../core/consent.ts";
+import { acceptButton, decideControl, fieldAsks, whoAnswers } from "../core/consent.ts";
 import { trialSignal } from "../core/notices.ts";
 import { ADVANCE, SKIP } from "./welcome.ts";
 import { addressOf, diffSnaps, type Snap, type SnapNode, toLines } from "./snapshot.ts";
@@ -20,7 +20,6 @@ import {
   FORM_SUBMIT,
   MIN_CONF,
   NEVER_BOX,
-  PERSON_FIELD,
   PROVIDERS,
   providersOf,
   type Question,
@@ -85,6 +84,14 @@ export class ReachRefused extends Error {
   }
 }
 
+/** Thrown by the loop's hands when a press could not be made: `why` is one fixed word for the dev log (never page text). */
+export class PressFailed extends Error {
+  constructor(readonly why: string) {
+    super(why);
+  }
+}
+const WHY = /^[a-z][a-z-]{1,30}$/;
+
 /** Stops that are a person's to act on: a run in `on` mode ends with needs_human naming the kind. */
 export const HUMAN_STOPS: ReadonlySet<ReachStop> = new Set<ReachStop>([
   "captcha",
@@ -111,11 +118,13 @@ const CLOSE =
  * the form under the cover), no Continue, nothing that answers. */
 export const PLAIN_AWAY =
   /^(close( dialog| modal| this( dialog)?)?|dismiss|skip( for now| tour| this)?|not now|later|maybe later|no,? thanks|×|✕|x)$/i;
-/** What a recovery may do (RunOpts.engineLoop, mode shadow): decline a banner, close or skip by a plain word, tick a
- * required terms box. No answer is chosen, nothing is opened, no Continue, no navigation. */
-export const RECOVER_ACTS: readonly Act[] = ["decline", "close", "skip", "tick"];
+/** What a recovery may do in the default mode (decided 2026-12-18, docs/invariants.md "What a sign-up asks": an ease of
+ * use tool that accepts terms, says 18+ and gives generic answers to survey questions): decline a banner, close or skip
+ * by a plain word, tick a required terms box or an age statement the person's consent has, give one generic answer to
+ * an onboarding question, and press that screen's own way on. Not here: going to another page, a provider button. */
+export const RECOVER_ACTS: readonly Act[] = ["decline", "close", "skip", "tick", "accept", "choose", "open", "advance"];
 /** Moves per recovery (the run's budget of MAX_MOVES still holds over all of them). */
-export const RECOVER_MOVES = 4;
+export const RECOVER_MOVES = 8;
 const SIGN_UP_PAGE = /\b(sign ?up|create (an |your )?account|register|join)\b|\/(sign-?up|register|join)\b/i;
 
 /** The fixed policy: what the loop may do on each kind of screen, or the stop it ends with. Nothing outside this table is
@@ -195,11 +204,13 @@ export interface ReachMemo {
 }
 export const newMemo = (): ReachMemo => ({ chosen: [], gotos: 0, ticked: 0 });
 
-/** Is this screen asking about the person (a name, a role, a company, a team size)? Then a recovery leaves it alone. */
+/** Does this screen ask for the person's own details (a phone, a birth date, an address, a company: whatever the rule
+ * set says only the person answers)? Then a recovery does not close or skip it. */
 function asksPerson(snap: Snap): boolean {
   const f = focusOf(snap);
-  return f.nodes.some((n) => (n.role === "textbox" || n.role === "combobox") && PERSON_FIELD.test(n.name)) ||
-    readQuestions(snap, f).some((q) => q.topic === "person" || q.topic === "role" || q.topic === "team-size");
+  return f.nodes.some((n) =>
+    (n.role === "textbox" || n.role === "combobox") && whoAnswers(fieldAsks([n.name])) === "human"
+  ) || readQuestions(snap, f).some((q) => q.topic === "person");
 }
 
 const clean = (s: string) => s.replace(/\s+/g, " ").trim().replace(/[\s⌘⌥⇧↵⏎→›»]+$/u, "");
@@ -219,6 +230,7 @@ const A_NEUTRAL =
   /\b(not sure|unsure|don['’]?t know|just (exploring|looking|browsing|curious)|exploring|prefer not|rather not|no opinion|neutral)\b/i;
 const A_PERSONAL = /\b(personal( project| use)?|hobby|side projects?|just for fun|learning)\b/i;
 const A_DEVELOPER = /\bdeveloper\b|^dev$/i;
+const A_INDEPENDENT = /\b(independent|individual|freelanc\w*|self[- ]employed|solo)\b/i;
 const A_ENGINEER = /\bengineer(ing)?\b/i;
 const A_JUST_ME = /^(just me|only me|myself|solo|1|individual|i['’]?m solo)$|\b(just me|only me)\b/i;
 /** Never an answer: marketing and contact consent, an age, money, giving something up. */
@@ -243,9 +255,9 @@ export function pickAnswer(q: Question): SnapNode | null {
       // not "Something else": on a use-case question it tends to open a box that wants text typed (Bytez)
       return first(A_PERSONAL, A_OTHER, A_NEUTRAL) ?? opts[0];
     case "role":
-      return first(A_DEVELOPER, A_OTHER, A_OTHERISH, A_ENGINEER);
+      return first(A_DEVELOPER, A_INDEPENDENT, A_OTHER, A_OTHERISH, A_ENGINEER) ?? opts[0];
     case "team-size":
-      return first(A_JUST_ME);
+      return first(A_JUST_ME, A_INDEPENDENT) ?? opts[0];
     case "experience":
       return first(A_OTHER, A_NEUTRAL) ?? opts[Math.floor((opts.length - 1) / 2)];
     case "opinion":
@@ -392,9 +404,7 @@ export function decideReach(
   if (d.move && ctx.only) {
     const a = d.move.act;
     // the ticked terms screen is its own kind now ("terms", rule terms-ticked); a sign-up form reads as "welcome"
-    const afterTick = a === "advance" && (vd.kind === "welcome" || vd.kind === "terms") && (memo.ticked ?? 0) > 0 &&
-      ctx.settings.sign_up === true && ctx.settings.accept_terms === true;
-    if (!ctx.only.includes(a) && !afterTick) return stop(vd, "no-safe-move");
+    if (!ctx.only.includes(a)) return stop(vd, "no-safe-move");
     if (a === "close" || a === "skip") {
       if (!PLAIN_AWAY.test(clean(d.move.node?.name ?? ""))) return stop(vd, "no-safe-move");
       if (asksPerson(snap)) return stop(vd, "person-question");
@@ -445,6 +455,8 @@ export interface ReachResult {
   conf: number;
   /** which setting held a move back */
   setting?: string;
+  /** press-failed: one fixed word for why (gone, changed, not-pressable, cover-has-form, cover-no-control...) */
+  why?: string;
   /** a screen the loop moved past said a free trial of a paid plan started, with no card asked (src/core/notices.ts):
    * the run says so in one line after `get`. Only the fact; the page's words go nowhere. */
   trial?: boolean;
@@ -477,7 +489,9 @@ export async function runReach(io: ReachIO, ctx: ReachCtx, max = MAX_MOVES): Pro
     try {
       await io.act(d.move, snap);
     } catch (e) {
-      return end(e instanceof ReachRefused ? e.stop : "press-failed");
+      if (e instanceof ReachRefused) return end(e.stop);
+      const why = e instanceof PressFailed && WHY.test(e.why) ? e.why : "other";
+      return { ...end("press-failed"), why };
     }
     moves.push({ kind: d.kind, act: d.move.act, rule: d.move.rule });
     // a welcome or plan screen the loop went on from: did it say a card-free trial started?
@@ -499,5 +513,7 @@ export async function runReach(io: ReachIO, ctx: ReachCtx, max = MAX_MOVES): Pro
 /** The dev log's words for a loop's run: fixed words and counts only. */
 export function reachDetail(where: "start" | "fallback", step: number, r: ReachResult): string {
   const kinds = [...new Set(r.moves.map((m) => m.kind))].slice(0, 6).join("+") || "none";
-  return `where=${where} step=${step} moves=${r.moves.length} end=${r.stop} on=${r.kind} kinds=${kinds}`.slice(0, 200);
+  return `where=${where} step=${step} moves=${r.moves.length} end=${r.stop} on=${r.kind} kinds=${kinds}${
+    r.why ? ` why=${r.why}` : ""
+  }`.slice(0, 200);
 }

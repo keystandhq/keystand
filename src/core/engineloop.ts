@@ -5,10 +5,11 @@
 //           fixed words and counts to the dev log, and only where ~/.keystand/devlog.jsonl exists. Since 1.0.38 it also
 //           ACTS as a bounded recovery, with or without a dev log: when a step before the create click could not target
 //           or press its control, or the create button is seen to be covered before anything is pressed on it, the reach
-//           loop (src/playwright/reach.ts) makes a few moves from its narrow table (decline a banner, close or skip by a
-//           plain word, tick a required terms box as the settings allow), then the recipe's step runs. Never once the
+//           loop (src/playwright/reach.ts) makes a few moves from the recovery's table (decline a banner, close or skip by a
+//           plain word, tick a required terms box and say 18+ as the settings and the consent allow, one generic answer
+//           to an onboarding question, that screen's own Continue), then the recipe's step runs. Never once the
 //           create click was tried.
-//   on      the recovery has the loop's whole policy table (generic survey answers, Continue), and the loop also runs
+//   on      the recovery may also go to the recipe's keys page, a person's screen ends the run by name, and the loop also runs
 //           before the first step of a recipe that has no steps of its own for first-run screens. docs/engine-loop.md
 // It is read from the global ~/.keystand/config.json (a hand edit; no command sets it). Anything but those three words,
 // or an unreadable file, reads as `off`: a broken setting is the strictest one. The setting approves nothing.
