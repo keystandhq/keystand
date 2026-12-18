@@ -14,6 +14,7 @@ import { renderRowText } from "../core/recipe/lint_v1.ts";
 import { urlOn } from "../core/pyurl.ts";
 import { rowStable } from "./rows.ts";
 import { findKeyRow, nameDrawn } from "./row_finder.ts";
+import { tagNamed } from "./name_of.ts";
 import { needsLogin, type PwLocator, type PwPage } from "./run.ts";
 import type { PwPlan } from "./plan.ts";
 
@@ -685,7 +686,8 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
     if (reOpen) {
       const b = reCtl(inRow);
       if ((await b.count()) !== 1) {
-        const f = await controlByFinder(page, row.n, o.label, false);
+        const f = await controlByFinder(page, row.n, o.label, false) ??
+          ((await b.count()) === 0 ? await controlByName(page, row.n, [reOpen!.source], false, true) : null);
         if (!f) return need(`${await b.count()} controls match the recipe's rowOpen in the row, not one`);
         btn = f;
       } else btn = b;
@@ -693,7 +695,8 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
       btn = inRow.locator(rv.rowButtonSelector);
       let byFinder: PwLocator | null = null;
       if ((await btn.count()) !== 1) {
-        byFinder = await controlByFinder(page, row.n, o.label, !!rv.menuItem);
+        byFinder = await controlByFinder(page, row.n, o.label, !!rv.menuItem) ??
+          ((await btn.count()) === 0 ? await controlByName(page, row.n, [rv.rowButton ?? ""], !!rv.menuItem) : null);
         if (!byFinder) return need(`the row button selector matched ${await btn.count()} elements, not one`);
         btn = byFinder;
       }
@@ -714,7 +717,8 @@ export async function runRevoke(page: PwPage, t: RevokeTarget, o: RevokeOpts): P
         inRow.getByRole("link", { name: rv.rowButton!, exact: false }),
       ).or(inRow.locator(byLabel(rv.rowButton!)));
       if ((await b.count()) !== 1) {
-        const f = await controlByFinder(page, row.n, o.label, !!rv.menuItem);
+        const f = await controlByFinder(page, row.n, o.label, !!rv.menuItem) ??
+          ((await b.count()) === 0 ? await controlByName(page, row.n, [rv.rowButton ?? ""], !!rv.menuItem) : null);
         if (!f) return need(`${await b.count()} controls named ${rv.rowButton} in the row, not one`);
         btn = f;
       } else btn = b;
@@ -1459,6 +1463,24 @@ async function controlByFinder(page: PwPage, n: number, label: string, menu: boo
       return mine === row || mine.contains(row) || row.contains(mine);
     }, n).catch(() => false);
   return same ? page.locator("[data-ks-found-ctl]") : null;
+}
+
+/** Last resort, only where the recipe's own row control matched nothing: the one control in OUR row whose name (nameOf: text,
+ * aria-label, icon alt, svg title, href, test id, class) carries the recipe's words, or a delete (menu) word. Exactly one,
+ * or none. The identity checks of the revoke still decide whether that row may be touched. */
+async function controlByName(
+  page: PwPage,
+  n: number,
+  words: string[],
+  menu = false,
+  raw = false,
+): Promise<PwLocator | null> {
+  const given = words.map((w) => raw ? w : squash(w)).filter(Boolean).map((w) =>
+    raw ? w : w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+  );
+  const kind = menu ? "more|actions?|options|menu" : "delete|revoke|remove|trash|bin";
+  const re = new RegExp(`\\b(${[...given, kind].join("|")})\\b`, "i");
+  return (await tagNamed(page, { scope: sel(n), re })) === 1 ? page.locator("[data-ks-named-ctl]") : null;
 }
 
 /** What a newly opened confirm dialog says that belongs to another row of the list: that row's name, or a masked key

@@ -6,6 +6,7 @@
 import type { PwPage } from "../src/playwright/run.ts";
 import { atLogin, setupPath } from "../src/playwright/run.ts";
 import type { PwPlan } from "../src/playwright/plan.ts";
+import { tagNamed } from "../src/playwright/name_of.ts";
 
 export interface SigninFns {
   signInPage: (a: unknown) => unknown;
@@ -311,10 +312,12 @@ export async function signInSSO(
     // has not taken us anywhere yet (Token Harbor). It is the same case as a press with no effect so far.
     const noEffect = r.outcome === "stopped" && where === "site" &&
       (r.reason === "sso-no-effect" || (r.reason === "password-empty" && tried.sso));
-    if (noEffect && !nativeTried) {
+    // The routine found no route on the site's own page after its waits: only the last-resort nameOf tier may still press.
+    const noRouteDone = r.outcome === "stopped" && where === "site" && r.reason === "no-route" && looks >= 5;
+    if ((noEffect || noRouteDone) && !nativeTried) {
       // The site ignored the in-page press (it wants a real click). One real click, only when exactly ONE button on the
       // site's own sign-in page is named for a provider we may use ("Continue with Google"); nothing else is clicked.
-      nativeTried = true;
+      nativeTried = noEffect;
       // deno-lint-ignore no-explicit-any
       const c = cur as any;
       // An <a> with no href has no role at all (Auth0 Lock's "Continue with Google", on Zilliz): it is the button too,
@@ -327,8 +330,20 @@ export async function signInSSO(
           ),
         }),
       ).filter({ visible: true });
-      if ((await loc.count().catch(() => 0)) === 1) {
-        await loc.first().click({ timeout: 5000 }).catch(() => {});
+      // Last resort, only when nothing above matched: an icon-only provider button (Clerk's Google: an <img alt>, an svg
+      // title, an href like /auth/google) is named by nameOf. Exactly one, and no visible text of its own unless that text
+      // says sign-in; otherwise nothing is pressed.
+      const none = (await loc.count().catch(() => 0)) === 0 &&
+        (await tagNamed(cur as PwPage, {
+            scope: null,
+            re: new RegExp(`\\b(${providers.join("|")})\\b`, "i"),
+            iconOnly: true,
+            ctl: /\b(continue|sign ?in|log ?in|sign ?up|auth)\b/i,
+          })) === 1;
+      if (none) nativeTried = true;
+      const pick = none ? c.locator("[data-ks-named-ctl]") : loc;
+      if (none || (noEffect && (await loc.count().catch(() => 0)) === 1)) {
+        await pick.first().click({ timeout: 5000 }).catch(() => {});
         steps.push(`${where} -> sso/native-click`);
         tried.sso = signup = true;
         await cur.waitForTimeout(2500).catch(() => {});
