@@ -3,9 +3,12 @@
 // `rows` is the extension's own Gmail list reader (extension/signin.js signInGmailRows), run in the Gmail page.
 import type { PwPage } from "../src/playwright/run.ts";
 import { senderMatches } from "../src/extension/replay.ts";
+import { urlOn } from "../src/core/pyurl.ts";
+import { safeReason, SENDER_OK } from "./pw_signin.ts";
 
 interface GmailPage extends PwPage {
   close(): Promise<void>;
+  reload?(o?: unknown): Promise<unknown>;
 }
 export interface MailRow {
   emails: string[];
@@ -15,36 +18,37 @@ export interface MailRow {
   at: number | null;
 }
 
-/** The code in the newest row from `from` within `sinceMin` minutes. `from` is matched against the sender's address
- *  (exact, or its domain or a subdomain), never the display name: anyone can call themselves anything. Mail from two
- *  different addresses that both match is ambiguous: no code, the person enters it. Pure. */
+/** The code in the single newest row from `from`, sent no earlier than `after` (the run's start, epoch ms; Gmail's list dates
+ *  are whole minutes, so the minute counts). `from` is matched against the sender's address (exact, or its domain or a
+ *  subdomain), never the display name: anyone can call themselves anything. Mail from two different addresses that both
+ *  match is ambiguous: no code, the person enters it. An older message's code is never taken when the newest has none:
+ *  the caller looks again. A row with no date is not trusted. Pure. */
 export function codeFromRows(
   rows: MailRow[],
-  q: { from?: string; since?: number; domains?: string[] },
+  q: { from?: string; since?: number; after?: number; domains?: string[] },
   now = Date.now(),
 ): string | null {
-  // a recipe names its sender, but it may only take a code from one of its own domains
   const own = (e: string) => {
     const d = e.toLowerCase().split("@").pop() ?? "";
     return !q.domains || q.domains.some((x) => base(x) === base(d));
   };
   const from = (q.from ?? "").toLowerCase();
-  if (!from) return null;
+  if (!from || !q.after || q.after <= 0) return null;
+  const floor = Math.floor(q.after / 60_000) * 60_000;
+  const since = Math.min(60, Math.max(1, q.since ?? 10));
   const senders = new Set<string>();
   const newest = [...rows]
-    .filter((r) => r.at === null || now - r.at <= (q.since ?? 10) * 60_000)
+    .filter((r) => r.at !== null && r.at >= floor && now - r.at <= since * 60_000)
     .filter((r) => {
       const e = r.emails.find((x) => senderMatches(x, from) && own(x));
       if (e) senders.add(e.toLowerCase());
       return !!e;
     })
-    .sort((a, b) => (b.at ?? now) - (a.at ?? now));
-  if (senders.size > 1) return null;
-  for (const r of newest) {
-    const m = `${r.subject} ${r.snippet}`.match(/\b(\d{6,8}|\d{4})\b/);
-    if (m) return m[1];
-  }
-  return null;
+    .sort((a, b) => (b.at ?? 0) - (a.at ?? 0));
+  if (senders.size > 1 || !newest.length) return null;
+  const r = newest[0];
+  const m = `${r.subject} ${r.snippet}`.match(/\b(\d{6,8}|\d{4})\b/);
+  return m ? m[1] : null;
 }
 
 function base(host: string): string {
@@ -56,33 +60,130 @@ function base(host: string): string {
   return p.slice(-n).join(".");
 }
 
+// In-page, self-contained. Only rows that are visible inside the visible main pane (Gmail keeps the inbox's rows in hidden
+// containers while a search is shown): never a hidden row, never another view's.
+const PANE = `
+  const vis = (el) => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
+  const mains = Array.from(document.querySelectorAll("[role=main]")).filter(vis);
+  const rowsOf = () => mains.flatMap((m) => Array.from(m.querySelectorAll("tr.zA"))).filter((r) => vis(r) && !!r.querySelector("span[email]"));
+  const when = (el) => { const n = el ? Date.parse(String(el.getAttribute("title") || "").replace(/[\u202f\u00a0]/g, " ").replace(/ at /, " ")) : NaN; return Number.isFinite(n) ? n : null; };
+  const body = String((document.body && document.body.textContent) || "");
+  const signedIn = body.length > 0 && !/to continue to Gmail|sign in to continue/i.test(body.slice(0, 2000));`;
+const gmailRowsSrc = `function(){${PANE}
+  const txt = (el) => (el ? String(el.textContent || "").replace(/\\s+/g, " ").trim() : "");
+  const rows = rowsOf().slice(0, 50).map((tr) => {
+    const ems = Array.from(tr.querySelectorAll("span[email]"));
+    return {
+      emails: ems.map((e) => String(e.getAttribute("email") || "")).filter(Boolean).slice(0, 5),
+      name: "",
+      subject: txt(tr.querySelector(".bog")).slice(0, 300),
+      snippet: txt(tr.querySelector(".y2")).replace(/^[-\u2013\u2014\\s]+/, "").slice(0, 300),
+      at: when(tr.querySelector("td.xW span[title]") || tr.querySelector(".xW span[title]")),
+    };
+  });
+  return { signedIn, rows };
+}`;
+const gmailNewestSrc = `function(){${PANE}
+  const rows = rowsOf();
+  if (!rows.length) return { signedIn, rows: 0 };
+  const tr = rows[0];
+  const em = tr.querySelector(".yW span[email]") || tr.querySelector("span[email]");
+  const th = tr.querySelector("[data-legacy-thread-id]");
+  return { signedIn, rows: rows.length, email: em ? String(em.getAttribute("email") || "") : "",
+    thread: th ? String(th.getAttribute("data-legacy-thread-id") || "") : "",
+    at: when(tr.querySelector("td.xW span[title]") || tr.querySelector(".xW span[title]")) };
+}`;
+// the signed-in Gmail account(s) this tab shows: the page title and the account button's label, lowercase addresses only
+const gmailAccountSrc = `function(){
+  const out = [];
+  const add = (t) => { for (const m of String(t || "").toLowerCase().match(/[a-z0-9._%+-]+@[a-z0-9.-]+\\.[a-z]{2,}/g) || []) if (!out.includes(m)) out.push(m); };
+  add(document.title);
+  for (const a of Array.from(document.querySelectorAll("a[aria-label*='Google Account'], a[href*='SignOutOptions']")).slice(0, 5)) add(a.getAttribute("aria-label"));
+  return out;
+}`;
+// open the one row: by thread id, else that sender's first visible row; the title cell (.xS) is clicked, never a chip
+const gmailOpenRowSrc = `function(q){${PANE}
+  const all = rowsOf();
+  const id = String(q && q.thread || ""), email = String(q && q.email || "").toLowerCase();
+  const tr = id ? all.find((r) => { const t2 = r.querySelector("[data-legacy-thread-id]"); return !!t2 && t2.getAttribute("data-legacy-thread-id") === id; })
+    : all.find((r) => !!email && String(r.querySelector("span[email]").getAttribute("email")).toLowerCase() === email);
+  if (!tr) return false;
+  const cell = tr.querySelector(".xS");
+  if (!cell) return false;
+  cell.click();
+  return true;
+}`;
+// the newest open message only (the last expanded [role=listitem]): its sender, its own date and its links
+const gmailOpenedSrc = `function(){
+  const items = Array.from(document.querySelectorAll("[role=listitem]")).filter((e) => !!e.querySelector(".a3s"));
+  const last = items.length ? items[items.length - 1] : null;
+  if (!last) return null;
+  const who = last.querySelector("span.gD[email]");
+  const dt = last.querySelector("span.g3[title], .g3[title]");
+  const n = dt ? Date.parse(String(dt.getAttribute("title") || "").replace(/[\\u202f\\u00a0]/g, " ").replace(/ at /, " ")) : NaN;
+  const bodies = Array.from(last.querySelectorAll("div.a3s")).slice(-1);
+  const links = [];
+  for (const b of bodies) for (const a of Array.from(b.querySelectorAll("a[href]")).slice(0, 200))
+    links.push({ href: String(a.href || a.getAttribute("href") || ""), text: String(a.textContent || "").replace(/\\s+/g, " ").trim().slice(0, 200) });
+  return { who: who ? String(who.getAttribute("email") || "") : "", at: Number.isFinite(n) ? n : null, links };
+}`;
+
+/** Open Gmail on the account the profile is signed in with (never blindly /u/0): the first of Gmail's account slots whose
+ *  page names `profileEmail`. Null when none does or no email is known: nothing is searched or opened then. */
+async function openAccount(
+  page: GmailPage,
+  ev: (f: unknown, a?: unknown) => Promise<any>, // deno-lint-ignore no-explicit-any
+  search: string,
+  profileEmail: string | undefined,
+): Promise<boolean> {
+  const want = (profileEmail ?? "").trim().toLowerCase();
+  if (!want) return false;
+  for (let u = 0; u < 4; u++) {
+    await page.goto(`https://mail.google.com/mail/u/${u}/#search/${encodeURIComponent(search)}`, {
+      waitUntil: "domcontentloaded",
+    });
+    let seen: string[] = [];
+    for (let i = 0; i < 8 && !seen.length; i++) {
+      await page.waitForTimeout(700);
+      seen = (await ev(gmailAccountSrc)) ?? [];
+    }
+    if (seen.includes(want)) return true;
+    if (!seen.length) return false; // no account named on the page (signed out, or not Gmail's own page)
+  }
+  return false;
+}
+
+const searchFor = (sender: string, since: number, afterMs: number) => {
+  const after = Math.max(Math.floor(Date.now() / 1000) - since * 60, Math.floor(afterMs / 1000));
+  // inbox only, never Spam or Trash; after: takes epoch seconds (newer_than:10m would mean ten months)
+  return `from:${sender} in:inbox -in:spam -in:trash after:${after}`;
+};
+
 export function emailCodeReader(
   openPage: () => Promise<GmailPage>,
-  readRows: string, // the source of signInGmailRows
-  u = 0,
   domains?: string[],
+  profileEmail?: string,
 ) {
   return async (q: { from?: string; since?: number; after?: number }): Promise<string | null> => {
-    const sender = (q.from ?? "").replace(/[^A-Za-z0-9.@_-]/g, "");
-    if (!sender) return null; // never search the whole inbox: with no sender named, the person enters the code
+    const sender = (q.from ?? "").trim();
+    if (!SENDER_OK.test(sender)) return null; // never search the whole inbox: with no sender named, the person enters the code
+    if (!q.after || q.after <= 0) return null; // no run start: nothing from before it may be read
+    const since = Math.min(60, Math.max(1, Math.ceil(q.since ?? 10)));
     const page = await openPage();
+    // deno-lint-ignore no-explicit-any
+    const ev = (f: unknown, a?: unknown): Promise<any> =>
+      (page as any).evaluate(`(${f})(${JSON.stringify(a ?? null)})`).catch(() => null);
     try {
-      // inbox only, never Spam or Trash; after: takes epoch seconds (newer_than:10m would mean ten months)
-      const after = Math.max(
-        Math.floor(Date.now() / 1000) - Math.max(1, Math.ceil(q.since ?? 10)) * 60,
-        q.after ? Math.floor(q.after / 1000) - 5 : 0, // never a message from before this run asked for it
-      );
-      const search = `from:${sender} in:inbox -in:spam -in:trash after:${after}`;
-      await page.goto(`https://mail.google.com/mail/u/${u}/#search/${encodeURIComponent(search)}`, {
-        waitUntil: "domcontentloaded",
-      });
+      const search = searchFor(sender, since, q.after);
+      if (!await openAccount(page, ev, search, profileEmail)) return null;
       for (let i = 0; i < 12; i++) {
         await page.waitForTimeout(1500);
         // deno-lint-ignore no-explicit-any
-        const r: any = await (page as any).evaluate(`(${readRows})()`).catch(() => null);
+        const r: any = await ev(gmailRowsSrc);
         if (r && !r.signedIn) return null;
-        const code = r ? codeFromRows(r.rows, { ...q, domains }) : null;
+        const code = r ? codeFromRows(r.rows, { from: sender, since, after: q.after, domains }) : null;
         if (code) return code;
+        await page.reload?.({ waitUntil: "domcontentloaded" }).catch(() => {}); // the search is run again
       }
       return null;
     } finally {
@@ -91,94 +192,110 @@ export function emailCodeReader(
   };
 }
 
-/** The extension's in-page and pure functions a sign-in link needs (extension/signin.js). */
+/** The extension's pure functions a sign-in link needs (extension/signin.js). */
 export interface MagicFns {
-  signInGmailNewest: () => unknown;
-  signInGmailLinks: () => unknown;
   signInMagicMessage: (top: unknown, cfg: { from?: string; since?: number; now?: number }) => string | null;
   signInMagicPick: (links: unknown, domains: string[]) => { url?: string; reason?: string };
   signInSenderMatches: (email: string, from: string) => boolean;
 }
 
-/** The one sign-in link of the newest message from the recipe's sender, read the way the extension reads it
- *  (extension/background.js signInMagicLinkFetch): a Gmail search tab (inbox only, never Spam or Trash, after this
- *  run's own send press), the newest row's sender and date checked, that one row opened, its links picked by the
- *  extension's own rules (https, the recipe's domains, exactly one). Nothing else in Gmail is clicked or marked. The link is
- *  returned to the caller to open in the run's tab and is never logged. {reason} (fixed words) when there is none. */
+/** The one sign-in link of the single newest message from the recipe's sender, read the way the extension reads it
+ *  (extension/background.js signInMagicLinkFetch): the profile's own Gmail account, a search tab (inbox only, never Spam or
+ *  Trash, after this run's start), the newest visible row's sender and date checked, that one row opened by its title cell,
+ *  the newest message's sender (fail closed when it can't be read), its own time (not before the run) and its links
+ *  picked by the extension's rules (https, the recipe's domains, exactly one). The search is run again while waiting.
+ *  The link is returned to the caller to open in the run's tab and is never logged. {reason} (fixed words) when none. */
 export function magicLinkReader(
   openPage: () => Promise<GmailPage>,
   fns: MagicFns,
-  u = 0,
   domains: string[] = [],
+  profileEmail?: string,
 ) {
   return async (q: { from?: string; since?: number; after?: number }): Promise<{ url?: string; reason?: string }> => {
-    const sender = (q.from ?? "").replace(/[^A-Za-z0-9.@_-]/g, "");
-    if (!sender) return { reason: "no-sender" }; // never search the whole inbox
+    const sender = (q.from ?? "").trim();
+    if (!SENDER_OK.test(sender)) return { reason: "no-sender" }; // never search the whole inbox
+    if (!q.after || q.after <= 0) return { reason: "no-start" };
     const since = Math.min(60, Math.max(1, Math.round(q.since ?? 10)));
+    const floor = Math.floor(q.after / 60_000) * 60_000; // Gmail dates are whole minutes
     const page = await openPage();
     // deno-lint-ignore no-explicit-any
     const ev = (f: unknown, a?: unknown): Promise<any> =>
       (page as any).evaluate(`(${f})(${JSON.stringify(a ?? null)})`).catch(() => null);
+    // a site's own domain for the sender (the recipe's sender must be on its own domains)
+    const own = (e: string) => {
+      const d = e.toLowerCase().split("@").pop() ?? "";
+      return !!d && domains.some((x) => base(x) === base(d));
+    };
     try {
-      const after = Math.max(
-        Math.floor(Date.now() / 1000) - since * 60,
-        q.after ? Math.floor(q.after / 1000) - 5 : 0,
-      );
-      const search = `from:${sender} in:inbox -in:spam -in:trash after:${after}`;
-      await page.goto(`https://mail.google.com/mail/u/${u}/#search/${encodeURIComponent(search)}`, {
-        waitUntil: "domcontentloaded",
-      });
-      // deno-lint-ignore no-explicit-any
-      let top: any = null;
+      const search = searchFor(sender, since, q.after);
+      if (!await openAccount(page, ev, search, profileEmail)) return { reason: "wrong-account" };
+      let last = "no-email";
+      const looked = new Set<string>();
       for (let i = 0; i < 16; i++) {
         await page.waitForTimeout(1500);
-        top = await ev(fns.signInGmailNewest);
-        if (top?.rows) break;
+        // deno-lint-ignore no-explicit-any
+        const top: any = await ev(gmailNewestSrc);
         if (top && top.signedIn === false) return { reason: "gmail-signed-out" };
+        if (top?.rows) {
+          const why = typeof top.at === "number" && top.at < floor
+            ? "message-stale"
+            : typeof top.at !== "number"
+            ? "message-stale" // a row with no date can't be shown to be this run's
+            : fns.signInMagicMessage(top, { from: sender, since });
+          if (why) last = safeReason(why);
+          else if (!own(String(top.email ?? ""))) last = "wrong-sender";
+          else {
+            const key = `${top.thread}|${top.at}`;
+            if (!looked.has(key)) {
+              const opened = await ev(gmailOpenRowSrc, { thread: top.thread || "", email: top.email });
+              if (opened !== true) {
+                last = "no-email";
+              } else {
+                // deno-lint-ignore no-explicit-any
+                let msg: any = null;
+                for (let k = 0; k < 6 && !(msg && Array.isArray(msg.links) && msg.links.length); k++) {
+                  await page.waitForTimeout(900);
+                  msg = await ev(gmailOpenedSrc);
+                }
+                const res = judge(msg);
+                if (res.url) return res;
+                last = res.reason ?? "no-link";
+                if (last === "no-link") looked.add(key); // this message has no link: wait for a newer one
+              }
+            }
+          }
+        }
+        await page.reload?.({ waitUntil: "domcontentloaded" }).catch(() => {}); // the search is run again
       }
-      if (!top?.rows) return { reason: "no-email" };
-      const why = fns.signInMagicMessage(top, { from: sender, since });
-      if (why) return { reason: why };
-      // a sign-in link only from the site itself (the recipe's sender must be on its own domains)
-      const own = (e: string) => {
-        const d = e.toLowerCase().split("@").pop() ?? "";
-        return !!d && domains.some((x) => base(x) === base(d));
-      };
-      if (!own(String(top.email ?? ""))) return { reason: "wrong-sender" };
-      await ev(gmailOpenRowSrc, { thread: top.thread || "", email: top.email });
-      // deno-lint-ignore no-explicit-any
-      let links: any = null;
-      for (let i = 0; i < 6 && !(Array.isArray(links) && links.length); i++) {
-        await page.waitForTimeout(900);
-        const who = await ev(gmailOpenedSenderSrc);
-        if (typeof who === "string" && who && !fns.signInSenderMatches(who, sender)) return { reason: "wrong-sender" };
-        links = await ev(fns.signInGmailLinks);
-      }
-      if (!Array.isArray(links) || !links.length) return { reason: "no-link" };
-      const pick = fns.signInMagicPick(links, domains) as { url?: string; reason?: string; tracked?: boolean };
-      // the extension also follows one opaque click-tracker and judges where it lands; here a link is opened only when its
-      // own address is on the recipe's domains (a tracker's wrapped destination is unwrapped by the pick and counts)
-      if (pick.url && pick.tracked) return { reason: "link-off-domain" };
-      return pick;
+      return { reason: safeReason(last) };
     } finally {
       await page.close().catch(() => {});
     }
+
+    // the opened newest message: its sender (fail closed), its own time, then its one link
+    function judge(
+      // deno-lint-ignore no-explicit-any
+      msg: any,
+    ): { url?: string; reason?: string } {
+      if (!msg) return { reason: "no-link" };
+      const who = typeof msg.who === "string" ? msg.who : "";
+      if (!who || !own(who) || !fns.signInSenderMatches(who, sender)) return { reason: "wrong-sender" };
+      if (typeof msg.at !== "number" || msg.at < floor) return { reason: "message-stale" };
+      if (!Array.isArray(msg.links) || !msg.links.length) return { reason: "no-link" };
+      const pick = fns.signInMagicPick(msg.links, domains) as { url?: string; reason?: string; tracked?: boolean };
+      // the extension also follows one opaque click-tracker and judges where it lands; here a link is opened only when its
+      // own address is on the recipe's domains (a tracker's wrapped destination is unwrapped by the pick and counts)
+      if (pick.url && pick.tracked) return { reason: "link-off-domain" };
+      if (!pick.url) return { reason: safeReason(pick.reason) };
+      try {
+        const u = new URL(pick.url);
+        if (u.protocol !== "https:" || u.username || u.password || !urlOn(u.href, domains)) {
+          return { reason: "link-off-domain" };
+        }
+      } catch {
+        return { reason: "link-off-domain" };
+      }
+      return { url: pick.url };
+    }
   };
 }
-
-// In-page, self-contained: open the one row (by thread id, else that sender's row); the sender of the open message.
-const gmailOpenRowSrc = `function(q){
-  const all = Array.from(document.querySelectorAll("tr.zA, div[role=link]")).filter((r) => r.querySelector("span[email]"));
-  const id = String(q && q.thread || ""), email = String(q && q.email || "").toLowerCase();
-  const tr = id ? all.find((r) => { const t2 = r.querySelector("[data-legacy-thread-id]"); return !!t2 && t2.getAttribute("data-legacy-thread-id") === id; })
-    : all.find((r) => !!email && String(r.querySelector("span[email]").getAttribute("email")).toLowerCase() === email);
-  if (!tr) return false;
-  (tr.querySelector("div[role=link], .xS") || tr).click();
-  return true;
-}`;
-const gmailOpenedSenderSrc = `function(){
-  const items = Array.from(document.querySelectorAll("[role=listitem]")).filter((e) => !!e.querySelector(".a3s, .kv, .kQ, .adn"));
-  const last = items.length ? items[items.length - 1] : null;
-  const who = last ? last.querySelector("span.gD[email]") : null;
-  return who ? String(who.getAttribute("email") || "") || null : null;
-}`;

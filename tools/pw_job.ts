@@ -82,12 +82,19 @@ export function errorFor(
     };
   }
   if (extra.human) {
-    // an emailed code the run may not read, could not find or was refused: the person's. The create press already happened,
-    // so the message says to look at the site's key list before anything is run again (a mint is never retried).
+    // an emailed code the run may not read, could not find or was refused: the person's. The create press may already have
+    // happened, so this is NOT a needs-login stop: a caller that treats that as "sign in and run get again" would mint twice.
+    const human = /^[a-z0-9-]{1,40}$/.test(extra.human) ? extra.human : "email-code";
     return {
       error:
-        `the site asked for an emailed code Keystand could not use (${extra.human}): the create button was already pressed, so look at the site's key list in the open Chrome tab and finish the code there; do not run get again until you have`,
-      errorInfo: { kind: "needs-login", step: steps ? steps - 1 : null, action: extra.human },
+        `the site asked for an emailed code Keystand could not use (${human}): the create button may already have been pressed, so look at the site's key list in the open Chrome tab and finish the code there; do not run get again until you have`,
+      errorInfo: {
+        kind: "post-create-code",
+        step: steps ? steps - 1 : null,
+        action: human,
+        createPressed: true,
+        retry: false,
+      },
     };
   }
   if (status === "needs-login") {

@@ -157,9 +157,8 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
       ? emailCodeReader(
         // deno-lint-ignore no-explicit-any
         async () => await (s.page as any).context().newPage(),
-        fns.signInGmailRows.toString(),
-        0,
         plan.domains,
+        o.profileEmail,
       )
       : undefined;
     // the site's sign-in by emailed code or link: only the recipe's named sender, and each reader only while its own setting
@@ -169,16 +168,18 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
     const mailSince = Number((recipe.signIn as { emailCode?: { since?: number } } | undefined)?.emailCode?.since) || 10;
     // deno-lint-ignore no-explicit-any
     const gmailTab = async () => await (s.page as any).context().newPage();
-    const mail: SigninMail | undefined = mailFrom && o.profileEmail
-      ? {
-        from: mailFrom,
-        since: mailSince,
-        ...(o.policy?.email_codes === true
-          ? { code: emailCodeReader(gmailTab, fns.signInGmailRows.toString(), 0, plan.domains) }
-          : {}),
-        ...(o.policy?.magic_links === true ? { link: magicLinkReader(gmailTab, fns, 0, plan.domains) } : {}),
-      }
-      : undefined;
+    // both settings off (or unset) = no mail reader at all, so nothing can trigger or read a sign-in email
+    const mail: SigninMail | undefined =
+      mailFrom.trim() && o.profileEmail && (o.policy?.email_codes === true || o.policy?.magic_links === true)
+        ? {
+          from: mailFrom.trim(),
+          since: mailSince,
+          ...(o.policy?.email_codes === true ? { code: emailCodeReader(gmailTab, plan.domains, o.profileEmail) } : {}),
+          ...(o.policy?.magic_links === true
+            ? { link: magicLinkReader(gmailTab, fns, plan.domains, o.profileEmail) }
+            : {}),
+        }
+        : undefined;
     const emailRoute = Array.isArray(recipe.signIn?.sso) && recipe.signIn!.sso!.length === 0;
     const run = () =>
       runPlan(s.page, plan, {

@@ -13,9 +13,6 @@ export interface SigninFns {
   signInWhere: (url: string, domains: string[]) => "site" | "provider" | null;
   signInProvider: (url: string) => string | null;
   signInPasskeyPage: (url: string) => boolean;
-  signInGmailRows: () => unknown;
-  signInGmailNewest: () => unknown;
-  signInGmailLinks: () => unknown;
   signInMagicMessage: MagicFns["signInMagicMessage"];
   signInMagicPick: MagicFns["signInMagicPick"];
   signInSenderMatches: (email: string, from: string) => boolean;
@@ -36,7 +33,7 @@ export async function loadSigninFns(extensionDir: string | URL): Promise<SigninF
     typeof extensionDir === "string" ? `${extensionDir}/signin.js` : new URL("signin.js", extensionDir),
   );
   return new Function(
-    `${src}\nreturn { signInPage, signInWhere, signInProvider, signInPasskeyPage, signInGmailRows,\n    signInGmailNewest, signInGmailLinks, signInMagicMessage, signInMagicPick, signInSenderMatches };`,
+    `${src}\nreturn { signInPage, signInWhere, signInProvider, signInPasskeyPage,\n    signInMagicMessage, signInMagicPick, signInSenderMatches };`,
   )() as SigninFns;
 }
 
@@ -145,7 +142,12 @@ export async function signInSSO(
   };
   let cur = page;
   let code: string | null = null; // an emailed code, memory only, typed once
-  let sentAt = 0; // when this run pressed the site's send-code / send-link button
+  const runStart = Date.now(); // mail from before this run is never ours: the floor for every read
+  let sentAt = runStart; // when this run last pressed the site's send-code / send-link button (taken before the press)
+  let codeReads = 0; // an emailed code is read once per run
+  // the mail route is open only with a named sender and a reader whose own setting is on; else the routine is the SSO one
+  const mailOk = !!o.mail && !!o.mail.from?.trim() && SENDER_OK.test(o.mail.from.trim()) &&
+    ((!!o.mail.code && policy.email_codes === true) || (!!o.mail.link && policy.magic_links === true));
   let nativeTried = false;
   let setupTried = false;
   let looks = 0; // a login widget a script draws is not there yet on the first look
@@ -268,8 +270,8 @@ export async function signInSSO(
       signup,
       code,
       tried: { ...tried },
-      only: o.mail && o.emailRoute ? "auto" : "sso",
-      emailCode: o.mail ? { from: o.mail.from, ...(o.mail.since ? { since: o.mail.since } : {}) } : false,
+      only: mailOk && o.emailRoute ? "auto" : "sso",
+      emailCode: mailOk ? { from: o.mail!.from.trim(), ...(o.mail!.since ? { since: o.mail!.since } : {}) } : false,
       discover: false,
       trustedAt: false,
       policy,
@@ -277,10 +279,13 @@ export async function signInSSO(
     // deno-lint-ignore no-explicit-any
     // a page that is navigating (the provider redirect) rejects the script: look again a few times before giving up
     let r: any = null;
+    const before = Date.now(); // taken before any press: the send button's mail can't be older than this
     for (let k = 0; k < 4 && !r; k++) {
       if (k) await cur.waitForTimeout(1500).catch(() => {});
       r = await (cur as any).evaluate(`(${fns.signInPage.toString()})(${JSON.stringify(arg)})`).catch(() => null);
     }
+    code = null; // the one typing is over, whatever came back
+    arg.code = null;
     if (!r) return { ok: false, reason: "page-error", steps };
     if (r.outcome === "clicked" || r.outcome === "filled") seen = "";
     else if (look(`${url} ${r.route}/${r.outcome}/${r.reason ?? ""}`)) n--;
@@ -413,38 +418,55 @@ export async function signInSSO(
       }
     }
     if (r.outcome === "stopped") return { ok: false, route: r.route, reason: r.reason ?? "stopped", steps };
-    if (r.route === "email-code" && r.outcome === "clicked") sentAt = Date.now(); // the send button: mail before it is not ours
-    if (r.route === "email-code" && r.outcome === "filled") {
-      tried.code = true;
-      code = null; // typed once, gone
-    }
+    // the send button (a code or a link): mail before this press is not ours
+    if ((r.route === "email-code" || r.route === "magic-link") && r.outcome === "clicked") sentAt = before;
+    if (r.route === "email-code" && r.outcome === "filled") tried.code = true;
     if (r.outcome === "need-code" || r.outcome === "need-link") {
       const link = r.outcome === "need-link";
       const read = link ? o.mail?.link : o.mail?.code;
       // the routine already stopped at "policy" when the setting is off; no reader (setting off, no sender) = the person's
-      if (!read || !o.mail || !(link ? policy.magic_links : policy.email_codes)) {
+      if (!read || !o.mail || !mailOk || !(link ? policy.magic_links === true : policy.email_codes === true)) {
         return { ok: false, route: r.route, reason: r.outcome, steps };
       }
       // never wait for mail behind a CAPTCHA: the code isn't sent until the person solves it
       if (await captchaShown(cur)) return { ok: false, route: r.route, reason: "captcha", steps };
-      const q = { from: o.mail.from, since: o.mail.since, after: sentAt || undefined };
+      const q = { from: o.mail.from.trim(), since: o.mail.since, after: sentAt };
       if (link) {
         if (tried.link) return { ok: false, route: r.route, reason: "link-rejected", steps };
         const m = await o.mail.link!(q).catch(() => ({ reason: "page-error" } as { url?: string; reason?: string }));
         if (!m.url) {
-          steps.push(`mail -> magic-link/stopped (${m.reason ?? "no-link"})`);
-          return { ok: false, route: r.route, reason: m.reason ?? "no-link", steps };
+          const why = safeReason(m.reason);
+          steps.push(`mail -> magic-link/stopped (${why})`);
+          return { ok: false, route: r.route, reason: why, steps };
+        }
+        // the link is opened only when it is https and on the recipe's own domains: judged before any navigation
+        let linkUrl: URL | null = null;
+        try {
+          const u = new URL(m.url);
+          if (
+            u.protocol === "https:" && !u.username && !u.password && fns.signInWhere(u.href, plan.domains) === "site"
+          ) {
+            linkUrl = u;
+          }
+        } catch { /* not a URL */ }
+        if (!linkUrl) {
+          steps.push("mail -> magic-link/stopped (link-off-domain)");
+          return { ok: false, route: r.route, reason: "link-off-domain", steps };
         }
         tried.link = true;
         route = route ?? "magic-link";
         // the one link goes into this run's own tab
-        await page.goto(m.url, { waitUntil: "domcontentloaded" }).catch(() => {});
+        await page.goto(linkUrl.href, { waitUntil: "domcontentloaded" }).catch(() => {});
         cur = page;
+        // the token is in the address until the site has taken it: nothing reads or logs the address before it is gone
+        const secrets = [...linkUrl.searchParams.values(), ...linkUrl.pathname.split("/"), linkUrl.hash.slice(1)]
+          .filter((x) => x.length >= 6);
+        const token = (u: string) => u === linkUrl!.href || secrets.some((x) => u.includes(x));
         let landed2: string | null = null;
-        for (let k = 0; k < 20 && !landed2; k++) {
+        for (let k = 0; k < 30 && !landed2; k++) {
           await page.waitForTimeout(500);
           const u2 = page.url();
-          if (fns.signInWhere(u2, plan.domains) === "site") landed2 = u2;
+          if (fns.signInWhere(u2, plan.domains) === "site" && !token(u2)) landed2 = "site";
         }
         if (!landed2) {
           steps.push("mail -> magic-link/stopped (off-domain)");
@@ -454,7 +476,8 @@ export async function signInSSO(
         slow = 0;
         continue;
       }
-      if (tried.code) return { ok: false, route: r.route, reason: "code-rejected", steps };
+      if (tried.code || codeReads > 0) return { ok: false, route: r.route, reason: "code-rejected", steps };
+      codeReads++;
       const c = await o.mail.code!(q).catch(() => null);
       if (!c || !/^[A-Za-z0-9]{4,10}$/.test(c)) {
         steps.push("mail -> email-code/stopped (no-code)");
@@ -791,6 +814,28 @@ export async function finishTermsPage(
     await page.waitForTimeout(600);
   }
   return { found: true, steps, stop: "needs-gesture" };
+}
+
+/** The recipe's sender as a Gmail search term: an address, a domain, never a leading "-" (that would negate the search). */
+export const SENDER_OK = /^[A-Za-z0-9][A-Za-z0-9._-]*(@[A-Za-z0-9.-]+)?$/;
+
+/** A mail reader's stop reason as fixed words only: nothing of a message or an address ever reaches a step or a result. */
+const REASONS = new Set([
+  "no-email",
+  "wrong-sender",
+  "message-stale",
+  "no-link",
+  "links-several",
+  "link-not-https",
+  "link-off-domain",
+  "gmail-signed-out",
+  "no-sender",
+  "wrong-account",
+  "no-start",
+  "page-error",
+]);
+export function safeReason(r: unknown): string {
+  return typeof r === "string" && REASONS.has(r) ? r : "no-link";
 }
 
 /** A CAPTCHA on the page: no mail is waited for behind one (a hard limit: it is never solved or bypassed). */

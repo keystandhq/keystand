@@ -126,7 +126,7 @@ export interface RunOpts {
   /** the permission labels wanted (checkPerms); default: the recipe's own `perms` */
   perms?: string[];
   /** reads the newest emailed code (gmailCode); null when none arrives. Returns only the code. */
-  emailCode?: (q: { from?: string; since?: number; want?: string }) => Promise<string | null>;
+  emailCode?: (q: { from?: string; since?: number; want?: string; after?: number }) => Promise<string | null>;
   /** values for {scope:name} placeholders in a recipe step (get --scope name=value) */
   scopes?: Record<string, string>;
   stepTimeoutMs?: number;
@@ -516,7 +516,17 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
     const url = plan.keysPage && listPageOf(at) === listPageOf(plan.keysPage) ? plan.keysPage : listPageOf(at);
     listBefore = { url, ...pic, named: await nameUnseen() };
   };
-  let code = null as string | null; // the emailed code, for {code} in a later fill
+  let code = null as string | null; // the emailed code, for {code} in a later fill: typed once, then cleared
+  const runStart = Date.now(); // mail from before this run is never ours
+  let codeTyped = false; // a {code} was typed: the site's verdict is read after it and after the next step (submit)
+  // the site refused the code just typed (invalid, expired, ...): fixed words only, nothing of the page is kept
+  const codeRefused = async (): Promise<boolean> =>
+    await page.evaluate(() => {
+      const t = Array.from(document.querySelectorAll("[role=alert], [aria-live=assertive], [class*=error i]"))
+        .map((e) => (e as HTMLElement).innerText ?? "").join(" ");
+      return !!document.querySelector("[aria-invalid=true]") ||
+        /\b(invalid|incorrect|wrong|expired|did(n't| not) match|try again)\b/i.test(t);
+    }).catch(() => false);
   let noCodeAsked = false;
   const clipNonce = "__ks" +
     Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, "0")).join("");
@@ -602,7 +612,19 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
       if (s.op === "click" || s.op === "fill" || s.op === "select" || s.op === "mint") await watch.tidy();
       try {
         await runStep(s, i);
+        if (codeTyped && s.op !== "fill") {
+          codeTyped = false; // the submit has happened: judged once more
+          await page.waitForTimeout(1500);
+          if (await codeRefused()) {
+            throw new HumanStop(`step ${i}: the site refused the emailed code`, "email-code-rejected");
+          }
+        }
       } catch (e) {
+        if (e instanceof HumanStop || e instanceof NativeStop) throw e;
+        // a step that fails right after a code was typed: if the site refused the code, that is the person's
+        if (codeTyped && await codeRefused()) {
+          throw new HumanStop(`step ${i}: the site refused the emailed code`, "email-code-rejected");
+        }
         // a click after the key is read is tidy-up (close the dialog): if it isn't there, we still have the key
         if (!(key && s.op === "click")) throw e;
         log.push({ i, op: "click", ok: true, note: "tidy-up skipped" });
@@ -919,21 +941,30 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
         if (!el && s.optional) return skipped++, ok(); // a first-time setup box, not there on this account
         if (!el) throw new Error(`step ${i}: fill target not found`);
         if (s.value.includes("{code}") && !code) throw new Error(`step ${i}: {code} before any emailed code was read`);
-        const v = s.value.replaceAll("{label}", label).replaceAll("{code}", code ?? "");
+        const usesCode = s.value.includes("{code}");
+        let v = s.value.replaceAll("{label}", label).replaceAll("{code}", code ?? "");
+        if (usesCode) code = null; // one use only: never typed twice, never kept
         if (/@|:\/\//.test(v)) throw new Error(`step ${i}: refused to type text that looks like an email or a URL`);
         pressed = true;
-        await el.fill(v, { timeout: 15000 });
-        if (s.value.includes("{code}")) {
+        if (usesCode) {
+          // Playwright's own error text carries the typed value in its call log: it is never forwarded
+          try {
+            await el.fill(v, { timeout: 15000 });
+          } catch {
+            throw new HumanStop(`step ${i}: could not fill emailed code`, "email-code");
+          } finally {
+            v = "";
+          }
+          codeTyped = true;
           // a refused code is the person's: never typed again, never another create press
           await page.waitForTimeout(2500);
-          const bad = await page.evaluate(() => {
-            const t = Array.from(document.querySelectorAll("[role=alert], [aria-live=assertive], [class*=error i]"))
-              .map((e) => (e as HTMLElement).innerText ?? "").join(" ");
-            return !!document.querySelector("[aria-invalid=true]") ||
-              /\b(invalid|incorrect|wrong|expired|did(n't| not) match|try again)\b/i.test(t);
-          }).catch(() => false);
-          if (bad) throw new HumanStop(`step ${i}: the site refused the emailed code`, "email-code-rejected");
+          if (await codeRefused()) {
+            codeTyped = false;
+            throw new HumanStop(`step ${i}: the site refused the emailed code`, "email-code-rejected");
+          }
+          return ok();
         }
+        await el.fill(v, { timeout: 15000 });
         return ok();
       }
       case "select": {
@@ -1143,7 +1174,10 @@ export async function runPlan(page0: PwPage, plan: PwPlan, o: RunOpts = {}): Pro
         if (!o.emailCode) {
           throw new HumanStop(`step ${i}: this recipe needs an emailed code and no reader was given`, "email-code");
         }
-        const c = await o.emailCode({ from: s.from, since: s.since, want: s.want }).catch(() => null);
+        if (!String(s.from ?? "").trim()) {
+          throw new HumanStop(`step ${i}: no sender named for the emailed code`, "email-code");
+        }
+        const c = await o.emailCode({ from: s.from, since: s.since, want: s.want, after: runStart }).catch(() => null);
         if (!c || !/^[A-Za-z0-9]{4,10}$/.test(c)) throw new HumanStop(`step ${i}: no emailed code found`, "email-code");
         code = c;
         return ok("code read");
