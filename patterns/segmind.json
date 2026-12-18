@@ -1,0 +1,54 @@
+{
+  "format": 1,
+  "site": "segmind",
+  "about": "Key pattern catalog for one provider (docs/research/key-masks.md §7). Regexes are full-matched. No key values: selfTest entries are specs expanded into obviously fake values at test time.",
+  "keyTypes": [
+    {
+      "id": "segmind.api",
+      "site": "segmind",
+      "displayName": "Segmind API key",
+      "secret": true,
+      "regex": "SG_[0-9a-f]{16}",
+      "prefixes": [
+        "SG_"
+      ],
+      "length": {
+        "min": 19,
+        "max": 19
+      },
+      "alphabet": "hex",
+      "prefixCollisions": [],
+      "needsContext": "documented shape: SG_ and 16 hex characters",
+      "envVars": [
+        "SEGMIND_API_KEY"
+      ],
+      "brief": "briefs/segmind.json",
+      "recipe": "recipes/segmind.json",
+      "display": {
+        "shape": "UNKNOWN",
+        "confidence": "docs",
+        "note": "how the keys table masks it has not been seen"
+      },
+      "shownOnce": true,
+      "listApi": null,
+      "regexFrom": "vendor docs",
+      "confidence": "docs",
+      "sources": [
+        {
+          "kind": "docs",
+          "url": "https://docs.segmind.com/docs/get-started/authentication",
+          "checked": "2026-12-18",
+          "note": "keys start with SG_ followed by 16 hexadecimal characters (19 in all)"
+        }
+      ],
+      "selfTest": {
+        "matches": [
+          {
+            "prefix": "SG_",
+            "len": 19
+          }
+        ]
+      }
+    }
+  ]
+}
