@@ -192,14 +192,14 @@ fakeTest("helper: a typed yes at a terminal (terminal_yes) revokes a recent foun
   }
 });
 
-fakeTest("helper: with nothing to find the row by, nothing is revoked, even with a yes", async (f) => {
+fakeTest("helper: a found key with only its masked display is revoked on a yes (the simple finder looks for the row itself)", async (f) => {
   const noId = found({ siteRecord: { display: "mk_cd••••yy", confidence: "strong", matchedBy: "discover" } });
   const t = await withFound(f, { revoke_approval: "trusted" }, revoked, noId);
   try {
     const [, body] = await revokeRoute(t.h, { id: "f0f0f0f0f0f0", yes: true, terminal_yes: true });
-    // the gate no longer asks for a pinned row; this (extension) job still has nothing to find the row by: refused, nothing sent
-    assertEquals([body.status, body.reason], ["error", "no_row_identity"], JSON.stringify(body));
-    assert(!t.sent.some((s) => s.cmd === "revoke"));
+    // 2026-12-18 (docs/revoke-simple.md): no pinned row is needed; the finder looks for the row, the person's yes stands
+    assertEquals(body.status, "ok", JSON.stringify(body));
+    assert(t.sent.some((s) => s.cmd === "revoke"));
   } finally {
     await t.h.stop();
   }

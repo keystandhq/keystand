@@ -3182,7 +3182,7 @@ pwTest({
 });
 
 pwTest({
-  name: "playwright pin: text in an inline-block with no gap after our name is part of a longer name: never revoked",
+  name: "playwright pin: our name glued to an inline-block badge (no gap, Netlify) is our row: revoked, found by the whole name",
   ignore: !HAVE,
   async fn() {
     await withPage("apps.test", netlifyRoutes(0), async (page) => {
@@ -3198,8 +3198,11 @@ pwTest({
         rowText: "ks-test-pin",
         name: "ks-test-pin",
       });
-      assert(!("revoked" in out && out.revoked), JSON.stringify(out));
-      assertEquals(await page.evaluate(() => JSON.parse(localStorage.getItem("rows")!)), ["ks-test-pin"]);
+      // 2026-12-18 (docs/revoke-simple.md): the old rule refused this (the badge text could be a longer name). The simple
+      // finder reads our name with a badge glued to it as our row (clear, no ask), presses it once, and the list is empty after.
+      assert(!("error" in out), JSON.stringify(out));
+      assertEquals("found" in out ? [out.found?.by, out.found?.clear] : null, ["name-whole", true]);
+      assertEquals(await page.evaluate(() => JSON.parse(localStorage.getItem("rows")!)), []);
     });
   },
 });
