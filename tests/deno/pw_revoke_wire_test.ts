@@ -31,6 +31,10 @@ interface Case {
   siteRecord: Obj;
   /** the check endpoint's answers, in order (the last one repeats) */
   statuses?: number[];
+  /** a ledger row with no pinned row (found by similarity): its fields replace the pinned record */
+  entry?: Obj;
+  /** more of the request body (a person's yes to the row shown) */
+  body?: Obj;
 }
 
 async function keystandRevoke(c: Case) {
@@ -69,7 +73,9 @@ async function keystandRevoke(c: Case) {
       source: "extension",
       sha256: "0".repeat(64),
       pointers: [],
-      siteRecord: { confidence: "certain", ...c.siteRecord },
+      ...(c.entry ? { createdAt: new Date().toISOString(), ...c.entry } : {
+        siteRecord: { confidence: "certain", ...c.siteRecord },
+      }),
     });
   });
 
@@ -115,7 +121,12 @@ async function keystandRevoke(c: Case) {
   });
   try {
     // what `keystand revoke <id> --yes` posts, after the person typed yes at the terminal
-    const [code, body] = await revokeRoute(h, { id: "a1b2c3d4e5f6", yes: true, terminal_yes: true });
+    const [code, body] = await revokeRoute(h, {
+      id: "a1b2c3d4e5f6",
+      yes: true,
+      terminal_yes: true,
+      ...c.body,
+    });
     const stored = (await lg.load()).find((e: Obj) => e.id === "a1b2c3d4e5f6");
     const pressed: string | null = jobs ? await page.evaluate(() => localStorage.getItem("pressed")) : null;
     return { code, body: body as Obj, stored: stored as Obj, pressed, jobs, checks };
@@ -344,4 +355,88 @@ Deno.test("engine 14: the new revoke proofs are gated, linted, and refused by th
   const js = await Deno.readTextFile(`${ROOT}/extension/background.js`);
   const gate = js.indexOf('for (const f of ["expire", "goneStatus", "inlineConfirm", "overlayConfirm"])');
   assert(gate > 0 && gate < js.indexOf("revokeBusy = revokeToken"), "refused before the revoke takes a tab");
+});
+
+// ---- the similarity rule (docs/invariants.md "Revoke", 2026-12-18): a made key with no pinned row
+const SIM_PAGE = (rows: string) =>
+  `<!doctype html><title>keys</title><table><tbody>${rows}</tbody></table>
+<div id=dlg role=dialog style="display:none"><p>Delete this key?</p><button id=cf>Delete key</button></div>
+<script>let cur=null; for (const b of document.querySelectorAll('button.del')) b.onclick=()=>{cur=b.closest('tr'); dlg.style.display='block'};
+cf.onclick=()=>{dlg.style.display='none'; localStorage.pressed=cur.id; cur.remove()};</script>`;
+const simRow = (id: string, name: string, extra = "Created just now") =>
+  `<tr id=${id}><td>${name}</td><td>${extra}</td><td><button class=del>Delete</button></td></tr>`;
+const unpinned = { label: NAME, labelGenerated: true, rehearsal: { found: true } };
+const simCase = (rows: string, body?: Obj): Case => ({
+  ...plain,
+  html: SIM_PAGE(rows),
+  entry: unpinned,
+  body,
+});
+
+pwTest({
+  name: "keystand revoke (playwright, similarity): our exact name beside a lookalike is deleted, the lookalike never",
+  ignore: !HAVE,
+  async fn() {
+    const r = await keystandRevoke(simCase(simRow("look", NAME + ".bak") + simRow("ours", NAME)));
+    assertEquals(r.body.status, "ok", JSON.stringify(r.body));
+    assertEquals([r.pressed, r.stored.status], ["ours", "revoked"]);
+    assert(/matched by similarity [01]\.\d\d/.test(String(r.body.matchedBy)), String(r.body.matchedBy));
+    assert(r.stored.history?.some((x: Obj) => /matched by similarity/.test(String(x.detail ?? ""))), "history marker");
+  },
+});
+
+pwTest({
+  name:
+    "keystand revoke (playwright, similarity): a lookalike alone asks a person; --yes, --json and the terminal_yes of the gate do not answer it; a person's yes covers that row",
+  ignore: !HAVE,
+  async fn() {
+    const rows = simRow("look", NAME + ".bak", "Created just now never");
+    const ask = await keystandRevoke(simCase(rows));
+    assertEquals(ask.body.status, "needs_human", JSON.stringify(ask.body));
+    assertEquals(ask.body.reason, "confirm_match");
+    assertEquals([ask.pressed, ask.stored.status], [null, "active"]);
+    assert(
+      /keystand revoke a1b2c3d4e5f6/.test(JSON.stringify(ask.body.human ?? {})),
+      "names the command a person runs",
+    );
+    const fp = ask.body.similar.top.fp;
+    assert(/^[0-9a-f]{8}$/.test(fp));
+    // a fingerprint without the terminal's own flag is ignored
+    const bare = await keystandRevoke(simCase(rows, { confirm_fp: fp }));
+    assertEquals(bare.body.reason, "confirm_match");
+    assertEquals(bare.pressed, null);
+    // another row than the one shown is not covered
+    const other = await keystandRevoke(simCase(simRow("other", "someone-else", "Created just now never"), {
+      terminal_confirm: true,
+      confirm_fp: fp,
+    }));
+    assertEquals(other.pressed, null, JSON.stringify(other.body));
+    assertEquals(other.stored.status, "active");
+    // the person's yes, for the row they were shown
+    const yes = await keystandRevoke(simCase(rows, { terminal_confirm: true, confirm_fp: fp }));
+    assertEquals(yes.body.status, "ok", JSON.stringify(yes.body));
+    assertEquals([yes.pressed, yes.stored.status], ["look", "revoked"]);
+    assert(/confirmed by a person/.test(String(yes.body.matchedBy)), String(yes.body.matchedBy));
+  },
+});
+
+pwTest({
+  name: "keystand revoke (playwright, similarity): two rows with our name are a tie, none is pressed",
+  ignore: !HAVE,
+  async fn() {
+    const r = await keystandRevoke(simCase(simRow("a", NAME) + simRow("b", NAME)));
+    assertEquals(r.body.reason, "match_tie", JSON.stringify(r.body));
+    assertEquals([r.pressed, r.stored.status], [null, "active"]);
+    assert(/keystand match a1b2c3d4e5f6 --pick/.test(JSON.stringify(r.body.human ?? {})));
+  },
+});
+
+pwTest({
+  name: "keystand revoke (playwright, similarity): no row like our key presses nothing",
+  ignore: !HAVE,
+  async fn() {
+    const r = await keystandRevoke(simCase(simRow("x", "production", "Created 2020-01-01")));
+    assertEquals(r.body.reason, "match_none", JSON.stringify(r.body));
+    assertEquals([r.pressed, r.stored.status], [null, "active"]);
+  },
 });

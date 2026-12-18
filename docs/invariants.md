@@ -155,15 +155,51 @@ does them; the Playwright runner keeps the same recipe rules itself ([browser-ba
 
 ### Revoke (row-scoped, every check must pass)
 
-- Confidence is certain or strong.
-- The row identity is known (`siteRecord.rowBy`): the site key ID; or, when the page has no non-key-like ID, a masked
+- **Row choice: similarity (decided 2026-12-18 by the maintainer).** This replaces the earlier "certain or strong
+  confidence" gate, the exactly-one-identity-match rule and the name-whole veto for choosing the row. The maintainer's
+  words: "Have a key similarity system, a probability based on the info there is. And under a probability just have
+  keystand ask are you sure, but which still just needs a yes"; "name matching rule is ruining our life"; and, of what it
+  costs, "Loosened for every user". Code: `src/core/similarity.ts` (scoring, `decideMatch`), the same function in
+  `extension/engine.js` `listKeyRows` (between the `ks-similarity` markers; `tests/deno/similarity_test.ts` runs both on
+  the same vectors), used by the Playwright runner (`revoke_row.ts`) and the extension job alike.
+  - Signals and weights (a row's score is their sum, capped at 1): the site's own key id on exactly one row = 1.0
+    (decisive; the same id on several rows adds 0.4); a mask equal to the ledger's +0.5, one half of a one-piece mask +0.3;
+    our name whole as text and as drawn (or alone in its own element) +0.5, a name glued to a badge but whole as drawn
+    +0.35; +0.2 when no other row has it; +0.1 when Keystand generated the name at random (`labelGenerated`); +0.05
+    when the rehearsal found it (`rehearsal.found`); the recorded row text +0.3; created near the mint (36 h) +0.1 and +0.05
+    when it is the only row made near it; last used "never" +0.03; the row's position recorded at the mint +0.05. A row whose
+    id or mask is another key's is capped at 0.3. **Partial or prefix names (`ab` inside `ab12`, `.bak`, `-2`, a zero-width
+    joiner) score nothing for the name.** Below 0.15 a row does not resemble our key at all.
+  - Decision (`HIGH` 0.85, `MARGIN` 0.25, `FLOOR` 0.15): top at or above HIGH and at least MARGIN ahead of the runner-up
+    (a runner-up under FLOOR does not count) = delete that row, no question. Top and runner-up within MARGIN, both at or
+    above FLOOR = a tie: nothing is deleted, the row is picked with `keystand match --pick`. Otherwise top between FLOOR and
+    HIGH = nothing is deleted and a person is asked. Top under FLOOR, or no rows = refused.
+  - **Who says yes: below the threshold, the yes comes from a person at a real TTY, for that one key. Never `--yes`,
+    `--json`, a flag, an env var, an agent or a setting (`revoke_approval trusted_own` and `trusted` do not cover it).**
+    Agent and `--json` runs get `needs_human` with the command a person runs (`keystand revoke <id>`). The terminal shows
+    the row's own words (masked), its date and the score, and asks "Are you sure?"; `yes` is sent with the row's
+    fingerprint (its text without ticking times, and its mask) and covers the row with that fingerprint and no other;
+    the page scores again and refuses if that row is no longer on top.
+  - The score is computed once per revoke attempt, never raised on a retry, and a failed revoke is not retried. The
+    key's history (`revoke row chosen`, `revoke row not chosen`, `match scored by similarity`) and the revoke result's
+    `matchedBy` carry `matched by similarity 0.xx (signals: ...)` so proofs made before and after this rule can be told
+    apart. Metadata only: scores, signal names, never a key.
+  - Not changed: exactly one row is pressed per revoke, one at a time, never retried; the row is re-scored right before
+    the click (a changed list or a moved row refuses); the confirm dialog or page must belong to that row and show no
+    other key; native confirms OK only on the recipe's exact `nativeConfirm`; no bulk control (select-all, delete selected,
+    revoke all, regenerate/rotate on a one-key site) at any score; verified gone afterwards; site first, then stores.
+  - A key Keystand never held (discovered, imported, adopted) still needs the site's own id and a person's consent;
+    one used in the last 30 days (or undated) still needs that person's explicit yes. Similarity never replaces either.
+  - A made key with no pinned row (`similarityPin`) is found by the same rule; `nameAlonePin` stays for older entries.
+  - The older identity rules below (id, mask, row text, textId) still produce the ledger's facts, and the checks of an
+    old page that cannot be scored (an engine without the rule: the extension is older) stay as they were.
+- (The ledger's identity, as facts for the score; it no longer vetoes by itself.) The row identity is known (`siteRecord.rowBy`): the site key ID; or, when the page has no non-key-like ID, a masked
   display exactly one row shows (and, with the key, exactly one display fits); or the recipe's `rowText` filled with our
   label and key suffix (or our label alone when the site shows no mask: it names the key, the one row that shows it,
   checked again just before the click), found in exactly one row; or (`textId`, pinned at creation) the site's key ID
   shown only as text, which no other row shows, with no 5 characters of the key, AND our key's name in that one row and
-  no other. Never a row position or a name alone. The revoke opens `siteRecord.listUrl` (the keys list the row was seen
+  no other. Never a row position (a name is a signal, scored as above). The revoke opens `siteRecord.listUrl` (the keys list the row was seen
   on: https on the recipe's domains, origin + path only, nothing of the key) when kept, else `keysPage`.
-- Exactly one row matches, and the clicked row's display equals the ledger's.
 - Every other identity the ledger has (`expectDisplay`, `expectRowText`, the key's name) is checked in the page
   **before** the row is clicked. Structural attributes (`data-component`, `data-source-file`, test ids, CamelCase
   component names) and an id shared by several rows are never a site key ID.

@@ -724,6 +724,28 @@ export async function cmdRevoke(
       r = r && typeof r === "object" ? r : {};
     }
   }
+  // Not sure enough which row is this key (the similarity rule, docs/invariants.md "Revoke"): nothing was deleted. Only a
+  // person at a real terminal can say yes, for this one row; an agent, --json or a pipe gets needs_human with the command.
+  if (st === 200 && r.reason === "confirm_match" && r.similar?.top?.fp) {
+    if (!asJson && driverOf(f) === "human" && Deno.stdin.isTerminal() && Deno.stdout.isTerminal()) {
+      const t = r.similar.top;
+      c.out(`Not sure which row on ${e.site} is this key (${Math.round(t.score * 100)}% alike). The row:`);
+      c.out(`  ${t.words || "(no text)"}${t.date ? `   [made ${t.date}]` : ""}`);
+      c.out("  If it is not the key you mean, nothing is lost by answering no.");
+      if ((revokeUi.ask("Are you sure you want to revoke this row? Type yes: ") ?? "").trim() === "yes") {
+        [st, r] = await call(
+          c.home,
+          "POST",
+          "/p4/revoke",
+          { id: e.id, cwd: Deno.cwd(), yes: true, ...namedProfile(f), terminal_confirm: true, confirm_fp: t.fp },
+          300_000,
+        );
+        r = r && typeof r === "object" ? r : {};
+      } else {
+        return out("needs_human", { entry: e, reason: "declined", error: "nothing was revoked (you didn't type yes)" });
+      }
+    }
+  }
   noteTrace(r);
   if (st !== 200) {
     T.note({ kind: r.errorInfo?.kind ?? r.kind, failedStep: r.errorInfo?.step });
@@ -761,6 +783,14 @@ export async function cmdMatch(c: Ctx, pos: string[], f: Flags): Promise<number>
   c.out(
     `keystand: ${d.rows} rows; ${d.matchedBy} (${d.confidence})` + (d.row ? `: ${d.row.display ?? d.row.text}` : ""),
   );
+  const sm = d.similarity;
+  if (sm?.top) {
+    c.out(
+      `  similarity: ${sm.action}; best row ${Number(sm.top.score).toFixed(2)} (${sm.top.signals.join(", ")})` +
+        (sm.second ? `, next ${Number(sm.second.score).toFixed(2)}` : "") +
+        `. Deletes alone at 0.85+ with a 0.25 lead; below that a person is asked.`,
+    );
+  }
   return 0;
 }
 

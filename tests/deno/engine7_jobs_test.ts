@@ -141,7 +141,16 @@ Deno.test("engine 7: minEngine of every repo recipe == Python recipe_min_engine 
 Deno.test("engine 7: revoke job args == Python revoke_job_args (frozen) for every repo recipe x every row identity", async () => {
   const groups: { what: string; input: unknown; ts: unknown }[] = [];
   const group = (what: string, cases: Obj[]) =>
-    groups.push({ what, input: cases, ts: cases.map((c) => revokeJobArgs(c.entry, c.recipe, c.key)) });
+    groups.push({
+      what,
+      input: cases,
+      // the similarity rule's facts (2026-12-18) are new; the frozen Python args never had them
+      ts: cases.map((c) => {
+        const r = revokeJobArgs(c.entry, c.recipe, c.key);
+        if (r[0]) delete r[0].similar;
+        return r;
+      }),
+    });
   for (const s of WITH_REVOKE) {
     [RECIPES[s], ...confirmVariants(RECIPES[s])].forEach((r, v) =>
       group(`${s} variant ${v}`, entries(s).map((e) => ({ entry: e, recipe: r, key: null })))

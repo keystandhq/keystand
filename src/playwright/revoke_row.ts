@@ -55,6 +55,26 @@ export interface RevokeArgs {
   expire?: { option: string } | null;
   /** the ledger row's site (an overlay confirm is one site's alone) */
   site?: string;
+  /** the similarity rule's facts about the key (src/core/similarity.ts, helper revokeJobArgs); `confirmFp`: a person at a
+   * terminal said yes to the row with this fingerprint, and to no other */
+  similar?: {
+    expectDisplay?: string | null;
+    expectRowText?: string | null;
+    labelGenerated?: boolean;
+    rehearsalFound?: boolean;
+    mintedAt?: number | null;
+    position?: { index: number; count: number } | null;
+    confirmFp?: string | null;
+  } | null;
+}
+
+/** What the similarity rule decided, as the page reports it (metadata only: a score, signal names, the row's own words). */
+export interface SimilarReport {
+  action: string;
+  top:
+    | { score: number; signals: string[]; fp: string; words: string; display: string | null; date: string | null }
+    | null;
+  second: { score: number; signals: string[] } | null;
 }
 
 export type RevokeOutcome =
@@ -63,11 +83,13 @@ export type RevokeOutcome =
     display: string | null;
     rowText: string | null;
     by?: string;
+    /** the similarity rule's score and signals for the row that was pressed */
+    similar?: SimilarReport;
     confirmLost?: boolean;
     /** an expiry was confirmed: revoked is false until the helper has seen the key answer 401 twice */
     expireSet?: boolean;
   }
-  | { error: string; errorInfo: { kind: string; step: number | null; action: string } };
+  | { error: string; errorInfo: { kind: string; step: number | null; action: string; similar?: SimilarReport } };
 
 const fail = (kind: string, error: string): RevokeOutcome => ({
   error,
@@ -149,7 +171,7 @@ function ledgerPin(
   engine: string,
   a: RevokeArgs,
   ident: Ident,
-  seen: { display: string | null; why: string | null },
+  seen: { display: string | null; why: string | null; similar?: SimilarReport | null; ask?: boolean },
 ): RowPin {
   const none = (why: string, present: boolean, strict: boolean): Found => {
     if (strict) seen.why = why;
@@ -164,9 +186,41 @@ function ledgerPin(
   };
   return {
     rowText: "rowText" in ident ? ident.rowText : null,
+    similar: !!a.similar,
     loggedOut: (page) =>
       callEngine<boolean>(page as unknown as RevokePage, engine, "looksLikeLogin", null).catch(() => false),
     async find(page: PwPage, rows: PageRow[], strict: boolean): Promise<Found> {
+      if (a.similar) {
+        // the similarity rule (docs/invariants.md "Revoke"): every row is scored; nothing here vetoes by name. Before a
+        // press the page scores them all again; the row must be the one first chosen, or nothing is pressed.
+        if (!strict) return { row: null, how: ["similarity", "none"], present: rows.length > 0 };
+        const r = await callEngine<Row>(page as unknown as RevokePage, engine, "listKeyRows", {
+          click: { ...ident, dry: true, name: a.name || null, similar: a.similar },
+        }).catch(() => null);
+        if (!r) return none("the page could not be read", true, strict);
+        const rep = (r.similar ?? null) as SimilarReport | null;
+        if (r.pinned !== true) {
+          if (rep) seen.similar = rep;
+          if (r.ask === true && rep?.top) seen.ask = true;
+          return none(String(r.reason || "page error"), true, strict);
+        }
+        if (seen.similar?.top && rep?.top && seen.similar.top.fp !== rep.top.fp) {
+          return none("the list changed since the row was chosen", true, strict);
+        }
+        const at = await (page as unknown as { evaluate<T>(f: () => T): Promise<T> }).evaluate(() => {
+          const p = document.querySelector("[data-ks-pinned]");
+          if (!p) return [];
+          return Array.from(document.querySelectorAll("[data-ks-row]"))
+            .filter((e) => e === p || e.contains(p) || p.contains(e))
+            .map((e) => Number(e.getAttribute("data-ks-row")));
+        }).catch(() => [] as number[]);
+        const row = at.length === 1 ? rows.find((x) => x.n === at[0]) : undefined;
+        if (!row) return none("the chosen row could not be told apart on the page", true, strict);
+        seen.display = r.display ?? null;
+        seen.why = null;
+        if (rep) seen.similar = seen.similar?.top ? seen.similar : rep;
+        return { row, how: ["similarity", "strong"], present: true };
+      }
       if ("rowText" in ident) {
         const hits = rows.filter((r) => squash(r.text).includes(squash(ident.rowText)));
         if (hits.length !== 1) return none(`${hits.length} rows match`, hits.length > 0, strict);
@@ -257,7 +311,12 @@ export async function revokeRow(page: RevokePage, engine: string, a: RevokeArgs)
     expire: a.expire,
   };
   // any other native prompt is cancelled by runRevoke, or by Playwright itself while no handler is set
-  const seen = { display: null as string | null, why: null as string | null };
+  const seen = {
+    display: null as string | null,
+    why: null as string | null,
+    similar: null as SimilarReport | null,
+    ask: false,
+  };
   const r = await runRevoke(
     page as unknown as PwPage,
     { site: a.site ?? "", domains: a.domains, keysPage: a.url, revoke },
@@ -273,12 +332,28 @@ export async function revokeRow(page: RevokePage, engine: string, a: RevokeArgs)
   const out = {
     display: seen.display,
     rowText: "rowText" in ident ? ident.rowText : null,
-    by: Object.keys(ident)[0],
+    by: a.similar ? "similarity" : Object.keys(ident)[0],
+    ...(a.similar && seen.similar ? { similar: seen.similar } : {}),
   };
   if (r.status === "revoked") return { revoked: true, ...out };
   if (r.status === "expire-set") return { revoked: false, expireSet: true, ...out };
   if (r.status === "needs-login") return fail("needs-login", "Got sent to a login page mid-flow");
   if (r.status === "refused") return fail("revoke-refused", `Refused to revoke: ${r.reason}`);
+  if (a.similar && seen.similar && seen.why && r.status === "needs-human") {
+    // not sure which row is ours (a person at a terminal is asked), two rows about equally likely, or none like it:
+    // nothing was pressed. The report holds a score, signal names and the row's own words: never a key.
+    const kind = seen.ask
+      ? "confirm-match"
+      : seen.similar.action === "tie"
+      ? "match-tie"
+      : seen.similar.action === "none"
+      ? "match-none"
+      : "revoke-refused";
+    return {
+      error: `Not deleted: ${seen.why ?? "the row is not certain"}`,
+      errorInfo: { kind, step: null, action: "revoke", similar: seen.similar },
+    };
+  }
   if (r.status === "needs-human" && seen.why) return fail("revoke-refused", `Refused to revoke: ${seen.why}`);
   // runRevoke's reasons are fixed words; anything else is a browser error, cut short
   return fail("step-failed", String(r.reason ?? "the revoke did not finish").replace(/\s+/g, " ").slice(0, 200));
