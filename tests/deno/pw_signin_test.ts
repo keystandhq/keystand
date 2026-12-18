@@ -836,7 +836,13 @@ for (const shape of ["register", "login-link"] as const) {
           if (signUp) {
             assert(r.ok, note);
             assertEquals(made, 1, note);
-            assertEquals(r.steps.filter((x) => /signup-link\/clicked/.test(x)).length, 1, note);
+            // the register page's own Google button is pressed by the signup-link step, or by the one real re-click
+            // when the in-page press did nothing (sso-no-effect): either way one press that makes the account
+            assertEquals(
+              r.steps.filter((x) => /signup-link\/clicked|native-click \(sign-up page\)/.test(x)).length,
+              1,
+              note,
+            );
             assertEquals(accountOf(r.steps), said ? "signed_up" : "unknown", note);
           } else {
             assertEquals(r.ok, false, note);
@@ -852,6 +858,86 @@ for (const shape of ["register", "login-link"] as const) {
       },
     });
   }
+}
+
+// A login page whose Google button the site ignores (an untrusted click does nothing): sso-no-effect. The one real
+// re-click either works (no sign-up link is followed) or does nothing too (then, with sign_up, the site's sign-up link
+// is followed once and its Google button makes the account).
+for (const [reclick, signUp] of [[false, true], [false, false], [true, true]] as const) {
+  pwTest({
+    name: `playwright sign-in: Google press ignored on the login page, re-click ${
+      reclick ? "works: no sign-up link followed" : "does nothing too"
+    }, sign_up ${signUp ? "on: falls back to the sign-up link" : "off: stops"}`,
+    ignore: !HAVE,
+    async fn() {
+      const dir = await Deno.makeTempDir({ prefix: "keystand-pw-signin-" });
+      const s = await launchFresh(dir);
+      try {
+        // deno-lint-ignore no-explicit-any
+        const page = s.page as any;
+        let made = 0, signupHits = 0;
+        const html = (body: string) => ({ status: 200, contentType: "text/html", body });
+        const go = (to: string) => `location.href='https://accounts.google.com/v3/signin/accountchooser?to=${to}'`;
+        // deno-lint-ignore no-explicit-any
+        await page.context().route("https://accounts.google.com/**", (r: any) => {
+          const to = new URL(r.request().url()).searchParams.get("to");
+          if (to === "new") made++;
+          return r.fulfill(
+            html(
+              chooser("me@example.org").replace(
+                /https:\/\/accounts\.google\.com\/signin\/oauth\/consent[^"']*/g,
+                "https://demo.test/keys",
+              ),
+            ),
+          );
+        });
+        // deno-lint-ignore no-explicit-any
+        await page.context().route("https://demo.test/**", (r: any) => {
+          const u = new URL(r.request().url());
+          if (u.pathname === "/keys") return r.fulfill(html(KEYS));
+          if (u.pathname === "/signup") {
+            signupHits++;
+            return r.fulfill(html(`<!doctype html><title>Sign up</title><h1>Create your free account.</h1>
+              <button onclick="${go("new")}">Sign up with Google</button>`));
+          }
+          // the page ignores a script's click (not trusted); a real click goes on only when the site is meant to allow it
+          return r.fulfill(html(`<!doctype html><title>Log in</title><h1>Log in</h1>${PW}
+            <button onclick="if(event.isTrusted && ${reclick}){${go("back")}}">Sign in with Google</button>
+            <a href="https://demo.test/signup">Create a free account</a>`));
+        });
+        await page.goto("https://demo.test/login");
+        const fns = await loadSigninFns(`${ROOT}/extension`);
+        const r = await signInSSO(page, { ...plan, loginPatterns: ["/login", "/signup"] }, fns, {
+          profile: "me@example.org",
+          providers: ["google"],
+          policy: { ...ALLOW, sign_up: signUp },
+        });
+        const note = JSON.stringify(r);
+        const natives = r.steps.filter((x) => /native-click/.test(x)).length;
+        const links = r.steps.filter((x) => /signup-link\/clicked/.test(x)).length;
+        assertEquals(natives >= 1, true, note); // the real re-click is still made first
+        if (reclick) {
+          assert(r.ok, note);
+          assertEquals(links, 0, note);
+          assertEquals(signupHits, 0, note);
+          assertEquals(made, 0, note);
+        } else if (signUp) {
+          assert(r.ok, note);
+          assertEquals(links, 1, note);
+          assertEquals(made, 1, note);
+          assertEquals(accountOf(r.steps), "unknown", note);
+        } else {
+          assertEquals(r.ok, false, note);
+          assertEquals(links, 0, note);
+          assertEquals(signupHits, 0, note);
+          assertEquals(made, 0, note);
+        }
+      } finally {
+        await s.close();
+        await Deno.remove(dir, { recursive: true }).catch(() => {});
+      }
+    },
+  });
 }
 
 Deno.test("pw sign-in: what a run did about the account, from its fixed-word steps", () => {
