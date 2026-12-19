@@ -191,3 +191,23 @@ Deno.test("a create pressed, a chip removed, then pressed again: one mint (the l
   assertEquals(p.revoke?.confirmButton, "Delete API Key");
   assertEquals(p.revoke?.rowButtonSelector, "td:last-child button:has(svg)");
 });
+
+Deno.test("a control named with the person's email is found by its attributes or left out, never kept (NocoDB account menu)", () => {
+  const menu = (el: NonNullable<RecRow["el"]>) =>
+    phasesFromRecording([
+      { kind: "run", label: L, domain: "example.dev" },
+      st({ text: "J Jane Doe jane@example.com", role: "button", el }),
+      st({ text: "API Tokens", role: "link" }),
+      st({ text: "Add Key" }),
+      st({ do: "fill", role: "textbox", text: "Name", value: L, el: { tag: "input", name: "name" } }),
+      st({ text: "Create token", creates_key: true }),
+      { kind: "done", page: P },
+    ]);
+  const withAttr = menu({ tag: "div", testid: "account-menu" });
+  assertEquals(withAttr.create[0].selector, '[data-testid="account-menu"]');
+  assert(!JSON.stringify(withAttr).includes("@") && !JSON.stringify(withAttr).includes("Jane"));
+  const bare = menu({ tag: "div" });
+  assertEquals(bare.create[0].text, "API Tokens");
+  assert(!JSON.stringify(bare).includes("@") && !JSON.stringify(bare).includes("Jane"));
+  assert(bare.notes.some((n) => n.includes("account menu")));
+});
