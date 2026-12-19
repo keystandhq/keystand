@@ -14,6 +14,7 @@
 import { DATE_PLUS_RE_G } from "../patterns.ts";
 import { isObj, type Obj, pyStr, truthy } from "./lint_v1.ts";
 import { isV2 } from "./types.ts";
+import { openViaIsList } from "./open_via.ts";
 
 const steps = (r: Obj): Obj[] => (Array.isArray(r.steps) ? r.steps.filter(isObj) : []);
 const revoke = (r: Obj): Obj => (isObj(r.revoke) ? r.revoke : {});
@@ -52,6 +53,10 @@ export const REVOKE_AUTO_ENGINE = 15;
  * helper or extension would run such a recipe as a one-value recipe: read one of the two strings, or neither, after the
  * create click. Gated in ENGINE_FEATURES since ENGINE 15: an installed copy that is older never takes such a recipe. */
 export const TWO_PART_ENGINE = 15;
+
+/** The engine that reads `revoke.openVia` as a list of up to 3 links pressed in order (Rollbar, Qdrant: the key list is
+ * two clicks from the only address that loads). Engine 15 hands the list to getByText and never reaches the list. */
+export const OPEN_VIA_LIST_ENGINE = 16;
 
 /** ENGINE_FEATURES in keystand-py: which engine a v1 recipe needs. Behavior-identical to the old feed.ts table. */
 export const ENGINE_FEATURES: FeatureRow[] = [
@@ -302,10 +307,19 @@ export const ENGINE_FEATURES: FeatureRow[] = [
 ];
 
 /** Features of the engine after the served one (`ENGINE` in src/core/resolve.ts): built and tested, not yet shipped.
- * Empty now: ENGINE is 15 and every engine 15 row lives in ENGINE_FEATURES. A feature for engine 16 goes here and
- * gates exactly like the rows above (the feed skips it and `publishGate` refuses it until ENGINE is raised); at the
- * release that raises ENGINE, move its rows into ENGINE_FEATURES and its paths off UNGATED. */
-export const NEXT_ENGINE_FEATURES: FeatureRow[] = [];
+ * They gate exactly like the rows above (the feed skips such a recipe and `publishGate` refuses it until ENGINE is
+ * raised); at the release that raises ENGINE to 16, move these rows into ENGINE_FEATURES. */
+export const NEXT_ENGINE_FEATURES: FeatureRow[] = [
+  {
+    // Engine 16: revoke.openVia as a list (up to 3 links pressed in order). Engine 15 passes the array to getByText,
+    // presses nothing and refuses with the list not loaded. The plain string form stays ungated (every engine reads it).
+    // The extension never reads openVia; the Playwright runner alone implements it.
+    engine: OPEN_VIA_LIST_ENGINE,
+    name: "revoke.openVia list",
+    paths: [],
+    test: (r) => openViaIsList(revoke(r).openVia),
+  },
+];
 
 export function recipeMinEngine(r: Obj): number {
   const rows = [...ENGINE_FEATURES, ...NEXT_ENGINE_FEATURES];

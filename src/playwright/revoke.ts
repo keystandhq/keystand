@@ -18,6 +18,8 @@ import { findKeyRow, nameDrawn } from "./row_finder.ts";
 import { tagNamed } from "./name_of.ts";
 import { captchaShown, needsLogin, type PwLocator, type PwPage } from "./run.ts";
 import { cleanEmailConfirm } from "../core/recipe/email_confirm.ts";
+import { openViaProblem } from "../core/recipe/open_via.ts";
+import { pressOpenVia } from "./open_via.ts";
 import { type EmailConfirmUi, finishByEmail, type RevokeMail } from "./revoke_email.ts";
 import type { PwPlan } from "./plan.ts";
 import { type Proof, type ProofIds, watchRequests } from "./revoke_proof.ts";
@@ -33,8 +35,9 @@ export interface RevokeSpec {
    * in its one dropdown, and the revoke counts only when the key itself stops working (opts.works). The row stays listed. */
   expire?: { option: string } | null;
   nativeConfirm?: string | null;
-  /** text of the link that opens the key list when keysPage alone does not reach it (a per-account URL) */
-  openVia?: string | null;
+  /** text of the link that opens the key list when keysPage alone does not reach it (a per-account URL), or up to 3
+   * such links pressed in order (engine 16) */
+  openVia?: string | string[] | null;
   /** "page": the row's own link opens a page that asks, with one confirm button (MapTiler) */
   mode?: string | null;
   /** page mode: what the confirm page must say, a regular expression */
@@ -584,6 +587,9 @@ async function runRevokeInner(
     if (!urlOn(t.keysPage, t.domains)) {
       return { status: "refused", reason: "the keys page is not on the recipe's own domains" };
     }
+    if (rv.openVia != null && openViaProblem(rv.openVia) !== null) {
+      return { status: "refused", reason: "the recipe's revoke.openVia is not well formed; nothing was pressed" };
+    }
     if (rv.nativeConfirm != null && (expected.length < 4 || expected === "okay")) {
       return { status: "refused", reason: "the recipe's nativeConfirm text is too short to identify the prompt" };
     }
@@ -609,17 +615,20 @@ async function runRevokeInner(
     }
 
     if (rv.openVia) {
-      const link = page.getByText(rv.openVia, { exact: true }).first();
-      // a single-page app draws that link seconds after the address loads (Friendli)
-      for (let t = 0; t < 12 && !await link.isVisible().catch(() => false); t++) await page.waitForTimeout(1000);
-      await page.waitForTimeout(1500);
-      await closePromo(page);
-      if (await link.isVisible().catch(() => false)) {
-        await link.click({ timeout: 8000 }).catch(() => {});
-        await page.waitForTimeout(2500);
-        if (!urlOn(page.url(), t.domains)) {
-          return { status: "refused", reason: "the key list link sent us off the recipe's domains" };
-        }
+      // one link, or up to 3 pressed in order (engine 16); a single-page app draws the first seconds after the address
+      // loads (Friendli). Navigation only: the words were refused above when delete-like.
+      const ov = await pressOpenVia(page, rv.openVia, {
+        wait: (ms) => page.waitForTimeout(ms),
+        onDomain: (u) => urlOn(u, t.domains),
+        firstWait: 12,
+        beforeFirst: async () => {
+          await page.waitForTimeout(1500);
+          await closePromo(page);
+        },
+        settle: 2500,
+      });
+      if (!ov.ok && ov.why === "off-domain") {
+        return { status: "refused", reason: "the key list link sent us off the recipe's domains" };
       }
     }
     // the key list loads late on some sites: wait for it to hold the same rows twice in a row. A menu's <li>s hold still
@@ -1973,15 +1982,16 @@ async function listDrawn(page: PwPage, rv: RevokeSpec, rows: PageRow[], shape = 
 /** The list came back after the delete: one of the other rows (or its headings) is there again, or a row with the recipe's
  * control, or it says it is empty. */
 /** Load the keys list again for the proof after a delete: the address, then the same step the finder took to reach the list
- * (the recipe's `openVia` link: a plain load of a console's root draws no list). Presses nothing but that one link. */
-async function reachList(page: PwPage, rv: RevokeSpec, url: string, _domains: string[]): Promise<void> {
+ * (the recipe's `openVia` links: a plain load of a console's root draws no list). Presses nothing but those links. */
+async function reachList(page: PwPage, rv: RevokeSpec, url: string, domains: string[]): Promise<void> {
   await page.goto(url, { waitUntil: "domcontentloaded" });
   if (!rv.openVia) return;
-  const link = page.getByText(rv.openVia, { exact: true }).first();
-  for (let i = 0; i < 8 && !await link.isVisible().catch(() => false); i++) await page.waitForTimeout(1000);
-  if (!await link.isVisible().catch(() => false)) return;
-  await link.click({ timeout: 8000 }).catch(() => {});
-  await page.waitForTimeout(1500);
+  await pressOpenVia(page, rv.openVia, {
+    wait: (ms) => page.waitForTimeout(ms),
+    onDomain: (u) => urlOn(u, domains),
+    firstWait: 8,
+    settle: 1500,
+  });
 }
 
 async function listBack(

@@ -61,7 +61,7 @@ export interface RevokeArgs {
   nativeConfirm?: string | null;
   mode?: string | null;
   confirmPageText?: string | null;
-  openVia?: string | null;
+  openVia?: string | string[] | null;
   listSelector?: string | null;
   goneStatus?: string | null;
   inlineConfirm?: boolean | null;
