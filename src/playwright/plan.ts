@@ -3,6 +3,7 @@
 // plan as a Playwright script, so a person can read exactly which calls a recipe makes.
 import type { RecipeV2, SelectorAlt } from "../core/recipe/types.ts";
 import { parseAlt } from "../core/recipe/selectors.ts";
+import { hasKeyParts, type IdPartRead, keyPartsOf, keyPartsShapeProblem } from "../core/recipe/parts.ts";
 
 /** One way to find an element. A step lists several; the first that finds a visible element wins. */
 export type Loc =
@@ -61,6 +62,9 @@ export interface PwPlan {
   perms: string[];
   /** check.vars: non-secret values read from the page after the mint by their label words */
   checkVars?: Record<string, { from: "page" | "url"; near?: string; match?: string }>;
+  /** a two-part key's id part (keyParts, docs/two-part-keys.md): read in the readKey step, from the same dialog, by
+   * one CSS selector or by the label words near it. The readKey step then reads the secret as it reads any key. */
+  idPart?: IdPartRead;
   steps: PwStep[];
   /** step numbers the Playwright runner cannot do yet (sign-in codes, permission checkboxes, frame chains...) */
   unsupported: { i: number; what: string }[];
@@ -202,10 +206,28 @@ export function planRecipe(r: RecipeV2): PwPlan {
       } else bad(String(s.name));
     } else bad(String(s.type));
   }
+  // a two-part key (keyParts): declared wrongly, or with a readKey that takes the key some other way than from the
+  // dialog the create click opened, the plan is refused before anything runs (never run as a one-value recipe)
+  let idPart: IdPartRead | undefined;
+  if (hasKeyParts(r)) {
+    const rk = steps.filter((x) => x.op === "readKey") as Extract<PwStep, { op: "readKey" }>[];
+    const why = keyPartsShapeProblem(r) ??
+      (rk.length !== 1
+        ? "keyParts: needs exactly one readKey step"
+        : rk[0].existing || rk[0].from === "response" || rk[0].reveal?.scope === "row"
+        ? "keyParts: the readKey step must read the new key from the page after the create click"
+        : null);
+    if (why) unsupported.push({ i: Math.max(0, steps.findIndex((x) => x.op === "readKey")), what: why });
+    else {
+      const { envVar: _, ...read } = keyPartsOf(r)!.id;
+      idPart = read;
+    }
+  }
   return {
     site: r.site,
     domains: r.domains,
     startUrl: r.startUrl,
+    ...(idPart ? { idPart } : {}),
     ...(r.keysPage ? { keysPage: r.keysPage } : {}),
     loginPatterns: r.loginPatterns ?? [],
     ...rowFindOf((r as any).revoke),

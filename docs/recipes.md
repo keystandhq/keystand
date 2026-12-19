@@ -451,6 +451,14 @@ anything is clicked.
   the extension reports, and the helper takes the key's text out of them too: a key shown in plain text never reaches
   the ledger.
 
+### Two-part keys (an id and a secret)
+
+A site whose credential is two values that only work together (Mux: token id + token secret) declares `keyParts`: the
+id, then the secret. The secret is the recipe's own key (`envVar`, the `readKey` step); the id is read from the same
+dialog by a `selector` or by the label words `near` it, and stored under its own env var beside the secret. A check uses
+both with `{part:id}` in `check.value`, for example `"Basic {b64({part:id}:{key})}"`. Playwright only, `.env` and the
+recovery store only, engine 15. The whole design: [two-part-keys.md](two-part-keys.md).
+
 ### Recipe format 3 (optional, alongside v2)
 
 Step 3 of the recipe-engine rethink. A v3 recipe is nine fields of words and nothing else: no CSS selector, no generated

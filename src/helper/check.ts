@@ -7,6 +7,7 @@ import { urlOn, urlsplit } from "../core/pyurl.ts";
 import { CHECK_ENV_ALLOW, checkUrlAllowed, ENV_REF } from "../core/ceiling.ts";
 import { CHECK_HOSTS, STORE_AUTH_ENV } from "../permissions.ts";
 import { checkHeadersProblems, type Obj } from "../core/recipe/lint_v1.ts";
+import { checkUsesPart, PART_REF, PART_VALUE_RE } from "../core/recipe/parts.ts";
 
 export function recipeDomains(r: Obj): string[] {
   if (Array.isArray(r?.domains) && r.domains.length) return r.domains;
@@ -20,6 +21,9 @@ export type Verdict = boolean | null;
 export interface CheckCtx {
   vars?: Record<string, string> | null;
   profileEmail?: string | null;
+  /** a two-part key's id part (`{part:id}` in check.value), read from a store for this one call: in memory only,
+   * never in the ledger, a log, an error or a job for the extension */
+  parts?: { id?: string | null } | null;
 }
 
 /** A captured value is a short run of letters, digits, dash and underscore: it can't move a host, a path or a query. */
@@ -71,6 +75,20 @@ function fillCtx(
     return enc(v);
   });
   if (why) return [null, why];
+  // a two-part key's id (docs/two-part-keys.md): only in check.value, only a plain value (PART_VALUE_RE)
+  if (out.includes("{part:")) {
+    if (what !== "check.value") return [null, `${what}: {part:id} may sit only in check.value`];
+    out = out.replace(PART_REF, (_w, name: string) => {
+      const v = name === "id" ? ctx?.parts?.id : null;
+      if (typeof v !== "string" || !PART_VALUE_RE.test(v)) {
+        why ??= `${what} needs the key's ${name} part (no stored copy of it could be read)`;
+        return "";
+      }
+      return v;
+    });
+    if (why) return [null, why];
+    if (out.includes("{part:")) return [null, `${what}: a {part:...} that is not {part:id}`];
+  }
   if (out.includes("{profileEmail}")) {
     const em = ctx?.profileEmail;
     if (typeof em !== "string" || !/^[^\s@{}]{1,64}@[^\s@{}]{1,255}$/.test(em)) {
@@ -232,6 +250,10 @@ export function preExpandForExtension(
 ): [Obj, null] | [null, string] {
   const chk = recipe?.check;
   if (!chk) return [recipe, null];
+  // a two-part key's parts never leave the helper: no check job carries them
+  if (checkUsesPart(chk)) {
+    return [null, "a two-part key is checked by the helper only (its check host is not one the helper may call)"];
+  }
   const rawUrl = String(chk.url ?? "");
   const raw = String(chk.value ?? "Bearer {key}");
   const hv = JSON.stringify(chk.headers ?? "");
@@ -322,6 +344,8 @@ export async function checkKey(
 ): Promise<Verdict> {
   let chk = recipe?.check;
   if (!chk) return null;
+  // {part:id} only in check.value: anywhere else nothing is sent
+  if (checkUsesPart({ ...chk, value: "" })) return null;
   const rawUrl = String(chk.url ?? "");
   const [url] = expandCheckUrl(rawUrl, key, ctx, denoEnvGet);
   const [chkH] = expandCheckHeaders(chk, ctx);

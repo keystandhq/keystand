@@ -10,6 +10,7 @@
 //     takes the value once with result.takeKey()
 import { findKeyRow } from "./row_finder.ts";
 import { readCheckVars } from "./checkvars.ts";
+import { base64SecretOk, type IdPartRead, partValueOk } from "../core/recipe/parts.ts";
 import { DESTRUCTIVE_RE } from "../core/patterns.ts";
 import { markAssociated, pressDetail, type PressWhy, whyNot } from "./press_why.ts";
 import { urlOn } from "../core/pyurl.ts";
@@ -151,6 +152,8 @@ export interface RunResult {
   terms?: string;
   /** hands the key over once; afterwards it is gone from memory */
   takeKey(): string | null;
+  /** a two-part key's id part (plan.idPart), handed over once like the key; null for every other recipe */
+  takeIdPart?(): string | null;
 }
 
 export interface RunOpts {
@@ -506,6 +509,96 @@ async function watchReveal(page: PwPage, nonce: string, css: string[], prefix: s
   await (page as unknown as { evaluate(js: string): Promise<unknown> }).evaluate(js);
 }
 
+/** A two-part key only (plan.idPart): its secret may be base64 (Mux), which KEYISH cuts at every `+` and `/`. The whole
+ * value of a field, or a text node that is one unbroken token, shaped like such a secret and with no piece of it on
+ * the page before the create click. The pieces KEYISH found are inside it, so they stop counting as keys of their own. */
+async function wholeSecrets(page: PwPage, before: Set<string>): Promise<string[]> {
+  const chunks = await page.evaluate(() => {
+    const out: string[] = [];
+    for (const el of Array.from(document.querySelectorAll("input:not([type=hidden]),textarea"))) {
+      out.push(((el as HTMLInputElement).value || "").trim());
+    }
+    const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let n = w.nextNode(); n; n = w.nextNode()) {
+      if (n.parentElement?.closest("script, style, noscript, template")) continue;
+      out.push((n.nodeValue || "").trim());
+    }
+    return out.filter((s) => s.length >= 24 && s.length <= 1100 && !/\s/.test(s));
+  }).catch(() => [] as string[]);
+  return [...new Set(chunks)].filter((c) =>
+    base64SecretOk(c) && !masked(c) && !(c.match(KEYISH) ?? []).some((piece) => before.has(piece))
+  );
+}
+
+/** A two-part key only: every id-shaped token on the page (its text and its fields' values) before the create click,
+ * so an older key's id in the list is never taken for the new key's. Kept in this process for the run, never returned. */
+async function idTokens(page: PwPage): Promise<Set<string>> {
+  const text = await page.evaluate(() => {
+    const out = [document.body?.innerText ?? ""];
+    for (const el of Array.from(document.querySelectorAll("input:not([type=hidden]):not([type=password]),textarea"))) {
+      out.push((el as HTMLInputElement).value || "");
+    }
+    return out.join("\n");
+  }).catch(() => "");
+  return new Set(text.match(/[A-Za-z0-9][A-Za-z0-9_.-]{7,127}/g) ?? []);
+}
+
+/** A two-part key's id part (plan.idPart, docs/two-part-keys.md), from the page as it stands: the one visible element
+ * the recipe's selector names (its value, else its text), or the value by the recipe's label words (a field whose
+ * label, aria-label, placeholder, name or id holds them, else the token that follows them in the page text). Exactly one
+ * value that is shaped like an id part, or null: never a guess between two. Read only; the value stays in this process. */
+export async function readIdPart(page: PwPage, part: IdPartRead, not?: Set<string> | null): Promise<string | null> {
+  const got = await (page as unknown as {
+    evaluate(
+      f: (a: { selector: string; near: string }) => { values: string[]; text: string },
+      a: { selector: string; near: string },
+    ): Promise<{ values: string[]; text: string }>;
+  }).evaluate((a) => {
+    const shown = (e: Element) => (e as HTMLElement).checkVisibility?.() ?? e.getClientRects().length > 0;
+    const valueOf = (e: Element) =>
+      String((e as HTMLInputElement).value ?? "").trim() || String((e as HTMLElement).innerText ?? "").trim();
+    const values: string[] = [];
+    if (a.selector) {
+      let els: Element[] = [];
+      try {
+        els = Array.from(document.querySelectorAll(a.selector));
+      } catch {
+        return { values, text: "" };
+      }
+      for (const el of els) if (shown(el) && valueOf(el)) values.push(valueOf(el));
+      return { values, text: "" };
+    }
+    const want = a.near.toLowerCase().replace(/\s+/g, " ").trim();
+    const fields = Array.from(document.querySelectorAll("input:not([type=hidden]):not([type=password]), textarea"));
+    for (const el of fields) {
+      if (!shown(el)) continue;
+      const f = el as HTMLInputElement;
+      const by = (f.getAttribute("aria-labelledby") ?? "").split(/\s+/).filter(Boolean)
+        .map((id) => document.getElementById(id)?.textContent ?? "");
+      const words = [
+        f.getAttribute("aria-label"),
+        f.getAttribute("placeholder"),
+        f.getAttribute("name"),
+        f.id,
+        ...Array.from(f.labels ?? []).map((l) => l.textContent),
+        ...by,
+      ].map((w) => String(w ?? "")).join(" ").toLowerCase().replace(/[_-]+/g, " ").replace(/\s+/g, " ");
+      if (words.includes(want) && f.value.trim()) values.push(f.value.trim());
+    }
+    return { values, text: values.length ? "" : document.body?.innerText ?? "" };
+  }, { selector: part.selector ?? "", near: part.near ?? "" }).catch(() => ({ values: [] as string[], text: "" }));
+  // `not`: what was on the page before the create click (idTokens). Another key's id is not the new key's.
+  const fresh = (v: string) => !not?.has(v);
+  const found = new Set(got.values.filter((v) => partValueOk(v, part.match) && fresh(v)));
+  if (!found.size && part.near && got.text) {
+    // the words, then the value on the same line or the next: every place the words stand (a table header may come first)
+    const esc = part.near.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+");
+    const re = new RegExp(`${esc}[\\s:=\\-]{0,12}([A-Za-z0-9][A-Za-z0-9_.-]{7,127})(?![A-Za-z0-9_.-])`, "gi");
+    for (const m of got.text.matchAll(re)) if (partValueOk(m[1], part.match) && fresh(m[1])) found.add(m[1]);
+  }
+  return found.size === 1 ? [...found][0] : null;
+}
+
 const mask = (k: string) => `${k.slice(0, Math.min(6, k.length))}…${k.slice(-3)}`;
 
 /** How long the create button may take to appear (a bot check that clears on its own). */
@@ -619,6 +712,8 @@ async function runPlanInner(
   const scopes = o.scopes ?? {};
   const log: StepLog[] = [];
   let key = null as string | null; // set inside runStep
+  let idPart = null as string | null; // a two-part key's id (plan.idPart), read in the readKey step beside the key
+  let idsBefore = null as Set<string> | null; // id-shaped tokens on the page before the create click (idTokens)
   let before = null as Set<string> | null;
   let minted = false;
   let prompted: string | null = null; // capturePrompt: the create click's prompt() text, dropped once read
@@ -844,6 +939,11 @@ async function runPlanInner(
         key = null;
         return k;
       },
+      takeIdPart() {
+        const v = idPart;
+        idPart = null;
+        return v;
+      },
     });
   const engine = o.engineSource !== undefined ? o.engineSource : await loadEngineSource();
   // popups, native prompts, dialogs, banners, frames (src/playwright/layers.ts)
@@ -987,6 +1087,7 @@ async function runPlanInner(
     if (minted && key && label && !siteKeyIdHint) {
       await Promise.allSettled(pendingReads);
       siteKeyIdHint = siteIdFromCapture(captured, label, key);
+      if (idPart && siteKeyIdHint === idPart) siteKeyIdHint = null; // a two-part key's id is never a result field
     }
     let rehearsal: { found: boolean; url: string } | null = null;
     if (minted && key && engine && label) rehearsal = await rehearse(page, label, plan).catch(() => null);
@@ -1096,6 +1197,7 @@ async function runPlanInner(
     if ((await btn.count()) !== 1) return "terms: not exactly one Continue button; it was not pressed";
     const rk = plan.steps.find((x) => x.op === "readKey") as Extract<PwStep, { op: "readKey" }> | undefined;
     before = await candidates(page, rk?.prefix ?? null);
+    if (plan.idPart && !plan.idPart.shownBefore) idsBefore = await idTokens(page);
     await hookClipboard(page, clipNonce).catch(() => {});
     if (engine) {
       mintPage = listPageOf(page.url());
@@ -1431,6 +1533,7 @@ async function runPlanInner(
         }
         const rk = plan.steps.find((x) => x.op === "readKey") as Extract<PwStep, { op: "readKey" }> | undefined;
         before = rk?.existing ? new Set<string>() : await candidates(page, rk?.prefix ?? null);
+        if (plan.idPart && !plan.idPart.shownBefore) idsBefore = await idTokens(page);
         if (rk?.from === "response") {
           const pre = rk.urlPrefix ?? "";
           if (!pre || !urlOn(pre, plan.domains)) {
@@ -1549,6 +1652,15 @@ async function runPlanInner(
           // A one-time dialog that shows the new key masked until its own Show button is pressed (Resend). A recording
           // never has this click, since nobody guiding a run needs the value. Once, and only the one such button.
           if (!unmasked && Date.now() - t0 > 3000) unmasked = await pressShow(i);
+          // a two-part key: the id is read first, by the recipe's own words for it, so the one new key-like string
+          // that is left is the secret (for 10 s nothing is decided without it; after that the id is waited for below)
+          if (plan.idPart && !idPart) {
+            idPart = await readIdPart(page, plan.idPart, idsBefore).catch(() => null);
+            if (!idPart && Date.now() - t0 < 10000) {
+              await page.waitForTimeout(400);
+              continue;
+            }
+          }
           let found: string[];
           if (s.from === "response") found = fromBodies(seenBodies, s.prefix).filter((k) => !before!.has(k));
           else if (s.locs.length) {
@@ -1564,7 +1676,9 @@ async function runPlanInner(
           }
           // a dialog that shows a key's id beside the full key (Honeycomb: id, and id+secret): a string that is wholly
           // inside another candidate is not a second key
-          const all = [...new Set(found)];
+          // a two-part key's secret may be base64: the whole token counts, its pieces do not (rule below)
+          if (plan.idPart && s.from !== "response") found.push(...await wholeSecrets(page, before!));
+          const all = [...new Set(found)].filter((k) => k !== idPart);
           const uniq = all.filter((k) => !all.some((o) => o !== k && o.includes(k)));
           if (uniq.length === 1) key = uniq[0];
           else if (uniq.length > 1) {
@@ -1596,6 +1710,21 @@ async function runPlanInner(
             );
           }
           throw new Error(`step ${i}: no new key appeared after the create click`);
+        }
+        if (plan.idPart) {
+          // the secret is in hand: its id must be too, or the pair is no key. Nothing is pressed again.
+          for (const t1 = Date.now(); !idPart && Date.now() - t1 < 8000;) {
+            idPart = await readIdPart(page, plan.idPart, idsBefore).catch(() => null);
+            if (!idPart) await page.waitForTimeout(400);
+          }
+          if (!idPart || idPart === key || key.includes(idPart)) {
+            idPart = null;
+            key = null;
+            throw new Error(`step ${i}: the new key's id part was not found beside it (a two-part key needs both)`);
+          }
+          // the id is one of the two parts: it is not also kept as the site's row id
+          if (siteKeyIdHint === idPart) siteKeyIdHint = null;
+          return ok(`${key.length} chars and its id part`);
         }
         return ok(`${key.length} chars`);
       }

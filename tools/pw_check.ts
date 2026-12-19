@@ -23,6 +23,8 @@ export async function checkKey(
   const c = recipe.check;
   if (!c) return "none";
   if (!urlOn(c.url, recipe.domains)) return "unknown";
+  // a two-part key's check ({part:id}) is the helper's: it holds both parts. Nothing is sent from here.
+  if (JSON.stringify(c).includes("{part:")) return "unknown";
   // check.headers: the recipe's fixed extra headers (Anthropic refuses a request without anthropic-version), never the key
   const headers: Record<string, string> = {};
   for (const [n, v] of Object.entries(c.headers ?? {})) if (!v.includes("{")) headers[n] = v;

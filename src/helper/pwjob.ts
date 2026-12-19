@@ -5,6 +5,7 @@
 // The key comes back on the pipe once, into this process's memory: never a command line, never the child's environment,
 // never a log. The child's environment is built from scratch (a short allowlist), not inherited.
 import { isRevokeWhy } from "../core/revoke_why.ts";
+import { partValueOk } from "../core/recipe/parts.ts";
 import { type BrowserConfig, chromeAccount, pwPairings, readBrowser } from "../cli/browser.ts";
 import { outputOf, resolveBin } from "./stores/runner.ts";
 import { v1ToV2 } from "../core/recipe/convert.ts";
@@ -529,7 +530,12 @@ export async function pwMint(
     const rows = pin && Array.isArray(pin.newRows)
       ? (pin.newRows as unknown[]).filter((x) => x && typeof x === "object")
       : [];
-    return {
+    // a two-part key's id (keyParts): handed on beside the key and taken out of everything else the run reports (the
+    // site's list shows it in the key's row, and the ledger keeps rows): never a row text, an id or a URL in a result
+    const idPart = d.parts && typeof d.parts === "object" && partValueOk((d.parts as Obj).id)
+      ? String((d.parts as Obj).id)
+      : null;
+    return withoutPart(idPart, {
       key: d.key,
       ...(d.check ? { pwCheck: d.check } : {}),
       pw: true,
@@ -560,9 +566,28 @@ export async function pwMint(
           ...(typeof pin.listUrl === "string" ? { listUrl: pin.listUrl } : {}),
         }
         : {}),
-    };
+    });
   }
   return errorOf(d);
+}
+
+/** The mint result with a two-part key's id only in `idPart`: every other string that holds it loses it, and a site key
+ * id that was it is dropped. With no id part the result is returned as it is. */
+export function withoutPart(idPart: string | null, r: Obj): Obj {
+  if (!idPart) return r;
+  const scrub = (x: unknown): unknown =>
+    typeof x === "string"
+      ? x.split(idPart).join("[ID]")
+      : Array.isArray(x)
+      ? x.map(scrub)
+      : x && typeof x === "object"
+      ? Object.fromEntries(Object.entries(x as Obj).map(([k, v]) => [k, scrub(v)]))
+      : x;
+  const { key, ...rest } = r;
+  const hint = rest.siteKeyIdHint;
+  const out = scrub(rest) as Obj;
+  if (typeof hint === "string" && hint.includes(idPart)) delete out.siteKeyIdHint;
+  return { ...out, key, idPart };
 }
 
 /** What the runner says about the account and any terms it accepted, as the extension's history events. */

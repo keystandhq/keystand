@@ -318,6 +318,7 @@ export async function main(): Promise<void> {
     Deno.exit(2);
   }
   let key: string | null = null;
+  let idPart: string | null = null; // a two-part key's id (keyParts): on the same pipe as the key, nowhere else
   try {
     const r = await getKey({
       site: job.site,
@@ -333,8 +334,9 @@ export async function main(): Promise<void> {
       mint: true,
       keepTabOnFailure: true,
       // the helper stores the key (reuse, ledger, stores): nothing is delivered from here
-      deliver: (_s, _l, k) => {
+      deliver: (_s, _l, k, parts) => {
         key = k;
+        idPart = parts?.id ?? null;
         return Promise.resolve({ ok: true });
       },
     });
@@ -342,6 +344,7 @@ export async function main(): Promise<void> {
       out({
         ok: true,
         key,
+        ...(idPart ? { parts: { id: idPart } } : {}),
         check: r.check ?? "unknown",
         steps: r.steps,
         ...(r.account ? { account: r.account } : {}),

@@ -1383,7 +1383,14 @@ function rotator(c: Ctx, fl: Flow, f: Flags, recipes: Obj): Rotator {
       const recipe = recipes[e.site] ?? (await resolveRecipe(e.site, { ...c.places, warn: () => {} }))[0];
       if (!recipe?.check) return null;
       const s = await fl.readKey(e.id);
-      return s ? await checkKeyUnlessBlocked(c.places, e.site, recipe, s.revealStr(), undefined, checkCtxOf(e)) : null;
+      // a two-part key is asked with both parts (the id part from a stored copy, for this call only)
+      const parts = s && e.idPart ? await fl.partsFor(e) : null;
+      return s
+        ? await checkKeyUnlessBlocked(c.places, e.site, recipe, s.revealStr(), undefined, {
+          ...checkCtxOf(e),
+          ...(parts ? { parts } : {}),
+        })
+        : null;
     },
     revoke: async (e) => {
       if (e.apiMinted === "cloudflare") {

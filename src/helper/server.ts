@@ -36,6 +36,7 @@ import type { Registry } from "../core/recipe/lint_v2.ts";
 import type { Obj } from "../core/recipe/lint_v1.ts";
 import { NEXT_PORT } from "../permissions.ts";
 import { type CheckCtx, checkCtxOf, checkHostBaked, checkJobRecipe, checkKey, type Verdict } from "./check.ts";
+import { checkUsesPart } from "../core/recipe/parts.ts";
 import { readRecovery } from "./recovery.ts";
 import { pullFeed, type PullResult } from "./feedpull.ts";
 import { renderScope, scopeMissingError } from "../core/scope.ts";
@@ -1755,8 +1756,13 @@ export class Helper {
       } else if (!recipe?.check) why = "the recipe has no check endpoint";
       else {
         const [key, err] = await this.readForCheck(e);
+        // a two-part key (docs/two-part-keys.md): the check needs the id part too, read from a store for this call
+        const usesPart = checkUsesPart(recipe.check);
+        const parts = key !== null && usesPart && e.idPart ? await this.partsForCheck(e) : null;
         if (key === null) why = err;
-        else [ok, why] = await this.verdictFor(recipe, key, site, checkCtxOf(e));
+        else if (usesPart && !e.idPart) why = "this key was recorded without its id part, so it can't be checked";
+        else if (usesPart && !parts) why = "no readable copy of this key's id part";
+        else [ok, why] = await this.verdictFor(recipe, key, site, { ...checkCtxOf(e), ...(parts ? { parts } : {}) });
         if (ok === null && !why) why = "the check endpoint didn't give a clear answer";
       }
       verdicts.set(e.id, [ok, why]);
@@ -1823,11 +1829,27 @@ export class Helper {
     return out;
   }
 
+  /** A two-part key's id part for one check, from a stored copy (Flow.partsFor); null when none can be read. */
+  async partsForCheck(e: Obj): Promise<{ id: string } | null> {
+    let fl: Awaited<ReturnType<typeof p4.flowFor>> | null = null;
+    try {
+      fl = await p4.flowFor(this.o.home, { places: this.o.places, fetchFn: this.o.fetchFn, cwd: this.checkCwd });
+      return await fl.partsFor(e);
+    } catch {
+      return null;
+    } finally {
+      if (fl) p4.closeFlow(fl);
+    }
+  }
+
   /** One check verdict for a value: the helper's own fetch for a baked host, else the extension. */
   async verdictFor(recipe: Obj, key: string, site: string, ctx?: CheckCtx): Promise<[Verdict, string | null]> {
     const blk = await this.blockedFor(site, { recipe });
     if (blk) return [null, `not checked: ${site} is blocked (${blk.reason})`]; // the key is never sent
     if (checkHostBaked(recipe.check.url)) return [await checkKey(recipe, key, this.o.fetchFn, false, ctx), null];
+    if (checkUsesPart(recipe.check)) { // both parts stay in the helper: no check job carries them
+      return [null, "a two-part key is checked by the helper only, and its check host is not built into this version"];
+    }
     const rt = await this.route(null, site);
     // {b64(...)} templates need env (the extension has none); a check.url off the recipe's domains (as the domain
     // ceiling caps them) refuses: the key never leaves the helper
