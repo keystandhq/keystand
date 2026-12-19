@@ -37,6 +37,7 @@ import { Flow, MintFailed, Project, projectRoot } from "./flow.ts";
 import { shortKeyRegexMin, strictKeyRegexBounds } from "../core/injection.ts";
 import { runErrorText } from "./runerror.ts";
 import { SHORT_KEY_ENGINE } from "../core/recipe/features.ts";
+import { isRevokeWhy } from "../core/revoke_why.ts";
 import { Secret, StoreError } from "./stores/base.ts";
 import {
   type CheckCtx,
@@ -1150,8 +1151,13 @@ export async function revokeOnSite(
   named: string | null = null,
   sure: string | null = null,
 ): Promise<Res> {
-  const tr: { v: unknown } = { v: null };
-  return withTrace(await revokeOnSiteRun(h, fl, e, cwd, flags, blast, tr, siteOnly, named, sure), tr.v);
+  const tr: { v: unknown; why?: string } = { v: null };
+  const out = withTrace(await revokeOnSiteRun(h, fl, e, cwd, flags, blast, tr, siteOnly, named, sure), tr.v);
+  // why the site part stopped, as one fixed code (src/core/revoke_why.ts): for the logs, read by nothing
+  if (tr.why && out[1] && typeof out[1] === "object" && !Array.isArray(out[1]) && (out[1] as Obj).status !== "ok") {
+    (out[1] as Obj).why = tr.why;
+  }
+  return out;
 }
 
 async function revokeOnSiteRun(
@@ -1161,7 +1167,7 @@ async function revokeOnSiteRun(
   cwd: string | null,
   flags: Obj,
   blast: Obj,
-  tr: { v: unknown },
+  tr: { v: unknown; why?: string },
   siteOnly = false,
   named: string | null = null,
   sure: string | null = null,
@@ -1191,6 +1197,19 @@ async function revokeOnSiteRun(
     });
     if ("error" in p) return [409, { error: p.error, kind: "profile" }];
     pwProfile = p.profile;
+  }
+  if (!pwBrowser && rargs!.method) {
+    // `revoke.method: "auto"` (engine 15) is the Playwright runner's alone: said before any job, nothing clicked
+    return [200, {
+      ...result("needs_human", {
+        entry: e,
+        site: e.site,
+        error: "this site's delete (method auto) needs the Playwright browser. Nothing was clicked",
+        human: human("Pair the Playwright browser, then revoke again", "keystand pair playwright"),
+      }),
+      reason: "needs_playwright",
+      key: flags,
+    }];
   }
   if (!pwBrowser) {
     const only = ["expire", "goneStatus", "inlineConfirm", "overlayConfirm", "rowOpen", "after"].filter((f) =>
@@ -1268,6 +1287,7 @@ async function revokeOnSiteRun(
       { profile: want, site: e.site, minEngine: need!, seconds: 120 },
     );
   tr.v = r.trace ?? null;
+  if (isRevokeWhy(r.errorInfo?.why ?? r.data?.why)) tr.why = r.errorInfo?.why ?? r.data?.why;
   const kind0 = r.errorInfo?.kind as string | undefined;
   if (r.error && ["confirm-match", "match-tie", "match-none"].includes(kind0 ?? "")) {
     // Nothing was pressed. A low-probability best row asks once ("are you sure"); a tie lists the candidates for

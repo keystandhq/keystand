@@ -4,6 +4,7 @@
 // this process may run that) with one job on stdin and reads one JSON line back. The runner needs playwright-core, which the compiled binaries do not carry (zero dependencies).
 // The key comes back on the pipe once, into this process's memory: never a command line, never the child's environment,
 // never a log. The child's environment is built from scratch (a short allowlist), not inherited.
+import { isRevokeWhy } from "../core/revoke_why.ts";
 import { type BrowserConfig, chromeAccount, pwPairings, readBrowser } from "../cli/browser.ts";
 import { outputOf, resolveBin } from "./stores/runner.ts";
 import { v1ToV2 } from "../core/recipe/convert.ts";
@@ -392,6 +393,19 @@ export function cleanSimilar(x: unknown): Obj | null {
   return action ? { action, top, second: row(o.second, false) } : null;
 }
 
+/** The runner's reason code and control names (src/core/revoke_why.ts): a fixed word, and short names cut to plain words. */
+const whyOf = (v: Obj | null | undefined): Obj => ({
+  ...(isRevokeWhy(v?.why) ? { why: v!.why } : {}),
+  ...(v?.method === "auto" ? { method: "auto" } : {}),
+  ...(Array.isArray(v?.controls)
+    ? {
+      controls: v!.controls.slice(0, 12).map((x: unknown) =>
+        String(x ?? "").replace(/[^\p{L}\p{N} ()'-]+/gu, " ").trim().slice(0, 40)
+      ),
+    }
+    : {}),
+});
+
 const errorOf = (d: Obj): Obj => ({
   ...traceOf(d),
   error: typeof d.error === "string" ? d.error.slice(0, 240) : "the Playwright run failed",
@@ -404,6 +418,7 @@ const errorOf = (d: Obj): Obj => ({
       ...(typeof d.errorInfo.prompt === "string" ? { prompt: d.errorInfo.prompt.slice(0, 20) } : {}),
       ...(cleanSimilar(d.errorInfo.similar) ? { similar: cleanSimilar(d.errorInfo.similar) } : {}),
       ...(cleanFound(d.errorInfo.found) ? { found: cleanFound(d.errorInfo.found) } : {}),
+      ...whyOf(d.errorInfo),
       ...(Array.isArray(d.errorInfo.candidates)
         ? { candidates: d.errorInfo.candidates.slice(0, 8).map((x: unknown) => String(x ?? "").slice(0, 80)) }
         : {}),
@@ -441,6 +456,7 @@ export async function pwRevoke(
         ...(t.alreadyGone === true ? { alreadyGone: true } : {}),
         ...(t.unverified === true ? { unverified: true } : {}),
         ...(["request", "list", "unverified"].includes(String(t.proof)) ? { proof: String(t.proof) } : {}),
+        ...(isRevokeWhy(t.why) ? { why: t.why } : {}),
       },
     };
   }

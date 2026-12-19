@@ -1,15 +1,18 @@
 // deno run -A tools/muse_to_phases.ts <guided-recording.jsonl>            print the phases draft (JSON)
 // deno run -A tools/muse_to_phases.ts <guided-recording.jsonl> <site>     write it into recipes/phases/<site>.json: a new file, or only
 //   the parts an existing file still lacks (create is never replaced), then compile with `deno task recipe-phases`.
+// The delete is written as `revoke.method: "auto"` (engine 15: the engine reads the key's row itself; what the recording
+// pressed is kept under `recorded` as documentation). `--named-revoke` writes the controls by name, as before.
 import { phasesFromRecording, type RecRow } from "../src/core/recipe/muse_phases.ts";
 import { splitPhases } from "../src/core/recipe/phases.ts";
-const [file, site] = Deno.args;
+const named = Deno.args.includes("--named-revoke");
+const [file, site] = Deno.args.filter((a) => a !== "--named-revoke");
 if (!file) {
   console.error("usage: muse_to_phases.ts <guided-recording.jsonl> [site]");
   Deno.exit(2);
 }
 const rows = Deno.readTextFileSync(file).split("\n").filter(Boolean).map((l) => JSON.parse(l) as RecRow);
-const d = phasesFromRecording(rows);
+const d = phasesFromRecording(rows, { revoke: named ? "named" : "auto" });
 if (!site) {
   console.log(JSON.stringify(d, null, 2));
   Deno.exit(0);

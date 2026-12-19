@@ -21,20 +21,21 @@ from the README on 2026-12-12. Every command and flag: [cli.md](cli.md); approva
 - **You gate the browser.** Keystand does nothing in Chrome until you agree: **I agree** on the Keystand extension's
   setup page, or Enter for yes at `keystand consent` (or `keystand setup`) if you use Microsoft's Playwright Extension.
   After that it does only what your settings allow ([docs/settings.md](settings.md)). "Asks you" below means the
-  Keystand popup, or your terminal with Playwright. Before you run `keystand setup` nothing below is on (a yes there turns the sign-in rows on; the Default column is what a bare install has):
+  Keystand popup, or your terminal with Playwright. Before you run `keystand setup` nothing below is on (a yes there
+  turns the sign-in rows on; the Default column is what a bare install has):
 
-  | Keystand may...                                             | Setting                                   | Default                      |
-  | ----------------------------------------------------------- | ----------------------------------------- | ---------------------------- |
-  | sign in on a site's login page                              | `sign_in`                                 | on                           |
-  | use these "Sign in with ..." buttons                        | `sso_providers`                           | Google, GitHub, Microsoft    |
-  | create an account on a site                                 | `sign_up`                                 | off; on after the setup yes  |
+  | Keystand may...                                             | Setting                                   | Default                                           |
+  | ----------------------------------------------------------- | ----------------------------------------- | ------------------------------------------------- |
+  | sign in on a site's login page                              | `sign_in`                                 | on                                                |
+  | use these "Sign in with ..." buttons                        | `sso_providers`                           | Google, GitHub, Microsoft                         |
+  | create an account on a site                                 | `sign_up`                                 | off; on after the setup yes                       |
   | accept a site's terms or a consent screen                   | `accept_terms`, `consent`                 | off; on after the setup yes (basic identity only) |
-  | read a sign-in code from your own Gmail                     | `email_codes`                             | on                           |
-  | open an emailed sign-in link                                | `magic_links`                             | off; on after the setup yes  |
-  | let a site open its sign-in pop-up, for one press           | `sso_popups`                              | off                          |
-  | use real (trusted) mouse clicks                             | `trusted_clicks`                          | only a revoke's delete click |
-  | create a key / revoke a key                                 | `mint_approval` / `revoke_approval`       | asks you                     |
-  | click a delete button in drive mode / save a flagged recipe | `delete_click_approval` / `recipe_review` | asks you                     |
+  | read a sign-in code from your own Gmail                     | `email_codes`                             | on                                                |
+  | open an emailed sign-in link                                | `magic_links`                             | off; on after the setup yes                       |
+  | let a site open its sign-in pop-up, for one press           | `sso_popups`                              | off                                               |
+  | use real (trusted) mouse clicks                             | `trusted_clicks`                          | only a revoke's delete click                      |
+  | create a key / revoke a key                                 | `mint_approval` / `revoke_approval`       | asks you                                          |
+  | click a delete button in drive mode / save a flagged recipe | `delete_click_approval` / `recipe_review` | asks you                                          |
 
   Loosening any of these needs you at a real terminal typing `yes`; agents, flags, env vars and project files can only
   tighten. (They live in `~/.keystand/config.json`: a program running as you that edits it directly is inside that

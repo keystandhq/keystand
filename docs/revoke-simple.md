@@ -134,6 +134,39 @@ refused".
     selector rule (`if (els.length !== 1)` in `extension/engine.js`); docs/trust-eval.md follows.
   - `security/claims.json`: the revoke job's key reveal now lists the `, true)` call.
 
+## Method auto
+
+Decided 2026-12-19 by the maintainer, for recipes that say `revoke.method: "auto"` and for no other. The row is found as
+above. What changes is who names the controls: the engine, not the recipe.
+
+- Code: `src/playwright/revoke_auto.ts` (the flow), `src/core/revoke_auto_pick.ts` (the chooser, pure),
+  `src/core/icon_shapes.ts` (icon classes and path starts), `src/playwright/row_controls_page.ts` (in-page readers),
+  `src/core/revoke_why.ts` (reason codes). `src/playwright/revoke.ts` (the named method) is not touched; the dispatch is
+  one `if` in `src/playwright/revoke_row.ts`.
+- Our row's controls are read after the pointer is moved over the row (a hover is not a press), so controls drawn only
+  on hover count. A control with no name is hovered once more to read its tooltip.
+- Pick order in the row: the one delete, else the one menu, else the one control with no name. Our key's own name and
+  mask never name a control. Copy, show, edit, regenerate and the like are never candidates.
+- Before the press everything drawn is marked. After it, only what is new is read: that is "the layer our press opened",
+  whether it is a dialog, a menu in a portal, a popover or two buttons inside the row.
+- Proof (c) for auto: the list loaded again and drawn (another row, the table's headers, the site's "no keys" words, or
+  our key gone from the list's own JSON answer) without our row. With `revoke.verify` (the steps Muse verified its
+  delete by: goto or reload, wait-list-drawn, expect-absent, expect-text, expect-count-drops), those steps are run
+  instead, read-only, and are route (c): all must hold, and our key must have been looked for on a page loaded after the
+  press. There, a keys page that drew without our key's name anywhere counts as the list without our row. A toast alone
+  proves nothing; a list that did not draw proves nothing.
+- Reason codes (`src/core/revoke_why.ts`, a closed list, both methods): `list-not-loaded`, `row-not-seen`,
+  `row-not-found`, `two-rows`, `approval-needed`, `opener-not-found`, `two-controls`, `menu-item-not-found`,
+  `confirm-not-found`, `two-confirms`, `another-keys-row`, `still-there`, `proof-unclear`, `email-confirm-pending`,
+  `native-prompt`, `row-not-pinned`, `signed-out`, `off-domain`, `refused`, `wrong-key`, `not-approved`, `unsupported`,
+  `needs-playwright`, `other`. A revoke that did not delete carries one as `why` in `keystand revoke --json` (a last
+  line "reason code: ..." for a person) and as `why=<code>` in the dev test log's `detail`; one that did delete logs
+  `proof=<request|check|list>`. `deno run -A tools/revoke_report.ts [--since DATE]
+  [--site NAME] [--json]` prints the
+  counts by reason and site from that log (words and counts only).
+- Not in auto yet: `goneStatus` rows (a row that stays, marked revoked), `mode: "page"`, several pages (`rowOpen`,
+  `after`), `expire`. Those sites keep the named method.
+
 ## Tests
 
 `tests/deno/revoke_proof_test.ts`: the request judgement, the decision table, the runner on fake pages (DELETE naming

@@ -142,7 +142,10 @@
       "additionalProperties": false,
       "properties": {
         "host": { "type": "string" },
-        "contacted": { "type": "boolean", "description": "true: the code sends requests there; false: only a link or text shown to the user." },
+        "contacted": {
+          "type": "boolean",
+          "description": "true: the code sends requests there; false: only a link or text shown to the user."
+        },
         "by": { "type": "array", "items": { "enum": ["cli", "helper", "extension", "page", "browser-tab"] } },
         "sends": { "type": "string" },
         "files": { "type": "array", "items": { "type": "string" } },
