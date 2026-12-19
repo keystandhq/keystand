@@ -352,6 +352,86 @@ Three first-visit runs on the released 1.0.43, then one read-only look at each p
 Not checked: whether Asana's token is then read whole (it may hold characters the page reader splits on). Stand-in pages
 only (three tests named "first visit" in `pw_reach_test.ts`).
 
+### Sign-in routes, a passed keys page, a survey with no move (2026-12-19, branch `signin-classes`)
+
+Runs of the released 1.0.43 on fresh profiles (two machines), no key made in any of them. What could be learned: the dev
+log's fixed words, and a dry look at each site's signed-out sign-in page with the routine's own `signInPage` and every
+click turned off (a throwaway Chrome, no account, nothing pressed). What a new account sees after the provider could not
+be looked at.
+
+| Site                                            | What the page offers (signed out)                                                         | What the routine did                                                                                    |
+| ----------------------------------------------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| replicate                                       | one link, "Sign in with GitHub"; the recipe names no provider                             | `no-route`: the Playwright path tried Google only                                                       |
+| betterstack                                     | an email box, "Send me a magic link", a password, enterprise SSO; no provider             | `no-route`; the mail route was closed (`magic_links` off)                                               |
+| turso, openai, deepseek, cal, maptiler, doppler | a Google button (an icon with an alt, a bare "Google", a `role=button` div, below a form) | the button IS found and would be pressed: these runs stopped after the provider, on a page not seen yet |
+| gitlab, emailoctopus                            | (the throwaway Chrome was held at Cloudflare's "Performing security verification")        | that page read as `no-route`; earlier runs: GitLab ends at its phone or card identity check             |
+
+What changed:
+
+- **Providers.** A recipe that names no provider now gets Google first, then GitHub and Microsoft, as the extension's
+  `signInProviders` always did (`providersFor`, `tools/pw_signin.ts`). Only Google counts as the recipe's there, so a
+  press of another one needs `sign_up` (the routine's own rule for a provider the recipe does not list). The person's
+  `sso_providers` now reaches the Playwright runner and narrows the list. One press, no second provider after a first.
+- **Truer stops.** A page whose only way in is the visitor's email, with the mail route closed, ends `policy` (the
+  recipe names the sender) or `email-code-unconfigured`, not `no-route`. A bot-check page that stands in for the sign-in
+  page is looked at again for about 25 s, nothing pressed, and then ends `captcha`.
+- **The routine's steps in the dev log.** One `signin-steps` record per run whose routine ran:
+  `end=<reason> n=<count>
+  steps=site.sso.clicked,google.chooser.clicked,...` (`signinDetail`,
+  `src/playwright/loop_log.ts`). Fixed words only: no address ("signed in at <host/path>" is `signed-in`), no answer, no
+  page text. This is what was missing to say why turso, openai, deepseek, cal and maptiler stopped.
+- **A provider press with "no effect"** (`sso-no-effect`: Apify on the slower Mac, 1.0.44, twice, 277 s and 291 s;
+  DeepSeek). Signed out, both pages show one Google button of the site's own (a `button`, a `div`), found and pressed;
+  neither draws Google's own button frame. Both sites open Google from script. What the runner did: it looked for the
+  provider's window once, 2.5 s after the press, and never again, so a window that showed Google later than that (it
+  opens blank or on the site's redirect page first) was not followed; the routine then pressed again with a real click
+  and ended `sso-no-effect` with Google waiting in its own window. Now a window that appeared after our press is looked
+  for on every look and followed when it shows the provider; while one is open and not there yet, nothing is pressed a
+  second time; pages open before the press and the mail readers' tabs are never taken for it. The press is watched as in
+  the extension (`popupWatch`: counts of the page's `window.open` calls and of those answered null, no argument): a
+  blocked one that the real click does not get past ends `popup-blocked`, which names `sso_popups`. Google's own
+  rendered button (a frame from accounts.google.com/gsi/button, which the page cannot press) gets one real click when it
+  is the only one and nothing else is a route, by the settings of the site's own Google button; nothing inside the frame
+  is read. That this is what happened on Apify is a reading of the code against two timings, not something seen: the
+  1.0.44 runs logged no sign-in steps.
+- **A control the page holds** (`could not be pressed (pointer-events)`: Magic Hour step 6 and AI21 step 0, 1.0.44, the
+  person's own learned recipes). `pointer-events: none` is inherited, so the control's own style does not say who set
+  it, and the runner treated every case as a decoration: four tries at "the real control it belongs to", no wait of its
+  own. `heldByInPage` (`press_why.ts`) now says who: `self` (the control or a part of its own button: the decoration
+  case, as before), `page` (a wrapper, or `inert`: the page holds that part while it loads or animates) or `dialog` (a
+  dialog is open that the control is not in). A page-held control is waited for up to 20 s and pressed only once the
+  page lets go (`tried=wait-held`); behind a dialog nothing is pressed and there is no wait (`tried=held-dialog`), and
+  the error says which. Never a scripted click on a held control (unchanged). Magic Hour's screen read as a sign-in
+  chooser at 0.85 when its step failed, so that one was most likely the page behind a sign-in dialog, which this change
+  only names; AI21's screen was not recognised.
+- **A leading step on the keys page** (`nav-passed`, `alt_target.ts`; Doppler: the reader said keys page at 0.95, the
+  recipe's second click, a tab on the way, was not there, and the get ended). A plain click among the recipe's leading
+  clicks (`leadClick`: before any fill, select or create, and never the last of them, which opens the form) whose
+  control is not there is passed over when the page is the keys page at 0.9 or more with no dialog up. Never a step
+  whose words choose something for the key (a scope, a role, an expiry, anything with a digit), never a delete-like one,
+  at most two a run. After a pass nothing is pressed under other words for the rest of the run (`exact`): the recipe's
+  own opener and create step must be there as written.
+- **Surveys.** A recovery skips only by a plain word; a skip under other words ("I'll do this later") used to end it and
+  now the question gets its generic answer. Answers drawn as buttons: when the loop's answer is still showing, the
+  screen changed and there is no way on, one more answer is given from the buttons not yet chosen (`answer-more`, at
+  most three in all). A heading that asks for a birthday, an age or a home address over anything left to fill is
+  `person-question`. A `no-safe-move` on a question screen says what was missing
+  (`why=skip-not-plain | box-open |
+  no-answer | no-way-on`). A run that ends there says "the site's sign-up questions
+  are in the way (survey)" or "the site asks for your own details (person-question)" in place of "step 0: click target
+  not found".
+- **A key in hand comes back.** Synap, on both machines: the key was read 21 s into the run and the helper ended the run
+  at 360 s ("still waiting in Chrome after 6 minutes"). Nothing in the log says what took the rest; after the read there
+  are only the new key's check (asked again for up to 200 s while it answers 401) and the closing of the tabs. Both are
+  bounded now: the check stops asking again when the run's 300 s are nearly used, and closing the tabs holds a result
+  back 20 s at most.
+
+Proven on stand-in pages and fake DOMs only (`alt_target_test.ts`, `reach_test.ts`, `pw_reach_test.ts`,
+`pw_signin_test.ts`, `pw_tools_test.ts`, `tests/signin.test.js`, the screen fixtures). Not run on any real site: no site
+counts as working because of it. Not known: what Figma's question screen showed (the loop made one move and ended
+`no-safe-move`; the two survey changes are the two ways that can happen with a question drawn as buttons), and why
+Doppler's tab was not there.
+
 ## The shadow report
 
 For each recipe step of a normal run, where the dev log is on: one `engine-shadow` record with what the loop **would**

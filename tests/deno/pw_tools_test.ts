@@ -306,3 +306,30 @@ Deno.test("pw gmail: a code is taken only from a sender on the recipe's own doma
     "111222",
   );
 });
+
+Deno.test("pw check: a key that keeps answering 401 is not asked again past the run's own time (the key must still be handed back)", async () => {
+  const recipe = { domains: ["demo.test"], check: { url: "https://demo.test/me", header: "X-Key" } };
+  let asked = 0;
+  const f = (() => (asked++, Promise.resolve(new Response(null, { status: 401 })))) as typeof fetch;
+  let t = 1_000_000;
+  const slept: number[] = [];
+  const sleep = (ms: number) => (slept.push(ms), t += ms, Promise.resolve());
+  // 100 s left: the 5 s and 15 s waits fit (each with its 15 s answer), the 30 s one would too, the 60 s one would not
+  const v = await checkNewKey(
+    recipe,
+    "placeholder",
+    f,
+    [5_000, 15_000, 30_000, 60_000, 90_000],
+    sleep,
+    t + 100_000,
+    () => t,
+  );
+  assertEquals(v, "invalid");
+  assertEquals(slept, [5_000, 15_000, 30_000]);
+  assertEquals(asked, 4);
+  // no time left at all: asked once, never slept
+  slept.length = 0;
+  asked = 0;
+  assertEquals(await checkNewKey(recipe, "placeholder", f, [5_000], sleep, t, () => t), "invalid");
+  assertEquals([asked, slept.length], [1, 0]);
+});

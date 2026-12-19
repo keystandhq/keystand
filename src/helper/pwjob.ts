@@ -505,6 +505,8 @@ export function signinPart(p: Record<string, unknown>): Record<string, unknown> 
   const o: Record<string, unknown> = {};
   for (const k of ["sign_in", "sign_up", "accept_terms", "email_codes", "magic_links", "consent"]) o[k] = p[k];
   o.age_confirmed = p.age_confirmed === true;
+  // which providers the person lets Keystand use: it only narrows what the runner tries
+  if (Array.isArray(p.sso_providers)) o.sso_providers = p.sso_providers.filter((x) => typeof x === "string");
   return o;
 }
 

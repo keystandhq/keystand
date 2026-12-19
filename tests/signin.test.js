@@ -1460,3 +1460,70 @@ test("Google pressed, back on the sign-up page with only the password form: sso-
   assert.deepStrictEqual(r.res, { route: "sso", outcome: "stopped", reason: "sso-no-effect" });
   assert.deepStrictEqual(r.clicks, []);
 });
+
+// ---- the sign-in pages of 2026-12-19 (1.0.43, fresh profiles), as fake DOMs: what each offers and what the routine does ----
+// Read from the real signed-out pages; nothing here is a site's own text beyond its button words.
+const REAL = {
+  // Replicate: one link, GitHub only (the recipe names no provider)
+  githubOnly: ["body", ["h1", "Welcome to Example."], ["a", { id: "gh", href: "/login/github/?next=/account/api-tokens" }, "Sign in with GitHub"],
+    ["p", "By signing in you agree to our ", ["a", { href: "/terms" }, "terms of service"]]],
+  // Turso (Clerk): provider buttons drawn as icons, named only by the image's alt; a password form beside them
+  iconButtons: ["body", ["h1", "Sign in to Example"],
+    ["button", { id: "agent" }, ["img", { alt: "Sign in with AgentID" }]],
+    ["button", { id: "gh" }, ["img", { alt: "Sign in with GitHub" }]],
+    ["button", { id: "google" }, ["img", { alt: "Sign in with Google" }]],
+    ["form", ["input", { type: "text", name: "identifier" }], ["input", { type: "password", name: "password" }], ["button", { id: "cont" }, "Continue"]],
+    ["a", { href: "https://app.example.com/signup", id: "up" }, "Sign up"]],
+  // OpenAI: an email form first, then the providers, one of them a phone
+  emailThenProviders: ["body", ["h1", "Build on the Example API Platform"],
+    ["form", ["input", { type: "email", name: "email" }], ["button", { id: "cont", type: "submit" }, "Continue"]],
+    ["button", { id: "google" }, "Continue with Google"], ["button", { id: "apple" }, "Continue with Apple"],
+    ["button", { id: "ms" }, "Continue with Microsoft"], ["button", { id: "phone" }, "Continue with phone"]],
+  // Doppler, GitLab: the button says only the provider's name
+  bareNames: ["body", ["h1", "Log in"], ["button", { id: "google" }, "Google"], ["button", { id: "gh" }, "GitHub"],
+    ["form", ["input", { type: "email", name: "email" }], ["button", { id: "login" }, "Log in"]], ["a", { href: "/register", id: "up" }, "Sign up"]],
+  // DeepSeek: divs with role=button, a password form beside them
+  roleButtons: ["body", ["h1", "Build your application with Example API"],
+    ["input", { type: "text", name: "id" }], ["input", { type: "password", name: "password" }],
+    ["div", { role: "button", id: "login" }, "Log in"], ["div", { role: "button", id: "google" }, "Log in with Google"],
+    ["div", { role: "button", id: "apple" }, "Login with Apple"]],
+  // Better Stack: an emailed link or a password, no provider at all
+  magicOnly: ["body", ["h1", "Welcome back"], ["a", { href: "/users/sign-up", id: "up" }, "Sign up for free"],
+    ["form", ["input", { type: "email", name: "user[email]" }], ["button", { id: "magic", type: "submit" }, "Send me a magic link"]],
+    ["a", { href: "/users/sign-in/sso", id: "sso" }, "Single Sign-On (SSO)"]],
+};
+const NO_LIST = { providers: ["google", "github", "microsoft"], listed: ["google"], only: "sso" };
+
+test("real pages: GitHub only, in a recipe that names no provider: pressed as a sign-up, never without sign_up", () => {
+  const off = run(REAL.githubOnly, "https://example.com/signin", { ...NO_LIST, policy: DEFAULTS });
+  assert.deepStrictEqual(off.res, { route: "sso", outcome: "stopped", reason: "policy" });
+  assert.deepStrictEqual(off.clicks, []);
+  const on = run(REAL.githubOnly, "https://example.com/signin", NO_LIST);
+  assert.deepStrictEqual(on.res, { route: "sso", outcome: "clicked", provider: "github" });
+  assert.deepStrictEqual(on.clicks, ["gh"]);
+  // with only Google to try (what the Playwright path sent before): nothing to press, the old no-route
+  const before = run(REAL.githubOnly, "https://example.com/signin", { providers: ["google"], listed: ["google"], only: "sso" });
+  assert.deepStrictEqual(before.res, { route: "none", outcome: "stopped", reason: "no-route" });
+  // the person's own narrowing (sso_providers without GitHub) is the caller's list: nothing is pressed
+  assert.deepStrictEqual(run(REAL.githubOnly, "https://example.com/signin", { ...NO_LIST, providers: ["google", "microsoft"] }).clicks, []);
+});
+
+test("real pages: Google is found when it is an icon, a bare name, a role=button div, or below an email form; never the phone or Apple button", () => {
+  for (const [name, tree] of [["iconButtons", REAL.iconButtons], ["emailThenProviders", REAL.emailThenProviders],
+    ["bareNames", REAL.bareNames], ["roleButtons", REAL.roleButtons]]) {
+    const r = run(tree, LOGIN, NO_LIST);
+    assert.deepStrictEqual(r.clicks, ["google"], name);
+    assert.strictEqual(r.res.provider, "google", name);
+  }
+});
+
+test("real pages: an emailed link is the only way in: no provider is invented; with the mail route closed it is no-route to the routine (the runner names the setting)", () => {
+  const r = run(REAL.magicOnly, "https://example.com/users/sign-in", NO_LIST);
+  assert.deepStrictEqual(r.res, { route: "none", outcome: "stopped", reason: "no-route" });
+  assert.deepStrictEqual(r.clicks, []);
+  // the mail route open but magic_links off: nothing is typed or sent
+  const closed = run(REAL.magicOnly, "https://example.com/users/sign-in", { ...NO_LIST, only: "auto", emailCode: { from: "example.com" },
+    policy: { ...ALL, email_codes: false, magic_links: false } });
+  assert.strictEqual(closed.res.outcome, "stopped");
+  assert.deepStrictEqual(closed.clicks, []);
+});

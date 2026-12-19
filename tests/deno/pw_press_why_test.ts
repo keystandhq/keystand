@@ -296,3 +296,71 @@ document.getElementById('open').onclick=()=>{${OPEN}}},10500)</script>${FORM}`,
     });
   },
 });
+
+// ---- a control the page holds (pointer-events: none from a wrapper), 2026-12-19: Magic Hour step 6, AI21 step 0 ----
+import { HELD_BY, heldByInPage } from "../../src/playwright/press_why.ts";
+
+pwTest({
+  name:
+    "press why pointer-events: who holds it is read (the control's own decoration, a wrapper of the page, an open dialog); a page-held control is pressed once the page lets go, and never through a dialog or while still held",
+  ignore: !HAVE,
+  async fn() {
+    const OPEN_ = `document.getElementById('form').style.display='block';rec('open')`;
+    const FORM_ = `<div id=form style="display:none"><button onclick="rec('submit')">Submit</button></div>`;
+    const REC_ = `<!doctype html><title>t</title><script>function rec(n){(window.__c=window.__c||[]).push(n)}</script>`;
+    const held = async (page: Any, sel: string) => {
+      if (!page.url().startsWith("https://demo.test/keys")) await page.goto("https://demo.test/keys");
+      return await page.locator(sel).evaluate(heldByInPage);
+    };
+    // 1. the page holds the part while it loads, and lets go after 11 s (longer than the old tries lasted together)
+    await withSite({
+      "/keys":
+        `${REC_}<h1>API Keys</h1><div id=wrap style="pointer-events:none;opacity:.5"><button id=open onclick="${OPEN_}">Create API Key</button></div>
+        <div id=spin role=progressbar>&nbsp;</div><script>setTimeout(() => { wrap.style.pointerEvents = ''; wrap.style.opacity = 1 }, 11000)</script>${FORM_}`,
+    }, async (page) => {
+      assertEquals(await held(page, "#open"), "page");
+      const r = await runPlan(page, plan([click("#open"), mint("Submit")]), { mode: "canary", stepTimeoutMs: 4000 });
+      assertEquals([r.status, r.error], ["canary-ok", undefined], JSON.stringify(r.pressWhy));
+      assertEquals(await page.evaluate("window.__c"), ["open"]); // once
+      assert(
+        /^step=0 why=pointer-events tried=wait-held end=pressed$/.test(r.pressWhy?.[0] ?? ""),
+        JSON.stringify(r.pressWhy),
+      );
+      assertEquals(await held(page, "#open"), "no");
+    });
+    // 2. the `inert` attribute is the same hold
+    await withSite(
+      { "/keys": `${REC_}<h1>API Keys</h1><main inert><button id=open>Create API Key</button></main>` },
+      async (page) => {
+        assertEquals(await held(page, "#open"), "page");
+      },
+    );
+    // 3. behind an open dialog: nothing is pressed, no long wait, and the answer says so
+    await withSite({
+      "/keys":
+        `${REC_}<h1>API Keys</h1><div style="pointer-events:none"><button id=open onclick="${OPEN_}">Create API Key</button></div>
+        <div role=dialog aria-modal=true style="position:fixed;left:30%;top:30%;width:300px;height:200px;background:#fff;border:1px solid"><h2>Before you go on</h2>
+        <button onclick="rec('dialog')">Tell us more</button></div>${FORM_}`,
+    }, async (page) => {
+      assertEquals(await held(page, "#open"), "dialog");
+      const t0 = Date.now();
+      const r = await runPlan(page, plan([click("#open"), mint("Submit")]), { mode: "canary", stepTimeoutMs: 4000 });
+      assertEquals(r.status, "error");
+      assert(/could not be pressed \(pointer-events: an open dialog holds the page\)/.test(r.error ?? ""), r.error);
+      assert(!((await page.evaluate("window.__c")) ?? []).includes("open"));
+      assert(
+        r.pressWhy?.some((x: string) => /why=pointer-events tried=held-dialog end=failed/.test(x)),
+        JSON.stringify(r.pressWhy),
+      );
+      assert(Date.now() - t0 < 60_000);
+    });
+    // 4. a decoration inside its own button is the control's own (the real control is pressed, as before)
+    await withSite({
+      "/keys":
+        `${REC_}<h1>API Keys</h1><button id=open onclick="${OPEN_}"><span id=face style="pointer-events:none">Create API Key</span></button>${FORM_}`,
+    }, async (page) => {
+      assertEquals(await held(page, "#face"), "self");
+      assertEquals(HELD_BY.includes(await held(page, "#open")), true);
+    });
+  },
+});

@@ -165,3 +165,94 @@ Deno.test("an optional step's words inside a longer link are not its control; ab
   assertEquals(aboutLabel(["api keys", "api key"], "Set up API keys for both services"), false);
   assertEquals(aboutLabel(["dismiss"], ""), true);
 });
+
+// ---- a leading step on the way to the keys page, when the page already is the keys page (Doppler, 2026-12-19) ----
+import { leadClick } from "../../src/playwright/run.ts";
+import type { PwPlan } from "../../src/playwright/plan.ts";
+
+const lead = (lines: string[], want: string[], o: { lead?: boolean; exact?: boolean } = { lead: true }, where = at) => {
+  const a = altFor(parseLines(lines, where), want, { mint: ["Create"], ...o });
+  return a ? a.act === "press" ? `press ${a.node.name} (${a.rule})` : `skip (${a.rule})` : "none";
+};
+const TOKENS = [
+  'heading "Tokens"',
+  'row "ci <masked> Created Nov 2"',
+  '[1] link "Docs"',
+  '[2] button "Create a personal token"',
+];
+
+Deno.test("alt target: a leading click that is not there is passed over on the keys page, and only there", () => {
+  assertEquals(classifyScreen(parseLines(TOKENS, at)).kind, "keys-page");
+  assertEquals(lead(TOKENS, ["Personal Personal"]), "skip (nav-passed)");
+  assertEquals(lead(TOKENS, ["Access"]), "skip (nav-passed)");
+  // not a leading step (the opener, a step after a fill): as before, nothing
+  assertEquals(lead(TOKENS, ["Personal Personal"], {}), "none");
+  // not the keys page: a home page, a survey, a page the reader is not sure of
+  const home = { host: "app.example.test", path: "/home" };
+  assertEquals(lead(['heading "Home"', '[1] button "Docs"'], ["Access"], { lead: true }, home), "none");
+  assertEquals(
+    lead(['heading "What will you use Example for?"', '[1] button "Work"', '[2] button "Personal"'], ["Access"], {
+      lead: true,
+    }, home),
+    "none",
+  );
+  // a dialog over the keys page: not passed over
+  assertEquals(lead([...TOKENS, '[3] button "Maybe later" (dialog "What\'s new")'], ["Access"]), "none");
+});
+
+Deno.test("alt target: a step that chooses something for the key, or deletes, is never passed over", () => {
+  for (const w of ["Read-only", "Full access", "30 days", "Never", "Admin", "All scopes", "read_api", "Production"]) {
+    assertEquals(lead(TOKENS, [w]), "none", w);
+  }
+  assertEquals(lead(TOKENS, ["Delete"]), "none");
+  assertEquals(lead(TOKENS, ["Revoke all"]), "none");
+});
+
+Deno.test("alt target: after a step was passed over, nothing is pressed under other words", () => {
+  // before: another wording of the opener is pressed in its place
+  assertEquals(
+    lead([...TOKENS.slice(0, 3), '[2] button "Generate service token"'], ["Create a personal token"], {}),
+    "press Generate service token (create-synonym)",
+  );
+  // after a nav-passed step: only the recipe's own words (written another way) count
+  assertEquals(
+    lead([...TOKENS.slice(0, 3), '[2] button "Generate service token"'], ["Create a personal token"], { exact: true }),
+    "none",
+  );
+  assertEquals(
+    lead([...TOKENS.slice(0, 3), '[2] button "+ Create a Personal Token"'], ["Create a personal token"], {
+      exact: true,
+    }),
+    "press + Create a Personal Token (same-words)",
+  );
+});
+
+Deno.test("alt target: which steps are leading clicks", () => {
+  const click = (text: string, x: Record<string, unknown> = {}) => ({
+    op: "click",
+    locs: [{ kind: "text", text }],
+    ...x,
+  });
+  const plan = (steps: unknown[]) => ({ steps } as unknown as PwPlan);
+  // Doppler: Tokens, Personal, Create a personal token, Create (the create click)
+  const doppler = plan([click("Tokens"), click("Personal Personal"), click("Create a personal token"), {
+    op: "mint",
+    locs: [],
+  }, { op: "readKey" }]);
+  assertEquals([0, 1, 2, 3].map((i) => leadClick(doppler, i)), [true, true, false, false]);
+  // an opener then a fill: the opener is never one
+  const openai = plan([click("Create new secret key"), { op: "fill", locs: [], value: "x" }, click("30 days"), {
+    op: "mint",
+    locs: [],
+  }]);
+  assertEquals([0, 1, 2].map((i) => leadClick(openai, i)), [false, false, false]);
+  // optional steps skip themselves and do not count as the last click
+  const cal = plan([click("Set me up", { optional: true }), click("Settings"), click("API keys"), click("Add"), {
+    op: "fill",
+    locs: [],
+    value: "x",
+  }]);
+  assertEquals([0, 1, 2, 3].map((i) => leadClick(cal, i)), [false, true, true, false]);
+  // a one-key site (the click is followed by a read): nothing is passed over
+  assertEquals(leadClick(plan([click("API keys"), click("Show"), { op: "readKey" }]), 0), false);
+});

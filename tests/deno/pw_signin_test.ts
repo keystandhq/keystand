@@ -1207,6 +1207,358 @@ for (const accept of [true, false]) {
   });
 }
 
+// ---- routes the routine did not find on real sign-in pages (1.0.43, fresh profiles, 2026-12-19) ----
+import { emailOnlyPage, providersFor, securityCheckPage } from "../../tools/pw_signin.ts";
+import { signinDetail } from "../../src/playwright/loop_log.ts";
+import { errorFor as jobError } from "../../tools/pw_job.ts";
+
+Deno.test("pw sign-in: which providers a run tries: the recipe's own, else Google first and then the others, narrowed by the person's setting", () => {
+  // the recipe names them: those and nothing else, in its order
+  assertEquals(providersFor(["github"]), { providers: ["github"], listed: ["github"] });
+  assertEquals(providersFor(["github", "google"]), { providers: ["github", "google"], listed: ["github", "google"] });
+  // it names none: Google first, then the rest; only Google counts as the recipe's (any other is a sign-up to the routine)
+  assertEquals(providersFor(undefined), { providers: ["google", "github", "microsoft"], listed: ["google"] });
+  assertEquals(providersFor(null), { providers: ["google", "github", "microsoft"], listed: ["google"] });
+  // it names an empty list (the email route is the sign-in): no provider at all
+  assertEquals(providersFor([]), { providers: [], listed: [] });
+  // the person's sso_providers only narrows; an unknown provider is never tried
+  assertEquals(providersFor(undefined, { sso_providers: ["google"] }), { providers: ["google"], listed: ["google"] });
+  assertEquals(providersFor(undefined, { sso_providers: ["github"] }), { providers: ["github"], listed: [] });
+  assertEquals(providersFor(["google", "okta"], { sso_providers: [] }), { providers: [], listed: [] });
+  assertEquals(providersFor(["okta", "google"]), { providers: ["google"], listed: ["google"] });
+  // the setting crosses the process boundary cleaned: known names only; absent stays absent (not "none")
+  assertEquals(cleanPolicy({ sign_in: true, sso_providers: ["github", "evil", 7] }).sso_providers, ["github"]);
+  assertEquals("sso_providers" in cleanPolicy({ sign_in: true }), false);
+  assertEquals(cleanPolicy({ sign_in: true, sso_providers: "google" }).sso_providers, undefined);
+});
+
+Deno.test("pw sign-in: the routine's steps for the dev log are fixed words: no address, no answer, no page text", () => {
+  const d = signinDetail([
+    "site -> sso/clicked",
+    "provider:google -> chooser/clicked",
+    "provider:google -> consent/clicked",
+    "site -> none/stopped (no-route)",
+    "site -> none/stopped (no-route)",
+    "site -> none/stopped (no-route)",
+    "signed in at app.secret-tenant.example/org/acme-12345/keys",
+    "welcome: chose Something Private",
+    "site -> sso/native-click (sign-up page)",
+    "reach -> ended no-safe-move",
+    "<script>alert(1)</script>",
+  ], "no-route");
+  assertEquals(
+    d,
+    "end=no-route n=11 steps=site.sso.clicked,google.chooser.clicked,google.consent.clicked,site.none.stopped.no-route x3,signed-in,welcome,site.sso.native-click,reach.ended.no-safe-move,other",
+  );
+  assert(/^[a-z0-9_ ,:=.+-]{1,200}$/i.test(d), d);
+  assert(!/acme|tenant|private|script/i.test(d), d);
+  // a long run keeps its newest steps and stays inside the log's line
+  const long = signinDetail(
+    Array.from({ length: 40 }, (_, i) => `site -> ${i % 2 ? "terms" : "onboarding"}/clicked`),
+    "too-many-steps",
+  );
+  assert(long.length <= 200 && long.startsWith("end=too-many-steps n=40 steps="), long);
+  assert(/^[a-z0-9_ ,:=.+-]{1,200}$/i.test(long), long);
+  assertEquals(signinDetail(["x"], "Bad Reason!"), "end=other n=1 steps=other");
+});
+
+Deno.test("pw sign-in: a stop at a setting says which settings there are, and stays a needs-login stop", () => {
+  const e = jobError("signin-stopped", "policy", 0, false);
+  assertEquals(e.errorInfo, { kind: "needs-login", step: null, action: "signin" });
+  assert(/settings do not allow/.test(e.error) && /magic_links/.test(e.error) && /sign_up/.test(e.error), e.error);
+});
+
+const GITHUB_ONLY = `<!doctype html><title>Sign in</title><h1>Welcome to Demo.</h1>
+  <a class="form-button" href="/login/github/">Sign in with GitHub</a><p>By signing in you agree to our <a href="/terms">terms</a>.</p>`;
+const MAGIC_ONLY =
+  `<!doctype html><title>Sign in</title><h1>Welcome back</h1><a href="/users/sign-up">Sign up for free</a>
+  <form action="/users/link" method="post"><label>E-mail <input type=email name="user[email]"></label>
+  <button type=submit>Send me a magic link</button></form><a href="/sso">Single Sign-On (SSO)</a>`;
+const MAGIC_UP = `<!doctype html><title>Sign up</title><h1>Sign up for free</h1><a href="/login">Sign in</a>
+  <form action="/users" method="post"><label>E-mail <input type=email name="user[email]"></label>
+  <button type=submit>Continue with email</button></form>`;
+const CF = `<!doctype html><title>Just a moment...</title><h1>demo.test</h1><h2>Performing security verification</h2>
+  <form id="challenge-form"><input type=hidden name="cf-turnstile-response"></form>
+  <a href="https://www.cloudflare.com">Cloudflare</a>`;
+
+// deno-lint-ignore no-explicit-any
+async function onLogin(login: string, fn: (page: any, fns: any) => Promise<void>, extra: Record<string, string> = {}) {
+  const dir = await Deno.makeTempDir({ prefix: "keystand-pw-" });
+  const s = await launchFresh(dir);
+  try {
+    // deno-lint-ignore no-explicit-any
+    const ctx = (s.page as any).context();
+    // deno-lint-ignore no-explicit-any
+    await ctx.route("https://demo.test/**", (r: any) => {
+      const path = new URL(r.request().url()).pathname;
+      const body = path === "/login" ? login : extra[path];
+      return body === undefined
+        ? r.fulfill({ status: 404, body: "" })
+        : r.fulfill({ status: 200, contentType: "text/html", body });
+    });
+    // deno-lint-ignore no-explicit-any
+    await ctx.route("https://github.com/**", (r: any) =>
+      r.fulfill({
+        status: 200,
+        contentType: "text/html",
+        body:
+          `<!doctype html><title>Sign in to GitHub</title><h1>Sign in to GitHub</h1><form><input name=login><input type=password name=password><button>Sign in</button></form>`,
+      }));
+    await s.page.goto("https://demo.test/login");
+    await fn(s.page, await loadSigninFns(`${ROOT}/extension`));
+  } finally {
+    await s.close();
+    await Deno.remove(dir, { recursive: true }).catch(() => {});
+  }
+}
+
+pwTest({
+  name:
+    "playwright sign-in: a page that offers only GitHub, in a recipe that names no provider: pressed as a sign-up (sign_up on), never without it; the provider's password page is the person's",
+  ignore: !HAVE,
+  async fn() {
+    const gh = `<!doctype html><title>x</title><script>location='https://github.com/login'</script>`;
+    // sign_up off: GitHub is not the recipe's provider, so nothing is pressed and the reason is the setting
+    await onLogin(GITHUB_ONLY, async (page, fns) => {
+      const r = await signInSSO(page, plan, fns, {
+        profile: "me@example.org",
+        ...providersFor(undefined),
+        policy: { ...DENY_POLICY, sign_in: true },
+      });
+      assertEquals([r.ok, r.reason], [false, "policy"], JSON.stringify(r));
+      assertEquals(new URL(page.url()).pathname, "/login");
+    }, { "/login/github/": gh });
+    // the person's sso_providers leaves GitHub out: never tried, whatever else is on
+    await onLogin(GITHUB_ONLY, async (page, fns) => {
+      const r = await signInSSO(page, plan, fns, {
+        profile: "me@example.org",
+        ...providersFor(undefined, { sso_providers: ["google"] }),
+        policy: ALLOW,
+      });
+      assertEquals(r.ok, false, JSON.stringify(r));
+      assert(!r.steps.some((x) => /sso\/(clicked|native-click)/.test(x)), JSON.stringify(r.steps));
+      assertEquals(new URL(page.url()).hostname, "demo.test");
+    }, { "/login/github/": gh });
+    // sign_up on: the one GitHub button is pressed once; GitHub asks for a password, which is the person's (never typed)
+    await onLogin(GITHUB_ONLY, async (page, fns) => {
+      const r = await signInSSO(page, plan, fns, {
+        profile: "me@example.org",
+        ...providersFor(undefined),
+        policy: ALLOW,
+      });
+      assertEquals([r.ok, r.reason], [false, "provider-password"], JSON.stringify(r));
+      assertEquals(r.steps.filter((x) => /sso\/clicked/.test(x)).length, 1, JSON.stringify(r.steps));
+      assertEquals(
+        await page.evaluate(() => (document.querySelector("input[type=password]") as HTMLInputElement).value),
+        "",
+      );
+    }, { "/login/github/": gh });
+  },
+});
+
+pwTest({
+  name:
+    "playwright sign-in: a page whose only way in is an emailed link says the setting (or the missing sender), not no-route; a bot-check page that stays is a captcha stop; nothing is pressed on either",
+  ignore: !HAVE,
+  async fn() {
+    await onLogin(MAGIC_ONLY, async (page, fns) => {
+      assertEquals(await page.evaluate(emailOnlyPage), true);
+      // the recipe names the sender, magic_links is off: the setting
+      const r = await signInSSO(page, plan, fns, {
+        profile: "me@example.org",
+        ...providersFor(undefined),
+        policy: { ...ALLOW },
+        mail: { from: "demo.test" },
+      });
+      assertEquals([r.ok, r.route, r.reason], [false, "email-code", "policy"], JSON.stringify(r));
+      assertEquals(
+        await page.evaluate(() => (document.querySelector("input[type=email]") as HTMLInputElement).value),
+        "",
+      );
+      // (with sign_up on, the site's own sign-up page got its one look first: the same email-only form)
+      assert(["/login", "/users/sign-up"].includes(new URL(page.url()).pathname), page.url());
+    }, { "/users/sign-up": MAGIC_UP });
+    await onLogin(MAGIC_ONLY, async (page, fns) => {
+      const r = await signInSSO(page, plan, fns, {
+        profile: "me@example.org",
+        ...providersFor(undefined),
+        policy: ALLOW,
+      });
+      assertEquals([r.ok, r.reason], [false, "email-code-unconfigured"], JSON.stringify(r));
+    }, { "/users/sign-up": MAGIC_UP });
+    // a page with a provider button beside its email field is not this
+    await onLogin(`${MAGIC_ONLY}<button>Continue with Apple</button>`, async (page) => {
+      assertEquals(await page.evaluate(emailOnlyPage), false);
+    });
+    await onLogin(CF, async (page, fns) => {
+      assertEquals(await page.evaluate(securityCheckPage), true);
+      const r = await signInSSO(page, plan, fns, {
+        profile: "me@example.org",
+        ...providersFor(undefined),
+        policy: ALLOW,
+      });
+      assertEquals([r.ok, r.reason], [false, "captcha"], JSON.stringify(r));
+      assertEquals(new URL(page.url()).pathname, "/login");
+    });
+    // an ordinary sign-in page that merely loads the bot-check script is not one
+    await onLogin(`${SITE_LOGIN}<script src="/cdn-cgi/challenge-platform/x.js"></script>`, async (page) => {
+      assertEquals(await page.evaluate(securityCheckPage), false);
+    });
+  },
+});
+
+// ---- a provider press with "no effect" (Apify on a slow Mac, DeepSeek; 2026-12-19) ----
+import { GSI_BUTTON, popupWatch } from "../../tools/pw_signin.ts";
+
+// deno-lint-ignore no-explicit-any
+async function withProvider(
+  login: string,
+  fn: (page: any, fns: any) => Promise<void>,
+  o: { gsi?: string; slowMs?: number } = {},
+) {
+  const dir = await Deno.makeTempDir({ prefix: "keystand-pw-" });
+  const s = await launchFresh(dir);
+  try {
+    // deno-lint-ignore no-explicit-any
+    const ctx = (s.page as any).context();
+    // deno-lint-ignore no-explicit-any
+    const html = (b: string) => (r: any) => r.fulfill({ status: 200, contentType: "text/html", body: b });
+    await ctx.route("https://demo.test/login", html(login));
+    await ctx.route("https://demo.test/keys", html(KEYS));
+    // the popup's first page is the site's own redirect page: it shows the provider only after a while
+    await ctx.route(
+      "https://demo.test/oauth/start",
+      html(
+        `<!doctype html><title>Redirecting</title><p>Redirecting</p><script>setTimeout(() => location = 'https://accounts.google.com/v3/signin/accountchooser', ${
+          o.slowMs ?? 6000
+        })</script>`,
+      ),
+    );
+    await ctx.route(
+      "https://demo.test/oauth/done",
+      html(
+        `<!doctype html><title>Done</title><script>try { opener.postMessage('signed-in', '*') } catch (_) {} setTimeout(() => window.close(), 300)</script>`,
+      ),
+    );
+    await ctx.route(
+      "https://accounts.google.com/v3/signin/accountchooser",
+      html(
+        `<!doctype html><title>Choose an account</title><h1>Choose an account</h1><ul><li><div role=link tabindex=0 data-identifier="me@example.org"
+        onclick="location='https://demo.test/oauth/done'">Someone me@example.org</div></li></ul>`,
+      ),
+    );
+    if (o.gsi) await ctx.route("https://accounts.google.com/gsi/button**", html(o.gsi));
+    await s.page.goto("https://demo.test/login");
+    await fn(s.page, await loadSigninFns(`${ROOT}/extension`));
+  } finally {
+    await s.close();
+    await Deno.remove(dir, { recursive: true }).catch(() => {});
+  }
+}
+
+pwTest({
+  name:
+    "playwright sign-in: a provider popup that shows the provider only seconds after the press is still followed (it used to end sso-no-effect)",
+  ignore: !HAVE,
+  async fn() {
+    const login = `<!doctype html><title>Sign in</title><h1>Log in to Demo</h1>
+      <button onclick="window.open('https://demo.test/oauth/start', '_blank', 'width=500,height=600')">Continue with Google</button>
+      <script>addEventListener('message', () => location = '/keys')</script>
+      <button>Continue with GitHub</button>`;
+    await withProvider(login, async (page, fns) => {
+      const r = await signInSSO(page, plan, fns, {
+        profile: "me@example.org",
+        ...providersFor(undefined),
+        policy: ALLOW,
+      });
+      assertEquals(r.ok, true, JSON.stringify(r));
+      assert(r.steps.some((x: string) => x === "provider:google -> chooser/clicked"), JSON.stringify(r.steps));
+      assertEquals(
+        r.steps.filter((x: string) => /sso\/(clicked|native-click)/.test(x)).length,
+        1,
+        JSON.stringify(r.steps),
+      );
+      assertEquals(new URL(page.url()).pathname, "/keys");
+    });
+  },
+});
+
+pwTest({
+  name:
+    "playwright sign-in: Google's own rendered button (a frame) is the site's Google button: one real click, by the same settings; two such frames or sign_in off is nobody's",
+  ignore: !HAVE,
+  async fn() {
+    const frame =
+      `<!doctype html><title>b</title><body style="margin:0"><div role=button tabindex=0 style="width:240px;height:40px"
+      onclick="window.open('https://demo.test/oauth/start', '_blank', 'width=500,height=600')">Sign in with Google</div>
+      <script>addEventListener('message', () => parent.postMessage('signed-in', '*'))</script>`;
+    const gsi =
+      `<iframe src="https://accounts.google.com/gsi/button?client_id=placeholder" style="width:240px;height:40px;border:0"></iframe>`;
+    const login = (n: number) =>
+      `<!doctype html><title>Sign in</title><h1>Log in to Demo</h1>${gsi.repeat(n)}<p>or use your work email</p>
+      <script>addEventListener('message', () => location = '/keys')</script>`;
+    await withProvider(login(1), async (page, fns) => {
+      assertEquals(await page.locator(GSI_BUTTON).count(), 1);
+      const r = await signInSSO(page, plan, fns, {
+        profile: "me@example.org",
+        ...providersFor(undefined),
+        policy: ALLOW,
+      });
+      assertEquals(r.ok, true, JSON.stringify(r));
+      assertEquals(r.steps.filter((x: string) => /sso\/native-click/.test(x)).length, 1, JSON.stringify(r.steps));
+      assert(r.steps.some((x: string) => x === "provider:google -> chooser/clicked"), JSON.stringify(r.steps));
+    }, { gsi: frame, slowMs: 500 });
+    // no policy: nothing is pressed
+    await withProvider(login(1), async (page, fns) => {
+      const r = await signInSSO(page, plan, fns, { profile: "me@example.org", ...providersFor(undefined) });
+      assertEquals(r.ok, false);
+      assert(!r.steps.some((x: string) => /native-click|sso\/clicked/.test(x)), JSON.stringify(r.steps));
+      assertEquals(page.context().pages().length, 1);
+    }, { gsi: frame, slowMs: 500 });
+    // Google is not among the providers the person allows: never pressed
+    await withProvider(login(1), async (page, fns) => {
+      const r = await signInSSO(page, plan, fns, {
+        profile: "me@example.org",
+        ...providersFor(undefined, { sso_providers: ["github"] }),
+        policy: ALLOW,
+      });
+      assertEquals(r.ok, false);
+      assertEquals(page.context().pages().length, 1);
+    }, { gsi: frame, slowMs: 500 });
+    // two such frames: not guessed
+    await withProvider(login(2), async (page, fns) => {
+      const r = await signInSSO(page, plan, fns, {
+        profile: "me@example.org",
+        ...providersFor(undefined),
+        policy: ALLOW,
+      });
+      assertEquals(r.ok, false);
+      assertEquals(page.context().pages().length, 1);
+    }, { gsi: frame, slowMs: 500 });
+  },
+});
+
+pwTest({
+  name:
+    "playwright sign-in: the window.open watch counts calls and blocked ones, never an argument, and puts the page's own back",
+  ignore: !HAVE,
+  async fn() {
+    await withProvider(`<!doctype html><title>x</title><h1>x</h1>`, async (page) => {
+      await page.evaluate(() => {
+        // deno-lint-ignore no-explicit-any
+        (window as any).__real = window.open = (() => null) as any; // a blocked popup answers null
+      });
+      await page.evaluate(`(${popupWatch.toString()})("on")`);
+      await page.evaluate(() => (window.open("https://demo.test/secret?token=abc"), window.open("about:blank")));
+      const w = await page.evaluate(`(${popupWatch.toString()})("off")`);
+      assertEquals(w, { calls: 2, blocked: 2 });
+      // deno-lint-ignore no-explicit-any
+      assertEquals(await page.evaluate(() => window.open === (window as any).__real), true);
+      assertEquals(await page.evaluate(`(${popupWatch.toString()})("off")`), null);
+    });
+  },
+});
+
 pwTest({
   name:
     "playwright sign-in: an account chooser that ignores the press is pressed once, then the run stops with chooser-no-effect (GitBook: 28 presses, five minutes)",

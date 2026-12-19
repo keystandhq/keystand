@@ -875,6 +875,62 @@ document.body.insertAdjacentHTML('beforeend','<div role=dialog aria-modal=true a
   },
 });
 
+// Doppler, 2026-12-19: the run was on the keys page (the reader was sure) and the recipe's second click, a tab on the way
+// there, was not on this account's page: the get ended "click target not found" with the create button in front of it.
+const TOKENS_PAGE = `<h1>Tokens</h1>
+<table><tbody><tr><td>ci</td><td>dp.pt.••••••••</td><td>Created Nov 2</td><td><button>Delete</button></td></tr></tbody></table>
+<button id=open onclick="document.getElementById('form').style.display='block'">Create a personal token</button>
+<div id=form style="display:none"><input name=keyName placeholder="Token name"><button id=submit>Submit</button></div>`;
+
+pwTest({
+  name:
+    "target not found: a leading click that only leads to the keys page is passed over when the page already is the keys page; a step that picks a scope is not, and after a pass nothing is pressed under other words",
+  ignore: !HAVE,
+  async fn() {
+    const steps = (second: string, opener = "Create a personal token") =>
+      plan([click("Tokens"), click(second), click(opener), mint("Submit")]);
+    const NAV = `<nav><a href="#">Tokens</a></nav>`;
+    await withSite({ "/keys": `${REC}${NAV}${TOKENS_PAGE}` }, async (page) => {
+      const r = await runPlan(page, steps("Personal Personal"), {
+        mode: "canary",
+        stepTimeoutMs: 2000,
+        engineLoop: SHADOW(),
+      });
+      assertEquals([r.status, r.error], ["canary-ok", undefined], JSON.stringify(r.log));
+      assertEquals(await clicksOf(page), ["Tokens", "Create a personal token"]);
+      assert(r.pressWhy?.includes("step=1 why=not-found alt=nav-passed"), JSON.stringify(r.pressWhy));
+    });
+    // a step that picks something for the key is never passed over: the run fails where it did, nothing more is pressed
+    await withSite({ "/keys": `${REC}${NAV}${TOKENS_PAGE}` }, async (page) => {
+      const r = await runPlan(page, steps("Read-only"), { mode: "canary", stepTimeoutMs: 2000, engineLoop: SHADOW() });
+      assertEquals(r.status, "error");
+      assert(/step 1: click target not found/.test(r.error ?? ""), r.error);
+      assertEquals(await clicksOf(page), ["Tokens"]);
+    });
+    // after a pass, the recipe's own opener must be there as written: another wording of "create" is not pressed
+    await withSite({ "/keys": `${REC}${NAV}${TOKENS_PAGE}` }, async (page) => {
+      const r = await runPlan(page, steps("Personal Personal", "Generate service token"), {
+        mode: "canary",
+        stepTimeoutMs: 2000,
+        engineLoop: SHADOW(),
+      });
+      assertEquals(r.status, "error");
+      assert(/step 2: click target not found/.test(r.error ?? ""), r.error);
+      assertEquals(await clicksOf(page), ["Tokens"]);
+    });
+    // not the keys page (a home page with the same missing step): nothing is passed over
+    await withSite({ "/keys": `${REC}${NAV}<h1>Home</h1><button>Docs</button>` }, async (page) => {
+      const r = await runPlan(page, steps("Personal Personal"), {
+        mode: "canary",
+        stepTimeoutMs: 2000,
+        engineLoop: SHADOW(),
+      });
+      assertEquals(r.status, "error");
+      assert(/step 1: click target not found/.test(r.error ?? ""), r.error);
+    });
+  },
+});
+
 // ---- several new key-like strings after the create click (Astra on 1.0.44, 2026-12-19) ----
 // The create dialog shows a client id, a client secret and the token made of them, joined by colons. All values fake.
 const SEV_ID = "fakeFAKEfakeFAKEfakeFAKE";

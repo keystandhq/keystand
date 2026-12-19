@@ -15,7 +15,7 @@ export type AltRule = "same-words" | "create-synonym" | "create-bare" | "keys-na
 export type Alt =
   | { act: "press"; node: SnapNode; rule: AltRule }
   /** nothing to press: what the step is for is already on the screen */
-  | { act: "skip"; rule: "form-open" | "already-there" };
+  | { act: "skip"; rule: "form-open" | "already-there" | "nav-passed" };
 
 /** Never an alternative, whatever else fits: what removes or changes a key. */
 export const ALT_DESTRUCTIVE =
@@ -26,6 +26,12 @@ const ALT_NEVER =
 const VERB = /\b(create|generate|new|add|make|issue|get)\b|^\W*\+/i;
 const BARE_VERB = /^\W*(create|generate|new|add)( new)?\W*$/i;
 const PRESS_ROLES = new Set(["button", "link", "menuitem", "tab"]);
+/** A step whose words pick something for the key (a scope, a role, an expiry) is never passed over: without it the key
+ * would be made with whatever the site defaults to. */
+export const ALT_CHOICE =
+  /\b(read|write|scopes?|permissions?|admin|owner|roles?|full|all|only|restricted|limited|expir\w*|never|days?|weeks?|months?|years?|hours?|members?|production|live|test|sandbox)\b|\d/i;
+/** How sure the reader must be that this is the keys page before a leading step is passed over. */
+export const NAV_PASSED_CONF = 0.9;
 /** Screens where nothing is pressed in place of the recipe's control: a person's, the sign-in routine's, the key's own. */
 const HANDS_OFF: ReadonlySet<ScreenKind> = new Set<ScreenKind>([
   "captcha",
@@ -60,11 +66,16 @@ export function intentOf(want: string[]): "opener" | "nav" | "plain" {
 }
 
 /** The one control to press in place of a click target that is not there, or the step is already done, or null.
- * `want`: the words of the step's own locators. `mint`: the words of the recipe's create step. */
+ * `want`: the words of the step's own locators. `mint`: the words of the recipe's create step.
+ * `lead`: the step is one of the recipe's leading clicks that only lead to the keys page (run.ts `leadClick`: before any
+ * fill, select or create, and not the click right before them, which opens the form). Such a step whose control is not
+ * there while the page IS the keys page, for sure, is passed over (`nav-passed`): the menu it opens is not needed here.
+ * `exact`: a leading step was passed over earlier in this run, so nothing is pressed under OTHER words any more (only the
+ * same words written another way): the recipe's own opener and create step must be there as written. */
 export function altFor(
   snap: Snap,
   want: string[],
-  o: { mint?: string[] } = {},
+  o: { mint?: string[]; lead?: boolean; exact?: boolean } = {},
   vd: Verdict = classifyScreen(snap),
 ): Alt | null {
   want = want.map((w) => w.trim()).filter((w) => w.length > 1 && w.length <= 80);
@@ -93,6 +104,7 @@ export function altFor(
     const near = xs.filter((n) => nouns.has(nounOf(n.name)));
     return near.length === 1 ? near[0] : null;
   };
+  if (o.exact) return null;
   if (intent === "opener") {
     // the form the button opens is already showing: the step is done
     if (form && vd.conf >= 0.8) return { act: "skip", rule: "form-open" };
@@ -119,5 +131,11 @@ export function altFor(
     const hit = navs.length ? one(navs) : null;
     return hit ? { act: "press", node: hit, rule: "keys-nav" } : null;
   }
+  // a leading click with plain words ("Access", "Personal", a menu on the way): passed over only on the keys page itself,
+  // read with certainty, with no dialog up, and never when its words choose something for the key
+  if (
+    o.lead && vd.kind === "keys-page" && vd.conf >= NAV_PASSED_CONF && !f.dialog &&
+    !want.some((w) => ALT_CHOICE.test(w.replace(/[_-]+/g, " ")))
+  ) return { act: "skip", rule: "nav-passed" };
   return null;
 }

@@ -111,7 +111,8 @@ Deno.test("pwMint: the job goes in on stdin, the key comes back once, the child 
   assertEquals(seen.cwd, "/opt/ks");
   const job = JSON.parse(seen.stdin!);
   assertEquals(job.site, "groq");
-  // only the sign-in part of the policy goes to the runner (no approvals, no provider lists)
+  // only the sign-in part of the policy goes to the runner (no approvals). `sso_providers` goes too since 2026-12-19: the
+  // runner now tries GitHub and Microsoft for a recipe that names no provider, and the person's list must narrow that
   assertEquals(Object.keys(job.policy).sort(), [
     "accept_terms",
     "age_confirmed",
@@ -120,6 +121,7 @@ Deno.test("pwMint: the job goes in on stdin, the key comes back once, the child 
     "magic_links",
     "sign_in",
     "sign_up",
+    "sso_providers",
   ]);
   assertEquals(job.policy.sign_in, true);
   assertEquals(job.policy.sign_up, false);

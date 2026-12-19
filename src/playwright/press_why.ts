@@ -55,6 +55,46 @@ export function whyNotInPage(e: Element): Promise<string> {
   });
 }
 
+/** What gave a control `pointer-events: none`, in one fixed word (the value is inherited, so the control's own style does
+ * not say who set it):
+ * - `self`: the control itself, or something inside the button, link or label it belongs to: a decoration; the real
+ *   control it belongs to is pressed (markAssociated).
+ * - `dialog`: a dialog is open that the control is not in (the page behind a modal): the dialog wants its answer first.
+ *   Nothing is pressed through it and waiting does not help.
+ * - `page`: a wrapper around it (the `inert` attribute counts): the page holds that part while it loads, saves or
+ *   animates. It is waited for, up to a bound, and pressed only once the page lets go.
+ * - `no`: it takes the pointer now. */
+export const HELD_BY = ["self", "dialog", "page", "no"] as const;
+export type HeldBy = (typeof HELD_BY)[number];
+
+/** In the page: who holds the control (see HELD_BY). Reads styles and roles only, no text. Self-contained. */
+export function heldByInPage(e: Element): string {
+  if (!e.isConnected) return "no";
+  const none = (x: Element) => getComputedStyle(x).pointerEvents === "none";
+  const inert = e.closest("[inert]");
+  if (!none(e) && !inert) return "no";
+  const shown = (x: Element) => {
+    const r = x.getBoundingClientRect(), c = getComputedStyle(x);
+    return r.width > 1 && r.height > 1 && c.visibility !== "hidden" && c.display !== "none" && c.opacity !== "0";
+  };
+  for (
+    const d of Array.from(
+      document.querySelectorAll('dialog[open], [role=dialog], [role=alertdialog], [aria-modal="true"]'),
+    )
+  ) {
+    if (!d.contains(e) && shown(d) && !none(d)) return "dialog";
+  }
+  if (inert) return "page";
+  // the outermost element in the chain that has the value (its parent takes the pointer): who set it
+  let top: Element = e;
+  for (let p = e.parentElement; p && none(p); p = p.parentElement) top = p;
+  if (top === e) return "self";
+  const own = e.closest(
+    "button, a[href], label, [role=button], [role=menuitem], [role=tab], [role=checkbox], [role=switch]",
+  );
+  return own && own !== e && (own === top || top.contains(own) === false) ? "self" : "page";
+}
+
 /** In the page: mark the real control behind a decoration that cannot take the pointer (a label's own input or button, the
  * button or link an inert icon or span sits in). Returns whether one was marked (`data-ks-press="1"`). Self-contained. */
 export function markAssociated(e: Element): boolean {

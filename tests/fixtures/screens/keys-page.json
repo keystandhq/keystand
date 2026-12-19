@@ -72,6 +72,19 @@
         "[1] button \"Add credential\"",
         "[2] link \"Back to project\""
       ]
+    },
+    {
+      "name": "doppler-like: tokens list with its create button, the recipe's tab not there",
+      "host": "dashboard.example.test",
+      "path": "/workplace/tokens",
+      "lines": [
+        "[1] link \"Projects\"",
+        "[2] link \"Tokens\"",
+        "heading \"Tokens\"",
+        "row \"ci <masked> Created Nov 2\"",
+        "[3] button \"Create a personal token\"",
+        "[4] button \"Delete\""
+      ]
     }
   ]
 }
