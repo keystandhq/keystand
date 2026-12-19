@@ -10,6 +10,7 @@ import { FAKE_TOOLS, writeWrapper } from "./_fakes.ts";
 import { startHelper } from "../../src/helper/server.ts";
 import { golden } from "./_golden.ts";
 import { ENV_WARNING } from "../../src/helper/stores/env_file.ts";
+import { machineLabel } from "../../src/core/facts.ts";
 
 allowTestRoots();
 type Obj = Record<string, any>;
@@ -328,6 +329,8 @@ export function dropOpVault(s: string): string {
  * `--expiring` windows answer the same on any day; the date is put back to the frozen one in the output. */
 export const EXPIRY_K = new Date(Date.now() + 4 * 86400_000).toISOString().slice(0, 10);
 
+const MACHINE = machineLabel();
+
 export function normText(s: string, w: World): string {
   return oldWords(dropEnvWarning(s)).replaceAll(EXPIRY_K, "2026-12-12").replace(
     /^keystand: first time on this machine\?.*\n/m,
@@ -338,6 +341,9 @@ export function normText(s: string, w: World): string {
     .replace(/\[(?:expires in \d+d|EXPIRED)\]/g, "[<expiry>]")
     .replace(/\bexpires in \d+d \(/g, "expires in <n>d (") // the expiring list's countdown (the date stays)
     .replaceAll(w.base, "<base>")
+    // the goldens were frozen on the maintainer's other Mac: every machine's own label reads the same
+    .replaceAll("Indraneels-MacBook-Pro-2", "<machine>")
+    .replaceAll(MACHINE, "<machine>")
     // the list's perms bracket says what it is since 2026-12-15 ("[perms: ...]", "not recorded" for "perms ?")
     .replace(
       /(-> \S+ {2})\[(?!perms: )([^\]]*)\]/g,
