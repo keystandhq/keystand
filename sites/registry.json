@@ -1976,6 +1976,67 @@
         "https://app.windmill.dev/openapi.html",
         "recipes/windmill.json (starter; needs a re-learn)"
       ]
+    },
+    "gitbook": {
+      "domains": [
+        "gitbook.com"
+      ],
+      "reviewed": "2026-12-19",
+      "evidence": [
+        "https://developer.gitbook.com/gitbook-api/authentication",
+        "recipes/gitbook.json (docs-only; not yet replayed)"
+      ]
+    },
+    "crowdin": {
+      "domains": [
+        "crowdin.com"
+      ],
+      "reviewed": "2026-12-19",
+      "evidence": [
+        "https://developer.crowdin.com/api/v2/",
+        "recipes/crowdin.json (docs-only; not yet replayed)"
+      ]
+    },
+    "onesignal": {
+      "domains": [
+        "onesignal.com"
+      ],
+      "reviewed": "2026-12-19",
+      "evidence": [
+        "https://documentation.onesignal.com/docs/en/keys-and-ids",
+        "recipes/onesignal.json (docs-only; not yet replayed)"
+      ]
+    },
+    "tolgee": {
+      "domains": [
+        "tolgee.io"
+      ],
+      "reviewed": "2026-12-19",
+      "evidence": [
+        "https://docs.tolgee.io/api",
+        "recipes/tolgee.json (docs-only; not yet replayed)"
+      ]
+    },
+    "prefect": {
+      "domains": [
+        "prefect.cloud",
+        "prefect.io"
+      ],
+      "reviewed": "2026-12-19",
+      "evidence": [
+        "https://docs.prefect.io/v3/api-ref/rest-api",
+        "recipes/prefect.json (docs-only; not yet replayed)"
+      ]
+    },
+    "rollbar": {
+      "domains": [
+        "rollbar.com"
+      ],
+      "reviewed": "2026-12-19",
+      "evidence": [
+        "https://docs.rollbar.com/reference/list-all-items",
+        "recipes/rollbar.json (docs-only; not yet replayed)"
+      ]
     }
   }
 }
