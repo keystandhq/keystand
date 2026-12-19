@@ -4770,13 +4770,13 @@
       ],
       "blockers": [],
       "humanSteps": [
-        "Create a Windmill Cloud account and stay signed in, then create the token once by hand or after the recipe is re-learned. Recipe is a starter, not recorded."
+        "Stay signed in to Google or GitHub in the paired Chrome; Keystand signs up, makes a workspace if asked and creates the token. Learned with Muse, not yet replayed."
       ],
       "checked": [
         {
           "by": "live-run",
           "date": "2026-12-19",
-          "result": "Muse made and deleted a token but the recipe did not compile; no Keystand run"
+          "result": "Muse signed up, made a token and deleted it; the recipe is from the recording, no Keystand run"
         }
       ]
     },
@@ -4895,6 +4895,129 @@
           "by": "public-page",
           "date": "2026-12-08",
           "result": "login and signup: Google, GitHub, email + password; reCAPTCHA notice"
+        }
+      ]
+    },
+    "magichour": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to Google in the paired Chrome; Keystand signs up and creates the key. Learned with Muse, not yet proven start to revoke."
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-19",
+          "result": "Muse signed up with Google, made a key and deleted it; a dev-script get minted a key and a dev revoke ended 'key list did not load'; Keystand has not run it end to end"
+        }
+      ]
+    },
+    "ai21": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google",
+        "github"
+      ],
+      "signUp": [
+        "google",
+        "github"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to Google or GitHub in the paired Chrome; Keystand signs up and creates the key. Learned with Muse, not yet proven start to revoke."
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-19",
+          "result": "Muse made a key on app.ai21.com and deleted it; studio.ai21.com redirects to the marketing site; a dev-script get failed; Keystand has not run it end to end"
+        }
+      ]
+    },
+    "respan": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to Google in the paired Chrome; Keystand creates the key. Sign-up is not yet tested. Learned with Muse."
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-19",
+          "result": "Muse made a key and deleted it; a dev-script get minted a key, the check passed and a dev revoke revoked it on an account that already existed (sign-up not tested); Keystand has not run it end to end"
+        }
+      ]
+    },
+    "scrapegraphai": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to Google in the paired Chrome; Keystand signs up and creates the key.",
+        "Keystand answers the first-time role and size questions and ticks the Terms box if settings allow. Learned with Muse, not yet proven start to revoke."
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-19",
+          "result": "Muse signed up with Google, made a key and deleted it and the account was deleted; a dev-script get minted a key and its check passed; a dev revoke failed 'no result'; Keystand has not run it end to end"
+        }
+      ]
+    },
+    "tally": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to Google in the paired Chrome; Keystand signs up, answers the first-time questions and creates the key. Learned with Muse, not yet proven start to revoke."
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-19",
+          "result": "Muse signed up with Google, made a key and deleted it; a dev revoke matched no row for the recorded selector; Keystand has not run it end to end"
+        }
+      ]
+    },
+    "nocodb": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to Google in the paired Chrome; Keystand signs up and creates the token. The route to the tokens page is not proven. Learned with Muse."
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-19",
+          "result": "Muse signed up with Google, made a token and deleted it; Keystand has not run it"
         }
       ]
     }

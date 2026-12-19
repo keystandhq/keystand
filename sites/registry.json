@@ -1974,7 +1974,67 @@
       "reviewed": "2026-12-19",
       "evidence": [
         "https://app.windmill.dev/openapi.html",
-        "recipes/windmill.json (starter; needs a re-learn)"
+        "recipes/windmill.json (from a Muse recording; docs-only; not yet replayed)"
+      ]
+    },
+    "magichour": {
+      "domains": [
+        "magichour.ai"
+      ],
+      "reviewed": "2026-12-19",
+      "evidence": [
+        "https://docs.magichour.ai/get-started/authentication",
+        "recipes/magichour.json (docs-only; not yet replayed)"
+      ]
+    },
+    "ai21": {
+      "domains": [
+        "ai21.com"
+      ],
+      "reviewed": "2026-12-19",
+      "evidence": [
+        "https://docs.ai21.com/docs/create-api-key",
+        "recipes/ai21.json (docs-only; not yet replayed)"
+      ]
+    },
+    "respan": {
+      "domains": [
+        "respan.ai"
+      ],
+      "reviewed": "2026-12-19",
+      "evidence": [
+        "https://gateway.respan.ai/v1/models",
+        "recipes/respan.json (docs-only; not yet replayed)"
+      ]
+    },
+    "scrapegraphai": {
+      "domains": [
+        "scrapegraphai.com"
+      ],
+      "reviewed": "2026-12-19",
+      "evidence": [
+        "https://docs.scrapegraphai.com",
+        "recipes/scrapegraphai.json (docs-only; not yet replayed)"
+      ]
+    },
+    "tally": {
+      "domains": [
+        "tally.so"
+      ],
+      "reviewed": "2026-12-19",
+      "evidence": [
+        "https://developers.tally.so/api-reference/api-keys",
+        "recipes/tally.json (docs-only; not yet replayed)"
+      ]
+    },
+    "nocodb": {
+      "domains": [
+        "nocodb.com"
+      ],
+      "reviewed": "2026-12-19",
+      "evidence": [
+        "https://nocodb.com/docs/apis/authentication",
+        "recipes/nocodb.json (docs-only; not yet replayed)"
       ]
     }
   }
