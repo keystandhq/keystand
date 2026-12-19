@@ -287,9 +287,9 @@ does them; the Playwright runner keeps the same recipe rules itself ([browser-ba
   (not a link, not in the nav) inside one form is pressed once (a lost answer after the press is uncertain, never
   repeated); the row must then be gone from the keys list itself (an empty page elsewhere proves nothing).
 - **Revoke: emailed confirmation (decided 2026-12-19 by the maintainer: a delete may finish with an emailed
-  confirmation, read as narrowly as a sign-in code).** _Status: built on the maintainer's request ("it needs that in the
-  recipe", after Gcore emailed a key-deletion confirmation); it widens the mail rule below from sign-in to revoke, so it
-  needs his explicit yes before it is released._ A recipe says so with
+  confirmation, read as narrowly as a sign-in code).** The maintainer asked for it ("it needs that in the recipe", after
+  Gcore emailed a key-deletion confirmation) and approved it ("Yes i approve"); it widens the mail rule below from
+  sign-in to revoke, and to nothing else. A recipe says so with
   `revoke.emailConfirm {from, kind: "link" | "code",
   subjectRe?, since: "press"?, button?}`
   (`src/core/recipe/email_confirm.ts`; engine 15, Playwright only: the feed does not serve it to an older engine and the
@@ -416,9 +416,9 @@ does them; the Playwright runner keeps the same recipe rules itself ([browser-ba
   paste box; `POST /manual` (extension origin only) validates prefix, key pattern and `check`, then delivers, replacing
   the pending ledger row. A popup run (no job token) that fails at or past the mint gets no paste box: it points to
   `keystand add <site> --browser`. Recipes taught in the popup stay in that browser.
-- A delete's emailed confirmation (`revoke.emailConfirm`, decided 2026-12-19 by the maintainer; pending his explicit yes
-  before release) is read by the same readers under the same rules as the sign-in mail in the next item, and by nothing
-  else: see "Revoke: emailed confirmation" above.
+- A delete's emailed confirmation (`revoke.emailConfirm`, decided 2026-12-19 by the maintainer) is read by the same
+  readers under the same rules as the sign-in mail in the next item, and by nothing else: see "Revoke: emailed
+  confirmation" above.
 - Never drive sensitive tabs (mail, banking, brokerage, calendar) beyond what a task needs. The `gmailCode` step only
   reads the profile's own Gmail search page for a verification code (and the magic-link route only the newest message
   from the recipe's sender; with no sender named, the email-code route reads only the search result rows after its own
