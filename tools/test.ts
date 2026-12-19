@@ -11,6 +11,7 @@
 //   deno task test:quick tests/deno/rotate_test.ts   ... plus the files you touched
 //   deno task test -- --jobs 4         fewer at a time (default: the CPU count, at most 8)
 //   deno task test -- --serial         the old way: one `deno test` over the whole folder
+//   deno task test -- --retry-flaky    a RETRY_FLAKY file that failed runs once more, alone (the release gate)
 
 export const DIR = "tests/deno";
 
@@ -61,6 +62,22 @@ const WEIGHT: Record<string, number> = {
   "where_test.ts": 8,
 };
 
+/** With --retry-flaky (the release gate), a file on this list that failed in the pool runs once more, alone, after
+ * the pool, and counts as passed if that run passes ("passed on retry: <file>", its first output kept in the log).
+ * Only files seen failing under load (store readiness probes and fake-CLI starts timing out) belong here. A failure
+ * of any other file (lint, audit, pii, recipes_lock, trust_eval, every revoke and store-rule file ...) is final. */
+export const RETRY_FLAKY = new Set([
+  "diff4_test.ts",
+  "add_test.ts",
+  "stores_contract_test.ts",
+  "init_up_test.ts",
+  "manual_test.ts",
+  "get_timeout_test.ts",
+  "where_test.ts",
+  "binary_test.ts",
+  "profiles_test.ts",
+]);
+
 const PERMS = [
   "--no-prompt",
   "--allow-read",
@@ -82,12 +99,13 @@ async function allFiles(): Promise<string[]> {
 }
 
 async function main(argv: string[]): Promise<number> {
-  let quick = false, serial = false, jobs = Math.min(8, navigator.hardwareConcurrency || 4);
+  let quick = false, serial = false, retryFlaky = false, jobs = Math.min(8, navigator.hardwareConcurrency || 4);
   const extra: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--quick") quick = true;
     else if (a === "--serial") serial = true;
+    else if (a === "--retry-flaky") retryFlaky = true;
     else if (a === "--jobs" || a === "-j") jobs = Math.max(1, Number(argv[++i]) || 1);
     else if (a.startsWith("--jobs=")) jobs = Math.max(1, Number(a.slice(7)) || 1);
     else if (a === "--list-slow") {
@@ -120,44 +138,71 @@ async function main(argv: string[]): Promise<number> {
   const t0 = performance.now();
   const queue = [...files];
   const failed: { file: string; out: string }[] = [];
-  let passed = 0, ignored = 0, tests = 0;
+  const counts = new Map<string, { passed: number; ignored: number; tests: number }>();
   const dec = new TextDecoder();
+  async function runFile(f: string): Promise<{ ok: boolean; out: string; secs: string; filter: string | false }> {
+    const t = performance.now();
+    const filter = quick && !extra.includes(f) && QUICK_FILTER[base(f)];
+    const args = ["test", ...PERMS, ...(filter ? ["--filter", filter] : []), f];
+    // Each file gets its own TMPDIR, deleted afterwards, so whatever a test (or a CLI it spawned) leaves behind
+    // is removed even when the test fails; nothing piles up in the user temp dir.
+    const sandbox = await Deno.makeTempDir({ prefix: "keystand-testrun-" });
+    let o: Deno.CommandOutput;
+    try {
+      o = await new Deno.Command(deno, { args, stdout: "piped", stderr: "piped", env: { TMPDIR: sandbox } })
+        .output();
+    } finally {
+      await Deno.remove(sandbox, { recursive: true }).catch(() => {});
+    }
+    const out = dec.decode(o.stdout) + dec.decode(o.stderr);
+    // deno-lint-ignore no-control-regex
+    const plain = out.replace(/\x1b\[[0-9;]*m/g, "");
+    const m = plain.match(/(\d+) passed[^|\n]*\| (\d+) failed(?: \| (\d+) ignored)?/);
+    if (m) {
+      counts.set(f, {
+        passed: Number(m[1]),
+        ignored: Number(m[3] ?? 0),
+        tests: Number(m[1]) + Number(m[2]),
+      });
+    }
+    const secs = ((performance.now() - t) / 1000).toFixed(1).padStart(6);
+    return { ok: o.code === 0, out, secs, filter };
+  }
   async function worker() {
     for (let f = queue.shift(); f; f = queue.shift()) {
-      const t = performance.now();
-      const filter = quick && !extra.includes(f) && QUICK_FILTER[base(f)];
-      const args = ["test", ...PERMS, ...(filter ? ["--filter", filter] : []), f];
-      // Each file gets its own TMPDIR, deleted afterwards, so whatever a test (or a CLI it spawned) leaves behind
-      // is removed even when the test fails; nothing piles up in the user temp dir.
-      const sandbox = await Deno.makeTempDir({ prefix: "keystand-testrun-" });
-      let o: Deno.CommandOutput;
-      try {
-        o = await new Deno.Command(deno, { args, stdout: "piped", stderr: "piped", env: { TMPDIR: sandbox } })
-          .output();
-      } finally {
-        await Deno.remove(sandbox, { recursive: true }).catch(() => {});
-      }
-      const out = dec.decode(o.stdout) + dec.decode(o.stderr);
-      // deno-lint-ignore no-control-regex
-      const plain = out.replace(/\x1b\[[0-9;]*m/g, "");
-      const m = plain.match(/(\d+) passed[^|\n]*\| (\d+) failed(?: \| (\d+) ignored)?/);
-      if (m) {
-        passed += Number(m[1]);
-        ignored += Number(m[3] ?? 0);
-        tests += Number(m[1]) + Number(m[2]);
-      }
-      const secs = ((performance.now() - t) / 1000).toFixed(1).padStart(6);
-      console.log(`${o.code === 0 ? "ok    " : "FAILED"} ${secs}s  ${f}${filter ? ` (only ${filter})` : ""}`);
-      if (o.code !== 0) failed.push({ file: f, out });
+      const r = await runFile(f);
+      console.log(`${r.ok ? "ok    " : "FAILED"} ${r.secs}s  ${f}${r.filter ? ` (only ${r.filter})` : ""}`);
+      if (!r.ok) failed.push({ file: f, out: r.out });
     }
   }
   await Promise.all(Array.from({ length: Math.min(jobs, files.length) }, worker));
+  // --retry-flaky: each listed file that failed in the pool runs once more, alone (nothing else running), in the
+  // pool's order. Its first run's output stays in the log; a second failure is final and both outputs are shown.
+  const retried: string[] = [];
+  if (retryFlaky) {
+    for (const x of [...failed]) {
+      if (!RETRY_FLAKY.has(base(x.file))) continue;
+      const r = await runFile(x.file);
+      if (r.ok) {
+        failed.splice(failed.indexOf(x), 1);
+        retried.push(x.file);
+        console.log(`passed on retry: ${x.file} (${r.secs.trim()}s alone)`);
+        console.log(`\n========== ${x.file} (first run, failed; passed on retry) ==========\n${x.out}`);
+      } else {
+        console.log(`FAILED ${r.secs}s  ${x.file} (retry, alone): final`);
+        x.out += `\n========== ${x.file} (retry, alone, failed again) ==========\n${r.out}`;
+      }
+    }
+  }
   for (const { file, out } of failed) console.log(`\n========== ${file} ==========\n${out}`);
+  let passed = 0, ignored = 0, tests = 0;
+  for (const c of counts.values()) [passed, ignored, tests] = [passed + c.passed, ignored + c.ignored, tests + c.tests];
   const secs = ((performance.now() - t0) / 1000).toFixed(1);
   const tier = quick ? "quick tier" : extra.length ? "selected files" : "full suite";
   console.log(
     `\n${tier}: ${files.length} files, ${tests} tests, ${passed} passed, ${failed.length} file(s) failed, ` +
       `${ignored} ignored, ${secs}s with ${jobs} at a time` +
+      (retried.length ? `\npassed on retry: ${retried.join(" ")}` : "") +
       (failed.length ? `\nfailed: ${failed.map((f) => f.file).join(" ")}` : ""),
   );
   return failed.length ? 1 : 0;

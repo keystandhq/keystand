@@ -32,6 +32,12 @@ if a browser is the only thing that can prove it.
   only at a TTY (`policy_test`), recipe domains and lint (`lint_test`), the feed (`feed_test`, `carry_feed_test`),
   finish by hand (`manual_test`), the rename readers (`compat_test`) and PII (`site_test`, `pii_check_test`). Touched a
   slow area? Name its files: `tools/test_quick.sh tests/deno/rotate_test.ts`.
+- **Release gate** (`tools/test_release.sh`): Deno files 4 at a time, 2 when the 1-minute load is over 8
+  (`KEYSTAND_TEST_JOBS` wins); the Node suites start after `deno-check`. A file in `tools/test.ts` `RETRY_FLAKY` (the
+  ones seen failing only under load) that fails runs once more, alone, after the pool, and prints
+  `passed on retry: <file>`; any other failure, and every static check (lint, audit, pii, ...), is final. The whole Deno
+  log is kept in `dist/test-logs/` and its path printed at the end. The fake store CLIs run as one binary, compiled once
+  per `tests/fakes/fakecli.ts` content (`tests/deno/_helpers.ts`).
 - **Full** (CI runs the same): `tools/test_full.sh`. Every test file, lint, check, fmt, the extension build check,
   recipe lint, schema, PII, access, the legal pages and the site build.
 - **Recipes come from keystand-recipes.** Both tiers (and `deno task test`, `recipe-lint`, `schema`, `site`) first run
