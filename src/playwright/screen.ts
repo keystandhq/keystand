@@ -187,7 +187,18 @@ export function tickedTerms(n: SnapNode): boolean {
 }
 /** The way on from a terms box that is ticked: a plain Continue, or the sign-up's own submit. Never "Accept all". */
 export const TERMS_ON =
-  /^(continue|next|confirm|done|finish|get started|(complete|finish|confirm) (sign ?up|registration|your account))$/i;
+  /^(continue|next|confirm|done|finish|get started|(finish|complete) (set ?up|signing up)|(complete|finish|confirm) (sign ?up|registration|your account))$/i;
+/** A terms box the page keeps greyed until its agreement was scrolled through (Valyu's "Read and accept"). */
+export function lockedTerms(n: SnapNode): boolean {
+  return n.role === "checkbox" && n.ticked !== true && n.disabled === true && termsBoxLabel(n.name);
+}
+/** The page's own button that scrolls such an agreement to its end. Pressing it agrees to nothing. */
+export const SCROLL_END = /^(scroll|jump|skip|go) (down )?to (the )?(bottom|end)$/i;
+/** A first-run screen's way into the product, named after the site itself ("Go to Asana" on app.asana.com). */
+export function goToSite(name: string, host: string): boolean {
+  const m = /^(?:go|continue|take me) to (?:my |the )?([a-z0-9][a-z0-9-]{2,30})$/i.exec(name.trim());
+  return !!m && host.toLowerCase().split(".").includes(m[1].toLowerCase());
+}
 
 // ---------- the question model ----------
 export type Topic = "referral" | "use-case" | "role" | "team-size" | "experience" | "opinion" | "person" | "other";
@@ -385,6 +396,10 @@ export function classifyScreen(snap: Snap): Verdict {
     return v("terms", 0.85, "age-box");
   }
   if (f.nodes.some(requiredTerms)) return v("terms", 0.9, "terms-box");
+  // the box is greyed until the agreement above it was scrolled to its end, and the page has a button for that
+  if (f.nodes.some(lockedTerms) && buttons.some((n) => !n.disabled && SCROLL_END.test(n.name.trim()))) {
+    return v("terms", 0.85, "terms-scroll");
+  }
   // the same page one look later: the box is ticked and its Continue is live (Roboflow's "Confirm Your Account Info",
   // 2026-12-18). Still the terms screen: the press is what agrees, so it keeps the terms screen's gates.
   if (f.nodes.some(tickedTerms) && buttons.some((n) => !n.disabled && TERMS_ON.test(n.name.trim()))) {
@@ -439,6 +454,10 @@ export function classifyScreen(snap: Snap): Verdict {
     afterOption: true,
   });
   if (plainOn && (WELCOME_HEAD.test(heads) || buttons.length <= 4)) return v("welcome", 0.8, "way-on");
+  // the last screen of a setup, whose one button is the way into the product ("Go to Asana")
+  if (buttons.length <= 4 && buttons.some((n) => !n.disabled && goToSite(n.name, snap.host))) {
+    return v("welcome", 0.75, "go-to-site");
+  }
   if (keysPath) return v("keys-page", 0.6, "keys-path");
   return v("unknown", 0.3, "nothing-matched");
 }

@@ -18,6 +18,8 @@ import {
   consentScreenOf,
   focusOf,
   FORM_SUBMIT,
+  goToSite,
+  lockedTerms,
   MIN_CONF,
   NEVER_BOX,
   PROVIDERS,
@@ -26,6 +28,7 @@ import {
   readQuestions,
   requiredTerms,
   type ScreenKind,
+  SCROLL_END,
   SIGNUP_SUBMIT,
   TERMS_ON,
   tickedTerms,
@@ -145,7 +148,7 @@ export const POLICY: Record<ScreenKind, { does: Act[]; stop?: ReachStop; gate?: 
   "create-key-dialog": { does: [], stop: "reached-create-dialog" },
   "person-question": { does: [], stop: "person-question" },
   "terms": { does: ["tick", "accept", "advance"], stop: "person-question", gate: ["sign_up", "accept_terms"] },
-  "create-org": { does: ["skip"], stop: "create-org" },
+  "create-org": { does: ["skip", "advance"], stop: "create-org" },
   "survey": { does: ["skip", "choose", "open", "advance"] },
   "blocked-by-cover": { does: ["close"] },
   "keys-page": { does: [], stop: "reached-keys-page" },
@@ -176,6 +179,10 @@ export interface ReachCtx {
    * screen that asks about the person. One exception: after the loop itself ticked a required terms box (so `sign_up`
    * and `accept_terms` are both on), that form's own way on may be pressed. */
   only?: readonly Act[];
+  /** a recovery (`only`) may also go to the recipe's own keys page from a page it does not know: set by the runner only
+   * while the recipe itself has pressed nothing yet, so no state the recipe built is lost (a new account that the site
+   * sent to its setup, which ends somewhere else). */
+  gotoKeys?: boolean;
   /** the recipe's own next control is there but greyed (press_why.ts `disabled`): whatever kind the screen is (a create
    * dialog with a terms box beside its button), the one move is the terms screen's tick, by the same rules and behind
    * the same two settings. Nothing else is done, and never a press of a button. */
@@ -288,13 +295,17 @@ const move = (vd: Verdict, act: Act, rule: string, node?: SnapNode): ReachDecisi
   stop: null,
 });
 
-function wayOn(nodes: SnapNode[], want: "skip" | "advance"): SnapNode | null {
+function wayOn(nodes: SnapNode[], want: "skip" | "advance", host = ""): SnapNode | null {
   const re = want === "skip" ? SKIP : ADVANCE;
   return nodes.find((n) =>
     pressable(n) && usable(n) &&
-    (re.test(clean(n.name)) || want === "advance" && SIGNUP_SUBMIT.test(clean(n.name)))
+    (re.test(clean(n.name)) ||
+      want === "advance" && (SIGNUP_SUBMIT.test(clean(n.name)) || !!host && goToSite(clean(n.name), host)))
   ) ?? null;
 }
+/** A first-run "make your first project" screen's own start that needs no name ("Start with blank project"). */
+const ORG_BLANK =
+  /^(start|continue|begin|go) (with|from) (a |an )?(blank|empty|default)( \w+){0,2}$|^start from scratch$|^(use|keep) (the )?defaults?$/i;
 
 /** The one move for this screen, or the fixed stop. Pure. Every move it returns passes `allowed`. */
 export function decideReach(
@@ -368,6 +379,11 @@ export function decideReach(
         }
         const i = ds.findIndex((d) => d?.act === "tick" && !d.bundled);
         if (i >= 0) return move(vd, "tick", ds[i]!.kind === "age" ? "age-statement" : "terms-box", cs.at[i]);
+        // the box is greyed until the agreement was scrolled to its end: the page's own button for that (agrees to nothing)
+        const sc = f.nodes.some(lockedTerms)
+          ? f.nodes.find((n) => n.role === "button" && usable(n) && SCROLL_END.test(clean(n.name)))
+          : undefined;
+        if (sc) return move(vd, "advance", "terms-scroll", sc);
         const b = cs.controls.findIndex((c) => c.kind === "button" && !c.disabled && acceptButton(c.label));
         if (b >= 0 && decideControl(cs, b, s).act === "press") return move(vd, "accept", "accept-button", cs.at[b]);
         // every terms box is ticked: the one way on, whose press is the agreement (the gates above are both on)
@@ -378,7 +394,21 @@ export function decideReach(
       }
       case "create-org": {
         const s = wayOn(f.nodes, "skip");
-        return s ? move(vd, "skip", "org-skip", s) : stop(vd, "create-org");
+        if (s) return move(vd, "skip", "org-skip", s);
+        // No Skip. A new account's setup may still be passed with nothing typed: the screen's own start that needs no
+        // name ("Start with blank project", Asana), or its Continue when the site filled the name in itself. That makes
+        // the account's first workspace or project, so only where the person allowed sign-ups. A form's Save is not it.
+        const blank = f.nodes.find((n) => pressable(n) && usable(n) && ORG_BLANK.test(clean(n.name)));
+        const boxes = f.nodes.filter((n) => n.role === "textbox" && !n.disabled);
+        const on = boxes.length > 0 && boxes.every((n) => n.empty === false)
+          ? f.nodes.find((n) =>
+            n.role === "button" && usable(n) && ADVANCE.test(clean(n.name)) && !FORM_SUBMIT.test(clean(n.name))
+          )
+          : undefined;
+        const go = blank ?? on;
+        if (!go) return stop(vd, "create-org");
+        if (ctx.settings.sign_up !== true) return stop(vd, "blocked-by-setting", "sign_up");
+        return move(vd, "advance", blank ? "org-blank" : "org-prefilled", go);
       }
       case "survey": {
         const s = wayOn(f.nodes, "skip");
@@ -400,7 +430,7 @@ export function decideReach(
       case "welcome": {
         // a form's own Submit or Save is not a way on here: it would send whatever the form holds
         const plain = f.nodes.filter((n) => !FORM_SUBMIT.test(clean(n.name)));
-        const s = wayOn(plain, "skip") ?? wayOn(plain, "advance");
+        const s = wayOn(plain, "skip") ?? wayOn(plain, "advance", snap.host);
         if (!s) return stop(vd, "no-safe-move");
         // the submit of a sign-up form makes the account and agrees to the site's terms ("By clicking Complete sign up
         // you agree to...", Soniox): only where the person allowed sign-ups AND accepting terms
@@ -426,7 +456,7 @@ export function decideReach(
   if (d.move && ctx.only) {
     const a = d.move.act;
     // the ticked terms screen is its own kind now ("terms", rule terms-ticked); a sign-up form reads as "welcome"
-    if (!ctx.only.includes(a)) return stop(vd, "no-safe-move");
+    if (!ctx.only.includes(a) && !(a === "goto-keys" && ctx.gotoKeys)) return stop(vd, "no-safe-move");
     if (a === "close" || a === "skip") {
       if (!PLAIN_AWAY.test(clean(d.move.node?.name ?? ""))) return stop(vd, "no-safe-move");
       if (asksPerson(snap)) return stop(vd, "person-question");

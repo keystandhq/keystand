@@ -610,3 +610,187 @@ pwTest({
     });
   },
 });
+
+// ---- a recipe's click target that is not there (2026-12-19) ----
+// Stand-in pages shaped like the words of real failed runs on new accounts: "step N: click target not found" with the
+// recovery making no move (a first-project screen with no Skip, a terms box greyed until its agreement is scrolled), and
+// a keys page whose create button has other words. Made-up words; no real site.
+const KEEP2 =
+  `<script>document.addEventListener('click',e=>{const a=JSON.parse(sessionStorage.c||'[]');a.push((e.target.innerText||(e.target.labels&&e.target.labels[0]&&e.target.labels[0].innerText)||e.target.id||'').trim().slice(0,40));sessionStorage.c=JSON.stringify(a)},true);</script>`;
+const kept2 = (page: Any): Promise<string[]> => page.evaluate(() => JSON.parse(sessionStorage.c || "[]"));
+const RENAMED = `<h1>API Keys</h1>
+<table><tbody><tr><td>prod</td><td>Created Nov 2</td><td><button>Delete</button></td></tr></tbody></table>
+<button id=open onclick="document.getElementById('form').style.display='block'">Generate new token</button>
+<div id=form style="display:none"><input name=keyName placeholder="Key name"><button id=submit>Submit</button></div>`;
+
+pwTest({
+  name:
+    "target not found: a new account sent to its setup (a first-project screen with no Skip, an invite screen, then a project page) is walked with nothing typed, the keys page is gone back to, and the recipe's own step is pressed once; without sign_up nothing is pressed",
+  ignore: !HAVE,
+  async fn() {
+    const pages = {
+      "/keys": `${KEEP2}<script>if(!sessionStorage.setup)location.replace('/setup')</script>${KEYS}`,
+      "/setup": `${KEEP2}<div id=s1><h1>Let's create your first project</h1>
+<textarea placeholder="e.g. Track refactoring work"></textarea><button disabled>Continue</button>
+<button onclick="document.getElementById('s1').remove();document.getElementById('s2').style.display='block'">Start with blank project</button><button>Back</button></div>
+<div id=s2 style="display:none"><h1>Invite a teammate to try Demo together</h1>
+<input placeholder="Teammate's email"><input placeholder="Teammate's email">
+<button onclick="sessionStorage.setup='1';location.href='/project'">Go to Demo</button></div>`,
+      "/project":
+        `${KEEP2}<h1>My first project</h1><button>Add task</button><button>Share</button><button>Filter</button>
+<button>Sort</button><button>Customize</button><p>Tasks capture everything that needs to get done in this project.</p>`,
+    };
+    await withSite(pages, async (page) => {
+      const r = await runPlan(page, RECIPE(), {
+        mode: "canary",
+        stepTimeoutMs: 2500,
+        engineLoop: SHADOW({ sign_up: true }),
+      });
+      assertEquals([r.status, r.error], ["canary-ok", undefined], JSON.stringify(r.log));
+      assertEquals(await kept2(page), ["Start with blank project", "Go to Demo", "Create API Key"]);
+      assertEquals(await page.evaluate(() => location.pathname), "/keys");
+      assert(/^where=fallback step=0 moves=3 end=reached-keys-page /.test(r.engineReach![0]), r.engineReach![0]);
+    });
+    await withSite(pages, async (page) => {
+      const r = await runPlan(page, RECIPE(), { mode: "canary", stepTimeoutMs: 2000, engineLoop: SHADOW() });
+      assertEquals(r.status, "error");
+      assert(/click target not found/.test(r.error ?? ""), r.error);
+      assertEquals(await kept2(page), []);
+    });
+  },
+});
+
+pwTest({
+  name:
+    "target not found: once the recipe itself has pressed something, a recovery never leaves the page for the keys page",
+  ignore: !HAVE,
+  async fn() {
+    const pages = {
+      "/keys": `${KEEP2}<h1>Projects</h1><button onclick="location.href='/project'">Open project</button>`,
+      "/project":
+        `${KEEP2}<h1>My first project</h1><button>Add task</button><button>Share</button><button>Filter</button>
+<button>Sort</button><button>Customize</button>`,
+    };
+    await withSite(pages, async (page) => {
+      const r = await runPlan(page, plan([click("Open project"), click("Create API Key"), mint("Submit")]), {
+        mode: "canary",
+        stepTimeoutMs: 2000,
+        engineLoop: SHADOW({ sign_up: true }),
+      });
+      assertEquals(r.status, "error");
+      assert(/step 1: click target not found/.test(r.error ?? ""), r.error);
+      assertEquals(await page.evaluate(() => location.pathname), "/project");
+      assertEquals(await kept2(page), ["Open project"]);
+    });
+  },
+});
+
+pwTest({
+  name:
+    "target not found: the create button under other words on the keys page is pressed once in its place (never the row's Delete), also when a welcome dialog had to go first; a page with only delete-like buttons gets no press",
+  ignore: !HAVE,
+  async fn() {
+    await withSite({ "/keys": `${REC}${RENAMED}` }, async (page) => {
+      const r = await runPlan(page, RECIPE(), { mode: "canary", stepTimeoutMs: 2000, engineLoop: SHADOW() });
+      assertEquals([r.status, r.error], ["canary-ok", undefined], JSON.stringify(r.log));
+      assertEquals(await clicksOf(page), ["Generate new token"]);
+      assert(r.pressWhy?.includes("step=0 why=not-found alt=create-synonym"), JSON.stringify(r.pressWhy));
+    });
+    const welcome = FULL(
+      "w",
+      "Welcome",
+      `<h2>Welcome to Demo</h2><button onclick="document.getElementById('w').remove()">Continue</button>`,
+    );
+    await withSite({ "/keys": `${REC}${RENAMED}${welcome}` }, async (page) => {
+      const r = await runPlan(page, RECIPE(), { mode: "canary", stepTimeoutMs: 2000, engineLoop: SHADOW() });
+      assertEquals([r.status, r.error], ["canary-ok", undefined], JSON.stringify(r.log));
+      assertEquals(await clicksOf(page), ["Continue", "Generate new token"]);
+    });
+    const only = `${REC}<h1>API Keys</h1><table><tbody><tr><td>prod</td><td><button>Regenerate API key</button>
+<button>Delete API key</button></td></tr></tbody></table>`;
+    await withSite({ "/keys": only }, async (page) => {
+      const r = await runPlan(page, RECIPE(), { mode: "canary", stepTimeoutMs: 2000, engineLoop: SHADOW() });
+      assertEquals(r.status, "error");
+      assert(/click target not found/.test(r.error ?? ""), r.error);
+      assertEquals(await clicksOf(page), []);
+      assert(r.pressWhy?.includes("step=0 why=not-found alt=none"), JSON.stringify(r.pressWhy));
+    });
+    // engine_loop off: nothing of this runs
+    await withSite({ "/keys": `${REC}${RENAMED}` }, async (page) => {
+      const r = await runPlan(page, RECIPE(), { mode: "canary", stepTimeoutMs: 2000 });
+      assertEquals(r.status, "error");
+      assertEquals(await clicksOf(page), []);
+    });
+  },
+});
+
+pwTest({
+  name:
+    "target not found: the create form is already open, so the step that opens it is done and its create button is left for the create step; a page whose create button makes the key at once ends as create-pressed, pressed once",
+  ignore: !HAVE,
+  async fn() {
+    const open = `${REC}<h1>API Keys</h1>
+<div role=dialog aria-modal=true aria-label="Create API key" style="position:fixed;inset:40px;background:#fff">
+<input name=keyName placeholder="Key name"><button>Cancel</button><button id=submit>Create key</button></div>`;
+    await withSite({ "/keys": open }, async (page) => {
+      const r = await runPlan(page, plan([click("+ New key"), mint("Create key")]), {
+        mode: "canary",
+        stepTimeoutMs: 2000,
+        engineLoop: SHADOW(),
+      });
+      assertEquals([r.status, r.error], ["canary-ok", undefined], JSON.stringify(r.log));
+      assertEquals(await clicksOf(page), []);
+      assert(r.pressWhy?.includes("step=0 why=not-found alt=form-open"), JSON.stringify(r.pressWhy));
+    });
+    const atOnce =
+      `${REC}<h1>API Keys</h1><button onclick="document.getElementById('made').style.display='block'">Generate new token</button>
+<div id=made role=dialog aria-modal=true aria-label="Your new token" style="display:none;position:fixed;inset:40px;background:#fff">
+<p>Copy your token now. You won't be able to see it again.</p><code>${MADE}</code><button>Copy</button><button>Done</button></div>`;
+    await withSite({ "/keys": atOnce }, async (page) => {
+      const r = await runPlan(page, RECIPE(), {
+        mode: "mint",
+        stepTimeoutMs: 2000,
+        approveMint: () => Promise.resolve(true),
+        engineLoop: SHADOW(),
+      });
+      assertEquals([r.status, r.human], ["error", "create-pressed"]);
+      assertEquals(await clicksOf(page), ["Generate new token"]);
+      const e = errorFor(r.status, r.error, r.log.length, false, { human: r.human });
+      assertEquals([e.errorInfo.kind, e.errorInfo.createPressed, e.errorInfo.retry], ["post-create-code", true, false]);
+      assert(!JSON.stringify(r).includes(MADE.slice(4, 20)), "the key is not in the result");
+    });
+  },
+});
+
+pwTest({
+  name:
+    "target not found: a setup's terms box that is greyed until its agreement is scrolled: the page's scroll button, the tick and Finish setup with sign_up and accept_terms, then the recipe's step; nothing without them",
+  ignore: !HAVE,
+  async fn() {
+    const wizard = FULL(
+      "wz",
+      "Read and accept",
+      `<h2>Read and accept.</h2><p>Scroll through the platform agreement to finish signing up.</p>
+<button onclick="document.getElementById('tb').disabled=false">SCROLL TO BOTTOM</button>
+<label><input type=checkbox id=tb disabled onchange="document.getElementById('fin').disabled=!this.checked"> I have read and agree to the Platform Service Agreement and Acceptable Use Policy</label>
+<button>Back</button><button id=fin disabled onclick="document.getElementById('wz').remove()">Finish setup</button>`,
+    );
+    await withSite({ "/keys": `${REC}${KEYS}${wizard}` }, async (page) => {
+      const r = await runPlan(page, RECIPE(), {
+        mode: "canary",
+        stepTimeoutMs: 2500,
+        engineLoop: SHADOW({ sign_up: true, accept_terms: true }),
+      });
+      assertEquals([r.status, r.error], ["canary-ok", undefined], JSON.stringify(r.log));
+      const clicks = await clicksOf(page);
+      assertEquals(clicks.length, 4, JSON.stringify(clicks));
+      assertEquals([clicks[0], clicks[2], clicks[3]], ["SCROLL TO BOTTOM", "Finish setup", "Create API Key"]);
+      assert(r.terms, "the acceptance is recorded");
+    });
+    await withSite({ "/keys": `${REC}${KEYS}${wizard}` }, async (page) => {
+      const r = await runPlan(page, RECIPE(), { mode: "canary", stepTimeoutMs: 2000, engineLoop: SHADOW() });
+      assertEquals(r.status, "error");
+      assertEquals(await clicksOf(page), []);
+    });
+  },
+});
