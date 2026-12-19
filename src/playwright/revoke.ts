@@ -657,9 +657,9 @@ async function runRevokeInner(
         ? rows.length > 0 && sig === last && (pin.simple || (await pin.find(page, rows, false)).present)
         : !rowText || rows.some((r) => squash(r.text).includes(squash(rowText)));
       if (rows.length && sig === last && (ours || i >= 35)) break;
-      // the simple finder looks every 300 ms: about 8 s for the list to draw before it says it did not
+      // the simple finder looks every 300 ms: about 18 s for the list to draw before it says it did not (algolia, 1.0.45: 8 s was too short on a loaded machine)
       // the site's own list answer holds our key: the row is coming, wait up to ~30 s for it (not "the list did not load")
-      if (!rows.length && i >= (pin?.simple ? (pin.listVerdict?.() === "ours" ? 99 : 27) : 13)) break;
+      if (!rows.length && i >= (pin?.simple ? (pin.listVerdict?.() === "ours" ? 99 : 60) : 13)) break;
       last = sig;
       await page.waitForTimeout(pin?.simple ? 300 : 700);
     }
