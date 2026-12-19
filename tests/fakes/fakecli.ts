@@ -1,6 +1,6 @@
 // A fake for every CLI a store shells out to. Tests put wrappers named after the real tools (security, op, bw, gh,
-// ...) first on PATH; each wrapper runs:  deno run fakecli.ts <state-dir> <tool> args...  (tests/deno/_fakes.ts
-// writeWrapper: an absolute Deno path and DENO_DIR, so it works under the stores runner's scratch env).
+// ...) first on PATH; each wrapper runs this file compiled once (deno compile, tests/deno/_helpers.ts
+// fakeWrapperText), or `deno run fakecli.ts` until that binary exists: <state-dir> <tool> args...
 //
 // It records every call (argv, stdin, env) to <state>/calls.jsonl, keeps a tiny per-tool store in <state>/<tool>.json
 // that mimics the real tool's behaviour and output format, and obeys a scenario file <state>/scenario.json:

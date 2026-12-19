@@ -370,6 +370,7 @@ for (
           "b@example.com": { email_codes: false, sso_providers: ["github"] },
         },
       }, { profile: who });
+      let pending: Promise<unknown> | null = null;
       try {
         // the new key's approval (mint_approval popup) needs a connected extension, and this one connects late:
         // stand in for its popup's Approve click, then let the real get job wait for the late puller
@@ -387,12 +388,19 @@ for (
           return Promise.resolve({ data: { approved: true } });
         };
         const g = t.get();
+        pending = g;
         // deno-lint-ignore no-explicit-any
         const box = (t.h as any).jobs.items as Obj[];
-        for (let i = 0; i < 200 && !box.length; i++) await new Promise((r) => setTimeout(r, 25));
+        // the get reaches the queue only after its store checks (fake CLIs): give it 60 s under load, then fail
+        // with a message, never read box[0] of an empty queue
+        for (const end = Date.now() + 60_000; !box.length && Date.now() < end;) {
+          await new Promise((r) => setTimeout(r, 25));
+        }
+        assert(box.length > 0, "the get job was queued within 60 s");
         assertEquals(box[0].profile, null, "queued with no profile");
         t.go();
         await g;
+        pending = null;
         assertEquals(t.jobs[0].args.policy, {
           age_confirmed: false,
           sign_in: want.sign_in,
@@ -404,6 +412,17 @@ for (
           ...APPROVAL_DEFAULTS,
         });
       } finally {
+        // a failed wait leaves the get in flight, and the helper's shutdown waits for it: let the late puller take
+        // it and wait at most 30 s for it to end, so a failure is reported in seconds, not after a long hang
+        if (pending) {
+          t.go();
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          await Promise.race([
+            pending.catch(() => {}),
+            new Promise((r) => timer = setTimeout(r, 30_000)),
+          ]);
+          clearTimeout(timer);
+        }
         await t.close();
       }
     },

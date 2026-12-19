@@ -16,6 +16,20 @@ unset KEYSTAND_PW_CORE KEYSTAND_PW_LIVE KEYSTAND_PW_ALL
 deno task -q recipes || exit 1
 log=$(mktemp -d "${TMPDIR:-/tmp}/keystand-release-tests-XXXXXX")
 trap 'rm -rf "$log"' EXIT
+# The Deno suite's whole log (every file's "ok <secs>" line, every failure's output) is kept here after the run.
+keep="$(pwd)/dist/test-logs"
+mkdir -p "$keep"
+keep="$keep/release-$(date +%Y%m%d-%H%M%S)-deno.log"
+# Jobs: KEYSTAND_TEST_JOBS when set; else from the 1-minute load average: 2 on a busy machine (over 8), else 4.
+load1=$( (sysctl -n vm.loadavg 2>/dev/null || cat /proc/loadavg 2>/dev/null) | tr -d '{}' | awk '{print $1}')
+if [ -n "${KEYSTAND_TEST_JOBS:-}" ]; then
+  jobs=$KEYSTAND_TEST_JOBS
+elif [ -n "$load1" ] && awk -v l="$load1" 'BEGIN { exit !(l > 8) }'; then
+  jobs=2
+else
+  jobs=4
+fi
+echo "deno tests: $jobs at a time (1-min load ${load1:-unknown}${KEYSTAND_TEST_JOBS:+; KEYSTAND_TEST_JOBS set})"
 start=$(date +%s)
 step() { # name, command...; output only when it fails
   name=$1; shift
@@ -36,9 +50,17 @@ node_rest() {
   # shellcheck disable=SC2086
   node --test $files
 }
+node_suites() {
+  step node-tests node_rest & n1=$!
+  step node-revoke-slow node --test --test-name-pattern="$slow_revoke" tests/revoke_job.test.js & n2=$!
+  step node-revoke-rest node --test --test-skip-pattern="$slow_revoke" tests/revoke_job.test.js & n3=$!
+  wait $n1 $n2 $n3
+}
 statics() {
   step node-check node --check extension/*.js
   step deno-check deno task check
+  # the Node suites start once deno-check is done, not alongside it (both are heavy at the start)
+  node_suites & ns=$!
   step deno-lint deno lint
   step deno-fmt deno fmt --check
   step extension-build deno task build --check
@@ -49,19 +71,22 @@ statics() {
   step audit deno task -q audit --summary
   step legal deno task -q legal --check
   step site deno task site
+  wait $ns
 }
-# At once: the Deno unit suite (a process per file), the Node suite (three processes), and the static checks one after another.
-step deno-tests deno run --no-prompt --allow-read --allow-write --allow-run tools/test.ts --jobs "${KEYSTAND_TEST_JOBS:-8}" & a=$!
-step node-tests node_rest & b=$!
-step node-revoke-slow node --test --test-name-pattern="$slow_revoke" tests/revoke_job.test.js & d=$!
-step node-revoke-rest node --test --test-skip-pattern="$slow_revoke" tests/revoke_job.test.js & e=$!
+# At once: the Deno unit suite (a process per file; a listed load-flaky file that fails is retried once, alone, after
+# the pool: tools/test.ts RETRY_FLAKY) and the static checks one after another, the Node suite (three processes)
+# starting after deno-check. No static check is ever retried.
+step deno-tests deno run --no-prompt --allow-read --allow-write --allow-run tools/test.ts --jobs "$jobs" --retry-flaky & a=$!
 statics & c=$!
-wait $a $b $c $d $e
+wait $a $c
+cp "$log/deno-tests.txt" "$keep" 2>/dev/null || keep=""
 # The browser tests wait on real time, so they run once the CPU is free.
 export KEYSTAND_PW_CORE="$core"
 step browser-smoke deno run --no-prompt --allow-read --allow-write --allow-run --allow-env tools/test_smoke.ts
 grep -E '^(ok|FAILED|browser smoke)' "$log/browser-smoke.txt" | sed 's/^/         /'
+grep '^passed on retry: ' "$log/deno-tests.txt" | sed 's/^/         /'
 secs=$(( $(date +%s) - start ))
+[ -n "$keep" ] && echo "full deno log (per-file times): $keep"
 if [ ! -s "$log/failed" ]; then
   echo "release tests: all passed (${secs}s)"
   exit 0

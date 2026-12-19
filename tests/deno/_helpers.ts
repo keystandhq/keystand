@@ -121,16 +121,72 @@ function denoCacheDir(): string {
   return denoDir;
 }
 
-/** The sh wrapper for one fake tool (tests/fakes/fakecli.ts). Deno is called by absolute path with its own
- * DENO_DIR, so it works under the stores runner's env-from-scratch, even with PATH set to nothing but a fakes
- * folder; FAKECLI_PATH carries the PATH the caller really passed (the fake records that, not Deno's). */
+const FAKECLI = `${ROOT}/tests/fakes/fakecli.ts`;
+let fakeBinPath = "";
+/** tests/fakes/fakecli.ts compiled once (`deno compile`) per content and Deno version, kept beside Deno's cache:
+ * one binary for every test process and every run, so a fake call is an exec of that binary and never a `deno run`
+ * of the source (each of which reads and locks DENO_DIR's caches, slow when many run at once). The first process
+ * that needs it compiles it (a few seconds, once); the others don't wait for it: the wrappers run the binary when it
+ * is there and `deno run` the source until then. Returns the binary's path (which may not exist yet). */
+function compiledFakePath(): string {
+  if (fakeBinPath) return fakeBinPath;
+  const src = Deno.readFileSync(FAKECLI);
+  let h = 0x811c9dc5, g = 0x01000193; // two FNV-1a variants (sync: crypto.subtle is async)
+  for (const b of new TextEncoder().encode(Deno.version.deno)) h = Math.imul(h ^ b, 0x01000193) >>> 0;
+  for (const b of src) {
+    h = Math.imul(h ^ b, 0x01000193) >>> 0;
+    g = Math.imul(g ^ b, 0x5bd1e995) >>> 0;
+  }
+  const dir = `${denoCacheDir()}/keystand-fakecli/${h.toString(16).padStart(8, "0")}${g.toString(16).padStart(8, "0")}`;
+  fakeBinPath = `${dir}/fakecli`;
+  try {
+    Deno.statSync(fakeBinPath);
+    return fakeBinPath;
+  } catch { /* not built yet */ }
+  const lock = `${dir}.lock`;
+  try {
+    Deno.mkdirSync(`${denoCacheDir()}/keystand-fakecli`, { recursive: true });
+    try {
+      Deno.mkdirSync(lock);
+    } catch {
+      // another process is compiling it; a lock left by a killed one (over 2 minutes old) is taken over
+      const age = Date.now() - (Deno.statSync(lock).mtime?.getTime() ?? Date.now());
+      if (age < 120_000) return fakeBinPath;
+      Deno.removeSync(lock, { recursive: true });
+      Deno.mkdirSync(lock);
+    }
+    try {
+      Deno.mkdirSync(dir, { recursive: true });
+      const tmp = `${dir}/fakecli.tmp-${Deno.pid}`;
+      const o = new Deno.Command(Deno.execPath(), {
+        args: ["compile", "--quiet", "--no-config", "--no-lock", "--no-prompt", "-A", "-o", tmp, FAKECLI],
+        env: { DENO_DIR: denoCacheDir() },
+        stdout: "null",
+        stderr: "null",
+      }).outputSync();
+      if (o.success) Deno.renameSync(tmp, fakeBinPath); // atomic: a wrapper never runs a half-written binary
+      else Deno.removeSync(tmp, { recursive: true });
+    } finally {
+      Deno.removeSync(lock, { recursive: true });
+    }
+  } catch { /* no binary (offline compile, read-only cache): the wrappers keep running the source */ }
+  return fakeBinPath;
+}
+
+/** The sh wrapper for one fake tool (tests/fakes/fakecli.ts). It runs the compiled fake (compiledFakePath) when it
+ * exists, else Deno by absolute path with its own DENO_DIR; either works under the stores runner's
+ * env-from-scratch, even with PATH set to nothing but a fakes folder. FAKECLI_PATH carries the PATH the caller
+ * really passed (the fake records that, not Deno's); the fake drops DENO_DIR and FAKECLI_PATH from what it records,
+ * so both ways record the same call. */
 export function fakeWrapperText(state: string, tool: string): string {
+  const bin = compiledFakePath();
   return [
     "#!/bin/sh",
     'if [ "${PATH+x}" = x ]; then FAKECLI_PATH="P$PATH"; else FAKECLI_PATH=U; fi',
     "export FAKECLI_PATH",
+    `if [ -x "${bin}" ]; then exec "${bin}" "${state}" "${tool}" "$@"; fi`,
     `DENO_DIR="${denoCacheDir()}" exec "${Deno.execPath()}" run --quiet --no-config --no-lock --no-prompt -A ` +
-    `"${ROOT}/tests/fakes/fakecli.ts" "${state}" "${tool}" "$@"`,
+    `"${FAKECLI}" "${state}" "${tool}" "$@"`,
     "",
   ].join("\n");
 }
