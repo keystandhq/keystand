@@ -1236,6 +1236,85 @@ test("a provider button that is only Google's logo is pressed as Google; another
   }
 });
 
+// Prefect labels the remembered provider "Sign in with Google, last used" (2026-12-20): the comma kept it from being
+// Google's button and the run stopped no-route. Every common badge wording and separator, before or after.
+test("a remembered-provider badge in any wording or separator: Google is still pressed", () => {
+  for (const words of ["Sign in with Google, last used", "Sign in with Google - Last used", "Sign in with Google \u2014 last used",
+    "Sign in with Google \u00b7 Last used", "Sign in with Google | Last used", "Sign in with Google [Last used]",
+    "Sign in with Google(last used)", "Sign in with Google last-used", "Continue with Google Recent", "Continue with Google (Recently used)",
+    "Recent: Continue with Google", "Previously used - Continue with Google", "(Last used) Continue with Google", "Continue with Google Last used."]) {
+    const { res, clicks } = run(["body", ["h1", "Sign in"],
+      ["button", { id: "gh" }, "Continue with GitHub"], ["button", { id: "g" }, words]], "https://example.com/sign-in");
+    assert.deepStrictEqual(res, { route: "sso", outcome: "clicked", provider: "google" }, words);
+    assert.deepStrictEqual(clicks, ["g"], words);
+  }
+  // the badge in its own element inside the button, and in the button's aria-label
+  const { res, clicks } = run(["body", ["h1", "Sign in"], ["button", { id: "g" }, "Sign in with Google", ["span", ", last used"]]], "https://example.com/sign-in");
+  assert.deepStrictEqual([res.provider, clicks], ["google", ["g"]]);
+  const r2 = run(["body", ["h1", "Sign in"], ["button", { id: "g", "aria-label": "Sign in with Google, last used" }, ["svg"]]], "https://example.com/sign-in");
+  assert.deepStrictEqual([r2.res.provider, r2.clicks], ["google", ["g"]]);
+});
+
+test("badge words that are not a badge do not make a provider button", () => {
+  for (const words of ["Recent", "Recent, Last used", "Delete Google, last used", "Recent Google Drive files", "Remove Google (Recent)", "Sign in with Googlerecent"]) {
+    const { res, clicks } = run(["body", ["h1", "Sign in"], ["button", { id: "g" }, words]], "https://example.com/sign-in");
+    assert.notStrictEqual(res.route, "sso", words);
+    assert.deepStrictEqual(clicks, [], words);
+  }
+});
+
+// ImageRouter draws Google's sign-in as a logo-only link (2026-12-20): no words, an image, and an address that goes to
+// Google's OAuth host or the site's /auth/google. Recognised like a logo-only button; never another provider's or a
+// delete-ish link.
+const glink = (id, href, inner = ["svg", ["path", { fill: "#000" }]], extra = {}) => ["a", { id, href, ...extra }, inner];
+test("a logo-only Google link is pressed as Google, by its address or its picture", () => {
+  const pages = [
+    glink("g", "/auth/google"),
+    glink("g", "/api/auth/google?next=/keys"),
+    glink("g", "https://example.com/auth/google"),
+    glink("g", "/auth/google-oauth2/"),
+    glink("g", "https://accounts.google.com/o/oauth2/v2/auth?client_id=x&redirect_uri=https%3A%2F%2Fexample.com%2Fcb&scope=openid%20email"),
+    glink("g", "/start", ["img", { src: "/img/google.svg" }]),
+    glink("g", "/start", ["img", { alt: "Google logo", src: "/img/g.png" }]),
+    glink("g", "/start", ["svg"], { "aria-label": "Google" }),
+    glink("g", "/start", ["svg", ...G.map((f) => ["path", { fill: f }])]),
+  ];
+  for (const link of pages) {
+    const { res, clicks } = run(["body", ["h1", "Sign in"], ["p", "Sign in to continue"], link], "https://example.com/login", { domains: ["example.com"] });
+    assert.deepStrictEqual(res, { route: "sso", outcome: "clicked", provider: "google" }, JSON.stringify(link));
+    assert.deepStrictEqual(clicks, ["g"], JSON.stringify(link));
+  }
+});
+
+test("a logo-only link to another provider, a Google product, or anything delete-ish is not pressed as Google", () => {
+  const pages = [
+    glink("x", "/auth/github"),
+    glink("x", "/auth/google/disconnect"),
+    glink("x", "/settings/integrations/google/delete", ["img", { alt: "Google" }]),
+    glink("x", "/auth/google", ["img", { alt: "Remove Google" }]),
+    glink("x", "/auth/google-drive"),
+    glink("x", "/start", ["img", { alt: "Google Drive" }]),
+    glink("x", "https://accounts.google.com/Logout"),
+    glink("x", "https://accounts.google.com/o/oauth2/auth?scope=https://www.googleapis.com/auth/drive"),
+    glink("x", "/start", ["img", { alt: "Microsoft logo" }]),
+    glink("x", "/start", ["svg", ...MS.map((f) => ["path", { fill: f }])]),
+    glink("x", "/blog/google"),
+    ["a", { id: "x", href: "/auth/google" }, "Read about our Google partnership"],
+  ];
+  for (const link of pages) {
+    const r = run(["body", ["h1", "Sign in"], ["p", "Sign in to continue"], link], "https://example.com/login", { domains: ["example.com"] });
+    assert.notStrictEqual(r.res.route, "sso", JSON.stringify(link));
+    assert.deepStrictEqual(r.clicks, [], JSON.stringify(link));
+  }
+  // a GitHub logo link whose picture file also names Google is GitHub's (by its alt), never Google's
+  const gh = run(["body", ["h1", "Sign in"], glink("x", "/auth/github", ["img", { alt: "GitHub", src: "/img/google-and-github.svg" }])],
+    "https://example.com/login", { domains: ["example.com"], providers: ["google"] });
+  assert.deepStrictEqual(gh.clicks, []);
+  // a nameless Google picture link (its file says google) on a page that offers no sign-in at all is not a sign-in
+  const r = run(["body", ["h1", "Partners"], glink("x", "/partners/g", ["img", { src: "/img/google.svg" }])], "https://example.com/partners");
+  assert.deepStrictEqual(r.clicks, []);
+});
+
 test("the same Google button on the page and in the sign-in dialog over it: the dialog's is pressed; two on the page stay ambiguous", () => {
   const { res, clicks } = run(["body", ["h1", "Sign in"], ["button", { id: "page" }, "Sign in with Google"],
     ["div", { role: "dialog" }, ["button", { id: "dlg" }, "Sign in with Google"]]], "https://example.com/sign-in");

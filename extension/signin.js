@@ -771,7 +771,44 @@ function signInPage(arg) {
   // A provider button's words without a "Last used" badge drawn inside it (Clerk marks the provider this browser used
   // last: "Last used Continue with Google"). Unstripped, that button isn't recognised and the next listed provider is pressed.
   // A button that draws its words twice for a hover effect reads "Sign up with Google Sign up with Google" (New Relic).
-  const ssoLabel = (b) => label(b).replace(/^last used:? +| +\(?last used\)?$/i, "").replace(/^(.{6,}?)\s+\1$/i, "$1");
+  // The badge may sit before or after the words, set off by a comma, dash, dot, bar, colon or brackets, and read "Last
+  // used", "Recent", "Recently used" or "Previously used" (Prefect, 2026-12-20: "Sign in with Google, last used"). A
+  // badge alone, or badge words inside other words, are left as they are.
+  const SSO_BADGE = "(?:last[ -]used|recently used|previously used|used last time|recent)";
+  const ssoLabel = (b) => {
+    let t = label(b);
+    for (let i = 0; i < 2; i++) {
+      t = t.replace(new RegExp(`^[(\\[]?${SSO_BADGE}[)\\]]?(?:\\s*[,:\\-\u2013\u2014\u00b7|]\\s*|\\s+)(?=\\S)`, "i"), "")
+        .replace(new RegExp(`(?<=\\S)(?:\\s*[,:\\-\u2013\u2014\u00b7|]\\s*|\\s+|(?=[(\\[]))[(\\[]?${SSO_BADGE}[)\\]]?\\.?$`, "i"), "");
+    }
+    return t.replace(/^(.{6,}?)\s+\1$/i, "$1");
+  };
+  // A control with no words of its own (an icon, a logo image): its name, if any, comes from aria-label, title or alt.
+  const wordless = (b) => !norm(plain(b) || b.value || "");
+  // Everything a logo-only link says about where it goes and what it shows: href, aria-label, title, its images' alt
+  // and src, and its svg titles. Lower case.
+  const logoSays = (b) => lower([b.getAttribute("href"), b.getAttribute("aria-label"), b.getAttribute("title"),
+    ...all("img", b).flatMap((i) => [i.getAttribute("alt"), i.getAttribute("src")]),
+    ...all("svg", b).flatMap((s) => [s.getAttribute("aria-label"), ...all("title", s).map((x) => x.textContent)])].filter(Boolean).join(" "));
+  // Google's OAuth host, or the site's own /auth/google-like path (ImageRouter, 2026-12-20: a logo-only <a> to it).
+  const GOOGLE_HREF = /^https:\/\/accounts\.google\.com\/(o\/oauth2|signin|v\d\/signin|gsi)(\/|\?|#|$)|(^|\/)(auth|oauth2?|login|log-in|signin|sign-in|sso|social|users\/auth|accounts)\/google(-?oauth2?|_oauth2?)?(\/(login|signin|redirect|start|authorize))?\/?(\?|#|$)/i;
+  // Words that make a logo link something else: another provider, or anything that removes, disconnects or leaves.
+  const NOT_GOOGLE_SIGNIN = /\b(github|gitlab|bitbucket|microsoft|azure|outlook|apple|facebook|meta|twitter|linkedin|discord|slack|okta|auth0|saml|drive|docs|sheets|calendar|gmail|youtube|play|cloud|analytics|ads|maps|delete|remove|revoke|disconnect|unlink|logout|log-?out|sign-?out|deauthori[sz]e|destroy)\b/;
+  const googleLogoLink = (b) => {
+    if (b.tagName !== "A" || !wordless(b)) return false;
+    const href = b.getAttribute("href") || "";
+    const says = logoSays(b);
+    if (NOT_GOOGLE_SIGNIN.test(says.replace(/accounts\.google\.com/g, " "))) return false;
+    let path = href;
+    try { const u = new URL(href, url); path = u.origin === new URL(url).origin ? u.pathname + u.search : u.href; } catch (_) {}
+    if (GOOGLE_HREF.test(href) || GOOGLE_HREF.test(path)) return true;
+    // no telling address: its picture must name Google (alt, src, aria-label, title, Google's four colours) on a page
+    // that offers to sign in at all
+    if (!/\b(continue|sign ?in|sign ?up|log ?in|login|signin|signup) with\b|\b(sign ?in|log ?in|sign ?up)\b/.test(bodyText)) return false;
+    const fills = new Set(all("[fill]", b).map((x) => String(x.getAttribute("fill")).toLowerCase()));
+    if (["#4285f4", "#34a853", "#fbbc05", "#ea4335"].every((c) => fills.has(c))) return true;
+    return /(^|[^a-z])google([^a-z]|$)/.test(says.replace(href.toLowerCase(), " "));
+  };
   const ssoOf = (b) => {
     // A provider button drawn as its logo alone, under "or continue with" (VLM Run): Google's four colours, no words at all.
     if (b.tagName === "BUTTON" && !label(b) && /\b(continue|sign ?in|sign ?up|log ?in) with\b/.test(bodyText)) {
@@ -782,6 +819,8 @@ function signInPage(arg) {
       const name = p === "microsoft" ? "(microsoft|azure|outlook)" : p;
       if (new RegExp(`^(((continue|sign ?in|log ?in|login|sign ?up|signup|register|connect|authenticate|join) )?(with|using|via) )?${name}( account)?$`, "i").test(ssoLabel(b))) return p;
     }
+    // A provider link drawn as its logo alone (ImageRouter): Google's by its address or its picture, never another's.
+    if (googleLogoLink(b)) return "google";
     return null;
   };
   // An existing account asked to accept changed terms: a heading says so (never body or footer text alone), there is
@@ -1440,9 +1479,11 @@ function signInPage(arg) {
     for (const p of a.providers) {
       const name = p === "microsoft" ? "(microsoft|azure|outlook)" : p;
       const re = new RegExp(`^(((continue|sign ?in|log ?in|login|sign ?up|signup|register|connect|authenticate|join) )?(with|using|via) )?${name}( account)?$`, "i");
-      const named0 = ssoCandidates().filter((b) => !chrome_(b) && (re.test(ssoLabel(b)) || (!label(b) && ssoOf(b) === p)) && (() => {
+      const named0 = ssoCandidates().filter((b) => !chrome_(b) && (re.test(ssoLabel(b)) || (wordless(b) && ssoOf(b) === p)) && (() => {
         if (b.tagName !== "A" || !b.hasAttribute("href")) return true;
         const href = b.getAttribute("href") || "";
+        // a link whose address removes, disconnects or leaves is never a sign-in, whatever its picture says
+        if (/(^|[\/?&=_.-])(delete|remove|revoke|disconnect|unlink|logout|log-?out|sign-?out|deauthori[sz]e|destroy)([\/?&=#_.-]|$)/i.test(href)) return false;
         if (href.startsWith("/") && !href.startsWith("//")) return true;
         if (PROVIDER_HOST.test(href)) return true;
         try { const h = new URL(href, url).hostname.toLowerCase(); return (a.domains || []).some((d) => h === d || h.endsWith("." + d)); } catch (_) { return false; }

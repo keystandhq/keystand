@@ -8,6 +8,7 @@ import {
   type SigninFns,
   type SigninPolicy,
   signInSSO,
+  SSO_BUTTON_NAME,
 } from "../../tools/pw_signin.ts";
 import { setupAfterSignIn } from "../../tools/pw_get.ts";
 import { assertEquals } from "./_assert.ts";
@@ -212,4 +213,25 @@ Deno.test("phoneStepPage: an emailed code's boxes, a keys page, a plain sign-in 
   assertEquals(withDom({ path: "/login", title: "Sign in", heads: ["Sign in"] }, phoneStepPage), false);
   // a profile page's phone field the page does not ask about
   assertEquals(withDom({ path: "/dashboard", heads: ["Welcome"], inputs: [{ maxLength: -1 }] }, phoneStepPage), false);
+});
+
+// Prefect, 2026-12-20: "Sign in with Google, last used". The badge before or after, by any separator, is still the button.
+Deno.test("SSO_BUTTON_NAME: a provider button with a remembered-provider badge before or after its words", () => {
+  for (
+    const n of [
+      "Sign in with Google",
+      "Sign in with Google, last used",
+      "Sign in with Google (Last used)",
+      "Sign in with Google - last used",
+      "Sign in with Google last used",
+      "Continue with GitHub Recent",
+      "Last used Continue with Google",
+      "Last used: Continue with Google",
+      "Recently used, Sign in with Microsoft",
+      "Google Sign in with Google",
+    ]
+  ) assertEquals(SSO_BUTTON_NAME.test(n), true, n);
+  for (const n of ["Last used", "Delete Google, last used", "Sign in with Google Drive", "Sign in with Googlerecent"]) {
+    assertEquals(SSO_BUTTON_NAME.test(n), false, n);
+  }
 });
