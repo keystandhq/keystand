@@ -2320,6 +2320,26 @@
         "https://instatus.com/help/api",
         "recipes/instatus.json (docs-only; not yet replayed)"
       ]
+    },
+    "nylas": {
+      "domains": [
+        "nylas.com"
+      ],
+      "reviewed": "2026-12-20",
+      "evidence": [
+        "https://developer.nylas.com/docs/api/v3/",
+        "recipes/nylas.json (Muse recording 2026-12-19; key made and revoked in a 1.0.47 rehearsal)"
+      ]
+    },
+    "knock": {
+      "domains": [
+        "knock.app"
+      ],
+      "reviewed": "2026-12-20",
+      "evidence": [
+        "https://docs.knock.app/reference",
+        "recipes/knock.json (Muse recording 2026-12-19; key made and revoked in a 1.0.47 rehearsal)"
+      ]
     }
   }
 }

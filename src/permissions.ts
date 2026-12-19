@@ -32,6 +32,8 @@ export const CHECK_HOSTS: readonly string[] = [
   "api.fortytwo.network",
   "api.naga.ac",
   "edgee.io",
+  "api.us.nylas.com",
+  "api.knock.app",
   "api.rollbar.com",
   "v2-api.scrapegraphai.com",
   "api.anchorbrowser.io",

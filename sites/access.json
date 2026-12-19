@@ -5587,6 +5587,46 @@
           "result": "Muse signed up or signed in with Google, made a key and deleted it; Keystand has not run it end to end"
         }
       ]
+    },
+    "nylas": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to Google in the paired Chrome."
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-19",
+          "result": "Muse signed up with Google (/register, then onboarding Skip to the Sandbox app), made a key and revoked it (revoked keys stay listed as Revoked)"
+        }
+      ]
+    },
+    "knock": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to Google in the paired Chrome."
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-19",
+          "result": "Muse signed up with Google (survey Continue, account name, Skip to dashboard), made a production secret key and deleted it"
+        }
+      ]
     }
   }
 }
