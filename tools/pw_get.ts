@@ -504,10 +504,7 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
     for (let round = 0; round < 3 && o.profileEmail; round++) {
       // a recipe whose login patterns cover the onboarding address reads the next setup screen as signed out
       // or the sign-in itself came to rest on one, which the recipe also reads as signed out (Anthropic's /onboarding)
-      const setup = r.status === "needs-login" &&
-        !!signin?.some((x) =>
-          /^welcome: |^setup at |^signed in at [^/]+\/(onboarding|welcome|getting-started)(\/|$)/.test(x)
-        ) &&
+      const setup = setupAfterSignIn(r.status, signin) &&
         // deno-lint-ignore no-explicit-any
         await firstTimePage(s.page as any);
       if (!setup && !(r.status === "error" && r.untouched)) break;
@@ -1457,6 +1454,18 @@ export async function answerWelcome(
 }
 
 /** Once, for an untouched failure straight after a consent this run gave (a first-time sign-up). */
+/** A run the recipe reads as signed out, right after a sign-in that came to rest on a new account's setup, or that this
+ * run's own steps show made a new account (a provider consent, a terms or first-time press: accountOf "signed_up"). A
+ * setup screen at an address the recipe lists as a login pattern (Anthropic's /create, 2026-12-19: Google, consent, two
+ * terms presses, then a question screen) is still the new account's, so the welcome answers get it (the caller also
+ * checks that the page offers no sign-in: firstTimePage). Pure. */
+export function setupAfterSignIn(status: string, signin?: readonly string[] | null): boolean {
+  if (status !== "needs-login" || !signin?.length) return false;
+  return signin.some((x) =>
+    /^welcome: |^setup at |^signed in at [^/]+\/(onboarding|welcome|getting-started)(\/|$)/.test(x)
+  ) || accountOf(signin) === "signed_up";
+}
+
 export function retryAfterSignUp(round: number, status: string, signin?: string[] | null): boolean {
   return round === 0 && status === "error" && !!signin?.some((x) => /-> consent\/clicked$/.test(x));
 }

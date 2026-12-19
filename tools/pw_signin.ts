@@ -180,6 +180,49 @@ export function emailOnlyPage(): boolean {
   );
 }
 
+/** In-page, read only: the names of the visible buttons and links outside the page's footer, each with whether it is a
+ * link (at most 80 characters each, at most 200 of them). Kept in memory for `offersProvider`; never logged or posted. */
+export function signInControls(): { name: string; link: boolean }[] {
+  const shown = (e: Element) => e.getClientRects().length > 0 && getComputedStyle(e).visibility !== "hidden";
+  const out: { name: string; link: boolean }[] = [];
+  const sel = "button, a, [role=button], [role=link], input[type=submit], input[type=button]";
+  for (const e of Array.from(document.querySelectorAll<HTMLElement>(sel))) {
+    if (out.length >= 200) break;
+    if (!shown(e) || e.closest("footer, [role=contentinfo]")) continue;
+    const name = (e.getAttribute("aria-label") || e.innerText || (e as HTMLInputElement).value || "")
+      .replace(/\s+/g, " ").trim();
+    if (!name || name.length > 80) continue;
+    out.push({ name, link: e.tagName === "A" || e.getAttribute("role") === "link" });
+  }
+  return out;
+}
+
+/** Does the page still offer to sign in with one of these providers? A control named for signing in with it ("Continue
+ * with Google", "Log in using GitHub", "Google sign in"), or a BUTTON named only for it ("Google"). A link named only
+ * "GitHub" is a link to the site's code, and "Connect GitHub" is a signed-in page's own: neither counts. Pure. */
+export function offersProvider(
+  controls: readonly { name: string; link: boolean }[] | null | undefined,
+  providers: readonly string[],
+): boolean {
+  const ps = providers.filter((p) => /^[a-z]+$/.test(p));
+  if (!controls?.length || !ps.length) return false;
+  const p = `(${ps.join("|")})`;
+  const sign = "(continue|sign ?in|sign ?up|log ?in|login|signin|signup|register)";
+  const withIt = new RegExp(`\\b${sign} (with|using|via|through) ${p}\\b|\\b${p}( account)? ${sign}\\b`, "i");
+  const bare = new RegExp(`^${p}$`, "i");
+  return controls.some((c) => c.name.length <= 60 && (withIt.test(c.name) || (!c.link && bare.test(c.name))));
+}
+
+/** The address a press was made on, origin and path only (no query or fragment): to tell "back where we pressed". */
+export function pressAddress(url: string): string {
+  try {
+    const u = new URL(url);
+    return u.origin + u.pathname.replace(/\/+$/, "");
+  } catch {
+    return "";
+  }
+}
+
 export interface SigninResult {
   ok: boolean;
   route?: string;
@@ -292,6 +335,11 @@ export async function signInSSO(
   let blank = 0; // a provider's page draws its account list seconds after it opens
   let leaving = 0; // after its Continue is pressed, a consent page sits without the button until it redirects
   let route: string | undefined;
+  // Where this run pressed the site's provider button (origin + path). Back on that very address with the provider still
+  // offered, the press did not sign us in (the provider's popup or redirect came back and the site stayed on its sign-in
+  // screen): that is never "signed in", which only sent the run round the same sign-in again (Anchor Browser and Blaxel,
+  // 2026-12-19: Google twice, then needs-login). After the usual wait the routine judges the page (sso-no-effect).
+  let pressedAt = "";
   let orgPressed = false; // a setup page's one "Create organization", pressed at most once
   let termsAt = { url: "", n: 0 }; // a terms step that does not take is not pressed over and over (Novita, 29 times)
   // The provider's account row, pressed and still there: Google acts only on real input on some pages, and the press
@@ -405,16 +453,25 @@ export async function signInSSO(
         name:
           /^((google|github|microsoft) +)?(last used:? +)?(continue|sign ?in|sign ?up|log ?in) with (google|github|microsoft)( +\(?last used\)?)?$/i,
       }).first().isVisible().catch(() => false);
-      const onKeys = !loginShown && !!plan.keysPage &&
+      // back on the address of our own provider press, and the page still offers that sign-in by any wording
+      const backHere = !!pressedAt && pressAddress(url) === pressedAt && (loginShown || offersProvider(
+        // deno-lint-ignore no-explicit-any
+        await (cur as any).evaluate(signInControls).catch(() => null),
+        providers,
+      ));
+      const onKeys = !loginShown && !backHere && !!plan.keysPage &&
         url.split(/[?#]/)[0] === plan.keysPage.split(/[?#]/)[0];
       landed = landed.url === url ? { url, looks: landed.looks + 1 } : { url, looks: 0 };
-      if (onKeys || (!loginShown && landed.looks >= 6)) {
+      if (onKeys || (!loginShown && !backHere && landed.looks >= 6)) {
         const u = new URL(url);
         steps.push(`signed in at ${u.hostname}${u.pathname}`);
         return { ok: true, route: route ?? "session", steps };
       }
-      if (look(`landed ${url}`)) n--;
-      continue;
+      // the same wait as a landing (about 9 s), then the routine looks at it: no second press of the same button (tried.sso)
+      if (!(backHere && landed.looks >= 6)) {
+        if (look(`landed ${url}`)) n--;
+        continue;
+      }
     }
     if (!where) return { ok: false, reason: "off-domain", steps };
     const provider = where === "provider" ? fns.signInProvider(url) : null;
@@ -571,6 +628,7 @@ export async function signInSSO(
         const onSignup = /(^|[\/_.-])(sign-?up|register|join)([\/_.?-]|$)/i.test(new URL(url).pathname);
         steps.push(`${where} -> sso/native-click${onSignup ? " (sign-up page)" : ""}`);
         tried.sso = signup = true;
+        if (cur === page) pressedAt = pressAddress(url);
         await cur.waitForTimeout(2500).catch(() => {});
         const pop = popupOf();
         if (pop) cur = pop;
@@ -617,6 +675,7 @@ export async function signInSSO(
             await g.first().click({ timeout: 5000 }).catch(() => {});
             steps.push(`site -> sso/native-click${onSignup ? " (sign-up page)" : ""}`);
             tried.sso = signup = true;
+            pressedAt = pressAddress(url);
             route = route ?? "sso";
             await cur.waitForTimeout(2500).catch(() => {});
             continue;
@@ -659,6 +718,7 @@ export async function signInSSO(
         steps.push(`${where} -> signup-link/clicked (tried sign-up)`);
         tried.signupLink = true;
         tried.sso = false;
+        pressedAt = "";
         signup = true;
         slow = 0;
         looks = 1;
@@ -807,12 +867,14 @@ export async function signInSSO(
     }
     route = route ?? r.route;
     if (r.route === "sso") tried.sso = signup = true;
+    if (r.route === "sso" && r.outcome === "clicked" && where === "site" && cur === page) pressedAt = pressAddress(url);
     if (r.newAccount === true) tried.newAccount++;
     // as in the extension's loop: the site said this provider account has no account yet and its own sign-up link was
     // followed, so the sign-up page's provider button gets its one press (signInPage checked sign_up)
     if (r.route === "signup-link" && r.outcome === "clicked") {
       tried.signupLink = true;
       tried.sso = false;
+      pressedAt = "";
       signup = true;
       slow = 0;
       nativeTried = false;
