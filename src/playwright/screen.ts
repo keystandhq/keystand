@@ -62,6 +62,10 @@ const CAPTCHA =
 const CAPTCHA_HEAD = /^(just a moment|one more step|security check|bot check|human verification)\b/i;
 export const KEY_ONCE =
   /(won['’]?t|will not|cannot|can['’]?t|never) (be )?(shown|displayed|visible|able to (see|view|access|retrieve)|see|view)( (it|this|the|your)( \w+){0,3})?( to you)? again|only (be )?(shown|displayed|visible) (this )?once|(shown|displayed|visible) only once|only time (you|we)|copy (it|this key|your( new)?( api| secret)? key|the key|your (secret|token)|this (secret|token)) now|(save|store|keep) (it|(this|your|the)( new)?( secret| api| access)? (key|token|secret)) (now|somewhere safe|in a safe place|securely|safe)|make sure (to|you) copy|if you lose (it|this key|your key)/i;
+/** A plan, a trial, billing words in a heading. Never a stop on their own (PATTERNS-1219 pattern 5: 22 false stops on keys
+ * pages and dashboards that say "Upgrade" or "Start free trial"): a payment stop takes a card field, a provider's card
+ * frame, or a create control greyed until a plan or credits are bought. On a screen that says it, nothing the loop would
+ * press to go on is offered (no survey answer, no Continue): a pick there could be a paid plan. */
 const PAYMENT_HEAD =
   /\b(payment (method|details|information|required)|billing (details|information|address)|add (a |your )?(credit |debit |payment )?card|credit card|card (number|details)|checkout|choose (a|your) plan|select (a|your) plan|pick (a|your) plan|upgrade (your plan|to continue|to (pro|team|paid))|start (your )?(free )?trial|subscribe to|(buy|purchase|add) (more )?credits|add funds|top up)\b/i;
 const NO_CREDITS =
@@ -328,9 +332,11 @@ export function classifyScreen(snap: Snap): Verdict {
     fields.some((n) => n.empty === false && KEY_WORDS.test(n.name));
   if (KEY_ONCE.test(f.said) && !keyForm) return v("key-shown-once", copyBtn ? 0.95 : 0.85, "key-once-words");
   if (f.dialog && copyBtn && maskedShown && !keyForm) return v("key-shown-once", 0.8, "masked-and-copy");
+  // payment: only a field a card is typed into, or a create control the page greys until a plan or credits are bought
   if (f.nodes.some((n) => n.type === "card")) return v("payment", 0.95, "card-field");
-  if (PAYMENT_HEAD.test(heads)) return v("payment", 0.8, "payment-heading");
-  if (NO_CREDITS.test(f.said) && (!createBtn || createBtn.disabled)) return v("payment", 0.75, "no-credits");
+  if (snap.signs.card) return v("payment", 0.95, "card-frame");
+  const planHead = PAYMENT_HEAD.test(heads);
+  if (createBtn?.disabled && (NO_CREDITS.test(f.said) || planHead)) return v("payment", 0.75, "create-needs-plan");
   const providers = providersOf(f);
   // A box for an emailed code is often typed tel (Atlassian): it is a code box unless its own words ask for a phone
   // NUMBER. And a phone field stops the run only when the page needs it: marked required, or the only thing to fill in.
@@ -433,7 +439,7 @@ export function classifyScreen(snap: Snap): Verdict {
   if (orgField && orgField.empty !== false) return v("create-org", 0.75, "org-field");
   const questions = readQuestions(snap, f);
   const keysHead = snap.headings.some((h) => h.in === "page" && KEYS_HEAD.test(h.text));
-  if (questions.length && !(keysHead && !f.dialog && questions.every((x) => x.style === "button"))) {
+  if (questions.length && !planHead && !(keysHead && !f.dialog && questions.every((x) => x.style === "button"))) {
     const person = questions.some((x) => x.topic === "person");
     return person
       ? v("person-question", 0.75, "person-choice")
@@ -446,7 +452,7 @@ export function classifyScreen(snap: Snap): Verdict {
   if (f.dialog) {
     // a dialog about a key that no rule above named is never "a cover to close": it may be holding the key
     if (copyBtn && (KEY_WORDS.test(heads) || maskedShown)) return v("key-shown-once", 0.7, "key-dialog-copy");
-    if (onward && onward.kind === "advance") return v("welcome", 0.75, "dialog-advance");
+    if (onward && onward.kind === "advance" && !planHead) return v("welcome", 0.75, "dialog-advance");
     const away = buttons.some((n) => CLOSE.test(n.name.trim()) || !n.disabled && OFFER_AWAY.test(n.name.trim()));
     return v("blocked-by-cover", away ? 0.8 : 0.6, "dialog-other");
   }
@@ -458,6 +464,9 @@ export function classifyScreen(snap: Snap): Verdict {
   if (keysHead && (keyBtn || snap.rows.length > 0)) return v("keys-page", 0.9, "keys-heading-button");
   if (keysHead || keysPath && (keyBtn || snap.rows.length > 0)) return v("keys-page", 0.8, "keys-heading");
   if (keyBtn && !WELCOME_HEAD.test(heads)) return v("keys-page", 0.65, "key-button");
+
+  // a plan or billing screen that is not the goal: the person's to choose on, never a "way on" the loop presses
+  if (planHead) return v("unknown", 0.4, "plan-heading");
 
   // 8. only a way on
   if (buttons.some((n) => !n.disabled && SIGNUP_SUBMIT.test(n.name.trim()))) return v("welcome", 0.8, "signup-submit");

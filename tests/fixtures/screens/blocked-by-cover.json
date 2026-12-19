@@ -58,6 +58,19 @@
         "[2] button \"Send feedback\" (dialog \"How are we doing?\")",
         "[3] button \"Dismiss\" (dialog \"How are we doing?\")"
       ]
+    },
+    {
+      "name": "upgrade dialog over the keys page: closed with its own Maybe later (no card, no greyed create)",
+      "host": "dash.example.test",
+      "path": "/keys",
+      "lines": [
+        "heading \"API keys\"",
+        "heading \"Upgrade to continue\" (dialog)",
+        "text \"Your plan allows no API keys. Upgrade your plan to create one.\"",
+        "[1] button \"Upgrade\" (dialog \"Upgrade to continue\")",
+        "[2] button \"Maybe later\" (dialog \"Upgrade to continue\")",
+        "[3] button \"Create API key\""
+      ]
     }
   ]
 }

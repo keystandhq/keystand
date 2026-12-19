@@ -6,7 +6,7 @@ import * as fs from "../../src/core/fs.ts";
 import { dataHome, env, projectFile, schemaIs } from "../../src/core/compat.ts";
 import { canonicalStore, Config, ConfigError, parseTo, plan } from "../../src/core/config.ts";
 import { dumps } from "../../src/core/pyjson.ts";
-import { build, TARGETS } from "../../tools/build_extension.ts";
+import { build, INLINE, inline, TARGETS } from "../../tools/build_extension.ts";
 
 const REPLAY_NAMES = TARGETS.find(([src]) => src === "src/extension/replay.ts")![2];
 import { generated } from "../../tools/compile.ts";
@@ -164,7 +164,7 @@ Deno.test("zero dependencies: no imports map, no lockfile, every import is relat
   }
 });
 
-Deno.test("generated files are up to date (extension/snapshot.js, src/generated/*)", async () => {
+Deno.test("generated files are up to date (extension/snapshot.js, replay.js, signin.js's captcha copy, src/generated/*)", async () => {
   assertEquals(
     await Deno.readTextFile(`${ROOT}/extension/snapshot.js`),
     await build("src/extension/snapshot.ts", ["snapshotPage"]),
@@ -175,6 +175,11 @@ Deno.test("generated files are up to date (extension/snapshot.js, src/generated/
     await build("src/extension/replay.ts", REPLAY_NAMES, "KR6"),
     "run deno task build",
   );
+  // the one CAPTCHA decision (src/core/captcha.ts), copied into signInPage
+  for (const [src, dst, first, last] of INLINE) {
+    const cur = await Deno.readTextFile(`${ROOT}/${dst}`);
+    assertEquals(cur, await inline(cur, src, first, last), "run deno task build");
+  }
   const g = generated("phase4-cli"); // tools/compile.ts builds the helper first, then the CLI (whose info stays)
   assertEquals(await Deno.readTextFile(`${ROOT}/src/generated/build_info.ts`), g.buildInfo, "run deno task compile");
   assertEquals(await Deno.readTextFile(`${ROOT}/src/generated/notices.ts`), g.notices, "run deno task compile");

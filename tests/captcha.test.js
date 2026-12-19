@@ -109,6 +109,53 @@ test("not a CAPTCHA shown to anyone: a vendor script, a hidden or parked modal, 
   }
 });
 
+// The one shared decision (src/core/captcha.ts, copied into signin.js by deno task build; the Playwright runner's
+// captchaShown and the screen classifier's sign run the same code): invisible mode is never a stop (PATTERNS-1219:
+// sanity, cohere, letta, assemblyai stopped on a reCAPTCHA v3 badge), a challenge someone could solve always is.
+test("shared decision: invisible reCAPTCHA / hCaptcha in each of its forms is not a stop", () => {
+  const invisible = {
+    "v3 badge in a .g-recaptcha box": ["div", { class: "g-recaptcha" }, ["div", { class: "grecaptcha-badge", style: "position: fixed; width: 256px; height: 60px;" }, ["iframe", { src: "https://www.google.com/recaptcha/api2/anchor?ar=1&k=placeholder&size=invisible" }]]],
+    "v2 invisible bound to the submit": ["button", { class: "g-recaptcha", "data-sitekey": "placeholder", "data-callback": "go" }, "Continue"],
+    "widget with data-size=invisible": ["div", { class: "h-captcha", "data-sitekey": "placeholder", "data-size": "invisible" }, ["iframe", { src: "https://newassets.hcaptcha.com/captcha/v1/x/static/hcaptcha.html#frame=checkbox-invisible" }]],
+    "turnstile in interaction-only mode, not drawn": ["div", { class: "cf-turnstile", "data-sitekey": "placeholder", style: "width: 0px; height: 0px;" }],
+    "challenge frame parked off the page": ["div", { style: "position: absolute; top: -10000px;" }, ["iframe", { title: "recaptcha challenge expires in two minutes", src: "https://www.google.com/recaptcha/api2/bframe?k=placeholder" }]],
+    "hidden challenge frame": ["div", { style: "visibility: hidden;" }, ["iframe", { src: "https://www.google.com/recaptcha/api2/bframe?k=placeholder" }]],
+    "a site's own wrapper holding only the badge": ["div", { id: "recaptcha-wrapper" }, ["div", { class: "grecaptcha-badge" }, ["iframe", { src: "https://www.google.com/recaptcha/api2/anchor?k=placeholder&size=invisible" }]]],
+  };
+  for (const [name, el] of Object.entries(invisible)) {
+    const { res } = look(page(el), { probe: true });
+    assert.notStrictEqual(res.stop, "captcha", name);
+  }
+});
+
+test("shared decision: a challenge someone could solve still stops (checkbox, sitekey widget, a shown challenge frame)", () => {
+  const shown = {
+    "reCAPTCHA v2 checkbox": ["div", { class: "g-recaptcha", "data-sitekey": "placeholder" }, ["iframe", { src: "https://www.google.com/recaptcha/api2/anchor?k=placeholder&size=normal" }]],
+    "hCaptcha by sitekey": ["div", { "data-sitekey": "placeholder" }, ["iframe", { src: "https://newassets.hcaptcha.com/captcha/v1/x/static/hcaptcha.html#frame=checkbox" }]],
+    "the image challenge shown": ["iframe", { title: "recaptcha challenge expires in two minutes", src: "https://www.google.com/recaptcha/api2/bframe?k=placeholder" }],
+    "a bot-check frame by host (DataDome)": ["iframe", { src: "https://geo.captcha-delivery.com/captcha/?initialCid=placeholder" }],
+    "turnstile drawn": ["div", { class: "cf-turnstile", "data-sitekey": "placeholder" }, ["iframe", { src: "https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/b/turnstile/if/ov2/placeholder" }]],
+    "a badge beside a shown checkbox": ["div", {}, ["div", { class: "grecaptcha-badge" }, ["iframe", { src: "https://www.google.com/recaptcha/api2/anchor?k=placeholder&size=invisible" }]], ["iframe", { src: "https://www.google.com/recaptcha/api2/anchor?k=placeholder&size=normal" }]],
+  };
+  for (const [name, el] of Object.entries(shown)) {
+    assert.strictEqual(look(page(el), { probe: true }).res.stop, "captcha", name);
+  }
+});
+
+test("shared decision: signin.js carries the current copy of src/core/captcha.ts", () => {
+  const src = fs.readFileSync(path.join(__dirname, "../extension/signin.js"), "utf8");
+  const a = src.indexOf("// ---- generated from src/core/captcha.ts"), b = src.indexOf("// ---- end of generated src/core/captcha.ts");
+  assert.ok(a > 0 && b > a, "the generated region is there");
+  const region = src.slice(a, b);
+  assert.match(region, /function captchaOnPage\(o\)/);
+  assert.match(region, /var CAPTCHA_SEL = \[/);
+  // the shape of the TS source's decision, line for line (deno task build --check compares the whole copy)
+  const ts = fs.readFileSync(path.join(__dirname, "../src/core/captcha.ts"), "utf8");
+  for (const line of ["const invisibleFrame = (el", "if (el.closest(QUIET) || invisibleFrame(el)) return true;", "return !!o.words && TEXT.test("]) {
+    assert.ok(ts.includes(line) && region.includes(line), line);
+  }
+});
+
 test("events: a no-code stop carries fixed facts only; other stops never", () => {
   const ev = S.signInEvent("signin", { route: "email-code", outcome: "stopped", reason: "no-code", wait: { pressed: true, captcha: "not-seen", seconds: 61, mail: "none", text: "page text" } });
   assert.deepStrictEqual(ev.wait, { pressed: true, captcha: "not-seen", seconds: 61, mail: "none" });

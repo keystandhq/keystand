@@ -2,6 +2,7 @@
 //   src/extension/snapshot.ts -> extension/snapshot.js   (importScripts in background.js; require() in node tests)
 //   src/extension/replay.ts   -> extension/replay.js     (one global, KR6, so its module code can't clash with
 //                                                         the other scripts' top-level names; require() in tests)
+//   src/core/captcha.ts       -> inside extension/signin.js's signInPage, between its "generated" lines (INLINE)
 // `deno bundle` strips types into one ES module; this script turns its `export {…}` into plain globals plus
 // a CommonJS export, the same shape as the other extension/*.js files. `--check` fails if the committed
 // file is out of date (CI and tests use it).
@@ -83,9 +84,42 @@ export async function build(src: string, names: string[], ns: string | null = nu
     `if (typeof module !== "undefined") {\n  module.exports = ${ns};\n}\n`;
 }
 
+// Code an in-page function needs that can't be loaded beside it: signInPage is serialised into the page on its own, so the
+// one CAPTCHA decision (src/core/captcha.ts) is copied INTO it, between these two lines, as plain JS.
+// [source, output, the first line, the last line]
+export const INLINE: [string, string, string, string][] = [[
+  "src/core/captcha.ts",
+  "extension/signin.js",
+  "  // ---- generated from src/core/captcha.ts by deno task build (edit it there, not here) ----",
+  "  // ---- end of generated src/core/captcha.ts ----",
+]];
+
+/** `cur` with the region between `first` and `last` replaced by the bundled `src` (types stripped), indented 2. */
+export async function inline(cur: string, src: string, first: string, last: string): Promise<string> {
+  const a = cur.indexOf(first + "\n"), b = cur.indexOf(last, a + 1);
+  if (a < 0 || b < 0) throw new Error(`the generated-region lines for ${src} are missing`);
+  const js = (await bundle(src)).replace(/^export\s*\{[^}]*\};?\s*$/m, "").replace(/^\/\/ src\/.*\n/m, "").trim();
+  const body = js.split("\n").map((l) => (l ? "  " + l : l)).join("\n");
+  return cur.slice(0, a) + first + "\n" + body + "\n" + cur.slice(b);
+}
+
 if (import.meta.main) {
   const check = Deno.args.includes("--check");
   let stale = 0;
+  for (const [src, dst, first, last] of INLINE) {
+    const path = `${ROOT}${dst}`;
+    const cur = await Deno.readTextFile(path);
+    const js = await inline(cur, src, first, last);
+    if (check) {
+      if (cur !== js) {
+        console.error(`${dst} (its copy of ${src}) is out of date: run deno task build`);
+        stale++;
+      }
+    } else if (cur !== js) {
+      await Deno.writeTextFile(path, js);
+      console.log(`wrote ${dst} (its copy of ${src})`);
+    } else console.log(`${dst} (its copy of ${src}) up to date`);
+  }
   for (const [src, dst, names, ns] of TARGETS) {
     const js = await build(src, names, ns);
     const path = `${ROOT}${dst}`;

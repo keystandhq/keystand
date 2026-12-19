@@ -2,7 +2,17 @@
 // without a browser; the page cases run in live Chromium on stand-in pages (no network, no real site; KEYSTAND_PW_LIVE=1).
 import { pwTest } from "./_pw_tier.ts";
 import { assert, assertEquals } from "./_assert.ts";
-import { type Ctl, FORBIDDEN_RE, pickControl, resolveCover } from "../../src/playwright/cover.ts";
+import {
+  clearPoint,
+  controlsIn,
+  type CoverInfo,
+  type Ctl,
+  FORBIDDEN_RE,
+  inspectCover,
+  mayPressPast,
+  pickControl,
+  resolveCover,
+} from "../../src/playwright/cover.ts";
 import { cleanLayers, layersWords } from "../../src/core/layers.ts";
 import { planRecipe } from "../../src/playwright/plan.ts";
 import { runPlan } from "../../src/playwright/run.ts";
@@ -57,6 +67,112 @@ Deno.test("cover report: the new fields are fixed words only", () => {
     "the banner on top of it only offers accept, so it was left for a person",
   );
   assertEquals(layersWords(cleanLayers({ coverCleared: "scrolled" })), "the control was scrolled into view");
+});
+
+// ---- pressing past a floating box (PATTERNS-1219 pattern 6: emailoctopus, stability, assemblyai, tomorrowio...) ----
+const box = (o: Partial<CoverInfo> = {}): CoverInfo => ({
+  kind: "other",
+  field: false,
+  marked: false,
+  opener: false,
+  modal: false,
+  captcha: false,
+  consent: false,
+  ...o,
+});
+
+Deno.test("press past: only a floating box that asks nothing; never a modal, a form, a CAPTCHA, a frame or accept-only", () => {
+  // pressed past: a sticky bar, a chat launcher with no minimise, a banner with no control or only forbidden words
+  assert(mayPressPast(box(), null));
+  assert(mayPressPast(box({ kind: "widget" }), "no-control"));
+  assert(mayPressPast(box({ kind: "banner", consent: true }), "no-control")); // controls read: no accept-like one
+  assert(mayPressPast(box({ kind: "banner" }), "forbidden-name")); // a promo bar with only "Upgrade"
+  // never
+  assert(
+    !mayPressPast(box({ kind: "banner", consent: true, marked: true }), "only-accept"),
+    "accept-only stays a stop",
+  );
+  assert(!mayPressPast(box({ modal: true }), null), "modal");
+  assert(!mayPressPast(box({ kind: "modal" }), null), "a dialog");
+  assert(!mayPressPast(box({ field: true }), null), "a box holding a field (card, consent form)");
+  assert(!mayPressPast(box({ captcha: true }), null), "a CAPTCHA is never gone around");
+  assert(!mayPressPast(box({ kind: "frame" }), "frame"), "a frame (a bot check, a payment form)");
+  assert(!mayPressPast(box({ kind: "menu" }), null));
+  assert(!mayPressPast(box({ consent: true }), null), "consent words on a box whose controls were not read");
+  assert(!mayPressPast(box({ modal: undefined }), null), "not known to be non-modal");
+  assert(!mayPressPast(box({ captcha: undefined }), null), "not known to be no CAPTCHA");
+});
+
+/** A fake page: the in-page functions answer from a script (`infos` in order, then the last). */
+function fakeCover(infos: (CoverInfo | null)[], o: { names?: string[]; point?: { x: number; y: number } | null } = {}) {
+  const seen: string[] = [];
+  let k = 0;
+  const el = {
+    evaluate(fn: unknown, arg?: unknown) {
+      if (fn === inspectCover) {
+        seen.push(`inspect:${typeof arg === "string" && arg.includes(".g-recaptcha") ? "sel" : "nosel"}`);
+        return Promise.resolve(infos[Math.min(k++, infos.length - 1)]);
+      }
+      if (fn === clearPoint) {
+        seen.push("point");
+        return Promise.resolve(o.point === undefined ? { x: 10, y: 12 } : o.point);
+      }
+      seen.push("scroll");
+      return Promise.resolve(undefined);
+    },
+  };
+  const page = {
+    locator: () => ({
+      evaluate: (fn: unknown) =>
+        Promise.resolve(fn === controlsIn ? (o.names ?? []).map((name) => ({ name, shown: true })) : null),
+      locator: () => ({ count: () => Promise.resolve(0), click: () => Promise.reject(new Error("no")) }),
+      count: () => Promise.resolve(0),
+      isVisible: () => Promise.resolve(false),
+    }),
+    evaluate: () => Promise.resolve(),
+    waitForTimeout: () => Promise.resolve(),
+    keyboard: { press: () => Promise.resolve() },
+  };
+  return { el, page, seen };
+}
+
+Deno.test("press past: a sticky bar still on the control after the scroll: the control is pressed beside it, nothing in the bar", async () => {
+  const f = fakeCover([box(), box(), box()]);
+  const r = await resolveCover(f.page, f.el as Any);
+  assertEquals([r.cleared, r.refused, r.at], ["passed", null, { x: 10, y: 12 }]);
+  assert(f.seen.includes("inspect:sel"), "the CAPTCHA selectors are handed to the look");
+  assertEquals(r.log.at(-1), "pressed beside the other box");
+});
+
+Deno.test("press past: an accept-only banner stays the person's; a modal, a CAPTCHA box or a form is never pressed past", async () => {
+  const banner = box({ kind: "banner", marked: true, consent: true });
+  let f = fakeCover([banner], { names: ["Accept all cookies"] });
+  let r = await resolveCover(f.page, f.el as Any);
+  assertEquals([r.cleared, r.refused, r.at], [null, "only-accept", undefined]);
+  assert(!f.seen.includes("point"));
+  for (const b of [box({ modal: true }), box({ captcha: true }), box({ field: true }), box({ consent: true })]) {
+    f = fakeCover([b]);
+    r = await resolveCover(f.page, f.el as Any);
+    assertEquals([r.cleared, r.at], [null, undefined], JSON.stringify(b));
+    assert(!f.seen.includes("point"));
+  }
+  // a modal that only appears after the scroll is not pressed past either
+  f = fakeCover([box(), box({ modal: true })]);
+  assertEquals((await resolveCover(f.page, f.el as Any)).cleared, null);
+  // no point of the control in plain view: left, as before
+  f = fakeCover([box()], { point: null });
+  r = await resolveCover(f.page, f.el as Any);
+  assertEquals([r.cleared, r.refused], [null, "still-covered"]);
+});
+
+Deno.test("press past: a banner with no control of its kind (no accept-like one) is pressed past", async () => {
+  const f = fakeCover([box({ kind: "banner", consent: true })], { names: ["Manage preferences"] });
+  const r = await resolveCover(f.page, f.el as Any);
+  assertEquals([r.cleared, r.refused], ["passed", null]);
+  assertEquals(
+    layersWords(cleanLayers({ coverCleared: "passed" })),
+    "the control was pressed beside a floating box on part of it",
+  );
 });
 
 async function withPage(html: string, fn: (page: Any) => Promise<void>) {
@@ -200,6 +316,31 @@ pwTest({
       async (p) => {
         const r = await run(p);
         assertEquals([r.cleared, r.refused], ["menu", null]);
+      },
+    );
+  },
+});
+
+pwTest({
+  name: "cover: a floating bar no scroll moves off the control: pressed beside it once; a captcha box over it never",
+  ignore: !HAVE,
+  async fn() {
+    const page = (bar: string) =>
+      `${CSS}<button id=t style="position:fixed;bottom:0;left:100px;width:120px;height:40px" onclick="window.hit=(window.hit||0)+1">Open API</button>${bar}`;
+    await withPage(page(`<div class=fix style="bottom:0;height:25px">New: usage alerts</div>`), async (p) => {
+      const r = await run(p);
+      assertEquals([r.cleared, r.refused], ["passed", null]);
+      await p.locator("#t").click({ timeout: 2000, position: r.at });
+      assertEquals(await p.evaluate(() => (window as Any).hit), 1);
+      assert(await p.locator(".fix").isVisible(), "nothing in the bar was pressed or removed");
+    });
+    await withPage(
+      page(
+        `<div class="fix" style="bottom:0;height:25px"><div class="h-captcha" data-sitekey="placeholder">x</div></div>`,
+      ),
+      async (p) => {
+        const r = await run(p);
+        assertEquals(r.cleared, null);
       },
     );
   },

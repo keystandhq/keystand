@@ -66,6 +66,18 @@
         "[3] link \"United States\"",
         "[4] link \"Sign in\""
       ]
+    },
+    {
+      "name": "choose a plan wall: plan words alone are no payment stop, and nothing on it is pressed",
+      "host": "app.example.test",
+      "path": "/onboarding/plan",
+      "lines": [
+        "heading \"Choose your plan\"",
+        "text \"Start building today. Cancel any time.\"",
+        "[1] button \"Start free trial\"",
+        "[2] button \"Subscribe to Pro\"",
+        "[3] button \"Contact sales\""
+      ]
     }
   ]
 }
