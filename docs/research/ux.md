@@ -708,7 +708,7 @@ human-requested** runs and auto-clear after 30 s; never for agent jobs.
 |   [ Rotate ] [ Leaked? ] [ Revoke ]      |
 | Tavily  tvly-…a1b2  n…@gmail    2d       |
 |   in: .env                               |
-| HF      hf_…wXYz    neel-hf    9d  stale |
+| HF      hf_…wXYz    team-hf    9d  stale |
 |   match: weak  [ Verify row ]            |
 +----------------------------------------+
 | Show revoked (4)                         |

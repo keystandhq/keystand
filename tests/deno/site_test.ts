@@ -617,7 +617,7 @@ Deno.test("drafts preview over site/data: noindex, unlisted, with the free/paid 
     const faq = html.match(/<section id="faq">([\s\S]*?)<\/section>/)?.[1] ?? "";
     assertEquals((faq.match(/<h3>/g) ?? []).length, 3, "at most three questions");
     assert(faq.includes("<code>keystand get testsite</code>"), "inline code in answers");
-    // FAQPage JSON-LD: its two generated questions, then the page's visible questions (Neel, 2026-12-09)
+    // FAQPage JSON-LD: its two generated questions, then the page's visible questions (the maintainer, 2026-12-09)
     const ld = [...html.matchAll(/<script type="application\/ld\+json">([^<]+)<\/script>/g)]
       .map((m) => JSON.parse(m[1])).find((x) => x["@type"] === "FAQPage");
     assertEquals(ld.mainEntity.length, 5);

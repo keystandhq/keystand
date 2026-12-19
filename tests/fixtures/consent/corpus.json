@@ -4,7 +4,7 @@
   {
    "id": "asana-api-terms",
    "site": "asana.com",
-   "source": "old-mac refusals asana.com-225719-16",
+   "source": "refusals/asana.com-225719-16",
    "check": "control",
    "screen": {
     "text": "",
@@ -43,7 +43,7 @@
   {
    "id": "asana-create-token",
    "site": "asana.com",
-   "source": "old-mac refusals asana.com-225719-16",
+   "source": "refusals/asana.com-225719-16",
    "check": "control",
    "screen": {
     "text": "",
@@ -77,7 +77,7 @@
   {
    "id": "valyu-agreement",
    "site": "valyu.ai",
-   "source": "old-mac refusals valyu.ai-212904-5",
+   "source": "refusals/valyu.ai-212904-5",
    "check": "control",
    "screen": {
     "text": "",
@@ -111,7 +111,7 @@
   {
    "id": "valyu-finish",
    "site": "valyu.ai",
-   "source": "old-mac refusals valyu.ai-212904-5",
+   "source": "refusals/valyu.ai-212904-5",
    "check": "control",
    "screen": {
     "text": "",
@@ -602,7 +602,7 @@
   {
    "id": "reducto-first-name",
    "site": "reducto.ai",
-   "source": "old-mac refusals reducto.ai-203351-2",
+   "source": "refusals/reducto.ai-203351-2",
    "check": "field",
    "words": [
     "First name"
@@ -617,7 +617,7 @@
   {
    "id": "reducto-last-name",
    "site": "reducto.ai",
-   "source": "old-mac refusals reducto.ai-203351-2",
+   "source": "refusals/reducto.ai-203351-2",
    "check": "field",
    "words": [
     "Last name"
@@ -648,7 +648,7 @@
   {
    "id": "roboflow-terms",
    "site": "roboflow.com",
-   "source": "old-mac refusals roboflow.com-190223",
+   "source": "refusals/roboflow.com-190223",
    "check": "control",
    "screen": {
     "text": "",
@@ -682,7 +682,7 @@
   {
    "id": "roboflow-terms-cut-label",
    "site": "roboflow.com",
-   "source": "old-mac refusals roboflow.com-190223",
+   "source": "refusals/roboflow.com-190223",
    "check": "control",
    "screen": {
     "text": "",
@@ -716,7 +716,7 @@
   {
    "id": "soniox-complete",
    "site": "soniox.com",
-   "source": "old-mac refusals soniox.com-190301",
+   "source": "refusals/soniox.com-190301",
    "check": "control",
    "screen": {
     "text": "",
@@ -735,7 +735,7 @@
   {
    "id": "dub-sign-up",
    "site": "dub.co",
-   "source": "old-mac refusals dub.co-223505-3",
+   "source": "refusals/dub.co-223505-3",
    "check": "control",
    "screen": {
     "text": "",
@@ -766,7 +766,7 @@
   {
    "id": "loops-sign-up",
    "site": "loops.so",
-   "source": "old-mac refusals loops.so-224314-3",
+   "source": "refusals/loops.so-224314-3",
    "check": "control",
    "screen": {
     "text": "",
@@ -803,7 +803,7 @@
   {
    "id": "loops-company-product",
    "site": "loops.so",
-   "source": "old-mac refusals loops.so-224306-2",
+   "source": "refusals/loops.so-224306-2",
    "check": "field",
    "words": [
     "Acme Corp",
@@ -822,7 +822,7 @@
   {
    "id": "loops-company",
    "site": "loops.so",
-   "source": "old-mac refusals loops.so-224306-2",
+   "source": "refusals/loops.so-224306-2",
    "check": "field",
    "words": [
     "Acme Corp",
@@ -839,7 +839,7 @@
   {
    "id": "loops-first-name",
    "site": "loops.so",
-   "source": "old-mac refusals loops.so-224306-2",
+   "source": "refusals/loops.so-224306-2",
    "check": "field",
    "words": [
     "Your first name"
@@ -854,7 +854,7 @@
   {
    "id": "northflank-password",
    "site": "northflank.com",
-   "source": "old-mac refusals northflank.com-201604-5",
+   "source": "refusals/northflank.com-201604-5",
    "check": "hard",
    "control": {
     "kind": "field",
@@ -869,7 +869,7 @@
   {
    "id": "northflank-sign-up",
    "site": "northflank.com",
-   "source": "old-mac refusals northflank.com-201604-5",
+   "source": "refusals/northflank.com-201604-5",
    "check": "control",
    "screen": {
     "text": "",
@@ -908,7 +908,7 @@
   {
    "id": "zilliz-code",
    "site": "zilliz.com",
-   "source": "old-mac refusals zilliz.com-200919-2",
+   "source": "refusals/zilliz.com-200919-2",
    "check": "hard",
    "control": {
     "kind": "field",
@@ -922,7 +922,7 @@
   {
    "id": "zilliz-password",
    "site": "zilliz.com",
-   "source": "old-mac refusals zilliz.com-200755",
+   "source": "refusals/zilliz.com-200755",
    "check": "hard",
    "control": {
     "kind": "field",
@@ -937,7 +937,7 @@
   {
    "id": "recraft-marketing",
    "site": "recraft.ai",
-   "source": "old-mac refusals recraft.ai-193923-3",
+   "source": "refusals/recraft.ai-193923-3",
    "check": "control",
    "screen": {
     "text": "",
@@ -982,7 +982,7 @@
   {
    "id": "recraft-gdpr",
    "site": "recraft.ai",
-   "source": "old-mac refusals recraft.ai-193923-3",
+   "source": "refusals/recraft.ai-193923-3",
    "check": "control",
    "screen": {
     "text": "",
@@ -1027,7 +1027,7 @@
   {
    "id": "recraft-continue",
    "site": "recraft.ai",
-   "source": "old-mac refusals recraft.ai-193923-3",
+   "source": "refusals/recraft.ai-193923-3",
    "check": "control",
    "screen": {
     "text": "",
@@ -1072,7 +1072,7 @@
   {
    "id": "recraft-use-personal",
    "site": "recraft.ai",
-   "source": "old-mac refusals recraft.ai-193904-2",
+   "source": "refusals/recraft.ai-193904-2",
    "check": "survey",
    "question": "What do you plan to use Recraft for? . If you'll use Recraft for a few reasons, pick the main one",
    "ctls": [
@@ -1109,7 +1109,7 @@
   {
    "id": "recraft-use-school",
    "site": "recraft.ai",
-   "source": "old-mac refusals recraft.ai-193845",
+   "source": "refusals/recraft.ai-193845",
    "check": "survey",
    "question": "What do you plan to use Recraft for? . If you'll use Recraft for a few reasons, pick the main one",
    "ctls": [
@@ -1146,7 +1146,7 @@
   {
    "id": "recraft-work-other",
    "site": "recraft.ai",
-   "source": "old-mac refusals recraft.ai-193934-4",
+   "source": "refusals/recraft.ai-193934-4",
    "check": "survey",
    "question": "What kind of work do you do?",
    "ctls": [
@@ -1224,7 +1224,7 @@
   {
    "id": "gladia-referral",
    "site": "gladia.io",
-   "source": "old-mac refusals gladia.io-184924-3",
+   "source": "refusals/gladia.io-184924-3",
    "check": "survey",
    "question": "Step 2 of 2 . How did you hear about Gladia?",
    "ctls": [
@@ -1285,7 +1285,7 @@
   {
    "id": "valyu-referral-first",
    "site": "valyu.ai",
-   "source": "old-mac refusals valyu.ai-212757-2",
+   "source": "refusals/valyu.ai-212757-2",
    "check": "survey",
    "question": "How did you find Valyu? . Pick one. It helps us know where to show up.",
    "ctls": [
@@ -1414,7 +1414,7 @@
   {
    "id": "valyu-referral-elsewhere",
    "site": "valyu.ai",
-   "source": "old-mac refusals valyu.ai-183903-9",
+   "source": "refusals/valyu.ai-183903-9",
    "check": "survey",
    "question": "How did you find Valyu? . Pick one. It helps us know where to show up.",
    "ctls": [
@@ -1479,7 +1479,7 @@
   {
    "id": "roboflow-nps-close",
    "site": "roboflow.com",
-   "source": "old-mac refusals roboflow.com-194857-7",
+   "source": "refusals/roboflow.com-194857-7",
    "check": "survey",
    "question": "How likely are you to recommend Roboflow to your network?",
    "ctls": [
@@ -1547,7 +1547,7 @@
   {
    "id": "roboflow-opinion-neutral",
    "site": "roboflow.com",
-   "source": "old-mac refusals roboflow.com-195050-12",
+   "source": "refusals/roboflow.com-195050-12",
    "check": "survey",
    "question": "How would you feel if you could no longer use Roboflow? . Select one",
    "ctls": [
@@ -1576,7 +1576,7 @@
   {
    "id": "roboflow-opinion-extreme",
    "site": "roboflow.com",
-   "source": "old-mac refusals roboflow.com-195050-12",
+   "source": "refusals/roboflow.com-195050-12",
    "check": "survey",
    "question": "How would you feel if you could no longer use Roboflow? . Select one",
    "ctls": [
@@ -1807,7 +1807,7 @@
   {
    "id": "onkernel-org",
    "site": "onkernel.com",
-   "source": "old-mac refusals onkernel.com-203904-3",
+   "source": "refusals/onkernel.com-203904-3",
    "check": "field",
    "words": [
     "Organization name",
@@ -1824,7 +1824,7 @@
   {
    "id": "soniox-org",
    "site": "soniox.com",
-   "source": "old-mac refusals soniox.com-195624-4",
+   "source": "refusals/soniox.com-195624-4",
    "check": "field",
    "words": [
     "e.g. Acme Inc",
@@ -2455,7 +2455,7 @@
   {
    "id": "zilliz-code-read",
    "site": "zilliz.com",
-   "source": "old-mac refusals zilliz.com-200919-2",
+   "source": "refusals/zilliz.com-200919-2",
    "check": "code",
    "words": [
     "Verification code digit 1 of 6"
@@ -2471,7 +2471,7 @@
   {
    "id": "zilliz-code-guessed",
    "site": "zilliz.com",
-   "source": "old-mac refusals zilliz.com-200919-2",
+   "source": "refusals/zilliz.com-200919-2",
    "check": "code",
    "words": [
     "Verification code digit 1 of 6"

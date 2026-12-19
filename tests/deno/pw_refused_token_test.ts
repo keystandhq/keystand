@@ -3,7 +3,7 @@
 import { assert, assertEquals, assertRejects } from "./_assert.ts";
 import { connectExtension, relayId, useCore } from "../../tools/pw_connect.ts";
 
-const ID = "6ce905f5-ba74-4972-9577-a0d800289723";
+const ID = "0f0e0d0c-0b0a-4908-8706-050403020100";
 const timeout = () =>
   new Error(
     `Playwright extension did not connect within 25s. waiting for the extension at ws://127.0.0.1:5/extension/${ID}`,

@@ -669,7 +669,7 @@ export class Helper {
     cwd: string | null = null,
   ): Promise<Session | string> {
     if (!pyMatch(SITE_RE, site)) return "bad site name";
-    if (name !== undefined) name = name.toLowerCase(); // --session Taylor-1 is taylor-1
+    if (name !== undefined) name = name.toLowerCase(); // --session Agent-1 is agent-1
     if (name !== undefined && !/^[a-z0-9][a-z0-9-]{0,31}$/.test(name)) {
       return "bad session name (a-z, 0-9, -; up to 32)";
     }

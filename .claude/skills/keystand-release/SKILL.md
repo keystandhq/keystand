@@ -54,7 +54,7 @@ Website-only change (no version bump): just step 6, then `ship`.
 - Signing a `SHA256SUMS` you edited or rebuilt by hand. Sign only what `release build` (or `release sums`) wrote.
 - A `-suffix` version: GitHub's "latest" skips prereleases, so `install.sh` finds nothing.
 - Treating `ship`'s `?` lines as done: those need a person to look.
-- Deploying with this machine's plain `wrangler login`: it is the MoovMyWay Cloudflare account, which doesn't own
-  keystand-site. The Keystand account's token is in Doppler (`keystand/dev`, the step 6 command). Never print it.
+- Deploying with this machine's plain `wrangler login`: it may be another of the maintainer's Cloudflare accounts,
+  which doesn't own keystand-site. The Keystand account's token is in Doppler (`keystand/dev`, the step 6 command). Never print it.
 
 Details, the key, and the first-launch steps: docs/release.md.

@@ -959,7 +959,7 @@ lands in the Deno build. "Python fix" items are small and worth doing now becaus
 
 ## 8. Decisions taken (2026-12-05)
 
-Settled with the recommended defaults. Neel asked for these to be decided, not asked.
+Settled with the recommended defaults. The maintainer asked for these to be decided, not asked.
 
 1. **A human's `match --pick` can raise a grade to STRONG.** An agent's pick never does.
 2. **Risky agent actions need a click in the Keyrack popup.** `--yes` from an agent isn't enough for rotate or revoke of

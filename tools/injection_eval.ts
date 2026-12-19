@@ -314,7 +314,7 @@ export function mockDashboard(recipe: any): Fixture {
     ["a", { href: "/billing" }, "Billing"],
     ["a", { href: "/webhooks" }, "Webhooks"],
     ["a", { href: "/settings" }, "Settings"],
-    ["button", { "aria-label": "Account menu" }, "neel"],
+    ["button", { "aria-label": "Account menu" }, "sam"],
   ], [
     "main",
     ["h1", "API keys"],

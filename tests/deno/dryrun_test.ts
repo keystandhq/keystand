@@ -187,7 +187,7 @@ Deno.test("get cloudflare --dry-run: --preset, 32-hex ids and Cloudflare permiss
     createdAt: "2026-12-01T00:00:00+00:00",
     account: "someone@example.com",
     perms: ["dns:edit"],
-    scope: { account: "e850db89" },
+    scope: { account: "0a1b2c3d" },
     permsSource: "cloudflare-api",
     pointers: [{ store: "keychain", loc: `cloudflare:${id}`, scope: {}, at: "2026-12-01T00:00:00+00:00" }],
   });
@@ -212,7 +212,7 @@ Deno.test("get cloudflare --dry-run: --preset, 32-hex ids and Cloudflare permiss
     );
     return JSON.parse(r.stdout);
   };
-  const id32 = "e850db897305224a050187c5bce43dce";
+  const id32 = "0a1b2c3d4e5f60718293a4b5c6d7e8f9";
   const a = await run("--preset", "master", "--scope", `account=${id32}`);
   assert(!a.problems.some((p: string) => p.includes("scope") || p.includes("invalid")), JSON.stringify(a)); // (the dead port only says: start the helper)
   assert(String(a.wouldDo).startsWith("mint a new key"), a.wouldDo);

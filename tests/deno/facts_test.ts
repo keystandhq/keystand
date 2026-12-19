@@ -345,12 +345,12 @@ const CASES: Case[] = [
   { fn: "minting_of", args: [{ keystand_minting: "desk " + mint(5) }, "laptop", NOWS] },
   { fn: "minting_of", args: [{ keystand_minting: "desk " + mint(0.5) }, "laptop", NOWS] },
   { fn: "minting_of", args: [{ keystand_minting: "desk not-a-time" }, "laptop", NOWS] },
-  { fn: "clean_machine", args: ["Neels-MacBook-Pro.local"] },
+  { fn: "clean_machine", args: ["Work-MacBook-Pro.local"] },
   { fn: "clean_machine", args: ["--my box__"] },
   { fn: "clean_machine", args: ["$$$"] },
   { fn: "clean_machine", args: ["x".repeat(80)] },
   { fn: "machine_label", args: [{ machine_label: "laptop" }], kw: { hostname: "x" } },
-  { fn: "machine_label", args: [{}], kw: { hostname: "Neels-MacBook-Pro.local" } },
+  { fn: "machine_label", args: [{}], kw: { hostname: "Work-MacBook-Pro.local" } },
   { fn: "machine_label", args: [{ machine_label: "bad label!" }], kw: { hostname: "desk" } },
   { fn: "machine_label", args: [{}], kw: { hostname: "$$$" } },
   { fn: "machine_label", args: [{ machine_label: "desk" }] },
@@ -395,7 +395,7 @@ Deno.test("facts: with no label set, the machine label is this machine's hostnam
     ok: true,
     value: F.machineLabel({}, Deno.hostname()),
   });
-  assertExact(F.machineLabel({}, "Neels-MacBook-Pro.local"), F.cleanMachine("Neels-MacBook-Pro.local"));
+  assertExact(F.machineLabel({}, "Work-MacBook-Pro.local"), F.cleanMachine("Work-MacBook-Pro.local"));
 });
 
 // ---------------------------------------------------------------- unit tests
@@ -502,7 +502,7 @@ Deno.test("facts: the default machine label is the short hostname (the baked pro
 
 Deno.test("facts: machine label from config or hostname", () => {
   assertExact(F.machineLabel({ machine_label: "laptop" }, "x"), "laptop");
-  assertExact(F.machineLabel({}, "Neels-MacBook-Pro.local"), "Neels-MacBook-Pro");
+  assertExact(F.machineLabel({}, "Work-MacBook-Pro.local"), "Work-MacBook-Pro");
   assertExact(F.machineLabel({ machine_label: "bad label!" }, "desk"), "desk");
   assertExact(F.machineLabel({}, "$$$"), "machine");
 });

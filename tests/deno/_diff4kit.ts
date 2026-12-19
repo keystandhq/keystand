@@ -329,7 +329,12 @@ export function dropOpVault(s: string): string {
  * `--expiring` windows answer the same on any day; the date is put back to the frozen one in the output. */
 export const EXPIRY_K = new Date(Date.now() + 4 * 86400_000).toISOString().slice(0, 10);
 
-const MACHINE = machineLabel();
+// This machine's own label (its cleaned hostname, or "machine"), whatever it is, reads "<machine>": the goldens carry
+// the placeholder, so no real hostname is kept in them. Whole labels only, never inside the placeholder itself.
+const MACHINE_ANY = new RegExp(
+  `(?<![<\\w-])${machineLabel().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![>\\w-])`,
+  "g",
+);
 
 export function normText(s: string, w: World): string {
   return oldWords(dropEnvWarning(s)).replaceAll(EXPIRY_K, "2026-12-12").replace(
@@ -341,9 +346,8 @@ export function normText(s: string, w: World): string {
     .replace(/\[(?:expires in \d+d|EXPIRED)\]/g, "[<expiry>]")
     .replace(/\bexpires in \d+d \(/g, "expires in <n>d (") // the expiring list's countdown (the date stays)
     .replaceAll(w.base, "<base>")
-    // the goldens were frozen on the maintainer's other Mac: every machine's own label reads the same
-    .replaceAll("Indraneels-MacBook-Pro-2", "<machine>")
-    .replaceAll(MACHINE, "<machine>")
+    // every machine's own label reads the same (the goldens hold the placeholder)
+    .replace(MACHINE_ANY, "<machine>")
     // the list's perms bracket says what it is since 2026-12-15 ("[perms: ...]", "not recorded" for "perms ?")
     .replace(
       /(-> \S+ {2})\[(?!perms: )([^\]]*)\]/g,

@@ -395,12 +395,12 @@
    },
    "permsSource": "import",
    "permsAt": "2026-12-08T14:43:29+00:00",
-   "madeOn": "Indraneels-MacBook-Pro-2",
+   "madeOn": "<machine>",
    "via": "import",
    "history": [
     {
      "at": "2026-12-08T14:43:29Z",
-     "machine": "Indraneels-MacBook-Pro-2",
+     "machine": "<machine>",
      "event": "imported",
      "detail": "from groq -> keychain"
     }
