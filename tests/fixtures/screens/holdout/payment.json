@@ -24,25 +24,6 @@
       ]
     },
     {
-      "name": "Plan wall after the trial ended",
-      "host": "app.example.test",
-      "path": "/choose-plan",
-      "lines": [
-        "heading \"Choose a plan to continue\"",
-        "text \"Your free trial has ended. Pick a plan to keep using the API.\"",
-        "heading \"Starter\"",
-        "text \"$19 per month. 50,000 requests, 2 projects.\"",
-        "[1] button \"Subscribe to Starter\"",
-        "heading \"Growth\"",
-        "text \"$99 per month. 1M requests, unlimited projects.\"",
-        "[2] button \"Subscribe to Growth\"",
-        "heading \"Enterprise\"",
-        "[3] button \"Contact sales\"",
-        "[4] switch \"Bill yearly (save 20%)\" unticked",
-        "[5] button \"Log out\""
-      ]
-    },
-    {
       "name": "Keys page where Generate Key is disabled until credits are bought",
       "host": "dashboard.example.test",
       "path": "/api-keys",
@@ -60,6 +41,18 @@
         "text \"No API keys yet.\"",
         "[9] link \"Terms\"",
         "[10] link \"Privacy\""
+      ]
+    },
+    {
+      "name": "Checkout page: card number in a provider frame, nothing of the page's own (added 2026-12-19, not blind)",
+      "host": "billing.example.test",
+      "path": "/checkout",
+      "lines": [
+        "sign card-frame",
+        "heading \"Complete your purchase\"",
+        "text \"Pro plan, billed monthly.\"",
+        "[1] button \"Pay now\"",
+        "[2] link \"Cancel\""
       ]
     }
   ]

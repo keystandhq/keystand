@@ -9,9 +9,14 @@
 //   menu    Escape, else press its opener again (a menu, listbox, popover, open dropdown portal).
 //   widget  a chat launcher's own minimise / close control.
 //   other   (sticky bar, toast, anything else) scroll the control to the centre of the view and look again.
+//   past    a floating box that is not modal (no dialog, not over the whole view, no form field, no CAPTCHA, not a frame)
+//           and still sits on part of the control after the scroll: nothing in it is pressed; the caller presses the
+//           control once at a point of it that is in plain view (`at`), the same press a person would make beside the box.
+//           A banner that only offers accept is never pressed past: that stays the person's ("only-accept").
 // Never pressed, whatever the kind: a control named create, delete, revoke, remove, regenerate, rotate, subscribe, buy,
 // upgrade, accept, agree or allow. The press that was blocked is made once by the caller; a mint is never pressed here.
 import type { PwLocator } from "./run.ts";
+import { CAPTCHA_SEL } from "../core/captcha.ts";
 
 // deno-lint-ignore no-explicit-any
 type Any = any;
@@ -28,7 +33,7 @@ export const FORBIDDEN_RE = /create|delete|revoke|remove|regenerate|rotate|subsc
 const ACCEPT_LIKE_RE = /accept|agree|allow|^ok$|^okay$|got it|i understand|continue|^yes\b/i;
 
 export type CoverKind = "banner" | "modal" | "menu" | "widget" | "frame" | "other";
-export type CoverCleared = "banner" | "modal" | "menu" | "widget" | "scrolled";
+export type CoverCleared = "banner" | "modal" | "menu" | "widget" | "scrolled" | "passed";
 export type CoverRefused =
   | "only-accept"
   | "has-form"
@@ -42,6 +47,8 @@ export interface CoverResult {
   refused: CoverRefused | null;
   /** fixed words, one per round */
   log: string[];
+  /** cleared "passed": where to press the control (offset from its top-left corner), a point no box covers */
+  at?: { x: number; y: number };
 }
 
 export interface Ctl {
@@ -103,11 +110,53 @@ export interface CoverInfo {
   /** found by an id / class / aria word for a banner (an exact marker), not only by its words */
   marked: boolean;
   opener: boolean;
+  /** a dialog, an aria-modal box, or a box over (nearly) the whole view: the page under it is not for pressing */
+  modal?: boolean;
+  /** the box is, holds, or is named as a CAPTCHA (never pressed past: that would be going around it) */
+  captcha?: boolean;
+  /** the box's words are about cookies, consent, privacy or terms (only a banner whose controls were read and hold no
+   * accept-like one is pressed past) */
+  consent?: boolean;
+}
+
+/** May the control be pressed beside this cover (at a point of it in plain view)? Only a floating box that asks nothing:
+ * never a modal or a box over the whole view, never one holding a form field (a card, a consent form), never a CAPTCHA or
+ * a frame, and never a banner that only offers accept (consent banners are declined or closed, never accepted, and an
+ * accept-only one is the person's). Pure. */
+export function mayPressPast(info: CoverInfo, refused: CoverRefused | null): boolean {
+  if (info.modal !== false || info.field || info.captcha !== false) return false;
+  if (refused === "only-accept" || refused === "has-form" || refused === "frame") return false;
+  // a box about consent that was not read as a banner: its controls were never checked for an accept, so it is left
+  if (info.consent !== false && info.kind !== "banner") return false;
+  return info.kind === "banner" || info.kind === "widget" || info.kind === "other";
+}
+
+/** In the page: a point of `e` (offset from its top-left) where `e` itself, not something laid over it, takes the press;
+ * null when none of a 5x5 grid is clear. Nearest the centre first. Self-contained. */
+export function clearPoint(e: Element): { x: number; y: number } | null {
+  const b = e.getBoundingClientRect();
+  if (b.width < 2 || b.height < 2) return null;
+  const vw = innerWidth || document.documentElement.clientWidth,
+    vh = innerHeight || document.documentElement.clientHeight;
+  const pts: { x: number; y: number; d: number }[] = [];
+  for (const fx of [0.5, 0.3, 0.7, 0.12, 0.88]) {
+    for (const fy of [0.5, 0.3, 0.7, 0.15, 0.85]) {
+      pts.push({ x: b.width * fx, y: b.height * fy, d: Math.abs(fx - 0.5) + Math.abs(fy - 0.5) });
+    }
+  }
+  pts.sort((p, q) => p.d - q.d);
+  for (const p of pts) {
+    const cx = b.left + p.x, cy = b.top + p.y;
+    if (cx < 0 || cy < 0 || cx >= vw || cy >= vh) continue;
+    const t = document.elementFromPoint(cx, cy);
+    if (t && (t === e || e.contains(t))) return { x: Math.round(p.x), y: Math.round(p.y) };
+  }
+  return null;
 }
 
 /** In the page: what sits on the centre of `e`, or null when nothing but the control itself (or its own label) does. Marks the
  * covering box `data-ks-cover` (and a menu's opener `data-ks-opener`) so locators can reach them. Self-contained. */
-export function inspectCover(e: Element): CoverInfo | null {
+export function inspectCover(e: Element, captchaSel = ""): CoverInfo | null {
   for (const old of Array.from(document.querySelectorAll("[data-ks-cover],[data-ks-opener]"))) {
     old.removeAttribute("data-ks-cover");
     old.removeAttribute("data-ks-opener");
@@ -145,7 +194,27 @@ export function inspectCover(e: Element): CoverInfo | null {
   );
   const isModal = box.matches('[role=dialog],[role=alertdialog],[aria-modal="true"],dialog[open]') ||
     !!t.closest('[role=dialog],[role=alertdialog],[aria-modal="true"],dialog[open]');
-  const info = (kind: CoverKind, marked = false, opener = false): CoverInfo => ({ kind, field, marked, opener });
+  // modal in effect: a dialog, or a box laid over (nearly) the whole view
+  const br = box.getBoundingClientRect();
+  const vw = innerWidth || document.documentElement.clientWidth,
+    vh = innerHeight || document.documentElement.clientHeight;
+  const whole = br.width * br.height >= 0.85 * vw * vh;
+  const modal = isModal || whole || !!box.closest('[aria-modal="true"]');
+  let captcha = /captcha|turnstile|challenge/i.test(a);
+  try {
+    if (captchaSel) captcha ||= box.matches(captchaSel) || !!box.querySelector(captchaSel) || !!t.closest(captchaSel);
+  } catch (_) {
+    captcha = true; // can't tell: never pressed past
+  }
+  const info = (kind: CoverKind, marked = false, opener = false): CoverInfo => ({
+    kind,
+    field,
+    marked,
+    opener,
+    modal,
+    captcha,
+    consent: /\b(cookies?|consent|privacy|terms|tracking|gdpr|personal data|agree)\b/i.test(text),
+  });
   if (/cookie|consent|gdpr|privacy|cmp|onetrust|cookiebot|didomi|osano|usercentrics/i.test(a)) {
     return info("banner", true);
   }
@@ -210,7 +279,7 @@ export async function pressIn(
 /** Clear what covers `el`, if anything: at most 3 rounds, each logged as words. Never presses `el` and never a mint. */
 export async function resolveCover(page: Any, el: PwLocator, o: { max?: number } = {}): Promise<CoverResult> {
   const out: CoverResult = { cleared: null, refused: null, log: [] };
-  const inspect = () => (el as Any).evaluate(inspectCover).catch(() => null) as Promise<CoverInfo | null>;
+  const inspect = () => (el as Any).evaluate(inspectCover, CAPTCHA_SEL).catch(() => null) as Promise<CoverInfo | null>;
   const done = (c: CoverCleared) => (out.cleared ??= c);
   const visible = (l: PwLocator) => l.isVisible().catch(() => false);
   const scroll = async () => {
@@ -265,6 +334,19 @@ export async function resolveCover(page: Any, el: PwLocator, o: { max?: number }
         break;
       }
     }
+    // a floating box that is not modal and asks nothing, still on part of the control: press the control beside it
+    if (!cleared && (info.kind === "other" || refused === "no-control" || refused === "forbidden-name")) {
+      const now = await inspect(); // what covers it after the scroll (marks it again)
+      const at = now && mayPressPast(now, refused) && mayPressPast(info, refused)
+        ? await (el as Any).evaluate(clearPoint).catch(() => null) as { x: number; y: number } | null
+        : null;
+      if (at && Number.isFinite(at.x) && Number.isFinite(at.y)) {
+        done("passed");
+        out.at = { x: at.x, y: at.y };
+        out.log.push(`pressed beside the ${WORD[info.kind]}`);
+        return finish(out);
+      }
+    }
     if (cleared) {
       done(cleared);
       out.log.push(`cleared ${WORD[info.kind]}`);
@@ -276,9 +358,16 @@ export async function resolveCover(page: Any, el: PwLocator, o: { max?: number }
     break;
   }
   if (!out.refused && (await inspect())) out.refused = "still-covered";
-  for (const old of ["data-ks-cover", "data-ks-opener"]) {
-    await page.evaluate?.((a: string) => document.querySelectorAll(`[${a}]`).forEach((n) => n.removeAttribute(a)), old)
-      .catch?.(() => {});
+  return finish(out);
+
+  async function finish(r: CoverResult): Promise<CoverResult> {
+    for (const old of ["data-ks-cover", "data-ks-opener"]) {
+      await page.evaluate?.(
+        (a: string) => document.querySelectorAll(`[${a}]`).forEach((n) => n.removeAttribute(a)),
+        old,
+      )
+        .catch?.(() => {});
+    }
+    return r;
   }
-  return out;
 }

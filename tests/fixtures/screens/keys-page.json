@@ -85,6 +85,31 @@
         "[3] button \"Create a personal token\"",
         "[4] button \"Delete\""
       ]
+    },
+    {
+      "name": "ultravox-like: keys page under an Upgrade your plan banner heading",
+      "host": "app.example.test",
+      "path": "/settings/keys",
+      "lines": [
+        "heading \"Upgrade your plan\"",
+        "text \"Get more minutes and concurrency on a paid plan.\"",
+        "[1] button \"Upgrade\"",
+        "heading \"API keys\"",
+        "[2] button \"Create API key\"",
+        "row \"server key <masked> created yesterday\""
+      ]
+    },
+    {
+      "name": "letta-like: keys page with a start free trial heading in the sidebar",
+      "host": "app.example.test",
+      "path": "/api-keys",
+      "lines": [
+        "heading \"Start your free trial\"",
+        "[1] link \"Start trial\"",
+        "heading \"API keys\"",
+        "[2] button \"Create API key\"",
+        "text \"No API keys yet.\""
+      ]
     }
   ]
 }

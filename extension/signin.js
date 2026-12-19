@@ -544,25 +544,110 @@ function signInPage(arg) {
   const allow = (r) => !a.only || a.only === "auto" || a.only === r;
 
   // ---- stop lines (both kinds of page) ----
-  // A challenge actually shown: a visible challenge iframe or interactive widget. reCAPTCHA v3 / invisible reCAPTCHA
-  // (the corner badge, its script, a data-size="invisible" widget) alone is not a stop. Never interacted with.
-  // Also the slider / puzzle CAPTCHAs many sites use, often drawn in a modal appended to the body only after a
-  // send-code press (Kimi, 2026-12-08): GeeTest (v3 geetest_panel / v4 geetest_box), Aliyun (aliyunCaptcha-*, the
-  // older nc_ slider), Tencent (tcaptcha), NetEase Yidun, Arkose/FunCaptcha, and their frames by host.
-  const CAPTCHA_SEL = 'iframe[src*=recaptcha i], iframe[src*=hcaptcha i], iframe[src*="challenges.cloudflare.com"], iframe[src*=arkoselabs i], iframe[src*=funcaptcha i], '
-    + 'iframe[src*=geetest i], iframe[src*="captcha.qq.com"], iframe[src*="captcha.qcloud.com"], iframe[src*=tcaptcha i], iframe[src*="dun.163"], iframe[src*="captcha.aliyuncs.com"], iframe[src*=aliyuncaptcha i], '
-    + 'iframe[title*=captcha i], iframe[title*=challenge i], .g-recaptcha, .h-captcha, .cf-turnstile, [id*=arkose i], [id*=funcaptcha i], '
-    + '[class*=geetest_], [id*=geetest i], [id*=aliyunCaptcha i], [class*=aliyunCaptcha i], [id^=nc_][id*=wrapper], .nc-container, .nc_wrapper, '
-    + '[id*=tcaptcha i], [class*=tcaptcha i], [class*=yidun_], .yidun';
-  // Any other element whose id or class names a captcha counts when it is shown and holds a challenge's parts (a
-  // frame, canvas, image, slider or puzzle) or a challenge's words; never a "protected by reCAPTCHA" notice or an
-  // empty placeholder. The words: visible page text only (innerText), never a script.
-  const CAPTCHA_ANY = '[id*=captcha i], [class*=captcha i]';
-  const CAPTCHA_PARTS = 'iframe, canvas, img, [role=slider], [class*=slider i], [class*=puzzle i]';
-  const CAPTCHA_TEXT = /\b(i'?m not a robot|verify (that )?you are (a )?human|are you a robot|drag the (slider|puzzle|piece)|slide (the slider )?to (verify|complete|unlock)|complete the (security|human) (check|verification|challenge)|please complete the captcha)\b|安全验证|拖动滑块|向右滑动|请完成验证|请按住滑块|滑动验证|人机验证/;
+  // A CAPTCHA the person can see (a hard limit: never solved, so it stops the run). One decision for the extension and
+  // the Playwright runner: captchaOnPage, copied from src/core/captcha.ts (its comment says what counts and what not).
+  // ---- generated from src/core/captcha.ts by deno task build (edit it there, not here) ----
+  var CAPTCHA_SEL = [
+    "iframe[src*=captcha i]",
+    "iframe[src*=recaptcha i]",
+    "iframe[src*=hcaptcha i]",
+    "iframe[src*=turnstile i]",
+    'iframe[src*="challenges.cloudflare.com"]',
+    "iframe[src*=arkoselabs i]",
+    "iframe[src*=funcaptcha i]",
+    "iframe[src*=geetest i]",
+    'iframe[src*="captcha.qq.com"]',
+    'iframe[src*="captcha.qcloud.com"]',
+    "iframe[src*=tcaptcha i]",
+    'iframe[src*="dun.163"]',
+    'iframe[src*="captcha.aliyuncs.com"]',
+    "iframe[src*=aliyuncaptcha i]",
+    "iframe[title*=captcha i]",
+    "iframe[title*=challenge i]",
+    ".g-recaptcha",
+    ".h-captcha",
+    ".cf-turnstile",
+    "[data-sitekey]",
+    "[id*=arkose i]",
+    "[id*=funcaptcha i]",
+    "[class*=geetest_]",
+    "[id*=geetest i]",
+    "[id*=aliyunCaptcha i]",
+    "[class*=aliyunCaptcha i]",
+    "[id^=nc_][id*=wrapper]",
+    ".nc-container",
+    ".nc_wrapper",
+    "[id*=tcaptcha i]",
+    "[class*=tcaptcha i]",
+    "[class*=yidun_]",
+    ".yidun"
+  ].join(", ");
+  function captchaOnPage(o) {
+    const ANY = "[id*=captcha i], [class*=captcha i]";
+    const PARTS = "iframe, canvas, img, [role=slider], [class*=slider i], [class*=puzzle i]";
+    const TEXT = /\b(i'?m not a robot|verify (that )?you are (a )?human|are you a robot|drag the (slider|puzzle|piece)|slide (the slider )?to (verify|complete|unlock)|complete the (security|human) (check|verification|challenge)|please complete the captcha)\b|安全验证|拖动滑块|向右滑动|请完成验证|请按住滑块|滑动验证|人机验证/;
+    const QUIET = '.grecaptcha-badge, [data-size="invisible"]';
+    const lower = (s) => String(s || "").replace(/\s+/g, " ").trim().toLowerCase();
+    const all = (sel, root) => {
+      try {
+        return Array.from(root.querySelectorAll(sel));
+      } catch (_) {
+        return [];
+      }
+    };
+    const deepAll = (sel) => {
+      const out = [];
+      const visit = (r, depth) => {
+        out.push(...all(sel, r));
+        if (depth > 6) return;
+        for (const x of all("*", r)) if (x.shadowRoot) visit(x.shadowRoot, depth + 1);
+      };
+      visit(document, 0);
+      return out;
+    };
+    const shown = (el) => {
+      try {
+        const h = el;
+        if (!(h.offsetWidth || h.offsetHeight || el.getClientRects().length)) return false;
+        if (typeof getComputedStyle === "function") {
+          for (let n = el; n && n.nodeType === 1; n = n.parentElement) {
+            const cs = getComputedStyle(n);
+            if (cs.display === "none" || cs.visibility === "hidden" || cs.visibility === "collapse") return false;
+            if (cs.opacity !== "" && cs.opacity != null && parseFloat(cs.opacity) === 0) return false;
+          }
+        }
+        if (typeof el.getBoundingClientRect === "function") {
+          const r = el.getBoundingClientRect();
+          if (r.width < 20 || r.height < 20) return false;
+          const sx = globalThis.scrollX || 0, sy = globalThis.scrollY || 0;
+          if (r.bottom + sy <= 0 || r.right + sx <= 0) return false;
+        }
+      } catch (_) {
+        return true;
+      }
+      return true;
+    };
+    const invisibleFrame = (el) => /[?&]size=invisible\b/i.test(el.getAttribute("src") || "");
+    const notChallenge = (el) => /^(INPUT|TEXTAREA|SELECT|BUTTON|A|LABEL|SCRIPT|STYLE|LINK|META|NOSCRIPT)$/i.test(String(el.tagName || "")) || el.getAttribute("role") === "button";
+    const quiet = (el) => {
+      if (el.closest(QUIET) || invisibleFrame(el)) return true;
+      const frames = all("iframe", el);
+      return frames.length > 0 && frames.every((f) => invisibleFrame(f) || !!f.closest(QUIET)) && all("canvas, img, [role=slider]", el).length === 0;
+    };
+    if (deepAll(o.sel).some((el) => !notChallenge(el) && !quiet(el) && shown(el))) return true;
+    const generic = (el) => {
+      if (notChallenge(el) || quiet(el)) return false;
+      const t = lower(el.innerText);
+      if (/protected by (re|h)?captcha/.test(t)) return false;
+      const parts = all(PARTS, el).filter((p) => !quiet(p));
+      return (parts.length > 0 || TEXT.test(t)) && shown(el);
+    };
+    if (deepAll(ANY).some(generic)) return true;
+    return !!o.words && TEXT.test(lower(document.body ? document.body.innerText : ""));
+  }
+  // ---- end of generated src/core/captcha.ts ----
   const CODE_SEL = 'input[autocomplete=one-time-code], input[name*=code i], input[id*=code i], input[placeholder*=code i], input[name*=otp i], input[id*=otp i], input[aria-label*=code i]';
   const PASSKEY = /\b(passkeys?|security key|webauthn|face id|touch id|windows hello|use your (fingerprint|face|screen lock))\b/;
-  const quiet = (el) => !!el.closest('.grecaptcha-badge, [data-size="invisible"]') || /[?&]size=invisible\b/i.test(el.getAttribute("src") || "");
   // A code field: by its attributes, or by the label it is shown with (<label for>, a wrapping label,
   // aria-labelledby: GoDaddy's "6-digit code" has none of the attributes), or a short numeric one-time box.
   const labelText = (el) => {
@@ -644,20 +729,7 @@ function signInPage(arg) {
     });
     return holds();
   };
-  // A CAPTCHA actually shown (also inside an open shadow root). The field a widget posts its token in, or its script,
-  // is not the challenge.
-  const captchaShown = (() => {
-    const field = (el) => /^(INPUT|TEXTAREA|SCRIPT|STYLE|LINK|META|NOSCRIPT)$/i.test(String(el.tagName || ""));
-    if (deepAll(CAPTCHA_SEL).some((el) => !field(el) && !quiet(el) && shown(el))) return true;
-    const generic = (el) => {
-      if (field(el) || quiet(el)) return false;
-      const t = lower(el.innerText);
-      if (/protected by (re|h)?captcha/.test(t)) return false;
-      return (all(CAPTCHA_PARTS, el).length > 0 || CAPTCHA_TEXT.test(t)) && shown(el);
-    };
-    if (deepAll(CAPTCHA_ANY).some(generic)) return true;
-    return CAPTCHA_TEXT.test(bodyText);
-  })();
+  const captchaShown = captchaOnPage({ sel: CAPTCHA_SEL, words: true });
   let paySignal = null;
   const stopLine = (() => {
     if (captchaShown) return "captcha";

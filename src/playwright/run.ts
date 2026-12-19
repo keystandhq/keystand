@@ -18,6 +18,7 @@ import { type HeldBy, heldByInPage, markAssociated, pressDetail, type PressWhy, 
 export const HELD_WAIT_MS = 20_000;
 import { urlOn } from "../core/pyurl.ts";
 import { LOGIN_ONLY_HOSTS } from "../core/sensitive.ts";
+import { CAPTCHA_SEL, captchaOnPage } from "../core/captcha.ts";
 import { defaultLabel } from "../core/labels.ts";
 import {
   emptyListShown,
@@ -69,8 +70,8 @@ export interface PwLocator {
   or(other: PwLocator): PwLocator;
   isVisible(): Promise<boolean>;
   boundingBox?(): Promise<{ width: number; height: number } | null>;
-  click(o?: { timeout?: number }): Promise<void>;
-  dblclick(o?: { timeout?: number }): Promise<void>;
+  click(o?: { timeout?: number; position?: { x: number; y: number } }): Promise<void>;
+  dblclick(o?: { timeout?: number; position?: { x: number; y: number } }): Promise<void>;
   hover(o?: { timeout?: number }): Promise<void>;
   fill(v: string, o?: { timeout?: number }): Promise<void>;
   innerText(): Promise<string>;
@@ -673,20 +674,10 @@ export const SENDER_OK =
   /^([A-Za-z0-9][A-Za-z0-9._-]*@)?[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)+$/;
 
 /** A CAPTCHA the person can see on the page: no mail is waited for behind one (a hard limit: never solved or bypassed).
- *  Invisible badges (reCAPTCHA v3, size=invisible) don't count; Arkose / FunCaptcha frames do. */
+ *  The one decision (src/core/captcha.ts), shared with the screen classifier and the extension's sign-in routine:
+ *  invisible badges (reCAPTCHA v3, size=invisible) and hidden or parked widgets don't count; a shown challenge does. */
 export async function captchaShown(page: PwPage): Promise<boolean> {
-  return await page.evaluate(() => {
-    const vis = (e: Element) => {
-      const r = e.getBoundingClientRect();
-      const st = getComputedStyle(e);
-      return r.width > 1 && r.height > 1 && st.visibility !== "hidden" && st.display !== "none";
-    };
-    const sel =
-      'iframe[src*="captcha" i], iframe[src*="challenges.cloudflare.com"], iframe[title*="captcha" i], iframe[src*="arkoselabs" i], iframe[src*="funcaptcha" i], .g-recaptcha, .h-captcha, .cf-turnstile, [data-sitekey]';
-    return Array.from(document.querySelectorAll(sel)).some((e) =>
-      e.getAttribute("data-size") !== "invisible" && vis(e)
-    );
-  }).catch(() => false);
+  return await page.evaluate(captchaOnPage, { sel: CAPTCHA_SEL, words: true }).catch(() => false);
 }
 
 /** The run needs a person for an emailed code (settings off, no reader, no code came, the site refused it). Fixed words only. */
@@ -1969,7 +1960,11 @@ async function runPlanInner(
    * decoration, and last ONE scripted click on the control itself. The create click is pressed once and never helped
    * after the press was tried: what can be done for it is done before, by looking (the "mint" step). */
   async function press(el: PwLocator, dbl: boolean, i: number, mint: boolean) {
-    const go = (ms: number, on: PwLocator = el) => (dbl ? on.dblclick({ timeout: ms }) : on.click({ timeout: ms }));
+    // `at`: a point of the control in plain view, beside a floating box on part of it (cover.ts "passed")
+    const go = (ms: number, on: PwLocator = el, at?: { x: number; y: number }) => {
+      const o = at ? { timeout: ms, position: at } : { timeout: ms };
+      return dbl ? on.dblclick(o) : on.click(o);
+    };
     const any = el as unknown as {
       evaluate(fn: (e: Element) => unknown): Promise<unknown>;
       scrollIntoViewIfNeeded?(o?: { timeout?: number }): Promise<void>;
@@ -1992,7 +1987,8 @@ async function runPlanInner(
       const c0 = await watch.coveredBy(el);
       if (c0) res = await watch.resolveCover(el);
       try {
-        return await go(15000);
+        // still one press: beside the floating box when the resolver found the control's plain-view point
+        return await go(15000, el, res?.cleared === "passed" ? res.at : undefined);
       } catch (e) {
         const why = await whyNot(any);
         const c = await watch.coveredBy(el);
@@ -2037,6 +2033,11 @@ async function runPlanInner(
         if (res.refused === "only-accept") {
           note(first, "failed");
           throw acceptOnly();
+        }
+        if (res.cleared === "passed" && res.at) {
+          tried.push("beside");
+          const ok = await go(2500, el, res.at).then(() => true, (e) => (last = plain(String(e?.message ?? e)), false));
+          if (ok) return note(first ?? why, "pressed");
         }
         if (!res.cleared) {
           // a menu or a row's own controls that only show under the pointer

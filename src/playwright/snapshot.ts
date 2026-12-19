@@ -18,6 +18,7 @@
 // `toLines` writes it, `parseLines` reads it back (the fixtures in tests/fixtures/screens are written in it).
 import { maskKeyLike } from "../core/patterns.ts";
 import { nameOf } from "./name_of.ts";
+import { CAPTCHA_SEL, captchaOnPage } from "../core/captcha.ts";
 
 export const SNAP_ROLES = [
   "button",
@@ -61,8 +62,10 @@ export interface SnapNode {
 }
 
 export interface SnapSigns {
-  /** a CAPTCHA widget or challenge frame is on the page */
+  /** a CAPTCHA the person can see is on the page (src/core/captcha.ts: invisible badges and hidden widgets don't count) */
   captcha: boolean;
+  /** a card field drawn by a payment provider's frame (Stripe, Braintree, PayPal) is shown: no field of the page's own */
+  card?: boolean;
   /** a modal layer covers the page (an open modal dialog or a full-page overlay) */
   cover: boolean;
 }
@@ -122,6 +125,7 @@ export function nodeLine(n: SnapNode): string {
 export function toLines(snap: Snap, maxChars: number = CAPS.chars): string[] {
   const out: string[] = [];
   if (snap.signs.captcha) out.push("sign captcha");
+  if (snap.signs.card) out.push("sign card-frame");
   if (snap.signs.cover) out.push("sign cover");
   for (const h of snap.headings) out.push(`heading ${q(h.text)}${where(h.in)}`);
   for (const t of snap.texts) out.push(`text ${q(t)}`);
@@ -158,6 +162,7 @@ export function parseLines(lines: string[], at: { host?: string; path?: string }
   for (const raw of lines) {
     const line = raw.trim();
     if (line === "sign captcha") snap.signs.captcha = true;
+    else if (line === "sign card-frame") snap.signs.card = true;
     else if (line === "sign cover") snap.signs.cover = true;
     else if (line === "...") snap.truncated = true;
     else if (/^heading "/.test(line)) {
@@ -322,6 +327,8 @@ export type AriaNode = string | {
 /** What the aria tree does not say, read from the DOM in one small look (names and kinds only, never a value). */
 export interface DomSigns {
   captcha: boolean;
+  /** a payment provider's card frame is shown */
+  card?: boolean;
   cover: boolean;
   /** each visible input: its name words and what kind of field it is */
   fields: Array<{ name: string; type: string; autocomplete: string }>;
@@ -382,7 +389,7 @@ export function fromAria(tree: AriaNode[] | AriaNode, at: { host: string; path: 
     texts: [],
     nodes: [],
     rows: [],
-    signs: { captcha: !!dom?.captcha, cover: !!dom?.cover },
+    signs: { captcha: !!dom?.captcha, cover: !!dom?.cover, ...(dom?.card ? { card: true } : {}) },
     truncated: false,
   };
   const banner = new Set((dom?.banner ?? []).map((x) => words(x).toLowerCase()).filter(Boolean));
@@ -480,13 +487,15 @@ export interface DomRaw extends DomSigns {
   truncated: boolean;
 }
 
-/** Runs in the page (self-contained; `nameOf` is handed in as source). `mode`: "all" walks the controls, "signs" reads only
- * what the aria tree lacks. `tag`: mark each listed control with data-ks-snap so a press can find it again. */
+/** Runs in the page (self-contained; `nameOf` and the CAPTCHA decision are handed in as source). `mode`: "all" walks the
+ * controls, "signs" reads only what the aria tree lacks. `tag`: mark each listed control with data-ks-snap so a press can
+ * find it again. `captchaFn`: src/core/captcha.ts's captchaOnPage, bound to its selectors (walkExpr). */
 // deno-lint-ignore no-explicit-any
 export function collectDom(
   nameOfFn: (el: any, o?: { noHref?: boolean }) => string,
   mode: "all" | "signs",
   tag: boolean,
+  captchaFn: () => boolean,
 ): DomRaw {
   const BANNER = [
     '[id*="cookie" i]',
@@ -541,15 +550,34 @@ export function collectDom(
         (el.getAttribute("name") ?? "").replace(/[_\-\[\].]+/g, " "),
     );
   };
-  const captcha = !!document.querySelector(
-    'iframe[src*="captcha" i], iframe[src*="turnstile" i], iframe[src*="challenge" i], iframe[title*="captcha" i], .g-recaptcha, .h-captcha, .cf-turnstile',
-  );
+  // the one CAPTCHA decision (src/core/captcha.ts); a look that fails counts as one shown (stop, never press on)
+  const captcha = (() => {
+    try {
+      return captchaFn() === true;
+    } catch (_) {
+      return true;
+    }
+  })();
+  // a payment provider's card frame actually shown: Stripe.js, Braintree and PayPal keep hidden 1px helper frames on every
+  // page of a site that uses them; a shown one is at least a text line tall (Stripe's one-line Card Element: 19px)
+  const card = Array.from(
+    document.querySelectorAll('iframe[src*="js.stripe.com"], iframe[src*="braintree" i], iframe[src*="paypal.com"]'),
+  ).some((f) => {
+    const r = f.getBoundingClientRect();
+    if (r.width < 8 || r.height < 8 || r.bottom + scrollY <= 0 || r.right + scrollX <= 0) return false;
+    for (let n: Element | null = f; n; n = n.parentElement) {
+      const st = getComputedStyle(n);
+      if (st.display === "none" || st.visibility === "hidden" || parseFloat(st.opacity) === 0) return false;
+    }
+    return true;
+  });
   const modal = Array.from(document.querySelectorAll('[aria-modal="true"], dialog[open]')).filter(visible)
     .filter((d) => !(d.matches(BANNER) || d.closest(BANNER)));
   const out: DomRaw = {
     host: location.hostname,
     path: location.pathname,
     captcha,
+    ...(card ? { card: true } : {}),
     cover: modal.length > 0,
     fields: [],
     banner: [],
@@ -672,7 +700,11 @@ export function fromDom(raw: DomRaw): Snap {
       .slice(0, CAPS.headings),
     texts: raw.texts.map((t) => words(t, CAPS.text)).filter(Boolean).slice(0, CAPS.texts),
     rows: raw.rows.map((t) => words(t, 100)).filter(Boolean).slice(0, CAPS.rows),
-    signs: { captcha: raw.captcha, cover: raw.cover || raw.nodes.some((n) => n.in === "dialog") },
+    signs: {
+      captcha: raw.captcha,
+      cover: raw.cover || raw.nodes.some((n) => n.in === "dialog"),
+      ...(raw.card ? { card: true } : {}),
+    },
     truncated: raw.truncated,
     nodes: raw.nodes.slice(0, CAPS.nodes).map((r, i) => {
       const name = words(r.name);
@@ -711,8 +743,11 @@ export interface TakeOpts {
   tag?: boolean;
 }
 
+const captchaExpr = `() => (${captchaOnPage.toString()})(${JSON.stringify({ sel: CAPTCHA_SEL })})`;
 const walkExpr = (mode: "all" | "signs", tag: boolean) =>
-  `(${collectDom.toString()})(${nameOf.toString()}, ${JSON.stringify(mode)}, ${tag ? "true" : "false"})`;
+  `(${collectDom.toString()})(${nameOf.toString()}, ${JSON.stringify(mode)}, ${
+    tag ? "true" : "false"
+  }, ${captchaExpr})`;
 
 /** One look at the page: a Snap, or null when neither source answered inside the budget. Reads only (the walk's tag is
  * an attribute on the controls it lists); never throws. */

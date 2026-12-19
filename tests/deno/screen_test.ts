@@ -5,6 +5,7 @@ import { type Fixture, loadScreens } from "./_screens.ts";
 import { classifyScreen, MIN_CONF, readQuestions, SCREEN_KINDS, type ScreenKind } from "../../src/playwright/screen.ts";
 import { POLICY } from "../../src/playwright/reach.ts";
 import { maskKeyLike } from "../../src/core/patterns.ts";
+import { parseLines } from "../../src/playwright/snapshot.ts";
 
 /** Per kind: how many fixtures of that kind were named right, and what the wrong ones were called. */
 function confusion(fx: Fixture[]) {
@@ -110,4 +111,38 @@ Deno.test("screens: the question model reads groups, and a terms, marketing or a
   assertEquals(qs.map((q) => [q.style, q.options.length, q.answered]), [["radio", 2, false], ["checkbox", 4, false]]);
   const terms = loadScreens("tuned").find((f) => f.name.startsWith("roboflow"))!;
   assertEquals(readQuestions(terms.snap), []);
+});
+
+Deno.test("screens: payment is a card field, a card frame or a greyed create; plan and billing words alone never are", () => {
+  const at = { host: "app.example.test", path: "/dashboard" };
+  const look = (...lines: string[]) => classifyScreen(parseLines(lines, at));
+  // the hard limit stays: a card field or a provider's card frame stops, wherever it is (a keys page included)
+  assertEquals(
+    look('heading "API keys"', '[1] textbox "Card number" type=card empty', '[2] button "Create key"').kind,
+    "payment",
+  );
+  assertEquals(look("sign card-frame", 'heading "API keys"', '[1] button "Create key"').rule, "card-frame");
+  assertEquals(look('heading "Choose your plan"', '[1] button "Create key" disabled').rule, "create-needs-plan");
+  assertEquals(look('text "You have no credits left."', '[1] button "Generate key" disabled').kind, "payment");
+  // words alone: no payment stop (PATTERNS-1219: ultravox, valyu, sync, astra, letta)
+  for (
+    const h of ["Upgrade your plan", "Choose your plan", "Start your free trial", "Billing details", "Pricing"]
+  ) {
+    const v = look(`heading "${h}"`, '[1] link "Dashboard"');
+    assert(v.kind !== "payment", `${h}: ${v.rule}`);
+  }
+  // nor credits words beside a live create button
+  assertEquals(look('text "You have no credits left."', '[1] button "Generate key"').kind !== "payment", true);
+  // under plan words nothing the loop would press to go on is offered: no survey answer, no Continue
+  const plan = look(
+    'heading "Choose your plan"',
+    '[1] radio "Free" group=1 unticked',
+    '[2] radio "Pro" group=1 unticked',
+  );
+  assertEquals([plan.kind, plan.rule], ["unknown", "plan-heading"]);
+  assertEquals(look('heading "Choose your plan"', '[1] button "Continue"').kind, "unknown");
+  assertEquals(
+    look('heading "Upgrade to Pro" (dialog)', '[1] button "Continue" (dialog "Upgrade to Pro")').kind !== "welcome",
+    true,
+  );
 });

@@ -10,7 +10,7 @@ import { type Snap, type SnapPage, takeSnapshot, words } from "./snapshot.ts";
 
 interface Loc {
   count(): Promise<number>;
-  click(o?: { timeout?: number }): Promise<void>;
+  click(o?: { timeout?: number; position?: { x: number; y: number } }): Promise<void>;
   check(o?: { timeout?: number }): Promise<void>;
   evaluate?<T>(fn: (el: unknown) => T): Promise<T>;
 }
@@ -64,7 +64,10 @@ export function pageIO(page: () => ReachPage, o: PageIOOpts): ReachIO {
         const said = words(await el.evaluate(nameOf as (el: unknown) => string));
         if (said !== n.name) throw new PressFailed("changed");
       }
-      const press = () => (m.act === "tick" ? el.check({ timeout: 5000 }) : el.click({ timeout: 5000 }));
+      const press = (at?: { x: number; y: number }) =>
+        m.act === "tick"
+          ? el.check({ timeout: 5000 })
+          : el.click(at ? { timeout: 5000, position: at } : { timeout: 5000 });
       try {
         await press();
       } catch {
@@ -75,7 +78,8 @@ export function pageIO(page: () => ReachPage, o: PageIOOpts): ReachIO {
         if (r?.refused === "only-accept") throw new ReachRefused("banner-accept-only");
         if (r?.cleared) {
           try {
-            return await press();
+            // a floating box still on part of it: pressed beside the box, at a point of the control in plain view
+            return await press(r.cleared === "passed" && m.act !== "tick" ? r.at : undefined);
           } catch { /* the fallback below, then the fixed word */ }
         }
         // a dialog's own close control that cannot be pressed (something of the dialog's lies on it, or it never holds

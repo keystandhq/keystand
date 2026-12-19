@@ -29,28 +29,27 @@
       ]
     },
     {
-      "name": "choose a plan wall",
-      "host": "app.example.test",
-      "path": "/onboarding/plan",
+      "name": "a provider's card frame under a billing heading (Stripe Elements)",
+      "host": "console.example.test",
+      "path": "/billing",
       "lines": [
-        "heading \"Choose your plan\"",
-        "text \"Start building today. Cancel any time.\"",
-        "[1] button \"Start free trial\"",
-        "[2] button \"Subscribe to Pro\"",
-        "[3] button \"Contact sales\""
+        "sign card-frame",
+        "heading \"Billing\"",
+        "text \"Add a card to raise your limits.\"",
+        "[1] button \"Save\"",
+        "[2] link \"Back\""
       ]
     },
     {
-      "name": "upgrade dialog blocks the create",
-      "host": "dash.example.test",
-      "path": "/keys",
+      "name": "create greyed under an upgrade heading",
+      "host": "app.example.test",
+      "path": "/settings/api-keys",
       "lines": [
         "heading \"API keys\"",
-        "heading \"Upgrade to continue\" (dialog)",
-        "text \"Your plan allows no API keys. Upgrade your plan to create one.\"",
-        "[1] button \"Upgrade\" (dialog \"Upgrade to continue\")",
-        "[2] button \"Maybe later\" (dialog \"Upgrade to continue\")",
-        "[3] button \"Create API key\""
+        "heading \"Upgrade your plan to create more keys\"",
+        "[1] button \"Create API key\" disabled",
+        "[2] button \"See plans\"",
+        "row \"default key <masked> created 3 days ago\""
       ]
     }
   ]

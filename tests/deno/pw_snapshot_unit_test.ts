@@ -252,7 +252,8 @@ Deno.test("snapshot: aria first; a core or bridge that does not answer falls bac
   });
   const walk = <T>(
     expr: string,
-  ) => (asked.push(/"signs", (true|false)\)$/.test(expr) ? "signs" : "all"), Promise.resolve(raw as T));
+  ) => (asked.push(/"signs", (true|false), \(\) => \(function captchaOnPage\b[\s\S]*\)$/.test(expr) ? "signs" : "all"),
+    Promise.resolve(raw as T));
   const a = await takeSnapshot(page(() => Promise.resolve(TREE), walk));
   assertEquals([a?.source, a?.host, a?.path, asked], ["aria", "demo.test", "/keys", ["signs"]]);
   asked.length = 0;

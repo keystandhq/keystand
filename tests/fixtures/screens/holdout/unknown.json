@@ -71,6 +71,25 @@
         "row \"Dec 18, 2026 1,306 requests $0.00\"",
         "[11] button \"Export CSV\""
       ]
+    },
+    {
+      "name": "Plan wall after the trial ended (plan words alone: no payment stop, nothing pressed)",
+      "host": "app.example.test",
+      "path": "/choose-plan",
+      "lines": [
+        "heading \"Choose a plan to continue\"",
+        "text \"Your free trial has ended. Pick a plan to keep using the API.\"",
+        "heading \"Starter\"",
+        "text \"$19 per month. 50,000 requests, 2 projects.\"",
+        "[1] button \"Subscribe to Starter\"",
+        "heading \"Growth\"",
+        "text \"$99 per month. 1M requests, unlimited projects.\"",
+        "[2] button \"Subscribe to Growth\"",
+        "heading \"Enterprise\"",
+        "[3] button \"Contact sales\"",
+        "[4] switch \"Bill yearly (save 20%)\" unticked",
+        "[5] button \"Log out\""
+      ]
     }
   ]
 }
