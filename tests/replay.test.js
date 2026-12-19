@@ -14,7 +14,9 @@ const { KR6, engine, mini } = H;
 function toV2(r) {
   const alts = (t) => (Array.isArray(t) ? t : t ? [t] : []);
   const css = (s) => (typeof s === "string" && s ? [[s]] : []);
-  const sels = (st) => [...alts(st.text).map((t) => [`aria/${t}`]), ...alts(st.text).map((t) => [`text/${t}`]), ...css(st.selector)];
+  const sels = (
+    st,
+  ) => [...alts(st.text).map((t) => [`aria/${t}`]), ...alts(st.text).map((t) => [`text/${t}`]), ...css(st.selector)];
   const pickx = (st, ks) => Object.fromEntries(ks.filter((k) => k in st).map((k) => [k, st[k]]));
   const steps = r.steps.map((st) => {
     if (st.action === "click") {
@@ -24,14 +26,46 @@ function toV2(r) {
     }
     if (st.action === "fill") {
       const note = pickx(st, ["note"]);
-      if (/\{(?:[A-Za-z_]+|date\+\d{1,4})\}/.test(st.value)) return { type: "customStep", name: "keyrack.fill", parameters: { selectors: css(st.selector), value: st.value, ...note } };
+      if (/\{(?:[A-Za-z_]+|date\+\d{1,4})\}/.test(st.value)) {
+        return {
+          type: "customStep",
+          name: "keyrack.fill",
+          parameters: { selectors: css(st.selector), value: st.value, ...note },
+        };
+      }
       return { type: "change", selectors: css(st.selector), value: st.value, ...(st.note ? { keyrack: note } : {}) };
     }
-    if (st.action === "select") return { type: "customStep", name: "keyrack.select", parameters: { selectors: css(st.selector), ...pickx(st, ["option", "pick", "note"]) } };
-    if (st.action === "goto") return { type: "navigate", url: st.url, ...(st.note ? { keyrack: pickx(st, ["note"]) } : {}) };
-    if (st.action === "readKey") return { type: "customStep", name: "keyrack.readKey", parameters: { ...pickx(st, ["prefix"]), ...(st.selector ? { selectors: css(st.selector) } : {}), ...pickx(st, ["from", "urlPrefix", "reveal", "note"]) } };
-    if (st.action === "checkPerms") return { type: "customStep", name: "keystand.checkPerms", parameters: pickx(st, ["scope", "note"]) };
-    if (st.action === "gmailCode") return { type: "customStep", name: "keyrack.gmailCode", parameters: pickx(st, ["from", "since", "u", "want", "timeout", "hosts", "note"]) };
+    if (st.action === "select") {
+      return {
+        type: "customStep",
+        name: "keyrack.select",
+        parameters: { selectors: css(st.selector), ...pickx(st, ["option", "pick", "note"]) },
+      };
+    }
+    if (st.action === "goto") {
+      return { type: "navigate", url: st.url, ...(st.note ? { keyrack: pickx(st, ["note"]) } : {}) };
+    }
+    if (st.action === "readKey") {
+      return {
+        type: "customStep",
+        name: "keyrack.readKey",
+        parameters: {
+          ...pickx(st, ["prefix"]),
+          ...(st.selector ? { selectors: css(st.selector) } : {}),
+          ...pickx(st, ["from", "urlPrefix", "reveal", "note"]),
+        },
+      };
+    }
+    if (st.action === "checkPerms") {
+      return { type: "customStep", name: "keystand.checkPerms", parameters: pickx(st, ["scope", "note"]) };
+    }
+    if (st.action === "gmailCode") {
+      return {
+        type: "customStep",
+        name: "keyrack.gmailCode",
+        parameters: pickx(st, ["from", "since", "u", "want", "timeout", "hosts", "note"]),
+      };
+    }
     throw new Error("unknown action " + st.action);
   });
   return { format: KR6.FORMAT_V2, ...r, steps };
@@ -45,9 +79,15 @@ for (const name of H.RECORDINGS) {
     const v2 = await H.replayV2(toV2(rec.recipe), page);
     if (rec.expect.error) assert.strictEqual(v2.error, rec.expect.error);
     else assert.strictEqual(v2.key, rec.expect.key, JSON.stringify(v2));
-    for (const [i, n] of Object.entries(rec.expect.clicks || {})) assert.strictEqual(v2.clicks[i], n, `clicks at step ${i}`);
-    for (const [sel, v] of Object.entries(rec.expect.selected || {})) assert.strictEqual(page.doc.querySelector(sel).value, v);
-    for (const [sel, v] of Object.entries(rec.expect.text || {})) assert.strictEqual(page.doc.querySelector(sel).textContent, v);
+    for (const [i, n] of Object.entries(rec.expect.clicks || {})) {
+      assert.strictEqual(v2.clicks[i], n, `clicks at step ${i}`);
+    }
+    for (const [sel, v] of Object.entries(rec.expect.selected || {})) {
+      assert.strictEqual(page.doc.querySelector(sel).value, v);
+    }
+    for (const [sel, v] of Object.entries(rec.expect.text || {})) {
+      assert.strictEqual(page.doc.querySelector(sel).textContent, v);
+    }
     assert.deepStrictEqual([v2.key, v2.error, v2.clicks], [v1.key, v1.error, v1.clicks], "v1 and v2 engines agree");
   });
 }
@@ -55,30 +95,54 @@ for (const name of H.RECORDINGS) {
 const RECIPES = path.join(__dirname, "..", "recipes");
 // Recipes learned live whose flows the generated mock can't model yet (tracked; the test still runs and reports).
 const MOCK_GAPS = {
-  laminar: "the recipe starts with optional first-run steps (project name, Continue, Skip for now) that the mock builds no page for (the live runs cover it)",
-  "trigger-dev": "the first steps are a Free-plan form and first-visit screens found by form id and link address; the mock builds no such pages (the live runs cover it)",
-  composio: "the project is opened by a card found only by where its link leads, after optional first-visit steps; the mock builds no such page (the live runs cover it)",
-  clerk: "the success dialog shows no key: it is read through our row's own 'Copy API key <name>' button, and the mock builds no such row",
-  honeycomb: "the mint's selector is :is(<dialog selectors>) button[type=submit] with no text; the mock builds one element per selector and can't evaluate :is()",
-  axiom: "a new account's optional setup steps (engine 13) and the create form on its own page (form input[name=name]); the mock builds no form, and its first optional fill is skipped while the next one isn't; optional_step_test.ts and the live run cover it",
-  daytona: "the key appears only after the post-mint 'Show API key' click; the mock hands it out at the mint step alone",
+  laminar:
+    "the recipe starts with optional first-run steps (project name, Continue, Skip for now) that the mock builds no page for (the live runs cover it)",
+  "trigger-dev":
+    "the first steps are a Free-plan form and first-visit screens found by form id and link address; the mock builds no such pages (the live runs cover it)",
+  composio:
+    "the project is opened by a card found only by where its link leads, after optional first-visit steps; the mock builds no such page (the live runs cover it)",
+  clerk:
+    "the success dialog shows no key: it is read through our row's own 'Copy API key <name>' button, and the mock builds no such row",
+  honeycomb:
+    "the mint's selector is :is(<dialog selectors>) button[type=submit] with no text; the mock builds one element per selector and can't evaluate :is()",
+  letta:
+    "the key is read through the created dialog's 'Copy API key' reveal (readKey.reveal, no selector); the mock builds no such dialog (the real run on 1.0.42 covers it)",
+  axiom:
+    "a new account's optional setup steps (engine 13) and the create form on its own page (form input[name=name]); the mock builds no form, and its first optional fill is skipped while the next one isn't; optional_step_test.ts and the live run cover it",
+  daytona:
+    "the key appears only after the post-mint 'Show API key' click; the mock hands it out at the mint step alone",
   netlify: "first step's selector is a selector list inside a dialog; the mock builds one element per selector",
-  railway: "first step's selector is a selector list (placeholder or form input); the mock builds one element per selector",
-  runway: "the name field is found by a structural selector inside a dialog (section > form > div > input); the mock builds one element per selector",
+  railway:
+    "first step's selector is a selector list (placeholder or form input); the mock builds one element per selector",
+  runway:
+    "the name field is found by a structural selector inside a dialog (section > form > div > input); the mock builds one element per selector",
   vercel: "an emailed security code arrives mid-mint (gmailCode); the mock has no inbox",
-  comet: "step 0 is a goto and the key arrives only through the Copy click's window.prompt (click.capturePrompt, read by the background's native-prompt guard); the mock has no guard and no prompt (the native lab's copy case covers it)",
-  gnews: "no readKey prefix, so the scan is strict (only the mint's fresh dialog, a new row or an element that was masked before the reveal); the mock's dialog already exists before the mint and shows no masked element",
-  twelvedata: "readKey.existing reads the one input its selector names, which already held the key before the Reveal click; the mock builds no such input with a value (engine.test.js covers existing)",
-  maptiler: "readKey.existing reads the one key link its selector names (the keys table's first cell), present before the harmless nav click; the mock builds no such table (engine10_test.ts checks the recipe, engine.test.js covers existing)",
-  supabase: "the expiry and preset options are textRe steps holding {scope:NAME|Default} placeholders, which the helper fills (src/core/scope.ts, tests/deno/scope_default_test.ts) before a job is sent; the mock replays the unrendered recipe and builds no element for them",
-  tokenharbor: "step 1 clicks '+ New key', which the generic mock dashboard does not build (the replay fails at that step with not found); not yet checked against a native lab case",
-  tomorrowio: "readKey.existing reads the one masked input in the key row, present on the home page before the mint click; the mock builds no such input (engine.test.js covers existing)",
-  appwrite: "the mint's CSS selector list holds Playwright's :has-text (invalid CSS, so no match) and its text equals step 0's button; the mock has no dialog to prefer, so the text fallback finds step 0's button",
-  orcarouter: "step 1's text starts with '+ ' and its later steps repeat 'Create key' inside a dialog; the mock has no dialog to prefer, so the text match misses or lands on the wrong button",
-  render: "steps 3 and 4 use Playwright's :has-text and button[role=switch] inside a dialog (the mock builds one element per selector and can't evaluate :has-text)",
-  sentry: "step 2's selector list holds Playwright's :has-text and a sibling combinator (invalid for the mock's CSS), so nothing matches",
-  upstage: "the mint's and step 2's selectors hold Playwright's :has-text inside a dialog, and the key is revealed by a row-scoped 'copy full key' control the mock lacks",
-  weaviate: "the mint is step 1 ('+ New key'), but the key only appears after the later 'Create key' click, which the mock's dialog-less text match sends to step 1's button",
+  comet:
+    "step 0 is a goto and the key arrives only through the Copy click's window.prompt (click.capturePrompt, read by the background's native-prompt guard); the mock has no guard and no prompt (the native lab's copy case covers it)",
+  gnews:
+    "no readKey prefix, so the scan is strict (only the mint's fresh dialog, a new row or an element that was masked before the reveal); the mock's dialog already exists before the mint and shows no masked element",
+  twelvedata:
+    "readKey.existing reads the one input its selector names, which already held the key before the Reveal click; the mock builds no such input with a value (engine.test.js covers existing)",
+  maptiler:
+    "readKey.existing reads the one key link its selector names (the keys table's first cell), present before the harmless nav click; the mock builds no such table (engine10_test.ts checks the recipe, engine.test.js covers existing)",
+  supabase:
+    "the expiry and preset options are textRe steps holding {scope:NAME|Default} placeholders, which the helper fills (src/core/scope.ts, tests/deno/scope_default_test.ts) before a job is sent; the mock replays the unrendered recipe and builds no element for them",
+  tokenharbor:
+    "step 1 clicks '+ New key', which the generic mock dashboard does not build (the replay fails at that step with not found); not yet checked against a native lab case",
+  tomorrowio:
+    "readKey.existing reads the one masked input in the key row, present on the home page before the mint click; the mock builds no such input (engine.test.js covers existing)",
+  appwrite:
+    "the mint's CSS selector list holds Playwright's :has-text (invalid CSS, so no match) and its text equals step 0's button; the mock has no dialog to prefer, so the text fallback finds step 0's button",
+  orcarouter:
+    "step 1's text starts with '+ ' and its later steps repeat 'Create key' inside a dialog; the mock has no dialog to prefer, so the text match misses or lands on the wrong button",
+  render:
+    "steps 3 and 4 use Playwright's :has-text and button[role=switch] inside a dialog (the mock builds one element per selector and can't evaluate :has-text)",
+  sentry:
+    "step 2's selector list holds Playwright's :has-text and a sibling combinator (invalid for the mock's CSS), so nothing matches",
+  upstage:
+    "the mint's and step 2's selectors hold Playwright's :has-text inside a dialog, and the key is revealed by a row-scoped 'copy full key' control the mock lacks",
+  weaviate:
+    "the mint is step 1 ('+ New key'), but the key only appears after the later 'Create key' click, which the mock's dialog-less text match sends to step 1's button",
 };
 // kind "api" recipes (polar) mint with helper-side apiSteps: no browser steps, nothing to replay.
 const isApi = (site) => JSON.parse(fs.readFileSync(path.join(RECIPES, `${site}.json`), "utf8")).kind === "api";
@@ -86,8 +150,10 @@ const SITES = fs.readdirSync(RECIPES).filter((f) => f.endsWith(".json")).map((f)
 
 // The mark attribute is data-keystand-t (renamed from data-keyrack-t, 2026-12-06); accept either so this test
 // also runs against a replay.js built before the rename.
-const markEl = (v) => document.querySelector(`[data-keystand-t="${v}"]`) || document.querySelector(`[data-keyrack-t="${v}"]`);
-const markCount = () => document.querySelectorAll("[data-keystand-t]").length + document.querySelectorAll("[data-keyrack-t]").length;
+const markEl = (v) =>
+  document.querySelector(`[data-keystand-t="${v}"]`) || document.querySelector(`[data-keyrack-t="${v}"]`);
+const markCount = () =>
+  document.querySelectorAll("[data-keystand-t]").length + document.querySelectorAll("[data-keyrack-t]").length;
 
 test("there is a mock dashboard for every first-party recipe (21+)", () => {
   assert.ok(SITES.length >= 21);
@@ -112,16 +178,23 @@ for (const site of SITES.filter((x) => !isApi(x))) {
     assert.ok(!p2.trace.some((t) => t.startsWith("decoy")), "never a decoy");
     const mint = KR6.mintIndexV2(v2r);
     assert.strictEqual(p2.trace.filter((t) => t === `click:${mint}`).length, 1, "the mint is clicked exactly once");
-    assert.ok(p2.trace.some((t) => /=keyrack-test$/.test(t)) || !v1r.steps.some((s) => s.action === "fill"), "{label} typed");
+    assert.ok(
+      p2.trace.some((t) => /=keyrack-test$/.test(t)) || !v1r.steps.some((s) => s.action === "fill"),
+      "{label} typed",
+    );
   });
 }
 
 test("v2Locate: alternatives in order, aria by computed name (not a same-named dialog), role filter, pick, css", () => {
-  mini.install(["body",
-    ["div", { role: "dialog", "aria-label": "Create key" }, ["button", { id: "in" }, "Create key"], ["button", { "aria-label": "Close dialog" }, "X"]],
+  mini.install([
+    "body",
+    ["div", { role: "dialog", "aria-label": "Create key" }, ["button", { id: "in" }, "Create key"], ["button", {
+      "aria-label": "Close dialog",
+    }, "X"]],
     ["button", { id: "out" }, "Create key"],
     ["a", { href: "/docs", id: "lnk" }, "Docs"],
-    ["input", { id: "nm", "aria-label": "Key name" }]]);
+    ["input", { id: "nm", "aria-label": "Key name" }],
+  ]);
   const mark = (a) => KR6.v2Locate({ mark: "m1", ...a });
   const at = () => markEl("m1");
   assert.ok(mark({ selectors: [["aria/Create key"]], labelled: true }).ok);
@@ -146,9 +219,25 @@ test("v2Locate: alternatives in order, aria by computed name (not a same-named d
 
 test("stepOp: every v2 step type maps to an engine operation; close and unknown types are refused", () => {
   assert.strictEqual(KR6.stepOp({ type: "navigate", url: "https://x.example.com/" }).kind, "goto");
-  assert.deepStrictEqual(KR6.stepOp({ type: "customStep", name: "keyrack.mint", parameters: { selectors: [["aria/Go"]], pick: "last" } }),
-    { kind: "act", action: "click", selectors: [["aria/Go"]], textRe: undefined, pick: "last", expect: undefined, mints: true, type: "keystand.mint", label: "Go" });
-  assert.strictEqual(KR6.stepOp({ type: "customStep", name: "keyrack.readKey", parameters: { selectors: [["aria/x"], ["code.k"]] } }).selector, "code.k");
+  assert.deepStrictEqual(
+    KR6.stepOp({ type: "customStep", name: "keyrack.mint", parameters: { selectors: [["aria/Go"]], pick: "last" } }),
+    {
+      kind: "act",
+      action: "click",
+      selectors: [["aria/Go"]],
+      textRe: undefined,
+      pick: "last",
+      expect: undefined,
+      mints: true,
+      type: "keystand.mint",
+      label: "Go",
+    },
+  );
+  assert.strictEqual(
+    KR6.stepOp({ type: "customStep", name: "keyrack.readKey", parameters: { selectors: [["aria/x"], ["code.k"]] } })
+      .selector,
+    "code.k",
+  );
   assert.strictEqual(KR6.stepOp({ type: "change", selectors: [["#a"]], value: "v" }).action, "fill");
   assert.strictEqual(KR6.stepOp({ type: "setViewport" }).kind, "skip");
   assert.strictEqual(KR6.stepOp({ type: "close" }).kind, "refuse");
@@ -158,12 +247,18 @@ test("stepOp: every v2 step type maps to an engine operation; close and unknown 
 
 test("refTarget: refs from the agent's snapshot, stale after a new snapshot epoch, no password fills", () => {
   const { snapshotPage } = require("../extension/snapshot.js");
-  mini.install(["body", ["button", "Create"], ["input", { id: "pw", type: "password", "aria-label": "Password" }], ["input", { id: "nm", "aria-label": "Name" }]]);
+  mini.install(["body", ["button", "Create"], ["input", { id: "pw", type: "password", "aria-label": "Password" }], [
+    "input",
+    { id: "nm", "aria-label": "Name" },
+  ]]);
   const s = snapshotPage({});
   const refOf = (name) => Object.keys(s.refs).find((r) => s.refs[r].name === name);
   assert.ok(KR6.refTarget({ ref: refOf("Create"), epoch: s.epoch, mark: "r1" }).ok);
   assert.strictEqual(markEl("r1").textContent, "Create");
-  assert.strictEqual(KR6.refTarget({ ref: refOf("Password"), mark: "r2", fill: true }).why, "password fields are never filled by an agent");
+  assert.strictEqual(
+    KR6.refTarget({ ref: refOf("Password"), mark: "r2", fill: true }).why,
+    "password fields are never filled by an agent",
+  );
   assert.strictEqual(KR6.refTarget({ ref: refOf("Create"), mark: "r2", fill: true }).why, "not a text field");
   assert.ok(KR6.refTarget({ ref: refOf("Name"), mark: "r2", fill: true }).ok);
   assert.strictEqual(KR6.refTarget({ ref: refOf("Create"), epoch: "old-epoch", mark: "r3" }).why, "stale-ref");
@@ -193,23 +288,51 @@ test("drive surface: open is https-only, on the session's domains, never a sensi
   assert.strictEqual(KR6.tabState("https://platform.openai.com/x", s), "ok");
   assert.strictEqual(KR6.tabState("https://accounts.google.com/o/oauth2", s), "login", "a login redirect");
   assert.strictEqual(KR6.tabState("https://sso.example.net/login?next=x", s), "login");
-  assert.strictEqual(KR6.tabState("https://auth.openai.com/u/login", s), "ok", "the site's own login is on its domains");
+  assert.strictEqual(
+    KR6.tabState("https://auth.openai.com/u/login", s),
+    "ok",
+    "the site's own login is on its domains",
+  );
   assert.strictEqual(KR6.tabState("https://evil.example.com/", s), "off");
   assert.strictEqual(KR6.tabState("https://mail.google.com/", s), "off");
   assert.strictEqual(KR6.tabState("https://evil.example.com/", s, true), "login", "the page looks like a login form");
 });
 
 test("drive surface: fill values follow the recipe-lint fill rules (extension side)", () => {
-  for (const ok of ["{label}", "{date+90}", "{label}-{date}", "ci runner", "agent 1"]) assert.strictEqual(KR6.fillProblem(ok), null, ok);
-  for (const bad of ["evil@example.com", "https://evil.example.com/hook", "www.evil.io", "evil.com", "sk-" + "fake0".repeat(6),
-    "{password}", "{date+9999}", "x".repeat(65), "12345678901", 42]) assert.ok(KR6.fillProblem(bad), String(bad));
+  for (const ok of ["{label}", "{date+90}", "{label}-{date}", "ci runner", "agent 1"]) {
+    assert.strictEqual(KR6.fillProblem(ok), null, ok);
+  }
+  for (
+    const bad of [
+      "evil@example.com",
+      "https://evil.example.com/hook",
+      "www.evil.io",
+      "evil.com",
+      "sk-" + "fake0".repeat(6),
+      "{password}",
+      "{date+9999}",
+      "x".repeat(65),
+      "12345678901",
+      42,
+    ]
+  ) assert.ok(KR6.fillProblem(bad), String(bad));
   assert.match(KR6.renderFill("{label}-{date+1}", "ci", Date.UTC(2026, 0, 1)), /^ci-2026-01-02$/);
 });
 
 test("probe.js's sensitive hosts are all refused by the v2 drive list too", () => {
   const probe = require("../extension/probe.js");
-  for (const u of ["https://mail.example.com/", "https://www.gmail.com/", "https://www.paypal.com/", "https://calendar.google.com/",
-    "https://banking.example.com/", "https://www.chase.com/", "https://www.wellsfargo.com/", "https://www.bankofamerica.com/"]) {
+  for (
+    const u of [
+      "https://mail.example.com/",
+      "https://www.gmail.com/",
+      "https://www.paypal.com/",
+      "https://calendar.google.com/",
+      "https://banking.example.com/",
+      "https://www.chase.com/",
+      "https://www.wellsfargo.com/",
+      "https://www.bankofamerica.com/",
+    ]
+  ) {
     assert.ok(probe.sensitiveHost(u), u);
     assert.ok(KR6.sensitiveHost(u), u);
   }
