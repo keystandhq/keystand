@@ -16,7 +16,7 @@ import { ACCOUNT_WORDS } from "../core/signin.ts";
 import { saveTermsRecord } from "../playwright/terms_record.ts";
 import { noticesOf } from "../core/notices.ts";
 import { SITE_KEY_ID_RE } from "../core/facts.ts";
-import { accountWord } from "../core/telemetry_schema.ts";
+import { accountWord, DEV_STOPS, ROUTES, STOPS } from "../core/telemetry_schema.ts";
 
 type Obj = Record<string, any>;
 
@@ -345,11 +345,23 @@ async function pwRun(
   return { d };
 }
 
-/** What the runner says it did about the account, as the job's trace for the anonymous usage event (one fixed word). */
-const traceOf = (d: Obj): { trace?: Obj } => {
+/** What the runner says it did, as the job's trace: the account word, the sign-in route and why the run stopped, each a
+ * fixed word from a closed list (core/telemetry_schema.ts cleanTrace checks them again). A stop the usage event's list
+ * does not know (a new account's screen, the pre-create budget) goes only to the maintainers' dev log (dev_stop). */
+export const traceOf = (d: Obj): { trace?: Obj } => {
   const account = accountWord(d.account);
-  return account ? { trace: { account } } : {};
+  const route = inList(ROUTES, d.route) ? d.route as string : null;
+  const stop = inList(STOPS, d.stop) ? d.stop as string : null;
+  const devStop = !stop && inList(DEV_STOPS, d.stop) ? d.stop as string : null;
+  const t: Obj = {
+    ...(account ? { account } : {}),
+    ...(route ? { route } : {}),
+    ...(stop ? { stop } : {}),
+    ...(devStop ? { dev_stop: devStop } : {}),
+  };
+  return Object.keys(t).length ? { trace: t } : {};
 };
+const inList = (l: readonly string[], v: unknown): boolean => typeof v === "string" && l.includes(v);
 
 /** The simple finder's report cut to fixed words and a number (src/core/rowfind.ts): tool names, a score, a flag. */
 export function cleanFound(v: any): { tools: string[]; by: string; score: number; clear: boolean } | null {
@@ -409,8 +421,11 @@ const whyOf = (v: Obj | null | undefined): Obj => ({
     : {}),
 });
 
-const errorOf = (d: Obj): Obj => ({
+export const errorOf = (d: Obj): Obj => ({
   ...traceOf(d),
+  // a failed run's account and terms (a sign-up proven before a later step failed): the helper writes them on the pending
+  // row it leaves (phase4.ts failedRunHistory). Fixed words and a terms page's address on the recipe's domains only
+  ...signinEvents(d),
   error: typeof d.error === "string" ? d.error.slice(0, 240) : "the Playwright run failed",
   errorInfo: d.errorInfo && typeof d.errorInfo === "object"
     ? {

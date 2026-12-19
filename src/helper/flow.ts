@@ -61,6 +61,10 @@ export { human, result };
 
 export class MintFailed extends Error {
   rowId: string | null = null;
+  /** what the run did about the account before it failed ([kind, detail] from core/signin.ts history: "account",
+   * "terms accepted", "consent accepted"): written on the pending row it leaves, so a proven sign-up is not lost.
+   * Fixed words and a terms page's origin + path only; never a key, a path or page text. */
+  history: [string, string][] = [];
   constructor(public code: number, public body: any, public maybeMinted = false) {
     super(body && typeof body === "object" ? String(body.error ?? "") : String(body));
   }
@@ -1269,7 +1273,7 @@ export class Flow {
       } catch (x) {
         if (x instanceof MintFailed) {
           if (why.length && x.body && typeof x.body === "object") x.body.hints = [...why, ...(x.body.hints ?? [])];
-          await this.dropOrFlag(row.id, x.maybeMinted);
+          await this.dropOrFlag(row.id, x.maybeMinted, x.history);
           x.rowId = row.id;
           throw x;
         }
@@ -1345,13 +1349,21 @@ export class Flow {
     };
   }
 
-  async dropOrFlag(rid: string, maybeMinted: boolean) {
+  /** A failed mint's pending row: kept (still pending, never retried) when the run may have made a key, else removed.
+   * A kept row gets `history` (what the run did about the account: a sign-up, accepted terms), so the sign-up the run
+   * proved is on record even though no key was stored. An event the ledger's rules refuse is skipped, never thrown. */
+  async dropOrFlag(rid: string, maybeMinted: boolean, history: readonly [string, string][] = []) {
     await this.ledger.edit((entries) => {
       const i = entries.findIndex((x) => x?.id === rid);
       if (i < 0) return;
       if (maybeMinted) {
         entries[i].status = "pending";
         entries[i].note = "may have minted a key that was never stored; check the site's keys page";
+        for (const [kind, det] of history.slice(0, 20)) {
+          try {
+            facts.event(entries[i], this.machine, kind, det);
+          } catch { /* not a history event the ledger knows: skipped */ }
+        }
       } else entries.splice(i, 1);
     });
   }

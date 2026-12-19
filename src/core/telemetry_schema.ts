@@ -344,6 +344,37 @@ export const STOPS = [
   "code-sender-ambiguous",
   "signup-refused",
 ] as const;
+/** Why a Playwright run stopped, when it was none of the sign-in routine's STOPS: the screen a new account's run ended on
+ * (src/playwright/screen.ts kinds, src/core/layers.ts pages), the pre-create time budget (tools/pw_get.ts), a sign-in
+ * chooser met mid-recipe, or the step's own failure word. The maintainers' dev log only (devlog.ts `stop`): never in an
+ * anonymous event. */
+export const DEV_STOPS = [
+  "onboarding",
+  "survey",
+  "person-question",
+  "create-org",
+  "welcome",
+  "terms",
+  "sign-in-chooser",
+  "account-picker",
+  "password-only",
+  "emailed-wait",
+  "wall",
+  "error",
+  "blocked-by-cover",
+  "keys-page",
+  "create-key-dialog",
+  "unknown",
+  "login",
+  "provider",
+  "missing-field",
+  "verify-email",
+  "budget",
+  "mid-recipe-signin",
+  "target-not-found",
+  "timeout",
+  "step-failed",
+] as const;
 /** Finer time buckets: the whole command, time to signed in, waiting for mail, waiting for the human. */
 export const TIMES = ["<1s", "1-3s", "3-10s", "10-30s", "30-120s", ">120s"] as const;
 /** Small counts, capped (a bigger number is recorded as the cap): steps a browser run took (recipe steps and
@@ -610,6 +641,8 @@ export interface Trace {
   steps: number | null;
   retries: number | null;
   account: string | null;
+  /** DEV_STOPS: for the maintainers' dev log only (buildEvent never reads it) */
+  dev_stop?: string;
 }
 /** What the extension sent (extension/trace.js traceOut: page kinds, route, stop reason, milliseconds, counts), or
  * what the helper already cleaned (the same fields as an event), as a Trace. Every value is checked against its list
@@ -633,6 +666,7 @@ export function cleanTrace(raw: unknown): Trace | null {
     steps: capped(d.steps, MAX_STEPS),
     retries: capped(d.retries, MAX_RETRIES),
     account: inList(ACCOUNTS, d.account) ? d.account as string : accountFromPages(pages),
+    ...(!inList(STOPS, d.stop) && inList(DEV_STOPS, d.dev_stop) ? { dev_stop: d.dev_stop as string } : {}),
   };
 }
 

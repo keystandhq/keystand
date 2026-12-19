@@ -695,7 +695,7 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }, onKey: (kid: string
             ),
           });
         }
-        throw new MintFailed(502, {
+        const failed = new MintFailed(502, {
           // one clean line: a run error carries a fixed kind, step and action; page words in it are data at most
           error: runErrorText(r.error, r.errorInfo),
           errorInfo: r.errorInfo ?? null,
@@ -705,6 +705,10 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }, onKey: (kid: string
           // neverRan is set only by pwjob.ts when no runner process could be started: no browser step, so no key. Never
           // decided by the error's kind, which a runner that did run could also say.
         }, r.neverRan !== true && mayHaveMinted(r.errorInfo ?? null, mintAt));
+        // what the run did about the account before it failed (a new account, accepted terms): onto the pending row it
+        // leaves (fl.get), so a proven sign-up is on record. Fixed words only (core/signin.ts history); the mint is not retried
+        failed.history = failedRunHistory(r.signin, site, recipe.domains ?? []);
+        throw failed;
       }
       Object.assign(seen, r);
       delete seen.idPart; // the id part goes to the stores with the key (fl.get takes it from r), nowhere else
@@ -2104,6 +2108,12 @@ export const P4_ROUTES: Record<string, (h: Helper, b: Obj) => Promise<Res>> = {
   "/p4/manual-open": manualOpenRoute,
 };
 export const _forTests = { join };
+
+/** The history a failed run leaves on its pending row: its account and terms/consent events (core/signin.ts history),
+ * the sign-in routine's own "signin" lines left out (those belong to a key's history only when the key exists). */
+export function failedRunHistory(events: unknown, site: string, domains: string[]): [string, string][] {
+  return signinHistory(events, site, domains).filter(([kind]) => kind !== "signin");
+}
 
 /** Whether a failed run may have made a key (its pending row stays an "interrupted mint" for `doctor`): not a sign-in
  * or off-domain stop, and not a step the run reported before the create step (the extension's own pastMint rule). An

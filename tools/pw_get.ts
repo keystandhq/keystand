@@ -36,8 +36,8 @@ import {
   welcomeValues,
 } from "../src/playwright/welcome.ts";
 import { pickAnswer } from "../src/playwright/reach.ts";
-import { topicOf } from "../src/playwright/screen.ts";
-import type { SnapNode } from "../src/playwright/snapshot.ts";
+import { classifyScreen, topicOf } from "../src/playwright/screen.ts";
+import { type SnapNode, type SnapPage, takeSnapshot } from "../src/playwright/snapshot.ts";
 import { urlOn } from "../src/core/pyurl.ts";
 import { defaultLabel } from "../src/core/labels.ts";
 import * as fs from "../src/core/fs.ts";
@@ -106,8 +106,13 @@ export interface GetResult {
   where?: string;
   /** the sign-in routine's fixed-word steps ("site -> sso/stopped (no-route)"), when it stopped */
   signin?: string[];
-  /** whether this run signed up, signed in, found a session, or can't tell (fixed words) */
+  /** whether this run signed up, signed in, found a session, or can't tell (fixed words). A failed run carries it only
+   * when it proved a new account (signed_up): the helper keeps that on the pending row */
   account?: AccountOutcome;
+  /** the pre-create budget ended the run (PRE_CREATE_BUDGET_MS); `detail` is the screen kind it stood on */
+  budget?: boolean;
+  /** the recipe met a sign-in page after it had pressed something (and before its create click) */
+  midRecipe?: boolean;
   site: string;
   label: string;
   status: RunResult["status"] | "signin-stopped";
@@ -171,6 +176,55 @@ export const addArgs = (site: string, label: string, prefix?: string): string[] 
  * key that was made but is still being checked or tidied up then is lost (Synap, 2026-12-19: the key was read 21 s in and
  * the run was ended at 360 s). After the create click nothing may outlast this. */
 export const GET_BUDGET_MS = 300_000;
+/** A get's own time before its create click: a new account's survey or onboarding that no routine gets past would
+ * otherwise wait for the helper's 360 s end, and the screen it stood on would be lost. At this point a run that has not
+ * pressed its create button ends with that screen's kind (a fixed word), its tab left open for the person. Nothing is
+ * made after it: the create press is refused from then on. */
+export const PRE_CREATE_BUDGET_MS = 300_000;
+
+/** `work`, unless it is still going after `ms` and `stop()` agrees to end it (it says no once the create button was
+ * pressed: from there GET_BUDGET_MS rules); then `result()`. `stop` runs synchronously, so it and the create press can
+ * never both win. Whatever `work` does after it was ended is dropped. */
+export function preCreateBudget<T>(
+  work: Promise<T>,
+  o: { ms: number; stop: () => boolean; result: () => Promise<T> },
+): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled || !o.stop()) return;
+      settled = true;
+      o.result().then(resolve, reject);
+    }, Math.max(0, o.ms));
+    work.then(
+      (v) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(v);
+      },
+      (e) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        reject(e);
+      },
+    );
+  });
+}
+
+/** The kind of screen the page shows (src/playwright/screen.ts), as one fixed word; "unknown" when it can't be read in
+ * a few seconds. Read only. */
+export async function screenKind(page: unknown): Promise<string> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const snap = await Promise.race([
+    takeSnapshot(page as SnapPage, { budgetMs: 2500 }).catch(() => null),
+    new Promise<null>((r) => timer = setTimeout(() => r(null), 5000)),
+  ]);
+  clearTimeout(timer);
+  return snap ? classifyScreen(snap).kind : "unknown";
+}
+
 /** The longest the tabs' closing may hold up a result. */
 export const CLOSE_MS = 20_000;
 
@@ -200,9 +254,11 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
   let ok = false;
   let forPerson = false; // the page has something for a person: a sign-in, a native prompt, a key that may be showing
   let createPressed = false;
+  let ended = false; // the pre-create budget ended the run: no create press from here on
+  let signin: string[] | null = null; // the sign-in routine's and welcome answers' fixed-word steps, so far
   const watch = termsWatch(plan.domains, o.profileEmail);
   const observe = (p: unknown) => watch.look(p);
-  try {
+  const flow = async (): Promise<GetResult> => {
     const fns = await loadSigninFns(new URL("extension/", ROOT));
     // Gmail is read only while the person's settings allow emailed codes (no policy = not allowed)
     const emailCode = o.policy?.email_codes === true && plan.steps.some((x) => x.op === "gmailCode") && o.profileEmail
@@ -238,6 +294,8 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
         label,
         mode: o.mint ? "mint" : "canary",
         approveMint: () => {
+          // the pre-create budget already answered for this run: nothing is created after it
+          if (ended) return Promise.resolve(false);
           // asked for right before the create click: from here the page may be the only place the key is
           if (o.mint) {
             createPressed = true;
@@ -304,7 +362,6 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
         ? (await observe(page), await finishSignupForm(page as FormPage, plan.domains, o.profileEmail))
         : [];
     let r = await run();
-    let signin: string[] | null = null;
     if (r.status === "needs-login" && o.profileEmail) {
       // deno-lint-ignore no-explicit-any
       const si = await signInSSO(s.page as any, plan, fns, {
@@ -536,6 +593,7 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
       // a stop for an emailed code is an error, never "needs-login": that one is retried and the create may be pressed
       status: r.human && r.status === "needs-login" ? "error" : r.status,
       ...(r.status === "needs-login" ? {} : { account: accountOf(signin) }),
+      ...(r.midRecipe ? { midRecipe: true } : {}),
       ...(r.error ? { detail: r.error } : {}),
       steps: r.log.length,
       // what the sign-in routine and the welcome answers did, in fixed words: the evidence that a run signed in or up itself
@@ -582,13 +640,40 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
       if (!d.ok && d.note) out.detail = d.note;
     }
     return out;
+  };
+  try {
+    const res = await preCreateBudget(flow(), {
+      ms: PRE_CREATE_BUDGET_MS - (Date.now() - startedAt),
+      stop: () => {
+        if (createPressed) return false;
+        ended = true;
+        return true;
+      },
+      // the screen it stood on stays open for the person (endSession below reads `ended`)
+      result: async (): Promise<GetResult> => {
+        return {
+          site: o.site,
+          label,
+          status: "signin-stopped",
+          detail: await screenKind(s.page),
+          budget: true,
+          steps: 0,
+          ...(signin ? { signin: [...signin] } : {}),
+        };
+      },
+    });
+    // a run that proved a new account says so even when it failed later: the helper keeps it on the pending row
+    if (!res.account && accountOf(res.signin) === "signed_up") res.account = "signed_up";
+    return res;
   } finally {
     if (own) {
       // closing the run's tabs never holds a result back for long (a tab that will not close stays; the next run for
       // this site closes what an earlier one left)
       let timer: ReturnType<typeof setTimeout> | undefined;
       await Promise.race([
-        endSession(s, ok, o.keepTabOnFailure === true && (forPerson || createPressed)).catch(() => {}),
+        endSession(s, ok && !ended, o.keepTabOnFailure === true && (forPerson || createPressed || ended)).catch(
+          () => {},
+        ),
         new Promise<void>((r) => timer = setTimeout(r, CLOSE_MS)),
       ]);
       clearTimeout(timer);

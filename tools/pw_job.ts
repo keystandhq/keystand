@@ -5,7 +5,7 @@
 // It signs in if the page asks (the profile's own account), replays the recipe through the user's signed-in Chrome by the
 // Playwright Extension, mints, and hands the key back on stdout once. It is not an agent surface: only the helper runs it,
 // and the key is never printed anywhere else (stderr carries one redacted line at most).
-import { getKey } from "./pw_get.ts";
+import { getKey, type GetResult } from "./pw_get.ts";
 import { connectExtension, endSession } from "./pw_connect.ts";
 import { callEngine, type RevokeArgs, revokeRow } from "../src/playwright/revoke_row.ts";
 import { buildCapsule, writeCapsule } from "../src/core/capsule.ts";
@@ -75,9 +75,19 @@ export function errorFor(
   detail: string | undefined,
   steps: number,
   minted: boolean,
-  extra: { layers?: unknown; prompt?: string; human?: string } = {},
+  extra: { layers?: unknown; prompt?: string; human?: string; budget?: boolean } = {},
 ): { error: string; errorInfo: { kind: string; step: number | null; action: string | null; [k: string]: unknown } } {
   const d = (detail ?? "").slice(0, 200);
+  if (extra.budget && status === "signin-stopped") {
+    // the pre-create budget (tools/pw_get.ts PRE_CREATE_BUDGET_MS): the run never reached its create click, so nothing was
+    // made and running again is safe once the screen it stood on is done. The screen kind is a fixed word
+    const screen = /^[a-z][a-z-]{1,30}$/.test(d) ? d : "unknown";
+    return {
+      error:
+        `Keystand stopped after about 5 minutes without reaching the create button, on a screen it could not get past (${screen}): finish it in the open Chrome tab, then run the same command again`,
+      errorInfo: { kind: "needs-login", step: null, action: screen },
+    };
+  }
   const screen = /^screen-([a-z-]{1,30})$/.exec(extra.human ?? "")?.[1];
   if (screen) {
     // engine_loop on: the reach loop met a screen that is a person's (a CAPTCHA, a phone, a card, a passkey, a password,
@@ -185,6 +195,38 @@ export function errorFor(
       ...(extra.layers ? { layers: extra.layers } : {}),
     },
   };
+}
+
+/** How the run signed in, as the usage event's route word (core/telemetry_schema.ts ROUTES), from the sign-in routine's
+ * fixed-word steps: a provider it pressed through, an emailed code or link, Chrome's autofill; "none" when it pressed
+ * nothing. Never an address or page text. */
+export function routeWord(steps: readonly string[] | null | undefined): string {
+  const s = steps ?? [];
+  const any = (re: RegExp) => s.some((x) => re.test(x));
+  if (any(/^mail -> magic-link\/clicked/)) return "magic-link";
+  if (any(/-> email-code\/(clicked|filled)/)) return "email-code";
+  if (any(/-> autofill\/(clicked|filled)/)) return "autofill";
+  for (const p of ["google", "github", "microsoft"]) {
+    if (any(new RegExp(`^provider:${p} -> [a-z-]+/(clicked|native-click|filled|trusted)`))) return `sso-${p}`;
+  }
+  if (any(/-> sso\/(clicked|native-click)|^provider(:[a-z]+)? -> [a-z-]+\/(clicked|native-click|filled|trusted)/)) {
+    return "sso-other";
+  }
+  return "none";
+}
+
+/** Why a failed run stopped, in one fixed word for the maintainers' dev log (the helper keeps it only when it is on its
+ * closed lists: core/telemetry_schema.ts STOPS or DEV_STOPS). null for a run that did not fail. Never page text. */
+export function stopWord(r: Pick<GetResult, "status" | "detail" | "layers" | "budget" | "midRecipe">): string | null {
+  if (r.status === "minted" || r.status === "ran" || r.status === "canary-ok") return null;
+  const word = (v: unknown) => typeof v === "string" && /^[a-z][a-z0-9-]{1,30}$/.test(v) ? v : null;
+  if (r.status === "signin-stopped") return word(r.detail) ?? "unknown";
+  if (r.status === "needs-login") return r.midRecipe ? "mid-recipe-signin" : cleanLayers(r.layers)?.page ?? "login";
+  const page = cleanLayers(r.layers)?.page;
+  if (page) return page;
+  if (/\btarget not found\b/i.test(r.detail ?? "")) return "target-not-found";
+  if (/\btime(d)? ?out\b/i.test(r.detail ?? "")) return "timeout";
+  return "step-failed";
 }
 
 const siteOf = (raw: Record<string, unknown>): string | undefined =>
@@ -382,6 +424,7 @@ export async function main(): Promise<void> {
         check: r.check ?? "unknown",
         steps: r.steps,
         ...(r.account ? { account: r.account } : {}),
+        route: routeWord(r.signin),
         ...(r.terms ? { terms: r.terms } : {}),
         ...(r.pin ? { pin: r.pin } : {}),
         ...(r.siteKeyIdHint ? { siteKeyIdHint: r.siteKeyIdHint } : {}),
@@ -396,8 +439,14 @@ export async function main(): Promise<void> {
         layers: r.layers,
         prompt: r.prompt,
         human: r.human,
+        budget: r.budget,
       }),
+      // what the run did about the account and the terms before it failed: the helper keeps them on the pending row
       ...(r.account ? { account: r.account } : {}),
+      ...(r.terms ? { terms: r.terms } : {}),
+      // fixed words for the maintainers' dev log (the helper checks them against closed lists)
+      route: routeWord(r.signin),
+      ...(stopWord(r) ? { stop: stopWord(r) } : {}),
       ...(r.termsSeen ? { termsSeen: r.termsSeen } : {}),
     });
     Deno.exit(1);

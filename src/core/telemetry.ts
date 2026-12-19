@@ -475,7 +475,8 @@ async function devlogLine(c: Ctx, it: { action: string; notes: Notes }, code: nu
     ms,
     version: c.version,
     route: n.trace?.route ?? null,
-    stop: n.trace?.stop ?? null,
+    // the sign-in routine's stop, else (a Playwright run) the screen or budget it ended on: fixed words (DEV_STOPS)
+    stop: n.trace?.stop ?? n.trace?.dev_stop ?? null,
     // why a revoke stopped: one fixed code (revoke_why.ts), both delete methods
     // every revoke line carries it: a failure its code ("other" when nothing more is known), a delete what proved it
     ...(revokeDetail(it.action, outcomeOf(code), n) ? { detail: revokeDetail(it.action, outcomeOf(code), n) } : {}),

@@ -17,6 +17,7 @@ import { type HeldBy, heldByInPage, markAssociated, pressDetail, type PressWhy, 
 /** The longest a control the page holds (pointer-events: none from a wrapper, `inert`) is waited for before its press. */
 export const HELD_WAIT_MS = 20_000;
 import { urlOn } from "../core/pyurl.ts";
+import { LOGIN_ONLY_HOSTS } from "../core/sensitive.ts";
 import { defaultLabel } from "../core/labels.ts";
 import {
   emptyListShown,
@@ -125,6 +126,8 @@ export interface RunResult {
   /** the run failed with at most one step done (optional steps that weren't there don't count) and before any create click:
    * signing in or answering welcome questions and running again is safe */
   untouched?: boolean;
+  /** needs-login from a sign-in page met after the recipe pressed something, before its create click (midRecipeSignIn) */
+  midRecipe?: boolean;
   log: StepLog[];
   keyLength?: number;
   keyMask?: string;
@@ -1202,6 +1205,33 @@ async function runPlanInner(
     if (/not found/.test(msg) && untouched() && await signedOutText(page)) {
       return done("needs-login", { error: `signed out (${hostOf(page.url())})`, layers: await watch.report() });
     }
+    // a sign-in chooser in the middle of the recipe (a new account asked to sign in again after its first screens: linkup
+    // step 9, magichour step 6): handed back to the sign-in routine as a sign-in, never as "click target not found". Only
+    // before the create click and never in an emailed-code flow, so running the steps again makes nothing twice;
+    // tools/pw_get.ts signs in once and runs them again
+    if (!untouched() && !mintTried && !inCodeFlow) {
+      const at = page.url();
+      const look = !atLogin(at, plan) && !loginPath(at, plan) && !providerSignIn(at) && urlOn(at, plan.domains)
+        ? await takeSnapshot(page as unknown as SnapPage, { budgetMs: 2500 }).catch(() => null)
+        : null;
+      const screen = look ? classifyScreen(look).kind : null;
+      if (
+        midRecipeSignIn({
+          mintTried,
+          inCodeFlow,
+          url: at,
+          plan,
+          screen,
+          offersSignIn: screen === "sign-in-chooser" && await signedOutText(page),
+        })
+      ) {
+        return done("needs-login", {
+          error: `a sign-in page in the middle of the recipe (${hostOf(at)})`,
+          midRecipe: true,
+          layers: await watch.report(),
+        });
+      }
+    }
     return done("error", {
       error: msg,
       failedAt: cur,
@@ -2131,6 +2161,36 @@ function hostOf(u: string): string {
   } catch {
     return "?";
   }
+}
+
+/** A provider's own sign-in or account-chooser page (Google, Microsoft, Apple, GitHub's login), by its address. */
+export function providerSignIn(url: string): boolean {
+  try {
+    const u = new URL(url);
+    const h = u.hostname.toLowerCase();
+    if (LOGIN_ONLY_HOSTS.some((d) => h === d || h.endsWith("." + d))) return true;
+    return h === "github.com" && /^\/(login|session|sessions\/|login\/oauth\/authorize)/.test(u.pathname);
+  } catch {
+    return false;
+  }
+}
+
+/** Whether a step that failed after the recipe pressed something stands on a sign-in page that the sign-in routine
+ * should get (needs-login), not a "target not found" failure. Never once the create click was tried or an emailed code
+ * was asked for (a create may have happened). The page is a sign-in page by its address (the recipe's login patterns, a
+ * sign-in path, a provider's page), or by the screen classifier's sign-in chooser on the site's own domain together
+ * with words that offer a sign-in. */
+export function midRecipeSignIn(o: {
+  mintTried: boolean;
+  inCodeFlow: boolean;
+  url: string;
+  plan: PwPlan;
+  screen: string | null;
+  offersSignIn: boolean;
+}): boolean {
+  if (o.mintTried || o.inCodeFlow) return false;
+  if (atLogin(o.url, o.plan) || loginPath(o.url, o.plan) || providerSignIn(o.url)) return true;
+  return o.screen === "sign-in-chooser" && o.offersSignIn && urlOn(o.url, o.plan.domains);
 }
 
 /** Signed out: the page is on one of the recipe's login patterns and not on its keys page. */
