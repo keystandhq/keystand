@@ -211,6 +211,12 @@
         "note": {
           "type": "string"
         },
+        "rejectedIf": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 60,
+          "description": "A 2xx answer whose first 8 KB contains this text counts as a rejected key (sites that answer 200 to a dead key); read in memory, never logged"
+        },
         "bodyType": {
           "type": "string",
           "enum": [

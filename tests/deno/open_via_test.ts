@@ -103,6 +103,7 @@ class FakePage {
     return this.at;
   }
   getByText(text: string, _o: { exact: boolean }) {
+    // deno-lint-ignore no-this-alias
     const pg = this;
     return {
       first: () => ({
