@@ -218,7 +218,7 @@ const T_TEAM = /\b(team size|company size|how (big|large|many (people|employees|
 const T_EXPERIENCE = /\b(experience|how familiar|skill level|how (well|long) (do|have) you)\b/i;
 const T_OPINION = /\b(how (likely|satisfied)|rate (your|us|the)|would you recommend)\b/i;
 const T_USE =
-  /\b(use case|what (will|would|do|are) you (use|build|building|plan|want|working|like to)|plan to (build|create|use)|goals?|interested in|i['’]?m interested|what brings you|how (will|do) you (plan to )?use|what are you (building|working on|looking)|which (product|use)|primary use)\b/i;
+  /\b(use case|what (will|would|do|are) you (use|build|building|plan|planning|want|working|like to)|plan to (build|create|use)|goals?|interested in|i['’]?m interested|what brings you|how (will|do) you (plan to )?use|what are you (building|working on|looking)|which (product|use)|primary use)\b/i;
 /** Real personal data only (decided 2026-12-18): a company, a country, an industry is a survey question like any other. */
 const T_PERSONAL =
   /\b(phone|birth|your age|how old|linkedin|(home|street|postal) address|your name|where (do|are) you live)\b/i;
@@ -228,7 +228,7 @@ const O_TEAM = /^(just me|only me|myself|solo|1|\d+\s?[-–]\s?\d+|\d+\+|2 ?- ?1
 const O_REFERRAL =
   /\b(google|search engine|twitter|linkedin|friend|colleague|word[- ]of[- ]mouth|youtube|podcast|newsletter|reddit|hacker news|blog)\b/i;
 
-function topicOf(said: string, options: SnapNode[]): Topic {
+export function topicOf(said: string, options: SnapNode[]): Topic {
   const names = options.map((o) => o.name);
   const share = (re: RegExp) => names.filter((n) => re.test(n)).length / Math.max(1, names.length);
   if (T_REFERRAL.test(said) && share(O_REFERRAL) >= 0.2 || share(O_REFERRAL) >= 0.5) return "referral";
