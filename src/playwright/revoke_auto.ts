@@ -31,6 +31,8 @@ import { rowStable } from "./rows.ts";
 import type { PwPage } from "./run.ts";
 import { watchRequests } from "./revoke_proof.ts";
 import { cleanEmailConfirm } from "../core/recipe/email_confirm.ts";
+import { openViaProblem } from "../core/recipe/open_via.ts";
+import { pressOpenVia } from "./open_via.ts";
 import { finishByEmail, type RevokeMail } from "./revoke_email.ts";
 import { emailUi } from "./revoke.ts";
 import {
@@ -140,6 +142,7 @@ export async function revokeAuto(
   if (named.length) return stop("revoke-refused", "refused");
   // an emailed confirmation the runner could not act on is refused before anything is pressed
   if (a.emailConfirm != null && !cleanEmailConfirm(a.emailConfirm, a.domains)) return stop("revoke-refused", "refused");
+  if (a.openVia != null && openViaProblem(a.openVia) !== null) return stop("revoke-refused", "refused");
 
   const known: Known = {
     siteKeyId: a.siteKeyId ?? null,
@@ -200,11 +203,8 @@ export async function revokeAuto(
   const reach = async (url: string) => {
     await page.goto(url, { waitUntil: "domcontentloaded" });
     if (!a.openVia) return;
-    const link = page.getByText(a.openVia, { exact: true }).first();
-    for (let i = 0; i < 10 && !await link.isVisible().catch(() => false); i++) await wait(1000);
-    if (!await link.isVisible().catch(() => false)) return;
-    await link.click({ timeout: 8000 }).catch(() => {});
-    await wait(1500);
+    // one link, or up to 3 pressed in order (engine 16); refused above when not well formed or delete-like
+    await pressOpenVia(page, a.openVia, { wait, onDomain, firstWait: 10, settle: 1500 });
   };
   /** One press of one tagged control. Never repeated: a press that throws is not tried again. */
   const press = async (sel: string): Promise<boolean> => {

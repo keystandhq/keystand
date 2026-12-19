@@ -29,6 +29,7 @@ import { checkPerms, PermsError } from "../perms.ts";
 import { isStep } from "./names.ts";
 import { keyPartsShapeProblem } from "./parts.ts";
 import { emailConfirmProblems } from "./email_confirm.ts";
+import { openViaProblem } from "./open_via.ts";
 
 export type Obj = Record<string, any>;
 export type LintResult = [string[], string[]];
@@ -493,8 +494,9 @@ export function autoRevokeProblems(rv: Obj): string[] {
   if (has("nativeConfirm") && !(isStr(rv.nativeConfirm) && rv.nativeConfirm.length <= 200)) {
     E.push("revoke.nativeConfirm: must be a string or null");
   }
-  if (has("openVia") && !(isStr(rv.openVia) && rv.openVia.length > 0 && rv.openVia.length <= 60)) {
-    E.push("revoke.openVia: the text of the link that opens the key list (max 60), or leave it out");
+  if (has("openVia")) {
+    const prob = openViaProblem(rv.openVia);
+    if (prob) E.push(prob);
   }
   if (has("verify")) E.push(...verifyProblems(rv.verify));
   if (has("recorded")) {
@@ -1383,11 +1385,10 @@ export function lintTail(c: Ctx): void {
         ) {
           E.push("revoke.listSelector: a CSS selector for the keys list itself (max 120), or leave it out");
         }
-        if (
-          rv.openVia !== undefined && rv.openVia !== null &&
-          !(isStr(rv.openVia) && rv.openVia.length > 0 && rv.openVia.length <= 60)
-        ) {
-          E.push("revoke.openVia: the text of the link that opens the key list (max 60), or leave it out");
+        // one link, or up to 3 pressed in order (engine 16); navigation only, never delete-like wording
+        if (rv.openVia !== undefined && rv.openVia !== null) {
+          const prob = openViaProblem(rv.openVia);
+          if (prob) E.push(prob);
         }
         // engine 12: the row's own link opens a page with one confirm button
         if (rv.mode !== undefined && rv.mode !== null) {

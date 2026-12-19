@@ -395,6 +395,27 @@ Every stop carries one reason code from a closed list (`src/core/revoke_why.ts`:
 `menu-item-not-found`, `confirm-not-found`, `another-keys-row`, `still-there`, `proof-unclear`, `email-confirm-pending`,
 ...), for both methods, in the result's `why` and the dev test log.
 
+### A key list behind more than one click
+
+`revoke.openVia` is the text of the link pressed after `keysPage` loads, when no address reaches the key list alone (a
+per-account URL). Some consoles draw the list two or three clicks from the only address that loads (Qdrant: Access
+Management, then Cloud Management Keys). Then `openVia` is a list of up to 3 link texts, pressed in order:
+
+```json
+"revoke": { "method": "auto", "openVia": ["Access Management", "Cloud Management Keys"] }
+```
+
+- A plain string is one link, exactly as before, and needs no newer engine. The list form (any length) needs engine 16,
+  Playwright runner only (the extension never reads `openVia`); until ENGINE is raised the feed skips such a recipe and
+  `publishGate` refuses it.
+- Navigation only: each entry is matched as the exact text of a link or tab, pressed at most once. Lint and the runner
+  refuse (before anything is pressed) an entry with delete-like, replacing or bulk wording (delete, remove, revoke,
+  regenerate, rotate, roll, reset, expire, "revoke all"...).
+- A link that does not draw within its wait is passed over and the next one tried (the page may already be past it).
+  After every press the address must still be on the recipe's domains, else the revoke refuses. The proof's reload of
+  the list presses the same links again.
+- Works with both delete methods (named controls and `method: "auto"`).
+
 ### A revoke through several pages
 
 Some sites delete a key only on its own page (searchapi: the list row has the key's name link and a View button, then

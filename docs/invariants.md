@@ -26,7 +26,8 @@ does them; the Playwright runner keeps the same recipe rules itself ([browser-ba
   [recipes](recipes.md#one-key-sites-and-page-revokes)) and `oneKey`/`create` (rotate revokes first, then creates). 13:
   `optional` on a click/fill before the mint (a new account's first-time setup step, skipped when its control isn't
   there). 14: `revoke.expire`, `goneStatus`, `inlineConfirm`, `overlayConfirm` (Playwright runner only; the extension
-  refuses them).
+  refuses them) 16 (not yet served, `NEXT_ENGINE_FEATURES`): `revoke.openVia` as a list of
+  up to 3 links pressed in order (navigation only; lint and the runner refuse delete-like or bulk wording in any entry).
 - **Feed trust:** pinned `TRUSTED_KEYS` (the `{"UNSET": ""}` placeholder disables the feed); anti-rollback on `version`;
   only `canary|minted|key|start-to-revoke|lifecycle` recipes ship, notes stripped (`key` = sign in, create, delete the
   key; `start-to-revoke` = the same from sign-up; `lifecycle` = sign-up through deleting our test account; all three

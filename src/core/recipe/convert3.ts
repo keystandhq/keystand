@@ -212,6 +212,7 @@ export function convertV2ToV3(v2: Obj): Converted {
     const d = deleteOf(v2.revoke, unmapped, notes);
     if (d) out.delete = d;
     if (isStr(v2.revoke.openVia)) out.nav = [v2.revoke.openVia];
+    else if (Array.isArray(v2.revoke.openVia) && v2.revoke.openVia.every(isStr)) out.nav = [...v2.revoke.openVia];
   } else notes.push("no revoke");
 
   out.legacy = structuredClone(v2);

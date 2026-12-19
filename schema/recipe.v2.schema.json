@@ -383,9 +383,16 @@
               "maxLength": 200
             },
             "openVia": {
-              "type": "string",
-              "maxLength": 60,
-              "description": "Text of the link or button that opens the key list when keysPage alone does not (a per-account URL). Playwright runner only"
+              "oneOf": [
+                { "type": "string", "minLength": 1, "maxLength": 60 },
+                {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 3,
+                  "items": { "type": "string", "minLength": 1, "maxLength": 60 }
+                }
+              ],
+              "description": "Text of the link or button that opens the key list when keysPage alone does not (a per-account URL), or a list of up to 3 such links pressed in order (engine 16). Navigation only: never delete-like wording. Playwright runner only"
             },
             "nativeConfirm": {
               "type": [
@@ -428,9 +435,15 @@
               "pattern": "\\{label\\}"
             },
             "openVia": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 60
+              "oneOf": [
+                { "type": "string", "minLength": 1, "maxLength": 60 },
+                {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 3,
+                  "items": { "type": "string", "minLength": 1, "maxLength": 60 }
+                }
+              ]
             },
             "words": {
               "type": "array",
