@@ -1,5 +1,5 @@
 // The helper's Playwright runner (src/helper/pwjob.ts starts it): ONE get job in, ONE JSON line out.
-//   stdin:  {"site","label","perms"?,"scopes"?,"profileEmail"?,"chromeDir"?}
+//   stdin:  {"site","label","perms"?,"scopes"?,"profileEmail"?,"chromeDir"?,"keyRegex"?}
 //   stdout: {"ok":true,"key":"…","check":"valid|invalid|unknown","steps":N}          (the key goes to the helper, nowhere else)
 //        or {"error":"…","errorInfo":{"kind","step","action"}}                       (no key)
 // It signs in if the page asks (the profile's own account), replays the recipe through the user's signed-in Chrome by the
@@ -28,6 +28,8 @@ interface Job {
   profileDirectory?: string;
   /** the helper's sign-in policy for this profile; missing or malformed = the strictest */
   policy?: unknown;
+  /** the site's strict short-key regex (helper keyRegexFor), only for keys under the generic shape */
+  keyRegex?: unknown;
 }
 
 /** The Chrome profile folder `keystand pair playwright` recorded in ~/.keystand/browser.json (the helper does not pass it). */
@@ -406,6 +408,7 @@ export async function main(): Promise<void> {
       profileDirectory: job.profileDirectory ?? (await pairedProfile()),
       perms: job.perms?.length ? job.perms : undefined,
       scopes: job.scopes && Object.keys(job.scopes).length ? job.scopes : undefined,
+      keyRegex: typeof job.keyRegex === "string" && job.keyRegex.length <= 300 ? job.keyRegex : null,
       policy: cleanPolicy(job.policy),
       mint: true,
       keepTabOnFailure: true,

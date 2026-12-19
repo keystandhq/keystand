@@ -607,6 +607,9 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }, onKey: (kid: string
             ...(tick && tick.length ? { perms: [...tick] } : {}),
             scopes: b.scope && typeof b.scope === "object" ? b.scope : undefined,
             profileEmail: typeof b.profile === "string" && b.profile.includes("@") ? b.profile : null,
+            // a site whose keys are shorter than the generic shape (Segmind): the runner may read them only by its own
+            // strict regex, as the extension job above has had since engine 11
+            ...((shortKeyRegexMin(keyRegex) ?? 99) < 24 ? { keyRegex } : {}),
             // the same sign-in policy an extension job carries; the Playwright browser has no paired profile, so the global one
             policy: await jobPolicy(h.o.home, cwd ?? env.slice(0, env.lastIndexOf("/")), target) as unknown as Record<
               string,

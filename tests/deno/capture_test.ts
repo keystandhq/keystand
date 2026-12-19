@@ -6,7 +6,7 @@ import { pwTest } from "./_pw_tier.ts";
 import { assert, assertEquals } from "./_assert.ts";
 import { keepBody, keyFromCapture } from "../../src/playwright/capture.ts";
 import { planRecipe } from "../../src/playwright/plan.ts";
-import { runPlan } from "../../src/playwright/run.ts";
+import { keyish, runPlan } from "../../src/playwright/run.ts";
 import { launchFresh } from "../../tools/pw_connect.ts";
 
 const LABEL = "ks-k7f2-myapp";
@@ -126,4 +126,19 @@ pwTest({
     assertEquals(r.siteKeyIdHint, undefined);
     assertEquals(r.takeKey(), K1);
   },
+});
+
+Deno.test("keyish: a key under 20 characters counts only by the site's own strict regex (Segmind SG_ + 16 hex)", () => {
+  const RX = "SG_[0-9a-f]{16}";
+  const short = "SG_0123456789abcdef"; // made up, 19 characters
+  const page = `Your new API key\n${short}\nCopy it now: it is shown once. ks-test-blcm created`;
+  assertEquals(keyish(page, null), [], "the generic shape alone: 20+ characters");
+  assertEquals(keyish(page, RX), [short]);
+  // a word, a name or a cut token never fits the regex in full
+  assertEquals(keyish("SG_0123456789abcde Internationalize SG_0123456789ABCDEF", RX), []);
+  // never a 19-character slice of a longer token (that one is the generic shape's to judge)
+  assertEquals(keyish("SG_0123456789abcdefa", RX), ["SG_0123456789abcdefa"]);
+  // long keys still come from the generic shape, short regex or not
+  const long = "sk_made_up_0123456789abcdefABCDEF";
+  assertEquals(keyish(`x ${long} y`, RX), [long]);
 });

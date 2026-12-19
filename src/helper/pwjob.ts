@@ -30,6 +30,8 @@ export interface PwJob {
   profileEmail?: string | null;
   /** the profile's sign-in policy (jobPolicy), the same one an extension job carries */
   policy?: Record<string, unknown>;
+  /** the site's strict key regex when it vouches for keys under the generic shape (Segmind's 19): the runner reads those */
+  keyRegex?: string | null;
 }
 
 /** What the child may see: the OS basics it needs to find Chrome and deno's cache, plus the extension's token and Doppler's
@@ -541,6 +543,7 @@ export async function pwMint(
       ...(job.scopes && Object.keys(job.scopes).length ? { scopes: job.scopes } : {}),
       ...(job.profileEmail ? { profileEmail: job.profileEmail } : {}),
       ...(job.policy ? { policy: signinPart(job.policy) } : {}),
+      ...(job.keyRegex ? { keyRegex: job.keyRegex } : {}),
     },
     o,
     (o.seconds ?? 360) * 1000,

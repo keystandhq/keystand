@@ -87,6 +87,7 @@ Deno.test("pwMint: the job goes in on stdin, the key comes back once, the child 
     recipe: R,
     perms: ["a"],
     profileEmail: "jane.doe@example.com",
+    keyRegex: "SG_[0-9a-f]{16}",
     policy: {
       sign_in: true,
       sign_up: false,
@@ -127,6 +128,7 @@ Deno.test("pwMint: the job goes in on stdin, the key comes back once, the child 
   assertEquals(job.policy.sign_up, false);
   assertEquals(job.chromeDir, "C:\\chrome-data");
   assertEquals(job.profileEmail, "jane.doe@example.com");
+  assertEquals(job.keyRegex, "SG_[0-9a-f]{16}"); // a short key's own regex (Segmind), so the runner can read it
   assert(!seen.args!.join(" ").includes(KEY) && !seen.stdin!.includes(KEY), "no key on a command line or in the job");
   assertEquals(Object.keys(seen.env!).sort(), ["HOME", "PATH", "PLAYWRIGHT_MCP_EXTENSION_TOKEN"]); // nothing else of ours
 });
