@@ -1122,7 +1122,9 @@ async function runRevokeInner(
       if (await listBack(page, rv, after, others, headers)) {
         await page.waitForTimeout(1200);
         after = await collect();
-        liveGone = !await there() && await listBack(page, rv, after, others, headers);
+        // a site that keeps a revoked key's row (goneStatus): our row missing from a look is no proof, only our row seen
+        // ended is (the same rule the reload loop below keeps); without it a half-drawn list answered "revoked"
+        liveGone = !await there() && (!rv.goneStatus || ended) && await listBack(page, rv, after, others, headers);
       }
       data?.again();
       await reachList(page, rv, listUrl, t.domains);
