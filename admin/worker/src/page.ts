@@ -183,7 +183,7 @@ async function loadUsage(){const d=await api("/api/usage");const last=d.daily[d.
    h("div",{class:"panel",style:"grid-column:1/-1"},h("h3",{},"Recipes requested"),(d.recipes||[]).length?table(["site","get","tour","search","dry runs","reported","ok"],d.recipes.map(a=>[a.site,num(a.get),num(a.tour),num(a.search),num(a.dry),num(a.reported),a.reported?pct(a.ok,a.reported):"-"])):h("p",{class:"muted"},"No requests counted yet.")),
    h("div",{class:"panel"},h("h3",{},"Top searches"),(d.terms||[]).length?table(["term","n"],d.terms.map(a=>[a.term,num(a.n)])):h("p",{class:"muted"},"No searches yet.")),
    h("div",{class:"panel"},h("h3",{},"Searches with no result"),(d.noResult||[]).length?table(["term","n"],d.noResult.map(a=>[a.term,num(a.n)])):h("p",{class:"muted"},"None yet.")),
-   h("div",{class:"panel"},h("h3",{},"Versions"),bars(d.versions,"version","n")),h("div",{class:"panel"},h("h3",{},"Systems and stores"),bars(d.os,"os","n"),h("div",{style:"height:8px"}),bars(d.stores,"store","n"))))}
+   h("div",{class:"panel"},h("h3",{},"Versions in use"),h("p",{class:"muted",style:"margin:0 0 6px;font-size:13px"},"Top 6 by installs reporting; most people should be on the newest."),bars(d.versions,"version","n")),h("div",{class:"panel"},h("h3",{},"Systems and stores"),bars(d.os,"os","n"),h("div",{style:"height:8px"}),bars(d.stores,"store","n"))))}
 
 /* ---- Traffic over time ----
    Every daily series sits on one fixed axis: the last 14 UTC days ending today, so a missing day reads as zero and
@@ -231,11 +231,12 @@ function timeline(S,days,rels){const v=S.vals,n=v.length,last=n-1,avg=rolling(v)
  const wrap=h("div",{class:"tl",tabindex:"0",role:"group","aria-label":S.name+" per day, "+fmtDay(days[0])+" to "+fmtDay(days[last])+". Arrow keys step through the days."});
  const tip=h("div",{class:"tip"});tip.hidden=true;let cur=-1,G=null;
  function draw(){const W=Math.max(280,wrap.clientWidth||600),narrow=W<560,H=narrow?236:288;
-  const rows=[];const lw=(t)=>t.length*6.6+14;// release labels: stack into a second row when they'd touch
+  const rows=[];const lw=(t)=>t.length*6.6+14;// release markers: one tick per release day; ONE label row, newest first; a label that would touch a newer one is dropped (the tooltip names every release that day)
   const L=narrow?30:38,R=6,step0=(W-L-R)/n;
-  for(const r of inWin){const i=days.indexOf(r.published),cx=L+step0*(i+.5),w=lw(r.tag);let row=0;
-   while(rows.some(o=>o.row===row&&Math.abs(o.cx-cx)<(o.w+w)/2+4))row++;rows.push({cx,w,row,tag:r.tag,i})}
-  const nRows=rows.length?Math.max(...rows.map(o=>o.row))+1:0,T=10+nRows*20,B=34,pw=W-L-R,ph=H-T-B,step=pw/n,bw=Math.max(6,Math.min(30,step*.64));
+  const byDay=new Map();for(const r of inWin){const i=days.indexOf(r.published);if(!byDay.has(i))byDay.set(i,[]);byDay.get(i).push(r.tag)}
+  const placed=[];for(const i of [...byDay.keys()].sort((a,b)=>b-a)){const tags=byDay.get(i),cx=L+step0*(i+.5),tag=tags[tags.length-1]+(tags.length>1?" +"+(tags.length-1):""),w=lw(tag);
+   const hide=placed.some(o=>Math.abs(o.cx-cx)<(o.w+w)/2+4);if(!hide)placed.push({cx,w});rows.push({cx,w,row:0,tag,i,hide})}
+  const nRows=rows.some(o=>!o.hide)?1:0,T=10+nRows*20,B=34,pw=W-L-R,ph=H-T-B,step=pw/n,bw=Math.max(6,Math.min(30,step*.64));
   const mx=niceMax(Math.max(4,...v,...ghost.filter(x=>x!=null))),x=(i)=>L+step*(i+.5),y=(q)=>T+ph-ph*q/mx;
   const s=svg("svg",{width:W,height:H,viewBox:"0 0 "+W+" "+H,"aria-hidden":"true"}),defs=svg("defs"),pid="hatch"+(++gradN);
   const pat=svg("pattern",{id:pid,width:5,height:5,patternUnits:"userSpaceOnUse",patternTransform:"rotate(45)"});
@@ -250,6 +251,7 @@ function timeline(S,days,rels){const v=S.vals,n=v.length,last=n-1,avg=rolling(v)
     g.append(svg("path",{d:barPath(bx,y(q),bw,Math.max(hh,2),4),fill:"url(#"+pid+")",stroke:S.col,"stroke-width":1,"stroke-dasharray":"3 2"}));s.append(g);return g}
    const b=q?svg("path",{class:"b",d:barPath(bx,y(q),bw,hh,4),fill:S.col,"fill-opacity":.42}):svg("rect",{class:"b",x:bx,y:y(0)-2,width:bw,height:2,rx:1,fill:"var(--line2)"});s.append(b);return b});
   for(const o of rows){const lx=Math.min(W-R-o.w/2,Math.max(L+o.w/2,o.cx)),ly=4+o.row*20;
+   if(o.hide){s.append(svg("line",{x1:x(o.i),x2:x(o.i),y1:T,y2:T+ph,stroke:"var(--ink)","stroke-width":1.2,"stroke-dasharray":"3 3","stroke-opacity":.4}));continue}
    s.append(svg("line",{x1:x(o.i),x2:x(o.i),y1:ly+16,y2:T+ph,stroke:"var(--ink)","stroke-width":1.2,"stroke-dasharray":"3 3","stroke-opacity":.55}));
    s.append(svg("rect",{x:lx-o.w/2,y:ly,width:o.w,height:16,rx:8,fill:"var(--ink)"}));const t=svg("text",{x:lx,y:ly+11.5,"text-anchor":"middle",class:"rl",style:"fill:var(--panel)"});t.textContent=o.tag;s.append(t)}
   const ap=avg.map((q,i)=>[x(i),y(q)]);if(ap.length>1){const warm=ap.slice(0,7),full=ap.slice(6);
