@@ -293,6 +293,7 @@ export async function signInSSO(
     }
     if (!where) return { ok: false, reason: "off-domain", steps };
     const provider = where === "provider" ? fns.signInProvider(url) : null;
+    if (chooser.url && chooser.url !== url) chooser.url = ""; // the press took us somewhere: a later visit is a new one
     if (where === "provider" && chooser.url === url) {
       if (chooser.waits < 6) {
         chooser.waits++; // nothing is pressed, only looked at again (about 9 s): the provider may still be leaving
