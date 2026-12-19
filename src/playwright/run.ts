@@ -20,6 +20,7 @@ import { urlOn } from "../core/pyurl.ts";
 import { LOGIN_ONLY_HOSTS } from "../core/sensitive.ts";
 import { CAPTCHA_SEL, captchaOnPage } from "../core/captcha.ts";
 import { defaultLabel } from "../core/labels.ts";
+import { shortKeyFits, shortKeyRegexMin } from "../core/injection.ts";
 import {
   emptyListShown,
   isKeysList,
@@ -176,6 +177,9 @@ export interface RunOpts {
   emailCode?: (q: { from?: string; since?: number; want?: string; after?: number }) => Promise<string | null>;
   /** values for {scope:name} placeholders in a recipe step (get --scope name=value) */
   scopes?: Record<string, string>;
+  /** the site's strict key regex (patterns/<site>.json), handed on only when it vouches for keys shorter than the generic
+   * shape (Segmind: 19 characters); the read then counts such a key too. None: the generic shape alone. */
+  keyRegex?: string | null;
   stepTimeoutMs?: number;
   /** the person's sign_up and accept_terms settings are both on: a TERMS_MINTS box may be ticked */
   acceptTerms?: boolean;
@@ -253,6 +257,16 @@ export const TERMS_MINTS: Record<string, { at: RegExp; words: string; button: st
 
 const ROLES = ["button", "link", "tab", "option", "menuitem", "checkbox", "textbox", "combobox", "switch", "radio"];
 const KEYISH = /[A-Za-z0-9][A-Za-z0-9_\-.]{19,}/g;
+/** Key-like strings in `t`: KEYISH's 20+ characters, and, when the site's own strict key regex vouches for shorter keys
+ * (`short`: patterns/<site>.json, e.g. Segmind's SG_ and 16 hex, 19 in all), whole tokens under 20 that match it in full
+ * and are no plain word (shortKeyFits, the extension engine's rule since engine 11). No `short`: KEYISH alone. */
+export function keyish(t: string, short: string | null): string[] {
+  const out: string[] = [...(t.match(KEYISH) ?? [])];
+  if (!short) return out;
+  // whole tokens only: never a slice of a longer string
+  for (const m of t.match(/[A-Za-z0-9_.~+/=-]+/g) ?? []) if (m.length < 20 && shortKeyFits(m, short)) out.push(m);
+  return out;
+}
 /** A site's masked display ("ab_cd...wxyz", with enough dots to be long) has a key's characters and is never the key. */
 const masked = (s: string) => s.includes("...");
 
@@ -452,19 +466,24 @@ async function hookClipboard(page: PwPage, nonce: string): Promise<void> {
   }, nonce);
 }
 
-async function copied(page: PwPage, nonce: string, prefix: string | null): Promise<string[]> {
+async function copied(
+  page: PwPage,
+  nonce: string,
+  prefix: string | null,
+  short: string | null = null,
+): Promise<string[]> {
   const texts = await page.evaluate((n: string) => {
     const v = (window as unknown as Record<string, unknown>)[n];
     return Array.isArray(v) ? (v as string[]).slice() : [];
   }, nonce).catch(() => [] as string[]);
   const out: string[] = [];
   for (const t of texts) {
-    for (const m of t.match(KEYISH) ?? []) if (!masked(m) && (!prefix || m.startsWith(prefix))) out.push(m);
+    for (const m of keyish(t, short)) if (!masked(m) && (!prefix || m.startsWith(prefix))) out.push(m);
   }
   return out;
 }
 
-async function candidates(page: PwPage, prefix: string | null): Promise<Set<string>> {
+async function candidates(page: PwPage, prefix: string | null, short: string | null = null): Promise<Set<string>> {
   const chunks = await page.evaluate(() => {
     const out: string[] = [];
     for (const el of Array.from(document.querySelectorAll("input:not([type=hidden]),textarea"))) {
@@ -481,7 +500,7 @@ async function candidates(page: PwPage, prefix: string | null): Promise<Set<stri
   });
   const set = new Set<string>();
   for (const c of chunks) {
-    for (const m of c.match(KEYISH) ?? []) if (!masked(m) && (!prefix || m.startsWith(prefix))) set.add(m);
+    for (const m of keyish(c, short)) if (!masked(m) && (!prefix || m.startsWith(prefix))) set.add(m);
   }
   // a key joined with colons (Astra: Word:id:secret) is one value; its pieces above are inside it and stop counting
   for (const t of joinedTokens(chunks, prefix)) set.add(t);
@@ -538,7 +557,13 @@ function fromBodies(bodies: string[], prefix: string | null): string[] {
 }
 
 /** key-like strings in just the named element (value or text). */
-async function fromElement(page: PwPage, locs: Loc[], prefix: string | null, before: Set<string>): Promise<string[]> {
+async function fromElement(
+  page: PwPage,
+  locs: Loc[],
+  prefix: string | null,
+  before: Set<string>,
+  short: string | null = null,
+): Promise<string[]> {
   const el = await find(page, locs, { timeoutMs: 600 });
   if (!el) return [];
   const value = await el.inputValue({ timeout: 800 }).catch(() => "");
@@ -550,7 +575,7 @@ async function fromElement(page: PwPage, locs: Loc[], prefix: string | null, bef
     !before.has(whole)
   ) return [whole];
   const raw = `${value} ${text}`;
-  return (raw.match(KEYISH) ?? []).filter((k) => (!prefix || k.startsWith(prefix)) && !before.has(k));
+  return keyish(raw, short).filter((k) => (!prefix || k.startsWith(prefix)) && !before.has(k));
 }
 
 /** Watch the readKey element from just before the create click: a site's reveal can be gone again within milliseconds
@@ -757,6 +782,8 @@ async function runPlanInner(
   };
   const timeoutMs = o.stepTimeoutMs ?? 8000;
   const scopes = o.scopes ?? {};
+  // a strict regex for keys under the generic 20 (shortKeyRegexMin): the reads below count such keys; anything else is ignored
+  const shortRe = (shortKeyRegexMin(o.keyRegex) ?? 99) < 20 ? o.keyRegex! : null;
   const log: StepLog[] = [];
   let key = null as string | null; // set inside runStep
   let idPart = null as string | null; // a two-part key's id (plan.idPart), read in the readKey step beside the key
@@ -1284,7 +1311,7 @@ async function runPlanInner(
     const btn = page.getByRole("button", { name: g.button, exact: false });
     if ((await btn.count()) !== 1) return "terms: not exactly one Continue button; it was not pressed";
     const rk = plan.steps.find((x) => x.op === "readKey") as Extract<PwStep, { op: "readKey" }> | undefined;
-    before = await candidates(page, rk?.prefix ?? null);
+    before = await candidates(page, rk?.prefix ?? null, shortRe);
     if (plan.idPart && !plan.idPart.shownBefore) idsBefore = await idTokens(page);
     await hookClipboard(page, clipNonce).catch(() => {});
     if (engine) {
@@ -1353,12 +1380,12 @@ async function runPlanInner(
         if (await el.count().catch(() => 0) === 1) {
           await refuseDestructive(el, i);
           await hookClipboard(page, clipNonce).catch(() => {});
-          copiedBefore = new Set(await copied(page, clipNonce, s.prefix));
+          copiedBefore = new Set(await copied(page, clipNonce, s.prefix, shortRe));
           await el.click({ timeout: 15000 });
           pressed = true;
         }
       } else if (text !== null) {
-        const clip = [...new Set(await copied(page, clipNonce, s.prefix))].filter((k) =>
+        const clip = [...new Set(await copied(page, clipNonce, s.prefix, shortRe))].filter((k) =>
           k !== label && !copiedBefore.has(k) && !before!.has(k)
         );
         if (clip.length === 1) return clip[0];
@@ -1679,7 +1706,7 @@ async function runPlanInner(
           throw new Error(`step ${i}: minting was not approved`);
         }
         const rk = plan.steps.find((x) => x.op === "readKey") as Extract<PwStep, { op: "readKey" }> | undefined;
-        before = rk?.existing ? new Set<string>() : await candidates(page, rk?.prefix ?? null);
+        before = rk?.existing ? new Set<string>() : await candidates(page, rk?.prefix ?? null, shortRe);
         if (plan.idPart && !plan.idPart.shownBefore) idsBefore = await idTokens(page);
         if (rk?.from === "response") {
           const pre = rk.urlPrefix ?? "";
@@ -1820,15 +1847,16 @@ async function runPlanInner(
           let found: string[];
           if (s.from === "response") found = fromBodies(seenBodies, s.prefix).filter((k) => !before!.has(k));
           else if (s.locs.length) {
-            found = await fromElement(page, s.locs, s.prefix, before!);
+            found = await fromElement(page, s.locs, s.prefix, before!, shortRe);
             // the reveal came and went before we looked: what its element held while it was up
             if (!found.length && s.prefix) {
-              found = (await copied(page, clipNonce + "w", s.prefix)).filter((k) => !before!.has(k));
+              found = (await copied(page, clipNonce + "w", s.prefix, shortRe)).filter((k) => !before!.has(k));
             }
           } else {
-            found = [...(await candidates(page, s.prefix)), ...(await copied(page, clipNonce, s.prefix))].filter((k) =>
-              !before!.has(k)
-            );
+            found = [
+              ...(await candidates(page, s.prefix, shortRe)),
+              ...(await copied(page, clipNonce, s.prefix, shortRe)),
+            ].filter((k) => !before!.has(k));
           }
           // a dialog that shows a key's id beside the full key (Honeycomb: id, and id+secret): a string that is wholly
           // inside another candidate is not a second key

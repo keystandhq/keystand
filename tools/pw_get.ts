@@ -83,6 +83,8 @@ export interface GetOpts {
   perms?: string[];
   /** values for {scope:name} placeholders (the site's organization, project) */
   scopes?: Record<string, string>;
+  /** the site's strict short-key regex (the helper's, patterns/<site>.json), for a key under the generic shape */
+  keyRegex?: string | null;
   mint: boolean;
   /** the sign-in policy for this profile (the helper's jobPolicy); none = the strictest: no sign-in at all */
   policy?: SigninPolicy;
@@ -305,6 +307,7 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
         },
         perms: o.perms,
         scopes: o.scopes,
+        keyRegex: o.keyRegex ?? null,
         emailCode,
         acceptTerms: !!(o.policy?.sign_up && o.policy.accept_terms),
         // engine_loop (src/core/engineloop.ts): shadow reports only, and only where the dev log exists; on also lets the
