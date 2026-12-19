@@ -360,7 +360,14 @@ function mockDashboard(v1, key) {
     dlg.append(el);
     return el;
   });
+  // A field a later step asks for again by the same selector (edgee: the organization's [name="name"], then the
+  // key's) is a wizard page the site has moved past: it is gone once it acted, so the later step finds its own.
+  const passed = (i) => {
+    const sel = steps[i].selector;
+    if (sel && steps.some((s2, j) => j > i && s2.action === steps[i].action && s2.selector === sel)) els[i].remove();
+  };
   const next = (i) => {
+    passed(i);
     for (let j = i + 1; j < steps.length; j++) {
       if (els[j]) {
         els[j].removeAttribute("hidden");
