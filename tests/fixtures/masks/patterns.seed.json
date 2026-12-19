@@ -3460,6 +3460,47 @@
           }
         ]
       }
+    },
+    {
+      "id": "astra.token",
+      "site": "astra",
+      "displayName": "Astra application token",
+      "secret": true,
+      "regex": "AstraCS:[A-Za-z0-9_.\\-]{8,64}:[A-Za-z0-9]{32,128}",
+      "prefixes": [
+        "AstraCS:"
+      ],
+      "length": {
+        "min": 49,
+        "max": 201
+      },
+      "alphabet": "base62",
+      "prefixCollisions": [],
+      "envVars": [
+        "ASTRA_DB_APPLICATION_TOKEN"
+      ],
+      "brief": null,
+      "recipe": "recipes/astra.json",
+      "display": {
+        "shape": "FULL_VALUE",
+        "note": "shown once in the create dialog, beside its client id and client secret",
+        "confidence": "unverified"
+      },
+      "shownOnce": true,
+      "listApi": null,
+      "regexFrom": "provider docs (the token is the word AstraCS, the client id and a secret, joined by colons); bounds kept loose",
+      "confidence": "docs",
+      "sources": [],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 97,
+            "prefix": "AstraCS:",
+            "mid": ":",
+            "midAt": 24
+          }
+        ]
+      }
     }
   ]
 }

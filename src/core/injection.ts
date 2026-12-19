@@ -1310,7 +1310,10 @@ export function keyProblem(candidate: unknown, o: KeyOpts = {}): string | null {
     // describes such a pair (its regex has a colon, compiles, and matches the WHOLE candidate). Page text in general
     // ("note: something", a URL, "a:b:c") never passes: each half alone must already look like a key.
     const halves = k.split(":");
-    if (!(halves.length === 2 && halves.every((h) => KEY_FULL.test(h)))) return "not key-shaped";
+    // The same pair under the site's own short word (Astra: `Word:id:secret`), as sitekeys.ts isKeyPair has it.
+    const worded = halves.length === 3 && /^[A-Za-z][A-Za-z0-9]{1,15}$/.test(halves[0]) &&
+      /^[A-Za-z0-9_.-]{8,}$/.test(halves[1]) && /^[A-Za-z0-9_.-]{16,}$/.test(halves[2]);
+    if (!worded && !(halves.length === 2 && halves.every((h) => KEY_FULL.test(h)))) return "not key-shaped";
     let pair: RegExp | null = null;
     try {
       pair = o.regex && o.regex.includes(":") ? new RegExp(`^(?:${o.regex})$`) : null;

@@ -188,6 +188,10 @@ export async function signInSSO(
   let route: string | undefined;
   let orgPressed = false; // a setup page's one "Create organization", pressed at most once
   let termsAt = { url: "", n: 0 }; // a terms step that does not take is not pressed over and over (Novita, 29 times)
+  // The provider's account row, pressed and still there: Google acts only on real input on some pages, and the press
+  // was made 28 times over five minutes before the run ended "too-many-steps" (GitBook, 2026-12-19). As in the
+  // extension's loop: looked at again a few times, never pressed twice at one address, three presses a run at most.
+  const chooser = { url: "", waits: 0, presses: 0 };
   // a sign-up this run may have started (its provider press, or the site's own sign-up link), as in the extension's loop:
   // the site's terms box on the page after it is ticked only then, and still only with sign_up and accept_terms
   let signup = o.signup === true;
@@ -289,6 +293,15 @@ export async function signInSSO(
     }
     if (!where) return { ok: false, reason: "off-domain", steps };
     const provider = where === "provider" ? fns.signInProvider(url) : null;
+    if (where === "provider" && chooser.url === url) {
+      if (chooser.waits < 6) {
+        chooser.waits++; // nothing is pressed, only looked at again (about 9 s): the provider may still be leaving
+        n--;
+        continue;
+      }
+      steps.push(`provider${provider ? ":" + provider : ""} -> chooser/stopped (chooser-no-effect)`);
+      return { ok: false, route: route ?? "chooser", reason: "chooser-no-effect", steps };
+    }
     await o.observe?.(cur);
     const arg = {
       where,
@@ -600,6 +613,14 @@ export async function signInSSO(
     if (r.route === "terms" && r.outcome === "clicked") {
       termsAt = termsAt.url === url ? { url, n: termsAt.n + 1 } : { url, n: 1 };
       if (termsAt.n > 4) return { ok: false, route: "terms", reason: "needs-gesture", steps };
+    }
+    if (where === "provider" && r.route === "chooser" && r.outcome === "clicked") {
+      if (++chooser.presses > 3) {
+        steps.push(`provider${provider ? ":" + provider : ""} -> chooser/stopped (chooser-no-effect)`);
+        return { ok: false, route: "chooser", reason: "chooser-no-effect", steps };
+      }
+      chooser.url = url;
+      chooser.waits = 0;
     }
     if (where === "provider") {
       if (tried.provUrl === url) tried.provSame++;

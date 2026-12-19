@@ -874,3 +874,66 @@ document.body.insertAdjacentHTML('beforeend','<div role=dialog aria-modal=true a
     });
   },
 });
+
+// ---- several new key-like strings after the create click (Astra on 1.0.44, 2026-12-19) ----
+// The create dialog shows a client id, a client secret and the token made of them, joined by colons. All values fake.
+const SEV_ID = "fakeFAKEfakeFAKEfakeFAKE";
+const SEV_SECRET = "fake0,fake1+fakefake2fake3fake4.fake5fake6fake7";
+const SEV_TOKEN = `FakeCS:${SEV_ID}:${"feedface0".repeat(8).slice(0, 64)}`;
+const several = (rows: string) =>
+  `${REC}${KEYS}<script>document.getElementById('submit').onclick=()=>{
+document.body.insertAdjacentHTML('beforeend','<div role=dialog aria-modal=true aria-label="Token details" style="position:fixed;inset:0;background:#fff;z-index:9"><p>Save these now. They are shown once.</p>${rows}<button>Close</button></div>')}</script>`;
+const SEV_ROWS = `<div><label>Client ID</label><div><span>${SEV_ID}</span></div></div>` +
+  `<div><label>Client Secret</label><div><span>${SEV_SECRET}</span></div></div>` +
+  `<div><label>Token</label><div><span>${SEV_TOKEN}</span></div></div>`;
+const sevRun = (page: Any, parameters: Record<string, unknown>) =>
+  runPlan(
+    page,
+    plan([click("Create API Key"), mint("Submit"), { type: "customStep", name: "keystand.readKey", parameters }]),
+    { mode: "mint", stepTimeoutMs: 3000, approveMint: () => Promise.resolve(true), engineLoop: SHADOW() },
+  );
+
+pwTest({
+  name:
+    "several new values: a dialog with a client id, a client secret and a colon-joined token gives the token, whole (the one the page calls Token)",
+  ignore: !HAVE,
+  async fn() {
+    await withSite({ "/keys": several(SEV_ROWS) }, async (page) => {
+      const r = await sevRun(page, {});
+      assertEquals([r.status, r.error], ["minted", undefined], JSON.stringify(r.log));
+      assertEquals(r.keyLength, SEV_TOKEN.length);
+      assert(!JSON.stringify(r).includes(SEV_ID), "no part of the key is in the result");
+      const clicks = await clicksOf(page).catch(() => [] as string[]); // the keys page may have been loaded again
+      assertEquals(clicks.filter((c) => c === "Submit").length <= 1, true);
+    });
+  },
+});
+
+pwTest({
+  name: "several new values: with the recipe's own prefix the colon-joined token is the only candidate",
+  ignore: !HAVE,
+  async fn() {
+    await withSite(
+      { "/keys": several(SEV_ROWS.replaceAll("<label>Token</label>", "<label>Value</label>")) },
+      async (page) => {
+        const r = await sevRun(page, { prefix: "FakeCS:" });
+        assertEquals([r.status, r.error], ["minted", undefined], JSON.stringify(r.log));
+        assertEquals(r.keyLength, SEV_TOKEN.length);
+      },
+    );
+  },
+});
+
+pwTest({
+  name: "several new values: two values the page does not tell apart still stop the run, with no second create click",
+  ignore: !HAVE,
+  async fn() {
+    const rows = `<div><label>Access key</label><span>fake0fake0fake0fake0fake0</span></div>` +
+      `<div><label>Secret key</label><span>fake1fake1fake1fake1fake1</span></div>`;
+    await withSite({ "/keys": several(rows) }, async (page) => {
+      const r = await sevRun(page, {});
+      assert(/2 new key-like strings; not guessing/.test(String(r.error)), JSON.stringify([r.status, r.error]));
+      assertEquals((await clicksOf(page)).filter((c) => c === "Submit").length, 1);
+    });
+  },
+});

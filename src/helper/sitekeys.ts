@@ -45,8 +45,12 @@ export function isOwnLabel(k: string, label: string | null = null): boolean {
  * describes such a pair and matches all of it (the same rule as injection.ts keyProblem). */
 function isKeyPair(k: string, keyRegex: string | null): boolean {
   const halves = k.split(":");
-  if (!keyRegex?.replaceAll("(?:", "(").includes(":") || halves.length !== 2) return false;
-  if (!halves.every((h) => /^[A-Za-z0-9_.-]{16,}$/.test(h))) return false;
+  if (!keyRegex?.replaceAll("(?:", "(").includes(":")) return false;
+  // the same pair under the site's own short word (Astra: `Word:id:secret`): the word is dropped, the id may be shorter
+  const worded = halves.length === 3 && /^[A-Za-z][A-Za-z0-9]{1,15}$/.test(halves[0]);
+  if (worded) {
+    if (!/^[A-Za-z0-9_.-]{8,}$/.test(halves[1]) || !/^[A-Za-z0-9_.-]{16,}$/.test(halves[2])) return false;
+  } else if (halves.length !== 2 || !halves.every((h) => /^[A-Za-z0-9_.-]{16,}$/.test(h))) return false;
   try {
     return new RegExp(`^(?:${keyRegex})$`).test(k);
   } catch {

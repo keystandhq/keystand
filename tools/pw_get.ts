@@ -43,7 +43,7 @@ import * as fs from "../src/core/fs.ts";
 import { loopMode, shadowOn } from "../src/core/engineloop.ts";
 import { type FinishOut, finishSignUp, SOFT_STOP } from "../src/playwright/signup_reach.ts";
 import { pageIO, type ReachPage } from "../src/playwright/reach_page.ts";
-import { logEngineShadow } from "../src/playwright/loop_log.ts";
+import { logEngineShadow, logSigninSteps } from "../src/playwright/loop_log.ts";
 import { saveTermsRecord, type TermsRecord, termsWatch } from "../src/playwright/terms_record.ts";
 
 /** Classifier shadow log: on a machine where ~/.keystand/classifier-shadow.jsonl exists, one line per look, comparing what
@@ -333,6 +333,8 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
           ? await whereAmI(s.page as any)
           : null;
         forPerson = true;
+        // for the maintainers' dev log only: which screens the sign-in went through before it stopped (fixed words)
+        await logSigninSteps(o.site, [...si.steps, ...(fin?.steps ?? [])]);
         return {
           site: o.site,
           label,

@@ -234,6 +234,12 @@ Rules (enforced and tested in both builds):
   buttons do nothing is hidden from view.
 - After a press on a provider's chooser or consent page the routine waits up to 8 s for the page to navigate before it
   looks again, so a slow chooser is not judged `chooser-no-effect` on the first call.
+- The Playwright runner (`tools/pw_signin.ts`) never presses an account row twice at one address: a chooser still there
+  after its press is looked at for about 9 s more, then the run stops with `chooser-no-effect` (and after three chooser
+  presses in one run). Before 2026-12-19 it pressed until the 30 steps ran out (GitBook: five minutes, then
+  `too-many-steps`). The runner has no trusted chooser click; `trusted_clicks chooser` is the extension's.
+- A sign-in that stops writes one `signin-steps` line to the maintainers' dev log: the routine's own route, outcome and
+  reason words in order, repeats counted, no address or page text (`src/playwright/loop_log.ts` `signinDetail`).
 - Every attempt is logged in the run as `signin: <route> ok|stopped (<reason>)` with fixed route and reason kinds
   (`SIGNIN_ROUTES`, `SIGNIN_REASONS`), never page text, plus
   `terms accepted: <site> [terms URL on the recipe's
