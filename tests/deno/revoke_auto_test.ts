@@ -30,6 +30,11 @@ interface Opts {
   toast?: boolean;
   /** the list lives at this path only (the keys page shows a link to it) */
   css?: string;
+  /** where a menu or dialog is put: a box that was on the page all along (default), or a new box appended straight to
+   * <body> each time, the way Radix, MUI and Headless UI portals do */
+  portal?: "body";
+  /** a tooltip that names the control while the pointer is on it, in a box with no role (the role on a hidden child) */
+  radixTip?: boolean;
   toolbar?: boolean;
 }
 interface Case {
@@ -88,7 +93,13 @@ const finish = () => {
   gone.push(k); localStorage.gone = JSON.stringify(gone); apply();
   if (S.toast) { const t = h("div", { role: "status", class: "toast" }, "API key deleted"); document.body.append(t); setTimeout(() => t.remove(), 2500); }
 };
-const closeAll = () => $("portal").replaceChildren();
+const closeAll = () => { $("portal").replaceChildren(); document.querySelectorAll("body > [data-portal]").forEach((e) => e.remove()); };
+const put = (x) => { if (S.portal === "body") { const w = h("div", { "data-portal": "" }, h("div", { class: "overlay" }), x); document.body.append(w); } else $("portal").append(x); };
+if (S.radixTip) document.addEventListener("mouseover", (e) => {
+  const b = e.target.closest && e.target.closest("button[aria-label]");
+  document.querySelectorAll("body > [data-tip-box]").forEach((x) => x.remove());
+  if (b) document.body.append(h("div", { "data-tip-box": "" }, h("div", { class: "tipbox" }, b.getAttribute("aria-label"), h("span", { role: "tooltip", style: "position:absolute;width:1px;height:1px;overflow:hidden" }, b.getAttribute("aria-label")))));
+});
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") { log("escape"); closeAll(); } });
 const text = (t) => t.replace("{name}", S.name).replace("{other}", S.other);
 const ask = () => {
@@ -118,17 +129,17 @@ const ask = () => {
   }
   sync();
   box.append(h("button", { id: "cancel", on: closeAll }, "Cancel"), ok);
-  $("portal").append(box);
+  put(box);
 };
 const acts = {
   ask, del: () => finish(), copy: () => {}, edit: () => {},
   bulk: () => { log("BULK"); },
-  rename: () => { $("portal").append(h("div", { role: "dialog", class: "pop" }, h("p", {}, "Rename this key"), h("input", { type: "text" }), h("button", { on: closeAll }, "Cancel"), h("button", { id: "save", on: closeAll }, "Save"))); },
+  rename: () => { put(h("div", { role: "dialog", class: "pop" }, h("p", {}, "Rename this key"), h("input", { type: "text" }), h("button", { on: closeAll }, "Cancel"), h("button", { id: "save", on: closeAll }, "Save"))); },
   menu: () => {
     const li = S.menuKind === "li";
     const m = h(li ? "ul" : "div", li ? { class: "pop dropdown" } : { role: "menu", class: "pop" });
     for (const [t, a] of (S.menu || [["Edit", "rename"], ["Delete", "ask"]])) m.append(h(li ? "li" : "div", li ? { class: "mi", on: () => { closeAll(); acts[a](); } } : { role: "menuitem", on: () => { closeAll(); acts[a](); } }, t));
-    $("portal").append(m);
+    put(m);
   },
 };
 document.querySelectorAll("[data-act]").forEach((b) => b.addEventListener("click", () => { cur = b.closest("[data-k]") ? b.closest("[data-k]").dataset.k : cur; acts[b.dataset.act](); }));
@@ -254,6 +265,28 @@ const CASES: Case[] = [
     ),
     o: { menu: [["Revoke", "ask"]], confirmText: "Revoke", dialogText: "Revoke this access token?" },
     presses: ["click button.more:@ours", "click div:Revoke", "click button#cf:Revoke"],
+    result: ok,
+  },
+  {
+    name:
+      'vapi: a row button "Delete API Key", its dialog in a portal appended straight to <body>, confirm "Delete API Key": deleted',
+    body: table(theirs(), ours(`<button class=del data-act=ask>Delete API Key</button>`)),
+    o: { portal: "body", confirmText: "Delete API Key", dialogText: "Are you sure you want to delete this API key?" },
+    presses: ["click button.del:Delete API Key@ours", "click button#cf:Delete API Key"],
+    result: ok,
+  },
+  {
+    name:
+      'ultravox: "Key options" (aria-label, a Radix-style tooltip on hover), a menu appended straight to <body> with "Revoke", a dialog there with "Revoke key": deleted',
+    body: table(theirs(), ours(`<button class=kebab aria-label="Key options" data-act=menu>${BLOB(4)}</button>`)),
+    o: {
+      portal: "body",
+      radixTip: true,
+      menu: [["Revoke", "ask"]],
+      confirmText: "Revoke key",
+      dialogText: "Revoke this API key? Apps using it will stop working.",
+    },
+    presses: ["click button.kebab:@ours", "click div:Revoke", "click button#cf:Revoke key"],
     result: ok,
   },
   {

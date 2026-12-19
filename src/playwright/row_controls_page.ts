@@ -282,7 +282,10 @@ export function openedLayer(a: { ours: string[] }): Layer {
   const fresh = Array.from(document.querySelectorAll<HTMLElement>("body *")).filter((e) =>
     vis(e) && !e.hasAttribute(A)
   );
-  let roots = fresh.filter((e) => !e.parentElement || e.parentElement.hasAttribute(A) || !vis(e.parentElement));
+  // the top of each new piece: a new element whose parent is not new itself. (<body> is never marked and never new:
+  // a portal appended straight to it, as Radix, MUI and Headless UI do, is a top like any other.)
+  const isFresh = new Set<Element>(fresh);
+  let roots = fresh.filter((e) => !e.parentElement || !isFresh.has(e.parentElement));
   const DIALOG = "[role=dialog], [role=alertdialog], dialog[open], mat-dialog-container, [aria-modal=true]";
   roots = roots.filter((e) => {
     if (
@@ -291,6 +294,13 @@ export function openedLayer(a: { ours: string[] }): Layer {
       return false;
     }
     if (e.closest("[role=tooltip], [role=status], [role=alert], [aria-live=polite], [aria-live=assertive]")) {
+      return false;
+    }
+    // a tooltip whose own box carries no role (Radix: the role sits on a hidden child): words, never a layer
+    if (
+      e.querySelector("[role=tooltip]") &&
+      !e.querySelector("button, a[href], input, textarea, [role=menuitem], [role=button]")
+    ) {
       return false;
     }
     // inside our own row: an inline confirm
