@@ -1,4 +1,5 @@
 import { type SignUpTerms, termsFrom } from "./phases.ts";
+import { type Ctl, pickRowControl } from "../revoke_auto_pick.ts";
 // A guided recording (Muse named each control, Playwright pressed it: keystand-internal/tools/muse_guide.ts writes a .jsonl) turned
 // into the phases of a Keystand recipe (recipes/phases/<site>.json). Pure: rows in, phases out. It writes what the recording shows and
 // marks every guess in a note, so a person or Muse can check it on replay.
@@ -59,6 +60,33 @@ export interface RecRow {
   first_time?: boolean;
   /** the screen this step was pressed on, as words (names, roles, input types), when the guide recorded it */
   screen?: ScreenSnapshot;
+  /** a delete press: the row capsule, every control of our key's row as the guide listed it (names, roles, icon classes;
+   * no text of other rows, nothing key-like), and which of them was pressed */
+  rowControls?: Ctl[];
+  rowControl?: number;
+  /** a `verify-step` row: one step the guide verified its delete by (`do`: goto | reload | wait-list-drawn |
+   * expect-absent | expect-text | expect-count-drops is its `action`; `path` for goto; `text` for expect-text). A
+   * `verify` row with `what`: "gone" and `page` is the short form: that page loaded again, our key's name gone. */
+  path?: string;
+  action?: string;
+}
+/** How a recording's delete is written: the controls by name ("named", as before), or `method: "auto"` (engine 15,
+ * decided 2026-12-19): the engine reads the row itself and what the recording pressed is kept as documentation only. */
+export interface ConvertOpts {
+  revoke?: "named" | "auto";
+}
+export interface VerifyStep {
+  action: "goto" | "reload" | "wait-list-drawn" | "expect-absent" | "expect-text" | "expect-count-drops";
+  path?: string;
+  text?: string;
+}
+export interface AutoRevoke {
+  method: "auto";
+  rowText: string;
+  confirmType?: string;
+  verify?: VerifyStep[];
+  recorded: Record<string, string>;
+  note: string;
 }
 type V1 = {
   action: string;
@@ -237,10 +265,82 @@ function termsOf(rows: RecRow[]): SignUpTerms | null {
   return termsFrom({ agreements }, new Date(at ?? Date.now()).toISOString().slice(0, 10));
 }
 
-export function phasesFromRecording(rows: RecRow[]): MusePhases {
+/** A recorded address as a path for `revoke.verify`: only when no part of it is an id (an account's or a key's). Never
+ * a host or a query. */
+function cleanPath(page: string | undefined): string | null {
+  const path = "/" + (page ?? "").split(/[?#]/)[0].split("/").slice(1).join("/").replace(/\/+$/, "");
+  const idLike = (seg: string) =>
+    /\d{5,}|[0-9a-f]{8}-[0-9a-f]{4}-/i.test(seg) || (/[a-z]/i.test(seg) && /\d/.test(seg) && seg.length >= 12) ||
+    /^ks[-_]/i.test(seg);
+  return /^\/[A-Za-z0-9_\-./]{1,119}$/.test(path) && !path.split("/").some(idLike) ? path : null;
+}
+
+/** `revoke.verify` from the recording: the steps Muse's guide verified its own delete by, as the closed step list the
+ * engine runs (lint_v1.ts verifyProblems; the guide's own writer is keystand-internal tools/muse/verify.ts). Two
+ * recorded forms: rows `{kind: "verify-step", action, path?, text?}` in order, or one `{kind: "verify", what: "gone",
+ * page}` (the guide loaded that page again and our key's name was gone). Our key's name is written "{label}", an
+ * address as a path with no id in it (else a reload), text only when short and plain. No expect-* step: nothing. */
+export function verifyOf(rows: RecRow[]): VerifyStep[] | undefined {
+  const label = rows.find((r) => r.kind === "run")?.label ?? "";
+  const out: VerifyStep[] = [];
+  const recorded = rows.filter((r) => r.kind === "verify-step");
+  if (recorded.length) {
+    for (const r of recorded.slice(0, 8)) {
+      const what = String(r.action ?? "");
+      if (what === "goto") {
+        const path = cleanPath(r.path ?? r.page);
+        out.push(path ? { action: "goto", path } : { action: "reload" });
+      } else if (what === "expect-text") {
+        const text = String(r.text ?? "").trim().replaceAll(label || "\u0000", "{label}");
+        if (
+          text.length >= 2 && text.length <= 60 && /^[\p{L}\p{N} .,!?'’:()-]+$/u.test(text.replaceAll("{label}", "x"))
+        ) {
+          out.push({ action: "expect-text", text });
+        }
+      } else if (what === "expect-absent") out.push({ action: "expect-absent", text: "{label}" });
+      else if (what === "reload" || what === "wait-list-drawn" || what === "expect-count-drops") {
+        out.push({ action: what });
+      }
+    }
+  } else {
+    const v = [...rows].reverse().find((r) => r.kind === "verify" && r.what === "gone");
+    if (!v) return undefined;
+    const path = cleanPath(v.page);
+    out.push(path ? { action: "goto", path } : { action: "reload" }, { action: "wait-list-drawn" }, {
+      action: "expect-absent",
+      text: "{label}",
+    });
+  }
+  return out.some((st) => st.action.startsWith("expect-")) ? out : undefined;
+}
+
+/** The same draft with the delete written as method auto (`phasesFromRecording(rows, { revoke: "auto" })`). */
+export type MusePhasesAuto = Omit<MusePhases, "revoke"> & { revoke: AutoRevoke | null };
+
+export function phasesFromRecording(rows: RecRow[]): MusePhases;
+export function phasesFromRecording(rows: RecRow[], opts: { revoke: "auto" }): MusePhasesAuto;
+export function phasesFromRecording(rows: RecRow[], opts: ConvertOpts): MusePhases | MusePhasesAuto;
+export function phasesFromRecording(rows: RecRow[], opts: ConvertOpts = {}): MusePhases | MusePhasesAuto {
+  return build(rows, opts);
+}
+
+function build(rows: RecRow[], opts: ConvertOpts): MusePhases | MusePhasesAuto {
   const label = rows.find((r) => r.kind === "run")?.label ?? "";
   // an address carries the account's own ids (/o/<uuid>/keys): pages end up in notes, and the lint refuses them there
+  const out_notes: string[] = [];
   let steps = rows.filter((r) => r.kind === "step").map((r) => r.page ? { ...r, page: anyAccount(r.page) } : r);
+  // A control named with the person's email (the account menu: "R Jane Doe jane@example.com") is another name on every
+  // account and must never reach a recipe: its words go, and it is found by its own attributes or left out, said.
+  const EMAIL = /[^\s@]+@[^\s@]+\.[a-z]{2,}/i;
+  steps = steps.map((r, i) => {
+    if (!r.text || !EMAIL.test(r.text)) return r;
+    out_notes.push(
+      `step ${
+        i + 1
+      }, a control named with an email (the account menu) has no words kept: found by its attributes, else left out; check a replay`,
+    );
+    return { ...r, text: undefined };
+  });
   // a control named after the key ("Delete ks-muse-ab12") has another name on the next run
   const unnamed = (t: string) =>
     label ? unmask(t).replaceAll(label, "").replace(/["'“”‘’`]/g, "").replace(/\s+/g, " ").trim() : unmask(t);
@@ -273,6 +373,7 @@ export function phasesFromRecording(rows: RecRow[]): MusePhases {
     deleteAccount: { status: "not-offered", steps: [] },
     notes: retried,
   };
+  retried.push(...out_notes);
 
   // a create the site refused at first (it wanted a fresh sign-in, say) is in the recording twice: what led into the failed
   // attempt and out of it is not the recipe
@@ -659,6 +760,50 @@ export function phasesFromRecording(rows: RecRow[]): MusePhases {
           confirm ? `, then ${wordsOf(confirm)}` : ""
         }. Found by the key's name alone; check it on a replay (a list that is not a table is not read by the runners yet).`,
       };
+    }
+    if (opts.revoke === "auto") {
+      // Method auto: no control is named. What the recording pressed stays as words under `recorded`, which no engine
+      // reads. When the guide kept the row's controls, the auto chooser is run on them here, offline: if it would not
+      // press the control Muse pressed, the revoke is held back and the note says why.
+      const named = (out.revoke ?? {}) as Record<string, unknown>;
+      // a control with no words and no selector is what auto is for: the named method's "not written" note goes
+      out.notes = out.notes.map((n) =>
+        n.replace(
+          /no stable selector: revoke not written$/,
+          "no stable selector: left to method auto, which reads the row",
+        )
+      );
+      const recorded: Record<string, string> = {};
+      for (const k of ["rowButton", "rowButtonSelector", "menuItem", "confirmButton", "confirmType", "nativeConfirm"]) {
+        if (typeof named[k] === "string" && named[k]) recorded[k] = String(named[k]).slice(0, 300);
+      }
+      recorded.note = `${wordsOf(d)}${item ? `, then ${wordsOf(item)}` : ""}${
+        confirm ? `, then ${wordsOf(confirm)}` : ""
+      }`
+        .replace(/https?:\S+/g, "").slice(0, 300);
+      const press = steps[trigger];
+      const would = press.rowControls ? pickRowControl(press.rowControls, { label }) : null;
+      if (would && (!("pick" in would) || would.pick !== press.rowControl)) {
+        out.notes.push(
+          `method auto does not fit this site as recorded (${
+            "stop" in would ? would.stop : "it would press another control of the row"
+          }): revoke not written`,
+        );
+        out.revoke = null;
+      } else {
+        const verify = verifyOf(rows);
+        (out as unknown as MusePhasesAuto).revoke = {
+          method: "auto",
+          rowText: "{label}",
+          // our key's name is what auto types by itself; a fixed word the dialog wants is kept
+          ...(confirm && confirmType && confirmType !== "{label}" ? { confirmType } : {}),
+          ...(verify ? { verify } : {}),
+          recorded,
+          note: "method auto: the engine finds the key's row and reads its controls itself. `recorded` is what the " +
+            "recording pressed, kept as documentation only." +
+            (would ? " The auto chooser picks the control the recording pressed." : ""),
+        };
+      }
     }
     // account deletion: everything after the confirm that is about the account
     const rest = steps.slice(confirm ? at + 1 : delAt + 1).filter((s) => !isGoogle(s.page));

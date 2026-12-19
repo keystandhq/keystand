@@ -1284,8 +1284,8 @@ async function runRevokeInner(
 
 /** What an emailed confirmation asks of the page (revoke_email.ts): the code field and its button only in a dialog that
  * opened after our press, the link's button on the page it opened. */
-function emailUi(page: PwPage): EmailConfirmUi {
-  const dlg = page.locator(NEW_DIALOG);
+export function emailUi(page: PwPage, dialogs: string = NEW_DIALOG): EmailConfirmUi {
+  const dlg = page.locator(dialogs);
   return {
     url: () => page.url(),
     goto: async (u) => {
@@ -1293,7 +1293,7 @@ function emailUi(page: PwPage): EmailConfirmUi {
     },
     wait: (ms) => page.waitForTimeout(ms),
     captcha: () => captchaShown(page),
-    codeFields: () => page.locator(NEW_DIALOG.split(",").map((d) => `${d} ${TEXT_INPUT}:visible`).join(", ")),
+    codeFields: () => page.locator(dialogs.split(",").map((d) => `${d} ${TEXT_INPUT}:visible`).join(", ")),
     dialogButtons: (name) => dlg.getByRole("button", { name, exact: false }),
     pageButtons: (name) => page.getByRole("button", { name, exact: false }),
   };

@@ -122,7 +122,18 @@ export const REVEAL_KEYS = new Set(["text", "selector", "scope"]);
 // of letters, 40 characters in all (Gladia's "revoke API key"). Never a digit, never punctuation.
 export const CONFIRM_TYPE_RE = /^(?:\{label\}|\{siteLabel\}|[A-Za-z]{1,20}|(?=.{3,40}$)[A-Za-z]+(?: [A-Za-z]+){1,5})$/;
 export const EXPIRY_KEYS = new Set(["days", "note"]);
-export const CHECK_KEYS = new Set(["url", "header", "value", "method", "body", "bodyType", "headers", "vars", "note"]);
+export const CHECK_KEYS = new Set([
+  "url",
+  "header",
+  "value",
+  "method",
+  "body",
+  "bodyType",
+  "headers",
+  "vars",
+  "hint",
+  "note",
+]);
 
 // check.headers: a few extra, fixed, non-secret request headers some APIs require (Runway: X-Runway-Version). Names
 // from a narrow pattern, never one the client or the auth header owns; values literal (no {key}, no $ENV, no
@@ -296,7 +307,142 @@ export const REVOKE_KEYS = new Set([
   "rowOpen",
   "after",
   "note",
+  // engine 15, Playwright only: the engine reads our row and picks the delete control itself (docs/recipes.md)
+  "method",
+  "words",
+  "verify",
+  "recorded",
 ]);
+/** The revoke fields that name a control or a confirm shape: the recipe's own method. None goes with `method: "auto"`. */
+export const REVOKE_NAMED_KEYS = [
+  "rowButton",
+  "rowButtonSelector",
+  "menuItem",
+  "confirmButton",
+  "rowOpen",
+  "after",
+  "mode",
+  "confirmPageText",
+  "inlineConfirm",
+  "overlayConfirm",
+  "expire",
+  "goneStatus",
+  "listSelector",
+];
+/** What `revoke.recorded` may keep of a recording's delete, as documentation only: no engine reads it. */
+export const REVOKE_RECORDED_KEYS = new Set([
+  "rowButton",
+  "rowButtonSelector",
+  "menuItem",
+  "confirmButton",
+  "confirmType",
+  "nativeConfirm",
+  "note",
+]);
+export const VERIFY_ACTIONS = [
+  "goto",
+  "reload",
+  "wait-list-drawn",
+  "expect-absent",
+  "expect-text",
+  "expect-count-drops",
+];
+
+/** `revoke.verify`: how to check the key is gone, as the steps Muse verified its own delete by (the guide writes them:
+ * keystand-internal tools/muse/verify.ts). A closed, ordered list of read-only steps, nothing is pressed:
+ * {action: "goto", path} (a path only), {action: "reload"}, {action: "wait-list-drawn"},
+ * {action: "expect-absent", text: "{label}"}, {action: "expect-text", text} (max 60 plain characters, {label} allowed),
+ * {action: "expect-count-drops"}. At least one expect-* step. The engine counts it as proof only when our key was
+ * looked for on a page loaded after the press: words alone (a toast) never are. */
+export function verifyProblems(v: unknown): string[] {
+  const E: string[] = [];
+  if (!Array.isArray(v) || v.length < 1 || v.length > 8) return ["revoke.verify: a list of 1 to 8 steps"];
+  let expects = 0;
+  v.forEach((st, i) => {
+    const p = `revoke.verify[${i}]`;
+    if (!isObj(st) || !VERIFY_ACTIONS.includes(st.action as string)) {
+      E.push(`${p}.action: one of ${VERIFY_ACTIONS.join(", ")}`);
+      return;
+    }
+    const a = st.action as string;
+    const allowed = a === "goto"
+      ? ["action", "path"]
+      : a === "expect-absent" || a === "expect-text"
+      ? ["action", "text"]
+      : ["action"];
+    for (const k of Object.keys(st)) if (!allowed.includes(k)) E.push(`${p}.${k}: not a field of ${a}`);
+    // a path only: no host, no query, no fragment
+    if (a === "goto" && !(isStr(st.path) && /^\/[A-Za-z0-9_\-./]{0,119}$/.test(st.path) && !/\/\//.test(st.path))) {
+      E.push(`${p}.path: a path on the keys page's host (starts with /, max 120, no host, query or fragment)`);
+    }
+    if (a === "expect-absent" && st.text !== undefined && st.text !== "{label}") {
+      E.push(`${p}.text: only "{label}" (our key's name; the engine also looks for its mask and id)`);
+    }
+    if (
+      a === "expect-text" &&
+      !(isStr(st.text) && st.text.length >= 2 && st.text.length <= 60 &&
+        /^[\p{L}\p{N} .,!?'’:()-]+$/u.test(st.text.replaceAll("{label}", "x")) && !/https?:|www\./i.test(st.text))
+    ) E.push(`${p}.text: 2 to 60 plain characters the page shows ({label} allowed)`);
+    if (a.startsWith("expect-")) expects++;
+  });
+  if (!E.length && !expects) E.push("revoke.verify: needs at least one expect-* step");
+  return E;
+}
+
+/** `revoke.method: "auto"` (engine 15; decided 2026-12-19): the recipe names no control. Only closed, declarative
+ * exceptions go with it: rowText, openVia, words, confirmType, nativeConfirm, verify, recorded, note. */
+export function autoRevokeProblems(rv: Obj): string[] {
+  const E: string[] = [];
+  const has = (k: string) => rv[k] !== undefined && rv[k] !== null;
+  if (rv.method !== "auto") return ['revoke.method: only "auto" (or leave it out)'];
+  for (const k of REVOKE_NAMED_KEYS) {
+    if (has(k)) E.push(`revoke.method auto: not with ${k} (one method per recipe: auto reads the row itself)`);
+  }
+  if (has("rowText")) {
+    const prob = rowTextProblem(rv.rowText);
+    if (prob) E.push(`revoke.rowText: ${prob}`);
+  }
+  if (has("words")) {
+    const w = rv.words;
+    if (
+      !Array.isArray(w) || !w.length || w.length > 6 || !w.every((x) => isStr(x) && /^[\p{L}][\p{L} ]{1,29}$/u.test(x))
+    ) {
+      E.push("revoke.words: 1 to 6 delete words in the site's language, letters only (max 30 each)");
+    } else {
+      for (const x of w as string[]) {
+        if (revokesMany(x)) E.push(`revoke.words: '${x}' revokes or deletes more than one key`);
+        if (/regenerat|rotat|reset|\broll|renew/i.test(x)) {
+          E.push(`revoke.words: '${x}' replaces a key, it does not delete one`);
+        }
+      }
+    }
+  }
+  if (has("confirmType") && !(isStr(rv.confirmType) && CONFIRM_TYPE_RE.test(rv.confirmType))) {
+    E.push('revoke.confirmType: "{label}", "{siteLabel}" or one word of letters (max 20)');
+  }
+  if (has("nativeConfirm") && !(isStr(rv.nativeConfirm) && rv.nativeConfirm.length <= 200)) {
+    E.push("revoke.nativeConfirm: must be a string or null");
+  }
+  if (has("openVia") && !(isStr(rv.openVia) && rv.openVia.length > 0 && rv.openVia.length <= 60)) {
+    E.push("revoke.openVia: the text of the link that opens the key list (max 60), or leave it out");
+  }
+  if (has("verify")) E.push(...verifyProblems(rv.verify));
+  if (has("recorded")) {
+    const rec = rv.recorded;
+    const okValue = (v: unknown) => isStr(v) && v.length <= 300 && !/https?:|:\/\//i.test(v);
+    if (
+      !isObj(rec) || Object.keys(rec).some((k) => !REVOKE_RECORDED_KEYS.has(k)) ||
+      !Object.values(rec).every(okValue)
+    ) {
+      E.push(
+        `revoke.recorded: what a recording pressed, as words (${
+          [...REVOKE_RECORDED_KEYS].join(", ")
+        }); documentation only`,
+      );
+    }
+  }
+  return E;
+}
 /** `create` (engine 12): how a one-key site's key is made for a rotation (revoke first, then create). */
 export const CREATE_KEYS = new Set(["url", "nameSelector", "submit", "keySelector", "note"]);
 /** `regenerate` (engine 14): a one-key site changed only by a Regenerate button. */
@@ -1025,6 +1171,11 @@ export function lintTail(c: Ctx): void {
         if (isStr(t)) { for (const m of t.matchAll(/\{var:([A-Za-z0-9]*)\}/g)) usedVars.add(m[1]); }
       }
       E.push(...checkVarsProblems(chk.vars, usedVars));
+      // check.hint: a plain phrase for a person (how the recording saw the key work). Documentation only: nothing reads it.
+      if (
+        chk.hint !== undefined && chk.hint !== null &&
+        !(isStr(chk.hint) && chk.hint.length <= 100 && !/[\n\r]/.test(chk.hint) && !/https?:|www\./i.test(chk.hint))
+      ) E.push("check.hint: a plain phrase (max 100 characters, one line, no URL)");
       if ("headers" in chk) {
         E.push(...checkHeadersProblems(chk.headers, isStr(chk.header) ? chk.header : "Authorization"));
       }
@@ -1065,7 +1216,12 @@ export function lintTail(c: Ctx): void {
               ")",
           );
         }
+      } else if (rv.method !== undefined && rv.method !== null) {
+        E.push(...autoRevokeProblems(rv));
       } else {
+        for (const k of ["words", "verify", "recorded"]) {
+          if (rv[k] !== undefined && rv[k] !== null) E.push(`revoke.${k}: only with method auto`);
+        }
         const sel = rv.rowButtonSelector;
         if (sel !== undefined && sel !== null) {
           const prob = rowSelectorProblem(sel);

@@ -621,3 +621,56 @@ Deno.test({
     assertEquals([r.body.action, r.stored.status], ["revoked", "revoked"]);
   },
 });
+
+// ------------------------------------------------------------------------------------------ with method auto
+import { revokeAuto } from "../../src/playwright/revoke_auto.ts";
+import { whyOfHelper, whyOfReason } from "../../src/core/revoke_why.ts";
+import { lintV1 } from "../../src/core/recipe/lint_v1.ts";
+
+Deno.test("method auto: a malformed emailConfirm is refused before anything is pressed (the page is never touched)", async () => {
+  const r = await revokeAuto({} as never, "", {
+    url: "https://app.demo.test/keys",
+    domains: DOMAINS,
+    name: "ks-test",
+    method: "auto",
+    emailConfirm: { from: "evil.test", kind: "link" },
+  });
+  assert(
+    "error" in r && r.errorInfo.kind === "revoke-refused" && /nothing was pressed/.test(r.error),
+    JSON.stringify(r),
+  );
+});
+
+Deno.test("reason codes: a delete waiting on its mail is email-confirm-pending, from the runner and from the helper", () => {
+  assertEquals(
+    whyOfReason("unverified", "email-confirm-pending: no confirmation email arrived in time"),
+    "email-confirm-pending",
+  );
+  assertEquals(whyOfReason("unverified", "the keys list did not load again"), "proof-unclear");
+  assertEquals(whyOfHelper("email_confirm_pending"), "email-confirm-pending");
+});
+
+Deno.test("lint: emailConfirm goes with method auto as with named controls, and both gate at the same next engine", () => {
+  const base = {
+    site: "demo",
+    domains: DOMAINS,
+    envVar: "DEMO_API_KEY",
+    startUrl: "https://app.demo.test/keys",
+    keysPage: "https://app.demo.test/keys",
+    loginPatterns: ["/login"],
+    steps: [],
+    learnedBy: "agent",
+    verified: { level: "docs-only" },
+  };
+  const about = (rv: Obj) => lintV1({ ...base, revoke: rv }, "demo")[0].filter((e) => /emailConfirm/.test(e));
+  assertEquals(about({ method: "auto", rowText: "{label}", emailConfirm: { from: "demo.test", kind: "link" } }), []);
+  assertEquals(
+    about({ rowText: "{label}", rowButton: "Delete", emailConfirm: { from: "demo.test", kind: "link" } }),
+    [],
+  );
+  assert(about({ method: "auto", rowText: "{label}", emailConfirm: { from: "evil.test", kind: "link" } }).length > 0);
+  assertEquals(
+    recipeMinEngine({ revoke: { method: "auto", emailConfirm: { from: "demo.test", kind: "link" } } }),
+    REVOKE_EMAIL_ENGINE,
+  );
+});

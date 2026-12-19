@@ -294,10 +294,10 @@ keystand licenses | permissions | --version
 `keystand tour` takes a new user from install to a first key and a result they can see or hear. It picks for you: a tour
 whose site already has a Keystand key (instant), else the first of Deepgram (hear it) and WeatherAPI (ask it the
 weather) that this Chrome profile can use, and says why. The key comes from `keystand get` as always, so every approval
-applies (`mint_approval`, and `sign_up` is off until `keystand setup`'s yes: with no account on the site it returns `needs_human` with the exact
-sentence for the user). Then the CLI itself makes one call with the key, read through the same store path
-`keystand check` uses and sent only in a request header (Deepgram `Authorization: Token`, WeatherAPI `key`), never
-printed or put in a URL, argv or env.
+applies (`mint_approval`, and `sign_up` is off until `keystand setup`'s yes: with no account on the site it returns
+`needs_human` with the exact sentence for the user). Then the CLI itself makes one call with the key, read through the
+same store path `keystand check` uses and sent only in a request header (Deepgram `Authorization: Token`, WeatherAPI
+`key`), never printed or put in a URL, argv or env.
 
 - **Deepgram**: text-to-speech says "Welcome to Keystand. Autofetch hundreds of API keys in a fast and secure way." The
   mp3 is saved to `~/.keystand/tour/welcome.mp3` (not a secret) and handed to the helper, so the Keystand setup page in
@@ -383,18 +383,21 @@ printed or put in a URL, argv or env.
 When the run passed a free-trial screen (a plan or onboarding screen with trial wording and no card or payment field
 ever shown; `trialSignal` in `src/core/notices.ts`), the result carries `notices: ["trial"]` (a fixed kind, never page
 text; the field is absent otherwise), the ledger row gets `notice: "trial"`, and the CLI prints one line after the
-success lines: `keystand: Note: this site started a free trial of its paid plan (no card was entered). Check the plan if
-you want to keep it free.` A screen that asks for card or payment details is still a hard stop, never a notice.
+success lines:
+`keystand: Note: this site started a free trial of its paid plan (no card was entered). Check the plan if
+you want to keep it free.`
+A screen that asks for card or payment details is still a hard stop, never a notice.
 
 ## Settings
 
 `keystand settings` shows the `policy` block of `~/.keystand/config.json` with each value's source (default, global
-config, or the project's `.keystand.json`). Before `keystand setup`: `sign_in` on, `sign_up` off, `accept_terms` off, `email_codes` on,
-`magic_links` off; the one yes in `keystand setup` turns sign-in, sign-up, accept-terms, codes and magic links on together
-(`keystand settings` is how a person tightens any of them later), `sso_providers` google, github, microsoft, `mint_approval` popup, `revoke_approval` popup,
-`delete_click_approval` popup, `recipe_review` popup, `consent` basic_only. Every human-approval gate, the hard limits
-and the rules (loosen only at a TTY, projects and env only tighten, jobs without a policy get the strictest):
-[settings.md](settings.md); the sign-in ones in detail: [agent-sign-in.md](agent-sign-in.md#settings).
+config, or the project's `.keystand.json`). Before `keystand setup`: `sign_in` on, `sign_up` off, `accept_terms` off,
+`email_codes` on, `magic_links` off; the one yes in `keystand setup` turns sign-in, sign-up, accept-terms, codes and
+magic links on together (`keystand settings` is how a person tightens any of them later), `sso_providers` google,
+github, microsoft, `mint_approval` popup, `revoke_approval` popup, `delete_click_approval` popup, `recipe_review` popup,
+`consent` basic_only. Every human-approval gate, the hard limits and the rules (loosen only at a TTY, projects and env
+only tighten, jobs without a policy get the strictest): [settings.md](settings.md); the sign-in ones in detail:
+[agent-sign-in.md](agent-sign-in.md#settings).
 
 ```
 $ keystand settings set mint_approval trusted

@@ -8,6 +8,7 @@
 import { getKey } from "./pw_get.ts";
 import { connectExtension, endSession } from "./pw_connect.ts";
 import { callEngine, type RevokeArgs, revokeRow } from "../src/playwright/revoke_row.ts";
+import { buildCapsule, writeCapsule } from "../src/core/capsule.ts";
 import { urlOn } from "../src/core/pyurl.ts";
 import { cleanLayers, layersWords } from "../src/core/layers.ts";
 import { loadEngineSource, type Named, settledList } from "../src/playwright/rows.ts";
@@ -194,6 +195,22 @@ export async function revokeCommand(
     const r = await revokeRow(s.page as any, engine, args, { mail: await revokeMail(s.page, args, raw) });
     if ("error" in r) {
       forPerson = r.errorInfo.kind === "needs-login";
+      // method auto: the names of the controls it saw (words only) go into a capsule beside the dev log, when that is on
+      if (r.errorInfo.method === "auto" && r.errorInfo.controls?.length) {
+        const home = Deno.env.get("KEYSTAND_HOME") ?? `${Deno.env.get("HOME") ?? ""}/.keystand`;
+        await writeCapsule(
+          home,
+          buildCapsule({
+            domain: args.domains?.[0] ?? "unknown",
+            step: null,
+            goal: "revoke",
+            status: "error",
+            where: "keys",
+            stop: r.errorInfo.why ?? null,
+            snap: { controls: r.errorInfo.controls, counts: {}, inputKinds: [], signs: {} },
+          }),
+        ).catch(() => {});
+      }
       return { out: r, code: 1 };
     }
     ok = true;

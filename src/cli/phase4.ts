@@ -4,6 +4,7 @@
 // extension. Output mirrors the Python CLI (emit / emit_rotate) so the differential suite compares them; nothing
 // printed ever holds a key value.
 // deno-lint-ignore-file no-explicit-any
+import { isRevokeWhy } from "../core/revoke_why.ts";
 import { NOTICE_LINES, noticesOf } from "../core/notices.ts";
 import * as fs from "../core/fs.ts";
 import { dirname, join, resolve } from "../core/path.ts";
@@ -768,9 +769,12 @@ export async function cmdRevoke(
       reason: { 504: "no_extension", 409: "engine" }[st as 504 | 409] ?? "site_failed",
       error: String(r.error ?? st),
       notes: [...(r.hints ?? []), "nothing was deleted locally"],
+      ...(isRevokeWhy(r.why) ? { why: r.why } : {}),
     });
   }
   if (["ok", "partial"].includes(r.status)) r.notes = [...(r.notes ?? []), ...(await staleOpRefs(e))];
+  // why it stopped, as one fixed code (src/core/revoke_why.ts): `why` in --json, a last line for a person
+  if (!asJson && isRevokeWhy(r.why) && r.status !== "ok") r.notes = [...(r.notes ?? []), `reason code: ${r.why}`];
   return emit(c, r, asJson);
 }
 

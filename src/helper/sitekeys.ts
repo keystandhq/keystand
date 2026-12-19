@@ -391,7 +391,8 @@ export function revokeJobArgs(
   if (!simple && !("siteKeyId" in ident!)) need = Math.max(need, ROW_IDENTITY_ENGINE);
   const how: Obj = {}; // the templates (rowText, confirmType) stay here: the helper fills them
   for (const [k, v] of Object.entries(stripFreeText(recipe.revoke) as Obj)) {
-    if (k !== "rowText" && k !== "confirmType") how[k] = v;
+    // `recorded` is documentation (what a recording pressed): no engine is handed it
+    if (k !== "rowText" && k !== "confirmType" && k !== "recorded") how[k] = v;
   }
   const sr = e.siteRecord ?? {};
   const name = siteLabel(e);
