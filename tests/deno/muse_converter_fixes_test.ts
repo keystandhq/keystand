@@ -211,3 +211,26 @@ Deno.test("a control named with the person's email is found by its attributes or
   assert(!JSON.stringify(bare).includes("@") && !JSON.stringify(bare).includes("Jane"));
   assert(bare.notes.some((n) => n.includes("account menu")));
 });
+
+Deno.test("a name of only zero-width characters is no name: attributes find the control, else the step is left out, said (Pinata)", () => {
+  const ZW = "​";
+  const conv = (el: NonNullable<RecRow["el"]>) =>
+    phasesFromRecording([
+      { kind: "run", label: L, domain: "example.dev" },
+      st({ text: "API Keys", role: "link" }),
+      st({ text: ZW, el }),
+      st({ text: "Add Key" }),
+      st({ do: "fill", role: "textbox", text: "Name", value: L, el: { tag: "input", name: "name" } }),
+      st({ text: `Create${ZW}`, creates_key: true }),
+      st({ text: ZW, el: { tag: "button" } }),
+      { kind: "done", page: P },
+    ]);
+  const withAttr = conv({ tag: "button", aria: "Menu" });
+  assertEquals(withAttr.create.map((s) => s.selector ?? s.text).slice(0, 2), ["API Keys", '[aria-label="Menu"]']);
+  const bare = conv({ tag: "button" });
+  assert(bare.notes.some((n) => n.includes("invisible name")));
+  for (const p of [withAttr, bare]) {
+    assert(!/[​-‏⁠﻿]/.test(JSON.stringify(p)), "no invisible characters kept");
+    assertEquals(p.create.find((s) => s.mints)?.text, "Create");
+  }
+});

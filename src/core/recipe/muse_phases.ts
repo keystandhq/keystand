@@ -332,12 +332,21 @@ function build(rows: RecRow[], opts: ConvertOpts): MusePhases | MusePhasesAuto {
   // A control named with the person's email (the account menu: "R Jane Doe jane@example.com") is another name on every
   // account and must never reach a recipe: its words go, and it is found by its own attributes or left out, said.
   const EMAIL = /[^\s@]+@[^\s@]+\.[a-z]{2,}/i;
+  // A name made only of zero-width characters (an icon-only button) is no name, and invisible characters never stay in a
+  // recipe: the control is found by its own attributes or left out, said.
+  const INVISIBLE = /[\u00ad\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/gu;
   steps = steps.map((r, i) => {
-    if (!r.text || !EMAIL.test(r.text)) return r;
+    if (!r.text) return r;
+    const seen = r.text.replace(INVISIBLE, "").trim();
+    if (seen && !EMAIL.test(seen)) return seen === r.text ? r : { ...r, text: seen };
     out_notes.push(
-      `step ${
-        i + 1
-      }, a control named with an email (the account menu) has no words kept: found by its attributes, else left out; check a replay`,
+      seen
+        ? `step ${
+          i + 1
+        }, a control named with an email (the account menu) has no words kept: found by its attributes, else left out; check a replay`
+        : `step ${
+          i + 1
+        }, an icon-only control has an invisible name: found by its attributes, else left out; check a replay`,
     );
     return { ...r, text: undefined };
   });
