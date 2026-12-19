@@ -5167,6 +5167,266 @@
           "result": "public docs plus the maintainer's fact that the delete is confirmed by an emailed link; a made-up key answers 401 on the check URL; Keystand has not run it"
         }
       ]
+    },
+    "courier": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to Google in the paired Chrome. Not yet proven by a Keystand run."
+      ],
+      "checked": [
+        {
+          "by": "docs",
+          "date": "2026-12-19",
+          "result": "public docs for the check; a made-up key answers 401 or 403 on the check URL; Google sign-in seen in a Muse recording; Keystand has not run it"
+        }
+      ]
+    },
+    "sync": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to Google in the paired Chrome. Not yet proven by a Keystand run."
+      ],
+      "checked": [
+        {
+          "by": "docs",
+          "date": "2026-12-19",
+          "result": "public docs for the check; a made-up key answers 401 or 403 on the check URL; Google sign-in seen in a Muse recording; Keystand has not run it"
+        }
+      ]
+    },
+    "nscale": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to Google in the paired Chrome. Not yet proven by a Keystand run."
+      ],
+      "checked": [
+        {
+          "by": "docs",
+          "date": "2026-12-19",
+          "result": "public docs for the check; a made-up key answers 401 or 403 on the check URL; Google sign-in seen in a Muse recording; Keystand has not run it"
+        }
+      ]
+    },
+    "cometapi": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to Google in the paired Chrome. Not yet proven by a Keystand run."
+      ],
+      "checked": [
+        {
+          "by": "docs",
+          "date": "2026-12-19",
+          "result": "public docs for the check; a made-up key answers 401 or 403 on the check URL; Google sign-in seen in a Muse recording; its delete dialog asked for a Google re-check; Keystand has not run it"
+        }
+      ]
+    },
+    "anchorbrowser": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to Google in the paired Chrome. Not yet proven by a Keystand run."
+      ],
+      "checked": [
+        {
+          "by": "docs",
+          "date": "2026-12-19",
+          "result": "public docs for the check; a made-up key answers 401 or 403 on the check URL; Google sign-in seen in a Muse recording; Keystand has not run it"
+        }
+      ]
+    },
+    "tavus": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to Google in the paired Chrome. Not yet proven by a Keystand run."
+      ],
+      "checked": [
+        {
+          "by": "docs",
+          "date": "2026-12-19",
+          "result": "public docs for the check; a made-up key answers 401 or 403 on the check URL; Google sign-in seen in a Muse recording; Keystand has not run it"
+        }
+      ]
+    },
+    "chainstack": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to Google in the paired Chrome. Not yet proven by a Keystand run."
+      ],
+      "checked": [
+        {
+          "by": "docs",
+          "date": "2026-12-19",
+          "result": "public docs for the check; a made-up key answers 401 or 403 on the check URL; Google sign-in seen in a Muse recording; Keystand has not run it"
+        }
+      ]
+    },
+    "blaxel": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to Google in the paired Chrome. Not yet proven by a Keystand run."
+      ],
+      "checked": [
+        {
+          "by": "docs",
+          "date": "2026-12-19",
+          "result": "public docs for the check; a made-up key answers 401 or 403 on the check URL; Google sign-in seen in a Muse recording; Keystand has not run it"
+        }
+      ]
+    },
+    "notte": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to Google in the paired Chrome. Not yet proven by a Keystand run."
+      ],
+      "checked": [
+        {
+          "by": "docs",
+          "date": "2026-12-19",
+          "result": "public docs for the check; a made-up key answers 401 or 403 on the check URL; Google sign-in seen in a Muse recording; a dev run saw a revoked key still work; Keystand has not run it"
+        }
+      ]
+    },
+    "goldrush": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to Google in the paired Chrome. Not yet proven by a Keystand run."
+      ],
+      "checked": [
+        {
+          "by": "docs",
+          "date": "2026-12-19",
+          "result": "public docs for the check; a made-up key answers 401 or 403 on the check URL; Google sign-in seen in a Muse run; Keystand has not run it"
+        }
+      ]
+    },
+    "twelvelabs": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to Google in the paired Chrome. Not yet proven by a Keystand run."
+      ],
+      "checked": [
+        {
+          "by": "docs",
+          "date": "2026-12-19",
+          "result": "public docs for the check; a made-up key answers 401 or 403 on the check URL; Google sign-in seen in a Muse run; Keystand has not run it"
+        }
+      ]
+    },
+    "parasail": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to Google in the paired Chrome. Not yet proven by a Keystand run."
+      ],
+      "checked": [
+        {
+          "by": "docs",
+          "date": "2026-12-19",
+          "result": "public docs for the check; a made-up key answers 401 or 403 on the check URL; Google sign-in seen in a Muse recording; Keystand has not run it"
+        }
+      ]
+    },
+    "plane": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to Google in the paired Chrome. Not yet proven by a Keystand run."
+      ],
+      "checked": [
+        {
+          "by": "docs",
+          "date": "2026-12-19",
+          "result": "public docs for the check; a made-up key answers 401 or 403 on the check URL; Google sign-in seen in a Muse recording; Keystand has not run it"
+        }
+      ]
     }
   }
 }

@@ -2107,6 +2107,138 @@
         "https://docs.gcore.com/account-settings/create-use-or-delete-a-permanent-api-token",
         "recipes/gcore.json (docs-only; not yet replayed)"
       ]
+    },
+    "courier": {
+      "domains": [
+        "courier.com"
+      ],
+      "reviewed": "2026-12-19",
+      "evidence": [
+        "https://www.courier.com/docs/reference/brands/list",
+        "recipes/courier.json (docs-only; not yet replayed)"
+      ]
+    },
+    "sync": {
+      "domains": [
+        "sync.so"
+      ],
+      "reviewed": "2026-12-19",
+      "evidence": [
+        "https://docs.sync.so/api-reference",
+        "recipes/sync.json (docs-only; not yet replayed)"
+      ]
+    },
+    "nscale": {
+      "domains": [
+        "nscale.com"
+      ],
+      "reviewed": "2026-12-19",
+      "evidence": [
+        "https://docs.nscale.com",
+        "recipes/nscale.json (docs-only; not yet replayed)"
+      ]
+    },
+    "cometapi": {
+      "domains": [
+        "cometapi.com"
+      ],
+      "reviewed": "2026-12-19",
+      "evidence": [
+        "https://apidoc.cometapi.com",
+        "recipes/cometapi.json (docs-only; not yet replayed)"
+      ]
+    },
+    "anchorbrowser": {
+      "domains": [
+        "anchorbrowser.io"
+      ],
+      "reviewed": "2026-12-19",
+      "evidence": [
+        "https://docs.anchorbrowser.io",
+        "recipes/anchorbrowser.json (docs-only; not yet replayed)"
+      ]
+    },
+    "tavus": {
+      "domains": [
+        "tavus.io",
+        "tavusapi.com"
+      ],
+      "reviewed": "2026-12-19",
+      "evidence": [
+        "https://docs.tavus.io",
+        "recipes/tavus.json (docs-only; not yet replayed)"
+      ]
+    },
+    "chainstack": {
+      "domains": [
+        "chainstack.com"
+      ],
+      "reviewed": "2026-12-19",
+      "evidence": [
+        "https://docs.chainstack.com/reference/platform-api-getting-started",
+        "recipes/chainstack.json (docs-only; not yet replayed)"
+      ]
+    },
+    "blaxel": {
+      "domains": [
+        "blaxel.ai"
+      ],
+      "reviewed": "2026-12-19",
+      "evidence": [
+        "https://docs.blaxel.ai/auth.md",
+        "recipes/blaxel.json (docs-only; not yet replayed)"
+      ]
+    },
+    "notte": {
+      "domains": [
+        "notte.cc"
+      ],
+      "reviewed": "2026-12-19",
+      "evidence": [
+        "https://docs.notte.cc",
+        "recipes/notte.json (docs-only; not yet replayed)"
+      ]
+    },
+    "goldrush": {
+      "domains": [
+        "goldrush.dev",
+        "covalenthq.com"
+      ],
+      "reviewed": "2026-12-19",
+      "evidence": [
+        "https://goldrush.dev/docs/api-reference/foundational-api/overview",
+        "recipes/goldrush.json (docs-only; not yet replayed)"
+      ]
+    },
+    "twelvelabs": {
+      "domains": [
+        "twelvelabs.io"
+      ],
+      "reviewed": "2026-12-19",
+      "evidence": [
+        "https://docs.twelvelabs.io/api-reference",
+        "recipes/twelvelabs.json (docs-only; not yet replayed)"
+      ]
+    },
+    "parasail": {
+      "domains": [
+        "parasail.io"
+      ],
+      "reviewed": "2026-12-19",
+      "evidence": [
+        "https://docs.parasail.io",
+        "recipes/parasail.json (docs-only; not yet replayed)"
+      ]
+    },
+    "plane": {
+      "domains": [
+        "plane.so"
+      ],
+      "reviewed": "2026-12-19",
+      "evidence": [
+        "https://developers.plane.so/api-reference/introduction",
+        "recipes/plane.json (docs-only; not yet replayed)"
+      ]
     }
   }
 }
