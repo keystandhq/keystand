@@ -11,6 +11,7 @@ import { type Ctl, pickRowControl } from "../revoke_auto_pick.ts";
 //   "email_confirm" row       -> revoke.emailConfirm (the page said the delete is finished by an emailed link or code)
 import { baseDomain } from "../pyurl.ts";
 import { SENDER_DOMAIN_RE } from "../signin.ts";
+import { wordRules } from "./lint_v1.ts";
 
 export interface RecRow {
   /** "email_confirm": after the delete press the page said the delete is finished by email; `wants` is link or code */
@@ -145,8 +146,9 @@ const isGoogle = (p?: string) => host(p) === "accounts.google.com";
 // A row's control can be named by the key's mask ("••••ab12, API key options for <name>"): those characters are the end of
 // a real key and are another value for every key, so they never go into a recipe or its notes.
 const unmask = (t: string) => t.replace(/^\s*[•·●*]{2,}\s*[A-Za-z0-9_-]{0,12}\s*[,:]?\s*/u, "");
+// this run's key name ("Actions for ks-muse-ab12") is another name next run: notes say {label}
 const wordsOf = (r: RecRow) =>
-  `${r.role ?? "control"} "${unmask(r.text ?? "")}"${
+  `${r.role ?? "control"} "${unmask(r.text ?? "").replace(/ks-muse-[0-9a-f]+/g, "{label}")}"${
     r.row ? ` in the row "${r.row.replace(/ks-muse-[0-9a-f]+/g, "{label}")}"` : ""
   }`;
 const ONBOARD =
@@ -163,7 +165,18 @@ const q = (v: string) => v.replace(/[\\"]/g, "\\$&");
 const attr = (name: string, value: string) => {
   if (value.length < 20) return `[${name}="${q(value)}"]`;
   const cut = value.slice(0, 19);
-  return `[${name}^="${q((cut.match(/^.{6,}(?=[\s_-])/)?.[0] ?? cut).trimEnd())}"]`;
+  // the prefix ends at a word boundary: the whole first 19 characters when the 20th is a separator
+  // (`nc-token-row-action-icon` -> `nc-token-row-action`, not `nc-token-row`, which the row's other controls share)
+  const word = /[\s_-]/.test(value[19]) ? cut : cut.match(/^.{6,}(?=[\s_-])/)?.[0] ?? cut;
+  return `[${name}^="${q(word.trimEnd())}"]`;
+};
+/** The selector the guide tried before pressing (`selectorOk: "ok"`), unless it is an element id a UI library made up
+ * (windmill's `#U9TGhv1Iio`, 2026-12-19: another id next load) or names the account (an email, a long digit run). */
+const recordedSel = (s: { selector?: string; selectorOk?: string }) => {
+  const sel = s.selectorOk === "ok" ? s.selector : undefined;
+  if (!sel || /@|\d{5,}/.test(sel)) return undefined;
+  const id = sel.match(/^(?:[a-z]+)?#([^\s.:[>+~]+)$/i)?.[1] ?? sel.match(/^(?:[a-z]+)?\[id="([^"]+)"\]$/i)?.[1];
+  return id && !stableId(id) ? undefined : sel;
 };
 /** An element id as a selector. `#id` only when the id is a plain CSS identifier; a dot, colon, bracket, space or a leading
  * digit would read as a class, pseudo-class or error (posthog's `lib.components.X.label` became id plus classes). */
@@ -540,7 +553,7 @@ function build(rows: RecRow[], opts: ConvertOpts): MusePhases | MusePhasesAuto {
     if (s.phase === "signin" || /^(google|github|microsoft)$/i.test((s.text ?? "").trim())) continue;
     // a control with no words (a terms checkbox) is found by its selector or not at all
     const e = s.el ?? {};
-    const sel = s.text ? null : s.selectorOk === "ok" && s.selector ? s.selector : stableSelector(e) ?? null;
+    const sel = s.text ? null : recordedSel(s) ?? stableSelector(e) ?? null;
     if (!s.text && !sel) {
       out.notes.push(`step ${steps.indexOf(s) + 1}, a click on ${s.page} has no text and no selector: left out`);
       continue;
@@ -635,7 +648,7 @@ function build(rows: RecRow[], opts: ConvertOpts): MusePhases | MusePhasesAuto {
         }
         return;
       }
-      const sel = s.text ? null : s.selectorOk === "ok" && s.selector ? s.selector : stableSelector(s.el) ?? null;
+      const sel = s.text ? null : recordedSel(s) ?? stableSelector(s.el) ?? null;
       if (!s.text && !sel) {
         return void out.notes.push(
           `step ${steps.indexOf(s) + 1}, a click on the create form has no text and no selector: left out`,
@@ -698,9 +711,7 @@ function build(rows: RecRow[], opts: ConvertOpts): MusePhases | MusePhasesAuto {
         const box = s.el?.type === "checkbox";
         // an older recording has no phases, so only what is surely part of the dialog can be told from looking around
         if (s.phase !== "create" && !closes && !box) continue;
-        const sel = box || !s.text
-          ? (s.selectorOk === "ok" && s.selector ? s.selector : stableSelector(s.el) ?? null)
-          : null;
+        const sel = box || !s.text ? (recordedSel(s) ?? stableSelector(s.el) ?? null) : null;
         if (!sel && !s.text) {
           out.notes.push(
             `step ${
@@ -865,6 +876,31 @@ function build(rows: RecRow[], opts: ConvertOpts): MusePhases | MusePhasesAuto {
       `the delete is finished by an emailed ${kind} (the page said so after the press)` +
         (out.revoke ? ": revoke.emailConfirm written, sender assumed" : "; no revoke was written to carry it"),
     );
+  }
+  // A navigation press into a risky area (a "Members" link Muse opened while looking for the keys, Jupiter 2026-12-19) was a
+  // look around, not the way to the keys: kept, the whole recipe fails the lint. Only onboarding and navigation clicks, only
+  // the risky-area rule: destructive wording, a choice on the create form and the mint stay, and the lint refuses them.
+  const risky = (s: V1, optional: boolean) => {
+    if (s.mints || s.action !== "click") return false;
+    const c = { E: [] as string[], W: [] as string[] };
+    const words: [string, string][] = [];
+    if (s.text) words.push(["text", s.text]);
+    if (s.selector) words.push(["selector", s.selector]);
+    wordRules(c as unknown as Parameters<typeof wordRules>[0], words, (w) => w === "selector", optional);
+    return c.E.length > 0 && c.E.every((e) => e.includes("risky area"));
+  };
+  const lookAround = (s: V1, phase: "onboarding" | "create") =>
+    (phase === "onboarding" || (s.note ?? "").startsWith("navigation as recorded")) &&
+    risky(s, phase === "onboarding");
+  for (const phase of ["onboarding", "create"] as const) {
+    out[phase] = out[phase].filter((s) => {
+      if (!lookAround(s, phase)) return true;
+      out.notes.push(
+        `'${s.text ?? s.selector}' (${phase}) left out: a press into a risky area (members, billing...) the lint ` +
+          "refuses outside revoke; a look around on the way to the keys, check a replay",
+      );
+      return false;
+    });
   }
   const terms = termsOf(rows);
   if (terms) out.signUp.terms = terms;
