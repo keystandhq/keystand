@@ -2340,6 +2340,16 @@
         "https://docs.knock.app/reference",
         "recipes/knock.json (Muse recording 2026-12-19; key made and revoked in a 1.0.47 rehearsal)"
       ]
+    },
+    "qase": {
+      "domains": [
+        "qase.io"
+      ],
+      "reviewed": "2026-12-20",
+      "evidence": [
+        "https://developers.qase.io/reference/authentication",
+        "recipes/qase.json (Muse recording 2026-12-19; key made and revoked in a 1.0.49 rehearsal)"
+      ]
     }
   }
 }

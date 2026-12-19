@@ -5627,6 +5627,26 @@
           "result": "Muse signed up with Google (survey Continue, account name, Skip to dashboard), made a production secret key and deleted it"
         }
       ]
+    },
+    "qase": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to Google in the paired Chrome."
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-20",
+          "result": "Keystand (1.0.49 rehearsal, local recipe) signed up with Google, cleared the onboarding (goal, job title, company, team, invite Later, welcome Skip), made an API token and deleted it"
+        }
+      ]
     }
   }
 }
