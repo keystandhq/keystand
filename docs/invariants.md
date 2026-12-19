@@ -189,7 +189,7 @@ does them; the Playwright runner keeps the same recipe rules itself ([browser-ba
   frame or overlay, never in a rotate run, never on delete-like words. The reason is logged as one fixed word
   (`src/playwright/press_why.ts`), never page text.
 - **A click target that is not there** ([docs/engine-loop.md](engine-loop.md#a-target-that-is-not-there); Playwright
-  runner, added 2026-12-19, **proposed on branch `target-not-found`, not yet decided by the maintainer**). Only for a
+  runner, added 2026-12-19, **decided 2026-12-19 by the maintainer**). Only for a
   plain click before the create click, after the recovery had its turn, and never once the create click was tried. One
   control at most is pressed in its place, once: the same words written another way, another wording of "create a key"
   on a page that is the keys page by its heading or address with no form open, or another wording of the link to the
