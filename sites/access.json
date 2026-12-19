@@ -4897,6 +4897,131 @@
           "result": "login and signup: Google, GitHub, email + password; reCAPTCHA notice"
         }
       ]
+    },
+    "gitbook": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to Google in the paired Chrome; Keystand signs up and creates the API token.",
+        "Learned with Muse, not yet proven start to revoke. GitBook cannot delete the account from the site, so a later test needs the same account."
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-19",
+          "result": "Muse made a token and deleted it; the sign-in route used was not recorded (the public sign-in page mentions Google); Keystand has not run it"
+        }
+      ]
+    },
+    "crowdin": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to Google in the paired Chrome and tick the Terms and Privacy box if asked; Keystand signs up and creates the token. Learned with Muse, not yet proven start to revoke."
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-19",
+          "result": "Muse signed up with Google, made a token, deleted it and deleted the account; Keystand has not run it"
+        }
+      ]
+    },
+    "onesignal": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to Google in the paired Chrome.",
+        "Answer the first-time name, company and role form yourself, once.",
+        "Keystand then creates the organization key. Learned with Muse, not yet proven start to revoke."
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-19",
+          "result": "Muse made an organization key and deleted it; the sign-in route used was not recorded (the public sign-in page mentions Google); Keystand has not run it"
+        }
+      ]
+    },
+    "tolgee": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to Google in the paired Chrome; Keystand signs up and creates the personal access token. Learned with Muse, not yet proven start to revoke."
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-19",
+          "result": "Muse signed up with Google, made a token, deleted it and deleted the account; Keystand has not run it"
+        }
+      ]
+    },
+    "prefect": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to Google (or the sign-in route you used for Prefect Cloud) in the paired Chrome; Keystand creates the API key. Learned with Muse, not yet proven start to revoke."
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-19",
+          "result": "Muse made an API key and deleted it; the sign-in route used was not recorded; Keystand has not run it"
+        }
+      ]
+    },
+    "rollbar": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google",
+        "github"
+      ],
+      "signUp": [
+        "google",
+        "github"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to Google or GitHub in the paired Chrome; Keystand signs up, lets the first project be set up and creates a project token. Learned with Muse, not yet proven start to revoke."
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-19",
+          "result": "Muse signed up, made a project token and deleted it; the sign-in route used was not recorded (the public sign-in page mentions Google and GitHub); Keystand has not run it"
+        }
+      ]
     }
   }
 }
