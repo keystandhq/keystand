@@ -105,6 +105,8 @@ const MOCK_GAPS = {
     "the success dialog shows no key: it is read through our row's own 'Copy API key <name>' button, and the mock builds no such row",
   honeycomb:
     "the mint's selector is :is(<dialog selectors>) button[type=submit] with no text; the mock builds one element per selector and can't evaluate :is()",
+  scrapegraphai:
+    "a Muse-recorded chain of twelve clicks over an onboarding the mock does not draw; the real run on 1.0.44 covers it",
   letta:
     "the key is read through the created dialog's 'Copy API key' reveal (readKey.reveal, no selector); the mock builds no such dialog (the real run on 1.0.42 covers it)",
   axiom:
