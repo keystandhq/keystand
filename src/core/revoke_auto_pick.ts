@@ -123,7 +123,7 @@ export function classify(c: Ctl, o: PickOpts = {}): { kind: Kind; name: string }
 
 export type RowPick =
   | { pick: number; tier: "delete" | "menu" | "opener"; names: string[] }
-  | { stop: "two_controls" | "no_delete_control"; names: string[] };
+  | { stop: "two-controls" | "opener-not-found"; names: string[] };
 
 /** The one control of our row to press: the one delete; else the one menu; else the one control with no name at all. */
 export function pickRowControl(ctls: Ctl[], o: PickOpts = {}): RowPick {
@@ -133,14 +133,14 @@ export function pickRowControl(ctls: Ctl[], o: PickOpts = {}): RowPick {
   for (const [kind, tier] of [["delete", "delete"], ["menu", "menu"], ["none", "opener"]] as const) {
     const hit = of(kind);
     if (hit.length === 1) return { pick: hit[0].c.i, tier, names };
-    if (hit.length > 1) return { stop: "two_controls", names };
+    if (hit.length > 1) return { stop: "two-controls", names };
   }
-  return { stop: "no_delete_control", names };
+  return { stop: "opener-not-found", names };
 }
 
 export type ItemPick =
   | { pick: number; names: string[] }
-  | { stop: "two_controls" | "menu_no_delete"; names: string[] };
+  | { stop: "two-controls" | "menu-item-not-found"; names: string[] };
 
 /** The one delete item of the menu our press opened. A bulk item ("Delete all") is never a candidate. */
 export function pickMenuItem(items: Ctl[], o: PickOpts = {}): ItemPick {
@@ -148,12 +148,12 @@ export function pickMenuItem(items: Ctl[], o: PickOpts = {}): ItemPick {
   const names = read.map((r) => r.name);
   const del = read.filter((r) => r.kind === "delete");
   if (del.length === 1) return { pick: del[0].c.i, names };
-  return { stop: del.length ? "two_controls" : "menu_no_delete", names };
+  return { stop: del.length ? "two-controls" : "menu-item-not-found", names };
 }
 
 export type ConfirmPick =
   | { pick: number; disabled: boolean; names: string[] }
-  | { stop: "two_confirms" | "no_confirm"; names: string[] };
+  | { stop: "two-confirms" | "confirm-not-found"; names: string[] };
 
 /** The one confirm of what opened: its one delete-like button; else, when the layer is about a delete (we pressed a
  * delete, or it says so), its one yes / ok / confirm / continue. Cancel and close are never it. */
@@ -162,10 +162,10 @@ export function pickConfirm(btns: Ctl[], o: PickOpts & { aboutDelete: boolean })
   const names = read.map((r) => r.name);
   const del = read.filter((r) => r.kind === "delete");
   if (del.length === 1) return { pick: del[0].c.i, disabled: !!del[0].c.disabled, names };
-  if (del.length > 1) return { stop: "two_confirms", names };
+  if (del.length > 1) return { stop: "two-confirms", names };
   const yes = read.filter((r) => r.kind === "confirm");
   if (yes.length === 1 && o.aboutDelete) return { pick: yes[0].c.i, disabled: !!yes[0].c.disabled, names };
-  return { stop: yes.length > 1 ? "two_confirms" : "no_confirm", names };
+  return { stop: yes.length > 1 ? "two-confirms" : "confirm-not-found", names };
 }
 
 /** Does this text talk about deleting (a dialog that asks "Delete this key?")? */

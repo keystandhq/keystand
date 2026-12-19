@@ -16,7 +16,8 @@ import {
   typedWord,
 } from "../../src/core/revoke_auto_pick.ts";
 import { iconByClass, iconByShape } from "../../src/core/icon_shapes.ts";
-import { isRevokeWhy, REVOKE_WHY, whyOfReason } from "../../src/core/revoke_why.ts";
+import { isRevokeWhy, REVOKE_WHY, whyOfHelper, whyOfReason } from "../../src/core/revoke_why.ts";
+import { reasonOf, table, tally } from "../../tools/revoke_report.ts";
 import { lintV1, REVOKE_NAMED_KEYS } from "../../src/core/recipe/lint_v1.ts";
 import { lintAny } from "../../src/core/recipe/lint_v2.ts";
 import { v1ToV2, v2ToV1 } from "../../src/core/recipe/convert.ts";
@@ -110,14 +111,14 @@ Deno.test("auto pick: the one delete; else the one menu; else the one unnamed co
   });
   assertEquals((pickRowControl([copy, menu, mute], o) as any).tier, "menu");
   assertEquals(pickRowControl([copy, mute], o), { pick: 3, tier: "opener", names: ["copy", "(no name)"] });
-  assertEquals((pickRowControl([del, c(4, { text: "Remove" })], o) as any).stop, "two_controls");
-  assertEquals((pickRowControl([menu, c(4, { text: "Actions" })], o) as any).stop, "two_controls");
-  assertEquals((pickRowControl([mute, c(4, {}), c(5, {})], o) as any).stop, "two_controls");
-  assertEquals((pickRowControl([copy, c(4, { text: "Regenerate" })], o) as any).stop, "no_delete_control");
-  assertEquals((pickRowControl([], o) as any).stop, "no_delete_control");
+  assertEquals((pickRowControl([del, c(4, { text: "Remove" })], o) as any).stop, "two-controls");
+  assertEquals((pickRowControl([menu, c(4, { text: "Actions" })], o) as any).stop, "two-controls");
+  assertEquals((pickRowControl([mute, c(4, {}), c(5, {})], o) as any).stop, "two-controls");
+  assertEquals((pickRowControl([copy, c(4, { text: "Regenerate" })], o) as any).stop, "opener-not-found");
+  assertEquals((pickRowControl([], o) as any).stop, "opener-not-found");
   // a disabled control is not pressed, and a bulk one is never a candidate
-  assertEquals((pickRowControl([{ ...del, disabled: true }], o) as any).stop, "no_delete_control");
-  assertEquals((pickRowControl([c(0, { text: "Delete all" })], o) as any).stop, "no_delete_control");
+  assertEquals((pickRowControl([{ ...del, disabled: true }], o) as any).stop, "opener-not-found");
+  assertEquals((pickRowControl([c(0, { text: "Delete all" })], o) as any).stop, "opener-not-found");
 });
 
 Deno.test('auto menu: the one delete item; "Delete all" is never it; none or two stop', () => {
@@ -128,8 +129,11 @@ Deno.test('auto menu: the one delete item; "Delete all" is never it; none or two
     2,
   );
   assertEquals((pickMenuItem([c(0, { text: "Revoke" })], o) as any).pick, 0);
-  assertEquals((pickMenuItem([c(0, { text: "Edit" }), c(1, { text: "Rename" })], o) as any).stop, "menu_no_delete");
-  assertEquals((pickMenuItem([c(0, { text: "Delete" }), c(1, { text: "Revoke" })], o) as any).stop, "two_controls");
+  assertEquals(
+    (pickMenuItem([c(0, { text: "Edit" }), c(1, { text: "Rename" })], o) as any).stop,
+    "menu-item-not-found",
+  );
+  assertEquals((pickMenuItem([c(0, { text: "Delete" }), c(1, { text: "Revoke" })], o) as any).stop, "two-controls");
 });
 
 Deno.test("auto confirm: the one delete-like button; a plain yes only when the layer is about a delete; cancel never", () => {
@@ -137,12 +141,15 @@ Deno.test("auto confirm: the one delete-like button; a plain yes only when the l
   const cancel = c(0, { text: "Cancel" }), del = c(1, { text: "Delete key" }), yes = c(2, { text: "Yes" });
   assertEquals((pickConfirm([cancel, del], { ...o, aboutDelete: true }) as any).pick, 1);
   assertEquals((pickConfirm([cancel, yes], { ...o, aboutDelete: true }) as any).pick, 2);
-  assertEquals((pickConfirm([cancel, yes], { ...o, aboutDelete: false }) as any).stop, "no_confirm");
-  assertEquals((pickConfirm([cancel, c(3, { text: "Save" })], { ...o, aboutDelete: true }) as any).stop, "no_confirm");
-  assertEquals((pickConfirm([del, c(3, { text: "Revoke" })], { ...o, aboutDelete: true }) as any).stop, "two_confirms");
+  assertEquals((pickConfirm([cancel, yes], { ...o, aboutDelete: false }) as any).stop, "confirm-not-found");
+  assertEquals(
+    (pickConfirm([cancel, c(3, { text: "Save" })], { ...o, aboutDelete: true }) as any).stop,
+    "confirm-not-found",
+  );
+  assertEquals((pickConfirm([del, c(3, { text: "Revoke" })], { ...o, aboutDelete: true }) as any).stop, "two-confirms");
   assertEquals(
     (pickConfirm([c(3, { text: "Delete all keys" }), cancel], { ...o, aboutDelete: true }) as any).stop,
-    "no_confirm",
+    "confirm-not-found",
   );
   assertEquals(kind({ text: "No, keep it" }), "cancel");
   assertEquals(kind({ text: "Don't delete" }), "cancel");
@@ -172,34 +179,34 @@ Deno.test('auto box: one "I understand" box is ticked; a box about other keys is
 
 // ------------------------------------------------------------------------------------------------ reason codes
 Deno.test("reason codes: a closed list; runRevoke's fixed sentences map onto it (both methods carry one)", () => {
-  assert(REVOKE_WHY.every((w) => /^[a-z_]+$/.test(w)));
-  assert(isRevokeWhy("no_delete_control") && !isRevokeWhy("page says hello"));
+  assert(REVOKE_WHY.every((w) => /^[a-z-]+$/.test(w)));
+  assert(isRevokeWhy("opener-not-found") && !isRevokeWhy("page says hello"));
   const cases: Array<[string, string, string | null, string]> = [
-    ["needs-human", "the key list did not load", "none", "list_not_loaded"],
+    ["needs-human", "the key list did not load", "none", "list-not-loaded"],
     [
       "needs-human",
       "the key is on the site's list but its row did not draw; nothing was pressed",
       "none",
-      "row_not_drawn",
+      "row-not-seen",
     ],
-    ["needs-human", "x", "tie", "tie"],
-    ["needs-human", "x", "ask", "ask"],
-    ["needs-human", "2 controls named Delete in the row, not one", "pick", "two_controls"],
-    ["needs-human", "0 controls named Delete in the row, not one", "pick", "no_delete_control"],
-    ["needs-human", "the row button selector matched 8 elements, not one", "pick", "two_controls"],
-    ["error", "the menu item Delete did not appear (the row control was pressed once)", "pick", "menu_no_delete"],
-    ["error", "no Delete key button (the row control was pressed once)", "pick", "no_confirm"],
+    ["needs-human", "x", "tie", "two-rows"],
+    ["needs-human", "x", "ask", "approval-needed"],
+    ["needs-human", "2 controls named Delete in the row, not one", "pick", "two-controls"],
+    ["needs-human", "0 controls named Delete in the row, not one", "pick", "opener-not-found"],
+    ["needs-human", "the row button selector matched 8 elements, not one", "pick", "two-controls"],
+    ["error", "the menu item Delete did not appear (the row control was pressed once)", "pick", "menu-item-not-found"],
+    ["error", "no Delete key button (the row control was pressed once)", "pick", "confirm-not-found"],
     [
       "refused",
       "the confirm dialog shows another key's name; nothing was confirmed (the row control was pressed once)",
       "pick",
-      "dialog_other_key",
+      "another-keys-row",
     ],
-    ["error", "the row is still on the page after the confirm", "pick", "still_there"],
-    ["unverified", "the keys list did not load again, so the delete could not be verified", "pick", "unverified"],
-    ["needs-login", "signed out", null, "signed_out"],
-    ["wrong-key", "x", "pick", "wrong_key"],
-    ["needs-human", "the key's row changed before the click; nothing was pressed", "pick", "row_changed"],
+    ["error", "the row is still on the page after the confirm", "pick", "still-there"],
+    ["unverified", "the keys list did not load again, so the delete could not be verified", "pick", "proof-unclear"],
+    ["needs-login", "signed out", null, "signed-out"],
+    ["wrong-key", "x", "pick", "wrong-key"],
+    ["needs-human", "the key's row changed before the click; nothing was pressed", "pick", "row-not-pinned"],
     ["refused", "revoke was not approved", "pick", "refused"],
     ["error", "something nobody wrote down", "pick", "other"],
   ];
@@ -208,12 +215,53 @@ Deno.test("reason codes: a closed list; runRevoke's fixed sentences map onto it 
 
 Deno.test("reason codes: the result's `why` goes into the dev test log's detail as a fixed word, and only a listed one", () => {
   T.begin("revoke");
-  T.noteResult({ status: "error", site: "mockdash", reason: "site_failed", why: "no_delete_control" });
-  assertEquals(T.notesForTests()?.why, "no_delete_control");
+  T.noteResult({ status: "error", site: "mockdash", reason: "site_failed", why: "opener-not-found" });
+  assertEquals(T.notesForTests()?.why, "opener-not-found");
   T.begin("revoke");
   T.noteResult({ status: "error", site: "mockdash", reason: "site_failed", why: "the page said: hello" });
   assertEquals(T.notesForTests()?.why ?? null, null);
   T.begin("none");
+});
+
+Deno.test("reason codes: every revoke line of the dev log carries one (why=<code>), a delete what proved it", () => {
+  assertEquals(T.revokeDetail("revoke", "error", { why: "opener-not-found" }), "why=opener-not-found");
+  assertEquals(T.revokeDetail("revoke", "needs_human", {}), "why=other");
+  assertEquals(T.revokeDetail("revoke", "ok", { proof: "list" }), "proof=list");
+  assertEquals(T.revokeDetail("revoke", "ok", {}), null);
+  assertEquals(T.revokeDetail("get", "error", {}), null);
+  assertEquals(whyOfHelper("revoke_unsupported"), "unsupported");
+  assertEquals(whyOfHelper("no_delete_regenerate_only"), "unsupported");
+  assertEquals(whyOfHelper("needs_playwright"), "needs-playwright");
+  assertEquals(whyOfHelper("not_approved"), "not-approved");
+  assertEquals(whyOfHelper("site_failed"), null);
+  T.begin("revoke");
+  T.noteResult({ status: "needs_human", site: "mockdash", reason: "revoke_unsupported" });
+  assertEquals(T.notesForTests()?.why, "unsupported");
+  T.begin("none");
+});
+
+Deno.test("revoke report: counts by reason and site from dev log lines, words and counts only", () => {
+  const lines = [
+    { target: "mockdash", action: "revoke", outcome: "error", detail: "why=opener-not-found" },
+    { target: "mockdash", action: "revoke", outcome: "error", detail: "why=opener-not-found" },
+    { target: "mockdash", action: "revoke", outcome: "ok", detail: "proof=list" },
+    { target: "otherdash", action: "revoke", outcome: "needs_human", kind: "match-tie", detail: "why=two-rows" },
+    { target: "otherdash", action: "revoke", outcome: "error", kind: "step-failed", detail: null },
+    { target: "otherdash", action: "revoke", outcome: "error", detail: "why=made up by a page" },
+    { target: "otherdash", action: "get", outcome: "ok" },
+  ];
+  const t = tally(lines);
+  assertEquals(Object.fromEntries(t.total), {
+    "opener-not-found": 2,
+    "ok (list)": 1,
+    "two-rows": 1,
+    "no code (step-failed)": 1,
+    "no code (error)": 1,
+  });
+  assertEquals(Object.fromEntries(t.bySite.get("mockdash")!), { "opener-not-found": 2, "ok (list)": 1 });
+  assert(table(t).includes("opener-not-found") && table(t).includes("mockdash x2"));
+  assertEquals(reasonOf({ action: "revoke", outcome: "ok" }), "ok (proof not logged)");
+  assertEquals(tally(lines, { site: "mockdash" }).bySite.size, 1);
 });
 
 // ------------------------------------------------------------------------------------------------ recipe formats
@@ -549,7 +597,7 @@ Deno.test("muse converter: with the row's controls recorded, the auto chooser is
   assert((fits.revoke as any).note.includes("picks the control the recording pressed"));
   const two = phasesFromRecording(REC([], { rowControls: [c(0, {}), c(1, {})], rowControl: 1 }), { revoke: "auto" });
   assertEquals(two.revoke, null);
-  assert(two.notes.some((n) => n.includes("method auto does not fit this site as recorded (two_controls)")));
+  assert(two.notes.some((n) => n.includes("method auto does not fit this site as recorded (two-controls)")));
   const wrong = phasesFromRecording(REC([], { rowControls: row, rowControl: 0 }), { revoke: "auto" });
   assertEquals(wrong.revoke, null);
 });

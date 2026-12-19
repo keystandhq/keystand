@@ -25,7 +25,7 @@ Measured 2026-12-12 in the native-prompt lab ([testing.md](testing.md#native-pro
      the run. On the Playwright runner, a recipe with `revoke.method: "auto"` (decided 2026-12-19) answers OK without
      that text, once, only when the confirm opened from the delete press made in our key's row and its message says
      delete, revoke or remove and not all, every or selected. Any other is Cancel and the revoke stops
-     (`native_prompt`).
+     (`native-prompt`).
    - `prompt`: Cancel, never filled. An unexpected one stops the run. One exception reads (never fills) it: a mints
      click with `capturePrompt` (engine 10, [recipes.md](recipes.md#recipe-format-lint-enforced)) arms the guard for
      that one click; the first `prompt` from a frame on the recipe's domains (https) has its default text kept as the
@@ -53,7 +53,7 @@ Measured 2026-12-12 in the native-prompt lab ([testing.md](testing.md#native-pro
    prompt, beforeunload, file-chooser, http-auth, error-page, dialog, unresponsive` (never page
    text). A stop at or after the create click gets the mint step's index, so it is "finish by hand", never retried. The
    helper turns it into `needs_human` (`action: "native-prompt"`, exit 2) with a plain message; `revoke` answers
-   `needs_human` with reason `native_prompt`. The popup's error line names the prompt.
+   `needs_human` with reason `native-prompt`. The popup's error line names the prompt.
 
 Costs: while a run's tab is guarded Chrome shows its "Keystand started debugging this browser" bar (it was shown before
 only for a trusted click). `Fetch` pauses each document request for one round trip to the service worker. Both end when

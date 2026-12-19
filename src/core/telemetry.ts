@@ -10,7 +10,7 @@
 // tests inject a transport (setTransportForTests). Nothing here may throw into a command: every entry point catches.
 import * as fs from "./fs.ts";
 import * as DL from "./devlog.ts";
-import { isRevokeWhy } from "./revoke_why.ts";
+import { isRevokeWhy, whyOfHelper } from "./revoke_why.ts";
 import { join } from "./path.ts";
 import { deps as latestDeps } from "./latest.ts";
 import { denoEnv, env, type EnvGet } from "./compat.ts";
@@ -180,6 +180,7 @@ export interface Notes {
   trace: S.Trace | null; // a browser run's page kinds, route, stop reason, timings and counts (S.cleanTrace)
   failedStep?: number | null; // the recipe step a failed run stopped at
   keyId?: string | null; // the result's ledger id: the maintainers' dev log only (devlog.ts), never in an event
+  proof?: string | null; // what proved a delete (request, check, list, unverified): the dev log only
   why?: string | null; // why a revoke stopped (revoke_why.ts, a closed list): the maintainers' dev log only
 }
 let cur: { action: string; notes: Notes } | null = null;
@@ -335,7 +336,10 @@ export function noteResult(res: unknown): void {
     }
     if (step === "mint" && delivered.length && (r.status === "ok" || r.status === "partial")) note({ delivered: true });
     if (typeof r.key_id === "string") cur.notes.keyId = r.key_id;
+    // why a revoke stopped: the runner's code, else the code for the helper's own reason; and what proved a delete
     if (isRevokeWhy(r.why)) cur.notes.why = r.why;
+    else if (r.status !== "ok" && whyOfHelper(r.reason)) cur.notes.why = whyOfHelper(r.reason);
+    if (["request", "check", "list", "unverified"].includes(r.proof)) cur.notes.proof = r.proof;
   } catch { /* telemetry never breaks a command */ }
 }
 
@@ -437,6 +441,18 @@ export function buildEvent(
   return S.eventProblem(e) === null ? e : null;
 }
 
+/** The dev log's `detail` for a revoke: `why=<code>` (src/core/revoke_why.ts, a closed list) when it did not delete,
+ * `proof=<what proved it>` when it did. Fixed words only. */
+export function revokeDetail(
+  action: string,
+  outcome: string,
+  n: { why?: string | null; proof?: string | null },
+): string | null {
+  if (action !== "revoke") return n.why ? `why=${n.why}` : null;
+  if (outcome === "ok") return n.proof ? `proof=${n.proof}` : n.why ? `why=${n.why}` : null;
+  return `why=${n.why ?? "other"}`;
+}
+
 /** The maintainers' dev log line for this command (devlog.ts: off unless the global config turns it on; local only,
  * whatever the telemetry setting). A command that names no site or store writes none. */
 async function devlogLine(c: Ctx, it: { action: string; notes: Notes }, code: number, ms: number, now: number) {
@@ -460,7 +476,8 @@ async function devlogLine(c: Ctx, it: { action: string; notes: Notes }, code: nu
     route: n.trace?.route ?? null,
     stop: n.trace?.stop ?? null,
     // why a revoke stopped: one fixed code (revoke_why.ts), both delete methods
-    ...(n.why ? { detail: `why=${n.why}` } : {}),
+    // every revoke line carries it: a failure its code ("other" when nothing more is known), a delete what proved it
+    ...(revokeDetail(it.action, outcomeOf(code), n) ? { detail: revokeDetail(it.action, outcomeOf(code), n) } : {}),
   });
 }
 

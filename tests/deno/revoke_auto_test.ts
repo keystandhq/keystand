@@ -209,7 +209,7 @@ const CASES: Case[] = [
     result: ok,
   },
   {
-    name: "three icons with no name, none of a known shape: two_controls, nothing pressed",
+    name: "three icons with no name, none of a known shape: two-controls, nothing pressed",
     body: table(
       theirs(),
       ours(
@@ -219,7 +219,7 @@ const CASES: Case[] = [
       ),
     ),
     presses: [],
-    result: "error:step-failed:two_controls",
+    result: "error:step-failed:two-controls",
   },
   {
     name:
@@ -310,14 +310,14 @@ const CASES: Case[] = [
     body: table(theirs(), ours(DEL)),
     o: { confirm: "native-other" },
     presses: ["click button.del:Delete@ours", "native false"],
-    result: "error:step-failed:native_prompt",
+    result: "error:step-failed:native-prompt",
   },
   {
-    name: "a dialog that names another key that is on the list: dialog_other_key, closed, nothing confirmed",
+    name: "a dialog that names another key that is on the list: another-keys-row, closed, nothing confirmed",
     body: table(theirs(), ours(DEL)),
     o: { dialogText: "Delete {other}? This cannot be undone." },
     presses: ["click button.del:Delete@ours", "escape"],
-    result: "error:revoke-refused:dialog_other_key",
+    result: "error:revoke-refused:another-keys-row",
   },
   {
     name: "hyperbolic: a dialog that shows our key's mask in another format is still ours: deleted",
@@ -327,10 +327,10 @@ const CASES: Case[] = [
     result: ok,
   },
   {
-    name: "our row has no control and the row beside it has one: no_delete_control, the neighbour never pressed",
+    name: "our row has no control and the row beside it has one: opener-not-found, the neighbour never pressed",
     body: table(theirs(), ours("")),
     presses: [],
-    result: "error:step-failed:no_delete_control",
+    result: "error:step-failed:opener-not-found",
   },
   {
     name: "a list built from plain boxes (no table): our box is the row, its Delete is pressed, the other box's never",
@@ -342,26 +342,26 @@ const CASES: Case[] = [
   },
   {
     name:
-      "the row's one unnamed control opens a rename dialog, not a delete: Escape, no_delete_control, no second press",
+      "the row's one unnamed control opens a rename dialog, not a delete: Escape, opener-not-found, no second press",
     body: table(
       theirs(`<button class=q data-act=rename>${BLOB(9)}</button>`),
       ours(`<button class=q data-act=rename>${BLOB(9)}</button>`),
     ),
     presses: ["click button.q:@ours", "escape"],
-    result: "error:step-failed:no_delete_control",
+    result: "error:step-failed:opener-not-found",
   },
   {
     name: "two rows show our name cut to its random part: a tie, nothing pressed",
     body: table(theirs(), tr("ours", "ks-k7f2-…", "sk-...zzzz", DEL), tr("twin", "ks-k7f2-…", "sk-...yyyy", DEL)),
     presses: [],
-    result: "error:match-tie:tie",
+    result: "error:match-tie:two-rows",
   },
   {
     name: "only another key's row that merely starts like ours: a low-probability match asks, nothing pressed",
     body: table(tr("theirs", "keystand-demo-key-2", "sk-...aaaa", DEL)),
     args: { name: "keystand-demo-key" },
     presses: [],
-    result: "error:confirm-match:ask",
+    result: "error:confirm-match:approval-needed",
   },
   {
     name: 'a select-all box and a "Delete selected" toolbar are never touched; our row\'s own Delete is used',
@@ -374,20 +374,20 @@ const CASES: Case[] = [
     result: ok,
   },
   {
-    name: "a regenerate button is never a delete: a row with only Regenerate stops with no_delete_control",
+    name: "a regenerate button is never a delete: a row with only Regenerate stops with opener-not-found",
     body: table(
       theirs(),
       ours(`<button class=rg data-act=del>Regenerate</button><button class=rs data-act=del>Reset</button>`),
     ),
     presses: [],
-    result: "error:step-failed:no_delete_control",
+    result: "error:step-failed:opener-not-found",
   },
   {
     name: 'proof: a reload that draws a keys page with no row and no "empty" words proves nothing: pressed, unverified',
     body: table(ours(DEL)),
     o: { after: "bare" },
     presses: ["click button.del:Delete@ours", "click button#cf:Delete"],
-    result: "unverified:unverified",
+    result: "unverified:proof-unclear",
   },
   {
     name: "verify (revoke.verify, Muse's own check): the list page loaded again, drawn, our key absent: the list proof",
@@ -403,7 +403,7 @@ const CASES: Case[] = [
     result: ok,
   },
   {
-    name: "verify: the row left the page and is there again when the list is loaded: still_there, never called deleted",
+    name: "verify: the row left the page and is there again when the list is loaded: still-there, never called deleted",
     body: table(theirs(), ours(DEL)),
     o: { after: "back" },
     args: {
@@ -413,7 +413,7 @@ const CASES: Case[] = [
       }],
     },
     presses: ["click button.del:Delete@ours", "click button#cf:Delete"],
-    result: "error:step-failed:still_there",
+    result: "error:step-failed:still-there",
   },
   {
     name: "verify: the list never draws after the load: no proof, pressed, unverified",
@@ -426,7 +426,7 @@ const CASES: Case[] = [
       }],
     },
     presses: ["click button.del:Delete@ours", "click button#cf:Delete"],
-    result: "unverified:unverified",
+    result: "unverified:proof-unclear",
   },
   {
     name: 'verify: a toast alone ("API key deleted") is not a proof: pressed, unverified',
@@ -434,7 +434,7 @@ const CASES: Case[] = [
     o: { after: "bare", toast: true },
     args: { verify: [{ action: "expect-text", text: "API key deleted" }] },
     presses: ["click button.del:Delete@ours", "click button#cf:Delete"],
-    result: "unverified:unverified",
+    result: "unverified:proof-unclear",
   },
   {
     name: "verify: the toast, then the list loaded again without our key, one row fewer: the list proof",
@@ -461,7 +461,7 @@ const CASES: Case[] = [
       }],
     },
     presses: ["click button.del:Delete@ours", "click button#cf:Delete"],
-    result: "unverified:unverified",
+    result: "unverified:proof-unclear",
   },
   {
     name: "one method per recipe: method auto with a named control is refused, nothing pressed",

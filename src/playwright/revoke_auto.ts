@@ -68,18 +68,18 @@ export const NAMED_METHOD_FIELDS = [
 ] as const;
 
 const SENTENCE: Record<string, string> = {
-  list_not_loaded: "the key list did not load",
-  row_not_drawn: "the key is on the site's list but its row did not draw",
-  no_delete_control: "our key's row has no control that deletes it",
-  two_controls: "two controls in our key's row could be the delete, not one",
-  menu_no_delete: "the row's menu holds no single delete item",
-  no_confirm: "no confirm could be pressed in what opened",
-  two_confirms: "two buttons in what opened could be the confirm, not one",
-  dialog_other_key: "the confirm names another key that is on the list",
-  still_there: "the row is still on the keys list after the confirm",
-  native_prompt: "a native prompt that is not a delete question was cancelled",
-  row_changed: "the key's row changed before the click",
-  off_domain: "the page left the recipe's domains",
+  "list-not-loaded": "the key list did not load",
+  "row-not-seen": "the key is on the site's list but its row did not draw",
+  "opener-not-found": "our key's row has no control that deletes it",
+  "two-controls": "two controls in our key's row could be the delete, not one",
+  "menu-item-not-found": "the row's menu holds no single delete item",
+  "confirm-not-found": "no confirm could be pressed in what opened",
+  "two-confirms": "two buttons in what opened could be the confirm, not one",
+  "another-keys-row": "the confirm names another key that is on the list",
+  "still-there": "the row is still on the keys list after the confirm",
+  "native-prompt": "a native prompt that is not a delete question was cancelled",
+  "row-not-pinned": "the key's row changed before the click",
+  "off-domain": "the page left the recipe's domains",
   refused: "the recipe is not well formed for method auto",
   other: "the revoke did not finish",
 };
@@ -221,7 +221,7 @@ export async function revokeAuto(page0: RevokePage, engine: string, a: RevokeArg
     // ---------------------------------------------------------------- 1. the list
     await reach(a.url);
     await wait(1500);
-    if (!onDomain(page.url())) return stop("revoke-refused", "off_domain");
+    if (!onDomain(page.url())) return stop("revoke-refused", "off-domain");
     let rows: PageRow[] = [];
     const blank = (r: PageRow) => !r.text.trim() || /^[\s.…•\-]*$|^loading\W*$/i.test(r.text.trim());
     let d = decide([], known);
@@ -234,11 +234,11 @@ export async function revokeAuto(page0: RevokePage, engine: string, a: RevokeArg
       last = sig;
       await wait(300);
     }
-    if (rows.some(blank)) return stop("match-none", "list_not_loaded");
+    if (rows.some(blank)) return stop("match-none", "list-not-loaded");
     if (await callEngine<boolean>(page0, engine, "looksLikeLogin", null).catch(() => false)) {
       return {
         error: "Got sent to a login page mid-flow",
-        errorInfo: { kind: "needs-login", step: null, action: "revoke", why: "signed_out" },
+        errorInfo: { kind: "needs-login", step: null, action: "revoke", why: "signed-out" },
       };
     }
     let ev = await evidence(page, rows);
@@ -249,7 +249,7 @@ export async function revokeAuto(page0: RevokePage, engine: string, a: RevokeArg
       display: null,
       rowText: null,
       by: by ?? "finder",
-      why: "no_row",
+      why: "row-not-found",
     });
     if (d.action === "none") {
       // the list's own answers decide first (docs/revoke-simple.md): without ours = gone; with ours = a row that is late
@@ -262,7 +262,7 @@ export async function revokeAuto(page0: RevokePage, engine: string, a: RevokeArg
         d = decide(ev, known);
         lv = await tracer.settled();
       }
-      if (d.action === "none" && lv === "ours") return stop("match-none", "row_not_drawn");
+      if (d.action === "none" && lv === "ours") return stop("match-none", "row-not-seen");
     }
     if (d.action === "none") {
       // no row looks like our key: already gone only if this IS the keys list, drawn (it says it is empty, or a row of it
@@ -282,10 +282,10 @@ export async function revokeAuto(page0: RevokePage, engine: string, a: RevokeArg
       if (await drawn() && (await wait(1500), rows = await collect(), ev = await evidence(page, rows), await drawn())) {
         if (decide(ev, known).action === "none") return gone();
       }
-      return stop("match-none", "list_not_loaded");
+      return stop("match-none", "list-not-loaded");
     }
     if (d.action === "tie") {
-      return stop("match-tie", "tie", {
+      return stop("match-tie", "two-rows", {
         candidates: d.candidates.map((c) => words(rows.find((r) => r.n === c.index)?.text ?? "")),
       });
     }
@@ -299,12 +299,12 @@ export async function revokeAuto(page0: RevokePage, engine: string, a: RevokeArg
     };
     if (!d.clear && !a.sure) {
       return {
-        ...stop("confirm-match", "ask"),
+        ...stop("confirm-match", "approval-needed"),
         error: "Not deleted: the best row is a low-probability match; are you sure",
       };
     }
     let row = rows.find((r) => r.n === chosen.index);
-    if (!row) return stop("match-none", "list_not_loaded");
+    if (!row) return stop("match-none", "list-not-loaded");
 
     // ---------------------------------------------------------------- 2. the control in our row
     /** Hover our row, list its controls, and ask each one that says nothing for its tooltip (a hover is not a press). */
@@ -346,13 +346,13 @@ export async function revokeAuto(page0: RevokePage, engine: string, a: RevokeArg
       !nowRow || nowRow.n !== row.n || rowStable(nowRow.text) !== rowStable(row.text) ||
       (nd.action === "pick" && !nd.clear && !a.sure)
     ) {
-      return stop("step-failed", "row_changed");
+      return stop("step-failed", "row-not-pinned");
     }
     row = nowRow;
     const pick = pickRowControl(await readRow(row.n), opts);
     seenNames = pick.names;
     if ("stop" in pick || pick.tier !== first.tier || pick.pick !== first.pick) {
-      return stop("step-failed", "row_changed");
+      return stop("step-failed", "row-not-pinned");
     }
 
     const rowsBefore = rows.length;
@@ -386,11 +386,11 @@ export async function revokeAuto(page0: RevokePage, engine: string, a: RevokeArg
     };
 
     // ---------------------------------------------------------------- 3. press once, then only what the press opened
-    if (!await ev1(markBefore, row.n)) return stop("step-failed", "row_changed");
+    if (!await ev1(markBefore, row.n)) return stop("step-failed", "row-not-pinned");
     if (!await press(`[data-ks-row="${row.n}"] [data-ks-ctl="${pick.pick}"]`)) return stop("step-failed", "other");
     let lay = await settle();
-    if (!onDomain(page.url())) return stop("revoke-refused", "off_domain");
-    if ((answer as string) === "other") return stop("step-failed", "native_prompt");
+    if (!onDomain(page.url())) return stop("revoke-refused", "off-domain");
+    if ((answer as string) === "other") return stop("step-failed", "native-prompt");
     /** our press was (or opened) a delete: only then is a plain yes / ok / confirm a confirm */
     let about = pick.tier === "delete" || (answer as string) === "accepted";
     let confirmed = (answer as string) === "accepted";
@@ -400,7 +400,7 @@ export async function revokeAuto(page0: RevokePage, engine: string, a: RevokeArg
     };
 
     if (!about) {
-      if (!lay.open) return await notADelete(pick.tier === "menu" ? "menu_no_delete" : "no_delete_control");
+      if (!lay.open) return await notADelete(pick.tier === "menu" ? "menu-item-not-found" : "opener-not-found");
       const items = await layerControls() as Ctl[];
       seenNames = items.map((c) => classify(c, opts).name);
       const kinds = items.map((c) => classify(c, opts).kind);
@@ -408,22 +408,22 @@ export async function revokeAuto(page0: RevokePage, engine: string, a: RevokeArg
       if (dialogish) {
         // the control opened a dialog straight away: it has to be a delete's, or it is closed and the revoke stops
         if (!saysDelete(lay.text, opts) && !kinds.includes("delete")) {
-          return await notADelete(pick.tier === "menu" ? "menu_no_delete" : "no_delete_control");
+          return await notADelete(pick.tier === "menu" ? "menu-item-not-found" : "opener-not-found");
         }
         about = true;
       } else {
         const item = pickMenuItem(items, opts);
         if ("stop" in item) {
           return await notADelete(
-            item.stop === "menu_no_delete" && pick.tier === "opener" ? "no_delete_control" : item.stop,
+            item.stop === "menu-item-not-found" && pick.tier === "opener" ? "opener-not-found" : item.stop,
           );
         }
-        if (!await ev1(markBefore, row.n)) return stop("step-failed", "row_changed");
+        if (!await ev1(markBefore, row.n)) return stop("step-failed", "row-not-pinned");
         if (!await press(`[data-ks-lay="${item.pick}"]`)) return stop("step-failed", "other");
         about = true;
         lay = await settle();
-        if (!onDomain(page.url())) return stop("revoke-refused", "off_domain");
-        if ((answer as string) === "other") return stop("step-failed", "native_prompt");
+        if (!onDomain(page.url())) return stop("revoke-refused", "off-domain");
+        if ((answer as string) === "other") return stop("step-failed", "native-prompt");
         if ((answer as string) === "accepted") confirmed = true;
       }
     }
@@ -432,22 +432,22 @@ export async function revokeAuto(page0: RevokePage, engine: string, a: RevokeArg
     if (lay.open && !confirmed) {
       if (lay.otherKey) {
         await escape();
-        return stop("revoke-refused", "dialog_other_key");
+        return stop("revoke-refused", "another-keys-row");
       }
       let btns = await layerControls() as Ctl[];
       seenNames = btns.map((c) => classify(c, opts).name);
       let cp = pickConfirm(btns, { ...opts, aboutDelete: about });
       const isConfirm = lay.dialog || lay.fields > 0 || btns.some((c) => classify(c, opts).kind === "cancel");
-      if ("stop" in cp && (isConfirm || cp.stop === "two_confirms")) {
+      if ("stop" in cp && (isConfirm || cp.stop === "two-confirms")) {
         await escape();
         return stop("step-failed", cp.stop);
       }
       if ("pick" in cp) {
-        if (lay.fields > 1) return await notADelete("no_confirm");
+        if (lay.fields > 1) return await notADelete("confirm-not-found");
         if (lay.fields === 1 && (cp.disabled || /\b(type|typing|enter)\b/i.test(lay.text))) {
           // typed only into the one field of the dialog our press opened: our key's name, or the word the dialog quotes
           const word = typedWord(lay, label, a.confirmValue ?? null);
-          if (!word) return await notADelete("no_confirm");
+          if (!word) return await notADelete("confirm-not-found");
           await loc("[data-ks-lay-field]").fill(word, { timeout: 8000 });
           await wait(300);
         }
@@ -466,7 +466,7 @@ export async function revokeAuto(page0: RevokePage, engine: string, a: RevokeArg
         cp = pickConfirm(btns, { ...opts, aboutDelete: about });
         if ("stop" in cp || cp.disabled) {
           await escape();
-          return stop("step-failed", "stop" in cp ? cp.stop : "no_confirm");
+          return stop("step-failed", "stop" in cp ? cp.stop : "confirm-not-found");
         }
         if (
           !await ev1(markBefore, row.n)
@@ -474,16 +474,22 @@ export async function revokeAuto(page0: RevokePage, engine: string, a: RevokeArg
         if (!await press(`[data-ks-lay="${cp.pick}"]`)) return stop("step-failed", "other");
         confirmed = true;
         lay = await settle();
-        if (!onDomain(page.url())) return stop("revoke-refused", "off_domain");
+        if (!onDomain(page.url())) return stop("revoke-refused", "off-domain");
       }
     }
 
     // ---------------------------------------------------------------- 4. the proof (revoke_proof.ts; nothing is pressed)
     await wait(1200);
-    if ((answer as string) === "other") return stop("step-failed", "native_prompt");
+    if ((answer as string) === "other") return stop("step-failed", "native-prompt");
     const out = { display: row.display, rowText: null, by: chosen.by, found: foundR };
     const done = (proof: "request" | "list"): RevokeOutcome => ({ revoked: true, proof, ...out });
     let seenText = "";
+    // nothing proved it, and the page said an email has to be answered first: its own code (fixed words, never the text)
+    const unclear = (): RevokeWhy =>
+      /\b(check|sent|confirm\w*|verif\w*)\b[^.]{0,60}\b(e-?mail|inbox)\b|\b(e-?mail|inbox)\b[^.]{0,60}\b(confirm\w*|verif\w*|link)\b/i
+          .test(seenText)
+        ? "email-confirm-pending"
+        : "proof-unclear";
     const present = async () => {
       seenText = (seenText + " " + (await ev1(pageLook, { ours }).catch(() => ({ text: "" }))).text).slice(-6000);
       rows = await collect(true);
@@ -498,11 +504,11 @@ export async function revokeAuto(page0: RevokePage, engine: string, a: RevokeArg
     if (watch.verdict() === "wrong-key") {
       return {
         error: "Not confirmed: the delete request named a different key than ours; a person must look",
-        errorInfo: { kind: "wrong-key", step: null, action: "revoke", why: "wrong_key", found: foundR },
+        errorInfo: { kind: "wrong-key", step: null, action: "revoke", why: "wrong-key", found: foundR },
       };
     }
     if (watch.verdict() === "ok") return done("request");
-    if (there) return stop("step-failed", confirmed || pick.tier === "delete" ? "still_there" : "no_confirm");
+    if (there) return stop("step-failed", confirmed || pick.tier === "delete" ? "still-there" : "confirm-not-found");
 
     // (c) the list, loaded again, drawn, without our row.
     let verifying = false;
@@ -613,14 +619,14 @@ export async function revokeAuto(page0: RevokePage, engine: string, a: RevokeArg
         } else verdict = "unknown";
         if (verdict !== "gone") break;
       }
-      if (verdict === "there") return stop("step-failed", "still_there");
+      if (verdict === "there") return stop("step-failed", "still-there");
       if (verdict === "gone" && decisive) return done("list");
-      return { revoked: false, unverified: true, proof: "unverified", why: "unverified", ...out };
+      return { revoked: false, unverified: true, proof: "unverified", why: unclear(), ...out };
     }
     let proved = await reloadProof(listUrl, 16);
-    if (proved === "there") return stop("step-failed", "still_there");
+    if (proved === "there") return stop("step-failed", "still-there");
     if (proved === "gone" || liveGone) return done("list");
-    return { revoked: false, unverified: true, proof: "unverified", why: "unverified", ...out };
+    return { revoked: false, unverified: true, proof: "unverified", why: unclear(), ...out };
   } catch (e) {
     const m = String((e as Error)?.message ?? e).replace(/\s+/g, " ").slice(0, 160);
     return { ...stop("step-failed", "other"), error: `Not deleted: ${m}${pressed()}` };

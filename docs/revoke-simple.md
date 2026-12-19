@@ -41,7 +41,7 @@ longer name", "keys list did not load again", "match_none" for keys already gone
    - (a) **request**: the runner watches (memory only; bodies are never kept) the network request the press made. A 2xx
      answer to a DELETE, POST, PATCH or PUT on the recipe's own domains whose URL or body names OUR site id, our whole
      name or the random part of the name we made = the server confirmed the delete. A 2xx DELETE that names another
-     key's id and not ours is the wrong key: the answer is `needs_human` (`wrong_key`), nothing deleted.
+     key's id and not ours is the wrong key: the answer is `needs_human` (`wrong-key`), nothing deleted.
    - (b) **check**: right after, the helper checks the stored key with the recipe's check. 401/403 = dead. A 2xx = the
      key still works = **failure** (`key_still_valid`): reported, never retried, the stores and the ledger row are kept.
      (b) saying valid beats (a) and (c).
@@ -153,6 +153,15 @@ above. What changes is who names the controls: the engine, not the recipe.
   instead, read-only, and are route (c): all must hold, and our key must have been looked for on a page loaded after the
   press. There, a keys page that drew without our key's name anywhere counts as the list without our row. A toast alone
   proves nothing; a list that did not draw proves nothing.
+- Reason codes (`src/core/revoke_why.ts`, a closed list, both methods): `list-not-loaded`, `row-not-seen`,
+  `row-not-found`, `two-rows`, `approval-needed`, `opener-not-found`, `two-controls`, `menu-item-not-found`,
+  `confirm-not-found`, `two-confirms`, `another-keys-row`, `still-there`, `proof-unclear`, `email-confirm-pending`,
+  `native-prompt`, `row-not-pinned`, `signed-out`, `off-domain`, `refused`, `wrong-key`, `not-approved`, `unsupported`,
+  `needs-playwright`, `other`. A revoke that did not delete carries one as `why` in `keystand revoke --json` (a last
+  line "reason code: ..." for a person) and as `why=<code>` in the dev test log's `detail`; one that did delete logs
+  `proof=<request|check|list>`. `deno run -A tools/revoke_report.ts [--since DATE]
+  [--site NAME] [--json]` prints the
+  counts by reason and site from that log (words and counts only).
 - Not in auto yet: `goneStatus` rows (a row that stays, marked revoked), `mode: "page"`, several pages (`rowOpen`,
   `after`), `expire`. Those sites keep the named method.
 

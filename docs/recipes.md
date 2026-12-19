@@ -391,9 +391,9 @@ bulk word), `confirmType` (a fixed word the dialog wants), `nativeConfirm`, `ver
 
 `deno run -A tools/muse_to_phases.ts <recording.jsonl> <site>` writes a Muse recording's delete this way
 (`--named-revoke` for the old form). The extension answers `needs_human`, reason `needs_playwright`, before any job.
-Every stop carries one reason code from a closed list (`src/core/revoke_why.ts`: `no_delete_control`, `two_controls`,
-`menu_no_delete`, `no_confirm`, `dialog_other_key`, `still_there`, `unverified`, ...), for both methods, in the result's
-`why` and the dev test log.
+Every stop carries one reason code from a closed list (`src/core/revoke_why.ts`: `opener-not-found`, `two-controls`,
+`menu-item-not-found`, `confirm-not-found`, `another-keys-row`, `still-there`, `proof-unclear`, `email-confirm-pending`,
+...), for both methods, in the result's `why` and the dev test log.
 
 ### A revoke through several pages
 
