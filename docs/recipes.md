@@ -225,7 +225,7 @@ Sites without one still work as they are.
   only, for icon-only delete controls; it must match exactly one element; then `rowButton` is optional. `rowText`: how a
   row shows our key when the page has no masked display, `{label}` plus one `{lastN}` (N 3-8), e.g. OpenRouter's
   `"{label}({last3})"`; the helper fills it), `check.hint` (a plain phrase of at most 100 characters: how a recording
-  saw the key work; documentation only), `account ({page} | {url, field})`, and free text `note`/`docs` (stripped from
+  saw the key work; documentation only), `check.rejectedIf` (plain text, 3-60 characters: a 2xx answer whose first 8 KB carry it counts as the key refused, for an API that never answers 401, such as Railway's GraphQL `"Not Authorized"`; read by the helper's check only, ungated: an older client counts the 2xx as valid, as before), `account ({page} | {url, field})`, and free text `note`/`docs` (stripped from
   the feed). `revoke.confirmType` (engine 7): `"{label}"` or `"{siteLabel}"` (both the name the site shows, i.e. the
   label at creation, even after a local `keystand label` rename), one word of letters (≤ 20) or the fixed words the
   dialog asks for (up to six words of letters, ≤ 40 characters: Gladia's `revoke API key`), typed into the confirm

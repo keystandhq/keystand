@@ -13,7 +13,7 @@ import {
   preExpandForExtension,
 } from "../../src/helper/check.ts";
 import { checkUrlTemplateOk } from "../../src/core/ceiling.ts";
-import { checkVarsProblems } from "../../src/core/recipe/lint_v1.ts";
+import { checkVarsProblems, lintV1 } from "../../src/core/recipe/lint_v1.ts";
 import { readCheckVars, readFromUrl, readNear } from "../../src/playwright/checkvars.ts";
 import { planRecipe } from "../../src/playwright/plan.ts";
 
@@ -367,4 +367,40 @@ Deno.test("readNear: a table header 'Public Key | Secret Key' before the dialog 
   const m = "pk-lf-[A-Za-z0-9-]{20,60}";
   const text = `Note\nPublic Key\nSecret Key\nks-test\n\nSecret Key\nsk-lf-made-up\nPublic Key\n${pk}\nHost`;
   assertEquals(readNear(text, "Public Key", m), pk);
+});
+
+Deno.test("check.rejectedIf: a 2xx whose body carries the refusal is rejected (Railway's GraphQL 200 'Not Authorized')", async () => {
+  const RAILWAY = {
+    site: "railway",
+    domains: ["railway.com", "railway.app", "backboard.railway.app"],
+    check: {
+      url: "https://backboard.railway.app/graphql/v2",
+      method: "POST",
+      body: '{"query":"query { me { id } }"}',
+      rejectedIf: "Not Authorized",
+    },
+  };
+  const answer = (body: string, status = 200) =>
+    (() => Promise.resolve(new Response(body, { status }))) as unknown as typeof fetch;
+  const refused = '{"errors":[{"message":"Not Authorized","path":["me"]}],"data":null}';
+  assertEquals(await checkKey(RAILWAY, "made-up-1", answer(refused)), false);
+  assertEquals(await checkKey(RAILWAY, "made-up-1", answer('{"data":{"me":{"id":"u1"}}}')), true);
+  assertEquals(await checkKey(RAILWAY, "made-up-1", answer("", 401)), false);
+  assertEquals(await checkKey(RAILWAY, "made-up-1", answer("", 500)), null);
+  // without the field a 2xx stays valid, as before
+  const { rejectedIf: _, ...plain } = RAILWAY.check;
+  assertEquals(await checkKey({ ...RAILWAY, check: plain }, "made-up-1", answer(refused)), true);
+  // lint: plain words only, never a placeholder
+  const lintOf = (rejectedIf: unknown) =>
+    lintV1({
+      site: "railway",
+      domains: RAILWAY.domains,
+      startUrl: "https://railway.com/account/tokens",
+      steps: [],
+      check: { ...plain, rejectedIf },
+    })[0].filter((e: string) => e.startsWith("check."));
+  assertEquals(lintOf("Not Authorized"), []);
+  assert(lintOf("{key}").length > 0);
+  assert(lintOf("").length > 0);
+  assert(lintOf(5).length > 0);
 });

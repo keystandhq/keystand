@@ -361,6 +361,9 @@ export const UNGATED: string[] = [
   "check.vars",
   // documentation only (how a recording saw the key work): no engine and no check reads it
   "check.hint",
+  // read by the helper's check only (its host is on CHECK_HOSTS); an engine that doesn't know it counts the 2xx as
+  // valid, which is how every client answered before the field, so nothing is mis-run
+  "check.rejectedIf",
   "revoke.openVia",
   "revoke.listSelector",
   // v1 step fields every engine reads (action itself is core; a value gate may still apply)
