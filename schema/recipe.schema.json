@@ -485,6 +485,15 @@
               "minLength": 1,
               "maxLength": 100,
               "description": "Anchored regex (textRe rules): a short block of the revoke page must match it in full (mode page, engine 12)"
+            },
+            "rowOpen": {
+              "type": "object"
+            },
+            "after": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
             }
           }
         },
@@ -663,6 +672,15 @@
               "minLength": 1,
               "maxLength": 100,
               "description": "Anchored regex (textRe rules): a short block of the revoke page must match it in full (mode page, engine 12)"
+            },
+            "rowOpen": {
+              "type": "object"
+            },
+            "after": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
             }
           },
           "required": [
