@@ -853,7 +853,8 @@ Deno.test("an id a UI library made up is never a selector: the field's placehold
   ]);
   const fill = p.create.find((s) => s.action === "fill")!;
   assert(!/mantine/.test(fill.selector ?? ""), fill.selector ?? "");
-  assertEquals(fill.selector, '[placeholder^="Enter a"]');
+  // the first 19 characters end a word ("Enter a descriptive", then a space): the whole of them is the prefix
+  assertEquals(fill.selector, '[placeholder^="Enter a descriptive"]');
 });
 
 Deno.test("a wordless delete icon in our row, then a dialog button that says more than the verb: the icon is the row's control, the button the confirm (Soniox)", () => {

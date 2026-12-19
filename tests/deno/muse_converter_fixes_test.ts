@@ -234,3 +234,73 @@ Deno.test("a name of only zero-width characters is no name: attributes find the 
     assertEquals(p.create.find((s) => s.mints)?.text, "Create");
   }
 });
+
+// Three shapes from Muse runs of 2026-12-19 (words only, no real ids): Jupiter's look around through "Members", NocoDB's long
+// test id on the row's action button, Windmill's guide selector on a made-up element id.
+Deno.test("a navigation press into a risky area is left out, said; the way on stays (Jupiter shape)", () => {
+  const p = phasesFromRecording(
+    recording([]).flatMap((r, i) =>
+      i === 1
+        ? [st({ text: "Members", role: "link", page: "app.example.dev/team", after: "app.example.dev/members" }), r]
+        : [r]
+    ),
+  );
+  const words = [...p.onboarding, ...p.create].map((s) => s.text);
+  assert(!words.includes("Members"), words.join(","));
+  assert(words.includes("API Keys"), words.join(","));
+  assert(p.notes.some((n) => n.includes("'Members'") && n.includes("risky area")), p.notes.join(" | "));
+});
+
+Deno.test("destructive wording on the way to the mint is never dropped by the converter (the lint refuses it)", () => {
+  const p = phasesFromRecording(recording([]).flatMap((r, i) => i === 1 ? [st({ text: "Delete project" }), r] : [r]));
+  assert([...p.onboarding, ...p.create].some((s) => s.text === "Delete project"));
+});
+
+Deno.test("a long test id is cut at a word boundary, keeping the whole first 19 characters when they end a word (NocoDB shape)", () => {
+  const p = phasesFromRecording(recording([
+    st({ text: "Done" }),
+    st({
+      text: "",
+      row: L,
+      objective: "delete_key",
+      el: { tag: "button", testid: "nc-token-row-action-icon", inRow: L },
+    }),
+    st({ text: "Delete", role: "menuitem", row: L }),
+    st({ text: "Delete Token", el: { tag: "button", inDialog: true } }),
+  ]));
+  assertEquals(p.revoke?.rowButtonSelector, '[data-testid^="nc-token-row-action"]');
+});
+
+Deno.test("the guide's selector on a made-up element id is not kept (Windmill shape)", () => {
+  const nav = (selector: string) =>
+    phasesFromRecording(
+      recording([]).flatMap((r, i) =>
+        i === 1
+          ? [
+            st({
+              text: "",
+              role: "menuitem",
+              selector,
+              selectorOk: "ok",
+              el: { tag: "button", id: selector.slice(1) },
+            }),
+            r,
+          ]
+          : [r]
+      ),
+    );
+  const made = nav("#U9xTgh1Iio");
+  assert(![...made.onboarding, ...made.create].some((s) => s.selector === "#U9xTgh1Iio"));
+  const named = nav("#account-menu");
+  assert([...named.onboarding, ...named.create].some((s) => s.selector === "#account-menu"));
+});
+
+Deno.test("the revoke note names our key {label}, never this run's key name (Naga, Edgee shape)", () => {
+  const p = phasesFromRecording(recording([
+    st({ text: "Done" }),
+    st({ text: `Actions for ${L}`, row: L, el: { tag: "button", inRow: L } }),
+    st({ text: "Delete", role: "menuitem", row: L }),
+    st({ text: "Delete", el: { tag: "button", inDialog: true } }),
+  ]));
+  assert(!JSON.stringify(p).includes(L), JSON.stringify(p.revoke));
+});
