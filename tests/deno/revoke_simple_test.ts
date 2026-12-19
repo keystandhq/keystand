@@ -392,6 +392,36 @@ pwTest({
 });
 
 pwTest({
+  name: "simple revoke: edgee: the live list keeps the row after the confirm, a reload shows it gone: revoked",
+  ignore: !HAVE,
+  async fn() {
+    // the site deletes the key but redraws its list only on a load (1.0.46: 'still on the page after the confirm')
+    const html = fake([["theirs", "production"], ["ours", NAME]]).replace(
+      "document.querySelector('tr[data-k=\"'+cur+'\"]').remove(); sync();",
+      "",
+    );
+    assert(!html.includes(".remove(); sync(); if"), "the fixture's live removal was taken out");
+    const { out, pressed } = await run(html);
+    assert("revoked" in out && out.revoked, JSON.stringify(out));
+    assertEquals(pressed, "ours,");
+  },
+});
+
+pwTest({
+  name: "simple revoke: the live list keeps the row and a reload still shows it: a failure, never 'revoked'",
+  ignore: !HAVE,
+  async fn() {
+    const html = fake([["theirs", "production"], ["ours", NAME]]).replace(
+      "document.querySelector('tr[data-k=\"'+cur+'\"]').remove(); sync();",
+      "",
+    ).replace("if (gone.includes(r.dataset.k)) r.remove();", "");
+    const { out, pressed } = await run(html);
+    assert(!("revoked" in out && out.revoked) && !("unverified" in out && out.unverified), JSON.stringify(out));
+    assertEquals(pressed, "ours,");
+  },
+});
+
+pwTest({
   name: "simple revoke: linear: the row's words arrive 700 ms after the row: scored on the name, no question",
   ignore: !HAVE,
   async fn() {
