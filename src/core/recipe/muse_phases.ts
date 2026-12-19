@@ -235,7 +235,20 @@ function termsOf(rows: RecRow[]): SignUpTerms | null {
 export function phasesFromRecording(rows: RecRow[]): MusePhases {
   const label = rows.find((r) => r.kind === "run")?.label ?? "";
   // an address carries the account's own ids (/o/<uuid>/keys): pages end up in notes, and the lint refuses them there
+  const out_notes: string[] = [];
   let steps = rows.filter((r) => r.kind === "step").map((r) => r.page ? { ...r, page: anyAccount(r.page) } : r);
+  // A control named with the person's email (the account menu: "R Jane Doe jane@example.com") is another name on every
+  // account and must never reach a recipe: its words go, and it is found by its own attributes or left out, said.
+  const EMAIL = /[^\s@]+@[^\s@]+\.[a-z]{2,}/i;
+  steps = steps.map((r, i) => {
+    if (!r.text || !EMAIL.test(r.text)) return r;
+    out_notes.push(
+      `step ${
+        i + 1
+      }, a control named with an email (the account menu) has no words kept: found by its attributes, else left out; check a replay`,
+    );
+    return { ...r, text: undefined };
+  });
   // a control named after the key ("Delete ks-muse-ab12") has another name on the next run
   const unnamed = (t: string) =>
     label ? unmask(t).replaceAll(label, "").replace(/["'“”‘’`]/g, "").replace(/\s+/g, " ").trim() : unmask(t);
@@ -268,6 +281,7 @@ export function phasesFromRecording(rows: RecRow[]): MusePhases {
     deleteAccount: { status: "not-offered", steps: [] },
     notes: retried,
   };
+  retried.push(...out_notes);
 
   // a create the site refused at first (it wanted a fresh sign-in, say) is in the recording twice: what led into the failed
   // attempt and out of it is not the recipe
