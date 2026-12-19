@@ -151,6 +151,28 @@ export function securityCheckPage(): boolean {
     .test(said);
 }
 
+/** In-page, read only: the site's own step after the provider that only a person can pass, a phone number or an SMS
+ * code to give (WorkOS Radar's "Enter your phone number" at /radar-challenge/send on Anchor Browser, Blaxel's
+ * /sms-challenge, 2026-12-19). Such a page shows no sign-in button and holds still, so it used to read as "signed in";
+ * the keys page then sent the run round the sign-in again, and it ended "needs-login" with the real reason hidden.
+ * A split code group's boxes are often type=tel: they are a code, not a phone number. Nothing is read from a field. */
+export function phoneStepPage(): boolean {
+  const shown = (e: Element) => e.getClientRects().length > 0;
+  if (/(^|[\/_-])(sms|phone)[-_]?(challenge|verif[a-z]*|code)([\/_-]|$)/i.test(location.pathname)) return true;
+  const boxes = Array.from(
+    document.querySelectorAll("input[type=tel], input[autocomplete^=tel], input[name*=phone i], input[id*=phone i]"),
+  ).filter(shown) as HTMLInputElement[];
+  // a code split over boxes (maxlength 1, four or more of them) is an emailed code's, never a phone
+  const phoneBox = boxes.filter((b) => b.maxLength !== 1).length > 0 &&
+    boxes.filter((b) => b.maxLength === 1).length < 4;
+  const heads = Array.from(document.querySelectorAll("h1, h2, h3, legend, label, [role=heading]")).filter(shown)
+    .map((h) => (h as HTMLElement).innerText.replace(/\s+/g, " ").trim()).filter((t) => t.length <= 120);
+  const said = [document.title, ...heads].join(" | ");
+  const phoneWords =
+    /\b(enter|add|verify|confirm) (your |a )?(phone|mobile)( number)?\b|\b(phone|sms|mobile) (number |code )?verification\b|\bsms (code|challenge)\b|\btext (me|message)\b/i;
+  return phoneWords.test(said) || (phoneBox && /\b(phone|mobile|sms)\b/i.test(said));
+}
+
 /** In-page, read only: a sign-in page whose only way in is the visitor's email (a link or a code sent to it, or a
  * password): one email field, no provider button anywhere. What the routine calls no-route when the mail route is not
  * open to it (Better Stack: "Send me a magic link"). Nothing is read from a field. */
@@ -461,6 +483,13 @@ export async function signInSSO(
       ));
       const onKeys = !loginShown && !backHere && !!plan.keysPage &&
         url.split(/[?#]/)[0] === plan.keysPage.split(/[?#]/)[0];
+      // a phone number or an SMS code asked for after the provider (WorkOS Radar): the person's, said as what it is, at
+      // once. Never "signed in", and the run is not sent round the sign-in again.
+      // deno-lint-ignore no-explicit-any
+      if (!onKeys && await (cur as any).evaluate(phoneStepPage).catch(() => false) === true) {
+        steps.push(`${where} -> ${route ?? "sso"}/stopped (phone)`);
+        return { ok: false, route: route ?? "sso", reason: "phone", steps };
+      }
       landed = landed.url === url ? { url, looks: landed.looks + 1 } : { url, looks: 0 };
       if (onKeys || (!loginShown && !backHere && landed.looks >= 6)) {
         const u = new URL(url);

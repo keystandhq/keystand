@@ -2,6 +2,7 @@
 // 2026-12-19: the routine said "signed in" there, the recipe found the sign-in page again, and Google was gone through twice).
 import {
   offersProvider,
+  phoneStepPage,
   pressAddress,
   signInControls,
   type SigninFns,
@@ -61,7 +62,9 @@ Deno.test("setupAfterSignIn: a new account's setup the recipe reads as signed ou
 });
 
 // A stand-in page: the routine's own look (signInPage) answers from `answers`; the controls look from `controls`.
-function stand(o: { url: string; controls: () => { name: string; link: boolean }[]; answers: unknown[] }) {
+function stand(
+  o: { url: string; controls: () => { name: string; link: boolean }[]; answers: unknown[]; phone?: () => boolean },
+) {
   let i = 0;
   const loc: Record<string, unknown> = {};
   for (const k of ["or", "filter", "first", "nth"]) loc[k] = () => loc;
@@ -78,6 +81,7 @@ function stand(o: { url: string; controls: () => { name: string; link: boolean }
     locator: () => loc,
     evaluate: (f: unknown) => {
       if (f === signInControls) return Promise.resolve(o.controls());
+      if (f === phoneStepPage) return Promise.resolve(o.phone?.() ?? false);
       if (typeof f === "string" && f.includes("signInPageStandIn")) {
         const r = o.answers[Math.min(i, o.answers.length - 1)];
         i++;
@@ -137,4 +141,75 @@ Deno.test("sign-in: the same address once the sign-in offer is gone is signed in
   const r = await signInSSO(page as any, plan, fns, { profile: "a@example.com", policy });
   assertEquals(r.ok, true, JSON.stringify(r));
   assertEquals(r.steps.at(-1), "signed in at demo.test/");
+});
+
+Deno.test("sign-in: a phone number asked for after the provider (WorkOS Radar) stops as 'phone' at once, never 'signed in'", async () => {
+  let n = 0;
+  const page = stand({
+    url: "https://demo.test/radar-challenge/send",
+    controls: () => [c("Continue"), c("Use a different method")],
+    answers: [pressed],
+    phone: () => n++ > 0, // drawn a moment after the landing
+  });
+  // deno-lint-ignore no-explicit-any
+  const r = await signInSSO(page as any, plan, fns, { profile: "a@example.com", policy });
+  assertEquals([r.ok, r.route, r.reason], [false, "sso", "phone"], JSON.stringify(r));
+  assertEquals(r.steps.some((x) => x.startsWith("signed in at")), false);
+  assertEquals(r.steps.at(-1), "site -> sso/stopped (phone)");
+  assertEquals(r.steps.filter((x) => x === "site -> sso/clicked").length, 1); // Google is gone through once
+});
+
+Deno.test("sign-in: the keys page itself is signed in, whatever words it has", async () => {
+  const page = stand({
+    url: "https://demo.test/keys",
+    controls: () => [c("Create key")],
+    answers: [pressed],
+    phone: () => true,
+  });
+  // deno-lint-ignore no-explicit-any
+  const r = await signInSSO(page as any, plan, fns, { profile: "a@example.com", policy });
+  assertEquals(r.ok, true, JSON.stringify(r));
+});
+
+// phoneStepPage on a stand-in DOM: only what it reads (location, title, shown headings and phone-like inputs)
+function withDom<T>(
+  d: { path: string; title?: string; heads?: string[]; inputs?: { maxLength: number }[] },
+  f: () => T,
+): T {
+  const g = globalThis as Record<string, unknown>;
+  const keep = { location: g.location, document: g.document };
+  const el = (x: Record<string, unknown>) => ({ getClientRects: () => [1], ...x });
+  g.location = { pathname: d.path };
+  g.document = {
+    title: d.title ?? "",
+    querySelectorAll: (sel: string) =>
+      sel.startsWith("input") ? (d.inputs ?? []).map((i) => el(i)) : (d.heads ?? []).map((t) => el({ innerText: t })),
+  };
+  try {
+    return f();
+  } finally {
+    g.location = keep.location;
+    g.document = keep.document;
+  }
+}
+
+Deno.test("phoneStepPage: a phone number or an SMS code to give, by address, words or a phone field", () => {
+  // Anchor Browser (WorkOS Radar): the title says it
+  assertEquals(withDom({ path: "/radar-challenge/send", title: "Enter your phone number" }, phoneStepPage), true);
+  // Blaxel: the address says it
+  assertEquals(withDom({ path: "/sms-challenge", title: "Blaxel" }, phoneStepPage), true);
+  assertEquals(withDom({ path: "/verify", heads: ["Verify your phone"] }, phoneStepPage), true);
+  assertEquals(
+    withDom({ path: "/verify", heads: ["Mobile number"], inputs: [{ maxLength: -1 }] }, phoneStepPage),
+    true,
+  );
+});
+
+Deno.test("phoneStepPage: an emailed code's boxes, a keys page, a plain sign-in are not a phone step", () => {
+  const six = Array.from({ length: 6 }, () => ({ maxLength: 1 }));
+  assertEquals(withDom({ path: "/verify", heads: ["Check your email"], inputs: six }, phoneStepPage), false);
+  assertEquals(withDom({ path: "/settings/api-keys", heads: ["API keys"] }, phoneStepPage), false);
+  assertEquals(withDom({ path: "/login", title: "Sign in", heads: ["Sign in"] }, phoneStepPage), false);
+  // a profile page's phone field the page does not ask about
+  assertEquals(withDom({ path: "/dashboard", heads: ["Welcome"], inputs: [{ maxLength: -1 }] }, phoneStepPage), false);
 });
