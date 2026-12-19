@@ -54,7 +54,16 @@ function deleteOf(rv: Obj, unmapped: string[], notes: string[]): Obj | null {
     return null;
   }
   for (
-    const k of ["mode", "inlineConfirm", "overlayConfirm", "goneStatus", "expire", "listSelector", "confirmPageText"]
+    const k of [
+      "mode",
+      "inlineConfirm",
+      "overlayConfirm",
+      "goneStatus",
+      "expire",
+      "listSelector",
+      "confirmPageText",
+      "emailConfirm",
+    ]
   ) {
     if (rv[k] !== undefined && rv[k] !== null) return why(`revoke.${k} has no v3 field (its guard would be lost)`);
   }

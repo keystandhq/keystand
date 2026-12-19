@@ -12,6 +12,9 @@ import { urlOn } from "../src/core/pyurl.ts";
 import { cleanLayers, layersWords } from "../src/core/layers.ts";
 import { loadEngineSource, type Named, settledList } from "../src/playwright/rows.ts";
 import { cleanPolicy } from "./pw_signin.ts";
+import { loadSigninFns } from "./pw_signin.ts";
+import { emailCodeReader, magicLinkReader } from "./pw_gmail.ts";
+import type { RevokeMail } from "../src/playwright/revoke_email.ts";
 
 interface Job {
   site: string;
@@ -188,7 +191,7 @@ export async function revokeCommand(
       profileDirectory: await pairedProfile(raw.profileDirectory),
     });
     // deno-lint-ignore no-explicit-any
-    const r = await revokeRow(s.page as any, engine, args);
+    const r = await revokeRow(s.page as any, engine, args, { mail: await revokeMail(s.page, args, raw) });
     if ("error" in r) {
       forPerson = r.errorInfo.kind === "needs-login";
       return { out: r, code: 1 };
@@ -352,4 +355,38 @@ export async function main(): Promise<void> {
     out({ error: `the Playwright run failed: ${m}`, errorInfo: { kind: "step-failed", step: null, action: null } });
     Deno.exit(1);
   }
+}
+
+/** The mail readers for a delete the site finishes by an emailed confirmation (`revoke.emailConfirm`): the sign-in readers
+ * (tools/pw_gmail.ts), each only while the person's own setting allows it (email_codes for a code, magic_links for a link;
+ * no policy on the job = neither). They read the paired profile's own Gmail tab, as a sign-in does: the recipe's sender on
+ * the recipe's domains, after our press, nothing else. null = no reader: the delete ends "pressed, not proven". */
+export async function revokeMail(
+  page: unknown,
+  args: RevokeArgs,
+  raw: Record<string, unknown>,
+): Promise<RevokeMail | null> {
+  if (args.emailConfirm == null) return null;
+  const policy = cleanPolicy(raw.policy);
+  if (!policy.email_codes && !policy.magic_links) return null;
+  const email = typeof raw.profileEmail === "string" && raw.profileEmail ? raw.profileEmail : await pairedProfileEmail(
+    typeof raw.chromeDir === "string" ? raw.chromeDir : undefined,
+    await pairedProfile(raw.profileDirectory),
+  );
+  if (!email) return null;
+  // deno-lint-ignore no-explicit-any
+  const tab = async () => await (page as any).context().newPage();
+  return {
+    ...(policy.email_codes ? { code: emailCodeReader(tab, args.domains, email) } : {}),
+    ...(policy.magic_links
+      ? {
+        link: magicLinkReader(
+          tab,
+          await loadSigninFns(new URL("../extension/", import.meta.url)),
+          args.domains,
+          email,
+        ),
+      }
+      : {}),
+  };
 }

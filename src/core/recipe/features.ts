@@ -40,6 +40,10 @@ export const OPTIONAL_STEP_ENGINE = 13;
  * overlayConfirm). The Playwright runner implements them; the extension at this engine refuses such a job unstarted. */
 export const REVOKE_PROOF_ENGINE = 14;
 
+/** The engine that knows `revoke.emailConfirm` (decided 2026-12-19): the delete is finished by an emailed link or code,
+ * read by the Playwright runner. An older engine would press the delete and then call the still-listed row a failure. */
+export const REVOKE_EMAIL_ENGINE = 15;
+
 /** ENGINE_FEATURES in keystand-py: which engine a v1 recipe needs. Behavior-identical to the old feed.ts table. */
 export const ENGINE_FEATURES: FeatureRow[] = [
   {
@@ -263,8 +267,25 @@ export const ENGINE_FEATURES: FeatureRow[] = [
   },
 ];
 
+/** Features of the engine after the served one (`ENGINE` in src/core/resolve.ts): built and tested, not yet shipped.
+ * They gate exactly like the rows above (a recipe that uses one needs that engine, so the feed skips it and
+ * `publishGate` refuses it until then). At the release that raises ENGINE, move these rows into ENGINE_FEATURES and
+ * their paths off UNGATED. */
+export const NEXT_ENGINE_FEATURES: FeatureRow[] = [
+  {
+    // Engine 15: the site finishes the delete only after an emailed confirmation. Engine 14 presses the delete, sees the
+    // row still listed and reports a failed revoke. The Playwright runner alone implements it; the helper refuses the
+    // extension path by name before any job.
+    engine: REVOKE_EMAIL_ENGINE,
+    name: "revoke.emailConfirm",
+    paths: ["revoke.emailConfirm"],
+    test: (r) => revoke(r).emailConfirm !== undefined && revoke(r).emailConfirm !== null,
+  },
+];
+
 export function recipeMinEngine(r: Obj): number {
-  return Math.max(1, ...ENGINE_FEATURES.filter((row) => row.test(r ?? {})).map((row) => row.engine));
+  const rows = [...ENGINE_FEATURES, ...NEXT_ENGINE_FEATURES];
+  return Math.max(1, ...rows.filter((row) => row.test(r ?? {})).map((row) => row.engine));
 }
 
 /**
@@ -315,6 +336,9 @@ export const UNGATED: string[] = [
   // value and headers already resolved, so no engine reads it
   "check.vars",
   "revoke.openVia",
+  // NOT ungated: gated at engine 15 by NEXT_ENGINE_FEATURES above (tests/deno/revoke_email_test.ts). Listed here only
+  // until the release that raises ENGINE moves that row into ENGINE_FEATURES.
+  "revoke.emailConfirm",
   "revoke.listSelector",
   // v1 step fields every engine reads (action itself is core; a value gate may still apply)
   "steps[].action",

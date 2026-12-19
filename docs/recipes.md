@@ -373,6 +373,45 @@ extension refuses it before a tab opens (`runs only through Playwright`), as it 
 - Muse does not compile this form yet: a recording with more than one hop after the row press still writes a single-page
   revoke (or none) and a note; write `rowOpen` and `after` by hand.
 
+### A revoke that finishes with an emailed confirmation
+
+Decided 2026-12-19 by the maintainer (a delete may finish with an emailed confirmation, read as narrowly as a sign-in
+code; the full rule is in [invariants.md](invariants.md), "Revoke: emailed confirmation"). Some sites do not delete a
+key when Delete is confirmed: they email a link to open, or a code to type, and the key lives until that is done. Engine
+15, Playwright only (the feed does not serve it to engine 14; a paired extension refuses it by name).
+
+```json
+"revoke": {
+  "rowText": "{label}",
+  "rowButton": "Delete",
+  "confirmButton": "Delete token",
+  "emailConfirm": { "from": "example.com", "kind": "link", "subjectRe": "^Confirm (?:the )?deletion" }
+}
+```
+
+```json
+"emailConfirm": { "from": "example.com", "kind": "code", "button": "Confirm" }
+```
+
+- `from`: the sender's domain, on the recipe's own `domains` (never an address; a subdomain of it matches too).
+- `kind`: `"link"` (the message's one https link on the recipe's domains is opened in the revoke's tab; needs the
+  person's `magic_links`) or `"code"` (typed into the one text field of the dialog our press opened; needs
+  `email_codes`).
+- `subjectRe` (optional): a pattern the subject must match, anchored with `^`, same rules as other recipe patterns. Add
+  it whenever the site sends other mail from the same domain.
+- `since` (optional): only `"press"`. Mail older than our delete press is never read, with or without the field.
+- `button`: the one button pressed once afterwards. Required for `code` (the dialog's submit); optional for `link` (a
+  confirm on the page the link opens). Never bulk wording.
+- Not with `expire`. Everything else of the revoke (row, menu, confirm, proof) is unchanged, and a recipe without
+  `emailConfirm` runs exactly as before.
+- No mail within about a minute, the setting off, or a link that is not exactly one https link on the site's domains:
+  `keystand revoke` answers `partial`, reason `email_confirm_pending`, and keeps the stored copies. The person confirms
+  in their own mail; `keystand check <id>` then sees the key dead and settles it. Nothing is pressed again. A recipe
+  with `emailConfirm` should have a `check` (lint warns without one).
+- Muse: the guide reads no mail. When the page says, after the delete press, that the delete is confirmed by email, it
+  writes an `email_confirm` row and stops for a person; the converter turns that row into `emailConfirm` with the site's
+  own domain as the sender (a note says it is assumed). Check `from`, and add `subjectRe`, against the real message.
+
 ### Regenerate-only sites (regenerate is rotate)
 
 Decided 2026-12-18: for a site with ONE key per account whose only way to change the key is a Regenerate or Roll button

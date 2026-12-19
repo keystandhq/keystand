@@ -356,6 +356,54 @@
               "pattern": "^(\\{label\\}|\\{siteLabel\\}|[A-Za-z]{1,20})$",
               "description": "Typed into the confirm dialog's one text field before confirmButton (engine 7)"
             },
+            "emailConfirm": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "from",
+                "kind"
+              ],
+              "description": "The site finishes the delete only after an emailed confirmation (engine 15, Playwright only): after the one delete press, the one matching mail (this sender, on the recipe's domains, newer than the press) is read as narrowly as a sign-in code, and its link is opened or its code typed once",
+              "properties": {
+                "from": {
+                  "type": "string",
+                  "minLength": 4,
+                  "maxLength": 253,
+                  "pattern": "^[a-z0-9.-]+\\.[a-z0-9-]+$",
+                  "description": "The sender's domain, on the recipe's own domains (never an address)"
+                },
+                "kind": {
+                  "enum": [
+                    "link",
+                    "code"
+                  ]
+                },
+                "subjectRe": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "minLength": 2,
+                  "maxLength": 100,
+                  "pattern": "^\\^"
+                },
+                "since": {
+                  "const": "press"
+                },
+                "button": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "minLength": 1,
+                  "maxLength": 80,
+                  "description": "The one button pressed once afterwards: in the dialog after the code is typed (required for code), or on the page the link opened"
+                },
+                "note": {
+                  "type": "string"
+                }
+              }
+            },
             "listSelector": {
               "type": [
                 "string",
@@ -485,6 +533,54 @@
               "type": "string",
               "pattern": "^(\\{label\\}|\\{siteLabel\\}|[A-Za-z]{1,20})$",
               "description": "Typed into the confirm dialog's one text field before confirmButton (engine 7)"
+            },
+            "emailConfirm": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "from",
+                "kind"
+              ],
+              "description": "The site finishes the delete only after an emailed confirmation (engine 15, Playwright only): after the one delete press, the one matching mail (this sender, on the recipe's domains, newer than the press) is read as narrowly as a sign-in code, and its link is opened or its code typed once",
+              "properties": {
+                "from": {
+                  "type": "string",
+                  "minLength": 4,
+                  "maxLength": 253,
+                  "pattern": "^[a-z0-9.-]+\\.[a-z0-9-]+$",
+                  "description": "The sender's domain, on the recipe's own domains (never an address)"
+                },
+                "kind": {
+                  "enum": [
+                    "link",
+                    "code"
+                  ]
+                },
+                "subjectRe": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "minLength": 2,
+                  "maxLength": 100,
+                  "pattern": "^\\^"
+                },
+                "since": {
+                  "const": "press"
+                },
+                "button": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "minLength": 1,
+                  "maxLength": 80,
+                  "description": "The one button pressed once afterwards: in the dialog after the code is typed (required for code), or on the page the link opened"
+                },
+                "note": {
+                  "type": "string"
+                }
+              }
             },
             "listSelector": {
               "type": [

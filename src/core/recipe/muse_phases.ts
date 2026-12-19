@@ -7,9 +7,14 @@ import { type SignUpTerms, termsFrom } from "./phases.ts";
 //   the key name fill         -> the create steps: {label}, the create click is the one `mints`, then readKey, then tidy-up clicks
 //   Delete on the key's row   -> revoke (rowText {label}, the button, the confirm)
 //   what comes after          -> deleteAccount (the steps in words)
+//   "email_confirm" row       -> revoke.emailConfirm (the page said the delete is finished by an emailed link or code)
+import { baseDomain } from "../pyurl.ts";
+import { SENDER_DOMAIN_RE } from "../signin.ts";
 
 export interface RecRow {
+  /** "email_confirm": after the delete press the page said the delete is finished by email; `wants` is link or code */
   kind: string;
+  wants?: string;
   do?: string;
   role?: string;
   text?: string;
@@ -684,6 +689,28 @@ export function phasesFromRecording(rows: RecRow[]): MusePhases {
           : {}),
       };
     }
+  }
+  // The guide saw the page say, after the delete press, that the delete is finished by an emailed confirmation (an
+  // "email_confirm" row; the guide reads no mail). The revoke gets `emailConfirm`: the sender is the site's own domain,
+  // which is all a recording can know, and the subject and any button are for a person to fill in from the real mail.
+  const mailed = rows.find((r) => r.kind === "email_confirm");
+  if (mailed) {
+    const from = baseDomain(host(mailed.page));
+    const kind = mailed.wants === "code" ? "code" : "link";
+    if (out.revoke && SENDER_DOMAIN_RE.test(from)) {
+      (out.revoke as Record<string, unknown>).emailConfirm = {
+        from,
+        kind,
+        ...(kind === "code" && out.revoke.confirmButton ? { button: out.revoke.confirmButton } : {}),
+        note:
+          "from the recording: after the delete press the page said to confirm by email. The sender is assumed to " +
+          "be the site's own domain; check it, and add subjectRe, against the real message.",
+      };
+    }
+    out.notes.push(
+      `the delete is finished by an emailed ${kind} (the page said so after the press)` +
+        (out.revoke ? ": revoke.emailConfirm written, sender assumed" : "; no revoke was written to carry it"),
+    );
   }
   const terms = termsOf(rows);
   if (terms) out.signUp.terms = terms;

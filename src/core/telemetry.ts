@@ -280,6 +280,7 @@ export const WHY_KINDS: Record<string, string> = {
   status: "key-status",
   key_still_valid: "key-status",
   could_not_verify: "not-confirmed",
+  email_confirm_pending: "not-confirmed",
   revoke_unsupported: "unsupported",
   no_delete_regenerate_only: "unsupported",
   wrong_key: "confirm-mismatch",
