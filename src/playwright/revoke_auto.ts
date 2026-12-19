@@ -355,6 +355,7 @@ export async function revokeAuto(page0: RevokePage, engine: string, a: RevokeArg
       return stop("step-failed", "row_changed");
     }
 
+    const rowsBefore = rows.length;
     // what else is on OUR list (not a menu's items): to know the list again when it is loaded for the proof
     const inList = await ev1((n: number) => {
       const all = Array.from(document.querySelectorAll("[data-ks-row]"));
@@ -482,7 +483,9 @@ export async function revokeAuto(page0: RevokePage, engine: string, a: RevokeArg
     if ((answer as string) === "other") return stop("step-failed", "native_prompt");
     const out = { display: row.display, rowText: null, by: chosen.by, found: foundR };
     const done = (proof: "request" | "list"): RevokeOutcome => ({ revoked: true, proof, ...out });
+    let seenText = "";
     const present = async () => {
+      seenText = (seenText + " " + (await ev1(pageLook, { ours }).catch(() => ({ text: "" }))).text).slice(-6000);
       rows = await collect(true);
       return stillOurs(await evidence(page, rows), known);
     };
@@ -501,13 +504,9 @@ export async function revokeAuto(page0: RevokePage, engine: string, a: RevokeArg
     if (watch.verdict() === "ok") return done("request");
     if (there) return stop("step-failed", confirmed || pick.tier === "delete" ? "still_there" : "no_confirm");
 
-    // (c) the list, loaded again, drawn, without our row. With the recipe's recorded proof route (revoke.proof: Muse
-    // reloaded this page and saw our key's name gone), a keys page that drew and shows our key nowhere counts too.
-    const hint = a.proof && typeof a.proof === "object" ? a.proof : null;
-    const hintPath = hint && typeof hint.list === "string" && hint.list.startsWith("/")
-      ? hint.list.replace(/\/+$/, "") || "/"
-      : null;
-    const onHint = () => !!hint && hint.gone === "reload" && pathOf(page.url()) === (hintPath ?? pathOf(listUrl));
+    // (c) the list, loaded again, drawn, without our row.
+    let verifying = false;
+    const lc = (x: string) => x.toLowerCase().replace(/\s+/g, " ").trim();
     const back = async (): Promise<boolean> => {
       const look = await ev1(pageLook, { ours });
       if (!look.text.trim() || look.loading || look.password) return false;
@@ -516,7 +515,8 @@ export async function revokeAuto(page0: RevokePage, engine: string, a: RevokeArg
       if (tracer.verdict() === "absent") return true;
       if (emptyCanProve && saysEmpty(look.text)) return true;
       if (look.shapeEmpty && !look.error) return true;
-      return onHint() && !look.error && !look.drawn && look.text.trim().length >= 40 &&
+      // a keys page that drew, without our key's name anywhere: only for the recipe's own verify steps, which went to it
+      return verifying && !look.error && !look.drawn && look.text.trim().length >= 40 &&
         /\b(keys?|tokens?|credentials?)\b/i.test(look.text);
     };
     let liveGone = false;
@@ -543,17 +543,82 @@ export async function revokeAuto(page0: RevokePage, engine: string, a: RevokeArg
       }
       return "unknown";
     };
+    // The recipe's own check (revoke.verify, from the steps Muse verified its delete by): run exactly as written, nothing
+    // pressed. It IS route (c) for this recipe: every step must hold, and one of them must look for our key on a page
+    // loaded after the press (expect-absent or expect-count-drops after a goto or reload). Words on the page (a toast)
+    // prove nothing alone. Our row seen again = still there. Anything else = pressed, unverified.
+    const steps = Array.isArray(a.verify) ? a.verify as Array<Record<string, unknown>> : null;
+    if (steps && steps.length) {
+      verifying = true;
+      let loaded = false, decisive = false, verdict: "gone" | "there" | "unknown" = "gone";
+      const drawn = async (ms: number): Promise<boolean> => {
+        for (const until = Date.now() + ms;;) {
+          if (!onDomain(page.url())) return false;
+          if (await callEngine<boolean>(page0, engine, "looksLikeLogin", null).catch(() => false)) return false;
+          const here = await present();
+          if (here || await back()) return true;
+          if (Date.now() > until) return false;
+          await wait(1200);
+        }
+      };
+      for (const st of steps.slice(0, 8)) {
+        const what = String(st.action ?? "");
+        // our key is looked for on a page loaded after the press: a step list that never loads one gets the list again
+        if ((what === "expect-absent" || what === "expect-count-drops") && !loaded) {
+          tracer.reset();
+          await reach(listUrl);
+          await wait(1200);
+          loaded = true;
+        }
+        if (what === "goto" || what === "reload") {
+          let url = what === "reload" ? page.url() : "";
+          if (what === "goto") {
+            try {
+              url = new URL(String(st.path ?? ""), listUrl).href;
+            } catch { /* not an address */ }
+          }
+          if (!url || !onDomain(url)) {
+            verdict = "unknown";
+            break;
+          }
+          tracer.reset();
+          seenText = "";
+          await reach(url);
+          await wait(1200);
+          loaded = true;
+        } else if (what === "wait-list-drawn") {
+          if (!await drawn(20_000)) verdict = "unknown";
+        } else if (what === "expect-absent") {
+          // absent only counts on a list that drew; seen twice, so a list still filling in is not read as empty
+          if (!await drawn(12_000)) verdict = "unknown";
+          else if (await present()) verdict = "there";
+          else {
+            await wait(1200);
+            if (await present()) verdict = "there";
+            else if (!await back()) verdict = "unknown";
+            else if (loaded) decisive = true;
+          }
+        } else if (what === "expect-count-drops") {
+          if (!await drawn(12_000) || await present() || rows.length >= rowsBefore) verdict = "unknown";
+          else if (loaded) decisive = true;
+        } else if (what === "expect-text") {
+          const want = lc(String(st.text ?? "").replaceAll("{label}", a.name ?? ""));
+          let ok = false;
+          for (let i = 0; i < 5 && !ok; i++) {
+            const txt = lc(seenText + " " + (await ev1(pageLook, { ours }).catch(() => ({ text: "" }))).text);
+            ok = want.length > 1 && txt.includes(want);
+            if (!ok) await wait(1000);
+          }
+          if (!ok) verdict = "unknown";
+        } else verdict = "unknown";
+        if (verdict !== "gone") break;
+      }
+      if (verdict === "there") return stop("step-failed", "still_there");
+      if (verdict === "gone" && decisive) return done("list");
+      return { revoked: false, unverified: true, proof: "unverified", why: "unverified", ...out };
+    }
     let proved = await reloadProof(listUrl, 16);
     if (proved === "there") return stop("step-failed", "still_there");
-    // the fallback for "pressed, unverified": the list page the recording reloaded, when it is another address
-    if (proved === "unknown" && hint && hintPath && hintPath !== pathOf(listUrl)) {
-      let url = "";
-      try {
-        url = new URL(hintPath, listUrl).href;
-      } catch { /* not an address */ }
-      if (url && onDomain(url)) proved = await reloadProof(url, 10);
-      if (proved === "there") return stop("step-failed", "still_there");
-    }
     if (proved === "gone" || liveGone) return done("list");
     return { revoked: false, unverified: true, proof: "unverified", why: "unverified", ...out };
   } catch (e) {

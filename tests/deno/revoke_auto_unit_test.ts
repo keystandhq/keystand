@@ -22,7 +22,7 @@ import { lintAny } from "../../src/core/recipe/lint_v2.ts";
 import { v1ToV2, v2ToV1 } from "../../src/core/recipe/convert.ts";
 import { compilePhases, lintPhases, splitPhases } from "../../src/core/recipe/phases.ts";
 import { minEngineFor, recipeMinEngine, REVOKE_AUTO_ENGINE } from "../../src/core/recipe/features.ts";
-import { phasesFromRecording, proofOf, type RecRow } from "../../src/core/recipe/muse_phases.ts";
+import { phasesFromRecording, type RecRow, verifyOf } from "../../src/core/recipe/muse_phases.ts";
 import { revokeJobArgs } from "../../src/helper/sitekeys.ts";
 import { DISPATCHED, revokeRow } from "../../src/playwright/revoke_row.ts";
 import { NAMED_METHOD_FIELDS } from "../../src/playwright/revoke_auto.ts";
@@ -248,7 +248,10 @@ Deno.test("lint v1: revoke { method: auto } needs no control names; its few exce
       words: ["Supprimer"],
       confirmType: "DELETE",
       nativeConfirm: "Delete this key?",
-      proof: { gone: "reload", list: "/settings/keys", request: "DELETE" },
+      verify: [{ action: "goto", path: "/settings/keys" }, { action: "wait-list-drawn" }, {
+        action: "expect-absent",
+        text: "{label}",
+      }],
       recorded: { rowButton: "Delete", confirmButton: "Delete key", note: 'button "Delete" in the row' },
       note: "auto",
     }),
@@ -258,9 +261,38 @@ Deno.test("lint v1: revoke { method: auto } needs no control names; its few exce
   assert(errs({ method: "auto", words: ["Regenerate"] }).some((e) => e.includes("replaces a key")));
   assert(errs({ method: "auto", words: ["Delete all keys"] }).some((e) => e.includes("more than one key")));
   assert(errs({ method: "auto", words: ["x1"] }).length === 1);
-  assert(errs({ method: "auto", proof: { gone: "reload", list: "https://evil.example/keys" } }).length === 1);
-  assert(errs({ method: "auto", proof: { gone: "reload", list: "/keys?account=123" } }).length === 1);
-  assert(errs({ method: "auto", proof: { list: "/keys" } }).length === 1);
+  const V = (...steps: Obj[]) => errs({ method: "auto", verify: steps });
+  assertEquals(V({ action: "reload" }, { action: "expect-absent" }), []);
+  assertEquals(
+    V({ action: "expect-text", text: "API key deleted" }, { action: "reload" }, { action: "expect-count-drops" }),
+    [],
+  );
+  assert(V({ action: "goto", path: "https://evil.example/keys" }, { action: "expect-absent" }).length === 1);
+  assert(V({ action: "goto", path: "/keys?account=123" }, { action: "expect-absent" }).length === 1);
+  assert(V({ action: "click", text: "Delete" }, { action: "reload" }, { action: "expect-absent" }).length === 1);
+  assert(V({ action: "reload" }, { action: "expect-absent", text: "another-key" }).length === 1);
+  assert(V({ action: "reload" }, { action: "expect-absent", selector: "#x" }).length === 1);
+  assert(
+    V({ action: "expect-text", text: "see https://x.test" }, { action: "reload" }, { action: "expect-absent" })
+      .length === 1,
+  );
+  // words alone (a toast) prove nothing, and neither does a look at the page the press was made on
+  assertEquals(V({ action: "expect-text", text: "{label} was deleted" }), []);
+  assertEquals(V({ action: "expect-absent" }), []);
+  assert(V({ action: "reload" }, { action: "wait-list-drawn" })[0].includes("at least one expect"));
+  assertEquals(
+    lintV1(
+      { ...RECIPE({ method: "auto" }), check: { ...RECIPE(null).check, hint: "the models list answers" } },
+      "mockdash",
+    )[0].filter((e) => e.startsWith("check")),
+    [],
+  );
+  assert(
+    lintV1({ ...RECIPE(null), check: { ...RECIPE(null).check, hint: "see https://x.test" } }, "mockdash")[0].some((e) =>
+      e.startsWith("check.hint")
+    ),
+  );
+  assert(errs({ method: "auto", verify: [] }).length === 1);
   assert(errs({ method: "auto", recorded: { script: "alert(1)" } }).length === 1);
   assert(errs({ method: "auto", recorded: { note: "see https://example.com" } }).length === 1);
   assert(errs({ method: "auto", confirmType: "rm -rf" }).length === 1);
@@ -281,14 +313,18 @@ Deno.test("lint v1: one method per recipe: method auto with any named-control fi
   for (const k of REVOKE_NAMED_KEYS) assert((NAMED_METHOD_FIELDS as readonly string[]).includes(k), k);
   // and the auto-only fields mean nothing without the method
   assert(errs({ rowButton: "Delete", words: ["Supprimer"] }).some((e) => e.includes("only with method auto")));
-  assert(errs({ rowButton: "Delete", proof: { gone: "reload" } }).some((e) => e.includes("only with method auto")));
+  assert(
+    errs({ rowButton: "Delete", verify: [{ action: "reload" }, { action: "expect-absent" }] }).some((e) =>
+      e.includes("only with method auto")
+    ),
+  );
   // a recipe without `method` lints exactly as before
   assertEquals(errs({ rowButton: "Delete", confirmButton: "Delete key" }), []);
   assert(errs({ confirmButton: "Delete key" }).some((e) => e.includes("rowButton: required")));
 });
 
 Deno.test("v2 and phases layouts carry revoke { method: auto } unchanged, and lint clean", () => {
-  const v1 = RECIPE({ method: "auto", proof: { gone: "reload" } });
+  const v1 = RECIPE({ method: "auto", verify: [{ action: "reload" }, { action: "expect-absent" }] });
   const v2 = v1ToV2(v1);
   assertEquals(v2.revoke, v1.revoke);
   assertEquals(lintAny(v2, "mockdash")[0].filter((e) => e.startsWith("revoke")), []);
@@ -310,14 +346,17 @@ Deno.test("schema: both recipe schemas accept revoke { method: auto } and refuse
       ok({
         method: "auto",
         words: ["Supprimer"],
-        proof: { gone: "reload", list: "/keys" },
+        verify: [{ action: "goto", path: "/keys" }, { action: "wait-list-drawn" }, {
+          action: "expect-absent",
+          text: "{label}",
+        }],
         recorded: { rowButton: "Delete" },
       }),
       f,
     );
     assert(!ok({ method: "auto", rowButton: "Delete" }), f);
     assert(!ok({ method: "smart" }), f);
-    assert(!ok({ method: "auto", proof: { gone: "reload", list: "https://x.test/keys" } }), f);
+    assert(!ok({ method: "auto", verify: [{ action: "goto", path: "https://x.test/keys" }] }), f);
     assert(ok({ rowButton: "Delete", confirmButton: "Delete key" }), f);
   }
 });
@@ -329,14 +368,19 @@ Deno.test("engine 15: a recipe with method auto needs it; one without needs what
   const before = recipeMinEngine(RECIPE({ rowButton: "Delete", confirmButton: "Delete key" }));
   assert(before < 15, String(before));
   // the auto-only fields are in the engine table, so none can ship to an engine that would drop it
-  assertEquals(recipeMinEngine(RECIPE({ method: "auto", words: ["Supprimer"], proof: { gone: "reload" } })), 15);
+  assertEquals(recipeMinEngine(RECIPE({ method: "auto", words: ["Supprimer"] })), 15);
 });
 
 Deno.test("job: the revoke job carries the method and its exceptions; `recorded` (documentation) is never handed to an engine", () => {
   const e = { id: "k1", site: "mockdash", label: NAME, siteRecord: { display: "mk_...wxyz" } };
   const [args, need, prob] = revokeJobArgs(
     e,
-    RECIPE({ method: "auto", confirmType: "DELETE", proof: { gone: "reload" }, recorded: { rowButton: "Delete" } }),
+    RECIPE({
+      method: "auto",
+      confirmType: "DELETE",
+      verify: [{ action: "reload" }, { action: "expect-absent" }],
+      recorded: { rowButton: "Delete" },
+    }),
     null,
     true,
   );
@@ -344,7 +388,7 @@ Deno.test("job: the revoke job carries the method and its exceptions; `recorded`
   assertEquals(need, 15);
   assertEquals(args!.method, "auto");
   assertEquals(args!.confirmValue, "DELETE");
-  assertEquals(args!.proof, { gone: "reload" });
+  assertEquals(args!.verify, [{ action: "reload" }, { action: "expect-absent" }]);
   assert(!("recorded" in args!) && !("rowButton" in args!));
   const [old] = revokeJobArgs(e, RECIPE({ rowButton: "Delete", confirmButton: "Delete key" }), null, true);
   assert(!("method" in old!));
@@ -449,20 +493,53 @@ Deno.test("muse converter: with revoke auto it writes method auto, keeps what wa
   assertEquals({ ...auto, revoke: null, notes: [] }, { ...named, revoke: null, notes: [] });
 });
 
-Deno.test("muse converter: the reload the guide verified by becomes revoke.proof (a path, the request's method), never an id or a host", () => {
+Deno.test("muse converter: the steps the guide verified its delete by become revoke.verify (paths and words, never an id or a host)", () => {
+  const GONE = [{ action: "wait-list-drawn" }, { action: "expect-absent", text: "{label}" }];
+  // the short form: one row saying which page was loaded again with our key's name gone
   const auto = phasesFromRecording(
-    REC([{ kind: "verify", what: "gone", page: "app.mockdash.dev/settings/keys?tab=1", request: "delete" }]),
-    { revoke: "auto" },
+    REC([{ kind: "verify", what: "gone", page: "app.mockdash.dev/settings/keys?tab=1" }]),
+    {
+      revoke: "auto",
+    },
   );
-  assertEquals((auto.revoke as any).proof, { gone: "reload", list: "/settings/keys", request: "DELETE" });
+  assertEquals(auto.revoke!.verify, [{ action: "goto", path: "/settings/keys" }, ...GONE]);
   assertEquals(errs(auto.revoke as any), []);
-  // a path with an account's id in it is not written: the list page is then the one the row was on
-  assertEquals(proofOf([{ kind: "verify", what: "gone", page: "app.mockdash.dev/org/8f3a2b1c9d7e/keys" }]), {
-    gone: "reload",
-  });
-  assertEquals(proofOf([{ kind: "verify", what: "gone", page: "app.mockdash.dev/t/123456/keys" }]), { gone: "reload" });
-  assertEquals(proofOf([{ kind: "verify", what: "never", page: P }]), undefined);
-  assertEquals((phasesFromRecording(REC(), { revoke: "auto" }).revoke as any).proof, undefined);
+  // a path with an account's id in it is not written: the page the row was on is loaded again instead
+  assertEquals(verifyOf([{ kind: "verify", what: "gone", page: "app.mockdash.dev/org/8f3a2b1c9d7e/keys" }]), [
+    { action: "reload" },
+    ...GONE,
+  ]);
+  assertEquals(verifyOf([{ kind: "verify", what: "never", page: P }]), undefined);
+  assertEquals(phasesFromRecording(REC(), { revoke: "auto" }).revoke!.verify, undefined);
+  // the long form: the guide's own steps, in order
+  const steps: RecRow[] = [
+    { kind: "run", label: "ks-muse-1a2b3c4d" },
+    {
+      kind: "verify-step",
+      action: "expect-text",
+      text: "API key revoked",
+    },
+    { kind: "verify-step", action: "expect-text", text: "x".repeat(80) },
+    { kind: "verify-step", action: "goto", path: "app.mockdash.dev/keys" },
+    { kind: "verify-step", action: "wait-list-drawn" },
+    { kind: "verify-step", action: "expect-count-drops" },
+    { kind: "verify-step", action: "expect-absent" },
+    { kind: "verify-step", action: "click" },
+  ];
+  const v = verifyOf(steps)!;
+  assertEquals(v, [
+    { action: "expect-text", text: "API key revoked" },
+    { action: "goto", path: "/keys" },
+    { action: "wait-list-drawn" },
+    { action: "expect-count-drops" },
+    { action: "expect-absent", text: "{label}" },
+  ]);
+  assertEquals(errs({ method: "auto", verify: v }), []);
+  // steps that expect nothing are not written (a toast alone is written; the engine never takes it as proof)
+  assertEquals(
+    verifyOf([{ kind: "verify-step", action: "reload" }, { kind: "verify-step", action: "wait-list-drawn" }]),
+    undefined,
+  );
 });
 
 Deno.test("muse converter: with the row's controls recorded, the auto chooser is run offline; a row it would misread is held back", () => {

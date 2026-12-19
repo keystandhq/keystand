@@ -312,8 +312,9 @@ does them; the Playwright runner keeps the same recipe rules itself ([browser-ba
   Unchanged, and tested for auto as for the named method: one pinned row; only our row's controls (a control in another
   row is never pressed, also when ours has none); never a bulk control (select-all, delete selected, revoke all); never
   a regenerate, rotate, reset or roll control; each press made once and never retried; two candidates at any step stop
-  with nothing more pressed; one revoke at a time; site first, then stores; the proof rules above (the recipe's `proof`
-  hint only says which list page to load again for route (c); a check answering 2xx still beats it); the unsupported and
+  with nothing more pressed; one revoke at a time; site first, then stores; the proof rules above (the recipe's `verify`
+  steps, read-only and from Muse's own check, are how route (c) is looked for: our key absent from a list loaded after
+  the press and drawn; words alone never prove; a check answering 2xx still beats it); the unsupported and
   regenerate-only answers; a discovered key needs its person's yes; a low-probability row asks; trusted input only for
   the delete click; no remote code; the domain ceiling. `recorded` in such a recipe is documentation and reaches no
   engine.

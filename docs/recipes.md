@@ -224,9 +224,10 @@ Sites without one still work as they are.
   also the top-level `oneKey` and `create`), (`rowButtonSelector`: a ≤ 100-char CSS selector run inside the matched row
   only, for icon-only delete controls; it must match exactly one element; then `rowButton` is optional. `rowText`: how a
   row shows our key when the page has no masked display, `{label}` plus one `{lastN}` (N 3-8), e.g. OpenRouter's
-  `"{label}({last3})"`; the helper fills it), `account ({page} | {url, field})`, and free text `note`/`docs` (stripped
-  from the feed). `revoke.confirmType` (engine 7): `"{label}"` or `"{siteLabel}"` (both the name the site shows, i.e.
-  the label at creation, even after a local `keystand label` rename), one word of letters (≤ 20) or the fixed words the
+  `"{label}({last3})"`; the helper fills it), `check.hint` (a plain phrase of at most 100 characters: how a recording
+  saw the key work; documentation only), `account ({page} | {url, field})`, and free text `note`/`docs` (stripped from
+  the feed). `revoke.confirmType` (engine 7): `"{label}"` or `"{siteLabel}"` (both the name the site shows, i.e. the
+  label at creation, even after a local `keystand label` rename), one word of letters (≤ 20) or the fixed words the
   dialog asks for (up to six words of letters, ≤ 40 characters: Gladia's `revoke API key`), typed into the confirm
   dialog's one text field before `confirmButton` (needs one); the helper fills it and sends `confirmValue`.
 - Lint also rejects unknown fields/actions, recorder leftovers (`url`, `via`), delete/revoke-style wording outside
@@ -373,11 +374,18 @@ What the engine does, in order (`src/playwright/revoke_auto.ts`, the chooser in 
 
 Optional fields (all others are refused): `rowText` (as above), `openVia` (the tab to open first), `words` (up to 8 more
 delete words for this site, 1 to 3 words of letters each, e.g. `["Deactivate"]` or a translation; never a regenerate or
-bulk word), `confirmType` (a fixed word the dialog wants), `nativeConfirm`, `proof`, `recorded`, `note`.
+bulk word), `confirmType` (a fixed word the dialog wants), `nativeConfirm`, `verify`, `recorded`, `note`.
 
-- `proof {gone: "reload", list?, request?}`: how the recording saw the delete proved. `list` is a path on the keys
-  page's host (no host, query or id) to load again when the page after the delete is not the list; there, a drawn keys
-  page without our key's name is the list proof. `request` is the method of the delete request, for the record.
+- `verify`: how to check the key is gone, as the steps Muse verified its own delete by (the guide writes them). An
+  ordered list of 1 to 8 read-only steps; nothing is pressed: `{action: "goto", path: "/..."}` (a path on the keys
+  page's host; no host, query or fragment), `{action: "reload"}`, `{action: "wait-list-drawn"}`,
+  `{action: "expect-absent", text: "{label}"}`, `{action: "expect-text", text}` (at most 60 plain characters, `{label}`
+  allowed), `{action: "expect-count-drops"}`. At least one expect step. The engine runs them after the confirm, as
+  written, and that is proof route (c) for this recipe: every step must hold and our key must have been looked for
+  (`expect-absent` or `expect-count-drops`) on a page loaded after the press (the list is loaded again first when the
+  steps never load one). Our row seen again is "still there". Words alone (a toast) are never the proof, and a list that
+  did not draw proves nothing: "pressed, unverified". The delete request (a) and the stored key's check (b) decide as
+  always, and a check answering 2xx beats it.
 - `recorded {rowButton?, rowButtonSelector?, menuItem?, confirmButton?, confirmType?, nativeConfirm?, note?}`: what a
   recording pressed, as words. Documentation only: the helper strips it from the job and no engine reads it.
 
@@ -494,7 +502,7 @@ reads v3 until the engine does.
 
 - **15** (built, not served yet: `NEXT_ENGINE_FEATURES` in `src/core/recipe/features.ts`; `ENGINE` stays 14 until the
   release that ships it, which moves the row into `ENGINE_FEATURES` and raises both numbers and their pin tests):
-  `revoke.method: "auto"` with `words`, `proof`, `recorded`. Until then the feed skips such a recipe and `publishGate`
+  `revoke.method: "auto"` with `words`, `verify`, `recorded`. Until then the feed skips such a recipe and `publishGate`
   refuses it; a recipe in `~/.keystand/recipes/` runs on the Playwright runner.
 - An integer in `extension/background.js` and `ENGINE` in `src/core/resolve.ts`: both at **12** (the helper serves
   engine-12 recipes; job payloads: `tests/deno/engine7_jobs_test.ts`). 12: `revoke.mode: "page"`,

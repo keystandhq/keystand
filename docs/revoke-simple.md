@@ -148,9 +148,11 @@ above. What changes is who names the controls: the engine, not the recipe.
 - Before the press everything drawn is marked. After it, only what is new is read: that is "the layer our press opened",
   whether it is a dialog, a menu in a portal, a popover or two buttons inside the row.
 - Proof (c) for auto: the list loaded again and drawn (another row, the table's headers, the site's "no keys" words, or
-  our key gone from the list's own JSON answer) without our row. With `proof {gone: "reload"}` from a recording, a drawn
-  keys page (not loading, not an error, not a sign-in) without our key's name anywhere is also route (c), on
-  `proof.list` when the recipe names it. Muse's guide proves a delete the same way.
+  our key gone from the list's own JSON answer) without our row. With `revoke.verify` (the steps Muse verified its
+  delete by: goto or reload, wait-list-drawn, expect-absent, expect-text, expect-count-drops), those steps are run
+  instead, read-only, and are route (c): all must hold, and our key must have been looked for on a page loaded after the
+  press. There, a keys page that drew without our key's name anywhere counts as the list without our row. A toast alone
+  proves nothing; a list that did not draw proves nothing.
 - Not in auto yet: `goneStatus` rows (a row that stays, marked revoked), `mode: "page"`, several pages (`rowOpen`,
   `after`), `expire`. Those sites keep the named method.
 

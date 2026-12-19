@@ -25,7 +25,9 @@ interface Opts {
   /** the delete is a DELETE request that names our key; the row stays until a reload */
   request?: boolean;
   /** what a reload shows once the key is gone: the list (default), or a keys page with no row and no "empty" words */
-  after?: "list" | "bare";
+  after?: "list" | "bare" | "spinner" | "back";
+  /** the site says so in a toast when the delete is done */
+  toast?: boolean;
   /** the list lives at this path only (the keys page shows a link to it) */
   css?: string;
   toolbar?: boolean;
@@ -75,12 +77,16 @@ const apply = () => {
   document.querySelectorAll("[data-k]").forEach((r) => { if (gone.includes(r.dataset.k)) r.remove(); });
   if (S.after === "bare" && gone.length) $("main").replaceChildren(h("p", {}, "Manage the API keys of your workspace here."));
 };
-apply();
+// "back": the row leaves the page when deleted and is there again on every load (the delete did not hold).
+// "spinner": once the key is gone, a load shows a list that never finishes drawing.
+if (S.after === "spinner" && gone.length) $("main").replaceChildren(h("p", { "aria-busy": "true", class: "spinner" }, "Loading…"));
+else if (S.after !== "back") apply();
 let cur = null;
 const finish = () => {
   const k = cur;
   if (S.request) { fetch("/api/keys/" + (k === "ours" ? S.name : S.other), { method: "DELETE" }).then(() => { gone.push(k); localStorage.gone = JSON.stringify(gone); }); return; }
   gone.push(k); localStorage.gone = JSON.stringify(gone); apply();
+  if (S.toast) { const t = h("div", { role: "status", class: "toast" }, "API key deleted"); document.body.append(t); setTimeout(() => t.remove(), 2500); }
 };
 const closeAll = () => $("portal").replaceChildren();
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") { log("escape"); closeAll(); } });
@@ -384,13 +390,78 @@ const CASES: Case[] = [
     result: "unverified:unverified",
   },
   {
-    name:
-      "proof route from the recording (revoke.proof): the same reload, our key's name gone from the recorded list page, is the list proof",
+    name: "verify (revoke.verify, Muse's own check): the list page loaded again, drawn, our key absent: the list proof",
     body: table(ours(DEL)),
     o: { after: "bare" },
-    args: { proof: { list: "/keys", gone: "reload" } },
+    args: {
+      verify: [{ action: "goto", path: "/keys" }, { action: "wait-list-drawn" }, {
+        action: "expect-absent",
+        text: "{label}",
+      }],
+    },
     presses: ["click button.del:Delete@ours", "click button#cf:Delete"],
     result: ok,
+  },
+  {
+    name: "verify: the row left the page and is there again when the list is loaded: still_there, never called deleted",
+    body: table(theirs(), ours(DEL)),
+    o: { after: "back" },
+    args: {
+      verify: [{ action: "goto", path: "/keys" }, { action: "wait-list-drawn" }, {
+        action: "expect-absent",
+        text: "{label}",
+      }],
+    },
+    presses: ["click button.del:Delete@ours", "click button#cf:Delete"],
+    result: "error:step-failed:still_there",
+  },
+  {
+    name: "verify: the list never draws after the load: no proof, pressed, unverified",
+    body: table(theirs(), ours(DEL)),
+    o: { after: "spinner" },
+    args: {
+      verify: [{ action: "goto", path: "/keys" }, { action: "wait-list-drawn" }, {
+        action: "expect-absent",
+        text: "{label}",
+      }],
+    },
+    presses: ["click button.del:Delete@ours", "click button#cf:Delete"],
+    result: "unverified:unverified",
+  },
+  {
+    name: 'verify: a toast alone ("API key deleted") is not a proof: pressed, unverified',
+    body: table(ours(DEL)),
+    o: { after: "bare", toast: true },
+    args: { verify: [{ action: "expect-text", text: "API key deleted" }] },
+    presses: ["click button.del:Delete@ours", "click button#cf:Delete"],
+    result: "unverified:unverified",
+  },
+  {
+    name: "verify: the toast, then the list loaded again without our key, one row fewer: the list proof",
+    body: table(theirs(), ours(DEL)),
+    o: { toast: true },
+    args: {
+      verify: [
+        { action: "expect-text", text: "API key deleted" },
+        { action: "reload" },
+        { action: "wait-list-drawn" },
+        { action: "expect-count-drops" },
+        { action: "expect-absent" },
+      ],
+    },
+    presses: ["click button.del:Delete@ours", "click button#cf:Delete"],
+    result: ok,
+  },
+  {
+    name: "verify: words the page never showed: the check does not hold, pressed, unverified",
+    body: table(theirs(), ours(DEL)),
+    args: {
+      verify: [{ action: "expect-text", text: "Key revoked for good" }, { action: "reload" }, {
+        action: "expect-absent",
+      }],
+    },
+    presses: ["click button.del:Delete@ours", "click button#cf:Delete"],
+    result: "unverified:unverified",
   },
   {
     name: "one method per recipe: method auto with a named control is refused, nothing pressed",

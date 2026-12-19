@@ -79,8 +79,8 @@ export interface RevokeArgs {
   method?: string | null;
   /** method auto: the site's own delete words, when they are not English */
   words?: string[] | null;
-  /** method auto: the proof route a recording saw work (the list page it reloaded, our row gone, the delete request) */
-  proof?: { list?: string | null; gone?: string | null; request?: string | null } | null;
+  /** method auto: the recipe's own check that the key is gone (revoke.verify), run after the confirm: route (c) */
+  verify?: Array<{ action?: string; path?: string; text?: string }> | null;
 }
 
 /** What the finder used for the row that was pressed (metadata only: tool names, a score). */

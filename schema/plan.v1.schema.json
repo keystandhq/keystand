@@ -43,7 +43,15 @@
     },
     "accessFile": { "enum": ["repo", "bundled", "none"] },
     "sites": { "type": "array", "items": { "$ref": "#/$defs/site" } },
-    "project": {"type":"object","additionalProperties":false,"required":["vars","unrecognised"],"properties":{"vars":{"type":"array","items":{"type":"string"}},"unrecognised":{"type":"array","items":{"type":"string"}}}},
+    "project": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["vars", "unrecognised"],
+      "properties": {
+        "vars": { "type": "array", "items": { "type": "string" } },
+        "unrecognised": { "type": "array", "items": { "type": "string" } }
+      }
+    },
     "beforeYouStart": {
       "type": "array",
       "items": {

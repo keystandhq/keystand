@@ -277,7 +277,7 @@ export const NEXT_ENGINE_FEATURES: FeatureRow[] = [
     // Playwright runner alone implements it; the helper answers needs_human for the extension path before any job.
     engine: REVOKE_AUTO_ENGINE,
     name: "revoke.method",
-    paths: ["revoke.method", "revoke.words", "revoke.proof", "revoke.recorded"],
+    paths: ["revoke.method", "revoke.words", "revoke.verify", "revoke.recorded"],
     test: (r) => revoke(r).method !== undefined && revoke(r).method !== null,
   },
 ];
@@ -334,13 +334,15 @@ export const UNGATED: string[] = [
   // read by the Playwright runner at the mint and filled into the check by the helper; an extension is given the URL,
   // value and headers already resolved, so no engine reads it
   "check.vars",
+  // documentation only (how a recording saw the key work): no engine and no check reads it
+  "check.hint",
   "revoke.openVia",
   "revoke.listSelector",
   // NOT ungated: gated at engine 15 by NEXT_ENGINE_FEATURES above (tests/deno/revoke_auto_unit_test.ts). Listed here
   // only until the release that raises ENGINE moves that row into ENGINE_FEATURES.
   "revoke.method",
   "revoke.words",
-  "revoke.proof",
+  "revoke.verify",
   "revoke.recorded",
   // v1 step fields every engine reads (action itself is core; a value gate may still apply)
   "steps[].action",
