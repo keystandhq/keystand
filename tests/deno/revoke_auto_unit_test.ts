@@ -443,13 +443,13 @@ Deno.test("job: the revoke job carries the method and its exceptions; `recorded`
 });
 
 // ------------------------------------------------------------------------------------------------ the dispatch
-Deno.test("dispatch: no recipe in the locked clone names a method, so every one of them runs the named method", async () => {
+Deno.test("dispatch: a recipe in the locked clone either names no method (the named method) or names exactly auto", async () => {
   let n = 0;
   for await (const f of Deno.readDir(`${ROOT}/recipes`)) {
     if (!f.isFile || !f.name.endsWith(".json")) continue;
     const r = JSON.parse(await Deno.readTextFile(`${ROOT}/recipes/${f.name}`));
     n++;
-    assert(!(r.revoke && "method" in r.revoke), f.name);
+    assert(!(r.revoke && "method" in r.revoke) || r.revoke.method === "auto", f.name);
   }
   assert(n > 50, `${n} recipes read`);
 });
