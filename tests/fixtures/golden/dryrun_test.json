@@ -1,5 +1,5 @@
 {
- "_note": "What the Python build (keystand-py at commit 2ce80ba, its last) answered, frozen when it was removed. Keys: <command>:<digest of one input> (tests/deno/_frozen.ts). Edit an answer by hand only for an intended change. Refrozen: polar and virlo recipe.minEngine 2 -> 9 (DIFFERENCES.md D40).",
+ "_note": "What the Python build (keystand-py at commit 2ce80ba, its last) answered, frozen when it was removed. Keys: <command>:<digest of one input> (tests/deno/_frozen.ts). Edit an answer by hand only for an intended change. Refrozen: polar and virlo recipe.minEngine 2 -> 9 (DIFFERENCES.md D40). Refrozen: railway check.rejectedIf (keystand-recipes dd9f04c) changes only its recipe hash, so its Python answer is kept under the new input's digest.",
  "answers": {
   "dryrun:69a5afbeeee75847": {
    "schema": "keystand.dryrun/1",
@@ -4177,6 +4177,59 @@
    ],
    "recipe": {
     "found": false
+   }
+  },
+  "dryrun:1f2be6e895ce68f1": {
+   "schema": "keystand.dryrun/1",
+   "cmd": "get",
+   "site": "railway",
+   "status": "needs_human",
+   "problems": [
+    "Start the Keystand helper: keystand-py serve"
+   ],
+   "recipe": {
+    "found": true,
+    "source": "dev",
+    "version": null,
+    "hash": "sha256:1267fdc8d0e0feab98640884b08abb6c79b046469dfdd44618143df4f8e6b0f2",
+    "level": "lifecycle",
+    "shadows": [],
+    "minEngine": 4,
+    "lint": {
+     "errors": [],
+     "warnings": []
+    },
+    "steps": 3,
+    "mintStep": 1,
+    "readKeyFrom": "dom",
+    "envVar": "RAILWAY_TOKEN",
+    "check": true,
+    "revoke": true,
+    "validUntilIfMintedToday": null
+   },
+   "var": "RAILWAY_TOKEN",
+   "delivery": {
+    "source": "builtin",
+    "recovery": "keychain",
+    "targets": [
+     {
+      "store": "keychain",
+      "ready": true,
+      "detail": "service \"keystand\""
+     },
+     {
+      "store": "env",
+      "ready": true,
+      "detail": "plaintext file in the project (gitignored, 0600); agents can read it"
+     }
+    ]
+   },
+   "ledger": [],
+   "wouldDo": "mint a new key",
+   "profiles": {
+    "helper": "not running",
+    "ok": false,
+    "human": "Start the Keystand helper: keystand-py serve"
    }
   }
  }
