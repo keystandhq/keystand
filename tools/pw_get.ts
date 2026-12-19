@@ -25,7 +25,19 @@ import { checkNewKey, type CheckVerdict } from "./pw_check.ts";
 import { emailCodeReader, magicLinkReader } from "./pw_gmail.ts";
 import type { SigninMail } from "./pw_signin.ts";
 import { jobPolicy } from "../src/helper/policy.ts";
-import { ADVANCE, isApplication, isWaitlist, nextMove, SKIP, STAY, welcomeValues } from "../src/playwright/welcome.ts";
+import {
+  ADVANCE,
+  BLOCK,
+  isApplication,
+  isWaitlist,
+  nextMove,
+  SKIP,
+  STAY,
+  welcomeValues,
+} from "../src/playwright/welcome.ts";
+import { pickAnswer } from "../src/playwright/reach.ts";
+import { topicOf } from "../src/playwright/screen.ts";
+import type { SnapNode } from "../src/playwright/snapshot.ts";
 import { urlOn } from "../src/core/pyurl.ts";
 import { defaultLabel } from "../src/core/labels.ts";
 import * as fs from "../src/core/fs.ts";
@@ -933,6 +945,164 @@ async function pickRole(page: WPage): Promise<boolean> {
   return await other.click({ timeout: 3000 }).then(() => true, () => false);
 }
 
+/** Questions of a new account's own form that are closed dropdowns still on their placeholder (Mux's sign-up, 2026-12-19:
+ * "What are you planning to do with video?" and "How did you learn about Mux?", both required before its Create account).
+ * Each is opened once and given the one generic answer the reach loop would give (pickAnswer: the maintainer's 2026-12-18
+ * table; a question about the person gets none). Only a dropdown inside a form that has a submit button, never one in the
+ * site's navigation, and never one that already shows a choice. When a referral question's "Other" opens one new text box,
+ * that box gets "Web search" (as Doppler's does); nothing else is typed. Returns how many were answered. */
+export async function answerDropdowns(page: WPage): Promise<number> {
+  // deno-lint-ignore no-explicit-any
+  const p = page as any;
+  if (!p.locator) return 0;
+  const tried = new Set<string>();
+  let n = 0;
+  for (let round = 0; round < 4; round++) {
+    const said: string | null = await page.evaluate((skip: string[]) => {
+      const shown = (e: Element) => e.getClientRects().length > 0;
+      const norm = (t: string) => t.replace(/\s+/g, " ").trim();
+      document.querySelectorAll("[data-ks-dd]").forEach((e) => e.removeAttribute("data-ks-dd"));
+      const all = Array.from(document.querySelectorAll<HTMLElement>("[role=combobox]"));
+      for (let i = 0; i < all.length; i++) {
+        const e = all[i];
+        if (e.matches("input, textarea") || !shown(e) || e.closest("nav, header, footer")) continue;
+        if ((e as HTMLButtonElement).disabled || e.getAttribute("aria-disabled") === "true") continue;
+        if (e.getAttribute("aria-expanded") === "true") continue;
+        const form = e.closest("form");
+        if (!form || !form.querySelector("button[type=submit], input[type=submit]")) continue;
+        const own = norm(e.innerText || "");
+        // still on its placeholder: the widget says so, or its words are the question or a "Select ..."
+        if (!(e.hasAttribute("data-placeholder") || !own || /\?$/.test(own) || /^(select|choose|pick)\b/i.test(own))) {
+          continue;
+        }
+        const by = (e.getAttribute("aria-labelledby") ?? "").split(/\s+/).map((id) =>
+          id ? document.getElementById(id)?.innerText ?? "" : ""
+        ).join(" ");
+        const label = e.id
+          ? document.querySelector<HTMLElement>(`label[for="${CSS.escape(e.id)}"]`)?.innerText ?? ""
+          : "";
+        const words = `${i} ${norm(`${e.getAttribute("aria-label") ?? ""} ${by} ${label} ${own}`).slice(0, 200)}`;
+        if (skip.includes(words)) continue;
+        e.setAttribute("data-ks-dd", "");
+        // the text boxes already on screen: a box that Other opens is one that was not
+        document.querySelectorAll("[data-ks-dd-old]").forEach((x) => x.removeAttribute("data-ks-dd-old"));
+        form.querySelectorAll("input, textarea").forEach((x) => shown(x) && x.setAttribute("data-ks-dd-old", ""));
+        return words;
+      }
+      return null;
+    }, [...tried]).catch(() => null);
+    if (!said) break;
+    tried.add(said);
+    const asks = said.replace(/^\d+ /, "");
+    // money, plans, people and keys are never answered for the person (welcome.ts)
+    if (BLOCK.test(asks)) continue;
+    if (!await p.locator("[data-ks-dd]").click({ timeout: 3000 }).then(() => true, () => false)) continue;
+    await page.waitForTimeout(700);
+    const opts: { name: string; off: boolean }[] = await page.evaluate(() => {
+      document.querySelectorAll("[data-ks-ddo]").forEach((e) => e.removeAttribute("data-ks-ddo"));
+      return Array.from(document.querySelectorAll<HTMLElement>("[role=option]"))
+        .filter((e) => e.getClientRects().length > 0).slice(0, 40).map((e, j) => {
+          e.setAttribute("data-ks-ddo", String(j));
+          return {
+            name: (e.innerText || e.getAttribute("aria-label") || "").replace(/\s+/g, " ").trim().slice(0, 120),
+            off: e.getAttribute("aria-disabled") === "true" || e.hasAttribute("data-disabled"),
+          };
+        });
+    }).catch(() => []);
+    const nodes = opts.map((o, j) =>
+      ({ n: j + 1, role: "option", name: o.name, disabled: o.off, in: "page" }) as SnapNode
+    );
+    const topic = topicOf(asks, nodes);
+    // one listed answer is no question; a list where every answer is blocked is the person's
+    const pick = nodes.length >= 2
+      ? pickAnswer({ topic, style: "option", options: nodes.filter((o) => !BLOCK.test(o.name)), answered: false })
+      : null;
+    if (
+      !pick ||
+      !await p.locator(`[data-ks-ddo="${pick.n - 1}"]`).click({ timeout: 3000 }).then(() => true, () => false)
+    ) {
+      await p.keyboard?.press?.("Escape").catch(() => {});
+      continue;
+    }
+    n++;
+    await page.waitForTimeout(600);
+    if (topic === "referral" && /\b(other|something else|somewhere else)\b/i.test(pick.name)) {
+      await page.evaluate(() => {
+        const fresh = Array.from(document.querySelectorAll<HTMLInputElement>("form input, form textarea")).filter((e) =>
+          e.getClientRects().length > 0 && !e.hasAttribute("data-ks-dd-old") && !e.value && !e.disabled &&
+          !e.readOnly &&
+          (e.tagName === "TEXTAREA" || ["text", ""].includes(e.getAttribute("type") ?? "")) &&
+          !e.matches("[role=combobox]") &&
+          !/card|cvc|cvv|key|token|secret|code|otp|phone|e-?mail|url|website|password|user ?name/i.test(
+            `${e.name} ${e.id} ${e.placeholder} ${e.getAttribute("aria-label") ?? ""}`,
+          )
+        );
+        if (fresh.length !== 1) return;
+        const proto = fresh[0].tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+        Object.getOwnPropertyDescriptor(proto, "value")!.set!.call(fresh[0], "Web search");
+        fresh[0].dispatchEvent(new Event("input", { bubbles: true }));
+        fresh[0].dispatchEvent(new Event("change", { bubbles: true }));
+      }).catch(() => {});
+    }
+  }
+  await page.evaluate(() =>
+    document.querySelectorAll("[data-ks-dd],[data-ks-ddo],[data-ks-dd-old]").forEach((e) => {
+      e.removeAttribute("data-ks-dd");
+      e.removeAttribute("data-ks-ddo");
+      e.removeAttribute("data-ks-dd-old");
+    })
+  ).catch(() => {});
+  return n;
+}
+
+/** pages whose sign-up form this process sent, by the address it was sent from: never sent from there again */
+const signupSent = new WeakMap<object, string>();
+
+/** The one "Create account" submit of a new account's own form (Mux's sign-up, after the provider), pressed once, and only
+ * when the form asks for nothing more: no password or email box, no required field left empty, no required box unticked,
+ * no dropdown still on its placeholder. The caller has checked sign_up and accept_terms: the press makes the account and
+ * agrees to the site's terms ("By clicking Create account above, you agree to our Terms of Service"). */
+async function pressSignupSubmit(page: WPage): Promise<boolean> {
+  // deno-lint-ignore no-explicit-any
+  const p = page as any;
+  if (!p.locator || signupSent.get(p) === page.url()) return false;
+  const ready = await page.evaluate(() => {
+    const shown = (e: Element) => e.getClientRects().length > 0;
+    document.querySelectorAll("[data-ks-signup]").forEach((e) => e.removeAttribute("data-ks-signup"));
+    const go = Array.from(
+      document.querySelectorAll<HTMLButtonElement>("form button[type=submit], form input[type=submit]"),
+    )
+      .filter((b) =>
+        shown(b) &&
+        /^(create (my |your |an? )?(free )?account|(complete|finish) (your )?(sign[ -]?up|registration))$/i.test(
+          (b.innerText || b.value || "").replace(/\s+/g, " ").trim(),
+        )
+      );
+    if (go.length !== 1 || go[0].disabled || go[0].getAttribute("aria-disabled") === "true") return false;
+    const form = go[0].closest("form")!;
+    const fields = Array.from(form.querySelectorAll<HTMLInputElement>("input, textarea, select")).filter((e) =>
+      shown(e) && e.type !== "hidden"
+    );
+    // a form that asks who the person is (an address, a password) is the sign-in routine's or the person's, not this
+    if (fields.some((e) => /password|email|tel/.test(e.type))) return false;
+    const need = (e: Element) => (e as HTMLInputElement).required || e.getAttribute("aria-required") === "true";
+    if (
+      fields.some((e) => need(e) && (/checkbox|radio/.test(e.type) ? !e.checked : !e.value.trim()))
+    ) return false;
+    if (Array.from(form.querySelectorAll("[role=combobox][data-placeholder]")).some(shown)) return false;
+    if (
+      Array.from(form.querySelectorAll("[role=checkbox][aria-required=true]")).some((e) =>
+        shown(e) && e.getAttribute("aria-checked") !== "true"
+      )
+    ) return false;
+    go[0].setAttribute("data-ks-signup", "");
+    return true;
+  }).catch(() => false);
+  if (!ready) return false;
+  signupSent.set(p, page.url());
+  return await p.locator("[data-ks-signup]").click({ timeout: 5000 }).then(() => true, () => false);
+}
+
 /** Ticks the one unticked "I agree to the Terms" box of a new account's form (the user's accept_terms setting). A box that also
  * says anything about age, marketing or mail is not that box. */
 function tickTerms(page: WPage): Promise<boolean> {
@@ -1037,6 +1207,9 @@ export async function answerWelcome(
       await page.waitForTimeout(400);
     }
     if (email && await pickRole(page)) done.push(`option "Other" (role)`);
+    // a sign-up form's questions drawn as closed dropdowns (Mux): one generic answer each, as for any welcome question
+    const answered = email ? await answerDropdowns(page) : 0;
+    if (answered) done.push(`answered ${answered} dropdown question${answered > 1 ? "s" : ""}`);
     if (email && await fillNames(page, namesFrom(email))) {
       done.push("filled the setup fields");
       await page.waitForTimeout(600);
@@ -1066,6 +1239,13 @@ export async function answerWelcome(
         await page.waitForTimeout(2500);
         continue;
       }
+    }
+    // the form's own "Create account", once everything it asks is answered: the press makes the account and agrees to the
+    // site's terms, so only with the person's sign_up AND accept_terms, and once
+    if (email && terms && policy.sign_up && policy.accept_terms && await pressSignupSubmit(page)) {
+      done.push("terms/clicked", "sent the sign-up form");
+      await page.waitForTimeout(4000);
+      continue;
     }
     const seen = await page.evaluate(() => {
       const vis = (e: Element) => (e as HTMLElement).offsetParent !== null;

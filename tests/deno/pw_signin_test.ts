@@ -1546,14 +1546,16 @@ pwTest({
     await withProvider(`<!doctype html><title>x</title><h1>x</h1>`, async (page) => {
       await page.evaluate(() => {
         // deno-lint-ignore no-explicit-any
-        (window as any).__real = window.open = (() => null) as any; // a blocked popup answers null
+        (globalThis as any).__real = globalThis.open = (() => null) as any; // a blocked popup answers null
       });
       await page.evaluate(`(${popupWatch.toString()})("on")`);
-      await page.evaluate(() => (window.open("https://demo.test/secret?token=abc"), window.open("about:blank")));
+      await page.evaluate(
+        () => (globalThis.open("https://demo.test/secret?token=abc"), globalThis.open("about:blank")),
+      );
       const w = await page.evaluate(`(${popupWatch.toString()})("off")`);
       assertEquals(w, { calls: 2, blocked: 2 });
       // deno-lint-ignore no-explicit-any
-      assertEquals(await page.evaluate(() => window.open === (window as any).__real), true);
+      assertEquals(await page.evaluate(() => globalThis.open === (globalThis as any).__real), true);
       assertEquals(await page.evaluate(`(${popupWatch.toString()})("off")`), null);
     });
   },
