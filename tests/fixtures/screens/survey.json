@@ -105,6 +105,35 @@
         "[3] radio \"Retail\" unticked group=1",
         "[4] button \"Continue\" disabled"
       ]
+    },
+    {
+      "name": "figma-like: two questions drawn as buttons, no continue",
+      "host": "www.example.test",
+      "path": "/files/welcome",
+      "lines": [
+        "heading \"What kind of work do you do?\"",
+        "[1] button \"Software development\"",
+        "[2] button \"Design\"",
+        "[3] button \"Marketing\"",
+        "[4] button \"Something else\"",
+        "heading \"How will you use Example?\"",
+        "[5] button \"For work\"",
+        "[6] button \"For personal use\"",
+        "[7] button \"For school\""
+      ]
+    },
+    {
+      "name": "referral radios with a later-skip and a greyed continue",
+      "host": "app.example.test",
+      "path": "/onboarding",
+      "lines": [
+        "heading \"How did you hear about us?\"",
+        "[1] radio \"A friend\"",
+        "[2] radio \"Google\"",
+        "[3] radio \"Other\"",
+        "[4] button \"I'll do this later\"",
+        "[5] button \"Continue\" disabled"
+      ]
     }
   ]
 }

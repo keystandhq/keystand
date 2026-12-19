@@ -12,7 +12,10 @@ import { findKeyRow } from "./row_finder.ts";
 import { readCheckVars } from "./checkvars.ts";
 import { base64SecretOk, type IdPartRead, partValueOk } from "../core/recipe/parts.ts";
 import { DESTRUCTIVE_RE } from "../core/patterns.ts";
-import { markAssociated, pressDetail, type PressWhy, whyNot } from "./press_why.ts";
+import { type HeldBy, heldByInPage, markAssociated, pressDetail, type PressWhy, whyNot } from "./press_why.ts";
+
+/** The longest a control the page holds (pointer-events: none from a wrapper, `inert`) is waited for before its press. */
+export const HELD_WAIT_MS = 20_000;
 import { urlOn } from "../core/pyurl.ts";
 import { defaultLabel } from "../core/labels.ts";
 import {
@@ -206,6 +209,23 @@ export function plainReach(plan: PwPlan): boolean {
     s.op === "goto" || s.op === "waitFor" || s.op === "viewport" ||
     ((s.op === "click" || s.op === "fill") && !s.optional)
   );
+}
+
+/** Is step `i` one of the recipe's leading clicks: a plain click before any fill, select, hover, key press or create,
+ * and not the last such click (that one opens the form, or picks what the create click makes)? Only these may be passed
+ * over when the page is already the keys page (alt_target.ts `nav-passed`). Never an optional step (those skip themselves),
+ * never a double click or one that waits for something. */
+export function leadClick(plan: PwPlan, i: number): boolean {
+  const s = plan.steps[i];
+  if (!s || s.op !== "click" || s.optional || s.dbl || s.expect) return false;
+  const pass = new Set(["click", "goto", "waitFor", "viewport", "scroll"]);
+  const hard = plan.steps.findIndex((x) => !pass.has(x.op));
+  if (hard < 0 || i >= hard || plan.steps[hard].op === "readKey") return false;
+  let last = -1;
+  for (let k = 0; k < hard; k++) {
+    if (plan.steps[k].op === "click" && !(plan.steps[k] as { optional?: boolean }).optional) last = k;
+  }
+  return i < last;
 }
 
 /** The step failures the reach loop may try to recover from (and no others). */
@@ -821,6 +841,7 @@ async function runPlanInner(
   };
   let cur = -1;
   let skipped = 0; // optional steps whose control wasn't there
+  let navPassed = 0; // leading clicks passed over because the page already was the keys page (alt_target.ts nav-passed)
   let mintTried = false; // set before the create click is pressed: from then on nothing is run again
   let pressed = false; // set before the first click, fill, select or key press on the page
   const untouched = () => !mintTried && cur - skipped <= 1;
@@ -1374,10 +1395,15 @@ async function runPlanInner(
     const m = plan.steps[mintAt];
     const snap = await takeSnapshot(page as unknown as SnapPage, { tag: true, budgetMs: 2500 }).catch(() => null);
     if (!snap) return false;
-    const alt: Alt | null = altFor(snap, want, { mint: "locs" in m ? wordsOf(m.locs) : [] });
+    const alt: Alt | null = altFor(snap, want, {
+      mint: "locs" in m ? wordsOf(m.locs) : [],
+      lead: leadClick(plan, i) && navPassed < 2,
+      exact: navPassed > 0,
+    });
     if (pressLines.length < 12) pressLines.push(`step=${i} why=not-found alt=${alt ? alt.rule : "none"}`);
     if (!alt) return false;
     if (alt.act === "skip") {
+      if (alt.rule === "nav-passed") navPassed++;
       log.push({ i, op: "click", ok: true, note: `alt: ${alt.rule}` });
       return true;
     }
@@ -1899,6 +1925,7 @@ async function runPlanInner(
     };
     const tried: string[] = [];
     let first: PressWhy | null = null;
+    let held: HeldBy = "no";
     const note = (why: PressWhy, end: "pressed" | "failed") => {
       if (pressLines.length < 12) pressLines.push(pressDetail(i, why, tried, end, mint));
       log.push({ i, op: "press-why", ok: end === "pressed", note: `why=${why} tried=${tried.join("+") || "none"}` });
@@ -1964,6 +1991,20 @@ async function runPlanInner(
           tried.push("hover");
           await el.hover({ timeout: 1500 }).catch(() => {});
         }
+      } else if (
+        why === "pointer-events" && (held = await any.evaluate(heldByInPage).catch(() => "self") as HeldBy) === "dialog"
+      ) {
+        tried.push("held-dialog"); // the page behind an open dialog: its answer comes first; nothing is pressed through it
+        break;
+      } else if (why === "pointer-events" && held === "page") {
+        // the page holds this part (a loading or saving state, an animation's inert wrapper): wait for it to let go, up
+        // to a bound, then the ordinary press below. Never a press while it is held.
+        tried.push("wait-held");
+        for (const t0 = Date.now(); Date.now() - t0 < HELD_WAIT_MS;) {
+          await page.waitForTimeout(500);
+          if ((await whyNot(any)) !== "pointer-events") break;
+        }
+        if ((await whyNot(any)) === "pointer-events") break;
       } else if (why === "pointer-events" || why === "hidden") {
         // a decoration that cannot take the pointer: the real control it belongs to (a label's input, the button around
         // an inert icon) is pressed instead, once
@@ -2006,6 +2047,10 @@ async function runPlanInner(
     if (cover && res?.refused === "only-accept") throw acceptOnly();
     const said = cover
       ? `covered by ${cover === "element" ? "another element" : `a ${cover}`}`
+      : why === "pointer-events" && held === "dialog"
+      ? "pointer-events: an open dialog holds the page"
+      : why === "pointer-events" && held === "page"
+      ? "pointer-events: the page still held it after the wait"
       : why !== "none"
       ? why
       : last || "timeout";

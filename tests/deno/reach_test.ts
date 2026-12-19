@@ -814,3 +814,169 @@ Deno.test("reach: an offer over the page with no close control is turned down by
     assertEquals(decideReach(offer(yes), ctx({}, { only: RECOVER_ACTS })).move, null, yes);
   }
 });
+
+// ---- a survey with no safe move (Figma on a new account, 2026-12-19: one answer given, then the loop ended) ----
+import { MAX_BUTTON_ANSWERS } from "../../src/playwright/reach.ts";
+const REC_CTX = ctx({ sign_up: true, accept_terms: true }, { only: RECOVER_ACTS });
+const WORK = [
+  'heading "What kind of work do you do?"',
+  '[1] button "Software development"',
+  '[2] button "Design"',
+  '[3] button "Marketing"',
+  '[4] button "Something else"',
+];
+
+Deno.test("reach survey: a skip under other words no longer ends a recovery: the question gets its generic answer", () => {
+  const snap = page([
+    'heading "How did you hear about us?"',
+    '[1] radio "A friend"',
+    '[2] radio "Google"',
+    '[3] radio "Other"',
+    '[4] button "I\'ll do this later"',
+    '[5] button "Continue" disabled',
+  ], { host: "app.example.test", path: "/onboarding" });
+  assertEquals(classifyScreen(snap).kind, "survey");
+  // the whole table (engine_loop on) skips by any skip word, as before
+  assertEquals(word(snap, ALL_ON), "skip I'll do this later");
+  // a recovery skips only by a plain word; it used to end here with no-safe-move
+  assertEquals(word(snap, REC_CTX), "choose Other");
+  // a plain skip is still taken first
+  const plain = page([
+    'heading "How did you hear about us?"',
+    '[1] radio "A friend"',
+    '[2] radio "Other"',
+    '[3] button "Skip"',
+  ], { host: "app.example.test", path: "/onboarding" });
+  assertEquals(word(plain, REC_CTX), "skip Skip");
+});
+
+Deno.test("reach survey: a second question drawn under the first gets one more answer, from the buttons not yet chosen; bounded", async () => {
+  const at = { host: "app.example.test", path: "/welcome" };
+  const first = page(WORK, at);
+  assertEquals(classifyScreen(first).kind, "survey");
+  // after the first answer the screen grew a second question, the first answer still showing, and no Continue
+  const second = page([
+    ...WORK,
+    'heading "How will you use Example?"',
+    '[5] button "For work"',
+    '[6] button "For personal use"',
+    '[7] button "For school"',
+  ], at);
+  const third = page([...WORK.slice(0, 1), '[1] button "Continue"'], at);
+  const keys = page(['heading "API keys"', '[1] button "Create API key"'], {
+    host: "app.example.test",
+    path: "/settings/api-keys",
+  });
+  const screens = [first, second, third, keys];
+  let at_ = 0;
+  const pressed: string[] = [];
+  const r = await runReach({
+    look: () => Promise.resolve(screens[Math.min(at_, screens.length - 1)]),
+    act: (m) => (pressed.push(`${m.act} ${m.node?.name ?? ""} (${m.rule})`), at_++, Promise.resolve()),
+  }, REC_CTX);
+  assertEquals(pressed, [
+    "choose Software development (answer-other)",
+    "choose For personal use (answer-more)",
+    "advance Continue (way-on)",
+  ]);
+  assertEquals(r.stop, "reached-keys-page");
+  // bounded: a screen that keeps growing buttons gets MAX_BUTTON_ANSWERS answers and no more
+  let n = 0;
+  const grow = () =>
+    page([
+      'heading "What do you want to do first?"',
+      ...Array.from({ length: 4 + n }, (_, i) => `[${i + 1}] button "Option ${String.fromCharCode(65 + i)}"`),
+    ], at);
+  const r2 = await runReach({ look: () => Promise.resolve(grow()), act: () => (n++, Promise.resolve()) }, REC_CTX);
+  assertEquals(r2.moves.length, MAX_BUTTON_ANSWERS);
+  assertEquals([r2.stop, r2.why], ["no-safe-move", "no-way-on"]);
+});
+
+Deno.test("reach survey: the further answer is never a never-pressed word or a person's, and a person's question still stops", () => {
+  const at = { host: "app.example.test", path: "/welcome" };
+  const memo = { chosen: ["Software development"], gotos: 0, ticked: 0 };
+  const money = page([
+    ...WORK,
+    '[5] button "Upgrade to Pro"',
+    '[6] button "Start free trial"',
+    '[7] button "Invite teammates"',
+    '[8] button "Create API key"',
+  ], at);
+  const d = decideReach(money, REC_CTX, memo);
+  assert(!d.move || !NEVER_PRESS.test(d.move.node?.name ?? ""), JSON.stringify(d.move));
+  for (const s of [money]) {
+    const m = decideReach(s, REC_CTX, {
+      chosen: ["Software development", "Design", "Marketing", "Something else"],
+      gotos: 0,
+    });
+    assertEquals([m.stop, m.why], ["no-safe-move", "no-way-on"]);
+  }
+  // real personal data: the person's (a phone, a birthday), whatever else is on the screen
+  const phone = page([
+    'heading "Tell us about you"',
+    '[1] textbox "Phone number" empty',
+    '[2] radio "Work"',
+    '[3] radio "Personal"',
+    '[4] button "Continue"',
+  ], at);
+  assert(["phone", "person-question"].includes(classifyScreen(phone).kind), classifyScreen(phone).kind);
+  assertEquals(decideReach(phone, REC_CTX).move, null);
+  const birth = page([
+    'heading "When is your birthday?"',
+    '[1] combobox "Month" empty',
+    '[2] combobox "Day" empty',
+    '[3] combobox "Year" empty',
+    '[4] button "Continue"',
+  ], at);
+  assertEquals(classifyScreen(birth).kind, "person-question");
+  assertEquals(decideReach(birth, REC_CTX).stop, "person-question");
+  assertEquals(decideReach(birth, ALL_ON).stop, "person-question");
+});
+
+Deno.test("reach survey: a stop with no safe move says what was missing, in fixed words", () => {
+  const at = { host: "app.example.test", path: "/onboarding" };
+  const open = page([
+    'heading "What is your role?"',
+    '[1] combobox "Role" expanded empty',
+  ], at);
+  if (classifyScreen(open).kind === "survey") {
+    const d = decideReach(open, REC_CTX);
+    assertEquals([d.stop, d.why], ["no-safe-move", "box-open"]);
+  }
+  const r = { stop: "no-safe-move" as const, kind: "survey" as const, moves: [], conf: 0.75, why: "no-way-on" };
+  assertEquals(
+    reachDetail("fallback", 0, r),
+    "where=fallback step=0 moves=0 end=no-safe-move on=survey kinds=none why=no-way-on",
+  );
+});
+
+import { questionBlock } from "../../tools/pw_get.ts";
+Deno.test("reach survey: a run that ends on a question screen says so at once, and it is safe to run again", () => {
+  assertEquals(questionBlock(["where=fallback step=0 moves=1 end=no-safe-move on=survey kinds=survey"]), "survey");
+  assertEquals(
+    questionBlock(["where=fallback step=0 moves=0 end=no-safe-move on=survey kinds=none why=no-way-on"]),
+    "survey",
+  );
+  assertEquals(
+    questionBlock(["where=fallback step=0 moves=0 end=person-question on=person-question kinds=none"]),
+    "person-question",
+  );
+  // the keys page, a page the loop does not know, no loop at all: not this
+  assertEquals(questionBlock(["where=fallback step=1 moves=0 end=reached-keys-page on=keys-page kinds=none"]), null);
+  assertEquals(questionBlock(["where=fallback step=0 moves=0 end=no-safe-move on=unknown kinds=none"]), null);
+  assertEquals(questionBlock(undefined), null);
+  // only the last time the loop ran counts
+  assertEquals(
+    questionBlock([
+      "where=start step=0 moves=1 end=no-safe-move on=survey kinds=survey",
+      "where=fallback step=0 moves=2 end=reached-keys-page on=keys-page kinds=survey",
+    ]),
+    null,
+  );
+  const e = errorFor("signin-stopped", "survey", 0, false);
+  assertEquals(e.errorInfo, { kind: "needs-login", step: null, action: "survey" });
+  assert(/sign-up questions/.test(e.error) && /run the same command again/.test(e.error), e.error);
+  const p = errorFor("signin-stopped", "person-question", 0, false);
+  assertEquals(p.errorInfo.action, "person-question");
+  assert(/your own details/.test(p.error), p.error);
+});

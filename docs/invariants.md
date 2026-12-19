@@ -189,18 +189,29 @@ does them; the Playwright runner keeps the same recipe rules itself ([browser-ba
   frame or overlay, never in a rotate run, never on delete-like words. The reason is logged as one fixed word
   (`src/playwright/press_why.ts`), never page text.
 - **A click target that is not there** ([docs/engine-loop.md](engine-loop.md#a-target-that-is-not-there); Playwright
-  runner, added 2026-12-19, **decided 2026-12-19 by the maintainer**). Only for a
-  plain click before the create click, after the recovery had its turn, and never once the create click was tried. One
-  control at most is pressed in its place, once: the same words written another way, another wording of "create a key"
-  on a page that is the keys page by its heading or address with no form open, or another wording of the link to the
-  keys page. Two that fit is none. Never a control with delete-like words (delete, remove, revoke, regenerate, rotate,
-  roll, reset, expire), money, people or accepting; never on a person's screen; and in the form that makes a key no
-  create-like button at all: that one stays the recipe's create step, pressed once, there. If the page's create button
-  makes a key at once, the run ends as `create-pressed` (the create has happened; no retry). The same change lets a
-  default-mode recovery go to the recipe's own keys page while the recipe itself has pressed nothing yet, press a
-  first-project screen's own "start blank" or its Continue over a name the site filled in (only with `sign_up`), and
-  press a page's own "scroll to bottom" before a terms box that is greyed until then (with `sign_up` and
-  `accept_terms`). It still types nothing.
+  runner, added 2026-12-19, **decided 2026-12-19 by the maintainer**). Only for a plain click before the create click,
+  after the recovery had its turn, and never once the create click was tried. One control at most is pressed in its
+  place, once: the same words written another way, another wording of "create a key" on a page that is the keys page by
+  its heading or address with no form open, or another wording of the link to the keys page. Two that fit is none. Never
+  a control with delete-like words (delete, remove, revoke, regenerate, rotate, roll, reset, expire), money, people or
+  accepting; never on a person's screen; and in the form that makes a key no create-like button at all: that one stays
+  the recipe's create step, pressed once, there. If the page's create button makes a key at once, the run ends as
+  `create-pressed` (the create has happened; no retry). The same change lets a default-mode recovery go to the recipe's
+  own keys page while the recipe itself has pressed nothing yet, press a first-project screen's own "start blank" or its
+  Continue over a name the site filled in (only with `sign_up`), and press a page's own "scroll to bottom" before a
+  terms box that is greyed until then (with `sign_up` and `accept_terms`). It still types nothing.
+- **A leading step that is not there, on the keys page** (added 2026-12-19, branch `signin-classes`; asked for by the
+  maintainer's run coordinator, not yet a maintainer decision of its own). A plain click among a recipe's leading clicks
+  (before any fill, select or create, and never the last of them, which opens the form) whose control is not on the page
+  is passed over only when the page is the keys page at 0.9 or more with no dialog up. Never a step whose words choose
+  something for the key (a scope, a role, an expiry), never a delete-like one, never the create step or a fill; two a
+  run at most. After a pass nothing is pressed under other words for the rest of that run: the recipe's opener and
+  create step must be there as written. A question drawn as buttons may get up to three generic answers when the screen
+  changed after each and still shows no way on; every rule of an answer holds for each. A recipe that names no sign-in
+  provider is tried with Google, then GitHub, then Microsoft, as in the extension: any but Google needs `sign_up`, and
+  `sso_providers` narrows the list in the Playwright runner too. Google's own rendered sign-in button (one frame from
+  accounts.google.com/gsi/button on the site's sign-in page) counts as the site's Google button: one real click, by the
+  same settings, nothing in the frame read; a provider's window is followed only if it appeared after our press.
 - **A snapshot is words only** (`src/playwright/snapshot.ts`): what was typed into a field (a password too) is dropped
   when the page is read; key-like text and emails are masked in every name and text; the shadow and reach records in the
   dev log carry fixed words and counts, never a control's name, an address or page text.

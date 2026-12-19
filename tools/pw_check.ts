@@ -39,7 +39,7 @@ export async function checkKey(
       headers,
       ...(c.body ? { body: c.body.replaceAll("{key}", key) } : {}),
       redirect: "error",
-      signal: AbortSignal.timeout(15000),
+      signal: AbortSignal.timeout(CHECK_ANSWER_MS),
     });
     if (r.ok && /\/graphql\b/i.test(c.url)) return graphqlVerdict(await r.text().catch(() => ""));
     if (r.status === 402 || r.status === 403) {
@@ -66,6 +66,9 @@ function saysNoCredits(body: string): boolean {
   }
 }
 
+/** The longest one check request is given (checkKey's own timeout). */
+export const CHECK_ANSWER_MS = 15_000;
+
 /** The check right after a mint. Some sites' new keys answer 401 for the first seconds (New Relic) or minutes (Deepgram),
  * so only `invalid` is asked again, after each wait; any other answer stands at once. */
 export async function checkNewKey(
@@ -74,10 +77,15 @@ export async function checkNewKey(
   fetchFn: typeof fetch = fetch,
   waits: readonly number[] = [5_000, 15_000, 30_000, 60_000, 90_000],
   sleep: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms)),
+  /** stop asking again once the next wait (and its answer) would end after this time (ms since the epoch): the key is
+   * in hand and must reach the store before the run's own time is up; `keystand check` can ask later */
+  until?: number,
+  now: () => number = Date.now,
 ): Promise<CheckVerdict> {
   let v = await checkKey(recipe, key, fetchFn);
   for (const ms of waits) {
     if (v !== "invalid") break;
+    if (until !== undefined && now() + ms + CHECK_ANSWER_MS > until) break;
     await sleep(ms);
     v = await checkKey(recipe, key, fetchFn);
   }

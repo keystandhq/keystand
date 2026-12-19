@@ -47,6 +47,8 @@ export interface SigninPolicy {
   consent: "basic_only" | "any";
   /** the person's own consent says "You are 18 or older" (terminal-2): the helper computes it, never a setting */
   age_confirmed?: boolean;
+  /** the person's `sso_providers` setting, when the helper sent it: providers outside it are never tried (it only narrows) */
+  sso_providers?: string[];
 }
 /** No policy = the strictest (CLAUDE.md): nothing may sign in, sign up or accept anything. The helper's `jobPolicy` is the
  * only source of a looser one, computed for the profile that runs the job from the user's own settings. */
@@ -73,7 +75,109 @@ export function cleanPolicy(x: unknown): SigninPolicy {
     magic_links: b("magic_links"),
     consent: o.consent === "any" ? "any" : "basic_only",
     age_confirmed: b("age_confirmed"),
+    ...(Array.isArray(o.sso_providers)
+      ? { sso_providers: SSO_KNOWN.filter((p) => (o.sso_providers as unknown[]).includes(p)) }
+      : {}),
   };
+}
+
+/** The providers a sign-in knows, in the order they are tried (extension/signin.js SIGNIN_PROVIDERS). */
+export const SSO_KNOWN = ["google", "github", "microsoft"] as const;
+
+/** Which providers a run tries, in order, and which of them the recipe itself names.
+ *  - a recipe that names its providers (`signIn.sso`): those, and nothing else;
+ *  - a recipe that names none: Google first (the profile's own account), then GitHub and Microsoft, as the extension's
+ *    `signInProviders` does. Only Google counts as `listed` there, so a press of any other is a sign-up to the routine
+ *    (signInPage: a provider the recipe does not list needs the person's sign_up; Replicate offers GitHub only).
+ * The person's `sso_providers` setting narrows both. Never a provider outside SSO_KNOWN. */
+export function providersFor(
+  recipeSso: readonly string[] | undefined | null,
+  policy?: Pick<SigninPolicy, "sso_providers">,
+): { providers: string[]; listed: string[] } {
+  const known = (xs: readonly string[]) => SSO_KNOWN.filter((p) => xs.includes(p));
+  const named = Array.isArray(recipeSso);
+  const may = (xs: string[]) => policy?.sso_providers ? xs.filter((p) => policy.sso_providers!.includes(p)) : xs;
+  // (an order the recipe gives is kept)
+  const providers = named ? recipeSso!.filter((p) => (SSO_KNOWN as readonly string[]).includes(p)) : [...SSO_KNOWN];
+  const listed = named ? [...providers] : known(["google"]);
+  return { providers: may([...new Set(providers)]), listed: may(listed) };
+}
+
+/** Google's own rendered sign-in button: a frame Google Identity Services draws in the site's page. */
+export const GSI_BUTTON = 'iframe[src^="https://accounts.google.com/gsi/button"]';
+
+/** In-page (the page's own world), around one provider press: counts the page's window.open calls and how many came
+ * back null. `on` wraps window.open, `off` puts the page's own back and returns the counts. Never an argument, an
+ * address or anything of the opened window. The extension's signInPopupWatch, for the Playwright runner. */
+export function popupWatch(mode: "on" | "off"): { calls: number; blocked: number } | null {
+  // deno-lint-ignore no-explicit-any
+  const w = window as any;
+  if (mode === "on") {
+    if (!w.__ksOpenWatch) {
+      const orig = w.open;
+      const st = { calls: 0, blocked: 0, orig };
+      w.open = function (this: unknown, ...args: unknown[]) {
+        const r = orig.apply(this, args);
+        st.calls++;
+        if (!r) st.blocked++;
+        return r;
+      };
+      w.__ksOpenWatch = st;
+    }
+    return { calls: 0, blocked: 0 };
+  }
+  const st = w.__ksOpenWatch;
+  if (!st) return null;
+  const out = { calls: st.calls as number, blocked: st.blocked as number };
+  try {
+    w.open = st.orig;
+  } catch { /* the page froze it */ }
+  try {
+    delete w.__ksOpenWatch;
+  } catch {
+    w.__ksOpenWatch = undefined;
+  }
+  return out;
+}
+
+/** In-page, read only: is this a bot-check interstitial that stands in for the page (Cloudflare's "Just a moment...",
+ * "Performing security verification")? It goes away by itself in a real browser, or it is a person's; never touched. */
+export function securityCheckPage(): boolean {
+  const marks = 'script[src*="/cdn-cgi/challenge-platform/"], #challenge-form, #challenge-stage, [id^="cf-chl-"], ' +
+    'input[name="cf-turnstile-response"], #cf-wrapper, .cf-browser-verification';
+  if (!document.querySelector(marks)) return false;
+  const said = `${document.title} ${(document.body?.innerText ?? "").slice(0, 2000)}`;
+  return /just a moment|performing security verification|verif(y|ying) (that )?you are (a )?human|checking (if the site connection is secure|your browser)|needs to review the security of your connection/i
+    .test(said);
+}
+
+/** In-page, read only: a sign-in page whose only way in is the visitor's email (a link or a code sent to it, or a
+ * password): one email field, no provider button anywhere. What the routine calls no-route when the mail route is not
+ * open to it (Better Stack: "Send me a magic link"). Nothing is read from a field. */
+export function emailOnlyPage(): boolean {
+  const shown = (e: Element) => e.getClientRects().length > 0;
+  const all = (sel: string) => Array.from(document.querySelectorAll(sel)).filter(shown);
+  const email = all(
+    "input[type=email], input[name*=email i], input[autocomplete~=email], input[autocomplete~=username]",
+  )
+    .filter((e) => !e.closest("[role=search], footer, [role=contentinfo]"));
+  if (email.length !== 1) return false;
+  const name = (e: Element) =>
+    (e.getAttribute("aria-label") || (e as HTMLElement).innerText || (e as HTMLInputElement).value ||
+      e.querySelector("img[alt]")?.getAttribute("alt") || "").replace(/\s+/g, " ").trim();
+  const provider =
+    /\b(google|github|microsoft|azure|outlook|apple|gitlab|bitbucket|facebook|linkedin|twitter|slack|okta)\b/i;
+  if (
+    all("button, a, [role=button], [role=link], input[type=submit], input[type=button]").some((b) =>
+      provider.test(name(b)) && name(b).length <= 60
+    )
+  ) {
+    return false;
+  }
+  return all("button, input[type=submit], [role=button]").some((b) =>
+    /\b(magic link|sign[- ]?in link|login link|send (me )?(a |the )?(link|code)|email me|continue with email|sign ?in|log ?in|continue|next)\b/i
+      .test(name(b))
+  );
 }
 
 export interface SigninResult {
@@ -139,6 +243,8 @@ export async function signInSSO(
   o: {
     profile: string;
     providers?: string[];
+    /** the providers the recipe itself names (providersFor): a press of any other needs sign_up. Default: all of `providers` */
+    listed?: string[];
     policy?: SigninPolicy;
     /** this run already pressed the provider (a second look after the site sent it to its terms page) */
     signup?: boolean;
@@ -200,11 +306,30 @@ export async function signInSSO(
     if (same) idle++;
     return same;
   };
+  // Pages that were open before this run pressed a provider button (and the mail readers' own tabs): never a provider
+  // popup. A page that appears after the press and shows a provider's sign-in is the popup the press opened.
+  const known = new Set<unknown>(page.context().pages());
+  const learn = () => {
+    for (const p of page.context().pages()) known.add(p);
+  };
+  const popupOf = (): PageWithCtx | null =>
+    page.context().pages().find((p) =>
+      p !== page && !p.isClosed() && !known.has(p) && fns.signInWhere(p.url(), plan.domains) === "provider"
+    ) ?? null;
+  let popupBlocked = false; // the page's own window.open answered null at our press (Chrome's popup blocker)
+  let gsiTried = false; // Google's own rendered button (a frame), pressed at most once
   for (let n = 0; n < 30; n++) {
     await cur.waitForTimeout(n ? 1500 : 300).catch(() => {}); // a provider popup closes itself mid-wait
     if (cur.isClosed()) {
       cur = page; // the provider's popup closed: the site's own tab decides
       await cur.waitForTimeout(1500);
+    }
+    // The popup a provider press opened may show the provider only seconds later (it opens blank, or on the site's own
+    // redirect page, and a slow computer takes its time): it used to be looked for once, 2.5 s after the press, and a
+    // late one was never followed, so the run ended "sso-no-effect" with Google waiting in its window. Now every look.
+    if (cur === page && tried.sso) {
+      const pop = popupOf();
+      if (pop) cur = pop;
     }
     const url = cur.url();
     if (fns.signInPasskeyPage(url)) return { ok: false, reason: "passkey", steps };
@@ -295,7 +420,7 @@ export async function signInSSO(
       provider,
       profile: o.profile,
       providers,
-      listed: providers,
+      listed: o.listed ?? providers,
       domains: plan.domains,
       signup,
       code: where === "site" ? code : null, // a code is typed only into the site's own page
@@ -316,9 +441,20 @@ export async function signInSSO(
     let r: any = null;
     const before = Date.now(); // taken before any press: the send button's mail can't be older than this
     // a call that carries a code runs once: a page that dies mid-call is never given the code a second time
+    // Around a look that may press the site's provider button: count the page's own window.open calls and how many came
+    // back null (never an argument or an address; the page's window.open is put back right after).
+    const watchOpen = where === "site" && !tried.sso && cur === page;
+    // deno-lint-ignore no-explicit-any
+    if (watchOpen) await (cur as any).evaluate(`(${popupWatch.toString()})("on")`).catch(() => null);
     for (let k = 0; k < (arg.code ? 1 : 4) && !r; k++) {
       if (k) await cur.waitForTimeout(1500).catch(() => {});
       r = await (cur as any).evaluate(`(${fns.signInPage.toString()})(${JSON.stringify(arg)})`).catch(() => null);
+    }
+    if (watchOpen) {
+      if (r?.route === "sso" && r.outcome === "clicked") await cur.waitForTimeout(400).catch(() => {});
+      // deno-lint-ignore no-explicit-any
+      const w: any = await (cur as any).evaluate(`(${popupWatch.toString()})("off")`).catch(() => null);
+      if (r?.route === "sso" && r.outcome === "clicked" && w && w.blocked > 0) popupBlocked = true;
     }
     code = null; // the one typing is over, whatever came back
     arg.code = null;
@@ -375,7 +511,11 @@ export async function signInSSO(
       (r.reason === "sso-no-effect" || (r.reason === "password-empty" && tried.sso));
     // The routine found no route on the site's own page after its waits: only the last-resort nameOf tier may still press.
     const noRouteDone = r.outcome === "stopped" && where === "site" && r.reason === "no-route" && looks >= 5;
-    if ((noEffect || noRouteDone) && !nativeTried) {
+    // a window our press opened is there but does not show the provider yet: the press DID work. No second press (the
+    // real click below would open a second window); it is looked at again, and followed once it shows the provider.
+    const opening = cur === page && tried.sso &&
+      page.context().pages().some((p) => p !== page && !p.isClosed() && !known.has(p));
+    if ((noEffect || noRouteDone) && !nativeTried && !opening) {
       // The site ignored the in-page press (it wants a real click). One real click, only when exactly ONE button on the
       // site's own sign-in page is named for a provider we may use ("Continue with Google"); nothing else is clicked.
       nativeTried = noEffect;
@@ -383,21 +523,29 @@ export async function signInSSO(
       const c = cur as any;
       // An <a> with no href has no role at all (Auth0 Lock's "Continue with Google", on Zilliz): it is the button too,
       // but only when its whole text is the provider's button words. An <a href> stays a link and is not pressed here.
-      const loc = c.getByRole("button", { name: new RegExp(`\\b(${providers.join("|")})\\b`, "i") }).or(
-        c.locator("a:not([href])", {
-          hasText: new RegExp(
-            `^\\s*((continue|sign ?in|log ?in|sign ?up) with )(${providers.join("|")})\\s*$`,
-            "i",
-          ),
-        }),
-      ).filter({ visible: true });
+      // the providers in order: the first one the page has a button for is the one (Google before GitHub), so a page with
+      // two providers' buttons still has ONE candidate; a provider the recipe does not list needs sign_up, as in the routine
+      const mayPress = (p: string) => (o.listed ?? providers).includes(p) || policy.sign_up === true;
+      const locOf = (p: string) =>
+        c.getByRole("button", { name: new RegExp(`\\b(${p})\\b`, "i") }).or(
+          c.locator("a:not([href])", {
+            hasText: new RegExp(`^\\s*((continue|sign ?in|log ?in|sign ?up) with )(${p})\\s*$`, "i"),
+          }),
+        ).filter({ visible: true });
+      let loc = locOf(providers.join("|"));
+      for (const p of providers.length > 1 ? providers : []) {
+        if ((await locOf(p).count().catch(() => 0)) > 0) {
+          loc = mayPress(p) ? locOf(p) : c.locator("ks-none");
+          break;
+        }
+      }
       // Last resort, only when nothing above matched: an icon-only provider button (Clerk's Google: an <img alt>, an svg
       // title, an href like /auth/google) is named by nameOf. Exactly one, and no visible text of its own unless that text
       // says sign-in; otherwise nothing is pressed.
       const none = (await loc.count().catch(() => 0)) === 0 &&
         (await tagNamed(cur as PwPage, {
             scope: null,
-            re: new RegExp(`\\b(${providers.join("|")})\\b`, "i"),
+            re: new RegExp(`\\b(${providers.filter(mayPress).join("|") || "ks-none"})\\b`, "i"),
             iconOnly: true,
             ctl: /\b(continue|sign ?in|log ?in|sign ?up|auth)\b/i,
           })) === 1;
@@ -410,9 +558,7 @@ export async function signInSSO(
         steps.push(`${where} -> sso/native-click${onSignup ? " (sign-up page)" : ""}`);
         tried.sso = signup = true;
         await cur.waitForTimeout(2500).catch(() => {});
-        const pop = page.context().pages().find((p) =>
-          p !== page && !p.isClosed() && fns.signInWhere(p.url(), plan.domains) === "provider"
-        );
+        const pop = popupOf();
         if (pop) cur = pop;
         continue;
       }
@@ -435,6 +581,34 @@ export async function signInSSO(
     if (r.outcome === "stopped" && r.reason === "no-route" && where === "site" && looks < 5) {
       looks++; // the site's own page, no button yet: a Clerk or SPA login draws late; look again (about 8 s in all)
       continue;
+    }
+    if (r.outcome === "stopped" && r.reason === "no-route" && where === "site" && cur === page) {
+      // Google's own rendered button ("Sign in with Google", Google Identity Services): it is a frame from
+      // accounts.google.com, so the page has no control of its own to find and a press in the page does nothing. The
+      // frame IS the site's Google button: one real click on it, once, by the same rules as the site's own button (Google
+      // among the providers, sign_in, and sign_up on a sign-up page or when the recipe does not list Google). Exactly one
+      // such frame, shown; nothing inside the frame is read. What it opens (a popup, the chooser) is the routine's.
+      if (!gsiTried && !tried.sso && providers.includes("google") && policy.sign_in === true) {
+        // deno-lint-ignore no-explicit-any
+        const g = (cur as any).locator(GSI_BUTTON).filter({ visible: true });
+        if ((await g.count().catch(() => 0)) === 1) {
+          const onSignup = /(^|[\/_.-])(sign-?up|register|join)([\/_.?-]|$)/i.test(new URL(url).pathname);
+          if ((onSignup || !(o.listed ?? providers).includes("google")) && policy.sign_up !== true) {
+            steps.push("site -> sso/stopped (policy)");
+            return { ok: false, route: "sso", reason: "policy", steps };
+          }
+          const box = await g.first().boundingBox().catch(() => null);
+          if (box && box.width >= 20 && box.height >= 20) {
+            gsiTried = true;
+            await g.first().click({ timeout: 5000 }).catch(() => {});
+            steps.push(`site -> sso/native-click${onSignup ? " (sign-up page)" : ""}`);
+            tried.sso = signup = true;
+            route = route ?? "sso";
+            await cur.waitForTimeout(2500).catch(() => {});
+            continue;
+          }
+        }
+      }
     }
     // Still nothing to press, and the page has drawn NO control at all (Weaviate's Descope sign-in widget took over 10 s
     // on a first visit, 2026-12-18): that is a page still loading, not a page without a route. Looked at again, nothing
@@ -479,6 +653,39 @@ export async function signInSSO(
         continue;
       }
     }
+    if (r.outcome === "stopped" && r.reason === "no-route" && where === "site") {
+      // deno-lint-ignore no-explicit-any
+      const ask = (f: () => boolean) => (cur as any).evaluate(f).then((x: unknown) => x === true, () => false);
+      // A bot-check page stands where the sign-in page will be (Cloudflare's "Just a moment..."): it passes by itself in a
+      // real browser. Looked at again for about 25 s more, nothing pressed; still there, it is a person's and is said so.
+      if (await ask(securityCheckPage)) {
+        if (drawWait < 16) {
+          drawWait++;
+          n--;
+          continue;
+        }
+        steps.push("site -> none/stopped (captcha)");
+        return { ok: false, route: "none", reason: "captcha", steps };
+      }
+      // The page's only way in is the visitor's email (a link, a code, a password) and the mail route is not open to this
+      // run: say which (a setting, or no sender named in the recipe), not "no route".
+      // Only on the site's sign-in or sign-up address and before any provider press of this run: a new account's own
+      // "confirm your email" step after the provider stays what it was (the welcome answers and the reach loop get it).
+      const signInAddress = atLogin(url, plan as PwPlan) || loginPath(url, plan) ||
+        /(^|[\/_.-])(sign-?up|register|join)([\/_.?-]|$)/i.test(new URL(url).pathname);
+      const pressedProvider = steps.some((x) => /sso\/(clicked|native-click)|^provider/.test(x));
+      if (!mailOk && !pressedProvider && signInAddress && await ask(emailOnlyPage)) {
+        const why = o.mail?.from?.trim() ? "policy" : "email-code-unconfigured";
+        steps.push(`site -> email-code/stopped (${why})`);
+        return { ok: false, route: "email-code", reason: why, steps };
+      }
+    }
+    // our press called the page's window.open and Chrome answered null, and nothing came of the real click either: said
+    // as what it is (the helper's next step for it names the person's sso_popups setting)
+    if (r.outcome === "stopped" && r.reason === "sso-no-effect" && where === "site" && popupBlocked) {
+      steps.push("site -> sso/stopped (popup-blocked)");
+      return { ok: false, route: "sso", reason: "popup-blocked", steps };
+    }
     if (r.outcome === "stopped") return { ok: false, route: r.route, reason: r.reason ?? "stopped", steps };
     // the send button (a code or a link): mail before this press is not ours
     if ((r.route === "email-code" || r.route === "magic-link") && r.outcome === "clicked") sentAt = before;
@@ -496,6 +703,7 @@ export async function signInSSO(
       if (link) {
         if (tried.link) return { ok: false, route: r.route, reason: "link-rejected", steps };
         const m = await o.mail.link!(q).catch(() => ({ reason: "page-error" } as { url?: string; reason?: string }));
+        learn();
         if (!m.url) {
           const why = safeReason(m.reason);
           steps.push(`mail -> magic-link/stopped (${why})`);
@@ -575,6 +783,7 @@ export async function signInSSO(
       if (tried.code || codeReads > 0) return { ok: false, route: r.route, reason: "code-rejected", steps };
       codeReads++;
       const c = await o.mail.code!(q).catch(() => null);
+      learn();
       if (!c || !/^[A-Za-z0-9]{4,10}$/.test(c)) {
         steps.push("mail -> email-code/stopped (no-code)");
         return { ok: false, route: r.route, reason: "no-code", steps };
@@ -612,9 +821,7 @@ export async function signInSSO(
       // a provider press may open the provider in a popup; follow it until it closes
       await cur.waitForTimeout(2500).catch(() => {});
       if (cur === page) {
-        const pop = page.context().pages().find((p) =>
-          p !== page && !p.isClosed() && fns.signInWhere(p.url(), plan.domains) === "provider"
-        );
+        const pop = popupOf();
         if (pop) cur = pop;
       }
     }

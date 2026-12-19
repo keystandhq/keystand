@@ -226,6 +226,9 @@ const T_USE =
 /** Real personal data only (decided 2026-12-18): a company, a country, an industry is a survey question like any other. */
 const T_PERSONAL =
   /\b(phone|birth|your age|how old|linkedin|(home|street|postal) address|your name|where (do|are) you live)\b/i;
+/** A heading that asks for the person's own data outright. */
+const PERSON_HEAD =
+  /\b(birthday|date of birth|birth ?date|when were you born|how old are you|your age|(home|street|postal|billing) address|where do you live)\b/i;
 const O_ROLE =
   /\b(developer|engineer|founder|student|designer|product manager|data scientist|researcher|cto|ceo|marketer)\b/i;
 const O_TEAM = /^(just me|only me|myself|solo|1|\d+\s?[-–]\s?\d+|\d+\+|2 ?- ?10|1 ?- ?10)$/i;
@@ -396,6 +399,12 @@ export function classifyScreen(snap: Snap): Verdict {
     PERSON_FIELD.test(n.name.replace(/e-?mail( address)?/gi, "")) && !ORG_WORDS.test(n.name)
   );
   if (emptyPerson.length) return v("person-question", 0.85, "person-field");
+  // the question itself asks for real personal data (a birthday, an age, a home address) and something is left to fill
+  // or pick: the person's, whatever the fields are called ("Month", "Day", "Year" under "When is your birthday?")
+  if (
+    f.heads.some((h) => PERSON_HEAD.test(h)) &&
+    fields.some((n) => (n.role === "textbox" || n.role === "combobox") && n.empty !== false && !n.disabled)
+  ) return v("person-question", 0.85, "person-heading");
   if (f.nodes.some((n) => n.role === "checkbox" && n.ticked !== true && !n.disabled && ageBoxLabel(n.name))) {
     return v("terms", 0.85, "age-box");
   }
