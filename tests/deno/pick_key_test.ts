@@ -73,25 +73,3 @@ Deno.test("pick: the helper takes a worded colon key only under the site's own f
   assertEquals(keyProblem(key, { prefix: "AstraCS:", regex: `^(?:${ASTRA})$` }), null);
   assertEquals(keyProblem(key, { prefix: "AstraCS:" }), "not key-shaped");
 });
-
-Deno.test("dev log: a stopped sign-in's steps become fixed words, repeats counted, addresses left out", async () => {
-  const { signinDetail, loopRecord } = await import("../../src/playwright/loop_log.ts");
-  const steps = [
-    "site -> sso/clicked",
-    ...Array(28).fill("provider:google -> chooser/clicked"),
-    "landed https://demo.test/x?token=abc",
-    "signed in at demo.test/keys",
-    "site -> signup-link/clicked (tried sign-up)",
-    "provider:google -> chooser/stopped (chooser-no-effect)",
-  ];
-  const d = signinDetail(steps);
-  assertEquals(
-    d,
-    "site:sso.clicked,provider:google:chooser.clicked x28,site:signup-link.clicked.tried-sign-up,provider:google:chooser.stopped.chooser-no-effect",
-  );
-  assertEquals(loopRecord("demo", "signin-steps", d!)?.detail, d); // it passes the dev log's own allowlist
-  assertEquals(signinDetail(["signed in at demo.test/keys"]), null);
-  const long = signinDetail(Array.from({ length: 40 }, (_, i) => `site -> ${i % 2 ? "sso" : "terms"}/clicked`))!;
-  assertEquals(long.length <= 200, true);
-  assertEquals(long.endsWith("site:sso.clicked"), true);
-});

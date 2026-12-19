@@ -45,6 +45,18 @@
         "[2] textbox \"Street address\" empty required",
         "[3] button \"Continue\" disabled"
       ]
+    },
+    {
+      "name": "openai-like: birthday dropdowns under a birthday heading",
+      "host": "auth.example.test",
+      "path": "/about-you",
+      "lines": [
+        "heading \"When is your birthday?\"",
+        "[1] combobox \"Month\" empty",
+        "[2] combobox \"Day\" empty",
+        "[3] combobox \"Year\" empty",
+        "[4] button \"Continue\""
+      ]
     }
   ]
 }

@@ -154,6 +154,22 @@ export function errorFor(
       errorInfo: { kind: "needs-login", step: null, action: d },
     };
   }
+  if (status === "signin-stopped" && (d === "survey" || d === "person-question")) {
+    // nothing was created (the run never got past its first controls): running again is safe once the screen is done
+    return {
+      error: d === "survey"
+        ? "the site's sign-up questions are in the way and Keystand had no generic answer for one (survey): answer them in the open Chrome tab, then run the same command again"
+        : "the site asks for your own details before it shows its keys (person-question): fill them in the open Chrome tab, then run the same command again",
+      errorInfo: { kind: "needs-login", step: null, action: d },
+    };
+  }
+  if (status === "signin-stopped" && d === "policy") {
+    return {
+      error:
+        "Keystand's sign-in stopped at a step your settings do not allow (policy): `keystand settings` shows them (a new account needs sign_up, an emailed link magic_links, an emailed code email_codes); or finish it in Chrome, then run the same command again",
+      errorInfo: { kind: "needs-login", step: null, action: "signin" },
+    };
+  }
   if (status === "signin-stopped") {
     return {
       error: `Keystand's sign-in stopped (${d || "needs you"}): finish it in Chrome, then run the same command again`,

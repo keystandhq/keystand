@@ -204,7 +204,16 @@ export interface ReachDecision {
   stop: ReachStop | null;
   /** which setting held the move back, when stop is blocked-by-setting */
   setting?: string;
+  /** no-safe-move on a question screen: one fixed word for what was missing (SURVEY_WHY), for the dev log only */
+  why?: SurveyWhy;
 }
+/** Why a question screen got no move: its only skip is not a plain one and nothing else was there (`skip-not-plain`), a
+ * dropdown that is open or cannot be opened (`box-open`), a question with no generic answer on offer (`no-answer`), every
+ * question answered and no way on (`no-way-on`). Fixed words; never anything the page says. */
+export type SurveyWhy = "skip-not-plain" | "box-open" | "no-answer" | "no-way-on";
+/** Answers the loop gives to one question drawn as buttons, at most (the first, then two more when the screen changed
+ * and still shows the same buttons with no way on: a second question drawn under the first, Figma 2026-12-19). */
+export const MAX_BUTTON_ANSWERS = 3;
 
 /** What the loop remembers between rounds: the answers it chose (a button drawn as an answer has no ticked state) and how
  * often it went to the keys page. */
@@ -415,21 +424,38 @@ export function decideReach(
         return move(vd, "advance", blank ? "org-blank" : "org-prefilled", go);
       }
       case "survey": {
+        const nsm = (why: SurveyWhy): ReachDecision => ({ ...stop(vd, "no-safe-move"), why });
         const s = wayOn(f.nodes, "skip");
-        if (s) return move(vd, "skip", "survey-skip", s);
-        for (const q of readQuestions(snap, f)) {
+        // A recovery skips only by a plain word (PLAIN_AWAY). A skip under other words ("I'll do this later") used to end
+        // the recovery there; now the question gets its generic answer instead, exactly as if there were no skip.
+        const plainSkip = !!s && (!ctx.only || PLAIN_AWAY.test(clean(s.name)) || OFFER_AWAY.test(clean(s.name)));
+        if (s && plainSkip) return move(vd, "skip", "survey-skip", s);
+        const qs = readQuestions(snap, f);
+        for (const q of qs) {
           if (q.answered || q.options.some((o) => memo.chosen.includes(o.name))) continue;
           if (q.style === "combobox") {
             const box = q.options[0];
-            if (box.expanded || !usable(box)) return stop(vd, "no-safe-move");
+            if (box.expanded || !usable(box)) return nsm("box-open");
             return move(vd, "open", "question-open", box);
           }
           const a = pickAnswer(q);
-          if (!a) return stop(vd, q.topic === "other" || q.topic === "use-case" ? "no-safe-move" : "person-question");
+          if (!a) return q.topic === "other" || q.topic === "use-case" ? nsm("no-answer") : stop(vd, "person-question");
           return move(vd, "choose", `answer-${q.topic}`, a);
         }
         const on = wayOn(f.nodes, "advance");
-        return on ? move(vd, "advance", "survey-advance", on) : stop(vd, "no-safe-move");
+        if (on) return move(vd, "advance", "survey-advance", on);
+        // Answers drawn as buttons carry no ticked state, and two questions on one screen read as one. The loop's answer
+        // is still showing, the screen changed after it (the loop ends on a screen that did not) and there is no way on:
+        // a further question is waiting among the same buttons. One more generic answer from those not yet chosen, at
+        // most MAX_BUTTON_ANSWERS in all; every rule of an answer holds (never a never-pressed word, never the person's).
+        for (const q of qs) {
+          if (q.style !== "button" || q.topic === "person") continue;
+          const mine = q.options.filter((o) => memo.chosen.includes(o.name));
+          if (!mine.length || memo.chosen.length >= MAX_BUTTON_ANSWERS) continue;
+          const a = pickAnswer({ ...q, options: q.options.filter((o) => !memo.chosen.includes(o.name)) });
+          if (a) return move(vd, "choose", "answer-more", a);
+        }
+        return nsm(s ? "skip-not-plain" : qs.length ? "no-way-on" : "no-answer");
       }
       case "welcome": {
         // a form's own Submit or Save is not a way on here: it would send whatever the form holds
@@ -512,7 +538,8 @@ export interface ReachResult {
   conf: number;
   /** which setting held a move back */
   setting?: string;
-  /** press-failed: one fixed word for why (gone, changed, not-pressable, cover-has-form, cover-no-control...) */
+  /** press-failed: one fixed word for why (gone, changed, not-pressable, cover-has-form, cover-no-control...);
+   * no-safe-move on a question screen: what was missing (SurveyWhy) */
   why?: string;
   /** a screen the loop moved past said a free trial of a paid plan started, with no card asked (src/core/notices.ts):
    * the run says so in one line after `get`. Only the fact; the page's words go nowhere. */
@@ -537,7 +564,13 @@ export async function runReach(io: ReachIO, ctx: ReachCtx, max = MAX_MOVES): Pro
       conf: d.conf,
       ...(trial ? { trial } : {}),
     });
-    if (d.stop || !d.move) return { ...end(d.stop ?? "no-safe-move"), ...(d.setting ? { setting: d.setting } : {}) };
+    if (d.stop || !d.move) {
+      return {
+        ...end(d.stop ?? "no-safe-move"),
+        ...(d.setting ? { setting: d.setting } : {}),
+        ...(d.why ? { why: d.why } : {}),
+      };
+    }
     if (moves.length >= cap) return end("move-limit");
     // the same move on the same screen a second time is a circle: stop (the same button on another screen is not)
     const key = `${d.move.act}|${d.move.node?.n ?? ""}|${toLines(snap).join("\n")}|${snap.host}${snap.path}`;
