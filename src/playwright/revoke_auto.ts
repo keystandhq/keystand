@@ -395,13 +395,6 @@ export async function revokeAuto(
     const before = await ev1(pageLook, { ours });
     const emptyCanProve = !saysEmpty(before.text);
     const listUrl = a.openVia ? (page.url() || a.url) : a.url;
-    const pathOf = (u: string) => {
-      try {
-        return new URL(u).pathname.replace(/\/+$/, "") || "/";
-      } catch {
-        return "";
-      }
-    };
 
     // ---------------------------------------------------------------- 3. press once, then only what the press opened
     if (!await ev1(markBefore, row.n)) return stop("step-failed", "row-not-pinned");
@@ -662,7 +655,7 @@ export async function revokeAuto(
       if (verdict === "gone" && decisive) return done("list");
       return { revoked: false, unverified: true, proof: "unverified", why: unclear(), ...out };
     }
-    let proved = await reloadProof(listUrl, 16);
+    const proved = await reloadProof(listUrl, 16);
     if (proved === "there") return stop("step-failed", "still-there");
     if (proved === "gone" || liveGone) return done("list");
     return { revoked: false, unverified: true, proof: "unverified", why: unclear(), ...out };

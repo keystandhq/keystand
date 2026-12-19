@@ -7,7 +7,6 @@ import { allowTestRoots, ROOT } from "./_helpers.ts";
 import { startHelper } from "../../src/helper/server.ts";
 import { closeFlow, flowFor, revokeRoute } from "../../src/helper/phase4.ts";
 import { ceilingForTests } from "../../src/core/ceiling.ts";
-import { listJson, listText } from "../../src/core/ledger.ts";
 
 allowTestRoots();
 ceilingForTests("mockdash", ["mockdash.dev"]);

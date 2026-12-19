@@ -140,7 +140,9 @@ Deno.test("resolve: a user recipe that fails lint is refused (said once), and a 
 
 Deno.test("resolve: a recipe stamped engine 15 (revoke.method auto / keyParts) is served at ENGINE 15 and never to engine 14", () =>
   trusting(async () => {
-    for (const r of [{ ...example("/auto"), revoke: { method: "auto" } }, { ...example("/parts"), keyParts: [{}, {}] }]) {
+    for (
+      const r of [{ ...example("/auto"), revoke: { method: "auto" } }, { ...example("/parts"), keyParts: [{}, {}] }]
+    ) {
       const stamp = recipeMinEngine(r);
       assertEquals(stamp, 15);
       const p = await places();
