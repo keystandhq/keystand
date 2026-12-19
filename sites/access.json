@@ -4897,6 +4897,28 @@
           "result": "login and signup: Google, GitHub, email + password; reCAPTCHA notice"
         }
       ]
+    },
+    "gcore": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google",
+        "github"
+      ],
+      "signUp": [
+        "google",
+        "github"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to Google or GitHub in the paired Chrome; allow email links so Keystand can open Gcore's delete-confirmation link. Not yet proven."
+      ],
+      "checked": [
+        {
+          "by": "docs",
+          "date": "2026-12-19",
+          "result": "public docs plus the maintainer's fact that the delete is confirmed by an emailed link; a made-up key answers 401 on the check URL; Keystand has not run it"
+        }
+      ]
     }
   }
 }

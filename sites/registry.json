@@ -1976,6 +1976,16 @@
         "https://app.windmill.dev/openapi.html",
         "recipes/windmill.json (starter; needs a re-learn)"
       ]
+    },
+    "gcore": {
+      "domains": [
+        "gcore.com"
+      ],
+      "reviewed": "2026-12-19",
+      "evidence": [
+        "https://docs.gcore.com/account-settings/create-use-or-delete-a-permanent-api-token",
+        "recipes/gcore.json (docs-only; not yet replayed)"
+      ]
     }
   }
 }
