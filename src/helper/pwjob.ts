@@ -215,6 +215,8 @@ type PwOpts = {
   spawn?: Spawn;
   env?: (n: string) => string | undefined;
   findBin?: () => Promise<string | null>;
+  /** the person's sign-in policy (jobPolicy): a revoke sends its mail part only for a recipe with revoke.emailConfirm */
+  policy?: Record<string, unknown>;
 };
 
 const findRunnerBin = () => resolveBin("keystand-playwright");
@@ -436,7 +438,13 @@ export async function pwRevoke(
 ): Promise<Obj> {
   const x = await pwRun(
     home,
-    { cmd: "revoke", args, ...(o.site ? { site: o.site } : {}) },
+    {
+      cmd: "revoke",
+      args,
+      ...(o.site ? { site: o.site } : {}),
+      // only a recipe whose delete ends with an emailed confirmation carries the mail settings (email_codes, magic_links)
+      ...(o.policy && args.emailConfirm ? { policy: signinPart(o.policy) } : {}),
+    },
     o,
     (o.seconds ?? 180) * 1000,
   );
@@ -455,6 +463,7 @@ export async function pwRevoke(
         ...(cleanSimilar(t.similar) ? { similar: cleanSimilar(t.similar) } : {}),
         ...(cleanFound(t.found) ? { found: cleanFound(t.found) } : {}),
         ...(t.alreadyGone === true ? { alreadyGone: true } : {}),
+        ...(t.unverified === true && t.emailPending === true ? { emailPending: true } : {}),
         ...(t.unverified === true ? { unverified: true } : {}),
         ...(["request", "list", "unverified"].includes(String(t.proof)) ? { proof: String(t.proof) } : {}),
         ...(isRevokeWhy(t.why) ? { why: t.why } : {}),

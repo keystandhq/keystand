@@ -1256,8 +1256,8 @@ async function revokeOnSiteRun(
     }];
   }
   if (!pwBrowser) {
-    const only = ["expire", "goneStatus", "inlineConfirm", "overlayConfirm", "rowOpen", "after"].filter((f) =>
-      rargs![f]
+    const only = ["expire", "goneStatus", "inlineConfirm", "overlayConfirm", "rowOpen", "after", "emailConfirm"].filter(
+      (f) => rargs![f],
     );
     if (only.length) {
       return [409, {
@@ -1320,10 +1320,19 @@ async function revokeOnSiteRun(
   const keyRegex = await keyRegexFor(h, e.site, recipe).catch(() => null);
   const r = pwBrowser
     ? await pwRevoke(h.o.home, { ...rargs, site: e.site }, {
-      seconds: 240,
+      // a delete that ends with an emailed confirmation reads mail for longer, and only as the person's settings allow
+      seconds: rargs!.emailConfirm ? 360 : 240,
       profile: pwProfile,
       site: e.site,
       spawn: h.o.pwSpawn,
+      ...(rargs!.emailConfirm
+        ? {
+          policy: await jobPolicy(h.o.home, cwd && isAbsolute(cwd) ? cwd : null, null, false) as unknown as Record<
+            string,
+            unknown
+          >,
+        }
+        : {}),
     })
     : await h.dispatch(
       "revoke",
@@ -1490,9 +1499,35 @@ async function revokeOnSiteRun(
             ];
         }
       } catch { /* no clear answer */ }
-      if (ck !== true || i >= RECHECK_DELAYS_MS.length) break;
+      // a delete waiting on its emailed confirmation still works for now: that is not a lag to wait out
+      if (ck !== true || i >= RECHECK_DELAYS_MS.length || d.emailPending === true) break;
       rechecked = true;
       await (h.o.sleep ?? ((ms) => new Promise<void>((done) => setTimeout(done, ms))))(RECHECK_DELAYS_MS[i]);
+    }
+    if (d.emailPending === true && ck !== false) {
+      // The site finishes this delete only after an emailed confirmation (revoke.emailConfirm) and it was not acted on
+      // (no mail in time, mail closed by the settings, a link that was refused). Pressed once, never retried; nothing
+      // local is deleted and the ledger is untouched. A key that already answers 401 falls through: revoked, by the check.
+      await fl.addEvent(e.id, "revoke proof", "email-confirm-pending").catch(() => {});
+      return [200, {
+        ...result("partial", {
+          entry: e,
+          site: e.site,
+          action: "revoked-unverified",
+          notes: [
+            "the delete was pressed on the site, which finishes it only after an emailed confirmation: not confirmed yet",
+          ],
+          human: human(
+            "Open the site's confirmation email and confirm the delete, then run the check: an invalid key means it worked",
+            `keystand check ${e.id}`,
+          ),
+        }),
+        reason: "email_confirm_pending",
+        proof: "unverified",
+        ...(found ? { found, matchedBy: foundMark, confirmed } : {}),
+        key: flags,
+        blast,
+      }];
     }
     const dec = rechecked && ck === false
       ? { done: true, failure: false, proof: "check" as const }

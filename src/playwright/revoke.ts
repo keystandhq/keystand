@@ -16,7 +16,9 @@ import { urlOn } from "../core/pyurl.ts";
 import { rowStable } from "./rows.ts";
 import { findKeyRow, nameDrawn } from "./row_finder.ts";
 import { tagNamed } from "./name_of.ts";
-import { needsLogin, type PwLocator, type PwPage } from "./run.ts";
+import { captchaShown, needsLogin, type PwLocator, type PwPage } from "./run.ts";
+import { cleanEmailConfirm } from "../core/recipe/email_confirm.ts";
+import { type EmailConfirmUi, finishByEmail, type RevokeMail } from "./revoke_email.ts";
 import type { PwPlan } from "./plan.ts";
 import { type Proof, type ProofIds, watchRequests } from "./revoke_proof.ts";
 
@@ -53,6 +55,9 @@ export interface RevokeSpec {
    * clicks made there in order (the last one confirms). Each is a label or one of text, textRe, selector. */
   rowOpen?: Hop | null;
   after?: { click: string | Hop }[] | null;
+  /** the site finishes the delete only after an emailed confirmation ({from, kind: "link" | "code", subjectRe?, button?};
+   * src/core/recipe/email_confirm.ts): after our one press the matching mail is read and acted on once (revoke_email.ts) */
+  emailConfirm?: unknown;
 }
 /** `name` (recipe format 3's `icon:<name>`, src/playwright/hopname.ts): a control found by what it is called, for icon-only buttons. */
 export type Hop = { text?: string; textRe?: string; selector?: string; name?: string };
@@ -87,6 +92,8 @@ export interface RevokeResult {
   reason?: string;
   matchedBy?: string;
   rows?: number;
+  /** with "unverified": the delete was pressed and the site's emailed confirmation was not acted on (revoke_email.ts) */
+  emailPending?: boolean;
 }
 
 export interface RevokeOpts {
@@ -106,6 +113,9 @@ export interface RevokeOpts {
   pin?: RowPin;
   /** the ledger's site id and the key's name: what a delete request must name to count as ours (revoke_proof.ts) */
   proofIds?: ProofIds;
+  /** the sign-in mail readers, each only while its setting is on: for a recipe with `revoke.emailConfirm`. None = the
+   * person's settings keep mail closed, and such a delete ends "pressed, not proven" (email-confirm-pending) */
+  mail?: RevokeMail | null;
 }
 
 export interface Found {
@@ -505,6 +515,10 @@ async function runRevokeInner(
 ): Promise<RevokeResult> {
   const names = [t.revoke.rowButton ?? []].flat();
   if (names.length > 1) return { status: "needs-human", reason: "the recipe names several row buttons; one is needed" };
+  // an emailed confirmation the runner could not act on is refused before anything is pressed
+  if (t.revoke.emailConfirm != null && (!cleanEmailConfirm(t.revoke.emailConfirm, t.domains) || t.revoke.expire)) {
+    return { status: "refused", reason: "the recipe's revoke.emailConfirm is not well formed; nothing was pressed" };
+  }
   // a revoke through several pages: the control in our row that opens the key's own page, then the clicks made there
   const ro = t.revoke.rowOpen ? hopOf(t.revoke.rowOpen) : null;
   const hops = (t.revoke.after ?? []).map((a) => hopOf(a?.click));
@@ -864,6 +878,8 @@ async function runRevokeInner(
         return t?.id ?? "";
       }, row.n).catch(() => "") ?? "",
     );
+    // mail for an emailed confirmation (revoke.emailConfirm) must be newer than this: our press comes right after
+    const pressedAt = Date.now();
     if (rv.mode === "page") {
       const stop = await revokeOnPage(page, t, plan, btn, row, now, o);
       if (stop) return { ...stop, matchedBy: how2 };
@@ -1068,6 +1084,17 @@ async function runRevokeInner(
         reason: "a native prompt that is not the recipe's was cancelled; nothing was confirmed",
       };
     }
+    // The site finishes the delete only after an emailed confirmation (revoke.emailConfirm, decided 2026-12-19): the one
+    // matching mail is read and acted on once (revoke_email.ts); then the proof below, as for any delete. Not acted on =
+    // pressed and not proven: the stores are kept and `keystand check` settles it.
+    if (rv.emailConfirm != null) {
+      const end = await finishByEmail(emailUi(page), rv.emailConfirm, {
+        domains: t.domains,
+        pressedAt,
+        mail: o.mail ?? null,
+      });
+      if (!end.done) return { status: "unverified", reason: end.reason, emailPending: true, matchedBy: how2 };
+    }
     // some lists drop the row a few seconds after the confirm (Clerk): look for up to 15 s before calling it still there
     if (rv.expire) {
       if (o.expireByCaller) return { status: "expire-set", matchedBy: how2 };
@@ -1112,7 +1139,10 @@ async function runRevokeInner(
           matchedBy: how2,
         };
       }
-      if (said === "ok") return { status: "revoked", proof: "request", matchedBy: how2, rows: after.length };
+      // with an emailed confirmation the press's own request only asked for the delete: it proves nothing
+      if (said === "ok" && rv.emailConfirm == null) {
+        return { status: "revoked", proof: "request", matchedBy: how2, rows: after.length };
+      }
       // Verify: load the list again. Gone = our row is no longer on it and the list is drawn (other rows, the empty list,
       // "No API keys", a loaded table without our row). A list that never comes back is "could not verify", not a
       // failed delete: `keystand check` settles it.
@@ -1252,6 +1282,23 @@ async function runRevokeInner(
     if (listening) dp.off("dialog", onDialog);
     data?.off();
   }
+}
+
+/** What an emailed confirmation asks of the page (revoke_email.ts): the code field and its button only in a dialog that
+ * opened after our press, the link's button on the page it opened. */
+export function emailUi(page: PwPage, dialogs: string = NEW_DIALOG): EmailConfirmUi {
+  const dlg = page.locator(dialogs);
+  return {
+    url: () => page.url(),
+    goto: async (u) => {
+      await page.goto(u, { waitUntil: "domcontentloaded", timeout: 30000 });
+    },
+    wait: (ms) => page.waitForTimeout(ms),
+    captcha: () => captchaShown(page),
+    codeFields: () => page.locator(dialogs.split(",").map((d) => `${d} ${TEXT_INPUT}:visible`).join(", ")),
+    dialogButtons: (name) => dlg.getByRole("button", { name, exact: false }),
+    pageButtons: (name) => page.getByRole("button", { name, exact: false }),
+  };
 }
 
 /** The numbers of the tagged rows that are in the same list as row `ours`: for an <li> the same <ul>/<ol>, for a table or

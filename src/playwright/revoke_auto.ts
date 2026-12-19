@@ -30,6 +30,9 @@ import { declineBanners, type LayerPage } from "./layers.ts";
 import { rowStable } from "./rows.ts";
 import type { PwPage } from "./run.ts";
 import { watchRequests } from "./revoke_proof.ts";
+import { cleanEmailConfirm } from "../core/recipe/email_confirm.ts";
+import { finishByEmail, type RevokeMail } from "./revoke_email.ts";
+import { emailUi } from "./revoke.ts";
 import {
   callEngine,
   evidence,
@@ -86,7 +89,17 @@ const SENTENCE: Record<string, string> = {
 
 type Any = any; // deno-lint-ignore-line no-explicit-any
 
-export async function revokeAuto(page0: RevokePage, engine: string, a: RevokeArgs): Promise<RevokeOutcome> {
+/** Where an emailed code is typed: an open dialog (this method tags what its press opened in its own way, not as revoke.ts
+ * does, so any open dialog counts; finishByEmail still wants exactly one visible text field and one button). */
+const OPEN_DIALOGS = "[role=dialog],[role=alertdialog],dialog[open],mat-dialog-container";
+
+export async function revokeAuto(
+  page0: RevokePage,
+  engine: string,
+  a: RevokeArgs,
+  /** the sign-in mail readers the person's settings allow, for a recipe with revoke.emailConfirm (revoke_email.ts) */
+  o: { mail?: RevokeMail | null } = {},
+): Promise<RevokeOutcome> {
   const page = page0 as unknown as PwPage & {
     keyboard: { press?(k: string): Promise<void> };
     on(ev: string, fn: (x: Any) => void): unknown;
@@ -98,6 +111,8 @@ export async function revokeAuto(page0: RevokePage, engine: string, a: RevokeArg
   const label = String(a.name || a.rowText || "");
   const opts = { label, words: Array.isArray(a.words) ? a.words.map(String) : null };
   let presses = 0;
+  // when our first press was made: an emailed confirmation of the delete (revoke.emailConfirm) must be newer
+  let pressedAt = 0;
   let seenNames: string[] = [];
   let foundR: FoundReport | undefined;
   const pressed = () =>
@@ -123,6 +138,8 @@ export async function revokeAuto(page0: RevokePage, engine: string, a: RevokeArg
     return v !== undefined && v !== null && v !== false;
   });
   if (named.length) return stop("revoke-refused", "refused");
+  // an emailed confirmation the runner could not act on is refused before anything is pressed
+  if (a.emailConfirm != null && !cleanEmailConfirm(a.emailConfirm, a.domains)) return stop("revoke-refused", "refused");
 
   const known: Known = {
     siteKeyId: a.siteKeyId ?? null,
@@ -195,6 +212,7 @@ export async function revokeAuto(page0: RevokePage, engine: string, a: RevokeArg
     if (await target.count().catch(() => 0) !== 1) return false;
     armed = true;
     presses++;
+    if (!pressedAt) pressedAt = Date.now();
     try {
       await target.click({ timeout: 10000 });
       return true;
@@ -483,6 +501,26 @@ export async function revokeAuto(page0: RevokePage, engine: string, a: RevokeArg
     if ((answer as string) === "other") return stop("step-failed", "native-prompt");
     const out = { display: row.display, rowText: null, by: chosen.by, found: foundR };
     const done = (proof: "request" | "list"): RevokeOutcome => ({ revoked: true, proof, ...out });
+    // The site finishes the delete only after an emailed confirmation (revoke.emailConfirm, decided 2026-12-19): the one
+    // matching mail is read and acted on once (revoke_email.ts), as for the named method; then the proof below. Not acted
+    // on = pressed and not proven: the helper keeps the stores and `keystand check` settles it.
+    if (a.emailConfirm != null) {
+      const end = await finishByEmail(emailUi(page, OPEN_DIALOGS), a.emailConfirm, {
+        domains: a.domains,
+        pressedAt,
+        mail: o.mail ?? null,
+      });
+      if (!end.done) {
+        return {
+          revoked: false,
+          unverified: true,
+          emailPending: true,
+          proof: "unverified",
+          why: "email-confirm-pending",
+          ...out,
+        };
+      }
+    }
     let seenText = "";
     // nothing proved it, and the page said an email has to be answered first: its own code (fixed words, never the text)
     const unclear = (): RevokeWhy =>
@@ -507,7 +545,8 @@ export async function revokeAuto(page0: RevokePage, engine: string, a: RevokeArg
         errorInfo: { kind: "wrong-key", step: null, action: "revoke", why: "wrong-key", found: foundR },
       };
     }
-    if (watch.verdict() === "ok") return done("request");
+    // with an emailed confirmation the press's own request only asked for the delete: it proves nothing
+    if (watch.verdict() === "ok" && a.emailConfirm == null) return done("request");
     if (there) return stop("step-failed", confirmed || pick.tier === "delete" ? "still-there" : "confirm-not-found");
 
     // (c) the list, loaded again, drawn, without our row.

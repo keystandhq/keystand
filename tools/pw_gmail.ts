@@ -6,6 +6,7 @@ import { senderMatches } from "../src/extension/replay.ts";
 import { urlOn } from "../src/core/pyurl.ts";
 import { safeReason } from "./pw_signin.ts";
 import { SENDER_OK } from "../src/playwright/run.ts";
+import { subjectOk } from "../src/core/recipe/email_confirm.ts";
 
 interface GmailPage extends PwPage {
   close(): Promise<void>;
@@ -25,7 +26,8 @@ export interface MailRow {
  *  the caller looks again. A row with no date is not trusted. Pure. */
 export function codeFromRows(
   rows: MailRow[],
-  q: { from?: string; since?: number; after?: number; domains?: string[] },
+  // subjectRe (a delete's emailed confirmation, revoke.emailConfirm): only rows whose subject matches it count
+  q: { from?: string; since?: number; after?: number; domains?: string[]; subjectRe?: string },
   now = Date.now(),
 ): string | null {
   const own = (e: string) => {
@@ -39,6 +41,7 @@ export function codeFromRows(
   const senders = new Set<string>();
   const newest = [...rows]
     .filter((r) => r.at !== null && r.at >= floor && now - r.at <= since * 60_000)
+    .filter((r) => subjectOk(q.subjectRe, r.subject))
     .filter((r) => {
       // every participant of the row (a thread) must be the recipe's sender: a reply from anyone else spoils it
       const ok = r.emails.length > 0 && r.emails.every((x) => senderMatches(x, from) && own(x));
@@ -90,7 +93,9 @@ const gmailNewestSrc = `function(){${PANE}
   const tr = rows[0];
   const em = tr.querySelector(".yW span[email]") || tr.querySelector("span[email]");
   const th = tr.querySelector("[data-legacy-thread-id]");
+  const sj = tr.querySelector(".bog");
   return { signedIn, rows: rows.length, email: em ? String(em.getAttribute("email") || "") : "",
+    subject: sj ? String(sj.textContent || "").replace(/\\s+/g, " ").trim().slice(0, 300) : "",
     emails: Array.from(tr.querySelectorAll("span[email]")).map((e) => String(e.getAttribute("email") || "")),
     thread: th ? String(th.getAttribute("data-legacy-thread-id") || "") : "",
     at: when(tr.querySelector("td.xW span[title]") || tr.querySelector(".xW span[title]")) };
@@ -174,7 +179,7 @@ export function emailCodeReader(
   domains?: string[],
   profileEmail?: string,
 ) {
-  return async (q: { from?: string; since?: number; after?: number }): Promise<string | null> => {
+  return async (q: { from?: string; since?: number; after?: number; subjectRe?: string }): Promise<string | null> => {
     const sender = (q.from ?? "").trim();
     if (!SENDER_OK.test(sender)) return null; // never search the whole inbox: with no sender named, the person enters the code
     if (!q.after || q.after <= 0) return null; // no run start: nothing from before it may be read
@@ -193,7 +198,9 @@ export function emailCodeReader(
         // deno-lint-ignore no-explicit-any
         const r: any = await ev(gmailRowsSrc);
         if (r && !r.signedIn) return null;
-        const code = r ? codeFromRows(r.rows, { from: sender, since, after: q.after, domains }) : null;
+        const code = r
+          ? codeFromRows(r.rows, { from: sender, since, after: q.after, domains, subjectRe: q.subjectRe })
+          : null;
         if (code) return code;
       }
       return null;
@@ -222,7 +229,9 @@ export function magicLinkReader(
   domains: string[] = [],
   profileEmail?: string,
 ) {
-  return async (q: { from?: string; since?: number; after?: number }): Promise<{ url?: string; reason?: string }> => {
+  return async (
+    q: { from?: string; since?: number; after?: number; subjectRe?: string },
+  ): Promise<{ url?: string; reason?: string }> => {
     const sender = (q.from ?? "").trim();
     if (!SENDER_OK.test(sender)) return { reason: "no-sender" }; // never search the whole inbox
     if (!q.after || q.after <= 0) return { reason: "no-start" };
@@ -256,6 +265,8 @@ export function magicLinkReader(
             ? "message-stale" // a row with no date can't be shown to be this run's
             : fns.signInMagicMessage(top, { from: sender, since });
           if (why) last = safeReason(why);
+          // a named subject (revoke.emailConfirm.subjectRe): the newest message must carry it, or it is not opened
+          else if (!subjectOk(q.subjectRe, top.subject)) last = "no-email";
           else if (
             !Array.isArray(top.emails) || !top.emails.length ||
             !top.emails.every((x: unknown) => own(String(x)) && fns.signInSenderMatches(String(x), sender))

@@ -29,7 +29,9 @@ Deno.test("engine 15: ENGINE is 15 here and in the extension", async () => {
 
 Deno.test("engine 15: the rows moved into ENGINE_FEATURES; nothing is waiting in NEXT_ENGINE_FEATURES", () => {
   const rows15 = ENGINE_FEATURES.filter((r) => r.engine === 15).flatMap((r) => r.paths);
-  for (const p of ["revoke.method", "revoke.words", "revoke.verify", "revoke.recorded", "keyParts"]) {
+  for (
+    const p of ["revoke.method", "revoke.words", "revoke.verify", "revoke.recorded", "revoke.emailConfirm", "keyParts"]
+  ) {
     assert(rows15.includes(p), `${p} is gated at 15`);
     assert(!UNGATED.includes(p), `${p} is not on UNGATED`);
   }

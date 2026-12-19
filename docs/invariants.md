@@ -299,6 +299,41 @@ does them; the Playwright runner keeps the same recipe rules itself ([browser-ba
   must show our name or masked display), never another row's name or mask or several keys; exactly one confirm button
   (not a link, not in the nav) inside one form is pressed once (a lost answer after the press is uncertain, never
   repeated); the row must then be gone from the keys list itself (an empty page elsewhere proves nothing).
+- **Revoke: emailed confirmation (decided 2026-12-19 by the maintainer: a delete may finish with an emailed
+  confirmation, read as narrowly as a sign-in code).** The maintainer asked for it ("it needs that in the recipe", after
+  Gcore emailed a key-deletion confirmation) and approved it ("Yes i approve"); it widens the mail rule below from
+  sign-in to revoke, and to nothing else. A recipe says so with
+  `revoke.emailConfirm {from, kind: "link" | "code",
+  subjectRe?, since: "press"?, button?}`
+  (`src/core/recipe/email_confirm.ts`; engine 15, Playwright only: the feed does not serve it to an older engine and the
+  extension path refuses it by name before any job). Recipes without the field revoke exactly as before. Code:
+  `src/playwright/revoke_email.ts`, called after our one delete press and its confirm, before the proof, by both delete
+  methods (`runRevoke` for a recipe's named controls, `revokeAuto` for `revoke.method: "auto"`).
+  - **What is read.** Only mail from `from` (a sender domain on the recipe's own domains, never an address or a bare
+    word; every participant of the thread must match), dated after our press, in the inbox (never Spam or Trash), with a
+    subject matching `subjectRe` when the recipe gives one. It is read by the sign-in readers and no other code
+    (`tools/pw_gmail.ts`: the code reader for `code`, the link reader for `link`), in the paired profile's own Gmail
+    tab, which is closed afterwards. Nothing else in the mailbox is searched, opened or changed. No mail body is kept,
+    logged, returned or put in a result; reasons are fixed words.
+  - **Settings.** A code is read only while `email_codes` is on, a link only while `magic_links` is on (off by default).
+    The helper sends the runner only those sign-in settings, and only for a recipe with `emailConfirm`. With the setting
+    off nothing is read: the delete is still pressed (the person asked for it) and the person confirms in their own
+    mail.
+  - **What is done with it.** A link is opened once, in the revoke's own tab, only when it is the message's one https
+    link on the recipe's domains (the domain ceiling; no user info, no port; a click-tracker is not followed), judged by
+    the reader and again by the runner before any navigation; a landing off those domains stops. A code (4 to 10 letters
+    or digits) is typed once into the one visible text field of the dialog that opened after our press; with no such
+    field no mail is read at all, and never behind a visible CAPTCHA. `button`, when the recipe names one, is pressed
+    once and only when exactly one is there (in that dialog for a code, on the opened page for a link); lint refuses
+    bulk wording for it. Nothing is pressed twice and the delete is never retried.
+  - **Proof.** Unchanged, with one tightening: the press's own request (evidence (a)) proves nothing for such a site,
+    because it only asked for the delete. The reloaded list without our row, or the check answering 401/403, decides.
+  - **Pending.** No matching mail within the reader's bounded wait (about a minute), a reader the settings keep closed,
+    a refused link, or anything not exactly as expected: the runner answers "unverified" with `emailPending`, the helper
+    checks the stored key once (no recheck wait): 401/403 is `revoked` with proof `check`; otherwise the result is
+    `partial`, action `revoked-unverified`, reason `email_confirm_pending`, the history note `email-confirm-pending`,
+    stores and ledger kept. It is not the "key still works" failure, and a later `keystand check` seeing 401 settles it.
+    A malformed `emailConfirm` is refused before anything is pressed.
 - `revoke.rowOpen` + `revoke.after` (engine 14, Playwright only; the extension refuses it by name): our row is found and
   approved by exactly the rules above; `rowOpen` (never destructive wording) is pressed once in THAT row. Before every
   click in `after` the page must show our key (name, mask or an id its row showed) and no other row's name or mask (in
@@ -422,6 +457,9 @@ does them; the Playwright runner keeps the same recipe rules itself ([browser-ba
   paste box; `POST /manual` (extension origin only) validates prefix, key pattern and `check`, then delivers, replacing
   the pending ledger row. A popup run (no job token) that fails at or past the mint gets no paste box: it points to
   `keystand add <site> --browser`. Recipes taught in the popup stay in that browser.
+- A delete's emailed confirmation (`revoke.emailConfirm`, decided 2026-12-19 by the maintainer) is read by the same
+  readers under the same rules as the sign-in mail in the next item, and by nothing else: see "Revoke: emailed
+  confirmation" above.
 - Never drive sensitive tabs (mail, banking, brokerage, calendar) beyond what a task needs. The `gmailCode` step only
   reads the profile's own Gmail search page for a verification code (and the magic-link route only the newest message
   from the recipe's sender; with no sender named, the email-code route reads only the search result rows after its own

@@ -44,6 +44,7 @@ export function whyOfHelper(reason: string | null | undefined): RevokeWhy | null
   if (r === "wrong_key") return "wrong-key";
   if (r === "no_row_identity") return "row-not-pinned";
   if (/approv|denied|declined|consent/.test(r)) return "not-approved";
+  if (r === "email_confirm_pending") return "email-confirm-pending";
   if (/unverified|pending/.test(r)) return "proof-unclear";
   return null;
 }
@@ -54,7 +55,7 @@ export function whyOfReason(status: string, reason: string | null | undefined, v
   const r = String(reason ?? "");
   if (status === "needs-login") return "signed-out";
   if (status === "wrong-key") return "wrong-key";
-  if (status === "unverified") return "proof-unclear";
+  if (status === "unverified") return r.startsWith("email-confirm-pending") ? "email-confirm-pending" : "proof-unclear";
   if (status === "already-gone") return "row-not-found";
   if (verdict === "tie") return "two-rows";
   if (verdict === "ask") return "approval-needed";

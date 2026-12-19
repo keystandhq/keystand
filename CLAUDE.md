@@ -171,6 +171,15 @@ in that area.** Shortening here never loosens a rule there.
   (b) an immediate check of the stored key answering 401/403, (c) our row gone from a reloaded list that is drawn. A
   check that still answers 2xx is a failure (never retried, stores kept) and beats (a) and (c). Nothing decisive is
   "pressed, unverified", stores kept until a later check sees 401. The result says which (`proof`).
+- **Emailed confirmation (decided 2026-12-19 by the maintainer: a delete may finish with an emailed confirmation, read
+  as narrowly as a sign-in code):** a recipe with `revoke.emailConfirm {from, kind:
+  link|code, subjectRe?, button?}`
+  (engine 15, Playwright only). After our one delete press, only mail from that sender on the recipe's domains, newer
+  than the press, is read, by the sign-in readers and only as `email_codes` (a code) or `magic_links` (a link) allow.
+  The link is opened only if https and on the recipe's domains; the code is typed into the dialog our press opened;
+  either is used once, in memory, never logged. The press's own request is no proof here: the reloaded list or the check
+  decides. No mail in the bounded wait, or mail closed: `partial`, reason `email_confirm_pending`, stores kept, never
+  retried; a later `keystand check` seeing 401 settles it.
 - A list that loaded with no row like ours means already gone: recorded as revoked ("not found on the site, assumed
   already deleted"), then the stored copies go by the marker-and-id rule below.
 - Results carry `matchedBy` (tools, score) and `confirmed` (`none`, `person`, `flag`, `setting`).
@@ -222,7 +231,9 @@ in that area.** Shortening here never loosens a rule there.
   details or paid plans (a trial that asks for no card is not a paid plan); phone/SMS codes, passkeys and authenticator
   codes stay with the human; real personal data (birth date, street address, government id, real phone) stays with the
   human.
-- Never drive mail, banking, brokerage or calendar tabs, beyond the narrow read of a verification code or sign-in link.
+- Never drive mail, banking, brokerage or calendar tabs, beyond the narrow read of a verification code or sign-in link
+  (and, decided 2026-12-19, of the one confirmation a site emails to finish a delete we pressed: same reader, same
+  rules).
 
 **Helper and extension**
 

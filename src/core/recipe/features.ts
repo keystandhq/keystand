@@ -40,6 +40,10 @@ export const OPTIONAL_STEP_ENGINE = 13;
  * overlayConfirm). The Playwright runner implements them; the extension at this engine refuses such a job unstarted. */
 export const REVOKE_PROOF_ENGINE = 14;
 
+/** The engine that knows `revoke.emailConfirm` (decided 2026-12-19): the delete is finished by an emailed link or code,
+ * read by the Playwright runner. An older engine would press the delete and then call the still-listed row a failure. */
+export const REVOKE_EMAIL_ENGINE = 15;
+
 /** The engine that knows `revoke.method: "auto"` (decided 2026-12-19): the recipe names no control, the Playwright runner
  * reads our row and picks the delete itself. An older engine would look for a row button the recipe does not name. */
 export const REVOKE_AUTO_ENGINE = 15;
@@ -269,6 +273,15 @@ export const ENGINE_FEATURES: FeatureRow[] = [
     name: "revoke.overlayConfirm",
     paths: ["revoke.overlayConfirm"],
     test: (r) => revoke(r).overlayConfirm !== undefined && revoke(r).overlayConfirm !== null,
+  },
+  {
+    // Engine 15: the site finishes the delete only after an emailed confirmation. Engine 14 presses the delete, sees the
+    // row still listed and reports a failed revoke. The Playwright runner alone implements it; the helper refuses the
+    // extension path by name before any job.
+    engine: REVOKE_EMAIL_ENGINE,
+    name: "revoke.emailConfirm",
+    paths: ["revoke.emailConfirm"],
+    test: (r) => revoke(r).emailConfirm !== undefined && revoke(r).emailConfirm !== null,
   },
   {
     // Engine 15: the recipe names no delete control (method auto). Engine 14 finds no row button and refuses. The

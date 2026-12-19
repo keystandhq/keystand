@@ -29,6 +29,15 @@ export interface Revoke {
   rowOpen?: HopTarget;
   /** engine 14 (Playwright only): 1 to 4 single clicks made there in order; the last one confirms */
   after?: { click: string | HopTarget }[];
+  /** engine 15 (Playwright only): the site finishes the delete only after an emailed confirmation (email_confirm.ts) */
+  emailConfirm?: {
+    from: string;
+    kind: "link" | "code";
+    subjectRe?: string | null;
+    since?: "press";
+    button?: string | null;
+    note?: string;
+  } | null;
   note?: string;
 }
 export type HopTarget = { text: string } | { textRe: string } | { selector: string };

@@ -28,6 +28,7 @@ import { codePointCompare } from "../pyjson.ts";
 import { checkPerms, PermsError } from "../perms.ts";
 import { isStep } from "./names.ts";
 import { keyPartsShapeProblem } from "./parts.ts";
+import { emailConfirmProblems } from "./email_confirm.ts";
 
 export type Obj = Record<string, any>;
 export type LintResult = [string[], string[]];
@@ -369,6 +370,8 @@ export const REVOKE_KEYS = new Set([
   "overlayConfirm",
   "expire",
   "mode",
+  // engine 15, Playwright only: the delete is finished by an emailed link or code (src/core/recipe/email_confirm.ts)
+  "emailConfirm",
   "confirmPageText",
   "rowOpen",
   "after",
@@ -1254,6 +1257,19 @@ export function lintTail(c: Ctx): void {
     else {
       for (const k of sortedDiff(rv, REVOKE_KEYS)) {
         E.push(`revoke: unknown field '${k}'` + (k === "confirm" ? " (use confirmButton)" : ""));
+      }
+      // a delete the site finishes by an emailed confirmation (decided 2026-12-19): its own rules, whatever the method
+      if (rv.emailConfirm !== undefined && rv.emailConfirm !== null && !("unsupported" in rv)) {
+        E.push(...emailConfirmProblems(rv.emailConfirm, r));
+        if (isObj(rv.emailConfirm) && isStr(rv.emailConfirm.subjectRe)) {
+          const prob = regexProblem(rv.emailConfirm.subjectRe);
+          if (prob) E.push(`revoke.emailConfirm.subjectRe: ${prob}`);
+        }
+        if (!isObj(r.check)) {
+          W.push(
+            "revoke.emailConfirm: no check, so a delete whose mail never arrives can never be settled by `keystand check`",
+          );
+        }
       }
       if ("unsupported" in rv) {
         // the site's keys cannot be deleted from here (WorkOS: only expired): the helper answers with this sentence and

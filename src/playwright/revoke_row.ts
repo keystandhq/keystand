@@ -20,6 +20,7 @@ import {
   runRevoke,
 } from "./revoke.ts";
 import type { PwPage } from "./run.ts";
+import type { RevokeMail } from "./revoke_email.ts";
 import { type RevokeWhy, whyOfReason } from "../core/revoke_why.ts";
 
 /** Just what is used of a page. */
@@ -68,6 +69,8 @@ export interface RevokeArgs {
   expire?: { option: string } | null;
   rowOpen?: RevokeSpec["rowOpen"];
   after?: RevokeSpec["after"];
+  /** the recipe's revoke.emailConfirm: the delete is finished by an emailed link or code (revoke_email.ts) */
+  emailConfirm?: unknown;
   /** the ledger row's site (an overlay confirm is one site's alone) */
   site?: string;
   /** a person (or --sure, or a setting) said yes to a low-probability row: the one "are you sure" (docs/revoke-simple.md) */
@@ -105,6 +108,8 @@ export type RevokeOutcome =
     alreadyGone?: boolean;
     /** the row was deleted but the list never loaded again to prove it: `keystand check` settles it */
     unverified?: boolean;
+    /** with unverified: the site's emailed confirmation of the delete was not acted on (email-confirm-pending) */
+    emailPending?: boolean;
     /** which evidence decided (src/playwright/revoke_proof.ts): request | list | unverified (the helper adds check) */
     proof?: string;
     confirmLost?: boolean;
@@ -257,7 +262,13 @@ function ledgerPin(engine: string, a: RevokeArgs, seen: Seen, tracer?: ListTrace
 
 type RevokeEngine = RevokePage;
 
-export async function revokeRow(page: RevokePage, engine: string, a: RevokeArgs): Promise<RevokeOutcome> {
+export async function revokeRow(
+  page: RevokePage,
+  engine: string,
+  a: RevokeArgs,
+  /** the sign-in mail readers the person's settings allow, for a recipe with revoke.emailConfirm */
+  o: { mail?: RevokeMail | null } = {},
+): Promise<RevokeOutcome> {
   if (!Array.isArray(a.domains) || !a.domains.length || !urlOn(a.url, a.domains)) {
     return fail("off-domain", "The keys page isn't on the recipe's domains");
   }
@@ -268,7 +279,7 @@ export async function revokeRow(page: RevokePage, engine: string, a: RevokeArgs)
   if (a.method != null) {
     if (a.method !== "auto") return fail("revoke-refused", "Refused to revoke: unknown revoke method", "refused");
     DISPATCHED.auto++;
-    return await revokeAuto(page, engine, a);
+    return await revokeAuto(page, engine, a, o);
   }
   DISPATCHED.named++;
   if (a.mode != null && a.mode !== "page") return fail("revoke-refused", "Refused to revoke: unknown revoke mode");
@@ -290,6 +301,7 @@ export async function revokeRow(page: RevokePage, engine: string, a: RevokeArgs)
     expire: a.expire,
     rowOpen: a.rowOpen,
     after: a.after,
+    emailConfirm: a.emailConfirm,
   };
   const seen: Seen = { display: null, verdict: null, pick: null, clear: false, candidates: [], rows: 0 };
   // the keys list's own answers, read in memory while it loads (src/playwright/listtrace.ts); never kept
@@ -308,6 +320,7 @@ export async function revokeRow(page: RevokePage, engine: string, a: RevokeArgs)
         // the helper's revokeGate is the consent: a job is only built after it
         approve: () => Promise.resolve(true),
         expireByCaller: true,
+        mail: o.mail ?? null,
       },
     );
   };
@@ -346,6 +359,17 @@ export async function revokeRow(page: RevokePage, engine: string, a: RevokeArgs)
     by: r.matchedBy === "list-response" ? "list-response" : seen.pick?.by ?? "finder",
     ...(found ? { found } : {}),
   };
+  // pressed, and the site's emailed confirmation was not acted on: not proven, and the helper keeps the stores
+  if (r.status === "unverified" && r.emailPending) {
+    return {
+      revoked: false,
+      unverified: true,
+      emailPending: true,
+      proof: "unverified",
+      why: "email-confirm-pending",
+      ...out,
+    };
+  }
   const proof = r.proof ? { proof: r.proof } : {};
   // why it stopped, as one fixed code (src/core/revoke_why.ts): logging only, nothing below reads it
   const why = whyOfReason(r.status, r.reason, seen.verdict);
