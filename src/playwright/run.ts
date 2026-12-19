@@ -48,6 +48,8 @@ import {
   runReach,
 } from "./reach.ts";
 import { pageIO, type ReachPage } from "./reach_page.ts";
+import { type Alt, altFor } from "./alt_target.ts";
+import { classifyScreen } from "./screen.ts";
 import { type Snap, type SnapPage, takeSnapshot, toLines } from "./snapshot.ts";
 
 export interface PwLocator {
@@ -699,6 +701,7 @@ async function runPlanInner(
   let mintTried = false; // set before the create click is pressed: from then on nothing is run again
   let pressed = false; // set before the first click, fill, select or key press on the page
   const untouched = () => !mintTried && cur - skipped <= 1;
+  let acted = false; // a step of the recipe itself pressed or typed something (an optional step that was not there did not)
   const shadow: ShadowLook[] = [];
   const loopLines: ShadowLine[] = [];
   // engine_loop shadow: look at the page at a step boundary and note what the loop would do. Never throws, clicks nothing,
@@ -794,7 +797,8 @@ async function runPlanInner(
         keysPage,
         providerPress: false,
         // a recovery outside mode `on` has its own table (RECOVER_ACTS): no navigation, no provider press
-        ...(only ? { only: [...only], greyed: true } : loopOn ? {} : { only: RECOVER_ACTS }),
+        // ... except to the recipe's own keys page, and only while the recipe itself has pressed nothing yet
+        ...(only ? { only: [...only], greyed: true } : loopOn ? {} : { only: RECOVER_ACTS, gotoKeys: !acted }),
       },
       loopOn ? reachLeft : Math.min(reachLeft, RECOVER_MOVES),
     ).catch((): ReachResult => ({ stop: "press-failed", kind: "unread", moves: [], conf: 0 }));
@@ -925,11 +929,22 @@ async function runPlanInner(
           recovered.add(i);
           const r = await reach("fallback", i);
           personStop(r, i);
-          if (!r.moves.length) throw e;
-          await watch.tidy();
-          await runStep(s, i);
-          log.push({ i, op: "reach", ok: true, note: "fallback: the recipe's step went through after the loop" });
+          let failed: unknown = e;
+          if (r.moves.length) {
+            await watch.tidy();
+            failed = await runStep(s, i).then(() => null, (e2) => e2);
+            if (!failed) {
+              log.push({ i, op: "reach", ok: true, note: "fallback: the recipe's step went through after the loop" });
+            }
+          }
+          // The control is still not there (the loop had its turn): the same control under other words, or a step whose
+          // job is already done (alt_target.ts). A plain click only; one press at most; never the create step.
+          if (failed) {
+            const still = /click target not found/.test(plain(String((failed as Error).message ?? failed)));
+            if (!(s.op === "click" && still && await pressAlt(s, i))) throw failed;
+          }
         }
+        if (skipped === skippedBefore && s.op !== "goto" && s.op !== "waitFor" && s.op !== "viewport") acted = true;
         loopMark(looked, s, skipped > skippedBefore ? "skip" : "ok");
         if (codeTyped && (s.op === "click" || s.op === "press")) {
           // the submit has happened: judged again (the flag stays, so a later stop is still the person's)
@@ -1211,6 +1226,59 @@ async function runPlanInner(
     }
     if (r.moves.length) await page.waitForTimeout(600);
     return r.moves.length > 0;
+  }
+
+  /** A plain click before the create click whose control is not on the page, after the reach loop had its turn: one more
+   * look, and the one control `altFor` names is pressed once (the same words another way, another wording of "create a
+   * key" on the keys page, another wording of the link to it), or the step counts as done because what it is for is
+   * already on the screen. True: the step is settled. Never delete-like words (altFor, then refuseDestructive on the
+   * element), never on a person's screen, never a create-like button inside the form that makes a key. */
+  async function pressAlt(s: Extract<PwStep, { op: "click" }>, i: number): Promise<boolean> {
+    if (mintTried || key || inCodeFlow || mintAt < 0 || i >= mintAt || s.dbl || s.expect) return false;
+    // never in a rotate run (its create press is a Regenerate), never off the recipe's domains
+    if (plan.regenerateLabels?.length || !urlOn(page.url(), plan.domains)) return false;
+    const wordsOf = (locs: Loc[]) =>
+      locs.flatMap((l) => l.kind === "name" || l.kind === "role" ? [l.name] : l.kind === "text" ? [l.text] : [])
+        .filter((x): x is string => !!x);
+    const want = wordsOf(s.locs);
+    const m = plan.steps[mintAt];
+    const snap = await takeSnapshot(page as unknown as SnapPage, { tag: true, budgetMs: 2500 }).catch(() => null);
+    if (!snap) return false;
+    const alt: Alt | null = altFor(snap, want, { mint: "locs" in m ? wordsOf(m.locs) : [] });
+    if (pressLines.length < 12) pressLines.push(`step=${i} why=not-found alt=${alt ? alt.rule : "none"}`);
+    if (!alt) return false;
+    if (alt.act === "skip") {
+      log.push({ i, op: "click", ok: true, note: `alt: ${alt.rule}` });
+      return true;
+    }
+    const ref = alt.node.ref ?? "";
+    // a ref or a tag is letters and digits only: nothing from the page is put into a selector
+    if (!/^[a-z0-9]{1,12}$/i.test(ref)) return false;
+    const p = page as unknown as { getByRef?(ref: string): PwLocator };
+    const el = snap.source === "aria"
+      ? (p.getByRef ? p.getByRef(ref) : page.locator(`aria-ref=${ref}`))
+      : page.locator(`[data-ks-snap="${ref}"]`);
+    if (await el.count().catch(() => 0) !== 1 || !await el.isVisible().catch(() => false)) return false;
+    await refuseDestructive(el, i);
+    pressed = true;
+    await watch.sameTab(el);
+    await press(el, false, i, false);
+    log.push({ i, op: "click", ok: true, note: `alt: ${alt.rule}` });
+    if (alt.rule === "create-synonym" || alt.rule === "create-bare") {
+      // That button was the page's own "create a key", pressed to open the form. A site that makes the key on that one
+      // press shows it now: then the create HAS happened, outside the recipe's create step. Nothing more is pressed and
+      // the run says so (never a second create).
+      await page.waitForTimeout(1200);
+      const now = await takeSnapshot(page as unknown as SnapPage, { budgetMs: 2500 }).catch(() => null);
+      if (now && classifyScreen(now).kind === "key-shown-once") {
+        mintTried = true;
+        throw new HumanStop(
+          `step ${i}: the page's create button made a key at once (not the recipe's create step); nothing more was pressed`,
+          "create-pressed",
+        );
+      }
+    }
+    return true;
   }
 
   async function pressShow(i: number): Promise<boolean> {

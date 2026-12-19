@@ -87,7 +87,7 @@ safety rule: what is a person's, and what must not be touched, is named before a
 | `create-key-dialog` | the form that makes a key                              | stops: reached                                                                                                          |
 | `person-question`   | real personal data: a birth date, an address, a phone  | stops: a person's                                                                                                       |
 | `terms`             | a required terms box, an 18+ box, a lone accept button | ticks or presses, with `sign_up` and `accept_terms`; an 18+ box only with the person's own age statement, else it stops |
-| `create-org`        | name a workspace, organization, project                | Skip if offered, else stops                                                                                             |
+| `create-org`        | name a workspace, organization, project                | Skip if offered; else its own blank start or a prefilled Continue (`sign_up`); else stops                               |
 | `survey`            | an onboarding question with choices                    | one generic answer, then the way on                                                                                     |
 | `blocked-by-cover`  | another dialog over the page                           | closes it by a close word                                                                                               |
 | `keys-page`         | the goal                                               | stops: reached                                                                                                          |
@@ -194,7 +194,7 @@ decision of 2026-12-18 ([invariants](invariants.md), "What a sign-up asks": an e
 | onboarding or survey question                                                            | Skip if offered; else one generic answer (below), then the screen's own Continue                                                                                                                                                                                  |
 | the person's own details (a field to type in: name, company, phone, birth date, address) | nothing: the loop types nothing                                                                                                                                                                                                                                   |
 | CAPTCHA, phone, card, passkey, password, emailed code                                    | nothing: the step's own failure stands (in `on` the run ends for a person, naming the kind)                                                                                                                                                                       |
-| an unknown page                                                                          | nothing (in `on`: go to the recipe's keys page)                                                                                                                                                                                                                   |
+| an unknown page                                                                          | the recipe's keys page, only while the recipe has pressed nothing (in `on`: always)                                                                                                                                                                               |
 
 Never a create, delete, pay or accept-all control, in any mode.
 
@@ -290,6 +290,54 @@ words and numbers only.
 Not covered: a control inside a closed menu is not "found" at all (the runner finds only visible controls), so it still
 fails as `click target not found` and goes to the recovery above. Proven on stand-in pages only
 (`tests/deno/pw_press_why_test.ts`), not yet on a real site.
+
+### A target that is not there
+
+Added 2026-12-19 on branch `target-not-found`. On new accounts the most common failure of a learned recipe was
+`step N: click target not found` with no key made. The recovery above did run on every one of them (1.0.38 to 1.0.42)
+and made **no move**. What the dev log and the Muse listings say the page showed:
+
+| Site (step)       | What was on the page                                                                                                                         | Why the loop made no move                                                |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| asana (0)         | the new account's setup: "Let's create your first project" (a name box, a greyed Continue, "Start with blank project", Back; 7 controls)     | `create-org`: Skip only, and there is none                               |
+| valyu (11, and 0) | the setup's "Read and accept": "SCROLL TO BOTTOM", a terms box greyed until then, a greyed "Finish setup"                                    | read as `blocked-by-cover` at 0.6; "Finish setup" was not a terms way on |
+| linkup (9)        | 89 to 92 controls read as `sign-in-chooser`; Muse saw "Welcome aboard" there (organization name, two dropdowns, Submit). Not known for sure. | `sign-in` is the sign-in routine's                                       |
+| cursor (1)        | the create form, open (`create-key-dialog`, 24 controls); the recipe's own choice in it is not offered                                       | reached: nothing to do (a recipe matter)                                 |
+| appwrite (0)      | an error heading inside the console (113 controls): the recipe's address has no keys page for a new account                                  | `error` (a recipe matter)                                                |
+| baseten (0)       | "we need more information to approve your account" (5 controls)                                                                              | `wall`: a person's                                                       |
+
+What changed, all before the create click and with nothing typed:
+
+- **The recovery's table.** `create-org` with no Skip: the screen's own start that needs no name ("Start with blank
+  project"), or its Continue when every name box is already filled by the site; only with `sign_up`; never Save, never a
+  create button. `terms`: a box greyed until the agreement is scrolled gets the page's own "scroll to bottom" button,
+  then the tick and the way on as before ("Finish setup" and "Complete setup" are ways on now), behind `sign_up` and
+  `accept_terms`. `welcome`: a setup's last button named after the site ("Go to Asana" on app.asana.com) is a way on.
+- **Back to the keys page.** A default-mode recovery may go to the recipe's own keys page from a page it does not know,
+  only while the recipe itself has pressed or typed nothing yet (`gotoKeys`): a new account's setup ends somewhere else.
+  Once a step of the recipe did something, a recovery goes nowhere.
+- **The same control under other words** (`src/playwright/alt_target.ts`, pure; `pressAlt` in `run.ts`). When a plain
+  click's target is still not there after the loop, one more look:
+
+  | Rule             | When                                                                                                             | Done             |
+  | ---------------- | ---------------------------------------------------------------------------------------------------------------- | ---------------- |
+  | `same-words`     | one control whose name is the recipe's words but for case, punctuation, a plus sign or a plural                  | pressed once     |
+  | `create-synonym` | the step opens the create form; the page is the keys page (0.8 or more), no form on it; one create-a-key control | pressed once     |
+  | `create-bare`    | the same, and the only candidate is a bare Create, Generate, New or Add                                          | pressed once     |
+  | `keys-nav`       | the step goes to the keys page; one link, tab or button names keys, tokens, secrets or credentials               | pressed once     |
+  | `form-open`      | the step opens the create form and the form is already showing                                                   | the step is done |
+  | `already-there`  | the step goes to the keys page and this is it                                                                    | the step is done |
+
+  Two that fit is none (one with the recipe's own noun wins). Never: delete, remove, revoke, regenerate, rotate, roll,
+  reset, expire; money, people, accepting, a workspace; a disabled control; a banner's; anything on a person's screen, a
+  sign-in screen or a screen showing a key. In the form that makes a key no create-like button is ever a stand-in, so
+  the create button is pressed by the create step alone. A home page that is "keys" only by its quick-start button
+  (0.65) gets no press. After a `create-synonym` or `create-bare` press the page is looked at once: a key on show means
+  that button made it, and the run ends as `create-pressed` (the same answer as a stop after the create click: no
+  retry). The dev log's `press-why` gets `step=N why=not-found alt=<rule|none>`.
+
+Proven on stand-in pages only (`tests/deno/alt_target_test.ts`, `reach_test.ts`, five tests named "target not found" in
+`pw_reach_test.ts`). Not run on any real site: no site counts as working because of it.
 
 ## The shadow report
 

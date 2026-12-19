@@ -93,6 +93,21 @@ export function errorFor(
       errorInfo: { kind: "needs-login", step: null, action: "banner-accept-only" },
     };
   }
+  if (extra.human === "create-pressed") {
+    // a create button pressed in place of the recipe's missing "open the form" control made a key at once
+    // (src/playwright/alt_target.ts): the create has happened. Never a needs-login stop, never run again by itself.
+    return {
+      error:
+        "the page's own create button made a key at once, before the recipe's create step (create-pressed): look at the site's key list in the open Chrome tab; do not run get again until you have",
+      errorInfo: {
+        kind: "post-create-code",
+        step: steps ? steps - 1 : null,
+        action: "create-pressed",
+        createPressed: true,
+        retry: false,
+      },
+    };
+  }
   if (extra.human) {
     // an emailed code the run may not read, could not find or was refused: the person's. The create press may already have
     // happened, so this is NOT a needs-login stop: a caller that treats that as "sign in and run get again" would mint twice.
