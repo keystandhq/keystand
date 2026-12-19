@@ -508,12 +508,12 @@ reads v3 until the engine does.
 
 ## ENGINE
 
-- **15** (built, not served yet: `NEXT_ENGINE_FEATURES` in `src/core/recipe/features.ts`; `ENGINE` stays 14 until the
-  release that ships it, which moves the row into `ENGINE_FEATURES` and raises both numbers and their pin tests):
-  `revoke.method: "auto"` with `words`, `verify`, `recorded`. Until then the feed skips such a recipe and `publishGate`
-  refuses it; a recipe in `~/.keystand/recipes/` runs on the Playwright runner.
-- An integer in `extension/background.js` and `ENGINE` in `src/core/resolve.ts`: both at **12** (the helper serves
-  engine-12 recipes; job payloads: `tests/deno/engine7_jobs_test.ts`). 12: `revoke.mode: "page"`,
+- **15** (current): `revoke.method: "auto"` with `words`, `verify`, `recorded` (the Playwright runner alone runs it; the
+  extension path is answered `needs_human` before any job), and `keyParts` (a two-part key, `docs/two-part-keys.md`).
+  The rows live in `ENGINE_FEATURES` in `src/core/recipe/features.ts`; a recipe using either needs engine 15 and is
+  served only to engine >= 15 (`tests/deno/engine15_test.ts`). `NEXT_ENGINE_FEATURES` is empty until engine 16 work.
+- An integer in `extension/background.js` and `ENGINE` in `src/core/resolve.ts`: both at **15** (the helper serves
+  engine-15 recipes; job payloads: `tests/deno/engine7_jobs_test.ts`). 12: `revoke.mode: "page"`,
   `revoke.confirmPageText`, `oneKey`/`create`, the row-link uuid as a site key id, site-shaped keys masked in reported
   rows. 11: short keys under a strict job `keyRegex` (a job gate, not a recipe field: `jobNeed`; see "Short keys"
   above). 10: `click.capturePrompt` and `readKey.existing` (`tests/deno/engine10_test.ts`; an engine-9 extension would

@@ -46,8 +46,7 @@ export const REVOKE_AUTO_ENGINE = 15;
 
 /** The engine that knows a key made of two parts (keyParts: an id and a secret, docs/two-part-keys.md). An older
  * helper or extension would run such a recipe as a one-value recipe: read one of the two strings, or neither, after the
- * create click. Above the shipped ENGINE on purpose: the feed refuses to publish such a recipe (publishGate) until the
- * engine is raised, and an installed copy that is older never takes it. */
+ * create click. Gated in ENGINE_FEATURES since ENGINE 15: an installed copy that is older never takes such a recipe. */
 export const TWO_PART_ENGINE = 15;
 
 /** ENGINE_FEATURES in keystand-py: which engine a v1 recipe needs. Behavior-identical to the old feed.ts table. */
@@ -271,13 +270,6 @@ export const ENGINE_FEATURES: FeatureRow[] = [
     paths: ["revoke.overlayConfirm"],
     test: (r) => revoke(r).overlayConfirm !== undefined && revoke(r).overlayConfirm !== null,
   },
-];
-
-/** Features of the engine after the served one (`ENGINE` in src/core/resolve.ts): built and tested, not yet shipped.
- * They gate exactly like the rows above (a recipe that uses one needs that engine, so the feed skips it and
- * `publishGate` refuses it until then). At the release that raises ENGINE, move these rows into ENGINE_FEATURES and
- * their paths off UNGATED. */
-export const NEXT_ENGINE_FEATURES: FeatureRow[] = [
   {
     // Engine 15: the recipe names no delete control (method auto). Engine 14 finds no row button and refuses. The
     // Playwright runner alone implements it; the helper answers needs_human for the extension path before any job.
@@ -295,6 +287,12 @@ export const NEXT_ENGINE_FEATURES: FeatureRow[] = [
     test: (r) => r.keyParts !== undefined && r.keyParts !== null,
   },
 ];
+
+/** Features of the engine after the served one (`ENGINE` in src/core/resolve.ts): built and tested, not yet shipped.
+ * Empty now: ENGINE is 15 and every engine 15 row lives in ENGINE_FEATURES. A feature for engine 16 goes here and
+ * gates exactly like the rows above (the feed skips it and `publishGate` refuses it until ENGINE is raised); at the
+ * release that raises ENGINE, move its rows into ENGINE_FEATURES and its paths off UNGATED. */
+export const NEXT_ENGINE_FEATURES: FeatureRow[] = [];
 
 export function recipeMinEngine(r: Obj): number {
   const rows = [...ENGINE_FEATURES, ...NEXT_ENGINE_FEATURES];
@@ -342,9 +340,6 @@ export function publishGate(r: Obj, cap: number): number {
  * completeness test in tests/deno/features_test.ts checks: lint-known field ⊆ gated paths ∪ UNGATED.
  */
 export const UNGATED: string[] = [
-  // gated, by its NEXT_ENGINE_FEATURES row (engine 15): listed here only until the release that raises ENGINE moves
-  // that row into the table
-  "keyParts",
   // Playwright runner only; an engine that does not know it opens keysPage, finds no row and refuses the revoke
   // the helper answers a revoke with this sentence before any job exists: no engine runs it
   "revoke.unsupported",
@@ -355,12 +350,6 @@ export const UNGATED: string[] = [
   "check.hint",
   "revoke.openVia",
   "revoke.listSelector",
-  // NOT ungated: gated at engine 15 by NEXT_ENGINE_FEATURES above (tests/deno/revoke_auto_unit_test.ts). Listed here
-  // only until the release that raises ENGINE moves that row into ENGINE_FEATURES.
-  "revoke.method",
-  "revoke.words",
-  "revoke.verify",
-  "revoke.recorded",
   // v1 step fields every engine reads (action itself is core; a value gate may still apply)
   "steps[].action",
   "steps[].note",

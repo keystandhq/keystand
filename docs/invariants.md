@@ -20,7 +20,7 @@ does them; the Playwright runner keeps the same recipe rules itself ([browser-ba
   recipes inside `recipes/`, commit and push there, then `deno task recipes update` (lists sites added/removed/changed)
   and commit the lock. Never let recipes float: `recipes_lock_test` fails, naming the state, until `recipes/` is the
   locked commit.
-- **ENGINE** is 14 in `extension/background.js` and `src/core/resolve.ts`. Bump both when the engine learns a field an
+- **ENGINE** is 15 in `extension/background.js` and `src/core/resolve.ts`. Bump both when the engine learns a field an
   older engine would get wrong, and add a row to `ENGINE_FEATURES` (`src/core/recipe/features.ts`). The helper refuses
   jobs an extension is too old for. 12: `revoke.mode: "page"` (the row's own link opens a page with one confirm button;
   [recipes](recipes.md#one-key-sites-and-page-revokes)) and `oneKey`/`create` (rotate revokes first, then creates). 13:

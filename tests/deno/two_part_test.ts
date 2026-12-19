@@ -130,13 +130,13 @@ Deno.test("lint: what a two-part recipe may not say", async () => {
   assertEquals(keyPartsProblems(await base()), []);
 });
 
-Deno.test("engine: keyParts needs engine 15, above what is shipped, so the feed can't publish it yet", async () => {
+Deno.test("engine: keyParts needs engine 15 (shipped since ENGINE 15), so an older cap refuses it", async () => {
   const r = await twoPart();
   assertEquals([TWO_PART_ENGINE, recipeMinEngine(r), minEngineFor(v1ToV2(r))], [15, 15, 15]);
-  assert(TWO_PART_ENGINE > ENGINE, "raising ENGINE is a release step");
+  assertEquals(TWO_PART_ENGINE, ENGINE, "keyParts is the engine this build serves");
   let threw = "";
   try {
-    publishGate(r, ENGINE);
+    publishGate(r, ENGINE - 1);
   } catch (e) {
     threw = (e as Error).message;
   }

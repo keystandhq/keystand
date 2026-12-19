@@ -29,7 +29,7 @@ const NEXT = "http://127.0.0.1:8798"; // the helper (keystand serve): paired, ha
 // 13: step.optional (a first-time setup step before the mint: run when its control is there, skipped when it isn't).
 // 14: revoke.expire, goneStatus, inlineConfirm, overlayConfirm, rowOpen/after (a revoke through several pages) are known and REFUSED here: only the Playwright runner
 // implements them.
-const ENGINE = 14;
+const ENGINE = 15;
 // Both header spellings are sent for one release so old helpers (X-Keyrack*) and new ones (X-Keystand*) both accept us.
 const HDR = { "X-Keystand": "1", "X-Keyrack": "1", "Content-Type": "application/json" };
 const DEFAULT_LOGIN = ["/login", "/signin", "/sign-in", "/signup", "/sign-up", "/auth", "accounts.google.com"];

@@ -7,6 +7,7 @@ import { allowTestRoots, ROOT, tempHome } from "./_helpers.ts";
 import { TRUSTED_KEYS } from "../../src/core/feed.ts";
 import { ENGINE, listRecipes, type Places, resolveRecipe, userRecipeProblem } from "../../src/core/resolve.ts";
 import { recipeHash } from "../../src/core/pyjson.ts";
+import { recipeMinEngine } from "../../src/core/recipe/features.ts";
 
 allowTestRoots();
 type Obj = Record<string, any>;
@@ -136,3 +137,15 @@ Deno.test("resolve: a user recipe that fails lint is refused (said once), and a 
   assertEquals(await userRecipeProblem("nothere", q), null);
   assertEquals(await resolveRecipe("../etc/passwd", q), [null, null]);
 });
+
+Deno.test("resolve: a recipe stamped engine 15 (revoke.method auto / keyParts) is served at ENGINE 15 and never to engine 14", () =>
+  trusting(async () => {
+    for (const r of [{ ...example("/auto"), revoke: { method: "auto" } }, { ...example("/parts"), keyParts: [{}, {}] }]) {
+      const stamp = recipeMinEngine(r);
+      assertEquals(stamp, 15);
+      const p = await places();
+      await put(`${p.feedDir}/recipes.json`, await bundle(202602010000, r, stamp));
+      assertEquals((await resolveRecipe("example", p))[1]?.source, "feed", "served at engine >= 15");
+      assert(stamp > 14, "an engine-14 copy (stamp <= 14 only) never takes it");
+    }
+  }));
