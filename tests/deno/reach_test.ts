@@ -713,3 +713,81 @@ Deno.test("recovery: a terms dialog with Dismiss and Agree and continue (Railway
     assertEquals([off.move, off.stop], [undefined, "blocked-by-setting"]);
   }
 });
+
+// ---- a recipe's target that is not there on a new account (2026-12-19): the three screens the recovery stopped on ----
+const RECOVER = (o: Partial<ReachCtx["settings"]> = {}, rest: Partial<ReachCtx> = {}) =>
+  ctx(o, { only: RECOVER_ACTS, ...rest });
+
+Deno.test("reach: a first-project screen with no Skip is passed by its own blank start or a name the site filled in, only with sign_up, and nothing is typed", () => {
+  const project = page([
+    'heading "Let\'s create your first project"',
+    '[1] textbox "e.g. Track refactoring work" empty',
+    '[2] button "Continue" disabled',
+    '[3] button "Start with blank project"',
+    '[4] button "Back"',
+  ]);
+  assertEquals(classifyScreen(project).kind, "create-org");
+  assertEquals(word(project, RECOVER()), "stop-blocked-by-setting");
+  assertEquals(word(project, RECOVER({ sign_up: true })), "advance Start with blank project");
+  const named = (state: string) =>
+    page(['heading "Name your workspace"', `[1] textbox "Workspace name" ${state}`, '[2] button "Continue"']);
+  assertEquals(word(named("filled"), RECOVER({ sign_up: true })), "advance Continue");
+  // an empty name is the person's to type: the loop types nothing
+  assertEquals(word(named("empty"), RECOVER({ sign_up: true })), "stop-create-org");
+  // a settings form's Save is not a way on, and a create button is never pressed
+  const save = page(['heading "Organization name"', '[1] textbox "Organization name" filled', '[2] button "Save"']);
+  assertEquals(word(save, RECOVER({ sign_up: true })), "stop-create-org");
+  const create = page([
+    'heading "Create your workspace"',
+    '[1] textbox "Workspace name" filled',
+    '[2] button "Create workspace"',
+  ]);
+  assertEquals(word(create, RECOVER({ sign_up: true })), "stop-create-org");
+});
+
+Deno.test("reach: a terms box greyed until its agreement is scrolled: the page's scroll button, the tick, then Finish setup, all behind sign_up and accept_terms", () => {
+  const box = "I have read and agree to the Platform Service Agreement and Acceptable Use Policy";
+  const screen = (boxState: string, finish: string, scroll = true) =>
+    page([
+      'heading "Read and accept."',
+      ...(scroll ? ['[1] button "SCROLL TO BOTTOM"'] : []),
+      `[2] checkbox "${box}" ${boxState}`,
+      '[3] link "Platform Service Agreement"',
+      '[4] button "Back"',
+      `[5] button "Finish setup"${finish}`,
+    ]);
+  const both = RECOVER({ sign_up: true, accept_terms: true });
+  const locked = screen("unticked disabled", " disabled");
+  assertEquals(classifyScreen(locked).rule, "terms-scroll");
+  assertEquals(word(locked, both), "advance SCROLL TO BOTTOM");
+  assertEquals(word(locked, RECOVER({ sign_up: true })), "stop-blocked-by-setting");
+  assertEquals(word(screen("unticked", " disabled"), both), `tick ${box}`);
+  assertEquals(word(screen("ticked", ""), both), "advance Finish setup");
+  assertEquals(word(screen("ticked", ""), RECOVER({ accept_terms: true })), "stop-blocked-by-setting");
+  // no scroll button: the agreement is the person's to scroll (nothing is pressed)
+  assertEquals(decideReach(screen("unticked disabled", " disabled", false), both).move, null);
+});
+
+Deno.test("reach: a setup's last screen whose button is named after the site is a way on; a recovery goes to the keys page only when the runner says the recipe pressed nothing", () => {
+  const at = { host: "app.example.test", path: "/setup" };
+  const invite = page([
+    'heading "Invite a teammate to try Example together"',
+    '[1] textbox "Teammate’s email" empty',
+    '[2] textbox "Teammate’s email" empty',
+    '[3] button "Go to Example"',
+  ], at);
+  assertEquals(word(invite, RECOVER()), "advance Go to Example");
+  // another site's name is not this site's way on
+  const other = page(['heading "All set"', '[1] button "Go to Github"', '[2] link "Docs"'], at);
+  assertEquals(decideReach(other, RECOVER()).move, null);
+  const project = page(['heading "My first project"', '[1] button "Add task"', '[2] button "Share"'], {
+    host: "app.example.test",
+    path: "/0/project/list",
+  });
+  assertEquals(classifyScreen(project).kind, "unknown");
+  assertEquals(word(project, RECOVER()), "stop-no-safe-move");
+  assertEquals(word(project, RECOVER({}, { gotoKeys: true })), "goto-keys");
+  // the flag opens nothing else: a provider button stays the sign-in routine's
+  const signin = page(['heading "Sign in"', '[1] button "Continue with Google"']);
+  assertEquals(word(signin, RECOVER({}, { gotoKeys: true, providerPress: true })), "stop-no-safe-move");
+});

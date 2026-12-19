@@ -188,6 +188,19 @@ does them; the Playwright runner keeps the same recipe rules itself ([browser-ba
   trusted input stays what the rule above says), never on a disabled or inert control, never under a banner, dialog,
   frame or overlay, never in a rotate run, never on delete-like words. The reason is logged as one fixed word
   (`src/playwright/press_why.ts`), never page text.
+- **A click target that is not there** ([docs/engine-loop.md](engine-loop.md#a-target-that-is-not-there); Playwright
+  runner, added 2026-12-19, **proposed on branch `target-not-found`, not yet decided by the maintainer**). Only for a
+  plain click before the create click, after the recovery had its turn, and never once the create click was tried. One
+  control at most is pressed in its place, once: the same words written another way, another wording of "create a key"
+  on a page that is the keys page by its heading or address with no form open, or another wording of the link to the
+  keys page. Two that fit is none. Never a control with delete-like words (delete, remove, revoke, regenerate, rotate,
+  roll, reset, expire), money, people or accepting; never on a person's screen; and in the form that makes a key no
+  create-like button at all: that one stays the recipe's create step, pressed once, there. If the page's create button
+  makes a key at once, the run ends as `create-pressed` (the create has happened; no retry). The same change lets a
+  default-mode recovery go to the recipe's own keys page while the recipe itself has pressed nothing yet, press a
+  first-project screen's own "start blank" or its Continue over a name the site filled in (only with `sign_up`), and
+  press a page's own "scroll to bottom" before a terms box that is greyed until then (with `sign_up` and
+  `accept_terms`). It still types nothing.
 - **A snapshot is words only** (`src/playwright/snapshot.ts`): what was typed into a field (a password too) is dropped
   when the page is read; key-like text and emails are masked in every name and text; the shadow and reach records in the
   dev log carry fixed words and counts, never a control's name, an address or page text.
