@@ -30,6 +30,8 @@ export const HELPER_NEXT = `127.0.0.1:${NEXT_PORT}`;
 export const CHECK_HOSTS: readonly string[] = [
   "api.speechify.ai",
   "api.fortytwo.network",
+  "api.naga.ac",
+  "edgee.io",
   "api.rollbar.com",
   "v2-api.scrapegraphai.com",
   "api.anchorbrowser.io",
