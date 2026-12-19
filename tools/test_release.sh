@@ -51,7 +51,7 @@ statics() {
   step site deno task site
 }
 # At once: the Deno unit suite (a process per file), the Node suite (three processes), and the static checks one after another.
-step deno-tests deno run --no-prompt --allow-read --allow-write --allow-run tools/test.ts --jobs 8 & a=$!
+step deno-tests deno run --no-prompt --allow-read --allow-write --allow-run tools/test.ts --jobs "${KEYSTAND_TEST_JOBS:-8}" & a=$!
 step node-tests node_rest & b=$!
 step node-revoke-slow node --test --test-name-pattern="$slow_revoke" tests/revoke_job.test.js & d=$!
 step node-revoke-rest node --test --test-skip-pattern="$slow_revoke" tests/revoke_job.test.js & e=$!
