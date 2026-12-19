@@ -17,7 +17,6 @@ import {
 } from "../../src/core/revoke_auto_pick.ts";
 import { iconByClass, iconByShape } from "../../src/core/icon_shapes.ts";
 import { isRevokeWhy, REVOKE_WHY, whyOfHelper, whyOfReason } from "../../src/core/revoke_why.ts";
-import { reasonOf, table, tally } from "../../tools/revoke_report.ts";
 import { lintV1, REVOKE_NAMED_KEYS } from "../../src/core/recipe/lint_v1.ts";
 import { lintAny } from "../../src/core/recipe/lint_v2.ts";
 import { v1ToV2, v2ToV1 } from "../../src/core/recipe/convert.ts";
@@ -238,30 +237,6 @@ Deno.test("reason codes: every revoke line of the dev log carries one (why=<code
   T.noteResult({ status: "needs_human", site: "mockdash", reason: "revoke_unsupported" });
   assertEquals(T.notesForTests()?.why, "unsupported");
   T.begin("none");
-});
-
-Deno.test("revoke report: counts by reason and site from dev log lines, words and counts only", () => {
-  const lines = [
-    { target: "mockdash", action: "revoke", outcome: "error", detail: "why=opener-not-found" },
-    { target: "mockdash", action: "revoke", outcome: "error", detail: "why=opener-not-found" },
-    { target: "mockdash", action: "revoke", outcome: "ok", detail: "proof=list" },
-    { target: "otherdash", action: "revoke", outcome: "needs_human", kind: "match-tie", detail: "why=two-rows" },
-    { target: "otherdash", action: "revoke", outcome: "error", kind: "step-failed", detail: null },
-    { target: "otherdash", action: "revoke", outcome: "error", detail: "why=made up by a page" },
-    { target: "otherdash", action: "get", outcome: "ok" },
-  ];
-  const t = tally(lines);
-  assertEquals(Object.fromEntries(t.total), {
-    "opener-not-found": 2,
-    "ok (list)": 1,
-    "two-rows": 1,
-    "no code (step-failed)": 1,
-    "no code (error)": 1,
-  });
-  assertEquals(Object.fromEntries(t.bySite.get("mockdash")!), { "opener-not-found": 2, "ok (list)": 1 });
-  assert(table(t).includes("opener-not-found") && table(t).includes("mockdash x2"));
-  assertEquals(reasonOf({ action: "revoke", outcome: "ok" }), "ok (proof not logged)");
-  assertEquals(tally(lines, { site: "mockdash" }).bySite.size, 1);
 });
 
 // ------------------------------------------------------------------------------------------------ recipe formats

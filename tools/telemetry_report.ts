@@ -6,7 +6,7 @@
 //       CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID and telemetry/worker/wrangler.local.toml (the real database_id)
 //
 // Only SELECTs run (each query is checked to be one). Prints to the terminal only: never write the results into the
-// repo (they are collected data). More saved queries: tools/telemetry_query.sh.
+// repo (they are collected data).
 const WORKER = new URL("../telemetry/worker/", import.meta.url).pathname;
 
 export const QUERIES: [string, (since: string) => string][] = [

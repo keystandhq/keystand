@@ -1,7 +1,7 @@
 // The maintainers' dev test log (src/core/devlog.ts; uploading it: keystand-internal docs/devlog.md): off unless its
 // file exists, local only, allowlisted fields, and fed by every command telemetry follows (even with telemetry off).
 import { assert, assertEquals } from "./_assert.ts";
-import { allowTestRoots, ROOT, tempHome } from "./_helpers.ts";
+import { allowTestRoots, tempHome } from "./_helpers.ts";
 import * as DL from "../../src/core/devlog.ts";
 import * as T from "../../src/core/telemetry.ts";
 
@@ -113,31 +113,4 @@ Deno.test("devlog: a command's result is logged with its site, ledger id and min
     4200,
   ]);
   assert(!JSON.stringify(r).includes("/Users/me"), "no path");
-});
-
-Deno.test("devlog: tools/devlog_live.ts turns live store summaries into store lines", async () => {
-  const home = await tempHome();
-  await on(home);
-  const out = [
-    "onecli ...",
-    "  onecli: status=ok store=ok delete=ok",
-    "  authsome: status=ok store=FAIL argv_clean=ok",
-    "  skipped: no doppler",
-    "  bogus line: with text",
-  ].join("\n");
-  const p = new Deno.Command(Deno.execPath(), {
-    args: ["run", "--no-prompt", "--allow-read", "--allow-write", `${ROOT}/tools/devlog_live.ts`, home],
-    stdin: "piped",
-    stdout: "null",
-    stderr: "null",
-  }).spawn();
-  const w = p.stdin.getWriter();
-  await w.write(new TextEncoder().encode(out));
-  await w.close();
-  assertEquals((await p.status).code, 0);
-  const rs = await lines(home);
-  assertEquals(rs.map((r) => [r.source, r.subject, r.target, r.action, r.outcome, r.step, r.detail]), [
-    ["live_stores", "store", "onecli", "live", "ok", null, "3 steps"],
-    ["live_stores", "store", "authsome", "live", "error", "store", "failed: store"],
-  ]);
 });

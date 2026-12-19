@@ -286,7 +286,7 @@ term with its recipe request, with the first official site it found or `no-resul
   and never touches the real database.
 - `deno run -A tools/telemetry_report.ts` prints the basic totals (daily active installs, outcomes per site, failure
   kinds per site, the top sign-in stop reasons) from the local D1; `--remote` reads the deployed one, only when asked.
-  It runs SELECTs only. `tools/telemetry_query.sh` has more saved queries (remote).
+  It runs SELECTs only.
 
 ## Questions
 

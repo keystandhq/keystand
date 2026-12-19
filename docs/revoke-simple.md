@@ -161,9 +161,8 @@ above. What changes is who names the controls: the engine, not the recipe.
   `native-prompt`, `row-not-pinned`, `signed-out`, `off-domain`, `refused`, `wrong-key`, `not-approved`, `unsupported`,
   `needs-playwright`, `other`. A revoke that did not delete carries one as `why` in `keystand revoke --json` (a last
   line "reason code: ..." for a person) and as `why=<code>` in the dev test log's `detail`; one that did delete logs
-  `proof=<request|check|list>`. `deno run -A tools/revoke_report.ts [--since DATE]
-  [--site NAME] [--json]` prints the
-  counts by reason and site from that log (words and counts only).
+  `proof=<request|check|list>`. The maintainers' own report (in their private repo) counts those by reason and
+  site (words and counts only).
 - Not in auto yet: `goneStatus` rows (a row that stays, marked revoked), `mode: "page"`, several pages (`rowOpen`,
   `after`), `expire`. Those sites keep the named method.
 
