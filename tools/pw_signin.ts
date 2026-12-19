@@ -235,6 +235,17 @@ export function offersProvider(
   return controls.some((c) => c.name.length <= 60 && (withIt.test(c.name) || (!c.link && bare.test(c.name))));
 }
 
+/** A provider sign-in button's accessible name, with a remembered-provider badge before or after it ("Last used",
+ * "Recent", "Recently used", "Previously used"; "Sign in with Google, last used" on Prefect, 2026-12-20). The
+ * extension's ssoLabel strips the same badges. */
+const SSO_BADGE = "(?:last[ -]used|recently used|previously used|used last time|recent)";
+export const SSO_BUTTON_NAME = new RegExp(
+  `^((google|github|microsoft) +)?([(\\[]?${SSO_BADGE}[)\\]]?(\\s*[,:\\-\u2013\u2014\u00b7|]\\s*|\\s+))?` +
+    `(continue|sign ?in|sign ?up|log ?in) with (google|github|microsoft)` +
+    `((\\s*[,:\\-\u2013\u2014\u00b7|]\\s*|\\s+|(?=[(\\[]))[(\\[]?${SSO_BADGE}[)\\]]?\\.?)?$`,
+  "i",
+);
+
 /** The address a press was made on, origin and path only (no query or fragment): to tell "back where we pressed". */
 export function pressAddress(url: string): string {
   try {
@@ -469,12 +480,11 @@ export async function signInSSO(
       // page itself ends it; any other address must hold still for a few looks. Nothing is pressed meanwhile.
       // Some sites draw their login on the keys address itself (LangSmith): the address alone proves nothing while a
       // "Sign up with Google" button is still on the page.
+      // a logo's alt text can lead the name ("Google Sign in with Google", Hunter); a "Last used" / "Recent" badge can
+      // lead or follow it, set off by a comma, dash, colon or brackets (SSO_BUTTON_NAME)
       // deno-lint-ignore no-explicit-any
-      const loginShown = await (cur as any).getByRole?.("button", {
-        // a logo's alt text can lead the name ("Google Sign in with Google", Hunter)
-        name:
-          /^((google|github|microsoft) +)?(last used:? +)?(continue|sign ?in|sign ?up|log ?in) with (google|github|microsoft)( +\(?last used\)?)?$/i,
-      }).first().isVisible().catch(() => false);
+      const loginShown = await (cur as any).getByRole?.("button", { name: SSO_BUTTON_NAME })
+        .first().isVisible().catch(() => false);
       // back on the address of our own provider press, and the page still offers that sign-in by any wording
       const backHere = !!pressedAt && pressAddress(url) === pressedAt && (loginShown || offersProvider(
         // deno-lint-ignore no-explicit-any
