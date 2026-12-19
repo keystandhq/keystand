@@ -40,6 +40,12 @@ export const OPTIONAL_STEP_ENGINE = 13;
  * overlayConfirm). The Playwright runner implements them; the extension at this engine refuses such a job unstarted. */
 export const REVOKE_PROOF_ENGINE = 14;
 
+/** The engine that knows a key made of two parts (keyParts: an id and a secret, docs/two-part-keys.md). An older
+ * helper or extension would run such a recipe as a one-value recipe: read one of the two strings, or neither, after the
+ * create click. Above the shipped ENGINE on purpose: the feed refuses to publish such a recipe (publishGate) until the
+ * engine is raised, and an installed copy that is older never takes it. */
+export const TWO_PART_ENGINE = 15;
+
 /** ENGINE_FEATURES in keystand-py: which engine a v1 recipe needs. Behavior-identical to the old feed.ts table. */
 export const ENGINE_FEATURES: FeatureRow[] = [
   {
@@ -263,8 +269,23 @@ export const ENGINE_FEATURES: FeatureRow[] = [
   },
 ];
 
+/** Rows for the NEXT engine: features this code can run but no released engine number names yet. They gate exactly as
+ * the rows above do (recipeMinEngine, minEngineFor, publishGate), so the feed can't publish such a recipe and an
+ * installed copy never takes one. The release that raises ENGINE moves its rows up into ENGINE_FEATURES. */
+export const NEXT_ENGINE_FEATURES: FeatureRow[] = [
+  {
+    // Engine 15: a key that is an id and a secret. An engine that does not know keyParts reads the page for ONE new
+    // key-like string after the create click, finds two (or takes the wrong one), and leaves a key nobody stored.
+    engine: TWO_PART_ENGINE,
+    name: "keyParts (a two-part key)",
+    paths: ["keyParts"],
+    test: (r) => r.keyParts !== undefined && r.keyParts !== null,
+  },
+];
+
 export function recipeMinEngine(r: Obj): number {
-  return Math.max(1, ...ENGINE_FEATURES.filter((row) => row.test(r ?? {})).map((row) => row.engine));
+  const rows = [...ENGINE_FEATURES, ...NEXT_ENGINE_FEATURES];
+  return Math.max(1, ...rows.filter((row) => row.test(r ?? {})).map((row) => row.engine));
 }
 
 /**
@@ -308,6 +329,9 @@ export function publishGate(r: Obj, cap: number): number {
  * completeness test in tests/deno/features_test.ts checks: lint-known field ⊆ gated paths ∪ UNGATED.
  */
 export const UNGATED: string[] = [
+  // gated, by its NEXT_ENGINE_FEATURES row (engine 15): listed here only until the release that raises ENGINE moves
+  // that row into the table
+  "keyParts",
   // Playwright runner only; an engine that does not know it opens keysPage, finds no row and refuses the revoke
   // the helper answers a revoke with this sentence before any job exists: no engine runs it
   "revoke.unsupported",

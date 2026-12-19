@@ -436,6 +436,47 @@
         "$ref": "#/$defs/step"
       }
     },
+    "keyParts": {
+      "description": "a key made of two parts that only work together (docs/two-part-keys.md): the id, then the secret. The secret is the recipe's own key (envVar, the readKey step); the id is read from the same dialog",
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "envVar"
+        ],
+        "properties": {
+          "name": {
+            "enum": [
+              "id",
+              "secret"
+            ]
+          },
+          "envVar": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9_]{0,62}_(?:ID|SID|KEY|TOKEN|SECRET)$"
+          },
+          "selector": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "near": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "match": {
+            "type": "string",
+            "maxLength": 60
+          },
+          "shownBefore": {
+            "const": true
+          }
+        }
+      }
+    },
     "labelFormat": {
       "type": "string",
       "enum": [

@@ -196,7 +196,21 @@ export class LedgerOps {
   }
 }
 
-export type CheckFn = (recipe: any, value: string) => Promise<boolean | null> | boolean | null;
+/** `parts`: a two-part key's id part for a `{part:id}` check, read from a store for this one call (never kept). */
+export type CheckFn = (
+  recipe: any,
+  value: string,
+  parts?: { id: string } | null,
+) => Promise<boolean | null> | boolean | null;
+
+/** Where a two-part key's two values may be stored (docs/two-part-keys.md): the stores that keep a plain name and
+ * value. A store that ties a key to a site's API host or a provider (OneCLI, authsome) or to a deploy can't hold half
+ * a key, so a get for a two-part key refuses any other target before anything is made. */
+export const TWO_PART_STORES: readonly string[] = ["env", "keychain", "wincred", "secret-tool"];
+
+/** The site name a two-part key's id part is stored under: no recipe can be named this (a recipe's site has no
+ * underscore), so no reuse, adopt or search for the site's keys ever finds the id as if it were a key. */
+export const partSite = (site: string) => `${site}_id`;
 export type MintFn = (label: string | null) => Promise<Record<string, any> | null>;
 export type Target = config.Target;
 interface PendingOut {
@@ -274,6 +288,8 @@ export class Flow {
   wantAccount: string | null = null;
   /** `get --profile`: reuse never hands back a key another Chrome profile made (one with no recorded profile may be). */
   wantProfile: string | null = null;
+  /** the get in hand is for a two-part key (the recipe's keyParts): only a row that has its id part is the whole key */
+  wantTwoPart = false;
   /** The project the caller runs in (its .env pointers are readable only from there). */
   here: Project | null = null;
   /** The resolved recipe for a site (src/core/resolve.ts), handed to stores that need the site's API host. */
@@ -339,6 +355,140 @@ export class Flow {
     const out: any = {};
     for (const [k, v] of Object.entries(ptr)) if (!k.startsWith("_") && k !== "key_id" && k !== "site") out[k] = v;
     return out;
+  }
+
+  // ---------- two-part keys (docs/two-part-keys.md) ----------
+  // The secret part is the key: the ledger row, `pointers`, facts, check, revoke and rotate are its own, unchanged.
+  // The id part is stored beside it as an item of its own (its own marker and id, the site name partSite), and the row
+  // keeps only where: `idPart: {var, id, sha256, pointers}` and `parts: 2`. Never the value.
+
+  /** What names the id part's items in a store, or null when the row has no (well formed) id part. */
+  partCtx(e: Entry, proj: Project | null = null): KeyCtx | null {
+    const ip = e?.idPart;
+    if (!ip || !valid("key_id", ip.id ?? "") || typeof ip.sha256 !== "string" || !valid("var", ip.var ?? "")) {
+      return null;
+    }
+    const p = proj ?? new Project();
+    return new KeyCtx({
+      key_id: ip.id,
+      site: partSite(e.site),
+      var: ip.var,
+      sha256: ip.sha256,
+      project_id: p.id,
+      project_root: p.root,
+      env_file: p.envFile,
+    });
+  }
+
+  /** The id part from the first readable copy whose value still hashes to the row's, or null. */
+  async readPart(e: Entry): Promise<Secret | null> {
+    const ctx = this.partCtx(e, this.here);
+    if (!ctx) return null;
+    const rec = this.cfg.recovery();
+    const ptrs: Pointer[] = (e.idPart.pointers ?? []).filter((p: Pointer) =>
+      p?.store in this.registry && this.registry[p.store].caps.read
+    ).sort((a: Pointer, b: Pointer) => Number(b.store === rec) - Number(a.store === rec));
+    for (const p of ptrs) {
+      try {
+        const s = await this.openStore(p.store, null, p.scope ?? null).read(p, ctx);
+        if ((await s.sha256()) === e.idPart.sha256) return s;
+      } catch (x) {
+        if (!(x instanceof StoreError || x instanceof InvalidIdent)) throw x;
+      }
+    }
+    return null;
+  }
+
+  /** The id part for a check ({part:id}), or null: in memory for that one call. */
+  async partsFor(e: Entry | null | undefined): Promise<{ id: string } | null> {
+    if (!e?.idPart) return null;
+    const s = await this.readPart(e);
+    return s ? { id: s.revealStr() } : null;
+  }
+
+  /** Store the id part in one store, beside the secret, and record where. Throws StoreError as store() does. */
+  async storePart(
+    e: Entry,
+    name: string,
+    opts: Record<string, any> | null,
+    proj: Project,
+    part: Secret | null,
+    temp = false,
+  ): Promise<Entry> {
+    const ctx = this.partCtx(e, proj);
+    if (!ctx) throw new StoreError("this key has no id part on record", { kind: "invalid" });
+    if (!part) throw new StoreError("no stored copy of the key's id part could be read", { kind: "not_found" });
+    if ((await part.sha256()) !== ctx.sha256) {
+      throw new StoreError("the id part read back is not this key's", { kind: "conflict" });
+    }
+    ctx.owners = await this.ownersIn(name);
+    const p = Flow.clean(await this.openStore(name, opts).store(ctx, part));
+    if (!("name" in p)) p.name = ctx.var;
+    if (temp) p.temp = true;
+    return await this.ledger.update(e.id, (x_) => {
+      if (!x_.idPart) return;
+      x_.idPart.pointers = [
+        ...(x_.idPart.pointers ?? []).filter((q: Pointer) => !(q.store === p.store && q.loc === p.loc)),
+        p,
+      ];
+    });
+  }
+
+  /** Delete one stored copy of the id part: only an item with our marker and the part's own id (the adapter checks),
+   * and never one another live key's row also points at (two keys of one account can share an id). */
+  async deletePart(e: Entry, p: Pointer, proj: Project): Promise<string> {
+    const ctx = this.partCtx(e, proj);
+    if (!ctx || !(p?.store in this.registry)) throw new StoreError("unknown store in pointer", { kind: "invalid" });
+    for (const x of await this.ledger.load()) {
+      if (x?.id === e.id || x?.status !== "active") continue;
+      if ((x.idPart?.pointers ?? []).some((q: Pointer) => q?.store === p.store && q?.loc === p.loc)) return "shared";
+    }
+    return await this.openStore(p.store, null, p.scope ?? null).delete(p, ctx);
+  }
+
+  /** Every stored copy of a revoked two-part key's id part goes with it. Returns [deleted, pending]. */
+  async cleanupPart(eid: string, pj: Project): Promise<[any[], PendingOut[]]> {
+    const e = await this.ledger.get(eid);
+    const deleted: any[] = [], pending: PendingOut[] = [];
+    if (!e?.idPart) return [deleted, pending];
+    for (const p of [...(e.idPart.pointers ?? [])] as Pointer[]) {
+      let how: string;
+      try {
+        how = await this.deletePart(e, p, pj);
+      } catch (x) {
+        if (!(x instanceof StoreError || x instanceof InvalidIdent)) throw x;
+        const item = {
+          op: "delete",
+          part: "id",
+          store: p.store,
+          loc: p.loc,
+          error: errKind(x),
+          message: msg(x),
+          fix: errFix(x),
+          at: now(),
+        };
+        pending.push({ store: p.store, error: item.error, message: item.message, fix: item.fix });
+        await this.ledger.update(eid, (x_) => {
+          x_.pending = [
+            ...(x_.pending ?? []).filter((q: any) => !(q?.op === "delete" && q?.part === "id" && q?.loc === p.loc)),
+            item,
+          ];
+        });
+        continue;
+      }
+      deleted.push({ store: p.store, to: this.describe(p), result: how, part: "id" });
+      await this.ledger.update(eid, (x_) => {
+        if (x_.idPart) {
+          x_.idPart.pointers = (x_.idPart.pointers ?? []).filter((q: Pointer) =>
+            !(q.store === p.store && q.loc === p.loc)
+          );
+        }
+        x_.pending = (x_.pending ?? []).filter((q: any) =>
+          !(q?.op === "delete" && q?.part === "id" && q?.loc === p.loc)
+        );
+      });
+    }
+    return [deleted, pending];
   }
 
   // ---------- key facts (src/core/facts.ts) ----------
@@ -566,6 +716,21 @@ export class Flow {
           });
         }
       }
+      // a two-part key's id part is the ledger's copy too: a later write of the same key may replace it at its name
+      const ip = e.idPart;
+      if (ip && valid("key_id", ip.id ?? "") && typeof ip.sha256 === "string") {
+        for (const p of ip.pointers ?? []) {
+          if (p?.store === store && typeof p.loc === "string") {
+            out.push({
+              key_id: ip.id,
+              sha256: ip.sha256,
+              loc: p.loc,
+              scope: p.scope ?? {},
+              read: () => this.readPart(e),
+            });
+          }
+        }
+      }
     }
     return out;
   }
@@ -579,6 +744,8 @@ export class Flow {
     varName: string,
     skip: string[] = [],
     factsMode: "auto" | "always" | "never" = "auto",
+    /** a two-part key's id part, when the caller has it in hand (a new key); else it is read from a stored copy */
+    idPart: Secret | null = null,
   ): Promise<[Entry, any[], PendingOut[], string[]]> {
     // factsMode: "auto" refreshes the key facts when a new place was written, "always" also when not, "never" skips
     const delivered: any[] = [], pending: PendingOut[] = [], notes: string[] = [];
@@ -594,6 +761,39 @@ export class Flow {
       ? facts.build(e)
       : null;
     let added = false;
+    // a two-part key: the id part goes into every store the secret goes into, or the secret does not stay there
+    const twoPart = !!e.idPart;
+    let partRead = false;
+    const part = async (): Promise<Secret | null> => {
+      if (!idPart && !partRead) {
+        partRead = true;
+        idPart = await this.readPart(e);
+      }
+      return idPart;
+    };
+    const failed = async (name: string, opts: Record<string, any>, x: StoreError | InvalidIdent) => {
+      const kind = errKind(x);
+      const envBase = proj.envFile ? proj.envFile.slice(proj.envFile.lastIndexOf("/") + 1) : null;
+      const item = {
+        op: "store",
+        store: name,
+        opts: Object.fromEntries(Object.entries(opts).filter(([k]) => !k.startsWith("_"))),
+        var: varName,
+        project: proj.id,
+        error: kind,
+        file: name === "env" && envBase && valid("file", envBase) ? envBase : null,
+        fix: errFix(x),
+        message: msg(x),
+        at: now(),
+      };
+      pending.push({ store: name, error: kind, message: msg(x), fix: item.fix });
+      await this.ledger.update(e.id, (x_) => {
+        x_.pending = [
+          ...(x_.pending ?? []).filter((q: any) => !(q?.op === "store" && q?.store === item.store)),
+          item,
+        ];
+      });
+    };
     for (const [name, opts] of targets) {
       if (skip.includes(name)) continue;
       const cls = this.registry[name];
@@ -607,40 +807,60 @@ export class Flow {
             for (const q of x_.pointers ?? []) if (q.store === held.store && q.loc === held.loc) delete q.temp;
           });
         }
+        if (twoPart) {
+          // the secret is here already: its id part must be too (and stops being a temporary copy with it)
+          try {
+            const there = (e.idPart.pointers ?? []).find((q: Pointer) => q.store === name);
+            if (!there) e = await this.storePart(e, name, opts, proj, await part());
+            else if (there.temp && held.temp) {
+              e = await this.ledger.update(e.id, (x_) => {
+                for (const q of x_.idPart?.pointers ?? []) if (q.store === name) delete q.temp;
+              });
+            }
+          } catch (x) {
+            if (!(x instanceof StoreError) && !(x instanceof InvalidIdent)) throw x;
+            await failed(name, opts, partError(name, x));
+            continue;
+          }
+        }
         // write: "already" (this store held the key: nothing rewritten) | "written"; `already` kept for older readers
         delivered.push({ store: name, to: this.describe(held), write: "already", already: true });
         continue;
       }
       let p: Pointer;
       try {
+        if (twoPart && !TWO_PART_STORES.includes(name)) {
+          throw new StoreError(
+            `${name}: a two-part key (an id and a secret) is stored only in .env and the ${recoveryWord(name)}`,
+            { kind: "unsupported" },
+          );
+        }
         const withFacts = planned && cls.carriesFacts() && cls.factsOnCreate ? planned : null;
         const kctx = this.ctx(e, proj, varName, withFacts);
         kctx.owners = await this.ownersIn(name);
-        p = await this.openStore(name, opts).store(kctx, secret);
+        const st = this.openStore(name, opts);
+        p = await st.store(kctx, secret);
+        if (twoPart) {
+          const wasThere = (e.pointers ?? []).some((q: Pointer) => q.store === p.store && q.loc === p.loc);
+          try {
+            e = await this.storePart(e, name, opts, proj, await part());
+          } catch (x) {
+            if (!(x instanceof StoreError) && !(x instanceof InvalidIdent)) throw x;
+            // half a key is no key: the copy of the secret this call just wrote is taken back (ours only: the
+            // adapter deletes by our marker and id, or a .env line that still hashes to this key), and the store
+            // is reported as not delivered. A copy that was there before this call stays.
+            if (!wasThere) {
+              await st.delete(p, kctx).catch((y) => {
+                if (!(y instanceof StoreError) && !(y instanceof InvalidIdent)) throw y;
+              });
+            }
+            throw partError(name, x);
+          }
+        }
         if (withFacts) fresh.add(ptrKey(name, p.loc));
       } catch (x) {
         if (!(x instanceof StoreError) && !(x instanceof InvalidIdent)) throw x;
-        const kind = errKind(x);
-        const envBase = proj.envFile ? proj.envFile.slice(proj.envFile.lastIndexOf("/") + 1) : null;
-        const item = {
-          op: "store",
-          store: name,
-          opts: Object.fromEntries(Object.entries(opts).filter(([k]) => !k.startsWith("_"))),
-          var: varName,
-          project: proj.id,
-          error: kind,
-          file: name === "env" && envBase && valid("file", envBase) ? envBase : null,
-          fix: errFix(x),
-          message: msg(x),
-          at: now(),
-        };
-        pending.push({ store: name, error: kind, message: msg(x), fix: item.fix });
-        await this.ledger.update(e.id, (x_) => {
-          x_.pending = [
-            ...(x_.pending ?? []).filter((q: any) => !(q?.op === "store" && q?.store === item.store)),
-            item,
-          ];
-        });
+        await failed(name, opts, x);
         continue;
       }
       if (p._note) notes.push(p._note);
@@ -706,6 +926,8 @@ export class Flow {
       this.registry,
     ).catch(() => []); // a hint about reading the key: never worth losing the result for
     const { read_with, backup } = splitBackup(rows); // the recovery store's copy isn't a place the app reads
+    // a two-part key: both variable names (names only), the id first
+    if (e.idPart && valid("var", e.idPart.var ?? "")) r.variables = [e.idPart.var, varName];
     r.read_with = read_with;
     if (backup.length) r.backup = backup;
     return r;
@@ -777,11 +999,14 @@ export class Flow {
     account?: string | null;
     /** the Chrome profile named for this get (--profile), resolved; null when none was named */
     profile?: string | null;
+    /** a two-part key (the recipe's keyParts): the env var of its id part. The mint then returns `idPart` too. */
+    idVar?: string | null;
   }): Promise<Record<string, any>> {
     const varName = o.varName;
     validate("site", site);
     this.wantAccount = valid("account", o.account ?? "") ? o.account! : null;
     this.wantProfile = profileOk(o.profile) ? o.profile! : null;
+    this.wantTwoPart = o.idVar != null;
     validate("var", varName);
     let want: [string[], Record<string, string>];
     try {
@@ -831,6 +1056,32 @@ export class Flow {
       return result("error", { site, error: "env store needs a .env path (--env)", variable: varName });
     }
     if (proj.root && !this.here) this.here = proj;
+    if (o.idVar != null) {
+      // a two-part key: both names must be usable and every target a store that can hold the pair (nothing made yet)
+      if (!valid("var", o.idVar) || o.idVar === varName) {
+        return result("error", { site, variable: varName, error: "the key's id part needs its own variable name" });
+      }
+      const no = Flow.planNames(pl).find((n) => !TWO_PART_STORES.includes(n));
+      if (no) {
+        return {
+          ...result("needs_human", {
+            site,
+            variable: varName,
+            human: human(
+              `${site} keys have two parts (an id and a secret), and Keystand stores such a key only in .env and ` +
+                `the ${recoveryWord(pl.recovery)} for now; ${this.title(no)} can't hold the pair. Nothing was made. ` +
+                `Choose .env (--to env) for this key.`,
+              `keystand get ${site} --to env`,
+            ),
+          }),
+          action: "store_not_ready",
+          store: no,
+          reason: "not_configured",
+          nothing_created: true,
+          safe_to_rerun: true,
+        };
+      }
+    }
     if (pl.strict) {
       const b = await this.preflightBlock(pl, { then: `keystand get ${site}` });
       if (b) return { ...result("needs_human", { site, variable: varName, human: b.human }), ...b.fields };
@@ -890,7 +1141,10 @@ export class Flow {
     } else if (!isNew) {
       let r = await this.reuse(site, pl, proj, varName, o.recipe, o.check ?? null, want);
       if (r) return r;
-      r = await this.adopt(site, pl, proj, varName, o.recipe, o.check ?? null, o.prefix ?? "", want);
+      // a vault item found for the site is one value: never adopted as a two-part key
+      r = o.idVar != null
+        ? null
+        : await this.adopt(site, pl, proj, varName, o.recipe, o.check ?? null, o.prefix ?? "", want);
       if (r) return r;
       if (anyWant) why = await this.whyNone(site, want);
     }
@@ -940,6 +1194,30 @@ export class Flow {
     }
     const b = await this.preflightBlock(pl, { then: `keystand get ${site}`, site, varName, proj });
     if (b) return { ...result("needs_human", { site, variable: varName, human: b.human, notes: why }), ...b.fields };
+    if (o.idVar != null) {
+      // the id part's name too: somebody else's value there would leave half a key after the create click
+      const taken = await this.namesTaken(pl.targets, o.idVar, proj, site);
+      if (taken) {
+        return {
+          ...result("needs_human", {
+            site,
+            variable: varName,
+            notes: why,
+            human: human(
+              `${taken[1]} already holds a value that isn't a Keystand key, and this key's id part goes there, so ` +
+                `Keystand left it alone and made no key. Delete or rename that line yourself, then run get again.`,
+              `keystand get ${site}`,
+            ),
+          }),
+          action: "name_taken",
+          store: taken[0],
+          reason: "name_taken",
+          where: taken[1],
+          nothing_created: true,
+          safe_to_rerun: true,
+        };
+      }
+    }
     if (!o.mint) {
       return result("needs_human", {
         site,
@@ -1004,8 +1282,24 @@ export class Flow {
       }
       const secret = new Secret(String(r.key).trim());
       r.key = null; // drop our reference to the plain value
+      let idPart: { var: string; secret: Secret } | null = null;
+      if (o.idVar != null) {
+        // the create click happened: a pair without its id is not stored as if it were a key, and nothing is retried
+        if (typeof r.idPart !== "string" || !r.idPart.trim()) {
+          await this.dropOrFlag(row.id, true);
+          return result("error", {
+            site,
+            variable: varName,
+            error: `a ${site} key was made but its id part did not come back, so nothing was stored: ` +
+              "look at the site's key list and delete the new key there",
+          });
+        }
+        idPart = { var: o.idVar, secret: new Secret(String(r.idPart).trim()) };
+        r.idPart = null;
+      }
       res = await this.recordNew(site, secret, pl, proj, varName, {
         rowId: row.id,
+        idPart,
         label,
         prefix: o.prefix ?? "",
         account: r.account ?? null,
@@ -1249,7 +1543,9 @@ export class Flow {
         : (await this.ledger.load()).filter((x) =>
           x.site === site && x.status === "active" && valid("key_id", x.id ?? "") && permsMod.matches(x, ...want) &&
           x.valueKnown !== false && (this.wantAccount === null || sameAccount(x.account, this.wantAccount)) &&
-          (this.wantProfile === null || !x.profile || x.profile === this.wantProfile)
+          (this.wantProfile === null || !x.profile || x.profile === this.wantProfile) &&
+          // a two-part key: a row with only the secret (pasted, imported) is half a key, never handed out as one
+          (!this.wantTwoPart || !!x.idPart)
         )).filter((x) => this.creatorMatches(x));
     // sorted(..., key=createdAt, reverse=True): stable, ties keep reverse order like Python's reverse sort
     const entries = [...pool].map((x, i) => [x, i] as const).sort((a, b) => {
@@ -1275,7 +1571,7 @@ export class Flow {
         blocked = [...blocked, ...errors];
         continue;
       }
-      const ok = check ? await check(recipe, secret.revealStr()) : null;
+      const ok = check ? await check(recipe, secret.revealStr(), await this.partsFor(e)) : null;
       if (ok === false) {
         await this.ledger.update(e.id, (x) => {
           x.status = "invalid";
@@ -1510,6 +1806,8 @@ export class Flow {
       source?: string;
       perms?: { perms: string[]; scope: Record<string, string>; source: string } | null;
       origin?: "created" | "imported" | "manual";
+      /** a two-part key's id part and its env var: stored beside the secret in every store, never in the ledger */
+      idPart?: { var: string; secret: Secret } | null;
     } = {},
   ): Promise<Record<string, any>> {
     const sha = await secret.sha256();
@@ -1533,6 +1831,15 @@ export class Flow {
     };
     const fp = await tryFingerprint(this.home, secret);
     if (fp) e.fingerprint = fp;
+    // two parts: the row says so and where the id part is kept (its own item id and hash, as the key has); no value
+    const partSha = o.idPart ? await o.idPart.secret.sha256() : null;
+    const partRow = o.idPart && partSha
+      ? { var: validate("var", o.idPart.var)!, id: partSha.slice(0, 12), sha256: partSha, pointers: [] as Pointer[] }
+      : null;
+    if (partRow) {
+      e.parts = 2;
+      e.idPart = partRow;
+    }
     if (o.perms) setOn(e, o.perms.perms ?? [], o.perms.scope ?? {}, o.perms.source || "user", e.createdAt);
     Object.assign(e, lifecycleFields(o.origin ?? (o.source === "import" ? "imported" : "created")));
     e = await this.ledger.edit((entries) => {
@@ -1543,6 +1850,10 @@ export class Flow {
       if (old) {
         if (o.perms) { for (const k of ["perms", "scope", "permsSource", "permsAt"]) old[k] = e[k]; }
         if (fp && !old.fingerprint) old.fingerprint = fp;
+        if (partRow && !old.idPart) {
+          old.parts = 2;
+          old.idPart = partRow;
+        }
         cur = old;
         cur.pointers ??= [];
         cur.pending ??= [];
@@ -1569,9 +1880,10 @@ export class Flow {
       }
       return cur;
     });
-    let [e2, delivered, pending, notes] = await this.deliver(e, secret, pl.targets, proj, varName);
+    const part = o.idPart?.secret ?? null;
+    let [e2, delivered, pending, notes] = await this.deliver(e, secret, pl.targets, proj, varName, [], "auto", part);
     let netErr: string | null;
-    [e2, netErr] = await this.safetyNet(e2, secret, pl, proj, varName, pending, notes);
+    [e2, netErr] = await this.safetyNet(e2, secret, pl, proj, varName, pending, notes, part);
     const readableHeld = (e2.pointers ?? []).some((p: Pointer) => this.readable(p.store));
     if (!readableHeld && (pending.length || netErr)) {
       // nowhere that can read it back (and no safety net): sync has no copy to deliver from
@@ -1617,6 +1929,7 @@ export class Flow {
     varName: string,
     pending: PendingOut[],
     notes: string[],
+    idPart: Secret | null = null,
   ): Promise<[Entry, string | null]> {
     const ptrs: Pointer[] = e.pointers ?? [];
     if (ptrs.some((p) => this.readable(p.store)) || (!pending.length && ptrs.length)) return [e, null];
@@ -1633,6 +1946,18 @@ export class Flow {
     }
     if (!("name" in p)) p.name = varName;
     p.temp = true;
+    if (e.idPart) {
+      // a two-part key: the id part goes into the safety net with it, or the net holds neither
+      try {
+        e = await this.storePart(e, net, this.cfg.storeOpts(net), proj, idPart ?? await this.readPart(e), true);
+      } catch (x) {
+        if (!(x instanceof StoreError || x instanceof InvalidIdent)) throw x;
+        await this.openStore(net, null, p.scope ?? null).delete(p, this.ctx(e, proj, varName)).catch((y) => {
+          if (!(y instanceof StoreError || y instanceof InvalidIdent)) throw y;
+        });
+        return [e, msg(partError(net, x))];
+      }
+    }
     e = await this.ledger.update(e.id, (x_) => {
       x_.pointers = [...(x_.pointers ?? []).filter((q: Pointer) => !(q.store === p.store && q.loc === p.loc)), p];
     });
@@ -1650,11 +1975,31 @@ export class Flow {
   async dropTemp(eid: string, proj: Project): Promise<any[]> {
     const e = await this.ledger.get(eid);
     const temps: Pointer[] = (e?.pointers ?? []).filter((p: Pointer) => p.temp);
+    const partTemps: Pointer[] = (e?.idPart?.pointers ?? []).filter((p: Pointer) => p.temp);
     if (
-      !e || !temps.length || (e.pending ?? []).some((q: any) => q?.op === "store") ||
+      !e || !(temps.length || partTemps.length) || (e.pending ?? []).some((q: any) => q?.op === "store") ||
       !(e.pointers ?? []).some((p: Pointer) => !p.temp && this.readable(p.store))
     ) return [];
     const out: any[] = [];
+    // a two-part key's id part left the safety net the same way: only once another copy of it can be read back
+    if (
+      partTemps.length && (e.idPart.pointers ?? []).some((p: Pointer) => !p.temp && this.readable(p.store))
+    ) {
+      for (const p of partTemps) {
+        try {
+          await this.deletePart(e, p, proj);
+        } catch (x) {
+          if (!(x instanceof StoreError || x instanceof InvalidIdent)) throw x;
+          continue; // tried again on the next sync
+        }
+        await this.ledger.update(eid, (x_) => {
+          if (!x_.idPart) return;
+          x_.idPart.pointers = (x_.idPart.pointers ?? []).filter((q: Pointer) =>
+            !(q.store === p.store && q.loc === p.loc)
+          );
+        });
+      }
+    }
     for (const p of temps) {
       let how: string;
       try {
@@ -1854,6 +2199,11 @@ export class Flow {
         x_.pending = (x_.pending ?? []).filter((q: any) => !(["delete", "facts"].includes(q?.op) && q?.loc === p.loc));
       });
     }
+    if (e.idPart) { // a two-part key: the id part's copies go too, each by its own marker and id
+      const [d2, p2] = await this.cleanupPart(eid, pj);
+      deleted.push(...d2);
+      pending.push(...p2);
+    }
     return [deleted, pending];
   }
 
@@ -1892,6 +2242,20 @@ export class Flow {
       for (const it of items) {
         const name = it?.store;
         if (!(name in this.registry)) continue;
+        if (it.op === "delete" && it.part === "id") { // a revoked two-part key's id part that could not be deleted then
+          const [d2, p2] = await this.cleanupPart(
+            e.id,
+            projFor((e.idPart?.pointers ?? []).find((q: Pointer) => q.store === name && q.loc === it.loc)),
+          );
+          if (!p2.length) {
+            await this.ledger.update(e.id, (x) => {
+              x.pending = (x.pending ?? []).filter((q: any) => !(q?.op === "delete" && q?.part === "id"));
+            });
+          }
+          for (const d of d2) done.push({ store: d.store, key_id: e.id, op: "delete", result: d.result, part: "id" });
+          for (const q of p2) left.push({ ...q, key_id: e.id, op: "delete" });
+          continue;
+        }
         if (it.op === "delete") {
           const p = (e.pointers ?? []).find((q: Pointer) => q.store === name && q.loc === it.loc);
           if (!p) {
@@ -2050,6 +2414,18 @@ export function storeEnv(registry: Record<string, typeof Store>): Record<string,
 }
 
 /** One pointer's identity for sets: Python's (store, loc) tuple. */
+/** A store that took the secret but not its id part: the same kind and fix, in words that say which half failed. */
+export function partError(name: string, x: StoreError | InvalidIdent): StoreError {
+  const kind = x instanceof StoreError ? x.kind : "invalid";
+  return new StoreError(
+    `${name}: the key's id part couldn't be stored beside it (${kind}), so the key isn't kept there`,
+    {
+      kind,
+      fix: x instanceof StoreError ? x.fix : null,
+    },
+  );
+}
+
 export const ptrKey = (store: unknown, loc: unknown) => `${store}\u0000${loc}`;
 
 function sameJson(a: unknown, b: unknown): boolean {

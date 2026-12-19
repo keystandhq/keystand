@@ -74,7 +74,13 @@ export interface GetOpts {
   /** the sign-in policy for this profile (the helper's jobPolicy); none = the strictest: no sign-in at all */
   policy?: SigninPolicy;
   /** receives the key; default: `keystand add <site> --label L --stdin --json` */
-  deliver?: (site: string, label: string, key: string) => Promise<{ ok: boolean; note?: string }>;
+  /** `parts`: a two-part key's id part (keyParts), handed over with the key and nowhere else */
+  deliver?: (
+    site: string,
+    label: string,
+    key: string,
+    parts?: { id: string },
+  ) => Promise<{ ok: boolean; note?: string }>;
   session?: Session;
   /** the fetch the recipe check uses (tests inject a fake) */
   fetchFn?: typeof fetch;
@@ -154,6 +160,16 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
     JSON.parse(await Deno.readTextFile(new URL(`recipes/v2/${o.site}.json`, ROOT)));
   const plan = planRecipe(recipe);
   const label = o.label ?? defaultLabel("test");
+  // a two-part key (keyParts) is stored by the helper only: a mint with nowhere to put both parts is not started
+  if (plan.idPart && o.mint && !o.deliver) {
+    return {
+      site: o.site,
+      label,
+      status: "error",
+      detail: "a two-part key is made only through `keystand get` (the helper stores both parts); nothing was opened",
+      steps: 0,
+    };
+  }
   const own = !o.session;
   const dir = o.mode === "fresh" && own ? await Deno.makeTempDir({ prefix: "keystand-pw-" }) : null;
   const s = o.session ??
@@ -518,8 +534,12 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
       if (at) out.listUrl = at;
       out.check = await checkNewKey(recipe, key, o.fetchFn, o.fetchFn ? [] : undefined);
       const rk = plan.steps.find((x) => x.op === "readKey");
+      const idPart = r.takeIdPart?.() ?? null;
       const d = o.deliver
-        ? await o.deliver(o.site, label, key)
+        ? await o.deliver(o.site, label, key, idPart ? { id: idPart } : undefined)
+        // `keystand add --stdin` takes one value: a two-part key is stored only by the helper (keystand get)
+        : plan.idPart
+        ? { ok: false, note: "a two-part key is stored only through `keystand get` (the helper); nothing was stored" }
         : await deliverViaKeystand(o.site, label, key, rk?.op === "readKey" ? rk.prefix ?? "" : "");
       out.delivered = d.ok;
       if (!d.ok) ok = false; // nobody has the key: the page that shows it stays

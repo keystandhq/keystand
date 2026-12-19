@@ -27,6 +27,7 @@ import { pyRepr, pyTuple } from "../pyrepr.ts";
 import { codePointCompare } from "../pyjson.ts";
 import { checkPerms, PermsError } from "../perms.ts";
 import { isStep } from "./names.ts";
+import { keyPartsShapeProblem } from "./parts.ts";
 
 export type Obj = Record<string, any>;
 export type LintResult = [string[], string[]];
@@ -91,6 +92,7 @@ export const TOP_KEYS = new Set([
   "create",
   "regenerate",
   "labelFormat",
+  "keyParts",
 ]);
 // docs/agent-sign-in.md: how an agent may sign in (no password routes)
 export const SIGNIN_KEYS = new Set(["sso", "emailCode", "note"]);
@@ -190,6 +192,73 @@ export function checkVarsProblems(v: unknown, used: Set<string>): string[] {
   for (const n of names) if (!used.has(n)) E.push(`check.vars.${n.slice(0, 40)}: declared but never used`);
   return E;
 }
+/** An id part's variable: named as a key's is, or ending in _ID or _SID (MUX_TOKEN_ID, TWILIO_ACCOUNT_SID). */
+export const ID_VAR_RE = /^[A-Z][A-Z0-9_]{0,62}_(?:ID|SID|KEY|TOKEN|SECRET)$/;
+export const idVarOk = (v: unknown): boolean => isStr(v) && ID_VAR_RE.test(v) && !ENV_DENY.has(v);
+
+export const KEY_PART_KEYS = new Set(["name", "envVar", "selector", "near", "match", "shownBefore"]);
+
+/** keyParts (src/core/recipe/parts.ts, docs/two-part-keys.md): a key that is an id and a secret. Exactly two parts, the
+ * id then the secret; the secret is the recipe's own key (its envVar, its readKey step), the id is read from the same
+ * dialog by one CSS selector or by the label words near it. `{part:id}` may sit only in check.value. */
+export function keyPartsProblems(r: Obj): string[] {
+  const E: string[] = [];
+  const chk = isObj(r.check) ? r.check : null;
+  const uses = (t: unknown) => isStr(t) && t.includes("{part:");
+  if (r.keyParts === undefined || r.keyParts === null) {
+    if (chk && [chk.url, chk.value, chk.body, JSON.stringify(chk.headers ?? "")].some(uses)) {
+      E.push("check: {part:id} needs the recipe to declare keyParts");
+    }
+    return E;
+  }
+  const shape = keyPartsShapeProblem(r);
+  if (shape) return [shape];
+  const [id, secret] = r.keyParts as Obj[];
+  for (const k of sortedDiff(id, KEY_PART_KEYS)) E.push(`keyParts[0]: unknown field '${k}'`);
+  for (const k of sortedDiff(secret, new Set(["name", "envVar"]))) {
+    E.push(`keyParts[1]: unknown field '${k}' (the secret is read by the readKey step)`);
+  }
+  if (!idVarOk(id.envVar)) E.push("keyParts[0].envVar: a name ending in _ID, _SID, _KEY, _TOKEN or _SECRET");
+  if ("selector" in id) {
+    const prob = rowSelectorProblem(id.selector);
+    if (prob) E.push(`keyParts[0].selector: ${prob}`);
+  } else if (!isStr(id.near) || plen(id.near.trim()) < 3 || plen(id.near) > 40 || !safeLiteral(id.near)) {
+    E.push("keyParts[0].near: the label words next to the id (3 to 40 plain characters)");
+  }
+  if ("match" in id) {
+    const prob = plen(String(id.match)) > 60 ? "a regex of at most 60 characters" : regexProblem(id.match);
+    if (prob) E.push(`keyParts[0].match: ${prob}`);
+  }
+  if ("shownBefore" in id && id.shownBefore !== true) E.push("keyParts[0].shownBefore: true, or leave it out");
+  if (Array.isArray(r.envAliases) && r.envAliases.includes(id.envVar)) {
+    E.push("keyParts[0].envVar: not also an alias of the secret's variable");
+  }
+  // the id is read where the readKey step reads the new key: a dialog the create click opened
+  const reads = (Array.isArray(r.steps) ? r.steps : []).filter((s) =>
+    isObj(s) && (s.action === "readKey" || isStep(s, "readKey"))
+  )
+    .map((s) => (isObj((s as Obj).parameters) ? (s as Obj).parameters : s) as Obj);
+  if (reads.length !== 1) E.push("keyParts: needs exactly one readKey step");
+  for (const st of reads) {
+    if (truthy(st.existing)) E.push("keyParts: not with readKey.existing");
+    if (st.from === "response") E.push('keyParts: not with readKey from "response"');
+    if (isObj(st.reveal) && st.reveal.scope === "row") E.push('keyParts: not with readKey.reveal.scope "row"');
+  }
+  for (const k of ["oneKey", "regenerate", "apiMint", "apiSteps"]) {
+    if (truthy(r[k])) E.push(`keyParts: not with ${k}`);
+  }
+  if (r.kind === "api") E.push('keyParts: not with kind "api"');
+  if (chk) {
+    for (const [where, t] of [["url", chk.url], ["body", chk.body], ["headers", JSON.stringify(chk.headers ?? "")]]) {
+      if (uses(t)) E.push(`check.${where}: {part:id} may sit only in check.value`);
+    }
+    for (const m of pyStr(chk.value ?? "").matchAll(/\{part:([^}]*)\}/g)) {
+      if (m[1] !== "id") E.push("check.value: only {part:id} (the secret part is {key})");
+    }
+  }
+  return E;
+}
+
 /** revoke.unsupported: one short plain sentence for the person (no URL, no line break, no second sentence). */
 export function unsupportedProblem(v: unknown): string | null {
   if (!isStr(v) || !v.trim()) return "a sentence (not empty)";
@@ -1027,6 +1096,7 @@ export function lintTail(c: Ctx): void {
       }
     }
   }
+  E.push(...keyPartsProblems(r));
   const rv = r.revoke;
   if (rv !== undefined && rv !== null) {
     if (!isObj(rv)) E.push("revoke: must be an object or null");
@@ -1319,5 +1389,7 @@ export function lintV1(r: unknown, site: string | null = null): LintResult {
 export function claimedVars(r: unknown): string[] {
   if (!isObj(r)) return [];
   const names = [r.envVar, ...(Array.isArray(r.envAliases) ? r.envAliases : [])];
-  return names.filter(isStr);
+  // a two-part key's id variable is the recipe's too (keyParts, src/core/recipe/parts.ts)
+  const idVar = Array.isArray(r.keyParts) && isObj(r.keyParts[0]) ? r.keyParts[0].envVar : null;
+  return [...names, idVar].filter(isStr);
 }

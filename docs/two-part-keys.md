@@ -22,8 +22,12 @@ A recipe with no `keyParts` is a one-value recipe. Nothing on this page runs for
 - **The id rides beside it.** It is read from the same created-key dialog, by one CSS `selector` (the element's value,
   else its text) or by the label words `near` it (a field's label, aria-label, placeholder, name or id; else the token
   after those words in the page text). `match` is an optional regex the whole value must fit. One value or none: two
-  different candidates are not guessed between.
+  different candidates are not guessed between. A value that was on the page before the create click (another key's id
+  in the list) is never taken, unless the id part says `"shownBefore": true`: an id the account has had all along
+  (Twilio's account SID).
 - An id is 8 to 128 letters, digits, `.`, `-` and `_`. Nothing else, so it can't change a header it is put into.
+- The id's `envVar` ends in `_ID`, `_SID`, `_KEY`, `_TOKEN` or `_SECRET` (`MUX_TOKEN_ID`, `TWILIO_ACCOUNT_SID`); the
+  secret's is named as any key's is.
 - `{part:id}` may sit only in `check.value` (inside `{b64(...)}` too). The secret is `{key}`, as always.
 - The same top-level field in all three layouts (flat, `v2/`, `phases/`).
 - Not with `oneKey`, `regenerate`, `kind: "api"`, `readKey.existing`, `readKey.from: "response"` or
@@ -68,7 +72,8 @@ text, row ids, a list URL, and the site key id if it is the same string.
 - **Revoke.** Unchanged on the site: one row, one press. Afterwards every stored copy of the secret goes, then every
   stored copy of the id, each by its own marker and id. An id two live keys share (one account id, two tokens) is kept
   until the last of them is revoked.
-- **Rotate.** A new get (both parts), then the old key's revoke.
+- **Rotate.** `keystand rotate` refuses a two-part key before anything is made (its own mint and delivery carry one
+  value, and a new secret beside the old id is no key). `keystand get <site> --new`, then `keystand revoke <old id>`.
 - **Reuse.** A row with both parts is delivered as a pair. A row with only a secret (pasted with `keystand add`,
   imported, or adopted from a vault) is not handed out as a two-part key.
 
@@ -77,7 +82,9 @@ text, row ids, a list URL, and the site key id if it is the same string.
 - Stores other than `.env` and the recovery store.
 - The Keystand extension path.
 - `keystand add` and finish-by-hand take one value: such a key has no id on record and can't be checked.
-- Twilio's account SID is not in a created-key dialog; it needs its own recipe work.
+- `keystand rotate` in one step (refused today, see above).
+- Twilio, Cloudinary and Algolia have no two-part recipe yet. Their id is the account's (`shownBefore`), and each needs
+  its own recipe work and a real run.
 
 ## Shipping
 

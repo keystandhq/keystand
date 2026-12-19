@@ -6,6 +6,7 @@
 // mint, check, revoke and lastUsed are injected (the helper wires the extension, the recipe check and Cloudflare's
 // API), so every branch is tested with fakes.
 // deno-lint-ignore-file no-explicit-any
+import { hasKeyParts } from "../core/recipe/parts.ts";
 import * as fs from "../core/fs.ts";
 import { join, resolve as resolvePath } from "../core/path.ts";
 import { valid } from "../core/idents.ts";
@@ -170,6 +171,12 @@ export class Rotator {
     if (e.derivedFrom) return `this key is derived from ${e.derivedFrom}; rotate that one`;
     if (e.status !== "active") return `key is ${e.status}, not active`;
     if (!valid("key_id", e.id ?? "")) return "not a finished ledger key";
+    // a two-part key (docs/two-part-keys.md): rotate's own mint and delivery carry one value, and a new secret beside
+    // the old id is no key. Refused before anything is made; a new get and then a revoke do the same job.
+    if (e.idPart || hasKeyParts(this.recipes[e.site])) {
+      return `a two-part key (an id and a secret) is not rotated in one step yet: \`keystand get ${e.site} --new\`, ` +
+        `then \`keystand revoke ${e.id}\``;
+    }
     return null;
   }
 

@@ -13,6 +13,14 @@ import { keyRegexOf } from "../learn/hooks.ts";
 import { pyMatch, SITE_RE } from "../core/patterns.ts";
 import { type Places, resolveRecipe, userRecipeProblem } from "../core/resolve.ts";
 import { isStep } from "../core/recipe/names.ts";
+import {
+  base64SecretOk,
+  checkUsesPart,
+  hasKeyParts,
+  keyPartsOf,
+  keyPartsShapeProblem,
+  partValueOk,
+} from "../core/recipe/parts.ts";
 import { allowedOf } from "../core/perms.ts";
 import { Config, ConfigError, loadProject } from "../core/config.ts";
 import { pickBackend, pwPairings, readBrowser } from "../cli/browser.ts";
@@ -158,6 +166,7 @@ export async function checkWith(
 ): Promise<boolean | null> {
   if (!recipe?.check) return null;
   if (checkHostBaked(recipe.check.url)) return await checkKey(recipe, key, h.o.fetchFn, false, ctx);
+  if (checkUsesPart(recipe.check)) return null; // a two-part key's parts never go into a job for the extension
   const rt = await h.route(null, site);
   if (!rt.target && !h.connected().length) return null;
   // {b64(...)} templates need env (the extension has none); never hand a key to a check off the recipe's own domains
@@ -500,6 +509,24 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }, onKey: (kid: string
       });
     }
     const keyRegex = await keyRegexFor(h, site, recipe);
+    // a two-part key (the recipe's keyParts, docs/two-part-keys.md): declared wrongly it is refused, never run as a
+    // one-value recipe; and only the Playwright runner reads both parts (the extension would read one). Nothing made.
+    const twoPart = keyPartsOf(recipe);
+    if (hasKeyParts(recipe)) {
+      const bad = keyPartsShapeProblem(recipe);
+      if (bad || !twoPart) return [400, { error: `the ${site} recipe is not usable (${bad ?? "keyParts"})` }];
+      if (!envvarOk(twoPart.id.envVar)) {
+        return [400, { error: `the recipe's id variable ${twoPart.id.envVar} isn't allowed` }];
+      }
+      if (b.var && b.var === twoPart.id.envVar) return [400, { error: "--var is the name of this key's id part" }];
+      if (!pwBrowser) {
+        return [409, {
+          error: `${site}: a key with two parts (an id and a secret) is made only through Playwright: ` +
+            `keystand pair playwright. Nothing was clicked`,
+          kind: "two_part_needs_playwright",
+        }];
+      }
+    }
     const need = jobNeed(recipe, keyRegex);
     const eerr = pwBrowser ? null : h.engineError(target, need);
     if (eerr) return [409, { error: eerr }];
@@ -621,10 +648,24 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }, onKey: (kid: string
       // 2026-12-15: a row's label was read as the key, stored, and the check then said unauthorised). The create click
       // happened, so it goes the finish-by-hand way below; nothing is stored.
       if (!r.error && typeof r.key === "string") {
-        const [, bad] = validateKey(r.key, recipePrefix(recipe), keyRegex, lbl);
+        const [, bad0] = validateKey(r.key, recipePrefix(recipe), keyRegex, lbl);
+        // a two-part key's secret may be base64 (Mux): for such a recipe only, that shape is a key too
+        const bad = bad0 === "doesn't look like an API key" && twoPart && base64SecretOk(r.key.trim()) ? null : bad0;
         if (bad) {
           delete r.key;
+          delete r.idPart;
           r.error = `Keystand read something on the page that isn't a ${site} key (it ${bad}), so nothing was stored`;
+          r.errorInfo = { kind: "key-rejected", step: mintAt >= 0 ? mintAt : null };
+        }
+      }
+      // a two-part key: the id part must have come back with the secret, shaped as the recipe says. Without it the pair
+      // is no key: nothing is stored and it goes the finish-by-hand way (the create click happened; never retried).
+      if (!r.error && typeof r.key === "string") {
+        if (!twoPart) delete r.idPart; // a one-value recipe has no id part, whatever a runner says
+        else if (!partValueOk(r.idPart, twoPart.id.match) || r.idPart === r.key) {
+          delete r.key;
+          delete r.idPart;
+          r.error = `Keystand made a ${site} key but could not read its id part beside it, so nothing was stored`;
           r.errorInfo = { kind: "key-rejected", step: mintAt >= 0 ? mintAt : null };
         }
       }
@@ -665,6 +706,7 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }, onKey: (kid: string
         }, r.neverRan !== true && mayHaveMinted(r.errorInfo ?? null, mintAt));
       }
       Object.assign(seen, r);
+      delete seen.idPart; // the id part goes to the stores with the key (fl.get takes it from r), nowhere else
       if (typeof r.key === "string" && r.key) onKey((await new Secret(r.key.trim()).sha256()).slice(0, 12));
       // the key is in hand and not stored yet: a failed sites.json write must not throw it away
       await h.learnSite(site, r.profile || h.runProfile(target), r.account, "signed-in", "mint").catch(() =>
@@ -674,10 +716,11 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }, onKey: (kid: string
       seen._label = lbl;
       return r;
     };
-    const check = (rc: any, value: string) =>
+    const check = (rc: any, value: string, parts?: { id: string } | null) =>
       checkWith(h, rc, value, site, {
         vars: seen.checkVars ?? null,
         profileEmail: typeof b.profile === "string" && b.profile.includes("@") ? b.profile : null,
+        ...(parts ? { parts } : {}),
       });
     let res: Obj;
     try {
@@ -699,6 +742,7 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }, onKey: (kid: string
         pickId,
         account: typeof b.account === "string" ? b.account : null,
         profile: typeof b.profile === "string" && b.profile ? pwProfile ?? target : null, // only when one was named
+        ...(twoPart ? { idVar: twoPart.id.envVar } : {}),
       });
     } catch (x) {
       if (x instanceof MintFailed) {
@@ -1417,7 +1461,14 @@ async function revokeOnSiteRun(
       ck = null;
       try {
         const held = secret ?? (e.sha256 ? await fl.readKey(e.id) : null);
-        if (held && recipe?.check) ck = (await h.verdictFor(recipe, held.revealStr(), e.site, checkCtxOf(e)))[0];
+        if (held && recipe?.check) {
+          // a two-part key is asked with both parts, read from the stores before any stored copy is deleted
+          const parts = e.idPart ? await fl.partsFor(e) : null;
+          ck =
+            (await h.verdictFor(recipe, held.revealStr(), e.site, { ...checkCtxOf(e), ...(parts ? { parts } : {}) }))[
+              0
+            ];
+        }
       } catch { /* no clear answer */ }
       if (ck !== true || i >= RECHECK_DELAYS_MS.length) break;
       rechecked = true;
