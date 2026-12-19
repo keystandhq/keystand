@@ -22,6 +22,7 @@ import {
   lockedTerms,
   MIN_CONF,
   NEVER_BOX,
+  OFFER_AWAY,
   PROVIDERS,
   providersOf,
   type Question,
@@ -352,7 +353,10 @@ export function decideReach(
       }
       case "blocked-by-cover": {
         const x = f.nodes.find((n) => pressable(n) && usable(n) && CLOSE.test(clean(n.name)));
-        return x ? move(vd, "close", "cover-close", x) : stop(vd, "no-safe-move");
+        if (x) return move(vd, "close", "cover-close", x);
+        // an offer with no close control: its own "no" (stay on what is free); never the button that shows the plans
+        const no = f.nodes.find((n) => pressable(n) && usable(n) && OFFER_AWAY.test(clean(n.name)));
+        return no ? move(vd, "close", "offer-decline", no) : stop(vd, "no-safe-move");
       }
       case "sign-in-chooser": {
         if (!ctx.providerPress) return stop(vd, "sign-in");
@@ -458,7 +462,8 @@ export function decideReach(
     // the ticked terms screen is its own kind now ("terms", rule terms-ticked); a sign-up form reads as "welcome"
     if (!ctx.only.includes(a) && !(a === "goto-keys" && ctx.gotoKeys)) return stop(vd, "no-safe-move");
     if (a === "close" || a === "skip") {
-      if (!PLAIN_AWAY.test(clean(d.move.node?.name ?? ""))) return stop(vd, "no-safe-move");
+      const said = clean(d.move.node?.name ?? "");
+      if (!PLAIN_AWAY.test(said) && !OFFER_AWAY.test(said)) return stop(vd, "no-safe-move");
       if (asksPerson(snap)) return stop(vd, "person-question");
     }
   }
@@ -480,7 +485,7 @@ export function allowed(kind: ScreenKind, m: ReachMove): boolean {
   if (m.act === "decline") return DECLINE.test(clean(n.name)) && !ACCEPT.test(n.name) && n.in === "banner";
   if (NEVER_PRESS.test(n.name)) return false;
   if (m.act === "provider") return PROVIDERS.test(n.name);
-  if (m.act === "close") return CLOSE.test(clean(n.name));
+  if (m.act === "close") return CLOSE.test(clean(n.name)) || OFFER_AWAY.test(clean(n.name));
   return true;
 }
 

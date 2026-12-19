@@ -280,6 +280,21 @@ async function pressable(el: PwLocator): Promise<PwLocator> {
   return (await up.count().catch(() => 0)) === 1 ? up : el;
 }
 
+/** Does a link's text say about what the step's words say? The words must be whole words in it, and the text not much
+ * longer than they are ("Skip" is "Skip for now"; "Other" is not "LangChain and other frameworks"). No text: yes. */
+export function aboutLabel(labels: string[], said: string): boolean {
+  const t = said.replace(/\s+/g, " ").trim().toLowerCase();
+  if (!t || !labels.length) return true;
+  return labels.some((raw) => {
+    const l = raw.replace(/\s+/g, " ").trim().toLowerCase();
+    if (!l) return false;
+    const at = t.indexOf(l);
+    if (at < 0) return false;
+    const edge = (c: string | undefined) => c === undefined || !/[a-z0-9]/.test(c);
+    return edge(t[at - 1]) && edge(t[at + l.length]) && t.length <= Math.max(l.length * 2, l.length + 10);
+  });
+}
+
 /** The first alternative that shows a visible element (after textRe / pick). */
 async function find(
   page: PwPage,
@@ -293,6 +308,8 @@ async function find(
     roots?: () => Promise<Root[]>;
     /** called once when the control has not shown for 2.5 s: close a promo modal or decline a banner */
     onStall?: () => Promise<boolean>;
+    /** an optional step: its words as a mere PART of a longer link are not its control (see `aboutLabel`) */
+    tight?: boolean;
   },
 ): Promise<PwLocator | null> {
   const re = o.textRe ? new RegExp(o.textRe, "i") : null;
@@ -339,6 +356,17 @@ async function find(
             !labels.some((x) => x.startsWith("skip to")) &&
             /^\s*skip (to\b|navigation)/i.test(await el.innerText().catch(() => ""))
           ) continue;
+          // An optional step's control is often not there (a first-visit question's "Other"). Its words inside a longer
+          // link somewhere else on the page are not it: pressing that link leaves the page (Linkup's home, whose link
+          // to its docs has the word in it, 2026-12-19). A link is taken only when it says about what the step says.
+          if (o.tight && !exact && (l.kind === "name" || l.kind === "role" || l.kind === "text")) {
+            const a = el.locator("xpath=ancestor-or-self::a[@href][1]");
+            if ((await a.count().catch(() => 0)) === 1) {
+              const said = `${await a.innerText().catch(() => "")}`.trim() ||
+                (await a.getAttribute("aria-label").catch(() => "") ?? "");
+              if (!aboutLabel(labels, said)) continue;
+            }
+          }
           vis.push(el);
         }
         if (vis.length) {
@@ -1441,6 +1469,7 @@ async function runPlanInner(
             ...pickOf(s),
             timeoutMs: s.optional ? Math.min(timeoutMs, 5000) : timeoutMs,
             scopes,
+            tight: !!s.optional,
           });
           if (!el && s.optional) return skipped++, ok(); // not there on this account: nothing to skip
           if (!el) throw new Error(`step ${i}: click target not found`);
@@ -1690,8 +1719,17 @@ async function runPlanInner(
           }
           if (await el.isVisible().catch(() => false)) {
             await refuseDestructive(el, i);
-            await el.click({ timeout: 15000 });
-            await page.waitForTimeout(300);
+            // The create click has happened: a reveal that cannot be pressed must not end the run before the key is
+            // looked for. One that lies under the dialog the create opened is not that dialog's control (Asana: the
+            // recipe's "View details" is the new row's, behind the dialog that shows the token): it is left alone.
+            // Either way the page, the clipboard hook and the create click's own answer are read below.
+            if (await watch.coveredBy(el).catch(() => null)) {
+              log.push({ i, op: "reveal", ok: true, note: "covered: not pressed" });
+            } else {
+              const done = await el.click({ timeout: 15000 }).then(() => true, () => false);
+              if (!done) log.push({ i, op: "reveal", ok: true, note: "could not be pressed" });
+              await page.waitForTimeout(300);
+            }
           }
         }
         if (s.existing && prompted !== null) {

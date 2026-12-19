@@ -794,3 +794,83 @@ pwTest({
     });
   },
 });
+
+// ---- 1.0.43 on a first visit (2026-12-19): what the three pages really showed (one read-only look each) ----
+pwTest({
+  name:
+    "first visit: an offer with no close control over the keys page is turned down by its 'Try it free first' (never 'See plans'), then the recipe's own step is pressed",
+  ignore: !HAVE,
+  async fn() {
+    const offer = FULL(
+      "of",
+      "Welcome to Demo. A one-time offer:",
+      `<h2>Welcome to Demo. A one-time offer:</h2><p>Half off your first month, any plan. Cancel anytime.</p>
+<button>See plans</button><button onclick="document.getElementById('of').remove()">Try it free first</button>`,
+    );
+    await withSite({ "/keys": `${REC}${KEYS}${offer}` }, async (page) => {
+      const r = await runPlan(page, RECIPE(), { mode: "canary", stepTimeoutMs: 2500, engineLoop: SHADOW() });
+      assertEquals([r.status, r.error], ["canary-ok", undefined], JSON.stringify(r.log));
+      assertEquals(await clicksOf(page), ["Try it free first", "Create API Key"]);
+    });
+  },
+});
+
+pwTest({
+  name:
+    "first visit: an optional step's word inside a longer link elsewhere on the page is not pressed (the page is not left); a link that says about the same is",
+  ignore: !HAVE,
+  async fn() {
+    const home = `${REC}<h1>Home</h1><a href="/docs" id=docs>Use Demo with LangChain and other frameworks</a>
+<a href="#" id=skip onclick="this.remove();return false">Skip for now</a>${KEYS}`;
+    const pages = { "/keys": home, "/docs": `<h1>Docs</h1><p>Set up API keys for both services.</p>` };
+    const opt = (t: string) => ({ ...click(t), keystand: { optional: true } });
+    await withSite(pages, async (page) => {
+      const r = await runPlan(page, plan([opt("Other"), opt("Skip"), click("Create API Key"), mint("Submit")]), {
+        mode: "canary",
+        stepTimeoutMs: 2000,
+        engineLoop: SHADOW(),
+      });
+      assertEquals([r.status, r.error], ["canary-ok", undefined], JSON.stringify(r.log));
+      assertEquals(await page.evaluate(() => location.pathname), "/keys");
+      assertEquals(await clicksOf(page), ["Skip for now", "Create API Key"]);
+    });
+    // a step that is not optional keeps its loose match, as before
+    await withSite(pages, async (page) => {
+      await runPlan(page, plan([click("other"), mint("Submit")]), { mode: "canary", stepTimeoutMs: 2000 });
+      assertEquals(await page.evaluate(() => location.pathname), "/docs");
+    });
+  },
+});
+
+pwTest({
+  name:
+    "first visit: after the create click, the recipe's reveal that lies under the dialog showing the key is not pressed and does not end the run: the key is read from the dialog",
+  ignore: !HAVE,
+  async fn() {
+    const html =
+      `${REC}<h1>API Keys</h1><div id=list></div><button id=open onclick="document.getElementById('form').style.display='block'">Create API Key</button>
+<div id=form style="display:none"><input name=keyName placeholder="Key name"><button id=submit>Submit</button></div>
+<script>document.getElementById('submit').onclick=()=>{
+document.getElementById('list').innerHTML='<div>my token <button>View details</button></div>';
+document.body.insertAdjacentHTML('beforeend','<div role=dialog aria-modal=true aria-label="Your new token" style="position:fixed;inset:0;background:#fff;z-index:9"><p>Copy your token now. It is shown once.</p><code>${MADE}</code><button>Copy</button><button>Done</button></div>')};</script>`;
+    const reveal = {
+      type: "customStep",
+      name: "keystand.readKey",
+      parameters: { prefix: "gsk_", reveal: { text: "View details" } },
+    };
+    await withSite({ "/keys": html }, async (page) => {
+      const r = await runPlan(page, plan([click("Create API Key"), mint("Submit"), reveal]), {
+        mode: "mint",
+        stepTimeoutMs: 3000,
+        approveMint: () => Promise.resolve(true),
+        engineLoop: SHADOW(),
+      });
+      assertEquals([r.status, r.error], ["minted", undefined], JSON.stringify(r.log));
+      assertEquals(r.keyLength, MADE.length);
+      const clicks = await clicksOf(page).catch(() => [] as string[]);
+      assert(!clicks.includes("View details"), JSON.stringify(clicks));
+      assertEquals(clicks.filter((c) => c === "Submit").length <= 1, true);
+      assert(!JSON.stringify(r).includes(MADE.slice(4, 20)), "the key is not in the result");
+    });
+  },
+});

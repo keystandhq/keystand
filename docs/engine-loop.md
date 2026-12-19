@@ -339,6 +339,19 @@ What changed, all before the create click and with nothing typed:
 Proven on stand-in pages only (`tests/deno/alt_target_test.ts`, `reach_test.ts`, five tests named "target not found" in
 `pw_reach_test.ts`). Not run on any real site: no site counts as working because of it.
 
+### 1.0.43 on a first visit (2026-12-19, branch `tnf2`)
+
+Three first-visit runs on the released 1.0.43, then one read-only look at each page on the same profile:
+
+| Site   | What the page showed                                                                                                                                                                                  | What changed                                                                                                                                                               |
+| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| valyu  | after its setup, a dialog "A one-time offer" over the keys page: "See plans" and "Try it free first", no close control; the page under it is inert                                                    | an offer's own "no" (`OFFER_AWAY`: try it free first, continue with free, hide offer, not interested...) closes a cover; "See plans" is never pressed                      |
+| linkup | the run was on the site's documentation (89 controls, read as `sign-in-chooser`): an optional step's "Other" had matched part of a longer link on the home page, which opened the docs in another tab | an optional step's words as a mere part of a longer link are not its control (`aboutLabel` in `run.ts`); a step that is not optional matches as before                     |
+| asana  | the create click worked; the recipe's reveal ("View details") is the new row's button under the dialog that shows the token, so its press timed out and ended the run                                 | after the create click a reveal that is covered is not pressed, and one that cannot be pressed no longer ends the run: the page and the create click's own answer are read |
+
+Not checked: whether Asana's token is then read whole (it may hold characters the page reader splits on). Stand-in pages
+only (three tests named "first visit" in `pw_reach_test.ts`).
+
 ## The shadow report
 
 For each recipe step of a normal run, where the dev log is on: one `engine-shadow` record with what the loop **would**

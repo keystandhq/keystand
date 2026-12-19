@@ -791,3 +791,26 @@ Deno.test("reach: a setup's last screen whose button is named after the site is 
   const signin = page(['heading "Sign in"', '[1] button "Continue with Google"']);
   assertEquals(word(signin, RECOVER({}, { gotoKeys: true, providerPress: true })), "stop-no-safe-move");
 });
+
+// ---- 1.0.43 on a first visit (2026-12-19): an offer laid over the page after sign-up, with no close control ----
+Deno.test("reach: an offer over the page with no close control is turned down by its own 'stay free' button, never by the one that shows the plans", () => {
+  const offer = (no: string) =>
+    page([
+      'heading "Welcome to Example. A one-time offer:" (dialog)',
+      'text "Half off your first month, any plan"',
+      '[1] link "API keys"',
+      '[2] button "See plans" (dialog "Welcome to Example. A one-time offer:")',
+      `[3] button "${no}" (dialog "Welcome to Example. A one-time offer:")`,
+    ]);
+  for (
+    const no of ["Try it free first", "Continue with free plan", "Stay on free", "Hide offer for now", "Not interested"]
+  ) {
+    assertEquals(classifyScreen(offer(no)).kind, "blocked-by-cover", no);
+    assertEquals(word(offer(no), ctx({}, { only: RECOVER_ACTS })), `close ${no}`, no);
+    assertEquals(word(offer(no)), `close ${no}`, no);
+  }
+  // nothing that starts a plan or a trial is such a "no"
+  for (const yes of ["Start free trial", "See plans", "Upgrade", "Claim offer", "Try Pro free", "Get 50% off"]) {
+    assertEquals(decideReach(offer(yes), ctx({}, { only: RECOVER_ACTS })).move, null, yes);
+  }
+});
