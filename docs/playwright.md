@@ -122,6 +122,14 @@ nothing.
   label is the key (never a session, refresh or csrf token, never an id); zero or several is the same refusal as before.
   The record's id goes to the ledger's `siteKeyIdHint` (a hint; revoke confidence is not changed). Bodies are never
   written or logged.
+- **Several new values** (`src/playwright/pick_key.ts`, added 2026-12-19 after Astra, whose create dialog shows a client
+  id, a client secret and the token made of them). A key the site joins with colons under a short word of its own
+  (`Word:id:secret`) is read as one value when it is the whole of a field or text node; its pieces stop counting. When
+  more than one new key-like string is still left and the create response does not decide, the page's own marks do:
+  values inside an open dialog beat values outside it, then exactly one value whose label says token or key (and not id
+  or name), else exactly one whose label says secret. Anything else stops as before ("N new key-like strings; not
+  guessing"). Not used for a named `readKey` element or a two-part key. The helper accepts a worded colon key only when
+  the site's own format (`patterns/<site>.json`) describes it and matches all of it.
 - **Capsule** (`src/core/capsule.ts`). When a run stops at a recipe step (any result but minted, ran or canary-ok) and
   only where the dev log is on (`~/.keystand/devlog.jsonl` exists), one JSON file is written to
   `~/.keystand/devlog-capsules/` (0600): site domain, step number, goal, a guess at the screen kind, where the run ended

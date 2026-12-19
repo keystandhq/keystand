@@ -50,6 +50,7 @@ import {
 } from "./reach.ts";
 import { pageIO, type ReachPage } from "./reach_page.ts";
 import { type Alt, altFor } from "./alt_target.ts";
+import { joinedTokens, pickShown, readShown, type Shown } from "./pick_key.ts";
 import { classifyScreen } from "./screen.ts";
 import { type Snap, type SnapPage, takeSnapshot, toLines } from "./snapshot.ts";
 
@@ -458,6 +459,8 @@ async function candidates(page: PwPage, prefix: string | null): Promise<Set<stri
   for (const c of chunks) {
     for (const m of c.match(KEYISH) ?? []) if (!masked(m) && (!prefix || m.startsWith(prefix))) set.add(m);
   }
+  // a key joined with colons (Astra: Word:id:secret) is one value; its pieces above are inside it and stop counting
+  for (const t of joinedTokens(chunks, prefix)) set.add(t);
   return set;
 }
 
@@ -1788,10 +1791,29 @@ async function runPlanInner(
           const uniq = all.filter((k) => !all.some((o) => o !== k && o.includes(k)));
           if (uniq.length === 1) key = uniq[0];
           else if (uniq.length > 1) {
-            key = await fromCapture(
-              new Error(`step ${i}: ${uniq.length} new key-like strings; not guessing which one is the key`),
-              s.prefix ?? null,
+            // several new values: the create click's own answer decides when it can; else the one the page itself
+            // singles out (inside the open dialog, or the only one it calls a token or key); else stop as before.
+            // The page's own marks are never used for a named element or a two-part key.
+            const several = new Error(
+              `step ${i}: ${uniq.length} new key-like strings; not guessing which one is the key`,
             );
+            try {
+              key = await fromCapture(several, s.prefix ?? null);
+            } catch (e) {
+              const one = s.from === "response" || s.locs.length || plan.idPart ? null : pickShown(
+                uniq,
+                await (page as unknown as { evaluate(f: () => Shown[]): Promise<Shown[]> })
+                  .evaluate(readShown).catch(() => [] as Shown[]),
+              );
+              if (!one) throw e;
+              key = one.key;
+              log.push({
+                i,
+                op: "readKey",
+                ok: true,
+                note: `several new values: took the one the page marks (${one.rule})`,
+              });
+            }
           } else await page.waitForTimeout(400);
         }
         if (onResp) page.off("response", onResp);

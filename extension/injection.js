@@ -833,7 +833,14 @@ var KRI = (() => {
       const x = isObj(extrasOf(s)) ? extrasOf(s) : holder;
       push(`${base}.expect`, x.expect, false, false);
     });
-    if (isObj(r.revoke)) push("revoke.rowButtonSelector", r.revoke.rowButtonSelector, true, false);
+    if (isObj(r.revoke)) {
+      push("revoke.rowButtonSelector", r.revoke.rowButtonSelector, true, false);
+      if (isObj(r.revoke.rowOpen)) push("revoke.rowOpen.selector", r.revoke.rowOpen.selector, true, false);
+      (Array.isArray(r.revoke.after) ? r.revoke.after : []).forEach((st, i) => {
+        const c = isObj(st) ? st.click : null;
+        if (isObj(c)) push(`revoke.after[${i}].click.selector`, c.selector, true, false);
+      });
+    }
     return out;
   }
   function labelsOf(r) {
@@ -910,6 +917,29 @@ var KRI = (() => {
           mint: false
         });
       }
+      const hop = (path, v) => {
+        if (isStr(v)) out.push({
+          path,
+          value: v,
+          revoke: true,
+          mint: false
+        });
+        else if (isObj(v)) {
+          for (const k of [
+            "text",
+            "textRe"
+          ]) {
+            if (isStr(v[k])) out.push({
+              path: `${path}.${k}`,
+              value: v[k],
+              revoke: true,
+              mint: false
+            });
+          }
+        }
+      };
+      hop("revoke.rowOpen", r.revoke.rowOpen);
+      (Array.isArray(r.revoke.after) ? r.revoke.after : []).forEach((st, i) => hop(`revoke.after[${i}].click`, isObj(st) ? st.click : null));
     }
     return out;
   }
@@ -1315,7 +1345,8 @@ var KRI = (() => {
     if (k.length > (o.maxLength ?? 1024) || /\s/.test(k)) return "not a single key";
     if (!KEY_FULL.test(k) && !shortKeyFits(k, o.regex)) {
       const halves = k.split(":");
-      if (!(halves.length === 2 && halves.every((h) => KEY_FULL.test(h)))) return "not key-shaped";
+      const worded = halves.length === 3 && /^[A-Za-z][A-Za-z0-9]{1,15}$/.test(halves[0]) && /^[A-Za-z0-9_.-]{8,}$/.test(halves[1]) && /^[A-Za-z0-9_.-]{16,}$/.test(halves[2]);
+      if (!worded && !(halves.length === 2 && halves.every((h) => KEY_FULL.test(h)))) return "not key-shaped";
       let pair = null;
       try {
         pair = o.regex && o.regex.includes(":") ? new RegExp(`^(?:${o.regex})$`) : null;

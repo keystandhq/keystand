@@ -1206,3 +1206,22 @@ for (const accept of [true, false]) {
     },
   });
 }
+
+pwTest({
+  name:
+    "playwright sign-in: an account chooser that ignores the press is pressed once, then the run stops with chooser-no-effect (GitBook: 28 presses, five minutes)",
+  ignore: !HAVE,
+  async fn() {
+    const dead =
+      `<!doctype html><title>Choose an account</title><h1>Choose an account</h1><script>window.__n=0</script><ul><li>
+      <div role=link tabindex=0 data-identifier="me@example.org" onclick="window.__n++">Someone me@example.org</div></li></ul>`;
+    await withSite({ chooser: dead, consent: consent("x") }, async (page, fns) => {
+      const t0 = Date.now();
+      const r = await signInSSO(page, plan, fns, { profile: "me@example.org", providers: ["google"], policy: ALLOW });
+      assertEquals([r.ok, r.reason], [false, "chooser-no-effect"], JSON.stringify(r));
+      assertEquals(await page.evaluate("window.__n"), 1, "the account row is pressed once");
+      assert(Date.now() - t0 < 60000, "it stops in well under a minute");
+      assertEquals(r.steps.filter((x: string) => /chooser\/clicked/.test(x)).length, 1);
+    });
+  },
+});

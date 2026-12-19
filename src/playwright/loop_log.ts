@@ -26,7 +26,7 @@ export function shadowRecord(site: string, l: ShadowLine, at = new Date(), versi
  * `engine-reach` (one time the reach loop ran in `on` mode: where, how many moves, how it ended). Fixed words and counts. */
 export function loopRecord(
   site: string,
-  action: "engine-shadow-run" | "engine-reach" | "press-why",
+  action: "engine-shadow-run" | "engine-reach" | "press-why" | "signin-steps",
   detail: string,
   at = new Date(),
   version = VERSION,
@@ -41,6 +41,40 @@ export function loopRecord(
     version,
     detail,
   });
+}
+
+/** A stopped sign-in's steps as fixed words for the dev log: `where:route.outcome.reason`, repeats counted (`x28`),
+ * the last 200 characters' worth. A step that carries an address ("signed in at ...", "landed ...") is left out, and so
+ * is anything that is not the routine's own `where -> route/outcome (reason)` shape. */
+export function signinDetail(steps: string[]): string | null {
+  const words: string[] = [];
+  for (const st of steps) {
+    const m = /^(site|mail|provider(?::[a-z]+)?) -> ([a-z-]+)\/([a-z-]+)(?: \(([a-z0-9 -]+)\))?$/.exec(st);
+    if (!m) continue;
+    words.push(`${m[1]}:${m[2]}.${m[3]}${m[4] ? "." + m[4].replaceAll(" ", "-") : ""}`);
+  }
+  const runs: string[] = [];
+  for (let i = 0; i < words.length;) {
+    let j = i;
+    while (j < words.length && words[j] === words[i]) j++;
+    runs.push(j - i > 1 ? `${words[i]} x${j - i}` : words[i]);
+    i = j;
+  }
+  while (runs.length > 1 && runs.join(",").length > 200) runs.shift();
+  const out = runs.join(",").slice(0, 200);
+  return out || null;
+}
+
+/** One `signin-steps` record for a sign-in that stopped: which screens it went through, in order (fixed words). */
+export async function logSigninSteps(site: string, steps: string[] | undefined, home?: string): Promise<void> {
+  try {
+    const detail = signinDetail(steps ?? []);
+    if (!detail) return;
+    const dir = home ?? Deno.env.get("KEYSTAND_HOME") ?? `${Deno.env.get("HOME") ?? ""}/.keystand`;
+    allow(dir);
+    const rec = loopRecord(site, "signin-steps", detail);
+    if (rec) await append(dir, { ...rec });
+  } catch { /* the log is off, or full: nothing to say */ }
 }
 
 export async function logEngineShadow(
