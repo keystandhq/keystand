@@ -103,6 +103,10 @@ const WELCOME_HEAD =
   /\b(welcome|get(ting)? started|let['’]?s (go|get)|you['’]?re (all set|in)|thanks for (signing|joining)|onboarding|quick tour|what['’]?s new)\b/i;
 const CLOSE =
   /^(close( dialog| modal| this)?|dismiss|not now|no,? thanks|maybe later|later|cancel|×|✕|x|got it|skip( for now| tour| this)?)$/i;
+/** The "no" of an offer laid over the page (a discount, a plan): the words that turn it down and stay on what is free
+ * (Valyu's "Try it free first" beside "See plans"). Pressing one buys nothing and agrees to nothing. */
+export const OFFER_AWAY =
+  /^(try (it )?(for )?free first|(continue|stay|keep going) (with|on) (the )?free( plan| tier| version)?|keep (the |my )?free plan|stay (on )?free|hide (this |the )?offer( for now)?|not interested|remind me later|(i['’]?ll )?decide later|continue without (upgrading|a plan))$/i;
 /** A form's own submit. On a question the loop has answered it is the way on; anywhere else it sends whatever the form
  * holds, so a screen is never called "welcome" for it and the loop never presses it there. */
 export const FORM_SUBMIT = /^(submit|save( changes)?|update|apply)$/i;
@@ -434,7 +438,8 @@ export function classifyScreen(snap: Snap): Verdict {
     // a dialog about a key that no rule above named is never "a cover to close": it may be holding the key
     if (copyBtn && (KEY_WORDS.test(heads) || maskedShown)) return v("key-shown-once", 0.7, "key-dialog-copy");
     if (onward && onward.kind === "advance") return v("welcome", 0.75, "dialog-advance");
-    return v("blocked-by-cover", buttons.some((n) => CLOSE.test(n.name.trim())) ? 0.8 : 0.6, "dialog-other");
+    const away = buttons.some((n) => CLOSE.test(n.name.trim()) || !n.disabled && OFFER_AWAY.test(n.name.trim()));
+    return v("blocked-by-cover", away ? 0.8 : 0.6, "dialog-other");
   }
 
   // 7. the goal

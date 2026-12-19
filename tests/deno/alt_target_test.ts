@@ -152,3 +152,16 @@ Deno.test("alt target: the link to the keys page under another name; on the keys
   // css-only steps have no words to go by
   assertEquals(word([...LIST, '[3] button "Create API key"'], []), "none");
 });
+
+Deno.test("an optional step's words inside a longer link are not its control; about the same words are", async () => {
+  const { aboutLabel } = await import("../../src/playwright/run.ts");
+  assertEquals(aboutLabel(["other"], "Use Linkup with LangChain and other frameworks"), false);
+  assertEquals(aboutLabel(["other"], "Another way"), false);
+  assertEquals(aboutLabel(["other"], "Other"), true);
+  assertEquals(aboutLabel(["other"], "Other (specify)"), true);
+  assertEquals(aboutLabel(["skip"], "Skip for now"), true);
+  assertEquals(aboutLabel(["continue"], "Continue →"), true);
+  assertEquals(aboutLabel(["continue"], "Continue with Google"), false);
+  assertEquals(aboutLabel(["api keys", "api key"], "Set up API keys for both services"), false);
+  assertEquals(aboutLabel(["dismiss"], ""), true);
+});
