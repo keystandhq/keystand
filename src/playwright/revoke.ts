@@ -1126,7 +1126,12 @@ async function runRevokeInner(
       after = await collect();
       still = await there();
     }
-    if (still) return { status: "error", reason: "the row is still on the page after the confirm", matchedBy: how2 };
+    // A list that redraws only on a reload (Edgee, 1.0.46: its delete only refreshes the route, and the live list in our
+    // tab kept the row; a fresh load showed the key gone): with the simple finder the reloaded list below is the proof
+    // (c), and it still fails when our row is on it. Nothing is pressed again.
+    if (still && !pin?.simple) {
+      return { status: "error", reason: "the row is still on the page after the confirm", matchedBy: how2 };
+    }
 
     if (pin?.simple) {
       // Evidence (a): the confirm press's own request. A 2xx naming our id or name is the server saying it deleted our key:
