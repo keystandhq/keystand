@@ -2239,6 +2239,87 @@
         "https://developers.plane.so/api-reference/introduction",
         "recipes/plane.json (docs-only; not yet replayed)"
       ]
+    },
+    "naga": {
+      "domains": [
+        "naga.ac"
+      ],
+      "reviewed": "2026-12-19",
+      "evidence": [
+        "https://docs.naga.ac",
+        "recipes/naga.json (docs-only; not yet replayed)"
+      ]
+    },
+    "speechify": {
+      "domains": [
+        "speechify.ai"
+      ],
+      "reviewed": "2026-12-19",
+      "evidence": [
+        "https://api.speechify.ai/v1/voices",
+        "recipes/speechify.json (docs-only; not yet replayed)"
+      ]
+    },
+    "theirstack": {
+      "domains": [
+        "theirstack.com"
+      ],
+      "reviewed": "2026-12-19",
+      "evidence": [
+        "https://api.theirstack.com",
+        "recipes/theirstack.json (docs-only; not yet replayed)"
+      ]
+    },
+    "edgee": {
+      "domains": [
+        "edgee.ai",
+        "edgee.io"
+      ],
+      "reviewed": "2026-12-19",
+      "evidence": [
+        "https://www.edgee.ai/docs",
+        "recipes/edgee.json (docs-only; not yet replayed)"
+      ]
+    },
+    "fortytwo": {
+      "domains": [
+        "fortytwo.network"
+      ],
+      "reviewed": "2026-12-19",
+      "evidence": [
+        "https://docs.fortytwo.network",
+        "recipes/fortytwo.json (docs-only; not yet replayed)"
+      ]
+    },
+    "pinata": {
+      "domains": [
+        "pinata.cloud"
+      ],
+      "reviewed": "2026-12-19",
+      "evidence": [
+        "https://docs.pinata.cloud/api-reference",
+        "recipes/pinata.json (docs-only; not yet replayed)"
+      ]
+    },
+    "jupiter": {
+      "domains": [
+        "jup.ag"
+      ],
+      "reviewed": "2026-12-19",
+      "evidence": [
+        "https://dev.jup.ag/docs",
+        "recipes/jupiter.json (docs-only; not yet replayed)"
+      ]
+    },
+    "instatus": {
+      "domains": [
+        "instatus.com"
+      ],
+      "reviewed": "2026-12-19",
+      "evidence": [
+        "https://instatus.com/help/api",
+        "recipes/instatus.json (docs-only; not yet replayed)"
+      ]
     }
   }
 }
