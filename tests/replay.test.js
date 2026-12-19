@@ -113,6 +113,8 @@ const MOCK_GAPS = {
     "a new account's optional setup steps (engine 13) and the create form on its own page (form input[name=name]); the mock builds no form, and its first optional fill is skipped while the next one isn't; optional_step_test.ts and the live run cover it",
   plane:
     "optional first-visit steps (an invite-your-teammates popup, a create-workspace form) and decoy links the mock builds no pages for (the real run on 1.0.48 covers it)",
+  qase:
+    "optional onboarding steps (empty-name fills, a first-project form, Skip the setup) and a goto back to the keys page that the mock builds no page for (the real run on 1.0.49 covers it)",
   twelvelabs:
     "a long onboarding chain with a role dropdown and a key dialog the mock does not draw (the real run on 1.0.48 covers it)",
   daytona:
