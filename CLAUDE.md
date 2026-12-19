@@ -61,7 +61,7 @@ stores, ledger, check, revoke rules) is the same. Engine 14 revoke modes run onl
 ## 4. How we work
 
 - Branch off `dev` and merge back to `dev`. **Never push to `main` except as part of a release.** One exception: a
-  change that only touches the website (`site/`, admin) can go to `main`, because the site deploys from there. Merge
+  change that only touches the website (`site/`) can go to `main`, because the site deploys from there. Merge
   `main` back into `dev` afterwards.
 - Other sessions share checkouts. Never stash, reset, commit or discard files you didn't change.
 - Once per clone: `git config core.hooksPath tools/git-hooks` (the PII and key check on commits).

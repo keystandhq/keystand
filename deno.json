@@ -34,7 +34,6 @@
     "ship": "deno run --no-prompt --allow-read --allow-net --allow-run=git --allow-env=SITE_URL tools/ship.ts",
     "deploy:site": "deno run --no-prompt --allow-read --allow-write --allow-net --allow-run --allow-env tools/deploy_site.ts",
     "publish:npm": "deno run --no-prompt --allow-read --allow-write --allow-run --allow-env tools/publish_npm.ts",
-    "deploy:admin": "deno run --no-prompt --allow-read --allow-write --allow-net --allow-run --allow-env tools/deploy_admin.ts",
     "refresh:context7": "deno run --no-prompt --allow-net=context7.com --allow-env=CONTEXT7_API_KEY tools/context7_refresh.ts",
     "deploy:feed": "deno run --no-prompt --allow-read --allow-write --allow-net --allow-run --allow-env tools/deploy_feed.ts",
     "pii": "deno run --no-prompt --allow-read --allow-run tools/pii_check.ts",
