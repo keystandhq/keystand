@@ -114,7 +114,7 @@ pwTest({
       document.addEventListener('click',(e)=>{ if(e.target.id==='rv') document.getElementById('k').textContent='sk_'+'Zz9Yy8Xx7Ww6Vv5Uu4Tt3Ss2Rr1Qq0Pp'; });</script>`;
     const plan = mini("clerk", [
       { type: "customStep", name: "keystand.mint", parameters: { selectors: [["aria/Create Token"]] } },
-      { type: "customStep", name: "keystand.gmailCode", parameters: { from: "clerk", since: 15, want: "code" } },
+      { type: "customStep", name: "keystand.gmailCode", parameters: { from: "clerk.com", since: 15, want: "code" } },
       { type: "customStep", name: "keystand.fill", parameters: { selectors: sel("input"), value: "{code}" } },
       {
         type: "customStep",
@@ -135,8 +135,11 @@ pwTest({
           return Promise.resolve("123456");
         },
       });
-      assertEquals(r.status, "minted");
-      assertEquals(asked, [{ from: "clerk", since: 15, want: "code" }]);
+      assertEquals(r.status, "minted", String(r.error));
+      // `after` is the time of the earlier code request (mail must be newer): a timestamp, so only its presence is checked
+      assertEquals(asked.map((q) => ({ ...(q as object), after: typeof (q as { after?: unknown }).after })), [
+        { from: "clerk.com", since: 15, want: "code", after: "number" },
+      ]);
       assertEquals(r.keyLength, 35);
       assert(!JSON.stringify(r).includes("Zz9Yy8Xx"));
     });
@@ -2535,7 +2538,11 @@ for (
     ["confirm lost, the list re-renders as a spinner", 2, null, "<p>Loading...</p>", false],
     ["confirm lost, the only row's list re-renders empty", 1, null, "", false],
     ["confirm pressed, the other rows never draw again", 2, "Delete", "", false],
-    ["confirm pressed, only an empty message but there were other rows", 2, "Delete", "<p>No API keys yet</p>", false],
+    // decided 2026-12-18 (a46a18b1, CLAUDE.md "a list that loaded with no row like ours means already gone"): a list that
+    // draws its own "no keys" line and has no row like ours is gone, whatever other rows it showed before. A blank list
+    // (the case above) is still no proof.
+    ["confirm pressed, only an empty message but there were other rows", 2, "Delete", "<p>No API keys yet</p>", true],
+    ["confirm pressed, only an empty message, two other rows", 3, "Delete", "<p>No API keys yet</p>", true],
     ["confirm lost, the only row gives way to a new empty-list message", 1, null, "<p>No API keys yet</p>", true],
   ] as const
 ) {
@@ -2546,7 +2553,8 @@ for (
       const engine = await loadEngineSource();
       const row = (n: string, m: string) =>
         `<tr><td>${n}</td><td>sk-...${m}</td><td><button class=del>Delete</button></td></tr>`;
-      const list = row("ks-test-a", "wxyz") + (rows > 1 ? row("other-key", "abcd") : "");
+      const list = row("ks-test-a", "wxyz") + (rows > 1 ? row("other-key", "abcd") : "") +
+        (rows > 2 ? row("third-key", "efgh") : "");
       // the site keeps the result across the reload the proof may do
       const html = `<!doctype html><title>keys</title><div id=list><table><tbody>${list}</tbody></table></div>
 <div id=dlg role=dialog style="display:none"><button id=cf>${confirm ?? "Close"}</button></div>
@@ -3265,8 +3273,12 @@ pwTest({
   },
 });
 
-// A revoke by the key's name: a row whose name only starts (or ends) like ours is another key's, however the rest of its
-// name is drawn. The one row on the list is that other key, so a press of its button would delete it.
+// A revoke by the key's name. Plain text that only starts or ends like ours (a suffix, a prefix) is another key's name and
+// is never pressed. Where OUR name is a piece of its own in the row (its own element, however a badge or flex sibling is
+// drawn beside it, or an invisible character after it), the simple finder (decided 2026-12-18: "our name anywhere in the
+// row", first tool pointing at one row wins) takes it as ours: `name-whole`, clear, deleted. Those cases were "never
+// pressed" under the old strict whole-name veto, which the decision removed; they are `true` now. A row that is not ours is
+// still never pressed: tests/deno/revoke_simple_test.ts and the "another row has one" smoke test.
 const NAME_ROWS: Array<[what: string, cell: string, ours: boolean]> = [
   ["our name alone", "ks-test-pin", true],
   [
@@ -3284,19 +3296,19 @@ const NAME_ROWS: Array<[what: string, cell: string, ours: boolean]> = [
   ["prefix: old-", "old-ks-test-pin", false],
   ["prefix: letters", "myks-test-pin", false],
   ["prefix: a letter outside ASCII", "\u00e9ks-test-pin", false],
-  ["badge element, inline, no gap", "ks-test-pin<span>Read Only</span>", false],
-  ["badge element holding -2", "ks-test-pin<b>-2</b>", false],
-  ["badge element before the name", "<span>prod</span>ks-test-pin", false],
-  ["inline-block, no gap, words", 'ks-test-pin<span style="display:inline-block">Expires Soon</span>', false],
-  ["inline-block, no gap, a digit", 'ks-test-pin<span style="display:inline-block">2</span>', false],
-  ["inline-block, a gap, then -2", 'ks-test-pin<span style="display:inline-block;margin-left:8px">-2</span>', false],
-  ["flex children, no gap", '<div style="display:flex"><span>ks-test-pin</span><span>-2</span></div>', false],
-  ["flex children, no gap, before", '<div style="display:flex"><span>old-</span><span>ks-test-pin</span></div>', false],
+  ["badge element, inline, no gap", "ks-test-pin<span>Read Only</span>", true],
+  ["badge element holding -2", "ks-test-pin<b>-2</b>", true],
+  ["badge element before the name", "<span>prod</span>ks-test-pin", true],
+  ["inline-block, no gap, words", 'ks-test-pin<span style="display:inline-block">Expires Soon</span>', true],
+  ["inline-block, no gap, a digit", 'ks-test-pin<span style="display:inline-block">2</span>', true],
+  ["inline-block, a gap, then -2", 'ks-test-pin<span style="display:inline-block;margin-left:8px">-2</span>', true],
+  ["flex children, no gap", '<div style="display:flex"><span>ks-test-pin</span><span>-2</span></div>', true],
+  ["flex children, no gap, before", '<div style="display:flex"><span>old-</span><span>ks-test-pin</span></div>', true],
   ["zero-width space, then 2", "ks-test-pin​2", false],
-  ["zero-width joiner at the end", "ks-test-pin‍", false],
-  ["zero-width space in its own element", "ks-test-pin<span>​</span><span>2</span>", false],
+  ["zero-width joiner at the end", "ks-test-pin‍", true],
+  ["zero-width space in its own element", "ks-test-pin<span>​</span><span>2</span>", true],
   ["a word joiner before", "x⁠ks-test-pin", false],
-  ["a longer name, and ours in its note", "ks-test-pin-2 copied from ks-test-pin", false],
+  ["a longer name, and ours in its note", "ks-test-pin-2 copied from ks-test-pin", true],
 ];
 
 for (const [what, cell, ours] of NAME_ROWS) {
