@@ -131,6 +131,7 @@ export const CHECK_HOSTS: readonly string[] = [
   "api.axiom.co",
   "api.baseten.co",
   "api.qdrant.io",
+  "api.cloud.qdrant.io",
   "cloud.appwrite.io",
   "api.polar.sh",
   "gitlab.com",
