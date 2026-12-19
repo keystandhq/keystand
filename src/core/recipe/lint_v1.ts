@@ -134,6 +134,7 @@ export const CHECK_KEYS = new Set([
   "headers",
   "vars",
   "hint",
+  "rejectedIf",
   "note",
 ]);
 
@@ -1248,6 +1249,12 @@ export function lintTail(c: Ctx): void {
       if ("headers" in chk) {
         E.push(...checkHeadersProblems(chk.headers, isStr(chk.header) ? chk.header : "Authorization"));
       }
+      // check.rejectedIf: the fixed text a 2xx answer carries when the API refuses the key (Railway's GraphQL: 200 with
+      // "Not Authorized"). Plain words, never a placeholder: nothing of the key goes in it.
+      if (
+        "rejectedIf" in chk &&
+        !(isStr(chk.rejectedIf) && /^[A-Za-z][A-Za-z0-9 _.:'-]{2,59}$/.test(chk.rejectedIf))
+      ) E.push("check.rejectedIf: plain text of 3-60 characters (letters, digits, spaces, _ . : ' -)");
     }
   }
   E.push(...keyPartsProblems(r));

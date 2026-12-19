@@ -375,6 +375,13 @@ export async function checkKey(
   try {
     const r = await fetchFn(url, { method, headers, body, redirect: "manual", signal: AbortSignal.timeout(15000) });
     if (r.status >= 200 && r.status < 300) {
+      // check.rejectedIf: an API that refuses a dead key with 200 and an error in the body (Railway's GraphQL answers
+      // 200 {"errors":[{"message":"Not Authorized"}]}). Its text in the first 8 KB means rejected; the body is read in
+      // memory only, never kept or logged.
+      if (typeof chk.rejectedIf === "string" && chk.rejectedIf) {
+        const text = await headText(r, 8192);
+        return text === null ? null : !text.toLowerCase().includes(chk.rejectedIf.toLowerCase());
+      }
       await r.body?.cancel();
       return true;
     }
@@ -391,6 +398,28 @@ export const CHECK_UA = "keystand/0.2"; // generic client name and version only 
 /** headers.setdefault, case-sensitive like the Python dict. */
 function setDefault(h: Record<string, string>, k: string, v: string) {
   if (!(k in h)) h[k] = v;
+}
+
+/** The first `max` bytes of a response body as text (the rest is cancelled); null when it can't be read. */
+async function headText(r: Response, max: number): Promise<string | null> {
+  try {
+    const buf = new Uint8Array(max);
+    let n = 0;
+    const rd = r.body?.getReader();
+    if (rd) {
+      while (n < buf.length) {
+        const { done, value } = await rd.read();
+        if (done || !value) break;
+        const take = Math.min(value.length, buf.length - n);
+        buf.set(value.subarray(0, take), n);
+        n += take;
+      }
+      await rd.cancel().catch(() => {});
+    }
+    return new TextDecoder("utf-8", { fatal: false }).decode(buf.subarray(0, n));
+  } catch {
+    return null;
+  }
 }
 
 /** challenge_403 in keystand-py: is this 403 a CDN/bot challenge page (HTML, Cloudflare) rather than the API
