@@ -87,7 +87,8 @@ Deno.test("engine 8: minEngine 8 in TS and Python (v1, v2 jobs); nothing else in
         (me === 12 && (f.name === "maptiler.json" || rr.revoke?.mode === "page")) ||
         (me === 13 && thirteen) ||
         (me === 14 && /"(expire|goneStatus|inlineConfirm|overlayConfirm|rowOpen|after)"/.test(JSON.stringify(rr))) ||
-        (me === 15 && /"(method|emailConfirm|keyParts)"/.test(JSON.stringify(rr))),
+        (me === 15 && /"(method|emailConfirm|keyParts)"/.test(JSON.stringify(rr))) ||
+        (me === 16 && (Array.isArray(rr.revoke?.openVia) || rr.revoke?.panel === true)),
       f.name,
     );
   }

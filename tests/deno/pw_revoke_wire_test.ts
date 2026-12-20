@@ -391,7 +391,7 @@ Deno.test("engine 14: the new revoke proofs are gated, linted, and refused by th
   assert(errs({ ...of(ex), check: null }));
   const js = await Deno.readTextFile(`${ROOT}/extension/background.js`);
   const gate = js.indexOf(
-    'for (const f of ["expire", "goneStatus", "inlineConfirm", "overlayConfirm", "rowOpen", "after"])',
+    'for (const f of ["expire", "goneStatus", "inlineConfirm", "overlayConfirm", "rowOpen", "after", "panel"])',
   );
   assert(gate > 0 && gate < js.indexOf("revokeBusy = revokeToken"), "refused before the revoke takes a tab");
 });

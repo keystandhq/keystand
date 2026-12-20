@@ -19,6 +19,7 @@ import { tagNamed } from "./name_of.ts";
 import { captchaShown, needsLogin, type PwLocator, type PwPage } from "./run.ts";
 import { cleanEmailConfirm } from "../core/recipe/email_confirm.ts";
 import { openViaProblem } from "../core/recipe/open_via.ts";
+import { findPanel, markPanelBefore } from "./panel_page.ts";
 import { pressOpenVia } from "./open_via.ts";
 import { type EmailConfirmUi, finishByEmail, type RevokeMail } from "./revoke_email.ts";
 import type { PwPlan } from "./plan.ts";
@@ -58,6 +59,10 @@ export interface RevokeSpec {
    * clicks made there in order (the last one confirms). Each is a label or one of text, textRe, selector. */
   rowOpen?: Hop | null;
   after?: { click: string | Hop }[] | null;
+  /** engine 16: rowOpen opens a PANEL for our key (inside our row, straight after it, or beside the list: Instatus,
+   * GoldRush), not a page of its own. The page is judged, and each `after` click looked for, inside that one panel (or in
+   * a dialog our clicks opened); src/playwright/panel_page.ts finds it. Only with rowOpen + after. */
+  panel?: boolean | null;
   /** the site finishes the delete only after an emailed confirmation ({from, kind: "link" | "code", subjectRe?, button?};
    * src/core/recipe/email_confirm.ts): after our one press the matching mail is read and acted on once (revoke_email.ts) */
   emailConfirm?: unknown;
@@ -544,6 +549,12 @@ async function runRevokeInner(
     if (bad) {
       return { status: "refused", reason: "the recipe's multi-page revoke is not well formed; nothing was pressed" };
     }
+  }
+  if (t.revoke.panel != null && t.revoke.panel !== false && (t.revoke.panel !== true || !ro)) {
+    return {
+      status: "refused",
+      reason: "the recipe's revoke.panel goes only with rowOpen and after; nothing was pressed",
+    };
   }
   const reOpen = ro?.textRe ? safeRe(ro.textRe) : null;
   if (ro?.textRe && !reOpen) {
@@ -1450,6 +1461,8 @@ function safeRe(src: string): RegExp | null {
 }
 
 const DIALOGS = "[role=dialog], [role=alertdialog], dialog[open]";
+/** The panel our rowOpen press opened (revoke.panel; tagged by findPanel in src/playwright/panel_page.ts). */
+const PANEL = "[data-ks-panel]";
 
 /** What our key's own page (or panel) says, and what a dialog over it says. */
 async function pageWords(page: PwPage): Promise<{ body: string; dialog: string }> {
@@ -1487,12 +1500,13 @@ function aboutOurKey(w: { body: string; dialog: string }, row: PageRow, rows: Pa
   return null;
 }
 
-/** The one visible control a hop names, among buttons, links and menu items (in the open dialog when there is one). */
-async function hopControl(page: PwPage, h: Hop, inDialog: boolean): Promise<{ el: PwLocator | null; n: number }> {
-  const scope = inDialog ? page.locator(DIALOGS) : page.locator("body");
+/** The one visible control a hop names, among buttons, links, menu items and tabs, inside `where` (the open dialog when
+ * there is one; with revoke.panel, the panel our press opened; else the page). */
+async function hopControl(page: PwPage, h: Hop, where: string): Promise<{ el: PwLocator | null; n: number }> {
+  const scope = page.locator(where);
   let cand: PwLocator;
   if (h.name) {
-    const n = await markNamed(page, inDialog ? DIALOGS : "body", h.name, "hop");
+    const n = await markNamed(page, where, h.name, "hop");
     if (n !== 1) return { el: null, n };
     return { el: page.locator('[data-ks-name-hit="hop"]'), n: 1 };
   }
@@ -1503,6 +1517,8 @@ async function hopControl(page: PwPage, h: Hop, inDialog: boolean): Promise<{ el
     cand = scope.getByRole("button", { name, exact }).or(scope.getByRole("link", { name, exact })).or(
       scope.getByRole("menuitem", { name, exact }),
     );
+    // a panel's own tabs (GoldRush's Details tab), only where the recipe said the clicks are inside a panel
+    if (where === PANEL) cand = cand.or(scope.getByRole("tab", { name, exact }));
   }
   const vis: PwLocator[] = [];
   for (let i = 0, n = Math.min(await cand.count(), 8); i < n; i++) {
@@ -1531,21 +1547,42 @@ async function revokeMultiPage(
   const refuse = (reason: string): RevokeResult => ({ status: "refused", reason: reason + said() });
   const off = () => !urlOn(page.url(), t.domains) || needsLogin(page.url(), plan);
   if (await pressRevokesMany(open)) return refuse("the row control revokes more than one key");
+  const usePanel = t.revoke.panel === true;
+  const ev = page as unknown as { evaluate<T, A>(f: (a: A) => T, a: A): Promise<T> };
+  // revoke.panel: everything drawn before the press is marked, so the panel the press draws is known as ours
+  if (usePanel && !(await ev.evaluate(markPanelBefore, row.n).catch(() => false))) {
+    return refuse("our key's row left the page before the press");
+  }
   await markDialogs(page);
   await open.click({ timeout: 15000 });
   pressed++;
   await page.waitForTimeout(1500);
+  /** Is what is shown about our key and no other, and where the next click is looked for. Without revoke.panel: the
+   * whole page (or the dialog over it). With it: a dialog our clicks opened, else the one panel our press opened. */
+  const judge = async (): Promise<{ why: string | null; scope: string }> => {
+    const w = await pageWords(page);
+    if (!usePanel) return { why: aboutOurKey(w, row, rows, o), scope: w.dialog.trim() ? DIALOGS : "body" };
+    const ours = [o.label, row.display ?? ""].filter(Boolean);
+    const p = await ev.evaluate(findPanel, { n: row.n, ours }).catch(() => ({ count: 0, how: null, text: "" }));
+    const words = p.count === 1 ? (p.how === "next" ? `${row.text}\n${p.text}` : p.text) : "";
+    if (w.dialog.trim()) {
+      // a confirm over the panel: our key is named in the panel or the dialog, and the dialog names no other key
+      return { why: aboutOurKey({ body: `${words}\n${w.dialog}`, dialog: w.dialog }, row, rows, o), scope: DIALOGS };
+    }
+    if (p.count > 1) return { why: `${p.count} panels could be our key's, not one`, scope: PANEL };
+    if (p.count === 0) return { why: "no panel for our key opened", scope: PANEL };
+    return { why: aboutOurKey({ body: words, dialog: "" }, row, rows, o), scope: PANEL };
+  };
   for (let i = 0; i < hops.length; i++) {
     if (off()) return refuse("the key's page left the recipe's domains or signed out");
-    let why = aboutOurKey(await pageWords(page), row, rows, o);
+    let seen = await judge();
     // a page that draws its words late: looked at again for a few seconds, nothing pressed meanwhile
-    for (let w = 0; why && w < 6; w++) {
+    for (let w = 0; seen.why && w < 6; w++) {
       await page.waitForTimeout(700);
-      why = aboutOurKey(await pageWords(page), row, rows, o);
+      seen = await judge();
     }
-    if (why) return refuse(why);
-    const dialog = (await pageWords(page)).dialog.trim() !== "";
-    const { el, n } = await hopControl(page, hops[i], dialog);
+    if (seen.why) return refuse(seen.why);
+    const { el, n } = await hopControl(page, hops[i], seen.scope);
     if (!el) {
       return {
         status: "error",

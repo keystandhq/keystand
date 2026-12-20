@@ -20,14 +20,15 @@ does them; the Playwright runner keeps the same recipe rules itself ([browser-ba
   recipes inside `recipes/`, commit and push there, then `deno task recipes update` (lists sites added/removed/changed)
   and commit the lock. Never let recipes float: `recipes_lock_test` fails, naming the state, until `recipes/` is the
   locked commit.
-- **ENGINE** is 15 in `extension/background.js` and `src/core/resolve.ts`. Bump both when the engine learns a field an
+- **ENGINE** is 16 in `extension/background.js` and `src/core/resolve.ts`. Bump both when the engine learns a field an
   older engine would get wrong, and add a row to `ENGINE_FEATURES` (`src/core/recipe/features.ts`). The helper refuses
   jobs an extension is too old for. 12: `revoke.mode: "page"` (the row's own link opens a page with one confirm button;
   [recipes](recipes.md#one-key-sites-and-page-revokes)) and `oneKey`/`create` (rotate revokes first, then creates). 13:
   `optional` on a click/fill before the mint (a new account's first-time setup step, skipped when its control isn't
   there). 14: `revoke.expire`, `goneStatus`, `inlineConfirm`, `overlayConfirm` (Playwright runner only; the extension
-  refuses them) 16 (not yet served, `NEXT_ENGINE_FEATURES`): `revoke.openVia` as a list of
-  up to 3 links pressed in order (navigation only; lint and the runner refuse delete-like or bulk wording in any entry).
+  refuses them). 15: `revoke.method: "auto"`, `revoke.emailConfirm`, `keyParts`. 16: `revoke.openVia` as a list of
+  up to 3 links pressed in order (navigation only; lint and the runner refuse delete-like or bulk wording in any entry),
+  and `revoke.panel` (Playwright only; the extension and the helper refuse it on the extension path by name).
 - **Feed trust:** pinned `TRUSTED_KEYS` (the `{"UNSET": ""}` placeholder disables the feed); anti-rollback on `version`;
   only `canary|minted|key|start-to-revoke|lifecycle` recipes ship, notes stripped (`key` = sign in, create, delete the
   key; `start-to-revoke` = the same from sign-up; `lifecycle` = sign-up through deleting our test account; all three
@@ -352,6 +353,14 @@ does them; the Playwright runner keeps the same recipe rules itself ([browser-ba
   the open dialog, when there is one), each click is the one visible control of that name, a native confirm is OK only
   on `nativeConfirm`'s text, nothing is retried, and a refusal or missing control stops with nothing more pressed. The
   keys list is loaded again and the same gone proof applies.
+- `revoke.panel: true` (engine 16, Playwright only, only with `rowOpen` + `after`): `rowOpen` opened a panel for our key
+  (in our row, straight after it, or beside the list), not a page. Everything in the rule above holds, with "the page"
+  read as THAT panel: it is found after every press by fixed rules (`src/playwright/panel_page.ts`: our row grew new
+  controls; else a new box with a control straight after our row; else the one box outside every key row, holding none,
+  that names our key), never a dialog, toast, tooltip, nav, header or footer; two candidates or none stop with nothing
+  more pressed. Before each click the panel (or a dialog our clicks opened, looked in first) must show our key and no
+  other row's name or mask, and the click's one control is looked for only there. It loosens nothing else: one row
+  pinned before the first press, each press once, never retried, never a bulk control, the same proof.
 - **Method auto (decided 2026-12-19 by the maintainer: method auto).** "Just allow keystand to delete keys." A recipe
   with `revoke.method: "auto"` (engine 15, Playwright only; the extension answers `needs_human`, `needs_playwright`,
   before any job) names no control: the engine picks them. The recipe picks the method, never a run-time guess and never

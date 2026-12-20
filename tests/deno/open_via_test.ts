@@ -81,10 +81,10 @@ Deno.test("lint: both revoke methods take openVia as a string or a list, and ref
   assertEquals(errs({ ...named, openVia: "" }).length, 1);
 });
 
-Deno.test("engine gate: the list form needs engine 16 (not yet served); the string form stays ungated", () => {
+Deno.test("engine gate: the list form needs engine 16 (served since ENGINE 16); the string form stays ungated", () => {
   assertEquals(OPEN_VIA_LIST_ENGINE, 16);
-  assert(OPEN_VIA_LIST_ENGINE > ENGINE, "the list row lives in NEXT_ENGINE_FEATURES until ENGINE is raised");
-  assert(!ENGINE_FEATURES.some((r) => r.name === "revoke.openVia list"));
+  assert(OPEN_VIA_LIST_ENGINE <= ENGINE, "served since ENGINE 16");
+  assert(ENGINE_FEATURES.some((r) => r.name === "revoke.openVia list" && r.engine === 16));
   assert(UNGATED.includes("revoke.openVia"));
   const named = { rowButton: "Delete", confirmButton: "Delete" };
   assert(minEngineFor(RECIPE({ ...named, openVia: "API Keys" })) < OPEN_VIA_LIST_ENGINE);

@@ -69,6 +69,8 @@ export interface RevokeArgs {
   expire?: { option: string } | null;
   rowOpen?: RevokeSpec["rowOpen"];
   after?: RevokeSpec["after"];
+  /** engine 16: rowOpen opens a panel for our key; the after clicks are looked for inside it (RevokeSpec.panel) */
+  panel?: boolean | null;
   /** the recipe's revoke.emailConfirm: the delete is finished by an emailed link or code (revoke_email.ts) */
   emailConfirm?: unknown;
   /** the ledger row's site (an overlay confirm is one site's alone) */
@@ -301,6 +303,7 @@ export async function revokeRow(
     expire: a.expire,
     rowOpen: a.rowOpen,
     after: a.after,
+    panel: a.panel,
     emailConfirm: a.emailConfirm,
   };
   const seen: Seen = { display: null, verdict: null, pick: null, clear: false, candidates: [], rows: 0 };

@@ -369,7 +369,7 @@ Deno.test("emailConfirm: gated at engine 15, so the feed never serves it to an e
   assert(REVOKE_EMAIL_ENGINE <= ENGINE, "served since ENGINE 15");
   let threw = false;
   try {
-    publishGate(r, ENGINE - 1);
+    publishGate(r, REVOKE_EMAIL_ENGINE - 1);
   } catch {
     threw = true;
   }

@@ -164,7 +164,7 @@ above. What changes is who names the controls: the engine, not the recipe.
   `proof=<request|check|list>`. The maintainers' own report (in their private repo) counts those by reason and
   site (words and counts only).
 - Not in auto yet: `goneStatus` rows (a row that stays, marked revoked), `mode: "page"`, several pages (`rowOpen`,
-  `after`), `expire`. Those sites keep the named method.
+  `after`, and a panel: `revoke.panel`, engine 16), `expire`. Those sites keep the named method.
 
 ## Tests
 

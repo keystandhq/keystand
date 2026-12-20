@@ -1263,7 +1263,16 @@ async function revokeOnSiteRun(
     }];
   }
   if (!pwBrowser) {
-    const only = ["expire", "goneStatus", "inlineConfirm", "overlayConfirm", "rowOpen", "after", "emailConfirm"].filter(
+    const only = [
+      "expire",
+      "goneStatus",
+      "inlineConfirm",
+      "overlayConfirm",
+      "rowOpen",
+      "after",
+      "emailConfirm",
+      "panel",
+    ].filter(
       (f) => rargs![f],
     );
     if (only.length) {

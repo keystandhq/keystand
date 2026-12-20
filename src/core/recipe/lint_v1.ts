@@ -377,6 +377,8 @@ export const REVOKE_KEYS = new Set([
   "confirmPageText",
   "rowOpen",
   "after",
+  // engine 16, Playwright only: rowOpen opens a panel for our key (in the list or beside it); after is read inside it
+  "panel",
   "note",
   // engine 15, Playwright only: the engine reads our row and picks the delete control itself (docs/recipes.md)
   "method",
@@ -392,6 +394,7 @@ export const REVOKE_NAMED_KEYS = [
   "confirmButton",
   "rowOpen",
   "after",
+  "panel",
   "mode",
   "confirmPageText",
   "inlineConfirm",
@@ -1309,6 +1312,11 @@ export function lintTail(c: Ctx): void {
         const multiHop = rv.rowOpen !== undefined && rv.rowOpen !== null;
         if (multiHop) E.push(...multiHopProblems(rv));
         else if (rv.after !== undefined && rv.after !== null) E.push("revoke.after: only with revoke.rowOpen");
+        if (rv.panel !== undefined && rv.panel !== null) {
+          // engine 16, Playwright only: what rowOpen opened is a panel for our key; `after` is read inside it alone
+          if (rv.panel !== true) E.push("revoke.panel: true (or leave it out)");
+          else if (!multiHop) E.push("revoke.panel: only with revoke.rowOpen and after (the panel rowOpen opens)");
+        }
         if (
           !multiHop && (sel === undefined || sel === null) && (!truthy(rv.rowButton) || labelProblem(rv.rowButton))
         ) {

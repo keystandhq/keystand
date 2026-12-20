@@ -63,6 +63,7 @@ export const NAMED_METHOD_FIELDS = [
   "confirm",
   "rowOpen",
   "after",
+  "panel",
   "mode",
   "confirmPageText",
   "inlineConfirm",

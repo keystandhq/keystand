@@ -507,6 +507,10 @@
               "items": {
                 "type": "object"
               }
+            },
+            "panel": {
+              "const": true,
+              "description": "rowOpen opens a panel for our key (inside the list or beside it); the after clicks and the check that the page is about our key are read inside that panel alone (engine 16, Playwright only)"
             }
           }
         },
@@ -701,6 +705,10 @@
               "items": {
                 "type": "object"
               }
+            },
+            "panel": {
+              "const": true,
+              "description": "rowOpen opens a panel for our key (inside the list or beside it); the after clicks and the check that the page is about our key are read inside that panel alone (engine 16, Playwright only)"
             }
           },
           "required": [

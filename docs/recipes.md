@@ -405,9 +405,9 @@ Management, then Cloud Management Keys). Then `openVia` is a list of up to 3 lin
 "revoke": { "method": "auto", "openVia": ["Access Management", "Cloud Management Keys"] }
 ```
 
-- A plain string is one link, exactly as before, and needs no newer engine. The list form (any length) needs engine 16,
-  Playwright runner only (the extension never reads `openVia`); until ENGINE is raised the feed skips such a recipe and
-  `publishGate` refuses it.
+- A plain string is one link, exactly as before, and needs no newer engine. The list form (any length) needs engine 16
+  (served since ENGINE 16), Playwright runner only (the extension never reads `openVia`); an installed copy older than
+  16 never takes such a recipe from the feed.
 - Navigation only: each entry is matched as the exact text of a link or tab, pressed at most once. Lint and the runner
   refuse (before anything is pressed) an entry with delete-like, replacing or bulk wording (delete, remove, revoke,
   regenerate, rotate, roll, reset, expire, "revoke all"...).
@@ -443,6 +443,37 @@ extension refuses it before a tab opens (`runs only through Playwright`), as it 
   proof applies.
 - Muse does not compile this form yet: a recording with more than one hop after the row press still writes a single-page
   revoke (or none) and a note; write `rowOpen` and `after` by hand.
+
+### A delete inside a panel
+
+Some sites open no page of the key's own: `rowOpen` opens a PANEL, inside the list or beside it, and the delete is in
+that panel (Instatus: each row's "Details for <name>" button opens Edit, Rotate, Copy key ID, Revoke in place, and Revoke
+turns into "Click again to revoke"; GoldRush: pressing a key in the list fills a panel beside it whose Details tab holds
+"Delete key"). The other keys' rows stay drawn beside the panel, so the several-pages rule above ("the page shows no
+other row's name") refuses. `"panel": true` (engine 16, Playwright only; the extension refuses it by name) says the
+clicks are inside the panel our press opened:
+
+```json
+"revoke": {
+  "rowText": "{label}",
+  "rowOpen": { "selector": "button[aria-label^=\"Details for\"]" },
+  "after": [{ "click": "Revoke" }, { "click": "Click again to revoke" }],
+  "panel": true
+}
+```
+
+- Only with `rowOpen` + `after`; everything in "A revoke through several pages" holds (one row pinned and approved
+  first, `rowOpen` pressed once in that row, each click the one control of its name, never retried, no bulk wording,
+  the same gone proof).
+- The panel is found after every press (`src/playwright/panel_page.ts`), and the first rule that finds anything decides:
+  (1) our row now holds more controls than before the press, one of them new: the panel is in our row; (2) a new box
+  with a control drawn straight after our row; (3) a box outside every key row, holding none, that names our key (the
+  largest such box: a panel beside the list, drawn again for our key). Two candidates by the deciding rule, or none,
+  stop with nothing more pressed. A dialog, a toast, a tooltip and the page's nav, header and footer are never the
+  panel.
+- Before each click the panel (or a dialog our clicks opened, which is looked in first) must show our key and no other
+  row's name or mask; the click is looked for only there. In a panel a tab counts as a control (GoldRush's Details tab).
+- `inlineConfirm` still does not go with `menuItem`: a confirm drawn in place inside a panel is written as this form.
 
 ### A revoke that finishes with an emailed confirmation
 
@@ -568,13 +599,18 @@ reads v3 until the engine does.
 
 ## ENGINE
 
-- **15** (current): `revoke.method: "auto"` with `words`, `verify`, `recorded` (the Playwright runner alone runs it; the
+- **16** (current): `revoke.openVia` as a list of up to 3 links pressed in order (Rollbar, Qdrant), and `revoke.panel`
+  (a multi-page revoke whose clicks are inside the panel `rowOpen` opened: Instatus, GoldRush). Both run on the
+  Playwright runner alone. The rows live in `ENGINE_FEATURES`; a recipe using either needs engine 16 and is served only
+  to engine >= 16 (`tests/deno/engine16_test.ts`, `carry_feed_test.ts`); an engine-15 copy skips it in the feed, so it
+  keeps its older recipe or none. `NEXT_ENGINE_FEATURES` is empty until engine 17 work.
+- **15**: `revoke.method: "auto"` with `words`, `verify`, `recorded` (the Playwright runner alone runs it; the
   extension path is answered `needs_human` before any job), `revoke.emailConfirm` (a delete finished by an emailed link
   or code), and `keyParts` (a two-part key, `docs/two-part-keys.md`). The rows live in `ENGINE_FEATURES` in
   `src/core/recipe/features.ts`; a recipe using either needs engine 15 and is served only to engine >= 15
-  (`tests/deno/engine15_test.ts`). `NEXT_ENGINE_FEATURES` is empty until engine 16 work.
-- An integer in `extension/background.js` and `ENGINE` in `src/core/resolve.ts`: both at **15** (the helper serves
-  engine-15 recipes; job payloads: `tests/deno/engine7_jobs_test.ts`). 12: `revoke.mode: "page"`,
+  (`tests/deno/engine15_test.ts`).
+- An integer in `extension/background.js` and `ENGINE` in `src/core/resolve.ts`: both at **16** (the helper serves
+  engine-16 recipes; job payloads: `tests/deno/engine7_jobs_test.ts`). 12: `revoke.mode: "page"`,
   `revoke.confirmPageText`, `oneKey`/`create`, the row-link uuid as a site key id, site-shaped keys masked in reported
   rows. 11: short keys under a strict job `keyRegex` (a job gate, not a recipe field: `jobNeed`; see "Short keys"
   above). 10: `click.capturePrompt` and `readKey.existing` (`tests/deno/engine10_test.ts`; an engine-9 extension would

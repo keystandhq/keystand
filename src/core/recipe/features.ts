@@ -55,8 +55,13 @@ export const REVOKE_AUTO_ENGINE = 15;
 export const TWO_PART_ENGINE = 15;
 
 /** The engine that reads `revoke.openVia` as a list of up to 3 links pressed in order (Rollbar, Qdrant: the key list is
- * two clicks from the only address that loads). Engine 15 hands the list to getByText and never reaches the list. */
+ * two clicks from the only address that loads). Engine 15 hands the list to getByText and never reaches the list. Gated in
+ * ENGINE_FEATURES since ENGINE 16. */
 export const OPEN_VIA_LIST_ENGINE = 16;
+
+/** The engine that knows `revoke.panel` (a multi-page revoke whose rowOpen opens a panel for our key in the list or
+ * beside it: the later clicks and the "is this about our key" check are read inside that panel alone). */
+export const REVOKE_PANEL_ENGINE = 16;
 
 /** ENGINE_FEATURES in keystand-py: which engine a v1 recipe needs. Behavior-identical to the old feed.ts table. */
 export const ENGINE_FEATURES: FeatureRow[] = [
@@ -304,12 +309,6 @@ export const ENGINE_FEATURES: FeatureRow[] = [
     paths: ["keyParts"],
     test: (r) => r.keyParts !== undefined && r.keyParts !== null,
   },
-];
-
-/** Features of the engine after the served one (`ENGINE` in src/core/resolve.ts): built and tested, not yet shipped.
- * They gate exactly like the rows above (the feed skips such a recipe and `publishGate` refuses it until ENGINE is
- * raised); at the release that raises ENGINE to 16, move these rows into ENGINE_FEATURES. */
-export const NEXT_ENGINE_FEATURES: FeatureRow[] = [
   {
     // Engine 16: revoke.openVia as a list (up to 3 links pressed in order). Engine 15 passes the array to getByText,
     // presses nothing and refuses with the list not loaded. The plain string form stays ungated (every engine reads it).
@@ -319,7 +318,23 @@ export const NEXT_ENGINE_FEATURES: FeatureRow[] = [
     paths: [],
     test: (r) => openViaIsList(revoke(r).openVia),
   },
+  {
+    // Engine 16: the multi-page revoke's rowOpen opens a panel (inside the list, under our row, or beside the list) and
+    // the `after` clicks are looked for, and the page judged, only inside that panel (Instatus, GoldRush). Engine 15
+    // ignores the field, reads the whole page, sees the other keys' names beside the panel and refuses after the one
+    // rowOpen press. The Playwright runner alone implements it; the helper refuses the extension path before any job.
+    engine: REVOKE_PANEL_ENGINE,
+    name: "revoke.panel",
+    paths: ["revoke.panel"],
+    test: (r) => revoke(r).panel !== undefined && revoke(r).panel !== null && revoke(r).panel !== false,
+  },
 ];
+
+/** Features of the engine after the served one (`ENGINE` in src/core/resolve.ts): built and tested, not yet shipped.
+ * Empty now: ENGINE is 16 and every engine 16 row lives in ENGINE_FEATURES. A feature for engine 17 goes here and
+ * gates exactly like the rows above (the feed skips it and `publishGate` refuses it until ENGINE is raised); at the
+ * release that raises ENGINE, move its rows into ENGINE_FEATURES and its paths off UNGATED. */
+export const NEXT_ENGINE_FEATURES: FeatureRow[] = [];
 
 export function recipeMinEngine(r: Obj): number {
   const rows = [...ENGINE_FEATURES, ...NEXT_ENGINE_FEATURES];

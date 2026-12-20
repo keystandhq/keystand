@@ -14,7 +14,7 @@ import { feedEnabled, type FeedError, verifyBundle } from "./feed.ts";
 import { lintAny } from "./recipe/lint_v2.ts";
 import { isObj, type Obj } from "./recipe/lint_v1.ts";
 
-export const ENGINE = 15; // the extension engine keystand serves recipes for (= ENGINE in extension/background.js)
+export const ENGINE = 16; // the extension engine keystand serves recipes for (= ENGINE in extension/background.js)
 
 export interface Places {
   userRecipes: string;

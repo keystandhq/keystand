@@ -22,9 +22,11 @@ const withParts = () => ({
   keyParts: [{ name: "id", envVar: "X_KEY_ID", near: "Key ID" }, { name: "secret", envVar: "X_KEY" }],
 });
 
-Deno.test("engine 15: ENGINE is 15 here and in the extension", async () => {
-  assertEquals(ENGINE, 15);
-  assert(/^const ENGINE = 15;/m.test(await Deno.readTextFile(`${ROOT}/extension/background.js`)));
+Deno.test("engine 15: ENGINE is at least 15 here and the same number in the extension", async () => {
+  assert(ENGINE >= 15);
+  assert(
+    new RegExp(`^const ENGINE = ${ENGINE};`, "m").test(await Deno.readTextFile(`${ROOT}/extension/background.js`)),
+  );
 });
 
 Deno.test("engine 15: the rows moved into ENGINE_FEATURES; nothing is waiting in NEXT_ENGINE_FEATURES", () => {

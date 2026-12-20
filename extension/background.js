@@ -29,7 +29,11 @@ const NEXT = "http://127.0.0.1:8798"; // the helper (keystand serve): paired, ha
 // 13: step.optional (a first-time setup step before the mint: run when its control is there, skipped when it isn't).
 // 14: revoke.expire, goneStatus, inlineConfirm, overlayConfirm, rowOpen/after (a revoke through several pages) are known and REFUSED here: only the Playwright runner
 // implements them.
-const ENGINE = 15;
+// 15: revoke.method auto, revoke.emailConfirm, keyParts (the helper answers the method-auto and emailConfirm revokes on
+// this path before any job; keyParts runs in the helper's get flow).
+// 16: revoke.openVia as a list and revoke.panel (Playwright runner only: this extension never reads openVia, and the
+// helper refuses a panel revoke on this path before any job).
+const ENGINE = 16;
 // Both header spellings are sent for one release so old helpers (X-Keyrack*) and new ones (X-Keystand*) both accept us.
 const HDR = { "X-Keystand": "1", "X-Keyrack": "1", "Content-Type": "application/json" };
 const DEFAULT_LOGIN = ["/login", "/signin", "/sign-in", "/signup", "/sign-up", "/auth", "accounts.google.com"];
@@ -2799,7 +2803,7 @@ async function handleJob(job, opt = {}) {
       // dialog that names another key is refused. A refusal is final: nothing here retries a revoke.
       const where = { action: "revoke" };
       // engine 14: confirms and proofs this extension does not implement. Refused before a tab opens, never guessed at.
-      for (const f of ["expire", "goneStatus", "inlineConfirm", "overlayConfirm", "rowOpen", "after"]) {
+      for (const f of ["expire", "goneStatus", "inlineConfirm", "overlayConfirm", "rowOpen", "after", "panel"]) {
         if (a[f] !== undefined && a[f] !== null && a[f] !== false) throw new RunError("revoke-refused", `Refused to revoke: this site's revoke (${f}) runs only through Playwright (keystand pair playwright); nothing was clicked`, where);
       }
       if (a.domains && !onDomain(a.url, a.domains)) throw new RunError("off-domain", "The keys page isn't on the recipe's domains", where);

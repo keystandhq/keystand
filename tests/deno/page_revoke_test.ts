@@ -83,8 +83,8 @@ Deno.test("page revoke: the lint refuses what a page-mode revoke may not carry",
 });
 
 Deno.test("page revoke: every new field is an engine-12 gate; maptiler needs 12; the extension and resolve.ts are 13 (13: step.optional)", async () => {
-  assertEquals(ENGINE, 15);
-  assert(/^const ENGINE = 15;/m.test(await Deno.readTextFile(`${ROOT}/extension/background.js`)));
+  assertEquals(ENGINE, 16);
+  assert(/^const ENGINE = 16;/m.test(await Deno.readTextFile(`${ROOT}/extension/background.js`)));
   assertEquals(recipeMinEngine(base()), 12);
   const bare = (): Obj => { // no engine-12 field at all (still has readKey.existing: engine 10)
     const r = base();

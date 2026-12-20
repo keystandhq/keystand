@@ -151,3 +151,23 @@ Deno.test("resolve: a recipe stamped engine 15 (revoke.method auto / keyParts) i
       assert(stamp > 14, "an engine-14 copy (stamp <= 14 only) never takes it");
     }
   }));
+
+Deno.test("resolve: a recipe stamped engine 16 (revoke.openVia list / revoke.panel) is served at ENGINE 16; a stamp above ENGINE is not", () =>
+  trusting(async () => {
+    const panel = {
+      ...example("/panel"),
+      revoke: { rowText: "{label}", rowOpen: { text: "Details" }, after: [{ click: "Revoke" }], panel: true },
+    };
+    for (const r of [{ ...example("/list"), revoke: { method: "auto", openVia: ["Settings", "Keys"] } }, panel]) {
+      const stamp = recipeMinEngine(r);
+      assertEquals(stamp, 16);
+      const p = await places();
+      await put(`${p.feedDir}/recipes.json`, await bundle(202602010000, r, stamp));
+      assertEquals((await resolveRecipe("example", p))[1]?.source, "feed", "served at engine >= 16");
+      assert(stamp > 15, "an engine-15 copy (stamp <= 15 only) never takes it");
+      // the same check an engine-15 copy makes, one engine up: a stamp above this ENGINE is never served from the feed
+      const q = await places();
+      await put(`${q.feedDir}/recipes.json`, await bundle(202602010000, r, ENGINE + 1));
+      assert((await resolveRecipe("example", q))[1]?.source !== "feed", "a newer engine's recipe is skipped");
+    }
+  }));

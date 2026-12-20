@@ -119,7 +119,7 @@ Deno.test("engine: a multi-page revoke needs engine 14, and the job carries it (
   assertEquals(minEngineFor(RECIPE()), 14);
   const bg = await Deno.readTextFile(new URL("../../extension/background.js", import.meta.url));
   assert(
-    /for \(const f of \[[^\]]*"rowOpen", "after"\]\)/.test(bg),
+    /for \(const f of \[[^\]]*"rowOpen", "after"[^\]]*\]\)/.test(bg),
     "the extension refuses rowOpen/after before a tab opens",
   );
   const entry: Obj = {
