@@ -219,9 +219,10 @@ The receiver runs on Cloudflare, which processes the request (including your IP 
 abuse, as it does for any site it hosts. Our receiver's code doesn't read or store your IP address, your country or
 network, or your user agent, and writes no logs. It keeps each event with the day it arrived (for a get, revoke or
 rotate also the hour, erased after two days), plus one row per install per day (the day, version, operating system and
-install-age bucket) so we can count active installs, with no id that links one event to another. Everything is deleted
-after **180 days**. We use the events to see which sites and steps fail, to show which sites are working at
-keystand.dev/status/ (totals only) and to improve Keystand. The receiver's source code is public: see docs/telemetry.md.
+install-age bucket, and whether it is one of our own test machines) so we can count active installs, with no id that
+links one event to another. Everything is deleted after **180 days**. We use the events to see which sites and steps
+fail, to show which sites are working at keystand.dev/status/ (totals only) and to improve Keystand. The receiver's
+source code is public: see docs/telemetry.md.
 
 ## 5. When you choose to send us something
 

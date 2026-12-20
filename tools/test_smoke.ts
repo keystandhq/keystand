@@ -22,7 +22,8 @@ async function worker() {
       o = await new Deno.Command(Deno.execPath(), {
         // -A as `deno task test-pw`: Playwright starts Chrome and talks to it
         args: ["test", "-A", "--filter", `/^${name.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")}$/`, `tests/deno/${file}`],
-        env: { TMPDIR: sandbox, KEYSTAND_DEV: "1" },
+        // anonymous telemetry off (docs/telemetry.md): a smoke run is ours, never a user's
+        env: { TMPDIR: sandbox, KEYSTAND_DEV: "1", DO_NOT_TRACK: "1", KEYSTAND_TELEMETRY: "0" },
         stdout: "piped",
         stderr: "piped",
       }).output();

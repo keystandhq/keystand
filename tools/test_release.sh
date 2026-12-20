@@ -6,6 +6,9 @@
 cd "$(dirname "$0")/.." || exit 1
 . tools/_tmpguard.sh
 export KEYSTAND_DEV=1
+# our own test runs never send anonymous telemetry (docs/telemetry.md): the documented off switches, inherited by
+# every test process and every CLI they start (a CLI in a temp home is off by itself too)
+export DO_NOT_TRACK=1 KEYSTAND_TELEMETRY=0
 core=${KEYSTAND_PW_CORE:-$HOME/Library/Caches/deno/npm/registry.npmjs.org/playwright-core/1.66.0/index.mjs}
 if [ ! -f "$core" ]; then
   echo "playwright-core not found: set KEYSTAND_PW_CORE=<path to playwright-core/index.mjs>" >&2

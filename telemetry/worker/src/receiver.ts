@@ -87,8 +87,10 @@ const EVENT_COLS = [
 export const INSERT_EVENT = `INSERT INTO events (${EVENT_COLS.join(", ")}) VALUES (${
   EVENT_COLS.map(() => "?").join(", ")
 })`;
+// `test` (migrations/0006_batches_test.sql) is the batch's last event's own `test` flag, like its version and os: the
+// wire format is unchanged, and a batch from a client before 1.0.17 (no flag) stores NULL
 export const INSERT_BATCH =
-  "INSERT INTO batches (id, received_day, version, os, install_age, events) VALUES (?, ?, ?, ?, ?, ?)";
+  "INSERT INTO batches (id, received_day, version, os, install_age, events, test) VALUES (?, ?, ?, ?, ?, ?, ?)";
 
 /** A random row id (a positive 53-bit integer): row ids carry no arrival order. */
 export function randomId(): number {
@@ -114,7 +116,7 @@ export function parseBatch(text: string): { events: Event[] } | { status: number
 }
 
 /** The statements for one valid batch: one row per event, and one batches row (the day's active-install count by
- * version, os and install age; no id of any kind but a random row id). */
+ * version, os, install age and the maintainer `test` flag; no id of any kind but a random row id). */
 export function statements(
   db: D1,
   events: Event[],
@@ -162,7 +164,11 @@ export function statements(
   );
   if (!countBatch) return rows;
   const last = events[events.length - 1];
-  return [...rows, db.prepare(INSERT_BATCH).bind(id(), day, last.version, last.os, last.install_age, events.length)];
+  const test = last.test === null || last.test === undefined ? null : last.test ? 1 : 0;
+  return [
+    ...rows,
+    db.prepare(INSERT_BATCH).bind(id(), day, last.version, last.os, last.install_age, events.length, test),
+  ];
 }
 
 async function readCapped(req: Request): Promise<string | null> {

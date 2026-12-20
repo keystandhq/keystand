@@ -19,6 +19,12 @@ Or set `KEYSTAND_TELEMETRY=0` or `DO_NOT_TRACK=1` in your environment. A project
 `"policy": {"anonymous_telemetry": false}` in its `.keystand.json`. Off means no usage event is recorded or sent. It
 doesn't stop [recipe requests](#recipe-requests) or [search terms](#what-people-search-for).
 
+It is also off, with nothing recorded, written or sent, when Keystand's folder is inside the system temp folder (`/tmp`,
+`/var/tmp`, macOS's `/var/folders`, `/dev/shm`, Windows' `AppData\Local\Temp`): that is a throwaway home a test or a
+scratch run made, never a person's install. Our own test scripts (`tools/test_quick.sh`, `tools/test_release.sh`,
+`tools/test_full.sh`, `tools/test.ts`, `tools/test_smoke.ts`, `deno task test-pw` and `test:serial`) also set
+`DO_NOT_TRACK=1` and `KEYSTAND_TELEMETRY=0` for every test process and every CLI it starts.
+
 Anyone (you, a script, an agent) can turn it off. Turning it back on is a loosening setting like the others in
 `keystand settings`: only a person at a real terminal, typing `yes`, can do it
 (`keystand settings set
@@ -157,7 +163,7 @@ handlers), with the shared field rules in [src/core/telemetry_schema.ts](../src/
 in [telemetry/worker/migrations/](../telemetry/worker/migrations/) (`0001_init.sql`, `0002_run_details.sql` for the run
 details, `0003_anonymous.sql`, which removed the per-command id and the hour and made row ids random,
 `0004_get_health.sql` for `failed_step`, `account` and `test`, `0005_status.sql` for `recipe`, `first`, the status page
-and the search counts).
+and the search counts, `0006_batches_test.sql` for `test` on the daily install row).
 
 - It accepts events on `POST /v1/events` and `POST /v1/events/now`, at most 256 KB and 500 events per batch, a search
   count on `POST /v1/search`, and answers `GET /v1/status`. Everything else gets 404.
@@ -173,8 +179,9 @@ and the search counts).
 - It stores each event as one row with the day it arrived. A `get`, `revoke` or `rotate` also keeps the **hour** it
   arrived, which the status page needs to say "in the last 24 hours"; the daily job erases that hour after 48 hours.
   Because events arrive as commands finish, that hour is about when the command ran. An install's first send of the day
-  also adds one row (the day, version, OS and install age bucket) so we can count daily active installs without any id.
-  Row ids are random, so nothing in a row or in the order of rows says which rows came from the same computer.
+  also adds one row (the day, version, OS, install age bucket and `test`, all copied from the batch's last event; no new
+  field is sent) so we can count daily active installs, without maintainers' machines, and without any id. Row ids are
+  random, so nothing in a row or in the order of rows says which rows came from the same computer.
 - A daily job deletes everything older than **180 days**.
 
 ### How anonymous it is

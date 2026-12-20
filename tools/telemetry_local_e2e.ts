@@ -5,7 +5,7 @@
 //
 //   deno run -A tools/telemetry_local_e2e.ts [--keep] [--port N]
 //
-// Checks: migrations 0001-0005 apply (and 0003 cleans rows an older Worker stored); every command's event is sent as it
+// Checks: migrations 0001-0006 apply (and 0003 cleans rows an older Worker stored); every command's event is sent as it
 // finishes, from the first day, the day's first to /v1/events and the rest to /v1/events/now; rows hold exactly the
 // documented columns, with an arrival hour for get/revoke/rotate only; a bad batch is refused (400) and stores nothing;
 // unknown fields and an older client's run id, hour and version tag are dropped; a private site is "other";
@@ -58,7 +58,7 @@ export const EVENT_COLUMNS = [
   "first",
   "received_hour",
 ];
-export const BATCH_COLUMNS = ["id", "received_day", "version", "os", "install_age", "events"];
+export const BATCH_COLUMNS = ["id", "received_day", "version", "os", "install_age", "events", "test"];
 
 let failures = 0;
 function check(ok: boolean, what: string) {
@@ -146,6 +146,7 @@ async function legacyMigration(tmp: string) {
 async function oneInstall(sends: number[], plan: [number, string, Record<string, unknown>, number][]) {
   const home = Deno.realPathSync(await Deno.makeTempDir({ prefix: "ks-tel-home-" }));
   fs.allow(home); // a throwaway home, never the real ~/.keystand
+  T.allowTempHomeForTests(true); // telemetry is off in a temp home unless a test says otherwise (with its own transport)
   T.setTransportForTests(async (body, again) => {
     const r = await fetch(`${BASE}/v1/events${again ? S.NOW_SUFFIX : ""}`, {
       method: "POST",
@@ -176,6 +177,7 @@ async function oneInstall(sends: number[], plan: [number, string, Record<string,
     }
   } finally {
     T.setTransportForTests(null);
+    T.allowTempHomeForTests(false);
     await Deno.remove(home, { recursive: true });
   }
 }
@@ -188,7 +190,7 @@ async function main() {
   try {
     await legacyMigration(tmp);
     await wrangler(["d1", "migrations", "apply", "keystand_telemetry", "--local", "--persist-to", persist]);
-    check(true, "migrations 0001-0005 apply to an empty local D1");
+    check(true, "migrations 0001-0006 apply to an empty local D1");
 
     dev = new Deno.Command("npx", {
       args: [

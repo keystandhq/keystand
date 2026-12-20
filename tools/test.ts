@@ -88,6 +88,10 @@ const PERMS = [
   "--allow-sys=hostname,osRelease",
 ];
 
+/** Every test process (and every CLI it starts, unless it clears the env) has anonymous telemetry off: our own test
+ * runs must never reach telemetry.keystand.dev (docs/telemetry.md). The documented off switches; env only turns it off. */
+const QUIET = { DO_NOT_TRACK: "1", KEYSTAND_TELEMETRY: "0" };
+
 function base(f: string): string {
   return f.split("/").pop()!;
 }
@@ -122,7 +126,7 @@ async function main(argv: string[]): Promise<number> {
     try {
       const p = new Deno.Command(deno, {
         args: ["test", ...PERMS, ...(extra.length ? extra : [`${DIR}/`])],
-        env: { TMPDIR: sandbox },
+        env: { TMPDIR: sandbox, ...QUIET },
       }).spawn();
       return (await p.status).code;
     } finally {
@@ -149,7 +153,7 @@ async function main(argv: string[]): Promise<number> {
     const sandbox = await Deno.makeTempDir({ prefix: "keystand-testrun-" });
     let o: Deno.CommandOutput;
     try {
-      o = await new Deno.Command(deno, { args, stdout: "piped", stderr: "piped", env: { TMPDIR: sandbox } })
+      o = await new Deno.Command(deno, { args, stdout: "piped", stderr: "piped", env: { TMPDIR: sandbox, ...QUIET } })
         .output();
     } finally {
       await Deno.remove(sandbox, { recursive: true }).catch(() => {});
