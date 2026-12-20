@@ -391,10 +391,13 @@ Deno.test("engine 14: the new revoke proofs are gated and linted; what the exten
   assert(errs({ ...of(ex), check: null }));
   const js = await Deno.readTextFile(`${ROOT}/extension/background.js`);
   // expire, goneStatus, inlineConfirm and overlayConfirm run in the extension since its engine 17/18, rowOpen + after and
-  // panel and method auto since 19 (docs/extension-parity.md, tests/revoke_ext_parity.test.js); what it still does not run is refused
-  // before a tab
-  const gate = js.indexOf('for (const f of ["emailConfirm"])');
-  assert(gate > 0 && gate < js.indexOf("revokeBusy = revokeToken"), "refused before the revoke takes a tab");
+  // panel and method auto since 19, emailConfirm since 21 (docs/extension-parity.md, tests/revoke_ext_parity.test.js); a
+  // malformed emailConfirm (or one beside an expiry) is refused before a tab, as the Playwright runner refuses it
+  const gate = js.indexOf("the recipe's revoke.emailConfirm is not well formed; nothing was pressed");
+  assert(
+    gate > 0 && gate < js.indexOf("t = await chrome.tabs.create({ url: a.url"),
+    "refused before the revoke takes a tab",
+  );
 });
 
 // ---- the similarity rule (docs/invariants.md "Revoke", 2026-12-18): a made key with no pinned row

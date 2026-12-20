@@ -196,7 +196,7 @@ function reset(o = {}) {
   show(LIST);
 }
 
-test("ENGINE is 20 in the extension", () => assert.strictEqual(ENGINE_NUM, 20));
+test("ENGINE is 21 in the extension", () => assert.strictEqual(ENGINE_NUM, 21));
 
 test("happy path: the row's own link is opened, the page checked, the one button pressed, the row verified gone on the list; the tab closes", async () => {
   reset();

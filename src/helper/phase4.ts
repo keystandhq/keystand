@@ -1253,19 +1253,7 @@ async function revokeOnSiteRun(
   }
   if (!pwBrowser) {
     // the extension runs goneStatus, openVia (17), inlineConfirm, overlayConfirm and expire (18), rowOpen + after, panel and
-    // method "auto" (19): docs/extension-parity.md; this it does not
-    const only = [
-      "emailConfirm",
-    ].filter(
-      (f) => rargs![f],
-    );
-    if (only.length) {
-      return [409, {
-        error: `this site's revoke (${
-          only[0]
-        }) runs only through Playwright: keystand pair playwright. Nothing was clicked`,
-      }];
-    }
+    // method "auto" (19) and emailConfirm (21): docs/extension-parity.md. extRevokeNeed tells an older one to update.
     const rt = await h.route(want, e.site, null);
     if (rt.error) return [409, { error: rt.error, kind: rt.kind, profiles: rt.candidates }];
     want = rt.target;
@@ -1338,8 +1326,20 @@ async function revokeOnSiteRun(
     })
     : await h.dispatch(
       "revoke",
-      { ...rargs, ...(keyRegex ? { keyRegex } : {}), recipeMeta: meta },
-      { profile: want, site: e.site, minEngine: need!, seconds: 120 },
+      {
+        ...rargs,
+        ...(keyRegex ? { keyRegex } : {}),
+        recipeMeta: meta,
+        // a delete that ends with an emailed confirmation: the mail readers the person's settings open (email_codes for
+        // a code, magic_links for a link), as the Playwright job carries them; nothing else of the policy
+        ...(rargs!.emailConfirm ? { mail: await revokeMailFor(h.o.home, cwd) } : {}),
+      },
+      {
+        profile: want,
+        site: e.site,
+        minEngine: need!,
+        seconds: rargs!.emailConfirm ? 360 : 120,
+      },
     );
   tr.v = r.trace ?? null;
   if (isRevokeWhy(r.errorInfo?.why ?? r.data?.why)) tr.why = r.errorInfo?.why ?? r.data?.why;
@@ -2119,4 +2119,16 @@ export function failedRunHistory(events: unknown, site: string, domains: string[
 export function mayHaveMinted(info: { kind?: unknown; step?: unknown } | null, mintAt: number): boolean {
   if (info?.kind === "needs-login" || info?.kind === "off-domain") return false;
   return !(Number.isInteger(info?.step) && mintAt >= 0 && (info!.step as number) < mintAt);
+}
+
+/** The mail readers an extension revoke with `revoke.emailConfirm` may use: the person's settings, nothing else. */
+async function revokeMailFor(
+  home: string,
+  cwd: string | null | undefined,
+): Promise<{ codes: boolean; links: boolean }> {
+  const p = await jobPolicy(home, cwd && isAbsolute(cwd) ? cwd : null, null, false) as unknown as Record<
+    string,
+    unknown
+  >;
+  return { codes: p?.email_codes === true, links: p?.magic_links === true };
 }

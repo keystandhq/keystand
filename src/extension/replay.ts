@@ -73,6 +73,21 @@ import {
 } from "../core/parts_page.ts";
 import { base64SecretOk, keyPartsOf } from "../core/recipe/parts.ts";
 import { checkVarsFromRecipe, readCheckVars } from "../core/checkvars.ts";
+import { cleanEmailConfirm, EMAIL_CONFIRM_SINCE_MIN, subjectOk } from "../core/recipe/email_confirm.ts";
+import { emailCodePage, pageButtonPage, revokeLinkOk } from "../core/revoke_email_page.ts";
+import { CAPTCHA_SEL, captchaOnPage } from "../core/captcha.ts";
+
+// engine 21: revoke.emailConfirm (the spec's rules, the subject rule and the in-page halves)
+export {
+  CAPTCHA_SEL,
+  captchaOnPage,
+  cleanEmailConfirm,
+  EMAIL_CONFIRM_SINCE_MIN,
+  emailCodePage,
+  pageButtonPage,
+  revokeLinkOk,
+  subjectOk,
+};
 
 export {
   base64SecretOk,
@@ -483,11 +498,12 @@ export function substituteCode(value: string, code: string): string {
  *  Uses textContent, not innerText: a background tab may never be painted, and layout-dependent
  *  innerText comes back empty while the DOM is fully populated. */
 export function gmailSearchRows(_arg: null): {
-  rows: { email: string; emails: string[]; text: string; at: number | null; thread: string }[];
+  rows: { email: string; emails: string[]; text: string; at: number | null; thread: string; subject: string }[];
   signedIn: boolean;
   probe?: string;
 } {
-  const rows: { email: string; emails: string[]; text: string; at: number | null; thread: string }[] = [];
+  const rows: { email: string; emails: string[]; text: string; at: number | null; thread: string; subject: string }[] =
+    [];
   for (const tr of Array.from(document.querySelectorAll("tr.zA")) as HTMLElement[]) {
     const em = tr.querySelector(".yW span[email]") || tr.querySelector("span[email]");
     // every participant of the row (a thread's replies too): pickGmailRow reads a row only when all are the sender
@@ -509,6 +525,9 @@ export function gmailSearchRows(_arg: null): {
       const n = Date.parse(String(dt.getAttribute("title") || "").replace(/[  ]/g, " ").replace(/ at /, " "));
       if (Number.isFinite(n)) at = n;
     }
+    // the subject alone (a delete's emailed confirmation may name one: revoke.emailConfirm.subjectRe, as tools/pw_gmail.ts)
+    const sj = tr.querySelector(".bog");
+    const subject = sj ? String(sj.textContent || "").replace(/\s+/g, " ").trim().slice(0, 300) : "";
     const th = tr.querySelector("[data-legacy-thread-id]");
     const tid = th ? String(th.getAttribute("data-legacy-thread-id") || "") : "";
     if (text) {
@@ -518,6 +537,7 @@ export function gmailSearchRows(_arg: null): {
         text,
         at,
         thread: /^[0-9a-f]{8,24}$/i.test(tid) ? tid : "",
+        subject,
       });
     }
   }

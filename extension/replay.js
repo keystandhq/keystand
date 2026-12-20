@@ -1300,7 +1300,7 @@ var KR6 = (() => {
       ...classify(c, o)
     }));
     const names = read.map((r) => r.name);
-    const of = (k) => read.filter((r) => r.kind === k);
+    const of2 = (k) => read.filter((r) => r.kind === k);
     for (const [kind, tier] of [
       [
         "delete",
@@ -1315,7 +1315,7 @@ var KR6 = (() => {
         "opener"
       ]
     ]) {
-      const hit = of(kind);
+      const hit = of2(kind);
       if (hit.length === 1) return {
         pick: hit[0].c.i,
         tier,
@@ -1660,6 +1660,358 @@ var KR6 = (() => {
       };
     }
     return Object.keys(out).length ? out : null;
+  }
+
+  // src/core/pyurl.ts
+  function baseDomain(host) {
+    const parts = host.toLowerCase().split(".");
+    const n = parts.length >= 3 && parts[parts.length - 1].length === 2 && [
+      "co",
+      "com",
+      "net",
+      "org",
+      "ac",
+      "gov",
+      "edu"
+    ].includes(parts[parts.length - 2]) ? 3 : 2;
+    return parts.slice(-n).join(".");
+  }
+
+  // src/core/facts.ts
+  var EVENTS = [
+    "minted",
+    "discovered",
+    "imported",
+    "pasted",
+    "adopted",
+    "delivered",
+    "state changed",
+    "expiring",
+    "row confirmed",
+    "rotated",
+    "revoked",
+    "label renamed",
+    // agent sign-in (src/core/signin.ts)
+    "signin",
+    "account",
+    "terms accepted",
+    "consent accepted",
+    // approvals a setting gave instead of a person (docs/settings.md)
+    "mint approved by setting",
+    "revoke approved by setting",
+    // the yes that stood in for the popup with no extension to ask in (docs/invariants.md "Human in the loop"): typed at
+    // the CLI's terminal, or --yes with no terminal (the user, or the agent the user is driving; never called a person)
+    "mint approved at the terminal",
+    "mint approved by --yes",
+    "revoke approved at the terminal",
+    "revoke approved by --yes",
+    // the similarity rule (docs/invariants.md "Revoke", 2026-12-18): a score and signal names, never a key
+    "revoke row chosen",
+    "revoke row not chosen",
+    "match scored by similarity"
+  ];
+  var EVENTS_LONGEST = EVENTS.map((k, i) => [
+    k,
+    i
+  ]).sort((a, b) => b[0].length - a[0].length || a[1] - b[1]).map(([k]) => k);
+
+  // src/core/signin.ts
+  var SENDER_DOMAIN_RE = /^(?=.{4,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
+
+  // src/core/recipe/email_confirm.ts
+  var EMAIL_CONFIRM_KEYS = /* @__PURE__ */ new Set([
+    "from",
+    "kind",
+    "subjectRe",
+    "since",
+    "button",
+    "note"
+  ]);
+  var EMAIL_CONFIRM_SINCE_MIN = 10;
+  var isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+  var isStr = (v) => typeof v === "string";
+  function subjectPattern(src) {
+    if (!isStr(src) || src.length < 2 || src.length > 100 || !src.startsWith("^")) return null;
+    if (/\(\?(?!:)/.test(src) || /\\[1-9]|\\k</.test(src) || /(?<!\\)[{}]/.test(src)) return null;
+    try {
+      return new RegExp(src, "i");
+    } catch {
+      return null;
+    }
+  }
+  function subjectOk(subjectRe, subject) {
+    if (subjectRe === void 0 || subjectRe === null) return true;
+    const re = subjectPattern(subjectRe);
+    return !!re && isStr(subject) && re.test(subject.slice(0, 300));
+  }
+  function emailConfirmProblems(v, r) {
+    const E = [];
+    const p = "revoke.emailConfirm";
+    if (!isObj(v)) return [
+      `${p}: must be an object ({from, kind})`
+    ];
+    for (const k of Object.keys(v).filter((k2) => !EMAIL_CONFIRM_KEYS.has(k2)).sort()) E.push(`${p}: unknown field '${k}'`);
+    const domains = Array.isArray(r?.domains) ? r.domains.filter(isStr) : [];
+    if (!isStr(v.from) || !SENDER_DOMAIN_RE.test(v.from)) {
+      E.push(`${p}.from: the sender's domain (lowercase, like example.com; never an address)`);
+    } else if (!domains.some((d) => baseDomain(d) === baseDomain(v.from))) {
+      E.push(`${p}.from: must be on the recipe's own domains (mail from anywhere else is never read)`);
+    }
+    if (v.kind !== "link" && v.kind !== "code") E.push(`${p}.kind: "link" or "code"`);
+    if (v.subjectRe !== void 0 && v.subjectRe !== null && !subjectPattern(v.subjectRe)) {
+      E.push(`${p}.subjectRe: a pattern of 2-100 characters anchored with ^ (only (?:...) groups, no {} quantifiers)`);
+    }
+    if (v.since !== void 0 && v.since !== "press") E.push(`${p}.since: only "press" (or leave it out)`);
+    if (v.button !== void 0 && v.button !== null) {
+      if (!isStr(v.button) || !v.button.trim() || v.button.length > 80) {
+        E.push(`${p}.button: one button's label (max 80)`);
+      } else if (revokesMany(v.button)) {
+        E.push(`${p}.button: '${v.button}' revokes or deletes more than one key; a revoke is one key's own row`);
+      }
+    } else if (v.kind === "code") {
+      E.push(`${p}.button: required with kind code (the button pressed once after the code is typed)`);
+    }
+    if (v.note !== void 0 && !isStr(v.note)) E.push(`${p}.note: a string`);
+    const rv = isObj(r?.revoke) ? r.revoke : {};
+    if (rv.expire !== void 0 && rv.expire !== null) E.push(`${p}: not with revoke.expire`);
+    return E;
+  }
+  function cleanEmailConfirm(v, domains) {
+    if (!isObj(v) || emailConfirmProblems(v, {
+      domains
+    }).length) return null;
+    return {
+      from: v.from,
+      kind: v.kind,
+      ...isStr(v.subjectRe) ? {
+        subjectRe: v.subjectRe
+      } : {},
+      ...isStr(v.button) ? {
+        button: v.button
+      } : {}
+    };
+  }
+
+  // src/core/revoke_email_page.ts
+  function emailCodePage([old, button, code, step]) {
+    const shown = (e) => {
+      const r = e.getBoundingClientRect();
+      return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== "hidden";
+    };
+    const sel = [
+      "[role=dialog]",
+      "[role=alertdialog]",
+      "dialog[open]",
+      "mat-dialog-container"
+    ].map((d) => `${d}:not([${old}])`).join(",");
+    const dialogs = Array.from(document.querySelectorAll(sel)).filter(shown);
+    const NOT_TEXT = /* @__PURE__ */ new Set([
+      "button",
+      "checkbox",
+      "color",
+      "date",
+      "datetime-local",
+      "email",
+      "file",
+      "hidden",
+      "image",
+      "month",
+      "number",
+      "password",
+      "radio",
+      "range",
+      "reset",
+      "search",
+      "submit",
+      "tel",
+      "time",
+      "url",
+      "week"
+    ]);
+    const fields = [];
+    const buttons = [];
+    const want = String(button || "").replace(/\s+/g, " ").trim().toLowerCase();
+    for (const d of dialogs) {
+      for (const i of Array.from(d.querySelectorAll("input"))) {
+        const t = String(i.getAttribute("type") || "").toLowerCase();
+        if (!NOT_TEXT.has(t) && !i.disabled && shown(i) && !fields.includes(i)) fields.push(i);
+      }
+      if (!want) continue;
+      for (const b of Array.from(d.querySelectorAll("button, [role=button], input[type=submit]"))) {
+        const name = String(b.getAttribute("aria-label") || (b.tagName === "INPUT" ? b.value : b.textContent)).replace(/\s+/g, " ").trim().toLowerCase();
+        if (name && name.includes(want) && shown(b) && !buttons.includes(b)) buttons.push(b);
+      }
+    }
+    const out = {
+      fields: fields.length,
+      buttons: buttons.length
+    };
+    if (step !== "fill") return out;
+    if (fields.length !== 1 || buttons.length !== 1 || !/^[A-Za-z0-9]{4,10}$/.test(String(code || ""))) {
+      return {
+        ...out,
+        ok: false
+      };
+    }
+    const f = fields[0];
+    try {
+      if (typeof f.focus === "function") f.focus();
+      const proto = typeof HTMLInputElement !== "undefined" && f instanceof HTMLInputElement ? Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value") : null;
+      if (proto && proto.set) proto.set.call(f, code);
+      else f.value = code;
+      f.dispatchEvent(new Event("input", {
+        bubbles: true
+      }));
+      f.dispatchEvent(new Event("change", {
+        bubbles: true
+      }));
+      buttons[0].click();
+    } catch {
+      return {
+        ...out,
+        ok: false
+      };
+    }
+    return {
+      ...out,
+      ok: true
+    };
+  }
+  function pageButtonPage([button, step]) {
+    const want = String(button || "").replace(/\s+/g, " ").trim().toLowerCase();
+    const shown = (e) => {
+      const r = e.getBoundingClientRect();
+      return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== "hidden";
+    };
+    const list = want ? Array.from(document.querySelectorAll("button, [role=button], input[type=submit]")).filter((b) => {
+      const name = String(b.getAttribute("aria-label") || (b.tagName === "INPUT" ? b.value : b.textContent)).replace(/\s+/g, " ").trim().toLowerCase();
+      return !!name && name.includes(want) && shown(b);
+    }) : [];
+    if (step !== "press") return {
+      buttons: list.length
+    };
+    if (list.length !== 1) return {
+      buttons: list.length,
+      ok: false
+    };
+    list[0].click();
+    return {
+      buttons: 1,
+      ok: true
+    };
+  }
+  function revokeLinkOk(url, domains) {
+    try {
+      const u = new URL(String(url));
+      if (u.protocol !== "https:" || u.username || u.password || u.port) return false;
+      const h = u.hostname.toLowerCase();
+      return (domains || []).some((d) => {
+        const x = String(d).toLowerCase();
+        return h === x || h.endsWith("." + x);
+      });
+    } catch {
+      return false;
+    }
+  }
+
+  // src/core/captcha.ts
+  var CAPTCHA_SEL = [
+    "iframe[src*=captcha i]",
+    "iframe[src*=recaptcha i]",
+    "iframe[src*=hcaptcha i]",
+    "iframe[src*=turnstile i]",
+    'iframe[src*="challenges.cloudflare.com"]',
+    "iframe[src*=arkoselabs i]",
+    "iframe[src*=funcaptcha i]",
+    "iframe[src*=geetest i]",
+    'iframe[src*="captcha.qq.com"]',
+    'iframe[src*="captcha.qcloud.com"]',
+    "iframe[src*=tcaptcha i]",
+    'iframe[src*="dun.163"]',
+    'iframe[src*="captcha.aliyuncs.com"]',
+    "iframe[src*=aliyuncaptcha i]",
+    "iframe[title*=captcha i]",
+    "iframe[title*=challenge i]",
+    ".g-recaptcha",
+    ".h-captcha",
+    ".cf-turnstile",
+    "[data-sitekey]",
+    "[id*=arkose i]",
+    "[id*=funcaptcha i]",
+    "[class*=geetest_]",
+    "[id*=geetest i]",
+    "[id*=aliyunCaptcha i]",
+    "[class*=aliyunCaptcha i]",
+    "[id^=nc_][id*=wrapper]",
+    ".nc-container",
+    ".nc_wrapper",
+    "[id*=tcaptcha i]",
+    "[class*=tcaptcha i]",
+    "[class*=yidun_]",
+    ".yidun"
+  ].join(", ");
+  function captchaOnPage(o) {
+    const ANY = "[id*=captcha i], [class*=captcha i]";
+    const PARTS = "iframe, canvas, img, [role=slider], [class*=slider i], [class*=puzzle i]";
+    const TEXT = /\b(i'?m not a robot|verify (that )?you are (a )?human|are you a robot|drag the (slider|puzzle|piece)|slide (the slider )?to (verify|complete|unlock)|complete the (security|human) (check|verification|challenge)|please complete the captcha)\b|安全验证|拖动滑块|向右滑动|请完成验证|请按住滑块|滑动验证|人机验证/;
+    const QUIET = '.grecaptcha-badge, [data-size="invisible"]';
+    const lower = (s) => String(s || "").replace(/\s+/g, " ").trim().toLowerCase();
+    const all = (sel, root) => {
+      try {
+        return Array.from(root.querySelectorAll(sel));
+      } catch (_) {
+        return [];
+      }
+    };
+    const deepAll = (sel) => {
+      const out = [];
+      const visit = (r, depth) => {
+        out.push(...all(sel, r));
+        if (depth > 6) return;
+        for (const x of all("*", r)) if (x.shadowRoot) visit(x.shadowRoot, depth + 1);
+      };
+      visit(document, 0);
+      return out;
+    };
+    const shown = (el) => {
+      try {
+        const h = el;
+        if (!(h.offsetWidth || h.offsetHeight || el.getClientRects().length)) return false;
+        if (typeof getComputedStyle === "function") {
+          for (let n = el; n && n.nodeType === 1; n = n.parentElement) {
+            const cs = getComputedStyle(n);
+            if (cs.display === "none" || cs.visibility === "hidden" || cs.visibility === "collapse") return false;
+            if (cs.opacity !== "" && cs.opacity != null && parseFloat(cs.opacity) === 0) return false;
+          }
+        }
+        if (typeof el.getBoundingClientRect === "function") {
+          const r = el.getBoundingClientRect();
+          if (r.width < 20 || r.height < 20) return false;
+          const sx = globalThis.scrollX || 0, sy = globalThis.scrollY || 0;
+          if (r.bottom + sy <= 0 || r.right + sx <= 0) return false;
+        }
+      } catch (_) {
+        return true;
+      }
+      return true;
+    };
+    const invisibleFrame = (el) => /[?&]size=invisible\b/i.test(el.getAttribute("src") || "");
+    const notChallenge = (el) => /^(INPUT|TEXTAREA|SELECT|BUTTON|A|LABEL|SCRIPT|STYLE|LINK|META|NOSCRIPT)$/i.test(String(el.tagName || "")) || el.getAttribute("role") === "button";
+    const quiet = (el) => {
+      if (el.closest(QUIET) || invisibleFrame(el)) return true;
+      const frames = all("iframe", el);
+      return frames.length > 0 && frames.every((f) => invisibleFrame(f) || !!f.closest(QUIET)) && all("canvas, img, [role=slider]", el).length === 0;
+    };
+    if (deepAll(o.sel).some((el) => !notChallenge(el) && !quiet(el) && shown(el))) return true;
+    const generic = (el) => {
+      if (notChallenge(el) || quiet(el)) return false;
+      const t = lower(el.innerText);
+      if (/protected by (re|h)?captcha/.test(t)) return false;
+      const parts = all(PARTS, el).filter((p) => !quiet(p));
+      return (parts.length > 0 || TEXT.test(t)) && shown(el);
+    };
+    if (deepAll(ANY).some(generic)) return true;
+    return !!o.words && TEXT.test(lower(document.body ? document.body.innerText : ""));
   }
 
   // src/extension/replay.ts
@@ -2010,6 +2362,8 @@ var KR6 = (() => {
         const n = Date.parse(String(dt.getAttribute("title") || "").replace(/[  ]/g, " ").replace(/ at /, " "));
         if (Number.isFinite(n)) at = n;
       }
+      const sj = tr.querySelector(".bog");
+      const subject = sj ? String(sj.textContent || "").replace(/\s+/g, " ").trim().slice(0, 300) : "";
       const th = tr.querySelector("[data-legacy-thread-id]");
       const tid = th ? String(th.getAttribute("data-legacy-thread-id") || "") : "";
       if (text) {
@@ -2018,7 +2372,8 @@ var KR6 = (() => {
           emails: all,
           text,
           at,
-          thread: /^[0-9a-f]{8,24}$/i.test(tid) ? tid : ""
+          thread: /^[0-9a-f]{8,24}$/i.test(tid) ? tid : "",
+          subject
         });
       }
     }
@@ -3108,10 +3463,10 @@ var KR6 = (() => {
     let pressed = 0, gone = 0, hidden = 0;
     for (const box of boxes) {
       const ctl = controlsIn(box);
-      const known = q(KNOWN_REJECT).filter((b) => shown(b) && (box.contains(b) || b.getRootNode && box.contains(b.getRootNode().host)));
+      const known2 = q(KNOWN_REJECT).filter((b) => shown(b) && (box.contains(b) || b.getRootNode && box.contains(b.getRootNode().host)));
       const rejects = [
-        ...known,
-        ...ctl.filter((b) => !known.includes(b) && REJECT.test(label(b)))
+        ...known2,
+        ...ctl.filter((b) => !known2.includes(b) && REJECT.test(label(b)))
       ];
       const closes = ctl.filter((b) => CLOSE.test(label(b)) && !ACCEPTISH.test(norm2(b.innerText || "")));
       let away = false;
@@ -3258,7 +3613,7 @@ var KR6 = (() => {
       masked: n
     };
   }
-  return { FORMAT_V2, isV2Recipe, stepOp, mintIndexV2, readOpV2, locateArgs, doStepFor, onDomains, driveOpenProblem, tabState, fillProblem, renderFill, sensitiveHost, loginOnlyHost, hostOf, v2Locate, refTarget, clearMark, pageEvent, keyOverlay, healable, webmcpScan, webmcpCall, webmcpVet, CREATE_KEY_SOURCE, gmailSearchUrl, gmailSearchRows, gmailOpenRow, gmailLinks, gmailBodyText, gmailOpenThread, gmailExpandNewest, senderMatches, gmailOpenedSender, pickGmailRow, pickGmailLink, extractGmailCode, substituteCode, permsToTick, mintLikeClick, mintGateMessage, hoverReveal, hoverRuleReveals, settleTarget, declineConsent, createFormOpen, mintAftermath, markMasked, openViaSteps, openViaProblem, pinInlinePage, inlineConfirmPage, overlayConfirmPage, markDialogsPage, expirePage, OVERLAY_CONFIRM, overlayAllowed, revokesMany, multiPageOf, judgeHopPage, pageWordsPage, hopControlPage, markPanelBefore, findPanel, AUTO_SENTENCE, NAMED_METHOD_FIELDS, classify, isUnderstandBox, pickConfirm, pickMenuItem, pickRowControl, saysDelete, typedWord, randPart, listControls, markBefore, openedLayer, pageLook, base64SecretOk, checkVarsFromRecipe, readCheckVars, idPartPage, idTokensOf, idTokensPage, keyPartsOf, partsPairOk, pickIdPart, pickTwoPartSecret, wholeChunksPage, wholeSecretsOf };
+  return { FORMAT_V2, isV2Recipe, stepOp, mintIndexV2, readOpV2, locateArgs, doStepFor, onDomains, driveOpenProblem, tabState, fillProblem, renderFill, sensitiveHost, loginOnlyHost, hostOf, v2Locate, refTarget, clearMark, pageEvent, keyOverlay, healable, webmcpScan, webmcpCall, webmcpVet, CREATE_KEY_SOURCE, gmailSearchUrl, gmailSearchRows, gmailOpenRow, gmailLinks, gmailBodyText, gmailOpenThread, gmailExpandNewest, senderMatches, gmailOpenedSender, pickGmailRow, pickGmailLink, extractGmailCode, substituteCode, permsToTick, mintLikeClick, mintGateMessage, hoverReveal, hoverRuleReveals, settleTarget, declineConsent, createFormOpen, mintAftermath, markMasked, openViaSteps, openViaProblem, pinInlinePage, inlineConfirmPage, overlayConfirmPage, markDialogsPage, expirePage, OVERLAY_CONFIRM, overlayAllowed, revokesMany, multiPageOf, judgeHopPage, pageWordsPage, hopControlPage, markPanelBefore, findPanel, AUTO_SENTENCE, NAMED_METHOD_FIELDS, classify, isUnderstandBox, pickConfirm, pickMenuItem, pickRowControl, saysDelete, typedWord, randPart, listControls, markBefore, openedLayer, pageLook, base64SecretOk, checkVarsFromRecipe, CAPTCHA_SEL, captchaOnPage, cleanEmailConfirm, EMAIL_CONFIRM_SINCE_MIN, emailCodePage, pageButtonPage, revokeLinkOk, subjectOk, readCheckVars, idPartPage, idTokensOf, idTokensPage, keyPartsOf, partsPairOk, pickIdPart, pickTwoPartSecret, wholeChunksPage, wholeSecretsOf };
 })();
 
 if (typeof module !== "undefined") {

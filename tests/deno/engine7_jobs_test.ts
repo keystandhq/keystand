@@ -117,10 +117,10 @@ function confirmVariants(r: Obj): Obj[] {
   return out;
 }
 
-Deno.test("engine 8: resolve.ts serves engine-20 recipes (ENGINE 20, as in extension/background.js)", async () => {
-  assertEquals(ENGINE, 20);
+Deno.test("engine 8: resolve.ts serves engine-21 recipes (ENGINE 21, as in extension/background.js)", async () => {
+  assertEquals(ENGINE, 21);
   const js = await Deno.readTextFile(`${ROOT}/extension/background.js`);
-  assert(/^const ENGINE = 20\b/m.test(js), "background.js ENGINE");
+  assert(/^const ENGINE = 21\b/m.test(js), "background.js ENGINE");
   assert(ENGINE7.length >= 8, `engine-7 recipes in the repo: ${ENGINE7}`);
 });
 
@@ -359,18 +359,8 @@ fakeTest("engine 7: revokeOnSite queues revokeJobArgs' job (+ recipeMeta) for ev
           assertEquals(body.error, prob);
           continue;
         }
-        // engine-14+ revokes run in Playwright only, except goneStatus and openVia (an engine-17 extension runs them) and
-        // inlineConfirm, overlayConfirm and expire (engine 18), rowOpen + after and panel (engine 19)
-        // (docs/extension-parity.md): the extension is never handed the others
-        const rv = cases[i].recipe.revoke ?? {};
-        const pwOnly = [
-          "emailConfirm",
-        ]
-          .some((k) => rv[k] !== undefined && rv[k] !== null && rv[k] !== false);
-        if ((need ?? 0) >= 14 && pwOnly) {
-          assertEquals(sent.length, 0, `${cases[i].recipe.site} #${i}`);
-          continue;
-        }
+        // every engine-14+ revoke field now runs in the extension too (goneStatus and openVia at 17, the confirm layers at
+        // 18, rowOpen + after, panel and method auto at 19, emailConfirm at 21: docs/extension-parity.md)
         assertEquals(sent.length, 1);
         const { recipeMeta, keyRegex: _kr, ...rest } = sent[0].args;
         assertEquals(sent[0].cmd, "revoke");
@@ -443,16 +433,6 @@ fakeTest(
         rowOpen: { selector: 'button[aria-label="Edit key"]' },
         after: [{ click: "Delete" }, { click: { textRe: "^Yes, I.m sure" } }],
       };
-      // an emailed confirmation stays Playwright only (docs/extension-parity.md: the store listing's mail sentence)
-      {
-        const { res: [code, body] } = await run({
-          ...base,
-          emailConfirm: { from: RECIPES[plain].domains[0], kind: "link" },
-        });
-        assertEquals(sent.length, 0, "emailConfirm: nothing queued");
-        assertEquals(code, 409, JSON.stringify(body));
-        assert(/runs only through Playwright/.test(body.error), body.error);
-      }
       // the extension runs these since engine 17 (docs/extension-parity.md): queued to it, with the fields in the job
       const ported: [string, Obj, number, number][] = [
         ["openVia list", { ...base, openVia: ["Settings", "API keys"] }, 16, 17],
@@ -468,6 +448,8 @@ fakeTest(
         // engine 19: a revoke through several pages, and one in a panel
         ["rowOpen + after", multi, 14, 19],
         ["panel", panel, 16, 19],
+        // engine 21: a delete finished by an emailed confirmation (the store listing's mail sentence, 2026-12-21)
+        ["emailConfirm", { ...base, emailConfirm: { from: RECIPES[plain].domains[0], kind: "link" } }, 15, 21],
       ];
       for (const [what, revoke, stamp, extNeed] of ported) {
         h.engines.set("tester@example.com", ENGINE);
@@ -482,6 +464,11 @@ fakeTest(
         if (revoke.openVia) assertEquals(args.openVia, revoke.openVia, what);
         if (revoke.goneStatus) assertEquals(args.goneStatus, revoke.goneStatus, what);
         if (revoke.inlineConfirm) assertEquals(args.inlineConfirm, true, what);
+        if (revoke.emailConfirm) {
+          assertEquals(args.emailConfirm, revoke.emailConfirm, what);
+          // only the two mail switches of the person's settings travel with it
+          assertEquals(Object.keys(args.mail ?? {}).sort(), ["codes", "links"], what);
+        }
         if (revoke.rowOpen) {
           assertEquals([args.rowOpen, args.after, args.panel], [revoke.rowOpen, revoke.after, revoke.panel], what);
         }
