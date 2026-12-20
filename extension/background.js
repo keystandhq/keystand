@@ -41,7 +41,11 @@ const NEXT = "http://127.0.0.1:8798"; // the helper (keystand serve): paired, ha
 // the Playwright runner reads them), a regenerate-only site's rotation (its nativeConfirm answered on the mint click
 // only), check.vars (src/core/checkvars.ts), chat widgets closed before a press. The helper sends such a get to an
 // extension only at 20 (EXT_GET_PARITY_ENGINE).
-const ENGINE = 20;
+// 21: revoke.emailConfirm (the one confirmation a site emails to finish a delete we pressed, read by the get side's strict
+// Gmail row rules; src/core/revoke_email_page.ts) and the list-response proof (net-hook.js summarises the site's own
+// keys-list answers in memory: src/core/listtrace.ts). The helper sends an emailConfirm revoke only at 21
+// (EXT_EMAIL_CONFIRM_ENGINE); the list-response proof needs no gate (an older extension proves by the list as before).
+const ENGINE = 21;
 // Both header spellings are sent for one release so old helpers (X-Keyrack*) and new ones (X-Keystand*) both accept us.
 const HDR = { "X-Keystand": "1", "X-Keyrack": "1", "Content-Type": "application/json" };
 const DEFAULT_LOGIN = ["/login", "/signin", "/sign-in", "/signup", "/sign-up", "/auth", "accounts.google.com"];
@@ -1697,6 +1701,17 @@ async function domainState(tabId, recipe) {
   return (await isLoginPage(tabId, recipe)) ? "login" : "off";
 }
 
+// Runs in the page (MAIN world): arm net-hook.js's list-response trace for a revoke the user asked for (see net-hook.js:
+// summaries of the site's own keys-list answers, in memory, never a body), and read its verdict.
+function netTraceArm(a) {
+  if (typeof window.__ksNetTrace !== "function") return false;
+  return window.__ksNetTrace(a.nonce, a.cfg);
+}
+function netTraceLook(a) {
+  if (typeof window.__ksNetTraceLook !== "function") return null;
+  return window.__ksNetTraceLook(a.nonce, !!a.reset);
+}
+
 // Runs in the page: arm/disarm net-hook.js for this run (see net-hook.js).
 function armNetHook(a) {
   if (typeof window.__ksNetArm !== "function") return false;
@@ -2187,6 +2202,87 @@ async function gmailFetch(op, where = {}, intoTab = null) {
   } finally {
     chrome.tabs.remove(tab.id).catch(() => {});
     if (intoTab != null && op.want !== "link") chrome.tabs.update(intoTab, { active: true }).catch(() => {});
+  }
+}
+
+// ---- revoke.emailConfirm (engine 21; decided 2026-12-19, docs/invariants.md "Revoke: emailed confirmation") ----
+// After our one delete press, the one confirmation the site emails to finish it, read as narrowly as a sign-in code and
+// with the same strict row rules as the get side (KR6.pickGmailRow: dated rows only, none older than the press, every
+// participant the recipe's sender, two senders = nothing): only mail from spec.from (on the recipe's domains), newer than
+// the press, matching spec.subjectRe when it names one. A code comes back for the caller to type into the dialog our
+// press opened; a link only when it is the one https link on the recipe's domains (KR6.revokeLinkOk). Each is used once,
+// in memory, and never logged, returned further or put in a reason (reasons are fixed words). The person's settings
+// decide: email_codes for a code, magic_links for a link (mail.codes / mail.links from the helper), and the consent.
+async function revokeMailFetch(spec, domains, pressedAt, mail) {
+  const kind = spec.kind;
+  if (!(await consented())) return { reason: "mail-closed" };
+  if (kind === "code" ? !(mail && mail.codes === true) : !(mail && mail.links === true)) return { reason: "mail-closed" };
+  if (!Number.isFinite(pressedAt) || pressedAt <= 0) return { reason: "no-start" };
+  const from = String(spec.from || "").toLowerCase();
+  const since = KR6.EMAIL_CONFIRM_SINCE_MIN;
+  const tab = await chrome.tabs.create({ url: KR6.gmailSearchUrl({ from, sinceMinutes: since }), active: false });
+  try {
+    const onGmail = async () => {
+      const t = await chrome.tabs.get(tab.id).catch(() => null);
+      return !!(t && (!t.url || t.url === "about:blank" || /^https:\/\/mail\.google\.com\//.test(t.url)));
+    };
+    const looked = new Set();
+    let last = "no-email";
+    // the bounded wait: about two minutes, the search reloaded now and then (Gmail's list doesn't always refresh itself)
+    for (let i = 0; i < 80; i++) {
+      await sleep(1500);
+      if (!(await onGmail())) return { reason: "gmail-signed-out" };
+      if (i % 10 === 9) { await chrome.tabs.reload(tab.id).catch(() => {}); continue; }
+      const res = await inGmail(tab.id, KR6.gmailSearchRows).catch(() => null);
+      if (res && res.signedIn === false && !(res.rows || []).length) return { reason: "gmail-signed-out" };
+      const all = (res && res.rows) || [];
+      // a named subject: only rows that carry it count (tools/pw_gmail.ts does the same)
+      const rows = spec.subjectRe ? all.filter((r) => KR6.subjectOk(spec.subjectRe, r.subject)) : all;
+      const pick = KR6.pickGmailRow(rows, { from, sinceMinutes: since, after: pressedAt });
+      if (pick < 0) continue;
+      const row = rows[pick];
+      if (!codeFitsRecipe(row.email, domains)) return { reason: "wrong-sender" };
+      const key = `${row.thread}|${row.at}`;
+      if (looked.has(key)) continue;
+      if (kind === "code") {
+        let code = KR6.extractGmailCode(row.text);
+        if (!code) {
+          await inGmail(tab.id, KR6.gmailOpenRow, { thread: row.thread, email: row.email }).catch(() => {});
+          for (let k = 0; k < 8 && !code; k++) {
+            await sleep(900);
+            if (!(await onGmail())) return { reason: "gmail-signed-out" };
+            const who = await inGmail(tab.id, KR6.gmailOpenedSender).catch(() => null);
+            if (who && !KR6.senderMatches(who, from)) return { reason: "wrong-sender" };
+            const body = await inGmail(tab.id, KR6.gmailBodyText).catch(() => null);
+            if (body) code = KR6.extractGmailCode(body);
+          }
+        }
+        if (code && /^[A-Za-z0-9]{4,10}$/.test(code)) return { code };
+        looked.add(key);
+        last = "no-code";
+        await chrome.tabs.update(tab.id, { url: KR6.gmailSearchUrl({ from, sinceMinutes: since }) }).catch(() => {});
+        continue;
+      }
+      // a link: open that one conversation, take its links, and accept exactly one on the recipe's domains
+      const opened = await inGmail(tab.id, KR6.gmailOpenRow, { thread: row.thread, email: row.email }).catch(() => false);
+      if (!opened) continue;
+      let links = null;
+      for (let k = 0; k < 6 && !(links && links.length); k++) {
+        await sleep(900);
+        if (!(await onGmail())) return { reason: "gmail-signed-out" };
+        const who = await inGmail(tab.id, KR6.gmailOpenedSender).catch(() => null);
+        if (who && !KR6.senderMatches(who, from)) return { reason: "wrong-sender" };
+        const r = await inSignIn(tab.id, null, signInGmailLinks).catch(() => null);
+        if (Array.isArray(r) && r.length) links = r;
+      }
+      if (!links) { looked.add(key); last = "no-link"; await chrome.tabs.update(tab.id, { url: KR6.gmailSearchUrl({ from, sinceMinutes: since }) }).catch(() => {}); continue; }
+      const got = signInMagicPick(links, domains);
+      if (got && got.url && KR6.revokeLinkOk(got.url, domains)) return { url: got.url };
+      return { reason: got && got.url ? "link-off-domain" : String((got && got.reason) || "no-link") };
+    }
+    return { reason: last };
+  } finally {
+    chrome.tabs.remove(tab.id).catch(() => {});
   }
 }
 
@@ -2902,9 +2998,10 @@ async function handleJob(job, opt = {}) {
       const where = { action: "revoke" };
       // engine 14: confirms and proofs this extension does not implement. Refused before a tab opens, never guessed at.
       // goneStatus (engine 14) and openVia, one link or a list (engine 16), run here (docs/extension-parity.md).
-      for (const f of ["emailConfirm"]) {
-        if (a[f] !== undefined && a[f] !== null && a[f] !== false) throw new RunError("revoke-refused", `Refused to revoke: this site's revoke (${f}) runs only through Playwright (keystand pair playwright); nothing was clicked`, where);
-      }
+      // engine 21: revoke.emailConfirm (a delete the site finishes by an emailed link or code) runs here too, by the same
+      // rules as src/playwright/revoke_email.ts; a spec that is not well formed is refused before any tab opens
+      const emailCfg = a.emailConfirm != null && a.emailConfirm !== false ? KR6.cleanEmailConfirm(a.emailConfirm, a.domains || []) : null;
+      if (a.emailConfirm != null && a.emailConfirm !== false && (!emailCfg || a.expire)) throw new RunError("revoke-refused", "Refused to revoke: the recipe's revoke.emailConfirm is not well formed; nothing was pressed", where);
       // revoke.openVia: the link (or up to 3, pressed in order) that opens the key list from keysPage. Read and refused
       // exactly as the Playwright runner does (src/core/recipe/open_via.ts): navigation wording only, before any tab opens.
       const openVia = KR6.openViaSteps(a.openVia);
@@ -2934,6 +3031,7 @@ async function handleJob(job, opt = {}) {
       const multi = !!mp.ro;
       if (multi) {
         const bad = a.simple !== true || !a.name ? "it needs the simple finder and our key's name"
+          : emailCfg ? "an emailed confirmation after several pages runs only through Playwright (keystand pair playwright)"
           : [mp.ro, ...mp.hops].some((h) => h.name) ? "a control found by its icon name (name) runs only through Playwright (keystand pair playwright)"
           : a.nativeConfirm ? "it does not go with nativeConfirm"
           : layered ? "it does not go with a confirm layer" : null;
@@ -2977,6 +3075,31 @@ async function handleJob(job, opt = {}) {
         // anything else is Cancelled and stops the revoke (never retried).
         g = await guardTab(t.id);
         expectNativeDialog(t.id, a.nativeConfirm || null);
+        // engine 21, the list-response proof (CLAUDE.md "Revoke", docs/revoke-simple.md; src/core/listtrace.ts in
+        // net-hook.js): armed in every document of this tab that shows the list, as early as the page lets us, so the
+        // keys list's own JSON answer is summarised in memory. "ours" = the site lists our key (wait for its row; never
+        // gone); "absent" = a keys-list answer without ours (gone, by list-response); "unseen" = nothing read (decides
+        // nothing). The verdict is read with a nonce; nothing of the answers is kept.
+        const traceNonce = simple && (a.name || a.siteKeyId) ? crypto.randomUUID().replace(/-/g, "") : null;
+        const traceArm = async () => {
+          if (!traceNonce) return false;
+          const arg = { nonce: traceNonce, cfg: { hosts: a.domains, label: a.name || "", siteKeyId: a.siteKeyId || "", ttl: 300000 } };
+          const once = () => chrome.scripting.executeScript({ target: { tabId: t.id }, world: "MAIN", injectImmediately: true, func: netTraceArm, args: [arg] })
+            .then((x) => !!(x && x[0] && x[0].result === true), () => false);
+          for (const t0 = Date.now(); Date.now() - t0 < 5000;) {
+            if (await once()) return true;
+            const x = await chrome.tabs.get(t.id).catch(() => null);
+            if (!x || x.status === "complete") return await once();
+            await new Promise((res) => setTimeout(res, 30));
+          }
+          return false;
+        };
+        const traceLook = async (reset = false) => {
+          if (!traceNonce) return "unseen";
+          const x = await inPage(t.id, netTraceLook, { nonce: traceNonce, reset }).catch(() => null);
+          return x && (x.verdict === "ours" || x.verdict === "absent") ? x.verdict : "unseen";
+        };
+        await traceArm();
         return await guarded(g, (async () => {
         const tr = opt.trace || null;
         traceBind(tr, t.id);
@@ -3014,11 +3137,17 @@ async function handleJob(job, opt = {}) {
         const ready = await stableRows(t.id, 20000);
         // An empty list that says so in words ("No API keys") is a list with nothing of ours on it: already gone (twice, a
         // beat apart). A list that drew nothing is not that.
-        const goneAnswer = async (why) => {
+        const goneAnswer = async (why, by = "finder") => {
           leavingTab(t.id);
           await chrome.tabs.remove(t.id).catch(() => {});
-          return { data: { revoked: false, alreadyGone: true, by: "finder", display: null, rowText: null, why } };
+          return { data: { revoked: false, alreadyGone: true, by, display: null, rowText: null, why } };
         };
+        // the list's own answer decides first (as Playwright's revoke_auto.ts / revoke.ts): a keys-list answer without ours,
+        // with no row of ours drawn, is gone; ours in it is a row that is late, waited for below
+        const LIST_GONE = "the keys list's own answer does not list our key";
+        if (!ready && simple && (await traceLook()) === "absent" && onDomain(await tabUrl(), a.domains) && !(await inPage(t.id, looksLikeLogin).catch(() => true))) {
+          return await goneAnswer(LIST_GONE, "list-response");
+        }
         if (!ready && simple) {
           const said = async () => { const m = await inPage(t.id, emptyListMessages).catch(() => null); return Array.isArray(m) && m.length > 0; };
           if (await said()) { await sleep(1500); if (await said() && onDomain(await tabUrl(), a.domains) && !(await inPage(t.id, looksLikeLogin).catch(() => true))) return await goneAnswer("the keys list is empty"); }
@@ -3028,6 +3157,77 @@ async function handleJob(job, opt = {}) {
         tracePage(tr, "keys-page");
         if (tr) tr.steps++;
         const dialogsBefore = await inPage(t.id, openDialogs).catch(() => 0);
+        // revoke.emailConfirm: the dialogs already open are marked, so the code goes only into the one our press opens;
+        // mail older than this moment (just before our press) is never read
+        if (emailCfg) await inPage(t.id, KR6.markDialogsPage, "data-ks-dialog-before").catch(() => {});
+        const pressedAt = Date.now();
+        // after our one delete press and its confirm, before the proof: the emailed link opened once, or the code typed
+        // into the dialog our press opened and its one button pressed once. Anything not exactly as expected is pending:
+        // the delete was pressed and is not proven, nothing is retried, the stores are kept (the helper's check settles it)
+        const emailPending = (why) => {
+          leavingTab(t.id);
+          return { data: { revoked: false, unverified: true, emailPending: true, why: "email-confirm-pending", reason: `email-confirm-pending: ${why}. The delete was pressed once and is not finished; nothing was retried`, by: (r && r.by) || "finder", display: (r && r.display) || null, rowText: (r && r.rowText) || null } };
+        };
+        const finishByEmail = async () => {
+          if (!emailCfg) return null;
+          if (emailCfg.kind === "code") {
+            let look = null;
+            for (let i = 0; i < 10; i++) {
+              look = await inPage(t.id, KR6.emailCodePage, ["data-ks-dialog-before", emailCfg.button, "", "look"]).catch(() => null);
+              if (look && look.fields === 1) break;
+              await sleep(1000);
+            }
+            if (!look || look.fields !== 1) return emailPending("no single field asks for the emailed code");
+            if (await inPage(t.id, KR6.captchaOnPage, { sel: KR6.CAPTCHA_SEL, words: true }).catch(() => true)) return emailPending("a CAPTCHA is shown");
+          }
+          const got = await revokeMailFetch(emailCfg, a.domains, pressedAt, a.mail || null).catch(() => ({ reason: "no-email" }));
+          if (emailCfg.kind === "code") {
+            if (!got.code) return emailPending(got.reason === "mail-closed" ? "the site emailed a code and your settings keep mail closed (email_codes)" : "no confirmation code arrived in time");
+            if (!onDomain(await tabUrl(), a.domains)) return emailPending("the tab left the recipe's domains");
+            const x = await inPage(t.id, KR6.emailCodePage, ["data-ks-dialog-before", emailCfg.button, got.code, "fill"]).catch(() => null);
+            got.code = null;
+            if (!x || x.fields !== 1) return emailPending("the code field is no longer there");
+            if (x.buttons !== 1) return emailPending("the dialog has no single button to send the code with");
+            if (!x.ok) return emailPending("the code could not be entered");
+            await sleep(1500);
+            return null;
+          }
+          if (!got.url) {
+            return emailPending(got.reason === "mail-closed" ? "the site emailed a confirmation link and your settings keep mail closed (magic_links)"
+              : /^(link-off-domain|link-not-https|links-several|link-rejected)$/.test(String(got.reason)) ? "the emailed link is not one https link on the site's own domains, so it was not opened"
+              : "no confirmation email arrived in time");
+          }
+          if (!KR6.revokeLinkOk(got.url, a.domains)) return emailPending("the emailed link is not one https link on the site's own domains, so it was not opened");
+          leavingTab(t.id);
+          await chrome.tabs.update(t.id, { url: got.url }).catch(() => {});
+          got.url = null;
+          await sleep(500);
+          await waitLoaded(t.id).catch(() => {});
+          await sleep(1500);
+          if (!onDomain(await tabUrl(), a.domains)) return emailPending("the emailed link led off the recipe's domains; nothing more was pressed");
+          if (emailCfg.button) {
+            let n = 0;
+            for (let i = 0; i < 10; i++) {
+              n = ((await inPage(t.id, KR6.pageButtonPage, [emailCfg.button, "look"]).catch(() => null)) || {}).buttons || 0;
+              if (n === 1) break;
+              await sleep(1000);
+            }
+            if (n !== 1) return emailPending("the page the link opened has no single button of the recipe's name");
+            const x = await inPage(t.id, KR6.pageButtonPage, [emailCfg.button, "press"]).catch(() => null);
+            if (!x || !x.ok) return emailPending("the button on the page the link opened could not be pressed");
+            await sleep(1500);
+            if (!onDomain(await tabUrl(), a.domains)) return emailPending("the confirm led off the recipe's domains");
+          }
+          // back to the keys list: the proof (the reloaded list, then the helper's check) decides, never the press
+          await chrome.tabs.update(t.id, { url: listUrl }).catch(() => {});
+          await traceArm();
+          await sleep(500);
+          await waitLoaded(t.id).catch(() => {});
+          await onSite();
+          if (openVia.length) await pressOpenVia(8, 1500);
+          await stableRows(t.id, 10000).catch(() => {});
+          return null;
+        };
         // revoke.mode "page" (engine 12): the row's control is a link to a page with one confirm button. The row is found
         // by exactly the same rules; instead of a click, its own href comes back, and the page behind it is checked
         // (revokePage) before its one button is pressed. Never constructed, never retried.
@@ -3041,6 +3241,20 @@ async function handleJob(job, opt = {}) {
         const finderArg = simple ? { finder: { ...known, button: [].concat(rowCtlText || [])[0] || "", selector: rowCtlSel || "", goneStatus } } : null;
         const clickArg = { click: { ...ident, ...(simple ? { ...known, simple: true, sure: a.sure === true, position: a.position || null } : {}), text: rowCtlText, selector: rowCtlSel, autoConfirm: a.nativeConfirm, menu: !!a.menuItem, pageLink: pageMode,
           expectDisplay: a.expectDisplay || null, expectRowText: a.expectRowText || null, name: a.name || null } };
+        // the site's list answer holds our key but no row of ours is drawn yet: wait for it (up to 25 s; nothing pressed)
+        let preLv = "unseen"; // what the list's own answers said before our press (the r.none branch reads it)
+        if (simple) {
+          let lv = await traceLook();
+          for (let w = 0; lv === "ours" && w < 25; w++) {
+            const f = await inPage(t.id, listKeyRows, finderArg).catch(() => null);
+            if (f && f.present) break;
+            await sleep(1000);
+            lv = await traceLook();
+          }
+          preLv = lv;
+          // from here on only answers after our press count (the proof)
+          await traceLook(true);
+        }
         // a confirm layer (engine 18): our row is chosen first without a press (the finder's dry run marks it), then held
         // (pinInlinePage: every control already drawn is noted, so only what our press opens counts) and the dialogs
         // already open are marked; only then is the row's control pressed, once.
@@ -3070,6 +3284,11 @@ async function handleJob(job, opt = {}) {
           // no row looks like our key: gone, if this is the keys list and it is drawn (a row with the recipe's control, or the
           // list says it is empty), twice a beat apart. A masked row, or a list that did not draw, proves nothing.
           if (r.masked) throw new RunError("revoke-refused", "Refused to revoke: a row's words were masked; nothing was pressed", where);
+          // the list-response tracer (since engine 21): what the site's own list answer said decides first
+          const lv1 = await traceLook();
+          const lv0 = lv1 === "unseen" ? preLv : lv1;
+          if (lv0 === "ours") throw new RunError("match-none", "Not deleted: the key is on the site's list but its row did not draw; nothing was pressed", where);
+          if (lv0 === "absent" && onDomain(await tabUrl(), a.domains) && !(await inPage(t.id, looksLikeLogin).catch(() => true))) return await goneAnswer(LIST_GONE, "list-response");
           const drawn = async () => {
             const f = await inPage(t.id, listKeyRows, finderArg).catch(() => null);
             const m = await inPage(t.id, emptyListMessages).catch(() => null);
@@ -3127,6 +3346,7 @@ async function handleJob(job, opt = {}) {
           await onSite();
           leavingTab(t.id);
           await chrome.tabs.update(t.id, { url: listUrl });
+          await traceArm();
           await sleep(400);
           await waitLoaded(t.id).catch(() => {});
           await sleep(1200);
@@ -3250,10 +3470,13 @@ async function handleJob(job, opt = {}) {
             }
           }
           if (opt.trace) opt.trace.steps += presses;
+          const ep = await finishByEmail();
+          if (ep) return ep;
           // the keys list proves it, loaded again the way the revoke reached it (its address, then openVia)
           await sleep(1200);
           leavingTab(t.id);
           await chrome.tabs.update(t.id, { url: listUrl }).catch(() => {});
+          await traceArm();
           await sleep(500);
           await waitLoaded(t.id).catch(() => {});
           await onSite();
@@ -3307,6 +3530,7 @@ async function handleJob(job, opt = {}) {
           // the keys list proves it: reached again the way the revoke reached it (its address, then openVia)
           leavingTab(t.id);
           await chrome.tabs.update(t.id, { url: listUrl }).catch(() => {});
+          await traceArm();
           await sleep(500);
           await waitLoaded(t.id).catch(() => {});
           await onSite();
@@ -3451,6 +3675,11 @@ async function handleJob(job, opt = {}) {
           // goneStatus: only our one row seen ended proves it (the site keeps the row); a look without it proves nothing
           if (goneStatus) return f.present && f.ended ? { ok: true } : null;
           if (f.present) return f.ours.length && f.ours.every((x) => /revoked|inactive|disabled|deleted/i.test(x)) ? { ok: true } : null;
+          // the list-response proof: an answer after our press that still lists our key = not gone yet (waited for); a
+          // keys-list answer after our press without it = gone (matchedBy list-response)
+          const lv = await traceLook();
+          if (lv === "ours") return null;
+          if (lv === "absent") return { ok: true, by: "list-response" };
           if (f.rows > 0 && f.drawn > 0) return { ok: true };
           // method auto names no row control, so "drawn" is the Playwright runner's rule (revoke_auto.ts back()): a row of
           // our list that was there before the press, and is not ours, is drawn again
@@ -3463,6 +3692,10 @@ async function handleJob(job, opt = {}) {
           const m = await inPage(t.id, emptyListMessages).catch(() => null);
           return Array.isArray(m) && m.length > 0 ? { ok: true } : null;
         }, 5000);
+        if (!auto) {
+          const ep = await finishByEmail();
+          if (ep) return ep;
+        }
         const proof = simple ? simpleGone : goneCheck;
         let gone = await proof();
         if (!gone) {
@@ -3470,6 +3703,7 @@ async function handleJob(job, opt = {}) {
           // with openVia, the list is reached again the same way (Playwright's reachList): its address, then the links
           if (openVia.length) await chrome.tabs.update(t.id, { url: listUrl }).catch(() => {});
           else await chrome.tabs.reload(t.id).catch(() => {});
+          await traceArm();
           await sleep(500);
           await waitLoaded(t.id).catch(() => {});
           if (openVia.length) { await onSite(); await pressOpenVia(8, 1500); }

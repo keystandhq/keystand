@@ -93,6 +93,14 @@ export const TARGETS: [string, string, string[], string | null][] = [
     // get-side parity (engine 20)
     "base64SecretOk",
     "checkVarsFromRecipe",
+    "CAPTCHA_SEL",
+    "captchaOnPage",
+    "cleanEmailConfirm",
+    "EMAIL_CONFIRM_SINCE_MIN",
+    "emailCodePage",
+    "pageButtonPage",
+    "revokeLinkOk",
+    "subjectOk",
     "readCheckVars",
     "idPartPage",
     "idTokensOf",
@@ -139,6 +147,11 @@ export const INLINE: [string, string, string, string][] = [[
   "extension/signin.js",
   "  // ---- generated from src/core/captcha.ts by deno task build (edit it there, not here) ----",
   "  // ---- end of generated src/core/captcha.ts ----",
+], [
+  "src/core/listtrace.ts",
+  "extension/net-hook.js",
+  "  // ---- generated from src/core/listtrace.ts by deno task build (edit it there, not here) ----",
+  "  // ---- end of generated src/core/listtrace.ts ----",
 ], [
   "src/core/consent_fields.ts",
   "extension/signin.js",

@@ -27,7 +27,7 @@ following the pairing (next section).
   `src/playwright/revoke_row.ts` -> `src/playwright/revoke.ts`). The helper's gate, job arguments and cleanup are the
   extension's. The row is pinned by the ledger's identity with the extension's own checks (`engine.js` `listKeyRows`,
   `click.dry`); the press, the confirm and the proof on a fresh load are `runRevoke`'s, the same code
-  `deno task pw-revoke` runs. `emailConfirm` (15) and the list-response proof run only here: the extension refuses them.
+  `deno task pw-revoke` runs. `emailConfirm` (15) and the list-response proof run in both, the extension from engine 21.
   `goneStatus` and `openVia` (a link or a list) run in both, the extension from engine 17; `expire`, `inlineConfirm` and
   `overlayConfirm` from 18; `rowOpen` + `after`, `revoke.panel` and `method: "auto"` from 19, with the same checks
   (`src/core/revoke_page.ts`, `src/core/revoke_hops.ts`, `src/core/revoke_auto_pick.ts`;

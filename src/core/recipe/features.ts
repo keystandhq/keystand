@@ -79,6 +79,11 @@ export const EXT_CONFIRM_LAYERS_ENGINE = 18;
  * src/core/row_controls_page.ts). */
 export const EXT_MULTI_PAGE_ENGINE = 19;
 
+/** The extension engine that runs `revoke.emailConfirm` (engine 15 recipe field; decided 2026-12-19, store listing
+ * approved 2026-12-21) with the get side's strict Gmail row rules, and reads the list-response proof (net-hook.js, no
+ * recipe field: an older extension proves by the list alone). */
+export const EXT_EMAIL_CONFIRM_ENGINE = 21;
+
 /** Per revoke field, the extension engine that first runs it (the Playwright runner runs them from their feature rows). */
 export const EXT_REVOKE_FIELDS: [string, number][] = [
   ["goneStatus", EXT_REVOKE_PARITY_ENGINE],
@@ -90,6 +95,7 @@ export const EXT_REVOKE_FIELDS: [string, number][] = [
   ["after", EXT_MULTI_PAGE_ENGINE],
   ["panel", EXT_MULTI_PAGE_ENGINE],
   ["method", EXT_MULTI_PAGE_ENGINE],
+  ["emailConfirm", EXT_EMAIL_CONFIRM_ENGINE],
 ];
 
 /** The extension engine a revoke needs for the fields only newer extensions run (0: none of them). */

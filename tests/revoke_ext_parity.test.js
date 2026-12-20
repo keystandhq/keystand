@@ -166,15 +166,15 @@ test("goneStatus not one of Revoked/Deleted/Disabled, or without the simple find
   }
 });
 
-test("the revoke fields this extension does not run are still refused by name before any tab opens", async () => {
-  for (const f of ["emailConfirm"]) {
+test("engine 21: an emailConfirm that is not well formed (or beside an expiry) is refused before any tab opens", async () => {
+  for (const ec of [{ x: 1 }, { from: "evil.test", kind: "link" }, { from: "example.com", kind: "code" }, { from: "a@example.com", kind: "link" }]) {
     const hits = viaPage();
     const before = created.length;
     let err = null;
-    try { await handleJob(job({ [f]: { x: 1 } })); } catch (e) { err = e; }
-    assert.ok(err && err.kind === "revoke-refused", f);
-    assert.match(err.message, new RegExp(`\\(${f}\\) runs only through Playwright`));
-    assert.strictEqual(created.length, before, `${f}: no tab`);
+    try { await handleJob(job({ emailConfirm: ec })); } catch (e) { err = e; }
+    assert.ok(err && err.kind === "revoke-refused", JSON.stringify(ec));
+    assert.match(err.message, /emailConfirm is not well formed/);
+    assert.strictEqual(created.length, before, "no tab");
     assert.deepStrictEqual(hits, []);
   }
 });
@@ -577,3 +577,178 @@ test("method auto with a named control, another method, or without our key's nam
     assert.deepStrictEqual(hits, []);
   }
 });
+
+// ---- engine 21: the list-response proof and revoke.emailConfirm (the Playwright cases: tests/deno/listtrace_test.ts,
+// tests/deno/revoke_email_test.ts). net-hook.js is installed in the page for real; the site's keys-list answer is a fake
+// fetch the page makes once the trace is armed. The Gmail tab is a stand-in: its in-page readers answer from `mail`.
+const hook = require("../extension/net-hook.js");
+let listAnswer = null; // the body of the site's own keys-list answer, or null (no request)
+const siteFetch = async () => ({ status: 200, headers: { get: () => null }, clone: () => ({ text: async () => listAnswer }) });
+globalThis.fetch = siteFetch;
+hook.install(globalThis);
+const pageAsks = () => { if (listAnswer !== null) globalThis.fetch("https://dashboard.example.com/api/keys"); };
+let mail = null; // {rows, body, links, sender} the Gmail stand-in shows; gmailTabs counts the Gmail tabs opened
+let gmailTabs = 0;
+const realExec = chrome.scripting.executeScript;
+chrome.scripting.executeScript = async (o) => {
+  const t = tabs.get(o.target.tabId);
+  if (t && /^https:\/\/mail\.google\.com\//.test(t.url)) {
+    const n = o.func && o.func.name;
+    const m = mail || { rows: [] };
+    const res = n === "gmailSearchRows" ? { rows: m.rows, signedIn: true }
+      : n === "gmailOpenRow" ? true
+      : n === "gmailOpenedSender" ? (m.sender || null)
+      : n === "gmailBodyText" ? (m.body || "")
+      : n === "signInGmailLinks" ? (m.links || [])
+      : null;
+    return [{ result: res }];
+  }
+  const out = await realExec(o);
+  if (o.func && o.func.name === "netTraceArm") setTimeout(pageAsks, 0);
+  return out;
+};
+const origCreate = chrome.tabs.create;
+chrome.tabs.create = async (o) => { if (/^https:\/\/mail\.google\.com\//.test(o.url || "")) gmailTabs++; return origCreate(o); };
+const listOf = (...names) => JSON.stringify({ data: names.map((name, i) => ({ id: "k" + i, name })), has_more: false });
+
+test("list-response: no row drawn and the site's own keys-list answer does not list ours: already gone (list-response)", async () => {
+  mini.install(["body", ["main", ["h1", "API keys"]]], { url: URL_ });
+  listAnswer = listOf("other-key");
+  const r = await handleJob(job({}));
+  listAnswer = null;
+  assert.strictEqual(r.data.alreadyGone, true, JSON.stringify(r));
+  assert.strictEqual(r.data.by, "list-response");
+});
+
+test("list-response: the answer lists our key but no row of ours draws: nothing pressed, never called gone", async () => {
+  const hits = [];
+  mini.install(["body", ["main", ["table", ["tbody",
+    ["tr", { id: "row-other" }, ["td", "other-key"], ["td", ["button", { id: "del-other" }, "Delete"]]],
+    ["tr", { id: "row-third" }, ["td", "third-key"], ["td", ["button", "Delete"]]]]]], ["div", { id: "portal" }]], { url: URL_ });
+  document.querySelector("#del-other").addEventListener("click", () => hits.push("del-other"));
+  listAnswer = listOf("other-key", N);
+  const k = await kind(handleJob(job({})));
+  listAnswer = null;
+  assert.strictEqual(k, "match-none");
+  assert.deepStrictEqual(hits, []);
+});
+
+for (const [why, after, want] of [
+  ["an answer after our press without ours proves it gone", () => listOf("other-key"), true],
+  ["an answer after our press that still lists ours is no proof (unverified)", () => listOf("other-key", N), false],
+]) {
+  test(`list-response after the press: ${why}`, async () => {
+    const hits = [];
+    // the site redraws nothing after the confirm (the list vanishes) and asks its keys API again
+    mini.install(["body", ["main", { id: "main" }], ["div", { id: "portal" }]], { url: URL_ });
+    document.querySelector("#main").append(table(() => {
+      document.querySelector("#main").textContent = "Loading";
+      listAnswer = after();
+      pageAsks();
+    }, hits));
+    listAnswer = listOf("other-key", N);
+    const r = await handleJob(job({}));
+    listAnswer = null;
+    assert.strictEqual(r.data.revoked, want, JSON.stringify(r));
+    if (!want) assert.strictEqual(r.data.unverified, true);
+    assert.deepStrictEqual(hits.filter((h) => h === "del-ours" || h === "confirm"), ["del-ours", "confirm"]);
+  });
+}
+
+// emailConfirm: the confirm press opens a code dialog (kind code), or the site mails a link to a page with one button
+function emailPage(kind, hits) {
+  mini.install(["body", ["main", { id: "main" }], ["div", { id: "portal" }]], { url: URL_ });
+  document.querySelector("#main").append(table(() => {
+    if (kind !== "code") return;
+    const d = mini.build(["div", { role: "dialog" }, ["p", "Enter the code we emailed you"], ["input", { id: "code", type: "text" }], ["button", { id: "verify" }, "Verify"]]);
+    d.querySelector("#verify").addEventListener("click", () => {
+      hits.push("verify:" + d.querySelector("#code").value);
+      document.querySelector("#row-ours").remove();
+      d.remove();
+    });
+    document.querySelector("#portal").append(d);
+  }, hits));
+}
+const row = (o = {}) => ({ email: "noreply@example.com", emails: ["noreply@example.com"], text: "Confirm the deletion Your code is 482913", subject: "Confirm the deletion", at: Date.now() + 60_000, thread: "abcdef0123", ...o });
+const ecJob = (ec, more = {}) => job({ emailConfirm: ec, mail: { codes: true, links: true }, ...more });
+
+test("emailConfirm code: the code from the sender's mail, newer than the press, is typed into the dialog our press opened and sent once", async () => {
+  const hits = [];
+  emailPage("code", hits);
+  mail = { rows: [row()], sender: "noreply@example.com" };
+  const r = await handleJob(ecJob({ from: "example.com", kind: "code", button: "Verify", subjectRe: "^Confirm" }));
+  mail = null;
+  assert.strictEqual(r.data.revoked, true, JSON.stringify(r));
+  assert.deepStrictEqual(hits, ["del-ours", "confirm", "verify:482913"]);
+  assert.ok(!JSON.stringify(r).includes("482913"), "the code is never in the result");
+});
+
+for (const [why, m, mailSet] of [
+  ["mail closed by the settings (email_codes off): pending, Gmail never opened", { rows: [row()] }, { codes: false, links: true }],
+  ["only mail older than the press: pending", { rows: [row({ at: Date.now() - 5 * 60_000 })] }, null],
+  ["an undated row: pending", { rows: [row({ at: null })] }, null],
+  ["a thread with another participant: pending", { rows: [row({ emails: ["noreply@example.com", "someone@other.test"] })] }, null],
+  ["two senders on the site's domain (ambiguous): pending", { rows: [row(), row({ email: "billing@example.com", emails: ["billing@example.com"], thread: "abcdef0124" })] }, null],
+  ["a subject that does not match subjectRe: pending", { rows: [row({ subject: "Welcome" })] }, null],
+]) {
+  test(`emailConfirm code: ${why}; the delete pressed once, never retried`, async () => {
+    const hits = [];
+    emailPage("code", hits);
+    mail = m;
+    const g0 = gmailTabs;
+    const r = await handleJob(job({ emailConfirm: { from: "example.com", kind: "code", button: "Verify", subjectRe: "^Confirm" }, mail: mailSet || { codes: true, links: true } }));
+    mail = null;
+    assert.strictEqual(r.data.revoked, false, JSON.stringify(r));
+    assert.strictEqual(r.data.emailPending, true);
+    assert.strictEqual(r.data.why, "email-confirm-pending");
+    assert.deepStrictEqual(hits, ["del-ours", "confirm"]);
+    if (mailSet) assert.strictEqual(gmailTabs, g0, "no Gmail tab");
+  });
+}
+
+test("emailConfirm link: the one https link on the recipe's domains is opened once, its one button pressed once", async () => {
+  const hits = [];
+  emailPage("link", hits);
+  mail = { rows: [row({ text: "Confirm the deletion" })], sender: "noreply@example.com", links: [{ href: "https://dashboard.example.com/confirm-delete?t=abc", text: "Confirm deletion" }] };
+  const urls = [];
+  const upd = chrome.tabs.update;
+  chrome.tabs.update = async (id, o) => {
+    if (o.url) urls.push(o.url);
+    if (o.url && /confirm-delete/.test(o.url)) {
+      mini.install(["body", ["button", { id: "yes" }, "Confirm delete"], ["button", "Cancel"]], { url: o.url });
+      document.querySelector("#yes").addEventListener("click", () => hits.push("page:confirm"));
+    } else if (o.url === URL_) {
+      mini.install(["body", ["main", ["table", ["tbody", ["tr", { id: "row-other" }, ["td", "other-key"], ["td", ["button", "Delete"]]]]]]], { url: URL_ });
+    }
+    return upd(id, o);
+  };
+  try {
+    const r = await handleJob(ecJob({ from: "example.com", kind: "link", button: "Confirm delete" }));
+    assert.strictEqual(r.data.revoked, true, JSON.stringify({ r, hits, urls }));
+  } finally {
+    chrome.tabs.update = upd;
+    mail = null;
+  }
+  assert.deepStrictEqual(hits, ["del-ours", "confirm", "page:confirm"]);
+  assert.strictEqual(urls.filter((u) => /confirm-delete/.test(u)).length, 1, "the link opened once");
+});
+
+for (const [why, links] of [
+  ["a link off the recipe's domains", [{ href: "https://evil.test/confirm-delete", text: "Confirm deletion" }]],
+  ["two different confirm links", [{ href: "https://dashboard.example.com/confirm?a=1", text: "Confirm" }, { href: "https://dashboard.example.com/confirm?a=2", text: "Confirm" }]],
+  ["an http link", [{ href: "http://dashboard.example.com/confirm", text: "Confirm" }]],
+]) {
+  test(`emailConfirm link: ${why} is never opened: pending`, async () => {
+    const hits = [];
+    emailPage("link", hits);
+    mail = { rows: [row({ text: "Confirm the deletion" })], sender: "noreply@example.com", links };
+    const urls = [];
+    const upd = chrome.tabs.update;
+    chrome.tabs.update = async (id, o) => { if (o.url) urls.push(o.url); return upd(id, o); };
+    let r;
+    try { r = await handleJob(ecJob({ from: "example.com", kind: "link" })); } finally { chrome.tabs.update = upd; mail = null; }
+    assert.strictEqual(r.data.emailPending, true, JSON.stringify(r));
+    assert.deepStrictEqual(urls.filter((u) => !/mail\.google\.com/.test(u)), []);
+    assert.deepStrictEqual(hits, ["del-ours", "confirm"]);
+  });
+}
