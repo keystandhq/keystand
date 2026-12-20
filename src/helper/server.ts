@@ -400,7 +400,7 @@ export class Helper {
     if (!who) return null;
     const have = this.engines.get(who) ?? 1;
     if (have < need) {
-      return `this recipe needs a newer Keystand extension: it needs Keystand engine ${need}, but the extension in ${who} has engine ${have}. ` +
+      return `this recipe needs Keystand engine ${need}, but the Keystand extension in ${who} has engine ${have}: ` +
         extUpdateHow(this.devExtension(who));
     }
     return null;
