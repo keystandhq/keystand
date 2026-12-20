@@ -1,6 +1,6 @@
 // Pairing by the Copy click: only the extension's own copied line is taken, and the clipboard is cleared after.
 import { assertEquals } from "./_assert.ts";
-import { type ClipIO, tokenFromCopy } from "../../src/helper/pwclip.ts";
+import { type ClipIO, copyWaitText, tokenFromCopy } from "../../src/helper/pwclip.ts";
 
 const TOKEN = "x".repeat(43);
 const LINE = `PLAYWRIGHT_MCP_EXTENSION_TOKEN=${TOKEN}`;
@@ -50,7 +50,37 @@ Deno.test("clipboard and paste at once: the Copy click wins while the prompt wai
   const never = () => new Promise<string | null>(() => {});
   assertEquals(await tokenFromCopy("Default", (s) => void said.push(s), f.io, 2000, never), TOKEN);
   assertEquals(said.length, 1);
-  assertEquals(/Copy/.test(said[0]) && /Waiting for your click/.test(said[0]), true);
+  // what it waits for, where to click, and that a paste works too
+  assertEquals(
+    said[0].split("\n"),
+    [
+      "Keystand is waiting for you to copy the Playwright Extension's token.",
+      "A Chrome tab just opened: click Copy there (the button next to the token).",
+      "No tab? In Chrome: puzzle-piece icon > Playwright Extension > Copy (the button next to the token).",
+      "Keystand sees the copy by itself and goes on. Pasting works too, whichever comes first. (Ctrl+C to stop)",
+    ],
+  );
+});
+
+Deno.test("the prompt is told whether the clipboard is watched too, so it can say 'Or paste'", async () => {
+  const both: boolean[] = [];
+  const paste = (b: boolean) => (both.push(b), Promise.resolve(LINE));
+  await tokenFromCopy("Default", quiet, fake(["a"]).io, 2000, paste);
+  await tokenFromCopy("Default", quiet, fake([null]).io, 2000, paste);
+  assertEquals(both, [true, false]);
+});
+
+Deno.test("the wait lines: the click path when no tab opened, and a time limit only when nothing can be pasted", () => {
+  const path = "In Chrome: puzzle-piece icon > Playwright Extension > Copy (the button next to the token).";
+  assertEquals(copyWaitText(false, true, true).split("\n")[1], path);
+  assertEquals(/No tab\?/.test(copyWaitText(false, true, true)), false);
+  assertEquals(/It waits 2 minutes/.test(copyWaitText(true, true, false)), true);
+  assertEquals(/Pasting works too/.test(copyWaitText(true, true, false)), false);
+  // no clipboard: nothing is being waited for but the paste
+  assertEquals(copyWaitText(false, false, true).split("\n"), [
+    "Keystand needs the Playwright Extension's token.",
+    path,
+  ]);
 });
 
 Deno.test("clipboard and paste at once: a paste wins, and it isn't timed out", async () => {
