@@ -248,7 +248,8 @@ keystand revoke <id> --yes                           # DELETE /user/tokens/{id},
   (`reason: cloudflare_creator_needed`) naming step 1. The creator is verified with `/user/tokens/verify`, checked to
   list permission groups, delivered to the project's stores like any key as `CLOUDFLARE_TOKEN_CREATOR` (never
   `CLOUDFLARE_API_TOKEN`, so an app doesn't pick it up; changed by the maintainer 2026-12-20, it used to be the Keychain
-  only) and tracked in the ledger as site `cloudflare`, label `keystand-token-creator`, perms `api_tokens:edit`. It is
+  only) and tracked in the ledger as site `cloudflare`, label `keystand-creator` (another Cloudflare login's:
+  `keystand-creator-<Chrome profile>`; the older `keystand-token-creator` still works), perms `api_tokens:edit`. It is
   never handed out. Recommended additions to it: Account Settings Read (so `account=<name>` works and a single account
   is found) and Zone Read (so `zone=<domain>` works); without them pass ids (`account=<id>`, `zone=<zone id>`;
   `wrangler whoami` shows the account id). `keystand` (Deno) needs no ids: when the creator can't list accounts,

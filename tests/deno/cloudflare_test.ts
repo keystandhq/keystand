@@ -840,7 +840,7 @@ function twoLogins() {
 async function multiEnv() {
   const t = await Env.make();
   const two = twoLogins();
-  const cf = (o: { account?: string | null } = {}) =>
+  const cf = (o: { account?: string | null; profile?: string | null } = {}) =>
     new CF.Cloudflare(t.flow(), { fetchFn: two.fetchFn, clock: CLOCK, ...o });
   const get = (perms: string[], scope: string[], o: { account?: string | null } = {}) =>
     cf(o).get(perms, scope, { envFile: t.envPath, start: t.proj });
@@ -850,8 +850,11 @@ async function multiEnv() {
 Deno.test("cloudflare: two creators (one per login) side by side, chosen by --account, used by check/revoke", async () => {
   const { t, two, cf, get } = await multiEnv();
   assertEquals((await cf().importCreator(new Secret(two.main.creator))).status, "ok");
-  assertEquals((await cf().importCreator(new Secret(two.work.creator))).status, "ok");
-  const live = (await t.ledger()).filter((e) => e.status === "active" && e.label === CF.CREATOR_LABEL);
+  {
+    const rr = await cf().importCreator(new Secret(two.work.creator));
+    assertEquals(rr.status, "ok", rr.error);
+  }
+  const live = (await t.ledger()).filter((e) => e.status === "active" && CF.isCreatorLabel(e.label));
   assertEquals(live.map((e) => e.account).sort(), [ACCT, ACCT2].sort()); // the second login replaced nothing
   let r = await get(["r2:read"], []);
   assertEquals(r.status, "needs_human", JSON.stringify(r));
@@ -1115,7 +1118,7 @@ async function twoNamedCreators() {
   const env = await multiEnv();
   await env.cf().importCreator(new Secret(env.two.main.creator), MAIN_LOGIN);
   await env.cf().importCreator(new Secret(env.two.work.creator), WORK_LOGIN);
-  const rows = async () => (await env.t.ledger()).filter((e) => CF.CREATOR_LABELS.includes(e.label));
+  const rows = async () => (await env.t.ledger()).filter((e) => CF.isCreatorLabel(e.label));
   const mainRow = (await rows()).find((e) => e.account === MAIN_LOGIN)!;
   const workRow = (await rows()).find((e) => e.account === WORK_LOGIN)!;
   return { ...env, rows, mainRow, workRow };
@@ -1375,4 +1378,145 @@ Deno.test("`cloudflare setup` is gone; --creator is the CLI's generic step 1 for
   assert(port.includes("Deno.stdin.isTerminal()"), "--paste needs a terminal on stdin");
   const help = await Deno.readTextFile(`${ROOT}/src/cli/main.ts`);
   assert(!help.includes("cloudflare setup"));
+});
+
+// ---------- one creator per Chrome profile / Cloudflare login: --profile selects it, labels per login ----------
+const MAIN_PROFILE = "Profile 1", WORK_PROFILE = "Profile 2";
+
+/** Two logins, each with a creator made in its own Chrome profile through the (fake) browser leg. */
+async function twoProfileCreators() {
+  const env = await multiEnv();
+  const fl = env.t.flow();
+  const labels: string[] = [];
+  const browserFor = (token: string, profile: string, login: string) => async (label: string) => {
+    labels.push(label);
+    const r = await fl.importKey("cloudflare", new Secret(token), { varName: CF.CREATOR_VAR, label, account: login });
+    await fl.ledger.update(r.key_id, (x) => Object.assign(x, { profile }));
+    return r;
+  };
+  const step1 = (profile: string, browser: any) =>
+    CF.creatorStep(new CF.Cloudflare(fl, { fetchFn: env.two.fetchFn, clock: CLOCK, profile }), {
+      browser,
+      readToken: never("paste"),
+      canPrompt: false,
+      say: () => {},
+    });
+  const r1 = await step1(MAIN_PROFILE, browserFor(env.two.main.creator, MAIN_PROFILE, MAIN_LOGIN));
+  assertEquals(r1.status, "ok", JSON.stringify(r1));
+  const r2 = await step1(WORK_PROFILE, browserFor(env.two.work.creator, WORK_PROFILE, WORK_LOGIN));
+  assertEquals(r2.status, "ok", JSON.stringify(r2)); // the second login's creator is not blocked by label_taken
+  return { ...env, fl, labels, step1, browserFor, mainId: r1.key_id, workId: r2.key_id };
+}
+
+Deno.test("creators per login: the second gets its own label, decided before the create click; both stay live", async () => {
+  const { t, labels, mainId, workId } = await twoProfileCreators();
+  assertEquals(labels, ["keystand-creator", "keystand-creator-profile-2"]); // named after the profile, not a hash
+  const rows = (await t.ledger()).filter((e) => CF.isCreatorLabel(e.label));
+  assertEquals(rows.map((e) => [e.id, e.status]).sort(), [[mainId, "active"], [workId, "active"]].sort());
+  assertEquals(new Set(rows.map((e) => e.label)).size, 2); // labels stay unique per site
+  assert(CF.isCreatorRequest("cloudflare", labels[1]) && !CF.isCreatorLabel("retired-creator"));
+});
+
+Deno.test("--profile picks that profile's creator: ready without the browser, never another profile's", async () => {
+  const { step1, mainId, workId, browserFor, two, t } = await twoProfileCreators();
+  let r = await step1(WORK_PROFILE, never("browser"));
+  assertEquals([r.action, r.key_id], ["ready", workId]);
+  r = await step1(MAIN_PROFILE, never("browser"));
+  assertEquals([r.action, r.key_id], ["ready", mainId]);
+  // a third profile: never "already set up" with another profile's creator; the browser runs for it
+  let ran = 0;
+  r = await step1("Profile 3", (label: string) => {
+    ran++;
+    return browserFor(two.main.creator + "x", "Profile 3", "third@example.com")(label);
+  });
+  assertEquals(ran, 1);
+  const live = (await t.ledger()).filter((e) => e.status === "active" && CF.isCreatorLabel(e.label)).map((e) => e.id);
+  assert(live.includes(mainId) && live.includes(workId), "another profile's creator was retired");
+});
+
+Deno.test("a profile's dead creator is replaced; only that one is retired, never another login's", async () => {
+  const { step1, mainId, workId, browserFor, two, t } = await twoProfileCreators();
+  two.work.creator = "cfc_rotated_" + uuid(); // the work login's creator no longer verifies
+  const fresh = two.work.creator;
+  const r = await step1(WORK_PROFILE, browserFor(fresh, WORK_PROFILE, WORK_LOGIN));
+  assertEquals(r.status, "ok", JSON.stringify(r));
+  const byId = Object.fromEntries((await t.ledger()).map((e) => [e.id, e]));
+  assertEquals(byId[mainId].status, "active"); // the other login's creator is untouched
+  assertEquals(byId[workId].status, "replaced");
+  assertEquals(byId[r.key_id].status, "active");
+});
+
+Deno.test("step 2 with --profile uses that login's creator; a profile with none is needs_human naming it, no fallback", async () => {
+  const { t, two } = await twoProfileCreators();
+  const get = (profile: string) =>
+    CF.cliGet(t.flow(), {
+      ...base(t),
+      perms: ["r2:read"],
+      profile,
+      fetchFn: two.fetchFn,
+      browser: never("browser"),
+      canPrompt: false,
+    });
+  let r = await get(WORK_PROFILE);
+  assertEquals(r.status, "ok", JSON.stringify(r));
+  assertEquals([two.main.created().length, two.work.created().length], [0, 1]);
+  r = await get("Profile 9");
+  assertEquals([r.status, r.reason], ["needs_human", CF.CREATOR_NEEDED], JSON.stringify(r));
+  assert(r.human.action.includes("Chrome profile Profile 9") && r.human.action.includes("2 for other logins"));
+  assertEquals(r.human.then, "keystand get cloudflare --creator --profile Profile 9");
+  assertEquals([two.main.created().length, two.work.created().length], [0, 1]);
+});
+
+Deno.test("creator labels: decent names from the profile, never an email or an id; the old names keep working", async () => {
+  const L = await import("../../src/core/labels.ts");
+  assertEquals(L.check("keystand-creator-profile-7"), "keystand-creator-profile-7"); // a profile name, not a key
+  assertEquals(
+    ["Rory", "Profile 7", "Work Profile (2)", "me@example.com", ACCT, ""].map(L.creatorSlug),
+    ["rory", "profile-7", "work-profile-2", null, null, null],
+  );
+  for (const l of ["keystand-creator", "keystand-creator-rory", "keystand-token-creator", "keyrack-token-creator"]) {
+    assert(CF.isCreatorLabel(l), l);
+  }
+  assert(!CF.isCreatorLabel("keystand-creator-" + "a".repeat(24)) && !CF.isCreatorLabel("my-key"));
+  // eve's creator from before, under keystand-token-creator: still used, never retired by another login's step 1
+  const env = await multiEnv();
+  const fl = env.t.flow();
+  const old = await fl.importKey("cloudflare", new Secret(env.two.main.creator), {
+    varName: CF.CREATOR_VAR,
+    label: "keystand-token-creator",
+    account: MAIN_LOGIN,
+  });
+  await fl.ledger.update(old.key_id, (x) => Object.assign(x, { profile: "Eve" }));
+  let made = "";
+  const r = await CF.creatorStep(
+    new CF.Cloudflare(fl, { fetchFn: env.two.fetchFn, clock: CLOCK, profile: "me@example.com" }),
+    {
+      browser: async (label: string) => {
+        made = label;
+        const k = await fl.importKey("cloudflare", new Secret(env.two.work.creator), {
+          varName: CF.CREATOR_VAR,
+          label,
+          account: WORK_LOGIN,
+        });
+        await fl.ledger.update(k.key_id, (x) => Object.assign(x, { profile: "me@example.com" }));
+        return k;
+      },
+      readToken: never("paste"),
+      canPrompt: false,
+      say: () => {},
+    },
+  );
+  assertEquals(r.status, "ok", JSON.stringify(r));
+  assertEquals(made, "keystand-creator-2"); // the profile is an email: never in the label
+  assertEquals((await fl.ledger.get(old.key_id))?.status, "active");
+  const eve = await CF.cliGet(env.t.flow(), {
+    ...base(env.t),
+    perms: ["r2:read"],
+    profile: "Eve",
+    fetchFn: env.two.fetchFn,
+    browser: never("browser"),
+    canPrompt: false,
+  });
+  assertEquals(eve.status, "ok", JSON.stringify(eve));
+  assertEquals([env.two.main.created().length, env.two.work.created().length], [1, 0]);
 });

@@ -238,21 +238,26 @@ to its id). A failed facts write -> `pending` `{"op": "facts", "store", "loc"}`;
   Keychain safety net), under its own variable. It is never handed out (no request returns it; no value in the ledger or
   output); step 2 reads it back from its stores by ledger pointer, in memory only. Mint once, no automatic retry.
 - Cloudflare (`cliGet` in `src/helper/apimint/cloudflare.ts`). Step 1: `get cloudflare --creator` (alias
-  `--label keystand-token-creator`; `creatorStep`): a working creator for this login is kept; else the browser recipe,
-  as `CLOUDFLARE_TOKEN_CREATOR` (never `CLOUDFLARE_API_TOKEN`, so an app never picks it up); its account ids are
-  recorded. `--paste` without a terminal on stdin: `reason: "paste_needs_tty"`, nothing read.
-  `keystand cloudflare
-  setup` was removed (2026-12-20). Step 2 (`runGet`): perms/scope → permission groups (live list
-  via the creator, cached in `~/.keystand/cloudflare.json`) → policies → `POST /user/tokens` as the `mint` callable of
-  `Flow.get` → read back `GET /user/tokens/{id}` → ledger `perms` (canonical aliases or `cf:<slug>`), `scope`
-  (`account=<id[:8]>`, `zone`, `bucket`), `permsSource: "cloudflare-api"`, `apiMinted: "cloudflare"`,
-  `cloudflare: {tokenId, accountId, zoneId, policies, ip, expiresOn}`, `validUntil`. Recipe field
-  `apiMint: "cloudflare"` (lint: only that value) routes another site here.
-- The token creator: ledger label `keystand-token-creator` (creators set up before the renames keep
-  `keyrack-token-creator` / `keygal-token-creator`, still recognised), perms `api_tokens:edit`. A request with that
-  label (or `--creator`) never mints an API token. Any permission can be asked for in step 2, including user-level
-  groups (API Tokens, memberships) and `--preset master` (every permission group on the account and the creator's user):
-  how powerful the user's own token is, is the user's call (decided 2026-12-09).
+  `--label keystand-creator`; `creatorStep`): a working creator for this login (`--account`, `--profile`: strict, never
+  another login's) is kept; else the browser recipe, as `CLOUDFLARE_TOKEN_CREATOR` (never `CLOUDFLARE_API_TOKEN`, so an
+  app never picks it up); its account ids are recorded. `--paste` without a terminal on stdin:
+  `reason: "paste_needs_tty"`, nothing read. `keystand cloudflare
+  setup` was removed (2026-12-20). Step 2 (`runGet`):
+  perms/scope → permission groups (live list via the creator, cached in `~/.keystand/cloudflare.json`) → policies →
+  `POST /user/tokens` as the `mint` callable of `Flow.get` → read back `GET /user/tokens/{id}` → ledger `perms`
+  (canonical aliases or `cf:<slug>`), `scope` (`account=<id[:8]>`, `zone`, `bucket`), `permsSource: "cloudflare-api"`,
+  `apiMinted: "cloudflare"`, `cloudflare: {tokenId, accountId, zoneId, policies, ip, expiresOn}`, `validUntil`. Recipe
+  field `apiMint: "cloudflare"` (lint: only that value) routes another site here.
+- The token creator: one per Cloudflare login / Chrome profile. Ledger label (decided 2026-12-20 by the maintainer:
+  "have some decent naming"; decided before the create click, unique on the site) `keystand-creator` for the first;
+  another login's is `keystand-creator-<profile>` (the Chrome profile's name lowercased to `[a-z0-9-]`, e.g.
+  `keystand-creator-profile-7`; never an email or account id), `-2`, `-3` when taken. Older creators keep
+  `keystand-token-creator` / `keyrack-token-creator` / `keygal-token-creator`, still recognised. `--profile` and
+  `--account` select a creator strictly in both steps: another login's creator is never reused, used or retired (step 2
+  with none for that login is `needs_human` naming it). Perms `api_tokens:edit`. A request with that label (or
+  `--creator`) never mints an API token. Any permission can be asked for in step 2, including user-level groups (API
+  Tokens, memberships) and `--preset master` (every permission group on the account and the creator's user): how
+  powerful the user's own token is, is the user's call (decided 2026-12-09).
 - `check` uses `/user/tokens/verify`; `perms <id> --verify` re-reads; `revoke` uses `DELETE /user/tokens/{id}` then
   `Flow.cleanup` (also the `derivedFrom` S3 entries). `--format s3`: token to the recovery store only,
   `R2_ACCESS_KEY_ID` (token id) + `R2_SECRET_ACCESS_KEY` (sha256 hex) as two linked entries without perms.

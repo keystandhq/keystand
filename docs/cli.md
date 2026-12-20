@@ -239,12 +239,15 @@ keystand get <site> --creator [--paste] [--account LOGIN]
                                      # never handed out. --paste: a person gives it at a hidden prompt instead (stdin
                                      # must be a terminal; otherwise needs_human, reason paste_needs_tty, nothing
                                      # read). Today only cloudflare has one; any other site answers an error.
-keystand get cloudflare --creator [--account LOGIN|ACCOUNT] [--paste]
+keystand get cloudflare --creator [--account LOGIN|ACCOUNT] [--profile P] [--paste]
                                      # step 1: Keystand's token creator (User > API Tokens > Edit), one per Cloudflare
                                      # login, as CLOUDFLARE_TOKEN_CREATOR (never CLOUDFLARE_API_TOKEN, so an app never
                                      # picks it up); records its account ids (a creator that can't list them: read
                                      # from dash.cloudflare.com in its Chrome profile). `--label
-                                     # keystand-token-creator` is an alias of --creator
+                                     # keystand-creator` is an alias of --creator. One creator per login / Chrome
+                                     # profile: --profile and --account pick it (strict, both steps). Its label:
+                                     # keystand-creator, or keystand-creator-<profile> for another login (never an
+                                     # email or id); older keystand-token-creator ones keep working
 keystand get cloudflare [--preset wrangler | --perm p,...] [--scope account=,zone=,ttl=,ip=] [--label L]
                        [--account LOGIN|ACCOUNT]
                                      # step 2, through the API (no browser). No creator for that login: needs_human,

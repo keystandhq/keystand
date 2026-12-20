@@ -398,7 +398,7 @@ export function canPromptHere(): boolean {
 }
 
 /** `keystand get cloudflare ...` (src/helper/apimint/cloudflare.ts cliGet), two explicit steps: `--creator` (or
- * `--label keystand-token-creator`) makes or checks the token creator through the browser recipe (or `--paste`, a
+ * `--label keystand-creator`) makes or checks the token creator through the browser recipe (or `--paste`, a
  * person at a terminal), delivered to the project's stores like any key; anything else mints through the API with it
  * and never opens a browser (no creator: needs_human with the step-1 command). */
 export async function cloudflareGet(
@@ -412,12 +412,12 @@ export async function cloudflareGet(
   const account = str(f, "--account");
   const prof = str(f, "--profile") ?? env("PROFILE") ?? null;
   const envFile = str(f, "--env") ?? ".env";
-  const browser = async () =>
+  const browser = async (label: string) =>
     await requestGet(c, fl, cf.SITE, {
       env: envFile, // requestGet resolves it, as for any get
       var: cf.CREATOR_VAR, // never CLOUDFLARE_API_TOKEN: an app must not pick the creator up
       to: str(f, "--to"), // the project's stores, like any key
-      label: cf.CREATOR_LABEL,
+      label, // decided before the create click: one creator per Cloudflare login, each with its own label
       profile: prof,
       ...(account && account.includes("@") ? { account } : {}), // a login routes the Chrome profile
     }, true);
@@ -434,7 +434,7 @@ export async function cloudflareGet(
     keyId: o.keyId,
     format: str(f, "--format"),
     account, // one token creator per Cloudflare login
-    hints: [prof],
+    profile: prof, // strict: a creator is one Chrome profile's / login's, never another's
     preset: str(f, "--preset"), // no --perm and no --preset: the wrangler preset
     // a creator that can't list accounts: read the account id from dash.cloudflare.com in its Chrome profile
     detectAccounts: cloudflareDetector(c, prof),

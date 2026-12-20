@@ -16,7 +16,8 @@ export function check(label: unknown): string {
       }: letters, digits, . _ - (max 128 chars), starting with a letter or digit, like prod or ci-runner`,
     );
   }
-  if (looksSecret(label)) {
+  // a creator label's suffix is a cleaned profile name of at most 23 characters, never key-shaped (isCreatorLabel)
+  if (looksSecret(label) && !(label.startsWith("keystand-creator-") && isCreatorLabel(label))) {
     throw new LabelError("invalid label: it looks like a key or an email; use a short name like prod or ci-runner");
   }
   return label;
@@ -246,4 +247,23 @@ export function snake(label: string): string {
   let t = label.toLowerCase().replace(/[^a-z0-9_]+/g, "_").replace(/^_+(?=_)/, "").slice(0, 64);
   if (!/^[a-z_]/.test(t)) t = "k_" + t;
   return t.slice(0, 64);
+}
+
+/** Keystand's Cloudflare token creator (decided 2026-12-20 by the maintainer: "have some decent naming"): the first
+ * is `keystand-creator`; one for another Cloudflare login is `keystand-creator-<profile>` (the Chrome profile's name,
+ * lowercased, [a-z0-9-], never an email or account id), then `-2`, `-3` if taken. The names from before
+ * (keystand-/keyrack-/keygal-token-creator) stay recognised. The suffix is at most 23 characters, so it can never be
+ * key-shaped (KEY_RE wants 24+). */
+export const CREATOR_LABEL_RE =
+  /^((keystand|keyrack|keygal)-token-creator|keystand-creator(-[a-z0-9]+(?:-[a-z0-9]+)*)?)$/;
+export const isCreatorLabel = (label: unknown): boolean =>
+  typeof label === "string" && CREATOR_LABEL_RE.test(label) &&
+  (!label.startsWith("keystand-creator-") || label.length - "keystand-creator-".length <= 23);
+
+/** A Chrome profile's name as a creator label suffix: lowercased, runs of other characters to "-", at most 20
+ * characters (room for "-2"); null for an email, a long hex id, or nothing left. */
+export function creatorSlug(profile: string | null | undefined): string | null {
+  if (!profile || profile.includes("@") || /[0-9a-f]{16,}/i.test(profile)) return null;
+  const s = profile.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 20).replace(/-+$/, "");
+  return s || null;
 }

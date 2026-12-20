@@ -10,6 +10,7 @@ import { hasKeyParts } from "../core/recipe/parts.ts";
 import * as fs from "../core/fs.ts";
 import { join, resolve as resolvePath } from "../core/path.ts";
 import { valid } from "../core/idents.ts";
+import { isCreatorLabel } from "../core/labels.ts";
 import * as facts from "../core/facts.ts";
 import { type Flow, human, Project, projectRoot } from "./flow.ts";
 import { InvalidIdent, NotSupported, now, StoreError } from "./stores/base.ts";
@@ -164,7 +165,7 @@ export class Rotator {
 
   refuse(e: any): string | null {
     if (!e) return "no such key";
-    if (["keystand-token-creator", "keyrack-token-creator", "keygal-token-creator"].includes(e.label)) {
+    if (isCreatorLabel(e.label)) {
       return "that is Keystand's Cloudflare token creator; rotate it in the Cloudflare dashboard, then " +
         "`keystand get cloudflare --creator`";
     }

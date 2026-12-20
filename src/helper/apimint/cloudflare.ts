@@ -56,13 +56,26 @@ import { InvalidIdent, now, Secret, StoreError, valid } from "../stores/base.ts"
 import { redact } from "../stores/runner.ts";
 import { checkEnvPath, writeEnv } from "../stores/env_file.ts";
 import { KEY_RE } from "../../core/patterns.ts";
-import { defaultLabel } from "../../core/labels.ts";
+import {
+  check as checkLabel,
+  creatorSlug,
+  defaultLabel,
+  isCreatorLabel,
+  isLive,
+  nameClash,
+} from "../../core/labels.ts";
 import { type Entry, type Flow, human, MintFailed, Project, result, setOn, type Target } from "../flow.ts";
 
 export const SITE = "cloudflare";
 export const API_MINT = "cloudflare"; // recipe field `apiMint: "cloudflare"` routes perm requests here
-export const CREATOR_LABEL = "keystand-token-creator";
-export const CREATOR_LABELS = [CREATOR_LABEL, "keyrack-token-creator", "keygal-token-creator"]; // + labels from before the renames
+export const CREATOR_LABEL = "keystand-creator";
+export const CREATOR_LABELS = [
+  CREATOR_LABEL,
+  "keystand-token-creator",
+  "keyrack-token-creator",
+  "keygal-token-creator",
+]; // + labels from before
+export { isCreatorLabel }; // also keystand-creator-<profile>: another Cloudflare login's creator
 export const CREATOR_PERMS = ["api_tokens:edit"];
 export const CREATOR_VAR = "CLOUDFLARE_TOKEN_CREATOR";
 export const DEFAULT_VAR = "CLOUDFLARE_API_TOKEN"; // what wrangler and the Cloudflare SDKs read
@@ -671,7 +684,7 @@ export function cleanAccounts(raw: unknown): Array<{ id: string; name: string }>
 
 /** Is this `get` minting Keystand's Cloudflare token creator? Its variable is always CREATOR_VAR. */
 export function isCreatorRequest(site: string, label: unknown): boolean {
-  return site === SITE && typeof label === "string" && CREATOR_LABELS.includes(label);
+  return site === SITE && isCreatorLabel(label);
 }
 export const CREATOR_NOTE = "the Cloudflare token creator went to this project's stores like any key, as " +
   `${CREATOR_VAR} (never CLOUDFLARE_API_TOKEN, so an app doesn't pick it up); Keystand never prints it`;
@@ -740,7 +753,9 @@ export class Cloudflare {
   readonly cachePath: string;
   /** --account: the creator's Cloudflare login, Chrome profile or one of its Cloudflare accounts (strict) */
   readonly want: string | null;
-  /** soft choices when several creators exist: --scope account=, the routed Chrome profile */
+  /** --profile: the Chrome profile whose Cloudflare login the creator belongs to (strict: never another's) */
+  readonly profile: string | null;
+  /** soft choices when several creators exist: --scope account= */
   hints: Array<string | null>;
   /** the creator entry in use (set by creator() / creatorFor()) */
   current: Entry | null = null;
@@ -751,6 +766,7 @@ export class Cloudflare {
     fetchFn?: FetchFn | null;
     clock?: (() => Date) | null;
     account?: string | null;
+    profile?: string | null;
     hints?: Array<string | null>;
     detectAccounts?: DetectAccounts | null;
   } = {}) {
@@ -760,6 +776,7 @@ export class Cloudflare {
     this.clock = o.clock ?? (() => new Date());
     this.cachePath = join(fl.home, "cloudflare.json");
     this.want = o.account ? o.account.trim() : null;
+    this.profile = o.profile ? o.profile.trim() : null;
     this.hints = o.hints ?? [];
   }
 
@@ -778,9 +795,44 @@ export class Cloudflare {
   }
 
   // -- creator: one per Cloudflare login (or Chrome profile); chosen by --account, never "the newest one" --
+  /** Is this creator another Chrome profile's (or another Cloudflare login's)? A creator belongs to one login: one
+   * made or pasted under another profile, or recorded for another login, is never reused, chosen or retired. */
+  foreign(e: Entry, profile: string | null = this.profile, login: string | null = null): boolean {
+    const lc = (v: unknown) => (typeof v === "string" ? v.trim().toLowerCase() : "");
+    if (profile && lc(e.profile) !== lc(profile)) return true;
+    if (login && login.includes("@") && lc(e.account).includes("@") && lc(e.account) !== lc(login)) return true;
+    return false;
+  }
+
+  /** The label a new creator gets, decided before the create click (decided 2026-12-20 by the maintainer): the first
+   * creator is `keystand-creator`; with another login's creator live, `keystand-creator-<profile>` (the Chrome
+   * profile's name, cleaned; never an email or account id), else `keystand-creator-2`; `-2`, `-3` when taken. Labels
+   * are unique per site (labels.ts). */
+  async creatorLabelFor(login: string | null, profile: string | null): Promise<string> {
+    const known = await this.fl.ledger.load();
+    const free = (l: string) => {
+      if (known.some((x) => isLive(x) && x.site === SITE && x.label === l) || nameClash(known, SITE, l, false)) {
+        return false;
+      }
+      try {
+        checkLabel(l);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    const others = (await this.liveCreators()).filter((e) => this.foreign(e, profile, login));
+    if (!others.length && free(CREATOR_LABEL)) return CREATOR_LABEL;
+    const slug = creatorSlug(profile);
+    const base = slug ? `${CREATOR_LABEL}-${slug}` : CREATOR_LABEL;
+    if (slug && free(base)) return base;
+    for (let n = 2; n < 100; n++) if (free(`${base}-${n}`)) return `${base}-${n}`;
+    throw new CFError("couldn't find a free label for a new token creator");
+  }
+
   async liveCreators(): Promise<Entry[]> {
     return (await this.fl.ledger.load()).filter((e) =>
-      e?.site === SITE && CREATOR_LABELS.includes(e.label) && e.status === "active"
+      e?.site === SITE && isCreatorLabel(e.label) && e.status === "active"
     );
   }
 
@@ -788,7 +840,7 @@ export class Cloudflare {
    * Nothing named: the only one, else the one a hint names (--scope account=, the Chrome profile); several and
    * nothing chooses -> CFError needs_human with the candidates. */
   async creatorEntry(want: string | null = this.want, hints: Array<string | null> = this.hints): Promise<Entry | null> {
-    const live = await this.liveCreators();
+    const live = (await this.liveCreators()).filter((e) => !this.foreign(e, this.profile, want));
     if (want) return newestOf(live.filter((e) => creatorNames(e).includes(want.trim().toLowerCase())));
     if (live.length <= 1) return live[0] ?? null;
     for (const h of hints) {
@@ -799,7 +851,7 @@ export class Cloudflare {
     throw new CFError(
       "several Cloudflare token creators (one per Cloudflare login): " +
         live.map((e) => `${e.id} (${creatorNames(e).slice(1, 4).join(", ") || "no account recorded"})`).join("; ") +
-        "; say which with --account <login or Cloudflare account>",
+        "; say which with --account <login or Cloudflare account> or --profile <Chrome profile>",
       "needs_human",
       "keystand get cloudflare --account <login or Cloudflare account> ...",
     );
@@ -866,12 +918,12 @@ export class Cloudflare {
       e = await this.creatorEntry();
     }
     if (!e) {
+      const others = (await this.liveCreators()).length;
       throw new CFError(
-        this.want
-          ? `Keystand has no Cloudflare token-creator token for ${this.want} yet`
-          : "Keystand has no Cloudflare token-creator token yet",
+        `Keystand has no Cloudflare token-creator token${forWhom(this.want, this.profile)} yet` +
+          (others ? ` (it has ${others} for other logins, and never uses another login's creator)` : ""),
         "needs_human",
-        creatorCommand(this.want),
+        creatorCommand(this.want, false, this.profile),
       );
     }
     return await this.clientOf(e);
@@ -901,14 +953,14 @@ export class Cloudflare {
       throw new CFError(
         `the token-creator token couldn't be read from its store (${x.message})`,
         "needs_human",
-        creatorCommand(this.want),
+        creatorCommand(this.want, false, this.profile),
       );
     }
     if (tok === null) {
       throw new CFError(
         `the token-creator token isn't readable from any store (keystand where ${e.id})`,
         "needs_human",
-        creatorCommand(this.want),
+        creatorCommand(this.want, false, this.profile),
       );
     }
     return new Client(tok, this.fetchFn);
@@ -1290,7 +1342,7 @@ export class Cloudflare {
       if (!valid("var", v)) return result("error", { site: SITE, error: `variable name ${v} isn't allowed` });
     }
     const label = o.label ?? null;
-    if (label !== null && CREATOR_LABELS.includes(label)) {
+    if (label !== null && isCreatorLabel(label)) {
       return result("error", { site: SITE, error: `${label} is reserved for the token creator` });
     }
     const minted: { id?: string; tok?: Record<string, any> } = {};
@@ -1533,7 +1585,7 @@ export class Cloudflare {
           `keystand revoke ${e.derivedFrom} --yes`,
       });
     }
-    if (CREATOR_LABELS.includes(e.label)) {
+    if (isCreatorLabel(e.label)) {
       return result("error", {
         site: SITE,
         entry: e,
@@ -1609,13 +1661,13 @@ export class Cloudflare {
       start: where.start ?? null,
       envFile: where.envFile ?? null,
       varName: CREATOR_VAR,
-      label: (await this.liveCreators()).length ? null : CREATOR_LABEL, // set below: one creator per login
+      label: await this.creatorLabelFor(want, this.profile), // one creator per login, each with its own label
       perms: CREATOR_PERMS,
       scope: {},
     });
     if (res.key_id) {
       const fields: Entry = {
-        label: CREATOR_LABEL,
+        ...(this.profile ? { profile: this.profile } : {}),
         cloudflare: {
           tokenId: HEX32.test(pyStr(v.id || "")) ? v.id : null,
           expiresOn: v.expires_on ?? null,
@@ -1646,7 +1698,10 @@ export class Cloudflare {
     exclude: string | null = null,
   ): Promise<Entry | null> {
     await this.learnAccounts();
-    const live = (await this.liveCreators()).filter((e) => e.id !== exclude);
+    const made = exclude ? await this.fl.ledger.get(exclude) : null;
+    const live = (await this.liveCreators()).filter((e) =>
+      e.id !== exclude && !this.foreign(e, this.profile ?? made?.profile ?? null, want ?? made?.account ?? null)
+    );
     if (want) {
       const hit = newestOf(live.filter((e) => creatorNames(e).includes(want)));
       if (hit) return hit;
@@ -1674,7 +1729,7 @@ export class Cloudflare {
   async retire(old: Entry): Promise<void> {
     await this.fl.ledger.update(
       old.id,
-      (x) => Object.assign(x, { label: CREATOR_LABEL + "-old", status: "replaced" }),
+      (x) => Object.assign(x, { label: "retired-creator", status: "replaced" }),
     );
   }
 
@@ -1746,7 +1801,7 @@ delete the tokens you ask for; it is kept in your stores like any key and is nev
 /** Should this `get` go through the Cloudflare API module instead of the browser recipe? Everything for cloudflare
  * except the token creator itself (the browser recipe mints that). */
 export function routesToApi(site: string, recipe: any = null, label: string | null = null): boolean {
-  return (site === SITE || recipe?.apiMint === API_MINT) && !CREATOR_LABELS.includes(label as string);
+  return (site === SITE || recipe?.apiMint === API_MINT) && !isCreatorLabel(label);
 }
 
 // ---------- CLI glue (the CLI calls these) ----------
@@ -1776,7 +1831,9 @@ export async function runGet(fl: Flow, o: {
   reuseOnly?: boolean;
   /** --account: which token creator (one per Cloudflare login) */
   account?: string | null;
-  /** soft choices among several creators: the Chrome profile, the old token's creator */
+  /** --profile: the Chrome profile whose login's creator is used (strict: never another login's) */
+  profile?: string | null;
+  /** soft choices among several creators: --scope account=, the old token's creator */
   hints?: Array<string | null>;
   /** --preset NAME (default: wrangler when no --perm) */
   preset?: string | null;
@@ -1791,6 +1848,7 @@ export async function runGet(fl: Flow, o: {
       fetchFn: o.fetchFn,
       clock: o.clock,
       account: o.account,
+      profile: o.profile,
       hints: o.hints,
       detectAccounts: o.detectAccounts,
     }).get(
@@ -1824,7 +1882,8 @@ export async function runGet(fl: Flow, o: {
  * show the steps and read the token at the hidden prompt, only when canPrompt (a person at a terminal); without one,
  * needs_human with reason CREATOR_NEEDED / PASTE_NEEDS_TTY and the exact next command. Returns keystand.result/1. */
 export async function creatorStep(cf: Cloudflare, o: {
-  browser?: (() => Promise<Record<string, any> | null>) | null;
+  /** the browser recipe's run for a creator with this label (decided before the create click) */
+  browser?: ((label: string) => Promise<Record<string, any> | null>) | null;
   paste?: boolean;
   account?: string | null;
   readToken: () => Promise<Secret | null>;
@@ -1837,7 +1896,7 @@ export async function creatorStep(cf: Cloudflare, o: {
 }): Promise<Record<string, any>> {
   const { say, account = null, paste = false, browser = null, canPrompt = true } = o;
   const want = account ? account.trim().toLowerCase() : null;
-  if (paste && !canPrompt) return pasteNeedsTty(account);
+  if (paste && !canPrompt) return pasteNeedsTty(account, cf.profile);
   let e: Entry | null;
   try { // one creator per Cloudflare login: --account picks it (several and none named: needs_human)
     e = await cf.creatorEntry(want, []);
@@ -1876,7 +1935,9 @@ export async function creatorStep(cf: Cloudflare, o: {
   }
   if (browser && !paste) {
     const before = new Set((await cf.liveCreators()).map((x) => x.id));
-    const res = (await browser()) ?? {};
+    // its own label, decided before the create click: another login's creator may hold keystand-token-creator
+    const label = await cf.creatorLabelFor(want, cf.profile);
+    const res = (await browser(label)) ?? {};
     if (["ok", "partial"].includes(res.status) && res.key_id && before.has(res.key_id) && res.key_id !== e?.id) {
       // a creator belongs to one Cloudflare login: never adopt, re-record or retire another login's creator
       return result("error", {
@@ -1894,9 +1955,11 @@ export async function creatorStep(cf: Cloudflare, o: {
         }
         const listed = await listAccounts(cf.client(tok));
         const made = await cf.fl.ledger.get(kid);
-        const old = e ?? await cf.replaces(made?.account ? String(made.account).toLowerCase() : want, listed, kid);
+        let old = e ?? await cf.replaces(made?.account ? String(made.account).toLowerCase() : want, listed, kid);
+        // never retire another login's (or another Chrome profile's) creator
+        if (old && cf.foreign(old, made?.profile ?? cf.profile, made?.account ?? want)) old = null;
         await cf.fl.ledger.update(kid, (x) => {
-          x.label = CREATOR_LABEL;
+          if (!isCreatorLabel(x.label)) x.label = label;
           setOn(x, CREATOR_PERMS, {}, "recipe", now());
           if (listed.length) x.cloudflare = { ...(isObj(x.cloudflare) ? x.cloudflare : {}), accounts: listed };
         });
@@ -1917,18 +1980,18 @@ export async function creatorStep(cf: Cloudflare, o: {
       } catch (x) {
         if (!(x instanceof CFError)) throw x;
         await cf.fl.ledger.update(kid, (x) => {
-          x.label = CREATOR_LABEL;
+          if (!isCreatorLabel(x.label)) x.label = label;
           setOn(x, CREATOR_PERMS, {}, "recipe", now());
         });
         say(`browser setup made a token, but: ${x.message}`);
       }
     } else {
       const why = res.error || res.human?.action || "no token";
-      if (!canPrompt) return creatorNeeded(account, res);
+      if (!canPrompt) return creatorNeeded(account, res, cf.profile);
       say(`couldn't make the token creator in the browser (${why}); paste one instead`);
     }
   }
-  if (!canPrompt) return creatorNeeded(account, null);
+  if (!canPrompt) return creatorNeeded(account, null, cf.profile);
   say(SETUP_STEPS.trimEnd());
   const tok = await o.readToken();
   if (!tok || !tok.truthy) return result("error", { site: SITE, error: "no token given" });
@@ -1955,17 +2018,25 @@ export const CREATOR_NEEDED = "cloudflare_creator_needed";
 export const PASTE_NEEDS_TTY = "paste_needs_tty";
 
 /** Step 1, the command that makes (or checks) the token creator; `--account` when one was named. */
-export function creatorCommand(account: string | null = null, paste = false): string {
-  return `keystand get cloudflare --creator${account ? ` --account ${account}` : ""}` + (paste ? " --paste" : "");
+export function creatorCommand(account: string | null = null, paste = false, profile: string | null = null): string {
+  return `keystand get cloudflare --creator${account ? ` --account ${account}` : ""}` +
+    (profile ? ` --profile ${profile}` : "") + (paste ? " --paste" : "");
 }
 
-function pasteNeedsTty(account: string | null): Record<string, any> {
+/** " for <login>" / " for Chrome profile <p>" / "" (whose creator a message is about). */
+export function forWhom(account: string | null, profile: string | null): string {
+  if (account && profile) return ` for ${account} (Chrome profile ${profile})`;
+  if (account) return ` for ${account}`;
+  return profile ? ` for Chrome profile ${profile}` : "";
+}
+
+function pasteNeedsTty(account: string | null, profile: string | null = null): Record<string, any> {
   return {
     ...result("needs_human", {
       site: SITE,
       human: human(
         "--paste reads the token creator at a hidden prompt: only a person at a terminal can give it",
-        creatorCommand(account, true),
+        creatorCommand(account, true, profile),
       ),
       notes: ["nothing was made or stored"],
     }),
@@ -1975,8 +2046,12 @@ function pasteNeedsTty(account: string | null): Record<string, any> {
 
 /** Step 1 didn't make a creator (the browser leg made nothing and nobody can be asked to paste one). The browser's
  * own needs_human (a sign-in, an approval) is kept; the reason and the exact next command are added. */
-function creatorNeeded(account: string | null, browserRes: Record<string, any> | null): Record<string, any> {
-  const then = creatorCommand(account);
+function creatorNeeded(
+  account: string | null,
+  browserRes: Record<string, any> | null,
+  profile: string | null = null,
+): Record<string, any> {
+  const then = creatorCommand(account, false, profile);
   const base = browserRes && browserRes.status === "needs_human" && browserRes.human
     ? { ...browserRes, key_id: null, hint: null, human: { ...browserRes.human, then: browserRes.human.then ?? then } }
     : result("needs_human", {
@@ -1984,7 +2059,9 @@ function creatorNeeded(account: string | null, browserRes: Record<string, any> |
       human: human(
         "Keystand couldn't make its Cloudflare token creator in the browser" +
           (browserRes?.error ? ` (${browserRes.error})` : "") +
-          `; run \`${then}\` again, or a person runs \`${creatorCommand(account, true)}\` at a terminal to paste one`,
+          `; run \`${then}\` again, or a person runs \`${
+            creatorCommand(account, true, profile)
+          }\` at a terminal to paste one`,
         then,
       ),
     });
@@ -1992,14 +2069,15 @@ function creatorNeeded(account: string | null, browserRes: Record<string, any> |
 }
 
 /** Step 2 with no creator for this login: never a browser; the exact step-1 command. */
-function noCreator(account: string | null): Record<string, any> {
+function noCreator(account: string | null, profile: string | null, others: number): Record<string, any> {
   return {
     ...result("needs_human", {
       site: SITE,
       human: human(
-        `Keystand has no Cloudflare token creator${account ? ` for ${account}` : ""} yet: make it first ` +
-          "(the browser; it goes to this project's stores like any key), then run this command again",
-        creatorCommand(account),
+        `Keystand has no Cloudflare token creator${forWhom(account, profile)} yet` +
+          (others ? ` (it has ${others} for other logins, and never uses another login's creator)` : "") +
+          ": make it first (the browser; it goes to this project's stores like any key), then run this command again",
+        creatorCommand(account, false, profile),
       ),
       notes: ["nothing was made"],
     }),
@@ -2017,19 +2095,20 @@ export async function cliGet(
   fl: Flow,
   o: Parameters<typeof runGet>[1] & {
     creator?: boolean;
-    browser?: (() => Promise<Record<string, any> | null>) | null;
+    browser?: ((label: string) => Promise<Record<string, any> | null>) | null;
     paste?: boolean;
     readToken?: (() => Promise<Secret | null>) | null;
     say?: (m: string) => void;
     canPrompt?: boolean;
   },
 ): Promise<Record<string, any>> {
-  const creatorStepOnly = !!o.creator || CREATOR_LABELS.includes(o.label as string);
+  const creatorStepOnly = !!o.creator || isCreatorLabel(o.label);
   const canPrompt = !!o.canPrompt && !!o.readToken;
   const cf = new Cloudflare(fl, {
     fetchFn: o.fetchFn,
     clock: o.clock,
     account: o.account,
+    profile: o.profile,
     hints: o.hints,
     detectAccounts: o.detectAccounts,
   });
@@ -2037,7 +2116,7 @@ export async function cliGet(
     if (o.paste) {
       return result("error", {
         site: SITE,
-        error: `--paste gives Keystand its token creator: ${creatorCommand(o.account ?? null, true)}`,
+        error: `--paste gives Keystand its token creator: ${creatorCommand(o.account ?? null, true, cf.profile)}`,
       });
     }
     let e: Entry | null;
@@ -2051,7 +2130,7 @@ export async function cliGet(
       if (x instanceof CFError) return asResult(x);
       throw x;
     }
-    if (!e) return noCreator(o.account ?? null);
+    if (!e) return noCreator(o.account ?? null, cf.profile, (await cf.liveCreators()).length);
     // the creator is read back from its stores by ledger pointer: a project .env needs this project to find it
     if (!fl.here && o.cwd) {
       const env = o.env === undefined ? ".env" : o.env;
@@ -2059,7 +2138,7 @@ export async function cliGet(
     }
     return await runGet(fl, o); // step 2: the API only, no browser
   }
-  if (o.label && !CREATOR_LABELS.includes(o.label)) {
+  if (o.label && !isCreatorLabel(o.label)) {
     return result("error", { site: SITE, error: "--creator takes no --label (the creator is labelled by Keystand)" });
   }
   if (splitPerms(o.perms).length || o.preset || o.keyId || o.format) {
@@ -2069,7 +2148,7 @@ export async function cliGet(
         "for your token with a second `keystand get cloudflare ...`",
     });
   }
-  if (o.paste && !canPrompt) return pasteNeedsTty(o.account ?? null);
+  if (o.paste && !canPrompt) return pasteNeedsTty(o.account ?? null, cf.profile);
   const res = await creatorStep(cf, {
     browser: o.browser ?? null,
     paste: !!o.paste,
@@ -2081,8 +2160,10 @@ export async function cliGet(
     envFile: o.env === undefined ? resolvePath(".env") : o.env ? resolvePath(o.env) : null,
   });
   if (["ok", "partial"].includes(res.status)) {
+    const made = res.key_id ? await fl.ledger.get(res.key_id) : null;
     res.notes = [
       ...(res.notes ?? []),
+      ...(made?.label ? [`token creator ${made.label} (${made.id})${forWhom(null, made.profile ?? null)}`] : []),
       CREATOR_NOTE,
       "next: `keystand get cloudflare --perm ...` (or no --perm: the wrangler preset)",
     ];
@@ -2103,7 +2184,10 @@ export async function cliIds(cf: Cloudflare): Promise<Record<string, any>> {
   if (!e) {
     return result("needs_human", {
       site: SITE,
-      human: { who: "human", action: `${creatorCommand(cf.want)} (no Cloudflare token creator yet)` },
+      human: {
+        who: "human",
+        action: `${creatorCommand(cf.want, false, cf.profile)} (no Cloudflare token creator yet)`,
+      },
       notes: [ID_HELP],
     });
   }
