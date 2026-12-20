@@ -106,6 +106,9 @@ var KR6 = (() => {
   var DESTRUCTIVE_RE = new RegExp(`${B_START}(?:delete|revok|remov|destroy|deactivat|disabl|eras|wipe|purg|terminat|invalidat|regenerat|rotat|reset|unsubscrib|downgrad|transfer)`, "iu");
   var BULK_VERB = "(?:revoke|delete|remove|reset|invalidate|expire|clear|regenerate|roll|rotate|disable|deactivate)";
   var BULK_RE = new RegExp(`^${BULK_VERB}\\b(?:.{0,30}\\b(?:all|every|everything)\\b|(?:\\s+(?:my|the|your|these|selected|access|api|personal|secret|service|auth|authentication|developer|project|account|live|test|active|\\d+))*\\s+(?:keys|tokens|secrets|credentials|sessions)\\b)`, "iu");
+  function revokesMany(label) {
+    return BULK_RE.test((label ?? "").normalize("NFKC").replace(/\s+/g, " ").trim());
+  }
   var NO_EXPIRY_RE = new RegExp(`${B_START}(?:no expir${W}*|never(?: expires?)?|non-expiring|no limit|unlimited)${B_END}`, "iu");
 
   // src/core/fillrules.ts
@@ -363,6 +366,34 @@ var KR6 = (() => {
   }
   function mintGateMessage(ref, why, learning) {
     return `click ${ref} refused: ${why}, and it may create a key on the first click. ` + (learning ? `While learning, the create click is \`keystand learn mint ${ref}\` (a human approves it).` : `Use \`keystand click ${ref} --mint\` (a human approves it; then keystand readkey).`);
+  }
+
+  // src/core/recipe/open_via.ts
+  var OPEN_VIA_MAX = 3;
+  var OPEN_VIA_LEN = 60;
+  var REPLACE_RE = /\broll\b|\bexpir|\brenew/i;
+  function openViaSteps(v) {
+    if (v === void 0 || v === null) return [];
+    const ok = (s) => typeof s === "string" && s.length > 0 && s.length <= OPEN_VIA_LEN;
+    if (typeof v === "string") return ok(v) ? [
+      v
+    ] : null;
+    if (Array.isArray(v) && v.length >= 1 && v.length <= OPEN_VIA_MAX && v.every(ok)) return [
+      ...v
+    ];
+    return null;
+  }
+  function openViaDangerous(w) {
+    return DESTRUCTIVE_RE.test(w) || revokesMany(w) || REPLACE_RE.test(w);
+  }
+  function openViaProblem(v) {
+    const steps = openViaSteps(v);
+    if (steps === null) {
+      return `revoke.openVia: the text of the link that opens the key list (max ${OPEN_VIA_LEN}), or a list of up to ${OPEN_VIA_MAX} such links pressed in order, or leave it out`;
+    }
+    const bad = steps.find(openViaDangerous);
+    if (bad !== void 0) return `revoke.openVia: '${bad}' is destructive wording; openVia only opens the key list`;
+    return null;
   }
 
   // src/extension/replay.ts
@@ -1949,7 +1980,7 @@ var KR6 = (() => {
       masked: n
     };
   }
-  return { FORMAT_V2, isV2Recipe, stepOp, mintIndexV2, readOpV2, locateArgs, doStepFor, onDomains, driveOpenProblem, tabState, fillProblem, renderFill, sensitiveHost, loginOnlyHost, hostOf, v2Locate, refTarget, clearMark, pageEvent, keyOverlay, healable, webmcpScan, webmcpCall, webmcpVet, CREATE_KEY_SOURCE, gmailSearchUrl, gmailSearchRows, gmailOpenRow, gmailLinks, gmailBodyText, gmailOpenThread, gmailExpandNewest, senderMatches, gmailOpenedSender, pickGmailRow, pickGmailLink, extractGmailCode, substituteCode, permsToTick, mintLikeClick, mintGateMessage, hoverReveal, hoverRuleReveals, settleTarget, declineConsent, createFormOpen, mintAftermath, markMasked };
+  return { FORMAT_V2, isV2Recipe, stepOp, mintIndexV2, readOpV2, locateArgs, doStepFor, onDomains, driveOpenProblem, tabState, fillProblem, renderFill, sensitiveHost, loginOnlyHost, hostOf, v2Locate, refTarget, clearMark, pageEvent, keyOverlay, healable, webmcpScan, webmcpCall, webmcpVet, CREATE_KEY_SOURCE, gmailSearchUrl, gmailSearchRows, gmailOpenRow, gmailLinks, gmailBodyText, gmailOpenThread, gmailExpandNewest, senderMatches, gmailOpenedSender, pickGmailRow, pickGmailLink, extractGmailCode, substituteCode, permsToTick, mintLikeClick, mintGateMessage, hoverReveal, hoverRuleReveals, settleTarget, declineConsent, createFormOpen, mintAftermath, markMasked, openViaSteps, openViaProblem };
 })();
 
 if (typeof module !== "undefined") {

@@ -21,6 +21,9 @@ import { extrasOf, FORMAT_V2, isFormatV2, isStep, stepName } from "../core/recip
 
 import { CREATE_KEY_SOURCE, webmcpCall, webmcpScan, webmcpVet } from "./webmcp.ts";
 import { mintGateMessage, mintLikeClick } from "../core/mintgate.ts";
+// revoke.openVia (one link, or a list of up to 3 pressed in order): the same reading and the same refusal of destructive
+// wording as the Playwright runner (src/playwright/open_via.ts)
+import { openViaProblem, openViaSteps } from "../core/recipe/open_via.ts";
 
 export {
   CREATE_KEY_SOURCE,
@@ -29,6 +32,8 @@ export {
   loginOnlyHost,
   mintGateMessage,
   mintLikeClick,
+  openViaProblem,
+  openViaSteps,
   renderFill,
   sensitiveHost,
   webmcpCall,

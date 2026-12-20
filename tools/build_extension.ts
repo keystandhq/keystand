@@ -60,6 +60,8 @@ export const TARGETS: [string, string, string[], string | null][] = [
     "createFormOpen",
     "mintAftermath",
     "markMasked",
+    "openViaSteps",
+    "openViaProblem",
   ], "KR6"],
 ];
 
