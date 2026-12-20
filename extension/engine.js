@@ -1085,7 +1085,9 @@ function readKey(step) {
   const ownLabel = (k) =>
     /^keystand-/i.test(k) || /^ks[-_](?=[a-z0-9]*\d)(?=[a-z0-9]*[a-z])[a-z0-9]{4}(?:[-_]|$)/i.test(k) ||
     (!!label && (k === label || (label.length >= 8 && (k.includes(label) || label.includes(k)))));
-  const fits = (k) => (!prefix || k.startsWith(prefix)) && rxs.every((r) => r.test(k)) && !ownLabel(k);
+  // engine 20: a two-part key's id part (read first, src/core/parts_page.ts) is never also its secret
+  const exclude = Array.isArray(step.exclude) ? step.exclude.filter((x) => typeof x === "string" && x) : [];
+  const fits = (k) => (!prefix || k.startsWith(prefix)) && rxs.every((r) => r.test(k)) && !ownLabel(k) && !exclude.includes(k);
   // Extractors beyond the generic KEY_RE: the pattern itself when attached (exact shape — HF's
   // fine-grained tokens carry underscores and may carry NO digits at all, which KEY_RE's digit
   // lookahead never extracts; learned live 2026-12-06), else a prefix-anchored loose scan when
@@ -1362,6 +1364,9 @@ function readKey(step) {
   const order = step.rowScope ? [fromRow, fromDialog, fromUnmasked] : [fromDialog, fromRow, fromUnmasked];
   for (const f of order) {
     const k = f();
+    // several candidates in a scope (often an attribute beside the key): the page rule below decides, which sees a
+    // superset of that scope's shown text, so it can never pick where the scope's own shown text was ambiguous
+    if (k === AMBIGUOUS && strict) continue;
     if (k) return done(k);
   }
   if (!strict && preEls) {
@@ -1375,7 +1380,31 @@ function readKey(step) {
     const k = pick(clip.flatMap(extract));
     if (k) return done(k);
   }
-  if (strict) return null;
+  if (strict) {
+    // No prefix and nothing certain in the mint's dialog, row or unmasked element: the Playwright runner's rule for the
+    // same recipe (src/playwright/run.ts candidates, 2026-12-21: Shadeform's key read there, "no key appeared" here).
+    // Only what a person is shown, page-wide: field values (never type=hidden, never a sign-in password) and text nodes
+    // (never script/style/noscript/template), no attributes; new since the mint click (the pre-mint baseline), not
+    // masked, a string wholly inside another is not a second key; exactly one, else nothing.
+    if (!pre || !Array.isArray(step.baseline)) return null;
+    const vals = [];
+    for (const el of deepAll(document.body)) {
+      if (/^(INPUT|TEXTAREA)$/.test(el.tagName) && String(el.type || "").toLowerCase() !== "hidden" && !credential(el)) {
+        vals.push(String(el.value || ""));
+      }
+    }
+    try {
+      const w = document.createTreeWalker(document.body, 4 /* NodeFilter.SHOW_TEXT */);
+      for (let n = w.nextNode(); n; n = w.nextNode()) {
+        const pe = n.parentElement;
+        if (pe && pe.closest && pe.closest("script, style, noscript, template")) continue;
+        vals.push(String(n.nodeValue || ""));
+      }
+    } catch (_) {}
+    const c = [...new Set(vals.flatMap(extract))].filter((k) => !base.has(k) && fits(k) && !k.includes("..."));
+    const uniq = c.filter((k) => !c.some((o) => o !== k && o.includes(k)));
+    return uniq.length === 1 ? uniq[0] : null;
+  }
   return done(pick(collect(document.body)));
 }
 

@@ -153,8 +153,8 @@ export const cleanEngine = (v: unknown): number | null => {
 
 /** What the helper (and `keystand update`) tells the extension and the human. The pair is incompatible when the
  * extension's engine is below the helper's (the helper refuses jobs it is too old for) or the extension is below the
- * feed's minExtension ("extension-old"), or the extension's engine is above the helper's or this CLI is below the
- * feed's minCli ("helper-old"). */
+ * feed's minExtension ("extension-old"), or this CLI is below the feed's minCli ("helper-old"). An extension engine
+ * above the helper's is fine: the helper never sends a job its own engine does not know. */
 export function versionReport(o: {
   cli: string;
   engine: number;
@@ -169,7 +169,9 @@ export function versionReport(o: {
   const extension = side(ext?.version ?? null, r.extension, r.minExtension);
   const extEngine = ext?.engine ?? null;
   const extOld = extension.required || (extEngine !== null && extEngine < o.engine);
-  const helperOld = cli.required || (extEngine !== null && extEngine > o.engine);
+  // A newer extension engine is NOT a reason to update the helper: this helper sends only jobs it knows, and the
+  // extension runs every one of them (each engine only adds). Only the feed's minCli makes the helper too old.
+  const helperOld = cli.required;
   return {
     schema: VERSIONS_SCHEMA,
     cli,

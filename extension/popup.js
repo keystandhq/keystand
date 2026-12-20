@@ -12,7 +12,8 @@ function h(tag, attrs = {}, ...kids) {
   for (const kid of kids.flat()) if (kid != null) el.append(kid);
   return el;
 }
-const fill = (el, ...kids) => { el.replaceChildren(...kids.flat()); };
+// every level flattened (a card is [title, [lines], [cmds], button]: a nested array appended as-is printed "[object HTMLDivElement],…")
+const fill = (el, ...kids) => { el.replaceChildren(...kids.flat(Infinity).filter((k) => k != null)); };
 const say = (t) => { $("msg").textContent = t; };
 
 const chromeMajor = () => ((navigator.userAgent.match(/Chrome\/(\d+)/) || [])[1] || null);

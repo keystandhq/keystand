@@ -31,8 +31,10 @@ following the pairing (next section).
   `goneStatus` and `openVia` (a link or a list) run in both, the extension from engine 17; `expire`, `inlineConfirm` and
   `overlayConfirm` from 18; `rowOpen` + `after`, `revoke.panel` and `method: "auto"` from 19, with the same checks
   (`src/core/revoke_page.ts`, `src/core/revoke_hops.ts`, `src/core/revoke_auto_pick.ts`;
-  [extension-parity.md](extension-parity.md)). An expiry is proved by the helper, which has the key: 2xx before the
-  press, 401 twice in a row after it.
+  [extension-parity.md](extension-parity.md)). On the get side, a two-part key (`keyParts`), a regenerate-only rotation
+  and `check.vars` run in both, the extension from engine 20 (the page reading is shared: `src/core/parts_page.ts`,
+  `src/core/checkvars.ts`). An expiry is proved by the helper, which has the key: 2xx before the press, 401 twice in a
+  row after it.
 - **Not yet:** drive and learn through Playwright, Linux and Windows builds of the runner.
 
 ## The choice

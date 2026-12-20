@@ -36,8 +36,10 @@ Upgrade: `keystand update`, or `brew upgrade keystand`, or `npm install -g keyst
   list pressed in order) and `revoke.goneStatus` the way the Playwright runner does; the helper sends those revokes only
   to an engine-17 extension. Engine 18 adds `revoke.inlineConfirm`, `overlayConfirm` and `expire`; engine 19 adds a
   revoke through several pages or a panel (`revoke.rowOpen` + `after`, `revoke.panel`) and `revoke.method: "auto"`, with
-  the Playwright runner's own page checks and panel finder (`src/core/revoke_hops.ts`). What it still leaves to
-  Playwright: [docs/extension-parity.md](docs/extension-parity.md).
+  the Playwright runner's own page checks and panel finder (`src/core/revoke_hops.ts`). From engine 20 it also makes a
+  two-part key (`keyParts`: the id and the secret, read by the same code as the Playwright runner), rotates a
+  regenerate-only site and reads a check's `check.vars`; an older extension is told to update instead. What it still
+  leaves to Playwright: [docs/extension-parity.md](docs/extension-parity.md).
 
 - **Sign-up handles more first-run pages:** a username built from your email, dropdown, drawn-menu and radio questions
   on the form after "Continue with Google", a form with no terms box, a terms box named by `aria-labelledby`, a "Create

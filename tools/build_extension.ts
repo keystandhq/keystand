@@ -90,6 +90,19 @@ export const TARGETS: [string, string, string[], string | null][] = [
     "markBefore",
     "openedLayer",
     "pageLook",
+    // get-side parity (engine 20)
+    "base64SecretOk",
+    "checkVarsFromRecipe",
+    "readCheckVars",
+    "idPartPage",
+    "idTokensOf",
+    "idTokensPage",
+    "keyPartsOf",
+    "partsPairOk",
+    "pickIdPart",
+    "pickTwoPartSecret",
+    "wholeChunksPage",
+    "wholeSecretsOf",
   ], "KR6"],
 ];
 

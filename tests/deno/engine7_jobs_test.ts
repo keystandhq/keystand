@@ -18,6 +18,7 @@ import { keyHint } from "../../src/helper/flow.ts";
 import { siteId } from "../../src/core/rows.ts";
 import { v1ToV2 } from "../../src/core/recipe/convert.ts";
 import { ENGINE, userRecipeProblem } from "../../src/core/resolve.ts";
+import { EXT_GET_PARITY_ENGINE, extGetNeed } from "../../src/core/recipe/features.ts";
 import { flowFor, getRoute, keyRegexFor, recipePrefixRaw, revokeOnSite } from "../../src/helper/phase4.ts";
 import { startHelper } from "../../src/helper/server.ts";
 
@@ -116,10 +117,10 @@ function confirmVariants(r: Obj): Obj[] {
   return out;
 }
 
-Deno.test("engine 8: resolve.ts serves engine-19 recipes (ENGINE 19, as in extension/background.js)", async () => {
-  assertEquals(ENGINE, 19);
+Deno.test("engine 8: resolve.ts serves engine-20 recipes (ENGINE 20, as in extension/background.js)", async () => {
+  assertEquals(ENGINE, 20);
   const js = await Deno.readTextFile(`${ROOT}/extension/background.js`);
-  assert(/^const ENGINE = 19\b/m.test(js), "background.js ENGINE");
+  assert(/^const ENGINE = 20\b/m.test(js), "background.js ENGINE");
   assert(ENGINE7.length >= 8, `engine-7 recipes in the repo: ${ENGINE7}`);
 });
 
@@ -532,10 +533,10 @@ fakeTest(
       const sites = [...new Set([...ENGINE7, "deepgram"])].filter((s) =>
         !RECIPES[s].apiMint && !RECIPES[s].steps?.[0]?.mints && RECIPES[s].kind !== "api" &&
         // a recipe that picks the user's own org/project ({scope:NAME}) needs --scope; scope.ts has its own tests
-        !JSON.stringify(RECIPES[s].steps).includes("{scope:") &&
-        // a two-part key (id + secret) is made only through Playwright: the route refuses it before queueing (409)
-        !RECIPES[s].keyParts
+        !JSON.stringify(RECIPES[s].steps).includes("{scope:")
       );
+      // engine 20 (docs/extension-parity.md): a two-part key (keyParts) and check.vars are queued to an extension too, with
+      // the job's minEngine raised to EXT_GET_PARITY_ENGINE (the helper's extGetNeed)
       // the get-job context is checked against the Python build's answers above
       const want: Obj[] = [];
       for (const s of sites) want.push(await getJobContext(h, s, RECIPES[s]));
@@ -555,8 +556,9 @@ fakeTest(
         assert(/^[0-9a-f]{16,}$/.test(token), "a finish-by-hand token");
         assertEquals(man, { url: want[i].url, prefix: want[i].prefix }, s);
         if (want[i].keyRegex !== null) assertEquals(a.keyRegex, want[i].keyRegex, s);
-        assertEquals(Math.max(6, gets[0].o.minEngine), Math.max(6, want[i].minEngine), s);
-        assertEquals(gets[0].o.minEngine, want[i].minEngine, s);
+        const wantEngine = Math.max(want[i].minEngine, extGetNeed(RECIPES[s]));
+        assertEquals(Math.max(6, gets[0].o.minEngine), Math.max(6, wantEngine), s);
+        assertEquals(gets[0].o.minEngine, wantEngine, s);
         // policy: docs/agent-sign-in.md#settings; perms (engine 8): the checkboxes a permsAllowed recipe ticks
         const extra = RECIPES[s].permsAllowed ? ["perms"] : [];
         assertEquals(
@@ -714,3 +716,54 @@ fakeTest(
     }
   },
 );
+
+fakeTest(
+  "engine 20: a two-part key (keyParts) and check.vars go to an engine-20 extension; an older one is told to update, unqueued",
+  async (f) => {
+    const { h, sent } = await capturingHelper(
+      f.home,
+      () => ({ error: "stopped before the mint", errorInfo: { kind: "step-failed", step: 0, action: "click" } }),
+    );
+    try {
+      const proj = `${f.home}/proj`;
+      await Deno.mkdir(proj);
+      await new Deno.Command("git", { args: ["init", "-q", proj] }).output();
+      await Deno.writeTextFile(`${proj}/.gitignore`, ".env\n");
+      const sites = Object.keys(RECIPES).filter((s) => RECIPES[s].keyParts || RECIPES[s].check?.vars);
+      assert(sites.length > 0, "the repo has a keyParts or check.vars recipe");
+      for (const s of sites) {
+        assertEquals(extGetNeed(RECIPES[s]), EXT_GET_PARITY_ENGINE, s);
+        h.engines.set("tester@example.com", EXT_GET_PARITY_ENGINE - 2); // engine 18 (the 1.1.0 extension's predecessor)
+        sent.length = 0;
+        const [c1, b1] = await getRoute(h, { site: s, env: `${proj}/.env`, cwd: proj, label: "keystand-t-old" });
+        assertEquals(c1, 409, `${s}: ${JSON.stringify(b1)}`);
+        assert(String(b1.error).includes(`needs Keystand engine ${EXT_GET_PARITY_ENGINE}`), JSON.stringify(b1));
+        assertEquals(sent.filter((x) => x.cmd === "get").length, 0, `${s}: nothing queued for an older extension`);
+        h.engines.set("tester@example.com", EXT_GET_PARITY_ENGINE);
+        sent.length = 0;
+        const [c2] = await getRoute(h, { site: s, env: `${proj}/.env`, cwd: proj, label: "keystand-t-new" });
+        assertEquals(c2, 502, s); // the fake extension stops before the mint
+        const gets = sent.filter((x) => x.cmd === "get");
+        assertEquals(gets.length, 1, s);
+        assertEquals(gets[0].o.minEngine >= EXT_GET_PARITY_ENGINE, true, s);
+        if (RECIPES[s].keyParts) assertEquals(gets[0].args.recipe.keyParts, RECIPES[s].keyParts, s);
+      }
+    } finally {
+      h.engines.set("tester@example.com", ENGINE);
+      await h.stop();
+    }
+  },
+);
+
+Deno.test("engine 20: extGetNeed names keyParts, a regenerate rotation and check.vars, and nothing else", () => {
+  assertEquals(extGetNeed({ keyParts: [{}, {}] }), 20);
+  assertEquals(extGetNeed({ regenerating: true, regenerate: { button: "Regenerate" } }), 20);
+  assertEquals(
+    extGetNeed({ regenerate: { button: "Regenerate" } }),
+    0,
+    "a plain get of a regenerate site reads the key only",
+  );
+  assertEquals(extGetNeed({ check: { vars: { appId: { from: "page", near: "Application ID" } } } }), 20);
+  assertEquals(extGetNeed({ check: { url: "https://x" } }), 0);
+  assertEquals(extGetNeed(null), 0);
+});

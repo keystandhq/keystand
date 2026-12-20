@@ -481,8 +481,8 @@ var KR6 = (() => {
       why: `${dlgs.length} new dialogs, not one`
     };
     const dlg = dlgs[0];
-    const esc2 = label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    if (!new RegExp(`(^|[^\\w-])${esc2}([^\\w-]|$)`).test(dlg.innerText || "")) {
+    const esc3 = label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    if (!new RegExp(`(^|[^\\w-])${esc3}([^\\w-]|$)`).test(dlg.innerText || "")) {
       return {
         ok: false,
         why: "the expiry dialog does not name our key"
@@ -1437,6 +1437,231 @@ var KR6 = (() => {
     other: "the revoke did not finish"
   };
 
+  // src/core/recipe/parts.ts
+  var PART_VALUE_RE = /^[A-Za-z0-9][A-Za-z0-9_.-]{7,127}$/;
+  var str = (v) => typeof v === "string" && v.length > 0;
+  function hasKeyParts(recipe) {
+    const r = recipe;
+    return !!r && typeof r === "object" && r.keyParts !== void 0 && r.keyParts !== null;
+  }
+  function keyPartsOf(recipe) {
+    if (!hasKeyParts(recipe) || keyPartsShapeProblem(recipe)) return null;
+    const [id, secret] = recipe.keyParts;
+    return {
+      id: {
+        envVar: id.envVar,
+        ...str(id.selector) ? {
+          selector: id.selector
+        } : {},
+        ...str(id.near) ? {
+          near: id.near
+        } : {},
+        ...str(id.match) ? {
+          match: id.match
+        } : {},
+        ...id.shownBefore === true ? {
+          shownBefore: true
+        } : {}
+      },
+      secret: {
+        envVar: secret.envVar
+      }
+    };
+  }
+  function keyPartsShapeProblem(recipe) {
+    const r = recipe;
+    const kp = r?.keyParts;
+    if (!Array.isArray(kp) || kp.length !== 2 || !kp.every((p) => p && typeof p === "object" && !Array.isArray(p))) {
+      return "keyParts: exactly two parts, the id and then the secret";
+    }
+    const [id, secret] = kp;
+    if (id.name !== "id" || secret.name !== "secret") {
+      return 'keyParts: the parts are named "id" and "secret", in that order';
+    }
+    if (!str(id.envVar) || !str(secret.envVar)) return "keyParts: each part names its envVar";
+    if (id.envVar === secret.envVar) return "keyParts: the two parts need different envVar names";
+    if (secret.envVar !== r.envVar) return "keyParts: the secret part's envVar is the recipe's envVar";
+    if (str(id.selector) === str(id.near)) {
+      return "keyParts: the id part is found by `selector` or by `near` (one of them)";
+    }
+    if (id.match !== void 0 && !str(id.match)) return "keyParts: match is a regex";
+    return null;
+  }
+  var BASE64_SECRET_RE = /^(?=.*[A-Za-z])(?=.*\d)(?=.*[+/=])[A-Za-z0-9][A-Za-z0-9+/_.-]{22,1022}={0,2}$/;
+  var base64SecretOk = (v) => typeof v === "string" && BASE64_SECRET_RE.test(v);
+  function partValueOk(v, match) {
+    if (typeof v !== "string" || !PART_VALUE_RE.test(v)) return false;
+    if (!match) return true;
+    try {
+      return new RegExp(`^(?:${match})$`).test(v);
+    } catch {
+      return false;
+    }
+  }
+
+  // src/core/parts_page.ts
+  function idPartPage(a) {
+    const shown = (e) => typeof e.checkVisibility === "function" ? e.checkVisibility() : e.getClientRects().length > 0;
+    const valueOf = (e) => String(e.value ?? "").trim() || String(e.innerText ?? "").trim();
+    const values = [];
+    if (a.selector) {
+      let els = [];
+      try {
+        els = Array.from(document.querySelectorAll(a.selector));
+      } catch (_) {
+        return {
+          values,
+          text: ""
+        };
+      }
+      for (const el of els) if (shown(el) && valueOf(el)) values.push(valueOf(el));
+      return {
+        values,
+        text: ""
+      };
+    }
+    const want = a.near.toLowerCase().replace(/\s+/g, " ").trim();
+    const fields = Array.from(document.querySelectorAll("input:not([type=hidden]):not([type=password]), textarea"));
+    for (const el of fields) {
+      if (!shown(el)) continue;
+      const f = el;
+      const by = (f.getAttribute("aria-labelledby") ?? "").split(/\s+/).filter(Boolean).map((id) => document.getElementById(id)?.textContent ?? "");
+      const words = [
+        f.getAttribute("aria-label"),
+        f.getAttribute("placeholder"),
+        f.getAttribute("name"),
+        f.id,
+        ...Array.from(f.labels ?? []).map((l) => l.textContent),
+        ...by
+      ].map((w) => String(w ?? "")).join(" ").toLowerCase().replace(/[_-]+/g, " ").replace(/\s+/g, " ");
+      if (words.includes(want) && f.value.trim()) values.push(f.value.trim());
+    }
+    return {
+      values,
+      text: values.length ? "" : document.body?.innerText ?? ""
+    };
+  }
+  function pickIdPart(got, part, not) {
+    const before = not instanceof Set ? not : new Set(Array.isArray(not) ? not : []);
+    const fresh = (v) => !before.has(v);
+    const values = Array.isArray(got?.values) ? got.values : [];
+    const found = new Set(values.filter((v) => partValueOk(v, part.match) && fresh(v)));
+    const text = typeof got?.text === "string" ? got.text : "";
+    if (!found.size && part.near && text) {
+      const esc3 = part.near.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+");
+      const re = new RegExp(`${esc3}[\\s:=\\-]{0,12}([A-Za-z0-9][A-Za-z0-9_.-]{7,127})(?![A-Za-z0-9_.-])`, "gi");
+      for (const m of text.matchAll(re)) if (partValueOk(m[1], part.match) && fresh(m[1])) found.add(m[1]);
+    }
+    return found.size === 1 ? [
+      ...found
+    ][0] : null;
+  }
+  function idTokensPage() {
+    const out = [
+      document.body?.innerText ?? ""
+    ];
+    for (const el of Array.from(document.querySelectorAll("input:not([type=hidden]):not([type=password]),textarea"))) {
+      out.push(el.value || "");
+    }
+    return out.join("\n");
+  }
+  function idTokensOf(text) {
+    return [
+      ...new Set(String(text ?? "").match(/[A-Za-z0-9][A-Za-z0-9_.-]{7,127}/g) ?? [])
+    ];
+  }
+  function wholeChunksPage() {
+    const out = [];
+    for (const el of Array.from(document.querySelectorAll("input:not([type=hidden]),textarea"))) {
+      out.push((el.value || "").trim());
+    }
+    const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let n = w.nextNode(); n; n = w.nextNode()) {
+      if (n.parentElement?.closest("script, style, noscript, template")) continue;
+      out.push((n.nodeValue || "").trim());
+    }
+    return out.filter((s) => s.length >= 24 && s.length <= 1100 && !/\s/.test(s));
+  }
+  var KEYISH = /[A-Za-z0-9][A-Za-z0-9_\-.]{19,}/g;
+  function wholeSecretsOf(chunks, before) {
+    const b = before instanceof Set ? before : new Set(before);
+    return [
+      ...new Set(Array.isArray(chunks) ? chunks : [])
+    ].filter((c) => base64SecretOk(c) && !c.includes("...") && !(c.match(KEYISH) ?? []).some((piece) => b.has(piece)));
+  }
+  function pickTwoPartSecret(candidates, idPart) {
+    const all = [
+      ...new Set(candidates.filter((k) => typeof k === "string" && !!k))
+    ].filter((k) => k !== idPart);
+    const uniq = all.filter((k) => !all.some((o) => o !== k && o.includes(k)));
+    return uniq.length === 1 ? uniq[0] : null;
+  }
+  function partsPairOk(key, idPart) {
+    return !!key && !!idPart && idPart !== key && !key.includes(idPart);
+  }
+
+  // src/core/checkvars.ts
+  var SAFE = /^[A-Za-z0-9_-]{4,64}$/;
+  var esc2 = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  function readNear(text, near, match) {
+    let all;
+    try {
+      all = [
+        ...text.matchAll(new RegExp(`${esc2(near)}[\\s:=\\-]{0,12}([A-Za-z0-9][A-Za-z0-9_-]{3,63})(?![A-Za-z0-9_-])`, "gi"))
+      ];
+    } catch {
+      return null;
+    }
+    for (const m of all) {
+      const v = m[1] ?? null;
+      if (!v || !SAFE.test(v)) continue;
+      if (match) {
+        try {
+          if (new RegExp(`^(?:${match})$`).test(v)) return v;
+        } catch {
+          return null;
+        }
+      } else if (/\d/.test(v)) return v;
+    }
+    return null;
+  }
+  function readFromUrl(url, match) {
+    try {
+      const v = new RegExp(match).exec(url)?.[1] ?? null;
+      return v && SAFE.test(v) ? v : null;
+    } catch {
+      return null;
+    }
+  }
+  function readCheckVars(text, vars, url = "") {
+    const out = {};
+    for (const [n, d] of Object.entries(vars)) {
+      const v = d.from === "url" ? readFromUrl(url, d.match ?? "") : readNear(text, d.near ?? "", d.match);
+      if (v) out[n] = v;
+    }
+    return Object.keys(out).length ? out : null;
+  }
+  function checkVarsFromRecipe(v) {
+    if (!v || typeof v !== "object") return null;
+    const out = {};
+    for (const [n, d] of Object.entries(v)) {
+      const match = typeof d?.match === "string" && d.match ? d.match : void 0;
+      if (d?.from === "page" && typeof d.near === "string" && d.near) {
+        out[n] = {
+          from: "page",
+          near: d.near,
+          ...match ? {
+            match
+          } : {}
+        };
+      } else if (d?.from === "url" && match) out[n] = {
+        from: "url",
+        match
+      };
+    }
+    return Object.keys(out).length ? out : null;
+  }
+
   // src/extension/replay.ts
   function healable(i, mintAt, op) {
     return op.kind === "act" && mintAt >= 0 && i <= mintAt;
@@ -1741,15 +1966,25 @@ var KR6 = (() => {
   function pickGmailRow(rows, o) {
     const list = Array.isArray(rows) ? rows : [];
     const from = String(o.from ?? "").trim().toLowerCase();
-    const i = from ? list.findIndex((r) => senderMatches(r?.email, from)) : list.length ? 0 : -1;
-    if (i < 0) return -1;
-    const at = list[i].at;
+    if (!from) return -1;
     const now = typeof o.now === "number" ? o.now : Date.now();
     const since = numInRange(o.sinceMinutes, 1, 120, 15);
-    if (typeof at === "number" && Number.isFinite(at) && (at < now - (since + 1) * 6e4 || at > now + 5 * 6e4)) {
-      return -1;
-    }
-    return i;
+    const floor = typeof o.after === "number" && o.after > 0 ? Math.floor(o.after / 6e4) * 6e4 : -Infinity;
+    const who = (r) => Array.isArray(r?.emails) && r.emails.length ? r.emails : r?.email ? [
+      r.email
+    ] : [];
+    const senders = /* @__PURE__ */ new Set();
+    let best = -1;
+    list.forEach((r, i) => {
+      const at = r?.at;
+      if (typeof at !== "number" || !Number.isFinite(at)) return;
+      if (at < floor || now - at > since * 6e4 || at > now + 5 * 6e4) return;
+      const es = who(r);
+      if (!es.length || !es.every((e) => senderMatches(e, from))) return;
+      for (const e of es) senders.add(String(e).toLowerCase());
+      if (best < 0 || at > list[best].at) best = i;
+    });
+    return senders.size > 1 ? -1 : best;
   }
   function substituteCode(value, code) {
     return String(value).replace(/\{code\}/g, code);
@@ -1758,6 +1993,7 @@ var KR6 = (() => {
     const rows = [];
     for (const tr of Array.from(document.querySelectorAll("tr.zA"))) {
       const em = tr.querySelector(".yW span[email]") || tr.querySelector("span[email]");
+      const all = Array.from(tr.querySelectorAll(".yW span[email]")).map((x) => String(x.getAttribute("email") || "")).filter(Boolean);
       const parts = [];
       const walk = (n, depth) => {
         if (depth > 30 || parts.length > 400) return;
@@ -1779,6 +2015,7 @@ var KR6 = (() => {
       if (text) {
         rows.push({
           email: em && em.getAttribute ? String(em.getAttribute("email") || "") : "",
+          emails: all,
           text,
           at,
           thread: /^[0-9a-f]{8,24}$/i.test(tid) ? tid : ""
@@ -3021,7 +3258,7 @@ var KR6 = (() => {
       masked: n
     };
   }
-  return { FORMAT_V2, isV2Recipe, stepOp, mintIndexV2, readOpV2, locateArgs, doStepFor, onDomains, driveOpenProblem, tabState, fillProblem, renderFill, sensitiveHost, loginOnlyHost, hostOf, v2Locate, refTarget, clearMark, pageEvent, keyOverlay, healable, webmcpScan, webmcpCall, webmcpVet, CREATE_KEY_SOURCE, gmailSearchUrl, gmailSearchRows, gmailOpenRow, gmailLinks, gmailBodyText, gmailOpenThread, gmailExpandNewest, senderMatches, gmailOpenedSender, pickGmailRow, pickGmailLink, extractGmailCode, substituteCode, permsToTick, mintLikeClick, mintGateMessage, hoverReveal, hoverRuleReveals, settleTarget, declineConsent, createFormOpen, mintAftermath, markMasked, openViaSteps, openViaProblem, pinInlinePage, inlineConfirmPage, overlayConfirmPage, markDialogsPage, expirePage, OVERLAY_CONFIRM, overlayAllowed, revokesMany, multiPageOf, judgeHopPage, pageWordsPage, hopControlPage, markPanelBefore, findPanel, AUTO_SENTENCE, NAMED_METHOD_FIELDS, classify, isUnderstandBox, pickConfirm, pickMenuItem, pickRowControl, saysDelete, typedWord, randPart, listControls, markBefore, openedLayer, pageLook };
+  return { FORMAT_V2, isV2Recipe, stepOp, mintIndexV2, readOpV2, locateArgs, doStepFor, onDomains, driveOpenProblem, tabState, fillProblem, renderFill, sensitiveHost, loginOnlyHost, hostOf, v2Locate, refTarget, clearMark, pageEvent, keyOverlay, healable, webmcpScan, webmcpCall, webmcpVet, CREATE_KEY_SOURCE, gmailSearchUrl, gmailSearchRows, gmailOpenRow, gmailLinks, gmailBodyText, gmailOpenThread, gmailExpandNewest, senderMatches, gmailOpenedSender, pickGmailRow, pickGmailLink, extractGmailCode, substituteCode, permsToTick, mintLikeClick, mintGateMessage, hoverReveal, hoverRuleReveals, settleTarget, declineConsent, createFormOpen, mintAftermath, markMasked, openViaSteps, openViaProblem, pinInlinePage, inlineConfirmPage, overlayConfirmPage, markDialogsPage, expirePage, OVERLAY_CONFIRM, overlayAllowed, revokesMany, multiPageOf, judgeHopPage, pageWordsPage, hopControlPage, markPanelBefore, findPanel, AUTO_SENTENCE, NAMED_METHOD_FIELDS, classify, isUnderstandBox, pickConfirm, pickMenuItem, pickRowControl, saysDelete, typedWord, randPart, listControls, markBefore, openedLayer, pageLook, base64SecretOk, checkVarsFromRecipe, readCheckVars, idPartPage, idTokensOf, idTokensPage, keyPartsOf, partsPairOk, pickIdPart, pickTwoPartSecret, wholeChunksPage, wholeSecretsOf };
 })();
 
 if (typeof module !== "undefined") {

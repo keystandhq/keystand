@@ -37,7 +37,11 @@ const NEXT = "http://127.0.0.1:8798"; // the helper (keystand serve): paired, ha
 // 18: revoke.inlineConfirm, overlayConfirm and expire (the helper proves the expiry), checks shared with Playwright.
 // 19: revoke.rowOpen + after, revoke.panel (a revoke through several pages or a panel) and revoke.method "auto"; the reading, checks, picks and
 // panel finder shared with Playwright (src/core/revoke_hops.ts, revoke_auto_pick.ts, row_controls_page.ts). No recipe field needs 19.
-const ENGINE = 19;
+// 20: the get side (docs/extension-parity.md): a two-part key (keyParts: id and secret, read by src/core/parts_page.ts as
+// the Playwright runner reads them), a regenerate-only site's rotation (its nativeConfirm answered on the mint click
+// only), check.vars (src/core/checkvars.ts), chat widgets closed before a press. The helper sends such a get to an
+// extension only at 20 (EXT_GET_PARITY_ENGINE).
+const ENGINE = 20;
 // Both header spellings are sent for one release so old helpers (X-Keyrack*) and new ones (X-Keystand*) both accept us.
 const HDR = { "X-Keystand": "1", "X-Keyrack": "1", "Content-Type": "application/json" };
 const DEFAULT_LOGIN = ["/login", "/signin", "/sign-in", "/signup", "/sign-up", "/auth", "accounts.google.com"];
@@ -84,7 +88,10 @@ async function profileEmail() {
   } catch (_) { return null; }
 }
 
-// Runs in the page: which account is this? (first email shown on the page)
+// Runs in the page: which account is this? The recipe's own "who am I" endpoint, else the site's auth SDK (Clerk,
+// Firebase). An address merely SHOWN on the page (a support@ footer, a teammate) is read only when the recipe points at
+// the page that shows the account (`account.page`, passed here as {page}): a real run recorded a site's support address
+// as the account (2026-12-21). With nothing here, the caller uses the Chrome profile's own signed-in identity.
 function pageAccount(spec) {
   const EMAIL = /[\w.+-]+@[\w-]+(\.[\w-]+)+/;
   // 1) The site's own "who am I" endpoint, called with the user's session (same origin). Only the named field is kept.
@@ -119,7 +126,8 @@ function pageAccount(spec) {
       };
     } catch (_) { res(null); }
   });
-  // 3) An email shown on the page, or hidden in an avatar's title/aria-label/alt.
+  // 3) only on the recipe's account page: an email shown there, or hidden in an avatar's title/aria-label/alt.
+  if (!(spec && spec.page)) return viaFirebase();
   const m = document.body.innerText.match(EMAIL);
   if (m) return m[0];
   for (const el of document.querySelectorAll("[title], [aria-label], img[alt], [data-email]")) {
@@ -1219,7 +1227,7 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
       const waitFrom = Date.now();
       const facts = (mail) => ({ pressed: !!sentAt, captcha: "not-seen", seconds: Math.round((Date.now() - waitFrom) / 1000), mail });
       const from = cfg.emailCode && cfg.emailCode.from;
-      const out = from ? await gmailFetch({ from, since: cfg.emailCode.since || 10, want: "code", domains }, {}, tabId).catch(() => null) : null;
+      const out = from ? await gmailFetch({ from, since: cfg.emailCode.since || 10, want: "code", domains, after: sentAt || waitFrom - 60000 }, {}, tabId).catch(() => null) : null;
       traceAdd(tr, "mailMs", Date.now() - waitFrom);
       if (out && out.code) { code = out.code; continue; }
       // No sender named, or the named one showed no code: find it, only among messages after this run's own
@@ -1786,6 +1794,64 @@ function armKeyWatch(a) {
 }
 const keyWatchable = (read) => read && typeof read.selector === "string" && read.selector && typeof read.prefix === "string" && read.prefix && !read.existing;
 
+// ---------- ENGINE 20: a two-part key (keyParts: an id and a secret, docs/two-part-keys.md) ----------
+// The same page reading and the same decisions as the Playwright runner (src/core/parts_page.ts, bundled as KR6.*): the
+// id part is read first by the recipe's own words for it (never a value already on the page before the create click,
+// unless the recipe says shownBefore), then the one new key-like string left is the secret; a base64 secret counts
+// whole, its pieces do not. Both values go to the helper once, in the run's result; nothing here logs them.
+async function partsBefore(tabId, parts) {
+  if (!parts || parts.id.shownBefore) return null;
+  return KR6.idTokensOf(await inPage(tabId, KR6.idTokensPage).catch(() => ""));
+}
+async function readIdPartIn(tabId, parts, idsBefore) {
+  const got = await inPage(tabId, KR6.idPartPage, { selector: parts.id.selector || "", near: parts.id.near || "" }).catch(() => null);
+  return KR6.pickIdPart(got, parts.id, idsBefore || null);
+}
+async function readTwoPart(tabId, parts, rk, idsBefore, where) {
+  let idPart = null, key = null;
+  for (const t0 = Date.now(); !key && Date.now() - t0 < 15000;) {
+    if (!idPart) {
+      idPart = await readIdPartIn(tabId, parts, idsBefore);
+      if (!idPart && Date.now() - t0 < 10000) { await sleep(400); continue; }
+    }
+    const one = await inPage(tabId, readKey, { ...rk, exclude: idPart ? [idPart] : [] }).catch(() => null);
+    const wholes = rk.from === "response" ? [] : KR6.wholeSecretsOf(await inPage(tabId, KR6.wholeChunksPage).catch(() => []), rk.baseline || []);
+    key = KR6.pickTwoPartSecret([typeof one === "string" ? one : null, ...wholes], idPart);
+    if (!key) await sleep(400);
+  }
+  if (!key) return { key: null, idPart: null };
+  // the secret is in hand: its id must be too, or the pair is no key. Nothing is pressed again.
+  for (const t1 = Date.now(); !idPart && Date.now() - t1 < 8000;) {
+    idPart = await readIdPartIn(tabId, parts, idsBefore);
+    if (!idPart) await sleep(400);
+  }
+  if (!KR6.partsPairOk(key, idPart)) throw new RunError("key-rejected", "The new key's id part was not found beside it (a two-part key needs both); nothing was stored", where);
+  return { key, idPart };
+}
+
+// ENGINE 20: a regenerate-only one-key site's rotation (createRecipe in src/helper/sitekeys.ts marks it `regenerating`): the
+// recipe's regenerate.nativeConfirm is the one native confirm answered OK, on the mint click only, as the Playwright runner
+// (src/playwright/plan.ts nativeConfirm). Every other prompt is still Cancelled. Never for a get that is not the rotation.
+function regenerateNative(recipe) {
+  const rg = recipe && recipe.regenerate;
+  return recipe && recipe.regenerating === true && recipe.oneKey === true && rg && typeof rg.nativeConfirm === "string" && rg.nativeConfirm.trim().length >= 4 ? rg.nativeConfirm : null;
+}
+// ENGINE 20: check.vars (an Algolia application id, a Supabase project ref): read from the page the mint left, after the
+// last step, by the same words and rules as the Playwright runner (src/core/checkvars.ts, KR6.readCheckVars). Names of
+// fields, never the key; the helper keeps only the vars the recipe declares (cleanCheckVars).
+async function readCheckVarsIn(tabId, recipe) {
+  const decl = KR6.checkVarsFromRecipe(recipe && recipe.check && recipe.check.vars);
+  if (!decl) return null;
+  const text = await inPage(tabId, () => (document.body ? document.body.innerText : "") || "").catch(() => "");
+  const url = await chrome.tabs.get(tabId).then((x) => String(x.url || "")).catch(() => "");
+  return KR6.readCheckVars(String(text || ""), decl, url);
+}
+async function armedMint(tabId, text, press) {
+  if (!text) return await press();
+  expectNativeDialog(tabId, text);
+  try { return await press(); } finally { expectNativeDialog(tabId, null); }
+}
+
 async function runRecipeV1(site, recipe, opts, onMint) {
   const domains = recipeDomains(recipe);
   if (!onDomain(recipe.startUrl, domains)) throw new RunError("off-domain", "The recipe's start page isn't on its own domains", { step: -1, action: "start" });
@@ -1807,6 +1873,8 @@ async function runRecipeV1(site, recipe, opts, onMint) {
   const fromResponse = read.from === "response" && onDomain(read.urlPrefix, domains);
   const nonce = crypto.randomUUID().replace(/-/g, "");
   let found = null, account = null, preMint = null, fp0 = null, mintPage = null;
+  const parts = KR6.keyPartsOf(recipe); // engine 20: a two-part key (null for every other recipe)
+  let idPart = null, idsBefore = null;
   const befores = new Map(); // page -> the key list seen there before the mint
   const late = { late: false, acted: false }; // lateSignIn's state for this run
   for (let i = 0; i < recipe.steps.length; i++) {
@@ -1849,6 +1917,7 @@ async function runRecipeV1(site, recipe, opts, onMint) {
         // lose it) and for the no-effect check.
         preMint = await inPage(tab.id, markPreMint, { prefix: read.prefix || "", keyRegex: opts.keyRegex || null, shortKeyMin: KRI.shortKeyRegexMin(opts.keyRegex) || 0 }).catch(() => null);
         fp0 = await inPage(tab.id, pageFingerprint).catch(() => null);
+        idsBefore = await partsBefore(tab.id, parts);
         onMint();
       }
       let r;
@@ -1857,7 +1926,7 @@ async function runRecipeV1(site, recipe, opts, onMint) {
       // doStep answers {ok:false} only before it clicks; no answer at all (the page threw, navigated or froze) may
       // come after the click: for the mint that is never followed by another click (mintClickOnce)
       const once = () => inPage(tab.id, doStep, step).then((x) => x || { ok: false, uncertain: true }, () => ({ ok: false, uncertain: true }));
-      const press = () => (i === mintAt ? mintClickOnce(once, where).finally(() => disarmPromptCapture(cap)) : retry(() => inPage(tab.id, doStep, step), optionalStep(step, i, mintAt, found) ? OPTIONAL_WAIT_MS : 10000));
+      const press = () => (i === mintAt ? armedMint(tab.id, regenerateNative(recipe), () => mintClickOnce(once, where)).finally(() => disarmPromptCapture(cap)) : retry(() => inPage(tab.id, doStep, step), optionalStep(step, i, mintAt, found) ? OPTIONAL_WAIT_MS : 10000));
       if (step.action === "click" && step.expect && !found) {
         // Click until the dialog (or field) it should open appears; see clickUntil for the mint rule.
         const out = await clickUntil({
@@ -1921,7 +1990,9 @@ async function runRecipeV1(site, recipe, opts, onMint) {
       }
       const rk = { ...step, label: typeof opts.label === "string" ? opts.label : "", from: fromResponse ? "response" : "dom", nonce, baseline: preMint || [], keyRegex: opts.keyRegex || null, shortKeyMin: KRI.shortKeyRegexMin(opts.keyRegex) || 0, rowScope, prompted: takePromptCapture(tab.id) };
       delete rk.reveal;
-      const key = await retry(() => inPage(tab.id, readKey, rk), 15000);
+      let key;
+      if (parts) ({ key, idPart } = await readTwoPart(tab.id, parts, rk, idsBefore, where));
+      else key = await retry(() => inPage(tab.id, readKey, rk), 15000);
       if (fromResponse) await inPage(tab.id, armNetHook, { nonce, disarm: true }).catch(() => {});
       if (!key) {
         throw await noKeyError(tab.id, where);
@@ -1932,6 +2003,7 @@ async function runRecipeV1(site, recipe, opts, onMint) {
     }
   }
   if (!found) throw new RunError("bad-recipe", "Recipe has no readKey step");
+  const checkVars = await readCheckVarsIn(tab.id, recipe);
   // "After" picture: the row that wasn't there before (on the same page) is the key we just made.
   const after = await afterRowsOrList(tab.id, befores, mintPage, recipe, domains);
   const newRows = after ? (existingKeyRun(recipe) ? existingRowOf(after.rows) : newRowsOf(after.prev, after.rows)) : [];
@@ -1939,6 +2011,7 @@ async function runRecipeV1(site, recipe, opts, onMint) {
   // keeps it with the row (on the recipe's domains, no query) so a revoke opens the same list.
   const listUrl = after ? await chrome.tabs.get(tab.id).then((x) => x.url).catch(() => null) : null;
   if (!account) account = await readAccount(tab.id, recipe).catch(() => null);
+  if (!account) account = await profileEmail(); // the Chrome profile's own signed-in identity, never a page's address
   // Every masked display on the page afterwards (not secrets: the site shows them), so the helper can
   // tell whether our row's display is unique when the site has no non-key-like row ID.
   const rowDisplays = after ? after.rows.map((r) => r.display).filter(Boolean) : [];
@@ -1948,7 +2021,7 @@ async function runRecipeV1(site, recipe, opts, onMint) {
   jobTabs.delete(tab.id);
   leavingTab(tab.id);
   await chrome.tabs.remove(tab.id).catch(() => {});
-  return { key: found, account, newRows, sawBefore: !!after, rowDisplays, listUrl, signin: opts.signinLog || [] };
+  return { key: found, ...(idPart ? { idPart } : {}), ...(checkVars ? { checkVars } : {}), account, newRows, sawBefore: !!after, rowDisplays, listUrl, signin: opts.signinLog || [] };
 }
 
 // ---------- ENGINE 6: recipe format v2 ----------
@@ -2055,7 +2128,9 @@ async function gmailFetch(op, where = {}, intoTab = null) {
       throw new RunError("no-email", `No message in the inbox${op.from ? ` from "${op.from}"` : ""} in the last ${op.since || 15} min (${seen})`, where);
     }
     // the newest row from the sender, inside the window (never an older one, never anyone else's)
-    const pick = KR6.pickGmailRow(rows, { from, sinceMinutes: op.since });
+    // as strict as the Playwright runner (tests/deno/mail_drift_test.ts): dated rows only, none older than the request
+    // (op.after), every participant the sender, and two matching senders are ambiguous
+    const pick = KR6.pickGmailRow(rows, { from, sinceMinutes: op.since, after: typeof op.after === "number" ? op.after : null });
     if (pick < 0) {
       throw new RunError("no-email", `No message${op.from ? ` from "${op.from}"` : ""} in the last ${op.since || 15} min among ${rows.length} recent row(s)`, where);
     }
@@ -2132,6 +2207,9 @@ async function runRecipeV2(site, recipe, opts, onMint) {
   const fromResponse = read.from === "response" && onDomain(read.urlPrefix, domains);
   const nonce = crypto.randomUUID().replace(/-/g, "");
   let found = null, account = null, preMint = null, code = null, mintPage = null;
+  let mailAfter = Date.now(); // emailed codes and links: mail must be newer than this (moves on after each read)
+  const parts = KR6.keyPartsOf(recipe); // engine 20: a two-part key (null for every other recipe)
+  let idPart = null, idsBefore = null;
   const befores = new Map(); // page -> the key list seen there before the mint
   const late = { late: false, acted: false }; // lateSignIn's state for this run
   for (let i = 0; i < recipe.steps.length; i++) {
@@ -2144,7 +2222,7 @@ async function runRecipeV2(site, recipe, opts, onMint) {
     if (op.kind === "skip") continue;
     if (op.kind === "gmailCode") { // fetch the emailed code (typed later via {code}) or open the emailed link
       if (!String(op.from || "").trim()) throw new RunError("bad-recipe", "This recipe reads an email without naming who sends it; nothing was read", where);
-      let gop = { ...op, domains };
+      let gop = { ...op, domains, after: mailAfter }; // mail newer than the run's start, then than the last code read
       if (op.want === "link") { // an emailed link is opened only on the recipe's own domains
         const hosts = op.hosts && op.hosts.length ? op.hosts.filter((h) => domains.some((d) => h === d || (String(h).endsWith("." + d) && !multiTenant(d)))) : domains;
         if (!hosts.length) throw new RunError("off-domain", "This recipe would open an emailed link off its own domains; nothing was read", where);
@@ -2152,6 +2230,7 @@ async function runRecipeV2(site, recipe, opts, onMint) {
       }
       const g0 = Date.now();
       const out = await gmailFetch(gop, where, tab.id);
+      mailAfter = g0; // a later code step wants mail newer than this one's request (as the Playwright runner)
       traceAdd(tr, "mailMs", Date.now() - g0);
       if (op.want === "link") { // the link may bounce through a mailer before it lands on the site
         const ok = await retry(async () => {
@@ -2203,6 +2282,7 @@ async function runRecipeV2(site, recipe, opts, onMint) {
       if (i === mintAt) {
         tracePage(tr, "keys-page");
         preMint = await inPage(tab.id, markPreMint, { prefix: read.prefix || "", keyRegex: opts.keyRegex || null, shortKeyMin: KRI.shortKeyRegexMin(opts.keyRegex) || 0 }).catch(() => null); // as runRecipe
+        idsBefore = await partsBefore(tab.id, parts);
         onMint();
       }
       if (op.kind === "act" && typeof op.value === "string" && op.value.includes("{code}")) {
@@ -2211,7 +2291,7 @@ async function runRecipeV2(site, recipe, opts, onMint) {
       }
       const act = () => actV2(tab.id, op, opts.label != null ? opts.label : null);
       const cap = i === mintAt && op.capturePrompt === true ? armPromptCapture(tab.id, domains) : null; // as runRecipeV1
-      const press = () => (i === mintAt ? mintClickOnce(act, where).finally(() => disarmPromptCapture(cap)) : retry(act, optionalStep(op, i, mintAt, found) ? OPTIONAL_WAIT_MS : 10000)); // as runRecipeV1
+      const press = () => (i === mintAt ? armedMint(tab.id, regenerateNative(recipe), () => mintClickOnce(act, where)).finally(() => disarmPromptCapture(cap)) : retry(act, optionalStep(op, i, mintAt, found) ? OPTIONAL_WAIT_MS : 10000)); // as runRecipeV1
       let r;
       if (op.action === "click" && op.expect && !found) {
         const out = await clickUntil({
@@ -2261,13 +2341,18 @@ async function runRecipeV2(site, recipe, opts, onMint) {
         if (!rv) throw new RunError("reveal-failed", `Couldn't click the reveal control in the new key's ${rowScope ? "row" : "dialog"}${lastRv && lastRv.why ? `: ${lastRv.why}` : ""}`, where);
         await sleep(600);
       }
-      const key = await retry(() => inPage(tab.id, readKey, { action: "readKey", prefix: op.prefix, selector: op.selector, from: fromResponse ? "response" : "dom", nonce, baseline: preMint || [], keyRegex: opts.keyRegex || null, shortKeyMin: KRI.shortKeyRegexMin(opts.keyRegex) || 0, rowScope, existing: op.existing === true, prompted: takePromptCapture(tab.id) }), 15000);
+      const rk = { action: "readKey", prefix: op.prefix, selector: op.selector, from: fromResponse ? "response" : "dom", nonce, baseline: preMint || [], keyRegex: opts.keyRegex || null, shortKeyMin: KRI.shortKeyRegexMin(opts.keyRegex) || 0, rowScope, existing: op.existing === true, prompted: takePromptCapture(tab.id) };
+      let key;
+      if (parts) ({ key, idPart } = await readTwoPart(tab.id, parts, rk, idsBefore, where));
+      else key = await retry(() => inPage(tab.id, readKey, rk), 15000);
       if (fromResponse) await inPage(tab.id, armNetHook, { nonce, disarm: true }).catch(() => {});
       if (!key) {
         throw await noKeyError(tab.id, where);
       }
       // §5.7: the candidate must be key-shaped, carry the recipe's prefix and match the brief's format (opts.keyRegex)
-      const bad = KRI.keyProblem(key, { prefix: op.prefix || null, regex: opts.keyRegex || null });
+      // a two-part key's secret may be base64 (Mux): for such a recipe only, that shape is a key too (as the helper)
+      const bad0 = KRI.keyProblem(key, { prefix: op.prefix || null, regex: opts.keyRegex || null });
+      const bad = bad0 && parts && KR6.base64SecretOk(key) ? null : bad0;
       if (bad) throw new RunError("key-rejected", `The key read after the mint was refused (${bad}); nothing was stored`, where);
       found = key;
       tracePage(tr, "key-revealed");
@@ -2275,6 +2360,7 @@ async function runRecipeV2(site, recipe, opts, onMint) {
     }
   }
   if (!found) throw new RunError("bad-recipe", "Recipe has no keystand.readKey step");
+  const checkVars = await readCheckVarsIn(tab.id, recipe);
   // "After" picture: the row that wasn't there before (on the same page) is the key we just made.
   const after = await afterRowsOrList(tab.id, befores, mintPage, recipe, domains);
   const newRows = after ? (existingKeyRun(recipe) ? existingRowOf(after.rows) : newRowsOf(after.prev, after.rows)) : [];
@@ -2282,6 +2368,7 @@ async function runRecipeV2(site, recipe, opts, onMint) {
   // keeps it with the row (on the recipe's domains, no query) so a revoke opens the same list.
   const listUrl = after ? await chrome.tabs.get(tab.id).then((x) => x.url).catch(() => null) : null;
   if (!account) account = await readAccount(tab.id, recipe).catch(() => null);
+  if (!account) account = await profileEmail(); // the Chrome profile's own signed-in identity, never a page's address
   const rowDisplays = after ? after.rows.map((r) => r.display).filter(Boolean) : [];
   // Tab hygiene (native): a successful run closes its own job tab — the recipe's tidy-up step already
   // dismissed the reveal and the key is stored. A failed run keeps the tab: the CLI's "finish by hand"
@@ -2289,7 +2376,7 @@ async function runRecipeV2(site, recipe, opts, onMint) {
   jobTabs.delete(tab.id);
   leavingTab(tab.id);
   await chrome.tabs.remove(tab.id).catch(() => {});
-  return { key: found, account, newRows, sawBefore: !!after, rowDisplays, listUrl, signin: opts.signinLog || [] };
+  return { key: found, ...(idPart ? { idPart } : {}), ...(checkVars ? { checkVars } : {}), account, newRows, sawBefore: !!after, rowDisplays, listUrl, signin: opts.signinLog || [] };
 }
 
 // Canary for v2 (keystand recipe test): replay up to, not including, the mint click (located, not clicked).
@@ -2366,7 +2453,7 @@ async function readAccount(tabId, recipe) {
     await chrome.tabs.update(tabId, { url: spec.page });
     await sleep(400);
     await waitLoaded(tabId);
-    const r = await retry(async () => { const a = await inPage(tabId, pageAccount, null); return a ? { ok: true, a } : null; }, 6000);
+    const r = await retry(async () => { const a = await inPage(tabId, pageAccount, { page: spec.page }); return a ? { ok: true, a } : null; }, 6000);
     return r ? r.a : null;
   }
   return inPage(tabId, pageAccount, spec).catch(() => null);
@@ -2792,8 +2879,9 @@ async function handleJob(job, opt = {}) {
       const recipe = a.recipe || await getRecipe(job.site || a.site);
       try {
         // a.policy: the effective sign-in settings the helper sent (`keystand settings`); none -> signInPolicy denies
-        const { key, account, newRows, sawBefore, rowDisplays, listUrl, signin } = await runRecipe(job.site || a.site, { label: a.label, recipe, keyRegex: typeof a.keyRegex === "string" ? a.keyRegex : null, policy: a.policy || null, perms: Array.isArray(a.perms) ? a.perms : null, trace: opt.trace || null });
-        return { key, account, profile: await profileEmail(), newRows, sawBefore, rowDisplays, ...(listUrl ? { listUrl } : {}), signin, envVar: recipe && recipe.envVar };
+        const { key, idPart, checkVars, account, newRows, sawBefore, rowDisplays, listUrl, signin } = await runRecipe(job.site || a.site, { label: a.label, recipe, keyRegex: typeof a.keyRegex === "string" ? a.keyRegex : null, policy: a.policy || null, perms: Array.isArray(a.perms) ? a.perms : null, trace: opt.trace || null });
+        // idPart: a two-part key's id (engine 20), handed to the helper beside the key, once; the helper stores both
+        return { key, ...(idPart ? { idPart } : {}), ...(checkVars ? { checkVars } : {}), account, profile: await profileEmail(), newRows, sawBefore, rowDisplays, ...(listUrl ? { listUrl } : {}), signin, envVar: recipe && recipe.envVar };
       } catch (e) {
         // At or after the mint click a key may exist: offer "finish by hand" in the popup.
         if (a.manual && a.manual.token && pastMint(recipe, errorInfo(e))) await saveManual(job.site || a.site, recipe, a.manual.token, undefined, a.keyRegex);
