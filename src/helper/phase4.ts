@@ -45,6 +45,7 @@ import { Flow, MintFailed, Project, projectRoot } from "./flow.ts";
 import { shortKeyRegexMin, strictKeyRegexBounds } from "../core/injection.ts";
 import { runErrorText } from "./runerror.ts";
 import { SHORT_KEY_ENGINE } from "../core/recipe/features.ts";
+import { openViaIsList } from "../core/recipe/open_via.ts";
 import { isRevokeWhy } from "../core/revoke_why.ts";
 import { Secret, StoreError } from "./stores/base.ts";
 import {
@@ -1275,6 +1276,9 @@ async function revokeOnSiteRun(
     ].filter(
       (f) => rargs![f],
     );
+    // a list of links to the key list (engine 16): the extension never reads openVia, so it would open keysPage alone,
+    // miss the list and misreport the revoke. Playwright only, refused before any job (docs/invariants.md)
+    if (openViaIsList(rargs!.openVia)) only.push("openVia list");
     if (only.length) {
       return [409, {
         error: `this site's revoke (${

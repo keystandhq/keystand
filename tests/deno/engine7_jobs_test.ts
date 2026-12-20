@@ -17,7 +17,7 @@ import { apiIdentityRevoke, jobMinEngine, revokeJobArgs, siteRecord } from "../.
 import { keyHint } from "../../src/helper/flow.ts";
 import { siteId } from "../../src/core/rows.ts";
 import { v1ToV2 } from "../../src/core/recipe/convert.ts";
-import { ENGINE } from "../../src/core/resolve.ts";
+import { ENGINE, userRecipeProblem } from "../../src/core/resolve.ts";
 import { flowFor, getRoute, keyRegexFor, recipePrefixRaw, revokeOnSite } from "../../src/helper/phase4.ts";
 import { startHelper } from "../../src/helper/server.ts";
 
@@ -386,6 +386,65 @@ fakeTest("engine 7: revokeOnSite queues revokeJobArgs' job (+ recipeMeta) for ev
       assertEquals(sent.length, 0);
     } finally {
       (fl2.ledger.inner as any).close?.();
+    }
+  } finally {
+    await h.stop();
+  }
+});
+
+fakeTest("engine 16: a revoke.openVia list or revoke.panel recipe is never queued to the extension", async (f) => {
+  const { h, kr, sent } = await capturingHelper(
+    f.home,
+    (_c, a) => ({ data: { revoked: false, display: a.display ?? a.expectDisplay ?? null, rowText: a.rowText } }),
+  );
+  try {
+    // a plain repo recipe (no Playwright-only revoke field), given each engine-16 field as the user's own recipe
+    const plain = WITH_REVOKE.find((s) => {
+      const r = RECIPES[s];
+      if (apiIdentityRevoke(r) || r.revoke.unsupported || r.revoke.method || jobMinEngine(r) >= 14) return false;
+      const [args, , prob] = revokeJobArgs(entries(s)[0], r, null, true);
+      return !prob && args !== null;
+    })!;
+    assert(plain, "no plain repo recipe with a revoke");
+    const base = RECIPES[plain].revoke;
+    const variants: [string, Obj][] = [
+      ["openVia list", { ...base, openVia: ["Settings", "API keys"] }],
+      // the Instatus shape (a panel goes only with rowOpen + after, never with a single-page form)
+      ["panel", {
+        rowText: "{label}",
+        rowOpen: { selector: 'button[aria-label^="Details for"]' },
+        after: [{ click: "Revoke" }, { click: "Click again to revoke" }],
+        panel: true,
+      }],
+    ];
+    for (const [what, revoke] of variants) {
+      const recipe = { ...structuredClone(RECIPES[plain]), revoke };
+      assertEquals(jobMinEngine(recipe), 16, `${what}: engine 16`);
+      await Deno.writeTextFile(`${kr}/recipes/${plain}.json`, JSON.stringify(recipe));
+      // the user's file is the one that runs (a file that fails lint would be skipped for the repo recipe)
+      assertEquals(await userRecipeProblem(plain, h.o.places), null, what);
+      sent.length = 0;
+      const fl = await flowFor(kr);
+      try {
+        const [code, body] = await revokeOnSite(h, fl, entries(plain)[0], null);
+        assertEquals(sent.length, 0, `${what}: nothing queued`);
+        assertEquals(code, 409, `${what}: ${JSON.stringify(body)}`);
+        assert(/runs only through Playwright/.test(body.error), body.error);
+      } finally {
+        (fl.ledger.inner as any).close?.();
+      }
+    }
+    // the published recipes that carry them (rollbar: openVia list, instatus: panel), when the locked clone has them
+    await Deno.remove(`${kr}/recipes/${plain}.json`);
+    for (const s of ["rollbar", "instatus"].filter((x) => RECIPES[x])) {
+      sent.length = 0;
+      const fl = await flowFor(kr);
+      try {
+        const [, body] = await revokeOnSite(h, fl, entries(s)[0], null);
+        assertEquals(sent.length, 0, `${s}: nothing queued (${JSON.stringify(body)})`);
+      } finally {
+        (fl.ledger.inner as any).close?.();
+      }
     }
   } finally {
     await h.stop();
