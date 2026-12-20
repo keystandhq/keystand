@@ -646,6 +646,116 @@ function signInPage(arg) {
     return !!o.words && TEXT.test(lower(document.body ? document.body.innerText : ""));
   }
   // ---- end of generated src/core/captcha.ts ----
+  // The one sign-up rule set (src/core/consent.ts, the same file the Playwright loop and the Muse guide use): which
+  // question a field asks, a field's hard limit, a sign-up form's own submit. Copied in by deno task build, through
+  // src/core/consent_fields.ts (only these three and what they use).
+  const consentRules = (() => {
+  // ---- generated from src/core/consent_fields.ts by deno task build (edit src/core/consent.ts, not here) ----
+  var norm = (s) => (s ?? "").normalize("NFKC").replace(/\s+/g, " ").trim();
+  var TERMS_WORDS = /\b(terms|conditions|privacy|polic(?:y|ies)|eula|agreements?|acceptable use|aup|code of conduct|i agree|i accept)\b/i;
+  var TERMS_DOC = /\b(terms(?: of (?:service|use))?|terms (?:and|&) conditions|conditions of use|privacy (?:policy|notice|statement)|user agreement|eula|acceptable use(?: policy)?|aup|(?:\w+ )?(?:service|user|platform|licen[sc]e|subscription|customer|processing) agreement|api terms)\b/i;
+  var TERMS_NAMED = /\b(terms|conditions|privacy|polic(?:y|ies)|eula|agreements?|acceptable use|aup|code of conduct)\b/i;
+  var AGE_WORDS = /\b(?:over|at least|older than|above|under) (?:the age of )?\d{2}\b|\b(?:1[3-9]|2[01])\b|\b\d{2}\s*\+|years? (?:old|of age)|\bage\b|\badults?\b|\bparent|\bguardian/i;
+  var MARKETING_WORDS = /\b(news ?letters?|marketing|promotions?|promotional|product (?:updates?|news)|updates?|news|offers?|tips|e-?mails?|communications?|subscribe|contact me|sms|text messages?|receive|sales)\b/i;
+  var DATA_WORDS = /\b(research|participat\w*|surveys?|data[\s-]*shar\w*|shar(?:e|ing)|third[\s-]*part(?:y|ies)|partners?|improve\w*|train(?:ing)?|analytics|tracking|personali[sz]\w*)\b/i;
+  var ROBOT_WORDS = /\b(robot|human|captcha)\b/i;
+  var COOKIE_WORDS = /\bcookies?\b/i;
+  var SESSION_WORDS = /\b(remember|trust|keep me|stay (?:signed|logged))\b/i;
+  var CONSENT_WORDS = /\b(agree|accept|consent|acknowledge|opt[\s-]?in|gdpr)\b/i;
+  var OPTIONAL_WORDS = /\(optional\)|\boptional\b/i;
+  function boxKind(label) {
+    const t = norm(label);
+    if (!t) return "none";
+    const terms = TERMS_WORDS.test(t.replace(/\bcookies? polic(?:y|ies)\b/gi, "cookie"));
+    if (COOKIE_WORDS.test(t) && !TERMS_DOC.test(t.replace(/\bcookies? polic(?:y|ies)\b/gi, ""))) return "cookie";
+    if (ROBOT_WORDS.test(t)) return "robot";
+    if (AGE_WORDS.test(t)) return "age";
+    if (COOKIE_WORDS.test(t)) return "cookie";
+    if (DATA_WORDS.test(t)) return "data";
+    if (SESSION_WORDS.test(t)) return "session";
+    const named = TERMS_NAMED.test(t);
+    if (terms && t.length <= 300 && (named || !MARKETING_WORDS.test(t))) {
+      return MARKETING_WORDS.test(t) ? "terms+marketing" : "terms";
+    }
+    if (MARKETING_WORDS.test(t)) return "marketing";
+    if (terms || CONSENT_WORDS.test(t)) return "consent";
+    return "none";
+  }
+  var isBox = (c) => /^(checkbox|switch)$/i.test(c.kind);
+  function signupSubmit(label, strict = false) {
+    const t = norm(label);
+    if (/^(complete|finish|confirm) (your )?(sign[\s-]?up|registration|your account)$/i.test(t)) return true;
+    if (strict) return false;
+    return /^(?:complete|finish|submit|confirm)?\s*(?:my\s+)?(?:sign[\s-]?up|registration|register)\b|^create (?:my |your |an? )?(?:free )?account\b|^complete (?:your )?(?:account|profile|registration)\b/i.test(t);
+  }
+  var PERSON_NAME = /\b(your|full|first|last|sur|family|given|display|legal|preferred)[\s_-]*name\b|\b(first|last|sur|family|given|display|full)name\b|\bgiven[\s_-]*name\b|\bwhat (should|do) we call you\b|\bwhat'?s your name\b|\bhow should we (address|call) you\b|\bperson[\s_-]*name\b|\bautocomplete[:=]\s*(name|given-name|family-name|additional-name|nickname)\b/i;
+  var NOT_PERSON_NAME = /\b(key|token|secret|credential|project|organi[sz]ation|org|company|team|workspace|app|application|site|bot|webhook|client|database|db|cluster|instance|collection|index|dataset|repo|repository|environment|namespace|bucket|service|sandbox|deployment|pipeline|agent|workflow|folder)\b|\bname (your|the|a|this)\b|\bnew[\s_-]*name\b/i;
+  var ASKS = [
+    [
+      "organization name",
+      /\b(organi[sz]ation|company|workspace|team|business|org)\s*(name|title)\b|\bname of (your|the) (organi[sz]ation|company|team|workspace|business)\b|\bhow should we call your (organi[sz]ation|company|team|workspace)\b/i
+    ],
+    [
+      "project name",
+      /\b(first |new )?project\s*name\b|\bname (your|the|a) (first )?project\b/i
+    ],
+    [
+      "team size",
+      /\b(team|company|org\w*|business)\s*size\b|\bhow (big|large) is your (team|company|org\w*)\b|\bhow many (people|employees|developers|engineers|members)\b|\bnumber of (employees|people|developers|engineers|seats)\b/i
+    ],
+    [
+      "role",
+      /\b(your )?(role|job ?title|position|occupation|seniority)\b|\bwhat (do|best describes what) you do\b|\bwhat best describes you\b|\bwhich best describes you\b|\bi am a\b/i
+    ],
+    [
+      "company",
+      /\b(company|employer|workplace|where do you work|your organi[sz]ation)\b/i
+    ],
+    [
+      "how you heard",
+      /how (did|do) you (hear|find|learn|know|discover)|where did you (hear|find|learn)|heard (about|of) us|referral source|referred by/i
+    ],
+    [
+      "linkedin",
+      /linked ?in/i
+    ],
+    [
+      "phone",
+      /\b(phone|mobile|telephone|cell ?phone|tel)\b/i
+    ],
+    [
+      "birthday",
+      /birth ?day|date of birth|\bdob\b|\bbirth ?date\b|\bhow old\b|\byour age\b|\bage\b/i
+    ],
+    [
+      "address",
+      /\b(street|postal|post ?code|zip(?: ?code)?|(?:home|billing|mailing|postal|street|your) address|address line|city|country of residence)\b/i
+    ],
+    [
+      "survey",
+      /what (do|will|would|are) you (plan|want|hope|intend|going|using|building|working)|\buse ?cases?\b|what brings you|primary goal|your goals?\b|tell us (about )?(yourself|you|more)|what are you (building|working on|looking)|\bindustry\b|\b(experience|skill) level\b|\bhow experienced\b|\bwhat will you use\b/i
+    ]
+  ];
+  function fieldAsks(words) {
+    const t = norm(words.join(" . "));
+    if (!t) return null;
+    if (PERSON_NAME.test(t) && !NOT_PERSON_NAME.test(t)) return "person name";
+    for (const [kind, re] of ASKS) if (re.test(t)) return kind;
+    return null;
+  }
+  function hardStop(c) {
+    const t = norm(c.label), ty = (c.type ?? "").toLowerCase();
+    if (isBox(c)) return boxKind(t) === "robot" ? "captcha" : null;
+    if (!/^(field|textbox|input|textarea)$/i.test(c.kind)) return null;
+    if (ty === "password" || /\bpassword\b/i.test(t)) return "password";
+    if (ty === "card" || /\b(card number|credit card|cvc|cvv|expiry date)\b/i.test(t)) return "payment";
+    if (ty === "tel" || /\b(phone|mobile)\b/i.test(t) && !OPTIONAL_WORDS.test(t)) return "phone";
+    if (ty === "otp" || /\b(verification|one[\s-]time|security|confirmation) (code|pin)\b|\botp\b|\b\d[\s-]digit code\b/i.test(t)) return "emailed-code";
+    return null;
+  }
+  // ---- end of generated src/core/consent_fields.ts ----
+    return { fieldAsks, hardStop, signupSubmit };
+  })();
   const CODE_SEL = 'input[autocomplete=one-time-code], input[name*=code i], input[id*=code i], input[placeholder*=code i], input[name*=otp i], input[id*=otp i], input[aria-label*=code i]';
   const PASSKEY = /\b(passkeys?|security key|webauthn|face id|touch id|windows hello|use your (fingerprint|face|screen lock))\b/;
   // A code field: by its attributes, or by the label it is shown with (<label for>, a wrapping label,
@@ -1312,8 +1422,115 @@ function signInPage(arg) {
       return { route: "onboarding", outcome: "clicked", filled: 0 };
     }
   }
+  // The account's name words: its display name (its chooser row, a.name), else made from the profile email's prefix
+  // ("jane.doe@…" -> "Jane Doe"): letters only, at most two words, each capitalised; a one-word display name takes the
+  // prefix's second word as the last name, when it has one.
+  const fromEmail = (e) => String(e || "").split("@")[0].split(/[^\p{L}]+/u).filter((w) => w.length > 1).slice(0, 2)
+    .map((w) => w[0].toUpperCase() + w.slice(1).toLowerCase());
+  const nameWords = () => {
+    const parts = a.name ? norm(a.name).split(" ") : fromEmail(a.profile);
+    if (parts.length < 2 && fromEmail(a.profile).length > 1) parts.push(fromEmail(a.profile)[1]);
+    return parts;
+  };
+  // A sign-up's last form after the provider, with no terms box to tick (Loops' /register, 2026-12-20: "Signing up as
+  // <email>", First Name and Company, one "Sign up" button, no password). Only on the site's own page, after this run's
+  // provider press made a sign-up or with the profile's email shown on the page (the provider already said who we are),
+  // on a page that says it is a sign-up (never a sign-in page), with no password and no empty email box to type into.
+  // Every field is read by the sign-up rule set (consent.ts fieldAsks / hardStop; decided 2026-12-18, CLAUDE.md "What a
+  // sign-up asks"): a name is made from the email; company, organization or team name "Independent"; role "Developer";
+  // use case "Personal project"; how you heard "Search"; team size "1". A birth date, an address, a phone, LinkedIn or any
+  // hard limit anywhere in the form stops (signup-form), and so does any other required field or choice. No box is ever
+  // ticked (a marketing box stays off). Then the form's one sign-up submit (Sign up / Create account / Continue / Finish).
+  {
+    const signupWords = signupUrl || heads.some((h) => /\b(sign ?up|signing up|create (an |your )?account|register|complete your (profile|account|sign ?up|registration)|finish (signing up|creating your account|setting up your account)|set up your (profile|account))\b/.test(h))
+      || /\bsigning up as\b/.test(bodyText);
+    const signinOnly = (heads.some((h) => /^(sign ?in|log ?in|login|welcome back)\b/.test(h)) || /(^|\/)(log-?in|sign-?in)(\/|$)/.test(path))
+      && !heads.some((h) => /\b(sign ?up|signing up|create (an |your )?account|register)\b/.test(h)) && !/\bsigning up as\b/.test(bodyText);
+    const asWho = !!a.profile && bodyText.includes(lower(a.profile));
+    const postProvider = asWho || (tried.sso === true && a.signup === true);
+    const ssoShown = vis(ctrlSel).some((b) => !chrome_(b) && ssoOf(b));
+    if (a.where === "site" && !termsUpdate && signupWords && !signinOnly && postProvider && (asWho || !ssoShown)
+      && !pw.length && !termsBoxes.length && !codeFields.length && !codeGroup) {
+      const C = consentRules;
+      const own = (el) => {
+        // and a label drawn beside the field with nothing tying it to it: the field's own block, when that holds only it
+        const p = el.parentElement;
+        const block = p && p !== document.body && !p.matches("form") && all("input, select, textarea", p).length === 1 ? p.innerText : "";
+        return norm([el.getAttribute("name"), el.getAttribute("id"), el.getAttribute("placeholder"), el.getAttribute("aria-label"),
+          el.getAttribute("autocomplete") ? `autocomplete=${el.getAttribute("autocomplete")}` : "", labelText(el),
+          el.closest("label") ? el.closest("label").innerText : "", block].filter(Boolean).join(" . ").replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " "));
+      };
+      const isReq = (el) => el.hasAttribute("required") || el.getAttribute("aria-required") === "true";
+      const fields = vis("input, select, textarea").filter((el) => !["hidden", "submit", "button", "image", "reset", "checkbox", "radio"].includes(String(el.type || "").toLowerCase())
+        && !cookieBanner(el) && !chrome_(el) && !el.closest("[role=search]"));
+      const fixed = (el) => !!norm(el.value) || el.readOnly === true || el.hasAttribute("readonly") || disabled(el);
+      const emailBox = (el) => el.type === "email" || /\bemail\b/i.test(own(el));
+      // an empty email box to type into: a sign-up form before the provider, not this one
+      if (!fields.some((el) => emailBox(el) && !fixed(el))) {
+        const ANSWER = { "organization name": "Independent", company: "Independent", role: "Developer", survey: "Personal project", "how you heard": "Search", "team size": "1" };
+        const PICK = {
+          role: [/\bdeveloper\b/i, /\b(independent|individual|freelanc\w*|self[- ]employed|solo)\b/i, /^(other|others)$/i, /\bengineer(ing)?\b/i],
+          "team size": [/^(just me|only me|myself|solo|1|individual)$|\b(just me|only me)\b/i, /^1\b/],
+          survey: [/\b(personal( project| use)?|hobby|side projects?|learning)\b/i, /^(other|others)$/i, /\b(exploring|just looking|not sure)\b/i],
+          "how you heard": [/^(other|others)$/i, /\b(search( engine)?|google)\b/i],
+          company: [/\b(independent|individual|freelanc\w*|self[- ]employed|solo|personal)\b/i, /^(other|others|none)$/i],
+        };
+        const NEVER = /\b(news ?letter|marketing|promotional|contact me|sales (team|call)|demo|years old|18\+?|over 1[368]|enterprise|paid)\b/i;
+        const words = nameWords();
+        const plan = []; // [field, value]
+        let why = null, known = 0;
+        for (const el of fields) {
+          const t = own(el), ty = String(el.type || "").toLowerCase();
+          // (a field called just "Name" is the person's name, as on the first-time questions)
+          const ask = C.fieldAsks([t]) || (t.split(" . ").every((x) => /^(your )?name$/i.test(x)) ? "person name" : null);
+          const hard = C.hardStop({ kind: "field", label: t, type: ty });
+          if (hard || ty === "date" || ty === "month" || ["phone", "birthday", "address", "linkedin"].includes(ask)) { why = why || "signup-form"; continue; }
+          if (emailBox(el)) continue; // the provider's email, shown and fixed
+          if (!ask) { if (isReq(el) && !norm(el.value)) why = why || "signup-form"; continue; }
+          known++;
+          if (norm(el.value)) continue;
+          if (el.tagName === "SELECT") {
+            const opts = [...(el.options || [])].filter((o) => !o.disabled && norm(o.value) && !NEVER.test(o.text || ""));
+            let hit = null;
+            for (const re of PICK[ask] || []) { hit = opts.find((o) => re.test(norm(o.text))); if (hit) break; }
+            if (!hit && ask !== "person name" && ask !== "project name") hit = opts[0] || null;
+            if (hit) plan.push([el, hit.value]); else if (isReq(el)) why = why || "signup-form";
+            continue;
+          }
+          const v = ask === "person name"
+            ? (/\b(first|given)\b|firstname/i.test(t) ? words[0] : /\b(last|family|sur)\b|lastname|surname/i.test(t) ? words.slice(1).join(" ") : words.join(" "))
+            : ask === "project name" ? "My project" : ANSWER[ask];
+          if (v) plan.push([el, v]); else if (isReq(el)) why = why || "signup-form";
+        }
+        // a choice or box the form requires is never picked or ticked here
+        if (!why && vis("input[type=radio][required], input[type=checkbox][required], [role=radio][aria-required=true], [role=checkbox][aria-required=true]")
+          .some((el) => !cookieBanner(el) && el.checked !== true && el.getAttribute("aria-checked") !== "true")) why = "signup-form";
+        // (only a form that asks at least one sign-up question is this one; anything else is left to the routes below)
+        if (known) {
+          if (!pol.sign_up) return stop("onboarding", "policy");
+          if (why) return stop("onboarding", why);
+          if ((tried.onboard || 0) >= 4) return stop("onboarding", "too-many-steps");
+          const scope = (fields.find((el) => el.closest("form")) || {}).closest?.("form") || document.body;
+          const goIn = (root) => vis("button, input[type=submit], [role=button]", root).filter((b) => b.tagName !== "A" && !chrome_(b) && !cookieBanner(b) && !ssoOf(b)
+            && !/\bwith\b/i.test(label(b)) && (C.signupSubmit(label(b)) || /^(continue|next|finish|done|submit|get started|let's go|save and continue)$/i.test(label(b))));
+          let go = goIn(scope);
+          if (!go.length && scope !== document.body) go = goIn(document.body);
+          if (go.length !== 1) return stop("onboarding", "no-submit");
+          if (disabled(go[0]) && !plan.length) return stop("onboarding", "no-submit");
+          // "By signing up, you agree to our Terms": pressing it accepts them, so accept_terms too, and it is recorded
+          const agrees = /\b(agree|accept)\b[^.]{0,140}\b(terms|privacy (policy|notice|statement)|user agreement|eula)\b/.test(lower(document.body.innerText || ""));
+          if (agrees && !pol.accept_terms) return stop("terms", "policy");
+          let termsUrl = null;
+          if (agrees) { const l = all("a[href]").find((x) => /terms/i.test(x.innerText || "")); if (l) { try { termsUrl = new URL(l.getAttribute("href"), url).href; } catch (_) {} } }
+          for (const [el, v] of plan) setValue(el, v);
+          click(go[0]);
+          return { route: "onboarding", outcome: "clicked", filled: plan.length, ...(agrees ? { terms: true, termsUrl } : {}) };
+        }
+      }
+    }
+  }
   // (a login page that says "Welcome to <site>" over its provider buttons and offers Skip for guest use is not one: Z.ai)
-  const providerBtn = vis("button, [role=button], a[href]").some((b) =>
+  const providerBtn =vis("button, [role=button], a[href]").some((b) =>
     /^(continue|sign ?in|sign ?up|log ?in) with (google|github|microsoft)$/i.test(norm(label(b))));
   if (a.where === "site" && (aboutUrl || heads.some((h) => ABOUT.test(h))) && !vis('input[type="password"]').length
     && !providerBtn && (nameField || skipBtn) && !boxes.some((el) => TERMS.test(labelOf(el))) && !termsUpdate) {
