@@ -424,7 +424,7 @@ export const REF: Record<string, Ref> = {
       ["1", "Error."],
     ],
     related: ["init", "settings", "doctor"],
-    humanOnly: "The changes need a typed answer at a terminal: you, or your own agent after it explains each question.",
+    humanOnly: "The user answers, or their own agent with `--yes` after it explains each question to the user.",
   },
   consent: {
     group: "init",
@@ -443,7 +443,7 @@ export const REF: Record<string, Ref> = {
       ["2", "Not given yet, or run without a terminal: nothing recorded."],
     ],
     related: ["setup", "pair", "settings"],
-    humanOnly: "Needs a typed answer at a terminal: you, or your own agent after it explains what you agree to.",
+    humanOnly: "The user answers, or their own agent with `--yes` after it explains what the user agrees to.",
   },
   tour: {
     group: "init",
