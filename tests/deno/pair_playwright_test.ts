@@ -12,6 +12,7 @@ import {
 } from "../../src/cli/browser.ts";
 import type { Ctx } from "../../src/cli/next.ts";
 import * as fs from "../../src/core/fs.ts";
+import { type ClipIO, tokenFromCopy } from "../../src/helper/pwclip.ts";
 
 const TOKEN = "Zq8_Hk3-Lm5Np7Rs9Tv1Wx2Yz4Ab6Cd8Ef0Gh2Ij4Kx"; // 43 characters, a stand-in
 assertEquals(TOKEN.length, 43);
@@ -179,4 +180,106 @@ Deno.test("Keystand's own Playwright connection errors reach the person, not the
   const own = [...src.matchAll(/"((?:Keystand|Chrome)[^"\n]*run {2}keystand pair playwright)"/g)].map((m) => m[1]);
   assertEquals(own.length, 3);
   for (const m of own) assertEquals(runErrorText(m), m);
+});
+
+// ---- the wait: the Copy click and a hidden paste prompt at the same time (the real tokenFromCopy over a fake clipboard) ----
+function waitIO(o: { clips: (string | null)[]; typed?: string | null | "never"; tty?: boolean; piped?: string }) {
+  const f = fakeIO({ tty: o.tty, piped: o.piped });
+  let t = 0;
+  const s = { prompts: [] as string[], released: 0, cleared: 0, opened: 0, clipReads: 0, events: [] as string[] };
+  const clip: ClipIO = {
+    open: () => Promise.resolve((s.opened++, true)),
+    read: () => (s.clipReads++, Promise.resolve(o.clips.length > 1 ? o.clips.shift()! : o.clips[0])),
+    clear: () => Promise.resolve(void s.cleared++),
+    sleep: (ms) => Promise.resolve(void (t += ms)),
+    now: () => t,
+  };
+  f.io.copyClick = (p, _dir, say, paste) =>
+    tokenFromCopy(p, (x) => (s.events.push("say"), say(x)), clip, undefined, paste);
+  f.io.term.hidden = (p) => {
+    s.prompts.push(p);
+    s.events.push("prompt");
+    return o.typed === "never" ? new Promise<string | null>(() => {}) : Promise.resolve(o.typed ?? null);
+  };
+  f.io.term.release = () => void s.released++;
+  return { ...f, s };
+}
+const COPIED_LINE = `PLAYWRIGHT_MCP_EXTENSION_TOKEN=${TOKEN}`;
+
+Deno.test("pair playwright wait: the click path, then the paste prompt at once; the Copy click ends it while the prompt is open", async () => {
+  const { c, home, out, text } = await ctx();
+  const w = waitIO({ clips: ["x", "x", "x", COPIED_LINE], typed: "never" });
+  assertEquals(await cmdPairPlaywright(c, {}, w.io), 0, text());
+  assertEquals(out.slice(0, 3), [
+    "In Chrome, click Copy next to the token.",
+    "Can't see it? In Chrome: puzzle-piece icon > Playwright Extension > Copy.",
+    "Waiting for your click or your paste (up to 3 minutes, Ctrl+C to stop)...",
+  ]);
+  assertEquals(w.s.prompts, ["Or paste the token here and press Enter (it won't show): "]);
+  assertEquals(w.s.events, ["say", "prompt"]); // offered from the start, not after a failure
+  assertEquals(w.s.released, 1); // the terminal is given back
+  assertEquals(w.s.cleared, 1);
+  assert(/Got it from your Copy click/.test(text()));
+  assertEquals(w.kc.get("Default"), TOKEN);
+  assert(!text().includes(TOKEN) && !text().includes(TOKEN.slice(0, 8)), "no part of the token is printed");
+  assert(!(await Deno.readTextFile(`${home}/browser.json`)).includes(TOKEN));
+});
+
+Deno.test("pair playwright wait: a paste ends the wait at once (the bare token or the copied line), whatever the clipboard holds", async () => {
+  for (const typed of [TOKEN, COPIED_LINE, `  ${TOKEN}\n`]) {
+    const { c, text } = await ctx();
+    const w = waitIO({ clips: ["unrelated"], typed });
+    assertEquals(await cmdPairPlaywright(c, {}, w.io), 0, text());
+    assertEquals(w.s.prompts.length, 1);
+    assert(w.s.clipReads <= 3, "no waiting on the clipboard after the paste"); // the first look, at most one poll
+    assertEquals(w.s.cleared, 0); // the clipboard is the person's: only a token Keystand took off it is cleared
+    assertEquals(w.kc.get("Default"), TOKEN);
+    assert(!/Got it from your Copy click/.test(text()));
+    assert(!text().includes(TOKEN));
+  }
+});
+
+Deno.test("pair playwright wait: nothing in 3 minutes says so and saves nothing", async () => {
+  const { c, home, text } = await ctx();
+  const w = waitIO({ clips: ["unrelated"], typed: "never" });
+  assertEquals(await cmdPairPlaywright(c, {}, w.io), 1);
+  assert(/Not paired: no token came in within 3 minutes\. Nothing was saved/.test(text()), text());
+  assert(/Next: keystand pair playwright/.test(text()));
+  assertEquals(w.s.released, 1);
+  assertEquals(w.kc.size, 0);
+  assertEquals((await readBrowser(home)).playwright, undefined);
+  assertEquals(await fs.exists(`${home}/playwright.json`), false);
+});
+
+Deno.test("pair playwright wait: Ctrl+C or an empty Enter at the prompt stops, a wrong or short paste is refused; nothing saved, nothing echoed", async () => {
+  const short = TOKEN.slice(0, 42);
+  for (
+    const [typed, re] of [[null, /stopped before a token came in/], [short, /what you pasted isn't the token/], [
+      "hunter2 hunter2",
+      /what you pasted isn't the token/,
+    ]] as const
+  ) {
+    const { c, home, text } = await ctx();
+    const w = waitIO({ clips: ["unrelated"], typed });
+    assertEquals(await cmdPairPlaywright(c, {}, w.io), 1);
+    assert(re.test(text()), text());
+    assert(!/within 3 minutes/.test(text()));
+    if (typed) assert(!text().includes(typed), "what was pasted is never echoed");
+    assertEquals(w.kc.size, 0);
+    assertEquals((await readBrowser(home)).playwright, undefined);
+  }
+});
+
+Deno.test("pair playwright wait: with no terminal nothing is read: no prompt, no clipboard, no page opened; --stdin reads the pipe only", async () => {
+  const a = await ctx();
+  const w = waitIO({ clips: [COPIED_LINE], typed: TOKEN, tty: false });
+  assertEquals(await cmdPairPlaywright(a.c, {}, w.io), 2);
+  assertEquals([w.s.prompts.length, w.s.clipReads, w.s.opened, w.kc.size], [0, 0, 0, 0]);
+  assert(/your own terminal/.test(a.text()));
+  const b = await ctx();
+  const p = waitIO({ clips: [COPIED_LINE], typed: "A".repeat(43), tty: false, piped: TOKEN + "\n" });
+  assertEquals(await cmdPairPlaywright(b.c, { "--stdin": true }, p.io), 0, b.text());
+  assertEquals([p.s.prompts.length, p.s.clipReads, p.s.opened], [0, 0, 0]);
+  assertEquals(p.kc.get("Default"), TOKEN);
+  assert(!b.text().includes(TOKEN));
 });

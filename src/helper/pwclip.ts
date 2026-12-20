@@ -101,26 +101,42 @@ export const realClipIO: ClipIO = {
   now: () => Date.now(),
 };
 
-/** The token once the human has pressed Copy, or null (no clipboard here, or nothing was copied in time).
- * With `paste` (a hidden terminal prompt), both run at once: whichever answers first wins, and the prompt says so. */
+/** How long the wait for the Copy click (or the paste) lasts. */
+export const COPY_WAIT_MS = 180_000;
+/** The click path to the token, for a person: the extension's icon opens its page, the token's Copy button is there. */
+export const COPY_PATH = "puzzle-piece icon > Playwright Extension > Copy";
+
+/** What the terminal says while it waits. Pure. `paste`: a hidden prompt follows these lines. */
+export function waitLines(opened: boolean, clip: boolean, paste: boolean, ms = COPY_WAIT_MS): string {
+  const lines = opened
+    ? ["In Chrome, click Copy next to the token.", `Can't see it? In Chrome: ${COPY_PATH}.`]
+    : [`In Chrome: ${COPY_PATH}.`];
+  const mins = Math.max(1, Math.round(ms / 60_000));
+  const limit = `up to ${mins} minute${mins === 1 ? "" : "s"}, Ctrl+C to stop`;
+  if (clip) lines.push(`Waiting for your click${paste ? " or your paste" : ""} (${limit})...`);
+  else if (paste) lines.push("Then paste the token below.");
+  return lines.join("\n");
+}
+
+/** The token once the human has pressed Copy, or null (no clipboard here, or nothing came in time).
+ * With `paste` (a hidden terminal prompt), both run at once from the first moment: whichever answers first wins.
+ * `paste(true)` means the clipboard is being watched too, so the prompt can say "or". The wait ends after `ms` either
+ * way; a prompt still open then is the caller's to give back. */
 export async function tokenFromCopy(
   profile: string,
   say: (s: string) => void,
   io: ClipIO = realClipIO,
-  ms = 120_000,
-  paste?: () => Promise<string | null>,
+  ms = COPY_WAIT_MS,
+  paste?: (both: boolean) => Promise<string | null>,
 ): Promise<string | null> {
   const clip = (await io.read()) !== null;
   if (!clip && !paste) return null;
   const opened = await io.open(profile);
-  say(
-    (opened ? "Click Copy in Chrome." : "In Chrome: puzzle-piece icon, Playwright Extension, Copy.") +
-      (clip ? "\nWaiting for your click..." : ""),
-  );
+  say(waitLines(opened, clip, !!paste, ms));
   let typed: string | null | undefined; // undefined: still waiting at the prompt
-  const p = paste?.().then((t) => (typed = t ?? ""), () => (typed = ""));
+  const p = paste?.(clip).then((t) => (typed = t ?? ""), () => (typed = ""));
   if (!clip) return (await p, typed) || null;
-  const end = paste ? Infinity : io.now() + ms;
+  const end = io.now() + ms;
   while (io.now() < end) {
     if (typed !== undefined) return typed || null;
     const text = await io.read();

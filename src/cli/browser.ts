@@ -19,7 +19,7 @@ import { done, failed } from "./outcome.ts";
 import { ensureRunner, realRunnerDeps } from "./pwrunner.ts";
 
 const AGAIN = "keystand pair playwright";
-import { clipIO, openInChrome, tokenFromCopy } from "../helper/pwclip.ts";
+import { clipIO, COPY_PATH, openInChrome, tokenFromCopy } from "../helper/pwclip.ts";
 import {
   type ChromeFound,
   chromeLabels,
@@ -41,6 +41,8 @@ import {
 
 export const BROWSER_FILE = "browser.json";
 const PASTE_PROMPT = "Paste the token and press Enter (it won't show): ";
+/** the same prompt while the clipboard is watched too: either way works, from the first moment */
+const OR_PASTE_PROMPT = "Or paste the token here and press Enter (it won't show): ";
 export type Backend = "keystand" | "playwright" | "both";
 
 export interface PwPairing {
@@ -109,7 +111,7 @@ export interface PwIO {
     profile: string,
     chromeDir: string | null,
     say: (s: string) => void,
-    paste?: () => Promise<string | null>,
+    paste?: (both?: boolean) => Promise<string | null>,
   ) => Promise<string | null>;
   /** this build has its own Playwright runner beside it (a release): a re-pair doesn't keep a recorded checkout */
   shipsRunner?: () => Promise<boolean>;
@@ -158,7 +160,7 @@ export function realPwIO(): PwIO {
           p: string,
           dir: string | null,
           say: (s: string) => void,
-          paste?: () => Promise<string | null>,
+          paste?: (both?: boolean) => Promise<string | null>,
         ) => tokenFromCopy(p, say, clipIO(dir), undefined, paste),
         openStore: (p: string, dir: string | null) => openInChrome(PW_STORE_URL, p, dir),
       }
@@ -519,6 +521,7 @@ export async function cmdPairPlaywright(c: Ctx, flags: Flags, io: PwIO = realPwI
       : found.where !== "environment" && found.where !== "doppler" &&
         (before ? true : dir === null && !otherChrome);
     // A person's run tries even this Chrome's own saved token first: it may have been replaced in the extension.
+    if (!asJson && io.ping) c.out("Checking the token Keystand already has for this Chrome...");
     const up = !own || !asJson ? (await io.ping?.(runner, profile, chromeDir, found.token, c.home)) ?? null : null;
     answered = up === true;
     if (own ? up === false : up !== true) {
@@ -550,6 +553,7 @@ export async function cmdPairPlaywright(c: Ctx, flags: Flags, io: PwIO = realPwI
     let raw: string | null = null;
     if (useStdin) raw = await io.term.stdin();
     let offered = false;
+    let prompted = false; // the paste prompt was answered (a paste, an empty Enter or Ctrl+C), not left waiting
     if (!useStdin && io.copyClick && !asJson) {
       // The clipboard and a hidden paste prompt at once: whichever the human uses first.
       offered = io.term.stdinTty();
@@ -557,13 +561,23 @@ export async function cmdPairPlaywright(c: Ctx, flags: Flags, io: PwIO = realPwI
         profile,
         chromeDir,
         (s) => s.split("\n").forEach((l, i) => c.out(c.ui ? paint(c.ui, l, i ? "dim" : "bold") : l)),
-        offered ? () => io.term.hidden(PASTE_PROMPT) : undefined,
+        offered
+          ? async (both) => {
+            try {
+              return await io.term.hidden(both ? OR_PASTE_PROMPT : PASTE_PROMPT);
+            } finally {
+              prompted = true;
+            }
+          }
+          : undefined,
       );
       if (offered) io.term.release?.();
+      // the prompt was still open: say which of the two ended the wait
+      if (offered && !prompted && raw) c.out("Got it from your Copy click. Keystand cleared it from the clipboard.");
     }
     if (!raw && !useStdin && !offered) {
       if (!asJson) {
-        c.out("In Chrome, click the puzzle-piece icon, then Playwright Extension, then click Copy.");
+        c.out(`In Chrome: ${COPY_PATH}.`);
       }
       raw = await io.term.hidden(PASTE_PROMPT);
     }
@@ -576,6 +590,8 @@ export async function cmdPairPlaywright(c: Ctx, flags: Flags, io: PwIO = realPwI
           c,
           raw?.trim()
             ? "Not paired: what you pasted isn't the token. Nothing was saved"
+            : offered && !prompted
+            ? "Not paired: no token came in within 3 minutes. Nothing was saved"
             : "Not paired: stopped before a token came in. Nothing was saved",
           `${AGAIN}   (then click Copy in Chrome)`,
         );
