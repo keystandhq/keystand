@@ -2440,6 +2440,16 @@
         "https://docs.schematichq.com",
         "recipes/schematichq.json (key made and revoked in a 1.0.57 rehearsal)"
       ]
+    },
+    "bitrise": {
+      "domains": [
+        "bitrise.io"
+      ],
+      "reviewed": "2026-12-20",
+      "evidence": [
+        "https://docs.bitrise.io/en/bitrise-platform/accounts/personal-access-tokens.html",
+        "recipes/bitrise.json (key made and revoked in a 1.0.59 rehearsal)"
+      ]
     }
   }
 }
