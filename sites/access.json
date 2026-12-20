@@ -5903,6 +5903,26 @@
           "result": "Keystand (1.0.59 sign-up, 1.0.60 key, local recipe) signed up with Google (the sign-in then stopped short of the dashboard), made an API key in the Default Project and deleted it"
         }
       ]
+    },
+    "shadeform": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to Google in the paired Chrome."
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-20",
+          "result": "Keystand (1.0.60 rehearsal, local recipe) signed up with Google, answered the two-step welcome wizard, made an API key and deleted it"
+        }
+      ]
     }
   }
 }
