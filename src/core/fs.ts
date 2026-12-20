@@ -121,29 +121,35 @@ export async function mkdirp(dir: string, mode?: number): Promise<void> {
   if (mode) await secure(d, mode);
 }
 
+/** A tmp name beside `p`, unique per write: two writes of one file at once (two requests on the same project .env)
+ * must never share a tmp file, or one renames it away while the other still chmods it (NotFound mid-revoke). */
+export function tmpName(p: string): string {
+  return `${p}.${crypto.randomUUID().slice(0, 8)}.tmp`;
+}
+
+async function dropTmp(tmp: string): Promise<void> {
+  try {
+    await Deno.remove(tmp);
+  } catch { /* already renamed or never made */ }
+}
+
 /** Atomic write, 0600 from creation (tmp file + fsync + rename), like the Python _write_0600. */
 export async function writeAtomic0600(path: string, text: string): Promise<void> {
-  const p = guard(path);
-  await Deno.mkdir(dirname(p), { recursive: true });
-  const tmp = p + ".tmp";
-  const f = await Deno.open(tmp, { write: true, create: true, truncate: true, mode: 0o600 });
-  try {
-    await f.write(new TextEncoder().encode(text));
-    await f.sync();
-  } finally {
-    f.close();
-  }
-  await secure(tmp, 0o600);
-  await Deno.rename(tmp, p);
+  await writeAtomic0600Bytes(path, new TextEncoder().encode(text));
 }
 
 /** Atomic write with the default mode (tmp file + rename), like Python's `write_text` to a tmp name + os.replace
  * (`keystand init` writing a project's .keystand.json, which is safe to commit). */
 export async function writeAtomic(path: string, text: string): Promise<void> {
   const p = guard(path);
-  const tmp = p + ".tmp";
-  await Deno.writeTextFile(tmp, text);
-  await Deno.rename(tmp, p);
+  const tmp = tmpName(p);
+  try {
+    await Deno.writeTextFile(tmp, text);
+    await Deno.rename(tmp, p);
+  } catch (e) {
+    await dropTmp(tmp);
+    throw e;
+  }
 }
 
 /** Plain write (output files such as converted recipes), creating folders. */
@@ -350,17 +356,22 @@ export async function removeTree(path: string): Promise<boolean> {
 export async function writeAtomic0600Bytes(path: string, data: Uint8Array): Promise<void> {
   const p = guard(path);
   await Deno.mkdir(dirname(p), { recursive: true });
-  const tmp = p + ".tmp";
-  const f = await Deno.open(tmp, { write: true, create: true, truncate: true, mode: 0o600 });
+  const tmp = tmpName(p);
   try {
-    let off = 0;
-    while (off < data.length) off += await f.write(data.subarray(off));
-    await f.sync();
-  } finally {
-    f.close();
+    const f = await Deno.open(tmp, { write: true, createNew: true, mode: 0o600 });
+    try {
+      let off = 0;
+      while (off < data.length) off += await f.write(data.subarray(off));
+      await f.sync();
+    } finally {
+      f.close();
+    }
+    await secure(tmp, 0o600);
+    await Deno.rename(tmp, p);
+  } catch (e) {
+    await dropTmp(tmp);
+    throw e;
   }
-  await secure(tmp, 0o600);
-  await Deno.rename(tmp, p);
 }
 
 /** Path for the SQLite opener (src/core/db.ts): checked against the roots, folder created 0700. */

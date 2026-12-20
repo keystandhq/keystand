@@ -154,6 +154,23 @@ export async function readLines(path: string): Promise<string[]> {
   return splitlines(await fs.readText(path));
 }
 
+/** One read-modify-write of a given .env at a time in this process: two requests on one project (a get delivering
+ * one var while a revoke removes another) would otherwise each read the old file and the later rename would drop the
+ * other's change (a new key's line lost, or a revoked key's line back). */
+const fileLocks = new Map<string, Promise<unknown>>();
+export async function withFileLock<T>(path: string, fn: () => Promise<T>): Promise<T> {
+  const k = normalize(path);
+  const prev = fileLocks.get(k) ?? Promise.resolve();
+  const run = prev.catch(() => {}).then(fn);
+  const tail = run.catch(() => {});
+  fileLocks.set(k, tail);
+  try {
+    return await run;
+  } finally {
+    if (fileLocks.get(k) === tail) fileLocks.delete(k);
+  }
+}
+
 async function writeAtomic(path: string, lines: string[]): Promise<void> {
   await fs.writeAtomic0600(path, lines.join("\n") + (lines.length ? "\n" : ""));
 }
@@ -186,9 +203,11 @@ export async function writeEnv(path: string, v_: string, secret: Secret): Promis
   else if (!/["$`\\]/.test(v)) line = `${variable}="${v}"`;
   else throw new StoreError("the key has characters an env file can't hold safely", { kind: "refused" });
   const re = lineRe(variable);
-  const lines = (await readLines(path)).filter((l) => !re.test(l));
-  lines.push(line);
-  await writeAtomic(path, lines);
+  await withFileLock(path, async () => {
+    const lines = (await readLines(path)).filter((l) => !re.test(l));
+    lines.push(line);
+    await writeAtomic(path, lines);
+  });
 }
 
 /** pathlib's root.glob(pattern) for the simple patterns the env store uses ("*", ".env*", "*.env" segments). */
@@ -325,15 +344,17 @@ export class EnvStore extends Store {
   override async delete(ptr: Pointer, ctx: KeyCtx): Promise<string> {
     const f = await this.locate(ptr, ctx), variable = this.varOf(ptr);
     if (!f || !(await guarded(() => fs.exists(f)))) return "absent";
-    const lines = await guarded(() => readLines(f));
-    const re = lineRe(variable);
-    const keep: string[] = [];
-    for (const l of lines) if (!(re.test(l) && (await sha(valueOf(l) ?? "")) === ctx.sha256)) keep.push(l);
-    if (keep.length === lines.length) { // gone, or now another value: not ours to delete
-      return lines.some((l) => re.test(l)) ? "left_alone" : "absent";
-    }
-    await guarded(() => writeAtomic(f, keep));
-    return "deleted";
+    return await withFileLock(f, async () => {
+      const lines = await guarded(() => readLines(f));
+      const re = lineRe(variable);
+      const keep: string[] = [];
+      for (const l of lines) if (!(re.test(l) && (await sha(valueOf(l) ?? "")) === ctx.sha256)) keep.push(l);
+      if (keep.length === lines.length) { // gone, or now another value: not ours to delete
+        return lines.some((l) => re.test(l)) ? "left_alone" : "absent";
+      }
+      await guarded(() => writeAtomic(f, keep));
+      return "deleted";
+    });
   }
 
   /** Names in the project's .env files (opts._root = project root, live only). Values stay in memory. */
