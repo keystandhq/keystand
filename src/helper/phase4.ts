@@ -1275,11 +1275,8 @@ async function revokeOnSiteRun(
     }];
   }
   if (!pwBrowser) {
-    // the extension runs goneStatus and openVia (one link or a list) since docs/extension-parity.md; these it does not
+    // the extension runs goneStatus, openVia (17), inlineConfirm, overlayConfirm and expire (18): docs/extension-parity.md; these it does not
     const only = [
-      "expire",
-      "inlineConfirm",
-      "overlayConfirm",
       "rowOpen",
       "after",
       "emailConfirm",

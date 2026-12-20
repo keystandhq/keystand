@@ -167,7 +167,7 @@ test("goneStatus not one of Revoked/Deleted/Disabled, or without the simple find
 });
 
 test("the revoke fields this extension does not run are still refused by name before any tab opens", async () => {
-  for (const f of ["expire", "inlineConfirm", "overlayConfirm", "rowOpen", "after", "panel", "method", "emailConfirm"]) {
+  for (const f of ["rowOpen", "after", "panel", "method", "emailConfirm"]) {
     const hits = viaPage();
     const before = created.length;
     let err = null;
@@ -175,6 +175,166 @@ test("the revoke fields this extension does not run are still refused by name be
     assert.ok(err && err.kind === "revoke-refused", f);
     assert.match(err.message, new RegExp(`\\(${f}\\) runs only through Playwright`));
     assert.strictEqual(created.length, before, `${f}: no tab`);
+    assert.deepStrictEqual(hits, []);
+  }
+});
+
+// ---- engine 18: the confirm layers (the same cases as tests/deno/pw_run_test.ts's Playwright pages) ----
+// minidom has no layout: a fixed box is one whose style says so; every drawn element has a size
+globalThis.getComputedStyle = (el) => ({ position: /position:\s*fixed/.test((el.getAttribute && el.getAttribute("style")) || "") ? "fixed" : "static", visibility: "visible" });
+{
+  const proto = Object.getPrototypeOf(mini.build(["div"]));
+  if (!proto.getBoundingClientRect) proto.getBoundingClientRect = function () { return this.getClientRects().length ? { width: 10, height: 10 } : { width: 0, height: 0 }; };
+}
+
+// rows of divs: ours and another; our Delete draws a "Delete key" confirm `where`: in our row, in the other row, outside
+// any row, or two in our row. Pressing a confirm in our row deletes our row.
+function inlinePage(where) {
+  const hits = [];
+  mini.install(["body", ["div", { id: "list" },
+    ["div", { id: "row-ours", role: "row" }, ["span", N], ["button", { id: "del-ours" }, "Delete"]],
+    ["div", { id: "row-other", role: "row" }, ["span", "other-key"], ["button", { id: "del-other" }, "Delete"]]],
+  ["div", { id: "out" }]], { url: URL_ });
+  const mk = (host) => {
+    const b = mini.build(["button", { class: "c" }, "Delete key"]);
+    b.addEventListener("click", () => { hits.push("confirm"); if (host.id === "row-ours") host.remove(); });
+    host.append(b);
+  };
+  document.querySelector("#del-other").addEventListener("click", () => hits.push("del-other"));
+  document.querySelector("#del-ours").addEventListener("click", () => {
+    hits.push("del-ours");
+    const ours = document.querySelector("#row-ours"), other = document.querySelector("#row-other"), out = document.querySelector("#out");
+    if (where === "ours") mk(ours);
+    if (where === "two") { mk(ours); mk(ours); }
+    if (where === "other-row") mk(other);
+    if (where === "outside") mk(out);
+  });
+  return hits;
+}
+const inlineJob = (more = {}) => job({ url: URL_, rowButton: "Delete", confirmButton: "Delete key", inlineConfirm: true, ...more });
+
+for (const [where, want, why] of [
+  ["ours", "revoked", "the confirm in our own row is pressed"],
+  ["other-row", "step-failed", "a confirm that appears in another row is not pressed"],
+  ["outside", "step-failed", "a confirm that appears outside any row is not pressed"],
+  ["two", "revoke-refused", "two confirms in our row are refused"],
+]) {
+  test(`inlineConfirm: ${why}`, async () => {
+    const hits = inlinePage(where);
+    let out;
+    try { out = await handleJob(inlineJob()); } catch (e) { out = e.kind; }
+    assert.strictEqual(typeof out === "string" ? out : out.data.revoked ? "revoked" : "not", want, JSON.stringify(out));
+    assert.deepStrictEqual(hits.filter((h) => h === "confirm"), where === "ours" ? ["confirm"] : []);
+    assert.deepStrictEqual(hits.filter((h) => h.startsWith("del")), ["del-ours"], "our row's control, once");
+  });
+}
+
+test("inlineConfirm without a confirmButton or our key's name: refused before a tab opens", async () => {
+  for (const more of [{ confirmButton: null }, { name: null, display: "•••••••abcd" }]) {
+    const hits = inlinePage("ours");
+    const before = created.length;
+    assert.strictEqual(await kind(handleJob(inlineJob(more))), "revoke-refused", JSON.stringify(more));
+    assert.strictEqual(created.length, before);
+    assert.deepStrictEqual(hits, []);
+  }
+});
+
+// Deepgram's confirm: a fixed box with no dialog role, outside the table, that does not name the key
+const SENTENCE = "Delete this API key? This will remove access for all apps and integrations that use this key.";
+const DG = "https://console.deepgram.com/keys";
+function overlayPage(kind) {
+  const hits = [];
+  mini.install(["body", ["table", ["tbody",
+    ["tr", { id: "row-other" }, ["td", "production"], ["td", ["button", { id: "del-other" }, "Delete API key"]]],
+    ["tr", { id: "row-ours" }, ["td", N], ["td", ["button", { id: "del-ours" }, "Delete API key"]]]]],
+  ["div", { id: "out" }]], { url: DG });
+  const open = () => {
+    const box = mini.build(["div", { style: "position:fixed;top:20%" }, ["p", kind === "sentence" ? "Delete this project? This will remove everything in it." : SENTENCE],
+      ["button", { class: "c" }, "Delete key"], ...(kind === "two" ? [["button", { class: "c" }, "Delete key"]] : [])]);
+    box.querySelectorAll(".c").forEach((b) => b.addEventListener("click", () => {
+      hits.push("confirm");
+      box.remove();
+      document.querySelector("#row-ours").remove();
+      if (kind === "vanish") document.querySelector("#row-other").remove();
+    }));
+    document.querySelector("#out").append(box);
+  };
+  if (kind === "already") open();
+  document.querySelector("#del-other").addEventListener("click", () => hits.push("del-other"));
+  document.querySelector("#del-ours").addEventListener("click", () => { hits.push("del-ours"); if (kind !== "already") open(); });
+  return hits;
+}
+for (const [kind0, optIn, site, pressed, ok, why] of [
+  ["ours", true, "deepgram", true, true, "the one overlay that appeared after our press is confirmed"],
+  ["already", true, "deepgram", false, false, "an overlay already open before our press is not pressed"],
+  ["sentence", true, "deepgram", false, false, "an overlay with a different sentence is not pressed"],
+  ["two", true, "deepgram", false, false, "two Delete key buttons are not pressed"],
+  ["ours", true, "divs", false, false, "another site's recipe cannot opt in"],
+  ["vanish", true, "deepgram", true, false, "another row vanishing with ours is not a success"],
+]) {
+  test(`overlayConfirm: ${why}`, async () => {
+    const hits = overlayPage(kind0);
+    let out;
+    try {
+      out = await handleJob({ id: "j", cmd: "revoke", site, args: { url: DG, simple: true, name: N, rowButton: "Delete API key", confirmButton: "Delete key", domains: ["deepgram.com"], ...(optIn ? { overlayConfirm: SENTENCE } : {}) } });
+    } catch (e) { out = e.kind; }
+    assert.strictEqual(!!(out && out.data && out.data.revoked), ok, JSON.stringify(out));
+    assert.deepStrictEqual(hits.filter((h) => h === "confirm"), pressed ? ["confirm"] : [], JSON.stringify(out));
+    assert.ok(!hits.includes("del-other"));
+  });
+}
+
+// an expiry: the dialog our press opened names our key, its one dropdown, the option, the typed word, the confirm. The
+// helper proves it with the key (tests/deno: d.expireSet); the extension only says it set it.
+function expiryPage(wrongDialog = false) {
+  const hits = [];
+  const expired = [];
+  mini.install(["body", ["table", ["tbody",
+    ["tr", ["td", N], ["td", ["button", { "data-k": wrongDialog ? "production" : N, "aria-label": "Edit expiration" }, "e"]]],
+    ["tr", ["td", "production"], ["td", ["button", { "data-k": "production", "aria-label": "Edit expiration" }, "e"]]]]],
+  ["div", { id: "host" }]], { url: URL_ });
+  document.querySelectorAll("button[data-k]").forEach((b) => b.addEventListener("click", () => {
+    const k = b.getAttribute("data-k");
+    hits.push("row:" + k);
+    const d = mini.build(["div", { role: "alertdialog" }, ["h1", "Expire key"], ["p", "Set the expiration for ", ["b", k], "."],
+      ["button", { role: "combobox", id: "cb" }, "in 1 hour"], ["input", { type: "text", id: "cf" }], ["button", { id: "go" }, "Set expiration"]]);
+    const opts = mini.build(["div", { id: "opts" }]);
+    d.querySelector("#cb").addEventListener("click", () => {
+      hits.push("open");
+      const o = mini.build(["div", { role: "listbox" }, ["div", { role: "option", id: "now" }, "Immediately"]]);
+      o.querySelector("#now").addEventListener("click", () => { hits.push("pick"); d.querySelector("#cb").textContent = "Immediately"; o.remove(); });
+      opts.append(o);
+    });
+    d.querySelector("#go").addEventListener("click", () => {
+      hits.push("go");
+      if (d.querySelector("#cb").textContent === "Immediately" && d.querySelector("#cf").value === "CONFIRM") { expired.push(k); d.remove(); }
+    });
+    document.querySelector("#host").append(d, opts);
+  }));
+  return { hits, expired };
+}
+const expireJob = (more = {}) => job({ url: URL_, rowButton: "Edit expiration", expire: { option: "Immediately" }, confirmButton: "Set expiration", confirmValue: "CONFIRM", ...more });
+
+test("expire: our row's dialog, the option, the typed word, the confirm, each once; the helper is told the expiry is set", async () => {
+  const { hits, expired } = expiryPage();
+  const r = await handleJob(expireJob());
+  assert.strictEqual(r.data.expireSet, true, JSON.stringify(r));
+  assert.strictEqual(r.data.revoked, false, "never revoked by the extension's word: the key's 401 decides");
+  assert.deepStrictEqual(expired, [N]);
+  assert.deepStrictEqual(hits, ["row:" + N, "open", "pick", "go"]);
+});
+
+test("expire: a dialog that names another key stops before anything in it is pressed", async () => {
+  const { hits, expired } = expiryPage(true);
+  assert.strictEqual(await kind(handleJob(expireJob())), "revoke-refused");
+  assert.deepStrictEqual(expired, []);
+  assert.deepStrictEqual(hits, ["row:production"]);
+});
+
+test("expire: no option or no confirmButton, or with a menu: refused before a tab opens", async () => {
+  for (const more of [{ expire: {} }, { confirmButton: null }, { menuItem: "Expire" }]) {
+    const { hits } = expiryPage();
+    assert.strictEqual(await kind(handleJob(expireJob(more))), "revoke-refused", JSON.stringify(more));
     assert.deepStrictEqual(hits, []);
   }
 });

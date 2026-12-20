@@ -371,7 +371,7 @@ Deno.test("an expiry's proof is two 401s in a row: not a 403, not one 401", asyn
   assert(!await run([null]));
 });
 
-Deno.test("engine 14: the new revoke proofs are gated, linted, and refused by the extension before a tab opens", async () => {
+Deno.test("engine 14: the new revoke proofs are gated and linted; what the extension does not run is refused before a tab opens", async () => {
   const base = JSON.parse(await Deno.readTextFile(`${ROOT}/recipes/workos.json`));
   const of = (revoke: Obj) => ({ ...base, revoke });
   const ex = { rowButton: "Edit expiration", confirmButton: "Set expiration", expire: { option: "Immediately" } };
@@ -390,9 +390,9 @@ Deno.test("engine 14: the new revoke proofs are gated, linted, and refused by th
   assert(errs(of({ ...ex, menuItem: "Delete" })));
   assert(errs({ ...of(ex), check: null }));
   const js = await Deno.readTextFile(`${ROOT}/extension/background.js`);
-  const gate = js.indexOf(
-    'for (const f of ["expire", "goneStatus", "inlineConfirm", "overlayConfirm", "rowOpen", "after", "panel"])',
-  );
+  // expire, goneStatus, inlineConfirm and overlayConfirm run in the extension since its engine 17/18
+  // (docs/extension-parity.md, tests/revoke_ext_parity.test.js); what it still does not run is refused before a tab
+  const gate = js.indexOf('for (const f of ["rowOpen", "after", "panel", "method", "emailConfirm"])');
   assert(gate > 0 && gate < js.indexOf("revokeBusy = revokeToken"), "refused before the revoke takes a tab");
 });
 

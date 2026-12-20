@@ -116,10 +116,10 @@ function confirmVariants(r: Obj): Obj[] {
   return out;
 }
 
-Deno.test("engine 8: resolve.ts serves engine-17 recipes (ENGINE 17, as in extension/background.js)", async () => {
-  assertEquals(ENGINE, 17);
+Deno.test("engine 8: resolve.ts serves engine-18 recipes (ENGINE 18, as in extension/background.js)", async () => {
+  assertEquals(ENGINE, 18);
   const js = await Deno.readTextFile(`${ROOT}/extension/background.js`);
-  assert(/^const ENGINE = 17\b/m.test(js), "background.js ENGINE");
+  assert(/^const ENGINE = 18\b/m.test(js), "background.js ENGINE");
   assert(ENGINE7.length >= 8, `engine-7 recipes in the repo: ${ENGINE7}`);
 });
 
@@ -358,13 +358,11 @@ fakeTest("engine 7: revokeOnSite queues revokeJobArgs' job (+ recipeMeta) for ev
           assertEquals(body.error, prob);
           continue;
         }
-        // engine-14+ revokes run in Playwright only, except goneStatus and openVia, which an engine-17 extension runs
+        // engine-14+ revokes run in Playwright only, except goneStatus and openVia (an engine-17 extension runs them) and
+        // inlineConfirm, overlayConfirm and expire (engine 18)
         // (docs/extension-parity.md): the extension is never handed the others
         const rv = cases[i].recipe.revoke ?? {};
         const pwOnly = [
-          "expire",
-          "inlineConfirm",
-          "overlayConfirm",
           "rowOpen",
           "after",
           "emailConfirm",
@@ -406,7 +404,7 @@ fakeTest("engine 7: revokeOnSite queues revokeJobArgs' job (+ recipeMeta) for ev
 });
 
 fakeTest(
-  "engine 16: a revoke.panel recipe is never queued to the extension; goneStatus / openVia go only to engine 17",
+  "engine 16: a revoke.panel recipe is never queued to the extension; goneStatus / openVia go to engine 17, confirm layers to 18",
   async (f) => {
     const { h, kr, sent } = await capturingHelper(
       f.home,
@@ -450,12 +448,19 @@ fakeTest(
         assert(/runs only through Playwright/.test(body.error), body.error);
       }
       // the extension runs these since engine 17 (docs/extension-parity.md): queued to it, with the fields in the job
-      const ported: [string, Obj, number][] = [
-        ["openVia list", { ...base, openVia: ["Settings", "API keys"] }, 16],
-        ["openVia string", { ...base, openVia: "API keys" }, jobMinEngine(RECIPES[plain])],
-        ["goneStatus", { ...base, goneStatus: "Revoked" }, 14],
+      const ported: [string, Obj, number, number][] = [
+        ["openVia list", { ...base, openVia: ["Settings", "API keys"] }, 16, 17],
+        ["openVia string", { ...base, openVia: "API keys" }, jobMinEngine(RECIPES[plain]), 17],
+        ["goneStatus", { ...base, goneStatus: "Revoked" }, 14, 17],
+        // engine 18: a confirm drawn in our row
+        [
+          "inlineConfirm",
+          { rowText: "{label}", rowButton: "Delete", confirmButton: "Confirm", inlineConfirm: true },
+          14,
+          18,
+        ],
       ];
-      for (const [what, revoke, stamp] of ported) {
+      for (const [what, revoke, stamp, extNeed] of ported) {
         h.engines.set("tester@example.com", ENGINE);
         const { recipe, res: [code, body] } = await run(revoke);
         assertEquals(jobMinEngine(recipe), stamp, `${what}: feed stamp unchanged`);
@@ -467,12 +472,13 @@ fakeTest(
         const args = sent[0].args;
         if (revoke.openVia) assertEquals(args.openVia, revoke.openVia, what);
         if (revoke.goneStatus) assertEquals(args.goneStatus, revoke.goneStatus, what);
-        // an engine-16 extension (1.1.0 and older) refuses goneStatus by name and never presses openVia: told to update
-        h.engines.set("tester@example.com", 16);
+        if (revoke.inlineConfirm) assertEquals(args.inlineConfirm, true, what);
+        // an older extension (1.1.0 and older are engine 16) refuses these by name or never presses openVia: told to update
+        h.engines.set("tester@example.com", extNeed - 1);
         const { res: [code2, body2] } = await run(revoke);
-        assertEquals(sent.length, 0, `${what}: nothing queued to an engine-16 extension`);
+        assertEquals(sent.length, 0, `${what}: nothing queued to an engine-${extNeed - 1} extension`);
         assertEquals(code2, 409, what);
-        assert(/needs Keystand engine 17/.test(body2.error), body2.error);
+        assert(new RegExp(`needs Keystand engine ${extNeed}`).test(body2.error), body2.error);
       }
       h.engines.set("tester@example.com", ENGINE);
       // the published panel recipe (instatus), when the locked clone has it

@@ -69,11 +69,24 @@ export const REVOKE_PANEL_ENGINE = 16;
  * extension refuses goneStatus by name and never read openVia, not even the one-link form). */
 export const EXT_REVOKE_PARITY_ENGINE = 17;
 
-/** The revoke fields an extension runs only from EXT_REVOKE_PARITY_ENGINE; Playwright from their feature rows. */
+/** The extension engine that runs the confirm layers: `revoke.inlineConfirm`, `overlayConfirm` and `expire` (engine 14
+ * recipe fields), with the Playwright runner's in-page checks (src/core/revoke_page.ts). */
+export const EXT_CONFIRM_LAYERS_ENGINE = 18;
+
+/** Per revoke field, the extension engine that first runs it (the Playwright runner runs them from their feature rows). */
+export const EXT_REVOKE_FIELDS: [string, number][] = [
+  ["goneStatus", EXT_REVOKE_PARITY_ENGINE],
+  ["openVia", EXT_REVOKE_PARITY_ENGINE],
+  ["inlineConfirm", EXT_CONFIRM_LAYERS_ENGINE],
+  ["overlayConfirm", EXT_CONFIRM_LAYERS_ENGINE],
+  ["expire", EXT_CONFIRM_LAYERS_ENGINE],
+];
+
+/** The extension engine a revoke needs for the fields only newer extensions run (0: none of them). */
 export function extRevokeNeed(revoke: unknown): number {
   const rv = isObj(revoke) ? revoke : {};
-  const has = (k: string) => rv[k] !== undefined && rv[k] !== null;
-  return has("goneStatus") || has("openVia") ? EXT_REVOKE_PARITY_ENGINE : 0;
+  const has = (k: string) => rv[k] !== undefined && rv[k] !== null && rv[k] !== false;
+  return Math.max(0, ...EXT_REVOKE_FIELDS.filter(([k]) => has(k)).map(([, n]) => n));
 }
 
 /** ENGINE_FEATURES in keystand-py: which engine a v1 recipe needs. Behavior-identical to the old feed.ts table. */
