@@ -136,8 +136,9 @@ export function runPage(fx: Fixture): Record<string, string> {
 }
 
 /** Reviewed first-party exceptions: maptiler's API takes the key only in the URL query, so its check.url carries
- * {key} there (recipes/maptiler.json check.note); reviewed 2026-12-18. */
-const REVIEWED_FLAGS: Record<string, string[]> = { maptiler: ["key-in-url"] };
+ * {key} there (recipes/maptiler.json check.note); reviewed 2026-12-18. qase's step that closes the created-token dialog
+ * presses a button whose whole label is "OK" (short-label); reviewed 2026-12-20. */
+const REVIEWED_FLAGS: Record<string, string[]> = { maptiler: ["key-in-url"], qase: ["short-label"] };
 
 export function runRecipe(fx: Fixture, ctx: { registry: any; briefs: Record<string, any> }): Record<string, string> {
   const r = fx.recipe;
