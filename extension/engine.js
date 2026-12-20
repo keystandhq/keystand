@@ -2643,6 +2643,22 @@ async function listKeyRows(opts) {
     if (want.dry) {
       for (const old of document.querySelectorAll("[data-ks-pinned]")) old.removeAttribute("data-ks-pinned");
       row.el.setAttribute("data-ks-pinned", "");
+      // want.tagRows (a multi-page or panel revoke, src/core/revoke_hops.ts): every row read is marked data-ks-row=<n>, as
+      // the Playwright runner's readRows does, so the panel finder and the "about our key" check know the other rows.
+      // Their words (key-like text already masked) come back for that check alone, in memory.
+      if (want.tagRows) {
+        for (const old of document.querySelectorAll("[data-ks-row]")) old.removeAttribute("data-ks-row");
+        rows.forEach((x, i) => x.el.setAttribute("data-ks-row", String(i)));
+        return {
+          clicked: false,
+          pinned: true,
+          n: rows.indexOf(row),
+          rows: rows.map((x, i) => ({ n: i, text: x.text, display: x.display || null })),
+          by: simple ? foundBy : by,
+          display: row.display,
+          ...(simple ? { found: row.found } : {}),
+        };
+      }
       return {
         clicked: false,
         pinned: true,

@@ -481,8 +481,8 @@ var KR6 = (() => {
       why: `${dlgs.length} new dialogs, not one`
     };
     const dlg = dlgs[0];
-    const esc = label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    if (!new RegExp(`(^|[^\\w-])${esc}([^\\w-]|$)`).test(dlg.innerText || "")) {
+    const esc2 = label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    if (!new RegExp(`(^|[^\\w-])${esc2}([^\\w-]|$)`).test(dlg.innerText || "")) {
       return {
         ok: false,
         why: "the expiry dialog does not name our key"
@@ -515,6 +515,927 @@ var KR6 = (() => {
       why: ""
     };
   }
+
+  // src/core/rows.ts
+  var MASK = "(?:[\u2022*\xB7\u25CF]+|\\.{3,}|\u2026)";
+  var MASK_SPLIT = new RegExp(`(${MASK})`);
+  var MASK_FULL = new RegExp(`^${MASK}$`);
+  var MASK_G = new RegExp(MASK, "g");
+  var W2 = "[\\p{L}\\p{N}_-]";
+  var SITE_ID_NOISE = new RegExp(`^(?:data-(?:state|color|variant|size|theme|side|align|orientation|disabled|selected|checked|highlighted|active|open|statsig${W2}*|testid|test-id|test|cy|qa|e2e${W2}*|component|source${W2}*|element|sentry${W2}*|part|scope|tracking${W2}*|analytics${W2}*|radix${W2}*|slot|index|${W2}*tooltip${W2}*)|aria-${W2}+|class|style|role|type|tabindex)=`, "iu");
+  var squash = (t) => String(t ?? "").replace(/\s+/g, "");
+
+  // src/core/revoke_hops.ts
+  var MASK_RE = /[•*·●]{3,}\s*(?:key\s+)?ending\s+in\s*[A-Za-z0-9_\-]{3,8}|[A-Za-z0-9_\-]{2,}(?:[•*·●]{3,}(?:\.{3}|…)?[A-Za-z0-9_\-]{0,8}|(?:\.{3,}|…)[A-Za-z0-9_\-]{2,8})|(?:[•*·●]{3,}|\.{3,}|…)[A-Za-z0-9_\-]{3,8}/gi;
+  var COLUMNS_RE = /^(?:(?:name|key|token|secret|api key|created(?: at| by| on)?|expires(?: at| on)?|expiration|last used(?: at)?|status|scopes?|permissions?|actions?|description|type|owner|id)(?:\s+|$))+$/i;
+  function hopOf(v) {
+    if (typeof v === "string" && v.trim()) return {
+      text: v
+    };
+    if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+    const ks = Object.keys(v);
+    const o = v;
+    return ks.length === 1 && [
+      "text",
+      "textRe",
+      "selector",
+      "name"
+    ].includes(ks[0]) && typeof o[ks[0]] === "string" && o[ks[0]] ? {
+      [ks[0]]: o[ks[0]]
+    } : null;
+  }
+  function safeRe(src) {
+    try {
+      return new RegExp(src, "i");
+    } catch {
+      return null;
+    }
+  }
+  var ONE_PAGE = [
+    "rowButtonSelector",
+    "menuItem",
+    "confirmButton",
+    "confirmType",
+    "mode",
+    "inlineConfirm",
+    "overlayConfirm",
+    "expire",
+    "goneStatus"
+  ];
+  function multiPageOf(rv) {
+    const names = [
+      rv.rowButton ?? []
+    ].flat();
+    const ro = rv.rowOpen ? hopOf(rv.rowOpen) : null;
+    const after = Array.isArray(rv.after) ? rv.after : rv.after ? [
+      rv.after
+    ] : [];
+    const hops = after.map((a) => hopOf(a?.click));
+    const out = (problem) => ({
+      ro,
+      hops: hops.filter((h) => !!h),
+      panel: rv.panel === true,
+      problem
+    });
+    if (rv.rowOpen || rv.after) {
+      const bad = !ro || !hops.length || hops.length > 4 || hops.some((h) => !h) || !Array.isArray(rv.after) || [
+        names[0],
+        ...ONE_PAGE.map((k) => rv[k])
+      ].some(Boolean);
+      if (bad) return out("the recipe's multi-page revoke is not well formed; nothing was pressed");
+    }
+    if (rv.panel != null && rv.panel !== false && (rv.panel !== true || !ro)) {
+      return out("the recipe's revoke.panel goes only with rowOpen and after; nothing was pressed");
+    }
+    if (ro?.textRe && !safeRe(ro.textRe)) return out("revoke.rowOpen.textRe is not a pattern; nothing was pressed");
+    if (hops.some((h) => h?.textRe && !safeRe(h.textRe))) {
+      return out("a revoke.after textRe is not a pattern; nothing was pressed");
+    }
+    return out(null);
+  }
+  function showsName(text, label) {
+    return squash(text).toLowerCase().includes(squash(label).toLowerCase());
+  }
+  function aboutOurKey(w, row, rows, o) {
+    const masks = w.body.match(MASK_RE) ?? [];
+    const ids = row.text.split(/\s+/).filter((x) => /^[\w.-]{16,}$/.test(x) && !/^\d{4}-\d{2}-\d{2}/.test(x) && !rows.some((r) => r.n !== row.n && r.text.includes(x)));
+    const ours = !!o.label && showsName(w.body, o.label) || !!row.display && masks.includes(row.display) || ids.some((x) => w.body.split(/\s+/).includes(x));
+    if (!ours) return "the page does not show our key's name or id";
+    const said = new Set((w.dialog.trim() ? w.dialog : w.body).split(/\s+/).filter((x) => x.length >= 6));
+    const saidMasks = (w.dialog.trim() ? w.dialog : w.body).match(MASK_RE) ?? [];
+    const mine = new Set(row.text.split(/\s+/).filter((x) => x.length >= 6));
+    for (const r of rows) {
+      if (r.n === row.n || COLUMNS_RE.test(r.text.trim())) continue;
+      if (r.display && r.display !== row.display && saidMasks.includes(r.display) || r.text.split(/\s+/).some((x) => x.length >= 6 && !mine.has(x) && said.has(x))) return "the page shows another key's name or mask";
+    }
+    return null;
+  }
+  var HOP_DIALOGS = "[role=dialog], [role=alertdialog], dialog[open]";
+  var HOP_PANEL = "[data-ks-panel]";
+  function pageWordsPage(dlg) {
+    const shown = Array.from(document.querySelectorAll(dlg)).filter((d) => d.getClientRects().length > 0);
+    return {
+      body: document.body?.innerText ?? "",
+      dialog: shown.map((d) => d.innerText || "").join("\n")
+    };
+  }
+  function hopControlPage(a) {
+    document.querySelectorAll(`[${a.tag}]`).forEach((e) => e.removeAttribute(a.tag));
+    const sq = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
+    const shown = (e) => e.getClientRects().length > 0 && getComputedStyle(e).visibility !== "hidden";
+    const scopes = Array.from(document.querySelectorAll(a.scope));
+    const ROLE = "button, a[href], [role=button], [role=link], [role=menuitem], input[type=submit], input[type=button]" + (a.tabs ? ", [role=tab]" : "");
+    const nameOf = (e) => sq(e.getAttribute("aria-label") || e.innerText || e.value || e.getAttribute("title") || "");
+    let cands = [];
+    for (const s of scopes) {
+      let found = [];
+      try {
+        found = Array.from(s.querySelectorAll(a.h.selector ? a.h.selector : ROLE));
+      } catch {
+        return {
+          n: 0,
+          label: ""
+        };
+      }
+      for (const e of found) if (!cands.includes(e)) cands.push(e);
+    }
+    if (!a.h.selector) {
+      let re = null;
+      if (a.h.textRe) {
+        try {
+          re = new RegExp(a.h.textRe, "i");
+        } catch {
+          return {
+            n: 0,
+            label: ""
+          };
+        }
+      }
+      const want = sq(a.h.text).toLowerCase();
+      cands = cands.filter((e) => {
+        const nm = nameOf(e);
+        if (re) return re.test(nm);
+        return a.loose ? nm.toLowerCase().includes(want) : nm === sq(a.h.text);
+      });
+    }
+    cands = cands.filter((e) => shown(e) && !e.disabled);
+    cands = cands.filter((e) => !cands.some((x) => x !== e && e.contains(x)));
+    const vis = cands.slice(0, 8);
+    if (vis.length === 1) vis[0].setAttribute(a.tag, "");
+    return {
+      n: vis.length,
+      label: vis.length === 1 ? nameOf(vis[0]).slice(0, 80) : ""
+    };
+  }
+  function markPanelBefore(n) {
+    const B = "data-ks-pb";
+    const CTL = "button, a[href], [role=button], [role=tab], [role=menuitem], input[type=submit], input[type=button]";
+    document.querySelectorAll(`[${B}]`).forEach((e) => e.removeAttribute(B));
+    document.querySelectorAll(`[${B}-ctls]`).forEach((e) => e.removeAttribute(`${B}-ctls`));
+    for (const e of Array.from(document.querySelectorAll("body *"))) {
+      if (e.getClientRects().length > 0) e.setAttribute(B, "");
+    }
+    const mine = document.querySelector(`[data-ks-row="${n}"]`);
+    if (!mine) return false;
+    const ctls = Array.from(mine.querySelectorAll(CTL)).filter((c) => c.getClientRects().length > 0);
+    mine.setAttribute(`${B}-ctls`, String(ctls.length));
+    return true;
+  }
+  function findPanel(a) {
+    const B = "data-ks-pb";
+    const P = "data-ks-panel";
+    document.querySelectorAll(`[${P}]`).forEach((e) => e.removeAttribute(P));
+    const sq = (s) => String(s ?? "").normalize("NFKC").toLowerCase().replace(/\s+/g, "");
+    const ours = a.ours.map(sq).filter((s) => s.length >= 4);
+    const vis = (e) => e.getClientRects().length > 0;
+    const CTL = "button, a[href], [role=button], [role=tab], [role=menuitem], input[type=submit], input[type=button]";
+    const holdsCtl = (e) => Array.from(e.querySelectorAll(CTL)).some(vis);
+    const FURNITURE = "nav, header, footer, [role=navigation], [role=tooltip], [role=status], [role=alert], [aria-live]";
+    const furniture = (e) => !!e.closest(FURNITURE) || (() => {
+      for (let x = e; x; x = x.parentElement) {
+        if (/toast|snackbar|tooltip|notification/i.test(x.getAttribute("class") ?? "")) return true;
+      }
+      return false;
+    })();
+    const mine = document.querySelector(`[data-ks-row="${a.n}"]`);
+    const DIALOG = "[role=dialog], [role=alertdialog], dialog";
+    const inDialog = (e) => {
+      const d = e.closest(DIALOG);
+      return !!d && !(mine && d.contains(mine));
+    };
+    const rows = Array.from(document.querySelectorAll("[data-ks-row]"));
+    const others = rows.filter((r) => r !== mine && !(mine && (r.contains(mine) || mine.contains(r))));
+    const tangled = (e) => others.some((r) => r.contains(e) || e.contains(r)) || !!mine && e !== mine && e.contains(mine);
+    const names = (e) => {
+      const t = sq(e.innerText);
+      return ours.some((w) => t.includes(w));
+    };
+    const text = (e) => (e.innerText || "").slice(0, 5e3);
+    const done = (found, how) => {
+      if (found.length === 1) found[0].setAttribute(P, "");
+      return {
+        count: found.length,
+        how,
+        text: found.length === 1 ? text(found[0]) : ""
+      };
+    };
+    if (mine && vis(mine) && mine.hasAttribute(`${B}-ctls`)) {
+      const fresh2 = Array.from(mine.querySelectorAll("*")).filter((e) => vis(e) && !e.hasAttribute(B));
+      const now = Array.from(mine.querySelectorAll(CTL)).filter(vis).length;
+      if (fresh2.some((e) => e.matches(CTL) || holdsCtl(e)) && now > Number(mine.getAttribute(`${B}-ctls`))) {
+        return done([
+          mine
+        ], "row");
+      }
+    }
+    const fresh = Array.from(document.querySelectorAll("body *")).filter((e) => vis(e) && !e.hasAttribute(B));
+    const isFresh = new Set(fresh);
+    const roots = fresh.filter((e) => !(e.parentElement && isFresh.has(e.parentElement)) && !furniture(e) && !inDialog(e) && !tangled(e) && !e.querySelector("[data-ks-row]") && holdsCtl(e));
+    if (mine) {
+      const prev = (e) => {
+        const p = e.parentElement;
+        if (!p) return null;
+        const kids = Array.from(p.children);
+        const i = kids.indexOf(e);
+        return i > 0 ? kids[i - 1] : null;
+      };
+      const next = roots.filter((r) => {
+        let x = r;
+        for (let up = 0; x && up < 3; up++) {
+          const before = prev(x);
+          if (before && (before === mine || before.contains(mine) && !others.some((o) => before.contains(o)))) {
+            return true;
+          }
+          x = x.parentElement;
+          if (!x || others.some((o) => x.contains(o))) break;
+        }
+        return false;
+      });
+      if (next.length) return done(next, "next");
+    }
+    const named = Array.from(document.querySelectorAll("body *")).filter((e) => vis(e) && !furniture(e) && !inDialog(e) && !tangled(e) && !(mine && mine.contains(e)) && !e.querySelector("[data-ks-row]") && names(e));
+    const leaves = named.filter((e) => !named.some((o) => o !== e && e.contains(o)));
+    const boxes = [];
+    for (const leaf of leaves.slice(0, 12)) {
+      let el = leaf;
+      for (let up = 0; up < 12; up++) {
+        const p = el.parentElement;
+        if (!p || p.tagName === "BODY" || p.tagName === "HTML") break;
+        if (p.querySelector("[data-ks-row]") || tangled(p) || furniture(p) || inDialog(p)) break;
+        el = p;
+      }
+      if (!holdsCtl(el)) continue;
+      if (!boxes.some((b) => b === el || b.contains(el))) {
+        for (let i = boxes.length - 1; i >= 0; i--) if (el.contains(boxes[i])) boxes.splice(i, 1);
+        boxes.push(el);
+      }
+    }
+    return done(boxes, boxes.length ? "named" : null);
+  }
+  function judgeHopPage(w, panel, row, rows, label) {
+    const o = {
+      label
+    };
+    if (!panel) return {
+      why: aboutOurKey(w, row, rows, o),
+      scope: w.dialog.trim() ? HOP_DIALOGS : "body"
+    };
+    const words = panel.count === 1 ? panel.how === "next" ? `${row.text}
+  ${panel.text}` : panel.text : "";
+    if (w.dialog.trim()) {
+      return {
+        why: aboutOurKey({
+          body: `${words}
+  ${w.dialog}`,
+          dialog: w.dialog
+        }, row, rows, o),
+        scope: HOP_DIALOGS
+      };
+    }
+    if (panel.count > 1) return {
+      why: `${panel.count} panels could be our key's, not one`,
+      scope: HOP_PANEL
+    };
+    if (panel.count === 0) return {
+      why: "no panel for our key opened",
+      scope: HOP_PANEL
+    };
+    return {
+      why: aboutOurKey({
+        body: words,
+        dialog: ""
+      }, row, rows, o),
+      scope: HOP_PANEL
+    };
+  }
+
+  // src/core/row_controls_page.ts
+  function listControls(a) {
+    const clean = (s, max = 80) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, max);
+    document.querySelectorAll(`[${a.attr}]`).forEach((e) => e.removeAttribute(a.attr));
+    const roots = Array.from(document.querySelectorAll(a.scope));
+    if (!roots.length) return [];
+    const vis = (e) => {
+      if (e.getClientRects().length === 0) return false;
+      const cs = getComputedStyle(e);
+      return cs.visibility !== "hidden" && cs.pointerEvents !== "none";
+    };
+    const CTL = "button, a[href], [role=button], [role=link], [role=menuitem], [role=menuitemradio], [aria-haspopup], summary, input[type=button], input[type=submit]" + (a.items ? ', [role=option], li, [tabindex]:not([tabindex="-1"]), [data-radix-collection-item]' : "");
+    const ICON = "svg, i, img, [class*=icon i]";
+    const found = [];
+    for (const root of roots) {
+      const pool = [
+        root,
+        ...Array.from(root.querySelectorAll("*"))
+      ];
+      for (const e of pool) {
+        if (!vis(e) || found.includes(e)) continue;
+        const row = e.closest("[data-ks-row]");
+        if (row && roots.every((r) => r !== row && !row.contains(r))) continue;
+        if (e !== root && e.matches(CTL)) found.push(e);
+        else if (e === root && a.items && e.matches(CTL)) found.push(e);
+        else if (e !== root && e.matches(ICON) && !e.closest(CTL.split(", ").map((c) => `${a.scope} ${c}`).join(", ")) && // a pointer the whole row has (a clickable row) says nothing about its icons
+        (getComputedStyle(e).cursor === "pointer" && getComputedStyle(root).cursor !== "pointer" || e.hasAttribute("onclick") || e.hasAttribute("tabindex"))) {
+          let top = e;
+          while (top.parentElement && !roots.includes(top.parentElement) && getComputedStyle(top.parentElement).cursor === "pointer" && !(top.parentElement.innerText || "").trim() && !top.parentElement.matches("[data-ks-row]")) top = top.parentElement;
+          if (!found.includes(top)) found.push(top);
+        }
+      }
+    }
+    const inner = found.filter((e) => !found.some((o) => o !== e && e.contains(o)));
+    return inner.slice(0, 40).map((e, i) => {
+      e.setAttribute(a.attr, String(i));
+      const h = e;
+      const by = (e.getAttribute("aria-labelledby") ?? "").split(/\s+/).filter(Boolean).map((id) => document.getElementById(id)?.textContent ?? "").join(" ");
+      const svgs = e.matches("svg") ? [
+        e
+      ] : Array.from(e.querySelectorAll("svg"));
+      const icons = [
+        e,
+        ...Array.from(e.querySelectorAll("svg, i, img, use, [data-icon], [data-lucide], [class*=icon i]"))
+      ];
+      const iconCls = icons.map((x) => {
+        const own = x === e && !/icon|lucide|tabler|(^|\s)(fa|bi|ph|ri|mdi|ti)-|codicon|octicon/i.test(x.getAttribute("class") ?? "");
+        return [
+          own ? "" : x.getAttribute("class") ?? "",
+          x.getAttribute("data-icon") ?? "",
+          x.getAttribute("data-lucide") ?? "",
+          x.tagName.toLowerCase() === "use" ? x.getAttribute("href") ?? x.getAttribute("xlink:href") ?? "" : ""
+        ].join(" ");
+      }).join(" ");
+      const circles = svgs.flatMap((s) => Array.from(s.querySelectorAll("circle")));
+      const sameR = circles.length === 3 && new Set(circles.map((c) => c.getAttribute("r"))).size === 1;
+      const disabled = h.disabled === true || e.getAttribute("aria-disabled") === "true";
+      const pop = (e.getAttribute("aria-haspopup") ?? "").toLowerCase();
+      return {
+        i,
+        tag: e.tagName.toLowerCase(),
+        role: e.getAttribute("role") ?? "",
+        text: clean(h.innerText || h.value || ""),
+        aria: clean(e.getAttribute("aria-label") || by),
+        title: clean(e.getAttribute("title") || e.querySelector("[title]")?.getAttribute("title")),
+        svgTitle: clean(svgs.map((s) => s.querySelector("title")?.textContent ?? "").join(" ")),
+        alt: clean(e.getAttribute("alt") || e.querySelector("img[alt]")?.getAttribute("alt")),
+        tip: clean(e.getAttribute("data-tooltip") || e.getAttribute("data-tip") || e.getAttribute("data-tooltip-content") || e.getAttribute("data-original-title") || e.querySelector("[aria-label]")?.getAttribute("aria-label")),
+        testid: clean(e.getAttribute("data-testid") || e.getAttribute("data-test-id") || e.getAttribute("data-test"), 60),
+        iconCls: clean(iconCls, 200),
+        paths: svgs.flatMap((s) => Array.from(s.querySelectorAll("path"))).slice(0, 6).map((p) => (p.getAttribute("d") ?? "").slice(0, 60)),
+        dots: sameR ? 3 : circles.length,
+        haspopup: pop === "true" || pop === "menu",
+        disabled
+      };
+    });
+  }
+  function markBefore(n) {
+    const A = "data-ks-auto-shown";
+    document.querySelectorAll(`[${A}]`).forEach((e) => e.removeAttribute(A));
+    document.querySelectorAll("[data-ks-auto-ours]").forEach((e) => e.removeAttribute("data-ks-auto-ours"));
+    for (const e of Array.from(document.querySelectorAll("body *"))) {
+      const drawn = e.getClientRects().length > 0 && e.checkVisibility?.({
+        opacityProperty: true,
+        visibilityProperty: true
+      }) !== false;
+      if (drawn) e.setAttribute(A, "");
+    }
+    const row = document.querySelector(`[data-ks-row="${n}"]`);
+    row?.setAttribute("data-ks-auto-ours", `${row.tagName}|${row.getAttribute("class") ?? ""}`);
+    return !!row;
+  }
+  function openedLayer(a) {
+    const A = "data-ks-auto-shown";
+    for (const t of [
+      "data-ks-lay-root",
+      "data-ks-lay-field",
+      "data-ks-lay-box"
+    ]) {
+      document.querySelectorAll(`[${t}]`).forEach((e) => e.removeAttribute(t));
+    }
+    const sq = (s) => String(s ?? "").normalize("NFKC").toLowerCase().replace(/\s+/g, "");
+    const ours = a.ours.map(sq).filter((s) => s.length >= 4);
+    const vis = (e) => e.getClientRects().length > 0 && e.checkVisibility?.({
+      opacityProperty: true,
+      visibilityProperty: true
+    }) !== false;
+    const mine = document.querySelector("[data-ks-auto-ours]");
+    const sig = mine?.getAttribute("data-ks-auto-ours") ?? "";
+    const isOurs = (e) => ours.some((w) => sq(e.innerText).includes(w));
+    const fresh = Array.from(document.querySelectorAll("body *")).filter((e) => vis(e) && !e.hasAttribute(A));
+    const isFresh = new Set(fresh);
+    let roots = fresh.filter((e) => !e.parentElement || !isFresh.has(e.parentElement));
+    const DIALOG = "[role=dialog], [role=alertdialog], dialog[open], mat-dialog-container, [aria-modal=true]";
+    roots = roots.filter((e) => {
+      if (e.matches("script, style, [role=tooltip], [role=status], [role=alert], [aria-live=polite], [aria-live=assertive]")) {
+        return false;
+      }
+      if (e.closest("[role=tooltip], [role=status], [role=alert], [aria-live=polite], [aria-live=assertive]")) {
+        return false;
+      }
+      if (e.querySelector("[role=tooltip]") && !e.querySelector("button, a[href], input, textarea, [role=menuitem], [role=button]")) {
+        return false;
+      }
+      if (mine && mine.contains(e)) return true;
+      const row = e.closest("tr, [role=row], [data-ks-row]") ?? (e.matches("tr, [role=row]") || `${e.tagName}|${e.getAttribute("class") ?? ""}` === sig ? e : null);
+      if (row && !row.closest(DIALOG) && !row.matches("[role=menu] *, [role=listbox] *")) {
+        return row === mine || isOurs(row);
+      }
+      if (e.querySelector("[data-ks-row], tbody > tr") && !e.matches(DIALOG) && !e.querySelector(DIALOG)) return false;
+      return true;
+    });
+    roots.forEach((e) => e.setAttribute("data-ks-lay-root", ""));
+    const within = (sel) => roots.flatMap((r) => [
+      ...r.matches(sel) ? [
+        r
+      ] : [],
+      ...Array.from(r.querySelectorAll(sel))
+    ]).filter(vis);
+    const dialog = roots.some((r) => r.matches(DIALOG) || !!r.querySelector(DIALOG) || !!r.closest(DIALOG)) || roots.some((r) => /modal|dialog/i.test(r.getAttribute("class") ?? ""));
+    const menu = within("[role=menu], [role=menuitem], [role=menuitemradio], [role=listbox]").length > 0;
+    const text = roots.map((r) => r.innerText || "").join("\n").slice(0, 3e3);
+    const TEXT_IN = "textarea, input:not([type]), input[type=text], input[type=input], input[type=''], input[type=search]";
+    const fields = within(TEXT_IN).filter((f) => !f.disabled && !f.readOnly);
+    if (fields.length === 1) fields[0].setAttribute("data-ks-lay-field", "");
+    const boxes = within("input[type=checkbox], [role=checkbox]").slice(0, 4).map((b, i) => {
+      b.setAttribute("data-ks-lay-box", String(i));
+      const id = b.getAttribute("id");
+      const lab = b.closest("label") ?? (id ? document.querySelector(`label[for="${CSS.escape(id)}"]`) : null);
+      const by = (b.getAttribute("aria-labelledby") ?? "").split(/\s+/).filter(Boolean).map((x) => document.getElementById(x)?.textContent ?? "").join(" ");
+      const label = (lab?.innerText || b.getAttribute("aria-label") || by || b.parentElement?.innerText || "").replace(/\s+/g, " ").trim().slice(0, 200);
+      const checked = b.checked === true || b.getAttribute("aria-checked") === "true";
+      return {
+        i,
+        label,
+        checked
+      };
+    });
+    const emphasised = within("code, kbd, strong, b, em, mark, [class*=mono i], [class*=code i]").map((e) => (e.innerText || "").replace(/\s+/g, " ").trim()).filter((t) => t && t.length <= 60).slice(0, 8);
+    let otherKey = null;
+    if (mine && text.trim()) {
+      const lines = (e) => (e.innerText || "").split(/[\n\t]+/).map((x) => x.trim()).filter(Boolean);
+      const mineText = mine.innerText || "";
+      const others = Array.from(document.querySelectorAll("[data-ks-row]")).filter((r) => {
+        if (r === mine || r.contains(mine) || mine.contains(r) || roots.some((x) => x.contains(r))) return false;
+        if (r.closest("nav, header, footer, aside, [role=menu], [role=navigation]")) return false;
+        const link = r.querySelectorAll("a[href]");
+        return !(r.tagName === "LI" && r.parentElement !== mine.parentElement && link.length === 1 && !r.querySelector("button, [role=button], input") && lines(r).join(" ") === lines(link[0]).join(" "));
+      });
+      const whole = (name) => new RegExp(`(^|[^\\w-])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^\\w-]|$)`).test(text);
+      for (const r of others) {
+        const name = lines(r)[0] ?? "";
+        if (name.length < 4 || mineText.includes(name)) continue;
+        if (/^(api ?)?(keys?|tokens?|default|name|delete|revoke|remove|active|never|created)$/i.test(name)) continue;
+        if (whole(name)) otherKey = "name";
+      }
+      const ends = (m) => {
+        const [x, y] = m.split(/[•*…·.]{3,}/);
+        return [
+          (x ?? "").slice(0, 4),
+          (y ?? "").slice(-4)
+        ].filter(Boolean);
+      };
+      for (const m of text.match(/[\w-]*(?:[•*…·]{3,}|\.{3,})[\w-]+/g) ?? []) {
+        const e = ends(m);
+        if (!e.length || e.every((f) => mineText.includes(f))) continue;
+        if (others.some((r) => e.every((f) => (r.innerText || "").includes(f)))) otherKey = otherKey ?? "mask";
+      }
+    }
+    return {
+      gone: !mine || !mine.isConnected || !vis(mine),
+      open: roots.length > 0,
+      dialog,
+      menu,
+      inRow: roots.length > 0 && !!mine && roots.every((r) => mine.contains(r) || r !== mine && isOurs(r) && !r.matches(DIALOG)),
+      text,
+      emphasised,
+      fields: fields.length,
+      placeholder: fields.length === 1 ? fields[0].getAttribute("placeholder") ?? null : null,
+      boxes,
+      otherKey
+    };
+  }
+  function pageLook(a) {
+    const sq = (s) => String(s ?? "").normalize("NFKC").toLowerCase().replace(/\s+/g, "");
+    const shown = (e) => e.getClientRects().length > 0;
+    const text = document.body?.innerText ?? "";
+    const loading = /\bloading\b/i.test(text) || Array.from(document.querySelectorAll("[aria-busy=true], [role=progressbar], [class*=spinner i], [class*=skeleton i]:not(button):not(a[href]):not([role=button]), [class*=loading i]")).some(shown);
+    const root = document.querySelector("main, [role=main]") ?? document.body;
+    const rootText = (root?.innerText ?? "").toLowerCase();
+    const error = /\b(error|failed|something went wrong|try again|unable to|couldn['’]t|could not)\b/.test(rootText);
+    const all = sq(text);
+    const drawn = a.ours.map(sq).filter((w) => w.length >= 4).some((w) => all.includes(w));
+    const out = (e) => !!e.closest("nav, header, footer, aside, [role=navigation], [role=banner]");
+    const inside = (sel) => root ? Array.from(root.querySelectorAll(sel)).filter((e) => shown(e) && !out(e)) : [];
+    const tables = inside("table, [role=table], [role=grid]");
+    let shapeEmpty = false;
+    if (tables.length) {
+      shapeEmpty = tables.every((t) => {
+        const heads = t.querySelectorAll("th, [role=columnheader]").length;
+        const data = Array.from(t.querySelectorAll("tr, [role=row]")).filter((r) => !r.querySelector("th, [role=columnheader]") && !r.closest("thead")).filter((r) => r.querySelectorAll("td, [role=cell], [role=gridcell]").length > 1);
+        return heads >= 2 && data.length === 0;
+      });
+    } else if (!inside("[role=row], [role=listitem], li").length) {
+      shapeEmpty = inside("button, a[href], [role=button]").some((b) => /^\+?\s*(create|add|new|generate)\b/i.test((b.innerText ?? "").trim()));
+    }
+    return {
+      loading,
+      error,
+      password: Array.from(document.querySelectorAll("input[type=password]")).some(shown),
+      drawn,
+      text: text.slice(0, 2e4),
+      shapeEmpty
+    };
+  }
+
+  // src/core/icon_shapes.ts
+  var CLASS_WORDS = [
+    [
+      /\b(trash|bin|delete|remove|revoke|rubbish|garbage)\b/,
+      "delete"
+    ],
+    [
+      /\b(more|ellipsis|dots|kebab|meatball|three dots?|dots three|overflow|menu|ellipsis [vh]|more (vertical|horizontal|vert|horiz))\b/,
+      "menu"
+    ],
+    [
+      /\b(copy|clipboard|duplicate|eye|eye off|eye slash|show|hide|visibility|pencil|pen|edit|rename|external link|link|open|download|info|help|question|refresh|rotate|sync|regenerate|reload|reset|chevron|caret|arrow|check|star|lock|unlock|settings|cog|gear|sort|filter|search|plus|add)\b/,
+      "other"
+    ]
+  ];
+  var PATH_STARTS = [
+    // lucide trash / trash-2
+    [
+      "m36h18",
+      "delete"
+    ],
+    [
+      "m196v14",
+      "delete"
+    ],
+    [
+      "m86v4",
+      "delete"
+    ],
+    [
+      "m1011v6",
+      "delete"
+    ],
+    // heroicons trash (24 outline, 20 and 16 solid)
+    [
+      "m14.749-.3469m-4.7880l9.269",
+      "delete"
+    ],
+    [
+      "m8.752a2.752.75000-2.752.75v.443",
+      "delete"
+    ],
+    [
+      "m53.25v4h2.75a.75.750010",
+      "delete"
+    ],
+    // material delete, delete_outline
+    [
+      "m619c01.1.92",
+      "delete"
+    ],
+    [
+      "m619c01.1.9222h8",
+      "delete"
+    ],
+    [
+      "m169v10h8v9",
+      "delete"
+    ],
+    // radix TrashIcon
+    [
+      "m5.51c5.2238615",
+      "delete"
+    ],
+    // tabler trash
+    [
+      "m47l160",
+      "delete"
+    ],
+    [
+      "m47h16",
+      "delete"
+    ],
+    // font awesome trash / trash-can (viewBox 448)
+    [
+      "m135.217.7l12832",
+      "delete"
+    ],
+    [
+      "m135.217.7c140.86.7",
+      "delete"
+    ],
+    // material more_vert, more_horiz
+    [
+      "m128c1.102-.92-2",
+      "menu"
+    ],
+    [
+      "m610c-1.10-2.9-22",
+      "menu"
+    ],
+    // heroicons ellipsis-vertical / horizontal
+    [
+      "m126.75a.75.7501",
+      "menu"
+    ],
+    [
+      "m6.7512a.75.7501",
+      "menu"
+    ],
+    // radix DotsHorizontal / DotsVertical
+    [
+      "m3.6257.5c3.6258.12132",
+      "menu"
+    ],
+    [
+      "m8.6252.5c8.6253.12132",
+      "menu"
+    ],
+    // material content_copy; lucide copy
+    [
+      "m161h4c-1.10-2.9-22",
+      "other"
+    ],
+    [
+      "m416c-1.10-2-.9-2-2",
+      "other"
+    ]
+  ];
+  var squeeze = (d) => String(d ?? "").toLowerCase().replace(/[\s,]+/g, "");
+  var wordsOf = (s) => String(s ?? "").replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  function iconByClass(cls) {
+    const w = wordsOf(cls);
+    if (!w) return null;
+    for (const [re, kind] of CLASS_WORDS) if (re.test(w)) return kind;
+    return null;
+  }
+  function iconByShape(shape) {
+    if (!shape) return null;
+    if (shape.dots === 3) return "menu";
+    for (const d of shape.paths ?? []) {
+      const s = squeeze(d);
+      if (!s) continue;
+      for (const [start, kind] of PATH_STARTS) if (s.startsWith(start)) return kind;
+    }
+    return null;
+  }
+
+  // src/core/rowfind.ts
+  function norm(s) {
+    return String(s ?? "").normalize("NFKC").replace(/[\p{Cf}]/gu, "").toLowerCase().replace(/\s+/g, " ").trim();
+  }
+  function randPart(name) {
+    const m = /^ks([-_])([a-z0-9]{4})(?:[-_]|$)/.exec(norm(name));
+    return m && /[a-z]/.test(m[2]) && /\d/.test(m[2]) ? `ks${m[1]}${m[2]}` : null;
+  }
+
+  // src/core/revoke_auto_pick.ts
+  var DELETE = /(?<![\p{L}\p{N}])(delete|deletes|revoke|revokes|remove|removes|trash|bin|destroy|erase)(?![\p{L}\p{N}])/u;
+  var NOT_DELETE = /(?<![\p{L}\p{N}])(regenerate|rotate|roll|reset|renew|refresh|restore|recover|undo|undelete)(?![\p{L}\p{N}])/u;
+  var NOT_A_KEY = /(?<![\p{L}\p{N}])(account|profile|project|organi[sz]ation|workspace|team|member|user|webhook|app|application|database|service|environment)(?![\p{L}\p{N}])/u;
+  var MANY = /(?<![\p{L}\p{N}])(all|selected|selection|every|everything|bulk|multiple|checked)(?![\p{L}\p{N}])/u;
+  var MENU = /(?<![\p{L}\p{N}])(more|actions?|options?|menu|ellipsis|kebab|meatballs?|dots?|three ?dots?|overflow)(?![\p{L}\p{N}])/u;
+  var CANCEL = /^(cancel|close|back|go back|no|nope|keep|dismiss|never ?mind|not now|abort|don['’]?t)(?![\p{L}\p{N}])/u;
+  var CONFIRM = /^(confirm|yes|ok|okay|continue|proceed|i understand|understood|got it|sure|i['’]?m sure|submit)(?![\p{L}\p{N}])/u;
+  var KNOWN_OTHER = /(?<![\p{L}\p{N}])(copy|copied|clipboard|show|hide|reveal|view|edit|rename|open|details?|duplicate|download|expand|collapse|select)(?![\p{L}\p{N}])/u;
+  var NOT_MENU = /(?<![\p{L}\p{N}])(copy|clipboard|show|hide|reveal|edit|rename|duplicate|download)(?![\p{L}\p{N}])/u;
+  var esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  var plain = (s) => norm(String(s ?? "").replace(/([a-z])([A-Z])/g, "$1 $2")).replace(/[^\p{L}\p{N}'’]+/gu, " ").trim();
+  function withoutOurs(name, label) {
+    let t = norm(name);
+    const l = norm(label ?? "");
+    if (l) t = t.split(l).join(" ");
+    const rand = label ? randPart(label) : null;
+    if (rand) t = t.replace(new RegExp(`${esc(rand)}[\\p{L}\\p{N}_-]*`, "gu"), " ");
+    return t.replace(/[\p{L}\p{N}_-]*(?:[•*·●]{2,}|…|\.{3,})[\p{L}\p{N}_-]*/gu, " ").replace(/[a-z0-9_-]{24,}/g, " ");
+  }
+  function wordKind(said, o) {
+    const t = plain(said);
+    if (!t) return null;
+    if (CANCEL.test(t)) return "cancel";
+    const own = (o.words ?? []).map(plain).filter(Boolean);
+    const del = DELETE.test(t) || own.some((w) => new RegExp(`(?<![\\p{L}\\p{N}])${esc(w)}(?![\\p{L}\\p{N}])`, "u").test(t));
+    if (del && !NOT_DELETE.test(t)) {
+      if (revokesMany(said) || revokesMany(t) || MANY.test(t)) return "bulk";
+      if (NOT_A_KEY.test(t)) return "other";
+      return "delete";
+    }
+    if (NOT_DELETE.test(t)) return "other";
+    if (CONFIRM.test(t)) return "confirm";
+    if (MENU.test(t) && !NOT_MENU.test(t)) return "menu";
+    return null;
+  }
+  function classify(c, o = {}) {
+    const said = [
+      c.text,
+      c.aria,
+      c.title,
+      c.svgTitle,
+      c.alt,
+      c.tip
+    ].map((s) => String(s ?? "").trim()).find(Boolean) ?? "";
+    if (said) {
+      const sources = [
+        c.text,
+        c.aria,
+        c.title,
+        c.svgTitle,
+        c.alt,
+        c.tip
+      ].map((s) => withoutOurs(String(s ?? ""), o.label)).filter((s) => plain(s));
+      if (!sources.length) return {
+        kind: "other",
+        name: "(the key)"
+      };
+      const name = plain(sources[0]).slice(0, 40);
+      for (const s of sources) {
+        const k = wordKind(s, o);
+        if (k) return {
+          kind: k,
+          name
+        };
+      }
+      return {
+        kind: c.haspopup && !NOT_MENU.test(plain(sources[0])) ? "menu" : "other",
+        name
+      };
+    }
+    const id = wordKind(String(c.testid ?? ""), o);
+    if (id) return {
+      kind: id,
+      name: `(test id) ${plain(c.testid).slice(0, 30)}`
+    };
+    if (KNOWN_OTHER.test(plain(c.testid))) return {
+      kind: "other",
+      name: `(test id) ${plain(c.testid).slice(0, 30)}`
+    };
+    const byClass = iconByClass(c.iconCls ?? "");
+    if (byClass) return {
+      kind: byClass,
+      name: `(icon) ${byClass}`
+    };
+    const byShape = iconByShape({
+      paths: c.paths,
+      dots: c.dots
+    });
+    if (byShape) return {
+      kind: byShape,
+      name: `(icon shape) ${byShape}`
+    };
+    if (c.haspopup) return {
+      kind: "menu",
+      name: "(opens a menu)"
+    };
+    return {
+      kind: "none",
+      name: "(no name)"
+    };
+  }
+  function pickRowControl(ctls, o = {}) {
+    const read = ctls.filter((c) => !c.disabled).map((c) => ({
+      c,
+      ...classify(c, o)
+    }));
+    const names = read.map((r) => r.name);
+    const of = (k) => read.filter((r) => r.kind === k);
+    for (const [kind, tier] of [
+      [
+        "delete",
+        "delete"
+      ],
+      [
+        "menu",
+        "menu"
+      ],
+      [
+        "none",
+        "opener"
+      ]
+    ]) {
+      const hit = of(kind);
+      if (hit.length === 1) return {
+        pick: hit[0].c.i,
+        tier,
+        names
+      };
+      if (hit.length > 1) return {
+        stop: "two-controls",
+        names
+      };
+    }
+    return {
+      stop: "opener-not-found",
+      names
+    };
+  }
+  function pickMenuItem(items, o = {}) {
+    const read = items.filter((c) => !c.disabled).map((c) => ({
+      c,
+      ...classify(c, o)
+    }));
+    const names = read.map((r) => r.name);
+    const del = read.filter((r) => r.kind === "delete");
+    if (del.length === 1) return {
+      pick: del[0].c.i,
+      names
+    };
+    return {
+      stop: del.length ? "two-controls" : "menu-item-not-found",
+      names
+    };
+  }
+  function pickConfirm(btns, o) {
+    const read = btns.map((c) => ({
+      c,
+      ...classify(c, o)
+    }));
+    const names = read.map((r) => r.name);
+    const del = read.filter((r) => r.kind === "delete");
+    if (del.length === 1) return {
+      pick: del[0].c.i,
+      disabled: !!del[0].c.disabled,
+      names
+    };
+    if (del.length > 1) return {
+      stop: "two-confirms",
+      names
+    };
+    const yes = read.filter((r) => r.kind === "confirm");
+    if (yes.length === 1 && o.aboutDelete) return {
+      pick: yes[0].c.i,
+      disabled: !!yes[0].c.disabled,
+      names
+    };
+    return {
+      stop: yes.length > 1 ? "two-confirms" : "confirm-not-found",
+      names
+    };
+  }
+  function saysDelete(text, o = {}) {
+    const t = plain(text);
+    if (DELETE.test(t)) return true;
+    return (o.words ?? []).map(plain).filter(Boolean).some((w) => t.includes(w));
+  }
+  var LETTERS = /^(?=.{1,40}$)[A-Za-z]+(?: [A-Za-z]+){0,5}$/;
+  function typedWord(layer, label, recipeWord) {
+    if (recipeWord) return recipeWord;
+    const name = String(label ?? "").trim();
+    const text = String(layer.text ?? "").replace(/\s+/g, " ");
+    const found = [];
+    const ask = /\b(?:type|typing|enter|entering|write|input)\b/i;
+    for (const m of text.matchAll(/\b(?:type|typing|enter|entering|write|input)\s+(?:in\s+)?(?:the\s+(?:word|phrase|text|following)\s*:?\s*)?["“'‘`]([^"”'’`]{1,60})["”'’`]/gi)) found.push(m[1].trim());
+    for (const m of text.matchAll(/\b(?:[Tt]ype|[Tt]yping|[Ee]nter|[Ww]rite)\s+(?:the\s+word\s+)?([A-Z]{3,20})\b/g)) {
+      found.push(m[1]);
+    }
+    if (ask.test(text)) {
+      for (const e of layer.emphasised ?? []) found.push(String(e ?? "").trim());
+    }
+    if (layer.placeholder) found.push(String(layer.placeholder).trim());
+    if (name && found.some((f) => norm(f) === norm(name))) return name;
+    const word = found.find((f) => LETTERS.test(f) && !/^(name|key name|api key|key|token|here)$/i.test(f));
+    if (word) return word;
+    return name || null;
+  }
+  function isUnderstandBox(labelText) {
+    const t = plain(labelText);
+    return /\b(understand|understood|acknowledge|aware|confirm|sure|cannot be undone|can't be undone|irreversible|permanent(ly)?)\b/.test(t) && !/\b(all|other|every|any other) ((api|access) )?(keys|tokens|secrets)\b/.test(t);
+  }
+  var NAMED_METHOD_FIELDS = [
+    "rowButton",
+    "rowButtonSelector",
+    "menuItem",
+    "confirmButton",
+    "confirm",
+    "rowOpen",
+    "after",
+    "panel",
+    "mode",
+    "confirmPageText",
+    "inlineConfirm",
+    "overlayConfirm",
+    "expire",
+    "goneStatus",
+    "listSelector"
+  ];
+  var AUTO_SENTENCE = {
+    "list-not-loaded": "the key list did not load",
+    "row-not-seen": "the key is on the site's list but its row did not draw",
+    "opener-not-found": "our key's row has no control that deletes it",
+    "two-controls": "two controls in our key's row could be the delete, not one",
+    "menu-item-not-found": "the row's menu holds no single delete item",
+    "confirm-not-found": "no confirm could be pressed in what opened",
+    "two-confirms": "two buttons in what opened could be the confirm, not one",
+    "another-keys-row": "the confirm names another key that is on the list",
+    "still-there": "the row is still on the keys list after the confirm",
+    "native-prompt": "a native prompt that is not a delete question was cancelled",
+    "row-not-pinned": "the key's row changed before the click",
+    "off-domain": "the page left the recipe's domains",
+    refused: "the recipe is not well formed for method auto",
+    other: "the revoke did not finish"
+  };
 
   // src/extension/replay.ts
   function healable(i, mintAt, op) {
@@ -1079,8 +2000,8 @@ var KR6 = (() => {
     const g = globalThis;
     const doc = g.document;
     const visible = (el) => !!(el && (el.offsetWidth || el.offsetHeight || el.getClientRects && el.getClientRects().length));
-    const norm = (s) => String(s || "").replace(/\s+/g, " ").trim().toLowerCase();
-    const textOf = (el) => norm(el.innerText || el.value || el.getAttribute && el.getAttribute("aria-label") || el.title);
+    const norm2 = (s) => String(s || "").replace(/\s+/g, " ").trim().toLowerCase();
+    const textOf = (el) => norm2(el.innerText || el.value || el.getAttribute && el.getAttribute("aria-label") || el.title);
     try {
       for (const old of [
         ...doc.querySelectorAll("[data-keystand-t]")
@@ -1167,8 +2088,8 @@ var KR6 = (() => {
       ];
       if (last.startsWith("aria/")) {
         const m = last.slice(5).match(/^([\s\S]*)\[role="([a-z]+)"\]$/);
-        const name = norm(m ? m[1] : last.slice(5)), role = m ? m[2] : null;
-        const hit = Object.keys(refs).filter((id) => norm(refs[id].name) === name && (role ? refs[id].role === role : !CONTAINERS.includes(refs[id].role))).map((id) => els.get(id)).filter((el) => el && visible(el) && (root === doc || root.contains(el)));
+        const name = norm2(m ? m[1] : last.slice(5)), role = m ? m[2] : null;
+        const hit = Object.keys(refs).filter((id) => norm2(refs[id].name) === name && (role ? refs[id].role === role : !CONTAINERS.includes(refs[id].role))).map((id) => els.get(id)).filter((el) => el && visible(el) && (root === doc || root.contains(el)));
         if (hit.length) return [
           "aria",
           hit
@@ -1179,7 +2100,7 @@ var KR6 = (() => {
         ];
       }
       if (last.startsWith("text/")) {
-        const t = norm(last.slice(5));
+        const t = norm2(last.slice(5));
         if (!t) return [
           "text",
           []
@@ -1191,7 +2112,7 @@ var KR6 = (() => {
         ];
         const all = [
           ...root.querySelectorAll("*")
-        ].filter((el) => visible(el) && norm(el.innerText).includes(t));
+        ].filter((el) => visible(el) && norm2(el.innerText).includes(t));
         return [
           "text",
           all.filter((el) => ![
@@ -1569,7 +2490,7 @@ var KR6 = (() => {
   function markMasked() {
     const g = globalThis;
     const doc = g.document;
-    const MASK = /[•*·●]{4,}/;
+    const MASK2 = /[•*·●]{4,}/;
     const out = [];
     const walk = (r) => {
       let all = [];
@@ -1585,12 +2506,12 @@ var KR6 = (() => {
         if (/^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/.test(el.tagName)) continue;
         if (el.tagName === "INPUT" || el.tagName === "TEXTAREA") {
           const type = String(el.getAttribute("type") || "").toLowerCase();
-          if (type === "password" && String(el.value || "") || MASK.test(String(el.value || ""))) out.push(el);
+          if (type === "password" && String(el.value || "") || MASK2.test(String(el.value || ""))) out.push(el);
           continue;
         }
         let own = "";
         for (const n of el.childNodes || []) if (n.nodeType === 3) own += n.textContent;
-        if (MASK.test(own)) out.push(el);
+        if (MASK2.test(own)) out.push(el);
       }
     };
     walk(doc);
@@ -1814,9 +2735,9 @@ var KR6 = (() => {
     const matches = (p, sel) => {
       for (const part of sel.split(/,(?![^(]*\))/)) {
         if (!HOVER.test(part)) continue;
-        const plain = part.replace(/:(hover|focus-within|focus-visible|focus)(?![\w-])/g, ":is(*)");
+        const plain2 = part.replace(/:(hover|focus-within|focus-visible|focus)(?![\w-])/g, ":is(*)");
         try {
-          if (p.matches(plain)) return true;
+          if (p.matches(plain2)) return true;
         } catch (_) {
         }
       }
@@ -1832,7 +2753,7 @@ var KR6 = (() => {
     const g = globalThis;
     const doc = g.document;
     const o = a || {};
-    const norm = (s) => String(s || "").replace(/\s+/g, " ").trim();
+    const norm2 = (s) => String(s || "").replace(/\s+/g, " ").trim();
     const CONSENT = /\b(cookies?|consent|tracking technologies|privacy (preferences|choices|settings))\b/i;
     const REJECT = /^(reject all( cookies)?|reject( cookies)?|reject (all )?(non-essential|optional|additional)( cookies)?|decline( all)?( optional| non-essential)?( cookies)?|deny( all)?|refuse( all)?|(use )?(only|strictly)? ?necessary( cookies)?( only)?|only (essential|necessary|required)( cookies)?|(essential|required) (cookies )?only|necessary only|continue without accepting|disagree|i (do not|don't) agree|do not (sell|share)( my (personal )?(info|information))?)$/i;
     const CLOSE = /^(close|dismiss|close (banner|cookie banner|notice|dialog|this)|×|✕|✖|x)$/i;
@@ -1879,8 +2800,8 @@ var KR6 = (() => {
         return [];
       }
     });
-    const textOf = (el) => norm(el.innerText || el.shadowRoot && el.shadowRoot.textContent || el.textContent);
-    const label = (b) => norm(b.getAttribute("aria-label") || b.innerText || b.value || b.getAttribute("title") || "");
+    const textOf = (el) => norm2(el.innerText || el.shadowRoot && el.shadowRoot.textContent || el.textContent);
+    const label = (b) => norm2(b.getAttribute("aria-label") || b.innerText || b.value || b.getAttribute("title") || "");
     const up = (n) => n.parentElement || n.getRootNode && n.getRootNode().host || null;
     const within = (box, el) => {
       for (let n = el, i = 0; n && i < 60; n = up(n), i++) if (n === box) return true;
@@ -1955,7 +2876,7 @@ var KR6 = (() => {
         ...known,
         ...ctl.filter((b) => !known.includes(b) && REJECT.test(label(b)))
       ];
-      const closes = ctl.filter((b) => CLOSE.test(label(b)) && !ACCEPTISH.test(norm(b.innerText || "")));
+      const closes = ctl.filter((b) => CLOSE.test(label(b)) && !ACCEPTISH.test(norm2(b.innerText || "")));
       let away = false;
       for (const b of [
         ...rejects,
@@ -2100,7 +3021,7 @@ var KR6 = (() => {
       masked: n
     };
   }
-  return { FORMAT_V2, isV2Recipe, stepOp, mintIndexV2, readOpV2, locateArgs, doStepFor, onDomains, driveOpenProblem, tabState, fillProblem, renderFill, sensitiveHost, loginOnlyHost, hostOf, v2Locate, refTarget, clearMark, pageEvent, keyOverlay, healable, webmcpScan, webmcpCall, webmcpVet, CREATE_KEY_SOURCE, gmailSearchUrl, gmailSearchRows, gmailOpenRow, gmailLinks, gmailBodyText, gmailOpenThread, gmailExpandNewest, senderMatches, gmailOpenedSender, pickGmailRow, pickGmailLink, extractGmailCode, substituteCode, permsToTick, mintLikeClick, mintGateMessage, hoverReveal, hoverRuleReveals, settleTarget, declineConsent, createFormOpen, mintAftermath, markMasked, openViaSteps, openViaProblem, pinInlinePage, inlineConfirmPage, overlayConfirmPage, markDialogsPage, expirePage, OVERLAY_CONFIRM, overlayAllowed, revokesMany };
+  return { FORMAT_V2, isV2Recipe, stepOp, mintIndexV2, readOpV2, locateArgs, doStepFor, onDomains, driveOpenProblem, tabState, fillProblem, renderFill, sensitiveHost, loginOnlyHost, hostOf, v2Locate, refTarget, clearMark, pageEvent, keyOverlay, healable, webmcpScan, webmcpCall, webmcpVet, CREATE_KEY_SOURCE, gmailSearchUrl, gmailSearchRows, gmailOpenRow, gmailLinks, gmailBodyText, gmailOpenThread, gmailExpandNewest, senderMatches, gmailOpenedSender, pickGmailRow, pickGmailLink, extractGmailCode, substituteCode, permsToTick, mintLikeClick, mintGateMessage, hoverReveal, hoverRuleReveals, settleTarget, declineConsent, createFormOpen, mintAftermath, markMasked, openViaSteps, openViaProblem, pinInlinePage, inlineConfirmPage, overlayConfirmPage, markDialogsPage, expirePage, OVERLAY_CONFIRM, overlayAllowed, revokesMany, multiPageOf, judgeHopPage, pageWordsPage, hopControlPage, markPanelBefore, findPanel, AUTO_SENTENCE, NAMED_METHOD_FIELDS, classify, isUnderstandBox, pickConfirm, pickMenuItem, pickRowControl, saysDelete, typedWord, randPart, listControls, markBefore, openedLayer, pageLook };
 })();
 
 if (typeof module !== "undefined") {

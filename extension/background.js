@@ -35,7 +35,9 @@ const NEXT = "http://127.0.0.1:8798"; // the helper (keystand serve): paired, ha
 // 17: what this extension runs of engines 14 and 16 (docs/extension-parity.md): revoke.goneStatus and revoke.openVia, a link
 // or a list. No recipe field needs 17; the helper sends such a revoke to an extension only at 17 (EXT_REVOKE_PARITY_ENGINE).
 // 18: revoke.inlineConfirm, overlayConfirm and expire (the helper proves the expiry), checks shared with Playwright.
-const ENGINE = 18;
+// 19: revoke.rowOpen + after, revoke.panel (a revoke through several pages or a panel) and revoke.method "auto"; the reading, checks, picks and
+// panel finder shared with Playwright (src/core/revoke_hops.ts, revoke_auto_pick.ts, row_controls_page.ts). No recipe field needs 19.
+const ENGINE = 19;
 // Both header spellings are sent for one release so old helpers (X-Keyrack*) and new ones (X-Keystand*) both accept us.
 const HDR = { "X-Keystand": "1", "X-Keyrack": "1", "Content-Type": "application/json" };
 const DEFAULT_LOGIN = ["/login", "/signin", "/sign-in", "/signup", "/sign-up", "/auth", "accounts.google.com"];
@@ -315,6 +317,8 @@ class RunError extends Error {
     this.action = info.action ?? null;
     this.found = info.found ?? null; // the simple finder's report (tool names, a score): never a key
     this.candidates = info.candidates ?? null; // a tie: each row's own words, cut short and key-masked
+    this.why = typeof info.why === "string" ? info.why : null; // method auto: one code of AUTO_SENTENCE (src/core/revoke_why.ts)
+    this.method = info.method === "auto" ? "auto" : null;
   }
 }
 // describeLayers' answer cut to its fixed shape: small counts and yes/no only (it reaches the CLI's JSON)
@@ -329,7 +333,9 @@ const errorInfo = (e) => ({ kind: (e && e.kind) || "unknown", step: e && e.step 
   ...(e && e.kind === "native-prompt" ? { prompt: NATIVE_PROMPTS.includes(e.prompt) ? e.prompt : "unresponsive" } : {}),
   ...(e && e.layers ? { layers: e.layers } : {}),
   ...(e && e.found ? { found: e.found } : {}),
-  ...(e && Array.isArray(e.candidates) ? { candidates: e.candidates } : {}) });
+  ...(e && Array.isArray(e.candidates) ? { candidates: e.candidates } : {}),
+  ...(e && typeof e.why === "string" && /^[a-z-]{2,40}$/.test(e.why) ? { why: e.why } : {}),
+  ...(e && e.method === "auto" ? { method: "auto" } : {}) });
 
 // Shape a recipe taught in this browser so it passes the helper's lint: no recorder-only
 // fields, the mint click marked, domains from the start URL, honest metadata.
@@ -2806,7 +2812,7 @@ async function handleJob(job, opt = {}) {
       const where = { action: "revoke" };
       // engine 14: confirms and proofs this extension does not implement. Refused before a tab opens, never guessed at.
       // goneStatus (engine 14) and openVia, one link or a list (engine 16), run here (docs/extension-parity.md).
-      for (const f of ["rowOpen", "after", "panel", "method", "emailConfirm"]) {
+      for (const f of ["emailConfirm"]) {
         if (a[f] !== undefined && a[f] !== null && a[f] !== false) throw new RunError("revoke-refused", `Refused to revoke: this site's revoke (${f}) runs only through Playwright (keystand pair playwright); nothing was clicked`, where);
       }
       // revoke.openVia: the link (or up to 3, pressed in order) that opens the key list from keysPage. Read and refused
@@ -2831,6 +2837,30 @@ async function handleJob(job, opt = {}) {
           : null;
         if (bad) throw new RunError("revoke-refused", `Refused to revoke: ${bad}; nothing was pressed`, where);
       }
+      // engine 19 (docs/extension-parity.md): a revoke through several pages or a panel (revoke.rowOpen + after, panel),
+      // read and refused by the Playwright runner's own rules and judged by its own page checks (src/core/revoke_hops.ts)
+      const mp = KR6.multiPageOf(a);
+      if (mp.problem) throw new RunError("revoke-refused", `Refused to revoke: ${mp.problem}`, where);
+      const multi = !!mp.ro;
+      if (multi) {
+        const bad = a.simple !== true || !a.name ? "it needs the simple finder and our key's name"
+          : [mp.ro, ...mp.hops].some((h) => h.name) ? "a control found by its icon name (name) runs only through Playwright (keystand pair playwright)"
+          : a.nativeConfirm ? "it does not go with nativeConfirm"
+          : layered ? "it does not go with a confirm layer" : null;
+        if (bad) throw new RunError("revoke-refused", `Refused to revoke: ${bad}; nothing was pressed`, where);
+      }
+      // engine 19: revoke.method "auto" (src/playwright/revoke_auto.ts): the recipe names no control; the engine picks the
+      // one delete (else menu, else unnamed) control in our row with the shared picks (src/core/revoke_auto_pick.ts) and the
+      // shared in-page readers (src/core/row_controls_page.ts). Every stop says one code of AUTO_SENTENCE.
+      const auto = a.method != null && a.method !== false;
+      const autoStop = (kind, why) => new RunError(kind, `${kind === "revoke-refused" ? "Refused to revoke" : "Not deleted"}: ${KR6.AUTO_SENTENCE[why] || KR6.AUTO_SENTENCE.other}`, { ...where, why, method: "auto" });
+      if (auto) {
+        const named = KR6.NAMED_METHOD_FIELDS.filter((f) => a[f] !== undefined && a[f] !== null && a[f] !== false);
+        if (a.method !== "auto" || named.length || a.simple !== true || !(a.name || a.siteKeyId || a.display)) throw autoStop("revoke-refused", "refused");
+      }
+      // the row control the finder looks for in a row: the recipe's rowButton, or for a multi-page revoke its rowOpen
+      const rowCtlText = multi ? (mp.ro.text || null) : a.rowButton;
+      const rowCtlSel = multi ? (mp.ro.selector || null) : a.rowButtonSelector;
       if (a.domains && !onDomain(a.url, a.domains)) throw new RunError("off-domain", "The keys page isn't on the recipe's domains", where);
       // textId: the site's key id shown only as text; never alone (listKeyRows also needs our key's name in that one row)
       // simple (docs/revoke-simple.md): the helper sends what the ledger knows (name, id, mask); the finder picks the row
@@ -2918,8 +2948,8 @@ async function handleJob(job, opt = {}) {
         const rowsBefore = await inPage(t.id, listKeyRows).catch(() => null);
         const emptyBefore = await inPage(t.id, emptyListMessages).catch(() => null);
         const known = simple ? { siteKeyId: a.siteKeyId || null, display: a.display || null, name: a.name || null } : null;
-        const finderArg = simple ? { finder: { ...known, button: [].concat(a.rowButton || [])[0] || "", selector: a.rowButtonSelector || "", goneStatus } } : null;
-        const clickArg = { click: { ...ident, ...(simple ? { ...known, simple: true, sure: a.sure === true, position: a.position || null } : {}), text: a.rowButton, selector: a.rowButtonSelector, autoConfirm: a.nativeConfirm, menu: !!a.menuItem, pageLink: pageMode,
+        const finderArg = simple ? { finder: { ...known, button: [].concat(rowCtlText || [])[0] || "", selector: rowCtlSel || "", goneStatus } } : null;
+        const clickArg = { click: { ...ident, ...(simple ? { ...known, simple: true, sure: a.sure === true, position: a.position || null } : {}), text: rowCtlText, selector: rowCtlSel, autoConfirm: a.nativeConfirm, menu: !!a.menuItem, pageLink: pageMode,
           expectDisplay: a.expectDisplay || null, expectRowText: a.expectRowText || null, name: a.name || null } };
         // a confirm layer (engine 18): our row is chosen first without a press (the finder's dry run marks it), then held
         // (pinInlinePage: every control already drawn is noted, so only what our press opens counts) and the dialogs
@@ -2940,6 +2970,11 @@ async function handleJob(job, opt = {}) {
               throw new RunError("revoke-refused", "Refused to revoke: the pressed row is not the row we held; nothing was confirmed (the row control was pressed once)", where);
             }
           } else r = d;
+        } else if (multi || auto) {
+          // a multi-page revoke: our row is chosen without a press (the finder's dry run), every row read is marked
+          // data-ks-row=<n> as Playwright's readRows does; the row's rowOpen control is pressed below (revokeMulti)
+          const d = await inPage(t.id, listKeyRows, { click: { ...clickArg.click, dry: true, tagRows: true } });
+          r = d && d.pinned && Number.isInteger(d.n) && Array.isArray(d.rows) ? { ...d, clicked: true } : d;
         } else r = await inPage(t.id, listKeyRows, clickArg);
         if (simple && r && !r.clicked && r.none) {
           // no row looks like our key: gone, if this is the keys list and it is drawn (a row with the recipe's control, or the
@@ -3007,6 +3042,186 @@ async function handleJob(job, opt = {}) {
           await sleep(1200);
           await onSite();
           if (openVia.length) await pressOpenVia(8, 1500);
+        }
+        // revoke.rowOpen + after (+ panel), src/playwright/revoke.ts revokeMulti mirrored with the shared checks
+        // (src/core/revoke_hops.ts): our row's one rowOpen control pressed once; then for each `after` click in order, the
+        // page (or the dialog over it, or with revoke.panel the one panel our press opened) must be about our key and no
+        // other, and the click's one control must be there; each pressed once, nothing retried. The list proves it after.
+        if (auto) {
+          // our row was pinned by the finder's dry run (every row marked data-ks-row=<n>, as Playwright's readRows does)
+          const opts = { label: String(a.name || ""), words: null };
+          const strong = [a.name, a.name ? KR6.randPart(a.name) : null, a.siteKeyId].filter((x) => typeof x === "string" && x.length >= 4);
+          const oursA = strong.length ? strong : [String(r.display || a.display || "")].filter((x) => x.length >= 5);
+          const rowSel = `[data-ks-row="${r.n}"]`;
+          // the row's controls, after a pointer pass over the row (a control drawn only on hover); a hover is not a press
+          const readRow = async () => {
+            await inPage(t.id, (sel) => { const e = document.querySelector(sel); if (!e) return false; for (const k of ["pointerover", "pointerenter", "mouseover", "mouseenter", "mousemove"]) e.dispatchEvent(new MouseEvent(k, { bubbles: true })); return true; }, rowSel).catch(() => false);
+            await sleep(300);
+            return (await inPage(t.id, KR6.listControls, { scope: rowSel, attr: "data-ks-ctl" }).catch(() => null)) || [];
+          };
+          const first = KR6.pickRowControl(await readRow(), opts);
+          if ("stop" in first) throw autoStop("step-failed", first.stop);
+          // the last look before the press: the same row, the same pick
+          const again = await inPage(t.id, listKeyRows, { click: { ...clickArg.click, dry: true, tagRows: true } }).catch(() => null);
+          if (!again || !again.pinned || again.n !== r.n) throw autoStop("step-failed", "row-not-pinned");
+          const pick = KR6.pickRowControl(await readRow(), opts);
+          if ("stop" in pick || pick.tier !== first.tier || pick.pick !== first.pick) throw autoStop("step-failed", "row-not-pinned");
+          let presses = 0;
+          const pressSel = async (sel) => {
+            await onSite();
+            const ok = await inPage(t.id, (q) => { const e = document.querySelectorAll(q); if (e.length !== 1) return false; e[0].click(); return true; }, sel).catch(() => false);
+            presses++;
+            return ok;
+          };
+          const settle = async () => {
+            let prev = "", lay = null;
+            for (let i = 0; i < 14; i++) {
+              await sleep(400);
+              lay = await inPage(t.id, KR6.openedLayer, { ours: oursA }).catch(() => null);
+              if (!lay) continue;
+              const sig = `${lay.open}|${lay.gone}|${lay.text.length}|${lay.fields}`;
+              if ((lay.open || lay.gone) && sig === prev) break;
+              prev = sig;
+            }
+            return lay || { open: false, gone: false, dialog: false, menu: false, inRow: false, text: "", emphasised: [], fields: 0, placeholder: null, boxes: [], otherKey: null };
+          };
+          const escape = async () => {
+            await inPage(t.id, () => { const t0 = document.activeElement || document.body; for (const k of ["keydown", "keyup"]) t0.dispatchEvent(new KeyboardEvent(k, { key: "Escape", code: "Escape", bubbles: true })); return true; }).catch(() => {});
+            await sleep(300);
+          };
+          const notADelete = async (why) => { await escape(); throw autoStop("step-failed", why); };
+          const layerControls = async () => (await inPage(t.id, KR6.listControls, { scope: "[data-ks-lay-root]", attr: "data-ks-lay", items: true }).catch(() => null)) || [];
+          if (!(await inPage(t.id, KR6.markBefore, r.n).catch(() => false))) throw autoStop("step-failed", "row-not-pinned");
+          // the one row control, pressed once (a native prompt it opens is answered by the guard: OK only for the
+          // recipe's nativeConfirm words, else Cancel and the run stops)
+          if (!(await pressSel(`${rowSel} [data-ks-ctl="${pick.pick}"]`))) throw autoStop("step-failed", "other");
+          let lay = await settle();
+          if (!onDomain(await tabUrl(), a.domains)) throw autoStop("revoke-refused", "off-domain");
+          let about = pick.tier === "delete";
+          if (!about) {
+            if (!lay.open) await notADelete(pick.tier === "menu" ? "menu-item-not-found" : "opener-not-found");
+            const items = await layerControls();
+            const kinds = items.map((c) => KR6.classify(c, opts).kind);
+            const dialogish = lay.dialog || lay.fields > 0 || lay.boxes.length > 0 || kinds.includes("cancel");
+            if (dialogish) {
+              if (!KR6.saysDelete(lay.text, opts) && !kinds.includes("delete")) await notADelete(pick.tier === "menu" ? "menu-item-not-found" : "opener-not-found");
+              about = true;
+            } else {
+              const item = KR6.pickMenuItem(items, opts);
+              if ("stop" in item) await notADelete(item.stop === "menu-item-not-found" && pick.tier === "opener" ? "opener-not-found" : item.stop);
+              if (!(await inPage(t.id, KR6.markBefore, r.n).catch(() => false))) throw autoStop("step-failed", "row-not-pinned");
+              if (!(await pressSel(`[data-ks-lay="${item.pick}"]`))) throw autoStop("step-failed", "other");
+              about = true;
+              lay = await settle();
+              if (!onDomain(await tabUrl(), a.domains)) throw autoStop("revoke-refused", "off-domain");
+            }
+          }
+          // the confirm, in what opened
+          if (lay.open) {
+            if (lay.otherKey) { await escape(); throw autoStop("revoke-refused", "another-keys-row"); }
+            let btns = await layerControls();
+            let cp = KR6.pickConfirm(btns, { ...opts, aboutDelete: about });
+            const isConfirm = lay.dialog || lay.fields > 0 || btns.some((c) => KR6.classify(c, opts).kind === "cancel");
+            if ("stop" in cp && (isConfirm || cp.stop === "two-confirms")) { await escape(); throw autoStop("step-failed", cp.stop); }
+            if ("pick" in cp) {
+              if (lay.fields > 1) await notADelete("confirm-not-found");
+              if (lay.fields === 1 && (cp.disabled || /\b(type|typing|enter)\b/i.test(lay.text))) {
+                // typed only into the one field of the layer our press opened: our key's name, or the word it quotes
+                const word = KR6.typedWord(lay, a.name || "", a.confirmValue != null ? String(a.confirmValue) : null);
+                if (!word) await notADelete("confirm-not-found");
+                await onSite();
+                await inPage(t.id, (w) => {
+                  const f = document.querySelector("[data-ks-lay-field]");
+                  if (!f) return false;
+                  if (typeof f.focus === "function") f.focus();
+                  // the native value setter, so a framework's own input tracking sees the change
+                  const C = typeof HTMLTextAreaElement !== "undefined" && f instanceof HTMLTextAreaElement ? HTMLTextAreaElement : typeof HTMLInputElement !== "undefined" ? HTMLInputElement : null;
+                  const set = C && f instanceof C ? Object.getOwnPropertyDescriptor(C.prototype, "value") : null;
+                  if (set && set.set) set.set.call(f, w); else f.value = w;
+                  f.dispatchEvent(new Event("input", { bubbles: true }));
+                  f.dispatchEvent(new Event("change", { bubbles: true }));
+                  return true;
+                }, word).catch(() => false);
+                await sleep(300);
+              }
+              const open = lay.boxes.filter((b) => !b.checked);
+              if (open.length === 1 && KR6.isUnderstandBox(open[0].label)) {
+                await onSite();
+                await inPage(t.id, (i) => { const b = document.querySelector(`[data-ks-lay-box="${i}"]`); if (b) b.click(); return !!b; }, open[0].i).catch(() => false);
+                await sleep(300);
+              }
+              btns = await layerControls();
+              cp = KR6.pickConfirm(btns, { ...opts, aboutDelete: about });
+              if ("stop" in cp || cp.disabled) { await escape(); throw autoStop("step-failed", "stop" in cp ? cp.stop : "confirm-not-found"); }
+              await inPage(t.id, KR6.markBefore, r.n).catch(() => false);
+              if (!(await pressSel(`[data-ks-lay="${cp.pick}"]`))) throw autoStop("step-failed", "other");
+              await settle();
+              if (!onDomain(await tabUrl(), a.domains)) throw autoStop("revoke-refused", "off-domain");
+            }
+          }
+          if (opt.trace) opt.trace.steps += presses;
+          // the keys list proves it, loaded again the way the revoke reached it (its address, then openVia)
+          await sleep(1200);
+          leavingTab(t.id);
+          await chrome.tabs.update(t.id, { url: listUrl }).catch(() => {});
+          await sleep(500);
+          await waitLoaded(t.id).catch(() => {});
+          await onSite();
+          if (openVia.length) await pressOpenVia(8, 1500);
+          await stableRows(t.id, 10000).catch(() => {});
+        }
+        if (multi) {
+          let pressed = 0;
+          const said = () => pressed ? ` (${pressed} click${pressed === 1 ? "" : "s"} made so far; none more)` : "; nothing was pressed";
+          const refuseM = (why) => new RunError("revoke-refused", `Refused to revoke: ${why}${said()}`, where);
+          const off = async () => !onDomain(await tabUrl(), a.domains) || await inPage(t.id, looksLikeLogin).catch(() => true);
+          const rowM = r.rows.find((x) => x.n === r.n);
+          if (!rowM) throw refuseM("our key's row could not be held");
+          const HOP = "data-ks-hop";
+          const pressHop = async () => {
+            await onSite();
+            await inPage(t.id, (m) => { const e = document.querySelector(`[${m}]`); if (e) e.click(); return !!e; }, HOP).catch(() => null);
+            pressed++;
+          };
+          const ctl = await inPage(t.id, KR6.hopControlPage, { scope: `[data-ks-row="${r.n}"]`, h: mp.ro, tag: HOP, loose: true }).catch(() => null);
+          if (!ctl || ctl.n !== 1) throw refuseM(`${ctl ? ctl.n : 0} controls match the recipe's rowOpen in the row, not one`);
+          if (KR6.revokesMany(ctl.label)) throw refuseM("the row control revokes more than one key");
+          // revoke.panel: everything drawn before the press is marked, so the panel the press draws is known as ours
+          if (mp.panel && !(await inPage(t.id, KR6.markPanelBefore, r.n).catch(() => false))) throw refuseM("our key's row left the page before the press");
+          await inPage(t.id, KR6.markDialogsPage, "data-ks-dialog-before").catch(() => {});
+          await pressHop();
+          await sleep(1500);
+          await waitLoaded(t.id).catch(() => {});
+          const DLG = "[role=dialog], [role=alertdialog], dialog[open]";
+          const judge = async () => {
+            const w = (await inPage(t.id, KR6.pageWordsPage, DLG).catch(() => null)) || { body: "", dialog: "" };
+            if (!mp.panel) return KR6.judgeHopPage(w, null, rowM, r.rows, a.name);
+            const p = (await inPage(t.id, KR6.findPanel, { n: r.n, ours: [a.name, rowM.display || ""].filter(Boolean) }).catch(() => null)) || { count: 0, how: null, text: "" };
+            return KR6.judgeHopPage(w, p, rowM, r.rows, a.name);
+          };
+          for (let i = 0; i < mp.hops.length; i++) {
+            if (await off()) throw refuseM("the key's page left the recipe's domains or signed out");
+            let seen = await judge();
+            // a page that draws its words late: looked at again for a few seconds, nothing pressed meanwhile
+            for (let w = 0; seen.why && w < 6; w++) { await sleep(700); seen = await judge(); }
+            if (seen.why) throw refuseM(seen.why);
+            const c = await inPage(t.id, KR6.hopControlPage, { scope: seen.scope, h: mp.hops[i], tag: HOP, tabs: seen.scope === "[data-ks-panel]" }).catch(() => null);
+            if (!c || c.n !== 1) throw new RunError("step-failed", c && c.n ? `${c.n} controls match step ${i + 1} on the key's page, not one${said()}` : `no control for step ${i + 1} on the key's page${said()}`, where);
+            if (KR6.revokesMany(c.label)) throw refuseM(`step ${i + 1} revokes more than one key`);
+            await pressHop();
+            if (opt.trace) opt.trace.steps++;
+            await sleep(1200);
+            await waitLoaded(t.id).catch(() => {});
+          }
+          if (await off()) throw refuseM("the revoke's page left the recipe's domains or signed out; nothing was confirmed");
+          // the keys list proves it: reached again the way the revoke reached it (its address, then openVia)
+          leavingTab(t.id);
+          await chrome.tabs.update(t.id, { url: listUrl }).catch(() => {});
+          await sleep(500);
+          await waitLoaded(t.id).catch(() => {});
+          await onSite();
+          if (openVia.length) await pressOpenVia(8, 1500);
+          await stableRows(t.id, 10000).catch(() => {});
         }
         await sleep(800);
         // one press inside what our press opened, chosen by an in-page check of revoke_page.ts that tags it (`mark`):
@@ -3147,6 +3362,14 @@ async function handleJob(job, opt = {}) {
           if (goneStatus) return f.present && f.ended ? { ok: true } : null;
           if (f.present) return f.ours.length && f.ours.every((x) => /revoked|inactive|disabled|deleted/i.test(x)) ? { ok: true } : null;
           if (f.rows > 0 && f.drawn > 0) return { ok: true };
+          // method auto names no row control, so "drawn" is the Playwright runner's rule (revoke_auto.ts back()): a row of
+          // our list that was there before the press, and is not ours, is drawn again
+          if (auto && f.rows > 0 && Array.isArray(rowsBefore)) {
+            const mine = (x) => !!a.name && squash(x.text).toLowerCase().includes(squash(a.name).toLowerCase());
+            const others = rowsBefore.filter((x) => !mine(x) && x.text);
+            const now = await inPage(t.id, listKeyRows).catch(() => null);
+            if (others.length && Array.isArray(now) && now.some((x) => others.some((o) => o.text === x.text))) return { ok: true };
+          }
           const m = await inPage(t.id, emptyListMessages).catch(() => null);
           return Array.isArray(m) && m.length > 0 ? { ok: true } : null;
         }, 5000);

@@ -29,6 +29,22 @@ import {
   pinInlinePage,
 } from "../core/revoke_page.ts";
 import { findPanel, markPanelBefore } from "./panel_page.ts";
+import {
+  aboutOurKey,
+  COLUMNS_RE,
+  type Hop,
+  HOP_DIALOGS,
+  HOP_PANEL,
+  judgeHopPage,
+  MASK_RE,
+  multiPageOf,
+  pageWordsPage,
+  type PanelLook,
+  safeRe,
+  showsName,
+} from "../core/revoke_hops.ts";
+export { aboutOurKey, showsName };
+export type { Hop };
 import { pressOpenVia } from "./open_via.ts";
 import { type EmailConfirmUi, finishByEmail, type RevokeMail } from "./revoke_email.ts";
 import type { PwPlan } from "./plan.ts";
@@ -76,8 +92,6 @@ export interface RevokeSpec {
    * src/core/recipe/email_confirm.ts): after our one press the matching mail is read and acted on once (revoke_email.ts) */
   emailConfirm?: unknown;
 }
-/** `name` (recipe format 3's `icon:<name>`, src/playwright/hopname.ts): a control found by what it is called, for icon-only buttons. */
-export type Hop = { text?: string; textRe?: string; selector?: string; name?: string };
 
 export interface RevokeTarget {
   site: string;
@@ -159,12 +173,7 @@ export interface RowPin {
   loggedOut(page: PwPage): Promise<boolean>;
 }
 
-const MASK_RE =
-  /[•*·●]{3,}\s*(?:key\s+)?ending\s+in\s*[A-Za-z0-9_\-]{3,8}|[A-Za-z0-9_\-]{2,}(?:[•*·●]{3,}(?:\.{3}|…)?[A-Za-z0-9_\-]{0,8}|(?:\.{3,}|…)[A-Za-z0-9_\-]{2,8})|(?:[•*·●]{3,}|\.{3,}|…)[A-Za-z0-9_\-]{3,8}/gi;
-
-/** A row that says nothing but column headings. */
-export const COLUMNS_RE =
-  /^(?:(?:name|key|token|secret|api key|created(?: at| by| on)?|expires(?: at| on)?|expiration|last used(?: at)?|status|scopes?|permissions?|actions?|description|type|owner|id)(?:\s+|$))+$/i;
+export { COLUMNS_RE };
 
 interface NativeDialog {
   type(): string;
@@ -537,38 +546,12 @@ async function runRevokeInner(
     return { status: "refused", reason: "the recipe's revoke.emailConfirm is not well formed; nothing was pressed" };
   }
   // a revoke through several pages: the control in our row that opens the key's own page, then the clicks made there
-  const ro = t.revoke.rowOpen ? hopOf(t.revoke.rowOpen) : null;
-  const hops = (t.revoke.after ?? []).map((a) => hopOf(a?.click));
-  if (t.revoke.rowOpen || t.revoke.after) {
-    const bad = !ro || !hops.length || hops.length > 4 || hops.some((h) => !h) ||
-      [
-        names[0],
-        t.revoke.rowButtonSelector,
-        t.revoke.menuItem,
-        t.revoke.confirmButton,
-        t.revoke.confirmType,
-        t.revoke.mode,
-        t.revoke.inlineConfirm,
-        t.revoke.overlayConfirm,
-        t.revoke.expire,
-        t.revoke.goneStatus,
-      ].some(
-        Boolean,
-      );
-    if (bad) {
-      return { status: "refused", reason: "the recipe's multi-page revoke is not well formed; nothing was pressed" };
-    }
-  }
-  if (t.revoke.panel != null && t.revoke.panel !== false && (t.revoke.panel !== true || !ro)) {
-    return {
-      status: "refused",
-      reason: "the recipe's revoke.panel goes only with rowOpen and after; nothing was pressed",
-    };
-  }
+  // (read and refused by the same rules as the Keystand extension: src/core/revoke_hops.ts)
+  const mp = multiPageOf(t.revoke as Record<string, unknown>);
+  if (mp.problem) return { status: "refused", reason: mp.problem };
+  const ro = mp.ro;
+  const hops = mp.hops;
   const reOpen = ro?.textRe ? safeRe(ro.textRe) : null;
-  if (ro?.textRe && !reOpen) {
-    return { status: "refused", reason: "revoke.rowOpen.textRe is not a pattern; nothing was pressed" };
-  }
   // the row control for a pattern is a button or a link whose name matches it
   const reCtl = (scope: PwLocator) =>
     scope.getByRole("button", { name: reOpen!, exact: false }).or(
@@ -1452,73 +1435,14 @@ async function revokeOnPage(
   return null;
 }
 
-/** One hop of a multi-page revoke as {text|textRe|selector}: a bare string is a label. Null when it is neither. */
-function hopOf(v: unknown): Hop | null {
-  if (typeof v === "string" && v.trim()) return { text: v };
-  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
-  const ks = Object.keys(v);
-  const o = v as Record<string, unknown>;
-  return ks.length === 1 && ["text", "textRe", "selector", "name"].includes(ks[0]) && typeof o[ks[0]] === "string" &&
-      o[ks[0]]
-    ? { [ks[0]]: o[ks[0]] } as Hop
-    : null;
-}
-function safeRe(src: string): RegExp | null {
-  try {
-    return new RegExp(src, "i");
-  } catch {
-    return null;
-  }
-}
+const DIALOGS = HOP_DIALOGS;
+/** The panel our rowOpen press opened (revoke.panel; tagged by findPanel in src/core/revoke_hops.ts). */
+const PANEL = HOP_PANEL;
 
-const DIALOGS = "[role=dialog], [role=alertdialog], dialog[open]";
-/** The panel our rowOpen press opened (revoke.panel; tagged by findPanel in src/playwright/panel_page.ts). */
-const PANEL = "[data-ks-panel]";
-
-/** What our key's own page (or panel) says, and what a dialog over it says. */
+/** What our key's own page (or panel) says, and what a dialog over it says (the shared in-page reader). */
 async function pageWords(page: PwPage): Promise<{ body: string; dialog: string }> {
   const p = page as unknown as { evaluate<T, A>(f: (a: A) => T, a: A): Promise<T> };
-  return await p.evaluate((dlg: string) => {
-    const shown = Array.from(document.querySelectorAll<HTMLElement>(dlg)).filter((d) => d.getClientRects().length > 0);
-    return {
-      body: document.body?.innerText ?? "",
-      dialog: shown.map((d) => d.innerText || "").join("\n"),
-    };
-  }, DIALOGS);
-}
-
-/** Our key's whole name in the text, spaces and letter case ignored: a site may store the name with a capital first letter
- * (GoldRush shows "Ks-3pzr-..." for "ks-3pzr-..."). Still the whole random-first name, never a piece of it. */
-export function showsName(text: string, label: string): boolean {
-  return squash(text).toLowerCase().includes(squash(label).toLowerCase());
-}
-
-/** Why the page (or a dialog over it) is not clearly about OUR key, or null. Ours: its name, its masked display, or a long id
- * its row showed, drawn on the page; and no other row's name or mask in the page (in the dialog, when one is open). */
-export function aboutOurKey(
-  w: { body: string; dialog: string },
-  row: PageRow,
-  rows: PageRow[],
-  o: Pick<RevokeOpts, "label">,
-): string | null {
-  const masks: string[] = w.body.match(MASK_RE) ?? [];
-  const ids = row.text.split(/\s+/).filter((x) =>
-    /^[\w.-]{16,}$/.test(x) && !/^\d{4}-\d{2}-\d{2}/.test(x) && !rows.some((r) => r.n !== row.n && r.text.includes(x))
-  );
-  const ours = (!!o.label && showsName(w.body, o.label)) || (!!row.display && masks.includes(row.display)) ||
-    ids.some((x) => w.body.split(/\s+/).includes(x));
-  if (!ours) return "the page does not show our key's name or id";
-  const said = new Set((w.dialog.trim() ? w.dialog : w.body).split(/\s+/).filter((x) => x.length >= 6));
-  const saidMasks: string[] = (w.dialog.trim() ? w.dialog : w.body).match(MASK_RE) ?? [];
-  const mine = new Set(row.text.split(/\s+/).filter((x) => x.length >= 6));
-  for (const r of rows) {
-    if (r.n === row.n || COLUMNS_RE.test(r.text.trim())) continue;
-    if (
-      (r.display && r.display !== row.display && saidMasks.includes(r.display)) ||
-      r.text.split(/\s+/).some((x) => x.length >= 6 && !mine.has(x) && said.has(x))
-    ) return "the page shows another key's name or mask";
-  }
-  return null;
+  return await p.evaluate(pageWordsPage, DIALOGS);
 }
 
 /** The one visible control a hop names, among buttons, links, menu items and tabs, inside `where` (the open dialog when
@@ -1582,17 +1506,10 @@ async function revokeMultiPage(
    * whole page (or the dialog over it). With it: a dialog our clicks opened, else the one panel our press opened. */
   const judge = async (): Promise<{ why: string | null; scope: string }> => {
     const w = await pageWords(page);
-    if (!usePanel) return { why: aboutOurKey(w, row, rows, o), scope: w.dialog.trim() ? DIALOGS : "body" };
+    if (!usePanel) return judgeHopPage(w, null, row, rows, o.label);
     const ours = [o.label, row.display ?? ""].filter(Boolean);
     const p = await ev.evaluate(findPanel, { n: row.n, ours }).catch(() => ({ count: 0, how: null, text: "" }));
-    const words = p.count === 1 ? (p.how === "next" ? `${row.text}\n${p.text}` : p.text) : "";
-    if (w.dialog.trim()) {
-      // a confirm over the panel: our key is named in the panel or the dialog, and the dialog names no other key
-      return { why: aboutOurKey({ body: `${words}\n${w.dialog}`, dialog: w.dialog }, row, rows, o), scope: DIALOGS };
-    }
-    if (p.count > 1) return { why: `${p.count} panels could be our key's, not one`, scope: PANEL };
-    if (p.count === 0) return { why: "no panel for our key opened", scope: PANEL };
-    return { why: aboutOurKey({ body: words, dialog: "" }, row, rows, o), scope: PANEL };
+    return judgeHopPage(w, p as PanelLook, row, rows, o.label);
   };
   for (let i = 0; i < hops.length; i++) {
     if (off()) return refuse("the key's page left the recipe's domains or signed out");

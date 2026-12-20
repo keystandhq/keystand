@@ -1261,26 +1261,11 @@ async function revokeOnSiteRun(
     if ("error" in p) return [409, { error: p.error, kind: "profile" }];
     pwProfile = p.profile;
   }
-  if (!pwBrowser && rargs!.method) {
-    // `revoke.method: "auto"` (engine 15) is the Playwright runner's alone: said before any job, nothing clicked
-    return [200, {
-      ...result("needs_human", {
-        entry: e,
-        site: e.site,
-        error: "this site's delete (method auto) needs the Playwright browser. Nothing was clicked",
-        human: human("Pair the Playwright browser, then revoke again", "keystand pair playwright"),
-      }),
-      reason: "needs_playwright",
-      key: flags,
-    }];
-  }
   if (!pwBrowser) {
-    // the extension runs goneStatus, openVia (17), inlineConfirm, overlayConfirm and expire (18): docs/extension-parity.md; these it does not
+    // the extension runs goneStatus, openVia (17), inlineConfirm, overlayConfirm and expire (18), rowOpen + after, panel and
+    // method "auto" (19): docs/extension-parity.md; this it does not
     const only = [
-      "rowOpen",
-      "after",
       "emailConfirm",
-      "panel",
     ].filter(
       (f) => rargs![f],
     );

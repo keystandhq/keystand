@@ -94,18 +94,20 @@ const ledgerOf = async (kr: string) => {
   }
 };
 
-for (const engine of [9, 15]) {
+for (const engine of [9, 15, 18]) {
   fakeTest(
-    `helper: method auto on the extension (engine ${engine}) answers needs_human before any job; nothing is sent`,
+    `helper: method auto to an extension below engine 19 (here ${engine}) is told to update; nothing is sent`,
     async (f) => {
       const t = await rig(f.home, RECIPE());
       try {
         t.h.engines.set(A, engine);
         const before = JSON.parse(JSON.stringify((await ledgerOf(t.kr))[0]));
         const [code, body] = await revokeRoute(t.h, { id: "c0c0c0c0c0c0", yes: true });
-        assertEquals(code, 200);
-        assert(body.status !== "ok", JSON.stringify(body.status));
-        if (engine >= 15) assertEquals([body.status, body.reason], ["needs_human", "needs_playwright"]);
+        assert(code !== 200 || body.status !== "ok", JSON.stringify(body));
+        assert(
+          /needs a newer Keystand extension: it needs Keystand engine 19/.test(JSON.stringify(body)),
+          JSON.stringify(body),
+        );
         assertEquals(t.sent.filter((s) => s.cmd === "revoke"), [], "no revoke job reaches the extension");
         const after = (await ledgerOf(t.kr))[0];
         assertEquals([after.status, after.pointers], [before.status, before.pointers]);
@@ -115,3 +117,20 @@ for (const engine of [9, 15]) {
     },
   );
 }
+
+fakeTest(
+  "helper: method auto goes to an engine-19 extension as a job with method auto and no named control",
+  async (f) => {
+    const t = await rig(f.home, RECIPE());
+    try {
+      t.h.engines.set(A, 19);
+      await revokeRoute(t.h, { id: "c0c0c0c0c0c0", yes: true });
+      const jobs = t.sent.filter((s) => s.cmd === "revoke");
+      assertEquals(jobs.length, 1, JSON.stringify(t.sent));
+      assertEquals(jobs[0].args.method, "auto");
+      assertEquals(jobs[0].args.rowButton ?? null, null);
+    } finally {
+      await t.h.stop();
+    }
+  },
+);

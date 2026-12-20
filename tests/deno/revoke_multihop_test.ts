@@ -114,13 +114,13 @@ Deno.test("lint: rowOpen and after are allowed only in revoke", () => {
   assert(lintV1({ ...RECIPE(), rowOpen: { text: "View" } }, "mockdash")[0].some((e) => e.includes("rowOpen")));
 });
 
-Deno.test("engine: a multi-page revoke needs engine 14, and the job carries it (the extension refuses it by name)", async () => {
+Deno.test("engine: a multi-page revoke needs engine 14, and the job carries it (the extension runs it from its engine 19)", async () => {
   assertEquals(recipeMinEngine(RECIPE()), 14);
   assertEquals(minEngineFor(RECIPE()), 14);
   const bg = await Deno.readTextFile(new URL("../../extension/background.js", import.meta.url));
   assert(
-    /for \(const f of \[[^\]]*"rowOpen", "after"[^\]]*\]\)/.test(bg),
-    "the extension refuses rowOpen/after before a tab opens",
+    !/for \(const f of \[[^\]]*"rowOpen"[^\]]*\]\)/.test(bg) && /KR6\.multiPageOf\(a\)/.test(bg),
+    "the extension reads rowOpen/after with the shared rules (src/core/revoke_hops.ts)",
   );
   const entry: Obj = {
     id: "k1",

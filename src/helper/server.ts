@@ -399,7 +399,7 @@ export class Helper {
     if (!who) return null;
     const have = this.engines.get(who) ?? 1;
     if (have < need) {
-      return `this recipe needs Keystand engine ${need}, but the extension in ${who} has engine ${have}. ` +
+      return `this recipe needs a newer Keystand extension: it needs Keystand engine ${need}, but the extension in ${who} has engine ${have}. ` +
         "Update the Keystand extension (pull the repo, then `keystand reload` or reload it in chrome://extensions).";
     }
     return null;

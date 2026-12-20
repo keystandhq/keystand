@@ -474,7 +474,7 @@ test("an old shorter expectDisplay agrees with its own row's display and refuses
 
 test("every copy of MASK_RE is the same", () => {
   const read = (p) => require("node:fs").readFileSync(require("node:path").join(__dirname, "..", p), "utf8");
-  const all = [...(read("extension/engine.js") + read("src/playwright/revoke.ts")).matchAll(/MASK_RE =\s*(\/.*\/gi);/g)].map((m) => m[1]);
+  const all = [...(read("extension/engine.js") + read("src/core/revoke_hops.ts")).matchAll(/MASK_RE =\s*(\/.*\/gi);/g)].map((m) => m[1]);
   assert.strictEqual(all.length, 4);
   assert.strictEqual(new Set(all).size, 1);
 });

@@ -167,11 +167,11 @@ test("goneStatus not one of Revoked/Deleted/Disabled, or without the simple find
 });
 
 test("the revoke fields this extension does not run are still refused by name before any tab opens", async () => {
-  for (const f of ["rowOpen", "after", "panel", "method", "emailConfirm"]) {
+  for (const f of ["emailConfirm"]) {
     const hits = viaPage();
     const before = created.length;
     let err = null;
-    try { await handleJob(job({ [f]: f === "method" ? "auto" : f === "panel" || f === "inlineConfirm" ? true : { x: 1 } })); } catch (e) { err = e; }
+    try { await handleJob(job({ [f]: { x: 1 } })); } catch (e) { err = e; }
     assert.ok(err && err.kind === "revoke-refused", f);
     assert.match(err.message, new RegExp(`\\(${f}\\) runs only through Playwright`));
     assert.strictEqual(created.length, before, `${f}: no tab`);
@@ -335,6 +335,245 @@ test("expire: no option or no confirmButton, or with a menu: refused before a ta
   for (const more of [{ expire: {} }, { confirmButton: null }, { menuItem: "Expire" }]) {
     const { hits } = expiryPage();
     assert.strictEqual(await kind(handleJob(expireJob(more))), "revoke-refused", JSON.stringify(more));
+    assert.deepStrictEqual(hits, []);
+  }
+});
+
+// ---- engine 19: a revoke through several pages (rowOpen + after) and in a panel (revoke.panel), the same cases as
+// tests/deno/pw_run_test.ts / revoke_panel_test.ts: the shared src/core/revoke_hops.ts checks, run by the real handleJob ----
+const OTHER = "keystand-k-other-q8zp";
+const swap = (host, el) => { host.textContent = ""; host.append(el); }; // minidom has no replaceChildren
+// the Chainstack shape: our row's "Edit key" opens the key's own page (drawn in place); "Delete", then "Yes, I'm sure" in a
+// dialog. `page` says what the key's page shows: "ours", "other" (another key's name), "both" (ours and another's).
+function multiPage(page = "ours", proof = true) {
+  const hits = [];
+  const list = () => ["table", { id: "list" }, ["tbody",
+    ["tr", { id: "row-ours" }, ["td", N], ["td", ["button", { id: "edit-ours", "aria-label": "Edit key" }, "e"]]],
+    ["tr", { id: "row-other" }, ["td", OTHER], ["td", ["button", { id: "edit-other", "aria-label": "Edit key" }, "e"]]]]];
+  mini.install(["body", ["main", { id: "main" }, list()], ["div", { id: "portal" }]], { url: URL_ });
+  document.querySelector("#edit-other").addEventListener("click", () => hits.push("edit-other"));
+  document.querySelector("#edit-ours").addEventListener("click", () => {
+    hits.push("edit-ours");
+    const shown = page === "ours" ? N : page === "other" ? OTHER : `${N} ${OTHER}`;
+    const kp = mini.build(["section", { id: "keypage" }, ["h1", "API key"], ["p", shown], ["button", { id: "del" }, "Delete"], ["button", { id: "del-all" }, "Delete all keys"]]);
+    kp.querySelector("#del-all").addEventListener("click", () => hits.push("bulk"));
+    kp.querySelector("#del").addEventListener("click", () => {
+      hits.push("del");
+      const d = mini.build(["div", { role: "dialog" }, ["p", `Delete ${N}? This cannot be undone.`], ["button", { id: "yes" }, "Yes, I'm sure"], ["button", "Cancel"]]);
+      d.querySelector("#yes").addEventListener("click", () => {
+        hits.push("yes");
+        d.remove();
+        if (proof) document.querySelector("#row-ours").remove();
+      });
+      document.querySelector("#portal").append(d);
+    });
+    swap(document.querySelector("#main"), kp);
+  });
+  // the proof loads the list again: the tab goes back to the list's address (minidom keeps the DOM, so the list is redrawn)
+  const upd = chrome.tabs.update;
+  chrome.tabs.update = async (id, o) => {
+    if (o.url === URL_ && document.querySelector("#keypage")) {
+      swap(document.querySelector("#main"), mini.build(list()));
+      if (proof && hits.includes("yes")) document.querySelector("#row-ours").remove();
+    }
+    return upd(id, o);
+  };
+  return { hits, restore: () => { chrome.tabs.update = upd; } };
+}
+const multiJob = (more = {}) => ({ id: "j", cmd: "revoke", args: { url: URL_, simple: true, name: N, domains: ["example.com"],
+  rowOpen: { selector: 'button[aria-label="Edit key"]' }, after: [{ click: "Delete" }, { click: { textRe: "^Yes, I.m sure" } }], ...more } });
+
+test("rowOpen + after: our row's control, then each click on the key's page once, in order; proven gone on the list", async () => {
+  const { hits, restore } = multiPage("ours");
+  try {
+    const r = await handleJob(multiJob());
+    assert.strictEqual(r.data.revoked, true, JSON.stringify(r));
+    assert.deepStrictEqual(hits, ["edit-ours", "del", "yes"]);
+  } finally { restore(); }
+});
+
+test("rowOpen + after: a key page that shows another key's name is refused after the one row press; nothing more", async () => {
+  for (const page of ["other", "both"]) {
+    const { hits, restore } = multiPage(page);
+    try {
+      const out = await kind(handleJob(multiJob()));
+      assert.strictEqual(out, "revoke-refused", page);
+      assert.deepStrictEqual(hits, ["edit-ours"], page);
+    } finally { restore(); }
+  }
+});
+
+test("rowOpen + after: a click whose control is not there stops (step-failed), never guessed or retried", async () => {
+  const { hits, restore } = multiPage("ours");
+  try {
+    assert.strictEqual(await kind(handleJob(multiJob({ after: [{ click: "Remove" }, { click: "Yes" }] }))), "step-failed");
+    assert.deepStrictEqual(hits, ["edit-ours"]);
+  } finally { restore(); }
+});
+
+test("rowOpen + after: a click with bulk wording is refused before it is pressed", async () => {
+  const { hits, restore } = multiPage("ours");
+  try {
+    assert.strictEqual(await kind(handleJob(multiJob({ after: [{ click: "Delete all keys" }] }))), "revoke-refused");
+    assert.ok(!hits.includes("bulk"), JSON.stringify(hits));
+  } finally { restore(); }
+});
+
+test("rowOpen + after: the press made, the list still shows our row: not revoked (unverified), nothing pressed again", async () => {
+  const { hits, restore } = multiPage("ours", false);
+  try {
+    const r = await handleJob(multiJob());
+    assert.strictEqual(r.data.revoked, false, JSON.stringify(r));
+    assert.deepStrictEqual(hits, ["edit-ours", "del", "yes"]);
+  } finally { restore(); }
+});
+
+test("rowOpen + after: malformed or mixed with a single-page form, or an icon name: refused before a tab opens", async () => {
+  for (const more of [
+    { after: [] }, { after: [{ click: "a" }, { click: "b" }, { click: "c" }, { click: "d" }, { click: "e" }] },
+    { rowOpen: { textRe: "(" } }, { confirmButton: "Delete" }, { inlineConfirm: true }, { goneStatus: "Revoked" },
+    { panel: "yes" }, { rowOpen: null, panel: true }, { rowOpen: { name: "pencil" } }, { name: null, display: "•••••••abcd" },
+  ]) {
+    const { hits, restore } = multiPage("ours");
+    const before = created.length;
+    try {
+      assert.strictEqual(await kind(handleJob(multiJob(more))), "revoke-refused", JSON.stringify(more));
+      assert.strictEqual(created.length, before, JSON.stringify(more));
+      assert.deepStrictEqual(hits, []);
+    } finally { restore(); }
+  }
+});
+
+// the Instatus shape: "Details for <name>" draws Edit / Revoke inside our row; "Revoke", then "Click again to revoke"
+function panelPage(where = "row") {
+  const hits = [];
+  mini.install(["body", ["div", { id: "list" },
+    ["div", { id: "row-ours", role: "row" }, ["span", N], ["button", { id: "det-ours", class: "details", "aria-label": `Details for ${N}` }, "..."]],
+    ["div", { id: "row-other", role: "row" }, ["span", OTHER], ["button", { id: "det-other", class: "details", "aria-label": `Details for ${OTHER}` }, "..."]]],
+  ["div", { id: "portal" }]], { url: URL_ });
+  document.querySelector("#det-other").addEventListener("click", () => hits.push("det-other"));
+  document.querySelector("#det-ours").addEventListener("click", () => {
+    hits.push("det-ours");
+    const host = where === "row" ? document.querySelector("#row-ours") : document.querySelector("#row-other");
+    const p = mini.build(["div", { class: "panel" }, ["button", "Edit"], ["button", { id: "rv" }, "Revoke"]]);
+    p.querySelector("#rv").addEventListener("click", () => {
+      hits.push("revoke");
+      const again = mini.build(["button", { id: "again" }, "Click again to revoke"]);
+      again.addEventListener("click", () => { hits.push("again"); document.querySelector("#row-ours").remove(); });
+      p.append(again);
+    });
+    host.append(p);
+  });
+  return hits;
+}
+// (Instatus's selector is button[aria-label^="Details for"]; minidom reads a class the same way)
+const panelJob = (more = {}) => multiJob({ rowOpen: { selector: "button.details" }, after: [{ click: "Revoke" }, { click: "Click again to revoke" }], panel: true, ...more });
+
+test("panel: drawn inside our row, each click looked for only in it, each pressed once", async () => {
+  const hits = panelPage("row");
+  const r = await handleJob(panelJob());
+  assert.strictEqual(r.data.revoked, true, JSON.stringify(r));
+  assert.deepStrictEqual(hits, ["det-ours", "revoke", "again"]);
+});
+
+test("panel: a panel drawn in ANOTHER key's row is not ours: refused after the one row press", async () => {
+  const hits = panelPage("other");
+  assert.strictEqual(await kind(handleJob(panelJob())), "revoke-refused");
+  assert.deepStrictEqual(hits, ["det-ours"]);
+});
+
+test("panel: without revoke.panel the whole page (with the other key's row) is judged: refused", async () => {
+  const hits = panelPage("row");
+  assert.strictEqual(await kind(handleJob(panelJob({ panel: null }))), "revoke-refused");
+  assert.deepStrictEqual(hits, ["det-ours"]);
+});
+
+// ---- engine 19: revoke.method "auto" (the same cases as tests/deno/revoke_auto_test.ts's Playwright pages): the shared
+// picks (src/core/revoke_auto_pick.ts) and in-page readers (src/core/row_controls_page.ts), run by the real handleJob ----
+// `ctl`: what our row holds; `layer`: what pressing it opens ("dialog", "menu", "typed", "other-key", "not-delete")
+function autoPage(ctl, layer, proof = true) {
+  const hits = [];
+  mini.install(["body", ["table", { id: "list" }, ["tbody",
+    ["tr", { id: "row-ours" }, ["td", N], ["td", "sk-...zzzz"], ["td", { id: "act-ours" }]],
+    ["tr", { id: "row-other" }, ["td", OTHER], ["td", "sk-...aaaa"], ["td", ["button", { id: "del-other" }, "Delete"]]]]],
+  ["div", { id: "portal" }]], { url: URL_ });
+  document.querySelector("#del-other").addEventListener("click", () => hits.push("del-other"));
+  const gone = () => { if (proof) { const r = document.querySelector("#row-ours"); if (r) r.remove(); } };
+  const dialog = (kids, onYes) => {
+    const d = mini.build(["div", { role: "dialog" }, ...kids]);
+    d.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => {
+      const w = b.textContent;
+      hits.push("dlg:" + w);
+      if (/cancel/i.test(w)) { d.remove(); return; }
+      if (onYes(d)) { d.remove(); gone(); }
+    }));
+    document.querySelector("#portal").append(d);
+  };
+  const open = () => {
+    if (layer === "dialog") dialog([["p", `Delete ${N}? This cannot be undone.`], ["button", "Cancel"], ["button", "Delete"]], () => true);
+    if (layer === "other-key") dialog([["p", `Delete ${OTHER}? This cannot be undone.`], ["button", "Cancel"], ["button", "Delete"]], () => true);
+    if (layer === "typed") dialog([["p", "Type DELETE to confirm deleting this key."], ["input", { type: "text", id: "tw" }], ["button", "Cancel"], ["button", "Delete"]], (d) => d.querySelector("#tw").value === "DELETE");
+    if (layer === "not-delete") dialog([["p", "Edit the key's name"], ["input", { type: "text" }], ["button", "Cancel"], ["button", "Save"]], () => false);
+    if (layer === "menu") {
+      const m = mini.build(["div", { role: "menu" }, ["div", { role: "menuitem", id: "mi-edit" }, "Edit"], ["div", { role: "menuitem", id: "mi-del" }, "Delete"], ["div", { role: "menuitem", id: "mi-all" }, "Delete all"]]);
+      m.querySelector("#mi-edit").addEventListener("click", () => hits.push("menu:Edit"));
+      m.querySelector("#mi-all").addEventListener("click", () => hits.push("menu:Delete all"));
+      m.querySelector("#mi-del").addEventListener("click", () => {
+        hits.push("menu:Delete");
+        m.remove();
+        dialog([["p", `Delete ${N}?`], ["button", "Cancel"], ["button", "Delete"]], () => true);
+      });
+      document.querySelector("#portal").append(m);
+    }
+  };
+  const cell = document.querySelector("#act-ours");
+  for (const c of ctl) {
+    const b = mini.build(c);
+    b.addEventListener("click", () => { hits.push("row:" + (b.getAttribute("aria-label") || b.textContent)); if (b.getAttribute("data-opens")) open(); });
+    cell.append(b);
+  }
+  return hits;
+}
+const autoJob = (more = {}) => ({ id: "j", cmd: "revoke", args: { url: URL_, simple: true, name: N, domains: ["example.com"], method: "auto", ...more } });
+const autoOut = async (p) => { try { const r = await p; return r.data.revoked ? "revoked" : "not-revoked"; } catch (e) { return `${e.kind}:${e.why || ""}`; } };
+
+for (const [why, ctl, layer, want, presses] of [
+  ["a Delete button in our row, a dialog with Delete: deleted, each pressed once, the other row never",
+    [["button", { "data-opens": "1" }, "Delete"]], "dialog", "revoked", ["row:Delete", "dlg:Delete"]],
+  ["an icon-only trash named by its aria-label: deleted",
+    [["button", { "aria-label": "Copy" }, ""], ["button", { "aria-label": "Delete key", "data-opens": "1" }, ""]], "dialog", "revoked", ["row:Delete key", "dlg:Delete"]],
+  ["a row menu with Edit, Delete and Delete all: Delete is pressed, Delete all never",
+    [["button", { "aria-label": "More actions", "aria-haspopup": "menu", "data-opens": "1" }, "⋯"]], "menu", "revoked", ["row:More actions", "menu:Delete", "dlg:Delete"]],
+  ["a typed confirm that quotes a word (type DELETE): that word is typed, then confirmed",
+    [["button", { "data-opens": "1" }, "Delete"]], "typed", "revoked", ["row:Delete", "dlg:Delete"]],
+  ["a dialog that names another key on the list: another-keys-row, nothing confirmed",
+    [["button", { "data-opens": "1" }, "Delete"]], "other-key", "revoke-refused:another-keys-row", ["row:Delete"]],
+  ["our row has no control: opener-not-found, the neighbour never pressed",
+    [], "dialog", "step-failed:opener-not-found", []],
+  ["two delete controls in our row: two-controls, nothing pressed",
+    [["button", { "data-opens": "1" }, "Delete"], ["button", { "data-opens": "1" }, "Remove"]], "dialog", "step-failed:two-controls", []],
+]) {
+  test(`method auto: ${why}`, async () => {
+    const hits = autoPage(ctl, layer);
+    const out = await autoOut(handleJob(autoJob()));
+    assert.strictEqual(out, want, JSON.stringify(hits));
+    assert.deepStrictEqual(hits.filter((h) => h !== "dlg:Cancel"), presses);
+    assert.ok(!hits.includes("del-other") && !hits.includes("menu:Delete all"));
+  });
+}
+
+test("method auto: the press made, the list still shows our row: not revoked (unverified), nothing pressed again", async () => {
+  const hits = autoPage([["button", { "data-opens": "1" }, "Delete"]], "dialog", false);
+  assert.strictEqual(await autoOut(handleJob(autoJob())), "not-revoked");
+  assert.deepStrictEqual(hits, ["row:Delete", "dlg:Delete"]);
+});
+
+test("method auto with a named control, another method, or without our key's name: refused before a tab opens", async () => {
+  for (const more of [{ rowButton: "Delete" }, { confirmButton: "Delete" }, { rowOpen: { text: "View" }, after: [{ click: "Delete" }] }, { method: "magic" }, { name: null, simple: false, display: "sk-...zzzz" }]) {
+    const hits = autoPage([["button", { "data-opens": "1" }, "Delete"]], "dialog");
+    const before = created.length;
+    assert.strictEqual(await kind(handleJob(autoJob(more))), "revoke-refused", JSON.stringify(more));
+    assert.strictEqual(created.length, before, JSON.stringify(more));
     assert.deepStrictEqual(hits, []);
   }
 });

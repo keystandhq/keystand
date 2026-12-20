@@ -116,10 +116,10 @@ function confirmVariants(r: Obj): Obj[] {
   return out;
 }
 
-Deno.test("engine 8: resolve.ts serves engine-18 recipes (ENGINE 18, as in extension/background.js)", async () => {
-  assertEquals(ENGINE, 18);
+Deno.test("engine 8: resolve.ts serves engine-19 recipes (ENGINE 19, as in extension/background.js)", async () => {
+  assertEquals(ENGINE, 19);
   const js = await Deno.readTextFile(`${ROOT}/extension/background.js`);
-  assert(/^const ENGINE = 18\b/m.test(js), "background.js ENGINE");
+  assert(/^const ENGINE = 19\b/m.test(js), "background.js ENGINE");
   assert(ENGINE7.length >= 8, `engine-7 recipes in the repo: ${ENGINE7}`);
 });
 
@@ -359,15 +359,11 @@ fakeTest("engine 7: revokeOnSite queues revokeJobArgs' job (+ recipeMeta) for ev
           continue;
         }
         // engine-14+ revokes run in Playwright only, except goneStatus and openVia (an engine-17 extension runs them) and
-        // inlineConfirm, overlayConfirm and expire (engine 18)
+        // inlineConfirm, overlayConfirm and expire (engine 18), rowOpen + after and panel (engine 19)
         // (docs/extension-parity.md): the extension is never handed the others
         const rv = cases[i].recipe.revoke ?? {};
         const pwOnly = [
-          "rowOpen",
-          "after",
           "emailConfirm",
-          "panel",
-          "method",
         ]
           .some((k) => rv[k] !== undefined && rv[k] !== null && rv[k] !== false);
         if ((need ?? 0) >= 14 && pwOnly) {
@@ -404,7 +400,7 @@ fakeTest("engine 7: revokeOnSite queues revokeJobArgs' job (+ recipeMeta) for ev
 });
 
 fakeTest(
-  "engine 16: a revoke.panel recipe is never queued to the extension; goneStatus / openVia go to engine 17, confirm layers to 18",
+  "engines 17-19: goneStatus / openVia go to extension engine 17, confirm layers to 18, rowOpen + after and panel to 19",
   async (f) => {
     const { h, kr, sent } = await capturingHelper(
       f.home,
@@ -433,17 +429,26 @@ fakeTest(
           (fl.ledger.inner as any).close?.();
         }
       };
-      // the Instatus shape (a panel goes only with rowOpen + after): still Playwright only
+      // the Instatus shape (a panel goes only with rowOpen + after): the extension runs it from engine 19
       const panel = {
         rowText: "{label}",
         rowOpen: { selector: 'button[aria-label^="Details for"]' },
         after: [{ click: "Revoke" }, { click: "Click again to revoke" }],
         panel: true,
       };
+      // the Chainstack shape: a key's own page, no panel
+      const multi = {
+        rowText: "{label}",
+        rowOpen: { selector: 'button[aria-label="Edit key"]' },
+        after: [{ click: "Delete" }, { click: { textRe: "^Yes, I.m sure" } }],
+      };
+      // an emailed confirmation stays Playwright only (docs/extension-parity.md: the store listing's mail sentence)
       {
-        const { recipe, res: [code, body] } = await run(panel);
-        assertEquals(jobMinEngine(recipe), 16);
-        assertEquals(sent.length, 0, "panel: nothing queued");
+        const { res: [code, body] } = await run({
+          ...base,
+          emailConfirm: { from: RECIPES[plain].domains[0], kind: "link" },
+        });
+        assertEquals(sent.length, 0, "emailConfirm: nothing queued");
         assertEquals(code, 409, JSON.stringify(body));
         assert(/runs only through Playwright/.test(body.error), body.error);
       }
@@ -459,6 +464,9 @@ fakeTest(
           14,
           18,
         ],
+        // engine 19: a revoke through several pages, and one in a panel
+        ["rowOpen + after", multi, 14, 19],
+        ["panel", panel, 16, 19],
       ];
       for (const [what, revoke, stamp, extNeed] of ported) {
         h.engines.set("tester@example.com", ENGINE);
@@ -473,6 +481,9 @@ fakeTest(
         if (revoke.openVia) assertEquals(args.openVia, revoke.openVia, what);
         if (revoke.goneStatus) assertEquals(args.goneStatus, revoke.goneStatus, what);
         if (revoke.inlineConfirm) assertEquals(args.inlineConfirm, true, what);
+        if (revoke.rowOpen) {
+          assertEquals([args.rowOpen, args.after, args.panel], [revoke.rowOpen, revoke.after, revoke.panel], what);
+        }
         // an older extension (1.1.0 and older are engine 16) refuses these by name or never presses openVia: told to update
         h.engines.set("tester@example.com", extNeed - 1);
         const { res: [code2, body2] } = await run(revoke);
@@ -481,14 +492,16 @@ fakeTest(
         assert(new RegExp(`needs Keystand engine ${extNeed}`).test(body2.error), body2.error);
       }
       h.engines.set("tester@example.com", ENGINE);
-      // the published panel recipe (instatus), when the locked clone has it
+      // the published panel and multi-page recipes (instatus, chainstack), when the locked clone has them: queued to an
+      // engine-19 extension with their fields
       await Deno.remove(`${kr}/recipes/${plain}.json`);
-      for (const s of ["instatus"].filter((x) => RECIPES[x])) {
+      for (const s of ["instatus", "chainstack"].filter((x) => RECIPES[x])) {
         sent.length = 0;
         const fl = await flowFor(kr);
         try {
           const [, body] = await revokeOnSite(h, fl, entries(s)[0], null);
-          assertEquals(sent.length, 0, `${s}: nothing queued (${JSON.stringify(body)})`);
+          assertEquals(sent.length, 1, `${s}: queued (${JSON.stringify(body)})`);
+          assertEquals(sent[0].args.rowOpen, RECIPES[s].revoke.rowOpen, s);
         } finally {
           (fl.ledger.inner as any).close?.();
         }

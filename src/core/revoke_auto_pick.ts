@@ -212,3 +212,40 @@ export function isUnderstandBox(labelText: string): boolean {
   return /\b(understand|understood|acknowledge|aware|confirm|sure|cannot be undone|can't be undone|irreversible|permanent(ly)?)\b/
     .test(t) && !/\b(all|other|every|any other) ((api|access) )?(keys|tokens|secrets)\b/.test(t);
 }
+
+/** The recipe fields that name a control or a confirm shape: none of them goes with `method: "auto"` (one method per recipe). */
+export const NAMED_METHOD_FIELDS = [
+  "rowButton",
+  "rowButtonSelector",
+  "menuItem",
+  "confirmButton",
+  "confirm",
+  "rowOpen",
+  "after",
+  "panel",
+  "mode",
+  "confirmPageText",
+  "inlineConfirm",
+  "overlayConfirm",
+  "expire",
+  "goneStatus",
+  "listSelector",
+] as const;
+
+/** The one sentence each stop code says (both runners: src/playwright/revoke_auto.ts and the Keystand extension). */
+export const AUTO_SENTENCE: Record<string, string> = {
+  "list-not-loaded": "the key list did not load",
+  "row-not-seen": "the key is on the site's list but its row did not draw",
+  "opener-not-found": "our key's row has no control that deletes it",
+  "two-controls": "two controls in our key's row could be the delete, not one",
+  "menu-item-not-found": "the row's menu holds no single delete item",
+  "confirm-not-found": "no confirm could be pressed in what opened",
+  "two-confirms": "two buttons in what opened could be the confirm, not one",
+  "another-keys-row": "the confirm names another key that is on the list",
+  "still-there": "the row is still on the keys list after the confirm",
+  "native-prompt": "a native prompt that is not a delete question was cancelled",
+  "row-not-pinned": "the key's row changed before the click",
+  "off-domain": "the page left the recipe's domains",
+  refused: "the recipe is not well formed for method auto",
+  other: "the revoke did not finish",
+};

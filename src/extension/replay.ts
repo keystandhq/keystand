@@ -35,26 +35,70 @@ import {
   pinInlinePage,
 } from "../core/revoke_page.ts";
 import { revokesMany } from "../core/patterns.ts";
+// a revoke through several pages or a panel (rowOpen + after, panel): the same reading, page checks and panel finder as
+// the Playwright runner (src/playwright/revoke.ts revokeMultiPage)
+import {
+  findPanel,
+  hopControlPage,
+  judgeHopPage,
+  markPanelBefore,
+  multiPageOf,
+  pageWordsPage,
+} from "../core/revoke_hops.ts";
+// revoke.method "auto": the same in-page readers and the same picks as the Playwright runner (src/playwright/revoke_auto.ts)
+import { listControls, markBefore, openedLayer, pageLook } from "../core/row_controls_page.ts";
+import {
+  AUTO_SENTENCE,
+  classify,
+  isUnderstandBox,
+  NAMED_METHOD_FIELDS,
+  pickConfirm,
+  pickMenuItem,
+  pickRowControl,
+  saysDelete,
+  typedWord,
+} from "../core/revoke_auto_pick.ts";
+import { randPart } from "../core/rowfind.ts";
 
 export {
+  AUTO_SENTENCE,
+  classify,
   CREATE_KEY_SOURCE,
   expirePage,
   fillProblem,
+  findPanel,
+  hopControlPage,
   hostOf,
   inlineConfirmPage,
+  isUnderstandBox,
+  judgeHopPage,
+  listControls,
   loginOnlyHost,
+  markBefore,
   markDialogsPage,
+  markPanelBefore,
   mintGateMessage,
   mintLikeClick,
+  multiPageOf,
+  NAMED_METHOD_FIELDS,
+  openedLayer,
   openViaProblem,
   openViaSteps,
   OVERLAY_CONFIRM,
   overlayAllowed,
   overlayConfirmPage,
+  pageLook,
+  pageWordsPage,
+  pickConfirm,
+  pickMenuItem,
+  pickRowControl,
   pinInlinePage,
+  randPart,
   renderFill,
   revokesMany,
+  saysDelete,
   sensitiveHost,
+  typedWord,
   webmcpCall,
   webmcpScan,
   webmcpVet,

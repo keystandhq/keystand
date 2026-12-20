@@ -32,9 +32,9 @@ const PANEL = {
   panel: true,
 };
 
-Deno.test("engine 16: ENGINE is 18 (16 + the extension's goneStatus/openVia, docs/extension-parity.md) here and in the extension", async () => {
-  assertEquals(ENGINE, 18);
-  assert(/^const ENGINE = 18;/m.test(await Deno.readTextFile(`${ROOT}/extension/background.js`)));
+Deno.test("engine 16: ENGINE is 19 (16 + the extension's goneStatus/openVia, confirm layers, rowOpen/panel, docs/extension-parity.md) here and in the extension", async () => {
+  assertEquals(ENGINE, 19);
+  assert(/^const ENGINE = 19;/m.test(await Deno.readTextFile(`${ROOT}/extension/background.js`)));
 });
 
 Deno.test("engine 16: the rows are in ENGINE_FEATURES; nothing is waiting in NEXT_ENGINE_FEATURES", () => {
@@ -86,7 +86,7 @@ Deno.test("lint: revoke.panel is true, and only with rowOpen + after (never with
   assert(errs({ ...PANEL, after: [{ click: "Revoke all keys" }] }).some((e) => e.includes("more than one")));
 });
 
-Deno.test("helper: the job carries panel and needs 16; the extension path is refused by name before any job", async () => {
+Deno.test("helper: the job carries panel and needs 16; the extension runs it from its engine 19 (no refusal by name)", async () => {
   const entry: any = { id: "k1", site: FULL.site, label: "ks-test-a", siteRecord: { display: "mk_...wxyz" } };
   const [args, need, prob] = revokeJobArgs(entry, withRevoke(PANEL), null, true);
   assertEquals(prob, null);
@@ -94,9 +94,11 @@ Deno.test("helper: the job carries panel and needs 16; the extension path is ref
   assertEquals(args!.panel, true);
   assertEquals(args!.after, PANEL.after);
   const bg = await Deno.readTextFile(`${ROOT}/extension/background.js`);
-  assert(/for \(const f of \[[^\]]*"panel"[^\]]*\]\)/.test(bg), "the extension refuses panel before a tab opens");
+  assert(!/for \(const f of \[[^\]]*"panel"[^\]]*\]\)/.test(bg), "the extension no longer refuses panel by name");
+  assert(/KR6\.findPanel/.test(bg), "the extension finds the panel with the shared finder");
   const p4 = await Deno.readTextFile(`${ROOT}/src/helper/phase4.ts`);
-  assert(/const only = \[[^\]]*"panel"[^\]]*\]/.test(p4), "the helper refuses panel on the extension path");
+  assert(!/const only = \[[^\]]*"panel"[^\]]*\]/.test(p4), "the helper sends panel to an engine-19 extension");
+  assertEquals(extRevokeNeed(PANEL), 19);
 });
 
 Deno.test("extension engines: goneStatus / openVia need extension engine 17, the confirm layers 18; the rest none", () => {
@@ -106,7 +108,9 @@ Deno.test("extension engines: goneStatus / openVia need extension engine 17, the
   assertEquals(extRevokeNeed({ inlineConfirm: true, confirmButton: "Confirm" }), 18);
   assertEquals(extRevokeNeed({ overlayConfirm: "x" }), 18);
   assertEquals(extRevokeNeed({ expire: { option: "Now" }, goneStatus: "Revoked" }), 18);
+  assertEquals(extRevokeNeed({ rowOpen: { selector: "button" }, after: [{ click: "Delete" }] }), 19);
+  assertEquals(extRevokeNeed({ method: "auto" }), 19);
   assertEquals(extRevokeNeed({ rowButton: "Delete", inlineConfirm: false }), 0);
   assertEquals(extRevokeNeed(null), 0);
-  assert(ENGINE >= 18, "the served engine runs every extension field");
+  assert(ENGINE >= 19, "the served engine runs every extension field");
 });

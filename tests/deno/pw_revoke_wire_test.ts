@@ -390,9 +390,10 @@ Deno.test("engine 14: the new revoke proofs are gated and linted; what the exten
   assert(errs(of({ ...ex, menuItem: "Delete" })));
   assert(errs({ ...of(ex), check: null }));
   const js = await Deno.readTextFile(`${ROOT}/extension/background.js`);
-  // expire, goneStatus, inlineConfirm and overlayConfirm run in the extension since its engine 17/18
-  // (docs/extension-parity.md, tests/revoke_ext_parity.test.js); what it still does not run is refused before a tab
-  const gate = js.indexOf('for (const f of ["rowOpen", "after", "panel", "method", "emailConfirm"])');
+  // expire, goneStatus, inlineConfirm and overlayConfirm run in the extension since its engine 17/18, rowOpen + after and
+  // panel and method auto since 19 (docs/extension-parity.md, tests/revoke_ext_parity.test.js); what it still does not run is refused
+  // before a tab
+  const gate = js.indexOf('for (const f of ["emailConfirm"])');
   assert(gate > 0 && gate < js.indexOf("revokeBusy = revokeToken"), "refused before the revoke takes a tab");
 });
 

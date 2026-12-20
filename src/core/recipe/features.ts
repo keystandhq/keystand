@@ -73,6 +73,12 @@ export const EXT_REVOKE_PARITY_ENGINE = 17;
  * recipe fields), with the Playwright runner's in-page checks (src/core/revoke_page.ts). */
 export const EXT_CONFIRM_LAYERS_ENGINE = 18;
 
+/** The extension engine that runs a revoke through several pages or a panel: `revoke.rowOpen` + `after` (engine 14) and
+ * `revoke.panel` (engine 16), with the Playwright runner's reading, page checks and panel finder (src/core/revoke_hops.ts);
+ * and `revoke.method: "auto"` (engine 15), with its picks and in-page readers (src/core/revoke_auto_pick.ts,
+ * src/core/row_controls_page.ts). */
+export const EXT_MULTI_PAGE_ENGINE = 19;
+
 /** Per revoke field, the extension engine that first runs it (the Playwright runner runs them from their feature rows). */
 export const EXT_REVOKE_FIELDS: [string, number][] = [
   ["goneStatus", EXT_REVOKE_PARITY_ENGINE],
@@ -80,6 +86,10 @@ export const EXT_REVOKE_FIELDS: [string, number][] = [
   ["inlineConfirm", EXT_CONFIRM_LAYERS_ENGINE],
   ["overlayConfirm", EXT_CONFIRM_LAYERS_ENGINE],
   ["expire", EXT_CONFIRM_LAYERS_ENGINE],
+  ["rowOpen", EXT_MULTI_PAGE_ENGINE],
+  ["after", EXT_MULTI_PAGE_ENGINE],
+  ["panel", EXT_MULTI_PAGE_ENGINE],
+  ["method", EXT_MULTI_PAGE_ENGINE],
 ];
 
 /** The extension engine a revoke needs for the fields only newer extensions run (0: none of them). */

@@ -27,10 +27,12 @@ following the pairing (next section).
   `src/playwright/revoke_row.ts` -> `src/playwright/revoke.ts`). The helper's gate, job arguments and cleanup are the
   extension's. The row is pinned by the ledger's identity with the extension's own checks (`engine.js` `listKeyRows`,
   `click.dry`); the press, the confirm and the proof on a fresh load are `runRevoke`'s, the same code
-  `deno task pw-revoke` runs. `revoke.expire`, `inlineConfirm` and `overlayConfirm` (engine 14), `method: "auto"` and
-  `emailConfirm` (15) and `revoke.panel` (16) run only here: the extension refuses them. `goneStatus` and `openVia` (a
-  link or a list) run in both, the extension from engine 17 ([extension-parity.md](extension-parity.md)). An expiry is
-  proved by the helper, which has the key: 2xx before the press, 401 twice in a row after it.
+  `deno task pw-revoke` runs. `emailConfirm` (15) and the list-response proof run only here: the extension refuses them.
+  `goneStatus` and `openVia` (a link or a list) run in both, the extension from engine 17; `expire`, `inlineConfirm` and
+  `overlayConfirm` from 18; `rowOpen` + `after`, `revoke.panel` and `method: "auto"` from 19, with the same checks
+  (`src/core/revoke_page.ts`, `src/core/revoke_hops.ts`, `src/core/revoke_auto_pick.ts`;
+  [extension-parity.md](extension-parity.md)). An expiry is proved by the helper, which has the key: 2xx before the
+  press, 401 twice in a row after it.
 - **Not yet:** drive and learn through Playwright, Linux and Windows builds of the runner.
 
 ## The choice
