@@ -3544,6 +3544,62 @@
           }
         ]
       }
+    },
+    {
+      "id": "agentset.api",
+      "site": "agentset",
+      "displayName": "Agentset API key",
+      "secret": true,
+      "regex": "agentset_(?:eu_)?[A-Za-z]{16}",
+      "prefixes": [
+        "agentset_eu_",
+        "agentset_"
+      ],
+      "length": {
+        "min": 25,
+        "max": 28
+      },
+      "alphabet": "alpha",
+      "prefixCollisions": [],
+      "envVars": [
+        "AGENTSET_API_KEY"
+      ],
+      "brief": null,
+      "recipe": "recipes/agentset.json",
+      "display": {
+        "shape": "NAME_ONLY",
+        "confidence": "docs"
+      },
+      "shownOnce": true,
+      "listApi": null,
+      "regexFrom": "Agentset is open source: packages/api/src/services/api-key/create.ts generates the prefix (agentset_, or agentset_eu_ on the EU region, packages/api/src/api-key-region.ts) plus 16 characters drawn from A-Z and a-z only, no digits, so the generic key shape refuses it",
+      "confidence": "docs",
+      "sources": [
+        {
+          "kind": "docs",
+          "url": "https://github.com/agentset-ai/agentset/blob/main/packages/api/src/services/api-key/create.ts",
+          "checked": "2026-12-20",
+          "note": "keyGenerator(prefix, length = 16) over a 52-letter alphabet"
+        },
+        {
+          "kind": "docs",
+          "url": "https://github.com/agentset-ai/agentset/blob/main/packages/api/src/api-key-region.ts",
+          "checked": "2026-12-20",
+          "note": "US prefix agentset_, EU prefix agentset_eu_"
+        }
+      ],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 25,
+            "prefix": "agentset_"
+          },
+          {
+            "len": 28,
+            "prefix": "agentset_eu_"
+          }
+        ]
+      }
     }
   ]
 }

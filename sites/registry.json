@@ -2502,6 +2502,17 @@
         "https://docs.camb.ai/",
         "recipes/camb.json (key made with keystand get and deleted by keystand revoke in a 1.0.62 rehearsal)"
       ]
+    },
+    "agentset": {
+      "domains": [
+        "agentset.ai"
+      ],
+      "reviewed": "2026-12-20",
+      "evidence": [
+        "https://docs.agentset.ai/api-reference/tokens",
+        "https://github.com/agentset-ai/agentset (open source: key format in packages/api/src/services/api-key/create.ts)",
+        "recipe draft (2026-12-20): patterns/agentset.json added so its keys (letters only) can be stored; not yet minted"
+      ]
     }
   }
 }
