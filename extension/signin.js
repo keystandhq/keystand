@@ -690,6 +690,8 @@ function signInPage(arg) {
   }
   var PERSON_NAME = /\b(your|full|first|last|sur|family|given|display|legal|preferred)[\s_-]*name\b|\b(first|last|sur|family|given|display|full)name\b|\bgiven[\s_-]*name\b|\bwhat (should|do) we call you\b|\bwhat'?s your name\b|\bhow should we (address|call) you\b|\bperson[\s_-]*name\b|\bautocomplete[:=]\s*(name|given-name|family-name|additional-name|nickname)\b/i;
   var NOT_PERSON_NAME = /\b(key|token|secret|credential|project|organi[sz]ation|org|company|team|workspace|app|application|site|bot|webhook|client|database|db|cluster|instance|collection|index|dataset|repo|repository|environment|namespace|bucket|service|sandbox|deployment|pipeline|agent|workflow|folder)\b|\bname (your|the|a|this)\b|\bnew[\s_-]*name\b/i;
+  var USERNAME = /\b(user ?name|handle|login ?name|screen ?name)\b|\bautocomplete[:=]\s*username\b/i;
+  var EMAIL_WORDS = /\be-?mail\b/i;
   var ASKS = [
     [
       "organization name",
@@ -705,7 +707,7 @@ function signInPage(arg) {
     ],
     [
       "role",
-      /\b(your )?(role|job ?title|position|occupation|seniority)\b|\bwhat (do|best describes what) you do\b|\bwhat best describes you\b|\bwhich best describes you\b|\bi am a\b/i
+      /\b(your )?(role|job ?(title|type|function|category)|position|occupation|seniority)\b|\bwhat (do|best describes what) you do\b|\bwhat best describes you\b|\bwhich best describes you\b|\bi am a\b/i
     ],
     [
       "company",
@@ -733,12 +735,13 @@ function signInPage(arg) {
     ],
     [
       "survey",
-      /what (do|will|would|are) you (plan|want|hope|intend|going|using|building|working)|\buse ?cases?\b|what brings you|primary goal|your goals?\b|tell us (about )?(yourself|you|more)|what are you (building|working on|looking)|\bindustry\b|\b(experience|skill) level\b|\bhow experienced\b|\bwhat will you use\b/i
+      /what (do|will|would|are) you (plan|want|hope|intend|going|using|building|working)|\buse ?cases?\b|what brings you|primary goal|your goals?\b|tell us (about )?(yourself|you|more)|what are you (building|working on|looking)|\bindustry\b|\b(experience|skill) level\b|\bhow experienced\b|\bwhat will you use\b|\binterested in\b|\b(your|main|primary) interests?\b|\bwhat (kind|type) of (machine learning|ml|ai|work|projects?)\b|\b(project|product) stage\b|\bwhat stage\b|\bstage (is|of) your\b/i
     ]
   ];
   function fieldAsks(words) {
     const t = norm(words.join(" . "));
     if (!t) return null;
+    if (USERNAME.test(t) && !EMAIL_WORDS.test(t)) return "username";
     if (PERSON_NAME.test(t) && !NOT_PERSON_NAME.test(t)) return "person name";
     for (const [kind, re] of ASKS) if (re.test(t)) return kind;
     return null;
@@ -1438,6 +1441,36 @@ function signInPage(arg) {
     if (parts.length < 2 && fromEmail(a.profile).length > 1) parts.push(fromEmail(a.profile)[1]);
     return parts;
   };
+  // A username, handle or login name for the new account (Bitrise's /users/sign-up/finalize, 2026-12-20): not personal
+  // data (CLAUDE.md "What a sign-up asks"), so it is made from the profile email's local part: its +tag cut, dots
+  // dropped, lowercased, letters, digits, hyphen and underscore only ("Jane.Doe+x@…" -> "janedoe"). Under 3 characters,
+  // over the field's maxlength, or outside its pattern: "" (the caller stops). Never another guess, never a number added.
+  const userName = (el) => {
+    let v = String(a.profile || "").split("@")[0].split("+")[0].toLowerCase().replace(/\./g, "").replace(/[^a-z0-9_-]/g, "");
+    if (v.length < 3) return "";
+    const max = parseInt(el.getAttribute("maxlength") || "", 10);
+    if (max > 0 && v.length > max) return "";
+    const pat = el.getAttribute("pattern");
+    if (pat) {
+      let ok = null;
+      for (const f of ["v", "u", ""]) { try { ok = new RegExp(`^(?:${pat})$`, f).test(v); break; } catch (_) { /* next flag */ } }
+      if (ok !== true) return "";
+    }
+    return v;
+  };
+  // A username the site says is taken (or a field the site marked invalid): the run stops (signup-form), never a second
+  // name. Read beside the field (its own block, its aria-describedby) and on the page.
+  const TAKEN = /\b(already (been )?(taken|in use|used|registered|exists)|is taken|(is )?not available|unavailable|already exists|in use by another|choose (a )?(different|another))\b/;
+  const userTaken = (el) => {
+    if (el.getAttribute("aria-invalid") === "true") return true;
+    const near = [];
+    for (const id of String(el.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean)) {
+      const n = document.getElementById(id);
+      if (n) near.push(n.innerText || n.textContent || "");
+    }
+    for (let p = el.parentElement, i = 0; p && p !== document.body && i < 3; p = p.parentElement, i++) near.push(p.innerText || "");
+    return TAKEN.test(lower(near.join(" "))) || /\b(user ?name|handle)\b[^.]{0,60}\b(taken|already|not available|unavailable|in use)\b/.test(bodyText);
+  };
   // A sign-up's last form after the provider, with no terms box to tick (Loops' /register, 2026-12-20: "Signing up as
   // <email>", First Name and Company, one "Sign up" button, no password). Only on the site's own page, after this run's
   // provider press made a sign-up or with the profile's email shown on the page (the provider already said who we are),
@@ -1450,7 +1483,8 @@ function signInPage(arg) {
   {
     const signupWords = signupUrl || heads.some((h) => /\b(sign ?up|signing up|create (an |your )?account|register|complete your (profile|account|sign ?up|registration)|finish (signing up|creating your account|setting up your account)|set up your (profile|account))\b/.test(h))
       || /\bsigning up as\b/.test(bodyText);
-    const signinOnly = (heads.some((h) => /^(sign ?in|log ?in|login|welcome back)\b/.test(h)) || /(^|\/)(log-?in|sign-?in)(\/|$)/.test(path))
+    // (an address whose own sign-up step sits under the login pages, ClearML's /login/signup, is a sign-up by its URL)
+    const signinOnly = (heads.some((h) => /^(sign ?in|log ?in|login|welcome back)\b/.test(h)) || (!signupUrl && /(^|\/)(log-?in|sign-?in)(\/|$)/.test(path)))
       && !heads.some((h) => /\b(sign ?up|signing up|create (an |your )?account|register)\b/.test(h)) && !/\bsigning up as\b/.test(bodyText);
     const asWho = !!a.profile && bodyText.includes(lower(a.profile));
     const postProvider = asWho || (tried.sso === true && a.signup === true);
@@ -1458,10 +1492,12 @@ function signInPage(arg) {
     if (a.where === "site" && !termsUpdate && signupWords && !signinOnly && postProvider && (asWho || !ssoShown)
       && !pw.length && !termsBoxes.length && !codeFields.length && !codeGroup) {
       const C = consentRules;
+      // one form control's own question: a select, a box, a drawn combobox (Angular Material's mat-select: ClearML)
+      const CTRL = "input, select, textarea, [role=combobox], [role=radiogroup]";
       const own = (el) => {
         // and a label drawn beside the field with nothing tying it to it: the field's own block, when that holds only it
         const p = el.parentElement;
-        const block = p && p !== document.body && !p.matches("form") && all("input, select, textarea", p).length === 1 ? p.innerText : "";
+        const block = p && p !== document.body && !p.matches("form") && all(CTRL, p).length === 1 ? p.innerText : "";
         return norm([el.getAttribute("name"), el.getAttribute("id"), el.getAttribute("placeholder"), el.getAttribute("aria-label"),
           el.getAttribute("autocomplete") ? `autocomplete=${el.getAttribute("autocomplete")}` : "", labelText(el),
           el.closest("label") ? el.closest("label").innerText : "", block].filter(Boolean).join(" . ").replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " "));
@@ -1474,61 +1510,166 @@ function signInPage(arg) {
       // an empty email box to type into: a sign-up form before the provider, not this one
       if (!fields.some((el) => emailBox(el) && !fixed(el))) {
         const ANSWER = { "organization name": "Independent", company: "Independent", role: "Developer", survey: "Personal project", "how you heard": "Search", "team size": "1" };
+        // the generic choice for each question, best first; a plain "Other" only last (it may open a box to type in)
         const PICK = {
-          role: [/\bdeveloper\b/i, /\b(independent|individual|freelanc\w*|self[- ]employed|solo)\b/i, /^(other|others)$/i, /\bengineer(ing)?\b/i],
+          role: [/\bdeveloper\b/i, /\bengineer(ing)?\b/i, /\b(independent|individual|freelanc\w*|self[- ]employed|solo)\b/i, /^(other|others)$/i],
           "team size": [/^(just me|only me|myself|solo|1|individual)$|\b(just me|only me)\b/i, /^1\b/],
-          survey: [/\b(personal( project| use)?|hobby|side projects?|learning)\b/i, /^(other|others)$/i, /\b(exploring|just looking|not sure)\b/i],
-          "how you heard": [/^(other|others)$/i, /\b(search( engine)?|google)\b/i],
+          survey: [/\b(personal( project| use)?|hobby|side projects?|learning|basic research)\b/i, /\b(exploring|just looking|not sure|evaluating|research)\b/i, /^(other|others)$/i],
+          "how you heard": [/\b(search( engine)?|google)\b/i, /^(other|others)$/i],
           company: [/\b(independent|individual|freelanc\w*|self[- ]employed|solo|personal)\b/i, /^(other|others|none)$/i],
         };
+        PICK["organization name"] = PICK.company;
         const NEVER = /\b(news ?letter|marketing|promotional|contact me|sales (team|call)|demo|years old|18\+?|over 1[368]|enterprise|paid)\b/i;
+        // a menu's own prompt ("Please select", "Choose…", "--") and an "Other, please specify" that wants words typed
+        const PROMPT = /^(please )?(select|choose|pick)\b|^-+$|^none selected$/i;
+        const TYPED = /\bother\b.{0,20}(specify|type|enter|describe|tell)|\bother\s*[:(]/i;
+        const pickOf = (ask, opts) => {
+          const ok = opts.filter((o) => !o.disabled && norm(o.text) && !PROMPT.test(norm(o.text)) && !NEVER.test(o.text) && !TYPED.test(o.text));
+          for (const re of PICK[ask] || []) { const hit = ok.find((o) => re.test(norm(o.text))); if (hit) return hit; }
+          if (["person name", "project name", "username"].includes(ask)) return null;
+          // a question with no known generic choice: its first neutral one, "Other" / "None" only when nothing else is left
+          return ok.find((o) => !/^(other|others|none)$/i.test(norm(o.text))) || ok[0] || null;
+        };
         const words = nameWords();
-        const plan = []; // [field, value]
+        const plan = []; // [field, value] typed or picked; [choice] pressed
         let why = null, known = 0;
+        const blocked = (ask) => ["phone", "birthday", "address", "linkedin"].includes(ask);
         for (const el of fields) {
           const t = own(el), ty = String(el.type || "").toLowerCase();
           // (a field called just "Name" is the person's name, as on the first-time questions)
           const ask = C.fieldAsks([t]) || (t.split(" . ").every((x) => /^(your )?name$/i.test(x)) ? "person name" : null);
           const hard = C.hardStop({ kind: "field", label: t, type: ty });
-          if (hard || ty === "date" || ty === "month" || ["phone", "birthday", "address", "linkedin"].includes(ask)) { why = why || "signup-form"; continue; }
+          if (hard || ty === "date" || ty === "month" || blocked(ask)) { why = why || "signup-form"; continue; }
           if (emailBox(el)) continue; // the provider's email, shown and fixed
           if (!ask) { if (isReq(el) && !norm(el.value)) why = why || "signup-form"; continue; }
           known++;
+          // a username we (or the site) put there that the site now says is taken: stop, never a second guess
+          if (ask === "username" && norm(el.value) && userTaken(el)) { why = why || "signup-form"; continue; }
           if (norm(el.value)) continue;
           if (el.tagName === "SELECT") {
-            const opts = [...(el.options || [])].filter((o) => !o.disabled && norm(o.value) && !NEVER.test(o.text || ""));
-            let hit = null;
-            for (const re of PICK[ask] || []) { hit = opts.find((o) => re.test(norm(o.text))); if (hit) break; }
-            if (!hit && ask !== "person name" && ask !== "project name") hit = opts[0] || null;
+            const opts = [...(el.options || [])].filter((o) => norm(o.value));
+            const hit = pickOf(ask, opts);
             if (hit) plan.push([el, hit.value]); else if (isReq(el)) why = why || "signup-form";
             continue;
           }
-          const v = ask === "person name"
+          const v = ask === "username" ? userName(el)
+            : ask === "person name"
             ? (/\b(first|given)\b|firstname/i.test(t) ? words[0] : /\b(last|family|sur)\b|lastname|surname/i.test(t) ? words.slice(1).join(" ") : words.join(" "))
             : ask === "project name" ? "My project" : ANSWER[ask];
-          if (v) plan.push([el, v]); else if (isReq(el)) why = why || "signup-form";
+          if (v) plan.push([el, v]); else if (isReq(el) || ask === "username") why = why || "signup-form";
         }
-        // a choice or box the form requires is never picked or ticked here
-        if (!why && vis("input[type=radio][required], input[type=checkbox][required], [role=radio][aria-required=true], [role=checkbox][aria-required=true]")
+        // A choice drawn as radio buttons (native ones by name, or a [role=radiogroup]): its question is the group's own
+        // words (legend, aria-label, aria-labelledby, its name, the line above it), never an option's. A known question
+        // gets its generic option pressed; an unknown one the form requires stops.
+        const radioGroups = (() => {
+          const groups = new Map();
+          for (const r of vis("input[type=radio]").filter((x) => !cookieBanner(x) && !chrome_(x))) {
+            const k = r.getAttribute("name") ? `n:${r.getAttribute("name")}` : r;
+            if (!groups.has(k)) groups.set(k, []);
+            groups.get(k).push(r);
+          }
+          const out = [...groups.values()].map((rs) => ({ radios: rs, box: rs[0].closest("fieldset, [role=radiogroup]") }));
+          for (const g of vis("[role=radiogroup]").filter((x) => !cookieBanner(x) && !chrome_(x) && !all("input[type=radio]", x).length)) {
+            out.push({ radios: vis("[role=radio]", g), box: g, drawn: true });
+          }
+          return out.filter((g) => g.radios.length);
+        })();
+        const ancestor = (els) => {
+          let p = els[0].parentElement;
+          while (p && !els.every((e) => p.contains(e))) p = p.parentElement;
+          return p || document.body;
+        };
+        const optText = (r) => r.getAttribute("role") === "radio" ? label(r)
+          : norm(labelText(r) || (r.closest("label") ? r.closest("label").innerText : "") || r.getAttribute("aria-label") || r.value || "");
+        const isOn = (r) => r.checked === true || r.getAttribute("aria-checked") === "true";
+        for (const g of radioGroups) {
+          const box = g.box || ancestor(g.radios);
+          const q = [];
+          // (the words around the group count only when the block holds nothing but this choice)
+          if (box !== document.body && all("input, select, textarea, [role=combobox], [role=radio]", box).length === g.radios.length) {
+            const lg = box.matches("fieldset") ? all("legend", box)[0] : null;
+            if (lg) q.push(lg.innerText);
+            q.push(box.getAttribute("aria-label") || "");
+            for (const id of String(box.getAttribute("aria-labelledby") || "").split(/\s+/).filter(Boolean)) {
+              const n = document.getElementById(id);
+              if (n) q.push(n.innerText || n.textContent || "");
+            }
+            const prev = box.previousElementSibling;
+            const ANY = "input, select, textarea, button, [role=combobox], [role=radio], [role=radiogroup], [role=button]";
+            if (prev && !prev.matches(ANY) && !all(ANY, prev).length && norm(prev.innerText).length <= 200) q.push(prev.innerText);
+            // a line of the group's own that holds no option (a <p> or <span> question above the choices)
+            const opts = g.radios.map(optText);
+            const line = [...box.children].find((c) => !all(ANY, c).length && !c.matches(`${ANY}, label, legend`)
+              && norm(c.innerText) && !opts.includes(norm(c.innerText)));
+            if (line && norm(line.innerText).length <= 200) q.push(line.innerText);
+          }
+          if (!g.drawn && g.radios[0].getAttribute("name")) q.push(g.radios[0].getAttribute("name").replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " "));
+          const ask = C.fieldAsks([norm(q.filter(Boolean).join(" . "))]);
+          const required = g.radios.some((r) => r.hasAttribute("required") || r.getAttribute("aria-required") === "true") || box.getAttribute("aria-required") === "true";
+          if (blocked(ask)) { why = why || "signup-form"; continue; }
+          if (!ask) { if (required && !g.radios.some(isOn)) why = why || "signup-form"; continue; }
+          known++;
+          if (g.radios.some(isOn)) continue;
+          const hit = pickOf(ask, g.radios.map((r) => ({ text: optText(r), disabled: disabled(r), el: r })));
+          if (hit) plan.push([hit.el]); else if (required) why = why || "signup-form";
+        }
+        // A drawn menu (role=combobox that is no input: Angular Material's mat-select, ClearML's /login/signup 2026-12-20):
+        // its options exist only once it is open, so it takes two looks: press it open, then press its generic option in
+        // the list it opened. Its question is its own words, as for any field; an unknown one the form requires stops.
+        const shownText = (el) => norm(plain(el) || "");
+        const emptyMenu = (el) => { const s = shownText(el); return !s || s === norm(el.getAttribute("placeholder") || el.getAttribute("aria-placeholder") || "") || PROMPT.test(s); };
+        const menus = vis("[role=combobox]").filter((el) => !/^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName) && !all("input, select, textarea", el).length
+          && !cookieBanner(el) && !chrome_(el) && !el.closest("[role=search]"));
+        const todo = [];
+        for (const el of menus) {
+          const ask = C.fieldAsks([own(el)]);
+          if (blocked(ask) || ask === "username" || ask === "person name") { if (blocked(ask) || emptyMenu(el)) why = why || "signup-form"; continue; }
+          if (!ask) { if (isReq(el) && emptyMenu(el)) why = why || "signup-form"; continue; }
+          known++;
+          if (emptyMenu(el)) todo.push([el, ask]);
+        }
+        // a box the form requires is never ticked here
+        if (!why && vis("input[type=checkbox][required], [role=checkbox][aria-required=true]")
           .some((el) => !cookieBanner(el) && el.checked !== true && el.getAttribute("aria-checked") !== "true")) why = "signup-form";
         // (only a form that asks at least one sign-up question is this one; anything else is left to the routes below)
         if (known) {
           if (!pol.sign_up) return stop("onboarding", "policy");
           if (why) return stop("onboarding", why);
-          if ((tried.onboard || 0) >= 4) return stop("onboarding", "too-many-steps");
+          // each drawn menu may take two looks (open, pick) on top of the usual steps
+          if ((tried.onboard || 0) >= 4 + 2 * Math.min(menus.length, 6)) return stop("onboarding", "too-many-steps");
           const scope = (fields.find((el) => el.closest("form")) || {}).closest?.("form") || document.body;
           const goIn = (root) => vis("button, input[type=submit], [role=button]", root).filter((b) => b.tagName !== "A" && !chrome_(b) && !cookieBanner(b) && !ssoOf(b)
             && !/\bwith\b/i.test(label(b)) && (C.signupSubmit(label(b)) || /^(continue|next|finish|done|submit|get started|let's go|save and continue)$/i.test(label(b))));
           let go = goIn(scope);
           if (!go.length && scope !== document.body) go = goIn(document.body);
           if (go.length !== 1) return stop("onboarding", "no-submit");
-          if (disabled(go[0]) && !plan.length) return stop("onboarding", "no-submit");
+          if (!todo.length && disabled(go[0]) && !plan.length) return stop("onboarding", "no-submit");
           // "By signing up, you agree to our Terms": pressing it accepts them, so accept_terms too, and it is recorded
+          // (checked before anything is typed, picked or opened)
           const agrees = /\b(agree|accept)\b[^.]{0,140}\b(terms|privacy (policy|notice|statement)|user agreement|eula)\b/.test(lower(document.body.innerText || ""));
           if (agrees && !pol.accept_terms) return stop("terms", "policy");
+          if (todo.length) {
+            // the menu that is open now and still unanswered: press its generic option in the list it opened
+            const open = todo.find(([el]) => el.getAttribute("aria-expanded") === "true");
+            if (open) {
+              const [el, ask] = open;
+              const ids = `${el.getAttribute("aria-controls") || ""} ${el.getAttribute("aria-owns") || ""}`.split(/\s+/).filter(Boolean);
+              const lists = vis("[role=listbox]").filter((x) => !cookieBanner(x));
+              const list = lists.find((x) => ids.includes(x.getAttribute("id") || "")) || (lists.length === 1 ? lists[0] : null);
+              const opts = list ? vis("[role=option]", list).map((o) => ({ text: label(o), disabled: disabled(o), el: o })) : [];
+              const hit = pickOf(ask, opts);
+              if (!hit) return stop("onboarding", "signup-form");
+              for (const [f, v] of plan) if (v !== undefined) setValue(f, v);
+              click(hit.el);
+              return { route: "onboarding", outcome: "clicked", filled: 1, picked: true };
+            }
+            for (const [f, v] of plan) if (v !== undefined) setValue(f, v);
+            press(todo[0][0]);
+            return { route: "onboarding", outcome: "clicked", filled: 0, opened: true };
+          }
           let termsUrl = null;
           if (agrees) { const l = all("a[href]").find((x) => /terms/i.test(x.innerText || "")); if (l) { try { termsUrl = new URL(l.getAttribute("href"), url).href; } catch (_) {} } }
-          for (const [el, v] of plan) setValue(el, v);
+          for (const [el, v] of plan) { if (v === undefined) click(el); else setValue(el, v); }
           click(go[0]);
           return { route: "onboarding", outcome: "clicked", filled: plan.length, ...(agrees ? { terms: true, termsUrl } : {}) };
         }
@@ -1853,6 +1994,11 @@ function signInPage(arg) {
     const form = termsBoxes[0].closest("form") || document.body;
     // A sign-up form that wants a password is a password account: never ours to create, and never read the field.
     if (form.querySelector("input[type=password]")) return stop("terms", "signup-form");
+    // a hard limit anywhere in it (a phone, a card, a code; the sign-up rule set's hardStop): never typed, so it stops
+    if (vis("input, textarea", form).some((el) => !["hidden", "checkbox", "radio", "submit", "button", "image", "reset"].includes(el.type)
+      && consentRules.hardStop({ kind: "field", label: norm([el.name, el.id, el.placeholder, el.getAttribute("aria-label"), labelText(el)].filter(Boolean).join(" . ")), type: el.type }))) {
+      return stop("terms", "signup-form");
+    }
     // Its empty name fields: the provider account's display name (a.name), else one made from the profile email's
     // prefix, exactly as the first-time questions do. Nothing else is typed: any other required field stops below.
     {
@@ -1861,7 +2007,19 @@ function signInPage(arg) {
       const words = a.name ? norm(a.name).split(" ") : String(a.profile || "").split("@")[0].split(/[^\p{L}]+/u).filter((x) => x.length > 1).slice(0, 2).map((x) => x[0].toUpperCase() + x.slice(1).toLowerCase());
       const mail = String(a.profile || "").split("@")[0].split(/[^\p{L}]+/u).filter((x) => x.length > 1);
       if (words.length < 2 && mail.length > 1) words.push(mail[1][0].toUpperCase() + mail[1].slice(1).toLowerCase());
-      for (const el of vis("input", form).filter((el) => ["text", ""].includes(el.type || "") && !norm(el.value))) {
+      // a username, handle or login name (Bitrise's /users/sign-up/finalize): made from the email's local part, never a
+      // person name typed into it; one the site says is taken stops, and nothing is typed or ticked
+      const isUser = (el) => consentRules.fieldAsks([norm([ft(el), el.getAttribute("autocomplete") ? `autocomplete=${el.getAttribute("autocomplete")}` : ""].join(" . ").replace(/[_-]+/g, " "))]) === "username";
+      const users = vis("input", form).filter((el) => ["text", ""].includes(el.type || "") && isUser(el));
+      if (users.some((el) => norm(el.value) && userTaken(el))) return stop("terms", "signup-form");
+      const typed = [];
+      for (const el of users.filter((el) => !norm(el.value))) {
+        const v = userName(el);
+        if (!v) return stop("terms", "signup-form");
+        typed.push([el, v]);
+      }
+      for (const [el, v] of typed) setValue(el, v);
+      for (const el of vis("input", form).filter((el) => ["text", ""].includes(el.type || "") && !norm(el.value) && !users.includes(el))) {
         const k = kindOf(el);
         const v = k === "first" ? words[0] : k === "last" ? words.slice(1).join(" ") : k === "full" ? words.join(" ") : "";
         if (v) setValue(el, v);

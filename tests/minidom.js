@@ -60,6 +60,7 @@ class Element extends Node_ {
     p.children = p.children.filter((n) => n !== this);
     this.parentElement = null;
   }
+  get previousElementSibling() { const s = this.parentElement ? this.parentElement.children : []; const i = s.indexOf(this); return i > 0 ? s[i - 1] : null; }
   get textContent() { return this.childNodes.map((n) => n.textContent).join(""); }
   set textContent(t) { this.childNodes = []; this.children = []; this.append(String(t)); }
   get hiddenHere() { return this.hasAttribute("hidden"); }

@@ -353,6 +353,7 @@ export function ageBoxLabel(label: string | null | undefined): boolean {
 // ---------- questions typed into a field ----------
 export type AskKind =
   | "person name"
+  | "username"
   | "organization name"
   | "project name"
   | "team size"
@@ -370,6 +371,10 @@ const PERSON_NAME =
 // a field for naming a key, token, project, org, workspace, app, database or cluster is about the work, not the person
 const NOT_PERSON_NAME =
   /\b(key|token|secret|credential|project|organi[sz]ation|org|company|team|workspace|app|application|site|bot|webhook|client|database|db|cluster|instance|collection|index|dataset|repo|repository|environment|namespace|bucket|service|sandbox|deployment|pipeline|agent|workflow|folder)\b|\bname (your|the|a|this)\b|\bnew[\s_-]*name\b/i;
+// a username, handle or login name for the new account (Bitrise's /users/sign-up/finalize, 2026-12-20): not personal
+// data, made from the email's local part. Never a field that asks for the email itself ("Username or email").
+const USERNAME = /\b(user ?name|handle|login ?name|screen ?name)\b|\bautocomplete[:=]\s*username\b/i;
+const EMAIL_WORDS = /\be-?mail\b/i;
 const ASKS: [AskKind, RegExp][] = [
   [
     "organization name",
@@ -382,7 +387,7 @@ const ASKS: [AskKind, RegExp][] = [
   ],
   [
     "role",
-    /\b(your )?(role|job ?title|position|occupation|seniority)\b|\bwhat (do|best describes what) you do\b|\bwhat best describes you\b|\bwhich best describes you\b|\bi am a\b/i,
+    /\b(your )?(role|job ?(title|type|function|category)|position|occupation|seniority)\b|\bwhat (do|best describes what) you do\b|\bwhat best describes you\b|\bwhich best describes you\b|\bi am a\b/i,
   ],
   ["company", /\b(company|employer|workplace|where do you work|your organi[sz]ation)\b/i],
   [
@@ -398,18 +403,20 @@ const ASKS: [AskKind, RegExp][] = [
   ],
   [
     "survey",
-    /what (do|will|would|are) you (plan|want|hope|intend|going|using|building|working)|\buse ?cases?\b|what brings you|primary goal|your goals?\b|tell us (about )?(yourself|you|more)|what are you (building|working on|looking)|\bindustry\b|\b(experience|skill) level\b|\bhow experienced\b|\bwhat will you use\b/i,
+    /what (do|will|would|are) you (plan|want|hope|intend|going|using|building|working)|\buse ?cases?\b|what brings you|primary goal|your goals?\b|tell us (about )?(yourself|you|more)|what are you (building|working on|looking)|\bindustry\b|\b(experience|skill) level\b|\bhow experienced\b|\bwhat will you use\b|\binterested in\b|\b(your|main|primary) interests?\b|\bwhat (kind|type) of (machine learning|ml|ai|work|projects?)\b|\b(project|product) stage\b|\bwhat stage\b|\bstage (is|of) your\b/i,
   ],
 ];
 /** What a field's own words (or the question above a choice) ask for, or null. */
 export function fieldAsks(words: (string | null | undefined)[]): AskKind | null {
   const t = norm(words.join(" . "));
   if (!t) return null;
+  if (USERNAME.test(t) && !EMAIL_WORDS.test(t)) return "username";
   if (PERSON_NAME.test(t) && !NOT_PERSON_NAME.test(t)) return "person name";
   for (const [kind, re] of ASKS) if (re.test(t)) return kind;
   return null;
 }
-/** Who answers a typed question of this kind. `email-name`: a name made from the account's own email, nothing else.
+/** Who answers a typed question of this kind. `email-name`: a name (or a username) made from the account's own email,
+ * nothing else.
  * `human`: the person's own details, never typed for them. `generic`: a neutral value may be given (the caller's own
  * answer rules say which); the product's own loop types nothing and leaves these too. */
 export function whoAnswers(
@@ -417,7 +424,7 @@ export function whoAnswers(
   s: ConsentSettings = {},
 ): "email-name" | "human" | "generic" | "anyone" {
   if (kind === null) return "anyone";
-  if (kind === "person name") return "email-name";
+  if (kind === "person name" || kind === "username") return "email-name";
   // a test account's company is a neutral word, never a real third party; a real user's company is theirs
   if (kind === "company") return s.test_account === true ? "generic" : "human";
   if (kind === "phone" || kind === "birthday" || kind === "address" || kind === "linkedin") return "human";
