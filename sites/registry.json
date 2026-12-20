@@ -2315,10 +2315,10 @@
       "domains": [
         "instatus.com"
       ],
-      "reviewed": "2026-12-19",
+      "reviewed": "2026-12-20",
       "evidence": [
         "https://instatus.com/help/api",
-        "recipes/instatus.json (docs-only; not yet replayed)"
+        "recipes/instatus.json (Muse recording 2026-12-19; key made on 1.0.48 and revoked in a 1.0.52 rehearsal, revoke.panel)"
       ]
     },
     "nylas": {
