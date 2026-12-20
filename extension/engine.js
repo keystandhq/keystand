@@ -574,7 +574,8 @@ function doStep(step) {
   let el = null;
   if (step.action === "select") {
     try {
-      el = step.selector ? deepQuery(step.selector)[0] || null : null;
+      const all = step.selector ? deepQuery(step.selector) : [];
+      el = all.find((x) => visible(x) && x.options) || all[0] || null; // the first visible one, as Playwright
     } catch (_) {}
     if (!el || !visible(el) || !el.options) return { ok: false, why: el ? "not a visible select" : "not found" };
     const opts = [...el.options].filter((o) => !o.disabled);
@@ -625,8 +626,24 @@ function doStep(step) {
       }
     } catch (_) {}
   } else {
+    // The Playwright runner's `find`: the first VISIBLE match, an open dialog's first (its roots are the open dialogs,
+    // then the page). The first match in the document was taken whatever it was: a create form that keeps a hidden
+    // copy of its name field (a closed dialog left mounted, a responsive duplicate, an earlier form still in the DOM)
+    // answered "not visible" for 10 s and the run stopped with "Couldn't fill [name=...]" (Supadata's
+    // [name="description"] with 3 dialogs open, Axiom's `form input[name='name']` on /settings/api-tokens/new;
+    // extension spot check 2026-12-21) where Playwright filled the visible one. A labelled click keeps its rule: the
+    // match must carry the label.
     try {
-      el = step.selector ? deepQuery(step.selector).find((x) => !inPromo(x)) || null : null;
+      if (step.selector) {
+        const all = deepQuery(step.selector).filter((x) => !inPromo(x));
+        const fits = (x) => !(step.action === "click" && labelled && !rank(x));
+        const shown = all.filter((x) => fits(x) && visible(x));
+        const inDlg = shown.filter((x) => {
+          const d = x.closest && x.closest(DLG);
+          return d && visible(d) && !isConsent(d);
+        });
+        el = inDlg[0] || shown[0] || all.find(fits) || null;
+      }
     } catch (_) {}
     if (el && step.action === "click" && labelled && !rank(el)) el = null;
   }

@@ -731,3 +731,31 @@ test("doStep: a copy of the label in a zero-size overflow:hidden wrapper is not 
     assert.deepStrictEqual(hits, ["decoy"], "an unclipped zero-size wrapper still shows its content (first wins)");
   } finally { delete globalThis.getComputedStyle; }
 });
+
+// Extension spot check 2026-12-21: Supadata's [name="description"] (3 dialogs open) and Axiom's
+// `form input[name='name']` stopped with "Couldn't fill" where Playwright filled them. The extension took the FIRST
+// match in the document (a hidden copy) and answered "not visible" until the step timed out; Playwright's `find`
+// takes the first visible match, an open dialog's first. Page shape reconstructed from the run's hints (not captured).
+test("doStep fill: a hidden first match is skipped for the visible one, an open dialog's first (Supadata, Axiom)", () => {
+  mini.install(["body",
+    ["form", { hidden: "" }, ["input", { name: "description", "data-t": "hidden-copy" }]],
+    ["form", ["input", { name: "description", "data-t": "page" }]],
+    ["div", { role: "dialog" }, ["form", ["input", { name: "description", "data-t": "dialog" }], ["button", "Create"]]]]);
+  assert.ok(engine.doStep({ action: "fill", selector: '[name="description"]', value: "ks-test-a1b2" }).ok);
+  const by = (t) => document.querySelector(`[data-t="${t}"]`).value;
+  assert.strictEqual(by("dialog"), "ks-test-a1b2");
+  assert.strictEqual(by("hidden-copy") || "", "");
+  assert.strictEqual(by("page") || "", "");
+  // No dialog: the visible one, never the hidden copy that comes first (Axiom's /settings/api-tokens/new).
+  mini.install(["body",
+    ["div", { hidden: "" }, ["form", ["input", { name: "name", "data-t": "old" }]]],
+    ["form", ["input", { name: "name", "data-t": "new" }], ["button", "Create token"]]]);
+  assert.ok(engine.doStep({ action: "fill", selector: "form input[name='name']", value: "ks-test-c3d4" }).ok);
+  assert.strictEqual(document.querySelector('[data-t="new"]').value, "ks-test-c3d4");
+  assert.strictEqual(document.querySelector('[data-t="old"]').value || "", "");
+  // Only hidden matches: still refused, nothing typed.
+  mini.install(["body", ["form", { hidden: "" }, ["input", { name: "name", "data-t": "h" }]]]);
+  const r = engine.doStep({ action: "fill", selector: "form input[name='name']", value: "x" });
+  assert.strictEqual(r.ok, false);
+  assert.strictEqual(r.why, "not visible");
+});
