@@ -45,7 +45,7 @@ once per machine and changeable later:
 | Pairing                    | a 6-digit code the popup shows                               | the extension's token, pasted once                                                                                |
 
 The first stays the default: it is narrower, so choosing the second is a **loosening** and, like every loosening, needs
-you at a terminal (never an agent).
+a typed yes at a terminal (yours, or your agent's after it explains what it allows).
 
 ## `keystand setup`, step 1
 

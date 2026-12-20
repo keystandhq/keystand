@@ -20,9 +20,14 @@ from the README on 2026-12-12. Every command and flag: [cli.md](cli.md); approva
   search for (no IP or id with either). Details: [docs/telemetry.md](telemetry.md).
 - **You gate the browser.** Keystand does nothing in Chrome until you agree: **I agree** on the Keystand extension's
   setup page, or Enter for yes at `keystand consent` (or `keystand setup`) if you use Microsoft's Playwright Extension.
-  After that it does only what your settings allow ([docs/settings.md](settings.md)). "Asks you" below means the
-  Keystand popup, or your terminal with Playwright. Before you run `keystand setup` nothing below is on (a yes there
-  turns the sign-in rows on; the Default column is what a bare install has):
+  Your AI agent may run setup with you when you ask it to: it first explains each step in plain words (Keystand drives
+  your logged-in Chrome; what the yes turns on: sign-in, sign-up, terms, 18+, survey answers, emailed codes and magic
+  links; what it never does: passwords, CAPTCHAs, payment, phone codes, passkeys, your real personal details; it never
+  sees a key), then answers ([agents.md](agents.md#setting-keystand-up-for-the-user)). Pairing the Playwright
+  Extension stays your own Copy click in Chrome. After that it does only what your settings allow
+  ([docs/settings.md](settings.md)). "Asks you" below means the Keystand popup, or your terminal with Playwright. Before
+  you run `keystand setup` nothing below is on (a yes there turns the sign-in rows on; the Default column is what a bare
+  install has):
 
   | Keystand may...                                             | Setting                                   | Default                                           |
   | ----------------------------------------------------------- | ----------------------------------------- | ------------------------------------------------- |
@@ -37,10 +42,12 @@ from the README on 2026-12-12. Every command and flag: [cli.md](cli.md); approva
   | create a key / revoke a key                                 | `mint_approval` / `revoke_approval`       | asks you                                          |
   | click a delete button in drive mode / save a flagged recipe | `delete_click_approval` / `recipe_review` | asks you                                          |
 
-  Loosening any of these needs you at a real terminal typing `yes`; agents, flags, env vars and project files can only
-  tighten. (They live in `~/.keystand/config.json`: a program running as you that edits it directly is inside that
-  trust, as it is for everything on your account.) Never settings: CAPTCHAs, passwords, payments, phone or passkey
-  codes, and showing a key to the agent.
+  Loosening any of these needs a typed `yes` at a real terminal (yours, or your agent's when you asked it to, after it
+  explains what the change allows); flags, env vars and project files can only tighten.
+  (They live in `~/.keystand/config.json`: a program running as you that edits it directly is inside that trust, as it
+  is for everything on your account.) Answering a question (approve this key, "are you sure") is different: you or the
+  agent you are driving may answer it, since the agent is your hands; pages, recipes and emails never can. Never
+  settings: CAPTCHAs, passwords, payments, phone or passkey codes, and showing a key to the agent.
 
 ## Where keys go (stores)
 

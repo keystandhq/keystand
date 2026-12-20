@@ -154,7 +154,8 @@ keystand settings set anonymous_telemetry off   # no anonymous usage events from
 keystand telemetry show [--json]       # the exact anonymous usage event the last command sent
 keystand telemetry status [--json]     # on or off, and why (setting, project, env)
                                      # loosening any profile's effective value: only you at a terminal, typing "yes"
-                                     # (never --json, never an agent); tightening works anywhere. Global config only;
+                                     # (never --json; your agent may type it for you after explaining it);
+                                     # tightening works anywhere. Global config only;
                                      # .keystand.json may only tighten
 keystand signin [--route sso|email|autofill|auto] [--email-from SENDER] [--json]
                                      # drive: sign in on the session's tab with the policy-gated routine get jobs use
@@ -193,7 +194,8 @@ keystand match <id> --pick [--json]    # a human at a terminal picks the row (st
                                      # from a vault before rotate/revoke (else needs_human, reason confirm_row)
 keystand revoke <id> --yes [--sure] [--json]    # revoke on the site; the row is found by the simple finder (docs/revoke-simple.md):
                                        # a clear match deletes with no question; a low-probability best row asks once ("are you sure":
-                                       # a typed yes at a terminal, or --sure); a tie lists the candidates for `match --pick`; a key
+                                       # a typed yes at a terminal, or --sure, from you or the agent you are driving);
+                                       # a tie lists the candidates for `match --pick`; a key
                                        # already gone from the site is recorded as revoked; a list that never loads, for a key
                                        # whose own `check` already says dead (invalid, two answers, made 10+ minutes after the mint),
                                        # is closed as revoked with action "closed-dead" (no row was pressed or seen; not a deletion

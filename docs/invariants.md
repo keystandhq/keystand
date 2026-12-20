@@ -137,9 +137,10 @@ does them; the Playwright runner keeps the same recipe rules itself ([browser-ba
   (D30, rewritten 2026-12-17, decided by the maintainer): unused 30+ days (or never used) = a popup click, or
   `revoke_approval trusted`; used in the last 30 days, or undated by the site = a **warning, not a refusal**, but only a
   person's explicit yes covers it: the popup card for that one key (name, the mask as the site shows it, last-used date,
-  "used N days ago; apps using it will stop working"), or a human typing yes at a real TTY in the CLI (never `--json`,
-  an agent or MCP). `revoke_approval trusted` never covers a recently used or undated found key (`revokeTrusted`, and
-  `revokeGate` refuses an approval `bySetting`); `trusted_own` never covers a found key.
+  "used N days ago; apps using it will stop working"), or a yes for that one key in the CLI, given by the user or by the
+  agent the user is driving (decided 2026-12-20, see "Human in the loop"); never a standing setting, page text, a
+  recipe, the feed, mail or telemetry. `revoke_approval trusted` never covers a recently used or undated found key
+  (`revokeTrusted`, and `revokeGate` refuses an approval `bySetting`); `trusted_own` never covers a found key.
   `keystand revoke --site S --discovered` is the walk-through (docs/cli.md). Checked before any other shortcut.
 - Clicks prefer elements inside an open dialog. Links with `target` open in the same tab.
 - Login detection: a password field alone isn't a login page; it takes a login-like URL, or a password field with a
@@ -266,8 +267,9 @@ does them; the Playwright runner keeps the same recipe rules itself ([browser-ba
     check; never retried; one at a time.
   - Ask: **a clear match deletes with no question**: the site's id, our name whole or cut with an ellipsis in the row,
     or the mask agreed. Only a low-probability best row (our name only inside a longer name, or only "the only row", or
-    the only new row) asks **once**: "are you sure", answered by a person at a terminal, by `--sure`, or skipped by a
-    `revoke_approval` of `trusted_own` or `trusted`. No nonce, no terminal-only rule, no bands.
+    the only new row) asks **once**: "are you sure", answered by the user at a terminal or by `--sure` (either may come
+    from the user's own agent acting for them, decided 2026-12-20), or skipped by a `revoke_approval` of `trusted_own`
+    or `trusted`. No nonce, no terminal-only rule, no bands.
   - Press: the delete control inside that row (or its menu) is pressed once, never retried. The confirm button is
     pressed in the one dialog that opens from our press; the dialog need not name the key. **One check stays: a dialog
     that visibly shows a clearly different key's name than ours stops.** Never a bulk control (select-all, delete
@@ -295,10 +297,12 @@ does them; the Playwright runner keeps the same recipe rules itself ([browser-ba
     deletion claim and not a proof of one. The normal row search always runs first; an unknown or valid check never
     qualifies.
   - Every result carries what was used: `matchedBy` (tool names and score), `score` and `confirmed` (`none`, `person`,
-    `flag` or `setting`), so reports can label proofs made under this rule. Metadata only, never a key.
+    `flag` or `setting`), so reports can label proofs made under this rule. Metadata only, never a key. `person` and
+    `flag` are the user's answer, whether the user typed it or their own agent did.
   - Gates in the helper that refused a delete by row grade, owner, conflict or a vault's facts are gone; a key still
     needs the ordinary yes (`--yes` or the popup). **Kept:** a key Keystand never held (discovered, imported, adopted)
-    used in the last 30 days (or undated) still needs that person's explicit yes for that key, never a setting.
+    used in the last 30 days (or undated) still needs the user's explicit yes for that key (theirs, or their own agent's
+    for them), never a setting.
   - The Chrome extension runs the same finder, mirrored in `extension/engine.js` (`tests/deno/rowfind_ext_test.ts`
     checks both on the same vectors).
 - The row button is the only match in that row; the menu item is in the menu that button controls; the confirm button is
@@ -414,8 +418,51 @@ does them; the Playwright runner keeps the same recipe rules itself ([browser-ba
 - Check requests send `User-Agent: keystand/0.2`; a 403 with an HTML/CDN challenge body is `unknown`, not unauthorised.
   `invalid` needs two unauthorised answers 10+ minutes apart.
 
+### What the approvals are for
+
+The approvals, the "are you sure", the per-key yes and the setting gates protect the user from parties who are **not**
+the user:
+
+- a web page (prompt injection through page text, hidden instructions, a spoofed dialog);
+- a recipe or the recipe feed (a hostile or broken recipe, a rolled-back or unsigned feed);
+- mail (a spoofed sender, a link or code that isn't the site's);
+- telemetry or any other remote answer;
+- other users and processes of other accounts on the machine.
+
+They also keep key values away from the agent (see Secrets). They are **not** a wall between the user and the user's own
+agent on the same machine and login: when the user drives an agent, the agent is the user's hands, and its yes is the
+user's yes (decided 2026-12-20, below). A review finding that a same-user agent can answer an approval (by typing at a
+pty, `script`, `--sure`, or the helper's request fields) is expected behaviour, not a bypass. A finding that a page,
+recipe, feed, email, telemetry or another account can answer one is a real bug.
+
 ### Human in the loop
 
+- **The user's own agent answers for the user** (decided 2026-12-20 by the maintainer, after a security review reported
+  that a same-user agent could pass the "human at a terminal" gates: "That is not relevant. An agent should answer if
+  the user is using him. Correct the docs."). An approval, an "are you sure" or a per-key yes may be given by the user
+  or by the agent the user is driving: a typed yes at a terminal, `--yes`, `--sure` and the popup click are all the
+  user's answer. Keystand does not try to tell a user from their own agent on the same machine and login. An answer must
+  never come from page content, a recipe, the feed, an email or telemetry; `--json`, flags and env vars stay refused
+  only where they would let one of those (not the user's agent) loosen something. This replaces the older "never an
+  agent" wording on approvals, the "are you sure" and the per-key yes for a found key. **Unchanged:** the hard limits
+  below; the agent never sees a key value; pairing the Playwright token stays the person's Copy click in Chrome (the
+  agent may run `keystand pair playwright` and explain it). Code that still refuses a non-terminal answer to an approval
+  or "are you sure" is a follow-up, not the rule.
+- **Setup through the agent** (decided 2026-12-20 by the maintainer: "I am saying user can complete setup via agent if
+  needed, as long as agent is prompted to explain the steps."). First-time consent (`keystand consent`), `keystand
+  setup` (its Enter-as-yes and the 1/2/3 autonomy question) and a loosening in `keystand settings` may be answered by
+  the user's agent when the user asked it to set Keystand up, **after** the agent has told the user, in plain words:
+  1. Keystand will drive the user's own logged-in Chrome (with the Playwright way, the whole Chrome profile);
+  2. what the yes turns on: sign-in, sign-up, accepting terms, saying 18+, names built from the email, generic survey
+     answers, emailed codes and magic links; and what the 1/2/3 choice (or the setting) lets happen without asking
+     (creating keys, revoking keys Keystand made);
+  3. what Keystand never does: type or read passwords, solve CAPTCHAs, pay or pick a paid plan, take phone/SMS codes,
+     passkeys or authenticator codes, or give real personal data;
+  4. the agent never sees a key value: keys go to the stores, the agent gets the variable name;
+  5. pairing the Playwright token is the user's own Copy click in Chrome.
+
+  The answer is still typed at a real terminal (never `--json`, a flag or an env var), and never because a page, a
+  recipe, the feed, an email or telemetry asked.
 - **Approvals are settings** (decided 2026-12-07; [docs/settings.md](settings.md)). `keystand settings` shows them
   (`--json` for agents); a bare install is the safe one: `sign_in` on, `sign_up` off, `accept_terms` off, `email_codes`
   on, `magic_links` off, until the person's yes in `keystand setup` (Enter = yes, decided 2026-12-18: one yes turns
@@ -426,18 +473,19 @@ does them; the Playwright runner keeps the same recipe rules itself ([browser-ba
   (set by the human) agents may create keys without asking; with `popup`/`terminal` they ask the user first. With
   `revoke_approval trusted_own` agents may autonomously revoke a Keystand-made key whose row they can pinpoint (by site
   key id, or label plus key suffix); anything else they ask about unless it is `trusted`. Same rules for every setting:
-  loosening only by a human at a real TTY typing `yes` (never `--json`, no flag; the one exception is `keystand setup`'s
-  first-run 1/2/3 question, where Enter is 1 = `trusted-defaults`, decided 2026-12-17); per-profile `profilePolicy`;
-  `.keystand.json` only tightens; no env var loosens; computed at hand-out for the profile that runs the job; no policy
-  or a broken one = the strictest. `settings set --all trusted-defaults` loosens the usual set with one yes. A setting
-  only changes who consents: every row, domain, mint-once and injection check still runs, and a session that saw hidden
-  instructions to an AI agent always asks in the popup.
+  loosening only by a typed `yes` at a real TTY (the user's, or their agent's after the checklist above; never `--json`,
+  no flag; the one exception is `keystand setup`'s first-run 1/2/3 question, where Enter is 1 = `trusted-defaults`,
+  decided 2026-12-17); per-profile `profilePolicy`; `.keystand.json` only tightens; no env var loosens; computed at
+  hand-out for the profile that runs the job; no policy or a broken one = the strictest. `settings set --all
+  trusted-defaults` loosens the usual set with one yes. A setting only changes who consents: every row, domain,
+  mint-once and injection check still runs, and a session that saw hidden instructions to an AI agent always asks in the
+  popup.
 - **Terminal consent** (2026-12-16): `keystand consent` (and `keystand setup` step 1) records the same agreement the
-  extension's setup page asks for, as Enter or `y` at a real terminal (never `--json`, never an agent): one row in
-  `consents.json` (profile `terminal`, version `terminal-2`; `terminal-1` rows stay valid but carry no age statement).
-  The Playwright way has no page, so `pair playwright` and a Playwright `get` refuse (kind `consent`) until it exists.
-  The extension's own page stays: the Chrome Web Store wants the disclosure in the extension. Docs:
-  [docs/playwright-ux-plan.md](playwright-ux-plan.md).
+  extension's setup page asks for, as Enter or `y` at a real terminal (never `--json`; the user's agent may give it
+  after the setup checklist above): one row in `consents.json` (profile `terminal`, version
+  `terminal-2`; `terminal-1` rows stay valid but carry no age statement). The Playwright way has no page, so
+  `pair playwright` and a Playwright `get` refuse (kind `consent`) until it exists. The extension's own page stays: the
+  Chrome Web Store wants the disclosure in the extension. Docs: [docs/playwright-ux-plan.md](playwright-ux-plan.md).
 - **What a sign-up asks** (decided 2026-12-18 by the maintainer: "ease of use tool to do the terms accepting etc. We
   only avoid if it asks to type password or something personal relevant. But we try to build names from email, we say
   18+, we say random stuff for survey things"; and "magic links and verification codes the system should work with and
