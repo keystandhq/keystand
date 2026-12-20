@@ -49,6 +49,7 @@ export const EVENTS = [
   "row confirmed",
   "rotated",
   "revoked",
+  "revoke proof",
   "label renamed",
   // agent sign-in (src/core/signin.ts)
   "signin",

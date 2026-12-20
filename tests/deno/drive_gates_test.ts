@@ -355,14 +355,15 @@ Deno.test({
       assert(r.body.message.includes("add it to the registry/recipe"));
       r = await t.asCli("POST", "/drive/signin", {});
       assertEquals([r.status, r.body.kind], [409, "stale-extension"], JSON.stringify(r.body));
-      assert(r.body.error.includes("reload the Keystand extension in me@example.com"), r.body.error);
+      assert(r.body.error.includes("the Keystand extension in me@example.com is older than this helper"), r.body.error);
+      assert(/keystand reload|Chrome updates it itself/.test(r.body.error), r.body.error);
       assert(r.body.error.includes(`engine ${ENGINE - 1}`), r.body.error);
       assert(!r.body.error.includes("Unknown command"));
       // a command it does know still works, with the same advice alongside
       r = await t.asCli("POST", "/drive/look", {});
       assertEquals(r.status, 200, JSON.stringify(r.body));
       assert(
-        String(r.body.warning).includes("reload the Keystand extension in me@example.com"),
+        String(r.body.warning).includes("the Keystand extension in me@example.com is older than this helper"),
         JSON.stringify(r.body),
       );
     } finally {

@@ -1690,6 +1690,7 @@ var KR6 = (() => {
     "row confirmed",
     "rotated",
     "revoked",
+    "revoke proof",
     "label renamed",
     // agent sign-in (src/core/signin.ts)
     "signin",
