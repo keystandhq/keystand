@@ -12,6 +12,7 @@ import {
 } from "../../src/cli/browser.ts";
 import type { Ctx } from "../../src/cli/next.ts";
 import * as fs from "../../src/core/fs.ts";
+import { type ClipIO, tokenFromCopy } from "../../src/helper/pwclip.ts";
 
 const TOKEN = "Zq8_Hk3-Lm5Np7Rs9Tv1Wx2Yz4Ab6Cd8Ef0Gh2Ij4Kx"; // 43 characters, a stand-in
 assertEquals(TOKEN.length, 43);
@@ -179,4 +180,207 @@ Deno.test("Keystand's own Playwright connection errors reach the person, not the
   const own = [...src.matchAll(/"((?:Keystand|Chrome)[^"\n]*run {2}keystand pair playwright)"/g)].map((m) => m[1]);
   assertEquals(own.length, 3);
   for (const m of own) assertEquals(runErrorText(m), m);
+});
+
+// ---- what a person sees while Keystand waits (the real pair command and the real Copy wait, fake terminal and clipboard) ----
+const LINE = `PLAYWRIGHT_MCP_EXTENSION_TOKEN=${TOKEN}`;
+const STORE = "https://chromewebstore.google.com/detail/playwright-extension/mmlmfjhmonkocbjadbfplnigmagldckm";
+const WAIT = [
+  "Keystand is waiting for you to copy the Playwright Extension's token.",
+  "A Chrome tab just opened: click Copy there (the button next to the token).",
+  "No tab? In Chrome: puzzle-piece icon > Playwright Extension > Copy (the button next to the token).",
+  "Keystand sees the copy by itself and goes on. Pasting works too, whichever comes first. (Ctrl+C to stop)",
+  "[prompt] Or paste the token here and press Enter (it won't show): ",
+];
+const PAIRED = ['✓ Paired with your Chrome profile "Default"', "Next: keystand init   (in your project folder)"];
+
+/** One run on a fake screen: every line in the order it is printed, the hidden prompt included.
+ * clip: what the clipboard holds on each look (null = no clipboard). paste: what the prompt answers after that many
+ * milliseconds (absent = nobody ever types). ext: the extension is there (true), never (false), or after n looks. */
+async function screen(
+  o: {
+    tty?: boolean;
+    clip?: (string | null)[];
+    opened?: boolean;
+    paste?: [number, string | null];
+    ext?: boolean | number;
+    storeOpens?: boolean;
+    piped?: string;
+    watch?: boolean;
+    flags?: Record<string, string | true>;
+  } = {},
+) {
+  const { c, home } = await ctx();
+  const lines: string[] = [];
+  const put = (s = "") => lines.push(...s.split("\n"));
+  c.out = put;
+  c.err = put;
+  const f = fakeIO({ tty: o.tty ?? true, piped: o.piped });
+  const n = { read: 0, released: 0, cleared: 0, looks: 0 };
+  f.io.kind = "keychain";
+  f.io.ping = () => Promise.resolve(true);
+  f.io.profiles = () =>
+    Promise.resolve([{
+      dir: "/fake",
+      stock: true,
+      profile: "Default",
+      account: null,
+      ext: typeof o.ext === "number" ? ++n.looks > o.ext : o.ext ?? true,
+    }]);
+  f.io.openStore = () => Promise.resolve(o.storeOpens ?? true);
+  f.io.sleep = () => Promise.resolve();
+  f.io.term.hidden = (p) => {
+    n.read++;
+    lines.push(`[prompt] ${p}`);
+    const a = o.paste;
+    return a ? new Promise((r) => setTimeout(() => r(a[1]), a[0])) : new Promise(() => {});
+  };
+  f.io.term.stdin = () => (n.read++, Promise.resolve(o.piped ?? ""));
+  f.io.term.release = () => void n.released++;
+  const clips = o.clip ?? ["something else"];
+  let t = 0;
+  const clip: ClipIO = {
+    open: () => Promise.resolve(o.opened ?? true),
+    read: () => Promise.resolve(clips.length > 1 ? clips.shift()! : clips[0]),
+    clear: () => Promise.resolve(void n.cleared++),
+    sleep: (ms) => new Promise((r) => setTimeout(() => r(void (t += ms)), 0)),
+    now: () => t,
+  };
+  if (o.watch ?? true) f.io.copyClick = (p, _d, say, paste) => tokenFromCopy(p, say, clip, 120_000, paste);
+  const code = await cmdPairPlaywright(c, o.flags ?? {}, f.io);
+  assert(!lines.join("\n").includes(TOKEN), "the token is never printed");
+  return { code, lines: lines.filter((l) => l !== ""), n, kc: f.kc, paired: (await readBrowser(home)).playwright };
+}
+
+Deno.test("pair wait: it says what it waits for and where to click, and the prompt under it offers the paste", async () => {
+  const r = await screen({ clip: ["something else", "something else", LINE] });
+  assertEquals(r.code, 0);
+  assertEquals(r.lines, [
+    ...WAIT,
+    "Got the token from your copy.",
+    "Checking that Chrome answers...",
+    "Keystand can now work in this Chrome. To stop that: keystand pair revoke playwright",
+    ...PAIRED,
+  ]);
+  assertEquals([r.n.released, r.n.cleared, r.kc.get("Default")], [1, 1, TOKEN]); // terminal given back, clipboard cleared
+});
+
+Deno.test("pair wait: a paste while it waits for Copy ends the wait at once", async () => {
+  for (const pasted of [TOKEN, LINE]) {
+    const r = await screen({ paste: [5, pasted] }); // the clipboard never gets the token
+    assertEquals(r.code, 0);
+    assertEquals(r.lines.slice(0, 6), [...WAIT, "Checking that Chrome answers..."]);
+    assert(!r.lines.includes("Got the token from your copy."));
+    assertEquals([r.n.read, r.n.cleared, r.kc.get("Default")], [1, 0, TOKEN]); // asked once; their clipboard is left alone
+  }
+});
+
+Deno.test("pair wait: a wrong paste, or Enter or Ctrl+C at the prompt, saves nothing and says what to do next", async () => {
+  const bad = "not-the-token-at-all";
+  let r = await screen({ paste: [5, bad] });
+  assertEquals(r.code, 1);
+  assertEquals(r.lines, [
+    ...WAIT,
+    "✗ Not paired: what you pasted isn't the token. Nothing was saved",
+    "Next: keystand pair playwright   (then click Copy in Chrome, or paste the token)",
+  ]);
+  assert(!r.lines.join("\n").includes(bad), "what was pasted is never echoed");
+  assertEquals([r.kc.size, r.paired], [0, undefined]);
+  r = await screen({ paste: [5, null] });
+  assertEquals(r.code, 1);
+  assertEquals(r.lines.slice(-2), [
+    "✗ Not paired: stopped before a token came in. Nothing was saved",
+    "Next: keystand pair playwright   (then click Copy in Chrome, or paste the token)",
+  ]);
+  assertEquals([r.kc.size, r.paired], [0, undefined]);
+});
+
+Deno.test("pair wait: no tab opened gives the click path alone; no clipboard asks only for the paste", async () => {
+  let r = await screen({ opened: false, clip: ["x", LINE] });
+  assertEquals(r.lines.slice(0, 4), [
+    WAIT[0],
+    "In Chrome: puzzle-piece icon > Playwright Extension > Copy (the button next to the token).",
+    WAIT[3],
+    WAIT[4],
+  ]);
+  r = await screen({ clip: [null], paste: [5, TOKEN] });
+  assertEquals(r.code, 0);
+  assertEquals(r.lines.slice(0, 4), [
+    "Keystand needs the Playwright Extension's token.",
+    WAIT[1],
+    WAIT[2],
+    "[prompt] Paste the token and press Enter (it won't show): ",
+  ]);
+  // where the clipboard can't be watched at all (Linux): the same two lines and the plain prompt
+  r = await screen({ watch: false, paste: [5, TOKEN] });
+  assertEquals(r.code, 0);
+  assertEquals(r.lines.slice(0, 3), [
+    "Keystand needs the Playwright Extension's token.",
+    "In Chrome: puzzle-piece icon > Playwright Extension > Copy (the button next to the token).",
+    "[prompt] Paste the token and press Enter (it won't show): ",
+  ]);
+});
+
+Deno.test("pair wait: without a terminal nothing is read, watched or opened; --stdin reads the pipe and never prompts", async () => {
+  let r = await screen({ tty: false, clip: [LINE] }); // even with the token sitting on the clipboard
+  assertEquals(r.code, 2);
+  assertEquals(r.lines, [
+    "✗ Not paired: pairing needs you, typing in your own terminal (an agent can't do it)",
+    "Next: keystand pair playwright   (in your own terminal)",
+  ]);
+  assertEquals([r.n.read, r.n.cleared, r.kc.size, r.paired], [0, 0, 0, undefined]);
+  r = await screen({ tty: false, piped: TOKEN + "\n", flags: { "--stdin": true }, clip: ["x"] });
+  assertEquals(r.code, 0);
+  assertEquals(r.lines[0], "Checking that Chrome answers...");
+  assert(!r.lines.some((l) => /\[prompt\]|waiting|Copy/.test(l)), r.lines.join("\n"));
+  assertEquals(r.kc.get("Default"), TOKEN);
+  r = await screen({ tty: false, piped: "nope\n", flags: { "--stdin": true } });
+  assertEquals(r.code, 1);
+  assertEquals(r.lines, [
+    "✗ Not paired: what you pasted isn't the token. Nothing was saved",
+    "Next: keystand pair playwright   (in your own terminal: it takes the token from Chrome)",
+  ]);
+  assertEquals(r.kc.size, 0);
+});
+
+Deno.test("pair wait: no extension yet. It says it waits 3 minutes for Add to Chrome, then goes on to the token", async () => {
+  const r = await screen({ ext: 3, clip: ["x", LINE] });
+  assertEquals(r.code, 0);
+  assertEquals(r.lines.slice(0, 9), [
+    "First, Chrome needs a free extension called Playwright Extension.",
+    'In the Chrome window that just opened, click "Add to Chrome".',
+    "Keystand is waiting for that click and goes on by itself. It waits 3 minutes. (Ctrl+C to stop)",
+    "Installed.",
+    ...WAIT,
+  ]);
+});
+
+Deno.test("pair wait: the 3 minutes run out. It counted down, saved nothing, never asked for a token, and says what to do next", async () => {
+  for (const storeOpens of [true, false]) {
+    const r = await screen({ ext: false, storeOpens, clip: [LINE] });
+    assertEquals(r.code, 2);
+    assertEquals(r.lines, [
+      "First, Chrome needs a free extension called Playwright Extension.",
+      storeOpens
+        ? 'In the Chrome window that just opened, click "Add to Chrome".'
+        : `Open this in Chrome and click "Add to Chrome": ${STORE}`,
+      "Keystand is waiting for that click and goes on by itself. It waits 3 minutes. (Ctrl+C to stop)",
+      'Still waiting for "Add to Chrome": 2 minutes left.',
+      'Still waiting for "Add to Chrome": 1 minute left.',
+      `Add the extension here, in that Chrome: ${STORE}`,
+      "✗ Not paired: the extension wasn't added within 3 minutes. Nothing was saved",
+      'Next: keystand pair playwright   (after you click "Add to Chrome" on that page)',
+    ]);
+    assertEquals([r.n.read, r.n.cleared, r.kc.size, r.paired], [0, 0, 0, undefined]);
+  }
+});
+
+Deno.test("pair wait: checking a saved token says so before the check, which can take a minute", async () => {
+  const { c, text } = await ctx();
+  const f = fakeIO({ keychain: TOKEN });
+  const seen: string[] = [];
+  f.io.ping = () => (seen.push(text()), Promise.resolve(true));
+  assertEquals(await cmdPairPlaywright(c, {}, f.io), 0);
+  assert(seen[0].includes("Checking the token Keystand already has for this Chrome. This can take a minute..."));
+  assertEquals(f.asked.length, 0);
 });

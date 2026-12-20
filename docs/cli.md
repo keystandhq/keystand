@@ -87,6 +87,8 @@ keystand terms <site> [--full] [--json]   # what signing up for the site means a
                                       # nobody watched is "not checked yet". --full: the site's recorded wording and links
 keystand pair playwright   # finds the Chromes that have the Playwright Extension (Chrome, Beta, Canary, Chromium, any running --user-data-dir); several: asks which
 # no extension in that profile: opens its Chrome Web Store page there, waits for "Add to Chrome", then goes on (macOS, Windows)
+# then it waits for the token: click Copy in the extension (puzzle-piece icon > Playwright Extension > Copy) and Keystand
+# takes it from the clipboard, or paste it at the hidden prompt under those lines; whichever comes first (docs/browser-backend.md)
 keystand pair playwright --profile Default --chrome-dir "C:\chromes\work"   # or name the Chrome: its profile folder and its user-data folder
 keystand pair playwright --profile "Profile 1"   # the token goes to the Keychain / Credential Manager / secret-tool
 keystand pair playwright --to file:PATH|doppler:project=P,config=C|keychain   # or choose where

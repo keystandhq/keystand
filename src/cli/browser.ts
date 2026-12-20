@@ -19,7 +19,7 @@ import { done, failed } from "./outcome.ts";
 import { ensureRunner, realRunnerDeps } from "./pwrunner.ts";
 
 const AGAIN = "keystand pair playwright";
-import { clipIO, openInChrome, tokenFromCopy } from "../helper/pwclip.ts";
+import { clipIO, COPY_PATH, openInChrome, tokenFromCopy } from "../helper/pwclip.ts";
 import {
   type ChromeFound,
   chromeLabels,
@@ -41,6 +41,8 @@ import {
 
 export const BROWSER_FILE = "browser.json";
 const PASTE_PROMPT = "Paste the token and press Enter (it won't show): ";
+/** The same prompt while the clipboard is watched too: the last line on screen says pasting is the other way in. */
+const OR_PASTE_PROMPT = "Or paste the token here and press Enter (it won't show): ";
 export type Backend = "keystand" | "playwright" | "both";
 
 export interface PwPairing {
@@ -109,7 +111,7 @@ export interface PwIO {
     profile: string,
     chromeDir: string | null,
     say: (s: string) => void,
-    paste?: () => Promise<string | null>,
+    paste?: (both?: boolean) => Promise<string | null>,
   ) => Promise<string | null>;
   /** this build has its own Playwright runner beside it (a release): a re-pair doesn't keep a recorded checkout */
   shipsRunner?: () => Promise<boolean>;
@@ -158,7 +160,7 @@ export function realPwIO(): PwIO {
           p: string,
           dir: string | null,
           say: (s: string) => void,
-          paste?: () => Promise<string | null>,
+          paste?: (both?: boolean) => Promise<string | null>,
         ) => tokenFromCopy(p, say, clipIO(dir), undefined, paste),
         openStore: (p: string, dir: string | null) => openInChrome(PW_STORE_URL, p, dir),
       }
@@ -346,8 +348,9 @@ async function installInto(c: Ctx, io: PwIO, profile: string, chromeDir: string 
       ? 'In the Chrome window that just opened, click "Add to Chrome".'
       : `Open this in Chrome and click "Add to Chrome": ${PW_STORE_URL}`,
   );
-  c.out("Waiting for your click... (Ctrl+C to stop)");
+  c.out("Keystand is waiting for that click and goes on by itself. It waits 3 minutes. (Ctrl+C to stop)");
   for (let s = 0; s < 180; s += 2) {
+    if (s === 60 || s === 120) c.out(`Still waiting for "Add to Chrome": ${s === 60 ? "2 minutes" : "1 minute"} left.`);
     await io.sleep?.(2000);
     const now = await io.profiles!(chromeDir);
     if (now.some((f) => f.ext && f.profile === profile && (chromeDir !== null || f.stock))) {
@@ -355,8 +358,12 @@ async function installInto(c: Ctx, io: PwIO, profile: string, chromeDir: string 
       return true;
     }
   }
-  c.err(`If no page opened, the extension is here: ${PW_STORE_URL}`);
-  failed(c, "Not paired: the extension wasn't added within 3 minutes. Nothing was saved", AGAIN);
+  c.err(`Add the extension here, in that Chrome: ${PW_STORE_URL}`);
+  failed(
+    c,
+    "Not paired: the extension wasn't added within 3 minutes. Nothing was saved",
+    `${AGAIN}   (after you click "Add to Chrome" on that page)`,
+  );
   return false;
 }
 
@@ -519,6 +526,7 @@ export async function cmdPairPlaywright(c: Ctx, flags: Flags, io: PwIO = realPwI
       : found.where !== "environment" && found.where !== "doppler" &&
         (before ? true : dir === null && !otherChrome);
     // A person's run tries even this Chrome's own saved token first: it may have been replaced in the extension.
+    if (!asJson && io.ping) c.out("Checking the token Keystand already has for this Chrome. This can take a minute...");
     const up = !own || !asJson ? (await io.ping?.(runner, profile, chromeDir, found.token, c.home)) ?? null : null;
     answered = up === true;
     if (own ? up === false : up !== true) {
@@ -551,20 +559,22 @@ export async function cmdPairPlaywright(c: Ctx, flags: Flags, io: PwIO = realPwI
     if (useStdin) raw = await io.term.stdin();
     let offered = false;
     if (!useStdin && io.copyClick && !asJson) {
-      // The clipboard and a hidden paste prompt at once: whichever the human uses first.
+      // The clipboard and a hidden paste prompt at once: whichever the human uses first. Only a real terminal is read.
       offered = io.term.stdinTty();
+      let pasted = false; // the prompt answered (a paste, Enter or Ctrl+C), not the clipboard
       raw = await io.copyClick(
         profile,
         chromeDir,
         (s) => s.split("\n").forEach((l, i) => c.out(c.ui ? paint(c.ui, l, i ? "dim" : "bold") : l)),
-        offered ? () => io.term.hidden(PASTE_PROMPT) : undefined,
+        offered
+          ? (both) => io.term.hidden(both ? OR_PASTE_PROMPT : PASTE_PROMPT).finally(() => (pasted = true))
+          : undefined,
       );
       if (offered) io.term.release?.();
+      if (raw && !pasted) c.out("Got the token from your copy.");
     }
     if (!raw && !useStdin && !offered) {
-      if (!asJson) {
-        c.out("In Chrome, click the puzzle-piece icon, then Playwright Extension, then click Copy.");
-      }
+      if (!asJson) c.out(`Keystand needs the Playwright Extension's token.\nIn Chrome: ${COPY_PATH}.`);
       raw = await io.term.hidden(PASTE_PROMPT);
     }
     token = parsePwToken(raw ?? "");
@@ -577,7 +587,9 @@ export async function cmdPairPlaywright(c: Ctx, flags: Flags, io: PwIO = realPwI
           raw?.trim()
             ? "Not paired: what you pasted isn't the token. Nothing was saved"
             : "Not paired: stopped before a token came in. Nothing was saved",
-          `${AGAIN}   (then click Copy in Chrome)`,
+          useStdin
+            ? `${AGAIN}   (in your own terminal: it takes the token from Chrome)`
+            : `${AGAIN}   (then click Copy in Chrome, or paste the token)`,
         );
       }
       raw = null;
