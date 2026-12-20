@@ -1410,7 +1410,7 @@ async function twoProfileCreators() {
 
 Deno.test("creators per login: the second gets its own label, decided before the create click; both stay live", async () => {
   const { t, labels, mainId, workId } = await twoProfileCreators();
-  assertEquals(labels, ["keystand-creator", "keystand-creator-profile-2"]); // named after the profile, not a hash
+  assertEquals(labels, ["ks-cf-1", "ks-cf-2"]); // short, the index at the end; the login is in the ledger
   const rows = (await t.ledger()).filter((e) => CF.isCreatorLabel(e.label));
   assertEquals(rows.map((e) => [e.id, e.status]).sort(), [[mainId, "active"], [workId, "active"]].sort());
   assertEquals(new Set(rows.map((e) => e.label)).size, 2); // labels stay unique per site
@@ -1467,17 +1467,25 @@ Deno.test("step 2 with --profile uses that login's creator; a profile with none 
   assertEquals([two.main.created().length, two.work.created().length], [0, 1]);
 });
 
-Deno.test("creator labels: decent names from the profile, never an email or an id; the old names keep working", async () => {
+Deno.test("creator labels: ks-cf-N, nothing personal; check() strict; the old names keep working", async () => {
   const L = await import("../../src/core/labels.ts");
-  assertEquals(L.check("keystand-creator-profile-7"), "keystand-creator-profile-7"); // a profile name, not a key
-  assertEquals(
-    ["Rory", "Profile 7", "Work Profile (2)", "me@example.com", ACCT, ""].map(L.creatorSlug),
-    ["rory", "profile-7", "work-profile-2", null, null, null],
-  );
-  for (const l of ["keystand-creator", "keystand-creator-rory", "keystand-token-creator", "keyrack-token-creator"]) {
-    assert(CF.isCreatorLabel(l), l);
-  }
-  assert(!CF.isCreatorLabel("keystand-creator-" + "a".repeat(24)) && !CF.isCreatorLabel("my-key"));
+  // labels.check is strict again: no exception for creator names (ks-cf-N is short)
+  assertThrows(() => L.check("keystand-creator-profile-7"));
+  assertEquals(L.check("ks-cf-12"), "ks-cf-12");
+  // every older creator name stays a creator (detection only)
+  for (
+    const l of [
+      "ks-cf-1",
+      "ks-cf-42",
+      "keystand-creator",
+      "keystand-creator-rory",
+      "keystand-creator-profile-7",
+      "keystand-token-creator",
+      "keyrack-token-creator",
+      "keygal-token-creator",
+    ]
+  ) assert(CF.isCreatorLabel(l), l);
+  for (const l of ["ks-cf-0", "ks-cf-x", "my-key", "retired-creator"]) assert(!CF.isCreatorLabel(l), l);
   // eve's creator from before, under keystand-token-creator: still used, never retired by another login's step 1
   const env = await multiEnv();
   const fl = env.t.flow();
@@ -1507,7 +1515,7 @@ Deno.test("creator labels: decent names from the profile, never an email or an i
     },
   );
   assertEquals(r.status, "ok", JSON.stringify(r));
-  assertEquals(made, "keystand-creator-2"); // the profile is an email: never in the label
+  assertEquals(made, "ks-cf-1"); // nothing personal in the name; eve's keystand-token-creator keeps its own
   assertEquals((await fl.ledger.get(old.key_id))?.status, "active");
   const eve = await CF.cliGet(env.t.flow(), {
     ...base(env.t),

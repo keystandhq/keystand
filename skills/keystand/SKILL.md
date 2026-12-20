@@ -241,7 +241,7 @@ for `keystand get` with no site.
   (`keystand rotate --resume`); 1 error (nothing changed).
 - The old key keeps working for the grace period (default 3 days; 7 days for sites that don't show last use).
   `keystand rotate --finish` revokes it later. Don't pass `--grace` unless the user asked.
-  Never rotate the token creator (`keystand-creator`, `keystand-creator-<profile>`, `keystand-token-creator`).
+  Never rotate the token creator (`ks-cf-N`, or the older `keystand-creator…` / `keystand-token-creator`).
 
 ## Several keys at once
 Before a batch of gets (a new project, a bare `keystand get`, a list of env vars), run `keystand plan <sites or VARs> --json`

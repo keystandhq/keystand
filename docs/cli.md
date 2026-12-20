@@ -247,11 +247,12 @@ keystand get cloudflare --creator [--account LOGIN|ACCOUNT] [--profile P] [--pas
                                      # step 1: Keystand's token creator (User > API Tokens > Edit), one per Cloudflare
                                      # login, as CLOUDFLARE_TOKEN_CREATOR (never CLOUDFLARE_API_TOKEN, so an app never
                                      # picks it up); records its account ids (a creator that can't list them: read
-                                     # from dash.cloudflare.com in its Chrome profile). `--label
-                                     # keystand-creator` is an alias of --creator. One creator per login / Chrome
+                                     # from dash.cloudflare.com in its Chrome profile). A creator
+                                     # label as --label is an alias of --creator. One creator per login / Chrome
                                      # profile: --profile and --account pick it (strict, both steps). Its label:
-                                     # keystand-creator, or keystand-creator-<profile> for another login (never an
-                                     # email or id); older keystand-token-creator ones keep working
+                                     # ks-cf-1, ks-cf-2, ... (the next free index; the login is in the ledger, not
+                                     # the name); older keystand-creator[-<profile>] / keystand-token-creator ones
+                                     # keep working
 keystand get cloudflare [--preset wrangler | --perm p,...] [--scope account=,zone=,ttl=,ip=] [--label L]
                        [--account LOGIN|ACCOUNT]
                                      # step 2, through the API (no browser). No creator for that login: needs_human,

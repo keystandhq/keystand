@@ -49,9 +49,9 @@ No event is sent before that notice has been shown. With telemetry off, or if yo
 One event per command run, for these commands only: get, revoke, rotate, signin, sync, init, up, doctor, list, check,
 import, copy, learn, heal, match, resolve, forget, discover, link, track, replace, identify, adopt, facts, label, perms,
 where, stores, profiles, info, pair, session, readkey, save, feed, recipe, cloudflare, ledger, add, plan, dry-run,
-terms, setup, tour, consent, update, settings, start, stop, autostart, teardown, sites, recipes, unstick. Nothing for
-`serve`, `mcp`, `telemetry`, help, or the commands that drive a browser tab for an agent (`open`, `click`, `fill` and
-the like).
+terms, setup, tour, consent, update, settings, start, stop, autostart, teardown, sites, recipes, unstick, search.
+Nothing for `serve`, `mcp`, `telemetry`, help, or the commands that drive a browser tab for an agent (`open`, `click`,
+`fill` and the like).
 
 The event goes out however the command ends. One that crashes has the code `exception`, one that waited too long has
 `timeout`, and one you stopped with Ctrl-C, or backed out of by saying no to the consent question, has `cancelled`.

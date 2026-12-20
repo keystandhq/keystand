@@ -64,7 +64,9 @@ Choosing 2 or 3 continues:
 Playwright Extension: checking Chrome profile "Default"... not found.
 Install it: https://chromewebstore.google.com/detail/playwright-extension/mmlmfjhmonkocbjadbfplnigmagldckm
 Press Enter when it is installed (s to skip):
-Open the extension, copy its token, paste it here (nothing shows):
+Keystand needs the Playwright Extension's token.
+In Chrome: puzzle-piece icon > Playwright Extension > Copy (the button next to the token).
+Or paste the token here and press Enter (it won't show):
 Connecting... connected (3 tabs). The token is in the OS vault (macOS Keychain, Windows Credential Manager, `secret-tool` on Linux); Keystand never prints it.
 Browser: playwright (Chrome profile Default).  Change it any time: keystand pair playwright | keystand settings set browser keystand
 ```
@@ -73,7 +75,7 @@ The same step is `keystand pair playwright [--profile Default]` for people who s
 `keystand pair <code>`:
 
 ```
-keystand pair playwright           pair the Playwright Extension (token prompt, connection test, token saved in the OS vault)
+keystand pair playwright           pair the Playwright Extension (your Copy click or a paste, connection test, token saved)
 keystand pair list                 both kinds: "keystand  Default  engine 12" / "playwright  Default  token stored"
 keystand pair revoke playwright    forget the token (the extension can also regenerate it)
 ```

@@ -546,7 +546,7 @@ usage:
   keystand recipe bundle [--out dist] [--include-drafts] [--version YYYYMMDDHHMM] [--commit SHA]
   keystand get <site> --creator [--paste]   step 1 for a site minted through its own API (recipe apiMint; today: cloudflare):
                           make or check its master key (the browser; --paste: a person at a terminal), kept in the project's stores
-  keystand get cloudflare --creator [--account LOGIN] [--profile P] [--paste]   step 1: the token creator (one per login; label keystand-creator[-<profile>]), as CLOUDFLARE_TOKEN_CREATOR
+  keystand get cloudflare --creator [--account LOGIN] [--profile P] [--paste]   step 1: the token creator (one per login; label ks-cf-N), as CLOUDFLARE_TOKEN_CREATOR
   keystand get cloudflare [--preset wrangler | --perm p] [--scope k=v] [--account LOGIN]   step 2, through the API (no browser);
                           no --perm: the wrangler preset (+ CLOUDFLARE_ACCOUNT_ID); no creator yet: needs_human with step 1
   keystand cloudflare ids [--account LOGIN] [--json]   the account ids Keystand can find; what the creator can read; pass ids with --scope account=ID zone=ID
