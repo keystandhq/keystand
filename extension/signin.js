@@ -1320,7 +1320,8 @@ function signInPage(arg) {
     if (!(pol.sign_in && pol.sign_up)) return stop("sso", "policy");
     if (tried.signupLink) return stop("sso", "sso-no-effect");
     if (signupPage) return { route: "signup-link", outcome: "clicked", fallback: true };
-    const words = /^(sign ?up( (for )?free| now)?|create (an? |your )?(free )?(new )?account|register( now)?|get started( (for )?free)?|start (for )?free|don['\u2019]t have an account\??)$/i;
+    // the whole question can be the link (LLM Gateway, 2026-12-20: "Don't have an account? Sign up" is one <a>)
+    const words = /^((don['\u2019]t|do not) have an account\?? ?)?(sign ?up( (for )?free| now)?|create (an? |your )?(free )?(new )?account|register( now)?|get started( (for )?free)?|start (for )?free)$|^(don['\u2019]t|do not) have an account\??$/i;
     const to = (x) => {
       try {
         const u = new URL(x.getAttribute("href"), url);
