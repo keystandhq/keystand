@@ -2481,6 +2481,17 @@
         "https://docs.shadeform.ai/api-reference/authentication",
         "recipes/shadeform.json (key made and revoked in a 1.0.60 rehearsal)"
       ]
+    },
+    "ionet": {
+      "domains": [
+        "io.net",
+        "intelligence.io.solutions"
+      ],
+      "reviewed": "2026-12-20",
+      "evidence": [
+        "https://io.net/docs/guides/intelligence/io-intelligence",
+        "recipes/ionet.json (key made with keystand get and revoked from the row menu in a 1.0.61 rehearsal)"
+      ]
     }
   }
 }

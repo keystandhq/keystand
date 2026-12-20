@@ -144,7 +144,8 @@ test("urlKind agrees with every labelled address from real runs (tests/fixtures/
 // recipes that start on their sign-in or sign-up page on purpose (the old login patterns read it as one too; a sign-up
 // page is "login" by design, see braintrust /signup in fixtures/page-kinds.json). nylas: /login bounces a new account,
 // so it starts on /register. llmgateway: Google on /login refuses a new account, so it starts on /signup.
-const START_AT_LOGIN = ["comet https://www.comet.com/login?from=llm", "nylas https://dashboard-v3.nylas.com/register", "llmgateway https://llmgateway.io/signup", "prefect https://app.prefect.cloud/auth/sign-in"];
+// ionet: signed in, the keys page alone lands on cloud.io.net's dashboard, so it starts at /login?r=/ai/api-keys.
+const START_AT_LOGIN = ["comet https://www.comet.com/login?from=llm", "nylas https://dashboard-v3.nylas.com/register", "llmgateway https://llmgateway.io/signup", "prefect https://app.prefect.cloud/auth/sign-in", "ionet https://ai.io.net/login?r=%2Fai%2Fapi-keys"];
 test("no recipe's own start or keys page reads as anything but the app (no false sign-in or setup pages)", (t) => {
   const dir = path.join(__dirname, "..", "recipes");
   if (!fs.existsSync(dir)) return t.skip("recipes/ not fetched (deno task recipes)");
