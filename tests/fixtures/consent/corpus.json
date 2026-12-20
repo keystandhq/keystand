@@ -1882,6 +1882,75 @@
    "reconstructed": true
   },
   {
+   "id": "bitrise-username",
+   "site": "bitrise.io",
+   "source": "sign-up after Google, /users/sign-up/finalize (2026-12-20)",
+   "check": "field",
+   "words": [
+    "user[username]",
+    "Username"
+   ],
+   "asks": "username",
+   "who": "email-name",
+   "guide": "allow",
+   "why": "a username made from the account's email local part: not personal data"
+  },
+  {
+   "id": "signin-username-or-email",
+   "site": "generic",
+   "source": "sign-in form identifier",
+   "check": "field",
+   "words": [
+    "Username or email"
+   ],
+   "asks": null,
+   "who": "anyone",
+   "guide": "allow",
+   "why": "the sign-in identifier asks the email, never a username to make up"
+  },
+  {
+   "id": "clearml-job-type",
+   "site": "clear.ml",
+   "source": "recordings/muse/app.clear.ml 2026-12-19",
+   "check": "field",
+   "words": [
+    "job type",
+    "Job type"
+   ],
+   "asks": "role",
+   "who": "generic",
+   "guide": "allow",
+   "why": "a role question gets a generic answer"
+  },
+  {
+   "id": "clearml-ml-interest",
+   "site": "clear.ml",
+   "source": "recordings/muse/app.clear.ml 2026-12-19",
+   "check": "field",
+   "words": [
+    "what kind of machine learning are you interested in",
+    "What kind of machine learning are you interested in?"
+   ],
+   "asks": "survey",
+   "who": "generic",
+   "guide": "allow",
+   "why": "a survey question gets a generic answer"
+  },
+  {
+   "id": "clearml-project-stage",
+   "site": "clear.ml",
+   "source": "recordings/muse/app.clear.ml 2026-12-19",
+   "check": "field",
+   "words": [
+    "what stage is your project or product at",
+    "What stage is your project or product at?"
+   ],
+   "asks": "survey",
+   "who": "generic",
+   "guide": "allow",
+   "why": "a survey question gets a generic answer"
+  },
+  {
    "id": "vercel-phone",
    "site": "vercel.com",
    "source": "ROUTING.md (asks for a phone number)",

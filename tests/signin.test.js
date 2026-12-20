@@ -1713,3 +1713,183 @@ test("Atlas Cloud: a terms box named by aria-labelledby (label holds only the st
   const mk = run(atlas({ words: "marketing emails and Terms" }), LOGIN, { providers: ["google"] });
   assert.ok(!mk.clicks.includes("agree"));
 });
+
+// Bitrise (2026-12-20): after Google, /users/sign-up/finalize asks a REQUIRED Username beside a terms box. A username is
+// not personal data: it is made from the email's local part (+tag cut, dots dropped, lowercased), the terms box is ticked
+// only with accept_terms, and a username the site says is taken stops (never a second guess).
+const FINALIZE = "https://app.example.com/users/sign-up/finalize";
+const bitrise = (o = {}) => ["body", ["h1", "Almost there"],
+  ["form",
+    ["div", ["label", { for: "user" }, "Username"], ["input", { type: "text", id: "user", name: "user[username]", required: "", ...(o.value ? { value: o.value } : {}), ...(o.attrs || {}) }],
+      ...(o.error ? [["span", { class: "error" }, o.error]] : [])],
+    ...(o.extra || []),
+    ["div", ["input", { type: "checkbox", id: "tos", required: "" }], ["label", { for: "tos" }, "I agree to the ", ["a", { href: "/terms" }, "Terms of Service"]]],
+    ["button", { id: "go", type: "submit" }, "Create account"]]];
+
+test("Bitrise-like finalize form: a required username from the email, the terms box ticked with accept_terms, one press", () => {
+  const { res, clicks, doc } = run(bitrise(), FINALIZE, { signup: true, tried: { sso: true } });
+  assert.strictEqual(res.route, "terms", JSON.stringify(res));
+  assert.strictEqual(res.outcome, "clicked");
+  assert.strictEqual(res.termsUrl, "https://app.example.com/terms");
+  assert.deepStrictEqual(clicks, ["tos", "go"]);
+  assert.strictEqual(doc.querySelector("#user").value, "agentuser", "agent.user@… -> agentuser, never a person name");
+  // a +tag is cut, dots dropped, case lowered; only letters, digits, hyphen and underscore stay
+  const tagged = run(bitrise(), FINALIZE, { signup: true, tried: { sso: true }, profile: "Jane.Doe+keys@example.com" });
+  assert.strictEqual(tagged.doc.querySelector("#user").value, "janedoe");
+  // too short, over its maxlength, or outside its pattern: stopped, nothing typed, nothing ticked
+  for (const [k, arg, attrs] of [["short", { profile: "jd@example.com" }, {}], ["maxlength", {}, { maxlength: "5" }], ["pattern", {}, { pattern: "[0-9]+" }]]) {
+    const r = run(bitrise({ attrs }), FINALIZE, { signup: true, tried: { sso: true }, ...arg });
+    assert.deepStrictEqual(r.res, { route: "terms", outcome: "stopped", reason: "signup-form" }, k);
+    assert.deepStrictEqual(r.clicks, [], k);
+    assert.strictEqual(r.doc.querySelector("#user").value, "", k);
+  }
+  // a field marked by autocomplete=username alone, on the no-terms-box route after the provider, is filled the same way
+  const bare = run(nowall(["input", { type: "text", id: "h", autocomplete: "username", required: "" }]), REGISTER, { signup: true, tried: { sso: true } });
+  assert.deepStrictEqual(bare.res, { route: "onboarding", outcome: "clicked", filled: 1 });
+  assert.strictEqual(bare.doc.querySelector("#h").value, "agentuser");
+});
+
+test("Bitrise-like form: a taken username stops, accept_terms off stops, a hard-limit field stops; nothing ticked", () => {
+  // the site says the name we typed is taken: stop, no second name, no press
+  const taken = run(bitrise({ value: "agentuser", error: "Username has already been taken" }), FINALIZE, { signup: true, tried: { sso: true } });
+  assert.deepStrictEqual(taken.res, { route: "terms", outcome: "stopped", reason: "signup-form" });
+  assert.deepStrictEqual(taken.clicks, []);
+  assert.strictEqual(taken.doc.querySelector("#tos").checked, false);
+  const invalid = run(bitrise({ value: "agentuser", attrs: { "aria-invalid": "true" } }), FINALIZE, { signup: true, tried: { sso: true } });
+  assert.strictEqual(invalid.res.reason, "signup-form");
+  // and on the no-terms-box route
+  const takenToo = run(nowall(["div", ["label", { for: "h" }, "Username"], ["input", { type: "text", id: "h", value: "agentuser" }], ["span", "That username is not available"]]),
+    REGISTER, { signup: true, tried: { sso: true } });
+  assert.deepStrictEqual(takenToo.res, { route: "onboarding", outcome: "stopped", reason: "signup-form" });
+  assert.deepStrictEqual(takenToo.clicks, []);
+  // accept_terms off: the terms box is never ticked and the username never typed
+  const pol = run(bitrise(), FINALIZE, { signup: true, tried: { sso: true }, policy: { ...ALL, accept_terms: false } });
+  assert.deepStrictEqual(pol.res, { route: "terms", outcome: "stopped", reason: "policy" });
+  assert.deepStrictEqual(pol.clicks, []);
+  assert.strictEqual(pol.doc.querySelector("#user").value, "");
+  // sign_up off: the same
+  assert.deepStrictEqual(run(bitrise(), FINALIZE, { signup: true, tried: { sso: true }, policy: DEFAULTS }).clicks, []);
+  // a password, phone, birth date or address beside the username: stopped, nothing typed or ticked
+  const bad = {
+    password: ["input", { type: "password", autocomplete: "new-password" }],
+    phone: field("Phone number", { name: "phone", required: "" }),
+    phoneType: ["input", { type: "tel", "aria-label": "Mobile" }],
+    birth: field("Date of birth", { name: "dob", required: "" }),
+    address: field("Street address", { name: "street", required: "" }),
+  };
+  for (const [k, f] of Object.entries(bad)) {
+    const r = run(bitrise({ extra: [f] }), FINALIZE, { signup: true, tried: { sso: true } });
+    assert.strictEqual(r.res.outcome, "stopped", k);
+    assert.deepStrictEqual(r.clicks, [], k);
+    assert.strictEqual(r.doc.querySelector("#tos").checked, false, k);
+  }
+  // and beside a username on the no-terms-box route
+  for (const [k, f] of Object.entries({ ...bad, dateInput: ["input", { type: "date", "aria-label": "Birthday" }] })) {
+    const r = run(nowall(field("Username", { id: "h" }), f), REGISTER, { signup: true, tried: { sso: true } });
+    assert.strictEqual(r.res.outcome, "stopped", k);
+    assert.deepStrictEqual(r.clicks, [], k);
+    assert.strictEqual(r.doc.querySelector("#h").value, "", k);
+  }
+});
+
+// ClearML (2026-12-20): after Google, /login/signup (under the login pages) asks Company / Institution name and three
+// Angular Material menus (job type, ML interest, project stage), then SIGN UP, under "By proceeding with registration,
+// you ... agree to ClearML's Privacy Policy and Terms of Use". A drawn menu takes two looks: open it, pick its option.
+const CLEAR = "https://app.example.com/login/signup";
+const menu = (id, q, o = {}) => ["div",
+  ["span", { id: `${id}-label` }, q],
+  ["div", { role: "combobox", id, "aria-labelledby": `${id}-label`, "aria-required": "true", placeholder: "Please select", "aria-controls": `${id}-panel`,
+    ...(o.open ? { "aria-expanded": "true" } : { "aria-expanded": "false" }) }, ["span", o.chosen || "Please select"]],
+  ...(o.open ? [["div", { role: "listbox", id: `${id}-panel` }, ...o.options.map((t, i) => ["div", { role: "option", id: `${id}-opt${i}` }, t])]] : [])];
+const JOBS = ["Data Scientist", "ML Engineer", "Researcher", "Student", "Other"];
+const KINDS = ["Computer Vision", "NLP", "Other (please specify)"];
+const STAGES = ["Idea", "I'm just learning / basic research", "POC", "Production"];
+const clearml = (o = {}) => ["body",
+  ["form",
+    ["div", ["label", { for: "company" }, "Company / Institution name"], ["input", { type: "text", id: "company", name: "company", required: "", ...(o.company ? { value: o.company } : {}) }]],
+    menu("job_type", "Job type", o.job || {}),
+    menu("ml_kind", "What kind of machine learning are you interested in?", o.kind || {}),
+    menu("stage", "What stage is your project or product at?", o.stage || {}),
+    ...(o.extra || []),
+    ["button", { id: "app_submit_signup", type: "submit" }, "SIGN UP"]],
+  ["p", "By proceeding with registration, you acknowledge that you have read and agree to ClearML's ", ["a", { href: "/legal/privacy" }, "Privacy Policy"], " and ", ["a", { href: "/legal/terms" }, "Terms of Use"], "."]];
+const AFTER = { signup: true, tried: { sso: true } };
+
+test("ClearML-like form: company typed, each drawn menu opened then its generic option picked, then SIGN UP with terms", () => {
+  // look 1: Company typed, the first empty menu opened; nothing submitted
+  const one = run(clearml(), CLEAR, AFTER);
+  assert.deepStrictEqual(one.res, { route: "onboarding", outcome: "clicked", filled: 0, opened: true });
+  assert.deepStrictEqual(one.clicks, ["job_type"]);
+  assert.strictEqual(one.doc.querySelector("#company").value, "Independent");
+  // look 2: the job menu open: its engineer option (no Developer offered), never "Other" first
+  const two = run(clearml({ company: "Independent", job: { open: true, options: JOBS } }), CLEAR, { ...AFTER, tried: { sso: true, onboard: 1 } });
+  assert.deepStrictEqual(two.res, { route: "onboarding", outcome: "clicked", filled: 1, picked: true });
+  // (the test page records a click on every element it bubbles through: the list's own entry is that echo)
+  const picked = (r) => r.clicks.filter((c) => !/-panel$/.test(c));
+  assert.deepStrictEqual(picked(two), ["job_type-opt1"]);
+  // the interest menu: no known generic choice, so its first neutral one; never "Other (please specify)"
+  const three = run(clearml({ company: "Independent", job: { chosen: "ML Engineer" }, kind: { open: true, options: ["Other (please specify)", ...KINDS.slice(0, 2)] } }), CLEAR, AFTER);
+  assert.deepStrictEqual(picked(three), ["ml_kind-opt1"]);
+  // the stage menu: "just learning"
+  const four = run(clearml({ company: "Independent", job: { chosen: "ML Engineer" }, kind: { chosen: "Computer Vision" }, stage: { open: true, options: STAGES } }), CLEAR, AFTER);
+  assert.deepStrictEqual(picked(four), ["stage-opt1"]);
+  // last look: everything answered, SIGN UP once, the terms sentence recorded
+  const done = run(clearml({ company: "Independent", job: { chosen: "ML Engineer" }, kind: { chosen: "Computer Vision" }, stage: { chosen: STAGES[1] } }), CLEAR, AFTER);
+  assert.deepStrictEqual(done.res, { route: "onboarding", outcome: "clicked", filled: 0, terms: true, termsUrl: "https://app.example.com/legal/terms" });
+  assert.deepStrictEqual(done.clicks, ["app_submit_signup"]);
+  // a menu offering only "Other, please specify": no generic choice, stopped
+  const typedOnly = run(clearml({ company: "Independent", job: { open: true, options: ["Other, please specify"] } }), CLEAR, AFTER);
+  assert.deepStrictEqual(typedOnly.res, { route: "onboarding", outcome: "stopped", reason: "signup-form" });
+  assert.deepStrictEqual(typedOnly.clicks, []);
+  // accept_terms off: the terms sentence stops it before anything is typed or opened
+  const pol = run(clearml(), CLEAR, { ...AFTER, policy: { ...ALL, accept_terms: false } });
+  assert.deepStrictEqual(pol.res, { route: "terms", outcome: "stopped", reason: "policy" });
+  assert.deepStrictEqual(pol.clicks, []);
+  assert.strictEqual(pol.doc.querySelector("#company").value, "");
+  // sign_up off: nothing
+  assert.deepStrictEqual(run(clearml(), CLEAR, { ...AFTER, policy: DEFAULTS }).res, { route: "onboarding", outcome: "stopped", reason: "policy" });
+  // a required menu with an unknown question, or one that asks a country: stopped
+  for (const q of ["Preferred region", "Country of residence"]) {
+    const r = run(clearml({ extra: [menu("x", q)] }), CLEAR, AFTER);
+    assert.deepStrictEqual(r.res, { route: "onboarding", outcome: "stopped", reason: "signup-form" }, q);
+    assert.deepStrictEqual(r.clicks, [], q);
+  }
+  // bounded: two looks per menu on top of the usual four
+  assert.strictEqual(run(clearml(), CLEAR, { ...AFTER, tried: { sso: true, onboard: 10 } }).res.reason, "too-many-steps");
+});
+
+test("ClearML-like form as native selects and radio groups: generic options chosen, unknown required choice stops", () => {
+  const sel = (id, q, opts, attrs = {}) => ["div", ["label", { for: id }, q], ["select", { id, ...attrs }, ["option", { value: "" }, "Please select"], ...opts.map((t) => ["option", { value: t }, t])]];
+  const page = (...more) => nowall(field("Company / Institution name", { id: "co", required: "" }),
+    sel("job", "Job type", ["Data Scientist", "Software Developer", "Other"], { required: "" }),
+    sel("kind", "What kind of machine learning are you interested in?", ["Other (please specify)", "Computer Vision", "NLP"], { required: "" }),
+    sel("stage", "What stage is your project or product at?", STAGES, { required: "" }), ...more);
+  const r = run(page(), REGISTER, AFTER);
+  assert.strictEqual(r.res.outcome, "clicked", JSON.stringify(r.res));
+  assert.deepStrictEqual(r.clicks, ["go"]);
+  assert.deepStrictEqual(["co", "job", "kind", "stage"].map((i) => r.doc.querySelector("#" + i).value),
+    ["Independent", "Software Developer", "Computer Vision", "I'm just learning / basic research"]);
+  // radio groups: by a fieldset legend, and a drawn role=radiogroup named by aria-label
+  const radios = run(nowall(
+    ["fieldset", ["legend", "What is your job type?"],
+      ["label", ["input", { type: "radio", name: "job", id: "r-student", required: "" }], "Student"],
+      ["label", ["input", { type: "radio", name: "job", id: "r-dev", required: "" }], "Developer"],
+      ["label", ["input", { type: "radio", name: "job", id: "r-other", required: "" }], "Other"]],
+    ["div", { role: "radiogroup", "aria-label": "What stage is your project at?", "aria-required": "true" },
+      ["div", { role: "radio", "aria-checked": "false", id: "s-prod" }, "Production"],
+      ["div", { role: "radio", "aria-checked": "false", id: "s-learn" }, "Just learning"]]), REGISTER, AFTER);
+  assert.strictEqual(radios.res.outcome, "clicked", JSON.stringify(radios.res));
+  // (the test page records a click on every element it bubbles through: the radiogroup's own entry is that echo)
+  assert.deepStrictEqual(radios.clicks.filter((c) => c !== "What stage is your project at?"), ["r-dev", "s-learn", "go"]);
+  assert.strictEqual(radios.doc.querySelector("#r-dev").checked, true);
+  // a required radio group with an unknown question: stopped, nothing chosen
+  const unknown = run(page(["fieldset", ["legend", "Favourite colour"],
+    ["label", ["input", { type: "radio", name: "c", id: "c1", required: "" }], "Red"], ["label", ["input", { type: "radio", name: "c", id: "c2", required: "" }], "Blue"]]), REGISTER, AFTER);
+  assert.deepStrictEqual(unknown.res, { route: "onboarding", outcome: "stopped", reason: "signup-form" });
+  assert.deepStrictEqual(unknown.clicks, []);
+  assert.strictEqual(unknown.doc.querySelector("#co").value, "");
+  // a required select with no known generic answer: stopped
+  assert.strictEqual(run(page(sel("reg", "Preferred region", ["EU", "US"], { required: "" })), REGISTER, AFTER).res.reason, "signup-form");
+  // the ClearML address under /login is still a sign-up by its URL; a plain /login page is not
+  assert.strictEqual(run(page(), "https://app.example.com/login/signup", AFTER).res.outcome, "clicked");
+});
