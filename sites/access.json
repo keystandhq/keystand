@@ -6008,6 +6008,45 @@
           "result": "Keystand (1.0.64 rehearsal, local recipe) signed up with Google, skipped the setup questions, accepted the Inference API Terms, made an API key and deleted it"
         }
       ]
+    },
+    "kernel": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to Google in the paired Chrome."
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-20",
+          "result": "Keystand (1.0.65 rehearsal, local recipe) signed up with Google, made an API key (identity federation panel: Continue with an API key) and deleted it"
+        }
+      ]
+    },
+    "dovetail": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to Google in the paired Chrome.",
+        "Sign-up not exercised: the rehearsal account already had a workspace."
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-20",
+          "result": "Keystand (1.0.65 rehearsal, local recipe) signed in with Google to an existing workspace, made a personal API key and deleted it"
+        }
+      ]
     }
   }
 }

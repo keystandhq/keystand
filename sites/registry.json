@@ -2523,6 +2523,26 @@
         "https://docs.aiand.com/organizations/api-keys/",
         "recipes/aiand.json (key made and revoked in a 1.0.64 rehearsal, 2026-12-20)"
       ]
+    },
+    "kernel": {
+      "domains": [
+        "onkernel.com"
+      ],
+      "reviewed": "2026-12-20",
+      "evidence": [
+        "https://www.kernel.sh/docs/info/api-keys",
+        "recipes/kernel.json (key made and revoked in a 1.0.65 rehearsal)"
+      ]
+    },
+    "dovetail": {
+      "domains": [
+        "dovetail.com"
+      ],
+      "reviewed": "2026-12-20",
+      "evidence": [
+        "https://developers.dovetail.com/docs/authorization",
+        "recipes/dovetail.json (key made and revoked in a 1.0.65 rehearsal)"
+      ]
     }
   }
 }
