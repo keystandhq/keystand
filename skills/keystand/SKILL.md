@@ -42,7 +42,7 @@ plain words:
    passkeys or authenticator codes, or give real personal data.
 4. You never see a key value: keys go to their stores, you get the variable name.
 5. Pairing Chrome is their own step, one of two ways: the Keystand extension (recommended; they add it from the
-   Chrome Web Store, steps at https://keystand.dev/setup/, then `keystand pair <the 6-digit code its popup shows>`) or
+   Chrome Web Store, steps at https://keystand.dev/setup/, then `keystand pair <the 6-digit code in the Keystand extension's popup>`) or
    Microsoft's Playwright Extension (macOS and Windows; you may run `keystand pair playwright` and explain it, they
    press Copy). `keystand setup --yes` takes the Keystand extension, like Enter at setup's "Which way" question, and
    prints both ways with the pair command for each.

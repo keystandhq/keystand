@@ -22,7 +22,7 @@ Keystand setup
 
 2/4  Which way should Keystand drive your Chrome?
 
-     1  Keystand extension: recommended; acts only on the sites in recipes (a few newer revoke modes need 2)
+     1  Keystand extension: recommended; acts only on the sites in recipes (a few sites can only delete keys with 2)
      2  Playwright Extension: Microsoft's; its token can control your whole Chrome profile
      Press Enter for the Keystand extension, or type 2:
 
@@ -45,7 +45,7 @@ Keystand setup
 Anonymous usage stats are on. Turn off: keystand settings set anonymous_telemetry off
 
 … Not finished yet: Chrome still needs the Keystand extension
-Next: add it from the Chrome Web Store (steps: https://keystand.dev/setup/), then keystand pair <the 6-digit code its popup shows>
+Next: add it from the Chrome Web Store (steps: https://keystand.dev/setup/), then keystand pair <the 6-digit code in the Keystand extension's popup>
 ```
 
 With 2 it ends `… Not finished yet: Chrome still has to be paired` and `Next: keystand pair playwright`.
@@ -112,9 +112,9 @@ with nothing paired, both ways to drive Chrome, each with how to get it and its 
   Keystand drives your Chrome one of two ways. Pick one:
     1. Keystand extension (recommended; it can only act on the sites in recipes and has the narrowest access to Chrome; some newer revoke modes run only on Playwright)
        Get it: add it to Chrome from the Chrome Web Store (steps: https://keystand.dev/setup/)
-       Then:   keystand pair <the 6-digit code its popup shows>
+       Then:   keystand pair <the 6-digit code in the Keystand extension's popup>
     2. Playwright Extension (Microsoft's; the token it gives can control your whole Chrome profile)
-       Get it: add it to Chrome from https://chromewebstore.google.com/detail/playwright-extension/mmlmfjhmonkocbjadbfplnigmagldckm (or let the pair command open that page)
+       Get it: add it to Chrome from https://chromewebstore.google.com/detail/playwright-extension/mmlmfjhmonkocbjadbfplnigmagldckm
        Then:   keystand pair playwright   (then click Copy in Chrome, or paste the token)
 ```
 

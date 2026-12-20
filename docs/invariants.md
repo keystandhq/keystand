@@ -461,7 +461,7 @@ recipe, feed, email, telemetry or another account can answer one is a real bug.
   3. what Keystand never does: type or read passwords, solve CAPTCHAs, pay or pick a paid plan, take phone/SMS codes,
      passkeys or authenticator codes, or give real personal data;
   4. the agent never sees a key value: keys go to the stores, the agent gets the variable name;
-  5. pairing Chrome is the user's own step: the 6-digit code from the Keystand extension's popup, or their Copy click
+  5. pairing Chrome is the user's own step: the 6-digit code in the Keystand extension's popup, or their Copy click
      for the Playwright token.
 
   At a terminal the answer is typed as before. With no terminal the agent answers with `--yes` (`keystand consent

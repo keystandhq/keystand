@@ -17,6 +17,7 @@ import { pyMatch, SITE_RE } from "../core/patterns.ts";
 import { ConfigError } from "../core/config.ts";
 import { InvalidIdent } from "../core/idents.ts";
 import { forAgent, human, result } from "../core/result.ts";
+import { pairNext } from "./chromes.ts";
 import { exportJson, importJson, ledgerStatus } from "../core/db.ts";
 import { resolveRecipe, userRecipeProblem } from "../core/resolve.ts";
 import { browserIsPlaywright, closeFlow, flowFor } from "../helper/phase4.ts";
@@ -347,6 +348,17 @@ export async function requestGet(c: Ctx, fl: Flow, site: string, o: Obj, quiet: 
   let res: Obj = result("error", { site, error: String(r.error ?? st) });
   if (st === 409 || st === 504) {
     res = result("needs_human", { site, human: human(String(r.error ?? st), `keystand get ${site}`) });
+  }
+  // Keystand isn't set up here yet: the step is setup or pairing, never an approval (reason says which)
+  if (st === 409 && (r.reason === "no_consent" || r.reason === "not_paired")) {
+    res = result("needs_human", {
+      site,
+      human: human(
+        String(r.error),
+        r.reason === "no_consent" ? "keystand setup" : pairNext(Deno.build.os),
+      ),
+    });
+    res.reason = r.reason;
   }
   if (st === 403 && r.approved === false) { // a new key waits for the human (mint_approval); nothing was made
     res = result("needs_human", {

@@ -302,7 +302,7 @@ keystand rowclick <siteKeyId> "<text>" [--confirm text|NONE] [--name KEYNAME]   
 keystand openlink "<text>" | tabs | closetabs [hosts] | tidytabs | clear   # the session's domains only
 keystand save <site> [--var V]         # write your own recipe from the learn session (= learn finish)
 keystand pair <code> | pair list | pair revoke <profile|--all>   # pair the extension with this helper: <code> is
-                                     # the 6-digit code the Keystand setup page (or the Keystand popup) shows;
+                                     # the 6-digit code in the Keystand extension's popup (or its setup page);
                                      # `pair` / `pair list` with nothing paired lists both ways (this one and
                                      # `pair playwright`), how to get each, and both pair commands
 keystand signin [--route sso|email|autofill|auto] [--email-from S]   # sign in on the session tab (policy-gated)

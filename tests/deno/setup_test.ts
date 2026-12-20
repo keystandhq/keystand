@@ -6,7 +6,14 @@ import { allowTestRoots, deadPort, fakeTools, tempHome, tsCli } from "./_helpers
 import type { Term } from "../../src/cli/settings.ts";
 import { HelperDown } from "../../src/cli/next.ts";
 import { AGENT_SETUP_CHECKLIST } from "../../src/cli/consent.ts";
-import { chromeWayLines, PAIR_EXT_CMD, PAIR_PW_CMD, PW_STORE_URL } from "../../src/cli/chromes.ts";
+import {
+  chromeWayLines,
+  KEYSTAND_STORE_URL,
+  PAIR_EXT_CMD,
+  PAIR_PW_CMD,
+  pairNext,
+  PW_STORE_URL,
+} from "../../src/cli/chromes.ts";
 import {
   BACKUP_SUFFIX,
   cmdSetup,
@@ -242,8 +249,10 @@ Deno.test(
     assertEquals(code, 0, w.outs.join("\n"));
     assertEquals(asked, [], "nothing asked");
     const text = w.outs.join("\n");
-    const first = w.outs.findIndex((l) => l.includes("first tell them"));
+    // the checklist comes first, before anything recorded, and says this run is the agent answering
+    const first = w.outs.findIndex((l) => l.includes("so you are answering for the user"));
     assert(first === 0, text);
+    assert(first < w.outs.findIndex((l) => l.startsWith("Consent: recorded")), text);
     for (const [i, l] of AGENT_SETUP_CHECKLIST.entries()) assert(text.includes(`${i + 1}. ${l}`), l);
     const consents = JSON.parse(await Deno.readTextFile(`${w.kr}/consents.json`)).consents;
     assertEquals(consents.map((r: Obj) => [r.profile, r.answeredBy]), [["terminal", "agent"]]);
@@ -303,7 +312,8 @@ Deno.test("setup at a terminal, user scope: yes adds exactly our rule (never key
   await Deno.writeTextFile(`${w.home}/.claude/settings.json`, '{\n  "model": "opus"\n}\n');
   const t = term(true, [["n to skip", "n"]]);
   const which = (n: string) => Promise.resolve(n === "keystand-py" ? "/usr/local/bin/keystand-py" : null);
-  assertEquals(await cmdSetup(w.c, [], {}, io(w, t, { which })), 0);
+  // Keystand isn't running here: the end says what's left and exits 2
+  assertEquals(await cmdSetup(w.c, [], {}, io(w, t, { which })), 2);
   const s = JSON.parse(await Deno.readTextFile(`${w.home}/.claude/settings.json`));
   assertEquals(s, { model: "opus", permissions: { allow: [RULE] } });
   assertEquals(await Deno.readTextFile(`${w.home}/.claude/settings.json${BACKUP_SUFFIX}`), '{\n  "model": "opus"\n}\n');
@@ -318,7 +328,7 @@ Deno.test("setup at a terminal, user scope: yes adds exactly our rule (never key
   // run again: already allowed, nothing asked about it
   w.outs.length = 0;
   const asked: string[] = [];
-  assertEquals(await cmdSetup(w.c, [], {}, io(w, term(true, [["n to skip", "n"]], asked), { which })), 0);
+  assertEquals(await cmdSetup(w.c, [], {}, io(w, term(true, [["n to skip", "n"]], asked), { which })), 2);
   assert(!w.outs.join("\n").includes("Let Claude Code"), "a step already done is not shown");
   assert(!asked.some((q) => q.includes("Press Enter")), "no question left");
 });
@@ -327,7 +337,7 @@ Deno.test("setup at a terminal: only the user settings, from any folder; n or an
   const w = await world();
   await Deno.mkdir(`${w.proj}/sub`);
   const t = term(true, [["n to skip", "n"]]);
-  assertEquals(await cmdSetup(w.c, [], {}, io(w, t, { cwd: `${w.proj}/sub` })), 0);
+  assertEquals(await cmdSetup(w.c, [], {}, io(w, t, { cwd: `${w.proj}/sub` })), 2);
   assertEquals(JSON.parse(await Deno.readTextFile(`${w.home}/.claude/settings.json`)), {
     permissions: { allow: [RULE] },
   });
@@ -335,7 +345,7 @@ Deno.test("setup at a terminal: only the user settings, from any folder; n or an
   for (const a of ["n", "NO", "what"]) {
     const v = await world();
     const t2 = term(true, [["n to skip", "n"], ["Press Enter for yes", a]]);
-    assertEquals(await cmdSetup(v.c, [], {}, io(v, t2)), 0);
+    assertEquals(await cmdSetup(v.c, [], {}, io(v, t2)), 2);
     assert(!(await exists(`${v.home}/.claude/settings.json`)), a);
   }
 });
@@ -347,7 +357,8 @@ Deno.test("setup: a fresh run at a terminal fits one screen (at most 28 non-empt
   t.ask = (q) => (w.outs.push(q), ask(q)); // the questions are on the screen too
   await cmdSetup(w.c, [], {}, io(w, t, { os: "darwin" }));
   const lines = w.outs.join("\n").split("\n").filter((l) => l.trim());
-  assert(lines.length <= 28, lines.join("\n")); // 25, plus the three lines of the Chrome question
+  // 25, plus the three lines of the Chrome question, plus the two steps left (start Keystand, pair Chrome)
+  assert(lines.length <= 30, lines.join("\n"));
   const text = lines.join("\n");
   for (
     const h of [
@@ -366,7 +377,7 @@ Deno.test("setup: invalid settings.json is refused with a message and the snippe
   const w = await world();
   await Deno.writeTextFile(`${w.home}/.claude/settings.json`, "{oops");
   const t = term(true, [["n to skip", "n"]]);
-  assertEquals(await cmdSetup(w.c, [], {}, io(w, t)), 0);
+  assertEquals(await cmdSetup(w.c, [], {}, io(w, t)), 2);
   assertEquals(await Deno.readTextFile(`${w.home}/.claude/settings.json`), "{oops");
   assert(!(await exists(`${w.home}/.claude/settings.json${BACKUP_SUFFIX}`)));
   const text = w.outs.join("\n");
@@ -377,7 +388,7 @@ Deno.test("setup: invalid settings.json is refused with a message and the snippe
 Deno.test("setup: no Claude Code here (no ~/.claude, no claude on PATH): no question, two steps", async () => {
   const w = await world(false);
   const asked: string[] = [];
-  assertEquals(await cmdSetup(w.c, [], {}, io(w, term(true, [["n to skip", "n"]], asked))), 0);
+  assertEquals(await cmdSetup(w.c, [], {}, io(w, term(true, [["n to skip", "n"]], asked))), 2);
   const text = w.outs.join("\n");
   assert(text.includes("3/3  How much should Keystand"), text);
   assert(!text.includes("Claude Code"), text);
@@ -437,8 +448,16 @@ Deno.test("setup: with no extension and no Playwright on this OS it opens the we
   assertEquals(opened, [], "an agent's shell opens nothing");
   assert(w.outs.join("\n").includes(SETUP_URL), "but it says where the steps are");
   await cmdSetup(w.c, [], {}, io(w, yes(), { open, os: "linux" }));
-  assertEquals(opened, [SETUP_URL]);
-  assert(w.outs.join("\n").includes("Next: follow the steps in the page that just opened"));
+  assertEquals(opened, [KEYSTAND_STORE_URL]);
+  // Keystand isn't running either: both steps are listed, the Chrome one included
+  const said = w.outs.join("\n");
+  assert(said.includes("1. start Keystand: keystand start"), said);
+  assert(
+    said.includes(
+      `2. add the Keystand extension to Chrome (its Chrome Web Store page just opened), then ${PAIR_EXT_CMD}`,
+    ),
+    said,
+  );
   // a Mac goes the Playwright way: nothing opened
   w.outs.length = 0;
   await cmdSetup(w.c, [], {}, io(w, yes(), { open, os: "darwin" }));
@@ -450,7 +469,7 @@ Deno.test("setup: with no extension and no Playwright on this OS it opens the we
       p === "/pair/list" ? { paired: [{ profile: "PROFILE_EMAIL" }], pending: [] } : p === "/profiles" ? [] : {},
     ] as [number, Obj]);
   await cmdSetup(w.c, [], {}, io(w, term(true), { open, call, os: "linux" }));
-  assertEquals(opened, [SETUP_URL]);
+  assertEquals(opened, [KEYSTAND_STORE_URL]);
 });
 
 Deno.test("setup: how much the agent can do is one numbered question, Enter is everything, no second yes", async () => {
@@ -459,8 +478,8 @@ Deno.test("setup: how much the agent can do is one numbered question, Enter is e
     const asked: string[] = [];
     const t = term(true, [["n to skip", "n"]], asked);
     const ask = t.ask;
-    t.ask = (q) => q.includes("Press Enter for 1") ? (asked.push(q), answer) : ask(q);
-    assertEquals(await cmdSetup(w.c, [], {}, io(w, t)), 0);
+    t.ask = (q) => q.includes("Press Enter for 1, or type 2 or 3") ? (asked.push(q), answer) : ask(q);
+    assertEquals(await cmdSetup(w.c, [], {}, io(w, t)), 2); // Keystand isn't running here
     assert(!asked.some((q) => /type yes|telemetry/i.test(q)), asked.join("\n"));
     const cfg = JSON.parse(await Deno.readTextFile(`${w.kr}/config.json`).catch(() => "{}"));
     return { w, policy: cfg.policy ?? {} };
@@ -490,7 +509,7 @@ Deno.test("setup: how much the agent can do is one numbered question, Enter is e
   // answered once: running setup again never asks, so a stray Enter can't loosen it
   const asked: string[] = [];
   await cmdSetup(some.w.c, [], {}, io(some.w, term(true, [["n to skip", "n"]], asked)));
-  assert(!asked.some((q) => q.includes("Press Enter for 1")));
+  assert(!asked.some((q) => q.includes("Press Enter for 1, or type 2 or 3")));
   const after = JSON.parse(await Deno.readTextFile(`${some.w.kr}/config.json`));
   assertEquals(after.policy.revoke_approval, "popup");
 });
@@ -501,7 +520,7 @@ Deno.test("setup: which way drives Chrome is one question on macOS and Windows, 
     const asked: string[] = [];
     const t = term(true, [["n to skip", "n"]], asked);
     const ask = t.ask;
-    t.ask = (q) => q.includes("Press Enter for the Keystand extension") ? (asked.push(q), answer) : ask(q);
+    t.ask = (q) => q.includes("Press Enter for 1 (the Keystand extension)") ? (asked.push(q), answer) : ask(q);
     const call = (_m: string, p: string) =>
       Promise.resolve([200, p === "/pair/list" ? { paired: [], pending: [] } : p === "/profiles" ? [] : {}] as [
         number,
@@ -515,8 +534,11 @@ Deno.test("setup: which way drives Chrome is one question on macOS and Windows, 
   assert(ext.text.includes("Which way should Keystand drive your Chrome?"), ext.text);
   assert(ext.text.includes("1  Keystand extension: recommended") && ext.text.includes("2  Playwright Extension"));
   assertEquals(ext.rec.browser, "keystand");
-  assert(ext.text.includes("Not finished yet: Chrome still needs the Keystand extension"), ext.text);
-  assert(ext.text.endsWith(`Next: add it from the Chrome Web Store (steps: ${SETUP_URL}), then ${PAIR_EXT_CMD}`));
+  assert(ext.text.includes("Not finished yet: Chrome still has to be paired"), ext.text);
+  assert(
+    ext.text.endsWith(`Next: add the Keystand extension to Chrome (${KEYSTAND_STORE_URL}), then ${PAIR_EXT_CMD}`),
+    ext.text,
+  );
   assertEquals((await run("1")).rec.browser, "keystand");
   // asked once: a second setup keeps the answer and ends with its pair command
   const again: string[] = [];
@@ -529,8 +551,9 @@ Deno.test("setup: which way drives Chrome is one question on macOS and Windows, 
   for (const a of ["7", null]) {
     const r = await run(a);
     assertEquals(r.rec.browser, undefined);
-    assert(r.text.includes("Get it: ") && r.text.includes(PW_STORE_URL) && r.text.includes(SETUP_URL), r.text);
-    assert(r.text.endsWith(`Next: ${PAIR_EXT_CMD}   (Keystand extension), or ${PAIR_PW_CMD}`), r.text);
+    assert(r.text.includes("Skipped: no way chosen."), r.text);
+    assert(r.text.includes("Get it: ") && r.text.includes(PW_STORE_URL) && r.text.includes(KEYSTAND_STORE_URL), r.text);
+    assert(r.text.endsWith(`Next: ${pairNext("darwin")}`), r.text);
   }
   // Linux: no Playwright way, so no question; the Keystand extension is the way
   const lin = await run("2", "linux");
@@ -568,8 +591,9 @@ Deno.test("setup without a terminal, --json and --yes: both ways with the pair c
   const a = await world(false);
   assertEquals(await cmdSetup(a.c, [], { "--yes": true }, io(a, term(false), { os: "darwin" })), 0);
   text = a.outs.join("\n");
-  assert(text.includes("2. Playwright Extension") && text.includes(`Still to do: pair Chrome: ${PAIR_EXT_CMD}`), text);
-  assert(text.includes(`or ${PAIR_PW_CMD} (the user presses Copy in Chrome)`), text);
+  assert(text.includes(`Still to do: pair Chrome: ${PAIR_EXT_CMD}`), text);
+  assert(text.includes("Chrome: the Keystand extension (the default; ask the user"), text);
+  assert(text.includes(`The other way: the Playwright Extension, ${PAIR_PW_CMD}`), text);
   const rec = JSON.parse(await Deno.readTextFile(`${a.kr}/setup.json`));
   assertEquals([rec.browser, rec.answered_by], ["keystand", "agent"]);
   const b = await world(false);
@@ -577,7 +601,90 @@ Deno.test("setup without a terminal, --json and --yes: both ways with the pair c
   await cmdSetup(b.c, [], { "--yes": true, "--json": true }, io(b, term(false), { os: "darwin" }));
   const jb = JSON.parse(b.outs.join("\n"));
   assertEquals([jb.browser, jb.chromeWays.length], ["keystand", 2]);
-  assert(jb.left.some((l: string) => l.includes(PAIR_EXT_CMD) && l.includes(PAIR_PW_CMD)), jb.left.join("\n"));
+  assertEquals(jb.browserBy, "default");
+  assert(jb.left.some((l: string) => l.includes(PAIR_EXT_CMD)), jb.left.join("\n"));
+});
+
+Deno.test("setup --yes --browser: the agent records the user's way; a wrong value or playwright on Linux changes nothing", async () => {
+  const a = await world(false);
+  assertEquals(
+    await cmdSetup(a.c, [], { "--yes": true, "--browser": "playwright" }, io(a, term(false), { os: "darwin" })),
+    0,
+  );
+  const text = a.outs.join("\n");
+  assert(text.includes("Chrome: the Playwright Extension (answered by your agent (--browser))"), text);
+  assert(text.includes(`Still to do: pair Chrome: ${PAIR_PW_CMD}`), text);
+  assert(text.indexOf("so you are answering for the user") < text.indexOf("Consent: recorded"), text);
+  const rec = JSON.parse(await Deno.readTextFile(`${a.kr}/setup.json`));
+  assertEquals([rec.browser, rec.answered_by], ["playwright", "agent"]);
+  const j = await world(false);
+  await cmdSetup(
+    j.c,
+    [],
+    { "--yes": true, "--json": true, "--browser": "extension" },
+    io(j, term(false), { os: "darwin" }),
+  );
+  const jj = JSON.parse(j.outs.join("\n"));
+  assertEquals([jj.browser, jj.browserBy], ["keystand", "flag"]);
+  for (const [v, os] of [["chrome", "darwin"], [true, "darwin"], ["playwright", "linux"]] as const) {
+    const w = await world(false);
+    assertEquals(await cmdSetup(w.c, [], { "--yes": true, "--browser": v }, io(w, term(false), { os })), 2, String(v));
+    assert(!(await exists(`${w.kr}/consents.json`)) && !(await exists(`${w.kr}/setup.json`)), String(v));
+  }
+});
+
+Deno.test("setup: the no-terminal answer tells an agent to ask which way and how to record it", async () => {
+  const w = await world(false);
+  await cmdSetup(w.c, [], { "--json": true }, io(w, term(false), { os: "darwin" }));
+  const j = JSON.parse(w.outs.join("\n"));
+  assert(
+    j.human.includes("which way to drive Chrome") && j.human.includes("--browser <extension|playwright>"),
+    j.human,
+  );
+  w.outs.length = 0;
+  await cmdSetup(w.c, [], {}, io(w, term(false), { os: "darwin" }));
+  assert(w.outs.join("\n").includes("--browser extension|playwright"), w.outs.join("\n"));
+});
+
+Deno.test("setup at a terminal: a consent n (or Ctrl-D) is said in words, nothing else is asked, exit 2", async () => {
+  for (const a of ["n", null]) {
+    const w = await world(false);
+    const asked: string[] = [];
+    const t: Term = {
+      stdinTty: () => true,
+      stdoutTty: () => true,
+      ask: (q) => (asked.push(q), q.includes("n to skip") ? "n" : q.includes("yes to all three") ? a : ""),
+    };
+    assertEquals(await cmdSetup(w.c, [], {}, io(w, t, { os: "darwin" })), 2, String(a));
+    const text = w.outs.join("\n");
+    assert(text.includes("You didn't allow Keystand to use your Chrome, so it can't do anything yet."), text);
+    assert(!asked.some((q) => /Press Enter for 1/.test(q)), asked.join("\n"));
+    assert(text.includes("✗ Not set up: you didn't allow Keystand to use your Chrome"), text);
+    assert(!(await exists(`${w.kr}/config.json`)), "no autonomy saved");
+  }
+});
+
+Deno.test("setup at a terminal: Keystand not running and Playwright chosen: both steps left, the Chrome one named", async () => {
+  const w = await world(false);
+  const t: Term = {
+    stdinTty: () => true,
+    stdoutTty: () => true,
+    ask: (q) => q.includes("n to skip") ? "n" : q.includes("(the Keystand extension), or type 2") ? "2" : "",
+  };
+  assertEquals(await cmdSetup(w.c, [], {}, io(w, t, { os: "darwin" })), 2);
+  const text = w.outs.join("\n");
+  assert(text.includes("1. start Keystand: keystand start"), text);
+  assert(text.includes(`2. pair Chrome the Playwright way: ${PAIR_PW_CMD}`), text);
+  assert(text.includes("✗ Not ready: 2 steps left") && text.endsWith("Next: keystand start"), text);
+  // autonomy skipped with Ctrl-D: said
+  const v = await world(false);
+  const t2: Term = {
+    stdinTty: () => true,
+    stdoutTty: () => true,
+    ask: (q) => q.includes("n to skip") ? "n" : q.includes("or type 2 or 3") ? null : "",
+  };
+  await cmdSetup(v.c, [], {}, io(v, t2, { os: "darwin" }));
+  assert(v.outs.join("\n").includes("Skipped: nothing was changed. keystand setup asks again next time"));
 });
 
 // ---------------------------------------------------------------- doctor and init (the real CLI, a temp HOME)

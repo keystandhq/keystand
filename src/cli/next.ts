@@ -13,7 +13,7 @@ import {
   usesBrowser,
 } from "./browser.ts";
 import { done, failed } from "./outcome.ts";
-import { chromeWayLines, pairNext } from "./chromes.ts";
+import { chromeWayLines, EXT_CODE, PAIR_EXT_CMD, PAIR_PW_CMD, pairNext } from "./chromes.ts";
 import { join, resolve, stem, withinFor } from "../core/path.ts";
 import { homeDir, isWindows } from "../core/platform.ts";
 import { env, schemaIs } from "../core/compat.ts";
@@ -180,14 +180,61 @@ export async function cmdServe(c: Ctx, flags: Record<string, string | true>): Pr
   const h = await startHelper({ home: c.home, places: c.places, registry: c.registry, repo: c.repo, port: p });
   c.out(`keystand: listening on http://127.0.0.1:${h.port} `);
   c.out(
-    `keystand: ${h.paired.length} paired extension(s). New ones show a 6-digit code in the Keystand popup: ` +
-      "keystand pair <code>",
+    `keystand: ${h.paired.length} paired extension(s). To pair one: ${PAIR_EXT_CMD} (or the Playwright way: ` +
+      `${PAIR_PW_CMD})`,
   );
   await h.server!.finished;
   return 0;
 }
 
 // ---------- pairing ----------
+/** Which browser `keystand get` uses in this folder: the project's "browser" in .keystand.json, else the last pairing
+ * (helper/phase4.ts browserIsPlaywright, the same answer the helper gives). null: nothing is paired either way. */
+export async function getBrowser(
+  home: string,
+  cwd: string,
+  pwPaired: boolean,
+): Promise<"keystand" | "playwright"> {
+  if (!pwPaired) return "keystand";
+  const { browserIsPlaywright } = await import("../helper/phase4.ts");
+  return (await browserIsPlaywright(home, cwd)) ? "playwright" : "keystand";
+}
+
+export const KIND_EXT = "Keystand extension", KIND_PW = "Playwright Extension";
+
+/** `pair list`'s rows: every pairing of both kinds, each with its kind, and which one `keystand get` uses. */
+export async function pairRows(
+  pw: PwPairing[],
+  ext: Obj[],
+  uses: "keystand" | "playwright",
+  nameOf: (p: PwPairing) => Promise<string>,
+): Promise<string[]> {
+  const cells: [string, string, string][] = [];
+  for (const [i, p] of pw.entries()) {
+    cells.push([await nameOf(p), KIND_PW, uses === "playwright" && i === 0 ? "keystand get uses this" : "paired"]);
+  }
+  for (const [i, p] of ext.entries()) {
+    const name = String(p?.profile ?? "?");
+    cells.push([
+      name === "unknown" ? "this Chrome (no Google account signed in)" : name,
+      KIND_EXT,
+      uses === "keystand" && i === 0 ? "keystand get uses this" : "paired",
+    ]);
+  }
+  const w = Math.max(0, ...cells.map((x) => x[0].length));
+  return cells.map(([n, k, u]) => `  ${n.padEnd(w)}   ${k.padEnd(KIND_PW.length)}   ${u}`);
+}
+
+/** With both kinds paired: how to change which one `get` uses. */
+export function switchLine(uses: "keystand" | "playwright", pw: boolean, ext: boolean): string | null {
+  if (!pw || !ext) return null;
+  return uses === "playwright"
+    ? "Switch to the Keystand extension: keystand pair revoke playwright (forgets the Playwright token); for one " +
+      'project only: "browser": "keystand" in its .keystand.json'
+    : "Switch to the Playwright Extension: keystand pair playwright (pairs it again and makes it the browser); for " +
+      'one project only: "browser": "playwright" in its .keystand.json';
+}
+
 export async function cmdPair(
   c: Ctx,
   pos: string[],
@@ -205,15 +252,13 @@ export async function cmdPair(
     if (pw.json) r[1] = { ...r[1], playwright: pw.json, ...(pw.others.length ? { playwrightOthers: pw.others } : {}) };
     if (asJson || r[0] >= 400) return report(c, r[0], r[1], asJson, () => []);
     const all = pw.json ? [pw.json, ...pw.others] : [];
-    const rows: string[] = [];
-    for (const [i, p] of all.entries()) {
-      rows.push(`  ${await nameOf(p)}${i === 0 && all.length > 1 ? "   (the one Keystand uses)" : ""}`);
-    }
-    const uses = await usesBrowser(c.home);
-    const ext = uses === "playwright" ? [] : r[1].paired;
-    for (const p of ext) rows.push(uses === "keystand" ? `  ${p.profile}` : `  ${p.profile}   (Keystand extension)`);
+    const ext: Obj[] = Array.isArray(r[1].paired) ? r[1].paired : [];
+    const getUses = await getBrowser(c.home, Deno.cwd(), all.length > 0);
+    const rows = await pairRows(all, ext, getUses, nameOf);
     for (const l of rows) c.out(l);
-    const waiting = uses === "playwright" ? 0 : r[1].pending.length;
+    const sw = switchLine(getUses, all.length > 0, ext.length > 0);
+    if (sw) c.out(sw);
+    const waiting = getUses === "playwright" ? 0 : r[1].pending.length;
     if (rows.length) {
       done(
         c,
@@ -221,15 +266,11 @@ export async function cmdPair(
         "keystand init   (in your project folder)",
       );
     } else if (waiting) {
-      done(
-        c,
-        "The Keystand extension is waiting for you to finish pairing",
-        "keystand pair <the 6 digits it shows>",
-        "wait",
-      );
+      done(c, "The Keystand extension is waiting for you to finish pairing", PAIR_EXT_CMD, "wait");
     } else {
-      for (const l of ["", ...chromeWayLines(Deno.build.os), "", "✗ No Chrome is paired yet"]) c.out(l);
-      c.out(`Next: ${pairNext(Deno.build.os)}`);
+      for (const l of ["", ...chromeWayLines(Deno.build.os)]) c.out(l);
+      failed(c, "No Chrome is paired yet", pairNext(Deno.build.os));
+      return 2;
     }
     return 0;
   }
@@ -286,17 +327,21 @@ export async function cmdPair(
     failed(
       c,
       "Not paired: that isn't something `keystand pair` knows",
-      uses === "keystand"
-        ? "keystand pair <the 6 digits the Keystand popup shows>"
-        : uses === "playwright"
-        ? "keystand pair playwright"
-        : pairNext(Deno.build.os),
+      uses === "keystand" ? PAIR_EXT_CMD : uses === "playwright" ? "keystand pair playwright" : pairNext(Deno.build.os),
     );
     return 2;
   }
   const r = await req(c, "POST", "/pair/confirm", { code: sub, ...(flags["--replace"] ? { replace: true } : {}) });
   if (!r) return 1;
   if (r[0] < 300) await setBackend(c.home, "keystand").catch(() => {}); // the last pairing decides the browser
+  if (!asJson && r[0] === 404) { // no extension is waiting with that code: the same outcome block as the other misses
+    failed(
+      c,
+      "Not paired: no Keystand extension is waiting with that code (it shows a new one every few minutes)",
+      `open the Keystand extension's popup, then ${PAIR_EXT_CMD}   (the code it shows now)`,
+    );
+    return 2;
+  }
   if (asJson || r[0] >= 400) return report(c, r[0], r[1], asJson, () => []);
   if (r[1].extension) {
     c.out(

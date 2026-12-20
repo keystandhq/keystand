@@ -15,8 +15,8 @@ import { ConfigError } from "../core/config.ts";
 import { ledgerFor } from "../core/db.ts";
 import { ENGINE_NEXT as ENGINE } from "../helper/server.ts";
 import { closeFlow, flowFor } from "../helper/phase4.ts";
-import { readConsents } from "../helper/consent.ts";
-import { call, type Ctx, HelperDown } from "./next.ts";
+import { type ConsentRow, EXT_VERSIONS, readConsents, TERMINAL_PROFILE, TERMINAL_VERSIONS } from "../helper/consent.ts";
+import { call, type Ctx, getBrowser, HelperDown, switchLine } from "./next.ts";
 import * as screens from "./screens.ts";
 import { wrap } from "./ui.ts";
 import { storeStatuses } from "./phase4.ts";
@@ -25,7 +25,7 @@ import { storeLabel } from "../helper/stores/verified.ts";
 import { userHome } from "../core/compat.ts";
 import { isWindows } from "../core/platform.ts";
 import { claudeFiles } from "./setup.ts";
-import { chromeWays, pairNext } from "./chromes.ts";
+import { chromeWays, devCopy, extUpdateHow, pairNext } from "./chromes.ts";
 import { doctorUpdateLine } from "./update.ts";
 import { localVersionReport } from "../helper/versions.ts";
 
@@ -404,17 +404,50 @@ export function ledgerLines(entries: Obj[], now = Date.now()): Line[] {
 }
 
 /** A person who paired the Playwright way is told about that, never about the Keystand extension, its codes or
- * `keystand reload`. Text only: `--json` keeps every check. */
-export async function forThisBrowser(home: string, lines: Line[]): Promise<void> {
-  if ((await usesBrowser(home)) !== "playwright") return;
-  const theirs =
-    /extension (connected|is out of date)|no Keystand extension connected|no Chrome is paired yet|in .* is out of date|^Consent: agreed .*automation-/;
+ * `keystand reload`, unless a Keystand extension is paired too (`extPaired`): then both stay, each with its kind.
+ * Text only: `--json` keeps every check. */
+export async function forThisBrowser(home: string, lines: Line[], extPaired = 0): Promise<void> {
+  if ((await usesBrowser(home)) !== "playwright" && !(extPaired && (await readBrowser(home)).playwright)) return;
+  const theirs = extPaired
+    ? /no Chrome is paired yet/
+    : /extension (connected|is out of date)|no Keystand extension connected|no Chrome is paired yet|in .* is out of date|^Consent: agreed .*automation-/;
   const b = await readBrowser(home);
   const who = b.playwright?.account ?? "your Chrome";
   const kept = lines.filter((l) => !theirs.test(l[1]));
   lines.splice(0, lines.length, ...kept);
-  const text = `Chrome is paired (${who}; not tested by doctor)`;
+  const text = `Chrome is paired: Playwright Extension (${who}; not tested by doctor)`;
   lines.splice(1, 0, ["ok", text, null, [text, null]]);
+}
+
+/** One consent line (never one per record): the terminal's yes, else the Keystand extension's page, else what to run. */
+export function consentLine(rows: ConsentRow[], pwPaired: boolean): Line {
+  const term = rows.filter((r) => r.profile === TERMINAL_PROFILE && TERMINAL_VERSIONS.includes(r.version)).at(-1);
+  const ext = rows.filter((r) => r.profile !== TERMINAL_PROFILE && EXT_VERSIONS.includes(r.version));
+  const also = ext.length
+    ? `; also on the Keystand extension's page in ${[...new Set(ext.map((r) => r.profile))].join(", ")}`
+    : "";
+  if (term) {
+    const via = term.answeredBy === "agent" ? ", answered by your agent with --yes" : "";
+    const t = `Consent: agreed ${term.agreedAt.slice(0, 10)} in your terminal${via}${also}`;
+    return ["ok", t, null, [`You allowed Keystand to use your Chrome on ${term.agreedAt.slice(0, 10)}`, null]];
+  }
+  if (ext.length && !pwPaired) {
+    const last = ext[ext.length - 1];
+    const t = `Consent: agreed ${last.agreedAt.slice(0, 10)} on the Keystand extension's page (${last.profile})`;
+    return ["ok", t, null, [`You allowed Keystand to use your Chrome on ${last.agreedAt.slice(0, 10)}`, null]];
+  }
+  if (ext.length) {
+    return [
+      "warn",
+      "Consent: given on the Keystand extension's page, but the Playwright way needs it in a terminal",
+      "keystand consent",
+      ["The Playwright way needs your yes in a terminal", "run `keystand consent`"],
+    ];
+  }
+  return ["fail", "You haven't allowed Keystand to use your Chrome", "keystand setup   (or keystand consent)", [
+    "You haven't allowed Keystand to use your Chrome yet",
+    "run `keystand setup` (or `keystand consent`)",
+  ]];
 }
 
 export async function cmdDoctor(c: Ctx, f: Flags): Promise<number> {
@@ -422,6 +455,8 @@ export async function cmdDoctor(c: Ctx, f: Flags): Promise<number> {
   const HOST = "127.0.0.1", PORT = Number(env("NEXT_PORT") || 8798) || 8798;
   // nothing paired: both ways and their pair commands (the Keystand extension first, the documented default)
   const pairCmd = pairNext(Deno.build.os);
+  const extIds = new Map<string, string>(); // profile -> the paired extension's id (Web Store copy or developer's)
+  let extPaired = 0;
 
   try {
     const [code, health] = await call(c.home, "GET", "/health", undefined, 3000);
@@ -434,9 +469,14 @@ export async function cmdDoctor(c: Ctx, f: Flags): Promise<number> {
     try {
       const [, l] = await call(c.home, "GET", "/profiles", undefined, 3000);
       live = Array.isArray(l) ? l : [];
+      const [, pl] = await call(c.home, "GET", "/pair/list", undefined, 3000);
+      for (const p of Array.isArray(pl?.paired) ? pl.paired : []) {
+        if (typeof p?.extension === "string") extIds.set(String(p.profile), p.extension);
+      }
     } catch (e) {
       if (!(e instanceof HelperDown)) throw e;
     }
+    extPaired = code === 200 && health && typeof health.paired === "number" ? health.paired : 0;
     lines.push(
       live.length
         ? ["ok", `extension connected (${live.length} Chrome profile(s))`, null, [
@@ -462,10 +502,10 @@ export async function cmdDoctor(c: Ctx, f: Flags): Promise<number> {
           `the Keystand extension in ${x.profile} is out of date (engine ${
             x.engine || 1
           }; this build runs engine ${ENGINE}): drive commands it doesn't know fail`,
-          `reload the Keystand extension in ${x.profile} (keystand reload, or its reload button in chrome://extensions)`,
+          extUpdateHow(devCopy(extIds.get(String(x.profile)) ?? null)),
           [
             `The Keystand extension in ${x.profile} is out of date, so some commands will fail`,
-            "run `keystand reload`, or use its reload button in chrome://extensions",
+            extUpdateHow(devCopy(extIds.get(String(x.profile)) ?? null)),
           ],
         ]);
       }
@@ -480,13 +520,16 @@ export async function cmdDoctor(c: Ctx, f: Flags): Promise<number> {
   // A newer CLI released (the signed feed's release block; shown only then): the one command, `keystand update` for more.
   const upd = doctorUpdateLine(await localVersionReport(c.places));
   if (upd) lines.push(["warn", upd[0], upd[1]]);
-  // The extension's consent, recorded here once paired (src/helper/consent.ts); shown only when there is a record.
-  for (const r of await readConsents(c.home)) {
-    const via = r.answeredBy === "agent" ? "; answered by your agent with --yes" : "";
-    lines.push(["ok", `Consent: agreed ${r.agreedAt.slice(0, 10)} (${r.profile}; ${r.version}${via})`, null, [
-      `You allowed Keystand to act in Chrome on ${r.agreedAt.slice(0, 10)} (${r.profile})`,
-      null,
-    ]]);
+  // The consent: one line, whichever way it was given (src/helper/consent.ts); missing is said, with the command.
+  const br = await readBrowser(c.home);
+  lines.push(consentLine(await readConsents(c.home), !!br.playwright));
+  // Which browser `keystand get` uses here, when anything is paired, and how to switch when both kinds are.
+  if (br.playwright || extPaired) {
+    const uses = await getBrowser(c.home, Deno.cwd(), !!br.playwright);
+    const kind = uses === "playwright"
+      ? `the Playwright Extension (${br.playwright?.account ?? br.playwright?.profile ?? "your Chrome"})`
+      : "the Keystand extension";
+    lines.push(["ok", `keystand get uses ${kind}`, switchLine(uses, !!br.playwright, extPaired > 0)]);
   }
 
   // Claude Code (only when ~/.claude exists): may it run keystand without asking? (keystand setup adds the rule)
@@ -563,7 +606,7 @@ export async function cmdDoctor(c: Ctx, f: Flags): Promise<number> {
     (lg as any).close?.();
   }
   lines.push(...ledgerLines(entries));
-  if (!f["--json"]) await forThisBrowser(c.home, lines);
+  if (!f["--json"]) await forThisBrowser(c.home, lines, extPaired);
   if (f["--json"]) {
     c.out(dumps({ schema: "keystand.doctor/1", checks: lines.map(([l, t, n]) => ({ level: l, text: t, next: n })) }, {
       indent: 2,
