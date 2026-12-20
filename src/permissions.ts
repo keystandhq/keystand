@@ -33,6 +33,7 @@ export const CHECK_HOSTS: readonly string[] = [
   "api.flagsmith.com",
   "api.jup.ag",
   "api.imagerouter.io",
+  "api.atlascloud.ai",
   "api.qase.io",
   "api.plane.so",
   "api.twelvelabs.io",

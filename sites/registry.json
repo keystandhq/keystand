@@ -2370,6 +2370,16 @@
         "https://docs.flagsmith.com/integrating-with-flagsmith/flagsmith-api-overview/admin-api",
         "recipes/flagsmith.json (Muse recording 2026-12-20; key made and revoked in a 1.0.51 rehearsal)"
       ]
+    },
+    "atlascloud": {
+      "domains": [
+        "atlascloud.ai"
+      ],
+      "reviewed": "2026-12-20",
+      "evidence": [
+        "https://www.atlascloud.ai/docs",
+        "recipes/atlascloud.json (Muse recording 2026-12-19; signed up, key made and revoked by Keystand 1.0.54, local copy)"
+      ]
     }
   }
 }

@@ -5702,6 +5702,26 @@
           "result": "Keystand (1.0.51 rehearsal, local recipe, test account signed up by an earlier rehearsal) made an organisation API key and deleted it"
         }
       ]
+    },
+    "atlascloud": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to Google in the paired Chrome."
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-20",
+          "result": "Keystand (1.0.54, local recipe) ticked the agreement box, signed up with Google, made an API key and deleted it"
+        }
+      ]
     }
   }
 }
