@@ -58,7 +58,7 @@ import { checkEnvPath, writeEnv } from "../stores/env_file.ts";
 import { KEY_RE } from "../../core/patterns.ts";
 import {
   check as checkLabel,
-  creatorSlug,
+  creatorLabel,
   defaultLabel,
   isCreatorLabel,
   isLive,
@@ -68,14 +68,16 @@ import { type Entry, type Flow, human, MintFailed, Project, result, setOn, type 
 
 export const SITE = "cloudflare";
 export const API_MINT = "cloudflare"; // recipe field `apiMint: "cloudflare"` routes perm requests here
-export const CREATOR_LABEL = "keystand-creator";
+/** The first token creator's label; the n-th is `ks-cf-N` (creatorLabel). Older names stay creators (isCreatorLabel). */
+export const CREATOR_LABEL = creatorLabel(1);
 export const CREATOR_LABELS = [
   CREATOR_LABEL,
+  "keystand-creator", // 1.0.68 (and keystand-creator-<profile>, by isCreatorLabel)
   "keystand-token-creator",
   "keyrack-token-creator",
   "keygal-token-creator",
 ]; // + labels from before
-export { isCreatorLabel }; // also keystand-creator-<profile>: another Cloudflare login's creator
+export { isCreatorLabel }; // ks-cf-N, and every older creator name
 export const CREATOR_PERMS = ["api_tokens:edit"];
 export const CREATOR_VAR = "CLOUDFLARE_TOKEN_CREATOR";
 export const DEFAULT_VAR = "CLOUDFLARE_API_TOKEN"; // what wrangler and the Cloudflare SDKs read
@@ -804,29 +806,18 @@ export class Cloudflare {
     return false;
   }
 
-  /** The label a new creator gets, decided before the create click (decided 2026-12-20 by the maintainer): the first
-   * creator is `keystand-creator`; with another login's creator live, `keystand-creator-<profile>` (the Chrome
-   * profile's name, cleaned; never an email or account id), else `keystand-creator-2`; `-2`, `-3` when taken. Labels
-   * are unique per site (labels.ts). */
-  async creatorLabelFor(login: string | null, profile: string | null): Promise<string> {
+  /** The label a new creator gets, decided before the create click (decided 2026-12-20 by the maintainer: short,
+   * the index at the end): `ks-cf-N`, N the lowest index no live key holds and no key that may still be listed on
+   * Cloudflare carries (labels are unique per site). Nothing personal: the login is the ledger's profile/account. */
+  async creatorLabelFor(): Promise<string> {
     const known = await this.fl.ledger.load();
-    const free = (l: string) => {
-      if (known.some((x) => isLive(x) && x.site === SITE && x.label === l) || nameClash(known, SITE, l, false)) {
-        return false;
-      }
-      try {
+    for (let n = 1; n < 10000; n++) {
+      const l = creatorLabel(n);
+      if (!known.some((x) => isLive(x) && x.site === SITE && x.label === l) && !nameClash(known, SITE, l, false)) {
         checkLabel(l);
-        return true;
-      } catch {
-        return false;
+        return l;
       }
-    };
-    const others = (await this.liveCreators()).filter((e) => this.foreign(e, profile, login));
-    if (!others.length && free(CREATOR_LABEL)) return CREATOR_LABEL;
-    const slug = creatorSlug(profile);
-    const base = slug ? `${CREATOR_LABEL}-${slug}` : CREATOR_LABEL;
-    if (slug && free(base)) return base;
-    for (let n = 2; n < 100; n++) if (free(`${base}-${n}`)) return `${base}-${n}`;
+    }
     throw new CFError("couldn't find a free label for a new token creator");
   }
 
@@ -1661,7 +1652,7 @@ export class Cloudflare {
       start: where.start ?? null,
       envFile: where.envFile ?? null,
       varName: CREATOR_VAR,
-      label: await this.creatorLabelFor(want, this.profile), // one creator per login, each with its own label
+      label: await this.creatorLabelFor(), // one creator per login, each with its own label
       perms: CREATOR_PERMS,
       scope: {},
     });
@@ -1935,8 +1926,8 @@ export async function creatorStep(cf: Cloudflare, o: {
   }
   if (browser && !paste) {
     const before = new Set((await cf.liveCreators()).map((x) => x.id));
-    // its own label, decided before the create click: another login's creator may hold keystand-token-creator
-    const label = await cf.creatorLabelFor(want, cf.profile);
+    // its own label (ks-cf-N), decided before the create click: labels are unique on the site
+    const label = await cf.creatorLabelFor();
     const res = (await browser(label)) ?? {};
     if (["ok", "partial"].includes(res.status) && res.key_id && before.has(res.key_id) && res.key_id !== e?.id) {
       // a creator belongs to one Cloudflare login: never adopt, re-record or retire another login's creator
@@ -2086,7 +2077,7 @@ function noCreator(account: string | null, profile: string | null, others: numbe
 }
 
 /** `keystand get cloudflare ...` (decided 2026-12-20 by the maintainer: two explicit steps, the standard for every
- * apiMint site). Step 1, `creator: true` (`--creator`, or `--label keystand-token-creator`): make or check the token
+ * apiMint site). Step 1, `creator: true` (`--creator`, or a creator label as --label): make or check the token
  * creator (creatorStep: the browser recipe, delivered to the project's stores like any key; `--paste`: a person's
  * hidden prompt), and record its account ids. Step 2, anything else: the token through the API, reading the creator
  * back from its stores (ledger pointers, in memory only); with no creator, needs_human with the step-1 command and no

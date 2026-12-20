@@ -398,7 +398,7 @@ export function canPromptHere(): boolean {
 }
 
 /** `keystand get cloudflare ...` (src/helper/apimint/cloudflare.ts cliGet), two explicit steps: `--creator` (or
- * `--label keystand-creator`) makes or checks the token creator through the browser recipe (or `--paste`, a
+ * a creator label as --label) makes or checks the token creator through the browser recipe (or `--paste`, a
  * person at a terminal), delivered to the project's stores like any key; anything else mints through the API with it
  * and never opens a browser (no creator: needs_human with the step-1 command). */
 export async function cloudflareGet(

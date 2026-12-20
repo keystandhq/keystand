@@ -151,8 +151,10 @@ Deno.test("compat: keyrack.db (with its journal) is renamed to keystand.db on fi
 });
 
 Deno.test("compat: Cloudflare creator label, header prefixes, feed URL, check user agent", () => {
-  assertEquals(CREATOR_LABEL, "keystand-token-creator");
-  assertEquals(CREATOR_LABELS, ["keystand-token-creator", "keyrack-token-creator", "keygal-token-creator"]);
+  assertEquals(CREATOR_LABEL, "ks-cf-1"); // new creators: ks-cf-N (decided 2026-12-20)
+  for (const old of ["keystand-creator", "keystand-token-creator", "keyrack-token-creator", "keygal-token-creator"]) {
+    assert(CREATOR_LABELS.includes(old), old); // every older name is still a creator
+  }
   assertEquals([...HEADER_PREFIXES], ["X-Keystand", "X-Keyrack", "X-KeyGal"]);
   assertEquals(FEED_URL, "https://recipes.keystand.dev/v1/recipes.json");
   assertEquals(CHECK_UA, "keystand/0.2");

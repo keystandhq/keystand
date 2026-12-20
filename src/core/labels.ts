@@ -16,8 +16,7 @@ export function check(label: unknown): string {
       }: letters, digits, . _ - (max 128 chars), starting with a letter or digit, like prod or ci-runner`,
     );
   }
-  // a creator label's suffix is a cleaned profile name of at most 23 characters, never key-shaped (isCreatorLabel)
-  if (looksSecret(label) && !(label.startsWith("keystand-creator-") && isCreatorLabel(label))) {
+  if (looksSecret(label)) {
     throw new LabelError("invalid label: it looks like a key or an email; use a short name like prod or ci-runner");
   }
   return label;
@@ -249,21 +248,14 @@ export function snake(label: string): string {
   return t.slice(0, 64);
 }
 
-/** Keystand's Cloudflare token creator (decided 2026-12-20 by the maintainer: "have some decent naming"): the first
- * is `keystand-creator`; one for another Cloudflare login is `keystand-creator-<profile>` (the Chrome profile's name,
- * lowercased, [a-z0-9-], never an email or account id), then `-2`, `-3` if taken. The names from before
- * (keystand-/keyrack-/keygal-token-creator) stay recognised. The suffix is at most 23 characters, so it can never be
- * key-shaped (KEY_RE wants 24+). */
+/** Keystand's Cloudflare token creator (decided 2026-12-20 by the maintainer: "make smaller key names for cloudflare
+ * and add the index at the end. Don't waste letters."): new creators are `ks-cf-N`, N the next free index on the site
+ * (1, 2, 3 ...), nothing personal in the name (which login a creator belongs to is the ledger's profile/account).
+ * Recognised as creators forever (detection only, never re-checked by check()): the 1.0.68 names `keystand-creator`
+ * and `keystand-creator-<profile>`, and keystand-/keyrack-/keygal-token-creator. A retired one is `retired-creator`. */
 export const CREATOR_LABEL_RE =
-  /^((keystand|keyrack|keygal)-token-creator|keystand-creator(-[a-z0-9]+(?:-[a-z0-9]+)*)?)$/;
-export const isCreatorLabel = (label: unknown): boolean =>
-  typeof label === "string" && CREATOR_LABEL_RE.test(label) &&
-  (!label.startsWith("keystand-creator-") || label.length - "keystand-creator-".length <= 23);
+  /^(ks-cf-[1-9][0-9]{0,3}|(keystand|keyrack|keygal)-token-creator|keystand-creator(-[a-z0-9]+(?:-[a-z0-9]+)*)?)$/;
+export const isCreatorLabel = (label: unknown): boolean => typeof label === "string" && CREATOR_LABEL_RE.test(label);
 
-/** A Chrome profile's name as a creator label suffix: lowercased, runs of other characters to "-", at most 20
- * characters (room for "-2"); null for an email, a long hex id, or nothing left. */
-export function creatorSlug(profile: string | null | undefined): string | null {
-  if (!profile || profile.includes("@") || /[0-9a-f]{16,}/i.test(profile)) return null;
-  const s = profile.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 20).replace(/-+$/, "");
-  return s || null;
-}
+/** The label of the n-th Cloudflare token creator (`ks-cf-N`). */
+export const creatorLabel = (n: number): string => `ks-cf-${n}`;
