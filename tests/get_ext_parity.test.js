@@ -187,3 +187,20 @@ test("account: a support address shown on the page is never the account; the Chr
     chrome.identity.getProfileUserInfo = prev;
   }
 });
+
+// Spot check 2026-12-21 (build with the one-candidate rule): Shadeform's key was made and still never read. Playwright's
+// next rule for several new values (src/playwright/pick_key.ts pickShown), mirrored in readKey: the page's own label
+// decides (an id or a name never; exactly one token/key). Dialog shape reconstructed, not captured.
+test("no-prefix read: a key beside its new id: the value the page calls the API key is read; the id never", async () => {
+  const KEY = "b1c2d3e4" + "f5a6b7c8" + "d9e0f1a2" + "b3c4d5e6";
+  const ID = "c0ffee00" + "11223344" + "55667788";
+  mini.install(["body", ["main", ["button", { id: "mk" }, "Create"]], ["div", { id: "portal" }]], { url: URL_ });
+  document.querySelector("#mk").addEventListener("click", () => {
+    document.querySelector("#portal").append(mini.build(["div", { role: "dialog" },
+      ["div", ["p", "Key ID"], ["code", ID]], ["div", ["p", "API Key"], ["code", KEY]], ["button", "I've Saved It"]]));
+  });
+  const recipe = { site: "example", domains: ["example.com"], startUrl: URL_, keysPage: URL_,
+    steps: [{ action: "click", selector: "#mk", text: "Create", mints: true }, { action: "readKey", selector: null }] };
+  const r = await handleJob(getJob(recipe));
+  assert.ok(r.key === KEY, "the labelled key, not its id");
+});

@@ -1420,7 +1420,59 @@ function readKey(step) {
     } catch (_) {}
     const c = [...new Set(vals.flatMap(extract))].filter((k) => !base.has(k) && fits(k) && !k.includes("..."));
     const uniq = c.filter((k) => !c.some((o) => o !== k && o.includes(k)));
-    return uniq.length === 1 ? uniq[0] : null;
+    if (uniq.length === 1) return uniq[0];
+    if (uniq.length < 2) return null;
+    // Several new values (a key beside its id or a client id): the Playwright runner's next rule
+    // (src/playwright/pick_key.ts pickShown over readShown, mirrored here: an in-page function is self-contained). Values
+    // inside an open dialog beat values outside it; else exactly one the page calls a token or key (not an id or
+    // name), else exactly one it calls a secret. Anything else stays nothing. (Shadeform's create dialog: read by
+    // Playwright, "no key appeared" in the extension with the one-candidate rule alone; spot check 2026-12-21.)
+    const short = (s) => String(s || "").replace(/\s+/g, " ").trim().slice(0, 60);
+    const inDlg = (e) => !!(e && e.closest && e.closest(DLG));
+    const before = (e, self) => {
+      let el = e;
+      for (let up = 0; el && up < 4; up++, el = el.parentElement) {
+        for (let p = el.previousElementSibling; p; p = p.previousElementSibling) {
+          const t = short(p.innerText != null ? p.innerText : p.textContent);
+          if (t && t.length <= 40 && !self.includes(t)) return t;
+        }
+      }
+      return "";
+    };
+    const shown = [];
+    for (const f of document.querySelectorAll("input:not([type=hidden]),textarea")) {
+      const v = String(f.value || "");
+      if (v.length < 20 || credential(f)) continue;
+      const by = String(f.getAttribute("aria-labelledby") || "").split(/\s+/).map((id) => id && document.getElementById(id))
+        .map((n) => (n ? n.textContent : "")).join(" ");
+      const said = short(f.getAttribute("aria-label")) || short(by) || short(f.labels && f.labels[0] && f.labels[0].textContent) ||
+        before(f, v) || short(f.getAttribute("name")) || short(f.getAttribute("placeholder"));
+      shown.push({ text: v, said, dialog: inDlg(f) });
+    }
+    try {
+      const w2 = document.createTreeWalker(document.body, 4);
+      for (let n = w2.nextNode(); n; n = w2.nextNode()) {
+        const p = n.parentElement, v = String(n.nodeValue || "");
+        if (v.length < 20 || !p || p.closest("script, style, noscript, template")) continue;
+        shown.push({ text: v, said: short(p.getAttribute("aria-label")) || before(p, v), dialog: inDlg(p) });
+      }
+    } catch (_) {}
+    const at = (k) => shown.filter((s) => s.text.includes(k));
+    const saidOf = (k) => {
+      const places = at(k).filter((s) => s.said).sort((x, y) => x.text.length - y.text.length);
+      return places.length ? places[0].said : "";
+    };
+    const inside = uniq.filter((k) => at(k).some((s) => s.dialog));
+    const pool = inside.length && inside.length < uniq.length ? inside : uniq;
+    if (pool.length === 1) return pool[0];
+    const SAYS_KEY = /\b(token|api[ -]?key|key)\b/i, SAYS_SECRET = /\bsecret\b/i;
+    const SAYS_ID = /\b(id|identifier|name|user|e-?mail|org(ani[sz]ation)?|project|workspace|account)\b/i;
+    const named = pool.filter((k) => !SAYS_ID.test(saidOf(k)));
+    const keys = named.filter((k) => SAYS_KEY.test(saidOf(k)));
+    if (keys.length === 1) return keys[0];
+    if (keys.length) return null;
+    const secrets = named.filter((k) => SAYS_SECRET.test(saidOf(k)));
+    return secrets.length === 1 ? secrets[0] : null;
   }
   return done(pick(collect(document.body)));
 }
