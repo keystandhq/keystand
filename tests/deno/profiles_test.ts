@@ -6,6 +6,8 @@ import { assert, assertEquals } from "./_assert.ts";
 import { allowTestRoots, fakeTools, ROOT, tempHome, tsCli } from "./_helpers.ts";
 import { both, compare, type Step } from "./_diff4kit.ts";
 import { startHelper } from "../../src/helper/server.ts";
+import { recordTerminalConsent } from "../../src/helper/consent.ts";
+import { extUpdateHow } from "../../src/cli/chromes.ts";
 
 allowTestRoots();
 
@@ -94,6 +96,9 @@ Deno.test("diff: doctor (json and text) with no helper: config, stores, ledger",
   // the ledger lines changed on purpose (D-doctor-ledger, 2026-12-15): keys are counted without pending rows, and the
   // interrupted mint names its site, date and row id with `forget`; the rest is still the frozen answer
   const ledgerLine = (t: string) => /^(ledger: |\d+ interrupted mint)/.test(t);
+  // the one consent line is newer than the frozen answer (setup UX, 2026-12-20): left out of the comparison and
+  // asserted on its own below (a throwaway home has no consent: a fail with the command)
+  const consentText = (t: string) => /^(Consent: |You haven't allowed Key(stand|rack) to use your Chrome)/.test(t);
   // store lines gained a ` [verified]`/` [beta]` label (2026-12-17, src/helper/stores/verified.ts); the label is dropped here
   const noLabel = (t: string) =>
     t.replace(/^(\s*(?:(?:ok|warn|fail)\s+)?store [\w-]+(?: \(recovery store\))?) \[(?:verified|beta)\]:/, "$1:");
@@ -102,11 +107,16 @@ Deno.test("diff: doctor (json and text) with no helper: config, stores, ledger",
     stdout: json
       ? JSON.stringify({
         ...JSON.parse(run.stdout),
-        checks: JSON.parse(run.stdout).checks.filter((c: { text: string }) => !ledgerLine(c.text)).map((
+        checks: JSON.parse(run.stdout).checks.filter((c: { text: string }) =>
+          !ledgerLine(c.text) && !consentText(c.text)
+        ).map((
           c: { text: string },
         ) => ({ ...c, text: noLabel(c.text) })),
       })
-      : run.stdout.split("\n").filter((l) => !ledgerLine(l.replace(/^ {2}(ok|warn|fail) +/, ""))).map(noLabel)
+      : run.stdout.split("\n").filter((l) => {
+        const t = l.replace(/^ {2}(ok|warn|fail) +/, "");
+        return !ledgerLine(t) && !consentText(t);
+      }).map(noLabel)
         .join("\n"),
   });
   compare(steps, {
@@ -118,6 +128,9 @@ Deno.test("diff: doctor (json and text) with no helper: config, stores, ledger",
   assertEquals(j.schema, "keyrack.doctor/1");
   assertEquals(j.checks[0].level, "fail");
   assertEquals(r.ts.runs[0].code, 1);
+  const con = j.checks.find((c: { text: string }) => consentText(c.text));
+  assertEquals(con.level, "fail", "a home with no consent: missing consent is a fail");
+  assert(/^key(stand|rack) setup/.test(con.next), con.next);
   const led = j.checks.filter((c: { text: string }) => ledgerLine(c.text));
   assertEquals(led[0].text, "ledger: 11 keys, 2 pending deliveries/deletions", "12 entries, one a pending row");
   assert(/^1 interrupted mint, .*mistral \(2026-11-01, /.test(led[1].text), led[1].text);
@@ -408,6 +421,8 @@ Deno.test("cli: profiles (live), scan, set, unset and doctor against a real keys
     assertEquals(r.code, 0, r.stderr);
     assertEquals(await readJson(`${t.kr}/profiles.json`), {});
 
+    // the person said yes in a terminal (keystand setup): without it doctor fails on the consent line
+    await recordTerminalConsent(t.kr, "2026-12-07");
     // doctor: helper up, three profiles connected; the engine-3 one is flagged; the pairing line is absent (3 paired)
     r = await kr(["doctor", "--json"]);
     j = JSON.parse(r.stdout);
@@ -416,9 +431,13 @@ Deno.test("cli: profiles (live), scan, set, unset and doctor against a real keys
     assertEquals(j.checks[1].text, "extension connected (3 Chrome profile(s))");
     const eng = j.checks.find((x: any) => x.text.includes("is out of date (engine 3;"));
     assertEquals(eng.level, "warn");
-    assert(/^reload the Keystand extension in \S+@\S+ /.test(eng.next), eng.next); // the stale profile, by name
+    // the stale profile is named in the text; the fix is how to update it (a developer copy: pull and reload; a Web
+    // Store copy: Chrome's update), src/cli/chromes.ts extUpdateHow (setup UX, 2026-12-20)
+    assert(eng.text.includes(`in ${C} is out of date`), eng.text);
+    assert([extUpdateHow(true), extUpdateHow(false)].includes(eng.next), eng.next);
     assert(j.checks.some((x: any) => x.text.startsWith("store keychain (recovery store) [") && x.level === "ok"));
     assert(j.checks.some((x: any) => x.text.startsWith("ledger: ")));
+    assert(j.checks.some((x: any) => /^Consent: agreed \S+ in your terminal/.test(x.text) && x.level === "ok"));
   } finally {
     await ea.stop();
     await eb.stop();
@@ -432,10 +451,15 @@ Deno.test("doctor: an unpaired helper says so; a broken config and a pending led
   try {
     let r = await tsCli(["doctor", "--json"], t.home, ROOT, { env: t.env });
     let j = JSON.parse(r.stdout);
-    assertEquals(r.code, 0, r.stdout + r.stderr);
+    // no consent recorded: one fail line with the command, so exit 1
+    assertEquals(r.code, 1, r.stdout + r.stderr);
     assertEquals(j.checks[1].level, "warn");
     assert(j.checks.some((x: any) => x.text === "no Chrome is paired yet" && x.level === "warn"));
-    assert(!j.checks.some((x: any) => x.text.startsWith("Consent:")), "no record, no line");
+    const none = j.checks.filter((x: any) => x.level === "fail");
+    assertEquals(none.map((x: any) => [x.text, x.next]), [[
+      "You haven't allowed Keystand to use your Chrome",
+      "keystand setup   (or keystand consent)",
+    ]]);
     // the extension's consent, recorded by the helper once paired (src/helper/consent.ts)
     await Deno.writeTextFile(
       `${t.kr}/consents.json`,
@@ -451,7 +475,11 @@ Deno.test("doctor: an unpaired helper says so; a broken config and a pending led
       }),
     );
     r = await tsCli(["doctor"], t.home, ROOT, { env: t.env });
-    assert(r.stdout.includes("ok    Consent: agreed 2026-12-07 (me@example.com; automation-2)"), r.stdout);
+    assertEquals(r.code, 0, r.stdout + r.stderr); // unpaired is a warning, not a fail
+    assert(
+      r.stdout.includes("ok    Consent: agreed 2026-12-07 on the Keystand extension's page (me@example.com)"),
+      r.stdout,
+    );
     // a wide-open config file is a warning with the fix
     await Deno.chmod(`${t.kr}/config.json`, 0o644);
     r = await tsCli(["doctor", "--json"], t.home, ROOT, { env: t.env });

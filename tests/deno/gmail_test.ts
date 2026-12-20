@@ -79,7 +79,22 @@ Deno.test("pickGmailRow: the newest row from the sender inside the window, else 
   assertEquals(pickGmailRow(rows, { from: F, sinceMinutes: 20, now }), 1);
   assertEquals(pickGmailRow(rows, { from: "nobody.example", sinceMinutes: 20, now }), -1);
   assertEquals(pickGmailRow([rows[2]], { from: F, sinceMinutes: 20, now }), -1); // too old
-  assertEquals(pickGmailRow([{ ...rows[2], at: null }], { from: F, sinceMinutes: 20, now }), 0); // no date: search decides
+  // strict (the same rules as the Playwright reader): an undated row is never trusted
+  assertEquals(pickGmailRow([{ ...rows[1], at: null }], { from: F, sinceMinutes: 20, now }), -1);
+  // not older than the request (its minute counts: Gmail dates are whole minutes)
+  assertEquals(pickGmailRow([rows[1]], { from: F, sinceMinutes: 20, now, after: now - 60000 }), -1);
+  assertEquals(pickGmailRow([rows[1]], { from: F, sinceMinutes: 20, now, after: now - 120000 + 30000 }), 0);
+  // every participant of the row is the sender: a thread with anyone else in it is not read
+  const both = { ...rows[1], emails: ["donotreply@sender.example", "news@other.example"] };
+  assertEquals(pickGmailRow([both], { from: F, sinceMinutes: 20, now }), -1);
+  assertEquals(pickGmailRow([{ ...rows[1], emails: ["donotreply@sender.example"] }], { from: F, now }), 0);
+  // two different matching sender addresses are ambiguous: none
+  const other = { email: "codes@auth.sender.example", text: "Sender code", at: now - 60000 };
+  assertEquals(pickGmailRow([rows[1], other], { from: F, sinceMinutes: 20, now }), -1);
+  // two rows from the one sender: the newest
+  assertEquals(pickGmailRow([rows[1], { ...rows[1], at: now - 30000 }], { from: F, sinceMinutes: 20, now }), 1);
+  // a date in the future (beyond clock skew) is not trusted
+  assertEquals(pickGmailRow([{ ...rows[1], at: now + 3600000 }], { from: F, sinceMinutes: 20, now }), -1);
   // the sender is matched exactly on its domain: a substring, a lookalike or the body text never counts
   const AT = String.fromCharCode(64);
   const row = (email: string, text = "") => [{ email: email.replace("#", AT), text, at: now - 60000 }];

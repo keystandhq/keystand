@@ -105,7 +105,11 @@ for (const engine of [9, 15, 18]) {
         const [code, body] = await revokeRoute(t.h, { id: "c0c0c0c0c0c0", yes: true });
         assert(code !== 200 || body.status !== "ok", JSON.stringify(body));
         assert(
-          /needs a newer Keystand extension: it needs Keystand engine 19/.test(JSON.stringify(body)),
+          new RegExp(
+            `needs Keystand engine 19, but the Keystand extension in .* has engine ${engine}: update the Keystand extension`,
+          ).test(
+            JSON.stringify(body),
+          ),
           JSON.stringify(body),
         );
         assertEquals(t.sent.filter((s) => s.cmd === "revoke"), [], "no revoke job reaches the extension");

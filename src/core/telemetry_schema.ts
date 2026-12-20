@@ -180,6 +180,7 @@ export const KINDS = [
   "consent", // the person hasn't agreed to automation yet
   "stale-extension",
   "no-extension",
+  "not-paired", // set up, but no Chrome paired either way (get reason not_paired)
   "other-extension",
   "no-runner", // Playwright is chosen and its runner can't be started
   "bad-job",
