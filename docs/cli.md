@@ -44,6 +44,10 @@ keystand get <site> [--new] [--env .env] [--var NAME] [--to env,op:vault=Work] [
                                      # (tour: keystand-tour-<4>; rotate keeps the readable part, new suffix). No two keys
                                      # on a site share a name: a taken --label is refused before anything is made.
 keystand get <site> --label NAME | --id ID   # pick a key by name (none -> mint with that name) / by id (never mints)
+keystand get <site> --yes             # with no popup to ask in (Playwright, no Keystand extension) a new key needs a yes:
+                                     # at a terminal it is asked; --yes gives it in advance (you, or your agent for you
+                                     # after asking you; decided 2026-12-20). Sent as answered_by "flag", recorded in the
+                                     # key's history as "mint approved by --yes", never as a person. Sent once.
 keystand search [words] [--json]     # which API to use: sites by what they do (text to speech, llm, email), free tier
                                      # where known, and the get command; sites Keystand can't get a key from yet say so.
                                      # No words: the categories. keystand.search/1
@@ -195,6 +199,8 @@ keystand match <id> --pick [--json]    # a human at a terminal picks the row (st
 keystand revoke <id> --yes [--sure] [--json]    # revoke on the site; the row is found by the simple finder (docs/revoke-simple.md):
                                        # a clear match deletes with no question; a low-probability best row asks once ("are you sure":
                                        # a typed yes at a terminal, or --sure, from you or the agent you are driving);
+                                       # with no popup to ask in, the revoke's own yes: typed at a terminal, or (no
+                                       # terminal, or --json) the --yes on this command, recorded as "revoke approved by --yes";
                                        # a tie lists the candidates for `match --pick`; a key
                                        # already gone from the site is recorded as revoked; a list that never loads, for a key
                                        # whose own `check` already says dead (invalid, two answers, made 10+ minutes after the mint),

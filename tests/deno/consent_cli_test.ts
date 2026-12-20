@@ -1,7 +1,7 @@
 // `keystand consent` and its place in setup and in the Playwright way (src/cli/consent.ts, src/helper/consent.ts).
 import { assert, assertEquals } from "./_assert.ts";
 import * as fs from "../../src/core/fs.ts";
-import { cmdConsent, DISCLOSURE, TERMS_VERSION } from "../../src/cli/consent.ts";
+import { AGENT_SETUP_CHECKLIST, cmdConsent, DISCLOSURE, TERMS_VERSION } from "../../src/cli/consent.ts";
 import {
   readConsents,
   TERMINAL_CONSENT_REQUIRED,
@@ -83,6 +83,32 @@ Deno.test("consent: with no terminal or --json it reports and records nothing, e
     }
   }
 });
+
+Deno.test(
+  "consent with no terminal (an agent's shell): prints the explain-first checklist, still records nothing, and a " +
+    "flag (--yes) never answers it (2026-12-20: the agent answers only by typing at a terminal, after explaining)",
+  async () => {
+    for (const flags of [{}, { "--yes": true }] as Record<string, string | true>[]) {
+      const { c, home, text } = await ctx();
+      const asked: string[] = [];
+      assertEquals(await cmdConsent(c, [], flags, term(false, "yes", asked)), 2);
+      assertEquals(asked, [], "never asks");
+      assertEquals(await terminalConsent(home), null, "a flag is never the yes");
+      const t = text();
+      assert(t.includes("If you are an agent the user asked to set Keystand up, first tell them"), t);
+      for (const [i, l] of AGENT_SETUP_CHECKLIST.entries()) assert(t.includes(`${i + 1}. ${l}`), l);
+      assert(t.includes("never --json, a flag or an env var"), t);
+      assert(t.includes("Next: keystand consent"), t);
+    }
+    // --json carries the same checklist, as data
+    const { c, out } = await ctx();
+    assertEquals(await cmdConsent(c, [], { "--json": true, "--yes": true }, term(true, "yes")), 2);
+    const j = JSON.parse(out.join("\n"));
+    assertEquals(j.consented, false);
+    assertEquals(j.checklist, [...AGENT_SETUP_CHECKLIST]);
+    assert(AGENT_SETUP_CHECKLIST.some((l) => l.includes("passwords")) && AGENT_SETUP_CHECKLIST.length === 5);
+  },
+);
 
 Deno.test("consent withdraw: only at a terminal, and it removes only the terminal row", async () => {
   const { c, home } = await ctx();

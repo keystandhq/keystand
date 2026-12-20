@@ -192,6 +192,66 @@ fakeTest("helper: a typed yes at a terminal (terminal_yes) revokes a recent foun
   }
 });
 
+const history = async (t: { kr: string }, id: string): Promise<Obj[]> => {
+  const fl = await flowFor(t.kr);
+  try {
+    return (await fl.ledger.load()).find((x) => x.id === id)!.history ?? [];
+  } finally {
+    closeFlow(fl);
+  }
+};
+
+fakeTest(
+  "helper: the user's agent gives the yes for this one found key (--yes with no terminal, answered_by flag): " +
+    "revoked, and the history says --yes, never a person at the terminal",
+  async (f) => {
+    const t = await withFound(f, {}, revoked, found());
+    try {
+      const [, body] = await revokeRoute(t.h, {
+        id: "f0f0f0f0f0f0",
+        yes: true,
+        terminal_yes: true,
+        answered_by: "flag",
+      });
+      assertEquals([body.status, body.action], ["ok", "revoked"], JSON.stringify(body));
+      assert(!t.sent.some((s) => s.cmd === "approve"), "no popup");
+      assertEquals(t.sent.filter((s) => s.cmd === "revoke").length, 1);
+      const ev = (await history(t, "f0f0f0f0f0f0")).map((h) => h.event);
+      assert(ev.includes("revoke approved by --yes"), ev.join(", "));
+      assert(!ev.includes("revoke approved at the terminal"), ev.join(", "));
+    } finally {
+      await t.h.stop();
+    }
+  },
+);
+
+fakeTest(
+  "helper: a typed yes at the terminal is recorded as such (the event the history had no name for)",
+  async (f) => {
+    const t = await withFound(f, {}, revoked, found());
+    try {
+      const [, body] = await revokeRoute(t.h, { id: "f0f0f0f0f0f0", yes: true, terminal_yes: true });
+      assertEquals(body.status, "ok", JSON.stringify(body));
+      const ev = (await history(t, "f0f0f0f0f0f0")).map((h) => h.event);
+      assert(ev.includes("revoke approved at the terminal"), ev.join(", "));
+    } finally {
+      await t.h.stop();
+    }
+  },
+);
+
+fakeTest("helper: answered_by alone (no terminal_yes) is no yes for a found key: the popup still asks", async (f) => {
+  const t = await withFound(f, {}, revoked, found());
+  try {
+    const [, body] = await revokeRoute(t.h, { id: "f0f0f0f0f0f0", yes: true, answered_by: "flag" });
+    assertEquals(body.status, "needs_human", JSON.stringify(body));
+    assert(t.sent.some((s) => s.cmd === "approve"), "the popup was asked");
+    assert(!t.sent.some((s) => s.cmd === "revoke"));
+  } finally {
+    await t.h.stop();
+  }
+});
+
 fakeTest(
   "helper: a found key with only its masked display is revoked on a yes (the simple finder looks for the row itself)",
   async (f) => {

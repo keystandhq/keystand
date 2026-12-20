@@ -154,7 +154,16 @@ export interface Gated {
   by?: string;
   /** mint_approval terminal, and no one typed yes at a terminal */
   terminal?: boolean;
+  /** who gave the yes that stood in for the popup: "terminal" (typed at the CLI's TTY) or "flag" (--yes with no
+   * terminal: the user, or the agent the user is driving, decided 2026-12-20). Recorded as such, never as a person. */
+  answer?: "terminal" | "flag";
 }
+
+/** How a request says who answered its approval (docs/invariants.md "Human in the loop"): the CLI sends
+ * answered_by "flag" for a --yes given with no terminal; anything else with terminal_yes is the typed yes at a TTY
+ * (what older CLIs only ever sent). The fields reach the helper only from the CLI token with no Origin (server.ts
+ * isCli): never from a page, a content script, a recipe or the extension. */
+export const answeredBy = (b: Obj): "terminal" | "flag" => (b?.answered_by === "flag" ? "flag" : "terminal");
 
 /** An approval a setting governs: `setting`'s mode for the profile decides. `trusted(mode)` says whether the mode
  * approves this one without a person; "terminal" (mint_approval) needs `terminalYes` from the CLI, which asked a
@@ -170,6 +179,8 @@ export async function gatedApprove(
     cwd?: string | null;
     hostile?: boolean;
     terminalYes?: boolean;
+    /** who gave terminalYes (answeredBy(b)); only changes what is recorded */
+    answeredBy?: "terminal" | "flag";
     /** the browser is Playwright (no extension profile to route by) */
     pw?: boolean;
   },
@@ -186,7 +197,11 @@ export async function gatedApprove(
   // A typed yes comes in as a field of the request, which any program holding the CLI token can set. With the extension
   // connected there is a popup, which it can't click, so terminal mode asks there.
   if (!o.hostile && (noPopup || (mode === "terminal" && !h.connected().length))) {
-    if (o.terminalYes === true) return { ok: true, why: `${what} approved at the terminal` };
+    if (o.terminalYes === true) {
+      return o.answeredBy === "flag"
+        ? { ok: true, why: `${what} approved by --yes (no terminal: the user or their agent for them)`, answer: "flag" }
+        : { ok: true, why: `${what} approved at the terminal`, answer: "terminal" };
+    }
     return {
       ok: false,
       why: noPopup && mode !== "terminal"

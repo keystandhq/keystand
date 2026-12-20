@@ -5,6 +5,7 @@ import { assert, assertEquals, assertThrows } from "./_assert.ts";
 import { allowTestRoots, deadPort, fakeTools, tempHome, tsCli } from "./_helpers.ts";
 import type { Term } from "../../src/cli/settings.ts";
 import { HelperDown } from "../../src/cli/next.ts";
+import { AGENT_SETUP_CHECKLIST } from "../../src/cli/consent.ts";
 import {
   BACKUP_SUFFIX,
   cmdSetup,
@@ -196,7 +197,9 @@ Deno.test("setup without a terminal: a short report, nothing asked, nothing writ
     text.includes("isn't running") && text.includes("allowed Keystand") && text.includes("Next: keystand setup"),
     text,
   );
-  assert(w.outs.length <= 7, text);
+  // the explain-first checklist for an agent the user asked to set Keystand up (2026-12-20); the report itself stays short
+  for (const [i, l] of AGENT_SETUP_CHECKLIST.entries()) assert(text.includes(`${i + 1}. ${l}`), l);
+  assert(w.outs.length <= 7 + AGENT_SETUP_CHECKLIST.length + 2, text);
   assert(!(await exists(`${w.home}/.claude/settings.json`)));
   assert(!(await exists(`${w.proj}/.claude`)));
   assert(!(await exists(`${w.kr}/consents.json`)), "no consent without a human");
@@ -222,6 +225,20 @@ Deno.test("setup --json: where the machine stands, the snippet, nothing written,
     "~/proj/.claude/settings.local.json",
   ]);
   assert(!(await exists(`${w.home}/.claude/settings.json`)));
+  assert(!(await exists(`${w.kr}/setup.json`)));
+  assertEquals(j.checklist, [...AGENT_SETUP_CHECKLIST], "an agent gets what to explain first");
+});
+
+Deno.test("setup without a terminal: a flag (--yes) answers nothing; the checklist is printed, nothing written", async () => {
+  const w = await world();
+  const asked: string[] = [];
+  const code = await cmdSetup(w.c, [], { "--yes": true }, io(w, term(false, [["", "yes"]], asked)));
+  assertEquals(code, 2);
+  assertEquals(asked, []);
+  const text = w.outs.join("\n");
+  assert(text.includes("first tell them") && text.includes("Next: keystand setup"), text);
+  assert(!(await exists(`${w.kr}/consents.json`)), "no consent from a flag");
+  assert(!(await exists(`${w.kr}/config.json`)), "no setting from a flag");
   assert(!(await exists(`${w.kr}/setup.json`)));
 });
 

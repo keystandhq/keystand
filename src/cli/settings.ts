@@ -286,8 +286,8 @@ async function change(c: Ctx, term: Term, ch: Change): Promise<number> {
       const forWho = who.length === 1 && who[0] === null ? "" : " for " + who.map(whoText).join(", ");
       const what = loose.length === 1 ? loose[0][0] : loose.map(([n]) => n).join(", ");
       c.err(
-        `keystand: turning on ${what}${forWho} needs you at a terminal (an agent can't loosen settings). ` +
-          `Run it yourself: ${CLI} ${ch.again}`,
+        `keystand: turning on ${what}${forWho} needs you at a terminal: a typed yes, never --json, a flag or an env var. ` +
+          `Run it at a terminal: ${CLI} ${ch.again}   (you, or your agent with you after explaining what it allows)`,
       );
       return 2;
     }

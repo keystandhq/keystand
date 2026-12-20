@@ -85,7 +85,7 @@ import {
   valueKnownOf,
   withCreateId,
 } from "./sitekeys.ts";
-import { gatedApprove } from "./phase3.ts";
+import { answeredBy, gatedApprove } from "./phase3.ts";
 import { decide } from "../core/rowfind.ts";
 import { KEY_TYPES } from "../generated/sites.ts";
 import { manualOpenRoute, manualSlot, mintStepIndex, newToken, saveSlot } from "./manual.ts";
@@ -527,6 +527,7 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }, onKey: (kid: string
     const manualToken = newToken();
     const mintAt = mintStepIndex(recipe);
     let mintApprovedBy: string | null = null; // the setting that approved this get's mint without a person
+    let mintAnswered: "terminal" | "flag" | null = null; // the yes that stood in for the popup (no extension to ask in)
     const mint = async (lbl: string | null) => {
       // engine 8: a recipe with permsAllowed ticks these checkboxes (get --perm, else its default perms); computed
       // here, after fl.get has checked the requested perms
@@ -575,6 +576,7 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }, onKey: (kid: string
             hostile: false,
             pw: pwBrowser,
             terminalYes: b.terminal_yes === true,
+            answeredBy: answeredBy(b),
           },
         );
         if (!ok.ok) {
@@ -585,6 +587,7 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }, onKey: (kid: string
           }, false);
         }
         if (ok.by) mintApprovedBy = ok.by;
+        if (ok.answer) mintAnswered = ok.answer;
         if (isApi) {
           // kind: "api" - no browser: the helper itself runs the recipe's declarative http steps (agent-auth
           // signups like polar.sh); failures after a POST keep the pending row for keystand sync.
@@ -940,6 +943,9 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }, onKey: (kid: string
     if (mintApprovedBy && res.key_id) { // docs/settings.md: the setting that approved the new key, in its history
       await fl.addEvent(res.key_id, "mint approved by setting", `(${mintApprovedBy})`).catch(() => {});
     }
+    if (mintAnswered && res.key_id) { // who said yes for this key: the terminal, or --yes with none (user or agent)
+      await fl.addEvent(res.key_id, ...answerEvent("mint", mintAnswered)).catch(() => {});
+    }
     for (const k of Object.keys(seen)) delete seen[k];
     if (creatorRun) res.notes = [...(res.notes ?? []), CREATOR_NOTE];
     return [200, { ok: ["ok", "partial"].includes(res.status), result: res }];
@@ -1044,8 +1050,10 @@ export async function revokeWith(
     const replaceOk = b.replace === true && b.siteOnly === true && e.status === "retiring" &&
       rot.state === "replacing" &&
       rot.oneKey === true && valueKnownOf(e) && ["yours", "team", undefined].includes(e.owner);
-    // A person typed yes at a real terminal (the CLI sends this only after checking stdin/stdout are a TTY and never
-    // with --json): honoured for a key `discover` found and Keystand never held, instead of a popup click.
+    // The yes for this one key from the CLI: typed at a real terminal after the card, or (answered_by "flag") the
+    // --yes the user's own agent gave for them with no terminal (decided 2026-12-20, docs/invariants.md "Human in the
+    // loop"). Only the CLI token reaches this route (server.ts isCli: no Origin), so a page, a content script, a recipe
+    // or the extension can never set it. Honoured for a key `discover` found and Keystand never held.
     const ttyYes = b.terminal_yes === true && isFoundKey(e);
     let gate = finishOk || replaceOk
       ? { allow: true, status: "ok" as const, reason: null, need: null, message: "rotation finish" }
@@ -1083,6 +1091,7 @@ export async function revokeWith(
         // a terminal yes can only ever stand in for the popup on a key Keystand made and still knows
         pw: valueKnownOf(e) && await browserIsPlaywright(h.o.home, typeof b.cwd === "string" ? b.cwd : null),
         terminalYes: b.terminal_yes === true,
+        answeredBy: answeredBy(b),
       });
       if (!ok.ok && ok.terminal) {
         return [200, {
@@ -1090,7 +1099,11 @@ export async function revokeWith(
             entry: e,
             site: e.site,
             error: `not approved: ${ok.why}`,
-            human: human(`Run it yourself at a terminal and type yes`, `keystand revoke ${e.id} --yes`),
+            human: human(
+              "This revoke needs a yes: ask the user, then run it again with --yes and no terminal, or run it " +
+                "at a terminal and type yes",
+              `keystand revoke ${e.id} --yes`,
+            ),
           }),
           reason: "needs-terminal",
           key: flags,
@@ -1100,6 +1113,7 @@ export async function revokeWith(
       if (ok.ok) {
         gate = revokeGate(e, { ...ctx, approved: true, bySetting: !!ok.by });
         if (ok.by) bySetting = ok.by;
+        if (ok.answer && !ttyYes) await fl.addEvent(e.id, ...answerEvent("revoke", ok.answer)).catch(() => {});
       } else {
         return [200, {
           ...result("needs_human", {
@@ -1144,7 +1158,8 @@ export async function revokeWith(
       await fl.addEvent(e.id, "revoke approved by setting", `(${bySetting})`).catch(() => {});
     }
     if (ttyYes) {
-      await fl.addEvent(e.id, "revoke approved at the terminal", "(a key Keystand didn't make)").catch(() => {});
+      const [kind, detail] = answerEvent("revoke", answeredBy(b));
+      await fl.addEvent(e.id, kind, `${detail} (a key Keystand did not make)`.trim()).catch(() => {});
     }
     const named = typeof b.profile === "string" && b.profile ? b.profile : null; // revoke --profile
     // The one "are you sure" (docs/revoke-simple.md), asked only when the best row is a low-probability match: answered by a
@@ -1171,6 +1186,14 @@ export async function revokeWith(
   } finally {
     closeFlow(fl);
   }
+}
+
+/** The history event for a yes that stood in for the popup: typed at the terminal, or --yes with no terminal (the user
+ * or the agent the user is driving, decided 2026-12-20). Never recorded as a person's click. */
+export function answerEvent(what: "mint" | "revoke", by: "terminal" | "flag"): [string, string] {
+  return by === "flag"
+    ? [`${what} approved by --yes`, "(no terminal: the user or their agent for them)"]
+    : [`${what} approved at the terminal`, ""];
 }
 
 /** The Chrome profile a key's revoke job is sent to: the one that made the key, while it is connected (else the

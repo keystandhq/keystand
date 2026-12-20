@@ -20,7 +20,7 @@ import { VERSION } from "../generated/build_info.ts";
 import { call as helperCall, type Ctx, HelperDown } from "./next.ts";
 import { setAutonomy, type Term } from "./settings.ts";
 import { TERMINAL_CONSENT_REQUIRED, terminalConsent } from "../helper/consent.ts";
-import { AGENT_SETUP_EXPLAIN, askConsent, enterForYes } from "./consent.ts";
+import { AGENT_SETUP_CHECKLIST, AGENT_SETUP_EXPLAIN, askConsent, checklistLines, enterForYes } from "./consent.ts";
 import { projectPolicy } from "./telemetry.ts";
 import { done, failed } from "./outcome.ts";
 import { paint, type Style } from "./ui.ts";
@@ -326,6 +326,7 @@ export async function cmdSetup(c: Ctx, rest: string[], flags: Flags, io: SetupIO
           ? "keystand setup takes answers typed at a terminal: ask the user to run it, or, if they asked you to set " +
             `Keystand up, ${AGENT_SETUP_EXPLAIN}, then run it with them in a terminal`
           : null,
+        ...(left ? { checklist: [...AGENT_SETUP_CHECKLIST] } : {}),
       },
       null,
       2,
@@ -354,6 +355,7 @@ export async function cmdSetup(c: Ctx, rest: string[], flags: Flags, io: SetupIO
     if (!pw && !s.paired.length) c.out(playwrightOs ? "- Chrome isn't paired" : `- Chrome isn't paired: ${SETUP_URL}`);
     if (s.claude.detected && !s.claude.allowed) c.out("- Claude Code asks before every keystand command");
     if (left) {
+      for (const l of checklistLines()) c.out(l);
       failed(
         c,
         "Not set up yet, and nothing was changed: it needs your answers at a terminal",

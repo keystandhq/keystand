@@ -73,7 +73,7 @@ Deno.test("pair playwright: no terminal and no pipe is refused and stores nothin
   assertEquals(await cmdPairPlaywright(c, {}, io), 2);
   assertEquals(kc.size, 0);
   assertEquals((await readBrowser(home)).playwright, undefined);
-  assert(/your own terminal/.test(text()));
+  assert(/runs at a terminal|your own terminal/.test(text()), text());
 });
 
 Deno.test("pair playwright: typed at the hidden prompt (the copied env line is fine), kept in the Keychain, never printed or written to a file", async () => {
@@ -325,8 +325,8 @@ Deno.test("pair wait: without a terminal nothing is read, watched or opened; --s
   let r = await screen({ tty: false, clip: [LINE] }); // even with the token sitting on the clipboard
   assertEquals(r.code, 2);
   assertEquals(r.lines, [
-    "✗ Not paired: pairing needs you, typing in your own terminal (an agent can't do it)",
-    "Next: keystand pair playwright   (in your own terminal)",
+    "✗ Not paired: pairing runs at a terminal, and you press Copy in Chrome (your agent may run it with you there)",
+    "Next: keystand pair playwright   (in your terminal)",
   ]);
   assertEquals([r.n.read, r.n.cleared, r.kc.size, r.paired], [0, 0, 0, undefined]);
   r = await screen({ tty: false, piped: TOKEN + "\n", flags: { "--stdin": true }, clip: ["x"] });
