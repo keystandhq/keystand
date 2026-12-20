@@ -1179,7 +1179,7 @@ export const SETUP_WAYS: { id: string; name: string; tag: string; note: string; 
       },
       {
         h: "Connect",
-        p: "The extension's page opens. Click Copy next to the token. You don't paste it anywhere: Keystand picks it up.",
+        p: "The extension's page opens and Keystand says what it is waiting for: click the puzzle-piece icon, then Playwright Extension, then Copy next to the token. Keystand picks the copy up by itself. Pasting the token at the hidden prompt under those lines works too.",
         cmd: `${CLI} pair playwright`,
       },
       {
@@ -1200,7 +1200,7 @@ export const SETUP_WAYS: { id: string; name: string; tag: string; note: string; 
 ];
 const SETUP_FIRST: StepGroup = {
   title: "1. Install Keystand",
-  note: "macOS or Linux.",
+  note: "macOS or Linux. It installs the latest release. Homebrew (`brew install keystandhq/tap/keystand`) and npm (`npm install -g keystand`) work too.",
   steps: [
     {
       h: "Run the installer",
@@ -1481,7 +1481,8 @@ ${
     ).join("\n")
   }
 <section class="home-dir" id="sites"><div class="wrap">
-  <h2>100+ API keys, one command each</h2>
+  <h2>API keys from ${providers.length} sites, one command each</h2>
+  <p class="links-line">Counted from the recipe library, not typed: the sites whose recipe has made a key in our own runs. Each page says how far it was tested.</p>
   <p class="search-status" data-search-status role="status" aria-live="polite"></p>
   <div class="chips">${listed.map(chip).join("\n")}\n<a class="more" data-search-more href="/get/">${
     more > 0 ? `+${more} more` : "All sites"

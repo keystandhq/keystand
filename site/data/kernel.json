@@ -1,0 +1,65 @@
+{
+  "format": "keystand.page/1",
+  "site": "kernel",
+  "name": "KERNEL",
+  "category": "devtools",
+  "what": "Cloud-based browser infrastructure that lets web agents and automations control isolated Chromium sessions.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "Cloud-based browser infrastructure that lets web agents and automations control isolated Chromium sessions.",
+      "Run `keystand get kernel` and Keystand opens KERNEL's keys page in your own Chrome, creates a key and saves it as `KERNEL_API_KEY` in your project's `.env` (or the vault you chose), so your agent never sees the value. Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you."
+    ],
+    "sources": [
+      "https://www.kernel.sh/"
+    ],
+    "fetchedAt": "2026-12-20"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": null,
+      "free": null,
+      "cardRequired": null,
+      "paidWhen": null,
+      "paidFrom": null,
+      "summary": null
+    },
+    "source": "https://www.kernel.sh/pricing",
+    "fetchedAt": null,
+    "confidence": "docs"
+  },
+  "faq": [
+    {
+      "q": "Is the KERNEL API free?",
+      "a": "We have not checked KERNEL's prices yet. See [KERNEL's pricing page](https://www.kernel.sh/pricing) for what is free today."
+    },
+    {
+      "q": "How long does it take to get a KERNEL API key?",
+      "a": "Once you have an account, it is 6 short steps in the dashboard, or one command: `keystand get kernel`."
+    }
+  ],
+  "seo": {
+    "title": "KERNEL API key: how to get one",
+    "description": "How to get a KERNEL API key: 6 short steps in the KERNEL dashboard, or one command with Keystand that saves it to your .env.",
+    "h1": "KERNEL API key"
+  },
+  "steps": {
+    "value": [
+      "Sign in and open the [KERNEL API keys page](https://dashboard.onkernel.com/api-keys).",
+      "Click **Create API Key**.",
+      "Enter a name for the key.",
+      "Click **Create**.",
+      "Copy the key while it is shown."
+    ],
+    "source": "keystand-recipe",
+    "fetchedAt": "2026-12-20",
+    "confidence": "recipe"
+  },
+  "related": [
+    "cursor",
+    "gitlab",
+    "e2b"
+  ],
+  "review": "pending",
+  "drafted": "claude from recipe + fetched homepage 2026-12-20"
+}

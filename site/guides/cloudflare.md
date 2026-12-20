@@ -2,32 +2,37 @@
 title: "Cloudflare and Wrangler"
 nav: "Cloudflare and Wrangler"
 order: 5
-desc: "Set up the token creator once, then one command gives Wrangler a token and the account id in .env. Narrower tokens with exactly the permissions a job needs, and Workers secrets as a store."
+desc: "Make the token creator once with get --creator, then one command gives Wrangler a token and the account id in .env. Narrower tokens with exactly the permissions a job needs, and Workers secrets as a store."
 lede: "Cloudflare is different from most sites: Keystand makes its tokens through Cloudflare's API, not by clicking. One command gives Wrangler a token and the account id it needs; narrower tokens get exactly the permissions you ask for, and the real grant is read back and recorded."
 ---
 
 ## 1. Give Keystand its token creator
 
-Keystand needs one Cloudflare token whose only power is making other tokens: the token creator. Set it up once per
-Cloudflare login:
+Keystand needs one Cloudflare token whose only power is making other tokens: the token creator. Make it once per
+Cloudflare login, from your project folder:
 
 ```
-keystand cloudflare setup
+keystand get cloudflare --creator
 ```
 
-This makes the creator in your signed-in browser. If you'd rather make it yourself on Cloudflare's dashboard, paste it
-at a hidden prompt instead (never into a chat):
+This makes the creator in your signed-in browser (named `ks-cf-1`, then `ks-cf-2` for your next login, and so on) and
+puts it in the project's stores as `CLOUDFLARE_TOKEN_CREATOR`.
+It is never written as `CLOUDFLARE_API_TOKEN`, so your app never picks it up by mistake, and an ordinary `get` never
+hands it out. If you'd rather make it yourself on Cloudflare's dashboard, paste it at a hidden prompt instead (never into
+a chat; only a person at a terminal can do this):
 
 ```
-keystand cloudflare setup --paste
+keystand get cloudflare --creator --paste
 ```
 
-The creator lives only in the macOS Keychain (or the Linux keyring). It is never handed out by an ordinary `get`, and
-never rotated. With several Cloudflare logins, set one up for each and choose with `--account`:
+With several Cloudflare logins, make one creator for each and choose with `--account` (or `--profile`, the Chrome
+profile that login lives in):
 
 ```
-keystand cloudflare setup --account LOGIN
+keystand get cloudflare --creator --account LOGIN
 ```
+
+If you used `keystand cloudflare setup` before: that command is gone, and `get cloudflare --creator` replaces it. Step 2 with no creator stops and names this command for you.
 
 ## 2. Get a token for Wrangler
 
@@ -107,5 +112,5 @@ deletes the token at Cloudflare through its API, then every stored copy. Ask the
 
 ## Related
 
-- Every flag: [`keystand cloudflare`](cmd:cloudflare), [`keystand get`](cmd:get), [`keystand perms`](cmd:perms).
+- Every flag: [`keystand get`](cmd:get), [`keystand perms`](cmd:perms), [`keystand cloudflare ids`](cmd:cloudflare).
 - Keys with permissions on other sites: [The ledger](/docs/concepts/ledger/).

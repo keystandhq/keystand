@@ -1,0 +1,65 @@
+{
+  "format": "keystand.page/1",
+  "site": "singlestore",
+  "name": "SingleStore Helios",
+  "category": "database",
+  "what": "A cloud database that runs transactions, analytics, and vector and full-text search together for apps and AI agents.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "A cloud database that runs transactions, analytics, and vector and full-text search together for apps and AI agents.",
+      "Run `keystand get singlestore` and Keystand opens SingleStore Helios's keys page in your own Chrome, creates a key and saves it as `SINGLESTORE_API_KEY` in your project's `.env` (or the vault you chose), so your agent never sees the value. Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you."
+    ],
+    "sources": [
+      "https://singlestore.com/"
+    ],
+    "fetchedAt": "2026-12-20"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": null,
+      "free": null,
+      "cardRequired": null,
+      "paidWhen": null,
+      "paidFrom": null,
+      "summary": null
+    },
+    "source": "https://www.singlestore.com/pricing/",
+    "fetchedAt": null,
+    "confidence": "docs"
+  },
+  "faq": [
+    {
+      "q": "Is the SingleStore Helios API free?",
+      "a": "We have not checked SingleStore Helios's prices yet. See [SingleStore Helios's pricing page](https://www.singlestore.com/pricing/) for what is free today."
+    },
+    {
+      "q": "How long does it take to get a SingleStore Helios API key?",
+      "a": "Once you have an account, it is 6 short steps in the dashboard, or one command: `keystand get singlestore`."
+    }
+  ],
+  "seo": {
+    "title": "SingleStore Helios API key: how to get one",
+    "description": "How to get a SingleStore Helios API key: 6 short steps in the SingleStore Helios dashboard, or one command with Keystand that saves it to your .env.",
+    "h1": "SingleStore Helios API key"
+  },
+  "steps": {
+    "value": [
+      "Sign in to the [SingleStore Helios dashboard](https://portal.singlestore.com/).",
+      "Click **Configuration**.",
+      "Click **API Keys**.",
+      "Click **Create API Key**.",
+      "Copy the key while it is shown."
+    ],
+    "source": "keystand-recipe",
+    "fetchedAt": "2026-12-20",
+    "confidence": "recipe"
+  },
+  "related": [
+    "appwrite",
+    "upstash",
+    "neon"
+  ],
+  "review": "pending",
+  "drafted": "claude from recipe + fetched homepage 2026-12-20"
+}

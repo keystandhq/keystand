@@ -19,10 +19,23 @@ lede: "Keystand works in your logged-in browser and handles API keys, so the lim
 - **It never runs code from the internet.** Recipes are plain data that the extension reads. The extension talks only to
   Keystand on your own computer.
 
+## What an independent review found
+
+An independent review of Keystand's source code recommended it, with conditions. The one that matters most if you run
+an AI agent: run that agent sandboxed. Keystand keeps key values out of the agent's view and out of its output, and its
+approvals stop a web page, a recipe, an email or another account on the machine from saying yes for you. They are not a
+wall between you and your own agent: an agent running as you can answer an approval as you, and can read a `.env` file
+you can read. That is by design, and the
+[invariants](https://github.com/keystandhq/keystand/blob/main/docs/invariants.md#what-the-approvals-are-for) say so in
+full. So give the agent only the folders and commands it needs, and keep keys you want hidden from it in a vault rather
+than the project's `.env`.
+
 ## What you control
 
 Every approval is a setting: signing in, signing up, accepting terms, reading emailed sign-in codes, creating keys and
-revoking them. The defaults are the careful ones, and only you can loosen them, at a terminal. A setting changes who
+revoking them. The defaults are the careful ones, and only you can loosen them, at a terminal. If you ask your own agent
+to set Keystand up, it explains each step first (what the yes turns on, what Keystand never does) and then answers for
+you: its yes counts as yours, so only ask it to when you mean it. A setting changes who
 agrees, not what is checked: the row, domain and one-create checks always run. See [settings](/docs/concepts/settings/).
 
 ## How recipes are trusted

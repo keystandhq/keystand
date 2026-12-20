@@ -1,0 +1,63 @@
+{
+  "format": "keystand.page/1",
+  "site": "supadata",
+  "name": "Supadata",
+  "category": "social-data",
+  "what": "An API that turns social media videos into transcripts, metadata, and structured data.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "An API that turns social media videos into transcripts, metadata, and structured data.",
+      "Run `keystand get supadata` and Keystand opens Supadata's keys page in your own Chrome, creates a key and saves it as `SUPADATA_API_KEY` in your project's `.env` (or the vault you chose), so your agent never sees the value. Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you."
+    ],
+    "sources": [
+      "https://supadata.ai/"
+    ],
+    "fetchedAt": "2026-12-20"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": null,
+      "free": null,
+      "cardRequired": null,
+      "paidWhen": null,
+      "paidFrom": null,
+      "summary": null
+    },
+    "source": "https://supadata.ai/pricing",
+    "fetchedAt": null,
+    "confidence": "docs"
+  },
+  "faq": [
+    {
+      "q": "Is the Supadata API free?",
+      "a": "We have not checked Supadata's prices yet. See [Supadata's pricing page](https://supadata.ai/pricing) for what is free today."
+    },
+    {
+      "q": "How long does it take to get a Supadata API key?",
+      "a": "Once you have an account, it is 6 short steps in the dashboard, or one command: `keystand get supadata`."
+    }
+  ],
+  "seo": {
+    "title": "Supadata API key: how to get one",
+    "description": "How to get a Supadata API key: 6 short steps in the Supadata dashboard, or one command with Keystand that saves it to your .env.",
+    "h1": "Supadata API key"
+  },
+  "steps": {
+    "value": [
+      "Sign in to the [Supadata dashboard](https://dash.supadata.ai).",
+      "Click **API Keys**.",
+      "Click **Create API Key**.",
+      "Enter a name for the key.",
+      "Copy the key while it is shown."
+    ],
+    "source": "keystand-recipe",
+    "fetchedAt": "2026-12-20",
+    "confidence": "recipe"
+  },
+  "related": [
+    "virlo"
+  ],
+  "review": "pending",
+  "drafted": "claude from recipe + fetched homepage 2026-12-20"
+}

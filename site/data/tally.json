@@ -1,0 +1,65 @@
+{
+  "format": "keystand.page/1",
+  "site": "tally",
+  "name": "Tally",
+  "category": "productivity",
+  "what": "An online form builder for creating forms and surveys without coding.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "An online form builder for creating forms and surveys without coding.",
+      "Run `keystand get tally` and Keystand opens Tally's keys page in your own Chrome, creates a key and saves it as `TALLY_API_KEY` in your project's `.env` (or the vault you chose), so your agent never sees the value. Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you."
+    ],
+    "sources": [
+      "https://tally.so/"
+    ],
+    "fetchedAt": "2026-12-20"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": null,
+      "free": null,
+      "cardRequired": null,
+      "paidWhen": null,
+      "paidFrom": null,
+      "summary": null
+    },
+    "source": "https://tally.so/pricing",
+    "fetchedAt": null,
+    "confidence": "docs"
+  },
+  "faq": [
+    {
+      "q": "Is the Tally API free?",
+      "a": "We have not checked Tally's prices yet. See [Tally's pricing page](https://tally.so/pricing) for what is free today."
+    },
+    {
+      "q": "How long does it take to get a Tally API key?",
+      "a": "Once you have an account, it is 6 short steps in the dashboard, or one command: `keystand get tally`."
+    }
+  ],
+  "seo": {
+    "title": "Tally API key: how to get one",
+    "description": "How to get a Tally API key: 6 short steps in the Tally dashboard, or one command with Keystand that saves it to your .env.",
+    "h1": "Tally API key"
+  },
+  "steps": {
+    "value": [
+      "Sign in and open the [Tally API keys page](https://tally.so/settings/api-keys).",
+      "Enter a name for the key.",
+      "Click **Create API key**.",
+      "Click **Create**.",
+      "Copy the key while it is shown."
+    ],
+    "source": "keystand-recipe",
+    "fetchedAt": "2026-12-20",
+    "confidence": "recipe"
+  },
+  "related": [
+    "atlassian",
+    "notion",
+    "figma"
+  ],
+  "review": "pending",
+  "drafted": "claude from recipe + fetched homepage 2026-12-20"
+}

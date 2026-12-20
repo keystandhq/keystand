@@ -15,7 +15,17 @@
       "letter": "A",
       "reason": "not in Simple Icons"
     },
+    "agentset": {
+      "kind": "monogram",
+      "letter": "A",
+      "reason": "not in Simple Icons"
+    },
     "agnes": {
+      "kind": "monogram",
+      "letter": "A",
+      "reason": "not in Simple Icons"
+    },
+    "aiand": {
       "kind": "monogram",
       "letter": "A",
       "reason": "not in Simple Icons"
@@ -33,6 +43,11 @@
       "title": "Algolia",
       "hex": "#003dff",
       "fill": "#003dff"
+    },
+    "anchorbrowser": {
+      "kind": "monogram",
+      "letter": "A",
+      "reason": "not in Simple Icons"
     },
     "anthropic": {
       "kind": "simple-icons",
@@ -54,6 +69,11 @@
       "fill": "#fd366e"
     },
     "assemblyai": {
+      "kind": "monogram",
+      "letter": "A",
+      "reason": "not in Simple Icons"
+    },
+    "atlascloud": {
       "kind": "monogram",
       "letter": "A",
       "reason": "not in Simple Icons"
@@ -85,6 +105,16 @@
       "letter": "B",
       "reason": "not in Simple Icons"
     },
+    "bitrise": {
+      "kind": "monogram",
+      "letter": "B",
+      "reason": "not in Simple Icons"
+    },
+    "blaxel": {
+      "kind": "monogram",
+      "letter": "B",
+      "reason": "not in Simple Icons"
+    },
     "braintrust": {
       "kind": "simple-icons",
       "slug": "braintrust",
@@ -92,12 +122,42 @@
       "hex": "#000000",
       "fill": "#000000"
     },
+    "browser-use": {
+      "kind": "monogram",
+      "letter": "B",
+      "reason": "not in Simple Icons"
+    },
+    "cal": {
+      "kind": "monogram",
+      "letter": "C",
+      "reason": "not in Simple Icons"
+    },
+    "camb": {
+      "kind": "monogram",
+      "letter": "C",
+      "reason": "not in Simple Icons"
+    },
     "cartesia": {
       "kind": "monogram",
       "letter": "C",
       "reason": "not in Simple Icons"
     },
     "cerebras": {
+      "kind": "monogram",
+      "letter": "C",
+      "reason": "not in Simple Icons"
+    },
+    "chainstack": {
+      "kind": "monogram",
+      "letter": "C",
+      "reason": "not in Simple Icons"
+    },
+    "checkly": {
+      "kind": "monogram",
+      "letter": "C",
+      "reason": "not in Simple Icons"
+    },
+    "clearml": {
       "kind": "monogram",
       "letter": "C",
       "reason": "not in Simple Icons"
@@ -141,6 +201,16 @@
       "letter": "C",
       "reason": "not in Simple Icons"
     },
+    "crowdin": {
+      "kind": "monogram",
+      "letter": "C",
+      "reason": "not in Simple Icons"
+    },
+    "currents": {
+      "kind": "monogram",
+      "letter": "C",
+      "reason": "not in Simple Icons"
+    },
     "cursor": {
       "kind": "monogram",
       "letter": "C",
@@ -175,7 +245,17 @@
       "letter": "D",
       "reason": "not in Simple Icons"
     },
+    "dovetail": {
+      "kind": "monogram",
+      "letter": "D",
+      "reason": "not in Simple Icons"
+    },
     "e2b": {
+      "kind": "monogram",
+      "letter": "E",
+      "reason": "not in Simple Icons"
+    },
+    "edgee": {
       "kind": "monogram",
       "letter": "E",
       "reason": "not in Simple Icons"
@@ -186,6 +266,11 @@
       "title": "ElevenLabs",
       "hex": "#000000",
       "fill": "#000000"
+    },
+    "emailoctopus": {
+      "kind": "monogram",
+      "letter": "E",
+      "reason": "not in Simple Icons"
     },
     "exa": {
       "kind": "monogram",
@@ -212,6 +297,16 @@
       "letter": "F",
       "reason": "not in Simple Icons"
     },
+    "flagsmith": {
+      "kind": "monogram",
+      "letter": "F",
+      "reason": "not in Simple Icons"
+    },
+    "fortytwo": {
+      "kind": "monogram",
+      "letter": "F",
+      "reason": "not in Simple Icons"
+    },
     "friendli": {
       "kind": "monogram",
       "letter": "F",
@@ -230,6 +325,11 @@
       "title": "GitLab",
       "hex": "#fc6d26",
       "fill": "#1f2328"
+    },
+    "glitchtip": {
+      "kind": "monogram",
+      "letter": "G",
+      "reason": "not in Simple Icons"
     },
     "gnews": {
       "kind": "monogram",
@@ -277,6 +377,31 @@
       "letter": "H",
       "reason": "not in Simple Icons"
     },
+    "imagerouter": {
+      "kind": "monogram",
+      "letter": "I",
+      "reason": "not in Simple Icons"
+    },
+    "instatus": {
+      "kind": "monogram",
+      "letter": "I",
+      "reason": "not in Simple Icons"
+    },
+    "ionet": {
+      "kind": "monogram",
+      "letter": "I",
+      "reason": "not in Simple Icons"
+    },
+    "jupiter": {
+      "kind": "monogram",
+      "letter": "J",
+      "reason": "not in Simple Icons"
+    },
+    "kernel": {
+      "kind": "monogram",
+      "letter": "K",
+      "reason": "not in Simple Icons"
+    },
     "kimi": {
       "kind": "simple-icons",
       "slug": "kimi",
@@ -284,12 +409,27 @@
       "hex": "#000000",
       "fill": "#000000"
     },
+    "knock": {
+      "kind": "monogram",
+      "letter": "K",
+      "reason": "not in Simple Icons"
+    },
+    "laminar": {
+      "kind": "monogram",
+      "letter": "L",
+      "reason": "not in Simple Icons"
+    },
     "langfuse": {
       "kind": "monogram",
       "letter": "L",
       "reason": "not in Simple Icons"
     },
     "langsmith": {
+      "kind": "monogram",
+      "letter": "L",
+      "reason": "not in Simple Icons"
+    },
+    "letta": {
       "kind": "monogram",
       "letter": "L",
       "reason": "not in Simple Icons"
@@ -306,6 +446,11 @@
       "letter": "L",
       "reason": "not in Simple Icons"
     },
+    "llmgateway": {
+      "kind": "monogram",
+      "letter": "L",
+      "reason": "not in Simple Icons"
+    },
     "llmkiwi": {
       "kind": "monogram",
       "letter": "L",
@@ -315,6 +460,11 @@
       "kind": "monogram",
       "letter": "L",
       "reason": "only the parent brand (Pydantic) is in Simple Icons"
+    },
+    "logflare": {
+      "kind": "monogram",
+      "letter": "L",
+      "reason": "not in Simple Icons"
     },
     "lumalabs": {
       "kind": "monogram",
@@ -345,6 +495,11 @@
       "letter": "M",
       "reason": "not in Simple Icons"
     },
+    "naga": {
+      "kind": "monogram",
+      "letter": "N",
+      "reason": "not in Simple Icons"
+    },
     "neon": {
       "kind": "simple-icons",
       "slug": "neon",
@@ -360,6 +515,16 @@
       "fill": "#000000"
     },
     "newrelic": {
+      "kind": "monogram",
+      "letter": "N",
+      "reason": "not in Simple Icons"
+    },
+    "ngrok": {
+      "kind": "monogram",
+      "letter": "N",
+      "reason": "not in Simple Icons"
+    },
+    "nocodb": {
       "kind": "monogram",
       "letter": "N",
       "reason": "not in Simple Icons"
@@ -382,6 +547,11 @@
       "title": "npm",
       "hex": "#cb3837",
       "fill": "#cb3837"
+    },
+    "nylas": {
+      "kind": "monogram",
+      "letter": "N",
+      "reason": "not in Simple Icons"
     },
     "openai": {
       "kind": "monogram",
@@ -417,6 +587,16 @@
       "letter": "P",
       "reason": "not in Simple Icons"
     },
+    "plane": {
+      "kind": "monogram",
+      "letter": "P",
+      "reason": "not in Simple Icons"
+    },
+    "plunk": {
+      "kind": "monogram",
+      "letter": "P",
+      "reason": "not in Simple Icons"
+    },
     "polar": {
       "kind": "monogram",
       "letter": "P",
@@ -446,6 +626,26 @@
       "letter": "P",
       "reason": "not in Simple Icons"
     },
+    "prefect": {
+      "kind": "monogram",
+      "letter": "P",
+      "reason": "not in Simple Icons"
+    },
+    "prisma": {
+      "kind": "monogram",
+      "letter": "P",
+      "reason": "not in Simple Icons"
+    },
+    "pulumi": {
+      "kind": "monogram",
+      "letter": "P",
+      "reason": "not in Simple Icons"
+    },
+    "qase": {
+      "kind": "monogram",
+      "letter": "Q",
+      "reason": "not in Simple Icons"
+    },
     "qdrant": {
       "kind": "simple-icons",
       "slug": "qdrant",
@@ -472,6 +672,11 @@
       "hex": "#000000",
       "fill": "#000000"
     },
+    "requesty": {
+      "kind": "monogram",
+      "letter": "R",
+      "reason": "not in Simple Icons"
+    },
     "resend": {
       "kind": "simple-icons",
       "slug": "resend",
@@ -479,9 +684,44 @@
       "hex": "#000000",
       "fill": "#000000"
     },
+    "rollbar": {
+      "kind": "monogram",
+      "letter": "R",
+      "reason": "not in Simple Icons"
+    },
     "runway": {
       "kind": "monogram",
       "letter": "R",
+      "reason": "not in Simple Icons"
+    },
+    "sambanova": {
+      "kind": "monogram",
+      "letter": "S",
+      "reason": "not in Simple Icons"
+    },
+    "sanity": {
+      "kind": "monogram",
+      "letter": "S",
+      "reason": "not in Simple Icons"
+    },
+    "schematichq": {
+      "kind": "monogram",
+      "letter": "S",
+      "reason": "not in Simple Icons"
+    },
+    "scrapecreators": {
+      "kind": "monogram",
+      "letter": "S",
+      "reason": "not in Simple Icons"
+    },
+    "scrapegraphai": {
+      "kind": "monogram",
+      "letter": "S",
+      "reason": "not in Simple Icons"
+    },
+    "segmind": {
+      "kind": "monogram",
+      "letter": "S",
       "reason": "not in Simple Icons"
     },
     "sendgrid": {
@@ -496,7 +736,27 @@
       "hex": "#362d59",
       "fill": "#362d59"
     },
+    "shadeform": {
+      "kind": "monogram",
+      "letter": "S",
+      "reason": "not in Simple Icons"
+    },
+    "singlestore": {
+      "kind": "monogram",
+      "letter": "S",
+      "reason": "not in Simple Icons"
+    },
     "slack": {
+      "kind": "monogram",
+      "letter": "S",
+      "reason": "not in Simple Icons"
+    },
+    "smallest": {
+      "kind": "monogram",
+      "letter": "S",
+      "reason": "not in Simple Icons"
+    },
+    "speechify": {
       "kind": "monogram",
       "letter": "S",
       "reason": "not in Simple Icons"
@@ -512,6 +772,16 @@
       "reason": "not in Simple Icons"
     },
     "stability": {
+      "kind": "monogram",
+      "letter": "S",
+      "reason": "not in Simple Icons"
+    },
+    "statsig": {
+      "kind": "monogram",
+      "letter": "S",
+      "reason": "not in Simple Icons"
+    },
+    "steel": {
       "kind": "monogram",
       "letter": "S",
       "reason": "not in Simple Icons"
@@ -544,12 +814,37 @@
       "hex": "#3fcf8e",
       "fill": "#1f2328"
     },
+    "supadata": {
+      "kind": "monogram",
+      "letter": "S",
+      "reason": "not in Simple Icons"
+    },
+    "supermemory": {
+      "kind": "monogram",
+      "letter": "S",
+      "reason": "not in Simple Icons"
+    },
     "synap": {
       "kind": "monogram",
       "letter": "S",
       "reason": "not in Simple Icons"
     },
+    "sync": {
+      "kind": "monogram",
+      "letter": "S",
+      "reason": "not in Simple Icons"
+    },
+    "tally": {
+      "kind": "monogram",
+      "letter": "T",
+      "reason": "not in Simple Icons"
+    },
     "tavily": {
+      "kind": "monogram",
+      "letter": "T",
+      "reason": "not in Simple Icons"
+    },
+    "theirstack": {
       "kind": "monogram",
       "letter": "T",
       "reason": "not in Simple Icons"
@@ -574,7 +869,17 @@
       "letter": "T",
       "reason": "not in Simple Icons"
     },
+    "turso": {
+      "kind": "monogram",
+      "letter": "T",
+      "reason": "not in Simple Icons"
+    },
     "twelvedata": {
+      "kind": "monogram",
+      "letter": "T",
+      "reason": "not in Simple Icons"
+    },
+    "twelvelabs": {
       "kind": "monogram",
       "letter": "T",
       "reason": "not in Simple Icons"
@@ -582,6 +887,11 @@
     "twilio": {
       "kind": "monogram",
       "letter": "T",
+      "reason": "not in Simple Icons"
+    },
+    "ultravox": {
+      "kind": "monogram",
+      "letter": "U",
       "reason": "not in Simple Icons"
     },
     "upstage": {
@@ -595,6 +905,11 @@
       "title": "Upstash",
       "hex": "#00e9a3",
       "fill": "#1f2328"
+    },
+    "vapi": {
+      "kind": "monogram",
+      "letter": "V",
+      "reason": "not in Simple Icons"
     },
     "vercel": {
       "kind": "simple-icons",
@@ -618,6 +933,11 @@
       "letter": "V",
       "reason": "not in Simple Icons"
     },
+    "wavespeed": {
+      "kind": "monogram",
+      "letter": "W",
+      "reason": "not in Simple Icons"
+    },
     "weatherapi": {
       "kind": "monogram",
       "letter": "W",
@@ -629,6 +949,11 @@
       "reason": "not in Simple Icons"
     },
     "webshare": {
+      "kind": "monogram",
+      "letter": "W",
+      "reason": "not in Simple Icons"
+    },
+    "windmill": {
       "kind": "monogram",
       "letter": "W",
       "reason": "not in Simple Icons"

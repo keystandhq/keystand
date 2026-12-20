@@ -9,7 +9,8 @@ lede: "You don't need the Keystand extension. Keystand can work in your Chrome t
 ## What you need
 
 - A Mac with Chrome. (Linux and Windows use the [Keystand extension](/docs/) for now.)
-- Keystand 1.0.5 or newer: `keystand --version`.
+- Keystand 1.1.0 or newer, which this guide describes: `keystand --version`. Older copies: run `keystand update`
+  or the installer again.
 
 ## 1. Install Keystand
 
@@ -39,8 +40,11 @@ It starts Keystand and asks you once to allow automation. Skip the extension cod
 keystand pair playwright
 ```
 
-Keystand opens the Playwright Extension's page. Click **Copy** next to its token. That's all: Keystand picks the token
-up, clears your clipboard, keeps the token in your Keychain and connects once to check it.
+Keystand opens the Playwright Extension's page and tells you what it is waiting for: click the puzzle-piece icon in
+Chrome's toolbar, then **Playwright Extension**, then **Copy** next to the token. That's all: Keystand picks the token
+up, clears your clipboard, keeps the token in your Keychain and connects once to check it. If the copy doesn't reach it,
+paste the token at the hidden prompt under those lines instead (it won't show) and press Enter; whichever comes first
+wins.
 
 Not your first Chrome profile? Add `--profile "Profile 1"` (the folder name; `chrome://version` shows it as *Profile
 Path*).

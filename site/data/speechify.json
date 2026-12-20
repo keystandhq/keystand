@@ -1,0 +1,65 @@
+{
+  "format": "keystand.page/1",
+  "site": "speechify",
+  "name": "SpeechifyAI",
+  "category": "speech",
+  "what": "A developer platform that turns text into speech through an API, with streaming and consent-based voice cloning.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "A developer platform that turns text into speech through an API, with streaming and consent-based voice cloning.",
+      "Run `keystand get speechify` and Keystand opens SpeechifyAI's keys page in your own Chrome, creates a key and saves it as `SPEECHIFY_API_KEY` in your project's `.env` (or the vault you chose), so your agent never sees the value. Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you."
+    ],
+    "sources": [
+      "https://speechify.ai/"
+    ],
+    "fetchedAt": "2026-12-20"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": null,
+      "free": null,
+      "cardRequired": null,
+      "paidWhen": null,
+      "paidFrom": null,
+      "summary": null
+    },
+    "source": "https://speechify.ai/pricing",
+    "fetchedAt": null,
+    "confidence": "docs"
+  },
+  "faq": [
+    {
+      "q": "Is the SpeechifyAI API free?",
+      "a": "We have not checked SpeechifyAI's prices yet. See [SpeechifyAI's pricing page](https://speechify.ai/pricing) for what is free today."
+    },
+    {
+      "q": "How long does it take to get a SpeechifyAI API key?",
+      "a": "Once you have an account, it is 6 short steps in the dashboard, or one command: `keystand get speechify`."
+    }
+  ],
+  "seo": {
+    "title": "SpeechifyAI API key: how to get one",
+    "description": "How to get a SpeechifyAI API key: 6 short steps in the SpeechifyAI dashboard, or one command with Keystand that saves it to your .env.",
+    "h1": "SpeechifyAI API key"
+  },
+  "steps": {
+    "value": [
+      "Sign in and open the [SpeechifyAI API keys page](https://platform.speechify.ai/api-keys).",
+      "Click **New API key**.",
+      "Enter a name for the key.",
+      "Click **Create Key**.",
+      "Copy the key while it is shown."
+    ],
+    "source": "keystand-recipe",
+    "fetchedAt": "2026-12-20",
+    "confidence": "recipe"
+  },
+  "related": [
+    "stability",
+    "deepgram",
+    "cartesia"
+  ],
+  "review": "pending",
+  "drafted": "claude from recipe + fetched homepage 2026-12-20"
+}

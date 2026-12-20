@@ -1,0 +1,64 @@
+{
+  "format": "keystand.page/1",
+  "site": "schematichq",
+  "name": "Schematic",
+  "category": "payments",
+  "what": "Usage-based billing with entitlements enforced inside your product, by company, user, or agent.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "Usage-based billing with entitlements enforced inside your product, by company, user, or agent.",
+      "Run `keystand get schematichq` and Keystand opens Schematic's keys page in your own Chrome, creates a key and saves it as `SCHEMATIC_API_KEY` in your project's `.env` (or the vault you chose), so your agent never sees the value. Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you."
+    ],
+    "sources": [
+      "https://schematichq.com/"
+    ],
+    "fetchedAt": "2026-12-20"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": null,
+      "free": null,
+      "cardRequired": null,
+      "paidWhen": null,
+      "paidFrom": null,
+      "summary": null
+    },
+    "source": "https://schematichq.com/pricing",
+    "fetchedAt": null,
+    "confidence": "docs"
+  },
+  "faq": [
+    {
+      "q": "Is the Schematic API free?",
+      "a": "We have not checked Schematic's prices yet. See [Schematic's pricing page](https://schematichq.com/pricing) for what is free today."
+    },
+    {
+      "q": "How long does it take to get a Schematic API key?",
+      "a": "Once you have an account, it is 6 short steps in the dashboard, or one command: `keystand get schematichq`."
+    }
+  ],
+  "seo": {
+    "title": "Schematic API key: how to get one",
+    "description": "How to get a Schematic API key: 6 short steps in the Schematic dashboard, or one command with Keystand that saves it to your .env.",
+    "h1": "Schematic API key"
+  },
+  "steps": {
+    "value": [
+      "Sign in to the [Schematic dashboard](https://app.schematichq.com/).",
+      "Click **Settings**.",
+      "Click **API Keys**.",
+      "Click **Create**.",
+      "Copy the key while it is shown."
+    ],
+    "source": "keystand-recipe",
+    "fetchedAt": "2026-12-20",
+    "confidence": "recipe"
+  },
+  "related": [
+    "stripe",
+    "polar"
+  ],
+  "review": "pending",
+  "drafted": "claude from recipe + fetched homepage 2026-12-20"
+}

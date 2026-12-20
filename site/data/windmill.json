@@ -1,0 +1,64 @@
+{
+  "format": "keystand.page/1",
+  "site": "windmill",
+  "name": "Windmill",
+  "category": "devtools",
+  "what": "A code-first platform for building and running workflows, apps, AI agents, and data pipelines.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "A code-first platform for building and running workflows, apps, AI agents, and data pipelines.",
+      "Run `keystand get windmill` and Keystand opens Windmill's keys page in your own Chrome, creates a key and saves it as `WINDMILL_API_TOKEN` in your project's `.env` (or the vault you chose), so your agent never sees the value. Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you."
+    ],
+    "sources": [
+      "https://windmill.dev/"
+    ],
+    "fetchedAt": "2026-12-20"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": null,
+      "free": null,
+      "cardRequired": null,
+      "paidWhen": null,
+      "paidFrom": null,
+      "summary": null
+    },
+    "source": "https://windmill.dev/pricing",
+    "fetchedAt": null,
+    "confidence": "docs"
+  },
+  "faq": [
+    {
+      "q": "Is the Windmill API free?",
+      "a": "We have not checked Windmill's prices yet. See [Windmill's pricing page](https://windmill.dev/pricing) for what is free today."
+    },
+    {
+      "q": "How long does it take to get a Windmill API key?",
+      "a": "Once you have an account, it is 5 short steps in the dashboard, or one command: `keystand get windmill`."
+    }
+  ],
+  "seo": {
+    "title": "Windmill API key: how to get one",
+    "description": "How to get a Windmill API key: 5 short steps in the Windmill dashboard, or one command with Keystand that saves it to your .env.",
+    "h1": "Windmill API key"
+  },
+  "steps": {
+    "value": [
+      "Sign in to the [Windmill dashboard](https://app.windmill.dev).",
+      "Enter a name for the key.",
+      "Click **New token**.",
+      "Copy the key while it is shown."
+    ],
+    "source": "keystand-recipe",
+    "fetchedAt": "2026-12-20",
+    "confidence": "recipe"
+  },
+  "related": [
+    "cursor",
+    "gitlab",
+    "e2b"
+  ],
+  "review": "pending",
+  "drafted": "claude from recipe + fetched homepage 2026-12-20"
+}
