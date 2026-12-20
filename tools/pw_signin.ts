@@ -219,6 +219,74 @@ export function signInControls(): { name: string; link: boolean }[] {
   return out;
 }
 
+/** In-page, tags at most one control (data-ks-named-ctl), reads no field: the provider button that has no role of its
+ * own (an <a> with no href, a div / span / li a script made clickable: io.net's "Google", 2026-12-20), named for a
+ * provider by its whole words, aria-label, title, picture alt or svg title ("Google", "Login with Google", alt
+ * "Google logo"). Only on the site's sign-in or sign-up page (its address or a heading says so) with no password field
+ * shown. The providers in order: the first one the page has such a control for decides; exactly one control for it,
+ * else nothing. Outside the page's footer, nav and header; never inside a real control. */
+export function tagBareProvider(arg: { providers: string[] }): { n: number; provider: string | null } {
+  document.querySelectorAll("[data-ks-named-ctl]").forEach((e) => e.removeAttribute("data-ks-named-ctl"));
+  const box = (e: Element) => e.getClientRects().length > 0 && getComputedStyle(e).visibility !== "hidden";
+  const shown = (e: Element) =>
+    box(e) || (e.tagName === "A" && !e.hasAttribute("href") && Array.from(e.children).some(box));
+  const none = { n: 0, provider: null };
+  if (Array.from(document.querySelectorAll("input[type=password]")).some(box)) return none;
+  const path = location.pathname.toLowerCase();
+  const heads = Array.from(document.querySelectorAll("h1, h2, h3, [role=heading]")).filter(box)
+    .map((h) => ((h as HTMLElement).innerText || "").toLowerCase());
+  const authPage =
+    /(^|[\/_-])(log-?in|sign-?in|signin|login|sign-?up|signup|register|auth|join)([\/_-]|$)/.test(path) ||
+    heads.some((h) => /\b(log ?in|login|sign ?in|sign ?up|create (an |your )?account|register|welcome back)\b/.test(h));
+  if (!authPage) return none;
+  const real = "button, a[href], input, select, textarea, [role=button], [role=link]";
+  const clean = (s: unknown) =>
+    String(s ?? "").replace(/\s+/g, " ").trim()
+      .replace(/^[(\[]?(last[ -]used|recently used|previously used|recent)[)\]]?\s*[,:\-|]?\s*/i, "")
+      .replace(/\s*[,:\-|]?\s*[(\[]?(last[ -]used|recently used|previously used|recent)[)\]]?$/i, "")
+      .replace(/\s+(logo|icon)$/i, "");
+  const pointer = (e: Element) => {
+    try {
+      return getComputedStyle(e).cursor === "pointer" &&
+        (!e.parentElement || getComputedStyle(e.parentElement).cursor !== "pointer");
+    } catch {
+      return false;
+    }
+  };
+  const cands = Array.from(document.querySelectorAll("a:not([href]), [onclick], [tabindex], div, span, li"))
+    .filter((e) => {
+      if (e.closest("footer, nav, header, [role=contentinfo], [role=navigation], [role=banner]")) return false;
+      if (e.matches(real) || e.closest("button, a[href], [role=button], [role=link]")) return false;
+      if (e.querySelector(real) || String(e.textContent || "").length > 80) return false;
+      if (e.tagName === "A") return shown(e);
+      const ti = e.getAttribute("tabindex");
+      return box(e) && (e.hasAttribute("onclick") || (ti != null && /^\d+$/.test(ti.trim())) || pointer(e));
+    });
+  const names = (e: Element) =>
+    [
+      (e as HTMLElement).innerText,
+      e.getAttribute("aria-label"),
+      e.getAttribute("title"),
+      ...Array.from(e.querySelectorAll("img[alt]")).map((i) => i.getAttribute("alt")),
+      ...Array.from(e.querySelectorAll("svg title")).map((t) => t.textContent),
+    ].map(clean).filter(Boolean);
+  for (const p of arg.providers) {
+    if (!/^[a-z]+$/.test(p)) continue;
+    const name = p === "microsoft" ? "(microsoft|azure|outlook)" : p;
+    const re = new RegExp(
+      `^(((continue|sign ?in|log ?in|login|sign ?up|signup|register) )?(with|using|via) )?${name}( account)?$`,
+      "i",
+    );
+    const hits = cands.filter((e) => names(e).some((t) => re.test(t)));
+    const inner = hits.filter((e) => !hits.some((x) => x !== e && e.contains(x)));
+    if (!inner.length) continue;
+    if (inner.length !== 1) return { n: inner.length, provider: p };
+    inner[0].setAttribute("data-ks-named-ctl", "1");
+    return { n: 1, provider: p };
+  }
+  return none;
+}
+
 /** Does the page still offer to sign in with one of these providers? A control named for signing in with it ("Continue
  * with Google", "Log in using GitHub", "Google sign in"), or a BUTTON named only for it ("Google"). A link named only
  * "GitHub" is a link to the site's code, and "Connect GitHub" is a signed-in page's own: neither counts. Pure. */
@@ -245,6 +313,11 @@ export const SSO_BUTTON_NAME = new RegExp(
     `((\\s*[,:\\-\u2013\u2014\u00b7|]\\s*|\\s+|(?=[(\\[]))[(\\[]?${SSO_BADGE}[)\\]]?\\.?)?$`,
   "i",
 );
+
+/** The step that finishes an account a provider just started (Neuralwatt's /auth/oauth/finish): a sign-up page, never
+ * a signed-in or login page. The extension's signInPage (finishUrl) reads the same addresses. */
+export const FINISH_PATH =
+  /(^|\/)(oauth2?|auth|sso|social|sign-?up|register)\/([^?#]*\/)?finish([-_](sign-?up|signup|registration|account))?(\/|$)|(^|\/)(finish|complete)[-_](sign-?up|signup|registration|account)(\/|$)/i;
 
 /** The address a press was made on, origin and path only (no query or fragment): to tell "back where we pressed". */
 export function pressAddress(url: string): string {
@@ -422,9 +495,10 @@ export async function signInSSO(
     // a sign-up's "finish creating your account" step is the routine's to fill (name fields), not a signed-in page
     // so is a terms step the sign-up lands on (Logfire's /auth/accept-tos): holding still there is not being signed in
     // and a "please provide the following details" step after the provider press (New Relic's B2C page)
+    // and the step that finishes an account the provider started (Neuralwatt's /auth/oauth/finish, 2026-12-20)
     const unfinished = /\/(sign-?up|sign-?in\/create|create)\/continue(\/|$)|(^|\/)accept[-_]?(tos|terms)(\/|$)/i.test(
       new URL(url).pathname,
-    ) || (signup && where === "site" &&
+    ) || FINISH_PATH.test(new URL(url).pathname) || (signup && where === "site" &&
       // deno-lint-ignore no-explicit-any
       await (cur as any).evaluate(
           "/\\bplease (provide|confirm) the following (details|information)\\b/i.test(document.body?.innerText || '')",
@@ -659,9 +733,23 @@ export async function signInSSO(
             iconOnly: true,
             ctl: /\b(continue|sign ?in|log ?in|sign ?up|auth)\b/i,
           })) === 1;
-      if (none) nativeTried = true;
-      const pick = none ? c.locator("[data-ks-named-ctl]") : loc;
-      if (none || (noEffect && (await loc.count().catch(() => 0)) === 1)) {
+      // Last of all: a provider control with no role (an <a> with no href, a clickable div) named for the provider by
+      // its bare name, aria-label or picture, on a sign-in or sign-up page with no password form (io.net's "Google",
+      // 2026-12-20). The first provider it finds decides; one the person may not use is never pressed.
+      let bare = false;
+      // (sign_in always; sign_up too on a sign-up address, as for Google's own rendered button below)
+      const signupAt = /(^|[\/_.-])(sign-?up|register|join)([\/_.?-]|$)/i.test(new URL(url).pathname);
+      if (
+        !none && policy.sign_in === true && (!signupAt || policy.sign_up === true) &&
+        (await loc.count().catch(() => 0)) === 0
+      ) {
+        // deno-lint-ignore no-explicit-any
+        const t: any = await (cur as any).evaluate(tagBareProvider, { providers }).catch(() => null);
+        bare = !!t && t.n === 1 && !!t.provider && mayPress(t.provider);
+      }
+      if (none || bare) nativeTried = true;
+      const pick = none || bare ? c.locator("[data-ks-named-ctl]") : loc;
+      if (none || bare || (noEffect && (await loc.count().catch(() => 0)) === 1)) {
         await pick.first().click({ timeout: 5000 }).catch(() => {});
         // On the site's own sign-up page the real click makes an account: say so, as the signup-link step would have
         const onSignup = /(^|[\/_.-])(sign-?up|register|join)([\/_.?-]|$)/i.test(new URL(url).pathname);
@@ -920,7 +1008,7 @@ export async function signInSSO(
     }
     // signInPage's own limits on first-time pages and terms ticks count on these
     if (r.route === "onboarding" && r.outcome === "clicked") tried.onboard++;
-    if (r.route === "terms" && r.combined) tried.terms++;
+    if (r.route === "terms" && (r.combined || r.finish)) tried.terms++;
     if (r.route === "terms" && r.outcome === "clicked") {
       termsAt = termsAt.url === url ? { url, n: termsAt.n + 1 } : { url, n: 1 };
       if (termsAt.n > 4) return { ok: false, route: "terms", reason: "needs-gesture", steps };
@@ -1107,20 +1195,83 @@ interface FinishLook {
  * page twice (the drawn one, and a native input labelled "* <same words>"): the two are one box, ticked when either says
  * so, so the second is never pressed and the answer never toggled back off. Ticks nothing itself: it tags the next
  * required box that is still off, or the button once none is. "Accept all" and marketing boxes are never tagged. */
-function finishLook(a: { signUp: boolean; terms: boolean; age: boolean }): FinishLook {
+function finishLook(
+  a: { signUp: boolean; terms: boolean; age: boolean; provider?: boolean; finishPath?: string },
+): FinishLook {
   const shown = (e: Element) => e.getClientRects().length > 0 && getComputedStyle(e).visibility !== "hidden";
   const norm = (t: string) => t.replace(/\s+/g, " ").trim();
   document.querySelectorAll("[data-ks-finish]").forEach((e) => e.removeAttribute("data-ks-finish"));
-  const go = Array.from(document.querySelectorAll<HTMLElement>("button, input[type=submit], [role=button]")).filter((
-    b,
-  ) =>
-    shown(b) && !b.closest("footer, nav, header") &&
-    /^complete (your )?(sign ?up|registration)$/i.test(norm(b.innerText || (b as HTMLInputElement).value || ""))
-  );
+  const buttons = (re: RegExp) =>
+    Array.from(document.querySelectorAll<HTMLElement>("button, input[type=submit], [role=button]")).filter((b) =>
+      shown(b) && !b.closest("footer, nav, header") && re.test(norm(b.innerText || (b as HTMLInputElement).value || ""))
+    );
+  const go = buttons(/^complete (your )?(sign ?up|registration)$/i);
   const SEL = "input[type=checkbox], [role=checkbox]";
   const all = Array.from(document.querySelectorAll<HTMLElement>(SEL));
-  if (go.length !== 1) return { found: false };
   if (Array.from(document.querySelectorAll("input[type=password]")).some(shown)) return { found: false };
+  // A provider sign-up's finish step worded otherwise (Neuralwatt's /auth/oauth/finish, 2026-12-20: "Finish creating
+  // your account", a "Create account" button, "By continuing you agree to the Terms of service and Privacy policy", an
+  // unticked marketing box): only after this run's own provider press made a sign-up, on a page that says it is one (its
+  // address or a heading). The press makes the account and accepts the terms: sign_up + accept_terms. No box is ticked
+  // (the marketing box stays off); a terms, age or required box, an empty field or a choice is not this page's branch,
+  // and a field asking for a phone, birth date, address or payment stops.
+  if (!go.length && a.provider) {
+    const heads = Array.from(document.querySelectorAll<HTMLElement>("h1, h2, h3, [role=heading]")).filter(shown)
+      .map((h) => norm(h.innerText).toLowerCase());
+    const saysSignup = (!!a.finishPath && new RegExp(a.finishPath, "i").test(location.pathname)) ||
+      heads.some((h) =>
+        /\b(finish (creating|setting up) (your|the) account|finish (signing up|sign ?up)|create (an |your )?account|complete (your )?(sign ?up|registration|account))\b/
+          .test(h)
+      );
+    const said = norm(document.body?.innerText ?? "");
+    const agree =
+      /\bby (continuing|clicking|signing up|creating (an |your )?account|proceeding|selecting|pressing|tapping)\b[^.]{0,80}\b(agree|accept|consent)\b[^.]{0,120}\b(terms|privacy (policy|notice|statement)|user agreement|eula)\b/i
+        .test(said);
+    const wide = buttons(
+      /^(create (my |an |your )?(new )?account|finish( (sign ?up|signing up|creating (my |your )?account|registration))?)$/i,
+    );
+    if (!saysSignup || !agree || wide.length !== 1) return { found: false };
+    const boxWords = (b: HTMLElement) =>
+      norm(
+        (b as HTMLInputElement).labels?.[0]?.innerText || b.closest("label")?.innerText ||
+          b.getAttribute("aria-label") ||
+          b.parentElement?.innerText || "",
+      ).toLowerCase();
+    const off = (b: HTMLElement) =>
+      (b as HTMLInputElement).checked !== true && b.getAttribute("aria-checked") !== "true";
+    const ourBox = all.filter(shown).some((b) =>
+      /\b(terms|privacy (policy|notice|statement)|user agreement|eula|18 or (over|older)|at least 18)\b/.test(
+        boxWords(b),
+      )
+    );
+    const reqBox = all.filter(shown).some((b) =>
+      off(b) && (b.hasAttribute("required") || b.getAttribute("aria-required") === "true")
+    );
+    const fields = Array.from(document.querySelectorAll<HTMLInputElement>("input, select, textarea")).filter((e) =>
+      shown(e) && !/^(hidden|submit|button|image|reset|checkbox)$/i.test(e.type)
+    );
+    const words = (e: HTMLInputElement) =>
+      `${e.name} ${e.id} ${e.placeholder ?? ""} ${e.getAttribute("aria-label") ?? ""} ${
+        e.getAttribute("autocomplete") ?? ""
+      } ${e.labels?.[0]?.innerText ?? ""}`.toLowerCase();
+    const hard = fields.some((e) =>
+      /^(tel|date|month)$/i.test(e.type) ||
+      /\b(phone|mobile|birth|dob|bday|street|address|postal|zip|card|cvc|cvv|expir|tax id|ssn|passport)/.test(words(e))
+    );
+    if (hard) return { found: true, stop: "signup-form" };
+    const choice = fields.some((e) => e.type === "radio") ||
+      Array.from(document.querySelectorAll("[role=radio], [role=combobox], [role=radiogroup]")).some(shown);
+    const empty = fields.some((e) => e.type !== "radio" && !e.readOnly && !e.disabled && !String(e.value ?? "").trim());
+    if (ourBox || reqBox || choice || empty) return { found: false };
+    if (!a.signUp || !a.terms) return { found: true, stop: "policy" };
+    const b0 = wide[0];
+    if ((b0 as HTMLButtonElement).disabled || b0.getAttribute("aria-disabled") === "true") {
+      return { found: true, stop: "no-submit" };
+    }
+    b0.setAttribute("data-ks-finish", "go");
+    return { found: true };
+  }
+  if (go.length !== 1) return { found: false };
   if (!all.length) {
     // No box at all: the page says the press itself is the agreement ("By clicking the 'Complete sign up' button, you
     // will create a Soniox account and agree to Soniox's terms and conditions", 2026-12-18). Only that sentence, about
@@ -1220,11 +1371,19 @@ export async function finishTermsPage(
   domains: string[],
   fns: Pick<SigninFns, "signInWhere">,
   policy: SigninPolicy = DENY_POLICY,
+  o: { providerSignup?: boolean } = {},
 ): Promise<FinishResult> {
   // deno-lint-ignore no-explicit-any
   const p = page as any;
   const steps: string[] = [];
-  const arg = { signUp: policy.sign_up, terms: policy.accept_terms, age: policy.age_confirmed === true };
+  const arg = {
+    signUp: policy.sign_up,
+    terms: policy.accept_terms,
+    age: policy.age_confirmed === true,
+    // a "Create account" / "Finish" finish step counts only after this run's own provider press made a sign-up
+    provider: o.providerSignup === true,
+    finishPath: FINISH_PATH.source,
+  };
   const clicked = new Set<string>();
   for (let n = 0; n < 8; n++) {
     if (fns.signInWhere(page.url(), domains) !== "site") break;

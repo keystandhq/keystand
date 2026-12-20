@@ -2013,3 +2013,108 @@ test("Other drawn menus on a first-time page: an aria-haspopup button, a plain '
   const sa = run(jl({ chosen: "Search", extra: [["div", ["p", "How did you find us?"], ["button", { type: "button", id: "sa" }, "Select all"]]] }), JL_URL, AFTER);
   assert.ok(!sa.clicks.includes("sa"), JSON.stringify(sa.clicks));
 });
+
+// ---- io.net's provider choices (2026-12-20): <a> tags with no href and a click handler, under "Login with Email" ----
+const IO_URL = "https://ai.example.com/login";
+const ioPage = (google, extra = []) => ["body", ["div", ["h2", "Welcome to IO Intelligence"], ...extra,
+  google,
+  ["a", { id: "apple" }, ["img", { alt: "Apple" }], "Apple"],
+  ["a", { id: "github" }, ["img", { alt: "GitHub" }], "GitHub"],
+  ["a", { id: "email" }, "Login with Email"]]];
+
+test("io.net: a provider <a> with no href is pressed by its bare name, aria-label or picture (Google first)", () => {
+  const shapes = {
+    words: ["a", { id: "g" }, ["img", { alt: "Google" }], "Google"],
+    hook: ["a", { id: "g", "aria-label": "google-login" }, "Google"], // an aria-label that is a test hook
+    badge: ["a", { id: "g" }, ["img", { alt: "Google" }], ["span", "Google"], ["span", "Recommended"]], // extra words: the alt names it
+    logo: ["a", { id: "g" }, ["img", { alt: "Google logo" }]],
+    login: ["a", { id: "g" }, "Login with Google"],
+  };
+  for (const [k, g] of Object.entries(shapes)) {
+    const r = run(ioPage(g), IO_URL);
+    assert.deepStrictEqual(r.res, { route: "sso", outcome: "clicked", provider: "google" }, k);
+    assert.deepStrictEqual(r.clicks, ["g"], k);
+  }
+  // only GitHub may be used: GitHub's anchor, never Google's or Apple's
+  const gh = run(ioPage(shapes.badge), IO_URL, { providers: ["github"] });
+  assert.deepStrictEqual(gh.clicks, ["github"]);
+  // sign_in off: nothing pressed
+  const off = run(ioPage(shapes.badge), IO_URL, { policy: { ...ALL, sign_in: false } });
+  assert.deepStrictEqual(off.res, { route: "sso", outcome: "stopped", reason: "policy" });
+  assert.deepStrictEqual(off.clicks, []);
+});
+
+test("io.net: a roleless control named only by its picture or a hook is no provider button off a sign-in page or beside a password", () => {
+  const g = ["a", { id: "g" }, ["img", { alt: "Google" }], ["span", "Google"], ["span", "Recommended"]];
+  // a password form shown: the bare-name rule stays out (the password stops have the page)
+  const pw = run(ioPage(g, [["form", ["input", { type: "email", name: "email" }], ["input", { type: "password", id: "pw" }], ["button", { id: "li" }, "Log in"]]]), IO_URL);
+  assert.ok(!pw.clicks.includes("g"), JSON.stringify(pw.res));
+  // not a sign-in or sign-up page (no such address, no such heading): never pressed
+  const dash = run(["body", ["h2", "Integrations"], g], "https://ai.example.com/settings/integrations");
+  assert.ok(!dash.clicks.includes("g"), JSON.stringify(dash.res));
+  // an <a> that only mentions Google, on the sign-in page: not a provider button
+  const docs = run(ioPage(["a", { id: "g" }, "How to continue with Google Cloud"]), IO_URL);
+  assert.ok(!docs.clicks.includes("g"), JSON.stringify(docs.res));
+});
+
+// ---- Neuralwatt's /auth/oauth/finish after a Google sign-up (2026-12-20) ----
+const NW_URL = "https://portal.example.com/auth/oauth/finish";
+const NW_AFTER = { signup: true, tried: { sso: true } };
+const nwPage = ({ extra = [], button = "Create account", said = "By continuing you agree to the " } = {}) => ["body",
+  ["h1", "Finish creating your account"],
+  ["p", "Signed in with Google."],
+  ...extra,
+  ["label", ["input", { type: "checkbox", id: "news" }], "Send me product updates and offers"],
+  ["div", ["button", { type: "submit", id: "go" }, button]],
+  ["p", said, ["a", { href: "/terms" }, "Terms of service"], " and ", ["a", { href: "/privacy" }, "Privacy policy"], "."]];
+
+test("Neuralwatt: 'Create account' under 'By continuing you agree to the Terms' after this run's Google sign-up: pressed once, marketing box off", () => {
+  const r = run(nwPage(), NW_URL, NW_AFTER);
+  assert.deepStrictEqual(r.res, { route: "terms", outcome: "clicked", termsUrl: "https://portal.example.com/terms", finish: true });
+  assert.deepStrictEqual(r.clicks, ["go"]);
+  assert.strictEqual(r.doc.getElementById("news").checked, false, "the marketing box stays unticked");
+  // "Finish" and "by clicking ... you agree" word it the same way
+  const fin = run(nwPage({ button: "Finish", said: "By clicking Finish, you agree to our " }), NW_URL, NW_AFTER);
+  assert.deepStrictEqual(fin.clicks, ["go"]);
+  // the finish address is a sign-up page, never a login page
+  assert.strictEqual(run(nwPage(), NW_URL, { ...NW_AFTER, probe: true }).res.signup, true);
+  // pressed once: a second look at the same step is the person's
+  const again = run(nwPage(), NW_URL, { signup: true, tried: { sso: true, terms: 1 } });
+  assert.deepStrictEqual(again.res, { route: "terms", outcome: "stopped", reason: "needs-gesture" });
+  assert.deepStrictEqual(again.clicks, []);
+});
+
+test("Neuralwatt: the finish press needs sign_up + accept_terms and this run's provider sign-up; fail-closed on anything else", () => {
+  for (const policy of [{ ...ALL, sign_up: false }, { ...ALL, accept_terms: false }]) {
+    const r = run(nwPage(), NW_URL, { ...NW_AFTER, policy });
+    assert.deepStrictEqual(r.res, { route: "terms", outcome: "stopped", reason: "policy" });
+    assert.deepStrictEqual(r.clicks, []);
+  }
+  // no provider press this run (an old account's page, or a person's own tab): nothing pressed
+  for (const arg of [{ tried: {} }, { signup: false, tried: { sso: true } }]) {
+    assert.ok(!run(nwPage(), NW_URL, arg).clicks.includes("go"));
+  }
+  // no agreement sentence: not this route
+  assert.ok(!run(nwPage({ said: "Thanks for joining " }), NW_URL, NW_AFTER).clicks.includes("go"));
+  // a field to fill or a hard limit on the page: never pressed
+  const field = (lab, attrs) => [["div", ["label", { for: "f" }, lab], ["input", { id: "f", ...attrs }]]];
+  const stops = {
+    unknown: field("Invite token", { type: "text", required: "" }),
+    phone: field("Phone number", { type: "tel" }),
+    birth: field("Date of birth", { type: "date" }),
+    address: field("Street address", { type: "text" }),
+    password: field("Password", { type: "password" }),
+    required: [["label", ["input", { type: "checkbox", id: "req", required: "" }], "I will use this for research only"]],
+    captcha: [["div", { class: "g-recaptcha", "data-sitekey": "x" }]],
+  };
+  for (const [k, extra] of Object.entries(stops)) {
+    const r = run(nwPage({ extra }), NW_URL, NW_AFTER);
+    assert.ok(!r.clicks.includes("go"), `${k}: ${JSON.stringify(r.res)}`);
+    assert.strictEqual(r.res.outcome, "stopped", `${k}: ${JSON.stringify(r.res)}`);
+  }
+  // a terms box of its own: the existing terms route has it (ticks that box, never the marketing one), not this press
+  const tos = run(nwPage({ extra: [["label", ["input", { type: "checkbox", id: "tos", required: "" }], "I agree to the Terms of Service"]] }), NW_URL, NW_AFTER);
+  assert.strictEqual(tos.clicks[0], "tos");
+  assert.ok(!tos.res.finish, JSON.stringify(tos.res));
+  assert.strictEqual(tos.doc.getElementById("news").checked, false);
+});

@@ -1265,7 +1265,7 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
     // The site said this provider account has no account yet and we followed its sign-up link: the sign-up page's own
     // provider button may be pressed once more (a sign-up, policy sign_up checked in signInPage).
     if (r.route === "signup-link" && r.outcome === "clicked") { tried.signupLink = true; tried.sso = false; signup = true; }
-    if (r.route === "terms" && r.combined) tried.terms++;
+    if (r.route === "terms" && (r.combined || r.finish)) tried.terms++;
     if (r.route === "autofill") tried.autofill = true;
     if (r.route === "email-code" && r.outcome === "clicked") {
       tried.email = true; signup = true; sentAt = Date.now();

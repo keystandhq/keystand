@@ -66,6 +66,10 @@ const ROOT = new URL("../", import.meta.url); // a URL, so it is right on Window
  * a first-time page (`firstTimePage`), goes to the welcome answers. "no-submit": the page's Continue is greyed until its
  * questions are answered (Mem0 serves them at /login). */
 export const FIRST_TIME_REASONS = /^(sso-no-effect|no-route|too-many-steps|no-submit)$/;
+/** This run pressed the site's provider button (in the page or with a real click): what it lands on next may be a new
+ * account's finish step. */
+export const pressedProvider = (steps: readonly string[]): boolean =>
+  steps.some((x) => /-> sso\/(clicked|native-click)/.test(x));
 
 export interface GetOpts {
   /** leave the tab open when the run fails, so a person can see the page it stopped on */
@@ -392,7 +396,10 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
       // a sign-up's last step that the routine has no route for: first the one page the default path knows (a "Complete
       // sign up" button over its terms), then, with engine_loop on, the reach loop
       const soft = !si.ok && !form.length && SOFT_STOP.test(si.reason ?? "");
-      const last = soft ? (await observe(s.page), await finishTermsPage(s.page, plan.domains, fns, o.policy)) : null;
+      const last = soft
+        ? (await observe(s.page),
+          await finishTermsPage(s.page, plan.domains, fns, o.policy, { providerSignup: pressedProvider(si.steps) }))
+        : null;
       const lastDone = !!last && last.found && !last.stop;
       const fin0 = soft && !lastDone ? await finish() : null;
       const fin = lastDone && last.found ? { moved: true, steps: last.steps } : fin0;
@@ -448,7 +455,9 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
       (r.status === "needs-login" || (r.status === "error" && r.untouched && !r.prompt && !r.human)) && o.profileEmail
     ) {
       await observe(s.page);
-      const fin = await finishTermsPage(s.page, plan.domains, fns, o.policy);
+      const fin = await finishTermsPage(s.page, plan.domains, fns, o.policy, {
+        providerSignup: pressedProvider(signin ?? []),
+      });
       if (fin.found) {
         signin = [...(signin ?? []), ...fin.steps];
         if (fin.stop) {

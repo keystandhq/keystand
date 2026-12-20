@@ -334,6 +334,8 @@ export interface DomSigns {
   fields: Array<{ name: string; type: string; autocomplete: string }>;
   /** names of the controls inside a cookie or consent banner */
   banner: string[];
+  /** provider buttons drawn as an <a> with no href (no role, so not in the aria tree): their provider names */
+  anchors?: string[];
 }
 
 const ARIA_ROLE: Record<string, SnapRole> = {
@@ -472,6 +474,17 @@ export function fromAria(tree: AriaNode[] | AriaNode, at: { host: string; path: 
     }
   };
   for (const n of Array.isArray(tree) ? tree : [tree]) walk(n, { in: "page", depth: 0 });
+  // a provider button the aria tree has no role for (an <a> with no href): a button by the DOM's look, so the page reads
+  // as a sign-in page. No ref: it is never pressed from here (the sign-in routine presses provider buttons).
+  for (const a of dom?.anchors ?? []) {
+    const name = words(a);
+    if (!name || snap.nodes.some((x) => x.name.toLowerCase() === name.toLowerCase())) continue;
+    if (snap.nodes.length >= CAPS.nodes) {
+      snap.truncated = true;
+      break;
+    }
+    snap.nodes.push({ n: snap.nodes.length + 1, role: "button", name, in: "page" });
+  }
   return snap;
 }
 
@@ -601,8 +614,30 @@ export function collectDom(
     if (!groupIds.has(k)) groupIds.set(k, groupIds.size + 1);
     return groupIds.get(k);
   };
-  for (const el of Array.from(document.querySelectorAll(sel))) {
-    if (!visible(el)) continue;
+  // An <a> with no href has no role (a script's click handler makes it the button): neither list above nor the aria
+  // tree has it. Listed as a button only when one of its names is a sign-in provider's whole ("Google", "Login with
+  // Google", alt "Google logo"; io.net, 2026-12-20), so a sign-in page reads as one. Outside footer, nav and header.
+  const PROV_A =
+    /^(((continue|sign ?in|log ?in|login|sign ?up|signup|register) )?(with|using|via) )?(google|github|gitlab|microsoft|apple)( account| logo| icon)?$/i;
+  const provName = (el: Element): string => {
+    const all = [
+      (el as HTMLElement).innerText,
+      el.getAttribute("aria-label"),
+      el.getAttribute("title"),
+      ...Array.from(el.querySelectorAll("img[alt]")).map((i) => i.getAttribute("alt")),
+    ].map((s) => clip(s, 80));
+    return all.find((s) => PROV_A.test(s)) ?? "";
+  };
+  const provAnchors = new Set(
+    Array.from(document.querySelectorAll("a:not([href]):not([role])")).filter((el) =>
+      (visible(el) || Array.from(el.children).some(visible)) &&
+      !el.closest("footer, nav, header, [role=contentinfo], [role=navigation], [role=banner]") &&
+      !el.querySelector(sel) && !!provName(el)
+    ),
+  );
+  out.anchors = [...provAnchors].map(provName);
+  for (const el of [...Array.from(document.querySelectorAll(sel)), ...provAnchors]) {
+    if (!provAnchors.has(el) && !visible(el)) continue;
     const tagName = el.tagName.toLowerCase();
     const input = el as HTMLInputElement;
     const type = tagName === "input" ? (input.type || "text").toLowerCase() : "";
@@ -610,6 +645,8 @@ export function collectDom(
     const roleAttr = (el.getAttribute("role") ?? "").toLowerCase();
     const role = ROLES.includes(roleAttr)
       ? roleAttr
+      : provAnchors.has(el)
+      ? "button"
       : tagName === "a"
       ? "link"
       : tagName === "select"
@@ -633,6 +670,8 @@ export function collectDom(
       ? fieldName(el)
       : field
       ? clip(input.value || el.getAttribute("aria-label")) // a submit button's caption is its value attribute
+      : provAnchors.has(el)
+      ? provName(el)
       : clip(nameOfFn(el));
     const box = boxOf(el);
     if (isText) out.fields.push({ name, type, autocomplete: (el.getAttribute("autocomplete") ?? "").toLowerCase() });

@@ -272,3 +272,29 @@ Deno.test("snapshot: aria first; a core or bridge that does not answer falls bac
   assert(Date.now() - t0 < 1000);
   assertEquals(await takeSnapshot(page(undefined, () => Promise.reject(new Error("closed")))), null);
 });
+
+Deno.test("snapshot (aria): a provider <a> with no href, which the aria tree has no role for, is a button by the DOM's look (io.net)", () => {
+  const tree: AriaNode[] = [{ role: "heading", name: "Welcome", level: 2 }, "Login with Email"];
+  const snap = fromAria(tree, { host: "ai.demo.test", path: "/login" }, {
+    captcha: false,
+    cover: false,
+    fields: [],
+    banner: [],
+    anchors: ["Google", "GitHub"],
+  });
+  assertEquals(snap.nodes.map((n) => [n.role, n.name, n.ref]), [["button", "Google", undefined], [
+    "button",
+    "GitHub",
+    undefined,
+  ]]);
+  // a control the tree already names is not listed twice
+  const both = fromAria([{ role: "button", name: "Google", ref: "e1" }], { host: "a.test", path: "/login" }, {
+    captcha: false,
+    cover: false,
+    fields: [],
+    banner: [],
+    anchors: ["Google"],
+  });
+  assertEquals(both.nodes.length, 1);
+  assertEquals(both.nodes[0].ref, "e1");
+});

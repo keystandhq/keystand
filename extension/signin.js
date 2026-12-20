@@ -501,8 +501,15 @@ function signInPage(arg) {
       const ti = el.getAttribute("tabindex");
       return el.hasAttribute("onclick") || (ti != null && /^\d+$/.test(ti.trim())) || pointerStart(el);
     });
-    return (ssoSeen = [...hard, ...soft].filter(visible));
+    // An <a> with no href drawn display:contents has no box of its own, its picture and words do (io.net's provider
+    // anchors, 2026-12-20): shown when a child is.
+    const shownA = (el) => visible(el) || (el.tagName === "A" && !el.hasAttribute("href") && [...(el.children || [])].some(visible));
+    return (ssoSeen = [...hard, ...soft].filter(shownA));
   };
+  // A control with no role of its own: an <a> with no href, or a div / span / li a script made clickable (ssoCandidates'
+  // soft ones). Its provider may be named by any of its words, aria-label, title or picture (io.net: <a>Google</a> with
+  // a click handler, under "Login with Email"; the aria-label may be a test hook like "google-login").
+  const bareCtl = (b) => (b.tagName === "A" && !b.hasAttribute("href")) || !b.matches(ctrlSel);
   const click = (el) => {
     if (el.tagName === "A" && el.hasAttribute("target")) el.removeAttribute("target"); // links open in the same tab
     try { el.scrollIntoView({ block: "center" }); } catch (_) {}
@@ -875,7 +882,10 @@ function signInPage(arg) {
   // A sign-up by its URL: /signup, /register, and the page a site shows after a first OAuth sign-in to finish making
   // the account (Novita's ...oauth_signup, in the path or the query).
   const query = (() => { try { return new URL(url).search.toLowerCase(); } catch (_) { return ""; } })();
-  const signupUrl = /(^|[\/_-])(sign-?up|register|join)([\/_-]|$)/.test(path) || /[?&=_-](oauth[_-]?)?sign-?up([&_-]|$)/.test(query);
+  // and the step that finishes an account the provider just started (Neuralwatt's /auth/oauth/finish, "Finish creating
+  // your account", 2026-12-20): a sign-up page, never a login page
+  const finishUrl = /(^|\/)(oauth2?|auth|sso|social|sign-?up|register)\/([^?#]*\/)?finish([-_](sign-?up|signup|registration|account))?(\/|$)|(^|\/)(finish|complete)[-_](sign-?up|signup|registration|account)(\/|$)/.test(path);
+  const signupUrl = /(^|[\/_-])(sign-?up|register|join)([\/_-]|$)/.test(path) || /[?&=_-](oauth[_-]?)?sign-?up([&_-]|$)/.test(query) || finishUrl;
   // A new account's first-time page (background.js SETUP_PATH): with a terms box it is the sign-up's last step, the
   // account half made by an earlier run whose provider press this run didn't repeat (Anthropic's /onboarding: full
   // name + "I am at least 18 ... agree to the Terms", Windows run 2026-12-15).
@@ -888,14 +898,25 @@ function signInPage(arg) {
   // used", "Recent", "Recently used" or "Previously used" (Prefect, 2026-12-20: "Sign in with Google, last used"). A
   // badge alone, or badge words inside other words, are left as they are.
   const SSO_BADGE = "(?:last[ -]used|recently used|previously used|used last time|recent)";
-  const ssoLabel = (b) => {
-    let t = label(b);
+  const ssoLabel = (b) => ssoStrip(label(b));
+  function ssoStrip(t0) {
+    let t = norm(t0);
     for (let i = 0; i < 2; i++) {
       t = t.replace(new RegExp(`^[(\\[]?${SSO_BADGE}[)\\]]?(?:\\s*[,:\\-\u2013\u2014\u00b7|]\\s*|\\s+)(?=\\S)`, "i"), "")
         .replace(new RegExp(`(?<=\\S)(?:\\s*[,:\\-\u2013\u2014\u00b7|]\\s*|\\s+|(?=[(\\[]))[(\\[]?${SSO_BADGE}[)\\]]?\\.?$`, "i"), "");
     }
     return t.replace(/^(.{6,}?)\s+\1$/i, "$1");
-  };
+  }
+  // Every name a roleless control gives (bareCtl): its words, aria-label, title, its picture's alt and svg title, each
+  // without a badge. Any one may name the provider.
+  const bareNames = (b) => [plain(b), b.getAttribute("aria-label"), b.getAttribute("title"),
+    ...all("img[alt]", b).map((i) => i.getAttribute("alt")), ...all("svg title", b).map((x) => x.textContent)]
+    .map((t) => ssoStrip(t || "").replace(/\s+(logo|icon)$/i, "")).filter(Boolean);
+  // ...and only on the site's own sign-in or sign-up page with no password form shown (a password-first form is the
+  // password stop's, never a guess at a roleless control): its address or a heading says so.
+  const bareOk = a.where === "site" && !vis('input[type="password"]').length
+    && (/(^|[\/_-])(log-?in|sign-?in|signin|login|sign-?up|signup|register|auth|join)([\/_-]|$)/.test(path)
+      || heads.some((h) => /\b(log ?in|login|sign ?in|sign ?up|create (an |your )?account|register|welcome back)\b/.test(h)));
   // A control with no words of its own (an icon, a logo image): its name, if any, comes from aria-label, title or alt.
   const wordless = (b) => !norm(plain(b) || b.value || "");
   // Everything a logo-only link says about where it goes and what it shows: href, aria-label, title, its images' alt
@@ -1860,13 +1881,56 @@ function signInPage(arg) {
       return { route: "terms", outcome: "clicked", combined: true, termsUrl };
     }
   }
+  // A new account's last step after this run's provider press, with nothing to fill in: one "Create account" / "Finish"
+  // button and the page's own "By continuing, you agree to the Terms of Service and Privacy Policy" (Neuralwatt's
+  // /auth/oauth/finish "Finish creating your account", 2026-12-20, with an unticked marketing box). Pressing it makes the
+  // account and accepts the terms: sign_up + accept_terms, the terms recorded. Only after this run's own provider press
+  // made a sign-up, on a page that says it is a sign-up (its address or a heading). Never a box ticked (the marketing box stays off); a terms box is the terms route's. A
+  // password, a code, a CAPTCHA, an empty field, a required box, or any field asking for a phone, birth date, address
+  // or payment: not this route (the stops and the human have it).
+  if (a.where === "site" && !termsUpdate && !pw.length && !codeFields.length && !codeGroup && !termsBoxes.length) {
+    const ours = tried.sso === true && a.signup === true;
+    const saysSignup = finishUrl || signupUrl || heads.some((h) => /\b(finish (creating|setting up) (your|the) account|finish (signing up|sign ?up)|create (an |your )?account|complete (your )?(sign ?up|registration|account))\b/.test(h));
+    const SAYS = /\bby (continuing|clicking|signing up|creating (an |your )?account|proceeding|selecting|pressing)\b[^.]{0,80}\b(you )?(agree|accept|consent)\b[^.]{0,120}\b(terms|privacy (policy|notice|statement)|user agreement|eula)\b/;
+    if (ours && saysSignup && SAYS.test(bodyText)) {
+      const go = vis("button, input[type=submit], [role=button]").filter((b) => b.tagName !== "A" && !chrome_(b) && !cookieBanner(b)
+        && /^(create (my |an |your )?(new )?account|finish( (sign ?up|signing up|creating (my |your )?account|registration))?|complete (your )?(sign ?up|registration|account))$/i.test(label(b)));
+      const C = consentRules;
+      const fields = vis("input, select, textarea").filter((el) => !["hidden", "submit", "button", "image", "reset", "checkbox", "radio"].includes(String(el.type || "").toLowerCase())
+        && !cookieBanner(el) && !chrome_(el) && !el.closest("[role=search]") && !el.closest('[aria-hidden="true"]'));
+      const ownWords = (el) => norm([el.getAttribute("name"), el.getAttribute("id"), el.getAttribute("placeholder"), el.getAttribute("aria-label"), el.getAttribute("autocomplete"), labelText(el)].filter(Boolean).join(" . ")).replace(/[_-]+/g, " ");
+      const fieldStop = fields.some((el) => {
+        const t = ownWords(el), ty = String(el.type || "").toLowerCase();
+        const ask = C.fieldAsks([t]);
+        if (C.hardStop({ kind: "field", label: t, type: ty }) || ty === "date" || ty === "month" || ["phone", "birthday", "address", "linkedin"].includes(ask)) return true;
+        // a shown, already-filled field (the provider's email, a name the site filled) is fine; an empty one is a form
+        return !(norm(el.value) || el.readOnly === true || el.hasAttribute("readonly") || disabled(el));
+      });
+      const reqBox = vis("input[type=checkbox], [role=checkbox]").some((el) => !cookieBanner(el)
+        && (el.hasAttribute("required") || el.getAttribute("aria-required") === "true") && el.checked !== true && el.getAttribute("aria-checked") !== "true");
+      const choice = vis("input[type=radio], [role=radio], [role=combobox], [role=radiogroup]").some((el) => !cookieBanner(el) && !chrome_(el));
+      if (go.length === 1 && !fieldStop && !reqBox && !choice) {
+        if (!(pol.sign_up && pol.accept_terms)) return stop("terms", "policy");
+        if (disabled(go[0])) return stop("terms", "no-submit");
+        // pressed once: whatever the page does with it, never a second account press (the drivers count finish presses)
+        if ((tried.terms || 0) >= 1) return stop("terms", "needs-gesture");
+        const l = all("a[href]").find((x) => /\bterms\b/i.test(x.innerText || "")) || all("a[href]").find((x) => /\bprivacy\b/i.test(x.innerText || ""));
+        let termsUrl = null;
+        if (l) { try { termsUrl = new URL(l.getAttribute("href"), url).href; } catch (_) {} }
+        click(go[0]);
+        return { route: "terms", outcome: "clicked", termsUrl, finish: true };
+      }
+      if (go.length === 1 && (fieldStop || reqBox || choice) && pol.sign_up) return stop("terms", "signup-form");
+    }
+  }
   // (a) provider SSO
   if (ageGate) return ageGate();
   if (allow("sso") && !tried.sso && (a.providers || []).length) {
     for (const p of a.providers) {
       const name = p === "microsoft" ? "(microsoft|azure|outlook)" : p;
       const re = new RegExp(`^(((continue|sign ?in|log ?in|login|sign ?up|signup|register|connect|authenticate|join) )?(with|using|via) )?${name}( account)?$`, "i");
-      const named0 = ssoCandidates().filter((b) => !chrome_(b) && (re.test(ssoLabel(b)) || (wordless(b) && ssoOf(b) === p)) && (() => {
+      const named0 = ssoCandidates().filter((b) => !chrome_(b) && (re.test(ssoLabel(b)) || (wordless(b) && ssoOf(b) === p)
+        || (bareOk && bareCtl(b) && bareNames(b).some((t) => re.test(t)))) && (() => {
         if (b.tagName !== "A" || !b.hasAttribute("href")) return true;
         const href = b.getAttribute("href") || "";
         // a link whose address removes, disconnects or leaves is never a sign-in, whatever its picture says

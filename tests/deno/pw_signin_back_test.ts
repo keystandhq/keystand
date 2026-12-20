@@ -235,3 +235,22 @@ Deno.test("SSO_BUTTON_NAME: a provider button with a remembered-provider badge b
     assertEquals(SSO_BUTTON_NAME.test(n), false, n);
   }
 });
+
+Deno.test("FINISH_PATH: the step that finishes a provider's new account is a sign-up page (Neuralwatt's /auth/oauth/finish)", async () => {
+  const { FINISH_PATH } = await import("../../tools/pw_signin.ts");
+  for (
+    const p of ["/auth/oauth/finish", "/oauth/finish", "/auth/finish-signup", "/signup/finish", "/finish-registration"]
+  ) {
+    assertEquals(FINISH_PATH.test(p), true, p);
+  }
+  for (const p of ["/auth/complete/google-oauth2/", "/finished", "/keys", "/login", "/docs/finish-line"]) {
+    assertEquals(FINISH_PATH.test(p), false, p);
+  }
+});
+
+Deno.test("pressedProvider: this run's own provider press, in the page or as a real click", async () => {
+  const { pressedProvider } = await import("../../tools/pw_get.ts");
+  assertEquals(pressedProvider(["site -> sso/clicked"]), true);
+  assertEquals(pressedProvider(["site -> sso/native-click (sign-up page)"]), true);
+  assertEquals(pressedProvider(["site -> none/stopped (no-route)", "signed in at a.test/keys"]), false);
+});
