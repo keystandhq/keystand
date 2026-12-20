@@ -2400,6 +2400,26 @@
         "https://clear.ml/docs/latest/docs/webapp/settings/webapp_settings_profile",
         "recipes/clearml.json (Muse recording 2026-12-19; credentials made and revoked in a 1.0.55 rehearsal)"
       ]
+    },
+    "logflare": {
+      "domains": [
+        "logflare.app"
+      ],
+      "reviewed": "2026-12-20",
+      "evidence": [
+        "https://docs.logflare.app/concepts/access-tokens",
+        "recipes/logflare.json (key made and revoked in a 1.0.55 rehearsal)"
+      ]
+    },
+    "glitchtip": {
+      "domains": [
+        "glitchtip.com"
+      ],
+      "reviewed": "2026-12-20",
+      "evidence": [
+        "https://glitchtip.com/documentation",
+        "recipes/glitchtip.json (key made and revoked in a 1.0.55 rehearsal)"
+      ]
     }
   }
 }
