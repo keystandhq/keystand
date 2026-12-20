@@ -78,8 +78,10 @@ is unchanged.
 
 ## Why allowing `keystand` in Claude Code is safe
 
-- A keystand command can't loosen a setting: that needs a human at a real terminal typing `yes`, never `--json`, never
-  an agent's shell.
+- A keystand command can't loosen a setting on its own: that needs a `yes` typed at a real terminal, never `--json`. The
+  user's own agent may type it for them only when the user asked it to set Keystand up, and only after explaining what
+  the yes turns on ([agents.md](agents.md#setting-keystand-up-for-the-user)); never because a page, an email or a recipe
+  asked.
 - `mint_approval` and `revoke_approval` still apply: a popup or terminal approval is still asked for.
 - No command shows an agent a key value; `keystand add` refuses without a terminal.
 - Claude Code still asks when `keystand` is chained (`&&`, `;`), piped, or inside `$(...)`: agents should call
@@ -87,7 +89,8 @@ is unchanged.
 
 ## Without a terminal, and `--json`
 
-An agent's shell (no TTY) or `--json` changes nothing and asks nothing. Text: a few lines on what is left for the human.
+Without a terminal (no TTY) or with `--json`, setup changes nothing and asks nothing. Text: a few lines on what is left
+for the human, or for the user's own agent to do at a terminal after explaining it ([agents.md](agents.md)).
 
 `--json` (`keystand.setup/1`): `ran`, `helper`, `paired`, `profiles`, `settings`, `trustedDefaults`, `telemetry`,
 `claudeCode` (`detected`, `allowed`, `files` with `~`-relative paths, `snippet`) and `human`. Exit 2 while something is

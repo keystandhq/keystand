@@ -88,8 +88,8 @@ text, row ids, a list URL, and the site key id if it is the same string.
 
 ## Shipping
 
-`keyParts` needs engine 15 (`TWO_PART_ENGINE`). The shipped engine is 14, so the feed refuses to publish a two-part
-recipe, and an installed copy that is older never takes one and runs it as a one-value recipe. Raising `ENGINE`
-(`src/core/resolve.ts`, `extension/background.js`) is a release step for the maintainer.
+`keyParts` needs engine 15 (`TWO_PART_ENGINE`). The shipped engine is 16 (since 1.0.51), so the feed publishes a
+two-part recipe for engine 15 and later, and an installed copy older than engine 15 never takes one (it never runs it as
+a one-value recipe). The Keystand extension path refuses a two-part recipe before queueing a job (Playwright only).
 
 A new recipe's check host is added to `CHECK_HOSTS` when the recipe lands in the locked recipes commit.
