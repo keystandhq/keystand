@@ -106,6 +106,9 @@ var KR6 = (() => {
   var DESTRUCTIVE_RE = new RegExp(`${B_START}(?:delete|revok|remov|destroy|deactivat|disabl|eras|wipe|purg|terminat|invalidat|regenerat|rotat|reset|unsubscrib|downgrad|transfer)`, "iu");
   var BULK_VERB = "(?:revoke|delete|remove|reset|invalidate|expire|clear|regenerate|roll|rotate|disable|deactivate)";
   var BULK_RE = new RegExp(`^${BULK_VERB}\\b(?:.{0,30}\\b(?:all|every|everything)\\b|(?:\\s+(?:my|the|your|these|selected|access|api|personal|secret|service|auth|authentication|developer|project|account|live|test|active|\\d+))*\\s+(?:keys|tokens|secrets|credentials|sessions)\\b)`, "iu");
+  function revokesMany(label) {
+    return BULK_RE.test((label ?? "").normalize("NFKC").replace(/\s+/g, " ").trim());
+  }
   var NO_EXPIRY_RE = new RegExp(`${B_START}(?:no expir${W}*|never(?: expires?)?|non-expiring|no limit|unlimited)${B_END}`, "iu");
 
   // src/core/fillrules.ts
@@ -363,6 +366,154 @@ var KR6 = (() => {
   }
   function mintGateMessage(ref, why, learning) {
     return `click ${ref} refused: ${why}, and it may create a key on the first click. ` + (learning ? `While learning, the create click is \`keystand learn mint ${ref}\` (a human approves it).` : `Use \`keystand click ${ref} --mint\` (a human approves it; then keystand readkey).`);
+  }
+
+  // src/core/recipe/open_via.ts
+  var OPEN_VIA_MAX = 3;
+  var OPEN_VIA_LEN = 60;
+  var REPLACE_RE = /\broll\b|\bexpir|\brenew/i;
+  function openViaSteps(v) {
+    if (v === void 0 || v === null) return [];
+    const ok = (s) => typeof s === "string" && s.length > 0 && s.length <= OPEN_VIA_LEN;
+    if (typeof v === "string") return ok(v) ? [
+      v
+    ] : null;
+    if (Array.isArray(v) && v.length >= 1 && v.length <= OPEN_VIA_MAX && v.every(ok)) return [
+      ...v
+    ];
+    return null;
+  }
+  function openViaDangerous(w) {
+    return DESTRUCTIVE_RE.test(w) || revokesMany(w) || REPLACE_RE.test(w);
+  }
+  function openViaProblem(v) {
+    const steps = openViaSteps(v);
+    if (steps === null) {
+      return `revoke.openVia: the text of the link that opens the key list (max ${OPEN_VIA_LEN}), or a list of up to ${OPEN_VIA_MAX} such links pressed in order, or leave it out`;
+    }
+    const bad = steps.find(openViaDangerous);
+    if (bad !== void 0) return `revoke.openVia: '${bad}' is destructive wording; openVia only opens the key list`;
+    return null;
+  }
+
+  // src/core/revoke_page.ts
+  var OVERLAY_CONFIRM = {
+    site: "deepgram",
+    domain: "deepgram.com",
+    sentence: "Delete this API key? This will remove access for all apps and integrations that use this key.",
+    button: "Delete key"
+  };
+  function overlayAllowed(site, domains, rv) {
+    return site === OVERLAY_CONFIRM.site && rv.overlayConfirm === OVERLAY_CONFIRM.sentence && rv.confirmButton === OVERLAY_CONFIRM.button && domains.length > 0 && domains.every((d) => d === OVERLAY_CONFIRM.domain || d.endsWith(`.${OVERLAY_CONFIRM.domain}`));
+  }
+  function pinInlinePage(rowSel) {
+    document.querySelectorAll("[data-ks-pin]").forEach((e) => e.removeAttribute("data-ks-pin"));
+    document.querySelectorAll("button, [role=button], input[type=submit]").forEach((e) => e.setAttribute("data-ks-before", ""));
+    const row = document.querySelector(rowSel);
+    row?.setAttribute("data-ks-pin", "");
+    return !!row;
+  }
+  function inlineConfirmPage([names, label, display]) {
+    document.querySelectorAll("[data-ks-inline]").forEach((e) => e.removeAttribute("data-ks-inline"));
+    const sq = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
+    const row = document.querySelector("[data-ks-pin]");
+    const text = row ? sq(row.innerText) : "";
+    const ours = !!row && (!!label && text.includes(label) || !!display && text.includes(sq(display)));
+    const want = names.map((x) => sq(x).toLowerCase());
+    const fresh = Array.from(document.querySelectorAll("button, [role=button], input[type=submit]")).filter((b) => !b.hasAttribute("data-ks-before") && b.getClientRects().length > 0 && !b.disabled && b.getAttribute("aria-disabled") !== "true" && want.includes(sq(b.innerText || b.getAttribute("aria-label") || b.value || "").toLowerCase()));
+    const mine = ours ? fresh.filter((b) => row.contains(b)) : [];
+    if (mine.length === 1) mine[0].setAttribute("data-ks-inline", "");
+    return {
+      ours,
+      inRow: mine.length,
+      outside: fresh.length - mine.length
+    };
+  }
+  function overlayConfirmPage([sentence, button, label]) {
+    document.querySelectorAll("[data-ks-overlay]").forEach((e) => e.removeAttribute("data-ks-overlay"));
+    const sq = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
+    const no = (why, open = true) => ({
+      open,
+      ok: false,
+      why
+    });
+    if (!sq(document.body.innerText).includes(sentence)) return no("the confirm's sentence is not on the page", false);
+    const shown = (e) => e.getClientRects().length > 0;
+    const all = Array.from(document.querySelectorAll("button, [role=button], input[type=submit]")).filter((b2) => shown(b2) && sq(b2.innerText || b2.getAttribute("aria-label") || b2.value || "") === button);
+    if (all.length !== 1) return no(`${all.length} ${button} buttons are on the page, not one`);
+    const b = all[0];
+    if (b.hasAttribute("data-ks-before") || b.disabled) return no(`the ${button} button was there before our press`);
+    let box = b.parentElement;
+    while (box && getComputedStyle(box).position !== "fixed") box = box.parentElement;
+    if (!box || !sq(box.innerText).includes(sentence)) {
+      return no(`the ${button} button is not in an overlay with that sentence`);
+    }
+    if (box.closest("[role=dialog], [role=alertdialog], [aria-modal=true], dialog") || box.querySelector("[data-ks-pin], tr")) {
+      return no("the overlay is not the plain box the recipe describes");
+    }
+    const row = document.querySelector("[data-ks-pin]");
+    if (!row || !sq(row.innerText).includes(label)) return no("our key's row is no longer the row we pressed");
+    b.setAttribute("data-ks-overlay", "");
+    return {
+      open: true,
+      ok: true,
+      why: ""
+    };
+  }
+  function markDialogsPage(attr) {
+    for (const d of document.querySelectorAll("[role=dialog], [role=alertdialog], dialog[open], mat-dialog-container, [class*=modal i]")) {
+      const r = d.getBoundingClientRect();
+      if (r.width && r.height) d.setAttribute(attr, "");
+    }
+  }
+  function expirePage([old, label, option, step]) {
+    const shown = (e) => e.getClientRects().length > 0;
+    const sel = [
+      "[role=dialog]",
+      "[role=alertdialog]",
+      "dialog[open]",
+      "mat-dialog-container"
+    ].map((d) => `${d}:not([${old}])`).join(",");
+    const dlgs = Array.from(document.querySelectorAll(sel)).filter(shown);
+    if (dlgs.length !== 1) return {
+      ok: false,
+      wait: dlgs.length === 0,
+      why: `${dlgs.length} new dialogs, not one`
+    };
+    const dlg = dlgs[0];
+    const esc = label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    if (!new RegExp(`(^|[^\\w-])${esc}([^\\w-]|$)`).test(dlg.innerText || "")) {
+      return {
+        ok: false,
+        why: "the expiry dialog does not name our key"
+      };
+    }
+    if (step === "open") {
+      const boxes = Array.from(dlg.querySelectorAll("[role=combobox]"));
+      if (boxes.length !== 1) return {
+        ok: false,
+        why: "the expiry dialog has no single dropdown"
+      };
+      boxes[0].click();
+      return {
+        ok: true,
+        why: ""
+      };
+    }
+    const sq = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
+    const opts = Array.from(document.querySelectorAll("[role=option]")).filter((o) => shown(o) && sq(o.innerText || o.getAttribute("aria-label") || "") === option);
+    if (opts.length !== 1) {
+      return {
+        ok: false,
+        wait: opts.length === 0,
+        why: `${opts.length} '${option}' options, not one`
+      };
+    }
+    opts[0].click();
+    return {
+      ok: true,
+      why: ""
+    };
   }
 
   // src/extension/replay.ts
@@ -1949,7 +2100,7 @@ var KR6 = (() => {
       masked: n
     };
   }
-  return { FORMAT_V2, isV2Recipe, stepOp, mintIndexV2, readOpV2, locateArgs, doStepFor, onDomains, driveOpenProblem, tabState, fillProblem, renderFill, sensitiveHost, loginOnlyHost, hostOf, v2Locate, refTarget, clearMark, pageEvent, keyOverlay, healable, webmcpScan, webmcpCall, webmcpVet, CREATE_KEY_SOURCE, gmailSearchUrl, gmailSearchRows, gmailOpenRow, gmailLinks, gmailBodyText, gmailOpenThread, gmailExpandNewest, senderMatches, gmailOpenedSender, pickGmailRow, pickGmailLink, extractGmailCode, substituteCode, permsToTick, mintLikeClick, mintGateMessage, hoverReveal, hoverRuleReveals, settleTarget, declineConsent, createFormOpen, mintAftermath, markMasked };
+  return { FORMAT_V2, isV2Recipe, stepOp, mintIndexV2, readOpV2, locateArgs, doStepFor, onDomains, driveOpenProblem, tabState, fillProblem, renderFill, sensitiveHost, loginOnlyHost, hostOf, v2Locate, refTarget, clearMark, pageEvent, keyOverlay, healable, webmcpScan, webmcpCall, webmcpVet, CREATE_KEY_SOURCE, gmailSearchUrl, gmailSearchRows, gmailOpenRow, gmailLinks, gmailBodyText, gmailOpenThread, gmailExpandNewest, senderMatches, gmailOpenedSender, pickGmailRow, pickGmailLink, extractGmailCode, substituteCode, permsToTick, mintLikeClick, mintGateMessage, hoverReveal, hoverRuleReveals, settleTarget, declineConsent, createFormOpen, mintAftermath, markMasked, openViaSteps, openViaProblem, pinInlinePage, inlineConfirmPage, overlayConfirmPage, markDialogsPage, expirePage, OVERLAY_CONFIRM, overlayAllowed, revokesMany };
 })();
 
 if (typeof module !== "undefined") {

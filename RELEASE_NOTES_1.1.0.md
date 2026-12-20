@@ -32,6 +32,10 @@ Upgrade: `keystand update`, or `brew upgrade keystand`, or `npm install -g keyst
 
 ## Changed
 
+- **Extension:** the Keystand extension (engine 17) now runs `revoke.openVia` (one link, which it used to ignore, or a
+  list pressed in order) and `revoke.goneStatus` the way the Playwright runner does; the helper sends those revokes only
+  to an engine-17 extension. What it still leaves to Playwright: [docs/extension-parity.md](docs/extension-parity.md).
+
 - **Sign-up handles more first-run pages:** a username built from your email, dropdown, drawn-menu and radio questions
   on the form after "Continue with Google", a form with no terms box, a terms box named by `aria-labelledby`, a "Create
   account" finish page, a sign-up link worded as the whole question ("Don't have an account? Sign up"), provider buttons
@@ -81,8 +85,8 @@ Upgrade: `keystand update`, or `brew upgrade keystand`, or `npm install -g keyst
 
 - Recipes break when sites change. A recipe in the feed has been checked on the site, but we publish no success rate
   here.
-- Drive and learn don't run through Playwright yet. Engine 14 to 16 revoke features run only on Playwright, not on the
-  Keystand extension.
+- Drive and learn don't run through Playwright yet. Most engine 14 to 16 revoke features run only on Playwright, not on
+  the Keystand extension.
 - Linux has no Playwright Extension path in `keystand setup` yet; use the Keystand extension (load unpacked).
 - Windows builds exist but haven't been run on real Windows hardware ([docs/windows.md](docs/windows.md)).
 - The Keystand extension is not on the Chrome Web Store yet: it is loaded unpacked from the folder the installer prints.

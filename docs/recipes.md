@@ -225,11 +225,14 @@ Sites without one still work as they are.
   only, for icon-only delete controls; it must match exactly one element; then `rowButton` is optional. `rowText`: how a
   row shows our key when the page has no masked display, `{label}` plus one `{lastN}` (N 3-8), e.g. OpenRouter's
   `"{label}({last3})"`; the helper fills it), `check.hint` (a plain phrase of at most 100 characters: how a recording
-  saw the key work; documentation only), `check.rejectedIf` (plain text, 3-60 characters: a 2xx answer whose first 8 KB carry it counts as the key refused, for an API that never answers 401, such as Railway's GraphQL `"Not Authorized"`; read by the helper's check only, ungated: an older client counts the 2xx as valid, as before), `account ({page} | {url, field})`, and free text `note`/`docs` (stripped from
-  the feed). `revoke.confirmType` (engine 7): `"{label}"` or `"{siteLabel}"` (both the name the site shows, i.e. the
-  label at creation, even after a local `keystand label` rename), one word of letters (≤ 20) or the fixed words the
-  dialog asks for (up to six words of letters, ≤ 40 characters: Gladia's `revoke API key`), typed into the confirm
-  dialog's one text field before `confirmButton` (needs one); the helper fills it and sends `confirmValue`.
+  saw the key work; documentation only), `check.rejectedIf` (plain text, 3-60 characters: a 2xx answer whose first 8 KB
+  carry it counts as the key refused, for an API that never answers 401, such as Railway's GraphQL `"Not Authorized"`;
+  read by the helper's check only, ungated: an older client counts the 2xx as valid, as before),
+  `account ({page} | {url, field})`, and free text `note`/`docs` (stripped from the feed). `revoke.confirmType` (engine
+  7): `"{label}"` or `"{siteLabel}"` (both the name the site shows, i.e. the label at creation, even after a local
+  `keystand label` rename), one word of letters (≤ 20) or the fixed words the dialog asks for (up to six words of
+  letters, ≤ 40 characters: Gladia's `revoke API key`), typed into the confirm dialog's one text field before
+  `confirmButton` (needs one); the helper fills it and sends `confirmValue`.
 - Lint also rejects unknown fields/actions, recorder leftovers (`url`, `via`), delete/revoke-style wording outside
   `revoke` (every alternative and every `textRe`), and emails, keys, UUIDs or 8+ digit runs anywhere (UUIDs are fine in
   `docs` URLs). It warns on "no expiration" / "no limit" choices.
@@ -406,8 +409,9 @@ Management, then Cloud Management Keys). Then `openVia` is a list of up to 3 lin
 ```
 
 - A plain string is one link, exactly as before, and needs no newer engine. The list form (any length) needs engine 16
-  (served since ENGINE 16), Playwright runner only (the extension never reads `openVia`); an installed copy older than
-  16 never takes such a recipe from the feed.
+  (served since ENGINE 16); an installed copy older than 16 never takes such a recipe from the feed. The Keystand
+  extension presses `openVia` (either form) from engine 17; the helper sends such a revoke only to an engine-17
+  extension ([extension-parity.md](extension-parity.md)).
 - Navigation only: each entry is matched as the exact text of a link or tab, pressed at most once. Lint and the runner
   refuse (before anything is pressed) an entry with delete-like, replacing or bulk wording (delete, remove, revoke,
   regenerate, rotate, roll, reset, expire, "revoke all"...).
@@ -420,7 +424,8 @@ Management, then Cloud Management Keys). Then `openVia` is a list of up to 3 lin
 
 Some sites delete a key only on its own page (searchapi: the list row has the key's name link and a View button, then
 the key's page, Edit, Delete (a link that opens a dialog), and a Confirm dialog). Engine 14, Playwright only: a paired
-extension refuses it before a tab opens (`runs only through Playwright`), as it does `expire` and `goneStatus`.
+extension refuses it before a tab opens (`runs only through Playwright`), as it does `expire`. (`goneStatus` runs in the
+extension from engine 17.)
 
 ```json
 "revoke": {
@@ -447,11 +452,11 @@ extension refuses it before a tab opens (`runs only through Playwright`), as it 
 ### A delete inside a panel
 
 Some sites open no page of the key's own: `rowOpen` opens a PANEL, inside the list or beside it, and the delete is in
-that panel (Instatus: each row's "Details for <name>" button opens Edit, Rotate, Copy key ID, Revoke in place, and Revoke
-turns into "Click again to revoke"; GoldRush: pressing a key in the list fills a panel beside it whose Details tab holds
-"Delete key"). The other keys' rows stay drawn beside the panel, so the several-pages rule above ("the page shows no
-other row's name") refuses. `"panel": true` (engine 16, Playwright only; the extension refuses it by name) says the
-clicks are inside the panel our press opened:
+that panel (Instatus: each row's "Details for <name>" button opens Edit, Rotate, Copy key ID, Revoke in place, and
+Revoke turns into "Click again to revoke"; GoldRush: pressing a key in the list fills a panel beside it whose Details
+tab holds "Delete key"). The other keys' rows stay drawn beside the panel, so the several-pages rule above ("the page
+shows no other row's name") refuses. `"panel": true` (engine 16, Playwright only; the extension refuses it by name) says
+the clicks are inside the panel our press opened:
 
 ```json
 "revoke": {
@@ -463,8 +468,8 @@ clicks are inside the panel our press opened:
 ```
 
 - Only with `rowOpen` + `after`; everything in "A revoke through several pages" holds (one row pinned and approved
-  first, `rowOpen` pressed once in that row, each click the one control of its name, never retried, no bulk wording,
-  the same gone proof).
+  first, `rowOpen` pressed once in that row, each click the one control of its name, never retried, no bulk wording, the
+  same gone proof).
 - The panel is found after every press (`src/playwright/panel_page.ts`), and the first rule that finds anything decides:
   (1) our row now holds more controls than before the press, one of them new: the panel is in our row; (2) a new box
   with a control drawn straight after our row; (3) a box outside every key row, holding none, that names our key (the
@@ -604,9 +609,9 @@ reads v3 until the engine does.
   Playwright runner alone. The rows live in `ENGINE_FEATURES`; a recipe using either needs engine 16 and is served only
   to engine >= 16 (`tests/deno/engine16_test.ts`, `carry_feed_test.ts`); an engine-15 copy skips it in the feed, so it
   keeps its older recipe or none. `NEXT_ENGINE_FEATURES` is empty until engine 17 work.
-- **15**: `revoke.method: "auto"` with `words`, `verify`, `recorded` (the Playwright runner alone runs it; the
-  extension path is answered `needs_human` before any job), `revoke.emailConfirm` (a delete finished by an emailed link
-  or code), and `keyParts` (a two-part key, `docs/two-part-keys.md`). The rows live in `ENGINE_FEATURES` in
+- **15**: `revoke.method: "auto"` with `words`, `verify`, `recorded` (the Playwright runner alone runs it; the extension
+  path is answered `needs_human` before any job), `revoke.emailConfirm` (a delete finished by an emailed link or code),
+  and `keyParts` (a two-part key, `docs/two-part-keys.md`). The rows live in `ENGINE_FEATURES` in
   `src/core/recipe/features.ts`; a recipe using either needs engine 15 and is served only to engine >= 15
   (`tests/deno/engine15_test.ts`).
 - An integer in `extension/background.js` and `ENGINE` in `src/core/resolve.ts`: both at **16** (the helper serves

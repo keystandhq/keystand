@@ -27,13 +27,15 @@ const NEXT = "http://127.0.0.1:8798"; // the helper (keystand serve): paired, ha
 // revokePage) and the site key id in a row link's path (hrefId); the site's own key shape is masked in the rows
 // listKeyRows returns (keyRe, bound per tab by bindKeyRe); a one-key site's row is recorded for a readKey.existing run.
 // 13: step.optional (a first-time setup step before the mint: run when its control is there, skipped when it isn't).
-// 14: revoke.expire, goneStatus, inlineConfirm, overlayConfirm, rowOpen/after (a revoke through several pages) are known and REFUSED here: only the Playwright runner
-// implements them.
+// 14: revoke.expire, inlineConfirm, overlayConfirm, rowOpen/after (a revoke through several pages) are known and REFUSED here:
+// only the Playwright runner implements them. goneStatus runs here (finder mode `ended`, src/playwright/revoke.ts rowSaysGone).
 // 15: revoke.method auto, revoke.emailConfirm, keyParts (the helper answers the method-auto and emailConfirm revokes on
 // this path before any job; keyParts runs in the helper's get flow).
-// 16: revoke.openVia as a list and revoke.panel (Playwright runner only: this extension never reads openVia, and the
-// helper refuses a panel revoke on this path before any job).
-const ENGINE = 16;
+// 16: revoke.openVia as a list and revoke.panel (the helper refuses a panel revoke on this path before any job).
+// 17: what this extension runs of engines 14 and 16 (docs/extension-parity.md): revoke.goneStatus and revoke.openVia, a link
+// or a list. No recipe field needs 17; the helper sends such a revoke to an extension only at 17 (EXT_REVOKE_PARITY_ENGINE).
+// 18: revoke.inlineConfirm, overlayConfirm and expire (the helper proves the expiry), checks shared with Playwright.
+const ENGINE = 18;
 // Both header spellings are sent for one release so old helpers (X-Keyrack*) and new ones (X-Keystand*) both accept us.
 const HDR = { "X-Keystand": "1", "X-Keyrack": "1", "Content-Type": "application/json" };
 const DEFAULT_LOGIN = ["/login", "/signin", "/sign-in", "/signup", "/sign-up", "/auth", "accounts.google.com"];
@@ -2803,8 +2805,31 @@ async function handleJob(job, opt = {}) {
       // dialog that names another key is refused. A refusal is final: nothing here retries a revoke.
       const where = { action: "revoke" };
       // engine 14: confirms and proofs this extension does not implement. Refused before a tab opens, never guessed at.
-      for (const f of ["expire", "goneStatus", "inlineConfirm", "overlayConfirm", "rowOpen", "after", "panel"]) {
+      // goneStatus (engine 14) and openVia, one link or a list (engine 16), run here (docs/extension-parity.md).
+      for (const f of ["rowOpen", "after", "panel", "method", "emailConfirm"]) {
         if (a[f] !== undefined && a[f] !== null && a[f] !== false) throw new RunError("revoke-refused", `Refused to revoke: this site's revoke (${f}) runs only through Playwright (keystand pair playwright); nothing was clicked`, where);
+      }
+      // revoke.openVia: the link (or up to 3, pressed in order) that opens the key list from keysPage. Read and refused
+      // exactly as the Playwright runner does (src/core/recipe/open_via.ts): navigation wording only, before any tab opens.
+      const openVia = KR6.openViaSteps(a.openVia);
+      if (openVia === null || KR6.openViaProblem(a.openVia) !== null) throw new RunError("revoke-refused", "Refused to revoke: the recipe's revoke.openVia is not well formed; nothing was pressed", where);
+      if (a.goneStatus !== undefined && a.goneStatus !== null && !(typeof a.goneStatus === "string" && /^(revoked|deleted|disabled)$/i.test(a.goneStatus))) throw new RunError("revoke-refused", "Refused to revoke: the recipe's revoke.goneStatus is not well formed; nothing was pressed", where);
+      const goneStatus = typeof a.goneStatus === "string" ? a.goneStatus : null;
+      if (goneStatus && a.simple !== true) throw new RunError("revoke-refused", "Refused to revoke: revoke.goneStatus needs the simple finder (a newer helper); nothing was clicked", where);
+      // engine 18 (docs/extension-parity.md): a confirm drawn in our row (inlineConfirm), Deepgram's overlay
+      // (overlayConfirm) and an expiry (expire), with the Playwright runner's own in-page checks (src/core/revoke_page.ts).
+      const inline = !!a.inlineConfirm, overlay = a.overlayConfirm != null, expire = a.expire != null && a.expire !== false;
+      const layered = inline || overlay || expire;
+      if (layered) {
+        const confirmNames = [].concat(a.confirmButton || a.confirm || []).filter((x) => typeof x === "string" && x);
+        const bad = a.simple !== true || !a.name ? "it needs the simple finder and our key's name"
+          : [inline, overlay, expire].filter(Boolean).length > 1 ? "inlineConfirm, overlayConfirm and expire go alone"
+          : a.mode != null ? "it does not go with mode" : (inline || overlay) && a.confirmType ? "it does not go with confirmType"
+          : inline && !confirmNames.length ? "inlineConfirm needs a confirmButton"
+          : overlay && !KR6.overlayAllowed(String(job.site || a.site || ""), Array.isArray(a.domains) ? a.domains : [], a) ? "an overlay confirm is Deepgram's alone"
+          : expire && !(a.expire && typeof a.expire.option === "string" && a.expire.option && confirmNames.length && !a.menuItem && !a.nativeConfirm) ? "revoke.expire needs an option and a confirmButton, and no menu or native confirm"
+          : null;
+        if (bad) throw new RunError("revoke-refused", `Refused to revoke: ${bad}; nothing was pressed`, where);
       }
       if (a.domains && !onDomain(a.url, a.domains)) throw new RunError("off-domain", "The keys page isn't on the recipe's domains", where);
       // textId: the site's key id shown only as text; never alone (listKeyRows also needs our key's name in that one row)
@@ -2844,6 +2869,26 @@ async function handleJob(job, opt = {}) {
           if (!onDomain(await tabUrl(), a.domains)) throw new RunError("off-domain", "The revoke's tab left the recipe's domains; nothing more was clicked", where);
         };
         await onSite();
+        // revoke.openVia (src/playwright/open_via.ts pressOpenVia, mirrored): each link waited for (the first up to `first`
+        // seconds: a single-page app draws it late), passed over when it never draws, pressed at most once, and the tab
+        // checked on the recipe's domains after every press. Nothing here is a delete.
+        const pressOpenVia = async (first, settle) => {
+          for (let i = 0; i < openVia.length; i++) {
+            const look = () => inPage(t.id, pressLinkText, { text: openVia[i], look: true }).then((x) => !!(x && x.shown)).catch(() => false);
+            const secs = i === 0 ? first : 10;
+            for (let s = 0; s < secs && !(await look()); s++) await sleep(1000);
+            if (i === 0 && first > 8) await sleep(1500);
+            if (!(await look())) continue;
+            await onSite();
+            await inPage(t.id, pressLinkText, { text: openVia[i] }).catch(() => null);
+            await sleep(settle);
+            await waitLoaded(t.id).catch(() => {});
+            if (!onDomain(await tabUrl(), a.domains)) throw new RunError("off-domain", "The key list link sent us off the recipe's domains; nothing more was clicked", where);
+          }
+        };
+        if (openVia.length) await pressOpenVia(12, 2500);
+        // the address our row is on, which openVia may have led to (it can carry a team's id): the proof loads this again
+        const listUrl = openVia.length ? (await tabUrl()) || a.url : a.url;
         // 20 s: a keys list on a slow app (Deepgram's, Airtable's: Windows run 2026-12-15) drew its first row after ~8 s
         // and the revoke gave up; waiting clicks nothing.
         const ready = await stableRows(t.id, 20000);
@@ -2873,9 +2918,29 @@ async function handleJob(job, opt = {}) {
         const rowsBefore = await inPage(t.id, listKeyRows).catch(() => null);
         const emptyBefore = await inPage(t.id, emptyListMessages).catch(() => null);
         const known = simple ? { siteKeyId: a.siteKeyId || null, display: a.display || null, name: a.name || null } : null;
-        const finderArg = simple ? { finder: { ...known, button: [].concat(a.rowButton || [])[0] || "", selector: a.rowButtonSelector || "" } } : null;
-        const r = await inPage(t.id, listKeyRows, { click: { ...ident, ...(simple ? { ...known, simple: true, sure: a.sure === true, position: a.position || null } : {}), text: a.rowButton, selector: a.rowButtonSelector, autoConfirm: a.nativeConfirm, menu: !!a.menuItem, pageLink: pageMode,
-          expectDisplay: a.expectDisplay || null, expectRowText: a.expectRowText || null, name: a.name || null } });
+        const finderArg = simple ? { finder: { ...known, button: [].concat(a.rowButton || [])[0] || "", selector: a.rowButtonSelector || "", goneStatus } } : null;
+        const clickArg = { click: { ...ident, ...(simple ? { ...known, simple: true, sure: a.sure === true, position: a.position || null } : {}), text: a.rowButton, selector: a.rowButtonSelector, autoConfirm: a.nativeConfirm, menu: !!a.menuItem, pageLink: pageMode,
+          expectDisplay: a.expectDisplay || null, expectRowText: a.expectRowText || null, name: a.name || null } };
+        // a confirm layer (engine 18): our row is chosen first without a press (the finder's dry run marks it), then held
+        // (pinInlinePage: every control already drawn is noted, so only what our press opens counts) and the dialogs
+        // already open are marked; only then is the row's control pressed, once.
+        let r = null;
+        if (layered) {
+          const d = await inPage(t.id, listKeyRows, { click: { ...clickArg.click, dry: true } });
+          if (d && d.pinned) {
+            await inPage(t.id, KR6.pinInlinePage, "[data-ks-pinned]");
+            await inPage(t.id, KR6.markDialogsPage, "data-ks-dialog-before");
+            if (overlay && (await inPage(t.id, KR6.overlayConfirmPage, [KR6.OVERLAY_CONFIRM.sentence, KR6.OVERLAY_CONFIRM.button, a.name]) || {}).open) {
+              throw new RunError("revoke-refused", "Refused to revoke: the confirm was already open before our press; nothing was pressed", where);
+            }
+            await onSite();
+            r = await inPage(t.id, listKeyRows, clickArg);
+            // the control pressed must be in the row we held: else stop (the row control was pressed once)
+            if (r && r.clicked && !(await inPage(t.id, () => !!(window.__ksRevoke && window.__ksRevoke.row && window.__ksRevoke.row.hasAttribute("data-ks-pin"))).catch(() => false))) {
+              throw new RunError("revoke-refused", "Refused to revoke: the pressed row is not the row we held; nothing was confirmed (the row control was pressed once)", where);
+            }
+          } else r = d;
+        } else r = await inPage(t.id, listKeyRows, clickArg);
         if (simple && r && !r.clicked && r.none) {
           // no row looks like our key: gone, if this is the keys list and it is drawn (a row with the recipe's control, or the
           // list says it is empty), twice a beat apart. A masked row, or a list that did not draw, proves nothing.
@@ -2893,7 +2958,7 @@ async function handleJob(job, opt = {}) {
         if (simple && r && !r.clicked && (r.ask || r.tie)) throw new RunError(r.ask ? "confirm-match" : "match-tie", `Not deleted: ${r.reason || "the row is not certain"}`, { ...where, found: r.found || null, candidates: r.tie ? r.candidates : null });
         if (!r || !r.clicked) throw new RunError("revoke-refused", `Refused to revoke: ${(r && r.reason) || "page error"}`, where);
         const dialogs = [...(r.dialogs || [])];
-        const sameList = (u) => { try { const x = new URL(u), y = new URL(a.url); return x.origin === y.origin && x.pathname.replace(/\/+$/, "") === y.pathname.replace(/\/+$/, ""); } catch (_) { return false; } };
+        const sameList = (u) => { try { const x = new URL(u), y = new URL(listUrl); return x.origin === y.origin && x.pathname.replace(/\/+$/, "") === y.pathname.replace(/\/+$/, ""); } catch (_) { return false; } };
         if (pageMode) {
           if (!r.pageLink || !onDomain(r.pageLink, a.domains)) throw new RunError("revoke-refused", "Refused to revoke: the row's link is off the recipe's domains", where);
           leavingTab(t.id);
@@ -2936,15 +3001,67 @@ async function handleJob(job, opt = {}) {
           await sleep(800);
           await onSite();
           leavingTab(t.id);
-          await chrome.tabs.update(t.id, { url: a.url });
+          await chrome.tabs.update(t.id, { url: listUrl });
           await sleep(400);
           await waitLoaded(t.id).catch(() => {});
           await sleep(1200);
           await onSite();
+          if (openVia.length) await pressOpenVia(8, 1500);
         }
         await sleep(800);
-        for (const [kind, text, what] of pageMode ? [] : [["menu", a.menuItem, "menu item"], ["confirm", confirmText, "confirmation"]]) {
+        // one press inside what our press opened, chosen by an in-page check of revoke_page.ts that tags it (`mark`):
+        // never a control that names more than one key. Pressed once; a page that answers nothing is not pressed again.
+        const pressTagged = async (mark) => {
+          const info = await inPage(t.id, (m) => { const e = document.querySelectorAll(`[${m}]`); return e.length === 1 ? { label: String(e[0].innerText || e[0].getAttribute("aria-label") || e[0].value || "") } : null; }, mark).catch(() => null);
+          if (!info || KR6.revokesMany(info.label)) throw new RunError("revoke-refused", "Refused to revoke: the confirm button could not be told apart; nothing was confirmed (the row control was pressed once)", where);
+          await onSite();
+          await inPage(t.id, (m) => { const e = document.querySelector(`[${m}]`); if (e) e.click(); return !!e; }, mark).catch(() => null);
+        };
+        const layer = async () => {
+          const pressed = "nothing was confirmed (the row control was pressed once)";
+          if (expire) {
+            // the one new dialog names our key: open its one dropdown, then the option the recipe names (each once)
+            for (const step of ["open", "pick"]) {
+              let x = null;
+              for (let w = 0; w < 20; w++) {
+                await onSite();
+                x = await inPage(t.id, KR6.expirePage, ["data-ks-dialog-before", a.name, a.expire.option, step]).catch(() => null);
+                if (x && (x.ok || !x.wait)) break;
+                await sleep(500);
+              }
+              if (!x || !x.ok) throw new RunError(x && !x.wait && /does not name/.test(x.why) ? "revoke-refused" : "step-failed", `${x ? x.why : "the expiry dialog did not open"}; ${pressed}`, where);
+              await sleep(400);
+            }
+            return;
+          }
+          if (overlay) {
+            let f = null;
+            for (let w = 0; w < 11; w++) {
+              f = await inPage(t.id, KR6.overlayConfirmPage, [KR6.OVERLAY_CONFIRM.sentence, KR6.OVERLAY_CONFIRM.button, a.name]).catch(() => null);
+              if (f && f.open) break;
+              await sleep(500);
+            }
+            if (!f || !f.ok) throw new RunError("revoke-refused", `Refused to revoke: ${(f && f.why) || "the confirm did not open"}; ${pressed}`, where);
+            await pressTagged("data-ks-overlay");
+            return;
+          }
+          if (inline) {
+            const names = [].concat(confirmText || []);
+            let f = null;
+            for (let w = 0; w < 11; w++) {
+              f = await inPage(t.id, KR6.inlineConfirmPage, [names, a.name, r.display || ""]).catch(() => null);
+              if (f && f.inRow !== 0) break;
+              await sleep(500);
+            }
+            if (!f || !f.ours) throw new RunError("revoke-refused", `Refused to revoke: our key's row is no longer the row we pressed; ${pressed}`, where);
+            if (f.inRow > 1) throw new RunError("revoke-refused", `Refused to revoke: ${f.inRow} confirm buttons appeared in our row, not one; ${pressed}`, where);
+            if (f.inRow !== 1) throw new RunError("step-failed", `No confirm button appeared in our key's row${f.outside ? ` (${f.outside} appeared outside it, not pressed)` : ""}; ${pressed}`, where);
+            await pressTagged("data-ks-inline");
+          }
+        };
+        for (const [kind, text, what] of pageMode ? [] : [["menu", a.menuItem, "menu item"], ["layer", layered, "layer"], ["confirm", (inline || overlay) ? null : confirmText, "confirmation"]]) {
           if (!text) continue;
+          if (kind === "layer") { await layer(); if (opt.trace) opt.trace.steps++; await sleep(800); continue; }
           let c = null, last = null;
           for (const t0 = Date.now(); Date.now() - t0 < 8000;) {
             await onSite();
@@ -2976,6 +3093,14 @@ async function handleJob(job, opt = {}) {
           if (c) dialogs.push(...(c.dialogs || []));
           if (c && opt.trace) { opt.trace.steps++; if (kind === "confirm") tracePage(opt.trace, "revoke-dialog"); }
           await sleep(800);
+        }
+        if (expire) {
+          // the expiry is set; the helper, which holds the key, proves it (2xx before the press, 401 after: core/expire.ts).
+          // A confirm that did not answer is no expiry: an error, never pressed again.
+          if (confirmUncertain) throw new RunError("step-failed", confirmUncertain + " (the expiry was not confirmed)", where);
+          leavingTab(t.id);
+          await chrome.tabs.remove(t.id).catch(() => {});
+          return { data: { revoked: false, expireSet: true, by: r.by, display: r.display, rowText: r.rowText, ...(r.found ? { found: { ...r.found, confirmed: r.found.clear ? "none" : a.sure === true ? "flag" : "none" } } : {}) } };
         }
         const guardConfirmed = g.seen.some((d) => d.kind === "confirm" && d.matched); // the native one, answered by the guard
         if (a.nativeConfirm && !guardConfirmed && !dialogs.some((d) => d.type === "confirm" && d.msg.toLowerCase().includes(a.nativeConfirm.toLowerCase()))) {
@@ -3018,6 +3143,8 @@ async function handleJob(job, opt = {}) {
           if (pageMode && !sameList(await tabUrl())) return null;
           const f = await inPage(t.id, listKeyRows, finderArg).catch(() => null);
           if (!f || typeof f !== "object") return null;
+          // goneStatus: only our one row seen ended proves it (the site keeps the row); a look without it proves nothing
+          if (goneStatus) return f.present && f.ended ? { ok: true } : null;
           if (f.present) return f.ours.length && f.ours.every((x) => /revoked|inactive|disabled|deleted/i.test(x)) ? { ok: true } : null;
           if (f.rows > 0 && f.drawn > 0) return { ok: true };
           const m = await inPage(t.id, emptyListMessages).catch(() => null);
@@ -3027,9 +3154,12 @@ async function handleJob(job, opt = {}) {
         let gone = await proof();
         if (!gone) {
           leavingTab(t.id);
-          await chrome.tabs.reload(t.id).catch(() => {});
+          // with openVia, the list is reached again the same way (Playwright's reachList): its address, then the links
+          if (openVia.length) await chrome.tabs.update(t.id, { url: listUrl }).catch(() => {});
+          else await chrome.tabs.reload(t.id).catch(() => {});
           await sleep(500);
           await waitLoaded(t.id).catch(() => {});
+          if (openVia.length) { await onSite(); await pressOpenVia(8, 1500); }
           await stableRows(t.id, 10000).catch(() => {});
           gone = await proof();
         }

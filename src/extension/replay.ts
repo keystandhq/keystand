@@ -21,15 +21,39 @@ import { extrasOf, FORMAT_V2, isFormatV2, isStep, stepName } from "../core/recip
 
 import { CREATE_KEY_SOURCE, webmcpCall, webmcpScan, webmcpVet } from "./webmcp.ts";
 import { mintGateMessage, mintLikeClick } from "../core/mintgate.ts";
+// revoke.openVia (one link, or a list of up to 3 pressed in order): the same reading and the same refusal of destructive
+// wording as the Playwright runner (src/playwright/open_via.ts)
+import { openViaProblem, openViaSteps } from "../core/recipe/open_via.ts";
+// a revoke's confirm layers (inlineConfirm, overlayConfirm, expire): the same in-page functions the Playwright runner runs
+import {
+  expirePage,
+  inlineConfirmPage,
+  markDialogsPage,
+  OVERLAY_CONFIRM,
+  overlayAllowed,
+  overlayConfirmPage,
+  pinInlinePage,
+} from "../core/revoke_page.ts";
+import { revokesMany } from "../core/patterns.ts";
 
 export {
   CREATE_KEY_SOURCE,
+  expirePage,
   fillProblem,
   hostOf,
+  inlineConfirmPage,
   loginOnlyHost,
+  markDialogsPage,
   mintGateMessage,
   mintLikeClick,
+  openViaProblem,
+  openViaSteps,
+  OVERLAY_CONFIRM,
+  overlayAllowed,
+  overlayConfirmPage,
+  pinInlinePage,
   renderFill,
+  revokesMany,
   sensitiveHost,
   webmcpCall,
   webmcpScan,

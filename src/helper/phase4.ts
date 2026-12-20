@@ -44,8 +44,7 @@ import { human, result } from "../core/result.ts";
 import { Flow, MintFailed, Project, projectRoot } from "./flow.ts";
 import { shortKeyRegexMin, strictKeyRegexBounds } from "../core/injection.ts";
 import { runErrorText } from "./runerror.ts";
-import { SHORT_KEY_ENGINE } from "../core/recipe/features.ts";
-import { openViaIsList } from "../core/recipe/open_via.ts";
+import { extRevokeNeed, SHORT_KEY_ENGINE } from "../core/recipe/features.ts";
 import { isRevokeWhy } from "../core/revoke_why.ts";
 import { Secret, StoreError } from "./stores/base.ts";
 import {
@@ -1276,11 +1275,8 @@ async function revokeOnSiteRun(
     }];
   }
   if (!pwBrowser) {
+    // the extension runs goneStatus, openVia (17), inlineConfirm, overlayConfirm and expire (18): docs/extension-parity.md; these it does not
     const only = [
-      "expire",
-      "goneStatus",
-      "inlineConfirm",
-      "overlayConfirm",
       "rowOpen",
       "after",
       "emailConfirm",
@@ -1288,9 +1284,6 @@ async function revokeOnSiteRun(
     ].filter(
       (f) => rargs![f],
     );
-    // a list of links to the key list (engine 16): the extension never reads openVia, so it would open keysPage alone,
-    // miss the list and misreport the revoke. Playwright only, refused before any job (docs/invariants.md)
-    if (openViaIsList(rargs!.openVia)) only.push("openVia list");
     if (only.length) {
       return [409, {
         error: `this site's revoke (${
@@ -1301,7 +1294,9 @@ async function revokeOnSiteRun(
     const rt = await h.route(want, e.site, null);
     if (rt.error) return [409, { error: rt.error, kind: rt.kind, profiles: rt.candidates }];
     want = rt.target;
-    const eerr = h.engineError(want, need!);
+    // goneStatus / openVia run in an extension only from engine 17 (docs/extension-parity.md): an older one refuses
+    // goneStatus by name and opens keysPage without pressing openVia, so it is told to update instead
+    const eerr = h.engineError(want, Math.max(need!, extRevokeNeed(recipe?.revoke)));
     if (eerr) return [409, { error: eerr }];
   }
   // A revoke that is an expiry is proved by the key itself, so the proof runs here (the runner never gets the key):

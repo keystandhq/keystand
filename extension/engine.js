@@ -2354,9 +2354,21 @@ async function listKeyRows(opts) {
     }).length;
     const ours = data.filter((_, i) =>
       RF.toolsFor(ev, finderKnown(opts.finder)).get(i).some((t) => RF.STILL_OURS.includes(t))
-    )
-      .map((r) => r.text);
-    return { rows: data.length, present, drawn, ours, masked: data.some((r) => /\[KEY/.test(r.text)) };
+    );
+    // revoke.goneStatus (engine 14; src/playwright/revoke.ts rowSaysGone, mirrored): a site that keeps a revoked key's row.
+    // Only OUR one row seen ended is proof: one shown innermost element whose whole text is the status word, and the row
+    // nowhere says Active. Our row missing from a look proves nothing on such a site (background.js simpleGone).
+    let ended = false;
+    const status = typeof opts.finder.goneStatus === "string" ? opts.finder.goneStatus.trim().toLowerCase() : "";
+    if (status && present && ours.length === 1 && ours[0].el) {
+      const row = ours[0].el;
+      const says = [...row.querySelectorAll("*")].filter((e) =>
+        !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length) &&
+        String(e.textContent || "").trim().toLowerCase() === status
+      ).filter((e, _i, all) => !all.some((x) => x !== e && e.contains(x)));
+      ended = says.length === 1 && !/\bactive\b/i.test(String(row.innerText != null ? row.innerText : row.textContent || ""));
+    }
+    return { rows: data.length, present, drawn, ours: ours.map((r) => r.text), ended, masked: data.some((r) => /\[KEY/.test(r.text)) };
   }
   if (opts && opts.newRow) {
     // After a mint: mark the ONE row that isn't in the pre-mint list (opts.newRow.before, background.js's "before"
@@ -3584,8 +3596,30 @@ function signInSignals() {
   });
 }
 
+// revoke.openVia (engine 16 list form, docs/extension-parity.md): the one shown element whose whole text is `o.text`
+// (whitespace squashed; the innermost, first in the page), as the Playwright runner's getByText(text, { exact: true })
+// .first(). `o.look`: only say whether it is shown. Otherwise press it once. Navigation only: background.js refused any
+// delete-like, replacing or bulk wording (KR6.openViaProblem) before the tab opened. Self-contained (runs in the page).
+function pressLinkText(o) {
+  const want = String((o && o.text) || "").replace(/\s+/g, " ").trim();
+  if (!want || !document.body) return { shown: false };
+  const shown = (e) => !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length);
+  const textOf = (e) => String(e.innerText != null ? e.innerText : e.textContent || "").replace(/\s+/g, " ").trim();
+  const all = [...document.body.querySelectorAll("*")].filter((e) =>
+    !/^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/.test(e.tagName) && textOf(e) === want && shown(e)
+  );
+  const inner = all.filter((e) => !all.some((x) => x !== e && e.contains(x)));
+  const el = inner[0];
+  if (!el) return { shown: false };
+  if (o.look) return { shown: true };
+  el.scrollIntoView && el.scrollIntoView({ block: "center" });
+  el.click();
+  return { shown: true, clicked: true };
+}
+
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
+    pressLinkText,
     KEY_SOURCE,
     keyRegExp,
     validateKey,

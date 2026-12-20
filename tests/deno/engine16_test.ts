@@ -7,6 +7,7 @@ import { ceilingForTests } from "../../src/core/ceiling.ts";
 import { ENGINE } from "../../src/core/resolve.ts";
 import {
   ENGINE_FEATURES,
+  extRevokeNeed,
   minEngineFor,
   NEXT_ENGINE_FEATURES,
   OPEN_VIA_LIST_ENGINE,
@@ -31,9 +32,9 @@ const PANEL = {
   panel: true,
 };
 
-Deno.test("engine 16: ENGINE is 16 here and in the extension", async () => {
-  assertEquals(ENGINE, 16);
-  assert(/^const ENGINE = 16;/m.test(await Deno.readTextFile(`${ROOT}/extension/background.js`)));
+Deno.test("engine 16: ENGINE is 18 (16 + the extension's goneStatus/openVia, docs/extension-parity.md) here and in the extension", async () => {
+  assertEquals(ENGINE, 18);
+  assert(/^const ENGINE = 18;/m.test(await Deno.readTextFile(`${ROOT}/extension/background.js`)));
 });
 
 Deno.test("engine 16: the rows are in ENGINE_FEATURES; nothing is waiting in NEXT_ENGINE_FEATURES", () => {
@@ -96,4 +97,16 @@ Deno.test("helper: the job carries panel and needs 16; the extension path is ref
   assert(/for \(const f of \[[^\]]*"panel"[^\]]*\]\)/.test(bg), "the extension refuses panel before a tab opens");
   const p4 = await Deno.readTextFile(`${ROOT}/src/helper/phase4.ts`);
   assert(/const only = \[[^\]]*"panel"[^\]]*\]/.test(p4), "the helper refuses panel on the extension path");
+});
+
+Deno.test("extension engines: goneStatus / openVia need extension engine 17, the confirm layers 18; the rest none", () => {
+  assertEquals(extRevokeNeed({ goneStatus: "Revoked" }), 17);
+  assertEquals(extRevokeNeed({ openVia: ["A", "B"] }), 17);
+  assertEquals(extRevokeNeed({ openVia: "A" }), 17);
+  assertEquals(extRevokeNeed({ inlineConfirm: true, confirmButton: "Confirm" }), 18);
+  assertEquals(extRevokeNeed({ overlayConfirm: "x" }), 18);
+  assertEquals(extRevokeNeed({ expire: { option: "Now" }, goneStatus: "Revoked" }), 18);
+  assertEquals(extRevokeNeed({ rowButton: "Delete", inlineConfirm: false }), 0);
+  assertEquals(extRevokeNeed(null), 0);
+  assert(ENGINE >= 18, "the served engine runs every extension field");
 });

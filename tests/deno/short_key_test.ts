@@ -136,10 +136,10 @@ Deno.test("short keys: maptiler's catalog regex reaches the get job, which needs
   }
 });
 
-Deno.test("short keys: ENGINE 16 here and in the extension (short keys are 11); the feature row is a job gate", async () => {
-  assertEquals(ENGINE, 16);
+Deno.test("short keys: ENGINE 17 here and in the extension (short keys are 11); the feature row is a job gate", async () => {
+  assertEquals(ENGINE, 18);
   assertEquals(SHORT_KEY_ENGINE, 11);
-  assert(/^const ENGINE = 16;/m.test(await Deno.readTextFile(`${ROOT}/extension/background.js`)));
+  assert(/^const ENGINE = 18;/m.test(await Deno.readTextFile(`${ROOT}/extension/background.js`)));
   const row = ENGINE_FEATURES.find((r) => r.engine === SHORT_KEY_ENGINE)!;
   assert(row && !row.test({} as any), "no recipe field turns it on");
   // the extension bundle has the same rule (KRI)
