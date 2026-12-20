@@ -95,6 +95,8 @@ for (const name of H.RECORDINGS) {
 const RECIPES = path.join(__dirname, "..", "recipes");
 // Recipes learned live whose flows the generated mock can't model yet (tracked; the test still runs and reports).
 const MOCK_GAPS = {
+  currents:
+    "a new account's optional Create Organization steps (menus whose items the mock draws as decoys), then the organization menu found only by its place in the sidebar (no text); the mock builds neither (the live run on 1.0.61 covers it)",
   laminar:
     "the recipe starts with optional first-run steps (project name, Continue, Skip for now) that the mock builds no page for (the live runs cover it)",
   "trigger-dev":
