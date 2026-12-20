@@ -25,11 +25,10 @@ const row = (o: Partial<MailRow>): MailRow => ({
 const pw = (rows: MailRow[]) => codeFromRows(rows, { from: FROM, since: 10, after: AFTER, domains: DOMAINS }, NOW);
 /** The extension's answer: the row it picks, then the code in that row's words. */
 const ext = (rows: MailRow[]) => {
-  const i = pickGmailRow(rows.map((r) => ({ email: r.emails[0], text: `${r.subject} ${r.snippet}`, at: r.at })), {
-    from: FROM,
-    sinceMinutes: 10,
-    now: NOW,
-  });
+  const i = pickGmailRow(
+    rows.map((r) => ({ email: r.emails[0], emails: r.emails, text: `${r.subject} ${r.snippet}`, at: r.at })),
+    { from: FROM, sinceMinutes: 10, now: NOW, after: AFTER },
+  );
   return i < 0 ? null : extractGmailCode(`${rows[i].subject} ${rows[i].snippet}`);
 };
 
@@ -52,18 +51,14 @@ const FIXTURES: Record<string, MailRow[]> = {
   "a thread with a reply from someone else": [row({ emails: ["noreply@example.com", "someone@other.example.org"] })],
 };
 
-/** Where the two differ today, and why (each is a finding: docs/extension-parity.md "Emailed codes"). */
+/** Where the two differ today, and why (docs/extension-parity.md "Emailed codes"). On trust (undated rows, mail older
+ * than the request, two matching senders, a thread someone else replied in) the extension is now exactly as strict as
+ * Playwright; what is left is only how a code is read from a row's words, never whose mail is read. */
 const KNOWN: Record<string, string> = {
-  "a row with no date": "Playwright never trusts an undated row; the extension lets Gmail's after: search bound it",
-  "a message from before the run started":
-    "Playwright takes only mail sent since the run began (after); the extension takes anything within sinceMinutes",
   "a code with a space": "the extension joins '482 913'; Playwright's \\b(\\d{6,8}|\\d{4})\\b reads no code",
   "an upper-case letters-and-digits code": "the extension reads 'code: X7K9QP'; Playwright reads digits only",
   "a code far from any code-ish word":
-    "Playwright takes the first 4-digit number; the extension needs a code-ish word near it",
-  "two senders that both match": "Playwright calls two matching senders ambiguous; the extension takes the newest row",
-  "a thread with a reply from someone else":
-    "Playwright needs every participant to be the sender; the extension reads the first address only",
+    "Playwright takes the first 4-digit number; the extension (stricter) needs a code-ish word near it",
 };
 
 Deno.test("mail drift: the Playwright and extension code readers agree on every fixture not listed as a known difference", () => {
@@ -76,7 +71,18 @@ Deno.test("mail drift: the Playwright and extension code readers agree on every 
 });
 
 Deno.test("mail drift: where both readers answer, neither reads mail from another sender or a look-alike domain", () => {
-  for (const name of ["another sender only", "a look-alike domain", "no mail", "an old message only"]) {
+  for (
+    const name of [
+      "another sender only",
+      "a look-alike domain",
+      "no mail",
+      "an old message only",
+      "a row with no date",
+      "a message from before the run started",
+      "two senders that both match",
+      "a thread with a reply from someone else",
+    ]
+  ) {
     assertEquals([pw(FIXTURES[name]), ext(FIXTURES[name])], [null, null], name);
   }
   assertEquals([pw(FIXTURES["one fresh code"]), ext(FIXTURES["one fresh code"])], ["482913", "482913"]);
