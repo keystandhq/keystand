@@ -411,7 +411,9 @@ Deno.test("helper: jobs - engine gating, ack/requeue, v2 canary carries the v2 r
     const old = await pairFake(t, () => ({ data: {} }), 5, "me@example.com");
     const refused = await t.asCli("POST", "/request", { cmd: "canary", site: "groq", format: "v2" });
     assertEquals([refused.status, refused.body.kind], [409, "engine"]);
-    assert(/needs Keystand engine 6, but the Keystand extension in me@example.com has engine 5/.test(refused.body.error));
+    assert(
+      /needs Keystand engine 6, but the Keystand extension in me@example.com has engine 5/.test(refused.body.error),
+    );
     assertEquals(old.jobs.length, 0);
     // a job queued while nobody is connected still waits, and JobBox hands it only to a new-enough engine
     t.h.jobs.put({ id: "f".repeat(32), cmd: "canary", profile: null, minEngine: 6, args: {} });

@@ -152,8 +152,20 @@ Deno.test("simple finder: an unpinned made key opens the list its rehearsal foun
   assertEquals(args?.url, LIST);
   assertEquals(args?.fallbackUrl, recipe.keysPage);
   // a rehearsal that did not find the row, or a list off the domains: keysPage, as before
-  assertEquals(revokeJobArgs(key({ labelGenerated: false, rehearsal: { found: false, listUrl: LIST } }), recipe, null, true)[0]?.url, recipe.keysPage);
-  assertEquals(revokeJobArgs(key({ labelGenerated: false, rehearsal: { found: true, listUrl: "https://evil.test/keys" } }), recipe, null, true)[0]?.url, recipe.keysPage);
+  assertEquals(
+    revokeJobArgs(key({ labelGenerated: false, rehearsal: { found: false, listUrl: LIST } }), recipe, null, true)[0]
+      ?.url,
+    recipe.keysPage,
+  );
+  assertEquals(
+    revokeJobArgs(
+      key({ labelGenerated: false, rehearsal: { found: true, listUrl: "https://evil.test/keys" } }),
+      recipe,
+      null,
+      true,
+    )[0]?.url,
+    recipe.keysPage,
+  );
   // the strict (non-simple) path is unchanged: no pin, no rehearsal list
   assertEquals(revokeJobArgs(e, recipe)[0]?.url ?? recipe.keysPage, recipe.keysPage);
 });
