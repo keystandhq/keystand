@@ -2574,6 +2574,9 @@ for (
           display: "sk-...wxyz",
           rowButton: "Delete",
           confirmButton: "Delete",
+          // found by the mask alone: a low-probability match since 2026-12-20 (the mask only agrees, security review
+          // finding 4), so the yes is given; these tests are about the proof after the press
+          sure: true,
         });
         assertEquals("revoked" in r && r.revoked, revoked, JSON.stringify(r));
       });
@@ -2756,6 +2759,9 @@ for (
           display: "sk-...wxyz",
           rowButton: "Delete",
           confirmButton: "Delete",
+          // found by the mask alone: a low-probability match since 2026-12-20 (the mask only agrees, security review
+          // finding 4), so the yes is given; these tests are about the proof after the press
+          sure: true,
         });
         assertEquals("revoked" in r && r.revoked, revoked, JSON.stringify(r));
       });

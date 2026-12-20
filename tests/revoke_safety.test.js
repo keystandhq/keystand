@@ -50,12 +50,14 @@ test("#9 every identity the ledger has must agree before the row is clicked", as
 });
 
 test("#9 a row with two matching buttons is refused, never 'the first one'", async () => {
+  // the mask alone is a low-probability match since 2026-12-20 (security review finding 4): this test is about the
+  // press, so it carries the yes (sure)
   mini.install(["body", ["div", { class: "list" },
     ["div", ["span", "keyrack-a"], ["span", B + "aaaa"], ["button", "Delete"], ["button", "Delete key"]]]]);
-  const r = (await engine.listKeyRows({ click: { display: B + "aaaa", text: "Delete" } }));
+  const r = (await engine.listKeyRows({ click: { display: B + "aaaa", text: "Delete", sure: true } }));
   assert.ok(r.clicked, JSON.stringify(r)); // exact label wins over the substring one: one candidate
   mini.install(["body", ["div", ["span", "keyrack-a"], ["span", B + "aaaa"], ["button", "Delete"], ["button", "Delete"]]]);
-  assert.match((await engine.listKeyRows({ click: { display: B + "aaaa", text: "Delete" } })).reason, /2 matching buttons/);
+  assert.match((await engine.listKeyRows({ click: { display: B + "aaaa", text: "Delete", sure: true } })).reason, /2 matching buttons/);
 });
 
 // Two rows; our row's Delete opens a confirm dialog built by `dialog(...)`.
@@ -118,6 +120,8 @@ test("#9 Sentry: a confirm label that only exists on the page behind the dialog 
 });
 
 test("#9 no row clicked first, a stale dialog, or two new dialogs: refused", async () => {
+  // the mask alone is a low-probability match since 2026-12-20 (security review finding 4): this test is about the
+  // press, so it carries the yes (sure)
   mini.install(["body", ["div", { role: "dialog" }, ["button", "Delete"]]]);
   assert.strictEqual((await engine.revokeStep({ kind: "confirm", text: "Delete" })).refuse, true);
   // A dialog that was already open before the row click is not "the" confirmation.
@@ -125,20 +129,22 @@ test("#9 no row clicked first, a stale dialog, or two new dialogs: refused", asy
     ["table", ["tbody", ["tr", ["td", "keyrack-a"], ["td", B + "aaaa"], ["td", ["button", { id: "rb" }, "Remove"]]]]]]);
   let staleHit = false;
   document.querySelector("#stale button").addEventListener("click", () => { staleHit = true; });
-  assert.ok((await engine.listKeyRows({ click: { display: B + "aaaa", text: "Remove" } })).clicked);
+  assert.ok((await engine.listKeyRows({ click: { display: B + "aaaa", text: "Remove", sure: true } })).clicked);
   const r = await engine.revokeStep({ kind: "confirm", text: "Delete" });
   assert.strictEqual(r.ok, false);
   assert.strictEqual(staleHit, false);
 });
 
 test("menu items: only inside the menu the row button controls", async () => {
+  // the mask alone is a low-probability match since 2026-12-20 (security review finding 4): this test is about the
+  // press, so it carries the yes (sure)
   mini.install(["body",
     ["div", { role: "menu", id: "menu-other" }, ["div", { role: "menuitem" }, "Delete"]], // another row's open menu
     ["table", ["tbody", ["tr", ["td", "keyrack-a"], ["td", B + "aaaa"], ["td", ["button", { "aria-label": "Actions", "aria-controls": "menu-ours" }, ""]]]]],
     ["div", { role: "menu", id: "menu-ours" }, ["div", { role: "menuitem" }, "Rename"], ["div", { role: "menuitem" }, "Delete"]]]);
   const hits = [];
   document.querySelectorAll("[role=menuitem]").forEach((m) => m.addEventListener("click", () => hits.push(m.parentElement.getAttribute("id"))));
-  assert.ok((await engine.listKeyRows({ click: { display: B + "aaaa", text: "Actions" } })).clicked);
+  assert.ok((await engine.listKeyRows({ click: { display: B + "aaaa", text: "Actions", sure: true } })).clicked);
   assert.ok((await engine.revokeStep({ kind: "menu", text: "Delete" })).ok);
   // The mock menu never reacts, so the click escalation may try the same item again (bare click, then a pointer
   // sequence). What matters: only our row's menu is ever touched.
@@ -364,6 +370,8 @@ test("menu item that acts only on pointerup: the menu already open is not the it
 });
 
 test("menu item that acts on click: no escalation (the pointer sequence never follows an item that worked)", async () => {
+  // the mask alone is a low-probability match since 2026-12-20 (security review finding 4): this test is about the
+  // press, so it carries the yes (sure)
   mini.install(["body",
     ["table", ["tbody", ["tr", ["td", "keyrack-a"], ["td", B + "aaaa"], ["td", ["button", { id: "trig", "aria-label": "Actions", "aria-controls": "menu-a" }, ""]]]]],
     ["div", { role: "menu", id: "menu-a", hidden: "" }, ["div", { role: "menuitem", id: "rv" }, "Revoke key"]],
@@ -375,7 +383,7 @@ test("menu item that acts on click: no escalation (the pointer sequence never fo
   item.addEventListener("pointerdown", () => log.push("item:pointerdown"));
   // acts on click, but keeps the menu open while the dialog renders (the new dialog is the effect)
   item.addEventListener("click", () => { log.push("item:click"); document.querySelector("#portal").append(mini.build(["div", { role: "dialog" }, ["button", "Delete key"]])); });
-  assert.ok((await engine.listKeyRows({ click: { display: B + "aaaa", text: "Actions" } })).clicked);
+  assert.ok((await engine.listKeyRows({ click: { display: B + "aaaa", text: "Actions", sure: true } })).clicked);
   assert.ok((await engine.revokeStep({ kind: "menu", text: "Revoke key" })).ok);
   assert.deepStrictEqual(log, ["item:click"]);
 });
@@ -420,11 +428,15 @@ const OURS = ["keystand-ours", "xx_ab", "wxyz"], THEIRS = ["production", "xx_cd"
 const full = (r) => r[1] + STAR + "..." + r[2];
 
 test("mask with stars then dots: each row has its one whole display, and only ours is clicked", async () => {
+  // the mask alone is a low-probability match since 2026-12-20 (security review finding 4): this test is about the
+  // press, so it carries the yes (sure)
   both([OURS, THEIRS]);
   const rows = await engine.listKeyRows();
   assert.deepStrictEqual(rows.map((r) => r.display), [full(OURS), full(THEIRS)]);
   const hits = clicks();
-  assert.ok((await engine.listKeyRows({ click: { display: full(OURS), text: "Delete" } })).clicked);
+  const ask = await engine.listKeyRows({ click: { display: full(OURS), text: "Delete" } });
+  assert.ok(!ask.clicked && ask.ask && ask.found.tools.join() === "mask", JSON.stringify(ask));
+  assert.ok((await engine.listKeyRows({ click: { display: full(OURS), text: "Delete", sure: true } })).clicked);
   assert.deepStrictEqual(hits, ["del-keystand-ours"]);
 });
 

@@ -2164,18 +2164,21 @@ async function listKeyRows(opts) {
   // tests/deno/rowfind_ext_test.ts runs this block and the core on the same vectors.
   const RF = (() => {
     /* ks-rowfind:begin */
-    const ORDER = ["id", "name-whole", "name-cut", "name", "mask", "new-row", "only-row"];
+    const ORDER = ["id", "name-whole", "name-cut", "name-rand", "name", "mask", "new-row", "only-row"];
+    const UNIQUE = ["id", "name-rand"];
     const WEIGHT = {
       id: 1,
       "name-whole": 0.6,
       "name-cut": 0.45,
+      "name-rand": 0.5,
       name: 0.3,
       mask: 0.4,
       "new-row": 0.2,
       "only-row": 0.15,
     };
-    const CLEAR = ["id", "name-whole", "name-cut", "mask"];
-    const STILL_OURS = ["id", "name-whole", "name-cut", "mask"];
+    // clear only by the id or our name in exactly one row; the mask agrees, never decides alone (2026-12-20)
+    const CLEAR = ["id", "name-whole", "name-cut", "name-rand"];
+    const STILL_OURS = ["id", "name-whole", "name-cut", "name-rand", "mask"];
     const norm = (s) =>
       String(s ?? "").normalize("NFKC").replace(/[\p{Cf}]/gu, "").toLowerCase().replace(/\s+/g, " ").trim();
     const squash = (s) => norm(s).replace(/\s+/g, "");
@@ -2201,6 +2204,15 @@ async function listKeyRows(opts) {
       }
       return false;
     };
+    const randPart = (name) => {
+      const m = /^ks([-_])([a-z0-9]{4})(?:[-_]|$)/.exec(norm(name));
+      return m && /[a-z]/.test(m[2]) && /\d/.test(m[2]) ? `ks${m[1]}${m[2]}` : null;
+    };
+    const randIn = (piece, part) => {
+      const m = /^ks[-_]([a-z0-9]{4})$/.exec(part);
+      if (!m) return false;
+      return new RegExp(`(?<![a-z0-9])ks(?:([-_. ])${m[1]}(?![a-z0-9])|${m[1]})`, "g").test(norm(piece));
+    };
     const maskFits = (row, display) => {
       const d = squash(display);
       if (d.length < 5) return false;
@@ -2216,11 +2228,15 @@ async function listKeyRows(opts) {
       const out = new Map();
       const name = norm(k.name ?? "");
       const id = String(k.siteKeyId ?? "").trim();
+      const rand = k.name ? randPart(k.name) : null;
       for (const r of rows) {
         const t = [];
-        if (id.length >= 6 && r.pieces.some((p) => new RegExp(`(^|[^A-Za-z0-9])${esc(id)}($|[^A-Za-z0-9])`).test(p))) {
+        if (
+          id.length >= 6 && r.pieces.some((p) => new RegExp(`(^|[^A-Za-z0-9_-])${esc(id)}($|[^A-Za-z0-9_-])`).test(p))
+        ) {
           t.push("id");
         }
+        if (rand && r.pieces.some((p) => randIn(p, rand))) t.push("name-rand");
         if (name) {
           const whole = r.pieces.some((p) => wholeIn(p, name));
           const cut = r.pieces.some((p) => cutIn(p, name));
@@ -2243,18 +2259,19 @@ async function listKeyRows(opts) {
         const t = tools.get(index) ?? [];
         return { index, tools: t, score: scoreOf(t), by };
       };
+      const isClear = (p) =>
+        p.tools.some((x) => CLEAR.includes(x) && rows.filter((r) => tools.get(r.index).includes(x)).length === 1);
       for (const tool of ORDER) {
         const hits = rows.filter((r) => tools.get(r.index).includes(tool));
         if (!hits.length) continue;
         if (hits.length === 1) {
           const p = pick(hits[0].index, tool);
-          return { action: "pick", pick: p, clear: p.tools.some((x) => CLEAR.includes(x)) };
+          return { action: "pick", pick: p, clear: isClear(p) };
         }
+        if (UNIQUE.includes(tool)) return { action: "tie", candidates: hits.map((r) => pick(r.index, tool)) };
         const ranked = hits.map((r) => pick(r.index, tool)).sort((a, b) => b.score - a.score);
         const best = ranked.filter((p) => p.tools.length === ranked[0].tools.length && p.score === ranked[0].score);
-        if (best.length === 1) {
-          return { action: "pick", pick: best[0], clear: best[0].tools.some((x) => CLEAR.includes(x)) };
-        }
+        if (best.length === 1) return { action: "pick", pick: best[0], clear: isClear(best[0]) };
         return { action: "tie", candidates: best };
       }
       return { action: "none" };

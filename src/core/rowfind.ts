@@ -37,9 +37,12 @@ const WEIGHT: Record<Tool, number> = {
   "new-row": 0.2,
   "only-row": 0.15,
 };
-/** A match counts as clear (no question) when one of these agreed. A partial name alone (ours inside a longer name) and
- * the position tools are below the bar. */
-export const CLEAR: Tool[] = ["id", "name-whole", "name-cut", "name-rand", "mask"];
+/** A match counts as clear (no question) only when one of these points at the picked row AND at no other row on the
+ * page: the site's id, or our name (whole, cut, or its unique random part) in exactly one row. The mask only agrees,
+ * never decides alone (decided 2026-12-20 by the maintainer, after the 2026-12-20 security review, finding 4): a site
+ * that shows every key as the same prefix and bullets makes the user's own key look exactly like ours. A partial name
+ * (ours inside a longer name), the mask and the position tools are below the bar: the low-probability question. */
+export const CLEAR: Tool[] = ["id", "name-whole", "name-cut", "name-rand"];
 /** What says a row is still ours after a delete (a lookalike with a longer name is not). */
 export const STILL_OURS: Tool[] = ["id", "name-whole", "name-cut", "name-rand", "mask"];
 
@@ -96,15 +99,15 @@ export function randPart(name: string): string | null {
   return m && /[a-z]/.test(m[2]) && /\d/.test(m[2]) ? `ks${m[1]}${m[2]}` : null;
 }
 
-/** Is that random part in `piece`, with no letter or digit drawn against either side? */
+/** Is that random part in `piece`, with no letter or digit drawn against either side? A site may show the name with
+ * its dash or underscore turned into the other, a dot or a space, or dropped ("ks k7f2 myapp", "ksk7f2myapp"): all
+ * count. With the separator dropped, the rest of the name may follow glued on; with one kept, nothing may be glued. */
 export function randIn(piece: string, part: string): boolean {
   const t = norm(piece);
-  for (let i = t.indexOf(part); i >= 0; i = t.indexOf(part, i + 1)) {
-    const b = t[i - 1] ?? "", a = t[i + part.length] ?? "";
-    if (/[a-z0-9]/.test(b) || /[a-z0-9]/.test(a)) continue;
-    return true;
-  }
-  return false;
+  const m = /^ks[-_]([a-z0-9]{4})$/.exec(part);
+  if (!m) return false;
+  const re = new RegExp(`(?<![a-z0-9])ks(?:([-_. ])${m[1]}(?![a-z0-9])|${m[1]})`, "g");
+  return re.test(t);
 }
 
 /** The mask the ledger kept fits what the row shows (equal, half of a one-piece mask, or inside a piece). */
@@ -159,6 +162,9 @@ export function decide(rows: RowEvidence[], k: Known): Decision {
     const t = tools.get(index) ?? [];
     return { index, tools: t, score: scoreOf(t), by };
   };
+  // clear: a CLEAR tool on the picked row that is on no other row (our name in two rows, told apart by the mask, asks)
+  const isClear = (p: Pick) =>
+    p.tools.some((x) => CLEAR.includes(x) && rows.filter((r) => tools.get(r.index)!.includes(x)).length === 1);
   for (const tool of ORDER) {
     const hits = rows.filter((r) => tools.get(r.index)!.includes(tool));
     if (!hits.length) continue;
@@ -166,14 +172,12 @@ export function decide(rows: RowEvidence[], k: Known): Decision {
     // not outranked by nothing, and a whole one outranks it through the count below
     if (hits.length === 1) {
       const p = pick(hits[0].index, tool);
-      return { action: "pick", pick: p, clear: p.tools.some((x) => CLEAR.includes(x)) };
+      return { action: "pick", pick: p, clear: isClear(p) };
     }
     if (UNIQUE.includes(tool)) return { action: "tie", candidates: hits.map((r) => pick(r.index, tool)) };
     const ranked = hits.map((r) => pick(r.index, tool)).sort((a, b) => b.score - a.score);
     const best = ranked.filter((p) => p.tools.length === ranked[0].tools.length && p.score === ranked[0].score);
-    if (best.length === 1) {
-      return { action: "pick", pick: best[0], clear: best[0].tools.some((x) => CLEAR.includes(x)) };
-    }
+    if (best.length === 1) return { action: "pick", pick: best[0], clear: isClear(best[0]) };
     return { action: "tie", candidates: best };
   }
   return { action: "none" };
