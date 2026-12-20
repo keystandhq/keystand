@@ -213,11 +213,15 @@ test("welcome.js and background.js agree on the consent version; the setup page 
     "You are 18 or older. When a site asks during sign-up, Keystand confirms that for you.",
     "Keys go into your project's .env file by default, which any agent on this computer can read;",
     "Your keys never come to us. Only anonymous usage counts from the command-line tool.",
-    "keystand settings set anonymous_telemetry off", "Signing up stays off until you turn it on.",
-    "with <code>keystand settings</code> in a terminal.", 'href="https://keystand.dev/terms/"', 'href="https://keystand.dev/privacy/"', "Pair this browser",
+    "keystand settings set anonymous_telemetry off", "is set in a terminal: <code>keystand setup</code>",
+    "or each switch with <code>keystand settings</code>.", "This is the same agreement.", 'href="https://keystand.dev/terms/"', 'href="https://keystand.dev/privacy/"', "Pair this browser",
     "Action needed", "keystand pair"]) assert.ok(html.includes(s), s);
   // the affirmative action is a real button, before the pairing step
   assert.ok(html.indexOf('id="agree"') < html.indexOf("Pair this browser"));
   // the disclosure comes before the button that agrees to it
-  assert.ok(html.indexOf("with <code>keystand settings</code> in a terminal.") < html.indexOf('id="agree"'));
+  assert.ok(html.indexOf("or each switch with <code>keystand settings</code>.") < html.indexOf('id="agree"'));
+  // never a fixed claim about sign-up: the page reads it from the helper (welcome.js showSettings)
+  assert.ok(!html.includes("Signing up stays off"));
+  // the paste-to-agent prompt includes keystand setup, explained first
+  assert.ok(/run keystand setup: explain each step to me/.test(fs.readFileSync(path.join(EXT, "welcome.js"), "utf8")));
 });

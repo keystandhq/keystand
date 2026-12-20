@@ -42,13 +42,15 @@ function platformOf() {
   if (isWindows(platform, ua)) tourDir = "%USERPROFILE%\\.keystand\\tour";
 }
 
-// The prompt a person pastes to their coding agent: the same four steps as the installers print (extension, Allow
-// automation, pair, tour), with the two only the human can do named as asks, and settings left to the human.
+// The prompt a person pastes to their coding agent: install, `keystand setup` (the agent explains each step and answers
+// for the person only after that, docs/invariants.md "Human in the loop"), Allow automation, pair, tour. The steps only
+// the human can do are named as asks.
 function agentPrompt(i) {
   return `Install Keystand: ${i.where === "PowerShell" ? "in PowerShell " : ""}run ${i.cmd} (it also starts Keystand). ` +
-    "Then ask me to click Allow automation on the Keystand setup page in Chrome and to read you the pair code it shows; " +
-    "run keystand pair with that code. Then run keystand tour. If it says I need an account or a setting, tell me " +
-    "that step; only I can change settings.";
+    "Then run keystand setup: explain each step to me in plain words first, and ask me which choices I want. " +
+    "Then ask me to click Allow automation on the Keystand setup page in Chrome and to read you the 6-digit code in " +
+    "the Keystand extension's popup; run keystand pair with that code. Then run keystand tour. If it says I need an " +
+    "account or a setting, tell me that step.";
 }
 
 for (const b of document.querySelectorAll("button.copy")) {
@@ -91,7 +93,28 @@ function show(s) {
   $("pair-wait").hidden = paired || !$("pair-ask").hidden;
   $("pair-wait").textContent = !agreed ? "After steps 1 and 2." : "Waiting for Keystand to start (step 1).";
   if (s && s.nextPairCode) $("pair-cmd").textContent = `keystand pair ${s.nextPairCode}`;
+  showSettings(s && s.setup);
   showTour(s, paired);
+}
+
+// What `keystand setup` already decided, read from the helper once paired (never a fixed sentence): whether signing up
+// is on, and the terminal's own yes. Before pairing nothing is known here, so the page only says where it is set.
+const AUTONOMY_WORDS = { full: "Full autonomy", ask: "Asks before new keys", custom: "Custom autonomy" };
+function showSettings(st) {
+  const known = !!(st && typeof st.signUp === "boolean");
+  const base = "What Keystand may do without asking (sign-in, sign-up, email codes, creating and deleting keys) is set " +
+    "in a terminal: keystand setup, or each switch with keystand settings.";
+  $("control-text").textContent = known
+    ? `${base} Right now signing up is ${st.signUp ? "on" : "off"}` +
+      (AUTONOMY_WORDS[st.autonomy] ? ` (${AUTONOMY_WORDS[st.autonomy]}).` : ".")
+    : base;
+  // the "allow sign-up first" block only while signing up is off (or not known yet)
+  $("tour-signup-block").hidden = known && st.signUp;
+  const at = st && typeof st.terminalAgreedAt === "string" && /^\d{4}-\d{2}-\d{2}$/.test(st.terminalAgreedAt)
+    ? st.terminalAgreedAt
+    : null;
+  $("agreed-terminal").hidden = !at;
+  if (at) $("agreed-terminal").textContent = `You also agreed in your terminal (keystand setup) on ${at}: one agreement.`;
 }
 
 // Step 4 (extension/tour.js has the view logic): the first key and one thing it does. The CLI does the work; this shows

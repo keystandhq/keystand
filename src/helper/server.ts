@@ -47,7 +47,7 @@ import type { LearnState, RefInfo } from "../learn/learn.ts";
 import * as p3 from "./phase3.ts";
 import * as p4 from "./phase4.ts";
 import { manualRoute } from "./manual.ts";
-import { autonomyOf, consentRow, readConsents, recordConsent } from "./consent.ts";
+import { autonomyOf, consentRow, readConsents, recordConsent, terminalConsent } from "./consent.ts";
 import * as facts from "../core/facts.ts";
 import * as multi from "./multi.ts";
 import * as drive from "./drive.ts";
@@ -1055,6 +1055,9 @@ export class Helper {
         const tour = await readTour(this.o.home);
         return json(200, {
           autonomy: autonomyOf(pol),
+          // the setup page's "Right now signing up is on/off" and "you also agreed in your terminal on <date>"
+          signUp: pol.sign_up === true,
+          terminalAgreedAt: (await terminalConsent(this.o.home))?.agreedAt.slice(0, 10) ?? null,
           consent: mine[mine.length - 1] ?? null,
           tour, // {state, stage, site, at}: the same record `keystand tour` keeps in setup.json
           keys: await this.activeKeys(),

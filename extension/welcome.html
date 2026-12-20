@@ -56,13 +56,15 @@
                 <li><strong><svg class="i-row" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12z"/><circle cx="12" cy="12" r="3"/></svg>What it reads</strong><span>It reads only the pages a key you asked for needs, never a password. Keys go into your project's .env file by default, which any agent on this computer can read; <code>keystand init</code> sets up a vault instead.</span></li>
                 <li><strong><svg class="i-row" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4.500 6v5.500c0 4.500 3.200 8.200 7.500 9.500 4.300-1.300 7.500-5 7.500-9.500V6z"/><path d="m8.800 12 2.300 2.300 4.300-4.600"/></svg>What leaves your computer</strong><span>Your keys never come to us. Only anonymous usage counts from the command-line tool. Turn them off: <code>keystand settings set anonymous_telemetry off</code>.</span></li>
                 <li><strong><svg class="i-row" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.500" width="18" height="15" rx="2.500"/><path d="M3 9.500h18"/><path d="M6.500 7h.010M9.500 7h.010"/></svg>What you'll see in Chrome</strong><span>While a key run is going, Chrome shows "Keystand started debugging this browser". Keystand uses it to answer pop-up dialogs so a run never hangs.</span></li>
-                <li><strong><svg class="i-row" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.500"/><circle cx="8" cy="17" r="2.500"/></svg>Your control</strong><span>Signing up stays off until you turn it on. See and change every switch (sign-in, sign-up, email codes, what agents may do without asking) with <code>keystand settings</code> in a terminal.</span></li>
+                <li><strong><svg class="i-row" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.500"/><circle cx="8" cy="17" r="2.500"/></svg>Your control</strong><span id="control-text">What Keystand may do without asking (sign-in, sign-up, email codes, creating and deleting keys) is set in a terminal: <code>keystand setup</code>, or each switch with <code>keystand settings</code>.</span></li>
                 <li><strong><svg class="i-row" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.500"/><path d="M5 20c.8-4 3.500-6 7-6s6.200 2 7 6"/></svg>Your age</strong><span>You are 18 or older. When a site asks during sign-up, Keystand confirms that for you.</span></li>
               </ul>
               <p class="links">By allowing automation you agree to the <a href="https://keystand.dev/terms/" target="_blank" rel="noopener">Terms of Service</a> and the <a href="https://keystand.dev/privacy/" target="_blank" rel="noopener">Privacy Policy</a>.</p>
+              <p class="label" id="consent-why">Already said yes in <code>keystand setup</code>? This is the same agreement. The extension asks once more here because it doesn't contact Keystand on your computer until you agree on this page.</p>
               <button id="agree" class="primary" type="button">Allow automation</button>
             </div>
             <p class="state ok" id="agreed" hidden>Agreed.</p>
+            <p class="label" id="agreed-terminal" hidden></p>
             <div id="age-add" hidden>
               <p class="label">You are 18 or older. When a site asks during sign-up, Keystand confirms that for you. Without this, a sign-up stops for you at that question.</p>
               <button id="age-yes" class="primary" type="button">I am 18 or older</button>
@@ -107,10 +109,12 @@
                     class="cmd"><code id="tour-cmd-weather">keystand tour weather</code><button class="copy" type="button" data-copy="tour-cmd-weather" aria-label="Copy" title="Copy"><svg class="i-copy" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg><svg class="i-check" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></button></div>
                 </div>
               </div>
+              <div id="tour-signup-block">
               <p class="label" id="tour-signup">No Deepgram or WeatherAPI account yet? Keystand signs up only if you allow it. Run this yourself first, in a terminal (it asks you to type yes):</p>
               <div
                 class="cmd"><code id="tour-cmd-trust">keystand settings set --all trusted</code><button class="copy" type="button" data-copy="tour-cmd-trust" aria-label="Copy" title="Copy"><svg class="i-copy" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg><svg class="i-check" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></button></div>
               <p class="label">That one yes lets agents sign up, accept a site's terms, and create and revoke keys without asking you. <code>keystand settings</code> lists each switch, and you can put any of them back.</p>
+              </div>
               <p class="label">Or tell your agent:</p>
               <div
                 class="cmd agent"><span id="tour-agent">Run keystand tour. It gets my first API key from my browser and uses it once so I can see it work. Never ask me to paste a key.</span><button class="copy" type="button" data-copy="tour-agent" aria-label="Copy" title="Copy"><svg class="i-copy" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg><svg class="i-check" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></button></div>

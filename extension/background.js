@@ -216,8 +216,9 @@ const TOOLBAR = {
 // looked yet); runs = key runs going; human = the badge word of a human wait; error = the last run's {kind, site, at};
 // jobs = helper jobs being handled (any command); versions = the helper's last /ext/version answer (null: unknown).
 const look = { next: null, runs: 0, human: null, error: null, stop: false, jobs: 0, versions: null, versionsAt: 0, wantReload: false };
-// Pure: the one state the toolbar shows. A human step beats a run, a run beats setup/pair, setup beats an old error,
-// an error beats "update needed", and that beats "update available", which only ever replaces "ready".
+// Pure: the one state the toolbar shows. A human step beats a run, a run beats setup/pair, setup beats "update needed",
+// which beats an old error (the popup shows one card: the update, with a line that the last run stopped too), and that
+// beats "update available", which only ever replaces "ready".
 function toolbarState(f) {
   if (!f.consent) return { state: "consent" };
   if (f.recording) return { state: "rec" };
@@ -225,8 +226,8 @@ function toolbarState(f) {
   if (f.runs) return { state: "working" };
   if (f.next === false) return { state: "setup" };
   if (f.next && !f.paired) return { state: "pair" };
-  if (f.error) return { state: "error" };
   if (f.update === "incompatible") return { state: "incompatible" };
+  if (f.error) return { state: "error" };
   if (f.update === "update") return { state: "update" };
   return { state: "ready" };
 }
@@ -457,6 +458,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
         nextServer: look.next === true, paired, nextPairCode: np && !paired ? np.code : null,
         human: look.human, error: look.error, runs: look.runs, stopping: look.stop,
         autonomy: consent && paired && look.next ? await nextAutonomy() : null,
+        setup: consent && paired && look.next ? cleanSetup(await nextSettings()) : null,
         tour: consent && paired && look.next ? cleanTour(await nextSettings()) : null,
         update: await updateStatus(consent && paired && look.next) });
     }
@@ -4504,6 +4506,18 @@ async function nextSettings() {
     const r = await fetch(`${NEXT}/ext/settings`, { headers: { ...HDR, "X-Keystand-Token": token, "X-Keyrack-Token": token } });
     return r.ok ? await r.json() : null;
   } catch (_) { return null; }
+}
+// The setup page's read of what `keystand setup` decided: sign_up on or off, the autonomy word, and the date of the
+// terminal's yes (date only). Anything else from the answer is dropped.
+function cleanSetup(s) {
+  if (!s || typeof s !== "object") return null;
+  return {
+    signUp: typeof s.signUp === "boolean" ? s.signUp : null,
+    autonomy: ["full", "ask", "custom"].includes(s.autonomy) ? s.autonomy : null,
+    terminalAgreedAt: typeof s.terminalAgreedAt === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s.terminalAgreedAt)
+      ? s.terminalAgreedAt
+      : null,
+  };
 }
 async function nextAutonomy() {
   const a = ((await nextSettings()) || {}).autonomy;
