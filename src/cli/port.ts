@@ -446,12 +446,12 @@ export async function cloudflareGet(
   });
 }
 
-/** `keystand cloudflare ids [--account LOGIN] [--json]`: the account ids Keystand can find and what the creator can
+/** `keystand cloudflare ids [--account LOGIN] [--profile PROFILE] [--json]`: the account ids Keystand can find and what the creator can
  * read. (The token creator itself: `keystand get cloudflare --creator`.) */
 export async function cmdCloudflare(c: Ctx, pos: string[], f: Flags): Promise<number> {
   if (pos[0] !== "ids") {
     throw new UsageError(
-      "cloudflare ids [--account LOGIN] [--json] (the token creator: keystand get cloudflare --creator)",
+      "cloudflare ids [--account LOGIN] [--profile PROFILE] [--json] (the token creator: keystand get cloudflare --creator)",
     );
   }
   const asJson = !!f["--json"];
@@ -467,9 +467,12 @@ export async function cmdCloudflare(c: Ctx, pos: string[], f: Flags): Promise<nu
   try {
     const cf = await import("../helper/apimint/cloudflare.ts");
     const account = str(f, "--account");
-    const detectAccounts = cloudflareDetector(c, str(f, "--profile") ?? env("PROFILE") ?? null);
+    const prof = str(f, "--profile") ?? env("PROFILE") ?? null;
+    const detectAccounts = cloudflareDetector(c, prof);
     const acct = account && account.includes("@") ? account : undefined;
-    return emit(c, await cf.cliIds(new cf.Cloudflare(fl, { detectAccounts, account: acct })), asJson);
+    // --profile picks that Chrome profile's creator, as `get cloudflare --profile` does (strict: never another's);
+    // before, it only steered the dashboard read and several creators still asked which one
+    return emit(c, await cf.cliIds(new cf.Cloudflare(fl, { detectAccounts, account: acct, profile: prof })), asJson);
   } finally {
     closeFlow(fl);
   }
