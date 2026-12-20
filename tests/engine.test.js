@@ -460,7 +460,11 @@ test("listKeyRows: a Radix row menu trigger gets pointer events, not just click(
   const got = [];
   b.addEventListener("pointerdown", () => { got.push("pointerdown"); b.setAttribute("aria-expanded", "true"); });
   b.addEventListener("click", () => got.push("click"));
-  const r = await engine.listKeyRows({ click: { display: "\u2022\u2022\u2022\u2022\u2022\u2022123a", text: "Open menu" } });
+  // the mask alone never makes a clear match (2026-12-20): unconfirmed it asks; this test is about the press, so --sure
+  const ask = await engine.listKeyRows({ click: { display: "\u2022\u2022\u2022\u2022\u2022\u2022123a", text: "Open menu" } });
+  assert.ok(!ask.clicked && ask.ask && ask.found.clear === false, JSON.stringify(ask));
+  assert.deepStrictEqual(got, []);
+  const r = await engine.listKeyRows({ click: { display: "\u2022\u2022\u2022\u2022\u2022\u2022123a", text: "Open menu", sure: true } });
   assert.ok(r.clicked, JSON.stringify(r));
   assert.deepStrictEqual(got, ["pointerdown"]); // opened by pointerdown; no extra click() to toggle it shut
 });
@@ -490,22 +494,26 @@ test("listKeyRows: icon-only row button by selector, row by masked display", asy
   const rows = await engine.listKeyRows();
   assert.deepStrictEqual(rows.map((r) => r.display), ["ab12...cDeF", "gh34...iJkL"]);
   assert.ok(rows.every((r) => r.ids.every((i) => i.includes("[KEY-LIKE"))), "the key-like row id is masked");
-  // Row 2: one match in the row -> clicked.
-  const r = await engine.listKeyRows({ click: { display: "gh34...iJkL", selector: "td:last-child .cursor-pointer" } });
+  // Row 2 by the mask alone: below the bar since 2026-12-20 (security review finding 4), so it asks...
+  const ask = await engine.listKeyRows({ click: { display: "gh34...iJkL", selector: "td:last-child .cursor-pointer" } });
+  assert.ok(!ask.clicked && ask.ask, JSON.stringify(ask));
+  // ...and with the yes, one match in the row -> clicked.
+  const r = await engine.listKeyRows({ click: { display: "gh34...iJkL", selector: "td:last-child .cursor-pointer", sure: true } });
   assert.ok(r.clicked, JSON.stringify(r));
   assert.strictEqual(r.by, "display");
   assert.deepStrictEqual(hits, [1]);
+  // (the rest check the press mechanics past the question: sure, as the yes would be)
   // Row 1 has two matches for this selector: refuse rather than guess.
-  const two = await engine.listKeyRows({ click: { display: "ab12...cDeF", selector: "td:last-child .cursor-pointer" } });
+  const two = await engine.listKeyRows({ click: { display: "ab12...cDeF", selector: "td:last-child .cursor-pointer", sure: true } });
   assert.strictEqual(two.clicked, false);
   assert.match(two.reason, /2 match rowButtonSelector/);
   // No match in the row, a bad selector, an unknown display, no identity at all: all refused.
-  assert.match((await engine.listKeyRows({ click: { display: "gh34...iJkL", selector: "td:first-child .cursor-pointer" } })).reason, /0 matched/);
-  assert.match((await engine.listKeyRows({ click: { display: "gh34...iJkL", selector: "td:last-child .cursor-pointer" , text: "Delete" } })).reason, /label/);
+  assert.match((await engine.listKeyRows({ click: { display: "gh34...iJkL", selector: "td:first-child .cursor-pointer", sure: true } })).reason, /0 matched/);
+  assert.match((await engine.listKeyRows({ click: { display: "gh34...iJkL", selector: "td:last-child .cursor-pointer" , text: "Delete", sure: true } })).reason, /label/);
   assert.strictEqual((await engine.listKeyRows({ click: { display: "zz99...zzzz", selector: ".cursor-pointer" } })).reason, "0 rows match");
   assert.strictEqual((await engine.listKeyRows({ click: { selector: ".cursor-pointer" } })).reason, "no row identity");
   // Without a selector and without a label nothing is clicked.
-  assert.strictEqual((await engine.listKeyRows({ click: { display: "gh34...iJkL" } })).reason, "no rowButton label");
+  assert.strictEqual((await engine.listKeyRows({ click: { display: "gh34...iJkL", sure: true } })).reason, "no rowButton label");
   assert.deepStrictEqual(hits, [1]);
 });
 

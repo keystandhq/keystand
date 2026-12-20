@@ -161,9 +161,11 @@ in that area.** Shortening here never loosens a rule there.
   successful keys-list answer without ours means gone (`matchedBy` `list-response`); none read means the list did not
   load. The one-row pin before the click, the dialog check, one press and no retry are unchanged.
 - **Are you sure only when unsure:** "Are you sure only matters if key choice is low probability. If very sure it is the
-  intended key, no are-you-sure needed." A clear match (the site's id, our name whole or cut, the mask) deletes with no
-  question. A low-probability best row asks once: a typed yes at a terminal, `--sure`, or `revoke_approval`
-  `trusted_own`/`trusted`. The user's own agent may give that answer for the user (decided 2026-12-20).
+  intended key, no are-you-sure needed." A clear match (the site's id, or our name whole, cut or its random part, in
+  exactly one row) deletes with no question. The mask only agrees, never decides alone (decided 2026-12-20 by the
+  maintainer, security review finding 4: same-prefix-and-bullets masks make the user's own key look like ours). A
+  low-probability best row asks once: a typed yes at a terminal, `--sure`, or `revoke_approval` `trusted_own`/`trusted`.
+  The user's own agent may give that answer for the user (decided 2026-12-20).
 - The delete control inside that row is pressed once, never retried; the confirm is pressed in the dialog our press
   opened. A dialog that visibly names a clearly different key stops. Never a bulk control (select-all, delete selected,
   revoke all).

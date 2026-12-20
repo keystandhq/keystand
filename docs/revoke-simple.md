@@ -17,7 +17,9 @@ longer name", "keys list did not load again", "match_none" for keys already gone
    - the site's own key id from the ledger (taken from the create response at the mint, 2026-12-18: certain; found in
      the row's text, links, data attributes, aria-labels or id; two rows with it are a tie);
    - our full random-first name (`ks-k7f2-myapp`) in exactly one row, or, when the site cut the rest, its random part
-     (`ks-k7f2`) in exactly one row: clear (`name-rand`);
+     (`ks-k7f2`) in exactly one row: clear (`name-rand`). The part is found through what sites do to names: any case,
+     cut after it, its dash shown as `_`, `.` or a space, or dropped (`ksk7f2myapp`); snake names (`ks_k7f2_myapp`)
+     carry the same part. Older names (`keystand-myapp-k7f2`) have none and match by the name tools below;
    - our name anywhere in the row: whole, cut off with an ellipsis, or glued to a badge, prefix or suffix; case and
      zero-width characters are ignored;
    - the masked display;
@@ -27,10 +29,14 @@ longer name", "keys list did not load again", "match_none" for keys already gone
    When several rows share the winning tool, the row with the most tools agreeing wins (a name that is whole beats a
    longer name that merely contains ours). If they still tie, nothing is pressed and the candidates are listed for
    `keystand match <id> --pick`.
-2. **Ask.** A match is _clear_ if the site's id, our name (whole or cut) or the mask agreed. A clear match deletes with
-   no question. A low-probability best row (ours only inside a longer name, or only "the only row", or "the only new
-   row") asks once: "are you sure", answered by a person's typed yes at a terminal, by `--sure`, or skipped by
-   `revoke_approval` `trusted_own`/`trusted`. No nonce, no terminal-only gate, no bands.
+2. **Ask.** A match is _clear_ if the site's id, or our name (whole, cut, or its random part), points at that row and at
+   no other row on the page. A clear match deletes with no question. **The mask only agrees, never decides alone**
+   (decided 2026-12-20 by the maintainer, after the 2026-12-20 security review, finding 4): many sites show every key as
+   the same prefix and bullets, or only its last few characters, so the user's own key can look exactly like ours, and a
+   mask-only match would delete it with no question. A low-probability best row (the mask alone, a mask that fits
+   several rows, our name in two rows told apart only by the mask, ours only inside a longer name, or only "the only
+   row", or "the only new row") asks once: "are you sure", answered by a person's typed yes at a terminal, by `--sure`,
+   or skipped by `revoke_approval` `trusted_own`/`trusted`. No nonce, no terminal-only gate, no bands.
 3. **Delete.** Press the delete control inside that row (or its menu), once. Press the confirm in the dialog that opened
    from our press; it need not name the key. One check stays, because it costs nothing: a dialog that visibly shows a
    clearly different key's name than ours stops. Native confirms: OK on the recipe's text. Never a bulk control. Never
@@ -182,3 +188,20 @@ other row's button is ever pressed).
 `tests/deno/row_identity_test.ts`: the id in a link among nine lookalikes, two rows with the id (refused), a name cut to
 its random part, a list answer with our id and rows drawn 13 s late, a list answer without ours, an empty list answer,
 no list answer, an old-format ledger row, and the create-response id's ledger pin.
+
+## 2026-12-20: the mask only agrees
+
+Decided 2026-12-20 by the maintainer after the security review's finding 4: a site that shows every key as the same
+prefix and bullets let a mask-only match (`mask` + `only-row`, `clear: true`) delete the user's own key with no
+question. Now `clear` needs the id or one of our name tools (whole, cut, random part) on the picked row and on no other
+row; the mask, the position tools and a partial name ask once. `stillOurs` still counts the mask (it only keeps a delete
+from being called proven). The extension's copy of the finder (`extension/engine.js`, between the `ks-rowfind` markers)
+now matches the core exactly, `name-rand` included. `only-row` and `new-row` were already below the bar; they do not
+prove a row is new (the position is the one recorded at the mint), so they keep asking.
+
+Names: the random part is found through case, a cut after it, and its dash shown as `_`, `.`, a space or dropped. No
+name change was needed: the current names (`ks-<4 random>-<project>`, lowercase letters and digits, unique part first,
+at most 23 characters) already survive the transformations seen on real sites. Tests:
+`tests/deno/rowfind_clear_test.ts`, `tests/deno/rowfind_ext_test.ts` (parity vectors); `tests/engine.test.js` and
+`tests/revoke_safety.test.js`: seven press tests found the row by the mask alone and now pass `sure` (some first assert
+the ask): they encoded "the mask alone is clear".

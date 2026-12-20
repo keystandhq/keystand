@@ -28,6 +28,18 @@ const sets: RowEvidence[][] = [
   ev([NAME.toUpperCase().replace("-", "​-")], ["production"]),
   [{ index: 0, pieces: ["x"], display: "sk-ab••••...cd34" }, { index: 1, pieces: ["y"], display: "sk-zz••••yy99" }],
   [{ index: 0, pieces: ["e2b-keystand-ks-e2b-p7bf"] }, { index: 1, pieces: ["other"] }],
+  // 2026-12-20: same prefix and bullets for every key; the random part through what sites do to names
+  [{ index: 0, pieces: ["my laptop key"], display: "sk-proj-••••••••" }],
+  [{ index: 0, pieces: ["a"], display: "sk-proj-••••••••" }, {
+    index: 1,
+    pieces: ["ks-k7f2-myapp"],
+    display: "sk-proj-••••••••",
+  }],
+  [{ index: 0, pieces: ["a"], display: "sk-ab••••cd34" }, { index: 1, pieces: ["b"], display: "sk-zz••••yy99" }],
+  ev(["KS K7F2 M…"], ["prod"]),
+  ev(["ksk7f2myapp"], ["ks_k7f2_myapp"]),
+  ev(["ks-k7f2-my…"], ["xks-k7f2"], ["id key_abc123"]),
+  ev(["id key_abc123-2"], ["ks-k7f2-myapp"]),
 ];
 const knowns: Known[] = [
   { name: NAME },
@@ -36,6 +48,9 @@ const knowns: Known[] = [
   { display: "sk-ab••••" },
   { name: "keystand-ks-e2b-p7bf" },
   { name: NAME, position: { index: 1, count: 2 } },
+  { name: "ks-k7f2-myapp", display: "sk-proj-••••••••" },
+  { name: "ks_k7f2_myapp", siteKeyId: "key_abc123", display: "sk-ab••••cd34" },
+  { display: "sk-proj-••••••••" },
   {},
 ];
 

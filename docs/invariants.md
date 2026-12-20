@@ -265,11 +265,13 @@ does them; the Playwright runner keeps the same recipe rules itself ([browser-ba
     `list-response`. No usable answer: as before (the words on the page decide, else the list did not load, a person
     decides). Paged answers prove nothing. Unchanged: exactly one row, pinned and checked before the click; the dialog
     check; never retried; one at a time.
-  - Ask: **a clear match deletes with no question**: the site's id, our name whole or cut with an ellipsis in the row,
-    or the mask agreed. Only a low-probability best row (our name only inside a longer name, or only "the only row", or
-    the only new row) asks **once**: "are you sure", answered by the user at a terminal or by `--sure` (either may come
-    from the user's own agent acting for them, decided 2026-12-20), or skipped by a `revoke_approval` of `trusted_own`
-    or `trusted`. No nonce, no terminal-only rule, no bands.
+  - Ask: **a clear match deletes with no question**: the site's id, or our name whole, cut with an ellipsis or its
+    random part, in exactly one row. The mask only agrees, never decides alone (decided 2026-12-20 by the maintainer,
+    security review finding 4). Only a low-probability best row (the mask alone, our name in several rows told apart
+    only by the mask, our name only inside a longer name, or only "the only row", or the only new row) asks **once**:
+    "are you sure", answered by the user at a terminal or by `--sure` (either may come from the user's own agent acting
+    for them, decided 2026-12-20), or skipped by a `revoke_approval` of `trusted_own` or `trusted`. No nonce, no
+    terminal-only rule, no bands.
   - Press: the delete control inside that row (or its menu) is pressed once, never retried. The confirm button is
     pressed in the one dialog that opens from our press; the dialog need not name the key. **One check stays: a dialog
     that visibly shows a clearly different key's name than ours stops.** Never a bulk control (select-all, delete
