@@ -1686,3 +1686,30 @@ test("not a post-provider sign-up form: a sign-in page, an empty email box, a pa
   assert.strictEqual(news.doc.querySelector("#nl").checked, false);
   assert.notStrictEqual(news.res.route, "onboarding");
 });
+
+// Atlas Cloud (2026-12-20): the agreement box sits above the provider buttons; its <label> holds only "By continuing, you
+// agree to our" and the Terms links follow outside it, inside the element its aria-labelledby names. The box is a terms
+// box by that sentence, ticked first (sign_up + accept_terms); the provider button waits for the next look.
+const atlas = (o = {}) => ["body", ["main", ["div",
+  ["div", ["input", { type: "checkbox", id: "agree", "aria-labelledby": "agreeText", ...(o.ticked ? { checked: "" } : {}) }],
+    ["div", { id: "agreeText" }, ["label", { for: "agree" }, "By continuing, you agree to our "],
+      ["a", { href: "/privacy" }, o.words || "Privacy & Terms"], ", ", ["a", { href: "/acceptable-use" }, "Acceptable Use Policy"]]],
+  ["h2", "Welcome to Example"],
+  ["div", ["button", { id: "google", type: "button" }, "Sign up with Google"], ["button", { id: "github", type: "button" }, "Sign up with GitHub"]]]]];
+
+test("Atlas Cloud: a terms box named by aria-labelledby (label holds only the start) is ticked before the provider press", () => {
+  const r = run(atlas(), LOGIN, { providers: ["google"] });
+  assert.strictEqual(r.res.route, "terms");
+  assert.strictEqual(r.res.combined, true);
+  assert.deepStrictEqual(r.clicks, ["agree"]);
+  // the next look: the box held, so Google is pressed
+  const next = run(atlas({ ticked: true }), LOGIN, { providers: ["google"], tried: { terms: 1 } });
+  assert.deepStrictEqual(next.res, { route: "sso", outcome: "clicked", provider: "google" });
+  assert.deepStrictEqual(next.clicks, ["google"]);
+  // without sign_up + accept_terms nothing is ticked
+  const pol = run(atlas(), LOGIN, { providers: ["google"], policy: DEFAULTS });
+  assert.deepStrictEqual(pol.clicks, []);
+  // a marketing sentence behind aria-labelledby is never a terms box: the box is left alone
+  const mk = run(atlas({ words: "marketing emails and Terms" }), LOGIN, { providers: ["google"] });
+  assert.ok(!mk.clicks.includes("agree"));
+});

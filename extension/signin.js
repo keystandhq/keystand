@@ -964,7 +964,13 @@ function signInPage(arg) {
     const id = el.getAttribute("id");
     const byFor = id ? all(`label[for="${id.replace(/"/g, "")}"]`)[0] : null;
     const lab = byFor || el.closest("label");
-    return lower((lab && lab.innerText) || el.getAttribute("aria-label") || (el.parentElement && el.parentElement.innerText) || "");
+    const own = lower((lab && lab.innerText) || el.getAttribute("aria-label") || (el.parentElement && el.parentElement.innerText) || "");
+    // The box's aria-labelledby sentence, when its <label> holds only the start of it and the agreement links follow
+    // outside (Atlas Cloud, 2026-12-20: label "By continuing, you agree to our", then the Terms links). Added to the
+    // label's own words, so a marketing word anywhere in either still keeps the box out of the terms boxes.
+    const by = (el.getAttribute("aria-labelledby") || "").split(/\s+/).filter(Boolean)
+      .map((r) => all(`[id="${r.replace(/"/g, "")}"]`)[0]).filter(Boolean).map((n) => lower(n.innerText)).join(" ");
+    return !by ? own : by.includes(own) ? by : lower(own + " " + by);
   };
   const TERMS = /\b(terms( of (service|use))?|privacy (policy|notice|statement)|user agreement|eula|acceptable use policy)\b/;
   const MARKETING = /\b(newsletters?|marketing|promotions?|promotional|offers?|news|updates|tips|communications?|partners?|third[- ]part(y|ies)|surveys?|sms|text messages?|subscribe|share|emails? (me|about))\b/;
