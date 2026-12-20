@@ -111,6 +111,8 @@ const MOCK_GAPS = {
     "the key is read through the created dialog's 'Copy API key' reveal (readKey.reveal, no selector); the mock builds no such dialog (the real run on 1.0.42 covers it)",
   axiom:
     "a new account's optional setup steps (engine 13) and the create form on its own page (form input[name=name]); the mock builds no form, and its first optional fill is skipped while the next one isn't; optional_step_test.ts and the live run cover it",
+  jupiter:
+    "an optional create-team dialog on a new account's keys page (the dialog's own submit button); the mock builds no such dialog (the real run on 1.0.52 covers it)",
   plane:
     "optional first-visit steps (an invite-your-teammates popup, a create-workspace form) and decoy links the mock builds no pages for (the real run on 1.0.48 covers it)",
   qase:
