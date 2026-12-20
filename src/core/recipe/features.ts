@@ -63,6 +63,19 @@ export const OPEN_VIA_LIST_ENGINE = 16;
  * beside it: the later clicks and the "is this about our key" check are read inside that panel alone). */
 export const REVOKE_PANEL_ENGINE = 16;
 
+/** The Keystand EXTENSION engine that runs `revoke.goneStatus` (engine 14) and `revoke.openVia`, one link or a list (engine
+ * 16), as the Playwright runner does (docs/extension-parity.md). No recipe field gates at 17 (the Playwright runner and the
+ * feed stamps keep 14 and 16): the helper alone raises the need of a revoke job it sends to an extension (an engine-16
+ * extension refuses goneStatus by name and never read openVia, not even the one-link form). */
+export const EXT_REVOKE_PARITY_ENGINE = 17;
+
+/** The revoke fields an extension runs only from EXT_REVOKE_PARITY_ENGINE; Playwright from their feature rows. */
+export function extRevokeNeed(revoke: unknown): number {
+  const rv = isObj(revoke) ? revoke : {};
+  const has = (k: string) => rv[k] !== undefined && rv[k] !== null;
+  return has("goneStatus") || has("openVia") ? EXT_REVOKE_PARITY_ENGINE : 0;
+}
+
 /** ENGINE_FEATURES in keystand-py: which engine a v1 recipe needs. Behavior-identical to the old feed.ts table. */
 export const ENGINE_FEATURES: FeatureRow[] = [
   {
@@ -263,7 +276,8 @@ export const ENGINE_FEATURES: FeatureRow[] = [
   },
   {
     // Engine 14: the site keeps a revoked key's row. Engine 13 takes any row saying "revoked", "inactive" or "disabled"
-    // anywhere in its text as proof, and knows nothing of having to see OUR row ended.
+    // anywhere in its text as proof, and knows nothing of having to see OUR row ended. The Keystand extension runs it from
+    // its engine 17 (EXT_REVOKE_PARITY_ENGINE).
     engine: REVOKE_PROOF_ENGINE,
     name: "revoke.goneStatus",
     paths: ["revoke.goneStatus"],
@@ -312,7 +326,7 @@ export const ENGINE_FEATURES: FeatureRow[] = [
   {
     // Engine 16: revoke.openVia as a list (up to 3 links pressed in order). Engine 15 passes the array to getByText,
     // presses nothing and refuses with the list not loaded. The plain string form stays ungated (every engine reads it).
-    // The extension never reads openVia; the Playwright runner alone implements it.
+    // The Keystand extension presses it from its engine 17 (EXT_REVOKE_PARITY_ENGINE, gated by the helper per job).
     engine: OPEN_VIA_LIST_ENGINE,
     name: "revoke.openVia list",
     paths: [],

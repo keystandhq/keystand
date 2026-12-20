@@ -33,8 +33,8 @@ const both = (r: unknown) => [e1(r), e2(r)];
 const has = (errs: string[], s: string) => errs.some((x) => x.includes(s));
 
 Deno.test("engine 10: ENGINE is 16 (10 + short keys + page revoke + optional steps, tests/deno/short_key_test.ts, page_revoke_test.ts) here and in the extension", async () => {
-  assertEquals(SERVED, 16);
-  assert(/^const ENGINE = 16;/m.test(await Deno.readTextFile(`${ROOT}/extension/background.js`)));
+  assertEquals(SERVED, 17);
+  assert(/^const ENGINE = 17;/m.test(await Deno.readTextFile(`${ROOT}/extension/background.js`)));
 });
 
 Deno.test("engine 10: capturePrompt only on the mints click; existing needs a selector or capturePrompt", () => {

@@ -62,7 +62,7 @@ Deno.test("engine 8 lint: every refusal", () => {
 });
 
 Deno.test("engine 8: the gate (permsAllowed recipes need 8; no other repo recipe does, except engine-9 fields)", async () => {
-  assertEquals(ENGINE, 16);
+  assertEquals(ENGINE, 17);
   assertEquals(recipeMinEngine(godaddy()), 8);
   assertEquals(recipeMinEngine(withPerms()), 8);
   for await (const f of Deno.readDir(`${ROOT}/recipes`)) {

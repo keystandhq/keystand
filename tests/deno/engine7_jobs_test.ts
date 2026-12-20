@@ -116,10 +116,10 @@ function confirmVariants(r: Obj): Obj[] {
   return out;
 }
 
-Deno.test("engine 8: resolve.ts serves engine-16 recipes (ENGINE 16, as in extension/background.js)", async () => {
-  assertEquals(ENGINE, 16);
+Deno.test("engine 8: resolve.ts serves engine-17 recipes (ENGINE 17, as in extension/background.js)", async () => {
+  assertEquals(ENGINE, 17);
   const js = await Deno.readTextFile(`${ROOT}/extension/background.js`);
-  assert(/^const ENGINE = 16\b/m.test(js), "background.js ENGINE");
+  assert(/^const ENGINE = 17\b/m.test(js), "background.js ENGINE");
   assert(ENGINE7.length >= 8, `engine-7 recipes in the repo: ${ENGINE7}`);
 });
 
@@ -358,8 +358,21 @@ fakeTest("engine 7: revokeOnSite queues revokeJobArgs' job (+ recipeMeta) for ev
           assertEquals(body.error, prob);
           continue;
         }
-        // engine-14 revokes run in Playwright only: the extension is never handed one
-        if ((need ?? 0) >= 14) {
+        // engine-14+ revokes run in Playwright only, except goneStatus and openVia, which an engine-17 extension runs
+        // (docs/extension-parity.md): the extension is never handed the others
+        const rv = cases[i].recipe.revoke ?? {};
+        const pwOnly = [
+          "expire",
+          "inlineConfirm",
+          "overlayConfirm",
+          "rowOpen",
+          "after",
+          "emailConfirm",
+          "panel",
+          "method",
+        ]
+          .some((k) => rv[k] !== undefined && rv[k] !== null && rv[k] !== false);
+        if ((need ?? 0) >= 14 && pwOnly) {
           assertEquals(sent.length, 0, `${cases[i].recipe.site} #${i}`);
           continue;
         }
@@ -392,64 +405,93 @@ fakeTest("engine 7: revokeOnSite queues revokeJobArgs' job (+ recipeMeta) for ev
   }
 });
 
-fakeTest("engine 16: a revoke.openVia list or revoke.panel recipe is never queued to the extension", async (f) => {
-  const { h, kr, sent } = await capturingHelper(
-    f.home,
-    (_c, a) => ({ data: { revoked: false, display: a.display ?? a.expectDisplay ?? null, rowText: a.rowText } }),
-  );
-  try {
-    // a plain repo recipe (no Playwright-only revoke field), given each engine-16 field as the user's own recipe
-    const plain = WITH_REVOKE.find((s) => {
-      const r = RECIPES[s];
-      if (apiIdentityRevoke(r) || r.revoke.unsupported || r.revoke.method || jobMinEngine(r) >= 14) return false;
-      const [args, , prob] = revokeJobArgs(entries(s)[0], r, null, true);
-      return !prob && args !== null;
-    })!;
-    assert(plain, "no plain repo recipe with a revoke");
-    const base = RECIPES[plain].revoke;
-    const variants: [string, Obj][] = [
-      ["openVia list", { ...base, openVia: ["Settings", "API keys"] }],
-      // the Instatus shape (a panel goes only with rowOpen + after, never with a single-page form)
-      ["panel", {
+fakeTest(
+  "engine 16: a revoke.panel recipe is never queued to the extension; goneStatus / openVia go only to engine 17",
+  async (f) => {
+    const { h, kr, sent } = await capturingHelper(
+      f.home,
+      (_c, a) => ({ data: { revoked: false, display: a.display ?? a.expectDisplay ?? null, rowText: a.rowText } }),
+    );
+    try {
+      // a plain repo recipe (no Playwright-only revoke field), given each field as the user's own recipe
+      const plain = WITH_REVOKE.find((s) => {
+        const r = RECIPES[s];
+        if (apiIdentityRevoke(r) || r.revoke.unsupported || r.revoke.method || jobMinEngine(r) >= 14) return false;
+        if (r.revoke.openVia || r.revoke.goneStatus) return false;
+        const [args, , prob] = revokeJobArgs(entries(s)[0], r, null, true);
+        return !prob && args !== null;
+      })!;
+      assert(plain, "no plain repo recipe with a revoke");
+      const base = RECIPES[plain].revoke;
+      const run = async (revoke: Obj) => {
+        const recipe = { ...structuredClone(RECIPES[plain]), revoke };
+        await Deno.writeTextFile(`${kr}/recipes/${plain}.json`, JSON.stringify(recipe));
+        assertEquals(await userRecipeProblem(plain, h.o.places), null, JSON.stringify(revoke));
+        sent.length = 0;
+        const fl = await flowFor(kr);
+        try {
+          return { recipe, res: await revokeOnSite(h, fl, entries(plain)[0], null) };
+        } finally {
+          (fl.ledger.inner as any).close?.();
+        }
+      };
+      // the Instatus shape (a panel goes only with rowOpen + after): still Playwright only
+      const panel = {
         rowText: "{label}",
         rowOpen: { selector: 'button[aria-label^="Details for"]' },
         after: [{ click: "Revoke" }, { click: "Click again to revoke" }],
         panel: true,
-      }],
-    ];
-    for (const [what, revoke] of variants) {
-      const recipe = { ...structuredClone(RECIPES[plain]), revoke };
-      assertEquals(jobMinEngine(recipe), 16, `${what}: engine 16`);
-      await Deno.writeTextFile(`${kr}/recipes/${plain}.json`, JSON.stringify(recipe));
-      // the user's file is the one that runs (a file that fails lint would be skipped for the repo recipe)
-      assertEquals(await userRecipeProblem(plain, h.o.places), null, what);
-      sent.length = 0;
-      const fl = await flowFor(kr);
-      try {
-        const [code, body] = await revokeOnSite(h, fl, entries(plain)[0], null);
-        assertEquals(sent.length, 0, `${what}: nothing queued`);
-        assertEquals(code, 409, `${what}: ${JSON.stringify(body)}`);
+      };
+      {
+        const { recipe, res: [code, body] } = await run(panel);
+        assertEquals(jobMinEngine(recipe), 16);
+        assertEquals(sent.length, 0, "panel: nothing queued");
+        assertEquals(code, 409, JSON.stringify(body));
         assert(/runs only through Playwright/.test(body.error), body.error);
-      } finally {
-        (fl.ledger.inner as any).close?.();
       }
-    }
-    // the published recipes that carry them (rollbar: openVia list, instatus: panel), when the locked clone has them
-    await Deno.remove(`${kr}/recipes/${plain}.json`);
-    for (const s of ["rollbar", "instatus"].filter((x) => RECIPES[x])) {
-      sent.length = 0;
-      const fl = await flowFor(kr);
-      try {
-        const [, body] = await revokeOnSite(h, fl, entries(s)[0], null);
-        assertEquals(sent.length, 0, `${s}: nothing queued (${JSON.stringify(body)})`);
-      } finally {
-        (fl.ledger.inner as any).close?.();
+      // the extension runs these since engine 17 (docs/extension-parity.md): queued to it, with the fields in the job
+      const ported: [string, Obj, number][] = [
+        ["openVia list", { ...base, openVia: ["Settings", "API keys"] }, 16],
+        ["openVia string", { ...base, openVia: "API keys" }, jobMinEngine(RECIPES[plain])],
+        ["goneStatus", { ...base, goneStatus: "Revoked" }, 14],
+      ];
+      for (const [what, revoke, stamp] of ported) {
+        h.engines.set("tester@example.com", ENGINE);
+        const { recipe, res: [code, body] } = await run(revoke);
+        assertEquals(jobMinEngine(recipe), stamp, `${what}: feed stamp unchanged`);
+        assertEquals(
+          sent.length,
+          1,
+          `${what}: queued to the engine-${ENGINE} extension (${code} ${JSON.stringify(body)})`,
+        );
+        const args = sent[0].args;
+        if (revoke.openVia) assertEquals(args.openVia, revoke.openVia, what);
+        if (revoke.goneStatus) assertEquals(args.goneStatus, revoke.goneStatus, what);
+        // an engine-16 extension (1.1.0 and older) refuses goneStatus by name and never presses openVia: told to update
+        h.engines.set("tester@example.com", 16);
+        const { res: [code2, body2] } = await run(revoke);
+        assertEquals(sent.length, 0, `${what}: nothing queued to an engine-16 extension`);
+        assertEquals(code2, 409, what);
+        assert(/needs Keystand engine 17/.test(body2.error), body2.error);
       }
+      h.engines.set("tester@example.com", ENGINE);
+      // the published panel recipe (instatus), when the locked clone has it
+      await Deno.remove(`${kr}/recipes/${plain}.json`);
+      for (const s of ["instatus"].filter((x) => RECIPES[x])) {
+        sent.length = 0;
+        const fl = await flowFor(kr);
+        try {
+          const [, body] = await revokeOnSite(h, fl, entries(s)[0], null);
+          assertEquals(sent.length, 0, `${s}: nothing queued (${JSON.stringify(body)})`);
+        } finally {
+          (fl.ledger.inner as any).close?.();
+        }
+      }
+    } finally {
+      await h.stop();
     }
-  } finally {
-    await h.stop();
-  }
-});
+  },
+);
 
 // retired 2026-12-18 (docs/revoke-simple.md): "a clicked row showing another display is refused after the click" encoded the
 // removed display gate; the simple finder chooses the row by name and checks only that the row is gone afterwards.
@@ -628,7 +670,7 @@ fakeTest(
     const sent: { cmd: string; args: Obj }[] = [];
     const PROFILE = "tester@example.com";
     (h as unknown as { route: unknown }).route = () => Promise.resolve({ target: PROFILE, error: null });
-    h.engines.set(PROFILE, ENGINE); // 9: polar and virlo need it since D40 (revoke.nativeConfirm), see DIFFERENCES.md
+    h.engines.set("tester@example.com", ENGINE); // 9: polar and virlo need it since D40 (revoke.nativeConfirm), see DIFFERENCES.md
     h.workers.set(PROFILE, Date.now());
     (h as unknown as { dispatch: unknown }).dispatch = (cmd: string, args: Obj, _o: Obj = {}) => {
       sent.push({ cmd, args: structuredClone(args) });

@@ -27,13 +27,14 @@ const NEXT = "http://127.0.0.1:8798"; // the helper (keystand serve): paired, ha
 // revokePage) and the site key id in a row link's path (hrefId); the site's own key shape is masked in the rows
 // listKeyRows returns (keyRe, bound per tab by bindKeyRe); a one-key site's row is recorded for a readKey.existing run.
 // 13: step.optional (a first-time setup step before the mint: run when its control is there, skipped when it isn't).
-// 14: revoke.expire, goneStatus, inlineConfirm, overlayConfirm, rowOpen/after (a revoke through several pages) are known and REFUSED here: only the Playwright runner
-// implements them.
+// 14: revoke.expire, inlineConfirm, overlayConfirm, rowOpen/after (a revoke through several pages) are known and REFUSED here:
+// only the Playwright runner implements them. goneStatus runs here (finder mode `ended`, src/playwright/revoke.ts rowSaysGone).
 // 15: revoke.method auto, revoke.emailConfirm, keyParts (the helper answers the method-auto and emailConfirm revokes on
 // this path before any job; keyParts runs in the helper's get flow).
-// 16: revoke.openVia as a list and revoke.panel (Playwright runner only: this extension never reads openVia, and the
-// helper refuses a panel revoke on this path before any job).
-const ENGINE = 16;
+// 16: revoke.openVia as a list and revoke.panel (the helper refuses a panel revoke on this path before any job).
+// 17: what this extension runs of engines 14 and 16 (docs/extension-parity.md): revoke.goneStatus and revoke.openVia, a link
+// or a list. No recipe field needs 17; the helper sends such a revoke to an extension only at 17 (EXT_REVOKE_PARITY_ENGINE).
+const ENGINE = 17;
 // Both header spellings are sent for one release so old helpers (X-Keyrack*) and new ones (X-Keystand*) both accept us.
 const HDR = { "X-Keystand": "1", "X-Keyrack": "1", "Content-Type": "application/json" };
 const DEFAULT_LOGIN = ["/login", "/signin", "/sign-in", "/signup", "/sign-up", "/auth", "accounts.google.com"];
@@ -2803,9 +2804,17 @@ async function handleJob(job, opt = {}) {
       // dialog that names another key is refused. A refusal is final: nothing here retries a revoke.
       const where = { action: "revoke" };
       // engine 14: confirms and proofs this extension does not implement. Refused before a tab opens, never guessed at.
-      for (const f of ["expire", "goneStatus", "inlineConfirm", "overlayConfirm", "rowOpen", "after", "panel"]) {
+      // goneStatus (engine 14) and openVia, one link or a list (engine 16), run here (docs/extension-parity.md).
+      for (const f of ["expire", "inlineConfirm", "overlayConfirm", "rowOpen", "after", "panel", "method", "emailConfirm"]) {
         if (a[f] !== undefined && a[f] !== null && a[f] !== false) throw new RunError("revoke-refused", `Refused to revoke: this site's revoke (${f}) runs only through Playwright (keystand pair playwright); nothing was clicked`, where);
       }
+      // revoke.openVia: the link (or up to 3, pressed in order) that opens the key list from keysPage. Read and refused
+      // exactly as the Playwright runner does (src/core/recipe/open_via.ts): navigation wording only, before any tab opens.
+      const openVia = KR6.openViaSteps(a.openVia);
+      if (openVia === null || KR6.openViaProblem(a.openVia) !== null) throw new RunError("revoke-refused", "Refused to revoke: the recipe's revoke.openVia is not well formed; nothing was pressed", where);
+      if (a.goneStatus !== undefined && a.goneStatus !== null && !(typeof a.goneStatus === "string" && /^(revoked|deleted|disabled)$/i.test(a.goneStatus))) throw new RunError("revoke-refused", "Refused to revoke: the recipe's revoke.goneStatus is not well formed; nothing was pressed", where);
+      const goneStatus = typeof a.goneStatus === "string" ? a.goneStatus : null;
+      if (goneStatus && a.simple !== true) throw new RunError("revoke-refused", "Refused to revoke: revoke.goneStatus needs the simple finder (a newer helper); nothing was clicked", where);
       if (a.domains && !onDomain(a.url, a.domains)) throw new RunError("off-domain", "The keys page isn't on the recipe's domains", where);
       // textId: the site's key id shown only as text; never alone (listKeyRows also needs our key's name in that one row)
       // simple (docs/revoke-simple.md): the helper sends what the ledger knows (name, id, mask); the finder picks the row
@@ -2844,6 +2853,26 @@ async function handleJob(job, opt = {}) {
           if (!onDomain(await tabUrl(), a.domains)) throw new RunError("off-domain", "The revoke's tab left the recipe's domains; nothing more was clicked", where);
         };
         await onSite();
+        // revoke.openVia (src/playwright/open_via.ts pressOpenVia, mirrored): each link waited for (the first up to `first`
+        // seconds: a single-page app draws it late), passed over when it never draws, pressed at most once, and the tab
+        // checked on the recipe's domains after every press. Nothing here is a delete.
+        const pressOpenVia = async (first, settle) => {
+          for (let i = 0; i < openVia.length; i++) {
+            const look = () => inPage(t.id, pressLinkText, { text: openVia[i], look: true }).then((x) => !!(x && x.shown)).catch(() => false);
+            const secs = i === 0 ? first : 10;
+            for (let s = 0; s < secs && !(await look()); s++) await sleep(1000);
+            if (i === 0 && first > 8) await sleep(1500);
+            if (!(await look())) continue;
+            await onSite();
+            await inPage(t.id, pressLinkText, { text: openVia[i] }).catch(() => null);
+            await sleep(settle);
+            await waitLoaded(t.id).catch(() => {});
+            if (!onDomain(await tabUrl(), a.domains)) throw new RunError("off-domain", "The key list link sent us off the recipe's domains; nothing more was clicked", where);
+          }
+        };
+        if (openVia.length) await pressOpenVia(12, 2500);
+        // the address our row is on, which openVia may have led to (it can carry a team's id): the proof loads this again
+        const listUrl = openVia.length ? (await tabUrl()) || a.url : a.url;
         // 20 s: a keys list on a slow app (Deepgram's, Airtable's: Windows run 2026-12-15) drew its first row after ~8 s
         // and the revoke gave up; waiting clicks nothing.
         const ready = await stableRows(t.id, 20000);
@@ -2873,7 +2902,7 @@ async function handleJob(job, opt = {}) {
         const rowsBefore = await inPage(t.id, listKeyRows).catch(() => null);
         const emptyBefore = await inPage(t.id, emptyListMessages).catch(() => null);
         const known = simple ? { siteKeyId: a.siteKeyId || null, display: a.display || null, name: a.name || null } : null;
-        const finderArg = simple ? { finder: { ...known, button: [].concat(a.rowButton || [])[0] || "", selector: a.rowButtonSelector || "" } } : null;
+        const finderArg = simple ? { finder: { ...known, button: [].concat(a.rowButton || [])[0] || "", selector: a.rowButtonSelector || "", goneStatus } } : null;
         const r = await inPage(t.id, listKeyRows, { click: { ...ident, ...(simple ? { ...known, simple: true, sure: a.sure === true, position: a.position || null } : {}), text: a.rowButton, selector: a.rowButtonSelector, autoConfirm: a.nativeConfirm, menu: !!a.menuItem, pageLink: pageMode,
           expectDisplay: a.expectDisplay || null, expectRowText: a.expectRowText || null, name: a.name || null } });
         if (simple && r && !r.clicked && r.none) {
@@ -2893,7 +2922,7 @@ async function handleJob(job, opt = {}) {
         if (simple && r && !r.clicked && (r.ask || r.tie)) throw new RunError(r.ask ? "confirm-match" : "match-tie", `Not deleted: ${r.reason || "the row is not certain"}`, { ...where, found: r.found || null, candidates: r.tie ? r.candidates : null });
         if (!r || !r.clicked) throw new RunError("revoke-refused", `Refused to revoke: ${(r && r.reason) || "page error"}`, where);
         const dialogs = [...(r.dialogs || [])];
-        const sameList = (u) => { try { const x = new URL(u), y = new URL(a.url); return x.origin === y.origin && x.pathname.replace(/\/+$/, "") === y.pathname.replace(/\/+$/, ""); } catch (_) { return false; } };
+        const sameList = (u) => { try { const x = new URL(u), y = new URL(listUrl); return x.origin === y.origin && x.pathname.replace(/\/+$/, "") === y.pathname.replace(/\/+$/, ""); } catch (_) { return false; } };
         if (pageMode) {
           if (!r.pageLink || !onDomain(r.pageLink, a.domains)) throw new RunError("revoke-refused", "Refused to revoke: the row's link is off the recipe's domains", where);
           leavingTab(t.id);
@@ -2936,11 +2965,12 @@ async function handleJob(job, opt = {}) {
           await sleep(800);
           await onSite();
           leavingTab(t.id);
-          await chrome.tabs.update(t.id, { url: a.url });
+          await chrome.tabs.update(t.id, { url: listUrl });
           await sleep(400);
           await waitLoaded(t.id).catch(() => {});
           await sleep(1200);
           await onSite();
+          if (openVia.length) await pressOpenVia(8, 1500);
         }
         await sleep(800);
         for (const [kind, text, what] of pageMode ? [] : [["menu", a.menuItem, "menu item"], ["confirm", confirmText, "confirmation"]]) {
@@ -3018,6 +3048,8 @@ async function handleJob(job, opt = {}) {
           if (pageMode && !sameList(await tabUrl())) return null;
           const f = await inPage(t.id, listKeyRows, finderArg).catch(() => null);
           if (!f || typeof f !== "object") return null;
+          // goneStatus: only our one row seen ended proves it (the site keeps the row); a look without it proves nothing
+          if (goneStatus) return f.present && f.ended ? { ok: true } : null;
           if (f.present) return f.ours.length && f.ours.every((x) => /revoked|inactive|disabled|deleted/i.test(x)) ? { ok: true } : null;
           if (f.rows > 0 && f.drawn > 0) return { ok: true };
           const m = await inPage(t.id, emptyListMessages).catch(() => null);
@@ -3027,9 +3059,12 @@ async function handleJob(job, opt = {}) {
         let gone = await proof();
         if (!gone) {
           leavingTab(t.id);
-          await chrome.tabs.reload(t.id).catch(() => {});
+          // with openVia, the list is reached again the same way (Playwright's reachList): its address, then the links
+          if (openVia.length) await chrome.tabs.update(t.id, { url: listUrl }).catch(() => {});
+          else await chrome.tabs.reload(t.id).catch(() => {});
           await sleep(500);
           await waitLoaded(t.id).catch(() => {});
+          if (openVia.length) { await onSite(); await pressOpenVia(8, 1500); }
           await stableRows(t.id, 10000).catch(() => {});
           gone = await proof();
         }

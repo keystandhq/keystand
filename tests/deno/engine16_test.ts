@@ -31,9 +31,9 @@ const PANEL = {
   panel: true,
 };
 
-Deno.test("engine 16: ENGINE is 16 here and in the extension", async () => {
-  assertEquals(ENGINE, 16);
-  assert(/^const ENGINE = 16;/m.test(await Deno.readTextFile(`${ROOT}/extension/background.js`)));
+Deno.test("engine 16: ENGINE is 17 (16 + the extension's goneStatus/openVia, docs/extension-parity.md) here and in the extension", async () => {
+  assertEquals(ENGINE, 17);
+  assert(/^const ENGINE = 17;/m.test(await Deno.readTextFile(`${ROOT}/extension/background.js`)));
 });
 
 Deno.test("engine 16: the rows are in ENGINE_FEATURES; nothing is waiting in NEXT_ENGINE_FEATURES", () => {
