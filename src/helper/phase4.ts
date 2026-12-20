@@ -44,7 +44,7 @@ import { human, result } from "../core/result.ts";
 import { Flow, MintFailed, Project, projectRoot } from "./flow.ts";
 import { shortKeyRegexMin, strictKeyRegexBounds } from "../core/injection.ts";
 import { runErrorText } from "./runerror.ts";
-import { extRevokeNeed, SHORT_KEY_ENGINE } from "../core/recipe/features.ts";
+import { extGetNeed, extRevokeNeed, SHORT_KEY_ENGINE } from "../core/recipe/features.ts";
 import { isRevokeWhy } from "../core/revoke_why.ts";
 import { Secret, StoreError } from "./stores/base.ts";
 import {
@@ -445,14 +445,8 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }, onKey: (kid: string
     if (!b.new) return [400, { error: "create is only for a new key" }];
     const [cr, why] = createRecipe(recipe);
     if (!cr) return [400, { error: why }];
-    // a regenerate-only site's rotation is Playwright-only; the extension refuses it, unstarted (nothing was pressed)
-    if (recipe.regenerate && !pwBrowser) {
-      return [409, {
-        error:
-          `${site}: regenerating the key runs only through Playwright: keystand pair playwright. Nothing was clicked`,
-        kind: "regenerate_needs_playwright",
-      }];
-    }
+    // a regenerate-only site's rotation (`regenerating`) runs in an extension from engine 20 (extGetNeed below); an
+    // older one is told to update, unstarted (nothing was pressed)
     recipe = cr;
   }
   // The Cloudflare token creator goes to the project's stores like any key (changed by the maintainer 2026-12-20; it
@@ -500,7 +494,8 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }, onKey: (kid: string
     }
     const keyRegex = await keyRegexFor(h, site, recipe);
     // a two-part key (the recipe's keyParts, docs/two-part-keys.md): declared wrongly it is refused, never run as a
-    // one-value recipe; and only the Playwright runner reads both parts (the extension would read one). Nothing made.
+    // one-value recipe. The Playwright runner and an engine-20 extension read both parts (extGetNeed below); an older
+    // extension, which would read one, is told to update. Nothing made.
     const twoPart = keyPartsOf(recipe);
     if (hasKeyParts(recipe)) {
       const bad = keyPartsShapeProblem(recipe);
@@ -509,15 +504,10 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }, onKey: (kid: string
         return [400, { error: `the recipe's id variable ${twoPart.id.envVar} isn't allowed` }];
       }
       if (b.var && b.var === twoPart.id.envVar) return [400, { error: "--var is the name of this key's id part" }];
-      if (!pwBrowser) {
-        return [409, {
-          error: `${site}: a key with two parts (an id and a secret) is made only through Playwright: ` +
-            `keystand pair playwright. Nothing was clicked`,
-          kind: "two_part_needs_playwright",
-        }];
-      }
     }
-    const need = jobNeed(recipe, keyRegex);
+    // engine 20 (docs/extension-parity.md): keyParts, a regenerate rotation and check.vars run in an extension only from
+    // EXT_GET_PARITY_ENGINE; the job's minEngine says so too, so a waiting job is never taken by an older extension
+    const need = Math.max(jobNeed(recipe, keyRegex), pwBrowser ? 0 : extGetNeed(recipe));
     const eerr = pwBrowser ? null : h.engineError(target, need);
     if (eerr) return [409, { error: eerr }];
     const seen: Obj = {};

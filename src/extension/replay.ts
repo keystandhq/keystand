@@ -35,7 +35,34 @@ import {
   pinInlinePage,
 } from "../core/revoke_page.ts";
 import { revokesMany } from "../core/patterns.ts";
+// GET-SIDE PARITY (engine 20, docs/extension-parity.md): the same page reading and decisions the Playwright runner runs
+import {
+  idPartPage,
+  idTokensOf,
+  idTokensPage,
+  partsPairOk,
+  pickIdPart,
+  pickTwoPartSecret,
+  wholeChunksPage,
+  wholeSecretsOf,
+} from "../core/parts_page.ts";
+import { base64SecretOk, keyPartsOf } from "../core/recipe/parts.ts";
+import { checkVarsFromRecipe, readCheckVars } from "../core/checkvars.ts";
 
+export {
+  base64SecretOk,
+  checkVarsFromRecipe,
+  idPartPage,
+  idTokensOf,
+  idTokensPage,
+  keyPartsOf,
+  partsPairOk,
+  pickIdPart,
+  pickTwoPartSecret,
+  readCheckVars,
+  wholeChunksPage,
+  wholeSecretsOf,
+};
 export {
   CREATE_KEY_SOURCE,
   expirePage,

@@ -1,6 +1,7 @@
 // A v2 recipe (Chrome DevTools Recorder / @puppeteer/replay steps plus keystand.* custom steps) mapped to Playwright
 // calls. Pure: no browser, no network. `planRecipe` gives the typed plan the runner executes; `toScript` prints the same
 // plan as a Playwright script, so a person can read exactly which calls a recipe makes.
+import { checkVarsFromRecipe } from "../core/checkvars.ts";
 import type { RecipeV2, SelectorAlt } from "../core/recipe/types.ts";
 import { parseAlt } from "../core/recipe/selectors.ts";
 import { hasKeyParts, type IdPartRead, keyPartsOf, keyPartsShapeProblem } from "../core/recipe/parts.ts";
@@ -250,15 +251,8 @@ export function planRecipe(r: RecipeV2): PwPlan {
 }
 
 function checkVarsOf(v: any): Pick<PwPlan, "checkVars"> {
-  if (!v || typeof v !== "object") return {};
-  const out: NonNullable<PwPlan["checkVars"]> = {};
-  for (const [n, d] of Object.entries(v as Record<string, any>)) {
-    const match = typeof d?.match === "string" && d.match ? d.match : undefined;
-    if (d?.from === "page" && typeof d.near === "string" && d.near) {
-      out[n] = { from: "page", near: d.near, ...(match ? { match } : {}) };
-    } else if (d?.from === "url" && match) out[n] = { from: "url", match };
-  }
-  return Object.keys(out).length ? { checkVars: out } : {};
+  const out = checkVarsFromRecipe(v);
+  return out ? { checkVars: out } : {};
 }
 
 function rowFindOf(v: any): Pick<PwPlan, "rowFind"> {

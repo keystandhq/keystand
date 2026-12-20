@@ -4,6 +4,7 @@
 // and `get` never presses it. Unit tests on fakes (Rotator hooks, the helper's routes with dispatch captured) and, when
 // KEYSTAND_PW_CORE is set, the runner on stand-in pages in a real Chromium. Placeholder keys only.
 // deno-lint-ignore-file no-explicit-any
+import { EXT_GET_PARITY_ENGINE } from "../../src/core/recipe/features.ts";
 import { assert, assertEquals } from "./_assert.ts";
 import { allowTestRoots, ROOT } from "./_helpers.ts";
 import { fakeTest } from "./_fakes.ts";
@@ -368,17 +369,25 @@ fakeTest(
         "get's job never carries the Regenerate button",
       );
       assert(!JSON.stringify(body).includes(KEY));
-      // the extension is refused a regenerate rotation, unstarted
-      const [c2, b2] = await getRoute(h, {
-        site: "twelvedata",
-        env: `${proj}/.env`,
-        cwd: proj,
-        create: true,
-        new: true,
-        label: "keystand-y",
-      });
-      assertEquals([c2, b2.kind], [409, "regenerate_needs_playwright"], JSON.stringify(b2));
-      assertEquals(sent.filter((x) => x.cmd === "get").length, 1, "no second job was sent");
+      // engine 20 (docs/extension-parity.md): an older extension is told to update, unstarted; an engine-20 one gets the
+      // rotation's create run (regenerating), its Regenerate press the one mints click
+      const rot = { site: "twelvedata", env: `${proj}/.env`, cwd: proj, create: true, new: true, label: "keystand-y" };
+      h.engines.set("tester@example.com", EXT_GET_PARITY_ENGINE - 2);
+      const [c2, b2] = await getRoute(h, rot);
+      assertEquals(c2, 409, JSON.stringify(b2));
+      assert(String(b2.error).includes(`needs Keystand engine ${EXT_GET_PARITY_ENGINE}`), JSON.stringify(b2));
+      assertEquals(sent.filter((x) => x.cmd === "get").length, 1, "no second job was sent to an older extension");
+      h.engines.set("tester@example.com", ENGINE);
+      await getRoute(h, { ...rot, label: "keystand-z" });
+      const rjob = sent.filter((x) => x.cmd === "get")[1];
+      assert(rjob, "the rotation's job went to the engine-20 extension");
+      assertEquals(rjob.args.recipe.regenerating, true);
+      assertEquals(rjob.o.minEngine >= EXT_GET_PARITY_ENGINE, true);
+      assertEquals(
+        rjob.args.recipe.steps.filter((x: Obj) => x.mints === true || x.parameters?.mints === true).length,
+        1,
+      );
+      sent.splice(0, sent.length, ...sent.filter((x) => x.cmd !== "get" || x === job));
       // revoke: refused for every flag, with the reason, before any approval or job
       const fl = await flowFor(kr);
       try {

@@ -1085,7 +1085,9 @@ function readKey(step) {
   const ownLabel = (k) =>
     /^keystand-/i.test(k) || /^ks[-_](?=[a-z0-9]*\d)(?=[a-z0-9]*[a-z])[a-z0-9]{4}(?:[-_]|$)/i.test(k) ||
     (!!label && (k === label || (label.length >= 8 && (k.includes(label) || label.includes(k)))));
-  const fits = (k) => (!prefix || k.startsWith(prefix)) && rxs.every((r) => r.test(k)) && !ownLabel(k);
+  // engine 20: a two-part key's id part (read first, src/core/parts_page.ts) is never also its secret
+  const exclude = Array.isArray(step.exclude) ? step.exclude.filter((x) => typeof x === "string" && x) : [];
+  const fits = (k) => (!prefix || k.startsWith(prefix)) && rxs.every((r) => r.test(k)) && !ownLabel(k) && !exclude.includes(k);
   // Extractors beyond the generic KEY_RE: the pattern itself when attached (exact shape — HF's
   // fine-grained tokens carry underscores and may carry NO digits at all, which KEY_RE's digit
   // lookahead never extracts; learned live 2026-12-06), else a prefix-anchored loose scan when

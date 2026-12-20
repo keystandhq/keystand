@@ -1335,12 +1335,9 @@ function rotator(c: Ctx, fl: Flow, f: Flags, recipes: Obj): Rotator {
   const driver = driverOf(f);
   return new Rotator(fl, {
     recipes,
-    // a regenerate-only site presses its button through Playwright alone: the extension refuses, unstarted
-    regenerateReady: async () =>
-      (await browserIsPlaywright(c.home, Deno.cwd()))
-        ? null
-        : "this site's key can only be changed by its Regenerate button, which runs only through Playwright: " +
-          "keystand pair playwright. Nothing was clicked",
+    // a regenerate-only site presses its button through Playwright or an engine-20 Keystand extension (the helper tells an
+    // older extension to update, unstarted): nothing to refuse here
+    regenerateReady: () => Promise.resolve(null),
     mint: async (old, label, mo) => {
       // The new key gets its own name on the site, decided here, before anything is made (labels.rotatedLabel). The
       // rotation puts the old key's label back on the ledger row (adoptNew keeps this name as siteLabel, which a

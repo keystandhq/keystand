@@ -35,6 +35,9 @@ Upgrade: `keystand update`, or `brew upgrade keystand`, or `npm install -g keyst
 - **Extension:** the Keystand extension (engine 17) now runs `revoke.openVia` (one link, which it used to ignore, or a
   list pressed in order) and `revoke.goneStatus` the way the Playwright runner does; the helper sends those revokes only
   to an engine-17 extension. What it still leaves to Playwright: [docs/extension-parity.md](docs/extension-parity.md).
+  From engine 20 it also makes a two-part key (`keyParts`: the id and the secret, read by the same code as the
+  Playwright runner), rotates a regenerate-only site and reads a check's `check.vars`; an older extension is told to
+  update instead.
 
 - **Sign-up handles more first-run pages:** a username built from your email, dropdown, drawn-menu and radio questions
   on the form after "Continue with Google", a form with no terms box, a terms box named by `aria-labelledby`, a "Create

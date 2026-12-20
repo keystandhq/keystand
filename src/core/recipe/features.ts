@@ -89,6 +89,34 @@ export function extRevokeNeed(revoke: unknown): number {
   return Math.max(0, ...EXT_REVOKE_FIELDS.filter(([k]) => has(k)).map(([, n]) => n));
 }
 
+/** The Keystand EXTENSION engine that runs the get side the Playwright runner already ran (docs/extension-parity.md): a
+ * two-part key (`keyParts`, recipe engine 15), a regenerate-only site's rotation (`regenerate`, a `create` run marked
+ * `regenerating`, recipe engine 14) and `check.vars` (read in the page after the mint). No recipe field gates at 20 (the
+ * feed stamps are unchanged): the helper alone raises the need of a get job it sends to an extension, so an older one is
+ * told "needs Keystand engine 20" instead of reading one part of two, refusing the rotation or leaving the check's vars
+ * unread. Engine 19 is the revoke side's (ext-parity-revoke). */
+export const EXT_GET_PARITY_ENGINE = 20;
+
+/** Per get-side recipe field, the extension engine that first runs it. */
+export const EXT_GET_FIELDS: [string, number][] = [
+  ["keyParts", EXT_GET_PARITY_ENGINE],
+  ["regenerating", EXT_GET_PARITY_ENGINE],
+  ["check.vars", EXT_GET_PARITY_ENGINE],
+];
+
+/** The extension engine a get job for this (rendered, possibly create-run) recipe needs for the fields only newer
+ * extensions run (0: none of them). */
+export function extGetNeed(recipe: unknown): number {
+  const r = isObj(recipe) ? recipe : {};
+  const at = (path: string): unknown =>
+    path.split(".").reduce<unknown>((o, k) => (isObj(o) ? (o as Obj)[k] : undefined), r);
+  const has = (path: string) => {
+    const v = at(path);
+    return v !== undefined && v !== null && v !== false;
+  };
+  return Math.max(0, ...EXT_GET_FIELDS.filter(([k]) => has(k)).map(([, n]) => n));
+}
+
 /** ENGINE_FEATURES in keystand-py: which engine a v1 recipe needs. Behavior-identical to the old feed.ts table. */
 export const ENGINE_FEATURES: FeatureRow[] = [
   {

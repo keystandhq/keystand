@@ -70,6 +70,19 @@ export const TARGETS: [string, string, string[], string | null][] = [
     "OVERLAY_CONFIRM",
     "overlayAllowed",
     "revokesMany",
+    // get-side parity (engine 20)
+    "base64SecretOk",
+    "checkVarsFromRecipe",
+    "readCheckVars",
+    "idPartPage",
+    "idTokensOf",
+    "idTokensPage",
+    "keyPartsOf",
+    "partsPairOk",
+    "pickIdPart",
+    "pickTwoPartSecret",
+    "wholeChunksPage",
+    "wholeSecretsOf",
   ], "KR6"],
 ];
 

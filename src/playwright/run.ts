@@ -10,7 +10,15 @@
 //     takes the value once with result.takeKey()
 import { findKeyRow } from "./row_finder.ts";
 import { readCheckVars } from "./checkvars.ts";
-import { base64SecretOk, type IdPartRead, partValueOk } from "../core/recipe/parts.ts";
+import { type IdPartRead } from "../core/recipe/parts.ts";
+import {
+  idPartPage,
+  idTokensOf,
+  idTokensPage,
+  pickIdPart,
+  wholeChunksPage,
+  wholeSecretsOf,
+} from "../core/parts_page.ts";
 import { DESTRUCTIVE_RE } from "../core/patterns.ts";
 import { type HeldBy, heldByInPage, markAssociated, pressDetail, type PressWhy, whyNot } from "./press_why.ts";
 
@@ -593,92 +601,33 @@ async function watchReveal(page: PwPage, nonce: string, css: string[], prefix: s
 
 /** A two-part key only (plan.idPart): its secret may be base64 (Mux), which KEYISH cuts at every `+` and `/`. The whole
  * value of a field, or a text node that is one unbroken token, shaped like such a secret and with no piece of it on
- * the page before the create click. The pieces KEYISH found are inside it, so they stop counting as keys of their own. */
+ * the page before the create click. Shared with the extension (src/core/parts_page.ts). */
 async function wholeSecrets(page: PwPage, before: Set<string>): Promise<string[]> {
-  const chunks = await page.evaluate(() => {
-    const out: string[] = [];
-    for (const el of Array.from(document.querySelectorAll("input:not([type=hidden]),textarea"))) {
-      out.push(((el as HTMLInputElement).value || "").trim());
-    }
-    const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-    for (let n = w.nextNode(); n; n = w.nextNode()) {
-      if (n.parentElement?.closest("script, style, noscript, template")) continue;
-      out.push((n.nodeValue || "").trim());
-    }
-    return out.filter((s) => s.length >= 24 && s.length <= 1100 && !/\s/.test(s));
-  }).catch(() => [] as string[]);
-  return [...new Set(chunks)].filter((c) =>
-    base64SecretOk(c) && !masked(c) && !(c.match(KEYISH) ?? []).some((piece) => before.has(piece))
-  );
+  const chunks = await page.evaluate(wholeChunksPage).catch(() => [] as string[]);
+  return wholeSecretsOf(chunks, before);
 }
 
 /** A two-part key only: every id-shaped token on the page (its text and its fields' values) before the create click,
  * so an older key's id in the list is never taken for the new key's. Kept in this process for the run, never returned. */
 async function idTokens(page: PwPage): Promise<Set<string>> {
-  const text = await page.evaluate(() => {
-    const out = [document.body?.innerText ?? ""];
-    for (const el of Array.from(document.querySelectorAll("input:not([type=hidden]):not([type=password]),textarea"))) {
-      out.push((el as HTMLInputElement).value || "");
-    }
-    return out.join("\n");
-  }).catch(() => "");
-  return new Set(text.match(/[A-Za-z0-9][A-Za-z0-9_.-]{7,127}/g) ?? []);
+  const text = await page.evaluate(idTokensPage).catch(() => "");
+  return new Set(idTokensOf(text));
 }
 
 /** A two-part key's id part (plan.idPart, docs/two-part-keys.md), from the page as it stands: the one visible element
  * the recipe's selector names (its value, else its text), or the value by the recipe's label words (a field whose
  * label, aria-label, placeholder, name or id holds them, else the token that follows them in the page text). Exactly one
- * value that is shaped like an id part, or null: never a guess between two. Read only; the value stays in this process. */
+ * value that is shaped like an id part, or null: never a guess between two. Read only; the value stays in this process.
+ * The page reading and the pick are src/core/parts_page.ts, shared with the extension. */
 export async function readIdPart(page: PwPage, part: IdPartRead, not?: Set<string> | null): Promise<string | null> {
   const got = await (page as unknown as {
     evaluate(
       f: (a: { selector: string; near: string }) => { values: string[]; text: string },
       a: { selector: string; near: string },
     ): Promise<{ values: string[]; text: string }>;
-  }).evaluate((a) => {
-    const shown = (e: Element) => (e as HTMLElement).checkVisibility?.() ?? e.getClientRects().length > 0;
-    const valueOf = (e: Element) =>
-      String((e as HTMLInputElement).value ?? "").trim() || String((e as HTMLElement).innerText ?? "").trim();
-    const values: string[] = [];
-    if (a.selector) {
-      let els: Element[] = [];
-      try {
-        els = Array.from(document.querySelectorAll(a.selector));
-      } catch {
-        return { values, text: "" };
-      }
-      for (const el of els) if (shown(el) && valueOf(el)) values.push(valueOf(el));
-      return { values, text: "" };
-    }
-    const want = a.near.toLowerCase().replace(/\s+/g, " ").trim();
-    const fields = Array.from(document.querySelectorAll("input:not([type=hidden]):not([type=password]), textarea"));
-    for (const el of fields) {
-      if (!shown(el)) continue;
-      const f = el as HTMLInputElement;
-      const by = (f.getAttribute("aria-labelledby") ?? "").split(/\s+/).filter(Boolean)
-        .map((id) => document.getElementById(id)?.textContent ?? "");
-      const words = [
-        f.getAttribute("aria-label"),
-        f.getAttribute("placeholder"),
-        f.getAttribute("name"),
-        f.id,
-        ...Array.from(f.labels ?? []).map((l) => l.textContent),
-        ...by,
-      ].map((w) => String(w ?? "")).join(" ").toLowerCase().replace(/[_-]+/g, " ").replace(/\s+/g, " ");
-      if (words.includes(want) && f.value.trim()) values.push(f.value.trim());
-    }
-    return { values, text: values.length ? "" : document.body?.innerText ?? "" };
-  }, { selector: part.selector ?? "", near: part.near ?? "" }).catch(() => ({ values: [] as string[], text: "" }));
-  // `not`: what was on the page before the create click (idTokens). Another key's id is not the new key's.
-  const fresh = (v: string) => !not?.has(v);
-  const found = new Set(got.values.filter((v) => partValueOk(v, part.match) && fresh(v)));
-  if (!found.size && part.near && got.text) {
-    // the words, then the value on the same line or the next: every place the words stand (a table header may come first)
-    const esc = part.near.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+");
-    const re = new RegExp(`${esc}[\\s:=\\-]{0,12}([A-Za-z0-9][A-Za-z0-9_.-]{7,127})(?![A-Za-z0-9_.-])`, "gi");
-    for (const m of got.text.matchAll(re)) if (partValueOk(m[1], part.match) && fresh(m[1])) found.add(m[1]);
-  }
-  return found.size === 1 ? [...found][0] : null;
+  }).evaluate(idPartPage, { selector: part.selector ?? "", near: part.near ?? "" })
+    .catch(() => ({ values: [] as string[], text: "" }));
+  return pickIdPart(got, part, not);
 }
 
 const mask = (k: string) => `${k.slice(0, Math.min(6, k.length))}…${k.slice(-3)}`;
