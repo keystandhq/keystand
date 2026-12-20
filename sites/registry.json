@@ -2380,6 +2380,26 @@
         "https://www.atlascloud.ai/docs",
         "recipes/atlascloud.json (Muse recording 2026-12-19; signed up, key made and revoked by Keystand 1.0.54, local copy)"
       ]
+    },
+    "singlestore": {
+      "domains": [
+        "singlestore.com"
+      ],
+      "reviewed": "2026-12-20",
+      "evidence": [
+        "https://docs.singlestore.com/cloud/reference/management-api/",
+        "recipes/singlestore.json (key made and revoked in a 1.0.55 rehearsal)"
+      ]
+    },
+    "clearml": {
+      "domains": [
+        "clear.ml"
+      ],
+      "reviewed": "2026-12-20",
+      "evidence": [
+        "https://clear.ml/docs/latest/docs/webapp/settings/webapp_settings_profile",
+        "recipes/clearml.json (Muse recording 2026-12-19; credentials made and revoked in a 1.0.55 rehearsal)"
+      ]
     }
   }
 }

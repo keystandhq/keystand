@@ -5722,6 +5722,47 @@
           "result": "Keystand (1.0.54, local recipe) ticked the agreement box, signed up with Google, made an API key and deleted it"
         }
       ]
+    },
+    "singlestore": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to Google in the paired Chrome."
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-20",
+          "result": "Keystand (1.0.55 rehearsal, local recipe) signed in with Google on an account whose terms and onboarding were already done, made an API key and deleted it"
+        }
+      ]
+    },
+    "clearml": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to Google in the paired Chrome.",
+        "A new account's sign-up form after Google (company, job type, interests, project stage) may need a person."
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-20",
+          "result": "Keystand (1.0.55 rehearsal, local recipe) signed in with Google on an account Muse had signed up, made API credentials (access key and secret key) and deleted them"
+        }
+      ]
     }
   }
 }

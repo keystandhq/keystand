@@ -34,6 +34,8 @@ export const CHECK_HOSTS: readonly string[] = [
   "api.jup.ag",
   "api.imagerouter.io",
   "api.atlascloud.ai",
+  "api.singlestore.com",
+  "api.clear.ml",
   "api.qase.io",
   "api.plane.so",
   "api.twelvelabs.io",
