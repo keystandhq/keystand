@@ -45,6 +45,7 @@ export const CHECK_HOSTS: readonly string[] = [
   "api.singlestore.com",
   "api.clear.ml",
   "api.intelligence.io.solutions",
+  "client.camb.ai",
   "api.qase.io",
   "api.plane.so",
   "api.twelvelabs.io",

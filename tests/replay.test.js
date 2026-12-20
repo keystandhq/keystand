@@ -95,6 +95,8 @@ for (const name of H.RECORDINGS) {
 const RECIPES = path.join(__dirname, "..", "recipes");
 // Recipes learned live whose flows the generated mock can't model yet (tracked; the test still runs and reports).
 const MOCK_GAPS = {
+  camb:
+    "the Name field is found inside the create dialog ([role=dialog] input[name=api-key-name]) that the opener draws; the mock builds no dialog, so the fill sees only a decoy (the real run on 1.0.62 covers it)",
   currents:
     "a new account's optional Create Organization steps (menus whose items the mock draws as decoys), then the organization menu found only by its place in the sidebar (no text); the mock builds neither (the live run on 1.0.61 covers it)",
   laminar:

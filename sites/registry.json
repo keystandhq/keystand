@@ -2492,6 +2492,16 @@
         "https://io.net/docs/guides/intelligence/io-intelligence",
         "recipes/ionet.json (key made with keystand get and revoked from the row menu in a 1.0.61 rehearsal)"
       ]
+    },
+    "camb": {
+      "domains": [
+        "camb.ai"
+      ],
+      "reviewed": "2026-12-20",
+      "evidence": [
+        "https://docs.camb.ai/",
+        "recipes/camb.json (key made with keystand get and deleted by keystand revoke in a 1.0.62 rehearsal)"
+      ]
     }
   }
 }

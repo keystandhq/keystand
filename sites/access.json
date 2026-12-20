@@ -5943,6 +5943,26 @@
           "result": "Keystand (1.0.61, local recipe, account signed up with Google in an earlier run) skipped the compute-needs survey, made an API key and revoked it from the row menu (row gone; Keystand's own proof unverified)"
         }
       ]
+    },
+    "camb": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to Google in the paired Chrome."
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-20",
+          "result": "Keystand (1.0.62, local recipe) signed up with Google, then made an API key from Platform > API and deleted it from its row (revoke rerun alone after adding openVia)"
+        }
+      ]
     }
   }
 }
