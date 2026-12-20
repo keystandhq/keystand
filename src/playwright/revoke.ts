@@ -1418,7 +1418,7 @@ async function revokeOnPage(
     !rows.some((r) => r.n !== row.n && r.text.includes(w))
   );
   const ours = own.some((w) => seen.text.split(/\s+/).includes(w)) ||
-    (o.key.length >= 16 && seen.text.includes(o.key)) || (!!o.label && squash(seen.text).includes(squash(o.label))) ||
+    (o.key.length >= 16 && seen.text.includes(o.key)) || (!!o.label && showsName(seen.text, o.label)) ||
     (!!row.display && masks.includes(row.display));
   if (!ours) return no("the confirm page does not show our key");
   // a word of another row that our row doesn't have and that is a name's length: the page is about that key too
@@ -1476,15 +1476,25 @@ async function pageWords(page: PwPage): Promise<{ body: string; dialog: string }
   }, DIALOGS);
 }
 
+/** Our key's whole name in the text, spaces and letter case ignored: a site may store the name with a capital first letter
+ * (GoldRush shows "Ks-3pzr-..." for "ks-3pzr-..."). Still the whole random-first name, never a piece of it. */
+export function showsName(text: string, label: string): boolean {
+  return squash(text).toLowerCase().includes(squash(label).toLowerCase());
+}
+
 /** Why the page (or a dialog over it) is not clearly about OUR key, or null. Ours: its name, its masked display, or a long id
  * its row showed, drawn on the page; and no other row's name or mask in the page (in the dialog, when one is open). */
-function aboutOurKey(w: { body: string; dialog: string }, row: PageRow, rows: PageRow[], o: RevokeOpts): string | null {
-  const body = squash(w.body);
+export function aboutOurKey(
+  w: { body: string; dialog: string },
+  row: PageRow,
+  rows: PageRow[],
+  o: Pick<RevokeOpts, "label">,
+): string | null {
   const masks: string[] = w.body.match(MASK_RE) ?? [];
   const ids = row.text.split(/\s+/).filter((x) =>
     /^[\w.-]{16,}$/.test(x) && !/^\d{4}-\d{2}-\d{2}/.test(x) && !rows.some((r) => r.n !== row.n && r.text.includes(x))
   );
-  const ours = (!!o.label && body.includes(squash(o.label))) || (!!row.display && masks.includes(row.display)) ||
+  const ours = (!!o.label && showsName(w.body, o.label)) || (!!row.display && masks.includes(row.display)) ||
     ids.some((x) => w.body.split(/\s+/).includes(x));
   if (!ours) return "the page does not show our key's name or id";
   const said = new Set((w.dialog.trim() ? w.dialog : w.body).split(/\s+/).filter((x) => x.length >= 6));
