@@ -507,6 +507,21 @@ export class Flow {
     });
   }
 
+  /** Record an event that happened before the key was made (its sign-in, terms, the yes that approved it) but is known
+   * only once the run is back: it goes in front of the key's first "minted" event, with that event's time, so the
+   * history reads in the order things happened. No "minted" event: appended like addEvent. */
+  addEventBeforeMint(eid: string, kind: string, detail: string | null = null): Promise<Entry> {
+    return this.ledger.update(eid, (x) => {
+      const ev = facts.event(x, this.machine, kind, detail);
+      const h: Entry[] = x.history;
+      const at = h.findIndex((y) => y?.event === "minted");
+      if (at < 0 || at >= h.length - 1) return;
+      h.pop();
+      ev.at = h[at].at;
+      h.splice(at, 0, ev);
+    });
+  }
+
   /** Write the key's facts to every pointer whose store carries them (except `skip`: ptrKey pairs that already have
    * them). Returns [written, pending]. A failed write -> pending "facts" for sync; an item that isn't ours any more
    * (refused) is reported, not retried. Never throws: it runs after a key was made, delivered or revoked, and

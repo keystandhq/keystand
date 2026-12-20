@@ -962,7 +962,7 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }, onKey: (kid: string
         // docs/agent-sign-in.md: sign-in, terms and consent events go in the key's history
         for (const [kind, det] of signinHistory(seen.signin, site, recipe.domains ?? [])) {
           if (kind === "account") res.notes = [...(res.notes ?? []), `${site}: ${det}`];
-          await fl.addEvent(res.key_id, kind, det);
+          await fl.addEventBeforeMint(res.key_id, kind, det); // they happened before the create click
         }
       } catch (x) {
         h.log(`${site}: bookkeeping after the get of ${res.key_id} failed (${(x as Error)?.name ?? "Error"})`);
@@ -974,10 +974,10 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }, onKey: (kid: string
       }
     }
     if (mintApprovedBy && res.key_id) { // docs/settings.md: the setting that approved the new key, in its history
-      await fl.addEvent(res.key_id, "mint approved by setting", `(${mintApprovedBy})`).catch(() => {});
+      await fl.addEventBeforeMint(res.key_id, "mint approved by setting", `(${mintApprovedBy})`).catch(() => {});
     }
     if (mintAnswered && res.key_id) { // who said yes for this key: the terminal, or --yes with none (user or agent)
-      await fl.addEvent(res.key_id, ...answerEvent("mint", mintAnswered)).catch(() => {});
+      await fl.addEventBeforeMint(res.key_id, ...answerEvent("mint", mintAnswered)).catch(() => {});
     }
     for (const k of Object.keys(seen)) delete seen[k];
     if (creatorRun) res.notes = [...(res.notes ?? []), CREATOR_NOTE];
