@@ -2264,10 +2264,10 @@
       "domains": [
         "theirstack.com"
       ],
-      "reviewed": "2026-12-19",
+      "reviewed": "2026-12-20",
       "evidence": [
         "https://api.theirstack.com",
-        "recipes/theirstack.json (docs-only; not yet replayed)"
+        "recipes/theirstack.json (minted 2026-12-20: Google sign-up, key, check valid, revoke)"
       ]
     },
     "edgee": {

@@ -5483,13 +5483,18 @@
       ],
       "blockers": [],
       "humanSteps": [
-        "Stay signed in to Google in the paired Chrome. Not yet proven by a Keystand run."
+        "Stay signed in to Google in the paired Chrome."
       ],
       "checked": [
         {
           "by": "live-run",
           "date": "2026-12-19",
           "result": "Muse signed up or signed in with Google, made a key and deleted it; Keystand has not run it end to end"
+        },
+        {
+          "by": "live-run",
+          "date": "2026-12-20",
+          "result": "Keystand (1.0.65 rehearsal, local recipe) signed up with Google, made an API key (Expires: Never), check valid, and revoked it"
         }
       ]
     },
