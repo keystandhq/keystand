@@ -6028,6 +6028,26 @@
           "result": "Keystand (1.0.65 rehearsal, local recipe, account that already had a workspace) signed in with Google, opened the workspace from 'Your workspaces', made a personal API key and deleted it"
         }
       ]
+    },
+    "kernel": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to Google in the paired Chrome."
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-20",
+          "result": "Keystand (1.0.65 rehearsal, local recipe) signed up with Google, made an API key (identity federation panel: Continue with an API key) and deleted it"
+        }
+      ]
     }
   }
 }

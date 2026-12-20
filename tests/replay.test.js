@@ -103,6 +103,10 @@ const MOCK_GAPS = {
     "the Name field is found inside the create dialog ([role=dialog] input[name=api-key-name]) that the opener draws; the mock builds no dialog, so the fill sees only a decoy (the real run on 1.0.62 covers it)",
   currents:
     "a new account's optional Create Organization steps (menus whose items the mock draws as decoys), then the organization menu found only by its place in the sidebar (no text); the mock builds neither (the live run on 1.0.61 covers it)",
+  dovetail:
+    "a new workspace's optional setup form (drawn Select… menus and their options, Save and continue) and an optional link found by where it leads (a[href$=\"/user/account\"]); the mock draws no such pages (the real run on 1.0.65 covers it)",
+  kernel:
+    "an optional identity-federation panel (Continue with an API key) and the name field inside the create dialog ([role=dialog] input#key-name) that the opener draws; the mock builds no dialog (the real run on 1.0.65 covers it)",
   laminar:
     "the recipe starts with optional first-run steps (project name, Continue, Skip for now) that the mock builds no page for (the live runs cover it)",
   "trigger-dev":

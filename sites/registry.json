@@ -2533,6 +2533,16 @@
         "https://developers.dovetail.com/docs/authorization",
         "recipes/dovetail.json (key made and revoked in a 1.0.65 rehearsal, 2026-12-20)"
       ]
+    },
+    "kernel": {
+      "domains": [
+        "onkernel.com"
+      ],
+      "reviewed": "2026-12-20",
+      "evidence": [
+        "https://www.kernel.sh/docs/info/api-keys",
+        "recipes/kernel.json (key made and revoked in a 1.0.65 rehearsal)"
+      ]
     }
   }
 }
