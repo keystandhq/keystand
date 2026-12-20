@@ -2461,6 +2461,16 @@
         "https://docs.currents.dev/api/get-started/authentication",
         "recipe draft (2026-12-20): keys made on a new account; patterns/currents.json added so they can be stored"
       ]
+    },
+    "llmgateway": {
+      "domains": [
+        "llmgateway.io"
+      ],
+      "reviewed": "2026-12-20",
+      "evidence": [
+        "https://docs.llmgateway.io",
+        "recipes/llmgateway.json (key made and revoked in a 1.0.60 rehearsal)"
+      ]
     }
   }
 }
