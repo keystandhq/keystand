@@ -140,3 +140,20 @@ Deno.test("a row's text is ours only with our name whole in it", () => {
   // row text that doesn't name the key is a plain match, as before
   assertEquals(rowTextIs("production ends wXyZ", "ends wXyZ", n), true);
 });
+
+// Extension spot check 2026-12-21: Honeycomb's list is three clicks from its keysPage (the site's front door); the
+// extension's get pinned no row (div list), the revoke opened keysPage, landed on an onboarding picker and said "Key list
+// didn't load". The simple finder picks the row wherever the list is, so the rehearsal's list is opened for it too.
+Deno.test("simple finder: an unpinned made key opens the list its rehearsal found the row on; keysPage the fallback", () => {
+  const e = key({ labelGenerated: false }); // a --label key: no name-alone pin, no siteRecord
+  assertEquals(nameAlonePin(e), false);
+  const [args, , problem] = revokeJobArgs(e, recipe, null, true);
+  assertEquals(problem, null);
+  assertEquals(args?.url, LIST);
+  assertEquals(args?.fallbackUrl, recipe.keysPage);
+  // a rehearsal that did not find the row, or a list off the domains: keysPage, as before
+  assertEquals(revokeJobArgs(key({ labelGenerated: false, rehearsal: { found: false, listUrl: LIST } }), recipe, null, true)[0]?.url, recipe.keysPage);
+  assertEquals(revokeJobArgs(key({ labelGenerated: false, rehearsal: { found: true, listUrl: "https://evil.test/keys" } }), recipe, null, true)[0]?.url, recipe.keysPage);
+  // the strict (non-simple) path is unchanged: no pin, no rehearsal list
+  assertEquals(revokeJobArgs(e, recipe)[0]?.url ?? recipe.keysPage, recipe.keysPage);
+});

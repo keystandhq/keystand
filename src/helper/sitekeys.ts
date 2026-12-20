@@ -380,8 +380,15 @@ export function revokeJobArgs(
   // A key pinned by the create response alone (no diff, so no siteRecord.listUrl) still has the list the rehearsal found
   // its row on right after the mint: Dovetail's list is on a per-workspace subdomain that keysPage reaches only through a
   // chooser naming the workspace. Opening it is navigation only; the finder still picks the row.
+  // The simple finder (docs/revoke-simple.md) picks the row itself wherever the list is, so the list the rehearsal saw our
+  // row on is opened for it too when nothing pinned the key: Honeycomb's list is three clicks from its keysPage (the
+  // site's front door), and the extension's revoke opened keysPage and found no list (spot check 2026-12-21).
   const seenList = e.rehearsal?.found === true ? e.rehearsal.listUrl : null;
-  const listUrl = listUrlOf(e.siteRecord?.listUrl ?? (nameAlonePin(e) || e.siteRecord ? seenList : null), recipe, key);
+  const listUrl = listUrlOf(
+    e.siteRecord?.listUrl ?? (simple || nameAlonePin(e) || e.siteRecord ? seenList : null),
+    recipe,
+    key,
+  );
   if (revokeUnsupportedOf(recipe)) return [null, null, "this site's keys cannot be revoked here"]; // never a job
   if (!recipe?.revoke || !(listUrl || recipe.keysPage)) {
     return [null, null, "recipe doesn't know how to revoke on this site yet"];

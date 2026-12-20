@@ -2073,6 +2073,66 @@ async function listKeyRows(opts) {
     );
     for (const el of cands) if (!cands.some((o) => o !== el && el.contains(o))) found.push([el, null]);
   }
+  // A list built from plain divs (GlitchTip's gt-list-row, Honeycomb's key cards) has no row element and, when the rows
+  // show no mask, no row at all here: the revoke said "Key list didn't load" with our row on the page (extension spot
+  // check 2026-12-21; Playwright passed both). The Playwright runner's rule (src/playwright/revoke.ts readRows), mirrored:
+  // the row is the nearest box around one of the recipe's row buttons (rowButton / rowButtonSelector) that says anything
+  // besides the button and holds that one button; when our key's name is one box further out, on the same line as the
+  // button (or the button's aria-label is "Delete <our name>"), that wider box, if it still holds one button. Only while
+  // no table or grid row is shown, never inside a dialog. A box around two such buttons is the list, never a row.
+  const rowBox = opts && (opts.rowBox ||
+    (opts.click && { button: [].concat(opts.click.text || [])[0], selector: opts.click.selector, ours: opts.click.name }) ||
+    (opts.finder && { button: opts.finder.button, selector: opts.finder.selector, ours: opts.finder.name }));
+  if (
+    !found.length && rowBox && (rowBox.button || rowBox.selector) &&
+    ![...document.querySelectorAll("tbody > tr, [role=row]")].some(visible)
+  ) {
+    const button = String(rowBox.button || "").toLowerCase();
+    const ours = String(rowBox.ours || "").replace(/\s+/g, "");
+    let picked = [];
+    if (rowBox.selector) {
+      try {
+        picked = [...document.querySelectorAll(rowBox.selector)];
+      } catch (_) {}
+    } else if (button) {
+      picked = [...document.querySelectorAll("button, [role=button]")].filter((b) =>
+        `${b.getAttribute("aria-label") || ""} ${b.innerText || ""}`.toLowerCase().includes(button)
+      );
+    }
+    const shown = picked.filter((b) => visible(b) && !b.closest("[role=dialog], [role=alertdialog], dialog"));
+    const btns = shown.filter((b) =>
+      b.tagName === "BUTTON" || b.getAttribute("role") !== "button" || !shown.some((o) => o !== b && b.contains(o))
+    );
+    const bare = (e) => String(e.innerText || "").replace(/\s+/g, "");
+    const one = (e) => btns.filter((x) => e.contains(x)).length === 1;
+    const plain = (t) => String(t || "").replace(/["'“”‘’`\s]/g, "");
+    const verbs = ["delete", "revoke", "remove"].flatMap((v) =>
+      ["", "key", "apikey", "token", "apitoken", "accesstoken"].map((k) => v + k)
+    );
+    const boxes = [];
+    for (const b of btns) {
+      let el = b.parentElement;
+      while (el && el !== document.body && bare(el) === bare(b)) el = el.parentElement;
+      if (!el || el === document.body || !one(el)) continue;
+      if (ours && !bare(el).includes(ours)) {
+        let wide = el;
+        while (wide && wide !== document.body && !bare(wide).includes(ours)) wide = wide.parentElement;
+        if (wide && wide !== document.body && one(wide)) {
+          const named = [...wide.querySelectorAll("*")].filter((e) =>
+            visible(e) && bare(e).includes(ours) && ![...e.children].some((c) => bare(c).includes(ours))
+          );
+          const r = b.getBoundingClientRect();
+          const says = verbs.some((v) => plain(b.getAttribute("aria-label")).toLowerCase() === v + plain(ours).toLowerCase());
+          if (
+            named.length === 1 &&
+            (says || named[0].getBoundingClientRect().top < r.bottom && named[0].getBoundingClientRect().bottom > r.top)
+          ) el = wide;
+        }
+      }
+      if (!boxes.includes(el) && !inDialog(el)) boxes.push(el);
+    }
+    for (const el of boxes) if (!boxes.some((o) => o !== el && el.contains(o))) found.push([el, null]);
+  }
   // A responsive table can hide its masked-key column below a window width (Groq: `hidden lg:table-cell`, under 1024px):
   // the cell is still the site's own display of the key, only not drawn. When the row shows no mask, the row's one
   // hidden cell that holds exactly one mask is its display (the same display a wide window shows). Never from more

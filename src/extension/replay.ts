@@ -88,9 +88,12 @@ export {
   revokeLinkOk,
   subjectOk,
 };
+// the Playwright runner's rehearsal after a mint (run.ts rehearse): is our new key's row on this page? Clicks nothing
+import { findKeyRowInPage } from "../playwright/row_finder_page.ts";
 
 export {
   base64SecretOk,
+  findKeyRowInPage,
   checkVarsFromRecipe,
   idPartPage,
   idTokensOf,

@@ -2021,6 +2021,8 @@ async function runRecipeV1(site, recipe, opts, onMint) {
   }
   if (!found) throw new RunError("bad-recipe", "Recipe has no readKey step");
   const checkVars = await readCheckVarsIn(tab.id, recipe);
+  // before the "after" picture may open keysPage: is our new key's row on the page the run ended on?
+  const rehearsal = await rehearseRow(tab.id, opts.label, domains);
   // "After" picture: the row that wasn't there before (on the same page) is the key we just made.
   const after = await afterRowsOrList(tab.id, befores, mintPage, recipe, domains);
   const newRows = after ? (existingKeyRun(recipe) ? existingRowOf(after.rows) : newRowsOf(after.prev, after.rows)) : [];
@@ -2038,7 +2040,7 @@ async function runRecipeV1(site, recipe, opts, onMint) {
   jobTabs.delete(tab.id);
   leavingTab(tab.id);
   await chrome.tabs.remove(tab.id).catch(() => {});
-  return { key: found, ...(idPart ? { idPart } : {}), ...(checkVars ? { checkVars } : {}), account, newRows, sawBefore: !!after, rowDisplays, listUrl, signin: opts.signinLog || [] };
+  return { key: found, ...(idPart ? { idPart } : {}), ...(checkVars ? { checkVars } : {}), account, newRows, sawBefore: !!after, rowDisplays, listUrl, ...(rehearsal ? { rehearsal } : {}), signin: opts.signinLog || [] };
 }
 
 // ---------- ENGINE 6: recipe format v2 ----------
@@ -2459,6 +2461,8 @@ async function runRecipeV2(site, recipe, opts, onMint) {
   }
   if (!found) throw new RunError("bad-recipe", "Recipe has no keystand.readKey step");
   const checkVars = await readCheckVarsIn(tab.id, recipe);
+  // before the "after" picture may open keysPage: is our new key's row on the page the run ended on?
+  const rehearsal = await rehearseRow(tab.id, opts.label, domains);
   // "After" picture: the row that wasn't there before (on the same page) is the key we just made.
   const after = await afterRowsOrList(tab.id, befores, mintPage, recipe, domains);
   const newRows = after ? (existingKeyRun(recipe) ? existingRowOf(after.rows) : newRowsOf(after.prev, after.rows)) : [];
@@ -2474,7 +2478,7 @@ async function runRecipeV2(site, recipe, opts, onMint) {
   jobTabs.delete(tab.id);
   leavingTab(tab.id);
   await chrome.tabs.remove(tab.id).catch(() => {});
-  return { key: found, ...(idPart ? { idPart } : {}), ...(checkVars ? { checkVars } : {}), account, newRows, sawBefore: !!after, rowDisplays, listUrl, signin: opts.signinLog || [] };
+  return { key: found, ...(idPart ? { idPart } : {}), ...(checkVars ? { checkVars } : {}), account, newRows, sawBefore: !!after, rowDisplays, listUrl, ...(rehearsal ? { rehearsal } : {}), signin: opts.signinLog || [] };
 }
 
 // Canary for v2 (keystand recipe test): replay up to, not including, the mint click (located, not clicked).
@@ -2604,11 +2608,11 @@ async function probeSite(recipe, timeout = 30000) {
 
 // Key tables often render row by row after load. Wait until the list is non-empty and its size
 // hasn't changed for a moment, so "exactly one row matches" isn't judged on a half-drawn table.
-async function stableRows(tabId, timeout) {
+async function stableRows(tabId, timeout, opts) {
   const t0 = Date.now();
   let last = null, same = 0, firstSeen = 0;
   while (Date.now() - t0 < timeout) {
-    const r = await inPage(tabId, listKeyRows).catch(() => null);
+    const r = await inPage(tabId, listKeyRows, opts).catch(() => null);
     const n = r && r.length ? r.length : 0;
     if (n && !firstSeen) firstSeen = Date.now();
     // Tables often paint a first row (or a skeleton) before the rest: need the count steady for ~2 s
@@ -2617,7 +2621,7 @@ async function stableRows(tabId, timeout) {
     last = n;
     await sleep(500);
   }
-  return last ? await inPage(tabId, listKeyRows).catch(() => null) : null;
+  return last ? await inPage(tabId, listKeyRows, opts).catch(() => null) : null;
 }
 
 // Drive rowclick: a button in the one row the id names. The id is first an attribute id (the site key ID); when no row
@@ -2728,6 +2732,25 @@ async function afterRowsOrList(tabId, befores, mintPage, recipe, domains) {
   const now = await chrome.tabs.get(tabId).catch(() => null);
   if (!now || !onDomain(now.url, domains) || onLoginPage(now.url, recipe)) return null;
   return afterRows(tabId, befores, mintPage, 15000);
+}
+
+// The Playwright runner's rehearsal after a mint (src/playwright/run.ts rehearse, the same in-page finder
+// src/playwright/row_finder_page.ts, bundled as KR6.findKeyRowInPage): is the row of the key just made, by its name, on
+// the page the run ended on? {found, url} for the helper, which keeps the url as the list a revoke opens
+// (sitekeys.ts listUrlOf: https, the recipe's domains, no query). Clicks nothing; looked at three times, 800 ms apart.
+// Honeycomb's list is three clicks from its keysPage (the site's front door, which sends a team to an onboarding
+// picker): without this the extension's revoke opened keysPage and said "Key list didn't load" (spot check 2026-12-21).
+async function rehearseRow(tabId, label, domains) {
+  if (typeof label !== "string" || label.length < 4 || !KR6.findKeyRowInPage) return null;
+  let url = "";
+  for (let i = 0; i < 3; i++) {
+    url = await chrome.tabs.get(tabId).then((t) => String(t.url || "")).catch(() => "");
+    if (!onDomain(url, domains)) return null;
+    const r = await inPage(tabId, KR6.findKeyRowInPage, [label, {}]).catch(() => null);
+    if (r && r.ok) return { found: true, url };
+    if (i < 2) await sleep(800);
+  }
+  return { found: false, url };
 }
 
 // The "after" picture: the key list once a row that wasn't in the "before" list is on it and the list's size holds
@@ -3134,7 +3157,9 @@ async function handleJob(job, opt = {}) {
         const listUrl = openVia.length ? (await tabUrl()) || a.url : a.url;
         // 20 s: a keys list on a slow app (Deepgram's, Airtable's: Windows run 2026-12-15) drew its first row after ~8 s
         // and the revoke gave up; waiting clicks nothing.
-        const ready = await stableRows(t.id, 20000);
+        // a list of plain divs is read by the boxes around the recipe's row control, as Playwright's readRows (rowBox)
+        const rowBoxArg = { rowBox: { button: [].concat(rowCtlText || [])[0] || "", selector: rowCtlSel || "", ours: a.name || "" } };
+        const ready = await stableRows(t.id, 20000, rowBoxArg);
         // An empty list that says so in words ("No API keys") is a list with nothing of ours on it: already gone (twice, a
         // beat apart). A list that drew nothing is not that.
         const goneAnswer = async (why, by = "finder") => {
@@ -3235,7 +3260,7 @@ async function handleJob(job, opt = {}) {
         const confirmText = a.confirmButton || a.confirm;
         if (pageMode && (!confirmText || a.menuItem || a.nativeConfirm)) throw new RunError("revoke-refused", "Refused to revoke: a page-mode revoke needs a confirmButton and no menu or native confirm", where);
         // What the list shows before anything is pressed: the proof afterwards is judged against it.
-        const rowsBefore = await inPage(t.id, listKeyRows).catch(() => null);
+        const rowsBefore = await inPage(t.id, listKeyRows, rowBoxArg).catch(() => null);
         const emptyBefore = await inPage(t.id, emptyListMessages).catch(() => null);
         const known = simple ? { siteKeyId: a.siteKeyId || null, display: a.display || null, name: a.name || null } : null;
         const finderArg = simple ? { finder: { ...known, button: [].concat(rowCtlText || [])[0] || "", selector: rowCtlSel || "", goneStatus } } : null;
@@ -3481,7 +3506,7 @@ async function handleJob(job, opt = {}) {
           await waitLoaded(t.id).catch(() => {});
           await onSite();
           if (openVia.length) await pressOpenVia(8, 1500);
-          await stableRows(t.id, 10000).catch(() => {});
+          await stableRows(t.id, 10000, rowBoxArg).catch(() => {});
         }
         if (multi) {
           let pressed = 0;
@@ -3535,7 +3560,7 @@ async function handleJob(job, opt = {}) {
           await waitLoaded(t.id).catch(() => {});
           await onSite();
           if (openVia.length) await pressOpenVia(8, 1500);
-          await stableRows(t.id, 10000).catch(() => {});
+          await stableRows(t.id, 10000, rowBoxArg).catch(() => {});
         }
         await sleep(800);
         // one press inside what our press opened, chosen by an in-page check of revoke_page.ts that tags it (`mark`):
@@ -3654,7 +3679,7 @@ async function handleJob(job, opt = {}) {
           if (!onDomain(await tabUrl(), a.domains) || await inPage(t.id, looksLikeLogin).catch(() => true)) return null;
           // page mode: only the keys list itself proves a row gone (the confirm page, a result page or an error page has no rows either)
           if (pageMode && !sameList(await tabUrl())) return null;
-          const rows = await inPage(t.id, listKeyRows);
+          const rows = await inPage(t.id, listKeyRows, rowBoxArg);
           if (!Array.isArray(rows)) return null;
           const still = rows.filter(ours);
           if (still.length) return still.every((x) => /revoked|inactive|disabled|deleted/i.test(x.text)) ? { ok: true } : null;
@@ -3686,7 +3711,7 @@ async function handleJob(job, opt = {}) {
           if (auto && f.rows > 0 && Array.isArray(rowsBefore)) {
             const mine = (x) => !!a.name && squash(x.text).toLowerCase().includes(squash(a.name).toLowerCase());
             const others = rowsBefore.filter((x) => !mine(x) && x.text);
-            const now = await inPage(t.id, listKeyRows).catch(() => null);
+            const now = await inPage(t.id, listKeyRows, rowBoxArg).catch(() => null);
             if (others.length && Array.isArray(now) && now.some((x) => others.some((o) => o.text === x.text))) return { ok: true };
           }
           const m = await inPage(t.id, emptyListMessages).catch(() => null);
@@ -3707,7 +3732,7 @@ async function handleJob(job, opt = {}) {
           await sleep(500);
           await waitLoaded(t.id).catch(() => {});
           if (openVia.length) { await onSite(); await pressOpenVia(8, 1500); }
-          await stableRows(t.id, 10000).catch(() => {});
+          await stableRows(t.id, 10000, rowBoxArg).catch(() => {});
           gone = await proof();
         }
         if (!gone && confirmUncertain) throw new RunError("step-failed", confirmUncertain + " — and the keys list doesn't prove the row is gone", where);

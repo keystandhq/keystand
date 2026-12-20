@@ -102,6 +102,7 @@ export const TARGETS: [string, string, string[], string | null][] = [
     "revokeLinkOk",
     "subjectOk",
     "readCheckVars",
+    "findKeyRowInPage",
     "idPartPage",
     "idTokensOf",
     "idTokensPage",
