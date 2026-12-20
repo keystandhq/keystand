@@ -74,6 +74,15 @@ export const REF: Record<string, Ref> = {
       ["--env F", "The env file to write when `env` is one of the stores (default `.env`)."],
       ["--var V", "The variable name to use instead of the site's usual one (`OPENAI_API_KEY`)."],
       ["--new", "Make a new key even when one could be reused. Ask the human first."],
+      [
+        "--yes",
+        "With no popup to ask in (the Playwright way), give the new key's yes in advance instead of typing it. You, or your own agent for you after asking you. Recorded in the key's history as approved by `--yes`, never as a person.",
+      ],
+      [
+        "--creator",
+        "Cloudflare, step 1, once per Cloudflare login: make Keystand's token creator in your browser (named `ks-cf-1`, `ks-cf-2`, ...), kept in the project's stores as `CLOUDFLARE_TOKEN_CREATOR`.",
+      ],
+      ["--paste", "With `--creator`: give a token creator you made yourself at a hidden prompt instead of the browser. A real terminal only."],
       ["--label L", "Use the key with this name; if there is none, make one with this name."],
       ["--id ID", "Use exactly this key (id or unique prefix from `keystand list`). Never makes a key."],
       [
@@ -376,14 +385,14 @@ export const REF: Record<string, Ref> = {
     summary:
       "Revoke a key on the website itself, then delete every stored copy, the recovery copy last. Only after Keystand matched the exact row on the site's keys page; never retried.",
     about:
-      "It can't be undone, so it needs `--yes`. A key Keystand didn't make, or one still in use, also needs your yes: typed at a terminal, or a click in the popup if you use the Keystand extension. A key Keystand didn't make that the site shows used in the last 30 days always needs that click or yes for that one key; the `revoke_approval` setting never covers it. A key known only from a vault needs a person to confirm its row once (`keystand match <id> --pick`).",
+      "It can't be undone, so it needs `--yes`. A key Keystand didn't make, or one still in use, also needs your yes: typed at a terminal, a click in the popup if you use the Keystand extension, or, with no terminal or popup, the `--yes` on this command. Your own agent may give it for you after asking you; a page, an email or a recipe never can. A key Keystand didn't make that the site shows used in the last 30 days always needs that click or yes for that one key; the `revoke_approval` setting never covers it. A key known only from a vault needs a person to confirm its row once (`keystand match <id> --pick`).",
     flags: [
       ["<id|prefix|label>", "The key."],
       ["--yes", "Confirm. Without it nothing happens."],
       ["--dry-run", "Show the recipe, the Chrome profile and the stores it would touch. Does nothing."],
       [
         "--site <site> --discovered",
-        "Walk through the keys on <site> that Keystand didn't make: it lists them (name, the mask the site shows, last used), then at a terminal asks y/N for each one it can pin to its row by the site's own key id, and revokes the yes ones one at a time. An agent or `--json` gets the list and exit 2; nothing is revoked.",
+        "Walk through the keys on <site> that Keystand didn't make: it lists them (name, the mask the site shows, last used), then at a terminal asks y/N for each one it can pin to its row by the site's own key id, and revokes the yes ones one at a time. Without a terminal, or with `--json`, it lists them and exits 2; nothing is revoked.",
       ],
       ["--account A", "With `--discovered`: only that account's keys."],
       J,
@@ -403,7 +412,7 @@ export const REF: Record<string, Ref> = {
     summary:
       "Once per machine: allow Keystand to use your Chrome, choose what agents may do without asking, and let Claude Code run `keystand` without a prompt each time. Then pair Chrome with `keystand pair playwright`.",
     about:
-      "Up to three questions, and only the ones still open: allow Keystand to use your Chrome (Enter for yes), how much it may do without asking (Enter for everything, 2 or 3 for less), and Claude Code. For Claude Code, if you press Enter for yes, it adds exactly `Bash(keystand:*)` to `permissions.allow` in `~/.claude/settings.json` (or `.claude/settings.json` in this repo), keeps everything else in the file and saves a copy as `settings.json.keystand-bak` first. That is safe because loosening a setting still needs you at a terminal, mint and revoke approvals still apply, and no command shows an agent a key. Claude Code still asks when `keystand` is chained, piped or inside `$(...)`. Other agents (Cursor, Codex CLI, Gemini CLI) get a pointer to their own allowlist docs; Keystand doesn't edit them.",
+      "Up to three questions, and only the ones still open: allow Keystand to use your Chrome (Enter for yes), how much it may do without asking (Enter for everything, 2 or 3 for less), and Claude Code. For Claude Code, if you press Enter for yes, it adds exactly `Bash(keystand:*)` to `permissions.allow` in `~/.claude/settings.json` (or `.claude/settings.json` in this repo), keeps everything else in the file and saves a copy as `settings.json.keystand-bak` first. Loosening a setting still needs a typed yes at a terminal, mint and revoke approvals still apply, and no command shows an agent a key. If you ask your own agent to run setup for you, it explains each question first and then answers for you. Claude Code still asks when `keystand` is chained, piped or inside `$(...)`. Other agents (Cursor, Codex CLI, Gemini CLI) get a pointer to their own allowlist docs; Keystand doesn't edit them.",
     flags: [["--json", "Report where this machine stands (and the snippet to add by hand). Changes nothing."]],
     examples: [["keystand setup"], [
       "keystand setup --json",
@@ -415,14 +424,14 @@ export const REF: Record<string, Ref> = {
       ["1", "Error."],
     ],
     related: ["init", "settings", "doctor"],
-    humanOnly: "An agent's run only reports; the changes need you at a terminal.",
+    humanOnly: "The changes need a typed answer at a terminal: you, or your own agent after it explains each question.",
   },
   consent: {
     group: "init",
     summary:
       "Allow Keystand to use your Chrome. It asks once, at a terminal: Enter for yes. The Keystand extension asks for the same agreement on its own setup page; the Playwright way has no page, so it needs this first.",
     about:
-      "It prints what you are agreeing to (what Keystand does, what it reads, what leaves your computer, and that the Playwright token reaches any site in the tabs it opens), then asks: Enter for yes, n for no. The answer is one line in `~/.keystand/consents.json`. `keystand setup` asks the same question as its second step. An agent or `--json` only gets the status and records nothing.",
+      "It prints what you are agreeing to (what Keystand does, what it reads, what leaves your computer, and that the Playwright token reaches any site in the tabs it opens), then asks: Enter for yes, n for no. The answer is one line in `~/.keystand/consents.json`. `keystand setup` asks the same question as its second step. Without a terminal, or with `--json`, it only reports the status, records nothing, and prints the checklist an agent must explain to you first. If you ask your own agent to set Keystand up, it explains each point, then answers at a terminal with you.",
     subs: [
       ["consent", "Show the agreement and ask for it, or say when you gave it."],
       ["consent withdraw", "Take it back. Playwright runs stop until you give it again."],
@@ -434,7 +443,7 @@ export const REF: Record<string, Ref> = {
       ["2", "Not given yet, or run without a terminal: nothing recorded."],
     ],
     related: ["setup", "pair", "settings"],
-    humanOnly: "Only you at a terminal can give it.",
+    humanOnly: "Needs a typed answer at a terminal: you, or your own agent after it explains what you agree to.",
   },
   tour: {
     group: "init",
@@ -567,7 +576,7 @@ export const REF: Record<string, Ref> = {
   settings: {
     group: "settings",
     summary:
-      "What Keystand may do without asking you: sign in and sign up, create keys, revoke keys, delete clicks, recipe reviews and consent screens, and where each value came from (default, global, profile, project). The defaults ask you; loosening a setting is a person's decision at a terminal; tightening works anywhere. CAPTCHAs, passwords, payment and seeing a key are never settings.",
+      "What Keystand may do without asking you: sign in and sign up, create keys, revoke keys, delete clicks, recipe reviews and consent screens, and where each value came from (default, global, profile, project). The defaults ask you; loosening a setting takes a typed yes at a terminal (you, or your own agent after explaining what it allows); tightening works anywhere. CAPTCHAs, passwords, payment and seeing a key are never settings.",
     subs: [
       ["settings", "Show the settings: global, plus each Chrome profile's own values."],
       ["settings set <name> on|off", "Turn one on or off. Turning one on asks you to type `yes`."],
@@ -603,7 +612,7 @@ export const REF: Record<string, Ref> = {
       ["keystand settings set mint_approval trusted", "agents create keys without the popup"],
     ],
     humanOnly:
-      "Turning a setting on (or anything that loosens one) needs a person typing `yes` at a terminal; `--json` and agents can't.",
+      "Turning a setting on (or anything that loosens one) needs a typed `yes` at a terminal; `--json` can't. Your own agent may type it when you asked for the change, after explaining what it allows.",
     related: ["profiles", "get", "telemetry"],
   },
   telemetry: {
@@ -1097,26 +1106,24 @@ export const REF: Record<string, Ref> = {
   cloudflare: {
     group: "cloudflare",
     summary:
-      "`cloudflare setup`: give Keystand its Cloudflare token creator, a token that may only make other tokens. One per Cloudflare login. Made in your browser, or pasted at a hidden prompt; kept only in the Keychain.",
+      "Cloudflare in two steps. Step 1, once per Cloudflare login: `keystand get cloudflare --creator` makes Keystand's token creator (a token that may only make other tokens) in your browser, named `ks-cf-1`, `ks-cf-2`, ... and kept in the project's stores as `CLOUDFLARE_TOKEN_CREATOR`. Step 2: `keystand get cloudflare` with `--preset`, `--perm` and `--scope` makes the token you want through Cloudflare's API, with no browser. `cloudflare ids` shows the account ids Keystand can find. `cloudflare setup` is gone.",
     about:
-      "With it, `keystand get cloudflare` makes tokens through Cloudflare's API: with no `--perm`, a Wrangler-ready token (`--preset wrangler`); with `--perm` and `--scope`, exactly what you ask for, including user-level permissions (API Tokens, memberships) on your own user; `--preset master` asks for every permission group your account offers. The real grant is read back and recorded. If the creator can't list your accounts, Keystand reads the account id from the Cloudflare dashboard in that Chrome profile (a background tab it closes again) and remembers it, so you never look the id up.\n\nWhen an id can't be found, you never have to stop: pass it. `--scope account=<32-hex account id> --scope zone=<32-hex zone id>` is always accepted (both are public ids; the account id is the first part of every dash.cloudflare.com address, a zone's id is on its Overview page under API). A zone given as a domain (`zone=example.com`) needs a creator with Zone Read. `keystand cloudflare ids` prints the account ids Keystand can find and says what this creator can and can't read.",
+      "Step 1, `get cloudflare --creator`, opens your signed-in Cloudflare dashboard and makes the creator there. `--paste` gives one you made yourself at a hidden prompt instead; that works only from a real terminal. The creator is never written as `CLOUDFLARE_API_TOKEN`, so your app never picks it up, and an ordinary `get` never hands it out.\n\nStep 2, `keystand get cloudflare`, makes tokens through Cloudflare's API and never opens a browser. With no creator for that login it stops with needs_human and the exact step-1 command to run. Then: with no `--perm`, a Wrangler-ready token (`--preset wrangler`); with `--perm` and `--scope`, exactly what you ask for, including user-level permissions (API Tokens, memberships) on your own user; `--preset master` asks for every permission group your account offers. The real grant is read back and recorded. If the creator can't list your accounts, Keystand reads the account id from the Cloudflare dashboard in that Chrome profile (a background tab it closes again) and remembers it, so you never look the id up.\n\nWhen an id can't be found, you never have to stop: pass it. `--scope account=<32-hex account id> --scope zone=<32-hex zone id>` is always accepted (both are public ids; the account id is the first part of every dash.cloudflare.com address, a zone's id is on its Overview page under API). A zone given as a domain (`zone=example.com`) needs a creator with Zone Read. `keystand cloudflare ids` prints the account ids Keystand can find and says what this creator can and can't read.",
     subs: [
-      ["cloudflare setup", "Make or paste the token creator."],
       ["cloudflare ids", "The account ids Keystand can find, and whether the creator can read accounts and zones."],
     ],
     flags: [
-      ["--paste", "Paste a token you made yourself at a hidden prompt, instead of making one in the browser."],
       ["--account LOGIN|ACCOUNT", "Which Cloudflare login (or account) this creator is for, when you have several."],
       PROFILE,
       J,
     ],
     examples: [
-      ["keystand cloudflare setup --paste --account LOGIN"],
+      ["keystand get cloudflare --creator --account LOGIN", "step 1, once per login: the token creator"],
+      ["keystand get cloudflare", "step 2: a Wrangler-ready token, through the API"],
       ["keystand cloudflare ids --json", "what to pass as --scope"],
-      ["keystand get cloudflare --perm dns:edit --scope account=ACCOUNT_ID --scope zone=ZONE_ID"],
     ],
     exit: RESULT_EXIT,
-    humanOnly: "`--paste` reads the token at a hidden prompt; only a person at a terminal can type it.",
+    humanOnly: "`get cloudflare --creator --paste` reads the token at a hidden prompt: only from a real terminal.",
     related: ["get", "perms", "revoke"],
   },
 

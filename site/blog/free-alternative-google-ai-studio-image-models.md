@@ -3,6 +3,8 @@ title: Free alternative to Google AI Studio image models: FLUX on Cloudflare
 date: 2026-12-17
 desc: I gave the same coffee shop to three Google image models and three FLUX models you can run for free on Cloudflare. Drag to compare.
 ---
+**Update, 2026-12-20:** since Keystand 1.1.0, `keystand cloudflare setup` is gone. The first time, run `keystand get cloudflare --creator` instead (add `--account` and the login's name if you have several), then the command below as before. See the [Cloudflare guide](/docs/guides/cloudflare/).
+
 Ok so Google makes awesome image models. They are called Nano Banana. I will never get over this.
 
 You get your Google AI Studio API key, you feel great, you try to make one (1) picture and you find out that none of the image models are on the free tier. Betrayal.

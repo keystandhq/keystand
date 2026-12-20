@@ -1,0 +1,65 @@
+{
+  "format": "keystand.page/1",
+  "site": "flagsmith",
+  "name": "Flagsmith",
+  "category": "devtools",
+  "what": "A feature flag tool for turning features on or off, segmenting users and adjusting app settings remotely.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "A feature flag tool for turning features on or off, segmenting users and adjusting app settings remotely.",
+      "Run `keystand get flagsmith` and Keystand opens Flagsmith's keys page in your own Chrome, creates a key and saves it as `FLAGSMITH_API_KEY` in your project's `.env` (or the vault you chose), so your agent never sees the value. Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you."
+    ],
+    "sources": [
+      "https://flagsmith.com/"
+    ],
+    "fetchedAt": "2026-12-20"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": null,
+      "free": null,
+      "cardRequired": null,
+      "paidWhen": null,
+      "paidFrom": null,
+      "summary": null
+    },
+    "source": "https://www.flagsmith.com/pricing",
+    "fetchedAt": null,
+    "confidence": "docs"
+  },
+  "faq": [
+    {
+      "q": "Is the Flagsmith API free?",
+      "a": "We have not checked Flagsmith's prices yet. See [Flagsmith's pricing page](https://www.flagsmith.com/pricing) for what is free today."
+    },
+    {
+      "q": "How long does it take to get a Flagsmith API key?",
+      "a": "Once you have an account, it is 6 short steps in the dashboard, or one command: `keystand get flagsmith`."
+    }
+  ],
+  "seo": {
+    "title": "Flagsmith API key: how to get one",
+    "description": "How to get a Flagsmith API key: 6 short steps in the Flagsmith dashboard, or one command with Keystand that saves it to your .env.",
+    "h1": "Flagsmith API key"
+  },
+  "steps": {
+    "value": [
+      "Sign in and open the [Flagsmith API keys page](https://app.flagsmith.com/organisation-settings?tab=keys).",
+      "Click **Create API Key**.",
+      "Enter a name for the key.",
+      "Click **Create**.",
+      "Copy the key while it is shown."
+    ],
+    "source": "keystand-recipe",
+    "fetchedAt": "2026-12-20",
+    "confidence": "recipe"
+  },
+  "related": [
+    "cursor",
+    "gitlab",
+    "e2b"
+  ],
+  "review": "pending",
+  "drafted": "claude from recipe + fetched homepage 2026-12-20"
+}

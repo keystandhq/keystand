@@ -404,9 +404,9 @@ export const GROUPS: Group[] = [
   {
     id: "cloudflare",
     nav: "cloudflare",
-    title: "Cloudflare: cloudflare setup",
+    title: "Cloudflare: cloudflare ids",
     intro:
-      "Cloudflare tokens are made through Cloudflare's own API, with exactly the permissions asked for. This sets that up.",
+      "Cloudflare tokens are made through Cloudflare's own API, with exactly the permissions asked for. Step 1 is `keystand get cloudflare --creator`; this shows the account ids it can use.",
   },
   {
     id: "facts",
@@ -816,12 +816,14 @@ ${pre(`<span class="t-dim">$</span> ${CLI} get groq --to op:vault=Dev\n<span cla
       desc:
         `Exactly what ${CLI} sends: one anonymous event per command (command, site, outcome, kinds of page seen, timings; no keys, accounts, URLs, IP or ID), and how to turn it off.`,
       body: () =>
-        `<p class="lede">The ${CLI} command-line tool sends a few anonymous usage events so we can see which sites and steps break. The Chrome extension sends nothing. Turn it off with <code>${CLI} settings set anonymous_telemetry off</code>. Separately, we count which recipes are requested, even with telemetry off, and we keep what you search for.</p>` +
+        `<p class="lede">The ${CLI} command-line tool sends one small anonymous event when a command finishes, so we can see which sites and steps break. The Chrome extension sends nothing anywhere but your own computer, and the background service sends no events. Turn it off with <code>${CLI} settings set anonymous_telemetry off</code>. Separately, we count which recipes are requested, even with telemetry off, and we keep what you search for.</p>` +
         mdSections("docs/telemetry.md", [
           "Turn it off",
           "What is sent",
           "How it is sent",
           "The server",
+          "Recipe requests",
+          "What people search for",
         ]) + from("docs/telemetry.md"),
     },
     {

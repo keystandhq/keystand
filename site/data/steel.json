@@ -1,0 +1,65 @@
+{
+  "format": "keystand.page/1",
+  "site": "steel",
+  "name": "Steel",
+  "category": "devtools",
+  "what": "Cloud-hosted, open-source browsers that AI agents can control to navigate sites, fill forms and extract content.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "Cloud-hosted, open-source browsers that AI agents can control to navigate sites, fill forms and extract content.",
+      "Run `keystand get steel` and Keystand opens Steel's keys page in your own Chrome, creates a key and saves it as `STEEL_API_KEY` in your project's `.env` (or the vault you chose), so your agent never sees the value. Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you."
+    ],
+    "sources": [
+      "https://steel.dev/"
+    ],
+    "fetchedAt": "2026-12-20"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": null,
+      "free": null,
+      "cardRequired": null,
+      "paidWhen": null,
+      "paidFrom": null,
+      "summary": null
+    },
+    "source": "https://steel.dev/pricing",
+    "fetchedAt": null,
+    "confidence": "docs"
+  },
+  "faq": [
+    {
+      "q": "Is the Steel API free?",
+      "a": "We have not checked Steel's prices yet. See [Steel's pricing page](https://steel.dev/pricing) for what is free today."
+    },
+    {
+      "q": "How long does it take to get a Steel API key?",
+      "a": "Once you have an account, it is 6 short steps in the dashboard, or one command: `keystand get steel`."
+    }
+  ],
+  "seo": {
+    "title": "Steel API key: how to get one",
+    "description": "How to get a Steel API key: 6 short steps in the Steel dashboard, or one command with Keystand that saves it to your .env.",
+    "h1": "Steel API key"
+  },
+  "steps": {
+    "value": [
+      "Sign in and open the [Steel API keys page](https://app.steel.dev/settings/api-keys).",
+      "Click **Create API key C**.",
+      "Enter a name for the key.",
+      "Click **Create API key**.",
+      "Copy the key while it is shown."
+    ],
+    "source": "keystand-recipe",
+    "fetchedAt": "2026-12-20",
+    "confidence": "recipe"
+  },
+  "related": [
+    "cursor",
+    "gitlab",
+    "e2b"
+  ],
+  "review": "pending",
+  "drafted": "claude from recipe + fetched homepage 2026-12-20"
+}

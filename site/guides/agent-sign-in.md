@@ -34,7 +34,7 @@ Each value is shown with where it came from: the default, your global config, a 
 `keystand setup` asks once, and Enter (yes) turns sign-in, sign-up, accepting terms, emailed codes and magic links on
 together: Keystand does the sign-up clicking for you, and stops only for passwords, CAPTCHAs, payment, phone codes,
 passkeys and real personal data. Until you run it, none of that is on. If one was turned off later (or you want to put
-one back), only you, at a terminal, can loosen a setting. The prompt says what it allows and for which profiles, and
+one back), loosening a setting takes a typed `yes` at a terminal. The prompt says what it allows and for which profiles, and
 only a typed `yes` applies it:
 
 ```
@@ -43,7 +43,8 @@ keystand settings set accept_terms on
 keystand settings set magic_links on
 ```
 
-An agent can't do this: `--json`, a script or an agent without a terminal is refused. Tightening works anywhere, so an
+`--json` and a script without a terminal are refused. If you ask your own agent to do it, it should first explain what
+the setting allows, then type the `yes` for you: it is your hands, so its yes is yours. Tightening works anywhere, so an
 agent may turn things off or narrow the providers:
 
 ```

@@ -1,0 +1,65 @@
+{
+  "format": "keystand.page/1",
+  "site": "naga",
+  "name": "NagaAI",
+  "category": "llm-inference",
+  "what": "A single API for chat, image, video and speech models from many labs, routed to a working provider.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "A single API for chat, image, video and speech models from many labs, routed to a working provider.",
+      "Run `keystand get naga` and Keystand opens NagaAI's keys page in your own Chrome, creates a key and saves it as `NAGA_API_KEY` in your project's `.env` (or the vault you chose), so your agent never sees the value. Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you."
+    ],
+    "sources": [
+      "https://naga.ac/"
+    ],
+    "fetchedAt": "2026-12-20"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": null,
+      "free": null,
+      "cardRequired": null,
+      "paidWhen": null,
+      "paidFrom": null,
+      "summary": null
+    },
+    "source": "https://naga.ac/pricing",
+    "fetchedAt": null,
+    "confidence": "docs"
+  },
+  "faq": [
+    {
+      "q": "Is the NagaAI API free?",
+      "a": "We have not checked NagaAI's prices yet. See [NagaAI's pricing page](https://naga.ac/pricing) for what is free today."
+    },
+    {
+      "q": "How long does it take to get a NagaAI API key?",
+      "a": "Once you have an account, it is 6 short steps in the dashboard, or one command: `keystand get naga`."
+    }
+  ],
+  "seo": {
+    "title": "NagaAI API key: how to get one",
+    "description": "How to get a NagaAI API key: 6 short steps in the NagaAI dashboard, or one command with Keystand that saves it to your .env.",
+    "h1": "NagaAI API key"
+  },
+  "steps": {
+    "value": [
+      "Sign in and open the [NagaAI API keys page](https://naga.ac/dashboard/workspaces/default/api-keys).",
+      "Click **Create API key**.",
+      "Enter a name for the key.",
+      "Click **Create**.",
+      "Copy the key while it is shown."
+    ],
+    "source": "keystand-recipe",
+    "fetchedAt": "2026-12-20",
+    "confidence": "recipe"
+  },
+  "related": [
+    "google-ai-studio",
+    "anthropic",
+    "tokenharbor"
+  ],
+  "review": "pending",
+  "drafted": "claude from recipe + fetched homepage 2026-12-20"
+}

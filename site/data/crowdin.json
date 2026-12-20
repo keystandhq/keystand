@@ -1,0 +1,65 @@
+{
+  "format": "keystand.page/1",
+  "site": "crowdin",
+  "name": "Crowdin Enterprise",
+  "category": "devtools",
+  "what": "A localization platform that keeps company knowledge in one place for translators and AI agents.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "A localization platform that keeps company knowledge in one place for translators and AI agents.",
+      "Run `keystand get crowdin` and Keystand opens Crowdin Enterprise's keys page in your own Chrome, creates a key and saves it as `CROWDIN_TOKEN` in your project's `.env` (or the vault you chose), so your agent never sees the value. Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you."
+    ],
+    "sources": [
+      "https://crowdin.com/"
+    ],
+    "fetchedAt": "2026-12-20"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": null,
+      "free": null,
+      "cardRequired": null,
+      "paidWhen": null,
+      "paidFrom": null,
+      "summary": null
+    },
+    "source": "https://crowdin.com/pricing",
+    "fetchedAt": null,
+    "confidence": "docs"
+  },
+  "faq": [
+    {
+      "q": "Is the Crowdin Enterprise API free?",
+      "a": "We have not checked Crowdin Enterprise's prices yet. See [Crowdin Enterprise's pricing page](https://crowdin.com/pricing) for what is free today."
+    },
+    {
+      "q": "How long does it take to get a Crowdin Enterprise API key?",
+      "a": "Once you have an account, it is 6 short steps in the dashboard, or one command: `keystand get crowdin`."
+    }
+  ],
+  "seo": {
+    "title": "Crowdin Enterprise API key: how to get one",
+    "description": "How to get a Crowdin Enterprise API key: 6 short steps in the Crowdin Enterprise dashboard, or one command with Keystand that saves it to your .env.",
+    "h1": "Crowdin Enterprise API key"
+  },
+  "steps": {
+    "value": [
+      "Sign in and open the [Crowdin Enterprise API keys page](https://crowdin.com/settings#api-key).",
+      "Click **New Token**.",
+      "Enter a name for the key.",
+      "Click **Create**.",
+      "Copy the key while it is shown."
+    ],
+    "source": "keystand-recipe",
+    "fetchedAt": "2026-12-20",
+    "confidence": "recipe"
+  },
+  "related": [
+    "cursor",
+    "gitlab",
+    "e2b"
+  ],
+  "review": "pending",
+  "drafted": "claude from recipe + fetched homepage 2026-12-20"
+}

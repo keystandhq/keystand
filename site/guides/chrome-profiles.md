@@ -73,7 +73,8 @@ keystand settings set magic_links on --profile PERSONAL_EMAIL
 keystand settings --profile WORK_EMAIL
 ```
 
-Tightening works anywhere. Loosening (the second line) asks you to type `yes` at a terminal; an agent can't. To make a
+Tightening works anywhere. Loosening (the second line) asks for a typed `yes` at a terminal; your own agent may type it when you asked for the
+change, after it explains what it allows. To make a
 profile follow the global value again:
 
 ```
