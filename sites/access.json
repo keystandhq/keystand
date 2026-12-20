@@ -5983,6 +5983,26 @@
           "result": "open source read: Google, GitHub, magic link and emailed code sign-in; Create your first organization (name), then Settings > API Keys > New API key (Label, scope All); delete from the row menu with a Delete API Key confirm. Not yet run: the key pattern ships first"
         }
       ]
+    },
+    "aiand": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to Google in the paired Chrome."
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-20",
+          "result": "Keystand (1.0.64 rehearsal, local recipe) signed up with Google, skipped the setup questions, accepted the Inference API Terms, made an API key and deleted it"
+        }
+      ]
     }
   }
 }

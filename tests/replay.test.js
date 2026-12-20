@@ -95,6 +95,8 @@ for (const name of H.RECORDINGS) {
 const RECIPES = path.join(__dirname, "..", "recipes");
 // Recipes learned live whose flows the generated mock can't model yet (tracked; the test still runs and reports).
 const MOCK_GAPS = {
+  aiand:
+    "optional setup steps (Skip Remaining Setup, the storage Continue, organization) and the Inference API Terms box and I agree before the create dialog; the mock draws no such screens or dialog (the real run on 1.0.64 covers it)",
   camb:
     "the Name field is found inside the create dialog ([role=dialog] input[name=api-key-name]) that the opener draws; the mock builds no dialog, so the fill sees only a decoy (the real run on 1.0.62 covers it)",
   currents:

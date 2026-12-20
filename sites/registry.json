@@ -2513,6 +2513,16 @@
         "https://github.com/agentset-ai/agentset (open source: key format in packages/api/src/services/api-key/create.ts)",
         "recipe draft (2026-12-20): patterns/agentset.json added so its keys (letters only) can be stored; not yet minted"
       ]
+    },
+    "aiand": {
+      "domains": [
+        "aiand.com"
+      ],
+      "reviewed": "2026-12-20",
+      "evidence": [
+        "https://docs.aiand.com/organizations/api-keys/",
+        "recipes/aiand.json (key made and revoked in a 1.0.64 rehearsal, 2026-12-20)"
+      ]
     }
   }
 }
