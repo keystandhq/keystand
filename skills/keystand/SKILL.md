@@ -162,9 +162,13 @@ Keystand knows which Chrome profile is signed in to which site, and as which sit
    is what the token really has. If `notes` say it got less than asked, tell the user.
 - For Wrangler (`wrangler deploy`, `dev`, KV/R2/D1/Pages/Queues): `keystand get cloudflare --json` with no `--perm`
   gives the broad `--preset wrangler` token and writes `CLOUDFLARE_ACCOUNT_ID` next to `CLOUDFLARE_API_TOKEN`.
-- `needs_human` with `then: keystand cloudflare setup`: Keystand has no token creator yet; ask the user to run `keystand cloudflare setup`
-  (it uses their logged-in browser or asks them to paste a token into a hidden prompt, never into the chat).
-- Never ask for `--label keystand-token-creator`: that is Keystand's own token for making tokens.
+- The first `keystand get cloudflare` for a Cloudflare login also makes Keystand's token creator, in the user's
+  logged-in browser (same approvals as any key; it goes only to the Keychain, never to you or `.env`), then makes your
+  token through the API in the same command. Later gets use the API only.
+- `needs_human` with `reason: cloudflare_creator_needed`: the browser couldn't make the creator; do what `human.action`
+  says, or ask the user to run `keystand get cloudflare --label keystand-token-creator --paste` themselves at a
+  terminal (a hidden prompt, never the chat). `--paste` from you is refused (`paste_needs_tty`).
+- `--label keystand-token-creator` only makes or checks Keystand's own token for making tokens; it never gives it out.
 - `keystand revoke <id> --yes` deletes the token at Cloudflare (ask first); `keystand perms <id> --verify` re-reads it.
 
 ## A whole repo (`keystand get`)

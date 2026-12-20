@@ -421,34 +421,12 @@ export async function cmdGet(c: Ctx, pos: string[], f: Flags, m: Multi): Promise
     throw x;
   }
   try {
-    if (
-      site === "cloudflare" &&
-      !["keystand-token-creator", "keyrack-token-creator", "keygal-token-creator"].includes(label ?? "")
-    ) {
-      const cf = await loadCloudflare();
-      if (cf) {
-        await freshen({ command: "get", site }, c.places);
-        return emitGet(
-          c,
-          await cf.runGet(fl, {
-            perms: m["--perm"] ?? [],
-            scope: m["--scope"] ?? [],
-            env: str(f, "--env") ?? ".env",
-            varName: str(f, "--var"),
-            isNew: !!f["--new"],
-            to: str(f, "--to"),
-            cwd: Deno.cwd(),
-            label,
-            keyId: kid,
-            format: str(f, "--format"),
-            account: str(f, "--account"), // one token creator per Cloudflare login
-            hints: [profile(f)],
-            preset: str(f, "--preset"), // no --perm and no --preset: the wrangler preset
-            detectAccounts: cloudflareDetector(c, profile(f)),
-          }),
-          asJson,
-        );
-      }
+    if (site === "cloudflare" && (await loadCloudflare())) {
+      // the only way to a Cloudflare token: the API, with the token creator made first when there is none for this
+      // login (the browser recipe, recovery store only); `--label keystand-token-creator` makes or checks it alone
+      await freshen({ command: "get", site }, c.places);
+      const { cloudflareGet } = await import("./port.ts");
+      return emitGet(c, await cloudflareGet(c, fl, f, m, { label, keyId: kid }), asJson);
     }
     if (!asJson) {
       const doing = `getting a ${site} key (checks the ledger first, then the browser; log in if Chrome asks)…`;

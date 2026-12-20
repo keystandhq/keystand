@@ -544,9 +544,11 @@ usage:
   keystand recipes | sites [test <site>|--all] | recipe test --all
   keystand recipe rm <site> | recipe submit <site> | recipe pull [--snapshot DIR]
   keystand recipe bundle [--out dist] [--include-drafts] [--version YYYYMMDDHHMM] [--commit SHA]
-  keystand cloudflare setup [--paste] [--account LOGIN|ACCOUNT] [--json]   the token creator (one per Cloudflare login)
+  keystand get cloudflare [--preset wrangler | --perm p] [--scope k=v] [--account LOGIN] [--paste]   no --perm: the wrangler preset (+ CLOUDFLARE_ACCOUNT_ID);
+                          no token creator for that login yet: makes it first in the browser (Keychain only), then the token through the API;
+                          --paste: a person at a terminal pastes the creator instead; --label keystand-token-creator: only the creator
   keystand cloudflare ids [--account LOGIN] [--json]   the account ids Keystand can find; what the creator can read; pass ids with --scope account=ID zone=ID
-  keystand get cloudflare [--preset wrangler | --perm p] [--scope k=v]   no --perm: the wrangler preset (+ CLOUDFLARE_ACCOUNT_ID)
+  keystand cloudflare setup   deprecated: runs get cloudflare --label keystand-token-creator
   keystand gmail          the Python build's Gmail-API commands are not ported: it points to signin --route email
   keystand learn start <site> [--start-url U] [--domains D] | learn mint <ref> [--prefix P] | learn finish [--env-var V]
   keystand learn test <site> [--done] | learn undo | learn show      (learning by recording)

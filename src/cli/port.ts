@@ -13,6 +13,7 @@ import { result } from "../core/result.ts";
 import { ConfigError } from "../core/config.ts";
 import { env } from "../core/compat.ts";
 import { closeFlow, flowFor } from "../helper/phase4.ts";
+import type { Flow } from "../helper/flow.ts";
 import { Secret } from "../helper/stores/base.ts";
 import { cloudflareDetector, emit, requestGet } from "./phase4.ts";
 import { call, cmdRecipeTest, type Ctx, HelperDown, loginLines, UsageError } from "./next.ts";
@@ -386,16 +387,81 @@ export async function readHidden(promptText: string): Promise<Secret | null> {
   return s ? new Secret(s) : null;
 }
 
-/** `keystand cloudflare setup [--paste] [--account LOGIN|ACCOUNT] [--json]`: give Keystand its Cloudflare token
- * creator, one per Cloudflare login. Made in the browser (the recipe; delivered only to the recovery store) or
- * pasted at a hidden prompt; verified, stored, its accounts recorded. */
+/** Can the Cloudflare token creator be pasted here? Only by a person at a terminal: stdin is one (an agent's pipe is
+ * never read for it). */
+export function canPromptHere(): boolean {
+  try {
+    return Deno.stdin.isTerminal();
+  } catch {
+    return false;
+  }
+}
+
+/** `keystand get cloudflare ...` (src/helper/apimint/cloudflare.ts getWithCreator): the requested token through the
+ * API; with no token creator for this Cloudflare login, the creator first (the browser recipe, delivered only to the
+ * recovery store; `--paste`: a person's hidden prompt), in the same command. `--label keystand-token-creator` makes
+ * or checks the creator alone. */
+export async function cloudflareGet(
+  c: Ctx,
+  fl: Flow,
+  f: Flags,
+  m: Record<string, string[]>,
+  o: { label: string | null; keyId: string | null },
+): Promise<Record<string, unknown>> {
+  const cf = await import("../helper/apimint/cloudflare.ts");
+  const account = str(f, "--account");
+  const prof = str(f, "--profile") ?? env("PROFILE") ?? null;
+  const rec = fl.cfg.recovery();
+  const browser = async () => {
+    if (!rec) return result("error", { site: "cloudflare", error: "no recovery store (Keychain / secret-tool)" });
+    return await requestGet(c, fl, cf.SITE, {
+      env: join(Deno.cwd(), ".env"),
+      var: cf.CREATOR_VAR,
+      to: rec, // the creator lives only in the recovery store (the helper enforces it too)
+      label: cf.CREATOR_LABEL,
+      profile: prof,
+      ...(account && account.includes("@") ? { account } : {}), // a login routes the Chrome profile
+    }, true);
+  };
+  return await cf.getWithCreator(fl, {
+    perms: m["--perm"] ?? [],
+    scope: m["--scope"] ?? [],
+    env: str(f, "--env") ?? ".env",
+    varName: str(f, "--var"),
+    isNew: !!f["--new"],
+    to: str(f, "--to"),
+    cwd: Deno.cwd(),
+    label: o.label,
+    keyId: o.keyId,
+    format: str(f, "--format"),
+    account, // one token creator per Cloudflare login
+    hints: [prof],
+    preset: str(f, "--preset"), // no --perm and no --preset: the wrangler preset
+    // a creator that can't list accounts: read the account id from dash.cloudflare.com in its Chrome profile
+    detectAccounts: cloudflareDetector(c, prof),
+    browser,
+    paste: !!f["--paste"],
+    canPrompt: canPromptHere(),
+    readToken: () => readHidden("Cloudflare token-creator token (hidden): "),
+    say: (msg: string) => c.err(`keystand: ${msg}`),
+  });
+}
+
+/** The deprecated `cloudflare setup` says this once, then runs the creator stage of `get cloudflare`. */
+export const SETUP_DEPRECATED =
+  "keystand: `cloudflare setup` is deprecated: use `keystand get cloudflare ...` (it makes " +
+  "the token creator first when there is none; `--label keystand-token-creator` makes or checks only the creator)";
+
+/** `keystand cloudflare setup [--paste] [--account LOGIN|ACCOUNT] [--json]` (deprecated alias of
+ * `keystand get cloudflare --label keystand-token-creator ...`) and `keystand cloudflare ids`. */
 export async function cmdCloudflare(c: Ctx, pos: string[], f: Flags): Promise<number> {
   if (pos[0] !== "setup" && pos[0] !== "ids") {
     throw new UsageError(
-      "cloudflare setup [--paste] [--account LOGIN|ACCOUNT] [--json] | cloudflare ids [--account LOGIN] [--json]",
+      "cloudflare ids [--account LOGIN] [--json] (the token creator: keystand get cloudflare ...)",
     );
   }
   const asJson = !!f["--json"];
+  if (pos[0] === "setup") c.err(SETUP_DEPRECATED);
   let fl;
   try {
     fl = await flowFor(c.home, { cwd: Deno.cwd(), places: c.places });
@@ -408,32 +474,12 @@ export async function cmdCloudflare(c: Ctx, pos: string[], f: Flags): Promise<nu
   try {
     const cf = await import("../helper/apimint/cloudflare.ts");
     const account = str(f, "--account");
-    const rec = fl.cfg.recovery();
-    const browser = async () => {
-      if (!rec) return result("error", { site: "cloudflare", error: "no recovery store (Keychain / secret-tool)" });
-      return await requestGet(c, fl, cf.SITE, {
-        env: join(Deno.cwd(), ".env"),
-        var: cf.CREATOR_VAR,
-        to: rec, // the creator lives only in the recovery store (the helper enforces it too)
-        label: cf.CREATOR_LABEL,
-        profile: str(f, "--profile") ?? env("PROFILE") ?? null,
-        ...(account && account.includes("@") ? { account } : {}), // a login routes the Chrome profile
-      }, true);
-    };
-    // a creator that can't list accounts: read the account id from dash.cloudflare.com in its Chrome profile
-    const detectAccounts = cloudflareDetector(c, str(f, "--profile") ?? env("PROFILE") ?? null);
     if (pos[0] === "ids") {
+      const detectAccounts = cloudflareDetector(c, str(f, "--profile") ?? env("PROFILE") ?? null);
       const acct = account && account.includes("@") ? account : undefined;
       return emit(c, await cf.cliIds(new cf.Cloudflare(fl, { detectAccounts, account: acct })), asJson);
     }
-    const res = await cf.cliSetup(new cf.Cloudflare(fl, { detectAccounts }), {
-      browser,
-      paste: !!f["--paste"],
-      account,
-      readToken: () => readHidden("Cloudflare token-creator token (hidden): "),
-      say: (m: string) => c.err(`keystand: ${m}`),
-    });
-    return emit(c, res, asJson);
+    return emit(c, await cloudflareGet(c, fl, f, {}, { label: cf.CREATOR_LABEL, keyId: null }), asJson);
   } finally {
     closeFlow(fl);
   }

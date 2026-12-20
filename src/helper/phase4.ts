@@ -457,7 +457,7 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }, onKey: (kid: string
     recipe = cr;
   }
   // The Cloudflare token creator goes only to the recovery store (Keychain / secret-tool), never to .env or another
-  // store, whoever asked for it (cloudflare setup, get --label keystand-token-creator, up, finish by hand).
+  // store, whoever asked for it (the creator stage of get cloudflare, up, finish by hand).
   const creatorRun = isCreatorRequest(site, b.label);
   if (creatorRun) b.var = CREATOR_VAR;
   const rvar = recipe.envVar;

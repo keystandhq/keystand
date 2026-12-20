@@ -230,7 +230,7 @@ Cloudflare tokens are made through Cloudflare's own API, not the dashboard form,
 ask for (`src/helper/apimint/cloudflare.ts`).
 
 ```
-keystand cloudflare setup [--paste] [--account <id>]   # once: Keystand's token creator (see below)
+keystand get cloudflare [--account <login>]          # the first time also makes Keystand's token creator (see below)
 keystand perms --known cloudflare [--json]           # what you can ask for: aliases + every live permission group
 keystand get cloudflare --perm r2:edit --scope bucket=media --label media-uploader [--json]
 keystand get cloudflare --perm dns:edit --scope zone=example.com,ttl=30d,ip=203.0.113.7
@@ -240,19 +240,21 @@ keystand check [<id>]                                # GET /user/tokens/verify w
 keystand revoke <id> --yes                           # DELETE /user/tokens/{id}, then every stored copy
 ```
 
-- **The token creator.** Creating tokens needs a token with User > API Tokens > Edit. `keystand cloudflare
-  setup`
-  first makes one in the browser (the `cloudflare` recipe: the dashboard's "Create additional tokens" template, i.e.
-  `keystand get cloudflare --label keystand-token-creator`); if that fails, or with `--paste`, it prints the steps and
-  reads the token from a hidden prompt (or stdin), verifies it with `/user/tokens/verify` and checks it can list
-  permission groups. It is stored in the recovery store (Keychain) and tracked in the ledger as site `cloudflare`, label
-  `keystand-token-creator`, perms `api_tokens:edit`. Every other `get cloudflare` goes to the API path, so the creator
-  is only ever handed out by `--label keystand-token-creator` or `--id`. Recommended additions to it: Account Settings
-  Read (so `account=<name>` works and a single account is found) and Zone Read (so `zone=<domain>` works); without them
-  pass ids (`account=<id>`, `zone=<zone id>`; `wrangler whoami` shows the account id). `keystand` (Deno) needs no ids:
-  when the creator can't list accounts, `cloudflare setup` and `get cloudflare` read the account id(s) from
-  dash.cloudflare.com (URL path and account switcher) in the creator's Chrome profile, through the helper (never a
-  snapshot), and record them on the creator (`cloudflare.accounts`), so later gets just work.
+- **The token creator.** Creating tokens needs a token with User > API Tokens > Edit. The first
+  `keystand get
+  cloudflare` for a Cloudflare login makes one in the browser (the `cloudflare` recipe: the dashboard's
+  "Create additional tokens" template), then mints the token asked for through the API in the same command; later gets
+  use the API only. `--label keystand-token-creator` makes or checks only the creator (`keystand cloudflare setup` is
+  its deprecated alias). If the browser can't make it, the result is `needs_human`
+  (`reason: cloudflare_creator_needed`); with `--paste` a person at a terminal (never a pipe or an agent) gets the steps
+  and a hidden prompt. It verifies it with `/user/tokens/verify` and checks it can list permission groups. It is stored
+  in the recovery store (Keychain) and tracked in the ledger as site `cloudflare`, label `keystand-token-creator`, perms
+  `api_tokens:edit`. Every other `get cloudflare` goes to the API path, so the creator is never handed out. Recommended
+  additions to it: Account Settings Read (so `account=<name>` works and a single account is found) and Zone Read (so
+  `zone=<domain>` works); without them pass ids (`account=<id>`, `zone=<zone id>`; `wrangler whoami` shows the account
+  id). `keystand` (Deno) needs no ids: when the creator can't list accounts, `get cloudflare` reads the account id(s)
+  from dash.cloudflare.com (URL path and account switcher) in the creator's Chrome profile, through the helper (never a
+  snapshot), and records them on the creator (`cloudflare.accounts`), so later gets just work.
 - **The default token: `--preset wrangler`** (`keystand`). `keystand get cloudflare` with no `--perm` asks for a broad
   token `wrangler` can fully use on the chosen account: Account Settings Read, User Details Read, Memberships Read,
   Workers Scripts, Workers Routes (all zones), Workers KV, R2, D1, Pages, Queues (Edit), Workers Tail Read, Zone, Zone
