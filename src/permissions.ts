@@ -28,6 +28,8 @@ export const HELPER_NEXT = `127.0.0.1:${NEXT_PORT}`;
 /** The host of every first-party recipe's check.url (tests/deno/helper_test.ts fails when recipes/ drifts). A
  * recipe whose check host isn't here is checked by the extension (a `check` job), never by the helper. */
 export const CHECK_HOSTS: readonly string[] = [
+  "api.scrapecreators.com",
+  "api.schematichq.com",
   "api.logflare.app",
   "app.glitchtip.com",
   "api.instatus.com",

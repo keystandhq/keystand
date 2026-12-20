@@ -5803,6 +5803,46 @@
           "result": "Keystand (1.0.55 rehearsal, local recipe) signed up with Google, made an auth token (org:read) and deleted it"
         }
       ]
+    },
+    "scrapecreators": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to Google in the paired Chrome."
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-20",
+          "result": "Keystand (1.0.57 rehearsal, local recipe) signed up with Google, made an API key (read by its row's Copy API Key) and deleted it"
+        }
+      ]
+    },
+    "schematichq": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to Google in the paired Chrome."
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-20",
+          "result": "Keystand (1.0.57 rehearsal, local recipe) filled the /onboard form with generic answers on an account signed up earlier, made an API key and deleted it"
+        }
+      ]
     }
   }
 }

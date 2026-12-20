@@ -113,6 +113,8 @@ const MOCK_GAPS = {
     "a new account's optional setup steps (engine 13) and the create form on its own page (form input[name=name]); the mock builds no form, and its first optional fill is skipped while the next one isn't; optional_step_test.ts and the live run cover it",
   clearml:
     "an optional tip-of-the-day dialog closed before Create; the mock draws no such dialog (the real run on 1.0.57 covers it)",
+  schematichq:
+    "the create form (#name) opens beside the key list after Create; the mock draws no such form (the real run on 1.0.57 covers it)",
   singlestore:
     "an optional last-name step on a fresh account's onboarding; the mock draws no such screen (the real run on 1.0.56 covers it)",
   jupiter:

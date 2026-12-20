@@ -2420,6 +2420,26 @@
         "https://glitchtip.com/documentation",
         "recipes/glitchtip.json (key made and revoked in a 1.0.55 rehearsal)"
       ]
+    },
+    "scrapecreators": {
+      "domains": [
+        "scrapecreators.com"
+      ],
+      "reviewed": "2026-12-20",
+      "evidence": [
+        "https://docs.scrapecreators.com",
+        "recipes/scrapecreators.json (key made and revoked in a 1.0.57 rehearsal)"
+      ]
+    },
+    "schematichq": {
+      "domains": [
+        "schematichq.com"
+      ],
+      "reviewed": "2026-12-20",
+      "evidence": [
+        "https://docs.schematichq.com",
+        "recipes/schematichq.json (key made and revoked in a 1.0.57 rehearsal)"
+      ]
     }
   }
 }
