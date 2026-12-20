@@ -91,7 +91,23 @@ Deno.test("list tracer: ours / absent / unseen from the answers' summaries; bodi
     k,
   )!;
   assertEquals(verdictOf([others]), "absent");
-  assertEquals(verdictOf([summarize("https://demo.test/api/keys", "[]", k)!]), "absent");
+  // security review 2026-12-21 M2: an empty list is no proof (the list may not have loaded its rows), a keys word only
+  // in the query or fragment is no keys call, and records that aren't keys (orgs, members) prove nothing
+  assertEquals(verdictOf([summarize("https://demo.test/api/keys", "[]", k)!]), "unseen");
+  assertEquals(
+    verdictOf([
+      summarize("https://demo.test/api/session?token=abc", JSON.stringify({ orgs: [{ id: "o1", name: "x" }] }), k)!,
+    ]),
+    "unseen",
+  );
+  assertEquals(
+    verdictOf([summarize("https://demo.test/api/keys", JSON.stringify({ data: [{ plan: "free", seats: 3 }] }), k)!]),
+    "unseen",
+  );
+  assertEquals(
+    verdictOf([summarize("https://demo.test/api/auth/token/refresh", JSON.stringify({ x: [] }), k)!]),
+    "unseen",
+  );
   // paged: a list without us on page one proves nothing
   const paged = summarize(
     "https://demo.test/api/keys",

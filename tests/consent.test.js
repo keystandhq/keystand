@@ -12,7 +12,7 @@ const vm = require("node:vm");
 
 const EXT = path.join(__dirname, "..", "extension");
 
-function load(seed = {}) {
+function load(seed = {}, opt = {}) {
   const store = { ...seed };
   const calls = [];
   const registered = [];
@@ -46,7 +46,10 @@ function load(seed = {}) {
   });
   ctx.self = ctx;
   ctx.importScripts = (...files) => { for (const f of files) vm.runInContext(fs.readFileSync(path.join(EXT, f), "utf8"), ctx, { filename: f }); };
-  vm.runInContext(fs.readFileSync(path.join(EXT, "background.js"), "utf8"), ctx, { filename: "background.js" });
+  let src = fs.readFileSync(path.join(EXT, "background.js"), "utf8");
+  // opt.fast: sleeps clamped to 5 ms (as tests/revoke_ext_realrun.test.js): the waits are the same, only shorter
+  if (opt.fast) src = src.replace("const sleep = (ms) => new Promise((r) => setTimeout(r, ms));", "const sleep = (ms) => new Promise((r) => setTimeout(r, Math.min(ms, 5)));");
+  vm.runInContext(src, ctx, { filename: "background.js" });
   return { ctx, calls, store, registered, fetched: () => fetched };
 }
 const AGREED = { consent: { version: "automation-2", at: "2026-12-07T10:00:00.000Z", termsVersion: "2026-12-07" } };
@@ -98,8 +101,9 @@ test("one consent covers emailed codes: no separate Gmail switch; without consen
   assert.ok(!none.calls.some((c) => c[0] === "create"), "Gmail never opened before consent");
   const b = load(AGREED);
   assert.strictEqual(vm.runInContext("typeof gmailConsented", b.ctx), "undefined");
-  // agreed: the search tab opens (the fake inbox has no rows, so it ends with no-email, never gmail-off)
-  await assert.rejects(vm.runInContext("gmailFetch", b.ctx)({ from: "x@example.com", since: 10, timeout: 10 }), (e) => e.kind === "no-email");
+  // agreed and email_codes on: Gmail opens (on the inbox first: this fake profile has no address, so no slot is its own
+  // and nothing is searched)
+  await assert.rejects(vm.runInContext("gmailFetch", b.ctx)({ from: "x@example.com", since: 10, timeout: 10, policy: { email_codes: true } }), (e) => e.kind === "needs-login");
   assert.ok(b.calls.some((c) => c[0] === "create" && /^https:\/\/mail\.google\.com\//.test(c[1])));
 });
 
@@ -224,4 +228,89 @@ test("welcome.js and background.js agree on the consent version; the setup page 
   assert.ok(!html.includes("Signing up stays off"));
   // the paste-to-agent prompt includes keystand setup, explained first
   assert.ok(/run keystand setup: explain each step to me/.test(fs.readFileSync(path.join(EXT, "welcome.js"), "utf8")));
+});
+
+// ---- security review 2026-12-21: the person's mail switches (H3), the strict magic-link reader (H4), the own account (M7) ----
+test("H3: consent alone never opens Gmail: a code needs email_codes, a link needs magic_links (gmailFetch, signInMagicLinkFetch)", async () => {
+  const b = load(AGREED);
+  const gf = vm.runInContext("gmailFetch", b.ctx);
+  await assert.rejects(gf({ from: "x@example.com", want: "code", policy: { email_codes: false, magic_links: true } }), (e) => e.kind === "mail-closed");
+  await assert.rejects(gf({ from: "x@example.com", want: "link", policy: { email_codes: true, magic_links: false } }), (e) => e.kind === "mail-closed");
+  await assert.rejects(gf({ from: "x@example.com", want: "code" }), (e) => e.kind === "mail-closed"); // no policy = off
+  const m = await vm.runInContext("signInMagicLinkFetch", b.ctx)({ from: "x@example.com" }, ["example.com"], { policy: { magic_links: false }, after: Date.now() });
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(m)), { reason: "policy" });
+  assert.ok(!b.calls.some((c) => c[0] === "create"), "Gmail never opened with the switches off");
+});
+
+// a fake Gmail for the magic-link reader: the profile's account in slot 0, the given search rows and opened message
+function gmailFake(rows, msg, profile = "me@example.org") {
+  const b = load(AGREED, { fast: true });
+  const opened = [];
+  b.ctx.chrome.identity.getProfileUserInfo = async () => ({ email: profile });
+  b.ctx.chrome.tabs.get = async () => ({ id: 3, windowId: 1, url: "https://mail.google.com/mail/u/0/#inbox", status: "complete" });
+  b.ctx.chrome.scripting.executeScript = async (o) => {
+    const n = o.func ? o.func.name : "";
+    if (n === "gmailAccount") return [{ result: profile }];
+    if (n === "gmailSearchRows") return [{ result: { signedIn: true, rows } }];
+    if (n === "gmailOpenRow") { opened.push(o.args[0]); return [{ result: true }]; }
+    if (n === "gmailOpenedMessage") return [{ result: msg }];
+    return [{ result: null }];
+  };
+  return { b, opened, fetch: (after) => vm.runInContext("signInMagicLinkFetch", b.ctx)({ from: "example.com", since: 10 }, ["example.com"], { policy: { magic_links: true }, after }) };
+}
+const LINK = [{ href: "https://app.example.com/auth/magic?t=fake", text: "Sign in" }];
+
+test("H4: the magic-link reader takes only dated rows newer than the request, every participant the sender", async () => {
+  const now = Date.now();
+  const msg = { who: "auth@example.com", at: now, links: LINK };
+  for (const [rows, why] of [
+    [[{ email: "auth@example.com", emails: ["auth@example.com"], at: null, thread: "aaaaaaaa1", text: "x" }], "undated"],
+    [[{ email: "auth@example.com", emails: ["auth@example.com"], at: now - 5 * 60000, thread: "aaaaaaaa2", text: "x" }], "older than the request"],
+    [[{ email: "auth@example.com", emails: ["auth@example.com", "someone@evil.test"], at: now, thread: "aaaaaaaa3", text: "x" }], "another participant"],
+  ]) {
+    const g = gmailFake(rows, msg);
+    const r = await g.fetch(now - 60000);
+    assert.ok(!r.url, why);
+    assert.deepStrictEqual(g.opened, [], `${why}: never opened`);
+  }
+  const ok = gmailFake([{ email: "auth@example.com", emails: ["auth@example.com"], at: now, thread: "aaaaaaaa4", text: "x" }], msg);
+  assert.strictEqual((await ok.fetch(now - 60000)).url, LINK[0].href);
+  // no request time: nothing is read
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(await ok.fetch(0))), { reason: "no-start" });
+});
+
+test("H4: the opened message's sender fails CLOSED; an undated message, or a tracked off-domain link, is never followed", async () => {
+  const now = Date.now();
+  const row = [{ email: "auth@example.com", emails: ["auth@example.com"], at: now, thread: "bbbbbbbb1", text: "x" }];
+  const judge = vm.runInContext("magicLinkJudge", load(AGREED).ctx);
+  const j = (m) => JSON.parse(JSON.stringify(judge(m, "example.com", ["example.com"], now - 60000)));
+  assert.deepStrictEqual(j({ who: "", at: now, links: LINK }), { reason: "wrong-sender" });
+  assert.deepStrictEqual(j({ who: "x@evil.test", at: now, links: LINK }), { reason: "wrong-sender" });
+  assert.deepStrictEqual(j({ who: "auth@example.com", at: null, links: LINK }), { reason: "message-stale" });
+  assert.deepStrictEqual(j({ who: "auth@example.com", at: now, links: [{ href: "https://click.mailer.test/c/abc123", text: "Sign in" }] }), { reason: "link-off-domain" });
+  assert.deepStrictEqual(j({ who: "auth@example.com", at: now, links: [{ href: "http://app.example.com/auth/magic", text: "Sign in" }] }).url, undefined);
+  const g = gmailFake(row, { who: "", at: now, links: LINK });
+  assert.ok(!(await g.fetch(now - 60000)).url, "an unread sender is no sender");
+});
+
+test("H4: the opened message's links leave quoted text out (KR6.gmailOpenedMessage)", () => {
+  const mini = require("./minidom.js");
+  const c = load().ctx;
+  const KR6 = vm.runInContext("KR6", c);
+  mini.install(["body", ["div", { role: "listitem" },
+    ["span", { class: "gD", email: "auth@example.com" }, "Auth"], ["span", { class: "g3", title: "Dec 21, 2026, 10:00 AM" }, "10:00"],
+    ["div", { class: "a3s" }, ["a", { href: "https://app.example.com/auth/magic" }, "Sign in"],
+      ["div", { class: "gmail_quote" }, ["a", { href: "https://app.example.com/invite/old" }, "Join the team"]]]]]);
+  c.document = globalThis.document;
+  const m = KR6.gmailOpenedMessage(null);
+  assert.strictEqual(m.who, "auth@example.com");
+  assert.strictEqual(JSON.stringify(m.links.map((l) => l.href)), JSON.stringify(["https://app.example.com/auth/magic"]));
+});
+
+test("M7: Gmail is read only in the profile's own account slot; another account's mailbox is never searched", async () => {
+  const g = gmailFake([], null, "me@example.org");
+  g.b.ctx.chrome.scripting.executeScript = async (o) => [{ result: o.func && o.func.name === "gmailAccount" ? "someone.else@example.org" : null }];
+  const r = await g.fetch(Date.now());
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(r)), { reason: "wrong-account" });
+  assert.ok(!g.b.calls.some((c) => c[0] === "update" && /#search\//.test(c[1] || "")), "no search in another account's slot");
 });

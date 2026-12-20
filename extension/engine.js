@@ -3063,9 +3063,39 @@ async function revokeStep(a) {
     const CONSENT_TXT = /cookie|consent|privacy (preferences|choices)|tracking technologies/i;
     const ctx = window.__ksRevoke;
     if (!ctx || !ctx.pre) return { ok: false, refuse: true, why: "no row was clicked first" };
+    // Each step is pressed once (CLAUDE.md "pressed once, never retried"): a step that already pressed is never pressed
+    // again, whatever the caller does (security review 2026-12-21 H1). The background stops calling too.
+    ctx.pressed = ctx.pressed || {};
+    if (ctx.pressed[a.kind]) return { ok: true, again: true, dialogs: [] };
     const alts = (Array.isArray(a.text) ? a.text : [a.text]).map(norm).filter(Boolean);
     if (!alts.length) return { ok: false, refuse: true, why: "no label" };
     const label = (b) => norm(b.innerText || b.value || b.getAttribute("aria-label") || b.title);
+    // a control whose own words revoke more than one key ("Revoke all", "Delete all tokens") is never pressed: the
+    // pattern is patterns.ts revokesMany's, passed in (this function runs alone in the page), as Playwright's pressRevokesMany
+    let BULK = null;
+    try { BULK = typeof a.bulk === "string" && a.bulk ? new RegExp(a.bulk, "iu") : null; } catch (_) { BULK = null; }
+    const many = (b) => {
+      if (!BULK) return false;
+      const ws = [b.innerText, b.value, b.getAttribute && b.getAttribute("aria-label"), b.title];
+      return ws.some((w) => w && BULK.test(String(w).normalize("NFKC").replace(/\s+/g, " ").trim()));
+    };
+    // The one trusted click's point (security review 2026-12-21 H2), as the sign-in click's trustedTarget: scrolled into
+    // view, a real size, and the element at that point is the control or inside it. Anything else: no point at all.
+    const trustPoint = (el) => {
+      try { el.scrollIntoView({ block: "center", inline: "center" }); } catch (_) {}
+      try {
+        const r = el.getBoundingClientRect();
+        if (!r || r.width < 4 || r.height < 4) return null;
+        const at = { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
+        const hit = typeof document.elementFromPoint === "function" ? document.elementFromPoint(at.x, at.y) : null;
+        if (!hit || !(hit === el || el.contains(hit))) return null;
+        for (const o of document.querySelectorAll("[data-ks-trust]")) o.removeAttribute("data-ks-trust");
+        el.setAttribute("data-ks-trust", "1"); // the background looks again at this point, from the isolated world
+        return at;
+      } catch (_) {
+        return null;
+      }
+    };
     const best = (cands) => {
       let t = cands.filter((b) => alts.includes(label(b)));
       if (!t.length) t = cands.filter((b) => alts.some((x) => label(b).includes(x)));
@@ -3088,11 +3118,7 @@ async function revokeStep(a) {
     const click = async (el, opened) => {
       const seen = (window.__ksDialogs || []).length;
       if (a.autoConfirm != null) window.__ksAutoConfirm = a.autoConfirm;
-      // In-menu treatment for menu-step clicks and roleless/roleful items alike is decided by ESCALATION, not
-      // by role: 1) bare click() — untrusted and coordinate-less, but the least invasive gesture; HF acts on
-      // it while a synthetic pointer sequence actively closes its menu without acting (live 2026-12-06).
-      // 2) full pointer sequence — Radix/Headless kits gate on real pointerdown/up and ignore bare clicks.
-      // Escalation is judged by effect: the element detaching/visually disappearing, or something opening.
+      ctx.pressed[a.kind] = true; // from here on this step never presses again
       const item = el.closest('[role="menuitem"], [role="option"], [role="menuitemradio"], [role="menuitemcheckbox"]');
       const o = { bubbles: true, cancelable: true, composed: true, view: window, button: 0, buttons: 1 };
       const P = typeof PointerEvent === "function" ? PointerEvent : MouseEvent;
@@ -3110,10 +3136,29 @@ async function revokeStep(a) {
         !el.isConnected || !visible(el) ||
         (window.__ksDialogs || []).length > seen ||
         (opened ? opened() : !!fresh(BOX + ", [role=menu], [role=listbox]").length);
-      const done = () => {
+      const done = (extra) => {
         window.__ksAutoConfirm = null;
-        return { ok: true, dialogs: (window.__ksDialogs || []).slice(seen) };
+        return { ok: true, dialogs: (window.__ksDialogs || []).slice(seen), ...(extra || {}) };
       };
+      if (a.kind !== "menu") {
+        // The confirm: ONE press, the events a real mouse makes (pointer and mouse down/up, then the click), and never
+        // another, scripted or trusted (security review 2026-12-21 H1: a confirm that stays enabled while its request
+        // is in flight looked "not effected" and was pressed again, then trusted-clicked). Whether it worked is the
+        // gone-check's to say, not a guess here.
+        el.dispatchEvent(new P("pointermove", { ...o, ...at, ...p, buttons: 0 }));
+        el.dispatchEvent(new P("pointerdown", { ...o, ...at, ...p }));
+        el.dispatchEvent(new MouseEvent("mousedown", { ...o, ...at }));
+        el.dispatchEvent(new P("pointerup", { ...o, ...at, ...p, buttons: 0 }));
+        el.dispatchEvent(new MouseEvent("mouseup", { ...o, ...at, buttons: 0 }));
+        el.click();
+        await settle(350);
+        return done(effected() ? null : { uncertain: true });
+      }
+      // The menu item: in-menu treatment is decided by ESCALATION, not by role, and the next gesture comes only when
+      // the previous one visibly did nothing (the menu still open, nothing opened, the row unchanged): 1) bare
+      // click() — HF acts on it while a synthetic pointer sequence closes its menu without acting (live 2026-12-06);
+      // 2) the pointer sequence — Radix/Headless kits gate on real pointerdown/up and ignore bare clicks. A gesture
+      // the page ignored pressed nothing.
       el.click();
       await settle(350);
       if (effected()) return done();
@@ -3125,8 +3170,6 @@ async function revokeStep(a) {
         item.dispatchEvent(new P("pointerup", { ...o, buttons: 0, ...p }));
         item.dispatchEvent(new MouseEvent("mouseup", { ...o, buttons: 0 }));
       } else {
-        // Dialog buttons and page-level controls: events at the element's centre (a hidden element's rect is
-        // empty; that lands at 0,0 too, which is what those kits see for a real click on a just-revealed node).
         el.dispatchEvent(new P("pointermove", { ...o, ...at, ...p, buttons: 0 }));
         el.dispatchEvent(new P("pointerdown", { ...o, ...at, ...p }));
         el.dispatchEvent(new MouseEvent("mousedown", { ...o, ...at }));
@@ -3135,95 +3178,18 @@ async function revokeStep(a) {
       }
       await settle(350);
       if (effected()) return done();
-      if (el.isConnected) el.click(); // some kits need the click after the pointer events
-      await settle(150);
-      if (effected()) return done();
-      // Every synthetic gesture was a no-op: some kits gate on isTrusted (HF's Token actions menu ignores
-      // bare clicks AND pointer sequences entirely, live 2026-12-06). Hand the real coordinates back so the
-      // background can click through chrome.debugger (CDP input is trusted at the same level as the user's mouse).
-      const c2 = (() => {
-        try {
-          const r = el.getBoundingClientRect();
-          return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
-        } catch (_) {
-          return null;
-        }
-      })();
+      // Every synthetic gesture was a no-op: some kits gate on isTrusted (HF's Token actions menu, live 2026-12-06).
+      // Hand back a VERIFIED point for the background's one trusted click (CDP input), and nothing after it: the
+      // background never calls this step again. A point that is not this item (covered, off screen, too small): refused.
       window.__ksAutoConfirm = null;
+      const c2 = trustPoint(el);
       return c2
         ? { ok: false, needTrusted: c2, why: "found the target but no synthetic gesture had an effect" }
-        : { ok: true, dialogs: (window.__ksDialogs || []).slice(seen) };
+        : { ok: false, refuse: true, code: "trusted-click-covered", why: "the menu item is not what is under its own point (trusted-click-covered); it was not clicked again" };
     };
-    const ITEMS = "[role=menuitem], [role=option], [role=menuitemradio], button, a, [role=button], li";
-    // Inside a menu the row button opened (never in the row itself): the items UI kits draw without a control role too
-    // (Ant Design li.ant-dropdown-menu-item, Radix [data-radix-collection-item], a roleless div.x-dropdown-menu-item).
-    const MENU_ITEMS = ITEMS +
-      ", .ant-dropdown-menu-item, [data-radix-collection-item], [class*=menu-item], [class*=menuitem], [class*=MenuItem], " +
-      "[class*=dropdown-item], [class*=dropdown-option], [class*=menu-option], [tabindex], div, span";
-    // The menu containers UI kits draw (kept the same as listKeyRows' DSEL)
-    const MENU_SEL =
-      "[role=menu], [role=listbox], [data-radix-popper-content-wrapper], .ant-dropdown, [class*=dropdown-menu], [class*=DropdownMenu], " +
-      "[class*=dropdown__menu], [class*=dropdown-content]";
-    if (a.kind === "menu") {
-      let scopes = [];
-      const id = ctx.trigger && ctx.trigger.getAttribute && ctx.trigger.getAttribute("aria-controls");
-      if (id) {
-        const m = document.querySelector(`[id="${id.replace(/"/g, "")}"]`);
-        if (m && visible(m)) scopes = [m];
-      }
-      // (an item whose class merely contains "dropdown-menu", e.g. x-dropdown-menu-item, is not a menu of its own)
-      if (!scopes.length) {
-        scopes = fresh(MENU_SEL + ", " + BOX).filter((d) =>
-          !/(menu|dropdown)[-_]*(item|option)/i.test(String(d.className || ""))
-        );
-      }
-      // A portal the click appended to <body> (or showed again): the newest open menu, when it has no role or kit class
-      // we know (Kimi's console, 2026-12-08). Only one that holds the item's label counts; two of them is a refusal.
-      if (!scopes.length && Array.isArray(ctx.preBody) && document.body) {
-        const was = new Map(ctx.preBody.filter((x) => x.d && x.d.isConnected).map((x) => [x.d, x.was]));
-        scopes = [...document.body.children].filter((d) => {
-          if (!visible(d) || was.get(d) === true || CONSENT_TXT.test(d.innerText || "")) return false;
-          if (/^(SCRIPT|STYLE|LINK|META|NOSCRIPT|TEMPLATE)$/i.test(d.tagName)) return false;
-          return best([...d.querySelectorAll(MENU_ITEMS)].filter(visible)).length > 0;
-        });
-      }
-      const inRow = !scopes.length && ctx.row.isConnected;
-      if (inRow) scopes = [ctx.row];
-      if (scopes.length > 1) return { ok: false, refuse: true, why: `${scopes.length} menus opened` };
-      if (!scopes.length) return { ok: false, why: "no menu opened" };
-      const t = best([...scopes[0].querySelectorAll(inRow ? ITEMS : MENU_ITEMS)].filter(visible));
-      if (t.length > 1) return { ok: false, refuse: true, why: `${t.length} menu items match` };
-      if (!t.length) return { ok: false, why: "menu item not found" };
-      // The item's effect is judged against what was open BEFORE the item click: the menu the row button opened is
-      // itself "fresh", so counting it made a no-op first click look like it worked, and an item that acts only on
-      // pointerup never got the pointer sequence (the revoke then failed safely; click lab 2026-12-07). Effect = the
-      // item went away (base check), a native dialog, a dialog/menu that wasn't open before this click, the menu
-      // closed, or the row went away or changed. This decides escalation of the MENU ITEM only; the confirm click
-      // below keeps its own rules (pressed once, inside the one dialog that opened).
-      const scope = scopes[0];
-      const MENUS = BOX + ", [role=menu], [role=listbox]";
-      const openBefore = new Set(fresh(MENUS));
-      const rowBefore = ctx.row.isConnected ? String(ctx.row.innerText || "") : null;
-      const opened = () =>
-        fresh(MENUS).some((d) => !openBefore.has(d)) ||
-        (scope !== ctx.row && (!scope.isConnected || !visible(scope))) ||
-        (rowBefore != null && (!ctx.row.isConnected || String(ctx.row.innerText || "") !== rowBefore));
-      const r = await click(t[0], opened);
-      ctx.pre = (ctx.pre || []).filter((x) => x.d.isConnected); // the menu closes; whatever opens next is the confirmation
-      for (const d of fresh("[role=menu], [role=listbox], [data-radix-popper-content-wrapper], .ant-dropdown")) {
-        ctx.pre.push({ d, was: true });
-      }
-      return r;
-    }
-    // confirm
-    let boxes = fresh(BOX);
-    if (!boxes.length) {
-      if (!ctx.row.isConnected) return { ok: false, why: "no confirm dialog" };
-      boxes = [ctx.row]; // an inline "Are you sure? Confirm" inside the row
-    }
-    if (boxes.length > 1) return { ok: false, refuse: true, why: `${boxes.length} dialogs opened` };
-    const box = boxes[0];
-    if (box !== ctx.row) {
+    // A dialog that shows a key that is not ours (another row's name or mask, a key not ours, a quoted name not ours)
+    // is never pressed in: the confirm step and the menu step (a menu item inside a dialog) both ask this first.
+    const notOurs = (box) => {
       const text = String(box.innerText || "");
       const has = (hay, needle) => {
         if (!needle) return false;
@@ -3268,6 +3234,88 @@ async function revokeStep(a) {
       if (nameLike.length && !namesOurs && !nameLike.some((t) => ourNames.includes(t))) {
         return { ok: false, refuse: true, why: "the confirm dialog names a key that isn't ours" };
       }
+          return null;
+    };
+    const ITEMS = "[role=menuitem], [role=option], [role=menuitemradio], button, a, [role=button], li";
+    // Inside a menu the row button opened (never in the row itself): the items UI kits draw without a control role too
+    // (Ant Design li.ant-dropdown-menu-item, Radix [data-radix-collection-item], a roleless div.x-dropdown-menu-item).
+    const MENU_ITEMS = ITEMS +
+      ", .ant-dropdown-menu-item, [data-radix-collection-item], [class*=menu-item], [class*=menuitem], [class*=MenuItem], " +
+      "[class*=dropdown-item], [class*=dropdown-option], [class*=menu-option], [tabindex], div, span";
+    // The menu containers UI kits draw (kept the same as listKeyRows' DSEL)
+    const MENU_SEL =
+      "[role=menu], [role=listbox], [data-radix-popper-content-wrapper], .ant-dropdown, [class*=dropdown-menu], [class*=DropdownMenu], " +
+      "[class*=dropdown__menu], [class*=dropdown-content]";
+    if (a.kind === "menu") {
+      let scopes = [];
+      const id = ctx.trigger && ctx.trigger.getAttribute && ctx.trigger.getAttribute("aria-controls");
+      if (id) {
+        const m = document.querySelector(`[id="${id.replace(/"/g, "")}"]`);
+        if (m && visible(m)) scopes = [m];
+      }
+      // (an item whose class merely contains "dropdown-menu", e.g. x-dropdown-menu-item, is not a menu of its own)
+      if (!scopes.length) {
+        scopes = fresh(MENU_SEL + ", " + BOX).filter((d) =>
+          !/(menu|dropdown)[-_]*(item|option)/i.test(String(d.className || ""))
+        );
+      }
+      // A portal the click appended to <body> (or showed again): the newest open menu, when it has no role or kit class
+      // we know (Kimi's console, 2026-12-08). Only one that holds the item's label counts; two of them is a refusal.
+      if (!scopes.length && Array.isArray(ctx.preBody) && document.body) {
+        const was = new Map(ctx.preBody.filter((x) => x.d && x.d.isConnected).map((x) => [x.d, x.was]));
+        scopes = [...document.body.children].filter((d) => {
+          if (!visible(d) || was.get(d) === true || CONSENT_TXT.test(d.innerText || "")) return false;
+          if (/^(SCRIPT|STYLE|LINK|META|NOSCRIPT|TEMPLATE)$/i.test(d.tagName)) return false;
+          return best([...d.querySelectorAll(MENU_ITEMS)].filter(visible)).length > 0;
+        });
+      }
+      const inRow = !scopes.length && ctx.row.isConnected;
+      if (inRow) scopes = [ctx.row];
+      if (scopes.length > 1) return { ok: false, refuse: true, why: `${scopes.length} menus opened` };
+      if (!scopes.length) return { ok: false, why: "no menu opened" };
+      const t = best([...scopes[0].querySelectorAll(inRow ? ITEMS : MENU_ITEMS)].filter(visible));
+      if (t.length > 1) return { ok: false, refuse: true, why: `${t.length} menu items match` };
+      if (!t.length) return { ok: false, why: "menu item not found" };
+      if (many(t[0])) return { ok: false, refuse: true, why: "the menu item revokes more than one key; it was not pressed" };
+      // a menu item found inside a dialog (the row button opened a dialog, not a menu) is pressed only under the
+      // confirm's own check: the dialog must not name another key (security review 2026-12-21 H1)
+      const inBox = (() => { try { return scopes[0] !== ctx.row && (scopes[0].matches(BOX) || !!scopes[0].closest(BOX)); } catch (_) { return false; } })();
+      if (inBox) {
+        const no = notOurs(scopes[0]);
+        if (no) return no;
+      }
+      // The item's effect is judged against what was open BEFORE the item click: the menu the row button opened is
+      // itself "fresh", so counting it made a no-op first click look like it worked, and an item that acts only on
+      // pointerup never got the pointer sequence (the revoke then failed safely; click lab 2026-12-07). Effect = the
+      // item went away (base check), a native dialog, a dialog/menu that wasn't open before this click, the menu
+      // closed, or the row went away or changed. This decides escalation of the MENU ITEM only; the confirm click
+      // below keeps its own rules (pressed once, inside the one dialog that opened).
+      const scope = scopes[0];
+      const MENUS = BOX + ", [role=menu], [role=listbox]";
+      const openBefore = new Set(fresh(MENUS));
+      const rowBefore = ctx.row.isConnected ? String(ctx.row.innerText || "") : null;
+      const opened = () =>
+        fresh(MENUS).some((d) => !openBefore.has(d)) ||
+        (scope !== ctx.row && (!scope.isConnected || !visible(scope))) ||
+        (rowBefore != null && (!ctx.row.isConnected || String(ctx.row.innerText || "") !== rowBefore));
+      const r = await click(t[0], opened);
+      ctx.pre = (ctx.pre || []).filter((x) => x.d.isConnected); // the menu closes; whatever opens next is the confirmation
+      for (const d of fresh("[role=menu], [role=listbox], [data-radix-popper-content-wrapper], .ant-dropdown")) {
+        ctx.pre.push({ d, was: true });
+      }
+      return r;
+    }
+    // confirm
+    let boxes = fresh(BOX);
+    if (!boxes.length) {
+      if (!ctx.row.isConnected) return { ok: false, why: "no confirm dialog" };
+      boxes = [ctx.row]; // an inline "Are you sure? Confirm" inside the row
+    }
+    if (boxes.length > 1) return { ok: false, refuse: true, why: `${boxes.length} dialogs opened` };
+    const box = boxes[0];
+    if (box !== ctx.row) {
+      const no = notOurs(box);
+      if (no) return no;
     }
     if (a.typeValue != null) {
       const fields = [...box.querySelectorAll("input:not([type]), input[type=text], input[type=search], textarea")]
@@ -3309,6 +3357,7 @@ async function revokeStep(a) {
     if (t[0].disabled || t[0].hasAttribute("disabled") || t[0].getAttribute("aria-disabled") === "true") {
       return { ok: false, why: "confirm button disabled" };
     }
+    if (many(t[0])) return { ok: false, refuse: true, why: "the confirm button revokes more than one key; nothing was confirmed" };
     return await click(t[0]);
   } catch (e) {
     return { ok: false, why: "threw-in-page: " + (e && e.message ? e.message : String(e)) };
@@ -3320,9 +3369,9 @@ async function revokeStep(a) {
 // pageText? (anchored regex: some short block of the page must match it in full), name?, rowName?, display?, others?,
 // siteKeyId? (the address must carry it), keyRe? (the site's key regex), autoConfirm? }.
 // Order: what the page is (pageText), whose key it is (the address carries the site key id, or the page shows our
-// name or masked display; never another row's), the ONE confirm button, then one click. Returns
-//   { ok: true, clicked: true } | { ok: false, refuse: true, why } (nothing was clicked, never retry) |
-//   { ok: false, why } (nothing was clicked: the page isn't ready yet) | { ok: false, needTrusted: {x, y} }.
+// name or masked display; never another row's), the ONE confirm button, then one press (never a second, never trusted).
+// Returns { ok: true, clicked: true, uncertain? } | { ok: false, refuse: true, why } (nothing was clicked, never retry) |
+//   { ok: false, why } (nothing was clicked: the page isn't ready yet).
 // Self-contained (serialised into the page); never returns page text, only fixed reasons.
 async function revokePage(a) {
   try {
@@ -3447,7 +3496,7 @@ async function revokePage(a) {
       );
       if (more.length) return refuse("more than one form has that button");
     }
-    // 4. one click, judged by its effect; the next gesture only when nothing at all happened (never a second submit)
+    // 4. one press
     const before = { url: location.href, text: text.replace(/\s+/g, ""), seen: (window.__ksDialogs || []).length };
     if (a.autoConfirm != null) window.__ksAutoConfirm = a.autoConfirm;
     const effected = () =>
@@ -3465,28 +3514,17 @@ async function revokePage(a) {
         return {};
       }
     })();
-    btn.click();
-    await settle(500);
-    if (effected()) return { ok: true, clicked: true };
+    // ONE press, the events a real mouse makes, then the click; never another, scripted or trusted (security review
+    // 2026-12-21 H1). Whether it worked is the gone-check's to say.
     btn.dispatchEvent(new P("pointermove", { ...o, ...at, ...p, buttons: 0 }));
     btn.dispatchEvent(new P("pointerdown", { ...o, ...at, ...p }));
     btn.dispatchEvent(new MouseEvent("mousedown", { ...o, ...at }));
     btn.dispatchEvent(new P("pointerup", { ...o, ...at, ...p, buttons: 0 }));
     btn.dispatchEvent(new MouseEvent("mouseup", { ...o, ...at, buttons: 0 }));
+    btn.click();
     await settle(500);
-    if (effected()) return { ok: true, clicked: true };
-    const c2 = (() => {
-      try {
-        const r = btn.getBoundingClientRect();
-        return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
-      } catch (_) {
-        return null;
-      }
-    })();
-    window.__ksAutoConfirm = null;
-    return c2
-      ? { ok: false, needTrusted: c2, why: "found the button but no synthetic gesture had an effect" }
-      : { ok: true, clicked: true };
+    const took = effected();
+    return took ? { ok: true, clicked: true } : { ok: true, clicked: true, uncertain: true };
   } catch (e) {
     return { ok: false, why: "threw-in-page: " + (e && e.message ? e.message : String(e)) };
   }

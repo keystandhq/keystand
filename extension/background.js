@@ -501,19 +501,10 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       return reply(await submitManual(msg.site, msg.key));
     }
     if (msg.type === "run") {
-      const res = await resolveRecipe(msg.site);
-      try { return reply({ ok: true, key: (await asRun(msg.site, () => runRecipe(msg.site, { recipe: res && res.recipe }))).key }); }
-      catch (e) {
-        const info = errorInfo(e);
-        if (res && pastMint(res.recipe, info)) {
-          // A key may exist on the site. A popup run has no keystand job (no single-use token), so there is no paste box:
-          // the human copies the key and adds it with keystand add (it never goes through the agent).
-          const hint = ` A key may have been made: copy it from the site and run \`keystand add ${msg.site} --browser\`.`;
-          return reply({ ok: false, error: String(e.message || e) + hint, errorInfo: info, recipeMeta: res.meta, engine: ENGINE });
-        }
-        // No automatic retry: a fixed official recipe arrives with the helper (`keystand feed`), never from here.
-        return reply({ ok: false, error: String(e.message || e), errorInfo: info, recipeMeta: res && res.meta, engine: ENGINE });
-      }
+      // The popup no longer makes keys itself (security review 2026-12-21 M1): a popup run wrote no pending ledger row,
+      // used no store and handed the key to the popup, which put it in the OS clipboard. A key is made only by
+      // `keystand get` through the helper (pending row first, then the stores). Nothing is run here.
+      return reply({ ok: false, error: `Run \`keystand get ${String(msg.site || "").replace(/[^\w.-]/g, "").slice(0, 60)}\` in a terminal: the helper makes the key and saves it to your stores.` });
     }
   })();
   return true;
@@ -755,57 +746,118 @@ async function inSignIn(tabId, arg, func = signInPage) {
   return res && res.result;
 }
 
-// Magic links (policy magic_links): the newest message from the recipe's sender in the profile's own Gmail, the
-// gmailCode mechanics (a background search tab, the conversation opened, the tab closed). Nothing in Gmail is
-// clicked but that one row: no mark read/unread, no labels, no other message. Returns {url} for the one link
-// signInMagicPick accepts, else {reason}. The link and the message are never logged, stored or returned further.
-async function signInMagicLinkFetch(emailCode, domains) {
-  if (!(await consented())) return { reason: "policy" }; // no Gmail before the person agreed to automation
-  const cfg = { from: String(emailCode.from || ""), since: emailCode.since || 10 };
-  const search = KR6.gmailSearchUrl({ from: cfg.from, sinceMinutes: Math.min(60, Math.max(1, Number(cfg.since) || 10)) });
-  const tab = await chrome.tabs.create({ url: search, active: false });
+// Gmail is read only in the slot of the profile's own account (security review 2026-12-21 M7, as tools/pw_gmail.ts
+// findAccount): the slot's account button names an address, and it must be the Chrome profile's. /u/0 in a Chrome
+// signed in to several Google accounts may be someone else's mailbox. Moves the tab to the search of the slot that is
+// the profile's and returns that slot, else null (nothing is searched: no profile address, a signed-out slot, no match).
+async function gmailOwnSlot(tabId, searchFor) {
+  const want = String((await profileEmail()) || "").trim().toLowerCase();
+  if (!want) return null;
+  for (let u = 0; u < 4; u++) {
+    if (u) await chrome.tabs.update(tabId, { url: `https://mail.google.com/mail/u/${u}/#inbox` }).catch(() => {});
+    let seen = null;
+    for (let i = 0; i < 10 && !seen; i++) {
+      await sleep(700);
+      seen = await inGmail(tabId, KR6.gmailAccount).catch(() => null);
+    }
+    if (seen === want) {
+      await chrome.tabs.update(tabId, { url: searchFor(u) }).catch(() => {});
+      return u;
+    }
+    if (!seen) return null;
+  }
+  return null;
+}
+// a Gmail tab opened on the profile's own slot's inbox first (nothing searched before the slot is known), then its search
+async function gmailOwnTab(searchFor) {
+  const tab = await chrome.tabs.create({ url: "https://mail.google.com/mail/u/0/#inbox", active: false });
+  const u = await gmailOwnSlot(tab.id, searchFor).catch(() => null);
+  return { tab, u };
+}
+
+// The opened newest message of a magic-link read, judged as tools/pw_gmail.ts magicLinkReader's judge: its sender read
+// and the recipe's (an unread sender fails CLOSED), on the recipe's own domains, its own date not older than the request,
+// then exactly one https link on the recipe's domains. A link only an opaque click-tracker carries is never followed.
+function magicLinkJudge(msg, from, domains, floor) {
+  if (!msg) return { reason: "no-link" };
+  const who = typeof msg.who === "string" ? msg.who : "";
+  if (!who || !codeFitsRecipe(who, domains) || !KR6.senderMatches(who, from)) return { reason: "wrong-sender" };
+  if (typeof msg.at !== "number" || !Number.isFinite(msg.at) || msg.at < floor) return { reason: "message-stale" };
+  if (!Array.isArray(msg.links) || !msg.links.length) return { reason: "no-link" };
+  const pick = signInMagicPick(msg.links, domains);
+  if (pick && pick.url && pick.tracked) return { reason: "link-off-domain" };
+  if (!pick || !pick.url) return { reason: String((pick && pick.reason) || "no-link") };
   try {
+    const u = new URL(pick.url);
+    if (u.protocol !== "https:" || u.username || u.password || u.port || !onDomain(u.href, domains)) return { reason: "link-off-domain" };
+  } catch (_) {
+    return { reason: "link-off-domain" };
+  }
+  return { url: pick.url };
+}
+
+// Magic links (policy magic_links): the newest message from the recipe's sender in the profile's own Gmail, read as
+// strictly as an emailed code (security review 2026-12-21 H4; the same KR6.pickGmailRow as gmailFetch and the Playwright
+// runner): only dated rows, none older than the request (`after`, epoch ms), every participant the recipe's sender on
+// its own domains; then the one conversation opened and its newest message judged (magicLinkJudge). The person's
+// magic_links setting and the consent decide first (H3): without both, Gmail is not opened. Nothing in Gmail is clicked
+// but that one row. Returns {url} or {reason} (fixed words); the link and the message are never logged or stored.
+async function signInMagicLinkFetch(emailCode, domains, o = {}) {
+  if (!(await consented())) return { reason: "policy" }; // no Gmail before the person agreed to automation
+  if (!(o.policy && o.policy.magic_links === true)) return { reason: "policy" }; // the person's own switch (magic_links)
+  const after = Number(o.after);
+  if (!Number.isFinite(after) || after <= 0) return { reason: "no-start" };
+  const from = String((emailCode && emailCode.from) || "").trim().toLowerCase();
+  if (!from) return { reason: "no-sender" };
+  const since = Math.min(60, Math.max(1, Number(emailCode.since) || 10));
+  const floor = Math.floor(after / 60000) * 60000; // Gmail's dates are whole minutes
+  const searchFor = (u) => KR6.gmailSearchUrl({ from, sinceMinutes: since, u });
+  const { tab, u } = await gmailOwnTab(searchFor);
+  try {
+    if (u == null) return { reason: "wrong-account" };
     // Still on Gmail? A tab that hasn't committed its first URL yet (empty, about:blank) counts as yes for now.
     const onGmail = async () => {
       const t = await chrome.tabs.get(tab.id).catch(() => null);
       return !!(t && (!t.url || t.url === "about:blank" || /^https:\/\/mail\.google\.com\//.test(t.url)));
     };
-    let top = null;
+    let last = "no-email";
+    const looked = new Set();
     for (const deadline = Date.now() + 25000; Date.now() < deadline;) {
       await sleep(1200);
       if (!(await onGmail())) return { reason: "gmail-signed-out" };
-      top = await inSignIn(tab.id, null, signInGmailNewest).catch(() => null);
-      if (top && top.rows) break;
-      // Gmail signed out: put the sign-in page in front of the human instead of failing silently.
-      // The machinery may open Gmail (it must, to read the verification email); the generic drive
-      // never may (docs/agent-sign-in.md, sensitive tabs rule).
-      if (top && top.signedIn === false) {
+      const res = await inGmail(tab.id, KR6.gmailSearchRows).catch(() => null);
+      if (res && res.signedIn === false && !(res.rows || []).length) {
+        // Gmail signed out: put the sign-in page in front of the human instead of failing silently.
         try {
           await chrome.windows.update(tab.windowId, { focused: true, state: "normal" });
           await chrome.tabs.update(tab.id, { active: true });
         } catch (_) {}
         return { reason: "gmail-signed-out" };
       }
+      const rows = (res && res.rows) || [];
+      const pick = KR6.pickGmailRow(rows, { from, sinceMinutes: since, after });
+      if (pick < 0) continue;
+      const row = rows[pick];
+      const people = Array.isArray(row.emails) && row.emails.length ? row.emails : [row.email];
+      if (!people.every((e) => codeFitsRecipe(e, domains))) return { reason: "wrong-sender" }; // a sign-in link only from the site itself
+      const key = `${row.thread}|${row.at}`;
+      if (looked.has(key)) continue;
+      // the row that passed, by its thread id (or that sender's row), never "the first row"
+      if (!(await inGmail(tab.id, KR6.gmailOpenRow, { thread: row.thread || "", email: row.email }).catch(() => false))) continue;
+      let msg = null;
+      for (let i = 0; i < 6 && !(msg && Array.isArray(msg.links) && msg.links.length); i++) {
+        await sleep(900);
+        if (!(await onGmail())) return { reason: "gmail-signed-out" };
+        msg = await inGmail(tab.id, KR6.gmailOpenedMessage).catch(() => null);
+      }
+      const got = magicLinkJudge(msg, from, domains, floor);
+      if (got.url) return got;
+      if (got.reason !== "no-link") return got;
+      looked.add(key);
+      last = "no-link";
+      await chrome.tabs.update(tab.id, { url: searchFor(u) }).catch(() => {});
     }
-    if (top && !top.rows && top.signedIn === false) return { reason: "gmail-signed-out" };
-    const why = signInMagicMessage(top, cfg);
-    if (why) return { reason: why };
-    if (!codeFitsRecipe(top.email, domains)) return { reason: "wrong-sender" }; // a sign-in link only from the site itself
-    // the row that passed the sender check, by its thread id (or that sender's row), never "the first row"
-    await inPage(tab.id, KR6.gmailOpenRow, { thread: top.thread || "", email: top.email }).catch(() => {});
-    let links = null;
-    let dbg = null;
-    for (let i = 0; i < 6 && !(links && links.length); i++) {
-      await sleep(900);
-      if (!(await onGmail())) return { reason: "gmail-signed-out" };
-      const who = await inPage(tab.id, KR6.gmailOpenedSender, null).catch(() => null);
-      if (typeof who === "string" && who && !signInSenderMatches(who, cfg.from)) return { reason: "wrong-sender" };
-      const r = await inSignIn(tab.id, null, signInGmailLinks).catch(() => null);
-      if (r && r.length) links = r; else if (r && r.none) dbg = r; // counts only (no content)
-    }
-    if (!(links && links.length)) return { reason: "no-link", ...(dbg ? { dbg } : {}) };
-    return signInMagicPick(links, domains);
-
+    return { reason: last };
   } finally {
     chrome.tabs.remove(tab.id).catch(() => {});
   }
@@ -1261,7 +1313,7 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
       const waitFrom = Date.now();
       const facts = (mail) => ({ pressed: !!sentAt, captcha: "not-seen", seconds: Math.round((Date.now() - waitFrom) / 1000), mail });
       const from = cfg.emailCode && cfg.emailCode.from;
-      const out = from ? await gmailFetch({ from, since: cfg.emailCode.since || 10, want: "code", domains, after: sentAt || waitFrom - 60000 }, {}, tabId).catch(() => null) : null;
+      const out = from ? await gmailFetch({ from, since: cfg.emailCode.since || 10, want: "code", domains, after: sentAt || waitFrom - 60000, policy: pol }, {}, tabId).catch(() => null) : null;
       traceAdd(tr, "mailMs", Date.now() - waitFrom);
       if (out && out.code) { code = out.code; continue; }
       // No sender named, or the named one showed no code: find it, only among messages after this run's own
@@ -1284,7 +1336,7 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
     if (r.outcome === "need-link") { // signInPage checked policy magic_links and the recipe's sender
       if (await captchaAfterPress(cur, where, 2)) return captchaStop("magic-link");
       const m0 = Date.now();
-      const m = await signInMagicLinkFetch(cfg.emailCode, domains).catch(() => ({ reason: "page-error" }));
+      const m = await signInMagicLinkFetch(cfg.emailCode, domains, { policy: pol, after: sentAt || Date.now() - 60000 }).catch(() => ({ reason: "page-error" }));
       traceAdd(tr, "mailMs", Date.now() - m0);
       chrome.tabs.update(tabId, { active: true }).catch(() => {});
       if (!m || !m.url) { say("magic-link", "stopped", (m && m.reason) || "no-link"); return false; }
@@ -1475,6 +1527,30 @@ const dbgAttached = new Set();
 // user's own clicks. The last tier of revoke click escalation — some kits (HF's Token actions menu, live
 // 2026-12-06) ignore every synthetic gesture because they gate on isTrusted. Attach can fail when DevTools
 // owns the tab; then the ordinary synthetic retry loop just continues.
+// The trusted click's point, looked at again just before the events from the ISOLATED world (page script can't patch
+// what this sees): the element there must be the one control engine.js revokeStep tagged (data-ks-trust) or inside it,
+// and that control at least 4 px each way (security review 2026-12-21 H2; the sign-in click's own check is signin.js
+// trustedTarget).
+function trustProbe(at) {
+  try {
+    const tagged = document.querySelectorAll("[data-ks-trust]");
+    if (tagged.length !== 1 || !at || !Number.isFinite(at.x) || !Number.isFinite(at.y)) return false;
+    const el = tagged[0];
+    const r = el.getBoundingClientRect();
+    if (!r || r.width < 4 || r.height < 4) return false;
+    if (at.x < r.left || at.x > r.left + r.width || at.y < r.top || at.y > r.top + r.height) return false;
+    const hit = typeof document.elementFromPoint === "function" ? document.elementFromPoint(at.x, at.y) : null;
+    return !!hit && (hit === el || el.contains(hit));
+  } catch (_) {
+    return false;
+  }
+}
+async function trustedPointOk(tabId, at) {
+  refuseIfStuck(tabId);
+  const [res] = await withDeadline(chrome.scripting.executeScript({ target: { tabId }, world: "ISOLATED", func: trustProbe, args: [at] }), INPAGE_MS, "the page")
+    .catch(() => [null]);
+  return !!(res && res.result === true);
+}
 async function trustedClick(tabId, at) {
   refuseIfStuck(tabId);
   try {
@@ -2143,18 +2219,27 @@ function codeFitsRecipe(email, domains) {
 }
 
 // The open conversation is checked again before anything in it is read: its newest message must be from the sender.
+// An unread sender fails CLOSED (security review 2026-12-21 M7): false = not yet (nothing is read this time).
 async function refuseOtherSender(tabId, from, where) {
   const who = await inGmail(tabId, KR6.gmailOpenedSender).catch(() => null);
-  if (who && from && !KR6.senderMatches(who, from)) {
+  if (!who) return false;
+  if (!from || !KR6.senderMatches(who, from)) {
     throw new RunError("no-email", "The opened message is from someone else; nothing was read", where);
   }
+  return true;
 }
 
 async function gmailFetch(op, where = {}, intoTab = null) {
   await needConsent();
-  const url = KR6.gmailSearchUrl({ from: op.from, sinceMinutes: op.since, u: op.u });
-  const tab = await chrome.tabs.create({ url, active: false });
+  // the person's own switches decide, not the consent alone (security review 2026-12-21 H3; the Playwright runner builds
+  // its reader only when policy.email_codes is on): a code needs email_codes, a link needs magic_links. No policy = off.
+  const pol = op && op.policy && typeof op.policy === "object" ? op.policy : {};
+  if (op.want === "link" ? pol.magic_links !== true : pol.email_codes !== true) {
+    throw new RunError("mail-closed", `Your settings keep mail closed (${op.want === "link" ? "magic_links" : "email_codes"}): nothing was read`, where);
+  }
+  const { tab, u } = await gmailOwnTab((n) => KR6.gmailSearchUrl({ from: op.from, sinceMinutes: op.since, u: n }));
   try {
+    if (u == null) throw new RunError("needs-login", "Gmail here is not this Chrome profile's own account (or is signed out): nothing was read", where);
     const deadline = Date.now() + Math.min(Number(op.timeout) || 25000, 60000);
     let res = null;
     while (Date.now() < deadline) {
@@ -2197,7 +2282,7 @@ async function gmailFetch(op, where = {}, intoTab = null) {
       let hrefs = null;
       for (let i = 0; i < 6 && !hrefs; i++) {
         await sleep(900);
-        await refuseOtherSender(tab.id, from, where);
+        if (!(await refuseOtherSender(tab.id, from, where))) continue;
         const ls = await inGmail(tab.id, KR6.gmailLinks).catch(() => null);
         if (ls && ls.length) hrefs = ls;
       }
@@ -2222,7 +2307,7 @@ async function gmailFetch(op, where = {}, intoTab = null) {
         await sleep(900);
         const t = await chrome.tabs.get(tab.id).catch(() => null);
         if (!t || !/^https:\/\/mail\.google\.com\//.test(t.url || "")) break; // left Gmail: read nothing more
-        await refuseOtherSender(tab.id, from, where);
+        if (!(await refuseOtherSender(tab.id, from, where))) continue;
         const body = await inGmail(tab.id, KR6.gmailBodyText).catch(() => null);
         if (body) { code = KR6.extractGmailCode(body); continue; } // no code yet: it may still be loading
         // The row click didn't open it: the same conversation by its thread id (no click at all).
@@ -2253,8 +2338,9 @@ async function revokeMailFetch(spec, domains, pressedAt, mail) {
   if (!Number.isFinite(pressedAt) || pressedAt <= 0) return { reason: "no-start" };
   const from = String(spec.from || "").toLowerCase();
   const since = KR6.EMAIL_CONFIRM_SINCE_MIN;
-  const tab = await chrome.tabs.create({ url: KR6.gmailSearchUrl({ from, sinceMinutes: since }), active: false });
+  const { tab, u } = await gmailOwnTab((n) => KR6.gmailSearchUrl({ from, sinceMinutes: since, u: n }));
   try {
+    if (u == null) return { reason: "wrong-account" };
     const onGmail = async () => {
       const t = await chrome.tabs.get(tab.id).catch(() => null);
       return !!(t && (!t.url || t.url === "about:blank" || /^https:\/\/mail\.google\.com\//.test(t.url)));
@@ -2285,7 +2371,8 @@ async function revokeMailFetch(spec, domains, pressedAt, mail) {
             await sleep(900);
             if (!(await onGmail())) return { reason: "gmail-signed-out" };
             const who = await inGmail(tab.id, KR6.gmailOpenedSender).catch(() => null);
-            if (who && !KR6.senderMatches(who, from)) return { reason: "wrong-sender" };
+            if (!who) continue; // an unread sender: nothing read yet (fails closed)
+            if (!KR6.senderMatches(who, from)) return { reason: "wrong-sender" };
             const body = await inGmail(tab.id, KR6.gmailBodyText).catch(() => null);
             if (body) code = KR6.extractGmailCode(body);
           }
@@ -2293,7 +2380,7 @@ async function revokeMailFetch(spec, domains, pressedAt, mail) {
         if (code && /^[A-Za-z0-9]{4,10}$/.test(code)) return { code };
         looked.add(key);
         last = "no-code";
-        await chrome.tabs.update(tab.id, { url: KR6.gmailSearchUrl({ from, sinceMinutes: since }) }).catch(() => {});
+        await chrome.tabs.update(tab.id, { url: KR6.gmailSearchUrl({ from, sinceMinutes: since, u }) }).catch(() => {});
         continue;
       }
       // a link: open that one conversation, take its links, and accept exactly one on the recipe's domains
@@ -2304,11 +2391,12 @@ async function revokeMailFetch(spec, domains, pressedAt, mail) {
         await sleep(900);
         if (!(await onGmail())) return { reason: "gmail-signed-out" };
         const who = await inGmail(tab.id, KR6.gmailOpenedSender).catch(() => null);
-        if (who && !KR6.senderMatches(who, from)) return { reason: "wrong-sender" };
+        if (!who) continue; // an unread sender: nothing read yet (fails closed)
+        if (!KR6.senderMatches(who, from)) return { reason: "wrong-sender" };
         const r = await inSignIn(tab.id, null, signInGmailLinks).catch(() => null);
         if (Array.isArray(r) && r.length) links = r;
       }
-      if (!links) { looked.add(key); last = "no-link"; await chrome.tabs.update(tab.id, { url: KR6.gmailSearchUrl({ from, sinceMinutes: since }) }).catch(() => {}); continue; }
+      if (!links) { looked.add(key); last = "no-link"; await chrome.tabs.update(tab.id, { url: KR6.gmailSearchUrl({ from, sinceMinutes: since, u }) }).catch(() => {}); continue; }
       const got = signInMagicPick(links, domains);
       if (got && got.url && KR6.revokeLinkOk(got.url, domains)) return { url: got.url };
       return { reason: got && got.url ? "link-off-domain" : String((got && got.reason) || "no-link") };
@@ -2353,11 +2441,12 @@ async function runRecipeV2(site, recipe, opts, onMint) {
     if (op.kind === "skip") continue;
     if (op.kind === "gmailCode") { // fetch the emailed code (typed later via {code}) or open the emailed link
       if (!String(op.from || "").trim()) throw new RunError("bad-recipe", "This recipe reads an email without naming who sends it; nothing was read", where);
-      let gop = { ...op, domains, after: mailAfter }; // mail newer than the run's start, then than the last code read
+      // mail newer than the run's start, then than the last code read; the person's settings decide (email_codes, magic_links)
+      let gop = { ...op, domains, after: mailAfter, policy: signInPolicy(opts.policy) };
       if (op.want === "link") { // an emailed link is opened only on the recipe's own domains
         const hosts = op.hosts && op.hosts.length ? op.hosts.filter((h) => domains.some((d) => h === d || (String(h).endsWith("." + d) && !multiTenant(d)))) : domains;
         if (!hosts.length) throw new RunError("off-domain", "This recipe would open an emailed link off its own domains; nothing was read", where);
-        gop = { ...op, hosts };
+        gop = { ...gop, hosts };
       }
       const g0 = Date.now();
       const out = await gmailFetch(gop, where, tab.id);
@@ -3385,8 +3474,7 @@ async function handleJob(job, opt = {}) {
             if (!res) res = { lost: true }; // the page went away mid-call (the press submitted a form): uncertain, never repeated
             if (res && res.refuse) throw new RunError("revoke-refused", `Refused to revoke: ${res.why}`, where);
             if (res && res.lost) { confirmUncertain = "The confirm page answered nothing after the press"; pressed = true; break; }
-            if (res && res.needTrusted) { await onSite(); await trustedClick(t.id, res.needTrusted); pressed = true; break; }
-            if (res && res.ok && res.clicked) { pressed = true; break; }
+            if (res && res.ok && res.clicked) { if (res.uncertain) confirmUncertain = "The confirm page showed no effect after its one press"; pressed = true; break; }
             lastWhy = res && res.why ? String(res.why) : "the page answered nothing";
             await sleep(500);
           }
@@ -3650,7 +3738,7 @@ async function handleJob(job, opt = {}) {
           let c = null, last = null;
           for (const t0 = Date.now(); Date.now() - t0 < 8000;) {
             await onSite();
-            last = await inPage(t.id, revokeStep, { kind, text, name: a.name || null, autoConfirm: a.nativeConfirm || null,
+            last = await inPage(t.id, revokeStep, { kind, text, name: a.name || null, autoConfirm: a.nativeConfirm || null, bulk: KR6.BULK_RE_SOURCE,
               typeValue: kind === "confirm" && a.confirmValue != null ? String(a.confirmValue) : null })
               .then(async (v) => {
                 if (v != null) return v;
@@ -3658,8 +3746,23 @@ async function handleJob(job, opt = {}) {
                 return { ok: false, why: "the page returned nothing for this step [probe: " + JSON.stringify(probe) + "]" };
               })
               .catch((e) => ({ ok: false, why: "threw: " + (e && e.message ? e.message : String(e)) }));
-            if (last && last.needTrusted) { await onSite(); await trustedClick(t.id, last.needTrusted); }
-            if (last && last.ok) { c = last; break; }
+            if (last && last.needTrusted) {
+              // the one trusted click of this step (security review 2026-12-21 H1, H2): only on the point the page
+              // checked, looked at again from the isolated world just before the events, and never followed by another
+              // press of this step (the loop ends here, whatever the click did)
+              await onSite();
+              if (!(await trustedPointOk(t.id, last.needTrusted))) {
+                throw new RunError("revoke-refused", `Refused to revoke: the ${what} is not what is under its own point (trusted-click-covered); it was not clicked again`, where);
+              }
+              await trustedClick(t.id, last.needTrusted);
+              c = { ok: true, trusted: true, dialogs: [] };
+              break;
+            }
+            if (last && last.ok) {
+              c = last;
+              if (kind === "confirm" && last.uncertain) confirmUncertain = `The "${[].concat(text)[0]}" confirmation showed no effect after its one press`;
+              break;
+            }
             if (last && last.refuse) throw new RunError("revoke-refused", `Refused to revoke: ${last.why}`, where);
             await sleep(500);
           }
@@ -4540,7 +4643,7 @@ async function handleNextJob(job, trace = null) {
               inPage(t.id, KR6.clearMark, mark).catch(() => {});
               throw new RunError("signin-refused", `fill ${a.ref} {code} refused: no sender (the recipe's signIn.emailCode.from); use keystand signin --route email (it presses send-code itself and finds the sender), or --email-from SENDER`);
             } else {
-              const out = await gmailFetch({ from: ec.from, since: ec.since || 10, want: "code", domains: s.domains || [] }, {}, t.id).catch(() => null);
+              const out = await gmailFetch({ from: ec.from, since: ec.since || 10, want: "code", domains: s.domains || [], policy: signInPolicy(a.policy) }, {}, t.id).catch(() => null);
               value = out && out.code ? String(out.code) : null;
             }
             if (!value) {
@@ -4632,16 +4735,20 @@ async function handleNextJob(job, trace = null) {
         const log = [];
         traceBind(trace, t.id);
         tracePage(trace, "login");
+        const askedAt = Date.now() - 60000; // the link must be newer than this sign-in (a minute's slack, as the code path)
         let ok = await trySignIn(t.id, recipe, a.policy, log, only);
         // need-link: signInPage checked policy magic_links and this session's named sender (--email-from); the
         // emailed sign-in link is read from the profile's own Gmail and opened in this session's tab - the same
         // flow the get job's runSignin uses (docs/agent-sign-in.md, drive edition)
         let m = null;
-        if (!ok && armedMagic) {
+        // only with the person's magic_links on (security review 2026-12-21 H3: the consent alone is not enough), and
+        // never after a stop that is the human's (a CAPTCHA, a passkey, a policy stop): no mail is read for those
+        const humanStop = log.some((e) => e && e.outcome === "stopped" && /captcha|passkey|policy|password|phone|sms|authenticator/i.test(String(e.reason || "")));
+        if (!ok && armedMagic && signInPolicy(a.policy).magic_links === true && !humanStop) {
           // the email takes a few seconds to land: poll like the job's runSignin loop
           for (let i = 0; i < 6 && !(m && m.url); i++) {
             if (i) await sleep(5000);
-            m = await signInMagicLinkFetch(s.signIn.emailCode, s.domains).catch(() => ({ reason: "page-error" }));
+            m = await signInMagicLinkFetch(s.signIn.emailCode, s.domains, { policy: signInPolicy(a.policy), after: askedAt }).catch(() => ({ reason: "page-error" }));
           }
           if (m && m.url) {
             await chrome.tabs.update(t.id, { url: m.url, active: true }); // the session's own tab, never a new one
@@ -4654,8 +4761,9 @@ async function handleNextJob(job, trace = null) {
               landed = (s.domains || []).some((d) => host === d || (host.endsWith("." + d) && !multiTenant(d)));
             }
             if (!landed) return { data: { status: "stopped", route: "magic-link", events: log, ...(await tabBlock(t.id, sid)) } };
-            const landedPath = await inSignIn(t.id, null, () => String(location.pathname || "").slice(0, 60)).catch(() => "");
-            if (landedPath) log.push({ event: "signin", route: "magic-link", outcome: "stopped", reason: "landed " + landedPath });
+            // where the link landed is never returned (security review 2026-12-21 M7: a path such as /auth/confirm/<token>,
+            // or a query or fragment, can carry a one-time token): only that it landed on the site
+            log.push({ event: "signin", route: "magic-link", outcome: "stopped", reason: "landed-on-site" });
             await waitLoaded(t.id);
             ok = await trySignIn(t.id, recipe, a.policy, log, only); // act on the post-link page (onboarding and such)
           }

@@ -17,7 +17,7 @@
 // Pure, zero dependencies beyond sibling core modules; bundled into extension/injection.js (global KRI) by
 // tools/build_extension.ts. Calibrated by tests/deno/injection_test.ts + tools/injection_eval.ts (precision/recall).
 // deno-lint-ignore-file no-explicit-any
-import { DESTRUCTIVE_RE, DOTTED_KEY_SOURCE, KEY_SOURCE } from "./patterns.ts";
+import { DESTRUCTIVE_RE, DOTTED_KEY_SOURCE, DRIVE_DESTRUCTIVE_RE, KEY_SOURCE } from "./patterns.ts";
 import { fillProblem } from "./fillrules.ts";
 import { hostOf, sensitiveHost } from "./sensitive.ts";
 import { extrasOf, isStep } from "./recipe/names.ts";
@@ -631,7 +631,7 @@ export function learnStepProblem(purpose: Purpose, el: ElementInfo, ctx: LearnCt
   }
   if (purpose === "click" || purpose === "mint" || purpose === "select") {
     for (const l of labels) {
-      const d = l.match(DESTRUCTIVE_RE);
+      const d = l.match(DESTRUCTIVE_RE) || l.match(DRIVE_DESTRUCTIVE_RE);
       if (d) return { block: `${purpose}: destructive wording ('${short(l, 40)}')`, notes };
       const r = l.match(RISKY_RE);
       if (r) return { block: `${purpose}: risky area ('${r[0]}': members, billing, webhooks, ownership...)`, notes };

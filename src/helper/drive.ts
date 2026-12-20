@@ -35,7 +35,8 @@ import { loginOnlyHost, sensitiveHost } from "../core/sensitive.ts";
 type Res = [number, Obj];
 
 /** Labels whose click deletes or rotates something (the extension's DESTRUCTIVE). */
-export const DESTRUCTIVE = /\b(delete|revoke|remove|destroy|disable|deactivate|rotate|regenerate|roll)\b|i understand/i;
+export const DESTRUCTIVE =
+  /\b(delete|revoke|remove|destroy|disable|deactivate|rotate|regenerate|roll|trash|expire|archive|discard)\b|i understand/i;
 /** Labels whose click can give another app access to the user's account. An agent clicks one only after the human
  *  approves it in the popup. */
 export const GRANT =
@@ -133,8 +134,18 @@ export async function driveExtraPre(h: Helper, s: Session, cmd: string, b: Obj, 
       }
       args.name = nm;
     }
-    if (typeof b.confirm === "string" && b.confirm.length <= 80) args.autoConfirm = b.confirm;
-    if (DESTRUCTIVE.test(text) || DESTRUCTIVE.test(String(b.confirm ?? ""))) { // a revoke the human didn't make
+    if (b.confirm != null) {
+      // --confirm answers a native confirm(): whole words of at least 3 characters, never a bare ok/yes/true (security
+      // review 2026-12-21 M4: "--confirm e" answered "Delete this key?"), and a rowclick that answers one always asks
+      const c = typeof b.confirm === "string" ? b.confirm.trim() : "";
+      if (c.length < 3 || c.length > 80 || /^(ok|okay|yes|y|true|confirm)$/i.test(c)) {
+        return [400, {
+          error: "rowclick --confirm: the words the site's confirm popup says (3 to 80 characters, not ok/yes)",
+        }];
+      }
+      args.autoConfirm = c;
+    }
+    if (DESTRUCTIVE.test(text) || b.confirm != null) { // a revoke the human didn't make
       // delete_click_approval (docs/settings.md) may stand in for the popup click; the row is still found by its own
       // id and the button must be the only match in it
       const ok = await gatedApprove(h, {

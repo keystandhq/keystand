@@ -106,6 +106,7 @@ var KR6 = (() => {
   var DESTRUCTIVE_RE = new RegExp(`${B_START}(?:delete|revok|remov|destroy|deactivat|disabl|eras|wipe|purg|terminat|invalidat|regenerat|rotat|reset|unsubscrib|downgrad|transfer)`, "iu");
   var BULK_VERB = "(?:revoke|delete|remove|reset|invalidate|expire|clear|regenerate|roll|rotate|disable|deactivate)";
   var BULK_RE = new RegExp(`^${BULK_VERB}\\b(?:.{0,30}\\b(?:all|every|everything)\\b|(?:\\s+(?:my|the|your|these|selected|access|api|personal|secret|service|auth|authentication|developer|project|account|live|test|active|\\d+))*\\s+(?:keys|tokens|secrets|credentials|sessions)\\b)`, "iu");
+  var BULK_RE_SOURCE = BULK_RE.source;
   function revokesMany(label) {
     return BULK_RE.test((label ?? "").normalize("NFKC").replace(/\s+/g, " ").trim());
   }
@@ -2578,6 +2579,36 @@ var KR6 = (() => {
     const who = last ? last.querySelector("span.gD[email]") : null;
     return who ? String(who.getAttribute("email") || "") || null : null;
   }
+  function gmailOpenedMessage(_arg) {
+    const items = Array.from(document.querySelectorAll("[role=listitem]")).filter((e) => !!e.querySelector(".a3s, .kv, .kQ, .adn"));
+    const last = items.length ? items[items.length - 1] : null;
+    if (!last) return null;
+    const bodies = Array.from(last.querySelectorAll("div.a3s")).filter((e) => !(e.parentElement && e.parentElement.closest("div.a3s")));
+    if (!bodies.length) return null;
+    const who = last.querySelector("span.gD[email]");
+    const dt = last.querySelector("span.g3[title], .g3[title]");
+    const n = dt ? Date.parse(String(dt.getAttribute("title") || "").replace(/[\u202f\u00a0]/g, " ").replace(/ at /, " ")) : NaN;
+    const links = [];
+    for (const a of Array.from(bodies[bodies.length - 1].querySelectorAll("a[href]")).slice(0, 200)) {
+      if (a.closest(".gmail_quote, .im")) continue;
+      links.push({
+        href: String(a.href || a.getAttribute("href") || ""),
+        text: String(a.textContent || "").replace(/\s+/g, " ").trim().slice(0, 200)
+      });
+    }
+    return {
+      who: who ? String(who.getAttribute("email") || "") : "",
+      at: Number.isFinite(n) ? n : null,
+      links
+    };
+  }
+  function gmailAccount(_arg) {
+    for (const a of Array.from(document.querySelectorAll("a[aria-label*='Google Account']")).slice(0, 5)) {
+      const m = String(a.getAttribute("aria-label") || "").match(/\(([^()\s]+@[^()\s]+)\)\s*$/);
+      if (m) return m[1].toLowerCase();
+    }
+    return null;
+  }
   function gmailOpenThread(id) {
     const t = String(id || "");
     if (!/^[0-9a-f]{8,24}$/i.test(t)) return false;
@@ -3778,7 +3809,7 @@ var KR6 = (() => {
       masked: n
     };
   }
-  return { FORMAT_V2, isV2Recipe, stepOp, mintIndexV2, readOpV2, locateArgs, doStepFor, onDomains, driveOpenProblem, tabState, fillProblem, renderFill, sensitiveHost, loginOnlyHost, hostOf, v2Locate, refTarget, clearMark, pageEvent, keyOverlay, healable, webmcpScan, webmcpCall, webmcpVet, CREATE_KEY_SOURCE, gmailSearchUrl, gmailSearchRows, gmailOpenRow, gmailLinks, gmailBodyText, gmailOpenThread, gmailExpandNewest, senderMatches, gmailOpenedSender, pickGmailRow, pickGmailLink, extractGmailCode, substituteCode, permsToTick, mintLikeClick, mintGateMessage, hoverReveal, hoverRuleReveals, settleTarget, declineConsent, createFormOpen, mintAftermath, markMasked, openViaSteps, openViaProblem, pinInlinePage, inlineConfirmPage, overlayConfirmPage, markDialogsPage, expirePage, OVERLAY_CONFIRM, overlayAllowed, revokesMany, multiPageOf, judgeHopPage, pageWordsPage, hopControlPage, markPanelBefore, findPanel, AUTO_SENTENCE, NAMED_METHOD_FIELDS, classify, isUnderstandBox, pickConfirm, pickMenuItem, pickRowControl, saysDelete, typedWord, randPart, listControls, markBefore, openedLayer, pageLook, base64SecretOk, checkVarsFromRecipe, CAPTCHA_SEL, captchaOnPage, cleanEmailConfirm, EMAIL_CONFIRM_SINCE_MIN, emailCodePage, pageButtonPage, revokeLinkOk, subjectOk, readCheckVars, findKeyRowInPage, idPartPage, idTokensOf, idTokensPage, keyPartsOf, partsPairOk, pickIdPart, pickTwoPartSecret, wholeChunksPage, wholeSecretsOf };
+  return { FORMAT_V2, isV2Recipe, stepOp, mintIndexV2, readOpV2, locateArgs, doStepFor, onDomains, driveOpenProblem, tabState, fillProblem, renderFill, sensitiveHost, loginOnlyHost, hostOf, v2Locate, refTarget, clearMark, pageEvent, keyOverlay, healable, webmcpScan, webmcpCall, webmcpVet, CREATE_KEY_SOURCE, gmailSearchUrl, gmailSearchRows, gmailOpenRow, gmailLinks, gmailBodyText, gmailOpenThread, gmailExpandNewest, senderMatches, gmailOpenedSender, gmailOpenedMessage, gmailAccount, pickGmailRow, pickGmailLink, extractGmailCode, substituteCode, permsToTick, mintLikeClick, mintGateMessage, hoverReveal, hoverRuleReveals, settleTarget, declineConsent, createFormOpen, mintAftermath, markMasked, openViaSteps, openViaProblem, pinInlinePage, inlineConfirmPage, overlayConfirmPage, markDialogsPage, expirePage, OVERLAY_CONFIRM, overlayAllowed, revokesMany, BULK_RE_SOURCE, multiPageOf, judgeHopPage, pageWordsPage, hopControlPage, markPanelBefore, findPanel, AUTO_SENTENCE, NAMED_METHOD_FIELDS, classify, isUnderstandBox, pickConfirm, pickMenuItem, pickRowControl, saysDelete, typedWord, randPart, listControls, markBefore, openedLayer, pageLook, base64SecretOk, checkVarsFromRecipe, CAPTCHA_SEL, captchaOnPage, cleanEmailConfirm, EMAIL_CONFIRM_SINCE_MIN, emailCodePage, pageButtonPage, revokeLinkOk, subjectOk, readCheckVars, findKeyRowInPage, idPartPage, idTokensOf, idTokensPage, keyPartsOf, partsPairOk, pickIdPart, pickTwoPartSecret, wholeChunksPage, wholeSecretsOf };
 })();
 
 if (typeof module !== "undefined") {

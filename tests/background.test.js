@@ -623,3 +623,15 @@ test("trusted path: the start page asks to sign in again after the first sign-in
   assert.ok(r.key, JSON.stringify(r));
   assert.strictEqual(presses, 2);
 });
+
+test("M1 (security review 2026-12-21): the popup's Get key makes no key: no run, no tab, no key in the answer (never the clipboard)", async () => {
+  const b = load({ consent: { version: "automation-2" }, recipes: { x: { site: "x", domains: ["example.com"], startUrl: "https://app.example.com/", steps: [] } } });
+  const ask = (m, sender) => new Promise((res) => { const sync = b.msg.listener(m, sender, res); if (sync === false) return; });
+  const r = await ask({ type: "run", site: "x" }, { id: "fakeid" }); // the popup
+  assert.strictEqual(r.ok, false);
+  assert.strictEqual("key" in r, false);
+  assert.match(r.error, /keystand get x/);
+  assert.ok(!b.calls.some((c) => c[0] === "create"), "nothing opened");
+  const popup = require("node:fs").readFileSync(require("node:path").join(__dirname, "..", "extension", "popup.js"), "utf8");
+  assert.ok(!/clipboard\.writeText\([^)]*\bkey\b/.test(popup), "the popup never writes a key to the OS clipboard");
+});

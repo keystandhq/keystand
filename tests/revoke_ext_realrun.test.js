@@ -133,3 +133,94 @@ test("get rehearsal: our new key's row on the page the run ended on gives {found
     if (gbr) Object.defineProperty(P, "getBoundingClientRect", gbr); else delete P.getBoundingClientRect;
   }
 });
+
+// ---- security review 2026-12-21 (H1, H2, M5): one press per step, the trusted click only on a verified point ----
+const LIST2 = "https://app.example.com/settings/keys";
+// our row's "Actions" button opens a menu; its "Delete" item opens a confirm dialog. `menuInert`: the item ignores
+// every synthetic gesture (an isTrusted kit). `confirmStays`: the confirm deletes but its dialog stays up (in flight).
+function menuList(hits, { menuInert = false, confirmStays = false, confirmLabel = "Delete" } = {}) {
+  mini.install(["body", ["main",
+    ["div", { class: "row", id: "row-ours" }, ["span", N], ["button", { id: "act-ours", "aria-label": "Actions" }, "Actions"]],
+    ["div", { class: "row", id: "row-other" }, ["span", "other-key"], ["button", { id: "act-other", "aria-label": "Actions" }, "Actions"]]],
+    ["div", { id: "portal" }]], { url: LIST2 });
+  document.querySelector("#act-other").addEventListener("click", () => hits.push("act-other"));
+  const openConfirm = () => {
+    const d = mini.build(["div", { role: "dialog" }, ["p", `Delete ${N}?`], ["button", { id: "confirm" }, confirmLabel]]);
+    d.querySelector("button").addEventListener("click", () => {
+      hits.push("confirm");
+      document.querySelector("#row-ours")?.remove();
+      if (!confirmStays) d.remove();
+    });
+    document.querySelector("#portal").append(d);
+  };
+  document.querySelector("#act-ours").addEventListener("click", () => {
+    hits.push("act-ours");
+    const m = mini.build(["div", { role: "menu", id: "menu" }, ["div", { role: "menuitem", id: "item" }, "Delete"]]);
+    m.querySelector("#item").addEventListener("click", () => { hits.push("item"); if (!menuInert) { m.remove(); openConfirm(); } });
+    document.querySelector("#portal").append(m);
+  });
+  return openConfirm;
+}
+const menuJob = (extra = {}) => handleJob({ id: "j", cmd: "revoke", args: { url: LIST2, simple: true, name: N, rowButton: "Actions",
+  menuItem: "Delete", confirmButton: "Delete", domains: ["example.com"], ...extra } });
+const inputs = () => chrome.debugger.calls.filter((c) => c[0] === "sendCommand" && c[2] === "Input.dispatchMouseEvent" && c[3].type === "mousePressed");
+
+// minidom has no layout: a box for every element, and elementFromPoint answering `hitAt()`
+function withLayout(hitAt, fn) {
+  const P = mini.Element.prototype, gbr = Object.getOwnPropertyDescriptor(P, "getBoundingClientRect");
+  P.getBoundingClientRect = function () { return { top: 10, left: 10, width: 40, height: 20, bottom: 30, right: 50 }; };
+  document.elementFromPoint = () => hitAt();
+  return Promise.resolve(fn()).finally(() => {
+    if (gbr) Object.defineProperty(P, "getBoundingClientRect", gbr); else delete P.getBoundingClientRect;
+  });
+}
+
+test("H1: an inline confirm that shows no effect while its request is in flight is pressed ONCE, never again by script or by a trusted click", async () => {
+  // our row's Delete reveals an inline "Confirm" in the row; Confirm deletes on the server but the page changes nothing
+  // yet (in flight). The old step pressed it, pressed it again, then sent a trusted click and was called again.
+  const hits = [];
+  mini.install(["body", ["main",
+    ["div", { class: "row", id: "row-ours" }, ["span", N], ["button", { id: "del-ours" }, "Delete"]],
+    ["div", { class: "row", id: "row-other" }, ["span", "other-key"], ["button", { id: "del-other" }, "Delete"]]]], { url: LIST2 });
+  document.querySelector("#del-other").addEventListener("click", () => hits.push("del-other"));
+  document.querySelector("#del-ours").addEventListener("click", () => {
+    hits.push("del-ours");
+    const b = mini.build(["button", { id: "confirm" }, "Confirm"]);
+    b.addEventListener("click", () => hits.push("confirm"));
+    document.querySelector("#row-ours").append(b);
+  });
+  chrome.debugger.calls.length = 0;
+  await withLayout(() => document.querySelector("#confirm"), () => kind(handleJob({ id: "j", cmd: "revoke", args: { url: LIST2, simple: true, name: N,
+    rowButton: "Delete", confirmButton: "Confirm", domains: ["example.com"] } })));
+  assert.deepStrictEqual(hits.filter((h) => h === "confirm"), ["confirm"], `pressed: ${hits}`);
+  assert.strictEqual(inputs().length, 0, "no trusted click on the confirm");
+  assert.ok(!hits.includes("del-other"));
+});
+
+test("H2: the trusted click is refused when another element is under the menu item's point; nothing clicked by CDP", async () => {
+  const hits = [];
+  menuList(hits, { menuInert: true });
+  chrome.debugger.calls.length = 0;
+  const out = await withLayout(() => document.querySelector("#act-other"), () => kind(menuJob()));
+  assert.strictEqual(out, "revoke-refused");
+  assert.strictEqual(inputs().length, 0, "no trusted click on a covered point");
+  assert.ok(!hits.includes("confirm"));
+});
+
+test("H1+H2: an inert menu item gets ONE trusted click on its verified point and is never pressed again after it", async () => {
+  const hits = [];
+  menuList(hits, { menuInert: true });
+  chrome.debugger.calls.length = 0;
+  await withLayout(() => document.querySelector("#item"), () => kind(menuJob()));
+  assert.strictEqual(inputs().length, 1, "exactly one trusted press");
+  // the scripted bare click before it (the pointer sequence fires no click), and no press of the item after the trusted one
+  assert.deepStrictEqual(hits.filter((h) => h === "item"), ["item"], `pressed: ${hits}`);
+});
+
+test("M5: a confirm whose label revokes every key ('Delete all keys') is never pressed", async () => {
+  const hits = [];
+  menuList(hits, { confirmLabel: "Delete all keys" });
+  const out = await menuJob().catch((e) => ({ thrown: e.kind || e.message }));
+  assert.ok(out.thrown === "revoke-refused" || /revoke-refused/.test(JSON.stringify(out)), JSON.stringify(out));
+  assert.ok(!hits.includes("confirm"), `pressed: ${hits}`);
+});
