@@ -86,3 +86,20 @@ test("a login page's standing 'Not registered yet? Create an account' before our
   assert.strictEqual(res.route, "sso", JSON.stringify(res));
   assert.deepStrictEqual(clicks, ["g"]);
 });
+
+// LLM Gateway (eve run, 2026-12-20): a new Google account came back to /login with its password form, and the page's
+// only sign-up link is one <a> holding the whole question, "Don't have an account? Sign up". The fallback (signing in
+// did not get the run in) follows it once; a stray "Don't have an account? Learn more" is not a sign-up link.
+test("sign-up fallback: a link whose words are the whole 'Don't have an account? Sign up' is followed once", () => {
+  const tree = ["body", ["main", ["h1", "Sign in"], ["input", { type: "email" }], ["input", { type: "password" }],
+    ["button", { id: "g" }, "Google"],
+    ["p", ["a", { href: "/signup", id: "up" }, "Don\u2019t have an account? Sign up"]]]];
+  const { res, clicks } = look(tree, { signupFallback: true });
+  assert.deepStrictEqual(res, { route: "signup-link", outcome: "clicked", fallback: true });
+  assert.deepStrictEqual(clicks, ["up"]);
+  const other = ["body", ["main", ["h1", "Sign in"], ["input", { type: "password" }],
+    ["p", ["a", { href: "/help", id: "help" }, "Don't have an account? Learn more"]]]];
+  const r2 = look(other, { signupFallback: true });
+  assert.deepStrictEqual(r2.res, { route: "sso", outcome: "stopped", reason: "no-link" });
+  assert.deepStrictEqual(r2.clicks, []);
+});
