@@ -2440,6 +2440,17 @@
         "https://docs.schematichq.com",
         "recipes/schematichq.json (key made and revoked in a 1.0.57 rehearsal)"
       ]
+    },
+    "currents": {
+      "domains": [
+        "currents.dev"
+      ],
+      "reviewed": "2026-12-20",
+      "evidence": [
+        "https://docs.currents.dev/api/api-keys",
+        "https://docs.currents.dev/api/get-started/authentication",
+        "recipe draft (2026-12-20): keys made on a new account; patterns/currents.json added so they can be stored"
+      ]
     }
   }
 }
