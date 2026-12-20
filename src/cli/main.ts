@@ -137,6 +137,8 @@ const VALUED = new Set([
   // pair playwright (docs/browser-backend.md): the checkout that runs it, and Chrome's user-data folder
   "--runner",
   "--chrome-dir",
+  // setup --yes (no terminal): the 1/2/3 answer the user gave their agent
+  "--autonomy",
 ]);
 // flags whose value is optional (Python nargs="?"): `--repo` alone means the current repo
 const OPTIONAL = new Set(["--repo"]);

@@ -3,8 +3,11 @@
 // to automation, 2. approvals (keep, or the trusted-defaults preset through `settings set --all` and its own TTY yes),
 // 3. Claude Code: add exactly Bash(keystand:*) to permissions.allow of the user settings, only on a typed yes. A helper
 // that isn't running, start at sign-in and an extension waiting to pair get one short question each before them.
-// Without a terminal (an agent's shell) or with --json it changes nothing: it reports where the machine stands and
-// exits 2 while something is left for the human.
+// Without a terminal (an agent's shell) or with --json it changes nothing: it reports where the machine stands, prints
+// the checklist an agent tells the user first, and exits 2 while something is left. With --yes too (decided
+// 2026-12-20), the user's agent answers for them after explaining: the checklist is printed first, the consent and the
+// 1/2/3 choice (--autonomy, default 1 like Enter) are recorded as answered by the agent. Letting Claude Code run
+// keystand without asking stays at a terminal: an agent never grants itself that permission.
 // Writes: ~/.keystand/setup.json (when it ran and which version; nothing personal), and, on yes, the user's Claude Code
 // settings file (after a copy to settings.json.keystand-bak). Never the agent's other settings, never anything broader.
 import { readBrowser } from "./browser.ts";
@@ -19,8 +22,20 @@ import { resolveBin } from "../helper/stores/runner.ts";
 import { VERSION } from "../generated/build_info.ts";
 import { call as helperCall, type Ctx, HelperDown } from "./next.ts";
 import { setAutonomy, type Term } from "./settings.ts";
-import { TERMINAL_CONSENT_REQUIRED, terminalConsent } from "../helper/consent.ts";
-import { AGENT_SETUP_CHECKLIST, AGENT_SETUP_EXPLAIN, askConsent, checklistLines, enterForYes } from "./consent.ts";
+import {
+  recordTerminalConsent,
+  TERMINAL_AGE_VERSIONS,
+  TERMINAL_CONSENT_REQUIRED,
+  terminalConsent,
+} from "../helper/consent.ts";
+import {
+  AGENT_SETUP_CHECKLIST,
+  AGENT_SETUP_EXPLAIN,
+  askConsent,
+  checklistLines,
+  enterForYes,
+  TERMS_VERSION,
+} from "./consent.ts";
 import { projectPolicy } from "./telemetry.ts";
 import { done, failed } from "./outcome.ts";
 import { paint, type Style } from "./ui.ts";
@@ -301,6 +316,7 @@ export async function cmdSetup(c: Ctx, rest: string[], flags: Flags, io: SetupIO
   }
   const asJson = !!flags["--json"];
   const tty = !asJson && io.term.stdinTty() && io.term.stdoutTty();
+  if (!tty && flags["--yes"] === true) return await agentSetup(c, io, flags, asJson);
   const st = await gather(c, io);
   const left = st.helper !== "running" || !st.paired.length || (TERMINAL_CONSENT_REQUIRED && !st.consent) ||
     (st.claude.detected && !st.claude.allowed);
@@ -323,8 +339,8 @@ export async function cmdSetup(c: Ctx, rest: string[], flags: Flags, io: SetupIO
           snippet: JSON.parse(snippet(st.claude.rules)),
         },
         human: left
-          ? "keystand setup takes answers typed at a terminal: ask the user to run it, or, if they asked you to set " +
-            `Keystand up, ${AGENT_SETUP_EXPLAIN}, then run it with them in a terminal`
+          ? "keystand setup needs the user's answers: ask them to run it, or, if they asked you to set Keystand up, " +
+            `${AGENT_SETUP_EXPLAIN}, ask their 1/2/3 choice, then run keystand setup --yes --autonomy <1|2|3>`
           : null,
         ...(left ? { checklist: [...AGENT_SETUP_CHECKLIST] } : {}),
       },
@@ -359,7 +375,8 @@ export async function cmdSetup(c: Ctx, rest: string[], flags: Flags, io: SetupIO
       failed(
         c,
         "Not set up yet, and nothing was changed: it needs your answers at a terminal",
-        "keystand setup   (in your terminal; your agent may run it with you after explaining each step)",
+        "keystand setup   (in your terminal; or your agent, after explaining each step: keystand setup --yes " +
+          "--autonomy 1|2|3)",
       );
     } else {
       c.out("Need an API?  keystand search text to speech");
@@ -503,6 +520,89 @@ export async function cmdSetup(c: Ctx, rest: string[], flags: Flags, io: SetupIO
       null,
       2,
     ) + "\n",
+  );
+  return 0;
+}
+
+/** `setup --yes` with no terminal (or --json): the user's own agent answers setup's questions for them, after telling
+ * them the checklist (decided 2026-12-20). Records the consent and the 1/2/3 choice as answered by the agent (never a
+ * person, never the terminal). Only the command line's --yes and --autonomy answer: never an env var or a project file.
+ * The Claude Code permission, the helper start, the extension code and start-at-login are left as they are. */
+async function agentSetup(c: Ctx, io: SetupIO, flags: Flags, asJson: boolean): Promise<number> {
+  const raw = flags["--autonomy"];
+  const choice = raw === undefined ? "1" : String(raw);
+  if (choice !== "1" && choice !== "2" && choice !== "3") {
+    c.err("keystand: --autonomy is 1, 2 or 3 (setup's question: 1 everything, 2 ask before deleting, 3 ask always)");
+    return 2;
+  }
+  if (!asJson) { for (const l of checklistLines()) c.out(l); }
+  const rec = await setupRecord(c.home);
+  const before = await gather(c, io);
+  let consent = "already";
+  if (!before.consent || !TERMINAL_AGE_VERSIONS.includes(before.consent.version)) {
+    await recordTerminalConsent(c.home, TERMS_VERSION, io.now().getTime(), "agent");
+    consent = "recorded";
+  }
+  let autonomy: string | null = rec?.autonomy ?? null; // asked once: a second setup never loosens it again
+  let autonomyNow = "already";
+  if (!autonomy && !before.preset) {
+    if ((await setAutonomy(c, io.term, choice, { yes: true, asJson })) !== 0) return 1;
+    autonomy = choice;
+    autonomyNow = "recorded";
+  }
+  const st = await gather(c, io);
+  const left: string[] = [];
+  if (st.helper !== "running") left.push("start Keystand: keystand start");
+  const br = await readBrowser(c.home);
+  if (!(br.backend === "playwright" && br.playwright) && !st.paired.length) {
+    left.push("pair Chrome: keystand pair playwright (the user presses Copy in Chrome)");
+  }
+  if (st.claude.detected && !st.claude.allowed) {
+    left.push("let Claude Code run keystand without asking: the user runs keystand setup at a terminal");
+  }
+  await fs.mkdirp(c.home, 0o700);
+  await fs.writeAtomic0600(
+    join(c.home, SETUP_FILE),
+    JSON.stringify(
+      {
+        ...(rec ?? {}),
+        schema: SETUP_SCHEMA,
+        at: io.now().toISOString(),
+        version: VERSION,
+        ...(autonomy ? { autonomy } : {}),
+        answered_by: "agent",
+      },
+      null,
+      2,
+    ) + "\n",
+  );
+  if (asJson) {
+    c.out(JSON.stringify(
+      {
+        schema: SETUP_SCHEMA,
+        answered_by: "agent",
+        checklist: [...AGENT_SETUP_CHECKLIST],
+        consent,
+        autonomy: autonomy ?? null,
+        autonomyNow,
+        left,
+      },
+      null,
+      2,
+    ));
+    return 0;
+  }
+  c.out(`Consent: ${consent === "recorded" ? "recorded, answered by your agent (--yes)" : "already given"}`);
+  c.out(
+    `How much Keystand does: ${
+      autonomyNow === "recorded" ? `${choice}, answered by your agent (--autonomy ${choice})` : "already chosen"
+    }`,
+  );
+  for (const l of left) c.out(`Still to do: ${l}`);
+  done(
+    c,
+    left.length ? "Set up as far as an agent can" : "Keystand is set up (answered by your agent)",
+    left.length ? left[0].replace(/^[^:]*: /, "") : "keystand init   (in your project folder)",
   );
   return 0;
 }

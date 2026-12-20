@@ -476,7 +476,8 @@ export async function cmdDoctor(c: Ctx, f: Flags): Promise<number> {
   if (upd) lines.push(["warn", upd[0], upd[1]]);
   // The extension's consent, recorded here once paired (src/helper/consent.ts); shown only when there is a record.
   for (const r of await readConsents(c.home)) {
-    lines.push(["ok", `Consent: agreed ${r.agreedAt.slice(0, 10)} (${r.profile}; ${r.version})`, null, [
+    const via = r.answeredBy === "agent" ? "; answered by your agent with --yes" : "";
+    lines.push(["ok", `Consent: agreed ${r.agreedAt.slice(0, 10)} (${r.profile}; ${r.version}${via})`, null, [
       `You allowed Keystand to act in Chrome on ${r.agreedAt.slice(0, 10)} (${r.profile})`,
       null,
     ]]);

@@ -75,9 +75,12 @@ settings say.
 
 ## Rules (both builds, tested)
 
-- **Loosening needs a typed `yes` at a real terminal**: refused when stdin or stdout isn't a TTY, or with `--json`; no
-  flag bypasses it. The user's agent may type it when the user asked for the change, after explaining what it allows
-  (decided 2026-12-20; checklist in [invariants.md](invariants.md#human-in-the-loop).) Loosening = a mode later in its
+- **Loosening needs a yes**: typed at a real terminal, or, with no terminal (or `--json`), the command's own `--yes`
+  given by the user's agent when the user asked for the change, after explaining what it allows (decided 2026-12-20;
+  checklist in [invariants.md](invariants.md#human-in-the-loop)). With `--yes` the checklist is printed first
+  (`checklist` in `--json`) and `config.json` `answers` records `{at, what, answered_by: "agent"}` (the last 20).
+  Without it the command refuses and prints the checklist and the exact command. `--json`, an env var or a project
+  file never loosens anything by itself. Loosening = a mode later in its
   list, off -> on, adding a provider, or removing a profile's own stricter value. **Tightening works anywhere**, so
   agents may tighten.
 - **Per Chrome profile**: `settings set <name> <value> --profile EMAIL` writes `profilePolicy`; a profile's values
@@ -96,8 +99,8 @@ settings say.
   with kind `default-not-connected`, never another profile. The same value picks the Playwright pairing (`get`) when
   several are paired. It loosens no approval (each profile keeps its own settings, every row and domain check still
   runs), but it decides which logged-in account an unattended agent acts in, so **setting or changing it needs a human
-  at a terminal typing `yes`** (refused with `--json` or without a TTY; like any loosening, the user's agent may type it
-  after explaining); clearing it (`settings unset default_profile`) is back to "ask which" and works
+  at a terminal typing `yes`** (or, like any loosening, the user's agent's `--yes` with no terminal after explaining,
+  recorded as the agent's; `--json` alone is refused; `--force-unknown-profile` stays at a terminal); clearing it (`settings unset default_profile`) is back to "ask which" and works
   anywhere.
 - **Keys Keystand didn't make** (rows `keystand discover` recorded; decided by the maintainer 2026-12-17). The row must
   still be pinned by the site's own key id (a name alone never revokes one), exactly one row matches, and every

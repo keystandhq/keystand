@@ -221,8 +221,13 @@ in that area.** Shortening here never loosens a rule there.
   [docs/invariants.md](docs/invariants.md#what-the-approvals-are-for).
 - Consent (first-time setup) and any loosening of a setting: a typed answer at a real TTY, from the user or, when the
   user asked for it, from their agent after it has explained each step in plain words (decided 2026-12-20 by the
-  maintainer: "user can complete setup via agent if needed, as long as agent is prompted to explain the steps"; the
-  checklist is in [docs/invariants.md](docs/invariants.md#human-in-the-loop)). Never `--json`, a flag or an env var.
+  maintainer: "user can complete setup via agent if needed, as long as agent is prompted to explain the steps", and yes
+  to settings loosening via the agent; the checklist is in
+  [docs/invariants.md](docs/invariants.md#human-in-the-loop)). With no terminal the agent answers with `--yes`
+  (`keystand consent --yes`, `keystand setup --yes [--autonomy 1|2|3]`, `keystand settings set ... --yes`): the
+  checklist is printed first and the answer is recorded as `answered_by: agent`, never a person or the terminal.
+  `--json`, an env var or a project file never loosens anything by itself. Letting Claude Code run keystand without
+  asking stays a terminal answer (an agent never grants itself that permission).
   Pairing the Playwright token stays the person's Copy click in Chrome. `keystand consent` and
   `keystand setup` take Enter as yes (and setup's 1/2/3 autonomy question defaults to 1, asked once; decided 2026-12-17
   by the maintainer); `keystand settings` takes a typed `yes`. `.keystand.json` only tightens. No policy or a broken one

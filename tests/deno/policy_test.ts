@@ -701,3 +701,63 @@ Deno.test("setup yes (2026-12-18): no setup = bare defaults; a stored value wins
   assertEquals([broken.sign_in, broken.sign_up, broken.email_codes], [false, false, false]);
   void c;
 });
+
+Deno.test(
+  "settings set --yes with no terminal (the user's agent, after explaining; 2026-12-20): the checklist first, the " +
+    "change, and config.json answers says agent; without --yes refused with the checklist and the exact command",
+  async () => {
+    const { c, home, outs, errs } = await ctx();
+    // no --yes: refused, one error line, the checklist and the next command on stdout, nothing written
+    assertEquals(await cmdSettings(c, ["set", "mint_approval", "trusted"], {}, term(false)), 2);
+    assertEquals(errs.length, 1);
+    assert(errs[0].includes("needs you at a terminal"), errs[0]);
+    assert(outs.some((o) => o.includes("first tell them")), outs.join("\n"));
+    assert(outs.some((o) => o.includes("Next: keystand settings set mint_approval trusted --yes")), outs.join("\n"));
+    assert(!(await Deno.stat(`${home}/config.json`).catch(() => null)), "nothing written");
+    // --json alone: still refused, the checklist as data
+    outs.length = 0;
+    assertEquals(await cmdSettings(c, ["set", "mint_approval", "trusted"], { "--json": true }, term(true, "yes")), 2);
+    const j0 = JSON.parse(outs.join("\n"));
+    assertEquals([j0.changed, j0.next], [false, "keystand settings set mint_approval trusted --yes"]);
+    assertEquals(j0.checklist.length, 5);
+    // --yes, no terminal: changed, checklist first, recorded as the agent's
+    outs.length = 0;
+    assertEquals(await cmdSettings(c, ["set", "mint_approval", "trusted"], { "--yes": true }, term(false)), 0);
+    assert(outs[0].includes("first tell them") && outs.at(-1)!.includes("mint_approval = trusted"), outs.join("\n"));
+    const cfg = JSON.parse(await Deno.readTextFile(`${home}/config.json`));
+    assertEquals(cfg.policy.mint_approval, "trusted");
+    assertEquals(cfg.answers.map((a: any) => [a.what, a.answered_by]), [[
+      "settings set mint_approval trusted",
+      "agent",
+    ]]);
+    // --json --yes: the answer as data
+    outs.length = 0;
+    assertEquals(
+      await cmdSettings(c, ["set", "revoke_approval", "trusted_own"], { "--json": true, "--yes": true }, term(false)),
+      0,
+    );
+    const j = JSON.parse(outs.join("\n"));
+    assertEquals([j.set.revoke_approval, j.answered_by, j.checklist.length], ["trusted_own", "agent", 5]);
+    // a tightening needs no --yes and records no answer
+    assertEquals(await cmdSettings(c, ["set", "sign_up", "off"], {}, term(false)), 0);
+    assertEquals(JSON.parse(await Deno.readTextFile(`${home}/config.json`)).answers.length, 2);
+    // at a real terminal --yes changes nothing: still the typed yes, and no agent mark
+    assertEquals(await cmdSettings(c, ["set", "sign_up", "on"], { "--yes": true }, term(true, "no")), 1);
+    assertEquals(await cmdSettings(c, ["set", "sign_up", "on"], { "--yes": true }, term(true, "yes")), 0);
+    assertEquals(JSON.parse(await Deno.readTextFile(`${home}/config.json`)).answers.length, 2);
+  },
+);
+
+Deno.test("settings: an env var or a project file never supplies the --yes", async () => {
+  const { c, home } = await ctx();
+  for (const k of ["KEYSTAND_YES", "KEYSTAND_MINT_APPROVAL"]) Deno.env.set(k, k.endsWith("YES") ? "1" : "trusted");
+  try {
+    assertEquals(await cmdSettings(c, ["set", "mint_approval", "trusted"], {}, term(false)), 2);
+    assertEquals(await cmdSettings(c, ["set", "mint_approval", "trusted"], { "--json": true }, term(false)), 2);
+  } finally {
+    for (const k of ["KEYSTAND_YES", "KEYSTAND_MINT_APPROVAL"]) Deno.env.delete(k);
+  }
+  assert(!(await Deno.stat(`${home}/config.json`).catch(() => null)), "nothing written");
+  // a project file may only tighten, whatever it says
+  assertEquals(P.effective({ mint_approval: "popup" }, { mint_approval: "trusted" })[0].mint_approval, "popup");
+});

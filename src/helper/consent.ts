@@ -20,6 +20,9 @@ export interface ConsentRow {
   termsVersion: string | null;
   agreedAt: string;
   recordedAt: string;
+  /** "agent": `keystand consent --yes` (or `setup --yes`) with no terminal, given by the user's agent after it explained
+   * the steps (decided 2026-12-20). Absent: typed at a terminal (or the extension's page). Never set from a request. */
+  answeredBy?: "agent";
 }
 
 /** The body the extension sends -> a row, or the reason it is refused. The profile comes from the pairing. */
@@ -123,13 +126,19 @@ export async function extensionAgeConfirmed(home: string, profile: string | null
   return (await readConsents(home)).some((r) => r.profile === profile && EXT_AGE_VERSIONS.includes(r.version));
 }
 
-export async function recordTerminalConsent(home: string, termsVersion: string, now = Date.now()): Promise<ConsentRow> {
+export async function recordTerminalConsent(
+  home: string,
+  termsVersion: string,
+  now = Date.now(),
+  by: "terminal" | "agent" = "terminal",
+): Promise<ConsentRow> {
   const row = consentRow(TERMINAL_PROFILE, {
     version: TERMINAL_VERSION,
     at: new Date(now).toISOString(),
     termsVersion,
   }, now);
   if (typeof row === "string") throw new Error(`terminal consent: ${row}`);
+  if (by === "agent") row.answeredBy = "agent"; // the CLI's own choice, never from a body (consentRow drops unknowns)
   await recordConsent(home, row);
   return row;
 }

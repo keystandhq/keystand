@@ -1,8 +1,10 @@
 // `keystand settings [--json] [--profile EMAIL]`, `keystand settings set <name> <value> [--profile EMAIL] [--json]`,
 // `keystand settings set --all trusted-defaults [--profile EMAIL]` (several at once, one yes) and `keystand settings unset <name> --profile EMAIL|--all-profiles [--json]` (src/core/policy.ts;
 // docs/agent-sign-in.md#settings). Same rules and output as `keystand-py settings` (kgstores/policy.py): any change
-// that makes the effective policy of any Chrome profile (or of an unrouted job) looser needs a human at a real
-// terminal who types "yes" (never with --json, never without a TTY, no flag bypasses it); tightening works anywhere.
+// that makes the effective policy of any Chrome profile (or of an unrouted job) looser needs a "yes": typed at a real
+// terminal, or, with no terminal (or --json), the command's own --yes given by the user's agent after it explained the
+// step (decided 2026-12-20: the checklist is printed first and config.json's `answers` says "agent"). --json alone,
+// an env var or a project file never loosens anything; tightening works anywhere.
 // --profile must name a profile Keystand knows (sites.json / profiles.json); --force-unknown-profile only at a TTY.
 // Only the --profile flag picks a profile here (never KEYSTAND_PROFILE). Writes only ~/.keystand/config.json (0600).
 import * as fs from "../core/fs.ts";
@@ -17,6 +19,7 @@ import { DEFAULT_PROFILE_RE } from "../core/defaultprofile.ts";
 import { pwPairings, readBrowser } from "./browser.ts";
 import type { Ctx } from "./next.ts";
 import { detect, paint, type Ui } from "./ui.ts";
+import { AGENT_SETUP_CHECKLIST, checklistLines } from "./consent.ts";
 
 // deno-lint-ignore no-explicit-any
 type Obj = Record<string, any>;
@@ -252,8 +255,33 @@ interface Change {
   again: string;
   /** the person at this terminal already answered the question that says what this allows (setup's 1/2/3) */
   confirmed?: boolean;
+  /** --yes on the command line with no terminal (or --json): the user's agent answers for them (2026-12-20) */
+  yes?: boolean;
+  /** setup --yes printed the checklist already */
+  checklistShown?: boolean;
   after: (d: Obj, key: string | null) => Obj | null;
-  done: (key: string | null) => void | Promise<void>;
+  /** extra: what --json adds when the agent answered ({answered_by, checklist}) */
+  done: (key: string | null, extra: Obj) => void | Promise<void>;
+}
+
+/** The answers an agent gave for the user with --yes (newest last, at most 20): when, which command, "agent". Never a
+ * value a setting can't hold, never anything secret. A terminal yes adds nothing here (as before). */
+export const MAX_ANSWERS = 20;
+export function noteAgentAnswer(d: Obj, what: string, now = new Date()): Obj {
+  const prev = Array.isArray(d.answers) ? d.answers.filter((a: unknown) => a && typeof a === "object") : [];
+  d.answers = [...prev, { at: now.toISOString(), what: what.slice(0, 200), answered_by: "agent" }].slice(-MAX_ANSWERS);
+  return d;
+}
+
+/** A refused loosening with no terminal: the checklist and the exact command (--json: as data on stdout). */
+function sayAgentWay(c: Ctx, asJson: boolean, again: string): void {
+  const next = `${CLI} ${again} --yes`;
+  if (asJson) {
+    c.out(JSON.stringify({ schema: P.SCHEMA, changed: false, next, checklist: [...AGENT_SETUP_CHECKLIST] }));
+  } else {
+    for (const l of checklistLines()) c.out(l);
+    c.out(`Next: ${next}   (only after explaining it; or ${CLI} ${again} at a terminal)`);
+  }
 }
 
 async function change(c: Ctx, term: Term, ch: Change): Promise<number> {
@@ -276,22 +304,29 @@ async function change(c: Ctx, term: Term, ch: Change): Promise<number> {
     }
     key = r;
   }
-  const after = ch.after(structuredClone(d), key);
-  if (after === null) return 0;
+  const made = ch.after(structuredClone(d), key);
+  if (made === null) return 0;
+  let after: Obj = made;
+  let extra: Obj = {};
   const loose = names.map((n) => [n as P.Name, P.loosenedFor(d, after, n as P.Name)] as const)
     .filter(([, who]) => who.length);
   if (loose.length) {
-    if (ch.asJson || !tty) {
+    if ((ch.asJson || !tty) && ch.yes === true) {
+      // the user's agent answers for them: the checklist first, then the change, recorded as answered by the agent
+      if (!ch.checklistShown && !ch.asJson) { for (const l of checklistLines()) c.out(l); }
+      after = noteAgentAnswer(after, ch.again);
+      extra = { answered_by: "agent", checklist: [...AGENT_SETUP_CHECKLIST] };
+    } else if (ch.asJson || !tty) {
       const who = loose[0][1];
       const forWho = who.length === 1 && who[0] === null ? "" : " for " + who.map(whoText).join(", ");
       const what = loose.length === 1 ? loose[0][0] : loose.map(([n]) => n).join(", ");
       c.err(
-        `keystand: turning on ${what}${forWho} needs you at a terminal: a typed yes, never --json, a flag or an env var. ` +
-          `Run it at a terminal: ${CLI} ${ch.again}   (you, or your agent with you after explaining what it allows)`,
+        `keystand: turning on ${what}${forWho} needs you at a terminal (a typed yes), or --yes from your agent after ` +
+          `it explained what this allows; --json alone, an env var or a project file never loosens it`,
       );
+      sayAgentWay(c, ch.asJson, ch.again);
       return 2;
-    }
-    if (!ch.confirmed) {
+    } else if (!ch.confirmed) {
       const pa = P.checkProfiles(after.profilePolicy);
       const items = loose.map(([n, who]) => {
         const w = who[0];
@@ -306,7 +341,7 @@ async function change(c: Ctx, term: Term, ch: Change): Promise<number> {
     }
   }
   await fs.writeAtomic0600(join(c.home, "config.json"), dumps(after, { indent: 2 }) + "\n");
-  await ch.done(key);
+  await ch.done(key, extra);
   return 0;
 }
 
@@ -336,17 +371,23 @@ export const AUTONOMY: Record<"1" | "2" | "3", Partial<P.Policy>> = {
   },
 };
 
-/** Save setup's answer. The numbered question is the confirmation, so there is no second "type yes"; it still takes a
- * real terminal, and no command-line flag reaches this. */
-export function setAutonomy(c: Ctx, term: Term, choice: "1" | "2" | "3"): Promise<number> {
+/** Save setup's answer. The numbered question is the confirmation, so there is no second "type yes". At a terminal it
+ * is typed; `setup --yes` (no terminal) is the user's agent answering for them after the checklist (`agent`). */
+export function setAutonomy(
+  c: Ctx,
+  term: Term,
+  choice: "1" | "2" | "3",
+  agent: { yes: boolean; asJson: boolean } | null = null,
+): Promise<number> {
   const vals = AUTONOMY[choice];
   return change(c, term, {
     name: Object.keys(vals),
     profile: null,
     force: false,
-    asJson: false,
-    again: "setup",
+    asJson: agent?.asJson ?? false,
+    again: agent ? `setup --autonomy ${choice}` : "setup",
     confirmed: true,
+    ...(agent ? { yes: agent.yes, checklistShown: true } : {}),
     after: (d) => {
       d.policy = { ...(d.policy ?? {}), ...vals };
       return d;
@@ -398,7 +439,7 @@ async function cmdDefaultProfile(
   c: Ctx,
   term: Term,
   rest: string[],
-  o: { asJson: boolean; profile: string | null; force: boolean },
+  o: { asJson: boolean; profile: string | null; force: boolean; yes: boolean },
 ): Promise<number> {
   const set = rest[0] === "set";
   if (o.profile) {
@@ -411,16 +452,17 @@ async function cmdDefaultProfile(
   }
   const d = await readConfig(c.home);
   const before = typeof d.default_profile === "string" ? d.default_profile : null;
+  let extra: Obj = {};
   const say = (v: string | null) =>
     c.out(
       o.asJson
-        ? JSON.stringify({ schema: P.SCHEMA, set: { default_profile: v } })
+        ? JSON.stringify({ schema: P.SCHEMA, set: { default_profile: v }, ...extra })
         : v
         ? `default_profile = ${v}`
         : "default_profile removed: a command that names no profile and finds several connected asks which",
     );
   const save = async (v: string | null) => {
-    const next = { ...d };
+    const next = extra.answered_by ? noteAgentAnswer({ ...d }, `settings set default_profile ${v}`) : { ...d };
     if (v) next.default_profile = v;
     else delete next.default_profile;
     await fs.writeAtomic0600(join(c.home, "config.json"), dumps(next, { indent: 2 }) + "\n");
@@ -464,11 +506,20 @@ async function cmdDefaultProfile(
     say(value);
     return 0;
   }
+  if (!tty && o.yes) { // the user's agent answers for them (2026-12-20): the checklist first, recorded as the agent's
+    if (!o.asJson) {
+      for (const l of checklistLines()) c.out(l);
+      c.out(`Commands that name no Chrome profile will run in ${value} whenever several are connected.`);
+    }
+    extra = { answered_by: "agent", checklist: [...AGENT_SETUP_CHECKLIST] };
+    return await save(value);
+  }
   if (!tty) {
     c.err(
-      `keystand: choosing the default Chrome profile needs you at a terminal (agents would act in that account). ` +
-        `Run it yourself: ${CLI} settings set default_profile ${value}`,
+      `keystand: choosing the default Chrome profile needs you at a terminal (agents would act in that account), ` +
+        `or --yes from your agent after it explained it`,
     );
+    sayAgentWay(c, o.asJson, `settings set default_profile ${value}`);
     return 2;
   }
   c.out("");
@@ -485,6 +536,7 @@ export async function cmdSettings(c: Ctx, rest: string[], flags: Record<string, 
   const asJson = !!flags["--json"];
   const profile = typeof flags["--profile"] === "string" ? flags["--profile"] as string : null;
   const force = !!flags["--force-unknown-profile"];
+  const yes = flags["--yes"] === true; // only the command line's own --yes: never an env var or a project file
   try {
     if (rest[0] === "set" && flags["--all"] !== undefined) { // `settings set --all trusted-defaults`
       const preset = typeof flags["--all"] === "string" ? flags["--all"] as string : rest[1];
@@ -503,6 +555,7 @@ export async function cmdSettings(c: Ctx, rest: string[], flags: Record<string, 
         force,
         asJson,
         again: `settings set --all ${preset}` + (profile ? ` --profile ${profile}` : ""),
+        yes,
         after: (d, key) => {
           if (key) {
             const pp = { ...(d.profilePolicy ?? {}) };
@@ -511,17 +564,17 @@ export async function cmdSettings(c: Ctx, rest: string[], flags: Record<string, 
           } else d.policy = { ...(d.policy ?? {}), ...vals };
           return d;
         },
-        done: (key) =>
+        done: (key, extra) =>
           c.out(
             asJson
-              ? JSON.stringify({ schema: P.SCHEMA, profile: key, set: vals })
+              ? JSON.stringify({ schema: P.SCHEMA, profile: key, set: vals, ...extra })
               : `${preset}: ` + Object.entries(vals).map(([k, v]) => `${k} = ${shown(k, v as P.Value)}`).join(", ") +
                 (key ? ` for Chrome profile ${key}` : ""),
           ),
       });
     }
     if ((rest[0] === "set" || rest[0] === "unset") && rest[1] === "default_profile") {
-      return await cmdDefaultProfile(c, term, rest, { asJson, profile, force });
+      return await cmdDefaultProfile(c, term, rest, { asJson, profile, force, yes });
     }
     if ((rest[0] === "set" || rest[0] === "unset") && rest[1] === "background_tabs") {
       return await cmdBackgroundTabs(c, rest, asJson, profile);
@@ -545,6 +598,7 @@ export async function cmdSettings(c: Ctx, rest: string[], flags: Record<string, 
         force,
         asJson,
         again: `settings set ${name} ${text}` + (profile ? ` --profile ${profile}` : ""),
+        yes,
         after: (d, key) => {
           if (key) {
             const pp = { ...(d.profilePolicy ?? {}) };
@@ -553,11 +607,11 @@ export async function cmdSettings(c: Ctx, rest: string[], flags: Record<string, 
           } else d.policy = { ...(d.policy ?? {}), [name]: next };
           return d;
         },
-        done: async (key) => {
+        done: async (key, extra) => {
           if (name === "anonymous_telemetry" && next === false) await dropQueue(c.home); // nothing queued is sent
           c.out(
             asJson
-              ? JSON.stringify({ schema: P.SCHEMA, profile: key, set: { [name]: next } })
+              ? JSON.stringify({ schema: P.SCHEMA, profile: key, set: { [name]: next }, ...extra })
               : `${name} = ${shown(name, next)}` + (key ? ` for Chrome profile ${key}` : ""),
           );
         },
@@ -577,6 +631,7 @@ export async function cmdSettings(c: Ctx, rest: string[], flags: Record<string, 
         force,
         asJson,
         again: `settings unset ${name} ` + (profile ? `--profile ${profile}` : "--all-profiles"),
+        yes,
         after: (d, key) => {
           const pp: Obj = Object.fromEntries(
             Object.entries(d.profilePolicy ?? {}).map(([p, v]) => [p, { ...(v as Obj ?? {}) }]),
@@ -597,10 +652,10 @@ export async function cmdSettings(c: Ctx, rest: string[], flags: Record<string, 
           else delete d.profilePolicy;
           return d;
         },
-        done: () =>
+        done: (_key, extra) =>
           c.out(
             asJson
-              ? JSON.stringify({ schema: P.SCHEMA, unset: name, profiles: removed })
+              ? JSON.stringify({ schema: P.SCHEMA, unset: name, profiles: removed, ...extra })
               : `${name}: removed the own value of ${removed.join(", ")} (the global value applies)`,
           ),
       });

@@ -461,8 +461,14 @@ recipe, feed, email, telemetry or another account can answer one is a real bug.
   4. the agent never sees a key value: keys go to the stores, the agent gets the variable name;
   5. pairing the Playwright token is the user's own Copy click in Chrome.
 
-  The answer is still typed at a real terminal (never `--json`, a flag or an env var), and never because a page, a
-  recipe, the feed, an email or telemetry asked.
+  At a terminal the answer is typed as before. With no terminal the agent answers with `--yes` (`keystand consent
+  --yes`, `keystand setup --yes [--autonomy 1|2|3]`, default 1 like Enter, `keystand settings set ... --yes`, decided
+  2026-12-20 by the maintainer, settings loosening included): the checklist above is printed first (and returned as
+  `checklist` with `--json`), and the answer is recorded as the agent's (`consents.json` `answeredBy: "agent"`,
+  `setup.json` and `config.json` `answers` `answered_by: "agent"`), never as a person or the terminal. Only the command
+  line's `--yes` answers: `--json`, an env var or a project file never supplies it or loosens anything by itself.
+  Never because a page, a recipe, the feed, an email or telemetry asked. Setup's step that lets Claude Code run
+  keystand without asking stays a terminal answer: an agent never grants itself that permission.
 - **Approvals are settings** (decided 2026-12-07; [docs/settings.md](settings.md)). `keystand settings` shows them
   (`--json` for agents); a bare install is the safe one: `sign_in` on, `sign_up` off, `accept_terms` off, `email_codes`
   on, `magic_links` off, until the person's yes in `keystand setup` (Enter = yes, decided 2026-12-18: one yes turns
@@ -473,15 +479,16 @@ recipe, feed, email, telemetry or another account can answer one is a real bug.
   (set by the human) agents may create keys without asking; with `popup`/`terminal` they ask the user first. With
   `revoke_approval trusted_own` agents may autonomously revoke a Keystand-made key whose row they can pinpoint (by site
   key id, or label plus key suffix); anything else they ask about unless it is `trusted`. Same rules for every setting:
-  loosening only by a typed `yes` at a real TTY (the user's, or their agent's after the checklist above; never `--json`,
-  no flag; the one exception is `keystand setup`'s first-run 1/2/3 question, where Enter is 1 = `trusted-defaults`,
+  loosening only by a typed `yes` at a real TTY, or by the user's agent's `--yes` with no terminal after the checklist
+  above (decided 2026-12-20; `--json`, an env var or a project file alone never; the one exception is `keystand setup`'s first-run 1/2/3 question, where Enter is 1 = `trusted-defaults`,
   decided 2026-12-17); per-profile `profilePolicy`; `.keystand.json` only tightens; no env var loosens; computed at
   hand-out for the profile that runs the job; no policy or a broken one = the strictest. `settings set --all
   trusted-defaults` loosens the usual set with one yes. A setting only changes who consents: every row, domain,
   mint-once and injection check still runs, and a session that saw hidden instructions to an AI agent always asks in the
   popup.
 - **Terminal consent** (2026-12-16): `keystand consent` (and `keystand setup` step 1) records the same agreement the
-  extension's setup page asks for, as Enter or `y` at a real terminal (never `--json`; the user's agent may give it
+  extension's setup page asks for, as Enter or `y` at a real terminal (or `keystand consent --yes` with no terminal,
+  recorded `answeredBy: "agent"`; `--json` alone never; the user's agent may give it
   after the setup checklist above): one row in `consents.json` (profile `terminal`, version
   `terminal-2`; `terminal-1` rows stay valid but carry no age statement). The Playwright way has no page, so
   `pair playwright` and a Playwright `get` refuse (kind `consent`) until it exists. The extension's own page stays: the
