@@ -5943,6 +5943,26 @@
           "result": "Keystand (1.0.61, local recipe, account signed up with Google in an earlier run) skipped the compute-needs survey, made an API key and revoked it from the row menu (row gone; Keystand's own proof unverified)"
         }
       ]
+    },
+    "agentset": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to Google in the paired Chrome."
+      ],
+      "checked": [
+        {
+          "by": "docs",
+          "date": "2026-12-20",
+          "result": "open source read: Google, GitHub, magic link and emailed code sign-in; Create your first organization (name), then Settings > API Keys > New API key (Label, scope All); delete from the row menu with a Delete API Key confirm. Not yet run: the key pattern ships first"
+        }
+      ]
     }
   }
 }
