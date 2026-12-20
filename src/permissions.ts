@@ -46,6 +46,7 @@ export const CHECK_HOSTS: readonly string[] = [
   "api.clear.ml",
   "api.intelligence.io.solutions",
   "client.camb.ai",
+  "api.agentset.ai",
   "api.qase.io",
   "api.plane.so",
   "api.twelvelabs.io",
