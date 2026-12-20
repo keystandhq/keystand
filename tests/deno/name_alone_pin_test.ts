@@ -48,6 +48,23 @@ Deno.test("name alone: both conditions: the row is the generated name, on the li
   assertEquals(gate(e).allow, true);
 });
 
+Deno.test("a key pinned by the create response alone opens the list its rehearsal found the row on", () => {
+  const sr = { siteKeyId: "key_9f8e7d6c", rowBy: "siteKeyId", matchedBy: "create-response", confidence: "certain" };
+  const e = key({ siteRecord: sr, row: { grade: "EXACT", evidence: ["create-response"] } });
+  assertEquals((revokeJobArgs(e, recipe)[0] as any).url, LIST);
+  // with the simple finder, the recipe's keysPage stays the fallback
+  assertEquals((revokeJobArgs(e, recipe, null, true)[0] as any).fallbackUrl, recipe.keysPage);
+  // a rehearsal that did not find the row gives no list: keysPage
+  const miss = key({ siteRecord: sr, rehearsal: { found: false, listUrl: LIST } });
+  assertEquals((revokeJobArgs(miss, recipe)[0] as any).url, recipe.keysPage);
+  // a list the ledger kept itself wins
+  const own = key({ siteRecord: { ...sr, listUrl: "https://app.example.test/o2/keys" } });
+  assertEquals((revokeJobArgs(own, recipe)[0] as any).url, "https://app.example.test/o2/keys");
+  // off the recipe's domains: never opened
+  const off = key({ siteRecord: sr, rehearsal: { found: true, listUrl: "https://evil.test/keys" } });
+  assertEquals((revokeJobArgs(off, recipe)[0] as any).url, recipe.keysPage);
+});
+
 const missing: Array<[string, Record<string, unknown>]> = [
   ["a --label (not generated)", { labelGenerated: undefined }],
   ["labelGenerated false", { labelGenerated: false }],
