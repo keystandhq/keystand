@@ -5863,6 +5863,26 @@
           "result": "Keystand (1.0.57 sign-up, 1.0.59 key, local recipe) signed up with Google (username from the email, terms box), made a personal access token and deleted it"
         }
       ]
+    },
+    "currents": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to Google in the paired Chrome."
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-20",
+          "result": "Keystand (1.0.58, local draft recipe) signed up with Google (Create Organization with generic answers, 14-day trial, no card) and made API keys, but refused to store them: the key format is not the generic shape (patterns/currents.json added); revoke not yet proven"
+        }
+      ]
     }
   }
 }

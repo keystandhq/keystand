@@ -23,9 +23,9 @@ Deno.test("catalog: patterns/ is exactly the seed split one file per provider, a
   const seed = await seedTypes();
   const byId = (xs: KeyType[]) => [...xs].sort((a, b) => (a.id < b.id ? -1 : 1));
   assertEquals(byId(cat.types), byId(seed), "patterns/*.json key types = the seed's");
-  assertEquals(cat.types.length, 79);
+  assertEquals(cat.types.length, 80);
   const files = await loadPatternFiles(`${ROOT}/patterns`);
-  assertEquals(files.length, 50);
+  assertEquals(files.length, 51);
   const want = split(JSON.parse(await Deno.readTextFile(`${ROOT}/tests/fixtures/masks/patterns.seed.json`)));
   for (const f of files) assertEquals(await Deno.readTextFile(`${ROOT}/patterns/${f.name}`), want.get(f.name), f.name);
   assertEquals(await lintCatalogDir(`${ROOT}/patterns`), []);
@@ -277,7 +277,7 @@ Deno.test("scanText: every prefixed type's fake value is found at its exact span
   const m = st["mistral.api"][0];
   assertEquals(cat.scanText(`MISTRAL_API_KEY=${m}`), []);
   const ids = cat.scanText(`MISTRAL_API_KEY=${m}`, { includePrefixless: true }).map((h) => h.typeId).sort();
-  assertEquals(ids, ["algolia.key", "assemblyai.api", "mistral.api", "twilio.apikey.secret"]);
+  assertEquals(ids, ["algolia.key", "assemblyai.api", "currents.api", "mistral.api", "twilio.apikey.secret"]);
   const ghp = st["github.pat.classic"][0];
   assertEquals(cat.scanText(` ${ghp} `, { includePrefixless: true }).map((h) => h.typeId), ["github.pat.classic"]);
 });
