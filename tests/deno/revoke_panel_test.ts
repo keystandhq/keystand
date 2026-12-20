@@ -2,12 +2,13 @@
 // placeholder names only. The Instatus shape (a panel drawn inside our row, or straight after it), the GoldRush shape (a
 // panel beside the list, drawn again for our key), and the stops: two panels, none, a dialog, a toast, another key's row.
 // deno-lint-ignore-file no-explicit-any
-import { createRequire } from "node:module";
 import { assert, assertEquals } from "./_assert.ts";
 import { findPanel, markPanelBefore } from "../../src/playwright/panel_page.ts";
 
-const require = createRequire(import.meta.url);
-const { build, install } = require("../minidom.js");
+// tests/minidom.js is a CommonJS file; load it by evaluating its text (core_test.ts allows no node: imports here)
+const mod: { exports: any } = { exports: {} };
+new Function("module", "exports", await Deno.readTextFile(new URL("../minidom.js", import.meta.url)))(mod, mod.exports);
+const { build, install } = mod.exports;
 
 const OURS = "ks-test-a";
 const ours = [OURS, "mk_...wxyz"];
