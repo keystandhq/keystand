@@ -744,6 +744,29 @@ const BROAD_SEL_RE =
 const BROAD_XPATH_RE = /^\/\/\*(?:\[\d+\])?$|^\/\/(?:button|a|div|span|input)(?:\[\d+\])?$/i;
 
 /** Every targeting selector string in a recipe (v1 selector / expect / rowButtonSelector; v2 selectors), with its kind. */
+/** A bare tag selector ('button', 'a') is not broad when its step also names the control by a specific visible label
+ * (text / textRe of three or more letters): the engine matches tag AND label, so one control, not "many elements". */
+function hasSpecificLabel(r: Obj, path: string): boolean {
+  const m = /^steps\[(\d+)\]/.exec(path);
+  if (!m) return false;
+  const st = Array.isArray(r.steps) ? r.steps[Number(m[1])] : null;
+  if (!isObj(st)) return false;
+  const holder: Obj = st.type === "customStep" && isObj(st.parameters) ? (st.parameters as Obj) : st;
+  const labels: unknown[] = [];
+  for (const k of ["text", "textRe", "label"]) {
+    const v = holder[k];
+    if (Array.isArray(v)) labels.push(...v);
+    else labels.push(v);
+  }
+  // the v2 form: sibling alternatives 'aria/<name>' or 'text/<name>' name the same control
+  for (const alt of Array.isArray(holder.selectors) ? holder.selectors : []) {
+    for (const part of Array.isArray(alt) ? alt : [alt]) {
+      if (isStr(part) && /^(?:aria|text)\//.test(part)) labels.push(part.replace(/^(?:aria|text)\//, ""));
+    }
+  }
+  return labels.some((x) => isStr(x) && x.replace(/\\[a-z]|[^A-Za-z]/g, "").length >= 3);
+}
+
 function selectorsOf(
   r: Obj,
 ): {
@@ -993,7 +1016,7 @@ export function scoreRecipe(recipe: unknown, ctx: ScoreCtx = {}): RiskReport {
       );
     }
     const v = s.value.trim();
-    if ((s.kind === "css" || s.kind === "pierce") && BROAD_SEL_RE.test(v)) {
+    if ((s.kind === "css" || s.kind === "pierce") && BROAD_SEL_RE.test(v) && !hasSpecificLabel(r, s.path)) {
       add("medium", "broad-selector", s.path, `'${v}' matches many elements`);
     }
     if (s.kind === "xpath" && BROAD_XPATH_RE.test(v)) {
